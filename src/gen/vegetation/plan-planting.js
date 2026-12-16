@@ -26,7 +26,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   const pieces=[],{site,canopy}=observations;
   const put=(piece,x,z,o={})=>{
     if (piece!=='rock' && tile.region.epa!=null) {
-      if (aboveLine(tile,x,z)) return;
+      if (o.species!=='willow' && aboveLine(tile,x,z)) return;
       // Cold basin scrub is not hot-desert cactus country.
       if (piece==='creosote' || piece==='barrel' || piece==='agave') {
         const r=localRegion(tile,x,z);
@@ -52,9 +52,17 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
 function observedShrubs(tile,{site,crowns},put) {
   const [w,n,e,s]=tile.bounds;
   for (const c of crowns) {
-    if ((!c.low && c.source!=='photo') || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
+    if ((!c.low && c.source!=='photo') || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
+    const alpine=tile.region.epa!=null && aboveLine(tile,c.x,c.z);
+    if (!alpine && c.radius>=SHRUB) continue;
     const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
+    if (alpine) {
+      const radius=Math.min(2.35,c.radius*.85),height=c.height ?? .38+.74*random();
+      put('shrub',...at,{species:'willow',yaw:random()*6.28,sx:radius,sz:radius*.84,
+        sy:height/FORM_SIZE.shrub[0],shade:.83+.2*random()});
+      continue;
+    }
     const {arid}=localRegion(tile,...at);
     const piece=arid?(c.height || random()<.8?'creosote':'bunchgrass'):c.low?'shrub':random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
     const aspect=c.low?c.aspect ?? 1:1;

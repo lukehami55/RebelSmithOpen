@@ -89,7 +89,7 @@ export function localRegion(tile,x,z,elevation=tile.rawHeight?.(x,z) ?? tile.reg
   if (region?.epa==null) return region;
   const r=origin?.mPerDegLat?regionAt(origin.centerLat-z/origin.mPerDegLat,origin.centerLon+x/origin.mPerDegLon,elevation):
     regionAt(region.lat,region.lon,elevation);
-  // Feather the vertical bands as well. Treeline is an absolute upper limit.
+  // Feather the vertical bands as well. The treeline limits inferred crowns.
   const jitter=hashPoint(r.lon*10000,r.lat*10000,213)/4294967296*150-75;
   const below=r.treeline-elevation;
   if (below>0) r.band=below<540+jitter?'subalpine':below<1350+jitter?'montane':'lowland';

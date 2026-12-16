@@ -63,6 +63,10 @@ export const SPECIES={
   paloverde:['mesquite',[1.1,1.1,.78],[2.1,1.1],2.6,9],
   ironwood:['mesquite',[.86,.9,1.02],[2,1.1],2.6,9],
   sissoo:['elm',[.98,1.05,.78],[3.4,1.9],4,15],
+  engelmann:['spruce',[.9,1.04,1.16],[1.8,3.2],2,27],
+  subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
+  limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
+  krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
   spruce:['spruce',[1,1,1],[2.4,3.8],3,28],
   bluespruce:['spruce',[1.08,1.16,1.5],[2.2,3.6],3,22],
   balsam:['spruce',[.9,1,.92],[2.4,4.2],3,24],
@@ -99,12 +103,20 @@ export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.
 const SHRUB_FALL={shrub:6,sapling:3,fern:3,flowers:3,bunchgrass:3,creosote:0};
 export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
 
-// The same gate for surveyed, inferred and distant trees. Thin the final
-// 140 vertical metres to avoid a wall of trees along a contour.
-export function treeHabitat(tile,x,z,y) {
+// Only inferred trees thin out in the last 140 vertical metres.
+export function treeHabitat(tile,x,z,y,source) {
   const r=localRegion(tile,x,z,y);
+  if (source==='mapped' || source==='lidar') return r;
   if (r.epa!=null && r.treeline-r.elevation<=140*hashPoint(r.lon*10000,r.lat*10000,219)/4294967296) return null;
   return r;
+}
+
+export function alpineSpecies(region,height,random) {
+  if (region.band!=='alpine' && region.band!=='subalpine') return null;
+  if (height>0?height<=3.8:region.band==='alpine') return 'krummholz';
+  const p=random();
+  if (region.lon>-100) return p<.6?'balsam':'spruce';
+  return p<.45?'engelmann':p<.8?'subalpineFir':'limber';
 }
 
 export function allowedTree(species,r) {
@@ -276,7 +288,10 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);
-    if (shape>1.5) {
+    if (species==='krummholz') {
+      // A wind-pruned skirt spreads sideways, even on short measured stems.
+      r=Math.min(radius,h*1.12);
+    } else if (shape>1.5) {
       if (!height) h=Math.min(hi,limit,r/R*H/1.5);
       r=Math.min(r,h/H*R*1.5);
     }

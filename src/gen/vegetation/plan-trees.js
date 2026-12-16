@@ -9,7 +9,7 @@ import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
-import {treeHabitat,allowedTree,chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -65,9 +65,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (!at && source==='lidar' && height>=6 && confidence>=.5 && inside(bounds,x,z)) orphans.push({x,z,radius,height});
     if (!at || !inside(bounds,at[0],at[1])) return;
     if (!surveyed && source!=='lidar' && site.cutAt?.(...at)) return;
-    const habitat=treeHabitat(tile,...at);
+    const habitat=treeHabitat(tile,...at,undefined,source);
     if (!habitat) return;
     const local=habitat===tile.region?palette:paletteFor(habitat);
+    if (surveyed || source==='lidar') species=alpineSpecies(habitat,height,random) ?? species;
     if (!allowedTree(species,habitat)) species=null;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
@@ -89,7 +90,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
-    if (finish==='blue' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
+    if (finish==='blue' && habitat.band!=='alpine' && habitat.band!=='subalpine' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
     const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome});
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);

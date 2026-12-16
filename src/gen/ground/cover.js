@@ -14,7 +14,7 @@ import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
 import {plantedVerges} from './planted-verges.js';
 
-export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh'];
+export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
 const UNKNOWN=0,SHADE=254,CANOPY=255;
 
@@ -53,31 +53,39 @@ export function readCover(tile,bounds,step,options) {
   return read;
 }
 
-// At 4 m or the horizon sample spacing, measure actual rise/run across
-// the slope. Use the finer DEM again on cells which straddle timberline.
-// Gravel is the existing crushed-rock material and carries no grass blades.
-function exposeRock({rawHeight:h,origin:o,region},read) {
+// Timberline predicts a change in vegetation, not the presence of stone.
+// Anchor the slope probes independently of the extent of the requested halo.
+function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
   if (!h || region.epa==null) return;
   const {cols,rows,step,bounds:[w,n],data}=read.grid;
   const stride=Math.max(1,Math.round(4/step)),size=stride*step;
-  for (let j=0;j<rows;j+=stride) for (let i=0;i<cols;i+=stride) {
-    const x=w+i*step+size*.5,z=n+j*step+size*.5;
-    const dx=h(x+size,z)-h(x-size,z),dz=h(x,z+size)-h(x,z-size);
-    const slope2=(dx*dx+dz*dz)/(4*size*size),height=h(x,z);
-    if (slope2<.36 && height<region.treeline-160) continue;
-    const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
-    const chance=Math.max((Math.sqrt(slope2)-.60)/.36,(height-line+100)/100);
-    const exposed=chance>hashPoint(x,z,805)/4294967296;
-    if (!exposed && height<line-12) continue;
-    for (let y=j;y<Math.min(rows,j+stride);y++) for (let u=i;u<Math.min(cols,i+stride);u++) {
-      const k=y*cols+u;
-      if (!data[k] || data[k]===CLASS.crop || data[k]===CLASS.marsh) continue;
-      if (!exposed && h(w+(u+.5)*step,n+(y+.5)*step)<line) continue;
-      data[k]=CLASS.gravel;
-      if (read.finish) read.finish[k]=0;
-      if (read.verge) read.verge[k]=0;
+  const px=imagery && pixelReader(imagery);
+  for (let j=Math.floor(n/size)*stride-Math.round(n/step);j<rows;j+=stride)
+    for (let i=Math.floor(w/size)*stride-Math.round(w/step);i<cols;i+=stride) {
+      const x=w+i*step+size*.5,z=n+j*step+size*.5;
+      const dx=h(x+size,z)-h(x-size,z),dz=h(x,z+size)-h(x,z-size);
+      const slope2=(dx*dx+dz*dz)/(4*size*size),height=h(x,z);
+      if (slope2<.36 && height<region.treeline-160) continue;
+      const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
+      const steep=(Math.sqrt(slope2)-.60)/.36>hashPoint(x,z,805)/4294967296;
+      if (!steep && height<line-12) continue;
+      const source=imagery?.blocks?.get(Math.floor(x/512)+','+Math.floor(z/512))?.source;
+      for (let y=Math.max(0,j);y<Math.min(rows,j+stride);y++) for (let u=Math.max(0,i);u<Math.min(cols,i+stride);u++) {
+        const k=y*cols+u,a=w+(u+.5)*step,b=n+(y+.5)*step;
+        if (!data[k] || data[k]===CLASS.crop || data[k]===CLASS.marsh) continue;
+        if (!steep && h(a,b)<line) continue;
+        const valid=px?.at(a,b),light=valid?.3*px.r+.59*px.g+.11*px.b:120;
+        // A synthetic infrared channel cannot confirm rock. For colour-only
+        // surveys use relative greenness just to grade the sedge finish.
+        const nir=valid && (!source || source==='naip') && Number.isFinite(px.v);
+        const rock=steep || nir && light>156 && px.v<.09;
+        const green=nir?ramp(px.v,.08,.45):valid?ramp(px.g-px.r,-24,14):.35;
+        data[k]=rock?CLASS.scree:CLASS.tundra;
+        read.condition[k]=Math.round(255*(rock?ramp(light,62,212):green));
+        if (read.finish) read.finish[k]=0;
+        if (read.verge) read.verge[k]=0;
+      }
     }
-  }
 }
 
 function classify(tile,bounds,step,{taken,isRoad},region) {
@@ -437,7 +445,15 @@ export function weightMaps({grid,condition,lie,verge,finish},bounds,size,water=n
       if (!cls) continue;
       total+=g;
       if (cls<=8) channels[cls-1]+=g;
-      else if (cls===CLASS.mulch) channels[4]+=g;
+      else if (cls===CLASS.tundra) {
+        // Straw, olive tussocks and exposed peat, using the existing detail atlas.
+        const green=condition[p*cols+q]/255;
+        channels[1]+=g*(.72-.55*green);channels[2]+=g*(.15+.55*green);channels[4]+=g*.13;
+      } else if (cls===CLASS.scree) {
+        // Dark weathered rubble through pale talus. Mix grit and coarse grain.
+        const pale=condition[p*cols+q]/255;
+        channels[4]+=g*(.66-.57*pale);channels[5]+=g*(.32+.53*pale);channels[6]+=g*(.02+.04*pale);
+      } else if (cls===CLASS.mulch) channels[4]+=g;
       else {channels[2]+=g*.7;channels[4]+=g*.3;}
     }
     const o=(r*size+k)*4;

@@ -54,7 +54,7 @@ test('EPA dither is mixed and stable across both sides of a Great Plains tile se
   assert.ok(mix.plains>.45 && mix.plains<.55 && Math.abs(mix.plains+mix.midwest-1)<1e-8);
 });
 
-test('treeline thins near and distant crowns, including measured and mapped trees',()=>{
+test('measured and mapped alpine crowns override the treeline but inferred trees do not',()=>{
   const t=tile(39.66362,-105.87947,3657);
   assert.equal(t.region.band,'alpine');
   assert.ok(treeline(48,-108)<treeline(40,-108));
@@ -62,19 +62,36 @@ test('treeline thins near and distant crowns, including measured and mapped tree
   assert.equal(regionAt(39.66,-105.88,2600).band,'montane');
   t.vectors.trees=[[55,55,{taxon:'Pinus ponderosa',height:12}]];
   const crowns=[{x:112,z:112,height:9,radius:3,source:'lidar'}];
-  assert.equal(planTrees(t,{site,crowns,measured:true}).length,0);
+  const kept=planTrees(t,{site,crowns,measured:true});
+  assert.deepEqual(kept.map(p=>p.height),[9,12]);
+  assert.ok(kept.every(p=>['engelmann','subalpineFir','limber'].includes(p.species)));
+  assert.equal(farTrees([{x:1,z:2,y:3657,height:9,source:'lidar'}],t.region,t.origin)[0].count,1);
+  t.vectors.trees=[];
+  const short={...crowns[0],height:2.5};
+  const [stunted]=planTrees(t,{site,crowns:[short],measured:true});
+  assert.equal(stunted.species,'krummholz');
+  assert.ok(stunted.radius>1.8 && stunted.height===2.5);
+  const photo={...short,source:'photo',height:null};
+  assert.deepEqual(planTrees(t,{site,crowns:[photo],measured:true}),[]);
+  const [willow]=planPlanting(t,{site,crowns:[photo]});
+  assert.equal(willow.species,'willow');assert.ok(willow.sy<.7);
   assert.deepEqual(farTrees([{x:1,z:2,y:3657}],t.region,t.origin),[]);
   const [far]=farTrees([{x:1,z:2,y:3657},{x:5,z:4,y:2800}],t.region,t.origin);
   assert.equal(far.count,1);assert.equal(far.data[0],5);
   assert.ok(planPlanting(t,{site,crowns}).every(p=>p.piece==='rock'));
 });
 
-test('open ground switches from grass to scree on steep slopes and above treeline, even without imagery',()=>{
+test('alpine sedge gives way to scree on steep slopes or bright rock with low measured NDVI',()=>{
   const t=tile(39.66,-105.88,2800);
   const classes=()=>new Set(readCover(t,[0,0,32,32],1,options).grid.data);
   assert.deepEqual(classes(),new Set([CLASS.lawn]));
   t.rawHeight=(x,z)=>2800+.8*x+.8*z;
-  assert.deepEqual(classes(),new Set([CLASS.gravel]));
+  assert.deepEqual(classes(),new Set([CLASS.scree]));
   t.rawHeight=()=>3657;
-  assert.deepEqual(classes(),new Set([CLASS.gravel]));
+  assert.deepEqual(classes(),new Set([CLASS.tundra]));
+  t.imagery={color:(x,z,c=[])=>{c[0]=c[1]=c[2]=x<8?95:183;return c;},ndvi:(x,z)=>x>=16?.42:.04};
+  const {grid}=readCover(t,[0,0,32,32],1,options);
+  assert.deepEqual([grid.data[4],grid.data[12],grid.data[20]],[CLASS.tundra,CLASS.scree,CLASS.tundra]);
+  t.imagery.blocks=new Map([['0,0',{source:'naip without infrared'}]]);
+  assert.deepEqual(classes(),new Set([CLASS.tundra]));
 });
