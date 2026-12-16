@@ -1,3 +1,4 @@
+import {numberParam} from '../src/core/query.js';
 // The whole game on the fake world. ?x=&z=&yaw= spawn, ?hud=0, ?quality=
 import {createGame} from '../src/game/index.js';
 import {createFakeWorld} from './game-world.js';
@@ -5,7 +6,7 @@ import {PAINTS} from '../src/game/vehicles/fleet.js';
 import {rng} from '../src/core/rng.js';
 
 export async function startGame({scene,camera,renderer,stage,canvas}) {
-  const q=new URLSearchParams(location.search),num=(k,d)=>q.has(k)?Number(q.get(k)):d;
+  const q=new URLSearchParams(location.search),num=(k,d)=>numberParam(q,k,d,-10000,10000);
   const world=createFakeWorld(scene);
   const own=new Set(scene.children);
   const game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:q.get('quality') ?? 'balanced',hud:q.get('hud')!=='0',assetBase:'../assets/game/'}});

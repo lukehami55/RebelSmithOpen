@@ -1,3 +1,4 @@
+import {numberParam} from '../src/core/query.js';
 import * as THREE from 'three';
 import {createProps} from '../src/render/props.js';
 
@@ -66,7 +67,8 @@ function show(kind) {
   const single=meshes[kind];
   sheet.hidden=!!single;renderer.domElement.hidden=!single;
   if (single) {
-    title.textContent=details[Number(query.get('detail') ?? -1)]?.[1] ?? kind;draw(kind,innerWidth,innerHeight-48,query.has('variant')?Number(query.get('variant')):undefined,details[Number(query.get('detail') ?? -1)]?.[2]);
+    const detail=details[Math.floor(numberParam(query,'detail',-1,-1,details.length-1))];
+    title.textContent=detail?.[1] ?? kind;draw(kind,innerWidth,innerHeight-48,numberParam(query,'variant',undefined,0,255),detail?.[2]);
     return;
   }
   const inspection=query.has('details');

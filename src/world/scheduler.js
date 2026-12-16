@@ -16,7 +16,17 @@ export const sched=k=>SCHED.has(k);
 export const setSched=list=>{SCHED.clear();for (const k of expand(list)) SCHED.add(k);tune();};
 // way300: tiles within 300 m of the way count as on it; wait5: a side tile waits 5 s at speed (tuning, perfaudit A).
 // side65: the way-first wait (not published) only from 65 m/s, where the workers cannot keep up with the side rows anyway.
-function tune() {publishedAside(SCHED.has('aside'));WAY=120;WAIT=20;FROM=12;for (const k of SCHED) {const m=/^(way|wait|side)(\d+)$/.exec(k);if (m && m[1]==='way') WAY=Number(m[2]);if (m && m[1]==='wait') WAIT=Number(m[2]);if (m && m[1]==='side') FROM=Number(m[2]);}}
+function tune() {
+  publishedAside(SCHED.has('aside'));WAY=120;WAIT=20;FROM=12;
+  for (const k of SCHED) {
+    const m=/^(way|wait|side)(\d+)$/.exec(k);
+    if (!m) continue;
+    const value=Number(m[2]);
+    if (m[1]==='way') WAY=Math.min(1024,value);
+    if (m[1]==='wait') WAIT=Math.min(60,value);
+    if (m[1]==='side') FROM=Math.min(120,value);
+  }
+}
 
 export const TILE=256;
 const box=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];

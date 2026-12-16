@@ -1,8 +1,9 @@
+import {benchPoint} from './query.js';
 // LiDAR bench page: ?at=lat,lon[&neighbour=1][&plain=1]. The address is the middle of the tile.
 import {computeWorldOrigin} from '../src/data/geography.js';
 
 const query=new URLSearchParams(location.search);
-const [lat,lon]=(query.get('at') ?? '45.0369,-93.4172').split(',').map(Number);
+const [lat,lon]=benchPoint(query,[45.0369,-93.4172]);
 const here=computeWorldOrigin(lat,lon);
 const origin=computeWorldOrigin(lat+128/here.mPerDegLat,lon-128/here.mPerDegLon);
 const info=document.getElementById('info');

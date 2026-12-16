@@ -9,8 +9,9 @@ import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
-import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,SCHED_LIST,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
+import {GenerationPool} from './generation.js';
 import {roadAhead} from './road-ahead.js';
 import {StreamStats,coverage} from './stream-stats.js';
 import {syncMoorings} from '../render/water-occupancy.js';
@@ -65,42 +66,17 @@ export class World {
     this.openLanes=new Map(); // tile key -> lanes and walks with points there, whose ground has not arrived
     this.joints=new Map(); // junction links by id
     this.network={lanes:[],links:[],walks:[],byId:new Map(),version:0};
-    const spawn=()=>{
-      const worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'}),line=new MessageChannel();
-      worker.onmessage=({data})=>this.receive(data);
-      worker.onerror=event=>console.error('World worker:',event.message);
-      worker.postMessage({type:'net',port:line.port1},[line.port1]);
-      worker.postMessage({type:'sched',list:SCHED_LIST});
-      this.net.postMessage({type:'client',port:line.port2},[line.port2]);
-      return worker;
-    };
     // One worker speaks to the services for all the others: src/data/net.js.
     this.net=new Worker(new URL('../data/net-worker.js',import.meta.url),{type:'module'});
     this.net.onmessage=({data})=>{if (data.type==='log') this.netLog?.(data.log);else this.wire=data;};
     const cores=navigator.hardwareConcurrency || 4;
     // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
-    this.workers=Array.from({length:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2)))},spawn);
-    this.distance=Array.from({length:cores>7?2:1},spawn);
-    // Reads ahead and builds nothing: whoever waits for what it fetches must not wait for its sums too.
-    this.scoutWorker=spawn();
-    // Tile workers read photographs through it: it decodes each once, off their busy threads (data/imagery.js).
-    for (const worker of this.workers) {
-      const line=new MessageChannel();
-      worker.postMessage({type:'photos',port:line.port1},[line.port1]);
-      this.scoutWorker.postMessage({type:'photoClient',port:line.port2},[line.port2]);
-      // and their laser survey (data/lidar/remote.js).
-      if (LIDAR_SCOUT) {
-        const laser=new MessageChannel();
-        worker.postMessage({type:'lidar',port:laser.port1},[laser.port1]);
-        this.scoutWorker.postMessage({type:'lidarClient',port:laser.port2},[laser.port2]);
-      }
-      // and their crown reading (remote-canopy.js).
-      if (CANOPY_SCOUT) {
-        const crowns=new MessageChannel();
-        worker.postMessage({type:'canopy',port:crowns.port1},[crowns.port1]);
-        this.scoutWorker.postMessage({type:'canopyClient',port:crowns.port2},[crowns.port2]);
-      }
-    }
+    this.generation=new GenerationPool({net:this.net,receive:data=>this.receive(data),
+      tiles:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),
+      distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT});
+    this.workers=this.generation.tiles;
+    this.distance=this.generation.distance;
+    this.scoutWorker=this.generation.scout;
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources
     this.beyond=new Set();
@@ -189,7 +165,11 @@ export class World {
     if (!s && this.deadlines) player.deadlines=this.deadlines;
     if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
     this.tell(ahead);
-    if (!this.askedWire || performance.now()-this.askedWire>1000) {this.askedWire=performance.now();this.net.postMessage({type:'stats'});}
+    if (!this.askedWire || performance.now()-this.askedWire>1000) {
+      this.askedWire=performance.now();
+      this.generation.check(this.askedWire);
+      this.net.postMessage({type:'stats'});
+    }
     // What to make next hardly changes from one frame to the next: it is thought about again when something came, or after a moment.
     if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
@@ -760,7 +740,7 @@ export class World {
   stats() {
     const timing={};
     for (const t of this.tiles.values()) for (const [k,v] of Object.entries(t.meta.timing)) (timing[k] ??=[]).push(v);
-    return {stream:{...this.stream.report(),current:this.focus?coverage(this):null},scout:this.scoutLoad,tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
+    return {stream:{...this.stream.report(),current:this.focus?coverage(this):null},scout:this.scoutLoad,restarts:this.generation.restarts,tiles:this.tiles.size,pending:this.pending.size,failed:[...this.failed].map(([k,f])=>[k,f.message]),
       timing:Object.fromEntries(Object.entries(timing).map(([k,v])=>[k,typeof v[0]==='number'?Math.round(v.reduce((a,b)=>a+b,0)/v.length):v.slice(0,2)])),
       lanes:this.network.lanes.length};
   }

@@ -1,3 +1,4 @@
+import {numberParam} from './core/query.js';
 // Player settings. Quality is chosen once at launch; nothing adapts during play.
 export const TIERS={
   low:{shadows:'low',radius:512,ratio:.85,post:false,antialias:true},
@@ -32,10 +33,9 @@ export function loadSettings(params) {
   let saved={};
   try {saved=JSON.parse(localStorage.getItem('rebelsmith-openworld') ?? '{}');} catch {/* private window */}
   const out={...DEFAULTS,quality:saved.quality ?? guess(),...saved};
-  if (TIERS[params.get('quality')]) out.quality=params.get('quality');
-  if (!TIERS[out.quality]) out.quality='balanced';
-  const hour=params.get('hour');
-  if (hour?.trim() && Number.isFinite(Number(hour))) out.hour=Number(hour);
+  if (Object.hasOwn(TIERS,params.get('quality'))) out.quality=params.get('quality');
+  if (!Object.hasOwn(TIERS,out.quality)) out.quality='balanced';
+  out.hour=numberParam(params,'hour',out.hour,0,24);
   const weather=params.get('weather') ?? out.weather;
   out.weather=weather==='storm'?'storm':'clear';
   out.markets=(params.get('markets') ?? out.markets)==='on'?'on':'off';

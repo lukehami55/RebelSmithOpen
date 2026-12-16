@@ -31,6 +31,7 @@ import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
+import {crewParam,radiusParam} from './core/query.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
 const settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -125,7 +126,7 @@ function go(next,session=match) {
   wanted=next;
   shell.loading(next,{night:0,fov:settings.fov});
 }
-const linked=params.get('at')?.split(',').map(Number);
+const linked=params.get('at')?.split(',',3).map(Number);
 if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
 else {
   shell.start();
@@ -133,7 +134,7 @@ else {
 }
 
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
-  radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
+  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory)});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
 const ground=createGroundMaterials(textures);
 const reflects=settings.quality==='high';

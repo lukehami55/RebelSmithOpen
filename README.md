@@ -98,10 +98,11 @@ The report includes the settled road radius at first control, frame times and a 
 ```sh
 npm ci
 npm run dev      # or: npm run build && npm run preview
+npm run dev:lan  # optional, exposes the dev server on all interfaces
 npm test
 ```
 
-Node 22.12 or later. The build in `dist/` is a static site.
+Node 22.12 or later. Dev and preview default to localhost. The build in `dist/` is a static site.
 
 ## Layout
 

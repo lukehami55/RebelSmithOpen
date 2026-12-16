@@ -4,6 +4,7 @@ import {NetQueue,byName,laneOf} from './net-queue.js';
 const MEMORY=72e6,STORE='rebelsmith-ranges-1',KEEP=2600;
 const jobs=new Map(); // key -> job under way
 const clients=new Map(); // port -> Map(id -> {job,want})
+const slots=new Map(); // generation slot -> current client port
 const memory=new Map();
 let memoryBytes=0;
 const stats={asked:0,sent:0,shared:0,memory:0,stored:0,bytes:0,failed:0,dropped:0,rested:0,hosts:{}};
@@ -188,6 +189,16 @@ function cancel(port,id) {
 
 self.onmessage=({data})=>{
   if (data.type==='client') {
+    if (data.slot!==undefined) {
+      const old=slots.get(data.slot);
+      if (old) {
+        old.onmessage=null;
+        old.close();
+        for (const id of clients.get(old).keys()) cancel(old,id);
+        clients.delete(old);
+      }
+      slots.set(data.slot,data.port);
+    }
     clients.set(data.port,new Map());
     data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
   } else if (data.type==='player') queue.player=data.player;

@@ -1,3 +1,5 @@
+import {numberParam} from '../src/core/query.js';
+import {benchPoint} from './query.js';
 // Vegetation bench. ?at=lat,lon &tiles=1 (ring radius) &zoo=1 (every form) &blank=1
 import * as THREE from 'three';
 import {HDRLoader} from 'three/examples/jsm/loaders/HDRLoader.js';
@@ -18,7 +20,7 @@ async function start() {
   renderer.setSize(innerWidth,innerHeight);
   renderer.toneMapping=THREE.ACESFilmicToneMapping;
   const dusk=query.get('light')==='dusk';
-  renderer.toneMappingExposure=Number(query.get('exposure') ?? (dusk?1.2:.78));
+  renderer.toneMappingExposure=numberParam(query,'exposure',(dusk?1.2:.78),0,8);
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFShadowMap;
   renderer.info.autoReset=false;
@@ -30,11 +32,11 @@ async function start() {
   console.log('prototypes',Math.round(performance.now()-t0),JSON.stringify(prototypes.stats.ms));
   const lod=new VegetationLod({scene,prototypes});
   lod.setSun(direction);
-  if (query.has('horizon')) lod.setHorizon(Number(query.get('horizon'))*.8,Number(query.get('horizon')));
+  if (query.has('horizon')) {const h=numberParam(query,'horizon',640,1,10000);lod.setHorizon(h*.8,h);}
   const world={tiles:new Map(),height:()=>0,meta:[]};
   if (query.has('zoo')) zoo(scene,lod);
   else await loadPlace(scene,lod,world);
-  if (query.has('far')) distant(lod,Number(query.get('far')),world);
+  if (query.has('far')) distant(lod,Math.floor(numberParam(query,'far',0,0,100000)),world);
   const grass=query.has('zoo') || query.get('grass')==='0'?null:createGrass({quality:query.get('quality') ?? 'balanced',world:grassWorld(world)});
   if (grass) scene.add(grass.object);
 
@@ -303,8 +305,8 @@ async function gameLight(renderer,scene) {
   const [{createSky},{createSun}]=await Promise.all([import('../src/render/sky.js'),import('../src/render/sun.js')]);
   scene.fog=new THREE.FogExp2('#ffffff',.00024);
   const sky=await createSky(renderer,scene,{url:'../assets/sky/daylight.hdr'});
-  scene.environmentIntensity=Number(query.get('env') ?? .62);
-  const sun=createSun(scene,sky.sun,query.get('quality') ?? 'balanced',[1,.95,.87],Number(query.get('sun') ?? 4.2)),forward=new THREE.Vector3(),focus=new THREE.Vector3();
+  scene.environmentIntensity=numberParam(query,'env',.62,0,20);
+  const sun=createSun(scene,sky.sun,query.get('quality') ?? 'balanced',[1,.95,.87],numberParam(query,'sun',4.2,0,100)),forward=new THREE.Vector3(),focus=new THREE.Vector3();
   let dirty=true;
   return {direction:sky.sun,lights:sun.cascades.map(c=>c.light),update(camera,world) {
     camera.getWorldDirection(forward).setY(0).normalize();
@@ -322,9 +324,9 @@ async function duskLight(renderer,scene) {
   hdr.mapping=THREE.EquirectangularReflectionMapping;
   scene.environment=new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
   scene.background=hdr;
-  scene.environmentIntensity=Number(query.get('env') ?? 1);
+  scene.environmentIntensity=numberParam(query,'env',1,0,20);
   scene.fog=new THREE.FogExp2(0xb8c6d4,.00055);
-  const direction=sunOf(hdr),sun=new THREE.DirectionalLight(0xfff0d8,Number(query.get('sun') ?? 3.2)),texel=340/4096;
+  const direction=sunOf(hdr),sun=new THREE.DirectionalLight(0xfff0d8,numberParam(query,'sun',3.2,0,100)),texel=340/4096;
   sun.castShadow=true;
   sun.shadow.mapSize.set(4096,4096);
   Object.assign(sun.shadow.camera,{left:-170,right:170,top:170,bottom:-170,near:1,far:700});
@@ -388,8 +390,8 @@ function zoo(scene,lod) {
 }
 
 async function loadPlace(scene,lod,world) {
-  const [lat,lon]=(query.get('at') ?? '45.0369,-93.4172').split(',').map(Number),origin=computeWorldOrigin(lat,lon),source=new TileSource();
-  const ring=Number(query.get('tiles') ?? 1),jobs=[];
+  const [lat,lon]=benchPoint(query,[45.0369,-93.4172]),origin=computeWorldOrigin(lat,lon),source=new TileSource();
+  const ring=Math.floor(numberParam(query,'tiles',1,0,2)),jobs=[];
   for (let tz=-ring;tz<=ring;tz++) for (let tx=-ring;tx<=ring;tx++) jobs.push([tx,tz]);
   await Promise.all(jobs.map(async([tx,tz])=>{
     let tile=null;
