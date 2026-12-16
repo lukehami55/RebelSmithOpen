@@ -73,6 +73,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
     update(focus,forward,...changes) {
       frame++;
       const dirty=changes.reduce(joinChanges,false),all=dirty===true,list=dirty || null;
+      let middleMoved=false;
       cascades.forEach((c,i)=>{
         // Lean the box ahead of the viewer, where shadows are seen.
         p.copy(focus).addScaledVector(forward,c.half*(i===0?.45:.4));
@@ -81,6 +82,16 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         const moved=x!==c.x || y!==c.y || w!==c.w;
         // After a leap the casters are sorted anew over the next frames: those maps are drawn again when they have been.
         if (!(Math.hypot(x-c.x,y-c.y)<step*1.6)) c.again=3;
+        // When both outer boxes step, hold the wide map AND its transform
+        // together for one frame. Only one ordinary translation may wait:
+        // depth steps, turns/leaps, new casters and outstanding work never do.
+        if (i===1) middleMoved=moved;
+        if (i===2 && moved && middleMoved && w===c.w && !dirty && !c.again &&
+            !c.owed && !c.stale.length && !c.deferred) {
+          c.deferred=true;
+          return;
+        }
+        c.deferred=false;
         if (i===0 || moved || all || c.again) {
           if (c.again) c.again--;
           redraw(c,x,y,w);
