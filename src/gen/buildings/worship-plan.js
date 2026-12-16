@@ -7,6 +7,11 @@ import {worshipStyle,spireEvidence,towerPart} from './worship.js';
 import {ringEdges} from './flat.js';
 import {mainFront} from './frontage.js';
 
+// Drum height and crown rise in radii. Only the mosque kit has side towers.
+const crowns={
+  dome:{width:.25,drum:.32,rise:1},onion:{width:.18,drum:.32,rise:1.65},
+  cone:{width:.18,drum:.95,rise:1.3},saucer:{width:.25,drum:.32,rise:.45},
+};
 const snap=(n,min,max,step)=>Math.max(min,Math.min(max,Math.round(n/step)*step));
 
 /** Largest safe seat sampled on a small fixed grid. Never bridge an open court. */
@@ -41,8 +46,9 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
     return [{kind:top,x:tower?.x ?? x,z:tower?.z ?? z,r,base:tower?-.5:deck-.8,
       y:Number.isFinite(tip)?Math.max(peak+1,tip-rise):peak+snap(r*2.2,2,4,.5),rise}];
   }
-  const r=snap(Math.min(room*.8,span*(top==='onion'?.18:.25)),1,10,.5);
-  const pieces=[{kind:top,x,z,r,base:deck-.8,y:peak+snap(r*.32,1,3,.5),rise:snap(r*(top==='onion'?1.65:1),1,15,.5)}];
+  const {width,drum,rise:ratio}=crowns[top];
+  const r=snap(Math.min(room*.8,span*width),1,10,.5);
+  const pieces=[{kind:top,x,z,r,base:deck-.8,y:peak+snap(r*drum,1,top==='cone'?9:3,.5),rise:snap(r*ratio,.5,15,.5)}];
   if (top!=='dome' || b.area<240) return pieces;
   const radius=snap(span*.045,.75,1.75,.25);
   const y=peak+snap(span*.38,6,18,.5),rise=snap(radius*3,2,5,.5);
@@ -67,7 +73,7 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
 
 export function worshipHall(p,g) {
   const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
-  const gabled=!['flat','dome','onion'].includes(top) && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
+  const gabled=top!=='flat' && !crowns[top] && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
   const dec=gabled && reg.orthogonal && !b.holes?.length && p.f.area<=2200?decompose(reg.local):null;
   const nave=dec?.coverage>=.9;
   let pitch=measuredPitch(p,floor,{over:.4,least:3});
@@ -84,7 +90,7 @@ export function worshipHall(p,g) {
   // A raised sanctuary can occupy just one wing. Seat the dome on that
   // measured deck if it overlaps the drum, keeping its full skirt visible.
   const crown=pieces[0];
-  if (!pitch && crown && (top==='dome' || top==='onion')) {
+  if (!pitch && crown && crowns[top]) {
     const [u,v]=reg.frame.local(crown.x,crown.z);
     const deck=roofLevels(p)?.raised.find(d=>Math.min(d.w,d.d)>crown.r*1.6 &&
       Math.abs(d.u-u)<d.w/2+crown.r && Math.abs(d.v-v)<d.d/2+crown.r && p.obs.ground+d.y>floor+height+.25);

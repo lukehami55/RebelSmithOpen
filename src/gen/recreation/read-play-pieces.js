@@ -1,11 +1,10 @@
-import {colourClass,lightness,SCHEMES} from './palette.js';
+import {colourClass,lightness,playColour,playSlots,PLAY_SCHEMES} from './palette.js';
 import {components} from './evidence.js';
 
 export function schemeSlot(hue,slot,fallback) {
   if (!hue) return fallback;
-  const same=(_,i)=>colourClass(SCHEMES[i][slot].slice(1).match(/../g).map(v=>parseInt(v,16)))===hue;
-  const matched=SCHEMES.findIndex(same);
-  return same(null,fallback) || matched<0?fallback:matched;
+  if (playSlots[fallback][slot]===hue) return fallback;
+  return PLAY_SCHEMES.find(i=>playSlots[i][slot]===hue) ?? fallback;
 }
 
 // Separate contiguous plastic colours from the large continuous safety surface.
@@ -29,12 +28,28 @@ export function readExposed(look,mask,frame) {
   return out.sort((a,b)=>b.length-a.length).slice(0,6);
 }
 
-export function blobHue(look,cells) {
+// Count coherent equipment colours once per component. Strong paint can be
+// seen in only a few cells. Dark materials need support against cast shadows.
+export function blobHue(look,cells,votes) {
   const hues={};
   for (const i of cells) {
-    const c=look.rgb.subarray(i*3,i*3+3),h=colourClass(c);
-    if (lightness(c)>52 && Math.max(...c)-Math.min(...c)>38 && /red|orange|blue|purple|yellow|teal/.test(h)) hues[h]=(hues[h] ?? 0)+1;
+    const rgb=look.rgb.subarray(i*3,i*3+3),h=playColour(rgb);
+    if (!h || look.ndvi[i]>.12 || look.lum[i]<23) continue;
+    const muted=h==='black' || h==='brown';
+    const spread=Math.max(...rgb)-Math.min(...rgb);
+    if (!muted && spread<(h==='green' || h==='pink'?14:24)) continue;
+    // Cool blue-grey shadow and sunlit bark are common on loose fill.
+    if ((h==='blue' || h==='teal') && rgb[2]-rgb[0]<28 && look.lum[i]<105) continue;
+    if ((h==='orange' || h==='yellow') && spread<66) continue;
+    hues[h]=(hues[h] ?? 0)+1;
   }
-  return Object.entries(hues).sort((a,b)=>b[1]-a[1]).find(([,n])=>n>=4)?.[0];
+  let best=0,hue;
+  for (const [h,n] of Object.entries(hues)) {
+    const neutral=h==='black' || h==='brown';
+    if (n<(neutral?4:2)) continue;
+    const weight=neutral?Math.min(6,n*.4):Math.min(24,n);
+    if (votes) votes[h]=(votes[h] ?? 0)+weight;
+    if (weight>best) {best=weight;hue=h;}
+  }
+  return hue;
 }
-

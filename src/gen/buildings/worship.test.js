@@ -31,7 +31,14 @@ for (const [e,tradition,top] of [
   [{category:'roman_catholic_place_of_worship'},'christian','cross'],
   [{denomination:'baptist'},'christian','cross'],
   [{name:'First Baptist Church'},'christian','cross'],
-  [{denomination:'greek_orthodox',religion:'christian'},'orthodox','onion'],
+  [{denomination:'greek_orthodox',religion:'christian'},'orthodox','saucer'],
+  [{denomination:'russian_orthodox',name:'Greek Orthodox Church'},'orthodox','onion'],
+  [{denomination:'ukrainian_orthodox'},'orthodox','onion'],
+  [{denomination:'armenian_apostolic',religion:'christian'},'orthodox','cone'],
+  [{category:'orthodox_place_of_worship',name:'Armenian Apostolic Church'},'orthodox','cone'],
+  [{religion:'christian',name:'Greek Orthodox Cathedral'},'orthodox','saucer'],
+  ...['Armenian','coptic_orthodox','Ethiopian Orthodox Tewahedo Church','syriac','eritrean_orthodox','oriental_orthodox']
+    .map(denomination=>[{denomination},'orthodox','cone']),
   [{name:'Eastern Orthodox Church'},'orthodox','onion'],
   [{kind:'temple',name:'Sri Mandir'},'hindu','flat'],
   [{category:'hindu_temple'},'hindu','flat'],
@@ -101,6 +108,7 @@ function checkTip(out,expected) {
   return peak;
 }
 for (const [e,top] of [
+  [{denomination:'armenian_apostolic'},'cone'],[{denomination:'greek_orthodox'},'saucer'],
   [{kind:'mosque'},'dome'],[{kind:'synagogue'},'flat'],[{},'none'],
   [{religion:'christian',roofShape:'pyramidal'},'cross'],[{kind:'church',denomination:'lds',roofShape:'spire'},'spire'],
   [{kind:'church',name:'Kingdom Hall'},'flat'],[{name:'Orthodox Church'},'onion'],
@@ -176,5 +184,26 @@ test('a mapped pyramidal tower receives a cross only for a Christian hall',()=>{
     assert.ok(t.buildingPlan.buildings[0].parts);
     checkTip(generateBuildings(t),kind==='church');
     checkTip(generateFarBuildings(t),kind==='church');
+  }
+});
+
+test('Orthodox crowns keep one drum and the same profile at both detail levels',()=>{
+  for (const denomination of ['armenian_apostolic','greek_orthodox']) {
+    const t=fixture({denomination},48,36),p=hydrate(t.buildingPlan.buildings[0]);
+    const {pieces,floor}=worshipHall(p,{mean:0,hi:0}),[q]=pieces;
+    assert.equal(pieces.length,1);
+    const cone=q.kind==='cone';
+    assert.ok(cone?q.rise>q.r && q.y-q.base>q.r*.9:q.rise<q.r*.6);
+    const profile=out=>{
+      const points=new Set();
+      for (const {position:v} of out.meshes) for (let i=0;i<v.length;i+=3) {
+        const h=v[i+1]-floor-q.y;
+        if (h>.001) points.add([h.toFixed(2),Math.hypot(v[i]-q.x,v[i+2]-q.z).toFixed(2)].join(','));
+      }
+      return points;
+    };
+    const near=profile(generateBuildings(t));
+    assert.equal(near.size,cone?1:7);
+    assert.deepEqual(profile(generateFarBuildings(t)),near);
   }
 });

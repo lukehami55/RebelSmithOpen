@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {planPromenade} from './promenade.js';
 import {assemble} from './assemble.js';
 import {areaOf,boundsOf,circleRing,insideShape,lineDistance,makeFrame,meet} from './geometry.js';
-import {playOutline} from './play-pad.js';
 import {readPlayground} from './read-playground.js';
 import {planPlayground} from './plan-playground.js';
 import {planDiamond} from './plan-diamond.js';
@@ -72,23 +71,19 @@ test('a broad hall reserves the same crossing height with and without roof retur
   assert.deepEqual(over(4.7),surveyed);
 });
 
-test('light fill follows the observed rim, with a flush approach reserved before equipment',()=>{
+test('washed fill retains the mapped rim, with a flush approach reserved before equipment',()=>{
   const p=area('playground',circleRing(0,0,11,8).map(([x,z])=>[x*1.9,z]));
   const bare=(x,z)=>Math.hypot(x/20,z/11)<1;
   const t=tile({paths:[line([[0,28],[0,12]],{cls:'footway'})]});
   t.imagery=image((x,z)=>bare(x,z)?[192,184,164]:[80,115,62],(x,z)=>bare(x,z)?0:.35);
   const o=readPlayground(t,p),r=planPlayground(o);
-  assert.equal(o.shape.outer.length,32);
-  assert.equal(o.finish,'woodchips-bleached');
+  assert.strictEqual(o.shape.outer,p.outer);
+  assert.equal(o.finish,'woodchips-pale');
   assert.equal(o.access.length,1);
   assert.ok(r.regions.some(q=>q.finish==='concrete' && insideShape(0,10,q)));
   assert.ok(r.regions.some(q=>q.finish==='concrete' && insideShape(0,11.8,q)));
   assert.ok(r.placed.length>0 && r.placed.every(q=>lineDistance(q.x,q.z,o.access[0].points)>1));
   for (const [i,q] of r.regions.entries()) for (const s of r.regions.slice(i+1)) assert.ok(meet(q,s).reduce((sum,g)=>sum+areaOf(g),0)<.1);
-  assert.strictEqual(playOutline(p,null),p.outer);
-  assert.strictEqual(playOutline(p,image(()=>[170,163,151],()=>0)),p.outer);
-  const box=area('playground',rect(-12,-6,12,6));
-  assert.strictEqual(playOutline(box,t.imagery),box.outer);
 });
 
 test('an off-centre dugout roof moves the fence opening on the same side',()=>{

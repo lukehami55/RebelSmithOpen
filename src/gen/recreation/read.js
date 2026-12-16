@@ -113,8 +113,8 @@ export function* readSteps(tile) {
   const grounds=wholeParts(tile,v.playgrounds).filter(near);
   for (const p of grounds) {
     if (grounds.some(q=>q!==p && areaOf(q)>areaOf(p) && insideShape(...centroid(p.outer),q))) continue;
-    // The outline where the picture puts it: hand tracing is often a few metres off.
-    const obs=readPlayground(tile,fitted(tile,p,6));
+    // Keep pad vertices registered with mapped entrances, walks and equipment.
+    const obs=readPlayground(tile,p);
     if (obs) (/splash/.test(p.equipment ?? '')?out.splash:out.playgrounds).push(obs);
   }
   const pools=joinParts(v.pools.filter(near)).filter(p=>{
