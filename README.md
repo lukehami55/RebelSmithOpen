@@ -11,6 +11,8 @@ Start in third person. Press **V** or click the right stick to cycle through cha
 The view stays selected when you leave the car and climb back in. Hold **Q** or **Z** for a left or right
 shoulder check in hood or cockpit view. In drone mode the same view button toggles a clean capture.
 
+Hold **C** to crouch on foot, dive while swimming or descend in drone mode. Use **Space** to jump, surface or rise.
+
 Settings includes **Driving gloves** and **Weather**. A new profile starts in clear weather. Choose Storm
 to see rain and hear the road change as it gets wet. Pavement takes time to dry after the rain stops.
 

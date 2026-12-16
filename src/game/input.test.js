@@ -32,6 +32,20 @@ test('walking: fire, aim, jump, reload',()=>{
   assert.ok(m.fire && m.aim && m.jump && m.reload && m.moveY===1);
   assert.ok(!mapInput(raw([],[],{fire:true}),'drive').fire);
 });
+test('only C crouches on foot and descends in flight among these keys',()=>{
+  for (const code of ['ControlLeft','ControlRight','KeyC']) {
+    assert.equal(mapInput(raw([code]),'walk').crouch,code==='KeyC',code);
+    assert.equal(mapInput(raw([code]),'fly').rise,code==='KeyC'?-1:0,code);
+  }
+});
+test('browser shortcuts pass through without adding held game keys',t=>{
+  const {win,input,send}=rig(t);
+  for (const code of ['ControlLeft','ControlRight','KeyW','KeyS','KeyD','KeyC']) {
+    assert.equal(send(win,'keydown',{code,ctrlKey:true}),true,code);
+  }
+  assert.equal(input.raw.keys.size,0);
+  assert.equal(input.raw.pressed.size,0);
+});
 test('drone rises and descends',()=>{
   assert.equal(mapInput(raw(['Space']),'fly').rise,1);
   assert.equal(mapInput(raw(['KeyC']),'fly').rise,-1);

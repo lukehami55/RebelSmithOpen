@@ -4,18 +4,19 @@
 //   prompt('{enter} Take the boat') text with glyphs in it
 import './glyphs.css';
 
+const downKey='C'; // Crouch, dive and drone descent share one keyboard key.
 /** action: [keyboard, pad]. A pad entry is a button name; several keys or buttons are separated by spaces. */
 export const BINDINGS={
   supply:['B','View'],purchase:['1–6','Y'],
-  enter:['E','Y'],attack:['F','LB'],reload:['R','X'],view:['V','RS'],jump:['Space','A'],crouch:['C','B'],boost:['Shift','RB'],
+  enter:['E','Y'],attack:['F','LB'],reload:['R','X'],view:['V','RS'],jump:['Space','A'],crouch:[downKey,'B'],boost:['Shift','RB'],
   fire:['LMB','RT'],aim:['RMB','LT'],throttle:['W','RT'],brake:['S','LT'],steer:['A D','LX'],move:['W A S D','L'],look:['Mouse','R'],handbrake:['Space','X'],stop:['S','A'],
-  rise:['Space','RT'],descend:['C','LT'],zoom:['Wheel',''],confirm:['Enter','A'],cancel:['Esc','LB'],target:['W A S D','L'],
+  rise:['Space','RT'],descend:[downKey,'LT'],zoom:['Wheel',''],confirm:['Enter','A'],cancel:['Esc','LB'],target:['W A S D','L'],
   drive:['1',''],walk:['2',''],fly:['3',''],cycle:['1 2 3','View'],map:['M','Up'],mark:['X','Down'],lights:['L','Right'],horn:['H','Left'],right:['R','X'],
   hour:['T',''],season:['Y',''],mute:['N',''],help:['F1',''],pause:['Esc','Menu'],
   select:['Enter','A'],back:['Esc','B'],nav:['↑ ↓','Dpad'],resume:['Esc','Menu'],teleport:['T','X'],pan:['Drag','L'],scale:['Wheel','LT RT'],pin:['Click','A'],delete:['Backspace','X'],
 };
 /** Keys as other code writes them in <kbd>, back to the action they belong to. */
-const KEY_ACTION={E:'enter',F:'attack',R:'reload',V:'view',M:'map',C:'crouch',X:'mark',Enter:'confirm',Esc:'cancel',Space:'jump',T:'hour',N:'mute'};
+const KEY_ACTION={E:'enter',F:'attack',R:'reload',V:'view',M:'map',[downKey]:'crouch',X:'mark',Enter:'confirm',Esc:'cancel',Space:'jump',T:'hour',N:'mute'};
 
 const NAMES={
   playstation:{A:'✕',B:'○',X:'□',Y:'△',LB:'L1',RB:'R1',LT:'L2',RT:'R2',View:'Create',Menu:'Options',LS:'L3',RS:'R3'},
