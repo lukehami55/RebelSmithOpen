@@ -356,7 +356,10 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     traffic.setEnabled(true);
     garage.hero.model.setVisible(true);
   }
-  function spawn(x,z,heading=0,match=null) {
+  function spawn(x,z,heading=0,match=null,arrivalMode='drive') {
+    // Never run a pending local move in the new coordinate frame.
+    busy=null;fade.style.opacity='0';
+    if (combat.targeting) combat.cancel();
     recovery.reset();tried.t=-9;
     const evacuation=match?prepared:null;
     if (match) prepared=null;
@@ -381,6 +384,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
         rig.snap();
       }});
     }
+    if (!match && arrivalMode!=='drive') enterMode(arrivalMode,{instant:true});
     rig.look.orbit=0;
     setFocus();spawned=true;
     for (let k=0;k<60;k++) world.solids.update(x,z);
@@ -520,6 +524,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     world.solids.update(focus.x,focus.z);
     const mapped=hud?.mapOpen;
     handle(i,dt);
+    if (paused) return; // A controller map pick may have opened a new world.
     const stopped=zombies?.update(dt,mapped?{}:i);
     const idle=mapped || busy || transit.busy || stopped?{moveX:0,moveY:0}:null,driving=mode==='drive',aboard=driving && !boats.active;
     if (!zombies) garage.update(dt,idle?{brake:mapped?0:1}:i,aboard && !idle,focus);
