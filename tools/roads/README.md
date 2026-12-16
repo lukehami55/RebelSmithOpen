@@ -19,8 +19,9 @@ runs (chord ends + section), and the game takes the run nearest the middle of th
 (about 6.9 km at 45 N): `'RFX1'`, u32 zoom info, 1024 x (u32 offset, u32 length) row-major, then one gzip'd JSON per bucket.
 The game reads one 256-byte index row and one bucket by HTTP range (`src/data/road-facts.js`, through `data/net.js`, kept).
 A bucket holds every kept way within 30 m of it, so a street reads only the bucket under the middle of its reading stretch.
-Tags Overture already carries (surface, maxspeed, bridge, layer) are used for matching and not shipped; AADT keeps two
-significant digits. Outputs are sorted and gzip'd with mtime 0: the same inputs give the same bytes.
+Speed, bridge and layer come from Overture. Keep OSM surface detail even when Overture generalises it to "paved".
+The extractor also retains tunnel and embankment on drivable ways, turning circle/loop diameters and tactile paving
+on surveyed crossings. AADT keeps two significant digits. Outputs are sorted and gzip'd with mtime 0.
 
 ## Rebuild for a new OSM date
 
@@ -38,3 +39,33 @@ Every build goes in a NEW folder (`osm-YYMMDD`, the extract's date): set `VERSIO
 the old folder. Never overwrite a published folder: `data/net.js` keeps byte ranges of these files for good, so old index rows
 would meet new buckets. Delete the raw downloads after (`../roaddata-raw`).
 For a quick look at one place, add `--bbox w,s,e,n` to `pack.py` and run `osm_extract.py` on a state extract.
+
+## Refresh road detail without repeating the HPMS match
+
+The partial build uses the national RFX1 pack from 2026-12-03 as its base. It adds detail from Geofabrik US
+state extracts dated 2026-12-15. Use the same dated files and Python and zlib versions for byte comparisons.
+The example uses Bash in an activated venv with the dependencies above. Start with empty output directories.
+
+```bash
+set -eu
+mkdir -p work/detail work/pbf work/base
+git archive 32fc555 public/assets/roads/osm-261203 | tar -x -C work/base
+for state in connecticut delaware indiana iowa kansas massachusetts new-hampshire rhode-island vermont
+do
+  curl -fL -o "work/pbf/$state.osm.pbf" "https://download.geofabrik.de/north-america/us/$state/$state-261215.osm.pbf"
+  python -I tools/roads/osm_extract.py "work/pbf/$state.osm.pbf" "work/pbf/$state.pkl"
+  python -I tools/roads/pack.py "work/pbf/$state.pkl" --details-only "work/detail/$state" --osm-date 2026-12-15
+done
+python -I tools/roads/pack.py --merge-details work/base/public/assets/roads/osm-261203 work/merged work/detail/*
+python -B tools/roads/test_road_details.py
+```
+
+The intermediate detail packs contain no federal data and cannot be deployed alone. The merge retains old
+ways, islands, tag profiles and HPMS assignments, including section runs. It joins by way ID within each bucket
+and by quantised position and highway type for nodes, since RFX1 stores no node ID. A moved node can therefore
+remain at its old position too. Missing tags or deleted features in the newer source do not erase earlier facts.
+Shared state edges are merged in sorted region order. The manifest records both dates and the state list.
+Unchanged buckets retain their original compressed bytes. There is no extra request per tile.
+
+For a complete national refresh use the US extract and HPMS procedure above, with a pinned download date.
+Use a new folder and update VERSION even if the underlying federal inventory has not changed.

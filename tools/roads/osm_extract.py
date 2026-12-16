@@ -17,7 +17,7 @@ DRIVE = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary
          'tertiary_link', 'unclassified', 'residential', 'living_street', 'service', 'busway', 'road'}
 SKIP_SERVICE = {'driveway', 'parking_aisle', 'drive-through', 'emergency_access'}
 WAY_KEY = re.compile(r'^(lanes|turn:lanes|width|est_width|placement|divider|oneway|junction|maxspeed|cycleway|sidewalk|parking|shoulder|'
-                     r'bridge|embankment|layer|surface|bus:lanes|busway|psv:lanes|hov:lanes|change:lanes|lane_markings|traffic_calming|overtaking|'
+                     r'bridge|embankment|tunnel|layer|surface|bus:lanes|busway|psv:lanes|hov:lanes|change:lanes|lane_markings|traffic_calming|overtaking|'
                      r'service|highway|median|verge|kerb|dual_carriageway|motorroad)(:|$)')
 NOISE = re.compile(r':(surface|smoothness|note|source|lit|name|fixme|description|check_date|start_date|survey|colour|segregated|conditional|restriction|ref|advisory|type|hgv|maxstay|fee|zone|authentication|capacity|disabled|time|access)(:|$)|^(source)')
 NODE_KEY = re.compile(r'^(highway|railway|crossing|crossing:markings|crossing:island|crossing:signals|crossing_ref|kerb|traffic_calming|'
