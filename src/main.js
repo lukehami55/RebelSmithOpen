@@ -100,7 +100,13 @@ function cancel() {
     document.title='RebelSmith OpenWorld';
   }
 }
+function covered(next) {
+  if (withinUsCoverage(next.lat,next.lon)) return true;
+  shell.toast('Outside the lower 48. Choose a place in the contiguous U.S.');
+  return false;
+}
 function go(next,session=match) {
+  if (!covered(next)) return;
   match=session;
   if (ready) {open(next);return;}
   wanted=next;
@@ -108,7 +114,10 @@ function go(next,session=match) {
 }
 const linked=params.get('at')?.split(',').map(Number);
 if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
-else shell.start();
+else {
+  shell.start();
+  if (linked) shell.toast('This link is outside the lower 48. Pick another location.');
+}
 
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
   radius:Number(params.get('radius')) || tier.radius,crew:Number(params.get('crew')) || 0});
@@ -236,6 +245,7 @@ let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
 function open(next) {
+  if (!covered(next)) return;
   place=next;
   opened++;
   // The frame is fixed on the Earth (data/frame.js): the address is home, not (0,0).
@@ -349,6 +359,7 @@ function pause(why='') {
 }
 /** To a place by foot of the player ('mark') or at once ('teleport'). Ground already standing needs no loading. */
 function travel(next,how) {
+  if (!covered(next)) return;
   if (match && how!=='mark') {shell.toast('Leave Zombies to change locations');return;}
   if (how==='mark') {
     game.waypoint.set(next);

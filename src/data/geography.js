@@ -1,15 +1,10 @@
+import {withinLower48} from './lower48.js';
+export {withinLower48,withinLower48 as withinUsCoverage};
 export {computeWorldOrigin} from './upstream-geo.js';
 
 export function wrapLongitude(longitude) {
   if (longitude>=-180 && longitude<180) return longitude;
   return ((longitude+180)%360+360)%360-180;
-}
-
-// Coarse coverage for U.S. states and populated territories. This is a data-loading envelope.
-export function withinUsCoverage(lat,lon) {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon<-180 || lon>180) return false;
-  // The sources cover the lower 48 states.
-  return lat>=24.2 && lat<=49.6 && lon>=-125.5 && lon<=-66.4;
 }
 
 export const toWorld = (lat, lon, origin) => [
@@ -35,33 +30,38 @@ export function canonicalBoxes([west,south,east,north]) {
 }
 
 // World Explorer's coordinate syntax and Photon → Nominatim lookup.
-export async function searchAddress(query, signal) {
+export async function searchAddress(query, signal, onOutside) {
   const q = query.trim();
   const coordinates = q.match(/^\s*([-+]?\d+(?:\.\d+)?)\s*[,;\s]\s*([-+]?\d+(?:\.\d+)?)\s*$/);
   if (coordinates) {
     const [lat, lon] = coordinates.slice(1).map(Number);
-    if (withinUsCoverage(lat,lon)) {
+    if (withinLower48(lat,lon)) {
       return [{lat, lon, name:`${lat.toFixed(5)}, ${lon.toFixed(5)}`}];
     }
-    throw new Error('Enter latitude and longitude within the U.S.');
+    throw new Error('Outside the lower 48. Enter coordinates in the contiguous U.S.');
   }
   const escaped=encodeURIComponent(q);
   const number=q.match(/^([0-9]+[A-Za-z]?)\s/)?.[1]?.toLowerCase();
   let approximate=[];
-  let providerResponded=false;
+  let providerResponded=false,first=true;
   const sources = [
     [`https://photon.komoot.io/api/?q=${escaped}&limit=5&countrycode=US`, data => (data.features ?? []).map(({geometry, properties:p}) => ({
-      lon:geometry.coordinates[0], lat:geometry.coordinates[1], houseNumber:p.housenumber,
+      lon:geometry.coordinates[0], lat:geometry.coordinates[1], country:p.countrycode, houseNumber:p.housenumber,
       name:[p.street ? [p.housenumber,p.street].filter(Boolean).join(' ') : p.name, p.city ?? p.county, p.state].filter(Boolean).join(', '),
     }))],
     [`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=us&limit=5&q=${escaped}`,
-      data=>data.map(p=>({lat:+p.lat,lon:+p.lon,name:p.display_name,houseNumber:p.address?.house_number}))],
+      data=>data.map(p=>({lat:+p.lat,lon:+p.lon,name:p.display_name,country:p.address?.country_code,houseNumber:p.address?.house_number}))],
   ];
   for (const [url, decode] of sources) {
     try {
       const response = await fetch(url, {signal:AbortSignal.any([signal, AbortSignal.timeout(5200)])});
       if (response.ok) {
-        const results = decode(await response.json()).filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+        const hits=decode(await response.json()).filter(r=>Number.isFinite(r.lat) && Number.isFinite(r.lon));
+        const results=hits.filter(r=>r.country?.toUpperCase()==='US' && withinLower48(r.lat,r.lon));
+        if (first && hits.length) {
+          first=false;
+          if (hits[0]!==results[0]) onOutside?.(hits[0].name || q);
+        }
         providerResponded=true;
         if (!number && results.length) return results;
         const exact=results.filter(r=>String(r.houseNumber ?? '').toLowerCase()===number);

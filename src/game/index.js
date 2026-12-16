@@ -4,6 +4,7 @@
 //   each frame: game.update(dt,time)      moves everything and the camera
 // options: {quality:'low'|'balanced'|'high', container, units:'imperial'|'metric', audio:true, hud:true,
 //           assetBase:'assets/game/', onPause(), fov}
+import {toGeo,withinLower48} from '../data/geography.js';
 import * as THREE from 'three';
 import {createAssets} from './assets.js';
 import {createInput,controls} from './input.js';
@@ -386,9 +387,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
   /** Move the active body to the nearest road point. */
   function travel(x,z) {
-    if (zombies) return false;
+    if (zombies || !withinLower48(...toGeo(x,z,source.origin))) return false;
     const n=traffic.index.nearest(x,z,120,l=>!l.isLink) ?? (mode!=='drive' && world.groundAt(x,z)?{x,z,y:world.groundAt(x,z).y,dx:0,dz:1}:null);
-    if (!n) return false;
+    if (!n || !withinLower48(...toGeo(n.x,n.z,source.origin))) return false;
     return behindFade(()=>{
       const yaw=Math.atan2(n.dx,n.dz);
       if (mode==='drive') {if (boats.active) {boats.leave();garage.use(garage.hero);}garage.recall().place(n.x,n.z,yaw,n.y+.5);}
@@ -403,7 +404,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
   function onMapClick(p) {
     if (p.target) combat.setTarget(p.x,p.z);
-    else options.onMapPoint?.(p);
+    else if (withinLower48(...toGeo(p.x,p.z,source.origin))) options.onMapPoint?.(p);
   }
   function setFocus() {
     const s=mode==='drive'?ride().state:mode==='walk'?walker.state:drone.state;

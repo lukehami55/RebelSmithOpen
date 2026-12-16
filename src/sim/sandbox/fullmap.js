@@ -2,7 +2,8 @@
 // or drag to look about, pinch (or the wheel, or the buttons) to zoom and tap a place; then set a waypoint there or go there with
 // the projectile as it is.
 import {say,compass} from '../../game/nav/geo.js';
-import {addressAt,suggest} from '../../ui/places.js';
+import {withinLower48,mapBounds,outsideMessage} from '../../data/lower48.js';
+import {addressAt,suggest,coverageNotice,resultDetail} from '../../ui/places.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const el=(tag,cls,text='')=>{const e=document.createElement(tag);if (cls) e.className=cls;if (text) e.textContent=text;return e;};
@@ -38,11 +39,16 @@ export function createFullMap({painter,geo,onWaypoint,onTeleport,onToggle}) {
   };
   new ResizeObserver(fit).observe(canvas);
   const local=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
+  function constrain() {
+    const [[west,south],[east,north]]=mapBounds;
+    const [x0,z0]=geo.toWorld(north,west),[x1,z1]=geo.toWorld(south,east);
+    view.x=clamp(view.x,x0,x1);view.z=clamp(view.z,z0,z1);
+  }
   function zoom(f,px=box[0]/2,py=box[1]/2) {
     const a=painter.unproject(px,py,box[0],box[1],view);
     view.scale=clamp(view.scale*f,.004,6);
     const b=painter.unproject(px,py,box[0],box[1],view);
-    view.x+=a.x-b.x;view.z+=a.z-b.z;
+    view.x+=a.x-b.x;view.z+=a.z-b.z;constrain();
   }
   function describe() {
     if (!pin || !last) return;
@@ -55,16 +61,18 @@ export function createFullMap({painter,geo,onWaypoint,onTeleport,onToggle}) {
     // A tap near the waypoint picks the waypoint itself, to clear it.
     const near=!named && waypoint && Math.hypot(p.x-waypoint.x,p.z-waypoint.z)*view.scale<28;
     pin=near?{...waypoint,waypoint:true}:{x:p.x,z:p.z,title:named?.title ?? null};
+    pin.outside=mark.disabled=go.disabled=!withinLower48(...geo.toGeo(pin.x,pin.z));
+    if (go.disabled) pin.title=outsideMessage;
     bar.hidden=false;mark.hidden=near;drop.hidden=!waypoint;
     describe();
     // A tapped place is named by its address, when there is one.
     naming?.abort();
-    if (!near && !named) {
+    if (!go.disabled && !near && !named) {
       const mine=naming=new AbortController(),[lat,lon]=geo.toGeo(p.x,p.z),was=pin;
       addressAt(lat,lon,mine.signal).then(a=>{if (pin===was && !mine.signal.aborted && a?.title && !/^[-\d., ]+$/.test(a.title)) {pin.title=a.title;describe();}},()=>{});
     }
   }
-  // Searching: a place found is shown and picked, near or far (a teleport goes anywhere).
+  // Searching: a place found is shown and picked, near or far.
   let results=[],at=-1,timer=0,query=null;
   const closeList=()=>{list.hidden=true;at=-1;};
   const mark1=k=>{at=k;[...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===k)));};
@@ -80,17 +88,19 @@ export function createFullMap({painter,geo,onWaypoint,onTeleport,onToggle}) {
     if (text.length<3) {closeList();return;}
     timer=setTimeout(()=>{
       const mine=query=new AbortController(),[lat,lon]=last?geo.toGeo(last.x,last.z):[null,null];
-      suggest(text,{signal:mine.signal,near:lat===null?null:{lat,lon}}).then(found=>{
-        if (mine.signal.aborted) return;
+      const take=({items:found,outside})=>{
+        if (mine.signal.aborted || document.activeElement!==input) return;
+        list.dataset.notice=coverageNotice(outside);
         results=found;
-        list.replaceChildren(...found.map((p,i)=>{const li=el('li');li.append(el('b','',p.title ?? p.name),el('small','',p.detail ?? ''));li.addEventListener('mousedown',e=>{e.preventDefault();choose(p);});li.addEventListener('touchend',e=>{e.preventDefault();choose(p);});li.addEventListener('mouseenter',()=>mark1(i));return li;}));
-        list.hidden=!found.length;at=-1;
-      },()=>{});
+        list.replaceChildren(...found.map((p,i)=>{const li=el('li');li.append(el('b','',p.title ?? p.name),el('small','',resultDetail(p,outside)));li.addEventListener('mousedown',e=>{e.preventDefault();choose(p);});li.addEventListener('touchend',e=>{e.preventDefault();choose(p);});li.addEventListener('mouseenter',()=>mark1(i));return li;}));
+        list.hidden=!found.length && !outside;at=-1;
+      };
+      suggest(text,{signal:mine.signal,near:lat===null?null:{lat,lon},onMore:take}).then(take,()=>{});
     },220);
   });
   input.addEventListener('keydown',e=>{
     if (e.key==='ArrowDown' || e.key==='ArrowUp') {e.preventDefault();if (results.length) mark1((at+(e.key==='ArrowDown'?1:-1)+results.length+(at<0 && e.key==='ArrowUp'?1:0))%results.length);}
-    else if (e.key==='Enter') {e.preventDefault();if (results.length) choose(results[Math.max(0,at)]);}
+    else if (e.key==='Enter') {e.preventDefault();if (results.length && (at>=0 || !list.dataset.notice)) choose(results[Math.max(0,at)]);}
     else if (e.key==='Escape') {e.stopPropagation();if (!list.hidden) closeList();else input.blur();}
   });
   input.addEventListener('blur',()=>setTimeout(closeList,150));
@@ -110,7 +120,7 @@ export function createFullMap({painter,geo,onWaypoint,onTeleport,onToggle}) {
     if (down.size===1) {
       const dx=now[0]-was[0],dy=now[1]-was[1];
       moved+=Math.abs(dx)+Math.abs(dy);
-      view.x-=dx/view.scale;view.z-=dy/view.scale;
+      view.x-=dx/view.scale;view.z-=dy/view.scale;constrain();
     }
     down.set(e.pointerId,now);
     if (down.size===2) {

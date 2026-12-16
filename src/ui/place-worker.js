@@ -4,11 +4,12 @@
 import {PMTiles,FetchSource,findTile,zxyToTileId} from 'pmtiles';
 import {decodeMvtTile,latLonToTileXY} from '../data/upstream-geo.js';
 import {MapSource,RELEASE} from '../data/sources.js';
+import {withinLower48} from '../data/lower48.js';
 import {kindOf,score} from './place-match.js';
 import {metres} from '../game/nav/geo.js';
 
 const BASES=['https://tiles.overturemaps.org','https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles'];
-const STORE='rebelsmith-places-1',BLOCK=12,MOST=3.5e6,HELD=60;
+const STORE='rebelsmith-places-2',BLOCK=12,MOST=3.5e6,HELD=60;
 const blocks=new Map(); // `${z}/${x}/${y}` -> records | Promise
 let archive=null,release=null,store=null;
 
@@ -56,6 +57,8 @@ async function read(z,x,y) {
       const t=f.tags,name=t['@name'];
       if (f.type!==1 || !name || /closed/.test(t.operating_status ?? '') || Number(t.confidence)<.35) continue;
       const brand=parse(t.brand).names?.primary ?? '',tax=parse(t.taxonomy),address=parse(t.addresses)?.[0] ?? {};
+      const country=address.country ?? t.country ?? address.region?.match(/^([A-Z]{2})-/)?.[1];
+      if ((country && String(country).toUpperCase()!=='US') || !withinLower48(...f.geom[0])) continue;
       out.push({n:name,b:brand===name?'':brand,c:[tax.primary ?? t.basic_category ?? '',...(tax.hierarchy ?? []).slice(-2)].join(' '),t:address.locality ?? '',s:address.region?.replace(/^US-/,'') ?? '',
         a:address.freeform ?? '',lat:+f.geom[0][0].toFixed(6),lon:+f.geom[0][1].toFixed(6),k:+Number(t.confidence).toFixed(2)});
     }

@@ -1,5 +1,12 @@
 RebelSmith OpenWorld: data, code and asset credits
 
+LOWER 48 COVERAGE (src/data/lower48.json)
+U.S. Census Bureau, 2023 Cartographic Boundary Files, states at 1:5,000,000 (public domain).
+https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_state_5m.zip
+Clipped to 2023 TIGER/Line state limits, U.S. Census Bureau (public domain).
+https://www2.census.gov/geo/tiger/TIGER2023/STATE/tl_2023_us_state.zip
+Dissolved, buffered and simplified by tools/lower48.py.
+
 DISC GOLF (disc-courses.json)
 Course locations and routes © OpenStreetMap contributors, retrieved via QLever, University of Freiburg.
 The course database is available under ODbL 1.0. Rebuild with tools/disc-survey.mjs.

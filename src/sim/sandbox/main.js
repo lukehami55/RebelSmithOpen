@@ -12,7 +12,7 @@ import {createLink} from '../link.js';
 import {createSetup} from '../setup.js';
 import {createHud} from './hud.js';
 import {arrival,createKeep,note,notes} from './keep.js';
-import {toGeo,toWorld} from '../../data/geography.js';
+import {toGeo,toWorld,withinLower48} from '../../data/geography.js';
 import {bestHeading} from './heading.js';
 import {COUPLED,START,formOf,gainOf,grown,keptOf,limitOf,massOf,scaleOf,shape,through,widthText} from './size.js';
 import {TILE} from '../../world/world.js';
@@ -564,6 +564,7 @@ function openMap() {
 /** Gone there as it is (as large, as many throws), the place made anew about it: as a page loaded again in the middle of play. */
 function teleport(p) {
   const [lat,lon]=p.lat!==undefined?[p.lat,p.lon]:toGeo(p.x,p.z,stage.origin),there={lat,lon,name:p.title ?? null};
+  if (!withinLower48(lat,lon)) return;
   note('teleport',{x:Math.round(p.x),z:Math.round(p.z)});
   keep.put(there,{lat,lon,size:disc.diameter,yaw,throws});
   hud.play(false);minimap?.show(false);
@@ -687,7 +688,8 @@ requestAnimationFrame(frame);
 // The kits load while the place is being chosen.
 setTimeout(()=>{building ??= build();building.catch(()=>{building=null;});},1200);
 const at=params.get('at')?.split(',').map(Number);
-if (at?.length===2 && at.every(Number.isFinite)) open({start:{lat:at[0],lon:at[1],name:null}});
+if (at?.length===2 && withinLower48(...at)) open({start:{lat:at[0],lon:at[1],name:null}});
+else if (at) setup.say('This link is outside the lower 48. Pick another location.',true);
 
 // ?diag shows the log: what loaded, opened, began and where each shot lay.
 if (params.has('diag')) {

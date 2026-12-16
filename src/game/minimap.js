@@ -2,6 +2,7 @@
 // come as pictures from the map worker; until the first one, or without it, the lanes of the finished
 // tiles are drawn instead.
 import {clamp} from './core/math.js';
+import {paintCoverage} from './nav/coverage.js';
 import {createMapSource} from './nav/map-source.js';
 import {available,linked,SITES,distance} from './zombies/operation.js';
 import {plates,siteArt} from './zombies/insignia.js';
@@ -86,7 +87,7 @@ export function createMapPainter({world,index}) {
       ctx.drawImage(p.bitmap,p.x-view.x-side/2,p.z-view.z-side/2,side,side);
       ctx.globalAlpha=1;
     };
-    if (!got || got.fade<1 && !got.under) {ctx.save();ctx.translate(-view.x,-view.z);lanes(ctx,view,now);ctx.restore();}
+    if (!got || got.fade<1 && !got.under) {ctx.save();ctx.translate(-view.x,-view.z);lanes(ctx,view,now);paintCoverage(ctx,source.origin,view.scale);ctx.restore();}
     if (got) {
       ctx.imageSmoothingQuality='high';
       if (got.under && got.fade<1) stamp(got.under,1);
@@ -155,7 +156,7 @@ export function createMapPainter({world,index}) {
     if (waypoint) flag(ctx,w,h,at(waypoint.x,waypoint.z),player?at(player.x,player.z):[cx,cy],waypoint.hidden);
     if (marks.pin) {
       const [x,y]=at(marks.pin.x,marks.pin.z);
-      ctx.fillStyle=C.neon;ctx.strokeStyle=C.ink;ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-9,y-17);ctx.lineTo(x-4,y-30);ctx.lineTo(x+10,y-30);ctx.lineTo(x+9,y-17);ctx.closePath();ctx.stroke();ctx.fill();
+      ctx.fillStyle=marks.pin.outside?'#ffb35c':C.neon;ctx.strokeStyle=C.ink;ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-9,y-17);ctx.lineTo(x-4,y-30);ctx.lineTo(x+10,y-30);ctx.lineTo(x+9,y-17);ctx.closePath();ctx.stroke();ctx.fill();
     }
     if (player) {
       const [x,y]=at(player.x,player.z);

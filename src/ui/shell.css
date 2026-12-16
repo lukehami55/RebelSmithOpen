@@ -37,6 +37,7 @@ button,input,select{font:inherit;color:inherit}
 .clear{position:absolute;right:.35rem;top:.6rem;width:2.3rem;height:2.3rem;background:none;border:0;color:var(--grey);font-size:1.4rem;line-height:1;cursor:pointer}
 .clear:hover{color:var(--ice)}
 .suggest{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);margin:0;padding:0;list-style:none;background:var(--graphite);border:1px solid var(--gunmetal);border-radius:3px;overflow:auto;max-height:min(21rem,46vh);box-shadow:0 18px 50px rgb(0 0 0 / .6)}
+.sheet .suggest[data-notice]:not([data-notice=""])::before{content:attr(data-notice);display:block;padding:.6rem 1rem;color:#ffb35c}
 .suggest li{cursor:pointer;border-left:3px solid transparent}
 .suggest li+li{border-top:1px solid #2a2f36}
 .suggest b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -49,6 +50,8 @@ button,input,select{font:inherit;color:inherit}
 .btn.quiet{align-self:flex-start;height:2.7rem;font-size:1.1rem;background:var(--graphite);color:var(--grey)}
 .btn.quiet:hover{color:var(--ice);background:var(--gunmetal)}
 .btn:disabled{opacity:.5;cursor:default}
+.gk-full-bar .btn:disabled{background:var(--gunmetal);color:var(--ice)}
+.gk-full-bar:has(button:disabled) b{color:#ffb35c}
 .status{min-height:1.5rem;color:var(--grey);font-size:.94rem}
 .status.bad{color:#ffb35c}
 .or{color:#858d97;font-size:.88rem;margin-bottom:-.8rem!important}

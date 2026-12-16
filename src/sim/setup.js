@@ -1,6 +1,7 @@
 // The first screen: find a place, drop the two pins, play.
-import {searchAddress,withinUsCoverage} from '../data/geography.js';
-import {addressAt,suggest} from '../ui/places.js';
+import {withinUsCoverage} from '../data/geography.js';
+import {outsideMessage} from '../data/lower48.js';
+import {addressAt,search,suggest,coverageNotice,resultDetail} from '../ui/places.js';
 import {FARTHEST,NEAREST,distanceText} from './rules.js';
 import {brand,el} from './dom.js';
 import {grade} from './lie.js';
@@ -85,7 +86,10 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     } finally {if (routing===mine) routing=null;}
   }
   function set(which,lat,lon) {
-    if (!withinUsCoverage(lat,lon)) {refresh();say('That spot is outside the lower 48 states.',true);return;}
+    if (!withinUsCoverage(lat,lon)) {
+      clearTimeout(timer);query?.abort();lookup?.abort();close();
+      refresh();say(outsideMessage,true);return;
+    }
     lookups[which]?.abort();
     routing?.abort();routing=journey=null;
     const mine=lookups[which]=new AbortController(),pin=pins[which]={lat,lon,name:null};
@@ -120,9 +124,11 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
     say(target?`Click the map to drop the ${pinName()} pin.`:'Click the map to drop the pin.');
   };
-  const show=found=>{
+  const show=(found,outside='')=>{
+    list.dataset.notice=coverageNotice(outside);
+    if (outside) say(list.dataset.notice,true);
     results=found;
-    list.replaceChildren(...found.map((p,i)=>el('li',{id:`f${i}`,role:'option',onmousedown(e) {e.preventDefault();choose(p);},onmouseenter:()=>mark(i)},el('b',{textContent:p.title}),el('small',{textContent:p.detail}))));
+    list.replaceChildren(...found.map((p,i)=>el('li',{id:`f${i}`,role:'option',onmousedown(e) {e.preventDefault();choose(p);},onmouseenter:()=>mark(i)},el('b',{textContent:p.title}),el('small',{textContent:resultDetail(p,outside)}))));
     list.hidden=!found.length;at=-1;
     input.setAttribute('aria-expanded',String(found.length>0));
   };
@@ -130,12 +136,14 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     clearTimeout(timer);query?.abort();lookup?.abort();
     const text=input.value.trim();
     results=[];
+    if (list.dataset.notice) {say('');list.dataset.notice='';}
     if (text.length<3 || /^[-\d.,\s]+$/.test(text)) {close();return;}
     timer=setTimeout(()=>{
       const mine=query=new AbortController(),c=map?.centre();
       const local=disc?.search(text) ?? [];
       if (local.length) show(local);
-      suggest(text,{signal:mine.signal,near:c && c.zoom>6?c:null}).then(found=>{if (!mine.signal.aborted && document.activeElement===input) show([...local,...found]);},error=>{if (!local.length && !mine.signal.aborted) {close();say(error.message,true);}});
+      const take=({items,outside})=>{if (!mine.signal.aborted && document.activeElement===input) show([...local,...items],outside);};
+      suggest(text,{signal:mine.signal,near:c && c.zoom>6?c:null,onMore:take}).then(take,error=>{if (!local.length && !mine.signal.aborted) {close();say(error.message,true);}});
     },200);
   };
   input.onblur=()=>setTimeout(close,120);
@@ -157,12 +165,12 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     try {
       const local=disc?.search(text) ?? [];
       if (local.length) {show(local);input.focus();say('Select a course to preview the round.');return;}
-      const found=(await searchAddress(text,mine.signal)).filter((m,i,all)=>withinUsCoverage(m.lat,m.lon) && all.findIndex(o=>o.name===m.name && Math.hypot(o.lat-m.lat,o.lon-m.lon)<.002)===i);
+      const {items,outside,confirm}=await search(text,{signal:mine.signal});
       if (mine.signal.aborted) return;
-      if (found.length===1) choose(found[0]);
+      if (items.length===1 && !outside && !confirm) choose(items[0]);
       else {
-        say(found.length?'Pick one.':'Nothing found in the lower 48 states. Add the city and state.',!found.length);
-        show(found.map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', ')};}));
+        say(items.length?'Pick one.':'Nothing found in the lower 48 states. Add the city and state.',!items.length);
+        show(items,outside);
         input.focus();
       }
     } catch (error) {if (!mine.signal.aborted) say(error.message,true);}

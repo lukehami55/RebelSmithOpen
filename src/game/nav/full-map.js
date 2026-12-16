@@ -1,4 +1,6 @@
 // The map over the whole screen: pan, zoom, pick a point, then mark it or teleport there.
+import {toGeo,toWorld,withinLower48} from '../../data/geography.js';
+import {mapBounds,outsideMessage} from '../../data/lower48.js';
 import {glyph} from '../../ui/glyphs.js';
 import {say,compass} from './geo.js';
 import {clamp} from '../core/math.js';
@@ -23,10 +25,17 @@ export function createFullMap({container,painter,index,world,units,onToggle,onPo
   };
   const watch=new ResizeObserver(fit);
   watch.observe(canvas);
+  function constrain() {
+    const [[west,south],[east,north]]=mapBounds;
+    const [x0,z0]=toWorld(north,west,world.source.origin),[x1,z1]=toWorld(south,east,world.source.origin);
+    view.x=clamp(view.x,x0,x1);view.z=clamp(view.z,z0,z1);
+  }
   function pick(p) {
     if (targeting()) {onPoint({...p,target:true});return;}
-    const name=pinName(index,p,world?.groundAt?.(p.x,p.z));
-    pin={x:p.x,z:p.z,title:name || 'Point on the map'};
+    const outside=!withinLower48(...toGeo(p.x,p.z,world.source.origin));
+    for (const button of bar.querySelectorAll('[data-do]')) button.disabled=outside;
+    const name=outside?outsideMessage:pinName(index,p,world?.groundAt?.(p.x,p.z));
+    pin={x:p.x,z:p.z,outside,title:name || 'Point on the map'};
     title.textContent=pin.title;
     bar.hidden=false;
     describe();
@@ -36,7 +45,7 @@ export function createFullMap({container,painter,index,world,units,onToggle,onPo
     info.textContent=`${say(d,units())} ${compass(Math.atan2(dx,-dz)*180/Math.PI)}`;
   }
   function act(what) {
-    if (!pin) return;
+    if (!pin || pin.outside) return;
     const p=pin;
     set(false);
     onPoint({...p,action:what});
@@ -47,9 +56,9 @@ export function createFullMap({container,painter,index,world,units,onToggle,onPo
     const a=painter.unproject(px,py,box[0],box[1],view);
     view.scale=clamp(view.scale*f,.012,5);
     const b=painter.unproject(px,py,box[0],box[1],view);
-    view.x+=a.x-b.x;view.z+=a.z-b.z;
+    view.x+=a.x-b.x;view.z+=a.z-b.z;constrain();
   };
-  const gesture=mapGesture({zoom,pan(dx,dy) {view.x-=dx/view.scale;view.z-=dy/view.scale;},
+  const gesture=mapGesture({zoom,pan(dx,dy) {view.x-=dx/view.scale;view.z-=dy/view.scale;constrain();},
     pick(x,y) {pick(painter.unproject(x,y,box[0],box[1],view));}});
   let rect;
   canvas.addEventListener('pointerdown',e=>{
@@ -93,7 +102,7 @@ export function createFullMap({container,painter,index,world,units,onToggle,onPo
     set,
     /** A pad, or the walking keys, move the map. */
     steer(dt,i,pad) {
-      view.x+=i.moveX*dt*620/view.scale;view.z-=i.moveY*dt*620/view.scale;
+      if (i.moveX || i.moveY) {view.x+=i.moveX*dt*620/view.scale;view.z-=i.moveY*dt*620/view.scale;constrain();}
       const z=pad?pad.rt-pad.lt:0;
       if (Math.abs(z)>.08) zoom(Math.exp(z*dt*1.8));
       if (pad?.edge(0)) {if (pin) act('mark');else pick({x:view.x,z:view.z});}

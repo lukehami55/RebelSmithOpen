@@ -19,15 +19,20 @@ export function describe(p) {
 }
 /** Photon features as places; whatever is outside the lower 48 is left out. */
 export function tidy(features) {
-  const out=[];
+  const items=[];
+  let outside='';
   for (const [i,f] of (features ?? []).entries()) {
     const [lon,lat]=f.geometry.coordinates,p=f.properties,d=describe(p);
-    if (!d.title || p.countrycode!=='US' || !withinUsCoverage(lat,lon)) continue;
+    if (!d.title) continue;
+    if (p.countrycode!=='US' || !withinUsCoverage(lat,lon)) {
+      if (!items.length && !outside) outside=d.name;
+      continue;
+    }
     const door=p.housenumber && p.street?`${p.housenumber} ${p.street} ${p.city ?? ''}`:'';
     const kind=p.type==='city' && /village|hamlet|town/.test(p.osm_value ?? '')?'locality':p.type==='other'?'house':p.type;
-    out.push({lat,lon,...d,door,exact:Boolean(p.housenumber),kind,order:i,fame:1/(1+i*.8),state:p.state ?? '',postcode:p.postcode ?? ''});
+    items.push({lat,lon,...d,door,exact:Boolean(p.housenumber),kind,order:i,fame:1/(1+i*.8),state:p.state ?? '',postcode:p.postcode ?? ''});
   }
-  return out;
+  return {items,outside};
 }
 
 // The service is a shared, free one: answers are kept, requests are spaced, and when it refuses we leave it alone for a while.
@@ -69,28 +74,33 @@ export const fromIndex=(r,i)=>{
 
 /**
  * Places for a partial address. near {lat,lon} pulls close ones up; a far place named exactly still leads.
- * The country about answers first (from the index, at once when it is at hand); onMore(list) follows with Photon,
+ * The country about answers first (from the index, at once when it is at hand); onMore({items,outside}) follows with Photon,
  * near and then, once the typing has paused, wide, so that far places of the same name can still be found.
  */
 export async function suggest(query,{signal,near=null,limit=8,onMore=null,pause=750}={}) {
-  const q=query.trim().replace(/\s+/g,' '),base={q,lang:'en',countrycode:'US'},wide=()=>ask({...base,limit:'20'},signal);
-  if (!near) return rank(q,await wide(),null,limit);
-  let local=[],close=[],far=[],failed=0;
-  const all=()=>rank(q,[...local,...close,...far],near,limit),tell=()=>onMore?.(all());
+  // Keep the unbiased first hit, even for foreign names with a US namesake.
+  const q=query.trim().replace(/\s+/g,' '),base={q,lang:'en'},wide=()=>ask({...base,limit:'20'},signal);
+  if (!near) {
+    const {items,outside}=await wide();
+    return {items:rank(q,items,null,limit),outside};
+  }
+  let local=[],close={items:[]},far=null,failed=0;
+  const all=()=>({items:rank(q,[...local,...close.items,...(far?.items ?? [])],near,limit),outside:(far ?? close).outside});
+  const tell=()=>onMore?.(all());
   const indexed=nearbyPlaces(q,near,{signal,onMore(list) {local=list.map(fromIndex);tell();}}).then(list=>{local=list.map(fromIndex);},()=>{failed++;});
   // About a ten mile lean, with little weight on fame: what is around here.
-  const asked=ask({...base,limit:'12',lat:near.lat.toFixed(1),lon:near.lon.toFixed(1),zoom:'12',location_bias_scale:'0.1'},signal).then(list=>{close=list;},error=>{failed++;throw error;});
+  const asked=ask({...base,countrycode:'US',limit:'12',lat:near.lat.toFixed(1),lon:near.lon.toFixed(1),zoom:'12',location_bias_scale:'0.1'},signal).then(list=>{close=list;},error=>{failed++;throw error;});
   asked.catch(()=>{});
   // The index answers in a few milliseconds when it holds the country; otherwise whichever source has something first.
   await Promise.race([indexed.then(()=>local.length?null:asked),wait(380,signal)]).catch(()=>{});
   signal?.throwIfAborted();
-  if (!local.length && !close.length) await new Promise(done=>{
+  if (!local.length && !close.items.length) await new Promise(done=>{
     let left=2;
-    const one=()=>{if (local.length || close.length || !--left) done();};
+    const one=()=>{if (local.length || close.items.length || !--left) done();};
     indexed.then(one,one);asked.then(one,one);
   });
   if (failed>1) throw new Error(globalThis.navigator?.onLine===false?'Offline: no suggestions. Coordinates still work.':BUSY);
-  (async () => {
+  if (onMore) (async () => {
     await asked.catch(()=>{});
     tell();
     await wait(pause,signal);
@@ -104,19 +114,31 @@ export async function suggest(query,{signal,near=null,limit=8,onMore=null,pause=
 export async function search(text,{signal,near=null}={}) {
   const q=text.trim(),number=/^\s*\d+[a-z]?\s+\D/i.test(q)?q.match(/^\s*(\d+[a-z]?)/i)[1].toLowerCase():null;
   if (!/^[-\d.,;\s]+$/.test(q)) {
-    const base={q,lang:'en',countrycode:'US'},got=await Promise.allSettled([near?suggest(q,{signal,near,limit:12}):[],ask({...base,limit:'20'},signal)]);
+    const got=await Promise.allSettled([near?suggest(q,{signal,near,limit:12}):null,ask({q,lang:'en',limit:'20'},signal)]);
     signal?.throwIfAborted();
-    const list=rank(q,got.flatMap(g=>g.value ?? []),near,6);
-    if (list.length && (!number || list.some(p=>p.exact && p.door.toLowerCase().startsWith(`${number} `)))) return list.map(p=>({...p,approximate:false}));
+    const list=rank(q,got.flatMap(g=>g.value?.items ?? []),near,6);
+    const wide=got[1].value;
+    const outside=wide?.outside || (!wide?.items.length && got[0].value?.outside);
+    if (outside) return {items:list,outside};
+    if (list.length && (!number || list.some(p=>p.exact && p.door.toLowerCase().startsWith(`${number} `)))) return {items:list,confirm:!wide?.items.length};
   }
-  const matches=(await searchAddress(q,signal ?? new AbortController().signal)).filter(m=>withinUsCoverage(m.lat,m.lon))
+  let outside='';
+  const matches=(await searchAddress(q,signal ?? new AbortController().signal,name=>{outside=name;}))
     .map(m=>{const [title,...rest]=m.name.split(', ');return {...m,title,detail:rest.join(', '),exact:!m.approximate};});
-  return matches.some(m=>m.title)?rank(q,matches.map((m,order)=>({...m,order})),near,6):matches;
+  const items=matches.some(m=>m.title)?rank(q,matches.map((m,order)=>({...m,order})),near,6):matches;
+  return {items,outside,confirm:!/^[-\d.,;\s]+$/.test(q)};
+}
+
+export function coverageNotice(name) {
+  return name?`${name} is outside the lower 48.`:'';
+}
+export function resultDetail(place,outside) {
+  return [outside?'Alternative':null,place.detail].filter(Boolean).join(' \u00b7 ');
 }
 
 /** The last place opened: where suggestions lean before the map says otherwise. */
 export function lastPlace() {
-  try {const p=JSON.parse(localStorage.getItem('rebelsmith-last-place') ?? 'null');return p && Number.isFinite(p.lat) && Number.isFinite(p.lon)?p:null;} catch {return null;}
+  try {const p=JSON.parse(localStorage.getItem('rebelsmith-last-place') ?? 'null');return p && withinUsCoverage(p.lat,p.lon)?p:null;} catch {return null;}
 }
 export function remember(place) {
   try {localStorage.setItem('rebelsmith-last-place',JSON.stringify({lat:place.lat,lon:place.lon}));} catch {/* private window */}
@@ -127,7 +149,9 @@ export async function addressAt(lat,lon,signal) {
   const plain={lat,lon,title:`${lat.toFixed(5)}, ${lon.toFixed(5)}`,detail:'',name:`${lat.toFixed(5)}, ${lon.toFixed(5)}`};
   try {
     const response=await fetch(`${PHOTON}/reverse?lat=${lat}&lon=${lon}&limit=5&radius=.4`,{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)].filter(Boolean))});
-    const list=(await response.json()).features ?? [],best=list.find(f=>f.properties.housenumber) ?? list.find(f=>f.properties.street || f.properties.type==='street') ?? list[0];
+    const list=((await response.json()).features ?? []).filter(f=>f.properties.countrycode==='US' &&
+      withinUsCoverage(f.geometry.coordinates[1],f.geometry.coordinates[0]));
+    const best=list.find(f=>f.properties.housenumber) ?? list.find(f=>f.properties.street || f.properties.type==='street') ?? list[0];
     if (!best) return plain;
     const p=best.properties,d=describe(p.street && p.housenumber?{...p,name:''}:p);
     return d.title?{...d,lat,lon}:plain;
