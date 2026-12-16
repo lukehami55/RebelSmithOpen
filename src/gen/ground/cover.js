@@ -67,8 +67,9 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
       const slope2=(dx*dx+dz*dz)/(4*size*size),height=h(x,z);
       if (slope2<.36 && height<region.treeline-160) continue;
       const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
-      const steep=(Math.sqrt(slope2)-.60)/.36>hashPoint(x,z,805)/4294967296;
+      const slope=Math.sqrt(slope2),steep=(slope-.60)/.36>hashPoint(x,z,805)/4294967296;
       if (!steep && height<line-12) continue;
+      const exposure=ramp(slope,.12,.7);
       const source=imagery?.blocks?.get(Math.floor(x/512)+','+Math.floor(z/512))?.source;
       for (let y=Math.max(0,j);y<Math.min(rows,j+stride);y++) for (let u=Math.max(0,i);u<Math.min(cols,i+stride);u++) {
         const k=y*cols+u,a=w+(u+.5)*step,b=n+(y+.5)*step;
@@ -79,7 +80,14 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
         // surveys use relative greenness just to grade the sedge finish.
         const nir=valid && (source?source==='naip':Number.isFinite(px.nir)) && Number.isFinite(px.v);
         const rock=steep || nir && light>156 && px.v<.09;
-        const green=nir?ramp(px.v,.08,.45):valid?ramp(px.g-px.r,-24,14):.35;
+        const green=nir?ramp(px.v,-.12,.35):valid?ramp(px.g-px.r,-24,14):.35;
+        // Slope exposes loose stone before the whole slope turns to scree.
+        // Sparse low-NDVI patches carry more grit than dense sedge.
+        if (!rock) {
+          read.grit ??= new Uint8Array(data.length);
+          const bare=nir?1-ramp(px.v,-.2,.06):0;
+          read.grit[k]=Math.round(255*(.72*exposure+.28*bare)*(1-.7*green));
+        }
         data[k]=rock?CLASS.scree:CLASS.tundra;
         read.condition[k]=Math.round(255*(rock?ramp(light,62,212):green));
         if (read.finish) read.finish[k]=0;
@@ -410,7 +418,7 @@ function majority(grid) {
 
 // Two RGBA weight maps plus condition, softened by a small blur so kits blend.
 // A: lawn, dry, rough, forest.  B: soil, gravel, sand, crop.  Mulch and marsh fold into soil/forest+rough.
-export function weightMaps({grid,condition,lie,verge,finish},bounds,size,water=null) {
+export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,water=null) {
   const {bounds:[w,n],step,cols,rows}=grid,a=new Uint8Array(size*size*4),b=new Uint8Array(size*size*4),v=new Uint8Array(size*size),turn=new Uint8Array(size*size).fill(255);
   let data=grid.data;
   if (finish) {
@@ -456,9 +464,13 @@ export function weightMaps({grid,condition,lie,verge,finish},bounds,size,water=n
       total+=g;
       if (cls<=8) channels[cls-1]+=g;
       else if (cls===CLASS.tundra) {
-        // Straw, olive tussocks and exposed peat, using the existing detail atlas.
-        const green=condition[p*cols+q]/255;
-        channels[1]+=g*(.72-.55*green);channels[2]+=g*(.15+.55*green);channels[4]+=g*.13;
+        // Grade from exposed brown soil through tan grass to olive sedge.
+        const k=p*cols+q,green=condition[k]/255,stone=(grit?.[k] ?? 0)/255;
+        const plants=g*(1-stone),straw=1-Math.abs(2*green-1);
+        channels[1]+=plants*straw;
+        channels[2]+=plants*(1-straw)*green;
+        channels[4]+=plants*(1-straw)*(1-green);
+        channels[5]+=g*stone;
       } else if (cls===CLASS.scree) {
         // Dark weathered rubble through pale talus. Mix grit and coarse grain.
         const pale=condition[p*cols+q]/255;

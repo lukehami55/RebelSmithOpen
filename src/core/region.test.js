@@ -5,7 +5,7 @@ import {desertPlant,planPlanting} from '../gen/vegetation/plan-planting.js';
 import {planTrees} from '../gen/vegetation/plan-trees.js';
 import {farTrees} from '../gen/vegetation/far-trees.js';
 import {paletteFor,speciesOfTaxon} from '../gen/vegetation/species.js';
-import {readCover,CLASS} from '../gen/ground/cover.js';
+import {readCover,CLASS,weightMaps} from '../gen/ground/cover.js';
 
 const tile=(lat,lon,h)=>({
   origin:{centerLat:lat,centerLon:lon,mPerDegLat:111000,mPerDegLon:89000},
@@ -79,6 +79,17 @@ test('measured and mapped alpine crowns override the treeline but inferred trees
   const [far]=farTrees([{x:1,z:2,y:3657},{x:5,z:4,y:2800}],t.region,t.origin);
   assert.equal(far.count,1);assert.equal(far.data[0],5);
   assert.ok(planPlanting(t,{site,crowns}).every(p=>p.piece==='rock'));
+});
+
+test('alpine weights separate bare soil, straw, green sedge and exposed slopes across a seam',()=>{
+  const t=tile(39.66,-105.88,3657);
+  t.rawHeight=x=>3657+.59*Math.max(0,x-48);
+  t.imagery={color:(x,z,c=[])=>{c[0]=c[1]=c[2]=95;return c;},nir:()=>140,
+    ndvi:x=>x<16 || x>48?-.18:x<32?.115:.45};
+  const map=bounds=>weightMaps(readCover(t,bounds,1,options),[0,0,64,64],64);
+  const m=map([-8,-8,72,72]);
+  assert.deepEqual(m,map([-13,-9,75,78]));
+  assert.ok(m.b[8*4]>170 && m.a[24*4+1]>230 && m.a[40*4+2]>230 && m.b[56*4+1]>180);
 });
 
 test('alpine sedge gives way to scree on steep slopes or bright rock with low measured NDVI',()=>{
