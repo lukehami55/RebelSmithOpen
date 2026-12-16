@@ -162,7 +162,7 @@ export class Felling {
       g.setAttribute('position',join('position',3));g.setAttribute('normal',join('normal',3));g.setAttribute('color',new THREE.BufferAttribute(color,3));
       side.dispose();top.dispose();
       this.stumps=new THREE.InstancedMesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),STUMPS);
-      Object.assign(this.stumps,{count:0,frustumCulled:false,castShadow:true,receiveShadow:true,name:'veg:stumps'});
+      Object.assign(this.stumps,{count:0,visible:false,frustumCulled:false,castShadow:true,receiveShadow:true,name:'veg:stumps'});
       this.lod.group.add(this.stumps);
       this.next=0;
     }
@@ -176,6 +176,7 @@ export class Felling {
     this.stumps.setMatrixAt(this.next%STUMPS,m);
     this.next++;
     this.stumps.count=Math.min(STUMPS,this.next);
+    this.stumps.visible=true;
     this.stumps.instanceMatrix.needsUpdate=true;
   }
 
@@ -193,6 +194,7 @@ export class Felling {
 
   dispose() {
     for (const m of this.materials.values()) m.dispose();
+    this.stumps?.dispose();
     this.stumps?.geometry.dispose();
     this.stumps?.material.dispose();
   }

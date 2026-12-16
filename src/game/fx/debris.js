@@ -40,7 +40,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
   for (const [kind,[geometry,cap,options]] of Object.entries(shapes())) {
     const capacity=Math.max(8,Math.round(cap*Math.min(1.4,detail))),material=new THREE.MeshStandardMaterial(options),mesh=new THREE.InstancedMesh(geometry,material,capacity);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3).fill(1),3);
-    Object.assign(mesh,{frustumCulled:false,castShadow:kind!=='shard' && kind!=='casing',receiveShadow:true,count:0,name:'debris '+kind});
+    Object.assign(mesh,{frustumCulled:false,castShadow:kind!=='shard' && kind!=='casing',receiveShadow:true,count:0,visible:false,name:'debris '+kind});
     scene.add(mesh);
     sets[kind]={mesh,capacity,head:0,top:0,live:0,parts:Array.from({length:capacity},()=>({on:false,p:new THREE.Vector3(),v:new THREE.Vector3(),q:new THREE.Quaternion(),w:new THREE.Vector3(),s:new THREE.Vector3(),age:0,life:0,rest:false,trail:0,clock:0,bounce:.3,flat:0}))};
   }
@@ -72,7 +72,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
     add(x,y,z,vx,vy,vz,size,c,life=5,random=Math.random) {
       piece(random()<.5?'chunk':'brick',{x,y,z,vx,vy,vz,size:[size*(.6+random()),size*(.4+random()*.6),size*(.5+random()*.8)],color:c,life},random);
     },
-    clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.head=set.top=set.mesh.count=0;set.dirty=false;}},
+    clear() {for (const set of Object.values(sets)) {for (const d of set.parts) d.on=false;set.head=set.top=set.mesh.count=0;set.mesh.visible=false;set.dirty=false;}},
     /** Pieces lying round a point are kicked along (a wheel, a foot, a blast). */
     kick(x,y,z,r,vx,vz) {
       const s=Math.hypot(vx,vz);
@@ -87,7 +87,7 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
     },
     update(dt) {
       for (const set of Object.values(sets)) {
-        if (!set.top) {set.mesh.count=0;continue;}
+        if (!set.top) continue;
         let any=false;
         for (let i=0;i<set.top;i++) {
           const d=set.parts[i];
@@ -134,8 +134,8 @@ export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null}={
           d.settled=d.rest;
           set.dirty=true;
         }
-        if (!any) {set.head=set.top=set.mesh.count=0;set.dirty=false;continue;}
-        set.mesh.count=set.top;
+        if (!any) {set.head=set.top=set.mesh.count=0;set.mesh.visible=false;set.dirty=false;continue;}
+        set.mesh.count=set.top;set.mesh.visible=true;
         if (set.dirty) {
           const a=set.mesh.instanceMatrix;
           a.clearUpdateRanges();a.addUpdateRange(0,set.top*16);a.needsUpdate=true;

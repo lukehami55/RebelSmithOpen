@@ -25,7 +25,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   const visits=createVisits({world,traffic,people,make,measure,R:rng(778)});
   // Fuel hoses, from the dispenser to the hand at the filler: two pieces of rubber tube each, one instanced mesh.
   const hoses=new THREE.InstancedMesh(new THREE.CylinderGeometry(.022,.022,1,6,1,true).translate(0,.5,0),new THREE.MeshStandardMaterial({color:0x080808,roughness:.8}),32);
-  hoses.frustumCulled=false;hoses.castShadow=false;hoses.count=1;hoses.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,-1e4,0));scene?.add(hoses);
+  hoses.frustumCulled=false;hoses.castShadow=false;hoses.count=0;hoses.visible=false;scene?.add(hoses);
   const hm=new THREE.Matrix4(),hq=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),hv=new THREE.Vector3(),hs=new THREE.Vector3(),ha=new THREE.Vector3();
   // Per-frame work below makes nothing it does not keep (perf audit B11: garbage collection): helpers at this scope, not closures a frame.
   let hn=0;
@@ -38,8 +38,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       const a=p.hose,b=p.hand,m=[(a[0]+b[0])/2,Math.min(a[1],b[1])-.35,(a[2]+b[2])/2];
       piece(a,m);piece(m,b);
     }
-    if (!hn) hoses.setMatrixAt(hn++,hm.makeTranslation(0,-1e4,0));
-    hoses.count=hn;hoses.instanceMatrix.needsUpdate=true;
+    hoses.count=hn;hoses.visible=hn>0;
+    if (hn) hoses.instanceMatrix.needsUpdate=true;
   }
   let seeded=false,id=0,frame=0;
   let want=0,weights=[],weighted=[],total=0,visitors=0;
@@ -606,6 +606,6 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     clearPaths() {paths.clear();},
     set density(v) {density=v;},
     get ready() {return crowd.ready;},
-    dispose() {crowd.dispose();people.length=0;scene?.remove(hoses);hoses.geometry.dispose();hoses.material.dispose();},
+    dispose() {crowd.dispose();people.length=0;scene?.remove(hoses);hoses.dispose();hoses.geometry.dispose();hoses.material.dispose();},
   };
 }

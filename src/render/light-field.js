@@ -212,7 +212,7 @@ export function createLightField({renderer,scene,world}) {
         beamStops(world,b,data,count*stride-9);
       }
       for (const g of env.glows) put(g.x,g.y,g.z,g.r,g.rgb,g.k,g.high ?? 2,0,0,0);
-      geometry.instanceCount=count;
+      geometry.instanceCount=count;mesh.visible=count>0;
       // Moving beams never modify the fixed prefix. Position, time of
       // day and dusk weight change in uniforms, not in the lamp records.
       const first=uploadFixed?0:fixed;
