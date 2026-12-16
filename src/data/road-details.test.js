@@ -40,6 +40,21 @@ test('a mapped bridge is never turned into a tunnel by the way join',async()=>{
   assert.equal(tunnels.length,0);
 });
 
+test('a wider bridge crossing keeps a daylight road only when terrain lacks sustained cover',()=>{
+  const make=(id,points,tags)=>[id,{id,whole:true,kept:true,chains:[{points}],tags}];
+  const read=height=>{
+    const road=make('road',[[-50,0],[50,0]],{class:'primary',road_flags:[{between:[.25,.75],values:['is_tunnel']}]});
+    const bridge=make('deck',[[0,-15],[0,15]],{class:'primary',road_flags:[{values:['is_bridge']}]});
+    const v=readWays(new Map([road,bridge]),origin,[-60,-60,60,60]);
+    applyTunnelFacts(v,height);
+    return v;
+  };
+  const open=read(x=>10+x*.05);
+  assert.equal(open.tunnels.length,0);
+  assert.ok(open.roads.some(r=>r.passage && !r.tunnel));
+  assert.equal(read(x=>Math.abs(x)<16?20:10).tunnels.length,1);
+});
+
 test('a short tunnel beneath a mapped rail deck stays open between daylight approaches',()=>{
   const make=(id,points,tags)=>[id,{id,whole:true,kept:true,chains:[{points}],tags}];
   const road=make('road',[[-40,0],[40,0]],{class:'primary',road_flags:[{between:[.375,.625],values:['is_tunnel']}]});

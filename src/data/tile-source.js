@@ -83,7 +83,7 @@ export class TileSource {
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
     let factsLost=false;
-    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal).then(()=>applyTunnelFacts(vectors)),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
+    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal).then(()=>applyTunnelFacts(vectors,latticeSampler(lattice))),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
       .catch(error=>{signal.throwIfAborted();factsLost=true;return null;});
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return null;});

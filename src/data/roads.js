@@ -334,24 +334,49 @@ export function readWays(segments,origin,bounds) {
   return {roads:active.filter(r=>!r.tunnel),tunnels:active.filter(r=>r.tunnel),paths:paths.filter(p=>!p.tunnel),rails};
 }
 
+// Check each mouth against raw terrain before the renderer lowers the
+// lining. Stay inside the 64 m DEM halo. Use the chord between nearby
+// approaches, or allow an uphill grade on longer bores.
+export function coveredMouth(way,end,height) {
+  const {points}=way,length=lengthOf(points),reach=Math.min(length,60);
+  const start=height(...(end?points.at(-1):points[0]));
+  const grade=length>60?.06:(height(...(end?points[0]:points.at(-1)))-start)/length;
+  const clearance=way.cls==='service'?3.8:4.9;
+  let run=0;
+  for (let d=5;d<reach;d+=5) {
+    const {x,z}=pointAt(points,end?length-d:d);
+    const cover=height(x,z)-(start+grade*d);
+    run=cover>clearance+.5?run+1:0;
+    if (run>=3) return true;
+  }
+  return false;
+}
+
 // A short underpass can be tagged both as a tunnel below and as a bridge above.
 // Keep its lanes on the ground so the existing deck planner grades the crossing.
 // Require daylight approaches at both ends so a short part of a long bore stays underground.
-function underDeck(r,roads,rails) {
+function underDeck(r,roads,rails,height) {
   const length=lengthOf(r.points);
-  if (length>32 || !r.complete) return false;
+  if (!r.complete || length>60 || length>32 && !height) return false;
   const across=b=>b.bridge && b.level>=r.level && overlaps(b.box,r.box,1) &&
     crossings(r.points,b.points).some(({s,sin})=>sin>.45 && s>1 && s<length-1);
   if (!rails.some(across) && !roads.some(across)) return false;
+  if (length>32 && (coveredMouth(r,0,height) || coveredMouth(r,1,height))) return false;
   return [r.points[0],r.points.at(-1)].every(p=>roads.some(q=>q!==r && !q.tunnel && !q.bridge &&
     (dist(p,q.points[0])<1.5 || dist(p,q.points.at(-1))<1.5)));
 }
 
 // Packed OSM tags arrive after readWays. An explicit bore can resolve a short
 // passage, but must never extend a linear tunnel flag over an open approach.
-export function applyTunnelFacts(vectors) {
+export function applyTunnelFacts(vectors,height) {
+  // A multi-deck crossing can be wider than the short bridge heuristic.
+  if (height) vectors.tunnels=vectors.tunnels.filter(r=>{
+    if (!underDeck(r,vectors.roads,vectors.rails,height)) return true;
+    vectors.roads.push({...r,tunnel:false,passage:true});
+    return false;
+  });
   vectors.roads=vectors.roads.filter(r=>{
-    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage || underDeck(r,vectors.roads,vectors.rails)) return true;
+    if (r.facts?.tags?.tunnel!=='yes' || r.bridge || r.tunnelFlags && !r.passage || underDeck(r,vectors.roads,vectors.rails,height)) return true;
     vectors.tunnels.push({...r,tunnel:true,passage:false});
     return false;
   });

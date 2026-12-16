@@ -1,6 +1,7 @@
 // Roadside components share the span kit's steel packet and the ground collision pass.
 import {samples,project,dist} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
+import {coveredMouth} from '../../data/roads.js';
 import {SpanKit} from './span-kit.js';
 
 const CONCRETE=[.36,.346,.32],SHADE=[.018,.021,.024],GALV=[.48,.5,.51];
@@ -37,7 +38,7 @@ function bore(kit,tile,way) {
     }
   }
   for (const [i,p] of [path[0],path.at(-1)].entries()) {
-    if (!portals[i] || !kit.own(p.x,p.z)) continue;
+    if (!portals[i] || !kit.own(p.x,p.z) || !coveredMouth(way,i,tile.rawHeight)) continue;
     const sign=i?-1:1;
     const pos=(d,o,h)=>[p.x+sign*p.dx*d-p.dz*o,p.y+h,p.z+sign*p.dz*d+p.dx*o];
     // Recessed shadow behind the ring, a projecting coping and two splayed wings.

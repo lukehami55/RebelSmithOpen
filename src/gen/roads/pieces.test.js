@@ -53,6 +53,10 @@ test('explicit tunnel retains the bore without creating an overland road or dele
   assert.equal(roads.length,0);assert.equal(tunnels.length,1);
   assert.ok(read({road_flags:[{values:['is_covered']}]}).roads[0].passage);
   const tile=base();tile.vectors={roads,tunnels};
+  assert.equal(roadside(tile).colliders.length,0);
+  tile.rawHeight=x=>x>45 && x<55?25:10;
+  assert.equal(roadside(tile).colliders.length,0);
+  tile.rawHeight=x=>x>24 && x<76?25:10;
   const {meshes,colliders}=roadside(tile);
   assert.equal(colliders.length,4);
   const y=meshes[0].position.filter((v,i)=>i%3===1);
