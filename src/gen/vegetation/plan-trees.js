@@ -8,7 +8,8 @@ import {Near} from './near.js';
 import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
-import {chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
+import {localRegion} from '../../core/region.js';
+import {treeHabitat,allowedTree,chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -64,6 +65,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (!at && source==='lidar' && height>=6 && confidence>=.5 && inside(bounds,x,z)) orphans.push({x,z,radius,height});
     if (!at || !inside(bounds,at[0],at[1])) return;
     if (!surveyed && source!=='lidar' && site.cutAt?.(...at)) return;
+    const habitat=treeHabitat(tile,...at);
+    if (!habitat) return;
+    const local=habitat===tile.region?palette:paletteFor(habitat);
+    if (!allowedTree(species,habitat)) species=null;
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
@@ -79,13 +84,13 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
     if (!species && !leafType && stands?.length && site.woodAt?.(...at))
       leafType=stands.find(p=>within(p,...at))?.leafType;
-    species??=chooseSpecies(palette,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
+    species??=chooseSpecies(local,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
-    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:tile.region.biome});
+    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome});
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
     const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
@@ -185,7 +190,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   for (const row of tile.vectors.treeRows ?? []) {
     const [w,n,e,s]=extentOf(row);
     if (e<bounds[0] || s<bounds[1] || w>=bounds[2] || n>=bounds[3] || lengthOf(row)<6) continue;
-    const species=chooseSpecies(palette,{radius:3,conifer:null,random:rng(hashPoint(...fixedOf(row[0][0],row[0][1],tile.origin),21))});
+    const species=chooseSpecies(paletteFor(localRegion(tile,...row[0])),{radius:3,conifer:null,random:rng(hashPoint(...fixedOf(row[0][0],row[0][1],tile.origin),21))});
     for (const p of samples(row,7.5)) {
       if (!inside(bounds,p.x,p.z)) continue;
       // A row is a hint: the photo shows where its trees really stand.
@@ -256,10 +261,10 @@ function within(polygon,x,z) {
 }
 
 function ordinary(tile,push,index) {
-  const {vectors:v,region,bounds}=tile;
+  const {vectors:v,bounds}=tile;
   lattice(bounds,5.6,31,(x,z,random)=>{
     const wood=v.woods?.find(p=>within(p,x,z));
-    if (!wood || random()<(region.arid?.7:.1)) return;
+    if (!wood || random()<(localRegion(tile,x,z).arid?.7:.1)) return;
     const leaf=wood.leafType ?? '';
     push(x,z,{radius:2+random()*2.4,leafType:leaf,conifer:/needle/.test(leaf)?1:/broad/.test(leaf)?0:null,wooded:true,source:'woods'});
   },anchorOf(tile.origin));
@@ -267,19 +272,19 @@ function ordinary(tile,push,index) {
   for (const b of v.buildings ?? []) {
     if (!b.box || b.area<50 || b.area>900) continue;
     const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,reach=Math.max(b.box[2]-b.box[0],b.box[3]-b.box[1])/2;
-    const random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),41)),n=random()<(region.arid?.55:.8)?1+(random()<.45?1:0):0;
+    const random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),41)),n=random()<(localRegion(tile,cx,cz).arid?.55:.8)?1+(random()<.45?1:0):0;
     for (let i=0;i<n;i++) {
       const a=random()*Math.PI*2,r=reach+3+random()*6,x=cx+Math.cos(a)*r,z=cz+Math.sin(a)*r;
       if (!index.some(x,z,(t,d)=>d<4)) push(x,z,{radius:1.8+random()*2.4,source:'yard'});
     }
   }
   // Street trees along ordinary residential streets.
-  if (region.arid) return;
+
   for (const r of v.roads ?? []) {
     if (r.cls!=='residential') continue;
     for (const p of samples(r.points,16)) for (const side of [-1,1]) {
       const x=p.x-p.dz*7.2*side,z=p.z+p.dx*7.2*side;
-      if (!inside(bounds,x,z) || hash01(...fixedOf(x,z,tile.origin),43)<.45 || index.some(x,z,(t,d)=>d<7)) continue;
+      if (!inside(bounds,x,z) || localRegion(tile,x,z).arid || hash01(...fixedOf(x,z,tile.origin),43)<.45 || index.some(x,z,(t,d)=>d<7)) continue;
       push(x,z,{radius:2.2+hash01(...fixedOf(x,z,tile.origin),44)*1.6,conifer:0,source:'street',reach:1.5});
     }
   }

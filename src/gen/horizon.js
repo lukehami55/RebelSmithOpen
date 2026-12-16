@@ -60,7 +60,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-  const region=regionAt(lat,lon);
+  const region=regionAt(lat,lon,heights[(n*n-1)/2]);
   let fields=null;
   if (vectors && crops) {
     for (const [k,b] of crops.coarse) if (!held.coarse.has(k)) held.coarse.set(k,b);
@@ -133,7 +133,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin};
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});

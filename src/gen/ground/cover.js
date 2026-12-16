@@ -1,6 +1,8 @@
 // Reads what covers the open ground. Imagery, infrared and map evidence become a
 // class and a condition per cell; kit materials are then laid from the classes.
 // No pixel colour leaves this module.
+import {aridity,localRegion,treeline} from '../../core/region.js';
+import {hashPoint} from '../../core/rng.js';
 import {createGrid,fillPolygon,fillRegion,distanceTo} from './raster.js';
 import {corridor} from './clip.js';
 import {boxSum} from './hard-read.js';
@@ -27,8 +29,59 @@ export function lushness(turf,arid) {
  * tile: needs imagery, vectors, region. taken(x,z): true on pavement, water and buildings.
  * Returns {grid (Uint8 class per metre), condition (Uint8 0 parched .. 255 lush)} over bounds + pad.
  */
-export function readCover(tile,bounds,step,{taken,isRoad}) {
-  const {imagery,vectors,region}=tile;
+export function readCover(tile,bounds,step,options) {
+  const read=classify(tile,bounds,step,options,tile.region);
+  if (aridity(tile,bounds)===null) {
+    // Changing the arid flag affects the neighbourhood filters as well as
+    // individual pixels. Run both classifiers only on the transition strip.
+    const other=classify(tile,bounds,step,options,{...tile.region,arid:!tile.region.arid});
+    const {cols,rows,bounds:[w,n]}=read.grid;
+    for (const key of ['finish','verge']) if (other[key] && !read[key]) read[key]=new Uint8Array(cols*rows);
+    const stride=Math.max(1,Math.round(4/step));
+    for (let j=0;j<rows;j+=stride) for (let i=0;i<cols;i+=stride) {
+      const x=w+(i+.5)*step,z=n+(j+.5)*step;
+      if (localRegion(tile,x,z,0).arid===tile.region.arid) continue;
+      for (let y=j;y<Math.min(rows,j+stride);y++) for (let u=i;u<Math.min(cols,i+stride);u++) {
+        const k=y*cols+u;
+        read.grid.data[k]=other.grid.data[k];read.condition[k]=other.condition[k];
+        if (read.finish) read.finish[k]=other.finish?.[k] ?? 0;
+        if (read.verge) read.verge[k]=other.verge?.[k] ?? 0;
+      }
+    }
+  }
+  exposeRock(tile,read);
+  return read;
+}
+
+// At 4 m or the horizon sample spacing, measure actual rise/run across
+// the slope. Use the finer DEM again on cells which straddle timberline.
+// Gravel is the existing crushed-rock material and carries no grass blades.
+function exposeRock({rawHeight:h,origin:o,region},read) {
+  if (!h || region.epa==null) return;
+  const {cols,rows,step,bounds:[w,n],data}=read.grid;
+  const stride=Math.max(1,Math.round(4/step)),size=stride*step;
+  for (let j=0;j<rows;j+=stride) for (let i=0;i<cols;i+=stride) {
+    const x=w+i*step+size*.5,z=n+j*step+size*.5;
+    const dx=h(x+size,z)-h(x-size,z),dz=h(x,z+size)-h(x,z-size);
+    const slope2=(dx*dx+dz*dz)/(4*size*size),height=h(x,z);
+    if (slope2<.36 && height<region.treeline-160) continue;
+    const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
+    const chance=Math.max((Math.sqrt(slope2)-.60)/.36,(height-line+100)/100);
+    const exposed=chance>hashPoint(x,z,805)/4294967296;
+    if (!exposed && height<line-12) continue;
+    for (let y=j;y<Math.min(rows,j+stride);y++) for (let u=i;u<Math.min(cols,i+stride);u++) {
+      const k=y*cols+u;
+      if (!data[k] || data[k]===CLASS.crop || data[k]===CLASS.marsh) continue;
+      if (!exposed && h(w+(u+.5)*step,n+(y+.5)*step)<line) continue;
+      data[k]=CLASS.gravel;
+      if (read.finish) read.finish[k]=0;
+      if (read.verge) read.verge[k]=0;
+    }
+  }
+}
+
+function classify(tile,bounds,step,{taken,isRoad},region) {
+  const {imagery,vectors}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
   const condition=new Uint8Array(cols*rows).fill(region.arid?90:150),lie=new Uint8Array(cols*rows).fill(255);
   const base=region.arid?CLASS.gravel:CLASS.lawn;
@@ -272,6 +325,7 @@ function box(src,cols,rows,r) {
 // Where no imagery answered, maps still say something.
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
 export function fieldFinish({crop,dormant,yaw=0,depth=.6}) {
+  if (crop==='pasture') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
   const cls=crop==='bare' || crop==='vineyard' && dormant?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:crop==='orchard'?CLASS.lawn:CLASS.crop;
   return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};
 }

@@ -52,6 +52,25 @@ export function fanPalm(spec,detail) {
   return shape.arrays();
 }
 
+// Irregular forks with stiff terminal rosettes, distinct from a stem yucca.
+export function joshua(H,R,sides,blades) {
+  const shape=new Shape();
+  shape.tube([[0,-.16,0],[.07,H*.32,0],[0,H*.63,.08]],[.22,.16,.11],sides,LAYER.barkRough);
+  for (let k=0;k<6;k++) {
+    const a=k*2.4,x=Math.cos(a)*R,z=Math.sin(a)*R,y=H*(.31+.054*k);
+    const reach=k===5?.12:.48+.1*(k%3),tip=[x*reach,y+.99+.18*(k%2),z*reach];
+    shape.at=0;
+    shape.tube([[0,y,0],[tip[0]*.82,y+.38,tip[2]*.82],tip],[.14,.117,.09],sides,LAYER.barkRough);
+    for (let i=0;i<blades;i++) {
+      shape.at=stratum(i,.38);
+      const t=(i+.5)/blades,angle=i*2.4+a,dir=norm([Math.cos(angle),2.7*t-.67,Math.sin(angle)]);
+      shape.card(tip,dir,[-Math.sin(angle),0,Math.cos(angle)],.60,sides===4?.24:.13,LAYER.blade,
+        ()=>({normal:dir,ao:.48+.48*t}),{flex:.08,leaf:.65});
+    }
+  }
+  return shape.arrays();
+}
+
 export function saguaro(spec,detail) {
   const {H,seed}=spec,shape=new Shape(),random=rng(seed),sides=[6,10,16][detail],rows=[3,5,8][detail];
   const fat=spec.fill[detail] ?? 1,column=(pts,r)=>shape.tube(pts,pts.map((_,i)=>r*fat*(i===0?.8:i===pts.length-1?.5:1)),sides,LAYER.solid,{tile:1.4,flute:detail?.07:0,cap:true,leaf:1,ao:t=>.75+.25*t});

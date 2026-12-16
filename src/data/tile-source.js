@@ -103,7 +103,7 @@ export class TileSource {
     // on the mosaic for the visit is not: made again, it would read the same (lacks says so, for the tools).
     const degraded=[...vectors.errors,...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded?'photographs (mosaic)':'').filter(Boolean))];
-    return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon),
+    return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:await still,housing:await housing};
   }

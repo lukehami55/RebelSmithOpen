@@ -1,5 +1,6 @@
 // Plan: shrubs the photo shows, woodland floor, plants round trunks, desert floor and
 // ground cover. Beds at buildings and in lots are in plan-beds.js.
+import {aridity,localRegion,treeline} from '../../core/region.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands,planWallFeet} from './plan-beds.js';
 import {planMedianBeds} from './plan-medians.js';
@@ -11,12 +12,29 @@ import {anchorOf} from '../../core/anchor.js';
 import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
 
+function aboveLine(tile,x,z) {
+  const h=tile.rawHeight?.(x,z) ?? tile.region.elevation;
+  if (!(h>tile.region.treeline-10)) return false;
+  const o=tile.origin;
+  return h>=(o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):tile.region.treeline);
+}
+
 export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
 
 /** -> [{piece,x,z,yaw,sx,sy,sz,shade}]; bed outlines are added to `beds`. */
 export function planPlanting(tile,observations,trees=[],beds=[]) {
   const pieces=[],{site,canopy}=observations;
-  const put=(piece,x,z,o={})=>pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
+  const put=(piece,x,z,o={})=>{
+    if (piece!=='rock' && tile.region.epa!=null) {
+      if (aboveLine(tile,x,z)) return;
+      // Cold basin scrub is not hot-desert cactus country.
+      if (piece==='creosote' || piece==='barrel' || piece==='agave') {
+        const r=localRegion(tile,x,z);
+        if (![14,24,81].includes(r.epa) || r.band!=='lowland') piece=piece==='creosote'?'juniper':'bunchgrass';
+      }
+    }
+    pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
+  };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
   const fronts=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f]));
   for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds,fronts.get(b.id) ?? null);
@@ -26,17 +44,18 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   trunkFeet(tile,observations,trees,put);
   observedShrubs(tile,observations,put);
   understory(tile,observations,put);
-  if (tile.region.arid) desertFloor(tile,observations,put);
+  if (aridity(tile,tile.bounds)!==false) desertFloor(tile,observations,put);
   return pieces;
 }
 
 /** Crowns too small to be trees are shrubs, exactly where the photo shows them. */
 function observedShrubs(tile,{site,crowns},put) {
-  const [w,n,e,s]=tile.bounds,{arid}=tile.region;
+  const [w,n,e,s]=tile.bounds;
   for (const c of crowns) {
     if ((!c.low && c.source!=='photo') || c.radius>=SHRUB || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
     const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
+    const {arid}=localRegion(tile,...at);
     const piece=arid?(c.height || random()<.8?'creosote':'bunchgrass'):c.low?'shrub':random()<.2?'boxwood':'shrub',k=Math.min(1.5,c.radius)*(piece==='boxwood'?1.4:1)*(.9+.2*random());
     const aspect=c.low?c.aspect ?? 1:1;
     put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:c.height?c.height/FORM_SIZE[piece][0]:k*((c.low || arid?.32:.85)+.3*random()),sz:k/aspect});
@@ -70,10 +89,11 @@ function palmGrass(tile,site,{grid,seg,layers},tree,random,put) {
 
 /** Tufts and small plants round the feet of trees nobody mows under. */
 function trunkFeet(tile,{site,canopy},trees,put) {
-  if (tile.region.arid) return;
+  const dry=aridity(tile,tile.bounds);
+  if (dry===true) return;
   let strips=0;
   for (const t of trees) {
-    if (t.pit!=null) continue;
+    if (t.pit!=null || dry===null && localRegion(tile,t.x,t.z).arid) continue;
     const random=rng(hashPoint(...fixedOf(t.x,t.z,tile.origin),73)),wild=t.wooded || !t.managed;
     if (!wild && t.cramped && PALMS.has(t.form) && canopy && tile.surfaceAt && strips<8 &&
         palmGrass(tile,site,canopy,t,random,put)) {strips++;continue;}
@@ -89,11 +109,12 @@ function trunkFeet(tile,{site,canopy},trees,put) {
 }
 
 function understory(tile,{site,canopy},put) {
-  if (tile.region.arid || !canopy) return;
+  const dry=aridity(tile,tile.bounds);
+  if (!canopy || dry===true) return;
   const water=tile.vectors.water?.length || tile.vectors.streams?.length;
   lattice(tile.bounds,2.7,81,(x,z,random)=>{
     const k=canopy.grid.index(x,z);
-    if (k<0 || site.cutAt?.(x,z)) return;
+    if (k<0 || site.cutAt?.(x,z) || dry===null && localRegion(tile,x,z).arid) return;
     if (!canopy.wood[k]) {
       // Tufts reach the unmanaged bank, never the ramp or a walking path.
       if (water && canopy.seg.vegMean[k]>.1 && canopy.seg.rough[k]>.04 && random()<.44 &&
@@ -111,6 +132,13 @@ function understory(tile,{site,canopy},put) {
   },anchorOf(tile.origin));
 }
 
+export function desertPlant({epa,paletteCode=epa,elevation}) {
+  if (epa!==paletteCode) return null;
+  if (epa===81 && elevation<1250) return 'saguaro';
+  if (epa===14 && elevation>=600 && elevation<=1850) return 'joshua';
+  return null;
+}
+
 function desertFloor(tile,{site,canopy,crowns},put) {
   const zoned=(tile.vectors.zones ?? []).length>0;
   if (canopy) {
@@ -119,6 +147,7 @@ function desertFloor(tile,{site,canopy,crowns},put) {
       if (x<w || x>=e || z<n || z>=s || site.cropAt(x,z) || site.cutAt?.(x,z) ||
           near.some(x,z,(c,d)=>d<c.radius+.45) || !site.free(x,z,.55,.85)) continue;
       const random=rng(hashPoint(...fixedOf(x,z,tile.origin),94)),r=.32+.24*random();
+      if (!localRegion(tile,x,z).arid) continue;
       put('creosote',x,z,{sx:r,sy:r*.78,sz:r,yaw:random()*6.28});
       near.add({x,z,radius:r});
     }
@@ -138,18 +167,22 @@ function desertFloor(tile,{site,canopy,crowns},put) {
       p*=Math.max(.08,Math.min(1.6,green*10))*(wash?2.8:1);
     }
     if (random()>p || site.cutAt?.(x,z) || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
-    const piece=weighted(random,[['creosote',34],['bunchgrass',16],['rock',14],['agave',5],['barrel',5],['yucca',4],...(zoned?[]:[['saguaro',3]])]),k=.6+.7*random();
+    const r=localRegion(tile,x,z);
+    if (!r.arid || r.band==='alpine') return;
+    const special=zoned?null:desertPlant(r);
+    const piece=weighted(random,[['creosote',34],['bunchgrass',16],['rock',14],['agave',5],['barrel',5],['yucca',4],...(special?[[special,3]]:[])]),k=.6+.7*random();
     put(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.8+.4*random()),sz:k});
   },anchorOf(tile.origin));
 }
 
 /** 1 m ground-cover classes over the tile bounds for the grass system: see COVER. */
 export function planCover(tile,{site,canopy}) {
-  const [w,n,e,s]=tile.bounds,side=e-w,data=new Uint8Array(side*(s-n)),{arid}=tile.region;
+  const [w,n,e,s]=tile.bounds,side=e-w,data=new Uint8Array(side*(s-n)),dry=aridity(tile,tile.bounds);
   const managed=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   for (let j=0,k=0;j<s-n;j++) for (let i=0;i<side;i++,k++) {
     const x=w+i+.5,z=n+j+.5;
-    if (!site.free(x,z,.15,.15)) continue;
+    if (!site.free(x,z,.15,.15) || aboveLine(tile,x,z)) continue;
+    const arid=dry ?? localRegion(tile,x,z).arid;
     if (site.cropAt(x,z)) {data[k]=COVER.crop;continue;}
     if (!canopy) {data[k]=arid?COVER.arid:managed || site.roofAt(x,z)<16?COVER.lawn:COVER.rough;continue;}
     const q=canopy.grid.index(x,z);

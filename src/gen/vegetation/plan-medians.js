@@ -2,6 +2,7 @@
 // A planted median wide enough to hold a bed carries drifts of shrubs and grasses for its climate where the street is a busy
 // built-up one, or where the photograph shows mottled planting rather than mown turf. Within sight of a junction only
 // low plants stand.
+import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {anchorOf,toAnchor} from '../../core/anchor.js';
@@ -41,12 +42,13 @@ function roughness(canopy,ring,box) {
 }
 
 export function planMedianBeds(tile,{site,canopy},put,beds) {
-  const [w,n,e,s]=tile.bounds,book=catalogueFor(tile.region),edges=tile.network?.edges ?? [],anchor=anchorOf(tile.origin);
+  const [w,n,e,s]=tile.bounds,edges=tile.network?.edges ?? [],anchor=anchorOf(tile.origin);
   const nodes=tile.network?.nodes,junctions=[...(nodes?.values?.() ?? nodes ?? [])].filter(q=>q.edges?.length>=3).map(q=>[q.x,q.z]);
   for (const body of tile.medianPlan?.bodies ?? []) {
     if (body.fill!=='grass' || body.holes?.length) continue;
     const ring=body.outer,box=body.box,cx=(box[0]+box[2])/2,cz=(box[1]+box[3])/2;
     if (cx<w || cx>=e || cz<n || cz>=s) continue;
+    const book=catalogueFor(localRegion(tile,cx,cz));
     const long=Math.hypot(box[2]-box[0],box[3]-box[1]),width=areaOf(ring)/Math.max(1,long);
     if (width<WIDE || long<12) continue;
     // The street it divides: how built up.
