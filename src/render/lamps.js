@@ -227,12 +227,13 @@ export function createLamps({scene,instancer,world,renderer}) {
   }
   return {
     update(camera,dt) {
-      const on=glow.visible=env.uNight.value>.02;
+      const on=env.uNight.value>.02;
       if (on) pixel.value=2/(renderer.domElement?.height || 720);
       clock+=dt;
       const {x,z}=camera.position;
       if (removed!==world.destroyed?.size) {removed=world.destroyed?.size;dirty=true;}
       if (on && (!eye || clock>2.5 && dirty || Math.hypot(x-eye[0],z-eye[1])>24)) {eye=[x,z];clock=0;dirty=false;rebuild(x,z);}
+      glow.visible=on && geometry.instanceCount>0;
       shafts.visible=on && cone.instanceCount>0;
       field.update(camera.position);
     },

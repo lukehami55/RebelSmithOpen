@@ -54,7 +54,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       const mesh=new THREE.InstancedMesh(g,part.material,capacity);
       mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3).fill(1),3);
       if (old) {mesh.instanceMatrix.array.set(old.instanceMatrix.array);mesh.instanceColor.array.set(old.instanceColor.array);scene.remove(old);old.geometry.dispose();old.dispose();}
-      Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,name:'loose '+pool.name,count:pool.count});
+      Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,name:'loose '+pool.name,count:pool.count,visible:pool.count>0});
       scene.add(mesh);
       return mesh;
     });
@@ -74,7 +74,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     if (pool.free.length) return pool.free.pop();
     if (pool.count===pool.capacity) grow(pool,pool.capacity*2);
     const k=pool.count++;
-    for (const mesh of pool.meshes) mesh.count=pool.count;
+    for (const mesh of pool.meshes) {mesh.count=pool.count;mesh.visible=true;}
     return k;
   }
   function write(o,matrix) {
@@ -361,7 +361,7 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     reset() {
       for (const o of list) unbody(o);
       list.length=awake.length=0;
-      for (const pool of pools.values()) {pool.free.length=0;pool.count=0;for (const mesh of pool.meshes) mesh.count=0;}
+      for (const pool of pools.values()) {pool.free.length=0;pool.count=0;for (const mesh of pool.meshes) {mesh.count=0;mesh.visible=false;}}
     },
     dispose() {for (const pool of pools.values()) for (const mesh of pool.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}},
   };

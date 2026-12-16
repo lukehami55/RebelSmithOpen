@@ -28,19 +28,19 @@ export function createGlow(scene,{light=false}={}) {
   material.customProgramCacheKey=()=>'game-glow';
   const pools=new THREE.InstancedMesh(geometry,material,POOLS);
   pools.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(POOLS*3),3);
-  Object.assign(pools,{frustumCulled:false,count:0,renderOrder:4,name:'fire light'});
+  Object.assign(pools,{frustumCulled:false,count:0,visible:false,renderOrder:4,name:'fire light'});
   const bloomMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     vertexShader:'attribute vec4 aTone;varying vec2 vQ;varying vec4 vTone;void main(){vQ=position.xy*2.;vTone=aTone;vec4 c=viewMatrix*vec4(instanceMatrix[3].xyz,1.);float s=length(instanceMatrix[0].xyz),d=length(c.xyz);c.xyz*=max(.4,1.-s*.5/max(d,.3));c.xy+=position.xy*s;gl_Position=projectionMatrix*c;}',
     fragmentShader:'varying vec2 vQ;varying vec4 vTone;void main(){float r=length(vQ);if(r>1.)discard;float a=pow(1.-r,2.6);gl_FragColor=vec4(vTone.rgb*a*vTone.a,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
   const blooms=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),bloomMaterial,BLOOMS),aTone=new THREE.InstancedBufferAttribute(new Float32Array(BLOOMS*4),4);
   blooms.geometry.setAttribute('aTone',aTone);
-  Object.assign(blooms,{frustumCulled:false,count:0,renderOrder:6,name:'fire bloom'});
+  Object.assign(blooms,{frustumCulled:false,count:0,visible:false,renderOrder:6,name:'fire bloom'});
   const shellMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
     vertexShader:'attribute float aFade;varying vec3 vN;varying vec3 vV;varying float vA;void main(){vA=aFade;vec4 w=instanceMatrix*vec4(position,1.);vN=normalize(mat3(instanceMatrix)*normal);vV=normalize(cameraPosition-w.xyz);gl_Position=projectionMatrix*viewMatrix*w;}',
     fragmentShader:'varying vec3 vN;varying vec3 vV;varying float vA;void main(){float f=1.-abs(dot(normalize(vN),normalize(vV)));float a=pow(f,5.)*vA;gl_FragColor=vec4(vec3(.95,.9,.82)*a,a);}'});
   const shells=new THREE.InstancedMesh(new THREE.SphereGeometry(1,28,18),shellMaterial,SHELLS),aFade=new THREE.InstancedBufferAttribute(new Float32Array(SHELLS),1);
   shells.geometry.setAttribute('aFade',aFade);
-  Object.assign(shells,{frustumCulled:false,count:0,renderOrder:8,name:'shock'});
+  Object.assign(shells,{frustumCulled:false,count:0,visible:false,renderOrder:8,name:'shock'});
   scene.add(pools,blooms,shells);
   // The number of lamps never changes: programs depend on it.
   const lamps=light?Array.from({length:LAMPS},(_,i)=>{const l=new THREE.PointLight(0xff8a3c,0,30,1.8);l.name='fire lamp '+i;scene.add(l);return {l,key:null,k:0,flash:null};}):[];
@@ -133,7 +133,7 @@ export function createGlow(scene,{light=false}={}) {
         const k=(1-u)*(1-u)*f.power*(.03+.2*night)/Math.max(1,flashes.length*.6);
         put(f.x,f.y,f.z,f.radius,f.rgb[0]*k,f.rgb[1]*k,f.rgb[2]*k);
       }
-      pools.count=c;blooms.count=b;
+      pools.count=c;pools.visible=c>0;blooms.count=b;blooms.visible=b>0;
       if (c) {pools.instanceMatrix.needsUpdate=true;pools.instanceColor.needsUpdate=true;}
       if (b) {blooms.instanceMatrix.needsUpdate=true;aTone.needsUpdate=true;}
       let w=0;
@@ -146,10 +146,10 @@ export function createGlow(scene,{light=false}={}) {
         shells.setMatrixAt(w,m.makeScale(radius,radius,radius).setPosition(v.x,v.y,v.z));
         aFade.array[w]=(1-u)*(1-u)*.4;w++;
       }
-      shells.count=w;
+      shells.count=w;shells.visible=w>0;
       if (w) {shells.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
       if (lamps.length) serve(dt,camera,night);
     },
-    dispose() {scene.remove(pools,blooms,shells);geometry.dispose();material.dispose();map.dispose();blooms.geometry.dispose();bloomMaterial.dispose();shells.geometry.dispose();shellMaterial.dispose();for (const o of lamps) {scene.remove(o.l);o.l.dispose();}},
+    dispose() {scene.remove(pools,blooms,shells);pools.dispose();blooms.dispose();shells.dispose();geometry.dispose();material.dispose();map.dispose();blooms.geometry.dispose();bloomMaterial.dispose();shells.geometry.dispose();shellMaterial.dispose();for (const o of lamps) {scene.remove(o.l);o.l.dispose();}},
   };
 }

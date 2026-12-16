@@ -110,7 +110,7 @@ export function createDecals(scene,{detail=1}={}) {
     };
     material.customProgramCacheKey=()=>'game-decal-'+cap;
     const mesh=new THREE.InstancedMesh(g,material,cap);
-    Object.assign(mesh,{count:0,frustumCulled:false,renderOrder:3,receiveShadow:true,name:'decals-'+kind});
+    Object.assign(mesh,{count:0,visible:false,frustumCulled:false,renderOrder:3,receiveShadow:true,name:'decals-'+kind});
     scene.add(mesh);
     sets[kind]={mesh,cap,aFade,uHead,n:0,at:new Float32Array(cap*3)};
   }
@@ -128,7 +128,7 @@ export function createDecals(scene,{detail=1}={}) {
       set.at.set([x,y,zz],i*3);
       set.n++;
       set.aFade.array[i]=set.n;set.uHead.value=set.n;
-      set.mesh.count=Math.min(set.n,set.cap);
+      set.mesh.count=Math.min(set.n,set.cap);set.mesh.visible=true;
       set.mesh.instanceMatrix.needsUpdate=true;set.aFade.needsUpdate=true;
     },
     /** Remove marks whose surface is gone. */
@@ -139,6 +139,6 @@ export function createDecals(scene,{detail=1}={}) {
         if (any) set.mesh.instanceMatrix.needsUpdate=true;
       }
     },
-    dispose() {for (const s of Object.values(sets)) {scene.remove(s.mesh);s.mesh.geometry.dispose();s.mesh.material.map.dispose();s.mesh.material.dispose();}},
+    dispose() {for (const s of Object.values(sets)) {scene.remove(s.mesh);s.mesh.dispose();s.mesh.geometry.dispose();s.mesh.material.map.dispose();s.mesh.material.dispose();}},
   };
 }
