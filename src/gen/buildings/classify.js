@@ -1,10 +1,10 @@
 // What a footprint is. Pure: takes a feature record built in plan.js, so it can be tested alone.
+import {WORSHIP} from './worship.js';
 const HOUSE=/^(house|detached|bungalow|cabin|farm|residential_house|villa|static_caravan|ger|stilt_house)$/;
 const ROW=/^(semidetached_house|terrace|terraced|semi|duplex|townhouse)$/;
 const APARTMENT=/^(apartments|dormitory|residential_apartments|condominium)$/;
 const GARAGE=/^(garage|garages|carport)$/;
 const SHED=/^(shed|hut|outbuilding|sty|stable|boathouse|allotment_house|kiosk|shelter|toilets|service|transformer_tower|guardhouse|bunker)$/;
-const CHURCH=/^(church|cathedral|chapel|mosque|synagogue|temple|religious|shrine|monastery|presbytery)$/;
 const SCHOOL=/^(school|university|college|kindergarten|education|library)$/;
 const CIVIC=/^(civic|government|public|fire_station|post_office|hospital|medical|museum|transportation|train_station|military|entertainment|sports_hall|sports_centre|stadium|grandstand|pavilion)$/;
 const INDUSTRIAL=/^(industrial|warehouse|factory|manufacture|hangar|agricultural|barn|farm_auxiliary|silo|storage_tank|cowshed|slurry_tank)$/;
@@ -39,7 +39,7 @@ export function classify(f) {
   if (area>200 && (kind==='boathouse' || kind==='shed' && zone.industrial)) return 'warehouse';
   if (GARAGE.test(kind)) return area>140?'strip-garage':'garage';
   if (SHED.test(kind)) return area>200?'retail':'shed';
-  if (CHURCH.test(kind)) return area<45?'shed':'church';
+  if (WORSHIP.test(kind)) return area<45?'shed':'church';
   if (SCHOOL.test(kind)) return floors>5?'office':'school';
   if (CIVIC.test(kind)) return floors>5?'office':'civic';
   if (INDUSTRIAL.test(kind)) return /barn|farm|cowshed|agri/.test(kind)?'barn':'warehouse';

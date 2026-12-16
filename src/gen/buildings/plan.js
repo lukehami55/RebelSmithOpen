@@ -5,6 +5,7 @@ import {hashString,hashPoint,rng} from '../../core/rng.js';
 import {area as ringArea,cleanRing,inside,centroid,edgeDistance,segmentDistance,orientedBox,frame as makeFrame} from './poly.js';
 import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
+import {worshipSites,worshipStyle} from './worship.js';
 import {classify,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {districtStyle,roofSample,MODELS} from './style.js';
@@ -148,6 +149,7 @@ export function planBuildings(tile) {
     else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
+  const sites=worshipSites(list,tile.vectors.places);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
   const records=[];
@@ -197,7 +199,8 @@ export function planBuildings(tile) {
   typicalHeights(records);
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.fix[0]/60),Math.floor(r.f.fix[1]/60),5))()<.3?3:2;
-    r.kind=classify(r.f);
+    r.kind=sites.has(r.b)?'church':classify(r.f);
+    if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -412,6 +415,7 @@ function planOne(r,tile,ctx,records,owned) {
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+  if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
   // In dry country a yard is bare too: only a row, or a wall close to the curb, is taken to stand on a walk.
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];

@@ -4,7 +4,8 @@
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
 import {groundOf,readFields} from './rural/read-field.js';
 import {garageTop} from './garages/plan.js';
-import {massesOf} from './buildings/parts-horizon.js';
+import {worshipSites} from './buildings/worship.js';
+import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
@@ -159,7 +160,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
   return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
-    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin),trees:crowns?farTrees(crowns,region,origin):[]};
+    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 const TILE=256;
@@ -295,9 +296,10 @@ function bodyTone(evidence,around) {
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
 // One part per 256 m tile, flat shaded, so whole tiles can be skipped.
-function blocks(buildings,heightAt,origin=null) {
-  const parts=new Map();
-  for (const b of buildings.flatMap(massesOf)) {
+function blocks(buildings,heightAt,origin=null,places=[]) {
+  const parts=new Map(),sites=worshipSites(buildings,places);
+  for (const building of buildings) for (const b of massesOf(building)) {
+    const worship=b.at?null:sites.get(building);
     if (b.area<45 || b.minHeight>2) continue;
     let best=0,ax=1,az=0;
     b.outer.forEach(([x,z],i)=>{const [p,q]=b.outer[(i+1)%b.outer.length],l=Math.hypot(p-x,q-z);if (l>best) {best=l;ax=(p-x)/l;az=(q-z)/l;}});
@@ -307,8 +309,9 @@ function blocks(buildings,heightAt,origin=null) {
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
-    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=b.area<420 && (b.height || 5)<10 && !b.foot;
-    const h=Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
+    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
+      b.area<420 && (b.height || 5)<10 && !b.foot;
+    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
@@ -322,12 +325,13 @@ function blocks(buildings,heightAt,origin=null) {
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
     ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
     if (house) {
-      const ridge=h+Math.min(hu,hv)*.62,long=hu>=hv;
+      const ridge=h+(worship?Math.min(7,Math.min(hu,hv)*.95):Math.min(hu,hv)*.62),long=hu>=hv;
       if (long) {face([at(-1,-1,h),at(-1,0,ridge),at(1,0,ridge),at(1,-1,h)],roof);face([at(1,1,h),at(1,0,ridge),at(-1,0,ridge),at(-1,1,h)],roof);
         face([at(-1,1,h),at(-1,0,ridge),at(-1,-1,h)],wall);face([at(1,-1,h),at(1,0,ridge),at(1,1,h)],wall);}
       else {face([at(1,-1,h),at(0,-1,ridge),at(0,1,ridge),at(1,1,h)],roof);face([at(-1,1,h),at(0,1,ridge),at(0,-1,ridge),at(-1,-1,h)],roof);
         face([at(-1,-1,h),at(0,-1,ridge),at(1,-1,h)],wall);face([at(1,1,h),at(0,1,ridge),at(-1,1,h)],wall);}
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
+    if (worship) horizonTops(face,building,worship.top,y,h,house?Math.min(7,Math.min(hu,hv)*.95):0);
   }
   return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid)}));
 }

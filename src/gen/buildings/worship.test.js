@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {selectBuildings} from '../../data/building-footprints.js';
+import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
+import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
+import {worshipStyle,worshipSites} from './worship.js';
+import {hydrate} from './plan.js';
+import {topPieces,worshipHall} from './worship-plan.js';
+import {horizonTops} from './parts-horizon.js';
+
+for (const [e,tradition,top] of [
+  [{kind:'mosque'},'muslim','dome'],
+  [{subtype:'religious',class:'synagogue'},'jewish','flat'],
+  [{category:'muslim_place_of_worship'},'muslim','dome'],
+  [{religion:'muslim',kind:'church'},'muslim','dome'],
+  [{name:'Masjid Al Noor'},'muslim','dome'],
+  [{name:'Community Islamic Center'},'muslim','dome'],
+  [{building:'synagogue',name:'Orthodox Congregation'},'jewish','flat'],
+  [{category:'jewish_place_of_worship'},'jewish','flat'],
+  [{name:'Temple Beth Shalom'},'jewish','flat'],
+  [{kind:'church',denomination:'latter_day_saints'},'lds','spire'],
+  [{religion:'christian',name:'The Church of Jesus Christ of Latter-day Saints'},'lds','spire'],
+  [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
+  [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
+  [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of Jehovah’s Witnesses"},'witness','flat'],
+  [{religion:'christian'},'christian','cross'],
+  [{category:'church_cathedral'},'christian','cross'],
+  [{building:'chapel'},'christian','cross'],
+  [{building:'cathedral'},'christian','cross'],
+  [{category:'roman_catholic_place_of_worship'},'christian','cross'],
+  [{denomination:'baptist'},'christian','cross'],
+  [{name:'First Baptist Church'},'christian','cross'],
+  [{denomination:'greek_orthodox',religion:'christian'},'orthodox','onion'],
+  [{name:'Eastern Orthodox Church'},'orthodox','onion'],
+  [{kind:'temple',name:'Sri Mandir'},'hindu','flat'],
+  [{category:'hindu_temple'},'hindu','flat'],
+  [{religion:'sikh'},'sikh','flat'],
+  [{name:'Gurudwara Sahib'},'sikh','flat'],
+  [{name:'Gurdwara Sahib'},'sikh','flat'],
+  [{category:'buddhist_temple'},'buddhist','flat'],
+  [{name:'Zen Buddhist Center'},'buddhist','flat'],
+  [{kind:'shrine'},'unknown','none'],
+  [{kind:'temple'},'unknown','none'],
+  [{name:'Local Congregation'},'unknown','none'],
+  [{amenity:'place_of_worship'},'unknown','none'],
+  [{religion:'bahai',kind:'church'},'unknown','none'],
+  [{},'unknown','none'],
+]) test('worship evidence '+JSON.stringify(e),()=>{
+  const style=worshipStyle(e);
+  assert.deepEqual([style.tradition,style.top],[tradition,top]);
+  assert.ok(style.confidence>=0 && style.confidence<=1);
+  if (tradition!=='unknown') assert.ok(style.confidence>0);
+});
+
+test('only a matching OSM footprint can supply a missing denomination',()=>{
+  const origin={centerLat:0,centerLon:0,mPerDegLat:1,mPerDegLon:1};
+  const item=(id,w,tags)=>({type:3,id,tags,geom:[{outer:[[0,0],[0,w],[-10,w],[-10,0]],holes:[]}]});
+  const get=w=>selectBuildings([{building:[item('hall',20,{class:'church',subtype:'religious'})]}],
+    [{building:[item('osm',w,{amenity:'place_of_worship',religion:'christian',denomination:'mormon'})]}],
+    [-5,-5,26,15],origin).buildings[0];
+  assert.equal(get(20).subtype,'religious');
+  assert.equal(worshipStyle(get(20)).top,'spire');
+  assert.equal(worshipStyle(get(9)).top,'cross');
+});
+
+test('one pin refines the nearest hall, never its neighbour, a courtyard or a tagged home',()=>{
+  const a={...rectangle(16,20),kind:'religious'},b={...rectangle(16,20,22),id:'b',kind:'religious'};
+  const pin={category:'mosque',x:12,z:0};
+  const sites=worshipSites([a,b],[pin]);
+  assert.equal(sites.get(a).top,'none');
+  assert.equal(sites.get(b).top,'dome');
+  assert.equal(worshipSites([b,a],[pin]).get(b).top,'dome');
+  const generic={...a,kind:''},home={...a,kind:'house'},center={...pin,x:0};
+  assert.equal(worshipSites([generic],[pin]).size,0);
+  assert.equal(worshipSites([generic],[center]).get(generic).top,'dome');
+  assert.equal(worshipSites([home],[center]).size,0);
+  assert.equal(worshipSites([{...generic,holes:[rectangle(4,4).outer]}],[center]).size,0);
+});
+
+const fixture=(e,w=28,d=14)=>{
+  const t=site(),b={...rectangle(w,d),kind:'religious',height:0,levels:1,minHeight:0,...e};
+  t.vectors.buildings=t.vectors.nearBuildings=[b];
+  t.vectors.roads=[road([[-80,-d/2-6],[80,-d/2-6]])];
+  t.buildingPlan=planBuildings(t);
+  return t;
+};
+// Inspect the emitted tip itself. The post extends 1.7 m above the pyramid,
+// the 1 m arm spans the two planes 0.7 and 0.8 m below its tip.
+function checkTip(out,expected) {
+  assert.deepEqual(out.meta.errors,[]);
+  const meshes=out.meshes.filter(m=>m.lod!=='near'),peak=Math.max(...meshes.map(m=>m.bounds[4]));
+  let arm=false;
+  for (const {position:v} of meshes) for (let i=0;i<v.length;i+=3) {
+    assert.ok(Number.isFinite(v[i]+v[i+1]+v[i+2]));
+    if (Math.abs(v[i+1]-peak+.7)>.001) continue;
+    for (let j=i+3;j<v.length;j+=3) if (Math.abs(v[j+1]-peak+.8)<.001 &&
+      Math.abs(Math.hypot(v[i]-v[j],v[i+2]-v[j+2])-1)<.001) arm=true;
+  }
+  assert.equal(arm,expected);
+  return peak;
+}
+for (const [e,top] of [
+  [{kind:'mosque'},'dome'],[{kind:'synagogue'},'flat'],[{},'none'],
+  [{religion:'christian'},'cross'],[{kind:'church',denomination:'lds'},'spire'],
+  [{kind:'church',name:'Kingdom Hall'},'flat'],[{name:'Orthodox Church'},'onion'],
+]) test('near, far and horizon tops for '+JSON.stringify(e),()=>{
+  const t=fixture(e),p=t.buildingPlan.buildings[0];
+  assert.equal(p.worship.top,top);
+  const near=checkTip(generateBuildings(t),top==='cross'),far=checkTip(generateFarBuildings(t),top==='cross');
+  if (top!=='flat') assert.ok(Math.abs(near-far)<.01);
+  const faces=[];
+  horizonTops(q=>faces.push(q),p.b,top,0,7,0);
+  assert.equal(faces.length>0,!['none','flat'].includes(top));
+  if (faces.length) assert.ok(faces.flat(2).every(Number.isFinite));
+});
+
+test('a large mosque has at most two side towers with snapped dimensions',()=>{
+  const t=fixture({kind:'mosque'},80,50),b=t.vectors.buildings[0];
+  const pieces=topPieces('dome',b,7);
+  assert.deepEqual(pieces.map(p=>p.kind),['dome','minaret','minaret']);
+  assert.ok(pieces.every(p=>p.r<=10 && Number.isInteger(p.r*4) && Number.isInteger(p.rise*2)));
+  assert.equal(checkTip(generateBuildings(t),false),checkTip(generateFarBuildings(t),false));
+});
+
+test('a measured upper deck carries the complete drum on both tiers',()=>{
+  const t=fixture({kind:'mosque'},60,40),p=t.buildingPlan.buildings[0];
+  p.obs={ground:0,flat:true,good:true,levels:[{area:1800,y:7,parts:[]},
+    {area:576,y:12,parts:[{area:576,poly:rectangle(24,24,5).outer}]}]};
+  const q=hydrate(p),hall=worshipHall(q,{mean:0,hi:0}),crown=hall.pieces[0];
+  assert.deepEqual([crown.x,crown.z],q.reg.frame.world(5,0));
+  assert.ok(crown.y+hall.floor>12);
+  assert.equal(checkTip(generateBuildings(t),false),checkTip(generateFarBuildings(t),false));
+});
+
+test('a mapped pyramidal tower receives a cross only for a Christian hall',()=>{
+  for (const kind of ['church','synagogue','religious','mosque']) {
+    const parts=[{...rectangle(28,14),id:'hall',height:8,roofShape:'flat'},
+      {...rectangle(6,6,8),id:'tower',height:24,roofHeight:9,roofShape:'pyramidal'}];
+    const t=fixture({kind,parts});
+    assert.ok(t.buildingPlan.buildings[0].parts);
+    checkTip(generateBuildings(t),kind==='church');
+    checkTip(generateFarBuildings(t),kind==='church');
+  }
+});
