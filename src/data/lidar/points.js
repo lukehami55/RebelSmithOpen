@@ -99,15 +99,25 @@ function ownGround(points,samples,box) {
 export function applyDatum(points,box,groundHeight,unitHint) {
   const {samples,classified}=groundSamples(points,box);
   const step=Math.max(1,Math.floor(samples.length/3000)),sparse=samples.filter((_,i)=>i%step===0);
-  const residual=unit=>spread(sparse.map(i=>points.y[i]*unit-groundHeight(points.x[i],points.z[i])).filter(Number.isFinite));
   let unit=unitHint ?? 1,offset=0,mad=Infinity,decisive=false;
   if (groundHeight && sparse.length) {
     const foot=unitHint && unitHint!==1?unitHint:FEET;
+    const dem=sparse.map(i=>groundHeight(points.x[i],points.z[i]));
+    const residual=unit=>spread(sparse.map((i,j)=>points.y[i]*unit-dem[j]).filter(Number.isFinite));
     const metric=residual(1),feet=residual(foot);
-    const better=Math.abs(feet[0])+feet[1]<Math.abs(metric[0])+metric[1]?foot:1;
-    const gap=Math.abs(Math.abs(feet[0])-Math.abs(metric[0]));
-    decisive=gap>4;
-    if (unitHint===undefined || decisive) unit=gap>1.5?better:unit;
+    // Compare both bias and scatter. The source CRS may predate conversion
+    // to EPT. Only let it decide fits within the ground survey's noise.
+    const m=Math.abs(metric[0])+metric[1],f=Math.abs(feet[0])+feet[1];
+    // A sea-level surface over submerged returns cannot resolve scale:
+    // shrinking depths always appears to improve the fit.
+    const submerged=feet[0]<-.2 && dem.every(h=>Math.abs(h)<.5);
+    // With a foreign datum both biases can be large. Require a relative
+    // improvement too, so a few metres of a large shift do not set scale.
+    const margin=Math.max(.25,Math.min(metric[1],feet[1]),Math.min(m,f)/3);
+    // Preserve the legacy metre default and threshold for unhinted surveys.
+    decisive=unitHint===undefined?Math.abs(Math.abs(feet[0])-Math.abs(metric[0]))>1.5:
+      !submerged && Math.abs(m-f)>margin;
+    if (decisive) unit=f<m?foot:1;
     [offset,mad]=unit===1?metric:feet;
   }
   if (unit!==1) for (let i=0;i<points.n;i++) points.y[i]*=unit;
