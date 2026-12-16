@@ -23,7 +23,7 @@ export const PALMS=new Set(['fanpalm','featherpalm']);
 export const CONIFERS=new Set(['spruce','pine','fir','cypress']);
 
 // name: [form, tint (linear multiplier on the form's own leaf colour), height = a + b*radius, min, max]
-export const SPECIES={
+export const BASE_SPECIES={
   maple:['maple',[1,1,1],[3.6,1.9],4,23],
   redmaple:['maple',[1.02,.94,.82],[3.6,1.95],4,21],
   crimson:['maple',[.82,.27,1.05],[3.2,1.8],4,15],
@@ -63,10 +63,6 @@ export const SPECIES={
   paloverde:['mesquite',[1.1,1.1,.78],[2.1,1.1],2.6,9],
   ironwood:['mesquite',[.86,.9,1.02],[2,1.1],2.6,9],
   sissoo:['elm',[.98,1.05,.78],[3.4,1.9],4,15],
-  engelmann:['spruce',[.9,1.04,1.16],[1.8,3.2],2,27],
-  subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
-  limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
-  krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
   spruce:['spruce',[1,1,1],[2.4,3.8],3,28],
   bluespruce:['spruce',[1.08,1.16,1.5],[2.2,3.6],3,22],
   balsam:['spruce',[.9,1,.92],[2.4,4.2],3,24],
@@ -91,6 +87,13 @@ export const SPECIES={
   date:['featherpalm',[.96,1,1.15],[0,0],5,13],
   coconut:['featherpalm',[1.08,1.05,.8],[0,0],7,15],
   saguaro:['saguaro',[1,1,1],[4,0],2.5,9],
+};
+// Keep the historic catalogue fixed as regional variants are added.
+export const SPECIES={...BASE_SPECIES,
+  engelmann:['spruce',[.9,1.04,1.16],[1.8,3.2],2,27],
+  subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
+  limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
+  krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
 };
 
 // How each turns in autumn (glsl.js SEASON): 0 evergreen; 1 sugar maple, orange to red; 2 red maple, scarlet; 3 gold (ash, birch, poplar, linden, elm,

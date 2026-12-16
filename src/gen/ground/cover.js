@@ -74,10 +74,10 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
         const k=y*cols+u,a=w+(u+.5)*step,b=n+(y+.5)*step;
         if (!data[k] || data[k]===CLASS.crop || data[k]===CLASS.marsh) continue;
         if (!steep && h(a,b)<line) continue;
-        const valid=px?.at(a,b),light=valid?.3*px.r+.59*px.g+.11*px.b:120;
+        const valid=px?.at(a,b),light=valid ? .3*px.r+.59*px.g+.11*px.b : 120;
         // A synthetic infrared channel cannot confirm rock. For colour-only
         // surveys use relative greenness just to grade the sedge finish.
-        const nir=valid && (!source || source==='naip') && Number.isFinite(px.v);
+        const nir=valid && (source?source==='naip':Number.isFinite(px.nir)) && Number.isFinite(px.v);
         const rock=steep || nir && light>156 && px.v<.09;
         const green=nir?ramp(px.v,.08,.45):valid?ramp(px.g-px.r,-24,14):.35;
         data[k]=rock?CLASS.scree:CLASS.tundra;

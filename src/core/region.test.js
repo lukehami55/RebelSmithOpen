@@ -89,9 +89,12 @@ test('alpine sedge gives way to scree on steep slopes or bright rock with low me
   assert.deepEqual(classes(),new Set([CLASS.scree]));
   t.rawHeight=()=>3657;
   assert.deepEqual(classes(),new Set([CLASS.tundra]));
-  t.imagery={color:(x,z,c=[])=>{c[0]=c[1]=c[2]=x<8?95:183;return c;},ndvi:(x,z)=>x>=16?.42:.04};
+  t.imagery={color:(x,z,c=[])=>{c[0]=c[1]=c[2]=x<8?95:183;return c;},nir:()=>190,ndvi:(x,z)=>x>=16?.42:.04};
   const {grid}=readCover(t,[0,0,32,32],1,options);
   assert.deepEqual([grid.data[4],grid.data[12],grid.data[20]],[CLASS.tundra,CLASS.scree,CLASS.tundra]);
+  t.imagery.nir=()=>null;
+  assert.deepEqual(classes(),new Set([CLASS.tundra]));
+  t.imagery.nir=()=>190;
   t.imagery.blocks=new Map([['0,0',{source:'naip without infrared'}]]);
   assert.deepEqual(classes(),new Set([CLASS.tundra]));
 });

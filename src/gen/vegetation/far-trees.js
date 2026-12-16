@@ -20,7 +20,8 @@ export function farTrees(canopyPoints,region,origin=null) {
     if (!habitat) continue;
     const palette=paletteFor(habitat);
     const [fx,fz]=fixedOf(p.x,p.z,origin),random=rng(hashPoint(fx,fz,11)),radius=p.radius ?? 2.4+random()*2.2;
-    const species=alpineSpecies(habitat,p.height,random) ?? (allowedTree(p.species,habitat)?p.species:null) ?? chooseSpecies(palette,{conifer:p.conifer ?? null,wooded:p.wooded ?? true,radius,random});
+    const surveyed=p.source==='mapped' || p.source==='lidar' || p.height>0;
+    const species=(surveyed?alpineSpecies(habitat,p.height,random):null) ?? (allowedTree(p.species,habitat)?p.species:null) ?? chooseSpecies(palette,{conifer:p.conifer ?? null,wooded:p.wooded ?? true,radius,random});
     const size=sizeOf(species,radius,p.height ?? null,random),[r,g,b]=tintOf(SPECIES[species],p.finish ?? 'mid',rng(hashPoint(fx,fz,17)));
     data.set([p.x,(p.y ?? 0)-.06,p.z,random()*Math.PI*2,size.scaleXZ,size.scaleY,size.scaleXZ,TREES.indexOf(size.form),r,g,b,seasonSeed(species,random())],count++*STRIDE);
   }

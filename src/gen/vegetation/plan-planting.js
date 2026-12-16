@@ -48,7 +48,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   return pieces;
 }
 
-/** Crowns too small to be trees are shrubs, exactly where the photo shows them. */
+/** Above timberline even a broad photo crown can be a low mat of willow. */
 function observedShrubs(tile,{site,crowns},put) {
   const [w,n,e,s]=tile.bounds;
   for (const c of crowns) {

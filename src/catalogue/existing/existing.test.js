@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existing} from './index.js';
-import {BASE_FORM_SIZE,SPECIES} from '../../gen/vegetation/species.js';
+import {BASE_FORM_SIZE,BASE_SPECIES as SPECIES} from '../../gen/vegetation/species.js';
 
 const registered=new Set(existing.flatMap(e=>e.kinds));
 function fingerprint(result) {
