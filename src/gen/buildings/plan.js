@@ -141,7 +141,7 @@ export function planBuildings(tile) {
     else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
-  const sites=worshipSites(list,tile.vectors.places);
+  const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
   const records=[];

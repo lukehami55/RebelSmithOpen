@@ -35,6 +35,8 @@ const models=[
 function sample(k,tag,length,width,levels,seed,settings) {
   const t=site(),b={...rectangle(length,width),id:'sample'+seed,kind:tag,levels,height:0,minHeight:0,part:false};
   if(k==='church' && settings.worship)b.kind=settings.worship;
+  // The steeple examples include structural evidence as well as a tradition.
+  if(k==='church' && ['church','lds'].includes(b.kind))b.roofShape='spire';
   if(k==='church' && ['lds','orthodox'].includes(b.kind)){b.denomination=b.kind;b.kind='church';}
   if(settings.region)t.region.biome=settings.region;
   if(settings.clad)b.facadeMaterial=settings.clad;
