@@ -43,13 +43,13 @@ function trellis(m,double,rows) {
     // Rotating a skinny beam after normalisation stretches its cross section.
     for(const z of [-4,0,4]){
       const start=m.parts.length,bark={c:'#574b3c',m:3};
-      m.bar([x,-.12,z],[x+.045,.43,z+.10],.055,bark,4);
-      m.bar([x+.045,.43,z+.10],[x,.75,z+.05],.038,bark,4);
-      m.bar([x-.014,.74,z-.48],[x+.018,.78,z+.58],.022,bark,4);
+      // Keep each trunk and its trained arm, with a single leaning stem.
+      m.bar([x+.045,-.12,z],[x,.75,z+.05],.05,bark,4);
+      m.bar([x-.014,.74,z-.48],[x+.018,.78,z+.58],.024,bark,3);
       for(let i=start;i<m.parts.length;i++)m.parts[i].scale(1,1/1.7,1/12);
     }
     for (const off of double?[-.28,.28]:[0]) for (const h of [.44,.85])
-      m.box(.018,.014,1,x+off,h,0,steel);
+      m.bar([x+off,h,-.5],[x+off,h,.5],.01,steel,3);
   }
 }
 Object.assign(fieldModels,{

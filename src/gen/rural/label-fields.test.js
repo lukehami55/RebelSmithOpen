@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {Model} from '../recreation/model.js';
+import {fieldModels} from './models-field.js';
 import {readFields,groundOf} from './read-field.js';
 import {area,boxRing,inside} from './layout.js';
 import {planField} from './plan-field.js';
@@ -97,6 +99,17 @@ test('CDL woody blocks use rotated image rows, clear headlands and agree across 
     const parts=[...rows([-256,0,0,256]),...rows([0,0,256,256])].sort();
     assert.equal(parts.length,new Set(parts).size);
     assert.deepEqual(parts,rows(bounds).sort());
+  }
+});
+
+test('single bays and four-row trellises keep the same triangle budget per row',()=>{
+  for (const [name,limit] of [['vine',78],['vineDouble',114]]) {
+    for (const rows of [1,4]) {
+      const model=new Model();
+      fieldModels[name+(rows===1?'':'Block')](model);
+      const mesh=model.build();
+      assert.equal((mesh.index?.count ?? mesh.attributes.position.count)/3,limit*rows);
+    }
   }
 });
 
