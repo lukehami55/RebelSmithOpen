@@ -1,11 +1,17 @@
 // One worker talks to the services for all the others: see net.js.
 import {NetQueue,byName,laneOf} from './net-queue.js';
 
-const MEMORY=72e6,STORE='rebelsmith-ranges-1',KEEP=2600;
+import {DiskLRU} from './disk-lru.js';
+import {Keep} from './keep.js';
+
+const ranges=new DiskLRU('rebelsmith-ranges',{bytes:256e6,count:2600,writing:24e6});
+let store=null;
+ranges.open().then(db=>{store=db;});
+// The old Cache Storage entries had no byte or access accounting.
+globalThis.caches?.delete('rebelsmith-ranges-1').catch(()=>{});
 const jobs=new Map(); // key -> job under way
 const clients=new Map(); // port -> Map(id -> {job,want})
-const memory=new Map();
-let memoryBytes=0;
+const memory=new Keep('network bodies',{bytes:72e6,count:4096,of:entry=>entry.body.byteLength});
 const stats={asked:0,sent:0,shared:0,memory:0,stored:0,bytes:0,failed:0,dropped:0,rested:0,hosts:{}};
 // Every request's life for the tools, once one has asked (type 'log'): [host, path, geo, queued, sent, ended, bytes, outcome], epoch ms.
 const log=[],clock=()=>Math.round(performance.timeOrigin+performance.now());
@@ -14,52 +20,8 @@ const logged=(job,outcome,bytes=0)=>{if (!job.log) return;job.log[5]=clock();job
 let logging=false;
 
 const queue=new NetQueue(send,{refuse(job) {stats.rested++;finish(job,{error:`${job.host} is not answering`});}});
-// Parts of files do not go in the browser's own cache reliably, so they are kept here.
-let store=null,held=new Set();
-const opened=(async()=>{
-  try {
-    store=await caches.open(STORE);
-    const keys=await store.keys();
-    held=new Set(keys.map(k=>k.url));
-    // Oldest first: what is over the limit goes.
-    for (const old of keys.slice(0,Math.max(0,keys.length-KEEP))) {held.delete(old.url);await store.delete(old);}
-  } catch {store=null;}
-})();
-const address=key=>`https://range.invalid/${encodeURIComponent(key)}`;
-const writing=[];
-let writer=false,broken=0;
-async function write() {
-  if (writer) return;
-  writer=true;
-  while (writing.length && store && broken<3) {
-    const [url,entry]=writing.shift();
-    try {
-      await store.put(url,new Response(entry.body,{headers:{'x-status':String(entry.status),'x-headers':JSON.stringify(entry.headers)}}));
-      held.add(url);
-      // A single long drive can cross the budget without another page load.
-      while (held.size>KEEP) {
-        const oldest=held.keys().next().value;
-        held.delete(oldest);
-        await store.delete(oldest).catch(()=>{});
-      }
-    } catch {broken++;}
-  }
-  writing.length=0;
-  writer=false;
-}
-
 function remember(key,entry) {
-  const size=entry.body.byteLength;
-  if (size>12e6) return;
-  const previous=memory.get(key);
-  if (previous) {memoryBytes-=previous.body.byteLength;memory.delete(key);}
-  memory.set(key,entry);
-  memoryBytes+=size;
-  for (const [old,e] of memory) {
-    if (memoryBytes<=MEMORY) break;
-    memory.delete(old);
-    memoryBytes-=e.body.byteLength;
-  }
+  if (entry.body.byteLength<=12e6) memory.set(key,entry);
 }
 
 function answer(want,entry) {
@@ -109,8 +71,7 @@ async function send(job) {
     } else {lane.breaker.ok();lane.health.ok(performance.now());}
     if (response.ok && (job.keep || job.range || job.whole)) {
       remember(job.key,entry);
-      // answer() transfers copies, so the writer can share the immutable body.
-      if (job.range && job.keep && store && !held.has(address(job.key)) && writing.length<400) {writing.push([address(job.key),entry]);write();}
+      if (job.range && job.keep) ranges.put(store,job.key,entry,body.byteLength);
     }
   } catch (error) {
     if (job.controller.signal.aborted) {logged(job,'aborted');queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
@@ -140,7 +101,6 @@ async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}
   if (cache!=='reload') {
     const kept=memory.get(key);
     if (kept) {
-      memory.delete(key);memory.set(key,kept);
       stats.memory++;
       answer(want,kept);
       return;
@@ -154,11 +114,9 @@ async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}
     job.wants.push(want);
     mine.set(id,{job,want});
     if (keep && range && cache!=='reload') {
-      await opened;
-      const found=held.has(address(key))?await store?.match(address(key)).catch(()=>null):null;
-      if (found) {
+      const entry=await ranges.get(key);
+      if (entry) {
         stats.stored++;
-        const entry={status:Number(found.headers.get('x-status')),headers:JSON.parse(found.headers.get('x-headers')),body:await found.arrayBuffer()};
         remember(key,entry);
         finish(job,entry);
         return;
@@ -197,5 +155,5 @@ self.onmessage=({data})=>{
     queue.origin=data.origin;queue.player={x:0,z:0,vx:0,vz:0};
     for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
   } else if (data.type==='log') {logging=true;postMessage({type:'log',log:log.splice(0)});}
-  else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes});
+  else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});
 };
