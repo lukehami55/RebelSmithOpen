@@ -600,17 +600,17 @@ const SURFACE=/* glsl */`
         vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
         inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
         float shift=tenantLight(r3,true);
-        float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
-        vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
+        float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : roomLight(r2b,shift,true);
+        vec3 warmth=roomLamp(r2b,true);
         inside+=occupied*uNight*warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover)*(dark?.48:1.);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);
         // Lobbies keep security light. Shop doors and displays dim together,
         // with a later close for dining and a low overnight display light.
         float shift=tenantLight(shop?trade:r3,shop);
-        float lit=shop?shopLight(unit,trade):mix(step(.92,r1),step(.62,r1),shift);
+        float lit=shop?shopLight(unit,trade):roomLight(r1,shift,false);
         if (!suite && (style==18. || style==14.)) lit=mix(.38,.93,shift);
-        vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
+        vec3 lamp=roomLamp(shop?trade:r2b,false);
         vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
         inside=lit*uNight*glow+(.014+behind*(shop?.78:.56))*(1.-uNight);
       }

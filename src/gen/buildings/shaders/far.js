@@ -29,8 +29,9 @@ const SURFACE=/* glsl */`
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.25,.235),step(vUV2.y,-.02));
     vec2 room=floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05);
     float shift=tenantLight(bHash(floor(room*vec2(.33,1.))),kind<1.5);
-    float lit=mix(step(.96,bHash(room)),step(.55,bHash(room)),shift);
-    gEmissive=glass*lit*uNight*vec3(.18,.14,.095);
+    bool home=kind<1.5;
+    float lit=roomLight(bHash(room),shift,home);
+    gEmissive=glass*lit*uNight*.18*roomLamp(home?bHash(room):bHash(room+7.),home);
   }
 }
 `;

@@ -236,13 +236,9 @@ const SURFACE=/* glsl */`
       gNm=normalize(mix(vec3(0.,0.,1.),vec3(tilt*(1.-far*.6),1.),glass));
       // Give adjacent rooms a suite and a common schedule. A small
       // overnight shift stays in contiguous rooms on a few floors.
-      float shift=tenantLight(tenant,home);
       float floorUse=bHash(vec2(row*3.+sid,5.));
-      float occupied=home?step(.39,tenant):step(.29,floorUse)*step(.12,tenant);
-      float late=home?step(.957,tenant):step(.65,floorUse)*step(.78,tenant);
-      float lit=mix(late*.68,occupied,shift)*uNight*(1.-spandrel)*mix(.66,1.,r2);
-      vec3 lamp=home?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),tenant):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,tenant));
-      gEmissive=glass*lit*lamp*(.065+.14*fall+inr*.45)*(1.-.45*blind)*recess;
+      vec3 lit=suiteLight(tenant,floorUse,home)*uNight*(1.-spandrel)*mix(.66,1.,r2);
+      gEmissive=glass*lit*(.065+.14*fall+inr*.45)*(1.-.45*blind)*recess;
       // A trace of transmitted daylight when the glass reflects dark ground.
       float skyFill=1.-smoothstep(-.18,.16,V.y);
       gEmissive+=glass*(1.-uNight)*(1.-spandrel)*recess*skyFill*vec3(.011,.015,.018)*(.65+.7*r1);

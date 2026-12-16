@@ -61,6 +61,18 @@ float tenantLight(float tenant,bool home) {
   float end=(home?21.:17.)+tenant*(home?2.8:5.);
   return smoothstep(start-.18,start+.18,uHour)*(1.-smoothstep(end-.18,end+.18,uHour));
 }
+float roomLight(float room,float shift,bool home) {
+  return home?mix(step(.95,room),step(.48,room),shift):mix(step(.92,room),step(.62,room),shift);
+}
+vec3 roomLamp(float tint,bool home) {
+  return home?mix(vec3(1.,.54,.26),vec3(1.,.82,.57),tint):mix(vec3(1.,.67,.38),vec3(1.,.92,.82),tint);
+}
+vec3 suiteLight(float tenant,float floorUse,bool home) {
+  float occupied=home?step(.39,tenant):step(.29,floorUse)*step(.12,tenant);
+  float late=home?step(.957,tenant):step(.65,floorUse)*step(.78,tenant);
+  vec3 lamp=home?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),tenant):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,tenant));
+  return lamp*mix(late*.68,occupied,tenantLight(tenant,home));
+}
 `;
 
 // Projected UV overshoot as a fraction of the ray travel gives the first
