@@ -10,7 +10,7 @@ import {prices} from '../buildings/fuel.js';
 const INK='#1f2022',PALE='#e9e6de';
 const line=t=>{
   const r=t.brand?recipeById(t.brand):null;
-  return r?{text:r.text || t.text,ink:r.ink,panel:r.panel ?? r.panel2 ?? '#33363a'}:{text:t.text,ink:INK,panel:PALE};
+  return r?{brand:r.id,text:r.text || t.text,ink:r.ink,panel:r.panel ?? r.panel2 ?? '#33363a'}:{text:t.text,ink:INK,panel:PALE};
 };
 
 /** What the sign says: lines, the top one largest; or null. */

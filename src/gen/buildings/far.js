@@ -17,7 +17,8 @@ import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
-import {area,offset,cleanRing,segmentDistance} from './poly.js';
+import {mansard} from '../brands/pieces.js';
+import {area,cleanRing,segmentDistance} from './poly.js';
 import {farParts} from './parts.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
@@ -221,18 +222,11 @@ function farBlock(sink,p,tile,plan) {
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
       const shopRoof=p.brand && !p.trade && /^(pad|retail|strip|bigbox)$/.test(kind)?retailRoof(p,front+.06):null;
       if (shopRoof?.skirt) {
-        const {top,skirt:{over,inset,y1}}=shopRoof,outer=offset(reg.ring,over),inner=offset(reg.ring,-inset);
-        const b=sink.buf('bldgFar','far',false),tint=farRoof(ROOF.seam,finish.tint ?? finish.pal.coping);
+        const {top,skirt}=shopRoof,{y1}=skirt;
         block(sink,p,{base,floor,top,colour:()=>c,eps:0});
-        for (let i=0;i<outer.length;i++) {
-          const j=(i+1)%outer.length,a=outer[i],z=outer[j],u=inner[i],v=inner[j];
-          polygon(b,[[z[0],top,z[1]],[a[0],top,a[1]],[u[0],y1,u[1]],[v[0],y1,v[1]]],tint,null,ROOFED);
-          polygon(b,[[u[0],y1-.8,u[1]],[v[0],y1-.8,v[1]],[v[0],y1,v[1]],[u[0],y1,u[1]]],roof,null,PLAIN);
-          const l=reg.ring[i],r=reg.ring[j];
-          polygon(b,[[a[0],top,a[1]],[z[0],top,z[1]],[r[0],top,r[1]],[l[0],top,l[1]]],c,null,PLAIN);
-        }
-        cap(b,inner,p.b.holes ?? [],y1-.8,roof,ROOFED,true,reg.frame);
-        courtWalls(b,p.b.holes,base,y1-.8,()=>c);
+        mansard(sink,{ring:reg.ring,holes:p.b.holes ?? [],y0:top,...skirt,roofY:y1-.8,
+          tint:farRoof(ROOF.seam,finish.tint ?? finish.pal.coping),trim:c,deck:roof,far:true});
+        courtWalls(sink.buf('bldgFar','far',false),p.b.holes,base,y1-.8,()=>c);
         return;
       }
       const pitch=shopRoof?shopRoof.pitch:p.trade || kind==='warehouse' && p.b.holes?.length?null:hall?hall.pitch:kind==='barn'?steepBarn(p):measuredPitch(p,floor);

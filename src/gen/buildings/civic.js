@@ -11,6 +11,7 @@ import {groundAtFront,mainFront,plinth} from './retail.js';
 import {lettering,number,ownName} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
+import {hasMark,emblem,marks,printMark} from '../brands/emblems.js';
 import {hex,recordSign} from '../brands/pieces.js';
 import {loadingBank,serviceBay,trailerDoors} from '../industry/loading.js';
 import {canopyCeiling,canopyDetails,clearApproach} from '../brands/forecourt.js';
@@ -273,6 +274,19 @@ export function buildCanopy(sink,p,tile,plan) {
   canopyDetails(sink,ring,f,o,y1,posts);
   canopyCeiling(sink,ring,f,o,y0,posts);
   if (look?.text) for (const e of edges.filter(q=>q.len>6)) {
+    if (hasMark(p.brand)) {
+      const kwik=p.brand==='kwiktrip',span=Math.min(e.len*.58,kwik?6:4.8);
+      const k=Math.min((span-.14)/(marks[p.brand][0]+1.68),kwik?.71:.52);
+      const s=e.len*.5,mid=(y1+y0)/2;
+      // Wide stepped badge over the red/white/red pump band. The lower
+      // edge never hangs below the soffit or reduces vehicle clearance.
+      const h=Math.max(.85,k*1.7),y=y0+.05+h/2;
+      box(thin,e.F,s-span*.5,s+span*.5,y-h/2,y+h/2,-.06,.105,hex(marks[p.brand][1]),[FINISH.sign,0]);
+      printMark(sink,e.F,p.brand,s,y,.13,k);
+      if (e.len>14) emblem(sink,e.F,p.brand,1.2,mid,.06,.84);
+      recordSign(sink,e.F,s-span*.5,s+span*.5,y-h/2,y+h/2,.13,.19,look.text);
+      continue;
+    }
     const q=new Face(e).place(look.text,[region(.3,e.len-.3,y0+(look.second?.48:.34),y1-.02,{o:.05,margin:.05,maxW:e.len*.4})],{h:.4,min:.16}),ink=hex(contrastOn(look.fascia,look));
     if (q) {lettering(sink,e.F,q.s,q.y-q.k/2,q.k,q.lines.join(' '),ink,99,.05);recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,.05,0,look.text);}
   }

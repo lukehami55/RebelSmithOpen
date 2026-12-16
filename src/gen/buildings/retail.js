@@ -11,6 +11,7 @@ import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
+import {emblem,hasMark,marks,printMark} from '../brands/emblems.js';
 import {mansard,stripes} from '../brands/pieces.js';
 import {mainFront} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
@@ -27,7 +28,8 @@ export function retailRoof(p,floor) {
   const high=p.obs?.good?p.obs.ground+Math.max(p.obs.ridge,p.obs.p95 ?? 0)-floor:Math.max(5,full-floor);
   const top=floor+Math.max(2.7,Math.min(3.5,p.obs?.good && p.obs.eave>2.4?p.obs.ground+p.obs.eave-floor+.15:3));
   const {rise}=skirt2(high,top,floor),[w,n,e,s]=p.reg.box;
-  return {top,high,skirt:{y1:top+rise,over:.6,inset:Math.min(Math.min(e-w,s-n)*.2,rise*.75)}};
+  const crown=p.brand==='pizzahut' && p.reg.ring.length===4 && p.f.wid>=9 && !p.b.holes?.length && !p.obs?.good;
+  return {top,high,skirt:{y1:top+rise,over:crown?.95:.6,crown,inset:Math.min(Math.min(e-w,s-n)*.2,rise*(crown?1.22:.75))}};
 }
 
 export function buildRetail(sink,p,tile,ctx) {
@@ -40,7 +42,7 @@ export function buildRetail(sink,p,tile,ctx) {
   if (skirt) {
     deck=skirt.y1-.8;
     mansard(sink,{ring,holes,y0:top,...skirt,roofY:deck,tint,trim:rgb('#e6e2d8'),deck:roof.colour,seed,frame:reg.frame});
-    rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
+    if (!skirt.crown) rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
   } else if (pitch) emitPitch(sink,p,floor,pitch,{style:p.finish.tint?{...p.style,roof:tint,roofCode:2}:p.style,code:pal.code,colour:pal.wall,seed});
   else {
     flatRoof(sink,{ring,holes,y:roofY,parapet,code:roof.code,colour:roof.colour,coping:pal.coping,seed,frame:reg.frame,inner:scale(pal.wall,.8)});
@@ -50,7 +52,7 @@ export function buildRetail(sink,p,tile,ctx) {
   }
   const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
-    const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high};
+    const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high,roofSkirt:skirt};
     const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
     const walk=!front && e!==drive && !r?.bays && p.wharf!=='tickets' && promenadeFront(tile,e);
     const shop=front || walk || visibleSide && e!==drive && p.wharf!=='tickets';
@@ -68,8 +70,29 @@ export function buildRetail(sink,p,tile,ctx) {
     else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
     else backWall(sink,p,e,{...o,pickup:e===drive});
     if (e===drive) driveWindow(sink,p,e,o);
+    // One return sign per exposed side. No branding on a neighbour's
+    // party wall, shared strip, service door or unsupported tenant bay.
+    if ((sole || kind==='bigbox') && hasMark(p.brand) && e!==main && !skirt && !pitch && !walk &&
+        e.len>=9 && e.facing>.91 && e.role==='side' &&
+        (visibleSide || e===drive || p.corner?.includes(e.side) || p.brand==='mcdonalds' ||
+          p.score?.[e.side]>.1 || kind==='bigbox' && (p.lots?.[e.side]>.1 || p.score?.[e.side]>.02)) &&
+        !edges.some(q=>q.side===e.side && (q.len>e.len || q.len===e.len && q.i<e.i))) {
+      const nearest=t=>{const [x,z]=e.at(t);return Math.hypot(x-(p.door?.x ?? p.f.x),z-(p.door?.z ?? p.f.z));};
+      const large=kind==='bigbox' && e.len>26 && top-floor>5.6;
+      const d=large?Math.min(12,e.len*.32):Math.min(3.25,e.len*.28),s=nearest(0)<nearest(e.len)?d:e.len-d;
+      const arches=p.brand==='mcdonalds';
+      const size=Math.min(large?2.1:1.85,top-floor-(arches?2.22:2.95)),y=top-size*.5+(arches?.63:-.12);
+      const width=large?(marks[p.brand][0]+2)*1.17:size;
+      if (size>.69 && (arches || !shop || !r?.awning && !r?.stripes) && (!drive || drive!==e || Math.abs(s-p.driveThrough.s)>4.9) &&
+          [s-width/2,s,s+width/2].every(t=>tile.surfaceAt?.(...e.at(t,.65))!=='building')) {
+        const panel=marks[p.brand][1];
+        box(sink.buf('bldgTrim','all',false),e.F,s-width*.5,s+width*.5,y-size*.5,y+size*.5,arches?-.14:0,.24,rgb(panel),[FINISH.sign,0],arches?'':'b');
+        if (large) printMark(sink,e.F,p.brand,s,y,.27,1.17);
+        else emblem(sink,e.F,p.brand,s,y,.27,size*.94);
+      }
+    }
   }
-  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?deck+.8:top,kind:'building'});
+  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?skirt.y1+(skirt.crown?.86:0):top,kind:'building'});
   return {floor,top};
 }
 

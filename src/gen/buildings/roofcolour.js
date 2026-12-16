@@ -53,7 +53,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
   const pixels=im.blockAt && evidence?.pixels;
   const gain=shade.some(v=>v!==1) || !figures?.cast || figures.known===false?shade:figures.cast.map(Math.sqrt);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
-  let seen=0,all=0,edge=0;
+  let seen=0,all=0,edge=0,redEdge=0,redCore=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
     if (!inside(x,z,ring)) continue;
     all++;
@@ -66,6 +66,11 @@ export function roofTint(tile,ring,box,checkRim=false) {
     if (rim) edge++;
     for (let k=0;k<3;k++) c[k]=Math.min(255,c[k]*gain[k]);
     const m=Math.max(c[0],c[1],c[2]),d=m-Math.min(c[0],c[1],c[2]);
+    // A narrow painted eave can be the second colour after the
+    // membrane or its shadow. Count even faded red, excluding ochre.
+    if (checkRim && c[0]>85 && c[0]-c[1]>13 && c[0]-c[2]>9 && c[1]-c[2]<10) {
+      if (rim) redEdge++;else redCore++;
+    }
     if (d<24 || d<m*.13) continue;
     // Hue sextants, offset so that blue, red and green each fall inside one.
     const h=(((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+390)%360)/60|0,q=strong.get(h) ?? [0,0,0,0,0];
@@ -81,5 +86,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
   if (best && hue>=2 && best[0]<Math.max(best[1],best[2])*.32) return null;
   const rim=checkRim && edge>=12 && seen-edge>=12 && best && best[4]/edge>.19 &&
     best[4]/edge>(best[3]-best[4])/(seen-edge)+.14;
-  return {...(rim?{rim:true}:{}),share:best?best[3]/seen:0,hue,cool:hue>=2 && hue<=4,colour:best?best.slice(0,3).map(v=>linear(v/best[3]/255)):null,clear:seen>all*.75};
+  const redSkirt=checkRim && edge>=28 && seen-edge>=12 && redEdge>=10 &&
+    redEdge/edge>.05 && redEdge/edge>redCore/(seen-edge)+.045;
+  return {...(redSkirt?{redSkirt:true}:{}),...(rim?{rim:true}:{}),share:best?best[3]/seen:0,hue,cool:hue>=2 && hue<=4,colour:best?best.slice(0,3).map(v=>linear(v/best[3]/255)):null,clear:seen>all*.75};
 }

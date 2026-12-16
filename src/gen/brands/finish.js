@@ -32,7 +32,7 @@ export function brandFinish(p) {
   const tint=r.tint?rgb(r.tint):null,want=tint && hue(tint),seen=p.tint?.colour && hue(p.tint.colour);
   const agrees=want==null || !p.tint || p.tint.share<.04?null:seen!=null && apart(want,seen)<45;
   f.form=sloped && (planes===null?agrees!==false:planes>.16 || agrees===true)?(planes!==null && planes<.5 || r.roof==='mansard'?'mansard':'hip'):'parapet';
-  if (variant==='earlier') f.form='mansard';
+  if (variant==='earlier' || variant==='classic') f.form='mansard';
   if (planes===null) {
     const mapped=mappedForm(p.b);
     if (mapped) f.form=mapped==='flat'?'parapet':mapped;
@@ -41,5 +41,5 @@ export function brandFinish(p) {
   // Behind a coloured skirt the deck is ordinary membrane.
   if (f.form==='mansard') f.roof={colour:ROOFS.membrane[p.seed%3],code:ROOF.membrane};
   // A coloured roof the picture does not show was repainted: take what it shows.
-  f.tint=!tint?null:want!=null && p.tint?.clear && p.tint.share<.02?nearest(ROOFS.seam,p.seen ?? tint):tint;
+  f.tint=!tint?null:variant==='classic'?tint:want!=null && p.tint?.clear && p.tint.share<.02?nearest(ROOFS.seam,p.seen ?? tint):tint;
 }

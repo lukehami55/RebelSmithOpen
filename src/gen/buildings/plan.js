@@ -32,6 +32,7 @@ import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
@@ -212,6 +213,7 @@ export function planBuildings(tile) {
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   wharves(records,tile.vectors);
+  for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   trade(records,tile.vectors.places ?? []);
   for (const r of records) {
     const brand=r.biz?.anchor?.brand;
@@ -285,6 +287,23 @@ function namedStore(r,biz) {
     return;
   }
 }
+// A second named building at a fuel station can be an untagged pump
+// roof. Require the *same* operator, a separate station pin, an elongated
+// unpartitioned roof and a service way across both ends of its pump row.
+export function pumpRoof({b,kind,parts,reg},{places,roads}) {
+  if (kind!=='warehouse' || parts || !b.name || b.height || b.levels || b.part ||
+      b.holes?.length || b.area<160 || b.area>1000 || !/^(commercial|)$/.test(b.kind)) return false;
+  const name=fold(b.name);
+  if (!places?.some(q=>q.category==='gas_station' && q.confidence>=.8 &&
+      fold(q.name)===name && recipeFor(q)?.fuel && !inside(q.x,q.z,reg.ring) &&
+      edgeDistance(q.x,q.z,reg.ring)<40)) return false;
+  const o=orientedBox(reg.ring);
+  if (o.w<23 || o.d<8 || o.d>18 || o.w/o.d<1.85 || b.area<o.area*.88) return false;
+  const f=makeFrame(o.cx,o.cz,o.angle);
+  return [-1,1].every(k=>roads?.some(r=>r.cls==='service' && !r.tunnel && !r.bridge &&
+    !r.service && r.points?.length>1 && project(r.points,...f.world(k*(o.w/2+4),0))?.distance<4));
+}
+
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;

@@ -4,6 +4,7 @@ import {box,polygon} from '../buildings/mesh.js';
 import {cap} from '../buildings/flat.js';
 import {lettering} from '../buildings/signs.js';
 import {offset} from '../buildings/poly.js';
+import {emblem,hasMark,marks,printMark} from './emblems.js';
 import {layouts,plateOf} from './fit.js';
 import {prices} from '../buildings/fuel.js';
 import {FINISH,ROOF,WALL,rgb,scale,luminance} from '../buildings/style.js';
@@ -12,19 +13,32 @@ const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0];
 export const hex=c=>Array.isArray(c)?c:rgb(c);
 
 /** Sloped roof skirt around a flat deck. y0 eave (absolute), y1 top, roofY the deck behind it. */
-export function mansard(sink,{ring,holes=[],y0,y1,roofY,over=.55,inset=1.7,tint,trim,deck,seed,frame,code=ROOF.seam}) {
-  const outer=offset(ring,over),inner=offset(ring,-inset),roof=sink.buf('bldgRoof'),t=sink.buf('bldgTrim'),x=[code*256+seed],n=ring.length;
+export function mansard(sink,{ring,holes=[],y0,y1,roofY,over=.55,inset=1.7,tint,trim,deck,seed,frame,code=ROOF.seam,far=false,crown=false}) {
+  const outer=offset(ring,over),inner=offset(ring,-inset),n=ring.length;
+  const shell=far?sink.buf('bldgFar','far',false):null,roof=shell ?? sink.buf('bldgRoof'),t=shell ?? sink.buf('bldgTrim');
+  const x=far?[0,0,0,2]:[code*256+seed],plain=[0,0,0,0];
   for (let i=0;i<n;i++) {
     const j=(i+1)%n,a=outer[i],b=outer[j],c=inner[j],d=inner[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if (len<.05) continue;
     const ux=(b[0]-a[0])/len,uz=(b[1]-a[1])/len,along=p=>(p[0]-a[0])*ux+(p[1]-a[1])*uz,run=Math.hypot(y1-y0,over+inset);
     polygon(roof,[[b[0],y0,b[1]],[a[0],y0,a[1]],[d[0],y1,d[1]],[c[0],y1,c[1]]],tint,(_,k)=>[along([b,a,d,c][k]),k<2?0:run],x);
-    polygon(t,[[b[0],y0-.22,b[1]],[a[0],y0-.22,a[1]],[a[0],y0,a[1]],[b[0],y0,b[1]]],trim,null,METAL);
+    polygon(t,[[b[0],y0-.22,b[1]],[a[0],y0-.22,a[1]],[a[0],y0,a[1]],[b[0],y0,b[1]]],trim,null,far?plain:METAL);
     const p=ring[i],q=ring[j];
-    polygon(t,[[a[0],y0-.22,a[1]],[b[0],y0-.22,b[1]],[q[0],y0-.22,q[1]],[p[0],y0-.22,p[1]]],scale(trim,.8),null,PAINT);
-    polygon(sink.buf('bldgWall'),[[d[0],roofY,d[1]],[c[0],roofY,c[1]],[c[0],y1,c[1]],[d[0],y1,d[1]]],scale(deck,.8),(_,k)=>[k%3?len:0,k<2?0:y1-roofY],[2,WALL.metal*256+seed]);
+    polygon(t,[[a[0],y0-.22,a[1]],[b[0],y0-.22,b[1]],[q[0],y0-.22,q[1]],[p[0],y0-.22,p[1]]],scale(trim,.8),null,far?plain:PAINT);
+    if (!crown) polygon(shell ?? sink.buf('bldgWall'),[[d[0],roofY,d[1]],[c[0],roofY,c[1]],[c[0],y1,c[1]],[d[0],y1,d[1]]],scale(deck,.8),(_,k)=>[k%3?len:0,k<2?0:y1-roofY],far?plain:[2,WALL.metal*256+seed]);
   }
-  cap(roof,inner,holes,roofY,deck,[ROOF.membrane*256+seed],true,frame);
+  if (crown) {
+    // The classic hat has a second, steeper course above its broad
+    // apron. Only used on compact rectangular pads with no courtyard.
+    const ridge=offset(inner,-.64);
+    for (let i=0;i<n;i++) {
+      const j=(i+1)%n,a=inner[i],b=inner[j],c=ridge[j],d=ridge[i];
+      const len=Math.hypot(a[0]-b[0],a[1]-b[1]);
+      polygon(roof,[[b[0],y1,b[1]],[a[0],y1,a[1]],[d[0],y1+.86,d[1]],[c[0],y1+.86,c[1]]],
+        tint,(_,k)=>[k%3?len:0,k<2?0:1.08],x);
+    }
+    cap(roof,ridge,[],y1+.86,tint,x,true,frame);
+  } else cap(roof,inner,holes,roofY,deck,far?x:[ROOF.membrane*256+seed],true,frame);
 }
 
 /** Box standing proud of a wall and above it: entrance towers and portals. Opening {w,h} is cut in its face. */
@@ -163,10 +177,9 @@ export function blade(sink,e,s,w,floor,up,colour,seed,profile) {
 export function drawSign(sink,F,q,{ink,depth=.16,back=0}) {
   const {s,y,k,lines,layout,panel,plate}=q,o=q.region?.o ?? .07,colour=hex(ink),face=panel?o+depth:o;
   if (panel) box(sink.buf('bldgTrim','all',false),F,s-plate.hw,s+plate.hw,y-plate.lo,y+plate.hi,o-.06-back,face,hex(panel),[FINISH.sign,0],back?'':'b');
-  const n=lines.length;
-  lines.forEach((t,i)=>lettering(sink,F,s,y+layout.tall*k/2-k-i*1.42*k,k,t,colour,layout.wide*k+.01,panel?face+.02:o));
+  if (layout.mark) printMark(sink,F,layout.mark,s,y,face+.02,k,layout.wordOnly);
+  else lines.forEach((t,i)=>lettering(sink,F,s,y+layout.tall*k/2-k-i*1.42*k,k,t,colour,layout.wide*k+.01,panel?face+.02:o));
   recordSign(sink,F,s-plate.hw,s+plate.hw,y-plate.lo,y+plate.hi,panel?face+.02:o,panel?depth+.08+back:0,lines.join(' '));
-  void n;
   return plate.hw*2;
 }
 /** Keeps what the clash rules (tools/look/sign-rules.js) need to know of a sign. */
@@ -200,8 +213,9 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,mi
 export function signSize(form,lines,fit=1,price=false) {
   const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layouts(lines[0].text)[0].wide;
   const w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
-  const mainH=(monument?1.05:1.7)*(.4+.6*fit),rowH=.62,priceH=price?1.32:0;
-  const base=monument?.75:form==='pole'?5.4:rows>2?3:4.3;
+  const branded=hasMark(lines[0].brand);
+  const mainH=(monument?1.05:branded?2.45:1.7)*(.4+.6*fit),rowH=.62,priceH=price?1.32:0;
+  const base=monument?.75:form==='pole'?5.4:rows>2?3:branded?5.6:4.3;
   const top=base+mainH+rows*rowH+priceH+(monument?.14:.08);
   return {w,hu:w/2+(monument?.27:.1),hv:.36,foot:monument?w/2+.27:w>3?w*.36+.2:.25,top,base,mainH,rowH,priceH};
 }
@@ -232,8 +246,17 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
   const y=y1-mainH,grades=price===true?prices(null,seed):price;
   for (const q of [F,B]) {
     const b=sink.buf('bldgTrim','all',false);
-    box(b,q,-w/2,w/2,y,y1,.2,.26,hex(main.panel ?? '#e8e6e0'),extra,'b');
-    lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,hex(main.ink),w*.86,.28);
+    const id=main.brand,branded=hasMark(id);
+    box(b,q,-w/2,w/2,y,y1,.2,.26,hex(branded?marks[id][1]:main.panel ?? '#e8e6e0'),extra,'b');
+    if (branded) {
+      const [width]=marks[id],k=Math.min(w*.91/width,mainH*.26);
+      if (id==='culvers') emblem(sink,q,id,0,y+mainH*.5,.28,w*.96,Math.min(w*.42,mainH*.94),true);
+      else if (form==='monument') printMark(sink,q,id,0,y+mainH*.5,.28,Math.min(w*.95/(width+1.68),mainH*.58));
+      else {
+        emblem(sink,q,id,0,y+mainH*.66,.28,Math.min(w*.91,mainH*.66));
+        emblem(sink,q,id,0,y+mainH*.17,.28,k*width,k*1.45,true);
+      }
+    } else lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,hex(main.ink),w*.86,.28);
     rest.forEach((l,i)=>{
       const yy=y-(i+1)*rowH;
       box(b,q,-w/2,w/2,yy+.03,yy+rowH-.02,.2,.25,hex(l.panel ?? '#e2dfd7'),extra,'b');

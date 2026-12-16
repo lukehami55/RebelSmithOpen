@@ -17,6 +17,7 @@ import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {lettering,ownName} from './signs.js';
 import {nameBoard} from './civic.js';
+import {mansard} from '../brands/pieces.js';
 import {soleFront} from './shopfront.js';
 import {towerFinish} from './finishes.js';
 import {roofSample,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
@@ -86,6 +87,13 @@ export function planParts(p,read,tile,mine) {
       s.roofF={colour:p.finish.tint,code:ROOF.seam,metal:true};
     if (!shaped && s.roof) s.deckColour=roofFinish(s,fin).colour;
   }
+  // A drive passage splits the walls, but its upper solid is still
+  // one continuous roof. Do not pitch a mapped wing, a flat survey or
+  // the underside of the passage. Leave the full clear height below it.
+  const over=solids.filter(s=>s.over);
+  if (style==='plain' && !b.parts?.length && over.length===1 && p.finish.form==='mansard' &&
+      p.brand==='culvers' && p.tint?.hue===4 && p.tint.share>.08 && !over[0].holes.length &&
+      over[0].y1-over[0].y0>1.2 && over[0].shape==='flat') over[0].skirt=true;
   if (style==='stadium') stadiumParts(solids,p,tile,read);
   if (style==='classical' && p.tint?.share>.3 && p.finish?.painted) fin.painted=p.finish.painted;
   const entry=style==='classical' && read.form.crown?formalApproach(p,solids,read.body,tile):null;
@@ -247,6 +255,7 @@ export function buildParts(sink,p,tile,ctx) {
   }
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
+    if (s.skirt) continue;
     if (s.seating && w.hole) {
       // The wall round the field.
       const [ax,az]=e.at(0),[bx,bz]=e.at(e.len),top=(x,z)=>Math.max(floor+s.top.at(x,z),groundAt(tile,x,z)+.25)+.02,y0=top(ax,az),y1=top(bx,bz),foot=Math.min(base,y0-2,y1-2);
@@ -377,9 +386,17 @@ function towerCross(sink,p,s,floor,far) {
   cross(sink,(u,h,o)=>[x+u,h,z+o],floor+s.y1,far);
 }
 
+function passageRoof(sink,p,s,floor,farRoof) {
+  const y0=floor+s.foot+.22,y1=floor+s.y1,tint=p.finish.tint,deck=p.finish.roof.colour;
+  mansard(sink,{ring:s.ring,y0,y1,roofY:y1-.55,over:.55,inset:Math.min(1.1,(y1-y0)*.72),
+    seed:p.seed,frame:p.reg.frame,trim:rgb('#e6e2d8'),far:Boolean(farRoof),
+    tint:farRoof?farRoof(ROOF.seam,tint):tint,deck:farRoof?farRoof(ROOF.membrane,deck):deck});
+}
+
 function roofs(sink,p,list,walls,floor,frame,tile) {
   const {parts,seed}=p,plant=[];
   list.forEach((s,i)=>{
+    if (s.skirt) return passageRoof(sink,p,s,floor);
     if (s.finial || s.column || s.steps) return;
     if (s.seating) {seats.bowl(sink,s,floor,seed,'all',tile);return;}
     if (s.top.kind==='loft') {
@@ -503,7 +520,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
-    if (s.finial && s.y1-s.foot<4) continue;
+    if (s.skirt || s.finial && s.y1-s.foot<4) continue;
     const a=parts.approach;
     if (a && a.solid===w.solid && a.edge===e.i && !w.hole) portico(sink,e,a,floor,floor+s.y1,farWall(WALL.concrete,fin.trim),tile,true);
     const skin=parts.use?skinOf(p):null,kindLook=skin && (parts.use==='school' || parts.use==='terminal')?lookOf(parts.use,skin,p.seed):null;
@@ -532,7 +549,8 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
     if (s.seating) {seats.bowl(sink,s,floor,0,'far',tile);return;}
     towerCross(sink,p,s,floor,true);
     const roof=s.roofF?farRoof(s.roofF.code,s.roofF.colour):null;
-    if (s.top.kind==='loft') loft(sink,s,s.top,floor,{...s.roofF,colour:roof},0,'far');
+    if (s.skirt) passageRoof(sink,p,s,floor,farRoof);
+    else if (s.top.kind==='loft') loft(sink,s,s.top,floor,{...s.roofF,colour:roof},0,'far');
     else if (s.top.kind!=='flat') for (const q of s.top.pieces()) polygon(b,q.poly.map(([x,z])=>[x,floor+q.at(x,z),z]).reverse(),s.steps?farWall(WALL.concrete,s.wallF.colour):roof,null,ROOFED);
     else {
       const deck=deckFinish(s,parts);

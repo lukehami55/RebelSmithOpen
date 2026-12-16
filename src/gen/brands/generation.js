@@ -26,8 +26,13 @@ export function generation(p,r,slopes) {
     if (flat || !compact) return '';
     return rim || pitched && (!year || year<2008) || slopes===null && year && year<2000 && !tint?.clear?'earlier':'';
   }
+  // The raised crown and narrow hipped apron on compact dine-in pads
+  // often cover less area than the shadow beside them.
+  if (r.id==='pizzahut' && !flat && compact && !p.b?.roofShape && tint?.redSkirt &&
+      p.f.len/p.f.wid<3 && (!year || year<2010)) return 'classic';
   // Small dine-in restaurants can still have the original red roof.
   const smallUnit=r.id==='pizzahut' && p.f.area<220 && !(tint?.hue===0 && tint.share>.15);
+  if (r.id==='pizzahut' && tint?.clear && !pitched && !rim && tint.hue!==0) return 'modern';
   if (flat || !pitched && !rim && (year>=2010 || smallUnit ||
       tint?.clear && tint.share<.02)) return 'modern';
   return '';
@@ -36,6 +41,6 @@ export function generation(p,r,slopes) {
 export function frontRecipe(p) {
   const r=recipeById(p.brand);
   const variant=p.finish?.generation;
-  if (!variant || !r) return r;
+  if (!variant || variant==='classic' || !r) return r;
   return {...r,...(variant==='earlier'?earlier:modern)[r.id]};
 }
