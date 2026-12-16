@@ -18,7 +18,7 @@ export const controls=[
   ['On foot','Walk','move','move'],
   ['On foot','Sprint','boost','boost'],
   ['On foot','Jump','jump','jump'],
-  ['On foot','Crouch, dive','crouch','crouch'],
+  ['On foot','Crouch or dive underwater','crouch','crouch'],
   ['On foot','First or third person','view','view'],
   ['On foot','Draw or holster','attack','attack'],
   ['On foot','Fire','fire','fire'],
@@ -26,7 +26,7 @@ export const controls=[
   ['On foot','Reload','reload','reload'],
   ['Drone','Fly','move','move'],
   ['Drone','Rise','rise','rise'],
-  ['Drone','Descend','descend','descend'],
+  ['Drone','Hold to descend','descend','descend'],
   ['Drone','Fast','boost','boost'],
   ['Drone','Clean view on or off','view','view'],
   ['Drone','Aim a strike','attack','attack'],
@@ -123,13 +123,13 @@ export function mapInput(raw,mode,targeting=false) {
     out.horn=down('KeyH') || !!pad.held[14];
   } else if (mode==='walk') {
     out.jump=p.has('Space') || pad.edge(0);
-    out.crouch=down('KeyC','ControlLeft') || !!pad.held[1];
+    out.crouch=down('KeyC') || !!pad.held[1];
     out.fire=!!raw.fire || pad.rt>.18;
     out.firePressed=!!raw.firePressed;
     out.aim=!!raw.aim || pad.lt>.18;
     out.reload=p.has('KeyR') || pad.edge(2);
   } else {
-    out.rise=clamp((down('Space')?1:0)-(down('KeyC','ControlLeft')?1:0)+pad.rt-pad.lt,-1,1);
+    out.rise=clamp((down('Space')?1:0)-(down('KeyC')?1:0)+pad.rt-pad.lt,-1,1);
   }
   if (targeting) {
     out.confirm=p.has('Enter') || p.has('NumpadEnter') || pad.edge(0);
@@ -156,7 +156,7 @@ export function createInput(dom,{getGamepads=()=>navigator.getGamepads?.() ?? []
     raw.keys.clear();raw.pressed.clear();raw.fire=raw.aim=raw.firePressed=false;raw.look[0]=raw.look[1]=0;raw.wheel=0;drag=null;raw.pad=null;
   }
   on(window,'keydown',e=>{
-    if (typing(e.target) || e.ctrlKey && e.code!=='ControlLeft' || e.altKey || e.metaKey || !PLAY.has(e.code)) return;
+    if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey || !PLAY.has(e.code)) return;
     if (!live()) return;
     e.preventDefault();
     if (e.repeat) return;
