@@ -16,12 +16,12 @@ import {wallTop} from './massroof.js';
 import {payLanes,vacuums,displayRows,dealerFront,washArch} from './trades-site.js';
 
 const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotive_dealer|vehicle_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
-  ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|credit_union/]];
+  ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|bank_or_credit_union|credit_union/]];
 /** The trade a building shows outwardly, or ''. */
 export function tradeOf(p) {
   const who=p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null),place=who?.place,cats=[place?.category ?? '',...(place?.kinds ?? [])],cat=cats.join(' '),kind=p.b.kind ?? '';
   if (/fire_station/.test(kind) || /fire (station|dept|department)|station \d+$/i.test(p.b.name ?? '') && /civic|government|fire/.test(kind+cat)) return p.f.area<3500?'fire':'';
-  if (!place || p.brand && !/bank/.test(cat)) return '';
+  if (!place || p.brand && p.brand!=='bank') return '';
   for (const [t,re] of TRADES) if (cats.some(c=>re.test(c))) {
     const A=p.f.area;
     if (t==='carwash' && (A<70 || A>1400)) return '';

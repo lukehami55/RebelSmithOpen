@@ -141,7 +141,7 @@ function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
   const depth=Math.min(open-.3,2.2);
   box(T,e.F,s-w,s+w,header-.55,header,0,depth,ink,PAINT,'b');
   box(T,e.F,s-w,s+w,header,header+.11,0,depth+.06,f.trim,STONE,'bd');
-  const title=ownName({b:p.b}).split(/\s+\/\s+/)[0] || p.biz?.tenants?.find(t=>/theat|cinema/.test(t.place?.category))?.text;
+  const title='Cinema';
   if (title) {
     const q=new Face(e).place(title,[region(s-w+.12,s+w-.12,header-.52,header-.02,{o:depth+.018})],{h:.36,min:.13});
     if (q) drawSign(sink,e.F,q,{ink:[.94,.88,.68]});

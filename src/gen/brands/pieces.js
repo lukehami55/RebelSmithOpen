@@ -125,8 +125,8 @@ export function entryShade(sink,e,c,head,depth,pal,profile) {
   polygon(T,[l,r,q,p],profile==='striped'?pal.coping:CEDAR,null,SOFFIT);
   polygon(T,[x,y,v,u],pal.coping,null,METAL);
 }
-const CEDAR=rgb('#ab7b52'),PINE=rgb('#245567'),SOFFIT=[FINISH.wood,0];
-const RED=rgb('#ad202a'),WHITE=rgb('#f6f2eb'),SIGN=[FINISH.sign,0];
+const CEDAR=rgb('#ab7b52'),PINE=rgb('#575b54'),SOFFIT=[FINISH.wood,0];
+const SLATE=rgb('#55585b'),WHITE=rgb('#f6f2eb'),SIGN=[FINISH.sign,0];
 
 /** A folded parapet blade occupies the same narrow pier as the plain slab.
  * The slant cuts the skyline, the return carries a second material. */
@@ -137,7 +137,7 @@ export function blade(sink,e,s,w,floor,up,colour,seed,profile) {
   const x=fin?up-.68:up,y=wing?up-.18:up,d=fin?.34:.42;
   const l=F(a,lo,d),r=F(b,lo,d),u=F(a,x,d),v=F(b,y,d);
   const p=F(a,lo,-.5),q=F(b,lo,-.5),m=F(a,x,-.5),n=F(b,y,-.5);
-  const side=wing?RED:fin?CEDAR:colour;
+  const side=wing?SLATE:fin?CEDAR:colour;
   polygon(T,[p,l,u,m],side,null,fin?SOFFIT:METAL);
   polygon(T,[r,q,n,v],side,null,fin?SOFFIT:METAL);
   polygon(T,[q,p,m,n],side,null,METAL);
@@ -152,7 +152,7 @@ export function blade(sink,e,s,w,floor,up,colour,seed,profile) {
     const edge=wing?a+w*.25:b-w*.13,h=x+(y-x)*(edge-a)/w;
     const bottom=F(edge,lo,d),top=F(edge,h,d);
     polygon(T,[l,bottom,top,u],colour,null,wing?SIGN:PAINT);
-    polygon(T,[bottom,r,v,top],wing?RED:WHITE,null,wing?PAINT:SIGN);
+    polygon(T,[bottom,r,v,top],wing?SLATE:WHITE,null,wing?PAINT:SIGN);
   }
 }
 

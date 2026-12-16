@@ -1,45 +1,19 @@
 // Which business stands in which building, from place points. Pure and deterministic: every tile that can see a
 // building and its surroundings comes to the same answer.
-import {CATALOGUE} from './catalogue.js';
-import {departmentOf,fold,kindWord,sameBusiness,signText,unfit} from './names.js';
+import {commercialType,recipeById} from './catalogue.js';
+import {departmentOf,fold,sameBusiness,signText,unfit} from './names.js';
 import {edgeDistance,inside,orientedBox} from '../buildings/poly.js';
 
-/** The recipe a place record supports, or null. Its own brand speaks first, then its name. */
-const recipes=new WeakMap();
-export function recipeFor(place) {
-  if (!recipes.has(place)) recipes.set(place,findRecipe(place));
-  return recipes.get(place);
-}
-function findRecipe(place) {
-  for (const text of [place.brand,place.name]) {
-    const t=fold(text);
-    if (!t) continue;
-    const r=CATALOGUE.find(q=>q.match.test(t));
-    // A name alone must be in the right line of work: "Shell Knob Dental" is no filling station.
-    if (r && (text===place.brand || suits(r,place) && t.split(' ').length<6)) return r;
-  }
-  return null;
-}
-const LINES={food:/restaurant|eatery|food|coffee|cafe|bakery|ice_cream|sandwich|burger|pizza|donut|chicken|drive|bar/,fuel:/fuel|gas|convenience|car_wash|truck_stop|service_station|store/,
-  shop:/shop|store|retail|grocery|supermarket|pharmacy|market|warehouse|depot|department|hardware|electronics|vehicle|auto|tire|oil|beauty|hair|salon|insurance|mobile/,
-  money:/bank|credit|financ|atm/,post:/post|ship/,stay:/hotel|motel|lodging|inn|accommodation/};
-function suits(r,place) {
-  const kinds=[place.category,...(place.kinds ?? [])].join(' ');
-  if (!kinds.trim()) return true;
-  if (r.hotel) return LINES.stay.test(kinds);
-  if (r.fuel) return LINES.fuel.test(kinds) || LINES.shop.test(kinds);
-  if (r.id==='usps') return LINES.post.test(kinds);
-  if (/wellsfargo|chase|bofa|usbank|pnc|tdbank/.test(r.id)) return LINES.money.test(kinds);
-  return LINES.food.test(kinds) || LINES.shop.test(kinds);
-}
-export const isFuel=place=>/fueling_station|gas_station|truck_stop/.test([place.category,...(place.kinds ?? [])].join(' ')) || Boolean(recipeFor(place)?.fuel);
+// Names only resolve competing pins. Geometry and lettering follow category.
+export const recipeFor=place=>recipeById(commercialType(place));
+export const isFuel=place=>Boolean(recipeFor(place)?.fuel);
 
 const HOMES=new Set(['house','mobilehome','rowhouse','townhouse','tripledecker','garage','shed','strip-garage','apartment']);
 const SHARED=new Set(['strip','mainstreet','office','tower','midrise']);
 /** How well a line of work suits a kind of building, 0..1. */
 function fits(place,kind,area) {
   const k=[place.category,...(place.kinds ?? [])].join(' ');
-  if (kind==='bigbox' && /mobile_phone|cellular|wireless/.test(k+' '+place.name.toLowerCase())) return 0;
+  if (kind==='bigbox' && /mobile_phone|cellular|wireless/.test(k+' '+(place.name ?? '').toLowerCase())) return 0;
   if (kind==='bigbox') return /department_store|superstore|supermarket|grocery|warehouse_store|home_improvement|hardware_home|furniture|discount|electronics|sporting|wholesale|building_supply|pet_store/.test(k)?1:/restaurant|salon|clinic|eye|optom|pharmacy|coffee|eatery|jewelry/.test(k)?0:.4;
   if (kind==='pad') return /restaurant|eatery|coffee|bank|fuel|gas|convenience|oil|car_wash|pharmacy|tire/.test(k)?1:/flooring|contractor|consult|real_estate|legal|account/.test(k)?.15:.5;
   if (kind==='retail') return /store|shop|restaurant|clinic|veterinar|convenience|bank|auto/.test(k)?.8:.4;
@@ -137,7 +111,7 @@ export function assignPlaces(buildings,places) {
     }
     let centre='';
     for (let i=kept.length-1;i>=0;i--) if (CENTRE.test(kept[i].place.name) && !kept[i].place.brand && /^(|shopping|shopping_center|shopping_mall|real_estate.*|office.*|professional_service|commercial.*)$/.test(kept[i].place.category ?? '') && (kept.length>1 || SHARED.has(b.kind))) {
-      centre=signText(kept[i].place);
+      centre='Shops';
       kept.splice(i,1);
     }
     const station=fuel.get(b);
@@ -147,7 +121,7 @@ export function assignPlaces(buildings,places) {
       continue;
     }
     const shared=SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
-    const tenants=kept.map(c=>tenant(c.place)).filter(t=>t.text);
+    const tenants=kept.map(c=>tenant(c.place));
     if (!tenants.length && !centre) continue;
     let anchor=null;
     if (!shared) anchor=tenants[0] ?? null;
@@ -159,14 +133,13 @@ export function assignPlaces(buildings,places) {
   // Do not lend a brand to a nearby shed, school or occupied strip.
   for (const [canopy,place] of fuel) {
     let best=null,least=34,known=null,named=null;
-    const brand=recipeFor(place);
     for (const b of shops) {
       if (!/^(pad|retail|strip|warehouse|commercial|fuel|civic)$/.test(b.kind) || b.area<45 || b.area>1500) continue;
       const biz=out.get(b.id),match=biz?.anchor && sameBusiness(biz.anchor.place,place);
       if (!match && (biz || b.kind==='civic')) continue;
       const [w,n,e,s]=canopy.box;
       if (b.box[0]>e+46 || b.box[2]<w-46 || b.box[1]>s+46 || b.box[3]<n-46) continue;
-      const agrees=b.name && (sameBusiness(b,place) || brand && fold(b.name)===fold(brand.text));
+      const agrees=b.name && sameBusiness(b,place);
       if (!match && b.name && !agrees) continue;
       const d=Math.min(...b.ring.map(q=>edgeDistance(...q,canopy.ring)),...canopy.ring.map(q=>edgeDistance(...q,b.ring)));
       if (match && d<46 && (!known || d<known.d)) known={biz,d};
@@ -182,13 +155,13 @@ export function assignPlaces(buildings,places) {
 const ROW=45;
 const close=(x,z,r)=>x*x+z*z<r*r;
 const between=(a,b)=>close(a.box[0]+a.box[2]-b.box[0]-b.box[2],a.box[1]+a.box[3]-b.box[1]-b.box[3],ROW*1.2);
-/** One business recorded at two doors of a row, or one generic word over several, is lettered once: where it is surest. */
+/** Deduplicate businesses by source identity, never by their shared type label. */
 function onceInARow(shops,out) {
-  const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t,word:!signText(t.place) && !t.brand})));
+  const held=shops.flatMap(b=>b.kind==='canopy'?[]:(out.get(b.id)?.tenants ?? []).map(t=>({b,t})));
   held.sort((p,q)=>q.t.place.confidence-p.t.place.confidence || (p.t.place.id<q.t.place.id?-1:1));
   const kept=[];
   for (const h of held) {
-    const twin=kept.find(k=>k.b!==h.b && (close(k.t.x-h.t.x,k.t.z-h.t.z,ROW) || between(k.b,h.b)) && (h.word?k.t.text===h.t.text:sameBusiness(k.t.place,h.t.place) || fold(k.t.text)===fold(h.t.text))) ?? (h.word?kept.find(k=>k.b===h.b && k.t.text===h.t.text):null);
+    const twin=kept.find(k=>k.b!==h.b && (close(k.t.x-h.t.x,k.t.z-h.t.z,ROW) || between(k.b,h.b)) && sameBusiness(k.t.place,h.t.place));
     if (!twin) {kept.push(h);continue;}
     const own=out.get(h.b.id);
     if (!own) continue;
@@ -202,7 +175,7 @@ const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
 const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category===b.category || isFuel(a) && isFuel(b) && a.confidence-b.confidence>.04);
 function tenant(place) {
   const recipe=recipeFor(place);
-  return {text:recipe?.text || signText(place) || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
+  return {text:recipe?.text || signText(place),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
     food:/(?:^|[_ ])(?:restaurant|eatery|coffee|coffeeshop|cafe|bakery|bar|pub|bistro|ice_cream|pizzeria|pizza|sandwich|fast_food)(?:[_ ]|$)/.test([place.category,...(place.kinds ?? [])].join(' '))};
 }
 

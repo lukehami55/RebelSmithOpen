@@ -17,7 +17,8 @@ const line=t=>{
 export function siteLines(p) {
   const biz=p.biz;
   if (!biz) return p.kind==='school' || p.kind==='civic' || p.kind==='church'?named(p):null;
-  if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...biz.tenants.slice(0,4).map(line)];
+  const labelled=(biz.tenants ?? []).filter(t=>t.text || t.brand);
+  if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...labelled.slice(0,4).map(line)];
   if (p.kind==='strip' && biz.tenants?.length>1) {
     const tenants=biz.anchor?[biz.anchor,...biz.tenants]:biz.tenants;
     const lines=new Map();
@@ -28,8 +29,8 @@ export function siteLines(p) {
     }
     if (lines.size) return [...lines.values()];
   }
-  if (biz.anchor) return [line(biz.anchor)];
-  if (biz.tenants?.length>2) return biz.tenants.slice(0,5).map(line);
+  if (biz.anchor?.text || biz.anchor?.brand) return [line(biz.anchor)];
+  if (labelled.length>2) return labelled.slice(0,5).map(line);
   return named(p);
 }
 function named(p) {

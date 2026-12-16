@@ -13,13 +13,14 @@ const apart=(a,b)=>Math.abs(((a-b)%360+540)%360-180);
 
 export function brandFinish(p) {
   const r=recipeById(p.brand),f=p.finish;
+  if (!r) return;
   if (p.kind==='canopy') {
     if (r.fuel) f.fuel={fascia:rgb(r.fuel.fascia),stripe:rgb(r.fuel.stripe),second:r.fuel.second?rgb(r.fuel.second):null,ink:rgb(r.ink),panel:r.panel?rgb(r.panel):null,text:r.text};
     return;
   }
   if (p.kind==='hotel') {f.sign={ink:r.ink,panel:r.panel};return;}
-  const wall=rgb(r.wall[1]),trim=rgb(r.trim);
-  f.pal={...f.pal,code:WALL[r.wall[0]],wall,base:r.base?{code:WALL[r.base[0]],colour:rgb(r.base[1])}:null,accent:rgb(r.accent),coping:trim,
+  const wall=p.b?.facadeColor || p.b?.facadeMaterial?f.pal.wall:mix(rgb(r.wall[1]),f.pal.wall,.24),trim=rgb(r.trim);
+  f.pal={...f.pal,code:p.b?.facadeMaterial?f.pal.code:WALL[r.wall[0]],wall,base:r.base?{code:WALL[r.base[0]],colour:rgb(r.base[1])}:null,accent:rgb(r.accent),coping:trim,
     upper:nearest(WALLS.commercial,mix(wall,[1,1,1],.2)),frame:luminance(wall)>.1?[.05,.048,.045]:[.4,.39,.37]};
   // What the survey and the picture allow.
   const sloped=r.roof==='mansard' || r.roof==='hip',planes=p.obs?.good?p.obs.planes.filter(q=>q.pitch>11).reduce((s,q)=>s+q.area,0)/p.f.area:null;

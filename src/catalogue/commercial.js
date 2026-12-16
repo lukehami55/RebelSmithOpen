@@ -4,7 +4,7 @@ import {site,rectangle,road} from './existing/sample-site.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {CATALOGUE} from '../gen/brands/catalogue.js';
 
-const shopKinds=['culvers','mcdonalds','burgerking','wendys','tacobell','starbucks','caribou','kfc','dutchbros','scooters','tacojohns','innout','perkins','pizzahut','subway','walgreens','cvs','target','walmart','homedepot','aldi','dollargeneral','autozone'].filter(id=>CATALOGUE.some(r=>r.id===id));
+const shopKinds=CATALOGUE.filter(r=>!r.fuel).map(r=>r.id);
 function lot(t,length,width,dz=0) {t.vectors.parking.push({...rectangle(length,width,0,dz),kind:'parking'});}
 function build(t,b) {
   t.vectors.buildings.push(...b);t.vectors.nearBuildings.push(...b);
@@ -13,23 +13,23 @@ function build(t,b) {
   if (out.meta.errors.length) throw Error(out.meta.errors.join('\n'));
   return packets(out);
 }
-const place=(name,x,z,category='restaurant')=>({id:'p'+name,name,brand:name,category,kinds:[category],confidence:.95,x,z});
+const place=(name,x,z,category='restaurant')=>({id:'p'+name,name,brand:'',category,kinds:[category],confidence:.95,x,z});
 export const commercial=[
-  entry({id:'commercial.chainFront',family:'Commercial',name:'Chain front and its sign',what:'A brand recipe on a building: entrance piece, finishes, and its name fitted to the facade piece that carries it.',
-    evidence:['Place record naming the business','Footprint, survey roof form and height'],source:['src/gen/buildings/shopfront.js','src/gen/brands/fit.js'],
-    options:[choice('brand','Business',shopKinds,'map','culvers'),range('length','Front length',10,120,1,24,'m','map'),range('width','Depth',8,90,1,17,'m','map'),range('height','Surveyed height',0,12,.5,5.5,'m','observed')],
+  entry({id:'commercial.chainFront',family:'Commercial',name:'Commercial frontage',what:'A category selects an entrance, finishes and a service label fitted to the facade.',
+    evidence:['Place category','Footprint, survey roof form and height'],source:['src/gen/buildings/shopfront.js','src/gen/brands/fit.js'],
+    options:[choice('brand','Type',shopKinds,'map','fast-food'),range('length','Front length',10,120,1,24,'m','map'),range('width','Depth',8,90,1,17,'m','map'),range('height','Surveyed height',0,12,.5,5.5,'m','observed')],
     fixed:['Signs shrink, split into two lines, lose their cabinet or hang out from the wall before they are left off.'],
     draw:o=>{
       const r=CATALOGUE.find(q=>q.id===o.brand),t=site(),b={...rectangle(o.length,o.width),id:'chain',kind:'retail',height:o.height,minHeight:0,levels:0,part:false};
-      t.vectors.places=[place(r.text,0,o.width/2-1)];lot(t,o.length+20,24,o.width/2+13);
+      t.vectors.places=[place(r.text,0,o.width/2-1,r.categories[0])];lot(t,o.length+20,24,o.width/2+13);
       return build(t,[b]);
     }}),
   entry({id:'commercial.fuel',family:'Commercial',name:'Filling station forecourt',what:'Canopy with fascia and lights, kerbed islands with multi-product dispensers, bollards, bins, tank vents and fill caps, air and propane by the shop.',
     evidence:['Mapped canopy outline (roof, canopy) near a fuel place record','Canopy size sets island count and direction'],source:['src/gen/buildings/fuel.js','src/gen/buildings/covers.js'],
-    options:[range('length','Canopy length',12,50,1,30,'m','map'),range('width','Canopy depth',8,18,.5,13,'m','map'),choice('brand','Brand',['Holiday','Shell','BP','Speedway','Casey\'s','Kwik Trip','Exxon'],'map','Holiday')],
+    options:[range('length','Canopy length',12,50,1,30,'m','map'),range('width','Canopy depth',8,18,.5,13,'m','map')],
     draw:o=>{
       const t=site(),c={...rectangle(o.length,o.width,0,8),id:'canopy',kind:'roof',height:6,minHeight:0,levels:0,part:false},s={...rectangle(22,14,0,-16),id:'shop',kind:'retail',height:4.6,minHeight:0,levels:0,part:false};
-      t.vectors.places=[place(o.brand,0,-12,'gas_station')];lot(t,o.length+30,o.width+24,6);
+      t.vectors.places=[place('Fuel',0,-12,'gas_station')];lot(t,o.length+30,o.width+24,6);
       t.surfaceAt=(x,z)=>Math.abs(x)<o.length/2+12 && z>-9 && z<o.width/2+16?'parking':'ground';
       return build(t,[c,s]);
     }}),
@@ -38,7 +38,7 @@ export const commercial=[
     options:[choice('trade','Trade',[['car_wash','Car wash'],['car_dealer','Car dealer'],['automotive_repair','Repair shop'],['fire_station','Fire station'],['motel','Motel'],['bank','Bank']].map(([value,label])=>({value,label})),'map','car_wash'),
       range('length','Front length',10,90,1,30,'m','map'),range('width','Depth',6,40,1,9,'m','map'),range('height','Surveyed height',0,10,.5,0,'m','observed')],
     draw:o=>{
-      const names={car_wash:'Tommy Express',car_dealer:'Lakeside Ford',automotive_repair:'Main Street Auto',fire_station:'Fire Station 2',motel:'Budget Inn',bank:'First State Bank'};
+      const names={car_wash:'Car Wash',car_dealer:'Auto Sales',automotive_repair:'Auto Service',fire_station:'Fire Station 2',motel:'Motel',bank:'Bank'};
       const t=site(),b={...rectangle(o.length,o.width),id:'trade',kind:o.trade==='fire_station'?'fire_station':'commercial',height:o.height,minHeight:0,levels:o.trade==='motel'?2:0,part:false,name:o.trade==='fire_station'?names.fire_station:''};
       t.vectors.places=[{id:'pt',name:names[o.trade],brand:'',category:o.trade,kinds:[o.trade],confidence:.95,x:0,z:o.width/2-1}];lot(t,o.length+24,26,o.width/2+14);
       return build(t,[b]);

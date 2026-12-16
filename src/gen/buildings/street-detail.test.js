@@ -44,7 +44,7 @@ test('an uncertain place across paving or between buildings names neither unit',
   const pin=x=>({id:'a',name:'Blue Table',x,z:3,category:'restaurant',confidence:.96});
   assert.equal(assignPlaces([unit(0),unit(14)],[pin(12)]).size,0);
   assert.equal(assignPlaces([unit(0)],[pin(23)]).size,0);
-  assert.equal(assignPlaces([unit(0)],[pin(5)]).get(0).anchor.text,'Blue Table');
+  assert.equal(assignPlaces([unit(0)],[pin(5)]).get(0).anchor.text,'Dining');
 });
 
 test('one suite holds a door, display and clerestory on one clock without new all-distance geometry',()=>{

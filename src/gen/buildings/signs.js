@@ -1,4 +1,4 @@
-// Flat lettering. Names come from place records or the map (brands/match.js); nothing here makes one up.
+// Commercial faces carry type words. Schools, churches and civic buildings may retain mapped titles.
 import {polygon} from './mesh.js';
 import {layoutText} from './glyphs.js';
 import {luminance} from './style.js';
@@ -8,6 +8,7 @@ import {plain} from '../brands/names.js';
 export function ownName(p) {
   const anchor=p.biz?.anchor;
   if (anchor?.text) return anchor.text;
+  if (!['school','church','civic'].includes(p.kind) || p.clinic || p.trade && p.trade!=='fire') return '';
   const mapped=plain(p.b.name);
   return mapped && mapped.length<34?mapped:'';
 }
