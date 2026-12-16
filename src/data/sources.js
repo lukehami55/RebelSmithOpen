@@ -153,7 +153,8 @@ export class MapSource {
 
   async readTheme(theme,bbox,context,url,version,retry) {
     const archive=url ? this.archive(url) : null;
-    const zoom=archive ? (await archive.getHeader()).maxZoom : 14;
+    const maxZoom=archive ? (await archive.getHeader()).maxZoom : 14;
+    const zoom=Math.min(context.maxZoom ?? maxZoom,maxZoom);
     context.signal.throwIfAborted();
     if (retry && retry.zoom!==zoom) throw new Error('Overture mirror zoom differs from its primary archive');
     const coordinates=retry?.missing ?? tileRange(bbox,zoom);

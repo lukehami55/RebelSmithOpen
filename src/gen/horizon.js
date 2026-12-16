@@ -3,8 +3,9 @@
 // blocks with palette finishes, and canopy points for far trees.
 // Near ring patches are 1024 m; the far ring is 4096 m of terrain and massing.
 import {groundOf,readFields} from './rural/read-field.js';
-import {generateFarBuildings} from './buildings/far.js';
-import {cityMasses} from './buildings/city-masses.js';
+import {triangles} from './buildings/parts-roof.js';
+import {area} from './buildings/poly.js';
+import {cityMasses,lowHouses} from './buildings/city-masses.js';
 import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
@@ -40,9 +41,18 @@ const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. */
-export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
+export async function loadHorizon({level,px,pz,origin,allow=false,layer,ground},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},allow,rank:level?RANK.far:RANK.near},spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  const n=level===0?65:65,coords=new Float64Array(n*n*2),geo=geoBounds(bounds,origin);
+  const n=65,geo=geoBounds(bounds,origin);
+  // Optional scenery runs as its own job, using the installed terrain. Neither
+  // an unavailable map nor a slow skyline may hold up the ground underneath.
+  if (layer) {
+    const heightAt=sampleHeight(bounds,size,ground,n);
+    if (layer==='houses') return {layer,houses:await lowHouses(source.map,geo,bounds,origin,context,heightAt)};
+    const city=await cityMasses(source.map,geo,bounds,origin,context);
+    return {layer,blocks:blocks(city,heightAt,origin)};
+  }
+  const coords=new Float64Array(n*n*2);
   for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
     const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
     coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
@@ -55,7 +65,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     // service returns reads as the one that stood.
     agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
@@ -86,15 +96,15 @@ async function spansOver(vectors,bounds,origin,signal,source=null) {
 }
 
 // The outer ring reads the same water classes; never collapse a river or an ocean into a pond.
-async function far(source,geo,bounds,origin,context) {
+async function far(source,bounds,origin,context) {
   const halo=geoBounds(bounds.map((v,i)=>v+(i<2?-8:8)),origin);
-  const [base,city]=await Promise.allSettled([source.map.theme('base',halo,context),cityMasses(source.map,geo,bounds,origin,context)]);
-  context.signal.throwIfAborted();
-  if (base.status!=='fulfilled' && !context.allow) throw base.reason;
-  if (city.status==='rejected' && !context.allow) throw city.reason;
-  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:city.value ?? []};
-  if (base.status!=='fulfilled') return empty;
-  for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods'],[tile.land_use,'woods']]) for (const f of list ?? []) {
+  const base=await source.map.theme('base',halo,context).catch(error=>{
+    context.signal.throwIfAborted();
+    if (!context.allow) throw error;
+    return {tiles:[]};
+  });
+  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  for (const tile of base.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods'],[tile.land_use,'woods']]) for (const f of list ?? []) {
     if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
     if (target==='water' && /wetland|swimming_pool/.test(f.tags.class)) continue;
     for (const p of f.geom) {
@@ -128,12 +138,16 @@ const mosaic=color=>{
   return {color,ndvi,nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null) {
-  const size=PATCH[level],[w,nz]=bounds;
-  const heightAt=(x,z)=>{
+function sampleHeight([w,nz],size,heights,n) {
+  return (x,z)=>{
     const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
     return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
   };
+}
+
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null) {
+  const size=PATCH[level],[w,nz]=bounds;
+  const heightAt=sampleHeight(bounds,size,heights,n);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   const taken=createGrid(bounds,STEP[level],Uint8Array),road=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
@@ -165,19 +179,10 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  // Keep the inexpensive prisms for provisional physics and the arrival model.
-  // Plan once over the whole patch, tagging index ranges by their owning tile
-  // (a tower straddling the boundary must never be cut along it).
+  // One shell supplies the arrival model, provisional collision and distant
+  // rendering. Per-opening recipes belong only to the finished 256 m tile.
   const masses=blocks(v.buildings,heightAt,origin,v.places);
-  let shells=null,shellError;
-  if (!level && vectors && v.buildings.length) {
-    try {
-      const out=generateFarBuildings({vectors:v,origin,region,bounds,rawHeight:heightAt},(x,z)=>`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`);
-      shellError=out.meta.errors[0];
-      if (!shellError) shells=out.meshes;
-    } catch (error) {shellError=String(error);}
-  }
-  return {level,bounds,shells,shellError,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
     water:byCell(wet.sheet,cell),blocks:masses,trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
@@ -186,25 +191,37 @@ const TILE=256;
  *  [cx, cz, start, count, ...] in index units after the first part.mixed indices, which span cells and are always drawn. */
 export function byCell(part,size) {
   if (!part?.index?.length) return part;
-  const {position:P,index:I}=part,n=I.length/3,key=new Float64Array(n),order=new Uint32Array(n),e=.01;
+  // A patch has thousands of triangles but usually just sixteen owners.
+  // Count each owner, sort only the occupied cells, then scatter in input order.
+  const {position:P,index:I}=part,n=I.length/3,owner=new Uint32Array(n),bins=new Map(),e=.01;
+  let mixed=0;
   for (let t=0;t<n;t++) {
     let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
     for (let k=0;k<3;k++) {const v=I[t*3+k],x=P[v*3],z=P[v*3+2];if (x<x0) x0=x;if (x>x1) x1=x;if (z<z0) z0=z;if (z>z1) z1=z;}
     const cx=Math.floor((x0+x1)/2/size),cz=Math.floor((z0+z1)/2/size);
     const whole=x0>=cx*size-e && x1<=(cx+1)*size+e && z0>=cz*size-e && z1<=(cz+1)*size+e;
-    // Mixed first (-Infinity), then by cell.
-    key[t]=whole?(cz+5e5)*1e6+(cx+5e5):-Infinity;order[t]=t;
+    if (!whole) {mixed+=3;continue;}
+    const key=cz*1e6+cx;
+    let bin=bins.get(key);
+    if (!bin) {
+      bin={cx,cz,id:bins.size+1,count:0};
+      bins.set(key,bin);
+    }
+    bin.count+=3;
+    owner[t]=bin.id;
   }
-  order.sort((a,b)=>key[a]-key[b] || a-b);
-  const out=new (I.constructor)(I.length),cells=[];
-  let mixed=0,last=null;
-  order.forEach((t,j)=>{
-    out.set(I.subarray(t*3,t*3+3),j*3);
-    const k=key[t];
-    if (k===-Infinity) {mixed+=3;return;}
-    if (k!==last) {last=k;cells.push(Math.round(k%1e6)-5e5,Math.floor(k/1e6)-5e5,j*3,0);}
-    cells[cells.length-1]+=3;
-  });
+  const out=new (I.constructor)(I.length),cells=[],next=new Uint32Array(bins.size+1);
+  let start=mixed;
+  for (const {cx,cz,id,count} of [...bins.values()].sort((a,b)=>a.cz-b.cz || a.cx-b.cx)) {
+    cells.push(cx,cz,start,count);
+    next[id]=start;
+    start+=count;
+  }
+  for (let t=0;t<n;t++) {
+    const id=owner[t],i=next[id],j=t*3;
+    out[i]=I[j];out[i+1]=I[j+1];out[i+2]=I[j+2];
+    next[id]+=3;
+  }
   return {...part,index:out,mixed,cells:new Int32Array(cells)};
 }
 
@@ -325,7 +342,7 @@ function bodyTone(evidence,around) {
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
 // One part per 256 m tile, flat shaded, so whole tiles can be skipped.
-function blocks(buildings,heightAt,origin=null,places=[]) {
+export function blocks(buildings,heightAt,origin=null,places=[]) {
   const parts=new Map(),sites=worshipSites(buildings,places);
   for (const building of buildings) for (const b of massesOf(building)) {
     const worship=b.at?null:sites.get(building);
@@ -336,21 +353,51 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     for (const [x,z] of b.outer) {const u=x*ax+z*az,q=-x*az+z*ax;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,q);v1=Math.max(v1,q);}
     const f=Math.sqrt(Math.max(.55,Math.min(1,b.area/((u1-u0)*(v1-v0))))),cu=(u0+u1)/2,cv=(v0+v1)/2;
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
-    const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
+    const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((building.box[0]+building.box[2])/512),tz=Math.floor((building.box[1]+building.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
     const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
-      b.area<420 && (b.height || 5)<10 && !b.foot;
+      b.area<420 && (b.height || 5)<10 && !b.foot && b.roofShape!=='flat' && !b.holes?.length;
     const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
+    // On an opaque wall the spare alpha byte stores a floor coordinate
+    // (1 = base, 0 = unglazed). The high bit selects household lighting.
+    const home=house || /^(residential|apartments|house|detached)$/.test(b.kind);
+    const base=home?129:1,floors=Math.min(110,Math.max(1,Math.round((h-(b.foot || 0))/(home?3:3.5))));
+    const glazed=!worship && !/^(industrial|garage|parking|warehouse|shed|roof|city)$/.test(b.kind);
     const face=(list,c)=>{
       const [p,q,r]=list,ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
       let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
       const k=127/(Math.hypot(nx,ny,nz) || 1);
       nx=Math.round(nx*k);ny=Math.round(ny*k);nz=Math.round(nz*k);
-      for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);color.push(c[0]*255,c[1]*255,c[2]*255,255);}
+      // Quantize once per face. Uint8Array.from with a mapper boxes every
+      // channel of every vertex again when packing the packet.
+      const red=Math.round(c[0]*255),green=Math.round(c[1]*255),blue=Math.round(c[2]*255);
+      const windows=glazed && c===wall && list.length===4;
+      for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {
+        position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);
+        color.push(red,green,blue,windows?base+(v[1]===y+h?floors:0):0);
+      }
     };
+    // Preserve courts and major setbacks on flat roofs. Bound the extra
+    // sides per mass so a detailed survey cannot dominate a horizon job.
+    if (!house && !worship && b.kind!=='city' && (b.holes?.length || f<.96) &&
+        b.outer.length+(b.holes ?? []).reduce((n,r)=>n+r.length,0)<=20) {
+      const top=triangles(b.outer,b.holes);
+      if (top.length) {
+        for (const tri of top) face(tri.reverse().map(([x,z])=>[x,y+h,z]),roof);
+        for (const ring of [b.outer,...(b.holes ?? [])]) {
+          const reverse=(area(ring)<0)===(ring===b.outer);
+          for (let i=0;i<ring.length;i++) {
+            const [x,z]=ring[i],[p,q]=ring[(i+1)%ring.length],bottom=y+(b.foot || -2);
+            const side=[[x,bottom,z],[x,y+h,z],[p,y+h,q],[p,bottom,q]];
+            face(reverse?side.reverse():side,wall);
+          }
+        }
+        continue;
+      }
+    }
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
     ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
     if (house) {
@@ -362,7 +409,7 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
     if (worship) horizonTops(face,building,worship.top,y,h,house?Math.min(7,Math.min(hu,hv)*.95):0);
   }
-  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid)}));
+  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:new Uint8Array(p.color),solid:new Float32Array(p.solid)}));
 }
 
 // Tree positions where the picture shows crowns.

@@ -25,7 +25,7 @@ export const HIDE=(level,whole=false,land=false)=>`
 
 // One short per vertex. Positive is the finished tile, negative its shell.
 // Zero leaves shared kit materials alone (e.g. props drawn without a tile).
-export function fadeBuildings(material,uniforms) {
+export function fadeBuildings(material,uniforms,position='vWPos') {
   const compile=material.onBeforeCompile,key=material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey=()=>key()+'-horizon';
   material.onBeforeCompile=(p,r)=>{
@@ -53,7 +53,7 @@ export function fadeBuildings(material,uniforms) {
         if (vHandover.z<0.) {
           float noise=${SCREEN_DOOR};
           if (noise<vHandover.x) discard;
-          if (noise>=vHandover.y*(1.-vHandover.w*smoothstep(${START}.,${END}.,distance(horizonEye,vWPos.xz)))) discard;
+          if (noise>=vHandover.y*(1.-vHandover.w*smoothstep(${START}.,${END}.,distance(horizonEye,${position}.xz)))) discard;
         }`);
   };
 }

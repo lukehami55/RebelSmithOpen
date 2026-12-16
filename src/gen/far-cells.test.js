@@ -14,3 +14,12 @@ test('far triangles are ordered by the cell that hides them; those across an edg
   assert.deepEqual([...out.index.subarray(6,9)],[3,4,5]);
   assert.equal(out.index.length,index.length);
 });
+
+test('cell batching keeps input order inside negative owners and mixed runs',()=>{
+  const position=new Float32Array([-512,0,-256, -511,0,-240, -500,0,-240,  10,0,10, 20,0,10, 10,0,20]);
+  const index=new Uint16Array([3,4,5, 2,3,4, 2,0,1, 3,2,1, 1,2,0, 4,5,3]);
+  const out=byCell({position,index},256);
+  assert.equal(out.mixed,6);
+  assert.deepEqual(out.index,new Uint16Array([2,3,4, 3,2,1, 2,0,1, 1,2,0, 3,4,5, 4,5,3]));
+  assert.deepEqual([...out.cells],[-2,-1,6,6, 0,0,12,6]);
+});
