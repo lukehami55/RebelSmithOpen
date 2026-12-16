@@ -6,6 +6,7 @@ export const el=(tag,props={},...children)=>{
 };
 export const html=(tag,props,markup)=>{const node=el(tag,props);node.innerHTML=markup;return node;};
 const BASE=import.meta.env.BASE_URL;
+export const creditsLink=()=>el('a',{className:'credits-link',href:`${BASE}ATTRIBUTION.txt`,target:'_blank',rel:'noopener noreferrer',textContent:'Credits & licences'});
 export const brand=(small=false)=>el('div',{className:`brand${small?' small':''}`},el('img',{src:`${BASE}brand/rebelsmith.svg`,alt:'RebelSmith',width:214,height:44}),el('span',{textContent:'OpenWorld'}));
 export const btn=(label,props={},glyphs='')=>{const b=el('button',{type:'button',...props,className:`btn ${props.className ?? ''}`});b.append(html('span',{},`${label}${glyphs}`));return b;};
 export const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;

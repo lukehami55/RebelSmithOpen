@@ -6,7 +6,7 @@ import {remember} from './places.js';
 import {createPause} from './pause.js';
 import {createArrival} from './arrival.js';
 import {createMenuNav} from './menu-nav.js';
-import {brand,btn,el,reduced} from './dom.js';
+import {brand,btn,creditsLink,el,reduced} from './dom.js';
 import {createLobby} from './lobby.js';
 
 export const PLACES=[
@@ -105,7 +105,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
       el('h1',{},el('span',{textContent:'Any address.'}),el('span',{className:'neon',textContent:'Your open world.'})),
       el('p',{className:'lead',textContent:'Pick a spot anywhere in the lower 48. Its streets, homes, trees and water are rebuilt in 3D from national survey data, then you drive, walk or fly it.'}),
       lobby.root,locations,
-      el('p',{className:'credit',textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data.'}));
+      el('p',{className:'credit'},el('span',{textContent:'Built live from USGS elevation and LiDAR, USDA aerial imagery and Overture / OpenStreetMap data. '}),creditsLink()));
     panel(false);
     if (!narrow.matches && !matchMedia('(pointer: coarse)').matches) setTimeout(()=>mode==='start' && finder.input.focus(),60);
   }

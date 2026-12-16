@@ -1,5 +1,6 @@
 // The little there is to read: what to do next, what the last throw did, and the few things to press.
 import {brand,el} from '../dom.js';
+import {creditsLink} from '../../ui/dom.js';
 import {createBanner} from './banner.js';
 
 /** charge: the hold-to-throw button of ?click (charge.js), or null. name: the projectile, as the banner says it. */
@@ -20,7 +21,7 @@ export function createHud({onAim,onAimEnd,onMenu,onResume,onSetup,charge=null,na
   const button=(text,f,primary=false)=>el('button',{type:'button',className:primary?'btn primary':'btn',onclick:f},el('span',{textContent:text}));
   const line=el('p',{className:'lead'}),resume=button('Resume',onResume,true);
   const card=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true'},el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Paused'}),el('h1',{textContent:'Destruction'}),line,
-    el('div',{className:'row'},resume,button('New location',onSetup))));
+    el('div',{className:'row'},resume,button('New location',onSetup)),creditsLink()));
   document.body.append(root,loading,card,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
   let shown=0;
   return {
