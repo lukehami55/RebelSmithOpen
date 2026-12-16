@@ -15,8 +15,8 @@ import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows} from './commercial.js';
-import {assignPlaces,isFuel} from '../brands/match.js';
-import {fold,unfit} from '../brands/names.js';
+import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
+import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
@@ -433,9 +433,10 @@ function planOne(r,tile,ctx,records,owned) {
   // A mapped shop or amenity can supply the kit even without a named POI.
   const mapped=f.mappedTrade && recipeById(f.business);
   if (mapped && !p.biz && (SHOPS.has(kind) || kind==='canopy')) {
-    const place={category:mapped.categories[0],confidence:1,x:f.x,z:f.z};
-    const t={text:mapped.text,brand:mapped.id,place,x:f.x,z:f.z,food:mapped.food};
-    p.biz={anchor:t,tenants:[t],fuel:Boolean(mapped.fuel)};
+    const place={name:b.name,category:mapped.categories[0],confidence:1,x:f.x,z:f.z};
+    const recipe=recipeFor(place);
+    const t={text:recipe.text || signText(place) || recipe.label,brand:recipe.id,place,x:f.x,z:f.z,food:recipe.food};
+    p.biz={anchor:t,tenants:[t],fuel:Boolean(recipe.fuel)};
   }
   const brand=recipeById(p.biz?.anchor?.brand);
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.

@@ -21,7 +21,7 @@ const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotiv
 export function tradeOf(p) {
   const who=p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null),place=who?.place,cats=[place?.category ?? '',...(place?.kinds ?? [])],cat=cats.join(' '),kind=p.b.kind ?? '';
   if (/fire_station/.test(kind) || /fire (station|dept|department)|station \d+$/i.test(p.b.name ?? '') && /civic|government|fire/.test(kind+cat)) return p.f.area<3500?'fire':'';
-  if (!place || p.brand && p.brand!=='bank') return '';
+  if (!place || p.brand && !/bank|credit_union/.test(cat)) return '';
   for (const [t,re] of TRADES) if (cats.some(c=>re.test(c))) {
     const A=p.f.area;
     if (t==='carwash' && (A<70 || A>1400)) return '';

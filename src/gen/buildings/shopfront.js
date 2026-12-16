@@ -6,7 +6,7 @@ import {box,polygon} from './mesh.js';
 import {number} from './signs.js';
 import {FADE} from './shell.js';
 import {FINISH,rgb,scale,mix,luminance} from './style.js';
-import {recipeById} from '../brands/catalogue.js';
+import {commercialType,recipeById} from '../brands/catalogue.js';
 import {drawSign,hangingSign,raised,stripes,blade,gableEntry,entryShade,readable,hex} from '../brands/pieces.js';
 import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
@@ -58,7 +58,7 @@ export function shopBays(p,e,edges,primary) {
   const strip=primary && p.kind==='strip' && n>=3;
   // Reserve a wide end unit nearest the mapped large tenant. The seed
   // chooses an end only where no anchor is mapped.
-  const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(t.brand));
+  const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand));
   const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
   const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
   const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);

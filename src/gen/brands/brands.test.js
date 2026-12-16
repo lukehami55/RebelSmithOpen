@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CATALOGUE} from './catalogue.js';
+import {BRANDS,CATALOGUE,KITS} from './catalogue.js';
 import {assignPlaces,recipeFor,shareBays} from './match.js';
 import {departmentOf,sameBusiness,signText,unfit} from './names.js';
 import {WALL} from '../buildings/style.js';
@@ -20,30 +20,24 @@ test('recipes are complete and only use this kit\'s finishes',()=>{
     assert.ok(r.hotel || r.fit?.length===2,r.id);
     assert.ok(['parapet','mansard','hip'].includes(r.roof),r.id);
   }
-  assert.equal(ids.size,12);
+  assert.equal(ids.size,147);
 });
 
-test('category alone selects an archetype and neutral sign',()=>{
-  for (const r of CATALOGUE) {
-    const a=place('Unrelated Name',0,0,{brand:'Private Label',category:r.categories[0]});
-    assert.equal(recipeFor(a),r);
-    assert.equal(recipeFor({...a,name:'Another',brand:''}),r);
-    assert.equal(recipeFor({shop:r.categories[0]}),r);
-    assert.equal(recipeFor({amenity:r.categories[0]}),r);
-    const out=assignPlaces([box('shop','pad',-12,-9,12,9)],[a]);
-    assert.equal(out.get('shop').anchor.text,r.text);
-  }
-  assert.equal(recipeFor({name:'Fuel',category:'dentist'}),null);
-  assert.equal(recipeFor({name:'Bank',category:'atm',kinds:['bank']}),null);
+test('a brand needs its own name, not a word of it',()=>{
+  assert.equal(recipeFor(place("Culver\u2019s",0,0,{brand:"Culver's"})).id,'culvers');
+  assert.equal(recipeFor(place('Target',0,0,{category:'department_store'})).id,'target');
+  assert.equal(recipeFor(place('Shell Knob Dental',0,0,{category:'dentist',kinds:['health_care']})),null);
+  assert.equal(recipeFor(place('Safeway Driving School',0,0,{brand:'Safeway Driving School',category:'driving_school',kinds:['education']})),null);
+  assert.equal(recipeFor(place('Chase Field',0,0,{category:'stadium',kinds:['sports']})),null);
 });
 
 test('standalone restaurant profiles change the silhouette within the same entrance clearance',()=>{
   const e={len:12,F:(s,y,d)=>[s,y,d],at:(s,d)=>[s,d]},pal={accent:[.8,.3,.1],coping:[.1,.1,.12]};
-  const build=profile=>{
-    const r={profile},sink=new Sink();
+  const build=name=>{
+    const r=recipeFor(place(name)),sink=new Sink();
     blade(sink,e,3,.9,0,6,pal.accent,2,r.profile);
     entryShade(sink,e,6,2.85,1.3,pal,r.profile);
-    stripes(sink,e,0,e.len,4.6,['#575650']);
+    stripes(sink,e,0,e.len,4.6,r.stripes);
     const {meshes}=sink.output();
     assert.ok(sink.counts().all<=32);
     const p=meshes.find(m=>m.castShadow).position;
@@ -57,10 +51,10 @@ test('standalone restaurant profiles change the silhouette within the same entra
     }
     return Math.sign(right-left);
   };
-  assert.equal(build('wing'),-1);
-  assert.equal(build('fin'),1);
-  assert.equal(build('plain'),0);
-  const r={profile:'lodge'},sink=new Sink();
+  assert.equal(build("McDonald's"),-1);
+  assert.equal(build('Taco Bell'),1);
+  assert.equal(build('KFC'),0);
+  const r=recipeFor(place('Caribou Coffee')),sink=new Sink();
   const g=gableEntry(sink,e,6,5,{floor:0,ground:0,eave:3.2,rise:1.6,depth:1.7,tint:pal.coping,wall:pal.accent,
     code:WALL.batten,trim:pal.coping,baseCode:WALL.stone,seed:3,profile:r.profile});
   assert.equal(r.profile,'lodge');
@@ -71,15 +65,23 @@ test('standalone restaurant profiles change the silhouette within the same entra
   assert.ok(wall.uv.some((u,i)=>Math.floor(wall.extra.aWall.array[i+1]/256)===WALL.stone && u>.5));
 });
 
-test('coffee and fast food fit different sizes and support pickup',()=>{
-  const small=recipeFor({category:'coffee_shop'}),large=recipeFor({category:'fast_food'});
-  assert.ok(small.food && small.drive && small.fit[0]<60 && small.fit[1]<400);
-  assert.ok(large.food && large.drive && large.fit[0]>60 && large.fit[1]<1000);
+test('new restaurant recipes are limited to appropriate footprint ranges',()=>{
+  for (const name of ['Dutch Bros Coffee',"Scooter's Coffee"]) {
+    const r=recipeFor(place(name));
+    assert.ok(r.food && r.drive && r.fit[0]<60 && r.fit[1]<400);
+  }
+  for (const name of ["Taco John's",'In-N-Out Burger']) {
+    const r=recipeFor(place(name));
+    assert.ok(r.food && r.drive && r.fit[0]>60 && r.fit[1]<1000);
+  }
 });
 
-test('unmatched places never copy a business name onto a facade',()=>{
-  assert.equal(signText(place('A Private Name',0,0,{brand:'Private',category:'unknown'})),'');
-  assert.equal(signText(place('A Private Name',0,0,{category:'dentist'})),'Dental');
+test('names are lettered as signs carry them',()=>{
+  assert.equal(signText(place('Alpine Staffing Inc')),'Alpine Staffing');
+  assert.equal(signText(place('Bomberg, Hanson & Associates, LLC')),'Bomberg, Hanson & Associates');
+  assert.equal(signText(place('Steve Riebel - State Farm Insurance Agent',0,0,{brand:'State Farm'})),'State Farm');
+  assert.equal(signText(place('WALMART #001864')),'WALMART');
+  assert.ok(!/\u2019/.test(signText(place('Nong\u2019s Thai Cuisine'))));
 });
 
 test('machines, departments and homes put no name on a building',()=>{
@@ -95,23 +97,23 @@ test('the surest fitting business names a lone building',()=>{
   const out=assignPlaces([box('a','pad',-12,-9,12,9)],[
     place('Flooring America',-3,8,{category:'flooring_store',kinds:['shopping'],confidence:.99}),
     place("Culver's",-2,-10,{brand:"Culver's",category:'burger_restaurant',confidence:.99})]);
-  assert.equal(out.get('a').anchor.brand,'fast-food');
+  assert.equal(out.get('a').anchor.brand,'culvers');
 });
 
 test('a filling station names its canopy and its shop',()=>{
-  const out=assignPlaces([box('roof','canopy',-10,-10,10,10),box('shop','pad',18,-8,36,8)],[place('Holiday Stationstores',0,2,{category:'gas_station',kinds:['shopping'],confidence:.93}),place('Circle K',1,1,{brand:'Circle K',category:'convenience_store',confidence:.8})]);
+  const out=assignPlaces([box('roof','canopy',-10,-10,10,10),box('shop','pad',18,-8,36,8)],[place('Holiday Stationstores',0,2,{category:'convenience_store',kinds:['shopping'],confidence:.93}),place('Circle K',1,1,{brand:'Circle K',category:'convenience_store',confidence:.8})]);
   assert.equal(out.get('roof').fuel,true);
   assert.equal(out.get('shop').anchor.brand,out.get('roof').anchor.brand);
 });
 
-test('independently mapped stations on adjacent lots keep their own source pins',()=>{
+test('independently mapped stations on adjacent lots keep their own canopy brands',()=>{
   const a=box('a','canopy',-10,-9,10,9),b=box('b','canopy',16,-9,36,9);
   const points=[place('Shell',3,0,{category:'gas_station',confidence:.8}),
     place('Mobil',22,1,{brand:'Mobil',category:'gas_station',confidence:.99})];
   for (const order of [points,points.toReversed()]) {
     const out=assignPlaces([a,b],order);
-    assert.equal(out.get('a').anchor.place.name,'Shell');
-    assert.equal(out.get('b').anchor.place.name,'Mobil');
+    assert.equal(out.get('a').anchor.brand,'shell');
+    assert.equal(out.get('b').anchor.brand,'mobil');
   }
 });
 
@@ -121,9 +123,9 @@ test('a named canopy resolves conflicting fuel pins within the same outline',()=
   const pins=[place('Phillips 66',0,5,{confidence:1,category:'gas_station'}),
     place('Shell',0,1,{confidence:.92,category:'gas_station'})];
   const matched=assignPlaces([canopy,shop],pins);
-  assert.equal(matched.get('a').anchor.place.name,'Shell');
-  assert.equal(matched.get('b').anchor.place.name,'Shell');
-  assert.equal(assignPlaces([{...canopy,name:''},shop],pins).get('a').anchor.place.name,'Phillips 66');
+  assert.equal(matched.get('a').anchor.brand,'shell');
+  assert.equal(matched.get('b').anchor.brand,'shell');
+  assert.equal(assignPlaces([{...canopy,name:''},shop],pins).get('a').anchor.brand,'phillips66');
 });
 
 test('dense assignment preserves building ownership and shared-name ties across cell boundaries',()=>{
@@ -161,4 +163,39 @@ test('tenants keep their order along a strip and share it evenly when their poin
   assert.equal(new Set(tight.map(q=>q.i)).size,3);
   for (const q of tight) assert.ok(q.i>=0 && q.i<4);
   assert.equal(tight[0].item.text,'c');
+});
+
+test('all original chain ids survive alongside the twelve fallback kits',()=>{
+  const expected=`culvers mcdonalds innout burgerking wendys arbys sonic dairyqueen jackinthebox whataburger
+    fiveguys whitecastle raisingcanes chickfila kfc popeyes tacobell tacojohns chipotle qdoba
+    subway jimmyjohns panera pizzahut dominos papamurphys papajohns littlecaesars starbucks caribou
+    dutchbros scooters dunkin timhortons applebees perkins ihop dennys olivegarden target
+    walmart costco samsclub homedepot lowes menards bestbuy kohls marshalls tjmaxx
+    rosss petsmart petco michaels hobbylobby aldi kroger publix safeway albertsons
+    cub hyvee wholefoods traderjoes lundsbyerlys meijer heb wegmans foodlion cvs
+    walgreens riteaid dollargeneral dollartree familydollar ace gamestop verizon tmobile att
+    greatclips batteriesplus holiday circlek kwiktrip caseys speedway seveneleven wawa sheetz
+    quiktrip racetrac bucees cumberland shell bp amoco exxon mobil chevron
+    texaco marathon citgo sunoco valero phillips66 conoco arco murphy sinclair
+    cenex gulf autozone oreilly advanceauto napa jiffylube valvoline discounttire firestone
+    wellsfargo chase bofa usbank pnc tdbank usps statefarm hampton holidayinn
+    marriott bestwestern laquinta motel6 super8`.split(/\s+/);
+  assert.deepEqual(BRANDS.map(r=>r.id).sort(),expected.sort());
+  assert.equal(KITS.length,12);
+});
+
+test('brand overrides name, then category, then the ordinary unbranded sign',()=>{
+  assert.equal(recipeFor(place('Starbucks',0,0,{brand:"Culver's",category:'coffee_shop'})).id,'culvers');
+  assert.equal(recipeFor(place("Culver's",0,0,{category:'fast_food'})).id,'culvers');
+  for (const r of KITS) {
+    const category=r.categories[0],a=place('Blue River LLC',0,0,{category,kinds:[]});
+    for (const pin of [a,{amenity:category},{shop:category}]) assert.equal(recipeFor(pin),r);
+    const {anchor}=assignPlaces([box('a','pad',-12,-9,12,9)],[a]).get('a');
+    assert.equal(anchor.text,'Blue River');
+    assert.equal(anchor.brand,r.id);
+  }
+  const local=place('Blue River LLC',0,0,{category:'florist',kinds:[]});
+  assert.equal(recipeFor(local),null);
+  assert.equal(assignPlaces([box('a','pad',-12,-9,12,9)],[local]).get('a').anchor.text,'Blue River');
+  assert.equal(recipeFor({name:'Bank',category:'atm',kinds:['bank']}),null);
 });

@@ -15,13 +15,13 @@ import {placeSiteSigns} from './site-sign.js';
 
 const roof=(w,d,angle=0)=>{
   const f=frame(0,0,angle),ring=rectPoly([-w/2,-d/2,w/2,d/2]).map(q=>f.world(...q));
-  const p={id:'roof',kind:'canopy',fuel:true,b:{},brand:'fuel',reg:{ring,frame:f},f:{area:w*d},seed:34,
+  const p={id:'roof',kind:'canopy',fuel:true,b:{},brand:'holiday',reg:{ring,frame:f},f:{area:w*d},seed:34,
     massing:{height:5.8},finish:{roof:{colour:[.6,.6,.6],code:3}}};
   brandFinish(p);return p;
 };
 
 test('a roadside cabinet leaves the shop approach open even without a mapped path',()=>{
-  for (const brand of ['fast-food','coffee','dining']) for (const a of [0,.27]) {
+  for (const brand of ['tacobell','caribou','mcdonalds']) for (const a of [0,.27]) {
     const sink=new Sink(),tile={bounds:[-70,-70,70,70],height:()=>0,surfaceAt:()=>'ground'};
     tile.space=new Space(tile);
     const p={id:'shop',kind:'pad',b:{},f:{area:352,len:22},center:[0,0],door:{x:0,z:-8,dirX:Math.sin(a),dirZ:-Math.cos(a)},biz:{anchor:{brand}}};
@@ -127,7 +127,7 @@ test('soffit joints and light frames stay within a notched station roof and pres
 test('shop approach, generated fittings, fuel metadata and headroom agree',()=>{
   const p=roof(22,16),sink=new Sink(),height=()=>12;
   const shop={id:'shop',kind:'pad',reg:{ring:rectPoly([-14,14,14,29])},center:[0,21.5],door:{x:7,z:14,dirX:0,dirZ:-1},
-    f:{area:420},biz:{fuel:true,anchor:{brand:'fuel'}}};
+    f:{area:420},biz:{fuel:true,anchor:{brand:'holiday'}}};
   assert.equal(clearApproach([],{e:ringEdges(shop.reg.ring)[0],door:shop.door},7,12,.6),false);
   const tile={stage:2,bounds:[-80,-80,80,80],height,rawHeight:height,surfaceAt:()=>'hard'};
   tile.space=new Space(tile);

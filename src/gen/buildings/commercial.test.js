@@ -47,7 +47,7 @@ test('category, confidence, and residential context guard detached buildings',()
       assert.equal(p.brand,'fast-food');assert.ok(p.driveThrough);
       const o=generateBuildings(t);
       assert.deepEqual(o.meta.errors,[]);
-      assert.ok(o.meta.signs.every(q=>!q.text.includes('Private')));
+      assert.ok(o.meta.signs.some(q=>q.text==='Private Name'));
     }
   }
 });

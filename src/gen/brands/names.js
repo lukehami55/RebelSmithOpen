@@ -1,3 +1,6 @@
+// What a place record says on its sign. Records carry legal suffixes, store numbers,
+// slogans and departments; a sign carries a name. Nothing here invents one.
+
 const NOT_A_SHOP=/(^|_)(atm|atms|package_locker|rental_kiosk|vending_machine_supplier|propane_supplier|parking|charging_station|ev_charging_station|bus_station|bus_stop|park|playground|trail|bridge|lake|cemetery|historic_site|landmark_and_historical_building|neighborhood|money_transfer_service|shipping_center|key_and_locksmith|mailbox|monument|apartment|condominium|real_estate)($|_)/;
 const MACHINE=/\batms?\b|redbox|coinstar|ecoatm|bitcoin|libertyx|rockitcoin|amazon (locker|hub|counter)|ups access|fedex (drop|on ?site)|minute ?key|western union|moneygram|blue rhino|propane exchange|tesla (super|destination)|chargepoint|electrify|drop ?box|access point|clothing_rental|\bkiosk\b|rug doctor|impark|parking (lot|ramp|garage)|\bpark ?(&|and) ?ride\b/i;
 const DEPARTMENT=/\b(pharmacy|bakery|deli|photo|optical|vision|eye (care|center)|garden center|tire|auto (care|center)|money ?center|floral|liquor|grocery|pickup|car wash|gas( station)?|fuel( center)?|tech|geek|cafe|bistro|customer service|departments?|express|drive.?thr(u|ough))\b/i;
@@ -19,9 +22,25 @@ export function fold(text) {
 }
 const comparable=text=>plain(text).toLowerCase().replace(/&/g,' and ').replace(/'/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\b(the|inc|llc|co|corp|company|ltd|pa|pc|llp|of|and|at)\b/g,' ').replace(/\s+/g,' ').trim();
 
-// A category describes the service without copying any part of the name.
-export function signText(place) {
-  return kindWord(place.category) || '';
+const SUFFIX=/[,\s]+(inc|llc|l\.l\.c|ltd|llp|l\.l\.p|p\.?a|p\.?c|corp|corporation|co|gbc|d\.?d\.?s|m\.?d|d\.?c|cpas?)\.?$/i;
+/** Name as it would be lettered, at most about 26 characters, or ''. */
+export function signText(place,town='') {
+  let t=plain(place.name);
+  // "Steve Riebel - State Farm Insurance Agent" is lettered as the brand.
+  if (place.brand && !/dealer/.test(place.category ?? '') && fold(t).includes(fold(place.brand)) && fold(place.brand).length>2 && t.length>plain(place.brand).length+3) t=plain(place.brand);
+  t=t.replace(/\(.*?\)/g,' ').split(/ [-|:] /)[0].replace(/#\s*\d+.*$/,'').replace(/\b(store|no\.?|number)\s*\d+$/i,'');
+  t=t.replace(/\s+(of|in|at|-)\s+[A-Z][\w.]*(\s+([A-Z][\w.]*|&))*$/,m=>place.brand || t.length>24?'':m).replace(/\s+/g,' ').trim();
+  for (let k=0;k<3;k++) t=t.replace(SUFFIX,'');
+  if (town && t.length>14 && t.toLowerCase().endsWith(` ${town.toLowerCase()}`)) t=t.slice(0,-town.length-1);
+  if (t.length>30) {
+    // Keep whole words; a name cut mid-way reads as a mistake.
+    const words=t.split(' ');
+    while (words.length>1 && words.join(' ').length>30) words.pop();
+    while (words.length>1 && /^(&|and|of|the|for|-|\+)$/i.test(words.at(-1))) words.pop();
+    t=words.join(' ');
+  }
+  // Shouted records become ordinary capitals on the sign anyway; keep short all-caps names.
+  return /[A-Za-z0-9]/.test(t)?t.replace(/[,.\-/+ ]+$/,''):'';
 }
 
 /** Can this record put its name on a building? -> '' or the reason it cannot. */
@@ -35,7 +54,7 @@ export function unfit(place) {
   return '';
 }
 
-/** One record is a department of a larger store. */
+/** One record is part of a bigger one: "Walmart Pharmacy" in Walmart. */
 export function departmentOf(place,anchor) {
   if (place===anchor) return false;
   const a=fold(anchor.brand || anchor.name),b=fold(place.name);
@@ -78,7 +97,7 @@ export function sameBusiness(a,b) {
 /** A word for a kind of shop, when the record gives a kind but its name cannot be used. */
 export function kindWord(category) {
   const c=category ?? '';
-  for (const [re,word] of [[/car_wash/,'Car Wash'],[/car_dealer/,'Auto Sales'],[/clinic|medical|health_care/,'Clinic'],[/motel/,'Motel'],[/hotel|lodging/,'Hotel'],[/fire_station/,'Fire Station'],[/store|retail|boutique/,'Shop'],[/pizza/,'Pizza'],[/coffee/,'Coffee'],[/nail_salon/,'Nails'],[/hair|barber/,'Hair'],[/dent/,'Dental'],[/pharmacy/,'Pharmacy'],[/liquor/,'Liquor'],[/laundr|dry_clean/,'Cleaners'],
+  for (const [re,word] of [[/pizza/,'Pizza'],[/coffee/,'Coffee'],[/nail_salon/,'Nails'],[/hair|barber/,'Hair'],[/dent/,'Dental'],[/pharmacy/,'Pharmacy'],[/liquor/,'Liquor'],[/laundr|dry_clean/,'Cleaners'],
     [/grocery|supermarket/,'Grocery'],[/bank/,'Bank'],[/fuel|gas_station/,'Fuel'],[/convenience/,'Food Store'],[/restaurant|eatery/,'Restaurant'],[/gym|fitness/,'Fitness'],[/veterinar/,'Veterinary'],[/auto.*repair/,'Auto Service']]) if (re.test(c)) return word;
   return '';
 }

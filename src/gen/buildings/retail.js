@@ -113,7 +113,7 @@ function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {
   const face=new Face(e),heads=floor+Math.min(3.1,top-floor-1.2)+.2;
   face.block(0,e.len,floor,heads);
   if (r.stripes) face.block(0,e.len,top-.25-r.stripes.length*.2,top);
-  putSign(sink,face,{text:r.text,brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
+  putSign(sink,face,{text:r.text || ownName(p),brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
 }
 /** Concrete to just above grade, then the wall's own finish up to the floor. */
 export function plinth(sink,e,tile,base,floor,code,colour,seed,top) {

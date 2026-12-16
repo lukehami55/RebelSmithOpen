@@ -20,9 +20,9 @@ export function tileOf(buildings,places,{parking=[],roads=null,slope=0}={}) {
     vectors:{...zero,buildings,nearBuildings:buildings,places,addresses:[],roads:roads ?? [line],parking:parking.map(lot)},imagery:null,rawHeight:height,height,lidar:null};
 }
 const place=(name,x,z,o={})=>({id:name,name,brand:name,category:'restaurant',kinds:['food_and_drink','restaurant'],confidence:.95,x,z,...o});
-export function shop(r,w,d,height,seed,name=r.text) {
+export function shop(r,w,d,height,seed,name=r.text || r.label) {
   const b=B(`s${seed}`,box(w,d),{kind:'retail',height});
-  return tileOf([b],[place(name,0,d/2-2,{category:r.categories[0],kinds:[]})],{parking:[box(w+20,26,0,d/2+15)]});
+  return tileOf([b],[place(name,0,d/2-2,{category:r.categories?.[0] ?? 'restaurant',kinds:[]})],{parking:[box(w+20,26,0,d/2+15)]});
 }
 const audit=t=>{const o=generateBuildings(t);assert.deepEqual(o.meta.errors,[]);return {signs:o.meta.signs,faults:signFaults(o.meta.signs,o.meshes),o};};
 
@@ -49,7 +49,7 @@ test('the rule sees what is wrong',()=>{
   assert.ok(signFaults([...sign(at(-1,1,2,3,.06)),{id:'b',kind:'wall',text:'U',c:at(.5,2,2.5,3.5,.06),thick:0}],[wall]).some(f=>f.rule==='sign-on-sign'));
 });
 
-test('no archetype sign crosses, covers or floats off what carries it',()=>{
+test('no chain or fallback sign crosses, covers or floats off what carries it',()=>{
   let n=0;
   const bad=[],lost=[];
   for (const [i,r] of CATALOGUE.entries()) for (const [w,d,h] of r.hotel?[[46,16,12],[60,17,22]]:r.fit?.[0]>=1500?[[90,60,9],[70,44,0],[120,90,11]]:[[16,12,0],[24,18,5.5],[21,15,4.2],[34,22,7.5],[42,18,0]]) for (let seed=0;seed<(process.env.SHOW?3:1);seed++) {
