@@ -78,7 +78,7 @@ test('washed fill retains the mapped rim, with a flush approach reserved before 
   t.imagery=image((x,z)=>bare(x,z)?[192,184,164]:[80,115,62],(x,z)=>bare(x,z)?0:.35);
   const o=readPlayground(t,p),r=planPlayground(o);
   assert.strictEqual(o.shape.outer,p.outer);
-  assert.equal(o.finish,'woodchips');
+  assert.equal(o.finish,'woodchips-pale');
   assert.equal(o.access.length,1);
   assert.ok(r.regions.some(q=>q.finish==='concrete' && insideShape(0,10,q)));
   assert.ok(r.regions.some(q=>q.finish==='concrete' && insideShape(0,11.8,q)));

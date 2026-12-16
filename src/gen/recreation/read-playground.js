@@ -5,6 +5,7 @@ import {samples} from '../../core/line.js';
 import {readExposed,blobHue} from './read-play-pieces.js';
 import {playAccess} from './play-pad.js';
 import {components,patch} from './evidence.js';
+import {looseCell,looseFinish,woodFinish,rubberPanels,blueMats} from './play-surface.js';
 
 const STEP=.5;
 /** Colour class to one of a few surface families. */
@@ -20,12 +21,6 @@ function family(cls,l,ndvi) {
 }
 const loose=region=>region.arid || ['florida','california','hawaii'].includes(region.biome)?'playsand':'woodchips';
 function finishOf(name,tone,region) {
-  // NAIP can wash brown fibre to RGB 218/208/188. Do not transfer the
-  // survey's brightness to the ground. Reserve sand for light, sandy fill.
-  if (name==='loose' || name==='pale') {
-    const [r,,b]=tone.rgb;
-    return tone.l>165 && (loose(region)==='playsand' || tone.l>222 && r-b<22)?'playsand':'woodchips';
-  }
   if (name==='green') return tone.ndvi>.07?'turf-green':'rubber-green';
   if (name==='blue') return tone.cls==='teal'?'rubber-teal':'rubber-blue';
   if (name==='red') return 'rubber-red';
@@ -35,8 +30,8 @@ function finishOf(name,tone,region) {
 
 // The map can identify the material even when the photo is in shadow.
 // Keep the observed shade within that family and any secondary zones.
-function surfaceFinish(surface,fallback) {
-  if (/^(woodchips|wood_chips|bark|mulch|woodchip|wood_mulch|engineered_wood_fiber)$/.test(surface)) return 'woodchips';
+function surfaceFinish(surface,fallback,bed) {
+  if (/^(woodchips|wood_chips|bark|mulch|woodchip|wood_mulch|engineered_wood_fiber)$/.test(surface)) return bed?woodFinish(bed):'woodchips';
   if (/^(sand|playsand)$/.test(surface)) return 'playsand';
   if (/^(pebblestone|fine_gravel|gravel|pea_gravel)$/.test(surface)) return 'peagravel';
   if (/^(rubber|rubber_mulch|tartan|synthetic_rubber)$/.test(surface)) return fallback.startsWith('rubber')?fallback:
@@ -117,18 +112,30 @@ export function readPlayground(tile,p) {
   }
   if (total<60) return base;
   const main=Object.entries(count).filter(([k])=>k!=='dark' && k!=='plant').sort((a,b)=>b[1]-a[1])[0];
-  if (!main || main[1]<total*.16) return base;
+  if (!main || main[1]<total*.16) {
+    if (count.plant>total*.65) {
+      const grass=look.tone((u,v,o)=>inside[o] && fam[o]==='plant');
+      if (grass.cls==='green' && grass.ndvi>.2) base.finish=surfaceFinish(p.surface,'turf-green');
+    }
+    return base;
+  }
   const tones={};
   const toneOf=name=>tones[name] ??= look.tone((u,v,o)=>inside[o] && fam[o]===name);
-  const mainName=main[0],fill=mainName==='loose' || mainName==='pale';
-  const ground=fill?look.tone((u,v,o)=>inside[o] && (fam[o]==='pale' || fam[o]==='loose')):toneOf(mainName);
-  base.finish=surfaceFinish(p.surface,finishOf(mainName,ground,tile.region));
+  const mainName=main[0],fill=looseCell(mainName);
+  // Grey shadows can outvote either part of a mottled bed separately.
+  // Only combine them for material choice, keeping the equipment signal.
+  const aggregate=mainName==='grey' && (count.loose ?? 0)+(count.pale ?? 0)>main[1];
+  const bed=fill || aggregate?look.tone((u,v,o)=>inside[o] && looseCell(fam[o])):null;
+  const ground=fill?bed:toneOf(mainName);
+  const finish=bed?rubberPanels(count,total,toneOf) ?? looseFinish(look,fam,bed,tile.region):
+    finishOf(mainName,ground,tile.region);
+  base.finish=surfaceFinish(p.surface,finish,bed);
   base.seen=true;
   // Pick a rectangular inset or a straight walk from the component's
   // principal axes. A canopy is not a hole in the mapped surface.
   for (const name of ['pale','green','blue','red','grey']) {
     const walk=name==='pale',min=walk?16:Math.max(72,Math.ceil(total*.06));
-    if (name===mainName || !(count[name]>=min)) continue;
+    if (fill && name==='blue' || name===mainName || !(count[name]>=min)) continue;
     const mask=Uint8Array.from(fam,(f,o)=>inside[o] && f===name?1:0);
     for (const c of components(mask,cols,rows,STEP,{min,diagonal:false,origin:[-frame.hu,-frame.hv]})) {
       if (c.fill<.62) continue;
@@ -168,6 +175,9 @@ export function readPlayground(tile,p) {
     const hue=blobHue(look,b.cells,b.area<area*.4 && (compact || dark<b.cells.length*.85)?base.hues:null);
     return {x,z,hue,confidence:b.fill*(compact && hue?1:1-dark/b.cells.length),ux:frame.ux*b.ux-frame.uz*b.uz,uz:frame.uz*b.ux+frame.ux*b.uz,long:b.long,short:b.short,area:b.area,dark:dark/b.cells.length};
   });
+  // Recover mats after reading the equipment. Their extent must not
+  // erase the very clusters they support.
+  if (fill && !base.finish.startsWith('rubber')) base.zones.push(...blueMats(look,inside,ground,shape));
   return base;
 }
 
