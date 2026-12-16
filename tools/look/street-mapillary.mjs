@@ -1,7 +1,6 @@
-import vector from '@mapbox/vector-tile';
+import {VectorTile} from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 
-const {VectorTile} = vector;
 const zoom = 17;
 const viewer = 'https://www.mapillary.com/app/';
 const tilesPath = /\/maps\/vtp\/mly2\/2\/(\d+)\/(\d+)\/(\d+)/;
