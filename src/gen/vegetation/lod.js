@@ -26,10 +26,10 @@ class Pool {
     this.base=geometry;
     this.count=0;
     this.mesh=new THREE.Mesh(new THREE.InstancedBufferGeometry(),material);
-    Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:2});
+    Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:2});
     if (prepass) {
       this.first=new THREE.Mesh(this.mesh.geometry,prepass);
-      Object.assign(this.first,{frustumCulled:false,matrixAutoUpdate:false,name:name+':depth',renderOrder:1});
+      Object.assign(this.first,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name:name+':depth',renderOrder:1});
       parent.add(this.first);
     }
     this.allocate(128);
@@ -50,6 +50,9 @@ class Pool {
     g.setIndex(this.base.index);
     this.buffer=new THREE.InstancedInterleavedBuffer(this.data,STRIDE,1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
+    // The first bufferData sends capacity, subsequent uploads only the changed span.
+    this.buffer.onUpload(function() {this.clearUpdateRanges();});
+    this.firstDirty=Infinity;this.endDirty=0;
     g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(this.buffer,4,0));
     g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(this.buffer,4,4));
     g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(this.buffer,4,8));
@@ -61,17 +64,31 @@ class Pool {
   push(source,o) {
     if (this.count===this.capacity) this.allocate(this.capacity*2);
     const d=this.data,q=this.count++*STRIDE;
-    for (let k=0;k<STRIDE;k++) d[q+k]=source[o+k];
+    // The camera can move without changing a single selected row. Compare the
+    // actual floats so a cut tree or a new tile at the same distance still wins.
+    let k=0;
+    while (k<STRIDE && d[q+k]===source[o+k]) k++;
+    if (k===STRIDE) return;
+    if (q<this.firstDirty) this.firstDirty=q;
+    this.endDirty=q+STRIDE;
+    for (;k<STRIDE;k++) d[q+k]=source[o+k];
   }
   flush(visibleInMain) {
     const g=this.mesh.geometry;
     this.mesh.visible=this.count>0;
     if (this.first) this.first.visible=this.mesh.visible;
     g.instanceCount=visibleInMain?this.count:0;
-    if (!this.count) return;
-    this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(0,this.count*STRIDE);
+    if (!this.endDirty) return;
+    // A shadow pass may have skipped the previous flush. Retain unsent rows,
+    // including those past a temporarily shorter visible prefix.
+    const pending=this.buffer.updateRanges[0];
+    if (pending) {
+      const end=Math.max(this.endDirty,pending.start+pending.count);
+      pending.start=Math.min(this.firstDirty,pending.start);
+      pending.count=end-pending.start;
+    } else this.buffer.addUpdateRange(this.firstDirty,this.endDirty-this.firstDirty);
     this.buffer.needsUpdate=true;
+    this.firstDirty=Infinity;this.endDirty=0;
   }
 }
 
@@ -163,7 +180,7 @@ export class VegetationLod {
   }
 
   impostors(key,trees,material) {
-    const g=new THREE.InstancedBufferGeometry(),data=new Float32Array(trees.length*STRIDE),index=new Float32Array(trees.length);
+    const g=new THREE.InstancedBufferGeometry(),data=new Float32Array(trees.length*STRIDE),index=new Uint8Array(trees.length);
     const box=new THREE.Box3(),p=new THREE.Vector3();
     // Coarse order along a diagonal keeps overdraw even from any side.
     trees.forEach(([form,row],i)=>{
@@ -303,7 +320,7 @@ export class VegetationLod {
   takeShrub(x,z,reach) {return this.felling.takeShrub(x,z,reach);}
   shrubs(x,z,reach) {return this.felling.shrubs(x,z,reach);}
   /** Forget what was felled (a new place was opened). */
-  resetFelled() {this.felling.gone.length=0;if (this.felling.stumps) this.felling.stumps.count=this.felling.next=0;}
+  resetFelled() {this.felling.gone.length=0;if (this.felling.stumps) {this.felling.stumps.count=this.felling.next=0;this.felling.stumps.visible=false;}}
 
   dispose() {
     this.felling.dispose();
