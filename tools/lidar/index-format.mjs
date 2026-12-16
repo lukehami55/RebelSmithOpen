@@ -91,6 +91,9 @@ export function encodeIndex(projects) {
   }
   // Optional trailer, so a cached reader and a new index (or vice versa) still work.
   for (const project of projects) unsigned(project.verticalCrs ?? 0);
+  const flags=new Uint8Array(Math.ceil(projects.length/8));
+  projects.forEach((p,i)=>{if (p.verifiedMetres) flags[i>>3]|=1<<(i&7);});
+  out.push(...flags);
   return Uint8Array.from(out);
 }
 
