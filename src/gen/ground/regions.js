@@ -147,6 +147,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
     if (node.edges.length===1 && here.length===1) {
       const edge=here[0].edge,end=turnaround(node,edge,pins,buildings);
       if (end) {
+        node.bulb=end;
         const {x,z,radius,island}=end,reach=Math.min(edge.length,radius+12);
         const stem=edge.a===node?slice(edge.points,0,reach):slice(edge.points,edge.length-reach,edge.length);
         const shape=fillet(union(circle(x,z,radius,48),corridor(stem,edge.half)),Math.min(5,radius*.35));

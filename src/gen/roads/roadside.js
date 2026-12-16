@@ -81,7 +81,7 @@ function protection(kit,tile,edge,homes,obstacles) {
       if (!kind) return null;
       const off=kind==='sound'?6:1.1,[x,z]=at(off);
       if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 ||
-          nearby.some(g=>project(g.points,x,z).distance<4) ||
+          nearby.some(g=>project(g.points,x,z)?.distance<4) ||
           tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
       if (kind==='sound' && [2,4].some(o=>tile.surfaceAt(...at(o))!=='ground')) return null;
       return {x,z,y:tile.height(x,z),kind};

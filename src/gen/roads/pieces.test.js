@@ -7,7 +7,7 @@ import {roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
 import {turnaround} from '../ground/regions.js';
 import {crossingRamps,rampOpenings} from './ramps.js';
-import {rectRegion,areaOf} from '../ground/clip.js';
+import {rectRegion,intersect,areaOf} from '../ground/clip.js';
 import {meshRegion,surfacePacket} from '../ground/mesh.js';
 import {signalSpan,walkSignals} from '../props/signals.js';
 import {serviceDrops} from '../props/distribution.js';
@@ -31,6 +31,16 @@ test('finish pieces use OSM detail before the broad paved class and keep the asp
     area+=Math.abs((q[3*b]-q[3*a])*(q[3*c+2]-q[3*a+2])-(q[3*c]-q[3*a])*(q[3*b+2]-q[3*a+2]))/2;
   }
   assert.ok(Math.abs(area-1200)<.01);
+});
+
+test('a gravel approach stops at both halves of a paved through road',()=>{
+  const node={x:50,z:50,edges:[]};
+  const arm=(end,surface)=>({...main,a:node,points:[[50,50],end],length:50,surface});
+  const gravel=arm([100,50],'gravel');
+  node.edges=[gravel,arm([50,0],'asphalt'),arm([50,100],'asphalt')].map(edge=>({edge}));
+  const mask=finishMasks([gravel],bounds).street.get(1);
+  assert.equal(intersect(mask,rectRegion([46,0,54,100])).length,0);
+  assert.ok(areaOf(mask)>350);
 });
 
 function read(tags) {

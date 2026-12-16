@@ -1,6 +1,7 @@
 // Finish identifiers are passed to the street shader in uv.x. Asphalt needs no attribute.
+import {slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
-import {corridor,intersect,subtract,union} from '../ground/clip.js';
+import {circle,corridor,intersect,subtract,union} from '../ground/clip.js';
 import {mergePackets} from '../ground/mesh.js';
 import {isMinor} from './network.js';
 
@@ -23,7 +24,24 @@ export function finishMasks(edges,bounds) {
     if (!id) continue;
     const group=isMinor(edge)?groups.lot:groups.street;
     if (!group.has(id)) group.set(id,[]);
-    group.get(id).push(corridor(edge.points,edge.half+.15,{cap:'butt'}));
+    let mask=corridor(edge.points,edge.half+.15);
+    for (const node of [edge.a,edge.b]) {
+      if (node?.bulb) {
+        const {x,z,radius}=node.bulb;
+        mask=union(mask,circle(x,z,radius,48));
+      }
+      // Keep loose shoulders out of a sealed through lane at a junction.
+      if (id>2 || !(node?.edges.length>=3)) continue;
+      const reserved=[];
+      for (const {edge:other} of node.edges) {
+        if (other===edge || other.bridge || isMinor(other)!==isMinor(edge) || [1,2].includes(roadFinish(other))) continue;
+        const reach=Math.min(other.length,edge.half*3+other.half);
+        const arm=other.a===node?slice(other.points,0,reach):slice(other.points,other.length-reach,other.length);
+        reserved.push(corridor(arm,other.half));
+      }
+      if (reserved.length) mask=subtract(mask,...reserved);
+    }
+    group.get(id).push(mask);
   }
   for (const group of Object.values(groups)) for (const [id,rings] of group) group.set(id,union(...rings));
   return groups;
