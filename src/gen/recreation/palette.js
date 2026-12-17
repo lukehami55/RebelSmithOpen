@@ -73,7 +73,7 @@ export function lightness(c) {return c[0]*.21+c[1]*.72+c[2]*.07;}
 // --- Ground finishes -------------------------------------------------------
 // code picks a pattern in the surface material; rgb is linear reflectance.
 const hex=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
-export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17,golfRough:18};
+export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17,golfRough:18,pea:19};
 // Swatches are picked by eye on a lit screen; ground in full sun reflects rather less, and weather greys it.
 const F=(h,p)=>{
   const c=hex(h),l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
@@ -91,7 +91,8 @@ export const FINISHES={
   'infield-tan':F('#c3ad88','soil'),'infield-pale':F('#e0d2b6','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
   woodchips:F('#a38163','chips'),'woodchips-aged':F('#a48e7d','chips'),'woodchips-pale':F('#bca99b','chips'),
   'woodchips-blond':F('#cdb49c','chips'),'woodchips-bleached':F('#dcc6ad','chips'),
-  playsand:F('#d6ba90','sand'),'playsand-ochre':F('#b79a69','sand'),peagravel:F('#bcb3a6','gravel'),
+  playsand:F('#d6ba90','sand'),'playsand-ochre':F('#b79a69','sand'),peagravel:F('#bcb3a6','pea'),
+  'peagravel-light':F('#cdbba5','pea'),'peagravel-brown':F('#9d8975','pea'),
   'rubber-sand':F('#e0cfb6','rubber'),'rubber-black':F('#34363a','rubber'),'rubber-blue':F('#527da0','rubber'),'rubber-green':F('#4c7a50','rubber'),
   'rubber-red':F('#8e4338','rubber'),'splash-blue':F('#4f86b0','rubber'),'splash-sand':F('#cdb68a','rubber'),'rubber-tan':F('#a88f6c','rubber'),'rubber-teal':F('#518c91','rubber'),
   'venue-rough':F('#3a7a2e','turf'),'venue-fair':F('#5c9f37','fairway'),'turf-green':F('#3d6a34','turf'),'turf-dark':F('#2f5530','turf'),'turf-light':F('#5b8a3f','turf'),

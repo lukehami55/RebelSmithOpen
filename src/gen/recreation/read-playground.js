@@ -130,6 +130,13 @@ export function readPlayground(tile,p) {
   const finish=bed?rubberPanels(count,total,toneOf) ?? looseFinish(look,fam,bed,tile.region):
     finishOf(mainName,ground,tile.region);
   base.finish=surfaceFinish(p.surface,finish,bed);
+  // Exposed granules alone can give the same bright median for an
+  // open, pale bed and a warm, partly overgrown one. Keep the material
+  // fixed and use the share of pale stone to distinguish the finishes.
+  if (base.finish==='peagravel' && bed) {
+    if (count.pale>total*.25 && bed.l>160) base.finish='peagravel-light';
+    else if (count.plant>total*.2 && !(count.pale>total*.1) && bed.rgb[0]-bed.rgb[2]>18) base.finish='peagravel-brown';
+  }
   // Selecting only the pale/loose cells can exclude most of a darker
   // weathered bed. Include neutral greys for shade, never for material.
   if ((base.finish==='woodchips-pale' || base.finish==='woodchips' && !bed) && count.grey>total*.25) {

@@ -244,6 +244,11 @@ export function surfaceMaterial() {
           vec2 radial=vec2(g.x*dy.y-g.y*dx.y,g.y*dx.x-g.x*dy.x)*sign(det)/max(abs(det),1e-10);
           gBump=vec3(radial.x,0.,radial.y)*(.7*fade*(base-top)/max(r,.001));
           gRough=.73-.22*top*fade;
+        } else if (code==19.) {                           // playground pea gravel
+          float stone=rFine(w*33.,px*33.)-.5,cluster=rFine(w*8.,px*8.)-.5;
+          c*=.98+.16*(broad-.5)+.7*stone+.32*cluster;
+          c*=1.+vec3(.13,.02,-.17)*cluster;
+          gBump=vec3(stone,0.,cluster)*.28;gRough=1.;
         } else if (code<.5) {                             // acrylic court
           c*=.92+.14*broad;c*=.95+.1*rFine(w*46.,px*46.);
           c*=1.-.1*smoothstep(.62,.8,mid)*broad;

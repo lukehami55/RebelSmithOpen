@@ -121,6 +121,18 @@ test('the same pale RGB can be smooth sand, mottled gravel or fibre with an infr
   assert.equal(survey(.09,false),'woodchips-pale');
 });
 
+test('pea gravel keeps a mineral texture across pale and partly overgrown warm beds',()=>{
+  const bed=(edge,pale)=>read({...pad(),surface:'pea_gravel'},x=>
+    x<edge?[45,95,41]:x<pale?[194,192,190]:[184,177,159],[],{},x=>x<edge?.42:.02).finish;
+  assert.equal(bed(-20,-6),'peagravel-light');
+  assert.equal(bed(-9,-9),'peagravel-brown');
+  assert.equal(bed(-19,-19),'peagravel');
+  const light=FINISHES['peagravel-light'],brown=FINISHES['peagravel-brown'];
+  assert.equal(light.code,FINISHES.peagravel.code);
+  assert.equal(brown.code,light.code);
+  assert.ok(light.rgb.every((v,i)=>v>brown.rgb[i]));
+});
+
 test('aridity is a prior and a material tag still wins over a bright mineral signal',()=>{
   const dry=(tag,v)=>read({...pad(),surface:tag},()=>[154,135,98],[],{arid:true},()=>v).finish;
   assert.equal(dry('',.07),'playsand-ochre');
