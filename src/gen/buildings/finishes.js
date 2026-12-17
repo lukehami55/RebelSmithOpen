@@ -60,6 +60,18 @@ export function towerUse(p) {
   return 'office';
 }
 
+// Coarse era estimates treat any large floor plate as new. For an
+// undated office, distinguish a street-wall block with no forecourt or
+// a corner among small lots from an isolated, car-oriented office.
+function masonryBlock(p,height) {
+  const {b,f}=p;
+  if (b.facadeMaterial || f.year || p.built?.year || height>50 || f.area>2200) return false;
+  if (f.downtown && p.apron?.length && !f.lot?.parking && !f.lot?.aisles) return true;
+  const near=f.near;
+  return height<=24 && near?.count>=4 && near.medianArea>0 && near.medianArea<200 &&
+    p.corner?.length>0 && f.lot?.parking<.3 && (f.lot.apron ?? 0)<5;
+}
+
 // Styles 0, 2, 3 and 4 use the existing punched, ribbon, curtain and
 // recessed glazing grids. Concrete fins are solid geometry on style 4.
 export function officeForm(p,height) {
@@ -67,7 +79,7 @@ export function officeForm(p,height) {
   const year=f.year || (!p.built?.replaced && p.built?.year);
   const broad=f.area>=750 && f.wid>=19;
   if (/glass/.test(mat)) return 'curtain';
-  if (/brick|stone|marble/.test(mat) || (year?year<1946:p.era==='old')) return 'punched';
+  if (/brick|stone|marble/.test(mat) || masonryBlock(p,height) || (year?year<1946:p.era==='old')) return 'punched';
   if (height>=15 && broad && (year?year>=1955 && year<=1982:p.era==='mid') &&
       (!mat || /concrete/.test(mat))) return 'brutalist';
   if (height<=21 && !f.downtown && (f.lot?.parking>.06 || f.lot?.aisles || f.lot?.apron>=10)) return 'suburban';
@@ -88,7 +100,7 @@ export function towerFinish(p) {
   const form=ward?'medical':use==='office' && !residential?officeForm(p,height):null;
   if (form==='brutalist') {style=4;clad=3;}
   if (form==='suburban') {style=2;clad??=height<12?1:2;}
-  if (form==='punched') {style=0;clad??=p.era==='old'?1:3;}
+  if (form==='punched') {style=0;clad??=p.era==='old' || masonryBlock(p,height)?1:3;}
   if (form==='curtain') style=3;
   style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);

@@ -91,6 +91,22 @@ test('construction year and material outrank regional hints for office grids',()
   p.b.facadeMaterial='glass';assert.equal(towerFinish(p).style,3);
 });
 
+test('compact street walls and small-lot corners favour punched openings unless dated or clad',()=>{
+  const p={kind:'office',era:'new',b:{id:'wall'},f:{...base(),year:0,downtown:true,area:1500,wid:26,lot:{}},
+    apron:[{}],massing:{height:42}};
+  assert.equal(towerFinish(p).style,0);
+  assert.equal(towerFinish(p).clad,1);
+  p.f.year=2010;
+  assert.equal(towerFinish(p).style,3);
+  Object.assign(p.f,{year:0,downtown:false,near:{count:8,medianArea:160},lot:{aisles:1,parking:.2}});
+  p.corner=[1];p.massing.height=15;
+  assert.equal(towerFinish(p).style,0);
+  p.b.facadeMaterial='glass';
+  assert.equal(towerFinish(p).style,3);
+  p.b.facadeMaterial='';p.f.lot.parking=.6;
+  assert.equal(towerFinish(p).style,2);
+});
+
 test('an older core tank reserves a clear roof square and has the same near and far silhouette',()=>{
   const p={kind:'midrise',b:{},f:{...base(),year:1925,downtown:true,area:600},massing:{storeys:8},
     reg:{ring:rectPoly([-15,-10,15,10]),frame:frame(0,0,0),box:[-15,-10,15,10]}};
