@@ -9,7 +9,7 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
   if (!isRoad && !surfaceAt) return;
   const {cols,rows,bounds:[w,n],data}=grid;
   const pavement=new Uint8Array(data.length),green=new Uint8Array(data.length);
-  const edges=new Uint8Array(data.length);
+  const edges=new Uint8Array(data.length),parcel=new Uint8Array(data.length);
   let any=false;
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k;
@@ -20,15 +20,18 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
       continue;
     }
     if (woods.data[i] || fields.data[i] || beach.data[i] || marsh.data[i]) continue;
-    // Crown shade can make irrigated ground inherit forest. Count
-    // sunlit infrared support across the walk, never repaint the wood.
+    // A shaded parcel can still have strong infrared support. Use it
+    // only across a sidewalk, never to repaint the shaded parcel.
     edges[i]=data[i]===classes.forest?4:3;
     const v=veg[i]*span[i]+paved[i];
+    if (v>.22 && veg[i]>.6 && lum[i]<.6*bright[i]) parcel[i]=1;
     if (!(v>.15 && veg[i]>.5 && fresh[i]>.01 && lum[i]>.36*bright[i])) continue;
     green[i]=v>.22 && fresh[i]>.035 && lum[i]>.5*bright[i]?2:1;
+    if (green[i]===2) parcel[i]=1;
     any=true;
   }
-  if (!any) return;
+  const bracketed=edges.includes(1) && edges.includes(2);
+  if (!any && !(bracketed && parcel.includes(1))) return;
   const distance=distanceTo({...grid,data:pavement},1).data;
   const finish=new Uint8Array(data.length);
   for (let r=2;r<rows-2;r++) for (let k=2;k<cols-2;k++) {
@@ -46,10 +49,8 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
   // A mapped road can be several metres off its photo. Recover only
   // strips bracketed by a road and a walk, with sustained healthy lawn
   // on the parcel side of the walk. A vacant lot has no such support.
-  if (edges.includes(1) && edges.includes(2)) {
-    const core=new Uint8Array(data.length);
-    for (let i=0;i<core.length;i++) if (green[i]===2) core[i]=1;
-    const lawn=boxSum(core,cols,rows,3);
+  if (bracketed) {
+    const lawn=boxSum(parcel,cols,rows,3);
     const steps=[1,-1,cols,-cols];
     for (let r=18;r<rows-18;r++) for (let k=18;k<cols-18;k++) {
       const i=r*cols+k;

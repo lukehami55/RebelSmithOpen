@@ -61,3 +61,22 @@ test('an offset verge borrows lawn evidence only across a walk from a healthy pa
   q.veg.fill(.1);
   assert.ok(!at());
 });
+
+test('a shaded lawn across the walk can support a strip but cannot extend into the parcel',()=>{
+  const cols=64,rows=64,n=cols*rows,blank=()=>new Uint8Array(n),values=x=>new Float32Array(n).fill(x);
+  const grid={cols,rows,bounds:[0,0,64,64],data:blank().fill(6),step:1};
+  const q={woods:{data:blank()},fields:{data:blank()},marsh:{data:blank()},beach:{data:blank()},
+    veg:values(0),span:values(.4),paved:values(0),fresh:values(0),lum:values(40),bright:values(120),
+    surfaceAt:x=>x<21?'road':'sidewalk'};
+  for (let i=0;i<n;i++) {
+    const x=i%cols;
+    if (x<21 || x===27) grid.data[i]=0;
+    if (x>27 && x<37) q.veg[i]=.8;
+  }
+  const at=()=>plantedVerges(grid,{forest:4},q);
+  const v=at();
+  assert.ok(v[32*cols+23]>150);
+  assert.equal(v[32*cols+29],0);
+  q.veg.fill(.3,20*cols);
+  assert.ok(!at()?.[32*cols+23]);
+});
