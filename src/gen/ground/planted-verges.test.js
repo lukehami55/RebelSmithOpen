@@ -44,7 +44,7 @@ test('shadows, straw, missing infrared, and a single green band are insufficient
   }
 });
 
-test('an offset verge borrows lawn evidence only across a walk from a healthy parcel',()=>{
+test('a green yard cannot turn a dry or unobserved strip across a walk into lawn',()=>{
   const cols=64,rows=64,n=cols*rows,blank=()=>new Uint8Array(n),values=x=>new Float32Array(n).fill(x);
   const grid={cols,rows,bounds:[0,0,64,64],data:blank().fill(6),step:1};
   const q={woods:{data:blank()},fields:{data:blank()},marsh:{data:blank()},beach:{data:blank()},
@@ -56,6 +56,11 @@ test('an offset verge borrows lawn evidence only across a walk from a healthy pa
     if (x>27 && x<37) q.veg[i]=1;
   }
   const at=()=>plantedVerges(grid,{forest:4},q)?.[32*cols+23];
+  for (const v of [0,.2,NaN]) {
+    q.veg[32*cols+23]=v;
+    assert.ok(!at());
+  }
+  q.veg[32*cols+23]=.6;
   assert.ok(at()>150);
   assert.equal(plantedVerges(grid,{forest:4},{...q,surfaceAt:()=> 'road'})[32*cols+23],0);
   q.veg.fill(.1);
@@ -71,12 +76,33 @@ test('a shaded lawn across the walk can support a strip but cannot extend into t
   for (let i=0;i<n;i++) {
     const x=i%cols;
     if (x<21 || x===27) grid.data[i]=0;
-    if (x>27 && x<37) q.veg[i]=.8;
+    if (x>27 && x<37 || x===23) q.veg[i]=.8;
   }
   const at=()=>plantedVerges(grid,{forest:4},q);
   const v=at();
   assert.ok(v[32*cols+23]>150);
   assert.equal(v[32*cols+29],0);
+  assert.equal(v[32*cols+22],0);
   q.veg.fill(.3,20*cols);
   assert.ok(!at()?.[32*cols+23]);
+});
+
+test('a displaced photo kerb needs a continuous road signature and a planted strip of the same width',()=>{
+  const cols=64,rows=64,n=cols*rows,blank=()=>new Uint8Array(n),values=x=>new Float32Array(n).fill(x);
+  const grid={cols,rows,bounds:[0,0,64,64],data:blank().fill(6),step:1};
+  const q={woods:{data:blank()},fields:{data:blank()},marsh:{data:blank()},beach:{data:blank()},
+    veg:values(0),span:values(.4),paved:values(-.06),fresh:values(0),lum:values(160),bright:values(130),
+    surfaceAt:x=>x<21?'road':'sidewalk'};
+  for (let i=0;i<n;i++) {
+    const x=i%cols;
+    if (x<21 || x===27 || x===28) grid.data[i]=0;
+    if (x>=29) {q.veg[i]=1;q.fresh[i]=.1;}
+  }
+  const i=32*cols+23,at=()=>plantedVerges(grid,{forest:4},q)[i];
+  assert.equal(at(),173);
+  q.veg[i+1]=.22;
+  assert.equal(at(),0);
+  q.veg[i+1]=0;
+  q.veg[i+6]=q.veg[i+7]=0;
+  assert.equal(at(),0);
 });

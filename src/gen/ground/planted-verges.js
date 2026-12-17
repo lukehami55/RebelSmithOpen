@@ -46,9 +46,27 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
     }
     if (count>=10 && core>=5) finish[i]=Math.min(244,174+core*6);
   }
-  // A mapped road can be several metres off its photo. Recover only
-  // strips bracketed by a road and a walk, with sustained healthy lawn
-  // on the parcel side of the walk. A vacant lot has no such support.
+  // The lawn behind a sidewalk cannot by itself identify a planted
+  // verge. Require infrared in the strip, above both bare earth and
+  // half the local pavement-to-turf contrast.
+  const ndvi=i=>veg[i]*span[i]+paved[i];
+  function offsetStrip(road,step,width) {
+    // If continuous bright pavement occupies the entire mapped strip,
+    // register the same width at the photo kerb. Never search a yard for
+    // green beyond a dry strip or jump over an intervening driveway.
+    if (width<4 || width>8 || !(ndvi(road)<-.025)) return false;
+    for (let j=1;j<=width;j++) {
+      const q=road+j*step;
+      if (!(ndvi(q)<-.02 && Math.abs(ndvi(q)-ndvi(road))<.055 && lum[q]>bright[q])) return false;
+    }
+    let leaves=0;
+    for (let j=width+1;j<=2*width;j++) {
+      const q=road+j*step;
+      if (!edges[q] || edges[q]===2) return false;
+      if (ndvi(q)>.22 && veg[q]>.6 && fresh[q]>.035) leaves++;
+    }
+    return leaves>=3;
+  }
   if (bracketed) {
     const lawn=boxSum(parcel,cols,rows,3);
     const steps=[1,-1,cols,-cols];
@@ -61,6 +79,7 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
         if (a>11 || edges[i-a*step]!==2) continue;
         while (a+b<=12 && edges[i+b*step]===3) b++;
         if (a+b>12 || edges[i+b*step]!==1) continue;
+        if (!(ndvi(i)>.15 && veg[i]>.5) && !offsetStrip(i-a*step,step,a+b-1)) continue;
         while (b<15 && edges[i+b*step]===1) b++;
         if (edges[i+b*step]>=3 && lawn[i+(b+3)*step]>=16) {finish[i]=173;break;}
       }
