@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {districtStyle} from './style.js';
+
 import assert from 'node:assert/strict';
 import {Sink} from './mesh.js';
 import {ringEdges} from './flat.js';
@@ -133,4 +135,15 @@ test('a large boathouse and measured shed use the dry service side, leaving the 
   };
   assert.ok(build('hard').instances.some(m=>m.kind==='bldgDockGear'));
   assert.ok(!build('water').meshes.some(m=>m.material==='bldgOpening'));
+});
+
+test('dry basins retain pitched houses outside the plateau adobe belt',()=>{
+  const district=(epa,biome='highdesert')=>districtStyle(0,0,{biome,epa},'new');
+  for (const code of [10,12,13,18,20,24,80]) {
+    assert.equal(district(code).flat,0);
+    assert.equal(district(code).adobe,false);
+  }
+  assert.equal(district(22).adobe,true);
+  assert.equal(district(22).flat,.5);
+  assert.equal(district(81,'desert').flat,.1);
 });

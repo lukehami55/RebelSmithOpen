@@ -79,11 +79,14 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   // Builders of one neighbourhood shared a few colours: the common ones more often than the rest, in the fashion of their years.
   const common=[],weights=sidingWeights(random()*1.2-.6).map((v,i)=>[i,v*(built?fashion[1][i]/6:1)]);
   while (common.length<7) {const i=weighted(random,weights.filter(q=>!common.includes(q[0])));common.push(i);}
+  // The Arizona/New Mexico Plateau is the high-desert adobe belt.
+  // Basin and Range and the Snake River Plain share its aridity only.
+  const pueblo=region.epa===22 && region.biome==='highdesert';
   const d={group:g,era,year:built?.year ?? null,
     roofs:several(random,4,ROOFS.shingle.slice(0,15)),tiles:several(random,3,ROOFS.tile),
-    adobe:region.biome==='highdesert',siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:region.biome==='highdesert'?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
+    adobe:pueblo,siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:pueblo?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
     tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
-    flat:g==='desert'?(region.biome==='highdesert'?.5:.1):0,
+    flat:pueblo?.5:region.biome==='desert'?.1:0,
     hip:{florida:.8,desert:.55,california:.45,texas:.65,south:.35,northeast:.14,northwest:.2,midwest:.22}[g],
     pitch:{florida:.4,desert:.36,california:.36,texas:.62,south:.55,northeast:era==='old'?.8:.62,northwest:.48,midwest:era==='old'?.75:era==='mid'?.42:.58}[g],
     over:{florida:.55,desert:.5,california:.6,texas:.42,south:.4,northeast:.3,northwest:.5,midwest:era==='mid'?.6:.4}[g]};
