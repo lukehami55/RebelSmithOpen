@@ -130,6 +130,12 @@ export function readPlayground(tile,p) {
   const finish=bed?rubberPanels(count,total,toneOf) ?? looseFinish(look,fam,bed,tile.region):
     finishOf(mainName,ground,tile.region);
   base.finish=surfaceFinish(p.surface,finish,bed);
+  // Selecting only the pale/loose cells can exclude most of a darker
+  // weathered bed. Include neutral greys for shade, never for material.
+  if ((base.finish==='woodchips-pale' || base.finish==='woodchips' && !bed) && count.grey>total*.25) {
+    const surface=look.tone((u,v,o)=>inside[o] && (looseCell(fam[o]) || fam[o]==='grey'));
+    if (surface.l<140 && surface.rgb[0]>surface.rgb[2]+5) base.finish='woodchips-aged';
+  }
   base.seen=true;
   // Pick a rectangular inset or a straight walk from the component's
   // principal axes. A canopy is not a hole in the mapped surface.

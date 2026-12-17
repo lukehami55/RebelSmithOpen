@@ -18,6 +18,14 @@ const pad=(w=40,h=24)=>({id:1,outer:frame.rect(-w/2,-h/2,w/2,h/2),holes:[]});
 const read=(p,colour,paths=[],region={},ndvi=()=>0)=>readPlayground({region,vectors:{landmarks:[],paths},
   imagery:colour?{ndvi,color(x,z,out) {const c=colour(x,z);for (let i=0;i<3;i++) out[i]=c[i];return out;}}:null},p);
 
+test('neutral grey fibres can darken a mapped chip bed without changing its material',()=>{
+  const surface={...pad(),surface:'wood_chips'};
+  const finish=read(surface,x=>x<4?[128,122,119]:[184,173,165]).finish;
+  assert.equal(finish,'woodchips-aged');
+  assert.equal(FINISHES[finish].code,FINISHES.woodchips.code);
+  assert.equal(read(surface,()=>[184,173,165]).finish,'woodchips-pale');
+});
+
 test('a cool dry upland keeps the same equipment layout as a cool mountain pad',()=>{
   const site=read(pad(),null,[],{biome:'mountain',arid:false,warm:false});
   const upland={...site,region:{biome:'highdesert',arid:true,warm:false}};
