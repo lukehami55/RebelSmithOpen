@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {plantedVerges} from './planted-verges.js';
 import {readCover,weightMaps} from './cover.js';
 
 // A green strip beside a road and another well back from it, both on dry soil.
@@ -41,4 +42,22 @@ test('shadows, straw, missing infrared, and a single green band are insufficient
     const {verge}=sample(-32,options);
     assert.ok(!verge || !verge.some(Boolean));
   }
+});
+
+test('an offset verge borrows lawn evidence only across a walk from a healthy parcel',()=>{
+  const cols=64,rows=64,n=cols*rows,blank=()=>new Uint8Array(n),values=x=>new Float32Array(n).fill(x);
+  const grid={cols,rows,bounds:[0,0,64,64],data:blank().fill(6),step:1};
+  const q={woods:{data:blank()},fields:{data:blank()},marsh:{data:blank()},beach:{data:blank()},
+    veg:values(0),span:values(.4),paved:values(0),fresh:values(.1),lum:values(120),bright:values(120),
+    surfaceAt:x=>x<21?'road':'sidewalk'};
+  for (let i=0;i<n;i++) {
+    const x=i%cols;
+    if (x<21 || x===27) grid.data[i]=0;
+    if (x>27 && x<37) q.veg[i]=1;
+  }
+  const at=()=>plantedVerges(grid,{forest:4},q)?.[32*cols+23];
+  assert.ok(at()>150);
+  assert.equal(plantedVerges(grid,{forest:4},{...q,surfaceAt:()=> 'road'})[32*cols+23],0);
+  q.veg.fill(.1);
+  assert.ok(!at());
 });

@@ -1,3 +1,4 @@
+import {boxSum} from './hard-read.js';
 import {distanceTo} from './raster.js';
 
 // Irrigated strips can be the only green on a dry block. The crown reader
@@ -8,15 +9,20 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
   if (!isRoad && !surfaceAt) return;
   const {cols,rows,bounds:[w,n],data}=grid;
   const pavement=new Uint8Array(data.length),green=new Uint8Array(data.length);
+  const edges=new Uint8Array(data.length);
   let any=false;
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k;
     if (!data[i]) {
       const x=w+k+.5,z=n+r+.5,kind=surfaceAt?.(x,z);
       if (kind==='sidewalk' || kind==='road' || kind==='parking' || kind==='driveway' || !kind && isRoad?.(x,z)) pavement[i]=1;
+      edges[i]=kind==='sidewalk'?1:kind==='road'?2:0;
       continue;
     }
-    if (woods.data[i] || fields.data[i] || beach.data[i] || marsh.data[i] || data[i]===classes.forest) continue;
+    if (woods.data[i] || fields.data[i] || beach.data[i] || marsh.data[i]) continue;
+    // Crown shade can make irrigated ground inherit forest. Count
+    // sunlit infrared support across the walk, never repaint the wood.
+    edges[i]=data[i]===classes.forest?4:3;
     const v=veg[i]*span[i]+paved[i];
     if (!(v>.15 && veg[i]>.5 && fresh[i]>.01 && lum[i]>.36*bright[i])) continue;
     green[i]=v>.22 && fresh[i]>.035 && lum[i]>.5*bright[i]?2:1;
@@ -27,7 +33,7 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
   const finish=new Uint8Array(data.length);
   for (let r=2;r<rows-2;r++) for (let k=2;k<cols-2;k++) {
     const i=r*cols+k;
-    if (!green[i] || distance[i]>7) continue;
+    if (edges[i]!==3 || !green[i] || distance[i]>7) continue;
     let count=0,core=0;
     for (let j=-2;j<=2;j++) for (let h=-2;h<=2;h++) {
       const q=i+j*cols+h;
@@ -36,6 +42,28 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
       if (green[q]===2 && Math.abs(lum[i]-lum[q])<.16*bright[i]) core++;
     }
     if (count>=10 && core>=5) finish[i]=Math.min(244,174+core*6);
+  }
+  // A mapped road can be several metres off its photo. Recover only
+  // strips bracketed by a road and a walk, with sustained healthy lawn
+  // on the parcel side of the walk. A vacant lot has no such support.
+  if (edges.includes(1) && edges.includes(2)) {
+    const core=new Uint8Array(data.length);
+    for (let i=0;i<core.length;i++) if (green[i]===2) core[i]=1;
+    const lawn=boxSum(core,cols,rows,3);
+    const steps=[1,-1,cols,-cols];
+    for (let r=18;r<rows-18;r++) for (let k=18;k<cols-18;k++) {
+      const i=r*cols+k;
+      if (edges[i]!==3 || finish[i] || distance[i]>6) continue;
+      for (const step of steps) {
+        let a=1,b=1;
+        while (a<=11 && edges[i-a*step]===3) a++;
+        if (a>11 || edges[i-a*step]!==2) continue;
+        while (a+b<=12 && edges[i+b*step]===3) b++;
+        if (a+b>12 || edges[i+b*step]!==1) continue;
+        while (b<15 && edges[i+b*step]===1) b++;
+        if (edges[i+b*step]>=3 && lawn[i+(b+3)*step]>=16) {finish[i]=173;break;}
+      }
+    }
   }
   return finish;
 }
