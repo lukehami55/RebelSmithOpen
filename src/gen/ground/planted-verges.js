@@ -31,7 +31,7 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
     any=true;
   }
   const bracketed=edges.includes(1) && edges.includes(2);
-  if (!any && !(bracketed && parcel.includes(1))) return;
+  if (!any && !bracketed) return;
   const distance=distanceTo({...grid,data:pavement},1).data;
   const finish=new Uint8Array(data.length);
   for (let r=2;r<rows-2;r++) for (let k=2;k<cols-2;k++) {
@@ -67,6 +67,20 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
     }
     return leaves>=3;
   }
+  // A one- or two-metre lawn has too little area for the square core
+  // test. Follow that same strip instead. In deep shade, bridge only
+  // visibly green cells to a run with reliable infrared, stopping at cuts.
+  function narrow(i,step,a,b) {
+    if (a+b>3 || !(fresh[i]>.07 && (ndvi(i)>.15 || lum[i]<.7*bright[i]))) return false;
+    const along=Math.abs(step)===1?cols:1;
+    let hits=0;
+    for (const dir of [along,-along]) for (let j=1;j<=7;j++) {
+      const q=i+j*dir;
+      if (edges[q]!==3 || edges[q-a*step]!==2 || edges[q+b*step]!==1 || !(fresh[q]>.07)) break;
+      if (ndvi(q)>.18 && veg[q]>.5 && ++hits>=4) return true;
+    }
+    return false;
+  }
   if (bracketed) {
     const lawn=boxSum(parcel,cols,rows,3);
     const steps=[1,-1,cols,-cols];
@@ -79,6 +93,7 @@ export function plantedVerges(grid,classes,{isRoad,surfaceAt,woods,fields,beach,
         if (a>11 || edges[i-a*step]!==2) continue;
         while (a+b<=12 && edges[i+b*step]===3) b++;
         if (a+b>12 || edges[i+b*step]!==1) continue;
+        if (narrow(i,step,a,b)) {finish[i]=204;break;}
         if (!(ndvi(i)>.15 && veg[i]>.5) && !offsetStrip(i-a*step,step,a+b-1)) continue;
         while (b<15 && edges[i+b*step]===1) b++;
         if (edges[i+b*step]>=3 && lawn[i+(b+3)*step]>=16) {finish[i]=173;break;}

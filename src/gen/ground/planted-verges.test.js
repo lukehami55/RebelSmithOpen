@@ -106,3 +106,27 @@ test('a displaced photo kerb needs a continuous road signature and a planted str
   q.veg[i+6]=q.veg[i+7]=0;
   assert.equal(at(),0);
 });
+
+test('a narrow shaded strip uses its own length for evidence and stops at a driveway',()=>{
+  const cols=64,rows=64,n=cols*rows,blank=()=>new Uint8Array(n),values=x=>new Float32Array(n).fill(x);
+  const grid={cols,rows,bounds:[0,0,64,64],data:blank(),step:1};
+  const q={woods:{data:blank()},fields:{data:blank()},marsh:{data:blank()},beach:{data:blank()},
+    veg:values(-.2),span:values(.4),paved:values(0),fresh:values(.16),lum:values(52),bright:values(120),
+    surfaceAt:x=>x<24?'road':x>25?'sidewalk':'driveway'};
+  const at=j=>j*cols+24;
+  for (let j=18;j<46;j++) {
+    grid.data[at(j)]=6;
+    if (j>=26 && j<35) q.veg[at(j)]=.7;
+  }
+  const run=()=>plantedVerges(grid,{forest:4},q);
+  const v=run();
+  assert.equal(v[at(29)],204);
+  assert.equal(v[at(24)],204);
+  assert.equal(v[at(19)],0);
+  grid.data[at(25)]=0;
+  q.fresh[at(36)]=0;
+  assert.equal(run()[at(24)],0);
+  assert.equal(run()[at(36)],0);
+  q.veg.fill(0);
+  assert.equal(run()[at(29)],0);
+});
