@@ -65,7 +65,9 @@ export function towerUse(p) {
 // a corner among small lots from an isolated, car-oriented office.
 function masonryBlock(p,height) {
   const {b,f}=p;
-  if (b.facadeMaterial || f.year || p.built?.year || height>50 || f.area>2200) return false;
+  // f.year is a date on this building. built.year can be the median
+  // age of nearby housing, or a guessed replacement date for a large lot.
+  if (b.facadeMaterial || f.year || height>50 || f.area>2200) return false;
   if (f.downtown && p.apron?.length && !f.lot?.parking && !f.lot?.aisles) return true;
   const near=f.near;
   return height<=24 && near?.count>=4 && near.medianArea>0 && near.medianArea<200 &&

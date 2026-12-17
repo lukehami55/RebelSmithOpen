@@ -96,6 +96,10 @@ test('compact street walls and small-lot corners favour punched openings unless 
     apron:[{}],massing:{height:42}};
   assert.equal(towerFinish(p).style,0);
   assert.equal(towerFinish(p).clad,1);
+  p.built={year:1990,replaced:false};
+  assert.equal(towerFinish(p).style,0);
+  p.built={year:2004,replaced:true};
+  assert.equal(towerFinish(p).style,0);
   p.f.year=2010;
   assert.equal(towerFinish(p).style,3);
   Object.assign(p.f,{year:0,downtown:false,near:{count:8,medianArea:160},lot:{aisles:1,parking:.2}});
