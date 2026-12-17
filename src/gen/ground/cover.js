@@ -338,15 +338,18 @@ function box(src,cols,rows,r) {
   return out;
 }
 
-// Where no imagery answered, maps still say something.
+// Reserved lie byte for the mown floor under instanced woody rows.
+// Keep its turf colour but omit a second stand of procedural grass.
+export const MOWN_ROW=252;
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
-export function fieldFinish({crop,dormant,yaw=0,depth=.6},region={}) {
+export function fieldFinish({crop,block,dormant,yaw=0,depth=.6},region={}) {
   if (crop==='pasture') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
-  // The canopy is instanced separately. Dry climates and dormant blocks
-  // expose the soil, while wetter alleys keep a straw-coloured sward.
+  // The canopy is instanced separately. Use climate and dormancy only
+  // if the photo could not resolve the exposed alley between rows.
   if (crop==='vineyard' || crop==='orchard') {
-    const bare=dormant || region.arid || region.biome==='california';
-    return {cls:bare?CLASS.soil:CLASS.dry,depth:bare?140:40,lie:255};
+    if (block?.alley==='grass') return {cls:CLASS.lawn,depth:135,lie:MOWN_ROW};
+    const bare=block?.alley?block.alley==='soil':dormant || region.arid || region.biome==='california';
+    return {cls:bare?CLASS.soil:CLASS.dry,depth:bare?140:40,lie:MOWN_ROW};
   }
   const cls=crop==='bare'?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:CLASS.crop;
   return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};

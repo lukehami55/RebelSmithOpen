@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Model} from '../recreation/model.js';
+import {assembleRural} from './assemble.js';
+import {orchardTracks} from './headlands.js';
+import {rowSpectrum} from './row-spectrum.js';
+import {fieldFinish,CLASS} from '../ground/cover.js';
 import {fieldModels} from './models-field.js';
 import {readFields,groundOf} from './read-field.js';
 import {area,boxRing,inside} from './layout.js';
@@ -103,7 +107,7 @@ test('CDL woody blocks use rotated image rows, clear headlands and agree across 
 });
 
 test('single bays and four-row trellises keep the same triangle budget per row',()=>{
-  for (const [name,limit] of [['vine',78],['vineDouble',114]]) {
+  for (const [name,limit] of [['vine',36],['vineDouble',66]]) {
     for (const rows of [1,4]) {
       const model=new Model();
       fieldModels[name+(rows===1?'':'Block')](model);
@@ -123,4 +127,62 @@ test('orchard and trellis pieces leave parcel holes, roadways and cross alleys o
     assert.ok(rows.every(p=>Math.abs(p.x+60)>=3 && Math.abs(p.z-90)>=2.49 && (p.x<16 || p.x>42 || p.z<30 || p.z>70)));
     assert.ok(rows.some(p=>code===69?p.trellisRows===4:p.kind==='veg:ornamental'));
   }
+});
+
+test('perennial spectra recover narrow and broad spacings and read the exposed alley',()=>{
+  const centres=[[-32,-22],[0,0],[32,22]];
+  for (const [spacing,angle,wet] of [[2.4,.3,true],[5.5,Math.PI/2,false]]) {
+    const alley=(x,z)=>Math.cos((x*Math.cos(angle)-z*Math.sin(angle))*Math.PI*2/spacing)>.35;
+    const photo={color:(x,z)=>alley(x,z)?[145,146,100]:[51,90,39],ndvi:(x,z)=>alley(x,z) && !wet?.04:.4};
+    const block=rowSpectrum(photo,centres,'vineyard');
+    assert.ok(Math.abs(block.across-spacing)<.25);
+    assert.ok(Math.abs(block.yaw-angle)<.04);
+    assert.ok(block.cover>=.5 && block.cover<=.7);
+    assert.equal(fieldFinish({crop:'vineyard',block},{arid:wet}).cls,wet?CLASS.lawn:CLASS.soil);
+  }
+  assert.equal(rowSpectrum({color:()=>[84,86,65]},centres,'orchard'),null);
+});
+
+test('mapped direction and spacing outrank periodic alley evidence',()=>{
+  const t=farm();
+  t.vectors.farmland=[{...area(boxRing([10,10,210,210])),id:12,kind:'vineyard',raw:{row_spacing:'3.2',direction:'140'}}];
+  const [o]=readFields(t).out;
+  assert.equal(o.across,3.2);
+  assert.equal(Math.round(o.yaw*180/Math.PI),40);
+});
+
+test('a vineyard wider than the shared imagery uses identical measured blocks on both sides of a seam',()=>{
+  const rows=box=>{
+    const t=farm(box);
+    t.vectors.farmland=[{...area(boxRing([-1500,-1200,1500,1200])),id:7,kind:'vineyard'}];
+    const list=readFields(t).out;
+    for (const o of list) {
+      assert.equal(o.block.alley,'grass');
+      assert.ok(Math.abs(o.across-2*Math.PI/1.7)<.15);
+    }
+    return list.flatMap(o=>planField(o,t).pieces.map(p=>[p.kind,p.x.toFixed(5),p.z.toFixed(5),p.sz.toFixed(5),p.variant].join(',')));
+  };
+  const halves=[...rows([-256,0,0,256]),...rows([0,0,256,256])];
+  assert.ok(halves.length>100);
+  assert.deepEqual(halves.sort(),rows(bounds).sort());
+});
+
+test('an orchard access lane needs a continuous pale strip with greener banks',()=>{
+  const plot={box:[0,0,32,32],shape:area(boxRing([-5,-5,40,40])),yaw:0};
+  const surface=(x,z)=>z>=10 && z<14;
+  const photo={color:(x,z)=>surface(x,z)?[151,135,103]:[51,92,41],ndvi:(x,z)=>surface(x,z)?.08:.4};
+  const tracks=orchardTracks(plot,photo);
+  assert.equal(tracks.length,1);
+  assert.deepEqual(tracks[0].box,[0,9.5,32,13.5]);
+  assert.equal(orchardTracks(plot,{...photo,ndvi:()=>.08}).length,0);
+  assert.equal(orchardTracks(plot,{...photo,ndvi:()=>.46}).length,0);
+});
+
+test('a roadway costs only its row of a trellis bundle',()=>{
+  const tile={bounds,height:()=>0,space:{standing:()=>false},surfaceAt:x=>x< -3?'road':'ground'};
+  const bay={x:0,z:70,sx:1,yaw:0,foot:[10.35,11.76],open:true};
+  const pieces=[{...bay,kind:'veg:vineyard',sz:1},{...bay,kind:'rural.vineBlock',trellisRows:4,sz:12}];
+  const {instances,colliders}=assembleRural(tile,[{id:11,kind:'vineyard',pieces,paint:[],fences:[],flats:[]}]);
+  assert.deepEqual(instances.map(p=>[p.kind,p.count]),[['veg:vineyardEnd',3],['rural.vine',3]]);
+  assert.equal(colliders.filter(p=>p.kind==='trellis').length,3);
 });

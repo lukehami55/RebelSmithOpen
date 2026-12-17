@@ -30,7 +30,7 @@ test('the fuller vine canopy stays within its row and the original card budget',
     assert.ok(Math.max(...x.map(Math.abs))<1.5);
   }
   assert.equal(near.index.length/3,64);
-  assert.equal(far.index.length/3,16);
+  assert.equal(far.index.length/3,8);
 });
 
 const field={outer:[[0,0],[96,0],[96,96],[0,96]],box:[0,0,96,96],holes:[]};

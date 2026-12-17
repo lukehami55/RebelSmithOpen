@@ -3,6 +3,7 @@
 // so neither survey cells nor tile edges become planting boundaries.
 import {cdlCrop} from '../../data/crop-tags.js';
 import {fromRing,polygonRegion,rectRegion,subtract,toPolygons,union} from '../ground/clip.js';
+import {rowSpectrum} from './row-spectrum.js';
 import {rowAxis,variety} from './row-block.js';
 import {area,touches} from './layout.js';
 
@@ -39,16 +40,26 @@ export function labelFields(tile,claimed) {
   if (!code && !photograph) return [];
   const [w,n,e,s]=bounds.map((q,i)=>(i<2?Math.floor(q/STEP)-3:Math.ceil(q/STEP)+3)*STEP);
   const cols=(e-w)/STEP,rows=(s-n)/STEP,cells=[],groups=new Map(),bearings=new Map();
+  const keep=[...claimed,...(v.woods ?? []),...(v.water ?? []),...(v.wetland ?? []),...(v.golf ?? []),
+    ...(v.parking ?? []),...(v.pitches ?? []),...(v.nearBuildings ?? [])].filter(p=>p.outer && touches(p.box,bounds,STEP));
+  const cut=polygonRegion(keep);
   // Estimate one axis per crop over the same 256 m neighbourhood for
   // every owner. A few faint or transverse stripes must not turn a lone
   // label through 90 degrees. The windows straddle the tile boundaries,
   // within the 512 m photo blocks and 2048 m survey blocks already held.
   function bearing(x,z,crop) {
-    if (!imagery) return 0;
+    if (!imagery) return {yaw:0};
     const left=Math.floor((x+128)/256)*256-128,top=Math.floor((z+128)/256)*256-128;
     const key=left+','+top+':'+crop;
     if (bearings.has(key)) return bearings.get(key);
     const woody=crop==='orchard' || crop==='vineyard',centres=[];
+    // A window wholly covered by mapped parcels cannot contribute
+    // fallback geometry. Avoid surveying the same rows twice.
+    if (woody && cut.length && !subtract(rectRegion([left,top,left+256,top+256]),cut).length) {
+      const empty={yaw:0};
+      bearings.set(key,empty);
+      return empty;
+    }
     let vote=0;
     for (let b=top+16;b<top+256;b+=32) for (let a=left+16;a<left+256;a+=32) {
       if (crop!=='farmland' && planted(code(a,b))!==crop) continue;
@@ -56,9 +67,10 @@ export function labelFields(tile,claimed) {
       const p=patch(imagery,a,b,crop==='farmland');
       if (crop!=='farmland' || p.green) vote+=p.axis;
     }
-    const yaw=woody?rowAxis(imagery,centres,0):vote<-.8?Math.PI/2:0;
-    bearings.set(key,yaw);
-    return yaw;
+    const survey=woody?rowSpectrum(imagery,centres,crop):null;
+    const result={survey,yaw:survey?.yaw ?? (woody?rowAxis(imagery,centres,0):vote<-.8?Math.PI/2:0)};
+    bearings.set(key,result);
+    return result;
   }
   for (let z=n+8;z<s;z+=STEP) for (let x=w+8;x<e;x+=STEP) {
     const label=code?.(x,z) ?? -1,crop=label<0 && photograph?'farmland':planted(label);
@@ -66,10 +78,13 @@ export function labelFields(tile,claimed) {
     const p=crop==='farmland'?patch(imagery,x,z):null;
     cells.push({crop,label,...p});
   }
-  for (let j=2;j<rows-2;j++) for (let i=2;i<cols-2;i++) {
+  // A four-row bundle can straddle the boundary by more than one
+  // cell after rotation and headland inset. Keep the full woody halo.
+  for (let j=1;j<rows-1;j++) for (let i=1;i<cols-1;i++) {
     const cell=cells[j*cols+i];
     if (!cell) continue;
     const {crop}=cell,radius=crop==='farmland'?2:1;
+    if (crop!=='orchard' && crop!=='vineyard' && (i<2 || j<2 || i>=cols-2 || j>=rows-2)) continue;
     let count=0,open=0,across=0,along=0;
     for (let b=-radius;b<=radius;b++) for (let a=-radius;a<=radius;a++) {
       const p=cells[(j+b)*cols+i+a];
@@ -95,22 +110,20 @@ export function labelFields(tile,claimed) {
       }
       cultivar=[...votes].sort((a,b)=>b[1]-a[1])[0][0];
     }
-    const x=w+i*STEP,z=n+j*STEP,yaw=bearing(x,z,crop),key=crop+':'+yaw+':'+cultivar;
-    if (!groups.has(key)) groups.set(key,{crop,yaw,variety:cultivar,runs:[]});
+    const x=w+i*STEP,z=n+j*STEP,{yaw,survey}=bearing(x,z,crop),key=[crop,yaw,cultivar,survey?.across,survey?.alley,survey?.cover].join(':');
+    if (!groups.has(key)) groups.set(key,{crop,yaw,survey,variety:cultivar,runs:[]});
     const runs=groups.get(key).runs,last=runs.at(-1);
     if (last && last[1]===z && last[2]===x) last[2]+=STEP;
     else runs.push([x,z,x+STEP,z+STEP]);
   }
   if (!groups.size) return [];
-  const keep=[...claimed,...(v.woods ?? []),...(v.water ?? []),...(v.wetland ?? []),...(v.golf ?? []),
-    ...(v.parking ?? []),...(v.pitches ?? []),...(v.nearBuildings ?? [])].filter(p=>p.outer && touches(p.box,bounds,STEP));
-  const cut=polygonRegion(keep),plots=[];
-  for (const {crop,yaw,runs,variety} of groups.values()) {
+  const plots=[];
+  for (const {crop,yaw,survey,runs,variety} of groups.values()) {
     const joined=union(...runs.map(rectRegion));
     for (const poly of toPolygons(cut.length?subtract(joined,cut):joined)) {
       const shape=area(fromRing(poly.outer),poly.holes.map(fromRing));
       if (!touches(shape.box,bounds) || shape.box[2]-shape.box[0]<8 || shape.box[3]-shape.box[1]<8) continue;
-      plots.push({...shape,id:`labels-${crop}-${shape.box.join(',')}`,kind:'farm',cls:crop,yaw,variety});
+      plots.push({...shape,id:`labels-${crop}-${shape.box.join(',')}`,kind:'farm',cls:crop,yaw,survey,variety});
     }
   }
   return plots;

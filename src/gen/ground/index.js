@@ -33,7 +33,7 @@ import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
-import {readCover,weightMaps,shoulders} from './cover.js';
+import {MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {looseLots} from './lots/finish.js';
@@ -69,12 +69,12 @@ const streetEdges=(edges,[w,n,e,s])=>edges.filter(q=>{const m=q.points[q.points.
 // Whole-raster loops, out of the generator below so they run optimised from their first call (s4).
 function orInto(out,a,b) {for (let i=0;i<out.length;i++) out[i]=a[i] || b[i];}
 function nonZero(out,a) {for (let i=0;i<a.length;i++) out[i]=a[i]?1:0;}
-function bareOf(coverBounds,code,built,condition,aggregate) {
+function bareOf(coverBounds,code,built,{condition,lie},aggregate) {
   const bare=new Uint8Array(COVER_SIZE*COVER_SIZE);
   for (let r=0;r<COVER_SIZE;r++) for (let k=0;k<COVER_SIZE;k++) {
     const x=coverBounds[0]+k+.5,z=coverBounds[1]+r+.5;
     const c=code(x,z),i=r*COVER_SIZE+k;
-    bare[i]=c || built(x,z)?0:255;
+    bare[i]=c || lie[i]===MOWN_ROW || built(x,z)?0:255;
     // The turf moisture byte is unused under asphalt. Keep the physical
     // wear byte separate so aggregate colour never changes tyre grip.
     if (c===CODE.road) condition[i]=aggregate?.data[i] || 128;
@@ -327,7 +327,7 @@ export function* groundSteps(tile) {
   repairStrips(tile,age,coverBounds,COVER_SIZE);
   const maps=weightMaps(read,coverBounds,COVER_SIZE,water);
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
-  const bare=bareOf(coverBounds,code,built,maps.condition,aggregate);
+  const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];

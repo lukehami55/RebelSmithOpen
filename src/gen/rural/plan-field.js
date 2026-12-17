@@ -32,10 +32,10 @@ export function planField(obs,tile,options={}) {
     }
   }
   // Inset the actual parcel (including holes), never the tile window.
-  // Leave cross alleys at long intervals on the same world lattice.
+  // Without a measured block, leave cross alleys on a world lattice.
   const plots=obs.block?grow(shape,-3.5).map(p=>({...p,box:boundsOf(p.outer)})):[shape];
   if (!plots.length) return r;
-  if (obs.block) {
+  if (obs.block && !obs.block.cover) {
     const c=Math.cos(yaw),s=Math.sin(yaw),span=box[2]-box[0]+box[3]-box[1]+32;
     const x=(box[0]+box[2])/2,z=(box[1]+box[3])/2,mid=x*s+z*c;
     for (let j=Math.ceil((mid-span/2-90)/180);j*180+90<=mid+span/2;j++) {
@@ -47,11 +47,15 @@ export function planField(obs,tile,options={}) {
       height:(options.height ?? (vine?obs.block?.height ?? 1.7:HEIGHT[crop]))*stage,trellis:options.trellis ?? shape.raw?.trellis});
     return r;
   }
+  // Where crowns touch along a row, the exposed width matters more
+  // than the area of a circle. Compensate for open tips on the canopy.
+  const cover=obs.block?.cover;
+  const radius=cover?Math.max(Math.sqrt(cover*across*along/Math.PI),cover*across*.68):Math.min(across,along)*.4;
   const fits=(x,z)=>plots.some(p=>inside(p,x,z)) && !obstacles.some(p=>inside(p,x,z)) && !fields.some(p=>inside(p,x,z));
   lattice(box,yaw,across*n,along,(x,z)=>{
     if (unitAt(tile?.origin,x,z,11)<gap || !fits(x,z) || tile.region && !treeHabitat(tile,x,z)) return;
     const form=options.form ?? obs.block?.form ?? (/pear|pistachio/.test(shape.raw?.trees ?? '')?'linden':'ornamental');
-    const h=options.height ?? obs.height ?? (obs.block?obs.block.height*stage:null) ?? clamp(4.1*stage,2,5),rad=Math.min(across,along)*.40*(.9+unitAt(tile?.origin,x,z,1)*.13);
+    const h=options.height ?? obs.height ?? (obs.block?obs.block.height*stage:null) ?? clamp(4.1*stage,2,5),rad=radius*(.9+unitAt(tile?.origin,x,z,1)*.13);
     put(r,'veg:'+form,x,z,unitAt(tile?.origin,x,z,3)*6.28,{sx:rad/FORM_SIZE[form][1],sz:rad/FORM_SIZE[form][1],sy:h/FORM_SIZE[form][0],r:.15,h,tint:obs.block?.tint ?? [.9,1,.81],margin:rad*.65});
   },obs.phase ?? [0,0]);
   return r;

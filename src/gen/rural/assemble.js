@@ -53,6 +53,19 @@ function prepare(tile,p,trees,space) {
 const SHORT=3.4;
 function parts(tile,p,trees,space,out) {
   const [w,l]=p.foot;
+  // A pole or a surveyed crown in one row need not cost four rows.
+  // Split the supports and canopy about the very same trellis roots.
+  if (p.trellisRows===4 || p.kind==='veg:vineyard') {
+    const support=p.trellisRows===4;
+    for (const u of [-4.5,-1.5,1.5,4.5]) {
+      const [x,z]=at(p.x,p.z,p.yaw,u*p.sx,0);
+      const q={...p,x,z,part:true,foot:[p.sx*3*.55,l],kind:support?p.kind.slice(0,-5):'veg:vineyardEnd'};
+      if (support) {q.trellisRows=1;q.sx=1;}
+      if (prepare(tile,q,trees,space)) out.push(q);
+      else if (!support) parts(tile,q,trees,space,out);
+    }
+    return;
+  }
   if (l<SHORT*2) return;
   for (const side of [-.25,.25]) {
     const [x,z]=at(p.x,p.z,p.yaw,0,side*l/.98),q={...p,x,z,part:true,sz:p.sz/2,foot:[w,l/2]};
@@ -130,7 +143,7 @@ export function assembleRural(tile,recipes) {
     for (const original of r.pieces) {
       const p={...original};
       if (prepare(tile,p,trees,space)) pieces.push(p);
-      else if (p.foot && !p.trellisRows && (p.kind.startsWith('veg:') || p.rowBundle)) {if (owns(tile.bounds,p.x,p.z)) parts(tile,p,trees,space,pieces);}
+      else if (p.foot && (p.trellisRows===4 || p.kind.startsWith('veg:') || p.rowBundle)) {if (owns(tile.bounds,p.x,p.z)) parts(tile,p,trees,space,pieces);}
       else if (p.kind==='rural.veteranRow') for (const u of p.burial) {
         const [x,z]=plotPoint(p,u),stone={...p,x,z,yaw:p.yaw+Math.PI/2,kind:'rural.veteranTablet',sx:1,sy:1,sz:1,burial:[0]};
         if (prepare(tile,stone,trees,space)) pieces.push(stone);

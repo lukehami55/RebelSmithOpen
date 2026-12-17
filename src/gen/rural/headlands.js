@@ -41,3 +41,44 @@ export function headlands(tile,plots) {
   return out;
 }
 
+
+// Between orchard blocks a farm track cuts across many rows. Look
+// along the row normal for a sustained, pale, low-NIR interruption
+// between greener banks. Use world-anchored 32 m spans so owners
+// sample the same pixels. Never use a single bright tree as a gap.
+export function orchardTracks({box,shape,yaw},photo) {
+  if (!photo?.ndvi) return [];
+  const c=Math.cos(yaw),s=Math.sin(yaw),rgb=[],tracks=[];
+  const point=(u,v)=>[c*u+s*v,-s*u+c*v];
+  const us=[],vs=[];
+  for (const x of [box[0],box[2]]) for (const z of [box[1],box[3]]) {
+    us.push(x*c-z*s);vs.push(x*s+z*c);
+  }
+  const lo=Math.floor(Math.min(...vs))-10,hi=Math.ceil(Math.max(...vs))+10;
+  for (let u=Math.floor(Math.min(...us)/32)*32;u<Math.max(...us);u+=32) {
+    let start=null;
+    for (let v=lo;v<=hi;v++) {
+      let n=0;
+      for (let i=0;i<8;i++) {
+        const x=c*(u+2+i*4)+s*v,z=-s*(u+2+i*4)+c*v;
+        const p=photo.color(x,z,rgb);
+        if (p && p[0]+p[1]+p[2]>350 && p[1]<p[0]+10 && (photo.ndvi(x,z) ?? 1)<.145) n++;
+        if (i-n>=2) break;
+      }
+      if (n>=6) {start??=v;continue;}
+      if (start===null) continue;
+      const width=v-start,mid=(start+v-1)/2;
+      start=null;
+      if (width<2 || width>9 || !inside(shape,...point(u+16,mid))) continue;
+      let banks=0;
+      for (const side of [-1,1]) for (let i=2;i<32;i+=4) {
+        if (photo.ndvi(...point(u+i,mid+side*(width/2+5)))>.16) banks++;
+      }
+      if (banks<9) continue;
+      const l=mid-width/2,r=mid+width/2;
+      const ring=[point(u,l),point(u+32,l),point(u+32,r),point(u,r)];
+      if (ring.every(([x,z])=>inside(shape,x,z))) tracks.push({...area(ring),headland:true,bare:true});
+    }
+  }
+  return tracks;
+}

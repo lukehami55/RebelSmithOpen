@@ -2,6 +2,7 @@
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
 import * as THREE from 'three';
 import {AMBIENT,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,SHED,SPRAY,TURN} from './glsl.js';
+import {LAYER} from './layers.js';
 import {env} from '../../render/environment.js';
 
 export function createVegetationUniforms() {
@@ -51,6 +52,11 @@ if (iScale.w<0. && uDetail.w==1.) vegG=vegF.x;
 // Bare, a plant keeps a third of its cards, for their twigs.
 if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(.45+.7*vSeason.x-vSeason.w)/.15);
 vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
+// Crop roots have w=1. Tree pruning uses positive variants too,
+// so identify trellises by their two atlas layers.
+if (vegData.x==${LAYER.crop_vineyard}. || vegData.x==${LAYER.cropMass_vineyard}.) {
+  if (iScale.w>0.) transformed.x=vegRoot.x+(transformed.x-vegRoot.x)*iScale.w;
+}
 if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,fract(iTint.w),vegData.z/255.,uSize.x,vegCalm);
 transformed*=iScale.xyz;
 vec3 vegCropTint=vec3(1.);

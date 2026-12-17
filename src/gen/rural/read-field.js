@@ -1,10 +1,12 @@
 import {cropTag} from '../../data/crop-tags.js';
 import {decide,evidenceOf} from '../../world/feature-evidence.js';
 import {sitesOf} from '../../data/sites.js';
+import {rowSpectrum} from './row-spectrum.js';
 import {rowAxis,rowBlock} from './row-block.js';
-import {headlands} from './headlands.js';
+import {headlands,orchardTracks} from './headlands.js';
 import {labelFields} from './label-fields.js';
-import {clamp,inside,sampleLight,subset,touches} from './layout.js';
+import {fromRing,intersect,polygonRegion,rectRegion,toPolygons} from '../ground/clip.js';
+import {area,clamp,inside,sampleLight,subset,touches} from './layout.js';
 
 export const HEIGHT={rice:.92,sugarcane:3.2,corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
 export const ROWS={rice:8,grain:8,hay:3,bare:6};
@@ -137,7 +139,13 @@ function decision(tile,p,other,fromLabels=false) {
     }
   }
   const block=crop==='orchard' || crop==='vineyard'?rowBlock(crop,p,labels?.orchardCode ?? p.code):null;
-  if (block && !fromLabels) {
+  const survey=block && (fromLabels?p.survey:rowSpectrum(tile.imagery,samples,crop));
+  if (survey) {
+    yaw=survey.yaw;
+    block.cover=survey.cover;
+    block.alley=survey.alley;
+    dormant=false;
+  } else if (block && !fromLabels) {
     yaw=rowAxis(tile.imagery,samples,yaw);
     // The median of bright alleys can be brown even in a leafy vineyard.
     if (figures?.fresh.p90>.015 || measurement.across) dormant=false;
@@ -145,7 +153,7 @@ function decision(tile,p,other,fromLabels=false) {
   const direction=parseFloat(p.raw?.direction);
   if (Number.isFinite(direction)) yaw=(180-direction)*Math.PI/180;
   yaw=((Math.round(yaw*180/Math.PI)%180+180)%180)*Math.PI/180;
-  const pitch=crop==='farmland' || crop==='pasture'?0:clamp(parseFloat(p.raw?.row_spacing) || (crop==='orchard' && measurement.across>=3.5?measurement.across:null) || block?.across || SPACING[crop],.28,12);
+  const pitch=crop==='farmland' || crop==='pasture'?0:clamp(parseFloat(p.raw?.row_spacing) || survey?.across || (crop==='orchard' && measurement.across>=3.5?measurement.across:null) || block?.across || SPACING[crop],.28,12);
   const depth=clamp(.36+(fresh ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
   const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
@@ -161,7 +169,7 @@ function decision(tile,p,other,fromLabels=false) {
 }
 const DEPTH={soybean:.14,cotton:-.1,sorghum:-.1,vegetable:-.04};
 // Linear multipliers that bring the leaf atlas to the tone of a field seen from above.
-const TINT={rice:[.55,.82,.54],sugarcane:[.54,.83,.58],corn:[.62,.74,.6],soybean:[.5,.56,.5],vegetable:[.6,.62,.56],vineyard:[.8,.8,.75],grain:[.65,.6,.7],hay:[.8,.8,.8],sorghum:[.8,.62,.7],cotton:[.85,.72,.8]};
+const TINT={rice:[.55,.82,.54],sugarcane:[.54,.83,.58],corn:[.62,.74,.6],soybean:[.5,.56,.5],vegetable:[.6,.62,.56],vineyard:[.29,.46,.38],grain:[.65,.6,.7],hay:[.8,.8,.8],sorghum:[.8,.62,.7],cotton:[.85,.72,.8]};
 
 /** Ground under fields and the avenues between them, as cover.js reads it: what lies over comes last. */
 export const groundOf=({out,lanes})=>[...out.slice().reverse(),...lanes.map(shape=>({crop:shape.bare?'bare':'vegetable',shape,box:shape.box}))];
@@ -178,11 +186,24 @@ export function readFields(tile) {
   // A broad polygon of farmland holds dozens of fields: those are read one by one.
   const generic=mapped.filter(p=>!named.includes(p) && p.box[2]-p.box[0]<=1024 && p.box[3]-p.box[1]<=1024);
   const lanes=headlands(tile,mapped),fields=[],pivots=[],claimed=[...lanes];
-  const add=p=>{
+  const add=(p,split=true)=>{
     if (!touches(p.box,tile.bounds)) return;
     const other=claimed.filter(q=>touches(q.box,p.box));
     if (other.some(q=>p.outer.every(([x,z])=>inside(q,x,z)))) return;
     const o=decision(tile,p,other);
+    // A large vineyard can cross several photo mosaics without a single
+    // shared sample. Survey smaller blocks centred on tile junctions,
+    // with identical rings and photos for the owners at each junction.
+    if (split && o?.block && tile.imagery && !probes(p,commonWindow(p.box),5).length) {
+      const [w,n,e,s]=tile.bounds,region=polygonRegion([p]);
+      for (let z=Math.floor((n+128)/256)*256-128;z<s;z+=256) {
+        for (let x=Math.floor((w+128)/256)*256-128;x<e;x+=256) {
+          const parts=toPolygons(intersect(region,rectRegion([x,z,x+256,z+256])));
+          for (const part of parts) add({...p,...area(fromRing(part.outer),part.holes.map(fromRing))},false);
+        }
+      }
+      return;
+    }
     // Outlines overlap along their edges: ground is planted once, by the field that comes first.
     if (o) {fields.push(o);claimed.push(p);if (o.circle) pivots.push({...o.circle,shape:p,id:p.id});}
   };
@@ -193,5 +214,11 @@ export function readFields(tile) {
     for (const p of group.slice().sort(order)) add(p);
   }
   for (const p of labelFields(tile,[...claimed,...named])) fields.push(decision(tile,p,[],true));
+  for (const o of fields) {
+    if (o.crop!=='orchard' || !o.block?.cover) continue;
+    const tracks=orchardTracks(o,tile.imagery);
+    o.other.push(...tracks);
+    lanes.push(...tracks);
+  }
   return {out:fields,pivots,lanes};
 }

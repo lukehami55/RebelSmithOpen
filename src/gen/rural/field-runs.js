@@ -57,7 +57,10 @@ export function fieldRuns(r,obs,tile,{crop,yaw,across,along,height,trellis,gap,o
       const vigor=!vine && crop!=='hay' && !obs.dormant?tile.fieldSurface?.at(x,z) ?? 0:0;
       // Negative variants are annuals. Keep the observation separate from
       // the permanent tint so it can fade away at harvest.
-      const variant=vine || crop==='hay'?0:vigor-2;
+      // Vines use positive width factors about each row's own root.
+      // Narrow trellises are trained upright. Don't spread their leaves
+      // across the walking aisle even if a long shadow darkened it.
+      const variant=vine?Math.min(obs.block?.cover ?? .45,.35+across*.06)/.36:crop==='hay'?0:vigor-2;
       r.pieces.push({kind:'veg:'+form+(single?'End':''),x,z,yaw:turn,sx:scale[0],sy:scale[1],sz:len*scale[2],
         open:true,margin:.15,foot,h:height,tint,variant,extra:unitAt(tile?.origin,x,z,9)});
     }

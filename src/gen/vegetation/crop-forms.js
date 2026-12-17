@@ -25,7 +25,7 @@ function bundle(name,h,space,rows,length,far) {
   const stalk=name==='corn'||name==='sorghum';
   const fullRows=CROP_BEDS[name][2];
   // Wider, overlapping vine sprays fill the trellis with fewer cards per bay.
-  const count=far?Math.max(1,Math.round(8/fullRows)):name==='vineyard'?16:(stalk?26:name==='vegetable'?24:Math.max(8,Math.round(78/fullRows)));
+  const count=far?name==='vineyard'?1:Math.max(1,Math.round(8/fullRows)):name==='vineyard'?16:(stalk?26:name==='vegetable'?24:Math.max(8,Math.round(78/fullRows)));
   const step=length/count,tall=name==='corn'||name==='sorghum',vine=name==='vineyard';
   const width=vine?1.22:name==='hay'?1.4:space*(tall?1.25:1.03);
   for (let i=0;i<rows;i++) for (let j=0;j<count;j++) {
@@ -52,7 +52,7 @@ function bundle(name,h,space,rows,length,far) {
         const points=[[x+sign*.11*width,-.035],[x+sign*side,height*.70],[x,height*.91]];
         for(let k=0;k<2;k++){
           const layer=LAYER[(k?'cropMass_':'crop_')+name],normal=norm([sign*(k?.36:.67),k?.94:.68,0]);
-          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,offset+end*repeats,top?.02:.98,layer,top||k?.98:.63,.1,1,[x,-.06,end?right:left],1);};
+          const v=(end,top)=>{const [px,py]=points[k+top];return mesh.vertex([px,py,end?right:left],normal,offset+end*repeats,top?(vine && k?.14:.02):.98,layer,top||k?.98:.63,.1,1,[x,-.06,end?right:left],1);};
           const a=v(0,0),b=v(1,0),c=v(1,1),d=v(0,1);
           if(sign<0)mesh.quadIndex(a,b,c,d);else mesh.quadIndex(d,c,b,a);
         }

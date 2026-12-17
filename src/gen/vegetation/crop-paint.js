@@ -80,7 +80,7 @@ for(const kind of Object.keys(foliage))cropPainters['cropMass_'+kind]=p=>{
   // row. Keep ragged lateral margins and small holes even in the dark core.
   const {a,n,size,random}=p,colors=foliage[kind];
   a.scale(size/256,size/256);
-  for(let k=0;k<420;k++){
+  for(let k=0;k<(kind==='vineyard'?850:420);k++){
     const x=random()*280-12,y=13+random()*230;
     const sparse=Math.abs(y-128)/128;
     if(random()<sparse**5*.9)continue;

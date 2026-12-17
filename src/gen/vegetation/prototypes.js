@@ -83,6 +83,9 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       for (const which of ['near','far']) {
         const range=new THREE.Vector4(...t[which]);
         if (crop && quality==='balanced') which==='near'?range.set(0,0,8,16):range.set(8,16,74,145);
+        // The trellis stays visible from above. Keep its leaves through
+        // the drone's footprint, including shorter, less vigorous vines.
+        if (name.startsWith('vineyard') && which==='far') {range.z=320;range.w=420;}
         tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
       }
     } else {
