@@ -337,17 +337,23 @@ export function readWays(segments,origin,bounds) {
 // Check each mouth against raw terrain before the renderer lowers the
 // lining. Stay inside the 64 m DEM halo. Use the chord between nearby
 // approaches, or allow an uphill grade on longer bores.
-export function coveredMouth(way,end,height) {
+export function coveredMouth(way,end,height,allowMapped=false) {
   const {points}=way,length=lengthOf(points),reach=Math.min(length,60);
   const start=height(...(end?points.at(-1):points[0]));
   const grade=length>60?.06:(height(...(end?points[0]:points.at(-1)))-start)/length;
   const clearance=way.cls==='service'?3.8:4.9;
-  let run=0;
+  // For a confirmed subsurface road the DEM can follow the elevated
+  // deck or a depressed approach. Require sustained relief even then.
+  // The deck classifier still uses full clearance to keep open roads.
+  const mapped=allowMapped && way.level<0 && length>=40 &&
+    (way.tunnelFlags || way.facts?.tags?.tunnel==='yes');
+  let run=0,relief=0;
   for (let d=5;d<reach;d+=5) {
     const {x,z}=pointAt(points,end?length-d:d);
     const cover=height(x,z)-(start+grade*d);
     run=cover>clearance+.5?run+1:0;
-    if (run>=3) return true;
+    relief=cover>(length>60?1.25:2)?relief+1:0;
+    if (run>=3 || mapped && relief>=3) return true;
   }
   return false;
 }

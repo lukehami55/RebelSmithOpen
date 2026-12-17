@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
 import {buildLanes} from './lanes.js';
 import {discoverLandmarks} from '../../data/landmarks.js';
-import {readWays} from '../../data/roads.js';
+import {readWays,coveredMouth} from '../../data/roads.js';
 import {roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
 import {turnaround} from '../ground/regions.js';
@@ -63,6 +63,27 @@ test('explicit tunnel retains the bore without creating an overland road or dele
   assert.ok(Math.min(...y)<4 && Math.max(...y)>15);
   const a={points:[[0,0],[5,0]],complete:false},b={points:[[5,0],[10,0]]};
   assert.deepEqual(tunnelEnds(a,[a,b],[{points:[[-5,0],[0,0]]}]),[true,false]);
+});
+
+test('subsurface tunnel flags require sustained relief and keep short crossings open',()=>{
+  const bore={...main,points:[[20,50],[70,50]],level:-1,tunnelFlags:true,complete:true,from:0,to:1};
+  const rise=x=>x>=32 && x<=58?12.6:10;
+  for (const end of [0,1]) {
+    assert.equal(coveredMouth(bore,end,rise),false);
+    assert.equal(coveredMouth(bore,end,rise,true),true);
+    assert.equal(coveredMouth({...bore,level:0},end,rise,true),false);
+    assert.equal(coveredMouth({...bore,tunnelFlags:false},end,rise,true),false);
+    assert.equal(coveredMouth(bore,end,()=>10,true),false);
+  }
+  const tile=base();tile.vectors={roads:[],tunnels:[bore]};tile.rawHeight=rise;
+  const {meshes,colliders}=roadside(tile);
+  assert.equal(colliders.length,4);
+  // No full-height beam spanning the travel lanes inside the ring.
+  const v=meshes[0].position;
+  for (let i=0;i<v.length;i+=3) if (v[i+1]>10 && v[i+1]<14.8)
+    assert.ok(Math.abs(v[i+2]-50)>3);
+  const long={...bore,points:[[0,0],[300,0]]};
+  assert.ok(coveredMouth(long,0,x=>x>=5?12.6:10,true));
 });
 
 test('a mapped turning loop keeps a circulating lane and a mapped circle respects wall setbacks',()=>{

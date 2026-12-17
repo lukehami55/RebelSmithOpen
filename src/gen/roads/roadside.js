@@ -38,11 +38,12 @@ function bore(kit,tile,way) {
     }
   }
   for (const [i,p] of [path[0],path.at(-1)].entries()) {
-    if (!portals[i] || !kit.own(p.x,p.z) || !coveredMouth(way,i,tile.rawHeight)) continue;
+    if (!portals[i] || !kit.own(p.x,p.z) || !coveredMouth(way,i,tile.rawHeight,true)) continue;
     const sign=i?-1:1;
     const pos=(d,o,h)=>[p.x+sign*p.dx*d-p.dz*o,p.y+h,p.z+sign*p.dz*d+p.dx*o];
     // Recessed shadow behind the ring, a projecting coping and two splayed wings.
-    kit.beam(pos(1.8,-half,clear/2-.2),pos(1.8,half,clear/2-.2),.18,clear+.5,SHADE);
+    // Leave a daylight sightline through a short underpass.
+    if (length>60) kit.beam(pos(1.8,-half,clear/2-.2),pos(1.8,half,clear/2-.2),.18,clear+.5,SHADE);
     kit.beam(pos(.85,-half-.65,clear+.35),pos(.85,half+.65,clear+.35),2.45,.72,CONCRETE);
     kit.beam(pos(-.39,-half-.72,clear+.7),pos(-.39,half+.72,clear+.7),.28,.16,[.51,.49,.44]);
     for (const side of [-1,1]) {
