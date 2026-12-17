@@ -72,11 +72,28 @@ export function labelFields(tile,claimed) {
     bearings.set(key,result);
     return result;
   }
+  // One berry label (CDL caneberries or blueberries) can remove a
+  // 16 m square and two headlands from otherwise continuous fruit rows.
+  // Keep berry plots open unless the surrounding orchard and the local
+  // photo agree on both the row direction and the spacing.
+  function inOrchard(x,z) {
+    let neighbours=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {
+      if ((i || j) && planted(code(x+i*STEP,z+j*STEP))==='orchard') neighbours++;
+    }
+    if (neighbours<7) return false;
+    const block=bearing(x,z,'orchard').survey;
+    if (!block) return false;
+    const local=rowSpectrum(imagery,[[x,z]],'orchard');
+    return local && Math.abs(Math.sin(local.yaw-block.yaw))<.1 && Math.abs(local.across/block.across-1)<.1;
+  }
   for (let z=n+8;z<s;z+=STEP) for (let x=w+8;x<e;x+=STEP) {
-    const label=code?.(x,z) ?? -1,crop=label<0 && photograph?'farmland':planted(label);
+    const label=code?.(x,z) ?? -1;
+    const bridge=(label===55 || label===242) && imagery && inOrchard(x,z);
+    const crop=bridge?'orchard':label<0 && photograph?'farmland':planted(label);
     if (!crop) {cells.push(null);continue;}
     const p=crop==='farmland'?patch(imagery,x,z):null;
-    cells.push({crop,label,...p});
+    cells.push({crop,label:bridge?null:label,...p});
   }
   // A four-row bundle can straddle the boundary by more than one
   // cell after rotation and headland inset. Keep the full woody halo.
@@ -104,7 +121,7 @@ export function labelFields(tile,claimed) {
       const votes=new Map();
       for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {
         const p=cells[(j+b)*cols+i+a];
-        if (p?.crop!==crop) continue;
+        if (p?.crop!==crop || p.label===null) continue;
         const name=variety(p.label);
         votes.set(name,(votes.get(name) ?? 0)+1);
       }

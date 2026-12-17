@@ -186,3 +186,24 @@ test('a roadway costs only its row of a trellis bundle',()=>{
   assert.deepEqual(instances.map(p=>[p.kind,p.count]),[['veg:vineyardEnd',3],['rural.vine',3]]);
   assert.equal(colliders.filter(p=>p.kind==='trellis').length,3);
 });
+
+test('an isolated berry label only yields to continuing measured orchard rows',()=>{
+  const rows=(label,turn=false,photo=true,box=bounds)=>{
+    const t=farm(box);
+    t.cdl.code=(x,z)=>x>=0 && x<16 && z>=64 && z<80?label:68;
+    t.imagery=photo?{color(x,z){
+      const across=turn && Math.abs(x-8)<14 && Math.abs(z-72)<14?x:z;
+      const y=100+45*Math.cos(across*Math.PI/2.8);
+      return [y,y+15,y];
+    }}:null;
+    return readFields(t).out.flatMap(o=>planField(o,t).pieces).filter(p=>p.x>=0 && p.x<16 && p.z>=64 && p.z<80)
+      .map(p=>[p.x,p.z,p.sx]);
+  };
+  const whole=rows(242);
+  assert.ok(whole.length>0);
+  assert.deepEqual(rows(242,false,true,[0,0,256,256]),whole);
+  assert.equal(rows(242,true).length,0);
+  assert.equal(rows(242,false,false).length,0);
+  assert.deepEqual(rows(55),whole);
+  for (const label of [0,1,121,69,176]) assert.equal(rows(label).length,0);
+});
