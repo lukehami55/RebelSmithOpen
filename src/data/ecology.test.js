@@ -4,7 +4,7 @@ import {cdlCrop,cropTag} from './crop-tags.js';
 import {majority} from './crop-data.js';
 import {cropForms} from '../gen/vegetation/crop-forms.js';
 import {planField} from '../gen/rural/plan-field.js';
-import {fieldFinish,CLASS} from '../gen/ground/cover.js';
+import {fieldFinish,CLASS,MOWN_ROW} from '../gen/ground/cover.js';
 import {SPACING} from '../gen/rural/read-field.js';
 import {imagerySampler} from './imagery.js';
 import {pixelReader} from '../gen/ground/pixels.js';
@@ -17,7 +17,11 @@ test('woody rows expose soil or straw without annual crop stripes',()=>{
     assert.equal(fieldFinish({crop,dormant:true}).cls,CLASS.soil);
     const humid=fieldFinish({crop},{arid:false});
     assert.equal(humid.cls,CLASS.dry);
-    assert.equal(humid.lie,255);
+    assert.equal(humid.lie,MOWN_ROW);
+    assert.ok(humid.lie>250); // outside the encoded annual row bearings
+    const green=fieldFinish({crop,block:{alley:'grass'}},{arid:true});
+    assert.equal(green.cls,CLASS.lawn);
+    assert.equal(green.lie,MOWN_ROW);
   }
   assert.equal(fieldFinish({crop:'corn'}).cls,CLASS.crop);
 });
