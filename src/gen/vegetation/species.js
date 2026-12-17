@@ -198,6 +198,11 @@ const MOJAVE={...PALETTE.highdesert,woods:W(['mesquite',48],['cottonwood',32],['
 const BLUE_RIDGE={...PALETTE.northeast,woods:W(['oak',24],['redoak',18],['hickory',14],['tulip',18],['redmaple',16],['birch',10]),
   wild:W(['hemlock',34],['whitepine',50],['spruce',16]),conifers:.26};
 const NORTH_WOODS={...north,woods:W(['aspen',40],['birch',30],['maple',20],['alder',10]),conifers:.55};
+// Eastern Cascades slopes and foothills retain dry pine stands on
+// developed ground as well as in the woods. Leaf tags still take priority.
+const DRY_PINE={...PALETTE.mountain,conifers:.69,
+  wild:W(['ponderosa',72],['douglas',18],['juniperus',10]),
+  conifer:W(['ponderosa',62],['douglas',18],['spruce',10],['juniperus',10])};
 const SUBALPINE={...PALETTE.mountain,broad:W(['aspen',7],['birch',3]),woods:W(['aspen',7],['birch',3]),
   small:W(['spruce',8],['aspen',2]),wild:W(['spruce',60],['balsam',40]),conifer:W(['spruce',60],['balsam',40]),conifers:.92};
 const COAST_PALMS=W(['sabal',50],['fan',32],['date',18]);
@@ -213,6 +218,7 @@ export function paletteFor(region) {
 function paletteOf(region) {
   const code=region.paletteCode ?? region.epa;
   if (region.band==='subalpine' || region.band==='alpine') return SUBALPINE;
+  if (code===9) return DRY_PINE;
   if (region.band==='montane') {
     if (region.lon>-100) return region.lat>41?NORTH_WOODS:BLUE_RIDGE;
     return region.biome==='northwest'?PALETTE.northwest:PALETTE.mountain;

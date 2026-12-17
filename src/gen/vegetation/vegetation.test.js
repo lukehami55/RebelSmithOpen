@@ -291,3 +291,12 @@ test('raster helpers',()=>{
   const values=[...Array(200).fill(.1),...Array(200).fill(.4)];
   assert.ok(Math.abs(otsu(values,0,.5).threshold-.25)<.16);
 });
+
+test('dry pine foothills favour ponderosa without overriding broadleaf or alpine evidence',()=>{
+  const mountain={biome:'mountain',band:'lowland',epa:9};
+  const p=paletteFor(mountain);
+  assert.ok(p.conifers>paletteFor({...mountain,epa:17}).conifers);
+  assert.equal(chooseSpecies(p,{random:()=>.3}), 'ponderosa');
+  assert.notEqual(chooseSpecies(p,{random:()=>.3,leafType:'broadleaved'}),'ponderosa');
+  assert.notEqual(paletteFor({...mountain,band:'subalpine'}).wild[0][0],'ponderosa');
+});

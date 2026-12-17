@@ -91,7 +91,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && habitat.band!=='alpine' && habitat.band!=='subalpine' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
-    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome});
+    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome,pine:species==='ponderosa' && (habitat.paletteCode ?? habitat.epa)===9});
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
     const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
@@ -225,8 +225,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
 }
 
 /** No tree without a measured height may outgrow its place. */
-export function ceiling({radius,wooded,cramped,young,roof,biome}) {
-  const tall=biome==='northwest'?1.35:biome==='desert' || biome==='highdesert'?.7:biome==='california' || biome==='texas' || biome==='plains'?.88:1;
+export function ceiling({radius,wooded,cramped,young,roof,biome,pine=false}) {
+  const tall=pine || biome==='northwest'?1.35:biome==='desert' || biome==='highdesert'?.7:biome==='california' || biome==='texas' || biome==='plains'?.88:1;
   if (cramped) return Math.min(10,3.2+1.3*radius);
   if (young) return Math.min(9,3+1.6*radius);
   if (wooded) return 25*tall;
