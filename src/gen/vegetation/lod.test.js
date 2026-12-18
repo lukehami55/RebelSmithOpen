@@ -30,6 +30,20 @@ test('a dense orchard tile keeps one batch with every tree and its sun-facing ca
   lod.dispose();
 });
 
+test('near cards occlude terrain while distant cards wait for the opaque scene, independent of shadow settings',()=>{
+  const {lod}=garden(),imp=lod.prototypes.impostor;
+  imp.farMaterial=new T.MeshBasicMaterial();
+  lod.shadows=false;
+  lod.farShadow=false;
+  const trees=[[0,new Float32Array([0,0,0,0,1,1,1,0,1,1,1,0])]];
+  const near=lod.impostors('tile',trees,imp.material),far=lod.impostors('patch',trees,imp.farMaterial);
+  assert.ok(near.renderOrder<0 && far.renderOrder>0);
+  assert.ok(near.receiveShadow && !near.castShadow);
+  assert.ok(!far.receiveShadow && !far.castShadow);
+  lod.tiles.set('tile',{meshes:[near,far]});
+  lod.dispose();
+});
+
 function garden() {
   const scene=new T.Scene(),material=new T.MeshBasicMaterial(),geometry=new T.PlaneGeometry();
   const tier={name:'near',geometry,material,prepass:material,range:new T.Vector4(0,0,30,50)};

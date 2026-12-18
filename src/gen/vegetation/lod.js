@@ -211,7 +211,12 @@ export class VegetationLod {
     g.boundingBox=box.expandByScalar(pad);
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
     const mesh=new THREE.Mesh(g,material);
-    Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:material!==this.prototypes.impostor.farMaterial || this.farShadow,castShadow:this.shadows && material===this.prototypes.impostor.material,renderOrder:3,name:`veg:impostor:${key}`});
+    // Opaque, alpha-to-coverage crowns write depth only for covered samples.
+    // Put nearby crowns ahead of the expensive ground finish so the GPU can
+    // skip the hidden soil. Keep distant cards behind the town and near hills.
+    const near=material===this.prototypes.impostor.material;
+    Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:near || this.farShadow,castShadow:this.shadows && near,
+      renderOrder:near?-1:3,name:`veg:impostor:${key}`});
     mesh.customDepthMaterial=this.prototypes.impostor.shadow;
     this.group.add(mesh);
     return mesh;
