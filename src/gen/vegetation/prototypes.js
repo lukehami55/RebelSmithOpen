@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
 import {TREE_REFERENCE} from './glsl.js';
 import {CROP_BEDS} from './crop-forms.js';
-import {LAYER} from './layers.js';
 import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {bakeImpostors} from './atlas.js';
@@ -88,10 +87,6 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
         // the drone's footprint, including shorter, less vigorous vines.
         if (name.startsWith('vineyard') && which==='far') {range.z=320;range.w=420;}
         tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
-        if (name.startsWith('vineyard') && which==='far') {
-          const far=list.at(-1);
-          far.strips=[0,-1,1].map(side=>vineStrips(far.geometry,side));
-        }
       }
     } else {
       const whole=toGeometry(built.near),{ranks}=built.near,how=thinOf(name,group,t),detail=new THREE.Vector4(how.full,how.thin,growOf(name),how.least),stops=[0,...t.cuts,t.out[1]];
@@ -120,19 +115,6 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   return {forms,impostor,uniforms,textures,stats,renderer,
     dispose() {
       textures.albedo.dispose();textures.surface.dispose();atlas.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
-      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {
-        t.geometry.dispose();t.material.dispose();t.prepass?.dispose();
-        for (const strip of t.strips ?? []) strip.dispose();
-      }}
+      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();}}
     }};
-}
-
-// A ridge seen from above needs both roof faces. Seen from one side it
-// needs that wall and its roof. Keep the original winding, UVs and normals.
-export function vineStrips(full,side=0) {
-  const g=new THREE.BufferGeometry(),{normal,vegData}=full.attributes;
-  for (const [key,attribute] of Object.entries(full.attributes)) g.setAttribute(key,attribute);
-  g.setIndex(new THREE.BufferAttribute(full.index.array.filter(i=>
-    side?side*normal.getX(i)>0:vegData.getX(i)===LAYER.cropMass_vineyard),1));
-  return g;
 }
