@@ -8,7 +8,7 @@ import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {scheduleEvidence} from '../data/evidence-work.js';
 import {Turns} from './turns.js';
-import {lookup,save} from './finished-tiles.js';
+import {PacketCache} from './finished-tiles.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
@@ -34,7 +34,7 @@ const served=(kind,port)=>{if (!scoutStats) {scoutStats=createScoutStats();start
 const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
-const turns=new Turns();
+const turns=new Turns(),cache=new PacketCache();
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
 setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN++;lagAt=n;},100);
@@ -57,7 +57,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     let t=performance.now();
     const lag0=[lagSum,lagN];
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
-    const {db,packet}=stages?{}:await lookup(source.map,origin,key,options).catch(()=>({}));
+    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options).catch(()=>({}));
     controller.signal.throwIfAborted();
     if (packet) {
       mark('cache');
@@ -171,8 +171,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       message.staged=true;
     }
     const buffers=transferables([out.meshes,out.instances,index,out.cover]);
-    save(db,source.map.releaseName,origin,options,message,buffers);
-    postMessage(message,buffers);
+    cache.deliver(db,source.map.releaseName,origin,options,message,buffers,turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
@@ -258,6 +257,7 @@ self.onmessage=({data})=>{
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player);}
   else if (data.type==='sched') setSched(data.list);
+  else if (data.type==='writer') cache.attach(data.port);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') {photoScout=true;servePhotos(served('photos',data.port),()=>source);}

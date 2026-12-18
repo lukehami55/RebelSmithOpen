@@ -85,7 +85,18 @@ export class World {
     this.scoutWorker=spawn();
     // Split by source, so each photo and height sheet has just one owner.
     this.scouts=cores>=8?[this.scoutWorker,spawn()]:[this.scoutWorker];
-    // Tile workers read photographs through it: it decodes each once, off their busy threads (data/imagery.js).
+    if (typeof __TILE_VERSION__==='string' && __TILE_VERSION__) {
+      try {this.writer=new Worker(new URL('./tile-writer.js',import.meta.url),{type:'module'});}
+      catch { /* a cache is optional */ }
+    }
+    if (this.writer) {
+      for (const worker of this.workers) {
+        const line=new MessageChannel();
+        worker.postMessage({type:'writer',port:line.port1},[line.port1]);
+        this.writer.postMessage({port:line.port2},[line.port2]);
+      }
+    }
+    // Tile workers read photographs through the first scout: it decodes each once, off their busy threads (data/imagery.js).
     for (const worker of this.workers) {
       const line=new MessageChannel();
       worker.postMessage({type:'photos',port:line.port1},[line.port1]);
