@@ -77,8 +77,17 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
       cascades.forEach((c,i)=>{
         // Lean the box ahead of the viewer, where shadows are seen.
         p.copy(focus).addScaledVector(forward,c.half*(i===0?.45:.4));
-        const step=c.texel*(i===0?1:i===1?8:32);
-        const x=Math.round(p.dot(right)/step)*step,y=Math.round(p.dot(top)/step)*step,w=Math.round(p.dot(direction)/24)*24;
+        // Move the middle map in whole blocks of texels. Its blend
+        // still follows the viewer continuously, independent of redraws.
+        const step=c.texel*(i===0?1:i===1?c.size/32:32);
+        const u=p.dot(right),v=p.dot(top);
+        const x=Math.round(u/step)*step,y=Math.round(v/step)*step,w=Math.round(p.dot(direction)/24)*24;
+        if (i===1) {
+          // Our fixed PCF kernel leaves both outer shadowRadius uniforms
+          // free. Carry the blend centre in half-widths (chunks.js).
+          c.light.shadow.radius=1+(u-x)/c.half;
+          cascades[2].light.shadow.radius=1+(v-y)/c.half;
+        }
         const moved=x!==c.x || y!==c.y || w!==c.w;
         // After a leap the casters are sorted anew over the next frames: those maps are drawn again when they have been.
         if (!(Math.hypot(x-c.x,y-c.y)<step*1.6)) c.again=3;

@@ -54,9 +54,14 @@ const CASCADE_PARS=/* glsl */`
   }
   float cascadedShadow() {
     float a = cascadeInset( vDirectionalShadowCoord[ 0 ] );
-    float b = cascadeInset( vDirectionalShadowCoord[ 1 ] );
+    vec2 offset = vec2( directionalLightShadows[ 1 ].shadowRadius, directionalLightShadows[ 2 ].shadowRadius ) - 1.0;
+    vec4 middle = vDirectionalShadowCoord[ 1 ];
+    middle.xy -= offset * ( .5 * middle.w );
+    float b = cascadeInset( middle );
     float c = cascadeInset( vDirectionalShadowCoord[ 2 ] );
-    float near = smoothstep( .80, .97, a ), mid = smoothstep( .82, .97, b ), far = smoothstep( .72, .97, c );
+    // At most 1/32 off centre. Keep the filter inside the map and
+    // the entire .79 inner square (caster-change.js) at full strength.
+    float near = smoothstep( .80, .97, a ), mid = smoothstep( .825, .96, b ), far = smoothstep( .72, .97, c );
     // Past a map's depth (away from the sun: sun.js keeps it one box deep) the next map answers.
     near = max( near, smoothstep( .955, .995, vDirectionalShadowCoord[ 0 ].z / vDirectionalShadowCoord[ 0 ].w ) );
     mid = max( mid, smoothstep( .955, .995, vDirectionalShadowCoord[ 1 ].z / vDirectionalShadowCoord[ 1 ].w ) );

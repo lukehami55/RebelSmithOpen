@@ -10,8 +10,8 @@ test('coincident outer steps keep the wide map and its transform together for at
     sun.update(new T.Vector3(x,0,0),forward,dirty);
     return sun.cascades.map(c=>Number(c.light.shadow.needsUpdate)).join('');
   };
-  assert.equal(frame(8),'111');
-  frame(8);frame(8);
+  assert.equal(frame(4),'111');
+  frame(4);frame(4);
   const far=sun.cascades[2],held=far.light.position.clone();
   assert.equal(frame(9),'110');
   assert.ok(held.equals(far.light.position));
@@ -23,4 +23,27 @@ test('coincident outer steps keep the wide map and its transform together for at
   sun.set(new T.Vector3(1,1,0).normalize(),new T.Color(),3);
   assert.equal(frame(90),'111');
   sun.dispose();
+});
+
+test('the middle blend follows the eye across cached map steps and still admits dirty casters',()=>{
+  for (const quality of ['low','balanced','high']) {
+    const sun=createSun(new T.Scene(),new T.Vector3(0,1,0),quality);
+    const [,mid,far]=sun.cascades,forward=new T.Vector3(0,0,-1);
+    let draws=0;
+    for (let x=-60;x<=60;x++) {
+      mid.light.shadow.needsUpdate=false;
+      const centre=new T.Vector3(x,0,x*.25);
+      sun.update(centre,forward);
+      draws+=Number(mid.light.shadow.needsUpdate);
+      const u=mid.light.shadow.radius-1,v=far.light.shadow.radius-1;
+      assert.ok(Math.max(Math.abs(u),Math.abs(v))<=1/32+1e-9);
+      assert.ok(Math.abs(mid.x+u*mid.half+x)<1e-8);
+      assert.ok(Math.abs(mid.y+v*mid.half-(centre.z-.4*mid.half))<1e-8);
+    }
+    assert.ok(draws<35);
+    mid.light.shadow.needsUpdate=false;
+    sun.update(new T.Vector3(60,0,15),forward,[60,0,-80,2]);
+    assert.ok(mid.light.shadow.needsUpdate);
+    sun.dispose();
+  }
 });
