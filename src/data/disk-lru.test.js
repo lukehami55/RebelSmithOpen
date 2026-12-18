@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
 import {DiskLRU} from './disk-lru.js';
 
+test('an aborted snapshot releases the sender budget once and leaves no partial entry',async()=>{
+  const store=new DiskLRU('abort',{bytes:10,count:1}),db=await store.open();
+  let tx,acks=0;
+  const abortable={transaction(...args){return tx=db.transaction(...args);}};
+  const release=()=>acks++;
+  assert.equal(store.put(db,'oversize',1,11,release),false);
+  assert.equal(store.put(abortable,'key',1,10,release),true);
+  assert.equal(store.pending,10);
+  assert.equal(acks,0);
+  tx.abort();
+  assert.equal(await store.get('key'),undefined);
+  assert.equal(store.pending,0);
+  assert.equal(acks,1);
+  db.close();
+});
+
 test('two workers evict by last use, accounting for replacements and byte and count limits',async()=>{
   const config={bytes:10,count:2},a=new DiskLRU('budget',config),b=new DiskLRU('budget',config);
   const db=await a.open(),other=await b.open();

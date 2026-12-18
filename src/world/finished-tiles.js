@@ -1,6 +1,6 @@
 // Only complete worker packets cross visits. Use the exact local frame:
 // meshes, controls and the surface index contain local coordinates.
-import {tiles} from './tile-store.js';
+import {tiles,WRITE_BUDGET} from './tile-store.js';
 import {samePhotos} from '../data/imagery.js';
 
 const VERSION=typeof __TILE_VERSION__==='string'?__TILE_VERSION__:'';
@@ -22,13 +22,15 @@ export function completePacket(packet) {
     packet.meta.surveys.photos.every(b=>b.source==='naip' && b.stamp);
 }
 
-// Keep at most one original on the way to disk per tile worker. A slow
-// writer can lose cache opportunities but never holds up packet delivery.
+// A slow writer can lose cache opportunities but never holds up delivery.
+// Count the original against the budget until its transaction settles.
 export class PacketCache {
+  pending=0;
+
   attach(port) {
     this.port=port;
     port.onmessage=({data:{keys,key,done}})=>{
-      if (done) this.busy=false;
+      if (done) this.pending-=done;
       // A hint for misses only. Avoid queuing a new tile behind unrelated
       // read/write transactions. Evicted or aborted writes still miss on disk.
       if (keys) this.keys=new Set(keys);
@@ -55,12 +57,12 @@ export class PacketCache {
 
   deliver(db,release,origin,options,packet,buffers,player) {
     const {vx,vz}=player;
-    if (!db || !release || !this.port || this.busy || Math.hypot(vx,vz)>=SAVE_BELOW || !completePacket(packet)) {
+    if (!db || !release || !this.port || Math.hypot(vx,vz)>=SAVE_BELOW || !completePacket(packet)) {
       postMessage(packet,buffers);
       return;
     }
     const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
-    if (size>tiles.writing) {postMessage(packet,buffers);return;}
+    if (this.pending+size>WRITE_BUDGET) {postMessage(packet,buffers);return;}
 
     // Only a cache candidate needs two owners. Give the page an independent
     // copy first (it can restore destroyed objects), then transfer the original
@@ -69,7 +71,7 @@ export class PacketCache {
     try {
       const key=packetKey(VERSION,release,origin,packet.key,options);
       this.port.postMessage({key,size,saved:Date.now(),packet},buffers);
-      this.busy=true;
+      this.pending+=size;
     } catch {
       // The tile is already delivered. Losing the cache must not fail it.
       this.port=null;

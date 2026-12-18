@@ -49,7 +49,8 @@ export class DiskLRU {
 
   // Synchronous snapshot: the caller can transfer its buffers immediately
   // after this call. A busy or unavailable store simply skips the write.
-  put(db,key,value,size) {
+  // Only accepted writes call settled, once, on commit or abort.
+  put(db,key,value,size,settled) {
     if (!db || !key || !(size>0 && size<=this.bytes) || this.pending+size>this.writing) return false;
     let tx;
     try {
@@ -58,7 +59,7 @@ export class DiskLRU {
       data.put(value,key);
       const old=usage.get(key),totals=usage.get('');
       this.pending+=size;
-      tx.onabort=tx.oncomplete=()=>{this.pending-=size;};
+      tx.onabort=tx.oncomplete=()=>{this.pending-=size;settled?.();};
       totals.onsuccess=()=>{
         // The totals record has no 'at', so it is absent from the index.
         const state=totals.result ?? {bytes:0,count:0,clock:0};

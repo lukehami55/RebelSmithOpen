@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
 import {packetKey,completePacket,PacketCache} from './finished-tiles.js';
-import {serveWrites,tiles} from './tile-store.js';
+import {serveWrites,tiles,WRITE_BUDGET} from './tile-store.js';
 import {frameOf} from '../data/frame.js';
 
 test('packets are private to a generator, data release, local frame, tile and generator settings',()=>{
@@ -52,9 +52,9 @@ test('delivery precedes the writer handoff, and the page cannot change the store
   const ack=new Promise(done=>port1.addEventListener('message',e=>{if (e.data.done) done();}));
   assert.equal(deliver('0,0'),0);
   assert.equal(delivered,1);
-  assert.equal(writer.busy,true);
+  assert.equal(writer.pending,1e6+2);
   await ack;
-  assert.equal(writer.busy,false);
+  assert.equal(writer.pending,0);
   const key=packetKey('','release',origin,'0,0',{});
   assert.ok(writer.keys.has(key));
   const record=await tiles.get(key);
@@ -68,13 +68,16 @@ test('a slow writer, travel at speed and incomplete tiles never hold up transfer
   writer.attach(port);
   deliver('1,0');
   deliver('2,0');
-  port.onmessage({data:{done:true}});
+  assert.equal(writer.pending,2e6+4);
+  writer.pending=WRITE_BUDGET;
+  assert.equal(deliver('busy'),0);
+  port.onmessage({data:{done:1e6+2}});
   assert.equal(deliver('3,0',{vx:0,vz:-58}),0);
   deliver('4,0',{vx:68,vz:0});
   deliver('5,0',undefined,{staged:true});
   deliver('6,0');
-  assert.deepEqual(writes.map(e=>e.packet.key),['1,0','6,0']);
-  assert.equal(sent.length,7);
+  assert.deepEqual(writes.map(e=>e.packet.key),['1,0','2,0','6,0']);
+  assert.equal(sent.length,8);
   assert.ok(sent.every(packet=>packet.data[0]===7));
 });
 
@@ -90,10 +93,10 @@ test('a failed handoff cannot report a failure after delivery or prevent the nex
 test('writer notifications cannot unblock another sender or grow the key list without bound',t=>{
   const {writer}=fixture(t),port={};
   writer.attach(port);
-  writer.busy=true;
+  writer.pending=1e6+2;
   port.onmessage({data:{keys:['old']}});
   port.onmessage({data:{key:'new',done:false}});
-  assert.equal(writer.busy,true);
+  assert.equal(writer.pending,1e6+2);
   assert.deepEqual([...writer.keys],['old','new']);
   for (let i=0;i<2*tiles.count;i++) port.onmessage({data:{key:String(i)}});
   assert.equal(writer.keys,null);

@@ -1,7 +1,8 @@
 import {DiskLRU} from '../data/disk-lru.js';
 
-// All tile workers share one writer and its outstanding transaction budget.
-export const tiles=new DiskLRU('rebelsmith-tiles',{bytes:384e6,count:96,writing:40e6});
+// Charge queued transfers and active transactions to their sending worker.
+export const WRITE_BUDGET=40e6;
+export const tiles=new DiskLRU('rebelsmith-tiles',{bytes:384e6,count:96});
 const clients=new Set();
 
 export async function serveWrites(port) {
@@ -17,9 +18,8 @@ export async function serveWrites(port) {
   if (keys) port.postMessage({keys});
   clients.add(port);
   port.onmessage=({data:{key,size,saved,packet}})=>{
-    const accepted=tiles.put(db,key,{saved,packet},size);
-    for (const client of clients) {
-      if (accepted || client===port) client.postMessage({done:client===port,key:accepted?key:null});
-    }
+    const release=()=>port.postMessage({done:size});
+    if (!tiles.put(db,key,{saved,packet},size,release)) {release();return;}
+    for (const client of clients) client.postMessage({key});
   };
 }
