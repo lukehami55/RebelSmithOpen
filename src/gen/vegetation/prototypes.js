@@ -84,16 +84,14 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       for (const which of ['near','far']) {
         const range=new THREE.Vector4(...t[which]);
         if (crop && quality==='balanced') which==='near'?range.set(0,0,8,16):range.set(8,16,74,145);
-        if (name.startsWith('vineyard') && which==='far') {
-          // Both tiers sample the original 320–420 m fade. Only the
-          // degenerate walls leave at 211 m (see materials.js).
-          const fade=new THREE.Vector4(range.x,range.y,320,420),detail=new THREE.Vector4(0,0,0,1);
-          const full=toGeometry(built.far),roof=vineStrips(full);
-          tier('far',new THREE.Vector4(range.x,range.x,211,211),full,built.far.triangles,detail,{wind:false,field:true,fade});
-          tier('rows',new THREE.Vector4(211,211,320,420),roof,roof.index.count/3,detail,{wind:false,field:true,fade});
-          continue;
-        }
+        // The trellis stays visible from above. Keep its leaves through
+        // the drone's footprint, including shorter, less vigorous vines.
+        if (name.startsWith('vineyard') && which==='far') {range.z=320;range.w=420;}
         tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
+        if (name.startsWith('vineyard') && which==='far') {
+          const far=list.at(-1);
+          far.strips=[0,-1,1].map(side=>vineStrips(far.geometry,side));
+        }
       }
     } else {
       const whole=toGeometry(built.near),{ranks}=built.near,how=thinOf(name,group,t),detail=new THREE.Vector4(how.full,how.thin,growOf(name),how.least),stops=[0,...t.cuts,t.out[1]];
@@ -122,13 +120,19 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   return {forms,impostor,uniforms,textures,stats,renderer,
     dispose() {
       textures.albedo.dispose();textures.surface.dispose();atlas.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
-      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();}}
+      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {
+        t.geometry.dispose();t.material.dispose();t.prepass?.dispose();
+        for (const strip of t.strips ?? []) strip.dispose();
+      }}
     }};
 }
 
-export function vineStrips(full) {
-  const roof=new THREE.BufferGeometry(),layers=full.getAttribute('vegData');
-  for (const [key,attribute] of Object.entries(full.attributes)) roof.setAttribute(key,attribute);
-  roof.setIndex(new THREE.BufferAttribute(full.index.array.filter(i=>layers.getX(i)===LAYER.cropMass_vineyard),1));
-  return roof;
+// A ridge seen from above needs both roof faces. Seen from one side it
+// needs that wall and its roof. Keep the original winding, UVs and normals.
+export function vineStrips(full,side=0) {
+  const g=new THREE.BufferGeometry(),{normal,vegData}=full.attributes;
+  for (const [key,attribute] of Object.entries(full.attributes)) g.setAttribute(key,attribute);
+  g.setIndex(new THREE.BufferAttribute(full.index.array.filter(i=>
+    side?side*normal.getX(i)>0:vegData.getX(i)===LAYER.cropMass_vineyard),1));
+  return g;
 }

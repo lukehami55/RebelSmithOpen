@@ -12,6 +12,19 @@ const CELL=32;
 const BUCKETS=24;
 const SHRUB_SHADOW=70,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
 
+// See the ridge section in crop-forms.js. In local metres a wall leans
+// out at least .33 per metre up, and each roof falls at least .51 per
+// metre across. Only omit faces strictly on the far side of these planes.
+// The margin covers every row centre, plus a guard for camera precision.
+export function vinePool(data,o,dx,dy,dz,margin) {
+  if (dy>=0) return 1;
+  const yaw=data[o+3],x=(dz*Math.sin(yaw)-dx*Math.cos(yaw))/data[o+4];
+  const y=-dy/data[o+5],width=data[o+7]>0?data[o+7]:1;
+  if (Math.abs(x)+margin<.30*y*width) return 2;
+  if (Math.abs(x)-margin>2.1*(y+.1)*width) return x<0?3:4;
+  return 1;
+}
+
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
 function release(geometry) {
@@ -118,6 +131,11 @@ export class VegetationLod {
       this.kinds[form.name]={form,reach:last.range.w,
         pools:form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.name}:${t.name}`})),
         shadow:shadows && form.shadow?new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.name}:shadow`}):null};
+      if (last.strips) {
+        const kind=this.kinds[form.name];
+        kind.rowMargin=form.name.endsWith('End')?.1:4.6;
+        last.strips.forEach((g,i)=>kind.pools.push(new Pool(this.group,g,last.material,{name:`veg:${form.name}:rows${i}`})));
+      }
     }
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
@@ -323,7 +341,13 @@ export class VegetationLod {
         for (let t=0;t<tiers.length;t++) {
           const r=tiers[t].range;
           // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.
-          if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {pools[t].push(data,o);instances++;}
+          if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {
+            // A fading or shedding row can shrink differently at its two
+            // ends. Keep all its faces, as well as those of nearby vines.
+            const strip=tiers[t].strips && d>=110 && d<319 && (data[o+11]<1 || uniforms.uLeaf.value===1);
+            pools[strip?vinePool(data,o,dx,dy,dz,c.kind.rowMargin):t].push(data,o);
+            instances++;
+          }
         }
       }
     }

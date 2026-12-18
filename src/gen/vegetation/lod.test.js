@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {STRIDE} from '../../core/packets.js';
-import {VegetationLod} from './lod.js';
+import {VegetationLod,vinePool} from './lod.js';
 import {vineStrips} from './prototypes.js';
 import {buildForm} from './forms.js';
 import {LAYER} from './layers.js';
@@ -20,8 +20,40 @@ test('distant trellises keep both slopes and all headland rows on the original v
     const kept=new Set(roof.index.array);
     for (const i of full.index.array) {
       assert.equal(kept.has(i),far.data[4*i]===LAYER.cropMass_vineyard);
-      assert.ok(far.data[4*i+2]/255>.53 && far.data[4*i+2]/255<.6);
     }
+  }
+});
+
+test('vine strips never drop a front-facing triangle, including scaled and rotated end rows',()=>{
+  for (const [name,margin] of [['vineyard',4.6],['vineyardEnd',.1]]) {
+    const {far}=buildForm(name),g=new T.BufferGeometry();
+    g.setIndex(new T.BufferAttribute(far.index,1));
+    g.setAttribute('normal',new T.BufferAttribute(far.normal,3,true));
+    g.setAttribute('vegData',new T.BufferAttribute(far.data,4));
+    const masks=[null,null,...[0,-1,1].map(side=>new Set(vineStrips(g,side).index.array))];
+    const used=new Set();
+    for (const width of [.4,1,1.65]) for (const yaw of [0,1.7,-2.1]) {
+      const data=[0,0,0,yaw,1.35,.85,1,width],up=new T.Vector3(0,1,0);
+      const vertices=Array.from({length:far.position.length/3},(_,i)=>{
+        const v=new T.Vector3().fromArray(far.position,3*i),x=far.root[4*i];
+        v.x=x+(v.x-x)*width;
+        return v.multiply(new T.Vector3(1.35,.85,1)).applyAxisAngle(up,yaw);
+      });
+      const faces=[];
+      for (let j=0;j<far.index.length;j+=3) {
+        const [a,b,c]=far.index.subarray(j,j+3);
+        faces.push([a,new T.Plane().setFromCoplanarPoints(vertices[a],vertices[b],vertices[c])]);
+      }
+      for (let angle=-90;angle<=90;angle++) {
+        const q=angle*Math.PI/180,eye=new T.Vector3(160*Math.sin(q),160*Math.cos(q),53).applyAxisAngle(up,yaw);
+        const pool=vinePool(data,0,-eye.x,-eye.y,-eye.z,margin);
+        used.add(pool);
+        if (pool===1) continue;
+        for (const [i,plane] of faces) if (!masks[pool].has(i)) assert.ok(plane.distanceToPoint(eye)<0);
+      }
+      assert.equal(vinePool(data,0,-160,10,0,margin),1);
+    }
+    assert.deepEqual([...used].sort(),[1,2,3,4]);
   }
 });
 

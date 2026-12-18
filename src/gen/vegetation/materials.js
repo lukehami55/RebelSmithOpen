@@ -55,13 +55,6 @@ vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
 // Crop roots have w=1. Tree pruning uses positive variants too,
 // so identify trellises by their two atlas layers.
 if (vegData.x==${LAYER.crop_vineyard}. || vegData.x==${LAYER.cropMass_vineyard}.) {
-  // Draw the same row as two sloped strips in the distance. Fold the
-  // walls into the lower edge of the roof before dropping their indices.
-  if (uDetail.w==1. && vegD>150. && position.x!=vegRoot.x) {
-    float fold=smoothstep(150.,210.,vegD);
-    vec2 foot=vec2(vegRoot.x+sign(position.x-vegRoot.x)*vegData.z/255.,-.035);
-    transformed.xy=mix(transformed.xy,mix(vegRoot.xy,foot,vegG),fold);
-  }
   if (iScale.w>0.) transformed.x=vegRoot.x+(transformed.x-vegRoot.x)*iScale.w;
 }
 if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,fract(iTint.w),vegData.z/255.,uSize.x,vegCalm);
