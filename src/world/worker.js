@@ -6,7 +6,9 @@ import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
+import {scheduleEvidence} from '../data/evidence-work.js';
 import {Turns} from './turns.js';
+import {PacketCache} from './finished-tiles.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
@@ -32,7 +34,7 @@ const served=(kind,port)=>{if (!scoutStats) {scoutStats=createScoutStats();start
 const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
-const turns=new Turns();
+const turns=new Turns(),cache=new PacketCache();
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
 setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN++;lagAt=n;},100);
@@ -47,6 +49,7 @@ reset();
 
 async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
   const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
+  scheduleEvidence(job.signal,turns,job);
   jobs.set(key,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
   stage('fetch');
@@ -54,6 +57,16 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     let t=performance.now();
     const lag0=[lagSum,lagN];
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
+    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options).catch(()=>({}));
+    controller.signal.throwIfAborted();
+    if (packet) {
+      mark('cache');
+      at.done=Math.round(performance.timeOrigin+performance.now());
+      Object.assign(packet,{epoch,trace:at,work:work()});
+      packet.meta.timing=timing;
+      postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
+      return;
+    }
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {
@@ -157,7 +170,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       while (held.size>HOLD) held.delete(held.keys().next().value);
       message.staged=true;
     }
-    postMessage(message,transferables([out.meshes,out.instances,index,out.cover]));
+    const buffers=transferables([out.meshes,out.instances,index,out.cover]);
+    cache.deliver(db,source.map.releaseName,origin,options,message,buffers,turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
@@ -195,12 +209,18 @@ async function horizon(job) {
   } finally {jobs.delete(id);}
 }
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
-async function scout({bx,bz,origin,epoch}) {
+async function scout({bx,bz,origin,epoch,part}) {
   const controller=new AbortController(),id=`scout ${bx},${bz}`,{signal}=controller,box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
   jobs.set(id,controller);
-  source.map.ahead=true;
-  const maps=['buildings','transportation','base','open','places','addresses'].map(t=>source.map.theme(t,geo,{signal,count(){}}));
-  await Promise.allSettled([source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.imagery.prepare(bx,bz,origin,signal),source.roadFacts.ahead(geo,signal),...maps]);
+  scheduleEvidence(signal,turns,{tx:bx*2,tz:bz*2});
+  const reads=[];
+  if (part!=='land') reads.push(source.imagery.prepare(bx,bz,origin,signal));
+  if (part!=='photos') {
+    source.map.ahead=true;
+    reads.push(source.elevation.sheet(Math.floor(bx/2),Math.floor(bz/2),origin,signal),source.roadFacts.ahead(geo,signal));
+    for (const theme of ['buildings','transportation','base','open','places','addresses']) reads.push(source.map.theme(theme,geo,{signal,count(){}}));
+  }
+  await Promise.allSettled(reads);
   jobs.delete(id);
   postMessage({type:'scouted',epoch,key:`${bx},${bz}`,work:work()});
 }
@@ -208,6 +228,7 @@ async function scout({bx,bz,origin,epoch}) {
 async function sheet({sx,sz,origin,epoch}) {
   const controller=new AbortController(),id=`sheet ${sx},${sz}`;
   jobs.set(id,controller);
+  scheduleEvidence(controller.signal,turns,{tx:sx*4,tz:sz*4});
   try {await source.elevation.sheet(sx,sz,origin,controller.signal);} catch {/* the tile that needs it asks again */}
   jobs.delete(id);
   postMessage({type:'sheeted',epoch,work:work()});
@@ -234,8 +255,9 @@ self.onmessage=({data})=>{
   else if (data.type==='horizon') horizon(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
-  else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player.x,data.player.z);}
+  else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player);}
   else if (data.type==='sched') setSched(data.list);
+  else if (data.type==='writer') cache.attach(data.port);
   else if (data.type==='net') attachNet(data.port);
   else if (data.type==='photos') attachPhotos(data.port);
   else if (data.type==='photoClient') {photoScout=true;servePhotos(served('photos',data.port),()=>source);}
@@ -244,7 +266,7 @@ self.onmessage=({data})=>{
   else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
-  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource);
+  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

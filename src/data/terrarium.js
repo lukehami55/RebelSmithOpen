@@ -1,3 +1,4 @@
+import {compute} from './evidence-work.js';
 // Worldwide coarse elevation (Mapzen/Tilezen Terrain Tiles on AWS, public).
 // Used for distant country and where the national survey does not answer.
 import {sharedRead} from './requests.js';
@@ -14,12 +15,15 @@ async function tile(z,x,y,signal) {
     const response=await netFetch(`${ROOT}/${key}.png`,{signal:shared,limit:12000,geo:tileGeo(z,x,y),rank:z>12?RANK.near:RANK.far,keep:true});
     if (!response.ok) throw new Error(`Terrain tile HTTP ${response.status}`);
     const bitmap=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
-    const canvas=new OffscreenCanvas(256,256),ctx=canvas.getContext('2d',{willReadFrequently:true});
-    ctx.drawImage(bitmap,0,0);
-    bitmap.close();
-    const data=ctx.getImageData(0,0,256,256).data,heights=new Float32Array(65536);
-    canvas.width=canvas.height=0;
-    for (let i=0;i<65536;i++) heights[i]=data[i*4]*256+data[i*4+1]+data[i*4+2]/256-32768;
+    const heights=await compute(shared,()=>{
+      const canvas=new OffscreenCanvas(256,256),ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(bitmap,0,0);
+      bitmap.close();
+      const data=ctx.getImageData(0,0,256,256).data,heights=new Float32Array(65536);
+      canvas.width=canvas.height=0;
+      for (let i=0;i<65536;i++) heights[i]=data[i*4]*256+data[i*4+1]+data[i*4+2]/256-32768;
+      return heights;
+    });
     cache.set(key,heights);
     return heights;
   });
@@ -38,11 +42,13 @@ export async function terrariumHeights(coords,z,signal) {
     }
   }
   const loaded=new Map(await Promise.all([...keys].map(async ([k,[x,y]])=>[k,await tile(z,((x%n)+n)%n,y,signal)])));
-  const at=(i,j)=>loaded.get(`${Math.floor(i/256)},${Math.floor(j/256)}`)[(((j%256)+256)%256)*256+((i%256)+256)%256];
-  const out=new Float32Array(count);
-  for (let k=0;k<count;k++) {
-    const i=Math.floor(u[k]),j=Math.floor(v[k]),a=u[k]-i,b=v[k]-j;
-    out[k]=(at(i,j)*(1-a)+at(i+1,j)*a)*(1-b)+(at(i,j+1)*(1-a)+at(i+1,j+1)*a)*b;
-  }
-  return out;
+  return compute(signal,()=>{
+    const at=(i,j)=>loaded.get(`${Math.floor(i/256)},${Math.floor(j/256)}`)[(((j%256)+256)%256)*256+((i%256)+256)%256];
+    const out=new Float32Array(count);
+    for (let k=0;k<count;k++) {
+      const i=Math.floor(u[k]),j=Math.floor(v[k]),a=u[k]-i,b=v[k]-j;
+      out[k]=(at(i,j)*(1-a)+at(i+1,j)*a)*(1-b)+(at(i,j+1)*(1-a)+at(i+1,j+1)*a)*b;
+    }
+    return out;
+  });
 }

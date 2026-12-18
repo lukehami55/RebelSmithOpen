@@ -1,4 +1,5 @@
-import {fromCustomClient} from 'geotiff';
+import {compute} from './evidence-work.js';
+import {fromCustomClient,getDecoder} from 'geotiff';
 import {sharedRead} from './requests.js';
 import proj4 from 'proj4';
 import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
@@ -169,55 +170,71 @@ ${from}`;
   }
 
   async rasterWindow(image,reference,coordinates,heights,signal) {
-    const keys = reference.getGeoKeys();
-    const code = keys?.ProjectedCSTypeGeoKey ?? 4326;
-    let projection;
-    if (code !== 4326) {
-      const alaskaAlbers='+proj=aea +lat_0=50 +lon_0=-154 +lat_1=55 +lat_2=65 +datum=NAD83 +units=m +no_defs';
-      const datum = code >= 26901 && code <= 26923 ? 'NAD83' : code >= 32601 && code <= 32660 ? 'WGS84' : null;
-      if (code!==3338 && code!==6350 && !datum) throw new Error(`Unsupported DEM CRS EPSG:${code}`);
-      projection=proj4('EPSG:4326',code===3338 ? alaskaAlbers :
-        code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`);
-    }
-    const [originX,originY] = reference.getOrigin(), [dx,dy] = image.getResolution(reference);
-    const pixelOffset = keys?.GTRasterTypeGeoKey === 2 ? 0 : 0.5;
-    const projected = new Float64Array(coordinates.length);
-    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-    const cols = image.getWidth(), rows = image.getHeight();
-    for (let i=0; i<coordinates.length; i+=2) {
-      const input=[coordinates[i],coordinates[i+1]];
-      const [x,y]=projection ? projection.forward(input) : input;
-      const px=(x-originX)/dx-pixelOffset, py=(y-originY)/dy-pixelOffset;
-      projected[i]=px;
-      projected[i+1]=py;
-      if (px<-.6 || py<-.6 || px>cols-.4 || py>rows-.4) continue;
-      x0=Math.min(x0,px); y0=Math.min(y0,py); x1=Math.max(x1,px); y1=Math.max(y1,py);
-    }
-    if (!Number.isFinite(x0)) return 0;
-    const window=[Math.max(0,Math.floor(x0)),Math.max(0,Math.floor(y0)),
-      Math.min(cols,Math.floor(x1)+2),Math.min(rows,Math.floor(y1)+2)];
+    const region=await compute(signal,()=>{
+      const keys = reference.getGeoKeys();
+      const code = keys?.ProjectedCSTypeGeoKey ?? 4326;
+      let projection;
+      if (code !== 4326) {
+        const alaskaAlbers='+proj=aea +lat_0=50 +lon_0=-154 +lat_1=55 +lat_2=65 +datum=NAD83 +units=m +no_defs';
+        const datum = code >= 26901 && code <= 26923 ? 'NAD83' : code >= 32601 && code <= 32660 ? 'WGS84' : null;
+        if (code!==3338 && code!==6350 && !datum) throw new Error(`Unsupported DEM CRS EPSG:${code}`);
+        projection=proj4('EPSG:4326',code===3338 ? alaskaAlbers :
+          code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`);
+      }
+      const [originX,originY] = reference.getOrigin(), [dx,dy] = image.getResolution(reference);
+      const pixelOffset = keys?.GTRasterTypeGeoKey === 2 ? 0 : 0.5;
+      const projected = new Float64Array(coordinates.length);
+      let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+      const cols = image.getWidth(), rows = image.getHeight();
+      for (let i=0; i<coordinates.length; i+=2) {
+        const input=[coordinates[i],coordinates[i+1]];
+        const [x,y]=projection ? projection.forward(input) : input;
+        const px=(x-originX)/dx-pixelOffset, py=(y-originY)/dy-pixelOffset;
+        projected[i]=px;
+        projected[i+1]=py;
+        if (px<-.6 || py<-.6 || px>cols-.4 || py>rows-.4) continue;
+        x0=Math.min(x0,px); y0=Math.min(y0,py); x1=Math.max(x1,px); y1=Math.max(y1,py);
+      }
+      if (!Number.isFinite(x0)) return null;
+      const window=[Math.max(0,Math.floor(x0)),Math.max(0,Math.floor(y0)),
+        Math.min(cols,Math.floor(x1)+2),Math.min(rows,Math.floor(y1)+2)];
+      return {projected,window,cols,rows};
+    });
+    if (!region) return 0;
+    const {projected,window,cols,rows}=region;
+    // GeoTIFF fetches each range before invoking the decoder. Take the slot
+    // there, never while waiting for the file or for the decoder module.
+    const pool={bindParameters(compression,parameters) {
+      let decoder;
+      return {async decode(slice) {
+        const reader=await (decoder??=getDecoder(compression,parameters));
+        return compute(signal,()=>reader.decode(slice));
+      }};
+    }};
     const windowRead=new AbortController();
     const until=AbortSignal.any([signal,windowRead.signal]);
     places.set(until,boxOf(coordinates));
-    const raster=await image.readRasters({window,samples:[0],interleave:true,signal:until}).finally(()=>windowRead.abort());
-    const width=window[2]-window[0], height=window[3]-window[1];
-    const nodata=image.getGDALNoData() ?? reference.getGDALNoData();
-    function usable(value) {return Number.isFinite(value) && value !== nodata && value > -500 && value < 9000;}
-    let filled=0;
-    for (let i=0; i<heights.length; i++) {
-      if (Number.isFinite(heights[i])) continue;
-      const px=projected[i*2], py=projected[i*2+1];
-      if (px<-.6 || py<-.6 || px>cols-.4 || py>rows-.4) continue;
-      const x=Math.min(width-1,Math.max(0,px-window[0])), y=Math.min(height-1,Math.max(0,py-window[1]));
-      const ix=Math.floor(x), iy=Math.floor(y), a=x-ix, b=y-iy;
-      const right=Math.min(width-1,ix+1), bottom=Math.min(height-1,iy+1);
-      const values=[raster[iy*width+ix],raster[iy*width+right],raster[bottom*width+ix],raster[bottom*width+right]];
-      const weights=[(1-a)*(1-b),a*(1-b),(1-a)*b,a*b];
-      let value=0,total=0;
-      for (let j=0; j<4; j++) if (usable(values[j])) {value+=values[j]*weights[j];total+=weights[j];}
-      if (total > 0) {heights[i] = value/total; filled++;}
-    }
-    return filled;
+    const raster=await image.readRasters({window,pool,samples:[0],interleave:true,signal:until}).finally(()=>windowRead.abort());
+    return compute(signal,()=>{
+      const width=window[2]-window[0], height=window[3]-window[1];
+      const nodata=image.getGDALNoData() ?? reference.getGDALNoData();
+      function usable(value) {return Number.isFinite(value) && value !== nodata && value > -500 && value < 9000;}
+      let filled=0;
+      for (let i=0; i<heights.length; i++) {
+        if (Number.isFinite(heights[i])) continue;
+        const px=projected[i*2], py=projected[i*2+1];
+        if (px<-.6 || py<-.6 || px>cols-.4 || py>rows-.4) continue;
+        const x=Math.min(width-1,Math.max(0,px-window[0])), y=Math.min(height-1,Math.max(0,py-window[1]));
+        const ix=Math.floor(x), iy=Math.floor(y), a=x-ix, b=y-iy;
+        const right=Math.min(width-1,ix+1), bottom=Math.min(height-1,iy+1);
+        const values=[raster[iy*width+ix],raster[iy*width+right],raster[bottom*width+ix],raster[bottom*width+right]];
+        const weights=[(1-a)*(1-b),a*(1-b),(1-a)*b,a*b];
+        let value=0,total=0;
+        for (let j=0; j<4; j++) if (usable(values[j])) {value+=values[j]*weights[j];total+=weights[j];}
+        if (total > 0) {heights[i] = value/total; filled++;}
+      }
+      return filled;
+    });
   }
 
   /**

@@ -1,5 +1,6 @@
 // The laser survey of a tile is read in the scout (world/worker.js), which is idle most of the time: decoding and reading the
 // points is about a sixth of a tile's work, and on a tile worker it holds up the tiles behind it. Same inputs, same code, same answer.
+import {scheduleEvidence} from '../evidence-work.js';
 import {latticeSampler} from '../tile-source.js';
 
 let line=null,asked=0,served=0;
@@ -17,7 +18,7 @@ export function attachLidar(port) {
   };
 }
 /** Scout: answers a tile worker's line from its own LidarSource (lidar() gives the current one). */
-export function serveLidar(port,lidar) {
+export function serveLidar(port,lidar,turns) {
   const jobs=new Map();
   // It keeps the decoded nodes the tile workers no longer keep: every line adds one worker's budget.
   served++;
@@ -27,6 +28,7 @@ export function serveLidar(port,lidar) {
     jobs.set(data.id,controller);
     try {
       const {bounds,origin,buildings,upright,lattice}=data,source=lidar();
+      if (turns) scheduleEvidence(controller.signal,turns,{tx:bounds[0]/256,tz:bounds[1]/256});
       source.most=CACHE*served;
       const result=await source.load(bounds,origin,{signal:controller.signal,buildings,upright,groundHeight:latticeSampler(lattice)});
       port.postMessage({id:data.id,result});

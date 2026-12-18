@@ -3,6 +3,7 @@
 //   const lidar=new LidarSource({assetBase});            // URL of the app's assets/ directory
 //   const result=await lidar.load(bounds,origin,{signal,buildings,groundHeight,maxBytes});
 //   result: null where no project covers the tile, otherwise {project,year,canopies,roofs,stats}
+import {compute} from '../evidence-work.js';
 import {sharedRead} from '../requests.js';
 import {decodeIndex,projectsAt,verticalUnit} from './coverage.js';
 import {mercatorFrame,grow} from './frame.js';
@@ -86,7 +87,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    const result=await this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright);
+    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,pause));
     stats.ms.total=since(began);
     return result;
   }
@@ -123,10 +124,12 @@ export class LidarSource {
           const fresh=await sharedRead(this.pending,url,signal,async shared=>{
             const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes),geo);
             if (!buffer) return null;
-            const t=performance.now(),points=decode(buffer);
-            const value={...points,bytes:buffer.byteLength};
-            stats.ms.decode+=performance.now()-t;
-            decoded('laz',url.slice(-40),performance.now()-t);
+            const value=await compute(shared,()=>{
+              const t=performance.now(),points=decode(buffer),ms=performance.now()-t;
+              stats.ms.decode+=ms;
+              decoded('laz',url.slice(-40),ms);
+              return {...points,bytes:buffer.byteLength};
+            });
             this.keep(url,value);
             return value;
           });
@@ -166,9 +169,9 @@ export class LidarSource {
   }
 
   /** In pieces: between them the worker hears its messages and a tile wanted sooner may take its turn (stats.ms.interpret counts work only). */
-  async interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[]) {
+  async interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[],pause=breathe) {
     let t=performance.now(),spent=0;
-    const rest=async()=>{spent+=performance.now()-t;await breathe();t=performance.now();};
+    const rest=async()=>{spent+=performance.now()-t;await pause();t=performance.now();};
     const result=await this.read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,rest);
     stats.ms.interpret=Math.round(spent+performance.now()-t);
     return result;

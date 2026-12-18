@@ -37,9 +37,9 @@ test('a terminated thread is replaced and its unanswered tile finishes',{timeout
   assert.equal(pool.restarts,1);
 });
 
-function fixture() {
+function fixture(options={}) {
   const received=[];
-  const pool=new GenerationPool({tiles:2,distance:1,net,lidar:true,canopy:true,receive:m=>received.push(m),create:()=>({
+  const pool=new GenerationPool({tiles:2,distance:1,net,...options,lidar:true,canopy:true,receive:m=>received.push(m),create:()=>({
     sent:[],terminate() {this.dead=true;},
     postMessage(m) {m.port?.close();this.sent.push(m);},
     reply(data) {this.onmessage({data});},
@@ -99,4 +99,25 @@ test('scout failure renews dependent ports and staged detail, leaving horizon wo
   distance.terminate();
   pool.check(performance.now());
   assert.equal(distance.worker.sent.at(-1).key,'patch');
+});
+
+test('land prefetch recovers independently and restarted tile workers reconnect to the writer',()=>{
+  let connected=0;
+  const writer={postMessage({port}) {connected++;port.close();}};
+  const {pool,slot}=fixture({split:true,writer}),[photos,land]=pool.scouts;
+  assert.equal(connected,2);
+  const job={type:'scout',part:'land',bx:1,bz:2,epoch:1};
+  land.postMessage(job);
+  const now=performance.now()+SILENCE+1;
+  photos.last=now;
+  pool.check(now);
+  assert.equal(pool.restarts,1);
+  assert.equal(land.worker.sent.at(-1),job);
+  assert.equal(connected,2);
+  land.worker.reply({type:'scouted',key:'1,2',epoch:1});
+  slot.postMessage(load('busy'));
+  slot.terminate();
+  pool.check(now);
+  assert.equal(connected,3);
+  assert.deepEqual(slot.worker.sent.map(m=>m.type),['net','sched','writer','photos','lidar','canopy','load']);
 });

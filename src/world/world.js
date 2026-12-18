@@ -72,12 +72,17 @@ export class World {
     this.net.onmessage=({data})=>{if (data.type==='log') this.netLog?.(data.log);else this.wire=data;};
     const cores=navigator.hardwareConcurrency || 4;
     // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
+    if (typeof __TILE_VERSION__==='string' && __TILE_VERSION__) {
+      try {this.writer=new Worker(new URL('./tile-writer.js',import.meta.url),{type:'module'});}
+      catch { /* a cache is optional */ }
+    }
     this.generation=new GenerationPool({net:this.net,receive:data=>this.receive(data),
       tiles:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),
-      distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT});
+      distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
     this.workers=this.generation.tiles;
     this.distance=this.generation.distance;
     this.scoutWorker=this.generation.scout;
+    this.scouts=this.generation.scouts;
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
     this.homes=new Map(); // 512 m block -> the worker that holds its sources
     this.beyond=new Set();
@@ -118,7 +123,7 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker]) worker.postMessage({type:'reset',assetBase,visit,markets,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
+    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage({type:'reset',assetBase,visit,markets,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
@@ -285,17 +290,18 @@ export class World {
     // sheet takes seconds to read, and the first past the arrival would otherwise be asked for only as the player sets off at speed.
     if (Math.hypot(player.vx,player.vz)<3 && !this.sheeting) {
       const sheet=nextSheet(player,this.radius+1100,this.sheets);
-      if (sheet) {rememberRecent(this.sheets,sheet.key,null,128);this.sheeting++;this.scoutWorker.postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
+      if (sheet) {rememberRecent(this.sheets,sheet.key,null,128);this.sheeting++;this.scouts.at(-1).postMessage({type:'sheet',sx:sheet.sx,sz:sheet.sz,origin:this.origin,epoch:this.epoch});}
     }
     // Where a ball comes down is sent for first: its squares (512 m, as scoutSquares) before the country about the player.
     const asked=[];
     for (const a of this.also ?? []) for (let bz=Math.floor((a.z-a.r)/512);bz<=Math.floor((a.z+a.r)/512);bz++) for (let bx=Math.floor((a.x-a.r)/512);bx<=Math.floor((a.x+a.r)/512);bx++) asked.push({key:`${bx},${bz}`,bx,bz});
     for (const next of [...asked,...scoutSquares(player,this.radius,this.pending.size?64:400)]) {
-      if (this.scouting>=20) return;
+      if (this.scouting>=20*this.scouts.length) return;
       if (this.scouted.has(next.key)) continue;
       rememberRecent(this.scouted,next.key,null,256);
-      this.scouting++;
-      this.scoutWorker.postMessage({type:'scout',bx:next.bx,bz:next.bz,origin:this.origin,epoch:this.epoch});
+      this.scouting+=this.scouts.length;
+      this.scouts.forEach((worker,i)=>worker.postMessage({type:'scout',part:this.scouts.length===1?'all':i?'land':'photos',
+        bx:next.bx,bz:next.bz,origin:this.origin,epoch:this.epoch}));
     }
   }
   /** The road the player is driving, ahead of them ([[x,z],...] for arrival.js), thought about a few times a second. lanesNear: the game's lane index. */
@@ -342,7 +348,7 @@ export class World {
     if (t && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (t && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,this.scoutWorker,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data) {

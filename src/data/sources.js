@@ -1,3 +1,4 @@
+import {compute} from './evidence-work.js';
 import {PMTiles, FetchSource} from 'pmtiles';
 import {abortableDelay,sharedRead} from './requests.js';
 import {netFetch,RANK,tileGeo} from './net.js';
@@ -59,6 +60,13 @@ function tileRange(bounds, zoom) {
   return result;
 }
 
+const RELEASE_URL='https://release.invalid/overture';
+const releaseStore=()=>globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
+async function heldRelease(store) {
+  const r=await store?.match(RELEASE_URL).catch(()=>null);
+  return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
+}
+
 export class MapSource {
   constructor(count) {
     this.tiles = new Keep('map tiles',{bytes:18e6,count:64,of:tile=>tile.bytes});
@@ -68,16 +76,17 @@ export class MapSource {
     this.count=count;
   }
 
+  /** A cold miss must not wait for a catalogue request to start the other sources. */
+  async knownRelease() {
+    return this.releaseName ?? heldRelease(await releaseStore());
+  }
+
   /** The release everyone reads: asked once, agreed by all workers and kept for a week, so one place is never two worlds. */
   async release(context) {
     if (this.releaseName) return this.releaseName;
-    const url='https://release.invalid/overture',store=await globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
-    const held=async()=>{
-      const r=await store?.match(url).catch(()=>null);
-      return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
-    };
+    const store=await releaseStore();
     const settle=async()=>{
-      const known=await held();
+      const known=await heldRelease(store);
       if (known) return known;
       let name=null;
       for (let attempt=0;attempt<2 && !name;attempt++) try {
@@ -86,7 +95,7 @@ export class MapSource {
         const version=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
         if (/^\d{4}-\d{2}-\d{2}\.\d+$/.test(version)) name=version;
       } catch {context.signal.throwIfAborted();}
-      await store?.put(url,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
+      await store?.put(RELEASE_URL,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
       return name ?? RELEASE;
     };
     this.releaseName=await sharedRead(this.pending,'overture/latest',context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());
@@ -122,6 +131,11 @@ export class MapSource {
 
   async readTile(theme,z,x,y,context,archive) {
     let decoded = {}, weight = 0;
+    const unpack=(bytes,layers)=>compute(context.signal,()=>{
+      const t=performance.now(),features=decodeMvtTile(bytes,z,x,y,layers);
+      noteDecode('mvt',`${theme}/${z}/${x}/${y}`,performance.now()-t);
+      return features;
+    });
     if (theme === 'open') {
       if (!this.openTemplate) {
         this.openTemplate=await sharedRead(this.pending,'open template',context.signal,async signal=>{
@@ -137,11 +151,11 @@ export class MapSource {
         input = await new Response(stream).arrayBuffer();
       }
       weight = input.byteLength;
-      if (!this.ahead) {const t=performance.now();decoded = decodeMvtTile(input,z,x,y,OPEN_LAYERS);noteDecode('mvt',`open/${z}/${x}/${y}`,performance.now()-t);}
+      if (!this.ahead) decoded=await unpack(input,OPEN_LAYERS);
     } else {
       const tile = await archive.getZxy(z,x,y,context.signal);
       if (tile) weight = tile.data.byteLength;
-      if (tile && !this.ahead) {const t=performance.now();decoded = decodeMvtTile(tile.data,z,x,y,THEME_LAYERS[theme]);noteDecode('mvt',`${theme}/${z}/${x}/${y}`,performance.now()-t);}
+      if (tile && !this.ahead) decoded=await unpack(tile.data,THEME_LAYERS[theme]);
     }
     context.signal.throwIfAborted();
     // Readers know the tile by its address, which is also the name of a layer.

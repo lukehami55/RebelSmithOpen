@@ -1,0 +1,82 @@
+// Only complete worker packets cross visits. Use the exact local frame:
+// meshes, controls and the surface index contain local coordinates.
+import {tiles,WRITE_BUDGET} from './tile-store.js';
+import {samePhotos} from '../data/imagery.js';
+
+const VERSION=typeof __TILE_VERSION__==='string'?__TILE_VERSION__:'';
+const WEEK=7*864e5;
+// The scheduler's default onset of fast travel.
+const FAST=12;
+
+export function packetKey(version,release,origin,key,options) {
+  const {centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0}=origin;
+  return JSON.stringify([version,release,centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0,key,
+    options.streets,options.roadlook,options.markets]);
+}
+
+export function completePacket(packet) {
+  return !packet.staged && !packet.degraded.length && !packet.lacks.length &&
+    !Object.keys(packet.meta.timing).some(k=>k.endsWith('Error')) &&
+    packet.meta.surveys.photos.length>0 &&
+    packet.meta.surveys.photos.every(b=>b.source==='naip' && b.stamp);
+}
+
+// A slow writer can lose cache opportunities but never holds up delivery.
+// Count the original against the budget until its transaction settles.
+export class PacketCache {
+  pending=0;
+
+  attach(port) {
+    this.port=port;
+    port.onmessage=({data:{keys,key,done,full}})=>{
+      if (done) this.pending-=done;
+      if (full) this.full=true;
+      // A hint for misses only. Avoid queuing a new tile behind unrelated
+      // read/write transactions. Evicted or aborted writes still miss on disk.
+      if (keys) this.keys=new Set(keys);
+      if (key && this.keys) {
+        this.keys.add(key);
+        if (this.keys.size>2*tiles.count) this.keys=null; // fall back to normal reads on long trips
+      }
+    };
+  }
+
+  /** Start the database once, only on workers that make whole tiles. */
+  async lookup(map,origin,key,options) {
+    if (!VERSION || options.canopyCheck || !globalThis.indexedDB) return {};
+    const [db,release]=await Promise.all([tiles.open(),map.knownRelease()]);
+    if (!db || !release) return {db};
+    const id=packetKey(VERSION,release,origin,key,options);
+    if (this.keys && !this.keys.has(id)) return {db};
+    const record=await tiles.get(id);
+    if (record && Date.now()-record.saved<WEEK && await samePhotos(record.packet.meta.surveys.photos,origin)) {
+      return {db,packet:record.packet};
+    }
+    return {db};
+  }
+
+  deliver(db,release,origin,options,packet,buffers,player) {
+    // At speed, keep the beginning of a journey for the return trip only
+    // while the sender is idle and the store has room. Never churn the LRU.
+    const spare=Math.hypot(player.vx,player.vz)>=FAST;
+    if (!db || !release || !this.port || (spare && (this.pending || this.full)) || !completePacket(packet)) {
+      postMessage(packet,buffers);
+      return;
+    }
+    const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
+    if (this.pending+size>WRITE_BUDGET) {postMessage(packet,buffers);return;}
+
+    // Only a cache candidate needs two owners. Give the page an independent
+    // copy first (it can restore destroyed objects), then transfer the original
+    // to the writer. No synchronous IndexedDB snapshot on a tile worker.
+    postMessage(packet);
+    try {
+      const key=packetKey(VERSION,release,origin,packet.key,options);
+      this.port.postMessage({key,size,saved:Date.now(),packet,spare},buffers);
+      this.pending+=size;
+    } catch {
+      // The tile is already delivered. Losing the cache must not fail it.
+      this.port=null;
+    }
+  }
+}

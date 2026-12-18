@@ -1,3 +1,4 @@
+import {compute} from './evidence-work.js';
 // Heights on one shared lattice. The survey is asked for by the square kilometre, which costs the
 // services no more than a corner of one, and each sheet is chosen once for every worker. Aligned
 // 512 m blocks are cut from the sheets and blended where they overlap, so two tiles can never hold
@@ -58,7 +59,7 @@ export class ElevationBlocks {
     if (this.blocks.has(key)) return this.blocks.get(key);
     const sx=Math.floor(bx/PER),sz=Math.floor(bz/PER),sheet=await this.sheet(sx,sz,origin,signal,allow);
     if (this.blocks.has(key)) return this.blocks.get(key);
-    const block=cutBlock(sheet,bx-sx*PER,bz-sz*PER,bx,bz);
+    const block=await compute(signal,()=>cutBlock(sheet,bx-sx*PER,bz-sz*PER,bx,bz));
     this.blocks.set(key,block);
     return block;
   }
@@ -91,9 +92,9 @@ export class ElevationBlocks {
       const t=performance.now(),packed=new Float32Array(await held.arrayBuffer());
       decoded('sheet kept',`${sx},${sz}`,performance.now()-t);
       const label=decodeURIComponent(held.headers.get('x-source') ?? '');
-      return {bounds,heights:unpackHeights(packed,WIDE*WIDE),source:label,missing:0,errors:[],late:label==='worldwide terrain'};
+      return {bounds,heights:await compute(signal,()=>unpackHeights(packed,WIDE*WIDE)),source:label,missing:0,errors:[],late:label==='worldwide terrain'};
     }
-    const t=performance.now(),read=await this.read(bounds,origin,signal,allow),packed=packHeights(read.heights);
+    const t=performance.now(),read=await this.read(bounds,origin,signal,allow),packed=await compute(signal,()=>packHeights(read.heights));
     decoded('sheet read',`${sx},${sz}`,performance.now()-t);
     if (cache && !read.missing) {
       // Ground made in a hurry holds for this visit only.
@@ -101,7 +102,7 @@ export class ElevationBlocks {
       const keys=await cache.keys().catch(()=>[]);
       for (const old of keys.slice(0,Math.max(0,keys.length-KEEP))) await cache.delete(old).catch(()=>{});
     }
-    return {bounds,heights:unpackHeights(packed,WIDE*WIDE),source:read.source,missing:read.missing,errors:read.errors,late:read.late};
+    return {bounds,heights:await compute(signal,()=>unpackHeights(packed,WIDE*WIDE)),source:read.source,missing:read.missing,errors:read.errors,late:read.late};
   }
 
   /**
@@ -171,7 +172,7 @@ export class ElevationBlocks {
   /** {heights, source, errors, missing} on the shared lattice over a window. */
   async window(bounds,origin,side,signal,allow=false) {
     const blocks=await this.cover(bounds,origin,signal,allow);
-    return {heights:cutWindow(blocks,bounds,side),source:[...new Set(blocks.map(b=>b.source))].join(' | '),
+    return {heights:await compute(signal,()=>cutWindow(blocks,bounds,side)),source:[...new Set(blocks.map(b=>b.source))].join(' | '),
       errors:blocks.flatMap(b=>b.errors).slice(0,6),missing:blocks.reduce((n,b)=>n+b.missing,0),late:blocks.some(b=>b.late)};
   }
 }

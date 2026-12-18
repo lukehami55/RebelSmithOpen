@@ -71,20 +71,28 @@ class Slot {
 }
 
 export class GenerationPool {
-  constructor({net,receive,tiles,distance,lidar,canopy,create=spawn}) {
+  constructor({net,receive,tiles,distance,lidar,canopy,split=false,writer,create=spawn}) {
     this.net=net;
     this.receive=receive;
     this.spawn=create;
     this.channels=[['photos','photoClient']];
     if (lidar) this.channels.push(['lidar','lidarClient']);
     if (canopy) this.channels.push(['canopy','canopyClient']);
+    this.writer=writer;
     this.scout=new Slot(this,'scout');
+    this.scouts=split?[this.scout,new Slot(this,'land')]:[this.scout];
     this.tiles=Array.from({length:tiles},(_,i)=>new Slot(this,'tile'+i));
     this.distance=Array.from({length:distance},(_,i)=>new Slot(this,'distance'+i));
     for (const slot of this.tiles) this.connect(slot);
     this.restarts=0;
   }
   connect(slot) {
+    // A replacement tile worker needs its own port to the same cache writer.
+    if (this.writer) {
+      const line=new MessageChannel();
+      slot.worker.postMessage({type:'writer',port:line.port1},[line.port1]);
+      this.writer.postMessage({port:line.port2},[line.port2]);
+    }
     for (const [type,client] of this.channels) {
       const line=new MessageChannel();
       slot.worker.postMessage({type,port:line.port1},[line.port1]);
@@ -97,6 +105,8 @@ export class GenerationPool {
     const scout=this.scout.stalled(now) || (this.scout.worker && now-this.scout.last>SILENCE);
     const tiles=scout?this.tiles:this.tiles.filter(s=>s.stalled(now));
     const restart=[...this.distance.filter(s=>s.stalled(now))];
+    // Only the photo scout has serving ports and a periodic heartbeat.
+    if (this.scouts[1]?.stalled(now)) restart.push(this.scouts[1]);
     if (scout) restart.push(this.scout);
     if (scout || this.scout.worker) restart.push(...tiles);
     if (!restart.length) return;

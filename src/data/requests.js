@@ -1,3 +1,5 @@
+import {shareEvidence} from './evidence-work.js';
+
 // Share a bounded tile read while at least one nearby chunk needs it.
 export async function sharedRead(pending,key,signal,read) {
   signal.throwIfAborted();
@@ -12,6 +14,7 @@ export async function sharedRead(pending,key,signal,read) {
     // Once every client has gone it is aborted and nobody awaits it: its refusal is expected, not an error to report.
     job.result.catch(()=>{});
   }
+  const leave=shareEvidence(job.controller.signal,signal);
   job.clients++;
   let abort;
   const cancelled=new Promise((_,reject)=>{
@@ -22,6 +25,7 @@ export async function sharedRead(pending,key,signal,read) {
     return await Promise.race([job.result,cancelled]);
   } finally {
     signal.removeEventListener('abort',abort);
+    leave?.();
     job.clients--;
     if (!job.clients && pending.get(key)===job) {
       pending.delete(key);

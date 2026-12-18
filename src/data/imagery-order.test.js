@@ -266,3 +266,42 @@ test('an undecodable or blank image falls through before it can be kept',async t
   assert.equal((await (await worker()).block(13,0,origin,signal)).survey,'USGSNAIPPlus');
   assert.deepEqual(await held(13,0),['USGSNAIPPlus','USGSNAIPPlus']);
 });
+
+test('preparation, concurrent clients and crown reading share one decode per NAIP band',async t=>{
+  await setVisit('one-decode');
+  answer=()=>({status:200});
+  const {ImagerySource,servePhotos}=await import('./imagery.js');
+  const source=new ImagerySource(),decode=t.mock.method(globalThis,'createImageBitmap');
+  await source.prepare(17,2,origin,signal);
+  const replies=[],port={postMessage(m,transfer) {
+    assert.equal(transfer.length,2);
+    replies.push(structuredClone(m,{transfer}).block);
+    assert.equal(m.block.rgb.byteLength,0);
+    assert.equal(m.block.cir.byteLength,0);
+  }};
+  servePhotos(port,()=>({imagery:source}));
+  await Promise.all([1,2].map(id=>port.onmessage({data:{id,visit:currentVisit(),bx:17,bz:2,origin}})));
+  const held=source.retained(17,2,origin);
+  assert.equal(decode.mock.callCount(),2);
+  for (const b of replies) for (const band of ['rgb','cir']) {
+    assert.ok(held[band].byteLength);
+    assert.deepEqual(b[band],held[band]);
+  }
+});
+
+test('cached survey stamps must agree with the current visit, even when a preferred pair exists',async()=>{
+  const {ImagerySource,samePhotos}=await import('./imagery.js');
+  const blocks=new ImagerySource();
+  await setVisit('old-backup');
+  answer=who=>({status:who==='geo'?403:200});
+  const backup=await blocks.block(24,0,origin,signal);
+  assert.ok(await samePhotos([backup],origin));
+  await setVisit('new-preferred');
+  assert.equal(await samePhotos([backup],origin),false);
+  answer=()=>({status:200});
+  const good=await blocks.block(24,0,origin,signal);
+  assert.equal(await samePhotos([backup],origin),false);
+  await setVisit('reload');
+  assert.ok(await samePhotos([good],origin));
+  assert.equal(await samePhotos([{...good,stamp:'another flight'}],origin),false);
+});

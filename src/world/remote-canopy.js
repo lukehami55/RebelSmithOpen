@@ -1,8 +1,8 @@
 // The crown reading of a tile (gen/vegetation/read.js) is done in the scout, which holds the tile's photographs already (it decodes them
 // for the tile workers, data/imagery.js): the tile worker sends the site raster it reads against once its ground plan is settled and
 // goes on making the ground; the answer is there by the time the cover is read. Same photographs, same site, same code, same answer.
-import {imagerySampler} from '../data/imagery.js';
-import {canopyFrom} from '../gen/vegetation/read.js';
+import {BLOCK,imagerySampler} from '../data/imagery.js';
+import {canopyFrom,HALO} from '../gen/vegetation/read.js';
 import {makeGrid} from '../gen/vegetation/raster.js';
 
 let line=null,asked=0;
@@ -15,7 +15,7 @@ export function attachCanopy(port) {
     const a=answers.get(data.id);
     if (!a) return;
     answers.delete(data.id);
-    if (data.error) a.reject(new Error(data.error));else a.resolve(rebuild(data.canopy));
+    if (data.error) a.reject(new Error(data.error));else a.resolve(data.evicted?undefined:rebuild(data.canopy));
   };
 }
 export const canopyLine=()=>Boolean(line);
@@ -30,20 +30,23 @@ export function askCanopy(tile,site,signal) {
     signal?.addEventListener('abort',()=>{if (answers.delete(id)) {line.postMessage({cancel:id});reject(signal.reason);}},{once:true});
   });
   job.catch(()=>{});
-  line.postMessage({id,bounds:tile.bounds,origin:tile.origin,keys,box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind:site.kind,crop:site.crop});
+  const [w,n,e,s]=tile.bounds;
+  const nearby=keys.filter(key=>{
+    const [x,z]=key.split(',').map(Number);
+    return x*BLOCK<e+HALO && (x+1)*BLOCK>w-HALO && z*BLOCK<s+HALO && (z+1)*BLOCK>n-HALO;
+  });
+  line.postMessage({id,bounds:tile.bounds,origin:tile.origin,keys:nearby,box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind:site.kind,crop:site.crop});
   return job;
 }
 
 /** Scout: answers from its own photographs (source() gives the current TileSource). */
 export function serveCanopy(port,source) {
-  const jobs=new Map();
-  port.onmessage=async ({data})=>{
-    if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
-    const controller=new AbortController();
-    jobs.set(data.id,controller);
+  port.onmessage=({data})=>{
+    if (data.cancel) return;
     try {
       const {bounds,origin,keys,box,step,kind,crop}=data,imagery=source().imagery;
-      const blocks=await Promise.all(keys.map(k=>{const [bx,bz]=k.split(',').map(Number);return imagery.block(bx,bz,origin,controller.signal);}));
+      const blocks=keys.map(k=>imagery.retained(...k.split(',').map(Number),origin));
+      if (blocks.some(b=>!b)) {port.postMessage({id:data.id,evicted:true});return;}
       const grid=makeGrid(box,step),site={grid,kind,crop,kindAt:(x,z)=>{const k=grid.index(x,z);return k<0?0:kind[k];},cropAt:(x,z)=>{const k=grid.index(x,z);return k>=0 && crop[k]===1;}};
       const canopy=canopyFrom(imagerySampler(blocks),bounds,site);
       // Only transfer arrays allocated for this answer. The shared survey
@@ -55,8 +58,7 @@ export function serveCanopy(port,source) {
           seg.mask,seg.score,seg.vegMean,seg.rough,depth]) transfer.push(a.buffer);
       }
       port.postMessage({id:data.id,canopy:flat(canopy)},transfer);
-    } catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error)});}
-    finally {jobs.delete(data.id);}
+    } catch (error) {port.postMessage({id:data.id,error:String(error.message ?? error)});}
   };
 }
 
