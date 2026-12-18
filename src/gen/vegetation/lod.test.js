@@ -3,6 +3,53 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {STRIDE} from '../../core/packets.js';
 import {VegetationLod} from './lod.js';
+import {vineStrips} from './prototypes.js';
+import {buildForm} from './forms.js';
+import {LAYER} from './layers.js';
+
+test('distant trellises keep both slopes and all headland rows on the original vertices',()=>{
+  for (const [name,rows] of [['vineyard',4],['vineyardEnd',1]]) {
+    const {far}=buildForm(name),full=new T.BufferGeometry();
+    full.setIndex(new T.BufferAttribute(far.index,1));
+    full.setAttribute('vegData',new T.BufferAttribute(far.data,4));
+    full.setAttribute('position',new T.BufferAttribute(far.position,3));
+    const roof=vineStrips(full);
+    assert.equal(roof.attributes.position,full.attributes.position);
+    assert.equal(roof.index.count,rows*12);
+    assert.equal(roof.index.count*2,full.index.count);
+    const kept=new Set(roof.index.array);
+    for (const i of full.index.array) {
+      assert.equal(kept.has(i),far.data[4*i]===LAYER.cropMass_vineyard);
+      assert.ok(far.data[4*i+2]/255>.53 && far.data[4*i+2]/255<.6);
+    }
+  }
+});
+
+test('dense orchard batches retain every tree and its sun-facing card, including across negative coordinates',()=>{
+  const {lod}=garden(),form=lod.kinds.test.form;
+  form.group='tree';
+  const imp=lod.prototypes.impostor;
+  imp.index={test:0};imp.farMaterial=new T.MeshBasicMaterial();
+  imp.atlas={forms:[new T.Vector4(30,9,12,0)]};
+  const data=new Float32Array(STRIDE*1024);
+  for (let j=0;j<1024;j++) data.set([j%32*8-126,0,(j>>5)*8-126,0,1,1,1,0,1,1,1,0],j*STRIDE);
+  lod.addTile('grove',[{kind:'test',data,count:1024}]);
+  const {meshes}=lod.tiles.get('grove');
+  assert.equal(meshes.length,4);
+  const positions=new Set();
+  for (const mesh of meshes) {
+    assert.ok(mesh.castShadow);
+    const g=mesh.geometry,p=g.attributes.iPlace;
+    for (let i=0;i<g.instanceCount;i++) {
+      positions.add(p.getX(i)+','+p.getZ(i));
+      assert.ok(g.boundingSphere.containsPoint(new T.Vector3(p.getX(i)+9,32,p.getZ(i))));
+    }
+  }
+  assert.equal(positions.size,1024);
+  lod.removeTile('grove');
+  assert.ok(meshes.every(m=>!m.parent));
+  lod.dispose();
+});
 
 function garden() {
   const scene=new T.Scene(),material=new T.MeshBasicMaterial(),geometry=new T.PlaneGeometry();

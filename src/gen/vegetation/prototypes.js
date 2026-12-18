@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
 import {TREE_REFERENCE} from './glsl.js';
 import {CROP_BEDS} from './crop-forms.js';
+import {LAYER} from './layers.js';
 import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {bakeImpostors} from './atlas.js';
@@ -83,9 +84,15 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       for (const which of ['near','far']) {
         const range=new THREE.Vector4(...t[which]);
         if (crop && quality==='balanced') which==='near'?range.set(0,0,8,16):range.set(8,16,74,145);
-        // The trellis stays visible from above. Keep its leaves through
-        // the drone's footprint, including shorter, less vigorous vines.
-        if (name.startsWith('vineyard') && which==='far') {range.z=320;range.w=420;}
+        if (name.startsWith('vineyard') && which==='far') {
+          // Both tiers sample the original 320–420 m fade. Only the
+          // degenerate walls leave at 211 m (see materials.js).
+          const fade=new THREE.Vector4(range.x,range.y,320,420),detail=new THREE.Vector4(0,0,0,1);
+          const full=toGeometry(built.far),roof=vineStrips(full);
+          tier('far',new THREE.Vector4(range.x,range.x,211,211),full,built.far.triangles,detail,{wind:false,field:true,fade});
+          tier('rows',new THREE.Vector4(211,211,320,420),roof,roof.index.count/3,detail,{wind:false,field:true,fade});
+          continue;
+        }
         tier(which,range,toGeometry(built[which]),built[which].triangles,new THREE.Vector4(0,0,0,which==='far'?1:0),{wind:which==='near',field:crop && which==='far'});
       }
     } else {
@@ -117,4 +124,11 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       textures.albedo.dispose();textures.surface.dispose();atlas.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
       for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();}}
     }};
+}
+
+export function vineStrips(full) {
+  const roof=new THREE.BufferGeometry(),layers=full.getAttribute('vegData');
+  for (const [key,attribute] of Object.entries(full.attributes)) roof.setAttribute(key,attribute);
+  roof.setIndex(new THREE.BufferAttribute(full.index.array.filter(i=>layers.getX(i)===LAYER.cropMass_vineyard),1));
+  return roof;
 }

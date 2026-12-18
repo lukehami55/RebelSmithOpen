@@ -114,7 +114,21 @@ ${HAZE_VERTEX_PARS}`,
       '#include <beginnormal_vertex>':'vec3 objectNormal=vec3(0.,1.,0.);',
       '#include <begin_vertex>':`
 vec4 vegForm=uForm[int(iForm+.5)];
+float vegAway=distance(uEye.xz,iPlace.xz);
+vec4 vegIn=uIn[int(iForm+.5)];
+${far?`vFade=vec3(smoothstep(uHorizon.x,uHorizon.y,vegAway),1.-smoothstep(uFarLimit.x,uFarLimit.y,vegAway),iTint.w);`
+  :`float vegD=distance(uEye,iPlace.xyz)/clamp(vegForm.x*iScale.y/vegForm.z,.5,1.3);
+vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,vegAway),iTint.w);`}
+// All four corners agree. Skip the four parallax projections entirely
+// for trees hidden by the full model or on the wrong side of the ring.
+if (vFade.x<=0. || vFade.y<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
+// A stand can straddle the frustum. Test the card's circumsphere
+// against the four side planes before calculating the atlas rays.
+vec4 vegCentre=projectionMatrix*(viewMatrix*vec4(vegMid,1.));
+float vegRadius=length(vec2(vegForm.x*.5*iScale.y,1.5*vegForm.y*max(iScale.x,iScale.z)));
+vec2 vegPad=vec2(abs(projectionMatrix[0][0])+1.,abs(projectionMatrix[1][1])+1.)*vegRadius;
+if (any(greaterThan(abs(vegCentre.xy),vegCentre.ww+vegPad))) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vec3 vegTo=uEye-vegMid;
 // The viewer as the tree's own frame sees it.
 float vegC=cos(iPlace.w),vegS=sin(iPlace.w);
@@ -140,18 +154,11 @@ vA=vegFrame(vegQ,vegRay,vFrames.x,vFrames.z,vegForm);
 vB=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z,vegForm);
 vC=vegFrame(vegQ,vegRay,vFrames.x,vFrames.z+1.,vegForm);
 vD=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z+1.,vegForm);
-float vegAway=distance(uEye.xz,iPlace.xz);
-vec4 vegIn=uIn[int(iForm+.5)];
-${far?`vFade=vec3(smoothstep(uHorizon.x,uHorizon.y,vegAway),1.-smoothstep(uFarLimit.x,uFarLimit.y,vegAway),iTint.w);`
-  :`float vegD=distance(uEye,iPlace.xyz)/clamp(vegForm.x*iScale.y/vegForm.z,.5,1.3);
-vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,vegAway),iTint.w);`}
 vTintSeed=iTint;
 vTurn=vec2(vegC,vegS);
 vCover=vegIn.z;
 vSeason=vec3(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z),iTint.w);
 vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
-      '#include <project_vertex>':`#include <project_vertex>
-if (vFade.x<=0. || vFade.y<=0.) gl_Position=vec4(2.,2.,2.,1.);`,
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
 #if defined(USE_SHADOWMAP)
 worldPosition.xyz+=uSun*(vegWide+.35);
@@ -325,6 +332,8 @@ vLeafOn=vec2(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z)
 vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
 vec3 vegTo=uSun;
 ${ORIENT}
+// The nearest azimuth is constant across the entire card.
+vFrames.x=floor(vFrames.x+vFrames.y+.5);
 vPrune=vec3(transformed.y-iPlace.y,iScale.w*step(vegEl,.8),max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
     });
     shader.fragmentShader=patch(shader.fragmentShader,{
@@ -340,19 +349,21 @@ varying vec3 vPrune;
 ${BLOTS}
 ${CELL}`,
       '#include <map_fragment>':`
-float vegAz=floor(vFrames.x+vFrames.y+.5);
+float vegAz=vFrames.x;
 vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
 // A bare tree throws the thin shadow of its wood.
+#ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
   float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
   vegCast=max(bare*(1.-retained),vegCast*retained);
 }
+#endif
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegCast*=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);
 if (vegCast<.4) discard;`,
     });
   };
   material.customProgramCacheKey=()=>`vegetation-impostor-shadow-3-${count}`;
-  return material;
+  return leanable(material,'leaf');
 }

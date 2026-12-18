@@ -164,7 +164,7 @@ export class VegetationLod {
     }
     this.cells.push(...list);
     const meshes=[];
-    if (trees.length) meshes.push(this.impostors(key,trees,this.prototypes.impostor.material));
+    this.treeBatches(meshes,key,trees,this.prototypes.impostor.material);
     if (distant.length) meshes.push(this.impostors(key,distant,this.prototypes.impostor.farMaterial));
     this.tiles.set(key,{meshes});
   }
@@ -179,13 +179,41 @@ export class VegetationLod {
     },remove:key=>{this.arriving.delete(key);this.removeTile(key);}};
   }
 
+  // Let the camera and each shadow camera
+  // reject whole stands without rebuilding or uploading a moving list.
+  treeBatches(meshes,key,trees,material) {
+    if (!trees.length) return;
+    if (trees.length<1024) {
+      meshes.push(this.impostors(key,trees,material));
+      return;
+    }
+    const size=128;
+    const stands=new Map();
+    for (const tree of trees) {
+      const row=tree[1],id=Math.floor(row[0]/size)*65536+Math.floor(row[2]/size);
+      let list=stands.get(id);
+      if (!list) stands.set(id,list=[]);
+      list.push(tree);
+    }
+    for (const list of stands.values()) meshes.push(this.impostors(key,list,material));
+  }
+
   impostors(key,trees,material) {
     const g=new THREE.InstancedBufferGeometry(),data=new Float32Array(trees.length*STRIDE),index=new Uint8Array(trees.length);
     const box=new THREE.Box3(),p=new THREE.Vector3();
-    // Coarse order along a diagonal keeps overdraw even from any side.
+    let pad=12;
     trees.forEach(([form,row],i)=>{
       data.set(row,i*STRIDE);
       index[i]=form;
+      const extent=this.prototypes.impostor.atlas?.forms[form];
+      if (extent) {
+        const h=extent.x*row[5]*.5,r=extent.y*Math.max(row[4],row[6])*1.04;
+        // Any camera or sun angle. The card's half height is at most
+        // hypot(h,r), its half width at most r.
+        pad=Math.max(pad,Math.sqrt(h*h+2*r*r));
+        box.expandByPoint(p.set(row[0],row[1]+h,row[2]));
+        return;
+      }
       box.expandByPoint(p.set(row[0],row[1],row[2]));
       box.expandByPoint(p.set(row[0],row[1]+40,row[2]));
     });
@@ -199,7 +227,7 @@ export class VegetationLod {
     g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(buffer,4,8));
     g.setAttribute('iForm',new THREE.InstancedBufferAttribute(index,1));
     g.instanceCount=trees.length;
-    g.boundingBox=box.expandByScalar(12);
+    g.boundingBox=box.expandByScalar(pad);
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
     const mesh=new THREE.Mesh(g,material);
     Object.assign(mesh,{matrixAutoUpdate:false,receiveShadow:material!==this.prototypes.impostor.farMaterial || this.farShadow,castShadow:this.shadows && material===this.prototypes.impostor.material,renderOrder:3,name:`veg:impostor:${key}`});
@@ -256,6 +284,16 @@ export class VegetationLod {
     const started=performance.now(),{uniforms}=this.prototypes,eye=uniforms.uEye.value;
     camera.updateMatrixWorld();
     eye.setFromMatrixPosition(camera.matrixWorld);
+    // The shader fades by horizontal root distance. A patch whose
+    // complete footprint is beyond either end contributes no pixels.
+    const horizon=uniforms.uHorizon?.value,limit=uniforms.uFarLimit?.value;
+    if (horizon && limit) for (const tile of this.tiles.values()) for (const mesh of tile.meshes) {
+      const far=mesh.material===this.prototypes.impostor.farMaterial;
+      const {center,radius}=mesh.geometry.boundingSphere;
+      const dx=center.x-eye.x,dz=center.z-eye.z,d=Math.sqrt(dx*dx+dz*dz);
+      // Near trees can still cast into a visible cascade.
+      mesh.visible=mesh.castShadow || (far?d+radius>=horizon.x && d-radius<=limit.y:d-radius<=horizon.y);
+    }
     uniforms.uTime.value=time%3600;
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
