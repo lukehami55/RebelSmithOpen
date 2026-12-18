@@ -17,9 +17,12 @@ export async function serveWrites(port) {
   }).catch(()=>null);
   if (keys) port.postMessage({keys});
   clients.add(port);
-  port.onmessage=({data:{key,size,saved,packet}})=>{
-    const release=()=>port.postMessage({done:size});
-    if (!tiles.put(db,key,{saved,packet},size,release)) {release();return;}
+  port.onmessage=({data:{key,size,saved,packet,spare}})=>{
+    const settled=ok=>{
+      port.postMessage({done:size});
+      if (spare && !ok) for (const client of clients) client.postMessage({full:true});
+    };
+    if (!tiles.put(db,key,{saved,packet},size,{settled,spare})) {settled(false);return;}
     for (const client of clients) client.postMessage({key});
   };
 }

@@ -90,6 +90,19 @@ test('a failed handoff cannot report a failure after delivery or prevent the nex
   assert.deepEqual(sent.map(packet=>packet.key),['0,0','1,0']);
 });
 
+test('at speed only one spare write can be pending and a full store stops further offers',t=>{
+  const {writer,deliver}=fixture(t),writes=[],fast={vx:0,vz:80};
+  const port={postMessage(entry,transfer){writes.push(structuredClone(entry,{transfer}));}};
+  writer.attach(port);
+  deliver('1,0',fast);
+  deliver('2,0',fast);
+  port.onmessage({data:{done:writes[0].size}});
+  port.onmessage({data:{full:true}});
+  assert.equal(deliver('3,0',fast),0);
+  deliver('4,0');
+  assert.deepEqual(writes.map(w=>[w.packet.key,w.spare]),[['1,0',true],['4,0',false]]);
+});
+
 test('writer notifications cannot unblock another sender or grow the key list without bound',t=>{
   const {writer}=fixture(t),port={};
   writer.attach(port);

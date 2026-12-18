@@ -5,9 +5,8 @@ import {samePhotos} from '../data/imagery.js';
 
 const VERSION=typeof __TILE_VERSION__==='string'?__TILE_VERSION__:'';
 const WEEK=7*864e5;
-// At the scheduler's fast-travel threshold, protect supply and keep a
-// passing corridor from evicting the starting area. Hits still work.
-const SAVE_BELOW=12;
+// The scheduler's default onset of fast travel.
+const FAST=12;
 
 export function packetKey(version,release,origin,key,options) {
   const {centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0}=origin;
@@ -29,8 +28,9 @@ export class PacketCache {
 
   attach(port) {
     this.port=port;
-    port.onmessage=({data:{keys,key,done}})=>{
+    port.onmessage=({data:{keys,key,done,full}})=>{
       if (done) this.pending-=done;
+      if (full) this.full=true;
       // A hint for misses only. Avoid queuing a new tile behind unrelated
       // read/write transactions. Evicted or aborted writes still miss on disk.
       if (keys) this.keys=new Set(keys);
@@ -56,8 +56,10 @@ export class PacketCache {
   }
 
   deliver(db,release,origin,options,packet,buffers,player) {
-    const {vx,vz}=player;
-    if (!db || !release || !this.port || Math.hypot(vx,vz)>=SAVE_BELOW || !completePacket(packet)) {
+    // At speed, keep the beginning of a journey for the return trip only
+    // while the sender is idle and the store has room. Never churn the LRU.
+    const spare=Math.hypot(player.vx,player.vz)>=FAST;
+    if (!db || !release || !this.port || (spare && (this.pending || this.full)) || !completePacket(packet)) {
       postMessage(packet,buffers);
       return;
     }
@@ -70,7 +72,7 @@ export class PacketCache {
     postMessage(packet);
     try {
       const key=packetKey(VERSION,release,origin,packet.key,options);
-      this.port.postMessage({key,size,saved:Date.now(),packet},buffers);
+      this.port.postMessage({key,size,saved:Date.now(),packet,spare},buffers);
       this.pending+=size;
     } catch {
       // The tile is already delivered. Losing the cache must not fail it.

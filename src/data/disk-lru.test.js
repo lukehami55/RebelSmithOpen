@@ -8,14 +8,32 @@ test('an aborted snapshot releases the sender budget once and leaves no partial 
   let tx,acks=0;
   const abortable={transaction(...args){return tx=db.transaction(...args);}};
   const release=()=>acks++;
-  assert.equal(store.put(db,'oversize',1,11,release),false);
-  assert.equal(store.put(abortable,'key',1,10,release),true);
+  assert.equal(store.put(db,'oversize',1,11,{settled:release}),false);
+  assert.equal(store.put(abortable,'key',1,10,{settled:release}),true);
   assert.equal(store.pending,10);
   assert.equal(acks,0);
   tx.abort();
   assert.equal(await store.get('key'),undefined);
   assert.equal(store.pending,0);
   assert.equal(acks,1);
+  db.close();
+});
+
+test('opportunistic writes can fill spare space but cannot evict by bytes or count',async()=>{
+  const store=new DiskLRU('spare',{bytes:10,count:2}),db=await store.open(),results=[];
+  const spare={spare:true,settled:ok=>results.push(ok)};
+  store.put(db,'home',1,6);
+  assert.equal(await store.get('home'),1);
+  store.put(db,'large',2,5,spare);
+  assert.equal(await store.get('large'),undefined);
+  store.put(db,'along',3,3,spare);
+  assert.equal(await store.get('along'),3);
+  store.put(db,'third',4,1,spare);
+  assert.equal(await store.get('third'),undefined);
+  assert.deepEqual(results,[false,true,false]);
+  assert.equal(await store.get('home'),1);
+  assert.equal(await store.get('along'),3);
+  assert.equal(store.pending,0);
   db.close();
 });
 
