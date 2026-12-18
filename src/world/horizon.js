@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {PATCH} from '../gen/horizon.js';
 import {coverTexture,shedTexture} from '../render/textures.js';
 import {seasonal} from '../render/season-shade.js';
+import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
 import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
@@ -29,12 +30,21 @@ const FAR_WINDOWS=/* glsl */`
     vec3 gx=dFdx(vFar),gy=dFdy(vFar),n=normalize(cross(gx,gy));
     if (abs(n.y)<.3) {
       vec2 at=vec2(dot(vFar.xz,normalize(vec2(-n.z,n.x))),vFar.y)/vec2(3.4,3.1),id=floor(at),f=fract(at),px=fwidth(at);
-      float h=fract(sin(dot(id,vec2(127.1,311.7))+dot(floor(vFar.xz*.02),vec2(74.7,19.3)))*43758.5453);
-      float pane=step(.76,h)*step(.22,f.x)*step(f.x,.72)*step(.3,f.y)*step(f.y,.8);
-      float lit=mix(pane,.06,smoothstep(.4,1.1,max(px.x,px.y)));
-      totalEmissiveRadiance+=mix(vec3(1.,.7,.38),vec3(.9,.92,.9),step(.93,h))*lit*.34*uNight;
+      bool home=diffuseColor.a<.75;
+      vec2 room=floor(id*vec2(.33,1.))+floor(vFar.xz*.05);
+      float shift=tenantLight(bHash(room),home);
+      vec2 size=home?vec2(.4,.46):vec2(.7,.56);
+      vec2 coverage=clamp((size*.5-abs(f-.5))/max(px,vec2(.0001))+.5,0.,1.);
+      coverage=mix(coverage,size,smoothstep(vec2(.35),vec2(.9),px));
+      float pane=coverage.x*coverage.y;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.085,.11),pane*uNight);
+      float lit=step(mix(home?.95:.92,home?.48:.62,shift),bHash(id));
+      float mean=mix(.05,.45,tenantLight(.5,home));
+      vec3 lamp=home?vec3(1.,.68,.415):vec3(1.,.795,.60);
+      totalEmissiveRadiance+=lamp*mix(lit,mean,smoothstep(.4,1.1,max(px.x,px.y)))*pane*.18*uNight;
     }
-  }`;
+  }
+  diffuseColor.a=1.;`;
 const FAR_LAMPS=/* glsl */`
   if (uNight>.02) {
     vec2 at=vFar.xz/37.,id=floor(at);
@@ -88,9 +98,10 @@ export class Horizon {
     const material=new THREE.MeshLambertMaterial({vertexColors:attribute==='color',side:attribute==='shade'?THREE.DoubleSide:THREE.FrontSide,polygonOffset:attribute==='shade',polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     material.onBeforeCompile=p=>{
       this.hide(p,level);
+      if (attribute==='color') p.uniforms.uHour=env.uHour;
       p.uniforms.uNight=whole?{value:0}:env.uNight;
       if (whole) p.uniforms.finished={value:this.none};
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
+      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');

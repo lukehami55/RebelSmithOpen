@@ -315,12 +315,14 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
+    // Opaque colour's spare alpha byte distinguishes home and office hours.
+    const home=house || /^(residential|apartments|house|detached)$/.test(b.kind);
     const face=(list,c)=>{
       const [p,q,r]=list,ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
       let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
       const k=127/(Math.hypot(nx,ny,nz) || 1);
       nx=Math.round(nx*k);ny=Math.round(ny*k);nz=Math.round(nz*k);
-      for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);color.push(c[0]*255,c[1]*255,c[2]*255,255);}
+      for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);color.push(c[0]*255,c[1]*255,c[2]*255,home?128:255);}
     };
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
     ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
