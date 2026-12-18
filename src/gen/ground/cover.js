@@ -60,18 +60,27 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
   const {cols,rows,step,bounds:[w,n],data}=read.grid;
   const stride=Math.max(1,Math.round(4/step)),size=stride*step;
   const px=imagery && pixelReader(imagery);
-  for (let j=Math.floor(n/size)*stride-Math.round(n/step);j<rows;j+=stride)
-    for (let i=Math.floor(w/size)*stride-Math.round(w/step);i<cols;i+=stride) {
-      const x=w+i*step+size*.5,z=n+j*step+size*.5;
-      const dx=h(x+size,z)-h(x-size,z),dz=h(x,z+size)-h(x,z-size);
-      const slope2=(dx*dx+dz*dz)/(4*size*size),height=h(x,z);
+  // Adjacent slope probes share the same four-metre height lattice.
+  // Keep three rows, including a one-sample halo on all four sides.
+  const i0=Math.floor(w/size)*stride-Math.round(w/step),j0=Math.floor(n/size)*stride-Math.round(n/step);
+  const pitch=Math.ceil((cols-i0)/stride)+2,heights=new Float64Array(3*pitch);
+  for (let j=j0-stride,r=0;j<rows+stride;j+=stride,r++) {
+    const base=(r%3)*pitch;
+    for (let i=i0-stride,k=base;i<cols+stride;i+=stride,k++) heights[k]=h(w+i*step+size*.5,n+j*step+size*.5);
+    if (r<2) continue;
+    const mid=((r-1)%3)*pitch,prev=((r-2)%3)*pitch;
+    const row=j-stride;
+    for (let i=i0,k=1;i<cols;i+=stride,k++) {
+      const x=w+i*step+size*.5,z=n+row*step+size*.5;
+      const dx=heights[mid+k+1]-heights[mid+k-1],dz=heights[base+k]-heights[prev+k];
+      const slope2=(dx*dx+dz*dz)/(4*size*size),height=heights[mid+k];
       if (slope2<.36 && height<region.treeline-160) continue;
       const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
       const slope=Math.sqrt(slope2),steep=(slope-.60)/.36>hashPoint(x,z,805)/4294967296;
       if (!steep && height<line-12) continue;
       const exposure=ramp(slope,.12,.7);
       const source=imagery?.blocks?.get(Math.floor(x/512)+','+Math.floor(z/512))?.source;
-      for (let y=Math.max(0,j);y<Math.min(rows,j+stride);y++) for (let u=Math.max(0,i);u<Math.min(cols,i+stride);u++) {
+      for (let y=Math.max(0,row);y<Math.min(rows,row+stride);y++) for (let u=Math.max(0,i);u<Math.min(cols,i+stride);u++) {
         const k=y*cols+u,a=w+(u+.5)*step,b=n+(y+.5)*step;
         if (!data[k] || data[k]===CLASS.crop || data[k]===CLASS.marsh) continue;
         if (!steep && h(a,b)<line) continue;
@@ -94,6 +103,7 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
         if (read.verge) read.verge[k]=0;
       }
     }
+  }
 }
 
 function classify(tile,bounds,step,{taken,isRoad},region) {
@@ -231,21 +241,41 @@ export function openFinish(grid,arid,q) {
     const kind=q.surfaceAt(w+i%cols+.5,n+Math.floor(i/cols)+.5);
     if (kind==='path' || kind==='sidewalk' || kind==='court') mask[i]=1;
   }
-  const foot=mask.includes(1)?distanceTo({...grid,data:mask},1).data:null;
+  // Only a worn patch or wooded lawn needs a distance. Four metres is
+  // the largest test below, so a local search suffices on the metre grid.
+  const foot=mask.includes(1);
+  // A large wooded parcel can ask at every cell. Switch to a full
+  // transform once the local probes would cost more than one pass.
+  let probes=0,distances=null;
+  const distance=i=>{
+    if (!foot) return Infinity;
+    if (!distances && (grid.step!==1 || ++probes>data.length/32)) distances=distanceTo({...grid,data:mask},1).data;
+    if (distances) return distances[i];
+    const x=i%cols,y=(i-x)/cols;
+    let best=17;
+    for (let r=Math.max(-y,-4);r<=4 && y+r<rows;r++) {
+      if (r*r>=best) continue;
+      for (let c=Math.max(-x,-4);c<=4 && x+c<cols;c++) {
+        if (mask[i+r*cols+c]) best=Math.min(best,r*r+c*c);
+      }
+    }
+    return Math.fround(Math.sqrt(best));
+  };
   for (let i=0;i<data.length;i++) {
     if (data[i]!==CLASS.lawn || q.fields.data[i] || q.marsh.data[i]) continue;
     if (q.shadow[i]===CANOPY) {
       // A garden tree can stand on mown grass. Leave its shade to the
       // trunk pass, and roughen only the edge of a mapped wood.
-      if (q.woods.data[i] && (!foot || foot[i]>3)) finish[i]=CLASS.rough;
+      if (q.woods.data[i] && distance(i)>3) finish[i]=CLASS.rough;
       continue;
     }
-    if (!foot || foot[i]>4 || q.shadow[i]===SHADE || q.lum[i]<115 || q.warm[i]<.12 || q.fresh[i]+q.cast[i]>-.025) continue;
+    if (!foot || q.shadow[i]===SHADE || q.lum[i]<115 || q.warm[i]<.12 || q.fresh[i]+q.cast[i]>-.025) continue;
     // Let worn patches advance farther where the verge is uneven and
     // thin. Keep both transitions on the grass side of the path.
     const wear=Math.min(1,q.texture[i]*5+Math.max(0,.36-q.veg[i]));
-    if (foot[i]<=3+wear && q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
-    if (foot[i]<=1.65+wear && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
+    const d=distance(i);
+    if (d<=3+wear && q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
+    if (d<=1.65+wear && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
   }
   return finish;
 }
@@ -286,7 +316,8 @@ function turfCondition(wet,green,warm,ndvi,arid) {
 // believed unless the ground all round is bare as well.
 function margins(grid,arid) {
   const {data,cols,rows,step}=grid;
-  if (arid || step>1.01) return;
+  if (arid || step>1.01 || !data.includes(UNKNOWN)) return;
+  if (!data.includes(CLASS.dry) && !data.includes(CLASS.soil) && !data.includes(CLASS.gravel) && !data.includes(CLASS.sand)) return;
   const dull=v=>v===CLASS.soil || v===CLASS.gravel || v===CLASS.sand,src=data.slice(),edge=distanceTo(grid,UNKNOWN).data,where=test=>{const out=new Float32Array(src.length);for (let i=0;i<out.length;i++) if (test(src[i])) out[i]=1;return out;};
   const bare=box(where(dull),cols,rows,4),dry=box(where(v=>dull(v) || v===CLASS.dry),cols,rows,3);
   const known=where(v=>v!==UNKNOWN),open=box(known,cols,rows,4),open3=box(known,cols,rows,3);
@@ -379,7 +410,9 @@ function mapped(tile,grid,base,condition,lie) {
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
 function inherit(grid,woods,base) {
   const {cols,rows,data,step}=grid;
-  const depth=distanceTo(grid,v=>v!==CANOPY).data;
+  const canopy=data.includes(CANOPY);
+  if (!canopy && !data.includes(SHADE)) return;
+  const depth=canopy?distanceTo(grid,v=>v!==CANOPY).data:null;
   const size=data.length,queue=new Int32Array(size);
   let from=0,to=0;
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;

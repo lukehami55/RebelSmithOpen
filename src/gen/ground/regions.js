@@ -490,8 +490,12 @@ export function* regionSteps(tile,network,frontage,site) {
   const paved=union(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
   const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
-  const planks=apart(cut(boards,union(paved,walk))),planked=union(...planks.map(r=>r.region)),trail=dropSmall(clip.open(subtract(clean(fillet(union(...trails),.9)),paved,walk,planked,median.whole),.35),.6);
-  const yards=cut(site.yards,union(solid,walk,trail,courts,planked)),flats=[...recreation,...yards,...planks],flat=union(courts,planked,...yards.map(r=>r.region));
+  // These masks can include every street and walk in the halo. Only
+  // build one when there is actually a surface to cut against it.
+  const planks=boards.length?apart(cut(boards,union(paved,walk))):[];
+  const planked=union(...planks.map(r=>r.region)),trail=dropSmall(clip.open(subtract(clean(fillet(union(...trails),.9)),paved,walk,planked,median.whole),.35),.6);
+  const yards=site.yards.length?cut(site.yards,union(solid,walk,trail,courts,planked)):[];
+  const flats=[...recreation,...yards,...planks],flat=union(courts,planked,...yards.map(r=>r.region));
   // Sub-millimetre cracks between fitted bays and the arterial can close
   // into tiny rings. Remove those before assigning the underlying ground,
   // or an imperceptible hole grows a full curb in the travelling lane.

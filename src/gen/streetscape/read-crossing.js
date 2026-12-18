@@ -118,30 +118,38 @@ export function findCrossing(imagery,points,at,{from,to,left,right,k=0,near=from
     }
     return best;
   }
-  const STEP=.3,AROUND=2.2,rows=[];
-  const q=(list,f)=>{const v=list.filter(Number.isFinite).sort((a,b)=>a-b);return v.length?v[Math.floor((v.length-1)*f)]:NaN;};
+  // Keep scan order for the bar test. Reuse a separate numeric row for
+  // the lower quantile instead of allocating three filters per scan.
+  const STEP=.3,AROUND=2.2,rows=[],rgb=[0,0,0],tones=[],dark=[];
+  const ascending=(a,b)=>a-b;
   for (let s=from-AROUND;s<=to+AROUND+1e-9;s+=STEP) {
     const p=at(s),row=[];
+    let sum=0;
+    tones.length=0;
     for (let r=-left+.8;r<=right-.8;r+=.35) {
-      const f=k*r,c=imagery.color(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r);
-      row.push(c?lightness(c):NaN);
+      const f=k*r,c=imagery.color(p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r,rgb);
+      const v=c?lightness(c):NaN;
+      row.push(v);
+      if (Number.isFinite(v)) {tones.push(v);sum+=v;}
     }
-    if (row.length<6 || row.filter(Number.isFinite).length<row.length*.8) return null;
-    const ok=row.filter(Number.isFinite);
-    rows.push({s,row,m:ok.reduce((a,v)=>a+v,0)/ok.length});
+    if (row.length<6 || tones.length<row.length*.8) return null;
+    rows.push({s,row,m:sum/tones.length});
+    tones.sort(ascending);
+    dark.push(tones[Math.floor((tones.length-1)*.3)]);
   }
   // The asphalt: the darker third of each row, the median of those along the scan.
-  const asphalt=q(rows.map(({row})=>q(row,.3)),.5),n=Math.round(AROUND/STEP);
+  const asphalt=dark.sort(ascending)[Math.floor((dark.length-1)*.5)],n=Math.round(AROUND/STEP);
   const hot=rows.map((it,i)=>{
     if (i<n || i>=rows.length-n) return false;
-    const frac=it.row.filter(v=>v>asphalt+16).length/it.row.length,a=rows[i-n].m,b=rows[i+n].m;
-    it.frac=frac;
+    const a=rows[i-n].m,b=rows[i+n].m;
+    if (it.m<asphalt+10 || it.m-Math.min(a,b)<8 || it.m-Math.max(a,b)<1) return false;
     // Bars the photograph resolves: separate bright runs no wider than a bar.
-    let runs=0,len=0;
-    for (let j=0;j<=it.row.length;j++) {if (it.row[j]>asphalt+10) {len++;continue;}if (len && len*.35<=1.3) runs++;len=0;}
+    let runs=0,len=0,bright=0;
+    for (let j=0;j<=it.row.length;j++) {if (it.row[j]>asphalt+10) {if (it.row[j]>asphalt+16) bright++;len++;continue;}if (len && len*.35<=1.3) runs++;len=0;}
+    it.frac=bright/it.row.length;
     it.bars=runs>=3;
     // Brighter than the pavement on one side by a margin, and not darker than on the other (a pale junction box may lie before it).
-    return frac>=.25 && it.m>=asphalt+10 && it.m-Math.min(a,b)>=8 && it.m-Math.max(a,b)>=1;
+    return it.frac>=.25;
   });
   const bands=[];
   for (let i=0,a=-1;i<=rows.length;i++) {

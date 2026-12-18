@@ -586,7 +586,12 @@ function crossings(top) {
     if (e0[e+TOPY]===top) {
       ending=ending===-1?e:-2;
       x=e0[e+TOPX];
-    } else x=e0[e+BOTX]+round(D[(e>>1)+7]*(top-e0[e+BOTY]));
+    } else {
+      // The scanline is between this edge's two endpoints. Its offset
+      // fits in a signed word (at most 2*RANGE), even after rounding.
+      const dx=D[(e>>1)+7]*(top-e0[e+BOTY]);
+      x=e0[e+BOTX]+((dx+(dx<0?-.5:.5))|0);
+    }
     e0[e+CURX]=x;
     if (x<last) straight=false;
     last=x;

@@ -37,6 +37,27 @@ test('lane repair follows consistent contrast across tile borders and spares fre
 });
 
 const bounds=[0,0,48,48],blank=()=>createGrid(bounds,1,Uint8Array),at=(x,z)=>z*48+x;
+
+test('sparse and dense verge probes agree with the full distance grid at corners and wear thresholds',()=>{
+  const grid=blank(),paths=blank(),mask=blank(),values=v=>new Float32Array(grid.data.length).fill(v);
+  grid.data.fill(CLASS.lawn);
+  for (const i of [0,at(47,1),at(3,46),at(20,24)]) {grid.data[i]=0;paths.data[i]=1;}
+  const q={fields:mask,woods:blank(),marsh:mask,shadow:values(0),lum:values(135),warm:values(.18),fresh:values(-.1),
+    texture:values(1),cast:values(0),veg:values(.2),span:values(1),paved:values(0),condition:values(80),surfaceAt:()=>'path'};
+  const d=distanceTo(paths,1).data;
+  for (const stride of [47,1]) {
+    for (let i=0;i<grid.data.length;i++) {
+      q.lum[i]=i%stride?0:135;
+      q.woods.data[i]=Number(i%stride===0 && i%2===0);
+      q.shadow[i]=q.woods.data[i]*255;
+    }
+    const result=openFinish(grid,false,q);
+    for (let i=0;i<result.length;i++) {
+      const expected=!grid.data[i] || !q.lum[i]?0:q.shadow[i]?(d[i]>3?CLASS.rough:0):(d[i]<=4?CLASS.dry:0);
+      assert.equal(result[i],expected,`stride ${stride}, cell ${i}`);
+    }
+  }
+});
 test('a dark rectangular enclosure needs a bright core, open earth and four returns',()=>{
   const grid=blank(),bytes=v=>new Uint8Array(grid.data.length).fill(v);
   const px={known:bytes(1),v:bytes(0),r:bytes(166),g:bytes(151),b:bytes(136)};
