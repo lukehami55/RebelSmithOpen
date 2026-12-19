@@ -27,6 +27,28 @@ test('climate, thaw and low sun soften the view while elevation sharpens it',()=
   }
 });
 
+test('D3D11 pacing reuses one unchanged sky vertex and never accumulates pending writes',async t=>{
+  const data=new Uint16Array(32*16*4);
+  t.mock.method(HDRLoader.prototype,'loadAsync',async()=>new THREE.DataTexture(data,32,16));
+  t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',()=>new THREE.WebGLRenderTarget(1,1));
+  for (const backend of ['ANGLE (AMD, Direct3D11 vs_5_0 ps_5_0, D3D11)','Metal',null]) {
+    const gl={getExtension:()=>backend && {UNMASKED_RENDERER_WEBGL:1},getParameter:()=>backend};
+    const scene=new THREE.Scene();
+    scene.fog=new THREE.FogExp2(0xffffff,.0001);
+    const {dome}=await createSky({getContext:()=>gl},scene,{});
+    const p=dome.geometry.attributes.position,original=p.array.slice(),version=p.version;
+    const active=backend?.includes('Direct3D11');
+    dome.onAfterRender();
+    dome.onAfterRender();
+    assert.deepEqual(p.updateRanges,active?[{start:0,count:3}]:[]);
+    assert.equal(p.version,version+(active?1:0));
+    p.clearUpdateRanges();
+    dome.onAfterRender();
+    assert.equal(p.version,version+(active?2:0));
+    assert.deepEqual(p.array,original);
+  }
+});
+
 test('time changes keep the local clock, sky and diffuse probe together without accumulating haze',async t=>{
   const scene=new THREE.Scene(),width=192,height=96;
   const data=new Uint16Array(width*height*4).fill(THREE.DataUtils.toHalfFloat(.5));

@@ -220,6 +220,19 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
     }`));
   dome.frustumCulled=false;
   dome.renderOrder=1000;
+  // On ANGLE/D3D11, sporadic instance-buffer writes can drain several
+  // queued frames at once. Give the driver a regular dependency instead.
+  // This late draw always runs. Re-submit its first vertex unchanged on
+  // the next draw (12 bytes), without an extra draw or a CPU readback.
+  const gl=renderer.getContext?.(),debug=gl?.getExtension('WEBGL_debug_renderer_info');
+  if (debug && /Direct3D11/.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))) {
+    const position=dome.geometry.attributes.position;
+    dome.onAfterRender=()=>{
+      if (position.updateRanges.length) return;
+      position.addUpdateRange(0,position.itemSize);
+      position.needsUpdate=true;
+    };
+  }
   scene.add(dome);
 
   // The ambient copy has no sun disc in it: that is a light of its own.
