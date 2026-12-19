@@ -20,6 +20,8 @@ https://docs.overturemaps.org/attribution/   https://www.openstreetmap.org/copyr
 OpenFreeMap / OpenMapTiles, (c) OpenStreetMap contributors (ODbL).
 USGS 3D Elevation Program: elevation and LiDAR point clouds (public domain). LiDAR is served by the
 USGS / Hobu Entwine archive on AWS Open Data.
+US EPA, Level III Ecoregions of the Conterminous United States (public domain).
+Rasterized from https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip
 USDA National Agriculture Imagery Program via USGS The National Map, and the USGS Imagery basemap
 (public domain). Imagery is analysed as evidence; it is not displayed.
 USDA NASS Cropland Data Layer (public domain), served by pdi.scinet.usda.gov.
