@@ -252,21 +252,21 @@ def claws():
 
 def teeth(rng):
     out, seed = [], 40
-    up = [(2.75, 48.75, 13.4), (2.45, 48.55, 15.4), (2.05, 48.4, 17.4), (1.5, 48.35, 19.2), (.55, 48.4, 20.25)]
-    low = [(2.75, 47.75, 13.4), (2.35, 47.25, 15.2), (1.95, 46.75, 16.9), (1.45, 46.35, 18.5), (.5, 46.2, 19.6)]
-    for path, way, bone, n, big in ((up, -1, 'head', 14, 1.0), (low, 1, 'jaw', 12, .92)):
+    up = [(2.75, 48.05, 13.4), (2.45, 48.2, 15.4), (2.05, 48.35, 17.4), (1.5, 48.35, 19.2), (.55, 48.4, 20.25)]
+    low = [(2.75, 46.95, 13.4), (2.35, 46.85, 15.2), (1.95, 46.75, 16.9), (1.45, 46.35, 18.5), (.5, 46.2, 19.6)]
+    for path, way, bone, n, big in ((up, -1, 'head', 12, 1.05), (low, 1, 'jaw', 11, 1.0)):
         P = np.array(path)
         s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
         for k in range(n):
             t = (k + .5 + (rng.random() - .5) * .4) / n * s[-1]
             p = np.array([np.interp(t, s, P[:, j]) for j in range(3)])
             g = k / n
-            L = big * (.55 + .95 * np.exp(-((g - .66) / .16) ** 2) + .45 * np.exp(-((g - .25) / .12) ** 2)) * (.7 + .6 * rng.random())
-            r = .13 + .16 * L
+            L = big * (.6 + 1.45 * np.exp(-((g - .66) / .16) ** 2) + .65 * np.exp(-((g - .25) / .12) ** 2)) * (.7 + .6 * rng.random())
+            r = .17 + .17 * L
             out_side = unit([p[0], 0, (p[2] - 13) * .35])
             a = p - np.array([0, way, 0]) * .35
             q = p + np.array([0, way * L, 0]) + out_side * .1 * L
-            out.append(horn(a, a + [0, way * L * .4, 0] + out_side * .12 * L, q - [0, way * L * .4, 0] + out_side * .12 * L, q - [0, 0, .22 * L], r, {bone: 1.0}, seed, 7, 8, 4, .62))
+            out.append(horn(a, a + [0, way * L * .4, 0] + out_side * .12 * L, q - [0, way * L * .4, 0] + out_side * .12 * L, q - [0, 0, .22 * L], r, {bone: 1.0}, seed, 8, 8, 4, .95))
             seed += 1
     return out + [mirror(p) for p in out]
 
@@ -304,7 +304,7 @@ def eyes():
 
 
 def tongue():
-    p = curve((0, 47.0, 12.2), (0, 47.5, 14.2), (0, 46.8, 16.4), (0, 46.9, 18.4), 14)
+    p = curve((0, 46.5, 12.2), (0, 47.0, 14.2), (0, 46.8, 16.4), (0, 46.9, 18.4), 14)
     t = np.linspace(0, 1, 14)
     q = sweep(p, 1.15 * (1 - t ** 5) ** .5 * (1 - .35 * t) + .02, 14, .34, (0, 1, 0))
     z = q['v'][:, 2]

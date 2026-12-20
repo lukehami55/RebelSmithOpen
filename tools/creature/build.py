@@ -176,7 +176,7 @@ def unwrap(v, f, L):
     me.uv_layers.new(name='uv')
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.unwrap(method='MINIMUM_STRETCH', fill_holes=True, iterations=60, margin=0)
+    bpy.ops.uv.unwrap(method='MINIMUM_STRETCH', fill_holes=True, iterations=300, margin=0)
     bpy.ops.object.mode_set(mode='OBJECT')
     uv = np.empty(len(me.loops) * 2, 'f4')
     me.uv_layers[0].data.foreach_get('uv', uv)
@@ -266,6 +266,15 @@ def occlusion(P, N, v, f, rays=40):
     return out
 
 
+def soften(rgb, keep, sigma):
+    """Hue changes slowly, brightness as it likes: the format gives four by four texels one hue, and its tiles would show."""
+    from scipy.ndimage import gaussian_filter
+    light = (rgb @ np.array([.299, .587, .114], np.float32))[..., None]
+    hue = rgb - light
+    soft = np.stack([gaussian_filter(hue[..., k], sigma) for k in range(3)], 2)
+    return np.where(keep[..., None], rgb, light + soft)
+
+
 def image(a, path):
     from PIL import Image
     Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(path)
@@ -306,6 +315,12 @@ def main():
     k = np.sqrt(np.bincount(comp, area3) / (np.bincount(comp, area2) + 1e-12))
     buv *= k[comp][:, None, None]
     say('unwrapped', comp.max() + 1, 'charts, stretch', np.percentile((area2 * k[comp] ** 2 + 1e-9) / (area3 + 1e-9), [2, 10, 50, 90, 98]).round(2), 'area', round(area3.sum()))
+    e1, e2 = v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]
+    X = e1 / np.linalg.norm(e1, axis=1)[:, None]
+    y2 = e2 - X * (e2 * X).sum(1)[:, None]
+    M = np.stack([np.stack([np.linalg.norm(e1, axis=1), (e2 * X).sum(1)], 1), np.stack([np.zeros(len(f)), np.linalg.norm(y2, axis=1) + 1e-9], 1)], 1)
+    thin = np.linalg.svd(np.stack([d1, d2], 2) * k[comp][:, None, None] @ np.linalg.inv(M), compute_uv=False)[:, 1]
+    say('least texels a metre, as a share', np.percentile(thin, [1, 2, 5, 10, 25]).round(2))
 
     P = parts.everything()
     c = q[f].mean(1)
@@ -366,6 +381,9 @@ def main():
         say('baked', min(len(t), s + 1200000), 'of', len(t))
     turns = max(4, SIZE // 256)
     colour, normal, surface = (spread(a, held, turns) for a in (colour, normal, surface))
+    eye = np.zeros((SIZE, SIZE), bool)
+    eye[y, x] = KIND[t] == 5
+    colour = soften(colour, eye, SIZE / 1200)
     normal[normal.sum(2) == 0] = (.5, .5, 1)
     image(colour, OUT + '/colour.png')
     image(normal, OUT + '/normal.png')

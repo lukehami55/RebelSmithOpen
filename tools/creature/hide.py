@@ -34,7 +34,7 @@ ARMOUR = [
     ((10.2, 23.8, -2.6), (11.0, 17.6, .2), 3.7, 2.1, 1.6),    # hip
     ((8.2, 13.6, 5.9), (8.3, 11.8, 5.9), 2.5, 1.5, 1.4),      # knee
     ((8.4, 10.6, 5.0), (8.3, 5.2, 2.6), 2.3, 1.3, 1.0),       # shin
-    ((8.2, 3.4, 2.6), (8.2, 2.9, 4.6), 2.0, .9, .7),          # instep
+    ((8.2, 3.4, 2.6), (8.2, 2.9, 4.6), 2.0, .75, .5),         # instep
 ]
 ELBOW, WRIST = rig.off((14.2, 33.2, 1.8)), rig.off((15.7, 21.6, 5.0))
 TAIL = [np.array([0, 23.2, -4.5])] + [np.array(t, float) for t in rig.TAIL]
@@ -203,7 +203,7 @@ class Hide:
         inside = np.linalg.norm(d, axis=1) < r * 2.4
         seam = e - (.06 + .1 * r) * (.55 + .9 * (1 - own))
         bevel = np.clip(.12 * r, .05, .22)
-        body = smooth(0, 1, seam / bevel) * inside * own
+        body = smooth(0, 1, seam / bevel) * inside * own * smooth(.02, .22, f['rock'])  # none hangs over where no rock lies
         T = self.thick[a]
         # each plate rides over the next: its trailing edge stands high, its root is tucked under
         top = T * (.72 + self.lift[a] * 2.2 * along + self.roll[a, 0] * side * 2)

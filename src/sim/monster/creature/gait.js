@@ -5,7 +5,7 @@ import {clamp,mix,smooth,wrap,Follow} from './rig.js';
 export const WIDE=7.3,TOE=.15,LIFT=4.3; // half the stance, how far the toes point out, how high a foot is carried
 const ease=s=>s*s*s*(s*(s*6-15)+10);
 
-const foot=side=>({side,x:0,y:0,z:0,yaw:0,nx:0,ny:1,nz:0,h:0,pitch:0,swing:-1,time:1,from:null,to:null,high:LIFT,force:1,since:9});
+const foot=side=>({side,x:0,y:0,z:0,yaw:0,nx:0,ny:1,nz:0,h:0,pitch:0,swing:-1,time:1,from:null,to:null,high:LIFT,force:1,since:9,bed:{},read:-9});
 
 export function createGait({onStep}={}) {
   const feet=[foot(1),foot(-1)],body={x:0,z:0,yaw:0,vx:0,vz:0,spin:0},fx=new Follow(.55,.95,.6),fz=new Follow(.55,.95,.6),fy=new Follow(.42,.95,.4);
@@ -91,7 +91,7 @@ export function createGait({onStep}={}) {
         // heel first off, toes hang, heel first down
         f.pitch=s<.3?mix(f.back ?? 0,.62,smooth(0,.3,s)):mix(.62,-.16,smooth(.3,.9,s));
         if (f.swing>=1) {
-          Object.assign(f,{swing:-1,set:false,h:0,x:f.to.x,z:f.to.z,y:f.to.y,yaw:f.to.yaw,ahead:f.to.ahead,lean:f.to.lean,since:0,extra:null});
+          Object.assign(f,{swing:-1,set:false,h:0,x:f.to.x,z:f.to.z,y:f.to.y,yaw:f.to.yaw,ahead:f.to.ahead,lean:f.to.lean,since:0,read:-9,extra:null});
           rest=0;
           onStep?.({side:f.side>0?'L':'R',x:f.x,y:f.y,z:f.z,force:f.force*(1+v*.045)});
         }
@@ -100,7 +100,13 @@ export function createGait({onStep}={}) {
         const s=Math.sin(body.yaw),c=Math.cos(body.yaw),behind=-((f.x-body.x)*s+(f.z-body.z)*c);
         f.back=smooth(4.5,12,behind)*.62;
         f.pitch=mix(-.16,f.back,smooth(0,.2,f.since));
-        if (f.since>.2) f.pitch=f.back;
+        if (f.since>.2) {
+          f.pitch=f.back;
+          // the ground may change under it: a finer survey arrives, a street breaks up
+          if (clock-f.read>.25) {f.read=clock;lie(f.bed,f.x,f.z,f.yaw,ground);}
+          const k=1-Math.exp(-dt*5);
+          f.y+=(f.bed.y-f.y)*k;f.ahead+=(f.bed.ahead-f.ahead)*k;f.lean+=(f.bed.lean-f.lean)*k;
+        }
       }
     },
   };

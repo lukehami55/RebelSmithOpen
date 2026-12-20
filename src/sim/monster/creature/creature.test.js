@@ -42,6 +42,20 @@ test('a standing foot does not slide, on the flat or on uneven ground',()=>{
   }
 });
 
+test('it stands whole when the ground under it is known only later',()=>{
+  let height=0;
+  const s=stage(()=>height),still=stage(()=>259);
+  height=259;
+  s.run(1);still.run(1);
+  for (const n of ['head','hips','footL','handR']) {
+    const i=s.rig.index[n];
+    assert.ok(s.rig.p[i].distanceTo(still.rig.p[i])<3,n+' is off by '+s.rig.p[i].distanceTo(still.rig.p[i]).toFixed(1)+' m');
+  }
+  height=260.5; // a finer survey
+  s.run(3);
+  for (const m of ['L','R']) assert.ok(Math.abs(ball(s,m).y-260.5)<.3,'a foot is left behind');
+});
+
 test('it walks at the pace asked, one foot after the other, 1.5 to 2.3 s a step',()=>{
   for (const speed of [3,6.5,10]) {
     const s=stage();
