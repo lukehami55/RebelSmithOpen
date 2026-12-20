@@ -46,15 +46,16 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   const p=new THREE.Vector3(),rig=new Rig(bones.map(b=>({name:b.name,parent:b.parent?.isBone?b.parent.name:null,at:b.getWorldPosition(p).toArray()})));
   object.add(root);
   const sphere=new THREE.Sphere(new THREE.Vector3(0,28,-12),52);
-  levels.forEach((mesh,k)=>{
-    mesh.material=material;
-    Object.assign(mesh,{castShadow:true,receiveShadow:true,visible:k===0,name:'creature.'+k});
-    mesh.removeFromParent();mesh.position.set(0,0,0);
-    mesh.bindMode='attached';
-    mesh.boundingSphere=sphere;
-    mesh.geometry.boundingSphere=sphere;
-    object.add(mesh);
-  });
+  // one mesh: its levels of detail are stretches of one list of triangles over the same vertices
+  const body=levels[0],lists=levels.map(l=>l.geometry.index),index=new Uint32Array(lists.reduce((n,l)=>n+l.count,0)),ranges=[];
+  let start=0;
+  for (const l of lists) {index.set(l.array,start);ranges.push([start,l.count]);start+=l.count;}
+  body.geometry.setIndex(new THREE.BufferAttribute(index,1));
+  body.material=material;
+  Object.assign(body,{castShadow:true,receiveShadow:true,name:'creature.body'});
+  body.removeFromParent();body.position.set(0,0,0);
+  body.boundingSphere=body.geometry.boundingSphere=sphere;
+  object.add(body);
   const rocks=createRocks(lump.geometry,loose);
   source.dispose();
   scene.add(object,rocks.mesh);
@@ -144,8 +145,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       scene.remove(object,rocks.mesh);
       for (const t of [material.map,material.normalMap,material.roughnessMap,material.aoMap]) t?.dispose();
       material.dispose();loose.dispose();
-      for (const l of levels) l.geometry.dispose();
-      lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
+      body.geometry.dispose();lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
     },
   };
   let floor=()=>0,scar=0,time=0,ember=.3,far=0;
@@ -210,13 +210,14 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     sphere.radius=50;
     level();
   }
-  /** Coarser triangles only where the difference is under half a pixel. Every level shares its vertices and pictures. */
-  function level() {
-    const k=far>1150*K?2:far>250*K?1:0;
-    levels.forEach((m,i)=>{m.visible=i===k;});
-  }
-  for (const m of levels) m.onBeforeRender=(r,s,camera)=>{
+  /** Coarser triangles only where the difference is under half a pixel, or lost in a shadow map's texels. */
+  const show=k=>body.geometry.setDrawRange(...ranges[k]);
+  let shown=0;
+  function level() {shown=far>1150*K?2:far>250*K?1:0;show(shown);}
+  body.onBeforeRender=(r,s,camera)=>{
     if (camera.isPerspectiveCamera) far=camera.position.distanceTo(object.position)/camera.projectionMatrix.elements[5]*1.73*Math.min(1,1440/r.domElement.height);
   };
+  body.onBeforeShadow=(r,o,camera,from)=>{const wide=from.right-from.left;show(Math.max(shown,wide>700*K?2:wide>200*K?1:0));};
+  body.onAfterShadow=()=>show(shown);
   return api;
 }
