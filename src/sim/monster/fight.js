@@ -199,7 +199,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     laying=lane.lay(giant.at,lanes);
     // It is close now, and from low down: it could reach the player.
     const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
-    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,
+    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:22,steep:.02,
       free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
     // And from where each of its falls would be seen best, looked for while there is still time.
     films=lanes.map(l=>({search:filmOf(giant.at,l),best:null}));
@@ -340,11 +340,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return seen/all;
   }
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
-   *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null}={}) {
+   *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it; low, steep: how high
+   *  it may be before that counts against it, and how much a metre does. */
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null,low=30,steep=.011}={}) {
     let best=null;
+    const tall=high=>high*.0026+Math.max(0,high-low)*steep;
     canopy.forget();
-    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points,doomed))+stay};}
+    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points,doomed))+stay-tall(y-(view.groundAt(x,z)?.y ?? y))};}
     for (const back of backs) for (const turn of turns) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
       if (!g || apart && !apart(x,z)) continue;
@@ -353,7 +355,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       for (const high of highs) {
         const y=g.y+high;
         if (roof>y-3 || canopy.near(x,y,z,4,2)) continue;
-        const score=(yield* shows(x,y,z,points,doomed))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
+        const score=(yield* shows(x,y,z,points,doomed))-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
         if (!best || score>best.score) best={x,y,z,score};
       }
     }
