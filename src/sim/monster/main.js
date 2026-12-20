@@ -205,7 +205,9 @@ function marks(now) {
   hud.show(numbers(),now);
   const {id}=opened,w=id && fight.round.spots[id]>0?id==='rock'?fight.hurled.spot:fight.creature.weak().find(q=>q.id===id):null,fall=fight.round.state==='reel'?fight.lane.strike:null;
   const at=w?onScreen(w):null,to=fall?onScreen(fall):null;
-  hud.ring(at && {id,...at},w?fight.round.spots[id]/opened.seconds:1);
+  // What flies at the player fills the ring more and more: it opens out with it.
+  const near=at && id==='rock'?6.6*stage.camera.projectionMatrix.elements[5]*innerHeight/2/stage.camera.position.distanceTo(w)/(.057*Math.min(innerWidth,innerHeight)):1;
+  hud.ring(at && {id,...at,size:Math.max(1,Math.min(5,near))},w?fight.round.spots[id]/opened.seconds:1);
   // Off the picture's edge it is held to it, so that there is always one.
   hud.sign(to && {x:Math.max(innerWidth*.09,Math.min(innerWidth*.91,to.x)),y:Math.max(innerHeight*.36,Math.min(innerHeight*.94,to.y))},fight.lane.tone>0);
 }

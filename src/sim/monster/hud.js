@@ -77,11 +77,11 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       sign.classList.toggle('no',bad);
       sign.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
     },
-    /** A ring about an open spot, closing as its time runs out. p: {id,x,y} in pixels or null; share of the time left. */
+    /** A ring about an open spot, closing as its time runs out. p: {id,x,y,size} in pixels or null; share of the time left. */
     ring(p,share=1) {
       if (!p) {if (spot) {spot=null;ring.style.display='none';}return;}
       if (spot!==p.id) {spot=p.id;ring.style.display='block';ring.classList.remove('new');void ring.getBoundingClientRect();ring.classList.add('new');}
-      ring.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
+      ring.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) scale(${(p.size ?? 1).toFixed(2)})`;
       arc.setAttribute('stroke-dashoffset',(1-share).toFixed(3));
     },
     menu({hp,metres,name}) {root.hidden=true;modal.hidden=false;line.textContent=`Monster ${Math.ceil(hp)}% · ${distanceText(metres)} from ${name}`;resume.focus();},
