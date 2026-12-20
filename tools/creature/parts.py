@@ -444,7 +444,6 @@ def loose(rng):
             D = np.maximum(D, X * n[0] + Y * n[1] + Z * n[2] - (.55 + .4 * rng.random()))
         v, f, _, _ = measure.marching_cubes(D, 0)
         v = v * (g[1] - g[0]) + g[0]
-        f = f[:, ::-1]
         # box chart: six directions
         fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
         ax = np.abs(fn).argmax(1) * 2 + (np.take_along_axis(fn, np.abs(fn).argmax(1)[:, None], 1)[:, 0] > 0)
