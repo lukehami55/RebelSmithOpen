@@ -89,14 +89,15 @@ with flare-ups, a last stand. The learning fire waits for the first throw. The s
   the throws so far, so a soft thrower reaches the same homes. A near miss still wets what it lands on. Up to one throw a second is read, from any number of people. Without the launcher,
   point with the mouse, hold the button (or **Space**) and let go. **Esc** pauses.
 - **Choices.** Wet roofs do not light for a while. Embers drift downwind and glow inside a closing ring for 8.5 s before they take. A hydrant in view can be hit, and soaks what is near it. A
-  gas tank or a burning car gives the same kind of warning before it goes. Hazards and hydrants are offered only where the world has them in the picture.
+  gas tank or a burning car gives the same kind of warning before it goes. The world's own are used where they are in the picture; where a stand has none, `fixtures` sets out a hydrant at the
+  edge of a road or drive and gas bottles against the wall of a low building, if there is room.
 - **Pace.** `round.js` reads how often and how well water lands and lights about as much as that player can nearly hold. It never puts a fire out for them.
 - **Places.** Homes, rows, city blocks, barns and forest edges use the same rules. `block.js` finds what can burn near the pin, where fire can sit on it and where the bucket sees it. Where fewer than
   three buildings stand near the pin it moves to the thickest group near by; without a road the engine stands on open ground.
 - **Nobody is hurt.** Everyone is out from the start, on the pavement well clear. No address or name is ever shown.
 
 `src/sim/fire`: `aim`, `blaze`, `block`, `ride`, `round` and `replay` are pure and tested in `round.test.js` and `ride.test.js`. `houses`, `flames`, `facade` and `water` draw the fire and the water,
-`engine` and `people` what stands in the street; `pointer` is the mouse, `hud`, `sound` and `main` the rest. A lost building falls by the same `game/destruction` as everywhere. Play a whole round with
+`engine`, `people` and `fixtures` what stands in the street; `pointer` is the mouse, `hud`, `sound` and `main` the rest. A lost building falls by the same `game/destruction` as everywhere. Play a whole round with
 `node tools/look/fire.mjs [--bot slow|weak|wild|expert|pile] [--at lat,lon] [--hour 12]`.
 
 ## How a shot is read

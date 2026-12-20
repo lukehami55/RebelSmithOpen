@@ -402,7 +402,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   function kerbside(c) {
     const yaw=Math.atan2(c.rx,c.rz),near=c.view.flatMap(v=>v.seats);
     let best=null,top=-Infinity;
-    for (let a=-.52;a<.53;a+=.08) for (let d=c.high*1.5;d<36;d+=1.1) {
+    for (let a=-.52;a<.53;a+=.08) for (let d=c.high*1.75;d<36;d+=1.1) {
       const x=c.eye.x+Math.sin(yaw+a)*d,z=c.eye.z+Math.cos(yaw+a)*d,k=-Math.abs(a)*4-Math.abs(near.reduce((m,s)=>Math.min(m,Math.hypot(s.x-x,s.z-z)),40)-5);
       if (k<=top) continue;
       const g=bare(x,z,c.p.y,.7);

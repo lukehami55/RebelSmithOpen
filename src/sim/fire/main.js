@@ -364,8 +364,8 @@ function show(dt) {
   const {round,ride,blaze}=game,w=round.wind,s=Math.sin(ride.yaw),c=Math.cos(ride.yaw),marks=game.plan.stands[round.stand].view.flatMap(v=>v.seats).filter(s=>s.ember>0).map(s=>ring(s,'ember',s.ember/s.emberFor));
   if (round.danger) {marks.push(ring(round.danger,'danger',round.danger.left/round.danger.total));sound.event('warn');}
   // Once there is more than a throw or two can put out, the hydrant is worth one.
-  const main=round.phase!=='learn' && round.load>2.4 && !round.moving && game.hydrants.find(h=>!h.open && h.stands.includes(round.stand));
-  if (main) {marks.push(ring(main,'main',1));once('hydrant','Hit the hydrant!');}
+  const main=round.phase!=='learn' && round.load>2.4 && !round.moving && game.hydrants.find(h=>!h.open && h.stands.includes(round.stand)),at=main && ring(main,'main',1);
+  if (at && !at.off) {marks.push(at);once('hydrant','Hit the hydrant!');}
   if (game.hintFor>0 && (game.hintFor-=dt)<=0) game.hint='';
   const hint=round.begun?game.hint:game.clock<1.2?'':link.hosted?'Throw at the fire':'Point at the fire. Hold, then let go';
   hud.show({progress:round.progress,left:round.left,angle:Math.atan2(w.z*s-w.x*c,w.x*s+w.z*c)*180/Math.PI,strong:Math.hypot(w.x,w.z)>4,hint,marks},dt);
