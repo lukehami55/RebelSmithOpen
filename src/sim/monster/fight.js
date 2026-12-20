@@ -165,7 +165,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     linger(.5,1.6);
     // Seen from where it was struck, unless something stands between.
     const p=camera.position;
-    if (shows(p.x,p.y,p.z,body(giant.at,l.yaw))<.6) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
+    if (shows(p.x,p.y,p.z,body(giant.at,l.yaw))<.68) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -231,11 +231,24 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
 
   // --- where it is filmed from, when not from the stand ------------------------------------
   /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
+  /** Is the way open over L metres? A house it is falling on does not count: that will be gone. */
+  function open(x,y,z,dx,dy,dz,L) {
+    for (let t=0,n=0;n<4;n++) {
+      const h=view.raycast(x+dx*t,y+dy*t,z+dz*t,dx,dy,dz,L-t);
+      if (!h) return true;
+      const falls=d=>under.some(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
+      t+=h.t;
+      if (!falls(t)) return false;
+      while (t<L && falls(t)) t+=2.5;
+      if (t>=L) return true;
+    }
+    return false;
+  }
   function shows(x,y,z,points) {
     let seen=0,all=0;
     for (const [tx,ty,tz,w] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      let k=view.raycast(x,y,z,dx/L,dy/L,dz/L,L-11)?0:1;
+      let k=open(x,y,z,dx/L,dy/L,dz/L,L-11)?1:0;
       for (const t of [6,14,26]) if (k && arena.env.leaves(x+dx/L*t,y+dy/L*t,z+dz/L*t)) k=.3;
       seen+=w*k;all+=w;
     }
@@ -255,11 +268,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     }
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+95,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
-  /** Where it stands, goes over and comes to lie: on the roofs that are there now, for they go only once it is on them. */
-  const body=({x,y,z},yaw)=>{
-    const s=Math.sin(yaw),c=Math.cos(yaw),on=d=>Math.max(y+7,Math.min(y+42,(arena.topAt(x+s*d,z+c*d)?.y ?? y)+3));
-    return [[x,y+50,z,1.2],[x,y+26,z,1.2],[x+s*20,Math.max(y+42,on(20)),z+c*20,1],[x+s*36,on(36),z+c*36,.8],[x+s*54,on(54),z+c*54,.6]];
-  };
+  /** Where it stands, goes over and comes to lie. */
+  const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.1],[x+s*52,y+8,z+c*52,1.1]];};
   const FILM=[[92,112,74],[9,16,27,42,64,88]];
   /** The search goes on while the scene does, and the picture cuts to what it finds. */
   let search=null;
