@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBlaze,lean,passes} from './blaze.js';
-import {createRound,rate} from './round.js';
+import {createRound,rate,verdict} from './round.js';
 import {arcTo,createReach,fillOf,G,nudge,struck} from './aim.js';
 import {rng} from '../../core/rng.js';
 
@@ -158,4 +158,14 @@ test('a shot without a screen point is read from its line',()=>{
 });
 test('thrown from a pile each bomb is smaller, never nothing',()=>{
   assert.ok(fillOf(.5)>=.4 && fillOf(1.2)<fillOf(3) && fillOf(9)===1);
+});
+test('the end is called what it was',()=>{
+  const said=(met,saved)=>verdict({met,saved,lost:met-saved}).result;
+  assert.deepEqual([said(6,6),said(6,5),said(5,3),said(4,2),said(5,2),said(4,0),said(0,0)],['won','held','hard','lost','lost','lost','won']);
+});
+test('each act has a turn of its own: a move or a higher ladder, then an ember storm',()=>{
+  for (const seed of [1,2,3,4]) {
+    const {log}=play({every:5,seed}),from=log.findIndex(([t],i)=>t==='storm'),last=log.map(([t])=>t);
+    assert.ok(from>0 && last.includes('flare') && (last.filter(t=>t==='move').length>=2 || last.includes('rise')),last.filter(t=>!/ember|lit|out/.test(t)).join(' '));
+  }
 });

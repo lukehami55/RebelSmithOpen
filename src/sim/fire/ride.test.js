@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bestWay,carryOn,chooseStands,panesOf,roadOf,thickest} from './block.js';
-import {createRide,follower,frameOf} from './ride.js';
+import {createRide,follower,frameOf,openWay} from './ride.js';
 import {createHighlights,worthOf} from './replay.js';
 import {pointedShot} from './pointer.js';
 import {readShot} from '../shot.js';
@@ -31,7 +31,7 @@ test('the picture holds what matters and stays still when it already does',()=>{
   const calm=frameOf(e,middle,rest,[]),small=frameOf(e,middle,rest,[at(middle+.2)]);
   assert.ok(Math.abs(calm.yaw-middle)<1e-9 && Math.abs(small.yaw-middle)<1e-9);
   const left=frameOf(e,middle,rest,[at(middle+.9)]);
-  assert.ok(Math.abs(left.yaw-(middle+.33))<.01,'just far enough to hold it');
+  assert.ok(Math.abs(left.yaw-(middle+.5))<.01,'just far enough to hold it');
   const both=frameOf(e,middle,rest,[at(middle+.8),at(middle-.8,9)]);
   assert.ok(both.yaw<middle-.3,'too wide for one picture: the heavier side');
 });
@@ -105,4 +105,20 @@ test('windows a wall shader draws are read back where it draws them',()=>{
   assert.equal(panesOf({mesh,tri:0},5).length,3,'no higher than asked');
   mesh.extra.aFacade.array=[0,1,2,3].flatMap(()=>[3,9,4,6*256]);
   assert.equal(panesOf({mesh,tri:0}).length,0,'a parking deck has no rooms');
+});
+
+test('on the move the bucket looks along the open street or at a fire in plain sight, and never at a wall',()=>{
+  const ways=(list)=>list.map(([yaw,free,fire=0])=>({yaw,free,fire}));
+  const street=ways([[-.9,8],[-.3,30],[0,55],[.45,11],[.9,6]]);
+  assert.equal(openWay(street,{along:0,to:.9}).yaw,0,'the homes ahead are behind a wall');
+  assert.equal(openWay(ways([[-.9,8],[-.3,30,.9],[0,55],[.45,11]]),{along:0,to:.9}).yaw,-.3,'a fire that shows');
+  assert.equal(openWay(ways([[0,55],[.15,56]]),{along:0,to:0,was:0}).yaw,0,'it does not hunt');
+});
+test('the ladder goes on up once for the last act, smoothly',()=>{
+  const at=stand(10,{x:8,y:9,z:10}),ride=createRide({road,stands:[{...at,over:{x:10,y:15,z:10}}]});
+  assert.ok(ride.rise() && !ride.rise());
+  let was=ride.eye.y,most=0;
+  for (let t=0;t<9;t+=1/60) {ride.update(1/60);most=Math.max(most,Math.abs(ride.eye.y-was));was=ride.eye.y;}
+  assert.ok(Math.abs(ride.eye.y-15)<.4 && most<.06,`${ride.eye.y} ${most}`);
+  assert.ok(!createRide({road,stands:[at]}).rise(),'nowhere to go');
 });

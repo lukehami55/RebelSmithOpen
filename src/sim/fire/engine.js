@@ -215,7 +215,7 @@ export function createEngine(scene) {
 
   // --- ladder and bucket, in the world: they follow the eye ---
   const boom=new THREE.Group(),sections=[[.92,true],[.76,false],[.6,false]].map(([w,first],i)=>{const m=ladderSection(w,first).done('Ladder '+(i+1),metal);m.frustumCulled=false;boom.add(m);return m;});
-  const pedestal=shop().box(STEEL,-.52,.3,0,.14,.7,.7,.04).box(STEEL,.52,.3,0,.14,.7,.7,.04).box(ALU,-.95,.55,-.1,.5,.08,.7,.02).box(BLACK,-.95,.98,.16,.4,.44,.2,.04).done('Ladder pedestal',metal);
+  const pedestal=shop().box(STEEL,-.52,.3,0,.14,.7,.7,.04).box(STEEL,.52,.3,0,.14,.7,.7,.04).box(ALU,-.95,.55,-.1,.5,.08,.7,.02).done('Ladder pedestal',metal);
   const bucket=new THREE.Group();
   {
     const b=shop(),m=shop(),w=.98,d=.62,h=.88;
@@ -242,9 +242,10 @@ export function createEngine(scene) {
     show(on) {for (const g of all) g.visible=on;},
     /**
      * x,y,z,yaw,pitch,roll: the chassis on the road. eye, look (yaw): the bucket is under the eye and faces the way it looks.
-     * moved: metres since the last call; steer: radians; jack 0..1 out; siren: lamps flash; night 0..1.
+     * moved: metres since the last call; steer: radians; jack 0..1 out; siren: lamps flash; night 0..1. low: metres the bucket hangs lower than it would,
+     * so that its rail stays out of the picture of whoever stands in it.
      */
-    pose({x,y,z,yaw,pitch=0,roll=0,eye,look,moved=0,steer=0,jack=0,alert=true,night=0,brake=0},dt) {
+    pose({x,y,z,yaw,pitch=0,roll=0,eye,look,moved=0,steer=0,jack=0,alert=true,night=0,brake=0,low=0},dt) {
       clock+=dt;spin+=moved/WHEEL;steerNow+=(steer-steerNow)*Math.min(1,dt*5);
       root.position.set(x,y+.02*jack,z);root.rotation.set(pitch,yaw,roll,'YXZ');
       places.forEach(([px,pz,side,front],i)=>{O.position.set(px,WHEEL-.02*jack,pz);O.rotation.set(0,(side<0?Math.PI:0)+(front?steerNow:0),0,'YXZ');O.rotateX(side<0?-spin:spin);O.updateMatrix();wheelMesh.setMatrixAt(i,O.matrix);});
@@ -265,7 +266,7 @@ export function createEngine(scene) {
       root.updateMatrixWorld(true);
       T.set(TURNTABLE.x,TURNTABLE.y,TURNTABLE.z).applyMatrix4(root.matrixWorld);
       const lx=Math.sin(look),lz=Math.cos(look);
-      bucket.position.set(eye.x+lx*.24,eye.y-1.6,eye.z+lz*.24);bucket.rotation.set(0,look,0);
+      bucket.position.set(eye.x+lx*.24,eye.y-1.6-low,eye.z+lz*.24);bucket.rotation.set(0,look,0);
       B.set(bucket.position.x-lx*.72,bucket.position.y-.02,bucket.position.z-lz*.72);
       dir.copy(B).sub(T);
       const reach=Math.max(1.2,dir.length()),heading=Math.atan2(dir.x,dir.z),rise=Math.atan2(dir.y,Math.hypot(dir.x,dir.z));

@@ -55,6 +55,15 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     begin(units) {cells=units.map(glyph);homes.replaceChildren(...cells.map(c=>c.node));hint.textContent='';call.textContent='';},
     hide() {root.hidden=modal.hidden=finish.hidden=film.hidden=cover.hidden=true;charge?.enable(false);},
     cover() {cover.hidden=false;},
+    /** Draws every part of it once, all but unseen and over the loading screen: the first time letters and rings of this size are painted holds a frame up for a fifth of a second. */
+    warm(on) {
+      root.classList.toggle('warming',on);root.hidden=!on;
+      if (on) this.show({progress:.5,left:.5,angle:20,strong:true,hint:'Point at the fire. Hold, then let go',marks:['ember','danger','main'].map((kind,i)=>({kind,x:.3+i*.2,y:.5,left:.6,off:i===1,turn:40}))},0);
+      cells.forEach((c,i)=>{c.state='';c.level=-1;c.node.setAttribute('class',on?['burning','lost','saved','threatened'][i%4]:'');c.fill.setAttribute('y',on?11:24);});
+      hint.textContent='';call.className='fire-call'+(on?' on bad':'');call.textContent=on?'Wind shift! Ember storm!':'';charge?.enable(false);
+      if (charge) {charge.node.hidden=!on;charge.node.classList.toggle('held',on);charge.node.firstElementChild.style.setProperty('--k',on?'.6':'0');charge.node.style.transform=on?'translate(50vw,50vh)':'';}
+      if (on) hint.textContent='Embers! Wet that roof';else for (const p of pool) p.node.setAttribute('class','none');
+    },
     reveal() {cover.hidden=true;if (!reduced()) document.getElementById('scene').animate([{opacity:0},{opacity:1}],450);},
     /** angle: the wind on the picture, clockwise from up; marks: [{x,y,left,kind,off}] in shares of the picture. */
     show({progress:p,left,angle,strong,hint:text='',marks:list=[]},dt) {
@@ -89,18 +98,16 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       lead.textContent=tally.met?`${tally.saved} of ${tally.met} threatened buildings standing. Throws are not read while this is open.`:'Throws are not read while this is open.';
       resume.focus();
     },
-    finish({tally,stats,rating,replay:can}) {
+    finish({tally,stats,rating,verdict,replay:can}) {
       root.hidden=modal.hidden=true;charge?.enable(false);
       finish.classList.remove('reviewed');
-      const share=tally.met?tally.saved/tally.met:1;
-      finish.dataset.result=tally.saved===0?'lost':share===1?'won':'held';
-      title.textContent=tally.saved===0?'Burnt out':share===1?'Block saved':share>=.5?'Held the line':'Tough night';
+      finish.dataset.result=verdict.result;title.textContent=verdict.title;
       const own=cells.filter(c=>c.unit.touched).map(c=>glyph(c.unit));
       row.replaceChildren(...own.map(c=>c.node));paint(own);
       count.textContent=`${tally.saved} of ${tally.met}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
       grade.textContent=rating.grade;grade.setAttribute('aria-label','Grade '+rating.grade);
       points.textContent=rating.points.toLocaleString('en-US')+' points';
-      detail.textContent=tally.saved===0?'Everyone is safe. Wet the next roof before it lights.':share===1?'Everyone is safe, and so is the whole block.':'Everyone is safe. Wet roofs downwind to save more.';
+      detail.textContent=verdict.detail;
       replay.hidden=!can;finish.hidden=false;retry.focus({preventScroll:true});
     },
     replay() {finish.hidden=true;film.hidden=false;progress.style.transform='scaleX(0)';exit.focus();},

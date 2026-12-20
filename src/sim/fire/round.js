@@ -19,14 +19,15 @@ const BARE=.3,STEP=1.15,PUSHED=2.2,EASED=2.5;
 
 /**
  * blaze: the fires; stands: [{view:[{unit,seats}]}]: what is seen from each place the engine stops; hazards: [{kind,x,y,z,unit}].
- * emit(type,e): phase, move, ember, wind, flare, hazard, boom, over.
+ * emit(type,e): phase, move, rise, ember, storm, wind, flare, hazard, boom, over.
  */
 export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=>{},wind:first={x:2.2,z:.9}}) {
   // The more homes there are, the thinner the same fire is spread over them.
   const {units}=blaze,R=random,crowd=clamp((blaze.units.length-1)/5,1,1.6),stats={throws:0,helped:0,killed:0,embers:0,cooled:0,saves:0};
-  let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false,lull=0,push=1;
+  let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,stormed=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false,warned=false,lull=0,push=1;
   const wind={...first},toward={...first};
   let source=null;
+  const been=new Set([0]);
 
   const seen=i=>stands[i]?.view ?? [],inView=u=>seen(stand).some(v=>v.unit===u);
   const standing=list=>list.filter(v=>!v.unit.lost);
@@ -42,17 +43,19 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     emit('phase',{phase});
     // It had been in the walls all along: the home that was saved first breaks out again, and the one beside it with it.
     if (name==='spread') kindle(3,source);
-    if (name==='turn') {turnWind();if (sinceMove>28) move();}
-    if (name==='last' && sinceMove>40) move();
+    // Each act is fought from a place of its own: on down the street, back up it, or from higher on the same ladder.
+    if (name==='turn') {turnWind();if (sinceMove>24) move(false,.4);}
+    if (name==='last' && !(sinceMove>30 && move(false,.4))) emit('rise',{stand});
   }
   /** On down the street to the stand from which there is most to do next; homes still whole there are what the next act is about. */
-  function move(force=false) {
+  function move(force=false,least=.6) {
     const score=i=>standing(seen(i)).reduce((n,v)=>n+Math.min(6,v.seats.length)*(v.unit.touched?.8:1.15)+(v.unit.fire>0?1.2:0),0);
-    let best=stand,most=score(stand)*(force?0:.6);
-    for (let i=0;i<stands.length;i++) if ((i>stand || force && i!==stand) && score(i)>most) {most=score(i);best=i;}
+    let best=stand,most=score(stand)*(force?0:least);
+    const worth=i=>score(i)*(been.has(i)?.6:1)*(i>stand?1:.8);
+    for (let i=0;i<stands.length;i++) if (i!==stand && (i>stand || force || least<.6) && worth(i)>most) {most=worth(i);best=i;}
     if (best===stand) return false;
     const from=stand;
-    stand=best;moving=true;sinceMove=0;
+    stand=best;moving=true;sinceMove=0;been.add(best);
     // An ember nobody will see again goes out by itself.
     for (const u of units) if (!inView(u)) for (const s of u.seats) s.ember=0;
     // It is what called them there: something burns by the time they stand.
@@ -123,7 +126,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     const list=seen(0).slice().sort((a,b)=>b.seats.length-a.seats.length),v=list.find(v=>v.first) ?? list[0];
     const s=v?.seats.find(s=>s.first) ?? v?.seats[0];
     if (!s) return null;
-    blaze.light(s,.3);
+    blaze.light(s,.5);
     source=s;
     emit('phase',{phase});
     return s;
@@ -177,7 +180,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     for (let i=brands.length-1;i>=0;i--) if ((brands[i].left-=dt)<=0) {const b=brands.splice(i,1)[0];if (blaze.settle(b.seat,b.warn)) emit('settled',b);}
     // A strong arm is given more fire, and as much longer to fight it.
     blaze.update(dt,{wind,catches:catches+(1-catches)*alone*.5,spread:learning?0:phase==='spread'?.75:1,harm:crowd/Math.pow(Math.max(1,skill()),FAIR)/Math.pow(push,EASED),
-      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.03,dry:1+Math.min(2.5,(push-1)*1.6)});
+      pace:u=>learning?(u.fire>.92?0:.8):moving?.22:inView(u)?pace:.03,dry:1+Math.min(2.5,(push-1)*1.6)});
     if (danger && (danger.left-=dt)<=0) {
       const h=danger;danger=null;
       for (const s of blaze.seats) {const d=Math.hypot(s.x-h.x,s.y-h.y,s.z-h.z);if (d<12 && s.wet<.5 && R()<1.15-d/12) blaze.light(s,.3);}
@@ -211,6 +214,12 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
       next=EVERY[phase]/Math.pow(skill(),.8)*(.8+.4*R());
     }
     if (phase==='turn' && !flared && t>LENGTH.turn*.42) {flared=true;flare();threaten();}
+    // The last act: something is about to blow, and then the wind brings it down on them all at once.
+    if (phase==='last' && t>LENGTH.last*.16 && !danger && !warned) {warned=true;if (hazards.some(h=>!h.spent)) threaten();else flare();}
+    if (phase==='last' && t>LENGTH.last*.5 && !stormed) {
+      stormed=true;emit('storm',{});
+      for (let k=clamp(Math.round(2+skill()),3,6);k>0;k--) ember(WARN+1+R()*3);
+    }
     if (phase==='spread' && t>LENGTH.spread*.46 && !moved) {moved=true;if (move()) return;}
     if (phase==='spread' && t>LENGTH.spread*.6 && hazards.length>1 && !hazards.some(h=>h.spent)) threaten();
     // Nothing left to do here while another stand has it: on.
@@ -239,6 +248,15 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     get progress() {const all=LENGTH.spread+LENGTH.turn+LENGTH.last;return phase==='learn'?0:Math.min(1,({spread:0,turn:LENGTH.spread,last:LENGTH.spread+LENGTH.turn}[phase]+t)/all);}};
 }
 
+/** What to call it, as it was: {result: won|held|hard|lost, title, detail}. Nobody who lost half the block is told it was held. Pure. */
+export function verdict({met,saved,lost}) {
+  const share=met?saved/met:1,gone=`${lost} lost. Everyone is safe. `;
+  if (share===1) return {result:'won',title:'Block saved',detail:'Everyone is safe, and so is the whole block.'};
+  if (share>=.75) return {result:'held',title:'Held the line',detail:gone+'Wet roofs downwind to save them all.'};
+  if (share>.5) return {result:'hard',title:'Hard night',detail:gone+'Put out the biggest fire first.'};
+  if (saved) return {result:'lost',title:share===.5?'Half lost':'The fire won',detail:gone+'Put out the biggest fire first.'};
+  return {result:'lost',title:'Burnt out',detail:'Everyone is safe. Wet the next roof before it lights.'};
+}
 /** Letter and points for a round. Homes first, then how little harm came to them, then how many throws did something. */
 export function rate({met,saved,harm},{throws,helped,killed,embers,saves}) {
   const share=met?saved/met:1,accuracy=throws?helped/throws:0,mark=Math.round(70*share+18*share*(1-harm)+12*Math.min(1,accuracy*1.15));

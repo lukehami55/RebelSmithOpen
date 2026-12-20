@@ -1,10 +1,12 @@
 .fire{--pad:clamp(12px,2vw,38px);--ember:#ff8a1c;--flame:#ff5a1f;font-size:clamp(14px,1.14vw,23px)}
-.fire-top{position:absolute;top:var(--pad);left:var(--pad);padding:.7em 1.3em .8em;background:rgb(10 13 16 / .74);backdrop-filter:blur(6px);clip-path:polygon(0 0,100% 0,calc(100% - .8em) 100%,0 100%)}
+.fire-top{position:absolute;top:var(--pad);left:var(--pad);padding:.7em 1.3em .8em;background:rgb(10 13 16 / .78);clip-path:polygon(0 0,100% 0,calc(100% - .8em) 100%,0 100%)}
+.fire.warming{z-index:40;opacity:.012}
+.fire.warming *{transition:none!important}
 .fire-homes{display:flex;gap:.55em}
 .fire-homes svg{width:2.9em;height:auto;overflow:visible}
 .fire-homes .body{fill:#ffffff24}
 .fire-homes .line{fill:none;stroke:#fff;stroke-width:2;stroke-linejoin:round;opacity:.55}
-.fire-homes rect{fill:var(--flame,#ff5a1f);transition:y .5s}
+.fire-homes rect{fill:var(--flame,#ff5a1f)}
 .fire-homes .cross{display:none;stroke:#0a0d10;stroke-width:4.5;stroke-linecap:round}
 .fire-homes .saved .line{stroke:var(--neon);opacity:1}
 .fire-homes .saved rect{fill:#8a4a22}
@@ -18,9 +20,9 @@
 .fire-track span{position:absolute;top:-.16em;height:.66em;width:2px;background:#0a0d10;left:36.1%}
 .fire-track span+span{left:73.1%}
 .fire-track.last i{background:var(--neon)}
-.fire-right{position:absolute;top:var(--pad);right:var(--pad);display:flex;align-items:stretch;gap:.6em;background:rgb(10 13 16 / .74);backdrop-filter:blur(6px);padding-left:1.5em;clip-path:polygon(.8em 0,100% 0,100% 100%,0 100%)}
+.fire-right{position:absolute;top:var(--pad);right:var(--pad);display:flex;align-items:stretch;gap:.6em;background:rgb(10 13 16 / .78);padding-left:1.5em;clip-path:polygon(.8em 0,100% 0,100% 100%,0 100%)}
 .fire-wind{display:flex;align-items:center;gap:.6em;font:italic 800 1.35em/1 var(--display);text-transform:uppercase}
-.fire-vane{width:2.1em;height:2.1em;transition:transform .5s}
+.fire-vane{width:2.1em;height:2.1em}
 .fire-vane path{fill:#fff}
 .fire-wind.strong .fire-vane path{fill:#ffb02e}
 .fire-right .key{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:4px;font-size:inherit;height:max(46px,3.8em);min-width:max(42px,3em);background:#ffffff12}
@@ -48,7 +50,8 @@ body:has(.fire-end:not([hidden])) #scene{filter:saturate(.75) contrast(1.06);tra
 .fire-end{--ink:var(--neon);--shade:#265304;--edge:6vh;display:grid;place-items:center;overflow:hidden auto;isolation:isolate;
   background:radial-gradient(ellipse at center,#080c1299 8%,#070a0f70 52%,#05060bd9),linear-gradient(transparent 20%,#03050966 62%,#05060bd9)}
 .fire-end[data-result=held]{--ink:#ffc23d;--shade:#6a3c04}
-.fire-end[data-result=lost]{--ink:#ff7a3c;--shade:#6e2307}
+.fire-end[data-result=hard]{--ink:#ff9440;--shade:#6e2f07}
+.fire-end[data-result=lost]{--ink:#ff5636;--shade:#5e1507}
 .fire-end::before,.fire-end::after{content:"";position:absolute;inset:0 0 auto;height:var(--edge);background:#060709;z-index:-1}
 .fire-end::after{inset:auto 0 0}
 .fire-recap{display:flex;flex-direction:column;align-items:center;padding:calc(var(--edge) + 8px) 0;width:min(94vw,120vh);font-size:clamp(11px,min(1.6vw,1.9vh),26px);text-align:center}

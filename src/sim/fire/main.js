@@ -16,7 +16,8 @@ import {readShot} from '../shot.js';
 import {clicking} from '../charge.js';
 import {createReach,arcTo,struck,nudge,fillOf} from './aim.js';
 import {createBlaze} from './blaze.js';
-import {createRound,rate} from './round.js';
+import {createRound,rate,verdict} from './round.js';
+import {openWay} from './ride.js';
 import {createHud} from './hud.js';
 import {createSound} from './sound.js';
 import {createPointer} from './pointer.js';
@@ -38,6 +39,8 @@ const eye=new THREE.Vector3(),V=new THREE.Vector3(),ray=new THREE.Vector3(),r=(a
 
 /** Metres of street and trees made in full about the block. From a bucket no higher than a roof, what lies past that is horizon. */
 const REACH=500;
+/** How much more the dusk sky gives here than it does. */
+const FILL=.75;
 
 // --- a place -----------------------------------------------------------------
 function loadScene() {
@@ -52,6 +55,11 @@ async function build() {
   const destruct=createDestruction({scene:stage.scene,world:view,effects,events:{on() {},emit:heard},renderer:stage.renderer,camera:stage.camera,detail,burns:{homes:false,max:10}});
   const water=createWater({scene:stage.scene,effects,detail,random}),engine=createEngine(stage.scene);
   engine.show(false);
+  // Asking the card what it thinks of a program holds everything up the first time that program draws.
+  stage.renderer.debug.checkShaderErrors=import.meta.env.DEV;
+  // The halo of the game's own flames ends where its disc does only once the tones are mapped: here the discs are large enough to see.
+  const halo=stage.scene.getObjectByName('fire bloom').material;
+  halo.fragmentShader=halo.fragmentShader.replace(/(#include <colorspace_fragment>)/,'$1\ngl_FragColor.rgb*=smoothstep(1.,.3,r);');
   // No house number and no one's name over a door that may burn.
   for (const [name,m] of Object.entries(stage.world.materials)) if (/^bldgSign/.test(name) && m?.isMaterial) m.visible=false;
   kit={stage,arena,view,effects,destruct,water,engine,detail,survey,thickest,homesOf,createRide,rehearse,sunAt,
@@ -63,22 +71,33 @@ async function build() {
 function duskAt(lat) {
   if (params.has('hour')) return settings.hour;
   let hour=17;
-  while (hour<22 && kit.sunAt(hour,lat).elevation>-3.4) hour+=.05;
+  while (hour<22 && kit.sunAt(hour,lat).elevation>-2.4) hour+=.05;
   return hour;
+}
+/**
+ * The block as this game lights it. The power is off, as it is wherever a street burns: a window is lit because of fire or not at all.
+ * And the sky gives more than a camera would show, so that lawns and crowns keep their colour on a projector; by day nothing changes.
+ */
+function lightBlock() {
+  const {sky,scene,renderer,world}=kit.stage,dark=env.uNight.value;
+  env.uHour.value=3.2;
+  sky.probe.intensity*=1+FILL*dark;scene.environmentIntensity*=1+FILL*.8*dark;renderer.toneMappingExposure*=1+.16*dark;
+  const low=world.plants.prototypes.uniforms.uMinAmbient.value;
+  low.multiplyScalar(1+3.2*dark);world.plants.measureSky();
 }
 async function open(chosen) {
   const id=++visit,{lat,lon,name}=chosen.start;
   become('building');
   place={lat,lon,name:name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`};
   leaveRound();start=survey=warm=spare=null;centre={x:0,z:0};
-  hud.hide();setup.show(false);
+  hud.warm(false);hud.hide();setup.show(false);
   arriving.begin(place,{fov:kit?.stage.camera.fov ?? FOV});
   try {
     await (building ??= build());
     if (id!==visit) return;
     const {stage,source}=kit;
     stage.sky.setHour(duskAt(lat),lat);
-    stage.open(place);source.open(stage.origin);
+    stage.open(place);source.open(stage.origin);lightBlock();
     become('loading');
   } catch (error) {
     if (!kit) building=null;
@@ -100,7 +119,7 @@ function begin(plan) {
   const {effects,houses,engine,createRide}=kit,blaze=createBlaze({units:plan.units,emit:(type,e)=>burning(type,e)});
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
-    clock:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
+    clock:0,way:null,wayIn:0,stirred:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
   houses.begin(plan.units);kit.people.begin(plan);kit.fixtures.begin([...game.hydrants,...plan.hazards]);
   engine.show(true);
   effects.particles.blow=round.wind;
@@ -137,7 +156,9 @@ function told(type,e) {
   if (type==='phase') {
     if (e.phase==='spread') say('It’s spreading');
     else if (e.phase==='last') say('Hold on! Help is coming','',3.4);
-  } else if (type==='move') {ride.go(e.to);sound.event('honk');}
+  } else if (type==='move') {ride.go(e.to);game.way=null;sound.event('honk');}
+  else if (type==='rise') {if (ride.rise()) sound.event('honk');}
+  else if (type==='storm') {say('Ember storm!','bad',3);game.storm=1;sound.event('light',game.plan.stands[round.stand].view[0].seats[0]);}
   else if (type==='ember') {
     const s=e.seat,from=e.from ?? {x:s.x-20*Math.sign(round.wind.x),y:s.y+8,z:s.z-12*Math.sign(round.wind.z)};
     game.brands.push({seat:s,flight:e.flight,t:0,from:{x:from.x,y:from.y+1,z:from.z}});
@@ -241,6 +262,7 @@ function cool(seats,h) {
   let loud=0;
   for (const {seat:s,k} of seats) {
     const hot=Math.max(houses.held.get(s)?.k ?? 0,s.fire);
+    houses.knock(s,k);
     if (hot>.08) {water.steam(s.x+s.nx*.4,s.y+.3,s.z+s.nz*.4,k*(.4+hot),s.nx,s.nz);water.smoulder(s.x,s.y,s.z,Math.min(1,k*(.5+hot)),s.nx,s.nz);loud+=k*hot;}
     for (let i=0;i<5*k;i++) water.runoff(s.x,s.y,s.z,s.nx,s.nz,k);
   }
@@ -277,7 +299,42 @@ function matters() {
 const TENSE={learn:.12,spread:.45,turn:.75,last:1};
 function poseEngine(dt) {
   const {ride}=game;
-  kit.engine.pose({...ride.pose,eye:ride.eye,look:ride.yaw,moved:ride.moved,steer:ride.steer,jack:ride.jack,brake:ride.brake,night:env.uNight.value},dt);
+  kit.engine.pose({...ride.pose,eye:ride.eye,look:ride.yaw,moved:ride.moved,steer:ride.steer,jack:ride.jack,brake:ride.brake,night:env.uNight.value,low:.62*(1-clamp(state==='after' || state==='finished' || state==='replay'?after/2.5:0,0,1))},dt);
+}
+/** While the bucket is on the move: along the open street, or to the fire it goes to as soon as that shows; never at a wall close by. */
+function wayOut(dt) {
+  const {ride,round,plan}=game;
+  if (ride.mode==='stand' || ride.mode==='up' && ride.lift>.72) return game.way=null;
+  if ((game.wayIn-=dt)>0 && game.way) return game.way;
+  game.wayIn=.2;
+  const {view,arena}=kit,e=ride.eye,next=plan.stands[ride.to],to=Math.atan2(next.rx,next.rz),back=next.s<ride.s-.5,along=ride.pose.yaw+(back?Math.PI:0);
+  const free=(yaw,tilt)=>{
+    const dx=Math.sin(yaw)*Math.cos(tilt),dz=Math.cos(yaw)*Math.cos(tilt),dy=Math.sin(tilt);
+    let d=view.raycast(e.x,e.y,e.z,dx,dy,dz,60,{ground:false,posts:false})?.t ?? 60;
+    for (let t=2;t<Math.min(d,26);t+=1.6) if (arena.env.leaves(e.x+dx*t,e.y+dy*t,e.z+dz*t)) {d=t;break;}
+    return d;
+  };
+  // What burns and can be seen from here, whichever home it is on.
+  const hot=game.blaze.seats.filter(s=>s.fire>.12 && !s.unit.lost).map(s=>({s,yaw:Math.atan2(s.x-e.x,s.z-e.z),d:Math.hypot(s.x-e.x,s.z-e.z)})).filter(h=>h.d>7 && h.d<90).sort((a,b)=>a.d-b.d).slice(0,14)
+    .filter(({s,d})=>{const q=Math.hypot(d,s.y+.6-e.y);return !view.raycast(e.x,e.y,e.z,(s.x+s.nx*.5-e.x)/q,(s.y+.6-e.y)/q,(s.z+s.nz*.5-e.z)/q,q-1.2,{ground:false,posts:false});});
+  const ways=[];
+  for (let a=-1.5;a<1.51;a+=.15) {
+    const yaw=along+a,list=[-.5,-.25,0,.25,.5].map(o=>free(yaw+o,.03)),mean=list.reduce((n,v)=>n+v,0)/5;
+    ways.push({yaw,free:Math.min(mean,list[2]*1.6),fire:hot.reduce((n,h)=>n+Math.max(0,1-Math.abs(wrap(h.yaw-yaw))/.62)*h.s.fire*clamp(1.5-h.d/60,.3,1),0)});
+  }
+  const best=openWay(ways,{along,to,was:game.way?.yaw ?? null}),up=hot.filter(h=>Math.abs(wrap(h.yaw-best.yaw))<.5);
+  return game.way={yaw:best.yaw,pitch:up.length?Math.max(...up.map(h=>Math.atan2(h.s.y+1-e.y,h.d)))*.6-.03:-.03};
+}
+/** The air of a street on fire: sparks drifting by on the wind, more of them as it gets worse, a driven swarm in the ember storm. */
+function stir(dt) {
+  const {camera}=kit.stage,{round,ride}=game,w=round.wind,calm=reduced()?.35:1;
+  game.storm=Math.max(0,(game.storm ?? 0)-dt/9);
+  game.stirred+=dt*calm*(({learn:0,spread:5,turn:13,last:20})[round.phase]*Math.min(1,game.heat*.3)+70*game.storm)*kit.detail;
+  const sx=Math.sin(ride.yaw),sz=Math.cos(ride.yaw);
+  for (;game.stirred>1;game.stirred--) {
+    const d=r(5,30),side=r(-.75,.75)*d,up=r(-.42,.4)*d;
+    kit.effects.particles.fire({x:camera.position.x+sx*d-sz*side-w.x*.8,y:camera.position.y+up,z:camera.position.z+sz*d+sx*side-w.z*.8,vx:w.x*r(.6,1.5),vy:r(-.3,1.3),vz:w.z*r(.6,1.5),size:r(.025,.06),sizeEnd:.015,r:4.2,g:1.6,b:.3,r2:2,g2:.3,b2:.03,life:r(1,2.4),lift:r(-.3,.4),drag:.25,wind:.8,fadeIn:.2,stretch:.03,weak:true});
+  }
 }
 /** How much of the way there, 0..1, is open air with room to spare, leaves included. */
 function airy(x,y,z,dx,dy,dz,far) {
@@ -320,7 +377,7 @@ function embers(dt) {
 function live(dt) {
   const {stage,arena,destruct,water,houses,wrecks,effects}=kit,{round,blaze,ride}=game,ended=state==='after' || state==='finished';
   game.clock+=dt;
-  if (ride.update(dt,matters()) && round.moving) round.arrived();
+  if (ride.update(dt,matters(),wayOut(dt)) && round.moving) round.arrived();
   if (ended) { // the other crews put out what is left, from the street on both sides
     const {p,rx,rz}=game.plan.stands[round.stand];
     const hot=game.plan.stands[round.stand].view.flatMap(v=>v.seats).filter(s=>s.fire>.12).sort((a,b)=>b.fire-a.fire);
@@ -340,6 +397,7 @@ function live(dt) {
   for (const j of destruct.jets.slice(0,1)) water.gush(j.x,j.y,j.z,clamp((j.life-j.t)/6,0,1),dt);
   if (state==='playing') soak(dt);
   embers(dt);
+  if (!ended) stir(dt);
   if (game.vent && round.danger) game.vent.want=.35+.65*(1-round.danger.left/round.danger.total);
   houses.update(dt);destruct.update(dt);wrecks.update(dt);kit.people.update(dt,stage.camera,blaze,round.over==='lost');
   poseEngine(dt);poseCamera();
@@ -392,8 +450,8 @@ function finish() {
   const tally=game.round.tally(),{stats}=game.round,rating=rate(tally,stats);
   game.result={tally,stats,rating};
   become('finished');
-  hud.finish({tally,stats,rating,replay:Boolean(game.highlights.clip)});
-  sound.finish(tally.saved*2>=tally.met);
+  hud.finish({tally,stats,rating,verdict:verdict(tally),replay:Boolean(game.highlights.clip)});
+  sound.finish(['won','held'].includes(verdict(tally).result));
 }
 function replay() {
   const clip=game?.highlights.clip;
@@ -422,13 +480,13 @@ function playReplay(real) {
 /** Again on the same block: what burned or broke is made anew from the world's own data, behind the cover. */
 function retry() {
   if (state!=='paused' && state!=='finished') return;
-  const {stage:{world,plants},destruct}=kit,{units,stands}=game.plan,keys=new Set(units.map(u=>u.b.tile.key)),home=stands[0].p;
+  const {stage:{world},destruct}=kit,{units,stands}=game.plan,keys=new Set(units.map(u=>u.b.tile.key)),home=stands[0].p;
   for (const p of [...units,...stands.map(s=>s.p),...destruct.fire.fires]) {const t=world.tileAt(p.x,p.z);if (t) keys.add(t.key);}
   arriving.cut();leaveRound();
   hud.hide();hud.cover();
   destruct.reset();
   for (const key of keys) {const t=world.tiles.get(key);if (t) {t.epoch=-1;world.drop(key);}}
-  plants?.resetFelled?.();
+  world.plants?.resetFelled?.();
   world.summon(home.x,home.z);
   survey=null;changedAt=performance.now();start={...start,keys,x:home.x,z:home.z};
   become('restarting');
@@ -470,15 +528,17 @@ function loading(now,dt) {
       glide=0;begin(plan);
       // Everything the round can draw is made ready while the screen is covered.
       const end=rehearse({stage,destruct,discView:{show() {},broke() {},trail:{add() {}}},ring:1}),mine=warm={done:false,frames:0,end};
-      water.warm(true);houses.warm(true);
+      water.warm(true);houses.warm(true);hud.warm(true);
       Promise.resolve(stage.view.warm()).catch(()=>{}).then(()=>{mine.done=true;});
       changedAt=now;
     }
   }
   if (game && !start) {
     poseCamera();kit.people.update(0,stage.camera,game.blaze);stage.draw(dt);
-    if (++warm.frames>3 && kit.people.ready && (warm.done || now-changedAt>20000)) {
-      warm.end();water.warm(false);houses.warm(false);warm=null;
+    // Drawn a few times more once all is compiled, so that none of it is met for the first time in play.
+    if (warm.done) warm.frames++;
+    if (kit.people.ready && (warm.frames>3 || now-changedAt>20000)) {
+      warm.end();water.warm(false);houses.warm(false);hud.warm(false);warm=null;
       const {eye:e,yaw}=game.ride;
       start={x:e.x,y:e.y-1,z:e.z,yaw,back:15,up:8};placedAt=now;
     }

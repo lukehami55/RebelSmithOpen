@@ -90,7 +90,7 @@ export function bestWay(list,middle,half=FIELD) {
  * Stands along the road, in the order the engine comes to them: up to `most`, each far enough on from the last to show something new.
  * list: [{s,worth,ids:Set}]. Pure.
  */
-export function chooseStands(list,most=3) {
+export function chooseStands(list,most=4) {
   if (!list.length) return [];
   const out=[list.reduce((a,b)=>b.worth>a.worth?b:a)];
   while (out.length<most) {
@@ -98,7 +98,7 @@ export function chooseStands(list,most=3) {
     for (const c of list) {
       // Far enough on to show something new, near enough that the drive there is a breath and not a wait.
       const ways=out.map(o=>Math.abs(o.s-c.s));
-      if (Math.min(...ways)<20 || Math.min(...ways)>60 || c.worth<out[0].worth*.45) continue;
+      if (Math.min(...ways)<17 || Math.min(...ways)>60 || c.worth<out[0].worth*.45) continue;
       const fresh=[...c.ids].filter(id=>!out.some(o=>o.ids.has(id))).length;
       // Homes not yet in any view count most; a stand that shows nothing new is worth the drive only if it sees as well as the best.
       const k=c.worth*(fresh?.6+.25*Math.min(3,fresh):.3);
@@ -147,6 +147,13 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   }
   const above=s=>view.raycast(s.x+s.nx*.16,s.y,s.z+s.nz*.16,0,1,0,6,{posts:false,ground:false})?.t ?? 2.4;
   yield;
+  /** The window or door itself at a place in a wall, by the mesh that draws it: {x,y,z,w,h}, or null. */
+  function openingAt(x,y,z,nx,nz) {
+    const hit=view.raycast(x+nx*.7,y,z+nz*.7,-nx,0,-nz,1.4,{posts:false,ground:false,sheer:false}),m=hit?.mesh,size=m?.extra?.aOpen?.array;
+    if (hit?.material!=='bldgOpening' || !size || !(hit.tri>=0)) return null;
+    const v=[0,1,2].map(k=>m.index[hit.tri*3+k]),mid=k=>{const a=v.map(i=>m.position[i*3+k]);return (Math.min(...a)+Math.max(...a))/2;};
+    return {x:mid(0),y:mid(1),z:mid(2),w:size[v[0]*4],h:size[v[0]*4+1]};
+  }
   // --- where on a home fire can sit ---
   function seatsOf(h) {
     if (h.seats) return h.seats;
@@ -155,7 +162,10 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     for (let k=0;k<w.length;k+=3) {
       if (w[k+1]>high+1) continue;
       const [nx,nz]=build.wallNormal(b,w[k],w[k+2]);
-      // The middle of something low is a door, a garage's above all: its fire stands on the ground before it.
+      // Where its mesh says how large it is, its fire fills it; one as high as a door burns from the floor up.
+      const o=b.height<14 && openingAt(w[k],w[k+1],w[k+2],nx,nz);
+      if (o && o.w>.5 && o.h>.6) {out.push({kind:'window',x:o.x,y:o.y,z:o.z,nx,ny:0,nz,wide:clamp(o.w*1.05,1.2,4.6),foot:o.h>1.9?o.h/2:0,pane:{w:o.w,h:o.h}});continue;}
+      // Else the middle of something low is a door, a garage's above all: its fire stands on the ground before it.
       const low=b.height<14 && w[k+1]-b.base<1.42;
       out.push({kind:'window',x:w[k],y:w[k+1],z:w[k+2],nx,ny:0,nz,wide:low?2.2:b.height>12?1.9:1.5,foot:low?w[k+1]-b.base-.06:0});
     }
@@ -206,15 +216,16 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   /** Share of the picture that way which is covered by leaves close to the bucket, or by a wall on which nothing can burn. */
   function hidden(e,yaw,seen) {
     let n=0,all=0;
-    const live=new Set(seen.filter(v=>v.seats.some(s=>showing(s)===1)).map(v=>v.h.b.id));
-    for (let a=-.64;a<.65;a+=.16) for (const p of [-.02,-.16,-.3]) {
-      const dx=Math.sin(yaw+a)*Math.cos(p),dy=Math.sin(p),dz=Math.cos(yaw+a)*Math.cos(p);
-      all++;
-      if (leafy(e.x,e.y,e.z,dx,dy,dz,20)) {n++;continue;}
+    const live=new Set(seen.filter(v=>v.seats.some(s=>showing(s)===1)).map(v=>v.h.b.id)),far=Math.max(20,seen.reduce((m,v)=>Math.max(m,v.d),0));
+    for (let a=-.6;a<.61;a+=.12) for (const p of [-.02,-.16,-.3]) {
+      const dx=Math.sin(yaw+a)*Math.cos(p),dy=Math.sin(p),dz=Math.cos(yaw+a)*Math.cos(p),w=Math.abs(a)<.3?1.7:1;
+      all+=w;
+      // A crown between the bucket and the homes splits the picture, however far off it stands.
+      if (leafy(e.x,e.y,e.z,dx,dy,dz,far)) {n+=w*1.25;continue;}
       const c=view.raycast(e.x,e.y,e.z,dx,dy,dz,19,{sheer:false,posts:false,ground:false})?.collider;
-      if (c && !live.has(keyOf(c))) n++;
+      if (c && !live.has(keyOf(c))) n+=w;
     }
-    return n/all;
+    return Math.min(1,n/all);
   }
   const wires=[];
   /** Open air round the bucket, and on its way up from the cab. */
@@ -313,7 +324,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
         const worth=seen.length?seen.map(v=>{
           const c=((v.h.x-x)*Math.sin(yaw)+(v.h.z-z)*Math.cos(yaw))/(Math.hypot(v.h.x-x,v.h.z-z) || 1);
           return (v.h.small?.4:1)*Math.min(1,v.seats.reduce((k,s)=>k+showing(s),0)/7)*clamp(1.5-Math.abs(v.d-18)/17,.12,1.2)*clamp(.35+c*.8,.4,1);
-        }).sort((a,b)=>b-a).reduce((n,k,i)=>n+k*(SHARES[i] ?? .15),0)*3*(1-.9*hidden(e,yaw,seen))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
+        }).sort((a,b)=>b-a).reduce((n,k,i)=>n+k*(SHARES[i] ?? .15),0)*3*(1-.96*Math.min(1,1.35*hidden(e,yaw,seen)))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
         if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth,yaw};
         yield;
       }
@@ -338,17 +349,41 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     const seats=[...spaced(of('window'),b.height>12?8:4,b.height>12?3.4:2.3),...spaced(of('eave'),3,3.4),...spaced(of('roof'),b.area>260?5:4,3.3).filter((s,k)=>s.ny<FLAT || k<2)].slice(0,12).map((s,k)=>({...s,k}));
     return {id:b.id,b,kind:b.kind,small:h.small,x:b.x,y:(b.base+Math.min(b.roof,b.base+OVER))/2,z:b.z,tough:{wood:1,metal:.75,brick:.85,concrete:.7,glass:.75}[b.material] ?? .9,seats,names:set};
   }).filter(u=>u.seats.length>=2);
+  // The windows round each that burns: fire goes over to them, so that a wall burns as one and not in dots.
+  for (const u of made) {
+    const h=homes.find(h=>h.b===u.b),tall=u.b.height>12,rest=h.seats.filter(s=>s.kind==='window' && !s.blank && !s.foot && !u.seats.some(q=>Math.hypot(q.x-s.x,q.y-s.y,q.z-s.z)<.9) && picked.some(c=>(c.e.x-s.x)*s.nx+(c.e.z-s.z)*s.nz>0));
+    for (const s of u.seats) if (s.kind==='window' && !s.blank && !s.foot) {
+      const off=k=>Math.hypot(k.x-s.x,(k.y-s.y)*.8,k.z-s.z)+(k.y<s.y-.8?3.5:k.y>s.y+.8?-.6:0);
+      const near=rest.filter(k=>k.nx*s.nx+k.nz*s.nz>.96 && Math.hypot(k.x-s.x,k.y-s.y,k.z-s.z)<(tall?8:4.6)).sort((a,b)=>off(a)-off(b)).slice(0,tall?5:2);
+      for (const k of near) rest.splice(rest.indexOf(k),1);
+      s.kin=near.map(k=>({x:k.x,y:k.y,z:k.z,nx:k.nx,nz:k.nz,w:k.pane?.w ?? k.wide*.74,h:k.pane?.h ?? 1.28}));
+    }
+  }
   // Too many to follow are no fun: the ones most seen.
   const keep=new Set(made.sort((a,b)=>b.seats.length*(b.small?.5:1)-a.seats.length*(a.small?.5:1)).slice(0,9));
   const stands=picked.map(c=>({s:c.s,side:c.side,eye:c.e,high:c.high,out:c.out,p:c.p,rx:c.rx,rz:c.rz,
     view:[...keep].filter(u=>c.ids.has(homes.find(h=>h.b===u.b))).map(u=>({unit:u,seats:u.seats.filter(s=>sees(c.e,s) && Math.abs(wrap(Math.atan2(s.x-c.e.x,s.z-c.e.z)-c.yaw))<=FIELD+.02)})).filter(v=>v.seats.length>1)})).filter(c=>c.view.length);
   if (!stands.length) return null;
+  // Where the ladder can go on up to from each, over the roofs, with as much to see: the last act is fought from there.
+  for (const c of stands) {
+    let top=0;
+    const seats=c.view.flatMap(v=>v.seats),yaw=Math.atan2(c.rx,c.rz);
+    for (const up of [7,5.5,4,3]) for (const out of [c.out-3,c.out,c.out+3,c.out+6]) {
+      const x=c.p.x+c.rx*out,z=c.p.z+c.rz*out;
+      if (!clear(x,z,c.p.y,c.high+up)) continue;
+      const e={x,y:c.p.y+c.high+up,z},n=seats.filter(s=>sees(e,s)).length/seats.length,k=n+up*.03-Math.abs(out-c.out)*.01;
+      if (n>.72 && k>top && hidden(e,yaw,c.view.map(v=>({h:v.unit,seats:v.seats,d:ringGap(v.unit.b.ring,x,z)})))<.45) {top=k;c.over=e;}
+    }
+    yield;
+  }
   const list=[...keep].filter(u=>stands.some(s=>s.view.some(v=>v.unit===u)));
   // How much wall there is over a window before the eave: what smoke blackens.
   for (const u of list) for (const s of u.seats) if (s.kind==='window') s.room=above(s);
   yield;
-  // The first fire: a window or a wall seat in the middle of the first view, on an ordinary home.
-  const first=stands[0].view.slice().sort((a,b)=>(a.unit.small-b.unit.small) || facing(stands[0],b.unit)-facing(stands[0],a.unit))[0],seat=first.seats.find(s=>s.kind==='window') ?? first.seats[0];
+  // The first fire: where it shows best from the first stand, turned to the eye, near, and not at the rim of the picture.
+  const shows=(c,v,s)=>{const x=c.eye.x-s.x,y=c.eye.y-s.y,z=c.eye.z-s.z,d=Math.hypot(x,y,z),turned=(s.nx*x+s.ny*y+s.nz*z)/d,off=Math.abs(wrap(Math.atan2(-x,-z)-Math.atan2(c.rx,c.rz)));
+    return ({window:1,eave:.75,roof:.6})[s.kind]*Math.max(.05,turned)*Math.min(1,26/d)*Math.min(1,d/13)*(1-.45*off)*(v.unit.small?.55:1)*(s.pane || s.kind!=='window'?1:.8);};
+  const [first,seat]=stands[0].view.flatMap(v=>v.seats.map(s=>[v,s])).sort((a,b)=>shows(stands[0],...b)-shows(stands[0],...a))[0];
   first.first=true;seat.first=true;
   // --- what else matters here: tanks and cars that could go, hydrants that could help ---
   const hazards=[],hydrants=[],stations=[...world.tiles.values()].flatMap(t=>(t.meta?.buildings?.structures ?? []).filter(s=>s.kind==='canopy').map(s=>s.ring));
@@ -444,4 +479,3 @@ const midOf=c=>c.type==='cylinder'?[c.x,c.z]:[0,1].map(k=>c.ring.reduce((n,p)=>n
 /** How well a seat shows its fire from the street: out of a wall or on a slope best, lying on a flat roof least. */
 const showing=s=>s.kind==='roof' && s.ny>FLAT?.3:1;
 /** How near the middle of a stand's view a home lies: 1 straight ahead. */
-const facing=(c,u)=>{const dx=u.x-c.eye.x,dz=u.z-c.eye.z;return (dx*c.rx+dz*c.rz)/(Math.hypot(dx,dz) || 1);};

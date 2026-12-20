@@ -30,3 +30,19 @@ export function edgeAt(reach,du,dv) {
   const t=((Math.atan2(dv,du)/(Math.PI/4))%N+N)%N,i=Math.floor(t)%N,f=(t-Math.floor(t))*Math.PI/4;
   return r/S*(Math.sin(Math.PI/4-f)/reach[i]+Math.sin(f)/reach[(i+1)%N]);
 }
+
+/** How far the wall a seat is in goes on from it: [toward -u, toward +u, down, up], u being (nz,-nx) across. Pure. */
+export function wallOf(b,s) {
+  let best=Infinity,out=[0,0];
+  const ux=s.nz,uz=-s.nx;
+  for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {
+    const p=b.ring[j],q=b.ring[i],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz);
+    if (l<.3 || Math.abs(dx*ux+dz*uz)/l<.9) continue;
+    const t=Math.min(1,Math.max(0,((s.x-p[0])*dx+(s.z-p[1])*dz)/(l*l))),d=Math.hypot(p[0]+dx*t-s.x,p[1]+dz*t-s.z);
+    if (d>=best) continue;
+    best=d;
+    const a=(p[0]-s.x)*ux+(p[1]-s.z)*uz,c=(q[0]-s.x)*ux+(q[1]-s.z)*uz;
+    out=[Math.max(0,-Math.min(a,c)),Math.max(0,Math.max(a,c))];
+  }
+  return [...out,s.y-b.base,b.roof-s.y];
+}

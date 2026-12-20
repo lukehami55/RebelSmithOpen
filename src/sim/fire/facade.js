@@ -3,9 +3,11 @@
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {BURN} from './flames.js';
-import {axesOf} from './edges.js';
+import {axesOf,wallOf} from './edges.js';
 
-const CAP=240,ROOM=0,PLUME=1,PATCH=2;
+/** Walls higher than this are out of reach of the light field, which only lights what is below a lamp. */
+export const TALL=12;
+const CAP=520,ROOM=0,PLUME=1,PATCH=2;
 const VERT=/* glsl */`
 attribute vec3 aAt;attribute vec4 aU;attribute vec4 aV;attribute vec4 aData;attribute vec4 aEdgeA;attribute vec4 aEdgeB;
 varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
@@ -78,21 +80,50 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// The light a fire throws on the wall it stands in, where that is taller than the street's light field can show: what is there is made
+// brighter by it, so that brick stays brick; it ends where its wall ends.
+const SHINE=96,REACH=8.5,SHINE_V=/* glsl */`
+attribute vec3 aAt;attribute vec4 aU;attribute vec4 aClip;varying vec2 vM;varying float vK;varying vec4 vClip;
+void main(){vM=position.xy*${(REACH*2).toFixed(1)};vK=aU.w;vClip=aClip;gl_Position=projectionMatrix*viewMatrix*vec4(aAt+aU.xyz*vM.x+vec3(0.,vM.y,0.),1.);}`,SHINE_F=/* glsl */`
+varying vec2 vM;varying float vK;varying vec4 vClip;
+void main(){
+  if(vM.x<-vClip.x || vM.x>vClip.y || vM.y<-vClip.z || vM.y>vClip.w)discard;
+  float q=length(vec2(vM.x,vM.y-1.2)*vec2(1.,vM.y>1.2?.82:1.1))/${(REACH*.82).toFixed(2)},w=max(0.,1.-q*q);
+  w*=w/(1.+q*q*3.);
+  gl_FragColor=vec4(vec3(1.,.42,.06)*w*vK,1.);
+}`;
+
 export function createFacade(scene,map) {
+  const sg=new THREE.InstancedBufferGeometry();
+  sg.setAttribute('position',new THREE.Float32BufferAttribute([-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0],3));sg.setIndex([0,1,2,0,2,3]);sg.instanceCount=0;
+  const [sAt,sU,sClip]=[['aAt',3],['aU',4],['aClip',4]].map(([name,w])=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(SHINE*w),w);a.setUsage(THREE.DynamicDrawUsage);sg.setAttribute(name,a);return a;});
+  const shine=new THREE.Mesh(sg,new THREE.ShaderMaterial({vertexShader:SHINE_V,fragmentShader:SHINE_F,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3,blending:THREE.CustomBlending,blendSrc:THREE.DstColorFactor,blendDst:THREE.OneFactor}));
+  Object.assign(shine,{frustumCulled:false,renderOrder:2.5,name:'fire on walls',visible:false});scene.add(shine);
+  const lit=[];
   const g=new THREE.InstancedBufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute([-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0],3));g.setIndex([0,1,2,0,2,3]);
   const attr=(name,w)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(CAP*w),w);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute(name,a);return a;};
   const aAt=attr('aAt',3),aU=attr('aU',4),aV=attr('aV',4),aData=attr('aData',4),aEdgeA=attr('aEdgeA',4),aEdgeB=attr('aEdgeB',4),uAir={value:new THREE.Color()};
   const mesh=new THREE.Mesh(g,new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,uniforms:{map,uTime:env.uTime,uAir},transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
-  Object.assign(mesh,{frustumCulled:false,renderOrder:3,name:'burnt faces',visible:false});
+  Object.assign(mesh,{frustumCulled:false,renderOrder:3.5,name:'burnt faces',visible:false});
   g.instanceCount=0;scene.add(mesh);
   const list=[],U=new THREE.Vector3(),V=new THREE.Vector3(),OPEN=Array(8).fill(9);
   let serial=0;
   function put(seat,kind,x,y,z,w,h) {list.push({seat,kind,x,y,z,w,h,seed:(++serial*.618034)%1*10,u:U.toArray(),v:V.toArray()});}
   return {
     mesh,
+    /** The windows either side of a seat and over it, {x,y,z,nx,nz,w,h,shown,char}: each takes fire from it in its turn. */
+    beside(list2,unit) {
+      for (const s of list2) {
+        if (list.length>CAP-3) return;
+        s.unit=unit;U.set(s.nz,0,-s.nx);V.set(0,1,0);
+        put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.w,s.h);
+        put(s,PLUME,s.x+s.nx*.085,s.y+1.4,s.z+s.nz*.085,s.w*1.9,3.1);
+      }
+    },
     /** The patches of a home's seats, none of them shown until something burns there. */
     add(unit) {
+      if (unit.b.height>TALL) for (const s of unit.seats) if (s.kind!=='roof' && lit.length<SHINE) lit.push({s,clip:wallOf(unit.b,s)});
       for (const s of unit.seats) {
         if (list.length>CAP-3) return;
         if (s.kind==='roof') {
@@ -102,18 +133,26 @@ export function createFacade(scene,map) {
         }
         U.set(s.nz,0,-s.nx);V.set(0,1,0);
         if (s.kind==='window') {
-          if (!s.blank && !s.foot) put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.pane?.w ?? s.wide*.74,s.pane?.h ?? 1.28);
+          if (s.pane || !s.blank && !s.foot) put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.pane?.w ?? s.wide*.74,s.pane?.h ?? 1.28);
           const up=Math.min(4.2,s.room ?? 2.4);
           if (up>.5) put(s,PLUME,s.x+s.nx*.085,s.y+up*.5-.1,s.z+s.nz*.085,s.wide*1.75,up+.2);
         } else {const down=1.5;U.negate();V.negate();put(s,PLUME,s.x+s.nx*.085,s.y-down*.5+.1,s.z+s.nz*.085,Math.min(3.8,s.wide*1.1),down);}
       }
     },
     /** A home that fell has no face left. */
-    drop(unit) {for (let i=list.length-1;i>=0;i--) if (list[i].seat.unit===unit || unit.seats.includes(list[i].seat)) list.splice(i,1);},
-    clear() {list.length=0;g.instanceCount=0;mesh.visible=false;},
+    drop(unit) {for (let i=list.length-1;i>=0;i--) if (list[i].seat.unit===unit) list.splice(i,1);for (let i=lit.length-1;i>=0;i--) if (lit[i].s.unit===unit) lit.splice(i,1);},
+    clear() {list.length=lit.length=0;g.instanceCount=sg.instanceCount=0;mesh.visible=shine.visible=false;},
     update() {
       const day=1-env.uNight.value;
       uAir.value.setRGB(.25+.75*day,.25+.75*day,.3+.7*day);
+      let m=0;
+      for (const {s,clip} of lit) {
+        const k=(s.shown ?? s.fire)*(.22+.68*env.uNight.value)*1.5/Math.max(1,s.unit.fire ?? 1)**.4;
+        if (k<.02) continue;
+        sAt.setXYZ(m,s.x+s.nx*.06,s.y,s.z+s.nz*.06);sU.setXYZW(m,s.nz,0,-s.nx,k*(.94+.06*Math.sin(env.uTime.value*9+s.x*3)));sClip.setXYZW(m,...clip);m++;
+      }
+      sg.instanceCount=m;shine.visible=m>0;
+      if (m) for (const a of [sAt,sU,sClip]) {a.clearUpdateRanges();a.addUpdateRange(0,m*a.itemSize);a.needsUpdate=true;}
       let n=0;
       for (const p of list) {
         const s=p.seat,fire=s.shown ?? s.fire;
@@ -124,6 +163,6 @@ export function createFacade(scene,map) {
       g.instanceCount=n;mesh.visible=n>0;
       if (n) for (const a of [aAt,aU,aV,aData,aEdgeA,aEdgeB]) {a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);a.needsUpdate=true;}
     },
-    warm(on) {mesh.visible=on;g.instanceCount=on?1:0;},
+    warm(on) {mesh.visible=shine.visible=on;g.instanceCount=sg.instanceCount=on?1:0;},
   };
 }
