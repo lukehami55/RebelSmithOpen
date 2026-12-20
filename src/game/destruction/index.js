@@ -21,6 +21,8 @@ import {STRIDE} from '../../core/packets.js';
 import {rng} from '../../core/rng.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
+import {note,noting} from '../../world/undo.js';
+import {createUndo} from './undo.js';
 
 const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
 // The deck of a bridge, which no house owns, takes blows as a wall does.
@@ -41,7 +43,7 @@ const spanOf=(list,more)=>{
   return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
 };
 
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false,undo=false}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -107,9 +109,18 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // A step of a long sum that ran over its share of a frame is noted (api.slow), so the next slice can be found.
   const slow=[],label=new WeakMap();
   function step(list) {
-    const t=performance.now(),done=list[0].next().done,d=performance.now()-t;
+    const t=performance.now(),{done,value}=list[0].next(),d=performance.now()-t;
     if (d>12) {slow.push(`${label.get(list[0]) ?? '?'} ${d.toFixed(0)}`);if (slow.length>40) slow.shift();}
-    return done;
+    return done?'done':value;
+  }
+  /** The long sums for up to ms. One that is ready and waits for its moment (push.hold) lets the next one past. */
+  function turn(ms) {
+    let waiting=0;
+    for (const end=performance.now()+ms;jobs.length>waiting && performance.now()<end;) {
+      const at=step(jobs);
+      if (at==='done') jobs.shift();
+      else if (at==='wait') {jobs.push(jobs.shift());waiting++;}
+    }
   }
   const named=(name,g)=>{label.set(g,name);return g;};
   function drop(tile,c) {if (!c.gone) {c.gone=true;if (tile) ledger.collider(tile,c);}}
@@ -682,7 +693,10 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     tintNode(n,k) {
       if (!pieces.shown(n.packet.data,n.o)) return;
       let t=tinted.get(n.key);
-      if (!t) tinted.set(n.key,t=[n.packet.data[n.o+8],n.packet.data[n.o+9],n.packet.data[n.o+10]]);
+      if (!t) {
+        tinted.set(n.key,t=[n.packet.data[n.o+8],n.packet.data[n.o+9],n.packet.data[n.o+10]]);
+        if (noting()) {const was=t;note({kind:n.kind,run() {n.packet.data.set(was,n.o+8);tinted.delete(n.key);}});}
+      }
       for (let i=0;i<3;i++) n.packet.data[n.o+8+i]=t[i]*k*(i?1:1.06);
       source.instancer?.dirty.add(n.kind);
       hurtCount++;
@@ -711,7 +725,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (n.type!=='mesh' || !n.packet.color) return;
     const mesh=meshOf(n.tile,n.packet),k=n.packet.colorSize ?? 3;
     let lo=Infinity,hi=-1;
-    const done=new Set();
+    const done=new Set(),c=n.packet.color;
+    if (noting()) {const was=[];for (const t of n.tris) for (let i=0;i<3;i++) {const q=n.packet.index[t*3+i]*k;was.push(q,c[q],c[q+1],c[q+2]);}note({packet:n.packet,run() {for (let i=0;i<was.length;i+=4) c.set(was.slice(i+1,i+4),was[i]);}});}
     for (const t of n.tris) for (let i=0;i<3;i++) {const v=n.packet.index[t*3+i];if (done.has(v)) continue;done.add(v);for (let q=0;q<3;q++) n.packet.color[v*k+q]*=.42;lo=Math.min(lo,v);hi=Math.max(hi,v);}
     const a=mesh?.geometry.attributes.color;
     if (a && hi>=0) {a.addUpdateRange(lo*k,(hi-lo+1)*k);a.needsUpdate=true;}
@@ -758,8 +773,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
     groups.clear();
     timers.length=jobs.length=jets.length=quick.length=0;hurtCount=0;
+    past?.clear();
     events.emit('reset',{});
   }
+  // A game that gives the town back (undo): what it changes is noted from the start.
+  const past=undo?createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,shells,groups,work:[timers,jobs,jets,quick],dirty}):null;
   let epoch=source.epoch;
   function checkVisit() {
     if (source.epoch!==epoch) {epoch=source.epoch;reset();}
@@ -767,7 +785,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const offRestore=source.onRestore?.(tile=>{checkVisit();reapply(tile);});
   const off=source.onTile?.((kind,tile)=>{
     checkVisit();
-    if (kind==='add') {if (!offRestore) reapply(tile);stand();}
+    if (kind==='add') {past?.add(tile);if (!offRestore) reapply(tile);stand();}
     else if (kind==='remove') {
       shells.forget(tile.key);
       const g=groups.get(tile.key);
@@ -812,8 +830,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (link) feed(dt);else if (!looks) stand();
     {const t0=performance.now();pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);const d=performance.now()-t0;if (d>12) slow.push(`prime ${d.toFixed(0)}`);}
     // Long sums, a slice a frame; pieces that stand in for what broke first.
-    for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)) quick.shift();
-    for (const end=performance.now()+4;jobs.length && performance.now()<end;) if (step(jobs)) jobs.shift();
+    for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)==='done') quick.shift();
+    turn(4);
     for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;const t0=performance.now(),done=t.f(t.t),d=performance.now()-t0;if (d>12) slow.push(`timer ${d.toFixed(0)}`);if (done) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
     {const t0=performance.now();wreck.update(dt);bodies.update(dt);trees.update(dt);const d=performance.now()-t0;if (d>12) slow.push(`pieces ${d.toFixed(0)}`);}
     fire.update(dt);build.update(dt);
@@ -836,11 +854,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     damage,blast,update,ram,nudge,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
     /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
     work(ms) {
-      for (const end=performance.now()+ms;performance.now()<end;) {
-        if (quick.length) {if (step(quick)) quick.shift();}
-        else if (jobs.length) {if (step(jobs)) jobs.shift();}
-        else break;
-      }
+      const end=performance.now()+ms;
+      while (quick.length && performance.now()<end) if (step(quick)==='done') quick.shift();
+      if (performance.now()<end) turn(end-performance.now());
       return quick.length+jobs.length;
     },
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
@@ -858,12 +874,15 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
     },
     set onCrush(f) {crush=f;},
+    /** With undo: the town as it stands now, and back to that. */
+    mark:()=>past.mark(),
+    back(m) {wear.clear();if (m.whole) wreck.reset();past.back(m);},
     /** (x,z,r) -> [{x,y,z,ignite()}]: vehicles a fire can reach. */
     set vehicles(f) {vehicles=f;},
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {past?.dispose();scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
   return api;
 }

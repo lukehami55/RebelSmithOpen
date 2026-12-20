@@ -6,6 +6,7 @@ import {STRIDE} from '../../core/packets.js';
 import {createFoliageMaterial} from './materials.js';
 import {FORM_SIZE} from './species.js';
 import {gainOf} from './calibration.js';
+import {note,noting} from '../../world/undo.js';
 
 const REACH=.45,STUMPS=96,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
 
@@ -74,18 +75,24 @@ export class Felling {
 
   /** Takes a tree out of every tier and the shadow map. */
   erase({cell,o,row}) {
+    const shown=[];
     for (let k=4;k<7;k++) cell.data[o+k]=0;
     for (const mesh of this.lod.tiles.get(cell.tile)?.meshes ?? []) {
       const buffer=mesh.geometry.getAttribute('iPlace')?.data;
       if (!buffer) continue;
       const d=buffer.array;
       for (let q=0;q<d.length;q+=STRIDE) if (Math.abs(d[q]-row[0])<.01 && Math.abs(d[q+2]-row[2])<.01) {
+        shown.push([buffer,q]);
         for (let k=4;k<7;k++) d[q+k]=0;
         buffer.addUpdateRange(q,STRIDE);
         buffer.needsUpdate=true;
       }
     }
     this.gone.push([row[0],row[2]]);
+    if (noting()) note({run:()=>{
+      for (let k=4;k<7;k++) cell.data[o+k]=row[k];
+      for (const [buffer,q] of shown) {for (let k=4;k<7;k++) buffer.array[q+k]=row[k];buffer.addUpdateRange(q,STRIDE);buffer.needsUpdate=true;}
+    }});
   }
 
   isGone(x,z) {return this.gone.some(([a,b])=>Math.abs(a-x)<.05 && Math.abs(b-z)<.05);}

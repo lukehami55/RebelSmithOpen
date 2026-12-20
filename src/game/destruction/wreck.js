@@ -193,7 +193,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
    */
   function add(clusters,options) {const g=addIn(clusters,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
   /** The same a little at a time. Nothing shows before it is complete; its clock starts then. */
-  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0}) {
+  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0,hold=null}) {
     const total=clusters.length+extra,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
     const record={end:0,box:new THREE.Box3()},meshes=[],solid={P:[],N:[],C:[],I:[],X:[]},byMaterial=new Map();
     const all=clusters.map(c=>({c,go:null}));
@@ -265,6 +265,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       mesh.customDepthMaterial=depth;
       meshes.push(mesh);
     }
+    while (hold?.()) yield 'wait'; // ready, and standing until whoever asked says now
     const late=uClock.value-planned;
     for (let k=0;k<total;k++) data[(at+k)*EACH*4+3]+=late;
     record.end+=late;

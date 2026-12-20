@@ -1,6 +1,7 @@
 // Buildings: windows, holes that follow the shell with the rooms behind them, bays that lose what carried them and come
 // down with what they carried, porches and canopies on their posts, charring, and drums that topple. The sums are done
 // a slice a frame (ctx.jobs), in the order the blows came.
+import {note,noting} from '../../world/undo.js';
 import {inRing,keyOf,lift,merge,ringArea,ringGap,holeSolids} from '../../world/destruction.js';
 import {panels,panelsIn} from './panels.js';
 import {CORE as BACKS} from './stuff.js';
@@ -261,6 +262,7 @@ export function createBuildings(ctx) {
       const [v0,v1]=spanOf(packet,b.id);
       if (v1<0) continue;
       const p=packet.position,c=packet.color,n=packet.colorSize ?? 3,full=c instanceof Uint8Array?255:1;
+      if (noting() && !packet.patch && !(b.clean ??= new Set()).has(packet)) {const was=c.slice(v0*n,(v1+1)*n);b.clean.add(packet);note({packet,run() {c.set(was,v0*n);}});}
       let lo=Infinity,hi=-1;
       for (let v=v0;v<=v1;v++) {
         const ddx=p[v*3]-x,dz=p[v*3+2]-z;
@@ -330,6 +332,8 @@ export function createBuildings(ctx) {
         }
       }
     },
+    /** What was worked out about buildings that came down or were cut is worked out again from what stands. all: nothing broken is left. */
+    forget(all) {for (const [id,b] of state) if (all || b.gone) state.delete(id);dusts.length=leaks.length=0;if (all) {holes=0;fall.reset();} else for (let i=fall.fallen.length-1;i>=0;i--) if (fall.fallen[i].handle.gone) fall.fallen.splice(i,1);},
     reset() {state.clear();dusts.length=leaks.length=0;holes=0;fall.reset();},
   };
 }

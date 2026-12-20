@@ -1,5 +1,6 @@
 // Taking drawn things apart: which triangles belong to a thing, removing them from their packet,
 // lifting them out as loose pieces, and cutting a convex hole through a wall. Pure.
+import {noteTriangles} from './undo.js';
 
 /** A stable name for a collider: its own id, or its kind and place. */
 export const keyOf=c=>c.id ?? `${c.kind}@${c.type==='cylinder'?`${c.x.toFixed(1)},${c.z.toFixed(1)}`:`${c.ring[0][0].toFixed(1)},${c.ring[0][1].toFixed(1)}`}`;
@@ -66,6 +67,7 @@ export function touchingTriangles(packet,box,from=null) {
 export function collapse(packet,triangles) {
   if (!triangles.length) return null;
   const ix=packet.index;
+  noteTriangles(packet,triangles);
   packet.touched=true; // close detail that was changed is not folded away again
   let lo=Infinity,hi=-1;
   for (const t of triangles) {ix[t*3+1]=ix[t*3+2]=ix[t*3];lo=Math.min(lo,t*3);hi=Math.max(hi,t*3+3);}

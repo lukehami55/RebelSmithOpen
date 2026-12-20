@@ -137,6 +137,12 @@ export function createHeap() {
     get clock() {return clock;},
     get version() {return version;},
     get cells() {return cells;},
+    /** All of it as it lies now, and that put back. */
+    copy:()=>({pages:[...pages].map(([id,p])=>[id,p.values.slice(),p.flags.slice()]),cells}),
+    put(was) {
+      pages.clear();later.clear();recent=location=undefined;cells=was.cells;version++;
+      for (const [id,values,flags] of was.pages) pages.set(id,{values:values.slice(),flags:flags.slice()});
+    },
     clear() {pages.clear();recent=location=undefined;cells=0;later.clear();version++;},
   };
 }

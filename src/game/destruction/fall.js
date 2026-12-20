@@ -186,7 +186,8 @@ export function createFall(ctx) {
     }
     const tile=b.tile,reach=Math.hypot(b.box[3]-b.box[0],b.box[5]-b.box[2])/2,own=belongings(tile,b.id,{ring:b.ring,box:[b.box[0]-1.6,b.box[1]-.5,b.box[2]-1.6,b.box[3]+1.6,Math.max(b.box[4],b.roof)+7,b.box[5]+1.6],others:others(b)});
     // push.detail (0..1]: a share of the pieces, for one seen only from far off (a giant disc's eye stands well back); push.far:
-    // metres the eye stands off, past which close detail has already dithered away and does not come down.
+    // metres the eye stands off, past which close detail has already dithered away and does not come down. push.hold(): while true it
+    // stands, its pieces ready; push.lean (0..1): how far a tall one goes over the way it was struck rather than straight down.
     const pieces=[],random=rng(hashPoint(b.x,b.z,7)),wood=b.material==='wood',w=b.windows,fine=push?.detail ?? 1;
     yield;
     const around=yield* ctx.beforeIn(b.x,b.z,reach+3);
@@ -215,7 +216,7 @@ export function createFall(ctx) {
     const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));
     const clusters=[...yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})].filter(c=>!sunk(c));
     const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),last=tall?Math.sqrt(2*Math.max(2,hitY-b.base)/5.4)+.6:1.1+span*.03;
-    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
+    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,hold:push?.hold,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
       extra:Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine),
       where(k) {let px=b.x,pz=b.z;for (let n=0;n<12;n++) {px=b.box[0]+k()*(b.box[3]-b.box[0]);pz=b.box[2]+k()*(b.box[5]-b.box[2]);if (inRing(b.ring,px,pz)) break;}const x=b.x+(px-b.x)*.8,z=b.z+(pz-b.z)*.8;return [x,Math.max(b.base+.3+Math.pow(k(),.8)*b.height*.6,ground(x,z)+.3),z];},
       move(c,k) {
@@ -233,7 +234,8 @@ export function createFall(ctx) {
           if (Math.abs(off)<push.r+1 && py<push.y+push.h+1.5) {
             const go=Math.min(9,push.speed*.28)*(.5+.8*k()),side=(off<0?-1:1)*Math.max(.4,push.r-Math.abs(off)+.6)*(.5+.6*k());
             tx+=push.dx*go-push.dz*side;tz+=push.dz*go+push.dx*side;start=Math.max(0,when-.1);lift=1.5+3*k();
-          } else start=Math.min(start,when+.1+.25*k());
+          } else if (!push.lean) start=Math.min(start,when+.1+.25*k());
+          if (push.lean && tall) {const over=push.lean*Math.max(0,py-b.base)*(.35+.45*h01)*(.8+.4*k());tx+=push.dx*over;tz+=push.dz*over;}
         }
         return {x:tx,z:tz,start,vy:lift+near*near*(2.5+4*k())-(tall?.5:0),spin:(wall?.35:.15)+near*1.4+(c.loose?.6:0),lean:wall?1:.8,sink:.32};
       }});

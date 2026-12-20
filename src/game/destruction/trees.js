@@ -62,6 +62,8 @@ export function createTrees(scene,world,{effects,events,onDirty=()=>{}}) {
         t.object.quaternion.setFromAxisAngle(axis.set(t.dz,0,-t.dx),t.angle);
       }
     },
+    /** Only those that pass stay. */
+    keep(test) {for (const t of [...list]) if (!test(t)) drop(t);},
     reset() {for (const t of [...list]) drop(t);},
     dispose() {for (const t of [...list]) drop(t);},
   };
