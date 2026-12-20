@@ -199,7 +199,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     laying=lane.lay(giant.at,lanes);
     // It is close now, and from low down: it could reach the player.
     const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
-    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:22,steep:.02,
+    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:28,steep:.015,
       free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
     // And from where each of its falls would be seen best, looked for while there is still time.
     films=lanes.map(l=>({search:filmOf(giant.at,l),best:null}));
@@ -257,6 +257,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       cars.step(px,pz,1.3,width*.55,60);
     }
     for (let k=0;k<40;k++) {const a=Math.random()*6.283,d=Math.random()*length*.5;effects.debris.piece(k%2?'slab':'chunk',{x:x+s*(Math.random()-.5)*length+Math.cos(a)*9,y:y+1,z:z+c*(Math.random()-.5)*length+Math.sin(a)*9,vx:Math.cos(a)*(5+9*Math.random()),vy:6+9*Math.random(),vz:Math.sin(a)*(5+9*Math.random()),size:[.5+Math.random(),.25,.5+Math.random()*.8],color:[.13,.13,.135],life:30+d*0},Math.random);}
+    wrecking.graze(creature.volumes(),{x,z});
     cloud={x,z,s,c,y,length,width,left:CLOUD,clock:0};linger(.4,.9);
     wrecking.shake(x,z,120,9);
     stand.shock(1);stand.jolt(3,120);
@@ -366,7 +367,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
   const filmOf=(at,l)=>{
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
-    return scout(at.x+s*24,at.z+c*24,l.yaw,body(at,l.yaw),[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart});
+    return scout(at.x+s*24,at.z+c*24,l.yaw,body(at,l.yaw),[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart,low:45});
   };
   const found=film=>film.best ??= whole(film.search);
   /** The search goes on while the scene does, and the picture cuts to what it finds. Either a bare search, or {film,now}: one that was
@@ -515,7 +516,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},get lanes() {return lanes;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},get lanes() {return lanes;},get filmed() {return fallMark?.film?.best ?? null;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */

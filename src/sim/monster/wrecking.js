@@ -198,6 +198,22 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
       effects.masonry(x,y,z,-dx,.3,-dz,3.5,b.material,null,14);
     }
   }
+  /** It comes down beside a house that stands: the wall gives way where an arm, its head or its tail goes into it. */
+  function graze(volumes,at,most=7) {
+    const close=town.filter(e=>!gone(e) && !e.fall && Math.hypot(e.x-at.x,e.z-at.z)<e.r+75);
+    for (const e of close) {
+      const b=build.buildingOf(e.c),hits=[];
+      if (!b) continue;
+      for (const c of volumes) for (const k of [0,.5,1]) {
+        const x=c.ax+(c.bx-c.ax)*k,y=c.ay+(c.by-c.ay)*k,z=c.az+(c.bz-c.az)*k;
+        if (most<1 || hits.length>3 || y-c.r*.6>e.base+e.height || ringGap(e.ring,x,z)>c.r*.7 || hits.some(h=>Math.hypot(h.x-x,h.y-y,h.z-z)<8)) continue;
+        const l=Math.hypot(x-at.x,z-at.z) || 1,dx=(x-at.x)/l,dz=(z-at.z)/l,h=clamp(y,e.base+2,e.base+e.height-1);
+        hits.push({x,y,z});most--;
+        build.hurt(b,b.full*.1,{x,y:h,z,nx:-dx,nz:-dz,weapon:'car',size:clamp(c.r,3,5),reach:10,direct:true,power:460,radius:9,push:{dx,dz,speed:12,far:far(x,z),detail:.5}});
+        effects.masonry(x,h,z,-dx,.4,-dz,3.6,b.material,null,14);
+      }
+    }
+  }
   function update(dt=0) {
     smoulder(dt);
     for (const f of coming) {
@@ -226,7 +242,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     while (ruins[0]?.left<0) ruins.shift();
   }
   return {
-    survey,prepare,advance,trample,limbs,grand,span,bridge,scorch,damp,footfall,shake,beside,struck,update,gone,
+    survey,prepare,advance,trample,limbs,grand,span,bridge,scorch,damp,footfall,shake,beside,struck,graze,update,gone,
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},
