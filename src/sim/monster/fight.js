@@ -60,7 +60,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }});
   const blows=createBlows({effects,creature,quality:quality==='low'?.5:1}),hurled=createHurled({scene,effects});
   const shells=createShells({scene,camera,effects,hooks:{land:arrive}});
-  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=0,cloud=null,closing=null,shade=0,shadeAt=0,fell=0;
+  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=0,cloud=null,closing=null,films=[],shade=0,shadeAt=0,fell=0;
   const ray=new THREE.Raycaster(),q2=new THREE.Vector2();
 
   function nearTree({x,z}) {
@@ -201,6 +201,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
     closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,
       free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
+    // And from where each of its falls would be seen best, looked for while there is still time.
+    films=lanes.map(l=>({search:filmOf(giant.at,l),best:null}));
   }
   /** Something stands between: a low place from which it shows now and for the next stretch of its road. */
   function better() {
@@ -239,7 +241,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     linger(.5,1.6);
     // Seen from where it was struck, unless something stands between, or it comes down on that very place.
     const p=camera.position,on=clamp((p.x-giant.at.x)*Math.sin(l.yaw)+(p.z-giant.at.z)*Math.cos(l.yaw),0,66);
-    if (Math.hypot(p.x-giant.at.x-Math.sin(l.yaw)*on,p.z-giant.at.z-Math.cos(l.yaw)*on)<46 || whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw)))<.72) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
+    const below=Math.hypot(p.x-giant.at.x-Math.sin(l.yaw)*on,p.z-giant.at.z-Math.cos(l.yaw)*on)<46,now=below?0:whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw),l.struck));
+    fallMark.film=films[lanes.indexOf(l)] ?? {search:filmOf(giant.at,l),best:null};
+    if (now<.72) search={film:fallMark.film,now};
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -308,12 +312,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   const some=(search,ms=2.5)=>{let r;for (let at=performance.now(),end=at+ms;;) {r=search.next();const now=performance.now();if (now-at>12) destruct.slow.push(`search ${Math.round(now-at)}`);if (r.done || now>end) return r;at=now;}},whole=search=>{let r;do r=search.next(); while (!r.done);return r.value;};
   /** How open the way is over L metres, 0..1. A low house it is falling on hardly counts, for that goes at once; a tower does: it
    *  stands before the picture for most of the fall, and what it leaves stands there after. */
-  function open(x,y,z,dx,dy,dz,L) {
+  function open(x,y,z,dx,dy,dz,L,doomed) {
     let left=1;
     for (let t=0,n=0;n<4;n++) {
       const h=view.raycast(x+dx*t,y+dy*t,z+dz*t,dx,dy,dz,L-t);
       if (!h) return left;
-      const falls=d=>under.find(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
+      const falls=d=>doomed.find(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
       t+=h.t;
       const e=falls(t);
       if (!e) return 0;
@@ -324,11 +328,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return 0;
   }
   /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
-  function* shows(x,y,z,points) {
+  function* shows(x,y,z,points,doomed=under) {
     let seen=0,all=0;
     for (const [tx,ty,tz,w] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      const way=open(x,y,z,dx/L,dy/L,dz/L,L-11);
+      const way=open(x,y,z,dx/L,dy/L,dz/L,L-11,doomed);
       if (way) seen+=w*way*canopy.shows(x,y,z,tx,ty,tz);
       all+=w;
       yield;
@@ -337,19 +341,19 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
    *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0}={}) {
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null}={}) {
     let best=null;
     canopy.forget();
-    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points))+stay};}
+    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points,doomed))+stay};}
     for (const back of backs) for (const turn of turns) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
-      if (!g) continue;
+      if (!g || apart && !apart(x,z)) continue;
       const roof=arena.topAt(x,z)?.y ?? g.y;
       yield;
       for (const high of highs) {
         const y=g.y+high;
         if (roof>y-3 || canopy.near(x,y,z,4,2)) continue;
-        const score=(yield* shows(x,y,z,points))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
+        const score=(yield* shows(x,y,z,points,doomed))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
         if (!best || score>best.score) best={x,y,z,score};
       }
     }
@@ -357,14 +361,21 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   /** Where it stands, goes over and comes to lie. */
   const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.7],[x+s*52,y+8,z+c*52,1.7]];};
-  const FILM=[[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2]}];
-  /** The search goes on while the scene does, and the picture cuts to what it finds. */
+  /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
+  const filmOf=(at,l)=>{
+    const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
+    return scout(at.x+s*24,at.z+c*24,l.yaw,body(at,l.yaw),[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart});
+  };
+  const found=film=>film.best ??= whole(film.search);
+  /** The search goes on while the scene does, and the picture cuts to what it finds. Either a bare search, or {film,now}: one that was
+   *  begun before, worth a cut only if more is seen from there than now. */
   let search=null;
   function filming() {
     if (!search) return;
-    const r=some(search);
-    if (!r.done) return;
-    search=null;hooks.cut();stand.post(r.value);
+    const {film,now=-1}=search;
+    if (!film?.best) {const r=some(film?film.search:search);if (!r.done) return;if (film) film.best=r.value;else {search=null;hooks.cut();stand.post(r.value);return;}}
+    search=null;
+    if (film.best.score>now+.06) {hooks.cut();stand.post(film.best);}
   }
 
   // --- the beginning ----------------------------------------------------------------
@@ -411,6 +422,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       round.update(dt,round.act?1:wrecking.advance(giant.s,Math.max(4,round.speed),giant.at));
       for (let i=late.length-1;i>=0;i--) if ((late[i].t-=dt)<=0) late.splice(i,1)[0].f();
       if (closing) {const r=some(closing);if (r.done) {closing=null;if (round.state==='reel') stand.go(r.value,3.4);else if (r.value.score>.5) stand.shift(r.value);}}
+      else if (films.length) {const f=films.find(f=>!f.best);if (f) {const r=some(f.search,1.5);if (r.done) f.best=r.value;}}
       else if (stand.hidden>1 && round.state==='walk') closing=better();
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
@@ -473,10 +485,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     creature.place(at.x,at.z,at.yaw);Object.assign(giant.at,at);
     under=beneath(l);
     state='replay';
-    film={t:-1.2,from:filmFrom(at,l),started:false,lane:l};
+    film={t:-1.2,from:found(fallMark.film),started:false,lane:l};
     A.set(film.from.x,film.from.y,film.from.z);
   }
-  function filmFrom(at,l) {const g=scout(at.x+Math.sin(l.yaw)*24,at.z+Math.cos(l.yaw)*24,l.yaw,body(at,l.yaw),...FILM);return whole(g);}
   /** Under the cover: until what will fall is ready. */
   function readyReplay() {next(film.lane);destruct.update(0);destruct.work(12);wrecking.update();return under.every(e=>e.fall?.ready || wrecking.gone(e));}
   function replay(real) {
@@ -498,7 +509,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
 
   function clean() {
     shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;shoved=burns=false;fell=0;under=[];laying=cloud=search=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
+    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
