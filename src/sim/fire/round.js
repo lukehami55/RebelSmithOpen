@@ -14,6 +14,8 @@ const LOAD={learn:[1,1],spread:[2,3.5],turn:[3.5,5.5],last:[5,7]},EVERY={learn:9
 
 // How slowly it may burn when there is more of it than was wanted; what a steady slow thrower puts out, seats a second; how much more is asked of a stronger one.
 const EASIEST=.35,STEADY=.17,RISE=.85,FAIR=1.4;
+// Less than this in sight is nothing to throw at; how much more is asked each time someone has cleared it all, at most, and how much more slowly that then does harm.
+const BARE=.3,STEP=1.15,PUSHED=2.2,EASED=2.5;
 
 /**
  * blaze: the fires; stands: [{view:[{unit,seats}]}]: what is seen from each place the engine stops; hazards: [{kind,x,y,z,unit}].
@@ -22,7 +24,7 @@ const EASIEST=.35,STEADY=.17,RISE=.85,FAIR=1.4;
 export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=>{},wind:first={x:2.2,z:.9}}) {
   // The more homes there are, the thinner the same fire is spread over them.
   const {units}=blaze,R=random,crowd=clamp((blaze.units.length-1)/5,1,1.6),stats={throws:0,helped:0,killed:0,embers:0,cooled:0,saves:0};
-  let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false;
+  let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false,lull=0,push=1;
   const wind={...first},toward={...first};
   let source=null;
 
@@ -31,7 +33,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
   /** How much this player can hold, 1 being a steady slow one. */
   const skill=()=>clamp(Math.pow(fillOf(gap)/gap*worth/STEADY,RISE),.72,7);
   const along=()=>phase==='learn'?0:clamp(t/LENGTH[phase],0,1);
-  const want=()=>{const [a,b]=LOAD[phase];return (a+(b-a)*along())*(phase==='learn'?1:skill());};
+  const want=()=>{const [a,b]=LOAD[phase];return (a+(b-a)*along())*(phase==='learn'?1:skill()*push);};
   const here=()=>seen(stand).flatMap(v=>v.unit.lost?[]:v.seats);
   const load=()=>here().reduce((n,s)=>n+(s.fire>0?.35+.65*s.fire:s.ember>0?.3:0),0);
 
@@ -58,13 +60,15 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     emit('move',{from,to:stand});
     return true;
   }
-  /** Fire breaks out of `n` places at once, close to one another: where it already was, then in the home nearest to that. */
+  /** Fire breaks out of `n` places at once, close to one another: where it already was, then in the home nearest to that. Returns how many. */
   function kindle(n,from=null) {
     const list=standing(seen(stand)),near=from ?? here().find(s=>s.fire>0) ?? here()[0];
-    if (!near) return;
+    if (!near) return 0;
     const open=list.flatMap(v=>v.seats).filter(s=>s.fire<=0 && s.ember<=0 && s.wet<.75);
     const mark=s=>(s.unit.fire>0?.5:0)+(s.unit.touched?.35:0)+(s.kind==='window'?.4:0)-s.wet-Math.hypot(s.x-near.x,s.z-near.z)*.03+R()*.5;
-    for (const [s] of open.map(s=>[s,mark(s)]).sort((a,b)=>b[1]-a[1]).slice(0,Math.max(0,n))) {blaze.light(s,.16);emit('kindled',{seat:s});}
+    const out=open.map(s=>[s,mark(s)]).sort((a,b)=>b[1]-a[1]).slice(0,Math.max(0,n));
+    for (const [s] of out) {blaze.light(s,.16);emit('kindled',{seat:s});}
+    return out.length;
   }
   /** The wind goes round toward homes the fire has not reached. */
   function turnWind() {
@@ -140,7 +144,9 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
       }
     }
     if (helped || cooled) stats.helped++;
-    worth+=((clamp(done.cooled+done.embers*.6+Math.min(3,done.wetted)*.16+(cooled?.6:0),.12,2.6)*1.1)-worth)*.22;
+    const did=clamp(done.cooled+done.embers*.6+Math.min(3,done.wetted)*.16+(cooled?.6:0),.12,2.6)*1.1;
+    // With hardly anything left alight a small catch says nothing about the arm.
+    if (did>worth || load()+done.cooled>want()*.45) worth+=(did-worth)*.22;
     return helped || cooled;
   }
   function thrown() {
@@ -170,8 +176,8 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     const catches=clamp(2-now/aim,.03,1);
     for (let i=brands.length-1;i>=0;i--) if ((brands[i].left-=dt)<=0) {const b=brands.splice(i,1)[0];if (blaze.settle(b.seat,b.warn)) emit('settled',b);}
     // A strong arm is given more fire, and as much longer to fight it.
-    blaze.update(dt,{wind,catches:catches+(1-catches)*alone*.5,spread:learning?0:phase==='spread'?.75:1,harm:crowd/Math.pow(Math.max(1,skill()),FAIR),
-      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.03});
+    blaze.update(dt,{wind,catches:catches+(1-catches)*alone*.5,spread:learning?0:phase==='spread'?.75:1,harm:crowd/Math.pow(Math.max(1,skill()),FAIR)/Math.pow(push,EASED),
+      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.03,dry:1+Math.min(2.5,(push-1)*1.6)});
     if (danger && (danger.left-=dt)<=0) {
       const h=danger;danger=null;
       for (const s of blaze.seats) {const d=Math.hypot(s.x-h.x,s.y-h.y,s.z-h.z);if (d<12 && s.wet<.5 && R()<1.15-d/12) blaze.light(s,.3);}
@@ -187,6 +193,15 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     t+=dt;
     if (moving) return;
     next-=dt;
+    // Whoever has put out all there is gets a breath, about as long as their next throw takes, and then more than there was.
+    if (now>aim) push=Math.max(1,push-dt*.02);
+    if (now<BARE) {
+      lull+=dt;
+      if (lull>clamp(gap*.8,1.1,5)) {lull=0;push=Math.min(PUSHED,push*STEP);
+        // Soaked through, all of it: on to where there is something left to do, if there is still time to do it.
+        if (!kindle(clamp(Math.round(aim*.4),1,5)) && sinceMove>12 && !(phase==='last' && t>LENGTH.last-18) && move(true)) return;
+      }
+    } else lull=0;
     if (next<=0 && (now<aim*.92 || phase==='last' && now<aim*1.1)) {
       ember(phase==='last'?7.5:WARN);
       // A thrower who catches every ember still has something in front of them to put out.
@@ -200,7 +215,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     if (phase==='spread' && t>LENGTH.spread*.6 && hazards.length>1 && !hazards.some(h=>h.spent)) threaten();
     // Nothing left to do here while another stand has it: on.
     const left=standing(seen(stand));
-    if (!left.length && sinceMove>4) move(true);
+    if (!left.length && sinceMove>4 && !move(true) && (calm+=dt)>4) {finish('held');return;}
     if (t<LENGTH[phase]) return;
     if (phase==='spread') go('turn');
     else if (phase==='turn') go('last');

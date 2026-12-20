@@ -51,8 +51,8 @@ export function createBlaze({units,emit=()=>{}}) {
     touch(s.unit);
     return true;
   }
-  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost; catches: how readily anything that is not alight takes heat. */
-  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1,catches=1}={}) {
+  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost; catches: how readily anything that is not alight takes heat; dry: how fast wet walls dry. */
+  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1,catches=1,dry=1}={}) {
     for (const u of units) u.step=dt*pace(u);
     for (const s of seats) s.gain=0;
     for (const l of links) {
@@ -62,7 +62,7 @@ export function createBlaze({units,emit=()=>{}}) {
     }
     for (const s of seats) {
       const u=s.unit,step=u.step;
-      s.wet=Math.max(0,s.wet-dt*DRY*(1+1.4*Math.min(1,s.gain)));
+      s.wet=Math.max(0,s.wet-dt*DRY*dry*(1+1.4*Math.min(1,s.gain)));
       if (u.lost) { // what is left of it burns down to a glow
         s.fire+=((u.lostFor<9?.95:.22)-s.fire)*Math.min(1,dt*(u.lostFor<9?.9:.16));
         continue;

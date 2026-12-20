@@ -15,12 +15,14 @@ export function play({every=9,miss=1.2,blind=0,seed=1,n=7,amount=.95,radius=5,pl
   let round;
   const blaze=createBlaze({units,emit:(type,e)=>log.push([type,e.unit.id])}),stands=place?place.stands(units):[0,2,4].filter(i=>i+2<n).map(i=>({view:units.slice(i,i+3).map(unit=>({unit,seats:unit.seats}))}));
   round=createRound({blaze,stands,random:R,emit:(type,e)=>{log.push([type,round?.time ?? 0]);if (type==='move') arrive=6;}});
-  let arrive=0,clock=every*.6,last=-99;
+  let arrive=0,clock=every*.6,last=-99,ran=0,idle=0,lull=0,longest=0;
   round.start();
   const dt=1/20;
   for (let i=0;i<20*600 && !round.over;i++) {
     if (arrive>0 && (arrive-=dt)<=0) round.arrived();
     round.update(dt);
+    // How much of it passes with nothing to throw at, once it has begun and while the engine stands.
+    if (round.phase!=='learn' && !round.moving) {ran+=dt;if (round.load<.3) {idle+=dt;longest=Math.max(longest,lull+=dt);} else lull=0;}
     if (Number.isFinite(every) && (clock-=dt)<=0 && !round.moving) {
       clock=every*(.7+.6*R());
       round.thrown();
@@ -33,9 +35,9 @@ export function play({every=9,miss=1.2,blind=0,seed=1,n=7,amount=.95,radius=5,pl
       last=round.time;
     }
   }
-  return {round,blaze,log,...round.tally(),time:round.time};
+  return {round,blaze,log,...round.tally(),time:round.time,idle:idle/ran,longest};
 }
-const mean=(o,n=12)=>{const l=Array.from({length:n},(_,i)=>play({...o,seed:i+1}));return {share:l.reduce((s,q)=>s+q.saved/q.met,0)/n,met:l.reduce((s,q)=>s+q.met,0)/n,time:l.reduce((s,q)=>s+q.time,0)/n};};
+const mean=(o,n=12)=>{const l=Array.from({length:n},(_,i)=>play({...o,seed:i+1}));return {share:l.reduce((s,q)=>s+q.saved/q.met,0)/n,met:l.reduce((s,q)=>s+q.met,0)/n,time:l.reduce((s,q)=>s+q.time,0)/n,idle:l.reduce((s,q)=>s+q.idle,0)/n,longest:Math.max(...l.map(q=>q.longest))};};
 export {mean};
 
 if (process.env.SHOW) for (const [name,o] of Object.entries({slow:{every:9},weak:{every:8,miss:3,blind:.2},wild:{every:6,miss:5,blind:.5},steady:{every:4},expert:{every:1.2,miss:.8},pile:{every:1.2,miss:4,blind:.4},idle:{every:60}})) {
@@ -71,6 +73,12 @@ test('a brand glows for its warning before it takes, and not where it is wet',()
   assert.ok(s.ember>0 && s.fire===0);
   for (let i=0;i<10;i++) b.update(.05,{spread:0});
   assert.ok(s.fire>0);
+});
+test('whoever throws fast and well always has something to throw at, and still saves nearly all',()=>{
+  for (const o of [{every:1.1,miss:1.5,blind:.3},{every:1.2,miss:.8},{every:1.2,miss:4,blind:.4}]) {
+    const r=mean({...o,amount:.95},8);
+    assert.ok(r.idle<.08 && r.longest<5 && r.share>.75,JSON.stringify(r));
+  }
 });
 test('a home left to burn is lost once, and stays lost',()=>{
   const log=[],units=street(1),b=createBlaze({units,emit:t=>log.push(t)});
