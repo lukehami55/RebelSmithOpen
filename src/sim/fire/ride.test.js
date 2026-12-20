@@ -130,3 +130,11 @@ test('only the few trees that hide most are taken away, and two in a row count t
   assert.equal(inTheWay(many(40,'a').concat(many(40,'b'),many(40,'c'),many(40,'d'))).length,3);
   assert.deepEqual(inTheWay([]),[]);
 });
+
+test('the ladder waits until the eye has turned to the open street, but not for ever',()=>{
+  const start=()=>{const r=createRide({road,stands:[stand(10,{x:3,y:9.5,z:10}),stand(52,{x:3,y:12,z:52})],still:true});r.go(1);return r;},down=open=>{const ride=start();let t=0;while (ride.lift===1 && t<9) {ride.update(1/60,null,open(ride));t+=1/60;}return {t,off:Math.abs(Math.atan2(Math.sin(open(ride).yaw-ride.yaw),Math.cos(open(ride).yaw-ride.yaw)))};};
+  const round=down(()=>({yaw:0,pitch:0}));
+  assert.ok(round.t>.5 && round.t<3 && round.off<.55,`${round.t} ${round.off}`);
+  assert.ok(down(r=>({yaw:r.yaw+2,pitch:0})).t<3.5);
+  assert.ok(down(r=>({yaw:r.yaw,pitch:0})).t<.6);
+});

@@ -83,6 +83,8 @@ export function createRide({road,stands,first=0,still=false}) {
   place();
   return {
     pose,eye,
+    /** Where the eye is while it drives: over the cab. */
+    get cab() {return {x:pose.x,y:pose.y+STOWED,z:pose.z};},
     get yaw() {return yaw.value;},get pitch() {return pitch.value;},get lift() {return lift;},get speed() {return speed;},get steer() {return steer;},get moved() {return moved;},get brake() {return brake;},get mode() {return mode;},get at() {return at;},get to() {return to;},get s() {return s;},
     get jack() {return mode==='stand'?1:mode==='down'?ease(lift*2-1):mode==='up'?ease(lift*2):0;},
     go(i) {to=i;if (mode==='stand') {mode='down';age=0;}},
@@ -97,7 +99,7 @@ export function createRide({road,stands,first=0,still=false}) {
       if (mode==='drive') {raised=0;rising=false;} else if (rising && raised<1) raised=Math.min(1,raised+dt/6.5);
       if (mode==='down') {
         // It looks round to the open street first: going down with a wall before its eyes is no ride.
-        if (age>.9) lift=Math.max(0,lift-dt/LIFT);
+        if (age>(open && Math.abs(wrap(open.yaw-yaw.value))>.5?3.2:.5)) lift=Math.max(0,lift-dt/LIFT);
         if (lift===0) mode='drive';
       } else if (mode==='drive') {
         const left=stands[to].s-s,dir=Math.sign(left) || 1,can=Math.sqrt(2*ACCEL*.8*Math.max(0,Math.abs(left)-.05)),want=Math.min(dir>0?FASTEST:5,can);

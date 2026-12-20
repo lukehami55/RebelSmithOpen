@@ -138,17 +138,18 @@ function heard(type,e) {
 const say=(...a)=>hud.call(...a);
 /** A hint shown only the first time it is of use. */
 function once(key,text) {if (game.spoken.has(key)) return;game.spoken.add(key);game.hint=text;game.hintFor=6;}
+const called=({kind,b})=>/barn/.test(kind)?'Barn':b.height>11 || b.area>360 || /mainstreet|strip|shop|store|office|commercial|retail|industrial|school|church/.test(kind)?'Building':'House';
 /** What the fire itself did. */
 function burning(type,{unit,seat,ember}) {
   if (!game) return;
   if (type==='light') sound.event('light',seat);
-  if (type==='lost') {sound.event('lost',unit);kit.houses.lose(unit);say(`${/barn/.test(unit.kind)?'Barn':unit.b.height>11?'Building':'House'} lost`,'bad');}
+  if (type==='lost') {sound.event('lost',unit);kit.houses.lose(unit);say(`${called(unit)} lost`,'bad');}
   if (type==='out' && !ember && !unit.lost && unit.seats.every(s=>s===seat || s.fire<=0 && s.ember<=0)) {
     sound.event(unit.damage>.3?'saved':'out');
     kit.people.glad(unit.damage>.3?1:.75);
     // A home pulled back from the edge is news every time; a small fire put out only now and then.
     const big=unit.damage>.3;
-    if (game.round.phase!=='learn' && (big || game.clock-game.lastOut>16)) {game.lastOut=game.clock;say(big?`${/barn/.test(unit.kind)?'Barn':unit.b.height>11?'Building':'House'} saved!`:'Fire out!','good',1.8);}
+    if (game.round.phase!=='learn' && (big || game.clock-game.lastOut>16)) {game.lastOut=game.clock;say(big?`${called(unit)} saved!`:'Fire out!','good',1.8);}
   }
 }
 /** What the round decided. */
@@ -309,7 +310,8 @@ function wayOut(dt) {
   if (ride.mode==='stand' || ride.mode==='up' && ride.lift>.72) return game.way=null;
   if ((game.wayIn-=dt)>0 && game.way) return game.way;
   game.wayIn=.2;
-  const {view,arena}=kit,e=ride.eye,next=plan.stands[ride.to],to=Math.atan2(next.rx,next.rz),back=next.s<ride.s-.5,along=ride.pose.yaw+(back?Math.PI:0);
+  // On the way down it is where it will sit that counts: from up here every way is open.
+  const {view,arena}=kit,e=ride.mode==='down'?ride.cab:ride.eye,next=plan.stands[ride.to],to=Math.atan2(next.rx,next.rz),back=next.s<ride.s-.5,along=ride.pose.yaw+(back?Math.PI:0);
   const free=(yaw,tilt)=>{
     const dx=Math.sin(yaw)*Math.cos(tilt),dz=Math.cos(yaw)*Math.cos(tilt),dy=Math.sin(tilt);
     let d=view.raycast(e.x,e.y,e.z,dx,dy,dz,60,{ground:false,posts:false})?.t ?? 60;
