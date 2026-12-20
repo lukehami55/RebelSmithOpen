@@ -9,7 +9,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const BREADTH=8.5;
 /** What is low enough to be under its knees it does not step round: its feet and its tail take it along. */
 const KNEE=13,WADE=13.5;
-const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6;
+const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6,BURNING=3;
 
 /**
  * way: approach.js createWay. eye(): where the player stands, for how many pieces a fall needs. quality 0..1: share of the pieces.
@@ -154,14 +154,21 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
   function update(dt=0) {
     smoulder(dt);
     for (const f of coming) {
-      if (gone(f.e)) {coming.delete(f);ruins.push({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46,clock:0});if (ruins.length>SMOKING) ruins.shift();if (f.e.height>7 && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});hooks.felled?.(f.e,f);}
+      if (gone(f.e)) {coming.delete(f);smoke({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46});if (f.e.height>7 && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});hooks.felled?.(f.e,f);}
       else if (!f.go && f.ready && performance.now()-f.at>20000) f.release(); // never stands half taken apart
     }
   }
+  let count=0;
+  function smoke(q) {ruins.push({...q,key:count++,clock:0,burn:q.burn ?? (Math.random()<.4?24:0)});if (ruins.length>SMOKING) ruins.shift();}
+  /** Where its breath has been: it burns a good while. */
+  function scorch(x,y,z) {if (!ruins.some(q=>q.burn>0 && Math.hypot(q.x-x,q.z-z)<9)) smoke({x,y,z,r:4,size:3.4,left:34,burn:28});}
   /** What it has brought down goes on smoking behind it: its road can be read off the sky. */
   function smoulder(dt) {
-    for (const q of ruins) {
-      q.left-=dt;q.clock-=dt;
+    let burning=0;
+    for (let i=ruins.length-1;i>=0;i--) {
+      const q=ruins[i];
+      q.left-=dt;q.clock-=dt;q.burn-=dt;
+      if (q.burn>0 && dt && burning++<BURNING) effects.blaze('ruin '+q.key,{x:q.x,y:q.y,z:q.z,length:q.size*3.4,width:q.size*2.4,height:q.size*.5,k:Math.min(1,q.burn/8),tall:1.7},dt);
       if (q.left<0 || q.clock>0 || effects.particles.load>.5) continue; // what falls now comes before what fell
       q.clock=.22/Math.max(.35,quality);
       const R=Math.random,a=R()*6.283,d=Math.sqrt(R())*q.r,k=Math.min(1,q.left/14),v=.2+.1*R();
@@ -170,7 +177,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     while (ruins[0]?.left<0) ruins.shift();
   }
   return {
-    survey,prepare,advance,trample,bridge,footfall,shake,beside,struck,update,gone,
+    survey,prepare,advance,trample,bridge,scorch,footfall,shake,beside,struck,update,gone,
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},get falling() {return destruct.wreck.moving;},get waiting() {return coming.size;},

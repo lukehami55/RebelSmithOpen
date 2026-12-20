@@ -87,7 +87,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     const h=view.raycast(m.x,m.y,m.z,dx,dy,dz,170),reach=h?.t ?? 120,p=effects.particles,v=84,life=clamp(reach/v*1.3,.55,1.9);
     for (let n=Math.round(dt*150*(.5+.5*fire));n>0;n--) {
       const a=Math.random()*dt*v,w=7.5,size=1.5+Math.random()*1.1;
-      p.ball({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v+(Math.random()-.5)*w,vy:dy*v+(Math.random()-.5)*w,vz:dz*v+(Math.random()-.5)*w,size,sizeEnd:9+Math.random()*6,r:.09,g:.06,b:.045,r2:.13,g2:.115,b2:.1,heat:1.9,alpha:.92,life:life*(.8+Math.random()*.3),drag:.35,lift:1.5,spin:(Math.random()-.5)*4,fadeIn:.03});
+      p.ball({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v+(Math.random()-.5)*w,vy:dy*v+(Math.random()-.5)*w,vz:dz*v+(Math.random()-.5)*w,size,sizeEnd:9+Math.random()*6,r:.09,g:.06,b:.045,r2:.13,g2:.115,b2:.1,heat:1.5,alpha:.92,life:life*(.8+Math.random()*.3),drag:.35,lift:1.5,spin:(Math.random()-.5)*4,fadeIn:.03});
     }
     // Its white core, and the light of it on everything about.
     for (let n=Math.round(dt*60);n>0;n--) {const a=Math.random()*16;p.fire({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v*.8,vy:dy*v*.8,vz:dz*v*.8,size:2.2,sizeEnd:4.5,r:2.6,g:1.35,b:.42,r2:1.6,g2:.5,b2:.08,alpha:.5*fire,life:.2+Math.random()*.16,fadeIn:.04,core:1});}
@@ -99,6 +99,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
       effects.glow.fire('breath',h.x,h.y+2,h.z,26,1);
       for (let k=0;k<4;k++) effects.burn(h.x+(Math.random()-.5)*13,h.y+1,h.z+(Math.random()-.5)*13,5.5,1);
       wrecking.shake(h.x,h.z,16,1);
+      wrecking.scorch(h.x,ground(h.x,h.z)?.y ?? h.y,h.z);
     }
     hooks.breath(fire,m);
   }
