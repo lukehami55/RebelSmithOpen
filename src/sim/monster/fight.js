@@ -341,7 +341,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
         const x=v.ax+(v.bx-v.ax)*k,z=v.az+(v.bz-v.az)*k;
         if (ringGap(e.ring,x,z)>v.r*.3) continue;
         e.fall.release();
-        for (let n=0;n<14;n++) {const a=Math.random()*6.283;roll(x,top-1,z,Math.cos(a),Math.sin(a),v.r,.8);}
+        for (let n=0;n<18;n++) {const a=Math.random()*6.283,d=v.r*(1+Math.random()*2.5);roll(x+Math.cos(a)*d,top-2,z+Math.sin(a)*d,Math.cos(a),Math.sin(a),v.r,Math.random());}
       }
     }
   }
