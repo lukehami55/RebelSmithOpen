@@ -40,3 +40,38 @@ test('out-of-order landings keep exact ticks, including pushes and a reset mid-f
   h.update(8);
   assert.deepEqual([at(),h.depth(.25,.25),h.version],[1,1,6]);
 });
+
+test('cell history survives emptying, page boundaries and distant signed coordinates',()=>{
+  const h=createHeap();
+  const points=[[-8.25,-8.25],[-7.75,-7.75],[-.25,-.25],[.25,.25],[7.75,7.75],[8.25,8.25],
+    [32768.25,.25],[-32767.75,.25],[1e7+.25,-2e7+.25]];
+  for (const [i,[x,z]] of points.entries()) {
+    h.lay(x,z,x,z,()=>.125);
+    h.take(x,z,1);
+    h.lay(x,z,x,z,()=>i+1,1,0);
+    h.lay(x,z,x,z,()=>.5,1.02,10);
+  }
+  assert.equal(h.cells,points.length);
+  h.update(1);
+  for (const [i,[x,z]] of points.entries()) {
+    assert.equal(h.firm(x,z,0),i+1);
+    assert.equal(h.firm(x,z,10),0);
+    assert.equal(h.depth(x,z),i+1+.5*.35);
+  }
+  assert.equal(h.version,points.length*3);
+  h.clear();h.update(2);
+  assert.equal(h.cells,0);
+  assert.equal(h.version,points.length*3+1);
+  for (const [x,z] of points) assert.equal(h.depth(x,z),0);
+});
+
+test('a large landing keeps every cell and tick across a bin boundary',()=>{
+  const h=createHeap(),d=(x,z)=>1+x*.001+z*.002;
+  h.lay(-128,-128,128,128,d,2);
+  assert.equal(h.cells,513*513);
+  h.update(1.99999);
+  assert.equal(h.version,0);
+  h.update(2);
+  assert.equal(h.version,h.cells);
+  for (const x of [-127.75,-.25,128.25]) for (const z of [-127.75,.25,128.25]) assert.equal(h.firm(x,z),d(x,z));
+});
