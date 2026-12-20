@@ -78,7 +78,7 @@ export function panesOf({mesh:{index,position,uv,extra},tri},top=Infinity) {
 const FIELD=.66;
 /** The way to look that has most worth within one picture, not more than half a right angle from `middle`. list: [{yaw,worth}]. Pure. */
 export function bestWay(list,middle,half=FIELD) {
-  let best=middle,top=-Infinity;
+  let best=middle,top=0;
   for (let a=-.78;a<=.79;a+=.06) {
     const k=list.reduce((n,s)=>n+(Math.abs(wrap(s.yaw-middle-a))<=half?s.worth:0),0)*(1-.12*Math.abs(a));
     if (k>top+1e-6) {top=k;best=middle+a;}

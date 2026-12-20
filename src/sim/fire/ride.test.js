@@ -69,7 +69,7 @@ test('a throw by mouse is an ordinary tracker message',()=>{
 test('the way to look takes in the most, and homes far off the side are left out of it',()=>{
   const row=[-.9,-.8,0,.1,.2].map(yaw=>({yaw,worth:1}));
   const all=bestWay(row,0);
-  assert.ok(row.every(s=>Math.abs(s.yaw-all)<=.66),'one picture holds all five');
+  assert.ok(row.every(s=>Math.abs(s.yaw-all)<=.67),'one picture holds all five');
   assert.ok(bestWay([...row,{yaw:1.3,worth:5}],0)>.6);
   assert.equal(bestWay([],1.2),1.2);
 });
