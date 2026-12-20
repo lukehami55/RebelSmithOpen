@@ -1,6 +1,6 @@
 // node tools/creature/pack.mjs <build.py's out folder> [colour quality] [normal quality]
 // Thins the mesh for distance, compresses geometry (meshopt) and pictures (Basis, KTX2) and writes public/assets/game/creature.glb.
-// The encoders are not the repository's: they stand in CREATURE_ENV/ktx (npm i meshoptimizer ktx2-encoder@0.5.1; later versions refuse 4096 x 4096).
+// The encoders are not the repository's: they stand in CREATURE_ENV/ktx (npm i meshoptimizer ktx2-encoder@0.5.1, in ktx/old; later versions refuse 4096 x 4096).
 import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
