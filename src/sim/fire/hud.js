@@ -96,16 +96,16 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     },
     menu(tally) {
       root.hidden=true;modal.hidden=false;charge?.enable(false);
-      lead.textContent=tally.met?`${tally.saved} of ${tally.met} threatened buildings standing. Throws are not read while this is open.`:'Throws are not read while this is open.';
+      lead.textContent=tally.met?`${tally.saved} of ${tally.of} buildings standing. Throws are not read while this is open.`:'Throws are not read while this is open.';
       resume.focus();
     },
     finish({tally,stats,rating,verdict,replay:can}) {
       root.hidden=modal.hidden=true;charge?.enable(false);
       finish.classList.remove('reviewed');
       finish.dataset.result=verdict.result;title.textContent=verdict.title;
-      const own=cells.filter(c=>c.unit.touched).map(c=>glyph(c.unit));
+      const own=cells.map(c=>glyph(c.unit));
       row.replaceChildren(...own.map(c=>c.node));paint(own,true);
-      count.textContent=`${tally.saved} of ${tally.met}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
+      count.textContent=`${tally.saved} of ${tally.of}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
       grade.textContent=rating.grade;grade.setAttribute('aria-label','Grade '+rating.grade);
       points.textContent=rating.points.toLocaleString('en-US')+' points';
       detail.textContent=verdict.detail;

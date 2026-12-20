@@ -37,7 +37,7 @@ export function play({every=9,miss=1.2,blind=0,seed=1,n=7,amount=.95,radius=5,pl
   }
   return {round,blaze,log,...round.tally(),time:round.time,idle:idle/ran,longest};
 }
-const mean=(o,n=12)=>{const l=Array.from({length:n},(_,i)=>play({...o,seed:i+1}));return {share:l.reduce((s,q)=>s+q.saved/q.met,0)/n,met:l.reduce((s,q)=>s+q.met,0)/n,time:l.reduce((s,q)=>s+q.time,0)/n,idle:l.reduce((s,q)=>s+q.idle,0)/n,longest:Math.max(...l.map(q=>q.longest))};};
+const mean=(o,n=12)=>{const l=Array.from({length:n},(_,i)=>play({...o,seed:i+1}));return {share:l.reduce((s,q)=>s+q.saved/q.of,0)/n,met:l.reduce((s,q)=>s+q.met,0)/n,time:l.reduce((s,q)=>s+q.time,0)/n,idle:l.reduce((s,q)=>s+q.idle,0)/n,longest:Math.max(...l.map(q=>q.longest))};};
 export {mean};
 
 if (process.env.SHOW) for (const [name,o] of Object.entries({slow:{every:9},weak:{every:8,miss:3,blind:.2},wild:{every:6,miss:5,blind:.5},steady:{every:4},expert:{every:1.2,miss:.8},pile:{every:1.2,miss:4,blind:.4},idle:{every:60}})) {
@@ -92,7 +92,7 @@ test('a home left to burn is lost once, and stays lost',()=>{
 test('the first fire waits for the first throw; nothing spreads before it',()=>{
   const r=play({every:1e9});
   assert.equal(r.round.phase,'learn');
-  assert.equal(r.met,1);assert.equal(r.lost,0);
+  assert.equal(r.met,1);assert.equal(r.lost,0);assert.equal(r.of,7);assert.equal(r.saved,7,'a building the fire never came to stands, and counts');
 });
 test('a round lasts three to five minutes and every act comes in turn',()=>{
   for (const every of [2,5,10]) {
@@ -106,8 +106,23 @@ test('it is winnable slow and weak, better played better, and throwing at nothin
   assert.ok(slow.share>.45 && slow.share<.95,`slow ${slow.share}`);
   assert.ok(weak.share>.45,`weak ${weak.share}`);
   assert.ok(wild.share>.35 && wild.share<.9,`wild ${wild.share}`);
-  assert.ok(expert.share>.9 && expert.share>=slow.share,`expert ${expert.share}`);
+  // A perfect round is something to be proud of: not even the strongest arm has one every time.
+  assert.ok(expert.share>.78 && expert.share<.999 && expert.share>=slow.share,`expert ${expert.share}`);
   assert.ok(expert.met>=4 && slow.met>=4);
+});
+test('nobody who throws waits long for something to hit',()=>{
+  for (const every of [1.2,2.5,5.5]) {
+    const r=mean({every,miss:1.2},10);
+    assert.ok(r.longest<4,`${every}: ${r.longest}`);
+  }
+});
+test('a home just lit again is never gone before anyone could turn to it',()=>{
+  const units=street(1),b=createBlaze({units});
+  units[0].damage=.97;units[0].seats.forEach(s=>b.light(s,.9));
+  for (let i=0;i<20*8;i++) b.update(.05,{harm:9});
+  assert.equal(units[0].lost,false);
+  for (let i=0;i<20*4;i++) b.update(.05,{harm:9});
+  assert.equal(units[0].lost,true);
 });
 test('whoever stops loses homes',()=>{
   const r=play({every:70,seed:3});
@@ -124,7 +139,7 @@ test('a tank that is wetted in time does not go',()=>{
   assert.ok(log.includes('cooled') && !log.includes('boom'));
 });
 test('the mark rewards homes first',()=>{
-  const stats={throws:20,helped:15,killed:8,embers:5,saves:1},all=rate({met:6,saved:6,harm:.05},stats),most=rate({met:6,saved:4,harm:.2},stats),none=rate({met:6,saved:0,harm:1},stats);
+  const stats={throws:20,helped:15,killed:8,embers:5,saves:1},all=rate({of:6,saved:6,harm:.05},stats),most=rate({of:6,saved:4,harm:.2},stats),none=rate({of:6,saved:0,harm:1},stats);
   assert.equal(all.grade,'S');
   assert.ok(all.mark>most.mark && most.mark>none.mark && all.points>most.points);
   assert.equal(none.grade,'D');
@@ -160,7 +175,7 @@ test('thrown from a pile each bomb is smaller, never nothing',()=>{
   assert.ok(fillOf(.5)>=.4 && fillOf(1.2)<fillOf(3) && fillOf(9)===1);
 });
 test('the end is called what it was',()=>{
-  const said=(met,saved)=>verdict({met,saved,lost:met-saved}).result;
+  const said=(met,saved)=>verdict({of:met,saved,lost:met-saved}).result;
   assert.deepEqual([said(6,6),said(6,5),said(5,3),said(4,2),said(5,2),said(4,0),said(0,0)],['won','held','hard','lost','lost','lost','won']);
 });
 test('each act has a turn of its own: a move or a higher ladder, then an ember storm',()=>{

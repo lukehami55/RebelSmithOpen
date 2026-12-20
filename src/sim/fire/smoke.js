@@ -71,8 +71,9 @@ export function createSmoke(scene,map,{detail=1}={}) {
     clear() {columns.clear();quad.instanceCount=0;mesh.visible=false;},
     update(dt,camera,wind) {
       const night=env.uNight.value,day=1-night;
-      uniforms.uSky.value.setRGB(.28+.62*day,.3+.65*day,.38+.66*day);
-      uniforms.uSunTone.value.copy(env.uSunColor.value).multiplyScalar(.06+.5*day);
+      // Against a bright sky it is black, or it is nothing.
+      uniforms.uSky.value.setRGB(.28+.2*day,.3+.21*day,.38+.2*day);
+      uniforms.uSunTone.value.copy(env.uSunColor.value).multiplyScalar(.06+.2*day);
       uniforms.uSunView.value.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse);
       order.length=0;
       const p=camera.position;

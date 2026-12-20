@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bestWay,carryOn,chooseStands,inTheWay,panesOf,roadOf,thickest} from './block.js';
+import {bestWay,centred,carryOn,chooseStands,inTheWay,panesOf,roadOf,thickest} from './block.js';
 import {createRide,follower,frameOf,openWay} from './ride.js';
 import {createHighlights,worthOf} from './replay.js';
 import {pointedShot} from './pointer.js';
@@ -84,7 +84,7 @@ test('the way to look takes in the most, and homes far off the side are left out
   const row=[-.9,-.8,0,.1,.2].map(yaw=>({yaw,worth:1}));
   const all=bestWay(row,0);
   assert.ok(row.every(s=>Math.abs(s.yaw-all)<=.67),'one picture holds all five');
-  assert.ok(bestWay([...row,{yaw:1.3,worth:5}],0)>.6);
+  assert.ok(bestWay([...row,{yaw:1.3,worth:7}],0)>.6);
   assert.equal(bestWay([],1.2),1.2);
 });
 test('in open country the engine goes where homes stand together, a road beside them first',()=>{
@@ -137,4 +137,11 @@ test('the ladder waits until the eye has turned to the open street, but not for 
   assert.ok(round.t>.5 && round.t<3 && round.off<.55,`${round.t} ${round.off}`);
   assert.ok(down(r=>({yaw:r.yaw+2,pitch:0})).t<3.5);
   assert.ok(down(r=>({yaw:r.yaw,pitch:0})).t<.6);
+});
+test('the view turns to the middle of what burns, as far as none of it is cut off',()=>{
+  const list=[{yaw:0,worth:1},{yaw:.4,worth:3}];
+  assert.ok(Math.abs(centred(list,0,.58)-.3)<1e-9);
+  assert.ok(Math.abs(centred([{yaw:-.5,worth:1},{yaw:.5,worth:9}],0,.58)-.08)<1e-9,'the far one stays in');
+  assert.equal(centred([],.7),.7);
+  assert.ok(Math.abs(centred([{yaw:3.1,worth:1},{yaw:-3.1,worth:1}],Math.PI,.58)-Math.PI)<1e-6,'across the seam');
 });

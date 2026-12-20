@@ -7,13 +7,15 @@ import {axesOf,wallOf} from './edges.js';
 
 /** Walls higher than this are out of reach of the light field, which only lights what is below a lamp. */
 export const TALL=12;
-const CAP=520,ROOM=0,PLUME=1,PATCH=2;
+/** How far before the wall a burning room is drawn: any more, and seen from the side it stands beside its window. */
+const PROUD=.025;
+const CAP=520,ROOM=0,PLUME=1,PATCH=2,HOLE=3,EDGE=4;
 const VERT=/* glsl */`
 attribute vec3 aAt;attribute vec4 aU;attribute vec4 aV;attribute vec4 aData;attribute vec4 aEdgeA;attribute vec4 aEdgeB;
-varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
+varying vec2 vQ;varying vec2 vM;varying vec2 vHalf;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
 void main(){
   vEdgeA=aEdgeA;vEdgeB=aEdgeB;
-  vQ=position.xy*2.;vM=position.xy*vec2(aU.w,aV.w);vD=aData;vKind=floor(aData.w+.5);
+  vQ=position.xy*2.;vM=position.xy*vec2(aU.w,aV.w);vHalf=vec2(aU.w,aV.w)*.5;vD=aData;vKind=floor(aData.w+.5);
   vec3 p=aAt+aU.xyz*position.x*aU.w+aV.xyz*position.y*aV.w;
   vec3 n=normalize(cross(aU.xyz,aV.xyz)),e=normalize(p-cameraPosition);
   // The line of sight in the patch's own axes: across, up, in.
@@ -22,7 +24,7 @@ void main(){
 }`;
 const FRAG=/* glsl */`
 uniform sampler2D map;uniform float uTime;uniform vec3 uAir;
-varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
+varying vec2 vQ;varying vec2 vM;varying vec2 vHalf;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
 #include <common>
 ${BURN}
 float wayOff(float i){i=mod(i,8.);return i<4.?dot(vEdgeA,vec4(equal(vec4(i),vec4(0.,1.,2.,3.)))):dot(vEdgeB,vec4(equal(vec4(i),vec4(4.,5.,6.,7.))));}
@@ -34,19 +36,33 @@ float edgeAt(vec2 p){
 void main(){
   float fire=vD.x,ash=vD.y,seed=vD.z;vec2 sd=vec2(fract(seed*7.31),fract(seed*3.77));
   vec3 c=vec3(0.);float a=0.;
-  if(vKind<.5){
+  if(vKind>3.5){
+    // Along an eave: boards and gutter alight, in patches, black between them.
+    float n=texture2D(map,vM*vec2(.23,.6)+sd).r-.5,m=texture2D(map,vM*vec2(.8,1.7)+sd.yx-vec2(0.,uTime*.12)).g-.47;
+    float w=smoothstep(1.,.6,abs(vQ.x)+n*.5),body=w*smoothstep(1.,.3,abs(vQ.y)+m*.9+n*.4);
+    body*=smoothstep(-1.,.5,vQ.y+n*.9);
+    a=body*smoothstep(.04,.3,max(fire,ash));
+    c=vec3(.012,.01,.009)+burn(clamp(((m+.2)*1.9+(n+.1)*.9)*fire*smoothstep(-.6,.7,vQ.y),0.,1.));
+  }else if(vKind<.5 || vKind>2.5){
     // A room alight behind a broken pane: the back wall seen through the opening, flames low in it and rolling under the ceiling.
     vec2 b=abs(vQ);
     float edge=smoothstep(1.,.93,b.x)*smoothstep(1.,.95,b.y);
+    // Where the opening is on no record it has no frame to end at: a burnt, ragged hole.
+    if(vKind>2.5)edge=smoothstep(1.,.45,length(vQ*vec2(1.,.92))+(texture2D(map,vM*.3+sd).r-.5)*1.1+(texture2D(map,vM*.9+sd.yx).g-.47)*.6);
     vec2 p=vM+vRay.xy/vRay.z*1.3;
     float t=uTime;
     float w=texture2D(map,p*vec2(.12,.09)+sd-vec2(0.,t*.11)).r-.5;
     float n1=texture2D(map,(p+w*.8)*vec2(.22,.15)+sd.yx-vec2(0.,t*.3)).g,n2=texture2D(map,(p+w)*vec2(.55,.32)+sd*2.-vec2(0.,t*.68)).b;
-    float f=n1*.6+n2*.4,low=1.-vQ.y*.5;
-    float heat=clamp((f-.36)*2.4*low+.34*fire,0.,1.8)*(.35+.95*fire);
-    c=burn(heat)*.95+vec3(.05,.012,.002)*fire;
+    float n3=texture2D(map,(p+w*.5)*vec2(1.25,.6)+sd*3.1-vec2(0.,t*1.15)).r;
+    // Brightest where it stands on the floor, in tongues; toward the ceiling it goes red and then black with smoke.
+    float f=n1*.45+n2*.36+n3*.19,y=vQ.y*.5+.5;
+    float heat=clamp((f-.38)*3.6-y*.8+.05+.22*fire,0.,1.05)*(.4+.6*fire);
+    c=burn(heat)*.95+burn(.17+.22*n2)*.5*fire*(1.-.75*y);
+    // Deep in the wall: its reveal is charred, and hides a little more of the room the more it is looked at from the side.
+    vec2 in2=abs(vQ+vRay.xy/vRay.z*.16/max(vec2(.2),vHalf));
+    c*=vKind>2.5?1.:mix(.12,1.,smoothstep(1.,.86,max(in2.x,in2.y)+(n3-.5)*.12));
     // Glass still held in the corners of the frame, black against it.
-    float shard=step(.64+.5*texture2D(map,vM*.23+sd).r,max(b.x,b.y*.96));
+    float shard=vKind>2.5?0.:step(.64+.5*texture2D(map,vM*.23+sd).r,max(b.x,b.y*.96));
     c*=1.-.8*shard;
     c=mix(vec3(.012,.011,.01),c,smoothstep(.02,.3,fire));
     a=edge*smoothstep(.1,.3,max(fire,ash*1.6));
@@ -117,13 +133,13 @@ export function createFacade(scene,map) {
       for (const s of list2) {
         if (list.length>CAP-3) return;
         s.unit=unit;U.set(s.nz,0,-s.nx);V.set(0,1,0);
-        put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.w,s.h);
+        put(s,s.known===false?HOLE:ROOM,s.x+s.nx*PROUD,s.y,s.z+s.nz*PROUD,s.w,s.h);
         put(s,PLUME,s.x+s.nx*.085,s.y+1.4,s.z+s.nz*.085,s.w*1.9,3.1);
       }
     },
     /** The patches of a home's seats, none of them shown until something burns there. */
     add(unit) {
-      if (unit.b.height>TALL) for (const s of unit.seats) if (s.kind!=='roof' && lit.length<SHINE) lit.push({s,clip:wallOf(unit.b,s)});
+      for (const s of unit.seats) if (s.kind!=='roof' && lit.length<SHINE) lit.push({s,tall:unit.b.height>TALL,clip:wallOf(unit.b,s)});
       for (const s of unit.seats) {
         if (list.length>CAP-3) return;
         if (s.kind==='roof') {
@@ -133,10 +149,10 @@ export function createFacade(scene,map) {
         }
         U.set(s.nz,0,-s.nx);V.set(0,1,0);
         if (s.kind==='window') {
-          if (s.pane || !s.blank && !s.foot) put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.pane?.w ?? s.wide*.74,s.pane?.h ?? 1.28);
+          if (s.pane || !s.blank && !s.foot) put(s,s.pane?ROOM:HOLE,s.x+s.nx*PROUD,s.y,s.z+s.nz*PROUD,s.pane?.w ?? s.wide*.9,s.pane?.h ?? 1.7);
           const up=Math.min(4.2,s.room ?? 2.4);
           if (up>.5) put(s,PLUME,s.x+s.nx*.085,s.y+up*.5-.1,s.z+s.nz*.085,s.wide*1.75,up+.2);
-        } else {const down=1.5;U.negate();V.negate();put(s,PLUME,s.x+s.nx*.085,s.y-down*.5+.1,s.z+s.nz*.085,Math.min(3.8,s.wide*1.1),down);}
+        } else {put(s,EDGE,s.x+s.nx*.1,s.y-.06,s.z+s.nz*.1,Math.min(4.2,s.wide*1.05),.75);const down=1.5;U.negate();V.negate();put(s,PLUME,s.x+s.nx*.085,s.y-down*.5+.1,s.z+s.nz*.085,Math.min(3.8,s.wide*1.1),down);}
       }
     },
     /** A home that fell has no face left. */
@@ -146,8 +162,9 @@ export function createFacade(scene,map) {
       const day=1-env.uNight.value;
       uAir.value.setRGB(.25+.75*day,.25+.75*day,.3+.7*day);
       let m=0;
-      for (const {s,clip} of lit) {
-        const k=(s.shown ?? s.fire)*(.22+.68*env.uNight.value)*1.5/Math.max(1,s.unit.fire ?? 1)**.4;
+      for (const {s,tall,clip} of lit) {
+        // By day the light field rests, and this is what any wall shows of a fire.
+        const k=(s.shown ?? s.fire)*(tall?.5+.4*env.uNight.value:.5*day)*1.5/Math.max(1,s.unit.fire ?? 1)**.4;
         if (k<.02) continue;
         sAt.setXYZ(m,s.x+s.nx*.06,s.y,s.z+s.nz*.06);sU.setXYZW(m,s.nz,0,-s.nx,k*(.94+.06*Math.sin(env.uTime.value*9+s.x*3)));sClip.setXYZW(m,...clip);m++;
       }

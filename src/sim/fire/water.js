@@ -64,6 +64,9 @@ void main(){
   #include <colorspace_fragment>
   gl_FragColor.a=body*vNear*mix(.5,.96,foam);
 }`;
+// Judged a little nearer than it is: what stands out of a wall by a hand, a sill or a gutter, is wet like the rest of it and not left a
+// clean bar across the splash.
+const NEARER=/* glsl */`{vec4 f=projectionMatrix*vec4(mv.xyz*max(.8,1.-.4/max(.5,length(mv.xyz))),1.);if(f.w>0.)gl_Position.z=f.z/f.w*gl_Position.w;}`;
 // Where it strikes: a crown of water thrown up off the surface all round, its lip torn into fingers, falling back.
 const CROWN_V=/* glsl */`
 attribute vec4 aSpot;attribute vec4 aWay;attribute vec4 aRun;
@@ -82,7 +85,7 @@ void main(){
   vec3 p=aSpot.xyz+out1*(base+v*high*.62)+N*(v*high*1.05+.05)+aRun.xyz*t*(.3+.7*v)*.5;
   p.y-=4.4*t*t*v*(.6+.6*spike);
   vC=vec2(a,v);vT=t;vSeed=aSpot.w;vLip=spike;
-  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+  vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;${NEARER}
 }`;
 const CROWN_F=/* glsl */`
 uniform sampler2D map;
@@ -110,7 +113,7 @@ void main(){
 }`;
 const WET_V=/* glsl */`
 attribute vec4 aFade;varying vec2 vQ;varying vec4 vF;
-void main(){vQ=position.xy*2.;vF=aFade;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}`;
+void main(){vQ=position.xy*2.;vF=aFade;vec4 mv=viewMatrix*instanceMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;${NEARER}}`;
 const WET_F=/* glsl */`
 uniform sampler2D map;uniform float uTime;varying vec2 vQ;varying vec4 vF;
 #include <common>

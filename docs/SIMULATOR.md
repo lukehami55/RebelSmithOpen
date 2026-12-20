@@ -83,7 +83,7 @@ For a full browser check with simulated tracker messages, run `node tools/look/c
 
 Open `simulator.html?mode=fire`, drop the pin on any street with buildings and start. The player stands in the raised bucket of a fire engine; every throw is a water bomb that bursts
 where it lands. The engine drives itself between up to four stands as the fire moves. A round is one small fire to learn on, then about three and a half minutes: spread, a wind shift
-with flare-ups, and a last stand from another place or higher up the ladder, with something about to blow and an ember storm. The learning fire waits for the first throw. The score is how many of the buildings the fire reached were saved.
+with flare-ups, and a last stand from another place or higher up the ladder, with something about to blow and an ember storm. The learning fire waits for the first throw. The score is how many of the buildings marked above the play still stand.
 
 - **Throws.** The usual shot message, with any soft projectile. Where the ball met the screen is what was aimed at; speed sets how flat and fast the water flies. The range is learned from
   the throws so far, so a soft thrower reaches the same homes. A near miss still wets what it lands on. Up to one throw a second is read, from any number of people. Without the launcher,
@@ -91,7 +91,9 @@ with flare-ups, and a last stand from another place or higher up the ladder, wit
 - **Choices.** Wet roofs do not light for a while. Embers drift downwind and glow inside a closing ring for 8.5 s before they take. A hydrant in view can be hit, and soaks what is near it. A
   gas tank or a burning car gives the same kind of warning before it goes. The world's own are used where they are in the picture; where a stand has none, `fixtures` sets out a hydrant at the
   edge of a road or drive and gas bottles against the wall of a low building, if there is room.
-- **Pace.** `round.js` reads how often and how well water lands and lights about as much as that player can nearly hold. It never puts a fire out for them.
+- **Pace.** `round.js` reads how often and how well water lands and lights about as much as that player can nearly hold. It also keeps count of the harm done so far against what it should be by now for
+  such a player (`TOLL`): when the street stands too well the fire runs and breaks out in more places, when it stands badly it holds back (`tide`). It never puts a fire out for them, and nobody who still throws loses more than half.
+- **Views.** `block.js` scores every place along the road by what burns in view and near the middle of the picture, less what is bare roof and blank wall (`blank`), and turns the view so that none of the fire is cut off.
 - **Places.** Homes, rows, city blocks, barns and forest edges use the same rules. `block.js` finds what can burn near the pin, where fire can sit on it and where the bucket sees it. Where fewer than
   three buildings stand near the pin it moves to the thickest group near by; without a road the engine stands on open ground.
   Up to three trees that split the view from a stand are left out, without a stump; they are there in every other game.

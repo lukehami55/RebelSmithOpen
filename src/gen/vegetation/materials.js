@@ -129,6 +129,7 @@ precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;
 uniform sampler2DArray uSurface;
 uniform vec3 uGain;
+uniform vec3 uSky[6];
 varying vec4 vSeason;
 varying vec3 vLeafUv;
 varying vec4 vLeaf;
@@ -151,10 +152,13 @@ float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))
 if (vFieldVisibility<=rowNoise) discard;`:''}
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
 vegLeaf=vLeaf.a*(1.-vegTwig);
-vegAo=vTone.x;
-vegIrradiance=vIrradiance;
-diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
+// A needle that only touches the edge of a pixel is worked out for the pixel's middle, outside of it, where what runs along it is any
+// number: one such pixel flashed white or violet. Held to what its corners can be, which changes nothing within a leaf.
+vegAo=clamp(vTone.x,0.,1.);
+vegIrradiance=clamp(vIrradiance,vec3(0.),max(max(max(uSky[0],uSky[1]),max(uSky[2],uSky[3])),max(uSky[4],uSky[5])));
+float vegPatchy=clamp(vTone.y,-1.,1.);
+diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vegPatchy)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatchy,vegAo),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
 #ifdef SEASON_LIVE
@@ -183,7 +187,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-10'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-11'+(field?'-field':'');
   return material;
 }
 

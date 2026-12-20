@@ -31,7 +31,7 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
   }
   function stand(u,s) {
     const q=SHAPE[s.kind],wide=s.kind==='window'?s.wide*1.05:s.kind==='eave'?s.wide:q.length,fx=s.kind==='roof'?1:-s.nz,fz=s.kind==='roof'?0:s.nx;
-    const f=fire.hold({sheets:false,drawn:flames.add(s,{kind:s.kind,x:s.x+s.nx*.1,y:s.y-(s.foot || (s.kind==='window'?.5:.05)),z:s.z+s.nz*.1,nx:s.nx,ny:s.ny,nz:s.nz,wide:s.wide,reach:s.reach}),x:s.x+s.nx*q.out,y:s.y-(s.foot || q.down),z:s.z+s.nz*q.out,fx,fz,nx:s.nx,nz:s.nz,length:wide,width:q.width,height:q.height,tall:q.tall,size:q.size,
+    const f=fire.hold({sheets:false,smoke:0,drawn:flames.add(s,{kind:s.kind,x:s.x+s.nx*.1,y:s.y-(s.foot || (s.kind==='window'?(s.pane?.h ?? 1.2)*.42:.05)),z:s.z+s.nz*.1,nx:s.nx,ny:s.ny,nz:s.nz,wide:s.pane?.w ?? s.wide,reach:s.reach,slope:s.slope,lip:s.lip,open:s.foot?.3:s.pane?.h ?? 1}),x:s.x+s.nx*q.out,y:s.y-(s.foot || q.down),z:s.z+s.nz*q.out,fx,fz,nx:s.nx,nz:s.nz,length:wide,width:q.width,height:q.height,tall:q.tall,size:q.size,
       face:s.kind==='roof'?null:{nx:s.nx,ny:0,nz:s.nz},foot:s.kind==='roof'?(x,z)=>s.y-((x-s.x)*s.nx+(z-s.z)*s.nz)/Math.max(.35,s.ny)-.15:null});
     held.set(s,f);
     return f;
@@ -41,13 +41,13 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
     let beside=0;
     s.kin.forEach((k,j)=>{
       const want=u.fell?0:clamp((s.fire*1.15+(u.lost?1:u.damage*.75)-.36-.13*j)*2.3,0,1)*Math.min(1,s.fire*2.2);
-      if (want>.02 && !k.drawn) k.drawn=flames.add(k,{kind:'window',x:k.x+k.nx*.1,y:k.y-k.h*.4,z:k.z+k.nz*.1,nx:k.nx,ny:0,nz:k.nz,wide:k.w*1.1});
+      if (want>.02 && !k.drawn) k.drawn=flames.add(k,{kind:'window',x:k.x+k.nx*.1,y:k.y-k.h*.4,z:k.z+k.nz*.1,nx:k.nx,ny:0,nz:k.nz,wide:k.w,open:k.h});
       if (!k.drawn) return;
-      Object.assign(k.drawn,{want,size:u.grown,broad:1.15});
+      Object.assign(k.drawn,{want:want*(.72+.28*k.drawn.own),size:u.grown,broad:1.1});
       k.shown=k.drawn.k;k.char=Math.min(1,Math.max(k.char,k.shown*.3)+dt*.02*k.shown);beside+=k.shown;
       if (want===0 && k.shown<.01) {flames.remove(k);k.drawn=null;k.shown=0;}
     });
-    return beside/s.kin.length;
+    return s.kin.length?beside/s.kin.length:0;
   }
   /** Water has come down on it: the flames are beaten flat, and get up again only if it still burns. */
   function knock(s,k) {

@@ -3,6 +3,12 @@
 import {clamp} from '../../game/core/math.js';
 
 // A seat left alone goes from a first flicker to full in about half a minute; a house with all its seats alight stands a little over a minute.
+/** However hard it burns, no home is gone in less time than this rate takes: long enough to see it, to turn to it and to win. */
+const RUSH=.026;
+/** How much slower a home goes while water comes down on its fire, and for a few seconds after. */
+const FOUGHT=.5;
+/** Seconds a home has to have burned without a break before it can be lost. */
+const GRACE=9;
 const GROW=.16,BURNT=.021,DRY=.021,FIRST=.1;
 /** Metres over which one home heats another. */
 export const REACH=30;
@@ -32,7 +38,7 @@ export function createBlaze({units,emit=()=>{}}) {
     if (k>.004) links.push({a,b,dx,dz,k,same});
   }
   function reset() {
-    for (const u of units) Object.assign(u,{damage:0,lost:false,lostFor:0,touched:false,state:'safe',fire:0});
+    for (const u of units) Object.assign(u,{damage:0,lost:false,lostFor:0,touched:false,state:'safe',fire:0,fought:0,since:0});
     for (const s of seats) Object.assign(s,{fire:0,heat:0,wet:0,ember:0,char:0,gain:0,out:0});
   }
   reset();
@@ -51,14 +57,15 @@ export function createBlaze({units,emit=()=>{}}) {
     touch(s.unit);
     return true;
   }
-  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost; catches: how readily anything that is not alight takes heat; dry: how fast wet walls dry. */
-  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1,catches=1,dry=1}={}) {
-    for (const u of units) u.step=dt*pace(u);
+  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost; catches: how readily anything that is not alight takes heat; dry: how fast wet walls dry;
+   *  whole: how readily the rest of a home takes once a good part of it burns. */
+  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1,catches=1,dry=1,whole=1}={}) {
+    for (const u of units) {u.step=dt*pace(u);u.eases=1-(1-whole)*clamp(((u.fire ?? 0)/u.seats.length-.3)/.3,0,1);}
     for (const s of seats) s.gain=0;
     for (const l of links) {
       const {a,b}=l;
       if (a.fire<.12 || b.fire>0 || b.unit.lost) continue;
-      b.gain+=a.fire*(a.unit.lost?.45:1)*l.k*(l.same?1:lean(l.dx,l.dz,wind)*spread);
+      b.gain+=a.fire*(a.unit.lost?.45:1)*l.k*(l.same?b.unit.eases:lean(l.dx,l.dz,wind)*spread);
     }
     for (const s of seats) {
       const u=s.unit,step=u.step;
@@ -85,8 +92,13 @@ export function createBlaze({units,emit=()=>{}}) {
       u.fire=u.seats.reduce((t,s)=>t+s.fire,0);
       if (u.lost) {u.lostFor+=dt;continue;}
       const k=Math.min(1,u.fire/u.norm);
-      u.damage+=u.step*harm*BURNT*Math.pow(k,1.25)*(u.tough ?? 1);
+      u.fought=Math.max(0,u.fought-dt/6);
+      // What is half gone goes the faster.
+      u.damage+=u.step*Math.min(RUSH,harm*BURNT*Math.pow(k,1.25)*(u.tough ?? 1)*(.7+1.1*u.damage)*(1-FOUGHT*u.fought));
       u.state=u.fire>0?'burning':u.seats.some(s=>s.ember>0 || s.heat>.4)?'threatened':'safe';
+      // One that was put out and has just lit again gives time to turn to it, however near the end it was.
+      u.since=u.fire>0?u.since+dt:0;
+      if (u.since<GRACE) u.damage=Math.min(u.damage,.985);
       if (u.damage>=1) {u.lost=true;u.lostFor=0;u.state='lost';emit('lost',{unit:u});}
     }
   }
@@ -106,7 +118,7 @@ export function createBlaze({units,emit=()=>{}}) {
       if (was>0 && !s.unit.lost) {
         s.fire=was-k;
         if (s.fire<.07) {s.fire=0;done.killed++;emit('out',{unit:s.unit,seat:s});}
-        done.cooled+=was-s.fire;
+        done.cooled+=was-s.fire;s.unit.fought=1;
       } else if (!s.unit.lost && k>.15) done.wetted++;
       done.seats.push({seat:s,k});
     }
