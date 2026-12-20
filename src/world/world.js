@@ -671,6 +671,12 @@ export class World {
     return true;
   }
 
+  /** Fine grass samples have their own class lattice, independent of the coarser tint. */
+  grassClass(x,z) {
+    const tile=this.tileAt(x,z);
+    return tile?this.ground.coverAt(tile.cover,x,z,this.region?.arid,true) ?? 0:0;
+  }
+
   /** What grows at a point: {tint:[r,g,b] linear, class} in the grass kit's classes, or null off open ground. */
   coverAt(x,z) {
     const tile=this.tileAt(x,z);

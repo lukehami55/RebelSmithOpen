@@ -132,7 +132,10 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   // tintAt may return [r,g,b], [r,g,b,class] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];
   const tintAt=(x,z)=>{const t=read(x,z);return Array.isArray(t)?t:t.tint ?? t.color;};
-  const classAt=(x,z)=>{const t=read(x,z),c=Array.isArray(t)?t[3]:t.class ?? t.cls;return c==null?null:typeof c==='number'?c:CLASS[c] ?? 0;};
+  const classAt=world.grassClass ?? ((x,z)=>{
+    const t=read(x,z),c=Array.isArray(t)?t[3]:t.class ?? t.cls;
+    return c==null?null:typeof c==='number'?c:CLASS[c] ?? 0;
+  });
   const coverAt=(x,z)=>(world.clearanceAt?.(x,z) ?? 1)<.12?0:classAt(x,z) ?? world.coverAt?.(x,z) ?? 1;
   const rings=RINGS[quality].map((spec,index)=>createRing(spec,index,shared));
   for (const r of rings) object.add(r.mesh);
