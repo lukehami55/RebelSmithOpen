@@ -225,7 +225,7 @@ const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
   tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
   grassClass:(x,z)=>world.grassClass(x,z),
-  clearanceAt:(x,z)=>world.groundAt(x,z)?.surface==='ground'?1:0,
+  clearanceAt:(x,z)=>world.grassGround(x,z)?1:0,
 }});
 scene.add(grass.object);
 // What a tile brings is linked as it arrives, out of sight, not at its first draw (render/prepare.js).

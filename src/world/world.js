@@ -4,7 +4,7 @@ import {regionAt} from '../core/region.js';
 import {roadLookParam} from '../core/roadlook.js';
 import * as THREE from 'three';
 import {coverTexture} from '../render/textures.js';
-import {sampleSurface} from './surface-index.js';
+import {grassGround,sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
@@ -615,6 +615,10 @@ export class World {
   tileAt(x,z) {return this.tiles.get(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`) ?? null;}
   /** Something to stand on is known here, whether or not its tile is finished. */
   ready(x,z) {return Boolean(this.tileAt(x,z) || this.distant?.heightAt(x,z)!=null);}
+  grassGround(x,z) {
+    const tile=this.tileAt(x,z);
+    return tile?grassGround(tile,x,z):this.distantGround(x,z)?.surface==='ground';
+  }
   groundAt(x,z,yHint) {
     const tile=this.tileAt(x,z);
     if (!tile) return this.distantGround(x,z);
