@@ -401,7 +401,7 @@ function replay() {
   const {water,effects,view,arena}=kit;
   hud.hide();hud.cover();
   water.clear();effects.particles.clear();
-  playback=createPlayback(clip,{blaze:game.blaze,view,leaves:arena.env.leaves,launch() {water.launch(clip.p,clip.v,clip.size,{seats:clip.seats});sound.event('throw');}});
+  playback=createPlayback(clip,{blaze:game.blaze,view,leaves:arena.env.leaves,bucket:game.ride.eye,launch() {water.launch(clip.p,clip.v,clip.size,{seats:clip.seats});sound.event('throw');}});
   changedAt=performance.now();
   become('seeking');
 }

@@ -16,24 +16,43 @@ export function createHighlights(blaze) {
   };
 }
 
+/** The way a camera at c looks: at the hit, turned toward the water while it flies but never so far that the fire leaves the picture. Pure. */
+export function aimAt(c,hit,water=null,out={}) {
+  const way=p=>{const x=p.x-c.x,y=p.y-c.y,z=p.z-c.z,l=Math.hypot(x,y,z) || 1;return [x/l,y/l,z/l];},a=way(hit),b=water?way(water):a;
+  const apart=Math.acos(clamp(a[0]*b[0]+a[1]*b[1]+a[2]*b[2],-1,1)),f=apart<.01 || apart>2.6?0:Math.min(.45,.24/apart),k=apart<.01?1:Math.sin(apart);
+  const p=apart<.01?1:Math.sin((1-f)*apart)/k,q=apart<.01?0:Math.sin(f*apart)/k;
+  return Object.assign(out,{x:a[0]*p+b[0]*q,y:a[1]*p+b[1]*q,z:a[2]*p+b[2]*q});
+}
+/** Where to film a throw from: beside the line of the water, out from the wall, with neither leaves nor the player's own bucket in the way. */
+export function cameraFor(hit,v,{view,leaves,bucket=null}) {
+  const l=Math.hypot(hit.nx,hit.nz),pace=Math.hypot(v.vx,v.vz) || 1,ax=l>.4?hit.nx/l:-v.vx/pace,az=l>.4?hit.nz/l:-v.vz/pace,want=15;
+  const from={x:hit.x+ax*.8,y:hit.y+.8,z:hit.z+az*.8};
+  let best=null;
+  for (const turn of [.75,-.75,1.05,-1.05,.4,-.4,.1,1.3,-1.3]) for (const up of [.12,.32,.6,.9]) {
+    const c=Math.cos(turn),s=Math.sin(turn),h=Math.hypot(1,up),dx=(ax*c-az*s)/h,dy=up/h,dz=(ax*s+az*c)/h,stop=view.raycast(from.x,from.y,from.z,dx,dy,dz,want,{});
+    let free=Math.min(want,(stop?.t ?? want)-.7);
+    for (let r=2;r<free;r+=.8) if (leaves(from.x+dx*r,from.y+dy*r,from.z+dz*r)) {free=r-1.6;break;}
+    let shut=0;
+    for (const d of [free,free*.84]) for (const side of [-1.8,-.6,.6,1.8]) { // what else the picture takes in from there, either side of its middle
+      const x=from.x+dx*d-dz*side*.4,y=from.y+dy*d+.2,z=from.z+dz*d+dx*side*.4,tx=hit.x-dz*side*2.2-x,ty=hit.y-y,tz=hit.z+dx*side*2.2-z,n=Math.hypot(tx,ty,tz) || 1;
+      for (let r=0;r<n-2;r+=.7) if (leaves(x+tx/n*r,y+ty/n*r,z+tz/n*r)) {shut+=r<6?2:1;break;}
+    }
+    if (bucket) { // its rails would fill the foreground
+      const x=bucket.x-from.x-dx*free,y=bucket.y-.6-from.y-dy*free,z=bucket.z-from.z-dz*free,d=Math.hypot(x,y,z),ahead=-(x*dx+y*dy+z*dz);
+      if (d<3 || ahead>0 && ahead<free+1 && ahead>d*Math.cos(Math.min(1.2,.62+1.8/d))) shut+=d<9?8:3;
+    }
+    const worth=Math.max(0,free)-Math.abs(up-.32)*3-Math.abs(Math.abs(turn)-.75)*2-shut*1.1;
+    if (!best || worth>best.worth) best={worth,free:Math.max(3.5,free),dx,dy,dz,from};
+  }
+  return best;
+}
+
 /** Plays one clip: calls launch once, sets the fires, and moves the camera. Done after a few seconds. */
-export function createPlayback(clip,{blaze,view,leaves,launch}) {
-  const {hit,flight,v}=clip,LEAD=.15,TAIL=3,total=LEAD+flight+TAIL,now=blaze.seats.map(s=>s.fire),pace=Math.hypot(v.vx,v.vz) || 1;
-  let t=0,thrown=false;
+export function createPlayback(clip,{blaze,view,leaves,bucket,launch}) {
+  const {hit,flight,v}=clip,LEAD=.15,TAIL=3,total=LEAD+flight+TAIL,now=blaze.seats.map(s=>s.fire),best=cameraFor(hit,v,{view,leaves,bucket}),way={};
+  let t=0,thrown=false,look=null;
   const set=list=>blaze.seats.forEach((s,i)=>{if (!s.unit.lost) s.fire=list[i];});
   set(clip.before);
-  // Beside the line of the water and out from the wall, wherever the view of it is freest.
-  let best=null;
-  const l=Math.hypot(hit.nx,hit.nz),ax=l>.4?hit.nx/l:-v.vx/pace,az=l>.4?hit.nz/l:-v.vz/pace;
-  for (const turn of [.75,-.75,1.05,-1.05,.4,-.4]) for (const up of [.12,.32,.6]) {
-    const c=Math.cos(turn),s=Math.sin(turn),dx=ax*c-az*s,dz=ax*s+az*c,h=Math.hypot(1,up),want=15;
-    const from={x:hit.x+ax*.8,y:hit.y+.8,z:hit.z+az*.8},stop=view.raycast(from.x,from.y,from.z,dx/h,up/h,dz/h,want,{});
-    let free=Math.min(want,(stop?.t ?? want)-.7);
-    for (let r=2;r<free;r+=1.2) if (leaves(from.x+dx/h*r,from.y+up/h*r,from.z+dz/h*r)) {free=r-1;break;}
-    const worth=free-Math.abs(up-.32)*3-Math.abs(Math.abs(turn)-.75)*2;
-    if (!best || worth>best.worth) best={worth,free:Math.max(3.5,free),dx:dx/h,dy:up/h,dz:dz/h,from};
-  }
-  const look={x:clip.p.x,y:clip.p.y,z:clip.p.z};
   return {
     get progress() {return clamp(t/total,0,1);},
     /** The water came down again. */
@@ -43,12 +62,14 @@ export function createPlayback(clip,{blaze,view,leaves,launch}) {
       const near=Math.abs(t-LEAD-flight)<.45,dt=real*(near?.38:.78);
       t+=dt;
       if (!thrown && t>=LEAD) {thrown=true;launch();}
-      const goal=bomb?{x:hit.x+(bomb.x-hit.x)*.45,y:hit.y+(bomb.y-hit.y)*.45,z:hit.z+(bomb.z-hit.z)*.45}:hit,k=1-Math.exp(-real*(t<.1?60:5));
-      look.x+=(goal.x-look.x)*k;look.y+=(goal.y-look.y)*k;look.z+=(goal.z-look.z)*k;
-      const d=best.free*(1-.16*clamp(t/total,0,1)),drift=(t/total-.5)*1.1;
-      camera.position.set(best.from.x+best.dx*d-best.dz*drift,best.from.y+best.dy*d+.2,best.from.z+best.dz*d+best.dx*drift);
+      const d=best.free*(1-.16*clamp(t/total,0,1)),drift=(t/total-.5)*1.1,c=camera.position;
+      c.set(best.from.x+best.dx*d-best.dz*drift,best.from.y+best.dy*d+.2,best.from.z+best.dz*d+best.dx*drift);
+      aimAt(c,hit,bomb ?? (thrown?null:clip.p),way);
+      if (!look) look={...way};
+      const k=1-Math.exp(-real*5);
+      for (const i of ['x','y','z']) look[i]+=(way[i]-look[i])*k;
       if (camera.fov!==50) {camera.fov=50;camera.updateProjectionMatrix();}
-      camera.lookAt(look.x,look.y,look.z);camera.updateMatrixWorld();
+      camera.lookAt(c.x+look.x,c.y+look.y,c.z+look.z);camera.updateMatrixWorld();
       return {dt,done:t>=total};
     },
     restore() {set(now);},
