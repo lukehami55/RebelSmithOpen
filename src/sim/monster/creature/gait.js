@@ -2,7 +2,7 @@
 // lifted. Pure: no scene, only ground(x,z). A step is slow to leave, hangs, and comes down hard.
 import {clamp,mix,smooth,wrap,Follow} from './rig.js';
 
-export const WIDE=7.3,TOE=.15,LIFT=3.4; // half the stance, how far the toes point out, how high a foot is carried
+export const WIDE=7.3,TOE=.15,LIFT=4.3; // half the stance, how far the toes point out, how high a foot is carried
 const ease=s=>s*s*s*(s*(s*6-15)+10);
 
 const foot=side=>({side,x:0,y:0,z:0,yaw:0,nx:0,ny:1,nz:0,h:0,pitch:0,swing:-1,time:1,from:null,to:null,high:LIFT,force:1,since:9});

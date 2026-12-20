@@ -22,12 +22,12 @@ export function createMotion(rig,events) {
   for (const n of [...limbs,'move']) springs[n]=SPRINGS[kind(n)] && [0,1,2].map(()=>new Follow(...SPRINGS[kind(n)]));
   // the tail is slower the farther out, and least damped: it arrives last and swings through
   const tail=Array.from({length:TAIL},(_,k)=>[0,1].map(()=>new Follow(.72-.045*k,.46-.015*k,.1)));
-  const bob=new Follow(1.0,.5,0),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
+  const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
   const look=[new Follow(.75,.8,.4),new Follow(.75,.8,.4)];
   const step={left:0,right:0};
   let ground=(x,z)=>0,act=null,clock=0,breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
 
-  function landed(s,force) {bob.v-=2.6*force;step[s>0?'left':'right']=1;springs.chest[0].v+=9*force;springs.head[0].v+=12*force;springs.jaw[0].v+=10*force;springs.spine1[2].v+=4*force*s;
+  function landed(s,force) {bob.v-=3.6*force;surge.v-=Math.min(3,gait.speed*.4)*force;step[s>0?'left':'right']=1;springs.chest[0].v+=9*force;springs.head[0].v+=12*force;springs.jaw[0].v+=10*force;springs.spine1[2].v+=4*force*s;
     for (const n of ['armL','armR']) springs[n][0].v+=8*force;}
 
   function place(x,z,yaw,g) {
@@ -38,7 +38,7 @@ export function createMotion(rig,events) {
     yawWas=yaw;vWas=0;lean=0;
     for (const n in springs) springs[n].forEach((s,k)=>s.set(STAND[n]?.[k] ?? 0));
     for (const t of tail) t.forEach(s=>s.set(0));
-    bob.set(0);high.set(at.y+HIPS-1.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
+    bob.set(0);surge.set(0);guard.set(0);high.set(at.y+HIPS-1.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
     for (const n of ['L','R']) for (const f of HANDS) for (const p of 'abc') springs[f+p+n][2].set(0);
     update(1/60,{x,z,yaw});
   }
@@ -197,7 +197,7 @@ export function createMotion(rig,events) {
     const fore=down?0:((L.x-R.x)*s+(L.z-R.z)*c)/2,go=smooth(.3,4,Math.abs(v)),swing=clamp(fore/8,-1,1);
     const carry=down?0:L.swing>=0?-1:R.swing>=0?1:0;
     pace+=dt*.21;
-    const idle=Math.sin(pace)+.35*Math.sin(pace*2.3+1),bias=carry?carry*.40*7.3:go>.3?0:idle*1.5;
+    const idle=Math.sin(pace)+.35*Math.sin(pace*2.3+1),bias=carry?carry*.5*7.3:go>.3?0:idle*1.5;
     T('hips')[1]-=swing*9;T('spine1')[1]+=swing*4;T('spine2')[1]+=swing*5;T('chest')[1]+=swing*8;T('neck1')[1]-=swing*2;T('neck2')[1]-=swing*3;T('head')[1]-=swing*3;
     T('hips')[2]+=carry*3.2;T('spine1')[2]-=carry*2.4;T('spine2')[2]-=carry*3;T('chest')[2]-=carry*2.6;T('neck2')[2]+=carry*2;T('head')[2]+=carry*2.5;
     T('armL')[0]+=swing*13;T('armR')[0]-=swing*13;T('foreL')[0]+=swing*5-5*go;T('foreR')[0]-=swing*5+5*go;T('clavL')[1]+=swing*3;T('clavR')[1]+=swing*3;
@@ -232,13 +232,15 @@ export function createMotion(rig,events) {
     rig.scale[rig.index.gut].set(1+lung*.003,1,1-lung*.006);
     // --- where the hips are
     const mv=springs.move,mx=mv[0].step(T('move')[0],dt),my=mv[1].step(T('move')[1],dt),mz=mv[2].step(T('move')[2],dt),hips=rig.index.hips;
-    const drop_=bob.step(0,dt),sx=side.step(bias*(down?0:1),dt);
+    const drop_=bob.step(0,dt),sx=side.step(bias*(down?0:1),dt),sz=surge.step(0,dt);
     const P=rig.shift[hips],turn=rig.local[hips];
     q0.setFromAxisAngle(UP,yaw);
     if (!down) {
-      const x=at.x+c*(sx+mx)+s*(mz-.6+go*.8),z=at.z-s*(sx+mx)+c*(mz-.6+go*.8);
+      const x=at.x+c*(sx+mx)+s*(mz+sz-.4+go*.9),z=at.z-s*(sx+mx)+c*(mz+sz-.4+go*.9);
       const low=Math.min(L.swing>=0?1e9:L.y,R.swing>=0?1e9:R.y,1e8),mean=low>1e7?at.y:mix(low,L.swing>=0?R.y:R.swing>=0?L.y:(L.y+R.y)/2,.5);
-      let y=mean+HIPS-1.1-go*1.1-hurt*1.2+(carry?.45*go:0);
+      // over the standing foot it is highest, between two feet lowest: a pendulum turned over
+      const under=carry?gait.feet[carry>0?0:1]:null,past=under?((under.x-b.x)*s+(under.z-b.z)*c)/9:1;
+      let y=mean+HIPS-.5-go*(.3+1.3*Math.min(1,past*past))-hurt*1.2;
       // never higher than both standing legs reach
       for (const f of gait.feet) if (f.swing<0) {
         const a=yaw,e=f.side*5.4,hx=x+Math.cos(a)*e,hz=z-Math.sin(a)*e,d2=(hx-f.x)**2+(hz-f.z)**2;
@@ -263,6 +265,11 @@ export function createMotion(rig,events) {
     // --- legs
     for (const f of gait.feet) leg(f,yaw,down);
     if (down) lie(dt);
+    const shut=guard.step(T('guard')[0],dt);
+    if (shut>.01) for (const [m,e,x,y,z] of [['L',1,-5.5,39.5,17],['R',-1,5.5,36,15]]) { // one forearm over the other, elbows low
+      rig.carry(goal,'chest',x,y,z);rig.way(pole,'chest',e*.75,-.65,-.1);
+      rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(1,shut));
+    }
     tailClear();
     if (striking) strike(dt);else was=null;
     lids(dt);

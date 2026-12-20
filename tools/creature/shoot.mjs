@@ -58,7 +58,7 @@ for (const w of what.split(',')) {
   } else {
     const [s,o,real]=ACT[name] ?? [3];
     await run(.6);console.log(name,await page.evaluate(([n,o])=>viewer.creature.act(n,o),[real ?? name,o ?? {}]));
-    await film(name,s,EVERY[name] ?? .15,[[[78,16,92],[0,28,-4],38]],(i,h)=>run(h));
+    await film(name,s,EVERY[name] ?? .15,arg('front','')?[[[-30,20,108],[0,28,0],34]]:[[[78,16,92],[0,28,-4],38]],(i,h)=>run(h));
     console.log('steps',await page.evaluate(()=>viewer.steps.slice(-4).map(e=>e.side+' '+e.t.toFixed(2)+' '+e.force.toFixed(2)).join(', ')),'strikes',await page.evaluate(()=>viewer.strikes.length));
   }
 }
