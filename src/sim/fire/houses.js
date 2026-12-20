@@ -4,6 +4,7 @@ import {env} from '../../render/environment.js';
 import {clamp} from '../../game/core/math.js';
 import {createFlames} from './flames.js';
 import {createFacade} from './facade.js';
+import {roofReach} from './edges.js';
 
 const SHAPE={ // how a full fire stands on each kind of seat: along the wall, out from it, how tall
   window:{length:1.5,width:.5,height:.5,tall:1.75,size:1.9,down:.75,out:.16},
@@ -17,16 +18,17 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
   const {fire,build}=destruct,glows=[],flames=createFlames(scene,effects.particles.map,{detail}),facade=createFacade(scene,effects.particles.map);
   let held=new Map(),units=[],clock=0,tick=0;
   const r=(a,b)=>a+R()*(b-a);
+  const under=(x,y,z)=>{const h=view.raycast(x,y,z,0,-1,0,6,{posts:false,ground:false,sheer:false});return h?h.y:null;};
 
   function begin(list) {
     for (const f of held.values()) fire.release(f);
     held=new Map();units=list;
     flames.clear();facade.clear();
-    for (const u of units) {Object.assign(u,{fell:0,opened:0});facade.add(u);}
+    for (const u of units) {Object.assign(u,{fell:0,opened:0});for (const s of u.seats) if (s.kind==='roof') s.reach??=roofReach(s,under);facade.add(u);}
   }
   function stand(u,s) {
     const q=SHAPE[s.kind],wide=s.kind==='window'?s.wide*1.05:s.kind==='eave'?s.wide:q.length,fx=s.kind==='roof'?1:-s.nz,fz=s.kind==='roof'?0:s.nx;
-    const f=fire.hold({sheets:false,drawn:flames.add(s,{kind:s.kind,x:s.x+s.nx*.1,y:s.y-(s.foot || (s.kind==='window'?.5:.05)),z:s.z+s.nz*.1,nx:s.nx,ny:s.ny,nz:s.nz,wide:s.wide}),x:s.x+s.nx*q.out,y:s.y-(s.foot || q.down),z:s.z+s.nz*q.out,fx,fz,nx:s.nx,nz:s.nz,length:wide,width:q.width,height:q.height,tall:q.tall,size:q.size,
+    const f=fire.hold({sheets:false,drawn:flames.add(s,{kind:s.kind,x:s.x+s.nx*.1,y:s.y-(s.foot || (s.kind==='window'?.5:.05)),z:s.z+s.nz*.1,nx:s.nx,ny:s.ny,nz:s.nz,wide:s.wide,reach:s.reach}),x:s.x+s.nx*q.out,y:s.y-(s.foot || q.down),z:s.z+s.nz*q.out,fx,fz,nx:s.nx,nz:s.nz,length:wide,width:q.width,height:q.height,tall:q.tall,size:q.size,
       face:s.kind==='roof'?null:{nx:s.nx,ny:0,nz:s.nz},foot:s.kind==='roof'?(x,z)=>s.y-((x-s.x)*s.nx+(z-s.z)*s.nz)/Math.max(.35,s.ny)-.15:null});
     held.set(s,f);
     return f;

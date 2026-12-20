@@ -3,12 +3,14 @@
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {BURN} from './flames.js';
+import {axesOf} from './edges.js';
 
 const CAP=240,ROOM=0,PLUME=1,PATCH=2;
 const VERT=/* glsl */`
-attribute vec3 aAt;attribute vec4 aU;attribute vec4 aV;attribute vec4 aData;
-varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;
+attribute vec3 aAt;attribute vec4 aU;attribute vec4 aV;attribute vec4 aData;attribute vec4 aEdgeA;attribute vec4 aEdgeB;
+varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
 void main(){
+  vEdgeA=aEdgeA;vEdgeB=aEdgeB;
   vQ=position.xy*2.;vM=position.xy*vec2(aU.w,aV.w);vD=aData;vKind=floor(aData.w+.5);
   vec3 p=aAt+aU.xyz*position.x*aU.w+aV.xyz*position.y*aV.w;
   vec3 n=normalize(cross(aU.xyz,aV.xyz)),e=normalize(p-cameraPosition);
@@ -18,9 +20,15 @@ void main(){
 }`;
 const FRAG=/* glsl */`
 uniform sampler2D map;uniform float uTime;uniform vec3 uAir;
-varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;
+varying vec2 vQ;varying vec2 vM;varying vec4 vD;varying float vKind;varying vec3 vRay;varying vec4 vEdgeA;varying vec4 vEdgeB;
 #include <common>
 ${BURN}
+float wayOff(float i){i=mod(i,8.);return i<4.?dot(vEdgeA,vec4(equal(vec4(i),vec4(0.,1.,2.,3.)))):dot(vEdgeB,vec4(equal(vec4(i),vec4(4.,5.,6.,7.))));}
+/** 0 in the middle of a patch, 1 where its roof ends (edges.js). */
+float edgeAt(vec2 p){
+  float t=mod(atan(p.y,p.x)/.7853982+8.,8.),i=floor(t),f=(t-i)*.7853982;
+  return length(p)*1.4142136*(sin(.7853982-f)/wayOff(i)+sin(f)/wayOff(i+1.));
+}
 void main(){
   float fire=vD.x,ash=vD.y,seed=vD.z;vec2 sd=vec2(fract(seed*7.31),fract(seed*3.77));
   vec3 c=vec3(0.);float a=0.;
@@ -55,7 +63,7 @@ void main(){
     // It climbs toward the ridge and gnaws sideways along the battens, never round.
     float lean=(fract(seed*5.13)-.5)*1.1,l=length(vec2((vQ.x+vQ.y*lean)*.86,vQ.y*(vQ.y>0.?.82:1.25)))+n*1.5+m*.62+k*.2;
     float hole=.06+.6*ash,rim=l-hole;
-    a=smoothstep(.42,-.03,rim)*min(1.,ash*4.)*smoothstep(1.,.82,max(abs(vQ.x),abs(vQ.y)));
+    a=smoothstep(.42,-.03,rim)*min(1.,ash*4.)*smoothstep(1.,.82,max(abs(vQ.x),abs(vQ.y)))*smoothstep(1.,.96,edgeAt(vM));
     float beam=smoothstep(.07,.24,abs(fract(vM.x*1.15+n*.6+m*.35)-.5)+k*.25);
     float t=uTime,g=texture2D(map,vM*.3+sd-vec2(0.,t*.09)).b*.55+texture2D(map,vM*.85+sd-vec2(0.,t*.2)).r*.45;
     float inside=smoothstep(0.,-.16,rim),glow=(g-.36)*2.1*fire*inside*mix(.55,1.,beam);
@@ -74,11 +82,11 @@ export function createFacade(scene,map) {
   const g=new THREE.InstancedBufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute([-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0],3));g.setIndex([0,1,2,0,2,3]);
   const attr=(name,w)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(CAP*w),w);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute(name,a);return a;};
-  const aAt=attr('aAt',3),aU=attr('aU',4),aV=attr('aV',4),aData=attr('aData',4),uAir={value:new THREE.Color()};
+  const aAt=attr('aAt',3),aU=attr('aU',4),aV=attr('aV',4),aData=attr('aData',4),aEdgeA=attr('aEdgeA',4),aEdgeB=attr('aEdgeB',4),uAir={value:new THREE.Color()};
   const mesh=new THREE.Mesh(g,new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,uniforms:{map,uTime:env.uTime,uAir},transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
   Object.assign(mesh,{frustumCulled:false,renderOrder:3,name:'burnt faces',visible:false});
   g.instanceCount=0;scene.add(mesh);
-  const list=[],U=new THREE.Vector3(),V=new THREE.Vector3(),N=new THREE.Vector3();
+  const list=[],U=new THREE.Vector3(),V=new THREE.Vector3(),OPEN=Array(8).fill(9);
   let serial=0;
   function put(seat,kind,x,y,z,w,h) {list.push({seat,kind,x,y,z,w,h,seed:(++serial*.618034)%1*10,u:U.toArray(),v:V.toArray()});}
   return {
@@ -88,9 +96,8 @@ export function createFacade(scene,map) {
       for (const s of unit.seats) {
         if (list.length>CAP-3) return;
         if (s.kind==='roof') {
-          N.set(s.nx,s.ny,s.nz).normalize();U.set(1,0,0);if (Math.abs(N.x)>.6) U.set(0,0,1);
-          V.crossVectors(N,U).normalize();U.crossVectors(V,N).normalize();
-          put(s,PATCH,s.x+s.nx*.09,s.y+s.ny*.09,s.z+s.nz*.09,(s.patch ?? 4.4)*1.35,(s.patch ?? 4.4)*1.2);
+          const q=axesOf(s);U.fromArray(q.u);V.fromArray(q.v);
+          put(s,PATCH,s.x+s.nx*.09,s.y+s.ny*.09,s.z+s.nz*.09,5.9,5.3);
           continue;
         }
         U.set(s.nz,0,-s.nx);V.set(0,1,0);
@@ -111,10 +118,11 @@ export function createFacade(scene,map) {
       for (const p of list) {
         const s=p.seat,fire=s.shown ?? s.fire;
         if (fire<.03 && s.char<.02) continue;
-        aAt.setXYZ(n,p.x,p.y,p.z);aU.setXYZW(n,...p.u,p.w);aV.setXYZW(n,...p.v,p.h);aData.setXYZW(n,fire,s.char,p.seed,p.kind);n++;
+        aAt.setXYZ(n,p.x,p.y,p.z);aU.setXYZW(n,...p.u,p.w);aV.setXYZW(n,...p.v,p.h);aData.setXYZW(n,fire,s.char,p.seed,p.kind);
+        const e=s.kind==='roof' && s.reach || OPEN;aEdgeA.setXYZW(n,e[0],e[1],e[2],e[3]);aEdgeB.setXYZW(n,e[4],e[5],e[6],e[7]);n++;
       }
       g.instanceCount=n;mesh.visible=n>0;
-      if (n) for (const a of [aAt,aU,aV,aData]) {a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);a.needsUpdate=true;}
+      if (n) for (const a of [aAt,aU,aV,aData,aEdgeA,aEdgeB]) {a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);a.needsUpdate=true;}
     },
     warm(on) {mesh.visible=on;g.instanceCount=on?1:0;},
   };

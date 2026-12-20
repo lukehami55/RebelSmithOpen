@@ -3,6 +3,7 @@
 // its tips, a ragged front along an eave, a roof with a bed of fire in it. One instanced draw of soft sheets, each with its own clock.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {axesOf,edgeAt} from './edges.js';
 
 const CAP=520;
 /** How a full fire stands on each kind of seat, in metres: sheets, how wide and tall one is, how far it leans out before it climbs. */
@@ -97,6 +98,14 @@ export function createFlames(scene,map,{detail=1}={}) {
     for (let i=0;i<n;i++) {
       const u=(i+.5+(hash(s0+i)-.5)*.9)/n-.5,v=hash(s0+i*3.1)-.5,mid=1-Math.abs(u)*.9;
       list.push({u:u*across*.82,v:v*q.deep,w:q.wide*(.75+.6*hash(s0+i*7.7))*(o.kind==='window'?Math.max(.9,o.wide/1.5):1),h:q.tall*(.5+.6*hash(s0+i*9.1))*(.6+.4*mid),seed:hash(s0+i*13.3)*10,phase:hash(s0+i*17.9)*200,beat:1.1+hash(s0+i*5.1)*2.4});
+    }
+    // A bed of fire on a roof keeps to its roof: what would stand past the eave is drawn in.
+    if (o.kind==='roof' && o.reach) {
+      const hl=Math.hypot(o.nx,o.nz),[tx,tz,dx,dz]=hl>.2?[-o.nz/hl,o.nx/hl,o.nx/hl,o.nz/hl]:[1,0,0,1],{u:U,v:V}=axesOf(o);
+      for (const s of list) {
+        const x=tx*s.u+dx*s.v,z=tz*s.u+dz*s.v,y=-(x*o.nx+z*o.nz)/Math.max(.35,o.ny),e=edgeAt(o.reach,x*U[0]+y*U[1]+z*U[2],x*V[0]+y*V[1]+z*V[2])/.8;
+        if (e>1) {s.u/=e;s.v/=e;}
+      }
     }
     return {o,q,list,k:0,want:0,clock:hash(s0)*50};
   }
