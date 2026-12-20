@@ -5,7 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-const [dir,cq='190',nq='225']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
+const [dir,cq='115',nq='70']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
 const use=name=>import(pathToFileURL(`${ENV}/ktx/old/node_modules/${name}`).href);
 const {MeshoptEncoder,MeshoptSimplifier}=await use('meshoptimizer/index.js'),{encodeToKTX2}=await use('ktx2-encoder/dist/node/index.js');
 await MeshoptEncoder.ready;await MeshoptSimplifier.ready;
@@ -85,7 +85,7 @@ const picture=async (name,options)=>{
 };
 const colour=await picture('colour',{qualityLevel:+cq,isPerceptual:true,isSetKTX2SRGBTransferFunc:true});
 const normal=await picture('normal',{qualityLevel:+nq,isPerceptual:false,isSetKTX2SRGBTransferFunc:false,isNormalMap:true});
-const surface=await picture('surface',{qualityLevel:+cq,isPerceptual:false,isSetKTX2SRGBTransferFunc:false});
+const surface=await picture('surface',{qualityLevel:240,isPerceptual:false,isSetKTX2SRGBTransferFunc:false});
 // red: how much sky it sees; green: roughness; blue: heat (the metal channel, which nothing here needs)
 gltf.materials.push({name:'creature',pbrMetallicRoughness:{baseColorTexture:{index:colour},metallicRoughnessTexture:{index:surface},metallicFactor:0,roughnessFactor:1},occlusionTexture:{index:surface},normalTexture:{index:normal}});
 

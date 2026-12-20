@@ -126,6 +126,17 @@ the next thing; the rest stops or turns it. The text says disc; golf ball, footb
 `game/destruction`; `wrecks` throws parked cars; `disc-view`, `camera`, `sound` and `hud` are what is seen and heard; `rehearse` draws it all once behind the loading screen; `main` is the sandbox.
 Check it with `node tools/look/destruction.mjs --at lat,lon [--size metres] [--film throw]`.
 
+## The creature
+
+`src/sim/monster/creature` is the giant of *Save the City*, 58 m tall. `index` is all a game needs: `createCreature`, then `place`, `update` each frame, `act`, `hit`, `setWeak`.
+`gait` (where the feet go), `acts` (its poses), `rig` (bones, reach, springs) and `motion` (all of it together) know no scene and are tested in `creature.test.js`;
+`material` is the one look with its embers and wounds, `rocks` what breaks off.
+
+Its model is written, not drawn: `tools/creature` sculpts, paints and packs `public/assets/game/creature.glb` from scratch. In `tools/creature`,
+`sh run.sh build.py OUT 4096 .145 95000` (a quarter of an hour, python 3.11 with bpy), then from the root `node tools/creature/pack.mjs OUT`. Look at it with
+`npx vite` at `/tools/creature/viewer.html` (drag, wheel, keys 1-0, w walks) or in a street at `/tools/creature/street.html?at=lat,lon&heading=degrees&hour=12`;
+`shoot.mjs` and `street.mjs` take pictures, `film.mjs` films, `slide.mjs` measures the feet and `time.mjs` the card.
+
 ## Files
 
 `src/sim`: `shot` (messages to launches), `projectiles`, `ball` (physics) and `rules` are pure and tested in `sim.test.js`. `arena` answers the ball's questions
