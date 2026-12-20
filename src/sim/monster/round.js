@@ -22,7 +22,7 @@ export const windowOf=interval=>clamp(interval*1.25+1.5,5,12);
  */
 export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random}) {
   const r={state:'reveal',hp:100,temper:0,s:0,speed:0,clock:0,interval:7,act:null,spots:{chest:0,throat:0,kneeL:0,kneeR:0,back:0,rock:0},broken:new Set(),taught:new Set(),
-    lane:0,laneClock:0,held:false,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
+    lane:0,laneClock:0,held:0,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
   let since=0,rest=0,last='',order=0,stun=0,sidestep=1,blind=0;
   const set=state=>{r.state=state;};
   let shown=null;
@@ -141,13 +141,13 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
       r.throws++;
       if (r.throws>1) r.interval=lerp(r.interval,clamp(since,.5,11),.45);
       since=0;
-      if (r.state==='reel') r.held=true;
+      if (r.state==='reel') r.held++; // each shell in the air holds it: one that misses does not free the way for one still flying
     },
-    missed() {r.held=false;},
+    missed() {r.held=Math.max(0,r.held-1);},
     /** part: of its body; weak: the spot struck, when it was one. Returns {damage,kind:'body'|'open'|'broken'|'shrug'|'last',...}. */
     hit({part,weak=null,power=1}) {
       if (r.state==='reel') {
-        r.hits++;r.held=false;
+        r.hits++;r.held=0;
         topple(true);
         return {damage:0,kind:'last',great:true};
       }
@@ -167,7 +167,7 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
       }
       emit('hit',out);
       if (r.hp<=0) {
-        shutAll();r.act=null;r.reeling=0;r.held=false;
+        shutAll();r.act=null;r.reeling=0;r.held=0;
         set('reel');emit('reel',{});
       } else if (r.hp<=floor) anger(r.temper+1);
       else if (was==='open') stagger(weak==='back'?3.2:4.2,{weak,side:weak==='kneeR'?-1:1});
@@ -204,4 +204,11 @@ export function lanesOf(costs,apart=.85) {
   const mid=(best.cost+(worst?.cost ?? best.cost))/2,third=sorted.filter(c=>out.every(o=>gap(c.yaw,o.yaw)>apart)).sort((a,b)=>Math.abs(a.cost-mid)-Math.abs(b.cost-mid))[0];
   if (third) out.push(third);
   return out;
+}
+/** Which ways to take and which to wait out: good is the clear one, or the one that costs least where none is clear, so that there is
+ *  always one to wait for. fell 0…1: how well it would be chosen, against what there was to choose from. */
+export function judge(lanes) {
+  const costs=lanes.map(l=>l.under?l.cost:0),best=Math.min(...costs),worst=Math.max(...costs);
+  lanes.forEach((l,i)=>{l.good=costs[i]<=best;l.fell=l.good?1:.8*(worst-costs[i])/(worst-best);});
+  return lanes;
 }

@@ -34,7 +34,7 @@ function player(kind) {
     const {fight}=m,r=fight.round,id=m.opened.id;
     if (id!==was) {was=id;openSince=0;}
     openSince+=.1;
-    if (r.state==='reel') {if (next<=0 && (r.lanes<2 || r.lane!==1 || r.reeling>22)) next=-1;else if (next<=0) return;}
+    if (r.state==='reel' && window.lane>=0) {if (r.lane!==window.lane) return;} else if (r.state==='reel') {if (next<=0 && (r.lanes<2 || r.lane!==1 || r.reeling>22)) next=-1;else if (next<=0) return;}
     if (next>0) return;
     const V=m.stage.camera,e=V.matrixWorldInverse.elements,p=V.projectionMatrix.elements;
     let q=null;
@@ -73,6 +73,7 @@ try {
   console.log('loaded',((Date.now()-t0)/1000).toFixed(1)+' s',await page.evaluate(()=>{const {fight,way}=window.monster;return {way:Math.round(way.length),town:fight.town.length,stands:fight.stand.stands.map(s=>[Math.round(s.x),Math.round(s.y),Math.round(s.z),+s.sight.toFixed(2)]),street:fight.stand.street && +fight.stand.street.score.toFixed(2)};}));
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
   await page.evaluate(player,kind);
+  await page.evaluate(lane=>{window.lane=lane;},Number(arg('lane',-1))); // --lane n: throws only while that way is shown
   // Every frame's time, by what was going on, for the table at the end.
   await page.evaluate(()=>{const T=window.times={},S=window.smoke={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;if (m.fight?.effects) S[k]=Math.max(S[k] ?? 0,+m.fight.effects.particles.load.toFixed(2));requestAnimationFrame(tick);})(0);
     // What a frame that stops the picture was spent on, in the browser's own words.

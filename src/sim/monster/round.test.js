@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRound,gradeOf,lanesOf,savedOf,shareOf,windowOf} from './round.js';
+import {createRound,gradeOf,judge,lanesOf,savedOf,shareOf,windowOf} from './round.js';
 import {aimOf,arc,flightOf,meets,powerOf,strike,targetOf} from './throw.js';
 import {lob} from './hurled.js';
 
@@ -74,10 +74,13 @@ test('its temper holds a blow: never past two at once, and the last blow is its 
   while (round.state==='walk') {round.update(.5);round.hit({part:'belly',power:1.3});}
   assert.equal(round.state,'reel');
   round.sway(3);
-  round.thrown();
+  round.thrown();round.thrown();
   const lane=round.lane;
   for (let t=0;t<9;t+=.1) round.update(.1);
   assert.equal(round.lane,lane,'it waits for the shell in the air');
+  round.missed();
+  for (let t=0;t<9;t+=.1) round.update(.1);
+  assert.equal(round.lane,lane,'and for the other still flying when the first misses');
   round.missed();
   for (let t=0;t<9;t+=.1) round.update(.1);
   assert.notEqual(round.lane,lane);
@@ -100,6 +103,11 @@ test('what is left, and its letter',()=>{
 test('the ways it may fall are the kindest, the cruellest and one between',()=>{
   const costs=Array.from({length:24},(_,k)=>({yaw:k/24*Math.PI*2,cost:k})),lanes=lanesOf(costs);
   assert.equal(lanes.length,3);assert.equal(lanes[0].cost,0);assert.ok(lanes[1].cost>=19);assert.ok(lanes[2].cost>6 && lanes[2].cost<18);
+});
+test('there is always a way worth waiting for, and it alone is green',()=>{
+  const clear=judge([{under:0,cost:0},{under:3,cost:90},{under:1,cost:30}]),none=judge([{under:1,cost:20},{under:2,cost:100},{under:2,cost:60}]);
+  for (const lanes of [clear,none]) {assert.deepEqual(lanes.map(l=>l.good),[true,false,false]);assert.equal(lanes[0].fell,1);assert.equal(lanes[1].fell,0);assert.ok(lanes[2].fell>0 && lanes[2].fell<.8);}
+  assert.ok(judge([{under:1,cost:5},{under:1,cost:5}]).every(l=>l.good && l.fell===1));
 });
 
 // --- the throw ---

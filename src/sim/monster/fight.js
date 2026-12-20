@@ -17,7 +17,7 @@ import {createHurled} from './hurled.js';
 import {createLane} from './lane.js';
 import {createPrints} from './prints.js';
 import {createHeapMaterial,createLitter} from './ruins.js';
-import {createRound,lanesOf,savedOf} from './round.js';
+import {createRound,judge,lanesOf,savedOf} from './round.js';
 import {createShells} from './shells.js';
 import {createStand} from './stand.js';
 import {aimOf,powerOf,targetOf} from './throw.js';
@@ -196,7 +196,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     round.sway(lanes.length,Math.min(1,lanes.length-1));giant.lean(lanes[round.lane].yaw);hurled.take();
     // What is counted is what will go: the same measure as when it falls.
     for (const l of lanes) {const b=beneath(l);l.under=b.length;l.struck=b;l.cost=b.reduce((t,e)=>t+e.value*(e.mark<2?4:1),0);}
-    laying=lane.lay(giant.at,lanes);
+    laying=lane.lay(giant.at,judge(lanes));
     // It is close now, and from low down: it could reach the player.
     const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
     closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:28,steep:.015,
@@ -232,7 +232,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return inside?0:best;
   }
   function topple(l) {
-    state='fall';ended=0;closing=null;fell=1-Math.min(1,(l.under?l.tone ?? 1:0)/2);
+    state='fall';ended=0;closing=null;fell=l.fell;
     fallMark={town:destruct.mark(),cars:cars.crushed,lane:l,at:{...giant.at},stand:stand.at};
     lane.hide();
     if (!under.length) under=beneath(l);
@@ -516,7 +516,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},get lanes() {return lanes;},get filmed() {return fallMark?.film?.best ?? null;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */

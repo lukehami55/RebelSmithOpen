@@ -64,7 +64,7 @@ function told(type,e) {
   else if (type==='stage' && e.name==='hurl' && e.stage==='air') hud.say('Shoot it down!',e.seconds,'hot');
   else if (type==='temper') hud.say(e.n===1?'Now it throws back!':'Last stand!',3.2);
   else if (type==='reel') hud.say('Choose where it falls',6,'good high');
-  else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot high':'good high');}
+  else if (type==='lane') {const {under:n,good}=fight.lane;if (n!==undefined) hud.say(!good?`${n===1?'A building':n+' buildings'} there! Wait…`:n?'Least damage here! Throw now':'Clear ground! Throw now',0,good?'good high':'hot high');}
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }
@@ -209,7 +209,7 @@ function marks(now) {
   const near=at && id==='rock'?6.6*stage.camera.projectionMatrix.elements[5]*innerHeight/2/stage.camera.position.distanceTo(w)/(.057*Math.min(innerWidth,innerHeight)):1;
   hud.ring(at && {id,...at,size:Math.max(1,Math.min(5,near))},w?fight.round.spots[id]/opened.seconds:1);
   // Off the picture's edge it is held to it, so that there is always one.
-  hud.sign(to && {x:Math.max(innerWidth*.09,Math.min(innerWidth*.91,to.x)),y:Math.max(innerHeight*.36,Math.min(innerHeight*.94,to.y))},fight.lane.tone>0);
+  hud.sign(to && {x:Math.max(innerWidth*.09,Math.min(innerWidth*.91,to.x)),y:Math.max(innerHeight*.36,Math.min(innerHeight*.94,to.y))},!fight.lane.good);
 }
 function onScreen(w) {
   const e=stage.camera.matrixWorldInverse.elements,p=stage.camera.projectionMatrix.elements;

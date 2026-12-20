@@ -1,5 +1,5 @@
-// Where it would fall: its shadow laid down beforehand over whatever lies there, street, park or roofs. Green where nothing stands
-// under it, red where much does, so that the way to choose is seen and not read. Its rim stands up as a low wall of light, so that it
+// Where it would fall: its shadow laid down beforehand over whatever lies there, street, park or roofs. Green where it is
+// to fall, for nothing stands there or the least that can be had; red where not, so that the way to choose is seen and not read. Its rim stands up as a low wall of light, so that it
 // also shows from a stand that cannot look down on it, and what stands before it only dims it. Over it, whatever the stand, an arrow as
 // thick as a house goes the way its head would go, from where it is to where it would strike; and what it would strike is lit red.
 import * as THREE from 'three';
@@ -7,7 +7,7 @@ import * as THREE from 'three';
 const REACH=55,N=34,M=13,WALL=11; // cells along it and across it; how high its rim of light stands, metres
 // The rim of the shape the shader draws: across, along.
 const RIM=[[0,-2],[5,-2.6],[8,0],[8,24],[8.3,38],[12.6,48],[13.4,53],[10.6,55],[6.2,51],[5,58],[2.6,62],[0,63]],EDGE=[...RIM,...RIM.slice(1,-1).reverse().map(([x,y])=>[-x,y])];
-const COLOURS=[[.36,1,.1],[1,.66,.06],[1,.13,.07]];
+const GOOD=[.36,1,.1],BAD=[1,.13,.07];
 
 export function createLane(scene,topAt) {
   const geometry=new THREE.BufferGeometry(),count=(N+1)*(M+1),position=new Float32Array(count*3),uv=new Float32Array(count*2),index=[];
@@ -116,23 +116,22 @@ export function createLane(scene,topAt) {
     }
   }
   return {
-    /** Lays the ways out, a few rows at a time. lanes: round.js lanesOf. */
+    /** Lays the ways out, a few rows at a time. lanes: round.js lanesOf, judged. */
     *lay(at,list) {
-      const worst=Math.max(1,...list.map(l=>l.cost));
       lanes=list;arrow.position.set(at.x,at.y,at.z);
-      for (const l of list) {l.tone=l.under?l.cost/worst<.45?1:2:0;yield* drape(at,l);}
+      for (const l of list) yield* drape(at,l);
     },
     show(i) {
       const l=lanes[i];
       if (!l?.points) return;
-      if (shown!==i) {shown=i;position.set(l.points);geometry.attributes.position.needsUpdate=true;wallAt.set(l.wall);fence.attributes.position.needsUpdate=true;uniforms.uShow.value=0;uniforms.uTone.value.setRGB(...COLOURS[l.tone]);arrow.rotation.y=l.yaw;outline(l.struck ?? []);}
+      if (shown!==i) {shown=i;position.set(l.points);geometry.attributes.position.needsUpdate=true;wallAt.set(l.wall);fence.attributes.position.needsUpdate=true;uniforms.uShow.value=0;uniforms.uTone.value.setRGB(...(l.good?GOOD:BAD));arrow.rotation.y=l.yaw;outline(l.struck ?? []);}
       want=1;mesh.visible=arrow.visible=true;
     },
     hide() {want=0;shown=-1;},
     clear() {want=0;shown=-1;lanes=[];uniforms.uShow.value=0;mesh.visible=arrow.visible=doom.visible=false;},
     /** Where it would strike, for a sign on the picture; null when none is shown. */
     get strike() {const l=lanes[shown];return l && {x:arrow.position.x+Math.sin(l.yaw)*REACH,y:arrow.position.y+9,z:arrow.position.z+Math.cos(l.yaw)*REACH};},
-    get tone() {return lanes[shown]?.tone ?? 0;},
+    get good() {return lanes[shown]?.good ?? true;},
     /** Buildings under the way that is shown; undefined when none is. */
     get under() {return lanes[shown]?.under;},
     update(dt) {
