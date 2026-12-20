@@ -52,7 +52,8 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
     shown??=[...first];
     // The first time round it shows its ways in, one by one; after that, in the first part, whichever it did not just do.
     const all=r.temper?TEMPER[r.temper].acts:shown;
-    const fits=name=>blind>5 || (r.fits=fit(name));
+    // At the last it does what shows most of it, seen or not.
+    const fits=name=>blind>4?name!=='lunge':(r.fits=fit(name));
     if (order<all.length || r.temper) {
       for (let k=0;k<all.length;k++) if (fits(all[(order+k)%all.length])) {
         // What could not be seen now is not left out: it changes places with what can.

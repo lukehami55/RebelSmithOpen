@@ -56,11 +56,12 @@ function syncTracker() {
 function become(next) {state=next;syncTracker();}
 
 // --- what it says -------------------------------------------------------------------
-const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!'],throat:['It charges! Hit the throat!','Stopped it!'],rock:['Shoot it down!','Blown apart!']};
+const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!'],throat:['It charges! Hit the throat!','Stopped it!'],rock:['It grabs the town! Get ready','Blown apart!']};
 const opened={id:null,seconds:1};
 function told(type,e) {
   if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;hud.say(WAYS[e.id][0],e.seconds,'hot');}
-  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.hush(WAYS[e.id][0]);}}
+  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.hush(WAYS[e.id][0],'Shoot it down!');}}
+  else if (type==='stage' && e.name==='hurl' && e.stage==='air') hud.say('Shoot it down!',e.seconds,'hot');
   else if (type==='temper') hud.say(e.n===1?'Now it throws back!':'Last stand!',3.2);
   else if (type==='reel') hud.say('Choose where it falls',6,'good high');
   else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot high':'good high');}
@@ -248,4 +249,4 @@ function frame(now) {
   stage.draw(moved);
 }
 requestAnimationFrame(frame);
-if (params.has('qa')) window.monster={setup,link,sound,retry,replay,get stage(){return stage;},get fight(){return fight;},get state(){return state;},get way(){return way;},get pin(){return pin;},get route(){return found;},get opened(){return opened;}};
+if (params.has('qa')) window.monster={setup,link,sound,retry,replay,get stage(){return stage;},get fight(){return fight;},get view(){return arena?.view;},get state(){return state;},get way(){return way;},get pin(){return pin;},get route(){return found;},get opened(){return opened;}};

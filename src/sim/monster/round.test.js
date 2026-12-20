@@ -165,3 +165,15 @@ test('on a short road it takes its time',()=>{
   const speed=length=>{const r=createRound({length});r.start();r.update(.1);return r.speed;};
   assert.ok(speed(450)<speed(800)*.7);
 });
+test('it does nothing that cannot be seen from where the player is, and leaves nothing out for it',()=>{
+  const seen=[],round=createRound({length:1500,fit:name=>name==='lunge'?-1:round.clock>14 || name!=='breath',emit:(type,e)=>{if (type==='act') seen.push(e);}});
+  round.start();
+  for (let t=0;t<60;t+=.05) round.update(.05);
+  assert.equal(seen[0].name,'lunge');assert.equal(seen[0].side,-1);
+  assert.deepEqual(new Set(seen.slice(0,3).map(e=>e.name)),new Set(['breath','lunge','swipe']));
+  // Nothing shows for long: it walks on, and in the end does what shows most of it.
+  const blind=[],hid=createRound({length:1500,fit:()=>false,emit:(type,e)=>{if (type==='act') blind.push(e);}});
+  hid.start();
+  for (let t=0;t<12;t+=.05) hid.update(.05);
+  assert.equal(blind.length,1);assert.notEqual(blind[0].name,'lunge');
+});

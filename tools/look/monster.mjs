@@ -1,5 +1,5 @@
 // Save the City end to end, with the launcher's own messages and a player of a chosen skill.
-// node tools/look/monster.mjs --at 44.9778,-93.265 --name "City Hall" [--player usual|slow|weak|wild|expert|pile|none]
+// node tools/look/monster.mjs --at 44.9778,-93.265 [--name "City Hall"] [--player usual|slow|weak|wild|expert|pile|none]
 //   [--quality high] [--hour 18.6] [--out work/monster] [--until reveal|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
 //   [--when shell|fire|swipe|reel|falling|ruin] (starts the sheet there) [--hp 4] (what the giant has left when play begins) [--at-s 300] (how far it has come)
 import {mkdir} from 'node:fs/promises';
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
 import {cacheAlso} from './cache-also.mjs';
 
-const out=arg('out','work/monster'),at=arg('at','44.9772,-93.2654').split(',').map(Number),name=arg('name','City Hall'),kind=arg('player','usual'),until=arg('until','end'),still=Number(arg('still',0)),sheet=Number(arg('sheet',0));
+const out=arg('out','work/monster'),at=arg('at','44.9772,-93.2654').split(',').map(Number),name=arg('name',flag('at')?'':'City Hall'),kind=arg('player','usual'),until=arg('until','end'),still=Number(arg('still',0)),sheet=Number(arg('sheet',0));
 await mkdir(out,{recursive:true});
 const video=flag('film')?out:'',session=await launch({width:Number(arg('width',1600)),height:Number(arg('height',900)),video});
 await cacheAlso(session.context,arg('also',''));
@@ -37,7 +37,7 @@ function player(kind) {
     if (next>0) return;
     const V=m.stage.camera,e=V.matrixWorldInverse.elements,p=V.projectionMatrix.elements;
     let q=null;
-    if (id && openSince>P.react && R()<P.open) q=fight.creature.weak().find(w=>w.id===id);
+    if (id && openSince>P.react && R()<P.open) q=id==='rock'?fight.hurled.spot:fight.creature.weak().find(w=>w.id===id);
     if (id && openSince<=P.react) return;
     if (!q) {const c=fight.creature.volumes().find(v=>v.part===['chest','belly','chest','head'][R()*4|0]) ?? fight.creature.volumes()[0];q={x:(c.ax+c.bx)/2,y:(c.ay+c.by)/2,z:(c.az+c.bz)/2};}
     const x=e[0]*q.x+e[4]*q.y+e[8]*q.z+e[12],y=e[1]*q.x+e[5]*q.y+e[9]*q.z+e[13],z=e[2]*q.x+e[6]*q.y+e[10]*q.z+e[14];
@@ -55,13 +55,13 @@ try {
   if (sheet) await page.clock.install();
   await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?mode=monster&qa&quality=${arg('quality','high')}${arg('hour','')?'&hour='+arg('hour'):''}${flag('click')?'&click':''}`);
   await page.waitForFunction(()=>window.monster?.setup.map,null,{timeout:60000});
-  await page.evaluate(([[lat,lon],name])=>{const {setup}=window.monster;setup.map.fly({lat,lon},15.3);setup.set('start',lat,lon);setup.pins.start.name=name;},[at,name]);
+  await page.evaluate(([[lat,lon],name])=>{const {setup}=window.monster;setup.map.fly({lat,lon},15.3);setup.set('start',lat,lon);if (name) setup.pins.start.name=name;},[at,name]);
   await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
   console.log('way',await page.locator('.setup .status').textContent());
   assert.ok(await page.locator('.play').isEnabled());
   await page.waitForTimeout(sheet?0:2500);
   await shoot('setup');
-  await page.evaluate(name=>{window.monster.setup.pins.start.name=name;},name);
+  await page.evaluate(name=>{if (name) window.monster.setup.pins.start.name=name;},name);
   const t0=Date.now();
   await page.click('.play');
   for (let k=1;!['reveal','playing','setup'].includes(await state()) && k<400;k++) {

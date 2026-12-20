@@ -83,10 +83,13 @@ For a full browser check with simulated tracker messages, run `node tools/look/c
 
 Open `simulator.html?mode=monster`, put one pin on what is to be protected and choose **Defend it**. A giant 58 m tall comes for it through the real streets and wrecks what stands in its way. What the player throws goes out as a heavy shell from a helicopter's open door and has to bring the giant down first.
 
-- **The way it comes.** The game chooses it: about 700 to 1,000 m long, out of the water if any is near enough and it meets the town from there, else from the far end of a wide street, else over open land. It keeps to wide streets where they lead there and goes through houses where they do not. Where a wide road would lead it past everything, it leaves it for the houses over the last 400 m. A bridge in its way breaks where it walks or falls through it; what is under the bridge is its ground. The map shows it before play. Any building or open place in the lower 48 states works.
-- **Rules, each shown once in a few words when it first matters.** Its armour opens where it glows. It opens its chest as it draws breath, and a hit there stops the fire. A hit on the glowing knee makes it stagger. Its back opens as it turns on a building. Beaten, it sways: the ground shows where it would fall, green for clear ground, amber or red for houses, and the next hit brings it down there.
+- **The way it comes.** The game chooses it: about 700 to 1,000 m long, out of the water wherever there is a stretch to come out of, else from the far end of a wide street, else over open land. It keeps to wide streets where they lead there and goes through houses where they do not. Where a wide road would lead it past everything, it leaves it for the houses over the last 400 m. A bridge in its way breaks where it walks or falls through it; what is under the bridge is its ground. The map shows it before play. Any building or open place in the lower 48 states works.
+- **Before the first throw** something large comes down: a bridge or the biggest building about it, in its breath.
+- **Three parts, each with a bar of its own.** In the first it shows its ways in: its chest as it draws breath (a hit there stops the fire), its knee as it lunges, its back as it turns on a building. In the second it also tears pieces out of the town and throws them, to be struck in the air. In the last it charges with its throat open. Only a way in that can be seen from the player's stand is offered. Each is shown in a few words.
+- **Where it falls.** Beaten, it sways. An arrow runs along the way it would go, over houses and through them, a sign stands where it would land (a tick, or a house struck out) and the houses under it are outlined in red. The next hit brings it down there.
+- **Stands.** The helicopter keeps low, 80 to 120 m before it, so that its head is over the roofs; where a wall still comes between, the helicopter looks for a better place. For the fall it comes closer still.
 - **Throws.** The usual shot message. Speed changes how soon a shell arrives and adds at most half again to what it does; a gentle throw counts. Points do not depend on how many objects the player has: a throw every ten seconds and a pile thrown at once are worth about the same per minute. A miss flies on into the town. Outside the launcher, aim with the mouse, hold and release (or hold **Space**). **Esc** pauses or resumes.
-- **The end.** Won or lost, the card gives the share of the town that still stands, buildings lost, the hardest hit and a grade. **Watch the fall** shows it again from the ground. **Try again** gives the town back as it was, where it stands, in under a second.
+- **The end.** Won or lost, the card gives the share of the town that still stands, buildings lost, the hardest hit and a grade. The grade is made of what the player has in hand: 68 parts of 100 for throws on target, 14 for the ways in that were taken, 10 for the ground it fell on and 8 for the town that stands. Whoever hits with every throw has a B at least. **Watch the fall** shows it again from the ground. **Try again** gives the town back as it was, where it stands, in under a second.
 - **Light.** Without `?hour=` the game picks the hour whose sun is on the giant's face for the way it comes. `?hour=19.2` gives dusk.
 
 `node tools/look/monster.mjs --at LAT,LON --player usual|slow|weak|wild|expert|pile|none` plays a whole round in a browser with simulated tracker messages and checks the messages, the retry and the pause. The rules are in `src/sim/monster/round.js` and `throw.js`, which know nothing of the world and have their own tests.
@@ -143,13 +146,13 @@ Check it with `node tools/look/destruction.mjs --at lat,lon [--size metres] [--f
 
 `src/sim/monster/creature` is the giant of *Save the City*, 58 m tall. `index` is all a game needs: `createCreature`, then `place`, `update` each frame, `act`, `hit`, `setWeak`.
 `gait` (where the feet go), `acts` (its poses), `rig` (bones, reach, springs) and `motion` (all of it together) know no scene and are tested in `creature.test.js`;
-`material` is the one look with its embers and wounds, `grain` the finest layer laid over it, `rocks` what breaks off.
+`material` is the one look with its embers, its wounds (which stay lit until `reset`) and `fill`, a light of its own for streets in shade, `grain` the finest layer laid over it, `rocks` what breaks off.
 The pictures: colour with heat in its alpha (the molten part is cut out of it where it passes one half), the lie of the surface as x and y in
 separate channels (together they come out of the encoder as blocks), shade with roughness in its alpha.
 
 Its model is written, not drawn: `tools/creature` sculpts, paints and packs `public/assets/game/creature.glb` from scratch. In `tools/creature`,
 `sh run.sh build.py OUT 4096 .145 95000` (a quarter of an hour, python 3.11 with bpy), then from the root `node tools/creature/pack.mjs OUT`. Look at it with
-`npx vite` at `/tools/creature/viewer.html` (drag, wheel, keys 1-0, w walks) or in a street at `/tools/creature/street.html?at=lat,lon&heading=degrees&hour=12`;
+`npx vite` at `/tools/creature/viewer.html` (drag, wheel, keys 1-0, r and k the two blows, w walks) or in a street at `/tools/creature/street.html?at=lat,lon&heading=degrees&hour=12`;
 `shoot.mjs` and `street.mjs` take pictures, `film.mjs` films, `slide.mjs` measures the feet and `time.mjs` the card.
 
 ## Files

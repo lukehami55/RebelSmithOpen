@@ -1,6 +1,7 @@
 // Pictures of the creature in the viewer: node tools/creature/shoot.mjs <out dir> <what,what> [--hour 15] [--size 900]
-//   what: views, close, near, walk, walkfront, turn, roar, swipe, stomp, tail, breath, shield, stagger, topple, topple:<degrees>, rise,
+//   what: views, close, near, walk, walkfront, turn, roar, swipe, stomp, tail, breath, shield, stagger, recoil, buckle, topple, topple:<degrees>, rise,
 //   weak (each place whole, open, broken), far (the same from 250 m), hurt (how it walks and looks at .3, .6, .9), scorch
+import {existsSync} from 'node:fs';
 import {mkdir,writeFile,rm} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'vite';
@@ -18,10 +19,10 @@ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--ena
 const page=await browser.newPage({viewport:{width:W,height:H}});
 page.on('console',m=>{if (['error','warning'].includes(m.type()) && !/X4122|X3595|GPU stall/.test(m.text())) console.log(m.type(),m.text().slice(0,600));});
 page.on('pageerror',e=>console.log('pageerror',String(e.stack).slice(0,900)));
-const open=async(extra='')=>{await page.goto(`${url}tools/creature/viewer.html?still&hour=${hour}${extra}`);await page.waitForFunction(()=>window.viewer?.ready,null,{timeout:120000});};
+const open=async(extra='')=>{await page.goto(`${url}tools/creature/viewer.html?still&hour=${hour}${extra}`,{timeout:120000});await page.waitForFunction(()=>window.viewer?.ready,null,{timeout:120000});};
 const frames=[];
 async function shot(name) {const path=`${out}/_${name}.png`;await page.screenshot({path});frames.push(path);return path;}
-const py=(...a)=>execFileSync(ENV+'/v/Scripts/python.exe',[resolve('tools/creature/sheet.py'),...a.map(String)],{stdio:'inherit'});
+const py=(...a)=>execFileSync(existsSync(ENV+'/v/Scripts/python.exe')?ENV+'/v/Scripts/python.exe':'python',[resolve('tools/creature/sheet.py'),...a.map(String)],{stdio:'inherit'});
 async function sheet(name,columns) {py(`${out}/${name}.jpg`,columns,...frames);for (const f of frames.splice(0)) await rm(f);}
 const look=(eye,to,fov,part)=>page.evaluate(([e,t,f,part])=>{const p=part && viewer.bone(part),c=p ?? viewer.creature.at;viewer.look([e[0]+c.x,e[1]+c.y,e[2]+c.z],[t[0]+c.x,t[1]+c.y,t[2]+c.z],f);viewer.draw();},[eye,to,fov,part]);
 const run=(s,v=0,w=0)=>page.evaluate(([s,v,w])=>viewer.run(s,v,w),[s,v,w]);
@@ -31,7 +32,7 @@ const CLOSE={head:[[22,0,26],[0,-.5,1.5],30,'head'],headside:[[38,1,2],[0,-.5,1]
 const NEAR={chest25:[[15,27,40],[2,37,9],45],shoulder25:[[37,45,22],[11,40,4],45],face25:[[25,-1,27],[0,-1,8],45,'head'],lava25:[[-10,25,38],[0,36,9],26]};
 const WEAK={chest:[[10,34,52],[0,38,8],26],throat:[[6,30,50],[0,43,12],26],kneeL:[[20,12,40],[9.5,12,5],26],back:[[10,44,-52],[0,38,-8],26]};
 const FAR={chest:[60,30,240],throat:[-40,12,245],kneeL:[90,20,230],back:[-70,40,-238]};
-const ACT={roar:[4.8],swipe:[3.6,{side:'L'}],swipeR:[3.6,{side:'R'},'swipe'],stomp:[3.6,{side:'L'}],tail:[4.2,{side:'L'}],breath:[5.6,{seconds:2.4}],inhale:[9.6,{inhale:6,seconds:1.8},'breath'],reel:[9],shield:[3.4,{seconds:1.4}],stagger:[3,{side:'L',strength:1}]};
+const ACT={recoil:[2.2,{side:'L'}],buckle:[5.2,{side:'L'}],roar:[4.8],swipe:[3.6,{side:'L'}],swipeR:[3.6,{side:'R'},'swipe'],stomp:[3.6,{side:'L'}],tail:[4.2,{side:'L'}],breath:[5.6,{seconds:2.4}],inhale:[9.6,{inhale:6,seconds:1.8},'breath'],reel:[9],shield:[3.4,{seconds:1.4}],stagger:[3,{side:'L',strength:1}]};
 const EVERY={inhale:.35,reel:.3};
 async function film(name,seconds,every,cams,before) {
   // each camera one sheet; frames `every` seconds apart

@@ -51,7 +51,7 @@ if (!q.has('still')) {
   onpointerdown=e=>{drag=[e.clientX,e.clientY];};onpointerup=()=>{drag=null;};onpointermove=e=>{if (drag) {a-=(e.clientX-drag[0])*.006;b+=(e.clientY-drag[1])*.004;drag=[e.clientX,e.clientY];}};
   onwheel=e=>{d*=Math.exp(e.deltaY*.001);};
   const acts=[['roar'],['swipe',{side:'L'}],['swipe',{side:'R'}],['stomp',{side:'L'}],['tail',{side:'L'}],['breath',{seconds:3}],['shield',{seconds:3}],['stagger',{side:'R',strength:1}],['topple',{yaw:2}],['rise']];
-  onkeydown=e=>{const k='1234567890'.indexOf(e.key);if (k>=0) creature.act(...acts[k]);if (e.key==='w') go=go?0:6.5;if (e.key==='o') creature.setWeak('chest','open');if (e.key==='b') creature.setWeak('chest','broken');if (e.key==='h') creature.hit({part:'chest',...creature.weak()[0],dx:0,dy:0,dz:-1,strength:1});};
+  onkeydown=e=>{const k='1234567890'.indexOf(e.key);if (k>=0) creature.act(...acts[k]);if (e.key==='r') creature.act('recoil',{side:'L'});if (e.key==='k') creature.act('buckle',{side:'L'});if (e.key==='w') go=go?0:6.5;if (e.key==='o') creature.setWeak('chest','open');if (e.key==='b') creature.setWeak('chest','broken');if (e.key==='h') creature.hit({part:'chest',...creature.weak()[0],dx:0,dy:0,dz:-1,strength:1});};
   requestAnimationFrame(function frame(now) {
     const dt=Math.min(.05,(now-last)/1000);last=now;
     want.z+=go*dt;creature.update(dt,want);time+=dt;

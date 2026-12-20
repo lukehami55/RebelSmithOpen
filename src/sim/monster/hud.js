@@ -52,8 +52,8 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       if (call.textContent!==text) {call.className=`city-call ${tone}`;call.textContent=text;if (!reduced() && text) {call.style.animation='none';void call.offsetWidth;call.style.animation='';}}
       until=seconds?performance.now()+seconds*1000:Infinity;
     },
-    /** That line is no longer true. */
-    hush(text) {if (call.textContent===text) this.say('');},
+    /** These lines are no longer true. */
+    hush(...texts) {if (texts.includes(call.textContent)) this.say('');},
     show({hp,metres,name},now) {
       if (now>until) {until=Infinity;set(call,'');}
       // One bar for each of its three parts, so that every hit is seen to count; the pips are the parts it has left.

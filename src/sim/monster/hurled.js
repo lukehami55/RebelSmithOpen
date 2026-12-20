@@ -6,6 +6,8 @@ import {rng} from '../../core/rng.js';
 import {arc} from './throw.js';
 
 export const SIZE=4.4;
+/** Seconds after it reaches out until it has hold of something. */
+const GRASP=2.1;
 /** A corner of a building: two floors, a piece of wall with its window gone, beams sticking out, all of it broken off unevenly. */
 function shape() {
   const R=rng(411),r=(a,b)=>a+R()*(b-a),parts=[];
@@ -33,20 +35,28 @@ export function createHurled({scene,effects}) {
   scene.add(mesh);
   const at={id:'rock',x:0,y:0,z:0,r:5.2,state:'armoured'},v={x:0,y:0,z:0},axis=new THREE.Vector3(.5,.3,.8).normalize(),body=[{part:'rock',ax:0,ay:0,az:0,bx:0,by:0,bz:0,r:SIZE}];
   const R=Math.random,r=(a,b)=>a+R()*(b-a);
-  let left=0,clock=0,flying=false,goal=null,hand=null,whole=1;
+  let left=0,clock=0,held=0,flying=false,goal=null,hand=null,whole=1;
   return {
     /** Where it is, as a spot to strike; none while there is nothing to see of it. */
-    get spot() {return at.state==='open'?at:null;},
+    get spot() {return at.state==='open' && mesh.visible?at:null;},
     get flying() {return flying;},
     get volumes() {if (!flying) return null;const b=body[0];b.ax=b.bx=at.x;b.ay=b.by=at.y;b.az=b.bz=at.z;return body;},
     /** It reaches for it. claw(): where its hand is. */
-    reach(claw) {hand=claw;at.state='open';Object.assign(at,claw());flying=false;mesh.visible=false;},
+    reach(claw) {hand=claw;held=0;at.state='open';Object.assign(at,claw());flying=false;mesh.visible=false;},
     /** It is off: to `to` (a function, the player moves) in `seconds`. */
     loose(to,seconds) {if (at.state!=='open') return;if (hand) Object.assign(at,hand());hand=null;goal=to;left=whole=seconds;flying=true;mesh.visible=true;mesh.position.set(at.x,at.y,at.z);},
     /** Struck, or let go of: it is no more. */
     take() {const was=flying;at.state='armoured';flying=false;mesh.visible=false;hand=goal=null;return was;},
     update(dt) {
-      if (hand && at.state==='open') {Object.assign(at,hand());return;}
+      if (hand && at.state==='open') {
+        Object.assign(at,hand());
+        // Torn loose: from then on it is seen in the claw, and can be struck there.
+        if ((held+=dt)>GRASP) {
+          if (!mesh.visible) {mesh.visible=true;v.x=v.y=v.z=0;for (let i=0;i<16;i++) effects.debris.piece('chunk',{x:at.x+r(-3,3),y:at.y+r(-3,1),z:at.z+r(-3,3),vx:r(-6,6),vy:r(-2,5),vz:r(-6,6),size:[r(.3,.9),r(.2,.4),r(.3,.7)],color:[.3,.29,.27],life:16},R);}
+          mesh.position.set(at.x,at.y,at.z);mesh.rotateOnAxis(axis,dt*.25);
+        }
+        return;
+      }
       if (!flying) return;
       left=Math.max(.02,left-dt);
       // It is thrown to where the player is, not to where they were; a true arc all the same.

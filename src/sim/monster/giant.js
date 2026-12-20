@@ -94,8 +94,13 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     fire=Math.min(1,fire+dt*5);
     if (plan?.house) { // what it burns is worked out once it burns, and comes down in the fire
       const e=plan.house,l=Math.hypot(e.x-at.x,e.z-at.z) || 1;
-      if (!plan.fired) plan.burnt=wrecking.prepare(e,{dx:(e.x-at.x)/l,dz:(e.z-at.z)/l,y:e.base+Math.min(e.height*.5,18),r:9,h:14,speed:9,by:'fire'});
-      if ((plan.fired+=dt)>1.6) {plan.burnt?.release();plan.house=null;}
+      if (e.deck) { // two spans of a bridge, one after the other
+        const was=plan.fired;
+        plan.fired+=dt;
+        for (const [t,d] of [[.9,0],[1.7,17],[2.4,-15]]) if (was<t && plan.fired>=t) wrecking.bridge(e.x+e.dx*d,e.z+e.dz*d,10,e.dx,e.dz,17);
+        if (plan.fired>2.5) plan.house=null;
+      } else if (!plan.fired) plan.burnt=wrecking.prepare(e,{dx:(e.x-at.x)/l,dz:(e.z-at.z)/l,y:e.base+Math.min(e.height*.5,18),r:9,h:14,speed:9,by:'fire'});
+      if (!e.deck && (plan.fired+=dt)>1.6) {plan.burnt?.release();plan.house=null;}
     }
     const {mouth:m}=creature,aim=plan?.target;
     let dx=m.dx,dy=m.dy,dz=m.dz;

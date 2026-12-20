@@ -151,6 +151,14 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     }
     return best;
   }
+  /** A bridge on its road between it and the player, near enough for its breath, as something to bring down. road(d): d metres on. */
+  function span(road) {
+    for (let d=76;d>=34;d-=6) {
+      const p=road(d),g=view.groundAt(p.x,p.z),under=view.groundAt(p.x,p.z,(g?.y ?? 0)-2)?.y ?? -Infinity;
+      if (g && g.y-Math.max(under,view.waterAt(p.x,p.z)?.y ?? -Infinity)>3.5 && view.colliders(p.x,p.z,7).some(c=>c.kind==='deck' && !c.id && !c.gone)) return {deck:true,x:p.x,z:p.z,dx:p.dx,dz:p.dz,base:g.y-1,height:2,r:8};
+    }
+    return null;
+  }
   /** What its arms, legs, tail and head pass through gives way there: a piece out of a tower, and at last all of a lesser house. */
   let brush=0;
   function limbs(volumes,at,dt) {
@@ -218,7 +226,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     while (ruins[0]?.left<0) ruins.shift();
   }
   return {
-    survey,prepare,advance,trample,limbs,grand,bridge,scorch,damp,footfall,shake,beside,struck,update,gone,
+    survey,prepare,advance,trample,limbs,grand,span,bridge,scorch,damp,footfall,shake,beside,struck,update,gone,
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},

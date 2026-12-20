@@ -77,7 +77,7 @@ export function createLane(scene,topAt) {
     vertexShader:'attribute vec2 rise;varying vec2 vR;void main(){vR=rise;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec2 vR;uniform float uTime;uniform float uShow;
     void main(){float beat=.62+.38*sin(uTime*5.),rim=smoothstep(1.6,.0,vR.y-vR.x)+.55*smoothstep(1.,.0,vR.x),band=step(.5,fract((vR.x+uTime*3.)/5.));
-      gl_FragColor=vec4(vec3(1.,.11,.05)*(rim*1.5+.16+.12*band)*beat*uShow,1.);
+      gl_FragColor=vec4(vec3(1.,.11,.05)*(rim*1.35+.05+.06*band)*beat*uShow,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`}));

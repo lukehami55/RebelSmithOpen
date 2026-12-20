@@ -198,7 +198,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     laying=lane.lay(giant.at,lanes);
     // It is close now, and from low down: it could reach the player.
     const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
-    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95],
+    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,
       free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
   }
   /** Something stands between: a low place from which it shows now and for the next stretch of its road. */
@@ -206,7 +206,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const points=[];
     for (const [d,w] of [[0,1],[22,.8],[44,.6]]) {const p=giant.along(giant.s+d),y=ground(p.x,p.z)?.y ?? giant.at.y;points.push([p.x,y+50,p.z,w],[p.x,y+36,p.z,w],[p.x,y+17,p.z,w*.6]);}
     const m=giant.along(giant.s+30);
-    return scout(m.x,m.z,Math.atan2(m.dx,m.dz),points,[90,106,124,74],[12,19,27,36,48],{turns:[.14,-.14,.36,-.36,.62,-.62,.95,-.95,1.3,-1.3],free:()=>true});
+    return scout(m.x,m.z,Math.atan2(m.dx,m.dz),points,[90,106,124,74],[12,19,27,36,48],{turns:[.14,-.14,.36,-.36,.62,-.62,.95,-.95,1.3,-1.3],free:()=>true,stay:.1});
   }
   /** Can the way in that goes with an act be seen from where the player is, or will be in a moment? For a lunge: which knee. */
   function fit(name) {
@@ -238,7 +238,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     linger(.5,1.6);
     // Seen from where it was struck, unless something stands between.
     const p=camera.position;
-    if (shows(p.x,p.y,p.z,body(giant.at,l.yaw))<.62) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
+    if (whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw)))<.62) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -303,7 +303,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   function burst(x,z) {const y=view.groundAt(x,z)?.y ?? 0;effects.explosion(x,y+1,z,12,{kind:'fuel'});destruct.ignite(x,y+1,z,{heat:2.6,reach:9,force:true});sound.event('explosion',{x,y,z});}
 
   // --- where it is filmed from, when not from the stand ------------------------------------
-  /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
+  /** A search goes on for a few milliseconds of a frame, or to its end. */
+  const some=(search,ms=2.5)=>{let r;for (const end=performance.now()+ms;!(r=search.next()).done && performance.now()<end;);return r;},whole=search=>{let r;do r=search.next(); while (!r.done);return r.value;};
   /** Is the way open over L metres? A house it is falling on does not count: that will be gone. */
   function open(x,y,z,dx,dy,dz,L) {
     for (let t=0,n=0;n<4;n++) {
@@ -317,38 +318,41 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     }
     return false;
   }
-  function shows(x,y,z,points) {
+  /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
+  function* shows(x,y,z,points) {
     let seen=0,all=0;
     for (const [tx,ty,tz,w] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
       let k=open(x,y,z,dx/L,dy/L,dz/L,L-11)?1:0;
       for (const t of [6,14,26]) if (k && arena.env.leaves(x+dx/L*t,y+dy/L*t,z+dz/L*t)) k=.3;
       seen+=w*k;all+=w;
+      yield;
     }
     return seen/all;
   }
-  /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw. A few trials at a time. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null}={}) {
-    let best=null,n=0;
+  /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
+   *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it. */
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0}={}) {
+    let best=null;
+    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points))+stay};}
     for (const back of backs) for (const turn of turns) for (const high of highs) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
-      if (!g || free && !free(x,z)) continue;
+      if (!g) continue;
       const y=g.y+high;
       if ((arena.topAt(x,z)?.y ?? g.y)>y-3 || arena.env.leaves(x,y,z)) continue;
-      const score=shows(x,y,z,points)-high*.0026-Math.max(0,high-30)*.011-Math.abs(turn)*(free?.1:0)-Math.abs(back-backs[0])*.0013;
+      const score=(yield* shows(x,y,z,points))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
       if (!best || score>best.score) best={x,y,z,score};
-      if (++n%8===0) yield;
     }
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+48,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
   /** Where it stands, goes over and comes to lie. */
   const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.1],[x+s*52,y+8,z+c*52,1.1]];};
-  const FILM=[[88,106,74],[7,12,19,28,42,60]];
+  const FILM=[[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2]}];
   /** The search goes on while the scene does, and the picture cuts to what it finds. */
   let search=null;
   function filming() {
     if (!search) return;
-    const r=search.next();
+    const r=some(search);
     if (!r.done) return;
     search=null;hooks.cut();stand.post(r.value);
   }
@@ -373,8 +377,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       if (!low && once(cutIn+4.1)) {giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
       stand.frame(dt,giant.at,{seek:false});
     }
-    // Where nothing stands within its arms, its breath takes the largest thing about before the player has thrown: the town breaks from the start.
-    if (once(cutOut+.35) && !wrecking.felled && giant.opener[0]!=='swipe') {const big=wrecking.grand(giant.at,eye(),{wide:1.25});if (big) {burns=true;giant.act({name:'breath',seconds:1.75,big});sound.say('inhale',{at:creature.mouth,gain:1});}}
+    // Its breath takes a bridge or the largest thing about before the player has thrown: the town breaks from the start.
+    if (once(cutOut+.35)) {const big=wrecking.span(d=>giant.along(giant.s+d)) ?? wrecking.grand(giant.at,eye(),{wide:1.25});if (big) {burns=true;giant.act({name:'breath',seconds:1.75,big});sound.say('inhale',{at:creature.mouth,gain:1});}}
     return opening>cutOut+(burns?6.1:1.1);
   }
 
@@ -396,7 +400,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     } else if (state==='play') {
       round.update(dt,round.act?1:wrecking.advance(giant.s,Math.max(4,round.speed),giant.at));
       for (let i=late.length-1;i>=0;i--) if ((late[i].t-=dt)<=0) late.splice(i,1)[0].f();
-      if (closing) {const r=closing.next();if (r.done) {closing=null;if (round.state==='reel') stand.go(r.value,3.4);else if (r.value.score>.5) stand.shift(r.value);}}
+      if (closing) {const r=some(closing);if (r.done) {closing=null;if (round.state==='reel') stand.go(r.value,3.4);else if (r.value.score>.5) stand.shift(r.value);}}
       else if (stand.hidden>1 && round.state==='walk') closing=better();
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
@@ -408,7 +412,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     } else if (state==='ruin') ruin(dt);
     giant.update(dt);hurled.update(dt);lighten(dt);
     shells.update(dt,state==='play'?all():[]);
-    if (state==='play') {stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.5,fill:.64}:{urge:shoved,fill:FILLS[round.temper]});shoved=false;}
+    if (state==='play') {stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.57,fill:.7}:{urge:shoved,fill:FILLS[round.temper]});shoved=false;}
     else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.3*k,fill:.62+.2*k,seek:false});}
     else if (state==='ruin') stand.frame(dt,{x:(giant.at.x+pin.x)/2,y:giant.at.y,z:(giant.at.z+pin.z)/2},{height:.42,fill:.44,seek:false});
     const open=state==='play' && round.act?.stage!=='fire' && round.act?(hurled.spot?{nx:0,ny:0,nz:0,...hurled.spot,r:3}:creature.weak().find(w=>w.state==='open')):null;
@@ -462,7 +466,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     film={t:-1.2,from:filmFrom(at,l),started:false,lane:l};
     A.set(film.from.x,film.from.y,film.from.z);
   }
-  function filmFrom(at,l) {const g=scout(at.x+Math.sin(l.yaw)*24,at.z+Math.cos(l.yaw)*24,l.yaw,body(at,l.yaw),...FILM);let r;do r=g.next(); while (!r.done);return r.value;}
+  function filmFrom(at,l) {const g=scout(at.x+Math.sin(l.yaw)*24,at.z+Math.cos(l.yaw)*24,l.yaw,body(at,l.yaw),...FILM);return whole(g);}
   /** Under the cover: until what will fall is ready. */
   function readyReplay() {next(film.lane);destruct.update(0);destruct.work(12);wrecking.update();return under.every(e=>e.fall?.ready || wrecking.gone(e));}
   function replay(real) {
