@@ -63,3 +63,16 @@ test('past a town on a boulevard is not enough: it comes through the houses',()=
   assert.ok(inTheWay(path,buildings)>=8,`${inTheWay(path,buildings)}`);
   assert.ok(inTheWay(path,buildings)<50);
 });
+
+test('up a harbour to the very place is not enough either: it wades ashore and comes through the town',()=>{
+  const harbour=[[-150,20],[150,20],[150,840],[-150,840]],buildings=town(7,[]).filter(b=>!b.outer.some(([x,z])=>Math.abs(x)<165 && z>5)),{path,from}=planApproach({water:[{outer:harbour}],buildings});
+  assert.equal(from,'water');
+  assert.ok(inTheWay(path,buildings)>=8,`${inTheWay(path,buildings)}`);
+});
+
+test('where all the ways out of the water are empty it comes by land',()=>{
+  // Basin before it, town a good way behind it.
+  const basin=[[-840,30],[840,30],[840,840],[-840,840]],buildings=town(7,[]).filter(b=>b.outer.every(([,z])=>z<-300)),{path,from}=planApproach({water:[{outer:basin}],buildings});
+  assert.notEqual(from,'water');
+  assert.ok(inTheWay(path,buildings)>=4,`${inTheWay(path,buildings)}`);
+});

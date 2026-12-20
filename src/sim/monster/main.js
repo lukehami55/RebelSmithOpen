@@ -178,11 +178,13 @@ function loading(now,dt) {
     note='Finding your stand';fraction=.95;
     if (survey.done) {
       if (!rehearsal) {fight.begin();fight.look();rehearsal=fight.rehearse();}
-      if (++frames>8) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
+      // Then once from every stand, behind the same screen: what is first seen on the ride there is already on the card.
+      if (++frames>8+fight.stands) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
     }
   }
   arriving.progress({fraction:start?1:Math.min(.97,fraction),note});
   arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(start)});
+  if (rehearsal && frames>8) fight.glance(frames-9);
   if (rehearsal) {fight.destruct.update(dt);fight.effects.update(dt,stage.camera);stage.world.castersDirty=true;} // their shadows' programs too
   if (!rehearsal && !start) return;
   stage.draw(dt);

@@ -162,13 +162,15 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
   function smoke(q) {ruins.push({...q,key:count++,clock:0,burn:q.burn ?? (Math.random()<.4?24:0)});if (ruins.length>SMOKING) ruins.shift();}
   /** Where its breath has been: it burns a good while. */
   function scorch(x,y,z) {if (!ruins.some(q=>q.burn>0 && Math.hypot(q.x-x,q.z-z)<9)) smoke({x,y,z,r:4,size:3.4,left:34,burn:28});}
+  /** The fires about a place die down: nothing hides what is to be read there. */
+  function damp(x,z,r) {for (const q of ruins) if (Math.hypot(q.x-x,q.z-z)<r) q.burn=Math.min(q.burn,2.5);}
   /** What it has brought down goes on smoking behind it: its road can be read off the sky. */
   function smoulder(dt) {
     let burning=0;
     for (let i=ruins.length-1;i>=0;i--) {
       const q=ruins[i];
       q.left-=dt;q.clock-=dt;q.burn-=dt;
-      if (q.burn>0 && dt && burning++<BURNING) effects.blaze('ruin '+q.key,{x:q.x,y:q.y,z:q.z,length:q.size*3.4,width:q.size*2.4,height:q.size*.5,k:Math.min(1,q.burn/8),tall:1.7},dt);
+      if (q.burn>0 && dt && burning++<BURNING) effects.blaze('ruin '+q.key,{x:q.x,y:q.y,z:q.z,length:q.size*3.4,width:q.size*2.4,height:q.size*.5,k:Math.min(1,q.burn/8),tall:1.3},dt);
       if (q.left<0 || q.clock>0 || effects.particles.load>.5) continue; // what falls now comes before what fell
       q.clock=.22/Math.max(.35,quality);
       const R=Math.random,a=R()*6.283,d=Math.sqrt(R())*q.r,k=Math.min(1,q.left/14),v=.2+.1*R();
@@ -177,7 +179,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     while (ruins[0]?.left<0) ruins.shift();
   }
   return {
-    survey,prepare,advance,trample,bridge,scorch,footfall,shake,beside,struck,update,gone,
+    survey,prepare,advance,trample,bridge,scorch,damp,footfall,shake,beside,struck,update,gone,
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},get falling() {return destruct.wreck.moving;},get waiting() {return coming.size;},

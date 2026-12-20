@@ -7,8 +7,8 @@ export const CELL=8;
 const HALF=840,REACH=760,STOP=46,N=Math.ceil(HALF*2/CELL);
 /** What a metre costs: the widest street 1, open land a little more, houses much more, a tower next to never. */
 const OPEN=1.9,WATER=1.75,LOW=3.4,MID=6.5,TALL=15,SUPER=70;
-/** A way that goes over fewer buildings than ENOUGH is looked for again drawn ever more to houses and less to streets: BOLDER, 0…1. LEAST: a shed is none. NEARER: only this close to the place; it comes in by the street. */
-const ENOUGH=8,BOLDER=[.45,.7,.85,1],LEAST=3.2,NEARER=430;
+/** A way that goes over fewer buildings than ENOUGH is looked for again drawn ever more to houses and less to streets: BOLDER, 0…1. LEAST: a shed is none. NEARER: only this close to the place; it comes in by the street. ASHORE: and by then it is out of the water. LONGEST: no bolder way is a longer walk. */
+const ENOUGH=8,BOLDER=[.45,.7,.85,1],LEAST=3.2,NEARER=430,ASHORE=560,LONGEST=960,FEW=4;
 /** Lower than this is stepped through. */
 const LOWEST=13;
 const ofHeight=h=>h>70?SUPER:h>30?TALL:MID;
@@ -33,12 +33,12 @@ function fill(outer,holes,visit) {
 
 /**
  * The ground about the pin as it would be to walk: {cost, wet}. roads {points,width}, water {outer,holes}, buildings {outer,height}.
- * bold 0…1: how little it cares for streets and how much it likes a low house.
+ * bold 0…1: how little it cares for streets and for wading on, and how much it likes a low house.
  */
 export function terrain({roads=[],water=[],buildings=[]},bold=0) {
-  const houses=LOW+(.6-LOW)*bold,near=c=>Math.hypot(centre(c%N),centre((c-c%N)/N))<NEARER;
+  const houses=LOW+(.6-LOW)*bold,out=c=>Math.hypot(centre(c%N),centre((c-c%N)/N)),near=c=>out(c)<NEARER;
   const cost=new Float32Array(N*N).fill(OPEN),wet=new Uint8Array(N*N),built=new Float32Array(N*N);
-  for (const w of water) fill(w.outer,w.holes,c=>{cost[c]=WATER;wet[c]=1;});
+  for (const w of water) fill(w.outer,w.holes,c=>{cost[c]=WATER+(out(c)<ASHORE?bold*7:0);wet[c]=1;});
   for (const b of buildings) {
     const k=b.height>LOWEST?ofHeight(b.height):LOW;
     // A thing this wide brushes what stands beside it: a tall one's cost spreads a cell about it.
@@ -94,10 +94,11 @@ function flood(cost) {
 export function planApproach(features) {
   let plan=planWith(features,0),over=inTheWay(plan.path,features.buildings);
   // A boulevard past a town is a walk and no more: where that is all it would be, it leaves the street for the houses.
-  for (const bold of BOLDER) {
-    if (over>=ENOUGH) break;
-    const next=planWith(features,bold),count=inTheWay(next.path,features.buildings);
-    if (count>over) {plan=next;over=count;}
+  // And where wading in meets nothing at all it comes by land.
+  for (const [sea,least] of [[1,ENOUGH],[0,FEW]]) for (const bold of BOLDER) {
+    if (over>=least) break;
+    const next=planWith(features,bold,sea),count=inTheWay(next.path,features.buildings);
+    if (count>over && next.length<LONGEST) {plan=next;over=count;}
   }
   return plan;
 }
@@ -111,7 +112,8 @@ export function inTheWay(path,buildings=[]) {
   return count;
 }
 
-function planWith(features,bold) {
+/** tide 0…1: how much it would like to rise out of the water. */
+function planWith(features,bold,tide=1) {
   const {cost,wet}=terrain(features,bold),{far,from}=flood(cost);
   let best=null;
   for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
@@ -120,7 +122,7 @@ function planWith(features,bold) {
     // How much of the last stretch out there is water: it wades ashore.
     let sea=0;
     for (let r=radius;r>radius-200;r-=20) if (wet[at(Math.cos(a)*r)*N+at(Math.sin(a)*r)]) sea+=.1;
-    const score=far[c]/radius-Math.min(.9,sea)*1.5-radius/REACH*.35;
+    const score=far[c]/radius-Math.min(.9,sea)*1.5*tide-radius/REACH*.35;
     if (!best || score<best.score) best={score,c,sea};
   }
   const cells=[];

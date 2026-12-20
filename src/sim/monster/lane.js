@@ -1,6 +1,6 @@
 // Where it would fall: its shadow laid down beforehand over whatever lies there, street, park or roofs. Green where nothing stands
 // under it, red where much does, so that the way to choose is seen and not read. Its rim stands up as a low wall of light, so that it
-// also shows from a stand that cannot look down on it.
+// also shows from a stand that cannot look down on it, and what stands before it only dims it.
 import * as THREE from 'three';
 
 const N=34,M=13,WALL=11; // cells along it and across it; how high its rim of light stands, metres
@@ -14,7 +14,7 @@ export function createLane(scene,topAt) {
   for (let j=0;j<N;j++) for (let i=0;i<M;i++) {const a=j*(M+1)+i;index.push(a,a+M+1,a+1,a+1,a+M+1,a+M+2);}
   geometry.setAttribute('position',new THREE.BufferAttribute(position,3));geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.setIndex(index);
   const uniforms={uTime:{value:0},uTone:{value:new THREE.Color()},uShow:{value:0}};
-  const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8,
+  const material=new THREE.ShaderMaterial({uniforms,defines:{DIM:'1.'},transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8,
     vertexShader:'varying vec2 vQ;varying vec3 vP;void main(){vQ=uv;vP=position;vec4 p=modelViewMatrix*vec4(position,1.);p.xyz*=max(.9,1.-1.6/max(length(p.xyz),1.));gl_Position=projectionMatrix*p;}',
     // A giant lying on its face: legs, hips, shoulders with the arms thrown out, head.
     fragmentShader:`varying vec2 vQ;varying vec3 vP;uniform float uTime;uniform vec3 uTone;uniform float uShow;
@@ -27,7 +27,7 @@ export function createLane(scene,topAt) {
       float body=1.-smoothstep(-.8,.5,d),edge=1.-smoothstep(.25,1.15,abs(d)),glow=exp(-max(d,0.)*.55);
       float run=fract(vQ.y*5.-uTime*.8),chevron=smoothstep(.0,.18,run)*(1.-smoothstep(.5,.72,run));
       float a=body*(.42+.2*chevron)+edge*.95+glow*.16;
-      gl_FragColor=vec4(mix(uTone*.5,uTone*1.5,clamp(edge+chevron*body*.5,0.,1.)),a*uShow);
+      gl_FragColor=vec4(mix(uTone*.5,uTone*1.5,clamp(edge+chevron*body*.5,0.,1.)),a*uShow*DIM);
       if(gl_FragColor.a<.01)discard;
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -37,15 +37,22 @@ export function createLane(scene,topAt) {
   const wallAt=new Float32Array((EDGE.length+1)*6),rise=new Float32Array((EDGE.length+1)*2),quads=[],fence=new THREE.BufferGeometry();
   for (let i=0;i<=EDGE.length;i++) {rise[i*2+1]=1;if (i<EDGE.length) quads.push(i*2,i*2+1,i*2+2,i*2+2,i*2+1,i*2+3);}
   fence.setAttribute('position',new THREE.BufferAttribute(wallAt,3));fence.setAttribute('rise',new THREE.BufferAttribute(rise,1));fence.setIndex(quads);
-  const wall=new THREE.Mesh(fence,new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
+  const wall=new THREE.Mesh(fence,new THREE.ShaderMaterial({uniforms,defines:{DIM:'1.'},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
     vertexShader:'attribute float rise;varying float vR;void main(){vR=rise;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying float vR;uniform float uTime;uniform vec3 uTone;uniform float uShow;
-    void main(){float k=1.-vR,a=k*k*(.5+.12*sin(uTime*3.4))+smoothstep(.9,1.,k)*.6;gl_FragColor=vec4(uTone*a*uShow,1.);
+    void main(){float k=1.-vR,a=k*k*(.5+.12*sin(uTime*3.4))+smoothstep(.9,1.,k)*.6;gl_FragColor=vec4(uTone*a*uShow*DIM,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`}));
   Object.assign(wall,{frustumCulled:false,renderOrder:6});
   mesh.add(wall);
+  // Seen faintly through a house or the giant itself.
+  for (const [o,dim] of [[mesh,'.3'],[wall,'.34']]) {
+    const behind=o.material.clone(),twin=new THREE.Mesh(o.geometry,behind);
+    Object.assign(behind,{uniforms,defines:{DIM:dim},depthFunc:THREE.GreaterDepth,polygonOffset:false});
+    Object.assign(twin,{frustumCulled:false,renderOrder:4});
+    mesh.add(twin);
+  }
   scene.add(mesh);
   let lanes=[],shown=-1,want=0;
   function* drape({x,z},lane) {

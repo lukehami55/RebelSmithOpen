@@ -13,18 +13,18 @@ function shape() {
 
 /** hooks: land(shell,{x,y,z,part}) when one arrives. */
 export function createShells({scene,camera,effects,hooks}) {
-  const geometry=shape(),metal=new THREE.MeshStandardMaterial({color:0x2d3238,roughness:.34,metalness:.85,emissive:0x2a0c02}),flame=new THREE.MeshBasicMaterial({color:new THREE.Color(5,2.6,.9),toneMapped:true});
-  const ember=new THREE.SphereGeometry(.42,14,10),pool=Array.from({length:MOST},()=>{const g=new THREE.Group(),body=new THREE.Mesh(geometry,metal),tail=new THREE.Mesh(ember,flame);body.castShadow=true;tail.position.z=-1.75;tail.scale.set(1,1,1.6);g.add(body,tail);g.visible=false;scene.add(g);return {g,tail};});
+  const geometry=shape(),metal=new THREE.MeshStandardMaterial({color:0x2d3238,roughness:.34,metalness:.85,emissive:0x2a0c02}),flame=new THREE.MeshBasicMaterial({color:new THREE.Color(1.5,.5,.1),toneMapped:true});
+  const ember=new THREE.SphereGeometry(.42,14,10),pool=Array.from({length:MOST},()=>{const g=new THREE.Group(),body=new THREE.Mesh(geometry,metal),tail=new THREE.Mesh(ember,flame);body.castShadow=true;tail.position.z=-1.75;tail.scale.set(1,1,.5);g.add(body,tail);g.visible=false;scene.add(g);return {g,tail};});
   const live=[],right=new THREE.Vector3(),up=new THREE.Vector3(),ahead=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1),d=new THREE.Vector3();
   const R=Math.random;
 
   /** target: throw.js targetOf; follow(target) -> {x,y,z} where that part of the monster is now. */
-  function fire({speed,power,target,follow,side=0}) {
+  function fire({last=false,speed,power,target,follow,side=0}) {
     const e=camera.matrixWorld.elements,slot=pool.find(s=>!live.some(o=>o.slot===s)) ?? live.shift()?.slot;
     right.set(e[0],e[1],e[2]);up.set(e[4],e[5],e[6]);ahead.set(-e[8],-e[9],-e[10]);
     const a=camera.position.clone().addScaledVector(right,side*2.6).addScaledVector(up,-3.4).addScaledVector(ahead,5.5);
     const l=Math.hypot(target.x-a.x,target.y-a.y,target.z-a.z),T=flightOf(speed,l);
-    const shell={slot,x:a.x,y:a.y,z:a.z,vx:0,vy:0,vz:0,t:0,T,power,speed,target,follow,local:target.part!==null?follow:null,spin:0,clock:0};
+    const shell={slot,last,x:a.x,y:a.y,z:a.z,vx:0,vy:0,vz:0,t:0,T,power,speed,target,follow,local:target.part!==null?follow:null,spin:0,clock:0};
     slot.g.visible=true;
     live.push(shell);
     // The blow of it leaving: a flash and its smoke, low in the picture and gone before they hide anything.
@@ -41,7 +41,8 @@ export function createShells({scene,camera,effects,hooks}) {
       s.clock-=gap;
       const b=2+R()*dt*v;
       effects.smoke({x:s.x-ux*b,y:s.y-uy*b,z:s.z-uz*b,vx:-ux*3+(R()-.5)*1.6,vy:-uy*3+(R()-.5)*1.6+.4,vz:-uz*3+(R()-.5)*1.6,size:.45,sizeEnd:1.5+R()*.8,r:.72,g:.71,b:.7,r2:.82,g2:.82,b2:.83,alpha:.26,life:.7+R()*.7,drag:1.2,spin:(R()-.5)*1.4,wind:.5,heat:.35});
-      effects.particles.fire({x:s.x-ux*1.9,y:s.y-uy*1.9,z:s.z-uz*1.9,vx:s.vx*.6+(R()-.5)*3,vy:s.vy*.6+(R()-.5)*3,vz:s.vz*.6+(R()-.5)*3,size:.75,sizeEnd:.14,r:3.2,g:1.5,b:.42,life:.16+R()*.1,fadeIn:.006,core:1,stretch:.05});
+      // Its flame, once it is far enough off not to fill the eye.
+      if (s.t>.16) effects.particles.fire({x:s.x-ux*1.9,y:s.y-uy*1.9,z:s.z-uz*1.9,vx:s.vx*.6+(R()-.5)*3,vy:s.vy*.6+(R()-.5)*3,vz:s.vz*.6+(R()-.5)*3,size:.75,sizeEnd:.14,r:3.2,g:1.5,b:.42,life:.16+R()*.1,fadeIn:.006,core:1,stretch:.05});
     }
     effects.glow.flash(s.x,s.y,s.z,5,.05,[1,.6,.25],.6);
   }
@@ -68,7 +69,7 @@ export function createShells({scene,camera,effects,hooks}) {
           s.slot.g.position.set(s.x,s.y,s.z);
           s.slot.g.quaternion.setFromUnitVectors(Z,d);
           s.slot.g.rotateZ(s.spin+=dt*9);
-          s.slot.tail.scale.setScalar(.85+.3*R());
+          const k=.85+.25*R();s.slot.tail.scale.set(k,k,k*.5);
         }
         trail(s,dt);
         if (done) {live.splice(i,1);s.slot.g.visible=false;hooks.land(s,{x:s.x,y:s.y,z:s.z,part,dx:d.x,dy:d.y,dz:d.z});}

@@ -71,6 +71,13 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     creature.act('stagger',{side:arm(side),strength:weak==='back'?.8:1.15,seconds});
   }
 
+  /** Water does not burn: it boils up white. */
+  function steam(x,y,z) {
+    const R=Math.random;
+    for (let k=0;k<9;k++) effects.smoke({x:x+(R()-.5)*13,y:y+.4,z:z+(R()-.5)*13,vx:(R()-.5)*9,vy:5+R()*10,vz:(R()-.5)*9,size:3+R()*2,sizeEnd:11+R()*8,r:.8,g:.82,b:.84,alpha:.3+.15*R(),life:2.6+R()*2.4,drag:.8,lift:.9,spin:R()-.5,wind:.5,fadeIn:.06});
+    effects.glow.fire('breath',x,y+2,z,18,1);
+  }
+
   /** The breath where it goes: from the jaws to what it meets, and what it meets burns. */
   function breathe(dt) {
     if (!creature.firing) {fire=Math.max(0,fire-dt*4);return;}
@@ -95,11 +102,15 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     if (reach>30) effects.glow.flash(m.x+dx*reach*.6,m.y+dy*reach*.6,m.z+dz*reach*.6,34,.12,[1,.45,.14],1.1);
     if (h && (fireClock-=dt)<=0) {
       fireClock=.15;
-      destruct.ignite(h.x,h.y,h.z,{heat:2.6,reach:7.5,force:true});
-      effects.glow.fire('breath',h.x,h.y+2,h.z,26,1);
-      for (let k=0;k<4;k++) effects.burn(h.x+(Math.random()-.5)*13,h.y+1,h.z+(Math.random()-.5)*13,5.5,1);
-      wrecking.shake(h.x,h.z,16,1);
-      wrecking.scorch(h.x,ground(h.x,h.z)?.y ?? h.y,h.z);
+      const w=view.waterAt(h.x,h.z);
+      if (w && w.y>h.y-.4) steam(m.x+dx*(w.y-m.y)/dy,w.y,m.z+dz*(w.y-m.y)/dy);
+      else {
+        destruct.ignite(h.x,h.y,h.z,{heat:2.6,reach:7.5,force:true});
+        effects.glow.fire('breath',h.x,h.y+2,h.z,26,1);
+        for (let k=0;k<4;k++) effects.burn(h.x+(Math.random()-.5)*13,h.y+1,h.z+(Math.random()-.5)*13,5.5,1);
+        wrecking.shake(h.x,h.z,16,1);
+        wrecking.scorch(h.x,ground(h.x,h.z)?.y ?? h.y,h.z);
+      }
     }
     hooks.breath(fire,m);
   }

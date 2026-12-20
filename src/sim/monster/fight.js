@@ -21,6 +21,8 @@ import {createWrecking} from './wrecking.js';
 
 /** Seconds the dust of its fall goes on rising. */
 const CLOUD=2.6;
+/** Seconds it sways before a throw decides. */
+const SEEN=1.4;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
 
 /** hooks: round(type,e) as round.js emits, hit(out,{x,y,z}), missed(), cut() for a hard cut of the picture. */
@@ -72,7 +74,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const aim=aimOf(shot);
     ray.setFromCamera(q2.set(aim.x*2-1,aim.y*2-1),camera);
     const target=targetOf({o:ray.ray.origin,d:ray.ray.direction},creature.volumes(),creature.weak(),town3);
-    shells.fire({speed:aim.speed,power:powerOf(aim.speed),target,follow:target.part!==null?local(target):null,side:clamp((aim.x-.5)*1.4,-1,1)});
+    // Thrown before it could be seen that it sways, it is not yet the choice of where it falls.
+    const last=round.state==='reel' && round.reeling>SEEN;
+    shells.fire({last,speed:aim.speed,power:powerOf(aim.speed),target,follow:target.part!==null?local(target):null,side:clamp((aim.x-.5)*1.4,-1,1)});
     round.thrown();
     if (round.state==='reel') under=beneath(lanes[round.lane]);
     sound.say('gun');sound.say('slow',{gain:.5});
@@ -83,6 +87,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (part===null) {
       stray++;
       round.missed();
+      const w=view.waterAt(x,z);
+      if (w && w.y>y-.4) {spout(x,w.y,z);sound.event('splash',{x,y:w.y,z,speed:9});hooks.missed();return;}
       destruct.blast(x,y,z,{radius:6.5,power:150},'rocket');
       effects.explosion(x,y,z,6,{kind:'ground'});
       sound.event('explosion',{x,y,z});
@@ -93,7 +99,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     let weak=null,least=1.25;
     for (const w of creature.weak()) if (w.state!=='armoured') {const k=Math.hypot(x-w.x,y-w.y,z-w.z)/w.r;if (k<least) {least=k;weak=w.id;}}
     weak??=shell.target.weak;
-    const out=round.hit({part,weak,power:shell.power});
+    const early=round.state==='reel' && !shell.last,out=early?{kind:'shrug',great:false}:round.hit({part,weak,power:shell.power});
+    if (early) {round.hits++;round.missed();}
     hardest=Math.max(hardest,shell.speed);
     creature.hurt=1-round.hp/100;
     creature.hit({part,x,y,z,dx,dy,dz,strength:out.great?1:.35+.3*shell.power});
@@ -126,6 +133,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   function startReel() {
     giant.reel();
+    wrecking.damp(giant.at.x,giant.at.z,75);
     sound.say('pain',{at:giant.at,gain:1,rate:.7});
     lanes=lanesOf(giant.falls()).map(l=>({...l}));
     // It sways first toward the worst of them, so that waiting is a choice too.
@@ -176,6 +184,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     sound.say('fall',{at:{x,y,z},gain:1.3});
     const t=nearTree({x,z});if (t) birds.rise(t.x,t.y,t.z,24,Math.random()*6,26);
     hooks.down?.();
+  }
+  /** A shell into water: a column of it stands up, and falls back. */
+  function spout(x,y,z) {
+    const R=Math.random;
+    for (let k=0;k<46;k++) {const a=R()*6.283,q=R(),v=(1-q)*5;effects.smoke({x:x+Math.cos(a)*1.6,y:y+.3,z:z+Math.sin(a)*1.6,vx:Math.cos(a)*v,vy:8+q*27,vz:Math.sin(a)*v,size:1.4+R()*1.6,sizeEnd:4+R()*4,r:.74,g:.79,b:.82,alpha:.34,life:1.7+q*1.6,drag:.4,lift:-12,spin:R()-.5,wind:.2,fadeIn:.03});}
   }
   /** Dust driven out from under it along the ground, (ux,uz) the way. k 1…0: how hard. */
   function roll(x,y,z,ux,uz,width,k) {
@@ -387,6 +400,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     },
     /** The picture at the first stand, before anything moves. */
     look() {stand.hold(giant.at);giant.update(.001);},
+    get stands() {return stand.stands.length;},
+    /** The wide view from stand k on the road before it. */
+    glance(k) {const s=stand.stands[k],p=way.at((s.s0+s.s1)/2);stand.post(s);stand.widen(25);stand.frame(.001,{x:p.x,y:ground(p.x,p.z)?.y ?? giant.at.y,z:p.z},{seek:false});},
     /** The first view, for the arrival to come down to. */
     get first() {const s=stand.stands[0],a=giant.along(0);return {x:s.x,y:s.y,z:s.z,yaw:Math.atan2(a.x-s.x,a.z-s.z)};},
     /** The town whole again, where it stands. */
