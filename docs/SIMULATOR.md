@@ -2,7 +2,7 @@
 
 `simulator.html` is a second entry point for a room with a projector screen and a ball tracker. It opens on its own setup screen: find a place,
 drop the pins and play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game. Players never need to steer or move the camera.
-Driving (`index.html`), the four sports, Destruction and Getaway use the same generation workers, world materials and lighting.
+Driving (`index.html`), the four sports, Destruction, Getaway and Fire Brigade use the same generation workers, world materials and lighting.
 The simulator keeps pin-relative coordinates and summer conditions. Its intersection lights use the driving signal clock without starting civilian traffic.
 Both entries accept `?hour=0` for midnight and fractional hours such as `?hour=17.5`.
 
@@ -41,6 +41,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 | `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
 | `disc-golf` | Single-player disc golf | Uses the Frisbee tracker. Accepts `quality` and `click`. |
 | `chase` | Getaway, a truck-bed pursuit | `quality`. The launcher can use its beanbag setting. The game ignores `projectile`. |
+| `fire` | Fire Brigade, saving a block from a fire engine's bucket | `quality`, `at=lat,lon` to skip its setup screen. Any projectile setting works. Dusk unless `hour` is given. |
 
 Shots and tracker messages are the same in every mode.
 
@@ -51,7 +52,7 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | `tracker:connect` | A round begins, or play resumes |
 | `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 
-The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway accepts successive throws even if an earlier strip is still in flight.
+The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway and Fire Brigade accept successive throws while an earlier one is still in flight.
 
 ## Disc Golf
 
@@ -77,6 +78,26 @@ Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the
 - **Launcher.** Configure the tracker for the physical beanbag on the simulator computer. Getaway needs the same shot fields and connect/pause messages as the other games. No new projectile model or message type is required.
 
 For a full browser check with simulated tracker messages, run `node tools/look/chase.mjs` on a machine with Chrome and internet access. It uses the same test harness as Destruction.
+
+## Fire Brigade
+
+Open `simulator.html?mode=fire`, drop the pin on any street with buildings and start. The player stands in the raised bucket of a fire engine; every throw is a water bomb that bursts
+where it lands. The engine drives itself between up to three stands as the fire moves. A round is one small fire to learn on, then about three and a half minutes: spread, a wind shift
+with flare-ups, a last stand. The learning fire waits for the first throw. The score is how many of the buildings the fire reached were saved.
+
+- **Throws.** The usual shot message, with any soft projectile. Where the ball met the screen is what was aimed at; speed sets how flat and fast the water flies. The range is learned from
+  the throws so far, so a soft thrower reaches the same homes. A near miss still wets what it lands on. Up to one throw a second is read, from any number of people. Without the launcher,
+  point with the mouse, hold the button (or **Space**) and let go. **Esc** pauses.
+- **Choices.** Wet roofs do not light for a while. Embers drift downwind and glow inside a closing ring for 8.5 s before they take. A hydrant in view can be hit, and soaks what is near it. A
+  gas tank or a burning car gives the same kind of warning before it goes. Hazards and hydrants are offered only where the world has them in the picture.
+- **Pace.** `round.js` reads how often and how well water lands and lights about as much as that player can nearly hold. It never puts a fire out for them.
+- **Places.** Homes, rows, city blocks, barns and forest edges use the same rules. `block.js` finds what can burn near the pin, where fire can sit on it and where the bucket sees it. Where fewer than
+  three buildings stand near the pin it moves to the thickest group near by; without a road the engine stands on open ground.
+- **Nobody is hurt.** Everyone is out from the start, on the pavement well clear. No address or name is ever shown.
+
+`src/sim/fire`: `aim`, `blaze`, `block`, `ride`, `round` and `replay` are pure and tested in `round.test.js` and `ride.test.js`. `houses`, `flames`, `facade` and `water` draw the fire and the water,
+`engine` and `people` what stands in the street; `pointer` is the mouse, `hud`, `sound` and `main` the rest. A lost building falls by the same `game/destruction` as everywhere. Play a whole round with
+`node tools/look/fire.mjs [--bot slow|weak|wild|expert|pile] [--at lat,lon] [--hour 12]`.
 
 ## How a shot is read
 
