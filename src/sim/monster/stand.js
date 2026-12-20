@@ -7,22 +7,19 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=
 const TALL=58,SPAN=118,RIDE=5.6,CLEAR=9,LOW=26,POINTS=[[9,0,.04],[24,0,.12],[40,0,.22],[54,0,.26],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
-export function createStand({camera,arena,ground,calm=false}) {
+export function createStand({camera,arena,canopy,ground,calm=false}) {
   const {view}=arena,stands=[],pos=new THREE.Vector3(),look=new THREE.Vector3(),aim=new THREE.Vector3(),want=new THREE.Vector3(),v=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1);
   let way=null,at=0,ride=null,parked=false,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true,alt=null,hidden=0;
 
   const sees=(ax,ay,az,bx,by,bz)=>{
     const dx=bx-ax,dy=by-ay,dz=bz-az,l=Math.hypot(dx,dy,dz),h=view.raycast(ax,ay,az,dx/l,dy/l,dz/l,l-11);
-    if (h) return 0;
-    // Crowns have no body a ray could meet. Only the ones before the eye matter: further off they are low against the giant.
-    for (const t of [10,20,32,46,62]) if (t<l-20 && arena.env.leaves(ax+dx/l*t,ay+dy/l*t,az+dz/l*t)) return .25;
-    return 1;
+    return h?0:canopy.shows(ax,ay,az,bx,by,bz);
   };
   const top=(x,z)=>arena.topAt(x,z)?.y ?? view.groundAt(x,z)?.y ?? 0;
   /** Nothing within the blades' reach, beside it or under it. */
   function roomy(x,y,z) {
     for (let k=0;k<8;k++) {const a=k*.785;if (view.raycast(x,y-2,z,Math.cos(a),0,Math.sin(a),CLEAR+3) || top(x+Math.cos(a)*CLEAR,z+Math.sin(a)*CLEAR)>y-5) return false;}
-    return top(x,z)<y-6 && !arena.env.leaves(x,y-3,z);
+    return top(x,z)<y-6 && !canopy.near(x,y,z,CLEAR-3);
   }
   /** A roof close under the eye or a wall close before it fills the picture with nothing to see. */
   function crowded(x,y,z,to) {
@@ -108,7 +105,7 @@ export function createStand({camera,arena,ground,calm=false}) {
     const x=pos.x,z=pos.z,y=pos.y+up,l=Math.hypot(m.x-x,m.z-z) || 1,ax=(z-m.z)/l*11,az=(m.x-x)/l*11,blocked=h=>[[24,0],[42,0],[38,1],[38,-1]].reduce((n,[p,a])=>n+(sees(x,y+h,z,m.x+ax*a,m.y+p,m.z+az*a)<.2),0);
     const n=blocked(0);
     hidden=n>1?hidden+.3:0;
-    if (n>1) over=Math.min(12,over+4);
+    if (n>1) {over=Math.min(12,over+4);canopy.forget();} // the trees it has walked over since are gone
     else if (over && !blocked(-9)) over=Math.max(0,over-3);
     upTo=asked+over;
   }

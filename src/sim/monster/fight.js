@@ -9,6 +9,7 @@ import {createCreature} from './creature/index.js';
 import {createBeacon} from './beacon.js';
 import {createBirds} from './birds.js';
 import {createBlows} from './blows.js';
+import {createCanopy} from './canopy.js';
 import {createCars} from './cars.js';
 import {GATE,createGiant} from './giant.js';
 import {footing} from './footing.js';
@@ -44,7 +45,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   effects.decals.add=(kind,x,y,z,nx,ny,nz,size,...more)=>mark(kind,x,y,z,nx,ny,nz,kind==='scorch'?Math.min(3.2,size*.45):size,...more);
   const surface=createHeapMaterial(),destruct=createDestruction({scene,world:view,effects,renderer,camera,detail,undo:true,heaps:surface,events:{on() {},emit:heard}});
   const wrecks=createWrecks({view,fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.event('crash',{x,y,z,kind,speed:9*gain})});
-  const cars=createCars({fleet,view,wrecks}),prints=createPrints(scene,ground),birds=createBirds(scene),lane=createLane(scene,arena.topAt),beacon=createBeacon(scene,effects.glow),stand=createStand({camera,arena,ground,calm});
+  const cars=createCars({fleet,view,wrecks}),prints=createPrints(scene,ground),birds=createBirds(scene),lane=createLane(scene,arena.topAt),beacon=createBeacon(scene,effects.glow),canopy=createCanopy(view),stand=createStand({camera,arena,canopy,ground,calm});
   const eye=()=>camera.position;
   const litter=createLitter(scene,{depth:destruct.heap.depth,ground:(x,z)=>(view.bareGroundAt ?? view.groundAt)(x,z),quality:quality==='low'?.5:1});
   const wrecking=createWrecking({world,view,destruct,effects,cars,prints,eye,quality:quality==='low'?.5:1,hooks:{
@@ -304,7 +305,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
 
   // --- where it is filmed from, when not from the stand ------------------------------------
   /** A search goes on for a few milliseconds of a frame, or to its end. */
-  const some=(search,ms=2.5)=>{let r;for (const end=performance.now()+ms;!(r=search.next()).done && performance.now()<end;);return r;},whole=search=>{let r;do r=search.next(); while (!r.done);return r.value;};
+  const some=(search,ms=2.5)=>{let r;for (let at=performance.now(),end=at+ms;;) {r=search.next();const now=performance.now();if (now-at>12) destruct.slow.push(`search ${Math.round(now-at)}`);if (r.done || now>end) return r;at=now;}},whole=search=>{let r;do r=search.next(); while (!r.done);return r.value;};
   /** Is the way open over L metres? A house it is falling on does not count: that will be gone. */
   function open(x,y,z,dx,dy,dz,L) {
     for (let t=0,n=0;n<4;n++) {
@@ -323,9 +324,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     let seen=0,all=0;
     for (const [tx,ty,tz,w] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      let k=open(x,y,z,dx/L,dy/L,dz/L,L-11)?1:0;
-      for (const t of [6,14,26]) if (k && arena.env.leaves(x+dx/L*t,y+dy/L*t,z+dz/L*t)) k=.3;
-      seen+=w*k;all+=w;
+      if (open(x,y,z,dx/L,dy/L,dz/L,L-11)) seen+=w*canopy.shows(x,y,z,tx,ty,tz);
+      all+=w;
       yield;
     }
     return seen/all;
@@ -334,14 +334,19 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
    *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it. */
   function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0}={}) {
     let best=null;
+    canopy.forget();
     if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points))+stay};}
-    for (const back of backs) for (const turn of turns) for (const high of highs) {
+    for (const back of backs) for (const turn of turns) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
       if (!g) continue;
-      const y=g.y+high;
-      if ((arena.topAt(x,z)?.y ?? g.y)>y-3 || arena.env.leaves(x,y,z)) continue;
-      const score=(yield* shows(x,y,z,points))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
-      if (!best || score>best.score) best={x,y,z,score};
+      const roof=arena.topAt(x,z)?.y ?? g.y;
+      yield;
+      for (const high of highs) {
+        const y=g.y+high;
+        if (roof>y-3 || canopy.near(x,y,z,4,2)) continue;
+        const score=(yield* shows(x,y,z,points))-high*.0026-Math.max(0,high-30)*.011-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
+        if (!best || score>best.score) best={x,y,z,score};
+      }
     }
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+48,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
