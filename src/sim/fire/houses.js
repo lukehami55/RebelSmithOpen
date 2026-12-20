@@ -66,6 +66,8 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
       }
       return true;
     }
+    // What is too big to fall is burnt out: fire leaps from every opening at once.
+    for (const s of u.seats) if (s.kind!=='roof') shower(s.x+s.nx*.5,s.y,s.z+s.nz*.5,.5,.9);
     return false;
   }
   /** Embers and sparks go up as something falls or bursts. */

@@ -191,9 +191,11 @@ export function createWater({scene,effects,detail=1,random:R}) {
   /** A hose played from a to b for dt seconds: a rope of drops that comes apart toward its end, and spray where it strikes. */
   function stream(a,b,dt) {
     const v=arcTo(a,b,23);
-    for (jet+=dt*260*detail;jet>1;jet--) {
-      const k=r(.97,1.03),t=R()*Math.max(dt,.05);
-      particles.drop({x:a.x+v.vx*t,y:a.y+v.vy*t,z:a.z+v.vz*t,vx:v.vx*k+r(-.35,.35),vy:v.vy*k+r(-.35,.35),vz:v.vz*k+r(-.35,.35),size:r(.1,.2),sizeEnd:r(.35,.7),r:.8*lit.r,g:.86*lit.g,b:.92*lit.b,alpha:r(.2,.5),life:Math.hypot(b.x-a.x,b.z-a.z)/Math.hypot(v.vx,v.vz)*r(.94,1.04),lift:-G,stretch:.12,weak:true});
+    const n=Math.floor(jet+=dt*300*detail);
+    jet-=n;
+    for (let i=0;i<n;i++) {
+      const k=r(.985,1.015),t=(i+R())/n*dt;
+      particles.drop({x:a.x+v.vx*t,y:a.y+v.vy*t,z:a.z+v.vz*t,vx:v.vx*k+r(-.3,.3),vy:v.vy*k+r(-.3,.3),vz:v.vz*k+r(-.3,.3),size:r(.07,.13),sizeEnd:r(.2,.46),r:.8*lit.r,g:.86*lit.g,b:.92*lit.b,alpha:r(.25,.5),life:Math.hypot(b.x-a.x,b.z-a.z)/Math.hypot(v.vx,v.vz)*r(.94,1.04),lift:-G,stretch:.34,weak:true});
     }
     if (R()<dt*14) mist(b.x,b.y,b.z,r(-1.6,1.6),r(.2,1.8),r(-1.6,1.6),r(.4,.8),r(1.6,2.8),r(.8,1.6),r(.2,.36));
     if (R()<dt*5) steam(b.x,b.y,b.z,.12);

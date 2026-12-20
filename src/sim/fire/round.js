@@ -20,7 +20,8 @@ const EASIEST=.35,STEADY=.17,RISE=.85,FAIR=1.4;
  * emit(type,e): phase, move, ember, wind, flare, hazard, boom, over.
  */
 export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=>{},wind:first={x:2.2,z:.9}}) {
-  const {units}=blaze,R=random,stats={throws:0,helped:0,killed:0,embers:0,cooled:0,saves:0};
+  // The more homes there are, the thinner the same fire is spread over them.
+  const {units}=blaze,R=random,crowd=clamp((blaze.units.length-1)/5,1,1.6),stats={throws:0,helped:0,killed:0,embers:0,cooled:0,saves:0};
   let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false;
   const wind={...first},toward={...first};
   let source=null;
@@ -45,7 +46,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
   /** On down the street to the stand from which there is most to do next; homes still whole there are what the next act is about. */
   function move(force=false) {
     const score=i=>standing(seen(i)).reduce((n,v)=>n+Math.min(6,v.seats.length)*(v.unit.touched?.8:1.15)+(v.unit.fire>0?1.2:0),0);
-    let best=stand,most=score(stand)*(force?0:.82);
+    let best=stand,most=score(stand)*(force?0:.6);
     for (let i=0;i<stands.length;i++) if ((i>stand || force && i!==stand) && score(i)>most) {most=score(i);best=i;}
     if (best===stand) return false;
     const from=stand;
@@ -163,10 +164,12 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     const alone=clamp((sinceThrow-13)/18,0,1);
     pace+=(clamp((aim/(now+.6))**1.5,EASIEST+(1-EASIEST)*alone,1.45*Math.max(1,Math.pow(skill(),.8)))-pace)*Math.min(1,dt*.7);
     const learning=phase==='learn';
+    // Where homes stand wall to wall one lights the next in no time: at twice what was wanted nothing more catches by itself.
+    const catches=clamp(2-now/aim,.03,1);
     for (let i=brands.length-1;i>=0;i--) if ((brands[i].left-=dt)<=0) {const b=brands.splice(i,1)[0];if (blaze.settle(b.seat,b.warn)) emit('settled',b);}
     // A strong arm is given more fire, and as much longer to fight it.
-    blaze.update(dt,{wind,spread:learning?0:phase==='spread'?.75:1,harm:1/Math.pow(Math.max(1,skill()),FAIR),
-      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.12});
+    blaze.update(dt,{wind,catches:catches+(1-catches)*alone*.5,spread:learning?0:phase==='spread'?.75:1,harm:crowd/Math.pow(Math.max(1,skill()),FAIR),
+      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.03});
     if (danger && (danger.left-=dt)<=0) {
       const h=danger;danger=null;
       for (const s of blaze.seats) {const d=Math.hypot(s.x-h.x,s.y-h.y,s.z-h.z);if (d<12 && s.wet<.5 && R()<1.15-d/12) blaze.light(s,.3);}

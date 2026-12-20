@@ -218,18 +218,18 @@ export function createEngine(scene) {
   const pedestal=shop().box(STEEL,-.52,.3,0,.14,.7,.7,.04).box(STEEL,.52,.3,0,.14,.7,.7,.04).box(ALU,-.95,.55,-.1,.5,.08,.7,.02).box(BLACK,-.95,.98,.16,.4,.44,.2,.04).done('Ladder pedestal',metal);
   const bucket=new THREE.Group();
   {
-    const b=shop(),m=shop(),w=.98,d=.62,h=1.04;
+    const b=shop(),m=shop(),w=.98,d=.62,h=.88;
     m.box(STEEL,0,-.03,0,w*2,.06,d*2,.02);
     for (let i=-5;i<=5;i++) m.box(ALU,i*.17,.003,0,.02,.012,d*2-.06);
     // Panels to knee height all round, rounded tube above them, chevrons to the front.
     for (const z of [-d,d]) b.box(RED,0,.3,z,w*2,.5,.035,.012);
     for (const x of [-w,w]) b.box(RED,x,.3,0,.035,.5,d*2,.012);
     for (let k=-4;k<=4;k++) b.add(new THREE.BoxGeometry(.12,.46,.008).rotateZ(.6),k%2?WHITE:YELLOW,k*.2,.3,d+.021);
-    for (const y of [.72,h]) {
-      const r=y===h?.028:.02;
+    for (const y of [.66,h]) { // low enough in front to look down over
+      const r=y===h?.024:.016;
       m.bar(ALU,[-w,y,d],[w,y,d],r,12).bar(ALU,[-w,y,-d],[w,y,-d],r,12).bar(ALU,[-w,y,-d],[-w,y,d],r,12).bar(ALU,[w,y,-d],[w,y,d],r,12);
     }
-    for (const x of [-w,0,w]) for (const z of [-d,d]) m.bar(ALU,[x,0,z],[x,h,z],.02,10);
+    for (const x of [-w,0,w]) for (const z of [-d,d]) if (x || z<0) m.bar(ALU,[x,0,z],[x,h,z],.02,10);
     for (const x of [-w,w]) for (const z of [-d,d]) m.add(new THREE.SphereGeometry(.034,12,10),ALU,x,h,z);
     const p=b.done('Bucket panels',paint),q=m.done('Bucket rails',metal);
     p.frustumCulled=q.frustumCulled=false;bucket.add(p,q);

@@ -120,7 +120,7 @@ function once(key,text) {if (game.spoken.has(key)) return;game.spoken.add(key);g
 function burning(type,{unit,seat,ember}) {
   if (!game) return;
   if (type==='light') sound.event('light',seat);
-  if (type==='lost') {sound.event('lost',unit);kit.houses.lose(unit);say('House lost','bad');}
+  if (type==='lost') {sound.event('lost',unit);kit.houses.lose(unit);say(`${/barn/.test(unit.kind)?'Barn':unit.b.height>11?'Building':'House'} lost`,'bad');}
   if (type==='out' && !ember && !unit.lost && unit.seats.every(s=>s===seat || s.fire<=0 && s.ember<=0)) {
     sound.event(unit.damage>.3?'saved':'out');
     kit.people.glad(unit.damage>.3?1:.75);
@@ -273,6 +273,13 @@ function poseEngine(dt) {
   const {ride}=game;
   kit.engine.pose({...ride.pose,eye:ride.eye,look:ride.yaw,moved:ride.moved,steer:ride.steer,jack:ride.jack,brake:ride.brake,night:env.uNight.value},dt);
 }
+/** How much of the way there, 0..1, is open air with room to spare, leaves included. */
+function airy(x,y,z,dx,dy,dz,far) {
+  const {view,arena}=kit;
+  let free=(view.raycast(x,y,z,dx,dy,dz,far+1.2,{ground:false})?.t ?? far+1.2)-1.2;
+  for (let d=1;d<free;d+=.5) if (arena.env.leaves(x+dx*d,y+dy*d,z+dz*d)) free=d-1;
+  return clamp(free/far,0,1);
+}
 function poseCamera() {
   const {camera}=kit.stage,{ride}=game,k=glide>=1?1:glide*glide*glide*(glide*(6*glide-15)+10),from=game.from ??= arriving.pose;
   let {x,y,z}=ride.eye,{yaw,pitch}=ride;
@@ -280,7 +287,7 @@ function poseCamera() {
     x=from.x+(x-from.x)*k;y=from.y+(y-from.y)*k;z=from.z+(z-from.z)*k;yaw=from.yaw+wrap(yaw-from.yaw)*k;pitch=from.pitch+(pitch-from.pitch)*k;
   }
   if (state==='after' || state==='finished') { // the bucket draws back and up to see all of it
-    const u=clamp(after/6,0,1),e=u*u*(3-2*u)*(reduced()?.3:1);
+    const u=clamp(after/6,0,1),e=u*u*(3-2*u)*(reduced()?.3:1)*(game.behind ??= airy(x,y,z,-Math.sin(yaw)*.82,.57,-Math.cos(yaw)*.82,6.1));
     x-=Math.sin(yaw)*5*e;z-=Math.cos(yaw)*5*e;y+=3.5*e;pitch-=.06*e;
   }
   camera.position.set(x,y,z);

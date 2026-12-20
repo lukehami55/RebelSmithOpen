@@ -95,7 +95,7 @@ export function createFacade(scene,map) {
         }
         U.set(s.nz,0,-s.nx);V.set(0,1,0);
         if (s.kind==='window') {
-          if (!s.blank && !s.foot) put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.wide*.74,1.28);
+          if (!s.blank && !s.foot) put(s,ROOM,s.x+s.nx*.07,s.y,s.z+s.nz*.07,s.pane?.w ?? s.wide*.74,s.pane?.h ?? 1.28);
           const up=Math.min(4.2,s.room ?? 2.4);
           if (up>.5) put(s,PLUME,s.x+s.nx*.085,s.y+up*.5-.1,s.z+s.nz*.085,s.wide*1.75,up+.2);
         } else {const down=1.5;U.negate();V.negate();put(s,PLUME,s.x+s.nx*.085,s.y-down*.5+.1,s.z+s.nz*.085,Math.min(3.8,s.wide*1.1),down);}

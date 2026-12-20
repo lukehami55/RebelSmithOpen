@@ -33,6 +33,7 @@ export function frameOf(e,middle,rest,points,most=TURN) {
   const hold=(value,list,room)=>{
     const lo=Math.min(...list.map(p=>p[0])),hi=Math.max(...list.map(p=>p[0]));
     if (hi-lo<room*2) return clamp(value,hi-room,lo+room);
+    if (hi-lo<room*2.5) return (lo+hi)/2;
     return list.reduce((n,p)=>n+p[0]*p[1],0)/list.reduce((n,p)=>n+p[1],0);
   };
   let yaw=rest?clamp(way(rest),-.4,.4):0,pitch=rest?rise(rest)+.02:-.15;

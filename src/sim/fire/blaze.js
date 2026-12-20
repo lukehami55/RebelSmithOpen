@@ -3,7 +3,7 @@
 import {clamp} from '../../game/core/math.js';
 
 // A seat left alone goes from a first flicker to full in about half a minute; a house with all its seats alight stands a little over a minute.
-const GROW=.16,BURNT=.024,DRY=.021,FIRST=.1;
+const GROW=.16,BURNT=.021,DRY=.021,FIRST=.1;
 /** Metres over which one home heats another. */
 export const REACH=30;
 
@@ -51,8 +51,8 @@ export function createBlaze({units,emit=()=>{}}) {
     touch(s.unit);
     return true;
   }
-  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost. */
-  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1}={}) {
+  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost; catches: how readily anything that is not alight takes heat. */
+  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1,catches=1}={}) {
     for (const u of units) u.step=dt*pace(u);
     for (const s of seats) s.gain=0;
     for (const l of links) {
@@ -77,7 +77,7 @@ export function createBlaze({units,emit=()=>{}}) {
         s.char=Math.min(1,s.char+step*.032*(.3+s.fire));
         continue;
       }
-      s.heat=clamp(s.heat+(s.gain*.34*Math.max(0,1-s.wet*1.25)-s.heat*.045)*step,0,1);
+      s.heat=clamp(s.heat+(s.gain*catches*.34*Math.max(0,1-s.wet*1.25)-s.heat*.045)*step,0,1);
       if (s.heat>.4 && !u.touched) touch(u);
       if (s.heat>=1) light(s);
     }

@@ -29,7 +29,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
   const retry=button('Play again',onRetry,true),replay=button('Watch best save',onReplay),exit=button('End replay',onExitReplay),progress=el('i');
   const finish=el('section',{className:'sheet fire-end',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':title.id},
     el('div',{className:'fire-recap'},el('div',{className:'fire-mark'},brand().firstElementChild),title,row,
-      el('div',{className:'fire-totals'},stat(count,'Homes saved'),stat(put,'Fires put out'),stat(hits,'Throws that helped')),
+      el('div',{className:'fire-totals'},stat(count,'Buildings saved'),stat(put,'Fires put out'),stat(hits,'Throws that helped')),
       el('div',{className:'fire-rating'},grade,el('div',{},points,detail)),
       el('div',{className:'fire-actions'},retry,replay,button('New place',()=>onSetup()))));
   const film=el('section',{className:'fire-film',hidden:true},el('div',{},brand().firstElementChild,el('span',{textContent:'Best save'})),exit,progress);
@@ -61,7 +61,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       root.hidden=false;modal.hidden=true;charge?.enable(true);
       paint(cells);
       const standing=cells.filter(c=>!c.unit.lost).length;
-      homes.setAttribute('aria-label',`${standing} of ${cells.length} homes standing`);
+      homes.setAttribute('aria-label',`${standing} of ${cells.length} buildings standing`);
       bar.style.transform=`scaleX(${p.toFixed(3)})`;
       track.classList.toggle('last',left!==null);
       needle.style.transform=`rotate(${angle.toFixed(1)}deg)`;wind.classList.toggle('strong',strong);
@@ -86,7 +86,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     },
     menu(tally) {
       root.hidden=true;modal.hidden=false;charge?.enable(false);
-      lead.textContent=tally.met?`${tally.saved} of ${tally.met} threatened homes standing. Throws are not read while this is open.`:'Throws are not read while this is open.';
+      lead.textContent=tally.met?`${tally.saved} of ${tally.met} threatened buildings standing. Throws are not read while this is open.`:'Throws are not read while this is open.';
       resume.focus();
     },
     finish({tally,stats,rating,replay:can}) {
@@ -100,7 +100,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       count.textContent=`${tally.saved} of ${tally.met}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
       grade.textContent=rating.grade;grade.setAttribute('aria-label','Grade '+rating.grade);
       points.textContent=rating.points.toLocaleString('en-US')+' points';
-      detail.textContent=tally.saved===0?'Everyone is safe. Wet the next roof before it lights.':share===1?'Everyone is safe, and so is every home.':'Everyone is safe. Wet roofs downwind to save more.';
+      detail.textContent=tally.saved===0?'Everyone is safe. Wet the next roof before it lights.':share===1?'Everyone is safe, and so is the whole block.':'Everyone is safe. Wet roofs downwind to save more.';
       replay.hidden=!can;finish.hidden=false;retry.focus({preventScroll:true});
     },
     replay() {finish.hidden=true;film.hidden=false;progress.style.transform='scaleX(0)';exit.focus();},

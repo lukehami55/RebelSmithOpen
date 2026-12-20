@@ -1,9 +1,9 @@
 // What there is to save about a pin, read from the finished world: the homes, where on each of them fire can sit, and the places along
 // the street from which the bucket sees them. Nothing here knows any one place; a block without hydrants, trees or a street still plays.
 import {keyOf,ringArea,ringGap} from '../../world/destruction.js';
-import {clamp} from '../../game/core/math.js';
+import {clamp,wrap} from '../../game/core/math.js';
 
-const LOOK=52,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34;
+const LOOK=52,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34,FLAT=.96;
 const NEVER=/^(canopy|tank|parking|wreck|water_tower|silo|greenhouse|bleachers|stadium)$/,SMALL=/^(garage|shed|strip-garage)$/;
 /** Where the eye rides while the engine drives: over the cab, under the wires. */
 export const STOWED=4.5;
@@ -53,6 +53,37 @@ export function spaced(list,n,gap,worth=()=>0) {
     if (out.every(q=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)>=gap)) out.push(p);
   }
   return out;
+}
+
+/**
+ * The windows of a big building's wall, which are drawn by its shader on a grid and are nowhere on record: read back from a triangle of
+ * that wall, whose uv counts bays across and metres up. hit: {mesh,tri} of a 'bldgFacade' mesh. [{x,y,z,w,h}], at most as high as `top`. Pure.
+ */
+export function panesOf({mesh:{index,position,uv,extra},tri},top=Infinity) {
+  const [a,b,c]=[0,1,2].map(k=>index[tri*3+k]),[floorH,height,bay,code]=extra.aFacade.array.slice(a*4,a*4+4),style=Math.floor(code/256)%16,out=[];
+  if (style===6 || style>8) return out; // a parking deck, a walkway, a stand: no rooms behind
+  const at=(i,k)=>position[i*3+k],u=i=>uv[i*2],v=i=>uv[i*2+1],du1=u(b)-u(a),dv1=v(b)-v(a),du2=u(c)-u(a),dv2=v(c)-v(a),det=du1*dv2-du2*dv1;
+  if (Math.abs(det)<1e-9) return out;
+  const across=[0,1,2].map(k=>((at(b,k)-at(a,k))*dv2-(at(c,k)-at(a,k))*dv1)/det),up=[0,1,2].map(k=>((at(c,k)-at(a,k))*du1-(at(b,k)-at(a,k))*du2)/det);
+  const us=[u(a),u(b),u(c)],from=Math.round(Math.min(...us)),to=Math.round(Math.max(...us)),rows=Math.floor(height/floorH+.02);
+  // As the shader cuts them: [sill, head, share of the bay].
+  const [lo,hi,share]={1:[.86,Math.min(2.65,floorH-.5),.72],2:[.92,Math.min(2.75,floorH-.55),.9],3:[.4,floorH-.4,.9],4:[.4,floorH-.4,.8],5:[.75,floorH-.45,.82],7:[.62,2.2,1.7/bay],8:[.03,2.25,1.9/bay]}[style] ?? [.82,2.3,(bay>3.4?1.9:1.24)/bay];
+  for (let row=0;row<rows;row++) for (let col=from;col<to;col++) {
+    const du=col+.5-u(a),dv=row*floorH+(lo+hi)/2-v(a),p=[0,1,2].map(k=>at(a,k)+across[k]*du+up[k]*dv);
+    if (p[1]<top) out.push({x:p[0],y:p[1],z:p[2],w:Math.min(3.2,share*bay),h:hi-lo});
+  }
+  return out;
+}
+/** Half of what one picture holds across, with a margin (radians). */
+const FIELD=.66;
+/** The way to look that has most worth within one picture, not more than half a right angle from `middle`. list: [{yaw,worth}]. Pure. */
+export function bestWay(list,middle,half=FIELD) {
+  let best=middle,top=-Infinity;
+  for (let a=-.78;a<=.79;a+=.06) {
+    const k=list.reduce((n,s)=>n+(Math.abs(wrap(s.yaw-middle-a))<=half?s.worth:0),0)*(1-.12*Math.abs(a));
+    if (k>top+1e-6) {top=k;best=middle+a;}
+  }
+  return best;
 }
 
 /**
@@ -111,6 +142,10 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
       const p=ring[j],q=ring[i],l=Math.hypot(q[0]-p[0],q[1]-p[1]);
       if (l<2.6) continue;
       const n=Math.max(1,Math.round(l/5.2)),mx=(p[0]+q[0])/2,mz=(p[1]+q[1])/2,[nx,nz]=build.wallNormal(b,mx,mz);
+      if (b.height>7.5) {
+        const hit=view.raycast(mx+nx*1.2,b.base+Math.min(7.2,b.height*.75),mz+nz*1.2,-nx,0,-nz,2.6,{posts:false,ground:false,sheer:false});
+        if (hit?.material==='bldgFacade' && hit.mesh && hit.tri>=0) for (const p of panesOf(hit,high)) out.push({kind:'window',x:p.x,y:p.y,z:p.z,nx,ny:0,nz,wide:Math.max(1.5,p.w*1.15),pane:p});
+      }
       for (let k=0;k<n;k++) {
         const t=(k+.5)/n,x=p[0]+(q[0]-p[0])*t,z=p[1]+(q[1]-p[1])*t;
         if (!tall) {
@@ -146,14 +181,16 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     const hit=view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-.35,{sheer:false,ground:false});
     return !hit && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);
   }
-  /** Share of the picture toward the homes that leaves close to the bucket cover. */
-  function hidden(e,q) {
+  /** Share of the picture that way which is covered by leaves close to the bucket, or by a wall on which nothing can burn. */
+  function hidden(e,yaw,seen) {
     let n=0,all=0;
-    const yaw=Math.atan2(q.rx,q.rz);
+    const live=new Set(seen.filter(v=>v.seats.some(s=>showing(s)===1)).map(v=>v.h.b.id));
     for (let a=-.64;a<.65;a+=.16) for (const p of [-.02,-.16,-.3]) {
       const dx=Math.sin(yaw+a)*Math.cos(p),dy=Math.sin(p),dz=Math.cos(yaw+a)*Math.cos(p);
       all++;
-      if (leafy(e.x,e.y,e.z,dx,dy,dz,20)) n++;
+      if (leafy(e.x,e.y,e.z,dx,dy,dz,20)) {n++;continue;}
+      const c=view.raycast(e.x,e.y,e.z,dx,dy,dz,19,{sheer:false,posts:false,ground:false})?.collider;
+      if (c && !live.has(keyOf(c))) n++;
     }
     return n/all;
   }
@@ -225,19 +262,24 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
         for (const h of homes) {
           const dx=h.x-x,dz=h.z-z,d=ringGap(h.b.ring,x,z);
           if (d>LOOK || d<6 || (dx*q.rx+dz*q.rz)/(Math.hypot(dx,dz) || 1)<.18) continue;
-          const list=spaced(seatsOf(h).filter(s=>(s.x-x)*q.rx+(s.z-z)*q.rz>2),16,1.8,s=>-Math.hypot(s.x-x,s.y-e.y,s.z-z)+(s.kind==='window'?1:0)).filter(s=>sees(e,s));
+          const big=h.b.height>7.5 && h.area>160,list=spaced(seatsOf(h).filter(s=>(s.x-x)*q.rx+(s.z-z)*q.rz>2),16,big?3:1.8,s=>-Math.hypot(s.x-x,s.y-e.y,s.z-z)+(s.kind==='window'?big?9:1:0)).filter(s=>sees(e,s));
           if (list.length>=(h.small?2:3)) seen.push({h,seats:list,d});
         }
+        // All of it has to fit one picture: the way to look that takes in most, and only what lies that way.
+        const worthOf=s=>(s.h.small?.4:1)*showing(s.s)*clamp(1.5-Math.abs(s.h.away-19)/22,.15,1.15);
+        const yaw=bestWay(seen.flatMap(v=>(v.h.away=v.d,v.seats.map(s=>({h:v.h,s,yaw:Math.atan2(s.x-x,s.z-z)})))).map(s=>({yaw:s.yaw,worth:worthOf(s)})),Math.atan2(q.rx,q.rz));
+        for (const v of seen) v.seats=v.seats.filter(s=>Math.abs(wrap(Math.atan2(s.x-x,s.z-z)-yaw))<=FIELD);
+        for (let i=seen.length-1;i>=0;i--) if (seen[i].seats.length<(seen[i].h.small?2:3)) seen.splice(i,1);
         // A home counts for how much of it shows, how near the best distance it is and how near the middle of the picture it lies.
         const worth=seen.length?seen.reduce((n,v)=>{
-          const c=((v.h.x-x)*q.rx+(v.h.z-z)*q.rz)/(Math.hypot(v.h.x-x,v.h.z-z) || 1);
-          return n+(v.h.small?.4:1)*Math.min(1,v.seats.length/7)*clamp(1.5-Math.abs(v.d-19)/22,.15,1.15)*clamp(.35+c*.8,.4,1);
-        },0)*3*(1-.75*hidden(e,q))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
-        if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth};
+          const c=((v.h.x-x)*Math.sin(yaw)+(v.h.z-z)*Math.cos(yaw))/(Math.hypot(v.h.x-x,v.h.z-z) || 1);
+          return n+(v.h.small?.4:1)*Math.min(1,v.seats.reduce((k,s)=>k+showing(s),0)/7)*clamp(1.5-Math.abs(v.d-19)/22,.15,1.15)*clamp(.35+c*.8,.4,1);
+        },0)*3*(1-.9*hidden(e,yaw,seen))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
+        if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth,yaw};
         yield;
       }
     }
-    if (best) found.push({...q,...best,worth:best.worth-q.road.off*.008-Math.hypot(q.p.x-centre.x,q.p.z-centre.z)*.012,ids:new Set(best.seen.map(v=>v.h))});
+    if (best) found.push({...q,...best,rx:Math.sin(best.yaw),rz:Math.cos(best.yaw),worth:best.worth-q.road.off*.008-Math.hypot(q.p.x-centre.x,q.p.z-centre.z)*.012,ids:new Set(best.seen.map(v=>v.h))});
   }
   if (!found.length) return null;
   // One road for the whole round: the one whose stands together show most.
@@ -254,13 +296,13 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   }
   const made=[...units].map(([h,set])=>{
     const of=kind=>[...set].filter(s=>s.kind===kind),b=h.b;
-    const seats=[...spaced(of('window'),b.height>12?8:4,b.height>12?3.4:2.3),...spaced(of('eave'),3,3.4),...spaced(of('roof'),b.area>260?5:4,3.3)].slice(0,12).map((s,k)=>({...s,k}));
+    const seats=[...spaced(of('window'),b.height>12?8:4,b.height>12?3.4:2.3),...spaced(of('eave'),3,3.4),...spaced(of('roof'),b.area>260?5:4,3.3).filter((s,k)=>s.ny<FLAT || k<2)].slice(0,12).map((s,k)=>({...s,k}));
     return {id:b.id,b,kind:b.kind,small:h.small,x:b.x,y:(b.base+Math.min(b.roof,b.base+OVER))/2,z:b.z,tough:{wood:1,metal:.75,brick:.85,concrete:.7,glass:.75}[b.material] ?? .9,seats,names:set};
   }).filter(u=>u.seats.length>=2);
   // Too many to follow are no fun: the ones most seen.
   const keep=new Set(made.sort((a,b)=>b.seats.length*(b.small?.5:1)-a.seats.length*(a.small?.5:1)).slice(0,9));
   const stands=picked.map(c=>({s:c.s,side:c.side,eye:c.e,high:c.high,out:c.out,p:c.p,rx:c.rx,rz:c.rz,
-    view:[...keep].filter(u=>c.ids.has(homes.find(h=>h.b===u.b))).map(u=>({unit:u,seats:u.seats.filter(s=>sees(c.e,s))})).filter(v=>v.seats.length>1)})).filter(c=>c.view.length);
+    view:[...keep].filter(u=>c.ids.has(homes.find(h=>h.b===u.b))).map(u=>({unit:u,seats:u.seats.filter(s=>sees(c.e,s) && Math.abs(wrap(Math.atan2(s.x-c.e.x,s.z-c.e.z)-c.yaw))<=FIELD+.02)})).filter(v=>v.seats.length>1)})).filter(c=>c.view.length);
   if (!stands.length) return null;
   const list=[...keep].filter(u=>stands.some(s=>s.view.some(v=>v.unit===u)));
   // How much wall there is over a window before the eave: what smoke blackens.
@@ -296,5 +338,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   function open(e,p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<48 && d>9 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
   return {units:list,stands,road,hazards,hydrants,homes};
 }
+/** How well a seat shows its fire from the street: out of a wall or on a slope best, lying on a flat roof least. */
+const showing=s=>s.kind==='roof' && s.ny>FLAT?.3:1;
 /** How near the middle of a stand's view a home lies: 1 straight ahead. */
 const facing=(c,u)=>{const dx=u.x-c.eye.x,dz=u.z-c.eye.z;return (dx*c.rx+dz*c.rz)/(Math.hypot(dx,dz) || 1);};
