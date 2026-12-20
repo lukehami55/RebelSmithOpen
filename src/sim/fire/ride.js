@@ -24,6 +24,8 @@ export function follower(value,stiff) {
 
 /** How far from the middle of the picture something that matters may lie: across, up and down (radians, in a 54 degree picture). */
 const SIDE=.57,TALL=.24,TURN=.85;
+/** How far aside it looks while the engine rolls: along a narrow street a wall close by is all there is to see any further round. */
+const ASIDE=.72;
 /**
  * Which way to look from e, whose own side of the street is at `middle`: at the homes as they stand, turned only as far as it takes to
  * hold everything in `points` ({x,y,z,w}) in the picture, or at the weight of them when they are too far apart for that.
@@ -93,6 +95,8 @@ export function createRide({road,stands,first=0,still=false}) {
       if (mode==='drive') {
         goal=pose.yaw+wrap(goal-pose.yaw)*.62;
         if (look?.points.length) {const f=frameOf(eye,goal,null,look.points,1.3);goal=f.yaw;tilt=clamp(f.pitch,-.15,.08);}
+        const along=pose.yaw+(stands[to].s<s?Math.PI:0);
+        goal=along+clamp(wrap(goal-along),-ASIDE,ASIDE);
       } else if (look) {const f=frameOf(eye,goal,look.rest,look.points);goal=f.yaw;tilt=f.pitch;}
       else if (mode==='stand') tilt=-Math.atan2(eye.y-pose.y-4,24);
       yaw.step(yaw.value+wrap(goal-yaw.value),dt,.5);pitch.step(tilt,dt,.28);

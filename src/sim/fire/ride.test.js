@@ -54,6 +54,20 @@ test('the engine drives to its next stand and the bucket never jumps',()=>{
   assert.equal(ride.at,1);
   assert.ok(Math.abs(ride.eye.y-12)<.01 && worst<10 && turn<=.51,`${worst} ${turn}`);
 });
+test('on the way it looks along the street and not at the wall beside it, forward and in reverse',()=>{
+  const from=stand(10,{x:3,y:9.5,z:10}),to=stand(55,{x:3,y:9.5,z:55});
+  for (const first of [0,1]) {
+    const ride=createRide({road,stands:[from,to],first,still:true});
+    ride.go(1-first);
+    let rolling=0,aside=0;
+    for (let t=0;t<60 && ride.mode!=='up';t+=1/60) {
+      const z=ride.eye.z;
+      ride.update(1/60,{points:[{x:40,y:4,z:32,w:1}]});
+      if (ride.mode==='drive' && (rolling+=1/60)>4) aside=Math.max(aside,Math.abs(Math.atan2(Math.sin(ride.yaw),Math.cos(ride.yaw)*Math.sign(ride.eye.z-z))));
+    }
+    assert.ok(rolling>6 && aside<.8,`${first} ${rolling} ${aside}`);
+  }
+});
 test('the best save is the one told again, and only of a home that stands',()=>{
   const blaze={seats:[{fire:.5}]},h=createHighlights(blaze),lost={lost:true},kept={lost:false};
   h.note({worth:9,unit:lost});h.note({worth:4,unit:kept});h.note({worth:6,unit:kept});
