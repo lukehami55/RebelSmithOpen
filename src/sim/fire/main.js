@@ -36,6 +36,9 @@ const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toS
 let state='setup',visit=0,building=null,kit=null,place=null,game=null,start=null,placedAt=0,glide=0,last=0,changedAt=0,after=0,playback=null,warm=null,survey=null,centre={x:0,z:0},spare=null;
 const eye=new THREE.Vector3(),V=new THREE.Vector3(),ray=new THREE.Vector3(),r=(a,b)=>a+Math.random()*(b-a);
 
+/** Metres of street and trees made in full about the block. From a bucket no higher than a roof, what lies past that is horizon. */
+const REACH=500;
+
 // --- a place -----------------------------------------------------------------
 function loadScene() {
   return Promise.all([import('../stage.js'),import('../arena.js'),import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./block.js'),
@@ -43,7 +46,7 @@ function loadScene() {
 }
 async function build() {
   const [{createStage},{createArena},{createDestruction},{createEffects},{survey,thickest,homesOf},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createFixtures},{createAssets}]=await loadScene();
-  const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420,restShadows:true,mirrors:false});
+  const detail=tierOf(settings.quality).detail,tier=TIERS[settings.quality],stage=await createStage({canvas,settings,tier:{...tier,radius:Math.min(REACH,tier.radius)},base:import.meta.env.BASE_URL,initialRadius:420,restShadows:true,mirrors:false});
   const arena=createArena(stage.world),{view}=arena,random=rng(977);
   const effects=createEffects(stage.scene,view,{detail});
   const destruct=createDestruction({scene:stage.scene,world:view,effects,events:{on() {},emit:heard},renderer:stage.renderer,camera:stage.camera,detail,burns:{homes:false,max:10}});
