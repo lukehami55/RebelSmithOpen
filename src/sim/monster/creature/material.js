@@ -63,6 +63,9 @@ export function createCreatureMaterial(source,{still=false}={}) {
         burn += max( 0.0, uEmber.y ) * way * 2.6;`}
         float h = heat * burn + gWound * ( .5 + heat );
         totalEmissiveRadiance = emberOf( h ) * mix( 5.2, 1.5, uEmber.w );
+        // by night the streets light it from below, warm at the feet and fading to the crown
+        ${still?'':`float under = .55 - .45 * inverseTransformDirection( normal, viewMatrix ).y;
+        totalEmissiveRadiance += diffuseColor.rgb * mix( vec3( 1.0, .7, .45 ), vec3( .52, .54, .66 ), smoothstep( 4.0, 46.0, vBind.y ) ) * under * exp( - max( 0.0, vBind.y ) / 48.0 ) * uEmber.w * .21;`}
       }`);
   };
   material.customProgramCacheKey=()=>'creature'+(still?'.still':'')+SCARS;

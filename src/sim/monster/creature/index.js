@@ -13,7 +13,7 @@ const TALL=58;
 // What a shot can meet: name, bone and place at either end, radius.
 const BODY=[
   ['head','head',0,50.6,11.6,'head',0,49.2,19.2,3.5],['neck','neck1',0,45.4,3.8,'head',0,49.6,10.2,4.8],['chest','chest',0,43.6,-.6,'chest',0,37.2,.4,9.2],
-  ['belly','spine2',0,34,-.4,'spine1',0,28,.4,8.6],['hips','hips',3.6,23.2,-3,'hips',-3.6,23.2,-3,7.4],
+  ['belly','spine2',0,34,-.2,'spine1',0,28,.8,9.4],['hips','hips',3.6,23.2,-3,'hips',-3.6,23.2,-3,7.8],
   ...[['L',1],['R',-1]].flatMap(([m,s])=>[['arm'+m,'arm'+m,s*10.9,42.1,1.1,'arm'+m,s*16.1,33.4,-.8,3.6],['arm'+m,'fore'+m,s*16.6,32.5,-.6,'hand'+m,s*20.3,20.1,5.4,2.7],
     ['thigh'+m,'thigh'+m,s*5.9,21.6,-2.2,'thigh'+m,s*7.9,13.6,2,4.7],['shin'+m,'shin'+m,s*8,12.2,2.2,'foot'+m,s*8,2.4,0,3.4]]),
   ...[[0,21.8,-8,6.3],[0,18.6,-13,5.4],[0,15,-17.8,4.6],[0,11.6,-22.6,3.9],[0,8.6,-27.6,3.2],[0,6.2,-32.8,2.6],[0,4.4,-38.2,2.1],[0,3.2,-43.6,1.6],[0,1.8,-53.6,1]].slice(0,-1).map((a,k,l)=>{
@@ -46,15 +46,16 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   const p=new THREE.Vector3(),rig=new Rig(bones.map(b=>({name:b.name,parent:b.parent?.isBone?b.parent.name:null,at:b.getWorldPosition(p).toArray()})));
   object.add(root);
   const sphere=new THREE.Sphere(new THREE.Vector3(0,28,-12),52);
-  levels.forEach((mesh,k)=>{
-    mesh.material=material;
-    Object.assign(mesh,{castShadow:true,receiveShadow:true,visible:k===0,name:'creature.'+k});
-    mesh.removeFromParent();mesh.position.set(0,0,0);
-    mesh.bindMode='attached';
-    mesh.boundingSphere=sphere;
-    mesh.geometry.boundingSphere=sphere;
-    object.add(mesh);
-  });
+  // one mesh: its levels of detail are stretches of one list of triangles over the same vertices
+  const body=levels[0],lists=levels.map(l=>l.geometry.index),index=new Uint32Array(lists.reduce((n,l)=>n+l.count,0)),ranges=[];
+  let start=0;
+  for (const l of lists) {index.set(l.array,start);ranges.push([start,l.count]);start+=l.count;}
+  body.geometry.setIndex(new THREE.BufferAttribute(index,1));
+  body.material=material;
+  Object.assign(body,{castShadow:true,receiveShadow:true,name:'creature.body'});
+  body.removeFromParent();body.position.set(0,0,0);
+  body.boundingSphere=body.geometry.boundingSphere=sphere;
+  object.add(body);
   const rocks=createRocks(lump.geometry,loose);
   source.dispose();
   scene.add(object,rocks.mesh);
@@ -144,8 +145,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       scene.remove(object,rocks.mesh);
       for (const t of [material.map,material.normalMap,material.roughnessMap,material.aoMap]) t?.dispose();
       material.dispose();loose.dispose();
-      for (const l of levels) l.geometry.dispose();
-      lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
+      body.geometry.dispose();lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
     },
   };
   let floor=()=>0,scar=0,time=0,ember=.3,far=0;
@@ -210,13 +210,14 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     sphere.radius=50;
     level();
   }
-  /** Coarser triangles only where the difference is under half a pixel. Every level shares its vertices and pictures. */
-  function level() {
-    const k=far>1150*K?2:far>250*K?1:0;
-    levels.forEach((m,i)=>{m.visible=i===k;});
-  }
-  for (const m of levels) m.onBeforeRender=(r,s,camera)=>{
+  /** Coarser triangles only where the difference is under half a pixel, or lost in a shadow map's texels. */
+  const show=k=>body.geometry.setDrawRange(...ranges[k]);
+  let shown=0;
+  function level() {shown=far>1150*K?2:far>250*K?1:0;show(shown);}
+  body.onBeforeRender=(r,s,camera)=>{
     if (camera.isPerspectiveCamera) far=camera.position.distanceTo(object.position)/camera.projectionMatrix.elements[5]*1.73*Math.min(1,1440/r.domElement.height);
   };
+  body.onBeforeShadow=(r,o,camera,from)=>{const wide=from.right-from.left;show(Math.max(shown,wide>700*K?2:wide>200*K?1:0));};
+  body.onAfterShadow=()=>show(shown);
   return api;
 }

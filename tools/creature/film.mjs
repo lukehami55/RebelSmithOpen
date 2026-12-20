@@ -1,11 +1,11 @@
-// Short films of the creature, frame by frame at 30 a second: node tools/creature/film.mjs <out dir> <street|turn|acts|walk> [--ffmpeg path] [--also cache,read-only] [--hour 18.5]
+// Short films of the creature, frame by frame at 30 a second: node tools/creature/film.mjs <out dir> <street|turn|acts|walk> [--ffmpeg path] [--also cache,read-only] [--hour 19.5]
 import {mkdir,rm} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'vite';
 import {arg,cache,launch} from '../look/lib.mjs';
 import {cacheAlso} from '../look/cache-also.mjs';
 
-const [out,what]=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv',hour=arg('hour',what==='street'?'18.5':'11'),RATE=30;
+const [out,what]=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv',hour=arg('hour',what==='street'?'19.5':'11'),RATE=30;
 const tmp=`${out}/_${what}`;
 await mkdir(tmp,{recursive:true});
 const server=await createServer({logLevel:'error',server:{port:0,host:'127.0.0.1'},cacheDir:ENV+'/vite-cache-street',optimizeDeps:{entries:['tools/creature/street.html','tools/creature/viewer.html']}});
@@ -20,7 +20,7 @@ const shot=()=>page.screenshot({path:`${tmp}/${String(n++).padStart(5,'0')}.jpg`
 if (what==='street') {
   await page.goto(`${session.url}tools/creature/street.html?at=${arg('at','44.975858,-93.26976')}&heading=${arg('heading','121')}&hour=${hour}&quality=high`);
   await page.waitForFunction(()=>window.street?.ready,null,{timeout:300000,polling:500});
-  await page.evaluate(()=>{const s=window.street;s.place(250);s.run(6,6.5);s.look([0,3,1.7],[190,0,26],44);});
+  await page.evaluate(()=>{const s=window.street;s.place(235,-2);s.run(6,6.5);s.look([0,3,1.7],[190,0,26],44);});
   await page.waitForTimeout(12000);
   await page.evaluate(()=>window.street.hold(true));
   // it comes down the street past the eye's cross-roads, stops, roars, beats its tail and breathes fire's breath
@@ -31,7 +31,7 @@ if (what==='street') {
       if (i===Math.round(25*R)) c.act('swipe',{side:'L'});
       if (i===Math.round(29.5*R)) c.act('stomp',{side:'R'});
       const a=c.at,w=s.way,far=a.x*w.x+a.z*w.z;
-      s.look([0,4,1.75],[far,0,Math.max(24,34-far*.04)],Math.min(64,34+Math.max(0,190-far)*.28));
+      s.look([0,4,1.75],[far,0,Math.max(26,36-far*.05)],Math.min(48,36+Math.max(0,190-far)*.13));
       s.frame(1/R,go);
     },[i,RATE]);
     await shot();
