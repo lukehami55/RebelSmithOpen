@@ -1,0 +1,128 @@
+// The way it comes: from far out, through the widest streets there are, over low houses where the streets do not go its way,
+// round the tallest towers, and out of the water where there is some. Worked out on a raster about the place to protect. Pure.
+import {lengthOf,roundCorners,samples,tidy} from '../../core/line.js';
+
+export const CELL=8;
+/** Half the raster, metres: it starts at REACH from the pin and stops STOP short of it. */
+const HALF=840,REACH=760,STOP=46,N=Math.ceil(HALF*2/CELL);
+/** What a metre costs: the widest street 1, open land a little more, houses much more, a tower next to never. */
+const OPEN=1.9,WATER=1.75,LOW=3.4,MID=6.5,TALL=15,SUPER=70;
+const ofHeight=h=>h>70?SUPER:h>30?TALL:h>13?MID:LOW;
+const ofRoad=w=>w>=18?.95:w>=12?1:w>=9?1.2:w>=7?1.45:1.75;
+
+const at=v=>Math.floor((v+HALF)/CELL),centre=i=>(i+.5)*CELL-HALF;
+/** Cells whose middle lies in a ring (holes out), a row at a time. */
+function fill(outer,holes,visit) {
+  const rings=[outer,...holes ?? []];
+  let z0=Infinity,z1=-Infinity;
+  for (const p of outer) {z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);}
+  for (let j=Math.max(0,at(z0));j<=Math.min(N-1,at(z1));j++) {
+    const z=centre(j),cuts=[];
+    for (const ring of rings) for (let i=0,k=ring.length-1;i<ring.length;k=i++) {
+      const a=ring[k],b=ring[i];
+      if ((a[1]>z)!==(b[1]>z)) cuts.push(a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1]));
+    }
+    cuts.sort((a,b)=>a-b);
+    for (let q=0;q+1<cuts.length;q+=2) for (let i=Math.max(0,Math.ceil((cuts[q]+HALF)/CELL-.5));i<N && centre(i)<=cuts[q+1];i++) visit(j*N+i);
+  }
+}
+
+/** The ground about the pin as it would be to walk: {cost, wet}. roads {points,width}, water {outer,holes}, buildings {outer,height}. */
+export function terrain({roads=[],water=[],buildings=[]}) {
+  const cost=new Float32Array(N*N).fill(OPEN),wet=new Uint8Array(N*N),built=new Float32Array(N*N);
+  for (const w of water) fill(w.outer,w.holes,c=>{cost[c]=WATER;wet[c]=1;});
+  for (const b of buildings) {
+    const k=ofHeight(b.height);
+    // A thing this wide brushes what stands beside it: a tall one's cost spreads a cell about it.
+    fill(b.outer,null,c=>{built[c]=Math.max(built[c],k);if (k>=MID) for (const d of [-1,1,-N,N]) if (c+d>=0 && c+d<N*N) built[c+d]=Math.max(built[c+d],k*.3);});
+    // Smaller than a cell is something all the same.
+    const x=b.outer.reduce((s,p)=>s+p[0],0)/b.outer.length,z=b.outer.reduce((s,p)=>s+p[1],0)/b.outer.length,i=at(x),j=at(z);
+    if (i>=0 && j>=0 && i<N && j<N) built[j*N+i]=Math.max(built[j*N+i],k);
+  }
+  for (let c=0;c<N*N;c++) if (built[c]) cost[c]=Math.max(cost[c],built[c]);
+  for (const r of roads) {
+    const k=ofRoad(r.width);
+    for (const p of samples(r.points,CELL*.6)) {
+      const i=at(p.x),j=at(p.z);
+      if (i<0 || j<0 || i>=N || j>=N) continue;
+      const c=j*N+i;
+      // A street between towers is still a street, only tighter.
+      cost[c]=Math.min(cost[c],k+built[c]*.12);
+    }
+  }
+  return {cost,wet};
+}
+
+/** Cost of getting from the pin to every cell, and the way back. */
+function flood(cost) {
+  const far=new Float64Array(N*N).fill(Infinity),from=new Int32Array(N*N).fill(-1),heap=[],o=at(0)*N+at(0);
+  const push=(c,d)=>{let i=heap.length;heap.push([d,c]);while (i) {const p=(i-1)>>1;if (heap[p][0]<=heap[i][0]) break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p;}};
+  const pop=()=>{
+    const top=heap[0],last=heap.pop();
+    if (heap.length) {
+      heap[0]=last;
+      for (let i=0;;) {let k=i*2+1;if (k>=heap.length) break;if (k+1<heap.length && heap[k+1][0]<heap[k][0]) k++;if (heap[k][0]>=heap[i][0]) break;[heap[k],heap[i]]=[heap[i],heap[k]];i=k;}
+    }
+    return top;
+  };
+  far[o]=0;push(o,0);
+  while (heap.length) {
+    const [d,c]=pop();
+    if (d>far[c]) continue;
+    const i=c%N,j=(c-i)/N;
+    for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {
+      if (!a && !b || i+a<0 || j+b<0 || i+a>=N || j+b>=N) continue;
+      const q=c+b*N+a,next=d+(cost[c]+cost[q])/2*CELL*(a && b?Math.SQRT2:1);
+      if (next<far[q]) {far[q]=next;from[q]=c;push(q,next);}
+    }
+  }
+  return {far,from};
+}
+
+/**
+ * {path:[[x,z],...] from where it comes to a little short of the pin, length, from:'water'|'street'|'land'}.
+ * Its start is as far out as the stage allows; of all the ways in, one that is easy, long enough to fight along and good to look at.
+ */
+export function planApproach(features) {
+  const {cost,wet}=terrain(features),{far,from}=flood(cost);
+  let best=null;
+  for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
+    const a=k/72*Math.PI*2,x=Math.sin(a)*radius,z=Math.cos(a)*radius,c=at(z)*N+at(x);
+    if (!Number.isFinite(far[c])) continue;
+    // How much of the last stretch out there is water: it wades ashore.
+    let sea=0;
+    for (let r=radius;r>radius-200;r-=20) if (wet[at(Math.cos(a)*r)*N+at(Math.sin(a)*r)]) sea+=.1;
+    const score=far[c]/radius-Math.min(.9,sea)*1.5-radius/REACH*.35;
+    if (!best || score<best.score) best={score,c,sea};
+  }
+  const cells=[];
+  for (let c=best.c;c>=0;c=from[c]) cells.push([centre(c%N),centre((c-c%N)/N)]);
+  cells[cells.length-1]=[0,0];
+  // Off the raster's steps: string it, round it as something that size turns.
+  let line=tidy(cells,CELL*.9);
+  for (let pass=0;pass<2;pass++) line=tidy(line,CELL*.9);
+  line=roundCorners(line,46,6);
+  // It stops where it can reach the place.
+  const path=[];
+  for (const p of line) {if (Math.hypot(p[0],p[1])<STOP && path.length>1) break;path.push(p);}
+  const first=best.c,onStreet=cost[first]<1.5 && !wet[first];
+  return {path,length:lengthOf(path),from:best.sea>.25?'water':onStreet?'street':'land'};
+}
+
+/** The way as it is walked: where it is after s metres, and which way it faces. */
+export function createWay(path) {
+  const run=[0];
+  for (let i=1;i<path.length;i++) run.push(run[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
+  const length=run.at(-1);
+  const point=s=>{
+    const d=Math.max(0,Math.min(length,s));
+    let lo=1,hi=path.length-1;
+    while (lo<hi) {const m=(lo+hi)>>1;if (run[m]<d) lo=m+1;else hi=m;}
+    const t=(d-run[lo-1])/(run[lo]-run[lo-1] || 1),a=path[lo-1],b=path[lo];
+    return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  };
+  return {length,point,at(s) {
+    const [x,z]=point(s),a=point(s-14),b=point(s+14),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz) || 1;
+    return {x,z,dx:dx/l,dz:dz/l,yaw:Math.atan2(dx,dz)};
+  }};
+}
