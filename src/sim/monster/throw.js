@@ -9,8 +9,8 @@ export function aimOf(shot) {
 }
 /** Seconds in the air over a way of d metres. */
 export const flightOf=(speed,d)=>(.15+4.4/Math.sqrt(speed))*clamp(d/190,.62,1.4);
-/** What a throw is worth: a child's gentle one four fifths of an ordinary one, the hardest a third more. */
-export const powerOf=speed=>.8+.55*clamp((speed-4)/28,0,1)**.8;
+/** What a throw is worth: a child's gentle one nine tenths of an ordinary one, the hardest a third more. */
+export const powerOf=speed=>.92+.43*clamp((speed-4)/28,0,1)**.8;
 
 /** The way out of the hand that arrives at b after t seconds, falling as everything falls. */
 export function arc(a,b,t) {return {vx:(b.x-a.x)/t,vy:(b.y-a.y)/t+G*t/2,vz:(b.z-a.z)/t};}

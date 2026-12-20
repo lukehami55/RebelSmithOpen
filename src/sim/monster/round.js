@@ -84,7 +84,7 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
   const behind=()=>clamp((r.s/length-(1-r.hp/100))/.22,-1,1);
   function pace() {
     const k=behind();
-    return TEMPER[r.temper].pace*(k>0?lerp(1,.5,k):lerp(1,1.2,-k));
+    return TEMPER[r.temper].pace*(k>0?lerp(1,.62,k):lerp(1,1.2,-k));
   }
   function reel(dt) {
     r.reeling+=dt;
