@@ -41,7 +41,7 @@ const spanOf=(list,more)=>{
   return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
 };
 
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false,burns={}}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -705,7 +705,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (b.hp<=0 && !b.gone) build.hurt(b,1,{x:f.x,y:f.y,z:f.z,weapon:'fire'});
     },
   };
-  const fire=createFire({world,effects,events,random:R,detail,hooks:fireHooks});
+  const fire=createFire({world,effects,events,random:R,detail,hooks:fireHooks,...burns});
   /** Blacken loose triangles. */
   function charMesh(n) {
     if (n.type!=='mesh' || !n.packet.color) return;
@@ -833,7 +833,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   const api={
-    damage,blast,update,ram,nudge,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
+    damage,blast,update,ram,nudge,reset,jets,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
     /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
     work(ms) {
       for (const end=performance.now()+ms;performance.now()<end;) {

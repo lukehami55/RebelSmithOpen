@@ -1,0 +1,140 @@
+// Fire the size of a house. The game's standing flames (game/fx/flames.js) are made for a bench or a tree seen on foot; from a bucket
+// thirty metres off, a burning home is something else: a mass that pours out of a window, bends up the wall and tears open into soot at
+// its tips, a ragged front along an eave, a roof with a bed of fire in it. One instanced draw of soft sheets, each with its own clock.
+import * as THREE from 'three';
+import {env} from '../../render/environment.js';
+
+const CAP=520;
+/** How a full fire stands on each kind of seat, in metres: sheets, how wide and tall one is, how far it leans out before it climbs. */
+const STAND={
+  window:{n:5,wide:1,tall:3.6,out:.34,deep:.1,spread:.45},
+  eave:{n:8,wide:1.15,tall:2.9,out:.2,deep:.25,spread:1.05},
+  roof:{n:11,wide:1.7,tall:4.3,out:0,deep:2.6,spread:2.8},
+  heap:{n:6,wide:2.1,tall:2.1,out:0,deep:2.2,spread:2.4},
+};
+const VERT=/* glsl */`
+attribute vec4 aFoot;attribute vec4 aShape;attribute vec4 aOut;attribute vec2 aDrift;
+varying vec2 vQ;varying vec4 vShape;varying float vPhase;varying float vFar;
+void main(){
+  vQ=vec2(position.x*2.,position.y);vShape=aShape;vPhase=aOut.w;
+  float y=position.y,h=aShape.y;
+  vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));
+  vec3 look=normalize(aFoot.xyz-cameraPosition),camUp=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+  vec3 up=normalize(mix(vec3(0.,1.,0.),camUp,.5*smoothstep(.3,.95,abs(look.y))));
+  // Out through the opening first, then up and back along the wall, and over with the wind.
+  float bow=aFoot.w*(sin(min(1.,y*2.4)*1.571)*(1.-.55*smoothstep(.35,1.,y)));
+  vec3 p=aFoot.xyz+right*(position.x*aShape.x*(1.+.35*y))+up*((y-.07)*h)+aOut.xyz*bow+vec3(aDrift.x,0.,aDrift.y)*y*y*h;
+  vec4 mv=viewMatrix*vec4(p,1.);
+  vFar=length(mv.xyz);
+  gl_Position=projectionMatrix*mv;
+  // Drawn a little nearer than it stands, so that the wall it leans on never cuts it in a straight line.
+  vec4 f=projectionMatrix*vec4(mv.xyz*max(.6,1.-aShape.x*.28/max(vFar,.01)),1.);
+  if(f.w>0.)gl_Position.z=f.z/f.w*gl_Position.w;
+}`;
+export const BURN=/* glsl */`
+// Soot glowing: from a dull red through orange to straw, brighter than the picture where it is hottest.
+vec3 burn(float t){
+  vec3 c=vec3(.5,.05,.002)*smoothstep(.0,.26,t);
+  c+=vec3(.8,.27,.012)*smoothstep(.12,.6,t);
+  c+=vec3(.5,.42,.05)*smoothstep(.5,1.15,t);
+  return c+vec3(.42,.42,.18)*smoothstep(1.05,1.8,t);
+}`;
+const FRAG=/* glsl */`
+uniform sampler2D map;uniform float uDay;
+varying vec2 vQ;varying vec4 vShape;varying float vPhase;varying float vFar;
+#include <common>
+${BURN}
+void main(){
+  float seed=vShape.z,k=vShape.w,x=vQ.x,y=vQ.y,t=vPhase;
+  vec2 m=vec2(x*vShape.x*.5,y*vShape.y),sd=vec2(fract(seed*7.31),fract(seed*3.77));
+  // Metres, carried up by its own clock; the slow large folds carry the quick small ones with them.
+  float w0=texture2D(map,m*vec2(.085,.06)+sd-vec2(0.,t*.05)).r-.5;
+  vec2 q=m+vec2(w0*(.5+1.5*y),w0*.35);
+  float n1=texture2D(map,q*vec2(.17,.07)+sd.yx-vec2(0.,t*.07)).g;
+  q.x+=(n1-.5)*(.4+1.3*y);
+  float n2=texture2D(map,q*vec2(.4,.15)+sd*1.7-vec2(0.,t*.15)).b;
+  q+=(n2-.5)*vec2(.5,.3);
+  float n3=texture2D(map,q*vec2(.95,.37)+sd.yx*2.3-vec2(0.,t*.37)).r;
+  float n4=texture2D(map,q*vec2(2.2,.95)+sd*3.1-vec2(0.,t*.9)).g;
+  float f=n1*.46+(n2*.9-.2)*.3+n3*.17+n4*.07;
+  float side=1.-pow(abs(x+w0*.5*y)*(1.+.75*y),2.),foot=smoothstep(0.,.05+.22*n2,y-.1*n3+.03-.06*x*x),top=1.-smoothstep(.1,1.,y);
+  float d=(side*(.5+.6*top)+(f-.5)*(3.3+2.6*y)-.56-.3*y*(1.3-k))*smoothstep(1.,.7,abs(x))*smoothstep(1.,.8,y);
+  d=clamp(d,0.,1.4)*foot;
+  // Folds edge on are bright; between them hangs soot.
+  float fold=clamp(n2*2.-1.,0.,1.),fine=1.-abs(2.*n3-1.);
+  float crease=smoothstep(.46,.8,n2*.6+n3*.4);
+  float heat=.8*(.1+d*(.5+1.15*fold*fold+.6*fine*fine)*(1.7-1.2*y))*(.66+.46*crease)*(1.12-.3*y)*(.82+.3*k);
+  vec3 c=burn(heat)*mix(.68,1.15,uDay);
+  float lit=smoothstep(.02,.42,d*(1.1-.35*y)),soot=smoothstep(.3,.8,d)*smoothstep(.5,1.,y)*.22;
+  float cover=lit*min(1.,k*2.2)*smoothstep(.5,2.5,vFar);
+  if(cover<.004)discard;
+  gl_FragColor=vec4(c,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  // What it hides of what is behind grows with its soot; the light it adds does not.
+  gl_FragColor=vec4(gl_FragColor.rgb*cover,cover*clamp(.2+.42*heat+soot+.15*uDay,0.,.94));
+}`;
+
+export function createFlames(scene,map,{detail=1}={}) {
+  const cap=Math.round(CAP*Math.min(1.2,.35+.65*detail)),quad=new THREE.InstancedBufferGeometry(),rows=6,points=[],index=[];
+  for (let i=0;i<=rows;i++) points.push(-.5,i/rows,0,.5,i/rows,0);
+  for (let i=0;i<rows;i++) index.push(i*2,i*2+1,i*2+3,i*2,i*2+3,i*2+2);
+  quad.setAttribute('position',new THREE.Float32BufferAttribute(points,3));quad.setIndex(index);
+  const attr=(name,w)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*w),w);a.setUsage(THREE.DynamicDrawUsage);quad.setAttribute(name,a);return a;};
+  const aFoot=attr('aFoot',4),aShape=attr('aShape',4),aOut=attr('aOut',4),aDrift=attr('aDrift',2),uDay={value:1};
+  const material=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,uniforms:{map,uDay},transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
+  const mesh=new THREE.Mesh(quad,material);
+  Object.assign(mesh,{frustumCulled:false,renderOrder:7,name:'house flames',visible:false});
+  quad.instanceCount=0;
+  scene.add(mesh);
+  const fires=new Map(),order=[];
+  let serial=0;
+  const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s);};
+  /** The sheets of a seat: fixed places, sizes and seeds. */
+  function make(o) {
+    const q=STAND[o.kind],n=Math.max(2,Math.round(q.n*(.55+.45*Math.min(1,detail))*(o.kind==='window' || o.kind==='eave'?Math.max(.8,o.wide/1.6)**.6:1))),s0=++serial*11.7,list=[];
+    const across=o.kind==='eave'?o.wide:o.kind==='window'?o.wide*q.spread*2:q.spread;
+    for (let i=0;i<n;i++) {
+      const u=(i+.5+(hash(s0+i)-.5)*.9)/n-.5,v=hash(s0+i*3.1)-.5,mid=1-Math.abs(u)*.9;
+      list.push({u:u*across*.82,v:v*q.deep,w:q.wide*(.75+.6*hash(s0+i*7.7))*(o.kind==='window'?Math.max(.9,o.wide/1.5):1),h:q.tall*(.5+.6*hash(s0+i*9.1))*(.6+.4*mid),seed:hash(s0+i*13.3)*10,phase:hash(s0+i*17.9)*200,beat:1.1+hash(s0+i*5.1)*2.4});
+    }
+    return {o,q,list,k:0,want:0,clock:hash(s0)*50};
+  }
+  return {
+    mesh,material,
+    /** o: {kind,x,y,z,nx,ny,nz,wide}; want 0..1 is set each frame on what this returns. */
+    add(key,o) {const e=make(o);fires.set(key,e);return e;},
+    remove(key) {fires.delete(key);},
+    clear() {fires.clear();quad.instanceCount=0;mesh.visible=false;},
+    update(dt,camera,wind) {
+      uDay.value=1-env.uNight.value;
+      const c=camera.position;
+      order.length=0;
+      for (const e of fires.values()) {
+        e.clock+=dt;
+        e.k+=(e.want-e.k)*Math.min(1,dt*(e.want<e.k?4.5:1.6));
+        if (e.k>.015) {e.d=Math.hypot(e.o.x-c.x,e.o.y-c.y,e.o.z-c.z);order.push(e);}
+      }
+      order.sort((a,b)=>b.d-a.d);
+      let n=0,total=0;
+      for (const e of order) total+=e.list.length;
+      const share=Math.min(1,cap/Math.max(1,total)),gust=Math.hypot(wind.x,wind.z);
+      for (const e of order) {
+        const {o,q}=e,k=e.k,m=Math.max(1,Math.floor(e.list.length*share));
+        // Along the wall or over the roof: u runs across, v into the depth of the bed.
+        const hl=Math.hypot(o.nx,o.nz),tx=hl>.2?-o.nz/hl:1,tz=hl>.2?o.nx/hl:0,flat=o.kind==='roof';
+        for (let i=0;i<m && n<cap;i++,n++) {
+          const s=e.list[i],pulse=1+.16*Math.sin(e.clock*s.beat*2.1+s.seed)+.1*Math.sin(e.clock*s.beat*5.3+s.seed*3),h=s.h*(.3+.8*k)*pulse,w=s.w*(.55+.5*k);
+          s.phase=(s.phase+dt*(2.6+1.15*Math.sqrt(h)*3))%10000;
+          const x=o.x+tx*s.u+(flat?(hl>.2?o.nx/hl:0)*s.v:o.nx*(.05+s.v*.3)),z=o.z+tz*s.u+(flat?(hl>.2?o.nz/hl:1)*s.v:o.nz*(.05+s.v*.3));
+          const y=flat?o.y-((x-o.x)*o.nx+(z-o.z)*o.nz)/Math.max(.35,o.ny)-.12:o.y;
+          aFoot.setXYZW(n,x,y,z,q.out*(.5+.7*k));aShape.setXYZW(n,w,h,s.seed,k);aOut.setXYZW(n,flat || o.kind==='heap'?0:o.nx,0,flat || o.kind==='heap'?0:o.nz,s.phase);
+          aDrift.setXY(n,wind.x*.062+.05*Math.sin(e.clock*.9+s.seed)*gust*.3,wind.z*.062+.05*Math.cos(e.clock*.7+s.seed)*gust*.3);
+        }
+      }
+      quad.instanceCount=n;mesh.visible=n>0;
+      if (n) for (const a of [aFoot,aShape,aOut,aDrift]) {a.clearUpdateRanges();a.addUpdateRange(0,n*a.itemSize);a.needsUpdate=true;}
+    },
+    warm(on) {mesh.visible=on;quad.instanceCount=on?1:0;},
+  };
+}

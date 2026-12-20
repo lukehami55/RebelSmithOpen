@@ -1,0 +1,116 @@
+// The homes as they burn: flames standing in windows, along eaves and on roofs as strongly as the round says, the glow they throw on
+// the street, smoke, black walls, holes burnt through, and the fall of one that was lost. The round decides; this only shows it.
+import {env} from '../../render/environment.js';
+import {clamp} from '../../game/core/math.js';
+import {createFlames} from './flames.js';
+import {createFacade} from './facade.js';
+
+const SHAPE={ // how a full fire stands on each kind of seat: along the wall, out from it, how tall
+  window:{length:1.5,width:.5,height:.5,tall:1.75,size:1.9,down:.75,out:.16},
+  eave:{length:3.6,width:.7,height:.25,tall:1.35,size:2.6,down:.1,out:.12},
+  roof:{length:3.2,width:2.6,height:0,tall:1.4,size:3.2,down:.15,out:0},
+};
+/** Most homes that may come down whole; larger ones burn out and stand. */
+const FALLS={area:700,height:13};
+
+export function createHouses({scene,camera,effects,destruct,view,random:R,detail=1}) {
+  const {fire,build}=destruct,glows=[],flames=createFlames(scene,effects.particles.map,{detail}),facade=createFacade(scene,effects.particles.map);
+  let held=new Map(),units=[],clock=0,tick=0;
+  const r=(a,b)=>a+R()*(b-a);
+
+  function begin(list) {
+    for (const f of held.values()) fire.release(f);
+    held=new Map();units=list;
+    flames.clear();facade.clear();
+    for (const u of units) {Object.assign(u,{fell:0,opened:0});facade.add(u);}
+  }
+  function stand(u,s) {
+    const q=SHAPE[s.kind],wide=s.kind==='window'?s.wide*1.05:s.kind==='eave'?s.wide:q.length,fx=s.kind==='roof'?1:-s.nz,fz=s.kind==='roof'?0:s.nx;
+    const f=fire.hold({sheets:false,drawn:flames.add(s,{kind:s.kind,x:s.x+s.nx*.1,y:s.y-(s.foot || (s.kind==='window'?.5:.05)),z:s.z+s.nz*.1,nx:s.nx,ny:s.ny,nz:s.nz,wide:s.wide}),x:s.x+s.nx*q.out,y:s.y-(s.foot || q.down),z:s.z+s.nz*q.out,fx,fz,nx:s.nx,nz:s.nz,length:wide,width:q.width,height:q.height,tall:q.tall,size:q.size,
+      face:s.kind==='roof'?null:{nx:s.nx,ny:0,nz:s.nz},foot:s.kind==='roof'?(x,z)=>s.y-((x-s.x)*s.nx+(z-s.z)*s.nz)/Math.max(.35,s.ny)-.15:null});
+    held.set(s,f);
+    return f;
+  }
+  /** What fire does to the wall it stands on, a few times a second and never all at once. */
+  function mark(u,s) {
+    if (u.lost || u.b.gone) return;
+    s.mark??=0;
+    if (s.char-s.mark>.07) {
+      s.mark=s.char;
+      build.char(u.b,s.x,s.y+(s.kind==='window'?1.1:.2),s.z,1.5+3.6*s.char,.24);
+    }
+    if (s.kind==='window' && s.fire>.28 && !s.blown) {
+      s.blown=true;
+      if (!s.blank) build.windows(u.b,s.x,s.y,s.z,1.1);
+    }
+    if (s.kind==='roof' && s.fire>.72 && !s.through && u.opened<2 && u.b.area<FALLS.area) {
+      s.through=true;u.opened++;
+      build.char(u.b,s.x,s.y,s.z,3.4,.7);
+      build.open(u.b,s.x,s.y,s.z,s.nx,s.ny,s.nz,1.05,{quiet:true});
+    }
+  }
+  /** A home is lost: what can fall falls in; the rest is left black and glowing. */
+  function lose(u) {
+    const {b}=u;
+    if (b.gone) return false;
+    if (b.area<FALLS.area && b.height<FALLS.height) {
+      build.collapse(b,b.x,b.base+b.height*.5,b.z,'fire');
+      u.fell=clock;
+      facade.drop(u);
+      for (const s of u.seats) { // what burned in its walls burns on in the heap
+        const f=held.get(s);
+        if (f) {flames.remove(s);f.drawn=flames.add(s,{kind:'heap',x:f.x,y:f.y,z:f.z,nx:0,ny:1,nz:0,wide:2});f.drawn.k=.5;}
+      }
+      return true;
+    }
+    for (const s of u.seats) build.char(b,s.x,s.y,s.z,6,.6);
+    return false;
+  }
+  /** Embers and sparks go up as something falls or bursts. */
+  function shower(x,y,z,k,wide=3) {
+    for (let i=0;i<70*k*detail;i++) effects.particles.fire({x:x+r(-wide,wide),y:y+r(0,1.5),z:z+r(-wide,wide),vx:r(-2,2),vy:r(3,11)*Math.sqrt(k),vz:r(-2,2),size:r(.03,.07),sizeEnd:.012,r:3.6,g:1.5,b:.26,r2:1.8,g2:.25,b2:.03,life:r(1.2,3.4),lift:-.6,drag:.75,wind:.9,stretch:.1,fadeIn:.02,weak:true});
+  }
+  function update(dt) {
+    clock+=dt;tick++;
+    glows.length=0;
+    const night=env.uNight.value;
+    for (const u of units) {
+      let sum=0,cx=0,cy=0,cz=0,top=-1e9;
+      u.seats.forEach((s,i)=>{
+        let f=held.get(s);
+        if (s.fire<=0) {
+          if (f) {
+            f.want=f.drawn.want=0;s.shown=f.drawn.k;
+            if (!f.idle) f.idle=clock;
+            if (clock-f.idle>3) {fire.release(f);held.delete(s);flames.remove(s);s.shown=0;}
+          }
+          return;
+        }
+        f??=stand(u,s);
+        f.idle=0;
+        f.want=f.drawn.want=clamp(.18+s.fire*.95,0,1.1)*(u.lost?Math.min(1,s.fire*1.1):1);
+        s.shown=f.drawn.k;
+        if (u.fell && clock-u.fell>.9) { // it burns on where it came down
+          const g=view.groundAt(s.x-s.nx*1.6,s.z-s.nz*1.6,u.b.roof+2);
+          f.x+=(s.x-s.nx*1.6-f.x)*Math.min(1,dt*2);f.z+=(s.z-s.nz*1.6-f.z)*Math.min(1,dt*2);
+          f.y+=((g?.y ?? u.b.base)+.1-f.y)*Math.min(1,dt*3);
+          f.foot=null;f.face=null;f.tall=1;
+          Object.assign(f.drawn.o,{x:f.x,y:f.y,z:f.z});
+        }
+        if ((tick+i*7)%22===0) mark(u,s);
+        sum+=s.fire;cx+=f.x*s.fire;cy+=f.y*s.fire;cz+=f.z*s.fire;top=Math.max(top,f.y);
+      });
+      if (sum<.05) continue;
+      const k=Math.min(1,sum/4);
+      // One column for a home, not one for every window: it leaves from the highest of them and leans with the wind.
+      effects.column(u,{x:cx/sum,y:top+1.5,z:cz/sum,size:1.5+2.2*Math.min(1.6,sum/4),k:.25+.75*k,shade:.05},dt);
+      // Light on whatever is near, in the same field the street lamps use.
+      if (night>.02) glows.push({x:cx/sum,y:cy/sum+2,z:cz/sum,r:17+13*k,high:9,rgb:[1,.42,.11],k:(.5+1.15*Math.min(1.5,sum/3))*(.9+.06*Math.sin(clock*11+u.x)+.05*Math.sin(clock*23.7+u.z))});
+    }
+    env.glows.length=0;
+    for (const g of glows) env.glows.push(g);
+    flames.update(dt,camera,effects.particles.wind);facade.update();
+  }
+  return {begin,update,lose,shower,held,flames,facade,clear() {begin([]);env.glows.length=0;},
+    warm(on) {flames.warm(on);facade.warm(on);}};
+}

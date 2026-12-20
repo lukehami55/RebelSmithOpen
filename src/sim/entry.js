@@ -4,5 +4,6 @@ const mode=new URLSearchParams(location.search).get('mode')?.toLowerCase();
 if (supported()) {
   if (mode==='destruction') import('./sandbox/main.js');
   else if (mode==='chase') import('./chase/main.js');
+  else if (mode==='fire') import('./fire/main.js');
   else import('./main.js');
 }

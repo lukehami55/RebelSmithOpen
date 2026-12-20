@@ -1,0 +1,209 @@
+// One round at one block: what lights, when and where, so that it builds from a single small fire to a last stand in about four minutes,
+// for a child who throws every ten seconds and for a strong arm with a pile beside it. It reads how often and how well water lands and
+// gives each about as much fire as they can nearly hold. It never puts a fire out for them and never lights a home to take it from them. Pure.
+import {clamp} from '../../game/core/math.js';
+import {fillOf} from './aim.js';
+
+export const PHASES=['learn','spread','turn','last'];
+/** Seconds of each after the first; the first ends when its fire is out. */
+export const LENGTH={spread:78,turn:80,last:58};
+/** Seconds an ember can be seen glowing on a roof before it takes. */
+export const WARN=8.5;
+// Fire (seats fully alight) an ordinary slow thrower can just about hold, by phase: at its start and at its end.
+const LOAD={learn:[1,1],spread:[3,7],turn:[8,12],last:[12,14]},EVERY={learn:99,spread:10,turn:7,last:6};
+
+/**
+ * blaze: the fires; stands: [{view:[{unit,seats}]}]: what is seen from each place the engine stops; hazards: [{kind,x,y,z,unit}].
+ * emit(type,e): phase, move, ember, wind, flare, hazard, boom, over.
+ */
+export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=>{},wind:first={x:2.2,z:.9}}) {
+  const {units}=blaze,R=random,stats={throws:0,helped:0,killed:0,embers:0,cooled:0,saves:0};
+  let phase='learn',t=0,total=0,stand=0,moving=false,next=0,gap=9,sinceThrow=99,worth=.9,pace=1,flared=false,danger=null,quiet=0,over=null,firstThrow=null,sinceMove=99,calm=0,moved=false;
+  const wind={...first},toward={...first};
+  let source=null;
+
+  const seen=i=>stands[i]?.view ?? [],inView=u=>seen(stand).some(v=>v.unit===u);
+  const standing=list=>list.filter(v=>!v.unit.lost);
+  /** How much this player can hold, 1 being a steady slow one. */
+  const skill=()=>clamp(Math.pow(fillOf(gap)/gap*worth/.14,.72),.72,5);
+  const along=()=>phase==='learn'?0:clamp(t/LENGTH[phase],0,1);
+  const want=()=>{const [a,b]=LOAD[phase];return (a+(b-a)*along())*(phase==='learn'?1:skill());};
+  const here=()=>seen(stand).flatMap(v=>v.unit.lost?[]:v.seats);
+  const load=()=>here().reduce((n,s)=>n+(s.fire>0?.35+.65*s.fire:s.ember>0?.3:0),0);
+
+  function go(name) {
+    phase=name;t=0;next=2.5;
+    emit('phase',{phase});
+    if (name==='turn') {turnWind();if (sinceMove>28) move();}
+    if (name==='last' && sinceMove>40) move();
+  }
+  /** On down the street to the stand from which there is most to do next; homes still whole there are what the next act is about. */
+  function move(force=false) {
+    const score=i=>standing(seen(i)).reduce((n,v)=>n+Math.min(6,v.seats.length)*(v.unit.touched?.8:1.15)+(v.unit.fire>0?1.2:0),0);
+    let best=stand,most=score(stand)*(force?0:.82);
+    for (let i=0;i<stands.length;i++) if ((i>stand || force && i!==stand) && score(i)>most) {most=score(i);best=i;}
+    if (best===stand) return false;
+    const from=stand;
+    stand=best;moving=true;sinceMove=0;
+    emit('move',{from,to:stand});
+    return true;
+  }
+  /** The wind goes round toward homes the fire has not reached. */
+  function turnWind() {
+    const hot=here().filter(s=>s.fire>0),from=hot[0] ?? here()[0],fresh=seen(stand).filter(v=>!v.unit.lost && !v.unit.fire).sort((a,b)=>a.unit.touched-b.unit.touched)[0];
+    const speed=5.2;
+    if (from && fresh) {
+      const s=fresh.seats[0],d=Math.hypot(s.x-from.x,s.z-from.z) || 1;
+      toward.x=(s.x-from.x)/d*speed;toward.z=(s.z-from.z)/d*speed;
+    } else {const a=Math.atan2(wind.x,wind.z)+2;toward.x=Math.sin(a)*speed;toward.z=Math.cos(a)*speed;}
+    emit('wind',{x:toward.x,z:toward.z});
+  }
+  /** A brand rides the wind from something alight to a roof or a wall that is not. Returns the seat. */
+  function ember(warn=WARN) {
+    const list=standing(seen(stand));
+    const hot=list.flatMap(v=>v.seats).concat(units.flatMap(u=>u.seats)).filter(s=>s.fire>.2);
+    const from=hot[Math.floor(R()*Math.min(6,hot.length))] ?? source;
+    // A home that is not burning comes first, downwind before upwind, its roof before its walls.
+    let best=null,most=-Infinity;
+    for (const v of list) for (const s of v.seats) {
+      if (s.fire>0 || s.ember>0 || s.wet>.5) continue;
+      const dx=from?s.x-from.x:0,dz=from?s.z-from.z:0,d=Math.hypot(dx,dz) || 1,down=(dx*toward.x+dz*toward.z)/(d*(Math.hypot(toward.x,toward.z) || 1));
+      const k=(v.unit.fire>0?0:1.6)+down*.9-Math.abs(d-20)*.022+(s.kind==='roof'?.8:s.kind==='eave'?.4:0)-s.wet*1.4-(v.unit===from?.unit?1.6:0)+R()*.9;
+      if (k>most) {most=k;best=s;}
+    }
+    if (!best) return null;
+    const flight=from?clamp(Math.hypot(best.x-from.x,best.z-from.z)/9,1.2,3.4):1.4;
+    brands.push({seat:best,left:flight,warn});
+    emit('ember',{seat:best,from,flight,warn});
+    return best;
+  }
+  const brands=[];
+  /** What is already alight jumps up: the two hottest, and what is beside them. */
+  function flare() {
+    const hot=here().filter(s=>s.fire>0).sort((a,b)=>b.fire-a.fire).slice(0,2);
+    if (!hot.length) {ember(6.5);ember(8);return;}
+    for (const s of hot) s.fire=Math.min(1,s.fire+.35);
+    emit('flare',{seats:hot});
+  }
+  /** A tank or a car close to the fire has begun to vent: wet it before it goes. */
+  function threaten() {
+    if (danger || !hazards.length) return;
+    const hot=here().filter(s=>s.fire>0),h=hazards.filter(h=>!h.spent && (h.stands?.includes(stand) ?? true)).sort((a,b)=>near(a,hot)-near(b,hot))[0];
+    if (!h) return;
+    h.spent=true;
+    danger={...h,left:13,total:13,cool:0};
+    emit('hazard',danger);
+  }
+  const near=(h,list)=>list.reduce((m,s)=>Math.min(m,Math.hypot(s.x-h.x,s.z-h.z)),60);
+
+  /** The first fire: one small one, in plain sight from the first stand. */
+  function start() {
+    const list=seen(0).slice().sort((a,b)=>b.seats.length-a.seats.length),v=list.find(v=>v.first) ?? list[0];
+    const s=v?.seats.find(s=>s.first) ?? v?.seats[0];
+    if (!s) return null;
+    blaze.light(s,.3);
+    source=s;
+    emit('phase',{phase});
+    return s;
+  }
+  /** The engine stands again. */
+  function arrived() {moving=false;next=Math.min(next,1.2);}
+  /** Water came down: what blaze.douse said of it, and where, so that a tank in reach is cooled too. */
+  function landed(done,x,y,z,radius,amount) {
+    const helped=done.killed+done.embers+done.wetted>0 || done.cooled>.05;
+    stats.cooled+=done.cooled;stats.killed+=done.killed;stats.embers+=done.embers;
+    let cooled=false;
+    if (danger) {
+      const d=Math.hypot(danger.x-x,(danger.y-y)*.7,danger.z-z);
+      if (d<radius*1.1) {
+        cooled=true;
+        danger.cool+=amount*(1-.5*d/radius);danger.left+=1.5;
+        if (danger.cool>.55) {const h=danger;danger=null;stats.saves++;emit('cooled',h);}
+      }
+    }
+    if (helped || cooled) stats.helped++;
+    worth+=((clamp(done.cooled+done.embers*.6+Math.min(3,done.wetted)*.16+(cooled?.6:0),.12,2.6)*1.1)-worth)*.22;
+    return helped || cooled;
+  }
+  function thrown() {
+    stats.throws++;
+    if (firstThrow===null) firstThrow=total;
+    else gap+=(clamp(sinceThrow,.8,16)-gap)*(stats.throws<5?.5:.24);
+    sinceThrow=0;
+  }
+  function finish(result) {
+    if (over) return;
+    over=result;
+    emit('over',{result});
+  }
+  function update(dt) {
+    if (over) return;
+    total+=dt;sinceThrow+=dt;sinceMove+=dt;
+    // Someone who stopped throwing is not held to the pace they had.
+    if (sinceThrow>gap*1.6 && firstThrow!==null) gap=Math.min(14,gap+dt*.12);
+    const turn=1-Math.exp(-dt*.55);
+    wind.x+=(toward.x-wind.x)*turn;wind.z+=(toward.z-wind.z)*turn;
+    const now=load(),aim=want();
+    // Behind what was wanted it burns a little quicker, beyond it slower: never stopped, never a rush.
+    pace+=(clamp(aim/(now+.6),.5,1.45*Math.max(1,Math.pow(skill(),.8)))-pace)*Math.min(1,dt*.7);
+    const learning=phase==='learn';
+    for (let i=brands.length-1;i>=0;i--) if ((brands[i].left-=dt)<=0) {const b=brands.splice(i,1)[0];if (blaze.settle(b.seat,b.warn)) emit('settled',b);}
+    blaze.update(dt,{wind,spread:learning?0:phase==='spread'?.75:1,
+      pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.12});
+    if (danger && (danger.left-=dt)<=0) {
+      const h=danger;danger=null;
+      for (const s of blaze.seats) {const d=Math.hypot(s.x-h.x,s.y-h.y,s.z-h.z);if (d<12 && s.wet<.5 && R()<1.15-d/12) blaze.light(s,.3);}
+      emit('boom',h);
+    }
+    const whole=units.filter(u=>!u.lost);
+    if (!whole.length) {finish('lost');return;}
+    if (learning) {
+      // Held small until someone throws, and only the second fire starts the clock.
+      if (firstThrow!==null && (blaze.alight===0 && (quiet+=dt)>1.6 || total-firstThrow>26)) go('spread');
+      return;
+    }
+    t+=dt;
+    if (moving) return;
+    next-=dt;
+    if (next<=0 && (now<aim*.92 || phase==='last' && now<aim*1.1)) {
+      ember(phase==='last'?7.5:WARN);
+      if (phase!=='spread' && now<aim*.5) ember(WARN+1.5);
+      // More at once for a strong arm, each with its own warning.
+      for (let k=skill();k>1.7;k-=1) ember(WARN+R()*2);
+      next=EVERY[phase]/Math.pow(skill(),.8)*(.8+.4*R());
+    }
+    if (phase==='turn' && !flared && t>LENGTH.turn*.42) {flared=true;flare();threaten();}
+    if (phase==='spread' && t>LENGTH.spread*.46 && !moved) {moved=true;if (move()) return;}
+    if (phase==='spread' && t>LENGTH.spread*.6 && hazards.length>1 && !hazards.some(h=>h.spent)) threaten();
+    // Nothing left to do here while another stand has it: on.
+    const left=standing(seen(stand));
+    if (!left.length && sinceMove>4) move(true);
+    if (t<LENGTH[phase]) return;
+    if (phase==='spread') go('turn');
+    else if (phase==='turn') go('last');
+    else {
+      // The other crews are here. If the last home is nearly out it is worth a few seconds more to finish it.
+      calm+=dt;
+      if (now<.6 || calm>6) finish('held');
+    }
+  }
+  /** Homes the fire came to, and how many of them still stand. */
+  function tally() {
+    const met=units.filter(u=>u.touched),saved=met.filter(u=>!u.lost);
+    return {met:met.length,saved:saved.length,lost:met.length-saved.length,of:units.length,harm:saved.length?saved.reduce((s,u)=>s+u.damage,0)/saved.length:1};
+  }
+  return {start,update,arrived,thrown,landed,tally,stats,wind,ember,
+    get phase() {return phase;},get time() {return total;},get stand() {return stand;},get moving() {return moving;},get over() {return over;},
+    get danger() {return danger;},get begun() {return firstThrow!==null;},get pace() {return pace;},get skill() {return skill();},get load() {return load();},get wanted() {return want();},
+    /** Seconds until the other crews are here, once the last act has begun; null before. */
+    get left() {return phase==='last'?Math.max(0,LENGTH.last-t):null;},
+    /** 0..1 of the whole round. */
+    get progress() {const all=LENGTH.spread+LENGTH.turn+LENGTH.last;return phase==='learn'?0:Math.min(1,({spread:0,turn:LENGTH.spread,last:LENGTH.spread+LENGTH.turn}[phase]+t)/all);}};
+}
+
+/** Letter and points for a round. Homes first, then how little harm came to them, then how many throws did something. */
+export function rate({met,saved,harm},{throws,helped,killed,embers,saves}) {
+  const share=met?saved/met:1,accuracy=throws?helped/throws:0,mark=Math.round(70*share+18*share*(1-harm)+12*Math.min(1,accuracy*1.15));
+  const grade=share===1 && mark>=93?'S':mark>=80?'A':mark>=62?'B':mark>=42?'C':'D';
+  return {grade,mark,accuracy:Math.round(accuracy*100),points:saved*1000+Math.round(share*(1-harm)*600)+killed*40+embers*60+saves*150};
+}

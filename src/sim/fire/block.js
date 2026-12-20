@@ -1,0 +1,277 @@
+// What there is to save about a pin, read from the finished world: the homes, where on each of them fire can sit, and the places along
+// the street from which the bucket sees them. Nothing here knows any one place; a block without hydrants, trees or a street still plays.
+import {keyOf,ringArea,ringGap} from '../../world/destruction.js';
+import {clamp} from '../../game/core/math.js';
+
+const LOOK=58,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34;
+const NEVER=/^(canopy|tank|parking|wreck|water_tower|silo|greenhouse|bleachers|stadium)$/,SMALL=/^(garage|shed|strip-garage)$/;
+/** Where the eye rides while the engine drives: over the cab, under the wires. */
+export const STOWED=4.5;
+
+/** A length of road the engine may drive, from lanes end to end: {length, at(s)->{x,y,z,dx,dz}}. points: [x,y,z]. Pure. */
+export function roadOf(points) {
+  const line=points.filter((p,i)=>!i || Math.hypot(p[0]-points[i-1][0],p[2]-points[i-1][2])>.05),run=[0];
+  for (let i=1;i<line.length;i++) run.push(run[i-1]+Math.hypot(line[i][0]-line[i-1][0],line[i][2]-line[i-1][2]));
+  const length=run.at(-1) ?? 0;
+  function at(s) {
+    s=clamp(s,0,length);
+    let lo=0,hi=run.length-1;
+    while (hi-lo>1) {const m=lo+hi>>1;if (run[m]<=s) lo=m;else hi=m;}
+    const a=line[lo],b=line[hi] ?? a,l=run[hi]-run[lo] || 1,k=(s-run[lo])/l;
+    return {x:a[0]+(b[0]-a[0])*k,y:a[1]+(b[1]-a[1])*k,z:a[2]+(b[2]-a[2])*k,dx:(b[0]-a[0])/l,dz:(b[2]-a[2])/l};
+  }
+  return {length,points:line,at};
+}
+
+/** The lane through or beside a point carried on both ways, always the straightest way on, for up to `reach` metres each way. Pure. */
+export function carryOn(lanes,lane,reach=130) {
+  const byId=new Map(lanes.map(l=>[l.id,l])),before=new Map();
+  for (const l of lanes) for (const n of l.next ?? []) {const id=n?.id ?? n;if (!before.has(id)) before.set(id,[]);before.get(id).push(l);}
+  const way=(p,q)=>{const l=Math.hypot(q[0]-p[0],q[2]-p[2]) || 1;return [(q[0]-p[0])/l,(q[2]-p[2])/l];};
+  const first=l=>way(l.points[0],l.points[1]),last=l=>way(l.points.at(-2),l.points.at(-1)),span=l=>l.points.reduce((s,p,i)=>i?s+Math.hypot(p[0]-l.points[i-1][0],p[2]-l.points[i-1][2]):0,0);
+  const used=new Set([lane]),chain=[lane];
+  for (const forward of [true,false]) {
+    let at=lane,run=0;
+    while (run<reach) {
+      const mine=forward?last(at):first(at);
+      const list=(forward?(at.next ?? []).map(n=>byId.get(n?.id ?? n)):before.get(at.id) ?? []).filter(l=>l && !l.gone && !used.has(l) && l.points.length>1);
+      let best=null,most=.82;
+      for (const l of list) {const w=forward?first(l):last(l),k=w[0]*mine[0]+w[1]*mine[1];if (k>most) {most=k;best=l;}}
+      if (!best) break;
+      used.add(best);run+=span(best);at=best;
+      if (forward) chain.push(best);else chain.unshift(best);
+    }
+  }
+  return chain.flatMap(l=>l.points);
+}
+
+/** Up to n of a list, spread: each taken is the one best by worth among those at least `gap` from all taken. Pure. */
+export function spaced(list,n,gap,worth=()=>0) {
+  const left=list.slice().sort((a,b)=>worth(b)-worth(a)),out=[];
+  for (const p of left) {
+    if (out.length>=n) break;
+    if (out.every(q=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)>=gap)) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Stands along the road, in the order the engine comes to them: up to `most`, each far enough on from the last to show something new.
+ * list: [{s,worth,ids:Set}]. Pure.
+ */
+export function chooseStands(list,most=3) {
+  if (!list.length) return [];
+  const out=[list.reduce((a,b)=>b.worth>a.worth?b:a)];
+  while (out.length<most) {
+    let best=null,top=0;
+    for (const c of list) {
+      // Far enough on to show something new, near enough that the drive there is a breath and not a wait.
+      const ways=out.map(o=>Math.abs(o.s-c.s));
+      if (Math.min(...ways)<17 || Math.min(...ways)>48) continue;
+      const fresh=[...c.ids].filter(id=>!out.some(o=>o.ids.has(id))).length;
+      // Homes not yet in any view count most; a stand that shows nothing new is worth the drive only if it sees as well as the best.
+      const k=c.worth*(fresh?.5+.35*fresh:.18);
+      if (k>top) {top=k;best=c;}
+    }
+    if (!best || top<out[0].worth*.2) break;
+    out.push(best);
+  }
+  return out.sort((a,b)=>a.s-b.s);
+}
+
+/**
+ * Surveys a place a slice at a time: run the generator until it returns {units, stands, road, hazards, hydrants}, or null when there is
+ * nothing that could burn. build: destruct.build; pieces: destruct.pieces; fleet for parked cars.
+ */
+export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}}) {
+  const {build,pieces}=destruct,homes=[];
+  const down=(x,z,top)=>view.raycast(x,top,z,0,-1,0,top+200,{posts:false,ground:false,sheer:false});
+  for (const tile of world.tiles.values()) for (const s of tile.meta?.buildings?.structures ?? []) {
+    const d=ringGap(s.ring,centre.x,centre.z),area=ringArea(s.ring);
+    if (d>150 || area<14 || s.height<2 || NEVER.test(s.kind)) continue;
+    const c=tile.colliders.find(c=>!c.gone && (c.kind ?? 'building')==='building' && keyOf(c)===s.id),b=c && build.buildingOf(c);
+    if (b) homes.push({b,d,area,small:SMALL.test(s.kind) || area<42,x:b.x,z:b.z,seats:null});
+  }
+  const above=s=>view.raycast(s.x+s.nx*.16,s.y,s.z+s.nz*.16,0,1,0,6,{posts:false,ground:false})?.t ?? 2.4;
+  yield;
+  // --- where on a home fire can sit ---
+  function seatsOf(h) {
+    if (h.seats) return h.seats;
+    const {b}=h,out=[],top=b.box[4]+6,high=Math.min(b.roof,b.base+OVER),ring=b.ring;
+    const w=b.windows ?? [];
+    for (let k=0;k<w.length;k+=3) {
+      if (w[k+1]>high+1) continue;
+      const [nx,nz]=build.wallNormal(b,w[k],w[k+2]);
+      // The middle of something low is a door, a garage's above all: its fire stands on the ground before it.
+      const low=b.height<14 && w[k+1]-b.base<1.42;
+      out.push({kind:'window',x:w[k],y:w[k+1],z:w[k+2],nx,ny:0,nz,wide:low?2.2:b.height>12?1.9:1.5,foot:low?w[k+1]-b.base-.06:0});
+    }
+    const tall=b.roof-b.base>OVER+4;
+    for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+      const p=ring[j],q=ring[i],l=Math.hypot(q[0]-p[0],q[1]-p[1]);
+      if (l<2.6) continue;
+      const n=Math.max(1,Math.round(l/5.2)),mx=(p[0]+q[0])/2,mz=(p[1]+q[1])/2,[nx,nz]=build.wallNormal(b,mx,mz);
+      for (let k=0;k<n;k++) {
+        const t=(k+.5)/n,x=p[0]+(q[0]-p[0])*t,z=p[1]+(q[1]-p[1])*t;
+        if (!tall) {
+          const g=down(x-nx*.3,z-nz*.3,top);
+          if (g && g.y>b.base+1.9 && g.y<b.roof+5) out.push({kind:'eave',x:x+nx*.1,y:g.y-.15,z:z+nz*.1,nx,ny:0,nz,wide:Math.min(4.2,l/n*.85)});
+        }
+        // No windows on record: a door or a vent in the wall will do.
+        if (!w.length) out.push({kind:'window',x,y:b.base+Math.min(1.5,b.height*.5),z,nx,ny:0,nz,wide:1.5,blank:true});
+      }
+    }
+    if (!tall) {
+      const [x0,,z0,x1,,z1]=b.box,step=Math.max(3.2,Math.sqrt((x1-x0)*(z1-z0)/40));
+      for (let x=x0+step*.5;x<x1;x+=step) for (let z=z0+step*.5;z<z1;z+=step) {
+        const g=down(x,z,top);
+        if (g && g.ny>.3 && g.y>b.base+1.9 && g.kind!=='tree' && ringGap(ring,x,z)<.1) out.push({kind:'roof',x:g.x,y:g.y,z:g.z,nx:g.nx,ny:g.ny,nz:g.nz,wide:2.8});
+      }
+    }
+    return h.seats=out;
+  }
+  // --- what the bucket can see ---
+  const leafy=(ex,ey,ez,dx,dy,dz,d)=>{let n=0;for (let t=2.5;t<d-1.2;t+=1.3) if (arena.env.leaves(ex+dx*t,ey+dy*t,ez+dz*t) && ++n>1) return true;return false;};
+  function sees(e,s) {
+    const dx=s.x+s.nx*.3-e.x,dy=s.y+(s.ny>.3?.5:.1)-e.y,dz=s.z+s.nz*.3-e.z,d=Math.hypot(dx,dy,dz);
+    if (d>LOOK+14 || dx*s.nx+dy*s.ny+dz*s.nz>-.12*d) return false;
+    const hit=view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-.35,{sheer:false,ground:false});
+    return !hit && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);
+  }
+  const wires=[];
+  /** Open air round the bucket, and on its way up from the cab. */
+  function clear(x,z,floor,high) {
+    for (const c of view.colliders(x,z,1.7)) if (!c.gone && c.kind!=='car' && c.y1>floor+STOWED-1.6 && c.y0<floor+high+1.6) return false;
+    for (let y=floor+STOWED-1;y<=floor+high+1.2;y+=1.4) for (const [ox,oz] of [[0,0],[1.6,0],[-1.6,0],[0,1.6],[0,-1.6]]) if (arena.env.leaves(x+ox,y,z+oz)) return false;
+    wires.length=0;
+    view.solids.wires(x-1.5,floor+STOWED-.6,z-1.5,x+1.5,floor+high+1.4,z+1.5,wires);
+    return !wires.length;
+  }
+  // --- along the street ---
+  const lanes=[...(world.network.lanes ?? [])].filter(l=>!l.gone && l.points?.length>1 && !/^(footway|path|cycleway|steps|track_rail)$/.test(l.cls ?? '')),near=[];
+  for (const l of lanes) {
+    let d=Infinity;
+    for (let i=1;i<l.points.length;i++) {const a=l.points[i-1],b=l.points[i],ux=b[0]-a[0],uz=b[2]-a[2],k=clamp(((centre.x-a[0])*ux+(centre.z-a[2])*uz)/(ux*ux+uz*uz || 1),0,1);d=Math.min(d,Math.hypot(a[0]+ux*k-centre.x,a[2]+uz*k-centre.z));}
+    if (d<95) near.push({l,d:d+(/service|alley|track/.test(l.cls ?? '') || l.service?28:0)+(/motorway|trunk/.test(l.cls ?? '')?60:0)});
+  }
+  near.sort((a,b)=>a.d-b.d);
+  const roads=[],drawn=new Set();
+  for (const {l,d} of near) {
+    if (roads.length>=4) break;
+    if (drawn.has(l.id)) continue;
+    const points=carryOn(lanes,l).map(p=>[p[0],view.floorAt(p[0],p[2],p[1]===p[1] && p[1]!==undefined?p[1]+1:undefined)?.y ?? p[1] ?? 0,p[2]]);
+    for (const o of near) if (o.l.points.every(p=>points.some(q=>Math.hypot(q[0]-p[0],q[2]-p[2])<7))) drawn.add(o.l.id);
+    roads.push({...roadOf(points),off:d});
+    yield;
+  }
+  // No road at all: it has driven onto the open ground by the pin.
+  if (!roads.length) {
+    const p=arena.openNear(centre.x,centre.z,0),h=homes.slice().sort((a,b)=>a.d-b.d)[0],dx=h?h.z-p.z:1,dz=h?p.x-h.x:0,l=Math.hypot(dx,dz) || 1;
+    roads.push({...roadOf([-9,0,9].map(k=>{const x=p.x+dx/l*k,z=p.z+dz/l*k;return [x,view.floorAt(x,z)?.y ?? p.y,z];})),off:0});
+  }
+  const spots=[];
+  for (const road of roads) {
+    let quick=[];
+    for (let s=6;s<road.length-5;s+=4.5) {
+      const p=road.at(s);
+      if (Math.hypot(p.x-centre.x,p.z-centre.z)>125) continue;
+      for (const side of [1,-1]) {
+        // Right hand of the way it drives is (-dz, dx).
+        const rx=-p.dz*side,rz=p.dx*side;
+        let worth=0;
+        for (const h of homes) {
+          const dx=h.x-p.x,dz=h.z-p.z,d=Math.max(4,ringGap(h.b.ring,p.x,p.z)),l=Math.hypot(dx,dz) || 1;
+          if (d>LOOK || (dx*rx+dz*rz)/l<.3) continue;
+          worth+=(h.small?.25:1)*clamp(1.35-Math.abs(d-19)/34,.1,1.3);
+        }
+        if (worth>.2) quick.push({road,s,side,p,rx,rz,worth:worth-road.off*.004-Math.hypot(p.x-centre.x,p.z-centre.z)*.006});
+      }
+    }
+    quick.sort((a,b)=>b.worth-a.worth);
+    spots.push(...spacedBy(quick,14));
+    yield;
+  }
+  function spacedBy(list,n) {const out=[];for (const q of list) {if (out.length>=n) break;if (out.every(o=>o.side!==q.side || Math.abs(o.s-q.s)>=8)) out.push(q);}return out;}
+  spots.sort((a,b)=>b.worth-a.worth);
+  const found=[];
+  for (const q of spots.slice(0,34)) {
+    let best=null;
+    for (const high of EYES) {
+      if (best && best.worth>7) break;
+      // The ladder leans away from the homes, so that more of them fits the view, or out over them past a tree.
+      for (const out of [-4.5,-1.5,3]) {
+        const x=q.p.x+q.rx*out,z=q.p.z+q.rz*out,floor=q.p.y;
+        if (!clear(x,z,floor,high)) continue;
+        const e={x,y:floor+high,z},seen=[];
+        for (const h of homes) {
+          const dx=h.x-x,dz=h.z-z,d=ringGap(h.b.ring,x,z);
+          if (d>LOOK || d<6 || (dx*q.rx+dz*q.rz)/(Math.hypot(dx,dz) || 1)<.18) continue;
+          const list=spaced(seatsOf(h).filter(s=>(s.x-x)*q.rx+(s.z-z)*q.rz>2),16,1.8,s=>-Math.hypot(s.x-x,s.y-e.y,s.z-z)+(s.kind==='window'?1:0)).filter(s=>sees(e,s));
+          if (list.length>=(h.small?2:3)) seen.push({h,seats:list,d});
+        }
+        const worth=seen.reduce((n,v)=>n+(v.h.small?.4:1)*Math.min(1,v.seats.length/7)*clamp(1.3-Math.abs(v.d-20)/40,.35,1.2),0)*3-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04;
+        if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth};
+        yield;
+      }
+    }
+    if (best) found.push({...q,...best,worth:best.worth-q.road.off*.008-Math.hypot(q.p.x-centre.x,q.p.z-centre.z)*.012,ids:new Set(best.seen.map(v=>v.h))});
+  }
+  if (!found.length) return null;
+  // One road for the whole round: the one whose stands together show most.
+  let road=null,picked=[],top=-1;
+  for (const r of roads) {
+    const list=chooseStands(found.filter(f=>f.road===r)),k=list.reduce((n,c)=>n+c.worth,0)*.5+new Set(list.flatMap(c=>[...c.ids])).size*1.6;
+    if (list.length && k>top) {top=k;road=r;picked=list;}
+  }
+  // Each home keeps the seats that can be seen from somewhere, a handful, of different kinds.
+  const units=new Map();
+  for (const c of picked) for (const v of c.seen) {
+    const list=units.get(v.h) ?? units.set(v.h,new Set()).get(v.h);
+    for (const s of v.seats) list.add(s);
+  }
+  const made=[...units].map(([h,set])=>{
+    const of=kind=>[...set].filter(s=>s.kind===kind),b=h.b;
+    const seats=[...spaced(of('window'),b.height>12?8:4,b.height>12?3.4:2.3),...spaced(of('eave'),3,3.4),...spaced(of('roof'),b.area>260?5:4,3.3)].slice(0,12).map((s,k)=>({...s,k}));
+    return {id:b.id,b,kind:b.kind,small:h.small,x:b.x,y:(b.base+Math.min(b.roof,b.base+OVER))/2,z:b.z,tough:{wood:1,metal:.75,brick:.85,concrete:.7,glass:.75}[b.material] ?? .9,seats,names:set};
+  }).filter(u=>u.seats.length>=2);
+  // Too many to follow are no fun: the ones most seen.
+  const keep=new Set(made.sort((a,b)=>b.seats.length*(b.small?.5:1)-a.seats.length*(a.small?.5:1)).slice(0,9));
+  const stands=picked.map(c=>({s:c.s,side:c.side,eye:c.e,high:c.high,out:c.out,p:c.p,rx:c.rx,rz:c.rz,
+    view:[...keep].filter(u=>c.ids.has(homes.find(h=>h.b===u.b))).map(u=>({unit:u,seats:u.seats.filter(s=>sees(c.e,s))})).filter(v=>v.seats.length>1)})).filter(c=>c.view.length);
+  if (!stands.length) return null;
+  const list=[...keep].filter(u=>stands.some(s=>s.view.some(v=>v.unit===u)));
+  // How much wall there is over a window before the eave: what smoke blackens.
+  for (const u of list) for (const s of u.seats) if (s.kind==='window') s.room=above(s);
+  yield;
+  // The first fire: a window or a wall seat in the middle of the first view, on an ordinary home.
+  const first=stands[0].view.slice().sort((a,b)=>(a.unit.small-b.unit.small) || facing(stands[0],b.unit)-facing(stands[0],a.unit))[0],seat=first.seats.find(s=>s.kind==='window') ?? first.seats[0];
+  first.first=true;seat.first=true;
+  // --- what else matters here: tanks and cars that could go, hydrants that could help ---
+  const hazards=[],hydrants=[];
+  for (const c of stands) {
+    const at={x:c.eye.x+c.rx*18,z:c.eye.z+c.rz*18};
+    for (const n of pieces.instances(at.x,at.z,26)) {
+      const gas=/^(propane|pump|dispenser)/.test(n.kind),main=/hydrant/.test(n.kind);
+      if (!gas && !main) continue;
+      const p={kind:gas?'gas':'hydrant',node:n,x:n.x,y:n.y0+n.h*.6,z:n.z,r:n.r,stands:[]},all=gas?hazards:hydrants;
+      if (all.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<2)) continue;
+      p.stands=stands.map((c,i)=>open(c.eye,p)?i:-1).filter(i=>i>=0);
+      if (p.stands.length) all.push(p);
+    }
+    if (hazards.length<4) {
+      const cars=[];
+      fleet.parkedNear(at.x,at.z,24,f=>cars.push(f));
+      for (const f of cars) {
+        const p={kind:'car',car:f,x:f.x,y:f.y+.9,z:f.z,r:2,stands:[]};
+        if (hazards.length>=5 || hazards.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<6) || !list.some(u=>ringGap(u.b.ring,p.x,p.z)<13) || Math.hypot(p.x-c.p.x,p.z-c.p.z)<9) continue;
+        p.stands=stands.map((c,i)=>open(c.eye,p)?i:-1).filter(i=>i>=0);
+        if (p.stands.length) hazards.push(p);
+      }
+    }
+    yield;
+  }
+  function open(e,p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<48 && d>9 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
+  return {units:list,stands,road,hazards,hydrants,homes};
+}
+/** How near the middle of a stand's view a home lies: 1 straight ahead. */
+const facing=(c,u)=>{const dx=u.x-c.eye.x,dz=u.z-c.eye.z;return (dx*c.rx+dz*c.rz)/(Math.hypot(dx,dz) || 1);};
