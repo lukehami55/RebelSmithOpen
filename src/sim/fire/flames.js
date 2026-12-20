@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {axesOf,edgeAt} from './edges.js';
+import {clamp} from '../../game/core/math.js';
 
 const CAP=1000;
 /** How a full fire stands on each kind of seat, in metres: sheets, how wide and tall one is, how far it leans out before it climbs. */
@@ -95,7 +96,7 @@ export function createFlames(scene,map,{detail=1}={}) {
   const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s);};
   /** The sheets of a seat: fixed places, sizes and seeds. */
   function make(o) {
-    const q=STAND[o.kind],n=Math.max(2,Math.round(q.n*(.55+.45*Math.min(1,detail))*(o.kind==='window' || o.kind==='eave'?Math.max(.8,o.wide/1.6)**.6:1))),s0=++serial*11.7,list=[],own=o.kind==='window'?.45+1.05*hash(s0*1.37)**1.3:.8+.4*hash(s0*1.37),bias=(hash(s0*2.3)-.5)*.5; // no two windows burn alike
+    const q=STAND[o.kind],n=Math.max(2,Math.round(q.n*(.55+.45*Math.min(1,detail))*(o.kind==='window' || o.kind==='eave'?Math.max(.8,o.wide/1.6)**.6:1))),s0=++serial*11.7,list=[],own=o.kind==='window'?(o.breathes?.35+1.25*hash(s0*1.37)**1.6:.45+1.05*hash(s0*1.37)**1.3):.8+.4*hash(s0*1.37),bias=(hash(s0*2.3)-.5)*(o.breathes?1.1:.5); // no two windows burn alike
     const across=o.kind==='eave'?o.wide:o.kind==='window'?o.wide*q.spread*2:q.spread;
     for (let i=0;i<n;i++) {
       const u=(i+.5+(hash(s0+i)-.5)*.9)/n-.5,v=hash(s0+i*3.1)-.5,mid=1-Math.abs(u)*.9;
@@ -110,7 +111,9 @@ export function createFlames(scene,map,{detail=1}={}) {
         if (e>1) {s.u/=e;s.v/=e;}
       }
     }
-    return {o,q,list,own,bias,k:0,want:0,knock:0,size:1,broad:1,clock:hash(s0)*50};
+    // A window the fire has spread to flares and sinks on its own slow beat, so that a burning front is never a row of equal columns.
+    const breath=o.breathes?{a:.21+.3*hash(s0*5.1),b:.57+.5*hash(s0*6.7),p:hash(s0*7.3)*6.28,r:hash(s0*8.9)*6.28,sway:.13+.2*hash(s0*9.7)}:null;
+    return {o,q,list,own,bias,breath,k:0,want:0,knock:0,size:1,broad:1,clock:hash(s0)*50};
   }
   return {
     mesh,material,
@@ -124,7 +127,8 @@ export function createFlames(scene,map,{detail=1}={}) {
       order.length=0;
       for (const e of fires.values()) {
         e.clock+=dt;
-        e.k+=(e.want-e.k)*Math.min(1,dt*(e.want<e.k?4.5:1.6));e.knock=Math.max(0,e.knock-dt*.75);
+        const B=e.breath,goal=B?e.want*clamp(1+1.1*(.6*Math.sin(e.clock*B.a+B.p)+.4*Math.sin(e.clock*B.b+B.r)),.06,1.35):e.want;
+        e.k+=(goal-e.k)*Math.min(1,dt*(goal<e.k?(B?1.2:4.5):1.6));e.knock=Math.max(0,e.knock-dt*.75);
         if (e.k>.015) {e.d=Math.hypot(e.o.x-c.x,e.o.y-c.y,e.o.z-c.z);order.push(e);}
       }
       order.sort((a,b)=>b.d-a.d);
@@ -141,7 +145,7 @@ export function createFlames(scene,map,{detail=1}={}) {
           const edge=o.kind==='eave',side=flat || o.kind==='heap'?1:.4+.6*Math.abs((c.x-o.x)*o.nx+(c.z-o.z)*o.nz)/Math.max(1,Math.hypot(c.x-o.x,c.z-o.z)),x=o.x+tx*s.u+(flat?(hl>.2?o.nx/hl:0)*s.v:o.nx*(edge?s.v:.05+s.v*.3)),z=o.z+tz*s.u+(flat?(hl>.2?o.nz/hl:1)*s.v:o.nz*(edge?s.v:.05+s.v*.3));
           const y=flat?o.y-((x-o.x)*o.nx+(z-o.z)*o.nz)/Math.max(.35,o.ny)-.12:o.y+s.lift+(edge?Math.max(0,-s.v)*(o.slope ?? 0):0);
           aFoot.setXYZW(n,x,y,z,q.out*(.5+.7*k)*side);aShape.setXYZW(n,w,h,s.seed,k);aOut.setXYZW(n,flat || o.kind==='heap'?0:o.nx,0,flat || o.kind==='heap'?0:o.nz,s.phase);
-          aDrift.setXY(n,wind.x*.062*lean+tx*e.bias*.3+.05*Math.sin(e.clock*.9+s.seed)*gust*.3,wind.z*.062*lean+tz*e.bias*.3+.05*Math.cos(e.clock*.7+s.seed)*gust*.3);
+          aDrift.setXY(n,wind.x*.062*lean+tx*(e.bias+(e.breath?e.breath.sway*Math.sin(e.clock*.31+e.breath.p):0))*.3+.05*Math.sin(e.clock*.9+s.seed)*gust*.3,wind.z*.062*lean+tz*(e.bias+(e.breath?e.breath.sway*Math.sin(e.clock*.31+e.breath.p):0))*.3+.05*Math.cos(e.clock*.7+s.seed)*gust*.3);
         }
       }
       quad.instanceCount=n;mesh.visible=n>0;

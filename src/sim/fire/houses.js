@@ -41,7 +41,7 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
     let beside=0;
     s.kin.forEach((k,j)=>{
       const want=u.fell?0:clamp((s.fire*1.15+(u.lost?1:u.damage*.75)-.36-.13*j)*2.3,0,1)*Math.min(1,s.fire*2.2);
-      if (want>.02 && !k.drawn) k.drawn=flames.add(k,{kind:'window',x:k.x+k.nx*.1,y:k.y-k.h*.4,z:k.z+k.nz*.1,nx:k.nx,ny:0,nz:k.nz,wide:k.w,open:k.h});
+      if (want>.02 && !k.drawn) k.drawn=flames.add(k,{kind:'window',x:k.x+k.nx*.1,y:k.y-k.h*.4,z:k.z+k.nz*.1,nx:k.nx,ny:0,nz:k.nz,wide:k.w,open:k.h,breathes:true});
       if (!k.drawn) return;
       Object.assign(k.drawn,{want:want*(.72+.28*k.drawn.own),size:u.grown,broad:1.1});
       k.shown=k.drawn.k;k.char=Math.min(1,Math.max(k.char,k.shown*.3)+dt*.02*k.shown);beside+=k.shown;
