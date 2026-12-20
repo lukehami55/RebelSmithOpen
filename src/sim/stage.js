@@ -31,11 +31,11 @@ function onLine(key,{x,z}) {
   return false;
 }
 
-/** rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
-export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity}) {
+/** restShadows: none are drawn while the sun and moon are too faint to cast one (sun.js). rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,restShadows=false}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
-  const sun=createSun(scene,sky.light.direction,tier.shadows);
+  const sun=createSun(scene,sky.light.direction,tier.shadows,undefined,undefined,{rests:restShadows});
   const ground=createGroundMaterials(textures);
   const reflects=settings.quality==='high';
   const {materials,props,kinds}=worldLook(time,reflects);

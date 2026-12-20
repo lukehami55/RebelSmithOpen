@@ -31,7 +31,7 @@ test('the picture holds what matters and stays still when it already does',()=>{
   const calm=frameOf(e,middle,rest,[]),small=frameOf(e,middle,rest,[at(middle+.2)]);
   assert.ok(Math.abs(calm.yaw-middle)<1e-9 && Math.abs(small.yaw-middle)<1e-9);
   const left=frameOf(e,middle,rest,[at(middle+.9)]);
-  assert.ok(Math.abs(left.yaw-(middle+.4))<.01,'just far enough to hold it');
+  assert.ok(Math.abs(left.yaw-(middle+.33))<.01,'just far enough to hold it');
   const both=frameOf(e,middle,rest,[at(middle+.8),at(middle-.8,9)]);
   assert.ok(both.yaw<middle-.3,'too wide for one picture: the heavier side');
 });

@@ -43,7 +43,7 @@ function loadScene() {
 }
 async function build() {
   const [{createStage},{createArena},{createDestruction},{createEffects},{survey},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createAssets}]=await loadScene();
-  const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420});
+  const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420,restShadows:true});
   const arena=createArena(stage.world),{view}=arena,random=rng(977);
   const effects=createEffects(stage.scene,view,{detail});
   const destruct=createDestruction({scene:stage.scene,world:view,effects,events:{on() {},emit:heard},renderer:stage.renderer,camera:stage.camera,detail,burns:{homes:false,max:10}});
