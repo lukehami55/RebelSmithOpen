@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {buildMound} from './walls.js';
+import {createWreck} from './wreck.js';
 import {createHeap} from './heap.js';
 import {members,panels} from './panels.js';
 import {STUFF,loosePiece} from './stuff.js';
@@ -41,4 +44,84 @@ test('every material has loose stuff with thickness and a sensible spread of siz
     const small=list.filter(p=>p.half[0]<.3).length;
     assert.ok(small>30 && small<198,m+' small '+small);
   }
+});
+
+test('overlapping falls keep distinct poses and shadows until baked, even beyond one whole page',()=>{
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial();
+  const piece={material:'wall',stride:6,layout:['position','normal'].map(name=>({name,size:3,type:Float32Array}))};
+  const triangle=[[0,3,0,0,1,0],[1,3,0,0,1,0],[0,3,1,0,1,0]];
+  const panel={c:[0,3,0],half:[.5,.5,.05],axes:[[1,0,0],[0,0,1],[0,1,0]],tris:[[piece,triangle]]};
+  const add=(n,x)=>wreck.add(Array(n).fill(panel),{materialFor:()=>base,ground:()=>0,random:rng(7),
+    move:()=>({x,z:0,start:0,vy:0,spin:0,bulk:0})});
+  const map=m=>{
+    const shader={uniforms:{},vertexShader:'',fragmentShader:''};
+    m.onBeforeCompile(shader);
+    return shader.uniforms.uPieces.value;
+  };
+  const a=add(16384,8),b=add(17000,19),c=add(1,27);
+  assert.deepEqual([a.count,b.count,c.count],[16384,17000,1]);
+  const texture=h=>map(h.meshes[0].material),overflow=texture(b);
+  assert.notEqual(texture(a),overflow);
+  assert.equal(texture(c),overflow);
+  let disposed=0;
+  overflow.addEventListener('dispose',()=>disposed++);
+  for (const [h,x] of [[a,8],[b,19],[c,27]]) {
+    assert.equal(map(h.meshes[0].customDepthMaterial),texture(h));
+    assert.equal(texture(h).image.data[h.at*16+4],x);
+    assert.equal(h.meshes[0].geometry.attributes.aPiece.array.at(-1),h.at+h.count-1);
+  }
+  c.remove();c.remove();
+  assert.equal(disposed,0);
+  for (let i=0;i<200 && !b.baked;i++) wreck.update(3);
+  assert.equal(disposed,1);
+  for (const [h,x] of [[a,8],[b,19]]) {
+    assert.ok(h.baked);
+    assert.equal(h.meshes[0].geometry.attributes.position.getX(0),x);
+  }
+  wreck.reset();
+  assert.equal(add(1,4).at,0);
+  wreck.dispose();base.dispose();
+});
+
+test('only immutable ruins release their arrays on upload, retaining bounds and draw counts',()=>{
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),ruin=new THREE.MeshStandardMaterial();
+  const hit=x=>wreck.add([],{extra:3,where:()=>[x,4,0],ground:()=>0,random:rng(31),ruin,
+    move:()=>({x,z:0,start:0,vy:0,spin:0})});
+  const attrs=g=>[...Object.values(g.attributes),g.index].filter(Boolean);
+  const a=hit(4),mesh=a.meshes[0];
+  for (const v of attrs(mesh.geometry)) {
+    v.onUploadCallback();
+    assert.ok(v.array,'the bake needs the moving vertices');
+  }
+  for (let i=0;i<100 && !a.baked;i++) wreck.update(1);
+  assert.ok(a.baked);
+  const g=mesh.geometry;
+  assert.ok(g.index.count>0);
+  for (const v of attrs(g)) {
+    const count=v.count;
+    assert.ok(v.array && count>0);
+    v.onUploadCallback();
+    assert.equal(v.array,null);
+    assert.equal(v.count,count);
+  }
+  assert.ok(g.boundingSphere.radius>0 && !g.boundingBox.isEmpty());
+  const b=hit(5);
+  for (let i=0;i<100 && !b.baked;i++) wreck.update(1);
+  assert.ok(b.baked);
+  assert.equal(mesh.geometry,g);
+  wreck.reset();
+  assert.equal(wreck.vertices,0);
+  wreck.dispose();ruin.dispose();
+});
+
+test('rising mounds keep their geometry bounds after the first shadow or colour upload',()=>{
+  const {mesh}=buildMound({ring:[[0,0],[4,0],[4,3],[0,3]],base:0,depth:()=>1,ground:()=>0,top:1},new THREE.MeshStandardMaterial());
+  const g=mesh.geometry;
+  for (const a of Object.values(g.attributes)) {
+    assert.ok(a.array);
+    a.onUploadCallback();
+    assert.equal(a.array,null);
+  }
+  assert.ok(g.attributes.position.count && g.boundingSphere.radius>0 && !g.boundingBox.isEmpty());
+  mesh.material.dispose();g.dispose();
 });

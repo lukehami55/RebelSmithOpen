@@ -1,5 +1,6 @@
 // Holes in walls and decks of things that are not buildings, and the heap a fallen building leaves.
 import * as THREE from 'three';
+import {fixedGeometry} from './fixed-geometry.js';
 import {holeSolids} from '../../world/destruction.js';
 import {rng} from '../../core/rng.js';
 
@@ -37,6 +38,7 @@ export function buildMound({ring,base,depth,ground,top,material,seed=1,id},share
   g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.setIndex(I);
   const flat=g.toNonIndexed();
   flat.computeVertexNormals();
+  fixedGeometry(flat);
   g.dispose();
   const mesh=new THREE.Mesh(flat,shared);
   Object.assign(mesh,{castShadow:true,receiveShadow:true,matrixAutoUpdate:false,name:'rubble'});

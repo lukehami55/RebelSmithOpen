@@ -13,6 +13,39 @@ import {clamp} from '../core/math.js';
 
 const FALLEN=12;
 
+/** Signed distance, capped where the depth stops changing on either side of the wall. */
+export function footprint(ring,inner=Infinity,outer=Infinity) {
+  const edges=ring.map(([bx,bz],i)=>{
+    const [ax,az]=ring[(i+ring.length-1)%ring.length],ux=bx-ax,uz=bz-az;
+    return {ax,az,bx,bz,ux,uz,l:ux*ux+uz*uz || 1,
+      left:Math.min(ax,bx)-1,right:Math.max(ax,bx)+1,low:Math.min(az,bz)-1,high:Math.max(az,bz)+1};
+  });
+  // heap.lay walks whole rows. Reuse the ray crossings and omit distant edges
+  // from the distance calculation only. Leave a metre of slack for rounding.
+  const reach=Math.max(inner,outer),crossings=[],near=[];
+  let row;
+  return (x,z)=>{
+    if (row!==z) {
+      row=z;crossings.length=near.length=0;
+      for (const e of edges) {
+        if ((e.bz>z)!==(e.az>z)) crossings.push((e.ax-e.bx)*(z-e.bz)/(e.az-e.bz)+e.bx);
+        if (z>=e.low-reach && z<=e.high+reach) near.push(e);
+      }
+    }
+    let inside=false;
+    for (const at of crossings) if (x<at) inside=!inside;
+    let best=inside?inner:outer;
+    for (let i=0;i<near.length;i++) {
+      const e=near[i];
+      if (x<e.left-best || x>e.right+best) continue;
+      const dx=x-e.ax,dz=z-e.az,t=clamp((dx*e.ux+dz*e.uz)/e.l,0,1),u=dx-e.ux*t,v=dz-e.uz*t;
+      // Neither component can exceed the distance. Only closer edges need hypot.
+      if (Math.abs(u)<best && Math.abs(v)<best) best=Math.min(best,Math.hypot(u,v));
+    }
+    return inside?-best:best;
+  };
+}
+
 export function createFall(ctx) {
   const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx,fallen=[];
   const topple=createTopple({...ctx,groundCache:base=>groundCache(base),whole:(b,x,y,z,weapon)=>whole(b,x,y,z,weapon)});
@@ -49,12 +82,13 @@ export function createFall(ctx) {
   const restAt=(b,x,z,y)=>b.S && !b.gone?restOn(b.S,x,z,y-.25):-Infinity;
   const others=b=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
   const tones=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
-  /** Oldest falls keep their heap; their thousands of pieces go once nobody is near. */
+  /** Retire distant falls only after landing and once their tile is out of view. */
   function keepFew(key,handle) {
     if (!handle) return;
     fallen.push({key,handle});
     for (let i=0;i<fallen.length && (fallen.length>FALLEN || wreck.vertices>900000);i++) {
-      if (effects.eye.distanceTo(fallen[i].handle.centre)<260) continue;
+      const h=fallen[i].handle;
+      if (!h.done || effects.eye.distanceTo(h.centre)<260 || h.meshes.some(m=>m.parent?.visible)) continue;
       fallen[i].handle.remove();fallen.splice(i--,1);
     }
   }
@@ -181,7 +215,11 @@ export function createFall(ctx) {
     const ground=yield* groundAfterIn(b.base,own.packets);
     const span=Math.sqrt(b.area),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
-    const lay=(px,pz)=>{const g=ringGap(b.ring,px,pz);let d=0;if (g===0) {let e=Infinity;for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((px-p[0])*ux+(pz-p[1])*uz)/l,0,1);e=Math.min(e,Math.hypot(px-p[0]-ux*t,pz-p[1]-uz*t));}d=.42+.58*clamp(e/inner,0,1);} else d=.42*clamp(1-g/(1.2+pile*.9),0,1);return d*pile*.62*(.72+.5*noise(px,pz));};
+    const outer=1.2+pile*.9,gap=footprint(b.ring,inner,outer);
+    const lay=(px,pz)=>{
+      const g=gap(px,pz),d=g<=0?.42+.58*clamp(-g/inner,0,1):.42*clamp(1-g/outer,0,1);
+      return d*pile*.62*(.72+.5*noise(px,pz));
+    };
     const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
     // What stood inside the ground (a wall cut into a slope) stays there, out of sight: it does not lie down in the hill to show through it.
     const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));

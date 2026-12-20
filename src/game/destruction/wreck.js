@@ -2,10 +2,11 @@
 // out when it breaks loose, on the heap as it lies by then; the vertex shader only carries it there. So nothing
 // jitters, nothing is bent or stretched, and a fallen house costs the frame no more than it did standing.
 import * as THREE from 'three';
+import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
 
-// Room for 16384 pieces in flight: ten houses brought down at once need about 9000, and one planned when none is free falls with none.
-const COLS=256,ROWS=256,EACH=4,PER=COLS/EACH,CAP=PER*ROWS;
+// A piece occupies four texels on one page. Keep the first page warm and add pages on demand.
+const COLS=256,ROWS=256,EACH=4,PER=COLS/EACH;
 const MOVE=/* glsl */`
 attribute float aPiece;uniform float uClock;uniform highp sampler2D uPieces;
 vec4 pieceData(int k) {int i=int(aPiece+.5);return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
@@ -43,17 +44,55 @@ const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE
 
 export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{}}) {
   const uDustMap=noise ?? {value:null},stills=new Map();
-  const uClock={value:0},data=new Float32Array(COLS*ROWS*4),texture=new THREE.DataTexture(data,COLS,ROWS,THREE.RGBAFormat,THREE.FloatType),uPieces={value:texture},variants=new Map(),group=new THREE.Group(),handles=new Set(),baking=[];
+  const uClock={value:0},group=new THREE.Group(),handles=new Set(),baking=[],pages=new Set();
   let job=null;
-  texture.needsUpdate=true;
   group.name='Fallen pieces';group.matrixAutoUpdate=false;
   scene.add(group);
-  const free=[{start:0,count:CAP}];
-  const take=n=>{for (const f of free) if (f.count>=n) {const at=f.start;f.start+=n;f.count-=n;return at;}return -1;};
-  const give=(start,count)=>{free.push({start,count});free.sort((p,q)=>p.start-q.start);for (let i=free.length-1;i>0;i--) if (free[i-1].start+free[i-1].count===free[i].start) {free[i-1].count+=free[i].count;free.splice(i,1);}};
+
+  // Each page has its own uniforms for both colour and shadow passes, sharing the warmed programs.
+  function pageFor(rows) {
+    const data=new Float32Array(COLS*rows*4),texture=new THREE.DataTexture(data,COLS,rows,THREE.RGBAFormat,THREE.FloatType),uPieces={value:texture};
+    texture.needsUpdate=true;
+    const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});
+    depth.onBeforeCompile=s=>{
+      s.uniforms.uClock=uClock;s.uniforms.uPieces=uPieces;
+      s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+MOVE).replace('void main() {','void main() {'+START).replace('#include <begin_vertex>','#include <begin_vertex>'+PLACE);
+    };
+    depth.customProgramCacheKey=()=>'piece-depth';
+    const page={data,texture,uPieces,depth,variants:new Map(),free:[{start:0,count:rows*PER}],users:0};
+    pages.add(page);
+    return page;
+  }
+  const first=pageFor(ROWS);
+  function disposePage(page) {
+    pages.delete(page);
+    for (const m of page.variants.values()) m.dispose();
+    page.depth.dispose();page.texture.dispose();
+  }
+  function reserve(count) {
+    for (const page of pages) for (const f of page.free) if (f.count>=count) {
+      const at=f.start;
+      f.start+=count;f.count-=count;page.users++;
+      return {page,at};
+    }
+    // A single building may exceed a whole page. Round up to rows, leaving room for smaller hits.
+    pageFor(Math.max(32,Math.ceil(count/PER)));
+    return reserve(count);
+  }
+  function release(handle) {
+    const {page,at:start,count}=handle;
+    handle.page=null;
+    if (--page.users===0 && page!==first) return disposePage(page);
+    const free=page.free;
+    free.push({start,count});
+    free.sort((p,q)=>p.start-q.start);
+    for (let i=free.length-1;i>0;i--) if (free[i-1].start+free[i-1].count===free[i].start) {
+      free[i-1].count+=free[i].count;free.splice(i,1);
+    }
+  }
 
   // Moving and resting pieces share one program (one link before play, not two): uStill skips the pose and lays the dust where the piece lies.
-  const lookOf=still=>(shader,r)=>{
+  const lookOf=(still,uPieces)=>(shader,r)=>{
     shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;shader.uniforms.uStill={value:still};
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
     // The pose is wanted by whichever comes first, the normal or the position.
@@ -61,23 +100,23 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif (pieceOn) objectNormal=pieceTurn(pieceQ,objectNormal);')
       .replace('#include <begin_vertex>','#include <begin_vertex>'+LOOK_PLACE);
   };
-  function look(base,still) {
-    const held=still?stills:variants;
+  function look(base,still,page=first) {
+    const held=still?stills:page.variants;
     if (held.has(base)) return held.get(base);
-    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0);
+    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces);
     m.onBeforeCompile=(shader,r)=>{base.onBeforeCompile?.(shader,r);own(shader,r);};
     m.customProgramCacheKey=()=>key()+'|pieces';
     m.side=THREE.DoubleSide;m.polygonOffset=false;
     held.set(base,m);
     return m;
   }
-  const variant=base=>look(base,false);
+  const variant=(base,page)=>look(base,false,page);
   /** The same look for pieces that will not move again: no lookups in the vertex stage. */
   const still=base=>look(base,true);
   const V=new THREE.Vector3();
   /** Write the place of rest into the geometry itself, a slice a frame, then draw it as any other mesh. */
   function* bake(handle) {
-    const turned=[];
+    const turned=[],{data}=handle.page;
     let work=0;
     for (const mesh of handle.meshes) {
       yield;
@@ -99,25 +138,19 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       const g=new THREE.BufferGeometry(),old=mesh.geometry;
       for (const [name,at] of Object.entries(old.attributes)) if (name!=='aPiece') g.setAttribute(name,name==='position'?new THREE.BufferAttribute(p,3):name==='normal'?new THREE.BufferAttribute(n,3,at.normalized):at.clone());
       if (old.index) g.setIndex(old.index.clone());
-      g.computeBoundingBox();g.computeBoundingSphere();
+      fixedGeometry(g);
       mesh.geometry=g;old.dispose();
       mesh.material=still(mesh.userData.base);mesh.customDepthMaterial=undefined;
     }
-    give(handle.at,handle.count);handle.baked=true;
+    release(handle);handle.baked=true;
   }
-  const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});
-  depth.onBeforeCompile=s=>{
-    s.uniforms.uClock=uClock;s.uniforms.uPieces=uPieces;
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+MOVE).replace('void main() {','void main() {'+START).replace('#include <begin_vertex>','#include <begin_vertex>'+PLACE);
-  };
-  depth.customProgramCacheKey=()=>'piece-depth';
 
   // --- coming to rest --------------------------------------------------------------
   const X=new THREE.Vector3(),Y=new THREE.Vector3(),Z=new THREE.Vector3(),M0=new THREE.Matrix4(),M1=new THREE.Matrix4(),Q=new THREE.Quaternion(),N=new THREE.Vector3(),E=new THREE.Vector3();
   /**
    * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}. Writes its texels.
    */
-  function plan(i,c,go,ground,random,record) {
+  function plan(data,i,c,go,ground,random,record) {
     const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground;
     let [x,z]=heap.roll(go.x,go.z,h);
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
@@ -161,8 +194,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   function add(clusters,options) {const g=addIn(clusters,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
   /** The same a little at a time. Nothing shows before it is complete; its clock starts then. */
   function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0}) {
-    const total=clusters.length+extra,at=take(total),planned=uClock.value;
-    if (at<0) return null;
+    const total=clusters.length+extra,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
     const record={end:0,box:new THREE.Box3()},meshes=[],solid={P:[],N:[],C:[],I:[],X:[]},byMaterial=new Map();
     const all=clusters.map(c=>({c,go:null}));
     for (let k=0;k<extra;k++) {
@@ -173,7 +205,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     all.forEach((o,k)=>{o.k=at+k;o.go=move(o.c,random);o.go.start+=uClock.value+start;});
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
-    for (const o of all) {plan(o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
+    for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
@@ -204,7 +236,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       id.forEach((k,t)=>ids.fill(k,t*3,t*3+3));
       g.setAttribute('aPiece',new THREE.BufferAttribute(ids,1));
       shape(g);
-      const mesh=new THREE.Mesh(g,variant(base));
+      const mesh=new THREE.Mesh(g,variant(base,page));
       mesh.userData.base=base;
       Object.assign(mesh,{castShadow:castShadow && !/Trim|Detail|Opening|Sign|Glass|fabric/i.test(piece.material),receiveShadow:true,matrixAutoUpdate:false,name:'fallen '+piece.material});
       mesh.customDepthMaterial=depth;
@@ -227,7 +259,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       g.setAttribute('aPiece',new THREE.BufferAttribute(I,1));
       g.setIndex(new THREE.BufferAttribute(X,1));
       shape(g);
-      const mesh=new THREE.Mesh(g,variant(ruin));
+      const mesh=new THREE.Mesh(g,variant(ruin,page));
       mesh.userData.base=ruin;
       Object.assign(mesh,{castShadow,receiveShadow:true,matrixAutoUpdate:false,name:'fallen stuff'});
       mesh.customDepthMaterial=depth;
@@ -238,8 +270,14 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     record.end+=late;
     texture.needsUpdate=true;
     for (const m of meshes) parent.add(m);
-    const handle={meshes,count:total,at,baked:false,until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
-      remove() {for (const m of meshes) {m.parent?.remove(m);m.geometry.dispose();}meshes.length=0;if (!handle.baked) give(at,total);handles.delete(handle);handle.gone=true;}};
+    const handle={meshes,count:total,at,page,baked:false,until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
+      remove() {
+        if (handle.gone) return;
+        for (const m of meshes) {m.parent?.remove(m);m.geometry.dispose();}
+        meshes.length=0;
+        if (!handle.baked) release(handle);
+        handles.delete(handle);handle.gone=true;
+      }};
     handles.add(handle);
     onDirty(handle.box);
     return handle;
@@ -307,7 +345,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       for (const [look,cast] of [[variant(base),true],[variant(base),false],[still(base),true]]) {
         const mesh=new THREE.Mesh(g,look);
         Object.assign(mesh,{receiveShadow:true,castShadow:cast,frustumCulled:false});
-        if (look!==still(base)) mesh.customDepthMaterial=depth;
+        if (look!==still(base)) mesh.customDepthMaterial=first.depth;
         out.push(mesh);
       }
     }
@@ -340,7 +378,19 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         while (performance.now()<end) if (baking[0].gone || job.next().done) {baking.shift();job=null;break;}
       }
     },
-    reset() {baking.length=0;job=null;for (const h of [...handles]) h.remove();free.length=0;free.push({start:0,count:CAP});uClock.value=0;},
-    dispose() {for (const h of [...handles]) h.remove();scene.remove(group);for (const m of [...variants.values(),...stills.values()]) m.dispose();depth.dispose();texture.dispose();},
+    reset() {
+      baking.length=0;job=null;
+      for (const h of [...handles]) h.remove();
+      // Jobs still being prepared have reserved space but no handle yet.
+      for (const page of pages) if (page!==first) disposePage(page);
+      first.users=0;first.free=[{start:0,count:ROWS*PER}];uClock.value=0;
+    },
+    dispose() {
+      baking.length=0;job=null;
+      for (const h of [...handles]) h.remove();
+      scene.remove(group);
+      for (const page of pages) disposePage(page);
+      for (const m of stills.values()) m.dispose();
+    },
   };
 }
