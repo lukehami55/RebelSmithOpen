@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {carryOn,chooseStands,roadOf} from './block.js';
+import {bestWay,carryOn,chooseStands,panesOf,roadOf,thickest} from './block.js';
 import {createRide,follower,frameOf} from './ride.js';
 import {createHighlights,worthOf} from './replay.js';
 import {pointedShot} from './pointer.js';
@@ -65,4 +65,30 @@ test('a throw by mouse is an ordinary tracker message',()=>{
   const soft=readShot(pointedShot(.3,.6,0)),hard=readShot(pointedShot(.3,.6,1));
   assert.ok(soft && hard && hard.speed>soft.speed*3);
   assert.equal(soft.x,.3);
+});
+test('the way to look takes in the most, and homes far off the side are left out of it',()=>{
+  const row=[-.9,-.8,0,.1,.2].map(yaw=>({yaw,worth:1}));
+  const all=bestWay(row,0);
+  assert.ok(row.every(s=>Math.abs(s.yaw-all)<=.66),'one picture holds all five');
+  assert.ok(bestWay([...row,{yaw:1.3,worth:5}],0)>.6);
+  assert.equal(bestWay([],1.2),1.2);
+});
+test('in open country the engine goes where homes stand together, a road beside them first',()=>{
+  const at=(x,z,way=true)=>({x,z,way});
+  const to=thickest([at(10,0),at(200,0),at(215,10),at(220,-12),at(900,0),at(905,3),at(907,8),at(910,0)]);
+  assert.equal(to.n,3);assert.ok(Math.abs(to.x-211)<2);
+  assert.ok(thickest([at(60,0,false),at(90,0)]).n===2);
+  assert.ok(thickest([at(0,60,false),at(0,-90)]).z===-90,'the one by the road');
+  assert.equal(thickest([]),null);
+});
+test('windows a wall shader draws are read back where it draws them',()=>{
+  // A wall 12 m long and 9 m high, three bays and three floors, running along x at z=2.
+  const mesh={index:[0,1,2,0,2,3],position:[5,1,2, 17,1,2, 17,10,2, 5,10,2],uv:[0,0, 3,0, 3,9, 0,9],extra:{aFacade:{array:[0,1,2,3].flatMap(()=>[3,9,4,0])}}};
+  const both=[0,1].map(tri=>panesOf({mesh,tri}));
+  assert.equal(both[0].length,9);
+  assert.deepEqual(both[0].map(p=>[p.x,p.z]),both[1].map(p=>[p.x,p.z]));
+  assert.ok(Math.abs(both[0][0].x-7)<1e-9 && Math.abs(both[0][0].y-2.56)<1e-9 && Math.abs(both[0][4].x-11)<1e-9);
+  assert.equal(panesOf({mesh,tri:0},5).length,3,'no higher than asked');
+  mesh.extra.aFacade.array=[0,1,2,3].flatMap(()=>[3,9,4,6*256]);
+  assert.equal(panesOf({mesh,tri:0}).length,0,'a parking deck has no rooms');
 });
