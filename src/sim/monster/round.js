@@ -30,7 +30,7 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
     last=name;
     if (name==='breath') open('chest',seconds);
     else if (name==='swipe') open('back',seconds+1);
-    else if (name==='lunge') {sidestep=-sidestep;r.act.side=sidestep;open(sidestep<0?'kneeL':'kneeR',seconds);}
+    else if (name==='lunge') {sidestep=-sidestep;r.act.side=sidestep;open(sidestep<0?'kneeR':'kneeL',seconds);}
     emit('act',{...r.act});
   }
   function end() {
@@ -139,7 +139,7 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
         shutAll();r.act=null;r.reeling=0;r.held=false;
         set('reel');emit('reel',{});
       } else if (r.hp<=floor) anger(r.temper+1);
-      else if (was==='open') stagger(weak==='back'?2.6:3.4,{weak,side:weak==='kneeL'?-1:weak==='kneeR'?1:0});
+      else if (was==='open') stagger(weak==='back'?2.6:3.4,{weak,side:weak==='kneeR'?-1:1});
       return out;
     },
     /** The game has played the end out. */

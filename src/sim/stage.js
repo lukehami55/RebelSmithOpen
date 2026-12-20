@@ -31,13 +31,14 @@ function onLine(key,{x,z}) {
   return false;
 }
 
-/** rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
-export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity}) {
+/** reflects: false leaves the water to mirror the sky and the far shore only, as the lower tiers do: the town is not drawn a second time for it.
+ *  rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,reflects=true}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
   const sun=createSun(scene,sky.light.direction,tier.shadows);
   const ground=createGroundMaterials(textures);
-  const reflects=settings.quality==='high';
+  reflects&&=settings.quality==='high';
   const {materials,props,kinds}=worldLook(time,reflects);
   const plants=new VegetationLod({scene,prototypes});
   plants.setHorizon(tier.radius-150,tier.radius-10);

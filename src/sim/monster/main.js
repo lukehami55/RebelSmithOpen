@@ -39,7 +39,7 @@ async function plan({start:place,signal}) {
 function loadScene() {return Promise.all([import('../stage.js'),import('../arena.js'),import('./fight.js'),import('./light.js')]);}
 async function build() {
   const [{createStage},{createArena},{createFight},light]=await loadScene(),base=import.meta.env.BASE_URL;
-  const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base});
+  const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base,reflects:false});
   arena=createArena(made.world);
   source=createMapSource(made.world);
   fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),
@@ -63,7 +63,7 @@ function told(type,e) {
   else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.say('');}}
   else if (type==='temper') hud.say(e.n===1?'Now it is angry':'Last stand!',3.2);
   else if (type==='reel') hud.say('Choose where it falls',6,'good');
-  else if (type==='lane') {const n=fight.lane.under;hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot':'good');}
+  else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot':'good');}
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }

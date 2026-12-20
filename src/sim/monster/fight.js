@@ -6,6 +6,7 @@ import {createDestruction} from '../../game/destruction/index.js';
 import {createWrecks} from '../sandbox/wrecks.js';
 import {rehearse} from '../sandbox/rehearse.js';
 import {createCreature} from './creature/index.js';
+import {createBeacon} from './beacon.js';
 import {createBirds} from './birds.js';
 import {createCars} from './cars.js';
 import {GATE,createGiant} from './giant.js';
@@ -28,12 +29,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   };
   const destruct=createDestruction({scene,world:view,effects,renderer,camera,detail,undo:true,events:{on() {},emit:heard}});
   const wrecks=createWrecks({view,fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.event('crash',{x,y,z,kind,speed:9*gain})});
-  const cars=createCars({fleet,view,wrecks}),prints=createPrints(scene,(x,z)=>view.groundAt(x,z)),birds=createBirds(scene),lane=createLane(scene,arena.topAt),stand=createStand({camera,arena,calm});
+  const cars=createCars({fleet,view,wrecks}),prints=createPrints(scene,(x,z)=>view.groundAt(x,z)),birds=createBirds(scene),lane=createLane(scene,arena.topAt),beacon=createBeacon(scene,effects.glow),stand=createStand({camera,arena,calm});
   const eye=()=>camera.position;
   const wrecking=createWrecking({world,view,destruct,effects,cars,prints,eye,quality:quality==='low'?.5:1,hooks:{
     felled(e) {if (state!=='replay') hooks.felled?.(e);stand.shock(clamp(e.height/90,.06,.4));},
   }});
-  const creature=await createCreature({scene,base,quality});
+  const creature=await createCreature({scene,base,quality,renderer});
   const giant=createGiant({creature,view,wrecking,destruct,effects,eye,hooks:{
     step(e,far) {sound.say('step',{at:e,gain:e.force});stand.jolt(.8*e.force,far);if (Math.random()<.35) {const t=nearTree(e);if (t) birds.rise(t.x,t.y,t.z,5,Math.atan2(t.x-e.x,t.z-e.z),5);}},
     strike(e) {sound.say('hit',{at:e,gain:.35,rate:.9});},
@@ -41,7 +42,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     land:e=>landed(e),
   }});
   const shells=createShells({scene,camera,effects,hooks:{land:arrive}});
-  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,lined=null,under=[],ended=0,shown=null,landmark=null,hardest=0,stray=0;
+  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=false;
   const ray=new THREE.Raycaster(),q2=new THREE.Vector2();
 
   function nearTree({x,z}) {
@@ -114,7 +115,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       case 'break': creature.setWeak(e.id,'broken');sound.say('crack',{at:giant.at,gain:1});break;
       case 'stagger': giant.stagger(e);break;
       case 'reel': startReel();break;
-      case 'lane': lane.show(lanes[e.index].n);break;
+      case 'lane': lane.show(e.index);break;
       case 'topple': topple(lanes[e.index],e.struck);break;
       case 'ruin': startRuin();break;
     }
@@ -123,11 +124,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   function startReel() {
     giant.reel();
     sound.say('pain',{at:giant.at,gain:1,rate:.7});
-    lanes=lanesOf(giant.falls()).map((l,n)=>({...l,n}));
+    lanes=lanesOf(giant.falls()).map(l=>({...l}));
     // It sways first toward the worst of them, so that waiting is a choice too.
-    const from=Math.min(1,lanes.length-1);
-    round.sway(lanes.length,from);
-    for (const l of lanes) l.under=beneath(l).length;
+    round.sway(lanes.length,Math.min(1,lanes.length-1));
+    // What is counted is what will go: the same measure as when it falls.
+    for (const l of lanes) {const b=beneath(l);l.under=b.length;l.cost=b.reduce((t,e)=>t+e.value*(e.mark<2?4:1),0);}
     laying=lane.lay(giant.at,lanes);
     stand.climb(26);
   }
@@ -182,11 +183,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const was=ended;
     ended+=dt;
     const once=t=>was<t && ended>=t;
-    if (once(2.1)) creature.act('swipe',{side:1});
+    if (once(2.1)) giant.tell('swipe',{side:'L'});
     if (once(3.7)) {landmark?.fall?.release();if (!landmark) burst(pin.x,pin.z);}
-    if (once(4.9)) creature.act('stomp',{side:1});
+    if (once(4.9)) giant.tell('stomp',{side:'L'});
     if (once(6.2)) {for (const e of wrecking.about(pin.x,pin.z,24).slice(0,2)) {const dx=e.x-giant.at.x,dz=e.z-giant.at.z,l=Math.hypot(dx,dz) || 1;wrecking.prepare(e,{dx:dx/l,dz:dz/l,by:'end'})?.release();}burst(pin.x,pin.z);}
-    if (once(7.4)) {giant.face(giant.heading);creature.act('roar');sound.say('roar',{at:creature.mouth,gain:1.2,rate:.92});stand.shock(.5);}
+    if (once(7.4)) {giant.face(giant.heading);giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.2,rate:.92});stand.shock(.5);}
     if (ended>10.5) round.over('lost');
   }
   function burst(x,z) {const y=view.groundAt(x,z)?.y ?? 0;effects.explosion(x,y+1,z,12,{kind:'fuel'});destruct.ignite(x,y+1,z,{heat:2.6,reach:9,force:true});sound.event('explosion',{x,y,z});}
@@ -205,11 +206,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (low && opening>=cutIn && opening<cutOut) {
       if (shot!=='street') {shot='street';hooks.cut();}
       stand.streetShot(dt,giant.at,(opening-cutIn)/3.4);
-      if (once(cutIn+4.1)) {giant.face(Math.atan2(camera.position.x-giant.at.x,camera.position.z-giant.at.z));creature.act('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
+      if (once(cutIn+4.1)) {giant.face(Math.atan2(camera.position.x-giant.at.x,camera.position.z-giant.at.z));giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
     } else {
       if (shot==='street') {shot='stand';giant.face(null);hooks.cut();stand.cut();}
-      if (!low && once(cutIn+4.1)) {creature.act('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
-      stand.frame(dt,{x:giant.at.x,y:giant.at.y,z:giant.at.z});
+      if (!low && once(cutIn+4.1)) {giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
+      stand.frame(dt,giant.at,{seek:false});
     }
     return opening>cutOut+1.1;
   }
@@ -219,13 +220,14 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     for (let i=fuel.length-1;i>=0;i--) if ((fuel[i].t-=dt)<=0) {const e=fuel.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,e,'fuel');}
     destruct.update(dt);wrecking.update(dt);wrecks.update(dt);cars.update(dt);birds.update(dt);lane.update(dt);
     effects.update(dt,camera);
+    if (beat=!beat) world.castersNear(giant.at.x,giant.at.y+28,giant.at.z,58); // its shadow walks with it, every other frame
   }
   /** Returns the seconds the picture moved on by. */
   function update(real) {
     let dt=real;
     if (slowLeft>0) {slowLeft-=real;dt*=slow;} else slow=Math.min(1,slow+real*2.5),dt*=slow;
     clock+=dt;
-    if (laying?.next().done) {laying=null;lane.show(lanes[round.lane].n);}
+    if (laying?.next().done) {laying=null;lane.show(round.lane);hooks.round('lane',{index:round.lane});}
     if (state==='reveal') {
       if (reveal(dt)) {state='play';giant.face(null);round.start();hooks.begin();}
     } else if (state==='play') {
@@ -242,6 +244,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (state==='play') stand.update(dt,giant.at,giant.s);
     else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.3*k,fill:.46});}
     else if (state==='ruin') stand.frame(dt,{x:(giant.at.x+pin.x)/2,y:giant.at.y,z:(giant.at.z+pin.z)/2},{height:.42,fill:.42});
+    const open=state==='play' && round.act?.stage==='open'?creature.weak().find(w=>w.state==='open'):null;
+    beacon.update(real,open,open?1-round.act.t/round.act.seconds:0,eye());
     world1(dt);
     return dt;
   }
@@ -304,7 +308,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
 
   function clean() {
-    shells.clear();lane.clear();birds.clear();prints.clear();effects.clear();
+    shells.clear();beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
     fuel.length=0;slow=1;slowLeft=0;under=[];laying=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
@@ -324,9 +328,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     rehearse() {
       const end=rehearse({stage,destruct,ring:1,discView:{show() {},broke() {},trail:{add() {}}}});
       const p=way.at(0);
-      creature.place(p.x,p.z,p.yaw);shells.show(true);lane.rehearse(true);prints.add(p.x,p.z,0);birds.rise(p.x,view.groundAt(p.x,p.z)?.y+30,p.z,3);birds.update(2);
+      creature.place(p.x,p.z,p.yaw);creature.programs();shells.show(true);beacon.rehearse(true);lane.rehearse(true);prints.add(p.x,p.z,0);birds.rise(p.x,view.groundAt(p.x,p.z)?.y+30,p.z,3);birds.update(2);
       effects.explosion(p.x,(view.groundAt(p.x,p.z)?.y ?? 0)+2,p.z,4,{kind:'fuel'});
-      return ()=>{end();shells.show(false);lane.rehearse(false);prints.clear();birds.clear();effects.clear();};
+      return ()=>{end();shells.show(false);beacon.clear();lane.rehearse(false);prints.clear();birds.clear();effects.clear();};
     },
     begin() {
       clean();

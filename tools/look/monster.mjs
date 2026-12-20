@@ -73,7 +73,7 @@ try {
   if (sheet) {
     const skip=Number(arg('from',0));
     if (skip) await page.clock.runFor(skip*1000);
-    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+50));
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1500));
     for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}
     throw Object.assign(new Error('done'),{done:true});
   }

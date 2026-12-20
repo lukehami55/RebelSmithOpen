@@ -40,7 +40,7 @@ export function createShells({scene,camera,effects,hooks}) {
     while (s.clock>gap) {
       s.clock-=gap;
       const b=2+R()*dt*v;
-      effects.smoke({x:s.x-ux*b,y:s.y-uy*b,z:s.z-uz*b,vx:-ux*3+(R()-.5)*1.6,vy:-uy*3+(R()-.5)*1.6+.4,vz:-uz*3+(R()-.5)*1.6,size:.55,sizeEnd:2.3+R()*1.2,r:.72,g:.71,b:.7,r2:.82,g2:.82,b2:.83,alpha:.34,life:1.5+R()*1.1,drag:1.2,spin:(R()-.5)*1.4,wind:.5,heat:.35});
+      effects.smoke({x:s.x-ux*b,y:s.y-uy*b,z:s.z-uz*b,vx:-ux*3+(R()-.5)*1.6,vy:-uy*3+(R()-.5)*1.6+.4,vz:-uz*3+(R()-.5)*1.6,size:.45,sizeEnd:1.5+R()*.8,r:.72,g:.71,b:.7,r2:.82,g2:.82,b2:.83,alpha:.26,life:.7+R()*.7,drag:1.2,spin:(R()-.5)*1.4,wind:.5,heat:.35});
       effects.particles.fire({x:s.x-ux*1.9,y:s.y-uy*1.9,z:s.z-uz*1.9,vx:s.vx*.6+(R()-.5)*3,vy:s.vy*.6+(R()-.5)*3,vz:s.vz*.6+(R()-.5)*3,size:.75,sizeEnd:.14,r:3.2,g:1.5,b:.42,life:.16+R()*.1,fadeIn:.006,core:1,stretch:.05});
     }
     effects.glow.flash(s.x,s.y,s.z,5,.05,[1,.6,.25],.6);

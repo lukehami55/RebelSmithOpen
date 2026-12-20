@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {belongings,lift} from '../../world/destruction.js';
 import {clamp} from '../core/math.js';
+import {note} from '../../world/undo.js';
 export {takeInstance,hideRow} from './bodies.js';
 
 const AXIS=new THREE.Vector3(),M=new THREE.Matrix4(),V=new THREE.Vector3(),N=new THREE.Vector3();
@@ -20,6 +21,7 @@ export function createTopple(ctx) {
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
     ledger.building(tile,b.id,{ring:b.ring});
     ctx.state.delete(b.id);
+    if (!pieces.length) return; // nothing of it is drawn any more: there is nothing to go over
     // It goes over the edge of its footprint, on the far side from the blow.
     const g=world.groundAt(b.x+dx*R0,b.z+dz*R0,b.base+3)?.y ?? b.base,pivot=new THREE.Vector3(b.x+dx*R0*.75,g,b.z+dz*R0*.75),group=new THREE.Group();
     group.position.copy(pivot);group.name='toppling';
@@ -42,6 +44,7 @@ export function createTopple(ctx) {
     ctx.groupOf(tile.key).add(group);
     const top=b.roof-g,tank=b.kind==='water_tower'?Math.max(top*.45,top-R0*1.6):0,t={b,group,pivot,dx,dz,angle:0,rate:.04,height:top,R0,limit:Math.PI/2-Math.atan2(R0*.6,top),water:b.kind==='water_tower'?b.level ?? b.roof-2:null,tile,tank,dent:Math.min(R0*.5,7)};
     list.push(t);
+    note({run() {const i=list.indexOf(t);if (i>=0) {list.splice(i,1);t.group.parent?.remove(t.group);}}});
     events.emit('crash',{speed:9,x:pivot.x,y:g+2,z:pivot.z,kind:'pole'});
     effects.dust(pivot.x,g+.5,pivot.z,2.5,'concrete',10);
     dirty([pivot.x,pivot.y,pivot.z,t.height+t.R0+4]);
@@ -85,6 +88,7 @@ export function createTopple(ctx) {
     const structure={id,kind:'wreck',material:'metal',height:box.max.y-pivot.y,floors:1,centre:[cx,(pivot.y+box.max.y)/2,cz],box:[box.min.x,pivot.y,box.min.z,box.max.x,box.max.y,box.max.z],ring,base:pivot.y,roof:box.max.y,colours:b.colours};
     tile.meta.buildings.structures.push(structure);
     for (const q of lying.get(tile.key)) if (q.id===id) q.structure=structure;
+    note({run() {lying.set(tile.key,lying.get(tile.key)?.filter(q=>q.id!==id) ?? []);const all=tile.meta.buildings.structures,i=all.indexOf(structure);if (i>=0) all.splice(i,1);}});
     const far=[pivot.x+ux*len*.75,pivot.z+uz*len*.75];
     for (let k=0;k<6;k++) {const s=.3+k*.13,x=pivot.x+ux*len*s,z=pivot.z+uz*len*s;effects.dust(x,ground(x,z)+.6,z,2.4+w*.3,'concrete',8,ux*.5,uz*.5,.8,1.4);}
     effects.masonry(far[0],ground(...far)+1,far[1],0,1,0,3,'metal',null,14);

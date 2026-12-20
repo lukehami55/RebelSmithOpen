@@ -15,11 +15,13 @@ export function createLane(scene,topAt) {
   geometry.setAttribute('position',new THREE.BufferAttribute(position,3));geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.setIndex(index);
   const uniforms={uTime:{value:0},uTone:{value:new THREE.Color()},uShow:{value:0}};
   const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8,
-    vertexShader:'varying vec2 vQ;void main(){vQ=uv;vec4 p=modelViewMatrix*vec4(position,1.);p.xyz*=max(.9,1.-1.6/max(length(p.xyz),1.));gl_Position=projectionMatrix*p;}',
+    vertexShader:'varying vec2 vQ;varying vec3 vP;void main(){vQ=uv;vP=position;vec4 p=modelViewMatrix*vec4(position,1.);p.xyz*=max(.9,1.-1.6/max(length(p.xyz),1.));gl_Position=projectionMatrix*p;}',
     // A giant lying on its face: legs, hips, shoulders with the arms thrown out, head.
-    fragmentShader:`varying vec2 vQ;uniform float uTime;uniform vec3 uTone;uniform float uShow;
+    fragmentShader:`varying vec2 vQ;varying vec3 vP;uniform float uTime;uniform vec3 uTone;uniform float uShow;
     float limb(vec2 p,vec2 a,vec2 b,float r){vec2 d=b-a;float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);return length(p-a-d*t)-r;}
     void main(){
+      // Only what lies: from a street to a roof the cloth would hang down the wall.
+      vec3 n=normalize(cross(dFdx(vP),dFdy(vP)));if(abs(n.y)<.42)discard;
       vec2 p=vec2(vQ.x*13.,vQ.y*66.);float m=abs(p.x);vec2 q=vec2(m,p.y);
       float d=min(min(limb(q,vec2(4.5,2.),vec2(3.5,25.),3.),limb(q,vec2(1.,25.),vec2(1.5,44.),6.2)),min(limb(q,vec2(6.,43.),vec2(10.4,52.),2.5),limb(q,vec2(0.,44.),vec2(0.,58.),4.1)));
       float body=1.-smoothstep(-.8,.5,d),edge=1.-smoothstep(.25,1.15,abs(d)),glow=exp(-max(d,0.)*.55);
@@ -59,6 +61,8 @@ export function createLane(scene,topAt) {
     for (let i=0;i<=EDGE.length;i++) {
       const [a,b]=EDGE[i%EDGE.length],px=x+s*b-c*a,pz=z+c*b+s*a,y=topAt(px,pz)?.y ?? 0;
       w.set([px,y,pz,px,y+WALL,pz],i*6);
+      // It does not climb a house: where the ground leaps between two posts the rim is let down to nothing.
+      if (i && Math.abs(w[i*6-5]-y)>5) w[i*6-2]=w[i*6-5],w[i*6+4]=y;
     }
   }
   return {
@@ -66,7 +70,7 @@ export function createLane(scene,topAt) {
     *lay(at,list) {
       const worst=Math.max(1,...list.map(l=>l.cost));
       lanes=list;
-      for (const l of list) {const k=l.cost/worst;l.tone=l.cost<40 || k<.06?0:k<.55?1:2;yield* drape(at,l);}
+      for (const l of list) {l.tone=l.under?l.cost/worst<.45?1:2:0;yield* drape(at,l);}
     },
     show(i) {
       const l=lanes[i];
@@ -77,8 +81,8 @@ export function createLane(scene,topAt) {
     hide() {want=0;shown=-1;},
     clear() {want=0;shown=-1;lanes=[];uniforms.uShow.value=0;mesh.visible=false;},
     get tone() {return lanes[shown]?.tone ?? 0;},
-    /** Buildings under the way that is shown. */
-    get under() {return lanes[shown]?.under ?? 0;},
+    /** Buildings under the way that is shown; undefined when none is. */
+    get under() {return lanes[shown]?.under;},
     update(dt) {
       uniforms.uTime.value+=dt;
       const u=uniforms.uShow;
