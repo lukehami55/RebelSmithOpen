@@ -94,7 +94,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       finish.classList.remove('reviewed');
       const share=tally.met?tally.saved/tally.met:1;
       finish.dataset.result=tally.saved===0?'lost':share===1?'won':'held';
-      title.textContent=tally.saved===0?'Burnt out':share===1?'Block saved':share>=.5?'Held the line':'Close call';
+      title.textContent=tally.saved===0?'Burnt out':share===1?'Block saved':share>=.5?'Held the line':'Tough night';
       const own=cells.filter(c=>c.unit.touched).map(c=>glyph(c.unit));
       row.replaceChildren(...own.map(c=>c.node));paint(own);
       count.textContent=`${tally.saved} of ${tally.met}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;

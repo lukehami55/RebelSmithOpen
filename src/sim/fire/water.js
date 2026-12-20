@@ -3,7 +3,7 @@
 // rest are the game's own particles.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
-import {G} from './aim.js';
+import {arcTo,G} from './aim.js';
 import {clamp} from '../../game/core/math.js';
 
 const BOMBS=10,PARTS=5,SHEETS=150,WET=110;
@@ -136,7 +136,7 @@ export function createWater({scene,effects,detail=1,random:R}) {
   const bombs=[],scraps=[],wet=[],hot=[],M=new THREE.Matrix4(),X=new THREE.Vector3(),Y=new THREE.Vector3(),Z=new THREE.Vector3();
   // Drops, mist and steam take what light there is: at dusk the sky, and the fire in front of them.
   const lit={r:1,g:1,b:1};
-  let serial=0;
+  let serial=0,jet=0;
 
   const bead=(x,y,z,vx,vy,vz,size,life,{alpha=.6,floor=-1e9,end=.03,stretch=.1}={})=>particles.drop({x,y,z,vx,vy,vz,size,sizeEnd:end,r:.72*lit.r,g:.8*lit.g,b:.86*lit.b,alpha,life,lift:-G,drag:.12,stretch,floor,weak:true,kind:0});
   const mist=(x,y,z,vx,vy,vz,size,end,life,alpha=.22,white=.8)=>particles.smoke({x,y,z,vx,vy,vz,size,sizeEnd:end,r:white*.94*lit.r,g:white*.98*lit.g,b:white*lit.b,alpha,life,drag:1.5,lift:-.5,wind:.35,spin:r(-.5,.5),fadeIn:.06,weak:true});
@@ -187,6 +187,16 @@ export function createWater({scene,effects,detail=1,random:R}) {
   function smoulder(x,y,z,k,nx,nz) {
     hot.push({x,y,z,k,nx,nz,age:0,due:0});
     if (hot.length>24) hot.shift();
+  }
+  /** A hose played from a to b for dt seconds: a rope of drops that comes apart toward its end, and spray where it strikes. */
+  function stream(a,b,dt) {
+    const v=arcTo(a,b,23);
+    for (jet+=dt*260*detail;jet>1;jet--) {
+      const k=r(.97,1.03),t=R()*Math.max(dt,.05);
+      particles.drop({x:a.x+v.vx*t,y:a.y+v.vy*t,z:a.z+v.vz*t,vx:v.vx*k+r(-.35,.35),vy:v.vy*k+r(-.35,.35),vz:v.vz*k+r(-.35,.35),size:r(.1,.2),sizeEnd:r(.35,.7),r:.8*lit.r,g:.86*lit.g,b:.92*lit.b,alpha:r(.2,.5),life:Math.hypot(b.x-a.x,b.z-a.z)/Math.hypot(v.vx,v.vz)*r(.94,1.04),lift:-G,stretch:.12,weak:true});
+    }
+    if (R()<dt*14) mist(b.x,b.y,b.z,r(-1.6,1.6),r(.2,1.8),r(-1.6,1.6),r(.4,.8),r(1.6,2.8),r(.8,1.6),r(.2,.36));
+    if (R()<dt*5) steam(b.x,b.y,b.z,.12);
   }
   /** Flies them on. hit(bomb,from,to) -> {x,y,z,nx,ny,nz,...} or null: what is in the way this step. land(bomb,hit). */
   function fly(dt,hit,land) {
@@ -260,7 +270,7 @@ export function createWater({scene,effects,detail=1,random:R}) {
     if (n) flag([sSpot,sWay,sUp]);
     if (w) {stains.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
   }
-  return {launch,burst,steam,smoulder,mist,bead,stain,runoff,fly,update,bombs,wet,
+  return {launch,burst,steam,smoulder,stream,mist,bead,stain,runoff,fly,update,bombs,wet,
     /** Shown once while loading, so that the first throw finds its programs made. */
     warm(on) {for (const m of [body,sheets,stains]) m.visible=on;ball.instanceCount=quad.instanceCount=on?1:0;stains.count=on?1:0;},
     clear() {bombs.length=scraps.length=wet.length=hot.length=0;},

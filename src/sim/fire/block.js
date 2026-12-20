@@ -3,7 +3,7 @@
 import {keyOf,ringArea,ringGap} from '../../world/destruction.js';
 import {clamp} from '../../game/core/math.js';
 
-const LOOK=58,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34;
+const LOOK=52,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34;
 const NEVER=/^(canopy|tank|parking|wreck|water_tower|silo|greenhouse|bleachers|stadium)$/,SMALL=/^(garage|shed|strip-garage)$/;
 /** Where the eye rides while the engine drives: over the cab, under the wires. */
 export const STOWED=4.5;
@@ -67,13 +67,13 @@ export function chooseStands(list,most=3) {
     for (const c of list) {
       // Far enough on to show something new, near enough that the drive there is a breath and not a wait.
       const ways=out.map(o=>Math.abs(o.s-c.s));
-      if (Math.min(...ways)<17 || Math.min(...ways)>48) continue;
+      if (Math.min(...ways)<20 || Math.min(...ways)>60 || c.worth<out[0].worth*.45) continue;
       const fresh=[...c.ids].filter(id=>!out.some(o=>o.ids.has(id))).length;
       // Homes not yet in any view count most; a stand that shows nothing new is worth the drive only if it sees as well as the best.
-      const k=c.worth*(fresh?.5+.35*fresh:.18);
+      const k=c.worth*(fresh?.6+.25*Math.min(3,fresh):.3);
       if (k>top) {top=k;best=c;}
     }
-    if (!best || top<out[0].worth*.2) break;
+    if (!best || top<out[0].worth*.25) break;
     out.push(best);
   }
   return out.sort((a,b)=>a.s-b.s);
@@ -125,10 +125,18 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
       const [x0,,z0,x1,,z1]=b.box,step=Math.max(3.2,Math.sqrt((x1-x0)*(z1-z0)/40));
       for (let x=x0+step*.5;x<x1;x+=step) for (let z=z0+step*.5;z<z1;z+=step) {
         const g=down(x,z,top);
-        if (g && g.ny>.3 && g.y>b.base+1.9 && g.kind!=='tree' && ringGap(ring,x,z)<.1) out.push({kind:'roof',x:g.x,y:g.y,z:g.z,nx:g.nx,ny:g.ny,nz:g.nz,wide:2.8});
+        if (g && g.ny>.3 && g.y>b.base+1.9 && g.kind!=='tree' && ringGap(ring,x,z)<.1 && even(g)) out.push({kind:'roof',x:g.x,y:g.y,z:g.z,nx:g.nx,ny:g.ny,nz:g.nz,wide:2.8});
       }
     }
     return h.seats=out;
+  }
+  /** Plain roof round a point: not a chimney, a vent or the very ridge, where a patch of fire would hang in the air. */
+  function even(g) {
+    for (const [dx,dz] of [[.8,0],[-.8,0],[0,.8],[0,-.8]]) {
+      const q=down(g.x+dx,g.z+dz,g.y+4);
+      if (!q || Math.abs(q.y-(g.y-(g.nx*dx+g.nz*dz)/g.ny))>.3) return false;
+    }
+    return true;
   }
   // --- what the bucket can see ---
   const leafy=(ex,ey,ez,dx,dy,dz,d)=>{let n=0;for (let t=2.5;t<d-1.2;t+=1.3) if (arena.env.leaves(ex+dx*t,ey+dy*t,ez+dz*t) && ++n>1) return true;return false;};
@@ -137,6 +145,17 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     if (d>LOOK+14 || dx*s.nx+dy*s.ny+dz*s.nz>-.12*d) return false;
     const hit=view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-.35,{sheer:false,ground:false});
     return !hit && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);
+  }
+  /** Share of the picture toward the homes that leaves close to the bucket cover. */
+  function hidden(e,q) {
+    let n=0,all=0;
+    const yaw=Math.atan2(q.rx,q.rz);
+    for (let a=-.64;a<.65;a+=.16) for (const p of [-.02,-.16,-.3]) {
+      const dx=Math.sin(yaw+a)*Math.cos(p),dy=Math.sin(p),dz=Math.cos(yaw+a)*Math.cos(p);
+      all++;
+      if (leafy(e.x,e.y,e.z,dx,dy,dz,20)) n++;
+    }
+    return n/all;
   }
   const wires=[];
   /** Open air round the bucket, and on its way up from the cab. */
@@ -209,7 +228,11 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
           const list=spaced(seatsOf(h).filter(s=>(s.x-x)*q.rx+(s.z-z)*q.rz>2),16,1.8,s=>-Math.hypot(s.x-x,s.y-e.y,s.z-z)+(s.kind==='window'?1:0)).filter(s=>sees(e,s));
           if (list.length>=(h.small?2:3)) seen.push({h,seats:list,d});
         }
-        const worth=seen.reduce((n,v)=>n+(v.h.small?.4:1)*Math.min(1,v.seats.length/7)*clamp(1.3-Math.abs(v.d-20)/40,.35,1.2),0)*3-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04;
+        // A home counts for how much of it shows, how near the best distance it is and how near the middle of the picture it lies.
+        const worth=seen.length?seen.reduce((n,v)=>{
+          const c=((v.h.x-x)*q.rx+(v.h.z-z)*q.rz)/(Math.hypot(v.h.x-x,v.h.z-z) || 1);
+          return n+(v.h.small?.4:1)*Math.min(1,v.seats.length/7)*clamp(1.5-Math.abs(v.d-19)/22,.15,1.15)*clamp(.35+c*.8,.4,1);
+        },0)*3*(1-.75*hidden(e,q))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
         if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth};
         yield;
       }

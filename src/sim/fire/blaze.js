@@ -3,7 +3,7 @@
 import {clamp} from '../../game/core/math.js';
 
 // A seat left alone goes from a first flicker to full in about half a minute; a house with all its seats alight stands a little over a minute.
-const GROW=.16,BURNT=.032,DRY=.021,FIRST=.1;
+const GROW=.16,BURNT=.024,DRY=.021,FIRST=.1;
 /** Metres over which one home heats another. */
 export const REACH=30;
 
@@ -51,8 +51,8 @@ export function createBlaze({units,emit=()=>{}}) {
     touch(s.unit);
     return true;
   }
-  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next. */
-  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1}={}) {
+  /** pace(unit): how fast it burns; spread: how readily fire passes from one home to the next; harm: how fast a burning home is lost. */
+  function update(dt,{wind={x:0,z:0},pace=()=>1,spread=1,harm=1}={}) {
     for (const u of units) u.step=dt*pace(u);
     for (const s of seats) s.gain=0;
     for (const l of links) {
@@ -85,7 +85,7 @@ export function createBlaze({units,emit=()=>{}}) {
       u.fire=u.seats.reduce((t,s)=>t+s.fire,0);
       if (u.lost) {u.lostFor+=dt;continue;}
       const k=Math.min(1,u.fire/u.norm);
-      u.damage+=u.step*BURNT*Math.pow(k,1.25)*(u.tough ?? 1);
+      u.damage+=u.step*harm*BURNT*Math.pow(k,1.25)*(u.tough ?? 1);
       u.state=u.fire>0?'burning':u.seats.some(s=>s.ember>0 || s.heat>.4)?'threatened':'safe';
       if (u.damage>=1) {u.lost=true;u.lostFor=0;u.state='lost';emit('lost',{unit:u});}
     }

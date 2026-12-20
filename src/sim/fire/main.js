@@ -39,10 +39,10 @@ const eye=new THREE.Vector3(),V=new THREE.Vector3(),ray=new THREE.Vector3(),r=(a
 // --- a place -----------------------------------------------------------------
 function loadScene() {
   return Promise.all([import('../stage.js'),import('../arena.js'),import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./block.js'),
-    import('./engine.js'),import('./ride.js'),import('./water.js'),import('./houses.js'),import('../sandbox/wrecks.js'),import('../sandbox/rehearse.js'),import('../../render/sky.js'),import('../../game/nav/map-source.js')]);
+    import('./engine.js'),import('./ride.js'),import('./water.js'),import('./houses.js'),import('../sandbox/wrecks.js'),import('../sandbox/rehearse.js'),import('../../render/sky.js'),import('../../game/nav/map-source.js'),import('./people.js'),import('../../game/assets.js')]);
 }
 async function build() {
-  const [{createStage},{createArena},{createDestruction},{createEffects},{survey},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource}]=await loadScene();
+  const [{createStage},{createArena},{createDestruction},{createEffects},{survey},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createAssets}]=await loadScene();
   const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420});
   const arena=createArena(stage.world),{view}=arena,random=rng(977);
   const effects=createEffects(stage.scene,view,{detail});
@@ -53,6 +53,7 @@ async function build() {
   for (const [name,m] of Object.entries(stage.world.materials)) if (/^bldgSign/.test(name) && m?.isMaterial) m.visible=false;
   kit={stage,arena,view,effects,destruct,water,engine,detail,survey,createRide,rehearse,sunAt,
     wrecks:createWrecks({view,fleet:stage.fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.play(kind,{gain,rate,x,y,z})}),
+    people:createResidents({scene:stage.scene,assets:createAssets(stage.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view,random}),
     houses:createHouses({scene:stage.scene,camera:stage.camera,effects,destruct,view,random,detail}),source:createMapSource(stage.world)};
 }
 /** The clock when the sun is just down, unless the page names an hour. */
@@ -84,7 +85,7 @@ async function open(chosen) {
 function leaveRound() {
   playback=null;game=null;
   if (!kit) return;
-  kit.houses.clear();kit.water.clear();kit.effects.clear();kit.wrecks.reset();kit.engine.show(false);kit.effects.particles.blow=null;
+  kit.people.clear(kit.stage.camera);kit.houses.clear();kit.water.clear();kit.effects.clear();kit.wrecks.reset();kit.engine.show(false);kit.effects.particles.blow=null;
 }
 function toSetup(message) {
   visit++;become('setup');
@@ -97,7 +98,7 @@ function begin(plan) {
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
     clock:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[]};
-  houses.begin(plan.units);
+  houses.begin(plan.units);kit.people.begin(plan);
   engine.show(true);
   effects.particles.blow=round.wind;
   round.start();
@@ -122,6 +123,7 @@ function burning(type,{unit,seat,ember}) {
   if (type==='lost') {sound.event('lost',unit);kit.houses.lose(unit);say('House lost','bad');}
   if (type==='out' && !ember && !unit.lost && unit.seats.every(s=>s===seat || s.fire<=0 && s.ember<=0)) {
     sound.event(unit.damage>.3?'saved':'out');
+    kit.people.glad(unit.damage>.3?1:.75);
     if (game.round.phase!=='learn') say('Fire out!','good',1.8);
   }
 }
@@ -137,6 +139,7 @@ function told(type,e) {
     const s=e.seat,from=e.from ?? {x:s.x-20*Math.sign(round.wind.x),y:s.y+8,z:s.z-12*Math.sign(round.wind.z)};
     game.brands.push({seat:s,flight:e.flight,t:0,from:{x:from.x,y:from.y+1,z:from.z}});
   } else if (type==='settled') {sound.event('ember');once('ember','Embers! Wet that roof');}
+  else if (type==='kindled') {if (!round.moving) kit.houses.shower(e.seat.x+e.seat.nx*.4,e.seat.y,e.seat.z+e.seat.nz*.4,.5,.6);}
   else if (type==='wind') say('Wind is turning','warn');
   else if (type==='flare') {
     say('Flare-up!','bad');ride.kick(.2);
@@ -211,7 +214,7 @@ function meets(b,a) {
 function lands(b,h) {
   const {water,destruct,view}=kit;
   water.burst(h.x,h.y,h.z,h.nx,h.ny,h.nz,b.size,b,view.floorAt(h.x+h.nx*.6,h.z+h.nz*.6,h.y+.3)?.y ?? h.y-5);
-  sound.event('burst',h);
+  sound.event('burst',h);kit.people.splash(h.x,h.y,h.z);
   if (playback) {playback.land();cool(b.seats,h);return;}
   const {round,blaze}=game,radius=4.5+1.3*(b.fill-.5)+.6*(b.hard-1),amount=.62+.42*b.fill;
   const danger=round.danger,done=blaze.douse(h.x,h.y,h.z,radius,amount);
@@ -247,7 +250,7 @@ function soak(dt) {
     round.landed(done,j.x,j.y+2,j.z,8,step*.2);
     for (const {seat,k} of done.seats) if (seat.fire>0 && Math.random()<.5) water.steam(seat.x,seat.y,seat.z,k,seat.nx,seat.nz);
   }
-  for (const f of destruct.fire.fires) if (!f.held && !f.ended && f.k>.3) blaze.warm(f.x,f.y+f.size*.4,f.z,f.size*f.k*step*.05);
+  for (const f of destruct.fire.fires) if (!f.held && !f.ended && f.k>.3) blaze.warm(f.x,f.y+f.size*.4,f.z,f.size*f.k*step*.03);
 }
 
 // --- each frame ------------------------------------------------------------------
@@ -305,7 +308,13 @@ function live(dt) {
   const {stage,arena,destruct,water,houses,wrecks,effects}=kit,{round,blaze,ride}=game,ended=state==='after' || state==='finished';
   game.clock+=dt;
   if (ride.update(dt,matters()) && round.moving) round.arrived();
-  if (ended) { // the other crews put out what is left
+  if (ended) { // the other crews put out what is left, from the street on both sides
+    const {p,rx,rz}=game.plan.stands[round.stand];
+    blaze.seats.filter(s=>s.fire>.1).sort((a,b)=>b.fire-a.fire).slice(0,3).forEach((s,i)=>{
+      const side=i%2?-1:1,along=13+i*2;
+      water.stream({x:p.x-rz*along*side+rx*3.6,y:p.y+1.5,z:p.z+rx*along*side+rz*3.6},{x:s.x+s.nx*.2,y:s.y+.2,z:s.z+s.nz*.2},dt);
+    });
+    if (round.over==='held') kit.people.glad(1);
     for (const s of blaze.seats) {s.ember=0;s.fire=Math.max(s.unit.lost?.12:0,s.fire-dt*(s.unit.lost?.05:.13));}
     for (const u of blaze.units) u.fire=u.seats.reduce((n,s)=>n+s.fire,0);
   } else if (state==='playing' || glide>.6) round.update(dt);
@@ -313,7 +322,7 @@ function live(dt) {
   if (state==='playing') soak(dt);
   embers(dt);
   if (game.vent && round.danger) game.vent.want=.35+.65*(1-round.danger.left/round.danger.total);
-  houses.update(dt);destruct.update(dt);wrecks.update(dt);
+  houses.update(dt);destruct.update(dt);wrecks.update(dt);kit.people.update(dt,stage.camera,blaze,round.over==='lost');
   poseEngine(dt);poseCamera();
   // How much burns within sight, and where: it colours the water and is what is heard.
   let heat=0,x=0,z=0;
@@ -382,7 +391,7 @@ function endReplay() {
 function playReplay(real) {
   const {stage,water,houses,effects,destruct}=kit,{dt,done}=playback.step(real,stage.camera,water.bombs[0]);
   water.fly(dt,meets,lands);
-  houses.update(dt);destruct.update(dt);poseEngine(dt);
+  houses.update(dt);destruct.update(dt);poseEngine(dt);kit.people.update(dt,stage.camera,game.blaze);
   water.update(dt,stage.camera,Math.min(1,game.heat*.12));effects.update(dt,stage.camera);
   sound.update(dt,{camera:stage.camera,heat:game.heat,x:0,z:0,playing:false});
   hud.scrub(playback.progress);
@@ -439,8 +448,8 @@ function loading(now,dt) {
     }
   }
   if (game && !start) {
-    poseCamera();stage.draw(dt);
-    if (++warm.frames>3 && (warm.done || now-changedAt>20000)) {
+    poseCamera();kit.people.update(0,stage.camera,game.blaze);stage.draw(dt);
+    if (++warm.frames>3 && kit.people.ready && (warm.done || now-changedAt>20000)) {
       warm.end();water.warm(false);houses.warm(false);warm=null;
       const {eye:e,yaw}=game.ride;
       start={x:e.x,y:e.y-1,z:e.z,yaw,back:15,up:8};placedAt=now;

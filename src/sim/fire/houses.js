@@ -41,7 +41,7 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
     }
     if (s.kind==='window' && s.fire>.28 && !s.blown) {
       s.blown=true;
-      if (!s.blank) build.windows(u.b,s.x,s.y,s.z,1.1);
+      if (!s.blank && !s.foot) build.windows(u.b,s.x,s.y,s.z,1.1);
     }
     if (s.kind==='roof' && s.fire>.72 && !s.through && u.opened<2 && u.b.area<FALLS.area) {
       s.through=true;u.opened++;
@@ -53,6 +53,9 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
   function lose(u) {
     const {b}=u;
     if (b.gone) return false;
+    // Black right through before anything of it moves, so that what comes down is burnt wood.
+    for (const s of u.seats) build.char(b,s.x,s.y,s.z,6.5,.5);
+    build.char(b,b.x,b.base+b.height*.5,b.z,Math.hypot(b.area**.5,b.height),.6);
     if (b.area<FALLS.area && b.height<FALLS.height) {
       build.collapse(b,b.x,b.base+b.height*.5,b.z,'fire');
       u.fell=clock;
@@ -63,7 +66,6 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
       }
       return true;
     }
-    for (const s of u.seats) build.char(b,s.x,s.y,s.z,6,.6);
     return false;
   }
   /** Embers and sparks go up as something falls or bursts. */

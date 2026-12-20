@@ -45,10 +45,10 @@ void main(){
     float y=vQ.y*.5+.5,n=texture2D(map,vM*vec2(.21,.1)+sd).r-.5,s=texture2D(map,vM*vec2(.75,.11)+sd.yx).g-.5;
     float reach=.3+.95*ash,body=smoothstep(reach+.16,reach-.34,y+n*.55)*smoothstep(0.,.1,y);
     float wide=mix(.42,.94,smoothstep(0.,.7,y))*(.6+.45*ash);
-    a=body*smoothstep(wide+.1,wide-.45,abs(vQ.x)+n*.5+s*.22)*min(1.,ash*5.)*(.99-.2*y);
+    a=body*smoothstep(1.,.78,y)*smoothstep(wide+.1,wide-.45,abs(vQ.x)+n*.5+s*.22)*min(1.,ash*5.)*(.99-.2*y);
     // Where it is blackest the boards themselves glow in their seams.
     float seam=1.-abs(2.*texture2D(map,vM*vec2(.35,1.3)+sd*3.).b-1.),live=texture2D(map,vM*.4+vec2(uTime*.05,-uTime*.09)).r;
-    c=vec3(.016,.014,.013)+uAir*.02+vec3(1.3,.26,.02)*smoothstep(.93,1.,seam)*smoothstep(.4,.7,live)*smoothstep(.3,.8,fire)*smoothstep(.75,.2,y);
+    c=vec3(.004,.0035,.003)+uAir*.004+vec3(1.3,.26,.02)*smoothstep(.93,1.,seam)*smoothstep(.4,.7,live)*smoothstep(.3,.8,fire)*smoothstep(.75,.2,y);
   }else{
     // Burnt through from below: ash and black battens inside, a rim that still glows, scorched shingle round it.
     float n=texture2D(map,vM*.1+sd).r-.55,m=texture2D(map,vM*.31+sd.yx).g-.47,k=texture2D(map,vM*.9+sd).r-.55;
@@ -56,9 +56,9 @@ void main(){
     float lean=(fract(seed*5.13)-.5)*1.1,l=length(vec2((vQ.x+vQ.y*lean)*.86,vQ.y*(vQ.y>0.?.82:1.25)))+n*1.5+m*.62+k*.2;
     float hole=.06+.6*ash,rim=l-hole;
     a=smoothstep(.42,-.03,rim)*min(1.,ash*4.)*smoothstep(1.,.82,max(abs(vQ.x),abs(vQ.y)));
-    float beam=smoothstep(.1,.2,abs(fract(vM.x*1.15+n*.15)-.5));
+    float beam=smoothstep(.07,.24,abs(fract(vM.x*1.15+n*.6+m*.35)-.5)+k*.25);
     float t=uTime,g=texture2D(map,vM*.3+sd-vec2(0.,t*.09)).b*.55+texture2D(map,vM*.85+sd-vec2(0.,t*.2)).r*.45;
-    float inside=smoothstep(0.,-.16,rim),glow=(g-.28)*2.2*fire*inside*mix(.3,1.,beam);
+    float inside=smoothstep(0.,-.16,rim),glow=(g-.36)*2.1*fire*inside*mix(.55,1.,beam);
     c=vec3(.017,.015,.014)+uAir*.015*(1.-inside);
     c+=burn(clamp(glow,0.,1.35));
     float flick=.6+.4*texture2D(map,vM*.6+vec2(t*.07,-t*.05)).g;

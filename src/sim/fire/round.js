@@ -10,7 +10,10 @@ export const LENGTH={spread:78,turn:80,last:58};
 /** Seconds an ember can be seen glowing on a roof before it takes. */
 export const WARN=8.5;
 // Fire (seats fully alight) an ordinary slow thrower can just about hold, by phase: at its start and at its end.
-const LOAD={learn:[1,1],spread:[3,7],turn:[8,12],last:[12,14]},EVERY={learn:99,spread:10,turn:7,last:6};
+const LOAD={learn:[1,1],spread:[2,3.5],turn:[3.5,5.5],last:[5,7]},EVERY={learn:99,spread:10,turn:7,last:6};
+
+// How slowly it may burn when there is more of it than was wanted; what a steady slow thrower puts out, seats a second; how much more is asked of a stronger one.
+const EASIEST=.35,STEADY=.17,RISE=.85,FAIR=1.4;
 
 /**
  * blaze: the fires; stands: [{view:[{unit,seats}]}]: what is seen from each place the engine stops; hazards: [{kind,x,y,z,unit}].
@@ -25,7 +28,7 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
   const seen=i=>stands[i]?.view ?? [],inView=u=>seen(stand).some(v=>v.unit===u);
   const standing=list=>list.filter(v=>!v.unit.lost);
   /** How much this player can hold, 1 being a steady slow one. */
-  const skill=()=>clamp(Math.pow(fillOf(gap)/gap*worth/.14,.72),.72,5);
+  const skill=()=>clamp(Math.pow(fillOf(gap)/gap*worth/STEADY,RISE),.72,7);
   const along=()=>phase==='learn'?0:clamp(t/LENGTH[phase],0,1);
   const want=()=>{const [a,b]=LOAD[phase];return (a+(b-a)*along())*(phase==='learn'?1:skill());};
   const here=()=>seen(stand).flatMap(v=>v.unit.lost?[]:v.seats);
@@ -34,6 +37,8 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
   function go(name) {
     phase=name;t=0;next=2.5;
     emit('phase',{phase});
+    // It had been in the walls all along: the home that was saved first breaks out again, and the one beside it with it.
+    if (name==='spread') kindle(3,source);
     if (name==='turn') {turnWind();if (sinceMove>28) move();}
     if (name==='last' && sinceMove>40) move();
   }
@@ -45,8 +50,18 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     if (best===stand) return false;
     const from=stand;
     stand=best;moving=true;sinceMove=0;
+    // It is what called them there: something burns by the time they stand.
+    kindle(Math.ceil(want()*.6-load()));
     emit('move',{from,to:stand});
     return true;
+  }
+  /** Fire breaks out of `n` places at once, close to one another: where it already was, then in the home nearest to that. */
+  function kindle(n,from=null) {
+    const list=standing(seen(stand)),near=from ?? here().find(s=>s.fire>0) ?? here()[0];
+    if (!near) return;
+    const open=list.flatMap(v=>v.seats).filter(s=>s.fire<=0 && s.ember<=0 && s.wet<.75);
+    const mark=s=>(s.unit.fire>0?.5:0)+(s.unit.touched?.35:0)+(s.kind==='window'?.4:0)-s.wet-Math.hypot(s.x-near.x,s.z-near.z)*.03+R()*.5;
+    for (const [s] of open.map(s=>[s,mark(s)]).sort((a,b)=>b[1]-a[1]).slice(0,Math.max(0,n))) {blaze.light(s,.16);emit('kindled',{seat:s});}
   }
   /** The wind goes round toward homes the fire has not reached. */
   function turnWind() {
@@ -144,11 +159,13 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     const turn=1-Math.exp(-dt*.55);
     wind.x+=(toward.x-wind.x)*turn;wind.z+=(toward.z-wind.z)*turn;
     const now=load(),aim=want();
-    // Behind what was wanted it burns a little quicker, beyond it slower: never stopped, never a rush.
-    pace+=(clamp(aim/(now+.6),.5,1.45*Math.max(1,Math.pow(skill(),.8)))-pace)*Math.min(1,dt*.7);
+    // Behind what was wanted it burns a little quicker, beyond it slower: never stopped, never a rush. Left alone it does not wait.
+    const alone=clamp((sinceThrow-13)/18,0,1);
+    pace+=(clamp((aim/(now+.6))**1.5,EASIEST+(1-EASIEST)*alone,1.45*Math.max(1,Math.pow(skill(),.8)))-pace)*Math.min(1,dt*.7);
     const learning=phase==='learn';
     for (let i=brands.length-1;i>=0;i--) if ((brands[i].left-=dt)<=0) {const b=brands.splice(i,1)[0];if (blaze.settle(b.seat,b.warn)) emit('settled',b);}
-    blaze.update(dt,{wind,spread:learning?0:phase==='spread'?.75:1,
+    // A strong arm is given more fire, and as much longer to fight it.
+    blaze.update(dt,{wind,spread:learning?0:phase==='spread'?.75:1,harm:1/Math.pow(Math.max(1,skill()),FAIR),
       pace:u=>learning?(u.fire>.75?0:.7):moving?.22:inView(u)?pace:.12});
     if (danger && (danger.left-=dt)<=0) {
       const h=danger;danger=null;
@@ -167,7 +184,8 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     next-=dt;
     if (next<=0 && (now<aim*.92 || phase==='last' && now<aim*1.1)) {
       ember(phase==='last'?7.5:WARN);
-      if (phase!=='spread' && now<aim*.5) ember(WARN+1.5);
+      // A thrower who catches every ember still has something in front of them to put out.
+      if (now<aim*.6) kindle(now<aim*.25?2:1);
       // More at once for a strong arm, each with its own warning.
       for (let k=skill();k>1.7;k-=1) ember(WARN+R()*2);
       next=EVERY[phase]/Math.pow(skill(),.8)*(.8+.4*R());

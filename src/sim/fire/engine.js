@@ -125,6 +125,20 @@ export function createEngine(scene) {
   P.box(WHITE,0,.62,5.395,2.36,.2,.012);
   for (let k=-6;k<=6;k++) P.add(new THREE.BoxGeometry(.1,.23,.014).rotateZ(.62),RED,k*.185,.62,5.4);
 
+  // Roof, which the bucket looks down on when it is stowed: a tread plate to walk on, a cooler, horns, aerials, the base of the lamps.
+  P.box('#d4d2ca',0,3.025,2.3,2.02,.02,2.5,.008);
+  for (let k=0;k<9;k++) P.box('#c3c1b9',0,3.038,1.3+k*.25,1.7,.012,.05,.004);
+  P.box('#dcdad2',0,3.12,1.62,.96,.2,.72,.06);
+  for (let k=0;k<7;k++) D.box(BLACK,0,3.225,1.38+k*.08,.78,.012,.034,.003);
+  M.box(STEEL,0,3.045,3.9,2.16,.04,.36,.01);
+  for (const x of [-1,1]) {
+    M.add(new THREE.LatheGeometry([[.018,0],[.02,.34],[.035,.44],[.07,.5]].map(([r,y])=>new THREE.Vector2(r,y)),18).rotateX(Math.PI/2),ALU,x*.72,3.13,2.72);
+    M.box(STEEL,x*.72,3.07,2.86,.05,.1,.1,.01);
+    D.bar(BLACK,[x*.98,3.03,1.22],[x*.98,3.72,1.1],.008,6).add(new THREE.CylinderGeometry(.03,.04,.05,12),BLACK,x*.98,3.05,1.22);
+    M.bar(ALU,[x*1.12,3.1,1.1],[x*1.12,3.1,3.6],.018);
+    for (const z of [1.1,1.95,2.8,3.6]) M.bar(ALU,[x*1.12,3,z],[x*1.12,3.1,z],.013,6);
+  }
+
   // --- pump panel between cab and body ---
   M.box(STEEL,0,1.55,.44,2.36,2,.5,.03);
   for (const x of [-1,1]) {
@@ -174,6 +188,8 @@ export function createEngine(scene) {
     const big=lettering('FIRE',{w:2.1,h:.5,size:.9,color:'#f6f2e8'});
     big.rotation.y=x*Math.PI/2;big.position.set(x*(W+.02),2.82,2.5);body.add(big);
   }
+  const top=lettering('12',{w:1.1,h:.72,size:.95,color:'#1b1d20',edge:'#d4d2ca',font:'900'});
+  top.rotation.set(-Math.PI/2,0,Math.PI);top.position.set(0,3.052,3.3);body.add(top);
   const brow=lettering('FIRE',{w:1.3,h:.26,size:.9});
   brow.position.set(0,2.72,4.74);brow.rotation.x=-.32;body.add(brow);
 

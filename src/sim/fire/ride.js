@@ -23,12 +23,12 @@ export function follower(value,stiff) {
 }
 
 /** How far from the middle of the picture something that matters may lie: across, up and down (radians, in a 54 degree picture). */
-const SIDE=.5,TALL=.24,TURN=.85;
+const SIDE=.57,TALL=.24,TURN=.85;
 /**
  * Which way to look from e, whose own side of the street is at `middle`: at the homes as they stand, turned only as far as it takes to
  * hold everything in `points` ({x,y,z,w}) in the picture, or at the weight of them when they are too far apart for that.
  */
-export function frameOf(e,middle,rest,points) {
+export function frameOf(e,middle,rest,points,most=TURN) {
   const way=p=>wrap(Math.atan2(p.x-e.x,p.z-e.z)-middle),rise=p=>Math.atan2(p.y-e.y,Math.max(6,Math.hypot(p.x-e.x,p.z-e.z)));
   const hold=(value,list,room)=>{
     const lo=Math.min(...list.map(p=>p[0])),hi=Math.max(...list.map(p=>p[0]));
@@ -37,7 +37,7 @@ export function frameOf(e,middle,rest,points) {
   };
   let yaw=rest?clamp(way(rest),-.4,.4):0,pitch=rest?rise(rest)+.02:-.15;
   if (points.length) {yaw=hold(yaw,points.map(p=>[way(p),p.w]),SIDE);pitch=hold(pitch,points.map(p=>[rise(p),p.w]),TALL);}
-  return {yaw:middle+clamp(yaw,-TURN,TURN),pitch:clamp(pitch,-.36,.2)};
+  return {yaw:middle+clamp(yaw,-most,most),pitch:clamp(pitch,-.36,.2)};
 }
 
 export function createRide({road,stands,first=0,still=false}) {
@@ -87,10 +87,12 @@ export function createRide({road,stands,first=0,still=false}) {
         if (lift===1) {mode='stand';arrived=true;}
       }
       place();
-      // On the way it looks ahead and to the side it will work on; at a stand, at what matters, within reach of the middle of it.
+      // On the way it looks ahead and to the side it will work on, with the fire it drives to in the picture; at a stand, at what matters.
       let goal=facing(mode==='drive' || mode==='up'?to:at),tilt=-.15;
-      if (mode==='drive') goal=pose.yaw+wrap(goal-pose.yaw)*.62;
-      else if (look) {const f=frameOf(eye,goal,look.rest,look.points);goal=f.yaw;tilt=f.pitch;}
+      if (mode==='drive') {
+        goal=pose.yaw+wrap(goal-pose.yaw)*.62;
+        if (look?.points.length) {const f=frameOf(eye,goal,null,look.points,1.3);goal=f.yaw;tilt=clamp(f.pitch,-.15,.08);}
+      } else if (look) {const f=frameOf(eye,goal,look.rest,look.points);goal=f.yaw;tilt=f.pitch;}
       else if (mode==='stand') tilt=-Math.atan2(eye.y-pose.y-4,24);
       yaw.step(yaw.value+wrap(goal-yaw.value),dt,.5);pitch.step(tilt,dt,.28);
       return arrived;
