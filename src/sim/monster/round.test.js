@@ -177,3 +177,9 @@ test('it does nothing that cannot be seen from where the player is, and leaves n
   for (let t=0;t<12;t+=.05) hid.update(.05);
   assert.equal(blind.length,1);assert.notEqual(blind[0].name,'lunge');
 });
+test('left alone it is there in six minutes',()=>{
+  const round=createRound({length:700});
+  round.start();
+  while (round.state!=='ruin' && round.clock<900) round.update(1/20);
+  assert.ok(round.clock>150 && round.clock<360,String(round.clock));
+});

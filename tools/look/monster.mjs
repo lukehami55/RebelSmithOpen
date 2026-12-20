@@ -1,7 +1,8 @@
 // Save the City end to end, with the launcher's own messages and a player of a chosen skill.
 // node tools/look/monster.mjs --at 44.9778,-93.265 [--name "City Hall"] [--player usual|slow|weak|wild|expert|pile|none]
 //   [--quality high] [--hour 18.6] [--out work/monster] [--until reveal|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
-//   [--when shell|fire|swipe|reel|falling|ruin] (starts the sheet there) [--hp 4] (what the giant has left when play begins) [--at-s 300] (how far it has come)
+//   [--when shell|fire|swipe|buckle|hurl|air|charge|reel|falling|ruin|card|replay] (starts the sheet there) [--hp 4] (what the giant has left when play begins)
+//   [--part 1] (the part it is in then, 0 to 2) [--at-s 300] (how far it has come)
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
@@ -78,12 +79,13 @@ try {
     window.linked=[];const owner=({renderer,scene},q)=>{const names=new Set();scene.traverse(o=>{for (const m of [o.material,o.customDepthMaterial].flat()) if (m && (renderer.properties.get(m).currentProgram===q || [...renderer.properties.get(m).programs?.values() ?? []].includes(q))) names.add(`${o.parent?.name}/${o.name}:${o.type}:${m.name}`);});return [...names].join(' | ');};let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${owner(m.stage,q)} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length} geometries ${m.stage.renderer.info.memory.geometries} textures ${m.stage.renderer.info.memory.textures}${m.fight.stand.riding?' riding':''}`);}}).observe({type:'long-animation-frame'});});
   if (sheet) {
-    const skip=Number(arg('from',0)),when=arg('when',''),hp=Number(arg('hp',0)),far=Number(arg('at-s',0));
+    const skip=Number(arg('from',0)),when=arg('when',''),hp=Number(arg('hp',0)),far=Number(arg('at-s',0)),part=Number(arg('part',2));
     if (when || hp || far) {
       await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:60000});
-      await page.evaluate(([hp,far])=>{const r=window.monster.fight.round;if (hp) Object.assign(r,{hp,temper:2});if (far) r.s=far;},[hp,far]);
+      await page.evaluate(([hp,far,part])=>{const r=window.monster.fight.round;if (hp) Object.assign(r,{hp,temper:part});if (far) r.s=far;},[hp,far,part]);
     }
-    if (when) await page.waitForFunction(when=>{const f=window.monster.fight,r=f.round;return {shell:f.shells.flying && r.state==='walk',fire:f.creature.firing,swipe:f.creature.action==='swipe',reel:r.state==='reel',falling:r.state==='topple',ruin:r.state==='ruin'}[when];},when,{timeout:400000,polling:50});
+    if (when) await page.waitForFunction(when=>{const f=window.monster.fight,r=f.round;return {card:window.monster.state==='finished',replay:window.monster.state==='finished',buckle:f.creature.action==='buckle',hurl:r.act?.name==='hurl',air:r.act?.stage==='air',charge:r.act?.name==='charge',shell:f.shells.flying && r.state==='walk',fire:f.creature.firing,swipe:f.creature.action==='swipe',reel:r.state==='reel',falling:r.state==='topple',ruin:r.state==='ruin'}[when];},when,{timeout:400000,polling:50});
+    if (when==='replay') {await page.getByRole('button',{name:'Watch the fall'}).click();await page.waitForFunction(()=>window.monster.state==='replay',null,{timeout:30000,polling:30});}
     if (skip) await page.clock.runFor(skip*1000);
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1500));
     for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}

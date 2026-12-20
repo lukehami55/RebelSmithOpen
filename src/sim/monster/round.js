@@ -101,7 +101,7 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
       }
     } else {
       r.speed=pace();
-      if ((rest-=dt)<=0 && r.s<length-30) choose();
+      if ((rest-=dt*(since>40?.5:1))<=0 && r.s<length-30) choose();
     }
     r.speed*=free;
     r.s=Math.min(length,r.s+r.speed*dt);
@@ -111,8 +111,8 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
   /** How far the fight lags behind the road, -1..1. It comes on faster against a player well ahead of it, and waits a little and
    *  feels a hit more for one who is behind: a close finish for most, though not for one who hardly hits it. */
   const behind=()=>clamp((r.s/length*1.16-(1-r.hp/100))/.2,-1,1);
-  /** 0…1: whether they hit it now and then. For one who never does it does not wait. */
-  const trying=()=>r.throws<4?1:clamp((r.hits/r.throws-.15)/.3,0,1);
+  /** 0…1: whether they hit it now and then. For one who never does, or has stopped throwing, it does not wait. */
+  const trying=()=>since>40?0:r.throws<4?1:clamp((r.hits/r.throws-.15)/.3,0,1);
   function pace() {
     const k=behind();
     // A short road is walked more slowly: the fight is as long.
