@@ -18,7 +18,7 @@ for (const [name,ground] of Object.entries(GROUND)) for (const speed of [3,6.5,1
     motion.update(1/60,want);
     if (k<300) continue;
     ['L','R'].forEach((m,i)=>{
-      const f=motion.gait.feet[i],p=rig.carry(new Vector3(),'foot'+m,i?-8.1:8.1,.1,3.4).add(motion.origin);
+      const f=motion.gait.feet[i],p=rig.carry(new Vector3(),'foot'+m,i?-9.4:9.4,.1,3.4).add(motion.origin);
       if (f.swing>=0 || f.since<.22) {if (held[m]) slides.push(held[m].far);held[m]=null;return;}
       held[m]??={p,far:0};
       held[m].far=Math.max(held[m].far,Math.hypot(p.x-held[m].p.x,p.z-held[m].p.z)*100);sink=Math.max(sink,(ground(p.x,p.z)-p.y)*100);

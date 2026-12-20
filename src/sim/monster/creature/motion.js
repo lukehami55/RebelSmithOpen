@@ -3,7 +3,7 @@
 import {Quaternion,Vector3} from 'three';
 import {Follow,RAD,clamp,mix,smooth,turnOf,wrap} from './rig.js';
 import {STAND,actOf,add,sample} from './acts.js';
-import {createGait} from './gait.js';
+import {WIDE,createGait} from './gait.js';
 
 const HIPS=24,KNEEL=13.2,ANKLE=new Vector3(0,3.9,-2.1),BALL=new Vector3(.1,.1,2.8),HEEL=new Vector3(0,.1,-3.4),UP=new Vector3(0,1,0);
 const TAIL=9,TAIL_R=[6.6,5.6,4.7,3.9,3.2,2.6,2.05,1.55,1.1,.7];
@@ -11,6 +11,8 @@ const TAIL=9,TAIL_R=[6.6,5.6,4.7,3.9,3.2,2.6,2.05,1.55,1.1,.7];
 const SPRINGS={hips:[1.1,.8,.5],spine1:[1.15,.72,.5],spine2:[1.1,.68,.45],chest:[1.05,.64,.4],neck1:[1.2,.62,.3],neck2:[1.25,.58,.25],head:[1.35,.56,.2],jaw:[2.4,.62,.6],
   clav:[1.5,.7,.5],arm:[1.45,.62,.45],fore:[1.5,.56,.2],hand:[1.5,.48,-.1],finger:[2,.5,0],move:[.95,.75,.4]};
 const DRAG={spine2:.04,chest:.06,neck1:.08,neck2:.1,head:.12,armL:.12,armR:.12,foreL:.04,foreR:.04};
+// Flesh that hangs on the bones and arrives after them: cycles a second, damping, the farthest it goes in metres.
+const FLESH={gut:[1.25,.2,.75],ribs:[1.9,.24,.2],craw:[1.5,.2,.45],quadL:[1.8,.24,.32],quadR:[1.8,.24,.32],bicepsL:[2,.24,.26],bicepsR:[2,.24,.26]};
 const HANDS=['f1','f2','f3','th'],kind=n=>n.replace(/[LR]$/,'').replace(/^(f\d|th)[abc]$/,'finger');
 
 const v0=new Vector3(),v1=new Vector3(),v2=new Vector3(),v3=new Vector3(),q0=new Quaternion(),q1=new Quaternion(),q2=new Quaternion();
@@ -24,7 +26,7 @@ export function createMotion(rig,events) {
   const tail=Array.from({length:TAIL},(_,k)=>[0,1].map(()=>new Follow(.72-.045*k,.46-.015*k,.1)));
   const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
   const look=[new Follow(.75,.8,.4),new Follow(.75,.8,.4)];
-  const step={left:0,right:0};
+  const step={left:0,right:0},flesh=Object.entries(FLESH).map(([name,[f,z,most]])=>({i:rig.index[name],w:2*Math.PI*f,z,most,at:new Vector3(),v:new Vector3(),was:new Vector3(),fresh:true})),load=[new Follow(1.6,.8,0),new Follow(1.6,.8,0)];
   let ground=(x,z)=>0,act=null,clock=0,breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
 
   function landed(s,force) {bob.v-=3.6*force;surge.v-=Math.min(3,gait.speed*.4)*force;step[s>0?'left':'right']=1;springs.chest[0].v+=9*force;springs.head[0].v+=12*force;springs.jaw[0].v+=10*force;springs.spine1[2].v+=4*force*s;
@@ -38,7 +40,8 @@ export function createMotion(rig,events) {
     yawWas=yaw;vWas=0;lean=0;
     for (const n in springs) springs[n].forEach((s,k)=>s.set(STAND[n]?.[k] ?? 0));
     for (const t of tail) t.forEach(s=>s.set(0));
-    bob.set(0);surge.set(0);guard.set(0);high.set(at.y+HIPS-1.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
+    for (const f of flesh) f.fresh=true;
+    bob.set(0);surge.set(0);guard.set(0);high.set(at.y+HIPS-2.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
     for (const n of ['L','R']) for (const f of HANDS) for (const p of 'abc') springs[f+p+n][2].set(0);
     update(1/60,{x,z,yaw});
   }
@@ -114,7 +117,7 @@ export function createMotion(rig,events) {
     bob.v=0;
   }
   function slope(x,z,yaw) { // the lie of the ground under a body stretched out from its hips
-    const s=Math.sin(yaw),c=Math.cos(yaw),h=ground(x,z)+7.2,f=Math.max(ground(x+s*15,z+c*15),ground(x+s*19,z+c*19)-.8,ground(x+s*11,z+c*11)-.8)+8.0;
+    const s=Math.sin(yaw),c=Math.cos(yaw),h=ground(x,z)+7.2,f=Math.max(ground(x+s*15,z+c*15),ground(x+s*19,z+c*19)-.8,ground(x+s*11,z+c*11)-.8)+9.6;
     return Math.PI/2+Math.atan2(h-f,15);
   }
   function drop(dt) {
@@ -198,7 +201,7 @@ export function createMotion(rig,events) {
     const fore=down?0:((L.x-R.x)*s+(L.z-R.z)*c)/2,go=smooth(.3,4,Math.abs(v)),swing=clamp(fore/8,-1,1);
     const carry=down?0:L.swing>=0?-1:R.swing>=0?1:0;
     pace+=dt*.21;
-    const idle=Math.sin(pace)+.35*Math.sin(pace*2.3+1),bias=carry?carry*.5*7.3:go>.3?0:idle*1.5;
+    const idle=Math.sin(pace)+.35*Math.sin(pace*2.3+1),bias=carry?carry*.5*WIDE:go>.3?0:idle*1.5;
     T('hips')[1]-=swing*9;T('spine1')[1]+=swing*4;T('spine2')[1]+=swing*5;T('chest')[1]+=swing*8;T('neck1')[1]-=swing*2;T('neck2')[1]-=swing*3;T('head')[1]-=swing*3;
     T('hips')[2]+=carry*3.2;T('spine1')[2]-=carry*2.4;T('spine2')[2]-=carry*3;T('chest')[2]-=carry*2.6;T('neck2')[2]+=carry*2;T('head')[2]+=carry*2.5;
     T('armL')[0]+=swing*13;T('armR')[0]-=swing*13;T('foreL')[0]+=swing*5-5*go;T('foreR')[0]-=swing*5+5*go;T('clavL')[1]+=swing*3;T('clavR')[1]+=swing*3;
@@ -231,21 +234,22 @@ export function createMotion(rig,events) {
     air=lung;
     rig.scale[rig.index.ribs].set(1+lung*.005,1+lung*.004,1+lung*.011);
     rig.scale[rig.index.gut].set(1+lung*.003,1,1-lung*.006);
+    rig.scale[rig.index.craw].setScalar(1+Math.max(0,lung)*.006+Math.max(0,springs.jaw[0].y)*.0035);
     // --- where the hips are
     const mv=springs.move,mx=mv[0].step(T('move')[0],dt),my=mv[1].step(T('move')[1],dt),mz=mv[2].step(T('move')[2],dt),hips=rig.index.hips;
     const drop_=bob.step(0,dt),sx=side.step(bias*(down?0:1),dt),sz=surge.step(0,dt);
     const P=rig.shift[hips],turn=rig.local[hips];
     q0.setFromAxisAngle(UP,yaw);
     if (!down) {
-      const x=at.x+c*(sx+mx)+s*(mz+sz-.4+go*.9),z=at.z-s*(sx+mx)+c*(mz+sz-.4+go*.9);
+      const x=at.x+c*(sx+mx)+s*(mz+sz-1.3+go*.9),z=at.z-s*(sx+mx)+c*(mz+sz-1.3+go*.9);
       const low=Math.min(L.swing>=0?1e9:L.y,R.swing>=0?1e9:R.y,1e8),mean=low>1e7?at.y:mix(low,L.swing>=0?R.y:R.swing>=0?L.y:(L.y+R.y)/2,.5);
       // over the standing foot it is highest, between two feet lowest: a pendulum turned over
       const under=carry?gait.feet[carry>0?0:1]:null,past=under?((under.x-b.x)*s+(under.z-b.z)*c)/9:1;
-      let y=mean+HIPS-.5-go*(.3+1.3*Math.min(1,past*past))-hurt*1.2;
+      let y=mean+HIPS-1.6-go*(.2+1.2*Math.min(1,past*past))-hurt*1.2;
       // never higher than its standing legs reach; a foot just down draws it there within a moment
       let top=1e9,most=1e9;
       for (const f of gait.feet) if (f.swing<0) {
-        const e=f.side*5.4,hx=x+c*e,hz=z-s*e,d2=(hx-f.x)**2+(hz-f.z)**2,reach=f.y+5.6+f.pitch*3+Math.sqrt(Math.max(60,20.6**2-d2));
+        const e=f.side*6.7,hx=x+c*e,hz=z-s*e,d2=(hx-f.x)**2+(hz-f.z)**2,reach=f.y+5.6+f.pitch*3+Math.sqrt(Math.max(60,20.6**2-d2));
         top=Math.min(top,reach);most=Math.min(most,reach+.35+5*Math.max(0,.2-f.since));
       }
       y=Math.min(high.step(Math.min(y,top),dt)+drop_+my,most);
@@ -268,13 +272,33 @@ export function createMotion(rig,events) {
     for (const f of gait.feet) leg(f,yaw,down);
     if (down) lie(dt);
     const shut=guard.step(T('guard')[0],dt);
-    if (shut>.01) for (const [m,e,x,y,z] of [['L',1,-5.5,39.5,17],['R',-1,5.5,36,15]]) { // one forearm over the other, elbows low
+    if (shut>.01) for (const [m,e,x,y,z] of [['L',1,-5.5,35,22.5],['R',-1,5.5,31,20.5]]) { // one forearm over the other, elbows low
       rig.carry(goal,'chest',x,y,z);rig.way(pole,'chest',e*.75,-.65,-.1);
       rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(1,shut));
     }
     tailClear();
+    soften(dt);
     if (striking) strike(dt);else was=null;
     lids(dt);
+  }
+
+  /** What is soft swings on after the bones have stopped, and what works swells: the thigh that carries, the arm that bends. */
+  function soften(dt) {
+    for (const f of flesh) {
+      const j=rig.parent[f.i],p=v0.copy(rig.offset[f.i]).applyQuaternion(rig.q[j]).add(rig.p[j]).add(origin);
+      if (f.fresh || f.was.distanceToSquared(p)>25) {f.at.copy(p);f.v.set(0,0,0);f.was.copy(p);f.fresh=false;}
+      const k=f.w*f.w;
+      for (const a of ['x','y','z']) f.v[a]+=(k*(p[a]-f.at[a])+2*f.z*f.w*((p[a]-f.was[a])/dt-f.v[a]))*dt;
+      f.was.copy(p);f.at.addScaledVector(f.v,dt);
+      const d=v1.copy(f.at).sub(p),l=d.length();
+      if (l>1e-5) d.multiplyScalar(f.most*Math.tanh(l/f.most)/l);
+      rig.shift[f.i].copy(d.applyQuaternion(q0.copy(rig.q[j]).invert()));
+    }
+    for (const [k,m] of [[0,'L'],[1,'R']]) {
+      const bent=(a,b,c)=>1-rig.p[rig.index[a]].distanceTo(rig.p[rig.index[c]])/(rig.offset[rig.index[b]].length()+rig.offset[rig.index[c]].length());
+      const q=load[k].step(down || gait.feet[k].swing>=0?0:1,dt)*(.05+.5*bent('thigh'+m,'shin'+m,'foot'+m)),b=.42*bent('arm'+m,'fore'+m,'hand'+m);
+      rig.scale[rig.index['quad'+m]].set(1+q,1,1+q);rig.scale[rig.index['biceps'+m]].set(1+b,1,1+b);
+    }
   }
 
   function fingers(n) {
@@ -322,11 +346,11 @@ export function createMotion(rig,events) {
     if (!d && f.swing<0) for (let k=0;k<7 && pitch<.8 && goal.distanceTo(hip)>20.2;k++) ankle(pitch=Math.max(pitch,0)+.1);
     q1.set(Math.sin(pitch/2),0,0,Math.cos(pitch/2));
     sole.multiply(q1);
-    const out=f.side*.22,y=(yaw+F.yaw)/2;
+    const out=f.side*.36,y=(yaw+F.yaw)/2;
     pole.set(Math.sin(y)+Math.cos(y)*out,0,Math.cos(y)-Math.sin(y)*out);
     if (u>1) { // the legs are drawn out behind
       const w=smooth(1.05,1.85,u),dx=Math.sin(d.yaw),dz=Math.cos(d.yaw),body=q2.copy(rig.q[rig.index.hips]);
-      const wide=v0.set(f.side*6.6,0,0).applyQuaternion(body),high=Math.max(0,wide.y);
+      const wide=v0.set(f.side*7.6,0,0).applyQuaternion(body),high=Math.max(0,wide.y);
       const x=rig.p[rig.index.hips].x+wide.x*.9-dx*18.2,z=rig.p[rig.index.hips].z+wide.z*.9-dz*18.2,g=ground(x+origin.x,z+origin.z)-origin.y;
       goal.lerp(v1.set(x,g+2.9+high*.55,z),w);
       v1.set(f.side*.35,0,1).applyQuaternion(body);
@@ -358,7 +382,7 @@ export function createMotion(rig,events) {
       const up=d.stage==='rising'?d.t:0,flat=d.stage==='rising'?1-smooth(.2,1.5,up):1,push=smooth(.6,1.5,up)*(1-smooth(3.2,4.4,up)),heave=smooth(3.2,4.2,up)*(1-smooth(5.2,6.3,up));
       add({neck1:[-6,r*6,0],neck2:[-5,r*8,0],head:[-6,r*22,-r*6],jaw:[14,0,0],armL:[-112,-6,38],armR:[-128,6,-30],foreL:[-34,0,0],foreR:[-46,0,0],handL:[4,0,0],handR:[4,0,0],curlL:[10,0,0],curlR:[10,0,0]},T,flat*(.3+.7*belly));
       add({armL:[-50,0,r>0?84:-14],armR:[-50,0,r<0?-84:14],foreL:[-30,0,0],foreR:[-30,0,0]},T,flat*(1-belly));
-      add({spine1:[-4,0,0],spine2:[-8,0,0],chest:[-12,0,0],neck1:[-10,0,0],neck2:[-6,0,0],head:[-4,0,0],armL:[-66,0,16],armR:[-66,0,-16],foreL:[-34,0,0],foreR:[-34,0,0],handL:[-50,0,0],handR:[-50,0,0],curlL:[-6,0,0],curlR:[-6,0,0]},T,push);
+      add({spine1:[-4,0,0],spine2:[-8,0,0],chest:[-12,0,0],neck1:[-27,0,0],neck2:[-24,0,0],head:[-26,0,0],armL:[-66,0,16],armR:[-66,0,-16],foreL:[-34,0,0],foreR:[-34,0,0],handL:[-50,0,0],handR:[-50,0,0],curlL:[-6,0,0],curlR:[-6,0,0]},T,push);
       add({spine1:[12,0,0],spine2:[12,0,0],chest:[12,0,0],neck1:[-6,0,0],head:[10,0,0],armL:[-34,0,12],armR:[-34,0,-12],foreL:[-34,0,0],foreR:[-34,0,0]},T,heave);
     }
   }
@@ -367,8 +391,11 @@ export function createMotion(rig,events) {
   function lie(dt) {
     const d=down,w=d.stage==='falling'?smooth(1.75,2,d.u)*.6:d.stage==='lying'?smooth(-.2,.5,d.t):1-smooth(.2,1.2,d.t);
     worn=w;
-    rest('neck1','neck2',5.0,w*.9);rest('neck2','head',4.2,w*.9);rest('head','tongue2',2.4,w*.8);
-    rest('neck2','head',3.8,1,true);rest('head','tongue2',1.8,1,true);
+    // getting up, the neck stays stretched out ahead of the chest and comes up with it
+    const up=d.stage==='rising',n=up?1-smooth(2,3.2,d.t):w;
+    const neck=(a,b,r,w)=>rest(a,b,up?Math.max(r,rig.p[rig.index[a]].y-floor(rig.p[rig.index[b]])-1.6):r,w);
+    neck('neck1','neck2',5.8,n*.9);neck('neck2','head',4.9,n*.9);neck('head','tongue2',2.7,n*.8);
+    rest('neck2','head',4.5,1,true);rest('head','tongue2',2.1,1,true);
     for (const m of 'LR') {
       rest('arm'+m,'fore'+m,2.9,w*.85);rest('fore'+m,'hand'+m,1.9,w*.95);rest('hand'+m,'f2a'+m,1.2,w*.9);
       rest('arm'+m,'fore'+m,2.7,1,true);rest('fore'+m,'hand'+m,1.8,1,true);rest('hand'+m,'f2a'+m,1.1,1,true);

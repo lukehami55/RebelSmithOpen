@@ -7,7 +7,7 @@ import rig
 import sdf
 
 # the places that can open, and how far their plates reach
-WEAK = [((0, 39.4, 8.2), 3.7), ((0, 44.4, 9.6), 2.3), ((8.2, 12.9, 5.8), 2.4), ((0, 37.2, -8.8), 3.4)]
+WEAK = [(np.asarray(at, float), r * .92) for at, _, r in rig.WEAK.values()]
 
 
 def smooth(a, b, x):
@@ -25,18 +25,18 @@ def seg(P, a, b):
 
 # where the rock lies: (from, to, reach, plate size at each end)
 ARMOUR = [
-    ((11.0, 46.2, .4), (13.8, 42.0, .2), 5.0, 2.5, 2.0),      # shoulder
+    (rig.arm((10.4, 46.0, .4)), rig.arm((13.8, 42.0, .2)), 5.0, 2.5, 2.0),      # shoulder
     (rig.off((13.6, 40.6, -1.8)), rig.off((16.2, 33.6, -2.8)), 2.6, 1.7, 1.4),  # back of the upper arm
     (rig.off((17.4, 31.5, -.8)), rig.off((18.4, 22.6, 3.6)), 2.7, 1.5, 1.0),    # outer forearm
     (rig.off((17.8, 20.6, 4.6)), rig.off((17.9, 18.4, 5.6)), 1.7, .8, .6),      # back of the hand
-    ((4.6, 42.4, 7.6), (4.8, 37.6, 8.4), 4.6, 2.5, 2.3),      # breast
-    ((0, 41.5, 7.5), (0, 37.0, 8.4), 2.6, 1.8, 1.7),          # breastbone
-    ((10.2, 23.8, -2.6), (11.0, 17.6, .2), 3.7, 2.1, 1.6),    # hip
-    ((8.2, 13.6, 5.9), (8.3, 11.8, 5.9), 2.5, 1.5, 1.4),      # knee
-    ((8.4, 10.6, 5.0), (8.3, 5.2, 2.6), 2.3, 1.3, 1.0),       # shin
-    ((8.2, 3.4, 2.6), (8.2, 2.9, 4.6), 2.0, .75, .5),         # instep
+    ((4.8, 41.2, 9.2), (5.0, 36.6, 10.2), 4.6, 2.5, 2.3),      # breast
+    ((0, 40.6, 9.6), (0, 36.0, 10.0), 2.6, 1.8, 1.7),          # breastbone
+    (rig.leg((10.2, 23.8, -2.6)), rig.leg((11.0, 17.6, .2)), 3.7, 2.1, 1.6),    # hip
+    (rig.leg((8.2, 13.6, 5.9)), rig.leg((8.3, 11.8, 5.9)), 2.5, 1.5, 1.4),      # knee
+    (rig.leg((8.4, 10.6, 5.0)), rig.leg((8.3, 5.2, 2.6)), 2.3, 1.3, 1.0),       # shin
+    (rig.leg((8.2, 3.4, 2.6)), rig.leg((8.2, 2.9, 4.6)), 2.0, .75, .5),         # instep
 ]
-ELBOW, WRIST = rig.off((14.2, 33.2, 1.8)), rig.off((15.7, 21.6, 5.0))
+ELBOW, WRIST, PIT = rig.off((14.2, 33.2, 1.8)), rig.off((15.7, 21.6, 5.0)), rig.arm((9.0, 38.2, 2.2))
 TAIL = [np.array([0, 23.2, -4.5])] + [np.array(t, float) for t in rig.TAIL]
 TAIL_R = [6.9] + rig.TAIL_R
 
@@ -54,7 +54,7 @@ def fields(P, N):
         rock = np.maximum(rock, m)
     # back, from the nape to the tail's root: everything that looks up or behind
     y, z = P[:, 1], P[:, 2]
-    trunk = smooth(19, 24, y) * (1 - smooth(9.5, 12.5, Q[:, 0])) * (1 - smooth(6, 9, z))
+    trunk = smooth(19, 24, y) * (1 - smooth(9.5, 12.5, Q[:, 0])) * (1 - smooth(7, 10, z))
     back = trunk * smooth(.1, .45, -N[:, 2] * .9 + N[:, 1] * .55) * (1 - smooth(.55, .9, np.abs(N[:, 0])) * .75)
     size = np.where(back > rock, 1.5 + .9 * smooth(26, 42, y), size)
     rock = np.maximum(rock, back)
@@ -68,18 +68,19 @@ def fields(P, N):
         rad = np.where(hit, r, rad)
         way[hit] = rig.unit(TAIL[k + 1] - TAIL[k])
     tail = smooth(5.5, 8.5, -z) * (1 - smooth(22, 26, y))
-    legs = smooth(5.6, 7.2, Q[:, 0]) * (z > -11) * (y < 22)
+    legs = smooth(6.4, 8.2, Q[:, 0]) * (z > -11) * (y < 22)
     tail = tail * (1 - legs)
     up = tail * smooth(-.25, .25, N[:, 1])
     size = np.where(up > rock, np.clip(rad * .36, .34, 2.1), size)
     rock = np.maximum(rock, up)
     # the skull's own rock is finer
-    head = smooth(8.6, 11.2, z) * smooth(43.5, 46, y)
-    crown = head * smooth(.25, .6, N[:, 1]) * smooth(49.4, 50.6, y)
+    hy, hz = rig.unhead(P)[:, 1:].T
+    head = smooth(8.6, 11.2, hz) * smooth(43.5, 46, hy)
+    crown = head * smooth(.25, .6, N[:, 1]) * smooth(49.4, 50.6, hy)
     rock = rock * (1 - head) + crown * .9
-    size = np.where(head > .5, .5 + .35 * (1 - smooth(11, 18, z)), size)
+    size = np.where(head > .5, .5 + .35 * (1 - smooth(11, 18, hz)), size)
     # no rock where limbs bend
-    for at, r in ((ELBOW, 2.2), ((9.0, 38.2, 3.2), 2.2), ((7.6, 12.6, -1.6), 3.0), ((5.5, 18.5, 2.5), 2.4), (WRIST, 1.4)):
+    for at, r in ((ELBOW, 2.2), (PIT, 2.2), (rig.leg((7.6, 12.6, -1.6)), 3.0), (rig.leg((5.5, 18.5, 2.5)), 2.4), (WRIST, 1.4)):
         rock *= smooth(r * .55, r, np.linalg.norm(Q - at, axis=1))
     # nor under the plates that can open
     for at, r in WEAK:
@@ -99,7 +100,7 @@ def fields(P, N):
     hide = hide * (1 - .58 * hand) * (1 - .45 * smooth(5, 2.5, y) * (1 - tail)) * (1 - .5 * head)
     hide = np.where(tail > .5, np.clip(rad * .15, .2, .8), hide)
     soft = np.zeros(n)
-    for at, r in ((ELBOW, 3.4), ((8.8, 38.0, 2.6), 4.0), ((7.8, 12.6, -1.6), 3.8), ((5.0, 20.0, 1.5), 4.6), (WRIST, 2.2), ((8, 4.2, 1.0), 2.8), ((2.0, 44.5, 8.5), 5.0)):
+    for at, r in ((ELBOW, 3.4), (PIT, 4.0), (rig.leg((7.8, 12.6, -1.6)), 3.8), (rig.leg((5.0, 20.0, 1.5)), 4.6), (WRIST, 2.2), (rig.leg((8, 4.2, 1.0)), 2.8), ((2.0, 42.8, 11.4), 5.0)):
         soft = np.maximum(soft, 1 - smooth(r * .4, r, np.linalg.norm(Q - at, axis=1)))
     hide *= 1 - .42 * soft
     return dict(rock=rock, size=size, lay=lay, hide=np.clip(hide, .16, 1.1), soft=soft, belly=belly, head=head, tail=tail, rad=rad, hand=hand)
@@ -215,9 +216,9 @@ class Hide:
         # broad scutes across the belly, each lapping the one below
         rise = (P[:, 1] + .02 * P[:, 0] ** 2 + sdf.fbm(P, .3, 2, 55) * .9) / 1.5
         row = np.floor(rise)
-        across = P[:, 0] / 2.9 + .5 * (row % 2) + sdf.fbm(P, .5, 2, 57) * .2
+        across = P[:, 0] / 3.6 + np.modf(np.abs(np.sin(row * 12.9898)) * 437.585)[0] + sdf.fbm(P, .45, 2, 57) * .4
         s = rise - row
-        rim = np.minimum(s * 1.5, (.5 - np.abs(across - np.floor(across) - .5)) * 2.9)
+        rim = np.minimum(s * 1.5, (.5 - np.abs(across - np.floor(across) - .5)) * 3.6)
         scute = f['belly'] * (1 - body)
         h += scute * .34 * (1 - .8 * s) * smooth(0, .16, rim)
         if full:
@@ -239,5 +240,4 @@ class Hide:
         # stone: hairline cracks (its grain is paint.py's)
         crack = smooth(.86, .97, sdf.fbm(P, .75, 3, 91, True)) * X['body']
         h -= crack * .16
-        h += bare * sdf.fbm(P, 9, 3, 103) * .018
         return h, dict(scale=a, se=e / r, crack=crack, wr=wr, dome=dome)

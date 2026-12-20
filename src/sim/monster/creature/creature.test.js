@@ -21,7 +21,7 @@ function stage(ground=()=>0) {
 }
 function sane(rig) {for (const p of rig.p) if (!(Math.abs(p.x)<200 && Math.abs(p.y)<200 && Math.abs(p.z)<200)) assert.fail('a bone has gone '+p.toArray());}
 /** Where the ball of a foot is in the world. */
-const ball=(s,m)=>s.rig.carry(new Vector3(),'foot'+m,m==='L'?8.1:-8.1,.1,3.4).add(s.motion.origin);
+const ball=(s,m)=>s.rig.carry(new Vector3(),'foot'+m,m==='L'?9.4:-9.4,.1,3.4).add(s.motion.origin);
 
 test('a standing foot does not slide, on the flat or on uneven ground',()=>{
   for (const ground of [()=>0,(x,z)=>z*.12+Math.sin(x*.07)*Math.cos(z*.09)*2]) {
@@ -136,6 +136,42 @@ test('it falls the way it is asked, in three to four seconds, lies on the ground
     assert.equal(s.motion.start('rise'),true);
     s.run(7.5);
     assert.equal(s.motion.action,null);
-    assert.ok(s.rig.p[s.rig.index.head].y>44);
+    assert.ok(s.rig.p[s.rig.index.head].y>41);
   }
+});
+
+test('no act takes an arm through the head',()=>{
+  const between=(a,b,c,d)=>{let m=1e9;for (let i=0;i<=8;i++) for (let k=0;k<=8;k++) m=Math.min(m,a.clone().lerp(b,i/8).distanceTo(c.clone().lerp(d,k/8)));return m;};
+  for (const [name,opts] of [['roar'],['swipe',{side:'L'}],['stomp',{side:'R'}],['tail',{side:'L'}],['breath',{inhale:3,seconds:2}],['shield',{seconds:2}],['stagger',{side:'L'}]]) {
+    const s=stage(),at=(bone,x,y,z)=>s.rig.carry(new Vector3(),bone,x,y,z);
+    s.run(1);s.motion.start(name,opts);
+    s.run(5,{each:()=>{
+      const head=[at('head',0,49.3,14.3),at('head',0,47.7,22.9)],jaw=[at('head',0,44.4,14.5),at('head',0,43.6,21.5)];
+      for (const [m,e] of [['L',1],['R',-1]]) {
+        const elbow=at('fore'+m,e*17.1,31,1.8),hand=at('hand'+m,e*20.8,18.6,7.8);
+        assert.ok(between(elbow,hand,...head)>6 && between(elbow,hand,...jaw)>4.7,`${name}: forearm ${m} at ${s.t.toFixed(1)} s`);
+      }
+    }});
+  }
+});
+
+test('getting up, it keeps its head out in front',()=>{
+  for (const yaw of [0,.5]) {
+    const s=stage(),ahead=new Vector3(Math.sin(yaw),0,Math.cos(yaw)),p=n=>s.rig.p[s.rig.index[n]];
+    s.run(1);s.motion.start('topple',{yaw});s.run(4.5);s.motion.start('rise');
+    const from=s.t;
+    s.run(2,{each:t=>{
+      const snout=p('tongue2').clone().sub(p('head')).normalize().dot(ahead);
+      assert.ok(snout>.8,`${(t-from).toFixed(1)} s, yaw ${yaw}: the snout points ${snout.toFixed(2)} ahead`);
+    }});
+  }
+});
+
+test('its flesh comes after its bones and settles on them',()=>{
+  const s=stage(),i=s.rig.index.gut;
+  let most=0;
+  s.run(6,{speed:6.5,each:()=>{most=Math.max(most,s.rig.shift[i].length());}});
+  assert.ok(most>.1 && most<.76,`the belly swung ${most.toFixed(2)} m`);
+  s.run(8);
+  assert.ok(s.rig.shift[i].length()<.12);
 });
