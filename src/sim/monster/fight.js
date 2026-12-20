@@ -237,9 +237,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     giant.topple(l.yaw);
     sound.say('roar',{at:giant.at,gain:1.1,rate:.72});
     linger(.5,1.6);
-    // Seen from where it was struck, unless something stands between.
-    const p=camera.position;
-    if (whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw)))<.62) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
+    // Seen from where it was struck, unless something stands between, or it comes down on that very place.
+    const p=camera.position,on=clamp((p.x-giant.at.x)*Math.sin(l.yaw)+(p.z-giant.at.z)*Math.cos(l.yaw),0,66);
+    if (Math.hypot(p.x-giant.at.x-Math.sin(l.yaw)*on,p.z-giant.at.z-Math.cos(l.yaw)*on)<46 || whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw)))<.72) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -272,7 +272,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       effects.smoke({x:x+ux*width*.4,y:w.y+.5,z:z+uz*width*.4,vx:ux*v*.7+(R()-.5)*6,vy:(7+R()*23)*(.3+.7*k),vz:uz*v*.7+(R()-.5)*6,size:4+R()*4,sizeEnd:10+R()*9,r:.72,g:.77,b:.8,alpha:.26+.2*R(),life:1.8+R()*1.6,drag:.55,lift:-11,spin:R()-.5,wind:.3,fadeIn:.04});
       return;
     }
-    effects.smoke({x:x+ux*width*.4,y:y+1+R()*3,z:z+uz*width*.4,vx:ux*v+(R()-.5)*9,vy:1+R()*(2+5*k),vz:uz*v+(R()-.5)*9,size:4+R()*3,sizeEnd:15+R()*10,r:.43*q,g:.395*q,b:.34*q,r2:.58*q,g2:.55*q,b2:.5*q,alpha:.5+.2*R(),life:4.5+R()*3.5,drag:1.05,lift:.12,spin:(R()-.5)*.5,wind:.35,fadeIn:.05});
+    effects.smoke({x:x+ux*width*.4,y:y+1+R()*3,z:z+uz*width*.4,vx:ux*v+(R()-.5)*9,vy:1+R()*(2+5*k),vz:uz*v+(R()-.5)*9,size:4+R()*3,sizeEnd:15+R()*10,r:.43*q,g:.395*q,b:.34*q,r2:.58*q,g2:.55*q,b2:.5*q,alpha:(.5+.2*R())*(.45+.55*k),life:3.2+R()*2.2+k,drag:1.05,lift:.12,spin:(R()-.5)*.5,wind:.35,fadeIn:.05});
   }
   /** And goes on boiling up along the whole of it for a while. */
   function boil(dt) {
@@ -306,25 +306,30 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   // --- where it is filmed from, when not from the stand ------------------------------------
   /** A search goes on for a few milliseconds of a frame, or to its end. */
   const some=(search,ms=2.5)=>{let r;for (let at=performance.now(),end=at+ms;;) {r=search.next();const now=performance.now();if (now-at>12) destruct.slow.push(`search ${Math.round(now-at)}`);if (r.done || now>end) return r;at=now;}},whole=search=>{let r;do r=search.next(); while (!r.done);return r.value;};
-  /** Is the way open over L metres? A house it is falling on does not count: that will be gone. */
+  /** How open the way is over L metres, 0..1. A low house it is falling on hardly counts, for that goes at once; a tower does: it
+   *  stands before the picture for most of the fall, and what it leaves stands there after. */
   function open(x,y,z,dx,dy,dz,L) {
+    let left=1;
     for (let t=0,n=0;n<4;n++) {
       const h=view.raycast(x+dx*t,y+dy*t,z+dz*t,dx,dy,dz,L-t);
-      if (!h) return true;
-      const falls=d=>under.some(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
+      if (!h) return left;
+      const falls=d=>under.find(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
       t+=h.t;
-      if (!falls(t)) return false;
+      const e=falls(t);
+      if (!e) return 0;
+      left*=e.height<13?.8:e.height<26?.4:.1;
       while (t<L && falls(t)) t+=2.5;
-      if (t>=L) return true;
+      if (t>=L) return left;
     }
-    return false;
+    return 0;
   }
   /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
   function* shows(x,y,z,points) {
     let seen=0,all=0;
     for (const [tx,ty,tz,w] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      if (open(x,y,z,dx/L,dy/L,dz/L,L-11)) seen+=w*canopy.shows(x,y,z,tx,ty,tz);
+      const way=open(x,y,z,dx/L,dy/L,dz/L,L-11);
+      if (way) seen+=w*way*canopy.shows(x,y,z,tx,ty,tz);
       all+=w;
       yield;
     }
@@ -351,7 +356,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+48,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
   /** Where it stands, goes over and comes to lie. */
-  const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.1],[x+s*52,y+8,z+c*52,1.1]];};
+  const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.7],[x+s*52,y+8,z+c*52,1.7]];};
   const FILM=[[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2]}];
   /** The search goes on while the scene does, and the picture cuts to what it finds. */
   let search=null;
@@ -497,7 +502,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},get lanes() {return lanes;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */
