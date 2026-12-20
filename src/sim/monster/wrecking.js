@@ -7,6 +7,8 @@ import {approachOf} from './approach.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /** Half its breadth at the hips, metres: what stands nearer to its road than this it goes through. */
 export const BREADTH=8.5;
+/** What is low enough to be under its knees it does not step round: its feet and its tail take it along. */
+const KNEE=13,WADE=13.5;
 const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6;
 
 /**
@@ -36,7 +38,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     onRoad();
     return town;
   }
-  const onRoad=()=>{road=town.filter(e=>e.near<BREADTH && e.mark>2).sort((a,b)=>a.station-b.station);};
+  const onRoad=()=>{road=town.filter(e=>e.near<(e.height<KNEE?WADE:BREADTH) && e.mark>2).sort((a,b)=>a.station-b.station);};
   const gone=e=>Boolean(e.c.gone);
 
   /** Has a building worked out, and stands it until release(). push: how it is struck. */
@@ -123,7 +125,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     }
   }
   /** What it may tear at from here: the tallest within reach beside it that can still fall. */
-  function beside(at,reach,least=9) {
+  function beside(at,reach,least=3.2) {
     let best=null,most=0;
     for (const e of town) {
       if (gone(e) || e.fall || e.height<least || e.mark<6) continue;

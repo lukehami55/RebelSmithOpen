@@ -7,7 +7,11 @@ export const CELL=8;
 const HALF=840,REACH=760,STOP=46,N=Math.ceil(HALF*2/CELL);
 /** What a metre costs: the widest street 1, open land a little more, houses much more, a tower next to never. */
 const OPEN=1.9,WATER=1.75,LOW=3.4,MID=6.5,TALL=15,SUPER=70;
-const ofHeight=h=>h>70?SUPER:h>30?TALL:h>13?MID:LOW;
+/** A way that goes over fewer buildings than ENOUGH is looked for again drawn ever more to houses and less to streets: BOLDER, 0…1. LEAST: a shed is none. NEARER: only this close to the place; it comes in by the street. */
+const ENOUGH=8,BOLDER=[.45,.7,.85,1],LEAST=3.2,NEARER=430;
+/** Lower than this is stepped through. */
+const LOWEST=13;
+const ofHeight=h=>h>70?SUPER:h>30?TALL:MID;
 const ofRoad=w=>w>=18?.95:w>=12?1:w>=9?1.2:w>=7?1.45:1.75;
 
 const at=v=>Math.floor((v+HALF)/CELL),centre=i=>(i+.5)*CELL-HALF;
@@ -27,25 +31,29 @@ function fill(outer,holes,visit) {
   }
 }
 
-/** The ground about the pin as it would be to walk: {cost, wet}. roads {points,width}, water {outer,holes}, buildings {outer,height}. */
-export function terrain({roads=[],water=[],buildings=[]}) {
+/**
+ * The ground about the pin as it would be to walk: {cost, wet}. roads {points,width}, water {outer,holes}, buildings {outer,height}.
+ * bold 0…1: how little it cares for streets and how much it likes a low house.
+ */
+export function terrain({roads=[],water=[],buildings=[]},bold=0) {
+  const houses=LOW+(.6-LOW)*bold,near=c=>Math.hypot(centre(c%N),centre((c-c%N)/N))<NEARER;
   const cost=new Float32Array(N*N).fill(OPEN),wet=new Uint8Array(N*N),built=new Float32Array(N*N);
   for (const w of water) fill(w.outer,w.holes,c=>{cost[c]=WATER;wet[c]=1;});
   for (const b of buildings) {
-    const k=ofHeight(b.height);
+    const k=b.height>LOWEST?ofHeight(b.height):LOW;
     // A thing this wide brushes what stands beside it: a tall one's cost spreads a cell about it.
     fill(b.outer,null,c=>{built[c]=Math.max(built[c],k);if (k>=MID) for (const d of [-1,1,-N,N]) if (c+d>=0 && c+d<N*N) built[c+d]=Math.max(built[c+d],k*.3);});
     // Smaller than a cell is something all the same.
     const x=b.outer.reduce((s,p)=>s+p[0],0)/b.outer.length,z=b.outer.reduce((s,p)=>s+p[1],0)/b.outer.length,i=at(x),j=at(z);
     if (i>=0 && j>=0 && i<N && j<N) built[j*N+i]=Math.max(built[j*N+i],k);
   }
-  for (let c=0;c<N*N;c++) if (built[c]) cost[c]=Math.max(cost[c],built[c]);
+  for (let c=0;c<N*N;c++) if (built[c]) cost[c]=built[c]===Math.fround(LOW) && near(c)?houses:Math.max(cost[c],built[c]);
   for (const r of roads) {
-    const k=ofRoad(r.width);
+    const street=ofRoad(r.width);
     for (const p of samples(r.points,CELL*.6)) {
       const i=at(p.x),j=at(p.z);
       if (i<0 || j<0 || i>=N || j>=N) continue;
-      const c=j*N+i;
+      const c=j*N+i,k=near(c)?street+(OPEN-street)*bold:street;
       // A street between towers is still a street, only tighter.
       cost[c]=Math.min(cost[c],k+built[c]*.12);
     }
@@ -84,7 +92,27 @@ function flood(cost) {
  * Its start is as far out as the stage allows; of all the ways in, one that is easy, long enough to fight along and good to look at.
  */
 export function planApproach(features) {
-  const {cost,wet}=terrain(features),{far,from}=flood(cost);
+  let plan=planWith(features,0),over=inTheWay(plan.path,features.buildings);
+  // A boulevard past a town is a walk and no more: where that is all it would be, it leaves the street for the houses.
+  for (const bold of BOLDER) {
+    if (over>=ENOUGH) break;
+    const next=planWith(features,bold),count=inTheWay(next.path,features.buildings);
+    if (count>over) {plan=next;over=count;}
+  }
+  return plan;
+}
+
+/** How many buildings a way goes over, within its own half width. */
+export function inTheWay(path,buildings=[]) {
+  const line=samples(path,6),near=new Set();
+  for (const p of line) for (let i=-2;i<=2;i++) for (let j=-2;j<=2;j++) near.add((at(p.z)+j)*N+at(p.x)+i);
+  let count=0;
+  for (const b of buildings) if (b.height>=LEAST && b.outer.some(([x,z])=>near.has(at(z)*N+at(x)) && line.some(p=>Math.hypot(x-p.x,z-p.z)<9.5))) count++;
+  return count;
+}
+
+function planWith(features,bold) {
+  const {cost,wet}=terrain(features,bold),{far,from}=flood(cost);
   let best=null;
   for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
     const a=k/72*Math.PI*2,x=Math.sin(a)*radius,z=Math.cos(a)*radius,c=at(z)*N+at(x);

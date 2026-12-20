@@ -44,8 +44,8 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
   function act({name,seconds,side=1}) {
     if (name==='breath') {
       // It draws breath at the player's face, and spends it on the street between.
-      const b=bearing(eye()),spread=.5+Math.random()*.3,a=b+(Math.random()<.5?-1:1)*spread,r=62+Math.random()*22;
-      const spot=wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,38)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
+      const b=bearing(eye()),spread=.32+Math.random()*.25,a=b+(Math.random()<.5?-1:1)*spread,r=70+Math.random()*24;
+      const spot=wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,24)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
       plan={name,target:{x,y:(view.groundAt(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0};
       want=b;
       tell('breath',{target:plan.target,inhale:seconds,seconds:3});
@@ -79,7 +79,10 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
     let dx=m.dx,dy=m.dy,dz=m.dz;
     if (aim) {
       const sweep=Math.sin(clock*1.5)*.2*(plan.sweep ?? 1),ax=aim.x-m.x,az=aim.z-m.z,c=Math.cos(sweep),q=Math.sin(sweep),ay=aim.y-m.y,l=Math.hypot(ax,ay,az) || 1;
-      dx=(ax*c-az*q)/l;dz=(ax*q+az*c)/l;dy=ay/l;
+      // Where the jaws point first of all: it bends toward what it is after, it does not leave them sideways.
+      const tx=(ax*c-az*q)/l,tz=(ax*q+az*c)/l,ty=ay/l,k=clamp(.5+.5*(tx*dx+ty*dy+tz*dz),.15,.6);
+      dx+=(tx-dx)*k;dy+=(ty-dy)*k;dz+=(tz-dz)*k;
+      const n=Math.hypot(dx,dy,dz) || 1;dx/=n;dy/=n;dz/=n;
     }
     const h=view.raycast(m.x,m.y,m.z,dx,dy,dz,170),reach=h?.t ?? 120,p=effects.particles,v=78,life=Math.min(1.5,reach/v*1.12);
     for (let n=Math.round(dt*95*(.5+.5*fire));n>0;n--) {

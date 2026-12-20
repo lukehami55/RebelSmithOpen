@@ -1,6 +1,7 @@
 // Save the City end to end, with the launcher's own messages and a player of a chosen skill.
 // node tools/look/monster.mjs --at 44.9778,-93.265 --name "City Hall" [--player usual|slow|weak|wild|expert|pile|none]
 //   [--quality high] [--hour 18.6] [--out work/monster] [--until reveal|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
+//   [--when shell|fire|swipe|reel|falling|ruin] (starts the sheet there) [--hp 4] (what the giant has left when play begins) [--at-s 300] (how far it has come)
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
@@ -71,9 +72,15 @@ try {
   // Every frame's time, by what was going on, for the table at the end.
   await page.evaluate(()=>{const T=window.times={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;requestAnimationFrame(tick);})(0);
     // What a frame that stops the picture was spent on, in the browser's own words.
+    window.linked=[];let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${q.type ?? ''} ${q.cacheKey.length} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length}`);}}).observe({type:'long-animation-frame'});});
   if (sheet) {
-    const skip=Number(arg('from',0));
+    const skip=Number(arg('from',0)),when=arg('when',''),hp=Number(arg('hp',0)),far=Number(arg('at-s',0));
+    if (when || hp || far) {
+      await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:60000});
+      await page.evaluate(([hp,far])=>{const r=window.monster.fight.round;if (hp) r.hp=hp;if (far) r.s=far;},[hp,far]);
+    }
+    if (when) await page.waitForFunction(when=>{const f=window.monster.fight,r=f.round;return {shell:f.shells.flying && r.state==='walk',fire:f.creature.firing,swipe:f.creature.action==='swipe',reel:r.state==='reel',falling:r.state==='topple',ruin:r.state==='ruin'}[when];},when,{timeout:400000,polling:50});
     if (skip) await page.clock.runFor(skip*1000);
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1500));
     for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}
@@ -120,6 +127,7 @@ try {
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
   console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
+  console.log('linked in play',await page.evaluate(()=>window.linked).catch(()=>null));
   console.log('stops',await page.evaluate(()=>window.stops).catch(()=>null));
   console.log('slow',await page.evaluate(()=>window.monster?.fight?.destruct.slow).catch(()=>null));
   for (const n of new Set(notes)) console.log(n);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {approachOf,createWay,planApproach} from './approach.js';
+import {approachOf,createWay,inTheWay,planApproach} from './approach.js';
 
 const block=(x,z,w,d,height)=>({outer:[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]],height});
 /** Houses everywhere but along the named streets. */
@@ -56,4 +56,10 @@ test('a house across the way is met where its wall is, one beside it keeps its d
 test('a way keeps its heading before its start and past its end',()=>{
   const w=createWay([[0,0],[0,100],[60,160]]);
   for (const [d,x,z] of [[-62,0,1],[0,0,1],[w.length+200,Math.SQRT1_2,Math.SQRT1_2]]) {const p=w.at(d);assert.ok(Math.hypot(p.dx-x,p.dz-z)<.01,`${d}: ${p.dx},${p.dz}`);}
+});
+
+test('past a town on a boulevard is not enough: it comes through the houses',()=>{
+  const roads=[{points:[[0,-830],[0,830]],width:32}],buildings=town(7,[[0,32]]).filter(b=>Math.abs(b.outer[0][0])>40),{path}=planApproach({roads,buildings});
+  assert.ok(inTheWay(path,buildings)>=8,`${inTheWay(path,buildings)}`);
+  assert.ok(inTheWay(path,buildings)<50);
 });
