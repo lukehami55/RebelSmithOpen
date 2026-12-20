@@ -6,16 +6,17 @@ import {prepare} from '../../../render/prepare.js';
 import {Rig,clamp,smooth} from './rig.js';
 import {createMotion} from './motion.js';
 import {SCARS,WEAK,createCreatureMaterial,tickMaterial} from './material.js';
+import {createGrain} from './grain.js';
 import {createRocks} from './rocks.js';
 
 export const REACH=27,STRIDE=13;
 const TALL=58;
 // What a shot can meet: name, bone and place at either end, radius.
 const BODY=[
-  ['head','head',0,50.6,11.6,'head',0,49.2,19.2,3.5],['neck','neck1',0,45.4,3.8,'head',0,49.6,10.2,4.8],['chest','chest',0,43.6,-.6,'chest',0,37.2,.4,9.2],
-  ['belly','spine2',0,34,-.2,'spine1',0,28,.8,9.4],['hips','hips',3.6,23.2,-3,'hips',-3.6,23.2,-3,7.8],
-  ...[['L',1],['R',-1]].flatMap(([m,s])=>[['arm'+m,'arm'+m,s*10.9,42.1,1.1,'arm'+m,s*16.1,33.4,-.8,3.6],['arm'+m,'fore'+m,s*16.6,32.5,-.6,'hand'+m,s*20.3,20.1,5.4,2.7],
-    ['thigh'+m,'thigh'+m,s*5.9,21.6,-2.2,'thigh'+m,s*7.9,13.6,2,4.7],['shin'+m,'shin'+m,s*8,12.2,2.2,'foot'+m,s*8,2.4,0,3.4]]),
+  ['head','head',0,49.3,14.3,'head',0,47.7,22.9,3.95],['neck','neck1',0,44.2,3.8,'head',0,48.1,12.7,5.9],['chest','chest',0,42.8,.6,'chest',0,36.6,1.8,9.9],
+  ['belly','spine2',0,34,-.2,'spine1',0,28,-.4,9.3],['hips','hips',4.2,23.2,-3,'hips',-4.2,23.2,-3,7.8],
+  ...[['L',1],['R',-1]].flatMap(([m,s])=>[['arm'+m,'arm'+m,s*11.4,40.6,3.5,'arm'+m,s*16.6,31.9,1.6,3.8],['arm'+m,'fore'+m,s*17.1,31,1.8,'hand'+m,s*20.8,18.6,7.8,3],
+    ['thigh'+m,'thigh'+m,s*7.1,21.6,-2.2,'thigh'+m,s*9.2,13.6,2,4.9],['shin'+m,'shin'+m,s*9.3,12.2,2.2,'foot'+m,s*9.3,2.4,0,3.5]]),
   ...[[0,21.8,-8,6.3],[0,18.6,-13,5.4],[0,15,-17.8,4.6],[0,11.6,-22.6,3.9],[0,8.6,-27.6,3.2],[0,6.2,-32.8,2.6],[0,4.4,-38.2,2.1],[0,3.2,-43.6,1.6],[0,1.8,-53.6,1]].slice(0,-1).map((a,k,l)=>{
     const b=[[0,18.6,-13],[0,15,-17.8],[0,11.6,-22.6],[0,8.6,-27.6],[0,6.2,-32.8],[0,4.4,-38.2],[0,3.2,-43.6],[0,1.8,-53.6]][k];
     return ['tail'+k,'tail'+k,a[0],a[1],a[2],'tail'+k,...b,a[3]];
@@ -23,7 +24,7 @@ const BODY=[
 ];
 const COVER={chest:['coverChestL','coverChestR'],throat:['coverThroatL','coverThroatR'],kneeL:['coverKneeL'],kneeR:['coverKneeR'],back:['coverBackL','coverBackR']};
 // How each plate swings aside when its place opens: degrees about up, across and ahead, and how far it lifts.
-const SWING={coverChestL:[0,46,0,0,.2,.9],coverThroatL:[14,40,0,0,0,.4],coverKneeL:[-38,0,0,0,.3,.6],coverBackL:[0,-44,0,.2,.2,-.8]};
+const SWING={coverChestL:[0,46,0,0,.2,.9],coverThroatL:[14,40,0,0,0,.4],coverKneeL:[-64,0,0,0,.6,1.1],coverBackL:[0,-44,0,.2,.2,-.8]};
 
 /** The pictures' format depends on the card; without the game's own renderer a moment's context answers. */
 function probe() {
@@ -40,7 +41,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   object.name='creature';object.visible=false;object.scale.setScalar(K);
   const levels=[0,1,2].map(k=>gltf.scene.getObjectByName('level'+k)),lump=gltf.scene.getObjectByName('rock'),source=levels[0].material;
   for (const t of [source.map,source.normalMap,source.roughnessMap]) if (t) t.anisotropy=quality==='low'?2:8;
-  const material=createCreatureMaterial(source),loose=createCreatureMaterial(source,{still:true}),look=material.userData.uniforms;
+  const grain=createGrain(quality==='low'?2:8),material=createCreatureMaterial(source,{grain}),loose=createCreatureMaterial(source,{still:true,grain}),look=material.userData.uniforms;
   const skeleton=levels[0].skeleton,bones=skeleton.bones,root=bones.find(b=>b.name==='root');
   root.updateWorldMatrix(true,true);
   const p=new THREE.Vector3(),rig=new Rig(bones.map(b=>({name:b.name,parent:b.parent?.isBone?b.parent.name:null,at:b.getWorldPosition(p).toArray()})));
@@ -144,7 +145,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     dispose() {
       scene.remove(object,rocks.mesh);
       for (const t of [material.map,material.normalMap,material.roughnessMap,material.aoMap]) t?.dispose();
-      material.dispose();loose.dispose();
+      material.dispose();loose.dispose();grain.dispose();
       body.geometry.dispose();lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
     },
   };
@@ -184,7 +185,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       open[i]+=((state==='armoured'?0:1)-open[i])*k;
       if (state==='broken') gone[i]=1;else gone[i]=0;
       const flicker=.85+.15*Math.sin(time*7.3+i*2)*Math.sin(time*3.1+i);
-      look.uOpen.value[i]=state==='broken'?.75*flicker:ember+(1.75*flicker-ember)*open[i];
+      look.uOpen.value[i].set(state==='broken'?.62*flicker:ember+(1.25*flicker-ember)*open[i],open[i]*flicker*(state==='broken'?.3:1));
       for (const name of COVER[w.id]) {
         const b=rig.index[name],m=name.endsWith('R')?-1:1,a=SWING[name.slice(0,-1)+'L'],q=open[i]*(1+.04*Math.sin(time*5+i));
         rig.local[b].setFromEuler(e.set(a[0]*q*Math.PI/180,a[1]*q*m*Math.PI/180,a[2]*q*m*Math.PI/180));
@@ -193,13 +194,13 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
         rig.one(b);
       }
     });
-    ember+=(.26+api.hurt*.9-ember)*(1-Math.exp(-dt*1.5));
+    ember+=(.26+api.hurt*.46-ember)*(1-Math.exp(-dt*1.5));
     for (const v of look.uScarLook.value) if (v.y>0) v.y=Math.max(0,v.y-dt*.22);
     const stream=motion.stream;
     tickMaterial(look,time,ember,stream<0?-stream*.8:stream*1.2);
     tickMaterial(loose.userData.uniforms,time,.5,0);
     rocks.update(dt,(x,z)=>ground(x/K,z/K)*K);
-    rig.carry(p,'head',0,47.7,19.6);
+    rig.carry(p,'head',0,46,23.4);
     Object.assign(api.mouth,{x:(p.x+o.x)*K,y:(p.y+o.y)*K,z:(p.z+o.z)*K});
     rig.way(p,'head',0,-.16,1).normalize();
     Object.assign(api.mouth,{dx:p.x,dy:p.y,dz:p.z});

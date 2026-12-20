@@ -39,7 +39,8 @@ def decimate(v, f, count, q):
 def importance(v):
     """Where the eye goes: the head, then hands and feet."""
     q = np.ones(len(v)) * .25
-    q += 3.2 * smooth(8, 11, v[:, 2]) * smooth(43, 46, v[:, 1])
+    h = rig.unhead(v)
+    q += 3.2 * smooth(8, 11, h[:, 2]) * smooth(43, 46, h[:, 1])
     q += .5 * smooth(13.5, 15.5, np.abs(v[:, 0])) * smooth(23, 21, v[:, 1])
     q += .12 * smooth(8, 5, v[:, 1]) * (np.abs(v[:, 0]) > 4) * (v[:, 2] > -6)
     q -= .13 * smooth(-18, -40, v[:, 2])
@@ -59,7 +60,8 @@ def weights(H, P, N, v, f):
     A.data[:] = 1
     A = diags(1 / np.maximum(1, np.asarray(A.sum(1)).ravel())) @ A
     # lips must not pull on one another, fingers and toes keep to themselves
-    tight = (smooth(11, 13, P[:, 2]) * smooth(44, 46, P[:, 1]) + (np.abs(P[:, 0]) > 14) * (P[:, 1] < 22) * (P[:, 1] > 8) + (P[:, 1] < 3.2) * (P[:, 2] > 2)).clip(0, 1)
+    h = rig.unhead(P)
+    tight = (smooth(11, 13, h[:, 2]) * smooth(44, 46, h[:, 1]) + (np.abs(P[:, 0]) > 14) * (P[:, 1] < 22) * (P[:, 1] > 8) + (P[:, 1] < 3.2) * (P[:, 2] > 2)).clip(0, 1)
     k = .6 * (1 - .93 * tight)[:, None]
     for _ in range(26):
         W = W * (1 - k) + (A @ W) * k
@@ -87,6 +89,7 @@ def label(v, f, P):
     """Which chart a face belongs to: limbs are cut into two halves, the head down its middle, the mouth apart."""
     c = P[f].mean(1)
     x, y, z = np.abs(c[:, 0]), c[:, 1], c[:, 2]
+    hy, hz = rig.unhead(c)[:, 1:].T
     fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-12
     right = (c[:, 0] < 0).astype(int)
@@ -100,20 +103,20 @@ def label(v, f, P):
     def named(*n):
         return np.isin(top, n)
 
-    put(named('neck1', 'neck2'), 4, z < 3.2 + (y - 44) * .9)
-    put(named('head', 'jaw', 'neck2') & (z > 9.6), 10, right)
-    put(named('armL') | (named('clavL') & (x > 9.6)), 20, 2 * right + (z < .2))
-    put(named('foreL'), 24, 2 * right + ((z - 1.5) * .5 - (x - 15.6 - (34 - y) * .16) < 0))
+    put(named('neck1', 'neck2', 'craw'), 4, z < 5 + (y - 43.6) * 1.1)
+    put(named('head', 'jaw', 'neck2') & (hz > 9.6), 10, right)
+    put(named('armL', 'bicepsL') | (named('clavL') & (x > 10.1)), 20, 2 * right + (z < 2.6))
+    put(named('foreL'), 24, 2 * right + ((z - 3.9) * .5 - (x - 16.1 - (32.5 - y) * .16) < 0))
     finger = np.zeros(len(f), bool)
     for n, *_ in rig.FINGERS:
         finger |= named(*(f'{n}{k}L' for k in 'abc'))
     put(finger | named('handL'), 30, 2 * right + (fn[:, 0] * np.sign(c[:, 0]) > -.05))
-    put(named('thighL'), 40, 2 * right + (z < .2 - (y - 18) * .25))
+    put(named('thighL', 'quadL'), 40, 2 * right + (z < .2 - (y - 18) * .25))
     put(named('shinL'), 44, 2 * right + (z < 1.3 - (8 - y) * .3))
     put(named('footL', 't1L', 't2L', 't3L', 't4L'), 50, 2 * right + (fn[:, 1] < -.55))
     put(np.char.startswith(top, 'tail') & (z < -7.5), 60, right + 2 * np.digitize(z, [-18, -33]))
     gape = rig.mouth()[0][0]
-    near = np.nonzero((z > 11) & (y > 43))[0]
+    near = np.nonzero((hz > 11) & (hy > 43))[0]
     inside = np.zeros(len(f), bool)
     inside[near] = [sdf.prim(gape, x[i], y[i], z[i]) < .12 for i in near]
     L[inside] = 12 + (fn[:, 1] > 0)[inside]
@@ -324,12 +327,14 @@ def main():
 
     P = parts.everything()
     c = q[f].mean(1)
-    dens = 1 + .75 * (smooth(8.5, 10.5, c[:, 2]) * smooth(43, 45, c[:, 1])) + .25 * ((np.abs(c[:, 0]) > 14) & (c[:, 1] < 22) & (c[:, 1] > 8))
+    h = rig.unhead(c)
+    dens = .9 + .9 * smooth(8.5, 10.5, h[:, 2]) * smooth(43, 45, h[:, 1]) + .5 * smooth(30, 36, c[:, 1]) * smooth(-6, 0, c[:, 2]) + .25 * ((np.abs(c[:, 0]) > 14) & (c[:, 1] < 22) & (c[:, 1] > 8))
+    dens -= .2 * smooth(-12, -26, c[:, 2]) + .4 * (c[:, 1] < .5)
     dens = (np.bincount(comp, dens * area3) / np.bincount(comp, area3))[comp]
     nf = len(f)
     # every triangle's corners, body first, then each part
     C = dict(p=[v[f]], n=[vn[f]], uv=[buv], w=[W[f]], kind=[np.zeros(nf, int)], seed=[np.zeros(nf, int)], chart=[comp], dense=[dens], part=[np.full(nf, -1)], twin=[np.full(nf, -1)])
-    kinds = {1: .62, 2: 1.2, 3: 1.2, 4: 1.15, 5: 2.6, 6: .9, 7: 1.0, 8: 2.4, 9: .5}
+    kinds = {1: .45, 2: 1.2, 3: 1.1, 4: 1.0, 5: 2.4, 6: .9, 7: 1.3, 8: 1.6, 9: .45}
     for i, p in enumerate(P):
         pf, m = p['f'], len(p['f'])
         w = np.zeros((len(p['v']), len(rig.BONES)), np.float32)
@@ -363,7 +368,8 @@ def main():
     AO = spread(AO, held, 6)
     say('occlusion')
     held, y, x, t, b = texels(SIZE)
-    colour, normal, surface = (np.zeros((SIZE, SIZE, 3), np.float32) for _ in range(3))
+    # colour and heat; how the surface leans, left and up; how much sky it sees and how dull it is
+    colour, normal, surface = (np.zeros((SIZE, SIZE, c), np.float32) for c in (4, 2, 2))
     E, M = edges(CP, uv), edges(CP, CUV)
     for s in range(0, len(t), 1200000):
         i = slice(s, s + 1200000)
@@ -375,19 +381,20 @@ def main():
         k = np.linalg.solve(np.stack([*tangent(*(m[T] for m in E), n), n], 2), nn[:, :, None])[:, :, 0]
         k[:, 2] = np.maximum(k[:, 2], .12)
         k /= np.linalg.norm(k, axis=1)[:, None]
-        colour[yy, xx] = col
-        normal[yy, xx] = k * .5 + .5
-        surface[yy, xx] = np.c_[a, rough, heat]
+        colour[yy, xx] = np.c_[col, heat]
+        normal[yy, xx] = k[:, :2] * .5 + .5
+        surface[yy, xx] = np.c_[a, rough]
         say('baked', min(len(t), s + 1200000), 'of', len(t))
     turns = max(4, SIZE // 256)
     colour, normal, surface = (spread(a, held, turns) for a in (colour, normal, surface))
     eye = np.zeros((SIZE, SIZE), bool)
     eye[y, x] = KIND[t] == 5
-    colour = soften(colour, eye, SIZE / 1200)
-    normal[normal.sum(2) == 0] = (.5, .5, 1)
+    colour[..., :3] = soften(colour[..., :3], eye, SIZE / 1200)
+    normal[normal.sum(2) == 0] = .5
+    # two pictures of one value each, side by side in grey and alpha: the format keeps those apart, and would mix red with green
     image(colour, OUT + '/colour.png')
-    image(normal, OUT + '/normal.png')
-    image(surface if SIZE <= 1024 else surface.reshape(SIZE // 2, 2, SIZE // 2, 2, 3).mean((1, 3)), OUT + '/surface.png')
+    image(normal[..., [0, 0, 0, 1]], OUT + '/normal.png')
+    image((surface if SIZE <= 1024 else surface.reshape(SIZE // 2, 2, SIZE // 2, 2, 2).mean((1, 3)))[..., [0, 0, 0, 1]], OUT + '/surface.png')
     # corners that agree become one vertex again
     J, WW = four(C['w'].reshape(-1, C['w'].shape[2]))
     key = np.c_[np.round(CP.reshape(-1, 3) * 512), np.round(CN.reshape(-1, 3) * 60), np.round(uv.reshape(-1, 2) * 16384), KIND.repeat(3)].astype(np.int64)
@@ -402,7 +409,9 @@ def main():
         for a in (CP.reshape(-1, 3)[first].astype('f4'), CN.reshape(-1, 3)[first].astype('f4'), uv.reshape(-1, 2)[first].astype('f4'), F.astype('u4'), J[first], WW[first], KIND.repeat(3)[first].astype('u1')):
             o.write(np.ascontiguousarray(a).tobytes())
     bones = [dict(name=n, parent=p, at=[round(float(x), 4) for x in a]) for n, p, a in rig.BONES]
-    json.dump(dict(vertices=len(first), triangles=len(F), size=SIZE, bones=bones), open(OUT + '/mesh.json', 'w'))
+    # metres of the creature across the whole picture, where its density is one
+    metres = float(np.sqrt((area3.sum()) / (np.abs(np.cross(uv[:nf, 1] - uv[:nf, 0], uv[:nf, 2] - uv[:nf, 0])).sum() / 2)))
+    json.dump(dict(vertices=len(first), triangles=len(F), size=SIZE, metres=metres, bones=bones), open(OUT + '/mesh.json', 'w'))
     say('done', len(first), 'vertices', len(F), 'triangles')
 
 

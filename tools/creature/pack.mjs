@@ -1,11 +1,11 @@
-// node tools/creature/pack.mjs <build.py's out folder> [colour quality] [normal quality]
+// node tools/creature/pack.mjs <build.py's out folder> [colour quality] [normal quality] [surface quality] [colour's size]
 // Thins the mesh for distance, compresses geometry (meshopt) and pictures (Basis, KTX2) and writes public/assets/game/creature.glb.
 // The encoders are not the repository's: they stand in CREATURE_ENV/ktx (npm i meshoptimizer ktx2-encoder@0.5.1, in ktx/old; later versions refuse 4096 x 4096).
 import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-const [dir,cq='115',nq='70']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
+const [dir,cq='190',nq='225',sq='150',cs='3072']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
 const use=name=>import(pathToFileURL(`${ENV}/ktx/old/node_modules/${name}`).href);
 const {MeshoptEncoder,MeshoptSimplifier}=await use('meshoptimizer/index.js'),{encodeToKTX2}=await use('ktx2-encoder/dist/node/index.js');
 await MeshoptEncoder.ready;await MeshoptSimplifier.ready;
@@ -70,24 +70,26 @@ function compact(lists) {
   return {order,lists:lists.map(l=>Uint32Array.from(l,v=>remap[v]))};
 }
 const main=compact(levels),shared=attributes(main.order);
-const picture=async (name,options)=>{
+// The format gives each four by four texels one hue and four steps of brightness. That is plenty for one value and ruin for two, so a
+// picture holds grey and alpha, each in a slice of its own: the normal's x and y, shade and roughness, and the heat beside the colour.
+const picture=async (name,qualityLevel,options={},size=0)=>{
   const decode=async()=>{
     const out=dir+'/'+name+'.raw';
-    execFileSync(ENV+'/v/Scripts/python.exe',['-c','import sys;from PIL import Image;i=Image.open(sys.argv[1]).convert("RGBA");open(sys.argv[2],"wb").write(i.width.to_bytes(4,"little")+i.tobytes())',`${dir}/${name}.png`,out]);
+    execFileSync(ENV+'/v/Scripts/python.exe',['-c','import sys;from PIL import Image;i=Image.open(sys.argv[1]).convert("RGBA");s=min(i.width,int(sys.argv[3]) or i.width);i=i if s==i.width else Image.merge("RGBA",[b.resize((s,s),Image.LANCZOS) for b in i.split()]);open(sys.argv[2],"wb").write(i.width.to_bytes(4,"little")+i.tobytes())',`${dir}/${name}.png`,out,String(size)]);
     const b=await readFile(out),width=b.readUInt32LE(0);
     return {data:new Uint8Array(b.buffer,b.byteOffset+4,b.length-4),width,height:(b.length-4)/4/width};
   };
-  const bytes=await encodeToKTX2(new Uint8Array(4),{generateMipmap:true,isUASTC:false,compressionLevel:4,imageDecoder:decode,isYFlip:false,...options});
+  const bytes=await encodeToKTX2(new Uint8Array(4),{generateMipmap:true,isUASTC:false,compressionLevel:2,imageDecoder:decode,isYFlip:false,isPerceptual:false,isSetKTX2SRGBTransferFunc:false,qualityLevel,...options});
   console.log(name,(bytes.length/1e6).toFixed(2),'MB');
   gltf.bufferViews.push({buffer:0,byteOffset:put(bytes),byteLength:bytes.length});
   gltf.images.push({name,mimeType:'image/ktx2',bufferView:gltf.bufferViews.length-1});
   return gltf.textures.push({sampler:0,extensions:{KHR_texture_basisu:{source:gltf.images.length-1}}})-1;
 };
-const colour=await picture('colour',{qualityLevel:+cq,isPerceptual:true,isSetKTX2SRGBTransferFunc:true});
-const normal=await picture('normal',{qualityLevel:+nq,isPerceptual:false,isSetKTX2SRGBTransferFunc:false,isNormalMap:true});
-const surface=await picture('surface',{qualityLevel:240,isPerceptual:false,isSetKTX2SRGBTransferFunc:false});
-// red: how much sky it sees; green: roughness; blue: heat (the metal channel, which nothing here needs)
-gltf.materials.push({name:'creature',pbrMetallicRoughness:{baseColorTexture:{index:colour},metallicRoughnessTexture:{index:surface},metallicFactor:0,roughnessFactor:1},occlusionTexture:{index:surface},normalTexture:{index:normal}});
+const colour=await picture('colour',+cq,{isPerceptual:true,isSetKTX2SRGBTransferFunc:true},+cs);
+const normal=await picture('normal',+nq);
+const surface=await picture('surface',+sq);
+// material.js knows which channel means what: a plain glTF reader would not
+gltf.materials.push({name:'creature',extras:{metres:+info.metres.toFixed(2)},pbrMetallicRoughness:{baseColorTexture:{index:colour},metallicRoughnessTexture:{index:surface},metallicFactor:0,roughnessFactor:1},occlusionTexture:{index:surface},normalTexture:{index:normal}});
 
 const at=Object.fromEntries(info.bones.map(b=>[b.name,b.at])),index=Object.fromEntries(info.bones.map((b,i)=>[b.name,i]));
 for (const b of info.bones) gltf.nodes.push({name:b.name,translation:b.at.map((v,k)=>v-(b.parent?at[b.parent][k]:0))});

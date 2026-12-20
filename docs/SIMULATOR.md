@@ -130,7 +130,9 @@ Check it with `node tools/look/destruction.mjs --at lat,lon [--size metres] [--f
 
 `src/sim/monster/creature` is the giant of *Save the City*, 58 m tall. `index` is all a game needs: `createCreature`, then `place`, `update` each frame, `act`, `hit`, `setWeak`.
 `gait` (where the feet go), `acts` (its poses), `rig` (bones, reach, springs) and `motion` (all of it together) know no scene and are tested in `creature.test.js`;
-`material` is the one look with its embers and wounds, `rocks` what breaks off.
+`material` is the one look with its embers and wounds, `grain` the finest layer laid over it, `rocks` what breaks off.
+The pictures: colour with heat in its alpha (the molten part is cut out of it where it passes one half), the lie of the surface as x and y in
+separate channels (together they come out of the encoder as blocks), shade with roughness in its alpha.
 
 Its model is written, not drawn: `tools/creature` sculpts, paints and packs `public/assets/game/creature.glb` from scratch. In `tools/creature`,
 `sh run.sh build.py OUT 4096 .145 95000` (a quarter of an hour, python 3.11 with bpy), then from the root `node tools/creature/pack.mjs OUT`. Look at it with
