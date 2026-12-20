@@ -32,7 +32,7 @@ export function createCreatureMaterial(source,{still=false}={}) {
     uEmber:{value:new THREE.Vector4(.3,0,0,0)},uOpen:{value:[0,0,0,0,0]},uWeak:{value:WEAK.map(w=>new THREE.Vector4(...w.at,w.glow))},
     uScar:{value:Array.from({length:SCARS},()=>new THREE.Vector4(0,-999,0,1))},uScarLook:{value:Array.from({length:SCARS},()=>new THREE.Vector2())},
   };
-  const material=new THREE.MeshStandardMaterial({map:source.map,normalMap:source.normalMap,roughnessMap:source.roughnessMap,metalnessMap:source.metalnessMap,aoMap:source.aoMap,metalness:0,roughness:1,aoMapIntensity:1,emissive:0xffffff});
+  const material=new THREE.MeshStandardMaterial({map:source.map,normalMap:source.normalMap,roughnessMap:source.roughnessMap,metalnessMap:source.metalnessMap,aoMap:source.aoMap,metalness:0,roughness:1,aoMapIntensity:.85,emissive:0xffffff});
   material.name=still?'creature.rock':'creature';
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);

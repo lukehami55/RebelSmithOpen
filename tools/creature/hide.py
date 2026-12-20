@@ -6,6 +6,9 @@ from scipy.spatial import cKDTree
 import rig
 import sdf
 
+# the places that can open, and how far their plates reach
+WEAK = [((0, 39.4, 8.2), 3.7), ((0, 44.4, 9.6), 2.3), ((8.2, 12.9, 5.8), 2.4), ((0, 37.2, -8.8), 3.4)]
+
 
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
@@ -78,6 +81,9 @@ def fields(P, N):
     # no rock where limbs bend
     for at, r in ((ELBOW, 2.2), ((9.0, 38.2, 3.2), 2.2), ((7.6, 12.6, -1.6), 3.0), ((5.5, 18.5, 2.5), 2.4), (WRIST, 1.4)):
         rock *= smooth(r * .55, r, np.linalg.norm(Q - at, axis=1))
+    # nor under the plates that can open
+    for at, r in WEAK:
+        rock *= smooth(r * .8, r * 1.15, np.linalg.norm((Q - at) * [1, .85, 1], axis=1))
     # the way things lap
     lay = np.zeros((n, 3))
     lay[:, 1] = -1
@@ -88,7 +94,7 @@ def fields(P, N):
     lay /= np.linalg.norm(lay, axis=1)[:, None] + 1e-6
     # hide: large on flank and thigh, fine at joints, throat, hands, face
     belly = smooth(.15, .7, N[:, 2]) * (1 - smooth(5, 8.5, Q[:, 0])) * smooth(19, 23, y) * (1 - smooth(45, 47.5, y)) * (1 - head)
-    hide = .55 + .35 * smooth(0, 1, trunk) + .12 * smooth(7, 10, Q[:, 0]) * (y < 22)
+    hide = .42 + .24 * smooth(0, 1, trunk) + .1 * smooth(7, 10, Q[:, 0]) * (y < 22)
     hand = smooth(22, 20, y) * smooth(8, 10, y) * smooth(13.5, 15.5, Q[:, 0])
     hide = hide * (1 - .58 * hand) * (1 - .45 * smooth(5, 2.5, y) * (1 - tail)) * (1 - .5 * head)
     hide = np.where(tail > .5, np.clip(rad * .15, .2, .8), hide)
@@ -172,7 +178,7 @@ class Hide:
         r = f['size'] * (.78 + .5 * rng.random(len(V)) ** 1.5)
         keep = darts(V, r * 1.42, want, 5.0)
         self.plates = Cells(V, N, r, keep, f['lay'], f['rock'], .55)
-        r = f['hide'] * (.8 + .45 * rng.random(len(V)))
+        r = f['hide'] * (.78 + .4 * rng.random(len(V)) + .8 * rng.random(len(V)) ** 9)
         keep = darts(V, r * .92, order, 1.4)
         self.scales = Cells(V, N, r, keep, f['lay'], None, .25)
         n = len(self.plates.p)
@@ -206,8 +212,16 @@ class Hide:
         h = np.maximum(top + worn, .05) * body
         fold = f['soft'] * sdf.fbm(P * [1, 1.9, 1], .62, 2, 51, True) * .16 * (1 - body)
         lump = sdf.fbm(P, .28, 2, 61) * .22 * (1 - .5 * f['head'])
+        # broad scutes across the belly, each lapping the one below
+        rise = (P[:, 1] + .02 * P[:, 0] ** 2 + sdf.fbm(P, .3, 2, 55) * .9) / 1.5
+        row = np.floor(rise)
+        across = P[:, 0] / 2.9 + .5 * (row % 2) + sdf.fbm(P, .5, 2, 57) * .2
+        s = rise - row
+        rim = np.minimum(s * 1.5, (.5 - np.abs(across - np.floor(across) - .5)) * 2.9)
+        scute = f['belly'] * (1 - body)
+        h += scute * .34 * (1 - .8 * s) * smooth(0, .16, rim)
         if full:
-            return h + fold + lump, dict(f=f, a=a, e=seam, own=own * inside, body=body, along=along)
+            return h + fold + lump, dict(f=f, a=a, e=seam, own=own * inside, body=body, along=along, scute=scute, rim=rim)
         return h + fold + lump
 
     def fine(self, P, N, f, X):
@@ -215,17 +229,15 @@ class Hide:
         a, b, e, _ = self.scales.near(P + sdf.fbm(P, 1.6, 2, 71)[:, None] * .12, 6)
         c = self.scales
         r = c.r[a]
-        bare = 1 - X['body']
-        # belly and throat carry broad bands instead
+        bare = 1 - X['body'] - .62 * X['scute']
         dome = smooth(0, .42, e / r) ** .7
         d = P - c.p[a]
         keel = np.maximum(0, 1 - np.abs((d * np.cross(c.n[a], c.lay[a])).sum(1)) / (r * .35)) * (self.stone[a] > .45)
         h = bare * (dome * r * .17 + keel * dome * r * .07)
         wr = sdf.fbm(P, 1.1, 3, 81, True)
         h += bare * (-.10 * r * smooth(.55, .95, wr)) * (.4 + f['soft'])
-        # stone: chips, pits, hairline cracks
+        # stone: hairline cracks (its grain is paint.py's)
         crack = smooth(.86, .97, sdf.fbm(P, .75, 3, 91, True)) * X['body']
-        pit = np.maximum(0, sdf.fbm(P, 3.1, 2, 95) - .18) * X['body']
-        h += X['body'] * (sdf.fbm(P, 1.9, 4, 97) * .12 + sdf.fbm(P, 7, 3, 99) * .03) - crack * .16 - pit * .25
+        h -= crack * .16
         h += bare * sdf.fbm(P, 9, 3, 103) * .018
         return h, dict(scale=a, se=e / r, crack=crack, wr=wr, dome=dome)

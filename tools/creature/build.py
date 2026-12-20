@@ -314,7 +314,7 @@ def main():
     nf = len(f)
     # every triangle's corners, body first, then each part
     C = dict(p=[v[f]], n=[vn[f]], uv=[buv], w=[W[f]], kind=[np.zeros(nf, int)], seed=[np.zeros(nf, int)], chart=[comp], dense=[dens], part=[np.full(nf, -1)], twin=[np.full(nf, -1)])
-    kinds = {1: .62, 2: 1.2, 3: 1.2, 4: 1.15, 5: 2.6, 6: .9, 7: .95, 9: .5}
+    kinds = {1: .62, 2: 1.2, 3: 1.2, 4: 1.15, 5: 2.6, 6: .9, 7: 1.0, 8: 2.4, 9: .5}
     for i, p in enumerate(P):
         pf, m = p['f'], len(p['f'])
         w = np.zeros((len(p['v']), len(rig.BONES)), np.float32)
