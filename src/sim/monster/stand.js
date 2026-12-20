@@ -105,7 +105,7 @@ export function createStand({camera,arena,ground,calm=false}) {
     upTo=asked+over;
   }
   /** m: where the monster is {x,y,z}, s: how far it has come, look: what to look at besides (a fall, the landmark) with a weight. */
-  function update(dt,m,s,{urge=false}={}) {
+  function update(dt,m,s,{urge=false,...view}={}) {
     clock+=dt;
     if (!ride && at<stands.length-1) {
       const h=stands[at],near=Math.hypot(h.x-m.x,h.z-m.z);
@@ -117,7 +117,7 @@ export function createStand({camera,arena,ground,calm=false}) {
       pos.set(lerp(ride.a.x,ride.b.x,e),lerp(ride.a.y,ride.b.y,e)+Math.sin(Math.PI*ride.t)**2*ride.lift,lerp(ride.a.z,ride.b.z,e));
       if (ride.t>=1) ride=null;
     } else if (fresh) pos.copy(stands[at]);
-    frame(dt,m);
+    frame(dt,m,view);
   }
   function frame(dt,m,{height=.5,fill=.6,seek=true}={}) {
     if (seek && !ride) clear(dt,m);

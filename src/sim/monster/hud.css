@@ -18,6 +18,7 @@
 .city-call:empty{display:none}
 .city-call.hot{background:#ff5a1c;color:#140602;text-shadow:none}
 .city-call.good{background:var(--neon);color:var(--black);text-shadow:none}
+.city-call.high{bottom:auto;top:15%}
 .city-ring{position:absolute;left:0;top:0;width:13vmin;height:13vmin;margin:-6.5vmin;overflow:visible;display:none}
 .city-ring circle{fill:none;stroke-width:5;vector-effect:non-scaling-stroke}
 .city-ring .back{stroke:rgb(0 0 0 / .45);stroke-width:9}

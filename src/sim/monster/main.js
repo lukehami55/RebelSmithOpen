@@ -62,8 +62,8 @@ function told(type,e) {
   if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;hud.say(WAYS[e.id][0],e.seconds,'hot');}
   else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.say('');}}
   else if (type==='temper') hud.say(e.n===1?'Now it is angry':'Last stand!',3.2);
-  else if (type==='reel') hud.say('Choose where it falls',6,'good');
-  else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot':'good');}
+  else if (type==='reel') hud.say('Choose where it falls',6,'good high');
+  else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot high':'good high');}
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }

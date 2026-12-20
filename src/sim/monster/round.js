@@ -152,7 +152,7 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
 export function gradeOf({won,saved,seconds}) {
   if (!won) return saved>.8?'D':'E';
   const k=saved*100-Math.max(0,seconds-300)*.02;
-  return k>=90?'S':k>=78?'A':k>=64?'B':k>=48?'C':'D';
+  return k>=90?'S':k>=78?'A':k>=64?'B':k>=35?'C':'D';
 }
 /** Shares of a town by what stands in it: floor space. list: [{value,lost}]. */
 export function savedOf(list) {

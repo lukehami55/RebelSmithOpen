@@ -14,7 +14,7 @@ function shape() {
 /** hooks: land(shell,{x,y,z,part}) when one arrives. */
 export function createShells({scene,camera,effects,hooks}) {
   const geometry=shape(),metal=new THREE.MeshStandardMaterial({color:0x2d3238,roughness:.34,metalness:.85,emissive:0x2a0c02}),flame=new THREE.MeshBasicMaterial({color:new THREE.Color(1.5,.5,.1),toneMapped:true});
-  const ember=new THREE.SphereGeometry(.42,14,10),pool=Array.from({length:MOST},()=>{const g=new THREE.Group(),body=new THREE.Mesh(geometry,metal),tail=new THREE.Mesh(ember,flame);body.castShadow=true;tail.position.z=-1.75;tail.scale.set(1,1,.5);g.add(body,tail);g.visible=false;scene.add(g);return {g,tail};});
+  const ember=new THREE.SphereGeometry(.3,14,10),pool=Array.from({length:MOST},()=>{const g=new THREE.Group(),body=new THREE.Mesh(geometry,metal),tail=new THREE.Mesh(ember,flame);body.castShadow=true;tail.position.z=-1.75;tail.scale.set(1,1,.5);g.add(body,tail);g.visible=false;scene.add(g);return {g,tail};});
   const live=[],right=new THREE.Vector3(),up=new THREE.Vector3(),ahead=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1),d=new THREE.Vector3();
   const R=Math.random;
 

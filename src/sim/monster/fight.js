@@ -18,6 +18,7 @@ import {createShells} from './shells.js';
 import {createStand} from './stand.js';
 import {aimOf,powerOf,targetOf} from './throw.js';
 import {createWrecking} from './wrecking.js';
+import {ringGap} from '../../world/destruction.js';
 
 /** Seconds the dust of its fall goes on rising. */
 const CLOUD=2.6;
@@ -310,11 +311,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       ended+=dt;filming();
       next(fallMark.lane);
       destruct.work(5);
+      if (ended>.8) crush();
       if (giant.landing && (shownDown+=dt)>3.6) round.over('won');
     } else if (state==='ruin') ruin(dt);
     giant.update(dt);
     shells.update(dt,state==='play'?creature.volumes():[]);
-    if (state==='play') stand.update(dt,giant.at,giant.s);
+    if (state==='play') stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.42,fill:.42}:{}); // while it sways, the ground before it counts as much
     else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.32*k,fill:.46+.4*k,seek:false});}
     else if (state==='ruin') stand.frame(dt,{x:(giant.at.x+pin.x)/2,y:giant.at.y,z:(giant.at.z+pin.z)/2},{height:.42,fill:.44,seek:false});
     const open=state==='play' && round.act?.stage==='open'?creature.weak().find(w=>w.state==='open'):null;
@@ -326,6 +328,22 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   /** What lies under the fall is worked out while it goes over, the nearest first. */
   function next(l) {
     for (const e of under) if (!e.fall && !wrecking.gone(e)) {if (wrecking.waiting<3) wrecking.prepare(e,press(e,l.yaw));return;}
+  }
+
+  /** A house gives way where the falling body first touches it, not when all of it is down. */
+  function crush() {
+    const parts=creature.volumes();
+    for (const e of under) if (e.fall?.ready && !e.fall.go) {
+      const top=e.base+e.height;
+      for (const v of parts) for (const k of [0,.5,1]) {
+        const y=v.ay+(v.by-v.ay)*k-v.r*.7;
+        if (e.fall.go || y>top) continue;
+        const x=v.ax+(v.bx-v.ax)*k,z=v.az+(v.bz-v.az)*k;
+        if (ringGap(e.ring,x,z)>v.r*.3) continue;
+        e.fall.release();
+        for (let n=0;n<14;n++) {const a=Math.random()*6.283;roll(x,top-1,z,Math.cos(a),Math.sin(a),v.r,.8);}
+      }
+    }
   }
 
   // --- the fall again, from outside ------------------------------------------------------
@@ -351,6 +369,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (!film.started && film.t>-.5) {film.started=true;giant.topple(film.lane.yaw);sound.say('roar',{at:giant.at,gain:1,rate:.6});}
     const {at,lane:l}=fallMark,k=smooth(clamp(film.t/3.4,0,1)),s=Math.sin(l.yaw),c=Math.cos(l.yaw);
     giant.update(dt);
+    if (film.t>.3) crush();
     B.set(at.x+s*30*k,at.y+30-21*k,at.z+c*30*k);
     P.copy(A).lerp(B,.06*smooth(clamp((film.t+1)/7,0,1)));
     camera.up.set(0,1,0);camera.position.copy(P);camera.lookAt(B);
