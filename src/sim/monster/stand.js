@@ -156,7 +156,7 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
     /** Low in the street, looking up at it: the reveal. rise 0..1 goes from its feet to its head. */
     streetShot(dt,m,rise) {
       clock+=dt;
-      pos.copy(street);look.set(m.x,m.y+lerp(17,36,smooth(clamp(rise,0,1))),m.z);
+      pos.copy(street);look.set(m.x,Math.max(m.y+lerp(17,36,smooth(clamp(rise,0,1))),pos.y+.07*Math.hypot(m.x-pos.x,m.z-pos.z)),m.z); // under water yet: the place it comes out at, not its feet
       fov=lerp(50,55,smooth(clamp(rise,0,1)));
       place(dt);
       fresh=true;
