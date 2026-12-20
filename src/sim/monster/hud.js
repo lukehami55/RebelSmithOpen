@@ -16,7 +16,8 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
   const arc=svg('circle',{class:'left',cx:50,cy:50,r:44,pathLength:1,'stroke-dasharray':'1 1'});
   const ring=svg('svg',{class:'city-ring',viewBox:'0 0 100 100','aria-hidden':'true'},svg('circle',{class:'back',cx:50,cy:50,r:44}),arc,...[0,90,180,270].map(a=>svg('path',{d:'M50 14 44 3h12z',transform:`rotate(${a} 50 50)`})));
   // Where it would come down, and whether that is good: a tick or a house struck out, over the place itself.
-  const sign=svg('svg',{class:'city-sign',viewBox:'0 0 100 118','aria-hidden':'true'},svg('path',{class:'plate',d:'M8 6h84a4 4 0 0 1 4 4v74a4 4 0 0 1-4 4H62L50 114 38 88H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z'}),svg('path',{class:'good',d:'M24 48 43 67 78 28'}),
+  const plate='M8 6h84a4 4 0 0 1 4 4v74a4 4 0 0 1-4 4H62L50 114 38 88H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z';
+  const sign=svg('svg',{class:'city-sign',viewBox:'0 0 100 118','aria-hidden':'true'},svg('path',{class:'shade',d:plate}),svg('path',{class:'plate',d:plate}),svg('path',{class:'good',d:'M24 48 43 67 78 28'}),
     svg('g',{class:'bad'},svg('path',{class:'house',d:'M50 17 80 42h-8v31H56V55H44v18H28V42h-8z'}),svg('path',{class:'cross',d:'M22 20 78 74M78 20 22 74'})));
   const danger=el('div',{className:'city-danger'}),cut=el('div',{className:'city-cut'});
   let foe;
@@ -38,9 +39,34 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       el('div',{className:'chase-rating'},grade,el('div',{},rate,detail)),
       el('div',{className:'chase-actions'},retry,replay,button('New place',()=>onSetup()))));
   document.body.append(root,cut,title,finish,film,cover,modal,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
-  let until=0,spot=null;
+  let until=0,spot=null,warming=null;
+  // Every look the HUD takes in a round, as copies a hair from clear over the loading screen: the browser makes what it
+  // paints them with there, not with a stall of a tenth of a second the first time each shows in play.
+  function warmed() {
+    const box=el('div',{className:'city-warm','aria-hidden':'true',inert:true}),copy=(node,dress)=>{const c=node.cloneNode(true);c.hidden=false;c.removeAttribute('id');for (const n of c.querySelectorAll('[id]')) n.removeAttribute('id');dress?.(c);box.append(c);};
+    for (const part of ['1','2','3']) copy(root,r=>{
+      r.querySelector('.city-foe').dataset.part=part;
+      r.querySelectorAll('.city-pips i').forEach((p,i)=>p.classList.toggle('out',i<+part-1));
+      r.querySelector('.city-foe').style.filter=`brightness(${part==='1'?1:1.6})`;
+      r.querySelector('.city-goal').classList.toggle('near',part!=='1');
+      r.querySelector('.city-danger').style.opacity=part==='3'?'.9':'0';
+      const s=r.querySelector('.city-sign');s.style.display='block';s.classList.toggle('no',part==='2');s.style.transform='translate(50vw,70vh)';
+      const g=r.querySelector('.city-ring');g.style.display='block';g.classList.add('new');g.style.transform=`translate(50vw,50vh) scale(${part})`;
+      const c=r.querySelector('.city-call');c.className=`city-call ${['','hot','good high'][+part-1]}`;c.textContent='Hit it';
+    });
+    copy(title);copy(cut);
+    // The card as it stands, but not the picture behind it greyed: that follows the card's own showing.
+    for (const result of ['won','lost']) copy(finish,f=>{f.hidden=true;f.style.display='grid';f.dataset.result=result;});
+    copy(film,f=>{f.hidden=true;f.style.display='block';});
+    return box;
+  }
   return {
-    hide() {root.hidden=modal.hidden=finish.hidden=film.hidden=cover.hidden=title.hidden=true;document.body.classList.remove('city-bars');},
+    /** While the town is rehearsed behind the loading screen: on, then off before it is shown. */
+    warm(on) {
+      if (!on) {warming?.remove();warming=null;}
+      else if (!warming) document.body.append(warming=warmed());
+    },
+    hide() {warming?.remove();warming=null;root.hidden=modal.hidden=finish.hidden=film.hidden=cover.hidden=title.hidden=true;document.body.classList.remove('city-bars');},
     cover() {cover.hidden=false;},
     reveal() {cover.hidden=true;if (!reduced()) document.getElementById('scene').animate([{opacity:0},{opacity:1}],450);},
     /** The picture changes place: a blink of dark, so the eye takes it for a cut. */

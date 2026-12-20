@@ -36,13 +36,35 @@ async function plan({start:place,signal}) {
   const route=await askApproach(place,signal,stage?.world.net);
   return {route,path:route.path.map(([lat,lon])=>[lon,lat]),summary:`${FROM[route.from]} · ${distanceText(route.length)} to cross`};
 }
+/** The tier this game draws with. A test may change it from the address (with qa): &radius=640&shadows=balanced&ao=Low|off&room=1.5. */
+const ROOM=2;
+function tierHere() {
+  // On the high tier its town is drawn a little less far and its shading in corners more cheaply: that, on a card of the RTX 3060's
+  // kind at 2560x1440, is what holds every frame (the measures are in the report of 20 December 2026).
+  const tier={...TIERS[settings.quality],...(settings.quality==='high'?{radius:560,ao:'Low'}:{})};
+  if (params.has('qa')) {
+    if (params.has('radius')) tier.radius=Number(params.get('radius'));
+    if (params.has('shadows')) tier.shadows=params.get('shadows');
+    if (params.has('ao')) tier.ao=params.get('ao')==='off'?false:params.get('ao');
+  }
+  return tier;
+}
+/** A cut far away: the grass about the new eye is read over the next frames, unseen for a sixth of a second, and not all in one. */
+let seenAt=null,owed=0;
+function cutting() {
+  if (!stage) return false;
+  const p=stage.camera.position,jump=!seenAt || Math.hypot(p.x-seenAt.x,p.y-seenAt.y,p.z-seenAt.z)>20;
+  seenAt={x:p.x,y:p.y,z:p.z};
+  if (jump) owed=10;
+  return owed-->0?5:false;
+}
 function loadScene() {return Promise.all([import('../stage.js'),import('../arena.js'),import('./fight.js'),import('./light.js')]);}
 async function build() {
   const [{createStage},{createArena},{createFight},light]=await loadScene(),base=import.meta.env.BASE_URL;
-  const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base,reflects:false});
+  const made=await createStage({canvas,settings,tier:tierHere(),base,reflects:false,rest:cutting});
   arena=createArena(made.world);
   source=createMapSource(made.world);
-  fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),
+  fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),room:Number(params.get('room') ?? ROOM),
     hooks:{round:told,hit:struck,missed,cut:hud.cut,shaken() {hud.say('Hold on!',1.6,'hot');},begin() {hud.begin();become('playing');since=0;}}});
   hourFor=light.hourFor;
   stage=made;
@@ -178,7 +200,7 @@ function loading(now,dt) {
     for (const end=performance.now()+9;!survey.done && performance.now()<end;) if (survey.next().done) survey={done:true};
     note='Finding your stand';fraction=.95;
     if (survey.done) {
-      if (!rehearsal) {fight.begin();fight.look();rehearsal=fight.rehearse();}
+      if (!rehearsal) {fight.begin();fight.look();rehearsal=fight.rehearse();hud.warm(true);}
       // Then once from every stand, behind the same screen: what is first seen on the ride there is already on the card.
       if (++frames>8+fight.stands) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
     }
@@ -190,7 +212,7 @@ function loading(now,dt) {
   if (!rehearsal && !start) return;
   stage.draw(dt);
   if (!start || !arriving.ready && now-placedAt<7000) return;
-  arriving.leave();begin();
+  hud.warm(false);arriving.leave();begin();
 }
 /** The town given back behind the cover, and a few frames of it drawn before it is shown again. */
 function restarting(dt) {

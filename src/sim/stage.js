@@ -32,7 +32,8 @@ function onLine(key,{x,z}) {
 }
 
 /** reflects: false leaves the water to mirror the sky and the far shore only, as the lower tiers do: the town is not drawn a second time for it.
- *  rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed). */
+ *  rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed);
+ *  while a number, it is unseen and read for that many ms a frame (a picture that has cut far away). */
 export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,reflects=true}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
@@ -163,7 +164,9 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       plants.update(camera,time.value);
       // Blades stand only tens of metres about the eye: one crossing them in a fraction of a second sees none of them, and the
       // ground under it read again every frame would stop the picture. They rest until it slows, and are read once then.
-      if (rest?.()) grass.object.visible=false;
+      const resting=rest?.();
+      if (resting===true) grass.object.visible=false;
+      else if (resting) grass.update(camera,time.value,false,resting);
       else grass.update(camera,time.value);
       if (sun.cascades.every(c=>c.light.shadow.map)) mirror?.update();
       prepareWith(view,scene,camera);prepareTick();

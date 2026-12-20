@@ -1,4 +1,4 @@
-// Renderer, camera and final image. The high tier adds ambient occlusion;
+// Renderer, camera and final image. The high tier adds ambient occlusion (tier.ao: its quality, 'Medium' unless a game asks for less, false for none);
 // the others draw straight to the screen with the same tone curve.
 import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
@@ -46,10 +46,12 @@ export function createView(canvas,settings,tier) {
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
     composer.addPass(new RenderPass(scene,camera));
-    ao=new N8AOPostPass(scene,camera,1,1);
-    Object.assign(ao.configuration,{aoRadius:2.2,distanceFalloff:.6,intensity:2.1,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
-    ao.setQualityMode('Medium');
-    composer.addPass(ao);
+    if (tier.ao!==false) {
+      ao=new N8AOPostPass(scene,camera,1,1);
+      Object.assign(ao.configuration,{aoRadius:2.2,distanceFalloff:.6,intensity:2.1,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
+      ao.setQualityMode(tier.ao ?? 'Medium');
+      composer.addPass(ao);
+    }
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
     const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:1.08,luminanceSmoothing:.42,intensity:.14,levels:4,radius:.55});
     composer.addPass(new EffectPass(camera,sunScatter(camera,()=>skyState),glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));

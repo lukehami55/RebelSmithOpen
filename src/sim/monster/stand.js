@@ -4,12 +4,12 @@
 import * as THREE from 'three';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*k*(k*(k*6-15)+10);
-const TALL=58,SPAN=118,RIDE=5.6,CLEAR=9,LOW=26,POINTS=[[9,0,.04],[24,0,.12],[40,0,.22],[54,0,.26],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
+const TALL=58,SPAN=118,RIDE=5.6,CLEAR=9,LOW=26,LIFT=26,POINTS=[[9,0,.04],[24,0,.12],[40,0,.22],[54,0,.26],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
 export function createStand({camera,arena,canopy,ground,calm=false}) {
   const {view}=arena,stands=[],pos=new THREE.Vector3(),look=new THREE.Vector3(),aim=new THREE.Vector3(),want=new THREE.Vector3(),v=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1);
-  let way=null,at=0,ride=null,parked=false,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true,alt=null,hidden=0;
+  let cuts=0,way=null,at=0,ride=null,parked=false,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true,alt=null,hidden=0;
 
   const sees=(ax,ay,az,bx,by,bz)=>{
     const dx=bx-ax,dy=by-ay,dz=bz-az,l=Math.hypot(dx,dy,dz),h=view.raycast(ax,ay,az,dx/l,dy/l,dz/l,l-11);
@@ -46,7 +46,7 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
           const x=cx-p.dz*side,z=cz+p.dx*side,g=view.groundAt(x,z);
           if (!g) continue;
           const floor=Math.max(g.y,feet[4].y-12),roof=top(x,z);
-          for (const high of [11,16,22,29,38,50,66]) {
+          for (const high of [11,16,22,29,38,48]) { // never over its head: it towers over the player
             const y=Math.max(floor+high,roof+9);
             if (y>floor+high+14) continue; // a tower stands there: the next height is for it
             if (!roomy(x,y,z)) continue;
@@ -92,6 +92,13 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
     return best && best.score>4.2?best:null;
   }
 
+  /** To the next place: flown, or, where the flight would have to climb high over towers and look down on it, a cut. */
+  function leave(b,seconds=RIDE) {
+    const r=route(pos,b);
+    if (r.lift<=LIFT) {r.seconds=seconds;return r;}
+    pos.set(b.x,b.y,b.z);fresh=true;cuts++;
+    return null;
+  }
   function route(a,b) {
     // As high over the middle as the roofs on the way ask for.
     let lift=0;
@@ -115,7 +122,7 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
     if (!ride && !parked && at<stands.length-1) {
       const h=alt ?? stands[at],near=Math.hypot(h.x-m.x,h.z-m.z);
       // Thrown aside by a blow it goes on to the next stand early, but never so early that the monster is still small from there.
-      if (s>h.s1 || near<lerp(80,66,at/stands.length) || urge && s>lerp(h.s0,h.s1,.6)) {alt=null;hidden=0;pos.y+=up;up=upTo=over=0;ride=route(pos,stands[at+1]);ride.from=at++;}
+      if (s>h.s1 || near<lerp(80,66,at/stands.length) || urge && s>lerp(h.s0,h.s1,.6)) {alt=null;hidden=0;pos.y+=up;up=upTo=over=0;ride=leave(stands[at+1]);at++;}
     }
     if (ride) {
       ride.t=Math.min(1,ride.t+dt/ride.seconds);
@@ -152,6 +159,8 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
   }
   return {
     survey,update,frame,
+    /** How many times it has cut rather than flown. */
+    get cuts() {return cuts;},
     get street() {return street;},get stands() {return stands;},get at() {return at;},get riding() {return Boolean(ride);},get position() {return pos;},
     /** Low in the street, looking up at it: the reveal. rise 0..1 goes from its feet to its head. */
     streetShot(dt,m,rise) {
@@ -168,11 +177,11 @@ export function createStand({camera,arena,canopy,ground,calm=false}) {
     reset() {at=0;ride=null;parked=false;fresh=true;jolt=joltV=shock=wide=up=upTo=asked=over=watch=hidden=0;alt=null;clock=0;},
     /** Seconds something has stood between, and a place that is better until it comes on to the next stand. */
     get hidden() {return ride || parked?0:hidden;},
-    shift(p) {alt={...stands[at],...p};hidden=0;pos.y+=up;up=upTo=asked=over=0;ride=route(pos,alt);ride.seconds=3.6;},
+    shift(p) {alt={...stands[at],...p};hidden=0;pos.y+=up;up=upTo=asked=over=0;ride=leave(alt,3.6);},
     /** Where it is, or will be in a moment. */
     get goal() {return ride?ride.b:camera.position;},
     /** Flies to a place and stays there. */
-    go(p,seconds=RIDE) {pos.y+=up;up=upTo=asked=over=0;ride=route(pos,p);ride.seconds=seconds;parked=true;},
+    go(p,seconds=RIDE) {pos.y+=up;up=upTo=asked=over=0;ride=leave(p,seconds);parked=true;},
     /** At a place of the film's choosing, at once. */
     post(p) {pos.set(p.x,p.y,p.z);ride=null;up=upTo=asked=over=0;fresh=true;},
     /** Back at its stand at once, from wherever the picture was. */

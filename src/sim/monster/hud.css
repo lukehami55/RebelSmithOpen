@@ -1,5 +1,5 @@
 .city{--pad:clamp(12px,2vw,38px);font-size:clamp(14px,1.14vw,30px)}
-.city-foe,.city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .76);backdrop-filter:blur(6px)}
+.city-foe,.city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .86)}
 .city-foe{left:50%;transform:translateX(-50%);width:clamp(240px,38vw,900px);padding:.62em 1.5em .8em;clip-path:polygon(.9em 0,100% 0,calc(100% - .9em) 100%,0 100%)}
 .city-foe>div:first-child{display:flex;justify-content:space-between;align-items:baseline}
 .city-foe span{font:italic 800 1.42em/1 var(--display);text-transform:uppercase}
@@ -14,7 +14,8 @@
 .city-bar .lost{background:#fff3df;transition:transform .55s cubic-bezier(.5,0,.3,1) .32s}
 [data-part="2"] .now{background:linear-gradient(90deg,#ff2412,#ff6a22)}
 [data-part="3"] .now{background:linear-gradient(90deg,#d9001b,#ff2f22)}
-.city-sign{position:absolute;left:0;top:0;width:15vmin;height:17.7vmin;margin:-17.7vmin 0 0 -7.5vmin;display:none;overflow:visible;filter:drop-shadow(0 .4vmin .8vmin rgb(0 0 0 / .55))}
+.city-sign{position:absolute;left:0;top:0;width:15vmin;height:17.7vmin;margin:-17.7vmin 0 0 -7.5vmin;display:none;overflow:visible}
+.city-sign .shade{fill:rgb(0 0 0 / .45);transform:translate(0,3px)}
 .city-sign .plate{fill:var(--neon);stroke:#071000;stroke-width:3}
 .city-sign .good{fill:none;stroke:#071000;stroke-width:13}
 .city-sign .bad{display:none}
@@ -23,7 +24,7 @@
 .city-sign.no .bad{display:block}
 .city-sign .house{fill:#1c0300}
 .city-sign .cross{fill:none;stroke:#fff;stroke-width:9}
-.city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .76);backdrop-filter:blur(6px)}
+.city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .86)}
 .city-foe{left:50%;transform:translateX(-50%);width:clamp(240px,38vw,900px);padding:.62em 1.5em .8em;clip-path:polygon(.9em 0,100% 0,calc(100% - .9em) 100%,0 100%)}
 .city-foe>div:first-child{display:flex;justify-content:space-between;align-items:baseline}
 .city-foe span{font:italic 800 1.42em/1 var(--display);text-transform:uppercase}
@@ -71,3 +72,4 @@
 @keyframes city-title{from{opacity:0;translate:-1.5em 0}}
 .city-end .chase-recap h1{font-size:min(15vw,27vh);white-space:nowrap}
 @media (max-width:820px){.city-foe{left:var(--pad);transform:none;width:44vw}}
+.city-warm{position:fixed;inset:0;z-index:99;opacity:.004;pointer-events:none;overflow:hidden}

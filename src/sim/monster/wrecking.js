@@ -17,6 +17,7 @@ const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6,BURNING=3;
  */
 export function createWrecking({world,view,destruct,effects,cars,prints,eye,quality=1,hooks={}}) {
   const {build}=destruct,plants=world.plants;
+  destruct.wreck.broad=3.5; // a roof or a wall twice that long, left on its edge, stands about the fallen giant like a panel cut out
   let town=[],road=[];
   const coming=new Set(),ruins=[],fallen=[];
   const far=(x,z)=>{const e=eye();return Math.hypot(e.x-x,e.z-z);};
@@ -214,8 +215,22 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
       }
     }
   }
+  // A great panel knocked over on its foot and held up by a wall reads as a wall cut out and left standing (by the fallen giant
+  // most of all): once it has come to rest so, it breaks up in its own dust.
+  let propped=0;
+  function crumble(dt) {
+    if ((propped-=dt)>0) return;
+    propped=.4;
+    for (const o of [...destruct.bodies.list]) {
+      if (o.mode!=='hinge' || !o.rest || o.angle>1.25 || Math.max(o.half.x,o.half.y,o.half.z)<3.5) continue;
+      const {x,y,z}=o.p;
+      effects.masonry(x,y,z,o.dx,.5,o.dz,Math.min(5,o.height*.5),'concrete',null,Math.round(18*quality));
+      for (let k=0;k<6*quality;k++) {const a=Math.random()*6.283,v=2+3*Math.random();effects.debris.piece('slab',{x:x+Math.cos(a)*2,y,z:z+Math.sin(a)*2,vx:Math.cos(a)*v,vy:2+4*Math.random(),vz:Math.sin(a)*v,size:[.6+.8*Math.random(),.18,.5+.6*Math.random()],color:[.34,.33,.32],life:20},Math.random);}
+      destruct.bodies.remove(o);
+    }
+  }
   function update(dt=0) {
-    smoulder(dt);
+    smoulder(dt);crumble(dt);
     for (const f of coming) {
       if (gone(f.e)) {coming.delete(f);smoke({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46});if (f.e.height>7 && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});fallen.push(f.e);hooks.felled?.(f.e,f);}
       else if (!f.go && f.ready && performance.now()-f.at>20000) f.release(); // never stands half taken apart

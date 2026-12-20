@@ -45,7 +45,7 @@ const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE
 export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{}}) {
   const uDustMap=noise ?? {value:null},stills=new Map();
   const uClock={value:0},group=new THREE.Group(),handles=new Set(),baking=[],pages=new Set();
-  let job=null;
+  let job=null,broad=Infinity; // broad: pieces longer than twice this lie all but flat (a game may ask; none does by default)
   group.name='Fallen pieces';group.matrixAutoUpdate=false;
   scene.add(group);
 
@@ -156,7 +156,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
     N.set(n[0],n[1],n[2]);
     // Mostly flat on what lies there; some prop up, short stout things less.
-    const slim=ht/Math.max(hl,.01)<.22,k=random(),deg=!slim?random()*9:k<.5?2+random()*10:k<.84?10+random()*20:28+random()*30*(go.lean ?? 1),tilt=deg*Math.PI/180*(d>.15 || k<.5?1:.35),az=random()*6.2832;
+    const slim=ht/Math.max(hl,.01)<.22,k=random(),deg=!slim?random()*9:k<.5?2+random()*10:k<.84?10+random()*20:28+random()*30*(go.lean ?? 1),tilt=Math.min(deg,hl>broad?8:90)*Math.PI/180*(d>.15 || k<.5?1:.35),az=random()*6.2832;
     E.set(Math.cos(az),0,Math.sin(az));
     N.applyQuaternion(Q.setFromAxisAngle(E,tilt)).normalize();
     // Long way round: near where it pointed, turned a little.
@@ -365,6 +365,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   }
   return {
     group,add,addIn,warmers,warm,core:CORE,
+    /** Half-length in m above which a fallen piece is not propped up on its edge: a slab that size reads as a wall still standing. */
+    get broad() {return broad;},set broad(v) {broad=v;},
     get clock() {return uClock.value;},
     get moving() {let n=0;for (const h of handles) if (!h.done) n++;return n;},
     get vertices() {let n=0;for (const h of handles) n+=h.vertices;return n;},

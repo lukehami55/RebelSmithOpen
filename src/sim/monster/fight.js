@@ -26,7 +26,7 @@ import {buildMound} from '../../game/destruction/walls.js';
 import {ringGap} from '../../world/destruction.js';
 
 /** Seconds the dust of its fall goes on rising. */
-const CLOUD=2.6;
+const CLOUD=1.8;
 /** Seconds it sways before a throw decides. */
 const SEEN=1.4;
 /** The share of the picture's height it takes, in each of its three parts: it comes to fill it. */
@@ -34,8 +34,8 @@ const FILLS=[.6,.66,.74];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
 
 /** hooks: round(type,e) as round.js emits, hit(out,{x,y,z}), missed(), cut() for a hard cut of the picture. */
-export async function createFight({stage,arena,detail,quality,base,sound,calm,hooks}) {
-  const {scene,renderer,camera,fleet,world}=stage,{view}=arena,ground=footing(view),effects=createEffects(scene,view,{detail,room:2}),fuel=[];
+export async function createFight({stage,arena,detail,quality,base,sound,calm,room=2,hooks}) {
+  const {scene,renderer,camera,fleet,world}=stage,{view}=arena,ground=footing(view),effects=createEffects(scene,view,{detail,room}),fuel=[];
   const heard=(type,e)=>{
     if (type==='fuel') fuel.push({...e,t:.14});
     if (type!=='reset') sound.event(type,e);
@@ -244,6 +244,10 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const below=Math.hypot(p.x-giant.at.x-Math.sin(l.yaw)*on,p.z-giant.at.z-Math.cos(l.yaw)*on)<46,now=below?0:whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw),l.struck));
     fallMark.film=films[lanes.indexOf(l)] ?? {search:filmOf(giant.at,l),best:null};
     if (now<.72) search={film:fallMark.film,now};
+    // And, while it goes over, a second place from which the head is seen to strike, should the first not show it.
+    const s=Math.sin(l.yaw),c=Math.cos(l.yaw),h=head(giant.at,l.yaw);
+    rescue={points:h,at:{...giant.at},yaw:l.yaw,best:null,found:false,done:false,search:scout(giant.at.x+s*52,giant.at.z+c*52,l.yaw,h,[38,50,64,82],[4,8,13,20,30],{turns:[0,.45,-.45,.9,-.9,1.35,-1.35,1.9,-1.9],doomed:l.struck,
+      apart:(px,pz)=>{const on=clamp((px-giant.at.x)*s+(pz-giant.at.z)*c,0,66);return Math.hypot(px-giant.at.x-s*on,pz-giant.at.z-c*on)>24;},low:14,steep:.02,hide:p=>hidden(p,giant.at,l.yaw,h)})};
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -272,12 +276,15 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   /** Dust driven out from under it along the ground, (ux,uz) the way. k 1…0: how hard. */
   function roll(x,y,z,ux,uz,width,k) {
+    // Toward the picture it stays low and goes soon, so that it does not stand between the eye and the body.
+    const e=camera.position;
+    if ((e.x-x)*ux+(e.z-z)*uz>0) k*=.3;
     const R=Math.random,v=(9+R()*19)*(.35+.65*k),q=.86+.2*R(),w=view.waterAt(x,z);
     if (w && w.y>y+1) { // out of water it is spray: up, white, and down again
       effects.smoke({x:x+ux*width*.4,y:w.y+.5,z:z+uz*width*.4,vx:ux*v*.7+(R()-.5)*6,vy:(7+R()*23)*(.3+.7*k),vz:uz*v*.7+(R()-.5)*6,size:4+R()*4,sizeEnd:10+R()*9,r:.72,g:.77,b:.8,alpha:.26+.2*R(),life:1.8+R()*1.6,drag:.55,lift:-11,spin:R()-.5,wind:.3,fadeIn:.04});
       return;
     }
-    effects.smoke({x:x+ux*width*.4,y:y+1+R()*3,z:z+uz*width*.4,vx:ux*v+(R()-.5)*9,vy:1+R()*(2+5*k),vz:uz*v+(R()-.5)*9,size:4+R()*3,sizeEnd:15+R()*10,r:.43*q,g:.395*q,b:.34*q,r2:.58*q,g2:.55*q,b2:.5*q,alpha:(.5+.2*R())*(.45+.55*k),life:3.2+R()*2.2+k,drag:1.05,lift:.12,spin:(R()-.5)*.5,wind:.35,fadeIn:.05});
+    effects.smoke({x:x+ux*width*.4,y:y+1+R()*3*k,z:z+uz*width*.4,vx:ux*v+(R()-.5)*9,vy:1+R()*(2+5*k),vz:uz*v+(R()-.5)*9,size:4+R()*3,sizeEnd:(15+R()*10)*(.55+.45*k),r:.43*q,g:.395*q,b:.34*q,r2:.58*q,g2:.55*q,b2:.5*q,alpha:(.5+.2*R())*(.45+.55*k),life:2.2+R()*1.6+1.4*k,drag:1.05,lift:.12,spin:(R()-.5)*.5,wind:.35,fadeIn:.05});
   }
   /** And goes on boiling up along the whole of it for a while. */
   function boil(dt) {
@@ -343,7 +350,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
    *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it; low, steep: how high
    *  it may be before that counts against it, and how much a metre does. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null,low=30,steep=.011}={}) {
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null,low=30,steep=.011,hide=null}={}) {
     let best=null;
     const tall=high=>high*.0026+Math.max(0,high-low)*steep;
     canopy.forget();
@@ -356,14 +363,36 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       for (const high of highs) {
         const y=g.y+high;
         if (roof>y-3 || canopy.near(x,y,z,4,2)) continue;
-        const score=(yield* shows(x,y,z,points,doomed))-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
+        const score=(yield* shows(x,y,z,points,doomed))*(hide?1-hide({x,y,z}):1)-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
         if (!best || score>best.score) best={x,y,z,score};
       }
     }
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+48,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
-  /** Where it stands, goes over and comes to lie. */
-  const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.7],[x+s*52,y+8,z+c*52,1.7]];};
+  /** Where it stands, goes over and comes to lie: its head and its chest at four moments of the fall, the head where it strikes the
+   *  ground weighing most, and the hips it goes down on. */
+  const body=({x,y,z},yaw)=>{
+    const s=Math.sin(yaw),c=Math.cos(yaw),out=[[x+s*8,y+8,z+c*8,.5]];
+    for (const [a,w] of [[0,.7],[.4,.7],[.75,.9],[1,2.4]]) {const t=a*1.5,u=Math.sin(t),v=Math.cos(t);out.push([x+s*(6+46*u),y+4+46*v,z+c*(6+46*u),w],[x+s*(6+26*u),y+5+24*v,z+c*(6+26*u),w*.5]);}
+    return out;
+  };
+  /** Least distance between segments p0-p1 and q0-q1 (arrays of 3). */
+  function gap(p0,p1,q0,q1) {
+    const u=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]],v=[q1[0]-q0[0],q1[1]-q0[1],q1[2]-q0[2]],w=[p0[0]-q0[0],p0[1]-q0[1],p0[2]-q0[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const a=dot(u,u),b=dot(u,v),c=dot(v,v),d=dot(u,w),e=dot(v,w),D=a*c-b*b;
+    let sc=D>1e-6?clamp((b*e-c*d)/D,0,1):0,tc=c>1e-6?clamp((b*sc+e)/c,0,1):0;
+    sc=a>1e-6?clamp((b*tc-d)/a,0,1):0;
+    return Math.hypot(w[0]+sc*u[0]-tc*v[0],w[1]+sc*u[1]-tc*v[1],w[2]+sc*u[2]-tc*v[2]);
+  }
+  /** How much of the head as it will lie its own trunk hides from p, 0..1: seen from behind and low, the back is all there is. */
+  function hidden(p,at,yaw,points) {
+    const s=Math.sin(yaw),c=Math.cos(yaw),a=[at.x+s*8,at.y+7,at.z+c*8],b=[at.x+s*38,at.y+7,at.z+c*38];
+    let off=0,all=0;
+    for (const [x,y,z,w] of points) {all+=w;if (gap([p.x,p.y,p.z],[x,y,z],a,b)<8) off+=w;}
+    return off/all;
+  }
+  /** Where its head will strike the ground, and the neck and shoulders behind it. */
+  const head=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x+s*52,y+4,z+c*52,2],[x+s*42,y+7,z+c*42,1],[x+s*34,y+11,z+c*34,.7]];};
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
   const filmOf=(at,l)=>{
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
@@ -372,7 +401,18 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   const found=film=>film.best ??= whole(film.search);
   /** The search goes on while the scene does, and the picture cuts to what it finds. Either a bare search, or {film,now}: one that was
    *  begun before, worth a cut only if more is seen from there than now. */
-  let search=null;
+  let search=null,rescue=null;
+  /** Just before the head strikes: if it would not be seen from here, the picture cuts to where it is. */
+  function rescuing() {
+    if (!rescue || rescue.done) return;
+    const h=creature.volumes().find(v=>v.part==='head'),g=ground(h.ax,h.az)?.y ?? giant.at.y,low=h.ay-g<=26 || giant.landing;
+    // Not found yet: more of the frame for it once the head is low, and the choice is made the moment it is (not let go).
+    if (!rescue.found) {const r=some(rescue.search,low?4:1.5);if (r.done) {rescue.found=true;rescue.best=r.value;}}
+    if (!low || !rescue.found) return;
+    rescue.done=true;
+    const p=camera.position,now=whole(shows(p.x,p.y,p.z,rescue.points,fallMark.lane.struck))*(1-hidden(p,rescue.at,rescue.yaw,rescue.points));
+    if (rescue.best && now<.6 && rescue.best.score>now+.15) {search=null;hooks.cut();stand.post(rescue.best);}
+  }
   function filming() {
     if (!search) return;
     const {film,now=-1}=search;
@@ -429,7 +469,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       else if (stand.hidden>1 && round.state==='walk') closing=better();
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
-      ended+=dt;filming();
+      ended+=dt;filming();rescuing();
       next(fallMark.lane);
       destruct.work(5);
       if (ended>.8) crush();
@@ -438,6 +478,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     giant.update(dt);hurled.update(dt);lighten(dt);
     shells.update(dt,state==='play'?all():[]);
     if (state==='play') {stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.57,fill:.7}:{urge:shoved,fill:FILLS[round.temper]});shoved=false;}
+    if (stand.cuts!==cutsSeen) {cutsSeen=stand.cuts;hooks.cut();}
     else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.3*k,fill:.62+.2*k,seek:false});}
     else if (state==='ruin') stand.frame(dt,{x:(giant.at.x+pin.x)/2,y:giant.at.y,z:(giant.at.z+pin.z)/2},{height:.42,fill:.44,seek:false});
     const open=state==='play' && round.act?.stage!=='fire' && round.act?(hurled.spot?{nx:0,ny:0,nz:0,...hurled.spot,r:3}:creature.weak().find(w=>w.state==='open')):null;
@@ -455,7 +496,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     }
     creature.fill+=(shade-creature.fill)*Math.min(1,dt*1.6);
   }
-  let shownDown=0;
+  let shownDown=0,cutsSeen=0;
   /** What lies under the fall is worked out while it goes over, the nearest first. */
   function next(l) {
     for (const e of under) if (!e.fall && !wrecking.gone(e)) {if (wrecking.waiting<3) wrecking.prepare(e,press(e,l.yaw));return;}
@@ -512,7 +553,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
 
   function clean() {
     shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
+    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=rescue=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
