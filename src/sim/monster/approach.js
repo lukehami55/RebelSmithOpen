@@ -7,8 +7,8 @@ export const CELL=8;
 const HALF=840,REACH=760,STOP=46,N=Math.ceil(HALF*2/CELL);
 /** What a metre costs: the widest street 1, open land a little more, houses much more, a tower next to never. */
 const OPEN=1.9,WATER=1.75,LOW=3.4,MID=6.5,TALL=15,SUPER=70;
-/** A way that goes over fewer buildings than ENOUGH is looked for again drawn ever more to houses and less to streets: BOLDER, 0…1. LEAST: a shed is none. NEARER: only this close to the place; it comes in by the street. ASHORE: and by then it is out of the water. LONGEST: no bolder way is a longer walk. */
-const ENOUGH=8,BOLDER=[.45,.7,.85,1],LEAST=3.2,NEARER=430,ASHORE=560,LONGEST=960,FEW=4;
+/** A way that goes over fewer buildings than ENOUGH is looked for again drawn ever more to houses and less to streets: BOLDER, 0…1. LEAST: a shed is none. NEARER: only this close to the place; it comes in by the street. ASHORE: and by then it is out of the water. LONGEST: no bolder way is a longer walk. WAVES: how much of the last stretch out there has to be water for it to come out of it. */
+const ENOUGH=8,BOLDER=[.45,.7,.85,1],LEAST=3.2,NEARER=430,ASHORE=560,LONGEST=960,WAVES=.3;
 /** Lower than this is stepped through. */
 const LOWEST=13;
 const ofHeight=h=>h>70?SUPER:h>30?TALL:MID;
@@ -94,11 +94,11 @@ function flood(cost) {
 export function planApproach(features) {
   let plan=planWith(features,0),over=inTheWay(plan.path,features.buildings);
   // A boulevard past a town is a walk and no more: where that is all it would be, it leaves the street for the houses.
-  // And where wading in meets nothing at all it comes by land.
-  for (const [sea,least] of [[1,ENOUGH],[0,FEW]]) for (const bold of BOLDER) {
-    if (over>=least) break;
-    const next=planWith(features,bold,sea),count=inTheWay(next.path,features.buildings);
-    if (count>over && next.length<LONGEST) {plan=next;over=count;}
+  // Out of the water it goes on coming, though, wherever there is water: nothing shows its size as well.
+  for (const bold of BOLDER) {
+    if (over>=ENOUGH) break;
+    const next=planWith(features,bold),count=inTheWay(next.path,features.buildings);
+    if (count>over && next.length<LONGEST && (plan.from!=='water' || next.from==='water')) {plan=next;over=count;}
   }
   return plan;
 }
@@ -112,8 +112,7 @@ export function inTheWay(path,buildings=[]) {
   return count;
 }
 
-/** tide 0…1: how much it would like to rise out of the water. */
-function planWith(features,bold,tide=1) {
+function planWith(features,bold) {
   const {cost,wet}=terrain(features,bold),{far,from}=flood(cost);
   let best=null;
   for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
@@ -122,12 +121,12 @@ function planWith(features,bold,tide=1) {
     // How much of the last stretch out there is water: it wades ashore.
     let sea=0;
     for (let r=radius;r>radius-200;r-=20) if (wet[at(Math.cos(a)*r)*N+at(Math.sin(a)*r)]) sea+=.1;
-    const score=far[c]/radius-Math.min(.9,sea)*1.5*tide-radius/REACH*.35;
-    if (!best || score<best.score) best={score,c};
+    const score=far[c]/radius-(sea>=WAVES?1.6+Math.min(.9,sea)*1.5:0)-radius/REACH*.35;
+    if (!best || score<best.score) best={score,c,sea};
   }
   const cells=[];
   for (let c=best.c;c>=0;c=from[c]) cells.push([centre(c%N),centre((c-c%N)/N)]);
-  const afloat=cells.slice(0,8).some(([x,z])=>wet[at(z)*N+at(x)]);
+  const afloat=best.sea>=WAVES && cells.slice(0,8).some(([x,z])=>wet[at(z)*N+at(x)]);
   cells[cells.length-1]=[0,0];
   // Off the raster's steps: string it, round it as something that size turns.
   let line=tidy(cells,CELL*.9);

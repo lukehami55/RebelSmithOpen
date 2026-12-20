@@ -8,22 +8,28 @@ import {rehearse} from '../sandbox/rehearse.js';
 import {createCreature} from './creature/index.js';
 import {createBeacon} from './beacon.js';
 import {createBirds} from './birds.js';
+import {createBlows} from './blows.js';
 import {createCars} from './cars.js';
 import {GATE,createGiant} from './giant.js';
 import {footing} from './footing.js';
+import {createHurled} from './hurled.js';
 import {createLane} from './lane.js';
 import {createPrints} from './prints.js';
+import {createHeapMaterial,createLitter} from './ruins.js';
 import {createRound,lanesOf,savedOf} from './round.js';
 import {createShells} from './shells.js';
 import {createStand} from './stand.js';
 import {aimOf,powerOf,targetOf} from './throw.js';
 import {createWrecking} from './wrecking.js';
+import {buildMound} from '../../game/destruction/walls.js';
 import {ringGap} from '../../world/destruction.js';
 
 /** Seconds the dust of its fall goes on rising. */
 const CLOUD=2.6;
 /** Seconds it sways before a throw decides. */
 const SEEN=1.4;
+/** The share of the picture's height it takes, in each of its three parts: it comes to fill it. */
+const FILLS=[.6,.66,.74];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
 
 /** hooks: round(type,e) as round.js emits, hit(out,{x,y,z}), missed(), cut() for a hard cut of the picture. */
@@ -33,12 +39,16 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (type==='fuel') fuel.push({...e,t:.14});
     if (type!=='reset') sound.event(type,e);
   };
-  const destruct=createDestruction({scene,world:view,effects,renderer,camera,detail,undo:true,events:{on() {},emit:heard}});
+  // What it burns on the road is a mark on it, not a black pool: seen from this far off a scorch is kept small.
+  const mark=effects.decals.add;
+  effects.decals.add=(kind,x,y,z,nx,ny,nz,size,...more)=>mark(kind,x,y,z,nx,ny,nz,kind==='scorch'?Math.min(3.2,size*.45):size,...more);
+  const surface=createHeapMaterial(),destruct=createDestruction({scene,world:view,effects,renderer,camera,detail,undo:true,heaps:surface,events:{on() {},emit:heard}});
   const wrecks=createWrecks({view,fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.event('crash',{x,y,z,kind,speed:9*gain})});
   const cars=createCars({fleet,view,wrecks}),prints=createPrints(scene,ground),birds=createBirds(scene),lane=createLane(scene,arena.topAt),beacon=createBeacon(scene,effects.glow),stand=createStand({camera,arena,ground,calm});
   const eye=()=>camera.position;
+  const litter=createLitter(scene,{depth:destruct.heap.depth,ground:(x,z)=>(view.bareGroundAt ?? view.groundAt)(x,z),quality:quality==='low'?.5:1});
   const wrecking=createWrecking({world,view,destruct,effects,cars,prints,eye,quality:quality==='low'?.5:1,hooks:{
-    felled(e) {if (state!=='replay') hooks.felled?.(e);stand.shock(clamp(e.height/90,.06,.4));},
+    felled(e) {litter.add(e,(x,z)=>ringGap(e.ring,x,z)<1);if (state!=='replay') hooks.felled?.(e);stand.shock(clamp(e.height/90,.06,.4));},
   }});
   const creature=await createCreature({scene,base,quality,renderer});
   const giant=createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks:{
@@ -47,8 +57,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     breath(k,m) {if (k>0 && !burning) {burning=true;sound.say('fire',{at:m,gain:1.1});}if (k===0) burning=false;},
     land:e=>landed(e),
   }});
+  const blows=createBlows({effects,creature,quality:quality==='low'?.5:1}),hurled=createHurled({scene,effects});
   const shells=createShells({scene,camera,effects,hooks:{land:arrive}});
-  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=0,cloud=null;
+  let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=0,cloud=null,closing=null,shade=0,shadeAt=0,fell=0;
   const ray=new THREE.Raycaster(),q2=new THREE.Vector2();
 
   function nearTree({x,z}) {
@@ -65,16 +76,19 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     const c=Math.cos(giant.at.yaw),s=Math.sin(giant.at.yaw),dx=target.x-giant.at.x,dz=target.z-giant.at.z,l={x:dx*c-dz*s,y:target.y-giant.at.y,z:dx*s+dz*c};
     return ()=>{
       // An open spot moves with the limb it is on; the rest of the body with its feet.
+      if (target.weak==='rock') return hurled.spot ?? target;
       if (target.weak) {const w=creature.weak().find(w=>w.id===target.weak);if (w) return w;}
       const c=Math.cos(giant.at.yaw),s=Math.sin(giant.at.yaw);
       return {x:giant.at.x+l.x*c+l.z*s,y:giant.at.y+l.y,z:giant.at.z-l.x*s+l.z*c};
     };
   }
+  /** What a throw can meet, and what is open: the body, and the piece it has thrown. */
+  const all=()=>hurled.flying?[...creature.volumes(),...hurled.volumes]:creature.volumes(),spots=()=>hurled.spot?[...creature.weak(),hurled.spot]:creature.weak();
   function launch(shot) {
     if (state!=='play') return false;
     const aim=aimOf(shot);
     ray.setFromCamera(q2.set(aim.x*2-1,aim.y*2-1),camera);
-    const target=targetOf({o:ray.ray.origin,d:ray.ray.direction},creature.volumes(),creature.weak(),town3);
+    const target=targetOf({o:ray.ray.origin,d:ray.ray.direction},all(),spots(),town3);
     // Thrown before it could be seen that it sways, it is not yet the choice of where it falls.
     const last=round.state==='reel' && round.reeling>SEEN;
     shells.fire({last,speed:aim.speed,power:powerOf(aim.speed),target,follow:target.part!==null?local(target):null,side:clamp((aim.x-.5)*1.4,-1,1)});
@@ -85,6 +99,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return true;
   }
   function arrive(shell,{x,y,z,part,dx,dy,dz}) {
+    if (part==='rock' || shell.target.weak==='rock') {
+      if (!hurled.spot) {effects.explosion(x,y,z,6,{kind:'building'});sound.event('explosion',{x,y,z});round.missed();return;} // another was there before it
+      smash(shell,{x,y,z,dx,dy,dz});
+      return;
+    }
     if (part===null) {
       stray++;
       round.missed();
@@ -98,35 +117,70 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     }
     // Was it the open spot? Where the shell came down decides, not what was aimed at.
     let weak=null,least=1.25;
-    for (const w of creature.weak()) if (w.state!=='armoured') {const k=Math.hypot(x-w.x,y-w.y,z-w.z)/w.r;if (k<least) {least=k;weak=w.id;}}
+    for (const w of creature.weak()) if (w.state!=='armoured') {const k=Math.hypot(x-w.x,y-w.y,z-w.z)/w.r;if (k<least && !(round.spots[weak]>0 && !(round.spots[w.id]>0))) {least=k;weak=w.id;}}
     weak??=shell.target.weak;
     const early=round.state==='reel' && !shell.last,out=early?{kind:'shrug',great:false}:round.hit({part,weak,power:shell.power});
     if (early) {round.hits++;round.missed();}
     hardest=Math.max(hardest,shell.speed);
     creature.hurt=1-round.hp/100;
-    creature.hit({part,x,y,z,dx,dy,dz,strength:out.great?1:.35+.3*shell.power});
+    creature.hit({part,x,y,z,dx,dy,dz,strength:out.great?5:2+.9*shell.power});
     const big=out.great || out.kind==='last';
-    effects.explosion(x-dx,y,z-dz,big?11:6.5,{kind:big?'fuel':'building'});
-    effects.sparks(x-dx*1.5,y,z-dz*1.5,-dx,-dz,1.5,big?46:24);
+    blows.burst({x,y,z,dx,dy,dz},out.kind==='last'?1.4:big?1:out.kind==='broken'?.35:.05+.12*shell.power);
+    sound.event('explosion',{x,y,z});
     for (let k=0;k<(big?22:9);k++) effects.debris.piece(k%3?'chunk':'slab',{x:x-dx,y,z:z-dz,vx:-dx*9*Math.random()+(Math.random()-.5)*14,vy:2+Math.random()*11,vz:-dz*9*Math.random()+(Math.random()-.5)*14,size:[.3+Math.random()*.6,.18+Math.random()*.2,.3+Math.random()*.5],color:[.05,.052,.05],life:20,trail:Math.random()<.2?1:0},Math.random);
     sound.say('hit',{at:{x,y,z},gain:big?1.2:.8});
     sound.say(big?'pain':'grunt',{at:{x,y,z},gain:big?1.1:.8,delay:.12});
-    if (big) {effects.glow.flash(x,y,z,46,.5,[1,.66,.3],3);stand.shock(.8);linger(.32,.55);} else {stand.shock(.22);linger(.6,.16);}
+    if (big) {effects.glow.flash(x,y,z,46,.5,[1,.66,.3],3);stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
+    // Nothing it is doing: then it is thrown back by it, in mid-stride.
+    if (out.kind==='body' || out.kind==='broken') creature.act('recoil',{side:lever(x,z)});
     hooks.hit(out,{x,y,z});
   }
+
+  /** Which side of it a blow came down on: 'L' or 'R', its own. */
+  const lever=(x,z)=>(x-giant.at.x)*Math.cos(giant.at.yaw)-(z-giant.at.z)*Math.sin(giant.at.yaw)>0?'R':'L';
+  /** The piece it threw is struck in the air: it goes up, and what is left of it goes back where it came from. */
+  function smash(shell,{x,y,z,dx,dz}) {
+    const flown=hurled.progress,was=hurled.flying,h=creature.volumes().find(v=>v.part==='chest');
+    hardest=Math.max(hardest,shell.speed);
+    if (was) hurled.burst(dx,dz,Math.hypot(x-eye().x,y-eye().y,z-eye().z)<32);else blows.burst({x,y,z,dx,dy:0,dz},1);
+    hurled.take();
+    const out=round.hit({part:'rock',weak:'rock',power:shell.power});
+    sound.event('explosion',{x,y,z});sound.say('crack',{at:{x,y,z},gain:1.2});sound.say('pain',{at:giant.at,gain:1,delay:.35});
+    const off=Math.hypot(x-eye().x,y-eye().y,z-eye().z);
+    effects.glow.flash(x,y,z,Math.min(46,off*.3),.45,[1,.7,.36],Math.min(3,off*.03));stand.shock(.5+.5*flown);stand.jolt(2);linger(.28,.8);
+    creature.hurt=1-round.hp/100;
+    // Its splinters go home.
+    late.push({t:.4,f() {if (state!=='play') return;const a=creature.volumes().find(v=>v.part==='chest') ?? h,p={x:(a.ax+a.bx)/2,y:(a.ay+a.by)/2,z:(a.az+a.bz)/2},e=eye(),l=Math.hypot(p.x-e.x,p.z-e.z) || 1,ux=(p.x-e.x)/l,uz=(p.z-e.z)/l;p.x-=ux*a.r;p.z-=uz*a.r;creature.hit({part:'chest',...p,dx:ux,dy:0,dz:uz,strength:3});blows.burst({...p,dx:ux,dy:0,dz:uz},.4);}});
+    hooks.hit(out,{x,y,z});
+  }
+  /** It was not struck: it goes by so close that the helicopter is thrown aside, and gives way. */
+  function strikeHome() {
+    const e=eye(),R=Math.random;
+    hurled.burst(0,0,true);hurled.take();
+    for (let k=0;k<26;k++) effects.smoke({x:e.x+(R()-.5)*16,y:e.y+(R()-.5)*9,z:e.z+(R()-.5)*16,vx:(R()-.5)*10,vy:(R()-.5)*6,vz:(R()-.5)*10,size:2+R()*2,sizeEnd:6+R()*5,r:.36,g:.34,b:.31,r2:.5,g2:.49,b2:.47,alpha:.4,life:1+R()*1.2,drag:1.4,spin:R()-.5,wind:.6,fadeIn:.03});
+    sound.event('explosion',{x:e.x,y:e.y,z:e.z});sound.event('crash',{x:e.x,y:e.y,z:e.z,kind:'metal',speed:12});
+    stand.shock(1);stand.jolt(5,60);shoved=true;hooks.shaken?.();
+  }
+  const late=[];
+  let shoved=false;
 
   // --- what the round says --------------------------------------------------------
   function told(type,e) {
     switch (type) {
-      case 'act': giant.act(e);if (e.name==='breath') {sound.say('inhale',{at:creature.mouth,gain:.8,rate:3/Math.max(3,e.seconds)});sound.say('inhale',{at:creature.mouth,gain:1,rate:1,delay:Math.max(0,e.seconds-3)});}break;
-      case 'done': giant.leave();break;
-      case 'temper': giant.act({name:'roar',seconds:3.4});sound.say('roar',{at:creature.mouth,gain:1.15});stand.shock(.5);stand.widen(5);break;
-      case 'open': creature.setWeak(e.id,'open');sound.cue(true);break;
-      case 'shut': creature.setWeak(e.id,round.broken.has(e.id)?'broken':'armoured');break;
+      case 'act': giant.act(e);if (e.name==='hurl') hurled.reach(giant.claw);if (e.name==='charge') sound.say('roar',{at:creature.mouth,gain:1.1,rate:1.1});if (e.name==='breath') {sound.say('inhale',{at:creature.mouth,gain:.8,rate:3/Math.max(3,e.seconds)});sound.say('inhale',{at:creature.mouth,gain:1,rate:1,delay:Math.max(0,e.seconds-3)});}break;
+      case 'done': giant.leave();hurled.take();break;
+      case 'stage':
+        if (e.name==='hurl' && e.stage==='air') {const R=()=>(Math.random()-.5),q={x:R()*10,y:3+R()*4,z:R()*10};hurled.loose(()=>{const p=eye();return {x:p.x+q.x,y:p.y+q.y,z:p.z+q.z};},e.seconds);sound.say('roar',{at:giant.at,gain:.7,rate:1.25});sound.say('slow',{gain:.6});}
+        else if (e.name==='hurl' && e.stage==='home') {if (hurled.flying) strikeHome();}
+        else if (e.name==='charge' && e.stage==='home') {giant.tell('stomp',{side:'L'});sound.say('roar',{at:creature.mouth,gain:1.2});stand.shock(.9);shoved=true;hooks.shaken?.();}
+        break;
+      case 'temper': giant.act({name:'roar',seconds:3.4});sound.say('roar',{at:creature.mouth,gain:1.15});stand.shock(.5);stand.widen(5);shoved=true;hurled.take();break;
+      case 'open': if (e.id!=='rock') creature.setWeak(e.id,'open');sound.cue(true);break;
+      case 'shut': if (e.id!=='rock') creature.setWeak(e.id,round.broken.has(e.id)?'broken':'armoured');break;
       case 'break': creature.setWeak(e.id,'broken');sound.say('crack',{at:giant.at,gain:1});break;
-      case 'stagger': giant.stagger(e);break;
+      case 'stagger': giant.stagger(e);sound.say('roar',{at:giant.at,gain:.8,rate:.9,delay:2.7});break;
       case 'reel': startReel();break;
-      case 'lane': lane.show(e.index);break;
+      case 'lane': lane.show(e.index);giant.lean(lanes[e.index].yaw);break;
       case 'topple': topple(lanes[e.index],e.struck);break;
       case 'ruin': startRuin();break;
     }
@@ -138,11 +192,30 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     sound.say('pain',{at:giant.at,gain:1,rate:.7});
     lanes=lanesOf(giant.falls()).map(l=>({...l}));
     // It sways first toward the worst of them, so that waiting is a choice too.
-    round.sway(lanes.length,Math.min(1,lanes.length-1));
+    round.sway(lanes.length,Math.min(1,lanes.length-1));giant.lean(lanes[round.lane].yaw);hurled.take();
     // What is counted is what will go: the same measure as when it falls.
-    for (const l of lanes) {const b=beneath(l);l.under=b.length;l.cost=b.reduce((t,e)=>t+e.value*(e.mark<2?4:1),0);}
+    for (const l of lanes) {const b=beneath(l);l.under=b.length;l.struck=b;l.cost=b.reduce((t,e)=>t+e.value*(e.mark<2?4:1),0);}
     laying=lane.lay(giant.at,lanes);
-    stand.climb(26);
+    // It is close now, and from low down: it could reach the player.
+    const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
+    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.map(l=>[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95],
+      free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
+  }
+  /** Something stands between: a low place from which it shows now and for the next stretch of its road. */
+  function better() {
+    const points=[];
+    for (const [d,w] of [[0,1],[22,.8],[44,.6]]) {const p=giant.along(giant.s+d),y=ground(p.x,p.z)?.y ?? giant.at.y;points.push([p.x,y+50,p.z,w],[p.x,y+36,p.z,w],[p.x,y+17,p.z,w*.6]);}
+    const m=giant.along(giant.s+30);
+    return scout(m.x,m.z,Math.atan2(m.dx,m.dz),points,[90,106,124,74],[12,19,27,36,48],{turns:[.14,-.14,.36,-.36,.62,-.62,.95,-.95,1.3,-1.3],free:()=>true});
+  }
+  /** Can the way in that goes with an act be seen from where the player is, or will be in a moment? For a lunge: which knee. */
+  function fit(name) {
+    const e=stand.goal,clear=(x,y,z)=>{const dx=x-e.x,dy=y-e.y,dz=z-e.z,l=Math.hypot(dx,dy,dz);return !view.raycast(e.x,e.y,e.z,dx/l,dy/l,dz/l,l-9);};
+    const spot=(id,on=0)=>{const w=creature.weak().find(w=>w.id===id),a=giant.along(giant.s+on),b=giant.along(giant.s);return clear(w.x+a.x-b.x,w.y,w.z+a.z-b.z);};
+    if (name!=='lunge') return spot('chest') && (name!=='charge' || spot('chest',26));
+    const seen=id=>spot(id) && spot(id,14);
+    const l=seen('kneeL'),r=seen('kneeR');
+    return l && r?true:l?1:r?-1:false;
   }
   const beneath=l=>l?wrecking.about(giant.at.x+Math.sin(l.yaw)*33,giant.at.z+Math.cos(l.yaw)*33,40).filter(e=>underBody(e,l.yaw)):[];
   function underBody(e,yaw) {
@@ -156,7 +229,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return inside?0:best;
   }
   function topple(l) {
-    state='fall';ended=0;
+    state='fall';ended=0;closing=null;fell=1-Math.min(1,(l.under?l.tone ?? 1:0)/2);
     fallMark={town:destruct.mark(),cars:cars.crushed,lane:l,at:{...giant.at},stand:stand.at};
     lane.hide();
     if (!under.length) under=beneath(l);
@@ -165,7 +238,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     linger(.5,1.6);
     // Seen from where it was struck, unless something stands between.
     const p=camera.position;
-    if (shows(p.x,p.y,p.z,body(giant.at,l.yaw))<.68) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
+    if (shows(p.x,p.y,p.z,body(giant.at,l.yaw))<.62) search=scout(giant.at.x+Math.sin(l.yaw)*24,giant.at.z+Math.cos(l.yaw)*24,l.yaw,body(giant.at,l.yaw),...FILM);
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -214,7 +287,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     giant.face(Math.atan2(a.x-giant.at.x,a.z-giant.at.z));
     if (landmark) {const dx=landmark.x-giant.at.x,dz=landmark.z-giant.at.z,l=Math.hypot(dx,dz) || 1;wrecking.prepare(landmark,{dx:dx/l,dz:dz/l,y:landmark.base+Math.min(landmark.height*.6,32),r:9,h:14,speed:12,by:'end'});}
     const {x,y,z}=giant.at,yaw=Math.atan2(a.x-x,a.z-z),tall=landmark?landmark.height:8,by=landmark?landmark.base:ground(a.x,a.z)?.y ?? y;
-    search=scout((x+a.x)/2,(z+a.z)/2,yaw,[[x,y+50,z,1],[x,y+28,z,1],[x,y+10,z,.5],[a.x,by+tall,a.z,1],[a.x,by+tall*.5,a.z,.7]],[126,150,104,180],[12,22,36,54,78,105]);
+    search=scout((x+a.x)/2,(z+a.z)/2,yaw,[[x,y+50,z,1],[x,y+28,z,1],[x,y+10,z,.5],[a.x,by+tall,a.z,1],[a.x,by+tall*.5,a.z,.7]],[112,134,96,160],[10,18,28,42,60,84]);
   }
   function ruin(dt) {
     const was=ended;
@@ -255,22 +328,22 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     return seen/all;
   }
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw. A few trials at a time. */
-  function* scout(cx,cz,yaw,points,backs,highs) {
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null}={}) {
     let best=null,n=0;
-    for (const back of backs) for (const turn of [1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2]) for (const high of highs) {
+    for (const back of backs) for (const turn of turns) for (const high of highs) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
-      if (!g) continue;
+      if (!g || free && !free(x,z)) continue;
       const y=g.y+high;
       if ((arena.topAt(x,z)?.y ?? g.y)>y-3 || arena.env.leaves(x,y,z)) continue;
-      const score=shows(x,y,z,points)-high*.0026-Math.abs(back-backs[0])*.0013;
+      const score=shows(x,y,z,points)-high*.0026-Math.max(0,high-30)*.011-Math.abs(turn)*(free?.1:0)-Math.abs(back-backs[0])*.0013;
       if (!best || score>best.score) best={x,y,z,score};
       if (++n%8===0) yield;
     }
-    return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+95,z:cz-Math.sin(yaw)*backs[0],score:0};
+    return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+48,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
   /** Where it stands, goes over and comes to lie. */
   const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.8],[x+s*30,y+9,z+c*30,1.1],[x+s*52,y+8,z+c*52,1.1]];};
-  const FILM=[[92,112,74],[9,16,27,42,64,88]];
+  const FILM=[[88,106,74],[7,12,19,28,42,60]];
   /** The search goes on while the scene does, and the picture cuts to what it finds. */
   let search=null;
   function filming() {
@@ -281,7 +354,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
 
   // --- the beginning ----------------------------------------------------------------
-  let opening=0,shot='';
+  let opening=0,shot='',burns=false;
   function reveal(dt) {
     const was=opening;
     opening+=dt;
@@ -290,7 +363,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     if (once(1.2)) {birds.rise(g.x,y+16,g.z,34,giant.along(0).yaw,38);stand.jolt(.8);}
     if (once(2.5)) {birds.rise(giant.along(-10).x,y+12,giant.along(-10).z,18,giant.along(0).yaw+.6,24);stand.jolt(1);}
     const cutIn=3.6,cutOut=cutIn+7.4;
-    if (opening>1.4) giant.come(dt*wrecking.advance(giant.s,8,giant.at),opening<cutIn?5:8.4);
+    if (opening>1.4 && !burns) giant.come(dt*wrecking.advance(giant.s,8,giant.at),opening<cutIn?5:8.4);
     if (low && opening>=cutIn && opening<cutOut) {
       if (shot!=='street') {shot='street';hooks.cut();}
       stand.streetShot(dt,giant.at,(opening-cutIn)/3.4);
@@ -300,14 +373,16 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       if (!low && once(cutIn+4.1)) {giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.25});}
       stand.frame(dt,giant.at,{seek:false});
     }
-    return opening>cutOut+1.1;
+    // Where nothing stands within its arms, its breath takes the largest thing about before the player has thrown: the town breaks from the start.
+    if (once(cutOut+.35) && !wrecking.felled && giant.opener[0]!=='swipe') {const big=wrecking.grand(giant.at,eye(),{wide:1.25});if (big) {burns=true;giant.act({name:'breath',seconds:1.75,big});sound.say('inhale',{at:creature.mouth,gain:1});}}
+    return opening>cutOut+(burns?6.1:1.1);
   }
 
   // --- each frame ----------------------------------------------------------------------
   function world1(dt) {
     for (let i=fuel.length-1;i>=0;i--) if ((fuel[i].t-=dt)<=0) {const e=fuel.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,e,'fuel');}
     destruct.update(dt);wrecking.update(dt);wrecks.update(dt);cars.update(dt);birds.update(dt);lane.update(dt);
-    boil(dt);effects.update(dt,camera);
+    boil(dt);litter.update(dt);blows.update(dt,eye());effects.update(dt,camera);
     if (++beat%3===0) world.castersNear(giant.at.x,giant.at.y+28,giant.at.z,58); // its shadow walks with it, every third frame
   }
   /** Returns the seconds the picture moved on by. */
@@ -317,9 +392,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     clock+=dt;
     if (laying?.next().done) {laying=null;lane.show(round.lane);hooks.round('lane',{index:round.lane});}
     if (state==='reveal') {
-      if (reveal(dt)) {state='play';giant.face(null);round.start();hooks.begin();}
+      if (reveal(dt)) {state='play';giant.leave();round.start();hooks.begin();}
     } else if (state==='play') {
       round.update(dt,round.act?1:wrecking.advance(giant.s,Math.max(4,round.speed),giant.at));
+      for (let i=late.length-1;i>=0;i--) if ((late[i].t-=dt)<=0) late.splice(i,1)[0].f();
+      if (closing) {const r=closing.next();if (r.done) {closing=null;if (round.state==='reel') stand.go(r.value,3.4);else if (r.value.score>.5) stand.shift(r.value);}}
+      else if (stand.hidden>1 && round.state==='walk') closing=better();
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
       ended+=dt;filming();
@@ -328,15 +406,25 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       if (ended>.8) crush();
       if (giant.landing && (shownDown+=dt)>3.6) round.over('won');
     } else if (state==='ruin') ruin(dt);
-    giant.update(dt);
-    shells.update(dt,state==='play'?creature.volumes():[]);
-    if (state==='play') stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.42,fill:.42}:{}); // while it sways, the ground before it counts as much
-    else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.32*k,fill:.46+.4*k,seek:false});}
+    giant.update(dt);hurled.update(dt);lighten(dt);
+    shells.update(dt,state==='play'?all():[]);
+    if (state==='play') {stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:.5,fill:.64}:{urge:shoved,fill:FILLS[round.temper]});shoved=false;}
+    else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));stand.frame(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.3*k,fill:.62+.2*k,seek:false});}
     else if (state==='ruin') stand.frame(dt,{x:(giant.at.x+pin.x)/2,y:giant.at.y,z:(giant.at.z+pin.z)/2},{height:.42,fill:.44,seek:false});
-    const open=state==='play' && round.act?.stage==='open'?creature.weak().find(w=>w.state==='open'):null;
+    const open=state==='play' && round.act?.stage!=='fire' && round.act?(hurled.spot?{nx:0,ny:0,nz:0,...hurled.spot,r:3}:creature.weak().find(w=>w.state==='open')):null;
     beacon.update(real,open,open?1-round.act.t/round.act.seconds:0,eye());
     world1(dt);
     return dt;
+  }
+  /** In a street the sun does not reach its face is still read: a light of its own, as much as the shade asks for. */
+  function lighten(dt) {
+    if ((shadeAt-=dt)<0) {
+      shadeAt=.3;
+      const h=creature.mouth,d=stage.sky.light.direction,e=eye(),to=Math.hypot(e.x-h.x,e.z-h.z) || 1,back=(d.x*(e.x-h.x)+d.z*(e.z-h.z))/to; // behind it the sun lights only its back
+      const dark=view.raycast(h.x+d.x*9,h.y+d.y*9+3,h.z+d.z*9,d.x,d.y,d.z,420)?1:clamp(.35-back*.8,.15,.9);
+      shade=dark;
+    }
+    creature.fill+=(shade-creature.fill)*Math.min(1,dt*1.6);
   }
   let shownDown=0;
   /** What lies under the fall is worked out while it goes over, the nearest first. */
@@ -364,7 +452,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   let film=null;
   const A=new THREE.Vector3(),B=new THREE.Vector3(),P=new THREE.Vector3();
   function startReplay() {
-    destruct.back(fallMark.town);cars.back(fallMark.cars);effects.clear();fuel.length=0;wrecking.restore();
+    destruct.back(fallMark.town);cars.back(fallMark.cars);effects.clear();fuel.length=0;wrecking.restore();litter.keep(wrecking.gone);
     const {at,lane:l}=fallMark;
     creature.reset();creature.hurt=1;
     for (const id of round.broken) creature.setWeak(id,'broken');
@@ -382,7 +470,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     film.t+=dt;
     if (!film.started && film.t>-.5) {film.started=true;giant.topple(film.lane.yaw);sound.say('roar',{at:giant.at,gain:1,rate:.6});}
     const {at,lane:l}=fallMark,k=smooth(clamp(film.t/3.4,0,1)),s=Math.sin(l.yaw),c=Math.cos(l.yaw);
-    giant.update(dt);
+    giant.update(dt);lighten(dt);
     if (film.t>.3) crush();
     B.set(at.x+s*30*k,at.y+30-21*k,at.z+c*30*k);
     P.copy(A).lerp(B,.06*smooth(clamp((film.t+1)/7,0,1)));
@@ -395,11 +483,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
 
   function clean() {
-    shells.clear();beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=0;slow=1;slowLeft=0;under=[];laying=cloud=search=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
+    shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
+    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;shoved=burns=false;fell=0;under=[];laying=cloud=search=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
-    destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,
+    destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
     get round() {return round;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
@@ -417,15 +505,18 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       const p=way.at(0);
       creature.place(p.x,p.z,p.yaw);creature.programs();shells.show(true);beacon.rehearse(true);lane.rehearse(true);prints.add(p.x,p.z,0);birds.rise(p.x,view.groundAt(p.x,p.z)?.y+30,p.z,3);birds.update(2);
       effects.explosion(p.x,(view.groundAt(p.x,p.z)?.y ?? 0)+2,p.z,4,{kind:'fuel'});
+      const gy=view.groundAt(p.x,p.z)?.y ?? 0,ring=[[-4,-4],[4,-4],[4,4],[-4,4]].map(([a,b])=>[p.x+a,p.z+b]),{mesh:mound}=buildMound({ring,base:gy,depth:()=>1,ground:()=>gy,top:1,material:'concrete',seed:1,id:'rehearsal'},surface);
+      mound.frustumCulled=false;scene.add(mound);hurled.rehearse(true,{x:p.x,y:gy+6,z:p.z});litter.rehearse(true,{x:p.x,y:gy+3,z:p.z});
       // The rocks that come off it are drawn only once some do, and their shadow is made by a program of its own.
       const rocks=scene.getObjectByName('creature.rocks'),was=rocks && {visible:rocks.visible,count:rocks.count};
       if (rocks) {rocks.setMatrixAt(0,new THREE.Matrix4().setPosition(p.x,creature.at.y,p.z));Object.assign(rocks,{visible:true,count:1});}
-      return ()=>{if (rocks) Object.assign(rocks,was);end();shells.show(false);beacon.clear();lane.rehearse(false);prints.clear();birds.clear();effects.clear();};
+      return ()=>{if (rocks) Object.assign(rocks,was);mound.removeFromParent();mound.geometry.dispose();hurled.rehearse(false);litter.rehearse(false);end();shells.show(false);beacon.clear();lane.rehearse(false);prints.clear();birds.clear();effects.clear();};
     },
     begin() {
       clean();
-      round=createRound({length:way.length,emit:told});
-      giant.begin(way,round);
+      const first=[];
+      round=createRound({length:way.length,first,fit,emit:told});
+      giant.begin(way,round);first.push(...giant.opener);
       for (const id of ['chest','throat','kneeL','kneeR','back']) creature.setWeak(id,'armoured');
       creature.hurt=0;
       stand.reset();
@@ -439,12 +530,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     /** The first view, for the arrival to come down to. */
     get first() {const s=stand.stands[0],a=giant.along(0);return {x:s.x,y:s.y,z:s.z,yaw:Math.atan2(a.x-s.x,a.z-s.z)};},
     /** The town whole again, where it stands. */
-    restore() {destruct.back(town);cars.restore();wrecking.restore();},
+    restore() {destruct.back(town);cars.restore();wrecking.restore();litter.keep(wrecking.gone);},
     launch,update,startReplay,readyReplay,replay,
     over() {state='over';},
     get result() {
       const all=wrecking.town,lost=all.filter(e=>wrecking.gone(e));
-      return {saved:savedOf(all.map(e=>({value:e.value,lost:wrecking.gone(e)}))),lost:lost.length,buildings:all.length,hardest,stray,hits:round.hits,throws:round.throws,opens:round.opens,seconds:round.clock};
+      return {saved:savedOf(all.map(e=>({value:e.value,lost:wrecking.gone(e)}))),lost:lost.length,buildings:all.length,hardest,stray,hits:round.hits,throws:round.throws,opens:round.opens,chances:round.chances,fell,seconds:round.clock};
     },
     dispose() {destruct.dispose();creature.dispose();},
   };

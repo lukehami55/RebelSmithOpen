@@ -44,7 +44,7 @@ const spanOf=(list,more)=>{
   return [(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more];
 };
 
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false,undo=false}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false,undo=false,heaps=null}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -734,7 +734,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
 
   const bridges=createBridges({world,source,shells,wreck,ledger,materialFor,ruin,groundCache:base=>build.groundCache(base),groupOf,dirty,effects,events,drop,tileOf});
-  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
+  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,heaps,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
     after,
     release(x,y,z,reach) {
       const list=pieces.gather(x,z,reach+.4,y-reach,y+reach).filter(n=>!n.held || Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach).filter(n=>Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach*1.05 && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? -1e9)+.4);

@@ -10,7 +10,7 @@ import {createGrain} from './grain.js';
 import {createRocks} from './rocks.js';
 
 export const REACH=27,STRIDE=13;
-const TALL=58;
+const TALL=58,LIT=.62; // how hot a wound stays
 // What a shot can meet: name, bone and place at either end, radius.
 const BODY=[
   ['head','head',0,49.3,14.3,'head',0,47.7,22.9,3.95],['neck','neck1',0,44.2,3.8,'head',0,48.1,12.7,5.9],['chest','chest',0,42.8,.6,'chest',0,36.6,1.8,9.9],
@@ -62,7 +62,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   scene.add(object,rocks.mesh);
 
   const api={
-    object,height,reach:REACH*K,stride:STRIDE*K,at:{x:0,y:0,z:0,yaw:0},hurt:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
+    object,height,reach:REACH*K,stride:STRIDE*K,at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
     onStep:null,onStrike:null,onLand:null,
     place(x,z,yaw) {
       rocks.clear();
@@ -127,8 +127,15 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       const k=scar++%SCARS;
       look.uScar.value[k].set(p.x,p.y,p.z,1.6+2.2*Math.sqrt(clamp(strength,.1,3)));
       look.uScarLook.value[k].set(.9,1.5);
+      wounds[k]={bone,x:p.x,y:p.y,z:p.z,size:strength};
       const n=Math.round(clamp(3+strength*7,3,16));
       for (let i=0;i<n;i++) chip({x,y,z},.25+Math.random()*.55*Math.sqrt(strength),-dx/l*7*Math.random()+(Math.random()-.5)*12,4+Math.random()*9,-dz/l*7*Math.random()+(Math.random()-.5)*12);
+    },
+    /** Where it was struck last, the newest first, as it stands now: {x,y,z,size}. */
+    wounds(most=4) {
+      const out=[];
+      for (let i=1;i<=Math.min(most,SCARS);i++) {const w=wounds[(scar-i+SCARS*2)%SCARS];if (w) {const q=rig.carry(new THREE.Vector3(),w.bone,w.x,w.y,w.z).add(motion.origin).multiplyScalar(K);out.push({x:q.x,y:q.y,z:q.z,size:w.size});}}
+      return out;
     },
     /** Links every program (and, given the stage's view, uses each once) while nobody is looking. */
     programs(view=null) {
@@ -136,7 +143,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       return view?.warm?view.warm():Promise.resolve();
     },
     reset() {
-      motion.stop();rocks.clear();scar=0;api.hurt=0;
+      motion.stop();rocks.clear();scar=0;api.hurt=0;api.fill=0;wounds.length=0;
       for (const v of look.uScarLook.value) v.set(0,0);
       places.forEach((v,i)=>{v.state='armoured';open[i]=0;gone[i]=0;});
       motion.place(last.x,last.z,api.at.yaw,ground);
@@ -149,6 +156,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       body.geometry.dispose();lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
     },
   };
+  const wounds=[];
   let floor=()=>0,scar=0,time=0,ember=.3,far=0;
   const last={x:0,z:0},ground=(x,z)=>{const y=floor(x*K,z*K);return (Number.isFinite(y)?y:api.at.y)/K;};
   const motion=createMotion(rig,{
@@ -195,7 +203,8 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       }
     });
     ember+=(.26+api.hurt*.46-ember)*(1-Math.exp(-dt*1.5));
-    for (const v of look.uScarLook.value) if (v.y>0) v.y=Math.max(0,v.y-dt*.22);
+    for (const v of look.uScarLook.value) if (v.y>LIT) v.y=Math.max(LIT,v.y-dt*.22); // it goes on glowing
+    look.uFill.value=api.fill;
     const stream=motion.stream;
     tickMaterial(look,time,ember,stream<0?-stream*.8:stream*1.2);
     tickMaterial(loose.userData.uniforms,time,.5,0);

@@ -1,7 +1,7 @@
 // What it can do, as a few held poses in time. Written for its left side; `mirrored` makes the right. Angles in degrees [nod, turn, lean]:
 // a positive nod bows forward, a positive turn swings to its left, a positive lean raises the left. Arms hang: negative nod lifts one
 // ahead, positive lean lifts the left one outward. `move` shifts the hips in metres [left, up, ahead]; `tail` is spread over the whole
-// tail; `curl` closes a hand; `guard` 0..1 crosses the arms; `lungs` fills the chest in per cent. The springs of motion.js do the rest: lag, overshoot and settling.
+// tail; `curl` closes a hand; `guard` 0..1 crosses the arms; `plant` 0..1 puts the hand of the act's side on the ground; `lungs` fills the chest in per cent. The springs of motion.js do the rest: lag, overshoot and settling.
 export const STAND={
   spine1:[3,0,0],spine2:[6,0,0],chest:[7,0,0],neck1:[-2,0,0],neck2:[-6,0,0],head:[-4,0,0],jaw:[-13,0,0],
   armL:[-22,0,2],armR:[-22,0,-2],foreL:[-30,0,0],foreR:[-30,0,0],handL:[10,0,0],handR:[10,0,0],curlL:[16,0,0],curlR:[16,0,0],
@@ -66,6 +66,24 @@ export const ACTS={
     [.95,{move:[3.4,-3.0,.6],hips:[3,3,-3],spine1:[5,3,-5],spine2:[7,3,-6],chest:[9,3,-6],neck1:[2,2,-3],neck2:[3,2,-3],head:[8,4,-5],clavL:[0,0,8],armL:[-30,0,36],armR:[-20,0,-22],foreL:[-26,0,0],foreR:[-38,0,0],jaw:[6,0,0],tail:[0,-18,0]}],
     [1.7,{move:[1.0,-1.6,.6],hips:[1,0,0],spine1:[3,0,1],spine2:[4,0,2],chest:[5,0,2],neck1:[-2,0,0],head:[-2,6,0],armL:[-14,0,16],armR:[-12,0,-12],tail:[0,8,0]}],
     [2.7,{}],
+  ]},
+  // struck, and it shows: the head snaps back, the chest with it, the arms fly out; it walks on out of it
+  recoil:{length:1.7,free:1.0,keys:[
+    [0,{}],
+    [.2,{move:[.9,-.8,-2.6],spine1:[-5,3,-2],spine2:[-8,5,-4],chest:[-13,9,-6],neck1:[-12,5,3],neck2:[-12,7,4],head:[-30,-14,12],jaw:[34,0,0],clavL:[0,0,12],clavR:[0,0,-12],armL:[16,12,40],armR:[16,-12,-40],foreL:[-34,0,0],foreR:[-34,0,0],curlL:[-12,0,0],curlR:[-12,0,0],tail:[-10,14,0]},'out'],
+    [.46,{move:[.9,-1,-2.6],spine1:[-5,3,-2],spine2:[-8,5,-4],chest:[-12,9,-6],neck1:[-12,5,3],neck2:[-12,7,4],head:[-30,-14,12],jaw:[36,0,0],clavL:[0,0,12],clavR:[0,0,-12],armL:[14,12,44],armR:[14,-12,-44],foreL:[-30,0,0],foreR:[-30,0,0],curlL:[-12,0,0],curlR:[-12,0,0],tail:[-10,10,0]}],
+    [.95,{move:[0,-2.2,.8],spine1:[4,0,0],spine2:[6,0,0],chest:[8,0,0],neck1:[4,0,0],neck2:[2,0,0],head:[6,4,0],jaw:[14,0,0],armL:[-10,0,14],armR:[-10,0,-14],foreL:[-22,0,0],foreR:[-22,0,0],tail:[4,-6,0]}],
+    [1.7,{}],
+  ]},
+  // struck where it is open: thrown back, then down on its left knee and its left hand, and slowly up again (motion.js sets the knee and the palm)
+  buckle:{length:4.6,free:3.7,kneels:[.55,3.0],keys:[
+    [0,{}],
+    [.26,{move:[1.2,-1.4,-3],spine1:[-5,4,-4],spine2:[-8,6,-6],chest:[-14,10,-8],neck1:[-12,-4,6],neck2:[-12,-6,7],head:[-32,-14,14],jaw:[38,0,0],clavL:[0,0,14],clavR:[0,0,-12],armL:[8,12,56],armR:[10,-12,-48],foreL:[-28,0,0],foreR:[-34,0,0],curlL:[-12,0,0],curlR:[-12,0,0],tail:[-8,22,0]},'out'],
+    [.5,{move:[1.2,-2,-2.6],spine1:[-4,4,-4],spine2:[-6,6,-6],chest:[-11,10,-8],neck1:[-10,-4,6],neck2:[-10,-6,7],head:[-28,-14,14],jaw:[38,0,0],clavL:[0,0,14],clavR:[0,0,-12],armL:[0,12,50],armR:[6,-12,-46],foreL:[-28,0,0],foreR:[-34,0,0],curlL:[-12,0,0],curlR:[-12,0,0],tail:[-8,16,0]}],
+    [1.15,{move:[0,-9.4,1.6],spine1:[10,0,2],spine2:[12,0,3],chest:[14,-4,4],neck1:[6,0,0],neck2:[6,0,0],head:[12,6,-4],jaw:[12,0,0],clavL:[0,-8,-6],armL:[-40,0,10],armR:[-34,0,-26],foreL:[-10,0,0],foreR:[-52,0,0],curlL:[-6,0,0],curlR:[20,0,0],plant:[1,0,0],tail:[10,-14,0]},'in'],
+    [2.0,{move:[0,-9.0,1.4],spine1:[9,0,2],spine2:[11,0,3],chest:[12,-4,4],neck1:[2,0,0],neck2:[0,0,0],head:[2,4,-3],jaw:[18,0,0],clavL:[0,-8,-6],armL:[-40,0,10],armR:[-34,0,-26],foreL:[-10,0,0],foreR:[-52,0,0],curlL:[-6,0,0],curlR:[24,0,0],plant:[1,0,0],tail:[8,8,0]}],
+    [3.0,{move:[0,-8.2,1.2],spine1:[7,0,1],spine2:[9,0,2],chest:[9,-2,3],neck1:[-8,0,0],neck2:[-10,0,0],head:[-12,0,0],jaw:[30,0,0],clavL:[0,-6,-4],armL:[-40,0,10],armR:[-30,0,-28],foreL:[-10,0,0],foreR:[-48,0,0],curlL:[-6,0,0],curlR:[30,0,0],plant:[1,0,0],tail:[4,10,0]}],
+    [4.6,{}],
   ]},
 };
 

@@ -4,6 +4,30 @@
 .city-foe>div:first-child{display:flex;justify-content:space-between;align-items:baseline}
 .city-foe span{font:italic 800 1.42em/1 var(--display);text-transform:uppercase}
 .city-foe b{color:#ffb28a;font-size:.95em}
+.city-pips{display:flex;gap:.34em}
+.city-pips i{width:.78em;height:.78em;transform:rotate(45deg) translate(-.1em,-.1em);background:#ff6a30;transition:background .4s}
+.city-pips i.out{background:rgb(255 255 255 / .2)}
+.city-bar{position:relative;height:1.05em;margin-top:.5em}
+.city-bar div{position:absolute;inset:0;background:rgb(255 255 255 / .18);overflow:hidden;transform:skewX(-24deg)}
+.city-bar i{position:absolute;inset:0;transform-origin:left}
+.city-bar .now{background:linear-gradient(90deg,#ff3d1f,#ff8a3c)}
+.city-bar .lost{background:#fff3df;transition:transform .55s cubic-bezier(.5,0,.3,1) .32s}
+[data-part="2"] .now{background:linear-gradient(90deg,#ff2412,#ff6a22)}
+[data-part="3"] .now{background:linear-gradient(90deg,#d9001b,#ff2f22)}
+.city-sign{position:absolute;left:0;top:0;width:15vmin;height:17.7vmin;margin:-17.7vmin 0 0 -7.5vmin;display:none;overflow:visible;filter:drop-shadow(0 .4vmin .8vmin rgb(0 0 0 / .55))}
+.city-sign .plate{fill:var(--neon);stroke:#071000;stroke-width:3}
+.city-sign .good{fill:none;stroke:#071000;stroke-width:13}
+.city-sign .bad{display:none}
+.city-sign.no .plate{fill:#ff2c17;stroke:#1c0300}
+.city-sign.no .good{display:none}
+.city-sign.no .bad{display:block}
+.city-sign .house{fill:#1c0300}
+.city-sign .cross{fill:none;stroke:#fff;stroke-width:9}
+.city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .76);backdrop-filter:blur(6px)}
+.city-foe{left:50%;transform:translateX(-50%);width:clamp(240px,38vw,900px);padding:.62em 1.5em .8em;clip-path:polygon(.9em 0,100% 0,calc(100% - .9em) 100%,0 100%)}
+.city-foe>div:first-child{display:flex;justify-content:space-between;align-items:baseline}
+.city-foe span{font:italic 800 1.42em/1 var(--display);text-transform:uppercase}
+.city-foe b{color:#ffb28a;font-size:.95em}
 .city-bar{position:relative;display:flex;gap:.28em;height:.62em;margin-top:.5em}
 .city-bar div{flex:1;background:rgb(255 255 255 / .18);overflow:hidden;transform:skewX(-24deg)}
 .city-bar i{display:block;height:100%;transform-origin:left;background:linear-gradient(90deg,#ff3d1f,#ff8a3c);transition:transform .3s cubic-bezier(.2,.7,.2,1)}

@@ -43,7 +43,7 @@ async function build() {
   arena=createArena(made.world);
   source=createMapSource(made.world);
   fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),
-    hooks:{round:told,hit:struck,missed,cut:hud.cut,begin() {hud.begin();become('playing');since=0;}}});
+    hooks:{round:told,hit:struck,missed,cut:hud.cut,shaken() {hud.say('Hold on!',1.6,'hot');},begin() {hud.begin();become('playing');since=0;}}});
   hourFor=light.hourFor;
   stage=made;
 }
@@ -56,18 +56,18 @@ function syncTracker() {
 function become(next) {state=next;syncTracker();}
 
 // --- what it says -------------------------------------------------------------------
-const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!']};
+const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!'],throat:['It charges! Hit the throat!','Stopped it!'],rock:['Shoot it down!','Blown apart!']};
 const opened={id:null,seconds:1};
 function told(type,e) {
   if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;hud.say(WAYS[e.id][0],e.seconds,'hot');}
-  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.say('');}}
-  else if (type==='temper') hud.say(e.n===1?'Now it is angry':'Last stand!',3.2);
+  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.hush(WAYS[e.id][0]);}}
+  else if (type==='temper') hud.say(e.n===1?'Now it throws back!':'Last stand!',3.2);
   else if (type==='reel') hud.say('Choose where it falls',6,'good high');
   else if (type==='lane') {const n=fight.lane.under;if (n!==undefined) hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot high':'good high');}
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }
-function struck(out) {if (out.kind==='open') hud.say(WAYS[out.weak][1],1.8,'good');}
+function struck(out) {hud.struck(out.great);if (out.kind==='open') hud.say(WAYS[out.weak][1],1.8,'good');}
 function missed() {if (!opened.id && fight.round.state==='walk') hud.say('Wide!',1.3);}
 
 // --- a round ---------------------------------------------------------------------------
@@ -202,11 +202,16 @@ function restarting(dt) {
 }
 function marks(now) {
   hud.show(numbers(),now);
-  const {id}=opened,w=id && fight.round.spots[id]>0?fight.creature.weak().find(q=>q.id===id):null;
-  if (!w) {hud.ring(null);return;}
+  const {id}=opened,w=id && fight.round.spots[id]>0?id==='rock'?fight.hurled.spot:fight.creature.weak().find(q=>q.id===id):null,fall=fight.round.state==='reel'?fight.lane.strike:null;
+  const at=w?onScreen(w):null,to=fall?onScreen(fall):null;
+  hud.ring(at && {id,...at},w?fight.round.spots[id]/opened.seconds:1);
+  // Off the picture's edge it is held to it, so that there is always one.
+  hud.sign(to && {x:Math.max(innerWidth*.09,Math.min(innerWidth*.91,to.x)),y:Math.max(innerHeight*.36,Math.min(innerHeight*.94,to.y))},fight.lane.tone>0);
+}
+function onScreen(w) {
   const e=stage.camera.matrixWorldInverse.elements,p=stage.camera.projectionMatrix.elements;
   const x=e[0]*w.x+e[4]*w.y+e[8]*w.z+e[12],y=e[1]*w.x+e[5]*w.y+e[9]*w.z+e[13],z=e[2]*w.x+e[6]*w.y+e[10]*w.z+e[14];
-  hud.ring(z>-1?null:{id,x:(1+x*p[0]/-z)/2*innerWidth,y:(1-y*p[5]/-z)/2*innerHeight},fight.round.spots[id]/opened.seconds);
+  return z>-1?null:{x:(1+x*p[0]/-z)/2*innerWidth,y:(1-y*p[5]/-z)/2*innerHeight};
 }
 function mix() {
   const r=fight.round,playing=state==='playing',near=1-Math.max(0,way.length-r.s)/way.length;

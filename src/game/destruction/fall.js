@@ -84,7 +84,7 @@ export function createFall(ctx) {
   const tones=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
   /** The heap rises out of the dust as the pieces land. */
   function mound(b,ring,depth,top,when,id) {
-    const tile=b.tile,ground=groundCache(b.base),m=buildMound({ring,base:b.base-.3,depth,ground,top,material:b.material,seed:hashPoint(ring[0][0],ring[0][1],2),id},ruin);
+    const tile=b.tile,ground=groundCache(b.base),m=buildMound({ring,base:b.base-.3,depth,ground,top,material:b.material,seed:hashPoint(ring[0][0],ring[0][1],2),id},ctx.heaps ?? ruin);
     groupOf(tile.key).add(m.mesh);
     b.mounds.push(m.mesh);
     const box=ring.reduce((o,[x,z])=>[Math.min(o[0],x),Math.min(o[1],z),Math.max(o[2],x),Math.max(o[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);

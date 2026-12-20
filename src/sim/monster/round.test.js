@@ -30,7 +30,7 @@ test('a round lasts three to five minutes at one throw in eight seconds and can 
   for (const seed of [3,17,99]) {
     const {round}=play({every:8,speed:10,body:.75,spot:.4,seed});
     assert.equal(round.state,'topple');
-    assert.ok(round.clock>120 && round.clock<330,String(round.clock));
+    assert.ok(round.clock>195 && round.clock<330,String(round.clock));
   }
 });
 test('a child who throws gently still has a fight on their hands, not a lost cause',()=>{
@@ -40,7 +40,7 @@ test('a child who throws gently still has a fight on their hands, not a lost cau
 test('a pile of balls is no shortcut, and still no chore',()=>{
   const {round}=play({every:1,speed:25,body:.9,spot:.7});
   assert.equal(round.state,'topple');
-  assert.ok(round.clock>75 && round.clock<260,String(round.clock));
+  assert.ok(round.clock>150 && round.clock<330,String(round.clock));
 });
 test('one who hardly hits it loses the landmark in under seven minutes',()=>{
   const {round}=play({every:8,speed:10,body:.12,spot:.04});
@@ -89,7 +89,12 @@ test('shares and windows',()=>{
 });
 test('what is left, and its letter',()=>{
   assert.equal(savedOf([{value:3,lost:true},{value:9,lost:false}]),.75);assert.equal(savedOf([]),1);
-  assert.equal(gradeOf({won:true,saved:.97,seconds:200}),'S');assert.equal(gradeOf({won:true,saved:.3,seconds:200}),'D');assert.equal(gradeOf({won:false,saved:.95,seconds:200}),'D');
+  const all={won:true,throws:25,chances:12};
+  assert.equal(gradeOf({...all,hits:25,opens:10,fell:1,saved:.95}),'S');
+  // Who hits with everything has a B at least, whatever stood in its way; who hardly hits has no more than a D.
+  assert.equal(gradeOf({...all,hits:25,opens:0,fell:0,saved:0}),'B');assert.ok('SAB'.includes(gradeOf({...all,hits:24,opens:9,fell:0,saved:.45})));
+  assert.equal(gradeOf({...all,hits:13,opens:3,fell:.5,saved:.5}),'C');assert.equal(gradeOf({...all,hits:5,opens:1,fell:0,saved:.5}),'D');
+  assert.equal(gradeOf({...all,won:false,hits:20}),'D');assert.equal(gradeOf({...all,won:false,hits:5}),'E');
 });
 test('the ways it may fall are the kindest, the cruellest and one between',()=>{
   const costs=Array.from({length:24},(_,k)=>({yaw:k/24*Math.PI*2,cost:k})),lanes=lanesOf(costs);
@@ -128,4 +133,35 @@ test('help is small: beside an open spot it counts, well off it does not, and a 
   assert.equal(targetOf(ray(20),body,[spot],none).part,null);
   const held=targetOf(ray(1),body,[spot],()=>40);
   assert.equal(held.part,null);assert.equal(held.z,40);
+});
+
+// --- its three parts ---
+test('each part is a fight of its own: it shows its ways in, then it throws, then it charges',()=>{
+  const {log}=play({every:7,speed:12,body:.9,spot:.6}),at=n=>log.find(e=>e.type==='temper' && e.n===n)?.at,names=(from,to)=>log.filter(e=>e.type==='act' && e.at>from && e.at<to).map(e=>e.name);
+  assert.ok(at(1)>40 && at(2)>at(1)+45,`${at(1)} ${at(2)}`);
+  assert.ok(!names(0,at(1)).some(n=>/hurl|charge/.test(n)));
+  assert.equal(names(at(1),at(2))[0],'hurl');assert.ok(!names(at(1),at(2)).includes('charge'));
+  assert.equal(names(at(2),1e9)[0],'charge');assert.ok(!names(at(2),1e9).includes('hurl'));
+});
+test('the first way in is the one the place has something for',()=>{
+  const log=[],round=createRound({length:700,first:['swipe','breath','lunge'],emit:(type,e)=>log.push([type,e])});
+  round.start();
+  while (!round.act) round.update(.05);
+  assert.equal(round.act.name,'swipe');
+});
+test('a piece thrown leaves its claw, and strikes home only when nobody stops it',()=>{
+  for (const stop of [false,true]) {
+    const log=[],round=createRound({length:700,emit:(type,e)=>log.push({type,...e})});
+    round.start();round.hp=70;while (round.temper<1) {round.update(.05);round.hit({part:'chest'});}
+    while (round.act?.name!=='hurl') round.update(.05);
+    while (round.act?.stage!=='air') round.update(.05);
+    const before=round.hp;
+    if (stop) {assert.ok(round.hit({part:'rock',weak:'rock'}).great);assert.ok(round.hp<before-3);assert.ok(!round.broken.has('rock'));}
+    for (let t=0;t<9;t+=.05) round.update(.05);
+    assert.equal(log.some(e=>e.type==='stage' && e.stage==='home'),!stop);
+  }
+});
+test('on a short road it takes its time',()=>{
+  const speed=length=>{const r=createRound({length});r.start();r.update(.1);return r.speed;};
+  assert.ok(speed(450)<speed(800)*.7);
 });

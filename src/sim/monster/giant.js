@@ -8,7 +8,7 @@ export const GATE=62; // metres it comes before its road begins: out from behind
 
 export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
-  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null;
+  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null,hurls=1;
   const height=(x,z)=>{
     // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
     const g=ground(x,z)?.y ?? at.y,w=view.waterAt(x,z);
@@ -41,12 +41,12 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
   function tell(name,opts={}) {told=creature.act(name,opts)?null:{name,opts,left:2};}
   const arm=side=>side<0?'R':'L'; // its own: positive is its left, as yaw turns
   /** What an act of the round's looks like. */
-  function act({name,seconds,side=1}) {
+  function act({name,seconds,side=1,big:big_=null}) {
     if (name==='breath') {
       // It draws breath at the player's face, and spends it on the street between.
-      const b=bearing(eye()),spread=.32+Math.random()*.25,a=b+(Math.random()<.5?-1:1)*spread,r=98+Math.random()*34;
-      const spot=wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,24)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
-      plan={name,target:{x,y:(ground(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0};
+      const big=big_ ?? (Math.random()<.6?wrecking.grand(at,eye()):null),b=bearing(eye()),spread=.32+Math.random()*.25,a=b+(Math.random()<.5?-1:1)*spread,r=98+Math.random()*34;
+      const spot=big ?? wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,24)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
+      plan={name,target:{x,y:(ground(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0,fired:0,house:big,fall:null,burnt:null};
       want=b;
       tell('breath',{target:plan.target,inhale:seconds,seconds:3});
     } else if (name==='swipe') {
@@ -59,16 +59,26 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
       plan={name,target:target ?? null,fall:null,t:0,next:2.3,blows:0,side:target?Math.sign(turnTo(goal,bearing(target))) || 1:1};
       if (target) {const dx=target.x-at.x,dz=target.z-at.z,l=Math.hypot(dx,dz) || 1,cross=-plan.side;plan.fall=wrecking.prepare(target,{dx:dx/l*.6+dz/l*cross*.8,dz:dz/l*.6-dx/l*cross*.8,y:target.base+Math.min(target.height*.62,30),r:7,h:12,speed:12,by:'claw'});}
     } else if (name==='lunge') {want=null;plan={name,t:0};}
+    else if (name==='hurl') {
+      // It turns a little aside to wrench something loose, and comes round with it.
+      const target=wrecking.beside(at,creature.reach+10),b=bearing(eye()),off=target?turnTo(b,bearing(target)):0;
+      hurls=-hurls;
+      plan={name,t:0,side:target?Math.sign(off) || 1:hurls,done:false};
+      want=b+clamp(off,-.5,.5);
+    } else if (name==='charge') {want=null;tell('roar');plan={name,t:0};}
     else if (name==='roar') {want=bearing(eye());tell('roar');plan={name,t:0};}
   }
   function leave() {
     if (plan?.fall) plan.fall.release();
+    plan?.burnt?.release();
     want=plan=told=null;
   }
   function stagger({side=0,weak,seconds}) {
     leave();
     creature.stop();
-    creature.act('stagger',{side:arm(side),strength:weak==='back'?.8:1.15,seconds});
+    // In the chest or a knee it goes down on one hand; in the back it is thrown across its own feet; its own missile's fire only rocks it.
+    if (weak==='back' || weak==='rock') creature.act('stagger',{side:arm(side),strength:weak==='back'?1.35:1,seconds});
+    else creature.act('buckle',{side:weak==='kneeL'?'L':weak==='kneeR'?'R':arm(Math.random()<.5?-1:1)});
   }
 
   /** Water does not burn: it boils up white. */
@@ -82,6 +92,11 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
   function breathe(dt) {
     if (!creature.firing) {fire=Math.max(0,fire-dt*4);return;}
     fire=Math.min(1,fire+dt*5);
+    if (plan?.house) { // what it burns is worked out once it burns, and comes down in the fire
+      const e=plan.house,l=Math.hypot(e.x-at.x,e.z-at.z) || 1;
+      if (!plan.fired) plan.burnt=wrecking.prepare(e,{dx:(e.x-at.x)/l,dz:(e.z-at.z)/l,y:e.base+Math.min(e.height*.5,18),r:9,h:14,speed:9,by:'fire'});
+      if ((plan.fired+=dt)>1.6) {plan.burnt?.release();plan.house=null;}
+    }
     const {mouth:m}=creature,aim=plan?.target;
     let dx=m.dx,dy=m.dy,dz=m.dz;
     if (aim) {
@@ -128,6 +143,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
           plan.blows++;plan.next=plan.t+3.1;
         }
       }
+      if (plan.name==='hurl' && !plan.done && plan.t>1.75 && creature.act('swipe',{side:arm(plan.side)})) plan.done=true;
     }
     const walking=round.state==='walk' || round.state==='reveal',before=s;
     if (round.state==='walk') s=Math.max(s,round.s);
@@ -140,6 +156,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     look.x=e.x;look.y=e.y;look.z=e.z;
     creature.update(dt,{x:at.x,z:at.z,yaw:at.yaw,ground:height,look:walking && Math.abs(turnTo(at.yaw,bearing(e)))<1.2?look:null});
     walked+=Math.abs(s-before);
+    if (round.state==='walk' || round.state==='reveal') wrecking.limbs(creature.volumes(),at,dt);
     if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);wrecking.bridge(at.x+at.dx*11,at.z+at.dz*11,9,at.dx,at.dz);}
     breathe(dt);
     wade(dt);
@@ -178,7 +195,13 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     get heading() {return bearing(eye());},
     face(yaw) {want=yaw;},
     tell,
+    /** The claw a piece is thrown with. */
+    claw() {const v=creature.volumes().filter(v=>v.part==='arm'+arm(plan?.side ?? 1)).at(-1);return {x:v.bx,y:v.by,z:v.bz};},
     reel() {leave();creature.stop();tell('reel');want=bearing(eye());},
+    /** Beaten, it tips the way it would fall: toward it, as far as still shows its face. */
+    lean(yaw) {const b=bearing(eye());want=b+clamp(turnTo(b,yaw)*.6,-1.5,1.5);},
+    /** The order it shows its ways in: first the one that has something to break here. */
+    get opener() {return wrecking.beside({...at,...along(14)},creature.reach+9,9)?['swipe','breath','lunge']:['breath','lunge','swipe'];},
     topple(yaw) {leave();landing=null;creature.act('topple',{yaw});},
     /** The ways it could fall from here, each with what stands under it: {yaw,cost}. */
     falls(length=64,width=12) {

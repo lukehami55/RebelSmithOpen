@@ -78,7 +78,7 @@ test('turning on the spot uses steps and arrives',()=>{
 });
 
 test('every act starts, can be told by name, ends, and gives what it promises',()=>{
-  for (const [name,opts,most] of [['roar',{},5],['swipe',{side:'L'},4],['swipe',{side:'R'},4],['stomp',{side:'R'},4],['tail',{side:'L'},4.5],['breath',{seconds:2},6],['shield',{seconds:1},4],['stagger',{side:'R',strength:1},3.5],['breath',{inhale:6,seconds:2},10.5]]) {
+  for (const [name,opts,most] of [['roar',{},5],['swipe',{side:'L'},4],['swipe',{side:'R'},4],['stomp',{side:'R'},4],['tail',{side:'L'},4.5],['breath',{seconds:2},6],['shield',{seconds:1},4],['stagger',{side:'R',strength:1},3.5],['recoil',{side:'L'},2.5],['buckle',{side:'R'},5.5],['breath',{inhale:6,seconds:2},10.5]]) {
     const s=stage();
     s.run(.5);
     assert.equal(s.motion.start(name,opts),true,name);
@@ -142,7 +142,7 @@ test('it falls the way it is asked, in three to four seconds, lies on the ground
 
 test('no act takes an arm through the head',()=>{
   const between=(a,b,c,d)=>{let m=1e9;for (let i=0;i<=8;i++) for (let k=0;k<=8;k++) m=Math.min(m,a.clone().lerp(b,i/8).distanceTo(c.clone().lerp(d,k/8)));return m;};
-  for (const [name,opts] of [['roar'],['swipe',{side:'L'}],['stomp',{side:'R'}],['tail',{side:'L'}],['breath',{inhale:3,seconds:2}],['shield',{seconds:2}],['stagger',{side:'L'}]]) {
+  for (const [name,opts] of [['roar'],['swipe',{side:'L'}],['stomp',{side:'R'}],['tail',{side:'L'}],['breath',{inhale:3,seconds:2}],['shield',{seconds:2}],['stagger',{side:'L'}],['recoil',{side:'L'}],['buckle',{side:'L'}]]) {
     const s=stage(),at=(bone,x,y,z)=>s.rig.carry(new Vector3(),bone,x,y,z);
     s.run(1);s.motion.start(name,opts);
     s.run(5,{each:()=>{
@@ -174,4 +174,47 @@ test('its flesh comes after its bones and settles on them',()=>{
   assert.ok(most>.1 && most<.76,`the belly swung ${most.toFixed(2)} m`);
   s.run(8);
   assert.ok(s.rig.shift[i].length()<.12);
+});
+
+test('struck hard it goes down on one knee and one hand, both stay where they came down, and it stands up without a jump',()=>{
+  for (const side of ['L','R']) for (const ground of [()=>0,(x,z)=>x*.1-z*.06]) {
+    const s=stage(ground),p=n=>s.rig.p[s.rig.index[n]].clone().add(s.motion.origin),hold={};
+    s.run(1);const stood=p('hips').y-ground(p('hips').x,p('hips').z);
+    assert.equal(s.motion.start('buckle',{side}),true);
+    let low=1e9,palm=1e9,slide=0,feet=0,leap=0,was=p('head'),v=null;
+    s.run(6,{each:t=>{
+      const h=p('hips'),q=p('hand'+side),at=s.motion.act?.t ?? 9,now=p('head'),step=now.clone().sub(was);
+      low=Math.min(low,h.y-ground(h.x,h.z));
+      if (v) leap=Math.max(leap,step.distanceTo(v));
+      was=now;v=step;
+      if (at>1.9 && at<2.9) {palm=Math.min(palm,q.y-ground(q.x,q.z));hold.palm??=q;slide=Math.max(slide,Math.hypot(q.x-hold.palm.x,q.z-hold.palm.z));
+        for (const m of 'LR') {const b=ball(s,m);hold[m]??=b;feet=Math.max(feet,Math.hypot(b.x-hold[m].x,b.z-hold[m].z));}}
+    }});
+    assert.ok(low<stood-7.5,`its hips came down only ${(stood-low).toFixed(1)} m`);
+    assert.ok(palm>.5 && palm<5,`the hand is ${palm.toFixed(1)} m over the ground`);
+    assert.ok(slide<.8,`the hand slid ${slide.toFixed(2)} m`);assert.ok(feet<.5,`a foot slid ${feet.toFixed(2)} m`);
+    assert.ok(leap<.2,`the head jumped: ${leap.toFixed(2)} m from one frame to the next`);
+    assert.equal(s.motion.action,null);
+    assert.ok(Math.abs(p('hips').y-ground(p('hips').x,p('hips').z)-stood)<1.2,'it does not stand as before');
+  }
+});
+
+test('a recoil throws the head back, leaves the feet alone while it walks, and is soon over',()=>{
+  const s=stage();
+  s.run(4,{speed:5});
+  const ahead=()=>s.rig.p[s.rig.index.head].z-s.rig.p[s.rig.index.hips].z,before=ahead();
+  assert.equal(s.motion.start('recoil',{side:'R'}),true);
+  let back=1e9;
+  s.run(1,{speed:5,each:()=>{back=Math.min(back,ahead());}});
+  assert.ok(before-back>3,`the head went back ${(before-back).toFixed(1)} m`);
+  s.run(1.2,{speed:5});
+  assert.equal(s.motion.action,null);
+});
+
+test('a knee breaks in on what it was doing, a recoil waits its turn',()=>{
+  const s=stage();
+  s.motion.start('breath',{inhale:6,seconds:2});s.run(2);
+  assert.equal(s.motion.start('recoil'),false);
+  assert.equal(s.motion.start('buckle',{side:'L'}),true);
+  assert.equal(s.motion.action,'buckle');
 });

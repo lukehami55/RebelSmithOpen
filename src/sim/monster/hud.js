@@ -10,13 +10,17 @@ const set=(node,text)=>{if (node.textContent!==text) node.textContent=text;},MPH
 const svg=(tag,attributes,...children)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for (const k in attributes) n.setAttribute(k,attributes[k]);n.append(...children);return n;};
 
 export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitReplay}) {
-  const fills=[el('i'),el('i'),el('i')],left=el('b'),far=el('b'),place=el('small'),call=el('p',{className:'city-call',role:'status'});
-  const meter=el('div',{className:'city-bar',role:'meter','aria-label':'Monster strength','aria-valuemin':0,'aria-valuemax':100},...fills.map(f=>el('div',{},f)));
+  const fill=el('i',{className:'now'}),loss=el('i',{className:'lost'}),pips=[el('i'),el('i'),el('i')],left=el('b',{className:'city-pips'},...pips),far=el('b'),place=el('small'),call=el('p',{className:'city-call',role:'status'});
+  const meter=el('div',{className:'city-bar',role:'meter','aria-label':'Monster strength','aria-valuemin':0,'aria-valuemax':100},el('div',{},loss,fill));
   const menu=el('button',{className:'key','aria-label':'Pause',title:'Pause (Esc)',onclick:onPause},el('i'),el('i')),goal=el('div',{className:'city-goal'},el('div',{},far,place),menu);
   const arc=svg('circle',{class:'left',cx:50,cy:50,r:44,pathLength:1,'stroke-dasharray':'1 1'});
   const ring=svg('svg',{class:'city-ring',viewBox:'0 0 100 100','aria-hidden':'true'},svg('circle',{class:'back',cx:50,cy:50,r:44}),arc,...[0,90,180,270].map(a=>svg('path',{d:'M50 14 44 3h12z',transform:`rotate(${a} 50 50)`})));
+  // Where it would come down, and whether that is good: a tick or a house struck out, over the place itself.
+  const sign=svg('svg',{class:'city-sign',viewBox:'0 0 100 118','aria-hidden':'true'},svg('path',{class:'plate',d:'M8 6h84a4 4 0 0 1 4 4v74a4 4 0 0 1-4 4H62L50 114 38 88H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z'}),svg('path',{class:'good',d:'M24 48 43 67 78 28'}),
+    svg('g',{class:'bad'},svg('path',{class:'house',d:'M50 17 80 42h-8v31H56V55H44v18H28V42h-8z'}),svg('path',{class:'cross',d:'M22 20 78 74M78 20 22 74'})));
   const danger=el('div',{className:'city-danger'}),cut=el('div',{className:'city-cut'});
-  const root=el('div',{className:'hud city',hidden:true},danger,ring,el('div',{className:'city-foe'},el('div',{},el('span',{textContent:'Monster'}),left),meter),goal,call);
+  let foe;
+  const root=el('div',{className:'hud city',hidden:true},danger,ring,sign,foe=el('div',{className:'city-foe'},el('div',{},el('span',{textContent:'Monster'}),left),meter),goal,call);
   const title=el('div',{className:'city-title',hidden:true},el('b',{textContent:'Save the City'}),el('span'));
   const button=(text,onclick,primary=false)=>el('button',{className:primary?'btn primary':'btn',onclick},el('span',{textContent:text}));
   const line=el('p',{className:'lead'}),resume=button('Resume',onResume,true);
@@ -48,17 +52,30 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       if (call.textContent!==text) {call.className=`city-call ${tone}`;call.textContent=text;if (!reduced() && text) {call.style.animation='none';void call.offsetWidth;call.style.animation='';}}
       until=seconds?performance.now()+seconds*1000:Infinity;
     },
+    /** That line is no longer true. */
+    hush(text) {if (call.textContent===text) this.say('');},
     show({hp,metres,name},now) {
       if (now>until) {until=Infinity;set(call,'');}
-      const value=Math.ceil(hp);
-      set(left,`${value}%`);
+      // One bar for each of its three parts, so that every hit is seen to count; the pips are the parts it has left.
+      const value=Math.ceil(hp),part=hp>66?0:hp>33?1:2,lo=[66,33,0][part],share=Math.max(0,(hp-lo)/([100,66,33][part]-lo));
       if (meter.getAttribute('aria-valuenow')!==String(value)) {
         meter.setAttribute('aria-valuenow',value);
-        fills.forEach((f,i)=>{const lo=[0,33,66][i],hi=[33,66,100][i];f.style.transform=`scaleX(${Math.max(0,Math.min(1,(hp-lo)/(hi-lo)))})`;});
+        pips.forEach((p,i)=>p.classList.toggle('out',i<part || hp<=0));
+        foe.dataset.part=String(part+1);
+        fill.style.transform=loss.style.transform=`scaleX(${share.toFixed(3)})`;
       }
       set(far,`${distanceText(metres)} away`);set(place,`from ${name}`);
       goal.classList.toggle('near',metres<170);
       danger.style.opacity=metres<170?String(Math.min(.9,(170-metres)/150)):'0';
+    },
+    /** A blow told: the bar jumps. big: it struck where it was open. */
+    struck(big) {if (reduced()) return;foe.animate([{translate:'0 0'},{translate:big?'0 .5em':'0 .18em',filter:`brightness(${big?1.9:1.35})`},{translate:'0 0'}],{duration:big?420:220,easing:'ease-out'});},
+    /** A sign where it would fall. p: {x,y} in pixels or null; bad: what stands there goes with it. */
+    sign(p,bad) {
+      sign.style.display=p?'block':'none';
+      if (!p) return;
+      sign.classList.toggle('no',bad);
+      sign.style.transform=`translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
     },
     /** A ring about an open spot, closing as its time runs out. p: {id,x,y} in pixels or null; share of the time left. */
     ring(p,share=1) {
@@ -74,7 +91,7 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       finish.classList.remove('reviewed');finish.dataset.result=won?'won':'lost';
       verdict.textContent=won?'City saved':'City lost';
       saved.textContent=`${Math.round(r.saved*100)}%`;lost.textContent=String(r.lost);hit.textContent=r.hardest?`${Math.round(r.hardest*MPH)} mph`:'None';
-      const letter=gradeOf({won,saved:r.saved,seconds:r.seconds}),minutes=Math.floor(r.seconds/60),seconds=Math.floor(r.seconds%60);
+      const letter=gradeOf({won,...r}),minutes=Math.floor(r.seconds/60),seconds=Math.floor(r.seconds%60);
       grade.textContent=letter;grade.setAttribute('aria-label','Grade '+letter);
       rate.textContent=`${r.hits} of ${r.throws} on target`;
       detail.textContent=`${r.opens} in the open · ${minutes}:${String(seconds).padStart(2,'0')}`;

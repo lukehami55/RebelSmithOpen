@@ -4,12 +4,12 @@
 import * as THREE from 'three';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*k*(k*(k*6-15)+10);
-const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[[9,0,.1],[24,0,.14],[40,0,.2],[54,0,.2],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
+const TALL=58,SPAN=118,RIDE=5.6,CLEAR=9,LOW=26,POINTS=[[9,0,.04],[24,0,.12],[40,0,.22],[54,0,.26],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
 export function createStand({camera,arena,ground,calm=false}) {
   const {view}=arena,stands=[],pos=new THREE.Vector3(),look=new THREE.Vector3(),aim=new THREE.Vector3(),want=new THREE.Vector3(),v=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1);
-  let way=null,at=0,ride=null,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true;
+  let way=null,at=0,ride=null,parked=false,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true,alt=null,hidden=0;
 
   const sees=(ax,ay,az,bx,by,bz)=>{
     const dx=bx-ax,dy=by-ay,dz=bz-az,l=Math.hypot(dx,dy,dz),h=view.raycast(ax,ay,az,dx/l,dy/l,dz/l,l-11);
@@ -34,18 +34,22 @@ export function createStand({camera,arena,ground,calm=false}) {
   /** Finds the stands for a way to a landmark, a few trials at a time. */
   function* survey(chosen,landmark) {
     way=chosen;stands.length=0;
-    const L=way.length,count=clamp(Math.round(L/SPAN),3,6),step=L/count;
-    for (let k=0;k<count;k++) {
-      const s0=k*step,s1=(k+1)*step,feet=[0,.25,.5,.75,1].map(k=>lerp(s0,s1,k)).map(s=>{const p=way.at(s);return {...p,y:ground(p.x,p.z)?.y ?? 0};});
+    const L=way.length,count=clamp(Math.round(L/SPAN),3,8),step=L/count;
+    const spans=Array.from({length:count},(_,k)=>[k*step,(k+1)*step]);
+    for (let n=0;n<spans.length;n++) {
+      const [s0,s1]=spans[n],whole=s1-s0>step*.6,feet=[0,.25,.5,.75,1].map(k=>lerp(s0,s1,k)).map(s=>{const p=way.at(s);return {...p,y:ground(p.x,p.z)?.y ?? 0};});
+      // Nearer to it each time: at the last it stands over the player.
+      const late=clamp(s0/Math.max(1,L-step),0,1),near=lerp(104,80,late);
+      const k=stands.length;
       let best=null;
-      for (const ahead of [104,124,86,146]) {
+      for (const ahead of [near,near+18,near-14,near+38]) {
         // Beyond the end of its road the way goes on straight, over the landmark.
         const s=s1+ahead,p=way.at(Math.min(L,s)),over=Math.max(0,s-L),cx=p.x+p.dx*over,cz=p.z+p.dz*over;
         for (const side of [0,14,-14,28,-28,44,-44,64,-64]) {
           const x=cx-p.dz*side,z=cz+p.dx*side,g=view.groundAt(x,z);
           if (!g) continue;
           const floor=Math.max(g.y,feet[4].y-12),roof=top(x,z);
-          for (const high of [17,24,33,45,60,78,98]) {
+          for (const high of [11,16,22,29,38,50,66]) {
             const y=Math.max(floor+high,roof+9);
             if (y>floor+high+14) continue; // a tower stands there: the next height is for it
             if (!roomy(x,y,z)) continue;
@@ -53,17 +57,19 @@ export function createStand({camera,arena,ground,calm=false}) {
             let seen=0,least=1;
             for (const f of feet) {let part=0;for (const [h,a,w] of POINTS) part+=w*sees(x,y,z,f.x-f.dz*a,f.y+h,f.z+f.dx*a);seen+=part/feet.length;least=Math.min(least,part);}
             // The landmark belongs in the last pictures, before it.
-            const sight=(seen+least)/2,score=sight*12-Math.max(0,y-floor-24)*.075-crowded(x,y,z,feet[2])*.22-Math.abs(Math.abs(side)-20)*.01-Math.abs(ahead-104)*.01-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
+            const sight=(seen+least)/2,score=sight*14-Math.max(0,y-floor-LOW)*lerp(.17,.3,late)-crowded(x,y,z,feet[2])*.22-Math.abs(Math.abs(side)-20)*.01-Math.abs(ahead-near)*.01-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
             if (!best || score>best.score) best={x,y,z,score,sight,side:Math.sign(side),s0,s1};
-            if (sight>.96) break;
+            if (sight>.9) break;
           }
           yield;
         }
         if (best?.sight>.86) break;
       }
+      // Round a bend or between towers no one place sees it all the way: two, each for its half.
+      if (whole && (best?.sight ?? 0)<.78) {spans.splice(n,1,[s0,(s0+s1)/2],[(s0+s1)/2,s1]);n--;continue;}
       if (!best) { // nowhere clear: well up over everything
         const p=way.at(Math.min(L,s1+110));
-        best={x:p.x,y:top(p.x,p.z)+80,z:p.z,score:0,sight:0,side:1,s0,s1};
+        best={x:p.x,y:top(p.x,p.z)+34,z:p.z,score:0,sight:0,side:1,s0,s1};
       }
       stands.push(best);
       yield;
@@ -100,23 +106,26 @@ export function createStand({camera,arena,ground,calm=false}) {
     if ((watch-=dt)>0) return;
     watch=.3;
     const x=pos.x,z=pos.z,y=pos.y+up,l=Math.hypot(m.x-x,m.z-z) || 1,ax=(z-m.z)/l*11,az=(m.x-x)/l*11,blocked=h=>[[24,0],[42,0],[38,1],[38,-1]].reduce((n,[p,a])=>n+(sees(x,y+h,z,m.x+ax*a,m.y+p,m.z+az*a)<.2),0);
-    if (blocked(0)>1) over=Math.min(70,over+9);
+    const n=blocked(0);
+    hidden=n>1?hidden+.3:0;
+    if (n>1) over=Math.min(12,over+4);
     else if (over && !blocked(-9)) over=Math.max(0,over-3);
     upTo=asked+over;
   }
   /** m: where the monster is {x,y,z}, s: how far it has come, look: what to look at besides (a fall, the landmark) with a weight. */
   function update(dt,m,s,{urge=false,...view}={}) {
     clock+=dt;
-    if (!ride && at<stands.length-1) {
-      const h=stands[at],near=Math.hypot(h.x-m.x,h.z-m.z);
-      if (s>h.s1 || near<80 || urge) {pos.y+=up;up=upTo=over=0;ride=route(pos,stands[at+1]);ride.from=at++;}
+    if (!ride && !parked && at<stands.length-1) {
+      const h=alt ?? stands[at],near=Math.hypot(h.x-m.x,h.z-m.z);
+      // Thrown aside by a blow it goes on to the next stand early, but never so early that the monster is still small from there.
+      if (s>h.s1 || near<lerp(80,66,at/stands.length) || urge && s>lerp(h.s0,h.s1,.6)) {alt=null;hidden=0;pos.y+=up;up=upTo=over=0;ride=route(pos,stands[at+1]);ride.from=at++;}
     }
     if (ride) {
       ride.t=Math.min(1,ride.t+dt/ride.seconds);
       const e=smooth(ride.t);
       pos.set(lerp(ride.a.x,ride.b.x,e),lerp(ride.a.y,ride.b.y,e)+Math.sin(Math.PI*ride.t)**2*ride.lift,lerp(ride.a.z,ride.b.z,e));
       if (ride.t>=1) ride=null;
-    } else if (fresh) pos.copy(stands[at]);
+    } else if (fresh && !parked) pos.copy(alt ?? stands[at]);
     frame(dt,m,view);
   }
   function frame(dt,m,{height=.5,fill=.6,seek=true}={}) {
@@ -125,7 +134,7 @@ export function createStand({camera,arena,ground,calm=false}) {
     want.set(m.x,m.y+TALL*height,m.z);
     look.lerp(want,fresh?1:1-Math.exp(-dt*4));
     const ideal=2*Math.atan(TALL*.5/fill/Math.max(40,d))*180/Math.PI;
-    fov=lerp(fov,clamp(ideal+wide,23,58),k);
+    fov=lerp(fov,clamp(ideal+wide,26,64),k);
     wide=Math.max(0,wide-dt*3);
     place(dt);
     fresh=false;
@@ -159,13 +168,18 @@ export function createStand({camera,arena,ground,calm=false}) {
     jolt(force,d=180) {if (!calm) {joltV-=force*clamp(130/Math.max(60,d),.2,1.6)*1.5;}},
     shock(k) {if (!calm) shock=Math.min(1,Math.max(shock,k));},
     widen(deg) {wide=Math.max(wide,deg);},
-    /** Climbs where it is, metres: to look down on what is to be chosen. */
-    climb(metres) {asked=metres;upTo=asked+over;},
-    reset() {at=0;ride=null;fresh=true;jolt=joltV=shock=wide=up=upTo=asked=over=watch=0;clock=0;},
+    reset() {at=0;ride=null;parked=false;fresh=true;jolt=joltV=shock=wide=up=upTo=asked=over=watch=hidden=0;alt=null;clock=0;},
+    /** Seconds something has stood between, and a place that is better until it comes on to the next stand. */
+    get hidden() {return ride || parked?0:hidden;},
+    shift(p) {alt={...stands[at],...p};hidden=0;pos.y+=up;up=upTo=asked=over=0;ride=route(pos,alt);ride.seconds=3.6;},
+    /** Where it is, or will be in a moment. */
+    get goal() {return ride?ride.b:camera.position;},
+    /** Flies to a place and stays there. */
+    go(p,seconds=RIDE) {pos.y+=up;up=upTo=asked=over=0;ride=route(pos,p);ride.seconds=seconds;parked=true;},
     /** At a place of the film's choosing, at once. */
     post(p) {pos.set(p.x,p.y,p.z);ride=null;up=upTo=asked=over=0;fresh=true;},
     /** Back at its stand at once, from wherever the picture was. */
-    cut() {pos.copy(stands[at]);fresh=true;},
+    cut() {pos.copy(alt ?? stands[at]);fresh=true;},
     /** At the first stand, looking its way. */
     hold(m) {this.reset();pos.copy(stands[0]);frame(.016,m,{seek:false});fresh=true;},
   };

@@ -1,44 +1,50 @@
-// The trail it leaves: a print pressed into the street at every step, with the cracks that ran out of it. Each lies on the ground
+// The trail it leaves: a print pressed into the street at every step, the road about it broken into plates. Each lies on the ground
 // as the ground is there, and the oldest goes when there are more than the town needs to remember.
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 
 const MOST=56,N=9,SIZE=19; // prints kept; points along a side of each; metres across, cracks and all
 
-/** The print itself: a broad sole with three blunt toes, its broken edge, and cracks. alpha where the road is darker, light where it is raised. */
+/**
+ * The print itself, as a lie of the ground: a broad sole and three blunt toes pressed in, the road about them broken into plates that tip
+ * toward it, cracks between them. {map,normal}: the road keeps its colour, only its broken edges are darker and its dust lighter.
+ */
 function picture() {
-  const size=512,canvas=document.createElement('canvas'),R=rng(88);
-  canvas.width=canvas.height=size;
-  const c=canvas.getContext('2d'),k=size/SIZE,r=(a,b)=>a+R()*(b-a);
-  c.translate(size/2,size/2);c.scale(k,k);
-  c.lineCap=c.lineJoin='round';
-  // Cracks first: they run out from under the sole, fork, and thin away.
-  function crack(x,y,a,w,l) {
-    while (l>0 && w>.02) {
-      const d=r(.35,.8),nx=x+Math.cos(a)*d,ny=y+Math.sin(a)*d;
-      c.strokeStyle='rgba(160,156,148,.3)';c.lineWidth=w*2.2;c.beginPath();c.moveTo(x+.05,y-.06);c.lineTo(nx+.05,ny-.06);c.stroke();
-      c.strokeStyle='rgba(10,10,11,.92)';c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(nx,ny);c.stroke();
-      if (R()<.2) crack(nx,ny,a+r(.4,.95)*(R()<.5?-1:1),w*.6,l*.55);
-      x=nx;y=ny;a+=r(-.42,.42);w*=.9;l-=d;
-    }
+  const size=512,R=rng(88),r=(a,b)=>a+R()*(b-a),k=size/SIZE,H=new Float32Array(size*size),A=new Float32Array(size*size),T=new Float32Array(size*size);
+  const toes=[[-2.2,-3.1,-.4],[0,-4,0],[2.2,-3.1,.4]],cracks=[];
+  // Plates: the cells of scattered points, closer together near the sole.
+  const seeds=Array.from({length:150},()=>{const a=R()*6.283,d=1.5+7.6*Math.sqrt(R());return [Math.cos(a)*d,Math.sin(a)*d,r(-1,1),r(-1,1),R()];});
+  for (let i=0;i<11;i++) {let a=i/11*6.283+r(-.2,.2),x=Math.cos(a)*2.6,y=Math.sin(a)*3.4;const p=[[x,y]];for (let n=0,m=5+R()*6;n<m;n++) {a+=r(-.45,.45);x+=Math.cos(a)*.7;y+=Math.sin(a)*.7;p.push([x,y]);}cracks.push(p);}
+  const sole=(x,y)=>{let d=Math.hypot(x/2.7,(y-.9)/3.4)-1;d*=2.8;for (const [tx,ty,a] of toes) {const c=Math.cos(a),s=Math.sin(a),u=(x-tx)*c+(y-ty)*s,v=-(x-tx)*s+(y-ty)*c;d=Math.min(d,(Math.hypot(u/1.1,v/2)-1)*1.2);}return d;}; // metres out of it, below 0 inside
+  for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
+    const x=(i+.5)/k-SIZE/2,y=(j+.5)/k-SIZE/2,n=j*size+i,d=sole(x,y),out=Math.hypot(x,y);
+    let a=1e9,b=1e9,s=null;
+    for (const q of seeds) {const e=(q[0]-x)**2+(q[1]-y)**2;if (e<a) {b=a;a=e;s=q;} else if (e<b) b=e;}
+    const gap=Math.sqrt(b)-Math.sqrt(a),reach=Math.max(0,1-Math.max(0,d)/3.6),wall=Math.min(1,Math.max(0,-d/.5)),broke=reach*reach;
+    // pressed in with a sharp wall, a raised lip about it, and every plate at its own tilt
+    H[n]=-.62*wall+.3*Math.max(0,1-Math.abs(d-.45)/.7)+((x-s[0])*s[2]+(y-s[1])*s[3])*.2*broke;
+    const seam=Math.max(0,1-gap/(.055+.1*reach))*(reach>.04?1:0);
+    H[n]-=seam*.14;
+    A[n]=Math.min(1,seam*(.35+.6*reach)+wall*.34+broke*.2+(Math.abs(d)<.16?.5*(1-Math.abs(d)/.16):0))*Math.min(1,Math.max(0,SIZE/2-out)/1.2);
+    T[n]=seam>.15?.1:Math.abs(d)<.12?.14:.34+.14*s[4]; // dark in the cracks, dusty grey on the plates
   }
-  for (let i=0;i<19;i++) {const a=i/19*6.283+r(-.14,.14);crack(Math.cos(a)*2.4,Math.sin(a)*3,a,r(.12,.26),r(3,6.6));}
-  const shape=grow=>{
-    c.beginPath();
-    c.ellipse(0,.8,2.5+grow,3.2+grow,0,0,6.283);c.closePath();
-    for (const [x,y,a] of [[-2.1,-2.7,-.38],[0,-3.5,0],[2.1,-2.7,.38]]) {c.moveTo(x+1.1+grow,y);c.ellipse(x,y,1.05+grow,1.9+grow,a,0,6.283);}
+  for (const p of cracks) for (let q=1;q<p.length;q++) for (let t=0;t<1;t+=.04) {
+    const x=p[q-1][0]+(p[q][0]-p[q-1][0])*t,y=p[q-1][1]+(p[q][1]-p[q-1][1])*t,w=.13*(1-(q-1+t)/p.length)+.02;
+    for (let v=-1;v<=1;v+=.25) for (let u=-1;u<=1;u+=.25) {const i=Math.round((x+u*w+SIZE/2)*k),j=Math.round((y+v*w+SIZE/2)*k),n=j*size+i;if (i<0 || j<0 || i>=size || j>=size || Math.hypot(u,v)>1) continue;A[n]=Math.max(A[n],.8*(1-q/p.length*.6));T[n]=.07;H[n]=Math.min(H[n],-.2);}
+  }
+  const texture=(fill,srgb)=>{
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+    const c=canvas.getContext('2d'),image=c.createImageData(size,size);
+    for (let n=0;n<size*size;n++) image.data.set(fill(n),n*4);
+    c.putImageData(image,0,0);
+    const map=new THREE.CanvasTexture(canvas);map.anisotropy=8;if (srgb) map.colorSpace=THREE.SRGBColorSpace;
+    return map;
   };
-  // The broken rim thrown up round it, then the floor of it, deepest at the near edge.
-  c.fillStyle='rgba(150,146,138,.5)';shape(.62);c.fill();
-  c.fillStyle='rgba(70,68,66,.75)';shape(.3);c.fill();
-  c.fillStyle='rgba(16,16,17,.95)';shape(0);c.fill();
-  c.save();shape(0);c.clip();
-  for (let i=0;i<260;i++) {const v=r(26,74)|0;c.fillStyle=`rgba(${v},${v-1},${v-4},${r(.2,.7)})`;const x=r(-3.6,3.6),y=r(-5.6,4.4),s=r(.12,.5);c.beginPath();for (let q=0;q<5;q++) c.lineTo(x+Math.cos(q*1.256+i)*s*r(.6,1),y+Math.sin(q*1.256+i)*s*r(.6,1));c.fill();}
-  c.restore();
-  for (let i=0;i<110;i++) {const a=R()*6.283,d=r(3.4,6.5),v=r(70,135)|0;c.fillStyle=`rgba(${v},${v-2},${v-7},.75)`;const s=r(.05,.22);c.fillRect(Math.cos(a)*d*.9,Math.sin(a)*d*1.1,s,s*r(.5,1));}
-  const map=new THREE.CanvasTexture(canvas);
-  map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
-  return map;
+  const h=(i,j)=>H[Math.max(0,Math.min(size-1,j))*size+Math.max(0,Math.min(size-1,i))];
+  return {
+    map:texture(n=>{const v=T[n]*255,g=r(.86,1.14);return [v*g,v*g*.985,v*g*.95,A[n]*255];},true),
+    normal:texture(n=>{const i=n%size,j=(n-i)/size,x=(h(i-1,j)-h(i+1,j))*k*.5,y=(h(i,j+1)-h(i,j-1))*k*.5,l=Math.hypot(x,y,1);return [(x/l*.5+.5)*255,(y/l*.5+.5)*255,(1/l*.5+.5)*255,255];},false),
+  };
 }
 
 export function createPrints(scene,groundAt) {
@@ -49,7 +55,7 @@ export function createPrints(scene,groundAt) {
   }
   geometry.setAttribute('position',new THREE.BufferAttribute(position,3));geometry.setAttribute('normal',new THREE.BufferAttribute(normal,3));geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   geometry.setIndex(index);
-  const material=new THREE.MeshStandardMaterial({map:picture(),roughness:.95,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6});
+  const {map,normal:lie}=picture(),material=new THREE.MeshStandardMaterial({map,normalMap:lie,normalScale:new THREE.Vector2(1.5,1.5),roughness:.95,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6});
   const mesh=new THREE.Mesh(geometry,material);
   Object.assign(mesh,{name:'footprints',frustumCulled:false,receiveShadow:true,renderOrder:2,visible:true});
   scene.add(mesh);
@@ -68,6 +74,6 @@ export function createPrints(scene,groundAt) {
       upload(p);
     },
     clear() {position.fill(0);n=0;geometry.attributes.position.clearUpdateRanges();geometry.attributes.position.needsUpdate=true;},
-    dispose() {scene.remove(mesh);geometry.dispose();material.map.dispose();material.dispose();},
+    dispose() {scene.remove(mesh);geometry.dispose();map.dispose();lie.dispose();material.dispose();},
   };
 }

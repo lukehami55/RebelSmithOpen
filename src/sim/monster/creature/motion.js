@@ -24,17 +24,17 @@ export function createMotion(rig,events) {
   for (const n of [...limbs,'move']) springs[n]=SPRINGS[kind(n)] && [0,1,2].map(()=>new Follow(...SPRINGS[kind(n)]));
   // the tail is slower the farther out, and least damped: it arrives last and swings through
   const tail=Array.from({length:TAIL},(_,k)=>[0,1].map(()=>new Follow(.72-.045*k,.46-.015*k,.1)));
-  const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
+  const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),palm=new Follow(1.3,.9,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
   const look=[new Follow(.75,.8,.4),new Follow(.75,.8,.4)];
   const step={left:0,right:0},flesh=Object.entries(FLESH).map(([name,[f,z,most]])=>({i:rig.index[name],w:2*Math.PI*f,z,most,at:new Vector3(),v:new Vector3(),was:new Vector3(),fresh:true})),load=[new Follow(1.6,.8,0),new Follow(1.6,.8,0)];
-  let ground=(x,z)=>0,act=null,clock=0,breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
+  let ground=(x,z)=>0,act=null,held=null,clock=0,breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
 
   function landed(s,force) {bob.v-=3.6*force;surge.v-=Math.min(3,gait.speed*.4)*force;step[s>0?'left':'right']=1;springs.chest[0].v+=9*force;springs.head[0].v+=12*force;springs.jaw[0].v+=10*force;springs.spine1[2].v+=4*force*s;
     for (const n of ['armL','armR']) springs[n][0].v+=8*force;}
 
   function place(x,z,yaw,g) {
     ground=g ?? ground;
-    act=null;down=null;
+    act=null;down=null;held=null;palm.set(0);
     gait.plant(x,z,yaw,ground);
     Object.assign(at,{x,z,yaw,y:ground(x,z)});
     yawWas=yaw;vWas=0;lean=0;
@@ -49,14 +49,14 @@ export function createMotion(rig,events) {
   // --- acts --------------------------------------------------------------------------------------------------------------------
   const busy=()=>act && !(act.leaving || act.t>=(act.def.free || Infinity));
   function start(name,opts={}) {
-    const s=opts.side==='R' || opts.side==='right' || opts.side===-1?'R':'L';
+    const BREAKS=/^(stagger|buckle)$/,s=opts.side==='R' || opts.side==='right' || opts.side===-1?'R':'L';
     if (name==='rise') {if (!down || down.stage!=='lying' || down.t<.6) return false;down.stage='rising';down.t=0;down.from=down.roll;act={name,t:0,def:{},length:6.4};return true;}
     if (down) return false;
     if (name==='topple') {act=null;fall(opts.yaw ?? at.yaw);return true;}
     const def=actOf(name,s);
     if (!def) return false;
-    if (name!=='stagger' && busy()) return false;
-    if (name==='stagger' && act?.name==='stagger' && act.t<.5) return false;
+    if (!BREAKS.test(name) && busy()) return false;
+    if (BREAKS.test(name) && act && BREAKS.test(act.name) && act.t<.5) return false;
     if (name==='stomp' && gait.moving) {gait.stomp(s==='L'?1:-1,{time:1.9});}
     else if (name==='stomp') gait.stomp(s==='L'?1:-1);
     const strength=clamp(opts.strength ?? 1,.2,1.6);
@@ -67,6 +67,8 @@ export function createMotion(rig,events) {
       gait.catchStep(s==='L'?1:-1,Math.sin(a)*4.2*strength,Math.cos(a)*4.2*strength,.75);
       bob.v-=3*strength;
     }
+    // The leg it goes down on is drawn back for the knee to come under it.
+    if (name==='buckle') {gait.catchStep(s==='L'?1:-1,-Math.sin(at.yaw)*7.5,-Math.cos(at.yaw)*7.5,.72);bob.v-=2;}
     return true;
   }
   function stop() {if (act && act.def.in!==undefined && !act.leaving) {act.leaving=true;act.out=0;} else if (act && act.def.length) {act.leaving=true;act.out=0;act.cut=true;}}
@@ -171,7 +173,8 @@ export function createMotion(rig,events) {
     if (want.ground) ground=(x,z)=>{const y=want.ground(x,z);return Number.isFinite(y)?y:at.y;};
     clock+=dt;
     for (const k in target) {const t=target[k];t[0]=t[1]=t[2]=0;}
-    gait.update(dt,want,ground,hurt,Boolean(down));
+    const kneels=act?.def.kneels,still=kneels && !act.leaving && act.t>kneels[0] && act.t<kneels[1];
+    gait.update(dt,want,ground,hurt,Boolean(down) || Boolean(still));
     const b=gait.body;
     if (!down) {at.x=b.x;at.z=b.z;at.yaw=b.yaw;} else {at.x=down.px;at.z=down.pz;at.yaw=down.body;}
     const striking=playAct(dt);
@@ -276,6 +279,7 @@ export function createMotion(rig,events) {
       rig.carry(goal,'chest',x,y,z);rig.way(pole,'chest',e*.75,-.65,-.1);
       rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(1,shut));
     }
+    plant(palm.step(down?0:T('plant')[0],dt));
     tailClear();
     soften(dt);
     if (striking) strike(dt);else was=null;
@@ -309,7 +313,7 @@ export function createMotion(rig,events) {
   function watch(dt,p,yaw,T) {
     const head=rig.index.head;
     let a=0,b=0;
-    const hold=act && (act.name==='swipe' || act.name==='tail' || act.name==='stagger' || act.name==='shield')?.4:1;
+    const hold=act && (act.name==='swipe' || act.name==='tail' || act.name==='stagger' || act.name==='buckle' || act.name==='recoil' || act.name==='shield')?.4:1;
     const aim=act?.name==='breath' && act.opts.target?act.opts.target:p;
     if (aim && !(down && down.stage!=='rising')) {
       const h=v0.copy(rig.p[head]).add(origin),dx=aim.x-h.x,dz=aim.z-h.z,flat=Math.hypot(dx,dz);
@@ -386,6 +390,21 @@ export function createMotion(rig,events) {
       add({spine1:[12,0,0],spine2:[12,0,0],chest:[12,0,0],neck1:[-6,0,0],head:[10,0,0],armL:[-34,0,12],armR:[-34,0,-12],foreL:[-34,0,0],foreR:[-34,0,0]},T,heave);
     }
   }
+  /** One palm on the ground beside the knee: where it first comes down it stays. */
+  function plant(w) {
+    if (w<.02) {held=null;return;}
+    if (act?.name==='buckle') {
+      const e=act.side==='L'?1:-1,a=at.yaw;
+      held ??= {e,x:at.x+Math.sin(a)*15+Math.cos(a)*e*10.5,z:at.z+Math.cos(a)*15-Math.sin(a)*e*10.5,yaw:a,hit:false};
+      if (!held.hit && act.t>1.02) {held.hit=true;const kx=at.x+Math.cos(a)*e*9+Math.sin(a)*3,kz=at.z-Math.sin(a)*e*9+Math.cos(a)*3;events.step({side:act.side,x:kx,y:ground(kx,kz),z:kz,force:2});}
+    }
+    if (!held) return;
+    const m=held.e>0?'L':'R',sh=rig.p[rig.index['arm'+m]];
+    goal.set(held.x-origin.x,ground(held.x,held.z)-origin.y+3,held.z-origin.z);
+    if (goal.distanceTo(sh)>26) goal.sub(sh).setLength(26).add(sh);
+    pole.set(Math.cos(held.yaw)*held.e-Math.sin(held.yaw)*.6,.35,-Math.sin(held.yaw)*held.e-Math.cos(held.yaw)*.6);
+    rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(1,smooth(0,.95,w)));
+  }
   const floor=(p)=>ground(p.x+origin.x,p.z+origin.z)-origin.y;
   const rest=(a,b,r,w,lift)=>{const i=rig.index[a],k=rig.index[b];rig.lay(i,k,floor(rig.p[k])+r,w,lift);};
   function lie(dt) {
@@ -448,7 +467,7 @@ export function createMotion(rig,events) {
     get stream() {return act?.name==='breath' && !act.leaving?(act.t<act.in-.12?-smooth(0,act.in-.12,act.t):smooth(0,.25,act.t-act.in+.12)):0;},
     /** A blow: on top of whatever it does, the part gives, then what it hangs from. dir in the world. */
     flinch(part,dx,dy,dz,strength,lever=0) {
-      const s=Math.sin(at.yaw),c=Math.cos(at.yaw),ahead=dx*s+dz*c,left=dx*c-dz*s,k=clamp(strength,.1,2.5)*(down?.3:1);
+      const s=Math.sin(at.yaw),c=Math.cos(at.yaw),ahead=dx*s+dz*c,left=dx*c-dz*s,k=clamp(strength,.1,6)*(down?.3:1);
       const kick=(n,a,b,e)=>{const p=springs[n];p[0].v+=a*k;p[1].v+=b*k;p[2].v+=e*k;},mid=/head|neck/.test(part)?.5:1;
       kick('spine1',ahead*18*mid,lever*22,-left*16*mid);kick('spine2',ahead*26*mid,lever*30,-left*22*mid);kick('chest',ahead*40*mid,lever*44,-left*32*mid);
       const h=/head|neck/.test(part)?3:1;

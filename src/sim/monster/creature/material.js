@@ -24,7 +24,7 @@ const PARS=/* glsl */`
   uniform vec4 uScar[ ${SCARS} ];
   uniform vec2 uScarLook[ ${SCARS} ]; // how black, how hot
   uniform sampler2D uGrain;
-  uniform float uTiles;
+  uniform float uTiles, uFill;
   varying vec3 vBind;
   float gScorch, gWound, gHeat, gDull, gGrit;
   vec4 gFine, gBroad;
@@ -38,7 +38,7 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
   const uniforms={
     uEmber:{value:new THREE.Vector4(.3,0,0,0)},uOpen:{value:WEAK.map(()=>new THREE.Vector2())},uWeak:{value:WEAK.map(w=>new THREE.Vector4(...w.at,w.glow))},uWay:{value:WEAK.map(w=>new THREE.Vector3(...w.way).normalize().multiplyScalar(1.6))},
     uScar:{value:Array.from({length:SCARS},()=>new THREE.Vector4(0,-999,0,1))},uScarLook:{value:Array.from({length:SCARS},()=>new THREE.Vector2())},
-    uGrain:{value:grain},uTiles:{value:source.userData.metres/TILE},uWet:env.uWet,
+    uGrain:{value:grain},uTiles:{value:source.userData.metres/TILE},uFill:{value:0},uWet:env.uWet,
   };
   const material=new THREE.MeshStandardMaterial({map:source.map,normalMap:source.normalMap,roughnessMap:source.roughnessMap,aoMap:source.aoMap,metalness:0,roughness:1,aoMapIntensity:.9,emissive:0xffffff});
   material.name=still?'creature.rock':'creature';
@@ -102,7 +102,13 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
         totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, .27, .04 ) * shed * mix( 6.0, 2.0, uEmber.w );
         // by night the streets light it from below, warm at the feet and fading to the crown
         float under = .55 - .45 * inverseTransformDirection( normal, viewMatrix ).y;
-        totalEmissiveRadiance += diffuseColor.rgb * mix( vec3( 1.0, .7, .45 ), vec3( .52, .54, .66 ), smoothstep( 4.0, 46.0, vBind.y ) ) * under * exp( - max( 0.0, vBind.y ) / 48.0 ) * uEmber.w * .21;`}
+        totalEmissiveRadiance += diffuseColor.rgb * mix( vec3( 1.0, .7, .45 ), vec3( .52, .54, .66 ), smoothstep( 4.0, 46.0, vBind.y ) ) * under * exp( - max( 0.0, vBind.y ) / 48.0 ) * uEmber.w * .21;
+        // a light of its own for the game to ask for: the sky on its edges, and a soft one on the face, so that a shaded street does not black it out
+        if ( uFill > 0.0 ) {
+          float edge = 1.0 - max( 0.0, dot( normal, normalize( vViewPosition ) ) ), rim = edge * edge * edge, face = smoothstep( 24.0, 47.0, vBind.y ) * smoothstep( - 4.0, 12.0, vBind.z );
+          totalEmissiveRadiance += diffuseColor.rgb * uFill * ( vec3( .80, .86, 1.0 ) * rim * 2.6 + vec3( 1.0, .95, .88 ) * ( .22 + .78 * face ) * ( 1.0 - edge * .6 ) * .9 ) * mix( 1.0, .4, uEmber.w );
+          if ( dot( eye, eye ) < .8 ) totalEmissiveRadiance *= 1.0 + uFill;
+        }`}
       }`);
   };
   material.customProgramCacheKey=()=>'creature'+(still?'.still':'')+SCARS;
