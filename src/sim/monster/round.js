@@ -57,8 +57,8 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
     emit('temper',{n});
   }
 
-  /** open ground ahead etc. is the game's: it only says how the act it plays goes on. */
-  function update(dt) {
+  /** free 0..1: how freely it may walk just now (a house in its way is still coming down). */
+  function update(dt,free=1) {
     r.clock+=dt;since+=dt;
     for (const id in r.spots) if (r.spots[id]>0 && (r.spots[id]-=dt)<=0) {r.spots[id]=0;emit('shut',{id});}
     r.speed=0;
@@ -75,6 +75,7 @@ export function createRound({length,emit=()=>{},random=Math.random}) {
       r.speed=pace();
       if ((rest-=dt)<=0 && r.s<length-30) choose();
     }
+    r.speed*=free;
     r.s=Math.min(length,r.s+r.speed*dt);
     if (r.s>length-LAST && r.temper<2 && !r.act) anger(2);
     if (r.s>=length) {shutAll();r.act=null;set('ruin');emit('ruin',{});}

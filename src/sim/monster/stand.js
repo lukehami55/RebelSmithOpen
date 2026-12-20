@@ -1,0 +1,148 @@
+// Where the player stands: at the open side of a helicopter that holds off in front of the monster, low enough that it towers over
+// the town and near enough to be in danger, and falls back as it comes on. Every stand is tried against the world that was built
+// there (nothing within the rotor's reach, the whole walk in sight past houses and trees), and the way between two clears the roofs.
+import * as THREE from 'three';
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*k*(k*(k*6-15)+10);
+const TALL=58,STANDS=4,RIDE=6.5,CLEAR=9,POINTS=[9,24,40,54];
+
+/** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
+export function createStand({camera,arena,calm=false}) {
+  const {view}=arena,stands=[],pos=new THREE.Vector3(),look=new THREE.Vector3(),aim=new THREE.Vector3(),want=new THREE.Vector3(),v=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1);
+  let way=null,at=0,ride=null,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,fresh=true;
+
+  const sees=(ax,ay,az,bx,by,bz)=>{
+    const dx=bx-ax,dy=by-ay,dz=bz-az,l=Math.hypot(dx,dy,dz),h=view.raycast(ax,ay,az,dx/l,dy/l,dz/l,l-11);
+    if (h) return 0;
+    // Crowns have no body a ray could meet. Only the ones before the eye matter: further off they are low against the giant.
+    for (const t of [10,20,32,46,62]) if (t<l-20 && arena.env.leaves(ax+dx/l*t,ay+dy/l*t,az+dz/l*t)) return .25;
+    return 1;
+  };
+  const top=(x,z)=>arena.topAt(x,z)?.y ?? view.groundAt(x,z)?.y ?? 0;
+  /** Nothing within the blades' reach, beside it or under it. */
+  function roomy(x,y,z) {
+    for (let k=0;k<8;k++) {const a=k*.785;if (view.raycast(x,y-2,z,Math.cos(a),0,Math.sin(a),CLEAR+3) || top(x+Math.cos(a)*CLEAR,z+Math.sin(a)*CLEAR)>y-5) return false;}
+    return top(x,z)<y-6 && !arena.env.leaves(x,y-3,z);
+  }
+  /** Finds the stands for a way to a landmark, a few trials at a time. */
+  function* survey(chosen,landmark) {
+    way=chosen;stands.length=0;
+    const L=way.length,step=L/STANDS;
+    for (let k=0;k<STANDS;k++) {
+      const s0=k*step,s1=(k+1)*step,feet=[s0,(s0+s1)/2,s1].map(s=>{const p=way.at(s);return {...p,y:view.groundAt(p.x,p.z)?.y ?? 0};});
+      let best=null;
+      for (const ahead of [112,138,90]) {
+        // Beyond the end of its road the way goes on straight, over the landmark.
+        const s=s1+ahead,p=way.at(Math.min(L,s)),over=Math.max(0,s-L),cx=p.x+p.dx*over,cz=p.z+p.dz*over;
+        for (const side of [34,-34,52,-52,16,-16,74,-74]) {
+          const x=cx-p.dz*side,z=cz+p.dx*side,g=view.groundAt(x,z);
+          if (!g) continue;
+          const floor=Math.max(g.y,feet[2].y-12),roof=top(x,z);
+          for (const high of [24,34,46,60,78]) {
+            const y=Math.max(floor+high,roof+9);
+            if (y>floor+high+14) continue; // a tower stands there: the next height is for it
+            if (!roomy(x,y,z)) continue;
+            let seen=0,most=0;
+            for (const f of feet) for (const h of POINTS) {const w=h<15?.55:1;most+=w;seen+=w*sees(x,y,z,f.x,f.y+h,f.z);}
+            // The landmark belongs in the last pictures, before it.
+            const sight=seen/most,score=sight*10-Math.max(0,high-34)*.035-Math.abs(Math.abs(side)-36)*.012-Math.abs(ahead-112)*.012-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
+            if (!best || score>best.score) best={x,y,z,score,sight,side:Math.sign(side),s0,s1};
+            if (sight>.97 && high<=46) break;
+          }
+          yield;
+        }
+        if (best?.sight>.9) break;
+      }
+      if (!best) { // nowhere clear: well up over everything
+        const p=way.at(Math.min(L,s1+110));
+        best={x:p.x,y:top(p.x,p.z)+80,z:p.z,score:0,sight:0,side:1,s0,s1};
+      }
+      stands.push(best);
+      yield;
+    }
+    street=yield* findStreet();
+  }
+  // --- the first sight of it, from the street ---
+  let street=null;
+  function* findStreet() {
+    let best=null;
+    for (const s of [88,102,118,74]) for (const side of [0,4,-4,8,-8,13,-13]) {
+      const p=way.at(Math.min(way.length,s)),x=p.x-p.dz*side,z=p.z+p.dx*side,g=view.floorAt(x,z);
+      if (!g) continue;
+      const y=g.y+2.1;
+      if (arena.topAt(x,z)?.y>g.y+.6 || arena.env.leaves(x,y+1,z)) continue;
+      let seen=0,close=0;
+      for (const [f,w] of [[-12,.5],[12,1],[34,1.4]]) {const q=way.at(f),gy=view.groundAt(q.x,q.z)?.y ?? y;for (const h of [12,30,50]) seen+=w*sees(x,y,z,q.x,gy+h,q.z);}
+      for (let k=0;k<6;k++) if (view.raycast(x,y,z,Math.cos(k*1.05),0,Math.sin(k*1.05),3)) close++;
+      const score=seen-close*.7-Math.abs(side)*.03;
+      if (!best || score>best.score) best={x,y,z,score};
+      yield;
+    }
+    return best && best.score>4.2?best:null;
+  }
+
+  function route(a,b) {
+    // As high over the middle as the roofs on the way ask for.
+    let lift=0;
+    for (let k=1;k<10;k++) {const t=k/10,e=smooth(t);lift=Math.max(lift,(top(lerp(a.x,b.x,e),lerp(a.z,b.z,e))+11-lerp(a.y,b.y,e))/Math.max(.25,Math.sin(Math.PI*t)));}
+    return {a:{...a},b,lift:Math.max(3,lift),t:0,seconds:RIDE};
+  }
+  /** m: where the monster is {x,y,z}, s: how far it has come, look: what to look at besides (a fall, the landmark) with a weight. */
+  function update(dt,m,s,{urge=false}={}) {
+    clock+=dt;
+    if (!ride && at<stands.length-1) {
+      const h=stands[at],near=Math.hypot(h.x-m.x,h.z-m.z);
+      if (s>h.s1 || near<88 || urge) {ride=route(pos,stands[at+1]);ride.from=at++;}
+    }
+    if (ride) {
+      ride.t=Math.min(1,ride.t+dt/ride.seconds);
+      const e=smooth(ride.t);
+      pos.set(lerp(ride.a.x,ride.b.x,e),lerp(ride.a.y,ride.b.y,e)+Math.sin(Math.PI*ride.t)**2*ride.lift,lerp(ride.a.z,ride.b.z,e));
+      if (ride.t>=1) ride=null;
+    } else if (fresh) pos.copy(stands[at]);
+    frame(dt,m);
+  }
+  function frame(dt,m,{height=.5,fill=.5}={}) {
+    const d=Math.hypot(pos.x-m.x,pos.z-m.z),k=fresh?1:1-Math.exp(-dt*2.6);
+    want.set(m.x,m.y+TALL*height,m.z);
+    look.lerp(want,fresh?1:1-Math.exp(-dt*4));
+    const ideal=2*Math.atan(TALL*.5/fill/Math.max(40,d))*180/Math.PI;
+    fov=lerp(fov,clamp(ideal+wide,25,58),k);
+    wide=Math.max(0,wide-dt*3);
+    place(dt);
+    fresh=false;
+  }
+  function place(dt) {
+    const still=calm?0:1;
+    joltV+=(-jolt*260-joltV*13)*dt;jolt+=joltV*dt;shock=Math.max(0,shock-dt*1.6);
+    camera.position.set(pos.x+Math.sin(clock*.61)*.5*still,pos.y+Math.sin(clock*.83+1)*.34*still+jolt*still,pos.z+Math.cos(clock*.53)*.5*still);
+    aim.copy(look);
+    const away=camera.position.distanceTo(aim)/190,q=shock*shock*still;
+    aim.x+=(Math.sin(clock*37)*q*1.5+Math.sin(clock*.71)*.55*still)*away;aim.y+=(Math.sin(clock*43+2)*q*1.4+Math.sin(clock*.97)*.45*still)*away;
+    camera.up.set(0,1,0);
+    camera.lookAt(aim);
+    camera.rotateOnAxis(Z,(Math.sin(clock*.47)*.0045+Math.sin(clock*31)*q*.006+(ride?Math.sin(Math.PI*ride.t)*.022*(ride.b.side ?? 1):0))*still);
+    if (Math.abs(camera.fov-fov)>1e-3) {camera.fov=fov;camera.updateProjectionMatrix();}
+    camera.updateMatrixWorld();
+  }
+  return {
+    survey,update,frame,
+    get street() {return street;},get stands() {return stands;},get at() {return at;},get riding() {return Boolean(ride);},get position() {return pos;},
+    /** Low in the street, looking up at it: the reveal. rise 0..1 goes from its feet to its head. */
+    streetShot(dt,m,rise) {
+      clock+=dt;
+      pos.copy(street);look.set(m.x,m.y+lerp(14,40,smooth(clamp(rise,0,1))),m.z);
+      fov=lerp(46,58,smooth(clamp(rise,0,1)));
+      place(dt);
+      fresh=true;
+    },
+    /** A step or a blow is felt: less, the further off. */
+    jolt(force,d=180) {if (!calm) {joltV-=force*clamp(130/Math.max(60,d),.2,1.6)*1.5;}},
+    shock(k) {if (!calm) shock=Math.min(1,Math.max(shock,k));},
+    widen(deg) {wide=Math.max(wide,deg);},
+    reset() {at=0;ride=null;fresh=true;jolt=joltV=shock=wide=0;clock=0;},
+    cut() {fresh=true;},
+    /** At the first stand, looking its way. */
+    hold(m) {this.reset();pos.copy(stands[0]);frame(.016,m);fresh=true;},
+  };
+}

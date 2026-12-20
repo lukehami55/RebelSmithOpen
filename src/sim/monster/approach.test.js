@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createWay,planApproach} from './approach.js';
+import {approachOf,createWay,planApproach} from './approach.js';
 
 const block=(x,z,w,d,height)=>({outer:[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]],height});
 /** Houses everywhere but along the named streets. */
@@ -43,4 +43,12 @@ test('the way is walked evenly and faces where it goes',()=>{
     assert.ok(Math.abs(Math.hypot(p.dx,p.dz)-1)<1e-6);
     last=p;
   }
+});
+
+test('a house across the way is met where its wall is, one beside it keeps its distance',()=>{
+  const stations=Array.from({length:60},(_,k)=>({s:k*6,x:0,z:k*6})),box=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+  const across=approachOf(stations,box(-6,120,6,134),9.2,0,127);
+  assert.equal(across.gap,0);assert.ok(across.s>=110 && across.s<=120,String(across.s));
+  const beside=approachOf(stations,box(20,200,34,214),10,27,207);
+  assert.ok(Math.abs(beside.gap-20)<1.5);assert.ok(beside.s>=196 && beside.s<=216);
 });

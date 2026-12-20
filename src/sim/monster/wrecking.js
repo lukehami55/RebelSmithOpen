@@ -1,0 +1,163 @@
+// What the monster does to the town, through the game's own destruction: what stands on its road is worked out before it gets there
+// and falls as it arrives, a tower is struck and goes over the way it was struck, trees and poles go down under its feet, the road
+// cracks and the windows about it break. Never more falls at once than the picture can carry (FALLING): it waits for them instead.
+import {ringGap} from '../../world/destruction.js';
+import {approachOf} from './approach.js';
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+/** Half its breadth at the hips, metres: what stands nearer to its road than this it goes through. */
+export const BREADTH=8.5;
+const AHEAD=3.4,PREPARING=2,FALLING=3;
+
+/**
+ * way: approach.js createWay. eye(): where the player stands, for how many pieces a fall needs. quality 0..1: share of the pieces.
+ * hooks: felled(entry,{by}), torn(x,y,z,kind).
+ */
+export function createWrecking({world,view,destruct,effects,cars,prints,eye,quality=1,hooks={}}) {
+  const {build}=destruct,plants=world.plants;
+  let town=[],road=[];
+  const coming=new Set();
+  const far=(x,z)=>{const e=eye();return Math.hypot(e.x-x,e.z-z);};
+
+  /** Everything built within reach of the road, once the town stands. landmark: {x,z}; gate: how far before its road it comes from. */
+  function survey(way,landmark,{gate=0,reach=78}={}) {
+    town=[];coming.clear();
+    const samples=[];
+    for (let s=-gate;s<=way.length;s+=6) {const p=way.at(s),o=Math.min(0,s);samples.push({s,x:p.x+p.dx*o,z:p.z+p.dz*o});}
+    for (const tile of world.tiles.values()) for (const s of tile.meta?.buildings?.structures ?? []) {
+      const [x0,,z0,x1,,z1]=s.box,x=(x0+x1)/2,z=(z0+z1)/2,r=Math.hypot(x1-x0,z1-z0)/2,area=s.area ?? Math.max(12,(x1-x0)*(z1-z0)*.7);
+      const at=approachOf(samples,s.ring,r,x,z),mark=ringGap(s.ring,landmark.x,landmark.z);
+      if (at.gap>reach && mark>90) continue;
+      const c=tile.colliders.find(q=>q.id===s.id && (q.kind ?? 'building')==='building') ?? tile.colliders.find(q=>q.id===s.id);
+      if (!c || c.gone) continue;
+      const floors=s.floors ?? Math.max(1,Math.round(s.height/3.3));
+      town.push({id:s.id,s,tile,c,x,z,r,ring:s.ring,base:s.base,height:s.height,area,value:area*floors,near:at.gap,station:at.s,mark,part:0});
+    }
+    onRoad();
+    return town;
+  }
+  const onRoad=()=>{road=town.filter(e=>e.near<BREADTH && e.mark>2).sort((a,b)=>a.station-b.station);};
+  const gone=e=>Boolean(e.c.gone);
+
+  /** Has a building worked out, and stands it until release(). push: how it is struck. */
+  function prepare(e,{dx,dz,x=e.x-dx*e.r,y=e.base+Math.min(e.height*.6,24),z=e.z-dz*e.r,speed=14,r=BREADTH+1,h=30,lean=.75,by='foot'}) {
+    if (e.fall || gone(e)) return e.fall ?? null;
+    const b=build.buildingOf(e.c);
+    if (!b) return null;
+    const near=far(e.x,e.z),fall=e.fall={e,ready:false,go:false,at:performance.now(),by,release() {this.go=true;}};
+    coming.add(fall);
+    build.collapse(b,x,y,z,'car',{x,y,z,dx,dz,speed,r,h,lean,far:near,detail:clamp(130/near,.45,.95)*quality,
+      hold() {
+        fall.ready=true;
+        // However ready, only so many come down in the same breath.
+        return !fall.go || destruct.wreck.moving>=FALLING+2;
+      }});
+    return fall;
+  }
+  const preparing=()=>{let n=0;for (const f of coming) if (!f.ready) n++;return n;};
+
+  /** The road ahead at station s, at this speed. Returns how freely it may walk, 0..1: a house that is not ready yet holds it up. */
+  function advance(s,speed,at) {
+    let free=1;
+    const lead=14+speed*AHEAD;
+    while (road.length && (gone(road[0]) || road[0].station<s-30)) road.shift();
+    for (const e of road) {
+      const left=e.station-s;
+      if (left>lead) break;
+      if (gone(e)) continue;
+      if (!e.fall && preparing()<PREPARING) prepare(e,{dx:at.dx,dz:at.dz,speed:Math.max(10,speed*1.7),x:at.x-at.dx*8,z:at.z-at.dz*8,y:e.base+3});
+      if (left<(e.height>18?9:6.5)) {
+        e.fall?.release();
+        if (!gone(e) && left<4) free=Math.min(free,e.fall?.ready || !e.fall?.ready && performance.now()-(e.fall?.at ?? performance.now())<4500?.12:.6);
+      }
+    }
+    return free;
+  }
+  /** Trees, poles, fences and bushes about a point give way along (dx,dz). */
+  function trample(x,z,r,dx,dz,speed=16) {
+    let trees=0;
+    const loose=[];
+    for (const c of view.colliders(x,z,r)) {
+      if (c.gone) continue;
+      const kind=c.kind ?? 'building';
+      if (kind==='tree' || kind==='saguaro') {
+        if (trees++>5) continue;
+        const ox=c.x-x,oz=c.z-z,side=ox*-dz+oz*dx<0?-1:1,ux=dx*.8-dz*side*.6,uz=dz*.8+dx*side*.6;
+        destruct.damage({weapon:'car',collider:c,x:c.x,y:c.y0+2,z:c.z,nx:-ux,nz:-uz,dx:ux,dz:uz,speed:60,mass:1e9});
+        const t=destruct.trees.at(c.x,c.z);
+        if (t) t.rate=Math.max(t.rate,.9+.5*Math.random());
+      } else if (!/^(building|tank|roof|wall|pier|abutment|rock|span|rubble|car|poolwall)$/.test(kind)) destruct.damage({weapon:'car',collider:c,x,y:c.y0+1,z,nx:-dx,nz:-dz,dx,dz,speed,mass:1e9,push:{far:120,detail:.5}});
+    }
+    for (const n of destruct.pieces.instances(x,z,r)) if (loose.length<14 && n.kind!=='wire' && n.h>.2) loose.push(destruct.pieces.dress(n,null));
+    const breaks=loose.filter(n=>n.rule.act!=='none');
+    if (breaks.length) destruct.shatter(breaks,{dx,dz,speed:12,weapon:'car',quiet:breaks.length>6});
+    let bushes=0;
+    for (const s of plants?.shrubs?.(x,z,r*.8) ?? []) if (bushes++<10 && plants.takeShrub(s.x,s.z,.08)) effects.leaves(s.x,s.y+s.height*.5,s.z,.4,s.tint,.5);
+  }
+  /** A foot comes down. */
+  function footfall({x,y,z,force=1},{dx,dz}) {
+    const g=view.groundAt(x,z,y+3),gy=g?.y ?? y,wet=view.waterAt(x,z),deep=wet && wet.y>gy+.3,hard=/road|asphalt|concrete|pav|walk|lot|bridge/.test(`${g?.surface ?? ''}${g?.finish ?? ''}`);
+    cars.step(x,z,force);
+    trample(x,z,7.5,dx,dz);
+    if (deep) {for (let k=0;k<5;k++) effects.splash(x+Math.cos(k*1.26)*5,wet.y,z+Math.sin(k*1.26)*5,9*force);hooks.splash?.(x,wet.y,z);return;}
+    // The sole's own print, cracks running out from it, and the ring of dust it drives out.
+    prints.add(x,z,Math.atan2(dx,dz),force,hard);
+    const c=hard?[.46,.45,.43]:[.36,.31,.22],ring=Math.round(20*quality);
+    for (let k=0;k<ring;k++) {
+      const a=k/ring*6.283+Math.random()*.2,v=9+7*Math.random();
+      effects.particles.smoke({x:x+Math.cos(a)*4.5,y:gy+.7,z:z+Math.sin(a)*4.5,vx:Math.cos(a)*v*force,vy:.6+1.4*Math.random(),vz:Math.sin(a)*v*force,size:1.6,sizeEnd:6+3*Math.random(),r:c[0],g:c[1],b:c[2],alpha:.34,life:2+1.4*Math.random(),drag:1.9,spin:Math.random()-.5,wind:.3,fadeIn:.05});
+    }
+    for (let k=0;k<10*quality;k++) {const a=Math.random()*6.283,d=4+Math.random()*2.5;effects.debris.piece(Math.random()<.5?'slab':'chunk',{x:x+Math.cos(a)*d,y:gy+.3,z:z+Math.sin(a)*d,vx:Math.cos(a)*(2+5*Math.random()),vy:3+6*Math.random(),vz:Math.sin(a)*(2+5*Math.random()),size:hard?[.5+.7*Math.random(),.16,.4+.6*Math.random()]:[.3,.2,.3],color:hard?[.12,.12,.125]:[.16,.12,.08],life:26},Math.random);}
+    shake(x,z,34*force,2);
+  }
+  /** Windows of the nearest few buildings go. */
+  function shake(x,z,reach,most=3) {
+    let n=0;
+    for (const e of town) {
+      if (n>=most || gone(e) || e.fall?.ready || Math.hypot(e.x-x,e.z-z)-e.r>reach) continue;
+      const b=build.buildingOf(e.c);
+      if (b) {build.windows(b,x+clamp(e.x-x,-e.r,e.r),e.base+2+Math.random()*Math.min(e.height,22),z+clamp(e.z-z,-e.r,e.r),9+reach*.12);n++;}
+    }
+  }
+  /** What it may tear at from here: the tallest within reach beside it that can still fall. */
+  function beside(at,reach,least=9) {
+    let best=null,most=0;
+    for (const e of town) {
+      if (gone(e) || e.fall || e.height<least || e.mark<6) continue;
+      const gap=ringGap(e.ring,at.x,at.z),dx=e.x-at.x,dz=e.z-at.z,ahead=(dx*at.dx+dz*at.dz)/(Math.hypot(dx,dz) || 1);
+      if (gap>reach || gap<1 || ahead<-.35) continue;
+      const k=Math.min(e.height,70)+Math.min(30,Math.sqrt(e.area))-gap*.4-(e.area>2600?40:0);
+      if (k>most) {most=k;best=e;}
+    }
+    return best;
+  }
+  /** Struck by a claw or a tail: what is ready falls; what is too large to fall loses the part that was struck. */
+  function struck({x,y,z,r,dx,dz}) {
+    trample(x,z,Math.min(6,r),dx,dz,20);
+    for (const e of town) {
+      if (gone(e) || Math.hypot(e.x-x,e.z-z)>e.r+r || y>e.base+e.height+r || ringGap(e.ring,x,z)>r) continue;
+      if (e.fall) {e.fall.release();continue;}
+      const b=build.buildingOf(e.c);
+      if (!b || e.part>3) continue;
+      e.part++;
+      build.hurt(b,b.full*.16,{x,y:clamp(y,e.base+2,e.base+e.height-1),z,nx:-dx,nz:-dz,weapon:'car',size:3.4,reach:9,direct:true,power:420,radius:8,push:{dx,dz,speed:12,far:far(x,z),detail:.5}});
+      effects.masonry(x,y,z,-dx,.3,-dz,3.5,b.material,null,14);
+    }
+  }
+  function update() {
+    for (const f of coming) {
+      if (gone(f.e)) {coming.delete(f);hooks.felled?.(f.e,f);}
+      else if (!f.go && f.ready && performance.now()-f.at>20000) f.release(); // never stands half taken apart
+    }
+  }
+  return {
+    survey,prepare,advance,trample,footfall,shake,beside,struck,update,gone,
+    /** Buildings that stand about a place, nearest first. */
+    about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
+    get town() {return town;},get falling() {return destruct.wreck.moving;},get waiting() {return coming.size;},
+    /** What is after: the building at the pin, or the nearest to it. */
+    landmark:()=>town.filter(e=>e.mark<26).sort((a,b)=>a.mark-b.mark || b.height-a.height)[0] ?? null,
+    /** After the town was given back, whole or as it was a moment ago. */
+    restore() {for (const e of town) if (!gone(e)) {e.fall=null;e.part=0;}coming.clear();onRoad();},
+  };
+}

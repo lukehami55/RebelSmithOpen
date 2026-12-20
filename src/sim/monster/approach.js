@@ -126,3 +126,27 @@ export function createWay(path) {
     return {x,z,dx:dx/l,dz:dz/l,yaw:Math.atan2(dx,dz)};
   }};
 }
+
+/** How near a footprint comes to the way and where it is first met. stations: [{s,x,z}] along it; r: the footprint's own reach. */
+export function approachOf(stations,ring,r,x,z,wide=8.5) {
+  let gap=Infinity,s=0,met=false;
+  for (const p of stations) {
+    const least=Math.hypot(x-p.x,z-p.z)-r;
+    if (least>Math.min(gap,400) || met && least>wide) continue;
+    const d=gapOf(ring,p.x,p.z);
+    if (!met && d<gap) s=p.s;
+    gap=Math.min(gap,d);
+    if (d<wide) met=true;
+  }
+  return {gap,s};
+}
+/** Metres from a point to a footprint, 0 inside it. */
+function gapOf(ring,x,z) {
+  let best=Infinity,inside=false;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const [ax,az]=ring[j],[bx,bz]=ring[i],ux=bx-ax,uz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/(ux*ux+uz*uz || 1)));
+    best=Math.min(best,Math.hypot(x-ax-ux*t,z-az-uz*t));
+    if (bz>z!==az>z && x<(ax-bx)*(z-bz)/(az-bz)+bx) inside=!inside;
+  }
+  return inside?0:best;
+}

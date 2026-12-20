@@ -1,0 +1,240 @@
+// simulator.html?mode=monster — Save the City. A monster walks through the real town toward the place the player chose; what
+// they throw brings it down before it gets there. The screens and the player's line are here, the fight itself in fight.js.
+import '../sim.css';
+import {loadSettings,TIERS} from '../../settings.js';
+import {tierOf} from '../../game/settings.js';
+import {computeWorldOrigin,toWorld} from '../../data/geography.js';
+import {createMapSource} from '../../game/nav/map-source.js';
+import {createArrival} from '../../ui/arrival.js';
+import {reduced} from '../../ui/dom.js';
+import {createSetup} from '../setup.js';
+import {createLink} from '../link.js';
+import {readShot} from '../shot.js';
+import {clicking} from '../charge.js';
+import {distanceText} from '../rules.js';
+import {createWay} from './approach.js';
+import {askApproach} from './ask-approach.js';
+import {createHand} from './hand.js';
+import {createHud} from './hud.js';
+import {createSound} from './sound.js';
+
+document.title='Save the City | RebelSmith Simulator';
+const params=new URLSearchParams(location.search),settings=loadSettings(params);
+const canvas=document.getElementById('scene'),sound=createSound({enabled:settings.sound!=='off'});
+const link=createLink(receive),arriving=createArrival({onCancel:()=>toSetup()});
+document.body.append(arriving.root);
+const setup=createSetup({ball:{name:'Save the City'},title:'What will you protect?',target:false,plan,onPlay:open,
+  words:{pin:'Protect this',hint:'The place the monster is after',find:'Landmark, address or city',play:'Defend it',ask:'Find a place, then drop the pin on what you want to protect.',wait:'Looking for the way it will come…'}});
+const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toSetup(),onReplay:replay,onExitReplay:endReplay});
+let state='setup',building,stage,arena,source,fight,pins,found,way,pin,name='';
+let visit=0,last=0,survey=null,start=null,placedAt=0,rehearsal=null,frames=0,hintAt=0,threw=false,since=0;
+if (!link.hosted || clicking(params)) createHand({canvas,ready:()=>state==='playing',onShot:receive});
+
+const FROM={water:'It comes out of the water',street:'It comes down the street',land:'It comes across open land'};
+async function plan({start:place,signal}) {
+  loadScene().catch(()=>{}); // the renderer and its effects are fetched while the way is worked out
+  const route=await askApproach(place,signal,stage?.world.net);
+  return {route,path:route.path.map(([lat,lon])=>[lon,lat]),summary:`${FROM[route.from]} · ${distanceText(route.length)} to cross`};
+}
+function loadScene() {return Promise.all([import('../stage.js'),import('../arena.js'),import('./fight.js')]);}
+async function build() {
+  const [{createStage},{createArena},{createFight}]=await loadScene(),base=import.meta.env.BASE_URL;
+  const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base});
+  arena=createArena(made.world);
+  source=createMapSource(made.world);
+  fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),
+    hooks:{round:told,hit:struck,cut:hud.cut,begin() {hud.begin();become('playing');since=0;}}});
+  stage=made;
+}
+
+function syncTracker() {
+  const live=state==='playing' && !document.hidden;
+  if (live) link.connect();else link.pause();
+  sound.setPaused(document.hidden || !['reveal','playing','ending','replay'].includes(state));
+}
+function become(next) {state=next;syncTracker();}
+
+// --- what it says -------------------------------------------------------------------
+const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!']};
+const opened={id:null,seconds:1};
+function told(type,e) {
+  if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;hud.say(WAYS[e.id][0],e.seconds,'hot');}
+  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.say('');}}
+  else if (type==='temper') hud.say(e.n===1?'Now it is angry':'Last stand!',3.2);
+  else if (type==='reel') hud.say('Choose where it falls',6,'good');
+  else if (type==='lane') hud.say(fight.round.reeling>6?'Throw now to drop it there':'Choose where it falls',5,'good');
+  else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
+  else if (type==='over') finish(e.result==='won');
+}
+function struck(out) {if (out.kind==='open') hud.say(WAYS[out.weak][1],1.8,'good');}
+
+// --- a round ---------------------------------------------------------------------------
+async function open(chosen,route) {
+  const id=++visit;
+  pins=chosen;found=route;
+  become('building');
+  hud.hide();setup.show(false);sound.quiet();
+  const {lat,lon}=chosen.start,label=chosen.start.name ?? `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  name=shortName(chosen.start.name) ?? 'your pin';
+  // The world is made about the middle of the walk, so that all of it stands and nothing has to come in during the fight.
+  const [mlat,mlon]=middleOf(route.path),place={lat:mlat,lon:mlon,name:label};
+  arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
+  try {
+    await (building ??= build());
+    if (id!==visit) return;
+    fight.reset();
+    stage.open(place);
+    source.open(stage.origin);
+    way=createWay(route.path.map(([a,b])=>toWorld(a,b,stage.origin)));
+    const [x,z]=toWorld(lat,lon,stage.origin);
+    pin={x,z};survey=start=rehearsal=null;frames=0;threw=false;
+    become('loading');
+  } catch (error) {
+    building=null;
+    if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
+  }
+}
+const shortName=text=>text && !/^[-\d., ]+$/.test(text)?text.split(',')[0]:null;
+function middleOf(path) {
+  const o=computeWorldOrigin(...path[0]),points=path.map(([a,b])=>toWorld(a,b,o)),w=createWay(points),[x,z]=w.point(w.length*.52);
+  let best=0,least=Infinity;
+  points.forEach(([px,pz],i)=>{const d=Math.hypot(px-x,pz-z);if (d<least) {least=d;best=i;}});
+  return path[best];
+}
+function begin() {
+  hud.opening(name);
+  become('reveal');
+}
+function retry() {
+  if (state!=='paused' && state!=='finished') return;
+  arriving.cut();hud.hide();hud.cover();sound.quiet();
+  frames=0;become('restarting');
+}
+function finish(won) {
+  fight.over();
+  become('finished');
+  hud.finish(won,fight.result);
+  sound.finish(won);
+}
+function replay() {
+  if (state!=='finished') return;
+  hud.hide();hud.cover();sound.quiet();
+  fight.startReplay();
+  frames=0;become('seeking');
+}
+function endReplay() {
+  if (state!=='replay' && state!=='seeking') return;
+  fight.over();
+  become('finished');hud.hide();hud.endReplay();
+}
+function toSetup(message='') {
+  visit++;become('setup');
+  sound.quiet();
+  arriving.cut();hud.hide();setup.show(true);
+  if (message) setup.say(message,true);
+}
+const numbers=()=>({hp:fight.round.hp,metres:Math.max(0,way.length-fight.round.s)+46,name});
+function pause() {
+  if (state!=='playing') return;
+  become('paused');hud.menu(numbers());
+}
+function resume() {
+  if (state!=='paused' || document.hidden) return;
+  become('playing');hud.resume();
+}
+function receive(data) {
+  const shot=readShot(data);
+  if (!shot || state!=='playing' || document.hidden || !fight.launch(shot)) return;
+  if (!threw) {threw=true;hud.say('');}
+}
+
+for (const type of ['pointerdown','keydown']) addEventListener(type,sound.unlock,{capture:true});
+addEventListener('keydown',event=>{
+  if (event.code!=='Escape' || event.repeat || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (state==='paused') resume();
+  else if (state==='replay' || state==='seeking') endReplay();
+  else if (['building','loading','restarting'].includes(state)) toSetup();
+  else pause();
+});
+document.addEventListener('visibilitychange',()=>{if (document.hidden) pause();syncTracker();});
+addEventListener('pagehide',()=>{pause();link.pause();});
+canvas.addEventListener('webglcontextlost',()=>toSetup('The graphics card was reset. Reload to play again.'));
+
+// --- frames -------------------------------------------------------------------------------
+const HOME={x:0,z:0},STILL={x:0,z:0};
+function loading(now,dt) {
+  stage.update(HOME,dt,true);
+  arena.prepare(0,0,6);
+  const p=stage.loading(now,HOME);
+  if (p.dead) {toSetup(p.note);return;}
+  let fraction=.9*p.fraction,{note}=p;
+  if (!start && p.ready && !stage.world.fresh && !arena.view.solids.pending) {
+    survey ??= fight.prepare(way,pin);
+    for (const end=performance.now()+9;!survey.done && performance.now()<end;) if (survey.next().done) survey={done:true};
+    note='Finding your stand';fraction=.95;
+    if (survey.done) {
+      if (!rehearsal) {fight.begin();fight.look();rehearsal=fight.rehearse();}
+      if (++frames>5) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
+    }
+  }
+  arriving.progress({fraction:start?1:Math.min(.97,fraction),note});
+  arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(start)});
+  if (rehearsal) {fight.destruct.update(dt);fight.effects.update(dt,stage.camera);}
+  if (!rehearsal && !start) return;
+  stage.draw(dt);
+  if (!start || !arriving.ready && now-placedAt<7000) return;
+  arriving.leave();begin();
+}
+/** The town given back behind the cover, and a few frames of it drawn before it is shown again. */
+function restarting(dt) {
+  if (!frames) {fight.restore();fight.begin();fight.look();}
+  fight.destruct.update(0);
+  arena.prepare(0,0,6);
+  stage.update(HOME,dt,true,STILL);stage.draw(dt);
+  if (++frames<4 || arena.view.solids.pending && frames<60) return;
+  hud.reveal();begin();
+}
+function marks(now) {
+  hud.show(numbers(),now);
+  const {id}=opened,w=id && fight.round.spots[id]>0?fight.creature.weak().find(q=>q.id===id):null;
+  if (!w) {hud.ring(null);return;}
+  const e=stage.camera.matrixWorldInverse.elements,p=stage.camera.projectionMatrix.elements;
+  const x=e[0]*w.x+e[4]*w.y+e[8]*w.z+e[12],y=e[1]*w.x+e[5]*w.y+e[9]*w.z+e[13],z=e[2]*w.x+e[6]*w.y+e[10]*w.z+e[14];
+  hud.ring(z>-1?null:{id,x:(1+x*p[0]/-z)/2*innerWidth,y:(1-y*p[5]/-z)/2*innerHeight},fight.round.spots[id]/opened.seconds);
+}
+function mix() {
+  const r=fight.round,playing=state==='playing',near=1-Math.max(0,way.length-r.s)/way.length;
+  return {on:playing || state==='ending',heat:playing?Math.min(1,.12+.3*r.temper+.35*near):.3,open:Boolean(opened.id),last:playing && r.state==='reel',
+    siren:state==='reveal'?1:playing?.5:.2,ride:fight.stand.riding?1:0,rotor:state==='replay'?0:1,height:40};
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
+  last=now;
+  if (!stage || document.hidden || !['loading','reveal','playing','ending','seeking','replay','restarting'].includes(state)) return;
+  stage.tick(now);
+  if (state==='loading') {loading(now,dt);return;}
+  if (state==='restarting') {restarting(dt);return;}
+  let moved=dt;
+  if (state==='seeking') {
+    const ready=fight.readyReplay();
+    if (++frames<4 || !ready && frames<150) return;
+    hud.reveal();hud.replay();become('replay');
+  }
+  if (state==='replay') {
+    const shot=fight.replay(Math.min(dt,.05));
+    moved=shot.dt;hud.scrub(shot.progress);
+    if (shot.done) {endReplay();return;}
+  } else moved=fight.update(Math.min(dt,.05));
+  if (state==='playing') {
+    since+=dt;
+    if (!threw && since>1 && !opened.id && now>hintAt) {hintAt=now+6000;hud.say(link.hosted?'Throw at the monster':'Hold and release to throw',5);}
+    marks(now);
+  }
+  sound.update(dt,stage.camera,mix());
+  arena.prepare(0,0);
+  stage.update(HOME,dt,false,STILL);
+  stage.draw(moved);
+}
+requestAnimationFrame(frame);
+if (params.has('qa')) window.monster={setup,link,sound,retry,replay,get stage(){return stage;},get fight(){return fight;},get state(){return state;},get way(){return way;},get pin(){return pin;},get route(){return found;},get opened(){return opened;}};

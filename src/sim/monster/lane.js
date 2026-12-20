@@ -1,0 +1,68 @@
+// Where it would fall: its shadow laid down beforehand over whatever lies there, street, park or roofs. Green where nothing stands
+// under it, red where much does, so that the way to choose is seen and not read.
+import * as THREE from 'three';
+
+const N=34,M=13; // cells along it and across it
+const COLOURS=[[.36,1,.1],[1,.66,.06],[1,.13,.07]];
+
+export function createLane(scene,topAt) {
+  const geometry=new THREE.BufferGeometry(),count=(N+1)*(M+1),position=new Float32Array(count*3),uv=new Float32Array(count*2),index=[];
+  for (let j=0;j<=N;j++) for (let i=0;i<=M;i++) {uv[(j*(M+1)+i)*2]=i/M*2-1;uv[(j*(M+1)+i)*2+1]=j/N;}
+  for (let j=0;j<N;j++) for (let i=0;i<M;i++) {const a=j*(M+1)+i;index.push(a,a+M+1,a+1,a+1,a+M+1,a+M+2);}
+  geometry.setAttribute('position',new THREE.BufferAttribute(position,3));geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));geometry.setIndex(index);
+  const uniforms={uTime:{value:0},uTone:{value:new THREE.Color()},uShow:{value:0}};
+  const material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8,
+    vertexShader:'varying vec2 vQ;void main(){vQ=uv;vec4 p=modelViewMatrix*vec4(position,1.);p.xyz*=max(.9,1.-1.6/max(length(p.xyz),1.));gl_Position=projectionMatrix*p;}',
+    // A giant lying on its face: legs, hips, shoulders with the arms thrown out, head.
+    fragmentShader:`varying vec2 vQ;uniform float uTime;uniform vec3 uTone;uniform float uShow;
+    float limb(vec2 p,vec2 a,vec2 b,float r){vec2 d=b-a;float t=clamp(dot(p-a,d)/dot(d,d),0.,1.);return length(p-a-d*t)-r;}
+    void main(){
+      vec2 p=vec2(vQ.x*13.,vQ.y*66.);float m=abs(p.x);vec2 q=vec2(m,p.y);
+      float d=min(min(limb(q,vec2(4.5,2.),vec2(3.5,25.),3.),limb(q,vec2(1.,25.),vec2(1.5,44.),6.2)),min(limb(q,vec2(6.,43.),vec2(10.4,52.),2.5),limb(q,vec2(0.,44.),vec2(0.,58.),4.1)));
+      float body=1.-smoothstep(-.8,.5,d),edge=1.-smoothstep(.25,1.15,abs(d)),glow=exp(-max(d,0.)*.55);
+      float run=fract(vQ.y*5.-uTime*.8),chevron=smoothstep(.0,.18,run)*(1.-smoothstep(.5,.72,run));
+      float a=body*(.42+.2*chevron)+edge*.95+glow*.16;
+      gl_FragColor=vec4(mix(uTone*.5,uTone*1.5,clamp(edge+chevron*body*.5,0.,1.)),a*uShow);
+      if(gl_FragColor.a<.01)discard;
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+  const mesh=new THREE.Mesh(geometry,material);
+  Object.assign(mesh,{name:'where it falls',frustumCulled:false,visible:false,renderOrder:5});
+  scene.add(mesh);
+  let lanes=[],shown=-1,want=0;
+  function* drape({x,z},lane) {
+    const s=Math.sin(lane.yaw),c=Math.cos(lane.yaw),p=lane.points=new Float32Array(count*3);
+    for (let j=0;j<=N;j++) {
+      for (let i=0;i<=M;i++) {
+        const a=(i/M*2-1)*13,b=j/N*66,px=x+s*b-c*a,pz=z+c*b+s*a,o=(j*(M+1)+i)*3;
+        p[o]=px;p[o+1]=(topAt(px,pz)?.y ?? 0)+.5;p[o+2]=pz;
+      }
+      if (j%3===2) yield;
+    }
+  }
+  return {
+    /** Lays the ways out, a few rows at a time. lanes: round.js lanesOf. */
+    *lay(at,list) {
+      const worst=Math.max(1,...list.map(l=>l.cost));
+      lanes=list;
+      for (const l of list) {const k=l.cost/worst;l.tone=l.cost<40 || k<.06?0:k<.55?1:2;yield* drape(at,l);}
+    },
+    show(i) {
+      const l=lanes[i];
+      if (!l?.points) return;
+      if (shown!==i) {shown=i;position.set(l.points);geometry.attributes.position.needsUpdate=true;uniforms.uShow.value=0;uniforms.uTone.value.setRGB(...COLOURS[l.tone]);}
+      want=1;mesh.visible=true;
+    },
+    hide() {want=0;shown=-1;},
+    clear() {want=0;shown=-1;lanes=[];uniforms.uShow.value=0;mesh.visible=false;},
+    get tone() {return lanes[shown]?.tone ?? 0;},
+    update(dt) {
+      uniforms.uTime.value+=dt;
+      const u=uniforms.uShow;
+      u.value+=(want-u.value)*Math.min(1,dt*5);
+      if (!want && u.value<.01) mesh.visible=false;
+    },
+    rehearse(on) {mesh.visible=on;},
+  };
+}

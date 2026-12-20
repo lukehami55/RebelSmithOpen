@@ -1,0 +1,152 @@
+// The monster as the game plays it: it walks the road the round has worked out (round.js), turns to what it is about to do, and what
+// its feet, claws, tail and breath touch is handed to the town (wrecking.js). How it moves is the creature's own (creature/).
+import {ringGap} from '../../world/destruction.js';
+
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+export const GATE=62; // metres it comes before its road begins: out from behind what stands there
+
+export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks}) {
+  const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
+  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0;
+  const height=(x,z)=>{
+    // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
+    const g=view.groundAt(x,z)?.y ?? at.y,w=view.waterAt(x,z);
+    return w && w.y-g>12?w.y-12:g;
+  };
+  /** The road as far as it goes, and straight on at either end. */
+  function along(d) {
+    const p=way.at(d),over=d<0?d:d>way.length?d-way.length:0;
+    return over?{...p,x:p.x+p.dx*over,z:p.z+p.dz*over}:p;
+  }
+  const bearing=p=>Math.atan2(p.x-at.x,p.z-at.z);
+
+  creature.onStep=e=>{
+    const far=Math.hypot(e.x-eye().x,e.z-eye().z);
+    wrecking.footfall(e,at);
+    hooks.step(e,far);
+  };
+  creature.onStrike=e=>{
+    wrecking.struck(e);
+    if (plan?.fall && Math.hypot(plan.target.x-e.x,plan.target.z-e.z)<plan.target.r+e.r+9) plan.fall.release();
+    hooks.strike(e);
+  };
+  creature.onLand=e=>{landing=e;hooks.land(e);};
+
+  /** What an act of the round's looks like. */
+  function act({name,seconds,side=1}) {
+    if (name==='breath') {
+      // It draws breath at the player's face, and spends it on the street between.
+      const b=bearing(eye()),spread=.5+Math.random()*.3,a=b+(Math.random()<.5?-1:1)*spread,r=62+Math.random()*22;
+      const spot=wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,38)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
+      plan={name,target:{x,y:(view.groundAt(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0};
+      want=b;
+      creature.act('breath',{target:plan.target,inhale:seconds,seconds:3});
+    } else if (name==='swipe') {
+      const target=wrecking.beside(at,creature.reach+8),b=bearing(eye());
+      // Its back comes round to the player as it goes for something.
+      let goal=target?bearing(target):b+(Math.random()<.5?-1:1)*2;
+      const off=turnTo(b,goal),least=1.75;
+      if (Math.abs(off)<least) goal=b+Math.sign(off || 1)*least;
+      want=goal;
+      plan={name,target:target ?? null,fall:null,t:0,next:2.3,blows:0,side:target?Math.sign(turnTo(goal,bearing(target))) || 1:1};
+      if (target) {const dx=target.x-at.x,dz=target.z-at.z,l=Math.hypot(dx,dz) || 1,cross=plan.side;plan.fall=wrecking.prepare(target,{dx:dx/l*.6+dz/l*cross*.8,dz:dz/l*.6-dx/l*cross*.8,y:target.base+Math.min(target.height*.62,30),r:7,h:12,speed:12,by:'claw'});}
+    } else if (name==='lunge') {want=null;plan={name,t:0};}
+    else if (name==='roar') {want=bearing(eye());creature.act('roar');plan={name,t:0};}
+  }
+  function leave() {
+    if (plan?.fall) plan.fall.release();
+    want=null;plan=null;
+  }
+  function stagger({side=0,weak,seconds}) {
+    leave();
+    creature.stop();
+    creature.act('stagger',{side,strength:weak==='back'?.8:1,seconds});
+  }
+
+  /** The breath where it goes: from the jaws to what it meets, and what it meets burns. */
+  function breathe(dt) {
+    if (!creature.firing) {fire=Math.max(0,fire-dt*4);return;}
+    fire=Math.min(1,fire+dt*5);
+    const {mouth:m}=creature,aim=plan?.target;
+    let dx=m.dx,dy=m.dy,dz=m.dz;
+    if (aim) {
+      const sweep=Math.sin(clock*1.5)*.2*(plan.sweep ?? 1),ax=aim.x-m.x,az=aim.z-m.z,c=Math.cos(sweep),q=Math.sin(sweep),ay=aim.y-m.y,l=Math.hypot(ax,ay,az) || 1;
+      dx=(ax*c-az*q)/l;dz=(ax*q+az*c)/l;dy=ay/l;
+    }
+    const h=view.raycast(m.x,m.y,m.z,dx,dy,dz,170),reach=h?.t ?? 120,p=effects.particles,v=78,life=Math.min(1.5,reach/v*1.12);
+    for (let n=Math.round(dt*95*(.5+.5*fire));n>0;n--) {
+      const a=Math.random()*dt*v,w=5.5,size=1.1+Math.random()*.8;
+      p.ball({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v+(Math.random()-.5)*w,vy:dy*v+(Math.random()-.5)*w,vz:dz*v+(Math.random()-.5)*w,size,sizeEnd:6.5+Math.random()*3.5,r:.06,g:.05,b:.045,r2:.12,g2:.11,b2:.1,heat:1.25,alpha:.9,life:life*(.8+Math.random()*.3),drag:.35,lift:1.5,spin:(Math.random()-.5)*4,fadeIn:.03});
+    }
+    effects.glow.flash(m.x+dx*6,m.y+dy*6,m.z+dz*6,16,.12,[1,.5,.16],1.4);
+    if (h && (fireClock-=dt)<=0) {
+      fireClock=.15;
+      destruct.ignite(h.x,h.y,h.z,{heat:2.6,reach:7.5,force:true});
+      effects.glow.fire('breath',h.x,h.y+2,h.z,19,1);
+      for (let k=0;k<3;k++) effects.burn(h.x+(Math.random()-.5)*8,h.y+1,h.z+(Math.random()-.5)*8,4,1);
+      wrecking.shake(h.x,h.z,16,1);
+    }
+    hooks.breath(fire,m);
+  }
+
+  function update(dt) {
+    clock+=dt;
+    if (plan) {
+      plan.t+=dt;
+      if (plan.name==='swipe' && plan.t>plan.next && !creature.action && plan.blows<3) {
+        // It waits for the tower to be ready to fall before it strikes it.
+        if (!plan.fall || plan.fall.ready || plan.t>7 || plan.blows) {
+          const side=plan.blows%2?-plan.side:plan.side;
+          creature.act(plan.blows===2?'tail':'swipe',{side});
+          plan.blows++;plan.next=plan.t+3.1;
+        }
+      }
+    }
+    const walking=round.state==='walk' || round.state==='reveal',before=s;
+    if (round.state==='walk') s=Math.max(s,round.s);
+    const p=along(s);
+    const heading=want ?? p.yaw,gap=turnTo(at.yaw,heading),rate=clamp(gap*1.5,-.95,.95);
+    turn+=(rate-turn)*Math.min(1,dt*3.2);
+    at.yaw+=turn*dt;
+    at.x=p.x;at.z=p.z;at.dx=p.dx;at.dz=p.dz;at.y=height(p.x,p.z);
+    const e=eye();
+    look.x=e.x;look.y=e.y;look.z=e.z;
+    creature.update(dt,{x:at.x,z:at.z,yaw:at.yaw,ground:height,look:walking && Math.abs(turnTo(at.yaw,bearing(e)))<1.2?look:null});
+    walked+=Math.abs(s-before);
+    if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);}
+    breathe(dt);
+  }
+  return {
+    at,act,leave,stagger,update,creature,along,
+    begin(chosen,fight) {
+      way=chosen;round=fight;s=-GATE;turn=walked=trodden=fire=clock=0;want=plan=landing=null;
+      const p=along(s);
+      creature.reset();
+      Object.assign(at,{x:p.x,z:p.z,y:height(p.x,p.z),yaw:p.yaw,dx:p.dx,dz:p.dz});
+      creature.place(p.x,p.z,p.yaw);
+    },
+    /** Walks on without the round: the reveal. */
+    come(dt,speed) {s=Math.min(0,s+speed*dt);},
+    get s() {return s;},get landing() {return landing;},get plan() {return plan;},
+    get body() {return creature.volumes();},
+    get heading() {return bearing(eye());},
+    face(yaw) {want=yaw;},
+    reel() {leave();creature.stop();creature.act('reel',{});want=bearing(eye());},
+    topple(yaw) {leave();landing=null;creature.act('topple',{yaw});},
+    /** The ways it could fall from here, each with what stands under it: {yaw,cost}. */
+    falls(length=64,width=12) {
+      const costs=[];
+      for (let k=0;k<24;k++) {
+        const yaw=k/24*Math.PI*2,sx=Math.sin(yaw),cz=Math.cos(yaw);
+        let cost=0;
+        for (const e of wrecking.about(at.x+sx*length/2,at.z+cz*length/2,length*.62)) {
+          let gap=Infinity;
+          for (let d=6;d<=length;d+=6) gap=Math.min(gap,ringGap(e.ring,at.x+sx*d,at.z+cz*d));
+          if (gap<width) cost+=e.value*(e.mark<2?4:1);
+        }
+        costs.push({yaw,cost});
+      }
+      return costs;
+    },
+  };
+}
