@@ -3,12 +3,12 @@
 import {ringGap} from '../../world/destruction.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
-const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands clear of it
+const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands up in it
 export const GATE=62; // metres it comes before its road begins: out from behind what stands there
 
 export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
-  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,deep=false,foam=0,told=null;
+  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null;
   const height=(x,z)=>{
     // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
     const g=view.groundAt(x,z)?.y ?? at.y,w=view.waterAt(x,z);
@@ -16,7 +16,7 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
     if (!deep) return bed;
     // By the place and not by the time: a foot comes down where it will stand.
     const p=way.at(0),d=(x-p.x)*p.dx+(z-p.z)*p.dz;
-    return d<-RISEN?bed-SUNK*smooth(clamp((-RISEN-d)/(GATE-RISEN-13),0,1)):bed;
+    return d<-RISEN?bed-SUNK*smooth(clamp((-RISEN-d)/(gate-RISEN)/.8,0,1)):bed;
   };
   /** The road as far as it goes, and straight on at either end. */
   function along(d) {
@@ -53,7 +53,7 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
       const target=wrecking.beside(at,creature.reach+8),b=bearing(eye());
       // Its back comes round to the player as it goes for something.
       let goal=target?bearing(target):b+(Math.random()<.5?-1:1)*2;
-      const off=turnTo(b,goal),least=1.75;
+      const off=turnTo(b,goal),least=2.25;
       if (Math.abs(off)<least) goal=b+Math.sign(off || 1)*least;
       want=goal;
       plan={name,target:target ?? null,fall:null,t:0,next:2.3,blows:0,side:target?Math.sign(turnTo(goal,bearing(target))) || 1:1};
@@ -141,15 +141,20 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
   return {
     at,act,leave,stagger,update,creature,along,
     begin(chosen,fight) {
-      way=chosen;round=fight;s=-GATE;turn=walked=trodden=fire=clock=0;want=plan=landing=told=null;
-      const p=along(s),w=view.waterAt(p.x,p.z);
-      deep=Boolean(w && w.y-(view.groundAt(p.x,p.z)?.y ?? w.y)>.5);foam=0;
+      way=chosen;round=fight;gate=GATE;
+      // From water: as far back as the water goes, so that it comes up out of it and not down the other bank.
+      const depth=d=>{const p=along(d),w=view.waterAt(p.x,p.z);return w?w.y-(view.groundAt(p.x,p.z)?.y ?? w.y):0;};
+      let far=0;
+      while (far<GATE && depth(-far-4)>.5) far+=4;
+      deep=far>=20;if (deep) gate=Math.min(GATE,far);
+      s=-gate;foam=0;turn=walked=trodden=fire=clock=0;want=plan=landing=told=null;
+      const p=along(s);
       creature.reset();
       Object.assign(at,{x:p.x,z:p.z,y:height(p.x,p.z),yaw:p.yaw,dx:p.dx,dz:p.dz});
       creature.place(p.x,p.z,p.yaw);
     },
     /** Walks on without the round: the reveal. */
-    come(dt,speed) {s=Math.min(0,s+speed*dt);},
+    come(dt,speed) {s=Math.min(0,s+speed*gate/GATE*dt);},
     get s() {return s;},get landing() {return landing;},get plan() {return plan;},
     get body() {return creature.volumes();},
     get heading() {return bearing(eye());},

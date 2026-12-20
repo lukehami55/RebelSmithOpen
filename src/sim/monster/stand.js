@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*k*(k*(k*6-15)+10);
-const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[9,24,40,54];
+const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[[9,.1],[24,.2],[40,.37],[54,.33]]; // heights of it that should show, and how much each matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
 export function createStand({camera,arena,calm=false}) {
@@ -38,7 +38,7 @@ export function createStand({camera,arena,calm=false}) {
     for (let k=0;k<count;k++) {
       const s0=k*step,s1=(k+1)*step,feet=[0,.25,.5,.75,1].map(k=>lerp(s0,s1,k)).map(s=>{const p=way.at(s);return {...p,y:view.groundAt(p.x,p.z)?.y ?? 0};});
       let best=null;
-      for (const ahead of [104,124,86]) {
+      for (const ahead of [104,124,86,146]) {
         // Beyond the end of its road the way goes on straight, over the landmark.
         const s=s1+ahead,p=way.at(Math.min(L,s)),over=Math.max(0,s-L),cx=p.x+p.dx*over,cz=p.z+p.dz*over;
         for (const side of [0,14,-14,28,-28,44,-44,64,-64]) {
@@ -51,9 +51,9 @@ export function createStand({camera,arena,calm=false}) {
             if (!roomy(x,y,z)) continue;
             // As much of it as shows all the way, and above all never a moment with a house before it.
             let seen=0,least=1;
-            for (const f of feet) {let part=0;for (const h of POINTS) part+=(h<15?.14:.86/3)*sees(x,y,z,f.x,f.y+h,f.z);seen+=part/feet.length;least=Math.min(least,part);}
+            for (const f of feet) {let part=0;for (const [h,w] of POINTS) part+=w*sees(x,y,z,f.x,f.y+h,f.z);seen+=part/feet.length;least=Math.min(least,part);}
             // The landmark belongs in the last pictures, before it.
-            const sight=(seen+least)/2,score=sight*12-Math.max(0,y-floor-24)*.06-crowded(x,y,z,feet[2])*.22-Math.abs(Math.abs(side)-20)*.01-Math.abs(ahead-104)*.01-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
+            const sight=(seen+least)/2,score=sight*12-Math.max(0,y-floor-24)*.075-crowded(x,y,z,feet[2])*.22-Math.abs(Math.abs(side)-20)*.01-Math.abs(ahead-104)*.01-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
             if (!best || score>best.score) best={x,y,z,score,sight,side:Math.sign(side),s0,s1};
             if (sight>.96) break;
           }

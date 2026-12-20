@@ -23,7 +23,7 @@ export function createBeacon(scene,glow) {
       k+=((w?1:0)-k)*Math.min(1,dt*(w?5:9));
       if (w) {
         // Just clear of the hide on the side that is looked at, so that the body still hides it when it turns away.
-        const dx=eye.x-w.x,dy=eye.y-w.y,dz=eye.z-w.z,d=Math.hypot(dx,dy,dz),out=w.r*1.1;
+        const dx=eye.x-w.x,dy=eye.y-w.y,dz=eye.z-w.z,d=Math.hypot(dx,dy,dz),out=w.r*1.9;
         sprite.position.set(w.x+dx/d*out+w.nx*w.r*.4,w.y+dy/d*out+w.ny*w.r*.4,w.z+dz/d*out+w.nz*w.r*.4);
         // It beats, and faster as the time runs out. Far off it is given a little more than its size.
         const beat=.5+.5*Math.sin(clock*(5+9*(1-share))),size=w.r*(3.1+.8*beat)*Math.max(1,Math.min(1.7,d/150));
