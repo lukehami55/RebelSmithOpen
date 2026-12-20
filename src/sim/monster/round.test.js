@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRound,gradeOf,lanesOf,savedOf,shareOf,windowOf} from './round.js';
 import {aimOf,arc,flightOf,meets,powerOf,strike,targetOf} from './throw.js';
+import {lob} from './hurled.js';
 
 const seeded=s=>()=>(s=(s*16807)%2147483647)/2147483647;
 /** A whole round: one throw every `every` s at `speed`, which strikes the body with chance `body` and an open spot with chance `spot`. */
@@ -102,6 +103,14 @@ test('the ways it may fall are the kindest, the cruellest and one between',()=>{
 });
 
 // --- the throw ---
+test('a thrown piece comes straight on: seen all the way, never out of the top of the picture',()=>{
+  const a={x:0,y:45,z:0},b={x:4,y:22,z:110},T=5,dt=1/60;
+  for (let left=T-dt;left>.05;left-=dt) {
+    const v=lob(a,b,left);a.x+=v.x*dt;a.y+=v.y*dt-v.g/2*dt*dt;a.z+=v.z*dt;
+    if (left>.25*T) assert.ok((a.y-19)/(110-a.z)<.5,`${left.toFixed(1)} s before: ${((a.y-19)/(110-a.z)).toFixed(2)}`);
+  }
+  assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<3);
+});
 test('the arc arrives where it was sent',()=>{
   const a={x:0,y:30,z:0},b={x:40,y:22,z:190},t=1.4,v=arc(a,b,t);
   assert.ok(Math.abs(a.x+v.vx*t-b.x)<1e-9 && Math.abs(a.y+v.vy*t-9.81*t*t/2-b.y)<1e-9 && Math.abs(a.z+v.vz*t-b.z)<1e-9);

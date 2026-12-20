@@ -125,13 +125,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     hardest=Math.max(hardest,shell.speed);
     creature.hurt=1-round.hp/100;
     creature.hit({part,x,y,z,dx,dy,dz,strength:out.great?5:2+.9*shell.power});
-    const big=out.great || out.kind==='last';
-    blows.burst({x,y,z,dx,dy,dz},out.kind==='last'?1.4:big?1:out.kind==='broken'?.35:.05+.12*shell.power);
+    const big=out.great || out.kind==='last',off=Math.hypot(x-eye().x,y-eye().y,z-eye().z);
+    blows.burst({x,y,z,dx,dy,dz},out.kind==='last'?1.4:big?1:out.kind==='broken'?.35:.05+.12*shell.power,off);
     sound.event('explosion',{x,y,z});
     for (let k=0;k<(big?22:9);k++) effects.debris.piece(k%3?'chunk':'slab',{x:x-dx,y,z:z-dz,vx:-dx*9*Math.random()+(Math.random()-.5)*14,vy:2+Math.random()*11,vz:-dz*9*Math.random()+(Math.random()-.5)*14,size:[.3+Math.random()*.6,.18+Math.random()*.2,.3+Math.random()*.5],color:[.05,.052,.05],life:20,trail:Math.random()<.2?1:0},Math.random);
     sound.say('hit',{at:{x,y,z},gain:big?1.2:.8});
     sound.say(big?'pain':'grunt',{at:{x,y,z},gain:big?1.1:.8,delay:.12});
-    if (big) {effects.glow.flash(x,y,z,46,.5,[1,.66,.3],3);stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
+    if (big) {effects.glow.flash(x,y,z,Math.min(46,off*.28),.4,[1,.66,.3],Math.min(3,off*.02));stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
     // Nothing it is doing: then it is thrown back by it, in mid-stride.
     if (out.kind==='body' || out.kind==='broken') creature.act('recoil',{side:lever(x,z)});
     hooks.hit(out,{x,y,z});
@@ -171,7 +171,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
       case 'act': giant.act(e);if (e.name==='hurl') hurled.reach(giant.claw);if (e.name==='charge') sound.say('roar',{at:creature.mouth,gain:1.1,rate:1.1});if (e.name==='breath') {sound.say('inhale',{at:creature.mouth,gain:.8,rate:3/Math.max(3,e.seconds)});sound.say('inhale',{at:creature.mouth,gain:1,rate:1,delay:Math.max(0,e.seconds-3)});}break;
       case 'done': giant.leave();hurled.take();break;
       case 'stage':
-        if (e.name==='hurl' && e.stage==='air') {const R=()=>(Math.random()-.5),q={x:R()*10,y:3+R()*4,z:R()*10};hurled.loose(()=>{const p=eye();return {x:p.x+q.x,y:p.y+q.y,z:p.z+q.z};},e.seconds);sound.say('roar',{at:giant.at,gain:.7,rate:1.25});sound.say('slow',{gain:.6});}
+        if (e.name==='hurl' && e.stage==='air') {const R=()=>(Math.random()-.5),q={x:R()*10,y:1.5+R()*3,z:R()*10};hurled.loose(()=>{const p=eye();return {x:p.x+q.x,y:p.y+q.y,z:p.z+q.z};},e.seconds);sound.say('roar',{at:giant.at,gain:.7,rate:1.25});sound.say('slow',{gain:.6});}
         else if (e.name==='hurl' && e.stage==='home') {if (hurled.flying) strikeHome();}
         else if (e.name==='charge' && e.stage==='home') {giant.tell('stomp',{side:'L'});sound.say('roar',{at:creature.mouth,gain:1.2});stand.shock(.9);shoved=true;hooks.shaken?.();}
         break;
@@ -211,7 +211,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   }
   /** Can the way in that goes with an act be seen from where the player is, or will be in a moment? For a lunge: which knee. */
   function fit(name) {
-    const e=stand.goal,clear=(x,y,z)=>{const dx=x-e.x,dy=y-e.y,dz=z-e.z,l=Math.hypot(dx,dy,dz);return !view.raycast(e.x,e.y,e.z,dx/l,dy/l,dz/l,l-9);};
+    const e=stand.goal,clear=(x,y,z)=>{const dx=x-e.x,dy=y-e.y,dz=z-e.z,l=Math.hypot(dx,dy,dz);return !view.raycast(e.x,e.y,e.z,dx/l,dy/l,dz/l,l-9) && canopy.shows(e.x,e.y,e.z,x,y,z,6)>(name==='lunge'?.5:.4);};
     const spot=(id,on=0)=>{const w=creature.weak().find(w=>w.id===id),a=giant.along(giant.s+on),b=giant.along(giant.s);return clear(w.x+a.x-b.x,w.y,w.z+a.z-b.z);};
     if (name!=='lunge') return spot('chest') && (name!=='charge' || spot('chest',26));
     const seen=id=>spot(id) && spot(id,14);

@@ -1,13 +1,20 @@
-// A piece of the town it tears loose and throws at the player: it comes in a high slow arc, large and burning at the edges, and can be
+// A piece of the town it tears loose and throws at the player: it comes in a low slow arc, large and burning at the edges, and can be
 // struck in the air. What comes of it either way is told by `broke` and `home`.
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {rng} from '../../core/rng.js';
-import {arc} from './throw.js';
 
 export const SIZE=4.4;
 /** Seconds after it reaches out until it has hold of something. */
 const GRASP=2.1;
+/** How far it bows upward on its way, as a share of the distance. A true arc so slow would leave by the top of the picture and come
+ *  down out of the sky on the player's head: what is to be struck has to be seen all the way. */
+const BOW=.1;
+/** Speed now, to be at b in t seconds with such a bow, and how fast it falls off. */
+export function lob(a,b,t) {
+  const g=2*BOW*Math.hypot(b.x-a.x,b.z-a.z)/(t*t);
+  return {x:(b.x-a.x)/t,y:(b.y-a.y)/t+g*t/2,z:(b.z-a.z)/t,g};
+}
 /** A corner of a building: two floors, a piece of wall with its window gone, beams sticking out, all of it broken off unevenly. */
 function shape() {
   const R=rng(411),r=(a,b)=>a+R()*(b-a),parts=[];
@@ -33,7 +40,7 @@ export function createHurled({scene,effects}) {
   const geometry=shape(),material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,emissive:0xff5a14,emissiveIntensity:.16}),mesh=new THREE.Mesh(geometry,material);
   Object.assign(mesh,{castShadow:true,name:'hurled piece',visible:false,frustumCulled:false});
   scene.add(mesh);
-  const at={id:'rock',x:0,y:0,z:0,r:5.2,state:'armoured'},v={x:0,y:0,z:0},axis=new THREE.Vector3(.5,.3,.8).normalize(),body=[{part:'rock',ax:0,ay:0,az:0,bx:0,by:0,bz:0,r:SIZE}];
+  const at={id:'rock',x:0,y:0,z:0,r:5.2,state:'armoured'},v={x:0,y:0,z:0,g:0},axis=new THREE.Vector3(.5,.3,.8).normalize(),body=[{part:'rock',ax:0,ay:0,az:0,bx:0,by:0,bz:0,r:SIZE}];
   const R=Math.random,r=(a,b)=>a+R()*(b-a);
   let left=0,clock=0,held=0,flying=false,goal=null,hand=null,whole=1;
   return {
@@ -59,9 +66,9 @@ export function createHurled({scene,effects}) {
       }
       if (!flying) return;
       left=Math.max(.02,left-dt);
-      // It is thrown to where the player is, not to where they were; a true arc all the same.
-      Object.assign(v,(({vx,vy,vz})=>({x:vx,y:vy,z:vz}))(arc(at,goal(),left)));
-      at.x+=v.x*dt;at.y+=v.y*dt-4.905*dt*dt;at.z+=v.z*dt;
+      // It is thrown to where the player is, not to where they were.
+      Object.assign(v,lob(at,goal(),left));
+      at.x+=v.x*dt;at.y+=v.y*dt-v.g/2*dt*dt;at.z+=v.z*dt;
       mesh.position.set(at.x,at.y,at.z);mesh.rotateOnAxis(axis,dt*1.15);
       for (clock+=dt;clock>.028;clock-=.028) {
         effects.smoke({x:at.x+r(-2,2),y:at.y+r(-1.5,1.5),z:at.z+r(-2,2),vx:v.x*.12,vy:v.y*.1,vz:v.z*.12,size:r(1,1.8),sizeEnd:r(3.4,5.4),r:.3,g:.285,b:.265,r2:.5,g2:.49,b2:.47,alpha:.34,life:r(1.2,2.2),drag:1,spin:r(-.6,.6),wind:.5,fadeIn:.05,heat:.35});
