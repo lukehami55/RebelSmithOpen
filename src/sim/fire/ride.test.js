@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bestWay,carryOn,chooseStands,panesOf,roadOf,thickest} from './block.js';
+import {bestWay,carryOn,chooseStands,inTheWay,panesOf,roadOf,thickest} from './block.js';
 import {createRide,follower,frameOf,openWay} from './ride.js';
 import {createHighlights,worthOf} from './replay.js';
 import {pointedShot} from './pointer.js';
@@ -52,7 +52,7 @@ test('the engine drives to its next stand and the bucket never jumps',()=>{
   }
   assert.ok(arrived>6 && arrived<22,`${arrived}`);
   assert.equal(ride.at,1);
-  assert.ok(Math.abs(ride.eye.y-12)<.01 && worst<10 && turn<=.51,`${worst} ${turn}`);
+  assert.ok(Math.abs(ride.eye.y-12)<.01 && worst<10 && turn<=1.11,`${worst} ${turn}`);
 });
 test('on the way it looks along the street and not at the wall beside it, forward and in reverse',()=>{
   const from=stand(10,{x:3,y:9.5,z:10}),to=stand(55,{x:3,y:9.5,z:55});
@@ -121,4 +121,12 @@ test('the ladder goes on up once for the last act, smoothly',()=>{
   for (let t=0;t<9;t+=1/60) {ride.update(1/60);most=Math.max(most,Math.abs(ride.eye.y-was));was=ride.eye.y;}
   assert.ok(Math.abs(ride.eye.y-15)<.4 && most<.06,`${ride.eye.y} ${most}`);
   assert.ok(!createRide({road,stands:[at]}).rise(),'nowhere to go');
+});
+
+test('only the few trees that hide most are taken away, and two in a row count together',()=>{
+  const many=(n,...over)=>Array.from({length:n},()=>({over:new Set(over),size:1}));
+  assert.deepEqual(inTheWay([...many(6,'cypress'),...many(1,'birch'),...many(9)]).map(t=>t.tree),['cypress']);
+  assert.deepEqual(inTheWay(many(6,'front','back')).map(t=>t.tree).sort(),['back','front']);
+  assert.equal(inTheWay(many(40,'a').concat(many(40,'b'),many(40,'c'),many(40,'d'))).length,3);
+  assert.deepEqual(inTheWay([]),[]);
 });

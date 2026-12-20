@@ -82,8 +82,8 @@ For a full browser check with simulated tracker messages, run `node tools/look/c
 ## Fire Brigade
 
 Open `simulator.html?mode=fire`, drop the pin on any street with buildings and start. The player stands in the raised bucket of a fire engine; every throw is a water bomb that bursts
-where it lands. The engine drives itself between up to three stands as the fire moves. A round is one small fire to learn on, then about three and a half minutes: spread, a wind shift
-with flare-ups, a last stand. The learning fire waits for the first throw. The score is how many of the buildings the fire reached were saved.
+where it lands. The engine drives itself between up to four stands as the fire moves. A round is one small fire to learn on, then about three and a half minutes: spread, a wind shift
+with flare-ups, and a last stand from another place or higher up the ladder, with something about to blow and an ember storm. The learning fire waits for the first throw. The score is how many of the buildings the fire reached were saved.
 
 - **Throws.** The usual shot message, with any soft projectile. Where the ball met the screen is what was aimed at; speed sets how flat and fast the water flies. The range is learned from
   the throws so far, so a soft thrower reaches the same homes. A near miss still wets what it lands on. Up to one throw a second is read, from any number of people. Without the launcher,
@@ -94,9 +94,12 @@ with flare-ups, a last stand. The learning fire waits for the first throw. The s
 - **Pace.** `round.js` reads how often and how well water lands and lights about as much as that player can nearly hold. It never puts a fire out for them.
 - **Places.** Homes, rows, city blocks, barns and forest edges use the same rules. `block.js` finds what can burn near the pin, where fire can sit on it and where the bucket sees it. Where fewer than
   three buildings stand near the pin it moves to the thickest group near by; without a road the engine stands on open ground.
+  Up to three trees that split the view from a stand are left out, without a stump; they are there in every other game.
+- **Light.** Dusk unless the page names an hour, with more sky light than the clock gives and the power out, so that fire is the only warm light. The light field takes a fire from `env.glows` with `high`
+  over 60: such a light fades upward instead of being cut off at its lens as a lamp is.
 - **Nobody is hurt.** Everyone is out from the start, on the pavement well clear. No address or name is ever shown.
 
-`src/sim/fire`: `aim`, `blaze`, `block`, `ride`, `round` and `replay` are pure and tested in `round.test.js` and `ride.test.js`. `houses`, `flames`, `facade` and `water` draw the fire and the water,
+`src/sim/fire`: `aim`, `blaze`, `edges`, `ride`, `round` and most of `block` and `replay` are pure and tested beside them. `houses`, `flames`, `facade`, `smoke` and `water` draw the fire and the water,
 `engine`, `people` and `fixtures` what stands in the street; `pointer` is the mouse, `hud`, `sound` and `main` the rest. A lost building falls by the same `game/destruction` as everywhere. Play a whole round with
 `node tools/look/fire.mjs [--bot slow|weak|wild|expert|pile] [--at lat,lon] [--hour 12]`.
 

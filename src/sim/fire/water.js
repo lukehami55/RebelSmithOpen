@@ -76,7 +76,7 @@ void main(){
   vec2 c=vec2(cos(a),sin(a)),sd=vec2(fract(aSpot.w*5.3),fract(aSpot.w*2.9));
   float lobe=texture2D(map,c*.21+sd).r*1.1+texture2D(map,c*.62+sd.yx).g*.75-.42,spike=texture2D(map,c*1.7+sd).r;
   vec3 out1=T*c.x+U*c.y;
-  float go=1.-exp(-t*4.2),base=S*(.25+2.5*go*(.75+.4*lobe));
+  float go=1.-exp(-t*4.2),base=S*(.25+2.5*go*(.5+.85*lobe));
   // Up and out at once, slower at the foot, and down again by its own weight.
   float high=S*(2.9*t*exp(-t*2.1)*1.9)*(.45+lobe+.75*spike*v);
   vec3 p=aSpot.xyz+out1*(base+v*high*.62)+N*(v*high*1.05+.05)+aRun.xyz*t*(.3+.7*v)*.5;
@@ -96,6 +96,8 @@ void main(){
   vec2 at=c*(.55+vT*1.1+v*(.35+vT*.9));
   float lace=texture2D(map,at*1.9+sd.yx).g-.47,fleck=texture2D(map,at*4.6+sd).r-.52,thin=smoothstep(.04,.45,vT);
   a+=(lace*1.1+fleck*.5)*(.35+.95*thin);b+=fleck*.8*thin;
+  // Whole sides of it give out first: a ring that opens evenly looks drawn.
+  a+=(texture2D(map,c*.34+sd.yx*1.7).g-.47)*2.4*thin;
   float open=smoothstep(.02,.7,vT)*.5+v*.34;
   float body=smoothstep(open-.42,open-.12,a+b*.8+d*.4+.16+(vLip-.5)*.5*v)*smoothstep(1.,.86,v+(b+d)*.5)*(1.-smoothstep(.34,.92,vT));
   if(body<.02)discard;

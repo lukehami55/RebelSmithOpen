@@ -76,6 +76,25 @@ export function panesOf({mesh:{index,position,uv,extra},tri},top=Infinity) {
 }
 /** Half of what one picture holds across, with a margin (radians). */
 const FIELD=.66;
+/**
+ * Which few trees to take away so that most comes into view. list: [{over:Set of trees before it, size}]. A tree goes for what it hides
+ * together with those already gone; none that hides next to nothing. [{tree,worth}]. Pure.
+ */
+export function inTheWay(list,most=3,least=1.9) {
+  const out=[],gone=new Set();
+  while (out.length<most) {
+    const hides=new Map();
+    for (const {over,size} of list) {
+      const left=[...over].filter(t=>!gone.has(t));
+      for (const t of left) hides.set(t,(hides.get(t) ?? 0)+size/left.length);
+    }
+    let best=null,worth=least;
+    for (const [t,k] of hides) if (k>worth) {worth=k;best=t;}
+    if (!best) break;
+    gone.add(best);out.push({tree:best,worth});
+  }
+  return out;
+}
 /** The way to look that has most worth within one picture, not more than half a right angle from `middle`. list: [{yaw,worth}]. Pure. */
 export function bestWay(list,middle,half=FIELD) {
   let best=middle,top=0;
@@ -90,7 +109,7 @@ export function bestWay(list,middle,half=FIELD) {
  * Stands along the road, in the order the engine comes to them: up to `most`, each far enough on from the last to show something new.
  * list: [{s,worth,ids:Set}]. Pure.
  */
-export function chooseStands(list,most=4) {
+export function chooseStands(list,most=4,{gap=17,least=.45}={}) {
   if (!list.length) return [];
   const out=[list.reduce((a,b)=>b.worth>a.worth?b:a)];
   while (out.length<most) {
@@ -98,15 +117,17 @@ export function chooseStands(list,most=4) {
     for (const c of list) {
       // Far enough on to show something new, near enough that the drive there is a breath and not a wait.
       const ways=out.map(o=>Math.abs(o.s-c.s));
-      if (Math.min(...ways)<17 || Math.min(...ways)>60 || c.worth<out[0].worth*.45) continue;
+      if (Math.min(...ways)<gap || Math.min(...ways)>60 || c.worth<out[0].worth*least) continue;
       const fresh=[...c.ids].filter(id=>!out.some(o=>o.ids.has(id))).length;
       // Homes not yet in any view count most; a stand that shows nothing new is worth the drive only if it sees as well as the best.
       const k=c.worth*(fresh?.6+.25*Math.min(3,fresh):.3);
       if (k>top) {top=k;best=c;}
     }
-    if (!best || top<out[0].worth*.25) break;
+    if (!best || top<out[0].worth*least*.5) break;
     out.push(best);
   }
+  // One view for four minutes is a dull round: where there is no second as good, one a few steps on will do.
+  if (out.length<2 && gap>11) return chooseStands(list,2,{gap:11,least:.25});
   return out.sort((a,b)=>a.s-b.s);
 }
 
@@ -136,7 +157,7 @@ const drivable=world=>[...(world.network.lanes ?? [])].filter(l=>!l.gone && l.po
  * Surveys a place a slice at a time: run the generator until it returns {units, stands, road, hazards, hydrants}, or null when there is
  * nothing that could burn. build: destruct.build; pieces: destruct.pieces; fleet for parked cars.
  */
-export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}}) {
+export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0},clearTree=null}) {
   const {build,pieces}=destruct,homes=[];
   const down=(x,z,top)=>view.raycast(x,top,z,0,-1,0,top+200,{posts:false,ground:false,sheer:false});
   for (const tile of world.tiles.values()) for (const s of tile.meta?.buildings?.structures ?? []) {
@@ -213,6 +234,17 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     const hit=view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-.35,{sheer:false,ground:false});
     return !hit && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);
   }
+  /** The trees whose crowns lie on the line from the eye to a seat; none when a wall is in the way, or it is turned away. */
+  function crownsTo(e,s) {
+    const dx=s.x+s.nx*.3-e.x,dy=s.y+.2-e.y,dz=s.z+s.nz*.3-e.z,d=Math.hypot(dx,dy,dz),out=new Set();
+    if (d>LOOK+14 || dx*s.nx+dy*s.ny+dz*s.nz>-.12*d || view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-.35,{sheer:false,ground:false,posts:false})) return out;
+    for (let t=2;t<d-.6;t+=1) for (const c of view.solids.crowns(e.x+dx/d*t,e.z+dz/d*t,.1,crowns)) {
+      const foot=c.gy ??= view.groundAt(c.x,c.z)?.y ?? 0;
+      if (Math.hypot(e.x+dx/d*t-c.x,e.z+dz/d*t-c.z)/c.r<1 && Math.abs(e.y+dy/d*t-foot-c.h*.58)<c.h*.46) out.add(c);
+    }
+    return out;
+  }
+  const crowns=[];
   /** Share of the picture that way which is covered by leaves close to the bucket, or by a wall on which nothing can burn. */
   function hidden(e,yaw,seen) {
     let n=0,all=0;
@@ -338,6 +370,28 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     const list=chooseStands(found.filter(f=>f.road===r)),k=list.reduce((n,c)=>n+c.worth,0)*.5+new Set(list.flatMap(c=>[...c.ids])).size*1.6;
     if (list.length && k>top) {top=k;road=r;picked=list;}
   }
+  // The bucket stops where it sees best, and what still stands in the way is gone before anyone comes: a tree or two at most from each
+  // stand, the ones that hide most of the homes it is there for.
+  const felled=[];
+  for (const c of picked) {
+    const {e,yaw}=c,homesHere=homes.filter(h=>h.d!==undefined && h.seats && ringGap(h.b.ring,e.x,e.z)<LOOK && Math.abs(wrap(Math.atan2(h.x-e.x,h.z-e.z)-yaw))<FIELD);
+    const behind=homesHere.flatMap(h=>spaced(h.seats,18,1.8).map(s=>({s,size:(h.small?.4:1)*showing(s)*clamp(1.5-ringGap(h.b.ring,e.x,e.z)/40,.4,1.2)})));
+    // One that splits the picture is in the way even where it hides no window: the taller, the nearer, the more so in the middle.
+    const reach=Math.max(...c.seen.map(v=>v.d))+4,splits=view.solids.crowns(e.x+Math.sin(yaw)*18,e.z+Math.cos(yaw)*18,20,[]).map(t=>({t,d:Math.hypot(t.x-e.x,t.z-e.z),a:Math.abs(wrap(Math.atan2(t.x-e.x,t.z-e.z)-yaw))})).filter(q=>q.d<reach && q.a<FIELD)
+      .map(({t,d,a})=>({over:new Set([t]),size:36*t.r*t.h/(d*d)*(1-a/FIELD)}));
+    for (const {tree} of inTheWay([...splits,...behind.map(({s,size})=>({over:crownsTo(e,s),size}))])) {
+      if (felled.includes(tree)) continue;
+      felled.push(tree);tree.gone=true;clearTree?.(tree);
+    }
+    yield;
+    for (const h of homesHere) {
+      const all=spaced(h.seats.filter(s=>Math.abs(wrap(Math.atan2(s.x-e.x,s.z-e.z)-yaw))<=FIELD),16,h.b.height>7.5 && h.area>160?3:1.8,s=>-Math.hypot(s.x-e.x,s.y-e.y,s.z-e.z)+(s.kind==='window'?1:0)).filter(s=>sees(e,s));
+      if (all.length<(h.small?2:3)) continue;
+      const old=c.seen.find(v=>v.h===h);
+      if (old) old.seats=[...new Set([...old.seats,...all])];else if (felled.length) {c.seen.push({h,seats:all,d:ringGap(h.b.ring,e.x,e.z)});c.ids.add(h);}
+    }
+    yield;
+  }
   // Each home keeps the seats that can be seen from somewhere, a handful, of different kinds.
   const units=new Map();
   for (const c of picked) for (const v of c.seen) {
@@ -382,7 +436,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   yield;
   // The first fire: where it shows best from the first stand, turned to the eye, near, and not at the rim of the picture.
   const shows=(c,v,s)=>{const x=c.eye.x-s.x,y=c.eye.y-s.y,z=c.eye.z-s.z,d=Math.hypot(x,y,z),turned=(s.nx*x+s.ny*y+s.nz*z)/d,off=Math.abs(wrap(Math.atan2(-x,-z)-Math.atan2(c.rx,c.rz)));
-    return ({window:1,eave:.75,roof:.6})[s.kind]*Math.max(.05,turned)*Math.min(1,26/d)*Math.min(1,d/13)*(1-.45*off)*(v.unit.small?.55:1)*(s.pane || s.kind!=='window'?1:.8);};
+    return ({window:1,eave:.75,roof:.6})[s.kind]*Math.max(.05,turned)*Math.min(1,21/d)**1.5*Math.min(1,d/13)*(1-.45*off)*(v.unit.small?.55:1)*(s.pane || s.kind!=='window'?1:.8);};
   const [first,seat]=stands[0].view.flatMap(v=>v.seats.map(s=>[v,s])).sort((a,b)=>shows(stands[0],...b)-shows(stands[0],...a))[0];
   first.first=true;seat.first=true;
   // --- what else matters here: tanks and cars that could go, hydrants that could help ---
@@ -471,7 +525,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   }
   /** In the picture from a stand, and nothing before it. */
   function open({eye:e,rx,rz},p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<44 && d>9 && dy/d>-.62 && (dx*rx+dz*rz)/Math.hypot(dx,dz)>.8 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
-  return {units:list,stands,road,hazards,hydrants,homes};
+  return {units:list,stands,road,hazards,hydrants,homes,felled};
 }
 /** Ground that cars are driven over. */
 const DRIVEN=/^(road|asphalt|parking|driveway)/;

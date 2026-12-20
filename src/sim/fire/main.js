@@ -119,8 +119,8 @@ function begin(plan) {
   const {effects,houses,engine,createRide}=kit,blaze=createBlaze({units:plan.units,emit:(type,e)=>burning(type,e)});
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
-    clock:0,way:null,wayIn:0,stirred:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
-  houses.begin(plan.units);kit.people.begin(plan);kit.fixtures.begin([...game.hydrants,...plan.hazards]);
+    clock:0,way:null,wayIn:0,stirred:0,lastThrow:-9,lastOut:-99,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
+  pullTrees();houses.begin(plan.units);kit.people.begin(plan);kit.fixtures.begin([...game.hydrants,...plan.hazards]);
   engine.show(true);
   effects.particles.blow=round.wind;
   round.start();
@@ -146,7 +146,9 @@ function burning(type,{unit,seat,ember}) {
   if (type==='out' && !ember && !unit.lost && unit.seats.every(s=>s===seat || s.fire<=0 && s.ember<=0)) {
     sound.event(unit.damage>.3?'saved':'out');
     kit.people.glad(unit.damage>.3?1:.75);
-    if (game.round.phase!=='learn') say('Fire out!','good',1.8);
+    // A home pulled back from the edge is news every time; a small fire put out only now and then.
+    const big=unit.damage>.3;
+    if (game.round.phase!=='learn' && (big || game.clock-game.lastOut>16)) {game.lastOut=game.clock;say(big?`${/barn/.test(unit.kind)?'Barn':unit.b.height>11?'Building':'House'} saved!`:'Fire out!','good',1.8);}
   }
 }
 /** What the round decided. */
@@ -377,6 +379,7 @@ function embers(dt) {
 function live(dt) {
   const {stage,arena,destruct,water,houses,wrecks,effects}=kit,{round,blaze,ride}=game,ended=state==='after' || state==='finished';
   game.clock+=dt;
+  if (game.clock<8) pullTrees();
   if (ride.update(dt,matters(),wayOut(dt)) && round.moving) round.arrived();
   if (ended) { // the other crews put out what is left, from the street on both sides
     const {p,rx,rz}=game.plan.stands[round.stand];
@@ -481,7 +484,7 @@ function playReplay(real) {
 function retry() {
   if (state!=='paused' && state!=='finished') return;
   const {stage:{world},destruct}=kit,{units,stands}=game.plan,keys=new Set(units.map(u=>u.b.tile.key)),home=stands[0].p;
-  for (const p of [...units,...stands.map(s=>s.p),...destruct.fire.fires]) {const t=world.tileAt(p.x,p.z);if (t) keys.add(t.key);}
+  for (const p of [...units,...(game.plan.felled ?? []),...stands.map(s=>s.p),...destruct.fire.fires]) {const t=world.tileAt(p.x,p.z);if (t) keys.add(t.key);}
   arriving.cut();leaveRound();
   hud.hide();hud.cover();
   destruct.reset();
@@ -502,10 +505,19 @@ function restarting(now,dt) {
   if (!plan) {toSetup('This block could not be rebuilt. Pick another.');return;}
   glide=1;begin(plan);become('playing');hud.reveal();
 }
+/** A tree that stood between the bucket and the homes was never there: no stump, no trunk to hit. It grows back with the place itself. */
+function clearTree(t) {
+  for (const c of kit.view.colliders(t.x,t.z,.5)) if (c.type==='cylinder' && !c.gone && /^(tree|saguaro)$/.test(c.kind ?? '') && Math.hypot(c.x-t.x,c.z-t.z)<.5) c.gone=true;
+}
+/** What is drawn of them goes as soon as it has been planted, which may be a moment after the block was looked over. */
+function pullTrees() {
+  const {plants}=kit.stage.world;
+  for (const t of game.plan.felled ?? []) if (!t.pulled && plants?.fell?.(t.x,t.z,{stump:false,object:false,reach:.6})) t.pulled=true;
+}
 /** A few milliseconds more of looking the block over; undefined until it is done, then what was found or null. */
 function look(ms) {
   const {stage,view,arena,destruct}=kit,end=performance.now()+ms;
-  survey ??= {run:kit.survey({world:stage.world,view,arena,destruct,fleet:stage.fleet,random:rng(5),centre}),plan:undefined};
+  survey ??= {run:kit.survey({world:stage.world,view,arena,destruct,fleet:stage.fleet,random:rng(5),centre,clearTree}),plan:undefined};
   while (survey.plan===undefined && performance.now()<end) {const s=survey.run.next();if (s.done) survey.plan=s.value ?? null;}
   // Open country, or one lone building: the engine is called to the nearest place where several stand together.
   if (survey.plan!==undefined && !centre.moved && (survey.plan?.units.length ?? 0)<3) {

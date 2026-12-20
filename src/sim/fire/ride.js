@@ -96,7 +96,8 @@ export function createRide({road,stands,first=0,still=false}) {
       let arrived=false;
       if (mode==='drive') {raised=0;rising=false;} else if (rising && raised<1) raised=Math.min(1,raised+dt/6.5);
       if (mode==='down') {
-        lift=Math.max(0,lift-dt/LIFT);
+        // It looks round to the open street first: going down with a wall before its eyes is no ride.
+        if (age>.9) lift=Math.max(0,lift-dt/LIFT);
         if (lift===0) mode='drive';
       } else if (mode==='drive') {
         const left=stands[to].s-s,dir=Math.sign(left) || 1,can=Math.sqrt(2*ACCEL*.8*Math.max(0,Math.abs(left)-.05)),want=Math.min(dir>0?FASTEST:5,can);
@@ -120,7 +121,9 @@ export function createRide({road,stands,first=0,still=false}) {
         goal=along+clamp(wrap(goal-along),-ASIDE,ASIDE);
       } else if (look) {const f=frameOf(eye,goal,look.rest,look.points);goal=f.yaw;tilt=f.pitch;}
       else if (mode==='stand') tilt=-Math.atan2(eye.y-pose.y-4,24);
-      yaw.step(yaw.value+wrap(goal-yaw.value),dt,open?.85:.5);pitch.step(tilt,dt,.28);
+      // Gently at a stand; quicker while it is on the move, and quickest past whatever lies between the street and the fire.
+      const off=wrap(goal-yaw.value);
+      yaw.step(yaw.value+off,dt,mode==='down'?1.1:mode==='up' || open && mode!=='stand'?1.05:Math.abs(off)>.7?.9:.5);pitch.step(tilt,dt,.28);
       return arrived;
     },
   };

@@ -42,9 +42,10 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     const node=svg('svg',{viewBox:'0 0 32 25'},svg('defs',{},svg('clipPath',{id},svg('path',{d:path}))),svg('path',{d:path,class:'body'}),svg('g',{'clip-path':`url(#${id})`},fill),svg('path',{d:path,class:'line'}),svg('path',{d:'M6 4 L26 22 M26 4 L6 22',class:'cross'}));
     return {unit:u,node,fill,state:'',level:-1};
   }
-  function paint(list,all=false) {
+  /** done: as it came out, for the sheet at the end: green or lost, with no fire on what was saved. */
+  function paint(list,done=false) {
     for (const c of list) {
-      const u=c.unit,state=u.lost?'lost':u.fire>0?'burning':u.state==='threatened'?'threatened':u.touched?'saved':'safe',level=u.lost?24:Math.round(u.damage*22+(u.fire>0?2:0));
+      const u=c.unit,state=done?u.lost?'lost':'saved':u.lost?'lost':u.fire>0?'burning':u.state==='threatened'?'threatened':u.touched?'saved':'safe',level=u.lost?24:done?0:Math.round(u.damage*22+(u.fire>0?2:0));
       if (state!==c.state) {c.state=state;c.node.setAttribute('class',state);}
       if (level!==c.level) {c.level=level;c.fill.setAttribute('y',24-level);}
     }
@@ -103,7 +104,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       finish.classList.remove('reviewed');
       finish.dataset.result=verdict.result;title.textContent=verdict.title;
       const own=cells.filter(c=>c.unit.touched).map(c=>glyph(c.unit));
-      row.replaceChildren(...own.map(c=>c.node));paint(own);
+      row.replaceChildren(...own.map(c=>c.node));paint(own,true);
       count.textContent=`${tally.saved} of ${tally.met}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
       grade.textContent=rating.grade;grade.setAttribute('aria-label','Grade '+rating.grade);
       points.textContent=rating.points.toLocaleString('en-US')+' points';

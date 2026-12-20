@@ -53,7 +53,8 @@ try {
   await page.waitForFunction(()=>window.fire);
   await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.fire.state),null,{timeout:300000,polling:200});
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
-  assert.deepEqual(await page.evaluate(()=>window.posts),[]);
+  // Asked together: a slow machine may be playing already by the next question.
+  assert.ok(await page.evaluate(()=>window.fire.state==='playing' || !window.posts.length),'shots are asked for before play');
   console.log('loaded',((Date.now()-began)/1000).toFixed(1)+' s',await page.evaluate(()=>{const p=window.fire.game.plan;return {units:p.units.map(u=>`${u.kind}/${u.b.material} h${u.b.height.toFixed(0)} a${Math.round(u.b.area)} ${u.seats.map(s=>s.kind[0]).join('')}`),stands:p.stands.map(s=>({s:Math.round(s.s),high:s.high,out:s.out,view:s.view.length})),hazards:p.hazards.map(h=>h.kind),hydrants:p.hydrants.length};}));
   await page.waitForTimeout(900);await shoot('00-arrival');
   await page.waitForFunction(()=>window.fire.state==='playing',null,{timeout:30000});

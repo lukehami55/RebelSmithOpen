@@ -31,7 +31,7 @@
 .fire-call.on{opacity:1}
 .fire-call.good{color:var(--neon)}
 .fire-call.bad{color:#ff7a3c}
-.fire-hint{position:absolute;bottom:13%;left:50%;transform:translateX(-50%);margin:0;padding:.5em 1.5em;text-align:center;clip-path:var(--slant);background:rgb(10 13 16 / .82);font:italic 800 clamp(22px,2.5vw,50px)/1.15 var(--display);text-transform:uppercase;width:max-content;max-width:94%}
+.fire-hint{position:absolute;bottom:5.5%;left:50%;transform:translateX(-50%);margin:0;padding:.5em 1.5em;text-align:center;clip-path:var(--slant);background:rgb(10 13 16 / .82);font:italic 800 clamp(22px,2.5vw,50px)/1.15 var(--display);text-transform:uppercase;width:max-content;max-width:94%}
 .fire-hint:empty{display:none}
 .fire .charge{position:absolute;bottom:var(--pad);left:50%;transform:translateX(-50%);pointer-events:auto}
 .fire-marks{position:absolute;inset:0;overflow:hidden}

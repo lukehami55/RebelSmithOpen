@@ -44,8 +44,8 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     // It had been in the walls all along: the home that was saved first breaks out again, and the one beside it with it.
     if (name==='spread') kindle(3,source);
     // Each act is fought from a place of its own: on down the street, back up it, or from higher on the same ladder.
-    if (name==='turn') {turnWind();if (sinceMove>24) move(false,.4);}
-    if (name==='last' && !(sinceMove>30 && move(false,.4))) emit('rise',{stand});
+    if (name==='turn') {turnWind();if (sinceMove>24) move(false,.3);}
+    if (name==='last' && !(sinceMove>30 && move(false,.2))) emit('rise',{stand});
   }
   /** On down the street to the stand from which there is most to do next; homes still whole there are what the next act is about. */
   function move(force=false,least=.6) {
@@ -260,6 +260,6 @@ export function verdict({met,saved,lost}) {
 /** Letter and points for a round. Homes first, then how little harm came to them, then how many throws did something. */
 export function rate({met,saved,harm},{throws,helped,killed,embers,saves}) {
   const share=met?saved/met:1,accuracy=throws?helped/throws:0,mark=Math.round(70*share+18*share*(1-harm)+12*Math.min(1,accuracy*1.15));
-  const grade=share===1 && mark>=93?'S':mark>=80?'A':mark>=62?'B':mark>=42?'C':'D';
+  const grade=share===1 && mark>=96?'S':mark>=80?'A':mark>=62?'B':mark>=42?'C':'D';
   return {grade,mark,accuracy:Math.round(accuracy*100),points:saved*1000+Math.round(share*(1-harm)*600)+killed*40+embers*60+saves*150};
 }

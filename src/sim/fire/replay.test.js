@@ -23,3 +23,10 @@ test('a replay is not filmed through a tree or over the player’s own bucket',(
   const bucket={x:open.x*.7,y:open.y*.7+2,z:open.z*.7},d=at(cameraFor(hit,v,{view,leaves:()=>false,bucket}));
   assert.ok(Math.hypot(d.x-open.x,d.y-open.y,d.z-open.z)>3);
 });
+
+test('a roof close before the lens is no way to film it',()=>{
+  // A slab that fills the near half of the picture from one side only.
+  const slab={raycast:(x,y,z,dx,dy,dz,max)=>{if (dy>=0) return null;const t=(y-5)/-dy;return t>0 && t<max && x+dx*t>1.5?{t}:null;}};
+  const c=at(cameraFor(hit,v,{view:slab,leaves:()=>false}));
+  assert.ok(c.x<1.5 || c.y<5,`${c.x.toFixed(1)} ${c.y.toFixed(1)}`);
+});

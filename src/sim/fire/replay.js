@@ -3,7 +3,7 @@
 import {clamp} from '../../game/core/math.js';
 
 /** What a landed throw was worth telling about: {killed,cooled,embers}, the home's harm 0..1 and whether that was its last fire. Pure. */
-export const worthOf=({killed,cooled,embers},{harm=0,last=false,danger=false}={})=>killed*2+cooled*1.6+embers*1.1+(last?3+4*harm:0)+(danger?4:0);
+export const worthOf=({killed,cooled,embers},{harm=0,last=false,danger=false}={})=>killed*2+cooled*1.6+embers*1.1+(last?3+4*harm:0)+(danger?1:0);
 
 export function createHighlights(blaze) {
   const kept=[];
@@ -37,6 +37,14 @@ export function cameraFor(hit,v,{view,leaves,bucket=null}) {
       const x=from.x+dx*d-dz*side*.4,y=from.y+dy*d+.2,z=from.z+dz*d+dx*side*.4,tx=hit.x-dz*side*2.2-x,ty=hit.y-y,tz=hit.z+dx*side*2.2-z,n=Math.hypot(tx,ty,tz) || 1;
       for (let r=0;r<n-2;r+=.7) if (leaves(x+tx/n*r,y+ty/n*r,z+tz/n*r)) {shut+=r<6?2:1;break;}
     }
+    // A roof or a wall close before the lens would be half the picture.
+    const cx=from.x+dx*free,cy=from.y+dy*free+.2,cz=from.z+dz*free,yaw=Math.atan2(hit.x-cx,hit.z-cz),tilt=Math.atan2(hit.y-cy,Math.hypot(hit.x-cx,hit.z-cz));
+    let near=0;
+    for (const a of [-.6,-.35,-.12,.12,.35,.6]) for (const b of [-.32,-.2,-.08]) {
+      const q=Math.cos(tilt+b),t=view.raycast(cx,cy,cz,Math.sin(yaw+a)*q,Math.sin(tilt+b),Math.cos(yaw+a)*q,free*.62,{ground:false})?.t;
+      if (t!==undefined) near+=1-.5*t/(free*.62);
+    }
+    shut+=near*.7;
     if (bucket) { // its rails would fill the foreground
       const x=bucket.x-from.x-dx*free,y=bucket.y-.6-from.y-dy*free,z=bucket.z-from.z-dz*free,d=Math.hypot(x,y,z),ahead=-(x*dx+y*dy+z*dz);
       if (d<3 || ahead>0 && ahead<free+1 && ahead>d*Math.cos(Math.min(1.2,.62+1.8/d))) shut+=d<9?8:3;
