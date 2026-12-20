@@ -94,3 +94,19 @@ test('an eye that is not drawn owes no reads at once; high above, nothing is rea
   assert.equal(read.length,0);
   grass.dispose();
 });
+
+test('fine reads use the numeric grass class, keeping tint reads on their own lattice',()=>{
+  let fine=0,tints=0;
+  const grass=createGrass({world:{
+    heightAt:()=>0,
+    grassClass:(x,z)=>{fine++;assert.equal(Math.abs(x*2%1),.5);assert.equal(Math.abs(z*2%1),.5);return 1;},
+    tintAt:(x,z)=>{tints++;assert.equal(Math.abs(x%2),1);assert.equal(Math.abs(z%2),1);return [.1,.2,.3,0];},
+  }});
+  const camera=new THREE.PerspectiveCamera(60,1.6,.1,1000);
+  camera.position.set(.3,1.7,.3);
+  camera.updateMatrixWorld();
+  grass.update(camera);
+  assert.ok(fine>0 && tints>0);
+  for (const {mesh} of grass.rings) assert.ok(mesh.geometry.instanceCount>0);
+  grass.dispose();
+});

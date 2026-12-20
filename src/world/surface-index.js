@@ -22,7 +22,8 @@ export function buildSurfaceIndex(meshes,bounds) {
   visit(cell=>{counts[cell+1]++;});
   for (let i=1;i<counts.length;i++) counts[i]+=counts[i-1];
   const fill=counts.slice(),data=new Uint32Array(counts.at(-1));
-  // mesh number in the top 10 bits, triangle below
+  // Mesh number in the top 10 bits, triangle below. Keep each cell in mesh order:
+  // grassGround uses equal first and last mesh numbers to prove there is only one.
   visit((cell,m,t)=>{data[fill[cell]++]=(m<<22|t)>>>0;});
   return {cols,rows,starts:counts,data,refs};
 }
@@ -56,4 +57,28 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
   const l=Math.hypot(nx,ny,nz) || 1;
   return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,onDeck:hit.mesh.material==='deck' || hit.mesh.onDeck===true,hard:hit.mesh.hard===true,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
+}
+
+/** Grass only asks whether the highest surface is ground. A single mesh needs no height comparison. */
+export function grassGround(tile,x,z) {
+  const {index,packets,bounds:[w,n]}=tile,{cols,rows,starts,data}=index;
+  const c=Math.floor((x-w)/CELL),r=Math.floor((z-n)/CELL);
+  if (c<0 || r<0 || c>=cols || r>=rows) return false;
+  const cell=r*cols+c,lo=starts[cell],hi=starts[cell+1];
+  if (lo===hi) return false;
+  const m=data[lo]>>>22;
+  if (m!==(data[hi-1]>>>22)) return sampleSurface(tile,x,z)?.surface==='ground';
+  const mesh=packets[m];
+  if (mesh.material!=='ground') return false;
+  // Match sampleSurface's projected area and edge tolerances, including triangles razed since indexing.
+  const {position:p,index:ix}=mesh;
+  for (let k=lo;k<hi;k++) {
+    const t=(data[k]&0x3fffff)*3,a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
+    const ax=p[a],az=p[a+2],ux=p[b]-ax,uz=p[b+2]-az,vx=p[d]-ax,vz=p[d+2]-az,den=ux*vz-uz*vx;
+    if (!(Math.abs(den)>1e-9)) continue;
+    const qx=x-ax,qz=z-az,s=(qx*vz-qz*vx)/den,q=(ux*qz-uz*qx)/den;
+    if (s<-1e-4 || q<-1e-4 || s+q>1.0002) continue;
+    return true;
+  }
+  return false;
 }

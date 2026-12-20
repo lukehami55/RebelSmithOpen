@@ -624,8 +624,8 @@ export function createGroundMaterials(textures) {
       if (cls===3) return mix(p[3],p[2],.2);
       return turf;
     },
-    /** What grows at a point of a tile: {tint:[r,g,b] linear, class} in the grass kit's classes, or null off open ground. */
-    coverAt(cover,x,z,arid=false) {
+    /** Grass cover: {tint:[r,g,b] linear, class}, or just the class for fine samples. Null off open ground. */
+    coverAt(cover,x,z,arid=false,classOnly=false) {
       const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size,plane=size*size*4;
       const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
       const a=(j*size+i)*4,b=a+plane,c=b+plane;
@@ -639,7 +639,6 @@ export function createGroundMaterials(textures) {
         const q=mix4((k<4?0:plane)+k%4);
         if (q>best) {best=q;at=k;}
       }
-      const tint=this.turf(mix4(plane*2)/255,at);
       let cls=[1,6,2,3,0,arid?4:0,0,5][at] ?? 0;
       const {bed,trunk,edge}=marksAt(cover,x,z);
       // A cover cell is half a metre: one that reaches the curb grows nothing, its neighbours lean over.
@@ -651,7 +650,7 @@ export function createGroundMaterials(textures) {
         else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
       }
       if (cls===1 && edge<.3) cls=8;
-      return {tint,class:cls};
+      return classOnly?cls:{tint:this.turf(mix4(plane*2)/255,at),class:cls};
     },
     setRegion(region) {
       // One continuous palette for the visit, independent of tile arrival order.
