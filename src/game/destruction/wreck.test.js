@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import {buildMound} from './walls.js';
 import {createWreck} from './wreck.js';
 import {createHeap} from './heap.js';
 import {members,panels} from './panels.js';
@@ -80,4 +81,47 @@ test('overlapping falls keep distinct poses and shadows until baked, even beyond
   wreck.reset();
   assert.equal(add(1,4).at,0);
   wreck.dispose();base.dispose();
+});
+
+test('only immutable ruins release their arrays on upload, retaining bounds and draw counts',()=>{
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),ruin=new THREE.MeshStandardMaterial();
+  const hit=x=>wreck.add([],{extra:3,where:()=>[x,4,0],ground:()=>0,random:rng(31),ruin,
+    move:()=>({x,z:0,start:0,vy:0,spin:0})});
+  const attrs=g=>[...Object.values(g.attributes),g.index].filter(Boolean);
+  const a=hit(4),mesh=a.meshes[0];
+  for (const v of attrs(mesh.geometry)) {
+    v.onUploadCallback();
+    assert.ok(v.array,'the bake needs the moving vertices');
+  }
+  for (let i=0;i<100 && !a.baked;i++) wreck.update(1);
+  assert.ok(a.baked);
+  const g=mesh.geometry;
+  assert.ok(g.index.count>0);
+  for (const v of attrs(g)) {
+    const count=v.count;
+    assert.ok(v.array && count>0);
+    v.onUploadCallback();
+    assert.equal(v.array,null);
+    assert.equal(v.count,count);
+  }
+  assert.ok(g.boundingSphere.radius>0 && !g.boundingBox.isEmpty());
+  const b=hit(5);
+  for (let i=0;i<100 && !b.baked;i++) wreck.update(1);
+  assert.ok(b.baked);
+  assert.equal(mesh.geometry,g);
+  wreck.reset();
+  assert.equal(wreck.vertices,0);
+  wreck.dispose();ruin.dispose();
+});
+
+test('rising mounds keep their geometry bounds after the first shadow or colour upload',()=>{
+  const {mesh}=buildMound({ring:[[0,0],[4,0],[4,3],[0,3]],base:0,depth:()=>1,ground:()=>0,top:1},new THREE.MeshStandardMaterial());
+  const g=mesh.geometry;
+  for (const a of Object.values(g.attributes)) {
+    assert.ok(a.array);
+    a.onUploadCallback();
+    assert.equal(a.array,null);
+  }
+  assert.ok(g.attributes.position.count && g.boundingSphere.radius>0 && !g.boundingBox.isEmpty());
+  mesh.material.dispose();g.dispose();
 });

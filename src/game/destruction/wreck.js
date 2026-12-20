@@ -2,6 +2,7 @@
 // out when it breaks loose, on the heap as it lies by then; the vertex shader only carries it there. So nothing
 // jitters, nothing is bent or stretched, and a fallen house costs the frame no more than it did standing.
 import * as THREE from 'three';
+import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
 
 // A piece occupies four texels on one page. Keep the first page warm and add pages on demand.
@@ -137,7 +138,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       const g=new THREE.BufferGeometry(),old=mesh.geometry;
       for (const [name,at] of Object.entries(old.attributes)) if (name!=='aPiece') g.setAttribute(name,name==='position'?new THREE.BufferAttribute(p,3):name==='normal'?new THREE.BufferAttribute(n,3,at.normalized):at.clone());
       if (old.index) g.setIndex(old.index.clone());
-      g.computeBoundingBox();g.computeBoundingSphere();
+      fixedGeometry(g);
       mesh.geometry=g;old.dispose();
       mesh.material=still(mesh.userData.base);mesh.customDepthMaterial=undefined;
     }
