@@ -731,6 +731,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   });
 
   // --- returning tiles --------------------------------------------------------------
+  scene.addEventListener('viewdrawn',build.afterDraw);
   const offNear=source.onNear?.((tile,packet)=>{const list=ledger.gone(tile.key,packet);if (list.length) erase(tile,packet,list);build.nearCut(tile,packet);});
   function reapply(tile) {
     const g=groups.get(tile.key);
@@ -862,7 +863,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
   };
   return api;
 }

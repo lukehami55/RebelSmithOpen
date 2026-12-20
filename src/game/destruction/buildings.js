@@ -303,7 +303,7 @@ export function createBuildings(ctx) {
   return {
     buildingOf,cellsOf,open,hurt,burn,windows,collapse,breakWing,char,reapply,nearCut,cloud,wallNormal,state,groundCache:fall.groundCache,restAt:fall.restAt,
     get holes() {return holes;},
-    fallen:fall.fallen,
+    fallen:fall.fallen,afterDraw:fall.afterDraw,
     update(dt) {
       fall.update(dt);
       for (let i=dusts.length-1;i>=0;i--) {

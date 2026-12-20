@@ -10,8 +10,7 @@ import {createTopple} from './topple.js';
 import {byMaterial} from './buildings.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {clamp} from '../core/math.js';
-
-const FALLEN=12;
+import {createRetention} from './retention.js';
 
 /** Signed distance, capped where the depth stops changing on either side of the wall. */
 export function footprint(ring,inner=Infinity,outer=Infinity) {
@@ -47,7 +46,8 @@ export function footprint(ring,inner=Infinity,outer=Infinity) {
 }
 
 export function createFall(ctx) {
-  const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx,fallen=[];
+  const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx;
+  const {fallen,keepFew,afterDraw}=createRetention(wreck,effects);
   const topple=createTopple({...ctx,groundCache:base=>groundCache(base),whole:(b,x,y,z,weapon)=>whole(b,x,y,z,weapon)});
   const groundCache=base=>{ // ground heights on a metre lattice, asked for once
     const memo=new Map(),bare=world.bareGroundAt ?? world.groundAt,at=(i,j)=>{const k=i*65536+j;let v=memo.get(k);if (v===undefined) memo.set(k,v=bare(i,j,base+1)?.y ?? base-.3);return v;};
@@ -82,16 +82,6 @@ export function createFall(ctx) {
   const restAt=(b,x,z,y)=>b.S && !b.gone?restOn(b.S,x,z,y-.25):-Infinity;
   const others=b=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
   const tones=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
-  /** Retire distant falls only after landing and once their tile is out of view. */
-  function keepFew(key,handle) {
-    if (!handle) return;
-    fallen.push({key,handle});
-    for (let i=0;i<fallen.length && (fallen.length>FALLEN || wreck.vertices>900000);i++) {
-      const h=fallen[i].handle;
-      if (!h.done || effects.eye.distanceTo(h.centre)<260 || h.meshes.some(m=>m.parent?.visible)) continue;
-      fallen[i].handle.remove();fallen.splice(i--,1);
-    }
-  }
   /** The heap rises out of the dust as the pieces land. */
   function mound(b,ring,depth,top,when,id) {
     const tile=b.tile,ground=groundCache(b.base),m=buildMound({ring,base:b.base-.3,depth,ground,top,material:b.material,seed:hashPoint(ring[0][0],ring[0][1],2),id},ruin);
@@ -368,7 +358,7 @@ export function createFall(ctx) {
     else whole(b,x,b.base+b.height*.4,z,weapon);
   }
   const convex=points=>{const p=[...points].sort((a,b)=>a[0]-b[0] || a[1]-b[1]),cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),half=list=>{const h=[];for (const q of list) {while (h.length>1 && cross(h[h.length-2],h[h.length-1],q)<=0) h.pop();h.push(q);}h.pop();return h;};return [...half(p),...half(p.reverse())];};
-  return {groundCache,restAt,bays,whole,wing,leg,drum,fallen,partTriangles,reapply:tile=>topple.reapply(tile),
+  return {groundCache,restAt,bays,whole,wing,leg,drum,fallen,afterDraw,partTriangles,reapply:tile=>topple.reapply(tile),
     update(dt) {topple.update(dt);},
     reset() {for (const f of fallen) f.handle.remove();fallen.length=0;topple.reset();},
   };

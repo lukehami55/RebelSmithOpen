@@ -37,6 +37,10 @@ export function createView(canvas,settings,tier) {
   scene.fog.color.getRGB=function(out) {out.r=this.r;out.g=this.g;out.b=this.b;return out;};
   const camera=new THREE.PerspectiveCamera(settings.fov,1,.22,16000);
   camera.rotation.order='YXZ';
+  // The water reflection and any other world views share this scene. Let
+  // listeners know when a frame used more than just the main camera.
+  const drawn={type:'viewdrawn',camera,secondary:false};
+  scene.onBeforeRender=(renderer,scene,eye)=>{if (eye!==camera || eye.isArrayCamera) drawn.secondary=true;};
   let composer=null,ao=null,skyState=null;
   const sent=new WeakSet();
   if (tier.post) {
@@ -96,6 +100,8 @@ export function createView(canvas,settings,tier) {
       renderer.info.reset();
       if (composer) composer.render();
       else renderer.render(scene,camera);
+      scene.dispatchEvent(drawn);
+      drawn.secondary=false;
     },
   };
 }
