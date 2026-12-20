@@ -136,16 +136,16 @@ export function createShells(world) {
 
   /**
    * Work out a cut through everything a thing is drawn by. Nothing changes until apply() is called.
-   * -> generator returning {fallen, rims, solid, tone, apply()}. match: for things without an id.
+   * -> generator returning {fallen, rims, solid, tone, apply()}. match: for things without an id; decks: and whatever lies on a bridge.
    */
-  function* cutting(tile,id,solids,{match=/^bldg/,onGone=null,only=null}={}) {
+  function* cutting(tile,id,solids,{match=/^bldg/,decks=false,onGone=null,only=null}={}) {
     const box=union(solids),jobs=[],fallen=[],inner=[],rims=[],tone=[0,0,0];
     let toned=0,solid=0;
     for (const mesh of [...tile.group.children]) {
       const packet=mesh.userData.packet;
       if (!packet?.index?.length || only && packet!==only) continue;
       const own=packet.patch && packet.owner===id;
-      if (!own && !match.test(packet.material)) continue;
+      if (!own && !match.test(packet.material) && !(decks && packet.onDeck)) continue;
       if (packet.patch && !own && id!==null) continue;
       const b=packet.bounds;
       if (b && (b[0]>box[3] || b[3]<box[0] || b[1]>box[4] || b[4]<box[1] || b[2]>box[5] || b[5]<box[2])) continue;

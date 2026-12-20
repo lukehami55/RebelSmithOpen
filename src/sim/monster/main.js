@@ -178,12 +178,12 @@ function loading(now,dt) {
     note='Finding your stand';fraction=.95;
     if (survey.done) {
       if (!rehearsal) {fight.begin();fight.look();rehearsal=fight.rehearse();}
-      if (++frames>5) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
+      if (++frames>8) {rehearsal();rehearsal=null;fight.begin();fight.look();start={...fight.first,back:26,up:15};placedAt=now;}
     }
   }
   arriving.progress({fraction:start?1:Math.min(.97,fraction),note});
   arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(start)});
-  if (rehearsal) {fight.destruct.update(dt);fight.effects.update(dt,stage.camera);}
+  if (rehearsal) {fight.destruct.update(dt);fight.effects.update(dt,stage.camera);stage.world.castersDirty=true;} // their shadows' programs too
   if (!rehearsal && !start) return;
   stage.draw(dt);
   if (!start || !arriving.ready && now-placedAt<7000) return;

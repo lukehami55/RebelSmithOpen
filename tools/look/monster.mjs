@@ -13,7 +13,7 @@ const video=flag('film')?out:'',session=await launch({width:Number(arg('width',1
 await cacheAlso(session.context,arg('also',''));
 const page=await session.context.newPage(),errors=[],notes=[];
 page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message);});
-page.on('console',m=>{if (m.type()==='error' || m.type()==='warning') {const t=m.text().slice(0,300);if (!/X4122|X3595|GPU stall/.test(t)) {if (m.type()==='error') errors.push(t);notes.push(`${m.type()}: ${t}`);}}});
+page.on('console',m=>{if (m.type()==='error' || m.type()==='warning') {const t=m.text().slice(0,300);if (!/X4122|X3595|GPU stall/.test(t)) {if (m.type()==='error') {if (!errors.includes(t)) console.log('error',t);errors.push(t);}notes.push(`${m.type()}: ${t}`);}}});
 let shots=0;
 const shoot=async label=>{const path=`${out}/${String(shots++).padStart(2,'0')}-${label}.jpg`;await page.screenshot({path,quality:90});return path;};
 const state=()=>page.evaluate(()=>window.monster.state);
@@ -64,21 +64,24 @@ try {
   await page.evaluate(name=>{window.monster.setup.pins.start.name=name;},name);
   const t0=Date.now();
   await page.click('.play');
-  await page.waitForFunction(()=>['reveal','playing','setup'].includes(window.monster.state),null,{timeout:400000});
+  for (let k=1;!['reveal','playing','setup'].includes(await state()) && k<400;k++) {
+    if (k%20===0) console.log('loading',((Date.now()-t0)/1000).toFixed(0)+' s',await page.evaluate(()=>{const {stage}=window.monster,p=document.querySelector('.arrival');return `${window.monster.state} ${p?.textContent.trim().replace(/\s+/g,' ').slice(0,120)} tiles ${stage?.world.tiles?.size} fresh ${stage?.world.fresh}`;}));
+    await page.waitForTimeout(1000);
+  }
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
   console.log('loaded',((Date.now()-t0)/1000).toFixed(1)+' s',await page.evaluate(()=>{const {fight,way}=window.monster;return {way:Math.round(way.length),town:fight.town.length,stands:fight.stand.stands.map(s=>[Math.round(s.x),Math.round(s.y),Math.round(s.z),+s.sight.toFixed(2)]),street:fight.stand.street && +fight.stand.street.score.toFixed(2)};}));
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
   await page.evaluate(player,kind);
   // Every frame's time, by what was going on, for the table at the end.
-  await page.evaluate(()=>{const T=window.times={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;requestAnimationFrame(tick);})(0);
+  await page.evaluate(()=>{const T=window.times={},S=window.smoke={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;if (m.fight?.effects) S[k]=Math.max(S[k] ?? 0,+m.fight.effects.particles.load.toFixed(2));requestAnimationFrame(tick);})(0);
     // What a frame that stops the picture was spent on, in the browser's own words.
-    window.linked=[];let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${q.type ?? ''} ${q.cacheKey.length} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
+    window.linked=[];const owner=({renderer,scene},q)=>{const names=new Set();scene.traverse(o=>{for (const m of [o.material,o.customDepthMaterial].flat()) if (m && (renderer.properties.get(m).currentProgram===q || [...renderer.properties.get(m).programs?.values() ?? []].includes(q))) names.add(`${o.parent?.name}/${o.name}:${o.type}:${m.name}`);});return [...names].join(' | ');};let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${owner(m.stage,q)} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length}`);}}).observe({type:'long-animation-frame'});});
   if (sheet) {
     const skip=Number(arg('from',0)),when=arg('when',''),hp=Number(arg('hp',0)),far=Number(arg('at-s',0));
     if (when || hp || far) {
       await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:60000});
-      await page.evaluate(([hp,far])=>{const r=window.monster.fight.round;if (hp) r.hp=hp;if (far) r.s=far;},[hp,far]);
+      await page.evaluate(([hp,far])=>{const r=window.monster.fight.round;if (hp) Object.assign(r,{hp,temper:2});if (far) r.s=far;},[hp,far]);
     }
     if (when) await page.waitForFunction(when=>{const f=window.monster.fight,r=f.round;return {shell:f.shells.flying && r.state==='walk',fire:f.creature.firing,swipe:f.creature.action==='swipe',reel:r.state==='reel',falling:r.state==='topple',ruin:r.state==='ruin'}[when];},when,{timeout:400000,polling:50});
     if (skip) await page.clock.runFor(skip*1000);
@@ -114,12 +117,14 @@ try {
       await page.getByRole('button',{name:'End replay'}).click();
     }
     // The town whole again, and nothing loaded for it.
+    const gone=()=>page.evaluate(()=>{let n=0;for (const t of window.monster.stage.world.tiles.values()) for (const c of t.colliders) if (c.gone || c.kind==='rubble') n++;return n;}),broken=await gone();
     const before=await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost}));
     const t=Date.now();
     await page.getByRole('button',{name:'Try again'}).last().click();
     await page.waitForFunction(()=>window.monster.state==='reveal',null,{timeout:20000});
     console.log('retry',Date.now()-t,'ms',before,await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost})));
     assert.equal(await page.evaluate(()=>window.monster.fight.result.lost),0);
+    console.log('broken bodies',broken,'left after the retry',await gone());
     await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:30000});
     await page.waitForTimeout(800);await shoot('again');
     await page.keyboard.press('Escape');assert.equal(await state(),'paused');await shoot('paused');
@@ -127,6 +132,7 @@ try {
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
   console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
+  console.log('smoke, most',await page.evaluate(()=>window.smoke).catch(()=>null));
   console.log('linked in play',await page.evaluate(()=>window.linked).catch(()=>null));
   console.log('stops',await page.evaluate(()=>window.stops).catch(()=>null));
   console.log('slow',await page.evaluate(()=>window.monster?.fight?.destruct.slow).catch(()=>null));

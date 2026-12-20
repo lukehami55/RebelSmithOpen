@@ -6,12 +6,12 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b
 const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands up in it
 export const GATE=62; // metres it comes before its road begins: out from behind what stands there
 
-export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks}) {
+export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
   let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null;
   const height=(x,z)=>{
     // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
-    const g=view.groundAt(x,z)?.y ?? at.y,w=view.waterAt(x,z);
+    const g=ground(x,z)?.y ?? at.y,w=view.waterAt(x,z);
     const bed=w && w.y-g>12?w.y-12:g;
     if (!deep) return bed;
     // By the place and not by the time: a foot comes down where it will stand.
@@ -44,9 +44,9 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
   function act({name,seconds,side=1}) {
     if (name==='breath') {
       // It draws breath at the player's face, and spends it on the street between.
-      const b=bearing(eye()),spread=.32+Math.random()*.25,a=b+(Math.random()<.5?-1:1)*spread,r=70+Math.random()*24;
+      const b=bearing(eye()),spread=.32+Math.random()*.25,a=b+(Math.random()<.5?-1:1)*spread,r=98+Math.random()*34;
       const spot=wrecking.about(at.x+Math.sin(a)*r,at.z+Math.cos(a)*r,24)[0],x=spot?.x ?? at.x+Math.sin(a)*r,z=spot?.z ?? at.z+Math.cos(a)*r;
-      plan={name,target:{x,y:(view.groundAt(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0};
+      plan={name,target:{x,y:(ground(x,z)?.y ?? at.y)+(spot?spot.height*.5:1),z},sweep:Math.random()<.5?-1:1,t:0};
       want=b;
       tell('breath',{target:plan.target,inhale:seconds,seconds:3});
     } else if (name==='swipe') {
@@ -84,17 +84,20 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
       dx+=(tx-dx)*k;dy+=(ty-dy)*k;dz+=(tz-dz)*k;
       const n=Math.hypot(dx,dy,dz) || 1;dx/=n;dy/=n;dz/=n;
     }
-    const h=view.raycast(m.x,m.y,m.z,dx,dy,dz,170),reach=h?.t ?? 120,p=effects.particles,v=78,life=Math.min(1.5,reach/v*1.12);
-    for (let n=Math.round(dt*95*(.5+.5*fire));n>0;n--) {
-      const a=Math.random()*dt*v,w=5.5,size=1.1+Math.random()*.8;
-      p.ball({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v+(Math.random()-.5)*w,vy:dy*v+(Math.random()-.5)*w,vz:dz*v+(Math.random()-.5)*w,size,sizeEnd:6.5+Math.random()*3.5,r:.06,g:.05,b:.045,r2:.12,g2:.11,b2:.1,heat:1.25,alpha:.9,life:life*(.8+Math.random()*.3),drag:.35,lift:1.5,spin:(Math.random()-.5)*4,fadeIn:.03});
+    const h=view.raycast(m.x,m.y,m.z,dx,dy,dz,170),reach=h?.t ?? 120,p=effects.particles,v=84,life=clamp(reach/v*1.3,.55,1.9);
+    for (let n=Math.round(dt*150*(.5+.5*fire));n>0;n--) {
+      const a=Math.random()*dt*v,w=7.5,size=1.5+Math.random()*1.1;
+      p.ball({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v+(Math.random()-.5)*w,vy:dy*v+(Math.random()-.5)*w,vz:dz*v+(Math.random()-.5)*w,size,sizeEnd:9+Math.random()*6,r:.09,g:.06,b:.045,r2:.13,g2:.115,b2:.1,heat:1.9,alpha:.92,life:life*(.8+Math.random()*.3),drag:.35,lift:1.5,spin:(Math.random()-.5)*4,fadeIn:.03});
     }
-    effects.glow.flash(m.x+dx*6,m.y+dy*6,m.z+dz*6,16,.12,[1,.5,.16],1.4);
+    // Its white core, and the light of it on everything about.
+    for (let n=Math.round(dt*60);n>0;n--) {const a=Math.random()*16;p.fire({x:m.x+dx*a,y:m.y+dy*a,z:m.z+dz*a,vx:dx*v*.8,vy:dy*v*.8,vz:dz*v*.8,size:2.2,sizeEnd:4.5,r:2.6,g:1.35,b:.42,r2:1.6,g2:.5,b2:.08,alpha:.5*fire,life:.2+Math.random()*.16,fadeIn:.04,core:1});}
+    effects.glow.flash(m.x+dx*6,m.y+dy*6,m.z+dz*6,24,.12,[1,.5,.16],1.6);
+    if (reach>30) effects.glow.flash(m.x+dx*reach*.6,m.y+dy*reach*.6,m.z+dz*reach*.6,34,.12,[1,.45,.14],1.1);
     if (h && (fireClock-=dt)<=0) {
       fireClock=.15;
       destruct.ignite(h.x,h.y,h.z,{heat:2.6,reach:7.5,force:true});
-      effects.glow.fire('breath',h.x,h.y+2,h.z,19,1);
-      for (let k=0;k<3;k++) effects.burn(h.x+(Math.random()-.5)*8,h.y+1,h.z+(Math.random()-.5)*8,4,1);
+      effects.glow.fire('breath',h.x,h.y+2,h.z,26,1);
+      for (let k=0;k<4;k++) effects.burn(h.x+(Math.random()-.5)*13,h.y+1,h.z+(Math.random()-.5)*13,5.5,1);
       wrecking.shake(h.x,h.z,16,1);
     }
     hooks.breath(fire,m);
@@ -125,7 +128,7 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
     look.x=e.x;look.y=e.y;look.z=e.z;
     creature.update(dt,{x:at.x,z:at.z,yaw:at.yaw,ground:height,look:walking && Math.abs(turnTo(at.yaw,bearing(e)))<1.2?look:null});
     walked+=Math.abs(s-before);
-    if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);}
+    if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);wrecking.bridge(at.x+at.dx*11,at.z+at.dz*11,9,at.dx,at.dz);}
     breathe(dt);
     wade(dt);
   }
@@ -146,7 +149,7 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
     begin(chosen,fight) {
       way=chosen;round=fight;gate=GATE;
       // From water: as far back as the water goes, so that it comes up out of it and not down the other bank.
-      const depth=d=>{const p=along(d),w=view.waterAt(p.x,p.z);return w?w.y-(view.groundAt(p.x,p.z)?.y ?? w.y):0;};
+      const depth=d=>{const p=along(d),w=view.waterAt(p.x,p.z);return w?w.y-(ground(p.x,p.z)?.y ?? w.y):0;};
       let far=0;
       while (far<GATE && depth(-far-4)>.5) far+=4;
       deep=far>=20;if (deep) gate=Math.min(GATE,far);

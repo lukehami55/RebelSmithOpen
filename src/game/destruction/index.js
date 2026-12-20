@@ -23,6 +23,7 @@ import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 import {note,noting} from '../../world/undo.js';
 import {createUndo} from './undo.js';
+import {createBridges,deckAt} from './bridges.js';
 
 const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
 // The deck of a bridge, which no house owns, takes blows as a wall does.
@@ -732,6 +733,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (a && hi>=0) {a.addUpdateRange(lo*k,(hi-lo+1)*k);a.needsUpdate=true;}
   }
 
+  const bridges=createBridges({world,source,shells,wreck,ledger,materialFor,ruin,groundCache:base=>build.groundCache(base),groupOf,dirty,effects,events,drop,tileOf});
   const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
     after,
     release(x,y,z,reach) {
@@ -860,6 +862,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       return quick.length+jobs.length;
     },
     ignite:(x,y,z,o)=>fire.ignite(x,y,z,o),
+    /** The bridge nearest to (x,z) within reach loses a stretch of its deck, r metres about or as much as it is broad. Returns where, or null. */
+    breach(x,z,reach,r,push) {
+      const deck=deckAt(world.colliders(x,z,reach),x,z,(px,pz,below)=>world.groundAt(px,pz,below)?.y ?? -Infinity);
+      if (deck) quick.push(named('bridge',bridges.breach(deck,clamp(deck.half+1,r,r*1.6),push)));
+      return deck;
+    },
     fires:fire.fires,buildingOf:build.buildingOf,
     collapse(collider,weapon='rocket',push=null) {const b=build.buildingOf(collider);if (b) build.collapse(b,b.x,b.base+b.height*.4,b.z,weapon,push);return b;},
     /** Compile what a collapse needs, once, off the frame. */

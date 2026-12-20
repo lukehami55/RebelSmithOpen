@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=
 const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[[9,0,.1],[24,0,.14],[40,0,.2],[54,0,.2],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
-export function createStand({camera,arena,calm=false}) {
+export function createStand({camera,arena,ground,calm=false}) {
   const {view}=arena,stands=[],pos=new THREE.Vector3(),look=new THREE.Vector3(),aim=new THREE.Vector3(),want=new THREE.Vector3(),v=new THREE.Vector3(),Z=new THREE.Vector3(0,0,1);
   let way=null,at=0,ride=null,clock=0,jolt=0,joltV=0,shock=0,fov=40,wide=0,up=0,upTo=0,asked=0,over=0,watch=0,fresh=true;
 
@@ -36,7 +36,7 @@ export function createStand({camera,arena,calm=false}) {
     way=chosen;stands.length=0;
     const L=way.length,count=clamp(Math.round(L/SPAN),3,6),step=L/count;
     for (let k=0;k<count;k++) {
-      const s0=k*step,s1=(k+1)*step,feet=[0,.25,.5,.75,1].map(k=>lerp(s0,s1,k)).map(s=>{const p=way.at(s);return {...p,y:view.groundAt(p.x,p.z)?.y ?? 0};});
+      const s0=k*step,s1=(k+1)*step,feet=[0,.25,.5,.75,1].map(k=>lerp(s0,s1,k)).map(s=>{const p=way.at(s);return {...p,y:ground(p.x,p.z)?.y ?? 0};});
       let best=null;
       for (const ahead of [104,124,86,146]) {
         // Beyond the end of its road the way goes on straight, over the landmark.
@@ -80,7 +80,7 @@ export function createStand({camera,arena,calm=false}) {
       const y=g.y+2.1;
       if (arena.topAt(x,z)?.y>g.y+.6 || arena.env.leaves(x,y+1,z)) continue;
       let seen=0,close=0;
-      for (const [f,w] of [[-12,.5],[12,1],[34,1.4]]) {const q=way.at(f),gy=view.groundAt(q.x,q.z)?.y ?? y;for (const h of [12,30,50]) seen+=w*sees(x,y,z,q.x,gy+h,q.z);}
+      for (const [f,w] of [[-12,.5],[12,1],[34,1.4]]) {const q=way.at(f),gy=ground(q.x,q.z)?.y ?? y;for (const h of [12,30,50]) seen+=w*sees(x,y,z,q.x,gy+h,q.z);}
       for (let k=0;k<6;k++) if (view.raycast(x,y,z,Math.cos(k*1.05),0,Math.sin(k*1.05),3)) close++;
       const score=seen-close*.7-Math.abs(side)*.03;
       if (!best || score>best.score) best={x,y,z,score};
@@ -162,6 +162,8 @@ export function createStand({camera,arena,calm=false}) {
     /** Climbs where it is, metres: to look down on what is to be chosen. */
     climb(metres) {asked=metres;upTo=asked+over;},
     reset() {at=0;ride=null;fresh=true;jolt=joltV=shock=wide=up=upTo=asked=over=watch=0;clock=0;},
+    /** At a place of the film's choosing, at once. */
+    post(p) {pos.set(p.x,p.y,p.z);ride=null;up=upTo=asked=over=0;fresh=true;},
     /** Back at its stand at once, from wherever the picture was. */
     cut() {pos.copy(stands[at]);fresh=true;},
     /** At the first stand, looking its way. */

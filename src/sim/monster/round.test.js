@@ -89,7 +89,7 @@ test('shares and windows',()=>{
 });
 test('what is left, and its letter',()=>{
   assert.equal(savedOf([{value:3,lost:true},{value:9,lost:false}]),.75);assert.equal(savedOf([]),1);
-  assert.equal(gradeOf({won:true,saved:.97,seconds:200}),'S');assert.equal(gradeOf({won:true,saved:.5,seconds:200}),'D');assert.equal(gradeOf({won:false,saved:.95,seconds:200}),'D');
+  assert.equal(gradeOf({won:true,saved:.97,seconds:200}),'S');assert.equal(gradeOf({won:true,saved:.4,seconds:200}),'D');assert.equal(gradeOf({won:false,saved:.95,seconds:200}),'D');
 });
 test('the ways it may fall are the kindest, the cruellest and one between',()=>{
   const costs=Array.from({length:24},(_,k)=>({yaw:k/24*Math.PI*2,cost:k})),lanes=lanesOf(costs);

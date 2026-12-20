@@ -96,6 +96,8 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     let bushes=0;
     for (const s of plants?.shrubs?.(x,z,r*.8) ?? []) if (bushes++<10 && plants.takeShrub(s.x,s.z,.08)) effects.leaves(s.x,s.y+s.height*.5,s.z,.4,s.tint,.5);
   }
+  /** The bridge it walks or falls through: one stretch at a time, as long as any stands within reach. */
+  function bridge(x,z,reach,dx,dz,r=13) {return destruct.breach(x,z,reach,r,{dx,dz});}
   /** A foot comes down. */
   function footfall({x,y,z,force=1},{dx,dz}) {
     const g=view.groundAt(x,z,y+3),gy=g?.y ?? y,wet=view.waterAt(x,z),deep=wet && wet.y>gy+.3,hard=/road|asphalt|concrete|pav|walk|lot|bridge/.test(`${g?.surface ?? ''}${g?.finish ?? ''}`);
@@ -160,7 +162,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
   function smoulder(dt) {
     for (const q of ruins) {
       q.left-=dt;q.clock-=dt;
-      if (q.left<0 || q.clock>0) continue;
+      if (q.left<0 || q.clock>0 || effects.particles.load>.5) continue; // what falls now comes before what fell
       q.clock=.22/Math.max(.35,quality);
       const R=Math.random,a=R()*6.283,d=Math.sqrt(R())*q.r,k=Math.min(1,q.left/14),v=.2+.1*R();
       effects.smoke({x:q.x+Math.cos(a)*d,y:q.y+R()*2,z:q.z+Math.sin(a)*d,vx:R()-.5,vy:3.5+3*R(),vz:R()-.5,size:q.size,sizeEnd:q.size*(4+2*R()),r:v,g:v*.97,b:v*.93,r2:.45,g2:.44,b2:.43,alpha:.3*k,life:6+3*R(),drag:.25,lift:.5,spin:(R()-.5)*.4,wind:.8,fadeIn:.12});
@@ -168,7 +170,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     while (ruins[0]?.left<0) ruins.shift();
   }
   return {
-    survey,prepare,advance,trample,footfall,shake,beside,struck,update,gone,
+    survey,prepare,advance,trample,bridge,footfall,shake,beside,struck,update,gone,
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},get falling() {return destruct.wreck.moving;},get waiting() {return coming.size;},
