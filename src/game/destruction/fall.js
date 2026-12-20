@@ -13,6 +13,25 @@ import {clamp} from '../core/math.js';
 
 const FALLEN=12;
 
+/** Distance to the nearest edge, negative inside. One footprint serves every sample of a mound. */
+export function footprint(ring) {
+  const edges=ring.map(([bx,bz],i)=>{
+    const [ax,az]=ring[(i+ring.length-1)%ring.length],ux=bx-ax,uz=bz-az;
+    return {ax,az,bx,bz,ux,uz,l:ux*ux+uz*uz || 1};
+  });
+  return (x,z)=>{
+    let inside=false,best=Infinity;
+    for (let i=0;i<edges.length;i++) {
+      const e=edges[i];
+      if ((e.bz>z)!==(e.az>z) && x<(e.ax-e.bx)*(z-e.bz)/(e.az-e.bz)+e.bx) inside=!inside;
+      const dx=x-e.ax,dz=z-e.az,t=clamp((dx*e.ux+dz*e.uz)/e.l,0,1),u=dx-e.ux*t,v=dz-e.uz*t;
+      // Neither component can exceed the distance. Only closer edges need hypot.
+      if (Math.abs(u)<best && Math.abs(v)<best) best=Math.min(best,Math.hypot(u,v));
+    }
+    return inside?-best:best;
+  };
+}
+
 export function createFall(ctx) {
   const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx,fallen=[];
   const topple=createTopple({...ctx,groundCache:base=>groundCache(base),whole:(b,x,y,z,weapon)=>whole(b,x,y,z,weapon)});
@@ -181,7 +200,11 @@ export function createFall(ctx) {
     const ground=yield* groundAfterIn(b.base,own.packets);
     const span=Math.sqrt(b.area),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
-    const lay=(px,pz)=>{const g=ringGap(b.ring,px,pz);let d=0;if (g===0) {let e=Infinity;for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((px-p[0])*ux+(pz-p[1])*uz)/l,0,1);e=Math.min(e,Math.hypot(px-p[0]-ux*t,pz-p[1]-uz*t));}d=.42+.58*clamp(e/inner,0,1);} else d=.42*clamp(1-g/(1.2+pile*.9),0,1);return d*pile*.62*(.72+.5*noise(px,pz));};
+    const gap=footprint(b.ring);
+    const lay=(px,pz)=>{
+      const g=gap(px,pz),d=g<=0?.42+.58*clamp(-g/inner,0,1):.42*clamp(1-g/(1.2+pile*.9),0,1);
+      return d*pile*.62*(.72+.5*noise(px,pz));
+    };
     const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
     // What stood inside the ground (a wall cut into a slope) stays there, out of sight: it does not lie down in the hill to show through it.
     const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));
