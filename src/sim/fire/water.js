@@ -237,6 +237,16 @@ export function createWater({scene,effects,detail=1,random:R}) {
     if (R()<dt*18) mist(b.x,b.y,b.z,r(-1.6,1.6),r(.2,1.8),r(-1.6,1.6),r(.4,.8),r(1.6,2.8),r(.8,1.6),r(.2,.36));
     if (R()<dt*5) steam(b.x,b.y,b.z,.12);
   }
+  /** A broken main: a column that stands as high as a house and comes down as rain all round. k: how strong it still is. */
+  function gush(x,y,z,k,dt) {
+    const o=hoses[HOSES-1],up=13.2*Math.sqrt(k),drift=.5*Math.sin(env.uTime.value*1.7);
+    if (!o.live) Object.assign(o,{live:true,age:0,cut:0});
+    o.from.x=x;o.from.y=y;o.from.z=z;o.v={vx:drift+.35,vy:up,vz:.3-drift};o.span=up/G*1.25;o.on=true;
+    const high=up*up/(2*G),n=dt*detail*k;
+    for (let i=R()<n*150%1?Math.ceil(n*150):Math.floor(n*150);i>0;i--) {const a=R()*6.283,f=r(.2,2.1);bead(x+r(-.1,.1),y+r(0,.5),z+r(-.1,.1),Math.cos(a)*f,up*r(.72,1.04),Math.sin(a)*f,r(.05,.14),r(1.5,2.6),{alpha:r(.4,.75),end:.16,stretch:.06,floor:y-.1});}
+    for (let i=R()<n*26%1?Math.ceil(n*26):Math.floor(n*26);i>0;i--) {const a=R()*6.283,f=r(.5,2.6),t=R()<.7;mist(x+r(-.4,.4),t?y+high*r(.7,1.02):y+.3,z+r(-.4,.4),Math.cos(a)*f,t?r(-.6,.8):r(.2,.8),Math.sin(a)*f,r(.5,1),r(2.2,3.8),r(1.2,2.4),r(.14,.28));}
+    if (R()<dt*.8) stain(x+r(-2.5,2.5),y,z+r(-2.5,2.5),Z.set(0,1,0).clone(),r(2,4));
+  }
   /** Flies them on. hit(bomb,from,to) -> {x,y,z,nx,ny,nz,...} or null: what is in the way this step. land(bomb,hit). */
   function fly(dt,hit,land) {
     for (let i=bombs.length-1;i>=0;i--) {
@@ -319,7 +329,7 @@ export function createWater({scene,effects,detail=1,random:R}) {
     if (n) flag([sSpot,sWay,sUp]);
     if (w) {stains.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
   }
-  return {launch,burst,steam,smoulder,stream,mist,bead,stain,runoff,fly,update,bombs,wet,
+  return {launch,burst,steam,smoulder,stream,gush,mist,bead,stain,runoff,fly,update,bombs,wet,
     /** Shown once while loading, so that the first throw finds its programs made. */
     warm(on) {for (const m of [body,sheets,jets,stains]) m.visible=on;ball.instanceCount=quad.instanceCount=strip.instanceCount=on?1:0;stains.count=on?1:0;},
     clear() {bombs.length=scraps.length=wet.length=hot.length=0;for (const o of hoses) o.live=o.on=false;},

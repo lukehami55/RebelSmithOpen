@@ -3,7 +3,7 @@
 import {keyOf,ringArea,ringGap} from '../../world/destruction.js';
 import {clamp,wrap} from '../../game/core/math.js';
 
-const LOOK=52,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34,FLAT=.96;
+const SHARES=[1.15,1,.65,.4,.25],LOOK=48,NEAR=10,EYES=[9.5,12,7.5,15],OVER=34,FLAT=.96;
 const NEVER=/^(canopy|tank|parking|wreck|water_tower|silo|greenhouse|bleachers|stadium)$/,SMALL=/^(garage|shed|strip-garage)$/;
 /** Where the eye rides while the engine drives: over the cab, under the wires. */
 export const STOWED=4.5;
@@ -304,15 +304,16 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
           if (list.length>=(h.small?2:3)) seen.push({h,seats:list,d});
         }
         // All of it has to fit one picture: the way to look that takes in most, and only what lies that way.
-        const worthOf=s=>(s.h.small?.4:1)*showing(s.s)*clamp(1.5-Math.abs(s.h.away-19)/22,.15,1.15);
+        const worthOf=s=>(s.h.small?.4:1)*showing(s.s)*clamp(1.5-Math.abs(s.h.away-18)/17,.12,1.2);
         const yaw=bestWay(seen.flatMap(v=>(v.h.away=v.d,v.seats.map(s=>({h:v.h,s,yaw:Math.atan2(s.x-x,s.z-z)})))).map(s=>({yaw:s.yaw,worth:worthOf(s)})),Math.atan2(q.rx,q.rz));
         for (const v of seen) v.seats=v.seats.filter(s=>Math.abs(wrap(Math.atan2(s.x-x,s.z-z)-yaw))<=FIELD);
         for (let i=seen.length-1;i>=0;i--) if (seen[i].seats.length<(seen[i].h.small?2:3)) seen.splice(i,1);
         // A home counts for how much of it shows, how near the best distance it is and how near the middle of the picture it lies.
-        const worth=seen.length?seen.reduce((n,v)=>{
+        // Two or three close by are worth more than a whole row far off.
+        const worth=seen.length?seen.map(v=>{
           const c=((v.h.x-x)*Math.sin(yaw)+(v.h.z-z)*Math.cos(yaw))/(Math.hypot(v.h.x-x,v.h.z-z) || 1);
-          return n+(v.h.small?.4:1)*Math.min(1,v.seats.reduce((k,s)=>k+showing(s),0)/7)*clamp(1.5-Math.abs(v.d-19)/22,.15,1.15)*clamp(.35+c*.8,.4,1);
-        },0)*3*(1-.9*hidden(e,yaw,seen))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
+          return (v.h.small?.4:1)*Math.min(1,v.seats.reduce((k,s)=>k+showing(s),0)/7)*clamp(1.5-Math.abs(v.d-18)/17,.12,1.2)*clamp(.35+c*.8,.4,1);
+        }).sort((a,b)=>b-a).reduce((n,k,i)=>n+k*(SHARES[i] ?? .15),0)*3*(1-.9*hidden(e,yaw,seen))-Math.abs(high-9.5)*.05-Math.abs(out+4.5)*.04:0;
         if (seen.length && (!best || worth>best.worth)) best={e,out,high,seen,worth,yaw};
         yield;
       }
@@ -350,16 +351,24 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
   const first=stands[0].view.slice().sort((a,b)=>(a.unit.small-b.unit.small) || facing(stands[0],b.unit)-facing(stands[0],a.unit))[0],seat=first.seats.find(s=>s.kind==='window') ?? first.seats[0];
   first.first=true;seat.first=true;
   // --- what else matters here: tanks and cars that could go, hydrants that could help ---
-  const hazards=[],hydrants=[];
+  const hazards=[],hydrants=[],stations=[...world.tiles.values()].flatMap(t=>(t.meta?.buildings?.structures ?? []).filter(s=>s.kind==='canopy').map(s=>s.ring));
   for (const c of stands) {
     const at={x:c.eye.x+c.rx*18,z:c.eye.z+c.rz*18};
-    for (const n of pieces.instances(at.x,at.z,26)) {
-      const gas=/^(propane|pump|dispenser)/.test(n.kind),main=/hydrant/.test(n.kind);
+    for (const n of pieces.instances(at.x,at.z,32)) {
+      const gas=/^(propane|pump|dispenser|yard\.grill)/.test(n.kind),main=/hydrant/.test(n.kind);
       if (!gas && !main) continue;
       const p={kind:gas?'gas':'hydrant',node:n,x:n.x,y:n.y0+n.h*.6,z:n.z,r:n.r,stands:[]},all=gas?hazards:hydrants;
       if (all.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<2)) continue;
-      p.stands=stands.map((c,i)=>open(c.eye,p)?i:-1).filter(i=>i>=0);
+      p.stands=stands.map((c,i)=>open(c,p)?i:-1).filter(i=>i>=0);
       if (p.stands.length) all.push(p);
+    }
+    // The pumps of a filling station are not pieces but part of the ground it stands on.
+    for (const q of view.colliders(at.x,at.z,34)) {
+      if (q.gone || !(/^(propane|pump|dispenser)/.test(q.kind ?? '') || q.kind==='prop' && stations.some(r=>ringGap(r,...midOf(q))<3))) continue;
+      const [x,z]=midOf(q),p={kind:'gas',x,y:q.y0+1,z,r:1,stands:[]};
+      if (hazards.length>=3 || hazards.some(o=>Math.hypot(o.x-x,o.z-z)<7)) continue;
+      p.stands=stands.map((c,i)=>open(c,p)?i:-1).filter(i=>i>=0);
+      if (p.stands.length) hazards.push(p);
     }
     if (hazards.length<4) {
       const cars=[];
@@ -367,15 +376,17 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
       for (const f of cars) {
         const p={kind:'car',car:f,x:f.x,y:f.y+.9,z:f.z,r:2,stands:[]};
         if (hazards.length>=5 || hazards.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<6) || !list.some(u=>ringGap(u.b.ring,p.x,p.z)<13) || Math.hypot(p.x-c.p.x,p.z-c.p.z)<9) continue;
-        p.stands=stands.map((c,i)=>open(c.eye,p)?i:-1).filter(i=>i>=0);
+        p.stands=stands.map((c,i)=>open(c,p)?i:-1).filter(i=>i>=0);
         if (p.stands.length) hazards.push(p);
       }
     }
     yield;
   }
-  function open(e,p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<48 && d>9 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
+  /** In the picture from a stand, and nothing before it. */
+  function open({eye:e,rx,rz},p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<44 && d>9 && dy/d>-.62 && (dx*rx+dz*rz)/Math.hypot(dx,dz)>.8 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
   return {units:list,stands,road,hazards,hydrants,homes};
 }
+const midOf=c=>c.type==='cylinder'?[c.x,c.z]:[0,1].map(k=>c.ring.reduce((n,p)=>n+p[k],0)/c.ring.length);
 /** How well a seat shows its fire from the street: out of a wall or on a slope best, lying on a flat roof least. */
 const showing=s=>s.kind==='roof' && s.ny>FLAT?.3:1;
 /** How near the middle of a stand's view a home lies: 1 straight ahead. */

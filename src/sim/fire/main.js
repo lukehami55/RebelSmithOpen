@@ -159,7 +159,7 @@ function blow(h) {
   effects.explosion(h.x,h.y+.3,h.z,h.kind==='gas'?6.5:5.2,{kind:'fuel'});
   houses.shower(h.x,h.y,h.z,1.6,1.5);
   sound.event('boom',h);game.ride.kick(.8);
-  if (h.kind==='gas') destruct.shatter([h.node],{speed:9,weapon:'blast',at:h});
+  if (h.kind==='gas') {if (h.node) destruct.shatter([h.node],{speed:9,weapon:'blast',at:h});else destruct.fire.bed({x:h.x,y:h.y-.9,z:h.z,length:3.2,width:2.8,size:2.8,height:.2,fuel:40});}
   else {const f=h.car,yaw=f.yaw ?? 0;wrecks.hit({f,x:f.x,y0:f.y,z:f.z,ux:Math.sin(yaw),uz:Math.cos(yaw)},.2,.2,5,.6);}
   say('Boom!','bad',1.6);
 }
@@ -331,6 +331,7 @@ function live(dt) {
     for (const u of blaze.units) u.fire=u.seats.reduce((n,s)=>n+s.fire,0);
   } else if (state==='playing' || glide>.6) round.update(dt);
   water.fly(dt,meets,lands);
+  for (const j of destruct.jets.slice(0,1)) water.gush(j.x,j.y,j.z,clamp((j.life-j.t)/6,0,1),dt);
   if (state==='playing') soak(dt);
   embers(dt);
   if (game.vent && round.danger) game.vent.want=.35+.65*(1-round.danger.left/round.danger.total);
