@@ -121,8 +121,9 @@ export function createWay(path) {
     const t=(d-run[lo-1])/(run[lo]-run[lo-1] || 1),a=path[lo-1],b=path[lo];
     return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
   };
-  return {length,point,at(s) {
-    const [x,z]=point(s),a=point(s-14),b=point(s+14),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz) || 1;
+  return {length,point,at(d) {
+    // Before its start and past its end it keeps the heading it has there.
+    const s=Math.max(0,Math.min(length,d)),[x,z]=point(s),a=point(s-14),b=point(s+14),dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz) || 1;
     return {x,z,dx:dx/l,dz:dz/l,yaw:Math.atan2(dx,dz)};
   }};
 }

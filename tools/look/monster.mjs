@@ -69,7 +69,9 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
   await page.evaluate(player,kind);
   // Every frame's time, by what was going on, for the table at the end.
-  await page.evaluate(()=>{const T=window.times={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;requestAnimationFrame(tick);})(0);});
+  await page.evaluate(()=>{const T=window.times={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;requestAnimationFrame(tick);})(0);
+    // What a frame that stops the picture was spent on, in the browser's own words.
+    window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length}`);}}).observe({type:'long-animation-frame'});});
   if (sheet) {
     const skip=Number(arg('from',0));
     if (skip) await page.clock.runFor(skip*1000);
@@ -118,6 +120,7 @@ try {
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
   console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
+  console.log('stops',await page.evaluate(()=>window.stops).catch(()=>null));
   console.log('slow',await page.evaluate(()=>window.monster?.fight?.destruct.slow).catch(()=>null));
   for (const n of new Set(notes)) console.log(n);
   if (errors.length) process.exitCode=1;

@@ -79,7 +79,7 @@ visible geometry or shadows. `npm run steady` checks visual stability by reproje
 
 ## Simulator
 
-`simulator.html` plays real shots from a projector-room ball tracker into the same world. Choose the target game, Disc Golf (`simulator.html?mode=disc-golf`), Destruction, or Getaway (`simulator.html?mode=chase`). See [docs/SIMULATOR.md](docs/SIMULATOR.md).
+`simulator.html` plays real shots from a projector-room ball tracker into the same world. Choose the target game, Disc Golf (`simulator.html?mode=disc-golf`), Destruction, Getaway (`simulator.html?mode=chase`), or Save the City (`simulator.html?mode=monster`). See [docs/SIMULATOR.md](docs/SIMULATOR.md).
 
 ## Check it
 

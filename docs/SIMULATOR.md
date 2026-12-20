@@ -2,7 +2,7 @@
 
 `simulator.html` is a second entry point for a room with a projector screen and a ball tracker. It opens on its own setup screen: find a place,
 drop the pins and play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game. Players never need to steer or move the camera.
-Driving (`index.html`), the four sports, Destruction and Getaway use the same generation workers, world materials and lighting.
+Driving (`index.html`), the four sports, Destruction, Getaway and Save the City use the same generation workers, world materials and lighting.
 The simulator keeps pin-relative coordinates and summer conditions. Its intersection lights use the driving signal clock without starting civilian traffic.
 Both entries accept `?hour=0` for midnight and fractional hours such as `?hour=17.5`.
 
@@ -41,6 +41,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 | `destruction` | The destruction sandbox, below | `projectile` (missing means frisbee here), `quality`, `at=lat,lon` to skip its setup screen |
 | `disc-golf` | Single-player disc golf | Uses the Frisbee tracker. Accepts `quality` and `click`. |
 | `chase` | Getaway, a truck-bed pursuit | `quality`. The launcher can use its beanbag setting. The game ignores `projectile`. |
+| `monster` | Save the City, a stand against a giant | `quality`. Any object the launcher tracks will do. The game ignores `projectile`. |
 
 Shots and tracker messages are the same in every mode.
 
@@ -51,7 +52,7 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | `tracker:connect` | A round begins, or play resumes |
 | `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 
-The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway accepts successive throws even if an earlier strip is still in flight.
+The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway accepts successive throws even if an earlier strip is still in flight. Save the City keeps up to four shells in the air.
 
 ## Disc Golf
 
@@ -77,6 +78,18 @@ Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the
 - **Launcher.** Configure the tracker for the physical beanbag on the simulator computer. Getaway needs the same shot fields and connect/pause messages as the other games. No new projectile model or message type is required.
 
 For a full browser check with simulated tracker messages, run `node tools/look/chase.mjs` on a machine with Chrome and internet access. It uses the same test harness as Destruction.
+
+## Save the City
+
+Open `simulator.html?mode=monster`, put one pin on what is to be protected and choose **Defend it**. A giant 58 m tall comes for it through the real streets and wrecks what stands in its way. What the player throws goes out as a heavy shell from a helicopter's open door and has to bring the giant down first.
+
+- **The way it comes.** The game chooses it: about 700 to 1,000 m long, out of the water if any is near enough, else from the far end of a wide street, else over open land. It keeps to wide streets where they lead there and goes through houses where they do not. The map shows it before play. Any building or open place in the lower 48 states works.
+- **Rules, each shown once in a few words when it first matters.** Its armour opens where it glows. It opens its chest as it draws breath, and a hit there stops the fire. A hit on the glowing knee makes it stagger. Its back opens as it turns on a building. Beaten, it sways: the ground shows where it would fall, green for clear ground, amber or red for houses, and the next hit brings it down there.
+- **Throws.** The usual shot message. Speed changes how soon a shell arrives and adds at most half again to what it does; a gentle throw counts. Points do not depend on how many objects the player has: a throw every ten seconds and a pile thrown at once are worth about the same per minute. A miss flies on into the town. Outside the launcher, aim with the mouse, hold and release (or hold **Space**). **Esc** pauses or resumes.
+- **The end.** Won or lost, the card gives the share of the town that still stands, buildings lost, the hardest hit and a grade. **Watch the fall** shows it again from the ground. **Try again** gives the town back as it was, where it stands, in under a second.
+- **Light.** Without `?hour=` the game picks the hour whose sun is on the giant's face for the way it comes. `?hour=19.2` gives dusk.
+
+`node tools/look/monster.mjs --at LAT,LON --player usual|slow|weak|wild|expert|pile|none` plays a whole round in a browser with simulated tracker messages and checks the messages, the retry and the pause. The rules are in `src/sim/monster/round.js` and `throw.js`, which know nothing of the world and have their own tests.
 
 ## How a shot is read
 

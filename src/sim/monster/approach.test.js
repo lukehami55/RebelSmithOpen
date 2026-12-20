@@ -52,3 +52,8 @@ test('a house across the way is met where its wall is, one beside it keeps its d
   const beside=approachOf(stations,box(20,200,34,214),10,27,207);
   assert.ok(Math.abs(beside.gap-20)<1.5);assert.ok(beside.s>=196 && beside.s<=216);
 });
+
+test('a way keeps its heading before its start and past its end',()=>{
+  const w=createWay([[0,0],[0,100],[60,160]]);
+  for (const [d,x,z] of [[-62,0,1],[0,0,1],[w.length+200,Math.SQRT1_2,Math.SQRT1_2]]) {const p=w.at(d);assert.ok(Math.hypot(p.dx-x,p.dz-z)<.01,`${d}: ${p.dx},${p.dz}`);}
+});

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*k*(k*(k*6-15)+10);
-const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[[9,.1],[24,.2],[40,.37],[54,.33]]; // heights of it that should show, and how much each matters
+const TALL=58,SPAN=170,RIDE=6.5,CLEAR=9,POINTS=[[9,0,.1],[24,0,.14],[40,0,.2],[54,0,.2],[38,-13,.18],[38,13,.18]]; // what of it should show: how high, how far to a side, how much it matters
 
 /** fill: the share of the picture's height the monster takes; calm: no sway, no jolts. */
 export function createStand({camera,arena,calm=false}) {
@@ -51,7 +51,7 @@ export function createStand({camera,arena,calm=false}) {
             if (!roomy(x,y,z)) continue;
             // As much of it as shows all the way, and above all never a moment with a house before it.
             let seen=0,least=1;
-            for (const f of feet) {let part=0;for (const [h,w] of POINTS) part+=w*sees(x,y,z,f.x,f.y+h,f.z);seen+=part/feet.length;least=Math.min(least,part);}
+            for (const f of feet) {let part=0;for (const [h,a,w] of POINTS) part+=w*sees(x,y,z,f.x-f.dz*a,f.y+h,f.z+f.dx*a);seen+=part/feet.length;least=Math.min(least,part);}
             // The landmark belongs in the last pictures, before it.
             const sight=(seen+least)/2,score=sight*12-Math.max(0,y-floor-24)*.075-crowded(x,y,z,feet[2])*.22-Math.abs(Math.abs(side)-20)*.01-Math.abs(ahead-104)*.01-(stands[k-1] && Math.sign(side)!==stands[k-1].side?.25:0);
             if (!best || score>best.score) best={x,y,z,score,sight,side:Math.sign(side),s0,s1};
@@ -99,7 +99,7 @@ export function createStand({camera,arena,calm=false}) {
   function clear(dt,m) {
     if ((watch-=dt)>0) return;
     watch=.3;
-    const x=pos.x,z=pos.z,y=pos.y+up,blocked=h=>[24,38,52].reduce((n,p)=>n+(sees(x,y+h,z,m.x,m.y+p,m.z)<.2),0);
+    const x=pos.x,z=pos.z,y=pos.y+up,l=Math.hypot(m.x-x,m.z-z) || 1,ax=(z-m.z)/l*11,az=(m.x-x)/l*11,blocked=h=>[[24,0],[42,0],[38,1],[38,-1]].reduce((n,[p,a])=>n+(sees(x,y+h,z,m.x+ax*a,m.y+p,m.z+az*a)<.2),0);
     if (blocked(0)>1) over=Math.min(70,over+9);
     else if (over && !blocked(-9)) over=Math.max(0,over-3);
     upTo=asked+over;
