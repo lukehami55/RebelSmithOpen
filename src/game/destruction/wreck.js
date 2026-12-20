@@ -156,7 +156,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
     N.set(n[0],n[1],n[2]);
     // Mostly flat on what lies there; some prop up, short stout things less.
-    const slim=ht/Math.max(hl,.01)<.22,k=random(),deg=!slim?random()*9:k<.5?2+random()*10:k<.84?10+random()*20:28+random()*30*(go.lean ?? 1),tilt=Math.min(deg,hl>broad?8:90)*Math.PI/180*(d>.15 || k<.5?1:.35),az=random()*6.2832;
+    const slim=ht/Math.max(hl,.01)<.22,k=random(),deg=!slim?random()*9:k<.5?2+random()*10:k<.84?10+random()*20:28+random()*30*(go.lean ?? 1),tilt=Math.min(deg,Math.max(hl,hw)>broad?8:90)*Math.PI/180*(d>.15 || k<.5?1:.35),az=random()*6.2832;
     E.set(Math.cos(az),0,Math.sin(az));
     N.applyQuaternion(Q.setFromAxisAngle(E,tilt)).normalize();
     // Long way round: near where it pointed, turned a little.

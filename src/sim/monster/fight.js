@@ -405,12 +405,14 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   /** Just before the head strikes: if it would not be seen from here, the picture cuts to where it is. */
   function rescuing() {
     if (!rescue || rescue.done) return;
-    const h=creature.volumes().find(v=>v.part==='head'),g=ground(h.ax,h.az)?.y ?? giant.at.y,low=h.ay-g<=26 || giant.landing;
+    const h=creature.volumes().find(v=>v.part==='head'),g=ground(h.ax,h.az)?.y ?? giant.at.y,up=h.ay-g;rescue.top??=up;
+    // Well on its way down (it may come to rest on what it brought down, high above the street).
+    const low=up<=Math.max(26,rescue.top*.6) || giant.landing;
     // Not found yet: more of the frame for it once the head is low, and the choice is made the moment it is (not let go).
     if (!rescue.found) {const r=some(rescue.search,low?4:1.5);if (r.done) {rescue.found=true;rescue.best=r.value;}}
     if (!low || !rescue.found) return;
     rescue.done=true;
-    const p=camera.position,now=whole(shows(p.x,p.y,p.z,rescue.points,fallMark.lane.struck))*(1-hidden(p,rescue.at,rescue.yaw,rescue.points));
+    const p=camera.position,now=whole(shows(p.x,p.y,p.z,rescue.points,fallMark.lane.struck))*(1-hidden(p,rescue.at,rescue.yaw,rescue.points));rescue.now=now;
     if (rescue.best && now<.6 && rescue.best.score>now+.15) {search=null;hooks.cut();stand.post(rescue.best);}
   }
   function filming() {
@@ -557,7 +559,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},/** For the look tool: how the fall's second place was chosen. */get rescue() {return rescue && {found:rescue.found,done:rescue.done,best:rescue.best,now:rescue.now};},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */
