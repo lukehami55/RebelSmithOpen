@@ -3,7 +3,7 @@
 // ahead, positive lean lifts the left one outward. `move` shifts the hips in metres [left, up, ahead]; `tail` is spread over the whole
 // tail; `curl` closes a hand; `lungs` fills the chest in per cent. The springs of motion.js do the rest: lag, overshoot and settling.
 export const STAND={
-  spine1:[1,0,0],spine2:[3,0,0],chest:[5,0,0],neck1:[-3,0,0],neck2:[-5,0,0],head:[5,0,0],jaw:[-13,0,0],
+  spine1:[2,0,0],spine2:[5,0,0],chest:[9,0,0],neck1:[3,0,0],neck2:[-6,0,0],head:[-6,0,0],jaw:[-13,0,0],
   armL:[-6,0,-5],armR:[-6,0,5],foreL:[-30,0,0],foreR:[-30,0,0],handL:[10,0,0],handR:[10,0,0],curlL:[16,0,0],curlR:[16,0,0],
 };
 

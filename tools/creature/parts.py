@@ -82,6 +82,11 @@ SPINE = [  # inside the back, and which bone carries it
     ((0, 24.0, -5.5), 'hips')] + [(t, f'tail{min(k, 8)}') for k, t in enumerate(rig.TAIL)]
 
 
+def smooth01(t):
+    t = min(1, max(0, t))
+    return t * t * (3 - 2 * t)
+
+
 def column(base, way, length, r, rng, w, seed):
     """One six-sided prism, broken at the top; faces keep their own normals, with a narrow bevel between."""
     way = unit(way)
@@ -90,7 +95,7 @@ def column(base, way, length, r, rng, w, seed):
     turn = rng.random() * .5
     ang = turn + np.arange(6) * np.pi / 3 + (rng.random(6) - .5) * .28
     R = r * (1 + (rng.random(6) - .5) * .22)
-    tilt = (rng.random(2) - .5) * 1.1
+    tilt = (rng.random(2) - .5) * 1.1 + unit(rng.normal(size=2)) * .45
     rings = [(0, 1.06), (.45 + .2 * rng.random(), 1.0 + .04 * rng.random()), (1, .93)]
     V, F, UV, N = [], [], [], []
     per = 2 * np.pi * r
@@ -126,8 +131,8 @@ def column(base, way, length, r, rng, w, seed):
             o = i0 + j * 2
             F += [[o, o + 1, o + 3], [o, o + 3, o + 2]]
         x += wide
-    # the broken top
-    i0 = len(V)
+    # the broken top: its picture lies beside the walls', level with their upper end
+    i0, up_v = len(V), r + max(length - 2 * r, length * .5)
     rim = []
     for a, b, _ in strips:
         rim.append(a * .93)
@@ -138,10 +143,10 @@ def column(base, way, length, r, rng, w, seed):
     for q, p in zip(rim, cap):
         V.append(p)
         N.append(unit(nc + unit(q) * .35))
-        UV.append([q @ u + r + x + .1, q @ s + r])
+        UV.append([q @ u + r + x + .1, q @ s + up_v])
     V.append(c)
     N.append(nc)
-    UV.append([r + x + .1, r])
+    UV.append([r + x + .1, up_v])
     m = len(rim)
     for k in range(m):
         F.append([i0 + k, i0 + (k + 1) % m, i0 + m])
@@ -151,7 +156,7 @@ def column(base, way, length, r, rng, w, seed):
         hh = top(a * .93) - .06 * r
         V.append(base + a * .93 + way * hh)
         N.append(unit(nc + unit(a) * .9))
-        UV.append([a @ u * 1.12 + r + x + .1, a @ s * 1.12 + r])
+        UV.append([a @ u * 1.12 + r + x + .1, a @ s * 1.12 + up_v])
     for k in range(m):
         a, b = j0 + k, j0 + (k + 1) % m
         F += [[a, b, i0 + (k + 1) % m], [a, i0 + (k + 1) % m, i0 + k]]
@@ -179,8 +184,8 @@ def columns(rng):
     out, q, row, seed = [], 1.2, 0, 100
     while q < total - 1.5:
         p, t, w = at(q)
-        big = np.interp(q, [0, 5, 10, 14, 18, 24, 30, 40, 60, total], [.42, .72, 1.0, 1.0, .72, .66, .74, .62, .34, .15])  # half width of a column
-        tall = np.interp(q, [0, 4, 9, 14, 18, 23, 29, 38, 58, total], [1.2, 4.2, 8.2, 7.4, 2.6, 2.0, 5.0, 3.6, 1.7, .5])
+        big = np.interp(q, [0, 5, 10, 14, 18, 24, 30, 40, 60, total], [.5, .9, 1.32, 1.35, .95, .85, .98, .8, .42, .18])  # half width of a column
+        tall = np.interp(q, [0, 4, 9, 14, 18, 23, 29, 38, 58, total], [1.2, 4.4, 9.0, 8.6, 3.4, 2.6, 6.0, 4.4, 1.9, .5])
         # ranges: peaks and saddles along the back
         tall *= .68 + .42 * np.sin(q * .95 + .6) ** 2
         out_way = unit(np.array([0, -t[2], t[1]]) if -t[2] > 0 or t[1] > 0 else [0, 1, 0])
@@ -196,7 +201,7 @@ def columns(rng):
             fall = np.exp(-(x / (big * 2.4)) ** 2)
             L = tall * (.22 + .78 * fall) * (.62 + .6 * rng.random())
             side = np.array([1.0, 0, 0])
-            lean = unit(out_way + t * (.55 + .25 * rng.random()) + side * (x / (big * 3.2)) * .42 + (rng.random(3) - .5) * .12)
+            lean = unit(out_way + np.array([0, .62, 0]) * smooth01((t[1] + .2) / -.6) + t * (.28 + .22 * rng.random()) + side * (x / (big * 3.2)) * .5 + (rng.random(3) - .5) * .16)
             start = p + side * x
             h = flesh_height(start, out_way)
             base = start + out_way * (h - .9 * big - .25)
@@ -266,9 +271,12 @@ def teeth(rng):
     return out + [mirror(p) for p in out]
 
 
+EYE = .58
+
+
 def eyes():
     out = []
-    c, r = rig.AT['eyeL'], .66
+    c, r = rig.AT['eyeL'], EYE
     look = unit((.8, -.02, .62))
     n, sides = 11, 18
     a = np.linspace(0, np.pi, n)
@@ -305,8 +313,9 @@ def tongue():
 
 
 # -------------------------------------------------------------------------------------------------- plates over weak places
-def slab(c, n, up, outline, thick, w, seed, lift=.25, sides=24, belly=.0):
-    """A plate of rock laid on the flesh: outline [(u, v)...] in metres about c, u to the left of its up."""
+def slab(c, n, up, outline, thick, w, seed, lift=.25, root=-.35, sides=26):
+    """A broken plate of rock laid on the flesh: outline [(u, v)...] in metres about c, u to the left of its up. Its face is cut by a few
+    planes, as stone splits; `root` is how deep its edge goes below its bed, in metres."""
     rng = np.random.default_rng(seed)
     n = unit(n)
     U = unit(np.cross(up, n))
@@ -315,13 +324,15 @@ def slab(c, n, up, outline, thick, w, seed, lift=.25, sides=24, belly=.0):
     ang = np.arctan2(O[:, 1], O[:, 0])
     o = np.argsort(ang)
     O, ang = O[o], ang[o]
-    th = np.linspace(-np.pi, np.pi, sides, endpoint=False)
+    # a ring point at every corner of the outline, the rest between them: corners stay sharp
+    th = np.sort(np.concatenate([ang, *[ang[k] + ((ang[(k + 1) % len(O)] - ang[k]) % (2 * np.pi)) * (np.arange(1, m + 1) / (m + 1)) for k, m in enumerate([max(1, round(sides / len(O)) - 1)] * len(O))]]))
+    sides = len(th)
 
     def edge(a):
         best = 1e9
+        d = np.array([np.cos(a), np.sin(a)])
         for k in range(len(O)):
             p, q = O[k], O[(k + 1) % len(O)]
-            d = np.array([np.cos(a), np.sin(a)])
             m = np.array([d, p - q]).T
             if abs(np.linalg.det(m)) < 1e-9:
                 continue
@@ -330,62 +341,94 @@ def slab(c, n, up, outline, thick, w, seed, lift=.25, sides=24, belly=.0):
                 best = min(best, t)
         return best
 
-    R = np.array([edge(a) for a in th]) * (1 + (rng.random(sides) - .5) * .07)
-    rings = [(.0, 1.0), (.34, 1.0), (.66, .98), (.88, .92), (.985, .74), (1.0, .4), (.97, .04), (.6, .04)]
-    Vv, UV, idx = [], [], []
-    reach = max(np.abs(O).max(), 1) + 6
-    for j, (g, h) in enumerate(rings):
-        row = []
+    R = np.array([edge(a) for a in th]) * (1 + (rng.random(sides) - .5) * .09)
+    size = R.mean()
+    cuts = [(unit(rng.normal(size=2)) * (.12 + .3 * rng.random()) / size, 1.0 + .22 * rng.random()) for _ in range(6)]
+
+    def face(p2):
+        return min(1.12, *[a + g @ p2 for g, a in cuts])
+
+    # (share of the radius, share of the face's height, laid out how far beyond the rim)
+    rings = [(.0, 1.0, 0), (.3, 1.0, 0), (.56, 1.0, 0), (.78, 1.0, 0), (.92, .97, 0), (.985, .8, .25), (1.0, .42, .65), (.985, 0, 1.1), (.9, None, 1.9)]
+    flat, high, UV, idx = [], [], [], []
+    for j, (g, h, extra) in enumerate(rings):
+        idx.append(list(range(len(flat), len(flat) + sides)))
         for k in range(sides):
             p2 = np.array([np.cos(th[k]), np.sin(th[k])]) * R[k] * g
-            Vv.append((p2, h))
-            extra = [0, 0, 0, 0, .0, .35, .75, 0][j] * thick
-            UV.append(p2 * (1 + extra / (R[k] + 1e-6)) if j < 7 else p2)
-            row.append(len(Vv) - 1)
-        idx.append(row)
-    flat = np.array([p for p, _ in Vv])
-    start = c + flat[:, :1] * U + flat[:, 1:] * V
+            flat.append(p2)
+            high.append(root if h is None else h * thick * face(p2))
+            UV.append(p2 / max(g, 1e-6) * (max(g, .985) if extra else g) * (1 + extra * thick / R[k]))
+    flat, high = np.array(flat), np.array(high)
+    start = np.asarray(c, float) + flat[:, :1] * U + flat[:, 1:] * V
     # down on to the flesh along -n
     t = np.zeros(len(start))
+    way = np.linspace(np.abs(O).max() + 3, -np.abs(O).max() - 3, 500)
     for k in range(len(start)):
-        d = sdf.points(sdf.ALL, start[k] + n * np.linspace(reach * .6, -reach * .6, 500)[:, None])
-        hit = np.nonzero(d < 0)[0]
-        t[k] = np.linspace(reach * .6, -reach * .6, 500)[hit[0]] if len(hit) else -belly
+        hit = np.nonzero(sdf.points(sdf.ALL, start[k] + n * way[:, None]) < 0)[0]
+        t[k] = way[hit[0]] if len(hit) else np.nan
+    t[np.isnan(t)] = np.nanmin(t)
     # stone is stiff: it follows the flesh only broadly
     A = np.stack([np.ones(len(flat)), flat[:, 0], flat[:, 1], flat[:, 0] ** 2, flat[:, 1] ** 2, flat[:, 0] * flat[:, 1]], 1)
     s, *_ = np.linalg.lstsq(A, t, rcond=None)
-    t = A @ s + np.maximum(0, (t - A @ s)).max() * .55
-    h = np.array([h for _, h in Vv])
-    P = start + n * (t + lift + h * thick)[:, None]
+    bed = A @ s
+    bed += np.percentile(t - bed, 80)
+    P = start + n * (bed + lift + high)[:, None]
     F = []
     for j in range(len(rings) - 1):
         for k in range(sides):
             a, b, c2, d = idx[j][k], idx[j][(k + 1) % sides], idx[j + 1][(k + 1) % sides], idx[j + 1][k]
-            if j == 0:
-                F.append([a, d, c2])
-            else:
-                F += [[a, d, c2], [a, c2, b]]
+            F += [[a, d, c2]] if j == 0 else [[a, d, c2], [a, c2, b]]
     F = np.array(F)
     N = normals(P, F)
     N[idx[0]] = unit(N[idx[0]].sum(0))
-    return dict(v=P, f=F, uv=np.array(UV), n=N, w=w, kind=7, seed=seed, thick=thick)
+    return dict(v=P, f=F, uv=np.array(UV), n=N, w=w, kind=7, seed=seed)
 
 
 WEAK = {'chest': ((0, 39.6, 8.2), (0, .05, 1)), 'throat': ((0, 44.3, 9.6), (0, -.55, .85)), 'kneeL': ((8.2, 12.9, 5.8), (0, 0, 1)), 'kneeR': ((-8.2, 12.9, 5.8), (0, 0, 1)), 'back': ((0, 37.0, -8.8), (0, .1, -1))}
 
 
 def covers():
+    chest, throat, knee, back = ({b: 1.0} for b in ('coverChestL', 'coverThroatL', 'coverKneeL', 'coverBackL'))
     L = [
-        slab((2.35, 39.7, 8), (.28, .1, 1), (0, 1, 0), [(2.1, 2.9), (2.6, .3), (1.5, -3.2), (-.4, -3.9), (-2.1, -2.0), (-2.15, 1.6), (-1.1, 3.2)], .75, {'coverChestL': 1.0}, 201, .5),
-        slab((1.15, 44.3, 9.4), (.35, -.45, .8), (0, .85, .5), [(1.3, 1.3), (1.5, -.4), (.4, -1.9), (-1.0, -1.6), (-1.15, .7), (-.3, 1.7)], .42, {'coverThroatL': 1.0}, 203, .25),
-        slab((8.2, 12.9, 5.8), (.08, .08, 1), (0, 1, 0), [(1.7, 2.0), (2.2, .2), (1.4, -2.0), (0, -2.7), (-1.5, -1.9), (-2.1, .3), (-1.5, 2.1), (0, 2.6)], .7, {'coverKneeL': 1.0}, 205, .35),
-        slab((1.95, 37.0, -8.6), (.28, .1, -1), (0, 1, 0), [(1.9, 2.6), (1.9, -.2), (.9, -3.1), (-1.2, -2.6), (-2.2, .0), (-1.4, 2.7)], .7, {'coverBackL': 1.0}, 207, .4),
+        slab((2.1, 40.6, 8), (.26, .2, 1), (.1, 1, 0), [(2.9, 1.2), (1.9, -1.9), (-.9, -2.1), (-1.8, -.2), (-1.5, 2.0), (1.2, 2.6)], .62, chest, 201, 0.65, -.6),
+        slab((1.75, 37.5, 8), (.24, -.06, 1), (.05, 1, 0), [(2.3, 1.3), (2.0, -1.0), (.3, -2.7), (-1.35, -1.6), (-1.5, 1.2), (.4, 1.9)], .5, chest, 202, 0.40, -.6),
+        slab((1.2, 44.5, 9.4), (.35, -.45, .8), (0, .85, .5), [(1.5, 1.0), (1.2, -1.3), (-.3, -1.5), (-1.05, -.3), (-.8, 1.4)], .36, throat, 203, 0.50, -.6),
+        slab((8.15, 13.9, 5.8), (.1, .25, 1), (0, 1, 0), [(1.5, 1.1), (1.75, -.3), (.6, -1.6), (-1.0, -1.35), (-1.7, .2), (-.8, 1.6), (.4, 1.9)], .42, knee, 205, 0.22, -.6),
+        slab((8.3, 11.5, 5.4), (.08, -.1, 1), (0, 1, 0), [(1.4, .9), (1.2, -1.0), (.1, -2.1), (-1.15, -.9), (-1.3, .8)], .4, knee, 206, 0.08, -.6),
+        slab((2.0, 38.6, -8.6), (.28, .2, -1), (0, 1, 0), [(1.8, 1.6), (2.1, -.6), (.2, -1.8), (-1.9, -1.1), (-1.8, 1.0), (-.2, 2.0)], .6, back, 207, 0.60, -.6),
+        slab((1.8, 35.7, -8.6), (.26, .0, -1), (0, 1, 0), [(1.5, 1.2), (1.2, -1.6), (-.4, -2.1), (-1.7, -.3), (-1.2, 1.5)], .5, back, 208, 0.35, -.6),
     ]
-    L += [  # two great plates a shoulder
-        slab((11.0, 46.6, .6), (.42, 1, -.05), (1, 0, 0), [(3.0, 2.4), (3.3, -1.0), (1.2, -3.1), (-1.6, -3.0), (-3.2, -.6), (-2.6, 2.3), (0, 3.3)], 1.1, {'clavL': .45, 'armL': .55}, 211, .7),
-        slab((14.4, 44.2, .5), (1, .45, 0), (0, 1, 0), [(3.0, 2.0), (3.3, -.6), (1.8, -3.0), (-.6, -3.9), (-2.8, -2.2), (-3.1, 1.2), (-1.2, 2.6)], .95, {'armL': 1.0}, 213, .55),
+    both, arm = {'clavL': .6, 'armL': .4}, {'armL': 1.0}
+    L += [  # the shoulder: shingles of rock, the upper over the lower
+        slab((14.9, 42.2, 2.5), (1, .12, .5), (0, 1, 0), [(1.9, 1.6), (1.7, -1.4), (.1, -2.6), (-1.8, -1.0), (-1.9, 1.4), (0, 2.2)], .7, arm, 211, .0, -.9),
+        slab((15.0, 42.0, -1.9), (1, .12, -.5), (0, 1, 0), [(1.8, 1.5), (1.9, -1.0), (.3, -2.7), (-1.6, -1.6), (-2.0, 1.1), (-.3, 2.3)], .75, arm, 212, .05, -.9),
+        slab((13.6, 45.0, .5), (.85, .75, .05), (0, 1, 0), [(2.9, 1.5), (2.4, -1.5), (.2, -2.5), (-2.5, -1.7), (-3.0, 1.0), (-.8, 2.5), (1.2, 2.4)], .95, {'clavL': .25, 'armL': .75}, 213, .4, -1.2),
+        slab((10.2, 46.8, 2.9), (.32, 1, .42), (1, 0, 0), [(1.9, 1.7), (1.6, -1.5), (-.8, -2.2), (-2.0, -.2), (-1.2, 2.0)], .7, both, 214, .15, -1.0),
+        slab((10.0, 46.9, -1.5), (.3, 1, -.35), (1, 0, 0), [(2.3, 1.5), (1.8, -1.9), (-.9, -2.1), (-2.4, -.4), (-1.5, 2.2), (.4, 2.5)], .9, both, 215, .45, -1.2),
     ]
-    return L + [mirror(p) for p in L]
+    return L + lids() + [mirror(p) for p in L]
+
+
+def lids():
+    """A shell that slides down over the eye about the line between its corners (motion.js turns it)."""
+    c, look = rig.AT['eyeL'], unit((.8, 0, .62))
+    up, along = np.array([0, 1.0, 0]), np.array([look[2], 0, -look[0]])
+    n, m, V, UV, F = 7, 13, [], [], []
+    for i in range(n):
+        for k in range(m):
+            a, b = np.radians(-70 + 124 * min(i, n - 2) / (n - 2)), np.radians(-84 + 168 * k / (m - 1))
+            r = EYE * (1.15 if i < n - 1 else 1.0)  # the last row is the lid's edge, turned in
+            V.append(c + r * ((up * np.cos(a) + look * np.sin(a)) * np.cos(b) + along * np.sin(b)))
+            UV.append([b * .75, a * .75 + (.1 if i == n - 1 else 0)])
+    for i in range(n - 1):
+        for k in range(m - 1):
+            p = i * m + k
+            F += [[p, p + m, p + m + 1], [p, p + m + 1, p + 1]]
+    V, F = np.array(V), np.array(F)
+    if (normals(V, F)[m * 2 + m // 2] @ (V[m * 2 + m // 2] - c)) < 0:
+        F = F[:, ::-1]
+    lid = dict(v=V, f=F, uv=np.array(UV), n=normals(V, F), w={'lidL': 1.0}, kind=8, seed=220)
+    return [lid, mirror(lid)]
 
 
 def loose(rng):
@@ -435,7 +478,7 @@ if __name__ == '__main__':
     d = np.load(sys.argv[1])
     P = everything()
     print(len(P), 'parts', sum(len(p['f']) for p in P), 'triangles')
-    tint = {1: (.09, .085, .08), 2: (.16, .13, .1), 3: (.05, .045, .04), 4: (.6, .52, .38), 5: (.6, .25, .03), 6: (.35, .1, .08), 7: (.14, .13, .12), 9: (.1, .1, .1)}
+    tint = {1: (.09, .085, .08), 2: (.16, .13, .1), 3: (.05, .045, .04), 4: (.6, .52, .38), 5: (.6, .25, .03), 6: (.35, .1, .08), 7: (.14, .13, .12), 8: (.1, .08, .07), 9: (.1, .1, .1)}
     M = [dict(v=d['v'], f=d['f'])]
     for k, t in tint.items():
         Q = [p for p in P if p['kind'] == k and k != 9]

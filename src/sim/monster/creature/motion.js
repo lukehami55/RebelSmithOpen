@@ -296,7 +296,7 @@ export function createMotion(rig,events) {
     blink-=dt;
     if (blink<-.34) blink=2.2+Math.random()*5;
     const shut=down?.stage==='lying'?.8:blink<0?Math.sin(-blink/.34*Math.PI):act?.name==='shield'?.6:hurt*.25;
-    for (const m of 'LR') if (rig.index['lid'+m]!==undefined) turnOf(rig.local[rig.index['lid'+m]],shut*62,0,0);
+    for (const [m,e] of [['L',1],['R',-1]]) rig.local[rig.index['lid'+m]].setFromAxisAngle(v0.set(.613,0,-.79*e),shut*1.2);
   }
 
   const pole=new Vector3(),goal=new Vector3(),foot=new Quaternion(),lying=new Quaternion();
