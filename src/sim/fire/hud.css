@@ -38,8 +38,10 @@
 .fire-marks circle{fill:none;stroke:#0a0d10aa;stroke-width:7}
 .fire-marks .ring{stroke:#ffb02e;stroke-width:4.5;stroke-dasharray:1;transform:rotate(-90deg)}
 .fire-marks .danger .ring{stroke:#ff4733}
+.fire-marks .main .ring{stroke:#4fc3ff}
 .fire-marks .tip{display:none;fill:#ffb02e}
 .fire-marks .danger .tip{fill:#ff4733}
+.fire-marks .main .tip{fill:#4fc3ff}
 .fire-marks .off .tip{display:block}
 
 body:has(.fire-end:not([hidden])) #scene{filter:saturate(.75) contrast(1.06);transform:scale(1.05)}

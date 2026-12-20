@@ -382,10 +382,64 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     }
     yield;
   }
+  // Few places have one standing just where it can be seen: where a stand has none, one is set out as the street might have had it.
+  for (const [i,c] of stands.entries()) {
+    for (const [all,make] of [[hydrants,kerbside],[hazards,wallside]]) {
+      if (all.some(p=>p.stands.includes(i))) continue;
+      const p=make(c);
+      if (p) all.push({...p,stands:stands.map((c,k)=>open(c,p)?k:-1).filter(k=>k>=0)});
+      yield;
+    }
+  }
+  /** Level bare ground with nothing on it, {y,surface}, or null. */
+  function bare(x,z,y,r) {
+    const g=view.groundAt(x,z,y+1.5);
+    if (!g || g.provisional || g.surface==='water' || (g.ny ?? 1)<.95 || Math.abs(g.y-y)>2.5) return null;
+    const at={y:g.y,surface:g.surface};
+    return view.colliders(x,z,r).some(c=>!c.gone && c.y1>at.y+.15 && c.y0<at.y+1.6) || arena.env.leaves(x,at.y+.7,z)?null:at;
+  }
+  /** A hydrant: on the verge or the walk, a step from where cars drive, in the picture and as near as can be to what may burn. */
+  function kerbside(c) {
+    const yaw=Math.atan2(c.rx,c.rz),near=c.view.flatMap(v=>v.seats);
+    let best=null,top=-Infinity;
+    for (let a=-.52;a<.53;a+=.08) for (let d=c.high*1.5;d<36;d+=1.1) {
+      const x=c.eye.x+Math.sin(yaw+a)*d,z=c.eye.z+Math.cos(yaw+a)*d,k=-Math.abs(a)*4-Math.abs(near.reduce((m,s)=>Math.min(m,Math.hypot(s.x-x,s.z-z)),40)-5);
+      if (k<=top) continue;
+      const g=bare(x,z,c.p.y,.7);
+      if (!g || DRIVEN.test(g.surface)) continue;
+      let to=null;
+      for (let b=0;b<8 && to===null;b++) {const s=view.groundAt(x+Math.sin(b*.7854)*1.5,z+Math.cos(b*.7854)*1.5,g.y+1)?.surface;if (s && DRIVEN.test(s)) to=b*.7854;}
+      if (to===null || list.some(u=>ringGap(u.b.ring,x,z)<1.2)) continue;
+      const p={kind:'hydrant',x,y:g.y+.5,z,r:.3,set:{yaw:to,y:g.y}};
+      if (open(c,p)) {top=k;best=p;}
+    }
+    return best;
+  }
+  /** Gas bottles: against the wall of a low home, beside a window and never under it. */
+  function wallside(c) {
+    let best=null,top=-Infinity;
+    for (const {unit:{b},seats} of c.view) if (b.height<12) for (const s of seats) {
+      if (s.kind!=='window' || s.y-b.base>3.2) continue;
+      for (const off of [-3.4,-2.6,-1.9,1.9,2.6,3.4]) {
+        const x=s.x+s.nx*.42-s.nz*off,z=s.z+s.nz*.42+s.nx*off,k=-Math.abs(Math.abs(off)-2.4)-Math.hypot(x-c.eye.x,z-c.eye.z)*.1;
+        if (k<=top) continue;
+        const g=view.groundAt(x,z,b.base+1.5),y=g && !g.provisional && Math.abs(g.y-b.base)<1.2?g.y:null;
+        if (y===null || DRIVEN.test(g.surface)) continue;
+        // Wall behind all of it, and nothing else within reach of its sides.
+        if (![-.5,0,.5].every(t=>{const w=view.raycast(x-s.nz*t+s.nx*.4,y+.8,z+s.nx*t+s.nz*.4,-s.nx,0,-s.nz,1.2,{ground:false});return w && Math.abs(w.t-.82)<.14;})) continue;
+        if (b.windows?.length) {let by=9;for (let k=0;k<b.windows.length;k+=3) if (b.windows[k+1]<b.base+3.2) by=Math.min(by,Math.hypot(b.windows[k]-x,b.windows[k+2]-z));if (by<1.25) continue;}
+        const p={kind:'gas',x,y:y+.9,z,r:.6,set:{yaw:Math.atan2(s.nx,s.nz),y}};
+        if (open(c,p)) {top=k;best=p;}
+      }
+    }
+    return best;
+  }
   /** In the picture from a stand, and nothing before it. */
   function open({eye:e,rx,rz},p) {const dx=p.x-e.x,dy=p.y+.6-e.y,dz=p.z-e.z,d=Math.hypot(dx,dy,dz);return d<44 && d>9 && dy/d>-.62 && (dx*rx+dz*rz)/Math.hypot(dx,dz)>.8 && !view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-1.9,{ground:false,sheer:false}) && !leafy(e.x,e.y,e.z,dx/d,dy/d,dz/d,d);}
   return {units:list,stands,road,hazards,hydrants,homes};
 }
+/** Ground that cars are driven over. */
+const DRIVEN=/^(road|asphalt|parking|driveway)/;
 const midOf=c=>c.type==='cylinder'?[c.x,c.z]:[0,1].map(k=>c.ring.reduce((n,p)=>n+p[k],0)/c.ring.length);
 /** How well a seat shows its fire from the street: out of a wall or on a slope best, lying on a flat roof least. */
 const showing=s=>s.kind==='roof' && s.ny>FLAT?.3:1;

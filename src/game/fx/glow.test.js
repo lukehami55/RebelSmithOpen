@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createGlow} from './glow.js';
 
+test('every fire has its bloom unless whoever draws it says otherwise, and lights the ground all the same',()=>{
+  const draw=(...bloom)=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),glow=createGlow(scene);
+    camera.position.set(0,3,30);
+    for (let n=0;n<30;n++) {glow.fire('a',0,1,0,4,1,null,...bloom);glow.update(1/30,camera,{groundAt:()=>({y:0,nx:0,ny:1,nz:0})});}
+    return ['fire bloom','fire light'].map(name=>scene.getObjectByName(name).count);
+  };
+  assert.deepEqual([draw(),draw(true),draw(false)],[[1,1],[1,1],[0,1]]);
+});
 test('a fire lamp never travels: it is dark before it stands anywhere else',()=>{
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),glow=createGlow(scene,{light:true}),world={groundAt:()=>({y:0,nx:0,ny:1,nz:0})};
   camera.position.set(0,3,0);

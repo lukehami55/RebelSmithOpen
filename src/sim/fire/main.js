@@ -39,10 +39,10 @@ const eye=new THREE.Vector3(),V=new THREE.Vector3(),ray=new THREE.Vector3(),r=(a
 // --- a place -----------------------------------------------------------------
 function loadScene() {
   return Promise.all([import('../stage.js'),import('../arena.js'),import('../../game/destruction/index.js'),import('../../game/fx/effects.js'),import('./block.js'),
-    import('./engine.js'),import('./ride.js'),import('./water.js'),import('./houses.js'),import('../sandbox/wrecks.js'),import('../sandbox/rehearse.js'),import('../../render/sky.js'),import('../../game/nav/map-source.js'),import('./people.js'),import('../../game/assets.js')]);
+    import('./engine.js'),import('./ride.js'),import('./water.js'),import('./houses.js'),import('../sandbox/wrecks.js'),import('../sandbox/rehearse.js'),import('../../render/sky.js'),import('../../game/nav/map-source.js'),import('./people.js'),import('./fixtures.js'),import('../../game/assets.js')]);
 }
 async function build() {
-  const [{createStage},{createArena},{createDestruction},{createEffects},{survey,thickest,homesOf},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createAssets}]=await loadScene();
+  const [{createStage},{createArena},{createDestruction},{createEffects},{survey,thickest,homesOf},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createFixtures},{createAssets}]=await loadScene();
   const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420,restShadows:true,mirrors:false});
   const arena=createArena(stage.world),{view}=arena,random=rng(977);
   const effects=createEffects(stage.scene,view,{detail});
@@ -53,7 +53,7 @@ async function build() {
   for (const [name,m] of Object.entries(stage.world.materials)) if (/^bldgSign/.test(name) && m?.isMaterial) m.visible=false;
   kit={stage,arena,view,effects,destruct,water,engine,detail,survey,thickest,homesOf,createRide,rehearse,sunAt,
     wrecks:createWrecks({view,fleet:stage.fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.play(kind,{gain,rate,x,y,z})}),
-    people:createResidents({scene:stage.scene,assets:createAssets(stage.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view,random}),
+    fixtures:createFixtures({scene:stage.scene}),people:createResidents({scene:stage.scene,assets:createAssets(stage.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view,random}),
     houses:createHouses({scene:stage.scene,camera:stage.camera,effects,destruct,view,random,detail}),source:createMapSource(stage.world)};
 }
 /** The clock when the sun is just down, unless the page names an hour. */
@@ -85,7 +85,7 @@ async function open(chosen) {
 function leaveRound() {
   playback=null;game=null;
   if (!kit) return;
-  kit.people.clear(kit.stage.camera);kit.houses.clear();kit.water.clear();kit.effects.clear();kit.wrecks.reset();kit.engine.show(false);kit.effects.particles.blow=null;
+  kit.people.clear(kit.stage.camera);kit.fixtures.clear();kit.houses.clear();kit.water.clear();kit.effects.clear();kit.wrecks.reset();kit.engine.show(false);kit.effects.particles.blow=null;
 }
 function toSetup(message) {
   visit++;become('setup');
@@ -98,7 +98,7 @@ function begin(plan) {
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
     clock:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
-  houses.begin(plan.units);kit.people.begin(plan);
+  houses.begin(plan.units);kit.people.begin(plan);kit.fixtures.begin([...game.hydrants,...plan.hazards]);
   engine.show(true);
   effects.particles.blow=round.wind;
   round.start();
@@ -159,6 +159,7 @@ function blow(h) {
   effects.explosion(h.x,h.y+.3,h.z,h.kind==='gas'?6.5:5.2,{kind:'fuel'});
   houses.shower(h.x,h.y,h.z,1.6,1.5);
   sound.event('boom',h);game.ride.kick(.8);
+  if (h.set) kit.fixtures.drop(h);
   if (h.kind==='gas') {if (h.node) destruct.shatter([h.node],{speed:9,weapon:'blast',at:h});else destruct.fire.bed({x:h.x,y:h.y-.9,z:h.z,length:3.2,width:2.8,size:2.8,height:.2,fuel:40});}
   else {const f=h.car,yaw=f.yaw ?? 0;wrecks.hit({f,x:f.x,y0:f.y,z:f.z,ux:Math.sin(yaw),uz:Math.cos(yaw)},.2,.2,5,.6);}
   say('Boom!','bad',1.6);
@@ -222,7 +223,9 @@ function lands(b,h) {
   round.landed(done,h.x,h.y,h.z,radius,amount);
   cool(done.seats,h);
   for (const m of game.hydrants) if (!m.open && Math.hypot(m.x-h.x,(m.y-h.y)*.6,m.z-h.z)<2.1) {
-    m.open=true;destruct.shatter([m.node],{dx:b.vx*.05,dz:b.vz*.05,speed:6,weapon:'ram'});
+    m.open=true;
+    if (m.node) destruct.shatter([m.node],{dx:b.vx*.05,dz:b.vz*.05,speed:6,weapon:'ram'});
+    else {kit.fixtures.drop(m);destruct.jets.push({x:m.x,y:m.set.y+.1,z:m.z,t:0,life:45});}
     sound.event('jet',m);say('Hydrant!','good',2);
   }
   const unit=done.seats.filter(o=>!o.seat.unit.lost).sort((p,q)=>q.k-p.k)[0]?.seat.unit;
@@ -360,6 +363,9 @@ function ring(p,kind,left) {
 function show(dt) {
   const {round,ride,blaze}=game,w=round.wind,s=Math.sin(ride.yaw),c=Math.cos(ride.yaw),marks=game.plan.stands[round.stand].view.flatMap(v=>v.seats).filter(s=>s.ember>0).map(s=>ring(s,'ember',s.ember/s.emberFor));
   if (round.danger) {marks.push(ring(round.danger,'danger',round.danger.left/round.danger.total));sound.event('warn');}
+  // Once there is more than a throw or two can put out, the hydrant is worth one.
+  const main=round.phase!=='learn' && round.load>2.4 && !round.moving && game.hydrants.find(h=>!h.open && h.stands.includes(round.stand));
+  if (main) {marks.push(ring(main,'main',1));once('hydrant','Hit the hydrant!');}
   if (game.hintFor>0 && (game.hintFor-=dt)<=0) game.hint='';
   const hint=round.begun?game.hint:game.clock<1.2?'':link.hosted?'Throw at the fire':'Point at the fire. Hold, then let go';
   hud.show({progress:round.progress,left:round.left,angle:Math.atan2(w.z*s-w.x*c,w.x*s+w.z*c)*180/Math.PI,strong:Math.hypot(w.x,w.z)>4,hint,marks},dt);

@@ -71,10 +71,10 @@ export function createGlow(scene,{light=false}={}) {
   }
   return {
     /** A fire that burns this frame. */
-    fire(key,x,y,z,radius,k,wall=null) {
+    fire(key,x,y,z,radius,k,wall=null,bloom=true) {
       let f=fires.get(key);
       if (!f) fires.set(key,f={k:0,seed:fires.size*2.7+x,flicker:1,score:0});
-      Object.assign(f,{x,y,z,radius,want:k,seen:0,wall});
+      Object.assign(f,{x,y,z,radius,want:k,seen:0,wall,bloom});
     },
     flash(x,y,z,radius,life,rgb,power=1) {
       flashes.push({x,y,z,radius,life,t:0,rgb,power});
@@ -119,7 +119,7 @@ export function createGlow(scene,{light=false}={}) {
           pools.setMatrixAt(c,m);pools.setColorAt(c,color.setRGB(.17*g,.06*g,.014*g));c++;
         }
         // The glow of the flame itself: small by day, what you see first at night.
-        if (b<BLOOMS && gap>6) {
+        if (f.bloom && b<BLOOMS && gap>6) {
           const size=f.radius*(.55+.3*night)*(1+gap*.004),a=k*(.05+.17*night)*Math.min(1,(gap-6)/18);
           m.makeScale(size,size,size).setPosition(f.x,f.y+f.radius*.22,f.z);
           blooms.setMatrixAt(b,m);aTone.setXYZW(b,1,.4,.1,a);b++;
