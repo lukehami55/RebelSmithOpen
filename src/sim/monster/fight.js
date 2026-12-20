@@ -131,7 +131,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     for (let k=0;k<(big?22:9);k++) effects.debris.piece(k%3?'chunk':'slab',{x:x-dx,y,z:z-dz,vx:-dx*9*Math.random()+(Math.random()-.5)*14,vy:2+Math.random()*11,vz:-dz*9*Math.random()+(Math.random()-.5)*14,size:[.3+Math.random()*.6,.18+Math.random()*.2,.3+Math.random()*.5],color:[.05,.052,.05],life:20,trail:Math.random()<.2?1:0},Math.random);
     sound.say('hit',{at:{x,y,z},gain:big?1.2:.8});
     sound.say(big?'pain':'grunt',{at:{x,y,z},gain:big?1.1:.8,delay:.12});
-    if (big) {effects.glow.flash(x,y,z,Math.min(46,off*.28),.4,[1,.66,.3],Math.min(3,off*.02));stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
+    if (big) {effects.glow.flash(x,y,z,Math.min(40,off*.24),.22,[1,.6,.25],Math.min(2,off*.014));stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
     // Nothing it is doing: then it is thrown back by it, in mid-stride.
     if (out.kind==='body' || out.kind==='broken') creature.act('recoil',{side:lever(x,z)});
     hooks.hit(out,{x,y,z});
