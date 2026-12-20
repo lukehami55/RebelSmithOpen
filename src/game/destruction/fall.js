@@ -13,17 +13,31 @@ import {clamp} from '../core/math.js';
 
 const FALLEN=12;
 
-/** Distance to the nearest edge, negative inside. One footprint serves every sample of a mound. */
-export function footprint(ring) {
+/** Signed distance, capped where the depth stops changing on either side of the wall. */
+export function footprint(ring,inner=Infinity,outer=Infinity) {
   const edges=ring.map(([bx,bz],i)=>{
     const [ax,az]=ring[(i+ring.length-1)%ring.length],ux=bx-ax,uz=bz-az;
-    return {ax,az,bx,bz,ux,uz,l:ux*ux+uz*uz || 1};
+    return {ax,az,bx,bz,ux,uz,l:ux*ux+uz*uz || 1,
+      left:Math.min(ax,bx)-1,right:Math.max(ax,bx)+1,low:Math.min(az,bz)-1,high:Math.max(az,bz)+1};
   });
+  // heap.lay walks whole rows. Reuse the ray crossings and omit distant edges
+  // from the distance calculation only. Leave a metre of slack for rounding.
+  const reach=Math.max(inner,outer),crossings=[],near=[];
+  let row;
   return (x,z)=>{
-    let inside=false,best=Infinity;
-    for (let i=0;i<edges.length;i++) {
-      const e=edges[i];
-      if ((e.bz>z)!==(e.az>z) && x<(e.ax-e.bx)*(z-e.bz)/(e.az-e.bz)+e.bx) inside=!inside;
+    if (row!==z) {
+      row=z;crossings.length=near.length=0;
+      for (const e of edges) {
+        if ((e.bz>z)!==(e.az>z)) crossings.push((e.ax-e.bx)*(z-e.bz)/(e.az-e.bz)+e.bx);
+        if (z>=e.low-reach && z<=e.high+reach) near.push(e);
+      }
+    }
+    let inside=false;
+    for (const at of crossings) if (x<at) inside=!inside;
+    let best=inside?inner:outer;
+    for (let i=0;i<near.length;i++) {
+      const e=near[i];
+      if (x<e.left-best || x>e.right+best) continue;
       const dx=x-e.ax,dz=z-e.az,t=clamp((dx*e.ux+dz*e.uz)/e.l,0,1),u=dx-e.ux*t,v=dz-e.uz*t;
       // Neither component can exceed the distance. Only closer edges need hypot.
       if (Math.abs(u)<best && Math.abs(v)<best) best=Math.min(best,Math.hypot(u,v));
@@ -201,9 +215,9 @@ export function createFall(ctx) {
     const ground=yield* groundAfterIn(b.base,own.packets);
     const span=Math.sqrt(b.area),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
-    const gap=footprint(b.ring);
+    const outer=1.2+pile*.9,gap=footprint(b.ring,inner,outer);
     const lay=(px,pz)=>{
-      const g=gap(px,pz),d=g<=0?.42+.58*clamp(-g/inner,0,1):.42*clamp(1-g/(1.2+pile*.9),0,1);
+      const g=gap(px,pz),d=g<=0?.42+.58*clamp(-g/inner,0,1):.42*clamp(1-g/outer,0,1);
       return d*pile*.62*(.72+.5*noise(px,pz));
     };
     const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
