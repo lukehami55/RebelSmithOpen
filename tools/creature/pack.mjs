@@ -77,7 +77,7 @@ const picture=async (name,options)=>{
     const b=await readFile(out),width=b.readUInt32LE(0);
     return {data:new Uint8Array(b.buffer,b.byteOffset+4,b.length-4),width,height:(b.length-4)/4/width};
   };
-  const bytes=await encodeToKTX2(new Uint8Array(4),{generateMipmap:true,isUASTC:false,compressionLevel:2,imageDecoder:decode,isYFlip:false,...options});
+  const bytes=await encodeToKTX2(new Uint8Array(4),{generateMipmap:true,isUASTC:false,compressionLevel:4,imageDecoder:decode,isYFlip:false,...options});
   console.log(name,(bytes.length/1e6).toFixed(2),'MB');
   gltf.bufferViews.push({buffer:0,byteOffset:put(bytes),byteLength:bytes.length});
   gltf.images.push({name,mimeType:'image/ktx2',bufferView:gltf.bufferViews.length-1});

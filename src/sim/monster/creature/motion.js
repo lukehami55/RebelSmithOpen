@@ -174,7 +174,8 @@ export function createMotion(rig,events) {
     const striking=playAct(dt);
     const fallen=down?drop(dt):0;
     at.y+=(ground(at.x,at.z)-at.y)*(1-Math.exp(-dt*4));
-    if (Math.abs(ground(at.x,at.z)-at.y)>30) at.y=ground(at.x,at.z);
+    // set down before the ground under it was known: it stands there anew
+    if (Math.abs(ground(at.x,at.z)-at.y)>15) {if (down) at.y=ground(at.x,at.z);else {place(at.x,at.z,at.yaw);return;}}
     origin.set(at.x,at.y,at.z);
     const yaw=down?down.body:at.yaw,s=Math.sin(yaw),c=Math.cos(yaw),[L,R]=gait.feet;
     const v=down?0:b.vx*s+b.vz*c;
@@ -241,12 +242,13 @@ export function createMotion(rig,events) {
       // over the standing foot it is highest, between two feet lowest: a pendulum turned over
       const under=carry?gait.feet[carry>0?0:1]:null,past=under?((under.x-b.x)*s+(under.z-b.z)*c)/9:1;
       let y=mean+HIPS-.5-go*(.3+1.3*Math.min(1,past*past))-hurt*1.2;
-      // never higher than both standing legs reach
+      // never higher than its standing legs reach; a foot just down draws it there within a moment
+      let top=1e9,most=1e9;
       for (const f of gait.feet) if (f.swing<0) {
-        const a=yaw,e=f.side*5.4,hx=x+Math.cos(a)*e,hz=z-Math.sin(a)*e,d2=(hx-f.x)**2+(hz-f.z)**2;
-        y=Math.min(y,f.y+4.4+f.pitch*3+Math.sqrt(Math.max(60,20.6**2-d2))+1.2);
+        const e=f.side*5.4,hx=x+c*e,hz=z-s*e,d2=(hx-f.x)**2+(hz-f.z)**2,reach=f.y+5.6+f.pitch*3+Math.sqrt(Math.max(60,20.6**2-d2));
+        top=Math.min(top,reach);most=Math.min(most,reach+.35+5*Math.max(0,.2-f.since));
       }
-      y=high.step(y,dt)+drop_+my;
+      y=Math.min(high.step(Math.min(y,top),dt)+drop_+my,most);
       P.set(x-origin.x,y-origin.y,z-origin.z).sub(rig.offset[hips]);
       turn.premultiply(q0);
     } else {

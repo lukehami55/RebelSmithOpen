@@ -39,6 +39,7 @@ export function createCreatureMaterial(source,{still=false}={}) {
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;').replace('#include <begin_vertex>',`#include <begin_vertex>\nvBind = ${still?'vec3( 0.0, -900.0, 0.0 )':'position'};`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+PARS)
       .replace('#include <map_fragment>',/* glsl */`#include <map_fragment>
+      diffuseColor.rgb *= 1.5;
       gScorch = 0.0; gWound = 0.0;
       ${still?'':`for ( int i = 0; i < ${SCARS}; i ++ ) {
         if ( uScarLook[ i ].x <= 0.0 ) continue;

@@ -21,11 +21,11 @@ for (const id of arg('sites','minneapolis-skyway').split(',')) for (const hour o
   page.on('console',m=>{if (m.type()==='error' && !/404|Failed to load/.test(m.text())) console.log(m.text().slice(0,400));});
   page.on('pageerror',e=>console.log('pageerror',String(e.stack).slice(0,700)));
   await page.goto(`${session.url}tools/creature/street.html?at=${s.lat},${s.lon}&heading=${arg('heading',s.heading)}&hour=${hour}&quality=${arg('quality','high')}`);
-  await page.waitForFunction(()=>window.street?.loading.ready,null,{timeout:300000,polling:500}).catch(()=>console.log(id,'not settled'));
+  await page.waitForFunction(()=>window.street?.ready,null,{timeout:300000,polling:500}).catch(()=>console.log(id,'not settled'));
   for (const [name,at,eye,aim,fov] of SHOTS) {
     await page.evaluate(([at,eye,aim,fov])=>{const s=window.street;s.place(...at);s.run(2.4);s.look(eye,aim,fov);},[at,eye,aim,fov]);
     await page.waitForTimeout(+arg('wait','9000'));
-    if (arg('say','')) console.log(name,await page.evaluate(()=>JSON.stringify({at:street.creature.at,seen:street.creature.object.visible,levels:street.creature.object.children.filter(c=>c.isMesh).map(m=>m.visible),ground:street.ground(street.want.x,street.want.z),eye:street.stage.camera.position.toArray().map(Math.round)})));
+    if (arg('say','')) console.log(name,await page.evaluate(()=>JSON.stringify({at:street.creature.at,seen:street.creature.object.visible,levels:street.creature.object.children.filter(c=>c.isMesh).map(m=>m.visible),linking:street.linking,calls:street.renderer.info.render.calls,programs:street.renderer.info.programs.filter(p=>/creature/.test(p.cacheKey)).map(p=>p.isReady()),eye:street.stage.camera.position.toArray().map(Math.round)})));
     await page.screenshot({path:`${out}/${id}-${hour}-${name}.png`});
   }
   console.log(id,hour);
