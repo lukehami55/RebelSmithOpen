@@ -5,7 +5,7 @@ import {createAssets} from '../../../game/assets.js';
 import {prepare} from '../../../render/prepare.js';
 import {Rig,clamp,smooth} from './rig.js';
 import {createMotion} from './motion.js';
-import {SCARS,WEAK,createCreatureMaterial,tickMaterial} from './material.js';
+import {DRY,SCARS,WEAK,createCreatureMaterial,tickMaterial} from './material.js';
 import {createGrain} from './grain.js';
 import {createRocks} from './rocks.js';
 
@@ -62,7 +62,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   scene.add(object,rocks.mesh);
 
   const api={
-    object,height,reach:REACH*K,stride:STRIDE*K,at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
+    object,height,reach:REACH*K,stride:STRIDE*K,at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,sea:DRY,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
     onStep:null,onStrike:null,onLand:null,
     place(x,z,yaw) {
       rocks.clear();
@@ -143,7 +143,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       return view?.warm?view.warm():Promise.resolve();
     },
     reset() {
-      motion.stop();rocks.clear();scar=0;api.hurt=0;api.fill=0;wounds.length=0;
+      motion.stop();rocks.clear();scar=0;api.hurt=0;api.fill=0;api.sea=DRY;wounds.length=0;
       for (const v of look.uScarLook.value) v.set(0,0);
       places.forEach((v,i)=>{v.state='armoured';open[i]=0;gone[i]=0;});
       motion.place(last.x,last.z,api.at.yaw,ground);
@@ -204,7 +204,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     });
     ember+=(.26+api.hurt*.46-ember)*(1-Math.exp(-dt*1.5));
     for (const v of look.uScarLook.value) if (v.y>LIT) v.y=Math.max(LIT,v.y-dt*.22); // it goes on glowing
-    look.uFill.value=api.fill;
+    look.uFill.value=api.fill;look.uSea.value.x=api.sea;
     const stream=motion.stream;
     tickMaterial(look,time,ember,stream<0?-stream*.8:stream*1.2);
     tickMaterial(loose.userData.uniforms,time,.5,0);

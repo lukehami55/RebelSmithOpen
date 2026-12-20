@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {env} from '../../../render/environment.js';
 import {createGrain} from './grain.js';
 
-export const SCARS=10;
+export const SCARS=10,DRY=-1e6; // DRY: no water about it
 const TILE=1.7; // metres one tile of grain covers
 // The places that can open, in the bind pose, and how far their glow reaches (tools/creature/rig.py WEAK).
 export const WEAK=[
@@ -38,13 +38,15 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
   const uniforms={
     uEmber:{value:new THREE.Vector4(.3,0,0,0)},uOpen:{value:WEAK.map(()=>new THREE.Vector2())},uWeak:{value:WEAK.map(w=>new THREE.Vector4(...w.at,w.glow))},uWay:{value:WEAK.map(w=>new THREE.Vector3(...w.way).normalize().multiplyScalar(1.6))},
     uScar:{value:Array.from({length:SCARS},()=>new THREE.Vector4(0,-999,0,1))},uScarLook:{value:Array.from({length:SCARS},()=>new THREE.Vector2())},
-    uGrain:{value:grain},uTiles:{value:source.userData.metres/TILE},uFill:{value:0},uWet:env.uWet,
+    uGrain:{value:grain},uTiles:{value:source.userData.metres/TILE},uFill:{value:0},uSea:{value:new THREE.Vector2(DRY,NaN)},uWet:env.uWet,
   };
   const material=new THREE.MeshStandardMaterial({map:source.map,normalMap:source.normalMap,roughnessMap:source.roughnessMap,aoMap:source.aoMap,metalness:0,roughness:1,aoMapIntensity:.9,emissive:0xffffff});
   material.name=still?'creature.rock':'creature';
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;').replace('#include <begin_vertex>',`#include <begin_vertex>\nvBind = ${still?'vec3( 0.0, -900.0, 0.0 )':'position'};`);
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;\nuniform vec2 uSea;').replace('#include <begin_vertex>',`#include <begin_vertex>\nvBind = ${still?'vec3( 0.0, -900.0, 0.0 )':'position'};`)
+      // What is far under water is not drawn: the sheet is thin by the shore, and it would show through as a ghost. A corner that is no number drops its triangle.
+      .replace('#include <project_vertex>',`#include <project_vertex>\nif ( ( modelMatrix * vec4( transformed, 1.0 ) ).y < uSea.x ) gl_Position = vec4( uSea.y );`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform float uWet;\n'+PARS)
       .replace('#include <map_fragment>',/* glsl */`
       {

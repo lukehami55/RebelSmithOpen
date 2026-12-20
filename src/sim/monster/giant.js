@@ -1,6 +1,7 @@
 // The monster as the game plays it: it walks the road the round has worked out (round.js), turns to what it is about to do, and what
 // its feet, claws, tail and breath touch is handed to the town (wrecking.js). How it moves is the creature's own (creature/).
 import {ringGap} from '../../world/destruction.js';
+import {DRY} from './creature/material.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands up in it
@@ -168,7 +169,9 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
   }
   /** The water it stands in or comes up out of breaks white about it, and runs off it as it rises. */
   function wade(dt) {
-    const w=view.waterAt(at.x,at.z);
+    const w=view.waterAt(at.x,at.z),below=w?w.y-at.y:0;
+    // Coming up, only what is near the surface is seen through it; standing in it, its legs are.
+    creature.sea=deep && below>14?w.y-3-11*smooth(clamp((26-below)/12,0,1)):DRY;
     if (!w || w.y-at.y<2 || (foam-=dt)>0) return;
     foam=.05;
     const under=w.y-at.y,r=under>44?5:under>18?11:8,R=Math.random,rising=deep && s<-RISEN;
