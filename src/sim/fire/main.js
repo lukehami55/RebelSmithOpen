@@ -33,7 +33,7 @@ const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toS
 
 // setup: choosing a place; loading: it is being built; arrival: the eye comes down to the bucket; playing; after: the other crews
 // finish it; finished: the sheet is up; restarting and seeking: behind the cover; replay.
-let state='setup',visit=0,building=null,kit=null,place=null,game=null,start=null,placedAt=0,glide=0,last=0,changedAt=0,after=0,playback=null,warm=null,survey=null;
+let state='setup',visit=0,building=null,kit=null,place=null,game=null,start=null,placedAt=0,glide=0,last=0,changedAt=0,after=0,playback=null,warm=null,survey=null,centre={x:0,z:0},spare=null;
 const eye=new THREE.Vector3(),V=new THREE.Vector3(),ray=new THREE.Vector3(),r=(a,b)=>a+Math.random()*(b-a);
 
 // --- a place -----------------------------------------------------------------
@@ -42,7 +42,7 @@ function loadScene() {
     import('./engine.js'),import('./ride.js'),import('./water.js'),import('./houses.js'),import('../sandbox/wrecks.js'),import('../sandbox/rehearse.js'),import('../../render/sky.js'),import('../../game/nav/map-source.js'),import('./people.js'),import('../../game/assets.js')]);
 }
 async function build() {
-  const [{createStage},{createArena},{createDestruction},{createEffects},{survey},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createAssets}]=await loadScene();
+  const [{createStage},{createArena},{createDestruction},{createEffects},{survey,thickest,homesOf},{createEngine},{createRide},{createWater},{createHouses},{createWrecks},{rehearse},{sunAt},{createMapSource},{createResidents},{createAssets}]=await loadScene();
   const detail=tierOf(settings.quality).detail,stage=await createStage({canvas,settings,tier:TIERS[settings.quality],base:import.meta.env.BASE_URL,initialRadius:420,restShadows:true});
   const arena=createArena(stage.world),{view}=arena,random=rng(977);
   const effects=createEffects(stage.scene,view,{detail});
@@ -51,7 +51,7 @@ async function build() {
   engine.show(false);
   // No house number and no one's name over a door that may burn.
   for (const [name,m] of Object.entries(stage.world.materials)) if (/^bldgSign/.test(name) && m?.isMaterial) m.visible=false;
-  kit={stage,arena,view,effects,destruct,water,engine,detail,survey,createRide,rehearse,sunAt,
+  kit={stage,arena,view,effects,destruct,water,engine,detail,survey,thickest,homesOf,createRide,rehearse,sunAt,
     wrecks:createWrecks({view,fleet:stage.fleet,effects,sound:(kind,gain,rate,x,y,z)=>sound.play(kind,{gain,rate,x,y,z})}),
     people:createResidents({scene:stage.scene,assets:createAssets(stage.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view,random}),
     houses:createHouses({scene:stage.scene,camera:stage.camera,effects,destruct,view,random,detail}),source:createMapSource(stage.world)};
@@ -67,7 +67,7 @@ async function open(chosen) {
   const id=++visit,{lat,lon,name}=chosen.start;
   become('building');
   place={lat,lon,name:name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`};
-  leaveRound();start=survey=warm=null;
+  leaveRound();start=survey=warm=spare=null;centre={x:0,z:0};
   hud.hide();setup.show(false);
   arriving.begin(place,{fov:kit?.stage.camera.fov ?? FOV});
   try {
@@ -97,7 +97,7 @@ function begin(plan) {
   const {effects,houses,engine,createRide}=kit,blaze=createBlaze({units:plan.units,emit:(type,e)=>burning(type,e)});
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
-    clock:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[]};
+    clock:0,lastThrow:-9,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
   houses.begin(plan.units);kit.people.begin(plan);
   engine.show(true);
   effects.particles.blow=round.wind;
@@ -317,9 +317,14 @@ function live(dt) {
   if (ride.update(dt,matters()) && round.moving) round.arrived();
   if (ended) { // the other crews put out what is left, from the street on both sides
     const {p,rx,rz}=game.plan.stands[round.stand];
-    blaze.seats.filter(s=>s.fire>.1).sort((a,b)=>b.fire-a.fire).slice(0,3).forEach((s,i)=>{
-      const side=i%2?-1:1,along=13+i*2;
-      water.stream({x:p.x-rz*along*side+rx*3.6,y:p.y+1.5,z:p.z+rx*along*side+rz*3.6},{x:s.x+s.nx*.2,y:s.y+.2,z:s.z+s.nz*.2},dt);
+    const hot=game.plan.stands[round.stand].view.flatMap(v=>v.seats).filter(s=>s.fire>.12).sort((a,b)=>b.fire-a.fire);
+    game.crews.forEach((c,i)=>{
+      // Each stays with its fire until that is out, and swings over to the next.
+      if (!(c.seat?.fire>.12)) c.seat=hot.find(s=>!game.crews.some(o=>o.seat===s)) ?? null;
+      if (!c.seat) return;
+      const s=c.seat,side=i%2?-1:1,along=13+i*2,k=c.at?1-Math.exp(-dt*2.2):1,to={x:s.x+s.nx*.2,y:s.y+.2,z:s.z+s.nz*.2};
+      c.at=c.at?{x:c.at.x+(to.x-c.at.x)*k,y:c.at.y+(to.y-c.at.y)*k,z:c.at.z+(to.z-c.at.z)*k}:to;
+      water.stream(i,{x:p.x-rz*along*side+rx*3.6,y:p.y+1.5,z:p.z+rx*along*side+rz*3.6},c.at,dt);
     });
     if (round.over==='held') kit.people.glad(1);
     for (const s of blaze.seats) {s.ember=0;s.fire=Math.max(s.unit.lost?.12:0,s.fire-dt*(s.unit.lost?.05:.13));}
@@ -352,7 +357,7 @@ function ring(p,kind,left) {
 }
 /** What the picture says over the play. */
 function show(dt) {
-  const {round,ride,blaze}=game,w=round.wind,s=Math.sin(ride.yaw),c=Math.cos(ride.yaw),marks=blaze.seats.filter(s=>s.ember>0).map(s=>ring(s,'ember',s.ember/s.emberFor));
+  const {round,ride,blaze}=game,w=round.wind,s=Math.sin(ride.yaw),c=Math.cos(ride.yaw),marks=game.plan.stands[round.stand].view.flatMap(v=>v.seats).filter(s=>s.ember>0).map(s=>ring(s,'ember',s.ember/s.emberFor));
   if (round.danger) {marks.push(ring(round.danger,'danger',round.danger.left/round.danger.total));sound.event('warn');}
   if (game.hintFor>0 && (game.hintFor-=dt)<=0) game.hint='';
   const hint=round.begun?game.hint:game.clock<1.2?'':link.hosted?'Throw at the fire':'Point at the fire. Hold, then let go';
@@ -432,17 +437,23 @@ function restarting(now,dt) {
 /** A few milliseconds more of looking the block over; undefined until it is done, then what was found or null. */
 function look(ms) {
   const {stage,view,arena,destruct}=kit,end=performance.now()+ms;
-  survey ??= {run:kit.survey({world:stage.world,view,arena,destruct,fleet:stage.fleet,random:rng(5)}),plan:undefined};
+  survey ??= {run:kit.survey({world:stage.world,view,arena,destruct,fleet:stage.fleet,random:rng(5),centre}),plan:undefined};
   while (survey.plan===undefined && performance.now()<end) {const s=survey.run.next();if (s.done) survey.plan=s.value ?? null;}
-  return survey.plan;
+  // Open country, or one lone building: the engine is called to the nearest place where several stand together.
+  if (survey.plan!==undefined && !centre.moved && (survey.plan?.units.length ?? 0)<3) {
+    const to=kit.thickest(kit.homesOf(stage.world));
+    centre={x:to?.x ?? 0,z:to?.z ?? 0,moved:true};
+    if (to && to.n>(survey.plan?.units.length ?? 0) && Math.hypot(to.x,to.z)>20) {spare=survey.plan;survey=null;return undefined;}
+  }
+  return survey.plan===null?spare:survey.plan;
 }
 function loading(now,dt) {
   const {stage,arena,source,rehearse,destruct,water,houses}=kit;
-  stage.update({x:0,z:0},dt,true);
-  arena.prepare(0,0,6);
-  const p=stage.loading(now,{x:0,z:0});
+  stage.update(centre,dt,true);
+  arena.prepare(centre.x,centre.z,6);
+  const p=stage.loading(now,centre);
   if (p.dead) {toSetup(p.note);return;}
-  if (!game && p.ready && !stage.world.fresh && !arena.view.solids.pending) {
+  if (!game && p.ready && !stage.world.fresh && !arena.view.solids.pending && [...stage.world.needed(centre.x,centre.z)].every(k=>stage.world.tiles.has(k) || stage.world.failed.has(k))) {
     const plan=look(12);
     if (plan===null) {toSetup('There is nothing to save here. Pick a street with buildings.');return;}
     if (plan) {

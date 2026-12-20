@@ -194,7 +194,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   function add(clusters,options) {const g=addIn(clusters,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
   /** The same a little at a time. Nothing shows before it is complete; its clock starts then. */
   function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0}) {
-    const total=clusters.length+extra,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
+    const dark=255*(tones.dark ?? 1),total=clusters.length+extra,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
     const record={end:0,box:new THREE.Box3()},meshes=[],solid={P:[],N:[],C:[],I:[],X:[]},byMaterial=new Map();
     const all=clusters.map(c=>({c,go:null}));
     for (let k=0;k<extra;k++) {
@@ -248,7 +248,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       const P=new Float32Array(solid.P.length),N=new Int8Array(solid.N.length),C=new Uint8Array(solid.C.length),I=new Float32Array(solid.I.length),X=solid.I.length>65535?new Uint32Array(solid.X.length):new Uint16Array(solid.X.length);
       for (let i=0;i<P.length;i++) {if (i%120000===119999) yield;P[i]=solid.P[i];}
       for (let i=0;i<N.length;i++) {if (i%120000===119999) yield;N[i]=solid.N[i]*127;}
-      for (let i=0;i<C.length;i++) {if (i%120000===119999) yield;const v=solid.C[i]*255;C[i]=v<0?0:v>255?255:v;}
+      for (let i=0;i<C.length;i++) {if (i%120000===119999) yield;const v=solid.C[i]*dark;C[i]=v<0?0:v>255?255:v;}
       yield;
       for (let i=0;i<I.length;i++) I[i]=solid.I[i];
       for (let i=0;i<X.length;i++) {if (i%120000===119999) yield;X[i]=solid.X[i];}

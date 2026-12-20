@@ -51,6 +51,8 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
     if (best===stand) return false;
     const from=stand;
     stand=best;moving=true;sinceMove=0;
+    // An ember nobody will see again goes out by itself.
+    for (const u of units) if (!inView(u)) for (const s of u.seats) s.ember=0;
     // It is what called them there: something burns by the time they stand.
     kindle(Math.ceil(want()*.6-load()));
     emit('move',{from,to:stand});

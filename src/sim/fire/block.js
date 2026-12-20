@@ -110,6 +110,28 @@ export function chooseStands(list,most=3) {
   return out.sort((a,b)=>a.s-b.s);
 }
 
+/** Where most homes stand close together within `reach` of the pin, nearer first: {x,z,n}, or null. A road close by is worth a home. list: [{x,z,way}]. Pure. */
+export function thickest(list,reach=360) {
+  let best=null,top=0;
+  for (const h of list) {
+    const off=Math.hypot(h.x,h.z);
+    if (off>reach) continue;
+    const near=list.filter(o=>Math.hypot(o.x-h.x,o.z-h.z)<42),k=Math.min(8,near.length)-off*.004-(h.way?0:1.2);
+    if (k>top) {top=k;best={x:near.reduce((s,o)=>s+o.x,0)/near.length,z:near.reduce((s,o)=>s+o.z,0)/near.length,n:near.length};}
+  }
+  return best;
+}
+/** Everything in the loaded world that could be a home, and whether a road an engine can drive runs close by: for thickest(). */
+export const homesOf=world=>{const lanes=drivable(world);return [...world.tiles.values()].flatMap(t=>t.meta?.buildings?.structures ?? []).filter(s=>!NEVER.test(s.kind) && s.height>=2 && ringArea(s.ring)>24).map(s=>({x:s.ring.reduce((n,p)=>n+p[0],0)/s.ring.length,z:s.ring.reduce((n,p)=>n+p[1],0)/s.ring.length}))
+  .map(h=>({...h,way:lanes.some(l=>offLane(l,h.x,h.z)<48)}));};
+/** Metres from a lane to a point. */
+function offLane({points},x,z) {
+  let d=Infinity;
+  for (let i=1;i<points.length;i++) {const a=points[i-1],b=points[i],ux=b[0]-a[0],uz=b[2]-a[2],k=clamp(((x-a[0])*ux+(z-a[2])*uz)/(ux*ux+uz*uz || 1),0,1);d=Math.min(d,Math.hypot(a[0]+ux*k-x,a[2]+uz*k-z));}
+  return d;
+}
+const drivable=world=>[...(world.network.lanes ?? [])].filter(l=>!l.gone && l.points?.length>1 && !/^(footway|path|cycleway|steps|track_rail)$/.test(l.cls ?? ''));
+
 /**
  * Surveys a place a slice at a time: run the generator until it returns {units, stands, road, hazards, hydrants}, or null when there is
  * nothing that could burn. build: destruct.build; pieces: destruct.pieces; fleet for parked cars.
@@ -204,10 +226,9 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     return !wires.length;
   }
   // --- along the street ---
-  const lanes=[...(world.network.lanes ?? [])].filter(l=>!l.gone && l.points?.length>1 && !/^(footway|path|cycleway|steps|track_rail)$/.test(l.cls ?? '')),near=[];
+  const lanes=drivable(world),near=[];
   for (const l of lanes) {
-    let d=Infinity;
-    for (let i=1;i<l.points.length;i++) {const a=l.points[i-1],b=l.points[i],ux=b[0]-a[0],uz=b[2]-a[2],k=clamp(((centre.x-a[0])*ux+(centre.z-a[2])*uz)/(ux*ux+uz*uz || 1),0,1);d=Math.min(d,Math.hypot(a[0]+ux*k-centre.x,a[2]+uz*k-centre.z));}
+    const d=offLane(l,centre.x,centre.z);
     if (d<95) near.push({l,d:d+(/service|alley|track/.test(l.cls ?? '') || l.service?28:0)+(/motorway|trunk/.test(l.cls ?? '')?60:0)});
   }
   near.sort((a,b)=>a.d-b.d);
@@ -220,7 +241,24 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     roads.push({...roadOf(points),off:d});
     yield;
   }
-  // No road at all: it has driven onto the open ground by the pin.
+  // No road at all: it has driven onto the open ground beside the homes, along whatever line is longest clear.
+  if (!roads.length) {
+    const fields=[];
+    for (let a=0;a<Math.PI;a+=Math.PI/10) for (const off of [-36,-26,-17,17,26,36]) {
+      const dx=Math.sin(a),dz=Math.cos(a),ox=centre.x+dz*off,oz=centre.z-dx*off,line=[];
+      for (const way of [1,-1]) {
+        for (let s=way>0?0:-4,was=null;Math.abs(s)<=56;s+=4*way) {
+          const x=ox+dx*s,z=oz+dz*s,g=view.floorAt(x,z);
+          if (!g || (g.ny ?? 1)<.95 || view.waterAt(x,z) || was!==null && Math.abs(g.y-was)>.55 || view.colliders(x,z,3).some(c=>!c.gone && c.y1>g.y+.4 && c.y0<g.y+4)) break;
+          was=g.y;
+          if (way>0) line.push([x,g.y,z]);else line.unshift([x,g.y,z]);
+        }
+      }
+      if (line.length>9) fields.push({line,off:60-line.length*2+Math.abs(Math.abs(off)-24)*.5});
+    }
+    yield;
+    for (const f of fields.sort((p,q)=>p.off-q.off).slice(0,4)) roads.push({...roadOf(f.line),off:f.off});
+  }
   if (!roads.length) {
     const p=arena.openNear(centre.x,centre.z,0),h=homes.slice().sort((a,b)=>a.d-b.d)[0],dx=h?h.z-p.z:1,dz=h?p.x-h.x:0,l=Math.hypot(dx,dz) || 1;
     roads.push({...roadOf([-9,0,9].map(k=>{const x=p.x+dx/l*k,z=p.z+dz/l*k;return [x,view.floorAt(x,z)?.y ?? p.y,z];})),off:0});

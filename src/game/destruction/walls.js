@@ -16,9 +16,9 @@ export function cutHole({tile,id,shells,x,y,z,nx,ny,nz,rx,ry,depth=.7,seed=1,mat
 
 /**
  * The fine stuff a fallen building leaves, as a low body its pieces lie on: {mesh, colliders}. depth(x,z): how deep
- * the stuff is there; ground(x,z): what it lies on; top: depth at the highest point, pieces and all.
+ * the stuff is there; ground(x,z): what it lies on; top: depth at the highest point, pieces and all; dark: share of its colour left after a fire.
  */
-export function buildMound({ring,base,depth,ground,top,material,seed=1,id},shared) {
+export function buildMound({ring,base,depth,ground,top,material,seed=1,id,dark=1},shared) {
   const random=rng(seed),box=ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
   const M=3.2,w=box[2]-box[0]+M*2,d=box[3]-box[1]+M*2,step=Math.max(.5,Math.sqrt(w*d)/44),cols=Math.ceil(w/step)+1,rows=Math.ceil(d/step)+1,P=[],C=[],I=[],keep=new Uint8Array(cols*rows);
   const [edge,inner]=BREAK[material] ?? BREAK.concrete,dust=material==='brick'?[.3,.2,.16]:material==='wood'?[.27,.25,.22]:[.31,.3,.28],mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
@@ -26,7 +26,7 @@ export function buildMound({ring,base,depth,ground,top,material,seed=1,id},share
     const x=box[0]-M+i*step+(random()-.5)*step*.55,z=box[1]-M+j*step+(random()-.5)*step*.55,s=depth(x,z);
     keep[j*cols+i]=s>.015?1:0;
     P.push(x,ground(x,z)-.06+s+(random()-.4)*.16*Math.min(1,s*3),z);
-    const k=random(),c=mix(dust,k<.18?edge:k<.4?inner:[.15,.145,.135],random()*.55),tone=.62+.46*random();
+    const k=random(),c=mix(dust,k<.18?edge:k<.4?inner:[.15,.145,.135],random()*.55),tone=(.62+.46*random())*dark;
     C.push(...c.map(v=>v*tone));
   }
   for (let j=0;j<rows-1;j++) for (let i=0;i<cols-1;i++) {

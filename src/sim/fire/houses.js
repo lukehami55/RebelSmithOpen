@@ -57,6 +57,7 @@ export function createHouses({scene,camera,effects,destruct,view,random:R,detail
     for (const s of u.seats) build.char(b,s.x,s.y,s.z,6.5,.5);
     build.char(b,b.x,b.base+b.height*.5,b.z,Math.hypot(b.area**.5,b.height),.6);
     if (b.area<FALLS.area && b.height<FALLS.height) {
+      b.scorched=.84;
       build.collapse(b,b.x,b.base+b.height*.5,b.z,'fire');
       u.fell=clock;
       facade.drop(u);

@@ -120,23 +120,59 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// A hose: one ribbon along its arc that faces the eye, whole where it leaves and torn to white ropes and drops where it comes down.
+const HOSES=4,HOSE_V=/* glsl */`
+attribute vec4 aFrom;attribute vec4 aVel;attribute vec2 aSpan;varying vec3 vH;varying float vT;varying float vSeed;
+void main(){
+  float t=mix(aVel.w,min(aFrom.w,aSpan.x),position.y+.5);
+  vec3 p=aFrom.xyz+aVel.xyz*t-vec3(0.,${(G/2).toFixed(3)}*t*t,0.),way=aVel.xyz-vec3(0.,${G.toFixed(3)}*t,0.);
+  vT=t/aSpan.x;vSeed=aSpan.y;
+  float wide=.07+.62*pow(vT,1.35);
+  vec3 side=normalize(cross(way,cameraPosition-p));
+  vH=vec3(position.x*2.,t*length(aVel.xyz),wide);
+  // It hangs lower than it flew where it has come apart.
+  p+=side*position.x*2.*wide-vec3(0.,.25*vT*vT*wide,0.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+}`;
+const HOSE_F=/* glsl */`
+uniform sampler2D map;uniform float uTime;varying vec3 vH;varying float vT;varying float vSeed;
+#include <common>
+${SKY}uniform vec3 uFoam;
+void main(){
+  // Everything in it travels with it.
+  float s=vH.y-uTime*21.,q=vH.x*vH.z;
+  float a=texture2D(map,vec2(s*.045,q*.5+vSeed)).r-.5,b=texture2D(map,vec2(s*.13,q*1.3+vSeed*3.)).g-.47,c=texture2D(map,vec2(s*.42,q*3.2+vSeed*7.)).r-.5;
+  float e=abs(vH.x+a*.9*vT),tear=smoothstep(.12,1.,vT);
+  float body=smoothstep(1.,mix(.72,.1,tear),e+(b*1.5+c*.9)*tear);
+  float rope=smoothstep(-.12,.3,b+c*.5);
+  float k=body*mix(1.,.25+.75*rope,tear)*mix(.92,.62,tear)*smoothstep(1.02,.94,vT);
+  if(k<.01)discard;
+  vec3 tone=mix(uTop*1.1+uRim*.5,uFoam,.45+.55*max(rope*tear,smoothstep(.75,.2,e)));
+  gl_FragColor=vec4(tone,k);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 export function createWater({scene,effects,detail=1,random:R}) {
   const {particles}=effects,r=(a,b)=>a+R()*(b-a);
-  const tone={uTop:{value:new THREE.Color()},uRim:{value:new THREE.Color()},uSunDir:{value:new THREE.Vector3(0,1,0)},uSunTone:{value:new THREE.Color()},uFire:{value:new THREE.Color()}};
+  const tone={uTop:{value:new THREE.Color()},uRim:{value:new THREE.Color()},uSunDir:{value:new THREE.Vector3(0,1,0)},uSunTone:{value:new THREE.Color()},uFire:{value:new THREE.Color()},uFoam:{value:new THREE.Color()}};
   const inst=(g,names,n)=>{g.instanceCount=0;return names.map(([name,w])=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n*w),w);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute(name,a);return a;});};
   const copy=g=>{const b=new THREE.InstancedBufferGeometry();b.index=g.index;b.setAttribute('position',g.attributes.position);return b;};
   const ball=copy(new THREE.IcosahedronGeometry(1,detail>.8?13:8)),[aSpot,aWay]=inst(ball,[['aSpot',4],['aWay',4]],BOMBS*PARTS);
   const body=new THREE.Mesh(ball,new THREE.ShaderMaterial({vertexShader:BODY_V,fragmentShader:BODY_F,uniforms:tone,transparent:true,depthWrite:true}));
   const quad=copy(new THREE.PlaneGeometry(1,1,6,5)),[sSpot,sWay,sUp]=inst(quad,[['aSpot',4],['aWay',4],['aUp',4]],SHEETS);
   const sheets=new THREE.Mesh(quad,new THREE.ShaderMaterial({vertexShader:SHEET_V,fragmentShader:SHEET_F,uniforms:{...tone,map:particles.map},transparent:true,depthWrite:false,side:THREE.DoubleSide}));
+  const strip=copy(new THREE.PlaneGeometry(1,1,1,46)),[hFrom,hVel,hSpan]=inst(strip,[['aFrom',4],['aVel',4],['aSpan',2]],HOSES);
+  const jets=new THREE.Mesh(strip,new THREE.ShaderMaterial({vertexShader:HOSE_V,fragmentShader:HOSE_F,uniforms:{...tone,map:particles.map,uTime:env.uTime},transparent:true,depthWrite:false,side:THREE.DoubleSide}));
   const wetGeo=new THREE.PlaneGeometry(1,1),aFade=new THREE.InstancedBufferAttribute(new Float32Array(WET*4),4);
   aFade.setUsage(THREE.DynamicDrawUsage);wetGeo.setAttribute('aFade',aFade);
   const stains=new THREE.InstancedMesh(wetGeo,new THREE.ShaderMaterial({vertexShader:WET_V,fragmentShader:WET_F,uniforms:{...tone,map:particles.map},transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}),WET);
-  for (const [m,name,order] of [[body,'water bombs',8],[sheets,'water sheets',8],[stains,'wet',2]]) {Object.assign(m,{frustumCulled:false,name,renderOrder:order,visible:false});scene.add(m);}
+  for (const [m,name,order] of [[body,'water bombs',8],[sheets,'water sheets',8],[jets,'hoses',8],[stains,'wet',2]]) {Object.assign(m,{frustumCulled:false,name,renderOrder:order,visible:false});scene.add(m);}
   const bombs=[],scraps=[],wet=[],hot=[],M=new THREE.Matrix4(),X=new THREE.Vector3(),Y=new THREE.Vector3(),Z=new THREE.Vector3();
   // Drops, mist and steam take what light there is: at dusk the sky, and the fire in front of them.
   const lit={r:1,g:1,b:1};
-  let serial=0,jet=0;
+  let serial=0;
+  const hoses=Array.from({length:HOSES},(_,i)=>({age:0,cut:0,span:1,seed:i*.37+.1,on:false,live:false,from:{x:0,y:0,z:0},v:{vx:0,vy:0,vz:0}}));
 
   const bead=(x,y,z,vx,vy,vz,size,life,{alpha=.6,floor=-1e9,end=.03,stretch=.1}={})=>particles.drop({x,y,z,vx,vy,vz,size,sizeEnd:end,r:.72*lit.r,g:.8*lit.g,b:.86*lit.b,alpha,life,lift:-G,drag:.12,stretch,floor,weak:true,kind:0});
   const mist=(x,y,z,vx,vy,vz,size,end,life,alpha=.22,white=.8)=>particles.smoke({x,y,z,vx,vy,vz,size,sizeEnd:end,r:white*.94*lit.r,g:white*.98*lit.g,b:white*lit.b,alpha,life,drag:1.5,lift:-.5,wind:.35,spin:r(-.5,.5),fadeIn:.06,weak:true});
@@ -188,16 +224,17 @@ export function createWater({scene,effects,detail=1,random:R}) {
     hot.push({x,y,z,k,nx,nz,age:0,due:0});
     if (hot.length>24) hot.shift();
   }
-  /** A hose played from a to b for dt seconds: a rope of drops that comes apart toward its end, and spray where it strikes. */
-  function stream(a,b,dt) {
-    const v=arcTo(a,b,23);
-    const n=Math.floor(jet+=dt*300*detail);
-    jet-=n;
-    for (let i=0;i<n;i++) {
-      const k=r(.985,1.015),t=(i+R())/n*dt;
-      particles.drop({x:a.x+v.vx*t,y:a.y+v.vy*t,z:a.z+v.vz*t,vx:v.vx*k+r(-.3,.3),vy:v.vy*k+r(-.3,.3),vz:v.vz*k+r(-.3,.3),size:r(.07,.13),sizeEnd:r(.2,.46),r:.8*lit.r,g:.86*lit.g,b:.92*lit.b,alpha:r(.25,.5),life:Math.hypot(b.x-a.x,b.z-a.z)/Math.hypot(v.vx,v.vz)*r(.94,1.04),lift:-G,stretch:.34,weak:true});
+  /** Hose i of the crews, played from a to b for dt seconds; called every step it runs. */
+  function stream(i,a,b,dt) {
+    const o=hoses[i],v=arcTo(a,b,23);
+    if (!o.live) Object.assign(o,{live:true,age:0,cut:0});
+    Object.assign(o.from,a);o.v=v;o.on=true;o.span=Math.hypot(b.x-a.x,b.z-a.z)/Math.hypot(v.vx,v.vz);
+    if (R()<dt*40*detail) {
+      const t=o.span*r(.35,1);
+      if (t<o.age) bead(a.x+v.vx*t,a.y+v.vy*t-G*t*t/2,a.z+v.vz*t,v.vx*.8+r(-.8,.8),v.vy-G*t+r(-.8,.3),v.vz*.8+r(-.8,.8),r(.03,.09),r(.4,.9));
     }
-    if (R()<dt*14) mist(b.x,b.y,b.z,r(-1.6,1.6),r(.2,1.8),r(-1.6,1.6),r(.4,.8),r(1.6,2.8),r(.8,1.6),r(.2,.36));
+    if (o.age<o.span) return;
+    if (R()<dt*18) mist(b.x,b.y,b.z,r(-1.6,1.6),r(.2,1.8),r(-1.6,1.6),r(.4,.8),r(1.6,2.8),r(.8,1.6),r(.2,.36));
     if (R()<dt*5) steam(b.x,b.y,b.z,.12);
   }
   /** Flies them on. hit(bomb,from,to) -> {x,y,z,nx,ny,nz,...} or null: what is in the way this step. land(bomb,hit). */
@@ -224,6 +261,7 @@ export function createWater({scene,effects,detail=1,random:R}) {
     tone.uFire.value.setRGB(1.1*fire,.38*fire,.08*fire);
     const k=1+3.6*night;
     lit.r=k+1.5*fire;lit.g=k+.55*fire;lit.b=k*1.04+.12*fire;
+    tone.uFoam.value.setRGB(.2+.62*day+.25*fire,.23+.66*day+.1*fire,.29+.68*day);
   }
   const flag=list=>{for (const a of list) a.needsUpdate=true;};
   /** Draws. fire 0..1: how much of the light is the fire's. */
@@ -244,6 +282,15 @@ export function createWater({scene,effects,detail=1,random:R}) {
       if (left<=0) {hot.splice(i,1);continue;}
       for (h.due+=dt*(3+9*left)*detail;h.due>1;h.due--) particles.smoke({x:h.x+r(-.7,.7)*Math.abs(h.nz)+h.nx*.2,y:h.y+r(-.5,.6),z:h.z+r(-.7,.7)*Math.abs(h.nx)+h.nz*.2,vx:h.nx*r(.2,.9),vy:r(1.1,2.4),vz:h.nz*r(.2,.9),size:r(.4,.8),sizeEnd:r(2.2,4),r:.95*lit.r,g:.93*lit.g,b:.93*lit.b,r2:.6*lit.r,g2:.6*lit.g,b2:.62*lit.b,alpha:r(.2,.42)*h.k*(.3+.7*left),life:r(2,4),drag:.6,lift:.5,wind:.7,spin:r(-.4,.4),fadeIn:.15,weak:true});
     }
+    let h=0;
+    for (const o of hoses) {
+      if (!o.live) continue;
+      if (o.on) o.age+=dt;else if ((o.cut+=dt)>o.span) {o.live=false;continue;} // shut off: what is in the air still lands
+      hFrom.setXYZW(h,o.from.x,o.from.y,o.from.z,o.age);hVel.setXYZW(h,o.v.vx,o.v.vy,o.v.vz,o.cut);hSpan.setXY(h,o.span,o.seed);h++;
+      o.on=false;
+    }
+    strip.instanceCount=h;jets.visible=h>0;
+    if (h) flag([hFrom,hVel,hSpan]);
     let n=0;
     for (let i=scraps.length-1;i>=0;i--) {
       const p=scraps[i];
@@ -274,7 +321,7 @@ export function createWater({scene,effects,detail=1,random:R}) {
   }
   return {launch,burst,steam,smoulder,stream,mist,bead,stain,runoff,fly,update,bombs,wet,
     /** Shown once while loading, so that the first throw finds its programs made. */
-    warm(on) {for (const m of [body,sheets,stains]) m.visible=on;ball.instanceCount=quad.instanceCount=on?1:0;stains.count=on?1:0;},
-    clear() {bombs.length=scraps.length=wet.length=hot.length=0;},
-    dispose() {for (const m of [body,sheets,stains]) {scene.remove(m);m.geometry.dispose();m.material.dispose();}}};
+    warm(on) {for (const m of [body,sheets,jets,stains]) m.visible=on;ball.instanceCount=quad.instanceCount=strip.instanceCount=on?1:0;stains.count=on?1:0;},
+    clear() {bombs.length=scraps.length=wet.length=hot.length=0;for (const o of hoses) o.live=o.on=false;},
+    dispose() {for (const m of [body,sheets,jets,stains]) {scene.remove(m);m.geometry.dispose();m.material.dispose();}}};
 }
