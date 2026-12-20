@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {createWreck} from './wreck.js';
 import {createHeap} from './heap.js';
 import {members,panels} from './panels.js';
 import {STUFF,loosePiece} from './stuff.js';
@@ -41,4 +43,41 @@ test('every material has loose stuff with thickness and a sensible spread of siz
     const small=list.filter(p=>p.half[0]<.3).length;
     assert.ok(small>30 && small<198,m+' small '+small);
   }
+});
+
+test('overlapping falls keep distinct poses and shadows until baked, even beyond one whole page',()=>{
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial();
+  const piece={material:'wall',stride:6,layout:['position','normal'].map(name=>({name,size:3,type:Float32Array}))};
+  const triangle=[[0,3,0,0,1,0],[1,3,0,0,1,0],[0,3,1,0,1,0]];
+  const panel={c:[0,3,0],half:[.5,.5,.05],axes:[[1,0,0],[0,0,1],[0,1,0]],tris:[[piece,triangle]]};
+  const add=(n,x)=>wreck.add(Array(n).fill(panel),{materialFor:()=>base,ground:()=>0,random:rng(7),
+    move:()=>({x,z:0,start:0,vy:0,spin:0,bulk:0})});
+  const map=m=>{
+    const shader={uniforms:{},vertexShader:'',fragmentShader:''};
+    m.onBeforeCompile(shader);
+    return shader.uniforms.uPieces.value;
+  };
+  const a=add(16384,8),b=add(17000,19),c=add(1,27);
+  assert.deepEqual([a.count,b.count,c.count],[16384,17000,1]);
+  const texture=h=>map(h.meshes[0].material),overflow=texture(b);
+  assert.notEqual(texture(a),overflow);
+  assert.equal(texture(c),overflow);
+  let disposed=0;
+  overflow.addEventListener('dispose',()=>disposed++);
+  for (const [h,x] of [[a,8],[b,19],[c,27]]) {
+    assert.equal(map(h.meshes[0].customDepthMaterial),texture(h));
+    assert.equal(texture(h).image.data[h.at*16+4],x);
+    assert.equal(h.meshes[0].geometry.attributes.aPiece.array.at(-1),h.at+h.count-1);
+  }
+  c.remove();c.remove();
+  assert.equal(disposed,0);
+  for (let i=0;i<200 && !b.baked;i++) wreck.update(3);
+  assert.equal(disposed,1);
+  for (const [h,x] of [[a,8],[b,19]]) {
+    assert.ok(h.baked);
+    assert.equal(h.meshes[0].geometry.attributes.position.getX(0),x);
+  }
+  wreck.reset();
+  assert.equal(add(1,4).at,0);
+  wreck.dispose();base.dispose();
 });

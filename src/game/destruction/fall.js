@@ -68,12 +68,13 @@ export function createFall(ctx) {
   const restAt=(b,x,z,y)=>b.S && !b.gone?restOn(b.S,x,z,y-.25):-Infinity;
   const others=b=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
   const tones=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9)});
-  /** Oldest falls keep their heap; their thousands of pieces go once nobody is near. */
+  /** Retire distant falls only after landing and once their tile is out of view. */
   function keepFew(key,handle) {
     if (!handle) return;
     fallen.push({key,handle});
     for (let i=0;i<fallen.length && (fallen.length>FALLEN || wreck.vertices>900000);i++) {
-      if (effects.eye.distanceTo(fallen[i].handle.centre)<260) continue;
+      const h=fallen[i].handle;
+      if (!h.done || effects.eye.distanceTo(h.centre)<260 || h.meshes.some(m=>m.parent?.visible)) continue;
       fallen[i].handle.remove();fallen.splice(i--,1);
     }
   }
