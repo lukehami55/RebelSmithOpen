@@ -1,8 +1,7 @@
 // Save the City end to end, with the launcher's own messages and a player of a chosen skill.
 // node tools/look/monster.mjs --at 44.9778,-93.265 --name "City Hall" [--player usual|slow|weak|wild|expert|pile|none]
 //   [--quality high] [--hour 18.6] [--out work/monster] [--until reveal|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
-//   [--skip 60] (s of the fight passed over first)
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
 import {cacheAlso} from './cache-also.mjs';
@@ -69,6 +68,8 @@ try {
   console.log('loaded',((Date.now()-t0)/1000).toFixed(1)+' s',await page.evaluate(()=>{const {fight,way}=window.monster;return {way:Math.round(way.length),town:fight.town.length,stands:fight.stand.stands.map(s=>[Math.round(s.x),Math.round(s.y),Math.round(s.z),+s.sight.toFixed(2)]),street:fight.stand.street && +fight.stand.street.score.toFixed(2)};}));
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
   await page.evaluate(player,kind);
+  // Every frame's time, by what was going on, for the table at the end.
+  await page.evaluate(()=>{const T=window.times={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;requestAnimationFrame(tick);})(0);});
   if (sheet) {
     const skip=Number(arg('from',0));
     if (skip) await page.clock.runFor(skip*1000);
@@ -116,6 +117,7 @@ try {
   }
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
+  console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
   console.log('slow',await page.evaluate(()=>window.monster?.fight?.destruct.slow).catch(()=>null));
   for (const n of new Set(notes)) console.log(n);
   if (errors.length) process.exitCode=1;

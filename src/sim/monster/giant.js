@@ -2,16 +2,18 @@
 // its feet, claws, tail and breath touch is handed to the town (wrecking.js). How it moves is the creature's own (creature/).
 import {ringGap} from '../../world/destruction.js';
 
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+const SUNK=50; // metres it is under when it starts from water
 export const GATE=62; // metres it comes before its road begins: out from behind what stands there
 
 export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
-  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0;
+  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,deep=false,foam=0;
   const height=(x,z)=>{
     // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
     const g=view.groundAt(x,z)?.y ?? at.y,w=view.waterAt(x,z);
-    return w && w.y-g>12?w.y-12:g;
+    const bed=w && w.y-g>12?w.y-12:g;
+    return deep && s<-8?bed-SUNK*smooth(clamp((-8-s)/(GATE-16),0,1)):bed;
   };
   /** The road as far as it goes, and straight on at either end. */
   function along(d) {
@@ -115,12 +117,26 @@ export function createGiant({creature,view,wrecking,destruct,effects,eye,hooks})
     walked+=Math.abs(s-before);
     if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);}
     breathe(dt);
+    wade(dt);
+  }
+  /** The water it stands in or comes up out of breaks white about it, and runs off it as it rises. */
+  function wade(dt) {
+    const w=view.waterAt(at.x,at.z);
+    if (!w || w.y-at.y<2 || (foam-=dt)>0) return;
+    foam=.05;
+    const under=w.y-at.y,r=under>44?5:under>18?11:8,R=Math.random,rising=deep && s<-8;
+    for (let k=0;k<(rising?4:1);k++) {
+      const a=R()*6.283,v=2+R()*4;
+      effects.smoke({x:at.x+Math.cos(a)*r,y:w.y+.4,z:at.z+Math.sin(a)*r,vx:Math.cos(a)*v,vy:rising?2+R()*6:.6,vz:Math.sin(a)*v,size:1.5,sizeEnd:5+R()*4,r:.8,g:.84,b:.86,alpha:.36,life:1.2+R()*1.2,drag:1.3,spin:R()-.5,wind:.3,fadeIn:.06});
+    }
+    if (rising) for (const c of creature.volumes()) if (R()<.2 && c.ay>w.y+2) effects.smoke({x:(c.ax+c.bx)/2+(R()-.5)*c.r*2,y:Math.min(c.ay,c.by),z:(c.az+c.bz)/2+(R()-.5)*c.r*2,vx:0,vy:-9-R()*5,vz:0,size:.7,sizeEnd:2.4,r:.82,g:.87,b:.9,alpha:.4,life:.9+R()*.5,drag:.1,lift:-9,wind:.2,fadeIn:.05});
   }
   return {
     at,act,leave,stagger,update,creature,along,
     begin(chosen,fight) {
       way=chosen;round=fight;s=-GATE;turn=walked=trodden=fire=clock=0;want=plan=landing=null;
-      const p=along(s);
+      const p=along(s),w=view.waterAt(p.x,p.z);
+      deep=Boolean(w && w.y-(view.groundAt(p.x,p.z)?.y ?? w.y)>.5);foam=0;
       creature.reset();
       Object.assign(at,{x:p.x,z:p.z,y:height(p.x,p.z),yaw:p.yaw,dx:p.dx,dz:p.dz});
       creature.place(p.x,p.z,p.yaw);

@@ -26,7 +26,7 @@ document.body.append(arriving.root);
 const setup=createSetup({ball:{name:'Save the City'},title:'What will you protect?',target:false,plan,onPlay:open,
   words:{pin:'Protect this',hint:'The place the monster is after',find:'Landmark, address or city',play:'Defend it',ask:'Find a place, then drop the pin on what you want to protect.',wait:'Looking for the way it will come…'}});
 const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toSetup(),onReplay:replay,onExitReplay:endReplay});
-let state='setup',building,stage,arena,source,fight,pins,found,way,pin,name='';
+let state='setup',hourFor,building,stage,arena,source,fight,pins,found,way,pin,name='';
 let visit=0,last=0,survey=null,start=null,placedAt=0,rehearsal=null,frames=0,hintAt=0,threw=false,since=0;
 if (!link.hosted || clicking(params)) createHand({canvas,ready:()=>state==='playing',onShot:receive});
 
@@ -36,14 +36,15 @@ async function plan({start:place,signal}) {
   const route=await askApproach(place,signal,stage?.world.net);
   return {route,path:route.path.map(([lat,lon])=>[lon,lat]),summary:`${FROM[route.from]} · ${distanceText(route.length)} to cross`};
 }
-function loadScene() {return Promise.all([import('../stage.js'),import('../arena.js'),import('./fight.js')]);}
+function loadScene() {return Promise.all([import('../stage.js'),import('../arena.js'),import('./fight.js'),import('./light.js')]);}
 async function build() {
-  const [{createStage},{createArena},{createFight}]=await loadScene(),base=import.meta.env.BASE_URL;
+  const [{createStage},{createArena},{createFight},light]=await loadScene(),base=import.meta.env.BASE_URL;
   const made=await createStage({canvas,settings,tier:TIERS[settings.quality],base});
   arena=createArena(made.world);
   source=createMapSource(made.world);
   fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),
-    hooks:{round:told,hit:struck,cut:hud.cut,begin() {hud.begin();become('playing');since=0;}}});
+    hooks:{round:told,hit:struck,missed,cut:hud.cut,begin() {hud.begin();become('playing');since=0;}}});
+  hourFor=light.hourFor;
   stage=made;
 }
 
@@ -62,11 +63,12 @@ function told(type,e) {
   else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.say('');}}
   else if (type==='temper') hud.say(e.n===1?'Now it is angry':'Last stand!',3.2);
   else if (type==='reel') hud.say('Choose where it falls',6,'good');
-  else if (type==='lane') hud.say(fight.round.reeling>6?'Throw now to drop it there':'Choose where it falls',5,'good');
+  else if (type==='lane') {const n=fight.lane.under;hud.say(n?`${n===1?'A building':n+' buildings'} there! Wait…`:'Clear ground! Throw now',0,n?'hot':'good');}
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }
 function struck(out) {if (out.kind==='open') hud.say(WAYS[out.weak][1],1.8,'good');}
+function missed() {if (!opened.id && fight.round.state==='walk') hud.say('Wide!',1.3);}
 
 // --- a round ---------------------------------------------------------------------------
 async function open(chosen,route) {
@@ -83,6 +85,8 @@ async function open(chosen,route) {
     await (building ??= build());
     if (id!==visit) return;
     fight.reset();
+    // Unless an hour was asked for, the one whose sun is on the monster's face as it comes.
+    if (!params.has('hour')) stage.sky.hour=hourFor(route.path);
     stage.open(place);
     source.open(stage.origin);
     way=createWay(route.path.map(([a,b])=>toWorld(a,b,stage.origin)));

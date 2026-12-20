@@ -7,7 +7,7 @@ import {approachOf} from './approach.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 /** Half its breadth at the hips, metres: what stands nearer to its road than this it goes through. */
 export const BREADTH=8.5;
-const AHEAD=3.4,PREPARING=2,FALLING=3;
+const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6;
 
 /**
  * way: approach.js createWay. eye(): where the player stands, for how many pieces a fall needs. quality 0..1: share of the pieces.
@@ -16,7 +16,7 @@ const AHEAD=3.4,PREPARING=2,FALLING=3;
 export function createWrecking({world,view,destruct,effects,cars,prints,eye,quality=1,hooks={}}) {
   const {build}=destruct,plants=world.plants;
   let town=[],road=[];
-  const coming=new Set();
+  const coming=new Set(),ruins=[];
   const far=(x,z)=>{const e=eye();return Math.hypot(e.x-x,e.z-z);};
 
   /** Everything built within reach of the road, once the town stands. landmark: {x,z}; gate: how far before its road it comes from. */
@@ -99,7 +99,10 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     const g=view.groundAt(x,z,y+3),gy=g?.y ?? y,wet=view.waterAt(x,z),deep=wet && wet.y>gy+.3,hard=/road|asphalt|concrete|pav|walk|lot|bridge/.test(`${g?.surface ?? ''}${g?.finish ?? ''}`);
     cars.step(x,z,force);
     trample(x,z,7.5,dx,dz);
-    if (deep) {for (let k=0;k<5;k++) effects.splash(x+Math.cos(k*1.26)*5,wet.y,z+Math.sin(k*1.26)*5,9*force);hooks.splash?.(x,wet.y,z);return;}
+    if (deep) {for (let k=0;k<5;k++) effects.splash(x+Math.cos(k*1.26)*5,wet.y,z+Math.sin(k*1.26)*5,9*force);
+      for (let k=0;k<22*quality;k++) {const a=Math.random()*6.283,v=5+8*Math.random();effects.smoke({x:x+Math.cos(a)*4,y:wet.y+.5,z:z+Math.sin(a)*4,vx:Math.cos(a)*v,vy:5+9*Math.random(),vz:Math.sin(a)*v,size:1.2,sizeEnd:4.5+3*Math.random(),r:.8,g:.84,b:.87,alpha:.42,life:1.3+Math.random(),drag:.9,lift:-6,spin:Math.random()-.5,wind:.3,fadeIn:.04});}
+      return;
+    }
     // The sole's own print, cracks running out from it, and the ring of dust it drives out.
     prints.add(x,z,Math.atan2(dx,dz),force,hard);
     const c=hard?[.46,.45,.43]:[.36,.31,.22],ring=Math.round(20*quality);
@@ -144,11 +147,23 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
       effects.masonry(x,y,z,-dx,.3,-dz,3.5,b.material,null,14);
     }
   }
-  function update() {
+  function update(dt=0) {
+    smoulder(dt);
     for (const f of coming) {
-      if (gone(f.e)) {coming.delete(f);hooks.felled?.(f.e,f);}
+      if (gone(f.e)) {coming.delete(f);ruins.push({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46,clock:0});if (ruins.length>SMOKING) ruins.shift();if (f.e.height>7 && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});hooks.felled?.(f.e,f);}
       else if (!f.go && f.ready && performance.now()-f.at>20000) f.release(); // never stands half taken apart
     }
+  }
+  /** What it has brought down goes on smoking behind it: its road can be read off the sky. */
+  function smoulder(dt) {
+    for (const q of ruins) {
+      q.left-=dt;q.clock-=dt;
+      if (q.left<0 || q.clock>0) continue;
+      q.clock=.22/Math.max(.35,quality);
+      const R=Math.random,a=R()*6.283,d=Math.sqrt(R())*q.r,k=Math.min(1,q.left/14),v=.2+.1*R();
+      effects.smoke({x:q.x+Math.cos(a)*d,y:q.y+R()*2,z:q.z+Math.sin(a)*d,vx:R()-.5,vy:3.5+3*R(),vz:R()-.5,size:q.size,sizeEnd:q.size*(4+2*R()),r:v,g:v*.97,b:v*.93,r2:.45,g2:.44,b2:.43,alpha:.3*k,life:6+3*R(),drag:.25,lift:.5,spin:(R()-.5)*.4,wind:.8,fadeIn:.12});
+    }
+    while (ruins[0]?.left<0) ruins.shift();
   }
   return {
     survey,prepare,advance,trample,footfall,shake,beside,struck,update,gone,
@@ -158,6 +173,6 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     /** What is after: the building at the pin, or the nearest to it. */
     landmark:()=>town.filter(e=>e.mark<26).sort((a,b)=>a.mark-b.mark || b.height-a.height)[0] ?? null,
     /** After the town was given back, whole or as it was a moment ago. */
-    restore() {for (const e of town) if (!gone(e)) {e.fall=null;e.part=0;}coming.clear();onRoad();},
+    restore() {for (const e of town) if (!gone(e)) {e.fall=null;e.part=0;}coming.clear();ruins.length=0;onRoad();},
   };
 }

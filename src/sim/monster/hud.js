@@ -28,7 +28,7 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
   const retry=button('Try again',onRetry,true),replay=button('Watch the fall',onReplay),exit=button('End replay',onExitReplay),progress=el('i');
   const film=el('section',{className:'chase-film',hidden:true},el('div',{},brand().firstElementChild,el('span',{textContent:'Replay'})),exit,progress);
   const cover=el('div',{className:'city-cover',hidden:true},brand().firstElementChild);
-  const finish=el('section',{className:'sheet chase-end',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':verdict.id},el('div',{className:'chase-light'}),
+  const finish=el('section',{className:'sheet chase-end city-end',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':verdict.id},el('div',{className:'chase-light'}),
     el('div',{className:'chase-recap'},el('div',{className:'chase-mark'},brand().firstElementChild),verdict,
       el('div',{className:'chase-totals'},stat(saved,'Town standing'),stat(lost,'Buildings lost'),stat(hit,'Hardest hit')),
       el('div',{className:'chase-rating'},grade,el('div',{},rate,detail)),

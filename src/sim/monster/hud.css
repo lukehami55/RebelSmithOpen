@@ -44,4 +44,5 @@
 @keyframes city-in{from{opacity:0;transform:translate(-50%,.5em)}}
 @keyframes city-ring{from{opacity:0;scale:2.4}}
 @keyframes city-title{from{opacity:0;translate:-1.5em 0}}
+.city-end .chase-recap h1{font-size:min(15vw,27vh);white-space:nowrap}
 @media (max-width:820px){.city-foe{left:var(--pad);transform:none;width:44vw}}

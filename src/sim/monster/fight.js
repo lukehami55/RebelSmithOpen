@@ -127,7 +127,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     // It sways first toward the worst of them, so that waiting is a choice too.
     const from=Math.min(1,lanes.length-1);
     round.sway(lanes.length,from);
+    for (const l of lanes) l.under=beneath(l).length;
     laying=lane.lay(giant.at,lanes);
+    stand.climb(26);
   }
   const beneath=l=>l?wrecking.about(giant.at.x+Math.sin(l.yaw)*33,giant.at.z+Math.cos(l.yaw)*33,40).filter(e=>underBody(e,l.yaw)):[];
   function underBody(e,yaw) {
@@ -215,7 +217,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
   // --- each frame ----------------------------------------------------------------------
   function world1(dt) {
     for (let i=fuel.length-1;i>=0;i--) if ((fuel[i].t-=dt)<=0) {const e=fuel.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,e,'fuel');}
-    destruct.update(dt);wrecking.update();wrecks.update(dt);cars.update(dt);birds.update(dt);lane.update(dt);
+    destruct.update(dt);wrecking.update(dt);wrecks.update(dt);cars.update(dt);birds.update(dt);lane.update(dt);
     effects.update(dt,camera);
   }
   /** Returns the seconds the picture moved on by. */
