@@ -4,17 +4,27 @@
 const CELL=.5,REPOSE=.72;
 
 export function createHeap() {
-  const deep=new Map(),solid=new Map(),base=new Map(),later=[],key=(i,j)=>i*65536+j,at=(m,i,j)=>m.get(key(i,j)) ?? 0;
+  const deep=new Map(),solid=new Map(),base=new Map(),later=new Map(),key=(i,j)=>i*65536+j,at=(m,i,j)=>m.get(key(i,j)) ?? 0;
   let clock=0,version=0;
   const field=m=>(x,z)=>{
     const u=x/CELL-.5,v=z/CELL-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
     return (at(m,i,j)*(1-a)+at(m,i+1,j)*a)*(1-b)+(at(m,i,j+1)*(1-a)+at(m,i+1,j+1)*a)*b;
   };
   const depth=field(deep),firm=field(solid);
+  // The bin only decides what to check. Land on the exact tick, even within a bin.
+  const bin=t=>Math.floor(t*30);
+  function land(k,v) {
+    solid.set(k,Math.max(solid.get(k) ?? 0,v));
+    version++;
+  }
   function put(k,v,when,floor) {
     deep.set(k,v);
     if (floor!==undefined && !base.has(k)) base.set(k,floor);
-    if (when<=clock) {solid.set(k,Math.max(solid.get(k) ?? 0,v));version++;} else later.push([when,k,v]);
+    if (when<=clock) return land(k,v);
+    const slot=bin(when);
+    let a=later.get(slot);
+    if (!a) later.set(slot,a=[]);
+    a.push(when,k,v);
   }
   /** Add bulk (m3) round a point. What stands steeper than it can slides to the lowest side. when: clock it lands; floor: what it lies on. */
   function add(x,z,volume,ground=null,when=clock,floor) {
@@ -79,14 +89,22 @@ export function createHeap() {
     /** The clock moves on: what has landed is solid. */
     update(now) {
       clock=now;
-      if (!later.length) return;
-      let w=0;
-      for (const q of later) {if (q[0]<=now) {solid.set(q[1],Math.max(solid.get(q[1]) ?? 0,q[2]));version++;} else later[w++]=q;}
-      later.length=w;
+      if (!later.size) return;
+      const last=bin(now);
+      for (const [slot,a] of later) {
+        if (slot>last) continue;
+        let w=0;
+        for (let i=0;i<a.length;i+=3) {
+          const t=a[i],k=a[i+1],v=a[i+2];
+          if (t<=now) land(k,v);
+          else {a[w++]=t;a[w++]=k;a[w++]=v;}
+        }
+        if (w) a.length=w;else later.delete(slot);
+      }
     },
     get clock() {return clock;},
     get version() {return version;},
     get cells() {return deep.size;},
-    clear() {deep.clear();solid.clear();base.clear();later.length=0;version++;},
+    clear() {deep.clear();solid.clear();base.clear();later.clear();version++;},
   };
 }

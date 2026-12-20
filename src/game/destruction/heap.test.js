@@ -24,3 +24,19 @@ test('what is pushed off the heap leaves it lower',()=>{
   h.take(1.25,1.25,.05);
   assert.ok(h.firm(1.25,1.25)<before);
 });
+test('out-of-order landings keep exact ticks, including pushes and a reset mid-fall',()=>{
+  const h=createHeap(),at=()=>h.firm(.25,.25);
+  const lay=(d,t)=>h.lay(0,0,0,0,()=>d,t);
+  lay(1,1.03);lay(2,1.01);lay(3,1.01);lay(4,5);
+  h.update(1);
+  assert.deepEqual([at(),h.version],[0,0]);
+  h.update(1.01);
+  assert.deepEqual([at(),h.version],[3+2.35*.35,2]);
+  h.take(.25,.25,.25);
+  h.update(1.03);
+  assert.deepEqual([at(),h.version],[3+2.35*.35-1,4]);
+  h.clear();
+  lay(1,5);
+  h.update(8);
+  assert.deepEqual([at(),h.depth(.25,.25),h.version],[1,1,6]);
+});
