@@ -255,8 +255,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ho
     }
     return best ?? {x:cx+Math.cos(yaw)*backs[0],y:(ground(cx,cz)?.y ?? 0)+95,z:cz-Math.sin(yaw)*backs[0],score:0};
   }
-  const body=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x,y+50,z,1],[x,y+26,z,1],[x+s*20,y+42,z+c*20,.7],[x+s*36,y+7,z+c*36,1],[x+s*54,y+6,z+c*54,1]];};
-  const FILM=[[92,112,74],[9,16,27,42,64]];
+  /** Where it stands, goes over and comes to lie: on the roofs that are there now, for they go only once it is on them. */
+  const body=({x,y,z},yaw)=>{
+    const s=Math.sin(yaw),c=Math.cos(yaw),on=d=>Math.max(y+7,Math.min(y+42,(arena.topAt(x+s*d,z+c*d)?.y ?? y)+3));
+    return [[x,y+50,z,1.2],[x,y+26,z,1.2],[x+s*20,Math.max(y+42,on(20)),z+c*20,1],[x+s*36,on(36),z+c*36,.8],[x+s*54,on(54),z+c*54,.6]];
+  };
+  const FILM=[[92,112,74],[9,16,27,42,64,88]];
   /** The search goes on while the scene does, and the picture cuts to what it finds. */
   let search=null;
   function filming() {

@@ -123,10 +123,11 @@ function planWith(features,bold,tide=1) {
     let sea=0;
     for (let r=radius;r>radius-200;r-=20) if (wet[at(Math.cos(a)*r)*N+at(Math.sin(a)*r)]) sea+=.1;
     const score=far[c]/radius-Math.min(.9,sea)*1.5*tide-radius/REACH*.35;
-    if (!best || score<best.score) best={score,c,sea};
+    if (!best || score<best.score) best={score,c};
   }
   const cells=[];
   for (let c=best.c;c>=0;c=from[c]) cells.push([centre(c%N),centre((c-c%N)/N)]);
+  const afloat=cells.slice(0,8).some(([x,z])=>wet[at(z)*N+at(x)]);
   cells[cells.length-1]=[0,0];
   // Off the raster's steps: string it, round it as something that size turns.
   let line=tidy(cells,CELL*.9);
@@ -136,7 +137,7 @@ function planWith(features,bold,tide=1) {
   const path=[];
   for (const p of line) {if (Math.hypot(p[0],p[1])<STOP && path.length>1) break;path.push(p);}
   const first=best.c,onStreet=cost[first]<1.5 && !wet[first];
-  return {path,length:lengthOf(path),from:best.sea>.25?'water':onStreet?'street':'land'};
+  return {path,length:lengthOf(path),from:afloat?'water':onStreet?'street':'land'};
 }
 
 /** The way as it is walked: where it is after s metres, and which way it faces. */
