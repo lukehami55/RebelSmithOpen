@@ -438,15 +438,23 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       const p=camera.position,head=pts.filter(q=>q[5]),body=whole(shows(p.x,p.y,p.z,pts.filter(q=>!q[5]),[])),face=whole(shows(p.x,p.y,p.z,head,[]));
       settle={body,face,done:body>=.55 && face>=.5};
       if (settle.done) return;
+      // The places found already, the replay's and the strike's, tested as it really lies: one that shows the head is taken at once
+      // (a search of its own among the towers of a downtown takes seconds).
+      const seen=q=>{const b=whole(shows(q.x,q.y,q.z,pts.filter(t=>!t[5]),[])),f=whole(shows(q.x,q.y,q.z,head,[]));return {...q,face:f,score:.6*b+.4*f};};
+      const known=[fallMark.film?.best,rescue?.best].filter(Boolean).map(seen).filter(q=>q.face>=.5).sort((a,b)=>b.score-a.score)[0];
+      if (known && known.score>.6*body+.4*face+.1) {settle.done=true;settle.best=known;settle.took=ended;search=null;hooks.cut();stand.post(known);settle.cut=true;shownDown=Math.min(shownDown,1.1);return;}
       let cx=0,cz=0,w=0;for (const [x,,z,k] of pts) {cx+=x*k;cz+=z*k;w+=k;}cx/=w;cz/=w;
       const yaw=fallMark.lane.yaw,s=Math.sin(yaw),c=Math.cos(yaw),from=giant.at;
-      settle.search=scout(cx,cz,yaw,pts,[58,72,46,90],[8,14,22,32,44],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:26,steep:.01,
+      settle.seen=seen;
+      settle.search=scout(cx,cz,yaw,pts,[58,76,46],[10,20,32,44],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:34,steep:.005,
         apart:(x,z)=>{const on=clamp((x-from.x)*s+(z-from.z)*c,0,66);return Math.hypot(x-from.x-s*on,z-from.z-c*on)>22;}});
     }
-    const r=some(settle.search,6);
+    const r=some(settle.search,8);
     if (!r.done) return;
-    settle.done=true;settle.took=ended;settle.best=r.value;
-    if (r.value.score>.6*settle.body+.4*settle.face+.1) {search=null;hooks.cut();stand.post(r.value);settle.cut=true;shownDown=Math.min(shownDown,1.1);}
+    // What the place found shows, as it really lies: one that shows the head where this does not is worth a cut for that alone.
+    const q=settle.seen(r.value),{body,face}=settle;
+    settle.done=true;settle.took=ended;settle.best=q;
+    if (q.face>=.5 && face<.5 && q.score>=.36*body+.2 || q.score>.6*body+.4*face+.1) {r.value=q;search=null;hooks.cut();stand.post(r.value);settle.cut=true;shownDown=Math.min(shownDown,1.1);}
   }
   function filming() {
     if (!search) return;
