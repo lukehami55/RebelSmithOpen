@@ -41,9 +41,10 @@ const ROOM=2;
 /** The ms a frame the grass may read (blades near a moving eye come over a few frames); no AO is let go before this many s of play. */
 const GRASS_MS=4,EASE_AFTER=120;
 function tierHere() {
-  // On the high tier its town is drawn a little less far and its shading in corners more cheaply: that, on a card of the RTX 3060's
-  // kind at 2560x1440, is what holds every frame (the measures are in the report of 20 December 2026).
-  const tier={...TIERS[settings.quality],...(settings.quality==='high'?{radius:560,ao:'Low'}:{})};
+  // On the high tier its town is drawn less far (440 m: the horizon's blocks stand beyond, and the picture is the same) and its
+  // shading in corners more cheaply. The ruin of a round's last minute is two thousand draws a frame at 560 m: at 440, on a card of
+  // the RTX 3060's kind at 2560x1440, the charge and the end hold their frames (the measures are in the report of 20 December 2026).
+  const tier={...TIERS[settings.quality],...(settings.quality==='high'?{radius:440,ao:'Low'}:{})};
   if (params.has('qa')) {
     if (params.has('radius')) tier.radius=Number(params.get('radius'));
     if (params.has('shadows')) tier.shadows=params.get('shadows');
