@@ -5,5 +5,6 @@ if (supported()) {
   if (mode==='destruction') import('./sandbox/main.js');
   else if (mode==='chase') import('./chase/main.js');
   else if (mode==='fire') import('./fire/main.js');
+  else if (mode==='monster') import('./monster/main.js');
   else import('./main.js');
 }

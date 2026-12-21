@@ -2,7 +2,7 @@
 
 `simulator.html` is a second entry point for a room with a projector screen and a ball tracker. It opens on its own setup screen: find a place,
 drop the pins and play. It shares the world (`src/gen`, `src/world`, `src/render`) with the game. Players never need to steer or move the camera.
-Driving (`index.html`), the four sports, Destruction, Getaway and Fire Brigade use the same generation workers, world materials and lighting.
+Driving (`index.html`), the four sports, Destruction, Getaway, Fire Brigade and Save the City use the same generation workers, world materials and lighting.
 The simulator keeps pin-relative coordinates and summer conditions. Its intersection lights use the driving signal clock without starting civilian traffic.
 Both entries accept `?hour=0` for midnight and fractional hours such as `?hour=17.5`.
 
@@ -42,6 +42,7 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 | `disc-golf` | Single-player disc golf | Uses the Frisbee tracker. Accepts `quality` and `click`. |
 | `chase` | Getaway, a truck-bed pursuit | `quality`. The launcher can use its beanbag setting. The game ignores `projectile`. |
 | `fire` | Fire Brigade, saving a block from a fire engine's bucket | `quality`, `at=lat,lon` to skip its setup screen. Any projectile setting works. Dusk unless `hour` is given. |
+| `monster` | Save the City, a stand against a giant | `quality`. Any object the launcher tracks will do. The game ignores `projectile`. |
 
 Shots and tracker messages are the same in every mode.
 
@@ -52,7 +53,7 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | `tracker:connect` | A round begins, or play resumes |
 | `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 
-The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway and Fire Brigade accept successive throws while an earlier one is still in flight.
+The two always alternate. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway and Fire Brigade accept successive throws while an earlier one is still in flight. Save the City keeps up to four shells in the air.
 
 ## Disc Golf
 
@@ -105,6 +106,21 @@ with flare-ups, and a last stand from another place or higher up the ladder, wit
 `engine`, `people` and `fixtures` what stands in the street; `pointer` is the mouse, `hud`, `sound` and `main` the rest. A lost building falls by the same `game/destruction` as everywhere. Play a whole round with
 `node tools/look/fire.mjs [--bot slow|weak|wild|expert|pile] [--at lat,lon] [--hour 12]`.
 
+## Save the City
+
+Open `simulator.html?mode=monster`, put one pin on what is to be protected and choose **Defend it**. A giant 58 m tall comes for it through the real streets and wrecks what stands in its way. What the player throws goes out as a heavy shell from a helicopter's open door and has to bring the giant down first.
+
+- **The way it comes.** The game chooses it: about 700 to 1,000 m long, out of the water wherever there is a stretch to come out of, else from the far end of a wide street, else over open land. It keeps to wide streets where they lead there and goes through houses where they do not. Where a wide road would lead it past everything, it leaves it for the houses over the last 400 m. A bridge in its way breaks where it walks or falls through it; what is under the bridge is its ground. The map shows it before play. Any building or open place in the lower 48 states works.
+- **Before the first throw** something large comes down: a bridge or the biggest building about it, in its breath.
+- **Three parts, each with a bar of its own.** In the first it shows its ways in: its chest as it draws breath (a hit there stops the fire), its knee as it lunges, its back as it turns on a building. In the second it also tears pieces out of the town and throws them, to be struck in the air. In the last it charges with its throat open. Only a way in that can be seen from the player's stand is offered. Each is shown in a few words.
+- **Where it falls.** Beaten, it sways. An arrow runs along the way it would go, over houses and through them, a sign stands where it would land (a tick, or a house struck out) and the houses under it are outlined in red. The next hit brings it down there.
+- **Stands.** The helicopter keeps low, 80 to 120 m before it, so that its head is over the roofs; where a wall still comes between, the helicopter looks for a better place. For the fall it comes closer still.
+- **Throws.** The usual shot message. Speed changes how soon a shell arrives and adds at most half again to what it does; a gentle throw counts. Points do not depend on how many objects the player has: a throw every ten seconds and a pile thrown at once are worth about the same per minute. A miss flies on into the town. Outside the launcher, aim with the mouse, hold and release (or hold **Space**). **Esc** pauses or resumes.
+- **The end.** Won or lost, the card gives the share of the town that still stands, buildings lost, the hardest hit and a grade. The grade is made of what the player has in hand: 68 parts of 100 for throws on target, 14 for the ways in that were taken, 10 for the ground it fell on and 8 for the town that stands. Whoever hits with every throw has a B at least. **Watch the fall** shows it again from the ground. **Try again** gives the town back as it was, where it stands, in under a second.
+- **Light.** Without `?hour=` the game picks the hour whose sun is on the giant's face for the way it comes. `?hour=19.2` gives dusk.
+
+`node tools/look/monster.mjs --at LAT,LON --player usual|slow|weak|wild|expert|pile|none` plays a whole round in a browser with simulated tracker messages and checks the messages, the retry and the pause. The rules are in `src/sim/monster/round.js` and `throw.js`, which know nothing of the world and have their own tests.
+
 ## How a shot is read
 
 - `motion` is the launch. Its forward axis is the line from the ball to the target (or where the player has turned the aim).
@@ -152,6 +168,19 @@ the next thing; the rest stops or turns it. The text says disc; golf ball, footb
 `src/sim/sandbox`: `size`, `heading` and the plan of `scatter` are pure and tested in `sandbox.test.js`. `field` finds what is in the way, decides and hands it to
 `game/destruction`; `wrecks` throws parked cars; `disc-view`, `camera`, `sound` and `hud` are what is seen and heard; `rehearse` draws it all once behind the loading screen; `main` is the sandbox.
 Check it with `node tools/look/destruction.mjs --at lat,lon [--size metres] [--film throw]`.
+
+## The creature
+
+`src/sim/monster/creature` is the giant of *Save the City*, 58 m tall. `index` is all a game needs: `createCreature`, then `place`, `update` each frame, `act`, `hit`, `setWeak`.
+`gait` (where the feet go), `acts` (its poses), `rig` (bones, reach, springs) and `motion` (all of it together) know no scene and are tested in `creature.test.js`;
+`material` is the one look with its embers, its wounds (which stay lit until `reset`) and `fill`, a light of its own for streets in shade, `grain` the finest layer laid over it, `rocks` what breaks off.
+The pictures: colour with heat in its alpha (the molten part is cut out of it where it passes one half), the lie of the surface as x and y in
+separate channels (together they come out of the encoder as blocks), shade with roughness in its alpha.
+
+Its model is written, not drawn: `tools/creature` sculpts, paints and packs `public/assets/game/creature.glb` from scratch. In `tools/creature`,
+`sh run.sh build.py OUT 4096 .145 95000` (a quarter of an hour, python 3.11 with bpy), then from the root `node tools/creature/pack.mjs OUT`. Look at it with
+`npx vite` at `/tools/creature/viewer.html` (drag, wheel, keys 1-0, r and k the two blows, w walks) or in a street at `/tools/creature/street.html?at=lat,lon&heading=degrees&hour=12`;
+`shoot.mjs` and `street.mjs` take pictures, `film.mjs` films, `slide.mjs` measures the feet and `time.mjs` the card.
 
 ## Files
 

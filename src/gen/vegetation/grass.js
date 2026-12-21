@@ -141,6 +141,8 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   for (const r of rings) object.add(r.mesh);
   let centre=null;
   const stats={read:0,forced:0,fresh:0,stale:0};
+  // The most ms a frame reading may take, even what is owed near the eye (Infinity: what is owed is read at once).
+  let cap=Infinity;
 
   const fillHeight=(i,j)=>{height[mod(j,FIELD)*FIELD+mod(i,FIELD)]=heightAt(i+.5,j+.5);};
   const fillCover=(i,j)=>{cover[mod(j,FIELD*FINE)*FIELD*FINE+mod(i,FIELD*FINE)]=coverAt((i+.5)/FINE,(j+.5)/FINE);};
@@ -188,7 +190,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   // Lines of a list nearest the eye first: a wide rectangle by rows, a tall one by columns, from the end nearer the eye (one the eye's
   // row or column runs through is split there, so its nearest line is an end).
-  const readRows=(l,list,ex,ez,limit,quota,end)=>{
+  const readRows=(l,list,ex,ez,limit,quota,end,stop)=>{
     let n=0;
     const ei=Math.floor(ex),ej=Math.floor(ez),L2=limit*limit;
     for (let k=0;k<list.length;k++) {
@@ -205,7 +207,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         else {at=Math.abs(r[0]+.5-ex)<=Math.abs(r[1]-.5-ex)?r[0]:r[1]-1;const dz=ez<r[2]?r[2]-ez:ez>r[3]?ez-r[3]:0,dx=at+.5-ex;d=dx*dx+dz*dz;}
         if (d<d2) {d2=d;best=r;line=at;}
       }
-      if (!best || d2>=L2 && n>=quota && performance.now()>=end) break;
+      if (!best || d2>=L2 && n>=quota && performance.now()>=end || performance.now()>=stop) break;
       let m;
       if (best[1]-best[0]>=best[3]-best[2]) {for (let i=best[0];i<best[1];i++) l.fill(i,line);m=best[1]-best[0];if (line===best[2]) best[2]++;else best[3]--;}
       else {for (let j=best[2];j<best[3];j++) l.fill(line,j);m=best[3]-best[2];if (line===best[0]) best[0]++;else best[1]--;}
@@ -217,17 +219,19 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     stats.read+=n;
     return n;
   };
-  const work=(eye,drawn)=>{
-    const end=performance.now()+SPARE;
+  const work=(eye,drawn,spare=SPARE)=>{
+    const now=performance.now(),end=now+spare,stop=now+cap;
     stats.read=stats.forced=0;
-    for (const l of lattices) readRows(l,l.fresh,eye.x*l.per,eye.z*l.per,drawn?need*l.per:0,0,end);
+    for (const l of lattices) readRows(l,l.fresh,eye.x*l.per,eye.z*l.per,drawn?need*l.per:0,0,end,stop);
     // What is read again goes at least as fast as a sixteenth of the field a frame.
-    for (const l of lattices) readRows(l,l.stale,eye.x*l.per,eye.z*l.per,0,Math.ceil(l.side/ROWS)*l.side,end);
+    for (const l of lattices) readRows(l,l.stale,eye.x*l.per,eye.z*l.per,0,Math.ceil(l.side/ROWS)*l.side,end,stop);
     stats.fresh=lattices.reduce((s,l)=>s+l.fresh.reduce((t,r)=>t+(r[1]-r[0])*(r[3]-r[2]),0),0);
     stats.stale=lattices.reduce((s,l)=>s+l.stale.reduce((t,r)=>t+(r[1]-r[0])*(r[3]-r[2]),0),0);
   };
 
   return {object,rings,stats,
+    /** A game may bound the ms read a frame: blades near the eye then come over a few frames after a fast move instead of in one long one. */
+    get cap() {return cap;},set cap(v) {cap=v;},
     /** Where the field stands: [x,z] metres, or null before the first look. */
     get centre() {return centre && [...centre];},
     /** Re-read ground data, e.g. after a tile near the camera arrived or left: inside bounds [w,n,e,s] (metres), or everywhere, over the next frames. */
@@ -241,8 +245,9 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         l.stale.push(r);
       }
     },
-    /** seen=false: the field is read toward this eye but nothing is drawn (a stand-in eye walking ahead): no reads are owed at once. */
-    update(camera,time=0,seen=true) {
+    /** seen=false: the field is read toward this eye but nothing is drawn (a stand-in eye walking ahead): no reads are owed at once,
+     *  and spare ms a frame go to reading (a picture that has just cut far away reads its new ground over a few frames). */
+    update(camera,time=0,seen=true,spare=SPARE) {
       const eye=shared.uEye.value.setFromMatrixPosition(camera.matrixWorld),next=[Math.round(eye.x),Math.round(eye.z)];
       shared.uTime.value=time%3600;
       const ground=heightAt(eye.x,eye.z),above=eye.y-ground;
@@ -254,7 +259,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         for (const l of lattices) shift(l,centre,next);
         centre=next;
       }
-      work(eye,drawn);
+      work(eye,drawn,spare);
       if (!drawn) return;
       for (const r of rings) r.update(camera,eye,ground,(x,z)=>cover[mod(Math.floor(z*FINE),FIELD*FINE)*FIELD*FINE+mod(Math.floor(x*FINE),FIELD*FINE)]);
     },

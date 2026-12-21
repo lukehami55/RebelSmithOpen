@@ -14,9 +14,9 @@ const DUST={grass:[.2,.22,.11],ground:[.24,.21,.14],gravel:[.46,.42,.36],dirt:[.
 const CHIPS={wood:[.28,.2,.12],tree:[.22,.16,.1],metal:[.3,.31,.33],vehicle:[.2,.2,.22],building:[.5,.47,.42],brick:[.22,.11,.085],concrete:[.36,.35,.33],ground:[.16,.13,.09],person:[.2,.2,.2],glass:[.6,.7,.75],fence:[.3,.22,.14]};
 export const dustColor=name=>DUST[name] ?? [.55,.54,.52];
 
-export function createEffects(scene,world,{detail=1,lights=false}={}) {
+export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
   const R=rng(4242),r=(a,b)=>a+R()*(b-a);
-  const particles=createParticles(scene,{detail}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights}),tracers=createTracers(scene),flames=createFlames(scene,particles.map,{detail});
+  const particles=createParticles(scene,{detail,room}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights}),tracers=createTracers(scene),flames=createFlames(scene,particles.map,{detail});
   const debris=createDebris(scene,(x,z,y)=>world.groundAt(x,z,y),{detail,
     onTrail(d) {
       puff({x:d.p.x,y:d.p.y,z:d.p.z,vx:d.v.x*.1,vy:.4,vz:d.v.z*.1,size:.3,sizeEnd:r(.9,1.4),r:.07,g:.066,b:.062,alpha:.34,life:r(.7,1.3),drag:1.5,heat:.5,weak:true});

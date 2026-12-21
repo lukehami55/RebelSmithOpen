@@ -10,9 +10,10 @@ import {grade} from './lie.js';
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
 const PINS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
 
-/** target:false: one pin, the place itself. */
-export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan=null,disc=null}) {
-  const ROWS=plan?[['start','Start','Where the truck starts'],['target','Finish','Where the chase ends']]:target?PINS:[['start','Place','Where you throw from']];
+/** target:false: one pin, the place itself; with plan as well, what is worked out from it is found before play. words, for a game
+ *  of its own: {pin,hint,find,play,ask,wait}. */
+export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan=null,disc=null,words={}}) {
+  const ROWS=plan && target?[['start','Start','Where the truck starts'],['target','Finish','Where the chase ends']]:target?PINS:[['start',words.pin ?? 'Place',words.hint ?? 'Where you throw from']];
   const pinName=()=>plan && active==='target'?'finish':active;
   let routing=null,journey=null;
   const pins={start:null,target:null},rows={},lookups={};
@@ -22,6 +23,8 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   const list=el('ul',{className:'suggest',id:'found',role:'listbox',hidden:true}),go=el('button',{type:'submit',className:'btn'},el('span',{textContent:'Find'}));
   if (disc) {input.placeholder='Course, park, city or coordinates';play.firstChild.textContent='Start round';}
   if (plan) {input.placeholder='Street, address or city';play.firstChild.textContent='Start chase';}
+  if (words.find) input.placeholder=words.find;
+  if (words.play) play.firstChild.textContent=words.play;
   const form=el('form',{className:'find'},el('div',{className:'field'},input,list),go);
   const mapBox=el('div',{className:'map','aria-label':disc?'Course map. Choose a course or click open land to generate holes.':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
   const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
@@ -61,6 +64,13 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     }
     map?.link(pins.start,pins.target,journey?.path);
     note.textContent=target?`Click the map to ${pins[active]?'move':'drop'} the ${pinName()} pin. Drag either pin to adjust it.`:'Click the map to drop the pin.';
+    if (plan && !target) {
+      play.disabled=!journey;
+      if (!pins.start) say(words.ask);
+      else if (journey) say(journey.summary);
+      else if (!routing) findRoute();
+      return;
+    }
     const both=target && pins.start && pins.target,d=both?metres(pins.start,pins.target):0,close=d<(plan?250:NEAREST),far=d>FARTHEST;
     if (plan) {
       play.disabled=!journey;
@@ -76,7 +86,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   }
   async function findRoute() {
     const mine=routing=new AbortController();
-    say('Finding a route on connected roads…');
+    say(words.wait ?? 'Finding a route on connected roads…');
     try {
       const found=await plan({...pins,signal:mine.signal});
       if (mine.signal.aborted) return;
@@ -97,7 +107,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     if (disc) {disc.pick(pin);return;}
     if (target && which==='start' && !pins.target) active='target';
     refresh();
-    if (!target) say('');
+    if (!target) {if (!plan) say('');}
     else if (!pins.target) say(plan?'Now drop the finish pin.':'Now drop the target pin.');
     addressAt(lat,lon,mine.signal).then(p=>{
       if (mine.signal.aborted || pins[which]!==pin || !p?.name) return;

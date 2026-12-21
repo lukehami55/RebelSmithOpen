@@ -5,6 +5,7 @@ import {fragment} from './fragments.js';
 import {isWire} from './pieces.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp} from '../core/math.js';
+import {note,noting} from '../../world/undo.js';
 
 const UP=new THREE.Vector3(0,1,0),AWAKE=90;
 
@@ -33,6 +34,7 @@ export function reachOf(list,more) {
 /** Hide a row of a packet: returns a copy of it. */
 export function hideRow(instancer,packet,o) {
   const row=packet.data.slice(o,o+STRIDE);
+  if (noting()) note({kind:packet.kind,run() {packet.data.set(row,o);}});
   packet.data[o+4]=packet.data[o+5]=packet.data[o+6]=0;
   // A sheared piece keeps its width and height whatever its scale says: it is put out of sight instead.
   if (instancer?.prototypes?.[packet.kind]?.wire && row[1]>-5e4) packet.data[o+1]=-1e5;

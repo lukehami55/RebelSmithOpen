@@ -203,9 +203,9 @@ function layer(scene,capacity,additive,uniforms) {
   return {emit,update,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {scene.remove(mesh);quad.dispose();material.dispose();}};
 }
 
-export function createParticles(scene,{detail=1}={}) {
+export function createParticles(scene,{detail=1,room=1}={}) {
   const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8};
-  const smoke=layer(scene,Math.round(1250*detail),false,{map,uLight,uSunTint,uSunView,uDark}),fire=layer(scene,Math.round(800*detail),true,{map});
+  const smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark}),fire=layer(scene,Math.round(800*detail),true,{map});
   let clock=0;
   const all={map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},

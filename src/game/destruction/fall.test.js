@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {inRing,ringGap} from '../../world/destruction.js';
 import {footprint} from './fall.js';
+import {buildMound} from './walls.js';
 
 test('rubble uses the exact nearest edge inside and outside, including concave and repeated corners',()=>{
   const ring=[[-3,-4],[5,0],[1,0],[1,0],[1,3],[-2,3],[-3,-4]];
@@ -18,4 +19,10 @@ test('rubble uses the exact nearest edge inside and outside, including concave a
       assert.equal(limited(x,z),Math.max(-1.7,Math.min(.65,expected)));
     }
   }
+});
+
+test('a heap has the colour and the facets any material can be drawn with',()=>{
+  const look={name:'a game of its own'},{mesh}=buildMound({ring:[[-4,-4],[4,-4],[4,4],[-4,4]],base:0,depth:()=>1,ground:()=>0,top:1,material:'brick',seed:1,id:'x'},look);
+  assert.equal(mesh.material,look);
+  for (const name of ['position','normal','color']) assert.ok(mesh.geometry.attributes[name]?.count>0,name);
 });
