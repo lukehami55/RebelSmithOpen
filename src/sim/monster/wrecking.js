@@ -34,26 +34,34 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
       const c=tile.colliders.find(q=>q.id===s.id && (q.kind ?? 'building')==='building') ?? tile.colliders.find(q=>q.id===s.id);
       if (!c || c.gone) continue;
       const floors=s.floors ?? Math.max(1,Math.round(s.height/3.3));
-      town.push({id:s.id,s,tile,c,x,z,r,ring:s.ring,base:s.base,height:s.height,area,value:area*floors,near:at.gap,station:at.s,mark,part:0});
+      town.push({id:s.id,s,tile,c,c0:c,x,z,r,ring:s.ring,base:s.base,height:s.height,area,value:area*floors,near:at.gap,station:at.s,mark,part:0});
     }
     onRoad();
     return town;
   }
   const onRoad=()=>{road=town.filter(e=>e.near<(e.height<KNEE?WADE:BREADTH) && e.mark>2).sort((a,b)=>a.station-b.station);};
-  const gone=e=>Boolean(e.c.gone);
+  /** A house of several parts stands while any of them does (one may have been torn off by a fall beside it): it is known by the
+   *  first that still stands, so that it can still be brought down and a head does not come to lie in what is left of it. */
+  const gone=e=>{
+    if (!e.c.gone) return false;
+    if (e.dead) return true;
+    const c=e.tile.colliders.find(q=>q.id===e.id && !q.gone && (q.kind ?? 'building')==='building');
+    if (c) {e.c=c;return false;}
+    return e.dead=true;
+  };
 
-  /** Has a building worked out, and stands it until release(). push: how it is struck. */
-  function prepare(e,{dx,dz,x=e.x-dx*e.r,y=e.base+Math.min(e.height*.6,24),z=e.z-dz*e.r,speed=14,r=BREADTH+1,h=30,lean=.75,by='foot'}) {
+  /** Has a building worked out, and stands it until release(). push: how it is struck; urgent: once released it does not wait its turn, nor burns; dust: see fall.js. */
+  function prepare(e,{dx,dz,x=e.x-dx*e.r,y=e.base+Math.min(e.height*.6,24),z=e.z-dz*e.r,speed=14,r=BREADTH+1,h=30,lean=.75,by='foot',urgent=false,dust}) {
     if (e.fall || gone(e)) return e.fall ?? null;
     const b=build.buildingOf(e.c);
     if (!b) return null;
-    const near=far(e.x,e.z),fall=e.fall={e,ready:false,go:false,at:performance.now(),by,release() {this.go=true;}};
+    const near=far(e.x,e.z),fall=e.fall={e,ready:false,go:false,at:performance.now(),by,urgent,release() {this.go=true;}};
     coming.add(fall);
-    build.collapse(b,x,y,z,'car',{x,y,z,dx,dz,speed,r,h,lean,far:near,detail:clamp(130/near,.45,.95)*quality,
+    build.collapse(b,x,y,z,'car',{x,y,z,dx,dz,speed,r,h,lean,dust,far:near,detail:clamp(130/near,.45,.95)*quality,
       hold() {
         fall.ready=true;
         // However ready, only so many come down in the same breath.
-        return !fall.go || destruct.wreck.moving>=FALLING+2;
+        return !fall.go || !urgent && destruct.wreck.moving>=FALLING+2;
       }});
     return fall;
   }
@@ -210,7 +218,8 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
         if (most<1 || hits.length>3 || y-c.r*.6>e.base+e.height || ringGap(e.ring,x,z)>c.r*.7 || hits.some(h=>Math.hypot(h.x-x,h.y-y,h.z-z)<8)) continue;
         const l=Math.hypot(x-at.x,z-at.z) || 1,dx=(x-at.x)/l,dz=(z-at.z)/l,h=clamp(y,e.base+2,e.base+e.height-1);
         hits.push({x,y,z});most--;
-        build.hurt(b,b.full*.1,{x,y:h,z,nx:-dx,nz:-dz,weapon:'car',size:clamp(c.r,3,5),reach:10,direct:true,power:460,radius:9,push:{dx,dz,speed:12,far:far(x,z),detail:.5}});
+        // Its dust kept low and short: the wall falls about the giant that lies there, which is what is to be seen.
+        build.hurt(b,b.full*.1,{x,y:h,z,nx:-dx,nz:-dz,weapon:'car',size:clamp(c.r,3,5),reach:10,direct:true,power:460,radius:9,push:{dx,dz,speed:12,far:far(x,z),detail:.5,dust:.25}});
         effects.masonry(x,h,z,-dx,.4,-dz,3.6,b.material,null,14);
       }
     }
@@ -218,7 +227,8 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
   function update(dt=0) {
     smoulder(dt);
     for (const f of coming) {
-      if (gone(f.e)) {coming.delete(f);smoke({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46});if (f.e.height>7 && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});fallen.push(f.e);hooks.felled?.(f.e,f);}
+      // What fell where a head lies does not burn there.
+      if (gone(f.e)) {coming.delete(f);smoke({x:f.e.x,y:f.e.base+1,z:f.e.z,r:f.e.r*.55,size:clamp(Math.sqrt(f.e.area)*.16,1.2,4.5),left:46,burn:f.urgent?0:undefined});if (f.e.height>7 && !f.urgent && Math.random()<.5) destruct.ignite(f.e.x,f.e.base+1.5,f.e.z,{heat:2.2,reach:4,force:true});fallen.push(f.e);hooks.felled?.(f.e,f);}
       else if (!f.go && f.ready && performance.now()-f.at>20000) f.release(); // never stands half taken apart
     }
   }
@@ -252,6 +262,6 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     /** What is after: the building at the pin, or the nearest to it. */
     landmark:()=>town.filter(e=>e.mark<26).sort((a,b)=>a.mark-b.mark || b.height-a.height)[0] ?? null,
     /** After the town was given back, whole or as it was a moment ago. */
-    restore() {for (const e of town) if (!gone(e)) {e.fall=null;e.part=e.brushed=0;}coming.clear();ruins.length=fallen.length=0;onRoad();},
+    restore() {for (const e of town) {e.c=e.c0;e.dead=false;if (!gone(e)) {e.fall=null;e.part=e.brushed=0;}}coming.clear();ruins.length=fallen.length=0;onRoad();},
   };
 }
