@@ -86,7 +86,7 @@ try {
     s.tick=now=>{
       while (pending.length && gl.getQueryParameter(pending[0][1],gl.QUERY_RESULT_AVAILABLE)) {const [row,q]=pending.shift();row.gpu=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;gl.deleteQuery(q);}
       const k=m.state==='playing'?(f.round.act?.name ?? f.round.state):m.state;
-      cur={t:+(now/1000).toFixed(3),gap:last?now-last:0,k,clock:+(f.round?.clock ?? 0).toFixed(2),programs:info.programs?.length ?? 0,tex:info.memory.textures,geo:info.memory.geometries,smoke:+(f.effects?.particles.load ?? 0).toFixed(2),moving:f.destruct?.wreck?.moving ?? 0,ev:`${f.round?.throws ?? 0}/${f.round?.hits ?? 0} ${f.round?.act?.stage ?? ''} ${f.shells?.flying ?? 0} ${s.camera.position.x.toFixed(0)},${s.camera.position.z.toFixed(0)}`};
+      cur={t:+(now/1000).toFixed(3),gap:last?now-last:0,k,clock:+(f.round?.clock ?? 0).toFixed(2),programs:info.programs?.length ?? 0,tex:info.memory.textures,geo:info.memory.geometries,smoke:+(f.effects?.particles.load ?? 0).toFixed(2),ao:+(s.view?.ao?.enabled?s.view.ao.configuration.intensity:0).toFixed(2),moving:f.destruct?.wreck?.moving ?? 0,ev:`${f.round?.throws ?? 0}/${f.round?.hits ?? 0} ${f.round?.act?.stage ?? ''} ${f.shells?.flying ?? 0} ${s.camera.position.x.toFixed(0)},${s.camera.position.z.toFixed(0)}`};
       last=now;rows.push(cur);return tick(now);
     };
     const draw=s.draw.bind(s);

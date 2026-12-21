@@ -273,19 +273,20 @@ function frame(now) {
   stage.update(HOME,dt,false,STILL);
   stage.draw(moved);
 }
-/** Late in a round the town lies in pieces and the card may fall behind: when a quarter of the frames in three seconds miss,
- *  the ambient occlusion fades out over a second and stays out for the round (Try Again or a new place brings it back). */
-let last0=0,late=0,counted=0,window0=0,easing=0,eased=false;
+/** Late in a round the town lies in pieces and the card may fall behind: when one frame in ten over three seconds misses (takes over
+ *  20 ms, and half again the shortest frame of the last three seconds, so that a slower screen or a film made a frame at a time does
+ *  not count), the ambient occlusion fades out over a second and stays out for the round (Try Again or a new place brings it back). */
+let last0=0,late=0,counted=0,window0=0,easing=0,eased=false,low=Infinity,floor=16.7;
 function ease(gap,dt) {
   const ao=stage?.view.ao;
   if (!ao) return;
   if (easing) {easing=Math.max(0,easing-dt);ao.configuration.intensity=2.1*easing;if (!easing) ao.enabled=false;return;}
   if (eased) return;
-  counted++;if (gap>20) late++;
+  counted++;low=Math.min(low,gap);if (gap>Math.max(20,floor*1.5)) late++;
   if ((window0+=dt)<3) return;
-  if (late>counted*.25) {eased=true;easing=1;}
-  window0=late=counted=0;
+  if (late>counted*.1) {eased=true;easing=1;}
+  window0=late=counted=0;floor=low;low=Infinity;
 }
-function uneased() {const ao=stage?.view.ao;eased=false;easing=window0=late=counted=0;if (ao) {ao.enabled=true;ao.configuration.intensity=2.1;}}
+function uneased() {const ao=stage?.view.ao;eased=false;easing=window0=late=counted=0;low=Infinity;floor=16.7;if (ao) {ao.enabled=true;ao.configuration.intensity=2.1;}}
 requestAnimationFrame(frame);
 if (params.has('qa')) window.monster={setup,link,sound,retry,replay,get stage(){return stage;},get fight(){return fight;},get view(){return arena?.view;},get state(){return state;},get way(){return way;},get pin(){return pin;},get route(){return found;},get opened(){return opened;}};
