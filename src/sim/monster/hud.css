@@ -75,3 +75,6 @@
 .city-end .chase-recap h1{font-size:min(15vw,27vh);white-space:nowrap}
 @media (max-width:820px){.city-foe{left:var(--pad);transform:none;width:44vw}}
 .city-warm{position:fixed;inset:0;z-index:99;opacity:.004;pointer-events:none;overflow:hidden}
+.city-warm-filter{position:absolute;left:0;top:0;width:96px;height:96px;background:linear-gradient(#456,#a98);will-change:transform;transform:scale(1.08);filter:saturate(.48) contrast(1.12);animation:city-warm-freeze 2s linear infinite}
+.city-warm-filter.lost{left:100px;filter:grayscale(1) contrast(1.18)}
+@keyframes city-warm-freeze{50%{transform:scale(1.02);filter:saturate(.8) contrast(1.04)}}

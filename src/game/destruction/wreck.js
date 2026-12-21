@@ -159,6 +159,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const slim=ht/Math.max(hl,.01)<.22,k=random(),deg=!slim?random()*9:k<.5?2+random()*10:k<.84?10+random()*20:28+random()*30*(go.lean ?? 1),tilt=Math.min(deg,Math.max(hl,hw)>broad?8:90)*Math.PI/180*(d>.15 || k<.5?1:.35),az=random()*6.2832;
     E.set(Math.cos(az),0,Math.sin(az));
     N.applyQuaternion(Q.setFromAxisAngle(E,tilt)).normalize();
+    // A broad one is not stood up by the slope of the heap it lands on either: 12 degrees from level at most.
+    if (Math.max(hl,hw)>broad && N.y<.978) {const s=.2079/Math.max(1e-6,Math.hypot(N.x,N.z));N.set(N.x*s,.978,N.z*s);}
     // Long way round: near where it pointed, turned a little.
     X.fromArray(c.axes[0]);Y.fromArray(c.axes[2]);
     const flip=Y.dot(N)<0?-1:1;

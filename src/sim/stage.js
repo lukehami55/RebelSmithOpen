@@ -33,8 +33,9 @@ function onLine(key,{x,z}) {
 
 /** reflects: false leaves the water to mirror the sky and the far shore only, as the lower tiers do: the town is not drawn a second time for it.
  *  rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed);
- *  while a number, it is unseen and read for that many ms a frame (a picture that has cut far away). */
-export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,reflects=true}) {
+ *  while a number, it is unseen and read for that many ms a frame (a picture that has cut far away).
+ *  grass: the grass's own tier, when a game wants less of it than of the rest (by default the settings'). */
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,reflects=true,grass:grassQuality=settings.quality}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
   const sun=createSun(scene,sky.light.direction,tier.shadows);
@@ -62,7 +63,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   const fullRadius=world.radius;
   const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
   const lamps=createLamps({scene,instancer,world,renderer});
-  const grass=createGrass({quality:settings.quality,world:{
+  const grass=createGrass({quality:grassQuality,world:{
     heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
     tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
     grassClass:(x,z)=>world.grassClass(x,z),

@@ -58,6 +58,9 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
     // The card as it stands, but not the picture behind it greyed: that follows the card's own showing.
     for (const result of ['won','lost']) copy(finish,f=>{f.hidden=true;f.style.display='grid';f.dataset.result=result;});
     copy(film,f=>{f.hidden=true;f.style.display='block';});
+    // What the card does to the picture behind it, a filter of its colours on a layer of its own: drawn once here, so that its
+    // program is made before the card first comes (that cost a 50 to 65 ms frame as it did).
+    for (const kind of ['won','lost']) box.append(el('i',{className:`city-warm-filter ${kind}`}));
     return box;
   }
   return {

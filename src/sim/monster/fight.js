@@ -246,8 +246,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     if (now<.72) search={film:fallMark.film,now};
     // And, while it goes over, a second place from which the head is seen to strike, should the first not show it.
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),h=head(giant.at,l.yaw);
-    rescue={points:h,at:{...giant.at},yaw:l.yaw,best:null,found:false,done:false,search:scout(giant.at.x+s*52,giant.at.z+c*52,l.yaw,h,[38,50,64,82],[4,8,13,20,30],{turns:[0,.45,-.45,.9,-.9,1.35,-1.35,1.9,-1.9],doomed:l.struck,
-      apart:(px,pz)=>{const on=clamp((px-giant.at.x)*s+(pz-giant.at.z)*c,0,66);return Math.hypot(px-giant.at.x-s*on,pz-giant.at.z-c*on)>24;},low:14,steep:.02,hide:p=>hidden(p,giant.at,l.yaw,h)})};
+    // What it is worth to see it strike from a place: the body as it will lie 0.6, the head 0.4 (less what its own trunk hides of it),
+    // and nothing nearer than 6 m to them let off.
+    const near=q=>q.map(([x,y,z,w])=>[x,y,z,w,6]),rest=near(lying(giant.at,l.yaw)),face=near(h),at={...giant.at},yaw=l.yaw;
+    const judge=function*(x,y,z) {const b=yield* shows(x,y,z,rest,l.struck),f=yield* shows(x,y,z,face,l.struck);return .6*b+.4*f*(1-hidden({x,y,z},at,yaw,h));};
+    rescue={judge,at,yaw,best:null,found:false,done:false,search:scout(giant.at.x+s*36,giant.at.z+c*36,l.yaw,[...h,...rest],[50,62,76,92],[6,11,17,25,34],{turns:[.9,-.9,1.35,-1.35,.45,-.45,1.9,-1.9,0],judge,
+      apart:(px,pz)=>{const on=clamp((px-giant.at.x)*s+(pz-giant.at.z)*c,0,66);return Math.hypot(px-giant.at.x-s*on,pz-giant.at.z-c*on)>24;},low:20,steep:.014})};
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
@@ -338,9 +342,10 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
   function* shows(x,y,z,points,doomed=under) {
     let seen=0,all=0;
-    for (const [tx,ty,tz,w] of points) {
+    // A point may say how near to it a thing may stand and still not hide it (its own breadth): else 11 m, for what is foretold.
+    for (const [tx,ty,tz,w,near=11] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      const way=open(x,y,z,dx/L,dy/L,dz/L,L-11,doomed);
+      const way=open(x,y,z,dx/L,dy/L,dz/L,L-near,doomed);
       if (way) seen+=w*way*canopy.shows(x,y,z,tx,ty,tz);
       all+=w;
       yield;
@@ -350,7 +355,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
    *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it; low, steep: how high
    *  it may be before that counts against it, and how much a metre does. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null,low=30,steep=.011,hide=null}={}) {
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,doomed=under,apart=null,low=30,steep=.011,hide=null,judge=null}={}) {
+    // judge(x,y,z): a sum of its own for what shows from a place, in place of the points' (still the middle of the search).
     let best=null;
     const tall=high=>high*.0026+Math.max(0,high-low)*steep;
     canopy.forget();
@@ -363,7 +369,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       for (const high of highs) {
         const y=g.y+high;
         if (roof>y-3 || canopy.near(x,y,z,4,2)) continue;
-        const score=(yield* shows(x,y,z,points,doomed))*(hide?1-hide({x,y,z}):1)-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
+        const score=(yield* (judge?judge(x,y,z):shows(x,y,z,points,doomed)))*(hide?1-hide({x,y,z}):1)-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013;
         if (!best || score>best.score) best={x,y,z,score};
       }
     }
@@ -393,6 +399,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   /** Where its head will strike the ground, and the neck and shoulders behind it. */
   const head=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x+s*52,y+4,z+c*52,2],[x+s*42,y+7,z+c*42,1],[x+s*34,y+11,z+c*34,.7]];};
+  /** The rest of it as it will lie: back, hips and legs, which must show as well as the head does. */
+  const lying=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[26,9,.9],[18,8,.8],[10,6,.6],[3,4,.4]].map(([d,h,w])=>[x+s*d,y+h,z+c*d,w]);};
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
   const filmOf=(at,l)=>{
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
@@ -414,8 +422,31 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     if (!rescue.found) {const r=some(rescue.search,low?4:1.5);if (r.done) {rescue.found=true;rescue.best=r.value;}}
     if (!low || !rescue.found) return;
     rescue.done=true;
-    const p=camera.position,now=whole(shows(p.x,p.y,p.z,rescue.points,fallMark.lane.struck))*(1-hidden(p,rescue.at,rescue.yaw,rescue.points));rescue.now=now;
-    if (rescue.best && now<.6 && rescue.best.score>now+.15) {search=null;hooks.cut();stand.post(rescue.best);}
+    const p=camera.position,now=whole(rescue.judge(p.x,p.y,p.z));rescue.now=now;
+    if (rescue.best && (now<.5 && rescue.best.score>now+.04 || now<.62 && rescue.best.score>now+.12)) {search=null;hooks.cut();stand.post(rescue.best);rescue.cut=true;}
+  }
+  /** Once it lies still, the truth: what of it shows from here past what really stands now (a house that was to fall on it may not
+   *  have). If its head or most of it is hidden, a place is found beside it, low and to the side, and the picture goes there. */
+  let settle=null;
+  function settling() {
+    if (!giant.landing || shownDown<.3 || settle?.done) return;
+    if (!settle) {
+      // Each part at its middle (the head at its ends too), as it really lies, each no nearer than its own breadth to what may hide it: the body
+      // counts 0.6 and the head 0.4, so a place with no head in it is never chosen over one with.
+      const parts=creature.volumes(),bodyR=parts.filter(v=>v.part!=='head').reduce((s,v)=>s+v.r,0),heads=parts.filter(v=>v.part==='head').length*3,pts=[];
+      for (const v of parts) for (const k of v.part==='head'?[0,.5,1]:[.5]) pts.push([v.ax+(v.bx-v.ax)*k,v.ay+(v.by-v.ay)*k,v.az+(v.bz-v.az)*k,v.part==='head'?.4/heads:.6*v.r/bodyR,v.r+1.5,v.part==='head']);
+      const p=camera.position,head=pts.filter(q=>q[5]),body=whole(shows(p.x,p.y,p.z,pts.filter(q=>!q[5]),[])),face=whole(shows(p.x,p.y,p.z,head,[]));
+      settle={body,face,done:body>=.55 && face>=.5};
+      if (settle.done) return;
+      let cx=0,cz=0,w=0;for (const [x,,z,k] of pts) {cx+=x*k;cz+=z*k;w+=k;}cx/=w;cz/=w;
+      const yaw=fallMark.lane.yaw,s=Math.sin(yaw),c=Math.cos(yaw),from=giant.at;
+      settle.search=scout(cx,cz,yaw,pts,[58,72,46,90],[8,14,22,32,44],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:26,steep:.01,
+        apart:(x,z)=>{const on=clamp((x-from.x)*s+(z-from.z)*c,0,66);return Math.hypot(x-from.x-s*on,z-from.z-c*on)>22;}});
+    }
+    const r=some(settle.search,6);
+    if (!r.done) return;
+    settle.done=true;settle.took=ended;settle.best=r.value;
+    if (r.value.score>.6*settle.body+.4*settle.face+.1) {search=null;hooks.cut();stand.post(r.value);settle.cut=true;shownDown=Math.min(shownDown,1.1);}
   }
   function filming() {
     if (!search) return;
@@ -462,7 +493,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     let dt=real;
     if (slowLeft>0) {slowLeft-=real;dt*=slow;} else slow=Math.min(1,slow+real*2.5),dt*=slow;
     clock+=dt;
-    if (laying?.next().done) {laying=null;lane.show(round.lane);hooks.round('lane',{index:round.lane});}
+    // The ways are laid over the roofs a row at a time, a few ms a frame.
+    for (const end=performance.now()+3;laying && performance.now()<end;) if (laying.next().done) {laying=null;lane.show(round.lane);hooks.round('lane',{index:round.lane});}
     if (state==='reveal') {
       if (reveal(dt)) {state='play';giant.leave();round.start();hooks.begin();}
     } else if (state==='play') {
@@ -473,7 +505,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       else if (stand.hidden>1 && round.state==='walk') closing=better();
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
-      ended+=dt;filming();rescuing();
+      ended+=dt;filming();rescuing();settling();
       next(fallMark.lane);
       destruct.work(5);
       if (ended>.8) crush();
@@ -557,11 +589,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
 
   function clean() {
     shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=rescue=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
+    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=rescue=settle=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},/** For the look tool: how the fall's second place was chosen. */get rescue() {return rescue && {found:rescue.found,done:rescue.done,best:rescue.best,now:rescue.now};},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},/** For the look tool: how the fall's second place was chosen. */get rescue() {return rescue && {found:rescue.found,done:rescue.done,best:rescue.best,now:rescue.now,cut:rescue.cut ?? false,settle:settle && {body:settle.body,face:settle.face,cut:settle.cut ?? false,best:settle.best?.score ?? null,took:settle.took ?? null}};},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */
@@ -570,6 +602,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       wrecking.survey(way,pin,{gate:GATE});
       yield;
       yield* stand.survey(way,pin);
+      // The bays of every house it may touch, worked out now: made the first time a limb strikes one, they cost a big house tens of ms.
+      for (const e of wrecking.town) {const b=destruct.build.buildingOf(e.c);if (b) {destruct.build.cellsOf(b);yield;}}
       town=destruct.mark();
     },
     /** One of everything the fight draws, so that nothing is linked during it. Returns what takes it away again. */

@@ -105,7 +105,7 @@ export function createLane(scene,topAt) {
         const a=(i/M*2-1)*13,b=j/N*66,px=x+s*b-c*a,pz=z+c*b+s*a,o=(j*(M+1)+i)*3;
         p[o]=px;p[o+1]=(topAt(px,pz)?.y ?? 0)+.5;p[o+2]=pz;
       }
-      if (j%3===2) yield;
+      yield;
     }
     const w=lane.wall=new Float32Array(wallAt.length);
     for (let i=0;i<=EDGE.length;i++) {

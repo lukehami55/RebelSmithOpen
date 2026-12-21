@@ -97,10 +97,17 @@ try {
     new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>24) {const row=rows.findLast(r=>r.t*1000<=e.startTime+e.duration && r.t*1000>=e.startTime-2);(row ?? {}).loaf={d:Math.round(e.duration),block:Math.round(e.blockingDuration),render:Math.round(e.startTime+e.duration-e.renderStart),scripts:[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,4).map(q=>`${q.invoker}|${q.sourceFunctionName}|${(q.sourceURL ?? '').split('/').pop()}:${q.sourceCharPosition} ${Math.round(q.duration)}`)};}}).observe({type:'long-animation-frame',buffered:false});
   });
   // Every frame's time, by what was going on, for the table at the end.
+  // Every frame of the page (not only the scene's), with its state, and every long animation frame: for the card's arrival.
+  await page.evaluate(()=>{const F=window.pageFrames=[],L=window.loafs=[];let last=0;(function tick(now){F.push([+now.toFixed(1),last?+(now-last).toFixed(1):0,window.monster.state]);last=now;requestAnimationFrame(tick);})(0);
+    new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>34) L.push({t:+e.startTime.toFixed(1),d:Math.round(e.duration),block:Math.round(e.blockingDuration),state:window.monster.state,scripts:[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,3).map(q=>`${q.invoker}|${q.sourceFunctionName} ${Math.round(q.duration)}`)});}).observe({type:'long-animation-frame'});});
   await page.evaluate(()=>{const T=window.times={},S=window.smoke={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;if (m.fight?.effects) S[k]=Math.max(S[k] ?? 0,+m.fight.effects.particles.load.toFixed(2));requestAnimationFrame(tick);})(0);
     // What a frame that stops the picture was spent on, in the browser's own words.
     window.linked=[];const owner=({renderer,scene},q)=>{const names=new Set();scene.traverse(o=>{for (const m of [o.material,o.customDepthMaterial].flat()) if (m && (renderer.properties.get(m).currentProgram===q || [...renderer.properties.get(m).programs?.values() ?? []].includes(q))) names.add(`${o.parent?.name}/${o.name}:${o.type}:${m.name}`);});return [...names].join(' | ');};let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${owner(m.stage,q)} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length} geometries ${m.stage.renderer.info.memory.geometries} textures ${m.stage.renderer.info.memory.textures}${m.fight.stand.riding?' riding':''}`);}}).observe({type:'long-animation-frame'});});
+  if (!sheet && (arg('hp',0) || arg('at-s',0))) {
+    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:60000});
+    await page.evaluate(([hp,far,part])=>{const r=window.monster.fight.round;if (hp) Object.assign(r,{hp,temper:part});if (far) r.s=far;},[Number(arg('hp',0)),Number(arg('at-s',0)),Number(arg('part',2))]);
+  }
   if (sheet) {
     const skip=Number(arg('from',0)),when=arg('when',''),hp=Number(arg('hp',0)),far=Number(arg('at-s',0)),part=Number(arg('part',2));
     if (when || hp || far) {
@@ -114,8 +121,20 @@ try {
     for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}
     throw Object.assign(new Error('done'),{done:true});
   }
-  const seen=new Set(),began=Date.now();
-  let lastStill=0,tracing=null,traced=false;
+  const seen=new Set(),began=Date.now();let landedAt=0;
+  const sees=()=>{
+    const m=window.monster,c=m.stage.camera,v=m.view,parts=m.fight.creature.volumes(),e=c.position,P=new c.position.constructor();
+    let all=0,shown=0,head=false;const block={};
+    for (const q of parts) for (const k of [0,.5,1]) {
+      P.set(q.ax+(q.bx-q.ax)*k,q.ay+(q.by-q.ay)*k,q.az+(q.bz-q.az)*k);const w=q.r;all+=w;
+      const d=P.distanceTo(e),n=P.clone().project(c),inside=Math.abs(n.x)<.98 && Math.abs(n.y)<.98 && n.z<1;
+      const h=v.raycast(e.x,e.y,e.z,(P.x-e.x)/d,(P.y-e.y)/d,(P.z-e.z)/d,d);const open=!h || h.t>d-q.r-1.5;
+      if (inside && open) {shown+=w;if (q.part==='head') head=true;}
+      else if (inside && h) {const k=`${h.kind}/${h.material ?? ''}${h.collider?.gone?'/gone':''}@${Math.round(h.t)}`;block[k]=(block[k] ?? 0)+1;}
+    }
+    return {head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cut:m.fight.rescue,block};
+  };
+  let lastStill=0,tracing=null,traced=false,profiling=null,profiled=false,profAt=0;
   const mark=async(label,when)=>{if (when && !seen.has(label)) {seen.add(label);await shoot(label);}};
   for (;;) {
     const s=await page.evaluate(()=>{const m=window.monster,r=m.fight.round;return {state:m.state,act:r?.act?.name,stage:r?.act?.stage,t:r?.act?.t,hp:r?.hp,s:r?.s,round:r?.state,clock:r?.clock,firing:m.fight.creature.firing,landed:Boolean(m.fight.giant.landing),flying:m.fight.shells.flying,lane:r?.lane};});
@@ -131,16 +150,27 @@ try {
         const {writeFile}=await import('node:fs/promises');await writeFile(`${out}/ctrace.json`,text);console.log('ctrace',text.length);
       }
     }
+    // --prof a,b: the JS sampled every 100 us from a to b seconds of play, to out/prof.cpuprofile (and the page's clock when it began).
+    if (flag('prof')) {
+      const [a,b]=arg('prof','200,300').split(',').map(Number),t=s.state==='playing'?s.clock:-99;
+      if (!profiling && !profiled && t>=a) {profiling=await session.context.newCDPSession(page);await profiling.send('Profiler.enable');await profiling.send('Profiler.setSamplingInterval',{interval:100});profAt=await page.evaluate(()=>performance.now());await profiling.send('Profiler.start');}
+      if (profiling && !profiled && (t>=b || s.state==='finished' || s.round==='ruin' || landedAt && Date.now()-landedAt>4000)) {profiled=true;const {profile}=await profiling.send('Profiler.stop');const {writeFile}=await import('node:fs/promises');await writeFile(`${out}/prof.cpuprofile`,JSON.stringify({...profile,pageNowAtStart:profAt}));console.log('profile',profile.samples.length,'samples');}
+    }
     await mark('walk',s.state==='playing' && !s.act);await mark('shell',s.flying && s.state==='playing');
     await mark(`${s.act}-open`,s.act && s.t>2.2 && s.stage==='open');await mark('fire',s.firing && s.stage==='fire');
     for (const k of [0,1,2]) await mark(`fall-way-${k}`,s.round==='reel' && s.lane===k);
-    await mark('falling',s.round==='topple' && !s.landed);await mark('down',s.landed);await mark('ruin',s.round==='ruin');
+    await mark('falling',s.round==='topple' && !s.landed);
+    // The head striking and the body lying, each with what of it shows from the camera: the head (in the picture and not behind
+    // anything) and the share of the body's parts, by size, that do.
+    if (s.landed && !seen.has('strike')) {landedAt=Date.now();console.log('strike',JSON.stringify(await page.evaluate(sees)));await mark('strike',true);}
+    if (landedAt && Date.now()-landedAt>2500 && !seen.has('lying')) {console.log('lying',JSON.stringify(await page.evaluate(sees)));await mark('lying',true);if (until==='down') break;}
+    await mark('ruin',s.round==='ruin');
     if (still && s.state==='playing' && Date.now()-lastStill>still*1000) {lastStill=Date.now();await shoot(`t${Math.round(s.clock)}-hp${Math.round(s.hp)}-s${Math.round(s.s)}-${s.act ?? 'walk'}`);}
     if (s.state==='finished') break;
     if (until==='play' && s.clock>Number(arg('seconds',60))) break;
     await page.waitForTimeout(120);
   }
-  if (!['reveal','play'].includes(until)) {
+  if (!['reveal','play','down'].includes(until)) {
     await page.waitForTimeout(1700);await shoot('end');
     const r=await page.evaluate(()=>({...window.monster.fight.result,result:window.monster.fight.round.result,hp:window.monster.fight.round.hp,posts:window.posts}));
     console.log('result',r);
@@ -167,12 +197,15 @@ try {
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
   console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
+  console.log('card',JSON.stringify(await page.evaluate(()=>{const F=window.pageFrames ?? [],i=F.findIndex(f=>f[2]==='finished');if (i<0) return null;const t0=F[i][0],w=F.filter(f=>f[0]>t0-1500 && f[0]<t0+2500),g=w.map(f=>f[1]).sort((a,b)=>a-b);
+    return {finishedAt:t0,frames:w.length,p50:g[g.length>>1],p95:g[Math.floor(g.length*.95)],worst:g[g.length-1],over25:w.filter(f=>f[1]>25).map(f=>[+(f[0]-t0).toFixed(0),f[1],f[2]]),long:(window.loafs ?? []).filter(l=>l.t>t0-1500 && l.t<t0+2500).map(l=>({...l,t:+(l.t-t0).toFixed(0)}))};}).catch(e=>String(e))));
   console.log('smoke, most',await page.evaluate(()=>window.smoke).catch(()=>null));
   console.log('linked in play',await page.evaluate(()=>window.linked).catch(()=>null));
   console.log('stops',await page.evaluate(()=>window.stops).catch(()=>null));
   console.log('slow',await page.evaluate(()=>window.monster?.fight?.destruct.slow).catch(()=>null));
   // --js file: a file's body run in the page at the end, its answer printed (what lies where, and why).
   if (arg('js','')) {const {readFile}=await import('node:fs/promises');console.log('js',JSON.stringify(await page.evaluate('(async()=>{'+await readFile(arg('js'),'utf8')+'})()').catch(e=>String(e))));}
+  if (arg('js','') && flag('jsshot')) {await page.waitForTimeout(400);await shoot('js');} // what the script changed, as it shows
   if (flag('trace')) {const rows=await page.evaluate(()=>window.trace).catch(()=>null);if (rows) {const {writeFile}=await import('node:fs/promises');await writeFile(`${out}/trace.json`,JSON.stringify(rows));}}
   for (const n of new Set(notes)) console.log(n);
   if (errors.length) process.exitCode=1;
