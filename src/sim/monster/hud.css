@@ -9,7 +9,9 @@
 .city-pips i.out{background:rgb(255 255 255 / .2)}
 .city-bar{position:relative;height:1.05em;margin-top:.5em}
 .city-bar div{position:absolute;inset:0;background:rgb(255 255 255 / .18);overflow:hidden;transform:skewX(-24deg)}
-.city-bar i{position:absolute;inset:0;transform-origin:left}
+/* Each strip a layer of its own: a blow only scales it, and nothing is painted again (a strip repainted at a new scale has cost a
+   first-use stall of the card's raster of 130 ms). */
+.city-bar i{position:absolute;inset:0;transform-origin:left;will-change:transform}
 .city-bar .now{background:linear-gradient(90deg,#ff3d1f,#ff8a3c)}
 .city-bar .lost{background:#fff3df;transition:transform .55s cubic-bezier(.5,0,.3,1) .32s}
 [data-part="2"] .now{background:linear-gradient(90deg,#ff2412,#ff6a22)}

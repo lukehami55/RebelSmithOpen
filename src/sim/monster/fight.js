@@ -396,7 +396,9 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
   const filmOf=(at,l)=>{
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
-    return scout(at.x+s*24,at.z+c*24,l.yaw,body(at,l.yaw),[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart,low:45});
+    // The replay looks where the chest goes (see replay()): that line must be open too, or a near house fills the middle of the picture.
+    const aim=[0,.35,.7,1].map(k=>[at.x+s*30*k,at.y+30-21*k,at.z+c*30*k,.8]);
+    return scout(at.x+s*24,at.z+c*24,l.yaw,[...body(at,l.yaw),...aim],[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart,low:45});
   };
   const found=film=>film.best ??= whole(film.search);
   /** The search goes on while the scene does, and the picture cuts to what it finds. Either a bare search, or {film,now}: one that was

@@ -115,7 +115,7 @@ async function open(chosen,route) {
     way=createWay(route.path.map(([a,b])=>toWorld(a,b,stage.origin)));
     const [x,z]=toWorld(lat,lon,stage.origin);
     pin={x,z};survey=start=rehearsal=null;frames=0;threw=false;
-    become('loading');
+    uneased();become('loading');
   } catch (error) {
     building=null;
     if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
@@ -135,7 +135,7 @@ function begin() {
 function retry() {
   if (state!=='paused' && state!=='finished') return;
   arriving.cut();hud.hide();hud.cover();sound.quiet();
-  frames=0;become('restarting');
+  frames=0;uneased();become('restarting');
 }
 function finish(won) {
   fight.over();
@@ -246,7 +246,7 @@ function mix() {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
-  last=now;
+  last0=last;last=now;
   if (!stage || document.hidden || !['loading','reveal','playing','ending','seeking','replay','restarting'].includes(state)) return;
   stage.tick(now);
   if (state==='loading') {loading(now,dt);return;}
@@ -262,6 +262,7 @@ function frame(now) {
     moved=shot.dt;hud.scrub(shot.progress);
     if (shot.done) {endReplay();return;}
   } else moved=fight.update(Math.min(dt,.05));
+  if (state==='playing') ease(now-last0,dt);
   if (state==='playing') {
     since+=dt;
     if (!threw && since>1 && !opened.id && now>hintAt) {hintAt=now+6000;hud.say(link.hosted?'Throw at the monster':'Hold and release to throw',5);}
@@ -272,5 +273,19 @@ function frame(now) {
   stage.update(HOME,dt,false,STILL);
   stage.draw(moved);
 }
+/** Late in a round the town lies in pieces and the card may fall behind: when a quarter of the frames in three seconds miss,
+ *  the ambient occlusion fades out over a second and stays out for the round (Try Again or a new place brings it back). */
+let last0=0,late=0,counted=0,window0=0,easing=0,eased=false;
+function ease(gap,dt) {
+  const ao=stage?.view.ao;
+  if (!ao) return;
+  if (easing) {easing=Math.max(0,easing-dt);ao.configuration.intensity=2.1*easing;if (!easing) ao.enabled=false;return;}
+  if (eased) return;
+  counted++;if (gap>20) late++;
+  if ((window0+=dt)<3) return;
+  if (late>counted*.25) {eased=true;easing=1;}
+  window0=late=counted=0;
+}
+function uneased() {const ao=stage?.view.ao;eased=false;easing=window0=late=counted=0;if (ao) {ao.enabled=true;ao.configuration.intensity=2.1;}}
 requestAnimationFrame(frame);
 if (params.has('qa')) window.monster={setup,link,sound,retry,replay,get stage(){return stage;},get fight(){return fight;},get view(){return arena?.view;},get state(){return state;},get way(){return way;},get pin(){return pin;},get route(){return found;},get opened(){return opened;}};

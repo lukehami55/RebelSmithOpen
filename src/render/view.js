@@ -67,6 +67,8 @@ export function createView(canvas,settings,tier) {
   resize();
   return {
     renderer,scene,camera,
+    /** The ambient occlusion pass (high tier), or null: a game may ease it off when the card cannot keep up. */
+    get ao() {return ao;},
     light(sky) {
       skyState=sky;
       scene.environmentIntensity=.8;
