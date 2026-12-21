@@ -150,9 +150,9 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
       if (ground?.surface==='water') drops(x,gy,z,6);
     },
     /** A standing fire over an area, each frame. k 0..1 its strength, tall: how it draws. The sheets stay where the fire is. */
-    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null,foot=null},dt) {
+    blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null,foot=null,sheets=true},dt) {
       const e=emitter(key),d=far(x,y,z),t=thin(d),area=clamp(Math.sqrt(length*width),.5,5);
-      flames.burn(key,{x,y,z,fx:ax,fz:az,length,width,height,k,tall,vx,vz,foot});
+      if (sheets) flames.burn(key,{x,y,z,fx:ax,fz:az,length,width,height,k,tall,vx,vz,foot}); // else the caller draws them, and the glow of the flame with them
       e.smoke+=dt*(3+3.2*k)*t*Math.sqrt(area)*smoke;e.ember+=dt*(2.5+5*k)*t*Math.sqrt(area)*(d<110?1:0);
       const at=()=>{const a=(R()-.5)*length,b=(R()-.5)*width;return [x+ax*a+az*b,y+R()*height,z+az*a-ax*b];};
       const rise=(.45+area*.75)*(.35+.75*k)*tall;
@@ -166,7 +166,7 @@ export function createEffects(scene,world,{detail=1,lights=false}={}) {
         const [px,py,pz]=at();
         spark({x:px,y:py+rise*r(.2,.7),z:pz,vx:r(-.9,.9)+vx*.2,vy:r(1.4,4),vz:r(-.9,.9)+vz*.2,size:r(.018,.036),sizeEnd:.008,r:3.2,g:1.25,b:.22,r2:1.6,g2:.2,b2:.03,life:r(.8,2.6),lift:.25,drag:.5,wind:.9,stretch:.12,weak:true});
       }
-      glow.fire(key,x,y+.5+rise*.2,z,(2.2+1.9*area)*(.5+.6*k),k,wall);
+      glow.fire(key,x,y+.5+rise*.2,z,(2.2+1.9*area)*(.5+.6*k),k,wall,sheets);
     },
     /** Black smoke standing over a place; thin and tall, kept for a long time. */
     column(key,{x,y,z,size=2,k=1,shade=.04},dt) {

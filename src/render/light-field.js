@@ -257,7 +257,9 @@ export const LAMP_LIGHT=/* glsl */`
     // Lamps are cut off upward: what stands higher than the lens gets none of it.
     // Nor what lies well below the ground the lamps stand on: the road under a bridge, the floor under a deck lamp.
     float high = b.w;
-    float under = smoothstep( -.5, .7, above ) * ( 1.0 - smoothstep( 17.0, 25.0, above ) ) * ( 1.0 - smoothstep( high + 1.8, high + 4.5, above ) );
+    // A lamp is cut off at its lens. A fire is not (high over 60, env.glows): its light goes on up the wall over it and fades.
+    float flame = smoothstep( 60., 90., high );
+    float under = smoothstep( -.5 - 7.5 * flame, .7 + 2.5 * flame, above ) * ( 1.0 - smoothstep( 17.0, 25.0, above ) ) * ( 1.0 - smoothstep( high + 1.8, high + 4.5, above ) );
     if ( rectAreaLights[3].color.y > .5 && above > .5 ) {
       vec2 roof = ceilingAt(ltc_1, rectAreaLights[2].color, p.xz);
       under *= 1. - roof.x * smoothstep(.15,.7,roof.y-p.y) * smoothstep(.3,1.,p.y+above-roof.y);

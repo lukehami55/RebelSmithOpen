@@ -47,3 +47,16 @@ test('the middle blend follows the eye across cached map steps and still admits 
     sun.dispose();
   }
 });
+
+test('maps rest under a light too faint to cast, only where asked, and are drawn again as it rises',()=>{
+  const up=new T.Vector3(0,1,0),forward=new T.Vector3(0,0,-1),drawn=(sun,x)=>{for (const c of sun.cascades) c.light.shadow.needsUpdate=false;sun.update(new T.Vector3(x,0,0),forward,true);return sun.cascades.map(c=>Number(c.light.shadow.needsUpdate)).join('');};
+  for (const rests of [false,true]) {
+    const sun=createSun(new T.Scene(),up,'balanced',undefined,undefined,{rests});
+    for (const c of sun.cascades) c.light.shadow.map={dispose() {}};
+    sun.set(up,new T.Color(),.001);
+    assert.equal(drawn(sun,90),rests?'000':'111');
+    sun.set(up,new T.Color(),1);
+    assert.equal(drawn(sun,91),'111');
+    sun.dispose();
+  }
+});

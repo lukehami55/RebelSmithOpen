@@ -11,9 +11,10 @@ const GRASS=1.7;
 /**
  * hooks: {nodes(x,z,r) -> burnable pieces, buildingOf(c), breakNodes(list,how), burnTree(c,fire), treeDone(c,fire),
  * shrubs(x,z,r), takeShrub(s), tintNode(node,k), char(b,x,y,z,r,k), hurtBuilding(b,amount,hit), vehicles(x,z,r), jets}
+ * homes:false leaves buildings to the caller, who stands fires on them with hold(); they still heat what grows round them.
  */
-export function createFire({world,effects,events,hooks,random,detail=1,max=16}) {
-  const fires=[],heats=new Map(),done=new Set(),R=random,r=(a,b)=>a+R()*(b-a),LIMIT=Math.round(max*Math.min(1.3,detail)),PATCHES=Math.round(14*detail);
+export function createFire({world,effects,events,hooks,random,detail=1,max=16,homes=true}) {
+  const wets=[],fires=[],heats=new Map(),done=new Set(),R=random,r=(a,b)=>a+R()*(b-a),LIMIT=Math.round(max*Math.min(1.3,detail)),PATCHES=Math.round(14*detail);
   let turn=0,clock=0;
   const wind=()=>effects.particles.wind;
   const wetAt=(x,y,z)=>{const w=world.waterAt?.(x,z);return Boolean(w && y<w.y+.12);};
@@ -37,6 +38,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       const kind=c.kind ?? 'building';
       if (kind==='tree') {if (!done.has(keyOf(c))) out.push({id:keyOf(c),type:'tree',c,x:c.x,y:high===null?c.y0+1.4:clamp(high,c.y0+1,c.y1),z:c.z,r:crownOf(c,high),size:Math.min(3.2,1.1+c.r*4),burn:.5+.12*sky.leaf+.14*sky.dry,fuel:(30+c.r*40)*(.7+.3*sky.leaf)});continue;}
       if (kind==='building') {
+        if (!homes) continue;
         const b=hooks.buildingOf(c);
         if (!b || b.gone || done.has(b.id) || !/wood/.test(b.material) && !(b.material==='brick' && b.area<500)) continue;
         // The wall nearest the heat is what would light.
@@ -75,11 +77,57 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     return out;
   }
 
+  // --- water ------------------------------------------------------------------------
+  const DRIES=45;
+  /** How wet a place still is from water thrown on it, 0..1. */
+  function damp(x,y,z) {
+    let most=0;
+    for (const w of wets) {const d=Math.hypot(w.x-x,w.y-y,w.z-z)/w.r;if (d<1) most=Math.max(most,w.k*Math.min(1,1.4*(1-d*d))*(1-(clock-w.t)/DRIES));}
+    return most;
+  }
+  /** Water comes down: fires in reach are knocked back or out by the share that reaches them, and for a while nothing there lights
+   *  easily. Returns how many went out and how many it reached. */
+  function douse(x,y,z,radius,amount=1) {
+    const got={out:0,hit:0};
+    for (let i=wets.length-1;i>=0;i--) if (clock-wets[i].t>DRIES) wets.splice(i,1);
+    wets.push({x,y,z,r:radius,k:Math.min(1,amount),t:clock});
+    if (wets.length>60) wets.shift();
+    for (const f of fires) {
+      if (f.held || f.ended) continue;
+      const d=Math.max(0,Math.hypot(f.x-x,(f.y+f.size*.4-y)*.7,f.z-z)-f.size*.4);
+      if (d>=radius) continue;
+      const was=f.out ?? 0;
+      f.out=was+amount*Math.min(1,1.4*(1-(d/radius)**2))/Math.max(.8,f.size*.35);
+      got.hit++;
+      if (was<1 && f.out>=1) got.out++;
+    }
+    for (const [id,h] of heats) if (h.at && Math.hypot(h.at.x-x,h.at.y-y,h.at.z-z)<radius) heats.delete(id);
+    return got;
+  }
+  /** A fire the caller keeps: where it stands, how it is shaped and how strong it is are theirs to set (want 0..1), until it is released. */
+  function hold(o) {
+    const f={id:Symbol('held'),type:'held',held:true,key:Symbol('fire'),fx:1,fz:0,length:2,width:1,height:.3,tall:1,size:2,t:0,k:0,want:0,age:0,beat:R()*.8,sound:R(),r:1,smoke:1,...o};
+    fires.push(f);
+    return f;
+  }
+  function release(f) {const i=fires.indexOf(f);if (i>=0) fires.splice(i,1);}
+  function burnHeld(f,dt) {
+    f.t+=dt;
+    f.k=f.want;
+    if (f.k<=.015) return;
+    effects.blaze(f.key,{x:f.x,y:f.y,z:f.z,fx:f.fx,fz:f.fz,length:f.length,width:f.width,height:f.height,k:f.k,tall:f.tall,smoke:f.smoke,foot:f.foot,wall:f.face ?? null,sheets:f.sheets},dt);
+    f.sound-=dt;
+    if (f.sound<0) {f.sound=1.1+R()*.6;events.emit('crackle',{x:f.x,y:f.y,z:f.z,k:f.k});}
+    f.beat+=dt;
+    if (f.beat>.8) {f.beat=0;if (f.k>.35) spread(f);}
+  }
+
   function light(q,{k=1,by=null}={}) {
     if (fires.some(f=>f.id===q.id)) return null;
+    if (wets.length && damp(q.x,q.y,q.z)>.25) return null;
     if (q.type==='vehicle') {q.v.ignite?.();return q;}
     if (wetAt(q.x,q.y+.2,q.z)) return null;
-    const things=fires.length-count('grass');
+    const things=fires.length-count('grass')-count('held');
     if (q.type==='grass'?count('grass')>=PATCHES:things>=LIMIT) return null;
     const f={length:q.size,width:q.size*.8,height:.25,fx:1,fz:0,...q,key:Symbol('fire'),t:0,k:0,peak:k,age:(by?.age ?? -1)+1,beat:R(),sound:R(),extra:0};
     done.add(q.id);heats.delete(q.id);
@@ -101,7 +149,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
   /** Set light to what is at a point. force: light the nearest burnable thing at once. */
   function ignite(x,y,z,{heat=1.5,reach=2.4,force=false}={}) {
     const list=candidates(x,z,reach).map(q=>({q,d:Math.max(0,Math.hypot(q.x-x,q.z-z)-q.r)+Math.max(0,Math.abs(y-q.y)-2)*.5+(q.type==='grass'?2:0)})).filter(o=>o.d<reach).sort((a,b)=>a.d-b.d);
-    if (!force) {for (const {q,d} of list.slice(0,14)) {const gain=heat*(1-d/reach)*kindling(1)/1.2,h=(heats.get(q.id)?.h ?? 0)+gain;heats.set(q.id,{h,t:clock});if (h>kindling(q.burn)) light(q);}return null;}
+    if (!force) {for (const {q,d} of list.slice(0,14)) {const gain=heat*(1-d/reach)*kindling(1)/1.2,h=(heats.get(q.id)?.h ?? 0)+gain;heats.set(q.id,{h,t:clock,at:q});if (h>kindling(q.burn)) light(q);}return null;}
     for (const {q} of list) {const f=light(q);if (f) return f;}
     return null;
   }
@@ -125,8 +173,9 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
       // A crown to a crown takes a while: green leaves must dry before they light.
       const own=f.b && q.b===f.b?1.6:1,gain=heatOn(src,q,w)*own*(q.type==='grass'?.8:q.type==='tree'?.4:1)*Math.pow(.93,f.age);
       if (gain<=.01) continue;
+      if (wets.length && damp(q.x,q.y,q.z)>.25) continue;
       const old=heats.get(q.id),h=soak(old?.h ?? 0,gain,old?Math.min(3,clock-old.t):.8);
-      heats.set(q.id,{h,t:clock});
+      heats.set(q.id,{h,t:clock,at:q});
       if (h>kindling(q.burn,outside(q)?wet:0)*(.8+.4*R())) light(q,{by:f});
     }
     for (const n of hooks.nodes(f.x,f.z,.6+f.size*.4)) if (MATTER[n.rule.matter].burn<=0) hooks.sooted(n);
@@ -150,6 +199,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     if ((beat+=dt)>1) {beat=0;radiate(hooks.alight());}
     for (const f of fires.slice()) {
       if (f.dropped) continue; // its house fell this very frame
+      if (f.held) {burnHeld(f,dt);continue;}
       f.t+=dt;
       // A broken main, or a fall into water, puts it out.
       let out=f.out ?? 0;
@@ -223,11 +273,11 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16}) 
     } else if (f.type==='panel' && u>.15 && !f.sooted) {f.sooted=true;hooks.charPanel(f.c);}
   }
   return {
-    fires,ignite,light,bed,update,candidates,
+    fires,ignite,light,bed,update,candidates,radiate,douse,damp,hold,release,
     get burning() {return fires.reduce((s,f)=>s+(f.ended?0:1),0);},
     /** A building falls: its fires go down with it. rest(x,z): the top of what it leaves. */
     fallWith(b,rest,test=null) {for (const f of fires) if (f.b===b && (!test || test(f))) drop(f,rest,q=>Math.max(q.t+18+R()*22,Math.min(q.fuel,q.t+60)));},
     dropFor(test) {for (let i=fires.length-1;i>=0;i--) if (test(fires[i])) {fires[i].dropped=true;fires.splice(i,1);}},
-    reset() {fires.length=0;heats.clear();done.clear();},
+    reset() {fires.length=wets.length=0;heats.clear();done.clear();},
   };
 }

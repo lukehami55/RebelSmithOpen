@@ -54,8 +54,8 @@ export function measureStride(poser,speed) {
   }
   return count>4 && travel/count>.3?travel/count:strideOf(speed);
 }
-function bake(bones,stride,gear,height) {
-  const poser=new Poser(bones),w=bones.length*3,data=new Float32Array(w*total*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
+function bake(bones,stride,gear,height,extra) {
+  const poser=new Poser(bones),w=bones.length*3,rows=total+extra.reduce((n,c)=>n+c.frames,0),data=new Float32Array(w*rows*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
   const head=poser.index.get('head'),chest=poser.index.get('chest');
   const seat={hip:[0,.55,0],feet:0,yaw:0};
   stride.walk=measureStride(poser,1.35);stride.run=measureStride(poser,5);
@@ -109,18 +109,24 @@ function bake(bones,stride,gear,height) {
     else if (clip==='run') poser.locomotion({speed:5,phase:u,sway:0});
     else if (clip==='cower') poser.cower(u*seconds);
     else poser.fall(f/(n-1),clip==='pitchForward'?-1:1);
+    keep(ROWS[clip]+f);
+  }
+  let at=total;
+  for (const c of extra) for (let f=0;f<c.frames;f++) {c.pose(poser,f/c.frames);keep(at++);}
+  /** The pose as it stands, as one row. */
+  function keep(row) {
     for (let b=0;b<bones.length;b++) {
       m.makeRotationFromQuaternion(poser.wq[b]).setPosition(poser.wp[b]).multiply(t.makeTranslation(-poser.at[b].x,-poser.at[b].y,-poser.at[b].z));
-      const e=m.elements,o=((ROWS[clip]+f)*w+b*3)*4;
+      const e=m.elements,o=(row*w+b*3)*4;
       data.set([e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14]],o);
       // The same rows drive accessories and the skinned mesh through fades.
       if (b===head || b===chest) {
         const base=b===head?t.makeTranslation(0,height-.061,poser.at[b].z):t.makeTranslation(0,poser.at[b].y-.015,poser.at[b].z-.176);
-        gear[b===head?'hat':'pack'][ROWS[clip]+f]=m.clone().multiply(base);
+        gear[b===head?'hat':'pack'][row]=m.clone().multiply(base);
       }
     }
   }
-  const tex=new THREE.DataTexture(data,w,total,THREE.RGBAFormat,THREE.FloatType);
+  const tex=new THREE.DataTexture(data,w,rows,THREE.RGBAFormat,THREE.FloatType);
   tex.needsUpdate=true;
   return tex;
 }
@@ -142,7 +148,8 @@ mat4 skinNow(){
   return A;}
 `;
 
-export function createCrowd(scene,assets) {
+/** extra: clips of a mode's own, [{frames,pose(poser,u)}], in the rows after the game's; crowd.own(i,t) finds their rows. */
+export function createCrowd(scene,assets,{extra=[]}={}) {
   const group=new THREE.Group();
   group.name='People';
   scene.add(group);
@@ -187,7 +194,7 @@ export function createCrowd(scene,assets) {
       strides[name]={};
       const gear={hat:[],pack:[]},geometry=person.meshes[0].geometry;
       if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const uBones={value:bake(bones,strides[name],gear,geometry.boundingBox.max.y)};
+      const uBones={value:bake(bones,strides[name],gear,geometry.boundingBox.max.y,extra)};
       owned.push(uBones.value);
       const base=person.meshes[0].material;
       const lods=person.meshes.map((mesh,k)=>{
@@ -266,6 +273,13 @@ export function createCrowd(scene,assets) {
   }
   return {
     group,strideOf,strides,
+    own(i,t,out=[0,0,0]) {
+      let row=total;
+      for (let k=0;k<i;k++) row+=extra[k].frames;
+      const n=extra[i].frames,f=(t-Math.floor(t))*n,a=Math.floor(f);
+      out[0]=row+a;out[1]=row+(a+1)%n;out[2]=f-a;
+      return out;
+    },
     get ready() {return ready;},
     /** people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],shirt,hair,vanish?}] (vanish is death dissolve only, independent of clip blending) */
     draw(people,camera) {

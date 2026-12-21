@@ -11,10 +11,13 @@ const LEVELS={
   balanced:[[38,2048],[150,2048],[520,2048]],
   high:[[42,4096],[170,4096],[640,4096]],
 };
+// A sun just down, a moon not yet up: below this strength no shadow can be told from none.
+const FAINT=.005;
 // Frames between two redraws of a map for changes it alone shows (the widest map draws a kilometre of town).
 const EVERY=[1,1,3],HELD=64;
 
-export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4) {
+/** rests: the maps are left as they are while the light is too faint to show them. */
+export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4,{rests=false}={}) {
   const levels=LEVELS[quality] ?? LEVELS.balanced;
   direction=direction.clone();
   const right=new THREE.Vector3(),top=new THREE.Vector3();
@@ -41,7 +44,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
   });
   setCascades(cascades,right,top,direction);
   const p=new THREE.Vector3(),light={right,top,direction};
-  let frame=0;
+  let frame=0,resting=false;
   const redraw=(c,x,y,w)=>{
     Object.assign(c,{x,y,w,drawn:frame,owed:false});
     c.stale.length=0;
@@ -62,8 +65,9 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
       for (const [i,c] of cascades.entries()) {
         c.light.color.copy(colour);
         if (i===0) c.light.intensity=strength;
-        if (moved) c.x=c.y=c.w=NaN;
+        if (moved || resting && strength>=FAINT) c.x=c.y=c.w=NaN;
       }
+      resting=rests && strength<FAINT;
       if (moved) turned();
     },
     /**
@@ -72,6 +76,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
      */
     update(focus,forward,...changes) {
       frame++;
+      if (resting && cascades.every(c=>c.light.shadow.map)) return;
       const dirty=changes.reduce(joinChanges,false),all=dirty===true,list=dirty || null;
       let middleMoved=false;
       cascades.forEach((c,i)=>{

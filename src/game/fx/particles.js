@@ -207,7 +207,7 @@ export function createParticles(scene,{detail=1}={}) {
   const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8};
   const smoke=layer(scene,Math.round(1250*detail),false,{map,uLight,uSunTint,uSunView,uDark}),fire=layer(scene,Math.round(800*detail),true,{map});
   let clock=0;
-  return {map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
+  const all={map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},
     ball(o) {o.kind=BALL;smoke.emit(o);},
     drop(o) {o.kind=DROP;smoke.emit(o);},
@@ -218,11 +218,14 @@ export function createParticles(scene,{detail=1}={}) {
       uSunTint.value.copy(env.uSunColor.value).multiplyScalar(.62*day+.02);
       uSunView.value.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse);
       uDark.value=night;
-      const wx=wind.x=1.5+Math.sin(clock*.13)*.5,wz=wind.z=.8+Math.sin(clock*.09+1)*.5;
+      const b=all.blow,wx=wind.x=(b?b.x:1.5)+Math.sin(clock*.13)*.5,wz=wind.z=(b?b.z:.8)+Math.sin(clock*.09+1)*.5;
       smoke.update(dt,camera,wx,wz);fire.update(dt,camera,wx,wz);
     },
     get live() {return smoke.live+fire.live;},
     get load() {return smoke.live/smoke.capacity;},
     clear() {smoke.clear();fire.clear();},
+    /** {x,z} m/s: the wind a mode keeps itself; null: the usual light air. */
+    blow:null,
     dispose() {smoke.dispose();fire.dispose();map.value.dispose();}};
+  return all;
 }

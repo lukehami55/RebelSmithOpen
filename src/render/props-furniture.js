@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {C,at,box,cyl,disc,inset,rod,section,tube,turned,slab,clipped,tint} from './props-shapes.js';
 import {panel} from './props-signs.js';
 
-function hydrant() {
+export function hydrant() {
   const paint='#b53a2c',cap='#a33023';
   // Iron shoe, enamel barrel, dark flange joint and bonnet. The pentagonal
   // operating nuts have flat faces, unlike the round castings behind them.
