@@ -8,8 +8,9 @@ import {createServer} from 'vite';
 import {chromium} from 'playwright';
 import {arg} from '../look/lib.mjs';
 import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
-const [out,what='views']=process.argv.slice(2),hour=arg('hour','15'),W=+arg('width','640'),H=+arg('height','480'),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
+const [out,what='views']=process.argv.slice(2),hour=arg('hour','15'),W=+arg('width','640'),H=+arg('height','480'),ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url));
 await mkdir(out,{recursive:true});
 const server=await createServer({logLevel:'error',server:{port:0,host:'127.0.0.1'},cacheDir:ENV+'/vite-cache',optimizeDeps:{entries:['tools/creature/viewer.html']}});
 await server.listen();

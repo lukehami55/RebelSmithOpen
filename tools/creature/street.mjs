@@ -4,8 +4,9 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {createServer} from 'vite';
 import {arg,cache,launch} from '../look/lib.mjs';
 import {cacheAlso} from '../look/cache-also.mjs';
+import {fileURLToPath} from 'node:url';
 
-const out=process.argv[2],ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv',sites=JSON.parse(await readFile('tools/look/street-sites.json','utf8'));
+const out=process.argv[2],ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url)),sites=JSON.parse(await readFile('tools/look/street-sites.json','utf8'));
 await mkdir(out,{recursive:true});
 const server=await createServer({logLevel:'error',server:{port:0,host:'127.0.0.1'},cacheDir:ENV+'/vite-cache-street',optimizeDeps:{entries:['tools/creature/street.html']}});
 await server.listen();

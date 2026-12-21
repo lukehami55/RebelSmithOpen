@@ -3,9 +3,9 @@
 // The encoders are not the repository's: they stand in CREATURE_ENV/ktx (npm i meshoptimizer ktx2-encoder@0.5.1, in ktx/old; later versions refuse 4096 x 4096).
 import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
-const [dir,cq='190',nq='225',sq='150',cs='3072']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv';
+const [dir,cq='190',nq='225',sq='150',cs='3072']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url));
 const use=name=>import(pathToFileURL(`${ENV}/ktx/old/node_modules/${name}`).href);
 const {MeshoptEncoder,MeshoptSimplifier}=await use('meshoptimizer/index.js'),{encodeToKTX2}=await use('ktx2-encoder/dist/node/index.js');
 await MeshoptEncoder.ready;await MeshoptSimplifier.ready;

@@ -4,8 +4,9 @@ import {execFileSync} from 'node:child_process';
 import {createServer} from 'vite';
 import {arg,cache,launch} from '../look/lib.mjs';
 import {cacheAlso} from '../look/cache-also.mjs';
+import {fileURLToPath} from 'node:url';
 
-const [out,what]=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? 'C:/Users/lmh20/creature-venv',hour=arg('hour',what==='street'?'19.5':'11'),RATE=30;
+const [out,what]=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url)),hour=arg('hour',what==='street'?'19.5':'11'),RATE=30;
 const tmp=`${out}/_${what}`;
 await mkdir(tmp,{recursive:true});
 const server=await createServer({logLevel:'error',server:{port:0,host:'127.0.0.1'},cacheDir:ENV+'/vite-cache-street',optimizeDeps:{entries:['tools/creature/street.html','tools/creature/viewer.html']}});
