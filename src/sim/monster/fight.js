@@ -224,6 +224,11 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   function underBody(e,yaw) {
     const s=Math.sin(yaw),c=Math.cos(yaw);
     for (let d=8;d<=64;d+=5) {const x=giant.at.x+s*d,z=giant.at.z+c*d;if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
+    return underHead(e,yaw);
+  }
+  /** Its neck and head as they will lie, which are off the straight way when it falls to one side of where it faced. */
+  function underHead(e,yaw) {
+    for (let d=27;d<=49;d+=5.5) {const [x,,z]=laid(giant.at,yaw,d,0);if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
     return false;
   }
   function gapTo(ring,x,z) {
@@ -235,7 +240,14 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     state='fall';ended=0;closing=null;fell=l.fell;
     fallMark={town:destruct.mark(),cars:cars.crushed,lane:l,at:{...giant.at},stand:stand.at};
     lane.hide();
-    if (!under.length) under=beneath(l);
+    // All that lies under it as it falls from here, what its head comes down on first: that is what the picture is of.
+    const [hx,,hz]=laid(giant.at,l.yaw,40,0);
+    headAt={x:hx,z:hz}; // until it lies, where its head will (see roll())
+    for (const e of beneath(l)) if (!under.includes(e)) under.push(e);
+    under.sort((a,b)=>ringGap(a.ring,hx,hz)-ringGap(b.ring,hx,hz));
+    // What its head comes down into begins to go as it goes over, not as the head reaches it: a tower takes seconds to come down,
+    // and the head would lie at the foot of what still stands of it.
+    for (const e of under) e.early=underHead(e,l.yaw);
     giant.topple(l.yaw);
     sound.say('roar',{at:giant.at,gain:1.1,rate:.72});
     linger(.5,1.6);
@@ -255,7 +267,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
-    const s=Math.sin(yaw),c=Math.cos(yaw),y=ground(x,z)?.y ?? giant.at.y;
+    const s=Math.sin(yaw),c=Math.cos(yaw),y=ground(x,z)?.y ?? giant.at.y,h=creature.volumes().find(v=>v.part==='head');
+    headAt=h && {x:(h.ax+h.bx)/2,z:(h.az+h.bz)/2};
     for (const e of under) {if (!e.fall) wrecking.prepare(e,press(e,yaw));e.fall?.release();}
     for (let d=-length*.42;d<=length*.42;d+=7) {
       const px=x+s*d,pz=z+c*d,g=ground(px,pz)?.y ?? y;
@@ -280,9 +293,10 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   /** Dust driven out from under it along the ground, (ux,uz) the way. k 1…0: how hard. */
   function roll(x,y,z,ux,uz,width,k) {
-    // Toward the picture it stays low and goes soon, so that it does not stand between the eye and the body.
+    // Toward the picture it stays low and goes soon, so that it does not stand between the eye and the body; and so does all of it
+    // about the head, which is what the picture is of.
     const e=camera.position;
-    if ((e.x-x)*ux+(e.z-z)*uz>0) k*=.3;
+    if ((e.x-x)*ux+(e.z-z)*uz>0 || headAt && Math.hypot(headAt.x-x,headAt.z-z)<18) k*=.3;
     const R=Math.random,v=(9+R()*19)*(.35+.65*k),q=.86+.2*R(),w=view.waterAt(x,z);
     if (w && w.y>y+1) { // out of water it is spray: up, white, and down again
       effects.smoke({x:x+ux*width*.4,y:w.y+.5,z:z+uz*width*.4,vx:ux*v*.7+(R()-.5)*6,vy:(7+R()*23)*(.3+.7*k),vz:uz*v*.7+(R()-.5)*6,size:4+R()*4,sizeEnd:10+R()*9,r:.72,g:.77,b:.8,alpha:.26+.2*R(),life:1.8+R()*1.6,drag:.55,lift:-11,spin:R()-.5,wind:.3,fadeIn:.04});
@@ -295,7 +309,10 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     if (!cloud || (cloud.left-=dt)<0) {cloud=null;return;}
     for (cloud.clock+=dt;cloud.clock>.028;cloud.clock-=.028) {const d=(Math.random()-.5)*cloud.length*1.05,side=Math.random()<.5?-1:1;roll(cloud.x+cloud.s*d,cloud.y,cloud.z+cloud.c*d,cloud.c*side,-cloud.s*side,cloud.width,cloud.left/CLOUD);}
   }
-  const press=(e,yaw)=>({dx:Math.sin(yaw),dz:Math.cos(yaw),x:giant.at.x,z:giant.at.z,y:e.base+e.height,r:10,h:40,speed:34,lean:.3,by:'fall'});
+  // What its head comes down into goes as it is struck, however much else is falling, and all of it at once: struck at the roof a
+  // tower comes down from there, its lowest floors last, seconds after (fall.js), and the head would lie at the foot of what stands.
+  // Its dust stays low and goes soon, for the head lies in it.
+  const press=(e,yaw)=>{const head=underHead(e,yaw);return {dx:Math.sin(yaw),dz:Math.cos(yaw),x:giant.at.x,z:giant.at.z,y:e.base+(head?3:e.height),r:10,h:40,speed:34,lean:.3,by:'fall',urgent:head,dust:head?.1:undefined};};
 
   function startRuin() {
     state='ruin';ended=0;landmark=wrecking.landmark();
@@ -382,6 +399,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     for (const [a,w] of [[0,.7],[.4,.7],[.75,.9],[1,2.4]]) {const t=a*1.5,u=Math.sin(t),v=Math.cos(t);out.push([x+s*(6+46*u),y+4+46*v,z+c*(6+46*u),w],[x+s*(6+26*u),y+5+24*v,z+c*(6+26*u),w*.5]);}
     return out;
   };
+  /** How far round from the way it falls its head comes to lie: its body turns toward the fall only so far, and its neck keeps to
+   *  the way it faced. As the rig lies (creature.test.js): none for a turn under 0.4, 0.43 rad for a half turn; d metres out, d<=43. */
+  const CURL=[0,0,.03,.14,.23,.31,.37,.41,.43];
+  function curl(from,yaw) {const g=Math.atan2(Math.sin(yaw-from),Math.cos(yaw-from)),k=Math.abs(g)/Math.PI*8,i=Math.min(7,Math.floor(k));return -Math.sign(g)*(CURL[i]+(CURL[i+1]-CURL[i])*(k-i));}
+  /** The point d metres out along it as it will lie, h over where it stood: at is where it stands and the way it faces. */
+  const laid=({x,y,z,yaw:from},yaw,d,h)=>{const a=yaw+curl(from ?? yaw,yaw)*clamp((d-20)/23,0,1)**2;return [x+Math.sin(a)*d,y+h,z+Math.cos(a)*d];};
   /** Least distance between segments p0-p1 and q0-q1 (arrays of 3). */
   function gap(p0,p1,q0,q1) {
     const u=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]],v=[q1[0]-q0[0],q1[1]-q0[1],q1[2]-q0[2]],w=[p0[0]-q0[0],p0[1]-q0[1],p0[2]-q0[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -398,7 +421,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     return off/all;
   }
   /** Where its head will strike the ground, and the neck and shoulders behind it. */
-  const head=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[x+s*52,y+4,z+c*52,2],[x+s*42,y+7,z+c*42,1],[x+s*34,y+11,z+c*34,.7]];};
+  const head=(at,yaw)=>[[...laid(at,yaw,43,4),2],[...laid(at,yaw,36,7),1],[...laid(at,yaw,29,11),.7]];
   /** The rest of it as it will lie: back, hips and legs, which must show as well as the head does. */
   const lying=({x,y,z},yaw)=>{const s=Math.sin(yaw),c=Math.cos(yaw);return [[26,9,.9],[18,8,.8],[10,6,.6],[3,4,.4]].map(([d,h,w])=>[x+s*d,y+h,z+c*d,w]);};
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
@@ -550,6 +573,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   function crush() {
     const parts=creature.volumes();
     for (const e of under) if (e.fall?.ready && !e.fall.go) {
+      if (e.early) {e.fall.release();continue;}
       const top=e.base+e.height;
       for (const v of parts) for (const k of [0,.5,1]) {
         const y=v.ay+(v.by-v.ay)*k-v.r*.7;
@@ -563,7 +587,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
 
   // --- the fall again, from outside ------------------------------------------------------
-  let film=null;
+  let film=null,headAt=null;
   const A=new THREE.Vector3(),B=new THREE.Vector3(),P=new THREE.Vector3();
   function startReplay() {
     destruct.back(fallMark.town);cars.back(fallMark.cars);effects.clear();fuel.length=0;wrecking.restore();litter.keep(wrecking.gone);
@@ -597,11 +621,12 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
 
   function clean() {
     shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=rescue=settle=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
+    fuel.length=late.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=burns=false;fell=0;under=[];laying=cloud=search=rescue=settle=headAt=null;fallMark=null;film=null;shownDown=0;ended=0;opening=0;shot='';hardest=stray=0;
   }
   return {
     destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,
-    get round() {return round;},/** For the look tool: how the fall's second place was chosen. */get rescue() {return rescue && {found:rescue.found,done:rescue.done,best:rescue.best,now:rescue.now,cut:rescue.cut ?? false,settle:settle && {body:settle.body,face:settle.face,cut:settle.cut ?? false,best:settle.best?.score ?? null,took:settle.took ?? null}};},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
+    get round() {return round;},/** For the look tool: how the fall's second place was chosen. */get rescue() {return rescue && {found:rescue.found,done:rescue.done,best:rescue.best,now:rescue.now,cut:rescue.cut ?? false,settle:settle && {body:settle.body,face:settle.face,cut:settle.cut ?? false,best:settle.best?.score ?? null,took:settle.took ?? null},
+      under:fallMark && under.map(e=>{const [hx,,hz]=head(fallMark.at,fallMark.lane.yaw)[0];return {id:e.id,h:Math.round(e.height),head:Math.round(ringGap(e.ring,hx,hz)),ready:e.fall?.ready ?? null,go:e.fall?.go ?? null,gone:wrecking.gone(e),wait:e.fall?Math.round(performance.now()-e.fall.at):null};}),falling:destruct.wreck.moving,waiting:wrecking.waiting};},get lanes() {return lanes;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */

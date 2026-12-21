@@ -147,7 +147,9 @@ export function createFall(ctx) {
     rebuild(b);
     ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8,f=>inside(S,f.x,f.y,f.z,all));
     const ring=list.flatMap(q=>[[q.i0,q.j0],[q.i1+1,q.j1+1]]).map(([i,j])=>at(S,i,j)),rx=ring.map(p=>p[0]),rz=ring.map(p=>p[1]),hull=[[Math.min(...rx),Math.min(...rz)],[Math.max(...rx),Math.min(...rz)],[Math.max(...rx),Math.max(...rz)],[Math.min(...rx),Math.max(...rz)]];
-    ctx.cloud(cx,b.base,cz,hull,b.material,last+1.5,Math.min(b.roof,b.base+S.h*(Math.max(...list.map(q=>q.k1))+1)),clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6));
+    const top=Math.min(b.roof,b.base+S.h*(Math.max(...list.map(q=>q.k1))+1)),dust=push?.dust; // push.dust: see whole()
+    if (dust===undefined) ctx.cloud(cx,b.base,cz,hull,b.material,last+1.5,top,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6));
+    else ctx.cloud(cx,b.base,cz,hull,b.material,(last+1.5)*(.4+.6*dust),b.base+(top-b.base)*dust,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6)*(.35+.65*dust));
     events.emit('collapse',{x:cx,y:b.base,z:cz,size:reach*1.4,height:S.h*(Math.max(...list.map(q=>q.k1))+1),ring:hull,material:b.material,part:true});
     timers.push({t:0,f:t=>{if (t<.25) return false;ctx.after(around,cx,cz,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
     keepFew(tile.key,handle);
@@ -252,8 +254,11 @@ export function createFall(ctx) {
     for (let k=0;k<60;k++) {const px=b.box[0]+random()*(b.box[3]-b.box[0]),pz=b.box[2]+random()*(b.box[5]-b.box[2]);top=Math.max(top,heap.depth(px,pz),lay(px,pz));}
     mound(b,b.ring,(px,pz)=>lay(px,pz),Math.min(top,pile*1.1),last,b.id+':rubble');
     ledger.building(tile,b.id,{ring:b.ring});
-    // The bigger the fall, the more of it goes to dust: it boils out at the foot and rolls down the street.
-    ctx.cloud(b.x,b.base,b.z,b.ring,b.material,last+2.2+(tall?2.5:0),b.roof,clamp(Math.sqrt(span*b.height)/16,1,3));
+    // The bigger the fall, the more of it goes to dust: it boils out at the foot and rolls down the street. push.dust (0..1): only that
+    // share of the height, and shorter and thinner, where a game must still see what it fell on (none given: as it always was).
+    const dust=push?.dust;
+    if (dust===undefined) ctx.cloud(b.x,b.base,b.z,b.ring,b.material,last+2.2+(tall?2.5:0),b.roof,clamp(Math.sqrt(span*b.height)/16,1,3));
+    else ctx.cloud(b.x,b.base,b.z,b.ring,b.material,(last+2.2+(tall?2.5:0))*(.4+.6*dust),b.base+(b.roof-b.base)*dust,clamp(Math.sqrt(span*b.height)/16,1,3)*(.35+.65*dust));
     effects.masonry(x,y,z,0,.4,0,Math.min(5,span*.3),b.material,null,Math.round(16*detail));
     timers.push({t:0,f:t=>{if (t<(tall?.5:.22)) return false;ctx.after(around,b.x,b.z,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
     if (weapon!=='car') for (let k=0;k<Math.min(3,1+Math.round(span/12));k++) {
