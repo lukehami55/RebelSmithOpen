@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownPlanes,measureForm,formOf,settleForms} from './forms.js';
+import {ownPlanes,measureForm,formOf,settleForms,likeRoof} from './forms.js';
 
 // The two slopes of a gable roof over a w by d house: eave and pitch, ridge along u.
 const gable=(w,d,eave,deg,u0=0)=>{
@@ -35,4 +35,12 @@ test('a house the survey missed goes with the like ones near it, and a lone one 
   assert.deepEqual(settleForms([at(0,'two'),at(500,null)]),['two',null]);
   // A house of another size says nothing.
   assert.equal(settleForms([at(0,'two',260),at(20,null)])[1],null);
+});
+
+test('an unseen roof takes the hips, the pitch and the direction of like roofs, and the region where there are none',()=>{
+  const f={x:0,z:0,area:120,wid:9,len:13},note=(x,hip)=>({x,z:0,area:121,wid:9,len:13,hip,slope:.5,across:0});
+  assert.deepEqual(likeRoof(f,[],.4),{hip:.4,slope:null,across:null});
+  const hipped=likeRoof(f,[note(15,1),note(30,1),note(-15,1)],.1);
+  assert.ok(hipped.hip>.75 && Math.abs(hipped.slope-.5)<1e-9 && hipped.across===0);
+  assert.ok(likeRoof(f,[note(15,0),note(30,0),note(-15,0)],.8).hip<.25);
 });

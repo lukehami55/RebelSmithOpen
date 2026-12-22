@@ -88,7 +88,8 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
     adobe:pueblo,siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:pueblo?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
     tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
     flat:pueblo?.5:region.biome==='desert'?.1:0,
-    hip:{florida:.8,desert:.55,california:.45,texas:.65,south:.35,northeast:.14,northwest:.2,midwest:.22}[g],
+    // Shares of measured roofs hipped at both ends, over sample tiles of most regions; the desert and Texas are judged from the rest.
+    hip:{florida:.4,desert:.4,california:.3,texas:.5,south:.25,northeast:.13,northwest:.24,midwest:.15}[g],
     pitch:{florida:.4,desert:.36,california:.36,texas:.62,south:.55,northeast:era==='old'?.8:.62,northwest:.48,midwest:era==='old'?.75:era==='mid'?.42:.58}[g],
     over:{florida:.55,desert:.5,california:.6,texas:.42,south:.4,northeast:.3,northwest:.5,midwest:era==='mid'?.6:.4}[g]};
   // Elevations differ by size class: a block of similar footprints was one builder's work.

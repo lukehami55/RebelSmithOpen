@@ -108,6 +108,15 @@ test('planes of a doubted survey are ignored, save a home\'s own roof showing th
   assert.ok(Math.abs(seen.ridge-7.5)<.4 && Math.abs(seen.eave-5)<.4,`${seen.ridge} ${seen.eave}`);
 });
 
+test('a roof surveyed a metre beside its mapped walls is still a plain gable',()=>{
+  const f=frame(0,0,0),truth=[solid({rect:[0,1.1,14,11.1],eave:3,slope:.42,axis:'u',type:'gable'})];
+  const fit=fitRoofs([solid({rect:[0,0,14,10],eave:3,slope:.42,axis:'u',type:'gable',hip:[false,false]})],readRoof(scan(truth,f,20),f,140),s=>s),s=fit.solids[0];
+  assert.equal(fit.solids.length,1);
+  assert.deepEqual([s.axis,...s.hip],['u',false,false]);
+  assert.deepEqual(s.rect,[0,0,14,10]);
+  assert.ok(fit.after<.1,String(fit.after));
+});
+
 test('a bent plan becomes wings at their own angles',()=>{
   const ring=[[0,0],[14,0],[14+9*Math.cos(.7),9*Math.sin(.7)],[14+9*Math.cos(.7)-8*Math.sin(.7),9*Math.sin(.7)+8*Math.cos(.7)],[14-3.1,8],[0,8]];
   const d=decomposeSkew(ring);

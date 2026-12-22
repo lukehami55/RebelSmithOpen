@@ -131,8 +131,11 @@ export function designHouse(o) {
   const m=wings[0].rect,W=m[2]-m[0],D=m[3]-m[1],short=Math.min(W,D),ratio=Math.max(W,D)/short;
   const alongFront=front%2===1?'u':'v',across=alongFront==='u'?'v':'u',longAxis=W>=D?'u':'v';
   let axis=seen?.axis ?? (ratio>1.16?longAxis:old && area<150?across:alongFront);
-  let hipped=random()<district.hip && massing.form!=='cape';
-  let slope=district.pitch*(.94+Math.round(random()*3)*.05);
+  // A roof no survey saw is most likely that of the houses about it.
+  const {like}=o,odds=like?like.hip**2/(like.hip**2+(1-like.hip)**2):district.hip;
+  if (!seen && like && like.across!==null && Math.abs(like.across-.5)>.15) axis=like.across>.5?across:alongFront;
+  let hipped=random()<odds && massing.form!=='cape';
+  let slope=(like?.slope ?? district.pitch)*(.94+Math.round(random()*3)*.05);
   // Rooms in the roof need the height for them.
   const attic=massing.form==='cape',maxRise=attic?4.1:storeys<=1?3.1:3.5;
   if (attic) slope=Math.max(slope,.72);

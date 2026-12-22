@@ -74,3 +74,26 @@ export function settleForms(homes,reach=62) {
     return best;
   });
 }
+
+/** What a measured roof shows its neighbours: how hipped it is, how steep, and whether its ridge runs at the street. */
+export function roofNote(p) {
+  const d=p.design,m=d?.measured && d.solids[0];
+  if (!m || m.type!=='gable') return null;
+  return {x:p.f.x,z:p.f.z,area:p.f.area,wid:p.f.wid,len:p.f.len,hip:(Number(Boolean(m.hip?.[0]))+Number(Boolean(m.hip?.[1])))/2,slope:m.slope,across:(m.axis==='u')===(p.front%2===0)};
+}
+
+/**
+ * The roof a house most likely has when the survey never saw it: that of the houses built with it. Those of its size count most,
+ * then the nearest; with few of them the region's own share of hips holds. -> {hip (0..1), slope, across}, the last two null
+ * where too few are seen
+ */
+export function likeRoof(f,notes,prior) {
+  let sum=0,hip=0,slope=0,across=0;
+  for (const n of notes) {
+    const a=Math.log(n.area/f.area),w=Math.log(n.wid/f.wid),l=Math.log(n.len/f.len),d=Math.hypot(n.x-f.x,n.z-f.z);
+    const k=(.12+Math.exp(-(a*a+w*w+l*l)*25))*Math.exp(-d/90);
+    sum+=k;hip+=k*n.hip;slope+=k*n.slope;across+=k*n.across;
+  }
+  return {hip:(hip+HOLD*prior)/(sum+HOLD),slope:sum>.8?slope/sum:null,across:sum>.8?across/sum:null};
+}
+const HOLD=.5;

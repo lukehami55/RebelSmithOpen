@@ -42,8 +42,52 @@ function median(list) {
 }
 const centre=poly=>{let u=0,v=0;for (const p of poly) {u+=p[0];v+=p[1];}return [u/poly.length,v/poly.length];};
 
+/**
+ * Where the survey's ridges say a house stands against where its outline was drawn. Outlines traced from photographs lie a metre
+ * or so off, by the lean of the picture, and a ridge beside the middle of its walls fits no plain roof: hips and stray gables
+ * were chosen to make up for it. -> [du,dv], one or both 0 where no pair of slopes tells
+ */
+export function ridgeShift(solids,planes) {
+  const best=[null,null];
+  for (const s of solids) {
+    if (!s.walls || s.decor || s.rot) continue;
+    for (const k of [0,1]) {
+      const up=[],down=[];
+      for (const p of planes) {
+        const along=k?p.b:p.a,across=k?p.a:p.b;
+        if (p.pitch<9 || Math.abs(across)>.25*Math.abs(along)) continue;
+        const c=centre(p.poly);
+        if (within(s,c[0],c[1],.6)) (along>0?up:down).push({p,c});
+      }
+      for (const m of up) for (const n of down) {
+        const a=k?m.p.b:m.p.a,b=k?n.p.b:n.p.a;
+        if (Math.abs(a+b)>.2 || m.c[k]>n.c[k]) continue;
+        // The ridge, at the middle of the pair's length.
+        const o=(m.c[1-k]+n.c[1-k])/2,m0=(k?m.p.a:m.p.b)*o+m.p.c,n0=(k?n.p.a:n.p.b)*o+n.p.c,ridge=(n0-m0)/(a-b);
+        const off=ridge-(s.rect[k]+s.rect[k+2])/2,weight=Math.min(m.p.area,n.p.area);
+        if (Math.abs(off)<=1.9 && ridge>m.c[k] && ridge<n.c[k] && (!best[k] || weight>best[k].weight)) best[k]={off,weight};
+      }
+    }
+  }
+  return best.map(b=>b && Math.abs(b.off)>.15?b.off:0);
+}
+const moved=(planes,du,dv)=>planes.map(p=>({...p,c:p.c+p.a*du+p.b*dv,poly:p.poly.map(([u,v])=>[u-du,v-dv])}));
+
 /** -> {solids, before, after}. `finish(s)` resets overhangs once a piece has been chosen. */
-export function fitRoofs(solids,obs,finish) {
+export function fitRoofs(solids,seen,finish) {
+  let obs=seen;
+  const main=solids.find(s=>s.walls && !s.decor),[du,dv]=main && !main.rot?ridgeShift(solids,seen.planes):[0,0];
+  if (du || dv) {
+    // Taken only where the main roof is plainer for it.
+    const slopes=[...new Set([main.slope,...seen.planes.filter(p=>p.pitch>=8).sort((a,b)=>b.area-a.area).slice(0,2).map(p=>snapSlope(Math.hypot(p.a,p.b)))])];
+    const here=roofSamples(seen,(u,v)=>within(main,u,v,2)),score=(x,y)=>{
+      const mine=here.map(([u,v,h,w])=>[u-x,v-y,h,w]).filter(q=>within(main,q[0],q[1],-.05));
+      return bestPiece(main,mine,slopes,seen)?.cost ?? Infinity;
+    };
+    let least=score(0,0)-.03,pick=null;
+    for (const [x,y] of du && dv?[[du,0],[0,dv],[du,dv]]:[[du,dv]]) {const c=score(x,y);if (c<least) {least=c;pick=[x,y];}}
+    if (pick) obs={...seen,planes:moved(seen.planes,...pick)};
+  }
   const walled=solids.filter(s=>s.walls),samples=roofSamples(obs,(u,v)=>walled.some(s=>within(s,u,v,-.15)));
   if (samples.length<14) return null;
   let current=solids.slice(),best=cost(current,samples);
@@ -115,7 +159,7 @@ export function fitRoofs(solids,obs,finish) {
       const toward=s.parent>=0 && Number.isInteger(s.side)?(s.side+2)%4:null;
       // A single slope is the exception, and so is a gable falling toward its parent (a valley there): unless the survey shows them.
       const over=obs.planes.filter(p=>overlap(p.poly,s.rect)>.3);
-      const penalty=o=>(o.type==='shed'?(.06+(span>4.2?.05:0))*against(over,o.rise):0)+(o.type==='gable' && o.hip && o.hip[0]!==o.hip[1]?.008:0)+
+      const penalty=o=>(o.type==='shed'?(.06+(span>4.2?.05:0))*against(over,o.rise):0)+(o.type==='gable' && o.hip?HIP*unseenHips(s,o.axis,o.hip,obs.planes)+(o.hip[0]!==o.hip[1]?.008:0):0)+
         (toward!==null && o.type==='gable' && (o.axis==='u')===(toward%2===1)?.03*(1-against(over,toward)):0);
       let base=cost(current,samples)+penalty(s);
       const others=current.filter((_,j)=>j!==i),rest=samples.map(([u,v])=>top(others,u,v)),own=samples.map(([u,v])=>within(s,u,v,.02));
@@ -202,8 +246,8 @@ export function fitRoofs(solids,obs,finish) {
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
-  const walls=current.filter(s=>s.walls),seen=new Set(envelope(walls).map(q=>walls[q.solid]));
-  if (current.every(s=>s.walls)) current=drop(current,seen);
+  const walls=current.filter(s=>s.walls),shows=new Set(envelope(walls).map(q=>walls[q.solid]));
+  if (current.every(s=>s.walls)) current=drop(current,shows);
   best=cost(current,samples);
   for (const g of crossGables(current,obs)) {
     const trial=[...current,g],k=cost(trial,samples);
@@ -211,6 +255,26 @@ export function fitRoofs(solids,obs,finish) {
   }
   return {solids:current,before,after:best};
 }
+
+// A hip end is a slope that faces out over that end. Where the survey found none there, a hip only stands in for something else
+// (a short ridge, a tree, an outline that is off): 0 (none is claimed, or each is seen) .. 1 per end.
+function unseenHips(s,axis,hip,planes) {
+  let fee=0;
+  for (const n of [0,1]) {
+    if (!hip[n]) continue;
+    const k=axis==='u'?0:1,sign=n?-1:1,full=.25*(s.rect[3-k]-s.rect[1-k])**2;
+    let area=0;
+    for (const p of planes) {
+      const along=(k?p.b:p.a)*sign,across=k?p.a:p.b;
+      if (p.pitch<8 || along<=0 || Math.abs(across)>.45*along) continue;
+      const c=centre(p.poly);
+      if (within(s,c[0],c[1],.5) && (n?c[k]>(s.rect[k]+s.rect[k+2])/2:c[k]<(s.rect[k]+s.rect[k+2])/2)) area+=p.area;
+    }
+    fee+=1-Math.min(1,area/(.4*full));
+  }
+  return fee;
+}
+const HIP=.05;
 
 // A single slope is the exception, unless the survey shows nothing over the piece that falls the other way: 0 (one slope seen) .. 1.
 function against(under,rise) {
@@ -258,6 +322,8 @@ function bestPiece(s,mine,slopes,obs,rise=null) {
   // score in survey order, and reuse both arrays across the entire catalogue.
   const [u0,v0,u1,v1]=s.rect,r=new Array(mine.length),scratch=new Array(mine.length);
   let best=null;
+  const fees=new Map();
+  for (const axis of ['u','v']) for (const hip of [[false,false],[true,true],[true,false],[false,true]]) fees.set(axis+hip,mine.length*HIP*unseenHips(s,axis,hip,obs.planes));
   for (const slope of slopes) for (const axis of ['u','v']) for (const hip of [[false,false],[true,true],[true,false],[false,true]]) {
     // Height over the eave is the slope times the distance to the nearest sloping side.
     const along=axis==='u';
@@ -269,7 +335,7 @@ function bestPiece(s,mine,slopes,obs,rise=null) {
       r[i]=scratch[i]=q[2]-slope*d;
     }
     const eave=Math.max(1.9,Math.min(obs.ridge,median(scratch)));
-    let sum=0;
+    let sum=fees.get(axis+hip);
     for (const d of r) sum+=Math.min(CAP,Math.abs(d-eave));
     if (!best || sum<best.sum-.01) best={sum,axis,hip,slope,eave};
   }

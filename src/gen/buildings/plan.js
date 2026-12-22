@@ -30,7 +30,7 @@ import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
-import {measureForm,formOf,settleForms} from './forms.js';
+import {measureForm,formOf,settleForms,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
@@ -223,7 +223,14 @@ export function planBuildings(tile) {
   roadPads(records);
   historicRows(records,tile.housing);
   houseForms(records,tile);
-  const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
+  // Houses with a measured roof come first: the rest are roofed like them.
+  const notes=[],made=new Map(),seenRoof=r=>r.kind==='house' && Boolean(r.obs?.good);
+  for (const r of records) if (seenRoof(r)) {
+    const p=planOne(r,tile,ctx,records,owned),note=roofNote(p);
+    made.set(r,p);
+    if (note) notes.push(note);
+  }
+  const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,notes)).filter(Boolean);
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
   for (const p of plans) strip(p);
@@ -472,7 +479,7 @@ export function eligibleWaterTank(p) {
     !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
 }
 
-function planOne(r,tile,ctx,records,owned) {
+function planOne(r,tile,ctx,records,owned,notes=[]) {
   const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
   const seenSide=kind==='house' && r.seenSide || streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
@@ -521,7 +528,7 @@ function planOne(r,tile,ctx,records,owned) {
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
-    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region)};
+    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip)};
     if (kind==='townhouse') p.design=designTownhouse(o);
     else if (kind==='mobilehome') {
       Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
