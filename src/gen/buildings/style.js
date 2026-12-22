@@ -143,10 +143,14 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   const gable=m.gableClad?{code:WALL[m.gableClad],colour:main==='brick'?siding(shift+2):wall}:null;
   // Brick below and siding above is how most brick split levels were finished.
   const accent=m.upper && storeys>=2 || form==='split' && main==='brick' && i%3?{code:WALL.lap,colour:siding(shift+3),from:1}:null;
-  // In tile country the picture says which roofs are clay or concrete tile: pale or red ones are, near-black ones are not.
-  const shown=roofSeen && district.tileRoof>.15?(luminance(roofSeen)>.17 || luminance(roofSeen)>.075 && warmth(roofSeen)>.45?true:luminance(roofSeen)<.05?false:null):null;
+  // In tile country the picture says which roofs are clay or concrete tile: red ones are, and pale ones of a warm cast; near-black
+  // ones are not. A neutral grey may be anything there.
+  const glow=roofSeen?luminance(roofSeen):0;
+  const shown=roofSeen && district.tileRoof>.15?(glow>.075 && warm>.45 || glow>.17 && warm>.1?true:glow<.05?false:null):null;
+  // No shingle is as bright as bare or white-painted metal.
+  const pale=glow>.38 && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
-  const roofCode=painted?ROOF.seam:(shown ?? m.tile)?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
+  const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
   const roof=painted?painted:roofSeen?nearest(entries,roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
