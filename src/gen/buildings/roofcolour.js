@@ -1,7 +1,7 @@
 // Strong colour in a roof as seen from above. Evidence only: it picks palette entries.
 import {edgeDistance,inside} from './poly.js';
 import {linear,nearest,ROOFS,rgb} from './palette.js';
-import {roofGain} from './style.js';
+import {roofGain,leafLine} from './style.js';
 import {readEvidence} from '../ground/evidence.js';
 import {kth} from '../ground/kth.js';
 
@@ -12,7 +12,7 @@ export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,
 // Roofs around are mostly grey: what they share is light, not paint. Gains per channel.
 const shades=new WeakMap();
 function castOf(tile,box) {
-  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [];
+  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],evidence=im.ndvi?readEvidence(tile):null;
   if (!shades.has(tile)) shades.set(tile,new Map());
   const memo=shades.get(tile),cx=Math.round((box[0]+box[2])/128),cz=Math.round((box[1]+box[3])/128),key=`${cx},${cz}`;
   if (memo.has(key)) return memo.get(key);
@@ -22,7 +22,7 @@ function castOf(tile,box) {
     if (b.part || b.area<55 || Math.hypot(x-x0,z-z0)>150) continue;
     for (const [u,v] of [[-.22,-.22],[.22,.22],[-.22,.22],[.22,-.22]]) {
       const px=x+(b.box[2]-b.box[0])*u,pz=z+(b.box[3]-b.box[1])*v,n=im.ndvi?.(px,pz);
-      if (n!=null && n>.16 || !im.color(px,pz,c)) continue;
+      if (n!=null && n>leafLine(evidence.stats(px,pz),.16) || !im.color(px,pz,c)) continue;
       const l=(c[0]+c[1]+c[2])/3;
       if (l>35 && l<225) rows.push([c[0]/l,c[1]/l,c[2]/l]);
     }
@@ -47,19 +47,19 @@ function castOf(tile,box) {
 const levels=new WeakMap();
 function levelOf(tile) {
   if (levels.has(tile)) return levels.get(tile);
-  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],lights=[],c=[0,0,0];
+  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],lights=[],c=[0,0,0],evidence=im.ndvi?readEvidence(tile):null;
   for (const b of list) {
     const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;
     if (b.part || b.area<55 || b.area>600) continue;
     for (const [u,v] of [[-.22,-.22],[.22,.22],[-.22,.22],[.22,-.22]]) {
       const px=x+(b.box[2]-b.box[0])*u,pz=z+(b.box[3]-b.box[1])*v,n=im.ndvi?.(px,pz);
-      if (n!=null && n>.14) continue;
+      if (n!=null && n>leafLine(evidence.stats(px,pz))) continue;
       const q=im.color(px,pz,c);
       if (q) lights.push(.3*linear(q[0]/255)+.59*linear(q[1]/255)+.11*linear(q[2]/255));
     }
   }
   const blocks=new Set(),[w,n,e,s]=tile.padded ?? tile.bounds ?? [0,0,0,0];
-  if (im.ndvi) for (const x of [w,e]) for (const z of [n,s]) blocks.add(readEvidence(tile).stats(x,z));
+  if (evidence) for (const x of [w,e]) for (const z of [n,s]) blocks.add(evidence.stats(x,z));
   const known=[...blocks].filter(f=>f.known!==false && f.light);
   const out={roofs:lights.length>=24?Math.max(.03,kth(lights,lights.length>>1)):null,paved:known.length?known.reduce((a,f)=>a+linear(f.light/255),0)/known.length:null};
   levels.set(tile,out);
@@ -90,7 +90,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
   // A picture's own cast is on every roof in it: pavement near by says how much.
   const evidence=im.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2),shade=castOf(tile,box);
   if (!shade) return null;
-  const pixels=im.blockAt && evidence?.pixels;
+  const pixels=im.blockAt && evidence?.pixels,leaf=leafLine(figures,.16);
   const gain=shade.some(v=>v!==1) || !figures?.cast || figures.known===false?shade:figures.cast.map(Math.sqrt);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0,edge=0,redEdge=0,redCore=0;
@@ -98,9 +98,9 @@ export function roofTint(tile,ring,box,checkRim=false) {
     if (!inside(x,z,ring)) continue;
     all++;
     if (pixels) {
-      if (!pixels.at(x,z) || pixels.v>.16) continue;
+      if (!pixels.at(x,z) || pixels.v>leaf) continue;
       c[0]=pixels.r;c[1]=pixels.g;c[2]=pixels.b;
-    } else if (im.ndvi?.(x,z)>.16 || !im.color(x,z,c)) continue;
+    } else if (im.ndvi?.(x,z)>leaf || !im.color(x,z,c)) continue;
     seen++;
     const rim=checkRim && edgeDistance(x,z,ring)<2.8;
     if (rim) edge++;

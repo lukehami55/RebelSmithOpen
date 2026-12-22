@@ -160,7 +160,8 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   // ones are not. A neutral grey may be anything there.
   const glow=roofSeen?luminance(roofSeen):0;
   const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
-  const seam=(own*5.19+tint*9.43)%1<METAL_ROOF[g][(country?2:0)+Number(district.era==='old')];
+  // A roof nobody saw is metal only where metal is common: elsewhere it would be a guess that stands out.
+  const metal=METAL_ROOF[g][(country?2:0)+Number(district.era==='old')],seam=(roofSeen || metal>.3) && (own*5.19+tint*9.43)%1<metal;
   // No shingle is as bright as bare or white-painted metal.
   const pale=(roofTone?roofTone.pale:glow>.38) && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
@@ -203,6 +204,12 @@ export const fitRoof=(seen,code)=>nearest(ROOF_SET[code],seen);
 /** What brings a picture's roofs to daylight, by the pavement of its block. */
 export const roofGain=figures=>figures?.known===false || !figures?.light?.62:Math.max(.64,Math.min(.82,.158/Math.max(.05,linear(figures.light/255))));
 
+/**
+ * The green index from which a pixel over a roof is a tree above it. Some years of the photography read everything greener, its
+ * pavement too, so the line moves up with the pavement of the block; it never falls under `least`.
+ */
+export const leafLine=(figures,least=.14)=>!figures || figures.known===false?least:Math.max(least,figures.paved+(figures.green-figures.paved)*.22);
+
 /** Robust roof tone (linear) from imagery, skipping overhanging trees. Evidence only. */
 export function roofSample(tile,ring,insideFn,box) {
   const im=tile.imagery;
@@ -213,7 +220,7 @@ export function roofSample(tile,ring,insideFn,box) {
   // The block sampler reads both bands at once. Point samplers can return
   // their own colour array and may have no infrared at this point.
   const pixels=im.blockAt && evidence?.pixels;
-  const gain=roofGain(figures);
+  const gain=roofGain(figures),leaf=leafLine(figures);
   const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
   let seen=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
@@ -221,12 +228,12 @@ export function roofSample(tile,ring,insideFn,box) {
     seen++;
     let r,g,b,n;
     if (pixels) {
-      if (!pixels.at(x,z) || pixels.v>.14) continue;
+      if (!pixels.at(x,z) || pixels.v>leaf) continue;
       ({r,g,b}=pixels);
       n=Number.isNaN(pixels.v)?null:pixels.v;
     } else {
       n=im.ndvi?.(x,z) ?? null;
-      if (n>.14) continue;
+      if (n>leaf) continue;
       const c=im.color(x,z);
       if (!c) continue;
       [r,g,b]=c;

@@ -4,7 +4,8 @@ import {imagerySampler} from '../../data/imagery.js';
 import {createContext,lotSides} from './context.js';
 import {frame,rectPoly} from './poly.js';
 import {heightAt,roofPlanes} from './roof.js';
-import {roofSample} from './style.js';
+import {roofSample,leafLine,districtStyle,houseStyle,ROOF} from './style.js';
+import {rng} from '../../core/rng.js';
 import {roofTint,homeTone} from './roofcolour.js';
 
 test('survey candidates keep their pitch and hip ends in a rotated wing',()=>{
@@ -60,6 +61,31 @@ test('a bright picture does not make pale roofs, and a roof far lighter than the
   assert.ok(light(tone(street(170),27).tone)>light(tone(street(170),40).tone));
   assert.equal(tone(street(170),40).pale,false);
   assert.equal(tone(street(150,245),40).pale,true);
+});
+
+test('a picture that reads everything greener still shows its roofs, and its trees still hide them',()=>{
+  const box=[0,0,14,10],ring=rectPoly(box);
+  // Pavement, roofs and lawns in one block, all .2 greener than usual on the right of the pair.
+  const street=(shift,roof)=>({imagery:{
+    ndvi:(x,z)=>shift+(x>0 && x<14 && z>0 && z<10?roof:(Math.floor(x/8)+Math.floor(z/8))%2?0:.42),
+    color:(x,z)=>x>0 && x<14 && z>0 && z<10 || !((Math.floor(x/8)+Math.floor(z/8))%2 && 1)?[118,114,108]:[126,124,120]}});
+  for (const shift of [0,.2]) {
+    assert.ok(roofSample(street(shift,.02),ring,()=>true,box),`roof ${shift}`);
+    assert.equal(roofSample(street(shift,.4),ring,()=>true,box),null,`tree ${shift}`);
+  }
+  assert.equal(leafLine({paved:-.2,green:.3}),.14);
+  assert.ok(leafLine({paved:.2,green:.55})>.25);
+  assert.equal(leafLine({paved:.4,green:.8,known:false}),.14);
+});
+
+test('a roof nobody saw is no rare metal roof',()=>{
+  const district=districtStyle(0,0,{biome:'midwest',lat:41},'mid'),model=district.models[0];
+  let seen=0;
+  for (let i=0;i<4000;i++) {
+    assert.notEqual(houseStyle(district,model,rng(i)).roofCode,ROOF.seam);
+    if (houseStyle(district,model,rng(i),{roofSeen:[.12,.12,.12]}).roofCode===ROOF.seam) seen++;
+  }
+  assert.ok(seen>10 && seen<120,String(seen));
 });
 
 test('a picture that is blank white shows no roof, a white roof in a yard does',()=>{
