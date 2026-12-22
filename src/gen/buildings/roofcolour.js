@@ -5,7 +5,7 @@ import {roofGain} from './style.js';
 import {readEvidence} from '../ground/evidence.js';
 import {kth} from '../ground/kth.js';
 
-const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a'],3:['#3f5a4c','#2f7a68','#5f8a8c','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
+const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a','#3f8f86','#6fb0a6'],3:['#3f5a4c','#2f7a68','#5f8a8c','#3f8f86','#6fb0a6','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
 /** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
 export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,tint.colour);
 
