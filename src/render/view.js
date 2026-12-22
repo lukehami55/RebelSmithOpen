@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
 import {sunScatter} from './sun-scatter.js';
+import {createVeil} from './veil.js';
 
 const EXPOSURE=.92;
 // Extinction per metre: dry western air lets a range stand clear at thirty miles, humid summer air does not.
@@ -41,7 +42,7 @@ export function createView(canvas,settings,tier) {
   // listeners know when a frame used more than just the main camera.
   const drawn={type:'viewdrawn',camera,secondary:false};
   scene.onBeforeRender=(renderer,scene,eye)=>{if (eye!==camera || eye.isArrayCamera) drawn.secondary=true;};
-  let composer=null,ao=null,skyState=null;
+  let composer=null,ao=null,veil=null,skyState=null;
   const sent=new WeakSet();
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
@@ -50,6 +51,7 @@ export function createView(canvas,settings,tier) {
       ao=new N8AOPostPass(scene,camera,1,1);
       Object.assign(ao.configuration,{aoRadius:2.2,distanceFalloff:.6,intensity:2.1,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
       ao.setQualityMode(tier.ao ?? 'Medium');
+      veil=createVeil(ao,camera);
       composer.addPass(ao);
     }
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
@@ -92,7 +94,7 @@ export function createView(canvas,settings,tier) {
       if (composer) renderer.setRenderTarget(composer.inputBuffer);
       const done=renderer.compileAsync(scene,camera);
       renderer.setRenderTarget(target);
-      return done.then(result=>{sendTextures(renderer,scene,sent);return result;});
+      return Promise.all([done,veil?.warm(renderer)]).then(([result])=>{sendTextures(renderer,scene,sent);return result;});
     },
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {

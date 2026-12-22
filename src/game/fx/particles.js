@@ -3,6 +3,7 @@
 // A full pool turns away small puffs instead of cutting living ones short.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {veils} from '../../render/veil.js';
 
 export const SMOKE=0,FLAME=1,BALL=2,DROP=3;
 
@@ -132,6 +133,7 @@ function layer(scene,capacity,additive,uniforms) {
   // Drawn once, invisibly, so the first blast does not wait for a program.
   quad.instanceCount=1;
   scene.add(mesh);
+  veils.add(mesh);
   const F=n=>new Float32Array(capacity*n);
   const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1);
   const alive=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
@@ -200,7 +202,7 @@ function layer(scene,capacity,additive,uniforms) {
     quad.instanceCount=n;mesh.visible=n>0;
     if (n) for (const a of all) {a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true;}
   }
-  return {emit,update,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {scene.remove(mesh);quad.dispose();material.dispose();}};
+  return {emit,update,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();}};
 }
 
 export function createParticles(scene,{detail=1,room=1}={}) {
