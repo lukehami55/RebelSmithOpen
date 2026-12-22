@@ -167,6 +167,9 @@ function offLane({points},x,z) {
 }
 const drivable=world=>[...(world.network.lanes ?? [])].filter(l=>!l.gone && l.points?.length>1 && !/^(footway|path|cycleway|steps|track_rail)$/.test(l.cls ?? ''));
 
+/** Parts that share one map id are one building to the destruction rules, known by the first of them: it is counted once, as that part. Pure. */
+export const isNew=(homes,b,s)=>b.ring===s.ring && !homes.some(h=>h.b.id===b.id);
+
 /**
  * Surveys a place a slice at a time: run the generator until it returns {units, stands, road, hazards, hydrants}, or null when there is
  * nothing that could burn. build: destruct.build; pieces: destruct.pieces; fleet for parked cars.
@@ -178,7 +181,7 @@ export function* survey({world,view,arena,destruct,fleet,random,centre={x:0,z:0}
     const d=ringGap(s.ring,centre.x,centre.z),area=ringArea(s.ring);
     if (d>150 || area<14 || s.height<2 || NEVER.test(s.kind)) continue;
     const c=tile.colliders.find(c=>!c.gone && (c.kind ?? 'building')==='building' && keyOf(c)===s.id),b=c && build.buildingOf(c);
-    if (b) homes.push({b,d,area,small:SMALL.test(s.kind) || area<42,x:b.x,z:b.z,seats:null});
+    if (b && isNew(homes,b,s)) homes.push({b,d,area,small:SMALL.test(s.kind) || area<42,x:b.x,z:b.z,seats:null});
   }
   const above=s=>view.raycast(s.x+s.nx*.16,s.y,s.z+s.nz*.16,0,1,0,6,{posts:false,ground:false})?.t ?? 2.4;
   yield;

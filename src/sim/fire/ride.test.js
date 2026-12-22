@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bestWay,centred,carryOn,chooseStands,inTheWay,panesOf,roadOf,thickest} from './block.js';
+import {bestWay,centred,carryOn,chooseStands,inTheWay,isNew,panesOf,roadOf,thickest} from './block.js';
 import {createRide,follower,frameOf,openWay} from './ride.js';
 import {createHighlights,worthOf} from './replay.js';
 import {pointedShot} from './pointer.js';
@@ -137,6 +137,12 @@ test('the ladder waits until the eye has turned to the open street, but not for 
   assert.ok(round.t>.5 && round.t<3 && round.off<.55,`${round.t} ${round.off}`);
   assert.ok(down(r=>({yaw:r.yaw+2,pitch:0})).t<3.5);
   assert.ok(down(r=>({yaw:r.yaw,pitch:0})).t<.6);
+});
+test('parts that share one map id are one building to save, a building beside them another',()=>{
+  const ring=[[0,0],[9,0],[9,9]],beside=[[20,0],[29,0],[29,9]],first={id:'b:1',ring},homes=[];
+  for (const s of [{ring},{ring:beside},{ring}]) if (isNew(homes,first,s)) homes.push({b:first});
+  assert.equal(homes.length,1);
+  assert.ok(isNew(homes,{id:'b:2',ring:beside},{ring:beside}));
 });
 test('the view turns to the middle of what burns, as far as none of it is cut off',()=>{
   const list=[{yaw:0,worth:1},{yaw:.4,worth:3}];
