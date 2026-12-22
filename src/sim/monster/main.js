@@ -221,7 +221,7 @@ function loading(now,dt) {
 }
 /** The town given back behind the cover, and a few frames of it drawn before it is shown again. */
 function restarting(dt) {
-  if (!frames) {fight.restore();fight.begin();fight.look();}
+  if (!frames) {fight.restore();stage.world.plants?.resetFelled?.();fight.begin();fight.look();} // the trees stand again: no stumps
   fight.destruct.update(0);
   arena.prepare(0,0,6);
   stage.update(HOME,dt,true,STILL);stage.draw(dt);
