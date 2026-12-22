@@ -1,20 +1,23 @@
-// When the homes of a neighbourhood were built. National table of census block groups (ACS 2022 5-year B25034/B25035,
-// public domain): centre, state, median year built, spread (years between the quartiles). Built by tools/housing/era-table.py.
+// When the homes of a neighbourhood were built and what homes of such years, climate and town are made of. National table of
+// census block groups (ACS 2022 5-year B25034/B25035, EIA RECS 2020 and NOAA normals, all public domain): centre, state, median
+// year built, spread (years between the quartiles), shares of brick, stucco, one-storey and split-level homes. Built by
+// tools/housing/homes-table.py.
 // The file is read by the one-degree cell, with byte ranges; the answer at a point is the nearest group's.
 import {toGeo,toWorld} from './geography.js';
+import {hashPoint} from '../core/rng.js';
 
-const RECORD=7;
+const RECORD=10;
 let head=null,whole=null;
 const cells=new Map();
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world.js); else the site root's. */
 export const housingAssets=base=>{if (base!==assets) {assets=base;head=null;whole=null;cells.clear();}};
-const url=()=>new URL('buildings/era.bin',assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
+const url=()=>new URL('buildings/homes.bin',assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
 
 async function bytes(from,to,signal) {
   if (whole) return whole.subarray(from,to);
   const r=await fetch(url(),{headers:{range:`bytes=${from}-${to-1}`},signal});
-  if (!r.ok) throw new Error(`era table ${r.status}`);
+  if (!r.ok) throw new Error(`homes table ${r.status}`);
   const b=new Uint8Array(await r.arrayBuffer());
   // A server that ignores ranges sends the whole table: keep it.
   if (r.status===200 && b.length>to-from) {whole=b;return b.subarray(from,to);}
@@ -27,7 +30,7 @@ function readHead(signal) {
     return {rows,cols,south:v.getInt16(8,true),west:v.getInt16(10,true),start:12+4*(rows*cols+1),offset:k=>ov.getUint32(k*4,true)};
   })().catch(error=>{head=null;throw error;});
 }
-/** Groups of one degree cell: [{lat,lon,state,year,spread}]. */
+/** Groups of one degree cell: [{key,lat,lon,state,year,spread,brick,stucco,low,split}]. `key` names the group wherever it is read from. */
 function cell(h,j,i,signal) {
   const key=j*h.cols+i;
   if (j<0 || i<0 || j>=h.rows || i>=h.cols) return Promise.resolve([]);
@@ -37,7 +40,8 @@ function cell(h,j,i,signal) {
     const d=await bytes(h.start+a*RECORD,h.start+b*RECORD,signal),v=new DataView(d.buffer,d.byteOffset,d.byteLength),out=[];
     for (let r=0;r<b-a;r++) {
       const o=r*RECORD;
-      out.push({lat:h.south+j+v.getUint16(o,true)/65536,lon:h.west+i+v.getUint16(o+2,true)/65536,state:d[o+4],year:1800+d[o+5],spread:d[o+6]});
+      out.push({key:hashPoint(key,v.getUint32(o,true),d[o+4]),lat:h.south+j+v.getUint16(o,true)/65536,lon:h.west+i+v.getUint16(o+2,true)/65536,state:d[o+4],year:1800+d[o+5],spread:d[o+6],
+        brick:d[o+7]/255,stucco:d[o+8]/255,low:(d[o+9]>>4)/15,split:(d[o+9]&15)/60});
     }
     return out;
   })().catch(error=>{cells.delete(key);throw error;}));

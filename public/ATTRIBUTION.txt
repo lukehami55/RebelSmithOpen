@@ -32,8 +32,10 @@ Address search and suggestions by Photon and Nominatim, (c) OpenStreetMap contri
 Business names by Overture Places (CDLA-Permissive-2.0 and the sources listed there); addresses by Overture Addresses.
 
 DATA (shipped with the game)
-Building ages (assets/buildings/era.bin) use U.S. Census Bureau American Community Survey (ACS)
-2022 five-year estimates, tables B25034 and B25035, and 2020 Census block group centres of population (public domain).
+Building ages, wall materials and forms (assets/buildings/homes.bin) use U.S. Census Bureau American Community Survey (ACS)
+2022 five-year estimates, tables B25034 and B25035, and 2020 Census block group centres of population; U.S. Energy Information
+Administration, Residential Energy Consumption Survey (RECS) 2020 public use microdata; and NOAA National Centers for
+Environmental Information, U.S. Climate Normals 1991-2020 (all public domain).
 
 Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
 OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),

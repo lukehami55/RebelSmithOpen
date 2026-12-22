@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {wallShares,leadOf,groupMaterials,cohesion,LEADS} from './tract.js';
+import {districtStyle} from './style.js';
+
+const group=(key,more={})=>({key,state:39,year:1965,spread:10,brick:.35,stucco:.02,low:.6,split:.1,...more});
+
+test('a group has one leading wall material, the same however often it is asked',()=>{
+  for (let key=1;key<40;key++) assert.equal(leadOf(group(key)),leadOf(group(key)));
+  const w=groupMaterials(group(7)),sum=w.reduce((s,q)=>s+q[1],0);
+  assert.ok(Math.abs(sum-1)<.03,String(sum));
+});
+
+test('over many groups the leads follow the shares, the likelier material more than its share',()=>{
+  const n=Object.fromEntries(LEADS.map(k=>[k,0]));
+  for (let key=1;key<=3000;key++) n[leadOf(group(key*7919,{brick:.35,stucco:.02}))]++;
+  const share=wallShares(group(1));
+  assert.ok(n.siding/3000>share.siding && n.brick/3000>.05 && n.brick/3000<share.brick,JSON.stringify(n));
+});
+
+test('a house apart from its neighbourhood in age does not wear its lead',()=>{
+  const g={...group(3),brick:.97,stucco:.01};
+  const brick=w=>w.filter(q=>q[0]==='brick' || q[0]==='stone').reduce((s,q)=>s+q[1],0);
+  assert.ok(brick(groupMaterials(g))>.9);
+  assert.ok(brick(groupMaterials({...g,year:2015,apart:true}))<.8);
+});
+
+test('old and mixed neighbourhoods are less of a piece than tracts',()=>{
+  assert.ok(cohesion({year:1925,spread:8})<cohesion({year:1965,spread:30}) && cohesion({year:1965,spread:30})<cohesion({year:1965,spread:8}));
+});
+
+test('a neighbourhood looks the same from any spot of it, whichever tile asks',()=>{
+  const region={biome:'midwest'},a=districtStyle(100,80,region,'mid',1,group(11)),b=districtStyle(900,-340,region,'mid',1,group(11));
+  assert.deepEqual(a.models,b.models);
+  assert.deepEqual(a.siding,b.siding);
+  assert.notDeepEqual(a.models,districtStyle(100,80,region,'mid',1,group(12)).models);
+});

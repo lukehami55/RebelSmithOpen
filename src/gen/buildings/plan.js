@@ -401,7 +401,13 @@ export function builtOf(f,housing,ctx=null,shore=false) {
   const around=ctx?[...ctx.nearBuildings(f.x,f.z,90)].filter(b=>b.area>60 && b.area<600 && Math.hypot((b.box[0]+b.box[2])/2-f.x,(b.box[1]+b.box[3])/2-f.z)<90).map(b=>b.area).sort((a,b)=>a-b):[];
   const usual=around.length>=6?around[around.length>>1]:f.near.medianArea;
   const replaced=f.area>300 && usual>60 && f.area>usual*(shore?2.1:1.55);
-  return {year:replaced?Math.max(g.year+25,2004):g.year,state:g.state,replaced};
+  return {...g,x:undefined,z:undefined,year:replaced?Math.max(g.year+25,2004):g.year,replaced};
+}
+/** With the map's own year for this house, where it has one: outside the years of its neighbourhood it is not of a piece with it. */
+export function datedOf(f,built) {
+  if (!f.year) return built;
+  if (!built) return {year:f.year};
+  return {...built,year:f.year,replaced:false,apart:Math.abs(f.year-built.year)>15};
 }
 function eraOf(f,built) {
   if (built) return built.year<1946?'old':built.year<1980?'mid':'new';
@@ -455,7 +461,7 @@ function planOne(r,tile,ctx,records,owned) {
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
-  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=f.year?{year:f.year}:builtOf(f,tile.housing,ctx,shore),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=datedOf(f,builtOf(f,tile.housing,ctx,shore)),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],

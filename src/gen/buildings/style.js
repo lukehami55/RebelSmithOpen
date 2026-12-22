@@ -3,7 +3,7 @@
 import {pick,weighted,hashPoint,rng} from '../../core/rng.js';
 import {readEvidence} from '../ground/evidence.js';
 import {WALLS,ROOFS,TRIM,TRIM_DARK,DOORS,SHUTTERS,ACCENT,rgb,linear,nearest} from './palette.js';
-import {MATERIALS,claddingShares} from './cladding.js';
+import {groupMaterials} from './tract.js';
 
 export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11};
 export const ROOF={shingle:0,tile:1,seam:2,membrane:3,gravel:4};
@@ -41,13 +41,13 @@ const CLADDING=(g,era)=>({
 })[g];
 // Survey materials as the kit's claddings: block houses are painted like stucco; 'wood' is lap, shake or batten in wood's own colours.
 const CLAD_OF={siding:'lap',wood:'wood',brick:'brick',stucco:'stucco',block:'stucco',stone:'stone'};
-/** Cladding weights of a neighbourhood: what the national survey says for its state and years, else the region's habit. */
+/** Cladding weights of a neighbourhood: its leading material with what the national survey says beside it, else the region's habit. */
 export function claddingOf(g,era,built) {
-  const shares=built && claddingShares(built.state,built.year);
+  const shares=built && groupMaterials(built);
   if (!shares) return CLADDING(g,era);
   const w=new Map();
-  MATERIALS.forEach((m,i)=>w.set(CLAD_OF[m],(w.get(CLAD_OF[m]) ?? 0)+shares[i]));
-  return [...w].filter(q=>q[1]>.004);
+  for (const [m,v] of shares) w.set(CLAD_OF[m],(w.get(CLAD_OF[m]) ?? 0)+v);
+  return [...w];
 }
 // What a house of each age wears now: [built before, weights over WALLS.siding, share in a deep colour, weights over WALLS.sidingDeep,
 // share of lakeside lap homes in stained wood]. Before 1920 the period palettes are deep (Queen Anne and Craftsman greens, reds,
@@ -71,11 +71,12 @@ const several=(random,n,from)=>{
 export const MODELS=7;
 
 /**
- * Shared look of a neighbourhood: stable over a 240 m cell and one class of house size.
- * `models` are its builders' elevations.
+ * Shared look of a neighbourhood: one census block group (or, where the table knows none, a 240 m cell) and one class of
+ * house size. `models` are its builders' elevations.
  */
 export function districtStyle(x,z,region,era,size=0,built=null) {
-  const random=rng(hashPoint(Math.floor(x/240),Math.floor(z/240),91)),g=biomeGroup(region.biome),fashion=eraSiding(built?.year);
+  const home=built?.key!==undefined?salt=>hashPoint(built.key>>>16,built.key&65535,salt):salt=>hashPoint(Math.floor(x/240),Math.floor(z/240),salt);
+  const random=rng(home(91)),g=biomeGroup(region.biome),fashion=eraSiding(built?.year);
   // Builders of one neighbourhood shared a few colours: the common ones more often than the rest, in the fashion of their years.
   const common=[],weights=sidingWeights(random()*1.2-.6).map((v,i)=>[i,v*(built?fashion[1][i]/6:1)]);
   while (common.length<7) {const i=weighted(random,weights.filter(q=>!common.includes(q[0])));common.push(i);}
@@ -91,16 +92,17 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
     pitch:{florida:.4,desert:.36,california:.36,texas:.62,south:.55,northeast:era==='old'?.8:.62,northwest:.48,midwest:era==='old'?.75:era==='mid'?.42:.58}[g],
     over:{florida:.55,desert:.5,california:.6,texas:.42,south:.4,northeast:.3,northwest:.5,midwest:era==='mid'?.6:.4}[g]};
   // Elevations differ by size class: a block of similar footprints was one builder's work.
-  const r=rng(hashPoint(Math.floor(x/240)+size*977,Math.floor(z/240),37)),muntins={northeast:.75,south:.65,midwest:.5,northwest:.35,texas:.6,florida:.35,desert:.25,california:.3}[g];
+  const r=rng(home(37+size*977)),muntins={northeast:.75,south:.65,midwest:.5,northwest:.35,texas:.6,florida:.35,desert:.25,california:.3}[g];
   const porches=era==='old'?['full','full','gable','stoop','hip','full','stoop']:
     g==='florida' || g==='desert'?['arch','stoop','shed','arch','gable','stoop','hip']:
     g==='california' || g==='texas'?['shed','stoop','arch','gable','hip','stoop','full']:['gable','stoop','shed','hip','full','stoop','gable'];
-  const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),base=weighted(r,claddings);
+  const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),known=Boolean(built?.key!==undefined),base=weighted(r,claddings);
   // Painted clapboard is the old wood of the east and the south; stained cedar, shakes and board-and-batten the wood of the north and west.
   const painted=g==='northeast' || g==='south' || era==='old';
   d.claddings=claddings;d.painted=painted;
   d.models=Array.from({length:MODELS},(_,i)=>{
-    let clad=r()<.6?base:weighted(r,claddings),wood=false;
+    // The group's weights hold its leading material already; the region's habit needs a builder to lean on.
+    let clad=!known && r()<.6?base:weighted(r,claddings),wood=false;
     if (clad==='wood') {wood=!painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
     const wains=clad==='lap' && g!=='northwest'?(r()<(era==='old'?.05:.45)?(r()<.5?'brick':'stone'):null):clad==='stucco' && g!=='florida' && r()<.28?'stone':null;
     return {clad,wainscot:wains,high:wains!==null && r()<.22,porch:porches[(i+turn)%porches.length],
