@@ -47,7 +47,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   /** Of every walk near: how many walk it at this hour; and the total wanted about the eye. */
   // Walks not worked out yet (a lane's, a mapped one's ground): in play a few a frame (work()), so a refresh never holds a frame up; each
   // joins the reckoning when its turn has come. Before play, all at once.
-  const owed=[],owing=new Set(),AHEAD=240,WORK=.6; // set-up reach ahead of the reckoning's, ms a frame
+  const owed=[],owing=new Set(),AHEAD=240,WORK=.6,PLAN=1; // set-up reach ahead of the reckoning's, ms a frame for it and for the reckoning
   const owe=(key,job)=>{if (!owing.has(key)) {owing.add(key);owed.push([key,job]);}};
   function work(budget) {
     if (!owed.length) return;
@@ -78,7 +78,20 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       owe(w,walkJob(w));
     }
   }
+  // The reckoning of who walks where. In play it goes on a piece a frame (carry()) and what it found stands only when it is whole: till
+  // then the last one does. Before play, all at once.
+  let plan=null,next=null;
   function reckon(cx,cz,later=seeded,queue=true) {
+    if (later && plan) {next={queue:queue || next?.queue===true};return;} // the one begun is finished first, however fast the eye goes
+    next=null;
+    plan=reckoning(cx,cz,later,queue);
+    if (!later) carry(Infinity);
+  }
+  function carry(budget) {
+    const began=performance.now();
+    while (plan && performance.now()-began<budget) if (plan.next().done) {plan=null;if (next) reckon(camera.position.x,camera.position.z,true,next.queue);}
+  }
+  function* reckoning(cx,cz,later,queue) {
     const h=hour(),k=HOURS[((Math.floor(h)%24)+24)%24]/PEAK*(1-.55*(env.uSnow?.value ?? 0))*(1-.3*(env.uWet?.value ?? 0)),list=[];
     for (const lane of near) {
       if (later && !paths.has(lane.id)) {if (queue) owe('l'+lane.id,()=>pathFor(lane));continue;}
@@ -100,11 +113,15 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     // Budget by neighbourhood. Bias placement toward the actual entrances
     // at this hour without adding people to the crowd.
     let demand=0;
-    weighted=list;weights=list.map(([p,s])=>{
-      const base=ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend);
+    const found=[];
+    for (const [p,s] of list) {
+      const known=p.usesKey===doorKey,base=ON_FOOT[s]*k*p.length*footfall(usesOf(p,doors),h,weekend);
       demand+=base;
-      return p.frontage?base*Math.min(1.65,.78+.22*footfall(p.frontage,h,weekend)):base;
-    });
+      found.push(p.frontage?base*Math.min(1.65,.78+.22*footfall(p.frontage,h,weekend)):base);
+      if (!known) yield; // what a walk is beside is the long part, and kept
+    }
+    yield;
+    weighted=list;weights=found;
     total=weights.reduce((a,b)=>a+b,0);
     // Only part of a path lies within reach: about half.
     visitors=visits.survey(cx,cz,h,weekend,env,weighted);
@@ -351,7 +368,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     frame++;
     const cx=camera.position.x,cz=camera.position.z;
     if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);if (seeded) prefetch(cx,cz);}
-    else work(WORK);
+    else {carry(PLAN);work(WORK);}
     if (visitors && people.length<target()) visits.populate(Math.round(visitors*density+.35),target()-people.length,!seeded);
     if (!seeded && (traffic.index.list.length || visitors || total)) {seeded=true;for (let k=0;k<700 && total && people.length<target();k++) trySpawn(cx,cz,true);}
     for (let k=0;k<2 && people.length<target();k++) trySpawn(cx,cz,false);
@@ -602,7 +619,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     /** People off the sidewalk, for traffic to avoid. */
     onRoad:()=>people.filter(p=>p.state==='walk'?p.onRoad || p.crossing || p.joint && !p.curb:p.state!=='visit' && p.state!=='bus'),
     near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),
-    reset() {people.length=0;seeded=false;paths.clear();},
+    reset() {people.length=0;seeded=false;plan=next=null;paths.clear();},
     clearPaths() {paths.clear();},
     set density(v) {density=v;},
     get ready() {return crowd.ready;},
