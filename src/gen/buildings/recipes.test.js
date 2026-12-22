@@ -94,11 +94,18 @@ test('a lower bump whose one slope rises into the main roof gets no valley at th
   assert.equal(b.rise,1);
 });
 
-test('low confidence planes are ignored',()=>{
+test('planes of a doubted survey are ignored, save a home\'s own roof showing through the trees',()=>{
   const f=frame(0,0,0),truth=[solid({rect:[0,0,14,10],eave:5,slope:.5,axis:'u',type:'gable'})],r={...scan(truth,f,0),confidence:.3};
-  const obs=readRoof(r,f,140);
-  assert.equal(obs.good,false);
-  assert.equal(obs.planes.length,0);
+  // Scraps that cover little of the house are not taken for its roof.
+  const scraps=readRoof({...r,planes:r.planes.map(p=>({...p,area:12}))},f,140);
+  assert.equal(scraps.good,false);
+  assert.equal(scraps.planes.length,0);
+  // Nor is anything over a building larger than homes are.
+  assert.equal(readRoof(r,f,1400).good,false);
+  const crown={...r.planes[0],a:0,b:2,c:4,area:30,pitch:63},seen=readRoof({...r,planes:[crown,...r.planes],ridge:19,eave:3},f,140);
+  assert.equal(seen.good,true);
+  assert.equal(seen.planes.length,2);
+  assert.ok(Math.abs(seen.ridge-7.5)<.4 && Math.abs(seen.eave-5)<.4,`${seen.ridge} ${seen.eave}`);
 });
 
 test('a bent plan becomes wings at their own angles',()=>{

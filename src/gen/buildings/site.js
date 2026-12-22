@@ -20,9 +20,9 @@ export function gradeAlong(tile,ring,reach=.25) {
   return {lo,hi,mean:sum/n};
 }
 
-/** Finished floor of a house: above grade at the entry, never buried, not absurdly high on slopes. */
-export function houseFloor(tile,ring,door,slab) {
-  const g=gradeAlong(tile,ring),lift=slab?.14:.34;
+/** Finished floor of a house: above grade at the entry, never buried, not absurdly high on slopes. raise: a basement standing out of the ground. */
+export function houseFloor(tile,ring,door,slab,raise=0) {
+  const g=gradeAlong(tile,ring),lift=(slab?.14:.34)+raise;
   const d=door?tile.height(door.x+door.dirX*.9,door.z+door.dirZ*.9):g.mean;
   const range=g.hi-g.lo;
   const floor=range<1?Math.max(g.hi+.1,d+lift):Math.max(d+lift,g.hi-.85);

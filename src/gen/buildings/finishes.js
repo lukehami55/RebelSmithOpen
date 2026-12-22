@@ -173,7 +173,7 @@ export function finishOf(p) {
   // house's garage trim draw depends on its wall tone and would otherwise
   // shift the stream before the first shopfront.
   const mapped=/^(pad|mainstreet|strip|retail|bigbox)$/.test(kind)?null:stated;
-  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,roofSeen:p.seen,mapped,shore:p.shore,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
+  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,form:p.massing.form,roofSeen:p.seen,mapped,shore:p.shore,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {

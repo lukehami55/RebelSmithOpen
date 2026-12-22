@@ -119,7 +119,7 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
 }
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
-export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped=null,painted=null,shore=false}={}) {
+export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,mapped=null,painted=null,shore=false}={}) {
   const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
   // Lake homes were built one at a time, and old homes have been repainted one at a time: each decides for itself. Stained wood
   // is the lake country's habit (most of all 1965-89), under a brown roof more than under a grey one.
@@ -140,7 +140,8 @@ export function houseStyle(district,model,random,{storeys=1,roofSeen=null,mapped
   const stone=WALLS.stone[(i+shift)%WALLS.stone.length];
   const wainscot=m.wainscot?{code:WALL[m.wainscot],colour:m.wainscot==='brick'?brick(shift+1):stone,height:storeys===1.5?1.24:m.high?2.62:.95}:null;
   const gable=m.gableClad?{code:WALL[m.gableClad],colour:main==='brick'?siding(shift+2):wall}:null;
-  const accent=m.upper && storeys>=2?{code:WALL.lap,colour:siding(shift+3),from:1}:null;
+  // Brick below and siding above is how most brick split levels were finished.
+  const accent=m.upper && storeys>=2 || form==='split' && main==='brick' && i%3?{code:WALL.lap,colour:siding(shift+3),from:1}:null;
   // In tile country the picture says which roofs are clay or concrete tile: pale or red ones are, near-black ones are not.
   const shown=roofSeen && district.tileRoof>.15?(luminance(roofSeen)>.17 || luminance(roofSeen)>.075 && warmth(roofSeen)>.45?true:luminance(roofSeen)<.05?false:null):null;
   // Blue and green roofs are painted metal, whatever the model says.

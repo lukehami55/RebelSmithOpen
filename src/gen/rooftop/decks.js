@@ -33,7 +33,7 @@ export function decksOf(p,tile) {
     });
   }
   if (p.design) {
-    const {design,floor}=settle(p,houseFloor(tile,ring,p.door,isSlab(tile.region))),m=design.solids[0];
+    const {design,floor}=settle(p,houseFloor(tile,ring,p.door,isSlab(tile.region),p.raise)),m=design.solids[0];
     const [u0,v0,u1,v1]=m.rect,along=m.axis==='u';
     // Chimney shafts lie in the middle 40% of the main ridge, slightly on its +v/+u side.
     const stack=along?rectangle((u0+u1)/2,(v0+v1)/2+.7,(u1-u0)*.4+.85,1.55):rectangle((u0+u1)/2+.7,(v0+v1)/2,1.55,(v1-v0)*.4+.85);

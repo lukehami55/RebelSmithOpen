@@ -119,9 +119,12 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   // A measured eave settles the storeys of anything domestic.
   if (seen?.good && storeysOf && ['house','rowhouse','tripledecker','townhouse'].includes(kind)) {
     const e=seen.eave-lift+(seen.flat?-.3:.15);
+    // The form is read from all of the roof; the eave alone tells how many floors a tall house has.
+    if (kind==='house' && f.form && !seen.flat) return {storeys:f.form==='two'?Math.max(2,Math.min(3,storeysOf(e))):f.form==='split'?1.5:1,form:f.form,mapped:0,seen:true};
     return {storeys:kind==='house' && !seen.flat?Math.min(3,storeysOf(e)):Math.max(1,Math.min(5,Math.round(e/2.95))),mapped:0,seen:true};
   }
   const warm=HOUSE_DEFAULT[region.biome];
+  if (kind==='house' && f.form) return {storeys:f.form==='two'?Math.max(2,Math.min(3,levels || 2)):f.form==='split'?1.5:1,form:f.form,mapped:0};
   if (kind==='house') {
     if (levels) return {storeys:Math.min(3,levels),mapped};
     let h=mapped;

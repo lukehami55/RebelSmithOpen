@@ -173,7 +173,8 @@ export function houseBands(style,{front,face,solid,floorLow=-.12,split=false}) {
   const out=[{to:floorLow,code:WALL.concrete,colour:style.foundation}];
   const isFront=face.side===front;
   if (style.wainscot && isFront && !solid.low0) out.push({to:Math.min(style.wainscot.height,solid.eave-.02),code:style.wainscot.code,colour:style.wainscot.colour});
-  const storeyTop=2.74*1-.1;
+  // A split level changes over its sunken floor.
+  const storeyTop=solid.storeys===1.5?1.22:2.64;
   if (style.accent && solid.eave>3.6) out.push({to:storeyTop,code:style.code,colour:style.wall},{to:style.gable?solid.eave:undefined,code:style.accent.code,colour:style.accent.colour});
   else out.push({to:style.gable?solid.eave+.02:undefined,code:style.code,colour:style.wall});
   if (style.gable) {

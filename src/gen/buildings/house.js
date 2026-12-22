@@ -15,7 +15,7 @@ import {rng} from '../../core/rng.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
-  const {style,random,reg,seed}=p,slab=isSlab(tile.region),site=houseFloor(tile,reg.ring,p.door,slab);
+  const {style,random,reg,seed}=p,slab=isSlab(tile.region),site=houseFloor(tile,reg.ring,p.door,slab,p.raise);
   const {floor,design:d}=settle(p,site);
   const place=placement(reg.frame,floor),base=site.lo-floor-.5;
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
@@ -29,6 +29,8 @@ export function buildHouse(sink,p,tile,ctx) {
   const trimKind=masonry?'sill':stucco?(random()<.4?'board':'sill'):'board';
   const trimColour=masonry?scale(style.wall,1.05):stucco && trimKind==='board'?mix(style.wall,[1,1,1],.35):stucco?style.wall:style.trim;
 
+  // Which mass a face belongs to says how its floors sit: half of a split level stands on the ground, half over a sunken floor.
+  const halfUp=f=>d.form?d.form==='split' && d.solids[f.solid]?.storeys===1.5:d.storeys===1.5;
   const anchors=[];
   const faceFor=a=>faces.find(f=>f.side===a.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.12 &&
     f.spans.some(q=>{const s=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;return q.ground && s>q.s0-.02 && s<q.s1+.02;}));
@@ -73,14 +75,14 @@ export function buildHouse(sink,p,tile,ctx) {
       // A row can step uphill. Keep a shared datum for small changes, but
       // let each unit meet its own walk on a steep or terraced frontage.
       const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
-        d.storeys===1.5?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
+        halfUp(f)?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
       const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
       if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed?0:topOf(f,s)-.32;
       casing(sink,F,s,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
       anchors.push({...D,w:w+.5,top:y+h+.3});
-      if (d.storeys===1.5 && d.solids[0].eave>3.5 && !(d.porch?.roofed && di===0) && topOf(f,s)-y-h>1.25) {
+      if (halfUp(f) && d.solids[f.solid].eave>3.5 && !(d.porch?.roofed && di===0) && topOf(f,s)-y-h>1.25) {
         // Split entry: tall glass over the door lights the stair.
         pane(sink,F,s,y+h+.22,1.2,Math.min(1,topOf(f,s)-y-h-.75),OPEN.small,style.frame,seed,reveal);
         anchors.at(-1).top=9;
@@ -97,7 +99,7 @@ export function buildHouse(sink,p,tile,ctx) {
   if (rearFace) {
     const q=rearFace.spans.filter(v=>v.ground).sort((a,b)=>b.s1-b.s0-(a.s1-a.s0))[0];
     const len=q.s1-q.s0,s=q.s0+Math.max(1.4,Math.min(len-1.4,len*(.3+random()*.4))),w=len>5?2.4:1.8,l=rearFace.line;
-    const g=grade(rearFace,s,1),py=d.storeys===1.5?1.3:0,head=py+2.06;
+    const g=grade(rearFace,s,1),py=halfUp(rearFace)?1.3:0,head=py+2.06;
     if (Math.min(q.t0,q.t1)>head+.15 && g<py+.25) {
       const F=place.face(l);
       pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
@@ -107,7 +109,7 @@ export function buildHouse(sink,p,tile,ctx) {
       rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx});
     }
   }
-  const floors=floorsFor(d.storeys),low=floorsFor(1);
+  const attic=d.form==='cape',floors=floorsFor(d.storeys,attic),low=floorsFor(1,attic);
   const floorsOf=s=>s.dormer?[{y:0,sill:s.eave-1.15,head:s.eave-.06,dormer:true}]:s.low?low:s.storeys===d.storeys?floors:floorsFor(s.storeys);
   const muntin=style.muntins?MUNTIN:0;
   // A porch roof takes its strip of wall.
@@ -207,7 +209,15 @@ function walkout(sink,{sites,faces,place,grade,style,seed,reveal,trimKind,trimCo
     const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),F=place.face(face.line),l=face.line;
     for (let i=0;i<n;i++) {
       const s=q.s0+(q.s1-q.s0)*(i+.5)/n,g=Math.max(grade(face,s-.6),grade(face,s+.6));
-      if (g>-1.35) continue;
+      if (g>-.8) continue;
+      if (g>-1.35) {
+        // A basement half out of the ground has a row of small hopper windows under the floor.
+        const y=Math.max(g+.2,-.82),h=-.4-y;
+        if (h<.26 || anchors.some(a=>a.side===face.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.7)) continue;
+        sites.push({side:face.side,u:l.u+l.ru*s,v:l.v+l.rv*s,w:.8,top:-.3});
+        pane(sink,F,s,y,.8,h,OPEN.slider,style.frame,seed,reveal);
+        continue;
+      }
       const full=g<-2.15,y=full?Math.max(g+.05,-2.5):Math.max(g+.45,-1.25),top=-.38,h=full?Math.min(2.02,top-y):top-y;
       if (h<.4) continue;
       if (anchors.some(a=>a.side===face.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.9 && (a.top ?? 0)<1)) continue;

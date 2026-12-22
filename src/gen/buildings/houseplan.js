@@ -15,7 +15,9 @@ export const storeysFor=(eave,slab=false)=>eave<(slab?4.7:3.5)?1:eave<4.75?1.5:e
 /** Height of a finished floor over its own door grade. */
 export const floorLift=slab=>slab?.14:.34;
 
-export function floorsFor(storeys) {
+/** Floors of one mass. attic: rooms in a steep roof, lit where its gable ends are tall enough. */
+export function floorsFor(storeys,attic=false) {
+  if (attic) return [{y:0,sill:.78,head:2.1},{y:2.62,sill:.6,head:1.85,attic:true}];
   if (storeys===1.5) return [{y:0,sill:.45,head:1.2,short:true},{y:1.3,sill:.95,head:2.25}];
   const out=[];
   for (let k=0;k<Math.floor(storeys);k++) out.push({y:k*STOREY,sill:.78,head:2.1});
@@ -129,9 +131,11 @@ export function designHouse(o) {
   const m=wings[0].rect,W=m[2]-m[0],D=m[3]-m[1],short=Math.min(W,D),ratio=Math.max(W,D)/short;
   const alongFront=front%2===1?'u':'v',across=alongFront==='u'?'v':'u',longAxis=W>=D?'u':'v';
   let axis=seen?.axis ?? (ratio>1.16?longAxis:old && area<150?across:alongFront);
-  let hipped=random()<district.hip && !(storeys===1.5);
+  let hipped=random()<district.hip && massing.form!=='cape';
   let slope=district.pitch*(.94+Math.round(random()*3)*.05);
-  const maxRise=storeys<=1?3.1:3.5;
+  // Rooms in the roof need the height for them.
+  const attic=massing.form==='cape',maxRise=attic?4.1:storeys<=1?3.1:3.5;
+  if (attic) slope=Math.max(slope,.72);
   slope=Math.min(slope,maxRise/(short/2));
   if (o.style.roofCode===1) slope=Math.min(slope,.42);
   if (seen && seen.pitch>7) slope=Math.max(.1,Math.min(1.5,Math.round(Math.tan(seen.pitch*Math.PI/180)*24)/24));
@@ -228,14 +232,20 @@ export function designHouse(o) {
     }
     solids.push(finish(solid({rect,eave:e,slope:s,axis:ax,type,hip:hips,hipped:hip,rise,storeys:st,low,parent:w.parent,side,buried:p?(side+2)%4:null})));
   });
+  // Floors of one measured piece. The form of the house was read from its whole roof; an eave alone cannot tell a tall one-floor
+  // wall from a low one of two.
+  const floorsUnder=e=>{
+    const n=storeysFor(e,o.slab),{form}=massing;
+    return !form?n:form==='ranch' || form==='cape'?1:form==='split'?(e<3.45?1:e<5?1.5:2):e<4.3?1:Math.max(2,n);
+  };
   let pieces=solids,fit=null;
   if (seen && seen.planes.length) {
     fit=fitRoofs(solids,seen,finish);
     if (fit) {
       pieces=fit.solids;
       for (const [i,s] of pieces.entries()) {
-        const st=s.dormer?s.storeys:storeysFor(s.eave,o.slab);
-        pieces[i]=solid({...s,storeys:st,low:i>0 && !s.decor && st<storeysFor(pieces[0].eave,o.slab)});
+        const st=s.dormer?s.storeys:floorsUnder(s.eave);
+        pieces[i]=solid({...s,storeys:st,low:i>0 && !s.decor && st<floorsUnder(pieces[0].eave)});
       }
       storeys=pieces[0].storeys;eave=pieces[0].eave;slope=pieces[0].slope;
     }
@@ -254,7 +264,7 @@ export function designHouse(o) {
       if (index>=0) point.run={...run,solid:index};
     }
   }
-  const plan={solids:pieces,eave,slope,front,storeys,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
+  const plan={solids:pieces,eave,slope,front,storeys,form:massing.form,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
     garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
     door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
   if (!fit && !profile) addFrontGable(plan,o,list,garage,door);

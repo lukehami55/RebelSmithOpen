@@ -1,7 +1,10 @@
 // Read: what the sources show of one building, as plain observations with confidences.
 import {inside} from './poly.js';
+import {ownPlanes} from './forms.js';
 
 export const TRUST=.45;
+// Up to this size a roof is a home's or its garage's, and is looked for among the trees.
+const DOMESTIC=620;
 
 /**
  * LiDAR roof -> {ground, eave, ridge, flat, pitch, axis, confidence, good, levels, planes (building frame)} or null.
@@ -9,18 +12,24 @@ export const TRUST=.45;
  */
 export function readRoof(roof,frame,footArea) {
   if (!roof || roof.points<10) return null;
-  const planes=roof.confidence<TRUST?[]:roof.planes.map(p=>({
+  const sure=roof.confidence>=TRUST,home=footArea<DOMESTIC,all=!sure && !home?[]:roof.planes.map(p=>({
     a:p.a*frame.c+p.b*frame.s,b:-p.a*frame.s+p.b*frame.c,c:p.a*frame.cx+p.b*frame.cz+p.c-roof.ground,
     area:p.area,pitch:p.pitch,poly:p.polygon.map(q=>frame.local(q[0],q[1])),
   })).filter(p=>p.pitch<62 && p.poly.length>2);
+  // Crowns over a roof spoil the trust in the whole cloud, not in the planes under them: where the house's own planes still
+  // cover half of it, they are its roof.
+  const own=home?ownPlanes(all,footArea):[],cover=own.reduce((s,p)=>s+p.area,0)/footArea;
+  const through=!sure && cover>.3 && own[0].area>footArea*.15,good=sure || through,planes=!good?[]:through?own:all;
   // Ridge direction relative to the building's own long axis, folded to the nearest of its two axes.
   let axis=null;
   if (roof.axis!==null && roof.axis!==undefined && Number.isFinite(roof.axis)) {
     const t=Math.abs(((roof.axis-frame.angle)%Math.PI+Math.PI)%Math.PI);
     axis=Math.min(t,Math.PI-t)<Math.PI/4?'u':'v';
   }
-  return {ground:roof.ground,eave:roof.eave,ridge:Math.max(roof.ridge,roof.eave),p95:roof.p95,flat:roof.flat,pitch:roof.pitch,axis,peaks:roof.peaks,
-    confidence:roof.confidence,good:roof.confidence>=TRUST,tree:roof.treeCover ?? 0,planes,cells:roof.cells ?? null,levels:roof.flat && roof.confidence>=TRUST?readLevels(planes,footArea):null};
+  const top=through?Math.max(...own.map(p=>p.hi)):roof.ridge,eave=through?Math.max(2,Math.min(...own.filter(p=>p.area>footArea*.08 || p===own[0]).map(p=>p.lo))):roof.eave;
+  const pitched=own.filter(p=>p.pitch>=9),flat=through?pitched.reduce((s,p)=>s+p.area,0)<.45*cover*footArea:roof.flat;
+  return {ground:roof.ground,eave,ridge:Math.max(top,eave),p95:roof.p95,flat,pitch:through?(pitched[0] ?? own[0]).pitch:roof.pitch,axis,peaks:roof.peaks,
+    confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,levels:flat && good?readLevels(planes,footArea):null};
 }
 
 // Flat roofs at clearly different heights, lowest first.

@@ -30,6 +30,7 @@ import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
+import {measureForm,formOf,settleForms} from './forms.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
@@ -221,6 +222,7 @@ export function planBuildings(tile) {
   }
   roadPads(records);
   historicRows(records,tile.housing);
+  houseForms(records,tile);
   const plans=records.map(r=>planOne(r,tile,ctx,records,owned)).filter(Boolean);
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
@@ -236,6 +238,23 @@ function skewed(r) {
   const turn=first.wings[0].rot,f=makeFrame(r.reg.frame.cx,r.reg.frame.cz,r.reg.frame.angle+turn);
   r.reg={...r.reg,frame:f,local:r.reg.ring.map(q=>f.local(...q))};
   r.skew={...first,wings:first.wings.map(w=>({...w,rot:w.rot-turn}))};
+}
+
+/** The form of every house of the tile (forms.js): a mapped count of floors first, then the survey, then the houses like it. */
+function houseForms(records,tile) {
+  const homes=records.filter(r=>r.kind==='house' && !r.parts).map(r=>{
+    const {f}=r,year=f.year || tile.housing?.at(f.x,f.z).year;
+    r.seenSide=streetSide('house',r.reg,r.reg.box,r.roads,null);
+    const side=r.front ?? driveFront(r.reg,r.seenSide.side,tile.driveHints?.get(r.b.id));
+    const m=r.obs?.own?.length?measureForm(r.obs.own,{area:f.area,wid:f.wid,grade:frontRise(r.obs,r.reg,side,tile)}):null;
+    return {r,x:f.x,z:f.z,area:f.area,wid:f.wid,form:m && formOf(m,year)};
+  });
+  settleForms(homes).forEach((form,i)=>{
+    const {r}=homes[i],n=r.f.levels;
+    // A count of floors says nothing of half floors.
+    r.f.form=n>=2 && (form==='ranch' || !form)?'two':n===1 && (form==='two' || !form)?'ranch':form;
+  });
+  for (const r of records) if (r.obs) delete r.obs.own;
 }
 
 const vivid=c=>{const m=Math.max(...c);return m>.02 && (m-Math.min(...c))/m>.3;};
@@ -456,16 +475,17 @@ export function eligibleWaterTank(p) {
 function planOne(r,tile,ctx,records,owned) {
   const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
-  const seenSide=streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  const seenSide=kind==='house' && r.seenSide || streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
-  const lift=floorLift(isSlab(tile.region) && kind!=='rowhouse');
+  const slab=isSlab(tile.region) && kind!=='rowhouse',raise=slab?0:raisedBasement(obs,f),lift=floorLift(slab)+raise;
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=datedOf(f,builtOf(f,tile.housing,ctx,shore)),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
+  if (raise) p.raise=raise;
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
@@ -551,11 +571,16 @@ function planOne(r,tile,ctx,records,owned) {
  */
 export function streetGrade(obs,reg,side,tile,kind) {
   if (!obs?.good || obs.flat || !tile.rawHeight || !['house','townhouse','rowhouse','tripledecker'].includes(kind)) return obs;
-  const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],cu=(u0+u1)/2+nu*((u1-u0)/2+1.6),cv=(v0+v1)/2+nv*((v1-v0)/2+1.6);
-  const along=[nv*(u1-u0)/2,nu*(v1-v0)/2],g=[-.3,0,.3].map(k=>tile.rawHeight(...reg.frame.world(cu+along[0]*k,cv+along[1]*k))).sort((a,b)=>a-b)[1];
-  const d=Math.min(3.2,g-obs.ground);
+  const d=Math.min(3.2,frontRise(obs,reg,side,tile));
   if (!(d>.6) || obs.eave-d<2.3) return obs;
   return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),street:d};
+}
+/** How much higher the yard before the street side stands than the ground a roof was measured from. */
+function frontRise(obs,reg,side,tile) {
+  if (!tile.rawHeight) return 0;
+  const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],cu=(u0+u1)/2+nu*((u1-u0)/2+1.6),cv=(v0+v1)/2+nv*((v1-v0)/2+1.6);
+  const along=[nv*(u1-u0)/2,nu*(v1-v0)/2],g=[-.3,0,.3].map(k=>tile.rawHeight(...reg.frame.world(cu+along[0]*k,cv+along[1]*k))).sort((a,b)=>a-b)[1];
+  return g-obs.ground;
 }
 
 /**
@@ -568,6 +593,13 @@ export function mainEave(obs,f,kind) {
   if (!big.length) return obs;
   const edge=big.map(q=>Math.min(...q.poly.map(([u,v])=>q.a*u+q.b*v+q.c))).reduce((a,b)=>a+b,0)/big.length,eave=Math.min(obs.ridge-.8,edge);
   return eave>obs.eave+.7?{...obs,eave,low:obs.eave}:obs;
+}
+
+/** How far a basement lifts the floor of a one-storey house: what its measured wall has over a tall room and a plain foundation. */
+export function raisedBasement(obs,f) {
+  if (!obs?.good || obs.flat || f.form!=='ranch' && f.form!=='cape') return 0;
+  const over=Math.min(1,obs.eave-floorLift(false)-3);
+  return over>.25?Math.round(over*20)/20:0;
 }
 
 function worldAnchor(p,a) {
