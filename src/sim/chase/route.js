@@ -33,17 +33,17 @@ export function routeFrom(path) {
 }
 
 // Keep tile decoding and path finding off the loading screen's animation thread.
-let worker,connected=false,nextId=0;
+let worker,connected=null,nextId=0;
 function requestPath(start,target,signal,net) {
   if (!worker) {
     worker=new Worker(new URL('./route-worker.js',import.meta.url),{type:'module'});
-    connected=false;
+    connected=null;
   }
-  if (net && !connected) {
+  if (net && connected!==net) {
     const line=new MessageChannel();
     net.postMessage({type:'client',port:line.port1},[line.port1]);
     worker.postMessage({type:'net',port:line.port2},[line.port2]);
-    connected=true;
+    connected=net;
   }
   const id=++nextId,job=worker;
   return new Promise((resolve,reject)=>{

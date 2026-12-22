@@ -7,6 +7,23 @@
   <title>RebelSmith Simulator</title>
   <link rel="icon" type="image/svg+xml" href="/brand/icon.svg">
   <meta name="theme-color" content="#0b0c0e">
+  <script>
+    // Shown when a file the start needs does not arrive. It needs no other file itself, so it stands in the page (index.html and
+    // simulator.html alike); ui/startup.js calls it for what fails later in the start.
+    function startFailed() {
+      if (!document.body) {addEventListener('DOMContentLoaded',startFailed);return;}
+      if (document.getElementById('start-failed')) return;
+      document.body.innerHTML='<main id="start-failed" role="alert" style="position:fixed;inset:0;display:grid;place-items:center;padding:1.5rem;font:500 16px/1.5 system-ui,sans-serif;color:#f4f3ee;background:#0b0c0e">'+
+        '<section style="max-width:33rem"><strong style="color:#76ff03;text-transform:uppercase;letter-spacing:.08em;font-size:.85rem">RebelSmith OpenWorld</strong>'+
+        '<h1 style="font-size:clamp(2rem,6vw,3rem);line-height:1.08;margin:1rem 0">The game did not finish loading</h1>'+
+        '<p style="color:#c7cbd1">Part of it could not be downloaded. Check your internet connection, then try again.</p>'+
+        '<button type="button" style="border:0;border-radius:.25rem;padding:.6rem 1rem;font:inherit;font-weight:700;background:#76ff03;color:#0b0c0e;cursor:pointer">Try again</button></section></main>';
+      const again=document.querySelector('#start-failed button');
+      again.onclick=()=>location.reload();
+      again.focus();
+    }
+    addEventListener('error',event=>{if (event.target.tagName==='SCRIPT') startFailed();},true);
+  </script>
 </head>
 <body>
   <canvas id="scene" aria-label="World view"></canvas>

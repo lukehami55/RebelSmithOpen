@@ -22,6 +22,7 @@ import {createHud} from './hud.js';
 import {obstacleName,readLie} from './lie.js';
 import {clicking,createCharge} from './charge.js';
 import {createArrival} from '../ui/arrival.js';
+import {startFailed} from '../ui/startup.js';
 import {reduced} from '../ui/dom.js';
 import {createMapSource} from '../game/nav/map-source.js';
 
@@ -115,9 +116,8 @@ async function open(chosen) {
   arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
   try {await (building ??= build());} catch (error) {
     building=null;
-    console.error(error);
     toSetup();
-    setup.say('The world could not start. Reload and try again.',true);
+    startFailed(error);
     return;
   }
   if (state!=='loading' || pins!==chosen) return;

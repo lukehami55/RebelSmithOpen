@@ -6,6 +6,7 @@ import {loadSettings,TIERS} from '../../settings.js';
 import {tierOf} from '../../game/settings.js';
 import {withinLower48} from '../../data/geography.js';
 import {createArrival} from '../../ui/arrival.js';
+import {startFailed} from '../../ui/startup.js';
 import {reduced} from '../../ui/dom.js';
 import {clamp,wrap} from '../../game/core/math.js';
 import {rng} from '../../core/rng.js';
@@ -101,7 +102,7 @@ async function open(chosen) {
     become('loading');
   } catch (error) {
     if (!kit) building=null;
-    if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
+    if (id===visit) {toSetup();startFailed(error);}
   }
 }
 function leaveRound() {

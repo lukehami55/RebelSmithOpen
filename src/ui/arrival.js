@@ -20,7 +20,7 @@ export function createArrival({onCancel,onRetry}) {
   const shine=el('span',{className:'shine','aria-hidden':'true'});
   const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill,shine);
   const stage=el('div',{className:'arrival-stage'});
-  const retry=btn('Retry',{className:'primary small',hidden:true,onclick:()=>onRetry(at)});
+  const retry=btn('Try again',{className:'primary small',hidden:true,onclick:()=>onRetry(at)});
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
     el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();

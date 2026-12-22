@@ -19,6 +19,8 @@ import {syncMoorings} from '../render/water-occupancy.js';
 import {installRides} from '../gen/recreation/ride-view.js';
 
 export const TILE=256;
+/** What a loading screen says while `world.broken`. */
+export const BROKEN='Part of the game could not be downloaded. Check your internet connection, then try again.';
 const GROUND=new Set(['ground','street','deck','lot','driveAsphalt','driveConcrete','sidewalk','gutter','curb','trail','bed','concrete','ballast','apron','gravelYard','dirtYard']);
 
 export const GROUND_KINDS=[...GROUND];
@@ -68,8 +70,8 @@ export class World {
     this.joints=new Map(); // junction links by id
     this.network={lanes:[],links:[],walks:[],byId:new Map(),version:0};
     // One worker speaks to the services for all the others: src/data/net.js.
-    this.net=new Worker(new URL('../data/net-worker.js',import.meta.url),{type:'module'});
-    this.net.onmessage=({data})=>{if (data.type==='log') this.netLog?.(data.log);else this.wire=data;};
+    this.netTries=0;
+    this.startNet();
     const cores=navigator.hardwareConcurrency || 4;
     // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
     if (typeof __TILE_VERSION__==='string' && __TILE_VERSION__) {
@@ -112,7 +114,35 @@ export class World {
     this.lags=[]; // [worker, epoch ms, ms its timer has been late in all]: how busy each worker was
   }
 
+  startNet() {
+    const net=this.net=new Worker(new URL('../data/net-worker.js',import.meta.url),{type:'module'});
+    this.netFault=0;
+    net.onmessage=({data})=>{
+      this.netFault=this.netTries=0;
+      if (data.type==='log') this.netLog?.(data.log);else this.wire=data;
+    };
+    net.onerror=event=>{
+      console.warn('Network worker:',event.message ?? 'did not load');
+      this.netFault=performance.now();
+    };
+  }
+  /** After an error it may well go on, and then it answers within the second (update asks for its stats). One that has not in four, or
+   *  never came, is replaced; the others start again on lines to the new one, with what they still owe. */
+  checkNet(now) {
+    if (!this.netFault || now-this.netFault<4000) return;
+    this.netTries++;
+    this.net.terminate();
+    this.startNet();
+    if (this.origin) this.net.postMessage({type:'open',origin:this.origin});
+    this.generation.renew(this.net);
+    this.told=null;
+  }
+  /** The workers' own files do not arrive: nothing will ever stand. For the loading screens; open() has them tried again. */
+  get broken() {return this.netTries>2 || this.generation.broken;}
+
   open(origin,{markets=false}={}) {
+    this.netTries=0;
+    this.generation.retry();
     this.stream=new StreamStats();
     this.road=this.heading=null;
     this.reserved=null;
@@ -173,6 +203,7 @@ export class World {
     this.tell(ahead);
     if (!this.askedWire || performance.now()-this.askedWire>1000) {
       this.askedWire=performance.now();
+      this.checkNet(this.askedWire);
       this.generation.check(this.askedWire);
       this.net.postMessage({type:'stats'});
     }

@@ -23,6 +23,7 @@ import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
 import {createWildlife} from './game/wildlife/index.js';
+import {BROKEN} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
@@ -134,7 +135,11 @@ else {
 }
 
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
-  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory)});
+  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory)}).catch(error=>{
+  // The page that offers to try again (index.html) loads this one anew: it comes back to the place that was asked for.
+  if (wanted && !match) rememberDestination(wanted);
+  throw error;
+});
 const sun=createSun(scene,sky.light.direction,tier.shadows);
 const ground=createGroundMaterials(textures);
 const reflects=settings.quality==='high';
@@ -452,7 +457,7 @@ function updateLoading(now) {
   shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
-    waiting,note:waiting?'Waiting for the host’s starting point…':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
+    waiting,note:waiting?'Waiting for the host’s starting point…':world.broken?BROKEN:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) {

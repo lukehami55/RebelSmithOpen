@@ -21,6 +21,7 @@ import {flightWindow,forecastTiles,NEAR,pointAtTime,readyAround} from './flight-
 import {clicking,createCharge} from '../charge.js';
 import {createTally} from './tally.js';
 import {createArrival} from '../../ui/arrival.js';
+import {startFailed} from '../../ui/startup.js';
 import {spanOf} from './minimap.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -146,7 +147,7 @@ async function open(chosen) {
     building=null;
     console.error(error);
     toSetup();
-    setup.say('The world could not start. Reload and try again.',true);
+    startFailed(error);
     return;
   }
   if (state!=='loading' || pin!==mine) return;

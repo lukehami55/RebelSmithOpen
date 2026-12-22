@@ -16,7 +16,7 @@ import {createGrass} from '../gen/vegetation/grass.js';
 import {env} from '../render/environment.js';
 import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
-import {TILE} from '../world/world.js';
+import {BROKEN,TILE} from '../world/world.js';
 import {prepare,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
 import {placeSeason,setSeason,SUMMER} from '../render/season.js';
@@ -115,7 +115,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       // shots. Horizon continues streaming beyond this during the fade.
       const reach=Math.min(2400,Math.max(1250,Math.hypot(target.x,target.z)+256));
       const far=horizon.needed(0,0,reach),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
-      const elapsed=(now-startedAt)/1000,dead=stuck>need.size*.6;
+      const elapsed=(now-startedAt)/1000,dead=world.broken || stuck>need.size*.6;
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
       let ready=false;
       if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
@@ -132,7 +132,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
         warming=view.warm().catch(error=>{compiled=-1;console.warn('compile',error);}).finally(()=>{warming=null;});
       }
       return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
-        note:dead?'The survey services are not answering for this place. Try again shortly or choose another.':`${done} of ${need.size} tiles`};
+        note:world.broken?BROKEN:dead?'The survey services are not answering for this place. Try again shortly or choose another.':`${done} of ${need.size} tiles`};
     },
     /** Streams around a point that may be moving fast (a ball in the air). heading: its way over the ground, m/s, when the caller knows it better. */
     update(at,dt,quick=false,heading=null) {

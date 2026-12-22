@@ -1,10 +1,6 @@
 // Which game the launcher asked for. Without a mode, or with one that does not exist, it is the target game.
-import {supported} from '../ui/startup.js';
+import {startFailed,supported} from '../ui/startup.js';
 const mode=new URLSearchParams(location.search).get('mode')?.toLowerCase();
-if (supported()) {
-  if (mode==='destruction') import('./sandbox/main.js');
-  else if (mode==='chase') import('./chase/main.js');
-  else if (mode==='fire') import('./fire/main.js');
-  else if (mode==='monster') import('./monster/main.js');
-  else import('./main.js');
-}
+const game=()=>mode==='destruction'?import('./sandbox/main.js'):mode==='chase'?import('./chase/main.js'):mode==='fire'?import('./fire/main.js'):
+  mode==='monster'?import('./monster/main.js'):import('./main.js');
+if (supported()) game().catch(startFailed);
