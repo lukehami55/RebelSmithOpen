@@ -30,7 +30,7 @@ export function createModelScene(canvas,{reduced=false}={}) {
       float line=1.-min(smoothstep(0.,w.x*1.3,.5-g.x),smoothstep(0.,w.y*1.3,.5-g.y));
       float sun=clamp(dot(normalize(vN),normalize(vec3(.45,.8,.3))),0.,1.);
       vec3 c=vec3(.017,.02,.022)*(.5+sun*1.2)+vec3(.022,.03,.026)*line*(1.-smoothstep(300.,1600.,length(vAt.xz)));
-      float front=exp(-pow(length(vAt.xz)/900.-vAge*.7,2.)*60.)*smoothstep(2.,.3,vAge);
+      float past=length(vAt.xz)/900.-vAge*.7,front=exp(-past*past*60.)*smoothstep(2.,.3,vAge);
       c+=vec3(.18,1.,.004)*front*.16;
       ${TAIL}}`,u);
   const street=shader(`attribute float born;attribute vec3 shade;varying float vAge;varying float vTone;

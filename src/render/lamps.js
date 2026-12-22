@@ -129,8 +129,9 @@ export function createLamps({scene,instancer,world,renderer}) {
     fragmentShader:`varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
       void main(){
         vec3 v=normalize(cameraPosition-vAt);
-        float edge=pow(1.-abs(dot(v,vN)),1.4),d=distance(cameraPosition,vAt);
-        float a=vK*.016*edge*pow(1.-vAlong,1.6)*smoothstep(0.,.08,vAlong)*smoothstep(4.,14.,d)*(1.-smoothstep(380.,620.,d));
+        // At a triangle's edge what is handed over can lie a hair outside its range: pow of less than nothing is no number, and bloom makes a black block of it.
+        float edge=pow(max(0.,1.-abs(dot(v,vN))),1.4),d=distance(cameraPosition,vAt);
+        float a=vK*.016*edge*pow(max(0.,1.-vAlong),1.6)*smoothstep(0.,.08,vAlong)*smoothstep(4.,14.,d)*(1.-smoothstep(380.,620.,d));
         gl_FragColor=vec4(vec3(.95,.97,1.)*a,1.);
         #include <colorspace_fragment>
       }`});
