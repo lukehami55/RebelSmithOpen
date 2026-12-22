@@ -48,7 +48,7 @@ export class Horizon {
   constructor({scene,world,ground,water,trees=null}) {
     Object.assign(this,{scene,world,ground,water,trees});
     this.patches=new Map();
-    this.pending=new Map(); // patch key -> worker
+    this.pending=new Map(); // patch key -> worker (the distance workers, then the tile workers)
     this.failed=new Map();
     this.failedAt=new Map();
     this.queue=[];
@@ -161,15 +161,23 @@ export class Horizon {
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
-    const loads=this.world.distance.map(()=>0),depth=4;
-    const installing=installingKeys(this.queue,this.world.quick,depth*loads.length);
-    for (const [key,w] of this.pending) if (!installing?.has(key)) loads[w]++;
+    // Behind the loading screen a tile worker with no tile in hand makes distant patches too, two at a time: the last tiles keep only some
+    // of them busy, and the player waits for the near ring as well. In play they are left free for the tiles ahead.
+    const {distance,workers=[],quick}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
+    if (quick && workers.length) {
+      const made=new Set(this.world.queue.map(packet=>packet.key));
+      for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key)) most[distance.length+p.worker]=0;
+    }
+    const installing=installingKeys(this.queue,quick,depth*crew.length);
+    for (const [key,w] of this.pending) if (!installing?.has(key) && w<loads.length) loads[w]++;
     while (wanted.length) {
-      const worker=loads.indexOf(Math.min(...loads)),next=wanted.shift();
-      if (loads[worker]>=depth) break;
+      let worker=-1;
+      for (let i=0;i<loads.length;i++) if (loads[i]<most[i] && (worker<0 || loads[i]<loads[worker])) worker=i;
+      if (worker<0) break;
+      const next=wanted.shift();
       loads[worker]++;
       this.pending.set(next.key,worker);
-      this.world.distance[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});
+      crew[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});
     }
     // About a place the player left behind (world.anchors) the far country stays, undrawn, until they come back.
     for (const [key,p] of this.patches) {
