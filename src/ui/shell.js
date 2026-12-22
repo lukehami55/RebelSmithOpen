@@ -15,10 +15,11 @@ export const PLACES=[
 ];
 
 /**
- * onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
+ * onPick(place) a place chosen on the launch screen but not launched yet, onUnpick() let go again; onAnyway() entered though the street
+ * map is missing. onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
  * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season likewise; waypoint: the game's.
  */
-export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch}) {
+export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch,onPick,onUnpick,onAnyway,outage,onReload}) {
   let mode='start',map=null,chosen=null,finder=null,lobby=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
   const mapBox=el('div',{className:'map','aria-label':'Map. Pick a spot to drop a pin.'}),mapNote=el('p',{className:'map-note'});
@@ -32,8 +33,8 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     onBack() {if (mode==='pause') pause.back();else if (mode==='start' && !finder?.back() && narrow.matches) panel(false);},
     onMenu() {if (mode==='pause') onResume();},
   });
-  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav,onLeave,inMatch});
-  const arrival=createArrival({onCancel() {onCancel();start();},onRetry:place=>onOpen({...place})});
+  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav,onLeave,inMatch,outage,onReload});
+  const arrival=createArrival({onCancel() {onCancel();start();},onRetry:place=>onOpen({...place}),onAnyway});
   const stage=['scene','hud'].map(id=>document.getElementById(id));
   document.body.append(sheet,arrival.root,pause.root,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
   // Behind a menu nothing can be clicked, focused or typed into.
@@ -91,9 +92,10 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     lobby=createLobby({onOpen,onLeave,locations,action,resetPanel:()=>panel(false),
       kidsMode:settings.find(s=>s.key==='kidsMode').get()==='on',onKidsMode:on=>onSetting('kidsMode',on?'on':'off')});
     finder=createFinder({action,placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:lobby.launch,
-      onClear:resetPin,
+      onClear() {resetPin();onUnpick?.();},
       onChoose(place,{fly}) {
         chosen=place;
+        onPick?.(place);
         map?.show(place,{fly,jump:fly && narrow.matches,zoom:zoomFor(place)});
         if (narrow.matches) finder.input.blur();
         finder?.say(place.exact===false && place.kind && place.kind!=='house'?'Ready to launch. Adjust the pin on the map if needed.':'Ready to launch.');

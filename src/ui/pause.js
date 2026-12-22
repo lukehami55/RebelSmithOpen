@@ -17,7 +17,7 @@ const fullscreen={
   },
 };
 
-export function createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onHour,onTravel,nav,inMatch,onLeave}) {
+export function createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onHour,onTravel,nav,inMatch,onLeave,outage,onReload}) {
   const column=el('div',{className:'pause-main scroll'}),side=el('div',{className:'pause-side',hidden:true}),mapBox=el('div',{className:'map','aria-label':'Map. Click to choose a spot.'});
   side.append(mapBox);
   const root=el('section',{className:'pause',hidden:true,role:'dialog','aria-modal':'true','aria-label':'Paused'},column,side);
@@ -39,6 +39,7 @@ export function createPause({settings,controls,hour,season,here,waypoint,onResum
       return [brand(true),
         el('header',{},el('p',{className:'kicker',textContent:why || 'Paused'}),el('h1',{textContent:at.street || title}),el('p',{className:'lead',textContent:at.street?place.name:rest.join(', ')})),
         el('div',{className:'stack'},btn('Resume',{className:'primary wide',onclick:onResume,'data-first':''},glyph('resume')),inMatch?.()?btn('Leave Zombies',{className:'wide',onclick:()=>onLeave()}):btn('Choose a destination',{className:'wide',onclick:()=>show('destination')})),
+        outage?.()?el('section',{className:'way'},el('p',{textContent:'The street map did not answer here, so roads and buildings are missing.'}),el('div',{className:'row'},btn('Load this place again',{className:'small',onclick:()=>onReload()}))):null,
         m?el('section',{className:'way'},el('div',{},el('h2',{textContent:'Waypoint'}),el('b',{textContent:m.title}),away(at,m,units())),
           el('div',{className:'row'},btn(m.hidden?'Show':'Hide',{className:'small',onclick() {waypoint.toggle();show('home','[data-way]');},'data-way':''}),btn('Clear',{className:'small quiet',onclick() {waypoint.clear();show('home');}}))):null,
         time.root,year?.root,

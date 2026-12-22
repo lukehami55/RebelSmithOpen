@@ -469,6 +469,12 @@ export class World {
     tile.source.cover.dispose();
   }
 
+  /** These tiles are made again from the start: a source they went without may have come back. */
+  remake(keys) {
+    for (const key of keys) {this.drop(key);this.failed.delete(key);}
+    this.planned=0;
+  }
+
   /** Where the player left things they may come back to at a key press: [{x,z}]. */
   setAnchors(list) {
     const old=this.anchors;

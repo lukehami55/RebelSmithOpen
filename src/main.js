@@ -32,6 +32,8 @@ import {createGlide} from './ui/glide.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 import {crewParam,radiusParam} from './core/query.js';
+import {createEarly} from './world/early.js';
+import {MapWatch,mapless} from './world/map-outage.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
 const settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -41,6 +43,9 @@ const {renderer,scene,camera}=view,time={value:0};
 
 let origin=null,home={x:0,z:0},place=null,state='start',startedAt=0,last=0,game=null,opened=0,match=null;
 const geoOf=(x,z)=>{const [lat,lon]=toGeo(x,z,origin);return {lat,lon};};
+// A place picked on the launch screen is begun there (world/early.js); Launch goes on with it. Its shaders wait for Launch: linking
+// them holds the page for seconds.
+const early=createEarly({lay,drop:halt,frameOf});
 const shell=createShell({
   settings:SETTINGS.map(s=>({...s,get:()=>settings[s.key]})),
   controls:()=>match?[
@@ -51,6 +56,11 @@ const shell=createShell({
     ...game.controls.filter(([group,,key])=>['Everywhere','On foot'].includes(group) && !['cycle','enter','attack'].includes(key)),
   ]:game.controls,
   onOpen:go,
+  onPick:next=>{if (withinUsCoverage(next.lat,next.lon)) early.pick(next);},
+  onUnpick:()=>early.clear(),
+  onAnyway() {anyway=true;},
+  outage:()=>!match && barren(),
+  onReload:reload,
   onCancel:cancel,
   inMatch:()=>!!match,
   onLeave(message) {cancel();shell.start();if (message) shell.toast(message);},
@@ -71,11 +81,7 @@ const shell=createShell({
       const enabled=value==='on';
       game?.setKidsMode(enabled);
       // A fresh visit also restores damaged tiles and clears fires, wrecks and debris.
-      if (enabled && state==='pause') {
-        const {x,z}=game.focus,at=geoOf(x,z);
-        const name=game.traffic.index.nearest(x,z,38)?.lane.name || `${at.lat.toFixed(4)}, ${at.lon.toFixed(4)}`;
-        open(withinUsCoverage(at.lat,at.lon)?{...at,name}:place);
-      }
+      if (enabled && state==='pause') reload();
       return;
     }
     view.apply(key,value);
@@ -94,10 +100,17 @@ const shell=createShell({
     if (key==='units' && game) game.hud.units=value;
   },
 });
+/** The place opened afresh where the player is. */
+function reload() {
+  const {x,z}=game.focus,at=geoOf(x,z);
+  const name=game.traffic.index.nearest(x,z,38)?.lane.name || `${at.lat.toFixed(4)}, ${at.lon.toFixed(4)}`;
+  open(withinUsCoverage(at.lat,at.lon)?{...at,name}:place);
+}
 // A place asked for before the kits have loaded waits for them behind the same screen.
 let ready=false,wanted=null;
 function cancel() {
   wanted=null;
+  if (state==='loading' && origin) halt();
   state='start';
   game?.setPaused(true);
   match?.room?.close();
@@ -124,6 +137,7 @@ function go(next,session=match) {
   match=session;
   if (ready) {open(next);return;}
   wanted=next;
+  early.clear();
   shell.loading(next,{night:0,fov:settings.fov});
 }
 const linked=params.get('at')?.split(',',3).map(Number);
@@ -260,17 +274,36 @@ function leftBehind() {
 let modelsReady=false;
 game.ready.then(()=>{modelsReady=true;},error=>{console.error(error);modelsReady=true;});
 
+let events=false;
+/** The ground of a place: its frame, and an empty world that will be filled about its address. */
+function lay(next) {
+  // The frame is fixed on the Earth (data/frame.js): the address is home, not (0,0).
+  ({origin,home}=frameOf(next.lat,next.lon));
+  px=home.x;pz=home.z;vx=vz=0;
+  setAnchor(origin);
+  game.hud.openMap(origin,home);
+  life.reset();
+  plants.resetFelled();
+  // Optional event colliders must never differ between peers.
+  events=!match && settings.markets==='on';
+  world.open(origin,{markets:events,home});
+  horizon.open();
+}
+/** Whatever is under way for a place is given up. */
+function halt() {
+  world.open(origin,{markets:events,home});
+  horizon.open();
+}
 let arrivalMode='drive';
 function open(next,mode='drive') {
   if (!covered(next)) return;
   arrivalMode=mode;
   place=next;
   opened++;
-  // The frame is fixed on the Earth (data/frame.js): the address is home, not (0,0).
-  ({origin,home}=frameOf(next.lat,next.lon));
+  if (early.take(next) && !match && events===(settings.markets==='on')) ({home}=frameOf(next.lat,next.lon));
+  else lay(next);
   free.x=home.x;free.z=home.z;
   px=home.x;pz=home.z;vx=vz=0;
-  setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
   setYear(season());
@@ -283,18 +316,12 @@ function open(next,mode='drive') {
   }
   state='loading';
   if (match) game.prepareZombies();
-  warmed=null;lastWarm=null;arriveAt=null;glide.stop();
+  warmed=null;lastWarm=null;arriveAt=null;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
   game.waypoint.open(origin,next);
-  game.hud.openMap(origin,home);
-  life.reset();
-  plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
-  // Optional event colliders must never differ between peers.
-  world.open(origin,{markets:!match && settings.markets==='on',home});
-  horizon.open();
   if (!match) rememberDestination(next);
 }
 
@@ -440,10 +467,21 @@ function tellOutage(now,x,z) {
     shell.toast(/elevation|3DEP|terrain|ground/i.test(f.message)?'Elevation data is not answering. Still trying.':'Map data is not answering. Still trying.');
     return;
   }
+  // Entered all the same, or driven to: the ground stands without its streets, and what stands is not changed under the player.
+  if (!match && now-bareAt>90000 && barren()) {bareAt=outageAt=now;shell.toast('The street map is not answering here. Pause to load this place again.');}
 }
+let bareAt=-Infinity;
+/** Is the ground about the player bare for want of the street map? */
+function barren() {
+  const {x,z}=game.focus,own=world.tileAt(x,z);
+  return Boolean(own && mapless(own));
+}
+const streets=new MapWatch();
+let anyway=false; // the player goes in without the street map
 function updateLoading(now) {
   findArrival();
-  const need=world.needed(home.x,home.z),done=[...need].filter(k=>world.tiles.has(k)).length;
+  const need=world.needed(home.x,home.z),bare=anyway?{lost:[],short:false}:streets.update(world,need,`${Math.floor(home.x/256)},${Math.floor(home.z/256)}`,now),{short}=bare;
+  const done=[...need].filter(k=>world.tiles.has(k)).length-(short?bare.lost.length:0);
   const far=horizon.needed(home.x,home.z,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
@@ -452,9 +490,10 @@ function updateLoading(now) {
   shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
-    waiting,note:waiting?'Waiting for the host’s starting point…':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
+    waiting,anyway:short && world.tiles.size>need.size*.6,
+    note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
-  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
+  if (modelsReady && world.tiles.size && !short && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) {
       game.fleet.prime?.();
       // Keep the completion tied to this visit. A location change while a
@@ -494,8 +533,9 @@ function step(now) {
     camera.updateMatrixWorld();
     game.fleet.update(camera,frameTime,time.value,true);
   }
-  const at=free.on?free:state==='loading'?{x:home.x,y:0,z:home.z}:game.focus;
-  if (state!=='start') {
+  const begun=state==='loading' || state==='start' && early.place!==null;
+  const at=free.on?free:begun?{x:home.x,y:0,z:home.z}:game.focus;
+  if (state!=='start' || begun) {
     // A leap is not a speed.
     if (Math.hypot(at.x-px,at.z-pz)>60) vx=vz=0;
     else {vx+=((at.x-px)/dt-vx)*Math.min(1,dt*2);vz+=((at.z-pz)/dt-vz)*Math.min(1,dt*2);}
@@ -503,8 +543,8 @@ function step(now) {
     if (Math.hypot(vx,vz)>200) vx=vz=0;
     world.eye=camera.position;
     world.view=camera;
-    world.quick=state==='loading';
-    world.setAnchors(state==='loading' || free.on?[]:leftBehind());
+    world.quick=begun;
+    world.setAnchors(begun || free.on?[]:leftBehind());
     world.stream.active=state==='play';
     world.update(at.x,at.z,vx,vz);
     weather.update(dt);
@@ -555,6 +595,7 @@ requestAnimationFrame(frame);
 
 ready=true;
 if (wanted) open(wanted);
+early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
   draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},

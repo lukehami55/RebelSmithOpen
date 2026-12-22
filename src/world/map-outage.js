@@ -1,0 +1,37 @@
+// When the street map does not answer, a tile is in the end made without it: bare ground, no road, no house. That is a place nobody
+// asked for, so an address is not entered on such ground unasked: it is said, and the map is asked again.
+const MAP=/^(transportation|buildings): /;
+/** Was this tile made without the streets or the buildings of the map? */
+export const mapless=tile=>(tile.degraded ?? []).some(t=>MAP.test(t));
+
+const PAUSE=8000; // ms between two tries
+export class MapWatch {
+  constructor() {this.reset();}
+  reset() {this.probe=null;this.at=-Infinity;}
+  /**
+   * What the ground about an address (keys, `own` the address's tile) lacks of the map: {lost: tiles standing without it,
+   * short: too many to enter}. One tile is made again now and then to see whether the map is back; once it is, all of them.
+   */
+  update(world,keys,own,now) {
+    const lost=[],refused=[];
+    for (const key of keys) {
+      const tile=world.tiles.get(key),fail=world.failed.get(key);
+      if (tile?mapless(tile):false) lost.push(key);
+      else if (!tile && fail?.count>1 && MAP.test(fail.message)) refused.push(key);
+    }
+    // A street cut short at one far edge is no reason to wait at the door.
+    const short=lost.includes(own) || refused.includes(own) || lost.length+refused.length>keys.size*.1;
+    if (lost.length && !refused.length) {
+      const tried=world.tiles.get(this.probe);
+      if (tried && !mapless(tried)) {this.probe=null;world.remake(lost);}
+      else if (!this.probe || tried) {
+        if (now-this.at>PAUSE) {
+          this.at=now;
+          this.probe=lost.includes(own)?own:lost[0];
+          world.remake([this.probe]);
+        }
+      } else this.at=now;
+    }
+    return {lost,short};
+  }
+}
