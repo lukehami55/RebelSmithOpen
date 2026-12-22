@@ -24,6 +24,7 @@ import {crossingLines,medianCuts} from '../streetscape/crossings.js';
 import {dividedCrossings} from '../streetscape/divided-crossings.js';
 import {planControls} from '../roads/control.js';
 import {flaredMouth} from '../roads/flare.js';
+import {isLoose} from '../roads/surface.js';
 import {tapers} from '../roads/gores.js';
 import {medianPavement} from '../roads/medians.js';
 import {jointPavement} from '../roads/joints.js';
@@ -180,10 +181,31 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
     // corridor above, including any width transition added below.
     const target=isMinor(main)?lots:main.curbed?curbed:open;
     const entrance=minor && target!==lots && streets.filter(q=>!isMinor(q.edge)).length<=2;
-    target.push(entrance && through.length?subtract(joined,through):joined);
+    const paved=entrance && through.length?subtract(joined,through):joined;
+    // Where loose stone meets a sealed street, only the sealed arms' own corners are kerbed: the corners rounded off for the loose arm
+    // are its own surface, with no kerb return running round on to it.
+    if (target!==lots && streets.some(q=>isLoose(q.edge) && !isMinor(q.edge))) {
+      const sealed=(slips.length?kerbed:streets).filter(q=>!isLoose(q.edge));
+      const own=sealed.length?intersect(fillet(union(...sealed.map(arm)),radius),paved):[];
+      node.looseCorners=own.length?subtract(paved,own):paved;
+      open.push(node.looseCorners);
+      const lead=sealed.reduce((best,s)=>!best || s.edge.rank>best.rank?s.edge:best,null);
+      if (own.length) (isMinor(lead)?lots:lead.curbed?curbed:open).push(own);
+    } else target.push(paved);
   }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
   return {curbed:union(...curbed),open:union(...open),lots,drives,centres};
+}
+/** The ground of the gravel and dirt streets, less the sealed streets they meet. */
+export function looseRoads(edges,nodes,box) {
+  const loose=[],sealed=[];
+  for (const e of edges) if (!isMinor(e) && !e.bridge && overlaps(e.box,box,e.half+2)) {
+    if (isLoose(e)) loose.push(e);else sealed.push(e);
+  }
+  if (!loose.length) return [];
+  const near=sealed.filter(e=>loose.some(o=>overlaps(o.box,e.box,30)));
+  const corners=[...nodes.values()].map(n=>n.looseCorners).filter(r=>r?.length);
+  return subtract(union(...loose.map(e=>corridor(e.points,e.half+.3,{cap:'round'})),...corners),...near.map(e=>corridor(e.points,e.half,{cap:'butt'})));
 }
 function sharpTurn([a,b]) {
   const u=heading(a.edge,a.out?'a':'b'),v=heading(b.edge,b.out?'a':'b');
@@ -391,6 +413,12 @@ export function* regionSteps(tile,network,frontage,site) {
     streets.curbed=union(streets.curbed,intersect(kerbs,streets.open));
     streets.open=subtract(streets.open,kerbs);
   }
+  // Whatever else was laid along a gravel or dirt road (tapers, junction outlines, bays), it has no kerb: it all counts as open road.
+  const loose=looseRoads(edges,nodes,padded);
+  if (loose.length) {
+    streets.open=union(streets.open,intersect(streets.curbed,loose));
+    streets.curbed=subtract(streets.curbed,loose);
+  }
   // Crosswalk landings (streetscape/landings.js): each end lands behind its kerb; facing landings join through their refuge (cut at grade)
   // or corner, and the rest join the nearest walk.
   const landed=planLandings(crossings,union(streets.curbed,streets.open),islands,plan.lines,imagery);
@@ -506,7 +534,11 @@ export function* regionSteps(tile,network,frontage,site) {
   // Keep the very same edge as the street and ground meshes. Cleaning
   // consecutive nearly collinear points can turn a long shallow bend into
   // a chord behind the ground skirt. The curb sweep bounds its own error.
-  const curbed=union(street,lots,median.whole.length?intersect(offset(median.whole,.8),road):[]);
+  // Gravel lanes and gravel lots are travelled too, but nobody pours a kerb round loose stone.
+  const stone=[...edges.filter(e=>isMinor(e) && !e.bridge && e.service!=='driveway' && isLoose(e) && overlaps(e.box,padded,e.half)).map(e=>corridor(e.points,e.half+.3,{cap:'butt'})),
+    ...vectors.parking.filter(p=>isLoose(p) && overlaps(p.box,padded)).map(p=>polygonRegion([p]))];
+  const unkerbed=stone.length?intersect(union(...stone),lots):[];
+  const curbed=union(street,unkerbed.length?subtract(lots,unkerbed):lots,median.whole.length?intersect(offset(median.whole,.8),road):[]);
   // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
   const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge,accessBeds];
   yield;
@@ -517,7 +549,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
-  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,pavement:union(street,lots,road,hard),flats,flat,hard,hardGround:seenHard,
+  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:union(street,lots,road,hard),flats,flat,hard,hardGround:seenHard,
     openings:union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,
     ground};
 }

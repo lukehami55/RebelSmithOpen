@@ -183,8 +183,9 @@ export function* groundSteps(tile) {
   const curbed=createGrid(area,1,Uint8Array),plain=createGrid(area,1,Uint8Array),openings=createGrid(area,1,Uint8Array);
   fill(regions.curbed,curbed,1);
   fill(regions.road,plain,1);
-  const roadOnly=regions.road.length && regions.hard.length?distanceTo(plain,1):null;
+  const roadOnly=regions.road.length && (regions.hard.length || regions.unkerbed.length)?distanceTo(plain,1):null;
   fill(regions.hard,plain,1);
+  fill(regions.unkerbed,plain,1);
   // Use the actual pavement exit for both the lowered kerb and the tactile pad, including flared corners.
   // A density estimate on one arm can miss a kerbed island or a concrete landing on the opposite bank.
   const ramps=tile.landings?crossingRamps(tile.landings,vectors.paths,regions.pavement,area):rampsOf(controls,vectors.crossings ?? []);

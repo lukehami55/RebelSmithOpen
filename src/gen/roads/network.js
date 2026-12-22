@@ -17,6 +17,7 @@ import {fitApproaches} from './approaches.js';
 import {readBayHeads} from './sections.js';
 import {pairedYellow} from './marking-rules.js';
 import {insideRing} from '../../world/clearance.js';
+import {isLoose,likelySurfaces} from './surface.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -145,7 +146,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   const major=RANK[cls]>=5 && !link;
   // A trunk the inventory counts kerb parking on (HPMS PARKING 1, 2) is a town's street, never a freeway.
   const freeway=cls==='motorway' || (cls==='trunk' && rural || freewayish) && !(edge.facts?.hpms?.parking===1 || edge.facts?.hpms?.parking===2);
-  const curbed=!freeway && !(link && rural) && cls!=='track' && (cls==='service'?false:!rural && cls!=='unknown');
+  const curbed=!freeway && !(link && rural) && cls!=='track' && (cls==='service'?false:!rural && cls!=='unknown') && !isLoose(edge);
   let lanes,centre=0;
   const laneWidth=freeway?3.65:major?3.45:3.2;
   if (oneway) lanes=[Math.max(1,Math.min(6,Math.round((pavement-(freeway?3.6:major?1.2:1.2))/laneWidth))),0];
@@ -385,6 +386,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   alignRuns(edges,imagery);
   placeLines(edges);
   for (const edge of edges) if (edge.shift) edge.box=boxOf(edge.points);
+  likelySurfaces(edges,isMinor);
   fitDividedEntries(nodes,imagery);
   alignGores(nodes);
   fitSlipTurns(edges,heading);
@@ -466,6 +468,8 @@ function abutting(edge) {
   return out;
 }
 const SECTION=['half','lanes','centre','laneWidth','curbed','freeway','rural'],SHORT=90,REACH=380;
+// Where the seal ends the kerb ends with it: a piece takes its neighbour's kerb only from a neighbour made of the same.
+const sectionOf=(from,to)=>({...Object.fromEntries(SECTION.map(k=>[k,from[k]])),curbed:isLoose(from)===isLoose(to)?from.curbed:to.curbed});
 /** A short piece of a street is as wide as the longer piece it continues: it says too little about itself. */
 function evenWidths(edges) {
   const takes=[];
@@ -486,7 +490,7 @@ function evenWidths(edges) {
     const lanes=!edge.oneway && (edge.a===best.a || edge.b===best.b)?best.lanes.toReversed():best.lanes;
     // From a surveyed neighbour a long piece takes the lanes, and keeps its own pavement if it holds them.
     if (best.sure>=.75 && edge.length>SHORT) {if (String(lanes)!==String(edge.lanes) || best.centre!==edge.centre) takes.push([edge,{lanes,centre:best.centre,laneWidth:best.laneWidth,half:Math.max(edge.half,best.half),sure:.7,counted:'neighbour'}]);}
-    else if (best.half!==edge.half || String(lanes)!==String(edge.lanes)) takes.push([edge,{...Object.fromEntries(SECTION.map(k=>[k,best[k]])),lanes,sure:Math.min(.7,best.sure),counted:'neighbour'}]);
+    else if (best.half!==edge.half || String(lanes)!==String(edge.lanes)) takes.push([edge,{...sectionOf(best,edge),lanes,sure:Math.min(.7,best.sure),counted:'neighbour'}]);
   }
   // Read from what was measured, not from what was taken: an answer depends on neighbours alone.
   for (const [edge,section] of takes) Object.assign(edge,section);
@@ -511,7 +515,7 @@ function fillDips(edges) {
     if (!a || !b || a.o===b.o) continue;
     if (!edge.lanes.every((n,i)=>n<a.lanes[i] && n<b.lanes[i] || n===a.lanes[i] && n===b.lanes[i] && n>0) || String(edge.lanes)===String(a.lanes)) continue;
     const k=a.lanes[0]+a.lanes[1]<=b.lanes[0]+b.lanes[1]?a:b;
-    takes.push([edge,{...Object.fromEntries(SECTION.map(f=>[f,k.o[f]])),lanes:k.lanes,sure:.7,counted:'neighbour'}]);
+    takes.push([edge,{...sectionOf(k.o,edge),lanes:k.lanes,sure:.7,counted:'neighbour'}]);
   }
   for (const [edge,section] of takes) Object.assign(edge,section);
 }

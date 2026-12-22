@@ -7,6 +7,7 @@ import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {readEvidence} from './evidence.js';
 import {mineral} from './mineral.js';
+import {isLoose} from '../roads/surface.js';
 
 const LATTICE=8,LEVELS=[.12,.38,.64,.9];
 
@@ -62,8 +63,11 @@ function brightness(points,evidence) {
 /** One finish per planned drive, with unclassified tracks checked separately. */
 export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   const evidence=imagery?readEvidence({imagery}):null,usual=CONCRETE.has(area.biome),concrete=[],drives=tile?.drivePlan?.drives ?? [];
+  // Compacted stone: a drive off a gravel road, and a mapped one whose surface says so (or that opens on to a gravel road only).
+  const stone=[];
   let claimed=[];
   for (const d of drives) {
+    if (d.edge && isLoose(d.edge)) {d.finish='gravel';stone.push(d.region);claimed.push(d.region);continue;}
     const points=[];
     if (evidence) for (const p of samples(d.points,1)) for (const o of [-.7,0,.7]) points.push([p.x-p.dz*o,p.z+p.dx*o]);
     const l=evidence?brightness(points,evidence):null,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
@@ -87,6 +91,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   // Some unclassified map lines end out on vacant land. Keep the access,
   // but use compacted stone when its centre and both sides read as earth.
   // Only judge lines short enough for the 64 m halo to show both ends.
+  for (const e of edges) if ((e.service==='driveway' || e.cls==='unknown') && !e.bridge && isLoose(e) && overlaps(e.box,tile?.padded ?? e.box,4)) stone.push(corridor(e.points,e.half+.1));
   const loose=[];
   if (area.arid && imagery && rest.length) for (const e of edges) {
     if (e.cls!=='unknown' || e.bridge || e.surface || e.length>54 || !overlaps(e.box,tile.padded,4)) continue;
@@ -102,7 +107,8 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     }
     if (bare>=4 && bare>line.length*.6) loose.push(corridor(e.points,e.half));
   }
-  const gravel=loose.length?intersect(rest,union(...loose)):[],all=union(pale,more);
+  const lane=loose.length?intersect(rest,union(...loose)):[],all=union(pale,more);
+  const gravel=stone.length?union(lane,intersect(region,union(...stone))):lane;
   return {asphalt:all.length || gravel.length?subtract(region,all,gravel):region,concrete:gravel.length?subtract(all,gravel):all,gravel};
 }
 
