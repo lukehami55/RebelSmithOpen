@@ -36,7 +36,7 @@ export function addPorch(plan,o,door) {
   const run=door.run,[a,b]=door.free,f=plan.front,kind=o.model.porch,n=o.model.tone;
   if (kind==='stoop') return;
   const full=kind==='full',arch=kind==='arch';
-  let w=full?Math.min(b-a+.4,9):arch?Math.min(b-a,2.5+n%2*.4):Math.min(b-a,2.1+n%3*.5),depth=full?1.9+n%3*.2:arch?1.5:1.3+n%3*.2;
+  let w=full?Math.min(b-a+.4,9):arch?Math.min(b-a,2.5+n%2*.4):Math.min(b-a,2.4+n%3*.6),depth=full?1.9+n%3*.2:arch?1.5:1.5+n%3*.2;
   if (w<1.7) return;
   const s=full?(a+b)/2:Math.max(a+w/2,Math.min(b-w/2,door.s)),main=plan.solids[run.solid] ?? plan.solids[0],tall=main.eave>3.5;
   const rect=boxOf(at(run,s-w/2),at(run,s+w/2,depth)),back=(f+2)%4,over=[.25,.25,.25,.25],axis=f%2?'v':'u';

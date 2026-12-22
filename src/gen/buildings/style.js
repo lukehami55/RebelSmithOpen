@@ -26,6 +26,16 @@ export function biomeGroup(b) {
 }
 // Metal roofs on detached homes, old ones and the rest (RECS 2020).
 const METAL_ROOF={florida:[.15,.08],desert:[.12,.04],california:[.04,.02],texas:[.26,.06],south:[.22,.11],northeast:[.09,.06],northwest:[.09,.05],midwest:[.1,.05]};
+// Porches of a neighbourhood's models. Most homes had one before the war and have one again since about 1990; most of the
+// fifties and sixties went without. Shares after assessors' porch areas in three counties of Ohio and Iowa.
+function porchesOf(g,year) {
+  const warm=g==='florida' || g==='desert',mild=g==='california' || g==='texas';
+  if (year<1946) return ['full','full','gable','full','hip','full','stoop'];
+  if (year<1955) return ['full','stoop','gable','stoop','hip','full','stoop'];
+  if (year<1970) return warm || mild?['stoop','shed','stoop','full','stoop','gable','stoop']:['stoop','stoop','shed','stoop','gable','stoop','stoop'];
+  if (year<1990) return warm?['arch','stoop','shed','stoop','gable','stoop','hip']:mild?['shed','stoop','arch','gable','stoop','stoop','full']:['stoop','shed','gable','stoop','full','stoop','hip'];
+  return warm?['arch','gable','shed','arch','gable','stoop','hip']:mild?['shed','gable','arch','gable','hip','stoop','full']:['gable','full','shed','gable','hip','stoop','full'];
+}
 // How common each siding colour is (same order as WALLS.siding) under a warm brown roof, and under a grey or black one.
 const SIDING_WARM=[7,8,12,5,13,10,8,2,4,6,3,2,3,4,1,1],SIDING_COOL=[16,8,5,10,5,3,9,10,10,3,4,5,7,2,5,3];
 /** -1 grey .. 1 brown, of a linear colour. */
@@ -97,9 +107,7 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
     over:{florida:.55,desert:.5,california:.6,texas:.42,south:.4,northeast:.3,northwest:.5,midwest:era==='mid'?.6:.4}[g]};
   // Elevations differ by size class: a block of similar footprints was one builder's work.
   const r=rng(home(37+size*977)),muntins={northeast:.75,south:.65,midwest:.5,northwest:.35,texas:.6,florida:.35,desert:.25,california:.3}[g];
-  const porches=era==='old'?['full','full','gable','stoop','hip','full','stoop']:
-    g==='florida' || g==='desert'?['arch','stoop','shed','arch','gable','stoop','hip']:
-    g==='california' || g==='texas'?['shed','stoop','arch','gable','hip','stoop','full']:['gable','stoop','shed','hip','full','stoop','gable'];
+  const porches=porchesOf(g,built?.year ?? {old:1930,mid:1962,new:1995}[era]);
   const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),known=Boolean(built?.key!==undefined),base=weighted(r,claddings);
   // Painted clapboard is the old wood of the east and the south; stained cedar, shakes and board-and-batten the wood of the north and west.
   const painted=g==='northeast' || g==='south' || era==='old';
