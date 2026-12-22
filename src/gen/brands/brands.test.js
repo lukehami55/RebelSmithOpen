@@ -31,6 +31,17 @@ test('a brand needs its own name, not a word of it',()=>{
   assert.equal(recipeFor(place('Chase Field',0,0,{category:'stadium',kinds:['sports']})),null);
 });
 
+test('every recipe answers to the name on its own sign, small words and all',()=>{
+  const kinds={bofa:'bank',att:'mobile_phone_store',usps:'post_office'};
+  for (const r of BRANDS) if (r.text) assert.equal(recipeFor(place(r.text,0,0,{brand:r.text}))?.id,r.id,r.text);
+  for (const name of ['AT&T','AT&T Store','AT & T','at and t']) assert.equal(recipeFor(place(name,0,0,{category:kinds.att,kinds:[]}))?.id,'att',name);
+  assert.equal(recipeFor(place('Bank of America Financial Center',0,0,{category:'bank',kinds:[]}))?.id,'bofa');
+  assert.notEqual(recipeFor(place('Attic Thrift',0,0,{category:'thrift_store',kinds:['retail']}))?.id,'att');
+  assert.equal(signText(place('Bank of Hawaii',0,0,{brand:'Bank of Hawaii'})),'Bank of Hawaii');
+  assert.equal(signText(place('Bank of the Ozarks',0,0,{brand:'Bank of the Ozarks'})),'Bank of the Ozarks');
+  assert.equal(signText(place('Chipotle at Main Street',0,0,{brand:'Chipotle'})),'Chipotle');
+});
+
 test('standalone restaurant profiles change the silhouette within the same entrance clearance',()=>{
   const e={len:12,F:(s,y,d)=>[s,y,d],at:(s,d)=>[s,d]},pal={accent:[.8,.3,.1],coping:[.1,.1,.12]};
   const build=name=>{

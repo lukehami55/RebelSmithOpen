@@ -1,6 +1,7 @@
 // Recipes of common chains: proportions, finishes, colours and plain lettering. Data only, no artwork: each is a
 // choice among the kit's own pieces (see pieces.js). A recipe applies only where a place record names the business.
 //
+//   match  against the folded name (names.js): no capitals, marks or small words (the, of, and, at)
 //   text   lettering            ink    letter colour       panel  sign cabinet colour (none: letters on the wall)
 //   wall   [cladding, colour]   base   [cladding, colour] lower band       trim   coping and canopies
 //   roof   'mansard' | 'hip' | 'parapet'      tint   roof or mansard colour
@@ -98,7 +99,7 @@ export const BRANDS=[
   R('gamestop',/^gamestop\b/,{text:'GameStop',ink:'#f3f1ec',panel:'#1f1f22',wall:['eifs','#cfc5b1'],trim:'#b3202a',roof:'parapet',entry:'plain',accent:'#b3202a',site:'pylon',fit:small}),
   R('verizon',/^verizon\b/,{text:'verizon',ink:'#1d1d1f',wall:['eifs','#d6cfc1'],trim:'#b3202a',roof:'parapet',entry:'plain',accent:'#b3202a',site:'pylon',fit:small}),
   R('tmobile',/^t mobile\b/,{text:'T-Mobile',ink:'#f3f1ee',panel:'#d01072',wall:['eifs','#d6cfc1'],trim:'#d01072',roof:'parapet',entry:'plain',accent:'#d01072',site:'pylon',fit:small}),
-  R('att',/^at t( store)?$|^att\b/,{text:'AT&T',ink:'#1f7fc4',wall:['eifs','#d6cfc1'],trim:'#1f7fc4',roof:'parapet',entry:'plain',accent:'#1f7fc4',site:'pylon',fit:small}),
+  R('att',/^att\b/,{text:'AT&T',ink:'#1f7fc4',wall:['eifs','#d6cfc1'],trim:'#1f7fc4',roof:'parapet',entry:'plain',accent:'#1f7fc4',site:'pylon',fit:small}),
   R('greatclips',/^great clips\b/,{text:'Great Clips',ink:'#c4232b',wall:['eifs','#cfc5b1'],trim:'#8f877a',roof:'parapet',entry:'plain',accent:'#c4232b',site:'pylon',fit:small}),
   R('batteriesplus',/^batteries plus\b/,{text:'Batteries Plus',ink:'#f2c230',panel:'#1d1d1f',wall:['eifs','#cfc5b1'],trim:'#b3202a',roof:'parapet',entry:'plain',accent:'#b3202a',site:'pylon',fit:small}),
   // Fuel and convenience.
@@ -144,7 +145,7 @@ export const BRANDS=[
   // Banks, post, medical, hotels.
   R('wellsfargo',/^wells fargo\b/,{text:'WELLS FARGO',ink:'#f2c81e',panel:'#a3242a',wall:['brick','#8a7562'],base:['stone','#8f877a'],trim:'#5a4f45',roof:'parapet',entry:'tower',accent:'#8f877a',site:'monument',fit:small}),
   R('chase',/^chase( bank)?$|^jpmorgan chase/,{text:'CHASE',ink:'#f3f3ef',panel:'#1c4f9c',wall:['stone','#a3998a'],trim:'#1f2f4a',roof:'parapet',entry:'tower',accent:'#4a5560',site:'monument',fit:small}),
-  R('bofa',/^bank of america\b/,{text:'BANK OF AMERICA',ink:'#1c3f7c',wall:['stone','#b3ada2'],trim:'#8f8b84',roof:'parapet',entry:'tower',accent:'#a3998a',stripes:['#b3202a'],site:'monument',fit:small}),
+  R('bofa',/^bank america\b/,{text:'BANK OF AMERICA',ink:'#1c3f7c',wall:['stone','#b3ada2'],trim:'#8f8b84',roof:'parapet',entry:'tower',accent:'#a3998a',stripes:['#b3202a'],site:'monument',fit:small}),
   R('usbank',/^u ?s ?bank\b/,{text:'us bank',ink:'#f3f3ef',panel:'#1c3f7c',wall:['brick','#75564a'],base:['stone','#8f877a'],trim:'#1c3f7c',roof:'parapet',entry:'tower',accent:'#8f877a',site:'monument',fit:small}),
   R('pnc',/^pnc( bank)?\b/,{text:'PNC BANK',ink:'#e8742c',panel:'#2a3f5a',wall:['stone','#a3998a'],trim:'#2a3f5a',roof:'parapet',entry:'tower',accent:'#4a5560',site:'monument',fit:small}),
   R('tdbank',/^td bank\b/,{text:'TD Bank',ink:'#f3f3ef',panel:'#2f7a3a',wall:['brick','#75564a'],trim:'#2f7a3a',roof:'parapet',entry:'tower',accent:'#8f877a',site:'monument',fit:small}),

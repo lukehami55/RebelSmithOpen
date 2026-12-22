@@ -20,7 +20,8 @@ export function fold(text) {
   }
   return f;
 }
-const comparable=text=>plain(text).toLowerCase().replace(/&/g,' and ').replace(/'/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\b(the|inc|llc|co|corp|company|ltd|pa|pc|llp|of|and|at)\b/g,' ').replace(/\s+/g,' ').trim();
+// (AT&T is all small words: it would be left as a T.)
+const comparable=text=>plain(text).toLowerCase().replace(/\bat ?(&|and) ?t\b/g,'att').replace(/&/g,' and ').replace(/'/g,'').replace(/[^a-z0-9]+/g,' ').replace(/\b(the|inc|llc|co|corp|company|ltd|pa|pc|llp|of|and|at)\b/g,' ').replace(/\s+/g,' ').trim();
 
 const SUFFIX=/[,\s]+(inc|llc|l\.l\.c|ltd|llp|l\.l\.p|p\.?a|p\.?c|corp|corporation|co|gbc|d\.?d\.?s|m\.?d|d\.?c|cpas?)\.?$/i;
 /** Name as it would be lettered, at most about 26 characters, or ''. */
@@ -29,7 +30,10 @@ export function signText(place,town='') {
   // "Steve Riebel - State Farm Insurance Agent" is lettered as the brand.
   if (place.brand && !/dealer/.test(place.category ?? '') && fold(t).includes(fold(place.brand)) && fold(place.brand).length>2 && t.length>plain(place.brand).length+3) t=plain(place.brand);
   t=t.replace(/\(.*?\)/g,' ').split(/ [-|:] /)[0].replace(/#\s*\d+.*$/,'').replace(/\b(store|no\.?|number)\s*\d+$/i,'');
-  t=t.replace(/\s+(of|in|at|-)\s+[A-Z][\w.]*(\s+([A-Z][\w.]*|&))*$/,m=>place.brand || t.length>24?'':m).replace(/\s+/g,' ').trim();
+  // Where it stands is not part of the name, unless the brand itself is of somewhere: Bank of America.
+  const short=t.replace(/\s+(of|in|at|-)\s+[A-Z][\w.]*(\s+([A-Z][\w.]*|&))*$/,'');
+  if (place.brand?(' '+fold(short)+' ').includes(` ${fold(place.brand)} `):t.length>24) t=short;
+  t=t.replace(/\s+/g,' ').trim();
   for (let k=0;k<3;k++) t=t.replace(SUFFIX,'');
   if (town && t.length>14 && t.toLowerCase().endsWith(` ${town.toLowerCase()}`)) t=t.slice(0,-town.length-1);
   if (t.length>30) {
