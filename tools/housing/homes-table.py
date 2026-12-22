@@ -42,11 +42,16 @@ def stats(gid):
   try: mm=int(m[1]) if m and int(m[1])>1800 else None
   except: pass
   return (mm or q[.5]),q[.75]-q[.25]
+# The ACS of 2022 files Connecticut under its planning regions, the 2020 centres under its counties: tract and group numbers match.
+moved={}
+for g in dist:
+  if g.startswith('1500000US09') or g.startswith('1400000US09'):
+    k=g[:11]+g[14:];moved[k]=None if k in moved else g
 rows=[];miss=0
 for line in open('bg.txt',encoding='utf-8-sig').readlines()[1:]:
   st,co,tr,bg,pop,lat,lon=line.strip().split(',')
   if st in ('02','15','72') : continue
-  s=stats(f'1500000US{st}{co}{tr}{bg}') or stats(f'1400000US{st}{co}{tr}')
+  s=stats(f'1500000US{st}{co}{tr}{bg}') or stats(f'1400000US{st}{co}{tr}') or st=='09' and (stats(moved.get(f'1500000US09{tr}{bg}')) or stats(moved.get(f'1400000US09{tr}')))
   if not s: miss+=1;continue
   rows.append((float(lat),float(lon),int(st),s[0],s[1],int(pop)))
 print(len(rows),miss)
