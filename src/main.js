@@ -293,7 +293,7 @@ function open(next,mode='drive') {
   plants.resetFelled();
   document.title=`${next.name} | RebelSmith OpenWorld`;
   // Optional event colliders must never differ between peers.
-  world.open(origin,{markets:!match && settings.markets==='on'});
+  world.open(origin,{markets:!match && settings.markets==='on',home});
   horizon.open();
   if (!match) rememberDestination(next);
 }

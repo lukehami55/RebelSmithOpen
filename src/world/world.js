@@ -112,7 +112,8 @@ export class World {
     this.lags=[]; // [worker, epoch ms, ms its timer has been late in all]: how busy each worker was
   }
 
-  open(origin,{markets=false}={}) {
+  /** home: the address in the frame, {x,z}. */
+  open(origin,{markets=false,home=null}={}) {
     this.stream=new StreamStats();
     this.road=this.heading=null;
     this.reserved=null;
@@ -123,7 +124,7 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage({type:'reset',assetBase,visit,markets,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
+    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage({type:'reset',assetBase,visit,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
