@@ -23,6 +23,9 @@ export function wallShares(built) {
   return out;
 }
 
+/** The odds that a house of this place wears what it was given (a wall of style.js; every kind of board is siding): the share of its family. null: no table. */
+export const wallOdds=(built,clad)=>wallShares(built)?.[FAMILY_OF[clad] ?? 'siding'] ?? null;
+
 /**
  * How much of a group wears its leading material. Homes put up within a dozen years of each other are a few builders' work and
  * match; where the years are spread, or the houses are older than tracts are, each was its owner's choice.

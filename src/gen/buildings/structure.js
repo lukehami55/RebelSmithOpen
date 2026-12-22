@@ -17,7 +17,7 @@ export function materialOf(p) {
 
 /**
  * {id, kind, name, material, height, floors, centre:[x,y,z], box:[x0,y0,z0,x1,y1,z1], ring, base, roof,
- *  colours:{wall,roof} (linear), windows:Float32Array xyz..., certain:{wall,roof} 0..1} or null.
+ *  colours:{wall,roof} (linear), windows:Float32Array xyz..., certain:{wall,roof, a house's form} 0..1} or null.
  * Wall panels: one per ring edge from `base` to `roof`. Roof panels: the ring itself at `roof`.
  */
 export function structureOf(p,id,material,colliders,panes) {

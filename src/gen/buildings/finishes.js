@@ -3,10 +3,14 @@
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
+import {wallOdds} from './tract.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
 import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
 export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
+// How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the shares of the neighbourhood. The odds of
+// a house's form by what it was read from, as counted against the records of homes in many counties.
+const FORM_ODDS={count:.8,roof:.8};
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
 
 function flatRoof(p,random) {
@@ -233,9 +237,9 @@ export function finishOf(p) {
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};
     }
   }
-  // How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the habits of the region.
   mappedFinishes(p,style,finish,stated);
   const fallback=p.b.facadeColorSource==='OpenFreeMap' || p.b.source==='OpenFreeMap';
-  const certain={wall:stated?.colour?.length?(fallback?.55:.9):stated?.clad?.6:p.seen?.35:.25,roof:p.b.roofColor?.85:p.seen?.75:.2};
+  const odds=kind==='house' && !stated?.colour?wallOdds(p.built,style.main):null;
+  const certain={wall:stated?.colour?.length?(fallback?.55:.9):stated?.clad?.6:odds ?? (p.seen?.35:.25),roof:p.b.roofColor?.85:p.seen?.75:.2,form:kind==='house'?FORM_ODDS[p.f.formFrom] ?? .75:null};
   return {style,finish,certain};
 }

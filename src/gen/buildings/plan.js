@@ -258,6 +258,7 @@ function houseForms(records,tile) {
   });
   settleForms(homes).forEach((form,i)=>{
     const {r}=homes[i],n=r.f.levels;
+    r.f.formFrom=n?'count':homes[i].form?'roof':form?'neighbours':'';
     // A count of floors says nothing of half floors.
     r.f.form=n>=2 && (form==='ranch' || !form)?'two':n===1 && (form==='two' || !form)?'ranch':form;
     if (r.f.form || n || r.obs || r.f.height>=2.4 && r.f.height<=12.5) return;

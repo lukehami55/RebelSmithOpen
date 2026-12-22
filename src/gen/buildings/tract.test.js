@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {wallShares,leadOf,groupMaterials,cohesion,LEADS} from './tract.js';
+import {wallShares,leadOf,groupMaterials,cohesion,LEADS,wallOdds} from './tract.js';
 import {districtStyle} from './style.js';
 
 const group=(key,more={})=>({key,state:39,year:1965,spread:10,brick:.35,stucco:.02,low:.6,split:.1,...more});
@@ -34,4 +34,11 @@ test('a neighbourhood looks the same from any spot of it, whichever tile asks',(
   assert.deepEqual(a.models,b.models);
   assert.deepEqual(a.siding,b.siding);
   assert.notDeepEqual(a.models,districtStyle(100,80,region,'mid',1,group(12)).models);
+});
+
+test('a wall is as sure as the share of its family in the neighbourhood',()=>{
+  const built={key:1,year:1965,spread:9,brick:.7,stucco:.1};
+  assert.equal(wallOdds(built,'brick'),.7);
+  assert.ok(Math.abs(wallOdds(built,'shake')-.2)<1e-9 && Math.abs(wallOdds(built,'lap')-.2)<1e-9);
+  assert.equal(wallOdds(null,'lap'),null);
 });
