@@ -80,7 +80,7 @@ async function send(job) {
     lane.health.bad(performance.now(),began);
     host.error=`${error.name} ${error.message}`;
     host.failed++;stats.failed++;
-    if (again(job,error.name==='TimeoutError'?1:TRIES)) {logged(job,`retry ${error.name}`);queue.done(job);return;}
+    if (again(job,error.name==='TimeoutError'?job.once?0:1:TRIES)) {logged(job,`retry ${error.name}`);queue.done(job);return;}
     entry={error:error.name==='TimeoutError'?'TimeoutError':String(error.message ?? error)};
   }
   host.ms+=performance.now()-began;
@@ -96,7 +96,7 @@ setInterval(()=>{
   for (const lane of queue.lanes.values()) if (lane.waiting.length && lane.health.down(now)) queue.pump(lane);
 },1000);
 
-async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}) {
+async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere,once}) {
   stats.asked++;
   const want={port,id,geo,rank},key=range?`${url}|${range}`:url,mine=clients.get(port);
   if (cache!=='reload') {
@@ -110,7 +110,7 @@ async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}
   let job=jobs.get(key);
   if (job) stats.shared++;
   else {
-    job={key,url,range,host:laneOf(url),limit,keep,cache,whole,elsewhere,geo,wants:[],controller:new AbortController(),sent:false};
+    job={key,url,range,host:laneOf(url),limit,keep,cache,whole,elsewhere,once,geo,wants:[],controller:new AbortController(),sent:false};
     jobs.set(key,job);
     job.wants.push(want);
     mine.set(id,{job,want});
