@@ -20,7 +20,7 @@ import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
-import {roofTint} from './roofcolour.js';
+import {roofTint,homeTone} from './roofcolour.js';
 import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
@@ -521,6 +521,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));
   p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy' || brand?.hotel && kind==='hotel'?brand.id:'';
   if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand));
+  if (seen && (RESIDENTIAL.has(kind) && kind!=='apartment' || kind==='garage' || kind==='shed')) p.tone=homeTone(tile,b.box,seen,tile.region.lat);
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat || /adobe/.test(b.facadeMaterial));
   const form=!obs?.good && mappedForm(b);
   if (kind==='house' && form) p.flat=form==='flat';

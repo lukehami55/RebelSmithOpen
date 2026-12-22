@@ -5,7 +5,7 @@ import {createContext,lotSides} from './context.js';
 import {frame,rectPoly} from './poly.js';
 import {heightAt,roofPlanes} from './roof.js';
 import {roofSample} from './style.js';
-import {roofTint} from './roofcolour.js';
+import {roofTint,homeTone} from './roofcolour.js';
 
 test('survey candidates keep their pitch and hip ends in a rotated wing',()=>{
   const rot=.37,F=frame(0,0,rot),rect=[-4,-3,6,3];
@@ -48,4 +48,22 @@ test('frontage vegetation needs only infrared and parking transects stop once de
     assert.deepEqual(lotSides(from,frame(0,0,0),[-5,-5,5,5],[],true),Array(4).fill(want));
     assert.equal(calls,4*7*perLine);
   }
+});
+
+test('a bright picture does not make pale roofs, and a roof far lighter than the rest stays light',()=>{
+  const box=[0,0,14,10],light=v=>.3*v[0]+.59*v[1]+.11*v[2];
+  const homes=Array.from({length:12},(_,i)=>({box:[i*20,0,i*20+14,10],area:140}));
+  const street=(roof,odd=roof)=>({vectors:{nearBuildings:homes},imagery:{color:x=>x<14?[odd,odd,odd]:[roof,roof,roof]}});
+  const tone=(tile,lat)=>homeTone(tile,box,roofSample(tile,rectPoly(box),(x,z)=>x>0 && x<14 && z>0 && z<10,box),lat);
+  const dim=light(tone(street(110),40).tone),bright=light(tone(street(190),40).tone);
+  assert.ok(bright<dim*2.2 && bright<.24,`${dim} ${bright}`);
+  assert.ok(light(tone(street(170),27).tone)>light(tone(street(170),40).tone));
+  assert.equal(tone(street(170),40).pale,false);
+  assert.equal(tone(street(150,245),40).pale,true);
+});
+
+test('a picture that is blank white shows no roof, a white roof in a yard does',()=>{
+  const box=[0,0,14,10],ring=rectPoly(box),white=x=>[255,255,255],yard=(x,z)=>x>0 && x<14 && z>0 && z<10?[255,255,255]:[120,118,110];
+  assert.equal(roofSample({imagery:{color:white}},ring,()=>true,box),null);
+  assert.ok(roofSample({imagery:{color:yard}},ring,()=>true,box));
 });

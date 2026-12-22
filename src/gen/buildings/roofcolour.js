@@ -1,6 +1,7 @@
 // Strong colour in a roof as seen from above. Evidence only: it picks palette entries.
 import {edgeDistance,inside} from './poly.js';
 import {linear,nearest,ROOFS,rgb} from './palette.js';
+import {roofGain} from './style.js';
 import {readEvidence} from '../ground/evidence.js';
 import {kth} from '../ground/kth.js';
 
@@ -38,6 +39,45 @@ function castOf(tile,box) {
   }
   memo.set(key,out);
   return out;
+}
+
+// How light the picture of a tile and its surroundings is: {roofs, paved}, linear. roofs: the middle roof, or null where too few are
+// seen. paved: ordinary pavement over all the blocks at hand. One figure for the tile, much the same as its neighbour's, so that
+// two roofs alike in the picture stay alike.
+const levels=new WeakMap();
+function levelOf(tile) {
+  if (levels.has(tile)) return levels.get(tile);
+  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],lights=[],c=[0,0,0];
+  for (const b of list) {
+    const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;
+    if (b.part || b.area<55 || b.area>600) continue;
+    for (const [u,v] of [[-.22,-.22],[.22,.22],[-.22,.22],[.22,-.22]]) {
+      const px=x+(b.box[2]-b.box[0])*u,pz=z+(b.box[3]-b.box[1])*v,n=im.ndvi?.(px,pz);
+      if (n!=null && n>.14) continue;
+      const q=im.color(px,pz,c);
+      if (q) lights.push(.3*linear(q[0]/255)+.59*linear(q[1]/255)+.11*linear(q[2]/255));
+    }
+  }
+  const blocks=new Set(),[w,n,e,s]=tile.padded ?? tile.bounds ?? [0,0,0,0];
+  if (im.ndvi) for (const x of [w,e]) for (const z of [n,s]) blocks.add(readEvidence(tile).stats(x,z));
+  const known=[...blocks].filter(f=>f.known!==false && f.light);
+  const out={roofs:lights.length>=24?Math.max(.03,kth(lights,lights.length>>1)):null,paved:known.length?known.reduce((a,f)=>a+linear(f.light/255),0)/known.length:null};
+  levels.set(tile,out);
+  return out;
+}
+
+/**
+ * What a home's roof is like in daylight, from its sample `seen` (style.js roofSample): {tone (linear), pale}. Two things tell how
+ * bright the picture is, the pavement and the roofs themselves: the middle roof of a neighbourhood is a weathered shingle, and
+ * lighter ones are chosen the hotter the summers, south of about the 37th parallel. pale: far lighter than the roofs around it, as only metal, tile or a white coat is.
+ */
+export function homeTone(tile,box,seen,lat=40) {
+  const evidence=tile.imagery.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2);
+  const gain=roofGain(figures),level=levelOf(tile),light=.3*seen[0]+.59*seen[1]+.11*seen[2];
+  if (level.roofs===null) return {tone:seen,pale:light>.38};
+  const paved=level.paved?Math.max(.28,Math.min(.82,.158/level.paved)):.62;
+  const middle=Math.max(.2,Math.min(1.1,(.13+.08*Math.max(0,Math.min(1,(37-lat)/9)))/level.roofs)),pale=light>.38 && light/gain>level.roofs*1.7;
+  return {tone:pale?seen:seen.map(v=>v*Math.sqrt(paved*middle)/gain),pale};
 }
 
 /**

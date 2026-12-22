@@ -139,7 +139,7 @@ function mappedFinishes(p,style,finish,wall) {
     if (code!=null || colour) {
       const roof=finish.roof;
       style.roofCode=code ?? style.roofCode;
-      style.roof=fitRoof(colour ?? p.seen ?? style.roof,style.roofCode);
+      style.roof=fitRoof(colour ?? p.tone?.tone ?? p.seen ?? style.roof,style.roofCode);
       if (roof) {
         roof.code=code ?? roof.code;
         roof.colour=fitRoof(colour ?? p.seen ?? roof.colour,roof.code);
@@ -177,7 +177,7 @@ export function finishOf(p) {
   // house's garage trim draw depends on its wall tone and would otherwise
   // shift the stream before the first shopfront.
   const mapped=/^(pad|mainstreet|strip|retail|bigbox)$/.test(kind)?null:stated;
-  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,form:p.massing.form,roofSeen:p.seen,mapped,shore:p.shore,country:p.f.near?.count<4,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
+  const style=houseStyle(p.district,p.model,random,{storeys:p.massing.storeys,form:p.massing.form,roofSeen:p.seen,roofTone:p.tone ?? null,mapped,shore:p.shore,country:p.f.near?.count<4,painted:p.tint?.share>.45 && p.tint.cool?paintOf(p.tint):null});
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {

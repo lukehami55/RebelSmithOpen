@@ -133,7 +133,7 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
 }
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
-export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,mapped=null,painted=null,shore=false,country=false}={}) {
+export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,roofTone=null,mapped=null,painted=null,shore=false,country=false}={}) {
   const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
   // Lake homes were built one at a time, and old homes have been repainted one at a time: each decides for itself. Stained wood
   // is the lake country's habit (most of all 1965-89), under a brown roof more than under a grey one.
@@ -162,11 +162,11 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
   const seam=(own*5.19+tint*9.43)%1<METAL_ROOF[g][(country?2:0)+Number(district.era==='old')];
   // No shingle is as bright as bare or white-painted metal.
-  const pale=glow>.38 && !shown;
+  const pale=(roofTone?roofTone.pale:glow>.38) && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
   const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
-  const roof=painted?painted:roofSeen?nearest(entries,roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
+  const roof=painted?painted:roofSeen?nearest(entries,roofTone?.tone ?? roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
   const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
   // Replacements follow the panel design and the local trim palette. Timber
@@ -200,6 +200,9 @@ export function mappedWall(b) {
 /** Palette entry nearest to what imagery shows of a roof. */
 export const fitRoof=(seen,code)=>nearest(ROOF_SET[code],seen);
 
+/** What brings a picture's roofs to daylight, by the pavement of its block. */
+export const roofGain=figures=>figures?.known===false || !figures?.light?.62:Math.max(.64,Math.min(.82,.158/Math.max(.05,linear(figures.light/255))));
+
 /** Robust roof tone (linear) from imagery, skipping overhanging trees. Evidence only. */
 export function roofSample(tile,ring,insideFn,box) {
   const im=tile.imagery;
@@ -210,7 +213,7 @@ export function roofSample(tile,ring,insideFn,box) {
   // The block sampler reads both bands at once. Point samplers can return
   // their own colour array and may have no infrared at this point.
   const pixels=im.blockAt && evidence?.pixels;
-  const gain=figures?.known===false || !figures?.light?.62:Math.max(.64,Math.min(.82,.158/Math.max(.05,linear(figures.light/255))));
+  const gain=roofGain(figures);
   const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
   let seen=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
@@ -233,6 +236,8 @@ export function roofSample(tile,ring,insideFn,box) {
   }
   if (found.length<6 || found.length<seen*.12) return null;
   found.sort((a,b)=>a[3]-b[3]);
+  // A white roof is white against its yard; where the yard is as white, there is no picture.
+  if (found[0][3]>=254 && [[-12,-12],[12,-12],[12,12],[-12,12]].every(([u,v])=>(im.color(u<0?box[0]+u:box[2]+u,v<0?box[1]+v:box[3]+v) ?? [255,255,255]).every(q=>q>=254))) return null;
   const band=found.slice(Math.floor(found.length*.4),Math.ceil(found.length*.8)),sum=[0,0,0];
   for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(Math.min(255,c[k]*cast[k])/255)/band.length;
   return sum.map(v=>Math.max(.006,(v-.012)*gain));
