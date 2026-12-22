@@ -614,6 +614,7 @@ function frame(now) {
     stage.update({x:0,z:0},real,true);
     arena.prepare(0,0,6);
     const p=stage.loading(now,{x:0,z:0});
+    if (p.dead) {toSetup();setup.say(p.note,true);return;}
     arriving.progress({fraction:p.fraction,note:p.note});
     arriving.draw(now,real,{world:stage.world,horizon:stage.horizon,home:{x:0,z:0},start:arrivalStart,source:minimap.painter.source,settling:Boolean(arrivalStart)});
     if (!p.ready) return;

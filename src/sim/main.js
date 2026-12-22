@@ -363,6 +363,7 @@ function frame(now) {
     stage.update({x:0,z:0},dt,true);
     arena.prepare(0,0,6);
     const p=stage.loading(now,target);
+    if (p.dead) {toSetup();setup.say(p.note,true);return;}
     arriving.progress(p);
     // Everything a ball can meet is indexed before the first one is struck.
     if (p.ready && !arrivalStart) {
