@@ -67,11 +67,12 @@ export function claddingOf(g,era,built) {
 // share of lakeside lap homes in stained wood]. Before 1920 the period palettes are deep (Queen Anne and Craftsman greens, reds,
 // blues, browns), 1920-45 Colonial Revival whites and creams beside them; 1946-64 pastels; 1965-89 earth tones and stained cedar;
 // 1990-2004 beiges; since 2005 off-white, white, light brown, light grey and medium blue lead (Harris Poll for Alside, 2023 and 2025:
-// 18, 16, 13, 11, 8 percent), with charcoal and navy for the rest. Sources: municipal historic-district paint guides (Long Beach,
+// 18, 16, 13, 11, 8 percent), with charcoal and navy for the rest. The guides show restored homes: most other old ones have been
+// clad again in the pale colours, so their share is taken lower. Sources: municipal historic-district paint guides (Long Beach,
 // Newport KY, Exeter NH) and the survey above; checked by eye against open street photos, nothing from them enters the game.
 const ERA_SIDING=[
-  [1920,[12,8,9,4,4,3,3,4,3,2,3,3,2,2,2,1],.52,[1,1,1,.5,1,1,.5,3,2.5,1.5,2,.6,1.5,1.5,.6],.15],
-  [1946,[12,8,9,5,5,4,3,4,3,3,3,3,2,2,2,1],.36,[1,1,1,.5,1,1.5,.5,2.5,2,1,2,.6,1,1.5,.6],.2],
+  [1920,[12,8,9,4,4,3,3,4,3,2,3,3,2,2,2,1],.34,[1,1,1,.5,1,1,.5,3,2.5,1.5,2,.6,1.5,1.5,.6],.15],
+  [1946,[12,8,9,5,5,4,3,4,3,3,3,3,2,2,2,1],.25,[1,1,1,.5,1,1.5,.5,2.5,2,1,2,.6,1,1.5,.6],.2],
   [1965,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.14,[.5,.5,1,.5,.5,2,1,1,1.5,.5,.3,1,1.5,2,.5],.3],
   [1990,[5,5,8,5,9,10,6,3,4,9,5,3,4,7,2,2],.26,[.5,1.5,3,1.5,.5,1,2,1,.5,.5,.3,2.5,.5,.5,2.5],.55],
   [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.08,[1.5,.5,1,2,1,1,1.5,.5,.5,.2,.5,.5,.2,1,.5],.3],
