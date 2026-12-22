@@ -5,9 +5,12 @@ import {capacityOf,densityOf,flowOf,pickType,weekendNow,laneContext} from './dem
 import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
+// A frame looks at no more lanes than its share of a frame this long (seconds), and starts nothing new after WORK ms: were it to do more in
+// a slow frame, one slow frame would make the next. A lane looked at late is told how late (at most LATE seconds), so its flow stays right.
+const SHARE=1/15,WORK=1.5,LATE=5;
 
 export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN,riding=()=>true}) {
-  let pool=[],poolAt=-99,turn=0,demandKey='',weekend=weekendNow();
+  let pool=[],poolAt=-99,turn=0,clock=0,half=null,demandKey='',weekend=weekendNow();
   function typeFor(lane) {
     if (lane.useAt!==index.rebuilt) {
       const {kind,stops}=laneContext(lane,world.source?.tiles?.values?.(),index);
@@ -32,8 +35,6 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     const c=camera.position,d=Math.hypot(p.x-c.x,p.z-c.z);
     if (d>SIM || d<(free?14:40)) return false;
     if (!(world.ready?.(p.x,p.z) ?? true)) return false;
-    // Unseen nose to tail (a rig's trailer is 15 m behind its cab).
-    if (!free && d<SEEN+L+10) for (let i=0;i<=3;i++) if (visible(p.x-p.dx*L*i/3,p.y,p.z-p.dz*L*i/3)) return false;
     // The whole body, nose to tail, clear of everyone.
     for (let f=0;f<=L;f+=Math.max(2.5,L/4)) {const x=p.x-p.dx*f,z=p.z-p.dz*f;for (const o of cars) if (Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(o.x-x,o.z-z)<Math.min(o.len,6)/2+3.2) return false;}
     // Test the whole vehicle, including a trailer well behind the nose.
@@ -58,6 +59,8 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       }
     }
     if (world.waterAt?.(p.x,p.z)?.depth>.3) return false;
+    // Unseen nose to tail (a rig's trailer is 15 m behind its cab). Last, for a sight line costs more than all the rest.
+    if (!free && d<SEEN+L+10) for (let i=0;i<=3;i++) if (visible(p.x-p.dx*L*i/3,p.y,p.z-p.dz*L*i/3)) return false;
     return true;
   }
   /** How many a lane holds at this hour, kept on the lane. */
@@ -90,19 +93,20 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
   }
   /** Share of a lane's flow that comes from lanes before it that carry theirs. */
   const fed=lane=>{let m=0;for (const p of lane.prevLanes) for (const q of p.isLink?p.prevLanes:[p]) m=Math.max(m,q.share ?? 0);return m;};
-  /** Fill a lane that has just come within reach, as it would be at this hour. */
-  function seed(lane,free) {
+  /** Fill a lane that has just come within reach, as it would be at this hour. Out of time, the rest of its cars wait for the next frame. */
+  function seed(lane,free,until=Infinity,n=poisson(demand(lane,hour())*(lane.share ?? 1))) {
     lane.seen=true;
-    const n=poisson(demand(lane,hour())*(lane.share ?? 1));
+    half=null;
     for (let k=0;k<n && cars.length<cap();k++) {
+      if (k && performance.now()>=until) {half={lane,n:n-k};return;}
       const type=typeFor(lane),L=rigOf(type),s=L+2+R()*(lane.length-L-6);
       if (s<lane.length-2 && clearAt(lane,s,Math.max(7,L)) && canStand(lane,s,free,L)) {make(lane,s,type);stats.seeded++;}
     }
   }
   /** One look at a lane: flow in where the network begins, and keep it near its share. */
-  function tend(lane,dt) {
+  function tend(lane,dt,until) {
     const share=lane.share ?? 1,want=demand(lane,hour())*share,have=lane.cars.length;
-    if (!lane.seen) {seed(lane,false);return;}
+    if (!lane.seen) {seed(lane,false,until);return;}
     if (share<.05 && have && R()<dt/5) {
       // Beyond the streets kept full: whoever drives out there goes, unseen.
       const o=lane.cars[lane.cars.length-1];
@@ -137,9 +141,16 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     tick(dt,cx,cz,frame) {
       if (frame-poolAt>30) refreshPool(cx,cz,frame);
       if (!pool.length) return;
-      const n=Math.min(pool.length,Math.ceil(pool.length*dt/CHECK));
-      for (let k=0;k<n;k++) {turn=(turn+1)%pool.length;tend(pool[turn],CHECK);}
+      clock+=dt;
+      const n=Math.min(pool.length,Math.ceil(pool.length*Math.min(dt,SHARE)/CHECK)),until=performance.now()+WORK;
+      if (half) {if (half.lane.seen && index.byId.get(half.lane.id)===half.lane) seed(half.lane,false,until,half.n);else half=null;}
+      for (let k=0;k<n && !half && (!k || performance.now()<until);k++) {
+        turn=(turn+1)%pool.length;
+        const lane=pool[turn],since=Math.min(LATE,clock-(lane.lookAt ?? clock-CHECK));
+        lane.lookAt=clock;
+        tend(lane,since,until);
+      }
     },
-    reset() {for (const l of index.list) l.seen=false;pool=[];weekend=weekendNow();},
+    reset() {for (const l of index.list) l.seen=false;pool=[];half=null;weekend=weekendNow();},
   };
 }
