@@ -1,5 +1,5 @@
 // Flies the drone away and back to the car by the player's own key: how long until the country round the car is there again.
-// node tools/look/back.mjs --place plymouth --km 1,3,8,20 --dists A=dir,B=dir --out FILE.json [--net 50/40|fast] [--cores 4] [--gpu radeon] [--hold s]
+// node tools/look/back.mjs --place naperville --km 1,3,8,20 --dists A=dir,B=dir --out FILE.json [--net 50/40|fast] [--cores 4] [--gpu radeon] [--hold s]
 import {chromium} from 'playwright';
 import {preview} from 'vite';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {confine,pretend} from './laptop.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,dir]=p.split('=');return {name,dir:resolve(dir)};});
-const place=arg('place','plymouth'),at=PLACES[place] ?? place.split(',').map(Number),kms=arg('km','1,3,8,20').split(',').map(Number),net=arg('net','50/40'),cores=Number(arg('cores','0'));
+const place=arg('place','naperville'),at=PLACES[place] ?? place.split(',').map(Number),kms=arg('km','1,3,8,20').split(',').map(Number),net=arg('net','50/40'),cores=Number(arg('cores','0'));
 const adapters=JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'}));
 const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gpu','nvidia')]) && !a.software);
 const [mbps,rtt]=net.includes('/')?net.split('/').map(Number):[0,0];

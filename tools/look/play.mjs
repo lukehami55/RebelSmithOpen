@@ -24,7 +24,7 @@ const logs=new Set();
 page.on('console',m=>{if (m.type()==='error') logs.add(m.text().slice(0,400));});
 page.on('pageerror',e=>logs.add('pageerror '+String(e.stack).slice(0,500)));
 const name=arg('name','play');
-await page.goto(`${url}?qa=1&at=${arg('at','45.0345,-93.4150')}&quality=${arg('quality','balanced')}`);
+await page.goto(`${url}?qa=1&at=${arg('at','41.7508,-88.1535')}&quality=${arg('quality','balanced')}`);
 await page.waitForTimeout(6000);
 await page.screenshot({path:resolve(out,`${name}-0-loading.png`)});
 await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500});

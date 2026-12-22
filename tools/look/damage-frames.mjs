@@ -7,7 +7,7 @@ process.on('unhandledRejection',()=>{}); // a cached request still in flight whe
 import {arg,flag,launch,openGame} from './lib.mjs';
 import {installDamage} from './damage-page.js';
 
-const dists=arg('dists','mine=work/p4-destruction/dist').split(',').map(p=>p.split('=')),gpu=arg('gpu','radeon'),at=arg('at','45.0372,-93.4174').split(',').map(Number);
+const dists=arg('dists','mine=work/p4-destruction/dist').split(',').map(p=>p.split('=')),gpu=arg('gpu','radeon'),at=arg('at','41.7508,-88.1535').split(',').map(Number);
 const scenes=arg('scenes','house,houses,car,tower').split(','),rounds=Number(arg('rounds','1')),result={};
 async function measure(dir) {
   const session=await launch({gpu,dist:dir,width:1600,height:900,rebuild:false}); // never builds: each dist is measured as it was made

@@ -4,7 +4,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {arg,launch,openGame} from './lib.mjs';
 
-const places=arg('at','45.0512,-93.4443').split(';').map(p=>p.split(',').map(Number));
+const places=arg('at','41.7992,-88.1517').split(';').map(p=>p.split(',').map(Number));
 const session=await launch({rebuild:false});
 const src=(await readFile(new URL('./solid-page.js',import.meta.url),'utf8')).replace('export function solidAudit','window.__audit=function');
 const all={};

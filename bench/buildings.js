@@ -18,7 +18,7 @@ import {createBuildingMaterials} from '../src/gen/buildings/materials.js';
 import {uprights,landmarkEvidence} from '../src/gen/landmarks/index.js';
 import {createBuildingPrototypes} from '../src/gen/buildings/prototypes.js';
 
-const q=new URLSearchParams(location.search),at=benchPoint(q,[45.0369,-93.4172]),R=Math.floor(numberParam(q,'r',1,0,2));
+const q=new URLSearchParams(location.search),at=benchPoint(q,[41.7508,-88.1535]),R=Math.floor(numberParam(q,'r',1,0,2));
 const hud=document.getElementById('hud'),quality=q.get('quality') ?? 'balanced';
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);

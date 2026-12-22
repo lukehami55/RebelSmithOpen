@@ -6,7 +6,7 @@ import {arg,launch} from './lib.mjs';
 import {cacheAlso} from './cache-also.mjs';
 
 const named=arg('projectile','golf'),projectile={frisbee:'frisbee',football:'football',soccer:'soccer'}[named.toLowerCase().split(/%20| |-/)[0]] ?? 'golf',out=arg('out','work/sim'),point=t=>t.split(',').map(Number);
-const from=point(arg('from','44.97907,-93.38565')),to=point(arg('to','44.97960,-93.38400')),search=arg('search',''),want=Number(arg('shots','12'));
+const from=point(arg('from','41.72820,-88.19616')),to=point(arg('to','41.72817,-88.19423')),search=arg('search',''),want=Number(arg('shots','12'));
 await mkdir(out,{recursive:true});
 const session=await launch(),page=await session.context.newPage(),logs=[];
 await cacheAlso(session.context,arg('also',''));

@@ -46,7 +46,7 @@ test('legs, stems, columns and standpipes are told apart',()=>{
 
 test('a name is lettered only where the map gives a place name',()=>{
   const o={top:40,radius:8,confidence:.5};
-  assert.equal(planWaterTower(feature({name:'Maple Grove Water Tower'}),o).text,'MAPLE GROVE');
+  assert.equal(planWaterTower(feature({name:'Cedar Rapids Water Tower'}),o).text,'CEDAR RAPIDS');
   assert.equal(planWaterTower(feature({name:'Water Tower #2'}),o).text,'');
   assert.equal(planWaterTower(feature(),o).text,'');
 });
@@ -87,7 +87,7 @@ test('a pale disc is found away from the mapped point, and nothing is found on p
 });
 
 test('a tank carries the town it serves, and nothing when nobody knows',()=>{
-  assert.equal(tankText({operator:'City of New Hope',town:'Plymouth'}),'NEW HOPE');
+  assert.equal(tankText({operator:'City of West Branch',town:'Iowa City'}),'WEST BRANCH');
   assert.equal(tankText({name:'Water Tower',town:'Saint Cloud'}),'ST CLOUD');
   assert.equal(tankText({name:'Dublin Water Tower #2'}),'DUBLIN');
   assert.equal(tankText({operator:'Acme Utilities Inc',town:'Ames'}),'AMES');

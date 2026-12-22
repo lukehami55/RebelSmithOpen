@@ -2,7 +2,7 @@
 // node tools/look/views.mjs --at lat,lon --dists A=dir,B=dir --gpu radeon --poses street,avenue,above,fly [--rounds 4] [--kinds 1] [--shots DIR]
 import {launch,openGame,arg} from './lib.mjs';
 import {mkdir} from 'node:fs/promises';
-const dists=arg('dists','A=work/dist-look').split(',').map(p=>p.split('=')),at=arg('at','45.0345,-93.4150').split(',').map(Number),rounds=Number(arg('rounds','1')),want=arg('poses','street,fly').split(',');
+const dists=arg('dists','A=work/dist-look').split(',').map(p=>p.split('=')),at=arg('at','41.7508,-88.1535').split(',').map(Number),rounds=Number(arg('rounds','1')),want=arg('poses','street,fly').split(',');
 const out={};
 for (let round=0;round<rounds;round++) for (const [name,dist] of round%2?[...dists].reverse():dists) {
   const session=await launch({dist,rebuild:false});

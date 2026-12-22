@@ -13,7 +13,7 @@ const server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11','--disable-gpu-vsync','--disable-frame-rate-limit',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
 const page=await browser.newPage({viewport:{width:Number(arg('width','1600')),height:Number(arg('height','900'))}});
 page.on('pageerror',e=>console.log('pageerror',e.message));
-await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${arg('page','index.html')}?at=${arg('at','45.0345,-93.4150')}&qa=1&${arg('query','')}`);
+await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${arg('page','index.html')}?at=${arg('at','41.7508,-88.1535')}&qa=1&${arg('query','')}`);
 await page.waitForFunction(()=>window.rebel,null,{timeout:60000});
 await page.evaluate(()=>window.rebel.begin?.());
 await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500}).catch(()=>console.log('not settled'));

@@ -10,7 +10,7 @@ import {brand,btn,creditsLink,el,reduced} from './dom.js';
 import {createLobby} from './lobby.js';
 
 export const PLACES=[
-  ['Plymouth, MN',45.03628,-93.41506],['Chandler, AZ',33.3062,-111.8413],['San Francisco, CA',37.7610,-122.4350],
+  ['Naperville, IL',41.7508,-88.1535],['Chandler, AZ',33.3062,-111.8413],['San Francisco, CA',37.7610,-122.4350],
   ['Boulder, CO',40.0150,-105.2797],['Boston, MA',42.3300,-71.0700],['Miami Beach, FL',25.7900,-80.1400],
 ];
 

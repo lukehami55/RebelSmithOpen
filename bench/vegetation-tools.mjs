@@ -60,7 +60,7 @@ const size=arg('size','1920x1080').split('x').map(Number);
 if (command==='shoot') {
   const env=await launch(size),name=arg('name','place'),out=resolve(arg('out','work/vegetation'));
   mkdirSync(out,{recursive:true});
-  const page=await env.open(`&at=${arg('at','45.0369,-93.4172')}&tiles=${arg('tiles','2')}${arg('query','')}`),{best:{x,z,dx,dz}}=await page.evaluate(findRoads);
+  const page=await env.open(`&at=${arg('at','41.7508,-88.1535')}&tiles=${arg('tiles','2')}${arg('query','')}`),{best:{x,z,dx,dz}}=await page.evaluate(findRoads);
   const views={car:{x,y:1.4,z,tx:x+dx*40,ty:2.5,tz:z+dz*40},back:{x,y:1.6,z,tx:x-dx*40,ty:2.5,tz:z-dz*40},
     eye:{x:x-dz*6.5,y:1.7,z:z+dx*6.5,tx:x-dz*14+dx*40,ty:3,tz:z+dx*14+dz*40},d30:{x:x-dx*45,y:30,z:z-dz*45,tx:x+dx*30,ty:0,tz:z+dz*30},
     d120:{x:x-dx*150,y:120,z:z-dz*150,tx:x+dx*60,ty:0,tz:z+dz*60},top:{x:128,y:420,z:128.1,tx:128,ty:0,tz:128}};
@@ -71,7 +71,7 @@ if (command==='shoot') {
   }
   await env.close();
 } else if (command==='transitions') {
-  const env=await launch([1280,720]),page=await env.open(`&at=${arg('at','45.0369,-93.4172')}&tiles=2${arg('query','')}`),{path}=await page.evaluate(findRoads);
+  const env=await launch([1280,720]),page=await env.open(`&at=${arg('at','41.7508,-88.1535')}&tiles=2${arg('query','')}`),{path}=await page.evaluate(findRoads);
   console.log(JSON.stringify(await page.evaluate(([path,y])=>bench.transitions({path,y}),[path,Number(arg('height','1.6'))]),(k,v)=>typeof v==='number'?+v.toFixed(2):v));
   await env.close();
 } else if (command==='dolly') {

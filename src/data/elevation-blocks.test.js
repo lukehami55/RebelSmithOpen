@@ -6,7 +6,7 @@ import {computeWorldOrigin,toGeo,wrapLongitude} from './geography.js';
 const side=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1;
 
 test('separable terrain sampling preserves every coordinate far from the pin',async()=>{
-  const origin=computeWorldOrigin(45.02325,-93.4701),w=804864-DEM_PAD,n=-462848-DEM_PAD;
+  const origin=computeWorldOrigin(41.7508,-88.1535),w=804864-DEM_PAD,n=-462848-DEM_PAD;
   const wide=(SHEET+2*DEM_PAD)/DEM_STEP+1;
   let sampled;
   const source=new ElevationBlocks({seamless(coords) {sampled=coords;return new Float32Array(wide*wide);}}, {stored:false});

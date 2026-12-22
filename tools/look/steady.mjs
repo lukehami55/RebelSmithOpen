@@ -19,7 +19,7 @@ if (!flag('nobuild') && !existsSync(outDir+'/.frozen')) await build({logLevel:'e
 const server=await preview({logLevel:'error',build:{outDir},preview:{port:0,host:'127.0.0.1'}});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
 const page=await browser.newPage({viewport:{width:1280,height:720}});
-await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/index.html?qa=1&at=${arg('at','45.0345,-93.4150')}&quality=${arg('quality','balanced')}`);
+await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/index.html?qa=1&at=${arg('at','41.7508,-88.1535')}&quality=${arg('quality','balanced')}`);
 await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500});
 const frames=Number(arg('frames','160')),stepSize=Number(arg('step','.6')),fly=arg('path','drive')==='fly';
 const result=await page.evaluate(async({frames,stepSize,fly,control,speed,dump,strict})=>{

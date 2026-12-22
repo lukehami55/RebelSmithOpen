@@ -390,7 +390,7 @@ function zoo(scene,lod) {
 }
 
 async function loadPlace(scene,lod,world) {
-  const [lat,lon]=benchPoint(query,[45.0369,-93.4172]),origin=computeWorldOrigin(lat,lon),source=new TileSource();
+  const [lat,lon]=benchPoint(query,[41.7508,-88.1535]),origin=computeWorldOrigin(lat,lon),source=new TileSource();
   const ring=Math.floor(numberParam(query,'tiles',1,0,2)),jobs=[];
   for (let tz=-ring;tz<=ring;tz++) for (let tx=-ring;tx<=ring;tx++) jobs.push([tx,tz]);
   await Promise.all(jobs.map(async([tx,tz])=>{

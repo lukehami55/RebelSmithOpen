@@ -3,7 +3,7 @@ import {benchPoint} from './query.js';
 import {computeWorldOrigin} from '../src/data/geography.js';
 
 const query=new URLSearchParams(location.search);
-const [lat,lon]=benchPoint(query,[45.0369,-93.4172]);
+const [lat,lon]=benchPoint(query,[41.7508,-88.1535]);
 const here=computeWorldOrigin(lat,lon);
 const origin=computeWorldOrigin(lat+128/here.mPerDegLat,lon-128/here.mPerDegLon);
 const info=document.getElementById('info');

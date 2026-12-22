@@ -26,7 +26,7 @@ import {confine,pretend} from './laptop.mjs';
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];},flag=n=>process.argv.includes('--'+n);
 // A dist may carry its own query after '@' (A=dir@streets=old): one build, two modes.
 const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const i=p.indexOf('='),[name,spec]=[p.slice(0,i),p.slice(i+1)],[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
-const place=arg('place','plymouth'),at=PLACES[place] ?? place.split(',').map(Number),kind=arg('path','straight'),speed=Number(arg('speed',kind==='car'?'45':'58')),seconds=Number(arg('seconds','45'));
+const place=arg('place','naperville'),at=PLACES[place] ?? place.split(',').map(Number),kind=arg('path','straight'),speed=Number(arg('speed',kind==='car'?'45':'58')),seconds=Number(arg('seconds','45'));
 const net=arg('net','50/40'),passes=Number(arg('passes','1')),query=arg('query','quality=balanced');
 // Which graphics adapter: DXGI is Windows only; elsewhere the browser picks.
 const adapters=process.platform==='win32'?JSON.parse(execFileSync('python',[resolve('tools/look/dxgi-adapters.py')],{encoding:'utf8'})):[];

@@ -1,7 +1,7 @@
 // Highest speed with no late tiles: flies/drives fixed routes at several speeds, cold and warm, and records for every tile where its
 // time went (slot wait, sources, evidence, turn wait, build, install), what was given up, what each worker decoded, and the network log.
 // Same page function, emulated line and laptop as route.mjs; builds alternate per speed (and their order flips each pass).
-// node tools/look/speed.mjs --dists A=dir,B=dir --routes iowa,ply,us169 --speeds 26,45,58,80,100 --cache cold|warm --cores 4 --passes 2 --out FILE.json
+// node tools/look/speed.mjs --dists A=dir,B=dir --routes iowa,suburb,highway --speeds 26,45,58,80,100 --cache cold|warm --cores 4 --passes 2 --out FILE.json
 //   --live REGEX: addresses always asked of the real service (e.g. the NAIP photo servers)
 //   --settle 1 (default) start once nothing is being made; --boost 1 (default) above-normal priority on a busy machine
 // Tables: node work/p4-stream3/table.mjs FILE.json; per tile and per stage: node work/p4-stream3/analyse.mjs FILE.json --tiles
@@ -19,10 +19,10 @@ const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv
 const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const i=p.indexOf('='),[name,spec]=[p.slice(0,i),p.slice(i+1)],[dir,extra='']=spec.split('@');return {name,dir:resolve(dir),extra};});
 const ROUTES={
   iowa:{at:PLACES.iowa,kind:'straight'},
-  ply:{at:PLACES.plymouth,kind:'straight'},
-  us169:{at:[45.0300,-93.4010],kind:'car',road:true,bearing:0},
+  suburb:{at:PLACES.naperville,kind:'straight'},
+  highway:{at:[41.7674,-88.2055],kind:'car',road:true,bearing:0},
   // On foot (eye 2.2 m, a gentle weave), for frame times at walking speed: --speeds 1.5
-  walk:{at:PLACES.plymouth,kind:'car'},
+  walk:{at:PLACES.naperville,kind:'car'},
 };
 const routes=arg('routes','iowa').split(','),speeds=arg('speeds','26,45,58,80,100').split(',').map(Number),cache=arg('cache','cold'),passes=Number(arg('passes','1'));
 const cores=Number(arg('cores','4')),net=arg('net','50/40'),query=arg('query','quality=balanced'),metres=Number(arg('metres','2600'));

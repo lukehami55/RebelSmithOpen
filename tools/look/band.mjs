@@ -11,7 +11,7 @@ const runs=JSON.parse(readFileSync(process.argv[2],'utf8'));
 const rows={};
 for (const x of runs) {
   if (only && x.route!==only) continue;
-  if (x.route==='us169') continue; // a road, not straight
+  if (x.route==='highway') continue; // a road, not straight
   const f=x.result.flight,v=x.speed ?? f.speed;
   let tiles=0,late=0,lateS=0;
   for (const t of f.tiles) {

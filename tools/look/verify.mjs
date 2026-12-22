@@ -1,6 +1,6 @@
 // Checks the generated world against real references, the same way every time.
 //   node tools/look/verify.mjs --sites culvers,interchange --out DIR [--nobuild] [--only air|ground|rules]
-//   node tools/look/verify.mjs --at 45.0,-93.4 --name spot --out DIR
+//   node tools/look/verify.mjs --at 41.75,-88.15 --name spot --out DIR
 // Each site gives, in DIR:
 //   <site>-air.jpg     USDA photo | generated from straight above | agreement map (what each says is there)
 //   <site>-bare.jpg    the same without vegetation, for the ground under the trees
