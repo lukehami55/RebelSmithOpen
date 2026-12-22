@@ -1,0 +1,1 @@
+let e=null;const i=()=>e!==null,a=t=>{e?.push(t)};function c(t=!0){return e=t?[]:null,e}function f(t,u){if(!e)return;const l=t.index,o=new Uint32Array(u.length*3);let r=0;for(const n of u)o[r++]=n,o[r++]=l[n*3+1],o[r++]=l[n*3+2];e.push({packet:t,run(){for(let n=0;n<r;n+=3){const s=o[n]*3;l[s+1]=o[n+1],l[s+2]=o[n+2]}}})}export{a,f as b,i as n,c as o};

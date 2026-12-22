@@ -64,4 +64,5 @@ https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/
 Both models: https://creativecommons.org/licenses/by/4.0/
 Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
 People: built from MakeHuman CC0 assets.
+The giant (creature.glb): original, made for this game by its own scripts; no outside source.
 Full game asset notes and licence texts: assets/game/SOURCES.md.
