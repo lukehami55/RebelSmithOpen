@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ownPlanes,measureForm,formOf,settleForms,likeRoof} from './forms.js';
+import {ownPlanes,measureForm,formOf,settleForms,usualForm,likeRoof} from './forms.js';
 
 // The two slopes of a gable roof over a w by d house: eave and pitch, ridge along u.
 const gable=(w,d,eave,deg,u0=0)=>{
@@ -43,4 +43,11 @@ test('an unseen roof takes the hips, the pitch and the direction of like roofs, 
   const hipped=likeRoof(f,[note(15,1),note(30,1),note(-15,1)],.1);
   assert.ok(hipped.hip>.75 && Math.abs(hipped.slope-.5)<1e-9 && hipped.across===0);
   assert.ok(likeRoof(f,[note(15,0),note(30,0),note(-15,0)],.8).hip<.25);
+});
+
+test('a house nothing shows takes the usual form of its neighbourhood, one floor sooner under a wide roof',()=>{
+  const share=(group,area,form)=>{let n=0;for (let i=0;i<200;i++) n+=usualForm(group,area,(i+.5)/200)===form;return n/200;};
+  const mixed={low:.5,split:.1};
+  assert.ok(share(mixed,240,'ranch')>.65 && share(mixed,80,'ranch')<.4);
+  assert.ok(share({low:.95,split:0},150,'ranch')>.93 && share({low:.05,split:0},150,'two')>.93);
 });

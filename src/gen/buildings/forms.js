@@ -75,6 +75,15 @@ export function settleForms(homes,reach=62) {
   });
 }
 
+/**
+ * The form of a house nothing shows: by the shares of its neighbourhood's table {low, split} and its footprint, one floor under a
+ * wide roof more likely than under a small one. t: 0..1
+ */
+export function usualForm({low,split},area,t) {
+  const wide=(Math.max(60,Math.min(320,area))/140)**1.5,one=low*wide,two=Math.max(0,1-low-split)/wide,sum=one+split+two;
+  return t*sum<one?'ranch':t*sum<one+split?'split':'two';
+}
+
 /** What a measured roof shows its neighbours: how hipped it is, how steep, and whether its ridge runs at the street. */
 export function roofNote(p) {
   const d=p.design,m=d?.measured && d.solids[0];

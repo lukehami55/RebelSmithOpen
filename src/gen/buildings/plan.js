@@ -30,7 +30,7 @@ import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
 import {markStorage,mobileStyle,overWater} from './special.js';
-import {measureForm,formOf,settleForms,roofNote,likeRoof} from './forms.js';
+import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
 import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
@@ -260,6 +260,9 @@ function houseForms(records,tile) {
     const {r}=homes[i],n=r.f.levels;
     // A count of floors says nothing of half floors.
     r.f.form=n>=2 && (form==='ranch' || !form)?'two':n===1 && (form==='two' || !form)?'ranch':form;
+    if (r.f.form || n || r.obs || r.f.height>=2.4 && r.f.height<=12.5) return;
+    const group=tile.housing?.at(r.f.x,r.f.z);
+    if (group?.low!==undefined) r.f.form=usualForm(group,r.f.area,rng((r.f.seed^0x2b5f)>>>0)());
   });
   for (const r of records) if (r.obs) delete r.obs.own;
 }
