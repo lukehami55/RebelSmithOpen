@@ -59,15 +59,24 @@ function brightness(points,evidence) {
   return list[Math.floor(list.length*.55)];
 }
 
+// How far over the usual grey concrete begins. Where that grey is itself very pale the street is concrete too, or the picture is so
+// bright that little shows over it: drives of concrete are then no paler than the street.
+export const paleFrom=(usual,grey)=>usual?1.02:1.14-.18*Math.max(0,Math.min(1,(grey-165)/12));
+
 /** One finish per planned drive, with unclassified tracks checked separately. */
 export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   const evidence=imagery?readEvidence({imagery}):null,usual=CONCRETE.has(area.biome),concrete=[],drives=tile?.drivePlan?.drives ?? [];
   let claimed=[];
-  for (const d of drives) {
+  const seen=drives.map(d=>{
     const points=[];
     if (evidence) for (const p of samples(d.points,1)) for (const o of [-.7,0,.7]) points.push([p.x-p.dz*o,p.z+p.dx*o]);
-    const l=evidence?brightness(points,evidence):null,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
-    d.finish=(l==null?usual!==odd:l>(usual?1.02:1.14))?'concrete':'asphalt';
+    return evidence?brightness(points,evidence):null;
+  });
+  for (const [i,d] of drives.entries()) {
+    // One paver did most of a block: a drive is judged with those about it, and one that does not show goes with them.
+    const about=drives.flatMap((o,k)=>k!==i && seen[k]!=null && Math.hypot(o.x-d.x,o.z-d.z)<45?[seen[k]]:[]).sort((a,b)=>a-b),block=about.length>2?about[about.length>>1]:null;
+    const l=seen[i]!=null && block!=null?(seen[i]+block)/2:seen[i] ?? block,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
+    d.finish=(l==null?usual!==odd:l>paleFrom(usual,evidence.stats(d.x,d.z).light))?'concrete':'asphalt';
     if (d.finish==='concrete') concrete.push(d.region);
     else if (d.apron && d.street>=4.4 && d.edge?.curbed) concrete.push(d.apron);
     claimed.push(d.region);

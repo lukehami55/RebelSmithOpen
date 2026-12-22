@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {areaOf,rectRegion} from './clip.js';
-import {chooseDrives} from './finish.js';
+import {areaOf,rectRegion,union} from './clip.js';
+import {chooseDrives,paleFrom} from './finish.js';
 import {createGrid,distanceTo} from './raster.js';
 import {dryPlots} from './mineral.js';
 import {CLASS,shoulders,weightMaps} from './cover.js';
@@ -48,6 +48,19 @@ test('an unclassified access across bare land keeps its footprint and respects a
   assert.equal(run(false),144);
   assert.equal(run(true),0);
   assert.equal(run(false,'asphalt'),0);
+});
+
+test('a drive the picture does not show goes with its block, and pale streets lower the bar for concrete',()=>{
+  const drive=k=>{const box=[k*12,0,k*12+4,12];return {x:k*12+2,z:12,points:[[k*12+2,0],[k*12+2,12]],region:rectRegion(box)};};
+  const run=grey=>{
+    const drives=[0,1,2,3].map(drive),region=union(...drives.map(d=>d.region));
+    // The third drive lies under a tree; ordinary grey all round.
+    const imagery={ndvi:(x,z)=>x>22 && x<30?.6:-.1,color(x,z,c){const on=x%12<4 && z>=0 && z<=12;return Object.assign(c,x>22 && x<30?[50,90,45]:on?[grey+50,grey+50,grey+48]:[grey,grey,grey-1]);}};
+    chooseDrives(region,imagery,{biome:'midwest'},{drivePlan:{drives},padded:[-64,-64,128,128]});
+    return drives.map(d=>d.finish);
+  };
+  assert.deepEqual(run(110),['concrete','concrete','concrete','concrete']);
+  assert.ok(paleFrom(false,190)<1 && paleFrom(false,120)>1.1 && paleFrom(true,190)===paleFrom(true,120));
 });
 
 test('stone grades into a swale off the road, clear of kerbs, walks, planting and crops',()=>{
