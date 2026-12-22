@@ -35,3 +35,13 @@ test('commercial and public walls keep their stated material and ignore unrecogn
   assert.equal(sample('warehouse',{facadeMaterial:'metal'}).finish.metal,true);
   assert.equal(sample('house',{roofMaterial:'tile'}).style.roofCode,ROOF.tile);
 });
+
+test('light and white roofs keep their lightness, and only the brightest is taken for metal',()=>{
+  const region={biome:'midwest'},district=districtStyle(8,3,region,'mid'),l=c=>c[0]*.2126+c[1]*.7152+c[2]*.0722;
+  const roof=v=>finishOf({kind:'house',b:{},district,model:district.models[0],front:1,seen:[v,v,v*.97],reg:{box:[0,0,14,9]},
+    f:{area:130,region,seed:31,fix:[5,9],near:{count:9}},massing:{height:5,storeys:1}}).style;
+  const found=[.04,.1,.2,.3].map(roof);
+  for (const s of found) assert.equal(s.roofCode,ROOF.shingle);
+  for (let i=1;i<found.length;i++) assert.ok(l(found[i].roof)>l(found[i-1].roof)*1.2);
+  assert.equal(roof(.55).roofCode,ROOF.seam);
+});

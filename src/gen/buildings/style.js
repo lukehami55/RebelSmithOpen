@@ -24,8 +24,10 @@ export function biomeGroup(b) {
   if (b==='northwest' || b==='alaska') return 'northwest';
   return 'midwest';
 }
-// Metal roofs on detached homes, old ones and the rest (RECS 2020).
-const METAL_ROOF={florida:[.15,.08],desert:[.12,.04],california:[.04,.02],texas:[.26,.06],south:[.22,.11],northeast:[.09,.06],northwest:[.09,.05],midwest:[.1,.05]};
+// Metal roofs on detached homes (RECS 2020): in town, old houses in town, in the country, old houses in the country. Each owner's
+// choice, not a builder's.
+const METAL_ROOF={florida:[.05,.12,.22,.4],desert:[.014,.07,.22,.3],california:[.026,.036,.14,.31],northwest:[.026,.036,.14,.31],texas:[.03,.11,.21,.49],south:[.024,.14,.22,.45],
+  northeast:[.038,.05,.11,.25],midwest:[.01,.025,.13,.25]};
 // Porches of a neighbourhood's models. Most homes had one before the war and have one again since about 1990; most of the
 // fifties and sixties went without. Shares after assessors' porch areas in three counties of Ohio and Iowa.
 function porchesOf(g,year) {
@@ -124,14 +126,14 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
       garage:(i+turn)%5,lintel:r()<.3,brow:r()<.25,front:['gable','none','gable','double','none'][(i*2+turn)%5],
       shutters:clad!=='stucco' && r()<({northeast:.45,south:.4,midwest:era==='old'?.12:.3}[g] ?? .05),
       muntins:r()<muntins,upperWindow:['hung','slider','casement','hung'][i%4],living:i%2?'pair':'triple',
-      wood,deep:r()<(built?fashion[2]:.07),tile:r()<d.tileRoof,seam:r()<METAL_ROOF[g][era==='old'?0:1],
+      wood,deep:r()<(built?fashion[2]:.07),tile:r()<d.tileRoof,
       darkTrim:(g==='midwest' && era==='mid' || g==='northwest' || g==='desert') && r()<.3,tone:i};
   });
   return d;
 }
 
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
-export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,mapped=null,painted=null,shore=false}={}) {
+export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,mapped=null,painted=null,shore=false,country=false}={}) {
   const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
   // Lake homes were built one at a time, and old homes have been repainted one at a time: each decides for itself. Stained wood
   // is the lake country's habit (most of all 1965-89), under a brown roof more than under a grey one.
@@ -158,10 +160,11 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   // ones are not. A neutral grey may be anything there.
   const glow=roofSeen?luminance(roofSeen):0;
   const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
+  const seam=(own*5.19+tint*9.43)%1<METAL_ROOF[g][(country?2:0)+Number(district.era==='old')];
   // No shingle is as bright as bare or white-painted metal.
   const pale=glow>.38 && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
-  const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:m.seam?ROOF.seam:ROOF.shingle;
+  const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
   const roof=painted?painted:roofSeen?nearest(entries,roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];

@@ -57,7 +57,7 @@ const SURFACE=/* glsl */`
     tone*=1.-keep*bBand(f,.54,.62,w)*.25+rib*.04;
     // Slight crown between folded ribs catches a broader highlight.
     gNm.x+=keep*(fract(x+.5)-.5)*.09;
-    gRough=.4+(large-.5)*.055;gMetal=.15;
+    gRough=.5+(large-.5)*.055;gMetal=.15;
   } else if (code<3.5) {                           // single-ply membrane
     // Overlapped rolls with staggered end welds and slight sheet variation.
     float x=p.x/3.05+seed,roll=bHash(vec2(floor(x),seed*13.));

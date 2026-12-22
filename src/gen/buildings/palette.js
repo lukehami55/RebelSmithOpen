@@ -33,7 +33,9 @@ export const ROOFS={
     // Light shingles: greys, tans, then the near white of hot places.
     '#89857e #949089 #a19d96 #b0aca5 #c0bcb5 #887a67 #978873 #a89a85 #b8ab97 '+
     // Steps between the commonest weathered greys and browns: whole subdivisions lie within a few shades of each other.
-    '#6f675e #797269 #7c7872 #847d75 #7c7061'),
+    '#6f675e #797269 #7c7872 #847d75 #7c7061 '+
+    // Blue and green greys.
+    '#5c6369 #6a7177 #6b716d #7a8187 #7c827e #8a9299 #9ba3ab'),
   tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f #c9a994 #c2a08a #d0b8a4 #b99a86 #b3a394 #5f4638 #6f5140 #cbc3b7 #dad3c8 #b0a59a #a3907c #bfae9c #84705f'),
   // Painted metal: greys first, then the reds, greens and blues that stand out from above.
   seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6 #34599c #8c3a34 #4a6f9c #2f6b4a #6d4a38 #b0a48a #c7c8c4 #d8d9d5'),
