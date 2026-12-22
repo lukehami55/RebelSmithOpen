@@ -24,6 +24,8 @@ export function biomeGroup(b) {
   if (b==='northwest' || b==='alaska') return 'northwest';
   return 'midwest';
 }
+// Metal roofs on detached homes, old ones and the rest (RECS 2020).
+const METAL_ROOF={florida:[.15,.08],desert:[.12,.04],california:[.04,.02],texas:[.26,.06],south:[.22,.11],northeast:[.09,.06],northwest:[.09,.05],midwest:[.1,.05]};
 // How common each siding colour is (same order as WALLS.siding) under a warm brown roof, and under a grey or black one.
 const SIDING_WARM=[7,8,12,5,13,10,8,2,4,6,3,2,3,4,1,1],SIDING_COOL=[16,8,5,10,5,3,9,10,10,3,4,5,7,2,5,3];
 /** -1 grey .. 1 brown, of a linear colour. */
@@ -86,7 +88,8 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   const d={group:g,era,year:built?.year ?? null,
     roofs:several(random,4,ROOFS.shingle.slice(0,15)),tiles:several(random,3,ROOFS.tile),
     adobe:pueblo,siding:common,stucco:several(random,5,g==='florida'?WALLS.stuccoLight:pueblo?WALLS.adobe:WALLS.stucco),brick:several(random,3,WALLS.brick),
-    tileRoof:g==='florida'?(era==='new'?.5:.22):g==='desert'?(era==='old'?.25:.72):g==='california'?.4:g==='texas'?.03:0,
+    // Clay or concrete tile on detached homes, by the same survey as the walls (RECS 2020): the habit is of the years since 1980.
+    tileRoof:g==='florida'?(era==='new'?.19:.07):g==='desert'?(era!=='new'?.05:region.biome==='desert'?.64:.12):g==='california'?(era==='new'?.53:.12):g==='texas'?.03:0,
     flat:pueblo?.5:region.biome==='desert'?.1:0,
     // Shares of measured roofs hipped at both ends, over sample tiles of most regions; the desert and Texas are judged from the rest.
     hip:{florida:.4,desert:.4,california:.3,texas:.5,south:.25,northeast:.13,northwest:.24,midwest:.15}[g],
@@ -113,7 +116,7 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
       garage:(i+turn)%5,lintel:r()<.3,brow:r()<.25,front:['gable','none','gable','double','none'][(i*2+turn)%5],
       shutters:clad!=='stucco' && r()<({northeast:.45,south:.4,midwest:era==='old'?.12:.3}[g] ?? .05),
       muntins:r()<muntins,upperWindow:['hung','slider','casement','hung'][i%4],living:i%2?'pair':'triple',
-      wood,deep:r()<(built?fashion[2]:.07),tile:r()<d.tileRoof,seam:r()<(g==='florida' || g==='northwest'?.05:.012),
+      wood,deep:r()<(built?fashion[2]:.07),tile:r()<d.tileRoof,seam:r()<METAL_ROOF[g][era==='old'?0:1],
       darkTrim:(g==='midwest' && era==='mid' || g==='northwest' || g==='desert') && r()<.3,tone:i};
   });
   return d;
@@ -146,7 +149,7 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   // In tile country the picture says which roofs are clay or concrete tile: red ones are, and pale ones of a warm cast; near-black
   // ones are not. A neutral grey may be anything there.
   const glow=roofSeen?luminance(roofSeen):0;
-  const shown=roofSeen && district.tileRoof>.15?(glow>.075 && warm>.45 || glow>.17 && warm>.1?true:glow<.05?false:null):null;
+  const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
   // No shingle is as bright as bare or white-painted metal.
   const pale=glow>.38 && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
