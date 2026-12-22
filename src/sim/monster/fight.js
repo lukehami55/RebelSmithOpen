@@ -675,7 +675,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     over() {state='over';},
     get result() {
       const all=wrecking.town,lost=all.filter(e=>wrecking.gone(e));
-      return {saved:savedOf(all.map(e=>({value:e.value,lost:wrecking.gone(e)}))),lost:lost.length,buildings:all.length,hardest,stray,hits:round.hits,throws:round.throws,opens:round.opens,chances:round.chances,fell,seconds:round.clock};
+      return {saved:savedOf(lost.length,all.length),lost:lost.length,buildings:all.length,hardest,stray,hits:round.hits,throws:round.throws,opens:round.opens,chances:round.chances,fell,seconds:round.clock};
     },
     dispose() {destruct.dispose();creature.dispose();},
   };

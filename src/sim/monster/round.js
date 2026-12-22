@@ -179,23 +179,26 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
 }
 
 // --- what is left of the town ---------------------------------------------------
+/** What must stand for the town to count as saved, and for a win to be better than a C: shares of its buildings. */
+export const HALF=.5,QUARTER=.25;
 /**
  * Letters as in the other games, by what the player has in hand: whether they hit it, whether they took the ways in, and where they let
- * it fall. The town that stands is a bonus, for how much lies on its road is the place's doing. Whoever hits with everything has a B at
- * least. fell 0…1: how kind the ground was that it fell on.
+ * it fall. The town that stands is a bonus, for how much lies on its road is the place's doing; but no letter says more than the town
+ * does: with less than half of it standing a win is a B at most, with less than a quarter a C. Whoever hits with everything has as much
+ * at least. fell 0…1: how kind the ground was that it fell on.
  */
 export function gradeOf({won,hits=0,throws=0,opens=0,chances=0,fell=0,saved=0}) {
   const aim=throws?hits/throws:0;
   if (!won) return aim>=.6?'D':'E';
   const k=68*aim+14*Math.min(1,chances?opens/chances/.6:0)+10*fell+8*saved;
-  return k>=91?'S':k>=80?'A':k>=64?'B':k>=44?'C':'D';
+  const letter=k>=91?'S':k>=80?'A':k>=64?'B':k>=44?'C':'D',most=saved<QUARTER?'C':saved<HALF?'B':'S';
+  return 'SABCD'.indexOf(letter)<'SABCD'.indexOf(most)?most:letter;
 }
-/** Shares of a town by what stands in it: floor space. list: [{value,lost}]. */
-export function savedOf(list) {
-  let all=0,lost=0;
-  for (const b of list) {all+=b.value;if (b.lost) lost+=b.value;}
-  return all?1-lost/all:1;
-}
+/** The card's headline. It speaks of the city only where the city's own share bears it out; else of the monster. */
+export const verdictOf=({won,saved=0})=>won?saved<HALF?'Monster stopped':'City saved':saved<HALF?'City lost':'It got through';
+/** The share of a town that stands, by its buildings, as the number of those lost beside it on the card. By floor space two towers
+ *  could be all of it: "2 % standing" with two buildings of nine gone. */
+export const savedOf=(lost,buildings)=>buildings?1-lost/buildings:1;
 /** Which ways it may fall: the kindest, the cruellest and one between, well apart. costs: [{yaw,cost}] round the compass. */
 export function lanesOf(costs,apart=.85) {
   const gap=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b))),sorted=[...costs].sort((a,b)=>a.cost-b.cost),best=sorted[0],out=[best];
