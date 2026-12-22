@@ -63,13 +63,13 @@ export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
 
 export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
 /**
- * grid: 1 m cells over the window, 1 where the map accounts for the ground. pavement: distance (m) to mapped pavement or buildings.
+ * grid: cells over the window (1 m near, 4 m far away), 1 where the map accounts for the ground. pavement: distance (m) to mapped pavement or buildings.
  * Returns {known Uint8 (a figure can be given), shade Uint8, at(i,out) -> features in the order of FEATURES}.
  */
 export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,every=1}={}) {
   const {imagery,vectors,region}=tile,{cols,rows,step,bounds:[w,n]}=grid,size=cols*rows;
   const fields=pictureFields(tile.groundTone ?? groundToneOf(imagery),grid),ok=new Float32Array(size),shade=new Uint8Array(size),bands=BANDS.map(()=>new Float32Array(size)),[L,LL,V,W,C,F]=bands;
-  const px=metres(imagery,grid.bounds);
+  const px=metres(imagery,grid.bounds,step);
   for (let i=0;i<size;i++) {
     const v=px.v[i];
     if (grid.data[i] || !px.known[i] || v!==v) continue;
