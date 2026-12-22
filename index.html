@@ -16,7 +16,7 @@
       document.body.innerHTML='<main id="start-failed" role="alert" style="position:fixed;inset:0;display:grid;place-items:center;padding:1.5rem;font:500 16px/1.5 system-ui,sans-serif;color:#f4f3ee;background:#0b0c0e">'+
         '<section style="max-width:33rem"><strong style="color:#76ff03;text-transform:uppercase;letter-spacing:.08em;font-size:.85rem">RebelSmith OpenWorld</strong>'+
         '<h1 style="font-size:clamp(2rem,6vw,3rem);line-height:1.08;margin:1rem 0">The game did not finish loading</h1>'+
-        '<p style="color:#c7cbd1">Part of it could not be downloaded. Check your internet connection, then try again.</p>'+
+        '<p style="margin:0 0 1.5rem;color:#c7cbd1">Part of it could not be downloaded. Check your internet connection, then try again.</p>'+
         '<button type="button" style="border:0;border-radius:.25rem;padding:.6rem 1rem;font:inherit;font-weight:700;background:#76ff03;color:#0b0c0e;cursor:pointer">Try again</button></section></main>';
       const again=document.querySelector('#start-failed button');
       again.onclick=()=>location.reload();
