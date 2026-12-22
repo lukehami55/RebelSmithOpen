@@ -110,3 +110,46 @@ test('fine reads use the numeric grass class, keeping tint reads on their own la
   for (const {mesh} of grass.rings) assert.ok(mesh.geometry.instanceCount>0);
   grass.dispose();
 });
+
+test('from high up only the ground a blade can be seen on is owed at once, a hillside beside the eye included',()=>{
+  // A valley floor with a hillside rising to the east, and rolling ground.
+  const grounds=[()=>0,x=>Math.max(0,(x-12)*.9),(x,z)=>9*Math.sin(x*.07)*Math.cos(z*.05)];
+  for (const height of grounds) for (const up of [2,10,16,24,30,36,39]) {
+    const read=new Set();
+    let count=0;
+    const grass=createGrass({quality:'balanced',world:{heightAt:height,tintAt:()=>[.1,.15,.05],grassClass:(x,z)=>{read.add(`${x},${z}`);count++;return 1;},clearanceAt:()=>1}});
+    const camera=new THREE.PerspectiveCamera(60,1.6,.1,1000),eye=[.3,height(.3,.4)+up,.4];
+    camera.position.set(...eye);
+    camera.updateMatrixWorld();
+    // From half the reach up it may take a few frames.
+    do grass.update(camera,0,true,0); while (grass.stats.forced);
+    for (let z=-45;z<45;z++) for (let x=-45;x<45;x++) {
+      const px=x+.25,pz=z+.25;
+      if (Math.hypot(px-eye[0],height(px,pz)-eye[1],pz-eye[2])<reach) assert.ok(read.has(`${px},${pz}`),`${up} m up: ${px},${pz} can hold a blade and was not read`);
+    }
+    if (height===grounds[0] && up===39) assert.ok(count<.25*4*Math.PI*reach**2,`read ${count} texels for the last metre below the reach`);
+    grass.dispose();
+  }
+});
+
+test('ground that comes within reach far below is read over a few frames, near the ground in one',()=>{
+  const real=performance.now;
+  let clock=0;
+  performance.now=()=>clock;
+  try {
+    for (const [up,most] of [[reach*.7,5],[reach*.3,Infinity]]) {
+      const grass=createGrass({quality:'balanced',world:{heightAt:()=>{clock+=.002;return 0;},tintAt:()=>[.1,.15,.05],grassClass:()=>{clock+=.002;return 1;},clearanceAt:()=>1}});
+      const camera=new THREE.PerspectiveCamera(60,1.6,.1,1000);
+      const look=y=>{camera.position.set(.3,y,.4);camera.updateMatrixWorld();const t=clock;grass.update(camera);return clock-t;};
+      const first=look(up);
+      if (most===Infinity) {assert.ok(first>6,`${first} ms: all that is owed at once`);look(up);assert.equal(grass.stats.forced,0);}
+      else {
+        assert.ok(first<most,`${first} ms in one frame`);
+        let frames=1;
+        for (;frames<60;frames++) {const ms=look(up);assert.ok(ms<most);if (!grass.stats.forced) break;}
+        assert.ok(frames>1 && frames<25,`${frames} frames`);
+      }
+      grass.dispose();
+    }
+  } finally {performance.now=real;}
+});
