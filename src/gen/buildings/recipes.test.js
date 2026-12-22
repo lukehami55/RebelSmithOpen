@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WALLS,ROOFS,nearestIndex} from './palette.js';
 import {solid,heightAt,topAt,ridgeOf,within} from './roof.js';
-import {fitRoofs} from './rooffit.js';
+import {fitRoofs,bareWall} from './rooffit.js';
 import {readRoof} from './read.js';
 import {decomposeSkew} from './skew.js';
 import {frame,inside} from './poly.js';
@@ -92,6 +92,17 @@ test('a lower bump whose one slope rises into the main roof gets no valley at th
   const b=fit.solids.find(s=>s.rect[1]<-3);
   assert.equal(b.type,'shed');
   assert.equal(b.rise,1);
+});
+
+test('no storey-high bare wall under half a roof, but a low lean-to stays one',()=>{
+  const f=frame(0,0,0),main=solid({rect:[0,0,15,10.6],eave:2.4,slope:.7,axis:'u',type:'gable',main:true}),wall=fit=>Math.max(0,...fit.solids.map((s,i)=>s.walls && s.type==='shed'?bareWall(fit.solids,i):0));
+  // One roof over all of it, but the outline of the end wing stops a little past the ridge, and trees hide the far slope there.
+  const seen=scan([solid({rect:[-5,0,15,10.6],eave:2.4,slope:.7,axis:'u',type:'gable'})],f,60);
+  const half=readRoof({...seen,planes:seen.planes.slice(0,1)},f,190);
+  const wing=solid({rect:[-5,0,0,6.4],eave:2.4,slope:.7,axis:'u',type:'gable',parent:0,side:2});
+  assert.ok(wall(fitRoofs([main,wing],half,s=>s))<2.1);
+  const low=readRoof(scan([main,solid({rect:[-5,0,0,6.4],eave:2.4,slope:.25,type:'shed',rise:1})],f,60),f,190),kept=fitRoofs([main,wing],low,s=>s);
+  assert.ok(kept.solids.some(s=>s.type==='shed'),JSON.stringify(kept.solids.map(s=>[s.type,s.slope,s.rise])));
 });
 
 test('planes of a doubted survey are ignored, save a home\'s own roof showing through the trees',()=>{

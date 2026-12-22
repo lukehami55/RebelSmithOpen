@@ -243,6 +243,17 @@ export function fitRoofs(solids,seen,finish) {
     const trial=current.slice();trial[i]=solid({...s,rect,hip,buried:toward});
     if (cost(trial,samples)<cost(current,samples)+.01) current=trial;
   });
+  // A single slope that ends in the open leaves a bare wall as high as its rise. Lean-tos and clerestories of a few feet are built so;
+  // a wall of a whole storey and more is nearly always half of a pair of slopes, the other half lost under a tree or cut off by the outline.
+  current.forEach((s,i)=>{
+    if (!plain(s) || s.type!=='shed') return;
+    const high=bareWall(current,i);
+    if (high<BARE) return;
+    const pair=bestPiece({...s,joins:[]},samples.filter(([u,v])=>within(s,u,v,-.05)),slopesIn(s),obs);
+    if (!pair) return;
+    const trial=current.slice();trial[i]=solid({...pair.s,buried:null});
+    if (cost(trial,samples)<cost(current,samples)+.05*(high-BARE)+.02) current=trial;
+  });
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
@@ -313,6 +324,18 @@ function drop(solids,seen) {
   let n=0;
   for (const k of keep) at.push(k?n++:-1);
   return solids.filter((_,i)=>keep[i]).map(s=>s.parent>0?solid({...s,parent:at[s.parent]>=0?at[s.parent]:0}):s);
+}
+
+const BARE=2.1;
+/** How far the wall under the high edge of a single slope stands above its own eave and above any roof beside it. */
+export function bareWall(solids,i) {
+  const s=solids[i],others=solids.filter((_,j)=>j!==i),k=s.rise%2,dir=s.rise<2?1:-1,edge=s.rect[k+(dir>0?2:0)];
+  let sum=0;
+  for (const t of [.2,.5,.8]) {
+    const at=d=>{const q=[0,0];q[k]=edge+dir*d;q[1-k]=s.rect[1-k]+t*(s.rect[3-k]-s.rect[1-k]);return q;};
+    sum+=Math.max(0,heightAt(s,...at(0))-Math.max(s.eave,top(others,...at(.15)),top(others,...at(-.15))));
+  }
+  return sum/3;
 }
 
 // The catalogue piece that suits one rectangle's own samples best; with `rise`, a single slope up toward that side is tried too.
