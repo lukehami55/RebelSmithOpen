@@ -90,7 +90,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
   // A picture's own cast is on every roof in it: pavement near by says how much.
   const evidence=im.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2),shade=castOf(tile,box);
   if (!shade) return null;
-  const pixels=im.blockAt && evidence?.pixels,leaf=leafLine(figures,.16);
+  const pixels=im.blockAt && evidence?.pixels,leaf=leafLine(figures,.16),shaded=figures?.known?figures.light*.5:0;
   const gain=shade.some(v=>v!==1) || !figures?.cast || figures.known===false?shade:figures.cast.map(Math.sqrt);
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0,edge=0,redEdge=0,redCore=0;
@@ -111,7 +111,8 @@ export function roofTint(tile,ring,box,checkRim=false) {
     if (checkRim && c[0]>85 && c[0]-c[1]>13 && c[0]-c[2]>9 && c[1]-c[2]<10) {
       if (rim) redEdge++;else redCore++;
     }
-    if (d<24 || d<m*.13) continue;
+    // In the shade of a tree every grey roof turns blue-green: that dark, a tint is not paint.
+    if (d<24 || d<m*.13 || m<shaded) continue;
     // Hue sextants, offset so that blue, red and green each fall inside one.
     const h=(((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+390)%360)/60|0,q=strong.get(h) ?? [0,0,0,0,0];
     // Weathered red and tan are ordinary; blue and green are paint even when the sun washes them out.
