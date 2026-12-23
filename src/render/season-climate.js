@@ -103,8 +103,8 @@ export function yearOf(lat,lon,height=0) {
       const late=d>=MID,grown=sample(warm,d)/short,down=sample(chill,d),grow=(a,b)=>late?0:ramp(a,b,grown);
       // The first trees shed while late crowns are still turning. Keep the
       // transition broad even where a cold upland autumn accumulates chill fast.
-      const leaf=1-ramp(205,520,down)*(1-grow(170,430))*(1-keep);
-      const autumn=ramp(45,318,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
+      const leaf=1-ramp(185,520,down)*(1-grow(170,430))*(1-keep);
+      const autumn=ramp(18,262,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
       const bloom=grow(90,240)*(late?0:1-grow(280,500))*(1-keep*.85)*(1-arid*.5);
       const litter=ramp(120,420,down)*(1-.3*ramp(500,1100,down))*(1-grow(0,150))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
