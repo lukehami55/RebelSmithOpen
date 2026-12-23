@@ -150,7 +150,10 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   const canopy=step<=1.01 && tile.surfaceAt?canopyOf(tile):null,yard=tile.buildingDistance ?? null;
   const woods=createGrid(bounds,step,Uint8Array),fields=createGrid(bounds,step,Uint8Array),marsh=createGrid(bounds,step,Uint8Array),beach=createGrid(bounds,step,Uint8Array),homes=createGrid(bounds,step,Uint8Array);
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
-  fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
+  fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);
+  // Yards and verges inside a mapped farm are grass, whatever its outline says; what is planted is painted over below.
+  if (tile.ruralYards) fill(tile.ruralYards,fields,0);
+  fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
   // What is grown decides the finish, how green the whole field is its depth, and its rows how they lie.
   const finishes=plantedFields(tile,fields);
