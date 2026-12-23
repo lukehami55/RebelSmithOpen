@@ -161,7 +161,12 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   // By day the crown's own sky (bent normals) adds to the probe's; by night that is a second sky the ground beside it has not got, and grass and
   // shrubs would glow in the dark: then the crown's own alone.
-  vec3 sky=max(mix((irradiance+vegIrradiance)*1.15,vegIrradiance*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
+  // Under cloud there is nothing but sky, and a crown that takes it twice stands paler than its lawn. In photographs it is the darkest thing there.
+  float twice=1.15;
+#if NUM_DIR_LIGHTS > 0
+  twice=mix(.68,1.15,smoothstep(.2,1.5,directionalLights[0].color.g));
+#endif
+  vec3 sky=max(mix((irradiance+vegIrradiance)*twice,vegIrradiance*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.

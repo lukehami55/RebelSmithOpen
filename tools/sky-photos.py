@@ -17,9 +17,9 @@ CELLS=(36,9)
 SKIES={
  'fair':('kloofendal_48d_partly_cloudy',1.42,(.80,1.10,.98),(.975,1.0,.97),1),
  'clear':('kloofendal_43d_clear',1.22,(.80,1.03,1.03),(.95,1.0,1.04),0),
- 'high':('kloofendal_38d_partly_cloudy',1.5,(.72,1.02,1.18),(1.0,1.0,1.0),.8),
- 'broken':('sunflowers',1.22,(.80,.98,1.22),(.98,.98,1.09),1),
- 'grey':('overcast_soil',.62,(1.0,1.0,1.03),(.97,1.0,1.05),1),
+ 'high':('kloofendal_38d_partly_cloudy',1.22,(.72,1.02,1.18),(1.0,1.0,1.0),.8),
+ 'broken':('sunflowers',1.04,(.80,.98,1.22),(.98,.98,1.09),1),
+ 'grey':('overcast_soil',.53,(1.0,1.0,1.03),(.97,1.0,1.05),1),
 }
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)

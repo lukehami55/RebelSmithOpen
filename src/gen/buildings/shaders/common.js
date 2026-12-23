@@ -171,7 +171,7 @@ ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${afterLights}`);
   };
   seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
-  const key='bldg-'+name+'-8';
+  const key='bldg-'+name+'-9';
   m.customProgramCacheKey=()=>key;
   return m;
 }
