@@ -3,18 +3,18 @@
 // (light-field.js), so a season turns as the hour does and nothing is made again.
 import {env} from './environment.js';
 import {carried} from './light-field.js';
-import {declination,monthOf,nameOf,phaseOf,yearOf} from './season-climate.js';
+import {bestDays,declination,monthOf,nameOf,phaseOf,yearOf} from './season-climate.js';
 import {canShow,goFull} from './season-variants.js';
 
 export {declination,phaseOf};
 export const SUMMER=.54;
-let year=yearOf(45,-93,260),at='',phase=SUMMER;
+let year=yearOf(45,-93,260),at='',phase=SUMMER,best=null;
 const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /** A new place: latitude, longitude and the height of its ground. */
 export function placeSeason(lat,lon,height=0) {
   const key=`${lat.toFixed(2)},${lon.toFixed(2)},${Math.round(height/20)}`;
-  if (key!==at) {at=key;year=yearOf(lat,lon,height);}
+  if (key!==at) {at=key;year=yearOf(lat,lon,height);best=null;}
   return setSeason(phase);
 }
 export function setSeason(next) {
@@ -36,6 +36,8 @@ export function setSeason(next) {
   return s;
 }
 export const season=()=>phase;
+/** {spring, autumn}: the phases of this place's best days, or null (season-climate.js). Worked out when first asked for. */
+export const seasonBest=()=>best??=bestDays(year);
 /** Both the clock and the storm can change the film. Neither can erase the other's contribution. */
 export function updateWetness() {
   carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*env.weather.film;

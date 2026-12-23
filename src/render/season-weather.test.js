@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {yearOf} from './season-climate.js';
+import {bestDays,yearOf} from './season-climate.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
 import {placeSeason,setSeason} from './season.js';
@@ -34,4 +34,13 @@ test('runoff outlasts thin spring snow and stays aligned across the two shader p
       last=s;
     }
   }
+});
+
+test('the best autumn and spring days follow the place, and are none where nothing turns or flowers',()=>{
+  const best=(...site)=>{const year=yearOf(...site),b=bestDays(year);return {...b,then:b.autumn===null?null:year.at(b.autumn),flower:b.spring===null?null:year.at(b.spring)};};
+  const vermont=best(43.6,-72.5,215),georgia=best(33.75,-84.4,320),rockies=best(39.25,-106.3,3100);
+  for (const b of [vermont,georgia,rockies]) assert.ok(b.then.autumn>.85 && b.then.leaf>.6 && b.then.snow<.2 && b.flower.bloom>.85);
+  assert.ok(rockies.autumn<vermont.autumn && vermont.autumn<georgia.autumn);
+  assert.ok(georgia.spring<vermont.spring && vermont.spring<rockies.spring);
+  assert.deepEqual([best(25.8,-80.2,2).autumn,best(33.45,-112,340).autumn],[null,null]);
 });

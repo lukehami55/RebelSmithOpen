@@ -148,7 +148,13 @@ export function installChunks() {
   const area=ShaderChunk.lights_fragment_begin.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )'),after=ShaderChunk.lights_fragment_begin.indexOf('#if defined( RE_IndirectDiffuse )');
   ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.slice(0,area)+`
 #if NUM_RECT_AREA_LIGHTS > 3 && defined( RE_Direct )
-  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( material.diffuseColor ) );
+  // Bare metal scatters no light of its own colour: lit by the whole of it, chrome shone like white paint under a lamp.
+  #ifdef STANDARD
+    #define LAMP_DIFFUSE material.diffuseContribution
+  #else
+    #define LAMP_DIFFUSE material.diffuseColor
+  #endif
+  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( LAMP_DIFFUSE ) );
 #endif
 `+ShaderChunk.lights_fragment_begin.slice(after);
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');

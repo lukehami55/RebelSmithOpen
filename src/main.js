@@ -27,7 +27,7 @@ import {BROKEN} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
-import {getPresets,SEASONS,setPresets} from './ui/time-control.js';
+import {getPresets,getSeasons,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {regionAt} from './core/region.js';
@@ -170,7 +170,7 @@ function nextHour() {
   shell.toast(next[0]);
 }
 function nextSeason() {
-  const at=seasonLoad?.phase ?? season(),next=SEASONS.find(([,p])=>p>at+.02) ?? SEASONS[0];
+  const at=seasonLoad?.phase ?? season(),list=getSeasons(),next=list.find(([,p])=>p>at+.02) ?? list[0];
   pickSeason(next[1]);
   shell.toast(next[0]);
 }
