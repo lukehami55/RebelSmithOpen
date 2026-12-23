@@ -111,16 +111,19 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   // Elevations differ by size class: a block of similar footprints was one builder's work.
   const r=rng(home(37+size*977)),muntins={northeast:.75,south:.65,midwest:.5,northwest:.35,texas:.6,florida:.35,desert:.25,california:.3}[g];
   const porches=porchesOf(g,built?.year ?? {old:1930,mid:1962,new:1995}[era]);
-  const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),known=Boolean(built?.key!==undefined),base=weighted(r,claddings);
+  const claddings=claddingOf(g,era,built),turn=Math.floor(r()*porches.length),known=Boolean(built?.key!==undefined),lead=weighted(r,claddings);
   // Painted clapboard is the old wood of the east and the south; stained cedar, shakes and board-and-batten the wood of the north and west.
   const painted=g==='northeast' || g==='south' || era==='old';
+  // A stone or brick base is a builder's habit: most neighbourhoods have none, and where one has, some of its models do, all
+  // alike. Few before 1990.
+  const base=home(53)/4294967296<{old:.03,mid:.1,new:.4}[era] && g!=='northwest' && g!=='florida'?{of:home(54)%3?'stone':'brick',high:home(55)%4===0}:null;
   d.claddings=claddings;d.painted=painted;
   d.models=Array.from({length:MODELS},(_,i)=>{
     // The group's weights hold its leading material already; the region's habit needs a builder to lean on.
-    let clad=!known && r()<.6?base:weighted(r,claddings),wood=false;
+    let clad=!known && r()<.6?lead:weighted(r,claddings),wood=false;
     if (clad==='wood') {wood=!painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
-    const wains=clad==='lap' && g!=='northwest'?(r()<(era==='old'?.05:.45)?(r()<.5?'brick':'stone'):null):clad==='stucco' && g!=='florida' && r()<.28?'stone':null;
-    return {clad,wainscot:wains,high:wains!==null && r()<.22,porch:porches[(i+turn)%porches.length],
+    const wains=r()<.4 && base && (clad==='lap' || clad==='stucco')?clad==='stucco'?'stone':base.of:null;
+    return {clad,wainscot:wains,high:wains!==null && base.high,porch:porches[(i+turn)%porches.length],
       post:era==='old'?(r()<.5?'craftsman':'turned'):['square','brick','square','craftsman'][(i+turn)%4],
       gableClad:clad==='brick'?(r()<.6?'lap':null):clad==='lap'?['batten','shake',null,null][(i+turn)%4]:null,
       upper:clad==='brick' && g!=='texas' && era!=='old' && r()<.45,
