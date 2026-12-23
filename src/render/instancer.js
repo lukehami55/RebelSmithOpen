@@ -318,7 +318,8 @@ export class Instancer {
     }
     pool.count=count;
     const where=this.fresh.get(kind);
-    if (this.fresh.delete(kind)) this.changed=joinChanges(this.changed,where);
+    // Wires and other kinds that cast none leave the shadow maps as they are: along a street full of them every tile came with one more redraw.
+    if (this.fresh.delete(kind) && pool.casts) this.changed=joinChanges(this.changed,where);
     for (const mesh of pool.meshes) mesh.visible=count>0;
     // Only the rows in use travel to the card.
     if (count) for (const a of [pool.matrix,pool.color,pool.variant]) {a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true;}

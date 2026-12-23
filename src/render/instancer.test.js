@@ -55,6 +55,15 @@ test('skip dissolved cells, preserving shadows, mixed parts and rapid close appr
   assert.equal(mesh.count,1);
 });
 
+test('instances that cast no shadow come and go without a redraw of the shadow maps',async()=>{
+  const T=await import('three'),geometry=new T.BoxGeometry(),material=new T.MeshBasicMaterial(),cam=new T.PerspectiveCamera();
+  const ins=new Instancer(new T.Scene(),{wire:{geometry,material,wire:true,castShadow:false},pole:{geometry,material,castShadow:true}});
+  const data=new Float32Array([0,0,-3,0,1,1,1,0,1,1,1,0]),settle=()=>{for (let i=0;i<3;i++) ins.update(cam);return Boolean(ins.changed);};
+  ins.add('a',[{kind:'wire',data,count:1}]);assert.equal(settle(),false);
+  ins.remove('a');assert.equal(settle(),false);
+  ins.add('b',[{kind:'pole',data,count:1}]);assert.equal(settle(),true);
+});
+
 test('cells share memory with their packet, so hiding a row in either hides it in both',()=>{
   const data=new Float32Array(6*STRIDE);
   [[10,10],[200,10],[12,14],[130,130],[205,9],[11,80]].forEach(([x,z],k)=>{data[k*STRIDE]=x;data[k*STRIDE+2]=z;data[k*STRIDE+4]=1;data[k*STRIDE+7]=k;});

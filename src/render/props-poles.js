@@ -167,5 +167,5 @@ export function poleKinds(make) {
     'signal.span':make(spanPole(),420),'signal.walk':make(walkSignal(),320),
     'pole.line':make(utility(),430),'pole.utility':make(utility({can:true}),430),
     'pole.single':make(utility({arms:false}),430),'pole.tap':make(utility({arms:false,can:true}),430),
-    'pole.arm':make(poleArm(),430),'pole.guy':make(poleGuy(),160),pylon:make(pylon(),1200)};
+    'pole.arm':make(poleArm(),430),'pole.guy':make(poleGuy(),160,false),pylon:make(pylon(),1200)};
 }
