@@ -6,5 +6,8 @@ shaders under `src/gen/buildings/shaders/`, and the lettering atlas is drawn at 
 Interior mapping and the per-wall fitted window grid follow https://github.com/jeantimex/tokyo (MIT, see
 `public/Tokyo-LICENSE.txt`). Shop names are invented and generic; a name present in the map data is shown as plain text.
 
-`era.bin`: census block groups of the lower 48 (centre, state, median year built, spread of years built), from the US Census Bureau
-ACS 2022 5-year tables B25034/B25035 and the 2020 block group centres of population (public domain). Built by `tools/housing/era-table.py`.
+`homes.bin`: census block groups of the lower 48: centre, state, median year built, spread of years built, and the shares of brick,
+stucco, one-storey and split-level homes to expect there. Age and place are from the US Census Bureau's ACS 2022 5-year tables
+B25034/B25035 and the 2020 block group centres of population. The shares are estimates from the detached homes of the US Energy
+Information Administration's RECS 2020 microdata, weighted toward homes of the same state, years, kind of town and climate; the
+climate of each group comes from NOAA's US Climate Normals 1991-2020. All are public domain. Built by `tools/housing/homes-table.py`.
