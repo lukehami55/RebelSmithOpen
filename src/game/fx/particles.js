@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {veils} from '../../render/veil.js';
 
-export const SMOKE=0,FLAME=1,BALL=2,DROP=3;
+// BURST: burning fuel that cools to its own soot. DIRT: thrown earth and masonry dust. SPRAY: a throw of separate clods.
+export const SMOKE=0,FLAME=1,BALL=2,DROP=3,BURST=4,DIRT=5,SPRAY=6;
+/** Fires and blasts that light the smoke round them, at most; whoever makes light fills them (glow.js). */
+export const LIT=4;
 
 function noiseTexture() {
   // Two tiling fractal fields (r broad, g fine) and a ridged one (b).
@@ -29,7 +32,8 @@ function noiseTexture() {
 
 const VERT=/* glsl */`
 attribute vec4 aPos;attribute vec4 aColor;attribute vec4 aMisc;attribute vec4 aLife;
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;
+uniform vec4 uFire[4];uniform vec3 uFireTint[4];
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
 void main(){
   vColor=aColor;vMisc=aMisc;vLife=aLife;vQ=position.xy*2.;
   vec4 mv=viewMatrix*vec4(aPos.xyz,1.);
@@ -39,6 +43,18 @@ void main(){
   vec2 o=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*aPos.w;
   if(aMisc.y!=1.)o=vec2(c.x*cs*aPos.w*aMisc.y-c.y*sn*aPos.w,c.x*sn*aPos.w*aMisc.y+c.y*cs*aPos.w);
   mv.xy+=o;
+  // How far this corner stands above the ground it was born on: it thins out there and is never cut off flat.
+  vFoot=(aPos.y+dot(viewMatrix[1].xy,o)-aLife.w)/(.04+min(1.1,aPos.w*.24));
+  vSize=aPos.w;
+  // Fires near by light the cloud from their side.
+  vGlow=vec3(0.);vGlowAt=vec3(0.,0.,1e-4);
+  for(int i=0;i<4;i++){
+    if(uFire[i].w<=0.)continue;
+    vec3 to=uFire[i].xyz-aPos.xyz;
+    float far=length(to),k=1./(1.+far*far/(uFire[i].w*uFire[i].w*.3));
+    vec3 g=uFireTint[i]*k*k;
+    vGlow+=g;vGlowAt+=(viewMatrix*vec4(to/max(far,.01),0.)).xyz*g.r*smoothstep(0.,aPos.w*.5+.1,far);
+  }
   float reach=length(mv.xyz);
   vNear=smoothstep(.16,.9,reach/max(aPos.w,.05));
   gl_Position=projectionMatrix*mv;
@@ -48,17 +64,24 @@ void main(){
 }`;
 const VOLUME=/* glsl */`
 uniform sampler2D map;uniform vec3 uLight;uniform vec3 uSunTint;uniform vec3 uSunView;uniform float uDark;
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
 #include <common>
 vec3 ramp(float t){
   return vec3(.34,.028,.003)*smoothstep(.04,.28,t)+vec3(1.15,.3,.02)*smoothstep(.2,.55,t)+vec3(1.1,.72,.12)*smoothstep(.5,.9,t)+vec3(.9,.85,.6)*smoothstep(.95,1.4,t);
 }
+// Burning petrol on film: near white for a moment, yellow, then a deep dirty orange that goes to red in the folds.
+vec3 petrol(float t){
+  return vec3(.5,.045,.004)*smoothstep(.02,.3,t)+vec3(1.5,.34,.03)*smoothstep(.22,.62,t)+vec3(1.7,.95,.2)*smoothstep(.6,1.05,t)+vec3(2.6,2.4,1.7)*smoothstep(1.05,1.7,t);
+}
+// Lit on the side that faces a light: N the bump of the cloud, l the light, both as the eye sees them.
+float side(vec3 N,vec3 l){return clamp(dot(N,l)*.62+.42,0.,1.);}
+vec2 turned(vec2 v){return vec2(v.x*vTurn.x+v.y*vTurn.y,-v.x*vTurn.y+v.y*vTurn.x);}
 void main(){
   float kind=vMisc.w,u=vLife.x,seed=vMisc.z,heat=vLife.y;
   vec2 q=vQ,uv=vQ*.5+.5,sd=vec2(fract(seed*7.13),fract(seed*3.71));
   float r=length(q),a;
   vec3 c;
-  if(kind>2.5){ // drop: a soft bright bead or sheet of water
+  if(kind>2.5&&kind<3.5){ // drop: a soft bright bead or sheet of water
     a=smoothstep(1.,.25,r)*vColor.a;
     c=vColor.rgb*(uLight+uSunTint*.35*smoothstep(.6,.0,length(q-vec2(-.25,.3))));
   } else if(kind>.5&&kind<1.5){ // a tongue of flame
@@ -77,6 +100,43 @@ void main(){
     if(cover<.004)discard;
     gl_FragColor=vec4(gl_FragColor.rgb*cover,cover*.42);
     return;
+  } else if(kind>5.5){ // clods: each a hard speck of its own size, further apart as the throw opens
+    float cells=7.,own=.5/max(vSize,.2);
+    vec2 g=(uv+sd)*cells,id=floor(g),f=fract(g)-.5;
+    vec4 h=texture2D(map,(id+.5)/256.*7.),h2=texture2D(map,(id.yx+17.5)/256.*5.);
+    vec2 off=(vec2(h.g,h2.g)-.5)*1.5;
+    float rad=(.05+.3*pow(h2.r,3.)*2.2)*cells*own*.42;
+    float d=length((f-off)*vec2(1.,.75+h.r*.6))-rad;
+    a=(1.-smoothstep(-.03,.05,d))*step(.44,h.r*.6+h2.b*.4)*smoothstep(1.,.8,r)*vColor.a;
+    c=vColor.rgb*(.55+.9*h.b)*(uLight+uSunTint*(.35+.5*step(0.,off.x))+vGlow*.8);
+  } else if(kind>3.5){ // a lump of a blast: folds of soot or dirt, the fire showing between them while it is hot
+    float age=vLife.z,dirt=kind>4.5?1.:0.;
+    vec2 roll=vec2(0.,-age*mix(.05,.02,dirt));
+    float n=texture2D(map,uv*.46+sd+roll).r;
+    vec2 w=uv+(n-.5)*.22;
+    r=length(q+(vec2(n,texture2D(map,uv*.46+sd.yx+.37).r)-.5)*mix(.55,1.,u));
+    float m=texture2D(map,w*1.05+sd.yx+roll*1.7).g,k=texture2D(map,w*2.3+sd*1.3+roll*2.4).b,e=texture2D(map,w*4.7+sd.yx*2.1).g;
+    float bump=(n-.5)*1.5+(m-.5)*1.05+(k-.6)*.5+(e-.5)*.42;
+    // Low toward the rim, so the folds and not the card make the outline.
+    float body=(1.-r*r)*1.7-.4+bump*mix(1.1,1.7,u)-u*u*mix(.6,.38,dirt);
+    float hard=mix(.34,1.05,smoothstep(0.,.8,u));
+    float dens=smoothstep(.2,.2+hard,body)*smoothstep(1.,.8,length(q));
+    a=dens*vColor.a;
+    // The same noise a step toward the light: what stands before it is in shade. This is what gives a cloud its weight.
+    vec3 sunAt=vec3(turned(uSunView.xy),uSunView.z);
+    float m2=texture2D(map,w*1.05+sd.yx+roll*1.7+sunAt.xy*.07).g,n2=texture2D(map,uv*.46+sd+roll+sunAt.xy*.06).r;
+    float shade=clamp(.62+(m-m2)*1.9+(n-n2)*2.6,.12,1.25);
+    vec3 N=normalize(vec3(q*.95+(vec2(m,n)-.5)*1.2,.7));
+    float sun=side(N,sunAt);
+    vec3 l=vec3(turned(vGlowAt.xy),vGlowAt.z)/max(1e-3,length(vGlowAt));
+    c=vColor.rgb*(.72+.5*e)*(uLight*(.5+.4*m+.25*sunAt.y*q.y)+uSunTint*sun*sun*shade*1.25+vGlow*mix(1.,side(N,l),min(1.,length(vGlowAt)))*(.45+.75*m));
+    if(heat>.01){
+      // Bulges burn first and longest; then the outside goes to soot and the fire is seen in the folds.
+      float t=heat*(1.32-.42*r)-.3+bump*mix(-.35,.72,smoothstep(.25,.75,heat));
+      float lit=smoothstep(.03,.34,t);
+      c=mix(c,petrol(t),lit);
+      a=min(1.,a*(1.+.6*lit));
+    }
   } else {
     vec2 drift=vec2(0.,-vLife.z*.06);
     float n=texture2D(map,uv*.5+sd+drift).r,m=texture2D(map,uv*1.15+sd.yx+drift*1.7).g;
@@ -85,9 +145,9 @@ void main(){
     a=dens*vColor.a;
     // Lit like a lump of cotton: round normal, roughened, sun from its side.
     vec3 N=normalize(vec3(q*.9+(vec2(m,n)-.5)*1.3,.75));
-    vec2 lit=vec2(uSunView.x*vTurn.x+uSunView.y*vTurn.y,-uSunView.x*vTurn.y+uSunView.y*vTurn.x);
+    vec2 lit=turned(uSunView.xy);
     float sun=clamp(dot(N,vec3(lit,uSunView.z))*.6+.45,0.,1.);
-    c=vColor.rgb*(uLight*(.72+.28*m)+uSunTint*sun*sun*(1.-.35*dens));
+    c=vColor.rgb*(uLight*(.72+.28*m)+uSunTint*sun*sun*(1.-.35*dens)+vGlow*(.4+.5*m));
     if(kind>1.5){
       float t=heat*(1.-smoothstep(0.,.8,u)*1.1)-r*.34+(n-.5)*1.25+(m-.5)*.6;
       c=mix(c,ramp(t),smoothstep(.1,.42,t));
@@ -97,7 +157,7 @@ void main(){
       c+=vec3(.95,.34,.085)*heat*exp(-u*6.5)*under*under*(.35+.65*m)*mix(.22,.8,uDark);
     }
   }
-  a*=vNear;
+  a*=vNear*smoothstep(0.,1.,vFoot);
   if(a<.004)discard;
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
@@ -106,14 +166,14 @@ void main(){
 }`;
 const SPARK=/* glsl */`
 uniform sampler2D map;
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vFoot;
 #include <common>
 void main(){
   float a;
   if(vMisc.w>1.5)a=pow(max(0.,1.-abs(vQ.y)),2.)*max(0.,1.-abs(vQ.x));
   else{float r=length(vQ);a=pow(max(0.,1.-r),1.6)+(vMisc.w>.5?smoothstep(.45,.1,r)*.8:0.);
     if(vMisc.w>.5)a*=.6+.8*texture2D(map,vQ*.4+vMisc.z).r;}
-  a*=vColor.a;
+  a*=vColor.a*smoothstep(0.,1.,vFoot);
   if(a<.003)discard;
   gl_FragColor=vec4(vColor.rgb,a);
   #include <tonemapping_fragment>
@@ -135,7 +195,7 @@ function layer(scene,capacity,additive,uniforms) {
   scene.add(mesh);
   veils.add(mesh);
   const F=n=>new Float32Array(capacity*n);
-  const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1);
+  const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1),wide=F(1),foot=F(1),cool=F(1),sway=F(1);
   const alive=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
   let head=0,live=0;
   function slot(weak) {
@@ -158,6 +218,8 @@ function layer(scene,capacity,additive,uniforms) {
     alpha[i]=o.alpha ?? 1;age[i]=-(o.delay || 0);life[i]=o.life;spin[i*2]=o.rot ?? (o.kind===FLAME?0:i*2.4);spin[i*2+1]=o.spin ?? 0;
     drag[i]=o.drag ?? 0;lift[i]=o.lift ?? 0;seed[i]=(i*.6180339)%1;kind[i]=o.kind ?? (additive?o.core ?? 0:SMOKE);fade[i]=o.fadeIn ?? .08;floor[i]=o.floor ?? -1e9;stretch[i]=o.stretch ?? 0;
     heat[i]=o.heat ?? 0;wind[i]=o.wind ?? 0;ease[i]=o.ease ?? 2;
+    // wide: broader than tall. foot: the ground under it, where it thins out. cool: seconds in which its heat falls to a third. sway: how it wanders.
+    wide[i]=o.wide ?? 1;foot[i]=o.foot ?? -1e6;cool[i]=o.cool ?? 0;sway[i]=o.sway ?? 0;
   }
   const view=new THREE.Vector3();
   function write(o,i,camera) {
@@ -165,11 +227,11 @@ function layer(scene,capacity,additive,uniforms) {
     P[q]=p[k];P[q+1]=p[k+1];P[q+2]=p[k+2];P[q+3]=size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i]));
     const tail=kind[i]===FLAME || kind[i]===BALL && !additive?Math.min(1,(1-u)*2.2):(1-u)*(1-u*u*.3);
     C[q]=color[k]+(colorEnd[k]-color[k])*u;C[q+1]=color[k+1]+(colorEnd[k+1]-color[k+1])*u;C[q+2]=color[k+2]+(colorEnd[k+2]-color[k+2])*u;C[q+3]=alpha[i]*Math.min(1,u/fade[i])*tail;
-    X[q]=spin[i*2];X[q+1]=1;X[q+2]=seed[i];X[q+3]=kind[i];
-    L[q]=u;L[q+1]=heat[i];L[q+2]=age[i];L[q+3]=0;
+    X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i];X[q+3]=kind[i];
+    L[q]=u;L[q+1]=cool[i]?heat[i]*Math.exp(-age[i]/cool[i]):heat[i];L[q+2]=age[i];L[q+3]=foot[i];
     if (stretch[i]) { // align a streak with its motion on screen
       view.set(v[k],v[k+1],v[k+2]).transformDirection(camera.matrixWorldInverse);
-      X[q]=Math.atan2(view.y,view.x);X[q+1]=1+stretch[i]*Math.hypot(v[k],v[k+1],v[k+2])*Math.hypot(view.x,view.y);
+      X[q]=Math.atan2(view.y,view.x);X[q+1]=wide[i]+stretch[i]*Math.hypot(v[k],v[k+1],v[k+2])*Math.hypot(view.x,view.y);
       if (additive) X[q+3]=2;
       if (X[q+1]===1) X[q+1]=1.001;
     }
@@ -187,6 +249,7 @@ function layer(scene,capacity,additive,uniforms) {
       v[k]*=d;v[k+1]=v[k+1]*d+lift[i]*dt;v[k+2]*=d;
       if (wind[i]) {const w=wind[i]*dt;v[k]+=(windX-v[k])*w;v[k+2]+=(windZ-v[k+2])*w;}
       p[k]+=v[k]*dt;p[k+1]+=v[k+1]*dt;p[k+2]+=v[k+2]*dt;
+      if (sway[i]) {const w=sway[i]*dt,f=seed[i]*6.283;p[k]+=Math.sin(age[i]*1.3+f)*w;p[k+1]+=Math.sin(age[i]*.9+f*3)*w*.4;p[k+2]+=Math.sin(age[i]*1.1+f*2)*w;}
       if (p[k+1]<floor[i]) {p[k+1]=floor[i];v[k+1]*=-.35;v[k]*=.6;v[k+2]*=.6;}
       spin[i*2]+=spin[i*2+1]*dt;
       n++;
@@ -202,27 +265,47 @@ function layer(scene,capacity,additive,uniforms) {
     quad.instanceCount=n;mesh.visible=n>0;
     if (n) for (const a of all) {a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true;}
   }
-  return {emit,update,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();}};
+  /** How much is seen of a point past the smoke that hangs before it, `near` metres and more on this side of it. */
+  function through(camera,x,y,z,near) {
+    const e=camera.matrixWorld.elements,ex=e[12],ey=e[13],ez=e[14],d=Math.hypot(x-ex,y-ey,z-ez) || 1,ux=(x-ex)/d,uy=(y-ey)/d,uz=(z-ez)/d;
+    let seen=1;
+    for (let i=0;i<capacity;i++) {
+      if (!alive[i] || age[i]<=0 || kind[i]===FLAME || kind[i]===BALL || kind[i]===DROP) continue;
+      const k=i*3,px=p[k]-ex,py=p[k+1]-ey,pz=p[k+2]-ez,t=px*ux+py*uy+pz*uz;
+      if (t<.5 || t>d-near) continue;
+      const u=age[i]/life[i],s=(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.5,off=px*px+py*py+pz*pz-t*t;
+      if (off<s*s) seen*=1-alpha[i]*Math.min(1,u/fade[i])*(1-u)*.8*(1-off/(s*s));
+    }
+    return seen;
+  }
+  return {emit,update,through,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();}};
 }
 
 export function createParticles(scene,{detail=1,room=1}={}) {
-  const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8};
-  const smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark}),fire=layer(scene,Math.round(800*detail),true,{map});
+  const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8},uFire={value:Array.from({length:LIT},()=>new THREE.Vector4())},uFireTint={value:Array.from({length:LIT},()=>new THREE.Vector3())};
+  const smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark,uFire,uFireTint}),fire=layer(scene,Math.round(800*detail),true,{map,uFire,uFireTint});
   let clock=0;
   const all={map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},
     ball(o) {o.kind=BALL;smoke.emit(o);},
     drop(o) {o.kind=DROP;smoke.emit(o);},
+    /** One of the kinds of a blast (BURST, DIRT, SPRAY). */
+    lump(kind,o) {o.kind=kind;smoke.emit(o);},
+    /** What lights the smoke this frame: slot i, where, how far it reaches (0: nothing there), its colour. */
+    lit(i,x,y,z,reach,r=0,g=0,b=0) {uFire.value[i].set(x,y,z,reach);uFireTint.value[i].set(r,g,b);},
     update(dt,camera) {
       clock+=dt;
       const night=env.uNight.value,day=1-night;
       uLight.value.setRGB(.5*day+.022,.53*day+.026,.58*day+.036);
+      // After sunset what lights smoke is the sky low down, which is what the haze is coloured with.
+      if (scene.fog && night>0) {const f=scene.fog.color,k=.5*night;uLight.value.r+=f.r*k;uLight.value.g+=f.g*k;uLight.value.b+=f.b*k;}
       uSunTint.value.copy(env.uSunColor.value).multiplyScalar(.62*day+.02);
       uSunView.value.copy(env.uSun.value).transformDirection(camera.matrixWorldInverse);
       uDark.value=night;
       const b=all.blow,wx=wind.x=(b?b.x:1.5)+Math.sin(clock*.13)*.5,wz=wind.z=(b?b.z:.8)+Math.sin(clock*.09+1)*.5;
       smoke.update(dt,camera,wx,wz);fire.update(dt,camera,wx,wz);
     },
+    through:smoke.through,
     get live() {return smoke.live+fire.live;},
     get load() {return smoke.live/smoke.capacity;},
     clear() {smoke.clear();fire.clear();},

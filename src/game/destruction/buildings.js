@@ -1,6 +1,7 @@
 // Buildings: windows, holes that follow the shell with the rooms behind them, bays that lose what carried them and come
 // down with what they carried, porches and canopies on their posts, charring, and drums that topple. The sums are done
 // a slice a frame (ctx.jobs), in the order the blows came.
+import {POWDERED} from '../fx/marks.js';
 import {note,noting} from '../../world/undo.js';
 import {inRing,keyOf,lift,merge,ringArea,ringGap,holeSolids} from '../../world/destruction.js';
 import {panels,panelsIn} from './panels.js';
@@ -106,14 +107,24 @@ export function createBuildings(ctx) {
     markOpen(b);
     ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push})) ?? cutting(b,hole,{quiet,push}));
     effects.decals.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*.95);
+    effects.wounds?.bare((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*1.6);
     if (!quiet) {
       effects.masonry(x,y,z,nx,ny,nz,size,b.material,(CHIP[b.material] ?? CHIP.concrete),Math.round((6+size*5)*detail));
-      for (let k=0;k<(b.material==='wood'?1:4);k++) {const a=R()*6.283,d=Math.max(rx,ry)*r(1,1.5),{u,v}=hole;effects.decals.add('chip',x+u[0]*Math.cos(a)*d+v[0]*Math.sin(a)*d,y+u[1]*Math.cos(a)*d+v[1]*Math.sin(a)*d,z+u[2]*Math.cos(a)*d+v[2]*Math.sin(a)*d,nx,ny,nz,r(.5,1.1)*Math.min(1.6,size*.6),R()*6.3);}
+      if (!flat && !b.round) powder(b,hole,x,y,z,nx,nz,Math.max(rx,ry));
       if (!flat) effects.decals.add('soot',x+nx*.02,y+ry*1.4,z+nz*.02,nx,ny,nz,rx*2.6,0,{upright:true,tall:1.35,lift:.035});
     }
     if (b.kind==='water_tower' && !quiet) leak(b,hole);
     dirty(b);
     return true;
+  }
+  /** The wall's own powder round a hole in it, where there is wall all round to lie on: none hangs before a window or a corner. */
+  function powder(b,{u,v},x,y,z,nx,nz,R0) {
+    if (!effects.wounds) return;
+    if (world.raycast) for (let k=0;k<6;k++) {
+      const a=k*1.047+.5,q=R0*1.3,c=Math.cos(a)*q,s=Math.sin(a)*q,h=world.raycast(x+u[0]*c+v[0]*s+nx*.6,y+u[1]*c+v[1]*s,z+u[2]*c+v[2]*s+nz*.6,-nx,0,-nz,1.2,{posts:false,ground:false});
+      if (!h || Math.abs(h.t-.6)>.18) return;
+    }
+    effects.wounds.add(POWDERED,x,y,z,nx,0,nz,R0*2.1,(CHIP[b.material] ?? CHIP.concrete).map(c=>Math.min(.6,c*1.25+.05)),.8,R()+1);
   }
   function* cutting(b,hole,{quiet,push}) {
     if (b.gone) return;

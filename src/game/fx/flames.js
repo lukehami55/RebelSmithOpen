@@ -8,9 +8,9 @@ const CAP=260;
 
 const VERT=/* glsl */`
 attribute vec4 aFoot;attribute vec4 aShape;attribute vec4 aDraft;
-varying vec2 vQ;varying vec4 vShape;varying vec3 vDraft;varying float vNear;
+varying vec2 vQ;varying vec4 vShape;varying vec4 vDraft;varying float vNear;
 void main(){
-  vShape=aShape;vDraft=aDraft.xyz;vQ=vec2(position.x*2.,position.y+.5);
+  vShape=aShape;vDraft=aDraft;vQ=vec2(position.x*2.,position.y+.5);
   vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));
   vec3 look=normalize(aFoot.xyz-cameraPosition),camUp=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
   // Seen from above a flame is still a body: lean the sheet toward the eye's own upright.
@@ -26,7 +26,7 @@ void main(){
 }`;
 const FRAG=/* glsl */`
 uniform sampler2D map;uniform float uTime;uniform float uDay;
-varying vec2 vQ;varying vec4 vShape;varying vec3 vDraft;varying float vNear;
+varying vec2 vQ;varying vec4 vShape;varying vec4 vDraft;varying float vNear;
 #include <common>
 // Glowing soot: dull red through orange to a pale yellow heart.
 vec3 burn(float t){
@@ -55,7 +55,7 @@ void main(){
   float t=clamp(d*1.5,0.,1.6)*foot;
   float heat=t*(.34+.72*fil)*(.8+.45*k)*(1.1-.35*y);
   vec3 c=burn(heat);
-  float cover=smoothstep(.02,.5,t)*(.42+.58*smoothstep(.05,.5,heat))*vNear*min(1.,k*1.6);
+  float cover=smoothstep(.02,.5,t)*(.42+.58*smoothstep(.05,.5,heat))*vNear*min(1.,k*1.6)*vDraft.w;
   if(cover<.004)discard;
   gl_FragColor=vec4(c*mix(.95,1.3,uDay),1.);
   #include <tonemapping_fragment>
@@ -76,7 +76,7 @@ export function createFlames(scene,map,{detail=1}={}) {
   scene.add(mesh);
   veils.add(mesh);
   const fires=new Map(),order=[];
-  let serial=0;
+  let serial=0,turn=0;
   const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s);};
   /** The sheets of a fire over its own bed: fixed places, sizes and seeds, worked out once. */
   function make(key,f) {
@@ -88,7 +88,7 @@ export function createFlames(scene,map,{detail=1}={}) {
       // foot(x,z): what a sheet stands on where the bed is not level.
       list.push({u:U,v:V,up:f.foot?f.foot(f.x+f.fx*U+f.fz*V,f.z+f.fz*U-f.fx*V)-f.y:hash(s0+i*5.3)*f.height,w:.62+.5*hash(s0+i*7.7),h:(.62+.62*hash(s0+i*9.1))*(.72+.4*mid),seed:hash(s0+i*13.3)*10,phase:hash(s0+i*17.9)*100});
     }
-    const e={list,k:0,want:0,seen:0,f:{...f},size:Math.max(.5,Math.sqrt(f.length*f.width))};
+    const e={list,k:0,want:0,seen:0,clear:1,through:1,f:{...f},size:Math.max(.5,Math.sqrt(f.length*f.width))};
     fires.set(key,e);
     return e;
   }
@@ -102,7 +102,8 @@ export function createFlames(scene,map,{detail=1}={}) {
     },
     get fires() {return fires;},
     clear() {fires.clear();},
-    update(dt,camera,wind) {
+    /** through(camera,x,y,z,near): how much of a light there is seen past the smoke that stands before it. One fire is asked each frame. */
+    update(dt,camera,wind,through=null) {
       uTime.value=(uTime.value+dt)%600;
       uDay.value=1-env.uNight.value;
       const c=camera.position;
@@ -115,19 +116,21 @@ export function createFlames(scene,map,{detail=1}={}) {
       }
       // Sheets go to the nearest fires first, each as many as its distance asks, so that one fire more far away never
       // takes sheets from one close by; then far fires are drawn first, so near ones cover them.
+      if (through && order.length) {const e=order[turn=(turn+1)%order.length];e.clear=through(camera,e.f.x,e.f.y+.6,e.f.z,e.size+1.2);}
       order.sort((p,q)=>p.d-q.d);
       let left=cap;
       for (const e of order) {const far=Math.min(1,Math.max(0,(e.d-60)/160));e.m=Math.max(0,Math.min(left,Math.max(2,Math.round(e.list.length*(1-.65*far)))));left-=e.m;}
       order.reverse();
       let n=0;
       for (const e of order) {
+        e.through+=(e.clear-e.through)*Math.min(1,dt*5);
         const f=e.f,far=Math.min(1,Math.max(0,(e.d-60)/160)),m=e.m,grow=1+far*.5+(1-m/e.list.length)*.35,tall=f.tall ?? 1;
         for (const s of e.list) s.phase=(s.phase+dt*.62/Math.sqrt(Math.max(.35,(.45+e.size*.72)*s.h*(.35+.75*e.k)*tall)))%100;
         for (let i=0;i<m && n<cap;i++) {
           const s=e.list[i],o=n*4,size=(.7+e.size*.62)*grow*(.5+.5*e.k);
           aFoot.array[o]=f.x+(f.fx ?? 0)*s.u+(f.fz ?? 1)*s.v;aFoot.array[o+1]=f.y+s.up;aFoot.array[o+2]=f.z+(f.fz ?? 1)*s.u-(f.fx ?? 0)*s.v;
           aShape.array[o]=Math.max(.35,size*s.w*1.15);aShape.array[o+1]=Math.max(.4,(.45+e.size*.72)*grow*s.h*(.35+.75*e.k)*tall);aShape.array[o+2]=s.seed;aShape.array[o+3]=e.k;
-          aDraft.array[o]=wind.x*.13+(f.vx ?? 0)*-.12;aDraft.array[o+1]=wind.z*.13+(f.vz ?? 0)*-.12;aDraft.array[o+2]=s.phase;
+          aDraft.array[o]=wind.x*.13+(f.vx ?? 0)*-.12;aDraft.array[o+1]=wind.z*.13+(f.vz ?? 0)*-.12;aDraft.array[o+2]=s.phase;aDraft.array[o+3]=e.through;
           n++;
         }
       }

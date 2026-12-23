@@ -1,10 +1,18 @@
-// Light thrown by fires and flashes: soft pools on the ground beneath what burns, a bloom that shows a fire from far
-// off, a shock shell, and on the high tier a fixed number of real lamps. A lamp belongs to one fire, stands where that
-// fire stands and goes dark before it is given another place: light never travels.
+// Light thrown by fires, flashes and blasts: soft pools on the ground beneath what burns, a bloom that shows a fire from
+// far off, the light on their own smoke, the shade of a cloud on the ground, and on the high tier a fixed number of real
+// lamps. A lamp belongs to one fire, stands where that fire stands and goes dark before it is given another place: light
+// never travels.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 
-const POOLS=30,SHELLS=5,BLOOMS=40,LAMPS=3;
+const POOLS=30,SHADES=12,BLOOMS=40,LAMPS=3,LIT=4;
+const FIRE=0xff8a3c,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/** What a blast shines with, t seconds on: {flash, fire}. The flash is a frame or two; the fuel burns out by `cool`, unevenly. */
+export function blastLight(t,cool,seed=0) {
+  const flash=t<.02?1:Math.exp(-(t-.02)/.028),u=t/(cool*2.1),lick=.82+.18*Math.sin(t*31+seed)*Math.sin(t*17+seed*2);
+  return {flash,fire:Math.min(1,t/.02)*Math.exp(-Math.pow(u,1.7))*lick};
+}
 
 function radial(power) {
   const n=64,data=new Uint8Array(n*n*4);
@@ -17,7 +25,8 @@ function radial(power) {
   return t;
 }
 
-export function createGlow(scene,{light=false}={}) {
+/** lit(i,x,y,z,reach,r,g,b): what lights the smoke (particles.js). */
+export function createGlow(scene,{light=false,lit=null}={}) {
   const map=radial(2.1),geometry=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
   material.onBeforeCompile=s=>{ // depth a little nearer, so a flat card lights ground that is not quite flat
@@ -35,25 +44,42 @@ export function createGlow(scene,{light=false}={}) {
   const blooms=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),bloomMaterial,BLOOMS),aTone=new THREE.InstancedBufferAttribute(new Float32Array(BLOOMS*4),4);
   blooms.geometry.setAttribute('aTone',aTone);
   Object.assign(blooms,{frustumCulled:false,count:0,visible:false,renderOrder:6,name:'fire bloom'});
-  const shellMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
-    vertexShader:'attribute float aFade;varying vec3 vN;varying vec3 vV;varying float vA;void main(){vA=aFade;vec4 w=instanceMatrix*vec4(position,1.);vN=normalize(mat3(instanceMatrix)*normal);vV=normalize(cameraPosition-w.xyz);gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader:'varying vec3 vN;varying vec3 vV;varying float vA;void main(){float f=max(0.,1.-abs(dot(normalize(vN),normalize(vV))));float a=pow(f,5.)*vA;gl_FragColor=vec4(vec3(.95,.9,.82)*a,a);}'});
-  const shells=new THREE.InstancedMesh(new THREE.SphereGeometry(1,28,18),shellMaterial,SHELLS),aFade=new THREE.InstancedBufferAttribute(new Float32Array(SHELLS),1);
-  shells.geometry.setAttribute('aFade',aFade);
-  Object.assign(shells,{frustumCulled:false,count:0,visible:false,renderOrder:8,name:'shock'});
-  scene.add(pools,blooms,shells);
+  // A cloud between the sun and the ground: it only takes light away.
+  const shadeMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.ZeroFactor,blendDst:THREE.SrcColorFactor,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
+    vertexShader:`attribute float aFade;varying vec2 vQ;varying float vA;void main(){vA=aFade;vQ=position.xz*2.;vec4 mv=viewMatrix*instanceMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
+      vec4 nearer=projectionMatrix*vec4(mv.xyz*max(.5,1.-.8/max(length(mv.xyz),.5)),1.);if(nearer.w>0.)gl_Position.z=nearer.z/nearer.w*gl_Position.w;}`,
+    fragmentShader:'varying vec2 vQ;varying float vA;void main(){float r=length(vQ);if(r>1.)discard;float k=1.-r*r;gl_FragColor=vec4(vec3(1.-vA*k*k)*vec3(1.),1.);}'});
+  const shades=new THREE.InstancedMesh(geometry.clone(),shadeMaterial,SHADES),aFade=new THREE.InstancedBufferAttribute(new Float32Array(SHADES),1);
+  shades.geometry.setAttribute('aFade',aFade);
+  Object.assign(shades,{frustumCulled:false,count:0,visible:false,renderOrder:3,name:'smoke shade'});
+  scene.add(pools,blooms,shades);
   // The number of lamps never changes: programs depend on it.
-  const lamps=light?Array.from({length:LAMPS},(_,i)=>{const l=new THREE.PointLight(0xff8a3c,0,30,1.8);l.name='fire lamp '+i;scene.add(l);return {l,key:null,k:0,flash:null};}):[];
-  const fires=new Map(),flashes=[],waves=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),p=new THREE.Vector3(),s=new THREE.Vector3(),n=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),color=new THREE.Color(),waiting=[];
+  const lamps=light?Array.from({length:LAMPS},(_,i)=>{const l=new THREE.PointLight(FIRE,0,30,1.8);l.name='fire lamp '+i;scene.add(l);return {l,key:null,k:0,flash:null,blast:null,next:null};}):[];
+  const fires=new Map(),flashes=[],blasts=[],clouds=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),p=new THREE.Vector3(),s=new THREE.Vector3(),n=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),color=new THREE.Color(),waiting=[];
   let clock=0;
   function serve(dt,camera,night) {
     waiting.length=0;
     for (const [key,f] of fires) {
-      f.score=f.k*f.radius/(10+camera.position.distanceTo(p.set(f.x,f.y,f.z)));
       if (f.k>.05 && f.score>.04 && !lamps.some(o=>o.key===key)) waiting.push([f.score,key,f]);
     }
     waiting.sort((a,b)=>b[0]-a[0]);
     for (const o of lamps) {
+      if (o.next) { // called to a blast: dark for a frame if it was lit, then there
+        if (o.k>0) {o.k=o.l.intensity=0;o.key=o.flash=o.blast=null;continue;}
+        const b=o.blast=o.next;
+        o.next=o.key=o.flash=null;
+        o.l.position.set(b.x,b.y+b.size*.22,b.z);o.l.distance=b.size*10;
+      }
+      if (o.blast) {
+        const b=o.blast;
+        if (b.done) {o.blast=null;o.k=0;o.l.distance=30;o.l.color.set(FIRE);} else {
+          const s=b.flash/(b.flash+b.fire+1e-3);
+          o.l.color.setRGB(1,.42+.4*s,.13+.45*s);
+          o.k=(b.flash*(520-330*night)+b.fire*(230-120*night))*(b.size/5)**1.4;
+        }
+        o.l.intensity=o.k;
+        continue;
+      }
       const f=o.key && fires.get(o.key);
       // Given up for a fire that matters far more, but only by going dark first.
       const yields=!f || f.k<.03 || waiting[0] && waiting[0][0]>f.score*2.6;
@@ -82,11 +108,20 @@ export function createGlow(scene,{light=false}={}) {
       const o=life>.3?lamps.find(q=>q.k<.02 && !q.key):null; // only a lamp that is dark may go to it
       if (o) {o.l.position.set(x,y+.6,z);o.flash={k:radius*power*.45*(1-.6*env.uNight.value),left:life*.5};}
     },
-    shock(x,y,z,size) {waves.push({x,y,z,size,t:0});if (waves.length>SHELLS) waves.shift();},
+    /** A blast: it lights the ground, the walls and its own smoke for as long as its fuel burns. cool: how long that is, about. */
+    blast(x,y,z,size,cool=.3) {
+      const b={x,y,z,size,cool,t:0,seed:x*3.1+z,flash:1,fire:0,done:false};
+      blasts.push(b);
+      if (blasts.length>8) blasts.shift().done=true;
+      const o=lamps.find(q=>!q.next && !q.key && !q.flash && !q.blast) ?? lamps.filter(q=>!q.next && !q.blast).sort((p,q)=>p.k-q.k)[0] ?? lamps.filter(q=>!q.next).sort((p,q)=>q.blast.t-p.blast.t)[0];
+      if (o) o.next=b;
+    },
+    /** The shade under smoke that hangs `high` over the ground: grows in, drifts (vx,vz) and thins out over `life` seconds. */
+    cloud(x,y,z,radius,high,life,k,vx=0,vz=0) {clouds.push({x,y,z,radius,high,life,k,vx,vz,t:0});if (clouds.length>SHADES) clouds.shift();},
     /** What burns now, for the haze. */
     get hot() {return fires.values();},
     get lamps() {return lamps;},
-    clear() {fires.clear();flashes.length=waves.length=0;for (const o of lamps) {o.key=o.flash=null;o.k=o.l.intensity=0;}},
+    clear() {fires.clear();flashes.length=blasts.length=clouds.length=0;for (const o of lamps) {o.key=o.flash=o.blast=o.next=null;o.k=o.l.intensity=0;o.l.distance=30;o.l.color.set(FIRE);}},
     update(dt,camera,world) {
       clock+=dt;
       const night=env.uNight.value;
@@ -107,6 +142,7 @@ export function createGlow(scene,{light=false}={}) {
         if (f.seen>3 && f.k<.015) {fires.delete(key);continue;}
         f.flicker=.8+.1*Math.sin(clock*9+f.seed)+.07*Math.sin(clock*19.7+f.seed*2)+.05*Math.sin(clock*37+f.seed*5);
         const k=f.k*f.flicker,gap=camera.position.distanceTo(p.set(f.x,f.y,f.z));
+        f.score=f.k*f.radius/(10+gap);
         // Fires side by side light the same ground: they share it.
         let crowd=1;
         for (const o of fires.values()) if (o!==f) {const d=Math.hypot(o.x-f.x,o.z-f.z);if (d<f.radius) crowd+=o.k*(1-d/f.radius)*1.1;}
@@ -133,23 +169,41 @@ export function createGlow(scene,{light=false}={}) {
         const k=(1-u)*(1-u)*f.power*(.03+.2*night)/Math.max(1,flashes.length*.6);
         put(f.x,f.y,f.z,f.radius,f.rgb[0]*k,f.rgb[1]*k,f.rgb[2]*k);
       }
+      for (let i=blasts.length-1;i>=0;i--) {
+        const b=blasts[i],l=blastLight(b.t,b.cool,b.seed);
+        b.flash=l.flash;b.fire=l.fire;b.t+=dt;
+        if (b.t>b.cool*7+.2) {b.done=true;blasts.splice(i,1);continue;}
+        // On the high tier the lamps do most of this.
+        const k=(l.flash*1.6+l.fire)*(.04+.5*night)*(lamps.length?.35:1);
+        put(b.x,b.y,b.z,b.size*3.6,k,(.4+.3*l.flash)*k,(.1+.3*l.flash)*k);
+      }
+      if (lit) {
+        let i=0;
+        for (const b of blasts.slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.size*.12,b.z,b.size*1.5,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
+        // What burns on lights its smoke at night, the nearest and largest first.
+        if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=1.1*night*f.k*f.flicker;lit(i++,f.x,f.y,f.z,f.radius,k,.33*k,.07*k);}
+        for (;i<LIT;i++) lit(i,0,0,0,0);
+      }
       pools.count=c;pools.visible=c>0;blooms.count=b;blooms.visible=b>0;
       if (c) {pools.instanceMatrix.needsUpdate=true;pools.instanceColor.needsUpdate=true;}
       if (b) {blooms.instanceMatrix.needsUpdate=true;aTone.needsUpdate=true;}
+      // Sun and cloud: the shade falls away from the sun, no further than three times the height.
+      const sun=env.uSun.value,day=clamp((env.uSunColor.value.g ?? 1)*(1-night)*sun.y*3,0,1);
       let w=0;
-      for (let i=waves.length-1;i>=0;i--) {
-        const v=waves[i];
-        v.t+=dt;
-        const u=v.t/.34;
-        if (u>=1) {waves.splice(i,1);continue;}
-        const radius=v.size*(.5+4.2*(1-(1-u)*(1-u)));
-        shells.setMatrixAt(w,m.makeScale(radius,radius,radius).setPosition(v.x,v.y,v.z));
-        aFade.array[w]=(1-u)*(1-u)*.4;w++;
+      for (let i=clouds.length-1;i>=0;i--) {
+        const v=clouds[i];
+        if ((v.t+=dt)>=v.life) {clouds.splice(i,1);continue;}
+        v.x+=v.vx*dt;v.z+=v.vz*dt;
+        const u=v.t/v.life,k=v.k*day*Math.min(1,v.t/.5)*(1-u)**1.5,off=Math.min(3,1/Math.max(.05,sun.y))*v.high,x=v.x-sun.x*off,z=v.z-sun.z*off,gr=k>.01?world.groundAt(x,z,v.y+2):null;
+        if (!gr) continue;
+        q.setFromUnitVectors(UP,n.set(gr.nx ?? 0,gr.ny ?? 1,gr.nz ?? 0));
+        const radius=v.radius*(1+u*1.2);
+        shades.setMatrixAt(w,m.compose(p.set(x,gr.y+.06,z),q,s.set(radius*2,1,radius*2)));aFade.array[w++]=k;
       }
-      shells.count=w;shells.visible=w>0;
-      if (w) {shells.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
+      shades.count=w;shades.visible=w>0;
+      if (w) {shades.instanceMatrix.needsUpdate=true;aFade.needsUpdate=true;}
       if (lamps.length) serve(dt,camera,night);
     },
-    dispose() {scene.remove(pools,blooms,shells);pools.dispose();blooms.dispose();shells.dispose();geometry.dispose();material.dispose();map.dispose();blooms.geometry.dispose();bloomMaterial.dispose();shells.geometry.dispose();shellMaterial.dispose();for (const o of lamps) {scene.remove(o.l);o.l.dispose();}},
+    dispose() {scene.remove(pools,blooms,shades);pools.dispose();blooms.dispose();shades.dispose();geometry.dispose();material.dispose();map.dispose();blooms.geometry.dispose();bloomMaterial.dispose();shades.geometry.dispose();shadeMaterial.dispose();for (const o of lamps) {scene.remove(o.l);o.l.dispose();}},
   };
 }

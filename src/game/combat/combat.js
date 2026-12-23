@@ -146,7 +146,7 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
       if (k>0) {const l=Math.hypot(dx,dz) || 1;targets.hitPerson(p,{dx:dx/l,dz:dz/l,power:2+k*4});}
     }
     const listener=camera.position.distanceTo(tmp.set(x,y,z));
-    cameraRig.shake(clamp(spec.radius*2.4/Math.max(6,listener),0,1.2));
+    cameraRig.shake(clamp(spec.radius*2.4/Math.max(6,listener),0,1.2),listener/343);
     events.emit('explosion',{x,y,z,radius:spec.radius,weapon});
   }
 
@@ -206,11 +206,11 @@ export function createCombat({scene,world,effects,events,camera,cameraRig,target
   function detonate(r,x,y,z,hit) {
     r.on=false;
     const big=r.kind==='strike';
-    effects.explosion(x,y,z,big?9:5,{kind:hit && hit.kind!=='ground' && hit.kind!=='vehicle' && hit.kind!=='person'?'building':'ground',surface:hit?.surface,nx:hit?.nx ?? 0,ny:hit?.ny ?? 1,nz:hit?.nz ?? 0});
+    effects.explosion(x,y,z,big?9:5,{kind:hit && hit.kind!=='ground' && hit.kind!=='vehicle' && hit.kind!=='person'?'building':'ground',surface:hit?.surface,matter:hit?.collider?.material ?? null,nx:hit?.nx ?? 0,ny:hit?.ny ?? 1,nz:hit?.nz ?? 0});
     events.emit('boom',{x,y,z,big});
     if (big) {
       if (!r.share.done) {r.share.done=true;blast(x,y,z,STRIKE,'strike',{maxCollapse:2,hit});}
-      else {cameraRig.shake(.5);blast(x,y,z,{radius:11,power:190},'strike',{hit});}
+      else {blast(x,y,z,{radius:11,power:190},'strike',{hit});}
     } else blast(x,y,z,ROCKET,'rocket',{hit});
   }
   function updateRockets(dt) {
