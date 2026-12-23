@@ -18,6 +18,7 @@ import {readBayHeads} from './sections.js';
 import {pairedYellow} from './marking-rules.js';
 import {insideRing} from '../../world/clearance.js';
 import {isLoose,likelySurfaces} from './surface.js';
+import {pavementHalf} from './pavement-width.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -99,7 +100,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   let measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
   // A one-way carriageway's outer kerb, read on its own (toward its median the photograph may see a painted median and its twin).
   const sides2=oneway && service!=='parking_aisle'?measureSides(edge.points,imagery,min,max+3,beside?.blocked):null;
-  let kerbRead=false;
+  let kerbRead=false,wideRead=false,lanesHalf=null;
   // A local street is built to its town's standard width: a reading within the photograph's noise of it (0.75 m a side: crowns, cars,
   // driveways) is that standard, so one street keeps one width from piece to piece; only a plainly different street keeps its reading.
   if (measured!=null && !link && !service && (cls==='residential' || cls==='living_street' || cls==='unclassified') && Math.abs(measured-half)<=.75) measured=half;
@@ -134,10 +135,16 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // A divided street's carriageway keeps the width its lanes and shoulder give it (as deployed): the wider reading moved slip gores and
     // merges off their deployed paint at Bass Lake/Northwest and Zachary (int audit).
     if (oneway && !freewayish && !mapped && !beside?.gap && sides2?.[0]!=null && sides2[1]!=null) {half=Math.max(need,Math.min(need+1.6,(sides2[0]+sides2[1])/2));kerbRead=true;}
-    max=Math.max(max,half);
+    lanesHalf=need;max=Math.max(max,half);
   } else if (mapped) half=Math.max(min,Math.min(max,mapped/2));
   // Snap to half metres so one street keeps one width from block to block.
   else if (measured) half=Math.max(min,Math.min(max,Math.round(measured*2)/2));
+  // A two-way street of the busier classes is as wide as two readings agree it is (pavement-width.js), its lanes at the least: many a
+  // town's main road has two lanes on pavement for four, and cut to its lanes it would leave a strip of paving behind the kerb.
+  if (!oneway && !link && !freewayish && !mapped && !middle && RANK[cls]>=5 && !edge.bridge && !edge.tunnel && !isLoose(edge) && imagery) {
+    const seen=pavementHalf(edge.points,imagery,measured,beside?.blocked),least=lanesHalf ?? 3.7,wide=seen==null?0:Math.min(Math.round(seen*2)/2,least+(least>6?1:3.8));   // two lanes each way are cut to fit already
+    if (wide>=least+.5) {half=lanesHalf==null?wide:Math.max(half,wide);wideRead=true;max=Math.max(max,half);}
+  }
   // A carriageway never reaches past the middle of its median.
   if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
   // Nor into the walls along it.
@@ -179,7 +186,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   }
   return {half,density,measured:Boolean(measured),divided:Boolean(beside?.gap),curbed,rural,freeway,lanes,centre,laneWidth:width,speed,rank:RANK[cls] ?? 1,
     sure:surveyed?.sure ?? (measured?.45:.2),counted:surveyed?.source ?? (measured?'photo':'class'),...(surveyed?.single?{single:true}:{}),...(squeezed?{squeezed}:{}),
-    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(evidence?{addCentre:evidence}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0,...(kerbRead?{kerbRead}:{}),
+    ...(surveyed?.turns?{turns:surveyed.turns}:{}),...(middle && !centre && lanes[0] && lanes[1]?{median:middle}:{}),...(evidence?{addCentre:evidence}:{}),survey:sides,measuredHalf:measured ?? null,room,gap:beside?.gap ?? 0,...(kerbRead?{kerbRead}:{}),...(wideRead?{wideRead}:{}),
     // The photograph's outer kerb of a one-way carriageway, metres right of travel from its mapped line (roads/splits.js pairCarriageways).
     ...(sides2?.[oneway<0?0:1]!=null?{outerRead:sides2[oneway<0?0:1]}:{})};
 }

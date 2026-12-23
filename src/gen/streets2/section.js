@@ -127,7 +127,7 @@ export function plannedSection(road,base,lanes) {
     // What the lanes leave of a width read off the photograph is bounded: up to two rows of parked cars on a local street or where the
     // survey says cars stand, else a little shoulder (the photograph also sees islands, turn bays and slip lanes). A carriageway beside a
     // median keeps its left edge at the median: its room goes to the right.
-    const told=base.survey?.parking?.some(v=>v && v!=='no') || h?.parking===1 || h?.parking===2,cap=surveyed>0?8:rank<=4 || told?4.4:base.kerbRead?3.2:1.2;
+    const told=base.survey?.parking?.some(v=>v && v!=='no') || h?.parking===1 || h?.parking===2,cap=surveyed>0?8:base.wideRead?6.8:rank<=4 || told?4.4:base.kerbRead?3.2:1.2;
     const extra=Math.min(want-total,cap),two=!road.oneway || curbed && !isDivided({...road,...base,oneway:road.oneway});
     // Room for one row of cars but not two: it parks on one side (the one the survey names, else the right), the other kerb is tight.
     // A street with a centre line keeps it on its middle: room for one row it shares out evenly unless the survey names the side.
