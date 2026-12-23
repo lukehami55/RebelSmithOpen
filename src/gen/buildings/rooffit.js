@@ -268,12 +268,13 @@ export function fitRoofs(solids,seen,finish) {
 }
 
 // A hip end is a slope that faces out over that end. Where the survey found none there, a hip only stands in for something else
-// (a short ridge, a tree, an outline that is off): 0 (none is claimed, or each is seen) .. 1 per end.
-function unseenHips(s,axis,hip,planes) {
+// (a short ridge, a tree, an outline that is off); where it found one on a wide roof, a gable there is as wrong, a blank triangle
+// three storeys high. 0 (as seen) .. 1 per end.
+export function unseenHips(s,axis,hip,planes) {
   let fee=0;
   for (const n of [0,1]) {
-    if (!hip[n]) continue;
-    const k=axis==='u'?0:1,sign=n?-1:1,full=.25*(s.rect[3-k]-s.rect[1-k])**2;
+    const k=axis==='u'?0:1,sign=n?-1:1,span=s.rect[3-k]-s.rect[1-k],full=.25*span**2;
+    if (!hip[n] && span<=11) continue;
     let area=0;
     for (const p of planes) {
       const along=(k?p.b:p.a)*sign,across=k?p.a:p.b;
@@ -281,7 +282,8 @@ function unseenHips(s,axis,hip,planes) {
       const c=centre(p.poly);
       if (within(s,c[0],c[1],.5) && (n?c[k]>(s.rect[k]+s.rect[k+2])/2:c[k]<(s.rect[k]+s.rect[k+2])/2)) area+=p.area;
     }
-    fee+=1-Math.min(1,area/(.4*full));
+    const shown=Math.min(1,area/(.4*full));
+    fee+=hip[n]?1-shown:shown*Math.max(0,Math.min(1,(span-11)/4));
   }
   return fee;
 }

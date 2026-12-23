@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WALLS,ROOFS,nearestIndex} from './palette.js';
 import {solid,heightAt,topAt,ridgeOf,within} from './roof.js';
-import {fitRoofs,bareWall} from './rooffit.js';
+import {fitRoofs,bareWall,unseenHips} from './rooffit.js';
 import {readRoof} from './read.js';
 import {decomposeSkew} from './skew.js';
 import {frame,inside} from './poly.js';
@@ -92,6 +92,17 @@ test('a lower bump whose one slope rises into the main roof gets no valley at th
   const b=fit.solids.find(s=>s.rect[1]<-3);
   assert.equal(b.type,'shed');
   assert.equal(b.rise,1);
+});
+
+test('a hip nobody saw and a wide gable where a hip was seen both cost',()=>{
+  const slope=(a,poly,area)=>({a,b:0,c:3,pitch:30,area,poly}),low=[[0,4],[4,8],[4,12],[0,16]],high=[[24,4],[20,8],[20,12],[24,16]];
+  const at=rect=>solid({rect,eave:3,slope:.6,axis:'u',type:'gable'}),wide=at([0,0,24,20]),small=at([0,0,14,8]),seen=[slope(.6,low,50),slope(-.6,high,50)];
+  assert.equal(unseenHips(wide,'u',[true,true],seen),0);
+  assert.equal(unseenHips(wide,'u',[true,true],[]),2);
+  assert.equal(unseenHips(wide,'u',[false,false],[]),0);
+  assert.ok(unseenHips(wide,'u',[false,false],seen)>1.5);
+  // On an ordinary house a stray slope at the end is as likely a porch or a tree.
+  assert.equal(unseenHips(small,'u',[false,false],[slope(.6,[[0,2],[2,4],[0,6]],12)]),0);
 });
 
 test('no storey-high bare wall under half a roof, but a low lean-to stays one',()=>{
