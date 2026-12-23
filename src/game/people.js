@@ -332,9 +332,12 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   function flee(p,x,z,t=9) {
     if (p.state==='down') return;
     p.fear=Math.max(p.fear,t);p.fromX=x;p.fromZ=z;
-    if (p.state!=='cower') p.state=R()<.14?'cower':'flee';
+    // Who is on the run already runs on: blow after blow would bring everybody to their knees.
+    if (p.state!=='cower' && p.state!=='flee') p.state=R()<.14?'cower':'flee';
     p.delay=R()*.35;
   }
+  /** The last blast, for as long as people keep away from it and look: {x,y,z,left}. A person who looks has it as p.watch (state 'watch'). */
+  let site=null;
   /** Nobody runs into the lake or off a wall, whatever is behind them: is there footing at a distance ahead? */
   function refused(p,ahead,yaw=p.yaw) {
     const x=p.x+Math.sin(yaw)*ahead,z=p.z+Math.cos(yaw)*ahead,w=world.waterAt?.(x,z);
@@ -366,6 +369,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
 
   function update(dt,{vehicles,walker,playerDriving,hazards=[],aim=null}) {
     frame++;
+    if (site && (site.left-=dt)<=0) site=null;
     const cx=camera.position.x,cz=camera.position.z;
     if (frame-nearAt>40 || nearAt<0 || !seeded) {nearAt=frame;near=[...traffic.index.nearby(cx,cz,190)].filter(l=>!l.isLink);reckon(cx,cz);if (seeded) prefetch(cx,cz);}
     else {carry(PLAN);work(WORK);}
@@ -382,6 +386,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       threats(p,vehicles,dt);
       if (frame%10===i%10 && p.state!=='down') {
         for (let j=0;j<hazards.length;j++) {const h=hazards[j];if (hypot2(h.x-p.x,h.z-p.z)<h.r+5 && Math.abs(h.y-p.y)<8) {flee(p,h.x,h.z,4);break;}}
+        if (site && p.state==='walk' && hypot2(site.x-p.x,site.z-p.z)<20) flee(p,site.x,site.z,6);
         // A rifle pointed this way.
         if (aim && p.state!=='flee' && p.state!=='cower') {const dx=p.x-aim.x,dz=p.z-aim.z,dd=hypot2(dx,dz);if (dd<22 && (dx*aim.dx+dz*aim.dz)/(dd || 1)>.965) flee(p,aim.x,aim.z,6);}
       }
@@ -409,7 +414,12 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
         p.fear-=dt;
         if (p.delay>0) p.delay-=dt;
         else moveFree(p,dt,4.6+(p.id%5)*.22,Math.atan2(p.x-p.fromX,p.z-p.fromZ)+Math.sin(p.t*.7+p.id)*.3);
-        if (p.fear<=0) settle(p);
+        const seen=site && (p.fromX-site.x)**2+(p.fromZ-site.z)**2<36?hypot2(p.x-site.x,p.z-site.z):0;
+        if (seen>28+p.id%7*3 && p.fear<8.5 && site.left>8) gaze(p,Math.min(site.left,7+p.id%9*1.6));
+        else if (p.fear<=0) settle(p);
+      } else if (p.state==='watch') {
+        p.speed=damp(p.speed,0,6,dt);p.yaw=dampAngle(p.yaw,Math.atan2(p.watch.x-p.x,p.watch.z-p.z),4,dt);
+        if ((p.timer-=dt)<=0) settle(p);
       } else if (p.state==='pump') {p.speed=damp(p.speed,0,9,dt);p.yaw=dampAngle(p.yaw,p.face,6,dt);}
       else if (p.state==='board') {
         const dx=p.tx-p.x,dz=p.tz-p.z,l=hypot2(dx,dz);
@@ -453,6 +463,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     crowd.draw(people,camera);drawHoses();
     void playerDriving;
   }
+  /** Far enough from what went up, they stop, turn and look at it for a while. */
+  function gaze(p,left) {p.state='watch';p.watch=site;p.timer=left;p.fear=0;}
   function settle(p) {
     if (p.path.brief) { // no walk of their own: join the nearest one
       let best=null,d=90;
@@ -615,11 +627,17 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       knock(p,dx*(1.2+power),dz*(1.2+power),power>1?3:2);
       for (const o of people) if (o!==p && hypot2(o.x-p.x,o.z-p.z)<45) flee(o,p.x,p.z,10);
     },
-    scare(x,z,r,t=9) {for (const p of people) if (hypot2(p.x-x,p.z-z)<r) flee(p,x,z,t+R()*3);},
+    scare(x,z,r,t=9) {for (const p of people) {const d=hypot2(p.x-x,p.z-z);if (d<r) {flee(p,x,z,t+R()*3);p.delay+=d/343;}}},
+    /** A blast: who runs from it stops to look once well away; who walks further off stops where they are. */
+    witness(x,y,z) {
+      if (world.kidsMode) return;
+      site={x,y,z,left:50};
+      for (const p of people) if (p.state==='walk' && !p.crossing && !p.onRoad && p.id%5<3 && hypot2(p.x-x,p.z-z)<210) gaze(p,5+p.id%8*1.3);
+    },
     /** People off the sidewalk, for traffic to avoid. */
     onRoad:()=>people.filter(p=>p.state==='walk'?p.onRoad || p.crossing || p.joint && !p.curb:p.state!=='visit' && p.state!=='bus'),
     near:(x,z,r)=>people.filter(p=>(p.x-x)**2+(p.z-z)**2<r*r),
-    reset() {people.length=0;seeded=false;plan=next=null;paths.clear();},
+    reset() {site=null;people.length=0;seeded=false;plan=next=null;paths.clear();},
     clearPaths() {paths.clear();},
     set density(v) {density=v;},
     get ready() {return crowd.ready;},

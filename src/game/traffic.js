@@ -452,7 +452,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
   function passing(car,obstacle,dt) {
     // Round what is stranded (a wreck, a loose car, a hazard), never round traffic that is only waiting its turn.
-    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && !o.isPlayer && o.mode!=='drive' && o.mode!=='towed';
+    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && !o.isPlayer && o.mode!=='drive' && o.mode!=='towed' && !o.block;
     if (car.pass) {
       car.passed=(car.passed ?? 0)+car.v*dt;
       if (car.passed>PASS || car.lane.isLink) {car.pass=0;car.passed=0;}
@@ -473,9 +473,31 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.swing=dt>0?clamp((car.off-was)/dt/Math.max(2,car.v),-.5,.5):0;
     if (Math.abs(car.off)<.02) car.off=0;
   }
+  /** Stopped short of a blast, some drivers back away from it as far as the road behind them is free, and wait there. */
+  function backing(car,obstacle,dt) {
+    const o=obstacle?.what?.block?obstacle.what:null,b=car.back0;
+    if (!b) {
+      if (!o || car.v>.15 || obstacle.gap>9 || car.lane.isLink || car.trailer || car.id%5<2 || car.shunned===o) return false;
+      car.shunned=o;car.back0={o,wait:.5+car.id%4*.5,left:6+car.id%7,v:0};
+      return true;
+    }
+    if (b.wait>0) {b.wait-=dt;place(car,dt);return true;}
+    if (b.left>0) {
+      const behind=cars.some(c=>c!==car && c.mode==='drive' && c.lane===car.lane && c.s<car.s && car.s-c.s<car.len*.5+c.len*.5+3.2) || obstacles.some(q=>q!==car && !q.block && Math.hypot(q.x-car.x+Math.sin(car.yaw)*car.len*.7,q.z-car.z+Math.cos(car.yaw)*car.len*.7)<(q.r ?? .5)+1.6);
+      const want=behind || car.s<car.len+1?0:Math.min(2.4,.5+b.left*.7);
+      b.v+=clamp(want-b.v,-3*dt,1.6*dt);car.s-=b.v*dt;b.left-=want?b.v*dt:dt*3;
+      car.v=0;car.a=0;car.fleet.lights.reverse=b.v>.05?1:0;car.fleet.lights.brake=0;
+      place(car,dt);
+      return true;
+    }
+    car.fleet.lights.reverse=0;
+    if (blocks.includes(b.o)) {car.v=0;car.fleet.lights.brake=1;place(car,dt);return true;}
+    car.back0=null;
+    return false;
+  }
   const sideOf=car=>lateral(car)+(car.off ?? 0);
 
-  const obstacles=[];
+  const obstacles=[],blocks=[];
   const guard=createGuard(index,world),guests=createGuests(index);
 
   /** Nearest thing in the way of this car's path: {gap,v} or null. */
@@ -493,7 +515,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (player && (!best || player.gap<best.gap)) best=player;
         continue;
       }
-      if (dx*dx+dz*dz>(reach+9)**2) continue;
+      if (dx*dx+dz*dz>(reach+(o.block?o.r:9))**2) continue;
+      if (o.block && dx*dx+dz*dz<(o.r+car.length*.5)**2) continue; // caught in the middle of it: out, not stop
       if (o.walks) {
         const gap=walkGap(car,o,index,reach);
         if (gap<(best?.gap ?? Infinity)) best={gap,v:0,what:o};
@@ -562,6 +585,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (walker) {walker.walks=true;obstacles.push(walker);}
     for (const q of people ?? []) {q.walks=true;obstacles.push(q);}
     for (const car of loose) obstacles.push(car);
+    for (let i=blocks.length-1;i>=0;i--) if ((blocks[i].left-=dt)<=0) blocks.splice(i,1); else obstacles.push(blocks[i]);
     for (const h of hazards) if (index.nearest(h.x,h.z,h.r+3)) obstacles.push(h);
     fuel.update(dt,cx,cz,hour());
     errands.update(dt,cx,cz,h,initial,obstacles);
@@ -599,6 +623,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         let haste=car.haste ?? 1;
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
         if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
+        if (backing(car,obstacle,dt)) continue;
         passing(car,obstacle,dt);
         if (car.type==='bus') serviceStop(car,index,world,step,busBoard);
         drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
@@ -608,7 +633,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         place(car,dt);
         // Someone is in the way: sound the horn now and then.
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
-        if (car.blocked>2.2 && !obstacle?.what?.walks && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
+        if (car.blocked>2.2 && !obstacle?.what?.walks && !obstacle?.what?.block && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
         car.stuck=car.v<.1?car.stuck+step:0;
         if (car.hp<58 || car.fire.lit) {if (burnTick(car,dt)) {explode(car);continue;}}
         car.trip+=car.v*step;
@@ -718,9 +743,15 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     },
     explode,flee,ghost,
     scare(x,z,t=8) {alarm=t;alarmX=x;alarmZ=z;},
+    /** Something went up here: for `left` seconds nobody drives nearer to it than r. */
+    block(x,y,z,r,left) {
+      const near=blocks.find(b=>Math.hypot(b.x-x,b.z-z)<r);
+      if (near) {near.left=Math.max(near.left,left);return;}
+      if (blocks.length<8 && index.nearest(x,z,r+4)) blocks.push({x,y,z,r,left,vx:0,vz:0,block:true});
+    },
     reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel' || c.mode==='lot') && !c.kept) drop(c);fuel.clear();errands.clear();seeded=false;people_.reset();},
     /** Another place: nobody left here follows. */
-    clear() {for (const c of [...cars]) drop(c);fuel.clear();errands.clear();signals.clear();seeded=false;people_.reset();},
+    clear() {blocks.length=0;for (const c of [...cars]) drop(c);fuel.clear();errands.clear();signals.clear();seeded=false;people_.reset();},
     stats,fuel,errands,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
     /** A tile came back: cars that left it must not leave their colliders behind. */
     tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z) || fleet.parkedAt(x,z)?.hidden) c.gone=true;}},
