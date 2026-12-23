@@ -123,14 +123,15 @@ function spanPole() {
     cyl(.13,.13,.16,C.dark,0,6.42,0,8),cyl(.12,.12,.08,C.steel,0,6.94,0,8)];
 }
 /** A distribution pole: `arms` a crossarm for three phases, else one phase on a pin at the top; `can` a transformer hung on it.
- *  Every pole carries the house supply on a spool and, a man's height lower, the telephone and cable clamps (gen/props/spans.js). */
+ *  Every pole carries the house supply on a spool and, a man's height lower, the telephone and cable clamps (gen/props/spans.js).
+ *  The wood is weathered grey, as poles are after a few years. */
 function utility({arms=true,can=false}={}) {
-  const pieces=[cyl(.174,.103,10.62,C.wood,0,-.52,0,9),
+  const pieces=[cyl(.174,.103,10.62,'#82786c',0,-.52,0,9),
     box(.09,.12,.27,C.steel,0,7.62,0),box(.07,.09,.28,C.iron,0,6.60,0),box(.07,.11,.30,C.iron,0,6.26,0),
     rod([-.13,-.2,0],[-.13,7.52,0],.02,C.steel,4)];
   const glass=(x,y)=>pieces.push(turned([[.044,y-.135],[.067,y-.09],[.041,y-.063],[.051,y-.039],[.037,y-.002]],'#8a9c90',4,0,'top').translate(x,0,0));
   if (arms) {
-    pieces.push(box(2.52,.14,.145,'#806446',0,9.105,0),...[-1,1].map(s=>rod([0,8.53,.04],[s*.83,9.10,.045],.022,C.steel,4)));
+    pieces.push(box(2.52,.14,.145,'#7b7063',0,9.105,0),...[-1,1].map(s=>rod([0,8.53,.04],[s*.83,9.10,.045],.022,C.steel,4)));
     for (const x of [-1.1,-.45,.45,1.1]) glass(x,9.305);
   } else {pieces.push(cyl(.03,.03,.18,C.iron,0,10.08,0,5));glass(0,10.36);}
   if (can) pieces.push(turned([[.194,8.02],[.222,8.05],[.216,8.72],[.237,8.75],[.225,8.79]],'#9fa69d',7,0,'top').translate(.34,0,0),
