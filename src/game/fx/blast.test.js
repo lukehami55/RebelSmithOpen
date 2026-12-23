@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import {createEffects} from './effects.js';
 import {createDebris} from './debris.js';
 import {blastLight} from './glow.js';
-import {createParticles} from './particles.js';
+import {DIRT,createParticles} from './particles.js';
 import {createWounds,PAVED,DUSTED,POWDERED} from './marks.js';
-import {matterOf,throws} from './blast.js';
+import {createBlasts,matterOf,throws} from './blast.js';
 import {rng} from '../../core/rng.js';
 
 const draw=seed=>{const R=rng(seed);return (a,b)=>a+R()*(b-a);};
@@ -100,4 +100,15 @@ test('a fire is seen less the more smoke hangs before it, and not dimmed by what
   puff(-9);p.update(.1,camera);
   assert.ok(one<.5 && p.through(camera,0,0,-20,2)<one*.6);
   p.dispose();
+});
+
+test('dust raised in the shade of a building is dimmer than dust in the sun',()=>{
+  const dust=hit=>{
+    let sum=0,n=0;
+    const R=rng(5),r=(a,b)=>a+R()*(b-a),none=()=>{},world={groundAt:()=>({y:0,nx:0,ny:1,nz:0,surface:'road'}),raycast:()=>hit};
+    const particles={load:0,smoke:none,fire:none,lump(kind,o) {if (kind===DIRT) {sum+=o.r2 ?? o.r;n++;}}};
+    createBlasts({particles,glow:{blast:none,cloud:none},debris:{piece:none},wounds:{add:none},world,r,R,far:()=>20}).at(0,.1,0,5);
+    return sum/n;
+  };
+  assert.ok(dust({t:4})<dust(null)*.75);
 });
