@@ -9,6 +9,10 @@ import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
 // metres across, cover texels per metre, frames to read the field anew at least, ms a frame for reading ahead, cover not read yet
 const FIELD=128, FINE=2, ROWS=16, SPARE=.6, UNREAD=255;
+// metres between the heights that say how far aside a blade can stand, how many to a side, and the eye's height from which they are asked
+const RIB=4, RIBS=32, HIGH=15;
+// ms a frame for what is owed when the eye is half the reach up or more
+const ALOFT=4;
 export const RINGS={
   high:[{patch:3,radius:17,blades:5200,segments:1,width:.62},{patch:6,radius:52,blades:3000,segments:1,width:1.5}],
   balanced:[{patch:3,radius:13,blades:3600,segments:1,width:.74},{patch:6,radius:40,blades:1800,segments:1,width:1.9}],
@@ -219,10 +223,34 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     stats.read+=n;
     return n;
   };
-  const work=(eye,drawn,spare=SPARE)=>{
-    const now=performance.now(),end=now+spare,stop=now+cap;
+  // A blade's range is a straight line from the eye, so from high up only a small disc below can hold any, sqrt(reach²-height²) across to
+  // the side: just that is owed at once. The height is taken over the ground of each square all round, not over what lies right below:
+  // a hillside beside the eye can be nearer than the valley floor.
+  const ribs=new Float32Array(RIBS*RIBS).fill(NaN),ribAt=new Int32Array(RIBS*RIBS*2);
+  const rib=(i,j)=>{
+    const o=mod(j,RIBS)*RIBS+mod(i,RIBS);
+    if (Number.isNaN(ribs[o]) || ribAt[o*2]!==i || ribAt[o*2+1]!==j) {ribs[o]=heightAt(i*RIB,j*RIB);ribAt[o*2]=i;ribAt[o*2+1]=j;}
+    return ribs[o];
+  };
+  const sideways=(eye,above)=>{
+    if (above<HIGH) return need;
+    const ci=Math.floor(eye.x/RIB),cj=Math.floor(eye.z/RIB),n=Math.ceil(reach/RIB);
+    let far=0;
+    for (let j=cj-n;j<=cj+n;j++) for (let i=ci-n;i<=ci+n;i++) {
+      const dx=Math.max(i*RIB-eye.x,0,eye.x-(i+1)*RIB),dz=Math.max(j*RIB-eye.z,0,eye.z-(j+1)*RIB),d2=dx*dx+dz*dz;
+      if (d2>=reach*reach) continue;
+      // The square's highest corner, and a little for what stands up between corners.
+      const dy=Math.max(0,eye.y-Math.max(rib(i,j),rib(i+1,j),rib(i,j+1),rib(i+1,j+1))-.5),r2=reach*reach-dy*dy;
+      if (d2<r2) far=Math.max(far,Math.min(Math.sqrt(r2),Math.sqrt(d2)+RIB*1.42));
+    }
+    return Math.min(need,far+need-reach);
+  };
+  // At full speed over ground out of reach the field falls behind, and a rise that comes within reach then owes it all in one frame. From
+  // half the reach up a blade is finer than a pixel (beside a picture without any, no lawn can be told apart), so there it comes over a few.
+  const work=(eye,owed,above,spare=SPARE)=>{
+    const now=performance.now(),end=now+spare,stop=now+(above<reach/2?cap:Math.min(cap,ALOFT));
     stats.read=stats.forced=0;
-    for (const l of lattices) readRows(l,l.fresh,eye.x*l.per,eye.z*l.per,drawn?need*l.per:0,0,end,stop);
+    for (const l of lattices) readRows(l,l.fresh,eye.x*l.per,eye.z*l.per,owed*l.per,0,end,stop);
     // What is read again goes at least as fast as a sixteenth of the field a frame.
     for (const l of lattices) readRows(l,l.stale,eye.x*l.per,eye.z*l.per,0,Math.ceil(l.side/ROWS)*l.side,end,stop);
     stats.fresh=lattices.reduce((s,l)=>s+l.fresh.reduce((t,r)=>t+(r[1]-r[0])*(r[3]-r[2]),0),0);
@@ -237,6 +265,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
     /** Re-read ground data, e.g. after a tile near the camera arrived or left: inside bounds [w,n,e,s] (metres), or everywhere, over the next frames. */
     invalidate(bounds=null) {
       if (!centre) return;
+      ribs.fill(NaN);
       for (const l of lattices) {
         const [a,b]=windowOf(l,centre),s=l.side,p=l.per;
         const r=bounds?[Math.max(a,Math.floor(bounds[0]*p)-1),Math.min(a+s,Math.ceil(bounds[2]*p)+1),Math.max(b,Math.floor(bounds[1]*p)-1),Math.min(b+s,Math.ceil(bounds[3]*p)+1)]:[a,a+s,b,b+s];
@@ -259,7 +288,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         for (const l of lattices) shift(l,centre,next);
         centre=next;
       }
-      work(eye,drawn,spare);
+      work(eye,drawn?sideways(eye,above):0,above,spare);
       if (!drawn) return;
       for (const r of rings) r.update(camera,eye,ground,(x,z)=>cover[mod(Math.floor(z*FINE),FIELD*FINE)*FIELD*FINE+mod(Math.floor(x*FINE),FIELD*FINE)]);
     },

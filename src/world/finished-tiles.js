@@ -2,8 +2,9 @@
 // meshes, controls and the surface index contain local coordinates.
 import {tiles,WRITE_BUDGET} from './tile-store.js';
 import {samePhotos} from '../data/imagery.js';
+import {VERSION} from './tile-version.js';
+import {gapToBox} from './arrival.js';
 
-const VERSION=typeof __TILE_VERSION__==='string'?__TILE_VERSION__:'';
 const WEEK=7*864e5;
 // The scheduler's default onset of fast travel.
 const FAST=12;
@@ -12,6 +13,14 @@ export function packetKey(version,release,origin,key,options) {
   const {centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0}=origin;
   return JSON.stringify([version,release,centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0,key,
     options.streets,options.roadlook,options.markets]);
+}
+
+/** Keys of the tiles within `reach` metres of the address, the ground a second visit loads. */
+export function homeKeys(version,release,origin,{x,z},options,reach=1024) {
+  const keys=[];
+  for (let tz=Math.floor((z-reach)/256);tz<=Math.floor((z+reach)/256);tz++) for (let tx=Math.floor((x-reach)/256);tx<=Math.floor((x+reach)/256);tx++)
+    if (gapToBox(x,z,[tx*256,tz*256,(tx+1)*256,(tz+1)*256])<=reach) keys.push(packetKey(version,release,origin,`${tx},${tz}`,options));
+  return keys;
 }
 
 export function completePacket(packet) {
@@ -71,6 +80,8 @@ export class PacketCache {
     // to the writer. No synchronous IndexedDB snapshot on a tile worker.
     postMessage(packet);
     try {
+      const {home}=options;
+      if (home && this.home!==home) {this.port.postMessage({about:homeKeys(VERSION,release,origin,home,options)});this.home=home;}
       const key=packetKey(VERSION,release,origin,packet.key,options);
       this.port.postMessage({key,size,saved:Date.now(),packet,spare},buffers);
       this.pending+=size;

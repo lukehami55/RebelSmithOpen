@@ -2,6 +2,7 @@
 // so what burns is plain to see; the noise runs up through them. One instanced draw, no per-frame allocation.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {veils} from '../../render/veil.js';
 
 const CAP=260;
 
@@ -73,6 +74,7 @@ export function createFlames(scene,map,{detail=1}={}) {
   Object.assign(mesh,{frustumCulled:false,renderOrder:7,name:'flames'});
   quad.instanceCount=1;
   scene.add(mesh);
+  veils.add(mesh);
   const fires=new Map(),order=[];
   let serial=0;
   const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s);};
@@ -132,6 +134,6 @@ export function createFlames(scene,map,{detail=1}={}) {
       quad.instanceCount=n;mesh.visible=n>0;
       if (n) for (const a of [aFoot,aShape,aDraft]) {a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true;}
     },
-    dispose() {scene.remove(mesh);quad.dispose();material.dispose();},
+    dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();},
   };
 }

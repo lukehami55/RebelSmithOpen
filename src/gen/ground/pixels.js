@@ -64,14 +64,16 @@ class BlockReader {
 }
 
 const lattices=new WeakMap();
-/** Every metre of a window, at cell centres, kept as long as the picture: {cols, rows, r, g, b, v (NaN unknown), known Uint8}. */
-export function metres(imagery,[w,n,e,s]) {
+/** Every metre of a window (every `step` metres: the cells of a grid of that step), at cell centres, kept as long as the picture:
+ *  {cols, rows, r, g, b, v (NaN unknown), known Uint8}. */
+export function metres(imagery,[w,n,e,s],step=1) {
   let list=lattices.get(imagery);
   if (!list) lattices.set(imagery,list=[]);
-  for (const l of list) if (l.w===w && l.n===n && l.cols===e-w && l.rows===s-n) return l;
-  const cols=e-w,rows=s-n,size=cols*rows,out={w,n,cols,rows,r:new Float64Array(size),g:new Float64Array(size),b:new Float64Array(size),v:new Float64Array(size),known:new Uint8Array(size)},p=pixelReader(imagery);
+  const cols=Math.round((e-w)/step),rows=Math.round((s-n)/step),size=cols*rows;
+  for (const l of list) if (l.w===w && l.n===n && l.cols===cols && l.rows===rows && l.step===step) return l;
+  const out={w,n,cols,rows,step,r:new Float64Array(size),g:new Float64Array(size),b:new Float64Array(size),v:new Float64Array(size),known:new Uint8Array(size)},p=pixelReader(imagery);
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
-    if (p.at(w+i+.5,n+j+.5)) {out.known[o]=1;out.r[o]=p.r;out.g[o]=p.g;out.b[o]=p.b;}
+    if (p.at(w+(i+.5)*step,n+(j+.5)*step)) {out.known[o]=1;out.r[o]=p.r;out.g[o]=p.g;out.b[o]=p.b;}
     out.v[o]=p.v;
   }
   list.push(out);

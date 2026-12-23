@@ -8,7 +8,7 @@ import {createModel} from './model.js';
 
 const STAGES=[['ground','Ground and streets','Building'],['distance','Horizon','Drawing'],['models','Vehicles','Loading']];
 
-export function createArrival({onCancel,onRetry}) {
+export function createArrival({onCancel,onRetry,onAnyway}) {
   const kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),note=el('p',{className:'status',role:'status'});
   const fill=el('i'),count=el('b',{className:'count','aria-hidden':'true'}),stages={};
   const list=el('ul',{className:'stages','aria-label':'Stages'},...STAGES.map(([key,label])=>{
@@ -21,8 +21,10 @@ export function createArrival({onCancel,onRetry}) {
   const bar=el('div',{className:'run',role:'progressbar','aria-label':'World progress','aria-valuemin':'0','aria-valuemax':'100'},fill,shine);
   const stage=el('div',{className:'arrival-stage'});
   const retry=btn('Try again',{className:'primary small',hidden:true,onclick:()=>onRetry(at)});
+  // Offered only where what is missing can be gone without (progress: anyway).
+  const anyway=btn('Enter anyway',{className:'quiet small',hidden:true,onclick:()=>onAnyway?.()});
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
-    el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
+    el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,anyway,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();
   let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
@@ -33,7 +35,7 @@ export function createArrival({onCancel,onRetry}) {
       at=place;
       const [a,...rest]=isBare(place.name)?[place.name]:place.name.split(', ');
       shown=0;
-      retry.hidden=true;list.hidden=true;bar.setAttribute('aria-valuenow','0');
+      retry.hidden=anyway.hidden=true;list.hidden=true;bar.setAttribute('aria-valuenow','0');
       set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
       for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}
       fill.style.transform='scaleX(0)';shine.style.setProperty('--fill','0');
@@ -42,13 +44,14 @@ export function createArrival({onCancel,onRetry}) {
       void root.offsetWidth;
       root.classList.add('in');
     },
-    /** p: {fraction, ground, distance, models: {text,done,busy}, note}. The bar only ever moves forward. */
+    /** p: {fraction, ground, distance, models: {text,done,busy}, note, waiting, anyway}. The bar only ever moves forward. */
     progress(p) {
       shown=Math.max(shown,Math.min(1,p.fraction));
       fill.style.transform=`scaleX(${shown.toFixed(4)})`;shine.style.setProperty('--fill',shown.toFixed(4));
       bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
       set(count,`${Math.floor(shown*100)}%`);
       retry.hidden=!onRetry || !p.note || p.waiting;
+      anyway.hidden=retry.hidden || !p.anyway;
       list.hidden=!p.ground || !retry.hidden;
       for (const [key,,action] of STAGES) {
         const s=stages[key],q=p[key];
@@ -78,7 +81,7 @@ export function createArrival({onCancel,onRetry}) {
       model.feed({...sources,descend:sources.settling || shown>.94});
       // The world stands and is being shown: the bar is full.
       if (sources.settling) {
-        list.hidden=retry.hidden=true;set(note,'Preparing your first view…');
+        list.hidden=retry.hidden=anyway.hidden=true;set(note,'Preparing your first view…');
         if (shown<1) {shown=1;fill.style.transform='scaleX(1)';shine.style.setProperty('--fill','1');bar.setAttribute('aria-valuenow','100');set(count,'100%');}
       }
     },

@@ -268,5 +268,5 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

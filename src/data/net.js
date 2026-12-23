@@ -31,9 +31,10 @@ export const RANK={ground:0,streets:0,photo:1,points:2,near:-12,far:14};
  *   keep   true for addresses whose contents never change
  *   whole  true: once sent it is seen through and remembered, even if whoever asked has gone
  *   elsewhere  true: the caller has another service to ask, so it need not wait for this one to recover
+ *   once   true: no answer in time is taken as none, not asked for a second time (a refusal still is)
  *   sent() called when it leaves the line
  */
-export function netFetch(url,{signal=null,headers=null,geo=null,rank=0,limit=15000,keep=false,cache,sent=null,whole=false,elsewhere=false}={}) {
+export function netFetch(url,{signal=null,headers=null,geo=null,rank=0,limit=15000,keep=false,cache,sent=null,whole=false,elsewhere=false,once=false}={}) {
   if (!port) {
     sent?.();
     const until=AbortSignal.any([AbortSignal.timeout(limit),...(signal?[signal]:[])]);
@@ -49,7 +50,7 @@ export function netFetch(url,{signal=null,headers=null,geo=null,rank=0,limit=150
     },done=f=>value=>{signal?.removeEventListener('abort',abort);f(value);};
     waiting.set(id,{sent,resolve:done(resolve),reject:done(reject)});
     signal?.addEventListener('abort',abort,{once:true});
-    port.postMessage({id,url:String(url),range,geo,rank,limit,keep,cache,whole,elsewhere});
+    port.postMessage({id,url:String(url),range,geo,rank,limit,keep,cache,whole,elsewhere,once});
   });
 }
 

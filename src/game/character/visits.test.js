@@ -133,3 +133,29 @@ test('parking trips walk both directions at human speed and release their bodies
   }
   crowd.dispose();
 });
+
+test('in play the reckoning of who walks where is spread over frames, and comes to the same crowd',t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  // Forty walks among shops; asking what stands beside one takes 2 ms.
+  const walks=Array.from({length:40},(_,k)=>({points:[[-80,0,k*4-80],[80,0,k*4-80]]}));
+  const doors=Array.from({length:30},(_,k)=>({kind:'retail',door:{x:k*5-75,z:(k%8)*20-80}}));
+  const town=slow=>{
+    const world={network:{walks},source:{tiles:new Map([['t',{meta:{buildings:{frontage:doors}}}]])},groundAt:()=>flat,colliders:(x,z,r)=>{if (slow && r===45) now+=2;return [];}};
+    const camera={position:{x:0,y:2,z:0}},crowd=createPeople({scene:new Scene(),camera,assets:{load:async()=>null},hour:()=>12,
+      world,traffic:{index:{nearby:()=>[],list:[],nearest:()=>null},cars:[],visible:()=>false}});
+    return {crowd,camera,step() {const a=now;crowd.update(1/30,{vehicles:[]});return now-a;}};
+  };
+  const one=town(true),other=town(false);
+  assert.ok(one.step()>=80,'before play, all at once');
+  other.step();
+  let worst=0;
+  for (let k=0;k<400;k++) {
+    // On to new ground: every walk's surroundings are asked again.
+    if (k===5) one.camera.position.x=other.camera.position.x=120;
+    worst=Math.max(worst,one.step());other.step();
+  }
+  assert.ok(worst<=2,`${worst} ms in one frame`);
+  assert.ok(one.crowd.people.length>0 && Math.abs(one.crowd.people.length-other.crowd.people.length)<=2,`${one.crowd.people.length} against ${other.crowd.people.length}`);
+  one.crowd.dispose();other.crowd.dispose();
+});

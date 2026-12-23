@@ -140,7 +140,8 @@ export class World {
   /** The workers' own files do not arrive: nothing will ever stand. For the loading screens; open() has them tried again. */
   get broken() {return this.netTries>2 || this.generation.broken;}
 
-  open(origin,{markets=false}={}) {
+  /** home: the address in the frame, {x,z}. */
+  open(origin,{markets=false,home=null}={}) {
     this.netTries=0;
     this.generation.retry();
     this.stream=new StreamStats();
@@ -153,7 +154,7 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage({type:'reset',assetBase,visit,markets,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
+    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage({type:'reset',assetBase,visit,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()});
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.shelf.clear();
@@ -497,6 +498,12 @@ export class World {
     for (const f of this.listeners) f('remove',tile);
     this.ground.release(tile.source);
     tile.source.cover.dispose();
+  }
+
+  /** These tiles are made again from the start: a source they went without may have come back. */
+  remake(keys) {
+    for (const key of keys) {this.drop(key);this.failed.delete(key);}
+    this.planned=0;
   }
 
   /** Where the player left things they may come back to at a key press: [{x,z}]. */

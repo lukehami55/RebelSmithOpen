@@ -71,3 +71,55 @@ test('the database snapshots a transferable before postMessage and caps outstand
   assert.equal(await b.get('bad'),undefined);
   db.close();(await b.open()).close();
 });
+
+test('what is to be kept goes last, however long ago it was used, and a spare write stops at its own mark',async()=>{
+  const store=new DiskLRU('keep',{bytes:10,count:9,spare:6,writing:99}),db=await store.open(),keep=new Set(['home','door']);
+  store.put(db,'home',1,3,{keep});
+  store.put(db,'door',2,3,{keep});
+  for (const k of ['a','b','c','d']) store.put(db,k,k,3,{keep});
+  assert.equal(await store.get('home'),1);
+  assert.equal(await store.get('door'),2);
+  assert.equal(await store.get('c'),undefined);
+  assert.equal(await store.get('d'),'d');
+  // Nothing else left to give: the oldest of what was kept.
+  store.put(db,'large','l',7,{keep});
+  assert.equal(await store.get('home'),undefined);
+  assert.equal(await store.get('door'),2);
+  assert.equal(await store.get('large'),'l');
+  const done=new Promise(settled=>store.put(db,'passing',1,1,{settled,spare:true}));
+  assert.equal(await done,false);
+  db.close();
+});
+
+test('a store the browser refuses more room lives within what it had, and still takes new entries',async()=>{
+  const store=new DiskLRU('quota',{bytes:100,count:9}),db=await store.open();
+  for (const k of ['a','b','c','d']) store.put(db,k,k,10);
+  assert.equal(await store.get('d'),'d');
+  // A transaction that ends as Chrome ends one it has no room for.
+  const full={transaction(...args) {
+    const tx=db.transaction(...args);
+    Object.defineProperty(tx,'error',{get:()=>({name:'QuotaExceededError'})});
+    queueMicrotask(()=>tx.abort());
+    full.transaction=(...a)=>db.transaction(...a);
+    return tx;
+  }};
+  const ok=await new Promise(settled=>store.put(full,'e','e',10,{settled}));
+  assert.equal(ok,false);
+  assert.equal(await store.get('a'),undefined);
+  assert.equal(await store.get('b'),'b');
+  assert.equal(store.bytes,30);
+  store.put(db,'f','f',10);
+  assert.equal(await store.get('f'),'f');
+  db.close();
+});
+
+test('a sweep lets go of what no reader will ask for and keeps the totals right',async()=>{
+  const store=new DiskLRU('sweep',{bytes:10,count:9}),db=await store.open();
+  store.put(db,'old 1',1,4);store.put(db,'new 1',2,4);
+  await store.sweep(db,key=>key.startsWith('new'));
+  assert.equal(await store.get('old 1'),undefined);
+  store.put(db,'new 2',3,6);
+  assert.equal(await store.get('new 1'),2,'the swept bytes are free');
+  assert.equal(await store.get('new 2'),3);
+  db.close();
+});

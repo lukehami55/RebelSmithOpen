@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
-import {packetKey,completePacket,PacketCache} from './finished-tiles.js';
+import {packetKey,completePacket,homeKeys,PacketCache} from './finished-tiles.js';
 import {serveWrites,tiles,WRITE_BUDGET} from './tile-store.js';
 import {frameOf} from '../data/frame.js';
 
@@ -113,4 +113,19 @@ test('writer notifications cannot unblock another sender or grow the key list wi
   assert.deepEqual([...writer.keys],['old','new']);
   for (let i=0;i<2*tiles.count;i++) port.onmessage({data:{key:String(i)}});
   assert.equal(writer.keys,null);
+});
+
+test('the ground about the address is named to the writer once a visit, before its first tile',t=>{
+  const {writer,origin}=fixture(t),sent=[];
+  writer.attach({postMessage:m=>sent.push(m)});
+  const home={x:-300,z:700},options={home},packet=key=>({key,data:1,degraded:[],lacks:[],meta:{timing:{},surveys:{photos:[{source:'naip',stamp:'1'}]}}});
+  for (const key of ['-2,2','-1,2']) writer.deliver({},'release',origin,options,packet(key),[],{vx:0,vz:0});
+  assert.deepEqual(sent.map(m=>Boolean(m.about)),[true,false,false]);
+  assert.ok(sent[0].about.includes(sent[1].key));
+  assert.equal(new Set(sent[0].about).size,sent[0].about.length);
+  // A tile is home if any of it lies within the reach, and none beyond.
+  const keys=homeKeys('v','r',origin,{x:128,z:128},{},300);
+  assert.ok(keys.includes(packetKey('v','r',origin,'1,1',{})) && !keys.includes(packetKey('v','r',origin,'3,0',{})));
+  writer.deliver({},'release',origin,{home:{x:5000,z:0}},packet('19,0'),[],{vx:0,vz:0});
+  assert.equal(sent.filter(m=>m.about).length,2);
 });

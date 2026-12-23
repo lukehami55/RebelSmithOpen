@@ -200,6 +200,24 @@ test('horizon workers can refill during loading without asking again for queued 
   assert.equal(h.queue.length,1,'installation still takes one patch per frame');
 });
 
+test('behind the loading screen idle tile workers make distant patches too; busy ones, and any in play, do not',()=>{
+  const sent=[[],[],[]],port=k=>({postMessage:m=>sent[k].push(m)});
+  const world={quick:true,distance:[port(0)],workers:[port(1),port(2)],pending:new Map([['0,0',{key:'0,0',worker:0}]]),queue:[]};
+  const h=Object.assign(Object.create(Horizon.prototype),{
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+  });
+  h.update(128,128);
+  assert.deepEqual(sent.map(m=>m.length),[4,0,2],'the first tile worker has a tile in hand');
+  assert.equal(new Set(sent.flat().map(m=>m.key)).size,6);
+  world.queue.push({key:'0,0'});
+  h.update(128,128);
+  assert.deepEqual(sent.map(m=>m.length),[4,2,2],'its tile is made and only waits to be put in');
+  h.pending.clear();
+  world.quick=false;world.queue.length=0;world.pending.clear();
+  h.update(128,128);
+  assert.deepEqual(sent.map(m=>m.length),[8,2,2],'in play the far workers alone');
+});
+
 test('only far work that is still waiting is given up',()=>{
   const jobs=[{key:'9,0',tx:9,tz:0,stage:'build'},{key:'-4,0',tx:-4,tz:0,stage:'fetch'},{key:'1,0',tx:1,tz:0,stage:'fetch'}];
   assert.equal(worstJob(jobs,east,0).key,'-4,0');
