@@ -4,7 +4,7 @@ import {frame} from './poly.js';
 import {heightAt,ridgeOf,solid,mappedProfile} from './roof.js';
 import {designHouse,designTownhouse} from './houseplan.js';
 import {apartmentSolids} from './apartment.js';
-import {measuredPitch} from './massroof.js';
+import {blockPitch,deckLevel,measuredPitch} from './massroof.js';
 
 function house(b,extra={}) {
   const f=frame(32,-12,0),local=[[-8,-5],[8,-5],[8,5],[-8,5]];
@@ -52,4 +52,34 @@ test('apartments and civic walls share mapped roofs without overriding reliable 
   assert.equal(apartmentSolids(p).solids,null);
   p.b={roofShape:'flat'};p.finish.flatChance=1;
   assert.equal(apartmentSolids(p).solids,null);
+});
+
+// An office 30 by 16 m whose returns lie on two slopes that meet over the long axis, or on one deck.
+function office({storeys=4,rise=4,eave=13,...extra}={}) {
+  const f=frame(0,0,0),local=[[-15,-8],[15,-8],[15,8],[-15,8]],k=rise/8,half=v=>[[-15,Math.min(0,v)],[15,Math.min(0,v)],[15,Math.max(0,v)],[-15,Math.max(0,v)]];
+  const planes=[8,-8].map(v=>({poly:half(v),area:240,n:200,a:0,b:-Math.sign(v)*k,c:eave+rise}));
+  return {b:{},f,kind:'office',reg:{frame:f,local,ring:local,orthogonal:true,box:[-15,-8,15,8]},area:480,style:{roofCode:0},massing:{storeys},district:{pitch:.4},
+    finish:{form:'punched',roof:{code:0}},random:()=>.25,obs:{good:true,flat:false,pitch:Math.atan(k)*180/Math.PI,ground:0,eave,ridge:eave+rise,planes,axis:'u'},...extra};
+}
+test('a surveyed pitch is built over an office of six storeys or fewer, on walls of the surveyed height',()=>{
+  const pitch=blockPitch(office(),0);
+  assert.ok(Math.abs(pitch.eave-13)<.7);
+  assert.ok(Math.abs(Math.max(...pitch.solids.map(ridgeOf))-17)<.8);
+});
+test('towers, flat decks, courtyards, modelled parts and slopes that explain nothing keep the flat roof',()=>{
+  assert.equal(blockPitch(office({storeys:9}),0),null);
+  assert.equal(blockPitch(office({b:{holes:[[[0,0],[2,0],[2,2]]]}}),0),null);
+  assert.equal(blockPitch(office({parts:[{}]}),0),null);
+  const flat=office();flat.obs.flat=true;
+  assert.equal(blockPitch(flat,0),null);
+  // Said to be pitched, but the returns lie on one level.
+  const deck=office();deck.obs.planes=deck.obs.planes.map(q=>({...q,b:0,c:14}));
+  assert.equal(blockPitch(deck,0),null);
+});
+test('a wide deck up on a roof is told from slopes that run on to a ridge',()=>{
+  const across=level=>Array.from({length:160},(_,k)=>{const v=(k+.5)/10-8;return [0,v,level(Math.abs(v)),1];});
+  assert.equal(deckLevel(across(v=>17-v/2),13,17),null,'a gable');
+  assert.equal(deckLevel(across(v=>14-v/8),13,14),null,'too low to say');
+  const y=deckLevel(across(v=>Math.min(16,13+(8-v)*.9)),13,19);
+  assert.ok(Math.abs(y-16)<.2,`deck at ${y}`);
 });

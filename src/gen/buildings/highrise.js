@@ -15,7 +15,7 @@ import {raised,recordSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {putSign,supportedBays} from './shopfront.js';
 import {area,centroid,inside,offset} from './poly.js';
-import {raisedDecks,wallTop} from './massroof.js';
+import {blockPitch,emitPitch,pitchStyle,raisedDecks,wallTop} from './massroof.js';
 import {lobbyBay} from './frontage.js';
 import {fits,rectangle} from '../rooftop/geometry.js';
 import {emitPlant} from '../rooftop/plant.js';
@@ -44,13 +44,15 @@ export function podiumHeight(height,ground,form) {
 export function buildHighrise(sink,p,tile,plan,ctx) {
   const {reg,seed}=p,ring=reg.ring,s=p.finish,{random}=p,g=baseGround(p,tile,plan),edges=ringEdges(ring,p);
   const floor=Math.max(groundAtFront(tile,edges,g)+.05,g.hi-1.5),min=p.b.minHeight || 0,y0=floor+min;
-  const top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=height>30?1.2:.9,roofY=top-parapet;
+  const pitch=blockPitch(p,floor);
+  const top=pitch?floor+pitch.eave:Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=pitch?.35:height>30?1.2:.9,roofY=top-parapet;
   const A=Math.abs(area(ring)),fs=s.style+s.clad*16;
   const ground=min<1.5,lowOffice=s.form==='suburban' || s.form==='medical';
   const podium=podiumHeight(height,ground,s.form),code=s.code;
   const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
-  flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
+  if (pitch) emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:s.style===3?WALL.panel:code,colour:s.style===3?scale(s.colour,.6):s.colour,seed});
+  else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
   const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;
   const crown=crownOf(p,height,fh,ground);
   let door=null;
@@ -62,7 +64,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
       streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
     } else facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
     wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
-    copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
+    if (!pitch) copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
     if (podium) {
       box(sink.buf('bldgTrim','all',false),e.F,-.1,e.len+.1,y0+podium-.18,y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3),[FINISH.concrete,0],'b');
     }
@@ -76,14 +78,14 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   if (!ground) cap(sink.buf('bldgTrim'),ring,p.b.holes ?? [],y0,scale(s.colour,.6),[FINISH.concrete,0],false);
   // Plant: a screened penthouse on taller blocks, units on the rest.
   const first=sink.colliders.length;
-  const avoid=p.b.part?[]:raisedDecks(sink,p,{y0:roofY,code,colour:s.colour,roof:s.roof,facade:{floorH:s.floorH,bay:s.bay,style:fs}});
-  const plant=avoid.length?null:penthouse(p,height);
+  const avoid=p.b.part || pitch?[]:raisedDecks(sink,p,{y0:roofY,code,colour:s.colour,roof:s.roof,facade:{floorH:s.floorH,bay:s.bay,style:fs}});
+  const plant=avoid.length || pitch?null:penthouse(p,height);
   if (plant?.tank) drawWaterTank(sink,p,plant,roofY);
   else if (plant) {
     roofBox(sink,p,plant.u,plant.v,plant.w,plant.d,roofY,top+plant.rise,plant.code,plant.colour,scale(roof,.9),ROOF.gravel,seed);
   }
   const blocks=plant?[rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>reg.frame.world(...q))]:sink.colliders.slice(first).map(q=>q.ring);
-  emitPlant(sink,p,{outer:ring,holes:[...(p.b.holes ?? []),...blocks],y:roofY},reg.frame,6);
+  if (!pitch) emitPlant(sink,p,{outer:ring,holes:[...(p.b.holes ?? []),...blocks],y:roofY},reg.frame,6);
   if (crown && front?.len>12) {
     const F=new Face(front),k=Math.min(3.2,crown*.5);
     putSign(sink,F,{text:brand?.text || name,brand:brand?.id ?? ''},[region(.8,front.len-.8,bodyTop-crown+.35,bodyTop-.25,{o:.06,wall:s.style===3?scale(s.colour,.6):s.colour,panel:null,margin:.2,maxW:front.len*.8})],{h:k,min:1,seed});
@@ -96,7 +98,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
       raised(sink,front,c-w/2,c+w/2,{y0:low,top,up,d:.45,code:WALL.eifs,colour:accent,coping:scale(accent,.6),seed});
       polygon(sink.buf('bldgTrim'),[front.F(c-w/2,low,0),front.F(c+w/2,low,0),front.F(c+w/2,low,.45),front.F(c-w/2,low,.45)],scale(accent,.7),null,[FINISH.paint,0]);
       putSign(sink,F,{text:brand.text || name,brand:brand.id},[region(c-w/2,c+w/2,Math.max(low+.4,up-Math.min(6.5,(up-low)*.6)),up-.35,{o:.5,wall:accent,at:.8,margin:.25})],{h:1.1,seed});
-    } else if (height>14 && podium) {
+    } else if ((height>14 || pitch) && podium) { // under eaves there is no parapet to letter
       for (const q of shut) F.block(...q);
       putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,y0+podium-.93,y0+podium-.2,{...o,o:.06,wall:baseColour,margin:.06})],{h:.5,seed});
     } else putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
