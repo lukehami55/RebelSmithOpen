@@ -1,7 +1,7 @@
 // Impostor materials: the distant tree quad and the tree shadow card. Both read the
 // baked atlas; one faces the viewer, the other the sun.
 import * as THREE from 'three';
-import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG} from './glsl.js';
+import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG,TWIG_SHOWN} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
@@ -199,7 +199,7 @@ varying vec4 vC;
 varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
-${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
+${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}${TWIG_SHOWN}
 vec3 vegCellAt(vec2 uv,float az,float row) {
   vec2 cell=vec2(mod(floor(az+.5),${AZ}),min(floor(row+.5),${TOP}));
   return vec3((cell+clamp(uv,.004,.996))/vec2(${AZ},${EL}),floor(vLayer+.5));
@@ -270,7 +270,7 @@ float vegAlpha=vegLeafCover*vegKept*vCover;
 diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp((vegAlpha-.18)*1.5,0.,1.),smoothstep(.45,1.1,vegTexels));
 #ifndef SEASON_LEAN
 // A bare crown is a haze of twigs, each far thinner than a texel: its cover is the share of the sky they hide, not an outline.
-diffuseColor.a=max(diffuseColor.a,clamp(vegTwigs*vCover,0.,1.));
+diffuseColor.a=max(diffuseColor.a,vegTwigShown(clamp(vegTwigs*vCover,0.,1.)));
 #endif
 diffuseColor.a*=vegKeep;
 if (diffuseColor.a<=.12) discard;
@@ -324,7 +324,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-12-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-13-${count}-${far}`;
   material.defines={...material.defines};
   return leanable(material,'leaf');
 }

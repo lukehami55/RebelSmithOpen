@@ -5,7 +5,7 @@
 export const TREE_REFERENCE=12;
 /** Of the cards of a bare plant, those whose hash is under this (less a little, for the fade) stay, for their twigs; and grow this much
  *  inward from the crown's edge, so that every spray springs from the end of its limb. */
-export const BARE_KEEP='.5';
+export const BARE_KEEP='.65';
 /** (Cards already grown to stand for others reach as far as they need.) */
 export const BARE_GROWN='float vegBareGrown(float s) {return max(s,min(s*1.65,1.75));}\n';
 // How much of a texel twigs must fill to be cut out, near by, and the side of their mask (textures.js).
@@ -16,6 +16,10 @@ float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SID
 /** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
 float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*1.15),smoothstep(.6,1.5,foot));}
 `;
+/** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
+ *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
+ *  over the far quad that baked them together, it comes to the same. */
+export const TWIG_SHOWN='float vegTwigShown(float c) {return 1.-(1.-c)*(1.-c);}\n';
 
 // Instances are read straight from InstancePacket rows (STRIDE 12).
 export const INSTANCE=`
@@ -99,10 +103,10 @@ float vegSnowRetention(float code,float ao,float up) {
 export const SHED=`
 float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
-${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
+${TWIG_COVER}${TWIG_SHOWN}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
   if (on>=.999) return vec2(leafCover,0.);
   float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
-  return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
+  return vec2(leafCover*kept,vegTwigShown(vegTwigCover(twigs,foot))*(1.-kept));
 }
 `;
 // Bare twigs by class: grey-brown, red maples and the flowering trees redder. The light comes through a bare crown: little of it is shaded.

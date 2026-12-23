@@ -186,7 +186,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-11'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-12'+(field?'-field':'');
   return material;
 }
 
@@ -234,7 +234,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-7';
+  material.customProgramCacheKey=()=>'vegetation-prepass-8';
   return material;
 }
 
