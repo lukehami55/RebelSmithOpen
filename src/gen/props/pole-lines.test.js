@@ -52,6 +52,16 @@ test('two tiles meet at one pole, whichever way each of them walks the street',(
   assert.equal(at.length,1);
   assert.ok(near(east.poles,at[0][0],at[0][2],.02),'the same spot from the other tile');
 });
+test('the block on a border speaks for both tiles: the line goes over it in both, or ends inside in one',()=>{
+  // An empty stretch of a divided highway has no line, the built-up road on either side of it has one.
+  const bare={rank:7,cls:'primary',density:0,divided:true},town=(id,points)=>edge(id,points),east=[256,0,512,256];
+  const over=[town('a',[[-60,100],[150,100]]),town('b',[[150,100],[330,100]]),edge('c',[[330,100],[620,100]],bare)],w=draw(over),e=draw(over,east),at=w.poles.find(p=>Math.abs(p[0]-256)<9);
+  assert.ok(at && near(e.poles,at[0],at[2],.02),'both sides of the border name one pole');
+  assert.ok(e.poles.every(p=>p[0]<340),'and the line ends where the town does');
+  const short=[town('a',[[-60,100],[150,100]]),edge('b',[[150,100],[330,100]],bare),edge('c',[[330,100],[620,100]],bare)];
+  assert.ok(draw(short).poles.length>=3);
+  assert.equal(draw(short,east).poles.length,0);
+});
 test('the survey decides the side, also from weak points spread along the road',()=>{
   const wires=z=>Array.from({length:9},(_,i)=>[12+i*27,z,9]);
   for (const z of [92,108]) assert.ok(draw([edge('a',[[-60,100],[320,100]])],undefined,{wires:wires(z)}).poles.every(p=>Math.sign(p[2]-100)===Math.sign(z-100)),`z ${z}`);

@@ -76,6 +76,7 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
   const {rows}=put,{vectors,network}=tile,setting=streetSettings(tile),near=network.edges.filter(e=>overlaps(e.box,tile.bounds,66));
   const lines=streets(near),wires=tile.lidar?.wires ?? [],mapped=vectors.utilityLines ?? [],drawn=[],lamps=new Set();
   const stamp=(x,z,salt)=>{const [u,v]=fixedOf(x,z,tile.origin);return hashPoint(Math.round(u),Math.round(v),salt);};
+  const told=new Map(),odds=edge=>{if (!told.has(edge)) told.set(edge,overheadShare(edge,setting(edge)));return told.get(edge);};
   const pieceAt=(line,s)=>{let k=line.pieces.length-1;while (k && line.pieces[k].s>s) k--;return line.pieces[k];};
   /** What the survey shows beside a stretch: metres of mapped line, mapped poles and tens of metres with wire in the point cloud, by side. */
   function seen(line,{from,to}) {
@@ -105,14 +106,21 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
 
   for (const line of lines) {
     const h=hashString(line.name),beside=twins(line),pair=beside.length>0 || line.pieces[0].edge.oneway && line.pieces.some(p=>p.edge.divided);
-    for (const part of inside(line.points,tile.bounds)) {
+    for (const reach of inside(line.points,tile.bounds)) {
+      let part=reach;
       const length=part.to-part.from,mid=pointAt(line.points,(part.from+part.to)/2),found=seen(line,part);
-      let share=0;
+      // A border's own block, which both tiles know alike, says for both of them whether the line goes on over it. A line comes into the tile
+      // where a border says so, and one that starts inside ends inside where the border has none.
+      const share=s=>odds(pieceAt(line,s).edge),need=.5+(((h>>>8)%1000)/1000-.5)*SPREAD;
+      const enters=part.enters && (found || share(part.from)>=need),leaves=part.leaves && (found || share(part.to)>=need);
       if (!found) {
         // Its line is seen along the other carriageway.
         if (beside.some(o=>inside(o.points,tile.bounds).some(p=>seen(o,p)))) continue;
-        for (const {edge,s} of line.pieces) {const l=Math.min(part.to,s+edge.length)-Math.max(part.from,s);if (l>0) share+=l/length*overheadShare(edge,setting(edge));}
-        if (share<.5+(((h>>>8)%1000)/1000-.5)*SPREAD) continue;
+        if (!enters && !leaves && line.pieces.reduce((n,{edge,s})=>{const l=Math.min(part.to,s+edge.length)-Math.max(part.from,s);return l>0?n+l/length*odds(edge):n;},0)<need) continue;
+        // Towards a border it does not cross, it ends with the last block that has one.
+        const has=line.pieces.map(q=>({from:Math.max(part.from,q.s),to:Math.min(part.to,q.s+q.edge.length)})).filter(q=>q.to-q.from>1 && share((q.from+q.to)/2)>=need);
+        if (!has.length) continue;
+        part={...part,from:part.enters && !enters?has[0].from:part.from,to:part.leaves && !leaves?has.at(-1).to:part.to};
       }
       // On a divided street the outer side of a carriageway is the right of its traffic.
       const outer=line.pieces[0].turned?-1:1,sideAt=p=>found?.side ?? (pair?outer:usual(p,h));
@@ -137,8 +145,8 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
       };
       const free=[0,2.5,-2.5,5,-5,8,-8,11,-11,14,-14],known=(found?.poles ?? []).map(({spot,yaw,q})=>({spot,yaw,s:q.s,rx:-q.dz*q.side,rz:q.dx*q.side,p:q,edge:pieceAt(line,q.s).edge,mapped:true})).sort((a,b)=>a.s-b.s);
       const lead=e=>Math.max(4,e+3),head=pieceAt(line,part.from),tail=pieceAt(line,part.to-.1);
-      const start=known[0]?.s<part.from+24?null:part.enters?border(part.from):stand(part.from+lead(head.turned?head.edge.trimB:head.edge.trimA),[0,3,6,9],sideAt(mid));
-      const finish=known.at(-1)?.s>part.to-24?null:part.leaves?border(part.to):stand(part.to-lead(tail.turned?tail.edge.trimA:tail.edge.trimB),[0,-3,-6,-9],sideAt(mid));
+      const start=known[0]?.s<part.from+24?null:enters?border(part.from):stand(part.from+lead(head.turned?head.edge.trimB:head.edge.trimA),[0,3,6,9],sideAt(mid));
+      const finish=known.at(-1)?.s>part.to-24?null:leaves?border(part.to):stand(part.to-lead(tail.turned?tail.edge.trimA:tail.edge.trimB),[0,-3,-6,-9],sideAt(mid));
       const fixed=[start,...known,finish].filter(Boolean).filter((q,i,all)=>!i || q.s-all[i-1].s>6);
       const between=side=>{
         const poles=[];

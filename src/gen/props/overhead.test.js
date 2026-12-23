@@ -10,8 +10,9 @@ test('cores and freeways carry no overhead line', () => {
   assert.equal(overheadShare({...street,cls:'service',rank:1,service:'driveway'},{biome:'south'}),0);
 });
 test('new subdivisions bury it, old streets keep it, and a main road keeps it whatever the homes behind it', () => {
-  assert.ok(overheadShare(street,{biome:'midwest',year:1938})>.7 && overheadShare(street,{biome:'midwest',year:1994})<.1);
-  assert.ok(overheadShare(street,{biome:'northeast',year:1965})>overheadShare(street,{biome:'midwest',year:1965}));
+  assert.ok(overheadShare(street,{biome:'northeast',year:1938})>.7 && overheadShare(street,{biome:'northeast',year:1994})<.3);
+  // Behind the lots in the Midwest, on the plains and in California.
+  for (const biome of ['midwest','plains','california']) assert.ok(overheadShare(street,{biome,year:1965})<.35 && overheadShare(street,{biome:'northeast',year:1965})>.65);
   for (const year of [1938,1994,null]) assert.ok(overheadShare(road,{biome:'midwest',year})>=.8,`main road, homes of ${year}`);
 });
 test('the alley takes the line from the street before it', () => {

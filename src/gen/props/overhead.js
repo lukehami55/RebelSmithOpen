@@ -12,9 +12,9 @@ export const tallOf=q=>{
   const t=Math.max(of(q),...(q.parts ?? []).map(of));
   return t>0?t:null;
 };
-/** How much oftener than elsewhere the side streets of a region have their line in front: in the Midwest, the plains and California
- *  much of it runs behind the lots; the Northeast and the South never had room or reason for that. */
-const FRONT={northeast:.1,south:.06,southeast:.06,texas:0,midwest:-.12,plains:-.1,california:-.12,northwest:0};
+/** Where a side street's line mostly runs along the back of the lots: most of the Midwest, the plains and California. The Northeast, the South
+ *  and the Northwest set it along the street in front. */
+const BEHIND=new Set(['midwest','plains','california']);
 
 /** 0..1: how likely a street like this one carries an overhead line on its own verge. Fitted by eye to street photos of random places all
  *  over the country (r2-poles, December 2026): whether there is a line depends first on the kind of road, then on when the homes were built.
@@ -23,7 +23,7 @@ const FRONT={northeast:.1,south:.06,southeast:.06,texas:0,midwest:-.12,plains:-.
  *  (the line is there); cover: share of the frontage (5-20 m back, both sides) under a roof. */
 export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm=false}) {
   if (e.freeway || e.bridge || e.link || e.cls==='track' || e.service==='driveway' || e.service==='parking_aisle') return 0;
-  const lane=e.service==='alley',main=(e.rank ?? 0)>=5,density=e.density ?? 1;
+  const lane=e.service==='alley',main=(e.rank ?? 0)>=5,density=e.density ?? 1,aadt=e.aadt ?? e.facts?.hpms?.aadt ?? 0;
   if (isMinor(e) && !lane) return 0;
   // A core: towers or a solid street wall. Distribution is in vaults under the walks.
   if (tall>=3 || cover>.64) return 0;
@@ -32,16 +32,19 @@ export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm
   if (alley) return .1;
   if (main) {
     // A bypass or the open stretch of a divided highway has nobody to serve and nothing on its right of way.
-    if (density<.3 && (e.oneway || e.divided || e.rank>=7 && (e.aadt ?? 0)>=9000)) return .15;
+    if (density<.3 && (e.oneway || e.divided || e.rank>=7 && aadt>=9000)) return .15;
     if (e.rank>=8 && (e.oneway || e.divided) && density<1) return .35;
-    // Whatever age the homes behind it, a main road keeps the line that came with it.
-    return cover>.5 || tall>=2?.45:.9;
+    // Whatever age the homes behind it, a main road keeps the line that came with it, but in the middle of a town.
+    return cover>.38 || density>40 || tall>=2?.42:biome==='plains'?.6:.9;
   }
   // Rural electrification ran poles down every road with homes on it; a lane that leads past none may have none.
   const street=/^(residential|living_street)$/.test(e.cls);
   if (e.rural || farm && !street && density<1.5) return density>=.12 || farm?.85:.55;
-  const p=year===null?.5:year<1950?.88:year<1960?.8:year<1968?.66:year<1974?.5:year<1980?.28:.08;
-  return Math.max(.03,Math.min(.95,p+(p>.2?FRONT[biome] ?? 0:0)));
+  if (BEHIND.has(biome)) return year>=1980?.05:density<4?.6:year===null || year<1950?.42:.32;
+  if (year===null) return .5;
+  if (year<1974) return year<1950?.9:year<1960?.82:.72;
+  // Homes of the years that buried their wires: a loosely built or counted street is likely the older road between them, and has kept its own.
+  return density<10 || aadt?.62:.2;
 }
 
 /** -> edge => what the street runs past: towers, the homes' age, an alley behind, the share of its frontage under a roof, fields. */
