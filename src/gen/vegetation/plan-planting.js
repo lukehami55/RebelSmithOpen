@@ -11,6 +11,9 @@ import {fixedOf} from '../../core/fixed.js';
 import {anchorOf} from '../../core/anchor.js';
 import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
+import {atWoodEdge} from './wood-edge.js';
+import {mownOf} from '../ground/mown.js';
+import {CLASS} from '../ground/cover.js';
 
 function aboveLine(tile,x,z) {
   const h=tile.rawHeight?.(x,z) ?? tile.region.elevation;
@@ -133,10 +136,25 @@ function understory(tile,{site,canopy},put) {
       return;
     }
     const edge=canopy.depth[k]<3.2;
-    if (random()>(edge?.36:.13) || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
-    const piece=edge?weighted(random,[['shrub',5],['sapling',2],['bunchgrass',1.4],['fern',1]]):weighted(random,[['fern',5],['sapling',2],['shrub',1.6]]);
+    if (random()>.13 || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
+    const piece=random()<.05?'deadfall':weighted(random,[['fern',5],['sapling',2],['shrub',1.6]]);
     const size=.7+.6*random();
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86});
+  },anchorOf(tile.origin));
+  woodEdge(tile,{site,canopy},dry,put);
+}
+
+// The edge of a wood is closed to the ground: where light comes in from the side, brush, brambles and young trees fill the space under
+// the outer crowns. One row of it along the whole edge, and only where nobody mows up to the trunks: the woods behind it need none.
+function woodEdge(tile,{site,canopy},dry,put) {
+  const mown=mownOf(tile.vectors,tile.bounds);
+  lattice(tile.bounds,1.75,85,(x,z,random)=>{
+    if (!atWoodEdge(canopy,x,z) || random()>.86) return;
+    // On kept ground a clump of yard trees is mown to the trunks; a wood that goes on behind the garden still has its brush.
+    if (mown?.(x,z)>0 && (site.roofAt(x,z)<15 || !atWoodEdge(canopy,x,z,2.2,19))) return;
+    if (site.cutAt?.(x,z) || site.lawnAt?.(x,z) || site.cropAt(x,z) || site.roofAt(x,z)<9 || dry===null && localRegion(tile,x,z).arid || !site.free(x,z,1,1.6)) return;
+    const piece=random()<.035?'deadfall':weighted(random,[['thicket',6],['sapling',2.4],['shrub',2],['bunchgrass',.8]]),size=piece==='thicket'?.72+.5*random():.8+.5*random();
+    put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.7+.6*random()),sz:size,shade:.92+.1*random()});
   },anchorOf(tile.origin));
 }
 
@@ -148,7 +166,7 @@ export function desertPlant({epa,paletteCode=epa,elevation}) {
 }
 
 function desertFloor(tile,{site,canopy,crowns},put) {
-  const zoned=(tile.vectors.zones ?? []).length>0;
+  const zoned=(tile.vectors.zones ?? []).length>0,mown=mownOf(tile.vectors,tile.bounds);
   if (canopy) {
     const near=new Near(crowns),[w,n,e,s]=tile.bounds;
     for (const {x,z} of scrubRows(canopy)) {
@@ -173,6 +191,8 @@ function desertFloor(tile,{site,canopy,crowns},put) {
       const h=tile.rawHeight;
       const wash=h && green>.04 && (h(x-6,z)+h(x+6,z)+h(x,z-6)+h(x,z+6))*.25-h(x,z)>.21;
       p*=Math.max(.08,Math.min(1.6,green*10))*(wash?2.8:1);
+      // A hill that shows green all over from the air is brush standing in bare soil: chaparral, sage, greasewood.
+      if (green>.06 && !(mown?.(x,z)>-4)) p=Math.max(p,Math.min(.55,green*3.4));
     }
     if (random()>p || site.cutAt?.(x,z) || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
     const r=localRegion(tile,x,z);
@@ -185,22 +205,26 @@ function desertFloor(tile,{site,canopy,crowns},put) {
 
 /** 1 m ground-cover classes over the tile bounds for the grass system: see COVER. */
 export function planCover(tile,{site,canopy}) {
-  const [w,n,e,s]=tile.bounds,side=e-w,data=new Uint8Array(side*(s-n)),dry=aridity(tile,tile.bounds);
+  const [w,n,e,s]=tile.bounds,side=e-w,data=new Uint8Array(side*(s-n)),dry=aridity(tile,tile.bounds),mown=dry===true?null:mownOf(tile.vectors,tile.bounds);
   const managed=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
   for (let j=0,k=0;j<s-n;j++) for (let i=0;i<side;i++,k++) {
     const x=w+i+.5,z=n+j+.5;
     if (!site.free(x,z,.15,.15) || aboveLine(tile,x,z)) continue;
     const arid=dry ?? localRegion(tile,x,z).arid;
     if (site.cropAt(x,z)) {data[k]=COVER.crop;continue;}
-    if (!canopy) {data[k]=arid?COVER.arid:managed || site.roofAt(x,z)<16?COVER.lawn:COVER.rough;continue;}
+    if (!canopy) {data[k]=arid?COVER.arid:mown?mown(x,z)>0?COVER.lawn:COVER.rough:managed || site.roofAt(x,z)<16?COVER.lawn:COVER.rough;continue;}
     const q=canopy.grid.index(x,z);
     if (q<0) continue;
     const veg=canopy.seg.vegMean[q],rough=canopy.seg.rough[q];
     if (site.lawnAt?.(x,z)) data[k]=COVER.lawn;
     else if (canopy.wood[q]) data[k]=COVER.woodland;
-    else if (arid) data[k]=veg>canopy.seg.floor?COVER.lawn:COVER.arid;
-    // Unmown: uneven vegetation away from houses, or the margin of a wood.
-    else data[k]=nearWood(canopy,q) || (!canopy.seg.mask[q] && rough>.052 && veg>canopy.seg.floor && site.roofAt(x,z)>14) || (!managed && rough>.034)?COVER.rough:COVER.lawn;
+    // Dry country is lawn only where the ground itself reads as watered turf: a green hill there is brush over bare soil and straw.
+    else if (arid) {
+      const c=tile.coverAt?.(x,z);
+      data[k]=veg>canopy.seg.floor && (c===undefined || c===CLASS.lawn)?COVER.lawn:c===CLASS.dry || c===CLASS.rough?COVER.dry:COVER.arid;
+    }
+    // Unmown: open country nobody keeps, uneven vegetation away from houses, or the margin of a wood.
+    else data[k]=mown && mown(x,z)<=0 && tile.coverAt?.(x,z)!==CLASS.lawn || nearWood(canopy,q) || (!canopy.seg.mask[q] && rough>.052 && veg>canopy.seg.floor && site.roofAt(x,z)>14) || (!managed && rough>.034)?COVER.rough:COVER.lawn;
   }
   return {bounds:[w,n,e,s],step:1,side,data};
 }
