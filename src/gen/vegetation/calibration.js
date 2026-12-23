@@ -2,18 +2,18 @@
 // change of form, texture or light term). far: [card scale (two-model lumps), gain r,g,b where the model is thinnest]; impostor: [cover, gain r,g,b];
 // grow: how much the cards that stay grow as the rest leave (size as keep^-grow).
 export const CALIBRATION={
-  maple:{far:[1,1.435,1.386,1.681],impostor:[1.207,1.362,1.32,1.486],grow:0.403},
+  maple:{far:[1,1.114,1.075,1.269],impostor:[1.357,1.023,0.972,1.106],grow:0.395},
   oak:{far:[1,1.033,0.984,1.008],impostor:[1.184,1.028,0.984,0.912],grow:0.536},
   elm:{far:[1,1.179,1.134,1.251],impostor:[0.973,1.091,1.06,1.099],grow:0.513},
   linden:{far:[1,0.902,0.893,0.887],impostor:[1.31,0.897,0.88,0.826],grow:0.477},
-  birch:{far:[1,1.255,1.22,1.357],impostor:[1.238,1.158,1.12,1.134],grow:0.451},
+  birch:{far:[1,1.1,1.06,1.178],impostor:[1.394,0.921,0.885,0.945],grow:0.457},
   cottonwood:{far:[1,0.907,0.919,0.899],impostor:[1.096,0.934,0.963,0.891],grow:0.455},
   ornamental:{far:[1,1.017,0.998,1.032],impostor:[1.255,0.951,0.926,0.907],grow:0.504},
-  liveoak:{far:[1,1.417,1.385,1.563],impostor:[1.6,1.312,1.293,1.312],grow:0.455},
+  liveoak:{far:[1,1.062,1.027,1.195],impostor:[1.6,0.995,0.945,1.034],grow:0.563},
   eucalyptus:{far:[1,1.036,1.033,1.048],impostor:[1.26,1.016,1.009,0.961],grow:0.406},
   mesquite:{far:[1,1.155,1.161,1.248],impostor:[1.387,1.105,1.102,1.128],grow:0.375},
   spruce:{far:[1,1.004,1.009,1.005],impostor:[1.144,0.935,0.954,0.967],grow:0.121},
-  pine:{far:[1,1.8,1.8,1.8],impostor:[1.434,1.49,1.516,1.487],grow:0.487},
+  pine:{far:[1,1.028,1.141,1.121],impostor:[1.586,0.868,0.909,0.876],grow:0.509},
   fir:{far:[1,1.08,1.094,1.084],impostor:[1.096,1.054,1.068,1.083],grow:0},
   cypress:{far:[1,1.128,1.16,1.154],impostor:[1.132,0.98,1.008,1.014],grow:0.177},
   fanpalm:{far:[1,1.012,1.049,1.026],impostor:[1.042,0.922,1.015,0.969]},

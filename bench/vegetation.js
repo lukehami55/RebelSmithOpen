@@ -140,7 +140,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
         if (c>dc) {dc=c;at[0]=out[i].d;}
         if (q>dl) {dl=q;at[1]=out[i].d;}
       }
-      return {cover:dc,lum:dl,at,span:[Math.min(...out.map(o=>o.lum))/Math.max(...out.map(o=>o.lum)),Math.min(...out.map(o=>o.cover))/Math.max(...out.map(o=>o.cover))]};
+      return {cover:dc,lum:dl,at,span:[Math.min(...out.map(o=>o.lum))/Math.max(...out.map(o=>o.lum)),Math.min(...out.map(o=>o.cover))/Math.max(...out.map(o=>o.cover))],rows:out.map(o=>[o.d,+o.cover.toFixed(4),+o.lum.toFixed(4)])};
     },
     /** Area (m^2 of the plant seen) and mean brightness at true screen size, every `step` metres: the whole way in at once. */
     curve(name,{from=14,to=200,step=4,elevation=.12,azimuth=.9,tier=null}={}) {
