@@ -67,16 +67,18 @@ export function claddingOf(g,era,built) {
 // share of lakeside lap homes in stained wood]. Before 1920 the period palettes are deep (Queen Anne and Craftsman greens, reds,
 // blues, browns), 1920-45 Colonial Revival whites and creams beside them; 1946-64 pastels; 1965-89 earth tones and stained cedar;
 // 1990-2004 beiges; since 2005 off-white, white, light brown, light grey and medium blue lead (Harris Poll for Alside, 2023 and 2025:
-// 18, 16, 13, 11, 8 percent), with charcoal and navy for the rest. The guides show restored homes: most other old ones have been
-// clad again in the pale colours, so their share is taken lower. Sources: municipal historic-district paint guides (Long Beach,
-// Newport KY, Exeter NH) and the survey above; checked by eye against open street photos, nothing from them enters the game.
+// 18, 16, 13, 11, 8 percent), with charcoal and navy for the rest. The guides show restored homes. What stands in ordinary old
+// streets was counted by eye in open street photos, 230 drawn blind from mostly sided pre-1946 neighbourhoods of the whole country:
+// of 197 painted homes 82 percent were pale, 13 middling and 6 strong (dark green, navy, brown, charcoal, one dark red). The deep
+// shares follow that count; nothing from the photos enters the game. Sources: municipal historic-district paint guides (Long
+// Beach, Newport KY, Exeter NH) and the survey above.
 const ERA_SIDING=[
-  [1920,[12,8,9,4,4,3,3,4,3,2,3,3,2,2,2,1],.34,[1,1,1,.5,1,1,.5,3,2.5,1.5,2,.6,1.5,1.5,.6],.15],
-  [1946,[12,8,9,5,5,4,3,4,3,3,3,3,2,2,2,1],.25,[1,1,1,.5,1,1.5,.5,2.5,2,1,2,.6,1,1.5,.6],.2],
-  [1965,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.14,[.5,.5,1,.5,.5,2,1,1,1.5,.5,.3,1,1.5,2,.5],.3],
-  [1990,[5,5,8,5,9,10,6,3,4,9,5,3,4,7,2,2],.26,[.5,1.5,3,1.5,.5,1,2,1,.5,.5,.3,2.5,.5,.5,2.5],.55],
-  [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.08,[1.5,.5,1,2,1,1,1.5,.5,.5,.2,.5,.5,.2,1,.5],.3],
-  [9999,[9,10,6,4,4,5,7,8,7,8,3,6,6,4,4,3],.2,[2,1,1,1,2,1,1,.5,1.5,.2,2.5,.5,.2,1.5,.5],.2]];
+  [1920,[12,8,9,4,4,3,3,4,3,2,2,1.5,1,1,1,.5],.11,[1,1,1,.5,1,1,.5,3,2.5,1.5,2,.6,1.5,1.5,.6],.15],
+  [1946,[12,8,9,5,5,4,3,4,3,3,2,1.5,1,1,1,.5],.1,[1,1,1,.5,1,1.5,.5,2.5,2,1,2,.6,1,1.5,.6],.2],
+  [1965,[9,8,10,5,8,7,4,3,3,4,6,5,3,3,2,1],.08,[.5,.5,1,.5,.5,2,1,1,1.5,.5,.3,1,1.5,2,.5],.3],
+  [1990,[5,5,8,5,9,10,6,3,4,9,5,3,4,7,2,2],.12,[.5,1.5,3,1.5,.5,1,2,1,.5,.5,.3,2.5,.5,.5,2.5],.55],
+  [2005,[5,7,10,8,12,10,9,4,6,6,3,3,3,3,2,1],.06,[1.5,.5,1,2,1,1,1.5,.5,.5,.2,.5,.5,.2,1,.5],.3],
+  [9999,[9,10,6,4,4,5,7,8,7,8,3,6,6,4,4,3],.14,[2,1,1,1,2,1,1,.5,1.5,.2,2.5,.5,.2,1.5,.5],.2]];
 export const eraSiding=year=>ERA_SIDING.find(q=>(year ?? 1975)<q[0]);
 const several=(random,n,from)=>{
   const left=from.map((_,i)=>i),out=[];
@@ -121,7 +123,8 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   d.models=Array.from({length:MODELS},(_,i)=>{
     // The group's weights hold its leading material already; the region's habit needs a builder to lean on.
     let clad=!known && r()<.6?lead:weighted(r,claddings),wood=false;
-    if (clad==='wood') {wood=!painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
+    // Even of the wood ones many are painted.
+    if (clad==='wood') {wood=r()<fashion[4]+.15 && !painted;const k=r();clad=k<(g==='northwest' || g==='northeast'?.22:.1)?'shake':k>.86?'batten':'lap';}
     const wains=r()<.4 && base && (clad==='lap' || clad==='stucco')?clad==='stucco'?'stone':base.of:null;
     return {clad,wainscot:wains,high:wains!==null && base.high,porch:porches[(i+turn)%porches.length],
       post:era==='old'?(r()<.5?'craftsman':'turned'):['square','brick','square','craftsman'][(i+turn)%4],
@@ -147,7 +150,7 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   const alone=shore || (district.year ?? 1975)<1946,woodOdds=fashion[4]*Math.max(.4,1+warm)*(g==='midwest' || g==='northwest'?1:.5);
   // ... and its own walls: the survey's shares for its state and years, not a builder's model.
   const clad=alone && district.claddings?weightedAt(district.claddings,(own*7.31+tint*3.17)%1):null;
-  const base=!alone?model:clad && clad!==model.clad && !(clad==='wood' && model.wood)?{...model,deep:own<fashion[2],clad:clad==='wood'?'lap':clad,wood:clad==='wood' && !district.painted,wainscot:clad==='wood' || clad==='lap'?model.wainscot:null,gableClad:null,upper:false}:{...model,deep:own<fashion[2]};
+  const base=!alone?model:clad && clad!==model.clad && !(clad==='wood' && model.wood)?{...model,deep:own<fashion[2],clad:clad==='wood'?'lap':clad,wood:clad==='wood' && !district.painted && (own*3.7+tint*5.3)%1<fashion[4]+.15,wainscot:clad==='wood' || clad==='lap'?model.wainscot:null,gableClad:null,upper:false}:{...model,deep:own<fashion[2]};
   const m=shore && base.clad==='lap' && !base.wood && tint<woodOdds?{...base,wood:true,deep:false}:base,main=mapped?.clad ?? m.clad,i=m.tone;
   // What is on the roof goes with what is on the walls.
   const w=sidingWeights(warm),lean=random(),order=district.siding.slice().sort((a,b)=>w[b]-w[a] || a-b);
