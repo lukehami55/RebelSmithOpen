@@ -273,23 +273,38 @@ export function createRecord() {
   };
 }
 
-const RIM={wood:{n:11,w:[.35,1.1],h:[.1,.24],in:.16},brick:{n:15,w:[.2,.5],h:[.14,.3],in:.1},metal:{n:5,tear:true},glass:{n:6,tear:true},concrete:{n:6,tear:true}};
+// rows: a wall of boards or bricks goes course by course, each broken off where it likes; step: how high, snap: where it may end.
+const RIM={wood:{n:11,w:[.35,1.1],h:[.1,.24],in:.16,rows:{step:[.13,.26],loose:.3,snap:0}},brick:{n:15,w:[.2,.5],h:[.14,.3],in:.1,rows:{step:[.135,.205],loose:.2,snap:.1015}},metal:{n:5,tear:true},glass:{n:6,tear:true},concrete:{n:6,tear:true}};
 /**
  * What a blow takes out of a shell: a rough body through the surface, and the ragged bites of its rim, the way the matter
  * breaks: boards by the course, brick in steps, concrete and sheet in angles. depth: how far in, out: how far outside.
  * Solids carry .box. {solids, outline, u, v, n, x, y, z, rx, ry}
  */
 export function holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,random,matter='concrete',out=depth) {
-  const hole=holePlanes(x,y,z,nx,ny,nz,rx,ry,depth,random),{u,v}=hole,n=[nx,ny,nz],spec=RIM[matter] ?? RIM.concrete,solids=[];
+  const hole=holePlanes(x,y,z,nx,ny,nz,rx,ry,depth,random),{u,v}=hole,n=[nx,ny,nz],spec=RIM[matter] ?? RIM.concrete,solids=[],rows=spec.rows && Math.abs(ny)<.6 && Math.abs(v[1])>.7?spec.rows:null,inner=rows?.84:1;
   // Narrower the deeper it goes.
   const taper=.3,body=hole.planes.slice(0,-2).map(p=>{
-    const a=p[0]-n[0]*taper,b=p[1]-n[1]*taper,c=p[2]-n[2]*taper,l=Math.hypot(a,b,c),d=p[3]-(n[0]*x+n[1]*y+n[2]*z)*taper;
+    const a=p[0]-n[0]*taper,b=p[1]-n[1]*taper,c=p[2]-n[2]*taper,l=Math.hypot(a,b,c),c0=p[0]*x+p[1]*y+p[2]*z,d=c0+(p[3]-c0)*inner-(n[0]*x+n[1]*y+n[2]*z)*taper;
     return [a/l,b/l,c/l,d/l];
   });
   const boxOfSolid=(cx,cy,cz,r)=>[cx-r,cy-r,cz-r,cx+r,cy+r,cz+r];
   body.push([nx,ny,nz,nx*x+ny*y+nz*z+out],[-nx,-ny,-nz,-(nx*x+ny*y+nz*z)+depth]);
   body.box=boxOfSolid(x,y,z,Math.hypot(Math.max(rx,ry)*(1.05+taper*out/Math.max(rx,ry)),Math.max(depth,out))+.05);
   solids.push(body);
+  if (rows) {
+    const [least,most]=rows.step,big=Math.max(1,2*ry/14/((least+most)/2)),d=Math.min(depth,.5+.2*Math.max(.6,Math.min(2.2,Math.max(rx,ry)/1.7))),snap=a=>rows.snap?Math.round(a/rows.snap)*rows.snap:a;
+    const pu=x*u[0]+y*u[1]+z*u[2],pv=x*v[0]+y*v[1]+z*v[2],pn=x*nx+y*ny+z*nz;
+    for (let at=-ry*(.95+random()*.1);at<ry;) {
+      const h=(least+random()*(most-least))*big,mid=Math.min(.985,Math.abs(at+h/2)/ry),w=rx*Math.sqrt(1-mid*mid),a=snap(pu-w*(1-rows.loose*.6+random()*rows.loose*1.3)),b=snap(pu+w*(1-rows.loose*.6+random()*rows.loose*1.3));
+      if (b-a>.12) {
+        const hw=(b-a)/2,cu=(a+b)/2-pu,cv=at+h/2,P=[0,1,2].map(i=>[x,y,z][i]+u[i]*cu+v[i]*cv),q=[[...u,b],[-u[0],-u[1],-u[2],-a],[...v,pv+at+h],[-v[0],-v[1],-v[2],-pv-at],[nx,ny,nz,pn+d],[-nx,-ny,-nz,-pn+d]];
+        q.box=boxOfSolid(P[0],P[1],P[2],Math.hypot(hw,h/2,d)+.05);
+        solids.push(q);
+      }
+      at+=h;
+    }
+    return {...hole,solids,n,x,y,z,rx,ry};
+  }
   for (let k=0,turn=random()*6.28;k<spec.n;k++) {
     const a=turn+(k+random()*.8)/spec.n*6.283,f=.78+random()*.24,cx=Math.cos(a)*rx*f,cy=Math.sin(a)*ry*f,P=[0,1,2].map(i=>[x,y,z][i]+u[i]*cx+v[i]*cy),big=Math.max(.6,Math.min(2.2,Math.max(rx,ry)/1.7)),d=Math.min(depth,.5+.2*big);
     if (spec.tear) {
