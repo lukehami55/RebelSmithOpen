@@ -26,7 +26,7 @@ test('every file the tile workers fetch from the site counts, and what only the 
   const has=dir=>files.some(f=>f.startsWith(`public/assets/${dir}`));
   for (const dir of ['roads/','buildings/','lidar/','streets/','ecoregions.json']) assert.ok(has(dir),dir);
   for (const dir of ['game/','sky/']) assert.ok(!has(dir),dir);
-  assert.notEqual(await withFile('public/assets/buildings/era.bin'),now);
+  assert.notEqual(await withFile('public/assets/buildings/homes.bin'),now);
   assert.equal(await withFile('public/assets/game/people.glb'),now);
   assert.notEqual(await withFile('vite.config.js'),now);
   // Each kind of thing that stands on a tile is made in the worker: were a kit to move to the page, this list would say so.
