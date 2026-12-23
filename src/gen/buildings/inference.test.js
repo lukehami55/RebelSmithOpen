@@ -6,7 +6,8 @@ import {frame,rectPoly} from './poly.js';
 import {heightAt,roofPlanes} from './roof.js';
 import {roofSample,leafLine,districtStyle,houseStyle,ROOF} from './style.js';
 import {rng} from '../../core/rng.js';
-import {roofTint,homeTone} from './roofcolour.js';
+import {linear} from './palette.js';
+import {roofTint,homeTone,paintOf} from './roofcolour.js';
 
 test('survey candidates keep their pitch and hip ends in a rotated wing',()=>{
   const rot=.37,F=frame(0,0,rot),rect=[-4,-3,6,3];
@@ -101,4 +102,11 @@ test('a picture that is blank white shows no roof, a white roof in a yard does',
   const box=[0,0,14,10],ring=rectPoly(box),white=x=>[255,255,255],yard=(x,z)=>x>0 && x<14 && z>0 && z<10?[255,255,255]:[120,118,110];
   assert.equal(roofSample({imagery:{color:white}},ring,()=>true,box),null);
   assert.ok(roofSample({imagery:{color:yard}},ring,()=>true,box));
+});
+
+test('a teal roof washed out by the sun stays teal, a pale blue one blue',()=>{
+  const paint=(...c)=>paintOf({cool:true,hue:3,colour:c.map(v=>linear(v/255))});
+  const teal=paint(118,165,165),blue=paint(125,155,185);
+  assert.ok(teal[1]>=teal[2]*.95 && teal[1]>teal[0]*1.5,`teal ${teal}`);
+  assert.ok(blue[2]>blue[1]*1.1,`blue ${blue}`);
 });

@@ -6,8 +6,13 @@ import {readEvidence} from '../ground/evidence.js';
 import {kth} from '../ground/kth.js';
 
 const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a','#3f8f86','#4f978d'],3:['#3f5a4c','#2f7a68','#5f8a8c','#3f8f86','#4f978d','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
-/** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
-export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,tint.colour);
+// Between green and blue the hue tells more than the light: the first five are teals, the rest blues.
+const TEALS=COOL[3].slice(0,5);
+/** The painted metal nearest to a seen tint; a washed-out blue is still a blue, a washed-out teal a teal. */
+export function paintOf({cool,hue,colour}) {
+  const list=!cool?null:hue===3 && colour[1]>=colour[2]*.95?TEALS:COOL[hue];
+  return nearest(list?list.map(rgb):ROOFS.seam,colour);
+}
 
 // Roofs around are mostly grey: what they share is light, not paint. Gains per channel.
 const shades=new WeakMap();
