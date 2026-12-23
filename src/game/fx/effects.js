@@ -182,9 +182,9 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     masonry(x,y,z,nx,ny,nz,size,material='concrete',tone=null,n=14) {
       const q=thin(far(x,y,z)),c=tone ?? CHIPS[material] ?? CHIPS.concrete,list=material==='wood'?['plank','plank','plank','chunk']:material==='brick'?['brick','brick','brick','chunk']:material==='metal'?['panel','chunk']:['chunk','chunk','brick'];
       // Many small pieces and few large: single bricks and halves, crumbs, here and there a block that held together.
-      for (let k=0;k<n*q*1.7;k++) {
+      for (let k=0;k<n*q*(material==='brick'?3:2);k++) {
         const lump=k%9===4 && material!=='metal',kind=lump?'slab':list[R()*list.length|0],small=clamp(.035*Math.pow(Math.max(.01,R()),-.62),.035,.3)*Math.min(1.4,.6+size*.25),a=R()*6.283,o2=Math.sqrt(R())*size*.8,tx=-nz,tz=nx,f=kind==='plank'?[Math.min(1.5,small*7),r(.4,1),r(.3,1.2)]:kind==='brick'?[r(.09,.21),.2,.2]:kind==='slab'?[r(.25,.6),r(.6,1.1),r(.22,.5)]:kind==='panel'?[r(.3,.9),1,r(.3,.7)]:small;
-        debris.piece(kind,{x:x+tx*Math.cos(a)*o2+nx*.15,y:y+Math.sin(a)*o2,z:z+tz*Math.cos(a)*o2+nz*.15,vx:nx*r(1,lump?4:8)+r(-2,2),vy:ny*3+r(-.5,lump?2.5:6),vz:nz*r(1,lump?4:8)+r(-2,2),size:f,color:c,life:r(150,260),bounce:.24},R);
+        debris.piece(kind,{x:x+tx*Math.cos(a)*o2+nx*.15,y:y+Math.sin(a)*o2,z:z+tz*Math.cos(a)*o2+nz*.15,vx:nx*r(1,lump?4:k%3?7:14)+r(-2.5,2.5),vy:ny*3+r(-.5,lump?2.5:6),vz:nz*r(1,lump?4:k%3?7:14)+r(-2.5,2.5),size:f,color:c,life:r(150,260),bounce:.24},R);
       }
       fx.dust(x+nx*.4,y,z+nz*.4,size*1.2,material,8*q,nx,nz);
     },

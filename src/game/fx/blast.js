@@ -55,12 +55,14 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
   const lump=(kind,p)=>{for (const k in o) delete o[k];particles.lump(kind,Object.assign(o,p));};
   const puff=p=>{for (const k in o) delete o[k];particles.smoke(Object.assign(o,p));};
   const spark=p=>{for (const k in o) delete o[k];particles.fire(Object.assign(o,p));};
+  /** Is there a building between here and the sun? Smoke takes no shadow, so its dust would shine in a dark street. */
+  const shaded=(x,y,z)=>{const s=env.uSun.value;return env.uNight.value<.5 && s.y>.03 && Boolean(world.raycast?.(x,y,z,s.x,s.y,s.z,90,{posts:false,ground:false}));};
   /** kind, surface, matter: what was hit. n: the way its face looks. v: how a car that blows up was going. */
   function at(x,y,z,s,{kind='ground',surface,matter=null,nx=0,ny=1,nz=0,vx=0,vz=0}={}) {
     const ground=world.groundAt(x,z,y+2),gy=ground?ground.y:y-s,high=y-gy,low=high<s,d=far(x,y,z),fuel=kind==='fuel',wall=!fuel && Math.abs(ny)<.6;
     const m=matterOf({kind,surface:surface ?? ground?.surface ?? 'road',matter},snow()),wet=m.piece===null,floor=matterOf({surface:ground?.surface ?? 'road'},snow());
     // Fewer and larger far off, and while much else is in the air.
-    const q=clamp(1.25-d/260,.4,1)*clamp(1.5-particles.load*1.1,.45,1),wide=1+(1-q)*.35,foot=low || wall?gy:-1e6,cx=x+nx*s*.05,cy=y+ny*s*.05,cz=z+nz*s*.05;
+    const q=clamp(1.25-d/260,.4,1)*clamp(1.5-particles.load*1.1,.45,1),wide=1+(1-q)*.35,shade=shaded(x+nx*.5,Math.max(y,gy)+1.2,z+nz*.5)?.6:1,foot=low || wall?gy:-1e6,cx=x+nx*s*.05,cy=y+ny*s*.05,cz=z+nz*s*.05;
     const blow=.16+R()*.1,cool=fuel?r(.42,.6):r(.2,.3)*(s/5)**.4;
 
     // One or two frames that no film can hold: torn, not round.
@@ -93,7 +95,7 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
       const n=8,go=s*l.k*(fuel?.7:1.45)*m.throwing*(wall?.72:1),drag=r(3.4,4.6),b=r(.75,1.2),thin=r(.7,1.25);
       for (let k=0;k<n;k++) {
         const u=(k+r(.3,1))/n,w=go*u*drag,fat=(1.25-.85*u)*thin*wide;
-        lump(DIRT,{x:cx+l.x*.1*s*u,y:cy+l.y*.1*s*u,z:cz+l.z*.1*s*u,vx:l.x*w+r(-.05,.05)*w,vy:l.y*w,vz:l.z*w+r(-.05,.05)*w,size:s*.07*fat,sizeEnd:s*r(.26,.42)*fat,stretch:.07,wide:1.25+.9*u,r:m.jet[0]*b,g:m.jet[1]*b,b:m.jet[2]*b,r2:m.dust[0]*.8,g2:m.dust[1]*.8,b2:m.dust[2]*.8,
+        lump(DIRT,{x:cx+l.x*.1*s*u,y:cy+l.y*.1*s*u,z:cz+l.z*.1*s*u,vx:l.x*w+r(-.05,.05)*w,vy:l.y*w,vz:l.z*w+r(-.05,.05)*w,size:s*.07*fat,sizeEnd:s*r(.26,.42)*fat,stretch:.07,wide:1.25+.9*u,r:m.jet[0]*b,g:m.jet[1]*b,b:m.jet[2]*b,r2:m.dust[0]*.8*shade,g2:m.dust[1]*.8*shade,b2:m.dust[2]*.8*shade,
           alpha:.98-.6*u*u,life:(r(1.6,3)-1.5*u)*(wet?.8:1),drag,lift:-r(4,7)-7*u,fadeIn:.006,ease:4,spin:r(-.4,.4),foot,wind:.12,weak:k%2>0});
       }
       if (k0(l) && d<130) lump(SPRAY,{x:cx,y:cy,z:cz,vx:l.x*go*2,vy:l.y*go*2+1,vz:l.z*go*2,size:s*.14,sizeEnd:s*r(.8,1.3),r:m.jet[0]*.7,g:m.jet[1]*.7,b:m.jet[2]*.7,alpha:1,life:r(1.1,1.9),drag:.8,lift:-9.8,fadeIn:.01,ease:1.6,foot,rot:r(0,6.3),weak:true});
@@ -101,7 +103,7 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
 
     // The body of dust: swells out of the middle, stands, leans with the wind and thins out.
     if (!fuel || low) for (let k=0,n=Math.round((fuel?4:wall?16:17)*q);k<n;k++) {
-      const l=spikes[k%spikes.length],a=R()*6.283,skirt=!wall && k%3===0,e=s*(skirt?r(.5,1.15):r(.12,.75)),b=r(.72,1.08),big=r(.45,1.25),dx=skirt?Math.cos(a):l.x*.8+Math.cos(a)*.35,dz=skirt?Math.sin(a):l.z*.8+Math.sin(a)*.35,dy=skirt?r(.02,.12):wall?l.y*.5+r(-.4,.25):l.y*r(.5,1.1);
+      const l=spikes[k%spikes.length],a=R()*6.283,skirt=!wall && k%3===0,e=s*(skirt?r(.5,1.15):r(.12,.75)),b=r(.72,1.08)*shade,big=r(.45,1.25),dx=skirt?Math.cos(a):l.x*.8+Math.cos(a)*.35,dz=skirt?Math.sin(a):l.z*.8+Math.sin(a)*.35,dy=skirt?r(.02,.12):wall?l.y*.5+r(-.4,.25):l.y*r(.5,1.1);
       lump(DIRT,{x:cx+nx*s*.1,y:Math.max(gy+.2,cy+(wall?r(-.12,.12)*s:0)),z:cz+nz*s*.1,vx:dx*e*3,vy:dy*e*3,vz:dz*e*3,size:s*r(.08,.16),sizeEnd:s*(skirt?.62:.85)*big*wide,
         r:m.jet[0]*.35+m.dust[0]*b*.42,g:m.jet[1]*.35+m.dust[1]*b*.42,b:m.jet[2]*.35+m.dust[2]*b*.42,r2:m.dust[0]*b,g2:m.dust[1]*b,b2:m.dust[2]*b,alpha:wet?.4:r(.6,.95),life:r(7,17)*(wet?.35:1),delay:r(0,.09),drag:3,lift:wall?-r(.1,1.1):skirt?-.3:r(-.5,.35),fadeIn:.012,ease:7,spin:r(-.16,.16),wind:.14,sway:.2,foot,wide:skirt?r(1.2,1.9):r(.8,1.25),rot:skirt?r(-.15,.15):undefined,weak:k>5});
     }
@@ -109,7 +111,7 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
     if (low && !wet) {
       // The ground jumps: dust leaves the road wherever the blow passes, in no pattern, nearest first.
       for (let k=0,n=Math.round((fuel?14:24)*q);k<n;k++) {
-        const a=R()*6.283,e=Math.sqrt(R())*s*2.5,px=x+Math.cos(a)*e,pz=z+Math.sin(a)*e,g=world.groundAt(px,pz,gy+1.5),b=r(.85,1.1);
+        const a=R()*6.283,e=Math.sqrt(R())*s*2.5,px=x+Math.cos(a)*e,pz=z+Math.sin(a)*e,g=world.groundAt(px,pz,gy+1.5),b=r(.85,1.1)*shade;
         if (!g || g.surface==='water' || Math.abs(g.y-gy)>2.5) continue;
         const c=matterOf({surface:g.surface},snow()).dust,out=Math.max(0,1-e/(s*2.6));
         lump(DIRT,{x:px,y:g.y+.12,z:pz,vx:Math.cos(a)*r(.2,1)*s*1.3*out,vy:r(.25,1.1)+out*r(0,2.2),vz:Math.sin(a)*r(.2,1)*s*1.3*out,size:r(.3,.7),sizeEnd:r(1.3,2.9)*(1+out*.5)*wide,r:c[0]*b,g:c[1]*b,b:c[2]*b,alpha:(r(.13,.3)+.2*out)*(1-.5*env.uNight.value),life:r(2.6,7.5),delay:e/340+r(0,.05),drag:2.6,lift:-.12,fadeIn:.05,ease:4,wide:r(1.5,2.6),rot:r(-.12,.12),spin:0,wind:.2,foot:g.y,weak:k>8});
