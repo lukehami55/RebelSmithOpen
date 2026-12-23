@@ -8,6 +8,7 @@ import {toGeo,withinLower48} from '../data/geography.js';
 import * as THREE from 'three';
 import {createAssets} from './assets.js';
 import {createRecovery} from './core/recovery.js';
+import {roadFrom,dryFrom} from './core/road.js';
 import {createInput,controls,kidsControls,suppressCombat} from './input.js';
 import {createEffects} from './fx/effects.js';
 import {createBeams} from './fx/beams.js';
@@ -185,6 +186,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
 
   // --- tiles arriving --------------------------------------------------------------
   const rescue=(x,z)=>{const n=traffic.index.nearest(x,z,60,l=>!l.isLink);return n?{x:n.x,z:n.z,yaw:Math.atan2(n.dx,n.dz)}:null;};
+  const roadAbout=(x,z)=>roadFrom(traffic.index,x,z,{water:(px,pz)=>world.waterAt(px,pz)});
   const offTile=world.onTile?.((kind,tile)=>{
     people.clearPaths();hud?.invalidateMap(kind,tile);
     if (kind!=='add' || !spawned) return;
@@ -311,9 +313,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (next==='drive' && person==='foot') {
       if (mode==='walk' && found && !found.moving) return board(found);
       if (!boats.active && garage.recall().wrecked) return behindFade(()=>{ // a fresh car on the nearest road
-        const h=garage.hero,w=walker.state,n=rescue(w.x,w.z);
+        const h=garage.hero,w=walker.state,n=roadAbout(w.x,w.z) ?? dryAt.at;
         garage.use(h);h.repair();
-        h.place(n?.x ?? w.x+3,n?.z ?? w.z,n?.yaw ?? 0);
+        h.place(n?.x ?? w.x+3,n?.z ?? w.z,n?.yaw ?? 0,n?n.y+.5:undefined);
         enterMode('drive',{instant:true});rig.snap();
       });
     }
@@ -325,6 +327,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   function board(target) {
     if (zombies) return false;
     if (transit.busy) return false;
+    // Nobody wades to the door of a drowned car: both are taken out.
+    if (target.vehicle?.drowned) return towed(target.vehicle,()=>{garage.use(target.vehicle);enterMode('drive',{instant:true});});
     if (target.boat) {
       const boat=boats.board(target.boat);
       if (!boat) {hud?.note('That boat cannot be taken');return false;}
@@ -364,7 +368,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     // Never run a pending local move in the new coordinate frame.
     busy=null;fade.style.opacity='0';
     if (combat.targeting) combat.cancel();
-    recovery.reset();tried.t=-9;
+    recovery.reset();tried.t=-9;dryAt.at=null;
     const evacuation=match?prepared:null;
     if (match) prepared=null;
     endZombies();
@@ -428,10 +432,32 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     const s=v.state,again=time-tried.t<6 && Math.hypot(s.x-tried.x,s.z-tried.z)<3;
     tried.t=time;tried.x=s.x;tried.z=s.z;
     if (!again || v.boat) return false;
-    const n=rescue(s.x,s.z);
+    const n=roadAbout(s.x,s.z);
     if (!n) return false;
     tried.t=-9;
-    return behindFade(()=>{v.place(n.x,n.z,n.yaw);if (v.hero && !v.wrecked) v.repair();rig.snap();});
+    return behindFade(()=>{v.place(n.x,n.z,n.yaw,n.y+.5);if (v.hero && !v.wrecked) v.repair();rig.snap();},Math.hypot(n.x-s.x,n.z-s.z)>45?{x:n.x,z:n.z}:null);
+  }
+  /** A drowned car is towed out: to the nearest road however far, else to where it last stood dry, else to any dry ground. */
+  const dryAt={at:null,t:0};
+  function towed(v,aboard=null) {
+    const s=v.state,n=roadAbout(s.x,s.z) ?? dryAt.at ?? dryFrom(world,s.x,s.z);
+    if (!n) {hud?.note('No dry ground is near');return false;}
+    return behindFade(()=>{
+      aboard?.();
+      v.dry();
+      if (v.hero && !v.wrecked) v.repair();
+      v.place(n.x,n.z,n.yaw,n.y+.5);
+      tried.t=-9;
+      if (mode==='drive') rig.setMode('drive',{yaw:n.yaw,time:.01});
+      setFocus();rig.snap();
+      hud?.note('Back on dry land');
+    },Math.hypot(n.x-s.x,n.z-s.z)>45?{x:n.x,z:n.z}:null);
+  }
+  function rememberDry(dt) {
+    if ((dryAt.t-=dt)>0) return;
+    dryAt.t=1;
+    const v=ride(),s=v.state;
+    if (mode==='drive' && !v.boat && !v.wrecked && s.grounded>3 && s.upY>.9 && !world.waterAt(s.x,s.z)) dryAt.at={x:s.x,y:s.y-v.spec.cg,z:s.z,yaw:v.heading()};
   }
   // --- frame ------------------------------------------------------------------
   function handle(i,dt) {
@@ -463,7 +489,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (i.attack) {if (v.hero && !v.wrecked) {destruct.warm();combat.fireRocket(v);} else hud?.note('Only your own car carries the launcher');}
       if (i.lights) v.toggleLights?.();
       recovery.update(v,dt);
-      if (i.right && !busy) {
+      rememberDry(dt);
+      if (i.right && !busy && v.drowned) towed(v);
+      else if (i.right && !busy) {
         const reason=recovery.request(v);
         if (reason) hud?.note(reason);
         else {
@@ -601,8 +629,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     waterFx?.update(dt,camera);
     underwater.update(dt);
     beneath.update(dt,underwater.on);
-    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
+    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.vehicle?.drowned?'Take the car back to the road':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
     if (driving && !boats.active && garage.active.fire.lit>.25 && !garage.active.wrecked) prompt='{enter}Fire, get out';
+    else if (driving && !boats.active && garage.active.drowned && !garage.active.wrecked && !busy) prompt='{right}Back to the road';
     // The first swim says how to dive; under water, how to come up.
     const sw=mode==='walk' && walker.state.swimming?walker.state.swim:null;
     if (sw) swum+=dt;
