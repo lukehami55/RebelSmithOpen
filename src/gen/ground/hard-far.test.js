@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {farHard} from './hard-far.js';
+import {farHard,finishOf} from './hard-far.js';
 import {metres} from './pixels.js';
 
 // A grey yard 120 m by 100 m beside a hall and a street, in green country, well inside a distant patch.
@@ -30,4 +30,20 @@ test('distant paving stands where the yard is, and nowhere else',()=>{
   }
   assert.ok(inside>.8*120*100,`${inside} m² of the yard`);
   assert.ok(all-inside<.1*120*100,`${all-inside} m² beyond it`);
+});
+
+test('a distant yard has one finish, whatever glares or stands on it',()=>{
+  // Two yards of asphalt, the first with a white truck and a pale edge in the picture.
+  const cols=40,rows=20,size=cols*rows,kept=new Uint8Array(size),makes=[0,1,2,3].map(()=>new Float32Array(size)),light=new Float32Array(size);
+  for (let j=2;j<18;j++) for (let i=2;i<38;i++) {
+    if (i>=18 && i<22) continue;
+    const o=j*cols+i,pale=i<18 && (i<4 || i>8 && i<11 && j>8 && j<11);
+    kept[o]=1;makes[pale?1:0][o]=.8;light[o]=pale?.2:i<18?.08:.12;
+  }
+  const finish=finishOf(kept,makes,{cols,rows,at:i=>[light[i],light[i],light[i]]});
+  const left=new Set(),right=new Set();
+  for (let j=1;j<19;j++) {for (let i=1;i<=18;i++) left.add(finish(i,j)[0].toFixed(3));for (let i=21;i<39;i++) right.add(finish(i,j)[0].toFixed(3));}
+  assert.deepEqual([...left],['0.080']);
+  assert.deepEqual([...right],['0.120']);
+  assert.equal(finish(cols+6,5),null,'away from any yard');
 });
