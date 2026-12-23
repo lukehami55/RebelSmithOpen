@@ -265,11 +265,11 @@ test('one contact atlas puts shade under each axle and clears the footprint edge
 
 test('freight finishes vary within the same instance list and service paint survives transfer',()=>{
   const f=createFleet(new THREE.Scene()),paint=[.55,.55,.55];
-  const queue=Array.from({length:40},()=>f.add({type:'trailer',paint:SPECS.trailer.fixedPaint,route:'motorway'}));
+  const queue=Array.from({length:40},()=>f.add({type:'trailer',paint:SPECS.trailer.fixedPaint}));
   assert.equal(new Set(queue.map(c=>c.paint.join())).size,7);
   assert.ok(queue.every((c,i)=>!i || c.paint!==queue[i-1].paint));
-  assert.equal(fleetPaint('sedan',paint,'motorway',.01),paint);
-  assert.notEqual(fleetPaint('sedan',paint,'secondary',.01),paint);
+  assert.equal(fleetPaint('sedan',paint,0,.01),paint);
+  assert.notEqual(fleetPaint('sedan',paint,.05,.01),paint);
   const parked=f.add({type:'van',paint,x:0,z:0,fixed:true});
   parked.parked=true;
   const taken=f.take(parked);

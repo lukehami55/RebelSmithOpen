@@ -165,7 +165,7 @@ export function createPlayerCar(scene,assets) {
     if (counts.every(Boolean)) lenses[kind]=pair.map((v,i)=>v.divideScalar(counts[i]));
   }
   const highStop={value:0};
-  const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0};
+  const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,hands=true,glass=null;
   function showCabin() {
@@ -234,7 +234,7 @@ export function createPlayerCar(scene,assets) {
         if (/^Rim2/i.test(n)) {out.color.setHex(0xb7bec4);out.roughness=.23;out.metalness=.9;}
         if (/^Tire/i.test(n)) tyres.push(out);
         if (/^Brakelight/i.test(n)) {
-          out.color.setHex(0xb20711);out.roughness=.15;
+          out.color.setHex(0x5c060b);out.roughness=.15;
           out.emissive=new THREE.Color(1,.008,.006);out.emissiveIntensity=0;out.emissiveMap=null;lamps.brake.push(out);
         }
         if (/^Headlight/i.test(n)) {
@@ -390,7 +390,7 @@ export function createPlayerCar(scene,assets) {
     setHands(v) {hands=v;showCabin();},
     hideStandIn() {},
     /** Copy the physics pose. ground: {y,nx,ny,nz} under the car. */
-    update(car,dt,{lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
+    update(car,dt,{occupied=false,lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
       const s=car.state;
       if (inside) display?.read(s);
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
@@ -416,8 +416,10 @@ export function createPlayerCar(scene,assets) {
       levels.head=damp(levels.head,lights?1:0,5,dt);
       levels.reverse=damp(levels.reverse,reversing?1:0,12,dt);
       highStop.value=levels.brake;
-      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*.89+levels.head*.19+.035)*(1-.28*night)*intact;
-      for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+.13)*(1+night)*intact;
+      // By day the brake lamps have the sun to beat, and the lamps ahead burn low whenever someone drives.
+      levels.day=damp(levels.day,occupied?1:0,5,dt);
+      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*(.89+2.5*(1-night))+levels.head*(.19+.3*(1-night))+.02)*(1-.28*night)*intact;
+      for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+1.5*levels.day*(1-levels.head)+.05)*(1+night)*intact;
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {
         const lift=Math.max(0,s.y-CAR.cg-ground.y);

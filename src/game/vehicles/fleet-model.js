@@ -39,7 +39,7 @@ export function createFleetModel(scene,entry,spec) {
       if (wear) entry.wear.set(wear);
       levels.brake=damp(levels.brake,s.brake>.08 || s.handbrake?1:0,20,dt);
       const l=entry.lights;
-      l.head=lights?1:0;l.brake=levels.brake;l.reverse=s.gear===-1 && s.throttle>.05?1:0;l.turn=0;
+      l.head=lights?1:occupied && entry.finish<96?.35:0;l.brake=levels.brake;l.reverse=s.gear===-1 && s.throttle>.05?1:0;l.turn=0;
       entry.airborne=!ground || s.airTime>.06;
       group.position.set(s.x,s.y,s.z);group.quaternion.copy(q);
       if (dash.group.visible) {dash.wheel.rotation.z=handTurn(steer);dash.read(s.speed,s.rpm);}

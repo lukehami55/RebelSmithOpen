@@ -91,6 +91,11 @@ export function fittings(S,spec,form,detail) {
     plate(S,clear+.24,front+.004,1,near);
     if (!spec.cargo) plate(S,spec.bed?spec.tail[0]-.24:spec.panel?clear+.51:Math.max(clear+.32,spec.tail[0]-.15)+.06,rear-.006,-1,near);
   }
+  // The high lamp over the rear glass: lit by the brake alone.
+  if (spec.back && !low) {
+    const z=spec.back[0]-(spec.bed?.0:.05),y=spec.bed?spec.height-.095:top(z)-.012;
+    S.box(-.15,y-.014,z-.045,.15,y+.013,z+.05,[.1,.004,.005,0,.2,.05],LIGHT.stop);
+  } else if (spec.panel && !low) S.box(-.16,spec.height-.1,spec.rear-.018,.16,spec.height-.066,spec.rear+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
   if (!near) return;
   // Wipers: an arm from the cowl and a blade lying on the glass.
   const steep=(top(sf-.3)-top(sf))/.3,reach=Math.min(.16,.4/(1+steep*steep));

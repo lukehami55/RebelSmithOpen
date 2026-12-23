@@ -16,6 +16,32 @@ float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
   n=step(vec3(n0),t0)*-sign(i);
   return n0;
 }
+// How much light a pane lets by: clear at the front seats, privacy glass behind them on tall bodies, film on some others.
+float paneOf(float z,float who) {
+  float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
+  if (uCabinB.w<.5) return .5;
+  float front=film<.14?.24:.6,rear=uCabinB.w>1.5?.09:film<.42?.17:.42;
+  return mix(front,rear,behind);
+}
+float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
+  vec3 o=(p-at)*s,e=d*s;float A=dot(e,e),B=dot(o,e),D=B*B-A*(dot(o,o)-1.);
+  if (D<0.) return 1e3;
+  float g=(-B-sqrt(D))/A;
+  m=normalize((o+e*g)*s);
+  return g>0.?g:1e3;
+}
+float limb(vec3 p,vec3 d,vec3 a,vec3 b,float r,out vec3 m) {
+  vec3 ba=b-a,oa=p-a;float bb=dot(ba,ba),bd=dot(ba,d),bo=dot(ba,oa),A=bb-bd*bd,B=bb*dot(d,oa)-bo*bd,C=bb*dot(oa,oa)-bo*bo-r*r*bb,h=B*B-A*C;
+  if (h<0.) return 1e3;
+  float t=(-B-sqrt(h))/A,y=bo+t*bd;
+  if (y<0. || y>bb) { // the round ends
+    vec3 c=y<0.?oa:p-b;B=dot(d,c);h=B*B-dot(c,c)+r*r;
+    if (h<0.) return 1e3;
+    t=-B-sqrt(h);y=y<0.?0.:bb;
+  }
+  m=(oa+t*d-ba*y/bb)/r;
+  return t>0.?t:1e3;
+}
 // What lies behind a pane: position and direction in the vehicle's frame, a seed, and the light there is.
 vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   vec3 i=1./(d+vec3(1e-5)),lo=vec3(-uCabinA.x,uCabinA.y,uCabinB.x),hi=vec3(uCabinA.x,uCabinA.z,uCabinA.w),n=vec3(0.),q;
@@ -32,9 +58,10 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   else if (top) c=vec3(.016);
   else if (at.y>belt+.03 && at.y<uCabinA.z-.06) {
     float post=side?smoothstep(.03,.05,abs(fract((at.z-uCabinB.x)/1.05)-.5)*1.05):1.;
-    vec3 out_=mix(ground,sky,smoothstep(-.04,.1,d.y));
-    c=mix(vec3(.02),out_*(uCabinB.w>.5?.32:.4),post);
-    e=vec3(1.);
+    // Level with the eye stand walls, trees and other cars; the open sky is only above them.
+    vec3 out_=mix(ground*.7,mix(sky*.3,sky,smoothstep(.1,.42,d.y)),smoothstep(-.12,.0,d.y));
+    c=out_*post*paneOf(at.z,who);
+    e=vec3(post);
   }
   // Dash, seats, wheel, whoever drives.
   vec3 hn;float h;
@@ -65,16 +92,28 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
     for (int k=0;k<2;k++) {
       if (k==1 && fract(who*3.71)>.3) break;
       float x=k==0?x0:-x0;
-      vec3 skin=mix(vec3(.36,.19,.12),vec3(.07,.035,.022),fract(who*5.3+float(k)*.37)),shirt=.5*fract(vec3(who*11.7,who*17.3,who*23.9)+float(k)*.31)*vec3(.5,.45,.5)+.03;
-      for (int j=0;j<2;j++) {
-        vec3 o=p-(j==0?vec3(x,seat+.66,z0+.1):vec3(x,seat+.3,z0+.1)),s=j==0?vec3(9.2,7.6,8.6):vec3(4.6,3.2,7.);
-        vec3 os=o*s,ds=d*s;float A=dot(ds,ds),B=dot(os,ds),D=B*B-A*(dot(os,os)-1.);
-        if (D>0.) {float g=(-B-sqrt(D))/A;if (g>0. && g<t) {t=g;vec3 m=normalize((os+ds*g)*s);c=(j==0?(m.z<-.25 || m.y>.62?vec3(.03,.02,.015):skin):shirt)*(.5+.5*m.y+.15*abs(m.x));e=vec3(0.);}}
+      float own=fract(who*5.3+float(k)*.37),g;
+      vec3 m,skin=mix(vec3(.3,.17,.115),vec3(.06,.032,.021),own*own),cloth_=mix(vec3(.018,.02,.026),vec3(.2,.2,.21),pow(fract(who*17.3+float(k)*.31),3.));
+      cloth_*=mix(vec3(1.),vec3(1.1,.95,.85)*vec3(fract(who*11.7)<.5?1.:.8),.5);
+      #define PART(G,C) g=G;if (g<t) {t=g;c=(C)*(.3+.34*m.y+.3*abs(m.x)+.24*max(0.,m.z));e=vec3(0.);}
+      float lean=(fract(who*41.3+float(k)*.7)-.5)*.06;
+      vec3 head=vec3(x+lean,seat+.665,z0+.13);
+      PART(egg(p,d,head,vec3(13.2,8.9,10.6),m),m.y>.5 || m.z<-.05 && m.y>-.45?vec3(.022,.016,.012):skin)
+      PART(limb(p,d,vec3(x+lean*.7,seat+.44,z0+.06),head-vec3(0.,.05,.02),.056,m),skin*.7)
+      PART(egg(p,d,vec3(x,seat+.4,z0+.08),vec3(4.7,8.2,8.6),m),cloth_)
+      PART(egg(p,d,vec3(x,seat+.2,z0+.09),vec3(5.7,3.7,7.4),m),cloth_)
+      if (k==0 && vDist<22.) for (int a=-1;a<2;a+=2) { // arms to the wheel
+        float s=float(a);vec3 elbow=vec3(x+s*.25,seat+.16,z0+.27),hand=uSeat+vec3(s*.15,-.24+.05*s,.4);
+        PART(limb(p,d,vec3(x+s*.185,seat+.4,z0+.08),elbow,.05,m),cloth_)
+        PART(limb(p,d,elbow,hand,.036,m),fract(who*29.)<.5?skin:cloth_)
       }
     }
   }
-  vec3 light=sky*.78+ground*.35;
-  return mix(c*light,c,e);
+  // A cabin is a cave with holes: by the windscreen some of the day, behind the front seats little of it.
+  vec3 hitAt=p+d*t;
+  float day=mix(uCabinB.w>1.5?.035:.09,.2,smoothstep(uSeat.z-.55,uSeat.z+.1,hitAt.z))+.3*smoothstep(uSeat.z+.5,uSeat.z+.8,hitAt.z);
+  vec3 light=(sky*.78+ground*.35)*day;
+  return mix(c*light,c,e)*paneOf(p.z,who);
 }
 `;
 /** Goes after the body's own colour: diffuse, bodyRough and bodyMetal stand. Needs vBody.a (paint mask), vAt, vLights. */
@@ -142,7 +181,7 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.62,.64),chrome);bodyRough=mix(bodyRough,.2,chrome);bodyMetal=mix(bodyMetal,.92,chrome);
   // Lamps.
   float bulb=bright*lamp,ring=smoothstep(.0,.022,s1.b),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
-  vec3 lens=ahead?mix(vec3(.028,.029,.032),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.24,.006,.008);
+  vec3 lens=ahead?mix(vec3(.028,.029,.032),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
   float rearLight=1.;
   if (!ahead && lamp>0.) {
     // The existing signed distance follows both the back and wraparound
@@ -166,20 +205,15 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb=mix(diffuseColor.rgb,lens,lamp);
   bodyRough=mix(bodyRough,.1,lamp);bodyMetal=mix(bodyMetal,ahead?.25*bulb:.04,lamp);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.17,.02),amber*lamp);
-  skinGlow+=ahead?vec3(1.,.93,.82)*5.*vLamp.x*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*vLamp.x*lamp:vec3(1.,.008,.006)*(.3*vLamp.x+1.15*vLamp.y)*lamp*(1.-bulb)*(1.-amber)*rearLight;
+  skinGlow+=ahead?vec3(1.,.93,.82)*5.*vLamp.x*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*vLamp.x*lamp:vec3(1.,.008,.006)*(vTail.x+vTail.y)*lamp*(1.-bulb)*(1.-amber)*rearLight;
   skinGlow+=ahead?vec3(0.):vec3(1.,.97,.92)*2.2*vReverse*bulb;
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*1.7*turnOn,amber*lamp);
   skinGlass=glass;skinLamp=lamp;
   if (glass>.001) {
-    // A gentle sky tint builds towards the roof line. It is still shaded
-    // by the normal environment and follows the same skin into the far LOD.
-    float upper=clamp((vAt.y-uCabinB.z)*2.,0.,1.);
-    vec3 pane=mix(vec3(.014,.024,.036),vec3(.036,.052,.054),age)+vec3(.015,.023,.031)*upper;
-    // The grazing reflection survives the cabin fade. Keep it in diffuse
-    // light, so side panes in shadows and at night still follow the scene.
-    float grazing=1.-abs(dot(normalize(vNormal),normalize(vViewPosition)));
-    pane+=vec3(.042,.061,.077)*grazing*grazing*(.4+.6*upper);
-    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.085+age*.09,glass);bodyMetal*=1.-glass;
+    // Two faces of glass throw back a tenth of what stands before them and a dark cabin gives nothing: a mirror
+    // colour with the metal share does that, by day, under trees and at night, the same in every tier.
+    vec3 pane=mix(vec3(.098,.104,.108),vec3(.094,.1,.098),age);
+    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.055+age*age*.11,glass);bodyMetal=mix(bodyMetal,.86-.1*age,glass);
   }
 }
 `;
@@ -195,7 +229,7 @@ if (skinGlass>.001 && vDist<40.) {
   #endif
   vec3 room=cabinOf(vAt+d*.01,d,vWho,sky,low);
   float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,vWear.w));
-  totalEmissiveRadiance+=min(room,vec3(.38))*skinGlass*k;
+  totalEmissiveRadiance+=min(room,vec3(.3))*skinGlass*k;
 }
 #endif
 `;

@@ -49,10 +49,9 @@ export function randomType(random) {
 // Service blue and cab yellow carry the matching marks in the shared skin.
 const freight=[[.65,.68,.7],[.085,.19,.29],[.47,.5,.51],[.34,.044,.028],[.77,.75,.68],[.055,.18,.16],[.23,.27,.31]];
 const service=[[.57,.68,.75],[.32,.57,.66],[.66,.69,.71]],taxi=[.92,.46,.014];
-export function fleetPaint(type,paint,route,seed) {
+export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (traffic.js cabsOf)
   if (type==='trailer') return freight[Math.floor(seed*freight.length)];
-  const urban=/^(primary|secondary|tertiary|residential|living_street)$/.test(route);
-  if ((type==='sedan' || type==='minivan') && urban && seed<.055) return taxi;
+  if ((type==='sedan' || type==='minivan') && seed<cabs) return taxi;
   if (type==='van' || type==='pickup' || type==='truck') {
     const share=type==='pickup'?.16:type==='van'?.52:.62;
     if (seed<share) return service[Math.floor(seed/share*service.length)];
@@ -634,13 +633,13 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
   }
   const serial={};
-  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,route=null,basePaint=null,finish=0}) {
+  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,cabs=0,basePaint=null,finish=0}) {
     if (!SPECS[type]) type='sedan';
     // Packet order can change with tile loads. Keep parked finishes tied to
     // their spot and preserve them when take() promotes one to a live car.
     if (!basePaint) {
       const seed=fixed?Math.abs(Math.sin(x*43.71+z*17.83)*8191)%1:((serial[type]=(serial[type] ?? 0)+1)*.61803398875)%1;
-      paint=fleetPaint(type,paint,route,seed);
+      paint=fleetPaint(type,paint,cabs,seed);
       finish=finishOf(type,seed);
     }
     const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};

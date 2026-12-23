@@ -28,7 +28,7 @@ export function skinUniforms(type) {
     uGrille:{value:new THREE.Vector4(l0-(deep?.16:.1),l1-.01,half,spec.bus?0:style)},
     uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
     uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},
-    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:1)},
+    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:spec.bed || spec.panel || spec.livery || spec.tall>1.6?2:1)},
     dispose() {this.uSkin0.value.dispose();this.uSkin1.value.dispose();}};
 }
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
@@ -46,8 +46,9 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       uniform vec3 uViewer;uniform float uTime;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;
       #ifdef SKIN
-      attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;
+      attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
       #endif
+      uniform float uNight;
       ${WEAR_VERTEX}`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
       vBody=aColor;vPaint=aPaint.rgb;vSurf=aSurf.xy/255.;vWear=aWear;vAt=position;vEdge=aEdge;
@@ -58,17 +59,19 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       vStand=aPaint.w<0.?aPaint.w:floor(aPaint.w)/256.;
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
       // Optional work fittings share the lamp tag channel and body draw.
-      if (kind>8.5) {
+      if (kind>8.5 && kind<9.5) {
         if (fract(abs(vStand))<.55) transformed=vec3(0.);
         kind=0.;
       }
       float left=step(aLights.z,-.5)*step(-2.5,aLights.z)+step(1.5,aLights.z)*step(aLights.z,2.5),right=step(.5,aLights.z)*step(aLights.z,2.5);
       float flash=step(2.5,aLights.z),beat=step(.0,sin(uTime*11.)*sin(uTime*37.));
-      vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(.3*aLights.x+1.15*aLights.y):
+      // Tail lamps burn with the low beams, not with day lamps. By day a brake lamp has the sun to beat.
+      vec2 rear=vec2(smoothstep(.45,.9,aLights.x)*(.3+.35*(1.-uNight)),aLights.y*(1.15+2.6*(1.-uNight)));
+      vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(rear.x+rear.y):
         kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:kind<5.5?vec3(1.,.97,.92)*2.2*aLights.w:
-        kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:vec3(1.,.01,.02)*5.*flash*(1.-beat);
+        kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:kind<8.5?vec3(1.,.01,.02)*5.*flash*(1.-beat):vec3(1.,.008,.006)*1.25*rear.y;
       #ifdef SKIN
-      vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;
+      vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;vTail=rear;
       #ifdef INTERIOR
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
       #endif
@@ -81,7 +84,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       uniform vec4 uBand;uniform float uNight,uFilm,uShower,uSalt;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;float seasonCar=0.;
       #ifdef SKIN
-      varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;
+      varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
       ${SKIN_PARS}
       #endif
       ${WEAR_FRAGMENT}`)
@@ -139,6 +142,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-5'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-6'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
