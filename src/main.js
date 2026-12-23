@@ -90,6 +90,7 @@ const shell=createShell({
     }
     if (key==='hands' && game) game.showHands(value!=='off');
     if (key==='fov' && game) game.rig.fov=value;
+    game?.prefer(settings);
     if (key==='sound' && game) {if (game.audio.muted!==(value==='off')) game.audio.toggleMute();}
     if (key==='compass' && game) game.hud.northUp=value==='north';
     if (key==='units' && game) game.hud.units=value;
@@ -242,6 +243,7 @@ game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:setting
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.setKidsMode(settings.kidsMode==='on');
 game.showHands(settings.hands!=='off');
+game.prefer(settings);
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
 const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;

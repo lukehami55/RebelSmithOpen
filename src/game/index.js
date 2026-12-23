@@ -426,6 +426,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
 
   const recovery=createRecovery();
+  let lookRate=1,lookSign=1;
   const tried={t:-9,x:0,z:0};
   /** Righted twice in one place: it is stuck there, and goes back to the road. */
   function wedged(v) {
@@ -482,8 +483,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     }
     if (i.wheel) rig.zoomBy(Math.exp(i.wheel*.001));
     const locked=input.locked,aimSlow=mode==='walk' && combat.carbine.state.aiming?.55:1,k=mode==='drive'?.005:locked?.0021*aimSlow:.004;
-    lookX=i.lookX*k+i.stickX*2.7*dt*aimSlow;lookY=i.lookY*k*.9+i.stickY*2.0*dt*aimSlow;
-    if (!(combat.targeting && i.gamepad)) rig.turn(lookX,lookY); else rig.turn(i.stickX*2.7*dt,i.stickY*2*dt);
+    lookX=(i.lookX*k+i.stickX*2.7*dt*aimSlow)*lookRate;lookY=(i.lookY*k*.9+i.stickY*2.0*dt*aimSlow)*lookRate*lookSign;
+    if (!(combat.targeting && i.gamepad)) rig.turn(lookX,lookY); else rig.turn(i.stickX*2.7*dt*lookRate,i.stickY*2*dt*lookRate*lookSign);
     if (mode==='drive') {
       const v=ride();
       if (i.attack) {if (v.hero && !v.wrecked) {destruct.warm();combat.fireRocket(v);} else hud?.note('Only your own car carries the launcher');}
@@ -708,6 +709,11 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   return {
     update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,trains,traffic,people,audio,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
     get controls() {return world.kidsMode?kidsControls:controls;},
+    /** The player's own settings (settings.js), as percentages. */
+    prefer({volume=80,engine=100,around=100,look=100,invert='off',shake=100}) {
+      audio.setLevel(volume/100);audio.setShares({engine:engine/100,around:around/100});
+      lookRate=look/100;lookSign=invert==='on'?-1:1;rig.shaking=shake/100;
+    },
     setKidsMode(enabled) {
       world.kidsMode=enabled;
       if (!enabled) return;
