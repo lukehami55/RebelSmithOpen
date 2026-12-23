@@ -73,7 +73,7 @@ function levelOf(tile) {
   let cold=null;
   if (tones.length>=24) {
     const [r,g,b]=[0,1,2].map(k=>kth(tones.map(t=>t[k]),tones.length>>1));
-    if (r-b<.03) cold=[1.015/r,1/g,.985/b].map(v=>Math.max(.8,Math.min(1.25,v))**2.2);
+    if (r-b<.03) cold=[1/r,1/g,1/b].map(v=>Math.max(.8,Math.min(1.25,v))**2.2);
   }
   const out={cold,roofs:lights.length>=24?Math.max(.03,kth(lights,lights.length>>1)):null,paved:known.length?known.reduce((a,f)=>a+linear(f.light/255),0)/known.length:null};
   levels.set(tile,out);
@@ -88,15 +88,26 @@ function levelOf(tile) {
 export function homeTone(tile,box,seen,lat=40) {
   const evidence=tile.imagery.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2);
   const gain=roofGain(figures),level=levelOf(tile),light=.3*seen[0]+.59*seen[1]+.11*seen[2];
-  if (level.roofs===null) return {tone:seen,pale:light>.38};
+  if (level.roofs===null) return {tone:seen,pale:light>.45};
   const paved=level.paved?Math.max(.28,Math.min(.82,.158/level.paved)):.62;
-  const middle=Math.max(.2,Math.min(1.1,(.13+.08*Math.max(0,Math.min(1,(37-lat)/9)))/level.roofs)),pale=light>.38 && light/gain>level.roofs*1.7;
-  return {tone:pale?seen:seen.map((v,k)=>v*(level.cold?.[k] ?? 1)*Math.sqrt(paved*middle)/gain),pale};
+  // Where the pavement is known it says more: some neighbourhoods do have darker or lighter roofs than most.
+  const trust=level.paved?.7:.5;
+  const middle=Math.max(.2,Math.min(1.1,(.13+.08*Math.max(0,Math.min(1,(37-lat)/9)))/level.roofs)),pale=light>.45 && light/gain>level.roofs*1.7 && Math.max(...seen)<Math.min(...seen)*1.28;
+  return {tone:pale?seen:lessBlue(seen.map((v,k)=>v*(level.cold?.[k] ?? 1)*paved**trust*middle**(1-trust)/gain)),pale};
+}
+// Haze and the sky's own light make a plain grey shingle look blue from above, the more so the darker it is. A little blue is
+// therefore no colour at all; only what goes beyond it is kept.
+function lessBlue(tone) {
+  const [r,g,b]=tone.map(v=>Math.max(0,v)**(1/2.2)),l=(r+g+b)/3,blue=(b-r)/Math.max(.01,l);
+  if (!(blue>0)) return tone;
+  const keep=Math.max(0,blue-.16)/blue;
+  return [r,g,b].map(v=>(l+(v-l)*keep)**2.2);
 }
 
 /**
  * -> {share, colour (linear, of the strongly coloured part), clear} or null without imagery.
- * clear: enough of the roof was seen to say that a colour is absent.
+ * clear: enough of the roof was seen to say that a colour is absent. sure: a cool colour that can only be paint. Dark slate and
+ * light grey shingles look blue in many pictures: blue paint is both strong and as bright as the pavement near by.
  */
 export function roofTint(tile,ring,box,checkRim=false) {
   const im=tile.imagery;
@@ -143,5 +154,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
     best[4]/edge>(best[3]-best[4])/(seen-edge)+.14;
   const redSkirt=checkRim && edge>=28 && seen-edge>=12 && redEdge>=10 &&
     redEdge/edge>.05 && redEdge/edge>redCore/(seen-edge)+.045;
-  return {...(redSkirt?{redSkirt:true}:{}),...(rim?{rim:true}:{}),share:best?best[3]/seen:0,hue,cool:hue>=2 && hue<=4,colour:best?best.slice(0,3).map(v=>linear(v/best[3]/255)):null,clear:seen>all*.75};
+  const own=best?best.slice(0,3).map(v=>v/best[3]):null,top=own?Math.max(...own):0,level=own && levelOf(tile);
+  const sure=Boolean(own) && hue>=2 && hue<=4 && (own[1]>=own[2]*.95 || top-Math.min(...own)>top*.37 && linear(top/255)>.72*(level.paved ?? .25) && top>(figures?.known?figures.light:140)*.85);
+  return {...(redSkirt?{redSkirt:true}:{}),...(rim?{rim:true}:{}),share:best?best[3]/seen:0,hue,cool:hue>=2 && hue<=4,sure,colour:own?own.map(v=>linear(v/255)):null,clear:seen>all*.75};
 }

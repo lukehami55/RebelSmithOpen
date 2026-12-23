@@ -81,12 +81,14 @@ test('a picture that reads everything greener still shows its roofs, and its tre
 
 test('a roof nobody saw is no rare metal roof',()=>{
   const district=districtStyle(0,0,{biome:'midwest',lat:41},'mid'),model=district.models[0];
-  let seen=0;
+  let dark=0,bright=0;
   for (let i=0;i<4000;i++) {
     assert.notEqual(houseStyle(district,model,rng(i)).roofCode,ROOF.seam);
-    if (houseStyle(district,model,rng(i),{roofSeen:[.12,.12,.12]}).roofCode===ROOF.seam) seen++;
+    if (houseStyle(district,model,rng(i),{roofSeen:[.12,.12,.12]}).roofCode===ROOF.seam) dark++;
+    if (houseStyle(district,model,rng(i),{roofSeen:[.3,.3,.3]}).roofCode===ROOF.seam) bright++;
   }
-  assert.ok(seen>10 && seen<120,String(seen));
+  // From above most metal is bright: a dark grey roof is nearly always shingle.
+  assert.ok(dark>0 && dark<20 && bright>dark*4 && bright<200,`${dark} ${bright}`);
 });
 
 test('a cold picture does not make blue roofs, and a blue roof among grey ones stays blue',()=>{
@@ -96,6 +98,23 @@ test('a cold picture does not make blue roofs, and a blue roof among grey ones s
   assert.ok(cold[2]<cold[0]*1.02,String(cold));
   assert.ok(blue[2]>blue[0]*1.5,String(blue));
   assert.ok(brown[0]>brown[2]*1.4,String(brown));
+});
+
+test('dark slate under haze is no blue paint, and its shingles are grey',()=>{
+  const box=[0,0,14,10],ring=rectPoly(box),homes=Array.from({length:12},(_,i)=>({box:[i*20,0,i*20+14,10],area:140}));
+  const tile=own=>({vectors:{nearBuildings:homes},imagery:{color:(x,z,c=[])=>{(x<14?own:[150,148,140]).forEach((v,k)=>{c[k]=v;});return c;}}});
+  const slate=tile([66,78,98]),paint=tile([90,122,190]);
+  assert.equal(roofTint(slate,ring,box).cool,true);
+  assert.equal(roofTint(slate,ring,box).sure,false);
+  assert.equal(roofTint(paint,ring,box).sure,true);
+  const grey=homeTone(tile([112,116,121]),box,roofSample(tile([112,116,121]),ring,()=>true,box)).tone;
+  assert.ok(Math.max(...grey)<Math.min(...grey)*1.02,String(grey));
+});
+
+test('a metal roof is drawn from a darker entry than a shingle one of the same look',()=>{
+  const district=districtStyle(0,0,{biome:'south',lat:33},'old'),model=district.models[0],light=c=>c[0]+c[1]+c[2];
+  const drawn=code=>{for (let i=0;;i++) {const s=houseStyle(district,model,rng(i),{roofSeen:[.13,.13,.13],country:true});if (s.roofCode===code) return light(s.roof);}};
+  assert.ok(drawn(ROOF.seam)<drawn(ROOF.shingle)*.8);
 });
 
 test('a picture that is blank white shows no roof, a white roof in a yard does',()=>{

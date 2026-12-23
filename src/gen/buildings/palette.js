@@ -35,10 +35,14 @@ export const ROOFS={
     // Steps between the commonest weathered greys and browns: whole subdivisions lie within a few shades of each other.
     '#6f675e #797269 #7c7872 #847d75 #7c7061 '+
     // Blue and green greys.
-    '#5c6369 #6a7177 #6b716d #7a8187 #7c827e #8a9299 #9ba3ab'),
+    '#5c6369 #6a7177 #6b716d #7a8187 #7c827e #8a9299 #9ba3ab '+
+    // Greys of no colour, and the browns and tans between the darkest and the palest.
+    '#4b4b4b #545352 #5c5b5a #646361 #6b6a68 #737270 #7b7a78 #838280 #8b8a87 #9b9a97 #ababa7 #5a473b #6f5a49 #7a6452 #85715e #8f7f6c'),
   tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f #c9a994 #c2a08a #d0b8a4 #b99a86 #b3a394 #5f4638 #6f5140 #cbc3b7 #dad3c8 #b0a59a #a3907c #bfae9c #84705f'),
   // Painted metal: greys first, then the reds, greens and blues that stand out from above.
   seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6 #34599c #8c3a34 #4a6f9c #2f6b4a #6d4a38 #b0a48a #c7c8c4 #d8d9d5'),
+  // Metal of homes: also charcoal, black and bronze.
+  seamHome:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6 #8c3a34 #6d4a38 #b0a48a #c7c8c4 #d8d9d5 #2f3133 #3a3937 #45403b #57493d #6b6257 #7c7a75'),
   membrane:list('#d8d6d0 #c9c7c1 #b5b2ab #a9a7a0 #94918a'),
   gravel:list('#8f8a82 #7f7d79 #6b6963 #a39a8b #56544f'),
 };

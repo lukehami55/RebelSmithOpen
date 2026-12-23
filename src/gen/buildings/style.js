@@ -133,6 +133,9 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
   return d;
 }
 
+// Smooth metal gives back the sky as well as its own colour: to look as light as `tone` it has to be darker.
+const underSky=tone=>{const l=luminance(tone),k=Math.max(.35,1.05-.06/Math.max(.02,l));return tone.map(v=>v*k);};
+
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
 export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,roofTone=null,mapped=null,painted=null,shore=false,country=false}={}) {
   const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
@@ -161,14 +164,16 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   // ones are not. A neutral grey may be anything there.
   const glow=roofSeen?luminance(roofSeen):0;
   const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
-  // A roof nobody saw is metal only where metal is common: elsewhere it would be a guess that stands out.
-  const metal=METAL_ROOF[g][(country?2:0)+Number(district.era==='old')],seam=(roofSeen || metal>.3) && (own*5.19+tint*9.43)%1<metal;
+  // A roof nobody saw is metal only where metal is common: elsewhere it would be a guess that stands out. Of those seen, most
+  // metal is bright from above (bare, galvanized or a light paint), and few of the grey and brown ones are metal.
+  const metal=METAL_ROOF[g][(country?2:0)+Number(district.era==='old')],tone=roofTone?.tone ?? roofSeen;
+  const seam=(own*5.19+tint*9.43)%1<(tone?metal*(luminance(tone)>.21?2:.2):metal>.3?metal:0);
   // No shingle is as bright as bare or white-painted metal.
   const pale=(roofTone?roofTone.pale:glow>.38) && !shown;
   // Blue and green roofs are painted metal, whatever the model says.
   const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
-  const roof=painted?painted:roofSeen?nearest(entries,roofTone?.tone ?? roofSeen):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
+  const roof=painted?painted:tone?roofCode===ROOF.seam?nearest(ROOFS.seamHome,pale?tone:underSky(tone)):nearest(entries,tone):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
   const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
   // Replacements follow the panel design and the local trim palette. Timber
