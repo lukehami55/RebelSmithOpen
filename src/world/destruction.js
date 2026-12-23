@@ -156,8 +156,7 @@ export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
         const P=keep[k],Q=keep[(k+1)%keep.length];
         for (const p of planes) {
           if (Math.abs(P[0]*p[0]+P[1]*p[1]+P[2]*p[2]-p[3])>2e-3 || Math.abs(Q[0]*p[0]+Q[1]*p[1]+Q[2]*p[2]-p[3])>2e-3) continue;
-          const x=(P[0]+Q[0])/2,y=(P[1]+Q[1])/2,z=(P[2]+Q[2])/2;
-          if (!solids.some((o,i)=>i!==s && within(o,x,y,z))) edges.push([P[0],P[1],P[2],Q[0],Q[1],Q[2],n[0],n[1],n[2],tag<0?0:P[tag]]);
+          for (const [t,u] of bare(P,Q,solids,s)) edges.push([P[0]+(Q[0]-P[0])*t,P[1]+(Q[1]-P[1])*t,P[2]+(Q[2]-P[2])*t,P[0]+(Q[0]-P[0])*u,P[1]+(Q[1]-P[1])*u,P[2]+(Q[2]-P[2])*u,n[0],n[1],n[2],tag<0?0:P[tag]]);
           break;
         }
       }
@@ -185,7 +184,22 @@ export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
   const make=r=>({...piece,data:r.list,count:r.n/S});
   return {inside:make(into),outside:make(rest),rims:edges};
 }
-const within=(planes,x,y,z)=>planes.every(p=>p[0]*x+p[1]*y+p[2]*z<p[3]-1e-3);
+/** The stretches of an edge that no other solid swallows, as shares of its length. */
+function bare(P,Q,solids,own) {
+  let list=[[0,1]];
+  for (let i=0;i<solids.length && list.length;i++) {
+    if (i===own) continue;
+    let lo=0,hi=1;
+    for (const p of solids[i]) {
+      const a=p[0]*P[0]+p[1]*P[1]+p[2]*P[2]-p[3]+1e-3,b=p[0]*Q[0]+p[1]*Q[1]+p[2]*Q[2]-p[3]+1e-3;
+      if (a>=0 && b>=0) {hi=-1;break;}
+      if (a>=0) lo=Math.max(lo,a/(a-b)); else if (b>=0) hi=Math.min(hi,a/(a-b));
+    }
+    if (hi-lo<1e-4) continue;
+    list=list.flatMap(([t,u])=>hi<=t || lo>=u?[[t,u]]:[[t,lo],[hi,u]].filter(([a,b])=>b-a>1e-3));
+  }
+  return list;
+}
 /** Cut by one convex solid: {inside, outside}. */
 export const cut=(piece,planes)=>carve(piece,[planes],{rims:false});
 
@@ -297,7 +311,8 @@ export function holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,random,matter='concrete',o
     for (let at=-ry*(.95+random()*.1);at<ry;) {
       const h=(least+random()*(most-least))*big,mid=Math.min(.985,Math.abs(at+h/2)/ry),w=rx*Math.sqrt(1-mid*mid),a=snap(pu-w*(1-rows.loose*.6+random()*rows.loose*1.3)),b=snap(pu+w*(1-rows.loose*.6+random()*rows.loose*1.3));
       if (b-a>.12) {
-        const hw=(b-a)/2,cu=(a+b)/2-pu,cv=at+h/2,P=[0,1,2].map(i=>[x,y,z][i]+u[i]*cu+v[i]*cv),q=[[...u,b],[-u[0],-u[1],-u[2],-a],[...v,pv+at+h],[-v[0],-v[1],-v[2],-pv-at],[nx,ny,nz,pn+d],[-nx,-ny,-nz,-pn+d]];
+        // A hair over the next course: where two meet there is no edge.
+        const hw=(b-a)/2,cu=(a+b)/2-pu,cv=at+h/2,P=[0,1,2].map(i=>[x,y,z][i]+u[i]*cu+v[i]*cv),q=[[...u,b],[-u[0],-u[1],-u[2],-a],[...v,pv+at+h+.004],[-v[0],-v[1],-v[2],-pv-at+.004],[nx,ny,nz,pn+d],[-nx,-ny,-nz,-pn+d]];
         q.box=boxOfSolid(P[0],P[1],P[2],Math.hypot(hw,h/2,d)+.05);
         solids.push(q);
       }

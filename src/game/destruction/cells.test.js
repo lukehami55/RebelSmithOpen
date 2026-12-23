@@ -70,6 +70,11 @@ test('a cut by many bodies loses nothing and rims run round the hole',()=>{
     assert.ok(area(r.inside)>2.5 && area(r.inside)<9,`${matter} ${area(r.inside)}`);
     const length=r.rims.reduce((s,e)=>s+Math.hypot(e[0]-e[3],e[1]-e[4],e[2]-e[5]),0);
     assert.ok(length>6,`${matter} rim ${length}`);
+    // No edge crosses the hole where two courses of a wall meet: only the outline has a rim.
+    for (const e of r.rims) for (const t of [.1,.5,.9]) {
+      const p=[0,1,2].map(i=>e[i]+(e[i+3]-e[i])*t);
+      assert.ok(!h.solids.some(s=>s.every(q=>q[0]*p[0]+q[1]*p[1]+q[2]*p[2]<q[3]-2e-3)),`${matter}: a rim inside the hole`);
+    }
   }
 });
 test('a cut follows a curved shell',()=>{
