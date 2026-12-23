@@ -8,6 +8,7 @@ import {toGeo,withinLower48} from '../data/geography.js';
 import * as THREE from 'three';
 import {createAssets} from './assets.js';
 import {createRecovery} from './core/recovery.js';
+import {roadFrom,dryFrom} from './core/road.js';
 import {createInput,controls,kidsControls,suppressCombat} from './input.js';
 import {createEffects} from './fx/effects.js';
 import {createBeams} from './fx/beams.js';
@@ -141,7 +142,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const hud=options.hud===false?null:createHud({container,camera,world,index:traffic.index,units:options.units,onMap:onMapClick});
   const waypoint=createWaypoint({onArrive:m=>hud?.note(`You have arrived: ${m.title}`),onChange(m,why) {if (why==='set') hud?.note(`Waypoint set: ${m.title}`);else if (why==='cleared') hud?.note('Waypoint cleared');events.emit('waypoint',{mark:m,why});}});
   const beacon=createBeacon(scene,world);
-  const askPause=(why='')=>{if (paused || !spawned) return;events.emit('pause',{why});options.onPause?.(why);};
+  const askPause=(why='')=>{if (paused || !spawned) return;hud?.hints.learn('pause');events.emit('pause',{why});options.onPause?.(why);};
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
   wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
 
@@ -185,6 +186,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
 
   // --- tiles arriving --------------------------------------------------------------
   const rescue=(x,z)=>{const n=traffic.index.nearest(x,z,60,l=>!l.isLink);return n?{x:n.x,z:n.z,yaw:Math.atan2(n.dx,n.dz)}:null;};
+  const roadAbout=(x,z)=>roadFrom(traffic.index,x,z,{water:(px,pz)=>world.waterAt(px,pz)});
   const offTile=world.onTile?.((kind,tile)=>{
     people.clearPaths();hud?.invalidateMap(kind,tile);
     if (kind!=='add' || !spawned) return;
@@ -311,9 +313,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (next==='drive' && person==='foot') {
       if (mode==='walk' && found && !found.moving) return board(found);
       if (!boats.active && garage.recall().wrecked) return behindFade(()=>{ // a fresh car on the nearest road
-        const h=garage.hero,w=walker.state,n=rescue(w.x,w.z);
+        const h=garage.hero,w=walker.state,n=roadAbout(w.x,w.z) ?? dryAt.at;
         garage.use(h);h.repair();
-        h.place(n?.x ?? w.x+3,n?.z ?? w.z,n?.yaw ?? 0);
+        h.place(n?.x ?? w.x+3,n?.z ?? w.z,n?.yaw ?? 0,n?n.y+.5:undefined);
         enterMode('drive',{instant:true});rig.snap();
       });
     }
@@ -325,6 +327,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   function board(target) {
     if (zombies) return false;
     if (transit.busy) return false;
+    // Nobody wades to the door of a drowned car: both are taken out.
+    if (target.vehicle?.drowned) return towed(target.vehicle,()=>{garage.use(target.vehicle);enterMode('drive',{instant:true});});
     if (target.boat) {
       const boat=boats.board(target.boat);
       if (!boat) {hud?.note('That boat cannot be taken');return false;}
@@ -364,7 +368,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     // Never run a pending local move in the new coordinate frame.
     busy=null;fade.style.opacity='0';
     if (combat.targeting) combat.cancel();
-    recovery.reset();tried.t=-9;
+    recovery.reset();tried.t=-9;dryAt.at=null;
     const evacuation=match?prepared:null;
     if (match) prepared=null;
     endZombies();
@@ -422,16 +426,39 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   }
 
   const recovery=createRecovery();
+  let lookRate=1,lookSign=1;
   const tried={t:-9,x:0,z:0};
   /** Righted twice in one place: it is stuck there, and goes back to the road. */
   function wedged(v) {
     const s=v.state,again=time-tried.t<6 && Math.hypot(s.x-tried.x,s.z-tried.z)<3;
     tried.t=time;tried.x=s.x;tried.z=s.z;
     if (!again || v.boat) return false;
-    const n=rescue(s.x,s.z);
+    const n=roadAbout(s.x,s.z);
     if (!n) return false;
     tried.t=-9;
-    return behindFade(()=>{v.place(n.x,n.z,n.yaw);if (v.hero && !v.wrecked) v.repair();rig.snap();});
+    return behindFade(()=>{v.place(n.x,n.z,n.yaw,n.y+.5);if (v.hero && !v.wrecked) v.repair();rig.snap();},Math.hypot(n.x-s.x,n.z-s.z)>45?{x:n.x,z:n.z}:null);
+  }
+  /** A drowned car is towed out: to the nearest road however far, else to where it last stood dry, else to any dry ground. */
+  const dryAt={at:null,t:0};
+  function towed(v,aboard=null) {
+    const s=v.state,n=roadAbout(s.x,s.z) ?? dryAt.at ?? dryFrom(world,s.x,s.z);
+    if (!n) {hud?.note('No dry ground is near');return false;}
+    return behindFade(()=>{
+      aboard?.();
+      v.dry();
+      if (v.hero && !v.wrecked) v.repair();
+      v.place(n.x,n.z,n.yaw,n.y+.5);
+      tried.t=-9;
+      if (mode==='drive') rig.setMode('drive',{yaw:n.yaw,time:.01});
+      setFocus();rig.snap();
+      hud?.note('Back on dry land');
+    },Math.hypot(n.x-s.x,n.z-s.z)>45?{x:n.x,z:n.z}:null);
+  }
+  function rememberDry(dt) {
+    if ((dryAt.t-=dt)>0) return;
+    dryAt.t=1;
+    const v=ride(),s=v.state;
+    if (mode==='drive' && !v.boat && !v.wrecked && s.grounded>3 && s.upY>.9 && !world.waterAt(s.x,s.z)) dryAt.at={x:s.x,y:s.y-v.spec.cg,z:s.z,yaw:v.heading()};
   }
   // --- frame ------------------------------------------------------------------
   function handle(i,dt) {
@@ -456,14 +483,16 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     }
     if (i.wheel) rig.zoomBy(Math.exp(i.wheel*.001));
     const locked=input.locked,aimSlow=mode==='walk' && combat.carbine.state.aiming?.55:1,k=mode==='drive'?.005:locked?.0021*aimSlow:.004;
-    lookX=i.lookX*k+i.stickX*2.7*dt*aimSlow;lookY=i.lookY*k*.9+i.stickY*2.0*dt*aimSlow;
-    if (!(combat.targeting && i.gamepad)) rig.turn(lookX,lookY); else rig.turn(i.stickX*2.7*dt,i.stickY*2*dt);
+    lookX=(i.lookX*k+i.stickX*2.7*dt*aimSlow)*lookRate;lookY=(i.lookY*k*.9+i.stickY*2.0*dt*aimSlow)*lookRate*lookSign;
+    if (!(combat.targeting && i.gamepad)) rig.turn(lookX,lookY); else rig.turn(i.stickX*2.7*dt*lookRate,i.stickY*2*dt*lookRate*lookSign);
     if (mode==='drive') {
       const v=ride();
       if (i.attack) {if (v.hero && !v.wrecked) {destruct.warm();combat.fireRocket(v);} else hud?.note('Only your own car carries the launcher');}
       if (i.lights) v.toggleLights?.();
       recovery.update(v,dt);
-      if (i.right && !busy) {
+      rememberDry(dt);
+      if (i.right && !busy && v.drowned) towed(v);
+      else if (i.right && !busy) {
         const reason=recovery.request(v);
         if (reason) hud?.note(reason);
         else {
@@ -528,6 +557,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     time=now;
     world.solids.update(focus.x,focus.z);
     const mapped=hud?.mapOpen;
+    if (!mapped && spawned) hud?.hints.used(i,mode,input.locked);
     handle(i,dt);
     if (paused) return; // A controller map pick may have opened a new world.
     const stopped=zombies?.update(dt,mapped?{}:i);
@@ -601,8 +631,9 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     waterFx?.update(dt,camera);
     underwater.update(dt);
     beneath.update(dt,underwater.on);
-    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
+    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.vehicle?.drowned?'Take the car back to the road':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
     if (driving && !boats.active && garage.active.fire.lit>.25 && !garage.active.wrecked) prompt='{enter}Fire, get out';
+    else if (driving && !boats.active && garage.active.drowned && !garage.active.wrecked && !busy) prompt='{right}Back to the road';
     // The first swim says how to dive; under water, how to come up.
     const sw=mode==='walk' && walker.state.swimming?walker.state.swim:null;
     if (sw) swum+=dt;
@@ -669,7 +700,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (zombies) marks.car=null;
     marks.squad=zombies?.map ?? null;
     marks.target=cs.target;
-    return {mode,paused,time,focus,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
+    return {mode,paused,time,focus,locked:input.locked,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
       surface:mode==='drive'?v.surface:w.surface,firstPerson:rig.eyes,view:mode==='drive'?rig.driveView:rig.walkView,prompt,sprinting:w.sprinting,
       car:{x:s.x,y:s.y,z:s.z,yaw:v.heading(),forward:s.forward,rpm:s.rpm,gear:s.gear,throttle:s.throttle,brake:s.brake,nitro:s.nitro,boosting:s.boosting,health:v.health,fire:v.fire?.lit ?? 0,wrecked:v.wrecked,own:v.hero,dashboard:!!(v.hero && v.model?.ready),type:v.type ?? 'own',grounded:s.grounded,airTime:s.airTime,upY:s.upY,slide:v.slideAmount(),recovered:s.recovered ?? 0},
       walker:{x:w.x,y:w.y,z:w.z,vx:w.vx,vy:w.vy,vz:w.vz,grounded:w.grounded,phase:w.phase,surface:w.surface,swimming:w.swimming,under:w.swim?.under ?? 0,breath:swim?.state.breath ?? 1},drone:{x:d.x,y:d.y,z:d.z,vx:d.vx,vy:d.vy,vz:d.vz,recovered:d.recovered},
@@ -678,6 +709,11 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   return {
     update,spawn,travel,state,focus,fleet,events,character,assets,waterFx,trains,traffic,people,audio,walker,drone,rig,combat,effects,hud,haze,garage,boats,destruct,world,burner,waypoint,actors,swim,underwater,
     get controls() {return world.kidsMode?kidsControls:controls;},
+    /** The player's own settings (settings.js), as percentages. */
+    prefer({volume=80,engine=100,around=100,look=100,invert='off',shake=100}) {
+      audio.setLevel(volume/100);audio.setShares({engine:engine/100,around:around/100});
+      lookRate=look/100;lookSign=invert==='on'?-1:1;rig.shaking=shake/100;
+    },
     setKidsMode(enabled) {
       world.kidsMode=enabled;
       if (!enabled) return;

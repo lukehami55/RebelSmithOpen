@@ -9,6 +9,7 @@ import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
 import {createFuel} from './traffic/fuel.js';
 import {createGuard} from './traffic/guard.js';
+import {createGuests} from './traffic/guest.js';
 import {serviceStop} from './traffic/bus.js';
 import {createSignals} from './traffic/signals.js';
 import {updateLamps} from './traffic/lamps.js';
@@ -475,7 +476,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   const sideOf=car=>lateral(car)+(car.off ?? 0);
 
   const obstacles=[];
-  const guard=createGuard(index,world);
+  const guard=createGuard(index,world),guests=createGuests(index);
 
   /** Nearest thing in the way of this car's path: {gap,v} or null. */
   function obstacleFor(car,near) {
@@ -557,6 +558,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     alarm=Math.max(0,alarm-dt);
     obstacles.length=0;
     for (const b of own) obstacles.push(b);
+    guests.update(own,dt);
     if (walker) {walker.walks=true;obstacles.push(walker);}
     for (const q of people ?? []) {q.walks=true;obstacles.push(q);}
     for (const car of loose) obstacles.push(car);

@@ -3,6 +3,7 @@
 // photograph of its middle stretch, walls and medians); it only adds or takes room at the kerbs and in the lanes' widths: no lane comes
 // or goes with what a picture shows.
 import {centreLine,isDivided} from '../roads/marking-rules.js';
+import {isLoose} from '../roads/surface.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1};
 // Kerb-out depth of a bay: parallel 2.4 m (2.1 at the least); angled stalls 5.0-5.8 m at 45-60 degrees, perpendicular 5.5 m (US practice).
@@ -86,7 +87,7 @@ export function plannedSection(road,base,lanes) {
   const st=h?.shoulderType,shouldered=base.survey?.shoulders?.some(v=>v && v!=='no');
   // A street the inventory counts parking on (HPMS PARKING 1 one side, 2 both) parks at kerbs, whatever its shoulder type says: a town's main street.
   const parked=h?.parking===1 || h?.parking===2;
-  const curbed=st>=2 && st<=6 && !parked || shouldered?false:st===7?!freeway:base.curbed || parked && !freeway;
+  const curbed=isLoose(road) || st>=2 && st<=6 && !parked || shouldered?false:st===7?!freeway:base.curbed || parked && !freeway;
   // Shoulders: a freeway carriageway's from the inventory (right, left), a rural highway's both sides.
   const shoulders=list.some(l=>l.kind==='shoulder');
   if (!shoulders && freeway && road.oneway) {

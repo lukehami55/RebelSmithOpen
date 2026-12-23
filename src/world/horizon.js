@@ -64,6 +64,7 @@ export class Horizon {
     this.none=new THREE.DataTexture(new Uint8Array(4),1,1,THREE.RGBAFormat);
     this.none.needsUpdate=true;
     this.origin=[0,0];
+    trees?.setShown?.(this.coverTexture,this.uniforms.coverOrigin.value,TILE*CELLS);
     this.shared=[0,1].map(level=>({ribbon:this.plain(level,'shade'),block:this.plain(level,'color'),bridge:this.plain(level,'color',true),water:this.still(level)}));
     world.onTile(()=>{this.dirty=true;});
     world.onHorizon=data=>this.queue.push(data);
@@ -191,6 +192,12 @@ export class Horizon {
     for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
     for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
+    // Far trees stand in for those of a tile that is late, however near it is.
+    this.trees?.setLate?.(new Set([...this.patches.values()].filter(p=>{
+      if (p.level) return false;
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) if (!this.world.tiles.get(`${p.px*4+i},${p.pz*4+j}`)?.shown) return true;
+      return false;
+    }).map(p=>p.key)));
     // A near-ring cell hides under a shown tile, a far-ring cell under a near-ring patch (as HIDE draws them).
     const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return Boolean(this.world.tiles.get(key)?.shown);};
     for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {

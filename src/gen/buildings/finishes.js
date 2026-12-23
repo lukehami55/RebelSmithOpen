@@ -96,7 +96,7 @@ export function officeForm(p,height) {
 
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
-  const b=p.b,random=rng(hashString(String(b.parentId ?? b.id))^0x77);
+  const b=p.b,random=rng(hashString(String(b.parentId ?? b.family ?? b.id))^0x77);
   const use=towerUse(p),ward=use==='medical';
   const residential=use==='residential' || use==='office' && p.f.zone?.residential && (p.kind==='midrise' || p.kind==='tower'),height=p.massing.height ?? 20;
   const mat=b.facadeMaterial ?? '';

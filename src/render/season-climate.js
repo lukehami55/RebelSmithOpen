@@ -116,6 +116,17 @@ export function yearOf(lat,lon,height=0) {
     }};
 }
 
+/** The days a place is at its best: the phase its leaves are most turned and still hang, and the one its trees flower most. null where
+ *  hardly any do (palms, evergreens, desert). year: yearOf(). */
+export function bestDays(year) {
+  const best=(from,to,worth)=>{
+    let top=.25,at=null;
+    for (let d=from;d<=to;d+=2) {const s=year.at(d/DAYS),v=worth(s)*(1-s.snow);if (v>top) {top=v;at=d/DAYS;}}
+    return at;
+  };
+  return {spring:best(45,165,s=>s.bloom),autumn:best(240,350,s=>s.autumn*Math.sqrt(s.leaf))};
+}
+
 export const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const STARTS=[0,31,59,90,120,151,181,212,243,273,304,334,365];
 export function monthOf(phase) {

@@ -267,6 +267,10 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     get health() {return health;},
     set health(v) {if (!wrecked) health=clamp(v,0,100);},
     get wrecked() {return wrecked;},
+    /** The engine is under water: it will not drive out of here. */
+    get drowned() {return drowned;},
+    /** Taken out of the water, whatever else is wrong with it. */
+    dry() {flooded=0;wetMemory.flood=0;wetMemory.drowned=false;drowned=false;},
     get shake() {return shake;},
     get surface() {return lastSurface;},
     get lights() {return lights;},
@@ -283,7 +287,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       if (ix || iy || iz) car.impulse(ix,iy,iz,s.x-ix*1e-4,s.y,s.z-iz*1e-4);
     },
     crush,explode,
-    repair() {health=100;wrecked=false;lost=0;flooded=0;wetMemory.flood=0;wetMemory.drowned=false;drowned=false;wear.fill(0);burner.reset(fire);},
+    repair() {health=100;wrecked=false;lost=0;self.dry();wear.fill(0);burner.reset(fire);},
     /** Continue from a vehicle that was not simulated like this. */
     take({x,y,z,yaw,vx=0,vz=0,wy=0,hp=100,wear:w=null,lost:gone=0}) {
       place(x,z,yaw,y+.6);

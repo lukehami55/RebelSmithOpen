@@ -1,4 +1,6 @@
 import {contains,extent,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
+import {fixedOf} from '../core/fixed.js';
+import {hashPoint} from '../core/rng.js';
 import {open,polygonRegion,subtract,toPolygons,fromRing,union} from '../gen/ground/clip.js';
 
 const flag=value=>value===true || value===1 || /^(true|yes|1)$/i.test(value ?? '');
@@ -295,6 +297,33 @@ function borrowTint(host,feature,shared) {
   target.facadeColorSource='OpenFreeMap';
 }
 
+// The map gives the wings of one school, or the blocks of one estate, a single record: one id, several outlines apart from each other.
+// Each is a building that is surveyed, burns and falls by itself, so each is known by the id and its place. A building drawn as parts
+// keeps the id its parts name. `family` is the record's own id: what stands under one record is built alike.
+function scattered(tiles) {
+  const shapes=new Map(),out=new Set();
+  for (const tile of tiles) for (const f of tile.building ?? []) {
+    const id=f.type===3?f.tags.id ?? f.id:null;
+    if (id==null) continue;
+    if (shapes.has(id)) shapes.get(id).push(...f.geom);else shapes.set(id,f.geom.slice());
+  }
+  // What a map tile cuts comes in pieces that overlap: those are one outline still (joinPieces).
+  for (const [id,list] of shapes) if (list.length>1) {
+    const boxes=list.map(p=>extent(p.outer));
+    if (boxes.some(b=>!overlaps(boxes[0],b))) out.add(id);
+  }
+  return out;
+}
+function nameApart(buildings,tiles,origin) {
+  const ids=scattered(tiles);
+  if (ids.size) for (const b of buildings) if (b.source==='Overture' && !b.parts && ids.has(b.id)) {
+    const [x,z]=centerOf(b.box);
+    b.family=b.id;
+    b.id+=`~${hashPoint(...fixedOf(x,z,origin),61).toString(36)}`;
+  }
+  return buildings;
+}
+
 /** touching: every footprint that reaches into bounds, however far its centre; else those whose centre lies inside. */
 export function selectBuildings(overture,open,bounds,origin,{touching=false,read=footprintReader(origin)}={}) {
   // A building's parts are read as far as they go, wherever its tile ends.
@@ -328,7 +357,7 @@ export function selectBuildings(overture,open,bounds,origin,{touching=false,read
       selected.push(feature);
     }
   }
-  const buildings=selected.filter(owned);
+  const buildings=nameApart(selected.filter(owned),overture,origin);
   return {
     buildings,
     returned:buildings.length,

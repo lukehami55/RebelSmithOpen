@@ -56,7 +56,7 @@ export function partOverlaps(b,built) {
   if (b.parts?.length || b.area<200) return null;
   const A=b.area,inner=[];
   for (const o of built ?? []) {
-    if (!o.outer || o.id===undefined || o.id===b.id || o.solid===false || !overlaps(o.box,b.box)) continue;
+    if (!o.outer || o.id===undefined || o.id===(b.family ?? b.id) || o.solid===false || !overlaps(o.box,b.box)) continue;
     const a=Math.abs(area(o.outer));
     if (a<45 || a>A*.85) continue;
     // Neighbours that only touch are the common case: something of the smaller must lie well inside the larger.

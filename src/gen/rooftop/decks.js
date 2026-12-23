@@ -12,7 +12,7 @@ import {roofSpots,ringEdges} from '../buildings/flat.js';
 import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {mainstreetMass} from '../buildings/mainstreet.js';
-import {roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
+import {blockPitch,roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
 import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
 import {fits,rectangle} from './geometry.js';
@@ -77,6 +77,8 @@ export function decksOf(p,tile) {
   if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];
   if (tower) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
+    const pitch=blockPitch(p,floor);
+    if (pitch) return surfacePlanes(pitch.solids,floor);
     y=top-(top-floor>30?1.2:.9);
     const plant=!raised.length && penthouse(p,top-floor);
     if (plant?.tank) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))])];

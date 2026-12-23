@@ -8,6 +8,7 @@ import {prompt as rich,glyph} from '../ui/glyphs.js';
 import {mapScale,say} from './nav/geo.js';
 import {approach,roadAt,laneLabel,nextTurn} from './nav/guidance.js';
 import {garageGuide} from './nav/garage-guide.js';
+import {createHints} from './hints.js';
 import {MPH,clamp,wrap} from './core/math.js';
 
 const el=(tag,cls,parent,html)=>{const e=document.createElement(tag);if (cls) e.className=cls;if (html!==undefined) e.innerHTML=html;parent?.append(e);return e;};
@@ -38,12 +39,10 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
   const cross=el('div','gk-cross',root,'<i></i><i></i><i></i><i></i><u></u>'),hit=el('div','gk-hit',root,'<i></i><i></i><i></i><i></i>');
   const pill=el('div','gk-pill',root),ask=el('div','gk-prompt',root);
   const place=el('div','gk-place',root),street=el('b','',place),toast=el('div','gk-toast',root);
-  const hint=el('div','gk-hint',root),seen=new Set();
-  const hintKey='rebelsmith-controls-v1';
-  try {
-    for (const mode of JSON.parse(localStorage.getItem(hintKey) || '[]')) seen.add(mode);
-  } catch { /* Storage unavailable. Remember hints for this session. */ }
-  const tips={drive:'{throttle} Accelerate · {view} Camera · {cycle} Switch modes',walk:'{move} Walk · {boost} Sprint',fly:'{rise} Rise · {descend} Descend · {view} Clean view'};
+  const hint=el('div','gk-hint',root);
+  let store=null;
+  try {store=localStorage;} catch { /* Storage unavailable. Hints are remembered for this visit. */ }
+  const hints=createHints(store);
   const marker=createMarker({root,camera});
   // Minimap
   const mapBox=el('div','gk-map',root),canvas=el('canvas','',mapBox),ctx=canvas.getContext('2d',{alpha:false}),mapStreet=el('span','gk-street',mapBox);
@@ -52,8 +51,8 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
 
   const painter=createMapPainter({world,index});
   const view={id:'mini',x:0,z:0,scale:.9,rotation:0,anchor:.6};
-  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1],road=null,hintTime=0,capturing=false,markHidden;
-  const full=createFullMap({container,painter,index,world,units:()=>units,onToggle(open) {if (open) capture(false);root.classList.toggle('is-mapped',open);},onPoint:p=>onMap?.(p),
+  let frame=0,streetName='',streetAt=-1e9,toastAt=0,last=null,nextStreet=0,northUp=false,box=[0,0,1],road=null,hintUp=false,capturing=false,markHidden;
+  const full=createFullMap({container,painter,index,world,units:()=>units,onToggle(open) {if (open) {capture(false);hints.learn('map');}root.classList.toggle('is-mapped',open);},onPoint:p=>onMap?.(p),
     targeting:()=>last?.combat.targeting});
   const cache=new Map();
   const text=(e,v)=>{if (cache.get(e)!==v) {cache.set(e,v);e.textContent=v;}};
@@ -90,23 +89,17 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     if (root.dataset.mode!==mode) {
       root.dataset.mode=mode;nextStreet=0;streetName='';streetAt=-1e9;
       road=null;text(mapStreet,'');text(laneInfo,'');
-      hintTime=seen.has(mode)?0:8;
-      html(hint,tips[mode]);
     }
     if (capturing) {
       if (mode==='fly' && !full.open && !s.combat.targeting) return;
       capture(false);
     }
-    const showHint=!full.open && !s.paused && !container.inert && !container.hidden && !s.combat.targeting && !s.combat.drawn && now>toastAt;
-    if (hintTime>0 && showHint) {
-      if (!seen.has(mode)) {
-        seen.add(mode);
-        try {localStorage.setItem(hintKey,JSON.stringify([...seen]));} catch { /* Private window. */ }
-      }
-      hintTime-=dt;
-      if (s.speed>1 && hintTime<7 || mode==='fly' && Math.abs(s.drone.vy)>1 && hintTime<6) hintTime=0;
-    }
-    flag(hint,'on',hintTime>0 && showHint);
+    // On foot the first prompt is the door of the car just left, and that is when walking and looking have to be learnt.
+    const showHint=!full.open && !s.paused && !container.inert && !container.hidden && !s.combat.targeting && !s.combat.drawn && (mode==='walk' || !s.prompt) && now>toastAt;
+    const tip=hints.line(mode,dt,{seen:hintUp,locked:s.locked,match:Boolean(s.marks.squad)});
+    if (tip) html(hint,tip);
+    hintUp=Boolean(tip) && showHint;
+    flag(hint,'on',hintUp);
     text(unit,imperial?'mph':'km/h');text(fsU,imperial?'mph':'km/h');text(altU,imperial?'ft':'m');
     const deg=bearing(s.yaw);
     tape.style.transform=`translateX(${-(deg+180)/720*100}%)`;
@@ -193,7 +186,7 @@ export function createHud({container,camera,world,index,units='imperial',onMap})
     }
   }
   return {
-    root,update,note,
+    root,update,note,hints,
     toggleCapture() {if (last?.mode==='fly' && !last.combat.targeting && !full.open) capture(!capturing);},
     get capturing() {return capturing;},
     setMap:v=>full.set(v,last),

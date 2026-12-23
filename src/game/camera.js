@@ -89,7 +89,7 @@ export function createCameraRig(camera,world) {
   let orbitHold=0,lookingBack=false,flyReach=null,cabinZoom=0,followBlend=false;
   const lastDrive=new THREE.Vector3();
   const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),from=new THREE.Vector3(),fromQ=new THREE.Quaternion(),target=new THREE.Vector3(),pivot=new THREE.Vector3(),want=new THREE.Vector3(),m=new THREE.Matrix4(),up=new THREE.Vector3(0,1,0),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),carQ=new THREE.Quaternion();
-  let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,swimK=0,baseFov=60,ySmooth=null,close=false,recoil=0,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
+  let mode='drive',driveView='chase',walkView='third',followYaw=0,boom=1,zoom=1,fov=60,fromFov=60,blend=1,blendTime=.8,droneZoom=1,aim=0,shakeT=0,bob=0,swimK=0,baseFov=60,ySmooth=null,close=false,recoil=0,shaking=1,lastAccel=0,dist=6,kick=0,flip=new THREE.Quaternion().setFromAxisAngle(up,Math.PI);
 
   function startBlend(time=.8) {
     followBlend=false;
@@ -246,7 +246,7 @@ export function createCameraRig(camera,world) {
     const under=world.groundAt(pos.x,pos.z,pos.y+.3);
     if (under && pos.y<under.y+.22 && under.y-pos.y<1.6) pos.y=under.y+.22;
     kick=damp(kick,0,7,dt);
-    const k=Math.max(shake,kick);
+    const k=Math.max(shake,kick)*shaking;
     if (k>.002) {
       const a=k*k;
       pos.x+=Math.sin(shakeT*47)*.11*a;pos.y+=Math.sin(shakeT*61+1)*.1*a;pos.z+=Math.sin(shakeT*53+2)*.11*a;
@@ -286,6 +286,8 @@ export function createCameraRig(camera,world) {
     recoil(v) {recoil=Math.min(.16,recoil+v);},
     shake(v) {kick=Math.min(1.4,Math.max(kick,v));},
     set fov(v) {baseFov=v;},
+    /** How much of every shake is felt, 0 to 1. */
+    set shaking(v) {shaking=clamp(v,0,1);},
     snap() {blend=1;ySmooth=null;boom=1;flyReach=null;},
     get blending() {return blend<1;},
   };

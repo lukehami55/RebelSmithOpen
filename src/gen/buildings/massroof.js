@@ -1,7 +1,8 @@
 // Roof pieces for buildings other than houses, from measured planes where there are any.
 import {decompose} from './wings.js';
 import {decomposeSkew} from './skew.js';
-import {solid,ridgeOf,mappedForm,mappedProfile} from './roof.js';
+import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,within} from './roof.js';
+import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -103,6 +104,68 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const tall=solids.map(s=>s.eave<least?solid({...s,eave:least}):s);
   return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
 }
+/**
+ * The sloped roof of an office, inn or block of flats of about six storeys or fewer, where the survey shows one: {solids, eave} relative
+ * to the floor, or null. Flat is what most of these are, and a parapet, a plant room or a sloping deck can look like a pitch: the
+ * pitched roof is only believed when it explains the returns clearly better than one flat deck does.
+ */
+const BLOCK_STOREYS=6;
+export function blockPitch(p,floor) {
+  const {obs}=p;
+  if (!obs?.good || obs.flat || p.b.part || p.parts || p.b.minHeight>=1.5 || p.b.holes?.length || (p.massing.storeys ?? 0)>BLOCK_STOREYS || p.finish?.form==='mansard') return null;
+  const found=measuredPitch(p,floor,{over:.4,least:2.9});
+  if (!found) return null;
+  // The windowed walls end at one height all round. A wing far above it would stand up as a blank wall, so every eave keeps within a
+  // storey of the one most of the roof has; whether that is still this building is asked of the returns below.
+  const sizes=found.solids.map(s=>[s.eave,(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1])]).sort((a,b)=>a[0]-b[0]);
+  let half=sizes.reduce((s,q)=>s+q[1],0)/2;
+  const main=sizes.find(q=>(half-=q[1])<=0)[0];
+  const solids=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s);
+  const eave=Math.min(...solids.map(s=>s.eave));
+  // A low wing cannot be shown under walls of one height, flat roof or not: it says nothing for or against the slopes of the rest.
+  const low=found.solids.filter(s=>s.eave<main-2.5),lift=floor-obs.ground,ring=p.reg.local;
+  const samples=roofSamples(obs,(u,v)=>inside(u,v,ring) && !low.some(s=>within(s,u,v,-.3)));
+  if (samples.length<14) return null;
+  const miss=level=>{
+    let sum=0,n=0;
+    for (const [u,v,y,w] of samples) {sum+=w*Math.min(6,Math.abs(level(u,v)-y));n+=w;}
+    return sum/n;
+  };
+  const heights=samples.map(q=>q[2]).sort((a,b)=>a-b),deck=heights[heights.length>>1];
+  const missOf=list=>{const low=Math.min(...list.map(s=>s.eave));return miss((u,v)=>{
+    let h=found.partial?low:-Infinity;
+    for (const s of list) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
+    return h===-Infinity?-Infinity:h+lift;
+  });};
+  let best=solids,sloped=missOf(solids);
+  // Slopes that run up to a wide flat deck, as on many old hotels and public buildings, are lower at the wall and steeper than one plane
+  // through both, and go round the ends. Cut level at the deck, as low and as steep as the returns say.
+  const level=deckLevel(samples,eave+lift,Math.max(...solids.map(ridgeOf))+lift);
+  if (level!==null) for (const hip of [false,true]) for (const drop of [0,1,2,3]) for (const k of [1,1.5,2.2,3.2]) {
+    const cut=solids.map(s=>{
+      const t=solid({...s,eave:Math.max(2.9,s.eave-drop),slope:s.slope*k,over:s.over.map(o=>o/k),...(hip?{hip:[true,true],hipped:true}:{})});
+      t.planes.push([0,0,level-lift]);
+      return t;
+    }),m=missOf(cut);
+    if (m<sloped-.02) {best=cut;sloped=m;}
+  }
+  return sloped<Math.max(1,.15*(obs.ridge-obs.eave)) && sloped<miss(()=>deck)*.62?{solids:best,partial:found.partial,eave:Math.min(...best.map(s=>s.eave))}:null;
+}
+/** The height of a level deck in the upper part of a roof, or null. On a plain slope no tenth of the rise holds a quarter of the returns. */
+export function deckLevel(samples,eave,ridge) {
+  const rise=ridge-eave,reach=.1*rise;
+  if (rise<2.5) return null;
+  let all=0,most=0,level=0;
+  for (const q of samples) all+=q[3];
+  for (let y=eave+.35*rise;y<ridge+1;y+=.1) {
+    let sum=0,n=0;
+    for (const q of samples) if (Math.abs(q[2]-y)<=reach) {n+=q[3];sum+=q[3]*q[2];}
+    if (n>most) {most=n;level=sum/n;}
+  }
+  return most>.45*all?level:null;
+}
+/** What a block's sloped roof is covered with: painted metal where the photograph shows a strong colour all over it, else shingles as seen. */
+export const pitchStyle=p=>p.finish.roof.code===ROOF.seam?{...p.style,roof:p.finish.roof.colour,roofCode:ROOF.seam}:p.style;
 /** Wings at several angles, as of a fan of classrooms. What lies between them stays a low deck (`partial`). */
 function turnedSolids(p,{eave,slope,hip,over,maxRise}) {
   const {reg,obs}=p,A=Math.abs(area(reg.ring));

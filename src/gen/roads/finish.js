@@ -1,18 +1,11 @@
 // Finish identifiers are passed to the street shader in uv.x. Asphalt needs no attribute.
 import {slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
-import {circle,corridor,intersect,subtract,union} from '../ground/clip.js';
+import {circle,corridor,intersect,offset,subtract,union} from '../ground/clip.js';
 import {mergePackets} from '../ground/mesh.js';
 import {isMinor} from './network.js';
-
-export function roadFinish(edge) {
-  const tag=edge.facts?.surface || edge.streetTags?.surface || edge.surface;
-  if (/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(tag)) return 1;
-  if (/^(dirt|earth|ground|sand|mud|clay)$/.test(tag)) return 2;
-  if (/^concrete(:plates|:lanes)?$/.test(tag)) return 3;
-  if (/^(paving_stones|sett|cobblestone|unhewn_cobblestone)$/.test(tag)) return 4;
-  return /^(brick|bricks)$/.test(tag)?5:0;
-}
+import {isLoose,roadFinish} from './surface.js';
+export {roadFinish} from './surface.js';
 
 // Partition only the finished pavement. No second skin, changes to grip or extra draws.
 // A class of street owns its own surface, so a gravel alley cannot spill into a through lane.
@@ -34,12 +27,14 @@ export function finishMasks(edges,bounds) {
       if (id>2 || !(node?.edges.length>=3)) continue;
       const reserved=[];
       for (const {edge:other} of node.edges) {
-        if (other===edge || other.bridge || isMinor(other)!==isMinor(edge) || [1,2].includes(roadFinish(other))) continue;
+        if (other===edge || other.bridge || isMinor(other)!==isMinor(edge) || isLoose(other)) continue;
         const reach=Math.min(other.length,edge.half*3+other.half);
         const arm=other.a===node?slice(other.points,0,reach):slice(other.points,other.length-reach,other.length);
         reserved.push(corridor(arm,other.half));
       }
       if (reserved.length) mask=subtract(mask,...reserved);
+      // The rounded corners the junction paves beside this road are the road's own stone, not a patch of asphalt.
+      if (node.looseCorners && !isMinor(edge)) mask=union(mask,offset(node.looseCorners,.02));
     }
     group.get(id).push(mask);
   }

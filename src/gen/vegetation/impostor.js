@@ -73,11 +73,18 @@ vec4 vegFrame(vec3 q,vec3 ray,float az,float row,vec4 form) {
 }
 `;
 
+function allShown() {
+  const t=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+  t.needsUpdate=true;
+  return t;
+}
 /** One quad per tree, all forms in one draw per tile. uForm[i] = (height, radius, stretch reference, layer); uIn[i] = where the form's impostor comes in. */
 export function createImpostorMaterial({atlas,uniforms,range,far=false}) {
   const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...COVERAGE}),count=atlas.forms.length;
   material.name='vegetation-impostor';
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
+  // Every tile counts as shown until told which are (lod.setShown).
+  if (far) Object.assign(own,{uShown:{value:allShown()},uShownAt:{value:new THREE.Vector2()},uShownSpan:{value:1}});
   material.userData.uniforms=own;
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms,own);
@@ -91,6 +98,7 @@ uniform vec4 uRange;
 uniform vec2 uHorizon;
 uniform vec2 uFarLimit;
 uniform vec3 uSun;
+${far?'uniform sampler2D uShown;\nuniform vec2 uShownAt;\nuniform float uShownSpan;':''}
 uniform vec4 uForm[${count}];
 uniform vec4 uIn[${count}];
 varying vec2 vQuad;
@@ -116,7 +124,13 @@ ${HAZE_VERTEX_PARS}`,
 vec4 vegForm=uForm[int(iForm+.5)];
 float vegAway=distance(uEye.xz,iPlace.xz);
 vec4 vegIn=uIn[int(iForm+.5)];
-${far?`vFade=vec3(smoothstep(uHorizon.x,uHorizon.y,vegAway),1.-smoothstep(uFarLimit.x,uFarLimit.y,vegAway),iTint.w);`
+${far?`float vegHere=smoothstep(uHorizon.x,uHorizon.y,vegAway);
+if (vegHere<1.) {
+  // A tile that is late has no trees of its own yet.
+  vec2 vegTile=(iPlace.xz-uShownAt)/uShownSpan;
+  if (all(greaterThan(vegTile,vec2(0.))) && all(lessThan(vegTile,vec2(1.))) && textureLod(uShown,vegTile,0.).r<.5) vegHere=1.;
+}
+vFade=vec3(vegHere,1.-smoothstep(uFarLimit.x,uFarLimit.y,vegAway),iTint.w);`
   :`float vegD=distance(uEye,iPlace.xyz)/clamp(vegForm.x*iScale.y/vegForm.z,.5,1.3);
 vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,vegAway),iTint.w);`}
 // All four corners agree. Skip the four parallax projections entirely

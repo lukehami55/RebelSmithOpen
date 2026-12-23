@@ -10,7 +10,7 @@ const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
-  let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master;
+  let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,surfaceName='road',engineOn=false,startUp=0;
   const tyres={};
@@ -21,47 +21,49 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   function loop(buf,dest) {const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;const g=ctx.createGain();g.gain.value=0;s.connect(g);g.connect(dest);s.start(0,Math.random()*buf.duration);return {s,g};}
   const filter=(type,f,q=.7)=>{const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b;};
   function build() {
-    const out=ctx.createGain(),comp=ctx.createDynamicsCompressor(),limit=ctx.createDynamicsCompressor(),game=ctx.createGain(),muffle=filter('lowpass',20000,.4);
+    const out=ctx.createGain(),comp=ctx.createDynamicsCompressor(),limit=ctx.createDynamicsCompressor(),game=ctx.createGain(),motor=ctx.createGain(),around=ctx.createGain(),muffle=filter('lowpass',20000,.4);
     comp.threshold.value=-18;comp.ratio.value=2.4;comp.attack.value=.015;comp.release.value=.25;
     limit.threshold.value=-3;limit.knee.value=0;limit.ratio.value=20;limit.attack.value=.002;limit.release.value=.1;
     game.connect(muffle).connect(comp).connect(limit).connect(out).connect(ctx.destination);
     out.gain.value=0;
+    // The player's own machine and everything else, each with a volume of its own.
+    motor.connect(game);around.connect(game);
     const rate=ctx.sampleRate,noise=buffer('pink',()=>pink(rate,7.3));
     // Engine: overrun and load layers through a shared cabin filter, plus a sub layer.
     const eng=ctx.createGain(),tone=filter('lowpass',900,.6),body=filter('peaking',180,1);
     body.gain.value=5;
-    eng.connect(body).connect(tone).connect(game);
+    eng.connect(body).connect(tone).connect(motor);
     const on=loop(buffer('on',()=>engineLoop(rate,1)),eng),off=loop(buffer('off',()=>engineLoop(rate,0)),eng);
     const intakeF=filter('bandpass',420,1.1),intakeSrc=loop(noise,intakeF);
-    intakeF.connect(game);
+    intakeF.connect(motor);
     const whistleF=filter('bandpass',2600,9),whistle=loop(noise,whistleF);
-    whistleF.connect(game);
+    whistleF.connect(motor);
     const tyreF=filter('bandpass',420,.5),roll=loop(noise,tyreF);
-    tyreF.connect(game);
+    tyreF.connect(around);
     const gritF=filter('highpass',1500,.5),grit=loop(noise,gritF);
-    gritF.connect(game);
+    gritF.connect(around);
     const sq1=filter('bandpass',900,14),sq2=filter('bandpass',1650,18),squeal=loop(noise,sq1);
     squeal.g.connect(sq2);
     const sqOut=ctx.createGain();sqOut.gain.value=5;
-    squeal.g.disconnect();squeal.g.connect(sq1);squeal.g.connect(sq2);sq1.connect(sqOut);sq2.connect(sqOut);sqOut.connect(game);
+    squeal.g.disconnect();squeal.g.connect(sq1);squeal.g.connect(sq2);sq1.connect(sqOut);sq2.connect(sqOut);sqOut.connect(around);
     const windF=filter('lowpass',700,.4),wind=loop(noise,windF);
-    windF.connect(game);
+    windF.connect(around);
     const nitroF=filter('bandpass',1100,.6),nitro=loop(noise,nitroF);
-    nitroF.connect(game);
+    nitroF.connect(motor);
     const rotorF=filter('lowpass',2400,.5),rotor=loop(buffer('rotor',()=>rotorLoop(rate)),rotorF);
-    rotorF.connect(game);
-    const horn=loop(buffer('horn',()=>hornLoop(rate)),game);
-    const exterior=createExterior({ctx,game,loop,filter,set,buffer,buffers,world,hour});
+    rotorF.connect(motor);
+    const horn=loop(buffer('horn',()=>hornLoop(rate)),motor);
+    const exterior=createExterior({ctx,game:around,loop,filter,set,buffer,buffers,world,hour});
     // Ambience: breeze and distant traffic.
     const breezeF=filter('bandpass',520,.35),breeze=loop(noise,breezeF);
     breezeF.connect(exterior.bus);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
     townF.connect(exterior.bus);
-    N={muffle,out,game,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
+    N={muffle,out,game,motor,around,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
-  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);}}
+  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
   // Long sounds take tens of milliseconds to render: a worker makes them all before they are needed.
   let worker=null;
   function render() {
@@ -98,7 +100,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       g.connect(lp).connect(pan);tail=pan;
     }
     g.gain.value=v;
-    s.connect(g);tail.connect(x!==null?N.exterior.bus:N.game);
+    s.connect(g);tail.connect(x!==null?N.exterior.bus:N.around);
     voices.add(s);
     s.onended=()=>{voices.delete(s);tail.disconnect();};
     s.start(x!==null?ctx.currentTime+Math.min(.9,Math.hypot(x-listener.x,z-listener.z)/343):0);
@@ -155,7 +157,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   return {
     unlock,play,footstep,update,
     /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
-    get bus() {return N?.game;},
+    get bus() {return N?.around;},
     get muted() {return muted;},
     setMuted(v) {muted=v;apply();},
     toggleMute() {muted=!muted;if (!muted) unlock();apply();return muted;},
@@ -163,6 +165,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     /** 0 in air, 1 under water: everything dull and close. */
     setUnder(v) {if (!N || v===under) return;under=v;set(N.muffle.frequency,v?420:20000,v?.04:.09);},
     setLevel(v) {level=clamp(v,0,1);apply();},
+    /** engine, around: 0 to 1 of the master volume. */
+    setShares(v) {for (const k in shares) shares[k]=clamp(v[k] ?? 1,0,1);apply();},
     get running() {return ctx?.state==='running';},
     dispose() {worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
   };

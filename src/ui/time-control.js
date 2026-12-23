@@ -1,7 +1,7 @@
 // The hour as a strip of sky (drag or step it; the world behind follows), and the season as four to pick from.
 import {el} from './dom.js';
 import {clock} from './dom.js';
-import {seasonWords} from '../render/season.js';
+import {seasonBest,seasonWords} from '../render/season.js';
 
 // Named hours by where the sun is (degrees up, climbing or sinking), so dusk is dusk in December too; the rest by the clock.
 const NAMED=[['Dawn',1.5,-1],['Morning',9.5],['Midday',13],['Golden hour',8,1],['Dusk',-3,1],['Night',22.5]];
@@ -18,7 +18,9 @@ export function setPresets(sun) {
   return presets;
 }
 export const getPresets=()=>presets;
-export const SEASONS=[['Winter',.06],['Spring',.35],['Summer',.54],['Autumn',.775]];
+const SEASONS=[['Winter',.06],['Spring',.35],['Summer',.54],['Autumn',.775]];
+/** The four to pick from. Spring and autumn are the days this place flowers and turns, weeks apart from north to south. */
+export const getSeasons=()=>SEASONS.map(([name,p])=>[name,seasonBest()[name.toLowerCase()] ?? p]);
 
 /** get() the hour; onDrag(h) while it moves; onPreset(h) glides there; onDone(h) to keep it. */
 export function createTimeControl({get,onDrag,onPreset,onDone}) {
@@ -43,13 +45,14 @@ export function createTimeControl({get,onDrag,onPreset,onDone}) {
 export function createSeasonControl({get,onPick,pending=()=>false}) {
   const out=el('output',{}),note=el('p',{className:'status',role:'status'});
   const paint=p=>{
+    const list=getSeasons();
     const w=seasonWords(p),t=`${w.name} · ${w.month} ${w.day}`,wait=pending();
     if (out.textContent!==t) out.textContent=t;
-    for (const [i,b] of [...chips.children].entries()) b.setAttribute('aria-pressed',String(Math.abs(SEASONS[i][1]-p)<.012));
+    for (const [i,b] of [...chips.children].entries()) b.setAttribute('aria-pressed',String(Math.abs(list[i][1]-p)<.012));
     const say=wait?'Loading season…':'';
     if (note.textContent!==say) note.textContent=say;
   };
-  const chips=el('div',{className:'chips four',role:'group','aria-label':'Season'},...SEASONS.map(([name,p])=>el('button',{type:'button',textContent:name,onclick() {onPick(p);paint(get());}})));
+  const chips=el('div',{className:'chips four',role:'group','aria-label':'Season'},...SEASONS.map(([name],i)=>el('button',{type:'button',textContent:name,onclick() {onPick(getSeasons()[i][1]);paint(get());}})));
   paint(get());
   return {root:el('section',{className:'time'},el('div',{className:'time-head'},el('h2',{textContent:'Season'}),out),chips,note),
     sync() {paint(get());}};

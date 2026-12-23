@@ -67,7 +67,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin),pictured:Boolean(image)};
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image)};
 }
 
 // Bridges over the patch, with the heights under the whole of each.
@@ -122,7 +122,7 @@ const mosaic=color=>{
   return {color,ndvi,nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null) {
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
   const size=PATCH[level],[w,nz]=bounds;
   const heightAt=(x,z)=>{
     const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
@@ -133,7 +133,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
@@ -142,11 +142,15 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const maps=weightMaps(cover,bounds,COVER[level]);
   const wooded=createGrid(bounds,8,Uint8Array),homes=createGrid(bounds,8,Uint8Array);
   if (level===0) {
-    for (const p of v.woods) fillPolygon(wooded,[p.outer,...p.holes],1);
+    // Woods whose leaves the map names say so (canopyPoints).
+    for (const p of v.woods) fillPolygon(wooded,[p.outer,...p.holes],LEAF[p.leafType] ?? 1);
     // Keep a surveyed windbreak through a coarse crop cell in the near ring.
     for (const row of v.treeRows ?? []) if (row.length>1) fillPolygon(wooded,corridor(row,4).map(fromRing),1);
-    for (const b of v.nearBuildings) {const [x0,z0,x1,z1]=b.box;fillPolygon(homes,[[[x0-28,z0-28],[x1+28,z0-28],[x1+28,z1+28],[x0-28,z1+28]]],1);}
+    const about=(by,value)=>{for (const {box:[x0,z0,x1,z1]} of v.nearBuildings) fillPolygon(homes,[[[x0-by,z0-by],[x1+by,z0-by],[x1+by,z1+by],[x0-by,z1+by]]],value);};
+    about(28,1);
     for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
+    // As far from a roof as the near trees count as planted (plan-trees.js managed).
+    about(15,2);
   }
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
@@ -197,7 +201,7 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   return {data:out,size};
 }
 
-function terrain(level,bounds,heightAt,relief,sink) {
+export function terrain(level,bounds,heightAt,relief,sink) {
   const cells=CELLS[level],side=cells+1,size=PATCH[level],[w,n]=bounds,position=[],index=[],normal=[],e=size/cells;
   for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
     const x=w+size*c/cells,z=n+size*r/cells,edge=r===0 || c===0 || r===cells || c===cells;
@@ -210,14 +214,20 @@ function terrain(level,bounds,heightAt,relief,sink) {
     const gx=(at(r,c+1)-at(r,c-1))/wide,gz=(at(r+1,c)-at(r-1,c))/deep,k=127/Math.hypot(gx,1,gz);
     normal.push(Math.round(-gx*k),Math.round(k),Math.round(-gz*k),0);
   }
-  const rim=[];
-  for (let c=0;c<side;c++) rim.push(c);
-  for (let r=1;r<side;r++) rim.push(r*side+side-1);
-  for (let c=side-2;c>=0;c--) rim.push((side-1)*side+c);
-  for (let r=side-2;r>0;r--) rim.push(r*side);
-  const base=side*side;
-  rim.forEach(v=>{position.push(position[v*3],position[v*3+1]-(level?90:25),position[v*3+2]);normal.push(...normal.slice(v*4,v*4+4));});
-  rim.forEach((v,i)=>{const j=(i+1)%rim.length;index.push(v,rim[j],base+i,rim[j],base+j,base+i);});
+  // Every cell that is hidden by itself closes itself downwards on all four sides. Where one is hidden, the ground beside it often starts
+  // higher than the finished tile ends, and on a slope that goes on up nothing but sky lay behind the opening. The walls stand a hair
+  // inside their own cell, so that they go with it. They reach below any quarry or gorge the finished tile knows and the coarse heights
+  // do not; everywhere else that is under the ground.
+  const per=cells*(level?PATCH[0]:TILE)/size,inset=.05,deep=300;
+  for (let R=0;R<cells;R+=per) for (let C=0;C<cells;C+=per) for (const [r0,c0,dr,dc] of [[R,C,0,1],[R,C+per,1,0],[R+per,C+per,0,-1],[R+per,C,-1,0]]) {
+    // Clockwise about the cell: inwards is to the right.
+    const first=position.length/3;
+    for (let i=0;i<=per;i++) {
+      const v=(r0+dr*i)*side+c0+dc*i,x=position[v*3]-dr*inset,z=position[v*3+2]+dc*inset;
+      for (const drop of [0,deep]) {position.push(x,position[v*3+1]-drop,z);normal.push(...normal.slice(v*4,v*4+4));}
+      if (i) {const a=first+i*2-2;index.push(a,a+2,a+1,a+2,a+3,a+1);}
+    }
+  }
   return {position:new Float32Array(position),index:new Uint32Array(index),normal:new Int8Array(normal)};
 }
 
@@ -336,6 +346,7 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
   return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid)}));
 }
 
+const LEAF={broadleaved:2,needleleaved:3};
 // Tree positions where the picture shows crowns.
 export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   const out=[],im=tile.imagery;
@@ -368,7 +379,10 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
     const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
     if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;
-    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || green>.2,conifer:l<bright*.5 && (h>>>3)%3===0?.9:.2});
+    // Evergreens are as common in a far wood as in the near one that takes its place: what the land cover says, else the region's share.
+    // This picture is too coarse to tell one crown's kind, and a guess of "hardly" would count as evidence against every conifer.
+    const stand=wood===LEAF.needleleaved?1:wood===LEAF.broadleaved?0:homes(px,pz)===2?null:tile.evergreen?.(px,pz) ?? null;
+    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || green>.2 || stand!=null,stand});
   }
   return out;
 }

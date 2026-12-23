@@ -13,7 +13,7 @@ test('labels are counted over the whole field, and one unknown label makes the f
 });
 test('cancelling a tile during field discovery also handles every pending label rejection',async()=>{
   const crops=new CropSource(),controller=new AbortController(),labels=[];
-  crops.farmed=async()=>true;
+  crops.cover=async()=>({farmed:true});
   crops.labelBlock=(i,j,origin,signal)=>{
     labels.push([i,j]);
     return abortableDelay(5000,signal);
@@ -30,7 +30,7 @@ test('cancelling a tile during field discovery also handles every pending label 
 });
 test('an early label error still reaches a tile that finishes field discovery',async()=>{
   const crops=new CropSource(),failure=new Error('label read failed');
-  crops.farmed=async()=>true;
+  crops.cover=async()=>({farmed:true});
   crops.labelBlock=async()=>{throw failure;};
   crops.boundaries=async()=>{await new Promise(setImmediate);return [];};
   const tile={bounds:[0,0,256,256],vectors:{}};
@@ -63,4 +63,21 @@ test('crop labels are asked by year, and an empty block or the test pattern of t
   assert.equal(await readSurvey(async()=>corn),corn);
   assert.equal(await readSurvey(async()=>barley),barley);
   assert.deepEqual(majority(field,x=>x<480?75:69),{crop:'orchard',orchardCode:75,share:1,woodyShare:.75});
+});
+test('woods ask for the land cover where nothing is farmed, and only for that',async()=>{
+  const crops=new CropSource();
+  crops.cover=async()=>({farmed:false,wooded:true});
+  crops.labelBlock=async i=>i?null:new Uint8Array(128*128).fill(142);
+  crops.boundaries=async()=>assert.fail('no fields here');
+  const out=await crops.evidence({bounds:[700,0,956,256],origin:computeWorldOrigin(40,-105),vectors:{}},new AbortController().signal);
+  assert.equal(out.cdl,null);
+  assert.ok(out.evergreen(720,100)>.9);
+  assert.equal(out.evergreen(1040,100),null,'unknown beyond the block that did not come');
+  // Half scrub, half conifers: the trees in the scrub are conifers too. In town the land cover says nothing.
+  crops.labelBlock=async()=>Uint8Array.from({length:128*128},(_,k)=>k%128<40?142:k%128<100?152:122);
+  const mixed=await crops.evidence({bounds:[0,0,256,256],origin:computeWorldOrigin(40,-105),vectors:{}},new AbortController().signal);
+  assert.ok(mixed.evergreen(100,100)>.9);
+  assert.equal(mixed.evergreen(100+38*16,100),null);
+  crops.cover=async()=>({farmed:false,wooded:false});
+  assert.equal((await crops.evidence({bounds:[700,0,956,256],vectors:{}},new AbortController().signal)).evergreen,null);
 });

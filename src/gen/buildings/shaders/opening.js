@@ -612,7 +612,8 @@ const SURFACE=/* glsl */`
         if (!suite && (style==18. || style==14.)) lit=mix(.38,.93,shift);
         vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
         vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
-        inside=lit*uNight*glow+(.014+behind*(shop?.78:.56))*(1.-uNight);
+        // By day a room is far darker than the street before it: what a passer-by sees in the glass is the street.
+        inside=lit*uNight*glow+(.014+behind*(shop?.2:.15))*(1.-uNight);
       }
       float seal=1.-smoothstep(.045,.125+px,min(edge,p.y));
       float recess=(.42+.58*gAO)*(1.-.22*seal)*shade;

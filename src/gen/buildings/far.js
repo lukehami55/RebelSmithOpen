@@ -13,7 +13,7 @@ import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront,retailRoof} from './retail.js';
 import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
-import {measuredPitch,pitchedSolids,roofLevels,wallTop} from './massroof.js';
+import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
@@ -150,6 +150,16 @@ function decks(sink,p,o) {
   }
 }
 
+/** Sloped planes and the gable walls above the eave. */
+function pitched(sink,p,floor,pitch,style,c,covering=null) {
+  const place=placement(p.reg.frame,floor);
+  roofFacets(sink,place,envelope(pitch.solids),covering ?? farRoof(style.roofCode,style.roof));
+  for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
+    if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
+    wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+  }
+}
+
 function farBlock(sink,p,tile,plan) {
   const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
   const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
@@ -157,8 +167,8 @@ function farBlock(sink,p,tile,plan) {
   switch (p.trade?'retail':kind) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
-      const y0=floor+(p.b.minHeight || 0),top=Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
-      const ground=(p.b.minHeight || 0)<1.5,podium=podiumHeight(h,ground,s.form),parapet=h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
+      const y0=floor+(p.b.minHeight || 0),pitch=blockPitch(p,floor),top=pitch?floor+pitch.eave:Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),h=top-floor;
+      const ground=(p.b.minHeight || 0)<1.5,podium=podiumHeight(h,ground,s.form),parapet=pitch?.35:h>30?1.2:.9,body=top-parapet-.1,fs=s.style+s.clad*16;
       const levels=bodyLevels(p,body-y0-podium,podium,s.floorH,ground),fh=(body-y0-podium)/levels,ring=coarse(reg.ring,h>40?.35:.6);
       for (const e of ringEdges(ring,p)) {
         if (ground) {
@@ -168,6 +178,8 @@ function farBlock(sink,p,tile,plan) {
         }
         facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium-crownOf(p,h,fh,ground));
       }
+      if (pitch?.partial) cap(sink.buf('bldgFar','far',false),ring,[],top-.04,roof,ROOFED,true,reg.frame);
+      if (pitch) {pitched(sink,p,floor,pitch,pitchStyle(p),farWall(s.style===3?WALL.panel:s.code,s.style===3?scale(s.colour,.6):s.colour));return;}
       cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
       if (plant?.tank) drawWaterTank(sink,p,plant,top-parapet,true);
@@ -245,12 +257,8 @@ function farBlock(sink,p,tile,plan) {
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
       if (pitch) {
-        const place=placement(reg.frame,floor),seam=kind==='barn' || kind==='warehouse';
-        roofFacets(sink,place,envelope(pitch.solids),shopRoof && finish.tint?farRoof(ROOF.seam,finish.tint):seam?farRoof(ROOF.seam,finish.seam):hall && finish.painted?covering:farRoof(style.roofCode,style.roof));
-        for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
-          if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
-          wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
-        }
+        const seam=kind==='barn' || kind==='warehouse';
+        pitched(sink,p,floor,pitch,shopRoof && finish.tint?{roofCode:ROOF.seam,roof:finish.tint}:seam?{roofCode:ROOF.seam,roof:finish.seam}:style,c,hall && finish.painted?covering:null);
       } else decks(sink,p,{y0:top-parapet,colour:c,roof:covering});
       return;
     }

@@ -7,6 +7,7 @@ import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {readEvidence} from './evidence.js';
 import {mineral} from './mineral.js';
+import {isLoose} from '../roads/surface.js';
 
 const LATTICE=8,LEVELS=[.12,.38,.64,.9];
 
@@ -66,6 +67,8 @@ export const paleFrom=(usual,grey)=>usual?1.02:1.14-.18*Math.max(0,Math.min(1,(g
 /** One finish per planned drive, with unclassified tracks checked separately. */
 export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   const evidence=imagery?readEvidence({imagery}):null,usual=CONCRETE.has(area.biome),concrete=[],drives=tile?.drivePlan?.drives ?? [];
+  // Compacted stone: a drive off a gravel road, and a mapped one whose surface says so (or that opens on to a gravel road only).
+  const stone=[];
   let claimed=[];
   const seen=drives.map(d=>{
     const points=[];
@@ -73,6 +76,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     return evidence?brightness(points,evidence):null;
   });
   for (const [i,d] of drives.entries()) {
+    if (d.edge && isLoose(d.edge)) {d.finish='gravel';stone.push(d.region);claimed.push(d.region);continue;}
     // One paver did most of a block: a drive is judged with those about it, and one that does not show goes with them.
     const about=drives.flatMap((o,k)=>k!==i && seen[k]!=null && Math.hypot(o.x-d.x,o.z-d.z)<45?[seen[k]]:[]).sort((a,b)=>a-b),block=about.length>2?about[about.length>>1]:null;
     const l=seen[i]!=null && block!=null?(seen[i]+block)/2:seen[i] ?? block,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
@@ -96,6 +100,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
   // Some unclassified map lines end out on vacant land. Keep the access,
   // but use compacted stone when its centre and both sides read as earth.
   // Only judge lines short enough for the 64 m halo to show both ends.
+  for (const e of edges) if ((e.service==='driveway' || e.cls==='unknown') && !e.bridge && isLoose(e) && overlaps(e.box,tile?.padded ?? e.box,4)) stone.push(corridor(e.points,e.half+.1));
   const loose=[];
   if (area.arid && imagery && rest.length) for (const e of edges) {
     if (e.cls!=='unknown' || e.bridge || e.surface || e.length>54 || !overlaps(e.box,tile.padded,4)) continue;
@@ -111,7 +116,8 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     }
     if (bare>=4 && bare>line.length*.6) loose.push(corridor(e.points,e.half));
   }
-  const gravel=loose.length?intersect(rest,union(...loose)):[],all=union(pale,more);
+  const lane=loose.length?intersect(rest,union(...loose)):[],all=union(pale,more);
+  const gravel=stone.length?union(lane,intersect(region,union(...stone))):lane;
   return {asphalt:all.length || gravel.length?subtract(region,all,gravel):region,concrete:gravel.length?subtract(all,gravel):all,gravel};
 }
 

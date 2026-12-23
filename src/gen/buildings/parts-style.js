@@ -31,7 +31,7 @@ export function partStyle(p,read,form) {
 
 /** -> {style, wall:{colour,code}, trim, base, roof (flat), pitched:{colour,code}, glass:boolean, seed} */
 export function partFinish(p,read,style,seen=null) {
-  const b=p.b,random=rng(hashString(String(b.id))^0x3a7),mat=`${b.facadeMaterial ?? ''} ${read.solids.map(s=>s.wallMat).join(' ')}`;
+  const b=p.b,random=rng(hashString(String(b.family ?? b.id))^0x3a7),mat=`${b.facadeMaterial ?? ''} ${read.solids.map(s=>s.wallMat).join(' ')}`;
   // The mapped colour that covers most of it.
   const tally=new Map();
   for (const s of read.solids) if (s.wall) tally.set(s.wall,(tally.get(s.wall) ?? 0)+s.area);

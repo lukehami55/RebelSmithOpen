@@ -64,8 +64,8 @@ test('a minimap bar shows its true length in both systems at every zoom',()=>{
   }
 });
 
-test('saved hints skip repeat play and newly seen controls survive a reload',async t=>{
-  const data=new Map([['rebelsmith-controls-v1','["drive"]']]);
+test('a control used on an earlier visit is not taught again, one still unused is',async t=>{
+  const data=new Map([['rebelsmith-controls-v2','["throttle","view","map","leave","cycle","pause"]']]);
   const {hud,update,find}=await fixture(t,{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)});
   update('drive');update('drive');
   assert.ok(!find('gk-hint').classList.contains('on'));
@@ -73,7 +73,15 @@ test('saved hints skip repeat play and newly seen controls survive a reload',asy
   hud.units='metric';update('walk');update('walk');
   assert.match(find('gk-scale').textContent,/ m$/);
   assert.ok(find('gk-hint').classList.contains('on'));
-  assert.deepEqual(JSON.parse(data.get('rebelsmith-controls-v1')),['drive','walk']);
+  hud.hints.used({moveX:1},'walk');update('walk');
+  assert.ok(!find('gk-hint').classList.contains('on'));
+  assert.ok(JSON.parse(data.get('rebelsmith-controls-v2')).includes('move'));
+});
+
+test('the door prompt of the car just left does not hide how to walk; in the car a prompt has the screen to itself',async t=>{
+  const {hud,state,find}=await fixture(t),show=mode=>{for (let k=0;k<2;k++) hud.update(.016,{...state,mode,prompt:'{enter}Drive'});return find('gk-hint').classList.contains('on');};
+  assert.ok(show('walk'));
+  assert.ok(!show('drive'));
 });
 
 test('clean drone capture cannot conceal the map or survive a return to play or a new world',async t=>{
