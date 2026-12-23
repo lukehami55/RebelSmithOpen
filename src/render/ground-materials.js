@@ -216,8 +216,9 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.035);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=mix(.051,.166,smoothstep(.1,.9,age))*mix(.91,1.09,drift);
-    flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
+    // Binder wears off within a few years and the stone shows: only a new surface is near black. Dust and the stone turn it warm.
+    float tone=mix(.062,.222,smoothstep(.06,.94,age))*mix(.9,1.1,drift);
+    flatColor=mix(vec3(1.,.985,.96),vec3(1.,.955,.885),smoothstep(.2,.75,age))*tone;
     // The fast carriageway reads a little cooler than a parallel local
     // street. Use the existing cover fetch and keep road wear independent.
     #ifndef GROUND_DECK

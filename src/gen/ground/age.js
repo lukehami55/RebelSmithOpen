@@ -23,18 +23,23 @@ function middle(counts,n) {
 }
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
 
+// A street's age is as fine as its photograph: the middle of its own readings, not one of four steps, so that no two streets of a town
+// are quite alike and none is a step darker than the next for two shades of grey.
+const levelOf=l=>Math.max(.08,Math.min(.92,.14+(l-85)*.0096));
 function streetLevel(tile,road) {
-  const {imagery}=tile,counts=[0,0,0,0],c=[0,0,0];
+  const {imagery}=tile,counts=new Uint16Array(256),c=[0,0,0];
   let n=0;
   for (const p of samples(readingStretch(road.read ?? road.points),4)) for (let o=-1.5;o<=1.5;o+=1.5) {
     if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) continue;
     const l=c[0]*.3+c[1]*.59+c[2]*.11;
-    if (l>55 && grey(c[0],c[1],c[2])) {counts[bin(l)]++;n++;}
+    if (l>55 && grey(c[0],c[1],c[2])) {counts[Math.min(255,l|0)]++;n++;}
   }
   if (n<=8) return null;
+  let l=0;
+  for (let k=n>>1;k>=counts[l];l++) k-=counts[l];
   // Grip and suspension read the same age. Keep this measurement
   // independent of any cosmetic finish on the street material.
-  return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,middle(counts,n));
+  return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,levelOf(l));
 }
 
 /** Byte map of age over bounds at size^2. */
