@@ -68,7 +68,7 @@ export function registration({grid,seg},crowns) {
 /** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
 export function fuseCrowns(tile,canopy,lidar) {
   const read=lidar.filter(c=>c.height>=1.8);
-  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
+  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
   const [sx,sz]=registration(canopy,read),crowns=[];
   for (const c of read) {
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
@@ -83,7 +83,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
     if (!bare && !near && (slim>4 || c.height<4 || c.radius<1.7) && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12) continue;
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:bare?0:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
-      crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim});
+      crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim,habit:c.habit,look:near?.look,bare});
   }
   const split=join(canopy,crowns,sx,sz,tile.vectors?.trees);
   const seen=grow(canopy,crowns,sx,sz);
@@ -100,7 +100,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     if (held>(c.radius>=2.6?.4:c.radius>=1.45?.16:.05)) continue;
     // The ragged rim of a crown already standing is not another tree.
     if (c.radius<2.2 && index.some(x,z,(t,d)=>d<t.radius+c.radius*.75+(trusted?.4:0))) continue;
-    const crown={x,z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
+    const crown={x,z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,look:c.look,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
     crowns.push(crown);
     index.add(crown);
@@ -168,7 +168,7 @@ function join(canopy,crowns,sx,sz,trees) {
     }
     let w=0,mx=0,mz=0;
     for (const c of list) {const k=c.radius*c.radius;w+=k;mx+=c.x*k;mz+=c.z*k;}
-    Object.assign(top,{x:mx/w,z:mz/w,radius:Math.min(p.radius,1.6+.5*top.height),solitary:p.solitary,conifer:p.conifer,finish:p.finish});
+    Object.assign(top,{x:mx/w,z:mz/w,radius:Math.min(p.radius,1.6+.5*top.height),solitary:p.solitary,conifer:p.conifer,look:p.look,finish:p.finish});
     for (const c of rest) gone.add(c);
   }
   if (gone.size) crowns.splice(0,crowns.length,...crowns.filter(c=>!gone.has(c)));

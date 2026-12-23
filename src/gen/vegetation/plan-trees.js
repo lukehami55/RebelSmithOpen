@@ -9,6 +9,7 @@ import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
+import {atWoodEdge} from './wood-edge.js';
 import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
@@ -47,7 +48,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   const ends=measured && rowEnds(tile);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
-  const push=(x,z,{radius,height=null,conifer=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
+  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -82,12 +83,19 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // On natural banks favour the region's water-loving broadleaves.
     const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
     if (wet && conifer!=null) conifer*=.35;
+    if (wet && needles!=null) needles-=1;
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
+    if (cramped && needles!=null) needles-=.7;
     if (!species && !leafType && stands?.length && site.woodAt?.(...at))
       leafType=stands.find(p=>within(p,...at))?.leafType;
     // What nobody planted is of the wood it stands in, also where the crowns do not close: the far trees ask the same.
-    const share=wooded || !managed && !cramped?tile.evergreen?.(...at) ?? null:null;
-    species??=chooseSpecies(local,{conifer,stand:share,wooded:wooded || share!=null,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
+    let share=wooded || !managed && !cramped?tile.evergreen?.(...at) ?? null:null,native=wooded || share!=null;
+    // A house set in an evergreen wood keeps some of that wood about it, and in the dry West most: little else grows there unwatered.
+    if (managed && !lawn && !cramped && !(height<7)) {
+      const about=tile.evergreen?.(...at) ?? 0;
+      if (about>local.conifers+.15) {const keeps=habitat.lon<-100?.75:.3;share=keeps*about+(1-keeps)*local.conifers;native=random()<keeps;}
+    }
+    species??=chooseSpecies(local,{conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
@@ -117,16 +125,18 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       size.radius*=k;size.scaleXZ*=k;
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
+    // The outer trees of a wood have the light from the side: they keep their limbs down to the brush.
+    const outer=wooded && canopy && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6);
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     // Surveyed crown bases take priority over the usual pruning of a
     // planted tree. In competition the lower limbs die back in shade.
     if (size.form==='fir' || size.form==='spruce') {
       // Vary the skirt between trees of one stand. The same pruning
       // height is consumed by the near model and the billboard.
-      const base=crownBase ?? size.height*(wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed);
+      const base=crownBase ?? size.height*(outer?.02+.05*tree.seed:wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed);
       tree.limb=Math.min(size.height*.36,base);
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
-      const base=crownBase ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
+      const base=(outer?Math.min(crownBase ?? Infinity,size.height*(.04+.09*tree.seed)):crownBase) ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
         wooded && !wet?size.height*(.24+.16*tree.seed):0);
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
@@ -142,6 +152,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
         roof>size.radius*aspect && Math.hypot(x-at[0],z-at[1])<size.radius*.35) {
       tree.aspect=aspect;tree.yaw=yaw+(tree.yaw>Math.PI?Math.PI:0);
     }
+    // Two trees of one form side by side are not seen from the same side: they would be twins.
+    if (!(tree.aspect>1)) for (let k=0;k<3 && index.some(tree.x,tree.z,(t,d)=>d<18 && t.form===tree.form && Math.cos(t.yaw-tree.yaw)>.6);k++) tree.yaw=(tree.yaw+2.1)%(Math.PI*2);
     if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
     trees.push(tree);
     index.add(tree);
@@ -188,7 +200,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (planted.has(tree) || !inside(bounds,x,z) || index.some(x,z,(o,d)=>d<2.2)) continue;
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),5)),near=canopy?.index.nearest(x,z,3);
     push(x,z,{radius:t.radius ?? near?.radius ?? 2.2+random()*1.8,measured:t.radius,leafType:t.leafType,height:t.height ?? null,finish:near?.finish,species:speciesOfTaxon(t.taxon,palette),named:Boolean(t.taxon || t.leafType),
-      conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,source:'mapped',reach:2.5},site.transitPit?.(tree));
+      conifer:/needle/.test(t.leafType ?? '')?1:t.leafType?0:near?.conifer ?? .2,needles:t.leafType?null:near?.needles,source:'mapped',reach:2.5},site.transitPit?.(tree));
   }
   for (const row of tile.vectors.treeRows ?? []) {
     const [w,n,e,s]=extentOf(row);

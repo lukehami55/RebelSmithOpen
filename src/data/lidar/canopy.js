@@ -259,6 +259,7 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     crown.multi+=Number(points.nr[i]>1);
     crown.hag.push(points.hag[i]);
   }
+  const habits=habitOf(crowns,model,label,points);
   const out=[];
   for (const crown of crowns.values()) {
     const area=crown.cells*cell*cell;
@@ -287,7 +288,39 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     out.push({x:crown.x/crown.weight,z:crown.z/crown.weight,height:top,radius:Math.sqrt(area/Math.PI),
       ...(branching?{branching:true}:{}),
       density:Math.min(1,Math.max(.15,.35*(1-crown.gap/crown.cells)+.65*Math.min(1,crown.points/area/1.6))),
-      crownBase:Math.min(top*.7,low),area});
+      crownBase:Math.min(top*.7,low),area,habit:habits.get(crown.k)});
+  }
+  return out;
+}
+
+/**
+ * How each crown is built, for telling needles from leaves from fronds (gen/vegetation/kind.js). Per crown, all without a scale:
+ * [through: the share of pulses that reached the ground beneath it (bare or thin crowns let them by), low, mid, high: the heights a quarter,
+ * a half and three quarters of its returns lie under, over its top, fill: the mean height of its cells over its top (a cone .5, a dome .8),
+ * multi: the share of returns from pulses that had several, rough: how broken its surface is, over its top, glow: how strongly it returns
+ * the light, over the open ground of the tile].
+ */
+function habitOf(crowns,{cols,rows,cell,box,height},label,points) {
+  const ground=new Map(),firsts=new Map(),strong=new Map(),soil=[],step=Math.max(1,Math.floor(points.n/60000));
+  for (let i=0;i<points.n;i++) {
+    const low=points.hag[i]<.5;
+    if (low && i%step===0 && points.nr[i]===1 && points.glow) soil.push(points.glow[i]);
+    const a=Math.floor((points.x[i]-box[0])/cell),b=Math.floor((points.z[i]-box[1])/cell);
+    if (a<0 || b<0 || a>=cols || b>=rows) continue;
+    const k=label[b*cols+a];
+    if (k<0) continue;
+    if (low) ground.set(k,(ground.get(k) ?? 0)+1);
+    else if (points.rn[i]===1 && points.hag[i]>=LOW) {firsts.set(k,(firsts.get(k) ?? 0)+1);strong.set(k,(strong.get(k) ?? 0)+(points.glow?.[i] ?? 0));}
+  }
+  soil.sort((a,b)=>a-b);
+  const open=Math.max(1,soil[soil.length>>1] ?? 1),sums=new Map(),out=new Map();
+  for (let c=0;c<label.length;c++) if (label[c]>=0) sums.set(label[c],(sums.get(label[c]) ?? 0)+height[c]);
+  for (const crown of crowns.values()) {
+    const hag=Float32Array.from(crown.hag).sort(),n=hag.length,first=firsts.get(crown.k) ?? 0,under=ground.get(crown.k) ?? 0;
+    if (!n) continue;
+    const top=Math.max(1,hag[n-1-Math.floor(n*.01)]),at=q=>hag[Math.floor(n*q)]/top;
+    out.set(crown.k,[under/Math.max(1,under+first),at(.25),at(.5),at(.75),sums.get(crown.k)/crown.cells/top,crown.multi/crown.points,
+      (crown.pairs?crown.rough/crown.pairs:0)/top,(strong.get(crown.k) ?? 0)/Math.max(1,first)/open].map(v=>Math.round(v*1000)/1000));
   }
   return out;
 }
