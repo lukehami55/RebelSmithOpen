@@ -8,6 +8,7 @@ import {fixedOf} from '../core/fixed.js';
 import {frame,inside,orientedBox} from '../gen/buildings/poly.js';
 import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
+import {LAMP_HOURS,lampTurn} from './lamp-hours.js';
 import {createShelter} from './season-shelter.js';
 
 const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56],FIELD_WHITE=[.95,.97,1],ROAD=[1,.85,.65];
@@ -90,7 +91,7 @@ export function createLamps({scene,instancer,world,renderer}) {
   // softer halo can still grow as the camera gets closer.
   const pixel={value:2/720};
   const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel},
-    vertexShader:`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;varying vec2 vUv;varying vec3 vTone;varying float vCore;
+    vertexShader:LAMP_HOURS+`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;varying vec2 vUv;varying vec3 vTone;varying float vCore;
       void main(){
         vUv=uv*2.-1.;
         vec3 eye=cameraPosition-place.xyz;
@@ -100,12 +101,12 @@ export function createLamps({scene,instancer,world,renderer}) {
         // even at grazing angles. Floodlight banks keep their narrower cone.
         float seen=aimed<.5?1.:cone<.5?smoothstep(0.,.028,facing)*(.68+.32*smoothstep(.035,.27,facing)):
           smoothstep(.02,.35,facing)*(.3+.7*smoothstep(.35,.85,facing));
-        vTone=tone*uNight*seen*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
+        vTone=tone*lampOn(fract(place.w),uNight)*seen*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
         if (seen<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
         // Drawn just before the lens, not through its housing.
         vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));
         float px=max(.0001,-m.z*pixel/projectionMatrix[1][1]);
-        float s=max(.34+place.w*.012+far*.0032,2.6*px);
+        float s=max(.34+floor(place.w)*.012+far*.0032,2.6*px);
         vCore=clamp(.14+.0016*far,1.65*px,5.5*px)/s;
         m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
       }`,
@@ -166,12 +167,12 @@ export function createLamps({scene,instancer,world,renderer}) {
       for (const d of f.doors ?? (f.door?[f.door]:[])) {
         // Neighbours also list the frontage. Only the tile holding the threshold supplies its pool.
         if (!d || d.x<west || d.x>=east || d.z<north || d.z>=south) continue;
-        if (!shop && !lobby && hashPoint(...fixedOf(d.x,d.z,world.origin),7)%5>1) continue;
+        if (!shop && !lobby && hashPoint(...fixedOf(d.x,d.z,world.origin),7)%5>2) continue;
         // Wall lamps throw their light out from the wall, not into the house.
         const x=d.x+d.dirX*(shop?2:1.2),z=d.z+d.dirZ*(shop?2:1.2),g=world.groundAt(x,z) ?? world.groundAt(d.x,d.z);
         if (g) {
           const high=(shop?3:lobby?2.8:2.4)+(d.lift ?? 0);
-          list.push({x:d.x+d.dirX*.3,y:g.y+high,z:d.z+d.dirZ*.3,r:shop?10:6,high,rgb,k:shop?.76:lobby?.56:.42,
+          list.push({x:d.x+d.dirX*.3,y:g.y+high,z:d.z+d.dirZ*.3,r:shop?10:6,high,rgb,k:shop?.76:lobby?.56:.42,turn:lampTurn(d.x,d.z),
             ux:d.dirX,uz:d.dirZ,throw:shop?2.2:lobby?1.8:1.3,wall:true,owner:'b:'+f.id});
         }
       }
@@ -190,17 +191,19 @@ export function createLamps({scene,instancer,world,renderer}) {
         const o=k*STRIDE,px=p.data[o],py=p.data[o+1],pz=p.data[o+2],scale=p.data[o+5];
         if (!scale) continue;
         const c=Math.cos(p.data[o+3]),s=Math.sin(p.data[o+3]);
+        // The whole part of a lens's last figure is its size, the rest its turn.
         let mx=0,mz=0,my=0;
+        const turned=lampTurn(px,pz);
         const n=kind.lens.length;
         for (const [ax,ay,az,...dir] of kind.lens) {
           const [lx,,lz]=turn(c,s,[ax,0,az]),aim=turn(c,s,dir);
-          lens.push(px+lx,py+ay*scale,pz+lz,kind.r*.5);tones.push(...kind.c);aims.push(...aim);
+          lens.push(px+lx,py+ay*scale,pz+lz,Math.floor(kind.r*.5)+.99*turned);tones.push(...kind.c);aims.push(...aim);
           mx+=(px+lx)/n;mz+=(pz+lz)/n;my+=(py+ay*scale)/n;
         }
         const [ux,,uz]=turn(c,s,[0,0,1]);
         // A floodlight may know how far off the middle of its field is (the packet's last figure): its heads are aimed across it.
         const reach=kind.shaft && p.data[o+11]>0?p.data[o+11]:kind.throw*scale,wide=kind.shaft?Math.max(1,reach/(kind.throw*scale)):1;
-        if (near(mx,mz)) still.push({x:mx,y:my,z:mz,r:kind.r*wide,high:kind.high*scale,rgb:kind.c,k:kind.k*Math.min(1.25,wide),...(kind.throw?{ux,uz,throw:reach,road:kind.road}:{})});
+        if (near(mx,mz)) still.push({x:mx,y:my,z:mz,r:kind.r*wide,high:kind.high*scale,rgb:kind.c,k:kind.k*Math.min(1.25,wide),turn:turned,...(kind.throw?{ux,uz,throw:reach,road:kind.road}:{})});
         if (kind.shaft) {
           const aim=turn(c,s,kind.lens[0].slice(3)),len=Math.hypot(kind.high*scale,kind.throw*scale)*.92;
           cones.push(mx,my,mz,len*.28);coneAims.push(...aim,len);

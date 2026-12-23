@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
+import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
 float bHash(vec2 p) {
@@ -56,6 +57,11 @@ function noiseTable() {
 // rooms dim together over a few minutes. Midnight is inside the quiet period.
 export const WINDOW_LIGHT=/* glsl */`
 uniform float uHour;
+// At dusk one household after another puts a light on. who: 0..1, steady for a room.
+float duskLight(float who,float night) {
+  float from=.06+.5*fract(who*7.31);
+  return smoothstep(from,from+.05,night)*mix(.75,1.,night);
+}
 float tenantLight(float tenant,bool home) {
   float start=(home?5.4:6.)+tenant*2.2;
   float end=(home?21.:17.)+tenant*(home?2.8:5.);
@@ -129,6 +135,7 @@ float gRough,gMetal,gAO,gSun,gF0;
 vec3 gEmissive,gT,gB,gN,gNm;
 uniform float uNight;
 uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
+${LAMP_HOURS}
 ${NOISE}`)
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
 ${pars}`)
@@ -164,7 +171,7 @@ ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${afterLights}`);
   };
   seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
-  const key='bldg-'+name+'-7';
+  const key='bldg-'+name+'-8';
   m.customProgramCacheKey=()=>key;
   return m;
 }

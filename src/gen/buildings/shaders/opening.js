@@ -602,7 +602,7 @@ const SURFACE=/* glsl */`
         float shift=tenantLight(r3,true);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
         vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
-        inside+=occupied*uNight*warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover)*(dark?.48:1.);
+        inside+=occupied*duskLight(r3,uNight)*warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover)*(dark?.48:1.);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);
         // Lobbies keep security light. Shop doors and displays dim together,
@@ -612,7 +612,7 @@ const SURFACE=/* glsl */`
         if (!suite && (style==18. || style==14.)) lit=mix(.38,.93,shift);
         vec3 lamp=mix(vec3(1.,.67,.38),vec3(1.,.92,.82),shop?trade:r2b);
         vec3 glow=lamp*(.023+.94*min(behind,vec3(.79))+.045*fall);
-        inside=lit*uNight*glow+(.014+behind*(shop?.78:.56))*(1.-uNight);
+        inside=lit*uNight*glow+(.014+behind*(shop?.24:.17))*(1.-uNight);
       }
       float seal=1.-smoothstep(.045,.125+px,min(edge,p.y));
       float recess=(.42+.58*gAO)*(1.-.22*seal)*shade;

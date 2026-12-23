@@ -4,6 +4,7 @@
 // Costs nothing by day. Texels are fixed to the world, so a pool never swims.
 import * as THREE from 'three';
 import {env} from './environment.js';
+import {LAMP_HOURS} from './lamp-hours.js';
 import {BUILDING_HASH,WINDOW_LIGHT,SHOP_LIGHT} from '../gen/buildings/shaders/common.js';
 
 export const FIELD=896;
@@ -62,6 +63,7 @@ const VERTEX=/* glsl */`
 ${BUILDING_HASH}
 ${WINDOW_LIGHT}
 ${SHOP_LIGHT}
+${LAMP_HOURS}
 in vec3 position;
 in vec4 place;in vec4 tone;in vec4 aim;
 in vec4 stopsA;in vec4 stopsB;
@@ -69,7 +71,9 @@ flat out vec4 vStopsA;flat out vec4 vStopsB;
 uniform vec3 field;uniform float night;
 out vec2 vAt;out vec4 vTone;flat out vec4 vPlace;flat out vec4 vAim;
 void main() {
-  vTone=vec4(tone.rgb*night,tone.a);vPlace=place;vAim=aim;
+  // The last beam stop of a lamp that stands still carries its turn (lamp-hours.js); headlamps, fires and shops go by the night alone.
+  bool beam=aim.z>.5 && aim.z<1.5;
+  vTone=vec4(tone.rgb*(beam || stopsB.w<0.?night:lampOn(stopsB.w,night)),tone.a);vPlace=place;vAim=aim;
   // The store's own window shader sets its hours. The first unused
   // beam-stop component carries the same suite number for these cards.
   if (aim.z>3.5) {
@@ -170,7 +174,8 @@ export function createLightField({renderer,scene,world}) {
   room(1);
   const put=(x,y,z,r,rgb,k,high,ux,uz,beam,throw_=0)=>{
     room(count+1);
-    data.set([x,y,z,r,rgb[0]*k,rgb[1]*k,rgb[2]*k,high,ux,uz,beam,throw_],count++*stride);
+    data.set([x,y,z,r,rgb[0]*k,rgb[1]*k,rgb[2]*k,high,ux,uz,beam,throw_],count*stride);
+    data[++count*stride-1]=-1;
   };
   const saved=new THREE.Color();
   // Each pass draws, and clears, only its own part of the map.
@@ -183,6 +188,7 @@ export function createLightField({renderer,scene,world}) {
         const style=l.suite!=null?(l.lobby?5:4):l.wall?3:l.road?2.25:l.throw?2:0;
         put(l.x,l.y,l.z,l.r,l.rgb,l.k,l.high,l.ux ?? 0,l.uz ?? 0,style,l.throw ?? 0);
         if (l.suite!=null) data[count*stride-8]=l.suite;
+        else if (l.turn!==undefined) data[count*stride-1]=l.turn;
       }
       fixed=count;
       uploadFixed=true;
@@ -285,7 +291,7 @@ export const LAMP_LIGHT=/* glsl */`
       streak = lampFilm * smoothstep(.65,.95,wn.y) * (.049*pow(along,11.)+.37*pow(core,47.));
     }
     // The film reflects the source before the light reaches the asphalt.
-    return a.rgb * rim * under * (diffuse * albedo + streak);
+    return a.rgb * rim * under * (diffuse * 1.5 * albedo + streak);
   }
 #endif
 `;

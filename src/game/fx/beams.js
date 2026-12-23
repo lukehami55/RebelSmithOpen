@@ -43,7 +43,7 @@ export function createBeams(scene) {
         // The combined road pool starts beyond the nose. Otherwise the
         // recessed fender lamps cast their own pool across the bumper.
         const origin=classic?v.front+.08:v.front-.5;
-        if (!trailer) env.beams.push({x:v.x+fx*origin,y:lensY,z:v.z+fz*origin,ux:fx,uz:fz,reach:42,rgb:COLD,k:1.7*v.head*near,high:lamp,lensY});
+        if (!trailer) env.beams.push({x:v.x+fx*origin,y:lensY,z:v.z+fz*origin,ux:fx,uz:fz,reach:42,rgb:COLD,k:2.1*v.head*near,high:lamp,lensY});
         if (!v.towing && v.brake>.02) env.beams.push({x:v.x+fx*v.rear,y:v.y+back,z:v.z+fz*v.rear,ux:-fx,uz:-fz,reach:6,rgb:RED,k:.85*v.brake*near,high:back,lensY:v.y+back});
         const c=Math.cos(v.yaw),sn=Math.sin(v.yaw);
         for (const side of [1,-1]) {
