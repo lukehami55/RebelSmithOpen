@@ -153,7 +153,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const windy=drive?smoothstep(10,60,speed)*.5*(st.inCar?.6:1):st.mode==='fly'?smoothstep(5,50,speed)*.42:smoothstep(3,30,Math.abs(st.vy))*.3;
     set(N.wind.g.gain,windy);set(N.windF.frequency,420+speed*26);
     set(N.nitro.g.gain,st.boosting && drive?.5:0,st.boosting?.03:.15);
-    set(N.rotor.g.gain,st.mode==='fly'?.1+.05*clamp(st.effort,0,1):st.droneDistance<30 && st.droneOn?.05*(1-st.droneDistance/30):0,.15);
+    set(N.rotor.g.gain,st.mode==='fly'?(st.rotor ?? 1)*(.1+.05*clamp(st.effort,0,1)):st.droneDistance<30 && st.droneOn?(st.rotor ?? 1)*.05*(1-st.droneDistance/30):0,.15);
     set(N.rotor.s.playbackRate,.86+.3*st.effort+speed*.0035,.1);
     set(N.horn.g.gain,st.horn && drive?.24:0,.012);
     const calm=1-smoothstep(4,20,drive?speed:0)*.8,high=st.mode==='fly'?smoothstep(10,80,st.altitude):0;
