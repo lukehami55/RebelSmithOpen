@@ -13,7 +13,8 @@ import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {DENT_FRAGMENT,DENT_NORMAL,DENT_VERTEX,SOIL_FRAGMENT} from './player-wear.js';
 import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
-import {bar,plate,pod} from './parts.js';
+import {bar,pod} from './parts.js';
+import {plateUniforms} from './plates.js';
 import {Shell,M} from './shell.js';
 import {addGrips,handTurn} from './grips.js';
 
@@ -79,7 +80,6 @@ function rearPanel(S,lenses,side) {
 function fascia(lenses,screen) {
   const S=new Shell();
   if (screen?.index) wipers(S,screen);
-  plate(S,-.236,2.218,1);
   for (const side of [-1,1]) {
     const strip=(points,m,front=false)=>{
       const face=points.map(([x,y,z])=>[x*side,y,z]);
@@ -101,18 +101,29 @@ function fascia(lenses,screen) {
 }
 
 // The original plate is black on a black diffuser. Reuse its UVs and
-// material slot for a light plate with a dark registration.
-function registration() {
-  const c=document.createElement('canvas');c.width=384;c.height=112;
+// material slot for a light plate with a dark registration. The one in front is a plate of its own, twice as wide as high.
+function registration(front=false) {
+  const c=document.createElement('canvas');c.width=384;c.height=front?192:112;
   const g=c.getContext('2d');
-  g.fillStyle='#18212b';g.fillRect(0,0,384,112);
-  g.fillStyle='#e3e3d4';g.fillRect(26,6,332,100);
-  g.fillStyle='#356179';g.fillRect(26,6,332,16);
-  g.fillStyle='#152238';g.font='bold 80px monospace';g.textAlign='center';
-  g.fillText('624 TKR',192,91,296);
+  g.fillStyle='#18212b';g.fillRect(0,0,384,192);
+  g.fillStyle='#e3e3d4';if (front) g.fillRect(3,3,378,186);else g.fillRect(26,6,332,100);
+  g.fillStyle='#356179';if (front) g.fillRect(3,3,378,34);else g.fillRect(26,6,332,16);
+  g.fillStyle='#152238';g.font=front?'bold 116px monospace':'bold 80px monospace';g.textAlign='center';
+  g.fillText('624 TKR',192,front?146:91,front?340:296);
+  if (front) {g.fillStyle='#8b8d8c';for (const x of [52,332]) for (const y of [22,172]) {g.fillRect(x-5,y-5,10,10);}}
   const map=new THREE.CanvasTexture(c);
   map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
   return map;
+}
+
+/** The front plate in its holder; shown only where the state asks for one. */
+function frontPlateOf() {
+  const S=new Shell(),y=-.236,z=2.218;
+  S.box(-.166,y-.088,z-.012,.166,y+.088,z+.012,M.gloss);
+  const map=registration(true),holder=colouredMesh(S,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4}));
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(.304,.152),new THREE.MeshStandardMaterial({map,roughness:.42}));
+  map.flipY=true;face.position.set(0,y,z+.0135);holder.add(face);holder.name='Front plate';
+  return holder;
 }
 
 // Grained leather, 30 mm to the tile: cells a millimetre or two across with soft valleys between them. The model's own
@@ -239,7 +250,8 @@ export function createPlayerCar(scene,assets) {
   const highStop={value:0},uSoil={value:.12};
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
-  let gloves=null,hands=true,glass=null;
+  let gloves=null,hands=true,glass=null,frontPlate=null;
+  const uGlow={value:0};
   function showCabin() {
     if (gloves) gloves.visible=inside && hands;
     if (glass) {
@@ -296,7 +308,7 @@ export function createPlayerCar(scene,assets) {
         // Leather over the dash and doors, a suede with no shine at the middle of the seats.
         if (n==='Interior 3 Carmine' || n==='Interior 1') {
           if (!grain) owned.push(grain=leather());
-          out.normalMap=grain;out.normalScale.set(.5,.5);out.roughness=n==='Interior 1'?.62:.54;out.envMapIntensity=1.15;out.aoMapIntensity=.7;
+          out.normalMap=grain;out.normalScale.set(.5,.5);out.roughness=n==='Interior 1'?.62:.54;out.envMapIntensity=1.5;out.aoMapIntensity=.5;
           if (n==='Interior 1') out.color.setHex(0x232427); else {out.vertexColors=true;out.color.setHex(0xffffff);}
         }
         if (n==='Interior 2') {out.color.setHex(0x37363a);out.roughness=.94;out.normalScale.multiplyScalar(.6);}
@@ -332,7 +344,7 @@ export function createPlayerCar(scene,assets) {
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
       const reflect=glass || /^Paint/i.test(m.name),soiled=reflect && !glass || m===inserts?.material;
       m.onBeforeCompile=s=>{
-        s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;
+        s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
           s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+LOCAL_SKY)
@@ -367,12 +379,14 @@ export function createPlayerCar(scene,assets) {
             outgoingLight=totalDiffuse+totalSpecular/max(.1,diffuseColor.a);
           #endif
           #include <opaque_fragment>`);
-        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;uniform float uSoil,uDamp;varying vec3 vWearAt;\n${WEAR_FRAGMENT}${DENT_FRAGMENT}`)
+        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;uniform float uSoil,uDamp,uGlow;uniform vec3 uDash;varying vec3 vWearAt;\n${WEAR_FRAGMENT}${DENT_FRAGMENT}`)
+          .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt;totalEmissiveRadiance+=diffuseColor.rgb*vec3(.86,.9,1.)*uGlow/(1.+14.*dot(to,to));}'}`)
           .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${glass?'':DENT_NORMAL}`)
           .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-soilFilm;\n#endif')
-          .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
+          .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),vec4(uWear.xyz*${glass?'1.':'.42'},uWear.w),${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
       };
-      m.customProgramCacheKey=()=>'player-car-5'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-6'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -413,6 +427,9 @@ export function createPlayerCar(scene,assets) {
     const guides=new Shell(),pane=source.getObjectByName('BodyWindshield'),screen=pane?.isMesh?bakedGeometry(pane,new THREE.Matrix4().multiplyMatrices(base,pane.matrixWorld)):null,inserts=fascia(guides,screen);
     screen?.dispose();body.position.y=LOWER;
     worn(inserts.material,false);owned.push(inserts.geometry,inserts.material);body.add(inserts);
+    frontPlate=frontPlateOf();body.add(frontPlate);
+    for (const o of [frontPlate,frontPlate.children[0]]) {worn(o.material,false);owned.push(o.geometry,o.material);}
+    owned.push(frontPlate.children[0].material.map);
     // The driver's door, on its own hinge.
     const doorNode=['BodyDoorLColor1','BodyDoorRColor1'].map(n=>source.getObjectByName(n)).filter(Boolean).sort((a,b)=>b.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x-a.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x)[0],doorSet=new Set();
     doorNode?.traverse(o=>doorSet.add(o));
@@ -480,6 +497,9 @@ export function createPlayerCar(scene,assets) {
     update(car,dt,{occupied=false,lights=false,ground=null,steer=0,wear=null,doorAngle=0,night=0,lost=0}={}) {
       const s=car.state;
       if (inside) display?.read(s);
+      // The instruments light the dash, the wheel and the doors round them; at noon one hardly sees it.
+      uGlow.value=inside?.14+.5*night:0;
+      if (frontPlate) frontPlate.visible=plateUniforms.uPlateGround.value.w>.5;
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
       uSoil.value=soilAfter(uSoil.value,s,dt,wet);
       for (const m of tyres) m.roughness=.86-.42*wet;
@@ -506,7 +526,7 @@ export function createPlayerCar(scene,assets) {
       highStop.value=levels.brake;
       // By day the brake lamps have the sun to beat, and the lamps ahead burn low whenever someone drives.
       levels.day=damp(levels.day,occupied?1:0,5,dt);
-      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*(.89+2.5*(1-night))+levels.head*(.19+.3*(1-night))+.02)*(1-.28*night)*intact;
+      for (const m of lamps.brake) m.emissiveIntensity=(levels.brake*(.89+.95*(1-night))+levels.head*(.19+.3*(1-night))+.02)*(1-.28*night)*intact;
       for (const m of lamps.head) m.emissiveIntensity=(levels.head*4.5+1.5*levels.day*(1-levels.head)+.05)*(1+night)*intact;
       for (const m of lamps.reverse) m.emissiveIntensity=levels.reverse*2.4;
       if (ground) {

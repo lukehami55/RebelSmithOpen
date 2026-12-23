@@ -71,7 +71,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
     assert.equal(body.object,shell);
     assert.ok(body.distance-guide.distance<.03);
   }
-  assert.deepEqual(labels,['624 TKR']);labels.length=0;
+  assert.deepEqual(labels,['624 TKR','624 TKR']);labels.length=0;
   const gloves=model.body.getObjectByName('Driving gloves');
   assert.equal(gloves.visible,false);
   assert.ok(gloves.geometry.index.count<=7200);

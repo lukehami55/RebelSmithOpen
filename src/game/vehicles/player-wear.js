@@ -31,12 +31,12 @@ float dentHurt(vec3 p,vec4 w) {
   float z=p.z/2.32,x=p.x/.98;
   return clamp(w.x*smoothstep(.45,.95,z)+w.y*smoothstep(.45,.95,-z)+abs(w.z)*smoothstep(.55,1.,x*sign(w.z))*(1.-smoothstep(.3,.95,abs(z))),0.,1.);
 }
-float dentCrease(vec3 p) {float n=wearNoise(p*vec3(3.4,5.2,3.1)+4.);return (1.-smoothstep(.0,.11,abs(n-.5)))+.45*(1.-smoothstep(.0,.09,abs(wearNoise(p*7.3)-.52)));}
+float dentCrease(vec3 p) {float n=wearNoise(p*vec3(3.4,5.2,3.1)+4.);return (1.-smoothstep(.0,.16,abs(n-.5)))*(.35+.65*smoothstep(.35,.6,wearNoise(p*2.1+9.)));}
 `;
 /** Creases tilt the shading normal; the paint on them stays as fine as it was. */
 export const DENT_NORMAL=/* glsl */`
 if (dot(uWear.xyz,uWear.xyz)>1e-5) {
-  float hurt=dentHurt(vWearAt,uWear),h=dentCrease(vWearAt)*.011*hurt,hx=dFdx(h),hy=dFdy(h);
+  float hurt=dentHurt(vWearAt,uWear),h=dentCrease(vWearAt)*.012*hurt,hx=dFdx(h),hy=dFdy(h);
   vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
   if (hurt>.02) {
     vec3 r1=cross(sy,normal),r2=cross(normal,sx);
