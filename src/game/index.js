@@ -142,7 +142,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const hud=options.hud===false?null:createHud({container,camera,world,index:traffic.index,units:options.units,onMap:onMapClick});
   const waypoint=createWaypoint({onArrive:m=>hud?.note(`You have arrived: ${m.title}`),onChange(m,why) {if (why==='set') hud?.note(`Waypoint set: ${m.title}`);else if (why==='cleared') hud?.note('Waypoint cleared');events.emit('waypoint',{mark:m,why});}});
   const beacon=createBeacon(scene,world);
-  const askPause=(why='')=>{if (paused || !spawned) return;events.emit('pause',{why});options.onPause?.(why);};
+  const askPause=(why='')=>{if (paused || !spawned) return;hud?.hints.learn('pause');events.emit('pause',{why});options.onPause?.(why);};
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
   wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
 
@@ -556,6 +556,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     time=now;
     world.solids.update(focus.x,focus.z);
     const mapped=hud?.mapOpen;
+    if (!mapped && spawned) hud?.hints.used(i,mode,input.locked);
     handle(i,dt);
     if (paused) return; // A controller map pick may have opened a new world.
     const stopped=zombies?.update(dt,mapped?{}:i);
@@ -698,7 +699,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (zombies) marks.car=null;
     marks.squad=zombies?.map ?? null;
     marks.target=cs.target;
-    return {mode,paused,time,focus,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
+    return {mode,paused,time,focus,locked:input.locked,yaw:activeYaw(),speed:mode==='drive'?s.speed:mode==='walk'?Math.hypot(w.vx,w.vz):Math.hypot(d.vx,d.vz),altitude:g?Math.max(0,focus.y-g.y):0,
       surface:mode==='drive'?v.surface:w.surface,firstPerson:rig.eyes,view:mode==='drive'?rig.driveView:rig.walkView,prompt,sprinting:w.sprinting,
       car:{x:s.x,y:s.y,z:s.z,yaw:v.heading(),forward:s.forward,rpm:s.rpm,gear:s.gear,throttle:s.throttle,brake:s.brake,nitro:s.nitro,boosting:s.boosting,health:v.health,fire:v.fire?.lit ?? 0,wrecked:v.wrecked,own:v.hero,dashboard:!!(v.hero && v.model?.ready),type:v.type ?? 'own',grounded:s.grounded,airTime:s.airTime,upY:s.upY,slide:v.slideAmount(),recovered:s.recovered ?? 0},
       walker:{x:w.x,y:w.y,z:w.z,vx:w.vx,vy:w.vy,vz:w.vz,grounded:w.grounded,phase:w.phase,surface:w.surface,swimming:w.swimming,under:w.swim?.under ?? 0,breath:swim?.state.breath ?? 1},drone:{x:d.x,y:d.y,z:d.z,vx:d.vx,vy:d.vy,vz:d.vz,recovered:d.recovered},
