@@ -12,6 +12,7 @@ import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
 // Three services carry NAIP, but not the same survey: the Forest Service's NAIP_plus on the federal GeoPlatform holds the newest
+// flight, in no state an older one than the other two and in twelve a newer (the catalogues, December 2026), so no year need be asked for
 // (Plymouth MN: the sharp 2023 flight, the one the node tools and the audit aerials read), The National Map's two an older, softer
 // one (other cars; hatching only a pale box). Raced, a block took whichever answered first, and every reading of the photograph
 // (stalls, hatches, islands, paint) changed with it. So they are asked in this fixed order, never raced: the next only once the one
