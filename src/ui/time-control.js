@@ -19,6 +19,15 @@ export function setPresets(sun) {
 }
 export const getPresets=()=>presets;
 export const SEASONS=[['Winter',.06],['Spring',.35],['Summer',.54],['Autumn',.775]];
+const USUAL=SEASONS.map(([,p])=>p);
+/** Spring and autumn come weeks apart from north to south: each button goes to the day they are at their best here.
+ *  year(phase) -> {autumn,bloom,leaf} (render/season-climate.js). Where a season hardly shows, its usual date stands. */
+export function setSeasonDays(year) {
+  const best=(a,b,score,least)=>{let at=null,most=least;for (let d=a;d<=b;d++) {const v=score(year(d/365));if (v>most) {most=v;at=d/365;}}return at;};
+  SEASONS[1][1]=best(60,165,s=>s.bloom*(.6+.4*s.leaf),.2) ?? USUAL[1];
+  SEASONS[3][1]=best(262,342,s=>s.autumn*(.35+.65*s.leaf),.25) ?? USUAL[3];
+  return SEASONS;
+}
 
 /** get() the hour; onDrag(h) while it moves; onPreset(h) glides there; onDone(h) to keep it. */
 export function createTimeControl({get,onDrag,onPreset,onDone}) {
@@ -49,7 +58,7 @@ export function createSeasonControl({get,onPick,pending=()=>false}) {
     const say=wait?'Loading season…':'';
     if (note.textContent!==say) note.textContent=say;
   };
-  const chips=el('div',{className:'chips four',role:'group','aria-label':'Season'},...SEASONS.map(([name,p])=>el('button',{type:'button',textContent:name,onclick() {onPick(p);paint(get());}})));
+  const chips=el('div',{className:'chips four',role:'group','aria-label':'Season'},...SEASONS.map((season,i)=>el('button',{type:'button',textContent:season[0],onclick() {onPick(SEASONS[i][1]);paint(get());}})));
   paint(get());
   return {root:el('section',{className:'time'},el('div',{className:'time-head'},el('h2',{textContent:'Season'}),out),chips,note),
     sync() {paint(get());}};

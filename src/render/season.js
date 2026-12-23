@@ -36,6 +36,8 @@ export function setSeason(next) {
   return s;
 }
 export const season=()=>phase;
+/** The state of any day here, without going there. */
+export const dayHere=p=>year.at(p);
 /** Both the clock and the storm can change the film. Neither can erase the other's contribution. */
 export function updateWetness() {
   carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*env.weather.film;
