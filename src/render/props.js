@@ -132,7 +132,8 @@ function wireGeometry(at,sag,thick=.014,steps=8) {
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([a[0],a[1]+r,a[2],a[0],a[1]-r,a[2],b[0],b[1]-r,b[2],a[0],a[1]+r,a[2],b[0],b[1]-r,b[2],b[0],b[1]+r,b[2],
         a[0],a[1]+r,a[2],b[0],b[1]-r,b[2],a[0],a[1]-r,a[2],a[0],a[1]+r,a[2],b[0],b[1]+r,b[2],b[0],b[1]-r,b[2]]),3));
-      g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(36).map((_,i)=>i%3===1?1:0),3));
+      // A cable is seen from below, its unlit side: facing up it would mirror the sky at a grazing angle and shine white.
+      g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(36).map((_,i)=>i%3===1?-1:0),3));
       out.push(tint(g,C.black));
     }
   }
