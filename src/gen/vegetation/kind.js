@@ -3,10 +3,11 @@
 // Sun, haze, camera and season differ from flight to flight far more than a spruce differs from the maple beside it, so a crown is
 // held against the middle of the crowns about it. Needles are dark in the infrared and lean to green beside blue; among crowns of one
 // width the taller is the conifer; and the laser runs through a conifer's thin tip and open whorls (few returns high in the crown,
-// fewer pulses split among leaves). The rates come of 548 surveyed street, park and garden trees of known species in 16 places; in 17
-// others, kept apart, the likelier kind was right for 79% of the crowns the laser saw, against 72% for the region's habit alone.
+// fewer pulses split among leaves). The rates come of 548 surveyed street, park and garden trees of known species in 16 places, 426 of
+// them seen by the laser. In 17 others, kept apart, the likelier kind was right for 79% of the crowns the laser saw, against 72% for
+// the region's habit alone.
 
-const LOOK={nir:0,bg:3},HABIT={fill:4,multi:5};
+const LOOK={nir:0,bg:3},HABIT={fill:0,multi:1};
 // The middle of the same figures over those places: what a tile with few crowns is held against.
 const MIDDLE={nir:.869,bg:.765,fill:.798,multi:.941};
 const CLEAR=2.4;

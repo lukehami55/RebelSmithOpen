@@ -3,7 +3,7 @@ const FEET=.3048006;
 const NOISE=new Uint8Array(256);
 for (const c of [7,18]) NOISE[c]=1;
 
-/** Points inside `box` from decoded nodes: {n,x,z,y,cls,rn,nr,glow}. y is in file units until `applyDatum`. */
+/** Points inside `box` from decoded nodes: {n,x,z,y,cls,rn,nr}. y is in file units until `applyDatum`. */
 export function gatherPoints(decoded,frame,box) {
   // Only the points of the window: the files hold many times as many.
   let capacity=0;
@@ -15,7 +15,7 @@ export function gatherPoints(decoded,frame,box) {
     }
   }
   const out={n:0,x:new Float32Array(capacity),z:new Float32Array(capacity),y:new Float32Array(capacity),
-    cls:new Uint8Array(capacity),rn:new Uint8Array(capacity),nr:new Uint8Array(capacity),glow:new Uint16Array(capacity)};
+    cls:new Uint8Array(capacity),rn:new Uint8Array(capacity),nr:new Uint8Array(capacity)};
   let n=0;
   for (const node of decoded) {
     const x0=frame.toX(node.x0),z0=frame.toZ(node.y0),ix=1/frame.kx,iz=1/frame.kz;
@@ -28,7 +28,6 @@ export function gatherPoints(decoded,frame,box) {
       out.cls[n]=node.cls[i];
       out.rn[n]=node.rn[i] || 1;
       out.nr[n]=node.nr[i] || 1;
-      out.glow[n]=node.glow?.[i] ?? 0;
       n++;
     }
   }

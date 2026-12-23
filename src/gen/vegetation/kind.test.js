@@ -5,8 +5,8 @@ import {chooseSpecies,CONIFERS,paletteFor,SPECIES} from './species.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
 
-const broad=()=>({radius:4,height:12,slim:3,look:[.95,.8,.8,.74,.8],habit:[.4,.5,.68,.83,.82,.98,.12,.4]});
-const spruce=()=>({radius:2.6,height:14,slim:5.4,look:[.72,.6,.8,.68,.8],habit:[.3,.45,.62,.8,.72,.85,.1,.3]});
+const broad=()=>({radius:4,height:12,slim:3,look:[.95,.8,.8,.74,.8],habit:[.82,.98]});
+const spruce=()=>({radius:2.6,height:14,slim:5.4,look:[.72,.6,.8,.68,.8],habit:[.72,.85]});
 
 test('a dark, slim crown among broad ones is judged a conifer, by laser and photo or by the photo alone',()=>{
   const crowns=[...Array.from({length:30},broad),spruce()];
