@@ -10,6 +10,7 @@ import {signKinds} from './props-signs.js';
 import {poleKinds} from './props-poles.js';
 import {furnitureKinds} from './props-furniture.js';
 import {lotKinds} from './props-lot.js';
+import {SPANS} from '../gen/props/spans.js';
 import {lampTable,lensShader} from '../game/traffic/lamps.js';
 
 export function createProps() {
@@ -110,7 +111,7 @@ export function createProps() {
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};
   }
   return {kinds:{...signKinds(make),...poleKinds(make),...furnitureKinds(make),...lotKinds(make),
-    wire:make(wireGeometry(),300,false,{wire:true}),
+    ...Object.fromEntries(Object.entries(SPANS).map(([kind,{at,sag}])=>[kind,make(wireGeometry(at,sag),300,false,{wire:true})])),
     // Overhead contact lines (gen/props/contact.js): tram and trolleybus wires, the span wires that hold them, steel poles.
     // Every sag chord stays within the conductor radius of its parabola.
     'wire.contact':make(wireGeometry([0],.06,.015,3),300,false,{wire:true}),'wire.trolley':make(wireGeometry([-.3,.3],.06,.015,4),300,false,{wire:true}),
@@ -120,12 +121,12 @@ export function createProps() {
 function catenaryPole() {
   return [cyl(.13,.09,8.3,C.dark,0,0,0,8),cyl(.2,.2,.5,C.dark,0,0,0,8),cyl(.1,.06,.2,C.dark,0,8.3,0,6),box(.1,.1,.5,C.steel,0,7.35,.25)];
 }
-// Sagging conductors along +z, unit length: at x across, sagging by `sag` at mid-span (scaled by the span's length).
-function wireGeometry(xs=[-1.1,-.45,1.1],sag=.75,r=.014,steps=8) {
+// Sagging conductors along +z, unit length: at x across and y up, sagging by `sag` at mid-span (scaled by the span's length).
+function wireGeometry(at,sag,thick=.014,steps=8) {
   const out=[];
-  for (const x of xs) {
+  for (const [x,y=0,r=thick] of at.map(q=>Array.isArray(q)?q:[q])) {
     const pts=[];
-    for (let k=0;k<=steps;k++) {const t=k/steps;pts.push([x,-sag*4*t*(1-t),t]);}
+    for (let k=0;k<=steps;k++) {const t=k/steps;pts.push([x,y-sag*4*t*(1-t),t]);}
     for (let k=0;k<steps;k++) {
       const a=pts[k],b=pts[k+1];
       const g=new THREE.BufferGeometry();

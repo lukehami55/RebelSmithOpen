@@ -21,6 +21,7 @@ const KINDS={
   'lamp.street':{lens:[[0,8.71,2.2,...DOWN]],high:8.7,r:24,k:1.5,c:ROAD,throw:2.6,road:true},
   'lamp.highway':{lens:[[0,11.9,3,...DOWN]],high:11.8,r:32,k:1.5,c:WHITE,throw:3.4,road:true},
   'lamp.residential':{lens:[[0,5.15,0,0,0,0]],high:5.1,r:15,k:1.1,c:SOFT},
+  'pole.arm':{lens:[[0,7.6,2.02,...DOWN]],high:7.6,r:20,k:1.3,c:ROAD,throw:2.2,road:true},
   'lamp.lot':{lens:row([-.78,.78],7.79,0,DOWN),high:7.8,r:23,k:1.5,c:WHITE},
   'lamp.flood':{lens:row([-1.21,-.61,0,.61,1.21],15.8,.2,tilted(.41)),high:15.6,r:46,k:1.5,c:FIELD_WHITE,throw:15.8/Math.tan(.41),shaft:1},
   'sport.lightPole':{lens:[...row([-1.4,-.47,.47,1.4],17.2,.37,tilted(.42)),...row([-1.4,-.47,.47,1.4],18,.37,tilted(.42))],high:17.6,r:48,k:1.7,c:FIELD_WHITE,throw:17.6/Math.tan(.42),shaft:1},

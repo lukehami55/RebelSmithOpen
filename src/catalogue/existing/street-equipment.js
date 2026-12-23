@@ -2,6 +2,7 @@ import {choice,piece,range,words} from './descriptor.js';
 
 import {Sink} from '../../gen/buildings/mesh.js';
 import {lettering} from '../../gen/buildings/signs.js';
+import {SPANS} from '../../gen/props/spans.js';
 
 const rows=[
   ['sign.stop','0.76 × 2.86 × 0.06','render/props-signs.js:37','gen/props/index.js:99',''],
@@ -19,8 +20,13 @@ const rows=[
   ['lamp.flood','3.14 × 16.35 × 0.77','render/props-poles.js:48','gen/props/index.js:158',''],
   ['signal.mast','1.46 × 7.18 × 1.99','render/props-poles.js:122','gen/props/index.js:73',''],
   ['signal.head','0.63 × 1.4 × 0.54','render/props-poles.js:122','gen/props/index.js:82',''],
-  ['pole.utility','2.78 × 10.62 × 2.28','render/props-poles.js:94','gen/props/index.js:158',''],
-  ['pylon','11.05 × 27.43 × 5.22','render/props-poles.js:106','gen/props/index.js:158',''],
+  ['pole.utility','2.52 × 10.62 × 0.45','render/props-poles.js:127','gen/props/pole-lines.js:212',''],
+  ['pole.line','2.52 × 10.62 × 0.34','render/props-poles.js:127','gen/props/pole-lines.js:212',''],
+  ['pole.single','0.34 × 10.88 × 0.34','render/props-poles.js:127','gen/props/pole-lines.js:212',''],
+  ['pole.tap','0.74 × 10.88 × 0.45','render/props-poles.js:127','gen/props/pole-lines.js:212',''],
+  ['pole.arm','0.28 × 0.8 × 2.22','render/props-poles.js:142','gen/props/pole-lines.js:220',''],
+  ['pole.guy','0.05 × 9.01 × 3.84','render/props-poles.js:146','gen/props/pole-lines.js:218',''],
+  ['pylon','11.05 × 27.43 × 5.22','render/props-poles.js:149','gen/props/index.js:158',''],
   ['hydrant','0.44 × 0.89 × 0.37','render/props-furniture.js:5','gen/props/index.js:157',''],
   ['bench','1.65 × 1.11 × 0.61','render/props-furniture.js:16','gen/props/index.js:157',''],
   ['bin','0.57 × 1.12 × 0.57','render/props-furniture.js:27','gen/props/index.js:157',''],
@@ -44,18 +50,21 @@ const rows=[
   ['lot.clearance','3.04 × 3.4 × 0.27','render/props-lot.js:51','gen/ground/lots/service.js:142',''],
   ['lot.air','1.08 × 1.83 × 0.71','render/props-lot.js:54','gen/ground/lots/service.js:169',''],
   ['lot.bollard','0.25 × 1.27 × 0.27','render/props-lot.js:58','gen/ground/lots/service.js:172',''],
-  ['wire','2.2 × 0.78 × 1','render/props.js:95','gen/props/index.js:225',''],
+  ['wire','2.2 × 0.78 × 1','render/props.js:114','gen/props/pole-lines.js:180',''],
+  ['wire.one','0.03 × 0.78 × 1','render/props.js:114','gen/props/pole-lines.js:182',''],
+  ['wire.low','0.15 × 2 × 1','render/props.js:114','gen/props/pole-lines.js:183',''],
 ];
 const labels={'lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lot':'Parking lot lamp','lamp.residential':'Residential lantern','lamp.flood':'Floodlight',
   'sign.bus':'Bus stop sign','sign.stop':'Stop sign','sign.street':'Street name blades','sign.oneway':'One-way sign','sign.yield':'Yield sign','sign.speed':'Speed limit sign',
   'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
-  'pole.utility':'Utility pole','utility.cover':'Manhole cover','tree.grate':'Tree grate','parking.meter':'Parking meter','bin.cart':'Wheeled bin','utility.transformer':'Ground transformer',
+  'pole.utility':'Utility pole with transformer','pole.line':'Utility pole','pole.single':'Single phase pole','pole.tap':'Single phase pole with transformer','pole.arm':'Street lamp on a pole','pole.guy':'Pole guy wire',
+  'utility.cover':'Manhole cover','tree.grate':'Tree grate','parking.meter':'Parking meter','bin.cart':'Wheeled bin','utility.transformer':'Ground transformer',
   'utility.cabinet':'Controller cabinet','lot.accessible':'Accessible parking sign','lot.stop':'Wheel stop','lot.menu':'Drive-through menu','lot.air':'Tyre air station',
-  'lot.clearance':'Clearance bar','lot.corral':'Shopping cart corral','lot.speaker':'Order speaker',bikerack:'Bicycle rack',pylon:'Power pylon',shelter:'Bus shelter',wire:'Overhead wires'};
+  'lot.clearance':'Clearance bar','lot.corral':'Shopping cart corral','lot.speaker':'Order speaker',bikerack:'Bicycle rack',pylon:'Power pylon',shelter:'Bus shelter',wire:'Overhead wires','wire.one':'Single overhead wire','wire.low':'House supply and phone cables'};
 export const streetEquipment=rows.map(([id,size,model,plan])=>{
   plan ||= {'lot.stop':'gen/ground/parking.js:35','lot.accessible':'gen/ground/parking.js:31'}[id];
   const name=labels[id] ?? words(id),options=[],fixed=['Unscaled model measures '+size+' m (width × height × depth).'];
-  const wire=id==='wire',signal=id.startsWith('signal.');
+  const wire=id in SPANS,signal=id.startsWith('signal.');
   if(!plan) fixed.push('Registered model with no placement in the baseline street planner.');
   if(id.startsWith('sign.')||['lot.accessible','lot.menu','lot.clearance','lot.corral','lot.air'].includes(id)) fixed.push('Printed faces keep their atlas colours when the post is tinted.');
   const faces={'sign.stop':'Red octagon with STOP','sign.bus':'Blue bus stop marker','sign.yield':'Inverted red and white triangle','sign.crossing':'Yellow pedestrian crossing diamond','sign.oneway':'One-way arrow','sign.parking':'Parking restriction','lot.corral':'Shopping cart return','lot.menu':'Two menu boards and one specials board','lot.clearance':'Overhead clearance sign','lot.air':'Air pump instructions','lot.accessible':'Wheelchair sign'};
@@ -70,14 +79,14 @@ export const streetEquipment=rows.map(([id,size,model,plan])=>{
     fixed.push('Heads mount at 5.35 m. The mast receives the phase in extra, but only the head uses it for light timing.');
   } else fixed.push('The extra placement value is unused.');
   if(id==='lot.corral')fixed.push('The lot planner sends a number from 0 to 2. All three draw the same frame and printed sign.');
-  if(wire){options.push(range('span','Pole spacing',1,60,.1,38,'m','context','Runs over 60 m are skipped.'),range('rise','Height difference',-10,10,.1,0,'m','observed','Preview interval. The terrain sets the actual rise.'));fixed.push('Three conductors sag 0.75 m. The renderer ignores width scale and shears the span by the height difference.');}
+  if(wire){options.push(range('span','Pole spacing',1,84,.1,40,'m','context','About 40 m in town, 60 m in the country. Longer runs than 84 m are skipped.'),range('rise','Height difference',-10,10,.1,0,'m','observed','Preview interval. The terrain sets the actual rise.'));fixed.push('Conductors sag '+SPANS[id].sag+' m. The renderer ignores width scale and shears the span by the height difference.');}
   if(!signal&&!wire&&!['mailbox','sign.speed'].includes(id)) fixed.push('The face and shape are built into the model. Variant has no visible effect.');
   const descriptor=piece({id,family:'Street furniture',name,what:signal?'One head per lane hangs from the far corner mast.':name+' placed along a street or in a parking area.',
     source:['src/'+model,...(plan?['src/'+plan]:[]),'src/render/props.js:18','src/render/instancer.js:135'],evidence:['Mapped roadside furniture, road class, lane layout and frontage.'],
     fixed,options,axes:wire?'':'xyz',yawSet:plan&&id!=='utility.cover'?'context':'manual',
     build:o=>{
       if(signal) return [{kind:'signal.mast',variant:o.reach,extra:o.phase},...Array.from({length:o.heads},(_,i)=>({kind:'signal.head',x:-(o.reach-.4)*(i+1)/o.heads,y:5.35,variant:o.phase,extra:o.offset}))];
-      if(wire) return [{kind:'pole.utility'},{kind:'pole.utility',z:o.span,y:o.rise},{kind:id,y:9.3,sz:o.span,sy:o.rise}];
+      if(wire) {const pole=id==='wire.one'?'pole.single':'pole.line';return [{kind:pole},{kind:pole,z:o.span,y:o.rise},{kind:id,y:{wire:9.3,'wire.one':10.36,'wire.low':7.62}[id],sz:o.span,sy:o.rise}];}
       return [{kind:id,variant:o.variant}];
     }});
   if(id==='sign.street'){

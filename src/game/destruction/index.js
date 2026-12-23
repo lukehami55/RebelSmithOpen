@@ -19,6 +19,7 @@ import {createShells} from './shell.js';
 import {members,panels} from './panels.js';
 import {STRIDE} from '../../core/packets.js';
 import {rng} from '../../core/rng.js';
+import {SPANS,onSpan} from '../../gen/props/spans.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 import {note,noting} from '../../world/undo.js';
@@ -244,25 +245,36 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       events.emit('dark',{x,y:n.y1,z});
     }
     if (rule.spark) effects.sparks(x,n.y0+.6,z,0,0,1.4,18);
-    if (rule.wires) cutWires(row[0],row[2],n.y1);
+    if (rule.wires) {cutWires(row[0],row[2],n.y1);withPole(row,how);}
     if (rule.jet) jets.push({x,y:n.y0+.1,z,t:0,life:45});
     if (rule.fuel) pump(x,n.y0,z);
     if (weapon==='fire' || !list.length) thud(rule.matter,x,n.y0+.5,z,4);
   }
+  /** The lamp on a pole, its guy, and its double from the tile beside it go down with it. */
+  function withPole(row,{dx=0,dz=0,speed=4}) {
+    for (const t of pieces.tilesNear(row[0],row[2],2)) for (const packet of t.instances ?? []) if (/^pole\./.test(packet.kind)) for (let o=0;o<packet.count*STRIDE;o+=STRIDE) {
+      const d=packet.data;
+      if (!d[o+6] || Math.hypot(d[o]-row[0],d[o+2]-row[2])>.3) continue;
+      const own=hideRow(source.instancer,packet,o);
+      ledger.row(t,packet.kind,own);
+      if (packet.kind!=='pole.guy') bodies.loosen(packet.kind,own,{dx,dz,speed,mode:'hinge',matter:'wood'});
+    }
+  }
   /** Conductors that ended at a pole come down and lie where they fall. */
   function cutWires(x,z,top) {
     const clusters=[];
-    for (const t of pieces.tilesNear(x,z,80)) for (const packet of t.instances ?? []) if (packet.kind==='wire') for (let k=0;k<packet.count;k++) {
+    for (const t of pieces.tilesNear(x,z,80)) for (const packet of t.instances ?? []) if (SPANS[packet.kind]) for (let k=0;k<packet.count;k++) {
       const o=k*STRIDE,d=packet.data,l=d[o+6];
       if (!l) continue;
       const ux=Math.sin(d[o+3]),uz=Math.cos(d[o+3]),ex=d[o]+ux*l,ez=d[o+2]+uz*l;
       if (Math.hypot(d[o]-x,d[o+2]-z)>.9 && Math.hypot(ex-x,ez-z)>.9) continue;
       const ya=d[o+1],rise=d[o+5];
       effects.sparks(d[o],ya,d[o+2],0,0,1.2,12);effects.sparks(ex,ya+rise,ez,0,0,1.2,12);
-      ledger.row(t,'wire',hideRow(source.instancer,packet,o));
-      for (const s of [-1.1,-.45,1.1]) for (let q=0;q<9;q++) {
-        const u=(q+.5)/9,px=d[o]+uz*s+ux*l*u,pz=d[o+2]-ux*s+uz*l*u,half=l/18*.99;
-        clusters.push({tris:null,c:[px,ya+rise*u-.75*4*u*(1-u),pz],axes:[[ux,0,uz],[uz,0,-ux],[0,1,0]],half:[half,.012,.012],loose:{boxes:[[0,0,0,half,.011,.011,[.03,.03,.032]]]}});
+      ledger.row(t,packet.kind,hideRow(source.instancer,packet,o));
+      const {at,sag}=SPANS[packet.kind];
+      for (const c of at) for (let q=0;q<9;q++) {
+        const half=l/18*.99,r=c[2]*.8;
+        clusters.push({tris:null,c:onSpan(c,sag,d[o],ya,d[o+2],d[o+3],rise,l,(q+.5)/9),axes:[[ux,0,uz],[uz,0,-ux],[0,1,0]],half:[half,r,r],loose:{boxes:[[0,0,0,half,r,r,[.03,.03,.032]]]}});
       }
     }
     if (clusters.length) wreck.add(clusters.slice(0,160),{materialFor,ruin,ground:(px,pz)=>world.groundAt(px,pz)?.y ?? top-9,random:()=>.5,castShadow:false,

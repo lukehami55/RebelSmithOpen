@@ -4,9 +4,9 @@ import {CELL,HOLLOW,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} 
 import {boxOf,discOverlap,segmentHit} from '../physics/shapes.js';
 import {standIns} from './standins.js';
 import {FORM_SIZE} from '../../gen/vegetation/species.js';
+import {SPANS,onSpan} from '../../gen/props/spans.js';
 
 const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1,NEAR=70;
-const WIRES=[-1.1,-.45,1.1],SAG=.75;
 // Instances with no body of their own: plants, parked cars (the fleet owns them), light and shadow cards, what floats flat or bends.
 export const SOFT=/^(veg:|car\.|light|glow|halo|pool\.light|shadow|decal|water\.(lily|reeds|cordgrass|far|deep)|reed|lily|bird|fish|butterfly|squirrel|animal|wildlife|people?\.)/;
 const hit={nx:0,ny:0,nz:0,t:0,material:'',mesh:null,tri:0},flat={depth:0,nx:0,nz:0,px:0,pz:0};
@@ -51,7 +51,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     const {bounds:[w,n],instances}=entry.tile,bins=entry.bins=Array.from({length:324},()=>[]),list=protos();
     for (const packet of instances ?? []) {
       if (SOFT.test(packet.kind) || !list[packet.kind]) continue;
-      const wire=packet.kind==='wire',shape=wire?null:shapeOf(list[packet.kind]);
+      const wire=SPANS[packet.kind],shape=wire?null:shapeOf(list[packet.kind]);
       if (!wire && !shape) continue;
       for (let k=0;k<packet.count;k++) {
         const d=packet.data,o=k*STRIDE;
@@ -149,7 +149,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
         best.standing=null;best.made=null;
         return;
       }
-      const packet=packets[p],shape=SOFT.test(packet.kind) || packet.kind==='wire' || !list[packet.kind]?null:shapeOf(list[packet.kind]);
+      const packet=packets[p],shape=SOFT.test(packet.kind) || SPANS[packet.kind] || !list[packet.kind]?null:shapeOf(list[packet.kind]);
       if (!shape) {best.standing+=packet.count-k;continue;}
       const to=Math.min(packet.count,k+64);
       made.push(...standIns(packet,shape,near,k,to));
@@ -217,11 +217,10 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
       eachBin(pieces(e),e.tile.bounds,x0,z0,x1,z1,q=>{
         if (!q.wire || seen.has(q)) return;
         seen.add(q);
-        const d=q.packet.data,o=q.o,l=d[o+6],rise=d[o+5];
-        if (!l || Math.max(d[o+1],d[o+1]+rise)<y0 || Math.min(d[o+1],d[o+1]+rise)-SAG>y1) return;
-        const ux=Math.sin(d[o+3]),uz=Math.cos(d[o+3]);
-        for (const s of WIRES) for (let k=0;k<8;k++) {
-          const a=k/8,b=(k+1)/8,at=t=>[d[o]+uz*s+ux*l*t,d[o+1]+rise*t-SAG*4*t*(1-t),d[o+2]-ux*s+uz*l*t],p=at(a),r=at(b);
+        const d=q.packet.data,o=q.o,l=d[o+6],rise=d[o+5],{at,sag}=q.wire;
+        if (!l || Math.max(d[o+1],d[o+1]+rise)<y0 || Math.min(d[o+1],d[o+1]+rise)+at.at(-1)[1]-sag>y1) return;
+        for (const c of at) for (let k=0;k<8;k++) {
+          const p=onSpan(c,sag,d[o],d[o+1],d[o+2],d[o+3],rise,l,k/8),r=onSpan(c,sag,d[o],d[o+1],d[o+2],d[o+3],rise,l,(k+1)/8);
           if (Math.max(p[0],r[0])<x0 || Math.min(p[0],r[0])>x1 || Math.max(p[2],r[2])<z0 || Math.min(p[2],r[2])>z1) continue;
           out.push([...p,...r]);
         }

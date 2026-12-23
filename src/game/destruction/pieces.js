@@ -6,6 +6,7 @@ import {ringGap} from '../../world/destruction.js';
 import {STRIDE} from '../../core/packets.js';
 import {CELL} from '../physics/solid.js';
 import {shapeOf} from '../core/solids.js';
+import {SPANS} from '../../gen/props/spans.js';
 
 const BIN=16;
 /** Lines strung between posts. `wire` on a prototype only says it is sheared (render/instancer.js): trailers and boxcars are too. */
@@ -41,7 +42,7 @@ export function createPieces(world) {
     if (list) return list;
     bins.set(tile,list=new Map());
     for (const packet of tile.instances ?? []) {
-      if (SOFT.test(packet.kind) || packet.kind==='wire' || !protoOf(packet.kind)) continue;
+      if (SOFT.test(packet.kind) || SPANS[packet.kind] || !protoOf(packet.kind)) continue;
       for (let k=0;k<packet.count;k++) {
         const o=k*STRIDE,key=Math.floor(packet.data[o]/BIN)*4096+Math.floor(packet.data[o+2]/BIN);
         if (!list.has(key)) list.set(key,[]);
