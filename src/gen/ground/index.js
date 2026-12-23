@@ -7,6 +7,7 @@ import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {finishMasks,finishPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
+import {edgeReader} from '../roads/edge.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
@@ -96,7 +97,7 @@ export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
   const fields=[...(vectors.farmland ?? []),...(tile.cropBoundaries ?? [])];
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields);
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields,edgeReader({roads:vectors.roads,paths:vectors.paths,imagery,housing:tile.housing}));
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);

@@ -83,11 +83,12 @@ export function plannedSection(road,base,lanes) {
     else if (l.kind==='buffer') l.width=Math.max(.3,Math.min(1.6,l.width));
   }
   // Kerbs from the survey: the inventory's shoulder type (2-6 paved, gravel or earth shoulders: no kerb; 7 barrier kerb) or OSM shoulder tags.
-  // A rural road the survey is silent on keeps the old kit's reading; one with shoulders gets no kerb.
+  // A rural road the survey is silent on keeps the old kit's reading; one with shoulders gets no kerb. Where the edge itself was read
+  // (roads/edge.js) the inventory's shoulder type does not overrule it: half the town streets it gives paved shoulders have a kerb behind them.
   const st=h?.shoulderType,shouldered=base.survey?.shoulders?.some(v=>v && v!=='no');
   // A street the inventory counts parking on (HPMS PARKING 1 one side, 2 both) parks at kerbs, whatever its shoulder type says: a town's main street.
   const parked=h?.parking===1 || h?.parking===2;
-  const curbed=isLoose(road) || st>=2 && st<=6 && !parked || shouldered?false:st===7?!freeway:base.curbed || parked && !freeway;
+  const curbed=isLoose(road) || !base.edging && st>=2 && st<=6 && !parked || shouldered?false:st===7?!freeway:base.curbed || parked && !freeway;
   // Shoulders: a freeway carriageway's from the inventory (right, left), a rural highway's both sides.
   const shoulders=list.some(l=>l.kind==='shoulder');
   if (!shoulders && freeway && road.oneway) {

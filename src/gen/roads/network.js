@@ -80,6 +80,7 @@ export function measureSides(points,imagery,min,max,blocked=null) {
   return reach.map(settle);
 }
 
+const KERBABLE=/^(trunk|primary|secondary|tertiary|unclassified|residential|living_street)$/;
 const DEFAULTS={
   // half width, min, max, speed m/s
   motorway:[7.6,5.2,15,29],trunk:[6.2,4.4,11,24],primary:[6.6,4.4,11,18],secondary:[6,4.2,10.5,18],tertiary:[5.4,4,8.5,15],
@@ -295,7 +296,8 @@ const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints
 
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 /** plan(road,section) -> a planned section or null (gen/streets2: the street engine's lanes). */
-export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null,fields=[]) {
+/** edging(road,stretch,section) -> what stands at its edges (roads/edge.js), or null: then how built-up it is says whether it has a kerb. */
+export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,plan=null,fields=[],edging=null) {
   let usable=dropShadows(roads).map(road=>({...road,section:null}));
   const read=readRoads(usable,box);
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
@@ -307,6 +309,10 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);
     road.section=sectionFor(road,seen?imagery:null,seen?buildings:[],seen?usable:[]);
+    if (edging && imagery && seen && KERBABLE.test(road.cls) && !road.section.freeway && !isLoose(road)) {
+      const found=edging(road,readingStretch(road.read ?? road.points),road.section);
+      Object.assign(road.section,{edging:found,curbed:found.kerb>.5 && (!road.link || road.section.curbed)});
+    }
     if (plan) road.section=plan(road,road.section) ?? road.section;
   }
   const uses=new Map(),places=new Map();
