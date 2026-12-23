@@ -59,7 +59,7 @@ Player car: Car Concept, Eric Chadwick / Darmstadt Graphics Group GmbH, 2024, CC
 (geometry compressed, textures re-encoded, model rescaled, wheels rigged and materials adjusted).
 https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
 Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
-(compressed, rescaled and rotor blur added).
+(compressed, rescaled, rotor blur added; changed: the name and mark on the hull are painted over).
 https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
 Both models: https://creativecommons.org/licenses/by/4.0/
 Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
