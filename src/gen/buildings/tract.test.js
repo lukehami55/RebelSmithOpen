@@ -29,6 +29,12 @@ test('old and mixed neighbourhoods are less of a piece than tracts',()=>{
   assert.ok(cohesion({year:1925,spread:8})<cohesion({year:1965,spread:30}) && cohesion({year:1965,spread:30})<cohesion({year:1965,spread:8}));
 });
 
+test('where the table does not know, a neighbourhood is mixed and not all of one doubtful kind',()=>{
+  const most=brick=>{let sum=0;for (let key=1;key<=200;key++) {const w=groupMaterials(group(key*7919,{brick})),of=q=>q[0]==='brick' || q[0]==='stone',b=w.filter(of).reduce((s,q)=>s+q[1],0);sum+=Math.max(b,1-b)/200;}return sum;};
+  assert.ok(most(.47)<.8 && most(.47)>.65,String(most(.47)));
+  assert.ok(most(.15)>.93,String(most(.15)));
+});
+
 test('a neighbourhood looks the same from any spot of it, whichever tile asks',()=>{
   const region={biome:'midwest'},a=districtStyle(100,80,region,'mid',1,group(11)),b=districtStyle(900,-340,region,'mid',1,group(11));
   assert.deepEqual(a.models,b.models);

@@ -28,11 +28,15 @@ export const wallOdds=(built,clad)=>wallShares(built)?.[FAMILY_OF[clad] ?? 'sidi
 
 /**
  * How much of a group wears its leading material. Homes put up within a dozen years of each other are a few builders' work and
- * match; where the years are spread, or the houses are older than tracts are, each was its owner's choice.
+ * match; where the years are spread, or the houses are older than tracts are, each was its owner's choice. `shares`: wallShares.
  */
-export function cohesion(built) {
-  const {year,spread=20}=built;
-  return year<1946?.8:spread<=12?.93:spread<=25?.88:.82;
+export function cohesion(built,shares=null) {
+  const {year,spread=20}=built,hold=year<1946?.8:spread<=12?.93:spread<=25?.88:.82;
+  if (!shares) return hold;
+  // Where the leading share is about half, one leader for all is a coin tossed for whole streets. Real groups of that kind are
+  // mixed too (their commonest material is on three quarters of the homes), and mixing them costs nothing on average.
+  const sure=Math.max(0,Math.min(1,(Math.max(shares.siding,shares.brick,shares.stucco)-.5)/.15));
+  return .52+(hold-.52)*sure;
 }
 
 /** The leading family of a group: the likelier, the surer (by the cube of its share). The same for every house of the group. */
@@ -47,7 +51,7 @@ export function leadOf(built,shares=wallShares(built)) {
 export function groupMaterials(built) {
   const shares=wallShares(built);
   if (!shares) return null;
-  const inner=claddingShares(built.state,built.year),tidy=ofAPiece(built),lead=tidy?leadOf(built,shares):null,hold=tidy?cohesion(built):0;
+  const inner=claddingShares(built.state,built.year),tidy=ofAPiece(built),lead=tidy?leadOf(built,shares):null,hold=tidy?cohesion(built,shares):0;
   const weight=k=>hold*(k===lead)+(1-hold)*shares[k],within={siding:0,brick:0,stucco:0};
   MATERIALS.forEach((m,i)=>{within[FAMILY_OF[m]]+=inner?inner[i]:Number(m===FAMILY_OF[m]);});
   return MATERIALS.map((m,i)=>{
