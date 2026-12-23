@@ -171,9 +171,9 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   const glow=roofSeen?luminance(roofSeen):0;
   const shown=roofSeen && district.tileRoof>.04?(glow>.075 && warm>.45 || glow>(district.tileRoof>.4?.17:.23) && warm>.1 && district.tileRoof>.15?true:glow<.05?false:null):null;
   // A roof nobody saw is metal only where metal is common: elsewhere it would be a guess that stands out. Of those seen, most
-  // metal is bright from above (bare, galvanized or a light paint), and few of the grey and brown ones are metal.
+  // metal is bright from above (bare, galvanized or a light paint), and few of the grey, tan and brown ones are metal.
   const metal=METAL_ROOF[g][(country?2:0)+Number(district.era==='old')],tone=roofTone?.tone ?? roofSeen;
-  const seam=(own*5.19+tint*9.43)%1<(tone?metal*(luminance(tone)>.21?2:.2):metal>.3?metal:0);
+  const seam=(own*5.19+tint*9.43)%1<(tone?metal*(luminance(tone)>.21 && warmth(tone)<.6?2:.2):metal>.3?metal:0);
   // No shingle is as bright as bare or white-painted metal.
   const pale=(roofTone?roofTone.pale:glow>.38) && !shown;
   // Blue and green roofs are painted metal, whatever the model says.

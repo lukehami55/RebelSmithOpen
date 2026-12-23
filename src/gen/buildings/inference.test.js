@@ -81,14 +81,15 @@ test('a picture that reads everything greener still shows its roofs, and its tre
 
 test('a roof nobody saw is no rare metal roof',()=>{
   const district=districtStyle(0,0,{biome:'midwest',lat:41},'mid'),model=district.models[0];
-  let dark=0,bright=0;
+  let dark=0,bright=0,tan=0;
   for (let i=0;i<4000;i++) {
     assert.notEqual(houseStyle(district,model,rng(i)).roofCode,ROOF.seam);
     if (houseStyle(district,model,rng(i),{roofSeen:[.12,.12,.12]}).roofCode===ROOF.seam) dark++;
     if (houseStyle(district,model,rng(i),{roofSeen:[.3,.3,.3]}).roofCode===ROOF.seam) bright++;
+    if (houseStyle(district,model,rng(i),{roofSeen:[.36,.3,.24]}).roofCode===ROOF.seam) tan++;
   }
-  // From above most metal is bright: a dark grey roof is nearly always shingle.
-  assert.ok(dark>0 && dark<20 && bright>dark*4 && bright<200,`${dark} ${bright}`);
+  // From above most metal is bright: a dark grey roof is nearly always shingle, and so is a tan one.
+  assert.ok(dark>0 && dark<20 && tan<20 && bright>dark*4 && bright<200,`${dark} ${bright}`);
 });
 
 test('a cold picture does not make blue roofs, and a blue roof among grey ones stays blue',()=>{
