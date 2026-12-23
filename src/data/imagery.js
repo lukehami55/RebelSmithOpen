@@ -20,11 +20,14 @@ import {decoded} from './decode-log.js';
 // service. A first service that only rests a moment after some refusals (net-queue.js) is waited for: a block that happened to be asked in that
 // moment would else show another year than its neighbours, and than itself on the next visit. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
 // GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
+// Beside a state line the first service holds two flights of one spot and shows whichever lies further north-west: the newest is asked
+// for (The National Map's two give that of themselves). It is the same one request, and takes no longer.
+const NEWEST='&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicAttribute',sortField:'year',sortValue:'3000',ascending:true,mosaicOperation:'MT_FIRST'}));
 const SERVERS=[
-  ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage'],
+  ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage',NEWEST],
   ['USGSNAIPImagery','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'],
   ['USGSNAIPPlus','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'],
-].map(([name,url])=>({name,url}));
+].map(([name,url,rule=''])=>({name,url,rule}));
 /** The survey every block should read; one from another service is remembered for a week, as finished tiles are (imagery-store.js). */
 export const PREFERRED=SERVERS[0].name;
 // How long the first service's rest after a burst of refusals is waited out, ms: its first rest (net-queue.js), not the longer ones after it.
@@ -78,7 +81,7 @@ async function turn(signal,bounds,work) {
 
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
 async function ask(server,query,signal,limit) {
-  const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:server===SERVERS[0]?REST:true});
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:server===SERVERS[0]?REST:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
