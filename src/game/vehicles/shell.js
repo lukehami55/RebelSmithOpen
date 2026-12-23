@@ -3,7 +3,7 @@
 //
 // Every vertex carries colour + paint mask (how much the instance paint replaces it)
 // and roughness, metalness, light kind.
-export const LIGHT={none:0,head:1,tail:2,left:3,right:4,reverse:5,marker:6,beaconA:7,beaconB:8,work:9,stop:10};
+export const LIGHT={none:0,head:1,tail:2,left:3,right:4,reverse:5,marker:6,beaconA:7,beaconB:8,work:9,stop:10,front:11};
 export const M={ // [r,g,b, paint, roughness, metalness]  linear colour
   paint:[1,1,1,1,.36,.22],
   glass:[.012,.016,.02,0,.07,.1],
@@ -72,7 +72,7 @@ export class Shell {
   }
   /** Area-weighted normals for vertices that have none, welding equal positions within [from,to). */
   smooth(from=0,to=this.count,crease=.35) {
-    const faces=[],at=new Map(),P=this.p,key=v=>`${Math.round(P[v*3]*5000)},${Math.round(P[v*3+1]*5000)},${Math.round(P[v*3+2]*5000)}`;
+    const faces=[],at=new Map(),P=this.p,key=v=>((Math.round(P[v*3]*5000)+65536)*131072+Math.round(P[v*3+1]*5000)+65536)*131072+Math.round(P[v*3+2]*5000)+65536;
     for (let t=0;t<this.i.length;t+=3) {
       const [a,b,c]=[this.i[t],this.i[t+1],this.i[t+2]];
       if (a<from || a>=to) continue;
@@ -88,7 +88,7 @@ export class Shell {
     for (const face of faces) for (let k=0;k<3;k++) {
       const v=face.v[k],sum=[0,0,0];
       for (const o of at.get(key(v))) if (o.u[0]*face.u[0]+o.u[1]*face.u[1]+o.u[2]*face.u[2]>crease) for (let q=0;q<3;q++) sum[q]+=o.n[q];
-      const l=Math.hypot(...sum) || 1,n=sum.map(q=>q/l),tag=`${v}|${n.map(q=>Math.round(q*60)).join()}`;
+      const l=Math.hypot(...sum) || 1,n=sum.map(q=>q/l),tag=((v*121+Math.round(n[0]*60)+60)*121+Math.round(n[1]*60)+60)*121+Math.round(n[2]*60)+60;
       face.v[k]=tag;
       if (!own.has(tag)) own.set(tag,{v,n});
     }
@@ -106,13 +106,15 @@ export class Shell {
     this.i=keep;
   }
   /** Give the triangles from index `from` on their place in the painted skin: each face takes the view it faces. */
-  dress(layout,from,uvOf,to=this.i.length) {
+  dress(layout,from,uvOf,to=this.i.length,ends=null) {
     const own=new Map(),P=this.p,uv=[0,0];
     for (let t=from;t<to;t+=3) {
       const [a,b,c]=[this.i[t]*3,this.i[t+1]*3,this.i[t+2]*3];
       const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2];
       const nx=Math.abs(uy*vz-uz*vy),ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz) || 1;
-      const view=Math.abs(nz)>.72*l?nz>0?2:3:ny>.42*l && ny>nx*.8?1:nx>Math.abs(nz)*.75?0:nz>0?2:3;
+      // The lip over the grille leans back: up to the grille's head it is still the face, and so behind.
+      const end=ends && ny>.42*l && Math.abs(nz)>.15*l && Math.abs(nz)>nx*.6?nz>0?(P[a+1]+P[b+1]+P[c+1]<ends[0]*3?2:-1):P[a+1]+P[b+1]+P[c+1]<ends[1]*3?3:-1:-1;
+      const view=end>0?end:Math.abs(nz)>.72*l?nz>0?2:3:ny>.42*l && ny>nx*.8?1:nx>Math.abs(nz)*.75?0:nz>0?2:3;
       for (let k=0;k<3;k++) {
         const v=this.i[t+k],tag=v*4+view;
         let id=own.get(tag);
@@ -126,6 +128,16 @@ export class Shell {
         this.i[t+k]=id;
       }
     }
+  }
+  /** Drop the vertices no triangle uses. */
+  compact() {
+    const to=new Int32Array(this.count).fill(-1),o={p:[],n:[],c:[],s:[],k:[],u:[]},wide={p:3,n:3,c:4,s:3,k:3,u:2};
+    let n=0;
+    this.i=this.i.map(v=>{
+      if (to[v]<0) {to[v]=n++;for (const a in o) for (let q=0,w=wide[a];q<w;q++) o[a].push(this[a][v*w+q]);}
+      return to[v];
+    });
+    return Object.assign(this,o);
   }
   append(o,[x,y,z]=[0,0,0],mirror=false) {
     const base=this.count,sx=mirror?-1:1;

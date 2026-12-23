@@ -4,7 +4,7 @@
 export const SKIN_PARS=/* glsl */`
 uniform sampler2D uSkin0,uSkin1;
 uniform float uReach;
-uniform vec4 uGrille,uCabinA,uCabinB;
+uniform vec4 uGrille,uLow,uCabinA,uCabinB;
 uniform vec3 uSecond,uSeat;
 varying vec2 vSkin;varying vec3 vEye;varying float vWho;
 float skinGlass,skinLamp;vec3 skinGlow;
@@ -119,7 +119,9 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
 /** Goes after the body's own colour: diffuse, bodyRough and bodyMetal stand. Needs vBody.a (paint mask), vAt, vLights. */
 export const SKIN_FRAGMENT=/* glsl */`
 skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
-if (vSkin.x>=0.) {
+if (vSkin.x< -1.5) {
+  diffuseColor.rgb=plateFace(vec2(-2.-vSkin.x,vSkin.y),vPlateSeed,fwidth(vSkin.x));bodyRough=.45;bodyMetal=0.;
+} else if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.
   bodyRough=mix(.205,.485,age);
@@ -156,7 +158,7 @@ if (vSkin.x>=0.) {
   diffuseColor.rgb*=1.-.3*(1.-smoothstep(.0,.013,g))*min(1.,.02/px);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006),groove*.94);
   bodyRough=mix(bodyRough,.8,groove);bodyMetal*=1.-groove;
-  float trim=edgeOf(s0.a,px),glass=edgeOf(s0.b,px),lamp=edgeOf(s1.r,px),amber=edgeOf(s1.g,px),bright=edgeOf(s1.b,px);
+  float trim=edgeOf(s0.a,px),glass=edgeOf(s0.b,px),lamp=edgeOf(s1.r,px),amber=edgeOf(s1.g,px),bright=vSkin.y<.34?edgeOf(min(s1.b,.0065-abs(s0.a-.0035)),px)*min(1.,.0095/px):edgeOf(s1.b,px);
   if (uSecond.r== -3. && !ahead && vSkin.y>.34) {
     // A high-sill hatch with a black tailgate garnish or a narrower chrome
     // strip, following the tail lamps without covering either light mask.
@@ -170,18 +172,26 @@ if (vSkin.x>=0.) {
   }
   vec3 tc=vec3(.013+.018*age);float tr=.48+.27*age,tm=0.;
   if (vSkin.y>.54 && vSkin.x<.49 && uGrille.w>.5) { // the grille's own bars
-    float in_=step(uGrille.x,vAt.y)*step(vAt.y,uGrille.y),f=px/.052,bars=abs(fract((vAt.y-uGrille.x)/.052)-.5)*2.,k;
+    float in_=step(uGrille.x,vAt.y)*step(vAt.y,uGrille.y),f=px/.052,k;
+    // A shallow grille has finer bars.
+    float pitch=uGrille.y-uGrille.x<.15?.03:.052,bars=abs(fract((vAt.y-uGrille.x)/pitch)-.5)*2.;f=px/pitch;
     if (uGrille.w<2.5 && uGrille.w>1.5) {vec2 m=vec2(vAt.x,vAt.y)/.034;m=abs(fract(vec2(m.x+m.y,m.x-m.y))-.5)*2.;k=smoothstep(.62-px*25.,.62+px*25.,max(m.x,m.y));k=mix(k,.35,clamp(px/.02,0.,1.));}
     else k=mix(smoothstep(.52-f*2.,.52+f*2.,bars),.42,clamp(f*1.6-.4,0.,1.));
     vec3 bar=uGrille.w>2.5?vec3(.42):vec3(.045);
-    tc=mix(vec3(.004),bar,k*in_);tr=mix(.8,uGrille.w>2.5?.25:.35,k*in_);tm=uGrille.w>2.5?k*in_*.8:0.;
+    // Lower down, thin slats across the intake under it.
+    float low=step(uLow.x,vAt.y)*step(vAt.y,uLow.y)*step(abs(vAt.x),uLow.z)*(1.-in_),slat=abs(fract((vAt.y-uLow.x)/.034)-.5)*2.;
+    k=mix(k,mix(smoothstep(.6-px*40.,.6+px*40.,slat),.3,clamp(px/.012,0.,1.)),low);in_=max(in_,low);
+    tc=mix(vec3(.004),mix(bar,vec3(.03),low),k*in_);tr=mix(.8,uGrille.w>2.5?.25:.35,k*in_);tm=uGrille.w>2.5?k*in_*.8*(1.-low):0.;
   }
   diffuseColor.rgb=mix(diffuseColor.rgb,tc,trim);bodyRough=mix(bodyRough,tr,trim);bodyMetal=mix(bodyMetal,tm,trim);
   float chrome=bright*(1.-lamp);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.62,.64),chrome);bodyRough=mix(bodyRough,.2,chrome);bodyMetal=mix(bodyMetal,.92,chrome);
   // Lamps.
   float bulb=bright*lamp,ring=smoothstep(.0,.022,s1.b),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
-  vec3 lens=ahead?mix(vec3(.028,.029,.032),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
+  // Today: small lenses in a dark case and a strip that burns by day. Before about 2010: clear glass over silvered bowls.
+  float older=step(uLow.w,-.5),strip=ahead && uLow.w>.5?edgeOf(s0.g,px)*lamp:0.,bowl=older*(.7+.16*sin(vAt.x*430.)*(1.-smoothstep(.001,.004,px))+.5*(vAt.y-uGrille.y+.04));
+  vec3 lens=ahead?mix(mix(vec3(.028,.029,.032),vec3(.24,.25,.265)*bowl,older),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
+  lens=mix(lens,vec3(.46,.47,.48),strip*.8);
   float rearLight=1.;
   if (!ahead && lamp>0.) {
     // The existing signed distance follows both the back and wraparound
@@ -203,9 +213,11 @@ if (vSkin.x>=0.) {
   }
   lens=mix(lens,ahead?lens:vec3(.6,.6,.62),bulb*(ahead?0.:1.));
   diffuseColor.rgb=mix(diffuseColor.rgb,lens,lamp);
-  bodyRough=mix(bodyRough,.1,lamp);bodyMetal=mix(bodyMetal,ahead?.25*bulb:.04,lamp);
+  bodyRough=mix(bodyRough,.1,lamp);bodyMetal=mix(bodyMetal,ahead?max(.25*bulb,.4*older):.04,lamp);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.17,.02),amber*lamp);
-  skinGlow+=ahead?vec3(1.,.93,.82)*5.*vLamp.x*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*vLamp.x*lamp:vec3(1.,.008,.006)*(vTail.x+vTail.y)*lamp*(1.-bulb)*(1.-amber)*rearLight;
+  float beam=uLow.w>.5?vLamp.x*smoothstep(.4,.85,vLamp.x):vLamp.x;
+  skinGlow+=vec3(.95,.98,1.)*strip*7.*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x));
+  skinGlow+=ahead?vec3(1.,.93,.82)*5.*beam*bulb*(.25+.75*ring)+vec3(1.,.93,.82)*.12*beam*lamp:vec3(1.,.008,.006)*(vTail.x+vTail.y)*lamp*(1.-bulb)*(1.-amber)*rearLight;
   skinGlow+=ahead?vec3(0.):vec3(1.,.97,.92)*2.2*vReverse*bulb;
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*1.7*turnOn,amber*lamp);
   skinGlass=glass;skinLamp=lamp;

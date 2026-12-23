@@ -16,6 +16,7 @@ export const env={
   uBloom:{value:0},  // blossom about leaf-out
   uRain:{value:0},   // falling precipitation outdoors
   uWet:{value:0},    // surface film from melting snow and rain
+  place:{lat:45,lon:-93}, // where we are (placeSeason)
   weather:{mode:'clear',cloud:0,film:0,shelter:0,localRain:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild

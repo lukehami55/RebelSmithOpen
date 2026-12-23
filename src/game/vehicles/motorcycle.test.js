@@ -16,7 +16,7 @@ test('a rider replaces a light vehicle only on suitable roads without consuming 
   for (let i=0;i<12000;i++) {
     const a=pickType(lane,12,on),b=pickType(lane,12,off,false,false);
     if (a==='motorcycle') {
-      assert.match(b,/^(sedan|suv|pickup|hatch|minivan|coupe|van)$/);
+      assert.match(b,/^(sedann?|suv|cuv[sml]|boxy|pickupn?|hatch|minivan|coupe|van)$/);
       count++;
     } else assert.equal(a,b);
   }

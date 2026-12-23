@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {parkCars} from './parking.js';
 import {demandRoll} from './parking-demand.js';
 import {hashPoint} from '../../core/rng.js';
-import {SPECS,TYPES} from '../../game/vehicles/specs.js';
+import {SPECS,TYPES,parkedBody} from '../../game/vehicles/specs.js';
+const familyOf=t=>[...new Set(Array.from({length:200},(_,i)=>parkedBody(t,(i+.5)/200)))];
 
 const stalls=Array.from({length:512},(_,i)=>({x:i%32*3,z:Math.floor(i/32)*7,fx:0,fz:1}));
 const rows=(use,long)=>parkCars(stalls.map(p=>({...p,use,long})),[0,0,100,120],()=>0,1).instances[0].data;
@@ -31,7 +32,7 @@ test('parallel parking varies inside the bay even for the longest fleet substitu
     const j=i*12,body=data[j+7],da=data[j+3],x=data[j]-p.x,z=data[j+2]-p.z;
     lateral=Math.max(lateral,Math.abs(x));
     along=Math.max(along,Math.abs(z));
-    for (const type of body===0?['sedan','coupe']:body===2?['suv','minivan']:[TYPES[body]]) {
+    for (const type of familyOf(TYPES[body])) {
       const s=SPECS[type];
       for (const a of [s.front,s.rear]) for (const b of [-s.width/2,s.width/2]) {
         assert.ok(Math.abs(a*Math.cos(da)-b*Math.sin(da)+z)<3.05);

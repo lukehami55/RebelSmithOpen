@@ -20,8 +20,9 @@ test('a body dives under the brakes, leans out of a turn and settles, at any fra
 });
 
 test('day lamps are for the newer cars, low beams for dusk and rain, and a few forget',()=>{
-  const cars=Array.from({length:400},(_,i)=>({who:.05+.95*((i*.618034)%1),finish:Math.floor(255*((i*.4142)%1)**2)})),share=(night,rain,level)=>cars.filter(f=>headOf(SPECS.sedan,f,night,rain)===level).length/400;
+  const cars=Array.from({length:400},(_,i)=>({who:.05+.95*((i*.618034)%1),finish:Math.floor(255*((i*.4142)%1)**2)})),share=(night,rain,level,type='van')=>cars.filter(f=>headOf(SPECS[type],f,night,rain)===level).length/400;
   assert.ok(share(0,0,.35)>.4 && share(0,0,.35)<.75 && share(0,0,1)===0);
+  assert.ok(share(0,0,.35,'cuvm')===1 && share(0,0,.35,'sedan')<.5,'a strip on today\'s shapes, few on those of the 2000s');
   assert.ok(share(.5,0,1)>.9 && share(.5,0,1)<1);
   assert.ok(share(0,.7,1)>.9 && share(0,.7,1)<1);
   assert.equal(share(1,0,1),1);

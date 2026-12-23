@@ -34,7 +34,7 @@ export function headOf(spec,f,night,rain) {
   if (spec.motorcycle) return 1;
   const who=f.who,forgets=chanceOf(who,37.7)<.05,late=chanceOf(who,13.1);
   if (night>(forgets?.8:.08+.24*late) || rain>.1+.3*late && !forgets) return 1;
-  return (f.finish<96 || spec.bus) && !spec.trailer?.35:0;
+  return (spec.lamp?.day || f.finish<(spec.old?24:96) || spec.bus) && !spec.trailer?.35:0;
 }
 // Roll (radians at 1 g of cornering), by how high and soft a body stands.
 const rollOf=s=>s.bus || s.cargo?.17:s.panel?.16:s.bed?.145:s.tractor?.1:s.height>1.6?.13:s.height<1.4?.075:.1;

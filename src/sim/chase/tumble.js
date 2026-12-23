@@ -2,7 +2,7 @@ import {clamp,damp} from '../../game/core/math.js';
 import {SPECS} from '../../game/vehicles/specs.js';
 
 const G=9.81;
-export const policeBodies={patrol:'police',interceptor:'coupe',unmarked:'sedan',pickup:'pickup',suv:'suv'};
+export const policeBodies={patrol:'police',interceptor:'coupe',unmarked:'sedann',pickup:'pickup',suv:'cuvl'};
 
 // A brief sideways skid loads one side of the suspension before it trips.
 // Pick the outcome once, independently of the number of frames rendered.

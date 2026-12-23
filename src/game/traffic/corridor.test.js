@@ -79,7 +79,7 @@ test('moving fleet follows neighbouring business uses without repeating blocks o
   const count=(list,re)=>list.filter(v=>re.test(v)).length;
   assert.ok(count(work,/pickup|van$/)>2*count(office,/pickup|van$/));
   assert.ok(count(family,/minivan/)>2*count(work,/minivan/));
-  assert.ok(count(water,/suv|pickup/)>count(office,/suv|pickup/));
+  assert.ok(count(water,/suv|cuv|boxy|pickup/)>count(office,/suv|cuv|boxy|pickup/));
   assert.notDeepEqual(work.slice(0,20),sample('warehouse',2).slice(0,20));
 });
 

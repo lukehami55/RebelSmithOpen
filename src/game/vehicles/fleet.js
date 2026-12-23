@@ -12,6 +12,8 @@
 //   fleet.removePacket(group)
 import * as THREE from 'three';
 import {buildBody,SPECS as BODY_SPECS,TYPES,wheelsOf} from './bodies.js';
+import {parkedBody} from './specs.js';
+import {letters,platesOf} from './plates.js';
 import {buildMotorcycle,motorcycle} from './motorcycle.js';
 import {contactTexture} from './contact.js';
 import {createFarLamps} from './far-lamps.js';
@@ -42,7 +44,7 @@ export function randomPaint(random) {
 }
 export function randomType(random) {
   const r=random();
-  return r<.34?'sedan':r<.64?'suv':r<.8?'pickup':r<.92?'hatch':r<.97?'van':'truck';
+  return r<.12?'sedan':r<.26?'sedann':r<.4?'cuvm':r<.49?'cuvs':r<.58?'cuvl':r<.65?'suv':r<.68?'boxy':r<.76?'pickupn':r<.83?'pickup':r<.88?'minivan':r<.92?'hatch':r<.97?'van':'truck';
 }
 
 // Assign finishes without consuming traffic RNG or creating more draw lists.
@@ -51,9 +53,9 @@ const freight=[[.65,.68,.7],[.085,.19,.29],[.47,.5,.51],[.34,.044,.028],[.77,.75
 const service=[[.57,.68,.75],[.32,.57,.66],[.66,.69,.71]],taxi=[.92,.46,.014];
 export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (traffic.js cabsOf)
   if (type==='trailer') return freight[Math.floor(seed*freight.length)];
-  if ((type==='sedan' || type==='minivan') && seed<cabs) return taxi;
-  if (type==='van' || type==='pickup' || type==='truck') {
-    const share=type==='pickup'?.16:type==='van'?.52:.62;
+  if ((type==='sedan' || type==='sedann' || type==='minivan') && seed<cabs) return taxi;
+  if (type==='van' || type==='pickup' || type==='pickupn' || type==='truck') {
+    const share=type[0]==='p'?.16:type==='van'?.52:.62;
     if (seed<share) return service[Math.floor(seed/share*service.length)];
   }
   return paint;
@@ -62,7 +64,7 @@ export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (tr
 // Keep age with the vehicle when drivers change or a parked car is claimed.
 // A few nearly new examples in every class, more road film on working stock.
 export function finishOf(type,seed) {
-  const work=['pickup','van','truck','semi','rig','trailer','bus'].includes(type);
+  const work=['pickup','pickupn','van','truck','semi','rig','trailer','bus'].includes(type);
   const service=type==='ambulance' || type==='police';
   const age=(seed*17+.31)%1;
   return Math.floor(255*(work?Math.sqrt(age):service?age*.48:age*age));
@@ -398,9 +400,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
     for (const t of Object.values(tiers)) {tierAll.push(t);listsAll.push(listsOf(t));}
     const styleOf={};
-    for (const type of TYPES) styleOf[SPECS[type].wheel]??=type;
+    letters();
+    for (const type of TYPES) for (const style of SPECS[type].wheels ?? [SPECS[type].wheel]) styleOf[style]??=type;
     for (const style of Object.keys(styleOf)) {
-      const shell=buildWheel({...SPECS[styleOf[style]],radius:1});
+      const shell=buildWheel({...SPECS[styleOf[style]],wheel:style,radius:1});
       wheels[style]=instanced(group,geometryOf(shell),wheelMaterial,96,{persist:true});
     }
     wheelAll.push(...Object.values(wheels));
@@ -633,7 +636,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
   }
   const serial={};
-  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,cabs=0,basePaint=null,finish=0}) {
+  function add({type='sedan',x=0,y=0,z=0,yaw=0,pitch=0,roll=0,paint=[.5,.5,.5],fixed=false,cabs=0,basePaint=null,finish=0,rim=null}) {
     if (!SPECS[type]) type='sedan';
     // Packet order can change with tile loads. Keep parked finishes tied to
     // their spot and preserve them when take() promotes one to a live car.
@@ -641,8 +644,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const seed=fixed?Math.abs(Math.sin(x*43.71+z*17.83)*8191)%1:((serial[type]=(serial[type] ?? 0)+1)*.61803398875)%1;
       paint=fleetPaint(type,paint,cabs,seed);
       finish=finishOf(type,seed);
+      const {wheels:rims,wheel}=SPECS[type];
+      rim=rims?rims[Math.floor(seed*7919)%rims.length]:wheel;
     }
-    const car={type,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};
+    const car={type,rim:rim ?? SPECS[type].wheel,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};
     pose(car);
     cars.add(car);
     moving.add(car);
@@ -701,7 +706,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const axlesOf=new Map();
   /** Wheels for one vehicle near the camera. */
   function pushWheels(car,into=null) {
-    const {spec}=car,list=wheels[spec.wheel],m=car.matrix;
+    const {spec}=car,list=wheels[car.rim],m=car.matrix;
     spins[3]=car.wear[3];
     let all=axlesOf.get(spec);
     if (!all) axlesOf.set(spec,all=wheelsOf(spec));
@@ -808,7 +813,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         if (!(d>MOVE*1.2 && Math.acos(Math.max(-1,Math.min(1,(dx*cone[0]+dy*cone[1]+dz*cone[2])/d)))+Math.asin(MOVE/d)<cone[3]-TURN)) {loose.push(car);continue;}
       }
       if (nearEdge(d)) {loose.push(car);continue;}
-      if (d<near) {gather(t.near,car);gather(wheels[car.spec.wheel],car);}
+      if (d<near) {gather(t.near,car);gather(wheels[car.rim],car);}
       if (d>bands.mid[0] && d<bands.mid[3]) gather(t.mid,car);
       if (!deep) {if (d>bands.low[0] && d<bands.low[3]) gather(t.low,car);if (d>bands.far[0]) gather(t.far,car);}
       else if (d>bands.low[0]) {
@@ -1067,7 +1072,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function update(camera,dt,time=0,own=false) {
     if (own) ownedAt=performance.now();else if (performance.now()-ownedAt<250) return;
     if (!cars.size) {
-      if (built) for (let i=0;i<listsAll.length;i++) for (const l of listsAll[i]) {l.begin();l.end();}
+      // The last one gone: its wheels, its shadow on the road and its lamps too.
+      if (built) {
+        for (const list of [...listsAll,wheelAll,...openedAll.map(o=>[o.body,o.door]),[contact]]) for (const l of list) {l.begin();l.end();}
+        lamps.begin(camera,camera.view?.fullHeight ?? camera.userData?.height);lamps.end();
+      }
       return;
     }
     if (!built) build();
@@ -1076,6 +1085,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     uniforms.uViewer.value.set(vx,vy,vz);
     const cone=coneOf(camera);
     uniforms.uTime.value=time%1000;
+    platesOf(env.place.lat,env.place.lon);
     VX=vx;VY=vy;VZ=vz;CONE=cone;DT=dt;
     for (let i=0;i<tierAll.length;i++) {
       const t=tierAll[i],ls=listsAll[i];
@@ -1145,7 +1155,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (let k=0;k<packet.count;k++) {
       const o=k*STRIDE,d=packet.data;
       if (taken.has(spot(d[o],d[o+2]))) continue;
-      const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,base=TYPES[Math.round(d[o+7])] ?? 'sedan',kind=base==='sedan' && h<.12?'coupe':base==='suv' && h<.18?'minivan':base;
+      const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,kind=parkedBody(TYPES[Math.round(d[o+7])] ?? 'sedan',h);
       // `extra` is grade in radians. Garage rows face across their ramp,
       // while other stalls sample height along the length of the vehicle.
       const deck=d[o+4]>1.5,grade=d[o+11];

@@ -14,6 +14,7 @@ const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2
 /** A new place: latitude, longitude and the height of its ground. */
 export function placeSeason(lat,lon,height=0) {
   const key=`${lat.toFixed(2)},${lon.toFixed(2)},${Math.round(height/20)}`;
+  env.place.lat=lat;env.place.lon=lon;
   if (key!==at) {at=key;year=yearOf(lat,lon,height);best=null;}
   return setSeason(phase);
 }
