@@ -108,16 +108,25 @@ function wood(shape,plant,{trunkSides,limbSides,steps,minRadius=0,flare=1.55}) {
   for (const [y,k] of foots) {pts.push(at(y));radii.push(r0*k);}
   const rest=trunkSides<5?[3,trunk.length-1]:trunk.map((_,i)=>i).slice(1);
   for (const i of rest) if (nodes[i].p[1]>pts.at(-1)[1]+.05) {pts.push(nodes[i].p);radii.push(nodes[i].r);}
+  // The trunk runs on into its thickest leader, to a point: a bare tree is no post with twigs about its head.
+  const last=trunk.length-1;
+  let leader=null;
+  for (const l of limbs) if (l.ids[0]===last && nodes[l.ids.at(-1)].p[1]>nodes[last].p[1] && !(leader && nodes[l.ids[1]].r<=nodes[leader.ids[1]].r)) leader=l;
+  if (leader) for (const k of [2,5]) {pts.push(nodes[leader.ids[k]].p);radii.push(k===5?nodes[leader.ids[5]].r*.42:nodes[leader.ids[k]].r);}
+  else radii[radii.length-1]*=.5;
   const ground=foots.length-1;
   shape.at=0;
   shape.tube(pts,radii,trunkSides,layer,{tile,flex:t=>t*t*.12,ao:t=>t<.05?.55:t<.2?.78:.98,
     lobes:trunkSides>=8?k=>k<ground?[5,.13*(1-k/ground),spec.seed]:null:null});
   if (trunkSides>=8 && spec.roots!==0) surfaceRoots(shape,r0*flare,layer,tile,rng(spec.seed+7));
   if (!limbSides) return;
-  for (const {ids,clump} of limbs) {
+  for (const limb of limbs) {
+    const {ids,clump}=limb;
+    if (limb===leader) continue;
     if (nodes[ids[2]].r<minRadius) continue;
     const keep=ids.filter((_,k)=>k===0 || k===ids.length-1 || k%Math.max(1,Math.round((ids.length-1)/steps))===0);
-    const p=keep.map(k=>nodes[k].p),r=keep.map((k,i)=>i===0?Math.min(nodes[k].r,nodes[ids[1]].r*1.15):nodes[k].r);
+    // Drawn out to a point among its twigs, which is all there is to see of it once the leaves are down.
+    const p=keep.map(k=>nodes[k].p),r=keep.map((k,i)=>i===0?Math.min(nodes[k].r,nodes[ids[1]].r*1.15):i===keep.length-1?nodes[k].r*.42:nodes[k].r);
     shape.at=woodRank(nodes[ids[2]].r);
     shape.tube(p,r,limbSides,layer,{tile,hold:holdOf(clump,plant.flat),flex:t=>.1+.28*t*Math.min(1,p[0][1]/H+.4),ao:t=>ao(lerp(p[0],p.at(-1),t))});
   }
@@ -147,9 +156,10 @@ export function broadleafNear(plant) {
     const sideTwigs=spec.sideTwigs ?? 3;
     shape.at=woodRank(end.r*.5);
     for (let k=0;k<sideTwigs;k++) {
-      const d=norm(add(norm(jitter(random,1)),[0,.25,0])),start=lerp(nodes[ids.at(-2)].p,end.p,random());
+      // On the way the limb was going, fanned out: a fork, not a burr.
+      const from=nodes[ids.at(-2)].p,d=norm(add(add(norm(jitter(random,1)),norm(sub(end.p,from)),.75),[0,.2,0])),start=lerp(from,end.p,.25+.6*(k+random())/sideTwigs);
       const tip=[c.p[0]+d[0]*c.size*.75,c.p[1]+d[1]*c.size*.75*flat,c.p[2]+d[2]*c.size*.75];
-      shape.tube(bezier(start,add(lerp(start,tip,.5),[0,c.size*.08,0]),tip,2),[end.r*.8,end.r*.55,end.r*.3],3,LAYER[spec.bark],{tile:1,hold,flex:t=>.35+.2*t,ao:()=>.62});
+      shape.tube(bezier(start,add(lerp(start,tip,.5),[0,c.size*.08,0]),tip,2),[end.r*.6,end.r*.4,end.r*.14],3,LAYER[spec.bark],{tile:1,hold,flex:t=>.35+.2*t,ao:()=>.62});
     }
     const masses=Math.ceil(n/spec.massEvery),shift=random();
     for (let k=0;k<n;k++) {

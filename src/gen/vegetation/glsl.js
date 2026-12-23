@@ -3,6 +3,19 @@
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
+/** Of the cards of a bare plant, those whose hash is under this (less a little, for the fade) stay, for their twigs; and grow this much
+ *  inward from the crown's edge, so that every spray springs from the end of its limb. */
+export const BARE_KEEP='.5';
+/** (Cards already grown to stand for others reach as far as they need.) */
+export const BARE_GROWN='float vegBareGrown(float s) {return max(s,min(s*1.65,1.75));}\n';
+// How much of a texel twigs must fill to be cut out, near by, and the side of their mask (textures.js).
+const TWIG_CUT='.3',TWIG_SIDE=256;
+export const TWIG_COVER=`
+/** Texels of the twig mask across one pixel. */
+float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SIDE}.;}
+/** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
+float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*1.15),smoothstep(.6,1.5,foot));}
+`;
 
 // Instances are read straight from InstancePacket rows (STRIDE 12).
 export const INSTANCE=`
@@ -27,7 +40,7 @@ vec2 vegFade(float d) {
 // (uDetail.z) to keep its leaf mass, and the outline, the light and the sway are those of the near model at every distance. Leaving, a card
 // folds into the point it grows from over its own share of distance, so in no frame does more than a sliver change.
 // uDetail: (distance of full detail, how fast it thins, how much the rest grows, least share kept); x 0: a model of fixed detail.
-export const FOLD=`
+export const FOLD=BARE_GROWN+`
 attribute vec4 vegRoot;
 attribute float vegRank;
 uniform vec4 uDetail;
@@ -66,8 +79,8 @@ vec2 vegSeason(float code,float height) {
   float turned=smoothstep(lag*.75,.64+lag*.52,uAutumn);
   float shed=clamp(.12+r*.22-late*.48+exposure*.09,0.,.43);
   float leaf=clamp((uLeaf-shed)/.57,0.,1.);
-  // Some oaks hold their dead leaves all winter; desert leaflets drop only half.
-  if (c==4. && r>.72) leaf=max(leaf,.6*smoothstep(.6,1.,uAutumn));
+  // Young oaks (and beeches) hold some dead leaves all winter, old ones hardly ever; desert leaflets drop only half.
+  if (c==4.) leaf=max(leaf,.42*smoothstep(.7,.8,r-.2*smoothstep(7.,15.,height))*smoothstep(.6,1.,uAutumn));
   if (c==7.) leaf=max(leaf,.45);
   // Pears, cherries and crabapples flower on bare wood before they leaf.
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
@@ -82,16 +95,20 @@ float vegSnowRetention(float code,float ao,float up) {
 `;
 // Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).
 // -> (leaf cover, twig cover) of a texel. Shared by the colour and the depth pass, so they never disagree.
-// twigW = fwidth(twigs), taken by the caller before any branch: a derivative inside one makes the compiler run every branch for every pixel.
+// foot = vegFoot(uv), taken by the caller before any branch: a derivative inside one makes the compiler run every branch for every pixel.
 export const SHED=`
 float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
-vec2 vegShed(float leafCover,float twigs,float twigW,vec2 uv,float on,float card) {
+${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
   if (on>=.999) return vec2(leafCover,0.);
   float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
-  // Twigs thinner than a pixel are a haze: their share of it, not a cut.
-  return vec2(leafCover*kept,mix(clamp((twigs-.42)/max(twigW,.04)+.5,0.,1.),twigs*.8,smoothstep(.15,.5,twigW))*(1.-kept));
+  return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
 }
+`;
+// Bare twigs by class: grey-brown, red maples and the flowering trees redder. The light comes through a bare crown: little of it is shaded.
+export const TWIG=`
+vec3 vegTwigTone(float code) {float c=floor(code);return (c==2.?vec3(.112,.08,.07):c==5.||c==6.?vec3(.098,.076,.07):vec3(.104,.09,.076))*(.8+.4*fract(code));}
+float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
 export const TURN=`
@@ -140,6 +157,8 @@ vec3 vegThrough=vec3(0.);
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 float vegAo=1.;
 float vegLeaf=0.;
+// The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
+float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
@@ -147,6 +166,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
   float lit=mix(saturate(nl),pow2(saturate((nl+.3)/1.3))*.86+.14*saturate(nl),vegLeaf);
+  lit=mix(lit,.3+.12*nl,vegSticks);
   // The outer leaves transmit a low sun. Several layers inside the crown
   // absorb it. Keep the waxy grazing reflection broad and in the shadow test.
   float toward=saturate(dot(geometryViewDir,-directLight.direction));

@@ -1,7 +1,9 @@
 // Bakes every tree form's near model into an impostor atlas: one array layer per
 // form, AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
-// frame's camera (so the impostor can correct parallax between frames) and occlusion; and the cover of the tree bare, its twigs and wood (one channel).
+// frame's camera (so the impostor can correct parallax between frames) and occlusion; and of the tree bare the share of the sky its wood and
+// twigs hide (one channel).
 import * as THREE from 'three';
+import {BARE_GROWN,BARE_KEEP,TWIG_COVER} from './glsl.js';
 
 export const AZIMUTHS=8;
 export const ELEVATIONS=[0,.35,.75,1.25];
@@ -13,12 +15,16 @@ const vertex=`
 precision highp float;
 in vec3 position;in vec3 normal;in vec2 uv;in vec4 vegData;in vec4 vegRoot;in float vegRank;
 uniform mat4 projectionMatrix;uniform mat4 viewMatrix;uniform vec4 uView;uniform vec2 uThin;
-out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;
+uniform float uBare;
+${BARE_GROWN}out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;
 void main() {
   vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
   // The model as it stands where the impostor takes over (glsl.js vegGrown at that distance): the two then share one outline.
   float k=uThin.x*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
   if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y);
+  // Bare, the same cards are let go as in the near tier (materials.js STAND).
+  if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s*=smoothstep(0.,1.,(${BARE_KEEP}-fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453))/.15);
+  if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s=vegBareGrown(s);
   vec3 p=vegRoot.w>.5?mix(vegRoot.xyz,position,s):position;
   vDepth=dot(p-vec3(0.,uView.w,0.),uView.xyz);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -27,7 +33,7 @@ const fragment=`
 precision highp float;precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;uniform sampler2DArray uSurface;uniform float uMode;uniform float uSpan;
 in vec3 vUvw;in vec3 vN;in vec2 vTone;in float vDepth;
-vec2 octahedral(vec3 n) {
+${TWIG_COVER}vec2 octahedral(vec3 n) {
   n/=abs(n.x)+abs(n.y)+abs(n.z);
   vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);
   return q*.5+.5;
@@ -35,10 +41,10 @@ vec2 octahedral(vec3 n) {
 out vec4 colour;
 void main() {
   vec4 t=texture(uAlbedo,vec3(vUvw.xy,floor(vUvw.z+.5)));
-  // Bare: of a leaf card only its twigs (glsl.js SHED), wood whole.
+  // Bare: of a leaf card only its twigs, wood whole. Twigs are far thinner than a texel here, so each card hides its share of what is behind
+  // it (glsl.js SHED has the same share) and the cards multiply, in any order (the blending below): nothing is cut.
   if (uMode>1.5) {
-    if (vTone.y>.5 && texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a<.42) discard;
-    colour=vec4(1.);
+    colour=vec4(vTone.y>.5?vegTwigCover(texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a,vegFoot(vUvw.xy)):1.);
     return;
   }
   // As the near tier draws it (glsl.js): sprays seen edge-on thin out.
@@ -92,7 +98,8 @@ export function bakeImpostors(renderer,forms,textures) {
   const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
   const colourTarget=big(),normalTarget=big();
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,
-    uniforms:{uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)}}});
+    uniforms:{uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)},uBare:{value:0}},
+    blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcColorFactor});
   const copy=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:copyVertex,fragmentShader:copyFragment,depthTest:false,depthWrite:false,
     uniforms:{uSource:{value:null},uCover:{value:null},uMean:{value:new THREE.Vector4()}}});
   const scene=new THREE.Scene(),mesh=new THREE.Mesh(forms[0].geometry,material),camera=new THREE.OrthographicCamera();
@@ -143,7 +150,9 @@ export function bakeImpostors(renderer,forms,textures) {
     };
     resolve(colourTarget,colourTarget,albedo,[...mean,0]);
     resolve(normalTarget,colourTarget,normal,[.5,.5,.5,.7]);
+    Object.assign(material,{blending:THREE.CustomBlending,transparent:true,depthTest:false,depthWrite:false});material.uniforms.uBare.value=1;
     draw(2,normalTarget);
+    Object.assign(material,{blending:THREE.NormalBlending,transparent:false,depthTest:true,depthWrite:true});material.uniforms.uBare.value=0;
     resolve(normalTarget,normalTarget,bare,[0,0,0,-1]);
   });
   renderer.setRenderTarget(saved.target);

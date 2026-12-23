@@ -93,7 +93,8 @@ function twig({shape,length,width,colour,shoots=7,per=6,wood=[92,78,58],spread=1
     const back=Math.floor(leaves.length*.4);
     const draw=(l,depth)=>leaf(p,random,l[0],l[1],l[2],length*u*(.75+.4*random()),width*u*(.8+.35*random()),shape,colour,depth);
     leaves.slice(0,back).forEach(l=>draw([l[0],l[1],l[2]+(random()-.5)*.8],.15+.35*random()));
-    for (const [line,w0,w1] of lines) stem(p,line,w0,w1,wood);
+    for (const [line,w0,w1] of lines) stem({a:p.a,n:p.n},line,w0,w1,wood);
+    bareSpray(p,random,'twig');
     leaves.slice(back).forEach((l,i)=>draw(l,.5+.5*i/(leaves.length-back)));
   };
 }
@@ -109,19 +110,34 @@ function clump({shape,length,width,colour,count=170,fill=.8}) {
       const x=lx+Math.cos(a)*r,y=ly+Math.sin(a)*r,out=Math.atan2(y-S*.52,x-S*.5);
       leaf(p,random,x,y,out+(random()-.5)*1.9,length*u*(.7+.5*random()),width*u*(.75+.45*random()),shape,colour,t**1.2);
     }
-    if (p.w) for (const [lx,ly,lr] of lobes) branches(p.w,random,S*.5,S*.99,lx+(random()-.5)*lr,ly-lr*.5,7*u,3);
+    bareSpray(p,random,'clump');
   };
 }
-/** Bare twigs for the stem mask: a limb that forks toward a point, finer at every fork. */
-function branches(ctx,random,x0,y0,x1,y1,width,depth) {
-  const mx=(x0+x1)/2+(random()-.5)*Math.abs(y1-y0)*.25,my=(y0+y1)/2;
-  ctx.strokeStyle='#fff';ctx.lineCap='round';ctx.lineWidth=Math.max(1,width);
-  ctx.beginPath();ctx.moveTo(x0,y0);ctx.quadraticCurveTo(mx,my,x1,y1);ctx.stroke();
-  if (!depth) return;
-  for (let k=0;k<3;k++) {
-    const t=.45+.5*random(),px=x0+(x1-x0)*t,py=y0+(y1-y0)*t,a=Math.atan2(y1-y0,x1-x0)+(k-1)*.7+(random()-.5)*.4,l=Math.hypot(x1-x0,y1-y0)*(.35+.25*random());
-    branches(ctx,random,px,py,px+Math.cos(a)*l,py+Math.sin(a)*l,width*.6,depth-1);
-  }
+/**
+ * What is left of a card when its leaves are down, for the stem mask: branchlets that fork to twigs a few millimetres thick, side shoots
+ * alternating along each at a narrow angle, their tips making the ragged round edge of a bare crown. A twig card is one branchlet, a
+ * clump card (drawn for several, and from further off) a fan of them.
+ */
+export function bareSpray({w:ctx,size:S},random,kind) {
+  if (!ctx) return;
+  const u=S/512,least=2.1*u,out=(x,y)=>Math.hypot(x-S*.5,y-S*.5)>S*.495;
+  ctx.strokeStyle='#fff';ctx.lineCap='round';
+  const shoot=(x,y,angle,length,thick,left)=>{
+    const n=left>1?5:left?4:2,step=length/n;
+    let a=angle,side=random()<.5?1:-1;
+    for (let k=0;k<n;k++) {
+      // Every shoot wanders, and turns a little to the light at its tip.
+      a+=(random()-.5)*.3+Math.cos(a)*-.04;
+      const px=x+Math.cos(a)*step,py=y+Math.sin(a)*step;
+      if (out(px,py) && py<S*.9) return;
+      ctx.lineWidth=Math.max(least,thick*(1-.6*(k+.5)/n));
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke();
+      x=px;y=py;
+      if (left && k<n-1) {shoot(x,y,a+side*(.42+.38*random()),length*(1-(k+1)/n)*(.62+.4*random()),thick*(1-.6*(k+1)/n)*.62,left-1);side=-side;}
+    }
+  };
+  if (kind==='twig') shoot(S*.5,S*.99,-Math.PI/2+(random()-.5)*.12,S*.95,7*u,2);
+  else for (const a of [-.62,-.2,.2,.62]) shoot(S*.5,S*.99,-Math.PI/2+a+(random()-.5)*.14,S*(.95-.2*Math.abs(a))*(.88+.2*random()),5*u,2);
 }
 
 function needles({a,n},random,x,y,angle,length,count,reach,colour,depth,width) {
