@@ -1,11 +1,11 @@
-// Capture the LiDAR bench. node tools/lidar/shoot.mjs --out DIR [--places "plymouth;37.76,-122.43"] [--neighbour] [--chm] [--url BENCH]
+// Capture the LiDAR bench. node tools/lidar/shoot.mjs --out DIR [--places "naperville;37.76,-122.43"] [--neighbour] [--chm] [--url BENCH]
 import {chromium} from 'playwright';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createServer} from 'vite';
 
 const arg=(name,fallback)=>{const i=process.argv.indexOf('--'+name);return i<0?fallback:process.argv[i+1];};
-const places={plymouth:'45.0369,-93.4172',chandler:'33.3062,-111.8413',boston:'42.33,-71.07',tampa:'28.06,-82.52',
+const places={naperville:'41.7508,-88.1535',chandler:'33.3062,-111.8413',boston:'42.33,-71.07',tampa:'28.06,-82.52',
   boulder:'40.015,-105.2797',nowhere:'30.0,-70.0'};
 const out=resolve(arg('out','work/lidar'));
 await mkdir(out,{recursive:true});

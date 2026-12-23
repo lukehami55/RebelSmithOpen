@@ -6,6 +6,9 @@ const waiting=new Map();
 
 /** Worker side: the line to the network worker. */
 export function attachNet(line) {
+  // Another line in its place: what was asked over the old one will not be answered.
+  for (const job of waiting.values()) job.reject(new TypeError('The network worker was replaced'));
+  waiting.clear();
   port=line;
   port.onmessage=({data})=>{
     const job=waiting.get(data.id);

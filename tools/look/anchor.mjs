@@ -7,7 +7,7 @@ import {writeFile} from 'node:fs/promises';
 import {arg,launch,openGame} from './lib.mjs';
 import {computeWorldOrigin,toWorld} from '../../src/data/geography.js';
 
-const at=arg('at','45.0372,-93.4174').split(',').map(Number),radius=Number(arg('radius','220'));
+const at=arg('at','41.7508,-88.1535').split(',').map(Number),radius=Number(arg('radius','220'));
 const offsets=arg('offsets','37,913').split(',').map(Number);
 
 // In the page: everything decided near (xP,zP), carried into the place's own frame by the affine map (x-xP)*ax.

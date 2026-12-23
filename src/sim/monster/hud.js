@@ -4,7 +4,7 @@ import './hud.css';
 import {brand,el} from '../dom.js';
 import {creditsLink,reduced} from '../../ui/dom.js';
 import {distanceText} from '../rules.js';
-import {gradeOf} from './round.js';
+import {gradeOf,verdictOf} from './round.js';
 
 const set=(node,text)=>{if (node.textContent!==text) node.textContent=text;},MPH=2.23694;
 const svg=(tag,attributes,...children)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for (const k in attributes) n.setAttribute(k,attributes[k]);n.append(...children);return n;};
@@ -118,8 +118,8 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
     finish(won,r) {
       root.hidden=modal.hidden=true;
       finish.classList.remove('reviewed');finish.dataset.result=won?'won':'lost';
-      verdict.textContent=won?'City saved':'City lost';
-      saved.textContent=`${Math.round(r.saved*100)}%`;lost.textContent=String(r.lost);hit.textContent=r.hardest?`${Math.round(r.hardest*MPH)} mph`:'None';
+      verdict.textContent=verdictOf({won,...r});
+      saved.textContent=`${Math.round(r.saved*100)}%`;lost.textContent=`${r.lost} of ${r.buildings}`;hit.textContent=r.hardest?`${Math.round(r.hardest*MPH)} mph`:'None';
       const letter=gradeOf({won,...r}),minutes=Math.floor(r.seconds/60),seconds=Math.floor(r.seconds%60);
       grade.textContent=letter;grade.setAttribute('aria-label','Grade '+letter);
       rate.textContent=`${r.hits} of ${r.throws} on target`;

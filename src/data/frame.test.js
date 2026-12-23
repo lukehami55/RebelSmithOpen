@@ -7,9 +7,9 @@ import {anchorOf} from '../core/anchor.js';
 const near=(a,b,t=1e-6)=>Math.abs(a-b)<=t;
 
 test('starts in one cell give one world; home is the address', () => {
-  const a=frameOf(45.0372,-93.4174),b=frameOf(45.0375,-93.4171);
+  const a=frameOf(41.7508,-88.1535),b=frameOf(41.7511,-88.1532);
   assert.deepEqual(a.origin,b.origin);
-  for (const [s,f] of [[[45.0372,-93.4174],a],[[45.0375,-93.4171],b]]) {
+  for (const [s,f] of [[[41.7508,-88.1535],a],[[41.7511,-88.1532],b]]) {
     const [x,z]=toWorld(...s,f.origin);
     assert.ok(near(x,f.home.x) && near(z,f.home.z));
     assert.ok(Math.abs(f.home.x)<=CELL/2+1e-6 && Math.abs(f.home.z)<=CELL/2+1e-6);
@@ -39,7 +39,7 @@ test('tile indices of the origin are whole', () => {
 });
 
 test('the same survey block is shared across aligned frames only',()=>{
-  const a=frameOf(45.1,-93.4).origin,b=frameOf(45.4,-93.1).origin;
+  const a=frameOf(41.4,-88.2).origin,b=frameOf(41.7,-87.9).origin;
   for (const m of [512,1024]) {
     const [x,z]=a.tile0.map((v,i)=>(v-b.tile0[i])*256/m);
     assert.notEqual(x,0);

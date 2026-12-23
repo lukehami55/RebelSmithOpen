@@ -5,7 +5,7 @@ import {loadTiles,aerial} from './recreation-data.js';
 import {start} from './recreation-scene.js';
 
 const query=new URLSearchParams(location.search),hud=document.getElementById('hud');
-const [lat,lon]=benchPoint(query,[45.0228,-93.4638]);
+const [lat,lon]=benchPoint(query,[41.7703,-88.1602]);
 try {
   const {origin,tiles}=query.has('zoo')?{origin:null,tiles:[]}:await loadTiles(lat,lon,numberParam(query,'reach',200,1,512),(a,b)=>{hud.textContent=`${a}/${b} tiles`;});
   window.bench={origin,tiles,

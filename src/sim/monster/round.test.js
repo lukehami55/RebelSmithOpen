@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRound,gradeOf,judge,lanesOf,savedOf,shareOf,windowOf} from './round.js';
+import {createRound,gradeOf,judge,lanesOf,savedOf,shareOf,verdictOf,windowOf} from './round.js';
 import {aimOf,arc,flightOf,meets,powerOf,strike,targetOf} from './throw.js';
 import {lob} from './hurled.js';
 
@@ -92,13 +92,22 @@ test('shares and windows',()=>{
   assert.equal(windowOf(1),5);assert.equal(windowOf(20),12);
 });
 test('what is left, and its letter',()=>{
-  assert.equal(savedOf([{value:3,lost:true},{value:9,lost:false}]),.75);assert.equal(savedOf([]),1);
+  assert.equal(savedOf(3,12),.75);assert.equal(savedOf(0,0),1);
   const all={won:true,throws:25,chances:12};
   assert.equal(gradeOf({...all,hits:25,opens:10,fell:1,saved:.95}),'S');
-  // Who hits with everything has a B at least, whatever stood in its way; who hardly hits has no more than a D.
-  assert.equal(gradeOf({...all,hits:25,opens:0,fell:0,saved:0}),'B');assert.ok('SAB'.includes(gradeOf({...all,hits:24,opens:9,fell:0,saved:.45})));
+  // Who hits with everything has a B at least where half the town stands; who hardly hits has no more than a D.
+  assert.equal(gradeOf({...all,hits:25,opens:0,fell:0,saved:.5}),'B');assert.ok('SAB'.includes(gradeOf({...all,hits:24,opens:9,fell:0,saved:.45})));
   assert.equal(gradeOf({...all,hits:13,opens:3,fell:.5,saved:.5}),'C');assert.equal(gradeOf({...all,hits:5,opens:1,fell:0,saved:.5}),'D');
   assert.equal(gradeOf({...all,won:false,hits:20}),'D');assert.equal(gradeOf({...all,won:false,hits:5}),'E');
+});
+test('letter and headline never say more than the town that stands',()=>{
+  const best={won:true,hits:25,throws:25,opens:12,chances:12,fell:1},of=saved=>[verdictOf({...best,saved}),gradeOf({...best,saved})];
+  assert.deepEqual(of(.8),['City saved','S']);assert.deepEqual(of(.5),['City saved','S']);
+  assert.deepEqual(of(.49),['Monster stopped','B']);assert.deepEqual(of(.02),['Monster stopped','C']);
+  // A town in ruins takes a letter from the best only: it never makes a win worse than its hits did.
+  const poor={...best,hits:5,opens:0,fell:0};
+  assert.equal(gradeOf({...poor,saved:0}),'D');assert.equal(gradeOf({...best,hits:14,opens:3,saved:.1}),'C');
+  assert.equal(verdictOf({won:false,saved:.8}),'It got through');assert.equal(verdictOf({won:false,saved:.3}),'City lost');
 });
 test('the ways it may fall are the kindest, the cruellest and one between',()=>{
   const costs=Array.from({length:24},(_,k)=>({yaw:k/24*Math.PI*2,cost:k})),lanes=lanesOf(costs);

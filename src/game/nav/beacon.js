@@ -33,7 +33,7 @@ export function createBeacon(scene,world) {
   const ring=new THREE.Mesh(new THREE.CylinderGeometry(5,5,1,40,1,true).translate(0,.5,0),new THREE.ShaderMaterial({transparent:true,depthWrite:false,fog:false,toneMapped:false,side:THREE.DoubleSide,
     uniforms:{uShow:{value:0},uBase:{value:new THREE.Vector3()}},
     vertexShader:'uniform vec3 uBase;varying float vUp;void main(){vUp=position.y;vec3 p=uBase+vec3(position.x,position.y*4.4-1.8,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
-    fragmentShader:'uniform float uShow;varying float vUp;void main(){float a=pow(1.-vUp,1.7);gl_FragColor=vec4(vec3(.3,1.,.02),a*.6*uShow);\n#include <colorspace_fragment>\n}'}));
+    fragmentShader:'uniform float uShow;varying float vUp;void main(){float a=pow(max(0.,1.-vUp),1.7);gl_FragColor=vec4(vec3(.3,1.,.02),a*.6*uShow);\n#include <colorspace_fragment>\n}'}));
   ring.frustumCulled=false;ring.renderOrder=8;
   const group=new THREE.Group();
   group.name='Waypoint';group.visible=false;

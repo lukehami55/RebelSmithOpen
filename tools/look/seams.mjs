@@ -1,6 +1,6 @@
 // What differs where two tiles meet: decisions about one feature, the ground itself, and what is drawn.
 //   node tools/look/seams.mjs --sites courts,lake --out DIR --dist work/p3-me/dist --nobuild
-//   node tools/look/seams.mjs --at 45.0,-93.4 --name spot --radius 500 --worst 6 [--horizon] [--flaky .3]
+//   node tools/look/seams.mjs --at 41.75,-88.15 --name spot --radius 500 --worst 6 [--horizon] [--flaky .3]
 // Per site: counts by kind (metres of seam that show a step), DIR/<site>-seams.json, and a close picture of each of the worst.
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';

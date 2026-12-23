@@ -1,12 +1,12 @@
 // Fire Brigade end to end, with the same WebView2 messages as the launcher: a whole round thrown by a bot, its ending, the replay and a
 // retry, with pictures on the way.
-// node tools/look/fire.mjs [--at 45.0372,-93.4174] [--bot slow|weak|wild|expert|pile|idle] [--quality low] [--hour 12] [--until 60] [--strip 5] [--also cache]
+// node tools/look/fire.mjs [--at 41.7508,-88.1535] [--bot slow|weak|wild|expert|pile|idle] [--quality low] [--hour 12] [--until 60] [--strip 5] [--also cache]
 import {mkdir,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
 import {cacheAlso} from './cache-also.mjs';
 
-const out=arg('out','work/fire'),at=arg('at','45.0372,-93.4174'),bot=arg('bot','slow'),until=Number(arg('until',0)),every=Number(arg('every',12)),strip=Number(arg('strip',0));
+const out=arg('out','work/fire'),at=arg('at','41.7508,-88.1535'),bot=arg('bot','slow'),until=Number(arg('until',0)),every=Number(arg('every',12)),strip=Number(arg('strip',0));
 const BOTS={slow:{gap:9,speed:8,miss:.035,blind:.2},weak:{gap:8,speed:4.5,miss:.06,blind:.35},wild:{gap:5,speed:14,miss:.14,blind:.5},expert:{gap:4,speed:16,miss:.015,blind:0},pile:{gap:1.1,speed:9,miss:.05,blind:.3},idle:{gap:1e9,speed:9,miss:0,blind:0}};
 await mkdir(out,{recursive:true});
 const width=Number(arg('width',1600)),height=Number(arg('height',900)),session=await launch({width,height,dist:arg('dist','work/dist-fire')}),errors=[];

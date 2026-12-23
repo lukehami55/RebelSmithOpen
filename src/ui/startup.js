@@ -1,6 +1,12 @@
 import {graphicsTier} from '../settings.js';
 import './startup.css';
 
+/** What the start cannot do without did not arrive: a plain page with a button that loads it all again (the page's own, index.html). */
+export function startFailed(error) {
+  console.error(error);
+  window.startFailed();
+}
+
 // Reuse the quality probe, before starting the survey workers or the map.
 export function supported({driving=false}={}) {
   if (!graphicsTier()) {

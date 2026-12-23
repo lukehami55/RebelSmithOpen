@@ -1,5 +1,5 @@
 // Where the tile workers' processor time goes while a place opens: a sampling profile of every tile worker, summed by function.
-// node tools/look/profile.mjs --place plymouth --dist DIR --out FILE.json [--top 40] [--net fast]
+// node tools/look/profile.mjs --place naperville --dist DIR --out FILE.json [--top 40] [--net fast]
 import {chromium} from 'playwright';
 import {preview} from 'vite';
 import {writeFile} from 'node:fs/promises';
@@ -8,7 +8,7 @@ import {serve} from './survey-server.mjs';
 import {PLACES} from './route-places.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
-const place=arg('place','plymouth'),at=PLACES[place] ?? place.split(',').map(Number),net=arg('net','fast');
+const place=arg('place','naperville'),at=PLACES[place] ?? place.split(',').map(Number),net=arg('net','fast');
 const [mbps,rtt]=net.includes('/')?net.split('/').map(Number):[0,0];
 const survey=await serve({mbps,rtt,think:net==='fast'?0:1,work:'work/p4-stream'});
 const server=await preview({logLevel:'error',build:{outDir:resolve(arg('dist','work/dist-look'))},preview:{port:0,host:'127.0.0.1'}}),url=`http://127.0.0.1:${server.httpServer.address().port}/index.html`;

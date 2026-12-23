@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {arg,flag,launch} from './lib.mjs';
 
-const at=arg('at','45.02325,-93.47010'),out=arg('out','work/destruction'),want=Number(arg('throws','6')),film=Number(arg('film','0')),size=Number(arg('size','0')),also=arg('also',''),quality=arg('quality','balanced'),projectile=arg('projectile','frisbee');
+const at=arg('at','41.7508,-88.1535'),out=arg('out','work/destruction'),want=Number(arg('throws','6')),film=Number(arg('film','0')),size=Number(arg('size','0')),also=arg('also',''),quality=arg('quality','balanced'),projectile=arg('projectile','frisbee');
 // An ordinary shot of each: speed, climb (radians), height met.
 const [PACE,UP,MET]={golf:[58,.1,.2],frisbee:[16,.07,1.2],football:[18,.22,2],soccer:[23,.16,.6]}[projectile];
 await mkdir(out,{recursive:true});

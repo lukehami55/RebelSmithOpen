@@ -99,6 +99,17 @@ export class GenerationPool {
       this.scout.worker.postMessage({type:client,port:line.port2},[line.port2]);
     }
   }
+  get slots() {return [...this.tiles,...this.distance,...this.scouts];}
+  /** Every tile worker has been started again and again without a word from it: their file does not arrive. */
+  get broken() {return this.tiles.every(s=>s.retries>3);}
+  /** The player asks for a place, perhaps again: no more waiting between tries. */
+  retry() {for (const slot of this.slots) slot.retries=slot.retryAt=0;}
+  /** A new network worker: all of them stop here and check() starts them on lines to it, with the jobs they still owe. */
+  renew(net) {
+    this.net=net;
+    for (const slot of this.slots) slot.terminate();
+    this.retry();
+  }
   check(now) {
     // The scout reports stats every second, even when only serving photos.
     // Its old ports may have outstanding promises inside the tile workers.

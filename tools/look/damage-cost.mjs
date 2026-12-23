@@ -2,7 +2,7 @@
 // and the frames after. node tools/look/damage-cost.mjs --dist DIR --nobuild --gpu radeon [--at lat,lon] [--hour 20]
 import {arg,launch,openGame} from './lib.mjs';
 import {installDamage} from './damage-page.js';
-const session=await launch({gpu:arg('gpu','radeon'),width:1600,height:900}),at=arg('at','45.0372,-93.4174').split(',').map(Number);
+const session=await launch({gpu:arg('gpu','radeon'),width:1600,height:900}),at=arg('at','41.7508,-88.1535').split(',').map(Number);
 const {page}=await openGame(session,at,{query:`quality=${arg('quality','balanced')}`,settle:240});
 await page.evaluate(`(${installDamage.toString()})()`);
 const out=await page.evaluate(async hour=>{

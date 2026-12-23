@@ -31,7 +31,7 @@ globalThis.fetch=async (url,{signal}={})=>{
 };
 const {frameOf,surveyKey}=await import('./frame.js');
 const {heldPair,setVisit,currentVisit}=await import('./imagery-store.js');
-const {origin}=frameOf(45.0315,-93.4482);
+const {origin}=frameOf(41.7508,-88.1535);
 const signal=new AbortController().signal;
 
 test('flight years settle by photo stamp across workers and mixed years stay unknown',async t=>{
@@ -75,7 +75,7 @@ test('the preferred survey is taken however much faster the others are: they are
 test('a different aligned origin reuses both bands only for the same ground',async()=>{
   await setVisit('aligned-first');
   answer=()=>({status:200});
-  const other=frameOf(45.4,-93.25).origin;
+  const other=frameOf(41.4,-88).origin;
   const [x,z]=origin.tile0.map((v,i)=>(v-other.tile0[i])/2);
   const first=await (await worker()).block(70,-50,origin,signal);
   await setVisit('aligned-return');

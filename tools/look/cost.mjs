@@ -9,7 +9,7 @@ const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[arg('gp
 const server=await preview({logLevel:'error',build:{outDir:resolve(arg('dist','work/dist-look'))},preview:{port:0,host:'127.0.0.1'}});
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
 const page=await browser.newPage({viewport:{width:1600,height:900}});
-await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/index.html?at=${arg('at','45.0345,-93.4150')}&qa=1&quality=${arg('quality','balanced')}`);
+await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/index.html?at=${arg('at','41.7508,-88.1535')}&qa=1&quality=${arg('quality','balanced')}`);
 await page.waitForFunction(()=>window.rebel?.state==='play',null,{timeout:150000,polling:500});
 console.log(JSON.stringify(await page.evaluate(async()=>{
   const r=window.rebel,gl=r.renderer.getContext(),px=new Uint8Array(4),out={};

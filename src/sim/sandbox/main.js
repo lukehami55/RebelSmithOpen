@@ -21,6 +21,7 @@ import {flightWindow,forecastTiles,NEAR,pointAtTime,readyAround} from './flight-
 import {clicking,createCharge} from '../charge.js';
 import {createTally} from './tally.js';
 import {createArrival} from '../../ui/arrival.js';
+import {startFailed} from '../../ui/startup.js';
 import {spanOf} from './minimap.js';
 
 const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -146,7 +147,7 @@ async function open(chosen) {
     building=null;
     console.error(error);
     toSetup();
-    setup.say('The world could not start. Reload and try again.',true);
+    startFailed(error);
     return;
   }
   if (state!=='loading' || pin!==mine) return;
@@ -613,6 +614,7 @@ function frame(now) {
     stage.update({x:0,z:0},real,true);
     arena.prepare(0,0,6);
     const p=stage.loading(now,{x:0,z:0});
+    if (p.dead) {toSetup();setup.say(p.note,true);return;}
     arriving.progress({fraction:p.fraction,note:p.note});
     arriving.draw(now,real,{world:stage.world,horizon:stage.horizon,home:{x:0,z:0},start:arrivalStart,source:minimap.painter.source,settling:Boolean(arrivalStart)});
     if (!p.ready) return;

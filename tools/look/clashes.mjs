@@ -1,7 +1,7 @@
 // Occupancy audit: generates the tiles round a place in a page without a renderer and reports every pair of things
 // that intersect or violate a clearance (tools/look/clash-rules.js).
 //   node tools/look/clashes.mjs --sites culvers,bay --out work/x [--code DIR] [--reach 1] [--draw]
-//   node tools/look/clashes.mjs --at 45.0,-93.4 --name spot ...     --places list.json ({name:[lat,lon]})
+//   node tools/look/clashes.mjs --at 41.75,-88.15 --name spot ...     --places list.json ({name:[lat,lon]})
 // --code: another checkout of this project (src and public) to generate with. --reach n: (2n)x(2n) tiles round the place.
 // --probe file.js: a module whose default export (tiles,tools) runs in the page; its result is written to <name>-probe.json.
 import {createServer} from 'vite';

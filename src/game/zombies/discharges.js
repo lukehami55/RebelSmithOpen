@@ -22,7 +22,7 @@ export function createDischarges(scene,audio) {
         uniform float opacity;
         varying float rim;
         void main(){
-          gl_FragColor=vec4(3.,.46,.075,opacity*(.12+pow(rim,3.)*2.));
+          gl_FragColor=vec4(3.,.46,.075,opacity*(.12+pow(max(0.,rim),3.)*2.));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`

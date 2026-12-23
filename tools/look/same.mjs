@@ -13,7 +13,7 @@ import {PLACES} from './route-places.mjs';
 
 const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 const dists=arg('dists','A=work/dist-look').split(',').map(p=>{const [name,dir]=p.split('=');return {name,dir:resolve(dir)};});
-const names=arg('place','plymouth').split('+'),loads=Number(arg('loads','3')),net=arg('net','50/40'),limit=Number(arg('limit','240')),radius=Number(arg('radius','384'));
+const names=arg('place','naperville').split('+'),loads=Number(arg('loads','3')),net=arg('net','50/40'),limit=Number(arg('limit','240')),radius=Number(arg('radius','384'));
 const [mbps,rtt]=net.includes('/')?net.split('/').map(Number):[0,0];
 const survey=net==='live'?null:await serve({mbps,rtt,think:net==='fast'?.05:1,jitter:arg('jitter','1')==='1',fail:arg('fail',''),slow:arg('slow','')});
 if (survey && arg('boost','')) os.setPriority(survey.pid,os.constants.priority.PRIORITY_ABOVE_NORMAL);

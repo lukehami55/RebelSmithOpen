@@ -10,8 +10,8 @@ import {installDamage} from './damage-page.js';
 
 const out=resolve(arg('out','work/damage-classes'));
 await mkdir(out,{recursive:true});
-const P={suburb:[45.0372,-93.4174],cary:[35.87,-78.84],az:[33.301,-111.83],boston:[42.33,-71.07],denver:[39.54,-104.89],park:[45.02634,-93.39188],tank:[45.03594,-93.42172],tank2:[45.0399,-93.38884],tank3:[45.00916,-93.40011],florence:[39.0005,-84.6266],
-  fargo:[46.8772,-96.7898],target:[45.03177,-93.45072],tulsa:[36.1538925,-95.9536921],iowa:[42.021,-93.453],fuel:[45.03433,-93.408],rivers:[44.98,-93.254],bridge:[44.97898,-93.34681],bay:[44.95047,-93.4976],nyc:[40.7484,-73.9857],main:[37.9375,-107.8123],
+const P={suburb:[41.7508,-88.1535],cary:[35.87,-78.84],az:[33.301,-111.83],boston:[42.33,-71.07],denver:[39.54,-104.89],park:[41.77031,-88.16017],tank:[41.77676,-88.09813],tank2:[41.92474,-88.69427],tank3:[41.89756,-88.76369],florence:[39.0005,-84.6266],
+  fargo:[46.8772,-96.7898],target:[41.77135,-88.20316],tulsa:[36.1538925,-95.9536921],iowa:[42.021,-93.453],fuel:[41.74715,-88.16784],rivers:[44.98,-93.254],bridge:[41.8038,-88.0557],bay:[42.38938,-88.18071],nyc:[40.7484,-73.9857],main:[37.9375,-107.8123],
   marietta:[39.4135,-81.4550],kansas:[37.9717,-100.8727],truck:[39.0823,-95.7270],kc:[39.1,-94.5779],yard:[38.7905,-94.9578],trees:[44.9,-91.1],school:[41.7508,-88.1535],silos:[44.9793,-93.2397],silos2:[37.9585,-100.8388],warehouse:[44.91788,-93.41046],railyard:[45.02172,-93.24978]};
 // find: what (see the page), at: where on it as fractions of its box seen from the eye (u across -1..1, h up 0..1). acts: [second, weapon, u, h, along]. eye: metres out and up, as a share of size.
 const rock=(t,u=0,h=.5)=>[t,'rocket',u,h];

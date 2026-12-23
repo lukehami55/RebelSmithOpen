@@ -7,7 +7,7 @@ import {closestOnTriangle} from '../../src/game/physics/solid.js';
 import {PROJECTILES} from '../../src/sim/projectiles.js';
 import {SPECIES} from '../../src/gen/vegetation/species.js';
 
-const [lat,lon]=arg('at','45.036277,-93.415063').split(',').map(Number),out=arg('out','work/sim-phase'),shots=Number(arg('shots','150'));
+const [lat,lon]=arg('at','41.7508,-88.1535').split(',').map(Number),out=arg('out','work/sim-phase'),shots=Number(arg('shots','150'));
 const conifers=Object.keys(SPECIES).filter(k=>['spruce','fir','cypress'].includes(SPECIES[k][0]));
 await mkdir(out,{recursive:true});
 const session=await launch(),page=await session.context.newPage(),report={at:[lat,lon],world:null,results:{},errors:[]};

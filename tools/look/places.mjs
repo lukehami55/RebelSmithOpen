@@ -1,6 +1,6 @@
 // Fixed views across deliberately varied U.S. places. None of them is tuned for.
 export const places={
-  plymouth:{at:[45.0228345,-93.4638345],note:'Suburban park and cul-de-sacs, MN'},
+  naperville:{at:[41.7703,-88.1602],note:'Suburban park and cul-de-sacs, IL'},
   edina:{at:[44.8800,-93.3280],note:'Mall, big lots, MN'},
   minneapolis:{at:[44.9760,-93.2680],note:'Downtown, MN'},
   phoenix:{at:[33.3062,-111.8413],note:'Desert tract homes, Chandler AZ'},

@@ -1,14 +1,21 @@
 // The game's side of the street map: asks the worker for pictures ahead of need and always has the
 // best one it was ever given, so a map never goes blank while the next picture is drawn.
 export function createMapSource(world=null) {
-  let worker=null,origin=null,epoch=0,asked=0;
+  let worker=null,origin=null,epoch=0,asked=0,net=null;
   const views=new Map(),lines=new Map();
+  // Through the world's network worker, the one it has now: what the tiles read is read once.
+  function connect() {
+    if (!world?.net || world.net===net) return;
+    net=world.net;
+    const line=new MessageChannel();
+    worker.postMessage({type:'net',port:line.port1},[line.port1]);
+    net.postMessage({type:'client',port:line.port2},[line.port2]);
+  }
   try {
     if (typeof OffscreenCanvas!=='undefined') {
       worker=new Worker(new URL('./map-worker.js',import.meta.url),{type:'module'});
       worker.onerror=e=>{console.warn('Map worker:',e.message);worker=null;};
-      // Through the world's network worker: what the tiles read is read once.
-      if (world?.net) {const line=new MessageChannel();worker.postMessage({type:'net',port:line.port1},[line.port1]);world.net.postMessage({type:'client',port:line.port2},[line.port2]);}
+      connect();
       worker.onmessage=({data})=>{
         if (data.type==='lines') {lines.get(data.id)?.(data.epoch===epoch?data.lines:[]);lines.delete(data.id);return;}
         const v=views.get(data.id);
@@ -40,6 +47,7 @@ export function createMapSource(world=null) {
     /** want {x,z,scale (device px per metre),reach (metres to the farthest corner)}: {picture,under,fade 0..1} or null. */
     view(id,want) {
       if (!worker || !origin) return null;
+      connect();
       let v=views.get(id);
       if (!v) views.set(id,v={picture:null,under:null,want:null,asked:null,failed:0});
       v.want=want;

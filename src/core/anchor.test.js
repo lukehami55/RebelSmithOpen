@@ -4,7 +4,7 @@ import {anchorOf,toAnchor,fromAnchor,shaderAnchor} from './anchor.js';
 import {computeWorldOrigin,toWorld} from '../data/geography.js';
 
 test('one point of the Earth has one anchored position from any start in its band', () => {
-  const p=[45.0412,-93.4011],starts=[[45.0372,-93.4174],[45.0375,-93.4171],[45.043,-93.41],[45.9,-93.0]];
+  const p=[41.7548,-88.1372],starts=[[41.7508,-88.1535],[41.7511,-88.1532],[41.7566,-88.1461],[41.98,-87.75]];
   const seen=starts.map(s=>{const o=computeWorldOrigin(...s);return toAnchor(...toWorld(...p,o),anchorOf(o));});
   for (const q of seen) {assert.ok(Math.abs(q[0]-seen[0][0])<1e-6);assert.ok(Math.abs(q[1]-seen[0][1])<1e-6);}
 });
@@ -19,7 +19,7 @@ test('scales stay near 1 and the map inverts', () => {
 });
 
 test('the shader offset is wrapped but agrees modulo its period', () => {
-  const a=computeWorldOrigin(45.0372,-93.4174),b=computeWorldOrigin(45.0376,-93.4170),p=[45.04,-93.41];
+  const a=computeWorldOrigin(41.7508,-88.1535),b=computeWorldOrigin(41.7512,-88.1531),p=[41.7536,-88.1461];
   const n=(o,s)=>{const [x,z]=toWorld(...p,o);return [x*s[0]+s[2],z*s[1]+s[3]];};
   const sa=shaderAnchor(a),sb=shaderAnchor(b),na=n(a,sa),nb=n(b,sb);
   for (const i of [0,1]) {assert.ok(sa[2+i]>=0 && sa[2+i]<8192);assert.ok(Math.abs(((na[i]-nb[i])%8192+8192+1)%8192-1)<1e-6);}

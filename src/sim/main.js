@@ -22,6 +22,7 @@ import {createHud} from './hud.js';
 import {obstacleName,readLie} from './lie.js';
 import {clicking,createCharge} from './charge.js';
 import {createArrival} from '../ui/arrival.js';
+import {startFailed} from '../ui/startup.js';
 import {reduced} from '../ui/dom.js';
 import {createMapSource} from '../game/nav/map-source.js';
 
@@ -115,9 +116,8 @@ async function open(chosen) {
   arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
   try {await (building ??= build());} catch (error) {
     building=null;
-    console.error(error);
     toSetup();
-    setup.say('The world could not start. Reload and try again.',true);
+    startFailed(error);
     return;
   }
   if (state!=='loading' || pins!==chosen) return;
@@ -363,6 +363,7 @@ function frame(now) {
     stage.update({x:0,z:0},dt,true);
     arena.prepare(0,0,6);
     const p=stage.loading(now,target);
+    if (p.dead) {toSetup();setup.say(p.note,true);return;}
     arriving.progress(p);
     // Everything a ball can meet is indexed before the first one is struck.
     if (p.ready && !arrivalStart) {

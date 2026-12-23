@@ -5,6 +5,7 @@ import {tierOf} from '../../game/settings.js';
 import {computeWorldOrigin,toGeo} from '../../data/geography.js';
 import {createMapSource} from '../../game/nav/map-source.js';
 import {createArrival} from '../../ui/arrival.js';
+import {startFailed} from '../../ui/startup.js';
 import {reduced} from '../../ui/dom.js';
 import {createSetup} from '../setup.js';
 import {createLink} from '../link.js';
@@ -187,7 +188,7 @@ async function open(chosen,path) {
     become('loading');
   } catch (error) {
     building=null;
-    if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
+    if (id===visit) {toSetup();startFailed(error);}
   }
 }
 function toSetup(message) {

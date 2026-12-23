@@ -67,6 +67,36 @@ test('a crash restores channels, visit and player before only the current outsta
   assert.deepEqual(slot.worker.sent.at(-1),load('busy'));
 });
 
+test('a new network worker starts every worker again on a line to it, with what it still owed',()=>{
+  const {pool,slot}=fixture({split:true}),old=pool.slots.map(s=>s.worker),lines=[];
+  slot.postMessage({type:'reset',visit:'one'});
+  slot.postMessage(load('1,2'));
+  pool.renew({postMessage(m) {m.port.close();lines.push(m.slot);}});
+  pool.check(performance.now());
+  assert.ok(old.every(w=>w.dead));
+  assert.deepEqual(lines.sort(),pool.slots.map(s=>s.id).sort());
+  assert.deepEqual(slot.worker.sent.slice(-2).map(m=>m.type),['reset','load']);
+  assert.equal(pool.broken,false);
+});
+
+test('a worker file that never arrives is told of, and tried again at once when the player asks',()=>{
+  const {pool,slot}=fixture();
+  let now=performance.now();
+  for (let k=0;k<4;k++) {
+    assert.equal(pool.broken,false);
+    for (const s of pool.slots) s.worker.onerror({preventDefault(){}});
+    pool.check(now+=10000);
+  }
+  assert.equal(pool.broken,true);
+  slot.worker.onerror({preventDefault(){}});
+  pool.retry();
+  assert.equal(pool.broken,false);
+  assert.equal(slot.stalled(performance.now()),true);
+  pool.check(performance.now());
+  slot.worker.reply({type:'stage',key:'x',epoch:1});
+  assert.equal(slot.retries,0);
+});
+
 test('progress renews only its own deadline, and idle workers never time out',()=>{
   const {pool,slot}=fixture(),old=slot.worker;
   slot.postMessage(load('busy'));

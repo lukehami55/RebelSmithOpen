@@ -1,8 +1,7 @@
 // Public starting points for route.mjs: a spread of country, none of it special to the game.
 export const PLACES={
-  plymouth:[45.0372,-93.4174],      // lakes and suburb
   philly:[39.9524,-75.1636],        // dense old city
-  naperville:[41.7508,-88.1535],    // suburb
+  naperville:[41.7508,-88.1535],    // suburb, ponds and creeks
   iowa:[42.0210,-93.4530],          // farmland
   estes:[40.3772,-105.5217],        // mountain town
   phoenix:[33.4484,-112.0740],      // desert grid city

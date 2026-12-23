@@ -37,7 +37,7 @@ export function createGlow(scene,{light=false}={}) {
   Object.assign(blooms,{frustumCulled:false,count:0,visible:false,renderOrder:6,name:'fire bloom'});
   const shellMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
     vertexShader:'attribute float aFade;varying vec3 vN;varying vec3 vV;varying float vA;void main(){vA=aFade;vec4 w=instanceMatrix*vec4(position,1.);vN=normalize(mat3(instanceMatrix)*normal);vV=normalize(cameraPosition-w.xyz);gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader:'varying vec3 vN;varying vec3 vV;varying float vA;void main(){float f=1.-abs(dot(normalize(vN),normalize(vV)));float a=pow(f,5.)*vA;gl_FragColor=vec4(vec3(.95,.9,.82)*a,a);}'});
+    fragmentShader:'varying vec3 vN;varying vec3 vV;varying float vA;void main(){float f=max(0.,1.-abs(dot(normalize(vN),normalize(vV))));float a=pow(f,5.)*vA;gl_FragColor=vec4(vec3(.95,.9,.82)*a,a);}'});
   const shells=new THREE.InstancedMesh(new THREE.SphereGeometry(1,28,18),shellMaterial,SHELLS),aFade=new THREE.InstancedBufferAttribute(new Float32Array(SHELLS),1);
   shells.geometry.setAttribute('aFade',aFade);
   Object.assign(shells,{frustumCulled:false,count:0,visible:false,renderOrder:8,name:'shock'});

@@ -6,6 +6,7 @@ import {tierOf} from '../../game/settings.js';
 import {computeWorldOrigin,toWorld} from '../../data/geography.js';
 import {createMapSource} from '../../game/nav/map-source.js';
 import {createArrival} from '../../ui/arrival.js';
+import {startFailed} from '../../ui/startup.js';
 import {reduced} from '../../ui/dom.js';
 import {createSetup} from '../setup.js';
 import {createLink} from '../link.js';
@@ -123,7 +124,7 @@ async function open(chosen,route) {
     uneased();become('loading');
   } catch (error) {
     building=null;
-    if (id===visit) {console.error(error);toSetup('The world could not start. Reload and try again.');}
+    if (id===visit) {toSetup();startFailed(error);}
   }
 }
 const shortName=text=>text && !/^[-\d., ]+$/.test(text)?text.split(',')[0]:null;
@@ -221,7 +222,7 @@ function loading(now,dt) {
 }
 /** The town given back behind the cover, and a few frames of it drawn before it is shown again. */
 function restarting(dt) {
-  if (!frames) {fight.restore();fight.begin();fight.look();}
+  if (!frames) {fight.restore();stage.world.plants?.resetFelled?.();fight.begin();fight.look();} // the trees stand again: no stumps
   fight.destruct.update(0);
   arena.prepare(0,0,6);
   stage.update(HOME,dt,true,STILL);stage.draw(dt);

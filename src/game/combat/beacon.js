@@ -30,7 +30,7 @@ export function createBeacon(scene,world,radius) {
   ring.frustumCulled=false;ring.renderOrder=9;
   const column=new THREE.Mesh(new THREE.CylinderGeometry(.09,.5,60,10,1,true).translate(0,30,0),new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms,
     vertexShader:'varying float vY;void main(){vY=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`uniform float uTime,uShow,uLock;varying float vY;void main(){float a=pow(1.-vY,2.)*(.35+.2*sin(vY*60.-uTime*9.));gl_FragColor=vec4(mix(vec3(1.,.6,.15),vec3(1.,.2,.1),uLock)*1.4,a*uShow);
+    fragmentShader:`uniform float uTime,uShow,uLock;varying float vY;void main(){float a=pow(max(0.,1.-vY),2.)*(.35+.2*sin(vY*60.-uTime*9.));gl_FragColor=vec4(mix(vec3(1.,.6,.15),vec3(1.,.2,.1),uLock)*1.4,a*uShow);
     #include <colorspace_fragment>
     }`}));
   column.frustumCulled=false;column.renderOrder=9;
