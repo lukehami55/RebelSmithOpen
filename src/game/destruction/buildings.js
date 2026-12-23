@@ -16,6 +16,9 @@ import {blastFalloff} from '../combat/weapon.js';
 // Share of a shaft's round that may be lost at one height before it buckles.
 const SECTION={metal:.36,wood:.3,brick:.45,glass:.4,concrete:.52};
 const TOUGH={wood:.85,metal:.8,brick:1.25,glass:1.3,concrete:1.7},CUT={wood:1.25,metal:1.15,brick:1,glass:1.1,concrete:.85};
+// Openings with no glass to lose, those with one sash over another, and the sashes that stand side by side in the rest, by the
+// numbers of OPEN in gen/buildings/openings.js (not imported: that would bring the whole kit of openings to the page; a test holds them equal).
+export const BLIND=[6,7,8,11,12],HUNG=0,ACROSS={1:2,2:3,3:2,5:2,17:2};
 export const CHIP={wood:[.4,.34,.26],brick:[.3,.15,.11],concrete:[.36,.35,.33],metal:[.4,.4,.4],glass:[.33,.33,.34]};
 const HOLES=80,SHELL=/^bldg(Wall|Roof|Facade|Trim)$/;
 
@@ -120,9 +123,9 @@ export function createBuildings(ctx) {
   /** The wall's own powder round a hole in it, where there is wall all round to lie on: none hangs before a window or a corner. */
   function powder(b,{u,v},x,y,z,nx,nz,R0) {
     if (!effects.wounds) return;
-    if (world.raycast) for (let k=0;k<6;k++) {
-      const a=k*1.047+.5,q=R0*1.3,c=Math.cos(a)*q,s=Math.sin(a)*q,h=world.raycast(x+u[0]*c+v[0]*s+nx*.6,y+u[1]*c+v[1]*s,z+u[2]*c+v[2]*s+nz*.6,-nx,0,-nz,1.2,{posts:false,ground:false});
-      if (!h || Math.abs(h.t-.6)>.18) return;
+    if (world.raycast) for (let k=0;k<8;k++) {
+      const a=k*.785+.5,q=R0*(k%2?1.8:1.3),c=Math.cos(a)*q,s=Math.sin(a)*q,h=world.raycast(x+u[0]*c+v[0]*s+nx*.6,y+u[1]*c+v[1]*s,z+u[2]*c+v[2]*s+nz*.6,-nx,0,-nz,1.2,{posts:false,ground:false});
+      if (!h || Math.abs(h.t-.6)>.18 || h.material==='bldgOpening') return;
     }
     effects.wounds.add(POWDERED,x,y,z,nx,0,nz,R0*2.1,(CHIP[b.material] ?? CHIP.concrete).map(c=>Math.min(.6,c*1.25+.05)),.8,R()+1);
   }
@@ -159,6 +162,22 @@ export function createBuildings(ctx) {
     if (hole.y>level-.3 || leaks.length>6) return;
     leaks.push({b,x:hole.x,y:hole.y,z:hole.z,nx:hole.n[0],nz:hole.n[2],size:Math.min(1.6,hole.rx),clock:0});
   }
+  /** What is drawn at a place where glass can break: its size and its style. Read once for a building, when its first window goes. */
+  function paneAt(b,x,y,z) {
+    b.panes??=shells.openings?.(b.tile,b.id) ?? [];
+    let best=null,near=.45;
+    for (const p of b.panes) {const d=Math.hypot(p[0]-x,p[1]-y,p[2]-z);if (d<near) {near=d;best=p;}}
+    return best;
+  }
+  /** Each sash of a window goes or stays by itself; at least one goes. */
+  function breakPane(x,y,z,nx,nz,w,h,style) {
+    const wide=ACROSS[style] ?? 1,high=style===HUNG?2:1,sure=Math.floor(R()*wide*high),sw=w/wide,sh=h/high;
+    for (let i=0;i<wide*high;i++) {
+      if (i!==sure && R()<.3) continue;
+      const s=(i%wide+.5)*sw-w/2,up=(Math.floor(i/wide)+.5)*sh-h/2;
+      effects.decals.add(R()<.5?'broken':'broken2',x+nz*s,y+up,z-nx*s,nx,0,nz,Math.max(.2,sw-.12),R()<.5?0:Math.PI,{upright:true,tall:Math.max(.2,sh-.12)/Math.max(.2,sw-.12),lift:.05});
+    }
+  }
   /** Blow out windows near a point. */
   function windows(b,x,y,z,reach) {
     const w=b.windows;
@@ -172,7 +191,9 @@ export function createBuildings(ctx) {
       if (b.broken.size>90) return heard;
       const n=wallNormal(b,w[k],w[k+2]);
       if (b.holes.some(h=>Math.hypot(h.x-w[k],h.y-w[k+1],h.z-w[k+2])<h.rx+.6)) continue;
-      effects.decals.add('broken',w[k],w[k+1],w[k+2],n[0],0,n[1],b.height>12?1.5:1.15,0,{upright:true,tall:1.15,lift:.05});
+      const pane=paneAt(b,w[k],w[k+1],w[k+2]);
+      if (pane && BLIND.includes(pane[5])) continue;
+      breakPane(w[k],w[k+1],w[k+2],n[0],n[1],pane?.[3] ?? 1.1,pane?.[4] ?? 1.25,pane?.[5]);
       if (heard++<7) effects.glass(w[k],w[k+1],w[k+2],n[0],0,n[1],1.1,9);
     }
     if (heard) events.emit('glass',{x,y,z,n:heard});

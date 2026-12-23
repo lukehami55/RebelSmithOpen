@@ -872,7 +872,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (j.t>j.life) {jets.splice(i,1);continue;}
       const k=Math.min(1,(j.life-j.t)/6);
       j.clock=(j.clock ?? 0)+dt;
-      while (j.clock>.022) {j.clock-=.022;effects.particles.drop({x:j.x+r(-.06,.06),y:j.y,z:j.z+r(-.06,.06),vx:r(-.6,.6),vy:r(7,9.5)*k,vz:r(-.6,.6),size:.14,sizeEnd:.5,r:.82,g:.88,b:.92,alpha:.5,life:1.6*k+.2,lift:-9.8,stretch:.06,floor:j.y-.1,weak:true});}
+      while (j.clock>.022) {j.clock-=.022;j.gust=(j.gust ?? 1)+(r(.72,1.12)-(j.gust ?? 1))*.3;
+        // Water torn to streaks, uneven as it comes, and the white spray it drags up and drifts off as.
+        const up=9.2*k*j.gust,white=r(.62,.86);
+        effects.particles.drop({x:j.x+r(-.07,.07),y:j.y+r(0,.25),z:j.z+r(-.07,.07),vx:r(-.75,.75),vy:up*r(.8,1.05),vz:r(-.75,.75),size:r(.035,.1),sizeEnd:r(.05,.16),r:white,g:white*1.05,b:white*1.08,alpha:r(.45,.85),life:1.7*k+.2,lift:-9.8,stretch:r(.09,.2),floor:j.y-.1,weak:true});
+        if (R()<.4) effects.smoke({x:j.x+r(-.05,.05),y:j.y+r(0,.4),z:j.z+r(-.05,.05),vx:r(-.35,.35),vy:up*r(.75,1),vz:r(-.35,.35),size:r(.12,.26),sizeEnd:r(.7,1.7),ease:1.5,r:.78,g:.82,b:.85,alpha:r(.12,.34)*k,life:r(.9,1.7),lift:-7.5,drag:.5,wind:.3,spin:r(-1,1),weak:true});}
     }
   }
   const api={

@@ -83,14 +83,23 @@ function web(u,v) {
   return Math.min(1,line+ring*.7);
 }
 
+// A pane gone but for the teeth still held by its frame: long and short, none like the next. The picture is the whole pane.
+function teeth(seed) {
+  const side=k=>{const at=[0],deep=[];while (at.at(-1)<1) at.push(at.at(-1)+.05+.2*hash(at.length,seed*7+k));for (let i=0;i<at.length;i++) deep.push(i%2?.012+.05*hash(i,seed+k*5):.05+.42*hash(i,seed*3+k)**2.2);
+    return t=>{let i=0;while (i<at.length-2 && at[i+1]<t) i++;const f=(t-at[i])/(at[i+1]-at[i]);return deep[i]+(deep[i+1]-deep[i])*f;};};
+  const l=side(1),r=side(2),b=side(3),t=side(4);
+  return (u,v)=>{
+    const x=(u+1)/2,y=(v+1)/2,d=Math.min(x-l(y),1-x-r(y),y-b(x)*.8,1-y-t(x));
+    return d>.008?[.012,.013,.015,.96]:d>-.012?[.72,.8,.82,.55]:[.5,.56,.58,0];
+  };
+}
+
 export function createDecals(scene,{detail=1}={}) {
   const kinds={
     hole:[140,splat(48,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v));const core=Math.max(0,1-r*3.6),rim=Math.max(0,1-Math.abs(r-.42)*3.4);return core>0?[.02,.02,.02,Math.min(1,core*4)]:[.62,.6,.56,rim*.62];})],
     metal:[80,splat(48,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*.4);return r<.3?[.008,.008,.009,Math.min(1,(.32-r)*20)]:[.6,.6,.62,Math.max(0,1-Math.abs(r-.42)*7)*.85];})],
     glass:[70,splat(128,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v));const w=web(u,v);return r<.13?[.005,.006,.007,1]:[.86,.9,.92,Math.max(w*.9,Math.max(0,.36-r)*1.2)];})],
-    broken:[60,splat(128,(u,v)=>{ // a pane gone, teeth left in the frame
-      const a=Math.atan2(v,u),b=Math.max(Math.abs(u),Math.abs(v)),t=.62+.26*Math.abs(((a*2.7+hash(Math.floor(a*2.7),3))%1+1)%1-.5)*2*hash(Math.floor(a*2.7),7);
-      return b<t?[.006,.007,.008,.97]:b<.94?[.5,.56,.58,.16]:[0,0,0,0];})],
+    broken:[90,splat(128,teeth(1))],broken2:[90,splat(128,teeth(2))],
     chip:[70,splat(128,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*.6)+(fbm(u*4+9,v*4)-.5)*.75,n=fbm(u*9,v*9+4),edge=Math.max(0,1-Math.abs(r-.72)*9),s=.36+.34*n-.2*edge;return [s*1.05,s*.96,s*.88,r<.8?Math.min(1,(.8-r)*8)*.96:0];})],
     scorch:[34,splat(160,(u,v)=>{const r=Math.hypot(u,v)*(1+wob(u,v)*1.3),n=fbm(u*6+3,v*6),ray=Math.pow(Math.max(0,Math.sin(Math.atan2(v,u)*17+n*5)),3)*.2,a=Math.pow(Math.max(0,1-r+ray*(1-r)+(n-.5)*.5),1.5);return [.02+.07*n*Math.max(0,.6-r),.019+.062*n*Math.max(0,.6-r),.018+.054*n*Math.max(0,.6-r),Math.min(.74,a*(.75+.6*n))*Math.min(1,Math.max(0,(1-Math.hypot(u,v))*5))];})],
     soot:[46,splat(160,(u,v)=>{ // smoke licking up a wall; +v is up
@@ -121,7 +130,7 @@ export function createDecals(scene,{detail=1}={}) {
       n.set(nx,ny,nz).normalize();
       if (upright && Math.abs(n.y)<.9) {
         X.crossVectors(Y,n).normalize();s.crossVectors(n,X);
-        m.makeBasis(X,s,n);q.setFromRotationMatrix(m);
+        m.makeBasis(X,s,n);q.setFromRotationMatrix(m).multiply(roll.setFromAxisAngle(z,spin));
       } else q.setFromUnitVectors(z,n).multiply(roll.setFromAxisAngle(z,spin));
       m.compose(p.set(x,y,zz).addScaledVector(n,lift),q,s.set(size,size*tall,size));
       set.mesh.setMatrixAt(i,m);

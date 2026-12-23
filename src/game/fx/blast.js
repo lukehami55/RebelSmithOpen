@@ -84,7 +84,7 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
     }
     if (fuel) for (let k=0,n=Math.round(17*q);k<n;k++) { // the oily cloud that climbs out of it
       const a=R()*6.283,e=(.15+R()*.5)*s,g=r(.02,.04);
-      lump(BURST,{x:x+Math.cos(a)*e,y:y+r(.05,.75)*s,z:z+Math.sin(a)*e,vx:Math.cos(a)*r(.1,.9)+vx*.3,vy:r(.9,4.2)*Math.sqrt(s/6),vz:Math.sin(a)*r(.1,.9)+vz*.3,size:s*.12,sizeEnd:s*r(.45,1.05),r:g,g:g*.97,b:g*.94,r2:.13,g2:.127,b2:.124,alpha:.94,heat:r(.5,.95),cool:cool*r(.9,1.7),life:r(6,13),delay:r(.05,.4),drag:.45,lift:.8,fadeIn:.04,ease:3,spin:r(-.3,.3),wind:.16,sway:.3,foot});
+      lump(BURST,{x:x+Math.cos(a)*e,y:y+r(.05,.75)*s,z:z+Math.sin(a)*e,vx:Math.cos(a)*r(.1,.9)+vx*.3,vy:r(.9,4.2)*Math.sqrt(s/6),vz:Math.sin(a)*r(.1,.9)+vz*.3,size:s*.12,sizeEnd:s*r(.45,1.05),r:g,g:g*.97,b:g*.94,r2:.2,g2:.188,b2:.174,alpha:.94,heat:r(.5,.95),cool:cool*r(.9,1.7),life:r(6,13),delay:r(.05,.4),drag:.45,lift:.8,fadeIn:.04,ease:3,spin:r(-.3,.3),wind:.16,sway:.3,foot});
     }
 
     // Spikes of what was hit: they leave faster than anything else, are stopped by the air at once, hang and come down as curtains.

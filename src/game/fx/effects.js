@@ -115,7 +115,7 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     rocketTrail(x,y,z,dx,dy,dz) {
       spark({x,y,z,vx:-dx*4,vy:-dy*4,vz:-dz*4,size:.5,sizeEnd:.12,r:2.6,g:1.4,b:.5,life:.09,fadeIn:.01,core:1});
       const a=r(.2,.9);
-      puff({x:x-dx*a+r(-.1,.1),y:y-dy*a+r(-.1,.1),z:z-dz*a+r(-.1,.1),vx:-dx*2+r(-.5,.5),vy:-dy*2+r(-.3,.5),vz:-dz*2+r(-.5,.5),size:r(.3,.6),sizeEnd:r(1.1,2.2),ease:4,r:.7,g:.7,b:.72,alpha:r(.16,.4),life:r(1.1,1.9),drag:1.3,spin:r(-1,1),lift:.15,wind:.35,heat:.25});
+      puff({x:x-dx*a+r(-.1,.1),y:y-dy*a+r(-.1,.1),z:z-dz*a+r(-.1,.1),vx:-dx*2+r(-.5,.5),vy:-dy*2+r(-.3,.5),vz:-dz*2+r(-.5,.5),size:r(.3,.6),sizeEnd:r(1.1,2.3),ease:4,r:.52,g:.515,b:.51,alpha:r(.1,.32),life:r(.8,1.7),drag:1.3,spin:r(-1,1),lift:.15,wind:.35,heat:.25});
     },
     /** A blast of size s (its fire is about s across). kind: 'ground' | 'building' | 'fuel'; matter: what a building's wall is made of; n: the way the face looks. */
     explosion(x,y,z,size,o={}) {

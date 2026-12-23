@@ -106,9 +106,11 @@ void main(){
     vec4 h=texture2D(map,(id+.5)/256.*7.),h2=texture2D(map,(id.yx+17.5)/256.*5.);
     vec2 off=(vec2(h.g,h2.g)-.5)*1.5;
     float rad=(.05+.3*pow(h2.r,3.)*2.2)*cells*own*.42;
-    float d=length((f-off)*vec2(1.,.75+h.r*.6))-rad;
-    a=(1.-smoothstep(-.03,.05,d))*step(.44,h.r*.6+h2.b*.4)*smoothstep(1.,.8,r)*vColor.a;
-    c=vColor.rgb*(.55+.9*h.b)*(uLight+uSunTint*(.35+.5*step(0.,off.x))+vGlow*.8);
+    // Broken, not round: a turned lozenge with a corner knocked off.
+    vec2 e=f-off,t=vec2(cos(h.b*19.),sin(h.b*19.));e=vec2(e.x*t.x+e.y*t.y,-e.x*t.y+e.y*t.x);
+    float d=max(abs(e.x)*(.62+h.r*.5),max(abs(e.y)*1.3,dot(abs(e),vec2(.6,.85))))-rad*.8;
+    a=(1.-smoothstep(-.03,.03,d))*step(.44,h.r*.6+h2.b*.4)*smoothstep(1.,.8,r)*vColor.a;
+    c=vColor.rgb*(.4+.7*h.b)*(uLight+uSunTint*(.2+.45*step(0.,e.x+e.y))+vGlow*.3);
   } else if(kind>3.5){ // a lump of a blast: folds of soot or dirt, the fire showing between them while it is hot
     float age=vLife.z,dirt=kind>4.5?1.:0.;
     vec2 roll=vec2(0.,-age*mix(.05,.02,dirt));

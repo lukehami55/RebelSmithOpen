@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {at,blocks,hit,index,makeCells,restOn,settle,solidsOf,standing} from './cells.js';
 import {carve,holeSolids} from '../../world/destruction.js';
+import {ACROSS,BLIND,HUNG} from './buildings.js';
+import {OPEN} from '../../gen/buildings/openings.js';
 import {rng} from '../../core/rng.js';
 
 const rect=(w,d)=>[[0,0],[w,0],[w,d],[0,d]];
@@ -83,4 +85,10 @@ test('a cut follows a curved shell',()=>{
   for (let k=0;k<n;k++) {const a=k/n*6.2832,b=(k+1)/n*6.2832,p=(q,y)=>[Math.cos(q)*R,y,Math.sin(q)*R];data.push(...p(a,0),...p(b,0),...p(b,20),...p(a,0),...p(b,20),...p(a,20));}
   const piece={...wall(),data:Float32Array.from(data),count:data.length/3},h=holeSolids(R,10,0,1,0,0,4,4,3.8,rng(2),'metal'),r=carve(piece,h.solids);
   for (let v=0;v<r.outside.count;v++) {const o=v*3,x=r.outside.data[o],y=r.outside.data[o+1]-10,z=r.outside.data[o+2];assert.ok(x<0 || Math.hypot(y,z)>2.4,'nothing is left in the middle of it');}
+});
+test('the openings a blast breaks are the ones that have glass',()=>{
+  const names=list=>list.map(n=>Object.keys(OPEN).find(k=>OPEN[k]===n));
+  assert.deepEqual(names(BLIND),['door','doorLite','garage','service','dock']);
+  assert.equal(OPEN.hung,HUNG);
+  assert.deepEqual(names(Object.keys(ACROSS).map(Number)),['pair','triple','slider','patio','casement']);
 });

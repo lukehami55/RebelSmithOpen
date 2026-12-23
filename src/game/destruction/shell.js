@@ -190,6 +190,26 @@ export function createShells(world) {
         }
       }};
   }
+  /** The openings of a building as they were drawn: [x,y,z of the middle, width, height, style] each. */
+  function openings(tile,id) {
+    const out=[];
+    for (const mesh of tile.group.children) {
+      const packet=mesh.userData.packet,open=packet?.material==='bldgOpening' && packet.extra?.aOpen;
+      if (!open) continue;
+      const p=packet.position,ix=packet.index;
+      for (const t of ownTriangles(packet,id) ?? []) {
+        // Half a pane: the middle of the long side is the middle of the whole.
+        let best=-1,x=0,y=0,z=0;
+        for (let k=0;k<3;k++) {
+          const a=ix[t*3+k]*3,b=ix[t*3+(k+1)%3]*3,d=Math.hypot(p[a]-p[b],p[a+1]-p[b+1],p[a+2]-p[b+2]);
+          if (d>best) {best=d;x=(p[a]+p[b])/2;y=(p[a+1]+p[b+1])/2;z=(p[a+2]+p[b+2])/2;}
+        }
+        const o=ix[t*3]*open.itemSize;
+        out.push([x,y,z,open.array[o],open.array[o+1],Math.floor(open.array[o+2]/256)%32]);
+      }
+    }
+    return out;
+  }
   /** Whole triangles leave a packet or a patch. */
   function remove(mesh,packet,list,onGone=null) {
     if (!list.length) return;
@@ -217,7 +237,7 @@ export function createShells(world) {
   const join=(a,b)=>{const d=new Float32Array((a.count+b.count)*a.stride);d.set(a.data.subarray(0,a.count*a.stride));d.set(b.data.subarray(0,b.count*b.stride),a.count*a.stride);return {...a,data:d,count:a.count+b.count};};
   const now=g=>{for (;;) {const n=g.next();if (n.done) return n.value;}};
   return {
-    of,patchFor,ownTriangles,cutting,remove,
+    of,patchFor,ownTriangles,openings,cutting,remove,
     cut:(tile,id,solids,options)=>now(cutting(tile,id,solids,options)),
     /** All that is left of a thing in its patches, as loose pieces; they go. */
     strip(tile,id) {
