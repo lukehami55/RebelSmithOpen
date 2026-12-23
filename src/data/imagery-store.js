@@ -6,11 +6,11 @@
 // neighbours already standing that read the mosaic. The records of a visit are filed under its id (the page names it at each new
 // place, the same for every worker) and only ever added to while it lasts: a worker that hears of the place late clears what is
 // left of earlier visits, never what another worker has settled in this one.
-// A photograph is kept for later visits only when it is the one every visit should read (imagery.js: the preferred survey, colour
-// and infrared both). One a fallback answered holds for this visit alone: kept, it would stand in for the preferred survey on every
-// later load once that answers again. (rebelsmith-photo-1 was filled by a race of three servers, two of them an older survey, so it
-// is dropped unread.)
-const STORE='rebelsmith-photo-2',VISIT='rebelsmith-photo-visit-1',MISS='rebelsmith-photo-miss-2',KEEP=700;
+// A photograph is kept for later visits when colour and infrared both came from one survey: for good when that is the one every visit
+// should read (imagery.js: the preferred survey), and for a week when it had truly failed and another answered. So a place looks the
+// same when one comes back, as its finished tiles do (world/finished-tiles.js keeps those a week too), and no stand-in lasts longer.
+// (rebelsmith-photo-1 was filled by a race of three servers, two of them an older survey, so it is dropped unread.)
+const WEEK=7*864e5,STORE='rebelsmith-photo-2',VISIT='rebelsmith-photo-visit-1',MISS='rebelsmith-photo-miss-2',KEEP=700;
 let visit='';
 export const currentVisit=()=>visit;
 // The scout rereads a block after its large pixel arrays have been evicted. Keep
@@ -63,14 +63,15 @@ export async function heldPair(name,id,preferred) {
   if (!held) return null;
   const from=held.headers.get('x-from'),split=Number(held.headers.get('x-rgb')),length=Number(held.headers.get('x-length'));
   if (exception && from==='none') return remember(url,{rgb:null,cir:null},id);
-  if (!from || !(split>0 && split<=length) || (!exception && (from!==preferred || split===length))) return null;
+  const old=Date.now()-Number(held.headers.get('x-at') ?? 0)>WEEK;
+  if (!from || !(split>0 && split<=length) || (!exception && (split===length || from!==preferred && old))) return null;
   const body=await held.blob().catch(()=>null);
   if (body?.size!==length) return null;
   const part=(start,end)=>Object.assign(body.slice(start,end,'image/jpeg'),{from});
   return remember(url,{rgb:part(0,split),cir:split<length?part(split,length):null,stamp:held.headers.get('x-stamp')},id);
 }
 
-/** A complete preferred pair lasts. Anything else, including a settled miss, belongs to one visit. */
+/** A complete pair lasts, one from another survey than the preferred for a week. Anything else, including a settled miss, belongs to one visit. */
 export async function agreedPair(name,preferred,fetchPair,signal,giveUp) {
   const id=visit,read=()=>heldPair(name,id,preferred);
   const found=await read();
@@ -85,14 +86,14 @@ export async function agreedPair(name,preferred,fetchPair,signal,giveUp) {
       if (!giveUp(error)) throw error;
       pair={rgb:null,cir:null};
     }
-    const {rgb,cir}=pair,lasting=rgb?.from===preferred && cir?.from===preferred;
+    const {rgb,cir}=pair,lasting=Boolean(rgb?.from) && cir?.from===rgb.from;
     const body=new Blob(cir?[rgb,cir]:rgb?[rgb]:[]);
     // The same service can publish a new flight at the same URL. Fingerprint the bytes once on write.
     if (rgb && globalThis.crypto?.subtle) {
       const hash=await crypto.subtle.digest('SHA-256',await body.arrayBuffer());
       pair.stamp=[...new Uint8Array(hash,0,12)].map(b=>b.toString(16).padStart(2,'0')).join('');
     }
-    const headers={'x-from':rgb?.from ?? 'none','x-rgb':String(rgb?.size ?? 0),'x-length':String(body.size),'x-stamp':pair.stamp ?? ''};
+    const headers={'x-from':rgb?.from ?? 'none','x-rgb':String(rgb?.size ?? 0),'x-length':String(body.size),'x-stamp':pair.stamp ?? '','x-at':String(Date.now())};
     const store=await opened(lasting?STORE:VISIT),url=address(`${id}/${name}`);
     signal.throwIfAborted();
     const written=await store?.put(lasting?address(name):url,new Response(body,{headers})).then(()=>true,()=>false);

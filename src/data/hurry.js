@@ -13,7 +13,7 @@ export function tooLate(bounds,began,{patience=6000,before=12,now=performance.no
 
 /** A signal that also fires when the ground is nearly reached. Call .done() when finished. */
 export function hurried(signal,bounds,options) {
-  const controller=new AbortController(),began=performance.now(),timer=setInterval(()=>{
+  const controller=new AbortController(),began=options?.began ?? performance.now(),timer=setInterval(()=>{
     if (tooLate(bounds,began,options)) controller.abort(new Error('too late for this ground'));
   },600);
   return {signal:followEvidence(AbortSignal.any([signal,controller.signal]),signal),get late() {return controller.signal.aborted;},done() {clearInterval(timer);}};

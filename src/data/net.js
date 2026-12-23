@@ -30,7 +30,8 @@ export const RANK={ground:0,streets:0,photo:1,points:2,near:-12,far:14};
  *   limit  ms allowed once it is sent: waiting in line is not the service's fault
  *   keep   true for addresses whose contents never change
  *   whole  true: once sent it is seen through and remembered, even if whoever asked has gone
- *   elsewhere  true: the caller has another service to ask, so it need not wait for this one to recover
+ *   elsewhere  true: the caller has another service to ask, so it need not wait for this one to recover; a number: it had
+ *              rather have this one, and waits so many ms of a rest before it asks the other
  *   sent() called when it leaves the line
  */
 export function netFetch(url,{signal=null,headers=null,geo=null,rank=0,limit=15000,keep=false,cache,sent=null,whole=false,elsewhere=false}={}) {

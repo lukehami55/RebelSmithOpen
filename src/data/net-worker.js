@@ -42,7 +42,7 @@ const TRIES=4,refused=status=>status>=500 || status===429 || status===408;
 function again(job,most=TRIES) {
   job.tries=(job.tries ?? 0)+1;
   // Another service to ask is no reason to drop this one at the first slip: the other may be worse.
-  if (job.tries>(job.elsewhere?Math.min(2,most):most) || !job.wants.length || queue.lane(job.host).health.down(performance.now())) return false;
+  if (job.tries>(job.elsewhere?Math.min(typeof job.elsewhere==='number'?3:2,most):most) || !job.wants.length || queue.lane(job.host).health.down(performance.now())) return false;
   job.sent=false;
   stats.again=(stats.again ?? 0)+1;
   setTimeout(()=>{
