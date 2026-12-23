@@ -71,7 +71,7 @@ export const BASE_SPECIES={
   whitepine:['pine',[1.02,1.06,1.06],[4,3.3],5,30],
   redpine:['pine',[.96,.98,.86],[4.5,3.3],5,26],
   ponderosa:['pine',[1.02,1.02,.86],[5,3.5],6,32],
-  loblolly:['pine',[1.1,1.08,.82],[7,3.6],7,31],
+  loblolly:['pine',[.94,.96,.78],[7,3.6],7,31],
   slash:['pine',[1.06,1.06,.9],[7,3.4],7,27],
   aleppo:['pine',[1.02,1.04,.88],[3.4,2.4],4.5,17],
   pinyon:['ornamental',[.7,.78,.72],[1.6,1.7],2,8],
@@ -216,6 +216,9 @@ const MADREAN={...PALETTE.highdesert,leafy:.5,palm:0,palms:null,woods:W(['liveoa
   wild:W(['juniperus',60],['pinyon',40])};
 const SUBALPINE={...PALETTE.mountain,broad:W(['aspen',7],['birch',3]),woods:W(['aspen',7],['birch',3]),
   small:W(['spruce',8],['aspen',2]),wild:W(['spruce',60],['balsam',40]),conifer:W(['spruce',60],['balsam',40]),conifers:.92};
+// The great valley of California is planted with trees that shade in summer and are bare in winter; the oaks and gums of the coast are few.
+const VALLEY={...PALETTE.california,leafy:.3,broad:W(['sycamore',20],['elm',14],['ash',16],['oak',14],['crepe',8],['redmaple',8],['coastoak',8],['pear',6],['magnolia',3],['eucalyptus',3]),
+  woods:W(['cottonwood',34],['oak',30],['sycamore',14],['ash',12],['coastoak',10]),palm:.12};
 // The brush country of south Texas: a low thorn wood of mesquite and its kin, live oak only in mottes, and no conifers.
 const THORN={...PALETTE.texas,leafy:0,woods:W(['mesquite',66],['paloverde',10],['liveoak',12],['hackberry',12]),
   broad:W(['mesquite',30],['liveoak',30],['elm',14],['hackberry',12],['ash',8],['crepe',6]),wild:W(['mesquite',100]),
@@ -249,6 +252,7 @@ function paletteOf(region) {
   if (code===24) return {...MOJAVE,palm:0,palms:null};
   if (code===49 || code===50 || code===82) return NORTH_WOODS;
   if ([62,66,67,68,69].includes(code)) return BLUE_RIDGE;
+  if (code===7) return VALLEY;
   if (code===31 || code===34 && region.lat<28.3) return THORN;
   if (code===34) return GULF;
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
