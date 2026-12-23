@@ -85,7 +85,7 @@ function features(b,ctx,shape,tile) {
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
     round:round(b),zone,near:{count,medianArea,bigger,gap,touching},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
-    alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.id))};
+    alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.family ?? b.id))};
   let perimeter=0;
   for (let i=0;i<24;i++) {
     const a=i/24*Math.PI*2,rx=x+Math.cos(a)*((b.box[2]-b.box[0])/2+9),rz=z+Math.sin(a)*((b.box[3]-b.box[1])/2+9);
@@ -204,7 +204,7 @@ export function planBuildings(tile) {
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
-    r.raw=hashString('m'+r.b.id)%MODELS;
+    r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);

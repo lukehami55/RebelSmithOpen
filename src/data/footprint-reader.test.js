@@ -26,6 +26,28 @@ test('a duplicate can contribute a wall tint only to the matching volume',()=>{
   assert.equal(get(item('bad',0,20,{colour:'not-a-color'})).facadeColor,'');
 });
 
+test('separate outlines under one record are separate buildings, wherever they are seen from',()=>{
+  const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000},at=(x,z)=>[40-z/111000,-90+x/85000];
+  const block=(x,z,d=10)=>({outer:[at(x,z),at(x+d,z),at(x+d,z+d),at(x,z+d)],holes:[]});
+  const item=(id,geom,tags={})=>({type:3,id,tags,geom});
+  const tiles=[{building:[item('estate',[block(0,0),block(30,0),block(60,0)]),item('house',[block(0,40)])],building_part:[]}];
+  const read=bounds=>new Map(selectBuildings(tiles,[],bounds,origin,{touching:true}).buildings.map(b=>[Math.round(b.box[0])+','+Math.round(b.box[1]),b]));
+  const all=read([-5,-5,100,100]),one=read([55,-5,100,30]);
+  assert.equal(new Set([...all.values()].map(b=>b.id)).size,4);
+  assert.equal(all.get('0,40').id,'house');
+  assert.ok([...all.values()].filter(b=>b.family==='estate').length===3 && all.get('30,0').id.startsWith('estate~'));
+  assert.equal(one.get('60,0').id,all.get('60,0').id,'a tile that sees one block alone knows it by the same name');
+  // The two pieces of an outline cut by the edge of a map tile are one building, and one with parts keeps the name they use.
+  const cut=[{building:[item('hall',[block(0,0,20)])]},{building:[item('hall',[{outer:[at(15,0),at(40,0),at(40,20),at(15,20)],holes:[]}])]}];
+  const hall=selectBuildings(cut,[],[-5,-5,100,100],origin).buildings;
+  assert.deepEqual(hall.map(b=>[b.id,Math.round(b.area)]),[['hall',800]]);
+  const parts=[item('tower',[block(2,2,5)],{building_id:'school',height:20})];
+  const school=selectBuildings([{building:[item('school',[block(0,0,20),block(50,0)],{has_parts:true})],building_part:parts}],[],[-5,-5,100,100],origin).buildings;
+  assert.equal(school.find(b=>b.parts).id,'school');
+  assert.equal(school.length,2);
+  assert.notEqual(school[0].id,school[1].id);
+});
+
 test('ownership and surroundings share projections but select independent building records',()=>{
   const origin={centerLat:0,centerLon:0,mPerDegLat:1,mPerDegLon:1},read=footprintReader(origin);
   const square=(x,d)=>[[-2,x],[-2,x+d],[-2-d,x+d],[-2-d,x]];
