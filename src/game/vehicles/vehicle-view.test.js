@@ -45,7 +45,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
     const [left,right]=model.lenses[kind];
     assert.ok(left.x<0 && right.x>0 && [left,right].every(p=>lens.boundingBox.containsPoint(p)));
   }
-  assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=300);
+  assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=1500);
   const shell=model.body.getObjectByName('body Paint 1 Carmine'),paint=shell.material;
   const {uv,uv1}=shell.geometry.attributes;
   assert.equal(uv1.count,uv.count);
@@ -64,7 +64,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   assert.match(stop.fragmentShader,/totalEmissiveRadiance\*=uHighStop/);
   assert.equal(stop.uniforms.uHighStop.value,0);
   for (const side of [-1,1]) for (const [x,y] of [[.36,.146],[.69,.17]]) {
-    ray.set(new THREE.Vector3(side*x,y,-3),new THREE.Vector3(0,0,1));
+    ray.set(new THREE.Vector3(side*x,y+model.body.position.y,-3),new THREE.Vector3(0,0,1));
     const [guide,insert,body]=ray.intersectObject(model.body,true);
     assert.equal(guide.object,tail);
     assert.equal(insert.object.name,'Fascia inserts');
@@ -74,7 +74,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   assert.deepEqual(labels,['624 TKR']);labels.length=0;
   const gloves=model.body.getObjectByName('Driving gloves');
   assert.equal(gloves.visible,false);
-  assert.ok(gloves.geometry.index.count<=3000);
+  assert.ok(gloves.geometry.index.count<=7200);
   model.setInside(true);
   assert.equal(glass.side,THREE.BackSide);assert.ok(glass.opacity<outside);
   assert.equal(gloves.visible,true);

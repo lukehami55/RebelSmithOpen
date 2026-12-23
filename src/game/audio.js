@@ -1,6 +1,6 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
 // Everything is synthesised locally. Starts on the first user gesture.
-import {KINDS,engineLoop,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
+import {FIRES,KINDS,engineBlend,engineSet,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {footstepKind,panOf,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
@@ -12,7 +12,8 @@ const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
   let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
-  let birdAt=2,surfaceName='road',engineOn=false,startUp=0;
+  let birdAt=2,surfaceName='road',engineOn=false,startUp=0,pull=0,lastGear=1,shifting=0,letGo=9;
+  const blendNow=[];
   const tyres={};
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
@@ -33,7 +34,6 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const eng=ctx.createGain(),tone=filter('lowpass',900,.6),body=filter('peaking',180,1);
     body.gain.value=5;
     eng.connect(body).connect(tone).connect(motor);
-    const on=loop(buffer('on',()=>engineLoop(rate,1)),eng),off=loop(buffer('off',()=>engineLoop(rate,0)),eng);
     const intakeF=filter('bandpass',420,1.1),intakeSrc=loop(noise,intakeF);
     intakeF.connect(motor);
     const whistleF=filter('bandpass',2600,9),whistle=loop(noise,whistleF);
@@ -59,20 +59,26 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     breezeF.connect(exterior.bus);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
     townF.connect(exterior.bus);
-    N={muffle,out,game,motor,around,eng,tone,on,off,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
+    N={muffle,out,game,motor,around,eng,tone,cylinders:null,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
   function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
   // Long sounds take tens of milliseconds to render: a worker makes them all before they are needed.
   let worker=null;
+  /** The engine starts once its recordings are there: a tenth of a second after the first touch. */
+  function fireUp() {
+    if (!N || N.cylinders || !buffers.has('enginePops')) return;
+    N.cylinders=FIRES.map((_,i)=>[0,1].map(l=>loop(buffers.get(`engine${i}${l}`),N.eng)));N.pops=loop(buffers.get('enginePops'),N.eng);
+  }
+  const renderHere=()=>{for (const [key,data] of engineSet(ctx.sampleRate)) buffer(key,()=>data);fireUp();};
   function render() {
     try {
       worker=new Worker(new URL('./audio/synth-worker.js',import.meta.url),{type:'module'});
-      worker.onmessage=({data:{key,data}})=>{if (!ctx) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);};
+      worker.onmessage=({data:{key,data}})=>{if (!ctx) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);if (key==='enginePops') fireUp();};
       const first=['shot','boom','crash','crumble','glass','timber','crackle','splash'];
       worker.postMessage({rate:ctx.sampleRate,kinds:[...first,...KINDS.filter(k=>!first.includes(k) && k in GAIN)]});
-    } catch {worker=null;}
+    } catch {worker=null;renderHere();}
   }
   function unlock() {
     try {
@@ -118,12 +124,25 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (drive && !engineOn) {engineOn=true;startUp=st.quickStart?1:0;}
     if (!drive) engineOn=false;
     startUp=Math.min(1,startUp+dt/1.1);
-    const [pitch,loud,bright]=VOICE[st.voice] ?? VOICE.eight,rpm=st.rpm,fire=rpm/60*4*pitch,k=fire/80,load=clamp(st.throttle+(st.boosting?.4:0),0,1),near=st.carDistance<40?1-st.carDistance/40:0,run=(drive && !st.dead?1:near*.0)*smoothstep(.4,1,startUp);
+    const [pitch,loud,bright]=VOICE[st.voice] ?? VOICE.eight,rpm=st.rpm,fire=rpm/60*4*pitch,asked=clamp(st.throttle+(st.boosting?.4:0),0,1),near=st.carDistance<40?1-st.carDistance/40:0,run=(drive && !st.dead?1:near*.0)*smoothstep(.4,1,startUp);
     const inside=st.inCar?.75:1,revs=clamp((rpm-800)/6000,0,1);
-    set(N.on.s.playbackRate,k,.03);set(N.off.s.playbackRate,k,.03);
-    set(N.on.g.gain,run*loud*inside*(.05+.3*load)*(.55+.55*revs));
-    set(N.off.g.gain,run*loud*inside*(.22-.12*load)*(.6+.35*revs));
-    set(N.tone.frequency,(260+revs*2300+load*900)*(st.inCar?.5:1)*bright);
+    // A shift lifts the load off for a moment; letting go at high revs leaves fuel to pop in the pipes.
+    if (st.gear!==lastGear) {if (st.gear>0 && lastGear>0) shifting=.17;lastGear=st.gear;}
+    shifting=Math.max(0,shifting-dt);
+    const was=pull;
+    pull+=((shifting>0?.08:asked)-pull)*(1-Math.exp(-dt*(asked>pull?14:9)));
+    letGo=pull<was-.004 && was>.45?0:letGo+dt;
+    const load=pull,shares8=engineBlend(clamp(fire,20,900),blendNow),on=Math.sin(load*1.5708),off=Math.cos(load*1.5708);
+    if (N.cylinders) {
+      N.cylinders.forEach(([shut,open],i)=>{
+        const w=shares8[i];
+        if (w>0) {const k=clamp(fire/FIRES[i],.25,3);set(shut.s.playbackRate,k,.03);set(open.s.playbackRate,k,.03);}
+        set(shut.g.gain,run*loud*inside*w*off*(.17+.1*revs),.04);set(open.g.gain,run*loud*inside*w*on*(.2+.2*revs),.04);
+      });
+      set(N.pops.s.playbackRate,clamp(fire/FIRES[2],.5,1.6),.05);
+      set(N.pops.g.gain,st.voice===undefined || st.voice==='eight'?run*inside*off*smoothstep(.34,.62,revs)*(1-smoothstep(.25,1.3,letGo))*.3:0,.04);
+    }
+    set(N.tone.frequency,(520+revs*2100+load*(1500+revs*4200))*(st.inCar?.4:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
     tyreMix(st,tyres);

@@ -686,7 +686,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   function soundState(i) {
     const v=ride(),s=v.state,w=walker.state,d=drone.state,g=world.groundAt(focus.x,focus.z,focus.y);
     camera.getWorldDirection(dirV);
-    return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
+    return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,gear:s.gear,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
       slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar && rig.driveView==='cockpit',horn:i.horn,vy:mode==='walk'?w.vy:0,
       effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
       trains,traffic:traffic.cars,wheels:s.wheels,

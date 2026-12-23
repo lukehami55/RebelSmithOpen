@@ -5,13 +5,15 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {bakedGeometry} from '../assets.js';
 import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
+import {surfaceOf} from '../physics/surfaces.js';
 import {env} from '../../render/environment.js';
 import {LOCAL_SKY,localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {DENT_FRAGMENT,DENT_NORMAL,DENT_VERTEX,SOIL_FRAGMENT} from './player-wear.js';
 import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
-import {plate} from './parts.js';
+import {bar,plate,pod} from './parts.js';
 import {Shell,M} from './shell.js';
 import {addGrips,handTurn} from './grips.js';
 
@@ -74,8 +76,9 @@ function rearPanel(S,lenses,side) {
   }
 }
 
-function fascia(lenses) {
+function fascia(lenses,screen) {
   const S=new Shell();
+  if (screen?.index) wipers(S,screen);
   plate(S,-.236,2.218,1);
   for (const side of [-1,1]) {
     const strip=(points,m,front=false)=>{
@@ -112,6 +115,66 @@ function registration() {
   return map;
 }
 
+// Grained leather, 30 mm to the tile: cells a millimetre or two across with soft valleys between them. The model's own
+// weave is made for a view from the street; from the driver's seat it is a net.
+function leather() {
+  const N=128,cells=21,seed=(x,y,k)=>{const v=Math.sin((x+cells)%cells*127.1+(y+cells)%cells*311.7+k*74.7)*43758.5453;return v-Math.floor(v);},h=new Float32Array(N*N),out=new Uint8Array(N*N*4);
+  for (let j=0;j<N;j++) for (let i=0;i<N;i++) {
+    const x=i/N*cells,y=j/N*cells,cx=Math.floor(x),cy=Math.floor(y);
+    let a=9,b=9;
+    for (let q=-1;q<2;q++) for (let p=-1;p<2;p++) {const d=Math.hypot(cx+p+.15+.7*seed(cx+p,cy+q,0)-x,cy+q+.15+.7*seed(cx+p,cy+q,1)-y);if (d<a) {b=a;a=d;} else if (d<b) b=d;}
+    h[j*N+i]=smoothstep(0,.34,b-a);
+  }
+  for (let j=0;j<N;j++) for (let i=0;i<N;i++) {
+    const at=(p,q)=>h[(j+q+N)%N*N+(i+p+N)%N],x=(at(-1,0)-at(1,0))*.55,y=(at(0,-1)-at(0,1))*.55,l=Math.hypot(x,y,1),o=(j*N+i)*4;
+    out[o]=Math.round((x/l*.5+.5)*255);out[o+1]=Math.round((y/l*.5+.5)*255);out[o+2]=Math.round((1/l*.5+.5)*255);out[o+3]=255;
+  }
+  const t=new THREE.DataTexture(out,N,N);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;
+  t.repeat.set(100,100);t.needsUpdate=true;
+  return t;
+}
+
+// What each piece of the cabin is covered with, where the model has one red cloth for all of it: the wings of the dash and
+// the door cards in charcoal, the inserts and the seats in oxblood, the rim of the wheel in black.
+const HIDE={InteriorDashSides:0x2c2d30,InteriorDoorR03:0x57191c,InteriorDoorL03:0x57191c,InteriorDoorR04:0x2c2d30,InteriorDoorL04:0x2c2d30,InteriorDoorR05:0x2c2d30,InteriorDoorL05:0x2c2d30,InteriorSteeringWheel01:0x18181a};
+function coverColours(g,name) {
+  const tint=new THREE.Color(HIDE[name] ?? 0x5e1a1d),n=g.attributes.position.count,rgb=new Uint8Array(n*3);
+  for (let i=0;i<n;i++) {rgb[i*3]=Math.round(tint.r*255);rgb[i*3+1]=Math.round(tint.g*255);rgb[i*3+2]=Math.round(tint.b*255);}
+  g.setAttribute('color',new THREE.BufferAttribute(rgb,3,true));
+}
+
+/** Two slim blades asleep along the foot of the glass, one behind the other, each on its arm. */
+function wipers(S,glass) {
+  const P=glass.attributes.position,I=glass.index;
+  const height=(x,z)=>{ // of the glass over a point
+    let best=null;
+    for (let t=0;t<I.count;t+=3) {
+      const [a,b,c]=[I.getX(t),I.getX(t+1),I.getX(t+2)],ax=P.getX(a),az=P.getZ(a),bx=P.getX(b)-ax,bz=P.getZ(b)-az,cx=P.getX(c)-ax,cz=P.getZ(c)-az,d=bx*cz-cx*bz;
+      if (Math.abs(d)<1e-10) continue;
+      const u=((x-ax)*cz-cx*(z-az))/d,v=(bx*(z-az)-(x-ax)*bz)/d;
+      if (u<-1e-4 || v<-1e-4 || u+v>1.0002) continue;
+      const y=P.getY(a)+u*(P.getY(b)-P.getY(a))+v*(P.getY(c)-P.getY(a));
+      if (best===null || y>best) best=y;
+    }
+    return best;
+  };
+  const foot=x=>{for (let z=1.62;z>1;z-=.01) if (height(x,z)!==null) return z;return null;};
+  const on=(x,z,lift)=>{
+    const y=height(x,z) ?? height(x*.97,z-.04),dx=((height(x+.03,z) ?? y)-(height(x-.03,z) ?? y))/.06,dz=((height(x,z+.02) ?? y)-(height(x,z-.03) ?? y))/.05,l=Math.hypot(1,dx,dz),n=[-dx/l,1/l,-dz/l];
+    return [x+n[0]*lift,y+n[1]*lift,z+n[2]*lift,...n];
+  };
+  for (const [a,b,pivot,back] of [[.56,-.05,.3,.05],[.02,-.55,-.24,.082]]) {
+    const at=t=>{const x=a+(b-a)*t,z=foot(x);return z===null?null:[x,z-back];},blade=[];
+    for (let k=0;k<=6;k++) {const p=at(k/6);if (p && height(...p)!==null) blade.push(on(...p,.008));}
+    if (blade.length<4) continue;
+    bar(S,blade,.012,.012,M.rubber);
+    const mid=blade[blade.length>>1],hinge=on(pivot,(foot(pivot) ?? 1.4)-.012,.012);
+    bar(S,[hinge,on((pivot+mid[0])/2,(hinge[2]+mid[2])/2,.02),on(mid[0],mid[2],.019)],.014,.008,M.black);
+    pod(S,[hinge[0],hinge[1]+.002,hinge[2]],[.018,.012,.018],M.black,{n:8,rows:4});
+  }
+}
+
 const BLUR=(()=>{ // radial streaks of a turning wheel
   let t=null;
   return ()=>{
@@ -143,12 +206,21 @@ function trimColours(g,name) {
   g.setAttribute('color',new THREE.BufferAttribute(rgb,3,true));
 }
 
+/** Dirt after another moment on the road: a drive across town shows on the sills, a field at once; deep water takes it off. */
+export function soilAfter(soil,s,dt,wet=0) {
+  let loose=0;
+  for (const w of s.wheels) if (w.contact) loose+=w.surface==='water'?-9:surfaceOf(w.surface).dust>.1?1:0;
+  if (loose<-8) return Math.max(0,soil-dt*.12);
+  return Math.min(1,soil+(1-soil)*Math.min(60,Math.abs(s.speed))*dt*(1/9000+wet/5000+loose/4/420));
+}
+
 export function createPlayerCar(scene,assets) {
   const group=new THREE.Group();
   group.name='Player car';
   const body=new THREE.Group();
   group.add(body);
   const wheels=CAR.wheels.map(()=>{const pivot=new THREE.Group(),spin=new THREE.Group();pivot.add(spin);group.add(pivot);return {pivot,spin};});
+  let grain=null;
   const uWear={value:new THREE.Vector4()},coated=[],discs=[],tyres=[];
   let door=null;
   // Sample the paired lenses in body space once. A bumper proxy puts the
@@ -162,9 +234,9 @@ export function createPlayerCar(scene,assets) {
       const j=x>0?1:0;
       pair[j].x+=x;pair[j].y+=pos.getY(i);pair[j].z+=pos.getZ(i);counts[j]++;
     }
-    if (counts.every(Boolean)) lenses[kind]=pair.map((v,i)=>v.divideScalar(counts[i]));
+    if (counts.every(Boolean)) {lenses[kind]=pair.map((v,i)=>v.divideScalar(counts[i]));for (const v of lenses[kind]) v.y+=LOWER;}
   }
-  const highStop={value:0};
+  const highStop={value:0},uSoil={value:.12};
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,hands=true,glass=null;
@@ -177,6 +249,8 @@ export function createPlayerCar(scene,assets) {
       glass.envMapIntensity=inside?.48:1.28;
     }
   }
+  // The body stands a finger lower on its springs than the model has it.
+  const LOWER=-.02;
   const owned=[],eye=new THREE.Vector3(.36,.335,-.1),cockpit=eye.clone();
   const stand=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.3).translate(0,.1,0),new THREE.MeshStandardMaterial({color:0x6b1016,roughness:.4}));
   body.add(stand);
@@ -219,8 +293,14 @@ export function createPlayerCar(scene,assets) {
         out.transmission=0;out.iridescence=0;
         if (n==='Dashboard') {out.roughness=.73;out.envMapIntensity=.25;display=instruments(out);owned.push(display.map);}
         if (!n) {out.vertexColors=true;out.color.setHex(0xffffff);out.roughness=.6;}
-        if (n==='Interior 3 Carmine') {out.color.setHex(0x692a2b);out.roughness=.69;out.envMapIntensity=.72;}
-        if (n==='Interior 1' || n==='Interior 2') {out.color.setHex(n==='Interior 1'?0x26282c:0x39383a);out.roughness=.59;}
+        // Leather over the dash and doors, a suede with no shine at the middle of the seats.
+        if (n==='Interior 3 Carmine' || n==='Interior 1') {
+          if (!grain) owned.push(grain=leather());
+          out.normalMap=grain;out.normalScale.set(.5,.5);out.roughness=n==='Interior 1'?.62:.54;out.envMapIntensity=1.15;out.aoMapIntensity=.7;
+          if (n==='Interior 1') out.color.setHex(0x232427); else {out.vertexColors=true;out.color.setHex(0xffffff);}
+        }
+        if (n==='Interior 2') {out.color.setHex(0x37363a);out.roughness=.94;out.normalScale.multiplyScalar(.6);}
+        if (n==='Hardware') {out.color.setHex(0x9ea2a6);out.metalness=1;out.roughness=.34;}
         if (n==='License') {out.map=registration();owned.push(out.map);out.roughness=.42;}
         if (/^Paint/i.test(n)) {
           const red=n.startsWith('Paint 1');
@@ -232,7 +312,8 @@ export function createPlayerCar(scene,assets) {
         }
         if (/^Rim1/i.test(n)) {out.color.setHex(0x535960);out.roughness=.28;out.metalness=.76;}
         if (/^Rim2/i.test(n)) {out.color.setHex(0xb7bec4);out.roughness=.23;out.metalness=.9;}
-        if (/^Tire/i.test(n)) tyres.push(out);
+        // Rubber that has seen a road is a dark grey, not black, and the wall is matt between its mouldings.
+        if (/^Tire/i.test(n)) {out.color.setHex(/side/i.test(n)?0x27272a:0x2b2a2a);if (/side/i.test(n)) out.normalScale.multiplyScalar(1.35);tyres.push(out);}
         if (/^Brakelight/i.test(n)) {
           out.color.setHex(0x5c060b);out.roughness=.15;
           out.emissive=new THREE.Color(1,.008,.006);out.emissiveIntensity=0;out.emissiveMap=null;lamps.brake.push(out);
@@ -249,9 +330,9 @@ export function createPlayerCar(scene,assets) {
       return out;
     };
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
-      const reflect=glass || /^Paint/i.test(m.name);
+      const reflect=glass || /^Paint/i.test(m.name),soiled=reflect && !glass || m===inserts?.material;
       m.onBeforeCompile=s=>{
-        s.uniforms.uWear=uWear;
+        s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
           s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+LOCAL_SKY)
@@ -274,8 +355,9 @@ export function createPlayerCar(scene,assets) {
             .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
             if (vWearAt.y>${(CAR.cg+.29).toFixed(3)}) totalEmissiveRadiance*=uHighStop;`);
         }
-        s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_VERTEX}`)
-          .replace('#include <begin_vertex>',`#include <begin_vertex>\nvWearAt=vec3(transformed.x,transformed.y+${CAR.cg},transformed.z);transformed=wearCrush(transformed,vec2(transformed.z/${front0.toFixed(2)},transformed.x/.98),uWear);`);
+        s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_VERTEX}${DENT_VERTEX}`)
+          .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>\nobjectNormal=dentNormal(position,objectNormal,uWear);`)
+          .replace('#include <begin_vertex>',`#include <begin_vertex>\nvWearAt=vec3(transformed.x,transformed.y+${CAR.cg},transformed.z);transformed=dent(transformed,uWear);`);
         // Alpha blending attenuates both lobes. Keep the exterior pane's
         // dielectric reflection and let the tint attenuate the cabin behind it.
         if (glass) s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -285,10 +367,12 @@ export function createPlayerCar(scene,assets) {
             outgoingLight=totalDiffuse+totalSpecular/max(.1,diffuseColor.a);
           #endif
           #include <opaque_fragment>`);
-        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;varying vec3 vWearAt;\n${WEAR_FRAGMENT}`)
-          .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);`);
+        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;uniform float uSoil,uDamp;varying vec3 vWearAt;\n${WEAR_FRAGMENT}${DENT_FRAGMENT}`)
+          .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${glass?'':DENT_NORMAL}`)
+          .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-soilFilm;\n#endif')
+          .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),uWear,${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
       };
-      m.customProgramCacheKey=()=>'player-car-4'+(glass?'g':reflect?'p':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-5'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -300,7 +384,7 @@ export function createPlayerCar(scene,assets) {
         // The GLB bakes cavity shadows into TEXCOORD_1, separate from the
         // tiled normal maps on TEXCOORD_0. Neither UV set needs transforming.
         if (o.geometry.attributes.uv1) g.setAttribute('uv1',o.geometry.attributes.uv1);
-        if (m.vertexColors) trimColours(g,o.name);
+        if (m.vertexColors) (m.name?coverColours:trimColours)(g,o.name);
         by.get(m).push(g);
       });
       for (const [m,list] of by) {
@@ -326,12 +410,13 @@ export function createPlayerCar(scene,assets) {
     const steering=find(/^InteriorSteeringCylinder/),steerSet=new Set();
     steering?.traverse(o=>steerSet.add(o));
     body.remove(stand);
-    const guides=new Shell(),inserts=fascia(guides);
+    const guides=new Shell(),pane=source.getObjectByName('BodyWindshield'),screen=pane?.isMesh?bakedGeometry(pane,new THREE.Matrix4().multiplyMatrices(base,pane.matrixWorld)):null,inserts=fascia(guides,screen);
+    screen?.dispose();body.position.y=LOWER;
     worn(inserts.material,false);owned.push(inserts.geometry,inserts.material);body.add(inserts);
     // The driver's door, on its own hinge.
     const doorNode=['BodyDoorLColor1','BodyDoorRColor1'].map(n=>source.getObjectByName(n)).filter(Boolean).sort((a,b)=>b.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x-a.getWorldPosition(new THREE.Vector3()).applyMatrix4(base).x)[0],doorSet=new Set();
     doorNode?.traverse(o=>doorSet.add(o));
-    gather(o=>!wheelSet.has(o) && !steerSet.has(o) && !doorSet.has(o),base,body,'body');
+    gather(o=>!wheelSet.has(o) && !steerSet.has(o) && !doorSet.has(o) && !/Wipers/.test(o.name),base,body,'body');
     if (doorNode) {
       const p=doorNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(base);
       door=new THREE.Group();door.position.copy(p);
@@ -340,10 +425,10 @@ export function createPlayerCar(scene,assets) {
     }
     if (steering) {
       const p=centre(steering).applyMatrix4(base),holder=new THREE.Group();
-      holder.position.copy(p);eye.set(p.x,p.y+.235,p.z-.4);
+      holder.position.copy(p);eye.set(p.x,p.y+.235+LOWER,p.z-.4);
       // Keep the driver's hand targets on the authored wheel. Move the
       // viewpoint independently, just under the sloping glass.
-      cockpit.set(p.x,p.y+.303,p.z-.525);
+      cockpit.set(p.x,p.y+.303+LOWER,p.z-.525);
       // The source includes the stalk in the bounds. Its rim sits 90 mm
       // closer to the driver, canted 19 degrees above the steering axis.
       p.z-=.09;holder.position.copy(p);
@@ -384,8 +469,10 @@ export function createPlayerCar(scene,assets) {
   const Q=new THREE.Quaternion(),N=new THREE.Vector3(),UP=new THREE.Vector3(0,1,0),QY=new THREE.Quaternion();
 
   return {
-    group,body,loading,contact,eye,cockpit,lenses,hood:{x:0,y:.495,z:1.07},
+    group,body,loading,contact,eye,cockpit,lenses,hood:{x:0,y:.495+LOWER,z:1.07},
     get ready() {return ready;},
+    /** 0 washed .. 1 a winter without a wash. */
+    get soil() {return uSoil.value;},set soil(v) {uSoil.value=Math.min(1,Math.max(0,v));},
     setInside(v) {if (inside!==v) {inside=v;showCabin();}},
     setHands(v) {hands=v;showCabin();},
     hideStandIn() {},
@@ -394,7 +481,8 @@ export function createPlayerCar(scene,assets) {
       const s=car.state;
       if (inside) display?.read(s);
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
-      for (const m of tyres) m.roughness=.79-.37*wet;
+      uSoil.value=soilAfter(uSoil.value,s,dt,wet);
+      for (const m of tyres) m.roughness=.86-.42*wet;
       if (glass) glass.roughness=.07+.09*env.uRain.value;
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);

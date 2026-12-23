@@ -216,7 +216,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     if (w.downed) {poser.fall(w.downed);rifleHolder.visible=false;}
     apply();
     if (w.swimming || w.wade>0) wet.set(w.waterY,w.swim?.kind ?? w.waterKind); else wet.clear();
-    group.position.set(w.x,w.y+(w.lag ?? 0),w.z);
+    group.position.set(w.x,w.y+(w.lag ?? 0),w.z);group.scale.setScalar(1);
     group.rotation.set(0,st.face,0);
     group.updateMatrixWorld(true);
   }
@@ -228,7 +228,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   }
   const seatQ=new THREE.Quaternion(),hull=new THREE.Quaternion(),hip=new THREE.Vector3();
   /** At the controls of a boat: seat from water/seats.js, hull pose {x,y,z,qx..qw}. */
-  function sit(seat,v,look) {
+  function sit(seat,v,look,size=1) {
     if (!poser) return;
     seatPose(poser,seat,look);
     apply();
@@ -237,19 +237,21 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     seatQ.copy(hull).multiply(tmpQ.setFromAxisAngle(UP,seat.yaw));
     hip.set(...seat.hip).applyQuaternion(hull);
     group.quaternion.copy(seatQ);
-    group.position.set(v.x,v.y,v.z).add(hip).sub(origin.copy(poser.offset[0]).applyQuaternion(seatQ));
+    group.position.set(v.x,v.y,v.z).add(hip).sub(origin.copy(poser.offset[0]).multiplyScalar(size).applyQuaternion(seatQ));
+    group.scale.setScalar(size);
     group.updateMatrixWorld(true);
     rifleHolder.visible=false;st.swim=0;
   }
   const carSeat={hip:[0,0,0],yaw:0,pose:'drive',hands:[[0,0,0],[0,0,0]],feet:0},carPose={x:0,y:0,z:0,qx:0,qy:0,qz:0,qw:1};
   /** At the wheel of a car whose model has a cabin: the seat from its eye point (the wheel .4 m ahead, .235 below). */
   function drive(model,{steer=0,time=0}={}) {
-    const e=model.eye,wy=e.y-.235,wz=e.z+.4;
-    carSeat.hip=[e.x,e.y-.76,e.z-.22];carSeat.feet=e.y-1.05;
-    carSeat.hands[0]=[e.x+.17,wy+.03,wz-.03];carSeat.hands[1]=[e.x-.17,wy+.03,wz-.03];
+    // Low cars are cut for a middling driver lying well back: a tall one would look out over the roof.
+    const e=model.eye,wy=e.y-.235,wz=e.z+.4,size=.93,hx=e.x,hy=e.y-.76,hz=e.z-.2;
+    carSeat.hip=[hx,hy,hz];carSeat.feet=hy-.29/size;
+    for (const [k,side] of [[0,.17],[1,-.17]]) carSeat.hands[k]=[hx+side/size,hy+(wy+.03-hy)/size,hz+(wz-.03-hz)/size];
     const g=model.group;
     Object.assign(carPose,{x:g.position.x,y:g.position.y,z:g.position.z,qx:g.quaternion.x,qy:g.quaternion.y,qz:g.quaternion.z,qw:g.quaternion.w});
-    sit(carSeat,carPose,{steer,time});
+    sit(carSeat,carPose,{steer,time},size);
   }
   return {
     group,loading,update,sit,drive,

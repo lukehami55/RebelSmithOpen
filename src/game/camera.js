@@ -159,11 +159,31 @@ export function createCameraRig(camera,world) {
     quat.setFromRotationMatrix(m);
     fov=damp(fov,baseFov-2+13*smoothstep(8,62,speed),3,dt);
   }
+  // A head on a neck: it is left behind when the car pulls, thrown on when it brakes, swings out of turns and nods over
+  // bumps, a couple of centimetres at most, and looks a little into a turn.
+  const head={x:0,y:0,z:0,vx:0,vy:0,vz:0,turn:0};
+  function sway(dt,s,steer) {
+    const a=s.accel ?? [0,0,0];
+    carQ.set(-s.qx,-s.qy,-s.qz,s.qw);
+    want.set(a[0],a[1],a[2]).applyQuaternion(carQ);
+    let left=Math.min(dt,.1);
+    while (left>1e-6) {
+      const h=Math.min(left,1/90);left-=h;
+      for (const [k,v,pull,most] of [['x','vx',-want.x,.03],['y','vy',-want.y*.6,.016],['z','vz',-want.z,.034]]) {
+        head[v]+=(clamp(pull,-14,14)*.42-150*head[k]-15*head[v])*h;head[k]+=head[v]*h;
+        if (Math.abs(head[k])>most) {head[k]=Math.sign(head[k])*most;head[v]=0;}
+      }
+    }
+    head.turn=damp(head.turn,clamp(steer,-.5,.5)*.16*smoothstep(1,8,s.speed),4,dt);
+  }
   function inCar(dt,car,glance) {
     const s=car.view,cock=driveView==='cockpit',seat=car.model.cockpit ?? car.model.eye;
     const hood=car.model.hood,point=cock?seat:hood;
+    if (cock) sway(dt,s,s.steer ?? 0);
     carQ.set(s.qx,s.qy,s.qz,s.qw);
-    pos.set(point?.x ?? 0,point?.y ?? .44,point?.z ?? 1.22).applyQuaternion(carQ).add(s);
+    pos.set(point?.x ?? 0,point?.y ?? .44,point?.z ?? 1.22);
+    if (cock) {pos.x+=head.x*shaking;pos.y+=head.y*shaking;pos.z+=head.z*shaking;}
+    pos.applyQuaternion(carQ).add(s);
     // Hold for a view down the chosen flank, even on solid-sided vans.
     // A cut avoids panning through pillars. Keep the player's look intact
     // and use the existing render pass, including actual moving traffic.
@@ -174,7 +194,7 @@ export function createCameraRig(camera,world) {
     }
     carQ.multiply(flip);
     if (side) q.setFromEuler(e.set(-.14,side*2.70,0,'YXZ'));
-    else q.setFromEuler(e.set(-look.pitch-(cock?.035:.06),look.orbit,0,'YXZ'));
+    else q.setFromEuler(e.set(-look.pitch-(cock?.035-head.z*.35*shaking:.06),look.orbit+(cock?head.turn*shaking:0),cock?-head.x*.5*shaking:0,'YXZ'));
     quat.copy(carQ).multiply(q);
     followYaw=car.heading();
     const narrow=1-smoothstep(.55,1.3,camera.aspect);

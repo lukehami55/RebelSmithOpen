@@ -4,7 +4,7 @@ import {formOf} from './specs.js';
 
 const lamp=(S,x0,y0,z0,x1,y1,z1,m,light)=>S.box(x0,y0,z0,x1,y1,z1,m,light);
 /** A bar along a path of points on a surface, wide across x or z, t thick. */
-function bar(S,points,w,t,m) {
+export function bar(S,points,w,t,m) {
   for (let k=1;k<points.length;k++) {
     const a=points[k-1],b=points[k],d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],l=Math.hypot(...d) || 1,u=d.map(v=>v/l);
     let s=[u[1]*a[4]-u[2]*a[3+1]*0,0,0];
