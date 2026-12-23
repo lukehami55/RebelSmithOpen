@@ -74,10 +74,8 @@ export class CropSource {
     return sharedRead(this.pending,key,signal,shared=>locked(`cdl:${key}`,shared,async()=>{
       const w=i*BLOCK-BLOCK/2,n=j*BLOCK-BLOCK/2,geo=geoBounds([w,n,w+BLOCK,n+BLOCK],origin),size=BLOCK/STEP;
       const query=new URLSearchParams({bbox:geo.join(','),bboxSR:'4326',imageSR:'4326',size:`${size},${size}`,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
-      // A successful TIFF can be an entirely empty mosaic tile. A 2023
-      // national survey covers gaps in newer releases. Only retry empty
-      // blocks, inside the original deadline and the same visit lock.
-      const blob=await agreedPhoto(`cdl-cells,${key}`,()=>patient('cdl',PATIENCE,shared,async(until,sent)=>{
+      // Kept between visits, so the name changes with the rule of readSurvey: labels stored under an older one are never read again.
+      const blob=await agreedPhoto(`cdl-cells-2,${key}`,()=>patient('cdl',PATIENCE,shared,async(until,sent)=>{
         const load=async suffix=>{
           const r=await netFetch(`${CDL}?${query}${suffix}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE,keep:true,elsewhere:true,sent});
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -176,11 +174,21 @@ export class CropSource {
     return out.sort((a,b)=>a.id<b.id?-1:1);
   }
 }
+/**
+ * The survey years asked, in order. Always by name: unasked, the service picks its newest year, and what that holds can change under
+ * a finished release (in December 2026 the years after 2023 turned into a test pattern: 400 m squares of corn and class 254, everywhere).
+ */
+const YEARS=[2023,2022];
+/** An empty block is no survey, nor is that pattern: where 254 (barley, then soybeans) really grows, 4 km2 holds roads, woods or grass too. */
+const PATTERN=new Set([0,1,254]);
+export const isSurvey=labels=>labels.some(Boolean) && !(labels.includes(254) && labels.every(c=>PATTERN.has(c)));
+/** The labels of the first year that has any here, or null: unknown, so ground without rows. load(suffix) reads one year, inside one deadline. */
 export async function readSurvey(load) {
-  const labels=await load('');
-  if (labels.some(Boolean)) return labels;
-  const older=await load('&time='+Date.UTC(2023,0,1));
-  return older.some(Boolean)?older:null;
+  for (const year of YEARS) {
+    const labels=await load('&time='+Date.UTC(year,0,1));
+    if (isSurvey(labels)) return labels;
+  }
+  return null;
 }
 
 async function readLabels(body,size) {
