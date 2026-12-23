@@ -9,7 +9,7 @@ export const SKIES={
   clear:{direct:1,more:.96,veil:0,often:[.42,.14]},
   high:{direct:.94,more:1.16,veil:.25,often:[.14,.2]},
   broken:{direct:.93,more:1.24,veil:.3,often:[.07,.18]},
-  grey:{direct:.045,more:2.85,veil:.92,often:[.01,.06]},
+  grey:{direct:.045,more:3.2,veil:.92,often:[.01,.06]},
 };
 const NAMES=Object.keys(SKIES),smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
