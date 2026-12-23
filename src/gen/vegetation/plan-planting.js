@@ -198,7 +198,7 @@ function desertFloor(tile,{site,canopy,crowns},put) {
       p*=Math.max(.08,Math.min(1.6,green*10))*(wash?2.8:1);
       // Open slopes nobody keeps carry brush over bare soil and straw, some of it grey the year round (chaparral, sage, greasewood), and
       // the more the greener they show from the air.
-      if (open) p=Math.max(p,Math.min(.4,Math.max(.2,green*3)));
+      if (open) p=Math.max(p,Math.min(.5,Math.max(.32,green*3)));
     }
     if (random()>p || site.cutAt?.(x,z) || site.kindAt(x,z)!==0 || !site.free(x,z,1,1.5)) return;
     const r=localRegion(tile,x,z);
