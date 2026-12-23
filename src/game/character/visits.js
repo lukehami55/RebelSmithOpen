@@ -207,10 +207,10 @@ export function createVisits({world,traffic,people,make,measure,R}) {
         const y=world.groundAt(x,z,a.y==null?undefined:a.y+.8)?.y;
         if (y==null || !free && traffic.visible(x,y,z) || people.some(p=>(p.x-x)**2+(p.z-z)**2<.68**2) ||
           traffic.cars?.some(c=>(c.x-x)**2+(c.z-z)**2<9)) break;
-        const path=measure([[from.x,y,from.z],[to.x,y,to.z]]),p=make(path,path.length*progress);
+        const path=measure([[from.x,y,from.z],[to.x,y,to.z]]),p=make(path,path.length*progress,{use,child:k===1 && (use==='play' || use==='school'),with:k?people.find(o=>o.id===group[0]):null});
         const paused=progress===1;
         const packChance=use==='school'?1:use==='stop' || use==='work'?.65:.2;
-        Object.assign(p,{state:'visit',x,y,z,side:0,dir:1,pace,speed:paused?0:pace,yaw:paused?yaw:Math.atan2(to.x-from.x,to.z-from.z),
+        Object.assign(p,{state:'visit',x,y,z,side:0,dir:1,pace:use==='field'?pace:Math.min(pace,p.pace),speed:paused?0:pace,yaw:paused?yaw:Math.atan2(to.x-from.x,to.z-from.z),
           visit:{...trip,site:a,group,slot:k,rest,wait:paused?rest:0,stage:paused?'pause':'out',sat:paused && seat?1:0},pack:!seat && R()<packChance});
         if (paused && seat) {p.x=seat.x;p.z=seat.z;p.y=a.y;p.seated=true;p.clip='sit';}
         p.visit.exit=rejoin(paths,from,y);
