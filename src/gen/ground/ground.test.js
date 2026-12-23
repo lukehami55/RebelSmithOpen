@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateGround} from './index.js';
+import {skirtPacket} from './mesh.js';
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
-import {areaOf,polygonRegion,intersect,subtract,trimFolds,toRing} from './clip.js';
+import {areaOf,polygonRegion,rectRegion,intersect,subtract,trimFolds,toRing} from './clip.js';
 
 const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
   box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -140,4 +141,13 @@ test('rough ground, skewed streets, lots and tracks leave no step on a seam',()=
     assert.ok(step<.02 || p.surfaceAt(255.7,z)!==p.surfaceAt(256.3,z) || p.surfaceAt(255.7,z)!==q.surfaceAt(255.7,z),`z ${z}: ${step} ${p.surfaceAt(255.9,z)} ${q.surfaceAt(256.1,z)}`);
     assert.ok(Math.abs(p.field.base(256,z)-q.field.base(256,z))<.01,`base at ${z}`);
   }
+});
+
+test('a tile is closed deep below its outer edge, and only a little inside',()=>{
+  const field={height:()=>20};
+  const {position}=skirtPacket(rectRegion([0,0,1000,500]),[0,0,1000,1000],1000,'ground',field,{depth:.4,edge:8});
+  const drop=[];
+  for (let k=0;k<position.length;k+=12) drop.push([position[k+2],position[k+5],Math.round((position[k+1]-position[k+10])*10)/10]);
+  assert.equal(drop.length,4);
+  for (const [a,b,d] of drop) assert.equal(d,a===500 && b===500?.4:8);
 });

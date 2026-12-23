@@ -44,6 +44,27 @@ test('near cards occlude terrain while distant cards wait for the opaque scene, 
   lod.dispose();
 });
 
+test('far trees stand in for a tile that is late, and only there',()=>{
+  const {lod}=garden(),imp=lod.prototypes.impostor,camera=new T.PerspectiveCamera(80,1,.1,5000);
+  imp.farMaterial=new T.MeshBasicMaterial();
+  const uniforms=imp.farMaterial.userData.uniforms={uShown:{value:null},uShownAt:{value:null},uShownSpan:{value:1}};
+  Object.assign(lod.prototypes.uniforms,{uHorizon:{value:new T.Vector2(500,640)},uFarLimit:{value:new T.Vector2(2300,2900)}});
+  imp.atlas={forms:[new T.Vector4(14,5,13,0)]};
+  lod.shadows=false;
+  const mesh=lod.impostors('0:0,0',[[0,new Float32Array([40,0,40,0,1,1,1,0,1,1,1,0])]],imp.farMaterial);
+  lod.tiles.set('0:0,0',{meshes:[mesh]});
+  lod.update(camera);
+  assert.equal(mesh.visible,false,'near trees stand there');
+  lod.setLate(new Set(['0:0,0']));lod.update(camera);
+  assert.equal(mesh.visible,true);
+  lod.setLate(new Set());lod.update(camera);
+  assert.equal(mesh.visible,false);
+  const texture=new T.Texture(),corner=new T.Vector2(3,4);
+  lod.setShown(texture,corner,16384);
+  assert.deepEqual([uniforms.uShown.value,uniforms.uShownAt.value,uniforms.uShownSpan.value],[texture,corner,16384]);
+  lod.dispose();
+});
+
 function garden() {
   const scene=new T.Scene(),material=new T.MeshBasicMaterial(),geometry=new T.PlaneGeometry();
   const tier={name:'near',geometry,material,prepass:material,range:new T.Vector4(0,0,30,50)};

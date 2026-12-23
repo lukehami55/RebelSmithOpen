@@ -201,7 +201,7 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   return {data:out,size};
 }
 
-function terrain(level,bounds,heightAt,relief,sink) {
+export function terrain(level,bounds,heightAt,relief,sink) {
   const cells=CELLS[level],side=cells+1,size=PATCH[level],[w,n]=bounds,position=[],index=[],normal=[],e=size/cells;
   for (let r=0;r<side;r++) for (let c=0;c<side;c++) {
     const x=w+size*c/cells,z=n+size*r/cells,edge=r===0 || c===0 || r===cells || c===cells;
@@ -214,14 +214,20 @@ function terrain(level,bounds,heightAt,relief,sink) {
     const gx=(at(r,c+1)-at(r,c-1))/wide,gz=(at(r+1,c)-at(r-1,c))/deep,k=127/Math.hypot(gx,1,gz);
     normal.push(Math.round(-gx*k),Math.round(k),Math.round(-gz*k),0);
   }
-  const rim=[];
-  for (let c=0;c<side;c++) rim.push(c);
-  for (let r=1;r<side;r++) rim.push(r*side+side-1);
-  for (let c=side-2;c>=0;c--) rim.push((side-1)*side+c);
-  for (let r=side-2;r>0;r--) rim.push(r*side);
-  const base=side*side;
-  rim.forEach(v=>{position.push(position[v*3],position[v*3+1]-(level?90:25),position[v*3+2]);normal.push(...normal.slice(v*4,v*4+4));});
-  rim.forEach((v,i)=>{const j=(i+1)%rim.length;index.push(v,rim[j],base+i,rim[j],base+j,base+i);});
+  // Every cell that is hidden by itself closes itself downwards on all four sides. Where one is hidden, the ground beside it often starts
+  // higher than the finished tile ends, and on a slope that goes on up nothing but sky lay behind the opening. The walls stand a hair
+  // inside their own cell, so that they go with it. They reach below any quarry or gorge the finished tile knows and the coarse heights
+  // do not; everywhere else that is under the ground.
+  const per=cells*(level?PATCH[0]:TILE)/size,inset=.05,deep=300;
+  for (let R=0;R<cells;R+=per) for (let C=0;C<cells;C+=per) for (const [r0,c0,dr,dc] of [[R,C,0,1],[R,C+per,1,0],[R+per,C+per,0,-1],[R+per,C,-1,0]]) {
+    // Clockwise about the cell: inwards is to the right.
+    const first=position.length/3;
+    for (let i=0;i<=per;i++) {
+      const v=(r0+dr*i)*side+c0+dc*i,x=position[v*3]-dr*inset,z=position[v*3+2]+dc*inset;
+      for (const drop of [0,deep]) {position.push(x,position[v*3+1]-drop,z);normal.push(...normal.slice(v*4,v*4+4));}
+      if (i) {const a=first+i*2-2;index.push(a,a+2,a+1,a+2,a+3,a+1);}
+    }
+  }
   return {position:new Float32Array(position),index:new Uint32Array(index),normal:new Int8Array(normal)};
 }
 

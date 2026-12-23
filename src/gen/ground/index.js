@@ -50,6 +50,9 @@ import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
+// How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
+// part by metres, and the sky showed through.
+const EDGE=8;
 export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast','hard','gravel','dirt'];
 const CODE=Object.fromEntries(SURFACES.map((name,i)=>[name,i]));
 
@@ -263,9 +266,9 @@ export function* groundSteps(tile) {
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',field,{depth:.4}));
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',field,{depth:.4,edge:EDGE}));
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
-    else push(skirtPacket(local,bounds,cell,material,field,{depth:.6,roadway:level,rim:true}));
+    else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.

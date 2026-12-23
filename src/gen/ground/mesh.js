@@ -182,18 +182,19 @@ export function mergePackets(list) {
 }
 
 /** Vertical skirt below a region's outline, hiding sub-centimetre seams. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway=false,color=null,rim=false}={}) {
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false}={}) {
   const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
   for (const ring of region) for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length];
     const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
-    if (l<.01 || rim && !(a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0))) continue;
+    const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;
+    if (l<.01 || rim && !outer) continue;
     const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
     for (let k=0;k<steps;k++) {
       // Plain numbers, not a pair spread into each call (s4).
       const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
       const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
-      position.push(px,yp,pz,qx,yq,qz,qx,yq-depth,qz,px,yp-depth,pz);
+      position.push(px,yp,pz,qx,yq,qz,qx,yq-down,qz,px,yp-down,pz);
       for (let m=0;m<4;m++) normal.push(nx,.4,nz);
       index.push(o,o+1,o+2,o,o+2,o+3);
     }

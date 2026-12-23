@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canopyPoints} from './horizon.js';
+import {byCell,canopyPoints,terrain} from './horizon.js';
 import {computeWorldOrigin} from '../data/geography.js';
 import {evergreenShare} from '../data/crop-tags.js';
 import {regionAt} from '../core/region.js';
@@ -57,3 +57,20 @@ test('evergreen woods of live-oak country keep broad leaves, others are conifers
   }
 });
 
+test('each cell of far ground closes itself downwards on all four sides, and is hidden with its skirt',()=>{
+  const flat=terrain(0,[0,0,1024,1024],(x,z)=>x*.3,()=>0,(x,z,y)=>y),{position:P,index:I,normal:N,cells,mixed}=byCell(flat,256);
+  assert.equal(mixed,0,'nothing spans two cells');
+  assert.equal(cells.length,16*4);
+  assert.equal(N.length/4,P.length/3);
+  // The cell (1,2): walls that face away from its middle, along all of each side.
+  const k=Array.from({length:16},(_,i)=>i*4).find(i=>cells[i]===1 && cells[i+1]===2),along={};
+  for (let t=cells[k+2];t<cells[k+2]+cells[k+3];t+=3) {
+    const [a,b,c]=[0,1,2].map(q=>[...P.subarray(I[t+q]*3,I[t+q]*3+3)]),u=b.map((v,q)=>v-a[q]),v=c.map((w,q)=>w-a[q]),nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];
+    if (Math.abs(ny)>1e-3) {assert.ok(ny>0);continue;}
+    const side=Math.abs(nx)>Math.abs(nz)?nx>0?'east':'west':nz>0?'south':'north';
+    along[side]=(along[side] ?? 0)+Math.hypot(nx,nz)/2/300;
+    const at={east:a[0]-512,west:256-a[0],south:a[2]-768,north:512-a[2]}[side];
+    assert.ok(at<0 && at>-.1,`${side} ${at}`);
+  }
+  for (const side of ['north','south','east','west']) assert.ok(Math.abs(along[side]-256)<.5,`${side} ${along[side]}`);
+});

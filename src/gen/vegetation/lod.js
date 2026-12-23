@@ -105,6 +105,7 @@ export class VegetationLod {
     this.group.matrixAutoUpdate=false;
     scene.add(this.group);
     this.tiles=new Map();
+    this.late=new Set();
     this.arriving=new Map();
     this.cells=[];
     this.frustum=new THREE.Frustum();
@@ -253,6 +254,14 @@ export class VegetationLod {
   setHorizon(start,end) {this.prototypes.uniforms.uHorizon.value.set(start,end);}
   /** Far trees (farTrees packets) appear where near trees leave and fade out between start and end metres. */
   setFarLimit(start,end) {this.prototypes.uniforms.uFarLimit.value.set(start,end);}
+  /** Which tiles are shown: a texture with a cell per tile (red: shown), the world place of its corner and the metres it covers. Where one
+   *  is not, the far trees stand at any distance. */
+  setShown(texture,corner,span) {
+    const {uShown,uShownAt,uShownSpan}=this.prototypes.impostor.farMaterial.userData.uniforms ?? {};
+    if (uShown) {uShown.value=texture;uShownAt.value=corner;uShownSpan.value=span;}
+  }
+  /** keys: far patches with a tile that is not shown. */
+  setLate(keys) {this.late=keys;}
   /** Direction toward the sun: tree shadows are cast by cards that face it. */
   setSun(direction) {this.prototypes.uniforms.uSun.value.copy(direction).normalize();}
   /** Called by update() whenever scene.environment or its intensity changes. */
@@ -273,12 +282,12 @@ export class VegetationLod {
     // The shader fades by horizontal root distance. A patch whose
     // complete footprint is beyond either end contributes no pixels.
     const horizon=uniforms.uHorizon?.value,limit=uniforms.uFarLimit?.value;
-    if (horizon && limit) for (const tile of this.tiles.values()) for (const mesh of tile.meshes) {
+    if (horizon && limit) for (const [key,tile] of this.tiles) for (const mesh of tile.meshes) {
       const far=mesh.material===this.prototypes.impostor.farMaterial;
       const {center,radius}=mesh.geometry.boundingSphere;
       const dx=center.x-eye.x,dz=center.z-eye.z,d=Math.sqrt(dx*dx+dz*dz);
       // Near trees can still cast into a visible cascade.
-      mesh.visible=mesh.castShadow || (far?d+radius>=horizon.x && d-radius<=limit.y:d-radius<=horizon.y);
+      mesh.visible=mesh.castShadow || (far?(d+radius>=horizon.x || this.late.has(key)) && d-radius<=limit.y:d-radius<=horizon.y);
     }
     uniforms.uTime.value=time%3600;
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
