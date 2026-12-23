@@ -10,7 +10,7 @@ import {createCreature} from '../../src/sim/monster/creature/index.js';
 
 const q=new URLSearchParams(location.search),hour=+(q.get('hour') ?? 15),slope=+(q.get('slope') ?? 0),rough=+(q.get('rough') ?? 0),canvas=document.getElementById('scene');
 const quality=q.get('quality') ?? 'high',view=createView(canvas,{fov:50,quality},TIERS[quality]),{renderer,scene,camera}=view;
-const sky=await createSky(renderer,scene,{url:'/assets/sky/daylight.hdr'}),sun=createSun(scene,sky.light.direction,TIERS[quality].shadows);
+const sky=await createSky(renderer,scene,{base:'/assets/sky/'}),sun=createSun(scene,sky.light.direction,TIERS[quality].shadows);
 setSeason(SUMMER);
 function light(h) {sky.setHour(h,40);sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);view.light(sky);}
 light(hour);

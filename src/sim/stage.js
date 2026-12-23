@@ -1,4 +1,4 @@
-import {loadWorld,worldLook,worldClock,warmWorld} from '../render/world-look.js';
+import {loadWorld,skyOver,worldLook,worldClock,warmWorld} from '../render/world-look.js';
 import {createLocalSky} from '../render/local-sky.js';
 import {stageSignals} from './stage-signals.js';
 // The same world the game draws (renderer, sky, kits, streaming), without its player, traffic or combat.
@@ -97,6 +97,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       // Always summer here. The season reaches the materials through light colours that start white, which read as snow lying and
       // water frozen: the game sets them when a place opens, and so must the simulator.
       setSeason(SUMMER);placeSeason(origin.centerLat,origin.centerLon,0);
+      sky.choose(skyOver(origin));
       lightWorld(sky.hour,origin);
       warmed=null;compiled=-1;warmedAt=0;startedAt=performance.now();
       vx=vz=px=pz=0;
@@ -118,7 +119,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       const elapsed=(now-startedAt)/1000,dead=world.broken || stuck>need.size*.6;
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
       let ready=false;
-      if (world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
+      if (sky.ready && world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
         if (!warmed) {
           const mine=warmed={at:now,done:false};
           Promise.resolve(warming).then(()=>{if (warmed===mine) return view.warm();}).catch(()=>{}).then(()=>{mine.done=true;});

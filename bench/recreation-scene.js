@@ -19,7 +19,7 @@ export async function createView({query}) {
   document.body.append(renderer.domElement);
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,6000);
   scene.fog=new THREE.FogExp2('#ffffff',.00024);
-  const sky=await createSky(renderer,scene,{url:'../assets/sky/daylight.hdr'});
+  const sky=await createSky(renderer,scene,{base:'../assets/sky/'});
   scene.environmentIntensity=.62;
   const sun=createSun(scene,sky.sun,'high',[1,.95,.87],4.2),forward=new THREE.Vector3(),focus=new THREE.Vector3();
   const materials=createRecreationMaterials(),factories=pieceFactories();

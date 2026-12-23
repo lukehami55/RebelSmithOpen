@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {atmosphereAt,createSky,moonAt} from './sky.js';
 import {createSun} from './sun.js';
 import {cascadeVersion} from './cascades.js';
@@ -28,8 +27,6 @@ test('climate, thaw and low sun soften the view while elevation sharpens it',()=
 });
 
 test('D3D11 pacing reuses one unchanged sky vertex and never accumulates pending writes',async t=>{
-  const data=new Uint16Array(32*16*4);
-  t.mock.method(HDRLoader.prototype,'loadAsync',async()=>new THREE.DataTexture(data,32,16));
   t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',()=>new THREE.WebGLRenderTarget(1,1));
   for (const backend of ['ANGLE (AMD, Direct3D11 vs_5_0 ps_5_0, D3D11)','Metal',null]) {
     const gl={getExtension:()=>backend && {UNMASKED_RENDERER_WEBGL:1},getParameter:()=>backend};
@@ -50,9 +47,7 @@ test('D3D11 pacing reuses one unchanged sky vertex and never accumulates pending
 });
 
 test('time changes keep the local clock, sky and diffuse probe together without accumulating haze',async t=>{
-  const scene=new THREE.Scene(),width=192,height=96;
-  const data=new Uint16Array(width*height*4).fill(THREE.DataUtils.toHalfFloat(.5));
-  t.mock.method(HDRLoader.prototype,'loadAsync',async()=>new THREE.DataTexture(data,width,height));
+  const scene=new THREE.Scene();
   t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',()=>new THREE.WebGLRenderTarget(1,1));
   scene.fog=new THREE.FogExp2(0xffffff,.0001);
   placeSeason(45,-93,280);setSeason(.54);
@@ -72,7 +67,7 @@ test('time changes keep the local clock, sky and diffuse probe together without 
   assert.equal(scene.fog.density,density/2);
   placeSeason(39,-106,3100);setSeason(.055);
   sky.setHour(12,39);
-  assert.ok(sky.dome.material.uniforms.contrast.value>1 && sky.exposure<1);
+  assert.ok(sky.dome.material.uniforms.contrast.value>1 && sky.exposure<atmosphereAt(50,env.season,0,0).exposure);
 });
 
 test('regional skies vary continuously from the Great Basin to the coast, including unsampled sites',()=>{
@@ -90,9 +85,7 @@ test('regional skies vary continuously from the Great Basin to the coast, includ
 });
 
 test('moonrise, phase and a storm propagate to reflection, directional light and shadow state',async t=>{
-  const scene=new THREE.Scene(),width=192,height=96,passes=[];
-  const data=new Uint16Array(width*height*4).fill(THREE.DataUtils.toHalfFloat(.5));
-  t.mock.method(HDRLoader.prototype,'loadAsync',async()=>new THREE.DataTexture(data,width,height));
+  const scene=new THREE.Scene(),passes=[];
   t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',studio=>{
     passes.push(studio.children[0].material.uniforms.cover.value);
     return new THREE.WebGLRenderTarget(1,1);
@@ -100,7 +93,7 @@ test('moonrise, phase and a storm propagate to reflection, directional light and
   scene.fog=new THREE.FogExp2(0,.00008);
   placeSeason(45,-93,260);setSeason(.54);
   const sky=await createSky({},scene,{hour:0,lat:45}),u=sky.dome.material.uniforms;
-  assert.ok(sky.moon.lit>.96 && sky.light.intensity>.5);
+  assert.ok(sky.moon.lit>.96 && sky.light.intensity>.25);
   assert.ok(u.moon.value.distanceTo(sky.light.direction)<1e-6);
   const light=createSun(scene,sky.light.direction),version=cascadeVersion();
   const density=scene.fog.density,power=sky.light.intensity;

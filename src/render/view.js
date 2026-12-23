@@ -72,7 +72,7 @@ export function createView(canvas,settings,tier) {
     light(sky) {
       skyState=sky;
       scene.environmentIntensity=.8;
-      sky.probe.intensity=.86*sky.ambient;
+      sky.probe.intensity=sky.ambient;
       renderer.toneMappingExposure=EXPOSURE*sky.exposure;
     },
     /** The air of a region. */

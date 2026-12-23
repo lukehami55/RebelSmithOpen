@@ -1,10 +1,10 @@
-import {loadWorld,worldLook,worldClock,warmWorld} from './render/world-look.js';
+import {loadWorld,skyOver,worldLook,worldClock,warmWorld} from './render/world-look.js';
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
 import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
 import {frameOf} from './data/frame.js';
 import {DEFAULT_HOUR,sunAt} from './render/sky.js';
-import {phaseOf,placeSeason,season,seasonReady,setSeason,SUMMER} from './render/season.js';
+import {dayHere,phaseOf,placeSeason,season,seasonReady,setSeason,SUMMER} from './render/season.js';
 import {flipForTools,goFull,isLean} from './render/season-variants.js';
 import {createSun} from './render/sun.js';
 import {createGroundMaterials} from './render/ground-materials.js';
@@ -27,7 +27,7 @@ import {BROKEN} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
 import {createShell} from './ui/shell.js';
-import {getPresets,SEASONS,setPresets} from './ui/time-control.js';
+import {getPresets,SEASONS,setPresets,setSeasonDays} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {regionAt} from './core/region.js';
@@ -179,15 +179,21 @@ function nextSeason() {
  *  linked for a season nobody picks. */
 function pickSeason(phase) {
   if (seasonLoad) {seasonLoad.phase=phase;return;}
-  if (seasonReady(phase)) {setYear(phase);return;}
+  // Another day has another sky: its picture is here first, so that light, leaves and clouds change in one step.
+  const turn=async next=>{const over=origin && skyOver(origin,phaseOf(next) ?? season());if (over) {await sky.fetch(over);sky.choose(over);}setYear(next);};
+  if (seasonReady(phase)) {
+    const load=seasonLoad={phase};
+    turn(phase).then(()=>{seasonLoad=null;if (load.phase!==phase) pickSeason(load.phase);});
+    return;
+  }
   shell.toast('Loading season…');
   const stop=state==='play';
   if (stop) game.setPaused(true);
   goFull();
   const load=seasonLoad={phase};
-  view.warm().catch(()=>{}).then(()=>{
+  view.warm().catch(()=>{}).then(async()=>{
     drawOnce(scene,()=>view.render());
-    setYear(load.phase);
+    await turn(load.phase);
     seasonLoad=null;
     if (stop && state==='play') game.setPaused(false);
   });
@@ -278,6 +284,8 @@ function open(next,mode='drive') {
   setAnchor(origin);
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
+  sky.choose(skyOver(origin));
+  setSeasonDays(dayHere);
   setYear(season());
   if (match && !params.has('hour')) {
     previousHour ??= sky.hour;
@@ -459,7 +467,7 @@ function updateLoading(now) {
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,note:waiting?'Waiting for the host’s starting point…':world.broken?BROKEN:stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
-  if (modelsReady && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
+  if (modelsReady && sky.ready && world.tiles.size && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) {
       game.fleet.prime?.();
       // Keep the completion tied to this visit. A location change while a
