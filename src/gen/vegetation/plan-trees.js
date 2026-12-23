@@ -85,7 +85,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (cramped && !height) {radius=Math.min(radius,source==='photo'?Math.max(2.7,radius*.86):2.7);conifer=conifer==null?.2:conifer*.6;}
     if (!species && !leafType && stands?.length && site.woodAt?.(...at))
       leafType=stands.find(p=>within(p,...at))?.leafType;
-    species??=chooseSpecies(local,{conifer,wooded,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
+    // What nobody planted is of the wood it stands in, also where the crowns do not close: the far trees ask the same.
+    const share=wooded || !managed && !cramped?tile.evergreen?.(...at) ?? null:null;
+    species??=chooseSpecies(local,{conifer,stand:share,wooded:wooded || share!=null,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';

@@ -45,8 +45,8 @@ const list=[
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
   {name:'rural',optional:true,early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
-    const {cdl,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
-    Object.assign(tile,{cdl,cropBoundaries:boundaries,wholeFields:whole});
+    const {cdl,evergreen,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
+    Object.assign(tile,{cdl,evergreen,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},
