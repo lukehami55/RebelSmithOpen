@@ -80,7 +80,9 @@ vec2 vegSeason(float code,float height) {
   float exposure=smoothstep(6.,22.,height)-.5;
   float late=c==4.?.19:c==6.?-.13:c==2.?-.09:c==7.?.1:c==3.?.05:0.;
   float lag=clamp(.16+r*.28+late-exposure*.12,0.,.68);
-  float turned=smoothstep(lag*.75,.64+lag*.52,uAutumn);
+  // A few of every kind are weeks ahead of the rest.
+  float early=smoothstep(.27,.08,r);
+  float turned=smoothstep(lag*.75*(1.-early),.64+lag*.52-.36*early,uAutumn);
   float shed=clamp(.12+r*.22-late*.48+exposure*.09,0.,.43);
   float leaf=clamp((uLeaf-shed)/.57,0.,1.);
   // Young oaks (and beeches) hold some dead leaves all winter, old ones hardly ever; desert leaflets drop only half.
@@ -90,6 +92,9 @@ vec2 vegSeason(float code,float height) {
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
   return vec2(leaf,turned);
 }
+// How much of what lies on open ground a crown still has. Wind and sun clear one within a day or two of a fall, the ground takes weeks:
+// most days with snow about the woods stand dark over it, patches left on evergreen boughs and next to none on bare twigs.
+float vegSnowHold(float code,float leaf) {return code<1.?.47:mix(.12,.27,1.-leaf);}
 // Needles show beneath snowy boughs. Thin bare sprays hold a dusting,
 // with bark visible even when the open ground is completely white.
 float vegSnowRetention(float code,float ao,float up) {
@@ -122,9 +127,11 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0.) return leafy;
   float flush=clamp(.65*patchy+.95*(ao-.68),-1.,1.);
   float gold=clamp(r-.28*flush,0.,1.);
-  vec3 hue=c<1.5?mix(vec3(.88,.32,.045),vec3(.68,.095,.035),r):c<2.5?vec3(.72,.07,.03):c<3.5?mix(vec3(.75,.39,.045),vec3(.61,.54,.105),gold)
-    :c<4.5?mix(vec3(.46,.2,.06),vec3(.33,.15,.05),r):c<5.5?mix(vec3(.58,.07,.07),vec3(.38,.05,.13),r):c<6.5?vec3(.8,.42,.05):vec3(.5,.5,.13);
-  hue=mix(hue,vec3(.3,.17,.06),(1.-s.x)*.45);
+  // Dull, as a whole crown is: beside the bright leaves of a close-up it holds shade, brown edges and leaves still green. Among red
+  // maples as many go orange and yellow as red.
+  vec3 hue=c<1.5?mix(vec3(.76,.42,.13),vec3(.6,.21,.1),r):c<2.5?mix(vec3(.68,.42,.13),vec3(.57,.17,.095),smoothstep(.2,.8,r)):c<3.5?mix(vec3(.7,.48,.14),vec3(.6,.54,.18),gold)
+    :c<4.5?mix(vec3(.44,.26,.115),vec3(.34,.2,.1),r):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):vec3(.5,.5,.18);
+  hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));

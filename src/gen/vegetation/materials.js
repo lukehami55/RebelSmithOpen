@@ -163,13 +163,13 @@ vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
-  // Snow lies on what faces up: deep on the boughs of evergreens, a line along bare twigs, little on leaves still on.
+  // Snow lies on what faces up (vegSnowHold: how much of it a crown keeps).
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
   // The derivative before the branch on the pixel (see SHED).
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
-    float vegHold=vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
     vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
@@ -186,7 +186,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-12'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-14'+(field?'-field':'');
   return material;
 }
 
