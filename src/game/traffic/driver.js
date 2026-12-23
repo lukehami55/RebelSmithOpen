@@ -5,6 +5,7 @@ import {idm,stopping,worthChanging} from './idm.js';
 import {approachState} from './signals.js';
 import {following} from './path.js';
 import {railStop} from '../trains/traffic.js';
+import {mayTake,outwaited} from './guest.js';
 
 // Visibility and traction affect cruising speed even where a bend sets the limit.
 export const trafficPace=(rain,night,snow)=>(1-.18*rain)*(1-.1*night)*(1-.16*snow);
@@ -94,33 +95,40 @@ export function mustWait(car,link,index,time) {
       if (o===car || o.lane!==other) continue;
       if (merge?o.s<other.length+o.len:o.s-o.len<other.length*.72) return hold('inside',o);
     }
+    const inside=other.guest;
+    if (inside && inside.s-inside.len<other.length*.72 && !outwaited(car,inside)) return hold('inside',inside.body);
     if (merge && exit) for (const o of exit.cars) if (o.prev===other && o.s-o.len<2) return hold('merged',o);
     const from=other.prevLanes[0];
-    if (!from || !from.cars.length) continue;
-    const o=from.cars[0];
-    if (o===car) continue;
-    if (o.lane===other) return hold('entered',o); // entered earlier in this same step
-    if (o.next===other && o.s>(from.stopAt || from.length)+.6) return hold('committed',o); // past its line, committed
-    if (o.next!==other || patience && o.v<.5 && car.wait>o.wait) continue;
-    const gap=from.length-o.s;
-    let priority;
-    if (from.control==='signal' && from.signal) {
-      // Red: it stops. Yellow: it stops unless it is too close and quick to.
-      const st=approachState(from,time);
-      if (st==='red' || st==='yellow' && stopping(o.v,Math.max(.1,(from.stopAt || from.length)-o.s))<3.1) continue;
-      priority=rank(link.turn)<rank(other.turn);
-      // Equals (two lanes into one, or two turns that cross): whoever is nearer goes first, the earlier on a tie.
-      if (rank(link.turn)===rank(other.turn)) {const mine=lane.length-car.s,theirs=from.length-o.s;priority=theirs<mine-.5 || Math.abs(theirs-mine)<=.5 && o.id<car.id;}
-      if (control==='signal' && lane.signal && approachState(lane,time)==='red') priority=true;
-    } else if (from.control==='stop') {
-      if (control!=='stop') priority=false;
-      else priority=o.stopped>car.stopped+.05 || (Math.abs(o.stopped-car.stopped)<=.05 && o.id<car.id);
-      if (!(o.stopped>.6)) priority=false;
-    } else if (from.control==='yield' && !ruled(lane)) priority=false;
-    else priority=control==='stop' || control==='yield' || lane.minor || rank(link.turn)<rank(other.turn);
-    if (!priority) continue;
-    const eta=gap/Math.max(o.v,2.2);
-    if (from.control==='stop'?gap<6:eta<(merge?4.2:4.6)) return hold('yield',o);
+    if (!from) continue;
+    // The first of the lane's own cars, then the player (guest.js), who counts as any car does.
+    for (let k=0;k<2;k++) {
+      const guest=k===1,o=guest?from.guest:from.cars[0];
+      if (!o || o===car) continue;
+      if (guest && (outwaited(car,o) || !mayTake(o,from,other))) continue;
+      if (o.lane===other) return hold('entered',o); // entered earlier in this same step
+      const comes=guest || o.next===other,who=guest?o.body:o;
+      if (comes && o.s>(from.stopAt || from.length)+.6) return hold('committed',who); // past its line, committed
+      if (!comes || patience && o.v<.5 && car.wait>o.wait) continue;
+      const gap=from.length-o.s;
+      let priority;
+      if (from.control==='signal' && from.signal) {
+        // Red: it stops. Yellow: it stops unless it is too close and quick to.
+        const st=approachState(from,time);
+        if (st==='red' || st==='yellow' && stopping(o.v,Math.max(.1,(from.stopAt || from.length)-o.s))<3.1) continue;
+        priority=rank(link.turn)<rank(other.turn);
+        // Equals (two lanes into one, or two turns that cross): whoever is nearer goes first, the earlier on a tie.
+        if (rank(link.turn)===rank(other.turn)) {const mine=lane.length-car.s,theirs=from.length-o.s;priority=theirs<mine-.5 || Math.abs(theirs-mine)<=.5 && o.id<car.id;}
+        if (control==='signal' && lane.signal && approachState(lane,time)==='red') priority=true;
+      } else if (from.control==='stop') {
+        if (control!=='stop') priority=false;
+        else priority=o.stopped>car.stopped+.05 || (Math.abs(o.stopped-car.stopped)<=.05 && o.id<car.id);
+        if (!(o.stopped>.6)) priority=false;
+      } else if (from.control==='yield' && !ruled(lane)) priority=false;
+      else priority=control==='stop' || control==='yield' || lane.minor || rank(link.turn)<rank(other.turn);
+      if (!priority) continue;
+      const eta=gap/Math.max(o.v,2.2);
+      if (from.control==='stop'?gap<6:eta<(merge?4.2:4.6)) return hold('yield',who);
+    }
   }
   return false;
 }
@@ -247,6 +255,8 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   } else if (lane.entry!==undefined && car.next && left<30) {
     // Out of a forecourt: wait for a gap in the street.
     for (const o of car.next.cars) if (o!==car && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o);car.waiting=true;break;}
+    const o=car.next.guest;
+    if (o && !car.waiting && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4 && !(o.v<2.5 && car.stuck>5)) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o.body);car.waiting=true;}
   } else if (!car.next && left<60 && !car.sink) least(idm(car.v,v0,Math.max(.05,left),0,DRIVER),'end'); // road ends here (unless it only ends where the world does)
   a=Math.max(-8.5,a);
   car.a=a;car.why=why;car.by=by;
