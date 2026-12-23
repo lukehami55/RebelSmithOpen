@@ -84,6 +84,13 @@ test('a line that ends beside another is joined to it, and one that ends alone i
   assert.ok(r['pole.guy']?.length>=1);
   assert.ok(near(r.poles,r['pole.guy'][0][0],r['pole.guy'][0][2]));
 });
+test('two lines that meet at a corner share its pole',()=>{
+  for (let x=40;x<200;x+=9) {
+    const {poles,spans}=draw([edge('a',[[-60,100],[320,100]]),edge('b',[[x,100],[x,230]],{name:`Side Road ${x}`})]);
+    for (const [i,p] of poles.entries()) for (const q of poles.slice(i+1)) assert.ok(Math.hypot(p[0]-q[0],p[2]-q[2])>6,`${x}: ${p[0]},${p[2]} by ${q[0]},${q[2]}`);
+    for (const w of spans) assert.ok(near(poles,w[0],w[2]) && near(poles,...far(w)));
+  }
+});
 test('lamps hang on the poles and reach over the road',()=>{
   const r=draw([edge('a',[[-60,100],[320,100]])]);
   for (const [x,,z,yaw] of r['pole.arm'] ?? []) assert.ok(near(r.poles,x,z) && Math.abs(z+Math.cos(yaw)*2-100)<Math.abs(z-100));

@@ -177,6 +177,14 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     }
   }
 
+  // Two lines that come within a few steps of each other at a corner share the pole there.
+  const stood=drawn.flatMap(set=>set.poles.map(q=>({q,set})));
+  for (const set of drawn) set.poles.forEach((q,i)=>{
+    if (q.mapped || q.border) return;
+    const end=i===0 || i===set.poles.length-1,other=stood.find(o=>o.set!==set && o.q!==q && o.set.poles.includes(o.q) && Math.hypot(o.q.spot[0]-q.spot[0],o.q.spot[1]-q.spot[1])<(end?12:6));
+    if (other && !set.poles.includes(other.q)) set.poles[i]=other.q;
+  });
+
   // String the wire, pole to pole; a pole stands only where it carries one.
   const strung=[],ends=[];
   const string=(a,b,{three,step})=>{
@@ -190,15 +198,16 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     } else rows.add('wire.one',p[0],ya+PIN,p[1],run.yaw,{sy:yb-ya,sz:run.length});
     rows.add('wire.low',p[0],ya+LOW,p[1],run.yaw,{sy:yb-ya,sz:run.length});
     for (const [u,v] of [[a,b],[b,a]]) (u.pull??=[]).push([(v.spot[0]-u.spot[0])/d,(v.spot[1]-u.spot[1])/d]);
+    if (three) a.three=b.three=true;
     strung.push([p,q]);
     return true;
   };
   for (const set of drawn) {
     for (let i=1;i<set.poles.length;i++) string(set.poles[i-1],set.poles[i],set);
-    for (const q of set.poles) if (q.pull) {q.set=set;if (q.pull.length===1 && !q.border) ends.push(q);}
+    for (const q of set.poles) if (q.pull) {q.set??=set;if (q.pull.length===1 && !q.border) ends.push(q);}
   }
   // A line that ends beside another is fed from it: over the crossing, or on along the road where its name changes.
-  const all=drawn.flatMap(s=>s.poles.filter(q=>q.pull));
+  const all=[...new Set(drawn.flatMap(s=>s.poles.filter(q=>q.pull)))];
   for (const a of ends) {
     if (a.pull.length>1) continue;
     let best=null;
@@ -212,11 +221,11 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
 
   const supports=new Map();
   for (const set of drawn) set.poles.forEach((q,i)=>{
-    if (!q.pull) return;
+    if (!q.pull || supports.has(q.spot.join())) return;
     const [x,z]=q.spot,y=tile.height(x,z),mark=stamp(x,z,37);
     supports.set(q.spot.join(),q.spot);
     if (!q.mapped) {
-      const can=!q.border && mark%3===0,kind=set.three?can?'pole.utility':'pole.line':can?'pole.tap':'pole.single';
+      const can=!q.border && mark%3===0,kind=q.three?can?'pole.utility':'pole.line':can?'pole.tap':'pole.single';
       rows.add(kind,x,y,z,q.yaw);
       put.reserve('pole.utility',q.spot);
       put.pole(x,z,.15,10,kind);
