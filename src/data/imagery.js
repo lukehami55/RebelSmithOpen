@@ -16,8 +16,7 @@ import {decoded} from './decode-log.js';
 // one (other cars; hatching only a pale box). Raced, a block took whichever answered first, and every reading of the photograph
 // (stalls, hatches, islands, paint) changed with it. So they are asked in this fixed order, never raced: the next only once the one
 // before has really failed (a refusal, a band left out, no answer in time, after the network worker's own retries), and colour and
-// infrared always from one service. When one is slow the next is asked too, but only so its answer is ready: it is never looked at
-// while the one before may still answer (inOrder). Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
+// infrared always from one service. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
 // GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
 const SERVERS=[
   ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage'],
@@ -28,9 +27,6 @@ const SERVERS=[
 export const PREFERRED=SERVERS[0].name;
 const TILES='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile';
 export const BLOCK=512, BLOCK_PAD=16;
-// How long a survey may take once asked, ms. Measured on 72 blocks at 20 places: the first answers within 15 s or takes 23 s and more
-// (then a second asking is no quicker, so it gets one), the second takes 2 to 34 s. After `slow` the next is asked as well.
-const WAITS={slow:6000,first:15000,later:25000};
 
 // JPEG export has no acquisition date. A mixed mosaic, overview, or incomplete
 // catalogue answer cannot reliably date the picture.
@@ -75,9 +71,9 @@ async function turn(signal,bounds,work) {
   }
 }
 
-// One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is; silence is not.
-async function ask(server,query,signal,limit,sent) {
-  const response=await netFetch(`${server.url}?${query}`,{signal,limit,sent,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:true,once:true});
+// One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
+async function ask(server,query,signal,limit) {
+  const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
@@ -115,46 +111,29 @@ function blank(data) {
 /**
  * Colour and infrared of one block, both from the first server in the fixed order that gives both: {rgb, cir}. Where none gives
  * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
- * One that is slow has the next asked beside it, so that nothing is lost should it fail. Its answer in time is still the one taken.
  */
-export async function inOrder(list,rgbQuery,cirQuery,signal,{slow,first,later}=WAITS) {
-  let last=new Error('NAIP service went down'),partial=null,timer=0;
-  const begun=[],begin=i=>begun[i] ??=pairFrom(list[i],rgbQuery,cirQuery,signal,i?later:first);
-  try {
-    for (let i=0;i<list.length;i++) {
-      signal.throwIfAborted();
-      const {pair,out}=begin(i);
-      let waiting=true;
-      // Time in our own line is not the service being slow: it counts from when the request left.
-      if (i+1<list.length) out.then(at=>{if (waiting) timer=setTimeout(begin,at+slow-performance.now(),i+1);});
-      const [colour,infrared]=await pair;
-      waiting=false;clearTimeout(timer);
-      signal.throwIfAborted();
-      if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value};
-      last=colour.reason ?? infrared.reason;
-      if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
-    }
-  } finally {
-    clearTimeout(timer);
-    for (const {controller} of begun) controller.abort();
+async function inOrder(list,rgbQuery,cirQuery,signal,limit) {
+  let last=new Error('NAIP service went down'),partial=null;
+  for (const server of list) {
+    signal.throwIfAborted();
+    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
+    // Without colour the infrared is no use: its wait is cut short.
+    const rgb=ask(server,rgbQuery,until,limit).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit);
+    const [colour,infrared]=await Promise.allSettled([rgb,cir]);
+    signal.throwIfAborted();
+    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value};
+    last=colour.reason ?? infrared.reason;
+    if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
   }
   if (partial) return partial;
   throw last;
-}
-function pairFrom(server,rgbQuery,cirQuery,signal,limit) {
-  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
-  let sent;
-  const out=new Promise(done=>{sent=()=>done(performance.now());});
-  // Without colour the infrared is no use: its wait is cut short.
-  const rgb=ask(server,rgbQuery,until,limit,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit);
-  return {controller,out,pair:Promise.allSettled([rgb,cir])};
 }
 // At speed a photograph that will not come in time is given up: the mosaic's answer now is worth more.
 async function request(bounds,origin,size,signal) {
   const until=hurried(signal,bounds);
   try {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
-    return await turn(until.signal,bounds,()=>inOrder(SERVERS,rgb,cir,until.signal));
+    return await turn(until.signal,bounds,()=>inOrder(SERVERS,rgb,cir,until.signal,19000));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});

@@ -305,34 +305,3 @@ test('cached survey stamps must agree with the current visit, even when a prefer
   assert.ok(await samePhotos([good],origin));
   assert.equal(await samePhotos([{...good,stamp:'another flight'}],origin),false);
 });
-
-test('a slow survey has the next one asked beside it, and is still the one taken when it answers in time',async()=>{
-  const {inOrder,blockQueries}=await import('./imagery.js');
-  const {rgb,cir}=blockQueries([-93.5,45,-93.49,45.01],1024);
-  const list=[['geo','https://imagery.geoplatform.gov/x'],['nmI','https://imagery.nationalmap.gov/USGSNAIPImagery'],['nmP','https://imagery.nationalmap.gov/USGSNAIPPlus']].map(([name,url])=>({name,url}));
-  const waits={slow:40,first:200,later:400},ends=[];
-  const from=async pair=>{const p=await pair;return [p.rgb.from,p.cir.from];};
-  // The second answers long before the first, whatever the order they are asked in: the first is waited for.
-  asked=[];answer=who=>({status:200,ms:who==='geo'?120:0});
-  assert.deepEqual(await from(inOrder(list,rgb,cir,signal,waits)),['geo','geo']);
-  assert.deepEqual(asked.sort(),['geo cir','geo rgb','nmI cir','nmI rgb'],'the third is not asked: the second is not being waited for');
-  // Quick enough: nobody else is asked.
-  asked=[];answer=()=>({status:200,ms:5});
-  await inOrder(list,rgb,cir,signal,waits);
-  await new Promise(done=>setTimeout(done,80));
-  assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
-  // Silent: the second is there the moment the first has had its time, not that time and its own.
-  asked=[];answer=who=>({status:200,ms:who==='geo'?5000:150});
-  const t0=performance.now();
-  assert.deepEqual(await from(inOrder(list,rgb,cir,signal,waits)),['nmI','nmI']);
-  ends.push(performance.now()-t0);
-  assert.ok(ends[0]>=195 && ends[0]<320,`${ends[0]} ms: 200 for the first, and the second was ready`);
-  // Given up by whoever asked: nothing is left asking.
-  const controller=new AbortController();
-  asked=[];answer=()=>({status:200,ms:5000});
-  const job=inOrder(list,rgb,cir,controller.signal,waits);
-  setTimeout(()=>controller.abort(),20);
-  await assert.rejects(job,{name:'AbortError'});
-  await new Promise(done=>setTimeout(done,80));
-  assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
-});
