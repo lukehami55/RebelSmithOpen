@@ -2,7 +2,6 @@ import {numberParam} from '../src/core/query.js';
 import {benchPoint} from './query.js';
 // Vegetation bench. ?at=lat,lon &tiles=1 (ring radius) &zoo=1 (every form) &blank=1
 import * as THREE from 'three';
-import {HDRLoader} from 'three/examples/jsm/loaders/HDRLoader.js';
 import {TileSource,computeWorldOrigin,TILE} from '../src/data/tile-source.js';
 import {farTrees,generateVegetation} from '../src/gen/vegetation/index.js';
 import {createVegetationPrototypes} from '../src/gen/vegetation/prototypes.js';
@@ -26,7 +25,7 @@ async function start() {
   renderer.info.autoReset=false;
   document.body.append(renderer.domElement);
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.2,9000);
-  const light=dusk?await duskLight(renderer,scene):await gameLight(renderer,scene);
+  const light=await gameLight(renderer,scene,dusk?19.2:undefined);
   const {direction}=light;
   const t0=performance.now(),prototypes=await createVegetationPrototypes({renderer,quality:query.get('quality') ?? 'balanced',base:'../assets/vegetation/'});
   console.log('prototypes',Math.round(performance.now()-t0),JSON.stringify(prototypes.stats.ms));
@@ -301,10 +300,10 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
 }
 
 /** The game's own sky and cascaded sun, so plants are judged in the light they will have. */
-async function gameLight(renderer,scene) {
+async function gameLight(renderer,scene,hour) {
   const [{createSky},{createSun}]=await Promise.all([import('../src/render/sky.js'),import('../src/render/sun.js')]);
   scene.fog=new THREE.FogExp2('#ffffff',.00024);
-  const sky=await createSky(renderer,scene,{url:'../assets/sky/daylight.hdr'});
+  const sky=await createSky(renderer,scene,{base:'../assets/sky/',hour});
   scene.environmentIntensity=numberParam(query,'env',.62,0,20);
   const sun=createSun(scene,sky.sun,query.get('quality') ?? 'balanced',[1,.95,.87],numberParam(query,'sun',4.2,0,100)),forward=new THREE.Vector3(),focus=new THREE.Vector3();
   let dirty=true;
@@ -316,49 +315,6 @@ async function gameLight(renderer,scene) {
     dirty=false;
     sky.dome.position.copy(camera.position);
   }};
-}
-
-/** The game's own sky as image light. */
-async function duskLight(renderer,scene) {
-  const hdr=await new HDRLoader().loadAsync('../assets/sky/daylight.hdr');
-  hdr.mapping=THREE.EquirectangularReflectionMapping;
-  scene.environment=new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
-  scene.background=hdr;
-  scene.environmentIntensity=numberParam(query,'env',1,0,20);
-  scene.fog=new THREE.FogExp2(0xb8c6d4,.00055);
-  const direction=sunOf(hdr),sun=new THREE.DirectionalLight(0xfff0d8,numberParam(query,'sun',3.2,0,100)),texel=340/4096;
-  sun.castShadow=true;
-  sun.shadow.mapSize.set(4096,4096);
-  Object.assign(sun.shadow.camera,{left:-170,right:170,top:170,bottom:-170,near:1,far:700});
-  sun.shadow.bias=-.0004;
-  sun.shadow.normalBias=.12;
-  scene.add(sun,sun.target);
-  const q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(direction,new THREE.Vector3(),new THREE.Vector3(0,1,0))),back=q.clone().invert();
-  return {direction,lights:[sun],update(camera,world) {
-    // Snap the shadow frustum to its own texels so shadows never crawl.
-    const c=camera.position.clone().setY(world.height(camera.position.x,camera.position.z)).applyQuaternion(back);
-    c.x=Math.round(c.x/texel)*texel;c.y=Math.round(c.y/texel)*texel;
-    c.applyQuaternion(q);
-    sun.target.position.copy(c);
-    sun.position.copy(c).addScaledVector(direction,350);
-    sun.target.updateMatrixWorld();
-  }};
-}
-
-/** Brightest texel of the sky gives the sun's direction. */
-function sunOf(hdr) {
-  const {data,width,height}=hdr.image;
-  let best=0,at=0;
-  const half=data instanceof Uint16Array;
-  for (let k=0;k<data.length;k+=4) {
-    const v=half?THREE.DataUtils.fromHalfFloat(data[k])+THREE.DataUtils.fromHalfFloat(data[k+1]):data[k]+data[k+1];
-    if (v>best) {best=v;at=k/4;}
-  }
-  const u=(at%width+.5)/width,v=1-(Math.floor(at/width)+.5)/height,phi=(u-.5)*2*Math.PI,theta=(v-.5)*Math.PI;
-  const flip=hdr.flipY?1:1;
-  const d=new THREE.Vector3(Math.cos(theta)*Math.cos(phi),Math.sin(theta)*flip,Math.cos(theta)*Math.sin(phi));
-  console.log('sun',best.toFixed(1),d.toArray().map(n=>n.toFixed(2)).join(','));
-  return d.y<.1?new THREE.Vector3(.55,.62,.35).normalize():d;
 }
 
 /** ?far=N: N impostor-only trees between 640 m and 3 km, in the 1 km patches the horizon would send. */

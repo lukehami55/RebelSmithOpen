@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import {env} from './environment.js';
 import {addSpecks} from './warm.js';
 import {createSky} from './sky.js';
+import {skyAt,SKIES} from './sky-kinds.js';
+import {season} from './season.js';
 import {loadGroundTextures} from './textures.js';
 import {createVegetationPrototypes} from '../gen/vegetation/prototypes.js';
 import {GROUND_KINDS,World} from '../world/world.js';
@@ -26,7 +28,7 @@ export async function loadWorld({scene,renderer,base,quality,radius,crew}) {
   const world=new World({scene,renderer,radius,crew});
   try {
     const [sky,textures,prototypes]=await Promise.all([
-      createSky(renderer,scene,{url:base+'assets/sky/daylight.hdr'}),
+      createSky(renderer,scene,{base:base+'assets/sky/'}),
       loadGroundTextures(renderer,base+'assets/ground/'),
       createVegetationPrototypes({renderer,quality,base:base+'assets/vegetation/'}),
     ]);
@@ -48,6 +50,10 @@ export function worldLook(time,reflects) {
 export function warmWorld(scene,materials,ground) {
   addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
 }
+
+const ASKED=typeof location==='undefined'?null:new URLSearchParams(location.search).get('sky');
+/** The sky a place has at a time of year. ?sky=grey (sky-kinds.js) asks for one by name, for comparing with a photograph. */
+export const skyOver=(origin,phase=season())=>{const sky=skyAt(origin.centerLat,origin.centerLon,phase);return SKIES[ASKED]?{...sky,name:ASKED}:sky;};
 
 export function worldClock({scene,sky,sun,view,plants}) {
   plants.measureSky=function() {

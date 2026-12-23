@@ -103,10 +103,10 @@ vTone*=instanceColor;
     float bulb=exp(-dot(vec2(across*29.,(vPartPos.y+.022)*15.),vec2(across*29.,(vPartPos.y+.022)*15.)));
     float socket=smoothstep(.044,.059,vPartPos.y);
     diffuseColor.rgb*=.72+.27*bulb-.18*socket;
-    gEmissive=vTone*vec3(1.,.81,.55)*uNight*(.65+2.15*bulb);
+    gEmissive=vTone*vec3(1.,.81,.55)*lampOn(lampTurn(vWPos.xz),uNight)*(.65+2.15*bulb);
     gRough=.23;
   }
-}`}),{customProgramCacheKey:()=>'bldg-prop-7'});
+}`}),{customProgramCacheKey:()=>'bldg-prop-8'});
 }
 
 /** Entrance light on a material whose packets may carry aPorchBulb (see ../porch-light.js). Applied once, at creation. */
@@ -125,7 +125,7 @@ export function porchLit(material) {
         float r2=dot(delta,delta);
         float face=max(0.,dot(gN,delta)+.14)*inversesqrt(.14+r2);
         float pool=(1.-smoothstep(3.,10.,r2))*face/(.31+r2);
-        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.66,.37)*(.68*uNight*pool);
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.66,.37)*(1.05*lampOn(lampTurn(vPorchBulb.xz),uNight)*pool);
       }`);
   };
   return material;

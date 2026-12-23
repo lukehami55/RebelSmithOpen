@@ -216,12 +216,14 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.035);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=mix(.051,.166,smoothstep(.1,.9,age))*mix(.91,1.09,drift);
-    flatColor=mix(vec3(1.,.985,.955),vec3(1.,.972,.925),smoothstep(.6,.9,age))*tone;
+    // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
+    // give back a tenth more red than blue.
+    float tone=mix(.057,.196,smoothstep(.1,.9,age))*mix(.91,1.09,drift);
+    flatColor=mix(vec3(1.,.995,.965),vec3(1.,.982,.91),smoothstep(.15,.8,age))*tone;
     // The fast carriageway reads a little cooler than a parallel local
     // street. Use the existing cover fetch and keep road wear independent.
     #ifndef GROUND_DECK
-      flatColor*=1.+vec3(-.069,-.047,-.012)*smoothstep(.59,.85,C.r);
+      flatColor*=1.+vec3(-.06,-.05,-.03)*smoothstep(.59,.85,C.r);
     #endif
     if (f<1.) {
       ${ASPHALT}
@@ -288,8 +290,8 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.045+5.);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=mix(.064,.19,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
-    flatColor=vec3(1.,.985,.96)*tone;
+    float tone=mix(.066,.215,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
+    flatColor=mix(vec3(1.,.995,.965),vec3(1.,.984,.915),smoothstep(.15,.8,age))*tone;
     if (f<1.) {
       ${ASPHALT}
       // Where engines stood: a few soft drips, never an outline.
@@ -304,18 +306,18 @@ const KINDS={
       }
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(1.,.985,.96)*mix(.07,.1,gFbm(w*.06))*mix(.94,1.05,gFbm(w*.5));
+    flatColor=vec3(1.,.988,.935)*mix(.072,.11,gFbm(w*.06))*mix(.94,1.05,gFbm(w*.5));
     if (f<1.) {
       near=flatColor*(1.+1.7*(detail(n,1.52,5.)-1.));
       slope=detailSlope(n,1.52,5.);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(.97,.97,.94)*mix(.275,.37,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
+    flatColor=vec3(1.,.982,.915)*mix(.265,.355,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
     if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
-    flatColor=vec3(1.,.982,.945)*mix(.25,.37,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));
+    flatColor=vec3(1.,.982,.92)*mix(.25,.36,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));
     if (f<1.) {
       float grit=gNoise(n*1.9);
       near=flatColor*detail(n,2.4,6.)*mix(.94,1.05,grit);
@@ -344,8 +346,9 @@ const KINDS={
     flatColor=mix(pal[4],pal[5]*.8,.35*smoothstep(.42,.68,track))*mix(.84,1.12,gFbm(w*.27));
     if (f<1.) {near=flatColor*detail(w,2.1,2.)*mix(.9,1.08,gFbm(w*1.3));slope=detailSlope(w,2.1,2.)*vec3(.8,.8,1.);}`},
   concrete:{range:[70,240],body:/* glsl */`
-    float tone=mix(.36,.46,gFbm(w*.12));
-    flatColor=vec3(1.,.975,.93)*tone;
+    // Weathered concrete, not fresh: a third of the light, a little warm.
+    float tone=mix(.29,.4,gFbm(w*.12));
+    flatColor=vec3(1.,.982,.915)*tone;
     #ifdef GROUND_CURB
       // Curb UVs measure distance along the sweep and up its profile.
       // Use the actual arc length even around a rolled corner.
@@ -366,7 +369,7 @@ const KINDS={
     }`},
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
-    flatColor=vec3(1.,.975,.93)*mix(.22,.33,stain);
+    flatColor=vec3(1.,.982,.915)*mix(.2,.3,stain);
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);

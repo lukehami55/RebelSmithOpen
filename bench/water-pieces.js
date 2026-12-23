@@ -80,7 +80,7 @@ async function start() {
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(32,1,.03,5000),time={value:1.4};
   scene.fog=new THREE.FogExp2('#ffffff',.00024);
-  const sky=await createSky(renderer,scene,{url:'../assets/sky/daylight.hdr'});
+  const sky=await createSky(renderer,scene,{base:'../assets/sky/'});
   scene.environmentIntensity=.62;
   const sun=createSun(scene,sky.sun,'low',[1,.95,.87],4.2);
   const geometry=new THREE.PlaneGeometry(6500,6500).rotateX(-Math.PI/2);

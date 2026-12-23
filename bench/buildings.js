@@ -29,7 +29,7 @@ document.body.append(renderer.domElement);
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.25,14000);
 scene.fog=new THREE.FogExp2('#ffffff',.00024);
 const night=numberParam(q,'night',0,0,1),uniforms={uNight:{value:night}};
-const sky=await createSky(renderer,scene,{url:'/assets/sky/daylight.hdr'});
+const sky=await createSky(renderer,scene,{base:'/assets/sky/'});
 scene.environmentIntensity=.8*(1-night*.95);
 sky.probe.intensity=.7*(1-night*.94);
 const sun=createSun(scene,sky.sun,quality,[1,.95,.87],4.2*(1-night*.99));

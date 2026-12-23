@@ -240,7 +240,7 @@ const SURFACE=/* glsl */`
       float floorUse=bHash(vec2(row*3.+sid,5.));
       float occupied=home?step(.39,tenant):step(.29,floorUse)*step(.12,tenant);
       float late=home?step(.957,tenant):step(.65,floorUse)*step(.78,tenant);
-      float lit=mix(late*.68,occupied,shift)*uNight*(1.-spandrel)*mix(.66,1.,r2);
+      float lit=mix(late*.68,occupied,shift)*(home?duskLight(tenant,uNight):uNight)*(1.-spandrel)*mix(.66,1.,r2);
       vec3 lamp=home?mix(vec3(1.,.62,.32),vec3(1.,.85,.62),tenant):mix(vec3(1.,.84,.62),vec3(.88,.94,.92),step(.7,tenant));
       gEmissive=glass*lit*lamp*(.065+.14*fall+inr*.45)*(1.-.45*blind)*recess;
       // A trace of transmitted daylight when the glass reflects dark ground.

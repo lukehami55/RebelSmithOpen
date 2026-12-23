@@ -1,12 +1,13 @@
-// A photographed sky gives the daytime backdrop; toward evening its clouds are relit by a
-// table of twilight colours, down to stars and a moon. Ambient light, reflections, haze and
-// the sun all come from this one sky, and change with the hour, region and season.
+// A photographed sky gives the daytime backdrop, one of a few by place and day (sky-kinds.js); toward evening its clouds are
+// relit by a table of twilight colours, down to stars and a moon. Ambient light, reflections, haze and the sun all come from
+// this one sky, and change with the hour, region and season.
 import * as THREE from 'three';
-import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
 import {declination,season} from './season.js';
+import {SKIES} from './sky-kinds.js';
+import {CELLS,PHOTOS,REACH} from './sky-photos.js';
 
 const rad=THREE.MathUtils.degToRad,deg=THREE.MathUtils.radToDeg;
 export const DEFAULT_HOUR=10.2;
@@ -15,18 +16,28 @@ const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 
 // Radiance by sun elevation in degrees: overhead, horizon away from the sun, horizon toward it.
 const TABLE=[
-  [-90,[.0052,.0082,.0175],[.0165,.0185,.0275],[.0165,.0185,.0275]],
-  [-14,[.006,.0098,.0215],[.0185,.0215,.034],[.034,.03,.037]],
-  [-8,[.008,.019,.054],[.034,.049,.088],[.23,.09,.072]],
-  [-4,[.015,.042,.118],[.104,.105,.17],[.78,.236,.099]],
-  [0,[.028,.077,.205],[.275,.168,.235],[1.47,.33,.105]],
-  [4,[.042,.117,.302],[.38,.259,.34],[1.79,.602,.191]],
-  [10,[.069,.188,.49],[.418,.434,.56],[1.48,.846,.42]],
-  [20,[.103,.274,.62],[.48,.57,.72],[1.02,.92,.78]],
-  [90,[.105,.288,.64],[.48,.59,.75],[.95,.92,.86]],
+  [-90,[.0046,.0068,.0135],[.0175,.0172,.0205],[.0175,.0172,.0205]],
+  [-14,[.0055,.0085,.018],[.0195,.0205,.029],[.034,.03,.037]],
+  [-8,[.008,.019,.048],[.034,.046,.078],[.2,.105,.06]],
+  [-4,[.017,.045,.11],[.08,.114,.166],[.72,.375,.14]],
+  [0,[.03,.082,.19],[.2,.243,.315],[1.3,.66,.24]],
+  [4,[.042,.12,.28],[.3,.367,.46],[1.65,.92,.4]],
+  [10,[.05,.15,.38],[.36,.46,.6],[1.4,.98,.6]],
+  [20,[.055,.17,.42],[.36,.52,.68],[1.0,.93,.8]],
+  [90,[.055,.17,.42],[.36,.53,.69],[.95,.92,.86]],
 ];
-const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.47,.19],1.85],[8,[1,.61,.32],2.92],[16,[1,.768,.53],3.52],[30,[1,.898,.735],3.76],[40,[1,.94,.824],3.84],[90,[1,.96,.885],3.94]];
-const MOON={colour:[.6,.73,1],strength:.62};
+// What the open sky lays on level ground, with the little that walls and trees about a street send back into its shade: neutral
+// for a sky, never magenta. By day it is about a fifth of what the sun gives; it falls slower than the sun does, and the eye opens.
+const SKYLIGHT=[
+  [-90,[.125,.15,.225]],[-14,[.135,.16,.24]],[-8,[.225,.255,.36]],[-4,[.35,.375,.49]],[0,[.46,.475,.59]],[5,[.52,.53,.65]],
+  [10,[.53,.55,.68]],[20,[.51,.58,.74]],[30,[.53,.62,.82]],[90,[.54,.63,.84]],
+];
+// The colour of cloud in its own shade.
+const EVEN=[.97,1,1.06];
+const LUMA=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
+// A camera sets its white by the sun it is under, so by day the sun is hardly yellow; only a low one shows its colour.
+const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.65,.37],3.35],[16,[1,.82,.61],3.65],[30,[1,.925,.79],3.76],[40,[1,.95,.85],3.84],[90,[1,.965,.9],3.94]];
+const MOON={colour:[.6,.73,1],strength:.3};
 
 /** Climate is a proxy for atmospheric moisture. Thin air deepens the blue and
  * sharpens clouds, low sun and melting snow soften the distant hills. */
@@ -38,18 +49,15 @@ export function atmosphereAt(e,{height,rain,tempC},wet,snow,storm=0) {
   const contrast=1+.12*high-.2*moisture-.055*low;
   const white=snow*(.75+.25*snow);
   // Adapt only to sky and snow. Passing under a bridge cannot trigger an exposure change.
-  const exposure=(1+.2*(1-smooth(4,18,e))+.7*(1-smooth(-9,5,e)))*(1-.13*white*smooth(-2,14,e)-.28*white*night);
-  const twilight=low*smooth(-10,-2,e);
-  // In grazing light the sun-facing walls stay bright while the ground
-  // receives only a small share of that light. Preserve that separation.
-  const ambient=(1+.95*(1-smooth(0,22,e))+.48*twilight+3.45*night)*(1-.3*white*night)
-    *(1-(.16+.19*twilight)*smooth(-3,5,e)*(1-storm)+.08*night);
+  const exposure=(1.4+.12*(1-smooth(4,18,e))+.38*(1-smooth(-9,5,e)))*(1-.2*white*smooth(-2,14,e)-.28*white*night);
+  // Snow sends light back up, and the sky some of it down again.
+  const ambient=(1+.3*white*(1-night))*(1-.3*white*night);
   // Thin, broken cloud over dry ridges through to a low marine ceiling. One continuous
   // profile for the whole view, including the probe. A front replaces it from above.
-  const thin=(1-humid)*(.28+.47*high)*(1-storm);
-  const cover=.32*humid+(1-.32*humid)*storm;
-  const direct=1-.18*humid*(1-storm)-.91*storm;
-  return {density,contrast,white,exposure,ambient,night,cover,thin,direct,extinction:.00165*storm*storm};
+  const thin=(1-humid)*(.1+.4*high)*(1-storm);
+  const cover=.1*humid+(1-.1*humid)*storm;
+  const direct=1-.1*humid*(1-storm)-.91*storm;
+  return {density,contrast,white,exposure,ambient,night,cover,thin,direct,extinction:.00165*storm*storm,storm};
 }
 function at(table,e,k) {
   let i=1;
@@ -84,70 +92,18 @@ export function moonAt(hour,lat=40,phase=season(),lon=env.season.lon) {
 }
 const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);return new THREE.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),-Math.cos(e)*Math.cos(a));};
 
-function analyse(texture) {
-  const {data,width,height}=texture.image,half=data instanceof Uint16Array;
-  const read=(x,y,k)=>{const v=data[(y*width+x)*4+k];return half?THREE.DataUtils.fromHalfFloat(v):v;};
-  let best=-1,bx=0,by=0;
-  for (let y=0;y<height/2;y+=2) for (let x=0;x<width;x+=2) {
-    const l=read(x,y,0)+read(x,y,1)+read(x,y,2);
-    if (l>best) {best=l;bx=x;by=y;}
-  }
-  const columnAzimuth=(bx+.5)/width*Math.PI*2;
-  // The clear air in a band of the photograph: cloud is the whiter part, so the blue half answers.
-  const band=(centre,spread,e0,e1)=>{
-    const list=[];
-    for (let y=Math.floor((.5-e1/180)*height);y<(.5-e0/180)*height;y++) for (let x=0;x<width;x+=3) {
-      let d=Math.abs(x/width*Math.PI*2-centre);
-      d=Math.min(d,Math.PI*2-d);
-      if (d<=spread) list.push([read(x,y,0),read(x,y,1),read(x,y,2)].map(v=>Math.min(4,v)));
-    }
-    list.sort((p,q)=>q[2]/(q[0]+.01)-p[2]/(p[0]+.01));
-    const clear=list.slice(Math.floor(list.length*.08),Math.ceil(list.length*.6));
-    return [0,1,2].map(k=>clear.reduce((t,c)=>t+c[k],0)/Math.max(1,clear.length));
-  };
-  const far=columnAzimuth+Math.PI>Math.PI*2?columnAzimuth-Math.PI:columnAzimuth+Math.PI;
-  return {elevation:(.5-(by+.5)/height)*Math.PI,columnAzimuth,peak:best,toward:band(columnAzimuth,.8,.4,4),away:band(far,1.4,.4,4),
-    highToward:band(columnAzimuth,.8,7,12),highAway:band(far,1.4,7,12)};
-}
-
-// The HDR is locked to one elevation. Roll its solar hotspot into the
-// surrounding cloud radiance before either the sky or diffuse probe reads
-// it. Operate on the source half floats once, before the first upload.
-export function removeSolarDisc(texture,info) {
-  const {width,height,data}=texture.image;
-  if (info.peak<24) return;
-  const x0=info.columnAzimuth*width/(2*Math.PI),y0=(.5-info.elevation/Math.PI)*height;
-  const h=height*.055,w=Math.min(width/2,h*width/(2*height*Math.max(.05,Math.cos(info.elevation))));
-  const {fromHalfFloat,toHalfFloat}=THREE.DataUtils;
-  for (let y=Math.max(0,Math.floor(y0-h));y<Math.min(height,y0+h);y++) {
-    for (let dx=-Math.floor(w);dx<=w;dx++) {
-      const r2=(dx/w)**2+((y+.5-y0)/h)**2;
-      if (r2>=1) continue;
-      const i=(y*width+(Math.floor(x0)+dx+width)%width)*4;
-      const peak=fromHalfFloat(Math.max(data[i],data[i+1],data[i+2]));
-      if (peak<=1.25) continue;
-      const roll=1.25+.54*(1-Math.exp(-(peak-1.25)/.54));
-      const gain=1+(roll/peak-1)*(1-smooth(.15,1,r2));
-      for (let k=i;k<i+3;k++) data[k]=toHalfFloat(fromHalfFloat(data[k])*gain);
-    }
-  }
-}
-
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float turn,day,night,dusk,white,contrast,cover,thin,lunar;
-uniform vec3 sun,moon,zenith,away,toward,lowAway,lowToward,highAway,highToward;
+uniform sampler2D map;uniform float turn,mirror,cloudy,day,night,dusk,white,contrast,cover,thin,lunar;
+uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
-  float a=atan(d.z,d.x)+turn,up=max(d.y,.004);
-  vec2 uv=vec2(fract(a*.15915494+.5),asin(clamp(up,-1.,1.))*.31830989+.5);
-  // The measured disc is removed on load. Only the astronomical sun
-  // should produce a hot spot, including when it sits below the clouds.
-  vec3 p=texture2D(map,uv).rgb;
-  // The photograph's blue leans to violet and is thinner than a clear sky's.
-  p=max(p+vec3(-.1,.035,.08)*max(0.,p.b-p.r),0.);
+  float a=(atan(d.z,d.x)-turn)*mirror,up=max(d.y,.004);
+  // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
+  // astronomical sun should produce a hot spot, including when it sits below the clouds.
+  vec3 p=textureLod(map,vec2(a*.15915494+.5,asin(min(up,1.))*.63661977),0.).rgb*${REACH.toFixed(1)};
   float t=clamp(.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5)),0.,1.);
   // Where the photograph is white rather than blue there is cloud.
-  float cloud=(1.-smoothstep(1.02,1.75,p.b/max(p.r,.01)))*smoothstep(.02,.16,d.y),body=clamp(dot(min(p,vec3(1.6)),vec3(.333)),0.,1.6);
+  float cloud=cloudy*(1.-smoothstep(1.06,2.1,p.b/max(p.r,.01)))*smoothstep(.02,.16,d.y),body=mix(.55,clamp(dot(min(p,vec3(1.6)),vec3(.333)),0.,1.6),cloudy);
   float rise=pow(clamp(1.-up,0.,1.),3.2),near=t*t;
   vec3 air=mix(zenith,mix(away,toward,near*.95),rise);
   float disc=clamp(dot(d,sun),0.,1.);
@@ -159,14 +115,13 @@ vec3 skyColour(vec3 d){
   // Cooler self-shadow on thick cloud below the sunlit rim.
   lit=mix(lit,lit*vec3(.53,.59,.85)+zenith*.21,dusk*(1.-edgeLight));
   lit+=toward*edgeLight*dusk*(.19+.72*near);
-  vec3 late=mix(air,lit,cloud*.82*contrast*(1.-night*.35));
+  vec3 late=mix(air,lit,cloud*.82*contrast*(1.-night*.6));
   vec3 clear=max(vec3(0.),mix(away,p,contrast));
-  clear*=mix(vec3(.54,.87,1.1),vec3(1.04,1.026,1.),cloud);
   vec3 c=mix(late,clear,day);
   // Pull isolated cloud back to clear air at altitude. Under an overcast sky the
   // same photographed cloud relief shows through the grey underside.
   c=mix(c,air,thin*cloud*(1.-aureole));
-  c=mix(c,away*vec3(.78,.86,.96)*(.58+.28*body+.12*rise),cover);
+  c=mix(c,ceiling*(.58+.28*body+.12*rise),cover);
   // The same air the distance is drawn through (chunks.js), so the country ends in the sky it stands before.
   vec3 haze=mix(mix(lowAway,lowToward,t*t),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
   c=mix(haze,c,smoothstep(-.005,.13,d.y));
@@ -179,16 +134,35 @@ vec3 skyColour(vec3 d){
   return c+vec3(.25,.32,.45)*pow(max(0.,dot(d,moon)),900.)*.25*night*lunar;
 }`;
 
-/** url: the photograph. Returns the dome, the sun direction, the ambient probe and setHour(hour,lat). */
-export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
-  const texture=await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync(url);
-  texture.mapping=THREE.EquirectangularReflectionMapping;
+/** The small copy of a sky, drawn until its picture is here: the same light and nearly the same look. */
+function stand(name) {
+  const [w,h]=CELLS,{cells}=PHOTOS[name],data=new Uint16Array(w*h*4);
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) for (let k=0;k<4;k++) data[((h-1-y)*w+x)*4+k]=THREE.DataUtils.toHalfFloat(k<3?cells[(y*w+x)*3+k]/REACH:1);
+  return dress(new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType));
+}
+function dress(texture) {
+  texture.wrapS=THREE.RepeatWrapping;
   texture.minFilter=texture.magFilter=THREE.LinearFilter;
   texture.generateMipmaps=false;
-  const info=analyse(texture),photo=info.columnAzimuth-Math.PI; // angle of atan2(z,x) where the photo's sun lies
-  removeSolarDisc(texture,info);
+  texture.needsUpdate=true;
+  return texture;
+}
+/** The picture itself, decoded away from the page's own thread. */
+async function picture(url) {
+  const answer=await fetch(url,{signal:AbortSignal.timeout(12000)}); // the arrival waits for it: a line gone dead leaves the small copy up
+  if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
+  const texture=dress(new THREE.Texture(await createImageBitmap(await answer.blob(),{imageOrientation:'flipY',colorSpaceConversion:'none'})));
+  texture.flipY=false;
+  texture.colorSpace=THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** base: the folder of the pictures (none: the small copies alone). Returns the dome, the sun direction, the ambient probe,
+ *  choose({name,mirror}) and setHour(hour,lat). */
+export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=40}={}) {
+  let kind=SKIES.fair,photo=PHOTOS.fair,name='fair',turn=0;
   installChunks();
-  const v=()=>new THREE.Vector3(),u={map:{value:texture},turn:{value:0},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},
+  const v=()=>new THREE.Vector3(),u={map:{value:stand(name)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
     contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
@@ -214,6 +188,8 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
       }
       float glow=dot(d,sun),rim=max(fwidth(glow),1e-6);
       c+=toward*15.*smoothstep(.999963-rim,.999963+rim,glow)*smoothstep(-.015,.012,sun.y)*(1.-cover);
+      // Half a level of grain, or a bare sky shows the steps of an 8 bit screen.
+      c*=1.+.014*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
       gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -245,61 +221,90 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
     }`));
   studioDome.frustumCulled=false;
   studio.add(studioDome);
-  const pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
+  const fetched=new Map(),pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
   probe.intensity=1;
   // Haze needs two colours in every material; the second rides in the unused ambient term (see chunks.js).
   scene.add(probe,carrier);
   let target=null;
-  const cells=[];
-  {
-    const {data,width,height}=texture.image,read=(x,y,k)=>Math.min(6,THREE.DataUtils.fromHalfFloat(data[(y*width+x)*4+k]));
-    for (let y=8;y<height;y+=24) for (let x=8;x<width;x+=24) cells.push({e:(.5-(y+.5)/height)*Math.PI,a:((x+.5)/width-.5)*Math.PI*2,p:[read(x,y,0),read(x,y,1),read(x,y,2)]});
+  // The small sky as directions, and what level ground all round gives from below.
+  const [COLS,ROWS]=CELLS,rows=[...Array(ROWS)].map((_,y)=>{const e=(1-(y+.5)/ROWS)*Math.PI/2;return [Math.sin(e),Math.cos(e)];}),basis=new Array(9).fill(0),d=new THREE.Vector3(),below=new Array(9).fill(0);
+  let total=0;
+  for (const [sin,cos] of rows) for (let x=0;x<COLS;x++) {
+    const a=x/COLS*2*Math.PI;
+    d.set(cos*Math.cos(a),-sin,cos*Math.sin(a));
+    THREE.SphericalHarmonics3.getBasisAt(d,basis);
+    for (let j=0;j<9;j++) below[j]+=basis[j]*cos;
+    total+=2*cos;
   }
-  const basis=new Array(9).fill(0),d=new THREE.Vector3();
+  const UP=v().set(0,1,0),sum=v();
   let white=0; // how much of the ground throws the light back as snow does
   let baseDensity,appliedDensity;
+  /** The probe: where in the sky the light comes from is read off the sky as drawn, how much of it and its colour off SKYLIGHT. */
   function project(state) {
-    const c=probe.sh.coefficients;
+    const c=probe.sh.coefficients,{cells}=photo;
     for (const q of c) q.set(0,0,0);
-    let total=0;
     const sx=state.sun.x,sz=state.sun.z,sl=Math.hypot(sx,sz) || 1;
-    const ground=[.212,.197,.166].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.day+(1-state.day)*(state.away[k]*.5+state.zenith[k])*.9));
-    for (const cell of cells) {
-      const cos=Math.cos(cell.e),a=cell.a-state.turn;
-      d.set(cos*Math.cos(a),Math.sin(cell.e),cos*Math.sin(a));
-      let rgb=ground;
-      if (cell.e>=0) {
-        rgb=cell.p.map((p,k)=>Math.max(0,state.away[k]+(p-state.away[k])*state.contrast));
-        const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
-        const cloud=(1-smooth(1.02,1.75,cell.p[2]/Math.max(cell.p[0],.01)))*smooth(.02,.16,d.y),body=Math.min(1.6,(cell.p[0]+cell.p[1]+cell.p[2])/3);
-        rgb=rgb.map((v,k)=>v*([.54,.87,1.1][k]+[.5,.156,-.10][k]*cloud));
-        if (state.day<1 || state.thin*cloud>0) {
-          const air=mix(state.zenith,mix(state.away,state.toward,t*t*.95),rise);
-          if (state.day<1) {
-            const edge=smooth(.42,1.36,body),dusk=u.dusk.value;
-            const lit=mix(state.away.map(w=>w*.84),state.toward.map(w=>w*1.12),Math.pow(t,1.5))
-              .map((w,k)=>{
-                const v=w*(.21+.78*body);
-                return v+dusk*(1-edge)*(v*[-.47,-.41,-.15][k]+state.zenith[k]*.21)+state.toward[k]*edge*dusk*(.19+.72*t*t);
-              });
-            rgb=mix(mix(air,lit,cloud*.82*state.contrast*(1-state.night*.35)),rgb,state.day);
-          }
-          rgb=mix(rgb,air,state.thin*cloud*(1-Math.pow(Math.max(0,d.dot(state.sun)),90)));
+    for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) {
+      const [sin,cos]=rows[y],a=((x+.5)/COLS-.5)*2*Math.PI*u.mirror.value+turn,at=(y*COLS+x)*3,p=[cells[at],cells[at+1],cells[at+2]];
+      d.set(cos*Math.cos(a),sin,cos*Math.sin(a));
+      let rgb=p.map((v,k)=>Math.max(0,state.away[k]+(v-state.away[k])*state.contrast));
+      const t=Math.max(0,Math.min(1,.5+.5*(Math.cos(a)*sx+Math.sin(a)*sz)/sl)),rise=Math.pow(Math.max(0,1-d.y),3.2);
+      const cloud=photo.white*(1-smooth(1.06,2.1,p[2]/Math.max(p[0],.01)))*smooth(.02,.16,d.y),body=.55+(Math.min(1.6,(p[0]+p[1]+p[2])/3)-.55)*photo.white;
+      if (state.day<1 || state.thin*cloud>0) {
+        const air=mix(state.zenith,mix(state.away,state.toward,t*t*.95),rise);
+        if (state.day<1) {
+          const edge=smooth(.42,1.36,body),dusk=u.dusk.value;
+          const lit=mix(state.away.map(w=>w*.84),state.toward.map(w=>w*1.12),Math.pow(t,1.5))
+            .map((w,k)=>{
+              const v=w*(.21+.78*body);
+              return v+dusk*(1-edge)*(v*[-.47,-.41,-.15][k]+state.zenith[k]*.21)+state.toward[k]*edge*dusk*(.19+.72*t*t);
+            });
+          rgb=mix(mix(air,lit,cloud*.82*state.contrast*(1-state.night*.6)),rgb,state.day);
         }
-        rgb=mix(rgb,state.away.map((v,k)=>v*[.78,.86,.96][k]*(.58+.28*body+.12*rise)),state.cover);
+        rgb=mix(rgb,air,state.thin*cloud*(1-Math.pow(Math.max(0,d.dot(state.sun)),90)));
       }
+      rgb=mix(rgb,state.ceiling.map(v=>v*(.58+.28*body+.12*rise)),state.cover);
       THREE.SphericalHarmonics3.getBasisAt(d,basis);
       for (let j=0;j<9;j++) {c[j].x+=basis[j]*rgb[0]*cos;c[j].y+=basis[j]*rgb[1]*cos;c[j].z+=basis[j]*rgb[2]*cos;}
-      total+=cos;
     }
     for (const q of c) q.multiplyScalar(4*Math.PI/total);
+    probe.sh.getIrradianceAt(UP,sum);
+    const gain=sum.toArray().map((w,k)=>state.light[k]/Math.max(w,1e-5));
+    // Walls and all that faces down are lit off the ground: about half of a street's ground lies in the sun.
+    const sun=sky.light,rgb=sun.colour.toArray(),level=sun.intensity*Math.max(0,sun.direction.y)*.55;
+    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k])/Math.PI*4*Math.PI/total);
+    c.forEach((q,j)=>q.set(q.x*gain[0]+below[j]*ground[0],q.y*gain[1]+below[j]*ground[1],q.z*gain[2]+below[j]*ground[2]));
   }
-  const sky={dome,info,texture,probe,sun:new THREE.Vector3(),light:{direction:new THREE.Vector3(),colour:new THREE.Color(),intensity:0},environment:null,hour,night:0,exposure:1,ambient:1,
+  const sky={dome,probe,ready:base===null,coming:null,get name() {return name;},sun:new THREE.Vector3(),light:{direction:new THREE.Vector3(),colour:new THREE.Color(),intensity:0},environment:null,hour,night:0,exposure:1,ambient:1,
+    /** Another sky ({name, mirror}, sky-kinds.js). Its light holds from the next setHour; the promise settles when its picture is up. */
+    choose(next) {
+      u.mirror.value=next.mirror ?? 1;
+      if (next.name===name && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
+      const mine=name=next.name;
+      kind=SKIES[name];photo=PHOTOS[name];
+      u.map.value.dispose();
+      u.map.value=stand(name);u.cloudy.value=photo.white;
+      if (base===null) return Promise.resolve();
+      sky.ready=false;
+      const done=()=>{fetched.delete(mine);if (mine===name) {sky.ready=true;sky.coming=null;}};
+      return sky.coming=(fetched.get(mine) ?? picture(`${base}${mine}.webp`)).then(texture=>{
+        if (mine!==name || sky.ready) {texture.dispose();return;}
+        u.map.value.dispose();
+        u.map.value=texture;
+        renderer.initTexture?.(texture);
+      }).catch(error=>console.warn('sky',error)).then(done);
+    },
+    /** Fetches a sky's picture ahead of choose(), so that light and picture change in one step. */
+    fetch(next) {
+      if (base===null || next.name===name) return Promise.resolve();
+      if (!fetched.has(next.name)) fetched.set(next.name,picture(`${base}${next.name}.webp`));
+      return fetched.get(next.name).catch(()=>{});
+    },
     /** Everything the hour decides. Cheap enough to call while a slider moves. */
     setHour(next,latitude=lat) {
       sky.hour=env.uHour.value=((next%24)+24)%24;
       lat=latitude;
-      const s=sunAt(sky.hour,lat),e=s.elevation,day=smooth(9,25,e),dusk=smooth(-9,-1,e)*(1-smooth(14,30,e));
+      const s=sunAt(sky.hour,lat),e=s.elevation,day=smooth(4,17,e),dusk=smooth(-9,-1,e)*(1-smooth(14,30,e));
       const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud),{night,contrast,thin,cover}=airState;
       // view.air sets the base extinction on entering a biome. Never compound it on repeated time changes.
       if (scene.fog?.isFogExp2) {
@@ -307,40 +312,46 @@ export async function createSky(renderer,scene,{url,hour=DEFAULT_HOUR,lat=40}) {
         scene.fog.density=appliedDensity=baseDensity*airState.density+airState.extinction;
       }
       const sun=direction(e,s.azimuth),luna=moonAt(sky.hour,lat),moon=direction(luna.elevation,luna.azimuth);
-      const state={sun,day,night,contrast,thin,cover,zenith:at(TABLE,e,1),away:at(TABLE,e,2),toward:at(TABLE,e,3),turn:photo-Math.atan2(sun.z,sun.x)};
+      const state={sun,day,night,contrast,thin,cover,zenith:at(TABLE,e,1),away:at(TABLE,e,2),toward:at(TABLE,e,3)};
+      // Under a whole sky of cloud there is no sunset to see. A front's own cloud is grey at any hour.
+      state.toward=mix(state.toward,EVEN.map(w=>w*.6*LUMA(state.toward)),kind.veil*.85*(1-day));
+      state.ceiling=EVEN.map(w=>w*.92*LUMA(state.away));
+      turn=Math.atan2(sun.z,sun.x);
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      u.turn.value=state.turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
-      u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);
+      u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
+      u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);
       sky.cloudCover=cover;
       // The air at the horizon and a little above it, away from the sun and toward it: the sky and all haze share them.
-      const air=w=>mix(state.zenith,w,.55),low=[mix(state.away,info.away,day),mix(state.toward,info.toward,day)],high=[mix(air(state.away),info.highAway,day),mix(air(state.toward),info.highToward,day)];
+      const air=w=>mix(state.zenith,w,.55),low=[mix(state.away,photo.away,day),mix(state.toward,photo.toward,day)],high=[mix(air(state.away),photo.highAway,day),mix(air(state.toward),photo.highToward,day)];
       // Keep horizontal distance cues cool across the sun, warm into it.
       for (const band of [low,high]) {
-        band[0]=band[0].map((v,k)=>v*(1+[-.16,.025,.14][k]*day));
-        band[1]=band[1].map((v,k)=>v*(1+[.11,.04,-.045][k]*day));
+        band[0]=band[0].map((v,k)=>v*(1+[-.05,.01,.04][k]*day));
+        band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day));
       }
-      const ceiling=state.away.map((v,k)=>v*[.78,.86,.96][k]);
-      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],ceiling,cover);
+      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling,cover);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
       scene.fog?.color.setRGB(...low[0]);
       carrier.color.setRGB(...low[1]);
       carried[3].b=Math.atan2(sun.z,sun.x);
       carried[0].setRGB(...high[0]);carried[1].setRGB(...high[1]);
       // The light: sun while it is up, then the moon. Shadows never lie flatter than a few degrees.
-      const strength=at(SUN,e,2)*smooth(-3.5,0,e),up=e>-3.5;
+      const strength=at(SUN,e,2)*smooth(-3.5,0,e)*kind.direct,up=e>-3.5;
       sky.light.direction.copy(up?direction(Math.max(e,5),s.azimuth):direction(Math.max(luna.elevation,5),luna.azimuth));
       if (up) sky.light.colour.setRGB(...at(SUN,e,1));else sky.light.colour.setRGB(...MOON.colour);
-      sky.light.intensity=airState.direct*(up?strength:MOON.strength*luna.strength*smooth(-3.5,-9,e));
+      sky.light.intensity=airState.direct*(up?strength:MOON.strength*luna.strength*smooth(-3.5,-9,e)*kind.direct);
       sky.night=night;
       sky.exposure=airState.exposure;
       sky.ambient=airState.ambient;
       white=u.white.value=airState.white;
       env.uNight.value=1-smooth(-5,4,e);
       env.uSun.value.copy(sky.light.direction);
-      env.uSunColor.value.copy(sky.light.colour).multiplyScalar(airState.direct*(up?1:luna.strength));
+      env.uSunColor.value.copy(sky.light.colour).multiplyScalar(airState.direct*kind.direct*(up?1:luna.strength));
+      // Cloud gives its light back evenly and without its blue. Once the sun is down a grey sky is no brighter than a clear one.
+      const more=1+(kind.more-1)*smooth(-2,22,e),plain=at(SKYLIGHT,e,1),veil=Math.max(kind.veil,cover),even=EVEN.map(w=>w*LUMA(plain));
+      state.light=mix(plain,even,veil).map(w=>w*(more+(1.25-more)*airState.storm));
       project(state);
         const old=target;
       target=pmrem.fromScene(studio,0,.1,10);

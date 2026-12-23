@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {withDissolve} from './instancer.js';
 import {seasonal} from './season-shade.js';
 import {env} from './environment.js';
+import {LAMP_HOURS} from './lamp-hours.js';
 import {C,box,cyl,tint,merge,rod} from './props-shapes.js';
 import {signAtlas} from './props-atlas.js';
 import {signKinds} from './props-signs.js';
@@ -19,7 +20,7 @@ export function createProps() {
     p.uniforms.clock=clock;
     p.uniforms.uSignals={value:lampTable};
     p.uniforms.uNight=env.uNight;
-    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nuniform highp sampler2D uSignals;varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;')
+    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'uniform highp sampler2D uSignals;varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         if (uv.x == -1. && uv.y == 9.) transformed.x *= aVariant.x;
         if (uv.x <= -6.) {
@@ -43,6 +44,9 @@ export function createProps() {
         if (uv.x == -6. && aVariant.x > 1.5) vColor.rgb *= vec3(.48,1.11,2.47);`)
       .replace('#include <uv_vertex>',`#include <uv_vertex>
         vSheet=uv;vKind=aVariant;vOptic=vec2(position.x,position.y-(2.-uv.y)*.35);
+        #ifdef USE_INSTANCING
+        if (uv.x == -1. && uv.y == 5.) vOptic.x=lampTurn((modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz);
+        #endif
         ${lensShader}
         // The worker sends mph; the atlas stores the normal road speeds first.
         if (uv.x >= .5 && uv.x < .75 && uv.y >= 0. && uv.y < .125 && aVariant.x>0.) {
@@ -50,7 +54,7 @@ export function createProps() {
           float cell=mph<25.?22.+(mph-10.)/5.:mph<=55.?1.+(mph-25.)/5.:25.+(mph-60.)/5.;
           vSheet=vec2((mod(cell,4.)+fract(uv.x*4.))*.25,(floor(cell/4.)+fract(uv.y*8.))*.125);
         }`);
-    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;uniform sampler2D atlas;uniform float clock;uniform float uNight;')
+    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;uniform sampler2D atlas;uniform float clock;uniform float uNight;')
       .replace('#include <color_fragment>',`#include <color_fragment>
         if (abs(vSheet.x+3.)<.05) {
           vec2 punch=vec2(vSheet.x+3.,mod(vSheet.y+.0127,.0254)-.0127);
@@ -90,7 +94,7 @@ export function createProps() {
           totalEmissiveRadiance+=hue*lit*mix(2.65,.81,uNight)*optic;
         }
         // 5: lamp lenses, lit after dark. Boards in the fourth row of the sheet are lit from within.
-        if (vSheet.x > -1.5 && vSheet.x < -.5 && vSheet.y>4.5 && vSheet.y<5.5) totalEmissiveRadiance+=vec3(1.,.86,.66)*uNight*3.2;
+        if (vSheet.x > -1.5 && vSheet.x < -.5 && vSheet.y>4.5 && vSheet.y<5.5) totalEmissiveRadiance+=vec3(1.,.86,.66)*lampOn(vOptic.x,uNight)*3.2;
         if (vSheet.x>=0. && vSheet.x<.5 && vSheet.y>.375 && vSheet.y<.5) totalEmissiveRadiance+=diffuseColor.rgb*(.06+uNight*.75);`);
   };
   material.customProgramCacheKey=()=>'props';
