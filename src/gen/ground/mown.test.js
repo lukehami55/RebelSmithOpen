@@ -16,6 +16,8 @@ test('lawn ends where the mower stops: round a house, further where people live 
   assert.ok(lived(106,144)>0 && lived(200,200)<0);
   assert.ok(mownOf({...land,land:[{...box(150,150,250,250),kind:'cemetery'}]},[0,0,256,256])(200,200)>0);
   assert.equal(mownOf({woods:[]},[0,0,1,1]),null);
+  const dry=mownOf(land,[0,0,256,256],true);
+  assert.ok(dry(106,94)>0 && dry(130,105)<0 && at(130,105)>0);
 });
 
 test('two tiles agree on what is mown across their seam',()=>{

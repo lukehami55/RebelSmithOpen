@@ -211,6 +211,9 @@ const DRY_PINE={...PALETTE.mountain,conifers:.69,
 const SOUTHWEST_PINE={...PALETTE.mountain,conifers:.5,woods:W(['oak',44],['aspen',18],['cottonwood',18],['juniperus',20]),
   wild:W(['ponderosa',56],['juniperus',20],['pinyon',16],['douglas',8]),
   conifer:W(['ponderosa',46],['juniperus',22],['pinyon',20],['bluespruce',12])};
+// Their foothills, below the tall pines: junipers and scrub oak spread over bare slopes, mesquite and cottonwoods along the washes.
+const JUNIPER_HILLS={...PALETTE.highdesert,palm:0,palms:null,woods:W(['juniperus',40],['liveoak',26],['mesquite',22],['cottonwood',12]),
+  wild:W(['juniperus',74],['pinyon',26]),conifers:.45};
 // The hills along the Mexican border: evergreen oaks among juniper and pinyon, mesquite in the draws.
 const MADREAN={...PALETTE.highdesert,leafy:.5,palm:0,palms:null,woods:W(['liveoak',44],['mesquite',26],['juniperus',20],['cottonwood',10]),
   wild:W(['juniperus',60],['pinyon',40])};
@@ -247,7 +250,7 @@ function paletteOf(region) {
     return region.biome==='northwest'?PALETTE.northwest:PALETTE.mountain;
   }
   if (code===14) return MOJAVE;
-  if (code===23) return SOUTHWEST_PINE;
+  if (code===23) return region.elevation<1700?JUNIPER_HILLS:SOUTHWEST_PINE;
   if (code===79) return MADREAN;
   if (code===24) return {...MOJAVE,palm:0,palms:null};
   if (code===49 || code===50 || code===82) return NORTH_WOODS;

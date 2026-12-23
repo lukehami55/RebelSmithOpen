@@ -56,3 +56,10 @@ test('a flight that darkened every crown does not turn a town into a pine wood',
   assert.ok(Math.abs(mean-.16)<.02,mean);
   assert.ok(crowns[0].needles>crowns[1].needles+1);
 });
+
+test('the foothills of the dry southwestern ranges are juniper country, their heights pine country, and both count as dry',()=>{
+  const low=regionAt(34.87,-111.76,1300),high=regionAt(35.2,-111.65,2200),share=(r,s)=>{const l=paletteFor(r).wild,n=l.reduce((a,[,w])=>a+w,0);return (l.find(([k])=>k===s)?.[1] ?? 0)/n;};
+  assert.ok(low.arid && high.arid && !regionAt(40.38,-105.52,2300).arid);
+  assert.ok(share(low,'juniperus')>.5 && !share(low,'ponderosa'));
+  assert.ok(share(high,'ponderosa')>.5);
+});
