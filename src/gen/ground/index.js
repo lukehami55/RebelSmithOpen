@@ -6,6 +6,9 @@ import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {finishMasks,finishPacket} from '../roads/finish.js';
+import {isLoose} from '../roads/surface.js';
+import {edgeReader} from '../roads/edge.js';
+import {unmappedWalks} from '../streetscape/unmapped-walks.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
@@ -95,10 +98,11 @@ export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
   const fields=[...(vectors.farmland ?? []),...(tile.cropBoundaries ?? [])];
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields);
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields,edgeReader({roads:vectors.roads,paths:vectors.paths,imagery,housing:tile.housing}));
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
+  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...unmappedWalks(network.edges)];
   tile.medians=planMedians(network,padded,vectors.guards);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
@@ -254,14 +258,14 @@ export function* groundSteps(tile) {
     [regions.drives.gravel,'gravelYard',2,false],
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
-  const finishes=finishMasks(network.edges,bounds),triangles={};
+  const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
   for (const [region,material,cell,level] of layers) {
     const local=within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null}));
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null}),{open:region===regions.road,edges:stony});
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);

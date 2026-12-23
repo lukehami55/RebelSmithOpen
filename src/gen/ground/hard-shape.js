@@ -30,3 +30,25 @@ export function believable(kept,sure,away,score,C,R) {
     for (let k=0;k<n;k++) kept[queue[k]]=0;
   }
 }
+
+// Metres. A verge and the walk behind it lie within this of a street's kerb; a yard that opens on to a street goes on past it.
+// The yard has some hundred square metres there (cells of 4) within 16 m: a scrap of a corner lawn or a path to a door has not.
+const VERGE=7.5,JOIN=7,YARD=25;
+/**
+ * Clears from `kept` the strips that only run along a street. A walk, the shade of a hedge, dormant grass and what the street's own
+ * drawn width leaves out all read as a band of pavement there, and a sheet of it beside the kerb cuts the kerb to pieces. Judged
+ * within a few metres of each cell, so that tiles agree. street: metres to a street; reach(mask): metres to its cells; sum(mask): how many
+ * of its cells lie about each.
+ */
+export function beyondVerge(kept,sure,street,reach,sum) {
+  const deep=new Uint8Array(kept.length);
+  let any=false,strip=false;
+  for (let o=0;o<kept.length;o++) if (kept[o]) {if (street[o]>VERGE) {deep[o]=1;any=true;} else strip=true;}
+  if (!strip) return;
+  let near=null;
+  if (any) {
+    const count=sum(deep),yard=deep.map((v,o)=>v && count[o]>=YARD?1:0);
+    if (yard.includes(1)) near=reach(yard);
+  }
+  for (let o=0;o<kept.length;o++) if (kept[o] && street[o]<=VERGE && !sure(o) && !(near && near[o]<JOIN)) kept[o]=0;
+}

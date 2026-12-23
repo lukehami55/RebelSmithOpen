@@ -81,3 +81,11 @@ test('local cuts hundreds of miles away match wide coordinates, including holes 
   const long=clip.rectRegion([-200000,-500,800000,500]);
   assert.deepEqual(plain(clip.union(long)),plain(wide.run(1,long,null)));
 });
+
+test('regions joined into one never come to less than a part or more than all of them, where Clipper loses an outline',()=>{
+  const parts=[[[[0,0],[109125,213384],[109882,227061]]],[[[173269,197288],[109882,227061],[109882,227056]]],
+    [[[183912,197946],[108644,205651],[109125,213385],[109126,213385],[109127,213421],[109125,213384],[107801,192083]]]].map(r=>r.map(q=>q.map(([X,Y])=>({X,Y}))));
+  const sizes=parts.map(clip.areaOf),all=sizes.reduce((a,b)=>a+b,0),raw=clip.areaOf(clip.union(...parts)),out=clip.areaOf(clip.joined(...parts));
+  assert.ok(raw<Math.max(...sizes)-1 || raw>all+1,'the case no longer breaks a plain union: joined may not be needed');
+  assert.ok(out>=Math.max(...sizes)-1 && out<=all+1,`${out} of ${all}`);
+});

@@ -50,7 +50,7 @@ test('the corners of a gravel junction are gravel, and two gravel roads cross wi
   let stone=0,sealed=0;
   for (const {position:p,index,uv} of street) for (let i=0;i<index.length;i+=3) {
     const [a,b,c]=[0,1,2].map(k=>index[i+k]*3),area=Math.abs((p[b]-p[a])*(p[c+2]-p[a+2])-(p[b+2]-p[a+2])*(p[c]-p[a]))/2;
-    if (uv?.[index[i]*2]===1) stone+=area;else sealed+=area;
+    if (Math.floor(uv?.[index[i]*2])===1) stone+=area;else sealed+=area;
   }
   assert.ok(stone>3000);
   assert.ok(sealed<.01,`${sealed} m2 of asphalt left in a gravel junction`);

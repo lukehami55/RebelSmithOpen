@@ -14,11 +14,15 @@ export function gutterRegion({street,pavement,road},ramps) {
 
 // [outward metres, fraction of curb height, extra metres]
 const LIP=.018,FLUSH=.003;
-const UPRIGHT=[[-.085,0,-.08],[-.06,.8,0],[-.02,1,.006],[.14,1,.014],[.17,1,-.12]];
-// Keep the back edge over the ground skirt. A battered face beside a
-// grass verge and a rolled parking kerb meet the same gutter at grade.
-const VERGE=[[-.16,0,-.06],[-.11,.48,0],[-.01,1,.004],[.13,1,.006],[.17,1,-.12]];
+// A poured kerb is a block: a face a few degrees off plumb, an edge tooled round by a couple of centimetres and a flat top.
+const UPRIGHT=[[-.07,0,-.08],[-.04,.84,0],[-.012,1,.002],[.14,1,.006],[.17,1,-.12]];
+// Keep the back edge over the ground skirt. Beside a grass verge the face leans
+// a little more, and a rolled parking kerb meets the same gutter at grade.
+const VERGE=[[-.09,0,-.06],[-.045,.82,0],[-.01,1,.002],[.13,1,.004],[.17,1,-.12]];
 const ROLLED=[[-.24,0,-.045],[-.16,.37,0],[.015,1,.002],[.12,1,.004],[.17,1,-.12]];
+// How far each point's normal turns up. The two points of the face share the face's own normal and the two of the top look
+// straight up, so that light falls on two flat planes with a narrow rounded edge between them, not round a pipe.
+const UP=new Map([[UPRIGHT,[.2,.26,.98,1,.05]],[VERGE,[.3,.36,.98,1,.05]],[ROLLED,[.5,.8,.97,1,.05]]]);
 
 function clipToBounds(a,b,[w,n,e,s]) {
   let t0=0,t1=1;
@@ -110,7 +114,7 @@ export function curbPacket(region,bounds,field,material,skip=()=>false,surfaceAt
         q.profile.forEach(([out,f,extra],m)=>{
           const y=q.low==null?q.h*f+(extra>0?extra*Math.min(1,q.h/.1):extra):m===0 || m===4?q.low*f+extra:Math.min(q.low*f+FLUSH,q.h*f+extra);
           position.push(q.x+q.nx*out,q.y+y,q.z+q.nz*out);
-          const up=m===0 || m===4?.05:m===1?(q.profile===ROLLED?.85:q.profile===VERGE?.67:.5):m===2?.85:1;
+          const up=UP.get(q.profile)[m];
           const side=Math.sqrt(Math.max(0,1-up*up))*(m===4?1:-1);
           normal.push(q.nx*side,up,q.nz*side);
           uv.push(q.s,m*.1);

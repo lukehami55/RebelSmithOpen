@@ -6,7 +6,7 @@ import {contour,regionOfMask} from './contour.js';
 import {overlaps} from '../../data/geography.js';
 import * as clip from './clip.js';
 import {boxSum,readHard} from './hard-read.js';
-import {believable} from './hard-shape.js';
+import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
 import {enclosedPads} from './pads.js';
@@ -17,10 +17,10 @@ export const HARD=['asphalt','concrete','gravel','dirt'];
 const LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /**
- * lots: those of `paved` that are lots. taken: regions the map or another kit accounts for; paved: those of them that are pavement; keep: regions left alone besides
+ * lots: those of `paved` that are lots. streets: those that are streets. taken: regions the map or another kit accounts for; paved: those of them that are pavement; keep: regions left alone besides
  * (decks overhead, woods). Returns {asphalt,concrete,gravel,dirt} regions and {score} for tests and tools, or null.
  */
-export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
+export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
   if (!tile.imagery) return null;
   const grid=createGrid(tile.padded,1,Uint8Array),pave=createGrid(tile.padded,1,Uint8Array),fill=(list,g)=>{for (const region of list) if (region?.length) fillRegion(g,region,1);};
   // What the map does outline (aprons, runways, squares) is sure, and the rest is read round it.
@@ -72,6 +72,11 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[]}) {
   // Slivers left between it and what is paved beside it.
   const toKept=far(kept,1),toPave=far(paveAt,1);
   for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && toKept[o]+toPave[o]<SLIVER) kept[o]=1;
+  if (streets.some(q=>q?.length)) {
+    const street=createGrid(tile.padded,LATTICE,Uint8Array);
+    fill(streets,street);
+    beyondVerge(kept,o=>sureAt.data[o]>0,far(street.data,1),mask=>far(mask,1),mask=>boxSum(Float32Array.from(mask),C,R,AREA));
+  }
   believable(kept,o=>sureAt.data[o]>0,toPave,p,C,R);
   // One make for the ground some way round: the most likely of the sums.
   // Scraps of a lot are of the lot's make.

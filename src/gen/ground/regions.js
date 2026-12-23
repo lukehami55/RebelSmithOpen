@@ -36,7 +36,7 @@ import {doorWalks,garageDrives} from './drives.js';
 import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
-import {readHardGround} from './hard.js';
+import {HARD,readHardGround} from './hard.js';
 import {engineJunctions} from '../streets2/junctions.js';
 import {frontageWalks} from '../streets/kerbs.js';
 // (roads-y3 islands) Street concrete is the walks' concrete, not a court's.
@@ -49,6 +49,7 @@ const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropS
 // A dead end gets a turning bulb when the pixels around it are paved. The pixels say whether and which way it lies, never
 // how big: it is built at the ordinary local-street turnaround (about 42 ft to the kerb), whatever the photograph's sharpness.
 const BULB=13;
+const BEHIND=.9;   // metres of verge kept between a street's kerb and paved ground no map outlines
 function bulb(node,edge,imagery,buildings=[]) {
   if (!imagery || edge.cls!=='residential' || edge.length<14) return null;
   const [dx,dz]=heading(edge,edge.a===node?'a':'b');
@@ -542,15 +543,26 @@ export function* regionSteps(tile,network,frontage,site) {
   // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
   const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge,accessBeds];
   yield;
-  const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots]}):null,hard=seenHard?seenHard.all:[];
+  const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots],streets:[street,road]}):null;
+  const openings=union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps);
+  if (seenHard && street.length) {
+    // The kerb of a street runs on past such ground, with a strip of verge behind it: it opens at a drive, an entrance or a ramp,
+    // not wherever a picture reads as paved.
+    const behind=intersect(offset(street,BEHIND),seenHard.all),shut=behind.length?subtract(behind,offset(openings,.3)):[];
+    if (shut.length) {
+      for (const make of HARD) if (seenHard[make].length) seenHard[make]=subtract(seenHard[make],shut);
+      seenHard.all=subtract(seenHard.all,shut);
+    }
+  }
+  const hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
   // Ground left as a sliver between hard pieces (under 12 cm across) stands at its own height beside them: a step underfoot. The walk it touches takes it.
   let ground=subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard),walked=walk;
   // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
-  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:union(street,lots,road,hard),flats,flat,hard,hardGround:seenHard,
-    openings:union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps),decks,
+  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:clip.joined(street,lots,road,hard),flats,flat,hard,hardGround:seenHard,
+    openings,decks,
     ground};
 }
 // Stretches that meet do not lie over one another.

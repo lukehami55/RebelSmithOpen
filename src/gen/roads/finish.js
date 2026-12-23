@@ -1,5 +1,5 @@
 // Finish identifiers are passed to the street shader in uv.x. Asphalt needs no attribute.
-import {slice} from '../../core/line.js';
+import {project,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {circle,corridor,intersect,offset,subtract,union} from '../ground/clip.js';
 import {mergePackets} from '../ground/mesh.js';
@@ -42,23 +42,51 @@ export function finishMasks(edges,bounds) {
   return groups;
 }
 
-export function finishPacket(part,group,make) {
-  if (!group?.size) return make(part);
+/** Asphalt that runs out into the verge with no kerb to hold its edge: the shader lets that edge crumble. */
+export const OPEN_EDGE=6;
+// Two lanes of loose stone have a pair of wheel paths each; a narrower road has one pair that both ways share.
+const TWO_TRACK=3.1,WIDE=64;
+/**
+ * Where across a loose road each corner of its mesh lies: x gains up to .4 (how surely the wheels keep to their paths here: not
+ * at a junction, where they fan out), y is the metres left or right of the middle, plus WIDE on a road of two lanes.
+ */
+function wheelPaths({position,uv},edges) {
+  for (let i=0,o=0;i<position.length;i+=3,o+=2) {
+    const x=position[i],z=position[i+2];
+    let best=null,edge=null;
+    for (const e of edges) {
+      if (x<e.box[0]-e.half-1 || x>e.box[2]+e.half+1 || z<e.box[1]-e.half-1 || z>e.box[3]+e.half+1) continue;
+      const q=project(e.points,x,z);
+      if (q && (!best || q.distance<best.distance)) {best=q;edge=e;}
+    }
+    if (!edge) continue;
+    const free=(node,s)=>node?.edges.length>=3?Math.max(0,Math.min(1,(s-edge.half*1.6)/(edge.half*2))):1;
+    uv[o]+=.4*Math.min(free(edge.a,best.s),free(edge.b,(edge.length ?? Infinity)-best.s));
+    uv[o+1]=best.distance*best.side+(edge.half>=TWO_TRACK?WIDE:0);
+  }
+}
+
+/** open: this pavement has no kerb. edges: the roads of loose stone its wheel paths follow. */
+export function finishPacket(part,group,make,{open=false,edges=[]}={}) {
+  if (!group?.size && !open) return make(part);
   const packets=[];
   function add(region,id) {
     const packet=region.length && make(region);
     if (!packet) return;
     const uv=packet.uv=new Float32Array(packet.position.length/3*2);
     for (let i=0;i<uv.length;i+=2) uv[i]=id;
+    if (id===1 || id===2) wheelPaths(packet,edges);
     packets.push(packet);
   }
+  const rest=open?OPEN_EDGE:0;
+  group??=new Map();
   for (const id of [...group.keys()].sort()) {
     const mask=group.get(id),cut=intersect(part,mask);
     if (!cut.length) continue;
     add(cut,id);
     part=subtract(part,mask);
   }
-  if (!packets.length) return make(part);
-  add(part,0);
-  return mergePackets(packets);
+  if (!packets.length && !open) return make(part);
+  add(part,rest);
+  return packets.length?mergePackets(packets):null;
 }

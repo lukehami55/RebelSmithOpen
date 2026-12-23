@@ -3,7 +3,7 @@
 // lane_markings, divider and overtaking tags, then the inventory's traffic and function, then US practice (MUTCD 3B.01, 3B.04-3B.07):
 //  - centre lines on arterials; on local streets only with the traffic MUTCD names for them (4,000 a day in towns, 3,000 out of them);
 //    on collectors unless the inventory counts under half that (2,000 / 1,500: MUTCD leaves lighter roads to judgement, and a collector
-//    that light is an ordinary unmarked street); never on a residential street only because the map counts its two lanes;
+//    that light is an ordinary unmarked street), but always on the map's secondary and greater roads and where the aerial shows one; never on a residential street only because the map counts its two lanes;
 //  - a yellow left edge only where a carriageway runs beside a median (its twin, a mapped median) or on a freeway and its ramps;
 //  - a slip lane (a link that is no ramp) carries a white edge on its right and nothing on its left;
 //  - a short one-way piece crossing between the carriageways of a divided street lies inside a junction and carries no lines.
@@ -84,8 +84,10 @@ export function centreLine(edge,travelled,lanesEachWay=1) {
   if (tagsOf(edge).lane_markings!=='yes') {
     if (travelled<NARROW) return null;
     const role=roleOf(edge),a=trafficOf(edge),least=openRoad(edge)?RURAL_ADT:URBAN_ADT;
-    if (role==='local' && !(a>=least)) return null;
-    if (role==='collector' && a>0 && a<least/2) return null;
+    // Paint the aerial shows is paint (roads/edge.js). A highway of the map's upper classes is marked however few cars it counts.
+    const shown=edge.edging?.line || (RANK[edge.cls] ?? 1)>=6;
+    if (role==='local' && !shown && !(a>=least)) return null;
+    if (role==='collector' && !shown && a>0 && a<least/2) return null;
   }
   return centreStyle(edge,lanesEachWay);
 }

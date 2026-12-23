@@ -72,6 +72,7 @@ test('a flush median gain keeps the outside stripe straight as the shoulder runs
       ...Array.from({length:r.facts.lanes},()=>({kind:'lane',dir:1,width:3.35})),
       {kind:'shoulder',dir:1,width:r.id==='lead'?1.2:.2}]));
   const [a,b]=net.edges;
+  a.curbed=b.curbed=false;   // beside a kerb the lane's end is bare
   assert.ok(b.taperA?.shoulder);
   same(a.shift+sidesAt(a,a.length)[1],b.shift+sidesAt(b,0)[1]);
   const p=paint();
