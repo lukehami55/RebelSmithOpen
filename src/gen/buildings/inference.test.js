@@ -88,6 +88,15 @@ test('a roof nobody saw is no rare metal roof',()=>{
   assert.ok(seen>10 && seen<120,String(seen));
 });
 
+test('a cold picture does not make blue roofs, and a blue roof among grey ones stays blue',()=>{
+  const box=[0,0,14,10],homes=Array.from({length:12},(_,i)=>({box:[i*20,0,i*20+14,10],area:140}));
+  const tone=(town,own=town)=>{const tile={vectors:{nearBuildings:homes},imagery:{color:x=>x<14?own:town}};return homeTone(tile,box,roofSample(tile,rectPoly(box),()=>true,box)).tone;};
+  const cold=tone([96,112,116]),blue=tone([112,112,110],[84,104,128]),brown=tone([128,112,98]);
+  assert.ok(cold[2]<cold[0]*1.02,String(cold));
+  assert.ok(blue[2]>blue[0]*1.5,String(blue));
+  assert.ok(brown[0]>brown[2]*1.4,String(brown));
+});
+
 test('a picture that is blank white shows no roof, a white roof in a yard does',()=>{
   const box=[0,0,14,10],ring=rectPoly(box),white=x=>[255,255,255],yard=(x,z)=>x>0 && x<14 && z>0 && z<10?[255,255,255]:[120,118,110];
   assert.equal(roofSample({imagery:{color:white}},ring,()=>true,box),null);

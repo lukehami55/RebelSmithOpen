@@ -5,7 +5,7 @@ import {roofGain,leafLine} from './style.js';
 import {readEvidence} from '../ground/evidence.js';
 import {kth} from '../ground/kth.js';
 
-const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a','#3f8f86','#6fb0a6'],3:['#3f5a4c','#2f7a68','#5f8a8c','#3f8f86','#6fb0a6','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
+const COOL={2:['#3f5a4c','#2f6b4a','#6f8f7a','#3f8f86','#4f978d'],3:['#3f5a4c','#2f7a68','#5f8a8c','#3f8f86','#4f978d','#55626b','#7c9bb8','#4d6477','#5b7a94'],4:['#34599c','#4a6f9c','#55626b','#7c9bb8','#6a8fb0']};
 /** The painted metal nearest to a seen tint; a washed-out blue is still a blue. */
 export const paintOf=tint=>nearest(tint.cool?COOL[tint.hue].map(rgb):ROOFS.seam,tint.colour);
 
@@ -41,13 +41,14 @@ function castOf(tile,box) {
   return out;
 }
 
-// How light the picture of a tile and its surroundings is: {roofs, paved}, linear. roofs: the middle roof, or null where too few are
-// seen. paved: ordinary pavement over all the blocks at hand. One figure for the tile, much the same as its neighbour's, so that
+// How light the picture of a tile and its surroundings is: {roofs, paved, cold}, linear. roofs: the middle roof, or null where too few
+// are seen. cold: gains that take a cold cast out of the picture. The middle roof of a town is never blue; a town of brown ones is
+// real, so a warm middle is left as it is. paved: ordinary pavement over all the blocks at hand. One figure for the tile, much the same as its neighbour's, so that
 // two roofs alike in the picture stay alike.
 const levels=new WeakMap();
 function levelOf(tile) {
   if (levels.has(tile)) return levels.get(tile);
-  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],lights=[],c=[0,0,0],evidence=im.ndvi?readEvidence(tile):null;
+  const im=tile.imagery,list=tile.vectors?.nearBuildings ?? [],lights=[],tones=[],c=[0,0,0],evidence=im.ndvi?readEvidence(tile):null;
   for (const b of list) {
     const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2;
     if (b.part || b.area<55 || b.area>600) continue;
@@ -55,13 +56,21 @@ function levelOf(tile) {
       const px=x+(b.box[2]-b.box[0])*u,pz=z+(b.box[3]-b.box[1])*v,n=im.ndvi?.(px,pz);
       if (n!=null && n>leafLine(evidence.stats(px,pz))) continue;
       const q=im.color(px,pz,c);
-      if (q) lights.push(.3*linear(q[0]/255)+.59*linear(q[1]/255)+.11*linear(q[2]/255));
+      if (!q) continue;
+      const l=(q[0]+q[1]+q[2])/3;
+      lights.push(.3*linear(q[0]/255)+.59*linear(q[1]/255)+.11*linear(q[2]/255));
+      if (l>35 && l<235) tones.push([q[0]/l,q[1]/l,q[2]/l]);
     }
   }
   const blocks=new Set(),[w,n,e,s]=tile.padded ?? tile.bounds ?? [0,0,0,0];
   if (evidence) for (const x of [w,e]) for (const z of [n,s]) blocks.add(evidence.stats(x,z));
   const known=[...blocks].filter(f=>f.known!==false && f.light);
-  const out={roofs:lights.length>=24?Math.max(.03,kth(lights,lights.length>>1)):null,paved:known.length?known.reduce((a,f)=>a+linear(f.light/255),0)/known.length:null};
+  let cold=null;
+  if (tones.length>=24) {
+    const [r,g,b]=[0,1,2].map(k=>kth(tones.map(t=>t[k]),tones.length>>1));
+    if (r-b<.03) cold=[1.015/r,1/g,.985/b].map(v=>Math.max(.8,Math.min(1.25,v))**2.2);
+  }
+  const out={cold,roofs:lights.length>=24?Math.max(.03,kth(lights,lights.length>>1)):null,paved:known.length?known.reduce((a,f)=>a+linear(f.light/255),0)/known.length:null};
   levels.set(tile,out);
   return out;
 }
@@ -77,7 +86,7 @@ export function homeTone(tile,box,seen,lat=40) {
   if (level.roofs===null) return {tone:seen,pale:light>.38};
   const paved=level.paved?Math.max(.28,Math.min(.82,.158/level.paved)):.62;
   const middle=Math.max(.2,Math.min(1.1,(.13+.08*Math.max(0,Math.min(1,(37-lat)/9)))/level.roofs)),pale=light>.38 && light/gain>level.roofs*1.7;
-  return {tone:pale?seen:seen.map(v=>v*Math.sqrt(paved*middle)/gain),pale};
+  return {tone:pale?seen:seen.map((v,k)=>v*(level.cold?.[k] ?? 1)*Math.sqrt(paved*middle)/gain),pale};
 }
 
 /**
