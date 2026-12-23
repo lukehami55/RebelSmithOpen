@@ -8,6 +8,7 @@ import {fitToBuildings} from '../roads/indoors.js';
 import {finishMasks,finishPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
 import {edgeReader} from '../roads/edge.js';
+import {unmappedWalks} from '../streetscape/unmapped-walks.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
@@ -101,6 +102,7 @@ export function* groundSteps(tile) {
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
+  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...unmappedWalks(network.edges)];
   tile.medians=planMedians(network,padded,vectors.guards);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);
