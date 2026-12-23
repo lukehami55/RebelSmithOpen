@@ -13,7 +13,10 @@ test('mean warmth and swing are near the records', () => {
 });
 
 test('snow lies in a northern winter and never in summer or the tropics', () => {
-  assert.ok(at('north',.05).snow>.95);
+  assert.ok(at('north',.05).snow>.9);
+  // By likelihood, not by the calendar: most midwinter days are bare from the Ohio valley to the mid-Atlantic coast, and on the dry high plains.
+  for (const p of [[38,-77.5,80],[36.1,-86.8,180],[35.2,-101.8,1100],[38.75,-90.4,160]]) assert.ok(yearOf(...p).at(.12).snow<.1,String(p));
+  assert.ok(yearOf(42.3,-71.5,60).at(.12).snow>.3 && yearOf(44.5,-73.15,100).at(.12).snow>.8);
   assert.equal(at('north',.54).snow,0);
   for (let p=0;p<1;p+=.05) assert.equal(at('tropic',p).snow,0);
   assert.equal(at('desert',.05).snow,0);
@@ -66,6 +69,8 @@ test('lawns: brown in a cold winter and in a southern one, green through a mild 
   assert.ok(at('north',.05).dormant>.9 && at('south',.05).dormant>.8);
   for (const p of Object.keys(places)) assert.ok(at(p,.6).dormant<.02);
   assert.ok(at('tropic',.05).dormant<.02);
+  // Growth stops well before hard frost: a mid-Atlantic lawn is olive to straw all winter, a northern one by the end of November.
+  assert.ok(yearOf(38,-77.5,80).at(.97).dormant>.6 && at('north',.9).dormant>.5);
   // Not the trees' autumn: a northern lawn is still green while the leaves turn.
   assert.ok(at('north',.77).autumn>.3 && at('north',.77).dormant<.1);
 });

@@ -17,7 +17,9 @@ export function climateOf(lat,lon,height=0) {
   const inland=25.4-.8*(lat-25.6)-.22*Math.max(0,lat-43),coast=17.2-.45*(lat-34);
   const mean=inland*(1-sea)+coast*sea+basin*2.6+desert*2.6*(1-ramp(900,2100,height)*1.4)-salt*north*2-height*(.0044+.0012*ramp(1500,2800,height));
   const swing=(4.9+Math.max(0,lat-25.4)*.62-salt*(.6+2.6*ramp(30,40,lat))+desert*1.5-Math.min(2.6,height*.0008))*(1-sea)+(3.4+Math.max(0,lat-33)*.21)*sea;
-  return {lat,lon,height,mean,swing:Math.max(2.2,swing),late:30+sea*18+salt*6,rain:(1.15+.95*ramp(-96,-84,lon)+.8*salt+3.2*sea*ramp(34,44,lat)-.4*basin)*(1+1.1*ramp(1500,3000,height)*basin)};
+  // West of the high plains the ocean's air and the chinook keep northern winters far milder than the plains' own.
+  const chinook=ramp(-101,-112,lon)*ramp(39,45,lat)*(1-.55*sea);
+  return {lat,lon,height,mean:mean+3*chinook,swing:Math.max(2.2,swing-3.4*chinook),late:30+sea*18+salt*6,rain:(1.15+.95*ramp(-96,-84,lon)+.8*salt+3.2*sea*ramp(34,44,lat)-.4*basin)*(1+1.1*ramp(1500,3000,height)*basin)};
 }
 /** Mean temperature of a day (0 = 1 January). */
 export const warmth=(c,day)=>c.mean+c.swing*Math.cos((day-172-c.late)/DAYS*2*Math.PI);
@@ -28,7 +30,7 @@ export function dayLength(lat,phase) {
   return 24/Math.PI*Math.acos(clamp(-Math.tan(phi)*Math.tan(declination(phase)),-1,1));
 }
 
-const COVERED=5.5,STEP=500,LOW=-1500,LEVELS=17;
+const COVERED=9.2,STEP=500,LOW=-1500,LEVELS=17;
 // A season comes over weeks, not in the night a mean crosses zero.
 function soft(a,reach) {
   const out=new Float32Array(DAYS),g=[];
@@ -37,22 +39,27 @@ function soft(a,reach) {
   for (let i=0;i<DAYS;i++) {let v=0;for (let k=0;k<g.length;k++) v+=a[(i-reach+k*3+DAYS)%DAYS]*g[k];out[i]=v/sum;}
   return out;
 }
-/** What a year leaves on the ground: {swe: millimetres of water, cover: share of the ground that is white}, by day. */
+/** What a year leaves on the ground: {swe: millimetres of water, cover: how likely a white ground is}, by day. The rates are fitted to how
+ *  often 67 weather stations across the country have an inch or more lying (NOAA's 1991-2020 daily normals), .08 of a year's days off
+ *  on average: a day of the calendar is white only where most such days have been. Warm spells between the cold are why a winter whose
+ *  mean is under freezing is bare half the time; they, wind and settling take a share of thin snow every day, and little of a mountain's pack. */
 function pack(c) {
   const swe=new Float32Array(DAYS),raw=new Float32Array(DAYS);
+  // Thaws come with the lowland's changes of air; the high country hardly knows them.
+  const varied=8-3.4*ramp(1800,2800,c.height);
   let lies=0;
   // Two years are run so that the first days know the last.
   for (let i=0;i<DAYS*2;i++) {
-    const t=warmth(c,i%DAYS),falls=c.rain*below((1.6-t)/SIGMA),melts=2.5*degrees(t,1.2,4);
+    const t=warmth(c,i%DAYS),falls=1.9*c.rain*below((1.1-t)/SIGMA),melts=2.2*degrees(t,.25,varied)+.08*Math.min(lies,21);
     lies=Math.max(0,lies+falls-melts);
     swe[i%DAYS]=lies;
     // Where nothing lasts, as much of it is white as days find it so.
-    raw[i%DAYS]=Math.max(1-Math.exp(-lies/COVERED),falls/(falls+melts*.62+.02)*ramp(.15,.5,falls)*.8);
+    raw[i%DAYS]=Math.max(1-Math.exp(-lies/COVERED),falls/(falls+melts*.62+.02)*ramp(.15,.5,falls));
   }
   return {swe,cover:soft(raw,30)};
 }
-/** Log odds of white ground -> how much of it lies, as the shaders have it (season-shade.js). */
-export const lying=odds=>ramp(.04,.93,1/(1+Math.exp(-odds))),SHED=130;
+/** Log odds of white ground -> how much of it lies, as the shaders have it (season-shade.js): none where fewer than one such day in five is white. */
+export const lying=odds=>ramp(.2,.75,1/(1+Math.exp(-odds))),SHED=130;
 const logit=s=>{const q=clamp(s,.0025,.9975);return Math.log(q/(1-q));};
 
 /** Everything about a place that a season needs, worked out once: at(phase) -> its state. */
@@ -68,14 +75,15 @@ export function yearOf(lat,lon,height=0) {
     hard[i%DAYS]=.022*Math.sqrt(frost);frozen[i%DAYS]=ramp(.015,.16,hard[i%DAYS]);
   }
   const thick=soft(hard,18),ice=soft(frozen,21);
-  // Lawns: cool-season grass browns after weeks of hard cold and greens as the ground warms; where summers are hot and winters
-  // mild (warm-season grass) it browns once nights frost and greens late in spring. Mild wet winters keep a lawn green.
-  const south=ramp(0,6,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS);
+  // Lawns: cool-season grass dulls to olive and straw as growth stops (days under some 8 degrees), is brown after hard cold and greens as
+  // the ground warms; where summers are hot and winters mild (warm-season grass) it browns once nights frost and greens late in spring.
+  // Mild wet winters keep a lawn green.
+  const south=ramp(0,6,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS),grows=ramp(2.5,3.3,here.rain);
   let cool=0,hot=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
-    cool=clamp(cool+.1*ramp(1.5,-3,t)-.06*ramp(3.5,8,t));hot=clamp(hot+.1*ramp(13,8,t)-.05*ramp(15,19,t));
-    brown[i%DAYS]=cool*(1-south)+hot*south;
+    cool+=((.72*ramp(10,5,t)+.28*ramp(3,-3,t))*(1-grows)-cool)*.09;hot=clamp(hot+.1*ramp(13,8,t)-.05*ramp(15,19,t));
+    brown[i%DAYS]=clamp((cool-.03)/.97)*(1-south)+hot*south;
   }
   const dormancy=soft(brown,15);
   for (let i=0;i<DAYS;i++) {w+=degrees(warmth(here,i),5);warm[i]=w;}

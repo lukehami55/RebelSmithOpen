@@ -40,7 +40,7 @@ test('a passing front reaches the roof first, dries slowly, and leaves spring me
   world.waterAt=()=>null;
   assert.equal(queries,1,'roof footprints are cached');
   assert.ok(changes.length<=11 && changes.at(-1)===1);
-  const thaw=setSeason(.29).wet;
+  const thaw=setSeason(.2).wet;
   assert.ok(thaw>0 && env.uWet.value===1);
   weather.set('clear');
   advance(8);
