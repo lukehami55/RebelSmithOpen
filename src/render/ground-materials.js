@@ -354,6 +354,8 @@ const KINDS={
       float width=max(.001,fwidth(vUv.x));
       float joint=clamp((.5*width+.007-cut)/width,0.,min(1.,.014/width));
       float pour=gHash(vec2(floor(vUv.x/3.05),13.));
+      // Years of road film: a kerb is a good deal duller than the walk behind it.
+      flatColor*=.72;
       flatColor*=1.+(.075*(pour-.5)+.064*step(.945,pour))*(1.-smoothstep(34.,85.,range));
     #endif
     if (f<1.) {
@@ -423,27 +425,47 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
 // Concrete contraction joints, running bond and aggregate. Keep joints fixed in the world
 // and attenuate subpixel courses before they shimmer. uv.x is constant on each piece.
 const ROAD_FINISH=/* glsl */`
-    if (vFinish>.5 && vFinish<5.5) {
-      bool loose=vFinish<2.5,slab=vFinish<3.5,brick=vFinish>4.5;
-      vec3 tone=loose?(vFinish<1.5?vec3(.246,.224,.19):vec3(.217,.14,.083)):
-        slab?vec3(.32,.306,.28):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
+    if (vFinish>.5 && vFinish<2.5) {
+      // Crushed stone and earth: the region's own, as light as the aerial shows this road (age). Wheels pack fines into two
+      // pale smooth paths a lane and throw the loose stone into the ridge between them and out to the edges.
+      float at=vAcross>32.?abs(abs(vAcross-64.)-1.5):abs(vAcross);
+      at+=(gNoise(n*.11+3.)-.5)*.42;
+      float path=smoothstep(.62,.18,abs(at-.79))*clamp((vFinish-floor(vFinish+.05))*2.5,0.,1.);
+      float worn=clamp(path*.85+.5*(gFbm(n*.16+5.)-.42),0.,1.);
+      vec3 stone=mix(pal[5],pal[4],.22),earth=mix(pal[4],pal[5],.25);
+      flatColor=(vFinish<1.5?stone:earth)*mix(.8,1.22,smoothstep(.1,.9,age))*(.86+.2*gFbm(n*.35))*mix(.93,1.13,worn);
+      near=flatColor;
+      if (f<1.) {
+        float relief=vFinish<1.5?mix(.92,.4,worn):mix(.7,.34,worn);
+        near*=mix(vec3(1.),detail(n,1.27,2.),relief);
+        slope=detailSlope(n,1.27,2.)*vec3(relief,relief,1.);
+      }
+    } else if (vFinish>2.5 && vFinish<5.5) {
+      bool slab=vFinish<3.5,brick=vFinish>4.5;
+      vec3 tone=slab?vec3(.32,.306,.28):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
       flatColor=tone*(.88+.24*gFbm(n*.18));
       near=flatColor;
       if (f<1.) {
         float px=max(length(gDx),length(gDy));
         float grain=gNoise(n*22.)-.5;
-        near*=1.+grain*(loose?.72:.20)*(1.-smoothstep(.025,.16,px));
-        if (!loose) {
-          vec2 cell=slab?vec2(3.66,4.57):brick?vec2(.204,.102):vec2(.30,.15);
-          vec2 q=n/cell;
-          if (!slab) q.x+=.5*mod(floor(q.y),2.);
-          vec2 d=(.5-abs(fract(q)-.5))*cell;
-          float r=slab?.009:.004,aa=max(.001,px*.55);
-          float joint=1.-smoothstep(max(0.,r-aa),r+aa,min(d.x,d.y));
-          float fade=1.-smoothstep(.22,.86,px/min(cell.x,cell.y));
-          near*=1.+((gHash(floor(q))-.5)*(slab?.07:.23)-.55*joint*min(1.,r/aa))*fade;
-        }
+        near*=1.+grain*.20*(1.-smoothstep(.025,.16,px));
+        vec2 cell=slab?vec2(3.66,4.57):brick?vec2(.204,.102):vec2(.30,.15);
+        vec2 q=n/cell;
+        if (!slab) q.x+=.5*mod(floor(q.y),2.);
+        vec2 d=(.5-abs(fract(q)-.5))*cell;
+        float r=slab?.009:.004,aa=max(.001,px*.55);
+        float joint=1.-smoothstep(max(0.,r-aa),r+aa,min(d.x,d.y));
+        float fade=1.-smoothstep(.22,.86,px/min(cell.x,cell.y));
+        near*=1.+((gHash(floor(q))-.5)*(slab?.07:.23)-.55*joint*min(1.,r/aa))*fade;
       }
+    }
+    if ((vFinish>5.5 || vFinish>.5 && vFinish<2.5) && seasonEdge<.9 && range<160.) {
+      // No kerb holds this edge. It crumbles in bites a hand to a stride long, and grit from the verge lies over what is left.
+      float bite=.05+.30*smoothstep(.34,.74,gNoise(n*.83+2.))+.13*(gNoise(n*3.7+6.)-.4),over=1.-smoothstep(bite-.05,bite+.05,seasonEdge);
+      float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
+      vec3 verge=mix(pal[5],pal[4],.42)*mix(.7,.95,gNoise(n*1.3));
+      flatColor=mix(flatColor,verge,lay*.8);
+      near=mix(near,verge*(f<1.?mix(vec3(1.),detail(n,1.27,2.),.8):vec3(1.)),lay);
     }`;
 const fragment=kind=>/* glsl */`
   {
@@ -489,9 +511,9 @@ export function groundProgram(program,kind) {
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
   if (kind==='street' || kind==='lot') {
-    program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vFinish;')
-      .replace('vGround=(modelMatrix','vFinish=uv.x; vGround=(modelMatrix');
-    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFinish;');
+    program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vFinish,vAcross;')
+      .replace('vGround=(modelMatrix','vFinish=uv.x; vAcross=uv.y; vGround=(modelMatrix');
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFinish,vAcross;');
   }
   if (pavement) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+incidentPars).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6

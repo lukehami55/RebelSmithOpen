@@ -4,7 +4,7 @@ import {buildNetwork} from './network.js';
 import {buildLanes} from './lanes.js';
 import {discoverLandmarks} from '../../data/landmarks.js';
 import {readWays,coveredMouth} from '../../data/roads.js';
-import {roadFinish,finishMasks,finishPacket} from './finish.js';
+import {OPEN_EDGE,roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
 import {turnaround} from '../ground/regions.js';
 import {crossingRamps,rampOpenings} from './ramps.js';
@@ -32,6 +32,22 @@ test('finish pieces use OSM detail before the broad paved class and keep the asp
     area+=Math.abs((q[3*b]-q[3*a])*(q[3*c+2]-q[3*a+2])-(q[3*c]-q[3*a])*(q[3*b+2]-q[3*a+2]))/2;
   }
   assert.ok(Math.abs(area-1200)<.01);
+});
+
+test('asphalt without a kerb says so, and a loose road knows where its wheels run',()=>{
+  const make=r=>surfacePacket(meshRegion(r,bounds,2),'street',field),region=rectRegion([0,44,100,56]);
+  const open=finishPacket(region,null,make,{open:true});
+  assert.ok(open.uv.every((v,i)=>i%2 || v===OPEN_EDGE));
+  assert.ok(!finishPacket(region,null,make).uv,'a kerbed street needs no attribute');
+  const road={...main,half:4,surface:'gravel'},p=finishPacket(region,finishMasks([road],bounds).street,make,{open:true,edges:[road]});
+  let middle=0,side=0;
+  for (let i=0,o=0;i<p.position.length;i+=3,o+=2) {
+    if (Math.floor(p.uv[o])!==1) continue;
+    const off=p.position[i+2]-50;
+    assert.ok(Math.abs(Math.abs(p.uv[o+1]-64)-Math.abs(off))<.01,`${off} ${p.uv[o+1]}`);
+    if (Math.abs(off)<.5) middle++;else side++;
+  }
+  assert.ok(middle && side);
 });
 
 test('a gravel approach stops at both halves of a paved through road',()=>{
