@@ -101,6 +101,22 @@ function run(type,subject,clip) {
   return rings();
 }
 export const union=(...regions)=>run(UNION,regions.flat(),null);
+/**
+ * The union of finished regions, checked. Now and then (one tile in a hundred looked at) Clipper, the library too, loses the outline of a block among the
+ * rings it returns, and the whole block then counts as pavement and stands without a kerb. A union is never smaller than its largest
+ * part nor larger than all of them together: where it is, the parts are joined one at a time, in another order if that fails as well.
+ */
+export function joined(...regions) {
+  const sizes=regions.map(areaOf),most=Math.max(...sizes)-1,all=sizes.reduce((a,b)=>a+b,0)+1;
+  const possible=out=>{const a=areaOf(out);return a>=most && a<=all;};
+  const first=union(...regions);
+  if (possible(first)) return first;
+  for (let k=0;k<regions.length;k++) {
+    const out=[...regions.slice(k),...regions.slice(0,k)].reduce((a,b)=>union(a,b));
+    if (possible(out)) return out;
+  }
+  return first;
+}
 export const intersect=(a,b)=>run(INTERSECTION,a,b);
 export const subtract=(a,...b)=>{
   const clip=b.flat();

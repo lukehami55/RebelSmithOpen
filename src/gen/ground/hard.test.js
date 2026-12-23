@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FEATURES,boxSum} from './hard-read.js';
-import {believable} from './hard-shape.js';
+import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,dryTurf,makeScores,paveScore} from './hard-model.js';
 import {readHardGround} from './hard.js';
 import {rectRegion} from './clip.js';
@@ -85,4 +85,28 @@ test('small patches stand by what is paved; long ones and mapped ones are left a
   assert.equal(run(set(10,20,40,26),()=>30),true);
   assert.equal(run(set(20,20,26,26),()=>30,()=>true),true);
   assert.equal(run(set(20,20,30,28),()=>30,()=>false,.9),true);
+});
+
+test('a band that only runs beside a street is its verge and walk; a yard that opens on to the street keeps its frontage',()=>{
+  // One row is a metre: the kerb lies at z=10. Cells between it and the far side of a verge are read as pavement in both.
+  const C=60,R=40,street=Float32Array.from({length:C*R},(_,o)=>Math.max(0,Math.floor(o/C)-10)),reach=mask=>{
+    const at=[...mask.keys()].filter(o=>mask[o]);
+    return Float32Array.from({length:C*R},(_,o)=>Math.min(...at.map(a=>Math.hypot(a%C-o%C,Math.floor(a/C)-Math.floor(o/C)))));
+  };
+  const sum=mask=>boxSum(Float32Array.from(mask),C,R,8),strip=new Uint8Array(C*R),yard=new Uint8Array(C*R);
+  for (let z=11;z<=17;z++) for (let x=0;x<C;x++) strip[z*C+x]=yard[z*C+x]=1;
+  for (let z=18;z<=34;z++) for (let x=0;x<20;x++) yard[z*C+x]=1;
+  beyondVerge(strip,()=>false,street,reach,sum);
+  assert.equal(strip.includes(1),false);
+  beyondVerge(yard,()=>false,street,reach,sum);
+  assert.equal(yard[12*C+10],1,'the mouth of the yard stays');
+  assert.equal(yard[30*C+10],1);
+  assert.equal(yard[14*C+50],0,'the verge past it goes');
+  const mapped=new Uint8Array(C*R).fill(1);
+  beyondVerge(mapped,()=>true,street,reach,sum);
+  assert.equal(mapped.includes(0),false,'mapped pavement is sure');
+  const corner=new Uint8Array(C*R);
+  for (let z=11;z<=18;z++) for (let x=0;x<14;x++) corner[z*C+x]=1;
+  beyondVerge(corner,()=>false,street,reach,sum);
+  assert.ok(!corner.slice(0,18*C).includes(1),'a scrap past the verge is no yard, and does not keep the strip before it');
 });
