@@ -48,14 +48,19 @@ test('a service that does not answer leaves fields unknown and never holds a til
   } finally {globalThis.fetch=fetch;}
 });
 
-test('only wholly empty CDL blocks need the earlier national survey',async()=>{
+test('crop labels are asked by year, and an empty block or the test pattern of the service is no survey',async()=>{
   const requests=[];
   const old=Uint8Array.of(75,75,69,75),empty=new Uint8Array(4);
-  const retry=await readSurvey(async suffix=>{requests.push(suffix);return suffix?old:empty;});
+  const retry=await readSurvey(async suffix=>{requests.push(suffix);return requests.length>1?old:empty;});
   assert.equal(retry,old);
-  assert.deepEqual(requests,['','&time=1672531200000']);
+  assert.deepEqual(requests,['&time=1672531200000','&time=1640995200000']);
   const partial=Uint8Array.of(0,0,111,0);
-  assert.equal(await readSurvey(async suffix=>{assert.equal(suffix,'');return partial;}),partial);
+  assert.equal(await readSurvey(async suffix=>{assert.equal(suffix,'&time=1672531200000');return partial;}),partial);
   assert.equal(await readSurvey(async()=>empty),null);
+  const pattern=Uint8Array.from({length:128*128},(_,k)=>((k%128)/25+Math.floor(k/128)/25|0)%2?254:1);
+  assert.equal(await readSurvey(async()=>pattern),null);
+  const corn=new Uint8Array(16).fill(1),barley=Uint8Array.of(1,254,254,121);
+  assert.equal(await readSurvey(async()=>corn),corn);
+  assert.equal(await readSurvey(async()=>barley),barley);
   assert.deepEqual(majority(field,x=>x<480?75:69),{crop:'orchard',orchardCode:75,share:1,woodyShare:.75});
 });
