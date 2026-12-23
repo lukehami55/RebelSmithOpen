@@ -27,6 +27,19 @@ test('tags: survey first, inventory lanes where silent, class and direction from
   assert.equal(h.lanes,'5');assert.equal(h['lanes:both_ways'],'1');
 });
 
+test('white edge lines: always without a kerb; beside one only along a parking lane', () => {
+  const white=(curbed,...side)=>{
+    const spec=[{kind:'lane',dir:-1,from:-3.3,to:0},{kind:'lane',dir:1,from:0,to:3.3}];
+    if (side.length) spec.push({kind:side[0],dir:1,from:3.3,to:3.3+side[1]});
+    spec.unshift({kind:'shoulder',dir:-1,from:-3.9,to:-3.3});
+    return specLines({cls:'secondary',rank:6,curbed,oneway:0,length:100,lanes:[1,1],half:6,laneWidth:3.3,facts:{}},spec).filter(l=>/left|right/.test(l.group) && !l.bare).map(l=>l.group);
+  };
+  assert.deepEqual(white(false,'shoulder',.6),['left','right']);
+  assert.deepEqual(white(true,'shoulder',.6),[]);
+  assert.deepEqual(white(true,'shoulder',2),[]);
+  assert.deepEqual(white(true,'parking',2.4),['right']);
+});
+
 test('a planned section: one lane list, centred, kerb to kerb', () => {
   const lanes=[{kind:'lane',dir:-1,width:3},{kind:'centre',dir:0,width:3},{kind:'lane',dir:1,width:3},{kind:'bike',dir:1,width:1.5}];
   const s=plannedSection(road('c',[[0,0],[100,0]],{facts:{lanes:3,tags:{}}}),base,lanes);

@@ -12,7 +12,7 @@ function approach(reverse,skew) {
   function road(a,b,oneway,roundApproach,bends=[]) {
     const points=[[a.x,a.z],...bends,[b.x,b.z]];
     const edge={id:a.key+'>'+b.key,a,b,points,length:lengthOf(points),cls:'tertiary',rank:5,name:'Market',oneway,roundApproach,
-      half:oneway?2.25:5.1,laneWidth:3.3,lanes:[1,oneway?0:1],centre:0,divided:oneway,curbed:true,box:[-70,-20,40,20]};
+      half:oneway?2.25:5.1,laneWidth:3.3,lanes:[1,oneway?0:1],centre:0,divided:oneway,curbed:false,box:[-70,-20,40,20]};
     a.edges.push({edge,out:true});b.edges.push({edge,out:false});
     return edge;
   }

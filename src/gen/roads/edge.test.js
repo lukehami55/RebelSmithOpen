@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {edgeReader,kerbOdds,mappedWalks,paleBand,taggedWalks,walkHabit} from './edge.js';
+import {centreShows,edgeReader,kerbOdds,mappedWalks,paleBand,taggedWalks,walkHabit} from './edge.js';
 import {buildNetwork} from './network.js';
 
 const line=(points,extra={})=>({points,box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -19,6 +19,15 @@ test('a walk is seen in the aerial on the side it lies on, at its distance, and 
   assert.ok(Math.abs(right.at-7.75)<=.75,`${right.at}`);
   assert.ok(left.score<2,`${left.score}`);
   assert.ok(paleBand(at,4.5,1,null).score<0);
+});
+
+test('a line along the middle shows; bare pavement, a paler lane and a crossing drive do not',()=>{
+  const at=[[0,0],[90,0]],paint=f=>({color:(x,z,out)=>{const c=f(x,z);[out[0],out[1],out[2]]=c;return out;}}),dull=[120,120,122];
+  assert.equal(centreShows(at,paint((x,z)=>Math.abs(z-.4)<.2?[150,142,110]:dull)),true);
+  assert.equal(centreShows(at,paint(()=>dull)),false);
+  assert.equal(centreShows(at,paint((x,z)=>z>0?[150,150,150]:dull)),false);
+  assert.equal(centreShows(at,paint(x=>x%30<4?[190,188,180]:dull)),false);
+  assert.equal(centreShows(at,null),false);
 });
 
 test('mapped walks count on their own side and only where they run along the street',()=>{

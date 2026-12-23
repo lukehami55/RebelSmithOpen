@@ -88,6 +88,36 @@ export function paleBand(line,half,side,imagery) {
   return best;
 }
 
+// The aerial over the middle of a street, a quarter metre a cell: a painted line is one or two of them, paler and yellower than the
+// pavement three cells off on both sides, and it is there on most rows. Joints, tracks and tar are fainter or come and go.
+const FINE=.25,REACH=1.75,LINE=4.9;
+/** Does the aerial show a line along the middle of a street? Yes is sure; no says nothing: worn, shaded and blurred lines do not show. */
+export function centreShows(line,imagery) {
+  if (!imagery?.color) return false;
+  const pts=samples(line,3),mid=Math.round(REACH/FINE),pad=mid+5,c=[0,0,0],L=[],Y=[];
+  for (const p of (pts.length>16?pts.slice(4,-4):pts)) {
+    const l=new Float32Array(pad*2+1),y=new Float32Array(pad*2+1);
+    let whole=true;
+    for (let k=-pad;k<=pad && whole;k++) {
+      if (!imagery.color(p.x-p.dz*k*FINE,p.z+p.dx*k*FINE,c)) whole=false;
+      else {l[k+pad]=(c[0]+c[1]+c[2])/3;y[k+pad]=Math.min(c[0],c[1])-c[2];}
+    }
+    if (whole) {L.push(l);Y.push(y);}
+  }
+  const n=L.length;
+  if (n<6) return false;
+  const all=new Float32Array(n*13);
+  for (let r=0;r<n;r++) for (let k=-6;k<=6;k++) all[r*13+k+6]=L[r][k+pad];
+  const road=all.sort()[all.length>>1];
+  const over=(m,k)=>(m[k]+Math.max(m[k-1],m[k+1]))/2-Math.max(m[k-4]+m[k-3],m[k+3]+m[k+4])/2;
+  for (let k=pad-mid;k<=pad+mid;k++) {
+    const row=[];
+    for (let r=0;r<n;r++) if (Math.abs(L[r][k]-road)<45) row.push(over(L[r],k)+.8*Math.max(-5,Math.min(25,over(Y[r],k))));
+    if (row.length>=Math.max(5,n*.25) && row.sort((a,b)=>a-b)[row.length>>1]>LINE) return true;
+  }
+  return false;
+}
+
 /** Walks the survey says of a street, [left, right] along its mapped line: true, false or null (silent, or mapped as its own line). */
 export const taggedWalks=road=>(road.facts?.walks ?? [null,null]).map(v=>v==null || v===''?null:v!=='no' && v!=='none');
 
@@ -97,8 +127,10 @@ const KERB={one:-2.78,built:.86,walk:2.98,near:1.66,old:1.4};
 /** How likely a street is kerbed (0..1). built: buildings about it (roads/network.js densityAlong); walk, near, old: 0..1. */
 export const kerbOdds=({built,walk,near,old})=>1/(1+Math.exp(-(KERB.one+KERB.built*Math.log1p(Math.min(40,built))+KERB.walk*walk+KERB.near*near+KERB.old*old)));
 
+const QUIET=/^(tertiary|unclassified|residential|living_street)$/; // greater two-way streets are marked anyway (roads/marking-rules.js)
 /**
- * A reader of street edges for one tile: (road, stretch, section) -> {kerb: 0..1, walks: [left, right]} with walks {share, off, tag, band}.
+ * A reader of street edges for one tile: (road, stretch, section) -> {kerb: 0..1, walks: [left, right], line} with walks {share, off, tag, band};
+ * line: the aerial shows paint along the middle of a street that might have none.
  * housing: when the homes about a place were built (data/housing.js), or null.
  */
 export function edgeReader({roads,paths,imagery,housing}) {
@@ -108,6 +140,6 @@ export function edgeReader({roads,paths,imagery,housing}) {
     const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,imagery)}));
     const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
-    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),walks,near,year};
+    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),walks,near,year,line:!road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
   };
 }

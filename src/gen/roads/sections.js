@@ -503,6 +503,8 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
   const nose=!guide && splitterJoin(edge);
   if (edge.turnFit && !guide) turnGuide(paint,edge,s0,end,WHITE);
   lines.forEach((q,i)=>{
+    // The end of a lane beside a kerb carries no paint, except where the stripe was read off the photograph at an entrance (access.js).
+    if (q.bare && !edge.accessGuide && !edge.accessExit) return;
     if (edge.medianPocket && (q.side===-1 || q.group==='left' && q.color[2]<.3)) return;
     // At a raised refuge the kerb bounds the slip. Its through road owns
     // the sole white separator, including the parallel part of the turn.
