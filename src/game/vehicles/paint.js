@@ -238,8 +238,6 @@ function face(S,spec,form) {
   S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+(spec.cladding?.09:.035),.02));
   if (spec.cladding && !spec.bumper) S.add('front','trim',round([[half*.93,clear],[half*1.05,clear],[half*1.05,spec.radius+.3],[half*.985,spec.radius+.26]],.02));
   if (spec.skid) S.add('front','bright',round([[-half*.44,clear+.02],[half*.44,clear+.02],[half*.5,clear+.085],[-half*.5,clear+.085]],.02));
-  // Hood and bumper meet over the grille.
-  if (!spec.cargo && !spec.tractor && !spec.panel) S.add('front','seamA',[[-x0,g1+.03],[x0,g1+.03],[x0,g1+.034],[-x0,g1+.034]]);
   void front;
 }
 
