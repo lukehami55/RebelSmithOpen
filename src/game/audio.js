@@ -1,6 +1,6 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
 // Everything is synthesised locally. Starts on the first user gesture.
-import {FIRES,KINDS,engineBlend,engineSet,hornLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
+import {FIRES,KINDS,engineBlend,engineSet,hornLoop,motorLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {footstepKind,panOf,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
@@ -53,6 +53,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const rotorF=filter('lowpass',2400,.5),rotor=loop(buffer('rotor',()=>rotorLoop(rate)),rotorF);
     rotorF.connect(motor);
     const horn=loop(buffer('horn',()=>hornLoop(rate)),motor);
+    buffer('on',()=>motorLoop(rate));
     const exterior=createExterior({ctx,game:around,loop,filter,set,buffer,buffers,world,hour});
     // Ambience: breeze and distant traffic.
     const breezeF=filter('bandpass',520,.35),breeze=loop(noise,breezeF);

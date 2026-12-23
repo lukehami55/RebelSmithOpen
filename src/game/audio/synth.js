@@ -81,6 +81,30 @@ export function engineBlend(fire,out=[]) {
   }
   return out;
 }
+/** Another car's engine as one hears it from the road; the locomotive idles on it too. */
+export function motorLoop(rate,fire=80,seconds=3) {
+  const cycles=Math.round(seconds*fire/8),n=Math.round(cycles*8/fire*rate),d=new Float32Array(n),r=noiseSource(91);
+  // Firing strengths repeat each engine cycle; the odd ones give the burble.
+  const bank=[1,.82,.95,.74,1.04,.88,.8,.97],jitter=Array.from({length:cycles*8},()=>1+r()*.07);
+  let lp=0,lp2=0;
+  for (let i=0;i<n;i++) {
+    const t=i/rate*fire,k=Math.floor(t)%(cycles*8),u=t-Math.floor(t),amp=bank[k%8]*jitter[k];
+    const pulse=Math.exp(-u*5.2)*Math.sin(u*TAU*1.15);
+    const crackle=Math.exp(-u*11)*(1-Math.exp(-u*90))*(Math.sin(u*TAU*4.1)*.5+Math.sin(u*TAU*6.7+k)*.3+r()*.35);
+    lp+=(r()-lp)*.18;
+    const v=amp*(pulse+crackle*.62)+lp*.1;
+    lp2+=(v-lp2)*.75;
+    d[i]=Math.tanh(lp2*1.9);
+  }
+  let m=0,mean=0;
+  for (const v of d) mean+=v;
+  mean/=n;
+  for (let i=0;i<n;i++) {d[i]-=mean;m=Math.max(m,Math.abs(d[i]));}
+  for (let i=0;i<n;i++) d[i]*=.7/m;
+  const seam=128;
+  for (let i=0;i<seam;i++) {const t=i/seam;d[n-seam+i]=d[n-seam+i]*(1-t)+d[0]*t;}
+  return d;
+}
 /** Four slightly detuned rotors with blade harmonics; loops every second. */
 export function rotorLoop(rate) {
   const n=rate,d=new Float32Array(n),parts=[];
