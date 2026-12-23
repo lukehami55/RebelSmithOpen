@@ -144,7 +144,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const beacon=createBeacon(scene,world);
   const askPause=(why='')=>{if (paused || !spawned) return;hud?.hints.learn('pause');events.emit('pause',{why});options.onPause?.(why);};
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
-  wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
+  const heard=wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
 
   events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();trains.reset();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
   // --- chain reactions ---------------------------------------------------------
@@ -641,7 +641,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     waypoint.update(focus,mode);
     frameState=state();
     hud?.update(dt,frameState);
-    audio.update(dt,soundState(i));
+    audio.update(dt,soundState(i));heard.update(dt);
   }
   // What a moving nose meets that has no body to stop it: plants, netting, slight pieces.
   let ramAt=0;

@@ -86,7 +86,7 @@ export function createSound({enabled=true}={}) {
         at(/fence|wood|tree/.test(kind)?'wood':/wall/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/16,.12,.7));
         break;
       case 'collapse': at('crumble',1);at('glass',.6);break;
-      case 'fuel': case 'explosion': at('boom',1.25,.88);break;
+      case 'fuel': case 'explosion': audio.blast(x,y,z,{size:1.2,rate:.88,falling:.6});break;
       case 'glass': at('glass',.65);break;
       case 'thump': at('thump',k);break;
       case 'splash': at('splash',.8);break;
