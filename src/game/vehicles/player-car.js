@@ -121,8 +121,8 @@ function frontPlateOf() {
   const S=new Shell(),y=-.236,z=2.218;
   S.box(-.166,y-.088,z-.012,.166,y+.088,z+.012,M.gloss);
   const map=registration(true),holder=colouredMesh(S,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.4}));
-  const face=new THREE.Mesh(new THREE.PlaneGeometry(.304,.152),new THREE.MeshStandardMaterial({map,roughness:.42}));
-  map.flipY=true;face.position.set(0,y,z+.0135);holder.add(face);holder.name='Front plate';
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(.304,.152).translate(0,y,z+.0135),new THREE.MeshStandardMaterial({map,roughness:.42}));
+  map.flipY=true;holder.add(face);holder.name='Front plate';
   return holder;
 }
 
@@ -204,7 +204,7 @@ const BLUR=(()=>{ // radial streaks of a turning wheel
 function trimColours(g,name) {
   const p=g.attributes.position,tint=new THREE.Color(),rgb=new Uint8Array(p.count*3);
   const seat=name.startsWith('InteriorSeatsFrame');
-  const base=seat?0x53555a:name==='InteriorCage'?0x42464b:0x0a0a0a;
+  const base=seat?0x53555a:name==='InteriorCage'?0x42464b:name.startsWith('Interior')?0x1d1e20:0x0a0a0a;
   tint.setHex(base);
   const bolster=new THREE.Color(0x922d32);
   for (let i=0;i<p.count;i++) {
@@ -309,7 +309,7 @@ export function createPlayerCar(scene,assets) {
         if (n==='Interior 3 Carmine' || n==='Interior 1') {
           if (!grain) owned.push(grain=leather());
           out.normalMap=grain;out.normalScale.set(.5,.5);out.roughness=n==='Interior 1'?.62:.54;out.envMapIntensity=1.5;out.aoMapIntensity=.5;
-          if (n==='Interior 1') out.color.setHex(0x232427); else {out.vertexColors=true;out.color.setHex(0xffffff);}
+          if (n==='Interior 1') out.color.setHex(0x323338); else {out.vertexColors=true;out.color.setHex(0xffffff);}
         }
         if (n==='Interior 2') {out.color.setHex(0x37363a);out.roughness=.94;out.normalScale.multiplyScalar(.6);}
         if (n==='Hardware') {out.color.setHex(0x9ea2a6);out.metalness=1;out.roughness=.34;}
@@ -498,7 +498,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt;totalEmissiveRadiance+=diffus
       const s=car.state;
       if (inside) display?.read(s);
       // The instruments light the dash, the wheel and the doors round them; at noon one hardly sees it.
-      uGlow.value=inside?.14+.5*night:0;
+      uGlow.value=inside?.5+4.5*night:0;
       if (frontPlate) frontPlate.visible=plateUniforms.uPlateGround.value.w>.5;
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
       uSoil.value=soilAfter(uSoil.value,s,dt,wet);
