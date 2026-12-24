@@ -195,16 +195,16 @@ export function depthOf({L,W,V}) {
 }
 export const standardDepth=d=>DEPTHS.reduce((a,b)=>Math.abs(b-d)<Math.abs(a-d)?b:a);
 
-const WALK={yard:6,plain:10.5,joined:3},HALF=.8,LONG=16,FLARE=1.2;
+const WALK={yard:6,plain:10.5},HALF=.8,LONG=16,FLARE=1.2;
 const said=v=>v==null || v===''?null:v!=='no' && v!=='none' && v!=='separate';
 /**
  * The walks beside kerbed streets that the map does not draw and one look at the middle of the street misses (unmapped-walks.js), as
  * lines for the walk planner. The band is read over the closed stations alone, so entrances and corners do not hide it; before a car
- * park, where only a kerb, a bed or a walk can stand, a fainter band is sure enough, and so is one that carries on a sure one.
+ * park, where only a kerb, a bed or a walk can stand, a fainter band is sure enough.
  * `have` are the lines already found.
  */
 export function frontWalks(edges,reader,have=[]) {
-  const off=new Map(have.map(w=>[w.id,w.off])),out=[],idOf=(e,side)=>`${e.id}/walk${side>0?1:0}`,may=[];
+  const off=new Map(have.map(w=>[w.id,w.off])),out=[],idOf=(e,side)=>`${e.id}/walk${side>0?1:0}`;
   for (const edge of edges) {
     if (!edge.curbed || !isFront(edge) || edge.length<4) continue;
     const turn=list=>list && (edge.streetReverse?list.toReversed():list),mapped=turn(edge.edging?.walks),tags=turn(edge.facts?.walks) ?? [];
@@ -213,14 +213,10 @@ export function frontWalks(edges,reader,have=[]) {
       if (off.has(id) || (mapped?.[k].share ?? 0)>.12 || said(tags[k])===false || isDivided(edge) && side<0) continue;
       const f=reader.of(edge,side);
       if (!f || f.walk.n<8) continue;
-      const at=Math.max(HALF,f.walk.at);
-      if (f.walk.score>(f.faces?WALK.yard:WALK.plain)) {off.set(id,at);out.push({edge,side,id});}
-      else if (f.walk.score>WALK.joined) may.push({edge,side,id,at});
+      if (f.walk.score>(f.faces?WALK.yard:WALK.plain)) {off.set(id,Math.max(HALF,f.walk.at));out.push({edge,side,id});}
     }
   }
   const next=(edge,side,end)=>{const n=onward(edge,end);return n && idOf(n.edge,n.turn?-side:side);};
-  const sure=new Set(off.keys());
-  for (const q of may) if (['a','b'].some(end=>sure.has(next(q.edge,q.side,end)))) {off.set(q.id,q.at);out.push(q);}
   return out.map(({edge,side,id})=>{
     // Where two edges of a street meet, their walks do too.
     const own=off.get(id),ends=['a','b'].map(end=>{const o=off.get(next(edge,side,end));return o==null?own:(own+o)/2;});
