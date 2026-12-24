@@ -17,6 +17,20 @@ export const FAMILY={greenhouse:'outbuilding',house:'house',garage:'outbuilding'
   strip:'retail',retail:'retail',bigbox:'retail',pad:'retail',canopy:'canopy',mainstreet:'retail',
   warehouse:'industrial',barn:'industrial',school:'civic',civic:'civic',church:'church',tank:'tank'};
 
+/** Kinds of home and what stands beside them. */
+const HOMELY=new Set(['house','tripledecker','rowhouse','townhouse','garage','shed']);
+/**
+ * What a footprint is, the same from every tile that sees it. Each tile reads its own share of the laser survey, so a home by a seam can be
+ * measured from one side and not from the other: which kind of home it is, is told from what both have, the map's own height and floors.
+ * The survey still gives the storeys and the roof of what is built.
+ */
+export function kindOf(f,mapped=0) {
+  const kind=classify(f);
+  if (!HOMELY.has(kind)) return kind;
+  const plain=classify({...f,height:mapped,seen:undefined});
+  return HOMELY.has(plain)?plain:kind;
+}
+
 /**
  * f: {area, len, wid, fill, verts, height (0 unknown), levels, kind, part, round,
  *  zone:{residential,commercial,retail,industrial,education,religious,medical},
@@ -72,9 +86,11 @@ export function classify(f) {
       return area<26?'shed':near.touching && wid<8?'rowhouse':'house';
     }
     if (f.mobile) return 'mobilehome';
-    if (area<150 && len<14.5 && !(f.height>=6.2 && (!f.seen || f.seen.flat)) && near.bigger && near.medianArea>0 && area<near.medianArea*.42) return 'garage';
+    if (area<150 && len<14.5 && !(f.height>=6.2 && (!f.seen || f.seen.flat)) && near.bigger && near.touching<2 && near.medianArea>0 && area<near.medianArea*.42) return 'garage';
     if (f.dense && area<190 && near.medianArea<190) {
-      if (region.biome==='northeast' && (f.height>=8 && (!f.seen?.good || f.seen.flat)) && area<150 && wid>6 && near.touching===0) return 'tripledecker';
+      // Three flats one above the other are New England's, of 1880 to 1930. A mapped height is mostly to the ridge, and a house of two
+      // floors under a steep roof reaches nine metres.
+      if (region.biome==='northeast' && f.newEngland!==false && (f.levels===3 || !f.levels && f.height>=(f.seen?.flat?8:9.4)) && !(f.seen?.good && !f.seen.flat) && area<150 && wid>6 && near.touching===0) return 'tripledecker';
       if (near.touching>=1 && wid<9) return 'rowhouse';
     }
     if (near.touching>=1 && area<130 && wid<8.2) return 'rowhouse';

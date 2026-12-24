@@ -8,6 +8,7 @@ import {fitRoofs} from './rooffit.js';
 import {addFrontGable,addPorch,addBrow} from './entryplan.js';
 import {readEvidence} from '../ground/evidence.js';
 import {approach,bayCentre,singleLane} from './frontage.js';
+import {rng} from '../../core/rng.js';
 
 export const STOREY=2.74;
 export const eaveFor=storeys=>storeys===1?2.74:storeys===1.5?4.08:storeys===2.5?6.3:storeys*STOREY+.14;
@@ -113,18 +114,45 @@ export function chooseDoor(list,garage,{old,symmetric,random}) {
 }
 export const anchor=(run,s)=>({side:run.side,u:run.u0+run.ru*s,v:run.v0+run.rv*s,nu:run.nu,nv:run.nv});
 
+/** The run of a front nearest to a spot of the plan, and where on it that is. */
+function doorNear(list,[u,v]) {
+  let best=null;
+  for (const run of list) {
+    if (run.len<1.5) continue;
+    const s=Math.max(.65,Math.min(run.len-.65,(u-run.u0)*run.ru+(v-run.v0)*run.rv)),d=Math.hypot(run.u0+run.ru*s-u,run.v0+run.rv*s-v);
+    if (!best || d<best.d-.01) best={d,run,s,free:[.3,run.len-.3]};
+  }
+  return best;
+}
+/**
+ * Garage and door of a house front. Drives and walks are laid to them from every tile that sees the house, so they are chosen from what all
+ * of these have (outline, drives, the map) and on random streams of their own: never from the roof one tile has measured.
+ * o: as for designHouse, with seed (the house's), tall (the map says two floors) and entry (u, v of a door that is settled already).
+ */
+export function chooseEntry(list,o) {
+  const own=salt=>rng(((o.seed ?? 0)^salt)>>>0),garage=o.noGarage?null:chooseGarage(list,{...o,random:own(0x6a09)}),random=own(0xbb67),symmetric=!garage && Boolean(o.tall) && random()<.6;
+  return {garage,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,area:o.area})};
+}
+const wingsOf=({reg,skew})=>{const dec=skew ?? (reg.orthogonal?decompose(reg.local):null);return dec && dec.coverage>=(skew?.88:.95)?dec.wings:null;};
+const flatRuns=(wings,front)=>{const flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));return frontRuns(flat,front);};
+/** The same for a house that is not built from wings (a flat roof): {door, garage} as anchors, or null. */
+export function entryOf(o) {
+  const wings=wingsOf(o),list=wings && flatRuns(wings,o.front);
+  if (!list?.length) return null;
+  const {garage,door}=chooseEntry(list,o);
+  return door && {door:anchor(door.run,door.s),garage:garage && {...anchor(garage.run,garage.s),w:garage.w}};
+}
+
 /**
  * o: {reg, f (frame), front, massing, district, model, style, area, random, tile, old, hasDetached, drives, obs, lift, skew}
  * -> design, or null when the outline gives no wings.
  */
 export function designHouse(o) {
-  const {reg,front,massing,district,random,area,old,obs}=o;
-  const dec=o.skew ?? (reg.orthogonal?decompose(reg.local):null);
-  if (!dec || dec.coverage<(o.skew?.88:.95)) return null;
-  const {wings}=dec,flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));
-  const list=frontRuns(flat,front);
+  const {front,massing,district,random,area,old,obs}=o,wings=wingsOf(o);
+  if (!wings) return null;
+  const list=flatRuns(wings,front);
   if (!list.length) return null;
-  const garage=o.noGarage?null:chooseGarage(list,{...o});
+  const {garage,door,symmetric}=chooseEntry(list,o);
   // Heights over the floor rather than over the ground.
   const seen=obs?.good?{...obs,eave:obs.eave-o.lift,ridge:obs.ridge-o.lift,planes:obs.planes.map(p=>({...p,c:p.c-o.lift}))}:null;
   let {storeys}=massing;
@@ -256,8 +284,7 @@ export function designHouse(o) {
   // A fit may split a garage from the main block or merge two wings.
   // Keep the surveyed driveway and walk positions, but attach their roofs
   // to the new wall that actually carries each opening.
-  const main=pieces[0],symmetric=!garage && storeys>=2 && random()<.6;
-  const door=chooseDoor(list,garage,{old,symmetric,random,area});
+  const main=pieces[0];
   if (fit) {
     for (const point of [door,garage]) if (point) {
       const run=point.run,at=anchor(run,point.s);
