@@ -18,6 +18,7 @@ import {measureRoof} from './roofs.js';
 import {ledgeGrid,ledgesOf} from './ledges.js';
 import {uprightProfile} from './profile.js';
 import {playProfile} from './play.js';
+import {smallRoofs} from './sheds.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
 
@@ -25,6 +26,8 @@ import {breathe} from '../../world/turns.js';
 const CANOPY_PAD=10;
 /** Roof returns are used this far out when the nodes already hold them. */
 const ROOF_PAD=48;
+/** Yards of homes near the edge reach this far over it. */
+const SHED_PAD=26;
 const CONCURRENCY=6;
 const SOFT_BYTES=2.8e6;
 const CACHE_POINTS=1.6e6; // 16 bytes each, in every worker
@@ -223,9 +226,11 @@ export class LidarSource {
     // Playgrounds asked about by outline: {[id]: what stands on them}. See play.js.
     const grounds={};
     for (const p of play) {const found=playProfile(points,p.ring,density);if (found) grounds[p.id]=found;}
+    // Garden sheds and the like behind the homes.
+    const sheds=buildings.some(b=>b.area>60 && b.area<700)?smallRoofs(points,footprints.at,grow(bounds,SHED_PAD),density):[];
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,wires,vehicles,stats,...(debug?{model,points}:{})};
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,wires,vehicles,stats,...(debug?{model,points}:{})};
   }
 }
 
