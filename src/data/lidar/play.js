@@ -59,17 +59,18 @@ function findBeam(list,gap) {
 }
 
 /**
- * points: {n,x,z,hag}; ring: the outline; density: returns a square metre round here.
+ * points: {n,x,z,hag}; ring: the outline; density: returns a square metre round here; roofed(x,z): on or at the eaves of a mapped
+ * building, which is drawn as one.
  * -> {returns, seen (share of open ground hit), shade (share under trees), density, beams:[{x,z,ux,uz,long,height,returns,beside}],
- *     groups:[{x,z,ux,uz,long,short,area,top,middle,high,low,returns,tree}], fence:{share,offset,height}} or null without returns
+ *     groups:[{x,z,ux,uz,long,short,area,top,middle,spread,high,low,returns,tree}], fence:{share,offset,height}} or null without returns
  */
-export function playProfile(points,ring,density=2) {
+export function playProfile(points,ring,density=2,roofed=()=>false) {
   const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),w=Math.min(...xs)-ROUND,n=Math.min(...zs)-ROUND,e=Math.max(...xs)+ROUND,s=Math.max(...zs)+ROUND;
   if (!(e-w<160 && s-n<160)) return null;
   const cols=Math.ceil(e-w),rows=Math.ceil(s-n),trees=new Uint8Array(cols*rows),tops=new Float32Array(cols*rows),ground=new Uint8Array(cols*rows),near=[];
   for (let i=0;i<points.n;i++) {
     const x=points.x[i],z=points.z[i],h=points.hag[i];
-    if (x<w || x>=e || z<n || z>=s || !(h<60)) continue;
+    if (x<w || x>=e || z<n || z>=s || !(h<60) || roofed(x,z)) continue;
     const o=Math.floor(z-n)*cols+Math.floor(x-w);
     if (h>TREE) {if (trees[o]<255) trees[o]++;tops[o]=Math.max(tops[o],h);if (h<MAST) near.push({x,z,h,o,used:false});}
     else if (h>=LOW) near.push({x,z,h,o,used:false});
@@ -160,5 +161,5 @@ function describe(list,byTree) {
   const a=.5*Math.atan2(2*xz,xx-zz),ux=Math.cos(a),uz=Math.sin(a),u=list.map(p=>(p.x-mx)*ux+(p.z-mz)*uz),v=list.map(p=>(p.z-mz)*ux-(p.x-mx)*uz),h=list.map(p=>p.h);
   const [u0,u1,v0,v1]=[Math.min(...u),Math.max(...u),Math.min(...v),Math.max(...v)],cu=(u0+u1)/2,cv=(v0+v1)/2;
   return {x:mx+cu*ux-cv*uz,z:mz+cu*uz+cv*ux,ux,uz,long:u1-u0,short:v1-v0,area:c.length/4,top:at(h,.95),middle:middle(h),
-    high:h.filter(q=>q>2.2).length/h.length,low:h.filter(q=>q<1.3).length/h.length,returns:list.length,tree:list.filter(p=>byTree(p.o)).length/list.length};
+    spread:at(h,.9)-at(h,.25),high:h.filter(q=>q>2.2).length/h.length,low:h.filter(q=>q<1.3).length/h.length,returns:list.length,tree:list.filter(p=>byTree(p.o)).length/list.length};
 }

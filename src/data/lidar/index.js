@@ -225,7 +225,8 @@ export class LidarSource {
     }
     // Playgrounds asked about by outline: {[id]: what stands on them}. See play.js.
     const grounds={};
-    for (const p of play) {const found=playProfile(points,p.ring,density);if (found) grounds[p.id]=found;}
+    const roofed=(x,z)=>footprints.at(x,z)>=0 || footprints.at(x+1,z)>=0 || footprints.at(x-1,z)>=0 || footprints.at(x,z+1)>=0 || footprints.at(x,z-1)>=0;
+    for (const p of play) {const found=playProfile(points,p.ring,density,roofed);if (found) grounds[p.id]=found;}
     // Garden sheds and the like behind the homes.
     const sheds=buildings.some(b=>b.area>60 && b.area<700)?smallRoofs(points,footprints.at,grow(bounds,SHED_PAD),density):[];
     // Overhead wires along the streets (props: where a pole line runs).

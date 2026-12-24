@@ -20,7 +20,10 @@ export function kindOf(g,onEdge=false) {
   // A pole: high returns over next to no ground.
   if (g.top>2.9 && g.long<1.6) return null;
   // A roof on posts: nearly all of it high. A set with roofs of its own shows its decks and slides too.
-  if (g.top>2.9 && g.high>(box>40?.7:.8) && g.low<.2 && box>7) return {kind:'canopy'};
+  if (g.top>2.9 && g.high>(box>40?.7:.8) && g.low<.2 && box>7) {
+    // A crown is as deep as it is wide, a roof is thin; and two sides of a box are the eaves of a shelter drawn as a building.
+    return g.spread<1.1 && box>=9 && g.returns>=box*(g.density ?? 1)*.24?{kind:'canopy'}:null;
+  }
   if (box>=9 && g.top>=1.7 || g.long>3.4 && g.short>1.5 && g.top>=2) {
     // Nets on a mast come to a point: high in the middle, most of it low, and round.
     if (g.top>4.2 && g.long<7.5 && g.short/g.long>.7 && g.middle<g.top*.5 && g.high<.45) return {kind:'netTower'};
@@ -43,7 +46,7 @@ export function kindOf(g,onEdge=false) {
 export function readSurvey(profile,{nearEdge=()=>false,tint=()=>null}={}) {
   // Hardly a return on the ground itself: the ground heights are off here (new earthworks), and every height over them with it.
   if (!profile || profile.density<1 || profile.shade>.6 || profile.seen<.25) return null;
-  const groups=profile.groups.map(g=>({...g,...kindOf(g,nearEdge(g.x,g.z))})).filter(g=>g.kind),structures=groups.filter(g=>g.kind==='structure' && !g.small),canopies=groups.filter(g=>g.kind==='canopy');
+  const groups=profile.groups.map(g=>({...g,...kindOf({...g,density:profile.density},nearEdge(g.x,g.z))})).filter(g=>g.kind),structures=groups.filter(g=>g.kind==='structure' && !g.small),canopies=groups.filter(g=>g.kind==='canopy');
   const swings=profile.beams.filter(b=>{
     // One seat hangs from too short a beam to be told from a rail.
     if (b.height<1.9 || b.returns<4 || b.long<4.2 || b.beside>b.returns*.34) return false;
