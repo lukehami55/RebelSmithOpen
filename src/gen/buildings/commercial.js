@@ -1,3 +1,4 @@
+import {hashString} from '../../core/rng.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {inside} from './poly.js';
 
@@ -94,8 +95,10 @@ export function roadPads(records) {
 }
 
 // Group only parallel, contiguous shop fronts, never a whole city block.
-// Quantize cornices to storeys. Keep a surveyed departure over one metre
-// and never use an inferred height as evidence for the next storefront.
+// Owners built one lot at a time, so no two cornices need meet: a surveyed
+// height stands as it is, and an unknown one keeps to whole storeys of the row,
+// give or take a few courses of brick. Never use an inferred height as evidence
+// for the next storefront.
 export function historicRows(records,housing) {
   const eligible=r=>r.kind==='mainstreet' && r.front!=null && !r.parts && !r.wharf &&
     r.f.area<=820 && r.f.height<=14 && r.f.levels<=3 && r.face.sides[r.front].width<=23 &&
@@ -116,6 +119,6 @@ export function historicRows(records,housing) {
     const levels=row.map(n=>n.f.levels || (n.f.height?floors(n.f.height):0)).filter(Boolean).sort((a,b)=>a-b);
     const typical=levels[(levels.length-1)>>1] || 2;
     const storeys=f.levels || (f.height?floors(f.height):typical),line=storeys*3.8+.9;
-    f.cornice={storeys,height:f.height>3 && Math.abs(line-f.height)>1?f.height:line};
+    f.cornice={storeys,height:f.height>3?f.height:line+[0,.35,-.3,.6,0,-.45,.2][hashString(String(r.b.id ?? ''))%7]};
   }
 }

@@ -69,8 +69,10 @@ export function mainstreetFinish(p,random,width) {
     if (i && alike(f,fronts[i-1])) f=front(look,random,r,0);
     fronts.push(f);
   }
-  if (p.f.cornice) for (const f of fronts) {
-    Object.assign(f,{look:'bracket',crest:false,rise:0,code:WALL.brick,colour:pick(random,HISTORIC)});
+  // An old row is brick, some of it painted since, and here and there a front was covered or rebuilt.
+  if (p.f.cornice) for (const [i,f] of fronts.entries()) {
+    if (BRICKY.test(f.look) || f.look==='stonefront' || random()<.3) continue;
+    fronts[i]=front(weighted(random,[['bracket',4],['pier',3],['plain',2]]),random,r,0);
   }
   const f0=fronts[0],side=BRICKY.test(f0.look)?{code:WALL.brick,colour:random()<.6?pick(random,WALLS.brick):scale(f0.colour,.92)}:f0.look==='front'?{code:f0.code,colour:f0.colour}:f0.look==='stonefront'?{code:WALL.stone,colour:f0.colour}:
     f0.look==='modern'?{code:WALL.block,colour:pick(random,WALLS.commercial)}:{code:WALL.stucco,colour:f0.colour};

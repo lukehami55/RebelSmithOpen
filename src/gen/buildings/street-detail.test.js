@@ -28,14 +28,14 @@ test('interior family follows the suite through its door while all opening quads
   }
 });
 
-test('a sign needs an unambiguous wall and bay even on a long row',()=>{
+test('a sign needs an unambiguous wall, one name to a bay, the next name beside it',()=>{
   const items=[tenant('A',3),tenant('B',12),tenant('C',13),tenant('D',29),tenant('E',22,-16),tenant('F',8)];
   const p={biz:{tenants:items}};
-  assert.deepEqual(tenantsOn(p,e,[e],4).map(q=>[q.i,q.item.text]),[[0,'A'],[3,'D']]);
+  assert.deepEqual(tenantsOn(p,e,[e],4).map(q=>[q.i,q.item.text]),[[0,'A'],[1,'B'],[2,'C'],[3,'D']]);
   assert.deepEqual(supportedBays(items,{...e,role:'rear'},4),[]);
   assert.deepEqual(supportedBays(items,{...e,role:'side'},4),[]);
   assert.deepEqual(tenantsOn(p,e,[e,{...e}],4),[]);
-  assert.deepEqual(supportedBays([tenant('A',12),tenant('B',12)],e,4),[]);
+  assert.deepEqual(supportedBays([tenant('B',12),tenant('A',12)],e,4).map(q=>q.item.text),['A']);
   assert.deepEqual(supportedBays([tenant('A',4,8)],e,4),[]);
 });
 

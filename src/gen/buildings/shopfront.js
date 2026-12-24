@@ -16,19 +16,33 @@ import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
 
-// A directory can list a whole centre. A wall sign needs a unique projection
-// into this actual unit. Neither snap outside points nor shift competing names.
+// A directory can list a whole centre. A wall sign needs a projection into this
+// actual unit. Where several names fall in one unit the surest keeps it, and the
+// next takes the free unit beside it if its point lies near that one's wall.
 export function supportedBays(tenants,e,n,bays=null) {
   if (e.role!=='front' || !(n>0)) return [];
-  const width=e.len/n,held=new Map(),margin=Math.min(.65,width*.10);
+  const width=e.len/n,held=new Map(),margin=Math.min(.65,width*.10),span=i=>bays?[bays[i].s0,bays[i].s1]:[i*width,(i+1)*width],rest=[];
+  const surer=(a,b)=>(b.brand?1:0)-(a.brand?1:0) || (b.place?.confidence ?? 0)-(a.place?.confidence ?? 0) || (a.text<b.text?-1:a.text>b.text?1:0);
   for (const item of tenants) {
     const x=item.x-e.b[0],z=item.z-e.b[1],s=x*e.rx+z*e.rz,depth=x*e.nx+z*e.nz;
     const i=bays?bays.findIndex(b=>s>=b.s0 && s<b.s1):Math.floor(s/width);
     if (!(i>=0 && i<n && depth>=-10 && depth<=3.5) || !item.text || item.place?.confidence<.65) continue;
     if (Math.min(s-(bays?.[i].s0 ?? i*width),(bays?.[i].s1 ?? (i+1)*width)-s)<margin) continue;
-    held.set(i,held.has(i)?null:{item,i,s});
+    const was=held.get(i),q={item,i,s};
+    if (was && surer(was.item,item)<=0) {rest.push(q);continue;}
+    if (was) rest.push(was);
+    held.set(i,q);
   }
-  return [...held.values()].filter(Boolean);
+  for (const q of rest.sort((a,b)=>a.s-b.s || surer(a.item,b.item))) {
+    if ([...held.values()].some(h=>h.item.text===q.item.text)) continue;
+    let to=-1,near=Math.min(4,width*.45);
+    for (const i of [q.i-1,q.i+1]) if (i>=0 && i<n && !held.has(i)) {
+      const [a,b]=span(i),d=i<q.i?q.s-b:a-q.s;
+      if (d<near) {near=d;to=i;}
+    }
+    if (to>=0) held.set(to,{item:q.item,i:to,s:(span(to)[0]+span(to)[1])/2});
+  }
+  return [...held.values()].sort((a,b)=>a.i-b.i);
 }
 
 export function tenantsOn(p,e,edges,n,bays=null) {
@@ -93,13 +107,17 @@ const glazing=(sink,e,pal,seed,{s0,s1,floor,head,pier,doorLeft,sill,primary,i,s:
   return walk && walkDisplay(sink,e,g0,g1,floor,head,(seed+i*37)&255,food,awning);
 };
 
+/** Lit cabinets, [letters, field], and the colours raised letters are ordered in: red and white above all. */
+const CABINETS=[['#1d1d1f','#efece4'],['#a8262b','#efece4'],['#1f3f7a','#efece4'],['#1f5a3c','#efece4'],['#f6f1e4','#a8262b'],['#f6f1e4','#1f4a86'],['#f3ecd6','#1f5338'],['#1d1d1f','#e9bd2b']];
+const LETTERS=['#b3161c','#f2efe6','#b3161c','#f2efe6','#1b4690','#1d1d1f','#f2efe6','#17623a','#d8641c','#5b2f7a'];
 /** How a business letters itself on a wall of a colour: {text, ink, panel}. */
 export function styleOfSign(t,wall,seed=0) {
   const r=t.brand?recipeById(t.brand):null,k=hashString(t.text);
   if (r) return {text:r.text || t.text,ink:r.ink,panel:r.panel && luminance(hex(r.panel))>0?r.panel:contrast(r.ink,wall)?null:r.panel2 ?? '#2a2a2c'};
   // Ordinary tenants: raised letters on the wall, or a lit cabinet.
-  if (k%5<2) return {text:t.text,ink:['#1d1d1f','#7a2026','#1f3f7a','#1f5a3c'][k%4],panel:'#e9e6de'};
-  return {text:t.text,ink:readable(wall,k+seed),panel:null};
+  if (k%5<2) {const [ink,panel]=CABINETS[k%CABINETS.length];return {text:t.text,ink,panel};}
+  const ink=LETTERS[(k>>>4)%LETTERS.length];
+  return {text:t.text,ink:contrast(ink,wall)?ink:readable(wall,k+seed),panel:null};
 }
 /** Puts one business's name on the best region of a face that holds it; smaller, barer, or hung out from the wall before it is left off. */
 export function putSign(sink,face,t,regions,{h,maxW=Infinity,min=.2,seed=0,hang=null}={}) {
