@@ -9,7 +9,7 @@ import {agreedPhoto,locked} from './imagery-store.js';
 import {compute} from './evidence-work.js';
 import {sharedRead} from './requests.js';
 import {decodeMvtTile,latLonToTileXY} from './upstream-geo.js';
-import {cdlCrop,evergreenShare,woodsShare} from './crop-tags.js';
+import {SHRUBLAND,cdlCrop,evergreenShare,woodsShare} from './crop-tags.js';
 import {extent,geoBounds,overlaps,toWorld} from './geography.js';
 import {Keep} from './keep.js';
 import {netFetch,RANK,tileGeo} from './net.js';
@@ -111,16 +111,16 @@ export class CropSource {
     const meets=f=>f.geo[0]<geo[3] && f.geo[2]>geo[1] && f.geo[1]<geo[2] && f.geo[3]>geo[0];
     return {farmed:tiles.some(t=>(t.land_cover ?? []).some(f=>f.tags.subtype==='crop' && meets(f)) ||
       (t.land_use ?? []).some(f=>(f.tags.subtype==='agriculture' || /^(orchard|vineyard)$/.test(f.tags.class)) && meets(f))),
-    wooded:tiles.some(t=>(t.land_cover ?? []).some(f=>f.tags.subtype==='forest' && meets(f)))};
+    wooded:tiles.some(t=>(t.land_cover ?? []).some(f=>(f.tags.subtype==='forest' || f.tags.subtype==='shrub') && meets(f)))};
   }
   /**
    * {cdl, boundaries, coarse}: labels, whole sequence fields over bounds, and the mosaic blocks the fields are read from.
    * cdl.of(field) -> {crop,share} or null where any of it is unknown. evergreen(x,z) -> the share of evergreens in the wood there, or
-   * null; asked where woods stand, farmed or not. tile: {bounds,origin,vectors}.
+   * null; asked where woods or brush stand, farmed or not. scrub(x,z): is it shrubland? tile: {bounds,origin,vectors}.
    */
   async evidence(tile,signal) {
     const {bounds,origin,vectors:v}=tile,{farmed,wooded}=await this.cover(bounds,origin,signal);
-    const none={cdl:null,evergreen:null,boundaries:[],whole:new Map(),coarse:new Map()};
+    const none={cdl:null,evergreen:null,scrub:null,boundaries:[],whole:new Map(),coarse:new Map()};
     if (!farmed && !wooded && !v.woods?.length) return none;
     const near=bounds.map((q,k)=>q+(k<2?-64:64)),blocks=new Map(),jobs=new Map();
     const want=box=>{
@@ -143,7 +143,8 @@ export class CropSource {
       if (!shares.has(key)) shares.set(key,woodsShare(blocks.get(key)));
       return shares.get(key);
     });
-    if (!farmed) {await Promise.all(jobs.values());return {...none,evergreen};}
+    const scrub=(x,z)=>code(x,z)===SHRUBLAND;
+    if (!farmed) {await Promise.all(jobs.values());return {...none,evergreen,scrub};}
     const mapped=[...(v.farmland ?? []),...(v.sites ?? []).filter(s=>/^(farm|vineyard|orchard)$/.test(s.kind) && s.outer)].filter(p=>overlaps(p.box,near,20));
     const [boundaries,whole]=await Promise.all([this.boundaries(near,origin,signal),this.wholeFields(mapped,near,origin,signal)]);
     // Every block under a whole field, so that its majority is the same wherever it is asked.
@@ -153,7 +154,7 @@ export class CropSource {
     for (const p of fields) for (const b of coarseBlocks(p.box)) mosaic.set(b.join(','),b);
     const [coarse]=await Promise.all([Promise.all([...mosaic.values()].map(([i,j])=>this.imagery.coarse(i,j,origin,signal))),...jobs.values()]);
     const cdl={code,of:p=>p.outer && p.box[2]-p.box[0]<=LONGEST && p.box[3]-p.box[1]<=LONGEST?majority(p,code):null};
-    return {cdl,evergreen,boundaries,whole,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
+    return {cdl,evergreen,scrub,boundaries,whole,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
   }
   /** Mapped fields that map tiles cut, whole: Map(id -> {outer,holes,box}). A broad zone stays as it is: its fields are read one by one. */
   async wholeFields(mapped,near,origin,signal) {
