@@ -151,12 +151,12 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #ifdef SKIN
       totalEmissiveRadiance+=skinGlow;
       #endif
-      totalEmissiveRadiance*=(1.-smoothstep(.2,.5,vWear.w))*(1.+uNight*.8);
+      totalEmissiveRadiance*=(1.-smoothstep(.2,.5,wearBurn(vWear.w)))*(1.+uNight*.8);
       #ifdef SKIN
       ${SKIN_EMISSIVE}
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-12'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-13'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
