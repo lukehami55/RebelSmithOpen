@@ -2,7 +2,7 @@
 // driver needs to slow for it (tables 2C-4 and 2C-5), chevrons round the outside of a sharp one (2C-6), an arrow board where a road runs
 // out at a crossing one (2C.12), and the speed limit where a driver first comes onto a road (2B.13).
 // A bend is read from the mapped line, so every tile that sees it reads the same one.
-import {pointAt} from '../../core/line.js';
+import {pointAt,samples} from '../../core/line.js';
 import {hashString} from '../../core/rng.js';
 import {heading,isMinor} from '../roads/network.js';
 import {designSpeed} from '../roads/gores.js';
@@ -33,19 +33,25 @@ function through(edge,reach) {
 }
 /** The bends of a line that a driver at `speed` must slow for: [{s0, s1, turn (+ to the right), speed: what it allows}]. */
 export function bendsOf(points,speed) {
-  let length=0;
-  for (let i=1;i<points.length;i++) length+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+  // Most roads are straight: a line whose own corners come to less than a bend holds none.
+  let length=0,turned=0,was=null;
+  for (let i=1;i<points.length;i++) {
+    const x=points[i][0]-points[i-1][0],z=points[i][1]-points[i-1][1];
+    if (was) turned+=Math.abs(Math.atan2(was[0]*z-was[1]*x,was[0]*x+was[1]*z));
+    if (x || z) was=[x,z];
+    length+=Math.hypot(x,z);
+  }
   const n=Math.floor(length/STEP),bends=[];
-  if (n<2*CHORD/STEP) return bends;
-  const at=Array.from({length:n+1},(_,k)=>pointAt(points,k*STEP)),w=CHORD/STEP;
+  if (n<2*CHORD/STEP || turned<=TURN) return bends;
+  const step=length/n,at=samples(points,step),w=CHORD/STEP;
   let run=null;
   for (let k=w;k<=n-w;k++) {
     const a=at[k-w],b=at[k],c=at[k+w],ux=b.x-a.x,uz=b.z-a.z,vx=c.x-b.x,vz=c.z-b.z;
-    const bend=Math.atan2(ux*vz-uz*vx,ux*vx+uz*vz)/CHORD,slow=Math.sqrt(GRIP/Math.max(1e-5,Math.abs(bend)));
+    const bend=Math.atan2(ux*vz-uz*vx,ux*vx+uz*vz)/(w*step),slow=Math.sqrt(GRIP/Math.max(1e-5,Math.abs(bend)));
     if (speed-slow<SLOWER || run && Math.sign(bend)!==Math.sign(run.turn)) {if (run) bends.push(run);run=null;}
     if (speed-slow<SLOWER) continue;
-    run??={s0:k*STEP,s1:0,turn:0,speed:99};
-    run.s1=k*STEP;run.turn+=bend*STEP;run.speed=Math.min(run.speed,slow);
+    run??={s0:k*step,s1:0,turn:0,speed:99};
+    run.s1=k*step;run.turn+=bend*step;run.speed=Math.min(run.speed,slow);
   }
   if (run) bends.push(run);
   return bends.filter(b=>Math.abs(b.turn)>TURN);

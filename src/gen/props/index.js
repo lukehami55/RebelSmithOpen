@@ -371,7 +371,7 @@ export function generateProps(tile) {
     }
   }
 
-  warningSigns(put,edges);
+  warningSigns(put,edges.filter(e=>overlaps(e.box,tile.bounds,20)));
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
   // Mailboxes at the mouth of residential drives.
   const posted=new Set();

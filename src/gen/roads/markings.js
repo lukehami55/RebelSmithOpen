@@ -35,7 +35,7 @@ export class Paint {
       this.n[0]=this.n[2]=0;this.n[1]=1;
     } else {
       this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT+(this.lift ?? 0),z);
-      this.field.normal(x,z,this.n);
+      if (!this.alpha) this.field.normal(x,z,this.n); // the lane sheet takes no light
     }
     this.normal.push(...this.n);
     this.color.push(...c);

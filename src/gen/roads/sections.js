@@ -321,15 +321,15 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
       const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
       return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,a,b,c,k:shoulder?0:Math.max(0,ends)*busy*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
     });
+    const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
+      wear.uv.push(o-w.c,w.at);
+      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,.47,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
+    });
     for (let i=1;i<put.length;i++) {
       const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.c+v.x-v.dz*v.c)/2,mz=(u.z+u.dx*u.c+v.z+v.dx*v.c)/2;
       if (!wear.inside(mx,mz)) continue;
-      const ids=[];
-      for (const w of [u,v]) for (const o of [w.a,w.c,w.b]) {
-        ids.push(wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,.47,what/255,Math.min(1,(w.b-w.c)/ROOM)]));
-        wear.uv.push(o-w.c,w.at);
-      }
-      for (let q=0;q<2;q++) wear.index.push(ids[q],ids[q+1],ids[q+3],ids[q+1],ids[q+4],ids[q+3]);
+      const p=row(u),r=row(v);
+      for (let q=0;q<2;q++) wear.index.push(p[q],p[q+1],r[q],p[q+1],r[q+1],r[q]);
     }
   }
 }
