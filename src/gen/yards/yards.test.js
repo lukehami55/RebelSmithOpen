@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {areaOf,boxesOverlap,insideShape,makeFrame,meet,ringArea} from '../recreation/geometry.js';
 import {blockerIndex,readHouses,readLots,readYard} from './read.js';
-import {CUSTOM,lotLines,planFences} from './fences.js';
+import {CUSTOM,planFences} from './fences.js';
+import {lotLines} from './lots.js';
 import {planYard,poolFrom,POOL_SHAPES} from './plan.js';
 import {generateYards,yardPads,yardPlan,yardRegions} from './index.js';
 import {rng} from '../../core/rng.js';
@@ -38,7 +39,7 @@ test('neighbours share their corner and their side line',()=>{
 
 test('fences follow regional custom, never double up and never cross a house',()=>{
   for (const biome of Object.keys(CUSTOM)) {
-    const tile=block({biome}),blocked=blockerIndex(tile),houses=readLots(readHouses(tile),blocked),runs=planFences(houses,tile.region,{evidence:()=>0,skip:(x,z)=>{const e=blocked(x,z);return Boolean(e && e.kind!=='path');}});
+    const tile=block({biome}),blocked=blockerIndex(tile),houses=readLots(readHouses(tile),blocked),runs=planFences(houses,tile.region,{skip:(x,z)=>{const e=blocked(x,z);return Boolean(e && e.kind!=='path');}});
     const spans=runs.flatMap(r=>r.spans);
     for (const s of spans) {
       const x=(s.a[0]+s.b[0])/2,z=(s.a[1]+s.b[1])/2;
@@ -51,7 +52,7 @@ test('fences follow regional custom, never double up and never cross a house',()
       if (c>.97) assert.ok(Math.hypot((p.a[0]+p.b[0]-q.a[0]-q.b[0])/2,(p.a[1]+p.b[1]-q.a[1]-q.b[1])/2)>.6,`${biome} doubled panel`);
     }));
   }
-  const share=b=>{const t=block({biome:b}),h=readLots(readHouses(t),blockerIndex(t));planFences(h,t.region,{evidence:()=>0,skip:()=>false});return h.filter(q=>q.fenced).length/h.length;};
+  const share=b=>{const t=block({biome:b}),h=readLots(readHouses(t),blockerIndex(t));planFences(h,t.region,{skip:()=>false});return h.filter(q=>q.fenced).length/h.length;};
   assert.ok(share('desert')>.8);
   assert.ok(share('alaska')<share('desert'));
 });

@@ -21,6 +21,20 @@ export function planStructure(options) {
   return draw({...options,decks:2,limit:null});
 }
 
+/** The arrangement, of several, that comes nearest to a measured one: long x short metres, `top` metres high. */
+export function planMeasured({long,short,top,decks,random,rng,...options}) {
+  let best=null;
+  const toddler=top<2.4;
+  for (let k=0;k<10;k++) {
+    const seed=Math.floor(random()*1e9),s=planStructure({...options,toddler,shaded:top<2.9,decks:Math.max(2,Math.min(7,decks+k%3-1)),aspect:Math.max(1,Math.min(3,long/Math.max(1,short))),random:rng(seed),limit:[Math.max(2.4,long*.5),Math.max(1.3,short*.5)]});
+    const w=s.box.u1-s.box.u0,d=s.box.v1-s.box.v0,off=Math.abs(Math.log(w/Math.max(2.4,long)))+Math.abs(Math.log(d/Math.max(2.4,short)));
+    if (!best || off<best.off) best={off,s};
+  }
+  // Returns over three metres are its roofs.
+  if (top>3.1 && !best.s.decks.some(d=>d.roof)) best.s.decks[0].roof='roofPeak';
+  return best.s;
+}
+
 /** -> {decks:[{i,j,h,roof}], bridges:[{i,j,dir,h}], edges:[{i,j,dir,piece,h}], box:{u0,v0,u1,v1}} in lattice-local metres. */
 function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false,activity='beadPanel'}) {
   const heights=toddler?[.6,.9]:[1.2,1.5],decks=[{i:0,j:0,h:heights[random()<.5?0:1]}],bridges=[],at=new Map([[key(0,0),decks[0]]]),taken=new Set();

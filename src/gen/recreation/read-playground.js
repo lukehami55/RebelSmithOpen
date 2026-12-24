@@ -5,6 +5,7 @@ import {samples} from '../../core/line.js';
 import {readExposed,blobHue} from './read-play-pieces.js';
 import {playAccess} from './play-pad.js';
 import {components,patch} from './evidence.js';
+import {readSurvey,tintOver} from './read-play-survey.js';
 import {looseCell,looseFinish,woodFinish,rubberPanels,blueMats} from './play-surface.js';
 
 const STEP=.5;
@@ -97,6 +98,9 @@ export function readPlayground(tile,p) {
   const base={id:String(p.id),shape,frame,area,finish:surfaceFinish(p.surface,finishOf('none',null,tile.region)),zones:[],blobs:[],hues:{},mapped,region:tile.region,seen:false,canopy:tile.streetPlan?.shade.some(c=>insideShape(c.x,c.z,shape)),...approach(tile,frame,shape)};
   if (frame.hu<3 || frame.hv<2 || area<30) return null;
   const look=patch(tile,frame,frame.hu,frame.hv,STEP);
+  // The tile that holds its middle builds everything on it: only that one has the survey of the whole ground.
+  base.home=[frame.x,frame.z];
+  base.survey=readSurvey(tile.lidar?.grounds?.[base.id],{nearEdge:(x,z)=>depthInside(x,z,shape)<1,tint:look?tintOver(look,frame):undefined});
   if (!look) return base;
   const {cols,rows,n}=look,inside=new Uint8Array(n),fam=new Array(n);
   let total=0;

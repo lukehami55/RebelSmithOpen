@@ -10,9 +10,12 @@ import {areaOf,boundsOf,cut,depthInside,grow,insideShape,ringDistance,segmentDis
 import {recreationPlan,recreationRegions} from '../recreation/index.js';
 import {readApron} from '../recreation/plan-pool.js';
 import {planeOf} from '../recreation/grade.js';
-import {blockerIndex,detectPools,lineEvidence,readHouses,readLots,readYard} from './read.js';
+import {blockerIndex,readHouses,readYard} from './read.js';
+import {findSeers,shareLots} from './seams.js';
+import {detectPools} from './pools.js';
+import {seenSheds} from './sheds.js';
 import {planFences} from './fences.js';
-import {planYard} from './plan.js';
+import {planYard,stepsWithPools} from './plan.js';
 import {assembleYards} from './assemble.js';
 import {spaceOf} from '../../world/clearance.js';
 
@@ -23,8 +26,8 @@ export function yardPlan(tile) {
 }
 
 function make(tile) {
-  const rec=recreationRegions(tile),blocked=blockerIndex(tile,rec),houses=readLots(readHouses(tile),blocked),pools=new Map(),stray=[];
-  for (const blob of detectPools(tile)) {
+  const rec=recreationRegions(tile),blocked=blockerIndex(tile,rec),houses=findSeers(tile,readHouses(tile)),pools=new Map(),stray=[];
+  for (const blob of detectPools(tile,houses)) {
     let best=null;
     for (const h of houses) {
       const [u,v]=h.frame.local(blob.x,blob.z),d=Math.hypot(Math.max(0,Math.abs(u)-h.frame.hu),Math.max(0,Math.abs(v)-h.frame.hv));
@@ -34,14 +37,17 @@ function make(tile) {
     }
     if (!best || blocked(blob.x,blob.z)?.kind==='road') {stray.push(blob);continue;}
     const list=pools.get(best.h) ?? [];
-    if (list.length<2 && !(list.length && blob.area<12)) {list.push(blob);pools.set(best.h,list);best.h.hasPool=true;}
+    if (list.length<2 && !(list.length && blob.area<12)) {list.push(blob);pools.set(best.h,list);best.h.hasPool=blob.caged?'caged':true;}
   }
-  const recipes=[],own=tile.bounds.map((v,i)=>i<2?v-26:v+26);
+  const lots=shareLots(tile,houses,blocked,h=>pools.get(h) ?? []),sheds=seenSheds(tile,houses.filter(h=>h.mine)),surveyed=Boolean(tile.lidar?.sheds) && (tile.lidar.stats?.density ?? 0)>=1;
+  const recipes=[],[w,n,e,s]=tile.bounds,own=p=>p.x>=w && p.x<e && p.z>=n && p.z<s;
   for (const h of houses) {
-    if (!overlaps(boundsOf(h.building.outer),own)) continue;
+    if (!h.mine) continue;
+    // Next door reads other returns than this tile: in a yard of both, a shed is the affair of the tile it stands in.
+    const joint=h.seers!==lots.home,shed=sheds.get(h);
     const avoid=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2 && overlaps(b.box,h.building.box,26)).map(b=>({outer:b.outer,holes:[]})),blobs=pools.get(h) ?? [];
     for (const b of blobs) b.apron=readApron(tile,[[-1,-1],[1,-1],[1,1],[-1,1]].map(([p,q])=>[b.x+b.ux*p*b.long/2-b.uz*q*b.short/2,b.z+b.uz*p*b.long/2+b.ux*q*b.short/2]),4.5);
-    recipes.push(planYard(h,readYard(tile,h),blobs,{region:tile.region,blocked,avoid,surfaceAt:tile.surfaceAt,attached:Boolean(tile.buildingPlan)}));
+    recipes.push(planYard(h,readYard(tile,h),blobs,{region:tile.region,blocked,avoid,surfaceAt:tile.surfaceAt,attached:Boolean(tile.buildingPlan),shed:joint && shed && !own(shed)?null:shed,surveyed:joint?Boolean(tile.lidar):surveyed,joint}));
   }
   // One partition across neighbours; pools before decks before patios.
   const rank={pool:0,poolDeck:1,patio:2},kept=[],regions=[];
@@ -72,7 +78,7 @@ function make(tile) {
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
   const room=points=>spaceOf(tile).runs('fence',points,{half:.07,step:.35,least:1.6,gap:.12,y1:1.6,owner:'yards'});
-  const fences=()=>planFences(houses,tile.region,{evidence:(a,b)=>lineEvidence(tile,a,b),skip,room:tile.surfaceAt?room:null});
+  const fences=()=>planFences(houses,tile.region,{shared:lots,bounds:tile.bounds,year:h=>tile.housing?.at(h.frame.x,h.frame.z)?.year,skip,room:tile.surfaceAt?room:null});
   // Pieces that ended up in a fence line or a pool give way.
   for (const r of recipes) r.pieces=r.pieces.filter(p=>p.kind.startsWith('site.') || !hard.some(g=>g.kind==='pool' && depthInside(p.x,p.z,g)>0));
   const summary={houses:houses.length,pools:[...pools.values()].reduce((s,l)=>s+l.length,0),stray:stray.length,
@@ -97,7 +103,7 @@ export function generateYards(tile) {
       const l=Math.hypot(b[0]-a[0],b[1]-a[1]);
       if (l>.05 && space.known((a[0]+b[0])/2,(a[1]+b[1])/2)) space.claim('fence',{x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:.08},{id:'yard fence',owner:'yards',y1:run.height});
     }
-    for (const r of plan.recipes) r.pieces=r.pieces.filter(p=>{
+    const stands=(r,p)=>{
       const s=tile.surfaceAt(p.x,p.z);
       if (p.kind==='yard.driveHoop' || p.kind==='yard.cart') {
         if (s!=='ground') return false;
@@ -109,12 +115,22 @@ export function generateYards(tile) {
       // Broad things are dug into a gentle slope and kept off a steep one.
       if (p.box && !p.follows && p.box[0]>.6) {
         const h=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>tile.height(p.x+shape.ux*shape.hu*a-shape.uz*shape.hv*b,p.z+shape.uz*shape.hu*a+shape.ux*shape.hv*b)),low=Math.min(...h),fall=Math.max(...h)-low;
-        if (fall>.5) return false;
+        if (fall>(p.seen?.9:.5)) return false;
         if (fall>.12) p.y=low+fall*.2;
       }
       space.claim('furniture',shape,{id:p.kind,owner,y1:p.h ?? 1});
       return true;
-    });
+    };
+    // Sheds stand close to the fence, and the fence line is only an estimate: one that was measured moves a step before it is given up.
+    const [w,n,e,s]=tile.bounds,nudged=(r,p)=>{
+      const {x,z}=p;
+      for (const d of [.5,1,1.5]) for (let k=0;k<8;k++) {
+        const a=x+Math.cos(k*Math.PI/4)*d,b=z+Math.sin(k*Math.PI/4)*d;
+        if (a>=w && a<e && b>=n && b<s && stands(r,Object.assign(p,{x:a,z:b}))) return true;
+      }
+      return false;
+    };
+    for (const r of plan.recipes) r.pieces=stepsWithPools(r.pieces.filter(p=>stands(r,p) || Boolean(p.seen) && nudged(r,p)));
   }
   const out=assembleYards([...plan.recipes,{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};

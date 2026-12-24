@@ -27,10 +27,10 @@ export function serveLidar(port,lidar,turns) {
     const controller=new AbortController();
     jobs.set(data.id,controller);
     try {
-      const {bounds,origin,buildings,upright,lattice}=data,source=lidar();
+      const {bounds,origin,buildings,upright,play,lattice}=data,source=lidar();
       if (turns) scheduleEvidence(controller.signal,turns,{tx:bounds[0]/256,tz:bounds[1]/256});
       source.most=CACHE*served;
-      const result=await source.load(bounds,origin,{signal:controller.signal,buildings,upright,groundHeight:latticeSampler(lattice)});
+      const result=await source.load(bounds,origin,{signal:controller.signal,buildings,upright,play,groundHeight:latticeSampler(lattice)});
       port.postMessage({id:data.id,result});
     } catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error)});}
     finally {jobs.delete(data.id);}
@@ -39,12 +39,12 @@ export function serveLidar(port,lidar,turns) {
 /** What LidarSource.load reads of a footprint. */
 const plain=b=>({id:b.id,outer:b.outer,holes:b.holes,box:b.box,area:b.area});
 /** lidar.load, in the scout when there is one. lattice: the elevation window rawHeight samples. */
-export function loadLidar(local,bounds,origin,{signal,buildings=[],upright=[],groundHeight,lattice}) {
-  if (!line || !lattice) return local.load(bounds,origin,{signal,buildings,upright,groundHeight});
+export function loadLidar(local,bounds,origin,{signal,buildings=[],upright=[],play=[],groundHeight,lattice}) {
+  if (!line || !lattice) return local.load(bounds,origin,{signal,buildings,upright,play,groundHeight});
   return new Promise((resolve,reject)=>{
     const id=++asked;
     answers.set(id,{resolve,reject});
     signal.addEventListener('abort',()=>{if (answers.delete(id)) {line.postMessage({cancel:id});reject(signal.reason);}},{once:true});
-    line.postMessage({id,bounds,origin,buildings:buildings.map(plain),upright,lattice});
+    line.postMessage({id,bounds,origin,buildings:buildings.map(plain),upright,play,lattice});
   });
 }

@@ -3,18 +3,18 @@
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {areaOf,insideRing,insideShape,lineDistance,rectFrame} from '../recreation/geometry.js';
+import {areaOf,insideRing,lineDistance,rectFrame} from '../recreation/geometry.js';
 import {components,patch} from '../recreation/evidence.js';
 import {colourClass,lightness} from '../recreation/palette.js';
-import {pixelReader} from '../ground/pixels.js';
 
 const HOUSE=/^(house|mobilehome|rowhouse|townhouse)$/;
 const ROAD_HALF={motorway:12,trunk:9,primary:8,secondary:7,tertiary:5.5,residential:4.3,unclassified:4,living_street:3.5,service:2.4,unknown:2};
-export const REACH={side:8,rear:24};
+const OUTBUILDING=64;
+export const REACH={side:8,rear:32};
 
 /** Houses near the tile: {id, frame (u toward the street), front, area, building, door, garage} */
 export function readHouses(tile) {
-  const front=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f])),out=[],box=tile.bounds.map((v,i)=>i<2?v-44:v+44);
+  const front=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f])),out=[],box=tile.bounds.map((v,i)=>i<2?v-60:v+60);
   for (const b of tile.vectors.nearBuildings) {
     if (!overlaps(b.box,box) || (b.minHeight ?? 0)>1 || b.part) continue;
     const area=b.area ?? areaOf({outer:b.outer,holes:[]}),f=front.get(b.id);
@@ -73,15 +73,26 @@ export function blockerIndex(tile,regions=[]) {
   };
 }
 
-/** Adds lot lines to each house: {left,right,rear} reach, side neighbours, and whether each stop is firm. */
-export function readLots(houses,blocked) {
-  const byBuilding=new Map(houses.map(h=>[h.building,h]));
-  const march=(h,u,v,du,dv,max)=>{
+/**
+ * Adds lot lines to each house: {left,right,rear} reach, side neighbours, and whether each stop is firm.
+ * box: only what lies in it is known; then the houses stay as they are and copies of them come back (copy.self is the house).
+ */
+export function readLots(asked,blocked,box=null) {
+  const houses=box?asked.map(h=>({...h,self:h})):asked,byBuilding=new Map(houses.map(h=>[h.building,h]));
+  // What stands in the way does not depend on the box: each way is walked once, its end kept with the house.
+  const walk=(h,u,v,du,dv,max,small)=>{
     for (let d=.6;d<=max;d+=.6) {
       const [x,z]=h.frame.at(u+du*d,v+dv*d),e=blocked(x,z,h.building);
-      if (e && e.kind!=='path') return {d,e,house:e.kind==='building'?byBuilding.get(e.data) ?? null:null};
+      if (e && e.kind!=='path' && !(small && e.kind==='building' && (e.data.area ?? 99)<small)) return {d,e,x,z};
     }
-    return {d:max,e:null,house:null};
+    return null;
+  };
+  const march=(h,u,v,du,dv,max,small=0)=>{
+    const ways=(h.self ?? h).ways??=new Map(),key=`${du},${dv},${u.toFixed(2)},${v.toFixed(2)}`;
+    if (!ways.has(key)) ways.set(key,walk(h,u,v,du,dv,max,small));
+    const q=ways.get(key);
+    if (!q || box && (q.x<box[0] || q.x>box[2] || q.z<box[1] || q.z>box[3])) return {d:max,e:null,house:null};
+    return {d:q.d,e:q.e,house:q.e.kind==='building'?byBuilding.get(q.e.data) ?? null:null};
   };
   for (const h of houses) {
     const {hu,hv}=h.frame,side=s=>{
@@ -91,42 +102,17 @@ export function readLots(houses,blocked) {
       if (near.e) return {reach:Math.min(REACH.side*.75,n?near.d/2:Math.max(1,near.d-1)),house:null,kind:'edge'};
       return {reach:REACH.side*.75,house:null,kind:'open'};
     };
-    const rear=[-.8,0,.8].map(t=>march(h,-hu,t*hv,-1,0,REACH.rear*2)),near=rear.reduce((a,b)=>b.d<a.d?b:a),n=near.house ?? (near.e?.kind==='building'?true:null);
+    // The back yard goes on past its own shed or garage: only homes, streets and water end it.
+    const rear=[-.8,-.3,.3,.8].map(t=>({t,...march(h,-hu,t*hv,-1,0,REACH.rear*2,OUTBUILDING)})),near=rear.reduce((a,b)=>b.d<a.d?b:a),n=near.e?.kind==='building';
     h.sides={'-1':side(-1),'1':side(1)};
-    h.rear=near.e?.kind==='building' && near.e.data.area<60?Math.min(REACH.rear,16):n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
+    h.rear=n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
     h.rearKind=n?'house':near.e?near.e.kind:'open';
+    // A line both sides can agree on: half way to the house behind, or just short of the street or alley.
+    h.rearFirm=Boolean(near.e) && h.rear<REACH.rear;
+    h.rearAt=near.t*hv;
+    h.behind=near.house;
   }
   return houses;
-}
-
-/** Blue water in yards: [{x,z,ux,uz,long,short,area,fill,l}] */
-export function detectPools(tile) {
-  if (!tile.imagery) return [];
-  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-14:v+14),step=.7,cols=Math.round((e-w)/step),rows=Math.round((s-n)/step),mask=new Uint8Array(cols*rows),lum=new Float32Array(cols*rows),p=pixelReader(tile.imagery),c=[0,0,0];
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const x=w+(i+.5)*step,z=n+(j+.5)*step;
-    if (!p.colour(x,z)) continue;
-    const {r,g,b}=p;
-    if (b<84 || b-r<27 || g-r<13) continue;
-    c[0]=r;c[1]=g;c[2]=b;
-    // Water swallows infrared; blue roofs, tarps and cars do not.
-    const v=tile.imagery.ndvi(x,z);
-    // Infrared is stretched differently from survey to survey, so unmistakable pool colour asks less of it.
-    if (v==null || v>(b-r>b*.38 && g-r>b*.2?.035:-.09)) continue;
-    mask[j*cols+i]=1;lum[j*cols+i]=lightness(c);
-  }
-  const skip=[...tile.vectors.water,...tile.vectors.pitches,...tile.vectors.playgrounds,...tile.vectors.pools];
-  const list=components(mask,cols,rows,step,{min:12,origin:[w,n]});
-  return list.filter(b=>b.area>=6 && b.area<190 && b.fill>.42 && b.long<24 && b.short>1.6).map(b=>{
-    let l=0;
-    for (const o of b.cells) l+=lum[o];
-    return {x:b.u,z:b.v,ux:b.ux,uz:b.uz,long:b.long,short:b.short,area:b.area,fill:b.fill,l:l/b.cells.length};
-  }).filter(b=>!skip.some(p=>b.x>p.box[0]-4 && b.x<p.box[2]+4 && b.z>p.box[1]-4 && b.z<p.box[3]+4))
-    .filter(b=>{
-      // Most of it must lie outside roofs.
-      const roofs=tile.vectors.nearBuildings.filter(q=>b.x>q.box[0]-1 && b.x<q.box[2]+1 && b.z>q.box[1]-1 && b.z<q.box[3]+1);
-      return !roofs.some(q=>insideShape(b.x,b.z,{outer:q.outer,holes:[]}) && areaOf({outer:q.outer,holes:[]})>40);
-    });
 }
 
 /** What shows in one back yard: paved apron on the back wall, compact objects on the grass. */
@@ -171,21 +157,3 @@ export function readYard(tile,h) {
   }
   return out;
 }
-
-/** Strength of a thin line along a..b: fences, hedges and their shadows. Grey levels. */
-export function lineEvidence(tile,a,b) {
-  if (!tile.imagery) return 0;
-  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(4,Math.round(l/.8)),dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,c=[0,0,0],lum=(x,z)=>tile.imagery.color(x,z,c)?lightness(c):NaN;
-  let best=0;
-  for (const off of [-1.4,-.7,0,.7,1.4]) {
-    let sum=0,count=0;
-    for (let k=0;k<n;k++) {
-      const x=a[0]+dx*l*(k+.5)/n-dz*off,z=a[1]+dz*l*(k+.5)/n+dx*off,m=lum(x,z),p=lum(x-dz*1.3,z+dx*1.3),q=lum(x+dz*1.3,z-dx*1.3);
-      if (Number.isNaN(m+p+q)) continue;
-      sum+=Math.max(-16,Math.min(16,m-(p+q)/2));count++;
-    }
-    if (count) best=Math.max(best,Math.abs(sum/count));
-  }
-  return best;
-}
-

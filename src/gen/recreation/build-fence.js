@@ -19,9 +19,10 @@ function clearOfLanes(run,tile) {
   return {...run,spans,posts:run.posts.filter(p=>spans.some(s=>on(s.a,p) || on(s.b,p)))};
 }
 /** run from fence.js. collide(ring,y0,y1) is called per panel. */
-export function buildFence(whole,{build,fabric,tile,collide=()=>{},heightAt=tile.height,id=''}) {
-  const run=clearOfLanes(whole,tile);
-  const {style,height:H,colour}=run,fade=FADE[style] ?? 300,[w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s;
+/** whole: this tile builds all of it, panels past its edge too. */
+export function buildFence(asked,{build,fabric,tile,whole=false,collide=()=>{},heightAt=tile.height,id=''}) {
+  const run=clearOfLanes(asked,tile);
+  const {style,height:H,colour}=run,fade=FADE[style] ?? 300,[w,n,e,s]=tile.bounds,own=(x,z)=>whole || x>=w && x<e && z>=n && z<s;
   const paint=COLOURS[colour] ?? COLOURS.galv,y=(x,z)=>heightAt(x,z);
   const chain=style==='chain' || style==='backstop' || style==='cage';
   const spanAt=(x,z)=>{const k=run.spans.findIndex(q=>Math.hypot(q.a[0]-x,q.a[1]-z)<.03);const q=k<0?run.spans.findIndex(s=>Math.hypot(s.b[0]-x,s.b[1]-z)<.03):k;return run.spans[q]?.k ?? q;};
