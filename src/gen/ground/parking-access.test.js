@@ -22,6 +22,14 @@ test('parking bans, perpendicular bays and their paint apply on the specified si
   assert.ok(parking.length && parking.every(q=>q.z>0));
 });
 
+test('a busier street has cars at its kerbs only on the side its plan leaves room for them',()=>{
+  const busy={...edge,cls:'tertiary',density:40},spec=(...kinds)=>kinds.map(kind=>({kind})),free=()=>false;
+  assert.equal(curbStalls([busy],bounds,free).length,0);
+  assert.equal(curbStalls([{...busy,laneSpec:spec('shoulder','lane','lane','shoulder')}],bounds,free).length,0);
+  const cars=curbStalls([{...busy,laneSpec:spec('shoulder','lane','lane','parking')}],bounds,free);
+  assert.ok(cars.length && cars.every(q=>q.z>0));
+});
+
 test('a bus stop reserves only its curb and a crosswalk reserves both',()=>{
   const blocked=curbAccess({busStops:[{point:[15,6]}],paths:[{crosswalk:true,points:[[55,-8],[55,8]],box:[55,-8,55,8]}]},()=>false);
   assert.ok(blocked(18,6,18,4));
