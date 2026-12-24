@@ -64,7 +64,7 @@ const SPECIAL=[
   [/lamp\.residential/,{hp:80,car:7,act:'hinge',dark:true}],[/^(lamp|light)|lightPole|courtLight|\.lamp/,{hp:150,car:10.5,act:'hinge',dark:true}],
   [/^signal\.mast/,{hp:190,car:12,act:'hinge',dark:true}],[/^signal/,{hp:60,car:12,act:'fly',dark:true}],
   [/^pole/,{hp:170,car:13,act:'hinge',wires:true}],[/^pylon/,{hp:900,car:60,act:'hinge',wires:true}],[/utility\.transformer|cabinet/,{hp:120,car:9,act:'fly',spark:true}],
-  [/goal|hoop|netPost|foulPole|flagPole|windsock|mast/i,{act:'hinge'}],[/boat\./,{hp:130,car:7,act:'break'}],[/^wire$/,{hp:1e9,car:1e9,act:'none'}],
+  [/goal|hoop|netPost|foulPole|flagPole|windsock|mast/i,{act:'hinge'}],[/boat\./,{hp:130,car:7,act:'break'}],[/^wire(\.(one|low))?$/,{hp:1e9,car:1e9,act:'none'}],
   // What carries fuel goes up when it breaks.
   [/^industry\.(schoolBus|transitBus|rv|cargoVan|tanker|tankCar|locomotive|dumpTruck|excavator|loader)|^rural\.(airliner|businessJet|twin|highWing|lowWing|tractor|motorhome)/,{hp:170,car:11,act:'break',fuel:true}],
   [/^industry\.(dryVan|reefer(?!Unit)|siteTrailer|boat)|^rural\.(wagon|planter|trailer)/,{hp:140,car:10,act:'break'}],

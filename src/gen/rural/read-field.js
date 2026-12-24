@@ -5,8 +5,10 @@ import {rowSpectrum} from './row-spectrum.js';
 import {rowAxis,rowBlock} from './row-block.js';
 import {headlands,orchardTracks} from './headlands.js';
 import {labelFields} from './label-fields.js';
-import {fromRing,intersect,polygonRegion,rectRegion,toPolygons} from '../ground/clip.js';
+import {fromRing,intersect,polygonRegion,rectRegion,toPolygons,union} from '../ground/clip.js';
 import {area,clamp,inside,sampleLight,subset,touches} from './layout.js';
+import {builtUp} from './label-edge.js';
+import {plantable,setBack} from './set-back.js';
 
 export const HEIGHT={rice:.92,sugarcane:3.2,corn:2.3,soybean:.65,grain:.8,cotton:.95,vegetable:.32,sorghum:1.65,plasticulture:.18,bare:.10,hay:.32};
 export const ROWS={rice:8,grain:8,hay:3,bare:6};
@@ -214,11 +216,20 @@ export function readFields(tile) {
     for (const p of group.slice().sort(order)) add(p);
   }
   for (const p of labelFields(tile,[...claimed,...named])) fields.push(decision(tile,p,[],true));
+  // Yards and road verges come out of every field, whichever source drew it: the ground, the rows and the far view read one shape.
+  const back=fields.length?setBack(tile,fields.map(o=>o.box)):null;
+  const lots=fields.some(o=>!o.fromLabels)?builtUp(tile):[];
+  if (back || lots.length) for (const o of fields.splice(0)) {
+    const kept=back?.[/^(orchard|vineyard)$/.test(o.crop)?'grove':'open'] ?? [];
+    for (const shape of plantable(o.shape,lots.length && !o.fromLabels?union(kept,lots):kept)) {
+      if (touches(shape.box,tile.bounds)) fields.push(shape===o.shape?o:{...o,shape,box:subset(shape.box,tile.bounds)});
+    }
+  }
   for (const o of fields) {
     if (o.crop!=='orchard' || !o.block?.cover) continue;
     const tracks=orchardTracks(o,tile.imagery);
     o.other.push(...tracks);
     lanes.push(...tracks);
   }
-  return {out:fields,pivots,lanes};
+  return {out:fields,pivots,lanes,yards:back || lots.length?toPolygons(union(back?.open ?? [],lots)).map(p=>area(fromRing(p.outer),p.holes.map(fromRing))):[]};
 }

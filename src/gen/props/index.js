@@ -13,9 +13,9 @@ import {spatialBins} from '../../data/spatial-bins.js';
 import {isMinor} from '../roads/network.js';
 import {signalSpan,walkSignals,signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
-import {overheadShare,tallOf} from './overhead.js';
-import {serviceDrops,conductors,distributionPoles,poleJumpers,relayCabinet,spanClear,transformer} from './distribution.js';
-import {contactLines,stationsOf as gridStations} from './contact.js';
+import {poleLines} from './pole-lines.js';
+import {distributionPoles,relayCabinet,transformer} from './distribution.js';
+import {contactLines} from './contact.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
 // Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
@@ -224,30 +224,7 @@ export function generateProps(tile) {
       const t=Math.max(0,Math.min(1,((c.shape.x-a[0])*(b[0]-a[0])+(c.shape.z-a[1])*(b[1]-a[1]))/(d*d || 1)));
       return c.y1>9-3*t*(1-t) && Math.hypot(c.shape.x-a[0]-(b[0]-a[0])*t,c.shape.z-a[1]-(b[1]-a[1])*t)<(c.shape.r ?? 1)+.5;})()));
   };
-  // What the street runs past: towers, the homes' age, an alley behind.
-  const towers=roofs.filter(q=>(tallOf(q) ?? 0)>20),alleys=network.edges.filter(q=>q.service==='alley');
-  const nearLine=(points,x,z,r)=>project(points,x,z).distance<r;
   const fields=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? []),...(tile.cropBoundaries ?? [])];
-  const setting=edge=>{
-    const mid=pointAt(edge.points,edge.length/2),year=tile.housing?.year(mid.x,mid.z) ?? null;
-    const tall=towers.filter(q=>overlaps(q.box,edge.box,40) && nearLine(edge.points,(q.box[0]+q.box[2])/2,(q.box[1]+q.box[3])/2,40+Math.max(q.box[2]-q.box[0],q.box[3]-q.box[1])/2)).length;
-    const alley=edge.service!=='alley' && [.25,.5,.75].some(f=>{
-      const p=pointAt(edge.points,edge.length*f);
-      return alleys.some(q=>{if (!overlaps(q.box,[p.x-70,p.z-70,p.x+70,p.z+70])) return false;const h=project(q.points,p.x,p.z),l=samples(q.points,4).find(s=>Math.hypot(s.x-h.x,s.z-h.z)<4.5);
-        return h.distance>12 && h.distance<70 && l && Math.abs(l.dx*p.dx+l.dz*p.dz)>.85;});
-    });
-    // How much of the frontage, 5 to 20 m back from the kerb on both sides, is under a roof: a street wall is a core.
-    const beside=roofs.filter(q=>overlaps(q.box,edge.box,edge.half+22));
-    let n=0,hit=0;
-    for (const p of samples(edge.points,8)) for (const side of [1,-1]) for (const o of [5,12,20]) {
-      const d=(edge.half+o)*side,x=p.x-p.dz*d,z=p.z+p.dx*d;
-      n++;
-      if (beside.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideRing(q.outer,x,z))) hit++;
-    }
-    // Fields beside it (mapped farmland, or the crop survey's whole fields, bare or sown): a country road, its farmsteads strung along it.
-    const farm=fields.some(q=>q.box && overlaps(q.box,edge.box,60));
-    return {biome:region.biome,year,tall,alley,farm,cover:n?hit/n:0};
-  };
   const mappedPoles=distributionPoles(tile,put,nearestRoad);
   const illuminated=lighting(put);
   // Stop pins can share one landing. Use the pad's position for tile
@@ -317,109 +294,19 @@ export function generateProps(tile) {
     place(kind,spot,yaw,base?{sy:height/base,extra:throw_}:{},{bench:.4,shelter:0,pylon:1.5}[kind] ?? .1,height ?? 1.2);
   }
 
-  // Utility poles along one side of the street, or down the alley; none where the line is buried. A line belongs to its road, not to
-  // the piece between two drives: whether it has one, and on which side, is decided once by the road's name or way, and its spans run on
-  // across nodes. Poles stand where the road crosses the world's 38 m grid lines, the same from every tile.
-  const lines=new Map();
-  /** What the survey says of a line along this edge: {side, poles} where mapped poles, mapped distribution lines or the LiDAR's wires
-   *  run beside it, else null. */
-  const wires=tile.lidar?.wires ?? [],mappedLines=vectors.utilityLines ?? [];
-  const surveyed=(x,z)=>x>=tile.bounds[0] && x<tile.bounds[2] && z>=tile.bounds[1] && z<tile.bounds[3]; // data/lidar/wires.js keeps the tile's own cells
-  function evidence(edge) {
-    const score={'-1':0,'1':0},poles={'-1':[],'1':[]},box=[edge.box[0]-edge.half-14,edge.box[1]-edge.half-14,edge.box[2]+edge.half+14,edge.box[3]+edge.half+14];
-    const beside=(x,z,weight,pole,seen=null)=>{
-      if (x<box[0] || x>box[2] || z<box[1] || z>box[3]) return;
-      const q=project(edge.points,x,z),out=q.distance-edge.half;
-      if (out<-1 || out>12 || q.s<1 || q.s>edge.length-1) return;
-      // A side counts only where the other side was looked at too: a street along a tile's edge has one side in each tile's survey,
-      // and each tile would find the line on its own side.
-      if (seen && !seen(2*q.x-x,2*q.z-z)) return;
-      score[q.side]+=weight;
-      if (pole) poles[q.side].push(pole);
-    };
-    for (const [x,z] of wires) beside(x,z,1,null,surveyed);
-    for (const l of mappedLines) if (overlaps(l.box,box)) for (const p of samples(l.points,2)) beside(p.x,p.z,1);
-    for (const pole of mappedPoles) beside(...pole.spot,4,pole);
-    const side=score['1']>=score['-1']?1:-1,need=Math.max(6,Math.min(16,edge.length*.12));
-    return score[side]>=need?{side,poles:poles[side]}:null;
-  }
-  function utility(edge) {
-    const lane=edge.service==='alley',key=`${edge.cls}|${edge.name || edge.osm || edge.id}`,h=hashString(key);
-    if (edge.freeway || isMinor(edge) && !lane) return;
-    // Evidence beats the odds: a line the survey shows stands on its side, whatever the setting would say. Only where it is silent does the roll decide.
-    const seen=evidence(edge);
-    if (!seen && (edge.oneway && !lane || (h%1000)/1000>=overheadShare(edge,setting(edge)))) return;
-    const pref=(h>>>10)%360*Math.PI/180,mid=pointAt(edge.points,edge.length/2),side=seen?.side ?? (-mid.dz*Math.sin(pref)-mid.dx*Math.cos(pref)>=0?1:-1);
-    // An alley's line just off the pavement, the arms over it; a street's behind the kerb.
-    const off=edge.half+(lane?.35:1.6),step=lane?34:38;
-    if (!lines.has(key)) lines.set(key,[]);
-    // Mapped poles are the line's own (drawn already with the mapped fixtures); stations near one give way to it.
-    const supports=(seen?.poles ?? []).map(({spot,yaw})=>({spot,yaw,p:project(edge.points,...spot),mapped:true})).sort((a,b)=>a.p.s-b.p.s);
-    lines.get(key).push(...supports);
-    for (const st of gridStations(edge.points,step)) {
-      if (supports.some(({p},i)=>i && supports[i-1].p.s<st.s && st.s<p.s && p.s-supports[i-1].p.s<=48)) continue;
-      if (mappedPoles.some(({spot:[x,z]})=>Math.hypot(x-st.x,z-st.z)<14)) continue;
-      // Where a drive or a gate is in the way, a step along the line.
-      for (const shift of [0,2.5,-2.5,5,-5]) {
-        const d=st.s+shift;
-        if (d<.5 || d>edge.length-.5) continue;
-        const p=pointAt(edge.points,d),rx=-p.dz*side,rz=p.dx*side,spot=put.settle('pole.utility',p.x+rx*off,p.z+rz*off,rx,rz,{max:lane?1.6:3,...lane?{road:.1}:{}});
-        if (spot && clear(spot[0],spot[1],2)) {put.reserve('pole.utility',spot);lines.get(key).push({spot,p,yaw:Math.atan2(p.dx,p.dz)});break;}
-      }
-    }
-  }
-  /** Each pole strung to the nearest pole of its line ahead of it, across nodes; a pole stands only where it carries a span. */
-  function stringLines() {
-    const joined=new Set(),supports=new Map();
-    for (const poles of lines.values()) {
-      const spans=new Map();
-      for (const a of poles) {
-        let best=null;
-        for (const b of poles) {
-          if (b===a) continue;
-          const dx=b.spot[0]-a.spot[0],dz=b.spot[1]-a.spot[1],d=Math.hypot(dx,dz);
-          if (d<6 || d>48 || dx*a.p.dx+dz*a.p.dz<d*.5) continue;
-          if (!best || d<best.d) best={b,d};
-        }
-        if (!best) continue;
-        const b=best.b,p=a.spot,q=b.spot,key=[p.join(),q.join()].sort().join('|');
-        if (joined.has(key)) continue;
-        const line=conductors(a,b),ya=tile.height(...p)+9.3,yb=tile.height(...q)+9.3;
-        if (!spanClear(tile,p,q,ya,yb) || line.runs.some(([u,v])=>throughRoof(u,v) || tallUnder(u,v))) continue;
-        joined.add(key);
-        spans.set(key,[a,b,line,ya,yb]);
-      }
-      const carried=new Set([...spans.values()].flatMap(([a,b])=>[a,b]));
-      for (const {spot,yaw,mapped} of carried) {
-        supports.set(spot.join(),spot);
-        if (mapped || !own(...spot)) continue;
-        // Only some stations carry a transformer and a streetlight. The
-        // intermediate poles keep the identical crossarm sockets.
-        const [u,v]=fixedOf(...spot,tile.origin);
-        const kind=hashPoint(Math.round(u),Math.round(v),37)%3?'pole.line':'pole.utility';
-        rows.add(kind,spot[0],tile.height(...spot),spot[1],yaw);
-        put.pole(spot[0],spot[1],.15,10,kind);
-      }
-      for (const [{spot:a},,line,ya,yb] of spans.values()) {
-        if (!own(...a)) continue;
-        rows.add('wire',a[0],ya,a[1],line.yaw,{sy:yb-ya,sz:line.length});
-        poleJumpers(names,line.jumpers,ya,yb);
-      }
-    }
-    serviceDrops(tile,rows,[...supports.values()],roofs);
-  }
-
   contactLines(tile,put,edges.filter(e=>overlaps(e.box,tile.bounds,40)));
+  // The lines before the lamps: a street with poles hangs its lamps on them.
+  const {lamps:onPoles}=poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,
+    lit:(edge,p,spot)=>edge.density>=.6 && lampFrontage(edge,p,fields,roofs) && !illuminated(...spot,30)});
   for (const edge of edges) {
     if (edge.bridge || edge.link || !overlaps(edge.box,tile.bounds,20)) continue;
-    utility(edge);
     if (isMinor(edge)) continue;
     const urban=edge.density>=.6,major=edge.rank>=5;
     const seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
     // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
     const lit=edge.facts?.tags?.lit==='yes';
-    if ((urban || lit) && !edge.freeway) {
+    if ((urban || lit) && !edge.freeway && !onPoles.has(String(edge.name || edge.osm || edge.id))) {
       const gap=major?44:edge.density>2.5?52:78;
       let k=0;
       along(gap,.5,(p,d)=>{
@@ -483,7 +370,6 @@ export function generateProps(tile) {
     }
   }
 
-  stringLines();
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
   // Mailboxes at the mouth of residential drives.
   const posted=new Set();

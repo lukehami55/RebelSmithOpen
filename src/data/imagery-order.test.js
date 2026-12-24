@@ -72,6 +72,16 @@ test('the preferred survey is taken however much faster the others are: they are
   assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
 });
 
+test('the first service is asked for the newest flight of a spot, for colour and infrared alike',async t=>{
+  await setVisit('newest');
+  const rules=[],real=globalThis.fetch;
+  answer=()=>({status:200,ms:0});
+  t.mock.method(globalThis,'fetch',(url,options)=>{rules.push(JSON.parse(new URL(url).searchParams.get('mosaicRule')));return real(url,options);});
+  await (await worker()).prepare(31,17,origin,signal);
+  assert.equal(rules.length,2);
+  for (const r of rules) assert.deepEqual([r.sortField,r.sortValue,r.ascending,r.mosaicOperation],['year','3000',true,'MT_FIRST']);
+});
+
 test('a different aligned origin reuses both bands only for the same ground',async()=>{
   await setVisit('aligned-first');
   answer=()=>({status:200});
@@ -88,19 +98,34 @@ test('a different aligned origin reuses both bands only for the same ground',asy
   assert.deepEqual(asked.sort(),['geo cir','geo rgb']);
 });
 
-test('a refusal falls to the next in the fixed order, colour and infrared together, for this visit only',async ()=>{
+// As if the photographs kept so far had been taken that many days ago.
+const aged=async days=>{
+  const kept=await caches.open('rebelsmith-photo-2');
+  for (const {url} of await kept.keys()) {
+    const r=await kept.match(url);
+    await kept.put(url,new Response(await r.blob(),{headers:{...Object.fromEntries(r.headers),'x-at':String(Date.now()-days*864e5)}}));
+  }
+};
+
+test('a refusal falls to the next in the fixed order, colour and infrared together, and is remembered for a week',async ()=>{
   await setVisit('b');asked=[];
   answer=who=>({status:who==='geo'?403:200,ms:0});
   await (await worker()).prepare(1,0,origin,signal);
   assert.deepEqual(await held(1,0),['USGSNAIPImagery','USGSNAIPImagery']);
   assert.ok(!asked.some(a=>a.startsWith('nmP')),'the third is not asked while the second answers');
-  // The next visit (a reload) asks the preferred survey again, and keeps its answer.
-  await setVisit('c');
-  assert.deepEqual(await held(1,0),[null,null],'a fallback photograph is not kept beyond its visit');
+  // The next visit shows the same place the same way, though the preferred survey answers again by now.
+  await setVisit('c');asked=[];
+  answer=()=>({status:200,ms:0});
+  await (await worker()).prepare(1,0,origin,signal);
+  assert.deepEqual(await held(1,0),['USGSNAIPImagery','USGSNAIPImagery']);
+  assert.deepEqual(asked,[]);
+  // After a week the preferred survey is asked again, and its answer kept for good.
+  await aged(8);await setVisit('c2');
+  assert.deepEqual(await held(1,0),[null,null],'a fallback photograph is not kept beyond its week');
   answer=()=>({status:200,ms:0});
   await (await worker()).prepare(1,0,origin,signal);
   assert.deepEqual(await held(1,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
-  await setVisit('d');
+  await aged(80);await setVisit('d');
   assert.deepEqual(await held(1,0),['GeoPlatformNAIP','GeoPlatformNAIP'],'the preferred survey is kept for later visits');
 });
 
@@ -121,18 +146,20 @@ test('a block reads which survey it is, for whatever is keyed by its photograph'
   const {photoOf}=await import('../gen/ground/lots/grid.js');
   assert.match(photoOf(block),/^naip USGSNAIPImagery@[a-f0-9]{24}$/);
   answer=()=>({status:200,ms:0});
-  await setVisit('g');
+  await aged(8);await setVisit('g');
   assert.equal((await (await worker()).block(3,0,origin,signal)).survey,'GeoPlatformNAIP');
 });
 
-test('two local failures do not suppress the preferred server on other blocks or later visits',async ()=>{
+test('two local failures do not suppress the preferred server on other blocks, or for longer than a week',async ()=>{
   await setVisit('strikes');
   const source=await worker();
   answer=who=>({status:who==='nmP'?200:403});
   for (const bx of [4,5]) assert.equal((await source.block(bx,0,origin,signal)).survey,'USGSNAIPPlus');
   answer=()=>({status:200});
   assert.equal((await source.block(6,0,origin,signal)).survey,'GeoPlatformNAIP');
-  await setVisit('recovered');
+  await setVisit('soon');
+  assert.equal((await source.block(4,0,origin,signal)).survey,'USGSNAIPPlus','a place looks the same when one comes back');
+  await aged(8);await setVisit('recovered');
   assert.equal((await source.block(4,0,origin,signal)).survey,'GeoPlatformNAIP');
 });
 
@@ -189,7 +216,7 @@ test('separate legacy bands, even with conflicting provenance, cannot complete a
 
 test('cache write denial retains the complete fallback locally only within the visit',async t=>{
   await setVisit('quota');
-  t.mock.method(await caches.open('rebelsmith-photo-visit-1'),'put',async()=>{throw Error('quota');});
+  t.mock.method(await caches.open('rebelsmith-photo-2'),'put',async()=>{throw Error('quota');});
   answer=who=>({status:who==='geo'?403:200});
   await (await worker()).prepare(10,0,origin,signal);
   answer=()=>({status:200});
@@ -296,7 +323,9 @@ test('cached survey stamps must agree with the current visit, even when a prefer
   answer=who=>({status:who==='geo'?403:200});
   const backup=await blocks.block(24,0,origin,signal);
   assert.ok(await samePhotos([backup],origin));
-  await setVisit('new-preferred');
+  await setVisit('soon-after');
+  assert.ok(await samePhotos([backup],origin),'a tile made of a remembered fallback stands');
+  await aged(8);await setVisit('new-preferred');
   assert.equal(await samePhotos([backup],origin),false);
   answer=()=>({status:200});
   const good=await blocks.block(24,0,origin,signal);
@@ -304,4 +333,23 @@ test('cached survey stamps must agree with the current visit, even when a prefer
   await setVisit('reload');
   assert.ok(await samePhotos([good],origin));
   assert.equal(await samePhotos([{...good,stamp:'another flight'}],origin),false);
+});
+
+test('a photograph given up at speed settles nothing: the mosaic stands in once, and the photograph is asked for again',async t=>{
+  const {setTraveller}=await import('./hurry.js'),clock=performance.now.bind(performance);
+  t.after(()=>setTraveller({x:0,z:0,vx:0,vz:0}));
+  // Seconds go by twenty times as fast, and one drives at the block at 40 m/s while the servers think.
+  t.mock.method(performance,'now',()=>clock()*20);
+  setTraveller({x:40*512-100,z:256,vx:40,vz:0});
+  await setVisit('speed');
+  answer=who=>({status:200,ms:who==='map'?0:4000});
+  const source=await worker(),block=await source.block(40,0,origin,signal);
+  assert.equal(block.source,'basemap');
+  assert.ok(block.late,'the tile made of it is made again when there is time');
+  assert.deepEqual(await held(40,0),[null,null]);
+  await source.prepare(40,0,origin,signal);
+  assert.deepEqual(await held(40,0),[null,null],'nor does fetching ahead settle on it');
+  setTraveller({x:0,z:0,vx:0,vz:0});
+  answer=()=>({status:200});
+  assert.equal((await source.block(40,0,origin,signal)).survey,'GeoPlatformNAIP');
 });
