@@ -317,7 +317,9 @@ function drawOf(list,garages) {
   return {by,covered,up,low,ids};
 }
 // A car and how far a shadow map may move before it is drawn.
-const REACH=26,listsOf=t=>[t.near,t.mid,t.low,t.far,t.shadow,...t.shades,t.shadowOld,t.shadeOld];
+// Past 190 m kinds of one family are the same dozen pixels and share one far body; in the wide shadow maps (15 cm a texel and up) they
+// share the smallest one's stand-in, which lies inside each of them. Fewer lists sent to the card as cells and cars come and go.
+const REACH=26,FAR_AS={cuvs:'cuvm',cuvl:'cuvm',boxy:'suv',sedann:'sedan',pickupn:'pickup'},SHADE_AS={cuvm:'cuvs',cuvl:'cuvs',boxy:'suv',sedann:'sedan',pickupn:'pickup'};
 /** Matrices of the cars of a cell, end to end, by type, less those out(car) leaves out. */
 function blocksOf(list,out=null) {
   const by={};
@@ -392,13 +394,17 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const low=g('low'),far=g('far'),stand={paint:false,castShadow:true,receiveShadow:false,persist:true};
       const kept={persist:true};
       tiers[type]={near:instanced(group,g('near'),materialOf(type,'near'),24,kept),mid:instanced(group,g('mid'),materialOf(type,'mid'),48,kept),low:instanced(group,low,materialOf(type,'low'),64,kept),
-        far:instanced(group,far,materialOf(type,'far'),128,kept),shadow:instanced(group,proxy(low),proxyMaterial,32,{...stand,inMap:k=>k===0}),
+        far:FAR_AS[type]?null:instanced(group,far,materialOf(type,'far'),128,kept),shadow:instanced(group,proxy(low),proxyMaterial,32,{...stand,inMap:k=>k===0}),
         // The far-body stand-ins kept per map: those of map s cast into maps max(s,1) and on (the nearest takes the low body's).
-        shades:[0,1,2].map(s=>instanced(group,proxy(far),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
+        shades:SHADE_AS[type]?null:[0,1,2].map(s=>instanced(group,proxy(far),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
         // rule.shadeKept false (tools: A/B in one page): the stand-ins written whole every frame, sorted by map, as before.
         shadowOld:instanced(group,proxy(low),proxyMaterial,8,{...stand,persist:false}),shadeOld:instanced(group,proxy(far),proxyMaterial,8,{...stand,persist:false}),cast:[[],[],[]],blocks:[[],[],[]],castN:[0,0,0],blockN:[0,0,0]};
     }
-    for (const t of Object.values(tiers)) {tierAll.push(t);listsAll.push(listsOf(t));}
+    for (const type in tiers) { // each list once: with the kind that made it
+      const t=tiers[type];
+      tierAll.push(t);listsAll.push([t.near,t.mid,t.low,t.far,t.shadow,...t.shades ?? [],t.shadowOld,t.shadeOld].filter(Boolean));
+      t.far??=tiers[FAR_AS[type]].far;t.shades??=tiers[SHADE_AS[type]].shades;
+    }
     const styleOf={};
     letters();
     for (const type of TYPES) for (const style of SPECS[type].wheels ?? [SPECS[type].wheel]) styleOf[style]??=type;
@@ -1104,7 +1110,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     // Parked cars by the cell: most are far, behind, or outside every shadow map, and asked of once.
     cells.forEach(cellOne);
     for (let i=0;i<tierAll.length;i++) {
-      const t=tierAll[i],ls=listsAll[i];
+      const t=tierAll[i];
       // The nearest map takes the low body; all three take the far one, the nearest only when its sorting is out of date. Whole cells'
       // copies are kept on the card (written when they come or move), car-by-car casters pushed each frame.
       if (!rule.shadeKept) {
@@ -1118,7 +1124,6 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
           if (k) far.counts[k]=t.shadeOld.count;
         }
         cascadesNow(near.at);cascadesNow(far.at);
-        for (let k=0;k<ls.length;k++) ls[k].end();
         continue;
       }
       for (let j=0;j<t.castN[0];j++) {const car=t.cast[0][j];t.shadow.push(car.matrix,car);}
@@ -1130,10 +1135,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         for (let j=0;j<t.blockN[k];j++) s.keep(t.blocks[k][j]);
         cascadesNow(s.sorting.at);
       }
-      for (let k=0;k<ls.length;k++) ls[k].end();
       // Let go of this frame's shadow blocks (a cell gone is not kept alive by them).
       for (let k=0;k<3;k++) for (let j=0;j<t.blockN[k];j++) t.blocks[k][j]=null;
     }
+    for (let i=0;i<listsAll.length;i++) for (let k=0,ls=listsAll[i];k<ls.length;k++) ls[k].end();
     for (let i=0;i<wheelAll.length;i++) wheelAll[i].end();
     for (let i=0;i<openedAll.length;i++) {openedAll[i].body.end();openedAll[i].door.end();}
     contact.end();
@@ -1199,7 +1204,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     /** Blacken and wreck a vehicle for good. */
     wreck(car) {if (car.cell) car.cell.blocks=car.cell.draw=car.cell.pic=null;car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
-      for (const t of Object.values(tiers)) for (const l of listsOf(t)) l.dispose();
+      for (const ls of listsAll) for (const l of ls) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();
       for (const o of opened.values()) {o.body.dispose();o.door.dispose();}
       wheelMaterial.dispose();
