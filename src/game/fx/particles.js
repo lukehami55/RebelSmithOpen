@@ -35,7 +35,7 @@ attribute vec4 aPos;attribute vec4 aColor;attribute vec4 aMisc;attribute vec4 aL
 uniform vec4 uFire[4];uniform vec3 uFireTint[4];
 varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
 void main(){
-  vColor=aColor;vMisc=aMisc;vMisc.w=mod(aMisc.w,8.);vLife=aLife;vQ=position.xy*2.;
+  vColor=aColor;float tag=abs(aMisc.w);vMisc=aMisc;vMisc.w=mod(tag,8.);vLife=aLife;vQ=position.xy*2.;
   vec4 mv=viewMatrix*vec4(aPos.xyz,1.);
   float cs=cos(aMisc.x),sn=sin(aMisc.x);
   vTurn=vec2(cs,sn);
@@ -45,7 +45,7 @@ void main(){
   mv.xy+=o;
   // How far this corner stands above the ground it was born on: it thins out there and is never cut off flat.
   // And how far below the ceiling over it, where there is one. Between a low ceiling and the floor both thin it out over less.
-  float up=dot(viewMatrix[1].xy,o),lid=aMisc.w>7.5?floor(aMisc.w/8.)/64.-32.:1e6,room=max(.3,(lid+aPos.y-aLife.w)*.11);
+  float up=dot(viewMatrix[1].xy,o),lid=tag>7.5?floor(tag/8.)/64.-32.:1e6,room=max(.3,(lid+aPos.y-aLife.w)*.11);
   vFoot=min((aPos.y+up-aLife.w)/(.04+min(min(1.1,room),aPos.w*.24)),(lid-up)/(.04+min(min(.9,room),aPos.w*.3)));
   vSize=aPos.w;
   // Fires near by light the cloud from their side.
@@ -60,8 +60,10 @@ void main(){
   float reach=length(mv.xyz);
   vNear=smoothstep(.16,.9,reach/max(aPos.w,.05));
   gl_Position=projectionMatrix*mv;
-  // Judge depth half a puff nearer, so the ground does not cut a hard line through it.
-  vec4 front=projectionMatrix*vec4(mv.xyz*max(.4,1.-aPos.w*.6/max(reach,.01)),1.);
+  // Judge depth half a puff nearer, so the ground does not cut a hard line through it. Not so what has left from under a
+  // ceiling (tag below 0): it would show before the ceiling it is behind, cut off where that comes nearer than half a puff.
+  float nearer=aMisc.w<0.?.6*clamp(1.-(lid-aPos.w*.5)*.25,0.,1.):.6;
+  vec4 front=projectionMatrix*vec4(mv.xyz*max(.4,1.-aPos.w*nearer/max(reach,.01)),1.);
   if(front.w>0.)gl_Position.z=front.z/front.w*gl_Position.w;
 }`;
 const VOLUME=/* glsl */`
@@ -259,8 +261,9 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     C[q]=color[k]+(colorEnd[k]-color[k])*u;C[q+1]=color[k+1]+(colorEnd[k+1]-color[k+1])*u;C[q+2]=color[k+2]+(colorEnd[k+2]-color[k+2])*u;C[q+3]=alpha[i]*Math.min(1,u/fade[i])*tail;
     X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i];X[q+3]=kind[i];
     if (cover) {
-      const c=cover[i];
-      if (roof[i]<1e5) {const h=roof[i]-p[k+1]+32+(c?(c.gx ?? 0)*(p[k]-c.x)+(c.gz ?? 0)*(p[k+2]-c.z):0);if (h<96) X[q+3]+=8*Math.max(1,Math.round(h*64));}
+      const c=cover[i],out=c && (c.rim || c.roof<1e5 && roof[i]!==c.roof),h=roof[i]<1e5?roof[i]-p[k+1]+32+(c?(c.gx ?? 0)*(p[k]-c.x)+(c.gz ?? 0)*(p[k+2]-c.z):0):1e6;
+      if (h<95 || out) X[q+3]+=8*Math.max(1,Math.round(Math.min(h,95)*64));
+      if (out) X[q+3]*=-1;
       if (c && p[k+1]<c.sun+3) {const w=c.sun>1e5?0:Math.max(0,Math.min(1,(p[k+1]-c.sun+3)/6)),d=.6+.4*w*w*(3-2*w);C[q]*=d;C[q+1]*=d;C[q+2]*=d;}
     }
     L[q]=u;L[q+1]=cool[i]?heat[i]*Math.exp(-age[i]/cool[i]):heat[i];L[q+2]=age[i];L[q+3]=foot[i];

@@ -42,7 +42,9 @@ export function createOverhead(ray,sun) {
       }
       // Under a beam or beside a column the ceiling is that of the place next to it, if it has one.
       if (c.beam) {const n=beside(x,y,z,true);if (n) return n;}
-      return c.roof===OPEN && c.sun===-OPEN?null:c;
+      // Open sky beside a ceiling: what hangs there is behind the ceiling's edge for whoever stands under it.
+      if (c.roof===OPEN && !c.rim && c.tried!==cells.size) {c.tried=cells.size;c.rim=beside(x,y,z,true)!==null;}
+      return c.roof===OPEN && c.sun===-OPEN && !c.rim?null:c;
     },
     /** Once a frame: feels its way along the ceilings found, a few rays at a time. Until one is felt (felt) nobody knows where it ends. */
     update(dt) {

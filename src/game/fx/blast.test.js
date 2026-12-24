@@ -112,7 +112,7 @@ test('smoke of a car that blows up in the air thins out at the ground, as any ot
   assert.ok(feet.every(f=>f<-1e5),'far above it there is no ground to thin out at');
 });
 
-const seen=(p,scene)=>{const g=scene.getObjectByName('particles').geometry;return {n:g.instanceCount,at:g.attributes.aPos.array,colour:g.attributes.aColor.array};};
+const seen=(p,scene)=>{const g=scene.getObjectByName('particles').geometry;return {n:g.instanceCount,at:g.attributes.aPos.array,colour:g.attributes.aColor.array,tag:g.attributes.aMisc.array};};
 test('dust raised in the shade of a building is dim, and bright once it has climbed into the sun',()=>{
   const wall=12,ray=(x,y,z,dx,dy)=>dy>.99?null:y<wall?5:null,over=createOverhead(ray,()=>({x:.7,y:.7,z:0,dark:false})),red=(y,sky)=>{
     const scene=new THREE.Scene(),p=createParticles(scene),camera=new THREE.PerspectiveCamera();camera.updateMatrixWorld();
@@ -129,10 +129,11 @@ test('smoke under a deck stays under it, runs out at its edge and climbs on',()=
   for (let k=0;k<40;k++) over.update(.02),over.at(0,.5,0);
   assert.ok(Math.abs(over.at(0,.5,0).roof-6)<.01 && Math.abs(over.at(0,.5,0).out)<1e-6,'the way out is +x');
   for (let k=0;k<60;k++) p.smoke({x:0,y:1+k*.03,z:0,vy:2,lift:.3,size:1,sizeEnd:3,alpha:.5,life:9});
-  let most=0,free=0;
-  for (let t=0;t<11;t+=1/30) {over.update(1/30);p.update(1/30,camera);const {n,at}=seen(p,scene);for (let i=0;i<n;i++) {if (at[i*4]<2.5) most=Math.max(most,at[i*4+1]);else if (at[i*4+1]>8) free++;}}
+  let most=0,free=0,early=0,late=0;
+  for (let t=0;t<11;t+=1/30) {over.update(1/30);p.update(1/30,camera);const {n,at,tag}=seen(p,scene);for (let i=0;i<n;i++) {if (tag[i*4+3]<0 && at[i*4]<2.5) early++;if (tag[i*4+3]>=0 && at[i*4+1]>8) late++;if (at[i*4]<2.5) most=Math.max(most,at[i*4+1]);else if (at[i*4+1]>8) free++;}}
   assert.ok(most<6,'none in the deck: '+most);
   assert.ok(free>0,'some climb on beyond it');
+  assert.deepEqual([early,late],[0,0],'only what has left is taken as behind the edge');
   p.dispose();
 });
 test('a blast throws all it has at once: what is not looked at yet is as the place next to it, and a slope is followed',()=>{
@@ -140,6 +141,17 @@ test('a blast throws all it has at once: what is not looked at yet is as the pla
   for (let k=0;k<6;k++) assert.ok(Math.abs(over.at(k*3-16,1,0)?.roof-6)<1.2,'no hole in the ceiling at '+k);
   const c=over.at(-16,1,0);
   assert.ok(Math.abs(c.gx-.05)<1e-6 && Math.abs(c.gz)<1e-6 && c.felt===false);
+});
+test('what is thrown out beside a deck is behind its edge, what is far from one is not',()=>{
+  const over=createOverhead((x,y,z,dx,dy)=>dy>.99 && x<5 && y<6?6-y:null,()=>({x:0,y:1,z:0,dark:true}));
+  over.at(2,1,0);
+  assert.ok(over.at(9,1,0)?.rim);
+  assert.equal(over.at(40,1,0),null);
+  const scene=new THREE.Scene(),p=createParticles(scene),camera=new THREE.PerspectiveCamera();camera.updateMatrixWorld();p.sky=over.at;
+  p.smoke({x:9,y:1,z:0,size:2,sizeEnd:3,life:4});p.update(.1,camera);
+  const w=seen(p,scene).tag[3];
+  assert.ok(w<0 && -w%8===0,'the kind is kept');
+  p.dispose();
 });
 test('a beam overhead is no ceiling',()=>{
   const over=createOverhead((x,y,z,dx,dy)=>dy>.99 && Math.abs(x)<.4?3:null,()=>({x:0,y:1,z:0,dark:true}));
