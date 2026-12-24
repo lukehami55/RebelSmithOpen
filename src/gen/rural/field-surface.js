@@ -113,7 +113,7 @@ export const FIELD_SURFACE=`
       // Fields keep their own year (render/season-climate.js cropYear): green, tan as they ripen, then stubble and litter over the soil, thin
       // or ploughed in on some land and thick on other, and bare earth about sowing. The change from land to land is slow, for the far
       // country, which knows no parcels, to agree with the near.
-      vec3 cStraw=vec3(.27,.21,.118)*mix(.84,1.12,patchy)*mix(.94,1.06,broad);
+      vec3 cStraw=vec3(.262,.212,.142)*mix(.84,1.12,patchy)*mix(.94,1.06,broad);
       cCrop=mix(cCrop,cStraw*vec3(.92,.9,.86),uCrop.y)*(1.+.19*rowContrast);
       float gKept=mix(.22,.88,smoothstep(.36,.6,gNoise(w*.0043+3.)))*uCrop.z;
       vec3 cBare=mix(pal[4]*mix(.87,1.07,macro),cStraw*(1.+.34*rowContrast),gKept);

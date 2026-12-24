@@ -97,7 +97,7 @@ void leafLay(inout vec3 albedo,vec2 w,float px,float share){
   share*=1.-smoothstep(.05,.35,snowOpen(vec3(w.x,cameraPosition.y,w.y)));
   if (share<=.002) return;
   float old=smoothstep(.08,.5,seasonDormant()),far=smoothstep(.03,.12,px),carpet=smoothstep(.4,.9,share)*.88;
-  vec3 mean=mix(vec3(.21,.105,.032),vec3(.172,.115,.064),old);
+  vec3 mean=mix(vec3(.196,.112,.052),vec3(.165,.117,.076),old);
   if (far<1.) {
     vec2 q=w*9.+vec2(snNoise(w*3.1),snNoise(w*3.1+9.))*2.2,id=floor(q);
     vec2 f=fract(q)-.5;
