@@ -8,6 +8,7 @@ import {overlaps} from '../../data/geography.js';
 import {isMinor,heading} from '../roads/network.js';
 import {isLoose} from '../roads/surface.js';
 import {isDivided} from '../roads/marking-rules.js';
+import {pixelReader} from '../ground/pixels.js';
 import {kerbAt} from './sides.js';
 
 const STREET=/^(trunk|primary|secondary|tertiary|unclassified|residential|living_street)$/;
@@ -24,12 +25,12 @@ const middle=(list,a=0,b=list.length)=>{
 
 /** What the photograph shows across one kerb at s: brightness, warmth, greenness and NDVI from 4 m inside it to 10 m behind, or null. */
 export function acrossKerb(edge,side,s,imagery,at=s=>pointAt(edge.points,s)) {
-  const p=at(s),kerb=kerbAt(edge,s,side),L=new Float32Array(CELLS),W=new Float32Array(CELLS),G=new Float32Array(CELLS),V=new Float32Array(CELLS),c=[0,0,0];
+  const p=at(s),kerb=kerbAt(edge,s,side),L=new Float32Array(CELLS),W=new Float32Array(CELLS),G=new Float32Array(CELLS),V=new Float32Array(CELLS),look=pixelReader(imagery);
   for (let k=0;k<CELLS;k++) {
     // One reading a cell: the signs take three cells together and a front three stations, so more of them tell no more.
-    const d=(kerb+FROM+k*DS)*side,x=p.x-p.dz*d,z=p.z+p.dx*d,v=imagery.ndvi(x,z);
-    if (v==null || !imagery.color(x,z,c)) return null;
-    L[k]=.3*c[0]+.59*c[1]+.11*c[2];W[k]=c[0]-c[2];G[k]=c[1]-(c[0]+c[2])/2;V[k]=v;
+    const d=(kerb+FROM+k*DS)*side;
+    if (!look.at(p.x-p.dz*d,p.z+p.dx*d) || Number.isNaN(look.v)) return null;
+    const {r,g,b,v}=look;L[k]=.3*r+.59*g+.11*b;W[k]=r-b;G[k]=g-(r+b)/2;V[k]=v;
   }
   return {L,W,G,V};
 }

@@ -482,7 +482,11 @@ export function* regionSteps(tile,network,frontage,site) {
   // A front: the strip between the kerb and what is paved behind it, open only where an entrance is mapped or seen (streetscape/fronts.js).
   const laid=tile.fronts?layFronts(edges,tile.fronts,padded):null,rings=list=>polygonRegion(list.map(outer=>({outer})));
   const gaps=laid?union(rings(laid.gaps.map(g=>g.ring)),...laid.stubs.map(q=>corridor(q.points,q.half,{cap:'butt'}))):[];
-  const bed=(strips,cores)=>strips.length?union(subtract(rings(strips),gaps,...streets.lots),subtract(rings(cores),gaps)):[];
+  // Of the aisles, only those that come near a strip are cut from it.
+  const along=laid?laid.strips.map(boxOf):[],beside=streets.lots.filter(r=>r.some(q=>{const b=boxOf(q.map(p=>[p.X/clip.SCALE,p.Y/clip.SCALE]));return along.some(a=>overlaps(a,b));}));
+  // Cut as they are, all wound one way: joining them first would only be done again by the cut.
+  const wound=list=>list.map(ring=>{const r=clip.toRing(ring);return clip.areaOf([r])<0?r.reverse():r;});
+  const bed=(strips,cores)=>strips.length?union(subtract(wound(strips),gaps,...beside),subtract(wound(cores),gaps)):[];
   const beds=laid?bed(laid.strips,laid.cores):[],seenGaps=laid?rings(laid.gaps.filter(g=>!g.map && g.yard).map(g=>g.ring)):[];
   const lots=front.length || beds.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,beds,accessBeds,...streets.centres),2):paved0;
   const own=garageDrives(tile,edges,union(all,lots));
@@ -564,7 +568,7 @@ export function* regionSteps(tile,network,frontage,site) {
   if (seenHard && (street.length || laid?.broad.length)) {
     // The kerb of a street runs on past such ground, with a strip of verge behind it: it opens at a drive, an entrance or a ramp,
     // not wherever a picture reads as paved.
-    const behind=intersect(offset(street,BEHIND),seenHard.all),wide=laid?.broad.length?intersect(subtract(rings(laid.broad),gaps),seenHard.all):[];
+    const behind=intersect(offset(street,BEHIND),seenHard.all),wide=laid?.broad.length?intersect(subtract(wound(laid.broad),gaps),seenHard.all):[];
     const shut=behind.length || wide.length?subtract(union(behind,wide),offset(openings,.3)):[];
     if (shut.length) {
       for (const make of HARD) if (seenHard[make].length) seenHard[make]=subtract(seenHard[make],shut);
@@ -585,6 +589,7 @@ export function* regionSteps(tile,network,frontage,site) {
 }
 /** An entrance is open from the street to what lies behind it: the hair's breadth that rounding leaves between the two would carry the kerb across. */
 export const acrossEntrances=(gaps,behind)=>behind.length?intersect(gaps,offset(intersect(gaps,behind),.03)):[];
+const boxOf=ring=>{const b=[Infinity,Infinity,-Infinity,-Infinity];for (const [x,z] of ring) {b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],z);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],z);}return b;};
 const DOOR=12,LED=5; // metres: the widest driveway; from the ground behind an entrance out to the kerb
 // Stretches that meet do not lie over one another.
 function apart(groups) {

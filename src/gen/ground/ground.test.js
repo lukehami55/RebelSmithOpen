@@ -176,3 +176,13 @@ test('no kerb runs across an entrance where rounding leaves a hair of ground bet
   assert.ok(turn(union(street,lot))>9,'the hair is an outline of its own');
   assert.ok(turn(union(street,lot,acrossEntrances(box(40,9.7,50,12.5),lot)))<.2);
 });
+
+test('a car park stands behind a strip of grass, and opens on to the street only where the strip is cut',()=>{
+  const half=6,outer=[[60,130],[200,130],[200,230],[60,230]],lot={id:'p',outer,holes:[],box:[60,130,200,230]};
+  const t=tile(0,0,{roads:main,parking:[lot]});
+  t.vectors.built=[];t.imagery=aerial(half,(d,x)=>x>60 && x<200 && !(d<3 && !(x>120 && x<130))?'lot':'lawn');
+  generateGround(t);
+  const edge=128+t.network.edges[0].half,paved=(w,e)=>{const r=rectRegion([w,edge+.2,e,edge+1.2]);return areaOf(intersect(t.regions.lots,r))/areaOf(r);};
+  assert.ok(paved(75,110)<.02 && paved(140,185)<.02,'closed on both sides');
+  assert.ok(paved(123,127)>.98,'open at the entrance');
+});
