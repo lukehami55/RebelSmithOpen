@@ -15,7 +15,7 @@ import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {awning,mainFront,plinth} from './retail.js';
 import {nearestDoor,diningBay} from './frontage.js';
-import {shopOpening,shopGlass,shopSign,signColours} from './storefront.js';
+import {shopOpening,shopGlass,shopSign,signColours,paintedWall} from './storefront.js';
 import {promenadeFront} from './promenade-front.js';
 import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
@@ -156,10 +156,13 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
   const exposed=side.code===WALL.brick && storeys>1 && open>2.5 && e.len>3.5;
   copingEdge(sink,e,top,exposed?mix(side.colour,[.46,.42,.36],.6):scale(side.colour,.55),exposed?{h:.17,o:.14}:undefined);
   if (e.len<3.5 || open<2.5) return;
+  // Painted near the street end, where it is read from the walk.
+  const t=p.biz?.anchor,ends=[e.b,e.a].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z);return [u,v,-u,-v][p.front];}),art=t && e.role==='side' && side.code===WALL.brick && open>4 && e.len>9 && p.seed%5<2 && !p.contacts?.[e.i]?.length?
+    paintedWall(sink,e,t,{y0:floor,top,seed,at:ends[0]>ends[1]?0:e.len}):null;
   const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
-    if (touchesWall(p,e,s-.85,s+.85)) continue;
+    if (touchesWall(p,e,s-.85,s+.85) || art && s>art[0] && s<art[1] && floor+k*fh+2.6>art[2]) continue;
     if (k===0) {
       if (i%3!==1) continue;
       const y=Math.max(floor-2.4,Math.min(floor+.26,grade(s)+.03));

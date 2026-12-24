@@ -25,7 +25,7 @@ import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
 import {planServiceCourts} from './service-courts.js';
-import {keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
+import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
@@ -220,6 +220,7 @@ export function planBuildings(tile) {
     const brand=r.biz?.anchor?.brand;
     if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
   }
+  joinStreet(records);
   roadPads(records);
   historicRows(records,tile.housing);
   houseForms(records,tile);

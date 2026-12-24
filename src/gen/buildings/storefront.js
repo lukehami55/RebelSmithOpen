@@ -138,6 +138,17 @@ function name(sink,F,t,s,y0,y1,maxW,ink,o,{h=Infinity,min=.13}={}) {
   return k;
 }
 
+/** The shop's name painted large on its bare side wall, as old brick towns do. -> the stretch it takes, or null. */
+export function paintedWall(sink,e,t,{y0,top,seed,at}) {
+  const w=Math.min(9,e.len*.6),h=Math.min(2.6,(top-y0)*.42,w*.42),s=Math.max(w/2+.6,Math.min(e.len-w/2-.6,at));
+  if (h<1.1 || w<4) return null;
+  const {field,ink}=signColours(t,seed),y=top-.7-h,dull=c=>mix(c,[.42,.33,.27],.22),T=sink.buf('bldgTrim');
+  sheet(T,e.F,s-w/2,s+w/2,y,y+h,.012,dull(field),PAINT);
+  const k=name(sink,e.F,t,s,y+.12,y+h-.12,w-.5,dull(ink),.03,{h:.95,min:.24});
+  if (k) recordSign(sink,e.F,s-w/2,s+w/2,y,y+h,.03,0,t.text);
+  return [s-w/2-.6,s+w/2+.6,y-.2];
+}
+
 /** A canvas awning over the whole front, its name on the slope. shape: 0 shed, 1 quarter round, 2 deep valance. */
 export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,stripe=false}={}) {
   const T=sink.buf('bldgTrim'),x=[FINISH.dark,0],val=shape===2?.42:.24,n=shape===1?4:1,H=y1-y0;
