@@ -273,7 +273,9 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       dress:U,wide:U,gait:U,stance:U,word:U,busy:U,carry:U,phone:U,fold:U,pack:U,reading:U,gaze:U,arms:U,hold:U,arm0:U,arm1:U,transition:U,vanish:U,
       brute:U,lead:U,with:U,friend:U,beside:U,roomAt:U,abreast:U,gapX:U,gapZ:U,off:U,toward:U,watch:U,waiting:U,intent:U,crossing:U,curb:U,curbAt:U,
       onRoad:U,gy:U,visit:U,nextVisit:U,seated:U,talking:U,clipPhase:U,gaitSpeed:U,delay:U,scan:U,turn:U,bend:U,fromX:U,fromZ:U,dodgeYaw:U,startle:U,
-      faced:U,turned:U,hurt:U,rising:U,riseT:U,fallYaw:U,fallClip:U,bumped:U,tx:U,tz:U,boardLift:U,clearIn:U,blockTime:U,wallX:U,wallZ:U,wallUntil:U,walls:U,face:U,pump:U,hose:U,hand:U};
+      faced:U,turned:U,hurt:U,rising:U,riseT:U,fallYaw:U,fallClip:U,bumped:U,tx:U,tz:U,boardLift:U,clearIn:U,blockTime:U,wallX:U,wallZ:U,wallUntil:U,walls:U,face:U,pump:U,hose:U,hand:U,
+      // What others hang on them: traffic (stops for whoever walks), and the body everything else bumps into.
+      walks:true,body:U};
     along(path,s,pt);
     p.x=pt.x-pt.dz*p.side;p.z=pt.z+pt.dx*p.side;p.y=world.groundAt(p.x,p.z,pt.y+1)?.y ?? pt.y;
     p.yaw=Math.atan2(pt.dx*p.dir,pt.dz*p.dir);
