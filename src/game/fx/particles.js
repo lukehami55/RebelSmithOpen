@@ -35,7 +35,7 @@ attribute vec4 aPos;attribute vec4 aColor;attribute vec4 aMisc;attribute vec4 aL
 uniform vec4 uFire[4];uniform vec3 uFireTint[4];
 varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
 void main(){
-  vColor=aColor;vMisc=aMisc;vLife=aLife;vQ=position.xy*2.;
+  vColor=aColor;vMisc=aMisc;vMisc.w=mod(aMisc.w,8.);vLife=aLife;vQ=position.xy*2.;
   vec4 mv=viewMatrix*vec4(aPos.xyz,1.);
   float cs=cos(aMisc.x),sn=sin(aMisc.x);
   vTurn=vec2(cs,sn);
@@ -45,6 +45,8 @@ void main(){
   mv.xy+=o;
   // How far this corner stands above the ground it was born on: it thins out there and is never cut off flat.
   vFoot=(aPos.y+dot(viewMatrix[1].xy,o)-aLife.w)/(.04+min(1.1,aPos.w*.24));
+  // And how far below the ceiling over it, where there is one.
+  if(aMisc.w>7.5)vFoot=min(vFoot,(floor(aMisc.w/8.)/64.-32.-dot(viewMatrix[1].xy,o))/(.04+min(.9,aPos.w*.3)));
   vSize=aPos.w;
   // Fires near by light the cloud from their side.
   vGlow=vec3(0.);vGlowAt=vec3(0.,0.,1e-4);
@@ -131,7 +133,8 @@ void main(){
     vec3 N=normalize(vec3(q*.95+(vec2(m,n)-.5)*1.2,.7));
     float sun=side(N,sunAt);
     vec3 l=vec3(turned(vGlowAt.xy),vGlowAt.z)/max(1e-3,length(vGlowAt));
-    c=vColor.rgb*(.72+.5*e)*(uLight*(.5+.4*m+.25*sunAt.y*q.y)+uSunTint*sun*sun*shade*1.25+vGlow*mix(1.,side(N,l),min(1.,length(vGlowAt)))*(.45+.75*m));
+    c=vColor.rgb*(.72+.5*e)*(uLight*(.5+.4*m+.25*sunAt.y*q.y)+uSunTint*sun*sun*shade*1.25)
+      +max(vColor.rgb,vec3(.17,.15,.14)*uDark)*(.72+.5*e)*vGlow*mix(1.,side(N,l),min(1.,length(vGlowAt)))*(.45+.75*m);
     if(heat>.01){
       // Bulges burn first and longest; then the outside goes to soot and the fire is seen in the folds.
       float t=heat*(1.32-.42*r)-.3+bump*mix(-.35,.72,smoothstep(.25,.75,heat));
@@ -149,7 +152,10 @@ void main(){
     vec3 N=normalize(vec3(q*.9+(vec2(m,n)-.5)*1.3,.75));
     vec2 lit=turned(uSunView.xy);
     float sun=clamp(dot(N,vec3(lit,uSunView.z))*.6+.45,0.,1.);
-    c=vColor.rgb*(uLight*(.72+.28*m)+uSunTint*sun*sun*(1.-.35*dens)+vGlow*(.4+.5*m));
+    c=vColor.rgb*(uLight*(.72+.28*m)+uSunTint*sun*sun*(1.-.35*dens));
+    // Soot at night takes the colour of the fire under it, on the side that faces it.
+    vec3 l=vec3(turned(vGlowAt.xy),vGlowAt.z)/max(1e-3,length(vGlowAt));
+    c+=max(vColor.rgb,vec3(.17,.15,.14)*uDark)*vGlow*(.4+.5*m)*mix(1.,.35+1.1*side(N,l),min(1.,length(vGlowAt))*uDark);
     if(kind>1.5){
       float t=heat*(1.-smoothstep(0.,.8,u)*1.1)-r*.34+(n-.5)*1.25+(m-.5)*.6;
       c=mix(c,ramp(t),smoothstep(.1,.42,t));
@@ -182,7 +188,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-function layer(scene,capacity,additive,uniforms) {
+function layer(scene,capacity,additive,uniforms,hung=null) {
   const quad=new THREE.InstancedBufferGeometry();
   quad.setAttribute('position',new THREE.Float32BufferAttribute([-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0],3));
   quad.setIndex([0,1,2,0,2,3]);
@@ -199,16 +205,22 @@ function layer(scene,capacity,additive,uniforms) {
   const F=n=>new Float32Array(capacity*n);
   const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1),wide=F(1),foot=F(1),cool=F(1),sway=F(1);
   const alive=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
-  let head=0,live=0;
+  // What hangs over each (see `sky` below), and the height at which it is cut: past the edge of a ceiling that climbs out of the way.
+  const cover=additive?null:new Array(capacity).fill(null),roof=F(1);
+  // Places nobody has, last given back first taken.
+  const free=new Int32Array(capacity);
+  let spare=0,live=0;
+  const refill=()=>{spare=0;for (let i=capacity-1;i>=0;i--) free[spare++]=i;};
+  refill();
   function slot(weak) {
-    for (let k=0;k<capacity;k++) {const i=(head+k)%capacity;if (!alive[i]) {head=(i+1)%capacity;return i;}}
+    if (spare) return free[--spare];
     if (weak) return -1;
     let best=0,u=-1;
     for (let i=0;i<capacity;i+=3) {const q=age[i]/life[i];if (q>u) {u=q;best=i;}}
     return best;
   }
   function emit(o) {
-    if (live>capacity*.82 && o.weak) return;
+    if (o.weak && live>capacity*.82) return;
     const i=slot(o.weak);
     if (i<0) return;
     alive[i]=1;
@@ -222,6 +234,16 @@ function layer(scene,capacity,additive,uniforms) {
     heat[i]=o.heat ?? 0;wind[i]=o.wind ?? 0;ease[i]=o.ease ?? 2;
     // wide: broader than tall. foot: the ground under it, where it thins out. cool: seconds in which its heat falls to a third. sway: how it wanders.
     wide[i]=o.wide ?? 1;foot[i]=o.foot ?? -1e6;cool[i]=o.cool ?? 0;sway[i]=o.sway ?? 0;
+    if (cover) {const c=cover[i]=hung.sky && kind[i]!==FLAME && kind[i]!==DROP && kind[i]!==SPRAY && size[i*2+1]>.7?hung.sky(o.x,o.y,o.z):null;roof[i]=c && c.roof>o.y+.2?c.roof:1e6;}
+  }
+  /** Smoke under a ceiling: it flattens against it, runs along it to where it ends, and climbs on from there. */
+  function under(i,k,dt) {
+    const c=cover[i],dx=p[k]-c.x,dz=p[k+2]-c.z;
+    if (c.edge[Math.floor(Math.atan2(dz,dx)/6.28319*8+8.5)&7]**2<dx*dx+dz*dz) {roof[i]+=dt*9;v[k+1]+=dt*.6;if (roof[i]>c.roof+30) roof[i]=1e6;return;}
+    const u=age[i]/life[i],top=roof[i]-(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.3;
+    if (p[k+1]<=top) return;
+    p[k+1]+=(Math.max(top,Math.min(p[k+1],roof[i]-1.2))-p[k+1])*Math.min(1,dt*7);
+    if (v[k+1]>0) {const a=c.out+(seed[i]-.5)*2.4,w=v[k+1]*.8;v[k+1]=0;v[k]+=Math.cos(a)*w;v[k+2]+=Math.sin(a)*w;}
   }
   const view=new THREE.Vector3();
   function write(o,i,camera) {
@@ -230,6 +252,11 @@ function layer(scene,capacity,additive,uniforms) {
     const tail=kind[i]===FLAME || kind[i]===BALL && !additive?Math.min(1,(1-u)*2.2):(1-u)*(1-u*u*.3);
     C[q]=color[k]+(colorEnd[k]-color[k])*u;C[q+1]=color[k+1]+(colorEnd[k+1]-color[k+1])*u;C[q+2]=color[k+2]+(colorEnd[k+2]-color[k+2])*u;C[q+3]=alpha[i]*Math.min(1,u/fade[i])*tail;
     X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i];X[q+3]=kind[i];
+    if (cover) {
+      if (roof[i]<1e5) {const h=roof[i]-p[k+1]+32;if (h<96) X[q+3]+=8*Math.max(1,Math.round(h*64));}
+      const c=cover[i];
+      if (c && p[k+1]<c.sun+3) {const w=c.sun>1e5?0:Math.max(0,Math.min(1,(p[k+1]-c.sun+3)/6)),d=.6+.4*w*w*(3-2*w);C[q]*=d;C[q+1]*=d;C[q+2]*=d;}
+    }
     L[q]=u;L[q+1]=cool[i]?heat[i]*Math.exp(-age[i]/cool[i]):heat[i];L[q+2]=age[i];L[q+3]=foot[i];
     if (stretch[i]) { // align a streak with its motion on screen
       view.set(v[k],v[k+1],v[k+2]).transformDirection(camera.matrixWorldInverse);
@@ -246,12 +273,13 @@ function layer(scene,capacity,additive,uniforms) {
       if (!alive[i]) continue;
       age[i]+=dt;
       if (age[i]<0) continue;
-      if (age[i]>=life[i]) {alive[i]=0;continue;}
+      if (age[i]>=life[i]) {alive[i]=0;free[spare++]=i;if (cover) cover[i]=null;continue;}
       const k=i*3,d=Math.exp(-drag[i]*dt);
       v[k]*=d;v[k+1]=v[k+1]*d+lift[i]*dt;v[k+2]*=d;
       if (wind[i]) {const w=wind[i]*dt;v[k]+=(windX-v[k])*w;v[k+2]+=(windZ-v[k+2])*w;}
       p[k]+=v[k]*dt;p[k+1]+=v[k+1]*dt;p[k+2]+=v[k+2]*dt;
       if (sway[i]) {const w=sway[i]*dt,f=seed[i]*6.283;p[k]+=Math.sin(age[i]*1.3+f)*w;p[k+1]+=Math.sin(age[i]*.9+f*3)*w*.4;p[k+2]+=Math.sin(age[i]*1.1+f*2)*w;}
+      if (cover && roof[i]<1e5) under(i,k,dt);
       if (p[k+1]<floor[i]) {p[k+1]=floor[i];v[k+1]*=-.35;v[k]*=.6;v[k+2]*=.6;}
       spin[i*2]+=spin[i*2+1]*dt;
       n++;
@@ -280,12 +308,14 @@ function layer(scene,capacity,additive,uniforms) {
     }
     return seen;
   }
-  return {emit,update,through,get live() {return live;},capacity,clear() {alive.fill(0);},dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();}};
+  return {emit,update,through,get live() {return live;},capacity,clear() {alive.fill(0);cover?.fill(null);refill();},dispose() {veils.delete(mesh);scene.remove(mesh);quad.dispose();material.dispose();}};
 }
 
 export function createParticles(scene,{detail=1,room=1}={}) {
   const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8},uFire={value:Array.from({length:LIT},()=>new THREE.Vector4())},uFireTint={value:Array.from({length:LIT},()=>new THREE.Vector3())};
-  const smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark,uFire,uFireTint}),fire=layer(scene,Math.round(800*detail),true,{map,uFire,uFireTint});
+  // sky(x,y,z): what is over a place, asked once for each puff: {roof: height of a ceiling (1e6: none), x, z, edge: metres to where it ends, eight
+  // ways round, out: the way out, sun: the height from which the sun is seen (-1e6: from the ground)}, or null.
+  const hung={sky:null},smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark,uFire,uFireTint},hung),fire=layer(scene,Math.round(800*detail),true,{map,uFire,uFireTint});
   let clock=0;
   const all={map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},
@@ -308,6 +338,7 @@ export function createParticles(scene,{detail=1,room=1}={}) {
       smoke.update(dt,camera,wx,wz);fire.update(dt,camera,wx,wz);
     },
     through:smoke.through,
+    set sky(f) {hung.sky=f;},
     get live() {return smoke.live+fire.live;},
     get load() {return smoke.live/smoke.capacity;},
     clear() {smoke.clear();fire.clear();},

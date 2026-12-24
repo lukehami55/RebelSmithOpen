@@ -4,6 +4,7 @@ import {DIRT,createParticles} from './particles.js';
 import {createSkids,createDecals,createWounds} from './marks.js';
 import {createBlasts,matterOf} from './blast.js';
 import {createPanes} from './panes.js';
+import {createOverhead} from './overhead.js';
 import {env} from '../../render/environment.js';
 import {createDebris} from './debris.js';
 import {createFlames} from './flames.js';
@@ -28,6 +29,8 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     onHit(d,speed) {if (speed>4 && d.s.x>.1) {const k=Math.min(1,d.s.x*3);puff({x:d.p.x,y:d.p.y,z:d.p.z,vy:.5,size:.12+.2*k,sizeEnd:.5+.8*k,r:.45,g:.42,b:.375,alpha:.12+.1*k,life:.8,drag:2,weak:true});}}});
   const o={},eye=new THREE.Vector3(),emitters=new Map();
   const blasts=createBlasts({particles,glow,debris,wounds,world,r,R,far:(x,y,z)=>far(x,y,z),snow:()=>env.uSnow.value});
+  const over=world.raycast?createOverhead((x,y,z,dx,dy,dz,max)=>world.raycast(x,y,z,dx,dy,dz,max,{posts:false,ground:false})?.t ?? null,()=>{const s=env.uSun.value;return {x:s.x,y:s.y,z:s.z,dark:env.uNight.value>=.5};}):null;
+  particles.sky=over?.at ?? null;
   const reset=()=>{for (const k in o) delete o[k];return o;};
   const puff=p=>particles.smoke(Object.assign(reset(),p)),spark=p=>particles.fire(Object.assign(reset(),p)),ball=p=>particles.ball(Object.assign(reset(),p));
   function tongue(x,y,z,size,heat,vx=0,vy=1.2,vz=0,life=.6) {
@@ -216,11 +219,11 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     /** Old name kept for small fires. */
     burn(x,y,z,size,k=1) {tongue(x+r(-.4,.4)*size,y,z+r(-.4,.4)*size,size*1.3,k,0,1.4,0,.6);if (R()<.4) puff({x,y:y+.6*size,z,vy:r(1.4,2.4),size:size*.45,sizeEnd:size*r(1.5,2.3),r:.05,g:.048,b:.046,r2:.2,g2:.2,b2:.2,alpha:.4*k,life:r(2,3.6),drag:.5,lift:.3,spin:r(-.6,.6),fadeIn:.12,weak:true});},
     splash(x,y,z,k) {drops(x,y+.05,z,k);},
-    clear() {particles.clear();debris.clear();skids.clear();decals.clear(()=>true);wounds.clear();panes.clear();blasts.clear();emitters.clear();flames.clear();glow.clear();},
+    clear() {particles.clear();debris.clear();skids.clear();decals.clear(()=>true);wounds.clear();panes.clear();blasts.clear();over?.clear();emitters.clear();flames.clear();glow.clear();},
     update(dt,camera) {
       eye.setFromMatrixPosition(camera.matrixWorld);
       for (const [key,e] of emitters) {e.idle+=dt;if (e.idle>4) emitters.delete(key);}
-      blasts.update(dt);particles.update(dt,camera);skids.update();debris.update(dt,camera);flames.update(dt,camera,particles.wind,particles.through);glow.update(dt,camera,world);tracers.update(dt,camera);
+      over?.update(dt);blasts.update(dt);particles.update(dt,camera);skids.update();debris.update(dt,camera);flames.update(dt,camera,particles.wind,particles.through);glow.update(dt,camera,world);tracers.update(dt,camera);
     },
     dispose() {particles.dispose();skids.dispose();decals.dispose();wounds.dispose();panes.dispose();debris.dispose();glow.dispose();tracers.dispose();flames.dispose();},
   };

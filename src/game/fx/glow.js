@@ -181,7 +181,7 @@ export function createGlow(scene,{light=false,lit=null}={}) {
         let i=0;
         for (const b of blasts.slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.size*.12,b.z,b.size*1.5,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
         // What burns on lights its smoke at night, the nearest and largest first.
-        if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=1.1*night*f.k*f.flicker;lit(i++,f.x,f.y,f.z,f.radius,k,.33*k,.07*k);}
+        if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=3*night*f.k*f.flicker;lit(i++,f.x,f.y,f.z,f.radius*1.5,k,.33*k,.07*k);}
         for (;i<LIT;i++) lit(i,0,0,0,0);
       }
       pools.count=c;pools.visible=c>0;blooms.count=b;blooms.visible=b>0;
