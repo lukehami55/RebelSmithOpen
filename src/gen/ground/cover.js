@@ -13,6 +13,7 @@ import {evidenceOf} from '../../world/feature-evidence.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
 import {plantedVerges} from './planted-verges.js';
+import {mownOf} from './mown.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
@@ -74,9 +75,12 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
       const x=w+i*step+size*.5,z=n+row*step+size*.5;
       const dx=heights[mid+k+1]-heights[mid+k-1],dz=heights[base+k]-heights[prev+k];
       const slope2=(dx*dx+dz*dz)/(4*size*size),height=heights[mid+k];
-      if (slope2<.36 && height<region.treeline-160) continue;
+      if (slope2<(region.arid?.17:.36) && height<region.treeline-160) continue;
       const line=o?.mPerDegLat?treeline(o.centerLat-z/o.mPerDegLat,o.centerLon+x/o.mPerDegLon):region.treeline;
-      const slope=Math.sqrt(slope2),steep=(slope-.60)/.36>hashPoint(x,z,805)/4294967296;
+      const slope=Math.sqrt(slope2);
+      // In dry country a slope that shows no green is the rock itself, from the angle loose ground stops lying at, and all of it.
+      const bald=region.arid && px?.at(x,z) && Number.isFinite(px.v)?1-ramp(px.v,.05,.17):0;
+      const steep=(slope-.60+.17*bald)/(.36-.28*bald)>hashPoint(x,z,805)/4294967296;
       if (!steep && height<line-12) continue;
       const exposure=ramp(slope,.12,.7);
       const source=imagery?.blocks?.get(Math.floor(x/512)+','+Math.floor(z/512))?.source;
@@ -111,7 +115,8 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
   const condition=new Uint8Array(cols*rows).fill(region.arid?90:150),lie=new Uint8Array(cols*rows).fill(255);
   const base=region.arid?CLASS.gravel:CLASS.lawn;
-  if (!imagery) {data.fill(base);mapped(tile,grid,base,condition,lie);return {grid,condition,lie};}
+  const mown=region.arid?null:mownOf(vectors,grid.bounds),rest=i=>mown && mown(w+(i%cols+.5)*step,n+(Math.floor(i/cols)+.5)*step)<=0?CLASS.rough:base;
+  if (!imagery) {for (let i=0;i<data.length;i++) data[i]=rest(i);mapped(tile,grid,base,condition,lie);return {grid,condition,lie};}
   // Figures drift with position (world/evidence-ground.js): one lawn is never two colours across a tile edge.
   const near=step<=1.01,ground=near?groundToneOf(imagery):tile.groundTone ?? null,wide=evidenceOf(tile).tone,cal={...FAR},mean={};
   const blank=()=>new Float32Array(cols*rows),paved=blank(),span=blank(),bright=blank(),cast=blank(),usual=blank(),lush=blank();
@@ -148,17 +153,18 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   for (let r=reach;r<rows-reach;r++) roughRow(lum,texture,cols,r,reach);
   // Near tiles share the plant kit's crown reading; the coarse far field judges by tone alone.
   const canopy=step<=1.01 && tile.surfaceAt?canopyOf(tile):null,yard=tile.buildingDistance ?? null;
-  const woods=createGrid(bounds,step,Uint8Array),fields=createGrid(bounds,step,Uint8Array),marsh=createGrid(bounds,step,Uint8Array),beach=createGrid(bounds,step,Uint8Array),homes=createGrid(bounds,step,Uint8Array);
+  const woods=createGrid(bounds,step,Uint8Array),fields=createGrid(bounds,step,Uint8Array),marsh=createGrid(bounds,step,Uint8Array),beach=createGrid(bounds,step,Uint8Array),homes=createGrid(bounds,step,Uint8Array),parks=createGrid(bounds,step,Uint8Array);
   const fill=(list,target,value=1)=>{for (const p of list) if (overlaps(p.box,bounds)) fillPolygon(target,[p.outer,...p.holes],value);};
   fill(vectors.woods,woods);fill(vectors.farmland,fields);if (tile.ruralFarmland) fill(tile.ruralFarmland,fields);fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
+  fill((vectors.land ?? []).filter(p=>p.kind==='park'),parks);
   // What is grown decides the finish, how green the whole field is its depth, and its rows how they lie.
   const finishes=plantedFields(tile,fields);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
     const v=veg[i],l=lum[i],glow=bright[i];
-    if (Number.isNaN(v) && fields.data[i]<2) {data[i]=base;condition[i]=lush[i]*255;continue;}
+    if (Number.isNaN(v) && fields.data[i]<2) {data[i]=rest(i);condition[i]=lush[i]*255;continue;}
     // Watered turf is leafier in infrared and greener than the ground round it; straw is neither. Only so much either way.
     const apart=Math.max(-.24,Math.min(region.arid?.5:.2,(fresh[i]-usual[i])*(region.arid?4.5:2.4)+(v-.8)*.22));
     const wet=turfCondition(lush[i]+apart,fresh[i],warm[i],v*span[i]+paved[i],region.arid);
@@ -176,7 +182,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
     if (l<glow*.45) {data[i]=SHADE;continue;}
     if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
-    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16)?CLASS.rough:CLASS.lawn;
+    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16) || mown && mown(x,z)<=0 && !(parks.data[i] && texture[i]<.1)?CLASS.rough:CLASS.lawn;
     else if (region.arid) {
       // Dry washes and graded earth often show a small infrared response.
       // Read the redder, smooth stretches as soil before admitting straw.
@@ -196,7 +202,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
-  inherit(grid,woods,base);
+  inherit(grid,woods,rest);
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
@@ -408,7 +414,7 @@ function mapped(tile,grid,base,condition,lie) {
 }
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
-function inherit(grid,woods,base) {
+function inherit(grid,woods,rest) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -429,7 +435,7 @@ function inherit(grid,woods,base) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY?CLASS.forest:base;
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.

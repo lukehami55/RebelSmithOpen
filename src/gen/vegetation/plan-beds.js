@@ -8,8 +8,8 @@ import {fixedOf} from '../../core/fixed.js';
 const CATALOGUE={
   arid:{row:['creosote','agave','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
   tropic:{row:['shrub','boxwood','fern'],accent:['bunchgrass','yucca','fern','flowers'],corner:'sapling',hedge:true,flowers:.14},
-  warm:{row:['boxwood','shrub','boxwood'],accent:['bunchgrass','flowers','juniper'],corner:'columnar',hedge:true,flowers:.12},
-  cold:{row:['boxwood','shrub','juniper'],accent:['bunchgrass','juniper','flowers'],corner:'columnar',hedge:true,flowers:.1},
+  warm:{row:['boxwood','shrub','boxwood'],accent:['bunchgrass','flowers','juniper'],corner:'shrub',columns:0,hedge:true,flowers:.12},
+  cold:{row:['boxwood','shrub','juniper'],accent:['bunchgrass','juniper','flowers'],corner:'shrub',columns:.14,hedge:true,flowers:.1},
 };
 export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:r.warm || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
 
@@ -158,12 +158,13 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       bed(start,a);start=Math.max(start,b);
     }
     bed(start,l-.3);
+    const columns=random()<(book.columns ?? 0);
     if (isFront && l>5 && recipe!=='hedge' && random()<.55) for (const d of [.7,l-.7]) {
-      // Corner evergreens frame the facade.
+      // A taller bush frames the facade at its corners; now and then, where winters are cold, a pair of arborvitae.
       if (blocked(d)) continue;
       const [x,z]=at(d,1),k=.26+.16*random();
-      if (book.corner==='columnar') plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
-      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.8,sz:.8});
+      if (columns) plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
+      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:book.corner==='shrub'?.72+k*.5:.8,sz:.8});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
     for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(book===CATALOGUE.arid?1.06+.75*random():1)) {

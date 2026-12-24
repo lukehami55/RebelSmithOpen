@@ -46,7 +46,9 @@ const families={
 };
 const family=[];
 for (const [name,list] of Object.entries(families)) for (const code of list) family[code]=name;
-const dry=code=>family[code]==='desert' || family[code]==='highdesert';
+// The mountains of Arizona and New Mexico are built like the Rockies' but stand in dry country: brush, bare soil and rock, no lawn of
+// their own.
+const dry=code=>family[code]==='desert' || family[code]==='highdesert' || +code===23 || +code===79;
 const clamp=x=>Math.max(0,Math.min(1,x));
 
 // Approximate climatic timberline in metres ASL. Oceanic ranges and

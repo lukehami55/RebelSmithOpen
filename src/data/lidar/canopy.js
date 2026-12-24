@@ -259,6 +259,7 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     crown.multi+=Number(points.nr[i]>1);
     crown.hag.push(points.hag[i]);
   }
+  const habits=habitOf(crowns,model,label);
   const out=[];
   for (const crown of crowns.values()) {
     const area=crown.cells*cell*cell;
@@ -287,7 +288,23 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     out.push({x:crown.x/crown.weight,z:crown.z/crown.weight,height:top,radius:Math.sqrt(area/Math.PI),
       ...(branching?{branching:true}:{}),
       density:Math.min(1,Math.max(.15,.35*(1-crown.gap/crown.cells)+.65*Math.min(1,crown.points/area/1.6))),
-      crownBase:Math.min(top*.7,low),area});
+      crownBase:Math.min(top*.7,low),area,habit:habits.get(crown.k)});
+  }
+  return out;
+}
+
+/**
+ * How each crown is built, for telling needles from leaves (gen/vegetation/kind.js), both without a scale: the mean height of its cells
+ * over its top (a cone .5, a dome .8), and the share of its returns that come from pulses which met more than one branch.
+ */
+function habitOf(crowns,{height},label) {
+  const sums=new Map(),out=new Map();
+  for (let c=0;c<label.length;c++) if (label[c]>=0) sums.set(label[c],(sums.get(label[c]) ?? 0)+height[c]);
+  for (const crown of crowns.values()) {
+    const hag=Float32Array.from(crown.hag).sort(),n=hag.length;
+    if (!n) continue;
+    const top=Math.max(1,hag[n-1-Math.floor(n*.01)]);
+    out.set(crown.k,[sums.get(crown.k)/crown.cells/top,crown.multi/crown.points].map(v=>Math.round(v*1000)/1000));
   }
   return out;
 }

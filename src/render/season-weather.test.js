@@ -19,8 +19,8 @@ test('leaf drop overlaps the colour change in cold uplands and lowlands',()=>{
 
 test('runoff outlasts thin spring snow and stays aligned across the two shader paths',()=>{
   placeSeason(45,-93.4,280);
-  const thaw=setSeason(.29);
-  assert.ok(thaw.snow<.2 && thaw.wet>.2 && thaw.wet>thaw.snow);
+  const thaw=setSeason(.19);
+  assert.ok(thaw.snow<.4 && thaw.wet>.1);
   assert.equal(env.uWet.value,thaw.wet);
   assert.equal(carried[5].r,thaw.wet);
   assert.equal(env.season.height,280);

@@ -93,7 +93,8 @@ function twig({shape,length,width,colour,shoots=7,per=6,wood=[92,78,58],spread=1
     const back=Math.floor(leaves.length*.4);
     const draw=(l,depth)=>leaf(p,random,l[0],l[1],l[2],length*u*(.75+.4*random()),width*u*(.8+.35*random()),shape,colour,depth);
     leaves.slice(0,back).forEach(l=>draw([l[0],l[1],l[2]+(random()-.5)*.8],.15+.35*random()));
-    for (const [line,w0,w1] of lines) stem(p,line,w0,w1,wood);
+    for (const [line,w0,w1] of lines) stem({a:p.a,n:p.n},line,w0,w1,wood);
+    bareSpray(p,random,'twig');
     leaves.slice(back).forEach((l,i)=>draw(l,.5+.5*i/(leaves.length-back)));
   };
 }
@@ -109,19 +110,34 @@ function clump({shape,length,width,colour,count=170,fill=.8}) {
       const x=lx+Math.cos(a)*r,y=ly+Math.sin(a)*r,out=Math.atan2(y-S*.52,x-S*.5);
       leaf(p,random,x,y,out+(random()-.5)*1.9,length*u*(.7+.5*random()),width*u*(.75+.45*random()),shape,colour,t**1.2);
     }
-    if (p.w) for (const [lx,ly,lr] of lobes) branches(p.w,random,S*.5,S*.99,lx+(random()-.5)*lr,ly-lr*.5,7*u,3);
+    bareSpray(p,random,'clump');
   };
 }
-/** Bare twigs for the stem mask: a limb that forks toward a point, finer at every fork. */
-function branches(ctx,random,x0,y0,x1,y1,width,depth) {
-  const mx=(x0+x1)/2+(random()-.5)*Math.abs(y1-y0)*.25,my=(y0+y1)/2;
-  ctx.strokeStyle='#fff';ctx.lineCap='round';ctx.lineWidth=Math.max(1,width);
-  ctx.beginPath();ctx.moveTo(x0,y0);ctx.quadraticCurveTo(mx,my,x1,y1);ctx.stroke();
-  if (!depth) return;
-  for (let k=0;k<3;k++) {
-    const t=.45+.5*random(),px=x0+(x1-x0)*t,py=y0+(y1-y0)*t,a=Math.atan2(y1-y0,x1-x0)+(k-1)*.7+(random()-.5)*.4,l=Math.hypot(x1-x0,y1-y0)*(.35+.25*random());
-    branches(ctx,random,px,py,px+Math.cos(a)*l,py+Math.sin(a)*l,width*.6,depth-1);
-  }
+/**
+ * What is left of a card when its leaves are down, for the stem mask: branchlets that fork to twigs a few millimetres thick, side shoots
+ * alternating along each at a narrow angle, their tips making the ragged round edge of a bare crown. A twig card is one branchlet, a
+ * clump card (drawn for several, and from further off) a fan of them.
+ */
+export function bareSpray({w:ctx,size:S},random,kind) {
+  if (!ctx) return;
+  const u=S/512,least=2.1*u,out=(x,y)=>Math.hypot(x-S*.5,y-S*.5)>S*.495;
+  ctx.strokeStyle='#fff';ctx.lineCap='round';
+  const shoot=(x,y,angle,length,thick,left)=>{
+    const n=left>1?5:left?4:2,step=length/n;
+    let a=angle,side=random()<.5?1:-1;
+    for (let k=0;k<n;k++) {
+      // Every shoot wanders, and turns a little to the light at its tip.
+      a+=(random()-.5)*.3+Math.cos(a)*-.04;
+      const px=x+Math.cos(a)*step,py=y+Math.sin(a)*step;
+      if (out(px,py) && py<S*.9) return;
+      ctx.lineWidth=Math.max(least,thick*(1-.6*(k+.5)/n));
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke();
+      x=px;y=py;
+      if (left && k<n-1) {shoot(x,y,a+side*(.42+.38*random()),length*(1-(k+1)/n)*(.62+.4*random()),thick*(1-.6*(k+1)/n)*.62,left-1);side=-side;}
+    }
+  };
+  if (kind==='twig') shoot(S*.5,S*.99,-Math.PI/2+(random()-.5)*.12,S*.95,7*u,2);
+  else for (const a of [-.62,-.2,.2,.62]) shoot(S*.5,S*.99,-Math.PI/2+a+(random()-.5)*.14,S*(.95-.2*Math.abs(a))*(.88+.2*random()),5*u,2);
 }
 
 function needles({a,n},random,x,y,angle,length,count,reach,colour,depth,width) {
@@ -157,21 +173,27 @@ function bough({colour,reach,width,pairs=13,angle=.95,wood=[84,66,50],density=1,
   };
 }
 
-// Long-needled pine: round tufts at the ends of short shoots.
-function tufts({colour,count,radius,width,reach}) {
+// A pine's spray: shoots that spread from the bough like fingers, each a brush of long needles swept forward to a point. Between the
+// brushes the sky shows, and the outline stays spiky when the needles themselves are too fine to see.
+function brushes({colour,shoots,length,reach,width,rows=30}) {
   return p=>{
     const {size:S,random}=p,u=S/512,list=[];
-    for (let i=0;i<count;i++) {const a=-Math.PI/2+(random()-.5)*TAU*.94,r=S*(.06+.34*Math.sqrt(random()));list.push([S*.5+Math.cos(a)*r,S*.54+Math.sin(a)*r*.98]);}
-    for (const [x,y] of list) stem(p,[[S*.5,S*.97],[mix(S*.5,x,.5),mix(S*.8,y,.6)],[x,y]],4*u,1.8*u,[96,72,52]);
-    list.forEach(([x,y],i)=>{
-      const depth=i/count;
-      for (let k=0;k<reach;k++) {
-        const a=k/reach*TAU+random()*.4,l=radius*u*(.6+.45*random()),bend=(random()-.5)*.3,c=mix(.62,1.06,depth)*(.85+.3*random());
-        for (const [ctx,style] of [[p.a,css(colour,c)],[p.n,tilt(Math.cos(a)*.75,Math.sin(a)*.75,150)]]) {
+    for (let i=0;i<shoots;i++) {
+      const a=-Math.PI/2+((i+random())/shoots-.5)*TAU*.86,r=S*(.03+.24*random());
+      list.push([S*.5+Math.cos(a)*r,S*.56+Math.sin(a)*r,a+(random()-.5)*.5]);
+    }
+    for (let i=list.length-1;i>0;i--) {const j=Math.floor(random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
+    list.forEach(([x,y],i)=>{if (i%4===0) stem(p,[[S*.5,S*.97],[mix(S*.5,x,.45),mix(S*.8,y,.55)],[x,y]],4*u,1.8*u,[96,72,52]);});
+    list.forEach(([x,y,a],i)=>{
+      const depth=i/shoots,l=length*u*(.8+.4*random());
+      stem(p,[[x,y],[x+Math.cos(a)*l*.8,y+Math.sin(a)*l*.8]],2.4*u,1.4*u,[104,82,54]);
+      for (let k=0;k<rows;k++) for (const side of [-1,1]) {
+        // Longest behind the middle of the shoot, closing on its tip.
+        const t=(k+random())/rows,d=a+side*(.62-.36*t+.2*random()),n=reach*u*(.62+.5*random())*(1-.45*t),c=mix(.58,1.1,depth)*(.8+.34*random());
+        const bx=x+Math.cos(a)*l*t,by=y+Math.sin(a)*l*t;
+        for (const [ctx,style] of [[p.a,css(colour,c)],[p.n,tilt(Math.cos(d)*.6,Math.sin(d)*.6,150)]]) {
           ctx.strokeStyle=style;ctx.lineWidth=width*u;ctx.lineCap='round';
-          ctx.beginPath();ctx.moveTo(x,y);
-          ctx.quadraticCurveTo(x+Math.cos(a)*l*.6,y+Math.sin(a)*l*.6,x+Math.cos(a+bend)*l,y+Math.sin(a+bend)*l);
-          ctx.stroke();
+          ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(bx+Math.cos(d)*n,by+Math.sin(d)*n);ctx.stroke();
         }
       }
     });
@@ -319,8 +341,9 @@ function solid(p) {
   field(p,(u,v)=>f(u*16,v*16)*.6+g(u*64,v*64)*.4,v=>{const k=150+v*80;return [k,k,k];});
 }
 
-const G={maple:[90,114,56],oak:[86,106,56],oval:[88,112,58],fine:[100,122,60],birch:[104,126,62],narrow:[100,120,82],spruce:[78,106,72],pine:[92,116,68],
-  cedar:[80,108,56],pinnate:[116,134,74],shrub:[84,114,50]};
+// Needles give back a half to two thirds of the light broad leaves do: pines and spruces are the dark trees of any wood.
+const G={maple:[90,114,56],oak:[86,106,56],oval:[88,112,58],fine:[100,122,60],birch:[104,126,62],narrow:[100,120,82],spruce:[69,94,64],pine:[76,96,58],
+  cedar:[68,91,50],pinnate:[116,134,74],shrub:[84,114,50]};
 
 import {cropPainters} from './crop-paint.js';
 export const PAINTERS={
@@ -332,7 +355,7 @@ export const PAINTERS={
   twigBirch:twig({shape:'birch',length:36,width:17,colour:G.birch,shoots:12,per:13,wood:[84,62,48]}),
   twigNarrow:twig({shape:'narrow',length:98,width:9,colour:G.narrow,shoots:9,per:8,spread:.9}),
   twigSpruce:bough({colour:G.spruce,reach:19,width:2.5,pairs:15,angle:.92}),
-  twigPine:tufts({colour:G.pine,count:26,radius:66,width:2.1,reach:60}),
+  twigPine:brushes({colour:G.pine,shoots:34,length:118,reach:42,width:2.6,rows:26}),
   twigCedar:bough({colour:G.cedar,reach:13,width:4,pairs:16,angle:.74,droop:-.15,wood:[88,74,52],density:1.15}),
   frond,fan,
   twigPinnate:pinnate({colour:G.pinnate,fronds:24,leaflets:15,length:24,width:5}),
@@ -343,7 +366,7 @@ export const PAINTERS={
   clumpBirch:clump({shape:'birch',length:23,width:11,colour:G.birch,count:900}),
   clumpNarrow:clump({shape:'narrow',length:60,width:6,colour:G.narrow,count:430}),
   clumpSpruce:bough({colour:G.spruce,reach:24,width:3.6,pairs:13,angle:.85,density:1.1}),
-  clumpPine:tufts({colour:G.pine,count:76,radius:44,width:2.4,reach:46}),
+  clumpPine:brushes({colour:G.pine,shoots:64,length:88,reach:30,width:3,rows:18}),
   clumpCedar:bough({colour:G.cedar,reach:18,width:5,pairs:14,angle:.7,droop:-.15,wood:[88,74,52],density:1.15}),
   clumpPinnate:pinnate({colour:G.pinnate,fronds:52,leaflets:13,length:24,width:5.5,spread:2.6}),
   shrub:clump({shape:'oval',length:30,width:11,colour:G.shrub,count:560,fill:.95}),

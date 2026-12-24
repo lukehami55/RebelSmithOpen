@@ -10,8 +10,11 @@ import {createGrass} from '../src/gen/vegetation/grass.js';
 import {buildSite,PAVED,PLAY,ROOF,WATER} from '../src/gen/vegetation/site.js';
 import {FORM_SIZE,SHRUBS,TREES,seasonSeed} from '../src/gen/vegetation/species.js';
 import {env} from '../src/render/environment.js';
+import {goFull} from '../src/render/season-variants.js';
 
 const query=new URLSearchParams(location.search),hud=document.getElementById('hud');
+// A form turns and sheds like the species most often drawn with it.
+const seedOf=form=>seasonSeed(form==='ornamental'?'crabapple':form,.3);
 if (!query.has('blank')) start().catch(e=>{hud.textContent=e.stack;console.error(e.stack);});
 
 async function start() {
@@ -63,7 +66,7 @@ function seen(px,w,H) {
   return {cover:n/(H*H),rgb:n?[R/n,G/n,B/n]:[0,0,0]};
 }
 window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame,ready:true,env,
-    season(autumn=0,leaf=1,bloom=0) {env.uAutumn.value=autumn;env.uLeaf.value=leaf;env.uBloom.value=bloom;},
+    season(autumn=0,leaf=1,bloom=0) {goFull();env.uAutumn.value=autumn;env.uLeaf.value=leaf;env.uBloom.value=bloom;},
     pose({x,y,z,tx,ty,tz,fov=60}) {
       const base=world.height(x,z);
       camera.fov=fov;camera.updateProjectionMatrix();
@@ -96,7 +99,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       scene.background=null;scene.fog=null;
       const hide=scene.children.filter(c=>c.isMesh && c.visible);
       hide.forEach(c=>{c.visible=false;});
-      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,0,1,1,1,0,1,1,1,.3])}]);
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,0,1,1,1,0,1,1,1,seedOf(name)])}]);
       lod.cells.forEach(c=>{c.reach=1e9;});
       const w=renderer.domElement.width,H=renderer.domElement.height,px=new Uint8Array(w*H*4),d=h*8;
       renderer.setClearColor(0xff00ff,1);
@@ -118,7 +121,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       scene.background=null;scene.fog=null;
       const hide=scene.children.filter(c=>c.isMesh && c.visible);
       hide.forEach(c=>{c.visible=false;});
-      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,0,1,1,1,0,1,1,1,.3])}]);
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,0,1,1,1,0,1,1,1,seedOf(name)])}]);
       renderer.setClearColor(0xff00ff,1);
       const out=[];
       for (let d=from;d<=to;d+=step) {
@@ -136,7 +139,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
         if (c>dc) {dc=c;at[0]=out[i].d;}
         if (q>dl) {dl=q;at[1]=out[i].d;}
       }
-      return {cover:dc,lum:dl,at,span:[Math.min(...out.map(o=>o.lum))/Math.max(...out.map(o=>o.lum)),Math.min(...out.map(o=>o.cover))/Math.max(...out.map(o=>o.cover))]};
+      return {cover:dc,lum:dl,at,span:[Math.min(...out.map(o=>o.lum))/Math.max(...out.map(o=>o.lum)),Math.min(...out.map(o=>o.cover))/Math.max(...out.map(o=>o.cover))],rows:out.map(o=>[o.d,+o.cover.toFixed(4),+o.lum.toFixed(4)])};
     },
     /** Area (m^2 of the plant seen) and mean brightness at true screen size, every `step` metres: the whole way in at once. */
     curve(name,{from=14,to=200,step=4,elevation=.12,azimuth=.9,tier=null}={}) {
@@ -146,7 +149,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       const h=FORM_SIZE[name][0],w=renderer.domElement.width,H=renderer.domElement.height,out=[];
       scene.fog=null;scene.background=null;
       scene.children.filter(c=>c.isMesh && c.visible).forEach(c=>{c.visible=false;});
-      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,.3])}]);
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,seedOf(name)])}]);
       const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation)),px=new Uint8Array(w*H*4);
       for (let d=from;d<=to;d+=step) {
         const pxPerM=900/(2*d*Math.tan(Math.PI/6));
@@ -164,7 +167,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       if (!this.zooed) {
         this.zooed=true;
         scene.children.filter(c=>c.isMesh && c.visible).forEach(c=>{c.visible=false;});
-        lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,seasonSeed(name,.3)])}]);
+        lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,1,1,1,0,1,1,1,seedOf(name)])}]);
       }
       scene.fog=null;scene.background=new THREE.Color(background);
       const dir=new THREE.Vector3(Math.cos(azimuth)*Math.cos(elevation),Math.sin(elevation),Math.sin(azimuth)*Math.cos(elevation));
@@ -182,7 +185,7 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       scene.background=null;scene.fog=null;
       const hide=scene.children.filter(c=>c.isMesh && c.visible);
       hide.forEach(c=>{c.visible=false;});
-      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,scale,scale,scale,limb,1,1,1,.3])}]);
+      lod.addTile('zoo',[{kind:name,count:1,data:new Float32Array([0,0,0,.4,scale,scale,scale,limb,1,1,1,seedOf(name)])}]);
       renderer.toneMapping=THREE.LinearToneMapping;
       const black=new Uint8Array(w*H*4),white=new Uint8Array(w*H*4);
       const shot=d=>{
@@ -339,9 +342,9 @@ function zoo(scene,lod) {
   scene.add(ground);
   const packets=[];
   let x=-TREES.length*8;
-  for (const k of TREES) {packets.push({kind:k,count:1,data:new Float32Array([x,0,0,0,1,1,1,0,1,1,1,.3])});x+=16;}
+  for (const k of TREES) {packets.push({kind:k,count:1,data:new Float32Array([x,0,0,0,1,1,1,0,1,1,1,seedOf(k)])});x+=16;}
   x=-SHRUBS.length*1.6;
-  for (const k of SHRUBS) {packets.push({kind:k,count:1,data:new Float32Array([x,0,40,0,1,1,1,0,1,1,1,.3])});x+=3.2;}
+  for (const k of SHRUBS) {packets.push({kind:k,count:1,data:new Float32Array([x,0,40,0,1,1,1,0,1,1,1,seedOf(k)])});x+=3.2;}
   lod.addTile('zoo',packets);
 }
 

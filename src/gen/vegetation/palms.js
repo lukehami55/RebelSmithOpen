@@ -109,6 +109,19 @@ export function bush({rx,ry,rz,y,seed,layer,size,box=0,stems=0,lumpy=0},cards) {
   return shape.arrays();
 }
 
+/** A trunk that came down, with what is left of its limbs: wood alone. */
+export function fallen({H,R,seed}) {
+  const shape=new Shape(),random=rng(seed),bark=LAYER.barkRough,r=H*.16,at=t=>[(t*2-1)*R,H*(.1+.17*t),R*.12*Math.sin(t*2.6)];
+  shape.at=.02;
+  shape.tube([0,.3,.65,1].map(at),[r,r*.92,r*.66,r*.3],6,bark,{tile:1,cap:true,ao:t=>.62+.2*t});
+  for (let k=0;k<5;k++) {
+    const t=.35+.13*k,p=at(t),side=k%2?1:-1,l=R*(.3-.03*k)*(.8+.4*random()),q=[p[0]+l*.55,p[1]+l*(.15+.55*random()),p[2]+side*l*.8];
+    shape.at=.2+.1*k;
+    shape.tube([p,lerp(add(p,[0,l*.12,0]),q,.5),q],[r*.42,r*.28,r*.08],3,bark,{tile:.8,ao:()=>.75});
+  }
+  return shape.arrays();
+}
+
 /** Upright cards from the ground: grasses, flowers, ferns. */
 export function tuft({r,h,seed,layer,cards,lean=.35,wide=1,segments=2}) {
   const shape=new Shape(),random=rng(seed);

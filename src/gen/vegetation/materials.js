@@ -1,7 +1,7 @@
 // Main-thread materials for near/mid/far foliage: colour, depth prepass and shrub
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
 import * as THREE from 'three';
-import {AMBIENT,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,SHED,SPRAY,TURN} from './glsl.js';
+import {AMBIENT,BARE_KEEP,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,SHED,SPRAY,TURN,TWIG} from './glsl.js';
 import {LAYER} from './layers.js';
 import {env} from '../../render/environment.js';
 
@@ -49,8 +49,9 @@ float vegFraction=vegKeep(vegD);
 float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 // The far ridges retain their full width while sinking into the painted rows.
 if (iScale.w<0. && uDetail.w==1.) vegG=vegF.x;
-// Bare, a plant keeps a third of its cards, for their twigs.
-if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(.45+.7*vSeason.x-vSeason.w)/.15);
+// Bare, a plant keeps half of its cards, for their twigs, each reaching back to its limb (atlas.js bakes the same).
+if (vegLeafy>0. && vSeason.x<1.) vegG*=smoothstep(0.,1.,(${BARE_KEEP}+.5*vSeason.x-vSeason.w)/.15);
+if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);
 vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
 // Crop roots have w=1. Tree pruning uses positive variants too,
 // so identify trellises by their two atlas layers.
@@ -135,15 +136,15 @@ varying vec4 vLeaf;
 varying vec3 vTone;
 varying vec3 vIrradiance;
 ${field?'varying float vFieldVisibility;':''}
-${SPRAY}${LEAF_COLOUR}${SEASON}${SHED}${TURN}`,
+${SPRAY}${LEAF_COLOUR}${SEASON}${SHED}${TURN}${TWIG}`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 vec4 vegTexel=texture(uAlbedo,vegUv);
 vec4 vegSurface=texture(uSurface,vegUv);
 float vegA=vegCover(vegTexel.a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
-float vegTwigW=fwidth(vegSurface.a);
-vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+float vegFeet=vegFoot(vLeafUv.xy);
+vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
 diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;
 ${field?`// Fade coverage into the actual ground material without blending or another pass.
@@ -154,19 +155,21 @@ vegLeaf=vLeaf.a*(1.-vegTwig);
 vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vec3(.13,.112,.095)*(.85+.3*vSeason.w),vegTwig);
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
+vegAo=vegBareAo(vegAo,vegTwig);
+vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
-  // Snow lies on what faces up: deep on the boughs of evergreens, a line along bare twigs, little on leaves still on.
+  // Snow lies on what faces up (vegSnowHold: how much of it a crown keeps).
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
   // The derivative before the branch on the pixel (see SHED).
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
-    float vegHold=vSeason.z<1.?1.:mix(.25,.55,1.-vegLeaf),vegSnow=snowCover(vegLie*vegHold,snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
     vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
@@ -183,7 +186,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-10'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-14'+(field?'-field':'');
   return material;
 }
 
@@ -222,16 +225,16 @@ vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 float vegA=vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,step(.1,vLeafUv.z-floor(vLeafUv.z+.5)));
 diffuseColor.a=vegA;
 // At full leaf every species keeps every card. This branch is uniform,
-// so the texture gradients and twig width stay valid during shedding.
+// so the texture gradients stay valid during shedding.
 if (uLeaf<1.) {
-  float vegTwigs=texture(uSurface,vegUv).a,vegTwigW=fwidth(vegTwigs);
-  vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegTwigW,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
+  float vegTwigs=texture(uSurface,vegUv).a,vegFeet=vegFoot(vLeafUv.xy);
+  vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
   diffuseColor.a=max(vegOn.x,vegOn.y);
 }
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-6';
+  material.customProgramCacheKey=()=>'vegetation-prepass-8';
   return material;
 }
 

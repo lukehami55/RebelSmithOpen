@@ -4,6 +4,8 @@ import {finishOf} from './finishes.js';
 import {boxBlur} from './raster.js';
 import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
+import {judgeKinds} from './kind.js';
+import {paletteFor} from './species.js';
 import {buildSite,ROOF,WATER} from './site.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 import {readMargins} from './margins.js';
@@ -29,6 +31,8 @@ export function readVegetation(tile) {
       tone.rg[0]=.87-local.cast;
       c.conifer=coniferLikelihood(c,stats);
       c.finish=finishOf(c,tone);
+      // The crown beside what is ordinary round it, for telling its kind (kind.js).
+      c.look=[c.nir/local.bright,c.luma/local.lawn,c.rgb[0]/(c.rgb[1]+1)-local.cast,c.rgb[2]/(c.rgb[1]+1),c.vigor/local.full];
     }
     canopy.index=new Near(canopy.crowns);
     canopy.wood=woodland(canopy);
@@ -43,10 +47,11 @@ export function readVegetation(tile) {
   else for (const c of canopy?.crowns ?? []) {
     // Without infrared a dark patch of a crop looks like a crown.
     if (blind && c.radius<4.5 && site.cropAt(c.x,c.z)) continue;
-    crowns.push({x:c.x,z:c.z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,finish:c.finish,solitary:c.solitary,source:'photo',
+    crowns.push({x:c.x,z:c.z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,look:c.look,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15)});
   }
   readMargins(tile,site,canopy,crowns);
+  judgeKinds(crowns,canopy?.crowns,tile.region?paletteFor(tile.region).conifers:null);
   return {site,canopy,crowns,measured:lidar.length>0};
 }
 

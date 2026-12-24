@@ -6,7 +6,7 @@ import {scaleOf} from './calibration.js';
 import {smooth} from './shape.js';
 import {broadleafNear,growBroadleaf} from './broadleaf.js';
 import {columnar,coniferNear,growConifer} from './conifer.js';
-import {bush,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
+import {bush,fallen,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
 
 // Crown envelopes: radius fraction at height fraction t of the crown.
 const round=t=>Math.sin(Math.PI*(.08+.84*t**.9))**.55;
@@ -25,7 +25,7 @@ const BROAD={
   birch:{base:.24,profile:slim,clumps:28,clumpSize:.36,trunkRadius:.12,bark:'barkBirch',twig:'twigBirch',clump:'clumpBirch',leaves:1050,twigSize:.88,massEvery:4,droop:-.35,seed:53,fork:.86,barkTile:.7},
   cottonwood:{base:.24,profile:tall,clumps:38,clumpSize:.3,trunkRadius:.38,bark:'barkRough',twig:'twigBirch',clump:'clumpBirch',leaves:1120,twigSize:1.35,massEvery:3,seed:61,fork:.6,barkTile:1.5},
   ornamental:{base:.18,profile:round,clumps:24,clumpSize:.36,trunkRadius:.1,bark:'barkSmooth',twig:'twigOval',clump:'clumpOval',leaves:950,twigSize:.72,massEvery:3,seed:71,fork:.45,barkTile:.6},
-  liveoak:{base:.2,profile:spread,clumps:42,clumpSize:.25,trunkRadius:.38,bark:'barkRough',twig:'twigOval',clump:'clumpOval',leaves:1140,twigSize:1.42,massEvery:3,seed:83,fork:.3,flat:.7,lean:.04},
+  liveoak:{base:.2,profile:spread,clumps:42,clumpSize:.25,trunkRadius:.38,bark:'barkRough',twig:'twigOval',clump:'clumpOval',leaves:1137,twigSize:1.42,massEvery:3,seed:83,fork:.3,flat:.7,lean:.04},
   eucalyptus:{base:.3,profile:tall,clumps:30,clumpSize:.27,trunkRadius:.27,bark:'barkSmooth',twig:'twigNarrow',clump:'clumpNarrow',leaves:1250,twigSize:1.35,massEvery:3,droop:-.5,seed:97,fork:.6,flat:.85,lean:.035},
   mesquite:{base:.2,profile:spread,clumps:28,clumpSize:.3,trunkRadius:.13,bark:'barkRough',twig:'twigPinnate',clump:'clumpPinnate',leaves:1000,twigSize:.95,massEvery:2,droop:-.15,seed:101,fork:.22,flat:.62,lean:.08,barkTile:.7},
   pine:{base:.3,profile:ragged,clumps:36,clumpSize:.31,trunkRadius:.23,bark:'barkPine',twig:'twigPine',clump:'clumpPine',leaves:1150,twigSize:1.08,massEvery:3,droop:.12,seed:113,fork:.96,flat:.56,lean:.012,tier:9},
@@ -68,6 +68,9 @@ const BUILD={
   juniper:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.42,seed:7,layer:'twigCedar',size:.8},80)),
   hedge:(H,R)=>two(bush({rx:R,ry:H*.5,rz:.42,y:H*.5,seed:9,layer:'shrub',size:.6,box:1},96)),
   sapling:(H,R)=>two(bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'twigFine',size:1.1,stems:4,lumpy:.5},88)),
+  // Brush, brambles and young growth closing the foot of a wood: one wide piece to about two metres of its edge.
+  thicket:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R*.8,y:H*.47,seed:33,layer:'clumpFine',size:1.3,stems:5,lumpy:.6},46)),
+  deadfall:(H,R)=>two(fallen({H,R,seed:37})),
   creosote:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.52,seed:15,layer:'clumpPinnate',size:.95,stems:6},58)),
   bunchgrass:(H,R)=>two(tuft({r:R,h:H,seed:17,layer:'grass',cards:16})),
   flowers:(H,R)=>two(tuft({r:R,h:H,seed:19,layer:'flower',cards:9,lean:.5,wide:.75})),

@@ -66,7 +66,7 @@ float snowOpen(vec3 p){
   if (rectAreaLights[6].color.x<.5) return 0.;
   vec3 a=rectAreaLights[4].color;
   float odds=max(a.x+a.y*(p.y-a.z),(p.y-rectAreaLights[6].color.y)/130.);
-  return smoothstep(.04,.93,1./(1.+exp(-odds)));
+  return smoothstep(.2,.75,1./(1.+exp(-odds)));
 }
 float snowLie(vec3 p){
   float lie=snowOpen(p);
