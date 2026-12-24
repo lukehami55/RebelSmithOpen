@@ -11,7 +11,7 @@ import {generateGarages,planGarages} from '../gen/garages/index.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
 import {generateProps} from '../gen/props/index.js';
-import {generateRecreation} from '../gen/recreation/index.js';
+import {generateRecreation,playAsks} from '../gen/recreation/index.js';
 import {generateYards} from '../gen/yards/index.js';
 import {generateVegetation} from '../gen/vegetation/index.js';
 import {generateWater} from '../gen/water/generate.js';
@@ -31,7 +31,7 @@ const list=[
   {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     early:(tile,signal)=>loadLidar(lidar,tile.bounds,tile.origin,{signal:followEvidence(AbortSignal.any([signal,AbortSignal.timeout(45000)]),signal),
-      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),groundHeight:tile.rawHeight,lattice:tile.lattice}),
+      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice}),
     async evidence(tile,signal,started) {
       tile.lidar=await (started ?? this.early(tile,signal));
       await dateAbsences(tile,signal);
@@ -45,8 +45,8 @@ const list=[
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
   {name:'rural',optional:true,early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
-    const {cdl,evergreen,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
-    Object.assign(tile,{cdl,evergreen,cropBoundaries:boundaries,wholeFields:whole});
+    const {cdl,evergreen,scrub,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
+    Object.assign(tile,{cdl,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},

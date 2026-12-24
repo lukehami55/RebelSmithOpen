@@ -214,7 +214,8 @@ export function curbAccess(vectors,blocked) {
 }
 
 /**
- * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty;
+ * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty, though in a
+ * built-up place one or two still stand on every other block (counted in aerials of a hundred streets);
  * where blocks are dense and have none it fills. homes: [{x,z,drive}] near the tile.
  */
 export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
@@ -226,10 +227,13 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     return [n,drives];
   };
   for (const edge of edges) {
-    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || !/residential|unclassified|living_street/.test(edge.cls) || edge.lanes[0]>1 || edge.half<4.2) continue;
+    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || edge.half<4.2) continue;
+    // A busier street has them only where its plan leaves room for a parking lane.
+    const local=/residential|unclassified|living_street/.test(edge.cls) && edge.lanes[0]<=1;
     if (!overlaps(edge.box,bounds,4)) continue;
     const sides=[1,-1].filter(side=>{
       const use=edge.survey?.parking?.[side>0?1:0],outer=edge.laneSpec?.at(side>0?-1:0);
+      if (!local && outer?.kind!=='parking') return false;
       if (use==='no' || /^(bike|bus|buffer|shoulder)$/.test(outer?.kind)) return false;
       return use==='parallel' || !/^(dirt|earth|sand|gravel|unpaved|ground|fine_gravel)$/.test(edge.surface ?? edge.survey?.surface);
     });
@@ -237,7 +241,7 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7));
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
-      const [n,drives]=around(p.x,p.z),rate=.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
+      const [n,drives]=around(p.x,p.z),rate=.012+dense*.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);

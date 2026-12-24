@@ -1,6 +1,8 @@
 // How many vehicles a lane carries at an hour: daily volume by class and setting (or the surveyed AADT), the share of
 // it in each hour (FHWA-style profiles), the speed that flow allows, and so the density. Pure.
 
+import {memberOf} from '../vehicles/specs.js';
+
 // Per cent of the day's vehicles in each hour, 0..23.
 const PROFILE={
   urban:[.9,.5,.4,.4,.7,1.9,4.4,7.0,6.6,5.0,4.9,5.3,5.7,5.8,6.4,7.3,8.0,8.2,6.1,4.4,3.5,2.9,2.2,1.5],
@@ -81,11 +83,12 @@ export function truckShare(lane,h) {
 }
 
 // Light vehicles by share: suburbs and towns; pickups gain in the country.
-const LIGHT=[['sedan',26],['suv',30],['pickup',15],['hatch',7],['minivan',6],['coupe',3],['van',5]];
+// (After Experian's vehicles in operation: SUVs and crossovers over two in five, pickups one in five.)
+const LIGHT=[['sedan',20],['suv',40],['pickup',18],['hatch',5],['minivan',5],['coupe',3],['van',5]];
 const LOCAL={
-  warehouse:[14,17,32,5,3,1,28],office:[40,27,8,12,5,5,3],
-  arrivals:[43,23,4,5,17,1,7],service:[35,25,7,9,6,4,14],
-  school:[22,33,9,7,21,2,6],launch:[12,38,31,5,9,1,4],
+  warehouse:[11,21,34,3,2,1,28],office:[31,38,10,8,5,5,3],
+  arrivals:[36,31,5,3,17,1,7],service:[27,34,10,6,6,3,14],
+  school:[16,41,11,4,20,2,6],launch:[9,42,34,3,7,1,4],
 };
 // Keep the sparse destination evidence with its tile. Most colliders are
 // irrelevant and a single tile may supply hundreds of lanes across refreshes.
@@ -175,10 +178,10 @@ export function pickType(lane,h,random,weekend=false,riding=true) {
   }
   if (mix) {
     let w=body*100;
-    for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return LIGHT[i][0];
+    for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return memberOf(LIGHT[i][0],body*7919%1);
   }
   let w=body*LIGHT.reduce((t,[,v],i)=>t+v*(i===2 && s===0?2:1),0);
-  for (const [i,[k,v]] of LIGHT.entries()) if ((w-=v*(i===2 && s===0?2:1))<=0) return k;
+  for (const [i,[k,v]] of LIGHT.entries()) if ((w-=v*(i===2 && s===0?2:1))<=0) return memberOf(k,body*7919%1);
   return 'sedan';
 }
 

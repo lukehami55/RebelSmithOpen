@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {env} from './environment.js';
 import {addSpecks} from './warm.js';
+import {Together} from './together.js';
 import {createSky} from './sky.js';
 import {skyAt,SKIES} from './sky-kinds.js';
 import {season} from './season.js';
@@ -26,6 +27,7 @@ import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
 // survey requests or tile installation until the caller opens the world.
 export async function loadWorld({scene,renderer,base,quality,radius,crew}) {
   const world=new World({scene,renderer,radius,crew});
+  world.together=new Together({renderer,scene});
   try {
     const [sky,textures,prototypes]=await Promise.all([
       createSky(renderer,scene,{base:base+'assets/sky/'}),

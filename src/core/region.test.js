@@ -109,3 +109,10 @@ test('alpine sedge gives way to scree on steep slopes or bright rock with low me
   t.imagery.blocks=new Map([['0,0',{source:'naip without infrared'}]]);
   assert.deepEqual(classes(),new Set([CLASS.tundra]));
 });
+
+test('red clay lies in the Piedmont, not in Illinois or on the Delta',()=>{
+  const name=(lat,lon)=>Object.entries(groundMix(regionAt(lat,lon,150))).sort((a,b)=>b[1]-a[1])[0][0];
+  assert.equal(name(35.2,-81.2),'southeast');
+  assert.equal(name(39.9,-90.6),'south');
+  assert.equal(name(33.6,-90.8),'silt');
+});

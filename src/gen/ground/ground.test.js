@@ -6,7 +6,8 @@ import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
-import {areaOf,polygonRegion,rectRegion,intersect,subtract,trimFolds,toRing} from './clip.js';
+import {acrossEntrances} from './regions.js';
+import {areaOf,polygonRegion,rectRegion,intersect,subtract,trimFolds,toRing,union} from './clip.js';
 
 const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
   box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -150,4 +151,38 @@ test('a tile is closed deep below its outer edge, and only a little inside',()=>
   for (let k=0;k<position.length;k+=12) drop.push([position[k+2],position[k+5],Math.round((position[k+1]-position[k+10])*10)/10]);
   assert.equal(drop.length,4);
   for (const [a,b,d] of drop) assert.equal(d,a===500 && b===500?.4:8);
+});
+
+// A street along z=128 as an aerial shows it: asphalt, then on the right a pale walk, and `behind` past that.
+const aerial=(half,behind,left=()=>'lawn')=>{
+  const looks={road:[[95,96,98],-.05],walk:[[196,192,184],-.02],lawn:[[88,120,70],.45],lot:[[100,100,102],-.05]};
+  const at=(x,z)=>{const d=z-128;return looks[Math.abs(d)<=half?'road':d<0?left(-d-half,x):behind(d-half,x)];};
+  return {color:(x,z,out=[])=>{const [c]=at(x,z);out[0]=c[0];out[1]=c[1];out[2]=c[2];return out;},ndvi:(x,z)=>at(x,z)[1],nir:()=>null};
+};
+const main=[road('m',[[-300,128],[600,128]],{cls:'secondary',name:'Main'})];
+const halfOfMain=()=>{const t=tile(0,0,{roads:main,buildings:houses});generateGround(t);return t.network.edges[0].half;};
+
+test('a walk only the aerial shows is laid, though the lanes asked for the plan of the mapped ones first',()=>{
+  const half=halfOfMain(),t=tile(0,0,{roads:main,buildings:houses});
+  t.vectors.built=houses;t.imagery=aerial(half,d=>d>1.5 && d<3.3?'walk':'lawn');
+  generateGround(t);
+  const e=t.network.edges[0],band=rectRegion([20,128+half+2,230,128+half+2.8]);
+  assert.ok(areaOf(intersect(t.regions.walk,band))>areaOf(band)*.9);
+});
+
+test('no kerb runs across an entrance where rounding leaves a hair of ground between street and lot',()=>{
+  const box=(w,n,e,s)=>rectRegion([w,n,e,s]),street=box(0,0,100,10),strips=[box(0,10,40,12),box(50,10,100,12)],lot=subtract(box(0,10.012,100,30),...strips);
+  const turn=region=>region.reduce((n,r)=>n+r.reduce((m,p,i)=>{const q=r[(i+1)%r.length],z=(p.Y+q.Y)/2000;return m+(z>9.9 && z<10.1 && Math.min(p.X,q.X)>=39000 && Math.max(p.X,q.X)<=51000?Math.hypot(p.X-q.X,p.Y-q.Y)/1000:0);},0),0);
+  assert.ok(turn(union(street,lot))>9,'the hair is an outline of its own');
+  assert.ok(turn(union(street,lot,acrossEntrances(box(40,9.7,50,12.5),lot)))<.2);
+});
+
+test('a car park stands behind a strip of grass, and opens on to the street only where the strip is cut',()=>{
+  const half=6,outer=[[60,130],[200,130],[200,230],[60,230]],lot={id:'p',outer,holes:[],box:[60,130,200,230]};
+  const t=tile(0,0,{roads:main,parking:[lot]});
+  t.vectors.built=[];t.imagery=aerial(half,(d,x)=>x>60 && x<200 && !(d<3 && !(x>120 && x<130))?'lot':'lawn');
+  generateGround(t);
+  const edge=128+t.network.edges[0].half,paved=(w,e)=>{const r=rectRegion([w,edge+.2,e,edge+1.2]);return areaOf(intersect(t.regions.lots,r))/areaOf(r);};
+  assert.ok(paved(75,110)<.02 && paved(140,185)<.02,'closed on both sides');
+  assert.ok(paved(123,127)>.98,'open at the entrance');
 });

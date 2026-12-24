@@ -66,47 +66,53 @@ const logit=s=>{const q=clamp(s,.0025,.9975);return Math.log(q/(1-q));};
 export function yearOf(lat,lon,height=0) {
   const here=climateOf(lat,lon,height),snows=[],ring=d=>((d%DAYS)+DAYS)%DAYS,MID=196;
   for (let k=0;k<LEVELS;k++) snows.push(pack(climateOf(lat,lon,height+LOW+k*STEP)).cover);
-  const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS),warm=new Float32Array(DAYS),chill=new Float32Array(DAYS);
-  // Ice by Stefan's rule, melted from above; leaves by warmth since midwinter and cool, short days since midsummer.
-  let frost=0,w=0,q=0;
+  const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS);
+  // Ice by Stefan's rule, melted from above.
+  let frost=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
     frost=Math.max(0,frost+Math.max(-9,-t-.6)*(t<0?1:2.3));
     hard[i%DAYS]=.022*Math.sqrt(frost);frozen[i%DAYS]=ramp(.015,.16,hard[i%DAYS]);
   }
   const thick=soft(hard,18),ice=soft(frozen,21);
-  // Lawns: cool-season grass dulls to olive and straw as growth stops (days under some 8 degrees), is brown after hard cold and greens as
-  // the ground warms; where summers are hot and winters mild (warm-season grass) it browns once nights frost and greens late in spring.
-  // Mild wet winters keep a lawn green.
-  const south=ramp(0,6,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS),grows=ramp(2.5,3.3,here.rain);
+  // Lawns: cool-season grass dulls to olive and straw slowly, from the days growth slows (under some 10 degrees) to the end of winter, and is
+  // green within weeks as the ground warms; where summers are hot and winters mild (warm-season grass) it browns within weeks
+  // of the first frosts, half of it only where winters are short (the Gulf coast). Mild wet winters keep a lawn green, and so does a winter that hardly is one. Fitted to the green of the mown grass at airfields
+  // across the country, seen from space every 16 days (NASA MODIS, public domain): .24 off at the 26 kept apart from the fit, .32 before.
+  const south=ramp(2.3,9,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS),grows=ramp(2.5,3.3,here.rain);
   let cool=0,hot=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
-    cool+=((.72*ramp(10,5,t)+.28*ramp(3,-3,t))*(1-grows)-cool)*.09;hot=clamp(hot+.1*ramp(13,8,t)-.05*ramp(15,19,t));
-    brown[i%DAYS]=clamp((cool-.03)/.97)*(1-south)+hot*south;
+    const rests=.75*ramp(12,6,t)*(1-grows),frosts=ramp(17,6.3,t);
+    cool+=(rests-cool)*(rests>cool?.02:.06);hot+=(frosts-hot)*(frosts>hot?.3:.13);
+    brown[i%DAYS]=clamp((cool*(1-south)+hot*south-.03)/.97);
   }
   const dormancy=soft(brown,15);
-  for (let i=0;i<DAYS;i++) {w+=degrees(warmth(here,i),5);warm[i]=w;}
-  // What counts as warm enough, or cool enough, is what the place is used to.
-  const short=clamp(w/1700,.22,1),usual=Math.min(20,here.mean+here.swing-1);
-  for (let n=0;n<DAYS;n++) {
-    const i=(MID+n)%DAYS,t=warmth(here,i);
-    if (n<250) q+=degrees(usual-t,0)*ramp(14,11.6,dayLength(lat,i/DAYS))*(1+.5*ramp(8,2,t));
-    chill[i]=q;
-  }
+  // Grass nobody mows: its long blades die back sooner than a lawn's, stand tan all winter, and new ones hide them only weeks after the
+  // lawns are green. Where winters are the wet season and summers dry (California west of its mountains) it is the other way about: the
+  // hills are gold in summer, as the palette has them, and green from the first rains until the spring is over.
+  const crest=-117.2-(lat-33.5)*.62,rains=ramp(crest+.2,crest-.6,lon)*ramp(42,39.5,lat)*ramp(0,5,here.mean-here.swing),heat=ramp(24.5,28,here.mean+here.swing),cures=13+heat*(5+4*ramp(1.7,1.25,here.rain)),dead=new Float32Array(DAYS);
+  let tall=0;
+  for (let i=0;i<DAYS*2;i++) {const t=warmth(here,i%DAYS);tall=clamp(tall+.05*ramp(cures,cures-7,t)-.045*ramp(cures-6,cures+1,t));dead[i%DAYS]=clamp((tall-.04)/.96)*(1-.7*grows)*(1-rains);}
+  const cured=soft(dead,15),field=cropYear(here);
   // Where winters are mild, trees keep most of their leaf and lawns their green.
-  const coldest=here.mean-here.swing,keep=ramp(8.5,14,coldest),mild=ramp(8,14,coldest),arid=ramp(-102,-105,lon)*ramp(-118.5,-116.5,lon)*ramp(37.5,36,lat)*(1-ramp(1600,2300,height));
-  const sample=(a,d)=>{const x=ring(d),i=Math.floor(x),f=x-i,b=a[(i+1)%DAYS];return i===MID-1 || i===DAYS-1 && a===warm?a[i]:a[i]*(1-f)+b*f;};
-  return {climate:here,coldest,keep,mild,
+  // Mesquite and palo verde in the low desert are never quite bare either.
+  const coldest=here.mean-here.swing,arid=ramp(-102,-105,lon)*ramp(-118.5,-116.5,lon)*ramp(37.5,36,lat)*(1-ramp(1600,2300,height)),keep=Math.max(ramp(13,19,coldest),.42*arid*ramp(8.5,11.5,coldest));
+  // The days by which half the leaves are out and half are down, colder places first. Turning and falling take a neighbourhood's trees two months and more,
+  // not two weeks: the first maples colour early in September in the North, the last oaks stand brown in December. The dates and widths
+  // are fitted to 700,000 records of coloured and hanging leaves on street, park and wood trees (USA National Phenology Network, 2019-2023,
+  // CC BY 4.0): .24 off in autumn and .22 in spring for a single tree on a single day in the third of the places kept apart.
+  const fall=297+2.2*(here.mean-10)+1.95*Math.max(0,coldest-3),green=132-3.1*(here.mean-10)-2.1*Math.max(0,coldest-3);
+  const sample=(a,d)=>{const x=ring(d),i=Math.floor(x),f=x-i;return a[i]*(1-f)+a[(i+1)%DAYS]*f;};
+  return {climate:here,coldest,keep,
     at(phase) {
       const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
-      const late=d>=MID,grown=sample(warm,d)/short,down=sample(chill,d),grow=(a,b)=>late?0:ramp(a,b,grown);
-      // The first trees shed while late crowns are still turning. Keep the
-      // transition broad even where a cold upland autumn accumulates chill fast.
-      const leaf=1-ramp(185,520,down)*(1-grow(170,430))*(1-keep);
-      const autumn=ramp(18,262,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
-      const bloom=grow(90,240)*(late?0:1-grow(280,500))*(1-keep*.85)*(1-arid*.5);
-      const litter=ramp(120,420,down)*(1-.3*ramp(500,1100,down))*(1-grow(0,150))*(1-keep)*(1-arid*.6);
+      const late=d>=MID,grow=(a,b)=>ramp(green+a,green+b,late?d-DAYS:d),since=(late?d:d+DAYS)-fall;
+      const leaf=1-ramp(-47,47,since)*(1-grow(-38,38))*(1-keep);
+      const autumn=ramp(-54,19,since)*(1-grow(-66,-34))*(1-keep*.8)*(1-arid*.4);
+      const bloom=grow(-50,-20)*(1-grow(-14,24))*(1-keep*.85)*(1-arid*.5);
+      // Lying leaves: raked, blown and mown away through the winter.
+      const litter=ramp(-32,34,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
       const s=k=>sample(snows[k],d);
       let line=height+LOW+(LEVELS-1)*STEP;
@@ -118,10 +124,34 @@ export function yearOf(lat,lon,height=0) {
       // As the last banks recede, their runoff still wets the exposed paving.
       const runoff=Math.max(0,lying(logit(sample(own.cover,d-5)))-snow);
       const wet=clamp(ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t))+.75*runoff*ramp(-2,4,t));
-      return {phase,day:d,tempC:t,snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
+      // What resting grass looks like: a northern lawn is olive going to dull straw, bermuda and its kin pale straw; tall grass is tan, redder
+      // in the humid South (broomsedge), and greyer the longer it has stood.
+      const old=ramp(330,440,d<MID?d+DAYS:d),moist=ramp(-97,-92,lon)*ramp(38.5,34,lat),tan=sample(cured,d),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
+      const mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),rest=mix3(mix3([.172,.16,.1],[.202,.176,.113],ramp(.6,1,dormant)),[.276,.239,.152],south);
+      const wild=flush>0?[.11,.135,.074]:mix3(mix3([.25,.205,.136],[.252,.181,.117],moist),[.22,.193,.14],old*.7);
+      return {phase,day:d,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
         hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
         wet,cold:ramp(3,-2,t)};
     }};
+}
+
+/** The year of a field of corn, beans, cotton or the like, by the warmth it takes: sown when days average 15 degrees, as high as it gets some
+ *  nine weeks later, ripe after 1650 degree days over ten, off the field a month on. (Iowa: early May, July, mid September, late October;
+ *  Mississippi: April, June, July, the end of August. As the USDA's crop progress reports have it, to a week or two.) at(day) -> {grown 0..1, ripe 0..1, stubble 0..1: what the harvest left lying}. */
+export function cropYear(climate) {
+  const T=d=>warmth(climate,((d%DAYS)+DAYS)%DAYS);
+  let sown=60,ripe=0,sum=0;
+  while (sown<150 && T(sown)<14.5) sown++;
+  for (ripe=sown;ripe<290 && sum<1650 && (ripe<220 || T(ripe)>12.5);ripe++) sum+=Math.min(17,Math.max(0,T(ripe)-10));
+  // Midsummer is the fields at their height everywhere: the crops of the Deep South, sown in turn, are not all off by July.
+  ripe=Math.max(ripe,212);
+  const high=Math.min(sown+66,192),cut=ripe+32;
+  return {sown,ripe,cut,at(d) {
+    const cutting=ramp(cut-9,cut+9,d),spring=ramp(sown-24,sown-4,d);
+    return {grown:ramp(sown+8,high,d)*(1-cutting),ripe:ramp(ripe-24,ripe+14,d),
+      // Rain, frost and the plough take the stubble; by sowing time next to none is left.
+      stubble:d>=200?cutting*(1-.35*ramp(325,435,d)):(1-.35*ramp(-40,70,d))*(1-spring)};
+  }};
 }
 
 /** The days a place is at its best: the phase its leaves are most turned and still hang, and the one its trees flower most. null where
@@ -132,7 +162,7 @@ export function bestDays(year) {
     for (let d=from;d<=to;d+=2) {const s=year.at(d/DAYS),v=worth(s)*(1-s.snow);if (v>top) {top=v;at=d/DAYS;}}
     return at;
   };
-  return {spring:best(45,165,s=>s.bloom),autumn:best(240,350,s=>s.autumn*Math.sqrt(s.leaf))};
+  return {spring:best(45,165,s=>s.bloom),autumn:best(240,350,s=>s.autumn*s.leaf**1.2)};
 }
 
 export const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];

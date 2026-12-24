@@ -25,6 +25,9 @@ test('the fleet banks across a parking ramp but pitches along a sloping roadside
   assert.equal(streetCar.roll,0);
   f.dispose();
 });
+/** The lists of a tier, each once: kinds of one family share their far body (fleet FAR_AS). */
+const listsAt=(f,tier)=>new Set(Object.values(f.tiers).map(t=>t[tier]));
+
 // Covered cars drawn in the low and far bodies from an eye, with the rule and without.
 function drawn(eye,look) {
   const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
@@ -35,8 +38,8 @@ function drawn(eye,look) {
   const count=k=>{
     f.rule.covered=k;for (let i=0;i<40;i++) f.update(camera,0,0);
     let n=0;
-    for (const t of Object.values(f.tiers)) for (const tier of ['low','far']) {
-      const list=t[tier],a=list.mesh.instanceMatrix.array,b=f.bands[tier];
+    for (const tier of ['low','far']) for (const list of listsAt(f,tier)) {
+      const a=list.mesh.instanceMatrix.array,b=f.bands[tier];
       for (let i=0;i<list.count;i++) {const d=Math.hypot(a[i*16+12]-eye[0],a[i*16+13]-eye[1],a[i*16+14]-eye[2]);if (d>b[0] && d<b[3]) n++;}
     }
     return n;
@@ -78,8 +81,8 @@ test('a cell drawn whole (one block a type) gives the same instances, car for ca
   // Some sedans are drawn as coupes (fleet addPacket): every type's far list, every attribute.
   const shown=cars.filter(c=>!c.hidden),got=new Set(),key=(m,p,l,w)=>[m,p,l,w].map(a=>[...a].map(v=>v.toFixed(3)).join()).join('|');
   let n=0;
-  for (const t of Object.values(f.tiers)) {
-    const list=t.far,mesh=list.mesh,a=mesh.geometry.attributes;
+  for (const list of listsAt(f,'far')) {
+    const mesh=list.mesh,a=mesh.geometry.attributes;
     n+=list.count;
     for (let i=0;i<list.count;i++) got.add(key(mesh.instanceMatrix.array.slice(i*16,i*16+16),a.aPaint.array.slice(i*4,i*4+4),a.aLights.array.slice(i*4,i*4+4),a.aWear.array.slice(i*4,i*4+4)));
   }

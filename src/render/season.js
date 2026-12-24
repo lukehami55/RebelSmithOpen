@@ -14,6 +14,7 @@ const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2
 /** A new place: latitude, longitude and the height of its ground. */
 export function placeSeason(lat,lon,height=0) {
   const key=`${lat.toFixed(2)},${lon.toFixed(2)},${Math.round(height/20)}`;
+  env.place.lat=lat;env.place.lon=lon;
   if (key!==at) {at=key;year=yearOf(lat,lon,height);best=null;}
   return setSeason(phase);
 }
@@ -24,6 +25,7 @@ export function setSeason(next) {
   if (!canShow(s)) goFull();
   env.uSnow.value=s.snow;env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
   env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uLitter.value=s.litter;
+  env.uMoss.value=s.moss;env.uRest.value.set(...s.rest);env.uWild.value.set(...s.wild,s.cured);env.uCrop.value.set(s.field.grown,s.field.ripe,s.field.stubble);
   Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,height:c.height,rain:c.rain,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
   carried[4].setRGB(s.snowBase,s.snowSlope,c.height);
   env.season.lon=c.lon;

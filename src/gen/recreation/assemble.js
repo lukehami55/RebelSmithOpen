@@ -31,10 +31,10 @@ const stuffOf=kind=>STUFF.find(([r])=>r.test(kind))?.[1] ?? 'metal';
 export function assemble(recipes,tile) {
   const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,rows=new Rows(),build=new Build(),fabric=new Fabric(),paint=new Paint(tile),colliders=[],meshes=[],meta={};
   const level=ring=>ring.reduce((sum,[x,z])=>sum+tile.height(x,z),0)/ring.length;
-  let owner='',count=0;
+  let owner='',count=0,home=null;
   const put=p=>{
     count++;
-    if (!own(p.x,p.z)) return;
+    if (!(home ?? own(...(p.home ?? [p.x,p.z])))) return;
     const ground=p.y ?? tile.height(p.x,p.z),y=ground+(p.dy ?? 0);
     rows.add(p,y);
     // One id for everything that falls together: a whole play structure, a goal and its net, a bench.
@@ -60,10 +60,12 @@ export function assemble(recipes,tile) {
   for (const recipe of recipes) {
     meta[recipe.kind]=(meta[recipe.kind] ?? 0)+1;
     owner=`r:${recipe.kind}:${recipe.id}`;count=0;
+    // A thing planned from what one tile alone has read is built by that tile alone, wherever its pieces lie.
+    home=recipe.home?own(...recipe.home):null;
     for (const item of recipe.paint) paint.add(item);
-    for (const run of recipe.fences) {
+    for (const run of home===false?[]:recipe.fences) {
       const runId=`f:${recipe.kind}:${recipe.id}:${recipe.fences.indexOf(run)}`;
-      buildFence(run,{build,fabric,tile,id:runId,collide:(ring,y0,y1,id)=>colliders.push({type:'prism',kind:'fence',id,material:FENCE_STUFF[run.style] ?? 'metal',ring,y0,y1})});
+      buildFence(run,{build,fabric,tile,whole:home,id:runId,collide:(ring,y0,y1,id)=>colliders.push({type:'prism',kind:'fence',id,material:FENCE_STUFF[run.style] ?? 'metal',ring,y0,y1})});
       for (const g of run.gates) {
         const dx=g.b[0]-g.a[0],dz=g.b[1]-g.a[1],l=Math.hypot(dx,dz),open=.5,yaw=Math.atan2(-dz,dx)+open;
         if (run.style==='chain' && l<1.8) for (const kind of ['sport.gate','sport.gateNet']) put({kind,x:g.a[0],z:g.a[1],yaw,variant:run.colour==='black'?kind==='sport.gate'?8:4:kind==='sport.gate'?11:0,r:0});

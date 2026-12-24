@@ -172,7 +172,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     door=damp(door,doorTarget,doorTarget>door?9:11,dt);
     if (doorTarget===0 && door<.01) door=0;
     wear[3]=wrecked?fire.soot:damp(wear[3],fire.soot,2,dt); // a wreck chars as it burns (vehicles/burn.js)
-    model.update(view,dt,{occupied:active && !wrecked,lights:!wrecked && (lights || active && env.uNight.value>.4),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
+    model.update(view,dt,{occupied:active && !wrecked,lights:!wrecked && (lights || active && (env.uNight.value>.2 || env.uRain.value>.25)),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
     contactGround.y-=lift;
     shake=Math.max(0,shake-dt*3);
     fx(dt,active);

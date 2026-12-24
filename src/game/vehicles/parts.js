@@ -4,7 +4,7 @@ import {formOf} from './specs.js';
 
 const lamp=(S,x0,y0,z0,x1,y1,z1,m,light)=>S.box(x0,y0,z0,x1,y1,z1,m,light);
 /** A bar along a path of points on a surface, wide across x or z, t thick. */
-function bar(S,points,w,t,m) {
+export function bar(S,points,w,t,m) {
   for (let k=1;k<points.length;k++) {
     const a=points[k-1],b=points[k],d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],l=Math.hypot(...d) || 1,u=d.map(v=>v/l);
     let s=[u[1]*a[4]-u[2]*a[3+1]*0,0,0];
@@ -45,10 +45,18 @@ export function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) 
   for (let i=0;i<n;i++) S.tri(top-n+i,top,top-n+(i+1)%n);
 }
 
-export function plate(S,y,z,dir,near=true) {
-  const w=.152,h=.076,f=(x,v,d)=>[x,v,z+dir*d];
-  const quad=(a,b,c,e,d,m)=>S.face(dir>0?[f(a,b,d),f(c,b,d),f(c,e,d),f(a,e,d)]:[f(c,b,d),f(a,b,d),f(a,e,d),f(c,e,d)],m);
-  S.box(-w-.014,y-h-.012,z-.012,w+.014,y+h+.012,z+.012,M.gloss,0,dir>0?'z':'Z');
+/** A number plate in its frame. On a body with a painted skin its face is drawn by the shader (plates.js): its corners carry
+ *  -2 less the share across and the share up where others carry -1. The one in front goes where the state asks for none. */
+export function plate(S,y,z,dir,near=true,at=0) {
+  const w=.152,h=.076,f=(x,v,d)=>[at+x,v,z+dir*d],tag=S.skinned && dir>0?LIGHT.front:0;
+  const quad=(a,b,c,e,d,m)=>S.face(dir>0?[f(a,b,d),f(c,b,d),f(c,e,d),f(a,e,d)]:[f(c,b,d),f(a,b,d),f(a,e,d),f(c,e,d)],m,tag);
+  S.box(at-w-.014,y-h-.012,z-.012,at+w+.014,y+h+.012,z+.012,M.gloss,tag,dir>0?'z':'Z');
+  if (S.skinned) {
+    const from=S.count;
+    quad(-w,y-h,w,y+h,.014,M.plate);
+    for (let v=from;v<S.count;v++) {S.u[v*2]=-2-(w+dir*(S.p[v*3]-at))/(2*w);S.u[v*2+1]=(S.p[v*3+1]-y+h)/(2*h);}
+    return;
+  }
   quad(-w,y-h,w,y+h,.014,M.plate);
   quad(-w,y+h*.58,w,y+h,.016,[.035,.085,.19,0,.5,0]);
   if (near) {
@@ -63,9 +71,8 @@ export function plate(S,y,z,dir,near=true) {
 export function fittings(S,spec,form,detail) {
   const near=detail==='near',low=detail==='low',{half,top,belt,wide}=form,{front,rear,clear,screen:[sf]}=spec;
   const onTop=(x,z,lift=0)=>{ // a point on the upper surface and its normal, as x,y,z,nx,ny,nz
-    const y=(u,w)=>{const T=top(w),e=Math.max(.1,wide(w,T-form.edge)-form.edge);return T-spec.crown*Math.min(1.2,(u/e)**2);};
-    const bow=w=>w-spec.bow*(x/half)**2*Math.max(0,1-(front-w)/1.5),d=.02,dy=(y(x,z+d)-y(x,z-d))/(2*d),dx=(y(x+d,z)-y(x-d,z))/(2*d),l=Math.hypot(1,dx,dy),n=[-dx/l,1/l,-dy/l];
-    return [x+n[0]*lift,y(x,z)+n[1]*lift,bow(z)+n[2]*lift,...n];
+    const y=form.over,d=.02,dy=(y(x,z+d)-y(x,z-d))/(2*d),dx=(y(x+d,z)-y(x-d,z))/(2*d),l=Math.hypot(1,dx,dy),n=[-dx/l,1/l,-dy/l],h=y(x,z);
+    return [x+n[0]*lift,h+n[1]*lift,form.along(x,h,z)+n[2]*lift,...n];
   };
   mirrors(S,spec,form,detail);
   if (spec.lightbar) lightbar(S,spec,top,low);
@@ -88,9 +95,29 @@ export function fittings(S,spec,form,detail) {
     S.box(-.5,clear+.28,front+.02,.5,clear+.34,front+.08,M.black);S.box(-.5,clear+.5,front+.02,.5,clear+.56,front+.08,M.black);
   }
   if (!spec.tractor && !low) { // plates go as far as the middle tier: they are what one sees change otherwise
-    plate(S,clear+.24,front+.004,1,near);
-    if (!spec.cargo) plate(S,spec.bed?spec.tail[0]-.24:spec.panel?clear+.51:Math.max(clear+.32,spec.tail[0]-.15)+.06,rear-.006,-1,near);
+    // Held by its two edges, clear of whatever the skin does between them.
+    const [ahead,behind]=spec.place ?? [clear+.24,0],reach=(f,y)=>[y-.07,y,y+.07].map(v=>f(0,v));
+    plate(S,ahead,Math.max(...reach(form.nose,ahead))+.004,1,near);
+    if (!spec.cargo && !spec.spare) plate(S,behind,Math.min(...reach(form.tail,behind))-.004,-1,near);
   }
+  // The high lamp over the rear glass: lit by the brake alone.
+  if (spec.back && !low) {
+    const z=spec.back[0]-(spec.bed?.0:.05),y=spec.bed?spec.height-.095:top(z)-.012;
+    S.box(-.15,y-.014,z-.045,.15,y+.013,z+.05,[.1,.004,.005,0,.2,.05],LIGHT.stop);
+  } else if (spec.panel && !low) S.box(-.16,spec.height-.1,spec.rear-.018,.16,spec.height-.066,spec.rear+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
+  if (spec.wing && !low) { // the lip that carries the roof on past the glass
+    const z=spec.back[0],w=form.wide(z,top(z))-spec.edge*.9,y=top(z)+.004,rows=[];
+    for (const [dz,dy] of [[.16,.0],[0,.012],[-spec.wing,-.006],[-spec.wing,-.028],[.0,-.04]]) rows.push([-1,-.6,0,.6,1].map(u=>{const x=u*w*(dz<0?.94:1),k=dz>0?form.over(x,z+dz)+.003:form.over(x,z)+dy;return [x,k,form.along(x,y,z)+dz];}));
+    const start=S.grid(rows,M.paint);
+    S.smooth(start,S.count,.6);
+  }
+  if (spec.spare && low) {const y=spec.place[1]+.28,z=form.tail(0,y);tube(S,-.1,y,z-.24,z-.02,spec.radius*.94,M.rubber,8);}
+  if (spec.spare && !low) { // on the tailgate, the plate low beside it
+    const y=spec.place[1]+.28,z=form.tail(0,y);
+    tube(S,-.1,y,z-.24,z-.02,spec.radius*.94,M.rubber,near?20:12);tube(S,-.1,y,z-.246,z-.2,spec.radius*.6,M.alloy,near?16:10);tube(S,-.1,y,z-.252,z-.2,spec.radius*.2,M.dark,8);
+    plate(S,spec.place[1]+.02,Math.min(...[-.07,0,.07].map(d=>form.tail(half*.58,spec.place[1]+.02+d)))-.004,-1,near,half*.6);
+  }
+  if (spec.step && !low) for (const s of [1,-1]) {const [a1,a0]=spec.axles.toReversed(),r=spec.radius+.2;S.box(Math.min(s*half*.9,s*half*1.0),clear-.02,a1+r,Math.max(s*half*.9,s*half*1.0),clear+.025,a0-r,M.black);}
   if (!near) return;
   // Wipers: an arm from the cowl and a blade lying on the glass.
   const steep=(top(sf-.3)-top(sf))/.3,reach=Math.min(.16,.4/(1+steep*steep));
@@ -101,7 +128,7 @@ export function fittings(S,spec,form,detail) {
   }
   // Washer jets would be lost; handles and the fin are not.
   const {panes}=spec,handle=z=>{
-    const y=belt(z)-.085,x=form.ends(z).w*.99;
+    const y=belt(z)-.085,x=form.ends(z).w-form.flank(z,y)-.002;
     for (const s of [1,-1]) pod(S,[s*(x+.004),y,z],[.02,.017,.1],spec.livery==='police' || spec.panel || spec.cargo || spec.tractor?M.black:M.paint,{n:8,rows:4,power:.7});
   };
   if (panes.length) handle(panes.at(-1)[0]+.06+(spec.panel || spec.cargo || spec.tractor?-.02:0));
@@ -115,15 +142,20 @@ export function fittings(S,spec,form,detail) {
     out(S,[[-.018,y,z-.1],[0,y+.055,z-.1],[0,y,z+.09]],M.gloss,[[.02,y,z]]);out(S,[[.018,y,z-.1],[0,y,z+.09],[0,y+.055,z-.1]],M.gloss,[[-.02,y,z]]);out(S,[[-.018,y,z-.1],[.018,y,z-.1],[0,y+.055,z-.1]],M.gloss,[[0,y,z]]);
   }
   // A badge in the grille.
-  const gy=(spec.light[0]+spec.light[1])/2-.01;
-  pod(S,[0,gy,front+.004],[.055,.034,.014],M.chrome,{n:12,rows:4,power:.9});
-  if (spec.back && !spec.bed) pod(S,[0,(spec.tail[0]+spec.tail[1])/2+.02,rear-.005],[.045,.03,.012],M.chrome,{n:12,rows:4,power:.9});
+  const m=spec.mouth,gy=m?m[2]+(m[3]-m[2])*.62:0;
+  if (gy) pod(S,[0,gy,form.nose(0,gy)+.004],[.055,Math.min(.034,(m[3]-m[2])*.36),.014],M.chrome,{n:12,rows:4,power:.9});
+  if (spec.back && !spec.bed && !spec.spare && spec.place) {const y=Math.max(spec.tail[1]+.02,spec.place[1]+.17);if (y<spec.top.find(p=>p[1]>spec.tail[1]+.05)?.[1]+.1) pod(S,[0,y,form.tail(0,y)-.003],[.042,.026,.012],M.chrome,{n:12,rows:4,power:.9});}
   // Exhaust.
-  if (!spec.panel && !spec.cargo && !spec.tractor) S.box(half*.52,clear+.0,rear+.0,half*.66,clear+.055,rear+.2,M.dark);
+  if (!spec.panel && !spec.cargo && !spec.tractor) S.box(half*.52,clear+.035,form.tail(half*.6,clear)+.02,half*.63,clear+.085,rear+.3,M.dark);
   if (spec.bed) {
-    S.box(-half*.9,clear+.03,rear-.1,half*.9,clear+.19,rear+.06,M.chrome);
-    S.box(-.2,clear+.02,rear-.11,.2,clear+.2,rear-.09,M.black);
-    S.box(-.17,spec.height*.64,rear-.004,.17,spec.height*.64+.05,rear+.02,M.black);
+    const metal=spec.old?M.chrome:M.black,y=spec.place[1];
+    for (const s of [1,-1]) { // to the corners and a little round them
+      const b=(x0,x1,z0,z1)=>S.box(Math.min(s*x0,s*x1),y-.1,z0,Math.max(s*x0,s*x1),y+.075,z1,metal);
+      b(.2,half*.9,rear-.085,rear+.06);b(half*.88,half*.985,rear-.05,rear+.17);
+    }
+    S.box(-.21,y-.1,rear-.05,.21,y+.075,rear+.06,M.black);
+    S.box(-half*.9,y+.075,rear-.08,half*.9,y+.083,rear+.02,M.black);
+    S.box(-.13,spec.tail[1]-.09,rear-.004,.13,spec.tail[1]-.045,rear+.02,M.black);
   }
 }
 
@@ -206,6 +238,7 @@ export function boxBody(S,spec,detail) {
   S.box(-x*.5,.62,z0+.05,x*.5,y0,z1+.1,M.under);
   if (!amb) {
     S.box(-x*.95,.5,z0-.1,x*.95,.6,z0,M.black);
+    if (detail!=='low') for (const s of [1,-1]) S.box(s*.52-.04,.55,z0-.03,s*.52+.04,1.02,z0+.04,M.black);
     for (const sx of [-1,1]) S.box(sx*x*.62-.16,.5,-1.5,sx*x*.62+.16,.95,-.6,M.under);
   }
 }

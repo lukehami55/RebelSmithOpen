@@ -84,6 +84,17 @@ export function growBroadleaf(spec) {
   return {spec,clumps,nodes,trunk,limbs,centre,crownBottom,crownHeight,crownShade,flat,top};
 }
 
+/** A bough's leaves do not fill a ball: five or six sprays stand out of it, most of them on the way the limb goes, and between them one sees in.
+ *  -> how far out leaves reach in direction d, about 1 on average. */
+function sprays(clump,heading,random) {
+  const axes=Array.from({length:5+Math.floor(random()*2)},()=>norm(add(norm(jitter(random,1)),heading,.55))),far=axes.map(()=>.85+.4*random());
+  return d=>{
+    let best=0;
+    for (let k=0;k<axes.length;k++) {const q=d[0]*axes[k][0]+d[1]*axes[k][1]+d[2]*axes[k][2];if (q>0) best=Math.max(best,q**5*far[k]);}
+    return .64+.68*best;
+  };
+}
+
 function shader(plant,clump) {
   const {flat,crownShade}=plant;
   // The upper lobes catch the sky. Lower ones are tucked beneath the
@@ -161,11 +172,11 @@ export function broadleafNear(plant) {
       const tip=[c.p[0]+d[0]*c.size*.75,c.p[1]+d[1]*c.size*.75*flat,c.p[2]+d[2]*c.size*.75];
       shape.tube(bezier(start,add(lerp(start,tip,.5),[0,c.size*.08,0]),tip,2),[end.r*.6,end.r*.4,end.r*.14],3,LAYER[spec.bark],{tile:1,hold,flex:t=>.35+.2*t,ao:()=>.62});
     }
-    const masses=Math.ceil(n/spec.massEvery),shift=random();
+    const masses=Math.ceil(n/spec.massEvery),shift=random(),reach=sprays(c,norm(sub(end.p,nodes[ids.at(-3)].p)),rng(spec.seed*31+Math.round(c.t*997)));
     for (let k=0;k<n;k++) {
       // Fibonacci directions: even cover of the clump, no bald sides.
       const y=1-2*(k+.5)/n,a=k*2.39996+c.t*9,s=Math.sqrt(1-y*y),d=norm(add([Math.cos(a)*s,y,Math.sin(a)*s],jitter(random,.35)));
-      const size=spec.twigSize*(.8+.4*random()),r=c.size*(.42+.42*random()),isMass=k%spec.massEvery===0,j=Math.floor(k/spec.massEvery);
+      const size=spec.twigSize*(.8+.4*random()),r=c.size*(.42+.42*random())*reach(d),isMass=k%spec.massEvery===0,j=Math.floor(k/spec.massEvery);
       shape.at=isMass?stratum(j,shift)*masses/n:masses/n+stratum(k-j-1,shift)*(n-masses)/n;
       const p=[c.p[0]+d[0]*r,c.p[1]+d[1]*r*flat,c.p[2]+d[2]*r];
       const {out}=plant.crownShade(p),grow=norm(add(add(d,out,.45),[0,spec.droop ?? -.05,0],1));

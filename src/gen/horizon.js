@@ -238,14 +238,14 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const inside=(x,z)=>x>=w && x<e && z>=n && z<s,ramp=t=>{t=Math.max(0,Math.min(1,(t-.1)/.8));return t*t*(3-2*t);};
   // The same scale the pavement shader uses (render/ground-materials.js).
   const worn=(l,lo,hi)=>{const t=lo+(hi-lo)*ramp(Math.max(.1,Math.min(.9,(l-72)/100)));return [t,t*.982,t*.95];};
-  const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.058,.2):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
+  const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.1,.185):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
   for (const r of v.roads) {
     const half=HALF[r.cls];
     if (!half || r.service==='driveway' || r.bridge && decks) continue;
     const list=samples(r.points,14),seen=[];
     // One tone a street, read along it as the near field does.
     if (evidence && r.cls!=='service') for (const p of list) if (evidence.coarseColor(p.x,p.z,q3) && Math.max(...q3)-Math.min(...q3)<Math.max(...q3)*.2) {const l=q3[0]*.3+q3[1]*.59+q3[2]*.11;if (l>55) seen.push(l);}
-    const own=seen.length>5?worn(middle(seen),.058,.2):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
+    const own=seen.length>5?worn(middle(seen),.1,.185):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
     // A bridge runs from bank to bank, not along what it crosses.
     const deck=r.bridge?(h0=>(h1=>p=>h0+(h1-h0)*(p.s-first.s)/span+.9)(heightAt(last.x,last.z)))(heightAt(first.x,first.z)):null;
     for (let i=1;i<list.length;i++) {
@@ -265,7 +265,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   }
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
-    const list=(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=list.length>8?worn(middle(list),.064,.19):street(p.outer[0][0],p.outer[0][1]);
+    const list=(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]);
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
   for (const p of v.pitches ?? []) {

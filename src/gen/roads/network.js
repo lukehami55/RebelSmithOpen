@@ -19,6 +19,7 @@ import {pairedYellow} from './marking-rules.js';
 import {insideRing} from '../../world/clearance.js';
 import {isLoose,likelySurfaces} from './surface.js';
 import {pavementHalf} from './pavement-width.js';
+import {streetKerbs} from './street-kerbs.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -301,6 +302,28 @@ function besides(road,stretch,roads) {
 // connectors (tests, other providers) meet where their vertices coincide.
 const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints?.length?`${key(road.points[i],origin)}:${road.segment ?? road.id}`:key(road.points[i],origin));
 
+const namesOf=(road,origin)=>road.points.map((p,i)=>road.joints?.length && i && i<road.points.length-1 && !road.joints.some(j=>j.i===i)?null:nameAt(road,i,origin));
+
+const SHOULDER=.5,KNOWN=180; // buildings are held to 240 m past the window (data/vectors.js) and count within 60 m of a street
+/** Says of each street read here whether it has a kerb (section.curbed) and what stands at its edges (section.edging). */
+function readKerbs(roads,read,buildings,edging,box) {
+  const speaks=road=>KERBABLE.test(road.cls) && !road.section.freeway && !isLoose(road);
+  // A street further off is asked only as a neighbour: its buildings are counted then, and one too far off to know them all says nothing.
+  const one=road=>{
+    const stretch=readingStretch(road.read ?? road.points),[w,n,e,s]=boxOf(stretch);
+    if (!read.has(road) && box && (w<box[0]-KNOWN || n<box[1]-KNOWN || e>box[2]+KNOWN || s>box[3]+KNOWN)) return null;
+    return edging(road,stretch,read.has(road)?road.section:{...road.section,density:densityAlong(stretch,buildings)},read.has(road));
+  };
+  const found=new Map(),kept=road=>{if (!found.has(road)) found.set(road,one(road));return found.get(road);};
+  const settled=streetKerbs(roads,{read:kept,names:road=>road.names,may:road=>speaks(road) && !road.link});
+  for (const road of roads) if (read.has(road) && speaks(road)) {
+    const edge={...kept(road),...settled(road)};
+    Object.assign(road.section,{edging:edge,curbed:edge.kerb>.5 && (!road.link || road.section.curbed)});
+    // Without a kerb the worn shoulder beside the pavement reads as pavement too (crossSection's two readings): it is not.
+    if (road.section.wideRead && !road.section.curbed) road.section.half-=SHOULDER;
+  }
+}
+
 /** roads: loaded with a generous window. Returns {nodes:Map, edges:[]} */
 /** plan(road,section) -> a planned section or null (gen/streets2: the street engine's lanes). */
 /** edging(road,stretch,section) -> what stands at its edges (roads/edge.js), or null: then how built-up it is says whether it has a kerb. */
@@ -316,16 +339,13 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
     // Widths are read where they can be seen from here; further roads only shape the network.
     const seen=read.has(road);
     road.section=sectionFor(road,seen?imagery:null,seen?buildings:[],seen?usable:[]);
-    if (edging && imagery && seen && KERBABLE.test(road.cls) && !road.section.freeway && !isLoose(road)) {
-      const found=edging(road,readingStretch(road.read ?? road.points),road.section);
-      Object.assign(road.section,{edging:found,curbed:found.kerb>.5 && (!road.link || road.section.curbed)});
-    }
-    if (plan) road.section=plan(road,road.section) ?? road.section;
+    road.names=namesOf(road,origin);
   }
+  if (edging && imagery) readKerbs(usable,read,buildings,edging,box);
+  if (plan) for (const road of usable) road.section=plan(road,road.section) ?? road.section;
   const uses=new Map(),places=new Map();
   for (const road of usable) {
     const seen=new Set(),last=road.points.length-1;
-    road.names=road.points.map((p,i)=>road.joints?.length && i && i<last && !road.joints.some(j=>j.i===i)?null:nameAt(road,i,origin));
     road.names.forEach((k,i)=>{
       if (!k || seen.has(k) && i!==last) return;
       seen.add(k);

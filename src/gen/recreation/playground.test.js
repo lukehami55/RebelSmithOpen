@@ -35,13 +35,16 @@ test('a cool dry upland keeps the same equipment layout as a cool mountain pad',
 test('the area budget counts independent groups, with one composite and one edge beam',()=>{
   const sizes=[80,200,500,950,1800].map(a=>program(a));
   assert.ok(sizes.every((p,i)=>!i || p.groups>sizes[i-1].groups && p.decks>=sizes[i-1].decks));
-  for (const turn of [0,.36,1.48]) {
-    const f=makeFrame(35,-52,Math.cos(turn),Math.sin(turn)),p={...pad(),outer:f.rect(-20,-12,20,12)};
+  let rows=0;
+  for (let k=0;k<30;k++) {
+    const turn=[0,.36,1.48][k%3],f=makeFrame(35+k*7,-52,Math.cos(turn),Math.sin(turn)),p={...pad(),outer:f.rect(-20,-12,20,12)};
     const plan=planPlayground(read(p));
     assert.ok(Object.values(plan.counts).reduce((a,b)=>a+b,0)<=program(areaOf(p)).groups);
     const decks=plan.pieces.filter(q=>q.kind==='play.deck' && q.id==='set1');
     assert.ok(decks.length>=4);
     const row=plan.pieces.filter(q=>q.kind.startsWith('play.swing'));
+    if (!row.length) continue;
+    rows++;
     assert.ok(row.length>=2);
     assert.equal(new Set(row.map(q=>q.id)).size,1);
     const local=row.map(q=>f.local(q.x,q.z));
@@ -49,6 +52,7 @@ test('the area budget counts independent groups, with one composite and one edge
     assert.ok(local.every(q=>Math.abs(q[1-axis]-local[0][1-axis])<1e-6 && Math.abs(Math.abs(q[1-axis])-edge+4.3)<1e-5));
     assert.ok(Math.abs(Math.abs(local[1][axis]-local[0][axis])-3.4)<1e-6);
   }
+  assert.ok(rows>=5 && rows<=20,`${rows} of 30 with swings`);
 });
 
 test('a blank survey leaves open space and the same muted palette at every seed',()=>{

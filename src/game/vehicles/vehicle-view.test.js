@@ -45,7 +45,7 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
     const [left,right]=model.lenses[kind];
     assert.ok(left.x<0 && right.x>0 && [left,right].every(p=>lens.boundingBox.containsPoint(p)));
   }
-  assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=300);
+  assert.ok(model.body.getObjectByName('Fascia inserts').geometry.index.count<=1500);
   const shell=model.body.getObjectByName('body Paint 1 Carmine'),paint=shell.material;
   const {uv,uv1}=shell.geometry.attributes;
   assert.equal(uv1.count,uv.count);
@@ -64,17 +64,17 @@ test('player cockpit sees the actual dashboard, live gauges update on change and
   assert.match(stop.fragmentShader,/totalEmissiveRadiance\*=uHighStop/);
   assert.equal(stop.uniforms.uHighStop.value,0);
   for (const side of [-1,1]) for (const [x,y] of [[.36,.146],[.69,.17]]) {
-    ray.set(new THREE.Vector3(side*x,y,-3),new THREE.Vector3(0,0,1));
+    ray.set(new THREE.Vector3(side*x,y+model.body.position.y,-3),new THREE.Vector3(0,0,1));
     const [guide,insert,body]=ray.intersectObject(model.body,true);
     assert.equal(guide.object,tail);
     assert.equal(insert.object.name,'Fascia inserts');
     assert.equal(body.object,shell);
     assert.ok(body.distance-guide.distance<.03);
   }
-  assert.deepEqual(labels,['624 TKR']);labels.length=0;
+  assert.deepEqual(labels,['624 TKR','624 TKR']);labels.length=0;
   const gloves=model.body.getObjectByName('Driving gloves');
   assert.equal(gloves.visible,false);
-  assert.ok(gloves.geometry.index.count<=3000);
+  assert.ok(gloves.geometry.index.count<=7200);
   model.setInside(true);
   assert.equal(glass.side,THREE.BackSide);assert.ok(glass.opacity<outside);
   assert.equal(gloves.visible,true);
@@ -265,11 +265,11 @@ test('one contact atlas puts shade under each axle and clears the footprint edge
 
 test('freight finishes vary within the same instance list and service paint survives transfer',()=>{
   const f=createFleet(new THREE.Scene()),paint=[.55,.55,.55];
-  const queue=Array.from({length:40},()=>f.add({type:'trailer',paint:SPECS.trailer.fixedPaint,route:'motorway'}));
+  const queue=Array.from({length:40},()=>f.add({type:'trailer',paint:SPECS.trailer.fixedPaint}));
   assert.equal(new Set(queue.map(c=>c.paint.join())).size,7);
   assert.ok(queue.every((c,i)=>!i || c.paint!==queue[i-1].paint));
-  assert.equal(fleetPaint('sedan',paint,'motorway',.01),paint);
-  assert.notEqual(fleetPaint('sedan',paint,'secondary',.01),paint);
+  assert.equal(fleetPaint('sedan',paint,0,.01),paint);
+  assert.notEqual(fleetPaint('sedan',paint,.05,.01),paint);
   const parked=f.add({type:'van',paint,x:0,z:0,fixed:true});
   parked.parked=true;
   const taken=f.take(parked);

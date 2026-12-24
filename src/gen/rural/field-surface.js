@@ -110,9 +110,16 @@ export const FIELD_SURFACE=`
           rowContrast=cos(6.2831853*across)*(1.-smoothstep(.17,.65,widthRow));
         }
       }
-      float inLeaf=1.;
-      #if defined(SEASON_LIVE) || defined(SEASON_LEAN)
-        inLeaf=1.-smoothstep(.25,.92,seasonDormant());
-      #endif
-      cCrop=mix(pal[4]*mix(.87,1.07,macro),cCrop*(1.+.19*rowContrast),.13+.87*inLeaf);
+      // Fields keep their own year (render/season-climate.js cropYear): green, tan as they ripen, then stubble and litter over the soil, thin
+      // or ploughed in on some land and thick on other, and bare earth about sowing. The change from land to land is slow, for the far
+      // country, which knows no parcels, to agree with the near.
+      vec3 cStraw=vec3(.268,.234,.158)*mix(.84,1.12,patchy)*mix(.94,1.06,broad);
+      cCrop=mix(cCrop,cStraw*vec3(.92,.9,.86),uCrop.y)*(1.+.19*rowContrast);
+      float gKept=mix(.6,.98,smoothstep(.3,.56,gNoise(w*.0043+3.)))*uCrop.z;
+      // Close by the litter is pale husks and stalks lying across dark ground.
+      float gHusk=max(length(gDx),length(gDy));
+      if (gHusk<.07 && gKept>0.) cStraw*=1.+(smoothstep(.42,.74,gNoise(w*vec2(9.,13.)+gNoise(w*3.)*2.))*1.15-.42)*(1.-smoothstep(.02,.07,gHusk));
+      // Worked soil is greyer than the clods and cut banks the palette's earth is of.
+      vec3 cBare=mix(mix(dot(pal[4],vec3(.3,.6,.1))*vec3(1.05,1.,.84),pal[4],.35)*mix(.87,1.07,macro),cStraw*(1.+.34*rowContrast),gKept);
+      cCrop=mix(cBare,cCrop,.13*(1.-max(uCrop.y,uCrop.z))+(.87+.13*max(uCrop.y,uCrop.z))*uCrop.x);
     }`;

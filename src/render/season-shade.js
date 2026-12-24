@@ -89,22 +89,24 @@ void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){
   albedo=mix(albedo,tone,cover);
   rough=mix(rough,.82,cover);
 }
-// Leaves lying loose: rare specks of three colours near, their mean far off.
+// Leaves lying loose: specks of three colours near, their mean far off; where they lie thick (woods, under big crowns), a carpet of them hides
+// the ground. They go from tan and rust to a grey brown over the winter, as the lawns do.
 void leafLay(inout vec3 albedo,vec2 w,float px,float share){
   if (share<=.002) return;
   // Under lying snow they are not seen.
   share*=1.-smoothstep(.05,.35,snowOpen(vec3(w.x,cameraPosition.y,w.y)));
   if (share<=.002) return;
-  vec3 mean=vec3(.21,.105,.032);
-  float far=smoothstep(.03,.12,px);
+  float old=smoothstep(.08,.5,seasonDormant()),far=smoothstep(.03,.12,px),carpet=smoothstep(.4,.9,share)*.88;
+  vec3 mean=mix(vec3(.186,.126,.068),vec3(.155,.122,.084),old);
   if (far<1.) {
     vec2 q=w*9.+vec2(snNoise(w*3.1),snNoise(w*3.1+9.))*2.2,id=floor(q);
     vec2 f=fract(q)-.5;
+    if (carpet>0.) albedo=mix(albedo,mean*(.58+.84*snNoise(w*8.3)),carpet*smoothstep(.12,.5,snNoise(w*1.3)+.45*carpet)*(1.-far));
     float h=snHash(id),on=step(1.-share,h)*(1.-smoothstep(.34,.46,length(f*vec2(1.,1.5))));
-    vec3 leaf=h*31.-floor(h*31.)<.4?vec3(.27,.115,.028):fract(h*31.)<.75?vec3(.3,.19,.045):vec3(.13,.07,.03);
-    albedo=mix(albedo,leaf,on*(1.-far));
+    vec3 leaf=h*31.-floor(h*31.)<.4?vec3(.25,.13,.045):fract(h*31.)<.75?vec3(.29,.2,.07):vec3(.135,.083,.042);
+    albedo=mix(albedo,mix(leaf,vec3(dot(leaf,vec3(.4)))*vec3(1.25,.95,.62),old*.6),on*(1.-far));
   }
-  albedo=mix(albedo,mean,share*.55*far);
+  albedo=mix(albedo,mean,max(share*.55,carpet*.92)*far);
 }
 #endif
 `;

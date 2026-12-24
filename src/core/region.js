@@ -117,10 +117,12 @@ export function aridity(tile,bounds) {
   return region.arid;
 }
 
+const SILT=new Set([63,73,74,75]);
+/** The ground palettes of a place and their shares (render/ground-materials.js): the families, and the South's silt apart from its clay. */
 export function groundMix(region) {
   const weights={};
   for (const c in region.mix) {
-    const name=family[c] ?? region.biome;
+    const name=SILT.has(+c)?'silt':family[c] ?? region.biome;
     weights[name]=(weights[name] ?? 0)+region.mix[c];
   }
   return weights;

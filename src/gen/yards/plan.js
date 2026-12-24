@@ -24,14 +24,17 @@ export function poolFrom(blob,region,random) {
   return {type:'ground',shape,ring:POOL_SHAPES[shape].map(([u,v])=>f.at(u*hu*flip,v*hv*turn))};
 }
 
+/** The garden shed as modelled, over its eaves. */
+const SHED={wide:2.72,deep:3.32,high:2.79};
 const SHED_SCHEME=[[7,[1,1,1]],[3,[.75,.75,.78]],[5,[.62,.6,.56]],[1,[.8,.75,.65]]];
 
 /**
  * house from readLots, obs from readYard, pools assigned to it. blocked(x,z,skip). `attached`: the building kit already
- * makes rear decks, condensers and (with the ground stage) front walks, so this kit leaves those to it.
+ * makes rear decks, condensers and (with the ground stage) front walks, so this kit leaves those to it. `joint`: another tile plans this
+ * yard too and has not seen the shed this one may have; so everything else is laid out as if there were none.
  * -> recipe {regions, pieces, deck?, cage?, ...}
  */
-export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attached=false}) {
+export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attached=false,shed:seen=null,surveyed=false,joint=false}) {
   const random=rng(h.seed),f=h.frame,yard=obs.frame,pieces=[],regions=[],recipe={kind:'yard',id:h.key,house:h,regions,paint:[],pieces,fences:[],pools:[],decks:[],cages:[]};
   const shape={outer:yard.rect(-yard.hu,-yard.hv,yard.hu,yard.hv),holes:[]},taken=[],cold=COLD.has(region.biome);
   // Trees, streams and streets inside the estimate are not yard.
@@ -59,8 +62,11 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
     regions.push(...pool.regions);
     pieces.push(...pool.pieces);
     paintInto(recipe,pool);
-    if (region.biome==='florida' && (blob.l<112 || random()<.2)) recipe.cages.push(cageFor(h,pool,f));
+    if (blob.caged) recipe.cages.push(cageFor(h,pool,f));
   }
+
+  // Then a shed the laser survey measured: a patio nobody saw gives way to it.
+  let shed=seen && !joint?standShed(seen):false,tramp=false;
 
   // Deck or patio on the back wall.
   const patio=obs.patio;
@@ -80,7 +86,6 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
   }
 
   // Objects seen standing in the grass.
-  let shed=false,tramp=false;
   for (const b of obs.blobs) {
     const body={x:b.x,z:b.z,ux:f.ux,uz:f.uz,hu:b.long/2,hv:b.short/2},ratio=b.long/b.short;
     if (b.alone<.6) continue;
@@ -92,11 +97,20 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
   function placeShed(at) {
     const [variant,tint]=SHED_SCHEME[Math.floor(random()*SHED_SCHEME.length)],b={x:at.x,z:at.z,ux:f.ux,uz:f.uz,hu:1.55,hv:1.25};
     if (!free(b,.8)) return false;
-    put('yard.shed',b,yawZ(f.ux,f.uz),{variant,tint,h:2.6});
+    put('yard.shed',b,yawZ(f.ux,f.uz),{variant,tint,h:2.6,box:[1.15,1.43]});
+    return true;
+  }
+  /** One the laser survey measured, at its own size, its doors on the side that looks most toward the house. */
+  function standShed(s) {
+    const [variant,tint]=SHED_SCHEME[Math.floor((joint?rng(h.seed+1):random)()*SHED_SCHEME.length)],end=Math.abs(s.ux*f.ux+s.uz*f.uz)>=.7,[ux,uz]=end?[s.ux,s.uz]:[-s.uz,s.ux],way=ux*f.ux+uz*f.uz<0?-1:1;
+    const deep=(end?s.long:s.short)+.25,wide=(end?s.short:s.long)+.25,b={x:s.x,z:s.z,ux:ux*way,uz:uz*way,hu:deep/2,hv:wide/2};
+    if (!taken.every(q=>!boxesOverlap(b,q,.1)) || !corners(b).every(([x,z])=>!blocked(x,z))) return false;
+    put('yard.shed',b,yawZ(b.ux,b.uz),{variant,tint,sx:wide/SHED.wide,sz:deep/SHED.deep,sy:Math.max(.75,Math.min(1.35,(s.top+.12)/SHED.high)),h:s.top,box:[wide/2-.15,deep/2-.15],seen:true});
     return true;
   }
   const roomy=obs.depth>9 && yard.hv>7,corner=(du,dv)=>{const s=random()<.5?-1:1,[x,z]=yard.at(-yard.hu+du,s*(yard.hv-dv));return {x,z,ux:f.ux,uz:f.uz};};
-  if (!shed && roomy && random()<(cold?.13:.1)) placeShed(corner(2.2,2.2));
+  // Where the survey looked and saw none there is seldom one: it finds about half.
+  if (!shed && roomy && random()<(cold?.13:.1)*(surveyed?.5:1)) placeShed(corner(2.2,2.2));
   if (!tramp && roomy && obs.depth>11 && random()<.045) {const b={...corner(4,4),hu:2,hv:2};if (free(b,1)) {put('yard.trampoline',b,0,{variant:0,r:2,box:null,h:.9});pieces.push({kind:'yard.trampolineNet',x:b.x,z:b.z,yaw:0,variant:3,r:0});}}
   if (roomy && !recipe.pools.length && random()<.075) {
     const [x,z]=yard.at(-yard.hu*.25,(random()-.5)*yard.hv),b={x,z,ux:-f.uz,uz:f.ux,hu:2.9,hv:2.6};
@@ -114,8 +128,12 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
       for (let k=0;k<3+Math.floor(random()*2);k++) {const a=k*1.45+random()*.3,px=x+Math.cos(a)*1.6,pz=z+Math.sin(a)*1.6;pieces.push({kind:'yard.lawnChair',x:px,z:pz,yaw:yawZ(-Math.cos(a),-Math.sin(a)),variant:[1,4,6,7][Math.floor(random()*4)],r:.32,h:.8});}
     }
   }
+  // What stands by the garage goes with the house: the tile that builds the one knows where the other opens.
+  const before=pieces.length;
   sideThings(recipe,h,random,{blocked,surfaceAt,attached,clear:b=>taken.every(q=>!boxesOverlap(b,q,.2))});
+  for (const p of pieces.slice(before)) p.home=[f.x,f.z];
   if (!attached) walk(recipe,h,{avoid});
+  if (seen && joint) standShed(seen);
   return recipe;
 }
 const corners=b=>makeFrame(b.x,b.z,b.ux,b.uz).rect(-b.hu,-b.hv,b.hu,b.hv);
@@ -213,3 +231,8 @@ function cageFor(h,pool,f) {
   return {frame:f,u0:u0-.2,u1:attached?Math.min(u1+.5,-f.hu):u1+.2,v0:v0-.2,v1:v1+.2,attached};
 }
 
+/** The steps of a round pool that found no room go with it. */
+export function stepsWithPools(pieces) {
+  const pools=pieces.filter(p=>p.kind==='yard.roundPool');
+  return pieces.filter(p=>p.kind!=='yard.poolSteps' || pools.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<q.r+.1));
+}

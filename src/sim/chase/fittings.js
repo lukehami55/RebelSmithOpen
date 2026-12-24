@@ -170,7 +170,7 @@ export function cruisers() {
   const models=new Map();
   function fit(type,spec) {
     if (models.has(type)) return models.get(type).clone();
-    const root=new THREE.Group(),marked=type!=='sedan';
+    const root=new THREE.Group(),marked=!type.startsWith('sedan');
     if (marked) root.add(policeTrim(type,spec));
     for (const s of [-1,1]) {
       const light=s>0?blue:red;

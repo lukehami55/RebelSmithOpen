@@ -16,9 +16,14 @@ export const env={
   uBloom:{value:0},  // blossom about leaf-out
   uRain:{value:0},   // falling precipitation outdoors
   uWet:{value:0},    // surface film from melting snow and rain
+  place:{lat:45,lon:-93}, // where we are (placeSeason)
   weather:{mode:'clear',cloud:0,film:0,shelter:0,localRain:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
+  // Resting mown grass, its colour; grass nobody mows, its colour and how far it has gone there; fields: how high the crop stands, how ripe,
+  // how much stubble lies. Only read through dormant ground, dead grass and fields (summer: 0, 0 and 1,0,0).
+  uMoss:{value:0}, // green on the bark of bare trees
+  uRest:{value:new THREE.Vector3(.2,.17,.09)},uWild:{value:new THREE.Vector4(.26,.2,.11,0)},uCrop:{value:new THREE.Vector3(1,0,0)},
   season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,height:0,rain:1.3,thaw:0,lon:-93,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
   // What shines besides standing lamps, drawn by render/light-field.js. Whoever fills a list empties it: beams are the
   // headlamps (game/fx/beams.js) {x,y,z,ux,uz,reach,rgb,k}; glows are free for anything else {x,y,z,r,high,rgb,k}.

@@ -48,20 +48,33 @@ export function createSkin(spec) {
     let at=0;
     for (const ring of rings) {ring.forEach((p,k)=>{X[at+k]=p[0];Y[at+k]=p[1];prev[at+k]=at+(k+ring.length-1)%ring.length;});at+=ring.length;}
     for (let k=0;k<n;k++) {const l=prev[k];EX[k]=X[l]-X[k];EY[k]=Y[l]-Y[k];IL[k]=1/(EX[k]*EX[k]+EY[k]*EY[k] || 1e-12);}
+    // Only texels within reach of an edge need its distance; the rest are plainly in or out (crossings, row by row).
+    const wide=i1-i0+1,row=new Float64Array(Math.max(0,wide)),flips=new Uint8Array(Math.max(0,wide)+1);
     for (let j=j0;j<=j1;j++) {
       const b=b0+(j+.5-v0)*sb;
-      for (let i=i0;i<=i1;i++) {
-        const a=a0+(i+.5-u0)*sa;
-        let inside=false,best=Infinity;
-        for (let k=0;k<n;k++) {
-          const l=prev[k],px=X[k],py=Y[k],ex=EX[k],ey=EY[k],wx=a-px,wy=b-py;
+      row.fill(R*R*1.01);flips.fill(0);
+      for (let k=0;k<n;k++) {
+        const l=prev[k],px=X[k],py=Y[k],ex=EX[k],ey=EY[k],qy=py+ey;
+        if ((py>b)!==(Y[l]>b)) {const x=ex*(b-py)/ey+px;let c=Math.max(0,Math.min(wide,Math.ceil((x-a0)/sa+u0-.5)-i0));flips[c]^=1;}
+        const lo=Math.min(py,qy),hi=Math.max(py,qy);
+        if (b<lo-R || b>hi+R) continue;
+        // The stretch of the edge within reach of this row.
+        let s=0,e=1;
+        if (hi-lo>1e-9) {const p=(b-R-py)/ey,q=(b+R-py)/ey;s=Math.max(0,Math.min(p,q));e=Math.min(1,Math.max(p,q));}
+        const xs=px+ex*s,xe=px+ex*e,c0=Math.max(0,Math.floor((Math.min(xs,xe)-R-a0)/sa+u0-.5)-i0),c1=Math.min(wide-1,Math.ceil((Math.max(xs,xe)+R-a0)/sa+u0-.5)-i0);
+        for (let c=c0;c<=c1;c++) {
+          const wx=a0+(c+i0+.5-u0)*sa-px,wy=b-py;
           let t=(wx*ex+wy*ey)*IL[k];
           t=t<0?0:t>1?1:t;
           const dx=wx-ex*t,dy=wy-ey*t,q=dx*dx+dy*dy;
-          if (q<best) best=q;
-          if ((py>b)!==(Y[l]>b) && a<ex*(b-py)/ey+px) inside=!inside;
+          if (q<row[c]) row[c]=q;
         }
-        const d=Math.sqrt(best)*(inside?1:-1),o=sheet+(j*SIZE+i)*4+c,value=Math.max(1,Math.min(255,Math.round(128+d/R*127)));
+      }
+      let odd=0;
+      for (let c=0;c<=wide;c++) odd^=flips[c];
+      for (let i=i0;i<=i1;i++) {
+        odd^=flips[i-i0];
+        const inside=odd===1,d=Math.sqrt(row[i-i0])*(inside?1:-1),o=sheet+(j*SIZE+i)*4+c,value=Math.max(1,Math.min(255,Math.round(128+d/R*127)));
         if (channel<2?!data[o] || Math.abs(value-128)<Math.abs(data[o]-128) || inside && data[o]<128:value>data[o]) data[o]=value;
       }
     }

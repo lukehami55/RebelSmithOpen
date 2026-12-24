@@ -16,7 +16,7 @@ const unitsByType={
   pickup:     {closing:5.5,mass:1.32,reaction:.45,flanking:.12},
 };
 const variants=Object.keys(unitsByType);
-const civilians=['sedan','suv','hatch','sedan','minivan','coupe','suv'];
+const civilians=['sedann','cuvm','hatch','sedan','minivan','cuvs','coupe','cuvl','suv'];
 
 export function createPursuit({route,ground=()=>0,obstacle=()=>null,parked=()=>null,emit=()=>{},random=Math.random}) {
   const cars=[],strips=[];
