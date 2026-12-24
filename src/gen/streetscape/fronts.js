@@ -271,6 +271,7 @@ export function layFronts(edges,reader,box) {
         for (j=i;j<=f.n && f.state[j]===f.state[i];j++);
         // A run reaches half way to the next one, and past the edge's end by a hair, to meet the next edge's.
         const s0=i?i*f.step-half:-.3,s1=j<=f.n?(j-1)*f.step+half:edge.length+.3;
+        if (!near(edge,s0,s1,box)) continue; // a long street runs far past the tile
         if (f.state[i]) {
           if (cuts.some(c=>c.s>=s0-2 && c.s<=s1+2) && s1-s0<LONG) continue; // the map's own: cut below, at its own place and width
           const deep=standardDepth(f.depth(i,j))+.5,n=Math.max(1,Math.ceil((s1-s0)/6)),back=[];
@@ -285,13 +286,19 @@ export function layFronts(edges,reader,box) {
         strips.push(ring);cores.push([...inner,...near.reverse()]);
         if (f.yard.slice(i,j).filter(Boolean).length*2>j-i) broad.push(ring);
       }
-      for (const c of cuts) {
+      for (const c of cuts) if (near(edge,c.s-c.half,c.s+c.half,box)) {
         gaps.push({ring:mouth(at,c.s-c.half,c.s+c.half,2),edge,side,s0:c.s-c.half,s1:c.s+c.half,map:true});
         stubs.push({points:c.out?slice(c.edge.points,0,edge.half+14):slice(c.edge.points,c.edge.length-edge.half-14,c.edge.length),half:c.edge.half});
       }
     }
   }
   return {strips,broad,cores,gaps,stubs};
+}
+/** Does anything beside this stretch of a street come into the box? */
+function near(edge,s0,s1,box) {
+  const xs=[],zs=[];
+  for (const [x,z] of slice(edge.points,Math.max(0,s0),Math.min(edge.length,s1))) {xs.push(x);zs.push(z);}
+  return !xs.length || overlaps([Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)],box,edge.half+16);
 }
 /** An entrance through a strip from s0 to s1, out to `deep` metres: straight sides, flared over the first two metres. */
 const mouth=(at,s0,s1,deep)=>[at(s0-FLARE,-.3),at(s0-FLARE,0),at(s0,Math.min(2,deep*.8)),at(s0,deep),at((s0+s1)/2,deep),at(s1,deep),at(s1,Math.min(2,deep*.8)),at(s1+FLARE,0),at(s1+FLARE,-.3),at((s0+s1)/2,-.3)];
