@@ -1,0 +1,1 @@
+const c={wire:{at:[[-1.1,0,.014],[-.45,0,.014],[1.1,0,.014]],sag:.75},"wire.one":{at:[[0,0,.014]],sag:.75},"wire.low":{at:[[0,0,.017],[.05,-1.02,.021],[-.04,-1.36,.031]],sag:.6}};function u([n,e],i,r,B,E,o,R,s,a){const t=Math.sin(o),A=Math.cos(o);return[r+A*n+t*s*a,B+e+R*a-i*4*a*(1-a),E-t*n+A*s*a]}export{c as S,u as o};
