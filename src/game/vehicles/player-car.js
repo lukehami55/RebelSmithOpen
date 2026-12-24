@@ -204,7 +204,7 @@ const BLUR=(()=>{ // radial streaks of a turning wheel
 function trimColours(g,name) {
   const p=g.attributes.position,tint=new THREE.Color(),rgb=new Uint8Array(p.count*3);
   const seat=name.startsWith('InteriorSeatsFrame');
-  const base=seat?0x53555a:name==='InteriorCage'?0x42464b:name.startsWith('Interior')?0x1d1e20:0x0a0a0a;
+  const base=seat?0x53555a:name==='InteriorCage'?0x42464b:name.startsWith('Interior')?0x2a2b2e:0x0a0a0a;
   tint.setHex(base);
   const bolster=new THREE.Color(0x922d32);
   for (let i=0;i<p.count;i++) {
@@ -251,7 +251,7 @@ export function createPlayerCar(scene,assets) {
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,hands=true,glass=null,frontPlate=null;
-  const uGlow={value:0};
+  const uGlow={value:0},uDay={value:0};
   function showCabin() {
     if (gloves) gloves.visible=inside && hands;
     if (glass) {
@@ -344,7 +344,7 @@ export function createPlayerCar(scene,assets) {
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
       const reflect=glass || /^Paint/i.test(m.name),soiled=reflect && !glass || m===inserts?.material;
       m.onBeforeCompile=s=>{
-        s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
+        s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDay=uDay;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
           s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+LOCAL_SKY)
@@ -379,14 +379,14 @@ export function createPlayerCar(scene,assets) {
             outgoingLight=totalDiffuse+totalSpecular/max(.1,diffuseColor.a);
           #endif
           #include <opaque_fragment>`);
-        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;uniform float uSoil,uDamp,uGlow;uniform vec3 uDash;varying vec3 vWearAt;\n${WEAR_FRAGMENT}${DENT_FRAGMENT}`)
+        s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uWear;uniform float uSoil,uDamp,uGlow,uDay;uniform vec3 uDash;varying vec3 vWearAt;\n${WEAR_FRAGMENT}${DENT_FRAGMENT}`)
           .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt;totalEmissiveRadiance+=diffuseColor.rgb*vec3(.86,.9,1.)*uGlow/(1.+14.*dot(to,to));}'}`)
+${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*metalnessFactor);totalEmissiveRadiance+=lit*vec3(.86,.9,1.)*uGlow/(1.+14.*dot(to,to));\n// Daylight through the screen: most on what looks up at it, little down in the footwells.\ntotalEmissiveRadiance+=lit*vec3(.86,.94,1.)*uDay*(.3+.7*max(0.,dot(normal,viewMatrix[1].xyz)))*smoothstep(-.8,.1,-to.y);}'}`)
           .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${glass?'':DENT_NORMAL}`)
           .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-soilFilm;\n#endif')
           .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),vec4(uWear.xyz*${glass?'1.':'.42'},uWear.w),${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
       };
-      m.customProgramCacheKey=()=>'player-car-6'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-7'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -498,7 +498,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt;totalEmissiveRadiance+=diffus
       const s=car.state;
       if (inside) display?.read(s);
       // The instruments light the dash, the wheel and the doors round them; at noon one hardly sees it.
-      uGlow.value=inside?.5+4.5*night:0;
+      uGlow.value=inside?.5+4.5*night:0;uDay.value=inside?.8*(1-night):0;
       if (frontPlate) frontPlate.visible=plateUniforms.uPlateGround.value.w>.5;
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
       uSoil.value=soilAfter(uSoil.value,s,dt,wet);

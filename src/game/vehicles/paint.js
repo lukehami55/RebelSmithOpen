@@ -224,11 +224,12 @@ function face(S,spec,form) {
     else if (spec.trim==='bright') S.add('front','bright',[trap(m0+.008,g0-.01,m1+.01,g1+.002,.05),trap(m0,g0,m1,g1+.02,.05)]);
   }
   if (intake) S.add('front','trim',trap(half*intake[0],intake[2],half*intake[1],intake[3],.03));
+  const foot=clear+.15; // where the painted nose ends: nothing below it, and pockets keep a hand's breadth of paint under them
   if (gap) {
-    const [a,b,y0,y1]=gap;
+    const [a,b,g,h]=gap,y0=Math.max(g,foot+.05),y1=Math.max(h,y0+.1);
     S.add('front','trim',round([[half*a,y0],[half*b,y0+.01],[half*(b+.02),y1],[half*(a+.05),y1-.02]],.025));
     if (y1-y0>.12) {S.add('front','lamp',rect(half*lerp(a,b,.3),lerp(y0,y1,.4),half*lerp(a,b,.78),lerp(y0,y1,.62),.012));S.add('front','bright',rect(half*lerp(a,b,.36),lerp(y0,y1,.45),half*lerp(a,b,.72),lerp(y0,y1,.57),.008));}
-  } else if (!spec.tractor && !spec.bumper) {S.add('front','trim',rect(half*.8-.075,clear+.1,half*.8+.075,clear+.2,.03));S.add('front','lamp',arc(half*.8,clear+.15,.034,0,6.283,12));S.add('front','bright',arc(half*.8,clear+.15,.026,0,6.283,10));}
+  } else if (!spec.tractor && !spec.bumper && !lamp?.low) {S.add('front','trim',rect(half*.8-.075,foot+.035,half*.8+.075,foot+.135,.03));S.add('front','lamp',arc(half*.8,foot+.085,.034,0,6.283,12));S.add('front','bright',arc(half*.8,foot+.085,.026,0,6.283,10));}
   if (spec.bumper) {
     const [b0,b1]=spec.bumper;
     S.add('front',spec.grille==='chrome'?'bright':'trim',trap(half*1.05,b0,half*1.05,b1,.03));
@@ -251,8 +252,9 @@ function tail(S,spec,form) {
       S.add('rear','trim',round([[-w(bf)+.02,form.belt(-.9)+.1],[w(bf)-.02,form.belt(-.9)+.1],[w(bh)-.05,spec.height-.13],[-w(bh)+.05,spec.height-.13]],.05));
       S.add('rear','glass',round([[-w(bf)+.05,form.belt(-.9)+.13],[w(bf)-.05,form.belt(-.9)+.13],[w(bh)-.08,spec.height-.16],[-w(bh)+.08,spec.height-.16]],.05));
     } else {
-      S.add('rear','trim',round([[-w(bf)-.0,form.top(bf)-.01],[w(bf),form.top(bf)-.01],[w(bh),form.top(bh)+.01],[-w(bh),form.top(bh)+.01]],.04));
-      S.add('rear','glass',round([[-w(bf)+.04,form.top(bf)+.02],[w(bf)-.04,form.top(bf)+.02],[w(bh)-.04,form.top(bh)-.02],[-w(bh)+.04,form.top(bh)-.02]],.04));
+      // The same outline as from above, so that the pane's edge runs on where one view takes over from the other.
+      const pane=(a,b,by,up)=>{const r=seq(a,b,8).map(z=>[w(z)-by,form.top(z)]);r[0][1]-=up;r[8][1]+=up;return round([...r,...r.toReversed().map(([x,y])=>[-x,y])],.04);};
+      S.add('rear','trim',pane(bf,bh,.005,.01));S.add('rear','glass',pane(bf+.02,bh-.02,.035,0));
     }
   }
   if (spec.tails) {
@@ -282,7 +284,7 @@ function tail(S,spec,form) {
   if (spec.skid) S.add('rear','bright',round([[-half*.42,clear+.05],[half*.42,clear+.05],[half*.48,clear+.13],[-half*.48,clear+.13]],.02));
   if (spec.bumper && !spec.bed) S.add('rear','trim',trap(half*1.05,spec.bumper[0],half*1.05,spec.bumper[1],.03));
   if (spec.cladding && !spec.bumper) S.add('rear','trim',round([[half*.93,clear],[half*1.05,clear],[half*1.05,spec.radius+.3],[half*.985,spec.radius+.26]],.02));
-  if (!spec.bed && !spec.panel) for (const y of [skirt+.05]) {S.add('rear','lamp',rect(half*.62,y,half*.82,y+.028,.008));}
+  if (!spec.bed && !spec.panel) for (const y of [Math.max(skirt+.05,clear+.195)]) {S.add('rear','lamp',rect(half*.62,y,half*.82,y+.028,.008));}
   if (spec.panel) {
     S.add('rear','seamA',rect(0,clear+.2,half*.88,spec.height-.16,.06));
     S.add('rear','trim',rect(.1,1.3,half*.72,1.86,.06));S.add('rear','glass',rect(.12,1.32,half*.7,1.84,.05));

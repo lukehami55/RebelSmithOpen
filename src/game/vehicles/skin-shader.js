@@ -231,6 +231,16 @@ if (vSkin.x< -1.5) {
 `;
 /** In the emissive chunk, where the sky's light can be read. */
 export const SKIN_EMISSIVE=/* glsl */`
+#if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+{ // The clear lacquer over the paint: a sharp, thin mirror of the sky, strongest where one looks along the panel. Dirt, dents and snow dull it.
+  float coat=vBody.a*(1.-skinGlass)*(1.-skinLamp)*(1.-smoothstep(.37,.58,roughnessFactor))*(1.-smoothstep(45.,80.,vDist));
+  if (coat>.01) {
+    vec3 v=normalize(vViewPosition);float f=1.-clamp(dot(normal,v),0.,1.);f=(.04+.96*f*f*f*f*f)*coat*.85;
+    diffuseColor.rgb*=1.-f;
+    totalEmissiveRadiance+=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(reflect(-v,normal),viewMatrix),.09).rgb*envMapIntensity*f;
+  }
+}
+#endif
 #ifdef INTERIOR
 if (skinGlass>.001 && vDist<40.) {
   vec3 d=normalize(vAt-vEye);

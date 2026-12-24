@@ -28,7 +28,7 @@ export function addGrips(rim,radius) {
   // Cloth gathers where the arm bends and over the cuff: rings of it between the first two, deep on the inside of the bend.
   const [upper,wrist]=rows,sleeve=[],folds=15;
   for (let k=0;k<folds;k++) {
-    const t=k/(folds-1),at=j=>upper[j]+(wrist[j]-upper[j])*t,push=(.0016*Math.sin(k*2.05+.6)+.0009*Math.sin(k*3.7))*(.3+.7*t)+1e-6;
+    const t=k/(folds-1),at=j=>upper[j]+(wrist[j]-upper[j])*t,push=(.0008*Math.sin(k*2.05+.6)+.0006*Math.sin(k*3.7))*(.3+.7*t)+1e-6;
     sleeve.push([at(0),at(1),at(2),at(3),at(4),cloth.map(v=>v*(1+push*90)),push]);
   }
   rows.splice(0,2,...sleeve);

@@ -109,7 +109,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
       diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
       float bodyRough=vSurf.x,bodyMetal=vSurf.y;
-      float age=vStand<0.?-vStand-1.:vStand,film=max(uFilm,uShower*.7);
+      float age=floor((vStand<0.?-vStand-1.:vStand)*256.+.5)/256.,film=max(uFilm,uShower*.7);
       #ifdef WHEEL
       // Spokes smear into a disc before they can strobe.
       float rim=1.-smoothstep(.6,.69,length(vAt.yz));
@@ -157,6 +157,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-9'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-10'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
