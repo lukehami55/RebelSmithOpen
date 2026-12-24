@@ -137,6 +137,7 @@ export class Horizon {
     // The far country turns white with the near: same cover, same noise (render/season-shade.js).
     seasonal(material,'land');
     material.customProgramCacheKey=()=>`far:ground:${level}`;
+    material.own={look:`far:ground:${level}`,uniforms:own};
     return material;
   }
   /** Height of the far terrain, or null where no patch has arrived. */
@@ -325,6 +326,7 @@ export class Horizon {
     this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
+    if (this.world.together) for (const mesh of group.children) this.world.together.join(mesh);
     this.dirty=true;
     // Linked as it comes (render/prepare.js), not at its first draw.
     this.onInstall?.(group);

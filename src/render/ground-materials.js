@@ -587,6 +587,8 @@ export function createGroundMaterials(textures) {
     if (worn) seasonal(material,worn);
     material.customProgramCacheKey=()=>`ground:${shader}`;
     material.name=`ground.${kind}`;
+    // All that sets one tile's ground apart from another's (render/together.js).
+    if (source) material.own={look:material.name,uniforms};
     return material;
   }
   const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6});
@@ -637,7 +639,10 @@ export function createGroundMaterials(textures) {
     };
     wear.customProgramCacheKey=()=>'ground:wear';
     wear.name='ground.wear';
+    // Sheets on the ground whose own pieces never cross: all tiles' at once, each before or after the other as it was (render/together.js).
+    wear.lies={over:null};
   }
+  paint.lies={over:wear};
   return {
     paint,wear,uniforms:shared,
     /** The turf colour the shader settles to, for things that grow out of it. cls: cover channel (0 lawn, 1 dry, 2 rough, 3 forest ...). */
