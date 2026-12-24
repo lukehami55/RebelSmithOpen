@@ -36,6 +36,7 @@ uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
 uniform float roadFilm,roadRain;
+uniform vec3 uRest,uCrop;uniform vec4 uWild; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 vec2 gDx,gDy;float gNear;
@@ -94,11 +95,13 @@ const KINDS={
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
+    float gRest=0.;
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
-    // Dormant: turf goes to straw through autumn and greens again in spring, the dry patches first (grass.js does the same to the blades).
-    // Cool-season turf stays green well after the trees turn: it goes dormant only late, after hard frost.
-    float gDormant=smoothstep(.55,1.,seasonDormant()+(.5-wet)*.25);
-    turf=mix(turf,mix(pal[1],turf,.3)*vec3(1.04,.96,.84),gDormant*.75);
+    // At rest: lawns dull to olive and straw as growth stops, the thin and dry patches first and furthest, and green again in spring
+    // (grass.js does the same to the blades). What is fed and watered keeps some green under the straw.
+    float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
+    gRest=seasonDormant()>0.?smoothstep(0.,.5+.3*gRich,seasonDormant())*(1.-.25*gRich):0.;
+    turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
     vec3 dryTurf=mix(pal[1],turf,.5);
@@ -117,10 +120,16 @@ const KINDS={
     // blades have faded into the ground. Dry and shaded patches differ.
     vec3 cLawn=turf*mix(.81,1.17,macro)*mix(.92,1.07,broad)*mix(.89,1.07,patchy);
     vec3 cDry=dryTurf*mix(.78,1.15,macro)*mix(.87,1.1,patchy);
-    cLawn*=mix(vec3(.89,.99,.94),vec3(.68,.96,.83),smoothstep(.22,.68,wet));
+    cLawn*=mix(mix(vec3(.89,.99,.94),vec3(.68,.96,.83),smoothstep(.22,.68,wet)),vec3(.93),gRest);
     cDry*=vec3(.93,.98,.92);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
-    vec3 cForest=mix(mix(pal[3],pal[2],.22)*1.2,pal[2]*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
+    // Tall grass stands dead and tan from autumn until the new growth has hidden it.
+    vec3 gTall=pal[2];
+    if (uWild.a>0.) {
+      cRough=mix(cRough,uWild.rgb*mix(.66,1.22,clump)*mix(.9,1.1,broad)*mix(vec3(.97,1.03,1.),vec3(1.05,.95,.92),strawy),uWild.a*mix(.96,.74,wet*(1.-strawy)));
+      gTall=mix(gTall,uWild.rgb*.72,uWild.a*.8);
+    }
+    vec3 cForest=mix(mix(pal[3],gTall,.22)*1.2,gTall*.86,.12+.62*smoothstep(.4,.72,clump))*mix(.82,1.16,patchy);
     vec3 cSoil=pal[4]*mix(.82,1.14,patchy),cGravel=pal[5]*mix(.88,1.1,patchy)*mix(.95,1.05,macro),cSand=pal[6]*mix(.9,1.07,macro),cCrop=pal[7]*mix(.85,1.15,macro)*mix(vec3(1.24,1.12,1.),vec3(.76,.9,.98),wet);
     // Light deposits on earth and worn-through pockets of stone. Reuse
     // the same anchored fields at all distances, including the horizon.
@@ -209,7 +218,7 @@ const KINDS={
     }
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
-    float gLitter=seasonWet().z*clamp(.07+.65*under+.55*A.w+.3*A.z,0.,1.);
+    float gLitter=seasonWet().z*clamp(.07+.65*under+.9*A.w+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
@@ -570,7 +579,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};

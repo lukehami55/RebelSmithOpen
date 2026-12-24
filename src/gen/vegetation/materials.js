@@ -9,7 +9,7 @@ export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uDormant:env.uDormant,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -62,14 +62,15 @@ if (vegCalm>0.) transformed=vegSway(transformed,iPlace.xyz,fract(iTint.w),vegDat
 transformed*=iScale.xyz;
 vec3 vegCropTint=vec3(1.);
 if (iScale.w<0.) {
-  float growth=1.-smoothstep(.25,.92,uDormant);
+  // Up in spring, tan when ripe, stubble after the harvest, nothing until the next is sown.
+  float growth=uCrop.x;
   float vigor=(iScale.w+2.)*growth;
-  transformed.y*=mix(.08,1.,growth)*(1.+.23*vigor);
+  transformed.y*=mix(.075*uCrop.z,1.,growth)*(1.+.23*vigor);
   if (uDetail.w==1.) transformed.y=mix(-.09,transformed.y,vegF.y);
   // Same dry-to-green ramp as the ground, about its midtone. A unit
   // of vigor shifts the ground condition by 70/255 before the 1.1 gain.
   vec3 shift=vec3(.48,.22,.02)*(70./255.*1.1*vigor);
-  vegCropTint=mix(vec3(1.65,1.12,.73),vec3(1.),growth)*(1.-shift/vec3(1.,1.01,.99));
+  vegCropTint=mix(vec3(1.),vec3(2.7,1.62,2.3),max(uCrop.y,uCrop.z))*(1.-shift/vec3(1.,1.01,.99));
 }
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
@@ -97,7 +98,7 @@ ${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${AMBIENT}${SEASON}
 attribute vec4 vegData;
 uniform vec3 uSun;
 uniform float uAnimate;
-uniform float uDormant;
+uniform vec3 uCrop;
 uniform float uSpread;
 varying vec4 vSeason;
 varying vec3 vLeafUv;
@@ -186,7 +187,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-14'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-15'+(field?'-field':'');
   return material;
 }
 
@@ -203,7 +204,7 @@ export function createFoliagePrepass({textures,uniforms,size,range,detail=new TH
 ${INSTANCE}${FADE_VERTEX}${FOLD}${SWAY}${SEASON}
 attribute vec4 vegData;
 uniform float uAnimate;
-uniform float uDormant;
+uniform vec3 uCrop;
 varying vec4 vSeason;
 varying float vLeafy;
 varying vec3 vLeafUv;`,
@@ -234,7 +235,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-8';
+  material.customProgramCacheKey=()=>'vegetation-prepass-9';
   return material;
 }
 

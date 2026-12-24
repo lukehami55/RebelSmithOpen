@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
+import {env} from '../../render/environment.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -44,6 +45,7 @@ vec3 grassTint(vec2 p) {
     mix(texelFetch(uTint,ivec2(a.x,b.y),0).rgb,texelFetch(uTint,b,0).rgb,f.x),f.y);
 }
 ${SEASON_GLSL}
+uniform vec3 uRest;uniform vec4 uWild;
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
 int grassClass(vec2 p) {return int(texelFetch(uCover,ivec2(mod(floor(p*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);}
@@ -108,10 +110,14 @@ grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
-// Dormant after hard frost, late in autumn, the dry and thin first (as ground-materials.js does to the turf); green again from the roots in spring.
+// At rest through winter, the dry and thin first (as ground-materials.js does to the turf), the tips before the roots; tall grass dead and tan.
 float grassTip=mix(.62,t,grassDetail);
-float grassDry=smoothstep(.55,1.,uDormant+(.5-grassPatchy)*.25+(grassTip-.62)*.22);
-grassBase=mix(grassBase,mix(vec3(.25,.215,.115),grassBase,.2)*mix(.85,1.1,grassRand),grassDry*.75);
+if (uDormant>0. || uWild.a>0.) {
+  bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
+  float grassRich=clamp(.35+(grassPatchy-.5)*.7,0.,1.),grassGone=uDormant*(1.+(grassTip-.62)*.4);
+  float grassDry=grassMown?smoothstep(0.,.5+.3*grassRich,grassGone)*(1.-.25*grassRich):uWild.a*mix(.93,.7,grassRich*(1.-t));
+  grassBase=mix(grassBase,(grassMown?uRest:uWild.rgb)*mix(.8,1.18,grassRand),clamp(grassDry,0.,1.));
+}
 // Sheltered roots and straw-coloured tips. Interpolate the finished tint
 // across the blade, and tilt the lighting gently with its resting lean.
 vGrass=grassBase*mix(vec3(.55,.64,.72),vec3(1.29,1.22,1.09),grassTip);
@@ -131,7 +137,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   const heightMap=data(height,FIELD,THREE.RedFormat,THREE.FloatType),coverMap=data(cover,FIELD*FINE,THREE.RedFormat,THREE.UnsignedByteType);
   const tintMap=data(tint,FIELD/2,THREE.RGBAFormat,THREE.FloatType);
-  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,...uniforms};
+  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,uRest:env.uRest,uWild:env.uWild,...uniforms};
   const heightAt=world.heightAt ?? ((x,z)=>world.groundAt?.(x,z)?.y ?? 0);
   // tintAt may return [r,g,b], [r,g,b,class] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];
@@ -336,7 +342,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-6';
+  material.customProgramCacheKey=()=>'vegetation-grass-7';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

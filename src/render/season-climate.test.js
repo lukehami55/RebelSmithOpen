@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {climateOf,dayLength,lying,monthOf,phaseOf,yearOf} from './season-climate.js';
+import {cropYear,climateOf,dayLength,lying,monthOf,phaseOf,yearOf} from './season-climate.js';
 
 const places={north:[45,-93.4,280],coast:[47.6,-122.3,50],desert:[33.45,-112.07,340],tropic:[25.8,-80.2,2],peak:[39.25,-106.3,3100],south:[33.75,-84.4,320]};
 const at=(p,phase)=>yearOf(...places[p]).at(phase);
@@ -79,11 +79,35 @@ test('names and words', () => {
 test('lawns: brown in a cold winter and in a southern one, green through a mild wet one', () => {
   const seattle=yearOf(47.6,-122.3,50);
   for (let p=0;p<1;p+=.02) assert.ok(seattle.at(p).dormant<.1);
-  assert.ok(at('north',.05).dormant>.9 && at('south',.05).dormant>.8);
-  for (const p of Object.keys(places)) assert.ok(at(p,.6).dormant<.02);
+  assert.ok(at('north',.05).dormant>.5 && at('south',.05).dormant>.5);
+  for (const p of Object.keys(places)) assert.ok(at(p,.6).dormant<(p==='peak'?.15:.02)); // where there are lawns: at 3100 m summer hardly comes
   assert.ok(at('tropic',.05).dormant<.02);
-  // Growth stops well before hard frost: a mid-Atlantic lawn is olive to straw all winter, a northern one by the end of November.
-  assert.ok(yearOf(38,-77.5,80).at(.97).dormant>.6 && at('north',.9).dormant>.5);
+  // They fade slowly and look their worst at the end of winter (airfield grass seen by satellite): some green left at New Year, green again by May.
+  for (const y of [yearOf(38,-77.5,80),yearOf(42.9,-78.7,220),yearOf(41.5,-93.7,290)]) {
+    assert.ok(y.at(.97).dormant>.25 && y.at(.97).dormant<.6,'olive by Christmas');
+    assert.ok(y.at(.19).dormant>.55 && y.at(.19).dormant>y.at(.97).dormant,'worst in March');
+    assert.ok(y.at(.38).dormant<.1 && y.at(.84).dormant<.1);
+  }
   // Not the trees' autumn: a northern lawn is still green while the leaves turn.
   assert.ok(at('north',.77).autumn>.3 && at('north',.77).dormant<.1);
+});
+
+test('fields: sown when the ground is warm, green in July, tan in September, stubble from the harvest to the next sowing', () => {
+  const year=(...a)=>cropYear(climateOf(...a)),iowa=year(41.5,-93.7,290),delta=year(33.4,-90.8,40),dakota=year(47,-98,440);
+  assert.ok(iowa.sown>115 && iowa.sown<140 && iowa.cut>270 && iowa.cut<305,`${iowa.sown} ${iowa.cut}`);
+  assert.ok(delta.sown<iowa.sown-20 && delta.cut<iowa.cut-20 && dakota.cut>iowa.cut);
+  for (const y of [iowa,delta,dakota]) {
+    // The default day is midsummer: as the palettes have it, or summer would not be the neutral season.
+    const s=y.at(197),w=y.at(20);
+    assert.ok(s.grown>.98 && s.ripe<.35 && s.stubble===0,JSON.stringify(s));
+    assert.ok(w.grown===0 && w.stubble>.5);
+    let last=y.at(364.9);
+    for (let d=0;d<365;d+=.5) {const q=y.at(d);for (const k of ['grown','stubble']) assert.ok(Math.abs(q[k]-last[k])<.06,`${k} ${d}`);last=q;}
+  }
+});
+test('tall grass: dead and tan through a northern winter, gold in a California summer and green in its winter', () => {
+  const y=yearOf(39.5,-85.9,240),c=yearOf(38.6,-121.5,20);
+  assert.ok(y.at(.04).cured>.9 && y.at(.54).cured===0 && y.at(.9).cured>.5);
+  const w=c.at(.12);assert.ok(w.cured>.5 && w.wild[1]>w.wild[0],'the hills are green in February');
+  assert.equal(c.at(.54).cured,0,'the palette itself is gold');
 });
