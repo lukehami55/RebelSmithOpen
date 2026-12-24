@@ -110,7 +110,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
   }
   const roomy=obs.depth>9 && yard.hv>7,corner=(du,dv)=>{const s=random()<.5?-1:1,[x,z]=yard.at(-yard.hu+du,s*(yard.hv-dv));return {x,z,ux:f.ux,uz:f.uz};};
   // Where the survey looked and saw none there is seldom one: it finds about half.
-  if (!shed && roomy && random()<(cold?.13:.1)*(surveyed?joint?0:.5:1)) placeShed(corner(2.2,2.2));
+  if (!shed && roomy && random()<(cold?.13:.1)*(surveyed?.5:1)) placeShed(corner(2.2,2.2));
   if (!tramp && roomy && obs.depth>11 && random()<.045) {const b={...corner(4,4),hu:2,hv:2};if (free(b,1)) {put('yard.trampoline',b,0,{variant:0,r:2,box:null,h:.9});pieces.push({kind:'yard.trampolineNet',x:b.x,z:b.z,yaw:0,variant:3,r:0});}}
   if (roomy && !recipe.pools.length && random()<.075) {
     const [x,z]=yard.at(-yard.hu*.25,(random()-.5)*yard.hv),b={x,z,ux:-f.uz,uz:f.ux,hu:2.9,hv:2.6};
@@ -133,7 +133,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
   sideThings(recipe,h,random,{blocked,surfaceAt,attached,clear:b=>taken.every(q=>!boxesOverlap(b,q,.2))});
   for (const p of pieces.slice(before)) p.home=[f.x,f.z];
   if (!attached) walk(recipe,h,{avoid});
-  if (seen && joint && !shed) standShed(seen);
+  if (seen && joint) standShed(seen);
   return recipe;
 }
 const corners=b=>makeFrame(b.x,b.z,b.ux,b.uz).rect(-b.hu,-b.hv,b.hu,b.hv);
