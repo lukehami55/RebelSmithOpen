@@ -14,7 +14,7 @@ export const REACH={side:8,rear:32};
 
 /** Houses near the tile: {id, frame (u toward the street), front, area, building, door, garage} */
 export function readHouses(tile) {
-  const front=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f])),out=[],box=tile.bounds.map((v,i)=>i<2?v-44:v+44);
+  const front=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f])),out=[],box=tile.bounds.map((v,i)=>i<2?v-60:v+60);
   for (const b of tile.vectors.nearBuildings) {
     if (!overlaps(b.box,box) || (b.minHeight ?? 0)>1 || b.part) continue;
     const area=b.area ?? areaOf({outer:b.outer,holes:[]}),f=front.get(b.id);
@@ -73,15 +73,26 @@ export function blockerIndex(tile,regions=[]) {
   };
 }
 
-/** Adds lot lines to each house: {left,right,rear} reach, side neighbours, and whether each stop is firm. */
-export function readLots(houses,blocked) {
-  const byBuilding=new Map(houses.map(h=>[h.building,h]));
-  const march=(h,u,v,du,dv,max,small=0)=>{
+/**
+ * Adds lot lines to each house: {left,right,rear} reach, side neighbours, and whether each stop is firm.
+ * box: only what lies in it is known; then the houses stay as they are and copies of them come back (copy.self is the house).
+ */
+export function readLots(asked,blocked,box=null) {
+  const houses=box?asked.map(h=>({...h,self:h})):asked,byBuilding=new Map(houses.map(h=>[h.building,h]));
+  // What stands in the way does not depend on the box: each way is walked once, its end kept with the house.
+  const walk=(h,u,v,du,dv,max,small)=>{
     for (let d=.6;d<=max;d+=.6) {
       const [x,z]=h.frame.at(u+du*d,v+dv*d),e=blocked(x,z,h.building);
-      if (e && e.kind!=='path' && !(small && e.kind==='building' && (e.data.area ?? 99)<small)) return {d,e,house:e.kind==='building'?byBuilding.get(e.data) ?? null:null};
+      if (e && e.kind!=='path' && !(small && e.kind==='building' && (e.data.area ?? 99)<small)) return {d,e,x,z};
     }
-    return {d:max,e:null,house:null};
+    return null;
+  };
+  const march=(h,u,v,du,dv,max,small=0)=>{
+    const ways=(h.self ?? h).ways??=new Map(),key=`${du},${dv},${u.toFixed(2)},${v.toFixed(2)}`;
+    if (!ways.has(key)) ways.set(key,walk(h,u,v,du,dv,max,small));
+    const q=ways.get(key);
+    if (!q || box && (q.x<box[0] || q.x>box[2] || q.z<box[1] || q.z>box[3])) return {d:max,e:null,house:null};
+    return {d:q.d,e:q.e,house:q.e.kind==='building'?byBuilding.get(q.e.data) ?? null:null};
   };
   for (const h of houses) {
     const {hu,hv}=h.frame,side=s=>{
@@ -99,6 +110,7 @@ export function readLots(houses,blocked) {
     // A line both sides can agree on: half way to the house behind, or just short of the street or alley.
     h.rearFirm=Boolean(near.e) && h.rear<REACH.rear;
     h.rearAt=near.t*hv;
+    h.behind=near.house;
   }
   return houses;
 }

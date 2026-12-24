@@ -4,6 +4,7 @@ import {runFence} from '../recreation/fence.js';
 import {lineDistance} from '../recreation/geometry.js';
 import {slice} from '../../core/line.js';
 import {joinRears,lotLines} from './lots.js';
+import {within} from './seams.js';
 
 /** How often a back yard is fenced where homes stand at an ordinary distance, and with what. */
 export const CUSTOM={
@@ -39,29 +40,38 @@ const WALL=[.18,.15],THIN=[7.6,3.5];
 const BLOCK=110,clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const blockHash=(h,salt)=>hashPoint(Math.round((h.fix ?? [h.frame.x])[0]/BLOCK),Math.round((h.fix ?? [0,h.frame.z])[1]/BLOCK),salt)/4294967296;
 
+/** Spots all over a circle of 60 m, to tell how much of it a box holds. */
+const DISC=Array.from({length:81},(_,k)=>[(k%9-4)*13.3,(Math.floor(k/9)-4)*13.3]).filter(([x,z])=>x*x+z*z<3600);
+const shareOf=(box,x,z)=>DISC.reduce((s,[a,b])=>s+(x+a>=box[0] && x+a<=box[2] && z+b>=box[1] && z+b<=box[3]),0)/DISC.length;
+
 /**
  * How likely each back yard is closed, as one likelihood for the block with each lot's own signs on top: h.closed 0..1.
- * seen: what stands on each house's lines (lots.js lineSeen), [{survey,photo,plain}].
+ * seen: what stands on each house's lines (lots.js lineSeen), [{survey,photo,plain}]. wanted: the homes asked about; box: `houses` holds
+ * those in it only.
  */
-export function weighFences(houses,region,seen,year=null) {
-  const share=(CUSTOM[region.biome] ?? CUSTOM.midwest)[0],humid=share<.6,own=new Map();
-  for (const h of houses) {
+export function weighFences(houses,region,seen,year=null,{wanted=houses,box=null}={}) {
+  const share=(CUSTOM[region.biome] ?? CUSTOM.midwest)[0],humid=share<.6,known=new Map();
+  const own=h=>{
+    if (known.has(h)) return known.get(h);
     const all=seen(h).filter(q=>q.length>4),two=list=>{const v=list.filter(q=>q!==null).sort((a,b)=>b-a);return v.length?(v[0]+(v[1] ?? v[0]))/2:null;},wall=two(all.map(q=>q.survey)),thin=two(all.map(q=>q.photo));
     // Over what an ordinary lot shows, clipped: a hedge or a row of cars alone does not decide.
     h.signs=[wall,thin];
-    own.set(h,(wall===null?0:clamp((wall-WALL[0])/WALL[1],-1,2)*.45)+(thin===null?0:clamp((thin-THIN[0])/THIN[1],-1.5,2)*.55));
-  }
-  for (const h of houses) {
+    const v=(wall===null?0:clamp((wall-WALL[0])/WALL[1],-1,2)*.45)+(thin===null?0:clamp((thin-THIN[0])/THIN[1],-1.5,2)*.55);
+    known.set(h,v);
+    return v;
+  };
+  for (const h of wanted) {
     let n=0,w=0,signs=0,narrow=0;
     for (const q of houses) {
       const d=Math.hypot(q.frame.x-h.frame.x,q.frame.z-h.frame.z);
       if (d>60) continue;
       n++;if (Math.min(q.frame.hv,q.area/4/q.frame.hv)<4.6) narrow++;
-      if (q!==h) {const e=Math.exp(-((d/30)**2));w+=e;signs+=e*own.get(q);}
+      if (q!==h) {const e=Math.exp(-((d/30)**2));w+=e;signs+=e*own(q);}
     }
+    if (box) {const part=Math.max(.2,shareOf(box,h.frame.x,h.frame.z));n/=part;narrow/=part;}
     // Parks of mobile homes have lawns in common. Small town lots are closed more often than broad suburban ones.
     const old=(year?.(h) ?? 1978)<1965,park=n>=16 && narrow>n*.5 && humid && !old,open=(h.rearKind==='open'?.5:0)+Object.values(h.sides).filter(s=>s.kind==='open').length*.25;
-    let g=Math.log(share/(1-share))+(humid?clamp((n-11)*.11,-.9,old?1.8:1)+(old?.35:0):0)-(park?3:0)-(humid?1:.3)*open+own.get(h)+(w?signs/w*1.5:0);
+    let g=Math.log(share/(1-share))+(humid?clamp((n-11)*.11,-.9,old?1.8:1)+(old?.35:0):0)-(park?3:0)-(humid?1:.3)*open+own(h)+(w?signs/w*1.5:0);
     // A pool is closed in by law, under its own screen or by the yard's fence.
     if (h.hasPool) g+=h.hasPool==='caged'?0:1.8;
     if (h.rearKind==='road' && !park) g+=.5;
@@ -72,11 +82,19 @@ export function weighFences(houses,region,seen,year=null) {
   }
 }
 
-/** -> [run]. seen(h,lots) what shows on its lines; skip(x,z) leaves gaps; room(points) -> [[s0,s1]] the stretches a fence may stand on. */
-export function planFences(houses,region,{seen=null,skip,room=null,year=null}) {
-  const [share,styles]=CUSTOM[region.biome] ?? CUSTOM.midwest,lots=lotLines(houses);
-  joinRears(houses,lots);
-  weighFences(houses,region,h=>seen?seen(h,lots):[],year);
+/**
+ * -> [run]. seen(h,lots) what shows on its lines; skip(x,z) leaves gaps; room(points) -> [[s0,s1]] the stretches a fence may stand on.
+ * shared: the lots as every tile that sees them reads them (seams.js); then only what lies in `bounds` is built, up to the very edge.
+ */
+export function planFences(all,region,{seen=null,skip,room=null,year=null,shared=null,bounds=null}) {
+  const styles=(CUSTOM[region.biome] ?? CUSTOM.midwest)[1],houses=shared?all.filter(h=>h.mine):all;
+  let lots;
+  if (shared) lots=shared.plan((w,wanted)=>weighFences(w.list,region,h=>w.seen(h,w.lots),year,{wanted,box:w.box}));
+  else {
+    lots=lotLines(houses);
+    joinRears(houses,lots);
+    weighFences(houses,region,h=>seen?seen(h,lots):[],year);
+  }
   for (const h of houses) {
     const random=rng(hashString(h.key)),block=blockHash(h,17),built=year?.(h) ?? 1978,era=built<1965?0:built<1990?1:2;
     // Streets have habits: three quarters of the draw is the block's, and a likelihood off the middle counts for more than it says.
@@ -94,8 +112,10 @@ export function planFences(houses,region,{seen=null,skip,room=null,year=null}) {
     // It stops short of drives, walks and whatever else stands in the line, and goes on beyond.
     const parts=room?room(points):null;
     for (const part of parts?parts.map(([a,b])=>({points:slice(points,a,b),whole:b-a>pointsLength(points)-.7})):[{points,whole:true}]) {
-      if (part.points.length<2) continue;
-      const run=runFence({points:part.points,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate:part.whole?gate:null,skip});
+      // Cut at the tile's edge, not panel by panel: next door goes on from that very spot, however it divides its own part.
+      const points=bounds && !gate && part.points.length===2?within(part.points,bounds):part.points;
+      if (!points || points.length<2) continue;
+      const run=runFence({points,minimum:points===part.points?undefined:.15,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate:part.whole?gate:null,skip});
       if (run) {for (const g of run.gates) g.swing=swing;runs.push(run);}
     }
   };

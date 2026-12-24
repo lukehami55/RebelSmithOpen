@@ -34,7 +34,7 @@ export function assemble(recipes,tile) {
   let owner='',count=0,home=null;
   const put=p=>{
     count++;
-    if (!(home ?? own(p.x,p.z))) return;
+    if (!(home ?? own(...(p.home ?? [p.x,p.z])))) return;
     const ground=p.y ?? tile.height(p.x,p.z),y=ground+(p.dy ?? 0);
     rows.add(p,y);
     // One id for everything that falls together: a whole play structure, a goal and its net, a bench.

@@ -6,7 +6,7 @@ import {describe} from '../recreation/evidence.js';
 import {insideRing} from '../recreation/geometry.js';
 import {pixelReader} from '../ground/pixels.js';
 
-const STEP=.5,EDGE=14,LEVELS=[.07,.12,.19,.28],REACH=26,CELL=8;
+const STEP=.5,EDGE=48,LEVELS=[.07,.12,.19,.28],REACH=26,CELL=8;
 /** What a blob is weighed by, in the order of WEIGHTS. */
 export const FEATURES=['teal','tealTop','water','waterTop','waterOver','tealOver','light','lightOver','size','sizeOff','fill','ratio','ringRoof','roof','front','dark','deep','strong','dry','blue','small'];
 export const WEIGHTS={bias:-11.38,w:[-4.89,11.20,-10.73,-3.10,14.58,7.06,3.04,1.28,0.20,-0.44,4.79,0.29,0.61,-5.21,-3.52,4.48,10.50,-6.63,-14.01,-4.44,-0.47]};
@@ -32,32 +32,34 @@ function nearestHouse(houses,x,z) {
 export function poolBlobs(tile,houses) {
   if (!tile.imagery || !houses.length) return [];
   const [w,n]=tile.bounds.map(v=>v-EDGE),cols=Math.round((tile.bounds[2]-tile.bounds[0]+2*EDGE)/STEP),rows=Math.round((tile.bounds[3]-tile.bounds[1]+2*EDGE)/STEP),N=cols*rows;
-  // Only ground within reach of a house is looked at.
+  // Only ground within reach of a house is looked at; well outside the tile only behind homes this tile has a hand in (seams.js).
   const cw=Math.ceil(cols*STEP/CELL),ch=Math.ceil(rows*STEP/CELL),near=new Uint8Array(cw*ch);
-  for (const {frame:f} of houses) {
-    const r=Math.hypot(f.hu,f.hv)+REACH;
-    for (let j=Math.max(0,Math.floor((f.z-r-n)/CELL));j<=Math.min(ch-1,Math.floor((f.z+r-n)/CELL));j++) for (let i=Math.max(0,Math.floor((f.x-r-w)/CELL));i<=Math.min(cw-1,Math.floor((f.x+r-w)/CELL));i++) near[j*cw+i]=1;
+  const rim=(EDGE-16)/CELL;
+  for (const {frame:f,mine=true} of houses) {
+    const r=Math.hypot(f.hu,f.hv)+REACH,i0=mine?0:rim,i1=cw-1-i0,j0=i0,j1=ch-1-j0;
+    for (let j=Math.max(j0,Math.floor((f.z-r-n)/CELL));j<=Math.min(j1,Math.floor((f.z+r-n)/CELL));j++) for (let i=Math.max(i0,Math.floor((f.x-r-w)/CELL));i<=Math.min(i1,Math.floor((f.x+r-w)/CELL));i++) near[j*cw+i]=1;
   }
   const p=pixelReader(tile.imagery),raw=[0,1,2,3].map(()=>new Float32Array(N)),known=new Uint8Array(N);
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
     if (!near[Math.floor(j*STEP/CELL)*cw+Math.floor(i*STEP/CELL)] || !p.at(w+(i+.5)*STEP,n+(j+.5)*STEP)) continue;
     known[o]=1;raw[0][o]=p.r;raw[1][o]=p.g;raw[2][o]=p.b;raw[3][o]=p.nir===p.nir?p.nir:p.g;
   }
-  // Evened over 1.5 m: the sharpened rims of the photograph are not water.
-  const teal=new Float32Array(N),water=new Float32Array(N),light=new Float32Array(N),deep=new Float32Array(N),blue=new Float32Array(N),R=[0,0,0,0],hot=[];
+  // Evened over 1.5 m: the sharpened rims of the photograph are not water. Done where it is asked for: most of a town is neither blue nor
+  // green-blue, and its red and green alone say so.
+  const teal=new Float32Array(N),water=new Float32Array(N),light=new Float32Array(N),deep=new Float32Array(N),blue=new Float32Array(N),done=new Uint8Array(N),hot=[];
+  const mean=(q,o)=>{const a=o-cols,b=o+cols;return (q[a-1]+q[a]+q[a+1]+q[o-1]+q[o]+q[o+1]+q[b-1]+q[b]+q[b+1])/9;};
+  const even=(o,r=mean(raw[0],o),g=mean(raw[1],o))=>{
+    const b=mean(raw[2],o),ir=mean(raw[3],o),l=(r+g+b)/3;
+    done[o]=1;light[o]=l;teal[o]=(Math.min(g,b*1.02)-r)/(l+18);water[o]=(g-ir)/(g+ir+8);deep[o]=(g-ir)/100;blue[o]=(b-g)/(l+18);
+  };
   for (let j=1;j<rows-1;j++) for (let i=1;i<cols-1;i++) {
     const o=j*cols+i;
     if (!known[o]) continue;
-    // Most of a town is neither blue nor green-blue: turned down on the pixel itself.
-    let any=false;
-    for (let c=0;c<4;c++) {
-      const q=raw[c],a=o-cols,b=o+cols;
-      R[c]=(q[a-1]+q[a]+q[a+1]+q[o-1]+q[o]+q[o+1]+q[b-1]+q[b]+q[b+1])/9;
-    }
-    const [r,g,b,ir]=R,l=(r+g+b)/3;
-    light[o]=l;teal[o]=(Math.min(g,b*1.02)-r)/(l+18);water[o]=(g-ir)/(g+ir+8);deep[o]=(g-ir)/100;blue[o]=(b-g)/(l+18);
-    any=teal[o]>LEVELS[0] && water[o]>-.12 && l>38;
-    if (any) hot.push(o);
+    const r=mean(raw[0],o),g=mean(raw[1],o);
+    // At the least light and the lowest level.
+    if (g-r<=LEVELS[0]*56) continue;
+    even(o,r,g);
+    if (teal[o]>LEVELS[0] && water[o]>-.12 && light[o]>38) hot.push(o);
   }
   if (!hot.length) return [];
   const roofs=roofMask(tile,w,n,cols,rows),out=[],seen=new Uint8Array(N),stamp=new Int32Array(N);
@@ -83,7 +85,8 @@ export function poolBlobs(tile,houses) {
 
   function measure(cells,id) {
     const shape=describe(cells,cols,STEP,[w,n]),home=nearestHouse(houses,shape.u,shape.v);
-    if (!home || home.d>REACH) return null;
+    // Too long, too large or too blue for any pool: not worth a closer look.
+    if (!home || home.d>REACH || shape.area>=200 || shape.long>=26) return null;
     let i0=cols,i1=0,j0=rows,j1=0,sums=[0,0,0,0,0,0];
     const tones=[],waters=[];
     for (const o of cells) {
@@ -93,6 +96,7 @@ export function poolBlobs(tile,houses) {
       sums[0]+=teal[o];sums[1]+=water[o];sums[2]+=light[o];sums[3]+=deep[o];sums[4]+=blue[o];sums[5]+=roofs[o]?1:0;
       tones.push(teal[o]);waters.push(water[o]);
     }
+    if (sums[4]/cells.length<=-.16) return null;
     // The ground round it, 1.5 to 3 m out.
     let ring=0,rt=0,rw=0,rl=0,rr=0;
     for (let j=Math.max(1,j0-6);j<=Math.min(rows-2,j1+6);j++) for (let i=Math.max(1,i0-6);i<=Math.min(cols-2,i1+6);i++) {
@@ -101,10 +105,11 @@ export function poolBlobs(tile,houses) {
       let gap=9;
       for (let r=1;r<=6 && gap>6;r++) for (const q of [o-r,o+r,o-r*cols,o+r*cols,o-r*cols-r,o-r*cols+r,o+r*cols-r,o+r*cols+r]) if (q>=0 && q<N && stamp[q]===id) {gap=r;break;}
       if (gap<3 || gap>6) continue;
+      if (!done[o]) even(o);
       ring++;rt+=teal[o];rw+=water[o];rl+=light[o];rr+=roofs[o]?1:0;
     }
     ring||=1;
-    const m=cells.length,at=(list,q)=>{list.sort((a,b)=>a-b);return list[Math.floor((list.length-1)*q)];},[t,wa,l,dp,bl,rf]=sums.map(v=>v/m),area=shape.area;
+    const m=cells.length,at=(list,q)=>Float32Array.from(list).sort()[Math.floor((list.length-1)*q)],[t,wa,l,dp,bl,rf]=sums.map(v=>v/m),area=shape.area;
     const f=[t,at(tones,.8),wa,at(waters,.8),wa-rw/ring,t-rt/ring,l/100,(l-rl/ring)/100,Math.log(area/25),Math.abs(Math.log(area/30)),shape.fill,Math.min(3,shape.long/shape.short)/3,rr/ring,rf,Math.min(2,home.front/8),Math.max(0,.7-l/100),dp,t*l/100,Math.max(0,.1-wa),Math.max(0,bl-.03),Math.max(0,12-area)/12];
     let score=WEIGHTS.bias;
     for (let k=0;k<WEIGHTS.w.length;k++) score+=WEIGHTS.w[k]*f[k];

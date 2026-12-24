@@ -91,10 +91,10 @@ const COARSE=[-2,-1.33,-.67,0,.67,1.33,2];
  *  photo: how dark a thin straight line runs along it, in grey levels (a fence and its shadow; null: no photo),
  *  shift: where the survey shows it, metres to the left of a..b}
  */
-export function lineSeen(tile,a,b) {
+export function lineSeen(tile,a,b,survey=true) {
   const l=Math.hypot(b[0]-a[0],b[1]-a[1]),out={survey:null,photo:null,shift:0,length:l};
   if (l<4) return out;
-  const dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,n=Math.max(6,Math.round(l*1.25)),v=tile.lidar?.vehicles;
+  const dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,n=Math.max(6,Math.round(l*1.25)),v=survey && tile.lidar?.vehicles;
   if (v) {
     const [w,nn]=v.bounds,share=[];
     for (let off=-4;off<=4;off+=.5) {
@@ -124,9 +124,24 @@ export function lineSeen(tile,a,b) {
   return out;
 }
 
-/** What shows on a house's own lines, each line looked at once a tile; a side line that plainly stands a little to one side moves there. */
+/**
+ * linesOf(tile)(survey) -> (h,lots) -> what shows on a house's own lines. A line is looked at from the nearest quarter metre, once a tile
+ * however many readings of the lots hold it. survey: the laser survey is read too, and a side line that plainly stands a little to one
+ * side moves there.
+ */
 export function linesOf(tile) {
-  const known=new Map(),look=(key,a,b)=>{let q=known.get(key);if (!q) known.set(key,q=lineSeen(tile,a,b));return q;};
+  const seen=new Map(),Q=v=>Math.round(v*4)/4;
+  return (survey=true)=>{
+  const known=new Map(),look=(key,a,b)=>{
+    let q=known.get(key);
+    if (!q) {
+      const c=[Q(a[0]),Q(a[1]),Q(b[0]),Q(b[1])],spot=`${survey} ${c}`;
+      q=seen.get(spot);
+      if (!q) seen.set(spot,q=lineSeen(tile,[c[0],c[1]],[c[2],c[3]],survey));
+      known.set(key,q);
+    }
+    return q;
+  };
   return (h,lots)=>{
     const out=[];
     for (const s of [-1,1]) {
@@ -138,5 +153,6 @@ export function linesOf(tile) {
     }
     if (h.rearLine) out.push(look(`${h.key} rear`,h.rearLine.a,h.rearLine.b));
     return out;
+  };
   };
 }
