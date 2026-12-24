@@ -103,6 +103,8 @@ export function* groundSteps(tile) {
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
   vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...unmappedWalks(network.edges)];
+  // The lanes above asked for the plan of the walks the map has (streetscape/read-road.js); these are more of them.
+  if (vectors.paths.some(p=>p.unmapped)) tile.walkPlan=null;
   tile.medians=planMedians(network,padded,vectors.guards);
   markDeckWalks(vectors.paths,network.edges);
   const structures=planStructures({edges:[...network.edges,...footbridges(vectors.paths,network.edges,padded,(vectors.decks ?? []).filter(d=>d.kind==='pier'))]},tile.far ?? tile.rawHeight,vectors,padded);

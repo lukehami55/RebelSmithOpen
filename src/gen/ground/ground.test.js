@@ -151,3 +151,20 @@ test('a tile is closed deep below its outer edge, and only a little inside',()=>
   assert.equal(drop.length,4);
   for (const [a,b,d] of drop) assert.equal(d,a===500 && b===500?.4:8);
 });
+
+// A street along z=128 as an aerial shows it: asphalt, then on the right a pale walk, and `behind` past that.
+const aerial=(half,behind,left=()=>'lawn')=>{
+  const looks={road:[[95,96,98],-.05],walk:[[196,192,184],-.02],lawn:[[88,120,70],.45],lot:[[100,100,102],-.05]};
+  const at=(x,z)=>{const d=z-128;return looks[Math.abs(d)<=half?'road':d<0?left(-d-half,x):behind(d-half,x)];};
+  return {color:(x,z,out=[])=>{const [c]=at(x,z);out[0]=c[0];out[1]=c[1];out[2]=c[2];return out;},ndvi:(x,z)=>at(x,z)[1],nir:()=>null};
+};
+const main=[road('m',[[-300,128],[600,128]],{cls:'secondary',name:'Main'})];
+const halfOfMain=()=>{const t=tile(0,0,{roads:main,buildings:houses});generateGround(t);return t.network.edges[0].half;};
+
+test('a walk only the aerial shows is laid, though the lanes asked for the plan of the mapped ones first',()=>{
+  const half=halfOfMain(),t=tile(0,0,{roads:main,buildings:houses});
+  t.vectors.built=houses;t.imagery=aerial(half,d=>d>1.5 && d<3.3?'walk':'lawn');
+  generateGround(t);
+  const e=t.network.edges[0],band=rectRegion([20,128+half+2,230,128+half+2.8]);
+  assert.ok(areaOf(intersect(t.regions.walk,band))>areaOf(band)*.9);
+});
