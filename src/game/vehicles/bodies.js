@@ -45,7 +45,7 @@ function shellOf(S,spec,near,low,far=false) {
   const form=formOf(spec),{half,ends,top,belt,wide,flank,along,over}=form,{front,rear,clear}=spec,R=spec.radius,Ra=R+.062;
   const axles=spec.axles.filter(a=>a>rear);
   // Heights the side is measured at, as shares of the way up to the shoulder: closest about the crease.
-  const steps=near?[0,.07,.17,.34,.52,.66,.755,.83,.93]:low?far?[0]:[0,.55]:[0,.17,.5,.755,.92];
+  const steps=near?[0,.07,.17,.34,.52,.66,.755,.83,.93]:low?far?[0]:[0,.55]:[0,.17,.755];
   const foot=z=>{
     let y=spec.cabFoot?line(spec.cabFoot,z,0):clear+ends(z).lift;
     if (!low) for (const a of axles) {const d=z-a;if (Math.abs(d)<Ra+1e-6) y=Math.max(y,R+Math.sqrt(Math.max(0,Ra*Ra-d*d)));}
