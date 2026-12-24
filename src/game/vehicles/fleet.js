@@ -379,6 +379,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const dressed={};
   /** A tier's material for a kind: one program, its own skin. */
   const materialOf=(type,tier)=>skins[type] || type==='motorcycle'?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near',motorcycle:type==='motorcycle'})):plain[tier];
+  // Made here tier by tier, not as each kind's bodies are: three draws in the order materials were made in, and all of a tier share a
+  // program (the motorcycle has its own), so a street of cars changes it three times, not with every kind.
+  for (const tier in bands) for (const type of MOVING_TYPES) if (type!=='motorcycle' && !(tier==='far' && FAR_AS[type])) materialOf(type,tier);
+  for (const tier in bands) materialOf('motorcycle',tier);
   const wheelMaterial=vehicleMaterial(uniforms,bands.near,{wheel:true});
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
