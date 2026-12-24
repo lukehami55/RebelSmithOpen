@@ -115,3 +115,11 @@ test('angled bays get their depth, or turn parallel where the street cannot hold
   const walled=plannedSection(r,{...base,half:4.1,measured:false,room:6.5,survey:{parking:['diagonal','parallel']}},lanes);
   assert.ok(!walled.laneSpec.some(l=>l.stand==='diagonal'));
 });
+
+test('a wide pavement read off the photograph leaves one row of cars outside bike lanes', () => {
+  const two=(...outer)=>[...outer.map(kind=>({kind,dir:-1,width:1.5})),{kind:'lane',dir:-1,width:3.3},{kind:'lane',dir:1,width:3.3},...outer.map(kind=>({kind,dir:1,width:1.5}))];
+  const wide=(lanes,more={})=>plannedSection(road('w',[[0,0],[100,0]],{facts:{tags:{}}}),{...base,edging:{},half:9,measured:true,...more},lanes),at=s=>s.laneSpec.reduce((n,l)=>n+(l.kind==='shoulder' || l.kind==='parking'?l.to-l.from:0),0);
+  assert.ok(Math.abs(at(wide(two(),{wideRead:true}))-6.8)<.01);
+  assert.ok(Math.abs(at(wide(two('bike'),{wideRead:true}))-4.4)<.01);
+  assert.ok(Math.abs(at(wide(two()))-1.2)<.01);
+});
