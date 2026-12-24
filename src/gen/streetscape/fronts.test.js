@@ -62,11 +62,12 @@ test('a walk that only shows before a car park is laid, and meets the next piece
   assert.equal(frontWalks(edges.map(e=>({...e,facts:{walks:['no','no']}})),frontReader({imagery:imagery(look)})).length,0);
 });
 
-test('a divided street has a front on its right only, and an entrance knows the ground it leads to',()=>{
-  const open=imagery((d,x)=>d<3 && !(x>30 && x<70)?'lawn':'lot'),lay=extra=>layFronts([edge('e',0,100,extra)],frontReader({imagery:open}),[0,-50,100,50]);
+test('a divided street has a front on its right only, a lawn needs none, and an entrance knows the ground it leads to',()=>{
+  const look=imagery((d,x)=>d<3 && !(x>30 && x<70)?'lawn':'lot'),both={ndvi:(x,z)=>look.ndvi(x,Math.abs(z)),color:(x,z,o)=>look.color(x,Math.abs(z),o)};
+  const lay=(extra,seen=both)=>layFronts([edge('e',0,100,extra)],frontReader({imagery:seen}),[0,-50,100,50]),left=({strips})=>strips.filter(r=>r.every(p=>p[1]<0)).length;
   const {gaps,strips}=lay({oneway:1,gap:12});
   assert.ok(strips.length && strips.every(r=>r.some(p=>p[1]>5)));
-  assert.ok(lay({}).strips.some(r=>r.every(p=>p[1]<0)));
+  assert.ok(left(lay({}))>0);assert.equal(left(lay({},look)),0);
   assert.equal(gaps.length,1);
   assert.ok(gaps[0].back.every(p=>p[1]>6.4 && p[1]<16),'behind the strip');
 });

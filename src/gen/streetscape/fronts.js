@@ -12,21 +12,17 @@ import {kerbAt} from './sides.js';
 
 const STREET=/^(trunk|primary|secondary|tertiary|unclassified|residential|living_street)$/;
 export const STEP=2,FROM=-4,DS=.5,CELLS=29; // stations along the street; from 4 m inside the kerb to 10 m behind it
-const ROWS=[-.7,.7],ACROSS=[-.35,.35];
 const cell=d=>Math.round((d-FROM)/DS);
 const middle=list=>{const s=Float32Array.from(list).sort();return s[s.length>>1];};
 
 /** What the photograph shows across one kerb at s: brightness, warmth, greenness and NDVI from 4 m inside it to 10 m behind, or null. */
 export function acrossKerb(edge,side,s,imagery,at=s=>pointAt(edge.points,s)) {
-  const kerb=kerbAt(edge,s,side),L=new Float32Array(CELLS),W=new Float32Array(CELLS),G=new Float32Array(CELLS),V=new Float32Array(CELLS),c=[0,0,0];
-  const rows=ROWS.map(d=>at(Math.max(0,Math.min(edge.length,s+d))));
+  const p=at(s),kerb=kerbAt(edge,s,side),L=new Float32Array(CELLS),W=new Float32Array(CELLS),G=new Float32Array(CELLS),V=new Float32Array(CELLS),c=[0,0,0];
   for (let k=0;k<CELLS;k++) {
-    for (const p of rows) for (const a of ACROSS) {
-      const d=(kerb+FROM+k*DS+a)*side,x=p.x-p.dz*d,z=p.z+p.dx*d,v=imagery.ndvi(x,z);
-      if (v==null || !imagery.color(x,z,c)) return null;
-      L[k]+=.3*c[0]+.59*c[1]+.11*c[2];W[k]+=c[0]-c[2];G[k]+=c[1]-(c[0]+c[2])/2;V[k]+=v;
-    }
-    L[k]/=4;W[k]/=4;G[k]/=4;V[k]/=4;
+    // One reading a cell: the signs take three cells together and a front three stations, so more of them tell no more.
+    const d=(kerb+FROM+k*DS)*side,x=p.x-p.dz*d,z=p.z+p.dx*d,v=imagery.ndvi(x,z);
+    if (v==null || !imagery.color(x,z,c)) return null;
+    L[k]=.3*c[0]+.59*c[1]+.11*c[2];W[k]=c[0]-c[2];G[k]=c[1]-(c[0]+c[2])/2;V[k]=v;
   }
   return {L,W,G,V};
 }
@@ -46,6 +42,7 @@ const OPEN={one:1.83,green:-1.69,warm:-.89,edge:-.92};
 /** How plainly a station lies open to the street: over 0, more likely open than not. */
 export const openness=([green,warm,edge])=>OPEN.one+OPEN.green*green+OPEN.warm*warm+OPEN.edge*edge;
 
+const LOOK=6,GREEN=.15;                   // metres between looks, and the NDVI of grass and trees, where a side is asked only whether it is green
 const REACH=30,READ=100;                  // metres read beyond an edge's ends, and either side of its middle for a walk: no more is sure to be seen from every tile
 const LEAST=5,CORNER=4;                   // the shortest opening; kept clear of a crossing street's kerb
 const DEPTHS=[1.5,2.5,4,6],PLAIN=1.5;     // depths of a strip, and the one laid where the photograph does not say
@@ -82,7 +79,7 @@ export function entrancesOf(edge,side) {
 /** Reads the fronts of one tile. of(edge, side) -> {n, step, state: Uint8Array (0 closed, 1 open), depth: metres[], yard: is there paving behind}. */
 export function frontReader(tile) {
   const {imagery}=tile,read=new Map(),own=new Map();
-  // An edge's own stations: signs and the profile behind the kerb.
+  // An edge's own stations: signs and the profile behind the kerb, each read when first asked for.
   const stations=(edge,side)=>{
     const key=`${edge.id}/${side}`;let r=read.get(key);
     if (r) return r;
@@ -93,11 +90,12 @@ export function frontReader(tile) {
       for (const {edge:e} of edge[end].edges) if (e!==edge && e!==on && !isMinor(e)) w=Math.max(w,e.half+CORNER);
       return w;
     });
-    r=[];
-    for (let k=0;k<=n;k++) {
+    const known=[];
+    r={n,at:k=>{
+      if (known[k]) return known[k];
       const s=edge.length*k/n,corner=s<clear[0] || s>edge.length-clear[1],p=acrossKerb(edge,side,s,imagery,at);
-      r.push({s,corner,p,z:p?openness(signs(p)):null});
-    }
+      return known[k]={s,corner,p,z:p?openness(signs(p)):null};
+    }};
     read.set(key,r);
     return r;
   };
@@ -109,17 +107,26 @@ export function frontReader(tile) {
       if (!next) break;
       turn=turn!==next.turn;
       const list=stations(next.edge,turn?-side:side),from=next.edge.a===e[k];
-      for (const q of (from?list:list.toReversed()).slice(1)) {const d=far+(from?q.s:next.edge.length-q.s);if (d>REACH) break;out.push(q);}
+      for (let i=1;i<=list.n && far+next.edge.length*i/list.n<=REACH;i++) out.push(list.at(from?i:list.n-i));
       far+=next.edge.length;e=next.edge;k=from?'b':'a';
     }
     return out;
   };
-  return {stations,past,of(edge,side) {
+  // Is it green behind the kerb all along, as before most houses? Then there is no paving for a strip to stand before.
+  const green=(edge,side)=>{
+    const at=walker(edge.points),n=Math.max(1,Math.round(edge.length/LOOK));
+    for (let k=0;k<=n;k++) {
+      const s=edge.length*k/n,p=at(s),kerb=kerbAt(edge,s,side);
+      if (![5,7,9].every(d=>imagery.ndvi(p.x-p.dz*(kerb+d)*side,p.z+p.dx*(kerb+d)*side)>GREEN)) return false;
+    }
+    return true;
+  };
+  return {stations,past,plain:(edge,side)=>Boolean(imagery?.ndvi) && isFront(edge) && !own.get(`${edge.id}/${side}`) && green(edge,side),of(edge,side) {
     const key=`${edge.id}/${side}`;let f=own.get(key);
     if (f!==undefined) return f;
     if (!imagery?.color || !isFront(edge)) f=null;
     else {
-      const mid=stations(edge,side),before=past(edge,side,'a').reverse(),all=[...before,...mid,...past(edge,side,'b')];
+      const line=stations(edge,side),mid=Array.from({length:line.n+1},(_,k)=>line.at(k)),before=past(edge,side,'a').reverse(),all=[...before,...mid,...past(edge,side,'b')];
       const sure=edge.curbed?SURE.kerb:SURE.none,m=all.length;
       // The middle of three, so that one car or shadow decides nothing.
       const z=all.map((q,i)=>{const v=[all[i-1]?.z,q.z,all[i+1]?.z].filter(x=>x!=null).sort((a,b)=>a-b);return v.length?v[v.length>>1]:0;});
@@ -195,18 +202,18 @@ export function depthOf({L,W,V}) {
 }
 export const standardDepth=d=>DEPTHS.reduce((a,b)=>Math.abs(b-d)<Math.abs(a-d)?b:a);
 
-const WALK={yard:6,plain:10.5},HALF=.8,LONG=16,FLARE=1.2,BACK=4;
+const WALK={yard:6,plain:10.5},HALF=.8,LONG=16,FLARE=1.2,BACK=4,NEXT=30;
 const said=v=>v==null || v===''?null:v!=='no' && v!=='none' && v!=='separate';
 /**
  * The walks beside kerbed streets that the map does not draw and one look at the middle of the street misses (unmapped-walks.js), as
  * lines for the walk planner. The band is read over the closed stations alone, so entrances and corners do not hide it; before a car
  * park, where only a kerb, a bed or a walk can stand, a fainter band is sure enough.
- * `have` are the lines already found.
+ * `have` are the lines already found; box: only streets that come near it, with the next piece of each.
  */
-export function frontWalks(edges,reader,have=[]) {
+export function frontWalks(edges,reader,have=[],box=null) {
   const off=new Map(have.map(w=>[w.id,w.off])),out=[],idOf=(e,side)=>`${e.id}/walk${side>0?1:0}`;
   for (const edge of edges) {
-    if (!edge.curbed || !isFront(edge) || edge.length<4) continue;
+    if (!edge.curbed || !isFront(edge) || edge.length<4 || box && !overlaps(edge.box,box,NEXT)) continue;
     const turn=list=>list && (edge.streetReverse?list.toReversed():list),mapped=turn(edge.edging?.walks),tags=turn(edge.facts?.walks) ?? [];
     for (const side of [-1,1]) {
       const k=side>0?1:0,id=idOf(edge,side);
@@ -242,7 +249,7 @@ export function layFronts(edges,reader,box) {
     if (!isFront(edge) || !overlaps(edge.box,box,edge.half+12)) continue;
     for (const side of [-1,1]) {
       // On its left a carriageway of a divided street has the median (streetscape/medians.js).
-      const f=isDivided(edge) && side<0?null:reader.of(edge,side);
+      const f=isDivided(edge) && side<0 || !entrancesOf(edge,side).length && reader.plain(edge,side)?null:reader.of(edge,side);
       if (!f) continue;
       const at=(s,d)=>{const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s))),over=s<0?s:Math.max(0,s-edge.length),r=(kerbAt(edge,s,side)+d)*side;return [p.x+p.dx*over-p.dz*r,p.z+p.dz*over+p.dx*r];};
       const half=f.step/2,cuts=entrancesOf(edge,side),shut=[];

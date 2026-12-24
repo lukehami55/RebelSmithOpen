@@ -105,7 +105,7 @@ export function* groundSteps(tile) {
   fitStreetLanes(tile,network);
   const found=unmappedWalks(network.edges);
   tile.fronts=frontReader(tile);
-  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...found,...frontWalks(network.edges,tile.fronts,found)];
+  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...found,...frontWalks(network.edges,tile.fronts,found,padded)];
   // The lanes above asked for the plan of the walks the map has (streetscape/read-road.js); these are more of them.
   if (vectors.paths.some(p=>p.unmapped)) tile.walkPlan=null;
   tile.medians=planMedians(network,padded,vectors.guards);
