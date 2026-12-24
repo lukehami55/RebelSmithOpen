@@ -3,23 +3,18 @@
 //    lights and the buffers for it and then draws no copies. Those end here.
 //  - What follows a draw of the same material under the same eye needs nothing set but its own buffers and, if it stands elsewhere,
 //    its matrices. three looks through forty reasons why it might, sends the shadow maps again and compares every attribute.
-//  - What has another material but a program three set up earlier in the same view: render/dress.js.
 import * as THREE from 'three';
-import {Dresser} from './dress.js';
 
 const ON=typeof location==='undefined' || new URLSearchParams(location.search).get('lean')!=='0'; // (perf audit) ?lean=0: all of it by three
-const DRESS=typeof location==='undefined' || new URLSearchParams(location.search).get('dress')!=='0'; // ?dress=0: three sets every change of material
 
-/** Wraps renderer.renderBufferDirect. renderer.lean: {on, dress, empty, quick, dressed, full: counts; direct, away: for render/together.js}. */
+/** Wraps renderer.renderBufferDirect. renderer.lean: {on, empty, quick, full: counts; direct, away: for render/together.js}. */
 export function leanDraws(renderer) {
   if (renderer.lean) return renderer.lean;
-  const direct=renderer.renderBufferDirect,gl=renderer.getContext(),{properties,info}=renderer,dresser=new Dresser(renderer),state=renderer.lean={on:ON,dress:DRESS,empty:0,quick:0,dressed:0,full:0,direct:full,away:()=>{away=true;}};
+  const direct=renderer.renderBufferDirect,gl=renderer.getContext(),{properties,info}=renderer,state=renderer.lean={on:ON,empty:0,quick:0,full:0,direct:full,away:()=>{away=true;}};
   // The vertex arrays three made for an object (a pool) or a geometry, by program, and what they were made of.
   const kept=new WeakMap();
   const last={frame:-1,camera:null,scene:null,material:null,version:0,side:0,receives:false,program:null,alphas:0,instanced:false,tinted:false};
   const world=new THREE.Matrix4();
-  // The material three believes the card is set for, and whether it has been set for others since.
-  let threes=null,strayed=false;
   let bound=null,boundOf=null,boundTo=null,away=false; // the arrays three believes are bound, their geometry and object; are others bound?
 
   const watched=new WeakSet(),forget=e=>{const o=e.target;kept.delete(o);o.removeEventListener('dispose',forget);if (o===boundTo) bound=boundOf=boundTo=null;};
@@ -69,28 +64,12 @@ export function leanDraws(renderer) {
           return;
         }
       }
-    } else if (state.on && state.dress && plain(geometry,material,object)) {
-      const rec=kept.get(object.isInstancedMesh?object:geometry);
-      if (rec && rec.version===geometry.index.version && same(rec,object,geometry)) {
-        const {arrays}=rec,program=renderer.properties.get(material).currentProgram;
-        let k=0;
-        while (k<arrays.length && arrays[k]!==program) k+=2;
-        if (k<arrays.length && dresser.dress(camera,scene,geometry,material,object)) {
-          strayed=true;state.dressed++;
-          note(camera,scene,geometry,material,object,program);
-          draw(geometry,object,group,arrays[k+1]);
-          return;
-        }
-      }
     }
     full(camera,scene,geometry,material,object,group);
   };
   /** By three. Returns the arrays it bound. */
   function full(camera,scene,geometry,material,object,group) {
     if (away) {gl.bindVertexArray(bound);away=false;}
-    // It would send nothing for a material it set last, not knowing what came between.
-    if (strayed && material===threes) renderer.state.useProgram(null);
-    strayed=false;threes=material;
     direct(camera,scene,geometry,material,object,group);
     state.full++;
     // Asked of the page's own record of the context, not of the card.
@@ -98,15 +77,11 @@ export function leanDraws(renderer) {
     if (!watched.has(geometry)) {watched.add(geometry);geometry.addEventListener('dispose',gone);}
     if (!plain(geometry,material,object)) {last.material=null;return bound;}
     const program=properties.get(material).currentProgram;
-    note(camera,scene,geometry,material,object,program);
-    keep(object,geometry,program);
-    if (state.dress) dresser.learn(camera,scene,geometry,material,object,program);
-    return bound;
-  }
-  function note(camera,scene,geometry,material,object,program) {
-    last.frame=info.render.frame;last.camera=camera;last.scene=scene;last.material=material;last.version=material.version;last.side=material.side;last.receives=object.receiveShadow;last.program=program;
-    last.alphas=geometry.attributes.color?.itemSize ?? 0;last.instanced=Boolean(object.isInstancedMesh);last.tinted=Boolean(object.instanceColor);
+    Object.assign(last,{frame:info.render.frame,camera,scene,material,version:material.version,side:material.side,receives:object.receiveShadow,program,alphas:geometry.attributes.color?.itemSize ?? 0,
+      instanced:Boolean(object.isInstancedMesh),tinted:Boolean(object.instanceColor)});
     world.copy(object.matrixWorld);
+    keep(object,geometry,program);
+    return bound;
   }
   /** The matrices, where it stands elsewhere than the last. False: turned inside out, which three must set. */
   function place(object) {
