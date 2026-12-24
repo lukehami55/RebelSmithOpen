@@ -278,7 +278,13 @@ export function* regionSteps(tile,network,frontage,site) {
   if (bays.length) streets.curbed=union(streets.curbed,...bays);
   const approaches=approachIslands(tile,network).filter(i=>!(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<2.5));
   const onTram=i=>(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<3.4);
-  const pavementRings=clip.joined(streets.curbed,streets.open),junctions=junctionPavement(tile,network,pavementRings);
+  // All street pavement as it stands, joined once however often it is asked for between changes.
+  let known=[];
+  const travelled=()=>{
+    if (known[0]!==streets.curbed || known[1]!==streets.open) known=[streets.curbed,streets.open,clip.joined(streets.curbed,streets.open)];
+    return known[2];
+  };
+  const pavementRings=travelled(),junctions=junctionPavement(tile,network,pavementRings);
   if (junctions.length) streets.curbed=union(streets.curbed,polygonRegion(junctions));
   // Between the carriageways of a divided street: one body each stretch, kerb to kerb (streetscape/medians.js).
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
@@ -423,7 +429,7 @@ export function* regionSteps(tile,network,frontage,site) {
   }
   // Crosswalk landings (streetscape/landings.js): each end lands behind its kerb; facing landings join through their refuge (cut at grade)
   // or corner, and the rest join the nearest walk.
-  const landed=planLandings(crossings,union(streets.curbed,streets.open),islands,plan.lines,imagery);
+  const landed=planLandings(crossings,travelled(),islands,plan.lines,imagery);
   islands.splice(0,islands.length,...landed.islands);
   tile.landings=landed.landings;
   // Only send the fitted axes to the main thread. Keep graph references in the worker.
@@ -443,13 +449,13 @@ export function* regionSteps(tile,network,frontage,site) {
   }
   for (const b of median.bodies) if (b.fill!=='grass') site.recreation.push({...b,kind:'flat',finish:poured(b.fill)});
   // Water gives way to every street on the ground: those cross on a bank.
-  const water=waterRegion(tile,union(streets.curbed,streets.open,...streets.lots));
+  const water=waterRegion(tile,streets.lots.length?union(travelled(),...streets.lots):travelled());
   const parking=polygonRegion(vectors.parking.filter(p=>overlaps(p.box,padded)));
   // Roofs on posts shelter pavement: they are no walls.
   const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? [])]);
   for (const pad of plan.pads) if (pad.coverId!=null) covers.add(pad.coverId);
   const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
-  const all=clip.joined(streets.curbed,streets.open);
+  const all=travelled();
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
   const mapped=union(parking,...streets.lots);
   const fill=(regions,grid)=>{for (const region of regions) if (region.length) fillRegion(grid,region,1);return grid;};

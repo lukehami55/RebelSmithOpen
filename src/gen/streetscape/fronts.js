@@ -13,7 +13,14 @@ import {kerbAt} from './sides.js';
 const STREET=/^(trunk|primary|secondary|tertiary|unclassified|residential|living_street)$/;
 export const STEP=2,FROM=-4,DS=.5,CELLS=29; // stations along the street; from 4 m inside the kerb to 10 m behind it
 const cell=d=>Math.round((d-FROM)/DS);
-const middle=list=>{const s=Float32Array.from(list).sort();return s[s.length>>1];};
+const row=new Float32Array(24);
+/** The middle value of a list. The short ones, asked for many times a station, are put in order in one place kept for it. */
+const middle=(list,a=0,b=list.length)=>{
+  const n=b-a;
+  if (n>row.length) return Float32Array.from(list.slice(a,b)).sort()[n>>1];
+  for (let i=0;i<n;i++) {const v=list[a+i];let j=i;while (j>0 && row[j-1]>v) {row[j]=row[j-1];j--;}row[j]=v;}
+  return row[n>>1];
+};
 
 /** What the photograph shows across one kerb at s: brightness, warmth, greenness and NDVI from 4 m inside it to 10 m behind, or null. */
 export function acrossKerb(edge,side,s,imagery,at=s=>pointAt(edge.points,s)) {
@@ -29,7 +36,7 @@ export function acrossKerb(edge,side,s,imagery,at=s=>pointAt(edge.points,s)) {
 /** The three signs of a strip behind the kerb: greener than the street, warmer (dirt, dry grass, brick), or a sharp edge in brightness. */
 export function signs({L,W,V}) {
   const a=cell(-3.5),b=cell(-1),from=cell(0),to=cell(4.5);
-  const v0=middle(V.subarray(a,b+1)),w0=middle(W.subarray(a,b+1));
+  const v0=middle(V,a,b+1),w0=middle(W,a,b+1);
   let green=0,warm=0,edge=0;
   for (let k=from;k<=to;k++) {
     green=Math.max(green,(V[k-1]+V[k]+V[k+1])/3-v0);warm=Math.max(warm,(W[k-1]+W[k]+W[k+1])/3-w0);
@@ -76,7 +83,7 @@ export function entrancesOf(edge,side) {
   return list;
 }
 
-/** Reads the fronts of one tile. of(edge, side) -> {n, step, state: Uint8Array (0 closed, 1 open), depth: metres[], yard: is there paving behind}. */
+/** Reads the fronts of one tile. of(edge, side) -> {n, step, state: Uint8Array (0 closed, 1 open), depth(i, j): metres, yard: is there paving behind, walk}. */
 export function frontReader(tile) {
   const {imagery}=tile,read=new Map(),own=new Map();
   // An edge's own stations: signs and the profile behind the kerb, each read when first asked for.
@@ -135,18 +142,20 @@ export function frontReader(tile) {
       runs(0,2,1);runs(1,least,0);
       // A gap in a strip that stands on both sides of it is an entrance, though it might not look open by itself: its apron is pale too.
       const gap=z.map((v,i)=>{
+        if (v<=GAP.least) return false;
         const near=z.slice(Math.max(0,i-GAP.near),i+GAP.near+1).sort((a,b)=>a-b),low=near[Math.floor(near.length/4)];
-        return v-low>GAP.over && v>GAP.least;
+        return v-low>GAP.over;
       });
       for (let i=0,j;i<m;i=j+1) {for (j=i;j<m && gap[j];j++);if (j-i>=2 && j-i<=GAP.long) open.fill(1,i,j);}
-      const state=new Uint8Array(mid.length),depth=new Float32Array(mid.length);
-      for (let i=0;i<mid.length;i++) state[i]=mid[i].corner?2:open[before.length+i];
-      // How deep the strip is: as far as the closed stations about it stay greener, warmer or paler than the lot behind.
-      const deep=all.map((q,i)=>q.p && !open[i] && !q.corner?depthOf(q.p):null);
-      for (let i=0;i<mid.length;i++) {
-        const near=deep.slice(Math.max(0,before.length+i-6),before.length+i+7).filter(v=>v!=null).sort((a,b)=>a-b);
-        depth[i]=near.length?near[near.length>>1]:PLAIN;
-      }
+      const state=new Uint8Array(mid.length),from=before.length;
+      for (let i=0;i<mid.length;i++) state[i]=mid[i].corner?2:open[from+i];
+      // How deep the strip is over stations i to j: as far as the closed ones about each stay greener, warmer or paler than the lot behind.
+      const deep=[],deepAt=k=>{if (deep[k]===undefined) {const q=all[k];deep[k]=q?.p && !open[k] && !q.corner?depthOf(q.p):null;}return deep[k];};
+      const depth=(i,j)=>{
+        const list=[];
+        for (let k=i;k<j;k++) {const near=[];for (let l=from+k-6;l<from+k+7;l++) {const d=deepAt(l);if (d!=null) near.push(d);}list.push(near.length?middle(near):PLAIN);}
+        return middle(list);
+      };
       // A corner goes with the stretch next to it.
       for (let i=0;i<mid.length;i++) if (state[i]===2) {
         let j=1;while (j<mid.length && (state[i-j] ?? 2)===2 && (state[i+j] ?? 2)===2) j++;
@@ -154,15 +163,16 @@ export function frontReader(tile) {
       }
       for (let i=0;i<mid.length;i++) state[i]&=1;
       for (const e of entrancesOf(edge,side)) mid.forEach((q,i)=>{if (Math.abs(q.s-e.s)<e.half+.8) state[i]=1;});
-      f={n:mid.length-1,faces:all.filter(q=>q.p && paved(q.p)).length*STEP>=16,step:edge.length/(mid.length-1),state,depth,yard:broad(all.map(q=>q.p && paved(q.p))).slice(before.length,before.length+mid.length),
-        walk:walkSeen(all.filter((q,i)=>q.p && !q.corner && !open[i] && (before.length>i || i>=before.length+mid.length || Math.abs(q.s-edge.length/2)<READ))),z:mid.map((_,i)=>z[before.length+i])};
+      const lots=all.map(q=>Boolean(q.p) && paved(q.p));let walk=null;
+      f={n:mid.length-1,faces:lots.filter(Boolean).length*STEP>=16,step:edge.length/(mid.length-1),state,depth,yard:broad(lots).slice(from,from+mid.length),z:z.slice(from,from+mid.length),
+        get walk() {return walk??=walkSeen(all.filter((q,i)=>q.p && !q.corner && !open[i] && (from>i || i>=from+mid.length || Math.abs(q.s-edge.length/2)<READ)));}};
     }
     own.set(key,f);
     return f;
   }};
 }
 /** Bare and grey six to nine metres behind the kerb: a lot, a forecourt or a yard, and not a lawn or a roofless field. */
-const paved=({V,W,L})=>{const a=cell(5),b=cell(9);return middle(V.subarray(a,b+1))<.08 && middle(W.subarray(a,b+1))<26 && middle(L.subarray(a,b+1))<205;};
+const paved=({V,W,L})=>{const a=cell(5),b=cell(9);return middle(V,a,b+1)<.08 && middle(W,a,b+1)<26 && middle(L,a,b+1)<205;};
 /** Only where it runs on for ten metres or more: a house drive is not a yard. */
 function broad(list) {
   const out=new Array(list.length).fill(false);
@@ -176,23 +186,23 @@ function broad(list) {
 export function walkSeen(rows) {
   let best={score:-20,at:null,n:rows.length};
   if (rows.length<8) return best;
-  const row=new Float32Array(rows.length);
+  const across=new Float32Array(rows.length);
   for (let k=cell(0);k<=cell(5.5);k++) {
     let hits=0;
     rows.forEach(({p:{L,G}},r)=>{
       const pale=(L[k]+L[k+1]+L[k+2])/3,green=(G[k]+G[k+1]+G[k+2])/3,inner=(L[k-2]+L[k-1])/2,outer=(L[k+4]+L[k+5])/2;
       const grass=Math.min((G[k-2]+G[k-1])/2,(G[k+4]+G[k+5])/2)-green;
-      row[r]=pale<70?-15:Math.max(-15,Math.min(35,(pale-Math.max(inner,outer))*.6+Math.max(-10,Math.min(25,grass))*.8));
-      if (row[r]>7) hits++;
+      across[r]=pale<70?-15:Math.max(-15,Math.min(35,(pale-Math.max(inner,outer))*.6+Math.max(-10,Math.min(25,grass))*.8));
+      if (across[r]>7) hits++;
     });
-    const score=middle(row)+20*hits/rows.length;
+    const score=middle(across)+20*hits/rows.length;
     if (score>best.score) best={score,at:FROM+(k+1)*DS,n:rows.length};
   }
   return best;
 }
 /** Metres from the kerb to the back of the strip at one station, or null where nothing ends it. */
 export function depthOf({L,W,V}) {
-  const far=[cell(7),CELLS-1],l=middle(L.subarray(...far)),w=middle(W.subarray(...far)),v=middle(V.subarray(...far));
+  const far=[cell(7),CELLS-1],l=middle(L,...far),w=middle(W,...far),v=middle(V,...far);
   const strip=k=>Math.max((V[k]-v)/.08,(W[k]-w)/14,Math.abs(L[k]-l)/16);
   let from=-1;
   for (let k=cell(.5);k<=cell(3);k++) if (strip(k)>1) {from=k;break;}
@@ -249,24 +259,27 @@ export function layFronts(edges,reader,box) {
     if (!isFront(edge) || !overlaps(edge.box,box,edge.half+12)) continue;
     for (const side of [-1,1]) {
       // On its left a carriageway of a divided street has the median (streetscape/medians.js).
-      const f=isDivided(edge) && side<0 || !entrancesOf(edge,side).length && reader.plain(edge,side)?null:reader.of(edge,side);
+      const cuts=entrancesOf(edge,side),f=isDivided(edge) && side<0 || !cuts.length && reader.plain(edge,side)?null:reader.of(edge,side);
       if (!f) continue;
-      const at=(s,d)=>{const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s))),over=s<0?s:Math.max(0,s-edge.length),r=(kerbAt(edge,s,side)+d)*side;return [p.x+p.dx*over-p.dz*r,p.z+p.dz*over+p.dx*r];};
-      const half=f.step/2,cuts=entrancesOf(edge,side),shut=[];
+      const across=s=>{
+        const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s))),over=s<0?s:Math.max(0,s-edge.length),kerb=kerbAt(edge,s,side);
+        return d=>{const r=(kerb+d)*side;return [p.x+p.dx*over-p.dz*r,p.z+p.dz*over+p.dx*r];};
+      },at=(s,d)=>across(s)(d);
+      const half=f.step/2,shut=[];
       for (let i=0,j;i<=f.n;i=j) {
         for (j=i;j<=f.n && f.state[j]===f.state[i];j++);
         // A run reaches half way to the next one, and past the edge's end by a hair, to meet the next edge's.
         const s0=i?i*f.step-half:-.3,s1=j<=f.n?(j-1)*f.step+half:edge.length+.3;
         if (f.state[i]) {
           if (cuts.some(c=>c.s>=s0-2 && c.s<=s1+2) && s1-s0<LONG) continue; // the map's own: cut below, at its own place and width
-          const deep=standardDepth(middle(f.depth.slice(i,j)))+.5,n=Math.max(1,Math.ceil((s1-s0)/6)),back=[];
+          const deep=standardDepth(f.depth(i,j))+.5,n=Math.max(1,Math.ceil((s1-s0)/6)),back=[];
           for (const [d,way] of [[deep,1],[deep+BACK,-1]]) for (let k=0;k<=n;k++) back.push(at(s0+(s1-s0)*(way>0?k:n-k)/n,d));
           gaps.push({ring:mouth(at,s0,s1,deep),back,edge,side,s0,s1,yard:f.yard.slice(i,j).filter(Boolean).length*2>=j-i});
         } else shut.push([s0,s1,i,j]);
       }
       for (const [s0,s1,i,j] of shut) {
-        const deep=standardDepth(middle(f.depth.slice(i,j))),n=Math.max(1,Math.ceil((s1-s0)/3)),inner=[],near=[],outer=[];
-        for (let k=0;k<=n;k++) {const s=s0+(s1-s0)*k/n;inner.push(at(s,-.3));near.push(at(s,PLAIN));outer.push(at(s,deep));}
+        const deep=standardDepth(f.depth(i,j)),n=Math.max(1,Math.ceil((s1-s0)/3)),inner=[],near=[],outer=[];
+        for (let k=0;k<=n;k++) {const to=across(s0+(s1-s0)*k/n);inner.push(to(-.3));near.push(to(PLAIN));outer.push(to(deep));}
         const ring=[...inner,...outer.reverse()];
         strips.push(ring);cores.push([...inner,...near.reverse()]);
         if (f.yard.slice(i,j).filter(Boolean).length*2>j-i) broad.push(ring);

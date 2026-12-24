@@ -24,10 +24,17 @@ const mean=list=>{
 export function streetKerbs(roads,{read,names,may}) {
   const at=new Map(),seen=new Map();
   for (const road of roads) if (may(road)) for (const k of names(road)) if (k) {if (!at.has(k)) at.set(k,[]);at.get(k).push(road);}
-  const reading=road=>{
-    let r=seen.get(road);
-    if (r===undefined) {r=read(road);if (r) {const long=lengthOf(road.points),{x,z}=pointAt(road.points,long/2);r={...r,x,z,long:Math.min(LONG,long)};}seen.set(road,r ?? null);}
-    return r;
+  const middle=road=>{
+    let m=seen.get(road);
+    if (!m) {const long=lengthOf(road.points),{x,z}=pointAt(road.points,long/2);seen.set(road,m={x,z,long:Math.min(LONG,long)});}
+    return m;
+  };
+  // Asked for its reading only where it is near enough to count.
+  const reading=(road,from)=>{
+    const m=middle(road);
+    if (Math.hypot(m.x-from.x,m.z-from.z)>NEAR) return null;
+    if (m.said===undefined) {const r=read(road);m.said=r && {...r,long:m.long};}
+    return m.said;
   };
   return road=>{
     const kin=new Set([road]),meets=new Set();
@@ -42,7 +49,7 @@ export function streetKerbs(roads,{read,names,may}) {
       edge=next;
     }
     kin.delete(road);
-    const here=reading(road),of=set=>mean([...set].map(reading).filter(r=>r && Math.hypot(r.x-here.x,r.z-here.z)<=NEAR)),own=of(kin),about=of(meets);
+    const mid=middle(road),here=reading(road,mid),of=set=>mean([...set].map(r=>reading(r,mid)).filter(Boolean)),own=of(kin),about=of(meets);
     return {kerb:settledOdds({alone:here.kerb,own,meets:about,band:here.band}),alone:here.kerb,own,meets:about};
   };
 }
