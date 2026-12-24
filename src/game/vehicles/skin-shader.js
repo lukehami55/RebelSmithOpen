@@ -235,9 +235,11 @@ export const SKIN_EMISSIVE=/* glsl */`
 { // The clear lacquer over the paint: a sharp, thin mirror of the sky, strongest where one looks along the panel. Dirt, dents and snow dull it.
   float coat=vBody.a*(1.-skinGlass)*(1.-skinLamp)*(1.-smoothstep(.37,.58,roughnessFactor))*(1.-smoothstep(45.,80.,vDist));
   if (coat>.01) {
-    vec3 v=normalize(vViewPosition);float f=1.-clamp(dot(normal,v),0.,1.);f=(.04+.96*f*f*f*f*f)*coat*.85;
+    vec3 v=normalize(vViewPosition);float f=1.-clamp(dot(normal,v),0.,1.);f=(.04+.6*f*f*f*f*f)*coat;
+    vec3 to=inverseTransformDirection(reflect(-v,normal),viewMatrix);
     diffuseColor.rgb*=1.-f;
-    totalEmissiveRadiance+=textureCubeUV(envMap,envMapRotation*inverseTransformDirection(reflect(-v,normal),viewMatrix),.09).rgb*envMapIntensity*f;
+    // Low down a panel does not see the bright rim of the sky but what stands along the street.
+    totalEmissiveRadiance+=textureCubeUV(envMap,envMapRotation*to,.09).rgb*envMapIntensity*f*mix(.3,1.,smoothstep(.02,.34,to.y));
   }
 }
 #endif
