@@ -1,0 +1,89 @@
+// What years of traffic leave on a carriageway, drawn over the pavement as one see-through sheet that only darkens: the strip of oil
+// between the wheel paths, the joints between the paver's passes, cracks and the tar that seals them, patches, and the cuts of a
+// concrete road. gen/roads/sections.js lays the ribbons and says what each corner carries (laneSheet).
+//
+// Everything is placed by metres across the lane and metres along the street and is measured against the pixel: a crack thinner than a
+// pixel pales instead of breaking up, so nothing shimmers as it runs under the car, and nothing appears on approach.
+import * as THREE from 'three';
+import {uAnchor} from './anchor.js';
+import {env} from './environment.js';
+
+const VARY=/* glsl */`
+varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
+const BODY=/* glsl */`
+uniform vec4 uAnchor;uniform float uWet,uSnow;
+float lHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float lNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(lHash(i),lHash(i+vec2(1,0)),f.x),mix(lHash(i+vec2(0,1)),lHash(i+vec2(1,1)),f.x),f.y);}
+/** The share of a pixel of size px that a line of this width covers, d from its middle. */
+float laid(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,0.,min(1.,width/px));}
+float darkness(){
+  float busy=vSheet.r,age=vSheet.g,side=vSheet.a*16.;
+  int what=int(vSheet.b*255.+.5);
+  bool slab=(what&2)!=0;
+  vec2 n=vPlace*uAnchor.xy+uAnchor.zw;
+  float px=max(.002,fwidth(vLane.x)),pz=max(.002,fwidth(vLane.y)),fine=max(px,pz);
+  float u=vLane.x,v=vLane.y,keep=1.;
+  // Oil, soot and rubber dust drop between the wheels; the wheels scour and polish their own two paths.
+  float slow=lNoise(vec2(v*.045,3.)),swing=(lNoise(vec2(v*.021,9.))-.5)*.3;
+  float strip=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
+  float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
+  keep*=1.-busy*(.30*strip*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
+  float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
+  if (slab) {
+    // Sawn joints fifteen feet apart, filled and stained; one slab in ten has cracked across.
+    float id=floor(v/4.57),at=abs(fract(v/4.57)-.5)*4.57-2.285;
+    keep*=1.-.62*laid(at,.012,pz)-.16*laid(at,.11,pz);
+    keep*=1.-.05*lHash(vec2(id,2.));
+    if (lHash(vec2(id,17.))>.9) keep*=1.-.5*laid(fract(v/4.57)*4.57-2.2-(lNoise(n*1.3)-.5)*.7,.01,pz);
+    if ((what&1)!=0) keep*=1.-.55*laid(u-side,.012,px)-.12*laid(u-side,.09,px);
+  } else if (old>0. && vRange<190.) {
+    float ragged=lNoise(n*1.9)-.5,rough=fine<.09?(lNoise(n*9.)-.5)*(1.-smoothstep(.03,.09,fine)):0.;
+    // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
+    if ((what&1)!=0) {
+      float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));
+      keep*=1.-old*(gap*.5*laid(at,.012,px)*(1.-tar)+tar*.56*laid(at,.055+.03*rough,px));
+    }
+    // Cracks straight across, where the cold has pulled the mat apart: one every fifteen metres or so of an old road, none in a new one.
+    float cell=v/13.,id=floor(cell),pick=lHash(vec2(id,5.));
+    if (pick<.25+.6*worn) {
+      float at=(cell-id)*13.-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
+      float tar=step(.42,lHash(vec2(id,12.)));
+      keep*=1.-old*mix(.5*laid(at,.011,pz),.58*laid(at,.05+.045*rough,pz),tar);
+    }
+    // Wandering cracks along the wheel paths.
+    float run=lNoise(vec2(v*.023,71.));
+    if (run>.56) {
+      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.))-.5)-(lNoise(vec2(v*.21,14.))-.5)*.8-.10*ragged-.03*rough;
+      keep*=1.-worn*smoothstep(.56,.62,run)*.55*laid(at,.045+.04*rough,px);
+    }
+    // A square cut out and filled again.
+    float plot=v/41.,q=floor(plot);
+    if (lHash(vec2(q,23.))<.10+.22*worn) {
+      vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,(plot-q)*41.-10.-20.*lHash(vec2(q,27.)));
+      vec2 d=abs(at)-size,cover=clamp(.5-d/vec2(px,pz),0.,1.);
+      float in_=cover.x*cover.y,rim=max(laid(d.x,.04,px)*step(d.y,0.),laid(d.y,.04,pz)*step(d.x,0.));
+      keep*=1.-old*(in_*(.10+.16*lHash(vec2(q,28.)))+.4*rim);
+    }
+  }
+  float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));
+  return (1.-clamp(keep,0.,1.))*seen;
+}`;
+
+export function createLaneSheet() {
+  // No light, no colour, one multiply: framebuffer × (1 − alpha).
+  const sheet=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
+    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
+  sheet.onBeforeCompile=program=>{
+    Object.assign(program.uniforms,{uAnchor,uWet:env.uWet,uSnow:env.uSnow});
+    program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)
+      .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;vSheet=color;vPlace=(modelMatrix*vec4(transformed,1.)).xz;');
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)
+      .replace('#include <color_fragment>','diffuseColor=vec4(0.,0.,0.,darkness());');
+  };
+  sheet.customProgramCacheKey=()=>'ground:lane-sheet';
+  sheet.name='ground.wear';
+  // Sheets on the ground whose own pieces never cross: all tiles' at once, each before or after the other as it was (render/together.js).
+  sheet.lies={over:null};
+  return sheet;
+}
