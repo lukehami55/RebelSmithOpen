@@ -44,6 +44,17 @@ const FAR_LAMPS=/* glsl */`
     totalEmissiveRadiance+=vec3(1.,.72,.42)*mix(pool,.26,smoothstep(6.,24.,px))*.075*uNight;
   }`;
 
+// The wall under a cell's edge (gen/horizon.js terrain) shows where a pit or quarry is deeper than the coarse heights know. The colour of
+// the ground above would run down it in stripes: from a few metres down it is bare rock in uneven beds. Thin slits keep the ground's colour.
+const WALL=/* glsl */`
+  float wallPx=fwidth(vGround.y);
+  if (vWall>.013) {
+    float deep=vWall*375.,along=vGround.x+vGround.z;
+    float beds=gNoise(vec2(along*.004,vGround.y*.075+gNoise(vec2(along*.021,3.))*.9)),fine=mix(.5,gNoise(vec2(along*.045,vGround.y*.42)),1.-smoothstep(.8,2.6,wallPx));
+    vec3 rock=mix(pal[4],pal[5],.2+.7*beds)*(.62+.34*beds+.3*fine);
+    diffuseColor.rgb=mix(diffuseColor.rgb,rock,smoothstep(5.,12.,deep));
+  }`;
+
 export class Horizon {
   constructor({scene,world,ground,water,trees=null}) {
     Object.assign(this,{scene,world,ground,water,trees});
@@ -109,7 +120,9 @@ export class Horizon {
   terrain(level,texture,[w,n,e,s]) {
     const material=new THREE.MeshLambertMaterial();
     const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
-    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);};
+    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);
+      p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWall=1.-length(normal);');
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <color_fragment>',`${WALL}\n#include <color_fragment>`);};
     // The far country turns white with the near: same cover, same noise (render/season-shade.js).
     seasonal(material,'land');
     material.customProgramCacheKey=()=>`far:ground:${level}`;

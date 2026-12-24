@@ -62,6 +62,8 @@ test('each cell of far ground closes itself downwards on all four sides, and is 
   assert.equal(mixed,0,'nothing spans two cells');
   assert.equal(cells.length,16*4);
   assert.equal(N.length/4,P.length/3);
+  // The slope is shorter at the foot of a wall and nowhere else: the page reads the depth below the edge from it.
+  for (let v=0;v<N.length/4;v++) {const foot=P[v*3+1]<P[v*3]*.3-200,l=Math.hypot(N[v*4],N[v*4+1],N[v*4+2])/127;assert.ok(foot?Math.abs(l-.2)<.01:Math.abs(l-1)<.012,`${foot} ${l}`);}
   // The cell (1,2): walls that face away from its middle, along all of each side.
   const k=Array.from({length:16},(_,i)=>i*4).find(i=>cells[i]===1 && cells[i+1]===2),along={};
   for (let t=cells[k+2];t<cells[k+2]+cells[k+3];t+=3) {
