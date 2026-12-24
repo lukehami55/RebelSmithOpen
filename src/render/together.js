@@ -140,7 +140,8 @@ export class Together {
     // The far country's arrays are let go of once sent: what is asked of them is kept.
     const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,names:[],buffers:[],versions:[],arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
     const {members}=look,at=members.length*4,{center:c,radius}=g.boundingSphere;
-    if (look.balls.length<at+4) {const b=new Float64Array(at*2+64);b.set(look.balls);look.balls=b;}
+    if (look.balls.length<at+4) {const b=new Float64Array(at*2+64),s=new Uint8Array(b.length/4);b.set(look.balls);look.balls=b;s.set(look.sent);look.sent=s;}
+    look.sent[members.length]=0;
     look.balls.set([c.x,c.y,c.z,-radius],at);
     members.push(member);look.lent.push(member);
     this.members.set(g,member);
@@ -171,9 +172,9 @@ export class Together {
     geometry.removeEventListener('dispose',this.gone);
     this.members.delete(geometry);
     this.shelves.drop(member);
-    const {members,lent,balls}=member.look,i=members.indexOf(member),end=members.length-1,s=lent.indexOf(member);
+    const {members,lent,balls,sent}=member.look,i=members.indexOf(member),end=members.length-1,s=lent.indexOf(member);
     members[i]=members[end];members.pop();
-    balls.copyWithin(i*4,end*4,end*4+4);
+    balls.copyWithin(i*4,end*4,end*4+4);sent[i]=sent[end];
     if (s>=0) lent.splice(s,1);
     member.mesh.layers.mask=1;
     const h=this.homes.get(member.mesh.parent);
@@ -182,8 +183,8 @@ export class Together {
     for (const part of member.look.parts) for (const list of [part.seen,part.cast]) {const k=list.indexOf(member);if (k>=0) list.splice(k,1);}
   }
   look(like,own) {
-    // balls: the members' spheres, end to end, the radius below nought. lent: those three has for a frame.
-    const look={parts:[],members:[],balls:new Float64Array(64),lent:[],free:false,then:new Set(),base:like.renderOrder},{lies}=like.material;
+    // balls: the members' spheres, end to end, the radius below nought. sent: has the card had it? lent: those three has for a frame.
+    const look={parts:[],members:[],balls:new Float64Array(64),sent:new Uint8Array(16),lent:[],free:false,then:new Set(),base:like.renderOrder},{lies}=like.material;
     // Where two faces lie at one depth the later is seen, so the order is three's: by material, and the tiles' own ground, whose
     // materials are the youngest, after the rest, kind by kind (follow()).
     const order=like.renderOrder+(own?.05:0);
@@ -215,7 +216,7 @@ export class Together {
   }
   /** What of a look a walk of three's will draw. False where there is nothing. */
   gather(part,frustum) {
-    const list=this.casting?part.cast:part.seen,{proxy,takes,blend}=part,{look}=part,{members,balls,lent}=look,p=frustum.planes,{on,frame,flat}=this;
+    const list=this.casting?part.cast:part.seen,{proxy,takes,blend}=part,{look}=part,{members,balls,lent,sent}=look,p=frustum.planes,{on,frame,flat}=this;
     this.near=p[5];
     list.length=0;
     if (!on) {
@@ -231,15 +232,15 @@ export class Together {
       const o=i*4,x=balls[o],y=balls[o+1],cz=balls[o+2],edge=balls[o+3];
       let k=0;
       while (k<24 && !(flat[k]*x+flat[k+1]*y+flat[k+2]*cz+flat[k+3]<edge)) k+=4;
+      if (k<24 && (sent[i] || members[i].mesh.frustumCulled)) continue; // what is not sent yet may be asked for out of view (world/reveal.js)
       const m=members[i],{mesh}=m;
-      if (k<24 && (m.sent || mesh.frustumCulled)) continue; // what is not sent yet may be asked for out of view (world/reveal.js)
       if (m.alone===frame) continue; // three has it this frame
       const up=mesh.parent;
       if (!mesh.visible || !up || !up.visible || !up.parent || !up.parent.visible) continue;
       const g=mesh.geometry,c=g.boundingSphere.center;
       // Once a render: the shadow passes and the picture draw the same buffers.
       if (m.looked!==frame && !this.clean(m,g)) {
-        this.note(m,g);
+        this.note(m,g);sent[i]=1;
         m.alone=frame;mesh.layers.mask=1;lent.push(m);
         const h=this.homes.get(up) ?? this.home(up);
         if (up.children===h.now && !h.now.includes(mesh)) h.now.push(mesh);
