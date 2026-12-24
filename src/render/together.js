@@ -10,11 +10,14 @@
 // disposed as before, and one whose buffers are new or were changed is drawn by three itself that frame, which sends them.
 import * as THREE from 'three';
 import {leanDraws} from './lean-draws.js';
+import {Shelves} from './shelves.js';
 
 // (perf audit) ?together=0: every mesh drawn by three, as before.
 const ON=typeof location==='undefined' || new URLSearchParams(location.search).get('together')!=='0';
 /** Must one look be drawn before another, directly or through others? */
 const leads=(a,b,met=new Set())=>{if (a.then.has(b)) return true;met.add(a);for (const o of a.then) if (!met.has(o) && leads(o,b,met)) return true;return false;};
+const SHELVES=typeof location==='undefined' || new URLSearchParams(location.search).get('shelves')!=='0'; // ?shelves=0: each from its own buffers
+const QUIET=40; // pictures a mesh is drawn unchanged before it goes on a shelf
 /** A stand-in's corners: three of them, with the attributes of the mesh it stands for, by which three picks the program. None is drawn. */
 const dummies=new Map();
 function dummyOf(g) {
@@ -47,9 +50,12 @@ export class Together {
     this.root.name='together';
     this.root.matrixAutoUpdate=false;
     this.stats={drawn:0,groups:0,asked:0,alone:0};
-    this.gone=e=>{this.leave(e.target);};
+    this.gone=e=>{if (!this.members.get(e.target)?.releasing) this.leave(e.target);};
+    this.shelves=new Shelves(renderer,(m,g)=>this.clean(m,g),()=>this.lean.away());
+    this.shelves.on=SHELVES;
     this.close=0; // from the eye to its near plane
     this.flat=new Float64Array(24); // the six planes of the view asked about
+    this.open=[]; // the shelves of the look being drawn
     this.hook(scene);
   }
   /** The stand-ins are in the scene only while it is drawn: whoever looks through it meets the meshes alone. They come first,
@@ -61,6 +67,7 @@ export class Together {
       this.frame++;
       this.casting=false;
       this.close=a[2]?.near ?? 0;
+      if (this.on) this.shelves.tick();
       if (scene.children[0]!==root) {scene.children.unshift(root);root.parent=scene;}
       if (this.on) for (const h of this.homes.values()) if (this.sort(h)) h.group.children=h.now;
     };
@@ -112,7 +119,7 @@ export class Together {
       if (!look) this.looks.set(k,look=this.look(mesh,own));
     } while (own?.uniforms && !this.follow(look,own.uniforms.cover?.value));
     // The far country's arrays are let go of once sent: what is asked of them is kept.
-    const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,names:[],buffers:[],versions:[],arrays:[],alone:0,looked:0,sent:false,z:0};
+    const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,names:[],buffers:[],versions:[],arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
     const {members}=look,at=members.length*4,{center:c,radius}=g.boundingSphere;
     if (look.balls.length<at+4) {const b=new Float64Array(at*2+64);b.set(look.balls);look.balls=b;}
     look.balls.set([c.x,c.y,c.z,-radius],at);
@@ -144,6 +151,7 @@ export class Together {
     if (!member) return;
     geometry.removeEventListener('dispose',this.gone);
     this.members.delete(geometry);
+    this.shelves.drop(member);
     const {members,lent,balls}=member.look,i=members.indexOf(member),end=members.length-1,s=lent.indexOf(member);
     members[i]=members[end];members.pop();
     balls.copyWithin(i*4,end*4,end*4+4);
@@ -219,7 +227,7 @@ export class Together {
         this.stats.alone++;
         continue;
       }
-      if (m.looked!==frame) m.looked=frame;
+      if (m.looked!==frame) {m.looked=frame;if (++m.quiet===QUIET && !Array.isArray(mesh.material)) this.shelves.offer(m);}
       const z=this.depth(c);
       if (takes && !takes(m,z)) continue;
       // As three draws them: nearest first, so that what lies behind is not shaded; what is seen through, farthest first; and the
@@ -249,6 +257,8 @@ export class Together {
   }
   /** three draws it this frame and so sends it: from the next it is as it is now. */
   note(m,g) {
+    this.shelves.drop(m);
+    m.turn++;m.quiet=0;m.shut=false;
     m.sent=true;m.material=m.mesh.material;
     m.names=Object.keys(g.attributes);
     m.buffers=[g.index,...m.names.map(n=>g.attributes[n])];
@@ -257,11 +267,20 @@ export class Together {
   }
   draw(part,list,camera,scene,geometry,material) {
     if (!list.length) return;
-    const {gl,renderer,stats}=this,{proxy}=part,program=renderer.properties.get(material).currentProgram,render=renderer.info.render;
+    const {gl,renderer,stats,open}=this,{proxy}=part,program=renderer.properties.get(material).currentProgram,render=renderer.info.render;
     const map=list[0].own && program?program.getUniforms().map:null,cover=map?.cover && map.coverBox?map:null,unit=cover?gl.TEXTURE0+cover.cover.cache[0]:0;
+    // See-through sheets and the tiles' own grounds keep their turn (two may lie at one depth); the rest go shelf by shelf, the nearest one's first.
+    const turns=part.blend || Boolean(list[0].own);
     stats.groups++;
     for (let i=0;i<list.length;i++) {
-      const m=list[i],g=m.geometry,{arrays}=m;
+      const m=list[i],g=m.geometry,{arrays,shelf}=m;
+      if (shelf && this.shelves.use) {
+        if (turns && open.length && open[0]!==shelf) this.unload(open,cover,unit,program);
+        if (!shelf.list.length) open.push(shelf);
+        shelf.list.push(m);
+        continue;
+      }
+      if (open.length && turns) this.unload(open,cover,unit,program);
       if (cover) this.dress(cover,m.own,unit);
       let k=0;
       while (k<arrays.length && arrays[k]!==program) k+=2;
@@ -283,11 +302,31 @@ export class Together {
         if (b>a) {gl.drawElements(gl.TRIANGLES,b-a,type,a*m.size);render.calls++;render.triangles+=(b-a)/3;stats.drawn++;}
       }
     }
+    if (open.length) this.unload(open,cover,unit,program);
     // As three left it; its own arrays are bound again before it draws (render/lean-draws.js).
     if (cover) this.dress(cover,list[0].own,unit);
     this.lean.away();
     list.length=0;
     proxy.geometry=EMPTY;proxy.material=PLAIN;
+  }
+  /** What lies on the shelves met so far. */
+  unload(open,cover,unit,program) {
+    const {gl,stats,shelves}=this,{render}=this.renderer.info;
+    for (const shelf of open) {
+      const {list}=shelf;
+      gl.bindVertexArray(shelves.arrays(shelf,program));
+      for (let i=0;i<list.length;i++) {
+        const m=list[i],{index,drawRange:{start,count}}=m.geometry,n=Math.min(start+count,index.count)-start;
+        if (!(n>0)) continue;
+        if (cover) this.dress(cover,m.own,unit);
+        shelves.put(shelf,m.start+start,n);
+        render.triangles+=n/3;stats.drawn++;
+        if (cover) render.calls+=shelves.draw(shelf);
+      }
+      render.calls+=shelves.draw(shelf);
+      list.length=0;
+    }
+    open.length=0;
   }
   /** A ground's own cover, by three's own uniforms, so that it knows what they hold. */
   dress(map,own,unit) {

@@ -176,6 +176,21 @@ test("a tile's grounds are drawn in the order the tiles have them, also where a 
   assert.equal(seen.at(-1),'street','a tile of another order keeps its own');
 });
 
+test('what has stood still for a while is drawn from its shelf, in one call, and what changes leaves it',()=>{
+  const s=stage(),m=material(),a=tile(s,'a',-10,m),b=tile(s,'b',-20,m),c=tile(s,'c',-30,m);
+  s.together.shelves.least=1;
+  for (let k=0;k<200;k++) s.render();
+  assert.deepEqual(s.render(),[['multi','shelf 1',[3,3,3],[0,12,24]]]);
+  b.visible=false;c.geometry.setDrawRange(0,0);
+  assert.deepEqual(s.render(),[['draw','shelf 1',3,0]]);
+  b.visible=true;c.geometry.setDrawRange(0,Infinity);
+  b.geometry.index.needsUpdate=true;
+  assert.deepEqual(byThree(s.render()),['b']);
+  assert.deepEqual(s.render().map(l=>l[0]).sort(),['draw','multi']);
+  a.parent.remove(a);a.geometry.dispose();
+  assert.deepEqual(s.render().map(l=>l[0]),['draw','draw']);
+});
+
 test('three walks past the rest of a tile only, and each tile is whole again after the picture',()=>{
   const s=stage(),m=material(),a=tile(s,'a',-10,m),group=a.parent,ride=new THREE.Object3D();
   group.add(ride);
