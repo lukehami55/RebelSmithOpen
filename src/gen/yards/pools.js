@@ -1,7 +1,7 @@
 // Read: swimming pools in back yards, from the photograph alone. Water is greener-blue than anything else in a yard and swallows
 // near infrared; blue roofs, tarps and cars shine in infrared, and cast shadow is dark in every band. No single test tells them
-// apart in every survey, so each blob gets a score from all of these together (weights: logistic regression over 7,100 blobs hand-sorted
-// in 58 random tiles of 14 regions, and scored on other places). Few false pools matter more than a missed one.
+// apart in every survey, so each blob gets a score from all of these together (weights: logistic regression over 12,900 blobs hand-sorted
+// in 111 random tiles of 14 regions, and scored on other places). Few false pools matter more than a missed one.
 import {describe} from '../recreation/evidence.js';
 import {insideRing} from '../recreation/geometry.js';
 import {pixelReader} from '../ground/pixels.js';
@@ -9,9 +9,9 @@ import {pixelReader} from '../ground/pixels.js';
 const STEP=.5,EDGE=14,LEVELS=[.07,.12,.19,.28],REACH=26,CELL=8;
 /** What a blob is weighed by, in the order of WEIGHTS. */
 export const FEATURES=['teal','tealTop','water','waterTop','waterOver','tealOver','light','lightOver','size','sizeOff','fill','ratio','ringRoof','roof','front','dark','deep','strong','dry','blue','small'];
-export const WEIGHTS={bias:-9.55,w:[-10.63,18.18,-13.89,-4.07,17.52,5.53,0.44,2.51,-0.04,-0.58,2.96,0.65,3.72,-5.96,-3.80,4.73,14.56,-6.08,-5.24,-3.42,-0.25]};
+export const WEIGHTS={bias:-11.38,w:[-4.89,11.20,-10.73,-3.10,14.58,7.06,3.04,1.28,0.20,-0.44,4.79,0.29,0.61,-5.21,-3.52,4.48,10.50,-6.63,-14.01,-4.44,-0.47]};
 /** A blob this sure is taken for a pool: every third yard has one where summers are long, one in twenty elsewhere, so there less will do. */
-export const SURE={warm:0,cool:1.8};
+export const SURE={warm:.8,cool:2};
 const WARM=new Set(['florida','california','texas','desert','hawaii']);
 
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
