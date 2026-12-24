@@ -26,13 +26,26 @@ test('snow lies in a northern winter and never in summer or the tropics', () => 
 test('the order of the year: leaves turn, fall, then green up after the snow', () => {
   const y=yearOf(...places.north),s=p=>y.at(p);
   assert.ok(s(.54).leaf>.99 && s(.54).autumn<.01);
-  assert.ok(s(.77).autumn>.3 && s(.77).leaf>.8);
-  assert.ok(s(.88).leaf<.05 && s(.88).autumn>.95);
+  // As the records have it: the first colour in early September, half the leaves down in the third week of October, oaks brown into December.
+  assert.ok(s(.7).autumn>.05 && s(.7).autumn<.3 && s(.7).leaf>.95);
+  assert.ok(s(.77).autumn>.45 && s(.77).leaf>.55 && s(.77).leaf<.85);
+  assert.ok(s(.88).leaf>.01 && s(.88).leaf<.2 && s(.88).autumn>.95 && s(.94).leaf<.01);
   // Turf greens (autumn falls) while trees are still bare.
   let seenGreenBare=false;
   for (let p=.25;p<.45;p+=.005) if (s(p).autumn<.5 && s(p).leaf<.2) seenGreenBare=true;
   assert.ok(seenGreenBare);
-  assert.ok(at('tropic',.05).leaf>.99 && at('desert',.05).leaf>.55);
+  assert.ok(at('tropic',.05).leaf>.99 && at('desert',.05).leaf>.35);
+});
+
+test('leaves turn and fall over two months, and later where it is warmer', () => {
+  const half=(...p)=>{const y=yearOf(...p);let d=230;while (y.at(d/365).leaf>.5) d++;return d;};
+  assert.ok(half(45,-93.4,280)<half(40,-89,200) && half(40,-89,200)<half(33.75,-84.4,320));
+  // Early October on the northern coast: a third of the way through its colour, most leaves still up.
+  const boston=yearOf(42.4,-71.2,40).at(277/365);
+  assert.ok(boston.autumn>.25 && boston.autumn<.6 && boston.leaf>.7);
+  // Warm places whose spring starts at New Year neither jump nor lose their leaves.
+  const texas=yearOf(27.3,-98.1,60);
+  assert.ok(Math.abs(texas.at(.9999).autumn-texas.at(0).autumn)<.01 && texas.at(.04).leaf>.5);
 });
 
 test('every quantity changes smoothly through the year', () => {

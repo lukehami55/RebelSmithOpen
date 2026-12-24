@@ -37,6 +37,10 @@ Building ages, wall materials and forms (assets/buildings/homes.bin) use U.S. Ce
 Administration, Residential Energy Consumption Survey (RECS) 2020 public use microdata; and NOAA National Centers for
 Environmental Information, U.S. Climate Normals 1991-2020 (all public domain).
 
+The dates on which leaves come out, turn and fall (src/render/season-climate.js) are a curve fitted to the USA National Phenology
+Network's Plant and Animal Phenology Data, Status and Intensity records of 2019-2023, by its volunteers and staff (CC BY 4.0).
+https://www.usanpn.org/data/observational
+
 Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
 OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),
 https://www.openstreetmap.org/copyright. The extracted database (assets/roads/) is itself made available under the ODbL 1.0;

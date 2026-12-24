@@ -78,13 +78,12 @@ vec2 vegSeason(float code,float height) {
   // Exposed tall crowns turn earlier. Preserve the summer and winter
   // endpoints across the colour, depth and shadow passes.
   float exposure=smoothstep(6.,22.,height)-.5;
-  float late=c==4.?.19:c==6.?-.13:c==2.?-.09:c==7.?.1:c==3.?.05:0.;
-  float lag=clamp(.16+r*.28+late-exposure*.12,0.,.68);
-  // A few of every kind are weeks ahead of the rest.
-  float early=smoothstep(.27,.08,r);
-  float turned=smoothstep(lag*.75*(1.-early),.64+lag*.52-.36*early,uAutumn);
-  float shed=clamp(.12+r*.22-late*.48+exposure*.09,0.,.43);
-  float leaf=clamp((uLeaf-shed)/.57,0.,1.);
+  // uAutumn and uLeaf are how far all the trees of the place have got; one tree goes through its own turn in a third of that way. Oaks are
+  // the last to turn and to drop. Each kind's place as the leaf records have it (render/season-climate.js).
+  float turn=clamp(r-exposure*.12+(c==4.?.2:c==5.?.04:c==6.?0.:c==7.?.1:-.05),0.,1.)*.66;
+  float turned=smoothstep(turn,turn+.34,uAutumn);
+  float shed=clamp(r-exposure*.09+(c==4.?.155:c==6.?-.04:0.),0.,1.)*.66;
+  float leaf=1.-smoothstep(shed,shed+.34,1.-uLeaf);
   // Young oaks (and beeches) hold some dead leaves all winter, old ones hardly ever; desert leaflets drop only half.
   if (c==4.) leaf=max(leaf,.42*smoothstep(.7,.8,r-.2*smoothstep(7.,15.,height))*smoothstep(.6,1.,uAutumn));
   if (c==7.) leaf=max(leaf,.45);

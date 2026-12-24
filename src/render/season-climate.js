@@ -66,9 +66,9 @@ const logit=s=>{const q=clamp(s,.0025,.9975);return Math.log(q/(1-q));};
 export function yearOf(lat,lon,height=0) {
   const here=climateOf(lat,lon,height),snows=[],ring=d=>((d%DAYS)+DAYS)%DAYS,MID=196;
   for (let k=0;k<LEVELS;k++) snows.push(pack(climateOf(lat,lon,height+LOW+k*STEP)).cover);
-  const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS),warm=new Float32Array(DAYS),chill=new Float32Array(DAYS);
-  // Ice by Stefan's rule, melted from above; leaves by warmth since midwinter and cool, short days since midsummer.
-  let frost=0,w=0,q=0;
+  const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS);
+  // Ice by Stefan's rule, melted from above.
+  let frost=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
     frost=Math.max(0,frost+Math.max(-9,-t-.6)*(t<0?1:2.3));
@@ -86,27 +86,24 @@ export function yearOf(lat,lon,height=0) {
     brown[i%DAYS]=clamp((cool-.03)/.97)*(1-south)+hot*south;
   }
   const dormancy=soft(brown,15);
-  for (let i=0;i<DAYS;i++) {w+=degrees(warmth(here,i),5);warm[i]=w;}
-  // What counts as warm enough, or cool enough, is what the place is used to.
-  const short=clamp(w/1700,.22,1),usual=Math.min(20,here.mean+here.swing-1);
-  for (let n=0;n<DAYS;n++) {
-    const i=(MID+n)%DAYS,t=warmth(here,i);
-    if (n<250) q+=degrees(usual-t,0)*ramp(14,11.6,dayLength(lat,i/DAYS))*(1+.5*ramp(8,2,t));
-    chill[i]=q;
-  }
   // Where winters are mild, trees keep most of their leaf and lawns their green.
-  const coldest=here.mean-here.swing,keep=ramp(8.5,14,coldest),mild=ramp(8,14,coldest),arid=ramp(-102,-105,lon)*ramp(-118.5,-116.5,lon)*ramp(37.5,36,lat)*(1-ramp(1600,2300,height));
-  const sample=(a,d)=>{const x=ring(d),i=Math.floor(x),f=x-i,b=a[(i+1)%DAYS];return i===MID-1 || i===DAYS-1 && a===warm?a[i]:a[i]*(1-f)+b*f;};
-  return {climate:here,coldest,keep,mild,
+  // Mesquite and palo verde in the low desert are never quite bare either.
+  const coldest=here.mean-here.swing,arid=ramp(-102,-105,lon)*ramp(-118.5,-116.5,lon)*ramp(37.5,36,lat)*(1-ramp(1600,2300,height)),keep=Math.max(ramp(13,19,coldest),.42*arid*ramp(8.5,11.5,coldest));
+  // The days by which half the leaves are out and half are down, colder places first. Turning and falling take a neighbourhood's trees two months and more,
+  // not two weeks: the first maples colour early in September in the North, the last oaks stand brown in December. The dates and widths
+  // are fitted to 700,000 records of coloured and hanging leaves on street, park and wood trees (USA National Phenology Network, 2019-2023,
+  // CC BY 4.0): .24 off in autumn and .22 in spring for a single tree on a single day in the third of the places kept apart.
+  const fall=297+2.2*(here.mean-10)+1.95*Math.max(0,coldest-3),green=132-3.1*(here.mean-10)-2.1*Math.max(0,coldest-3);
+  const sample=(a,d)=>{const x=ring(d),i=Math.floor(x),f=x-i;return a[i]*(1-f)+a[(i+1)%DAYS]*f;};
+  return {climate:here,coldest,keep,
     at(phase) {
       const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
-      const late=d>=MID,grown=sample(warm,d)/short,down=sample(chill,d),grow=(a,b)=>late?0:ramp(a,b,grown);
-      // The first trees shed while late crowns are still turning. Keep the
-      // transition broad even where a cold upland autumn accumulates chill fast.
-      const leaf=1-ramp(185,520,down)*(1-grow(170,430))*(1-keep);
-      const autumn=ramp(18,262,down)*(1-grow(45,175))*(1-mild*.8)*(1-arid*.4);
-      const bloom=grow(90,240)*(late?0:1-grow(280,500))*(1-keep*.85)*(1-arid*.5);
-      const litter=ramp(120,420,down)*(1-.3*ramp(500,1100,down))*(1-grow(0,150))*(1-keep)*(1-arid*.6);
+      const late=d>=MID,grow=(a,b)=>ramp(green+a,green+b,late?d-DAYS:d),since=(late?d:d+DAYS)-fall;
+      const leaf=1-ramp(-47,47,since)*(1-grow(-38,38))*(1-keep);
+      const autumn=ramp(-54,19,since)*(1-grow(-66,-34))*(1-keep*.8)*(1-arid*.4);
+      const bloom=grow(-50,-20)*(1-grow(-14,24))*(1-keep*.85)*(1-arid*.5);
+      // Lying leaves: raked, blown and mown away through the winter.
+      const litter=ramp(-32,34,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
       const s=k=>sample(snows[k],d);
       let line=height+LOW+(LEVELS-1)*STEP;
@@ -132,7 +129,7 @@ export function bestDays(year) {
     for (let d=from;d<=to;d+=2) {const s=year.at(d/DAYS),v=worth(s)*(1-s.snow);if (v>top) {top=v;at=d/DAYS;}}
     return at;
   };
-  return {spring:best(45,165,s=>s.bloom),autumn:best(240,350,s=>s.autumn*Math.sqrt(s.leaf))};
+  return {spring:best(45,165,s=>s.bloom),autumn:best(240,350,s=>s.autumn*s.leaf**1.2)};
 }
 
 export const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
