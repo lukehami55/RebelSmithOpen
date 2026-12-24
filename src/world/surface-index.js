@@ -34,7 +34,8 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   const c=Math.floor((x-w)/CELL),r=Math.floor((z-n)/CELL);
   if (c<0 || r<0 || c>=cols || r>=rows) return null;
   const cell=r*cols+c;
-  let best=null,lowest=null;
+  // Only the winner's corners are read again below: most triangles of a cell miss, and making a record of each that does not cost more than the test.
+  let best=-1,top=-Infinity,lowest=-1,low=Infinity;
   for (let k=starts[cell];k<starts[cell+1];k++) {
     const ref=data[k],mesh=packets[ref>>>22];
     if (mesh.material===skip || mesh.onDeck && skip==='deck') continue;
@@ -48,15 +49,17 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
     const uy=p[b+1]-p[a+1],vy=p[d+1]-p[a+1],y=p[a+1]+s*uy+q*vy;
     // Inside a slab means on it: nothing that fits beneath a deck comes this close to its surface.
     if (y<=yHint+(mesh.material==='deck' || mesh.onDeck?Math.max(step,SLAB):step)) {
-      if (!best || y>best.y) best={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
-    } else if (!lowest || y<lowest.y) lowest={y,ux,uy,uz,vx,vy,vz,surface:mesh.material,mesh,at:a/3};
+      if (best<0 || y>top) {best=k;top=y;}
+    } else if (lowest<0 || y<low) {lowest=k;low=y;}
   }
-  const hit=best ?? lowest;
-  if (!hit) return null;
-  let nx=hit.uy*hit.vz-hit.uz*hit.vy,ny=hit.uz*hit.vx-hit.ux*hit.vz,nz=hit.ux*hit.vy-hit.uy*hit.vx;
+  const hit=best<0?lowest:best;
+  if (hit<0) return null;
+  const mesh=packets[data[hit]>>>22],t=(data[hit]&0x3fffff)*3,{position:p,index:ix}=mesh,a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
+  const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[d]-p[a],vy=p[d+1]-p[a+1],vz=p[d+2]-p[a+2];
+  let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
   if (ny<0) {nx=-nx;ny=-ny;nz=-nz;}
   const l=Math.hypot(nx,ny,nz) || 1;
-  return {y:hit.y,nx:nx/l,ny:ny/l,nz:nz/l,surface:hit.surface,onDeck:hit.mesh.material==='deck' || hit.mesh.onDeck===true,hard:hit.mesh.hard===true,finish:hit.surface==='recSurface' && hit.mesh.uv?hit.mesh.uv[hit.at*2]:undefined};
+  return {y:best<0?low:top,nx:nx/l,ny:ny/l,nz:nz/l,surface:mesh.material,onDeck:mesh.material==='deck' || mesh.onDeck===true,hard:mesh.hard===true,finish:mesh.material==='recSurface' && mesh.uv?mesh.uv[a/3*2]:undefined};
 }
 
 /** Grass only asks whether the highest surface is ground. A single mesh needs no height comparison. */
