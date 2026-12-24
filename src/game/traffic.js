@@ -44,7 +44,7 @@ export function passingStrip(index,lane,at,side,width) {
 // lanes: 'full' rebuilds the lane index whole at every change (tests, A/B); otherwise it is brought up to date by what changed.
 export function createTraffic({world,fleet,effects,events,camera,burner,density=1,hour=()=>12,lanes=null}) {
   const index=createLaneIndex({full:lanes==='full'}),cars=[],R=rng(20260),frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),sphere=new THREE.Sphere(new THREE.Vector3(),4),bodies=[],loose=new Set();
-  let id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
+  let steady=true,id=0,seeded=false,horn=0,alarm=0,alarmX=0,alarmZ=0,frame=0,enabled=true;
   const cap=()=>Math.round(280*density),stats={spawned:0,dropped:0,seeded:0,visibleBirths:0,visibleDrops:0,returned:0};
   let pace=1,elapsed=0,filling=false,updating=false;
   const signals=createSignals(index);
@@ -180,9 +180,14 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     let y0=fy,y1=b.y;
     const d=Math.hypot(x-camera.position.x,z-camera.position.z);
     if (d<NEAR_POSE) {
-      const k=clamp((NEAR_POSE-d)/25,0,1),g0=world.groundAt(ax,az,fy+.5),g1=world.groundAt(bx,bz,b.y+.5);
-      if (g0) y0+=(g0.y-y0)*k;
-      if (g1) y1+=(g1.y-y1)*k;
+      const k=clamp((NEAR_POSE-d)/25,0,1);
+      // How far the road under each axle lies from the lane drawn over it changes slowly: past the nearest cars it is asked when the
+      // driver decides, and of a car that stands still a few times a second (a tile that comes, a crater).
+      if (snap || !steady || car.lift0===undefined || (car.v>0?d<25 || car.due!==false:(frame+car.id)%12===0)) {
+        const g0=world.groundAt(ax,az,fy+.5),y=g0?g0.y-fy:0,g1=world.groundAt(bx,bz,b.y+.5);
+        car.lift0=y;car.lift1=g1?g1.y-b.y:0;
+      }
+      y0+=car.lift0*k;y1+=car.lift1*k;
     }
     const y=(y0+y1)/2;
     car.y=snap?y:damp(car.y,y,16,dt);
@@ -592,7 +597,16 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     filling=false;
     for (const car of cars) if (car.mode==='lot') obstacles.push(car);
     crowd.length=0;
-    for (const car of cars) if ((car.mode==='drive' || car.mode==='towed') && (car.x-cx)**2+(car.z-cz)**2<SEEN*SEEN) {if (car.mode==='drive') guard.routeOf(car); else car.routeN=0;crowd.push(car);}
+    // Drivers make up their minds twenty to sixty times a second, however fast the frames come; the cars move in every one.
+    const brisk=steady && dt<.03?2:1;
+    for (const car of cars) {
+      const drives=car.mode==='drive',d2=(car.x-cx)**2+(car.z-cz)**2;
+      if (drives) car.due=due(car,d2,dt,brisk);
+      if (!(drives || car.mode==='towed') || d2>=SEEN*SEEN) continue;
+      // The way ahead is looked along only by those who decide now; the others' is that of a frame ago.
+      if (!drives) car.routeN=0; else if (car.due || !car.routeN) guard.routeOf(car);
+      crowd.push(car);
+    }
     guard.sort(crowd);
     horn=Math.max(0,horn-dt);
     for (let i=cars.length-1;i>=0;i--) {
@@ -610,15 +624,13 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (car.awaySince!=null && d<SIM && !car.done && car.stuck<145 && inView(car.x,car.y,car.z)) {
           car.awaySince=null;stats.returned++;
         }
-        // Far off, decisions are made less often; the pose follows every frame.
-        const every=d<220?1:d<420?2:4;
         car.lag+=dt;
-        const line=Math.min(car.lane.stopAt || car.lane.length,car.stop?.lane===car.lane?car.stop.s:Infinity);
-        if ((frame+car.id)%every && car.s+car.v*dt<Math.min(line,car.lane.length)) {coast(car,dt);continue;}
+        if (car.due===false) {coast(car,dt,d);continue;}
         // Decide for the elapsed interval, but travel just this frame. Rewinding
         // the previous frames at the new speed made a braking car jump back.
         const step=car.lag;car.lag=0;
         const near=d<150,obstacle=car.route?obstacleFor(car,near):null;
+        car.wary=!!obstacle && obstacle.gap<14;
         car.pace=pace;
         let haste=car.haste ?? 1;
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
@@ -630,7 +642,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         const f=car.fleet;
         car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
         f.lights.brake=car.brakeTime>0?1:0;f.lights.turn=car.turn;
-        place(car,dt);
+        place(car,dt+(car.unposed || 0));car.unposed=0;
         // Someone is in the way: sound the horn now and then.
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
         if (car.blocked>2.2 && !obstacle?.what?.walks && !obstacle?.what?.block && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
@@ -684,10 +696,23 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     lane.edgeAt=index.rebuilt;
     return lane.atEdge=unmade || !ahead;
   }
+  /** Does this driver decide in this frame? Far off less often; never put off at a line, a lane's end or with something close ahead. */
+  function due(car,d2,dt,brisk) {
+    const every=(d2<220*220?1:d2<420*420?2:4)*brisk;
+    if (!((frame+car.id)%every)) return true;
+    if (brisk>1 && d2<220*220 && (car.wary || car.pass || car.off || car.back0 || car.blocked>0)) return true;
+    const line=Math.min(car.lane.stopAt || car.lane.length,car.stop?.lane===car.lane?car.stop.s:Infinity);
+    return !(car.s+car.v*dt<Math.min(line,car.lane.length));
+  }
   /** A frame without a decision: carry on at the same speed along the path. */
-  function coast(car,dt) {
+  function coast(car,dt,d) {
     car.s+=car.v*dt;car.latT=Math.max(0,car.latT-dt);
-    place(car,dt);
+    // Far off and out of view it only moves on; it is set on its lane again as it decides, or in the frame it comes into view.
+    if (steady && d>NEAR_POSE && !car.trailer && !inView(car.x,car.y,car.z,20)) {
+      car.unposed=(car.unposed || 0)+dt;car.x+=car.vx*dt;car.z+=car.vz*dt;sync(car);
+      return;
+    }
+    place(car,dt+(car.unposed || 0));car.unposed=0;
   }
   const burnPose={};
   function burnTick(car,dt) {
@@ -706,6 +731,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   }
   const still={x:0,z:0,r:0,changes:-1,list:[]};
   return {index,cars,near,update,damage,adopt,
+    /** Decisions on a clock of their own (true), or one a frame for everybody near (tests, A/B). */
+    get steady() {return steady;},set steady(v) {steady=v;},
     signals,canCross:signals.canCross,setBusBoard(fn) {busBoard=fn;},
     /** Everything a bullet or blast can reach. */
     reachable(x,z,r) {
