@@ -5,7 +5,7 @@ import {seasonal} from './season-shade.js';
 import {env} from './environment.js';
 import {LAMP_HOURS} from './lamp-hours.js';
 import {C,box,cyl,tint,merge,rod} from './props-shapes.js';
-import {signAtlas} from './props-atlas.js';
+import {rows,signAtlas} from './props-atlas.js';
 import {signKinds} from './props-signs.js';
 import {poleKinds} from './props-poles.js';
 import {furnitureKinds} from './props-furniture.js';
@@ -50,10 +50,10 @@ export function createProps() {
         #endif
         ${lensShader}
         // The worker sends mph; the atlas stores the normal road speeds first.
-        if (uv.x >= .5 && uv.x < .75 && uv.y >= 0. && uv.y < .125 && aVariant.x>0.) {
+        if (uv.x >= .5 && uv.x < .75 && uv.y >= 0. && uv.y < 1./${rows}. && aVariant.x>0.) {
           float mph=clamp(floor(aVariant.x/5.+.5)*5.,10.,85.);
           float cell=mph<25.?22.+(mph-10.)/5.:mph<=55.?1.+(mph-25.)/5.:25.+(mph-60.)/5.;
-          vSheet=vec2((mod(cell,4.)+fract(uv.x*4.))*.25,(floor(cell/4.)+fract(uv.y*8.))*.125);
+          vSheet=vec2((mod(cell,4.)+fract(uv.x*4.))*.25,(floor(cell/4.)+fract(uv.y*${rows}.))/${rows}.);
         }`);
     p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;uniform sampler2D atlas;uniform float clock;uniform float uNight;')
       .replace('#include <color_fragment>',`#include <color_fragment>

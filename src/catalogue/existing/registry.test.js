@@ -24,6 +24,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
       assert.equal(Object.keys(table).length,count,fn);ids.push(...Object.keys(table));
     }
     const {FORM_SIZE}=await import(new URL('src/gen/vegetation/species.js',root));ids.push(...Object.keys(FORM_SIZE).map(k=>'veg:'+k));
+    ids.push(...['curve','curve.left','chevron','chevron.left','arrows'].map(k=>'sign.'+k)); // gen/props/warnings.js
     ids.push('sport.hockeyGoal','sport.hockeyNet'); // made after the baseline
     ids.push('play.panelTicTacToe',...['skyduster','royalpalm','coconutpalm','datepalm'].map(k=>'veg:'+k));
     ids.push('pole.line','pole.single','pole.tap','pole.arm','pole.guy','wire.one','wire.low'); // lines along streets: gen/props/pole-lines.js
