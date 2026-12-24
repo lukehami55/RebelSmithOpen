@@ -12,6 +12,7 @@ test('the woods of a place are those of the national maps: loblolly in Mississip
   assert.ok(part(woodsAt(47.6,-122.1).wild,'douglas','hemlock','redcedar')>.7);
   assert.ok(part(woodsAt(42.5,-71.6).wild,'whitepine')>.4);
   const south=woodsAt(27.3,-98.1);
+  assert.ok(south.thorn>.4 && woodsAt(42.5,-71.6).thorn===0);
   assert.ok(part(south.woods,'mesquite')>.6 && south.brush>1 && south.brush<4,'thorn brush, not a tall wood');
 });
 test('no woods at sea or abroad, and the same answer whoever asks',()=>{

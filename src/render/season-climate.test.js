@@ -111,3 +111,8 @@ test('tall grass: dead and tan through a northern winter, gold in a California s
   const w=c.at(.12);assert.ok(w.cured>.5 && w.wild[1]>w.wild[0],'the hills are green in February');
   assert.equal(c.at(.54).cured,0,'the palette itself is gold');
 });
+test('moss: on bare trees of the rainy Northwest alone, and none seen under the leaves', () => {
+  const y=yearOf(47.6,-122.1,60);
+  assert.ok(y.at(.1).moss>.9 && y.at(.54).moss===0);
+  for (const p of ['north','south','desert']) assert.equal(at(p,.1).moss,0);
+});
