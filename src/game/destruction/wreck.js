@@ -151,6 +151,10 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
    * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}. Writes its texels.
    */
   function plan(data,i,c,go,ground,random,record) {
+    if (go.stay) { // it was not moved: it stands where it stood (what a burst leaves, burst.js)
+      data.set([c.c[0],c.c[1],c.c[2],go.start, c.c[0],c.c[1],c.c[2],0, 0,0,0,1, 0,0,0,0],i*EACH*4);
+      return 0;
+    }
     const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground;
     let [x,z]=heap.roll(go.x,go.z,h);
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
@@ -211,6 +215,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
+      if (c.mesh) {placed(c.mesh,k,solid);continue;}
       for (const [piece,tri] of c.tris) {
         const key=piece.material+piece.stride;
         let b=byMaterial.get(key);
@@ -284,6 +289,15 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     handles.add(handle);
     onDirty(handle.box);
     return handle;
+  }
+  /** A piece of a placed thing (breakup.js), stood where its row stands. */
+  function placed({q,row,colours},k,o) {
+    const [X,Y,Z,yaw,sx,sy,sz]=row,c=Math.cos(yaw),s=Math.sin(yaw),{p,n,count}=q;
+    for (let i=0,j=0;i<count;i++,j+=3) {
+      const x=p[j]*sx,z=p[j+2]*sz,a=n[j]/(sx || 1),b=n[j+1]/(sy || 1),d=n[j+2]/(sz || 1),l=Math.hypot(a,b,d) || 1;
+      o.P.push(X+x*c+z*s,Y+p[j+1]*sy,Z-x*s+z*c);o.N.push((a*c+d*s)/l,b/l,(d*c-a*s)/l);o.C.push(colours[j],colours[j+1],colours[j+2]);
+      o.X.push(o.I.length);o.I.push(k);
+    }
   }
   function quad(o,a,b,c,d,n,col,k) {
     const i=o.I.length;
