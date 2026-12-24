@@ -38,7 +38,7 @@ export function kindOf(g,onEdge=false) {
 
 /**
  * profile: what the survey found. nearEdge(x,z): on the outline. tint(g): the colour the photograph shows there.
- * -> {wishes:[{kind,x,z,ux,uz,long,short,top,bays,hue}], canopies:[...], fenced} in the order to be placed, or null where it cannot tell
+ * -> {wishes:[{kind,x,z,ux,uz,long,short,top,bays,hue}], canopies:[...], shade, fenced} in the order to be placed, or null where it cannot tell
  */
 export function readSurvey(profile,{nearEdge=()=>false,tint=()=>null}={}) {
   // Hardly a return on the ground itself: the ground heights are off here (new earthworks), and every height over them with it.
@@ -70,7 +70,7 @@ export function readSurvey(profile,{nearEdge=()=>false,tint=()=>null}={}) {
   if (!wishes.some(g=>g.kind==='swing' || /structure|netTower/.test(g.kind) && g.returns>=8) && !canopies.length) return null;
   for (const g of [...wishes,...canopies]) g.hue=tint(g);
   const f=profile.fence;
-  return {wishes,canopies:canopies.slice(0,5),fenced:f && f.read>=5?f.share>.42?{offset:Math.max(0,f.offset),height:Math.max(.9,Math.min(2,f.height))}:false:null};
+  return {wishes,canopies:canopies.slice(0,5),shade:profile.shade,fenced:f && f.read>=5?f.share>.42?{offset:Math.max(0,f.offset),height:Math.max(.9,Math.min(2,f.height))}:false:null};
 }
 
 /** The photograph's own colour over a thing: look (evidence.js patch) and the pad's frame. */
