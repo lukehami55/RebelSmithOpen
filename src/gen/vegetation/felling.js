@@ -62,7 +62,7 @@ export class Felling {
   /** The standing tree nearest a point: {cell,o,row} or null. */
   find(x,z,reach=REACH,group='tree') {
     let best=null,d=reach;
-    for (const cell of this.lod.cells) {
+    for (const cell of this.lod.about(x,z,reach)) {
       if (cell.kind.form.group!==group || Math.hypot(cell.x-x,cell.z-z)>cell.r+reach) continue;
       for (let i=0,o=0;i<cell.count;i++,o+=STRIDE) {
         if (!cell.data[o+5]) continue;
@@ -108,7 +108,7 @@ export class Felling {
   /** Shrubs near a point: [{x,y,z,height,radius}]. */
   shrubs(x,z,reach) {
     const out=[];
-    for (const cell of this.lod.cells) {
+    for (const cell of this.lod.about(x,z,reach)) {
       if (cell.kind.form.group!=='shrub' || Math.hypot(cell.x-x,cell.z-z)>cell.r+reach) continue;
       const [H,R]=FORM_SIZE[cell.kind.form.name] ?? [1,.5];
       for (let i=0,o=0;i<cell.count;i++,o+=STRIDE) if (cell.data[o+5] && Math.hypot(cell.data[o]-x,cell.data[o+2]-z)<reach) out.push({name:cell.kind.form.name,x:cell.data[o],y:cell.data[o+1],z:cell.data[o+2],height:H*cell.data[o+5],radius:R*(cell.data[o+4]+cell.data[o+6])/2,tint:[cell.data[o+8],cell.data[o+9],cell.data[o+10]]});
