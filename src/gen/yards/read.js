@@ -9,7 +9,8 @@ import {colourClass,lightness} from '../recreation/palette.js';
 
 const HOUSE=/^(house|mobilehome|rowhouse|townhouse)$/;
 const ROAD_HALF={motorway:12,trunk:9,primary:8,secondary:7,tertiary:5.5,residential:4.3,unclassified:4,living_street:3.5,service:2.4,unknown:2};
-export const REACH={side:8,rear:24};
+const OUTBUILDING=64;
+export const REACH={side:8,rear:32};
 
 /** Houses near the tile: {id, frame (u toward the street), front, area, building, door, garage} */
 export function readHouses(tile) {
@@ -75,10 +76,10 @@ export function blockerIndex(tile,regions=[]) {
 /** Adds lot lines to each house: {left,right,rear} reach, side neighbours, and whether each stop is firm. */
 export function readLots(houses,blocked) {
   const byBuilding=new Map(houses.map(h=>[h.building,h]));
-  const march=(h,u,v,du,dv,max)=>{
+  const march=(h,u,v,du,dv,max,small=0)=>{
     for (let d=.6;d<=max;d+=.6) {
       const [x,z]=h.frame.at(u+du*d,v+dv*d),e=blocked(x,z,h.building);
-      if (e && e.kind!=='path') return {d,e,house:e.kind==='building'?byBuilding.get(e.data) ?? null:null};
+      if (e && e.kind!=='path' && !(small && e.kind==='building' && (e.data.area ?? 99)<small)) return {d,e,house:e.kind==='building'?byBuilding.get(e.data) ?? null:null};
     }
     return {d:max,e:null,house:null};
   };
@@ -90,10 +91,14 @@ export function readLots(houses,blocked) {
       if (near.e) return {reach:Math.min(REACH.side*.75,n?near.d/2:Math.max(1,near.d-1)),house:null,kind:'edge'};
       return {reach:REACH.side*.75,house:null,kind:'open'};
     };
-    const rear=[-.8,0,.8].map(t=>march(h,-hu,t*hv,-1,0,REACH.rear*2)),near=rear.reduce((a,b)=>b.d<a.d?b:a),n=near.house ?? (near.e?.kind==='building'?true:null);
+    // The back yard goes on past its own shed or garage: only homes, streets and water end it.
+    const rear=[-.8,-.3,.3,.8].map(t=>({t,...march(h,-hu,t*hv,-1,0,REACH.rear*2,OUTBUILDING)})),near=rear.reduce((a,b)=>b.d<a.d?b:a),n=near.e?.kind==='building';
     h.sides={'-1':side(-1),'1':side(1)};
-    h.rear=near.e?.kind==='building' && near.e.data.area<60?Math.min(REACH.rear,16):n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
+    h.rear=n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
     h.rearKind=n?'house':near.e?near.e.kind:'open';
+    // A line both sides can agree on: half way to the house behind, or just short of the street or alley.
+    h.rearFirm=Boolean(near.e) && h.rear<REACH.rear;
+    h.rearAt=near.t*hv;
   }
   return houses;
 }
@@ -140,21 +145,3 @@ export function readYard(tile,h) {
   }
   return out;
 }
-
-/** Strength of a thin line along a..b: fences, hedges and their shadows. Grey levels. */
-export function lineEvidence(tile,a,b) {
-  if (!tile.imagery) return 0;
-  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(4,Math.round(l/.8)),dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,c=[0,0,0],lum=(x,z)=>tile.imagery.color(x,z,c)?lightness(c):NaN;
-  let best=0;
-  for (const off of [-1.4,-.7,0,.7,1.4]) {
-    let sum=0,count=0;
-    for (let k=0;k<n;k++) {
-      const x=a[0]+dx*l*(k+.5)/n-dz*off,z=a[1]+dz*l*(k+.5)/n+dx*off,m=lum(x,z),p=lum(x-dz*1.3,z+dx*1.3),q=lum(x+dz*1.3,z-dx*1.3);
-      if (Number.isNaN(m+p+q)) continue;
-      sum+=Math.max(-16,Math.min(16,m-(p+q)/2));count++;
-    }
-    if (count) best=Math.max(best,Math.abs(sum/count));
-  }
-  return best;
-}
-

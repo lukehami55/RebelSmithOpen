@@ -10,7 +10,8 @@ import {areaOf,boundsOf,cut,depthInside,grow,insideShape,ringDistance,segmentDis
 import {recreationPlan,recreationRegions} from '../recreation/index.js';
 import {readApron} from '../recreation/plan-pool.js';
 import {planeOf} from '../recreation/grade.js';
-import {blockerIndex,lineEvidence,readHouses,readLots,readYard} from './read.js';
+import {blockerIndex,readHouses,readLots,readYard} from './read.js';
+import {linesOf} from './lots.js';
 import {detectPools} from './pools.js';
 import {planFences} from './fences.js';
 import {planYard} from './plan.js';
@@ -73,7 +74,7 @@ function make(tile) {
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
   const room=points=>spaceOf(tile).runs('fence',points,{half:.07,step:.35,least:1.6,gap:.12,y1:1.6,owner:'yards'});
-  const fences=()=>planFences(houses,tile.region,{evidence:(a,b)=>lineEvidence(tile,a,b),skip,room:tile.surfaceAt?room:null});
+  const fences=()=>planFences(houses,tile.region,{seen:linesOf(tile),year:h=>tile.housing?.at(h.frame.x,h.frame.z)?.year,skip,room:tile.surfaceAt?room:null});
   // Pieces that ended up in a fence line or a pool give way.
   for (const r of recipes) r.pieces=r.pieces.filter(p=>p.kind.startsWith('site.') || !hard.some(g=>g.kind==='pool' && depthInside(p.x,p.z,g)>0));
   const summary={houses:houses.length,pools:[...pools.values()].reduce((s,l)=>s+l.length,0),stray:stray.length,
