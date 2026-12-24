@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {Vector3} from 'three';
 import {Poser,cadenceOf} from './pose.js';
 import {createFeet} from './feet.js';
-import {measureStride,PEOPLE} from './crowd.js';
+import {PEOPLE} from './crowd.js';
+import {measureStride} from './motion.js';
 
 // The player's skeleton straight from people.glb (bones carry translations only).
 function skeleton(model='player') {

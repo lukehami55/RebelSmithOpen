@@ -5,7 +5,7 @@ import {Scene,Vector3} from 'three';
 import {rng} from '../../core/rng.js';
 import {createPeople} from '../people.js';
 import {infectedStride} from '../zombies/terrain.js';
-import {CLIPS,measureStride} from './crowd.js';
+import {CLIPS,measureStride} from './motion.js';
 import {GAITS,gaitFor} from './gait.js';
 import {Poser} from './pose.js';
 import {FALLS,RISES,landing,tumble} from './tumble.js';
@@ -133,4 +133,15 @@ test('knocked down they fall with the push, lie, get up and stand where they ros
     for (let i=0;i<150;i++) {crowd.update(1/30,{vehicles:[]});assert.ok(p.anim.every(Number.isFinite));}
     crowd.dispose();
   }
+});
+test('motion baked by a worker is the same as motion baked in the page, and a mode’s own clips make rows of their own',async()=>{
+  const {bake,bakeOwn,EXTRA}=await import('./motion.js'),bones=skeleton('man4');
+  const heard=[],was={onmessage:globalThis.onmessage,postMessage:globalThis.postMessage};
+  globalThis.onmessage=null;globalThis.postMessage=m=>heard.push(m);
+  try {await import('./motion-worker.js');globalThis.onmessage({data:{name:'one',bones:structuredClone(bones)}});} finally {Object.assign(globalThis,was);}
+  const here=bake(bones);
+  assert.equal(here.data.length,EXTRA*bones.length*12);
+  assert.deepEqual(heard[0].strides,here.strides);
+  assert.ok(here.data.every((v,i)=>v===heard[0].data[i]));
+  assert.equal(bakeOwn(bones,[{frames:3,pose:p=>{p.reset();p.solve();}}]).length,3*bones.length*12);
 });
