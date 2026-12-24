@@ -218,7 +218,9 @@ const KINDS={
     seasonEdge=(128.-C.b*255.)/32.;
     // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
     // give back a tenth more red than blue. Age runs on smoothly from street to street (gen/ground/age.js).
-    float tone=mix(.055,.2,smoothstep(.06,.94,age))*mix(.9,1.1,drift);
+    // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
+    // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the range is narrow.
+    float tone=mix(.1,.185,smoothstep(.06,.94,age))*mix(.9,1.1,drift);
     flatColor=mix(vec3(1.,.995,.965),vec3(1.,.98,.905),smoothstep(.15,.8,age))*tone;
     // The fast carriageway reads a little cooler than a parallel local
     // street. Use the existing cover fetch and keep road wear independent.
@@ -290,7 +292,7 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.045+5.);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=mix(.066,.215,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
+    float tone=mix(.1,.195,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
     flatColor=mix(vec3(1.,.995,.965),vec3(1.,.984,.915),smoothstep(.15,.8,age))*tone;
     if (f<1.) {
       ${ASPHALT}
