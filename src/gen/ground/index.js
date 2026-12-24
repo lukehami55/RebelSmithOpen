@@ -9,6 +9,7 @@ import {finishMasks,finishPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
 import {edgeReader} from '../roads/edge.js';
 import {unmappedWalks} from '../streetscape/unmapped-walks.js';
+import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
@@ -102,7 +103,9 @@ export function* groundSteps(tile) {
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
-  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...unmappedWalks(network.edges)];
+  const found=unmappedWalks(network.edges);
+  tile.fronts=frontReader(tile);
+  vectors.paths=[...(vectors.paths ?? []).filter(p=>!p.unmapped),...found,...frontWalks(network.edges,tile.fronts,found)];
   // The lanes above asked for the plan of the walks the map has (streetscape/read-road.js); these are more of them.
   if (vectors.paths.some(p=>p.unmapped)) tile.walkPlan=null;
   tile.medians=planMedians(network,padded,vectors.guards);

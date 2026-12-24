@@ -19,6 +19,7 @@ import {roundaboutIslands} from '../streetscape/roundabouts.js';
 import {planIslands,mappedRefuges,junctionPavement,raisedPart} from '../streetscape/islands.js';
 import {protectedLanes} from '../streetscape/lane-space.js';
 import {planWalks} from '../streetscape/walks.js';
+import {layFronts} from '../streetscape/fronts.js';
 import {planLandings} from '../streetscape/landings.js';
 import {crossingLines,medianCuts} from '../streetscape/crossings.js';
 import {dividedCrossings} from '../streetscape/divided-crossings.js';
@@ -472,11 +473,16 @@ export function* regionSteps(tile,network,frontage,site) {
   // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
   // across the planting strip. A lot polygon touching the street is not a driveway.
   const buffer=verge.length?subtract(offset(verge,.18),...streets.lots):[];
-  const lots=front.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,accessBeds,...streets.centres),2):paved0;
+  // A front: the strip between the kerb and what is paved behind it, open only where an entrance is mapped or seen (streetscape/fronts.js).
+  const laid=tile.fronts?layFronts(edges,tile.fronts,padded):null,rings=list=>polygonRegion(list.map(outer=>({outer})));
+  const gaps=laid?union(rings(laid.gaps.map(g=>g.ring)),...laid.stubs.map(q=>corridor(q.points,q.half,{cap:'butt'}))):[];
+  const bed=(strips,cores)=>strips.length?union(subtract(rings(strips),gaps,...streets.lots),subtract(rings(cores),gaps)):[];
+  const beds=laid?bed(laid.strips,laid.cores):[],seenGaps=laid?rings(laid.gaps.filter(g=>!g.map && g.yard).map(g=>g.ring)):[];
+  const lots=front.length || beds.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,beds,accessBeds,...streets.centres),2):paved0;
   const own=garageDrives(tile,edges,union(all,lots));
   const drives0=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
     all,lots,water,accessBeds,offset(footprints,-.15)),2),drives=front.length?dropSmall(subtract(drives0,front),2):drives0;
-  const mouths=front.length?offset(intersect(front,union(...streets.lots,drives0)),.6):[];
+  const mouths=front.length?offset(intersect(front,union(...streets.lots,drives0,seenGaps.length?intersect(seenGaps,paved0):[])),.6):[];
   yield;
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
   const walks=[accessWalks],trails=[],ramps=[],boards=[];
@@ -544,11 +550,12 @@ export function* regionSteps(tile,network,frontage,site) {
   const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge,accessBeds];
   yield;
   const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots],streets:[street,road]}):null;
-  const openings=union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),...ramps);
-  if (seenHard && street.length) {
+  const openings=union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),seenGaps,...ramps);
+  if (seenHard && (street.length || laid?.broad.length)) {
     // The kerb of a street runs on past such ground, with a strip of verge behind it: it opens at a drive, an entrance or a ramp,
     // not wherever a picture reads as paved.
-    const behind=intersect(offset(street,BEHIND),seenHard.all),shut=behind.length?subtract(behind,offset(openings,.3)):[];
+    const behind=intersect(offset(street,BEHIND),seenHard.all),wide=laid?.broad.length?intersect(subtract(rings(laid.broad),gaps),seenHard.all):[];
+    const shut=behind.length || wide.length?subtract(union(behind,wide),offset(openings,.3)):[];
     if (shut.length) {
       for (const make of HARD) if (seenHard[make].length) seenHard[make]=subtract(seenHard[make],shut);
       seenHard.all=subtract(seenHard.all,shut);
