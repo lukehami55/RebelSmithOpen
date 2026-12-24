@@ -1,5 +1,6 @@
-// What a hit looks like from the back of the room: a white flash, fire that bursts back at the player, sparks, and broken plates that
+// What a hit looks like from the back of the room: a torn white flash, fire that bursts back at the player, sparks, and broken plates that
 // fly off trailing smoke. One that strikes an open spot is three times the size of one that does not. The wounds go on smoking.
+import {BURST} from '../../game/fx/particles.js';
 const R=Math.random,r=(a,b)=>a+R()*(b-a);
 
 export function createBlows({effects,creature,quality=1}) {
@@ -9,10 +10,10 @@ export function createBlows({effects,creature,quality=1}) {
    *  the light of it is held down, so that the giant is seen being struck and not a white picture. */
   function burst({x,y,z,dx,dy,dz},k,off=150) {
     const s=9+13*k,near=Math.min(1,Math.max(.3,off/150)),nx=-dx,ny=-dy*.3,nz=-dz,q=.55+.45*quality,ox=x+nx*2,oy=y+ny*2,oz=z+nz*2;
-    // The flash: gone in a tenth of a second, and its star.
-    p.fire({x:ox,y:oy,z:oz,size:s*1.25*near,sizeEnd:s*2.5*near,r:5,g:4.1,b:2.8,alpha:1,life:.11+.05*k,fadeIn:.001,core:1});
+    // The flash: a frame or two, torn like that of any blast (game/fx/blast.js), and its star.
+    for (let i=0;i<5;i++) {const a=r(-1,1),b=r(-1,1),c=r(-1,1);p.lump(BURST,{x:ox+a*s*.14*near,y:oy+b*s*.14*near,z:oz+c*s*.14*near,vx:(a+nx)*s*2,vy:b*s*2,vz:(c+nz)*s*2,size:s*r(.2,.4)*near,sizeEnd:s*r(.55,.95)*near,r:.08,g:.072,b:.064,alpha:1,heat:2.6,cool:.06+.03*k,life:.36,fadeIn:.001,drag:5,ease:5,wide:r(.7,1.4),rot:r(0,6.3)});}
     for (let i=0;i<(k>.5?9:5);i++) {const a=R()*6.283,v=s*r(5,9);p.fire({x:ox,y:oy,z:oz,vx:(nx*.5+Math.cos(a)*nz)*v,vy:Math.sin(a)*v,vz:(nz*.5-Math.cos(a)*nx)*v,size:s*.16,sizeEnd:s*.03,r:4.6,g:2.9,b:1.1,life:r(.08,.16),fadeIn:.001,stretch:.12,core:1});}
-    glow.flash(ox,oy,oz,s*(k>.5?3.1:4.2)*near,k>.5?.24:.32,[1,.68,.34],(k>.5?3.8:3)*near); // the time about it runs slow then
+    glow.flash(ox,oy,oz,s*1.5*near,.07,[1,.68,.34],1.5*near);glow.blast(ox,oy,oz,s*.7*near,.22+.12*k); // the light is on its own smoke and the town, not a disc before the giant
     const out=(v,spread)=>{const a=R()*6.283,u=R()*spread;return {vx:(nx+Math.cos(a)*u*nz)*v,vy:(ny+Math.sin(a)*u)*v,vz:(nz-Math.cos(a)*u*nx)*v};};
     // Fire that rolls out of it and goes to smoke.
     for (let i=0,n=Math.round((14+26*k)*q);i<n;i++) {
