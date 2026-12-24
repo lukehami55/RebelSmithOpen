@@ -9,6 +9,7 @@
 // Nothing about the meshes changes. They stay in the scene under their tile, are shown, hidden, cut (drawRange), edited and
 // disposed as before, and one whose buffers are new or were changed is drawn by three itself that frame, which sends them.
 import * as THREE from 'three';
+import {Casters} from './casters.js';
 import {leanDraws} from './lean-draws.js';
 import {Shelves} from './shelves.js';
 
@@ -17,6 +18,7 @@ const ON=typeof location==='undefined' || new URLSearchParams(location.search).g
 /** Must one look be drawn before another, directly or through others? */
 const leads=(a,b,met=new Set())=>{if (a.then.has(b)) return true;met.add(a);for (const o of a.then) if (!met.has(o) && leads(o,b,met)) return true;return false;};
 const SHELVES=typeof location==='undefined' || new URLSearchParams(location.search).get('shelves')!=='0'; // ?shelves=0: each from its own buffers
+const FLAT=typeof location==='undefined' || new URLSearchParams(location.search).get('flat')!=='0'; // ?flat=0: every shadow map walks the whole scene
 const QUIET=40; // pictures a mesh is drawn unchanged before it goes on a shelf
 /** A stand-in's corners: three of them, with the attributes of the mesh it stands for, by which three picks the program. None is drawn. */
 const dummies=new Map();
@@ -56,6 +58,8 @@ export class Together {
     this.close=0; // from the eye to its near plane
     this.flat=new Float64Array(24); // the six planes of the view asked about
     this.open=[]; // the shelves of the look being drawn
+    this.casters=new Casters();
+    this.casters.on=FLAT;
     this.hook(scene);
   }
   /** The stand-ins are in the scene only while it is drawn: whoever looks through it meets the meshes alone. They come first,
@@ -79,7 +83,11 @@ export class Together {
     // Which walk is asking: the picture's list is kept until it is drawn, after the shadow maps have had theirs.
     if (shadows?.render) {
       const render=shadows.render;
-      shadows.render=(...a)=>{this.casting=true;try {render.apply(shadows,a);} finally {this.casting=false;}};
+      shadows.render=(lights,scene,camera)=>{
+        this.casting=true;
+        const {casters}=this;
+        try {render.call(shadows,lights,casters.on?casters.of(scene,camera,root.parent===scene?root:null):scene,camera);} finally {this.casting=false;casters.done();}
+      };
     }
   }
   /** A group with members in it. While the scene is drawn it holds only the rest of its children (a ride that turns, a mesh three has
@@ -224,6 +232,7 @@ export class Together {
         m.alone=frame;mesh.layers.mask=1;lent.push(m);
         const h=this.homes.get(up) ?? this.home(up);
         if (up.children===h.now && !h.now.includes(mesh)) h.now.push(mesh);
+        if (this.casting) this.casters.add(mesh);
         this.stats.alone++;
         continue;
       }

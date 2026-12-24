@@ -13,7 +13,7 @@ function stage() {
     getExtension:()=>({multiDrawElementsWEBGL:(mode,counts,a,type,starts,b,n)=>log.push(['multi',bound,[...counts].slice(0,n),[...starts].slice(0,n)])}),
     bindVertexArray(v) {bound=v;},getParameter:()=>bound,drawElements:(mode,n,type,at)=>log.push(['draw',bound,n,at])};
   const properties={get(o) {if (!props.has(o)) props.set(o,{});return props.get(o);}};
-  const renderer={getContext:()=>gl,properties,info:{render:{calls:0,triangles:0,frame:0},update() {}},shadowMap:{render() {
+  const renderer={getContext:()=>gl,properties,info:{render:{calls:0,triangles:0,frame:0},update() {}},shadowMap:{render(lights,scene) {
       walk(scene,o=>{const m=[o.material].flat()[0],g=o.geometry;log.push(['shadow']);o.onBeforeShadow(renderer,o,camera,camera,g,m,null);renderer.renderBufferDirect(camera,null,g,m,o,null);o.onAfterShadow(renderer,o,camera,camera,g,m,null);log.push(['lit']);},'castShadow');
     }},
     state:{bindTexture:(t,texture,unit)=>log.push(['cover',texture,unit])},
@@ -43,7 +43,7 @@ function stage() {
     renderer.info.render.frame++;
     scene.onBeforeRender(renderer,scene,camera);
     walk(scene,o=>list.push([o,o.geometry,[o.material].flat()[0]]));
-    renderer.shadowMap.render();
+    renderer.shadowMap.render([],scene,camera);
     list.sort((a,b)=>a[0].renderOrder-b[0].renderOrder);
     for (const [o,g,m] of list) if (o.layers.mask) {o.onBeforeRender(renderer,scene,camera,g,m,null);renderer.renderBufferDirect(camera,scene,g,m,o,null);o.onAfterRender(renderer,scene,camera,g,m,null);}
     scene.onAfterRender(renderer,scene,camera);
