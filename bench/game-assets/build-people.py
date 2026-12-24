@@ -325,7 +325,7 @@ def face_picture(spec, v, P, uv, idx, worn, joints, dm, E, eidx):
         dome = smooth(eye + dm(.045), eye + dm(.066), Q[:, 1] + np.clip(joints['head'][2] + dm(.05) - Q[:, 2], 0, dm(.1)) * .62); a = a + (hair * .75 - a) * (dome * spec['scalp'])[:, None]
     if spec['hair']:            # where every one of this person's hairstyles covers the head, the skin takes the hair's colour, so there is no wig line
         far = np.max([cKDTree(cloud(worn[n]['P'], worn[n]['idx'], 60000)[0]).query(Q)[0] for n in spec['hair']], 0)
-        a = a + (a * .5 + hair * .2 - a) * ((1 - smooth(dm(.002), dm(.011), far)) * (.3 if spec.get('thin') else .6))[:, None]
+        a = a + (a * .5 + hair * .2 - a) * ((1 - smooth(-dm(.001), dm(.016), far)) * (.3 if spec.get('thin') else .5))[:, None]
     img[head] = a; img = bleed(img, used)
     e = np.asarray(Image.open(f'{SYS}/eyes/materials/{spec["eyes"]}_eye.png').convert('RGB').resize(EYE_AT[2:], Image.LANCZOS)).astype(np.float32)
     white = (e.max(-1) - e.min(-1) < 60)[..., None]; x, y, w, h = EYE_AT; img[y:y + h, x:x + w] = np.where(white, e * [.93, .92, .91], np.clip((e * .34 + e.mean(-1, keepdims=True) * .66) * .62 + 3, 0, 255))

@@ -194,10 +194,9 @@ mat4 boneAt(float b,float row){int x=int(b)*3,y=int(row);
 // Bones 5 to 9 and 14 to 18 are the arms; one that is busy hangs from the chest instead.
 mat4 boneNow(float b,float row){
   float busy=b>4.5&&b<9.5?aLook.z:b>13.5&&b<18.5?aLook.w:-1.;
-  if(busy<0.) return boneAt(b,row);
-  mat4 held=boneAt(2.,row)*boneAt(b,floor(busy));
-  float k=fract(busy)/.98;
-  return k>.99?held:boneAt(b,row)*(1.-k)+held*k;}
+  mat4 M=boneAt(b,row);
+  if(busy>=0.) {float k=min(1.,fract(busy)/.98);M=M*(1.-k)+boneAt(2.,row)*boneAt(b,floor(busy))*k;}
+  return M;}
 mat4 poseAt(float row, vec3 w) {
   mat4 M=boneNow(skinIndex.x,row)*w.x;
   if(w.y>.004) M+=boneNow(skinIndex.y,row)*w.y;
@@ -234,7 +233,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
   const accessory=(parts,cap=96)=>{
     const geometry=mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g));
     const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.81,vertexColors:!!geometry.attributes.color}),cap);
-    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;
+    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;mesh.receiveShadow=true;
     group.add(mesh);owned.push(mesh,geometry,mesh.material);
     return mesh;
   };
