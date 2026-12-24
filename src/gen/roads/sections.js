@@ -267,8 +267,9 @@ function wNoise(x,z) {
   const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j,a=u*u*(3-2*u),b=v*v*(3-2*v);
   return (wHash(i,j)*(1-a)+wHash(i+1,j)*a)*(1-b)+(wHash(i,j+1)*(1-a)+wHash(i+1,j+1)*a)*b;
 }
-/** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; slabs of concrete; loose, no lane of its own. */
-export const SHEET={joint:1,slab:2},STEP=4,ROOM=16;
+/** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; slabs of concrete; a shoulder, where nobody
+ *  drives; and from `lane` up its number across the road (three bits), so that lanes side by side do not wear alike. */
+export const SHEET={joint:1,slab:2,shoulder:4,lane:8},STEP=4,ROOM=16;
 /**
  * The lane sheet: one ribbon over every lane between adjacent lines, which darkens the pavement the way years of use do
  * (render/lane-sheet.js draws it: the oil strip, the joints between lanes, sealed cracks, patches, the cuts of a concrete road).
@@ -313,7 +314,7 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     const stop=forward?wear.brakeB:wear.brakeA;
     // On a wide street without lane lines people drive beside its middle and park along the rest.
     const inner=!edge.oneway && gap>5.2?(forward?s=>A(s)+2:s=>B(s)-2):s=>(A(s)+B(s))/2;
-    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:0);
+    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:0)|(shoulder?SHEET.shoulder:0)|(k&7)*SHEET.lane;
     const put=list.map(v=>{
       const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
       const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);

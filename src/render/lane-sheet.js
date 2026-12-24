@@ -21,14 +21,19 @@ float darkness(){
   float busy=vSheet.r,age=vSheet.g,side=vSheet.a*16.;
   int what=int(vSheet.b*255.+.5);
   bool slab=(what&2)!=0;
+  float lane=float(what>>3);
+  // Where a lane ends at a crossing its marks pale out over the last metres, as its traffic does.
+  float whole=(what&4)!=0?1.:smoothstep(0.,.05,busy);
   vec2 n=vPlace*uAnchor.xy+uAnchor.zw;
   float px=max(.002,fwidth(vLane.x)),pz=max(.002,fwidth(vLane.y)),fine=max(px,pz);
   float u=vLane.x,v=vLane.y,keep=1.;
   // Oil, soot and rubber dust drop between the wheels; the wheels scour and polish their own two paths.
   float slow=lNoise(vec2(v*.045,3.)),swing=(lNoise(vec2(v*.021,9.))-.5)*.3;
-  float strip=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
+  float oil=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
-  keep*=1.-busy*(.30*strip*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
+  keep*=1.-busy*(.30*oil*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
+  // Long, faint streaks the way everything rolls.
+  keep*=1.-(.08*lNoise(vec2(u*2.6+lane*9.,v*.12))*(1.-smoothstep(.15,.4,px))+.055*lNoise(vec2(u*7.3+lane*9.,v*.31))*(1.-smoothstep(.05,.14,px)));
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
   if (slab) {
     // Sawn joints fifteen feet apart, filled and stained; one slab in ten has cracked across.
@@ -39,6 +44,9 @@ float darkness(){
     if ((what&1)!=0) keep*=1.-.55*laid(u-side,.012,px)-.12*laid(u-side,.09,px);
   } else if (old>0. && vRange<190.) {
     float ragged=lNoise(n*1.9)-.5,rough=fine<.09?(lNoise(n*9.)-.5)*(1.-smoothstep(.03,.09,fine)):0.;
+    // One lane in five of an old road has been laid anew, or worn faster, from one cut across to the next.
+    float strip=v/160.+.37*lane,piece=floor(strip);
+    if (lHash(vec2(piece,41.+lane))<.22*worn) keep*=1.-(.07+.13*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*160./pz,0.,1.);
     // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
     if ((what&1)!=0) {
       float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));
@@ -52,22 +60,22 @@ float darkness(){
       keep*=1.-old*mix(.5*laid(at,.011,pz),.58*laid(at,.05+.045*rough,pz),tar);
     }
     // Wandering cracks along the wheel paths.
-    float run=lNoise(vec2(v*.023,71.));
+    float run=lNoise(vec2(v*.023,71.+lane*3.));
     if (run>.56) {
-      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.))-.5)-(lNoise(vec2(v*.21,14.))-.5)*.8-.10*ragged-.03*rough;
+      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.+lane))-.5)-(lNoise(vec2(v*.21,14.))-.5)*.8-.10*ragged-.03*rough;
       keep*=1.-worn*smoothstep(.56,.62,run)*.55*laid(at,.045+.04*rough,px);
     }
     // A square cut out and filled again.
-    float plot=v/41.,q=floor(plot);
+    float plot=v/41.+.31*lane,q=floor(plot)+lane*57.;
     if (lHash(vec2(q,23.))<.10+.22*worn) {
-      vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,(plot-q)*41.-10.-20.*lHash(vec2(q,27.)));
+      vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,fract(plot)*41.-10.-20.*lHash(vec2(q,27.)));
       vec2 d=abs(at)-size,cover=clamp(.5-d/vec2(px,pz),0.,1.);
       float in_=cover.x*cover.y,rim=max(laid(d.x,.04,px)*step(d.y,0.),laid(d.y,.04,pz)*step(d.x,0.));
       keep*=1.-old*(in_*(.10+.16*lHash(vec2(q,28.)))+.4*rim);
     }
   }
   float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));
-  return (1.-clamp(keep,0.,1.))*seen;
+  return (1.-mix(1.,clamp(keep,0.,1.),whole))*seen;
 }`;
 
 export function createLaneSheet() {

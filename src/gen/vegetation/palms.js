@@ -66,10 +66,12 @@ export function featherPalm(k,H,R) {
 
 /** Fan palms: a fan at the end of every stalk, the folded blades falling at their tips; under some a skirt of dead leaves. */
 export function fanPalm(k,H) {
-  const shape=new Shape(),random=rng(k.seed),top=palmTrunk(shape,k,H,headOf(k,H)),n=k.fronds,reach=k.stalk+k.long,skirts=k.skirt?14:0;
+  const shape=new Shape(),random=rng(k.seed),top=palmTrunk(shape,k,H,headOf(k,H)),n=k.fronds,reach=k.stalk+k.long,skirts=k.skirt?14:0,heart=9;
   const shade=(dead,t)=>q=>{const d=[q[0]-top[0],q[1]-top[1],q[2]-top[2]],l=Math.hypot(...d);return {normal:norm([d[0]/reach,d[1]/reach*.6+.5,d[2]/reach]),ao:dead?.4:(.4+.6*smooth(.2,.9,l/reach))*(1-.2*t)};};
-  for (let i=0;i<n;i++) {
-    const t=(i+.5)/n,a=i*2.39996,rise=k.rise[0]+(k.rise[1]-k.rise[0])*t**.8,l=reach*(.88+.24*random()),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
+  // The stem goes on into the head as a cone of old leaf feet, and the youngest leaves stand short about it: no sky shows through its middle.
+  shape.tube([top,add(top,[0,1,0],.3),add(top,[0,1,0],.75)],[k.trunk*1.05,k.trunk*.95,k.trunk*.3],7,LAYER.barkPalm,{tile:1.2,flex:()=>.2,ao:()=>.55});
+  for (let i=-heart;i<n;i++) {
+    const inner=i<0,t=inner?(i+heart+.5)/heart*.75:(i+.5)/n,a=i*2.39996,rise=k.rise[0]+(k.rise[1]-k.rise[0])*t**.8,l=reach*(inner?.62:1)*(.88+.24*random()),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
     const right=norm(add(norm(cross(dir,[0,1,.01])),[0,(random()-.5)*1.1,0]));
     // The texture holds stalk and fan; its blade is as wide as the leaf is, and falls toward the tip.
     shape.card(top,dir,right,l,k.blade*1.25,LAYER.fan,shade(t>1-k.dead,t),{segments:3,bend:.16+.26*t,flex:.3+.3*random(),strip:true});

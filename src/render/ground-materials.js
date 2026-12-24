@@ -64,26 +64,39 @@ vec3 detail(vec2 w,float scale,float layer){
   c*=c*4.;
   return mix(vec3(dot(c,vec3(.3,.59,.11))),c,.4);
 }
-/** The stones of the asphalt scan: its brightness over that of the few centimetres round them, two turned scales so no repeat shows. */
+/** The stones of the asphalt scan: its brightness over that of the half hand round them. Two turned scales, picked by slow noise, hide the repeat. */
 float stones(vec2 w){
   const vec3 Y=vec3(.3,.59,.11);
-  vec2 r=mat2(.809,-.588,.588,.809)*w;
-  vec3 a=textureGrad(detailColor,vec3(w/1.52,5.),gDx/1.52,gDy/1.52).rgb,b=textureGrad(detailColor,vec3(r/1.13+.37,5.),gDx/1.13,gDy/1.13).rgb;
-  vec3 p=textureLod(detailColor,vec3(w/1.52,5.),3.5).rgb,q=textureLod(detailColor,vec3(r/1.13+.37,5.),3.5).rgb;
-  return .5*(dot(a*a,Y)/dot(p*p,Y)+dot(b*b,Y)/dot(q*q,Y));
+  float k=smoothstep(.4,.6,gNoise(w*.23+45.)),o=0.;
+  if (k<.99) {vec3 a=textureGrad(detailColor,vec3(w/1.9,5.),gDx/1.9,gDy/1.9).rgb,b=textureLod(detailColor,vec3(w/1.9,5.),5.).rgb;o+=(1.-k)*dot(a*a,Y)/dot(b*b,Y);}
+  if (k>.01) {vec2 r=mat2(.809,-.588,.588,.809)*w/1.61+.37;vec3 a=textureGrad(detailColor,vec3(r,5.),gDx/1.61,gDy/1.61).rgb,b=textureLod(detailColor,vec3(r,5.),5.).rgb;o+=k*dot(a*a,Y)/dot(b*b,Y);}
+  return o;
+}
+/** Single pale stones and dark pits, a few to the hand. They stand up from the mat, so seen aslant they stay as tall as they are wide;
+ *  one thinner than a pixel pales instead of flickering, and near the eye, where the scan has its own, they step back. */
+float grit(vec2 w){
+  float a=length(gDx),b=length(gDy),thin=max(1e-5,min(a,b)),wide=max(a,b),fade=(1.-smoothstep(.0035,.011,thin))*(.3+.7*smoothstep(.0008,.004,thin));
+  if (fade<=0.) return 0.;
+  vec2 along=(b>a?gDy:gDx)/max(1e-5,wide),q=w*38.,c=floor(q);
+  float h=gHash(c),r=.08+.15*pow(fract(h*173.3),2.),shown=max(r,thin*38.);
+  vec2 d=q-c-.32-.36*vec2(fract(h*17.31),fract(h*71.7)),e=abs(q-c-.5);
+  d.x*=.7+.8*fract(h*37.9);
+  float at=length(vec2(dot(d,vec2(-along.y,along.x)),dot(d,along)/min(2.2,wide/thin)))/shown;
+  return fade*r*r/(shown*shown)*clamp(1.25-at,0.,1.)*(1.-smoothstep(.4,.5,max(e.x,e.y)))*(fract(h*311.7)*1.7-1.05);
 }
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
-// Asphalt at eye height is smooth and matt: a fine speckle of stone close by, gone within a dozen metres, and slow, faint changes of
-// tone beyond. All that has a direction (oil, joints, cracks, patches) belongs to the lane and lies on the lane sheet (lane-sheet.js).
+// Asphalt at eye height is matt and even, but not blank: single stones and pits close by, gone within a dozen metres, and slow, faint
+// changes of tone. How much of each was read off 46 street photos (the spread of brightness in three sizes of detail).
+// All that has a direction (oil, joints, cracks, patches) belongs to the lane and lies on the lane sheet (lane-sheet.js).
 // The scan is read against its own blur, so only the stones are left of it: its larger clouds, stretched, looked like hammered tin.
 const ASPHALT=/* glsl */`
       float px=max(length(gDx),length(gDy)),fade=1.-smoothstep(44.,112.,range);
       float wear=gNoise(n*.29+11.);
-      near=flatColor*(1.+.05*(wear-.5));
-      float stony=1.-smoothstep(.007,.03,px);
-      if (stony>0.) near*=1.+(stones(n)-1.)*stony*(.8+.5*age);
+      near=flatColor*(1.+.05*(wear-.5)+.08*(gNoise(n*1.7+4.)-.5)*(1.-smoothstep(.2,.6,px)));
+      float stony=1.-smoothstep(.03,.1,px);
+      if (stony>0.) near*=(1.+(stones(n)-1.)*stony*(.9+.7*age))*(1.+.05*(gNoise(n*4.3)-.5)*stony)*(1.+(.42+.36*age)*grit(n));
       // Paler and more open along the edge, where no wheel runs and the binder goes first.
       float rim=step(0.,seasonEdge)*(1.-smoothstep(.06,.62,seasonEdge+.5*(gNoise(n*.9+4.)-.5)));
       near*=1.+rim*fade*.16*(.4+.6*age);`;
@@ -315,8 +328,8 @@ const KINDS={
   driveAsphalt:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.988,.935)*mix(.072,.11,gFbm(w*.06))*mix(.94,1.05,gFbm(w*.5));
     if (f<1.) {
-      float px=max(length(gDx),length(gDy)),stony=1.-smoothstep(.012,.05,px);
-      near=flatColor*(stony>0.?1.+(stones(n)-1.)*stony*1.3:1.);
+      float px=max(length(gDx),length(gDy)),stony=1.-smoothstep(.03,.1,px);
+      near=flatColor*(stony>0.?(1.+(stones(n)-1.)*stony*1.4)*(1.+.6*grit(n)):1.);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.265,.355,gFbm(w*.06))*mix(.94,1.04,gFbm(w*.5));
@@ -458,7 +471,7 @@ const ROAD_FINISH=/* glsl */`
       if (f<1.) {
         float px=max(length(gDx),length(gDy));
         float grain=gNoise(n*22.)-.5;
-        near*=1.+grain*.20*(1.-smoothstep(.025,.16,px));
+        near*=(1.+grain*(slab?.06:.20)*(1.-smoothstep(.025,.16,px)))*(slab?1.+.22*grit(n):1.);
         vec2 cell=slab?vec2(3.66,4.57):brick?vec2(.204,.102):vec2(.30,.15);
         vec2 q=n/cell;
         if (!slab) q.x+=.5*mod(floor(q.y),2.);

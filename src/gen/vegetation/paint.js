@@ -326,7 +326,7 @@ function barkSmooth(p) {
 
 function barkPalm(p) {
   const f=noise(p.random,32);
-  field(p,(u,v)=>{const ring=(v*14+f(u*8,v*8)*.35)%1;return Math.min(1,ring*1.6)*.6+f(u*32,v*32)*.4;},v=>[92+v*62,82+v*54,68+v*46]);
+  field(p,(u,v)=>{const ring=(v*14+f(u*8,v*8)*.35)%1;return Math.min(1,ring*1.6)*.6+f(u*32,v*32)*.4;},v=>[90+v*61,83+v*57,73+v*52]);
 }
 
 function barkPine(p) {

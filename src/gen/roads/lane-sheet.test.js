@@ -21,6 +21,8 @@ test('every lane carries a ribbon measured from the middle of its own traffic',(
   // A joint is drawn at the lane's right side: every lane says how far that is.
   for (const q of row.filter(q=>q.k>0)) assert.ok(q.side>1.2 && q.side<2.6,`side ${q.side}`);
   assert.ok(row.some(q=>q.what&SHEET.joint) && row.some(q=>!(q.what&SHEET.joint)));
+  // Four lanes, four numbers: no two side by side are patched alike.
+  assert.equal(new Set(row.filter(q=>q.k>0 && !(q.what&SHEET.shoulder)).map(q=>Math.floor(q.what/SHEET.lane))).size,4);
 });
 
 test('two tiles that share a street lay the same pattern on it',()=>{
