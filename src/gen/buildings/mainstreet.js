@@ -21,6 +21,7 @@ import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
+import {fireEscape,windowUnit} from './upstairs.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
@@ -280,7 +281,7 @@ function facade(sink,p,e,s0,s1,f,o) {
   // Piers at the party lines.
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const s of [s0+.2,s1-.2]) box(T,e.F,s-.22,s+.22,y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
-  upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i]});
+  upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i],lived:livedIn(p,f,o)});
   crown(sink,e,s0,s1,f,{...o,up});
   if (adobe) vigas(sink,e,s0,s1,top-.9,f);
   if (adobe && p.massing.storeys<3 && (p.f.seed>>3)%9<5 && !coveredAt(p,e,(s0+s1)/2)) portal(sink,e,s0,s1,y0,f,o);
@@ -352,8 +353,14 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
   }
 }
 
+/** Flats over the shops: air conditioners in the sashes of old fronts, and in the old cities of the northeast an iron fire escape. */
+function livedIn(p,f,{i,open,gallery,primary}) {
+  if (gallery || !/bracket|pier|plain/.test(f.look) || p.f.year>1960) return null;
+  const biome=p.f.region?.biome,u=(p.seed*31+i*47)%100;
+  return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
+}
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery}) {
+function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
   if (n<1 || H<1.9 || w<2) return;
   const fh=H/n;
@@ -370,6 +377,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
     if (grade && grade(s)>y-.3) continue;
     pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,frame,(seed+i*11+j*37)&255,.16);
     casing(sink,e.F,s,y,ww,h,sill);
+    if (lived?.units && !broad && (seed+i*13+j*29)%11<2) windowUnit(sink,e.F,{s,y,seed:seed+i+j});
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
     else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
     else if (f.lintel==='arch' && f.look==='bracket') {
@@ -382,6 +390,10 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
       }
       box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
     }
+  }
+  if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
+    const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
+    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
   if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');
 }
