@@ -265,13 +265,16 @@ vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
 float vegTwigs=vegBare*(1.-vegKept);
 #ifndef SEASON_LEAN
-// The atlas knows how many twigs there are, not each: near enough they are drawn as a fan of branches out of the bole, fixed to the tree,
-// or a grove stands as flat grey patches.
-if (vegTwigs>.02 && vegTexels<1.7) {
-  vec2 vegFan=(vQuad-vec2(.5,.16))*vec2(1.,1.35);
-  float vegA0=atan(vegFan.x,vegFan.y),vegR0=length(vegFan),vegTurnSeed=fract(vSeason.z)*37.;
-  float vegStreak=.62*vegBlots(vec2((vegA0+.22*sin(vegR0*17.+vegTurnSeed))*(2.6+vegR0*2.2),vegR0*.85)+vegTurnSeed,fract(vSeason.z))+.38*vegBlots(vec2(vegA0*3.8-vegR0*1.4,vegR0*2.6)+vegTurnSeed*1.7,.37);
-  vegTwigs*=mix(1.,smoothstep(.2,.72,vegStreak)*1.75,1.-smoothstep(.8,1.6,vegTexels));
+// The atlas knows how many twigs there are, not each. Half cover against a bright sky comes out all but white and full cover dark, so a grove
+// stood as flat patches of the two. So twigs are drawn: a grain of streaks rising out of the bole, fixed to the tree, two to four pixels fine at
+// every distance (two octaves, the one going over into the other), cut where it gives the share of twigs.
+if (vegTwigs>.02 && vegTexels>.7) {
+  float vegLift=vQuad.y+.3,vegOctave=-log2(max(vegTexels*${(2.2/FRAME).toFixed(5)}/vegLift,1e-4)),vegWhole=floor(vegOctave);
+  vec2 vegStem=vec2((vQuad.x-.5)/vegLift,vQuad.y*.45)*exp2(vegWhole)/7.;
+  float vegGrain=mix(vegBlots(vegStem,fract(vSeason.z)),vegBlots(vegStem*2.,fract(vSeason.z*7.)),vegOctave-vegWhole);
+  // Where the model hands over it is as smooth as the model.
+  float vegSharp=smoothstep(.7,1.8,vegTexels);
+  vegTwigs=mix(vegTwigs,clamp((vegGrain-mix(.8,.16,min(vegTwigs*1.1,1.)))*2.2+.5,0.,1.)*smoothstep(.02,.1,vegTwigs),vegSharp);
 }
 #endif
 float vegAlpha=vegLeafCover*vegKept*vCover;
@@ -335,7 +338,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-17-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-23-${count}-${far}`;
   material.defines={...material.defines};
   return leanable(material,'leaf');
 }

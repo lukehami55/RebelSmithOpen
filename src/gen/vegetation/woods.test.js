@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {standAt,woodsAt} from './woods.js';
 import {brush} from './palms.js';
-import {TREES,inStand,paletteFor} from './species.js';
+import {TREES,chooseSpecies,inStand,paletteFor} from './species.js';
 import {regionAt} from '../../core/region.js';
 
 const part=(list,...names)=>{const sum=list.reduce((s,[,w])=>s+w,0);return list.reduce((s,[k,w])=>s+(names.includes(k)?w:0),0)/sum;};
@@ -40,4 +40,11 @@ test('untrimmed brush is ragged: its top is not a level line, and it stands in i
   const mean=top.reduce((s,v)=>s+v)/12,spread=Math.sqrt(top.reduce((s,v)=>s+(v-mean)**2,0)/12);
   assert.ok(spread/mean>.08,`${spread/mean}`);
   assert.ok(Math.max(...top)<2.2*1.6);
+});
+test('what nobody planted is of the wild kinds, in the open too',()=>{
+  const palette=paletteFor(regionAt(27.3,-98.1,60));
+  let seed=1;const random=()=>(seed=seed*16807%2147483647)/2147483647,share=o=>{let n=0;for (let i=0;i<1500;i++) n+=chooseSpecies(palette,{radius:2,random,...o})==='mesquite';return n/1500;};
+  assert.ok(share({grown:true})>.45);
+  assert.ok(share({grown:true})>share({})+.2,'a garden keeps its garden trees');
+  for (let i=0;i<500;i++) assert.notEqual(chooseSpecies(palette,{radius:2,random,grown:true}),'crepe');
 });
