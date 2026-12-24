@@ -68,7 +68,7 @@ export function raised(sink,e,s0,s1,o) {
 
 // The wall shader needs metres on every face. A plain box would give every
 // stone pier and panel the same (0,0) texel, exactly on a mortar joint.
-function cladPier(B,F,a,b,lo,hi,back,front,colour,code,seed) {
+export function cladPier(B,F,a,b,lo,hi,back,front,colour,code,seed) {
   const p=F(a,lo,front),q=F(b,lo,front),r=F(b,lo,back),s=F(a,lo,back);
   const u=F(a,hi,front),v=F(b,hi,front),w=F(b,hi,back),x=F(a,hi,back);
   const extras=[.5,code*256+seed],d=front-back;

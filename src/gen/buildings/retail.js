@@ -2,13 +2,14 @@
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
 import {pane,OPEN,shopPane} from './openings.js';
 import {box,polygon} from './mesh.js';
-import {gradeAlong} from './site.js';
+import {gradeAlong,neighbourClearance} from './site.js';
 import {ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix} from './style.js';
 import {area as ringArea} from './poly.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
+import {stripForm,stripFront,walkRing} from './stripfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {emblem,hasMark,marks,printMark} from '../brands/emblems.js';
@@ -50,6 +51,7 @@ export function buildRetail(sink,p,tile,ctx) {
     const avoid=raisedDecks(sink,p,{y0:roofY,code:pal.code,colour:pal.wall,roof});
     rooftopUnits(sink,p,ring,roofY,random,{per:kind==='bigbox'?420:150,max:kind==='bigbox'?26:14,avoid});
   }
+  let ringIn=ring;
   const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high,roofSkirt:skirt};
@@ -67,7 +69,11 @@ export function buildRetail(sink,p,tile,ctx) {
     else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
-    else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
+    else if (front && e===main && kind==='strip' && !pitch && !skirt && e.len>=15) {
+      const form=stripForm(p,e,edges,o),[x,z]=e.at(e.len/2);
+      if (form!=='steps') ringIn=walkRing(ring,e);
+      stripFront(sink,p,e,edges,{...o,form,open:neighbourClearance(ctx,p.id,x,z,e.nx,e.nz,5)});
+    } else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
     else backWall(sink,p,e,{...o,pickup:e===drive});
     if (e===drive) driveWindow(sink,p,e,o);
     // One return sign per exposed side. No branding on a neighbour's
@@ -92,7 +98,7 @@ export function buildRetail(sink,p,tile,ctx) {
       }
     }
   }
-  sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:skirt?skirt.y1+(skirt.crown?.86:0):top,kind:'building'});
+  sink.colliders.push({type:'prism',ring:ringIn.map(q=>q.slice()),y0:g.lo-1,y1:skirt?skirt.y1+(skirt.crown?.86:0):top,kind:'building'});
   return {floor,top};
 }
 
