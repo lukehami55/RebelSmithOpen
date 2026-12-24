@@ -9,7 +9,7 @@ export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uMoss:env.uMoss,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -70,7 +70,9 @@ if (iScale.w<0.) {
   // Same dry-to-green ramp as the ground, about its midtone. A unit
   // of vigor shifts the ground condition by 70/255 before the 1.1 gain.
   vec3 shift=vec3(.48,.22,.02)*(70./255.*1.1*vigor);
-  vegCropTint=mix(vec3(1.),vec3(2.7,1.62,2.3),max(uCrop.y,uCrop.z))*(1.-shift/vec3(1.,1.01,.99));
+  vegCropTint=1.-shift/vec3(1.,1.01,.99);
+  // (Told to the pixel by a class below nought: how far the leaf has gone to straw.)
+  vSeason.z=-max(uCrop.y,uCrop.z);
 }
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
@@ -157,7 +159,9 @@ vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)*mix(vec3(1.),uGain,vLeaf.a*vTone.z);
 if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
+else if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
 vegAo=vegBareAo(vegAo,vegTwig);
+if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
@@ -187,7 +191,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-15'+(field?'-field':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-17'+(field?'-field':'');
   return material;
 }
 
@@ -235,7 +239,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-9';
+  material.customProgramCacheKey=()=>'vegetation-prepass-10';
   return material;
 }
 

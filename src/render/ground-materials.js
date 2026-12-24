@@ -101,7 +101,7 @@ const KINDS={
     // At rest: lawns dull to olive and straw as growth stops, the thin and dry patches first and furthest, and green again in spring
     // (grass.js does the same to the blades). What is fed and watered keeps some green under the straw.
     float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
-    gRest=seasonDormant()>0.?smoothstep(0.,.5+.3*gRich,seasonDormant())*(1.-.25*gRich):0.;
+    gRest=seasonDormant()>0.?smoothstep(0.,.3+.27*gRich,seasonDormant())*(1.-.25*gRich):0.;
     turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.

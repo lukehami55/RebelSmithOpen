@@ -117,9 +117,9 @@ const POLES={loblolly:'loblollyPole',shortleaf:'loblollyPole',slash:'slashPole',
 export const inStand=(species,height,edge,chance)=>POLES[species] && !(height<9) && chance>(edge?.45:.06)?POLES[species]:species;
 
 // How each turns in autumn (glsl.js SEASON): 0 evergreen; 1 sugar maple, orange to red; 2 red maple, scarlet; 3 gold (ash, birch, poplar, linden, elm,
-// locust); 4 oak, russet and late, some held all winter; 5 deep red to purple (sweetgum, pear, dogwood-like); 6 small ornamentals, early orange; 7 desert
+// locust); 4 oak, russet and late, some held all winter; 5 deep red to purple (pear, dogwood-like: they flower white in spring; so sweetgum goes with the red maples); 6 small ornamentals, early orange; 7 desert
 // leaflets, yellow-olive, half kept. Packed into the instance seed's whole part: seed = code + random*.999.
-export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:5,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
+export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:2,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
   aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0,
   beech:4,tupelo:2,blackcherry:3};
 /** Broad leaves all year: live oaks, eucalyptus, magnolias. */

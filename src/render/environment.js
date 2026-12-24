@@ -21,6 +21,7 @@ export const env={
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
   // Resting mown grass, its colour; grass nobody mows, its colour and how far it has gone there; fields: how high the crop stands, how ripe,
   // how much stubble lies. Only read through dormant ground, dead grass and fields (summer: 0, 0 and 1,0,0).
+  uMoss:{value:0}, // green on the bark of bare trees
   uRest:{value:new THREE.Vector3(.2,.17,.09)},uWild:{value:new THREE.Vector4(.26,.2,.11,0)},uCrop:{value:new THREE.Vector3(1,0,0)},
   season:{phase:.54,month:6,name:'Midsummer',label:'July 16',tempC:22,height:0,rain:1.3,thaw:0,lon:-93,snowDepth:0,ice:0,snowy:0,warm:0}, // phase 0..1 through the year; what the region allows
   // What shines besides standing lamps, drawn by render/light-field.js. Whoever fills a list empties it: beams are the

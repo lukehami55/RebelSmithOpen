@@ -30,12 +30,12 @@ const table=stands.map(([tall,share,brush,kinds])=>{
   // Cypress stands in water: only where the ground is wet (species.js).
   const swamp=(kinds.baldcypress ?? 0)/100,list=Object.entries(kinds).filter(([k])=>k!=='baldcypress'),wild=list.filter(([k])=>NEEDLES.has(k)),woods=list.filter(([k])=>!NEEDLES.has(k)),sum=l=>l.reduce((s,[,w])=>s+w,0);
   const needles=sum(wild),all=needles+sum(woods),leaves=sum(woods.filter(([k])=>LEAVES.has(k)));
-  return {tall,share,brush,swamp,
+  return {tall,share,brush,swamp,thorn:all+swamp*100>0?sum(woods.filter(([k])=>k==='mesquite'))/all:0,
     // A kind of wood hardly met here keeps what the region is known for.
     wild:needles>=4?wild:null,woods:all-needles>=4?woods:null,
     needles:all?needles/all:null,leafy:needles+leaves>0?leaves/(needles+leaves):0};
 });
-/** {tall, share, brush (metres), swamp: the share of cypress, wild: [needle kinds], woods: [broad kinds], needles: their share, leafy: of the evergreens those with broad leaves} or null. */
+/** {tall, share, brush (metres), swamp: the share of cypress, thorn: of mesquite and its kin, wild: [needle kinds], woods: [broad kinds], needles: their share, leafy: of the evergreens those with broad leaves} or null. */
 export const woodsAt=(lat,lon)=>table[standAt(lat,lon)] ?? null;
 
 // (In the humid South what the land cover calls evergreen forest is pine; its live oaks and magnolias stand in the mixed woods.)

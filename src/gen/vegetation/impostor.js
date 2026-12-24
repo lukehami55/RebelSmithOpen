@@ -264,6 +264,16 @@ float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
 vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
 float vegTwigs=vegBare*(1.-vegKept);
+#ifndef SEASON_LEAN
+// The atlas knows how many twigs there are, not each: near enough they are drawn as a fan of branches out of the bole, fixed to the tree,
+// or a grove stands as flat grey patches.
+if (vegTwigs>.02 && vegTexels<1.7) {
+  vec2 vegFan=(vQuad-vec2(.5,.16))*vec2(1.,1.35);
+  float vegA0=atan(vegFan.x,vegFan.y),vegR0=length(vegFan),vegTurnSeed=fract(vSeason.z)*37.;
+  float vegStreak=.62*vegBlots(vec2((vegA0+.22*sin(vegR0*17.+vegTurnSeed))*(2.6+vegR0*2.2),vegR0*.85)+vegTurnSeed,fract(vSeason.z))+.38*vegBlots(vec2(vegA0*3.8-vegR0*1.4,vegR0*2.6)+vegTurnSeed*1.7,.37);
+  vegTwigs*=mix(1.,smoothstep(.2,.72,vegStreak)*1.75,1.-smoothstep(.8,1.6,vegTexels));
+}
+#endif
 float vegAlpha=vegLeafCover*vegKept*vCover;
 // The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
 // leaves of the model it was baked from are drawn.
@@ -293,6 +303,7 @@ if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
   float vegTwig=vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
   // The trunk that stood clear below the leaves keeps its bark.
+  diffuseColor.rgb=mix(vegMossy(diffuseColor.rgb),diffuseColor.rgb,vegGreen);
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTwigTone(vSeason.z),vegTwig*(1.-(1.-vegGreen)*smoothstep(.5,.95,vegLeafCover)));
   vegAo=vegBareAo(vegAo,vegTwig);
   vegSticks=vegTwig;
@@ -324,7 +335,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-15-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-17-${count}-${far}`;
   material.defines={...material.defines};
   return leanable(material,'leaf');
 }

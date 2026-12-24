@@ -78,7 +78,7 @@ export function yearOf(lat,lon,height=0) {
   // Lawns: cool-season grass dulls to olive and straw slowly, from the days growth slows (under some 10 degrees) to the end of winter, and is
   // green within weeks as the ground warms; where summers are hot and winters mild (warm-season grass) it browns within weeks
   // of the first frosts, half of it only where winters are short (the Gulf coast). Mild wet winters keep a lawn green, and so does a winter that hardly is one. Fitted to the green of the mown grass at airfields
-  // across the country, seen from space every 16 days (NASA MODIS, public domain): .21 off, .33 before.
+  // across the country, seen from space every 16 days (NASA MODIS, public domain): .23 off at the 19 kept apart from the fit, .33 before.
   const south=ramp(2.3,9,here.mean-here.swing)*ramp(23,26.5,here.mean+here.swing),brown=new Float32Array(DAYS),grows=ramp(2.5,3.3,here.rain);
   let cool=0,hot=0;
   for (let i=0;i<DAYS*2;i++) {
@@ -129,7 +129,7 @@ export function yearOf(lat,lon,height=0) {
       const old=ramp(330,440,d<MID?d+DAYS:d),moist=ramp(-97,-92,lon)*ramp(38.5,34,lat),tan=sample(cured,d),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
       const mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),rest=mix3(mix3([.172,.16,.1],[.202,.176,.113],ramp(.6,1,dormant)),[.276,.239,.152],south);
       const wild=flush>0?[.11,.135,.074]:mix3(mix3([.25,.205,.136],[.252,.181,.117],moist),[.22,.193,.14],old*.7);
-      return {phase,day:d,tempC:t,rest,wild,cured:Math.max(tan,flush),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
+      return {phase,day:d,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
         hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
         wet,cold:ramp(3,-2,t)};
     }};

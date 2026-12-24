@@ -104,6 +104,8 @@ function palmGrass(tile,site,{grid,seg,layers},tree,random,put) {
 const ferny=({lon,biome})=>!(lon<-97.5) || biome==='northwest';
 // The wet side of the Northwest: brush that keeps its leaves (salal, sword fern, holly-grape) covers the ground of every wood and bank.
 const rainy=({biome,band})=>biome==='northwest' && band!=='alpine' && band!=='subalpine';
+// Where mesquite makes up the woods they are thorn brush, closed from the ground to their low crowns.
+const thorny=region=>woodsAt(region.lat,region.lon)?.thorn>.4;
 /** 0..1, slow over the ground: patches of a dozen metres, fixed on the Earth. */
 function patches(tile,x,z,size,salt) {
   const [a,b]=fixedOf(x,z,tile.origin),u=a/size,v=b/size,i=Math.floor(u),j=Math.floor(v),h=(p,q)=>hashPoint(p,q,salt)/4294967296,s=t=>t*t*(3-2*t),p=s(u-i),q=s(v-j);
@@ -137,7 +139,7 @@ function trunkFeet(tile,{site,canopy},trees,put) {
 function understory(tile,{site,canopy},put) {
   const dry=aridity(tile,tile.bounds),ferns=ferny(tile.region);
   if (!canopy || dry===true) return;
-  const water=tile.vectors.water?.length || tile.vectors.streams?.length,rain=rainy(tile.region);
+  const water=tile.vectors.water?.length || tile.vectors.streams?.length,rain=rainy(tile.region),thorn=thorny(tile.region);
   lattice(tile.bounds,2.7,81,(x,z,random)=>{
     const k=canopy.grid.index(x,z);
     if (k<0 || site.cutAt?.(x,z) || dry===null && localRegion(tile,x,z).arid) return;
@@ -156,10 +158,10 @@ function understory(tile,{site,canopy},put) {
       return;
     }
     const edge=canopy.depth[k]<3.2;
-    if (random()>(rain?.42:.13) || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
-    const piece=random()<.05?'deadfall':weighted(random,rain?[['fern',6],['shrub',4],['bramble',1],['whips',.8]]:[[ferns?'fern':'bunchgrass',5],['sapling',1.4],['whips',1.2],['shrub',1.6]]);
+    if (random()>(thorn?.6:rain?.42:.13) || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
+    const piece=random()<.05?'deadfall':weighted(random,thorn?[['thornbrush',8],['bunchgrass',1.2],['yucca',.15]]:rain?[['fern',6],['shrub',4],['bramble',1],['whips',.8]]:[[ferns?'fern':'bunchgrass',5],['sapling',1.4],['whips',1.2],['shrub',1.6]]);
     const size=.7+.6*random();
-    put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86,...(rain?{green:piece==='fern' || piece==='shrub'}:{})});
+    put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86,...(rain?{green:piece==='fern' || piece==='shrub'}:{wild:piece==='shrub'})});
   },anchorOf(tile.origin));
   woodEdge(tile,{site,canopy},dry,put);
 }
@@ -175,8 +177,8 @@ function woodEdge(tile,{site,canopy},dry,put) {
     // On kept ground a clump of yard trees is mown to the trunks; a wood that goes on behind the garden still has its brush.
     if (mown?.(x,z)>0 && (site.roofAt(x,z)<15 || !atWoodEdge(canopy,x,z,2.2,19))) return;
     if (site.cutAt?.(x,z) || site.lawnAt?.(x,z) || site.cropAt(x,z) || site.roofAt(x,z)<9 || dry===null && localRegion(tile,x,z).arid || !site.free(x,z,1,1.6)) return;
-    const piece=random()<.035?'deadfall':weighted(random,[['thicket',1.5+4*patch],['bramble',patch<.42?5:.8],['whips',1+(patch>.6?3:0)],['sapling',1.8],['shrub',1.6],['bunchgrass',.8]]),size=grown(random);
-    put(piece,x,z,{yaw:random()*6.28,sx:size*(.85+.3*random()),sy:size*(.75+.5*random()),sz:size,shade:.88+.16*random(),...(rainy(tile.region) && piece==='shrub'?{green:true}:{})});
+    const piece=random()<.035?'deadfall':weighted(random,thorny(tile.region)?[['thornbrush',8],['bunchgrass',1]]:[['thicket',1.5+4*patch],['bramble',patch<.42?5:.8],['whips',1+(patch>.6?3:0)],['sapling',1.8],['shrub',1.6],['bunchgrass',.8]]),size=grown(random);
+    put(piece,x,z,{yaw:random()*6.28,sx:size*(.85+.3*random()),sy:size*(.75+.5*random()),sz:size,shade:.88+.16*random(),...(piece!=='shrub'?{}:rainy(tile.region)?{green:true}:{wild:true})});
   },anchorOf(tile.origin));
 }
 

@@ -46,6 +46,8 @@ function atRowEnd(ends,site,x,z,radius) {
 /** [{piece:'tree', x,z,yaw,seed, species,form,finish, height,radius,scaleY,scaleXZ, source,wooded}] */
 export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
+  // Thorn woods are brush grown tall: leaves from the ground up, no clean stems.
+  const thorny=palette.stand?.thorn>.4;
   const ends=measured && rowEnds(tile);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
   const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
@@ -138,7 +140,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       tree.limb=Math.min(size.height*.36,base);
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
       const base=(outer?Math.min(crownBase ?? Infinity,size.height*(.04+.09*tree.seed)):crownBase) ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
-        wooded && !wet?size.height*(.24+.16*tree.seed):0);
+        thorny && native && size.height<8?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.24+.16*tree.seed):0);
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
       // allow a broader spread than a narrow street planting.

@@ -115,7 +115,8 @@ export const FIELD_SURFACE=`
       // country, which knows no parcels, to agree with the near.
       vec3 cStraw=vec3(.262,.212,.142)*mix(.84,1.12,patchy)*mix(.94,1.06,broad);
       cCrop=mix(cCrop,cStraw*vec3(.92,.9,.86),uCrop.y)*(1.+.19*rowContrast);
-      float gKept=mix(.22,.88,smoothstep(.36,.6,gNoise(w*.0043+3.)))*uCrop.z;
-      vec3 cBare=mix(pal[4]*mix(.87,1.07,macro),cStraw*(1.+.34*rowContrast),gKept);
+      float gKept=mix(.38,.94,smoothstep(.3,.56,gNoise(w*.0043+3.)))*uCrop.z;
+      // Worked soil is greyer than the clods and cut banks the palette's earth is of.
+      vec3 cBare=mix(mix(vec3(dot(pal[4],vec3(.3,.6,.1))),pal[4],.62)*mix(.87,1.07,macro),cStraw*(1.+.34*rowContrast),gKept);
       cCrop=mix(cBare,cCrop,.13*(1.-max(uCrop.y,uCrop.z))+(.87+.13*max(uCrop.y,uCrop.z))*uCrop.x);
     }`;

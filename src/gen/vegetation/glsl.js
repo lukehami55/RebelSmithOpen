@@ -19,7 +19,7 @@ float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})
 /** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
  *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
  *  over the far quad that baked them together, it comes to the same. */
-export const TWIG_SHOWN='float vegTwigShown(float c) {return 1.-(1.-c)*(1.-c);}\n';
+export const TWIG_SHOWN='float vegTwigShown(float c) {return 1.-(1.-c)*(1.-c)*(1.-.5*c);}\n';
 
 // Instances are read straight from InstancePacket rows (STRIDE 12).
 export const INSTANCE=`
@@ -115,7 +115,10 @@ ${TWIG_COVER}${TWIG_SHOWN}vec2 vegShed(float leafCover,float twigs,float foot,ve
 `;
 // Bare twigs by class: grey-brown, red maples and the flowering trees redder. The light comes through a bare crown: little of it is shaded.
 export const TWIG=`
-vec3 vegTwigTone(float code) {float c=floor(code);return (c==2.?vec3(.112,.08,.07):c==5.||c==6.?vec3(.098,.076,.07):vec3(.104,.09,.076))*(.8+.4*fract(code));}
+uniform float uMoss;
+// Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
+vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.088,.063,.055):c==5.||c==6.?vec3(.077,.06,.055):vec3(.08,.069,.058))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.

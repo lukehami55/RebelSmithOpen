@@ -85,6 +85,8 @@ else if (grassKind==6) {grassTall=grassRand>mix(.66,.14,grassPatchy)?mix(.023,.0
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.021,.055,grassRand)*smoothstep(.21,.52,grassPatchy);
+// Dead stems lie down under rain, wind and snow.
+if (grassKind==2) grassTall*=1.-.4*uWild.a*(.6+.8*grassPatchy);
 // Snow buries the blades where it lies on the ground beside them (render/season-shade.js, the same field), the short ones first.
 // Past .9 every blade is under it, whatever the field says: no noise to work out.
 if (uSnow>.9) grassTall=0.;
@@ -96,7 +98,7 @@ if (grassTall<.004) {gl_Position=vec4(2.,2.,2.,1.);return;}
 float grassAngle=grassSeed*6.2832,t=position.z;
 vec2 grassFace=vec2(cos(grassAngle),sin(grassAngle)),grassLean=vec2(-grassFace.y,grassFace.x);
 float grassGust=sin(uTime*1.7+grassXZ.x*.35+grassXZ.y*.22)*.5+sin(uTime*4.1+grassSeed*20.+grassXZ.x)*.22;
-vec2 grassBend=grassLean*(.28+.5*grassRand)*t*t+vec2(.8,.45)*grassGust*t*t*.22*smoothstep(.06,.4,grassTall);
+vec2 grassBend=grassLean*(.28+.5*grassRand)*(grassKind==2?1.+1.3*uWild.a:1.)*t*t+vec2(.8,.45)*grassGust*t*t*.22*smoothstep(.06,.4,grassTall);
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
 transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004,grassTall)*(1.+grassFar*.028)+grassBend*grassTall;
 transformed.y+=t*grassTall;
@@ -115,7 +117,7 @@ float grassTip=mix(.62,t,grassDetail);
 if (uDormant>0. || uWild.a>0.) {
   bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
   float grassRich=clamp(.35+(grassPatchy-.5)*.7,0.,1.),grassGone=uDormant*(1.+(grassTip-.62)*.4);
-  float grassDry=grassMown?smoothstep(0.,.5+.3*grassRich,grassGone)*(1.-.25*grassRich):uWild.a*mix(.93,.7,grassRich*(1.-t));
+  float grassDry=grassMown?smoothstep(0.,.3+.27*grassRich,grassGone)*(1.-.25*grassRich):uWild.a*mix(.92,.6,grassRich*(1.-t));
   grassBase=mix(grassBase,(grassMown?uRest:uWild.rgb)*mix(.8,1.18,grassRand),clamp(grassDry,0.,1.));
 }
 // Sheltered roots and straw-coloured tips. Interpolate the finished tint
@@ -342,7 +344,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-7';
+  material.customProgramCacheKey=()=>'vegetation-grass-8';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();
