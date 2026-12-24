@@ -580,7 +580,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // The hair itself goes to the lot: left as ground it would stand up as a blade of grass at the height of the strips beside it.
   const across=gaps.length?acrossEntrances(gaps,[...lots,...hard]):[],served=across.length?[...lots,...subtract(across,street,road,lots,drives,walk,trail,water,flat,ballast,hard)]:lots;
   // Ground left as a sliver between hard pieces (under 12 cm across) stands at its own height beside them: a step underfoot. The walk it touches takes it.
-  let ground=subtract(window,street,road,served,drives,walk,trail,water,flat,ballast,hard),walked=walk;
+  let ground=subtract(window,street,road,served,drives,walk,trail,water,flat,ballast,hard,across),walked=walk;
   // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
