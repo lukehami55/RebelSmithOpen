@@ -45,6 +45,8 @@ const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('li
 // The scout reads the crowns too (remote-canopy.js), with the same code and the same answer: fewer late tiles at speed (timed on the
 // Mac, 6 of 6 paired runs at 58 and 80 m/s). `?crowns=tile` keeps the reading on the tile workers (for A/B).
 const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('crowns')!=='tile';
+// ?ease=0: the workers never go at half time (perf audit).
+const EASE=new URLSearchParams(globalThis.location?.search ?? '').get('ease')!=='0';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
 const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,wear:2,recFabric:2};
 
@@ -62,6 +64,8 @@ export class World {
     this.epoch=0;
     this.stream=new StreamStats();
     this.latency=7;
+    this.making=6; // seconds of work in a tile, here and now
+    this.easy=false;
     this.planned=0;
     this.root=new THREE.Group();
     this.root.matrixAutoUpdate=false;
@@ -267,13 +271,15 @@ export class World {
     const loads=this.workers.map(()=>0),most=this.depth;
     const installing=installingKeys(this.queue,this.quick,most*loads.length);
     for (const p of this.pending.values()) if (p.worker>=0 && !installing?.has(p.key)) loads[p.worker]++;
-    // Workers and a card that shares their memory slow each other: while nothing is wanted within
-    // twice the time a tile takes here and now, half of them rest.
-    if (!this.quick && this.workers.length>3) {
+    // Workers and the picture share one memory and slow each other: while nothing is wanted within four times the work of a tile,
+    // here and now, all of them go at half time (turns.js), with what they already have in hand too.
+    let easy=false;
+    if (EASE && !this.quick && this.workers.length>3) {
       let soonest=open[0]?.eta ?? Infinity;
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
-      if (soonest>4+this.latency*2) for (let k=Math.ceil(loads.length/2);k<loads.length;k++) loads[k]=Math.max(loads[k],most);
+      easy=soonest>4+this.making*4;
     }
+    if (easy!==Boolean(this.easy)) {this.easy=easy;for (const worker of this.workers) worker.postMessage({type:'ease',on:easy});}
     // A tile that is wanted sooner takes the place of one under way far off; at speed the last place in each worker is kept for the way.
     // Not more places at speed, and no tile beside the way given up for one on it: on a two-core laptop both only had workers read and
     // decode sources for tiles they then dropped (drone at 58 m/s: 61-64 tiles given up, 8-9 of 20 late within 150 m; without: 2-4, 2-3).
@@ -413,6 +419,8 @@ export class World {
     this.pending.delete(data.key);
     // How long a tile takes here and now; the corridor is sized from it.
     if (job.worker>=0) this.latency+=(Math.min(20,(performance.now()-job.at)/1000)-this.latency)*.12;
+    const {trace,meta}=data;
+    if (job.worker>=0 && trace?.evidence && meta?.timing) this.making+=(Math.min(20,(trace.done-trace.evidence-(meta.timing.wait ?? 0))/1000)-this.making)*.12;
     this.failed.delete(data.key);
     if (this.focus) {
       (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));

@@ -240,6 +240,29 @@ test('computing follows the player, one tile at a time',async()=>{
   assert.deepEqual(ran,['b','c']);
 });
 
+test('at half time a worker rests after a piece as long as the piece took, and is called back at once',async()=>{
+  const turns=new Turns(),a={tx:0,tz:0},b={tx:1,tz:0},work=ms=>{const t=performance.now();while (performance.now()-t<ms);};
+  turns.ease(true);
+  await turns.take(a);
+  let next=null;
+  turns.take(b).then(()=>{next=performance.now();});
+  work(30);
+  const done=performance.now();
+  turns.give(a);
+  assert.equal(turns.running,null);
+  assert.ok(turns.until-done>=29);
+  while (next===null) await new Promise(r=>setTimeout(r,5));
+  assert.ok(next-done>=28,`${next-done} ms`);
+  work(400);
+  const back=turns.pause(b);
+  await new Promise(r=>setTimeout(r,5));
+  assert.equal(turns.running,null);
+  turns.ease(false);
+  await back;
+  assert.equal(turns.running,b);
+  turns.give(b);
+});
+
 test('a tile called off while it waits leaves the line',async()=>{
   const turns=new Turns(),controller=new AbortController(),a={tx:0,tz:0},b={tx:1,tz:0,signal:controller.signal};
   await turns.take(a);

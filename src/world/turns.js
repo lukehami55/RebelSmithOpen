@@ -17,12 +17,30 @@ export function breathe() {
   return new Promise(r=>{later.push(r);channel.port2.postMessage(0);});
 }
 
+const LONGEST=1000; // ms
 export class Turns {
   constructor({order=etaTo}={}) {
     this.order=order;
     this.player={x:0,z:0,vx:0,vz:0};
     this.ready=[];
     this.running=null;
+    this.easy=false;
+    this.until=0;
+    this.began=0;
+  }
+  /** Half time: after each piece as long a rest as the piece took. Nothing is wanted soon, and all cores share one memory: the picture is
+   * drawn a quarter to a half slower while six workers go at it. */
+  ease(on) {
+    this.easy=on;
+    if (on) return;
+    this.until=0;
+    clearTimeout(this.timer);this.timer=null;
+    this.next();
+  }
+  /** The piece is done. */
+  rest() {
+    this.running=null;
+    if (this.easy) {const now=performance.now();this.until=now+Math.min(LONGEST,now-this.began);}
   }
   /** Resolves when it is this tile's turn to compute. */
   async take(job) {
@@ -46,6 +64,8 @@ export class Turns {
   }
   next() {
     if (this.running || !this.ready.length) return;
+    const left=this.easy?this.until-performance.now():0;
+    if (left>0) {this.timer ??= setTimeout(()=>{this.timer=null;this.next();},left);return;}
     let best=0,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     this.ready.forEach(({job},i)=>{
@@ -56,11 +76,12 @@ export class Turns {
     entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
     entry.job.begun=true;
+    this.began=performance.now();
     entry.resolve();
   }
   give(job) {
     if (this.running!==job) return;
-    this.running=null;
+    this.rest();
     this.next();
   }
   /** A scout reply can take many turns. Keep the slot if the answer is already here. */
@@ -76,7 +97,7 @@ export class Turns {
   }
   /** Between two pieces of one tile. */
   async pause(job) {
-    this.running=null;
+    this.rest();
     await breathe();
     // Cancellation during the yield must still wake work already queued.
     if (job.signal?.aborted) this.next();
