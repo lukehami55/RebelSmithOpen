@@ -983,13 +983,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (car.hidden) return;
     const dx=car.x-VX,dy=car.y-VY,dz=car.z-VZ,d=hypot3(dx,dy,dz);
     if (d>END) return;
+    const seen=!CONE || inCone(CONE,dx,dy,dz,d,6),map=innermost(car.x,car.y,car.z,REACH);
     if (!car.fixed) {
-      pose(car);
+      // Behind the eye and outside every shadow map nobody asks how it stands.
+      if (seen || map<3) pose(car);
       const l=car.lights,p=car.lamps;
       p[0]=damp(p[0],l.head,6,DT);p[1]=damp(p[1],l.brake,18,DT);p[2]=l.turn;p[3]=damp(p[3],l.reverse,10,DT);
     }
-    const seen=!CONE || inCone(CONE,dx,dy,dz,d,6);
-    show(car,d,innermost(car.x,car.y,car.z,REACH),seen);
+    show(car,d,map,seen);
     if (seen && !car.fixed) lamps.push(car,d,VX,VZ);
   }
   /** A cell of parked cars: most are far, behind, or outside every shadow map, and asked of once. */
