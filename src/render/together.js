@@ -211,6 +211,8 @@ export class Together {
     proxy.intersectsFrustum=frustum=>this.gather(part,frustum);
     // three sets all there is to set, and has nothing to draw.
     proxy.onAfterRender=(r,scene,camera,geometry,material)=>{this.draw(part,part.seen,camera,scene,geometry,material);};
+    // The shadow maps are drawn between the picture's list and its drawing: the stand-in must still have its corners then, for three picks a
+    // program by them, and without any it links another (no normals: other shadows, and up to a second of standing still).
     proxy.onAfterShadow=(r,o,camera,shadowCamera,geometry,material)=>{this.draw(part,part.cast,shadowCamera,null,geometry,material);};
     this.root.add(proxy);
   }
@@ -328,7 +330,7 @@ export class Together {
     if (cover) this.dress(cover,list[0].own,unit);
     this.lean.away();
     list.length=0;
-    proxy.geometry=EMPTY;proxy.material=PLAIN;
+    if (scene) {proxy.geometry=EMPTY;proxy.material=PLAIN;}
   }
   /** What lies on the shelves met so far. */
   unload(open,cover,unit,program) {

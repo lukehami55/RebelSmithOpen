@@ -45,7 +45,7 @@ function stage() {
     walk(scene,o=>list.push([o,o.geometry,[o.material].flat()[0]]));
     renderer.shadowMap.render([],scene,camera);
     list.sort((a,b)=>a[0].renderOrder-b[0].renderOrder);
-    for (const [o,g,m] of list) if (o.layers.mask) {o.onBeforeRender(renderer,scene,camera,g,m,null);renderer.renderBufferDirect(camera,scene,g,m,o,null);o.onAfterRender(renderer,scene,camera,g,m,null);}
+    for (const [o,g,m] of list) if (o.layers.mask) {assert.ok(o.geometry.attributes.position,'three looks at the corners of what it draws when it picks a program');o.onBeforeRender(renderer,scene,camera,g,m,null);renderer.renderBufferDirect(camera,scene,g,m,o,null);o.onAfterRender(renderer,scene,camera,g,m,null);}
     scene.onAfterRender(renderer,scene,camera);
     return log.slice();
   }
