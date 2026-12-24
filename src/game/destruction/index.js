@@ -533,6 +533,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (hit.weapon==='bullet') {
       b.hp-=hit.amount*.02;hurtCount++;
       if (hit.material==='bldgOpening' || b.material==='glass') {effects.glass(hit.x,hit.y,hit.z,hit.nx ?? 0,0,hit.nz ?? 1,.3,4);build.windows(b,hit.x,hit.y,hit.z,.9);}
+      else if (hit.material==='bldgFacade') build.windows(b,hit.x,hit.y,hit.z,.7);
       // A post can be shot through.
       if (kind==='post' && b.material==='wood') {c.health??=150;c.health-=hit.amount;if (c.health<=0) return build.breakWing(c,{dx,dz,speed:2})>0;}
       return false;
@@ -815,6 +816,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       fire.light({id:`${b.id}/h${Math.round(h.x*3)},${Math.round(h.z*3)}`,type:'building',b,x:h.x-h.nx*.1,y:h.y-h.ry*.5,z:h.z-h.nz*.1,nx:h.nx,nz:h.nz,r:.4,size:Math.max(1.4,h.rx),burn:1,fuel:r(55,85)});
     },
     rubbleFire:(x,y,z,wood)=>fire.bed({x,y,z,length:r(1.8,3.2),width:r(1.4,2.6),size:2.2,height:.25,fuel:wood?r(50,80):r(30,50)}),
+    later:(t,f)=>timers.push({t:0,f:q=>{if (q<t) return false;f();return true;}}),
     fireFalls:(b,rest,test)=>fire.fallWith(b,rest,test),
   });
   const bursts=createBursts({source,world,wreck,ruin,groundCache:y=>build.groundCache(y),groupOf,quick:(name,g)=>quick.push(named(name,g)),ledger,random:R,dirty});

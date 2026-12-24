@@ -1,5 +1,6 @@
 // What is left of things that were cut: growing meshes of kept triangles, one for each building and material, that can be
 // cut, blackened, stood on and shot at again like any other. And the cutting itself, over everything a thing is drawn by.
+import {panesNear} from '../../gen/buildings/facade-windows.js';
 import * as THREE from 'three';
 import {carving,collapse,lift,touchingTriangles} from '../../world/destruction.js';
 import {islands} from '../../world/support.js';
@@ -210,6 +211,23 @@ export function createShells(world) {
     }
     return out;
   }
+  /** The panes a building's facade material draws near a point (gen/buildings/facade-windows.js), nearest first. */
+  function facadePanes(tile,id,x,y,z,reach) {
+    const out=[];
+    for (const mesh of tile.group.children) {
+      const packet=mesh.userData.packet,x4=packet?.material==='bldgFacade' && !packet.fade && packet.extra?.aFacade;
+      if (!x4 || !packet.uv) continue;
+      const p=packet.position,ix=packet.index,at=v=>[p[v*3],p[v*3+1],p[v*3+2]],uv=v=>[packet.uv[v*2],packet.uv[v*2+1]];
+      for (const t of ownTriangles(packet,id) ?? []) {
+        const a=ix[t*3],b=ix[t*3+1],c=ix[t*3+2];
+        if (a===b) continue;
+        let near=true;
+        for (let i=0;i<3 && near;i++) {const q=[x,y,z][i],l=[p[a*3+i],p[b*3+i],p[c*3+i]];near=Math.min(...l)<q+reach && Math.max(...l)>q-reach;}
+        if (near) out.push(...panesNear([at(a),at(b),at(c)],[uv(a),uv(b),uv(c)],x4.array.subarray(a*x4.itemSize,a*x4.itemSize+4),x,y,z,reach));
+      }
+    }
+    return out.sort((q,r)=>q.d-r.d);
+  }
   /** Whole triangles leave a packet or a patch. */
   function remove(mesh,packet,list,onGone=null) {
     if (!list.length) return;
@@ -237,7 +255,7 @@ export function createShells(world) {
   const join=(a,b)=>{const d=new Float32Array((a.count+b.count)*a.stride);d.set(a.data.subarray(0,a.count*a.stride));d.set(b.data.subarray(0,b.count*b.stride),a.count*a.stride);return {...a,data:d,count:a.count+b.count};};
   const now=g=>{for (;;) {const n=g.next();if (n.done) return n.value;}};
   return {
-    of,patchFor,ownTriangles,openings,cutting,remove,
+    of,patchFor,ownTriangles,openings,facadePanes,cutting,remove,
     cut:(tile,id,solids,options)=>now(cutting(tile,id,solids,options)),
     /** All that is left of a thing in its patches, as loose pieces; they go. */
     strip(tile,id) {

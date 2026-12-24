@@ -133,6 +133,9 @@ export function createFall(ctx) {
         return {x:tx,z:tz,start:w*.34+k()*.14,vy:near*near*(2+3*k()),spin:(wall?.35:.2)+near,lean:wall?1:.8,sink:.3,floor:restAt(b,tx,tz,py)};
       }});
     cut.apply();
+    // What was on the walls that went goes with them.
+    const went=(px,py,pz)=>py>S.base-1 && px>b.box[0]-1 && px<b.box[3]+1 && pz>b.box[2]-1 && pz<b.box[5]+1 && ringGap(b.ring,px,pz)<.6 && wave.has(cellOf(px,py,pz));
+    effects.decals.clear(went);effects.wounds?.bare(went);effects.panes?.clear(went);
     const rims=rimsOf(cut.rims,b.material,R).piece();
     if (rims.count && b.inner) b.inner.append(rims);
     // What reached the ground lies where it stood, deepest in the middle.
@@ -247,7 +250,7 @@ export function createFall(ctx) {
     b.holes.length=0;
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
     const near=(px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2;
-    effects.decals.clear(near);effects.wounds?.bare(near);
+    effects.decals.clear(near);effects.wounds?.bare(near);effects.panes?.clear(near);
     ctx.state.delete(b.id);
     ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8);
     keepFew(tile.key,handle);
