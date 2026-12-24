@@ -2,6 +2,7 @@
 // stems; the photo says which of its "crowns" are alive, how wide they are now, and
 // which trees the survey never saw.
 import {Near} from './near.js';
+import {homesNear,likelyCrown} from './yard-crowns.js';
 
 const RECENT=2018;
 
@@ -92,7 +93,7 @@ export function fuseCrowns(tile,canopy,lidar) {
   if (tile.region?.arid) for (const c of crowns) c.radius=Math.min(c.radius,c.measured*1.14+.2);
   // What the survey missed: planted since, or leafless and sparse when it flew.
   const ratio=heightRatio(crowns),trusted=seen>.55 && (tile.lidar?.year ?? 0)>=RECENT;
-  const index=new Near(crowns);
+  const index=new Near(crowns),yard=(tile.lidar?.stats?.density ?? 0)>=1?homesNear(tile.vectors?.nearBuildings):()=>false;
   for (const c of canopy.crowns) {
     if (split.has(c)) continue;
     const x=c.x-sx,z=c.z-sz;
@@ -100,6 +101,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     if (held>(c.radius>=2.6?.4:c.radius>=1.45?.16:.05)) continue;
     // The ragged rim of a crown already standing is not another tree.
     if (c.radius<2.2 && index.some(x,z,(t,d)=>d<t.radius+c.radius*.75+(trusted?.4:0))) continue;
+    if (yard(x,z) && !likelyCrown(canopy,c,c.x,c.z,index.some(x,z,(t,d)=>t.source==='lidar' && d<t.radius+1))) continue;
     const crown={x,z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,look:c.look,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
     crowns.push(crown);
