@@ -128,8 +128,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     heard={t:now,x,z};
     const d=Math.hypot(x-listener.x,y-listener.y,z-listener.z),at={x,y,z,most:44},go=travel(d);
     play('boom',{...at,gain:size*1.1,rate});
-    play('crack',{...at,gain:Math.min(1.3,size),rate:rate*1.02});
-    play('roll',{...at,gain:size*clamp(.25+d/260,.25,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
+    play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1)),rate:rate*1.02});
+    play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
     for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
       const a=Math.random()*6.283,off=(22+k*34+Math.random()*30)*(1.5-.7*town);
@@ -173,7 +173,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       set(N.pops.s.playbackRate,clamp(fire/FIRES[2],.5,1.6),.05);
       set(N.pops.g.gain,st.voice===undefined || st.voice==='eight'?run*inside*off*smoothstep(.34,.62,revs)*(1-smoothstep(.25,1.3,letGo))*.3:0,.04);
     }
-    set(N.tone.frequency,(520+revs*2100+load*(1500+revs*4200))*(st.inCar?.4:1)*bright);
+    set(N.tone.frequency,(520+revs*1700+load*(1300+revs*1900))*(st.inCar?.4:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
     tyreMix(st,tyres);

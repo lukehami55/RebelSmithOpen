@@ -1,6 +1,7 @@
 // Ambient traffic: spawning out of sight, driving, collisions, damage, and the poses the
 // fleet renderer draws. Parked cars that get hit join in as loose vehicles.
 import * as THREE from 'three';
+import {withBurn} from './vehicles/wear.js';
 import {createLaneIndex} from './traffic/lanes.js';
 import {aheadAt,axleAt} from './traffic/path.js';
 import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
@@ -766,7 +767,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const s=Math.sin(car.yaw),c=Math.cos(car.yaw),f=car.spec.axles[0];
     Object.assign(burnPose,{hp:car.hp,wrecked:car.mode==='wreck',x:car.x,y:car.y+.55,z:car.z,ex:car.x+s*f,ey:car.y+car.spec.height*.6,ez:car.z+c*f,fx:s,fz:c,vx:car.vx,vz:car.vz,length:car.length,width:car.width,height:car.height});
     const boom=burner.tick(car.fire,dt,burnPose);
-    car.fleet.wear[3]=car.mode==='wreck'?Math.max(car.fire.soot,car.fleet.wear[3]%2):Math.max(car.fleet.wear[3],car.fire.soot);
+    const w=car.fleet.wear,was=w[3]%256;
+    w[3]=withBurn(w[3],car.mode==='wreck'?Math.max(car.fire.soot,was%2):Math.max(was,car.fire.soot));
     return boom;
   }
   /** Vehicles close enough to touch (dynamic and parked). */
