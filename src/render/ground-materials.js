@@ -366,7 +366,7 @@ const KINDS={
       float grit=mix(gNoise(n*1.7),gNoise(n*6.4+9.),.32*gNear);
       near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);
       #ifdef GROUND_CURB
-        near*=1.-(toe*(.40-.23*grit)+.45*joint)*(1.-smoothstep(28.,78.,range));
+        near*=1.-(toe*(.24-.16*grit)+.45*joint)*(1.-smoothstep(28.,78.,range));
       #endif
       slope=detailSlope(n,2.2,6.)*vec3(.52,.52,1.);
     }`},
@@ -502,6 +502,8 @@ const fragment=kind=>/* glsl */`
   }
 `;
 
+/** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
+const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {
   const pavement=['street','lot','driveAsphalt','apron'].includes(kind);
   if (pavement) Object.assign(program.uniforms,incident);
@@ -514,6 +516,12 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
       }`);
+  // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
+  if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
+    #if defined(GROUND_CURB) && NUM_DIR_LIGHTS > 0
+      irradiance+=directionalLights[0].color*max(0.,(vec4(directionalLights[0].direction,0.)*viewMatrix).y)*BOUNCE*(1.-smoothstep(.04,.2,vUv.y));
+    #endif
+    #include <lights_fragment_end>`.replace('BOUNCE',KERB_BOUNCE));
   if (kind==='street' || kind==='lot') {
     program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vFinish,vAcross;')
       .replace('vGround=(modelMatrix','vFinish=uv.x; vAcross=uv.y; vGround=(modelMatrix');
