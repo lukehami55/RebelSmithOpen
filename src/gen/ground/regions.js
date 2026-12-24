@@ -196,7 +196,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
     } else target.push(paved);
   }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
-  return {curbed:union(...curbed),open:union(...open),lots,drives,centres};
+  return {curbed:clip.joined(...curbed),open:clip.joined(...open),lots,drives,centres};
 }
 /** The ground of the gravel and dirt streets, less the sealed streets they meet. */
 export function looseRoads(edges,nodes,box) {
@@ -278,7 +278,7 @@ export function* regionSteps(tile,network,frontage,site) {
   if (bays.length) streets.curbed=union(streets.curbed,...bays);
   const approaches=approachIslands(tile,network).filter(i=>!(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<2.5));
   const onTram=i=>(vectors.rails ?? []).some(r=>r.kind==='tram' && overlaps(r.box,i.box,2) && project(r.points,i.x,i.z).distance<3.4);
-  const pavementRings=union(streets.curbed,streets.open),junctions=junctionPavement(tile,network,pavementRings);
+  const pavementRings=clip.joined(streets.curbed,streets.open),junctions=junctionPavement(tile,network,pavementRings);
   if (junctions.length) streets.curbed=union(streets.curbed,polygonRegion(junctions));
   // Between the carriageways of a divided street: one body each stretch, kerb to kerb (streetscape/medians.js).
   const median=tile.medianPlan=medianBodies(tile,network,union(pavementRings,...streets.lots));
@@ -449,7 +449,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const covers=new Set([...(tile.buildingPlan?.covers ?? []).map(c=>c.id),...(tile.streetPlan?.claimed ?? [])]);
   for (const pad of plan.pads) if (pad.coverId!=null) covers.add(pad.coverId);
   const footprints=polygonRegion(vectors.nearBuildings.filter(b=>b.minHeight<2 && !covers.has(b.id)).flatMap(b=>b.grounds ?? [b]));
-  const all=union(streets.curbed,streets.open);
+  const all=clip.joined(streets.curbed,streets.open);
   // Aisles and lot streets share one pavement with the lots they serve, mapped or seen.
   const mapped=union(parking,...streets.lots);
   const fill=(regions,grid)=>{for (const region of regions) if (region.length) fillRegion(grid,region,1);return grid;};
@@ -520,9 +520,9 @@ export function* regionSteps(tile,network,frontage,site) {
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const inset=offset(footprints,-.05); // asked three times below; the same each time (s4)
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,inset),.5):[];
-  const solid=union(all,lots,drives,water,ballast);
+  const solid=clip.joined(all,lots,drives,water,ballast);
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
-  const paved=union(solid,courts,inset);
+  const paved=clip.joined(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
   const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   // These masks can include every street and walk in the halo. Only
