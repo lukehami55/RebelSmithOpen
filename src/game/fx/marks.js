@@ -85,12 +85,12 @@ function web(u,v) {
 
 // A pane gone but for the teeth still held by its frame: long and short, none like the next. The picture is the whole pane.
 function teeth(seed) {
-  const side=k=>{const at=[0],deep=[];while (at.at(-1)<1) at.push(at.at(-1)+.05+.2*hash(at.length,seed*7+k));for (let i=0;i<at.length;i++) deep.push(i%2?.012+.05*hash(i,seed+k*5):.05+.42*hash(i,seed*3+k)**2.2);
+  const side=k=>{const at=[0],deep=[];while (at.at(-1)<1) at.push(at.at(-1)+.035+.14*hash(at.length,seed*7+k));for (let i=0;i<at.length;i++) deep.push(i%2?.012+.05*hash(i,seed+k*5):.035+.27*hash(i,seed*3+k)**2);
     return t=>{let i=0;while (i<at.length-2 && at[i+1]<t) i++;const f=(t-at[i])/(at[i+1]-at[i]);return deep[i]+(deep[i+1]-deep[i])*f;};};
   const l=side(1),r=side(2),b=side(3),t=side(4);
   return (u,v)=>{
     const x=(u+1)/2,y=(v+1)/2,d=Math.min(x-l(y),1-x-r(y),y-b(x)*.8,1-y-t(x));
-    return d>.008?[.012,.013,.015,.96]:d>-.012?[.72,.8,.82,.55]:[.5,.56,.58,0];
+    return d>.008?[.012,.013,.015,.96]:d>-.01?[.55,.62,.64,.4]:[.5,.56,.58,0];
   };
 }
 
