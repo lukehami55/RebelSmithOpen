@@ -97,7 +97,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       const about=tile.evergreen?.(...at) ?? 0;
       if (about>local.conifers+.15) {const keeps=habitat.lon<-100?.75:.3;share=keeps*about+(1-keeps)*local.conifers;native=random()<keeps;}
     }
-    species??=chooseSpecies(local,{conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    // In the open too, what grew by itself is of the wild kinds of the place: no crape myrtle on a road bank, and in thorn country mesquite.
+    const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
+    species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
     if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
@@ -140,7 +142,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       tree.limb=Math.min(size.height*.36,base);
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
       const base=(outer?Math.min(crownBase ?? Infinity,size.height*(.04+.09*tree.seed)):crownBase) ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
-        thorny && native && size.height<8?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.24+.16*tree.seed):0);
+        thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.24+.16*tree.seed):0);
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
       // allow a broader spread than a narrow street planting.
@@ -170,6 +172,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     return h;
   }
   const built=(tile.vectors.zones?.length ?? 0)>0 || (tile.vectors.buildings?.length ?? 0)>5;
+  const zones=(tile.vectors.zones ?? []).map(z=>z.box ?? extentOf(z.outer));
+  /** Out of the reach of anyone who plants: no house within a stone's throw, no quarter of a town about. */
+  const remote=(x,z)=>!zones.some(b=>x>b[0] && x<b[2] && z>b[1] && z<b[3]) && !tall.some(b=>x>b.box[0]-35 && x<b.box[2]+35 && z>b.box[1]-35 && z<b.box[3]+35);
   const halo=(x,z,r)=>x>bounds[0]-r && x<bounds[2]+r && z>bounds[1]-r && z<bounds[3]+r;
 
   // LiDAR measures the crown. A nearby mapped species identifies the

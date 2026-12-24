@@ -57,7 +57,7 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
   }
   for (const p of planting) {
     const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
-    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),p.green?Math.min(.999,random()):p.wild && random()<.92?3+Math.min(.999,random()):shrubSeed(p.piece,random())]);
+    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),p.green?Math.min(.999,random()):p.wild?3+Math.min(.999,random()):shrubSeed(p.piece,random())]);
     if (p.piece==='saguaro' || p.piece==='joshua' || (p.piece==='rock' && p.sx>.9)) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece==='joshua'?'tree':p.piece});
     }

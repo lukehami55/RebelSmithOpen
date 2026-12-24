@@ -15,7 +15,7 @@ import {LOCAL_SKY,localUniforms} from './local-sky.js';
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
 const PALETTES={
-  default:{lush:[.120,.135,.082],parched:[.244,.214,.134],rough:[.102,.108,.066],forest:[.090,.071,.042],soil:[.135,.1,.066],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.098,.118,.060],bed:[.098,.062,.04]},
+  default:{lush:[.120,.135,.082],parched:[.244,.214,.134],rough:[.102,.108,.066],forest:[.090,.071,.042],soil:[.128,.104,.075],gravel:[.27,.25,.22],sand:[.43,.38,.28],crop:[.098,.118,.060],bed:[.098,.062,.04]},
   desert:{lush:[.128,.141,.086],parched:[.245,.201,.130],rough:[.2,.165,.1],forest:[.18,.135,.09],soil:[.27,.19,.125],gravel:[.33,.265,.2],sand:[.44,.35,.24],crop:[.109,.123,.070],bed:[.33,.235,.165]},
   southeast:{lush:[.116,.135,.078],parched:[.216,.199,.114],rough:[.097,.109,.063],forest:[.138,.085,.048],soil:[.23,.115,.066],gravel:[.28,.25,.21],sand:[.46,.41,.32],crop:[.098,.118,.059],bed:[.135,.07,.036]},
   florida:{lush:[.123,.141,.082],parched:[.235,.219,.138],rough:[.107,.119,.072],forest:[.123,.099,.054],soil:[.2,.17,.12],gravel:[.34,.32,.28],sand:[.55,.5,.41],crop:[.101,.122,.064],bed:[.13,.078,.045]},
@@ -23,7 +23,10 @@ const PALETTES={
   northwest:{lush:[.105,.127,.074],parched:[.197,.184,.106],rough:[.085,.103,.059],forest:[.072,.062,.038],soil:[.1,.077,.052],gravel:[.23,.22,.2],sand:[.38,.35,.28],crop:[.093,.114,.059],bed:[.07,.044,.03]},
   mountain:{lush:[.122,.135,.085],parched:[.238,.209,.137],rough:[.15,.145,.075],forest:[.123,.091,.054],soil:[.2,.15,.1],gravel:[.3,.27,.235],sand:[.4,.34,.25],crop:[.100,.118,.063],bed:[.125,.085,.055]},
 };
-PALETTES.highdesert=PALETTES.desert;PALETTES.south=PALETTES.southeast;PALETTES.hawaii=PALETTES.florida;PALETTES.plains=PALETTES.mountain;
+// Red clay is the Piedmont's and the inner coastal plain's. The interior South, from the Ozarks to the valleys of Illinois and Ohio, lies on
+// brown loess and shale, the Delta and the outer coast on grey-brown silt and sand.
+PALETTES.south={...PALETTES.southeast,forest:[.112,.08,.048],soil:[.15,.117,.081]};PALETTES.silt={...PALETTES.southeast,forest:[.118,.086,.053],soil:[.168,.136,.098]};
+PALETTES.highdesert=PALETTES.desert;PALETTES.hawaii=PALETTES.florida;PALETTES.plains=PALETTES.mountain;
 export const paletteFor=biome=>PALETTES[biome] ?? PALETTES.default;
 const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','bed'];
 
