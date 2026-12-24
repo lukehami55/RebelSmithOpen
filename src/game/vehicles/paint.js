@@ -33,6 +33,11 @@ function sides(S,spec,form) {
     // One dark opening with the panes set into it: the pillars between them are the opening's own.
     if (panes.length) {
       S.add('side','trim',opening(spec,form,panes[0][0]-.035,panes[last][1]+.035,{low:.008,high:.06,slant0:spec.rearCut*.9,slant1:0}));
+      if (spec.trim==='bright') { // a bright moulding round the opening, or only along its foot on older shapes
+        const a=panes[0][0]-.035,b=panes[last][1]+.035,to=spec.rearCut*.9,edge=opening(spec,form,a-.05,b+.05,{low:-.04,high:.02,slant0:to});
+        // Where it may be: the shader draws the line itself along the opening's edge, finer than the sheet could hold.
+        S.add('side','bright',spec.old?[...seq(a-.03,b+.03,10).map(z=>[z,belt(z)-.04]),...seq(b+.03,a-.03,10).map(z=>[z,belt(z)+.025])]:edge);
+      }
       panes.forEach(([a,b],k)=>S.add('side','glass',round(opening(spec,form,a,b,{slant0:k?0:spec.rearCut}),.02,2)));
     }
     S.add('side','trim',[[axles[1]>rear?axles[1]+Ra:rear+.02,clear-.12],[axles[0]-Ra,clear-.12],[axles[0]-Ra,clear+spec.sill],[axles[1]>rear?axles[1]+Ra:rear+.02,clear+spec.sill]]);
@@ -85,14 +90,34 @@ function sides(S,spec,form) {
   }
   // Lamps wrapped round from both ends.
   const [l0,l1]=spec.light,[t0,t1]=spec.tail,long=spec.bus?.16:.4;
-  if (!spec.classic) { // conventional tractors carry both lenses on the separate fenders
+  if (spec.lamp) {
+    const {Y,z,S:e,style,day,low}=spec.lamp;
+    if (z>.02 && style!=='round') {
+      const body=[[front+.1,Y[0]],[front-z*.4,lerp(Y[0],e[0],.3)],[front-z,e[0]],[front-z-.015,e[1]],[front-z*.4,lerp(Y[1],e[1],.4)],[front+.1,Y[1]]];
+      S.add('side','lamp',round(body,.012));
+      if (day==='top' || day==='hook') S.add('side','seamB',[[front+.1,Y[1]-.024],[front-z*.4,lerp(Y[1],e[1],.4)-.022],[front-z*.93,e[1]-.016],[front-z*.93,e[1]-.004],[front-z*.4,lerp(Y[1],e[1],.4)-.006],[front+.1,Y[1]-.006]]);
+      S.add('side','amber',round([[front-z*.62,lerp(Y[0],e[0],.72)+.012],[front-z*.95,e[0]+.012],[front-z*.95,e[0]+.03],[front-z*.62,lerp(Y[0],e[0],.72)+.034]],.004));
+    } else if (style==='round') S.add('side','amber',rect(front-.2,Y[0]+.02,front-.08,Y[0]+.06,.01));
+    if (low) S.add('side','lamp',rect(front-.13,low[2],front+.1,low[3],.02));
+    // Where the bumper's skin ends: from the lamp down to the arch.
+    const a=axles[0]+Ra*.66,b=R+Ra*.76,to=Math.max(a+.02,front-z+.03);
+    if (!spec.bed && !spec.cargo) S.add('side','seamA',[[to,e[0]-.002],[a,b],[a+.006,b-.004],[to+.007,e[0]-.002]]);
+    if (!spec.cargo && !spec.bed) {S.add('side','amber',rect(front-.3,clear+.27,front-.2,clear+.295,.006));S.add('side','lamp',rect(front-.31,clear+.26,front-.19,clear+.305,.008));}
+  } else if (!spec.classic) { // conventional tractors carry both lenses on the separate fenders
     S.add('side','lamp',round([[front+.1,l0],[front-.12,l0+.005],[front-long,l1-.05],[front-long-.06,l1+.02],[front+.1,l1+.005]],.015));
     S.add('side','amber',rect(front-long*.82,l1-.045,front-long*.5,l1-.01,.008));
   }
-  if (!spec.cargo && !spec.tractor) {
-    const tall=t1-t0>.2,len=tall?.13:.34;
-    S.add('side','lamp',round([[rear-.1,t0],[rear+.1,t0+.005],[rear+len,t0+(tall?.03:.05)],[rear+len,t1-.015],[rear-.1,t1]],.015));
-  }
+  if (spec.tails) {
+    const {Y,z,S:e,column}=spec.tails;
+    S.add('side','lamp',round([[rear-.1,Y[0]],[rear+z*.35,lerp(Y[0],e[0],.25)],[rear+z,e[0]],[rear+z+.015,e[1]],[rear+z*.35,lerp(Y[1],e[1],.3)],[rear-.1,Y[1]]],.014));
+    if (column) S.add('side','lamp',round([[rear-.1,column[1]],[rear+.13,column[1]],[rear+.24,column[2]],[rear-.1,column[2]]],.02));
+    const a=axles[1]-Ra*.72,b=R+Ra*.7,to=Math.min(a-.02,rear+z*.8); // the rear bumper's own line, from the wheel to the lamp
+    if (!spec.bed && !spec.panel) S.add('side','seamA',[[a,b],[to,Math.min(e[0],Y[0])-.004],[to+.007,Math.min(e[0],Y[0])-.004],[a+.005,b+.005]]);
+    if (!spec.bed && !spec.panel) {S.add('side','lamp',rect(rear+.16,clear+.27,rear+.27,clear+.3,.008));}
+  } else if (!spec.cargo && !spec.tractor && !spec.bus) S.add('side','lamp',rect(rear-.1,t0,rear+.13,t1,.015));
+  if (spec.slide) S.add('side','trim',[[rear+.42,belt(rear+.5)-.13],[panes[0][1],belt(panes[0][1])-.13],[panes[0][1],belt(panes[0][1])-.118],[rear+.42,belt(rear+.5)-.118]]);
+  if (spec.bed) S.add('side','trim',rect(rear-.1,clear-.1,axles[1]-Ra*.9,spec.place[1]-.1,.02));
+  if (spec.lowBumper) for (const [a,b] of [[front-.42,front+.1],[rear-.1,rear+.36]]) S.add('side','trim',rect(a,clear-.1,b,spec.lowBumper-.02,.04));
 }
 
 function above(S,spec,form) {
@@ -104,7 +129,7 @@ function above(S,spec,form) {
   S.add('top','trim',[...seq(sh-.005,sf+.02,10).map(z=>[z,A(z)+.02]),...seq(sf+.02,sh-.005,10).map(z=>[z,-A(z)-.02])]);
   S.add('top','glass',[...glassZ.map(z=>[z,A(z)-.015]),...glassZ.toReversed().map(z=>[z,-A(z)+.015])]);
   S.add('top','trim',round([[sf-.06,A(sf)+.02],[sf+.07,A(sf)-.03],[sf+.1,A(sf)*.5],[sf+.1,-A(sf)*.5],[sf+.07,-A(sf)+.03],[sf-.06,-A(sf)-.02]],.03));
-  if (spec.back) {
+  if (spec.back && !spec.rearPane) {
     const [bh,bf]=spec.back,list=seq(bf+.02,bh-.02,8);
     S.add('top','trim',[...seq(bf,bh,8).map(z=>[z,A(z)+.01]),...seq(bh,bf,8).map(z=>[z,-A(z)-.01])]);
     S.add('top','glass',[...list.map(z=>[z,A(z)-.02]),...list.toReversed().map(z=>[z,-A(z)+.02])]);
@@ -146,20 +171,74 @@ function face(S,spec,form) {
   }
   S.add('front','trim',[[-w(sf)-.01,H(sf)-.02],[w(sf)+.01,H(sf)-.02],[w(sh)+.01,H(sh)+.01],[-w(sh)-.01,H(sh)+.01]]);
   S.add('front','glass',round([[-w(sf)+.02,H(sf)+.015],[w(sf)-.02,H(sf)+.015],[w(sh)-.03,H(sh)-.02],[-w(sh)+.03,H(sh)-.02]],.04));
-  // Lamps: a dark housing with its bulbs, running to the corner.
-  const gx=half*(spec.bed || spec.cargo || spec.tractor?.6:.5),lampIn=gx+.035,hx=half*1.02;
-  S.add('front','lamp',round([[lampIn,l0+.005],[hx,l0+.005],[hx,l1+.005],[lampIn+.04,l1-.005]],.02));
-  const mid=(l0+l1)/2,big=Math.min(.05,(l1-l0)*.36);
-  for (const x of [lampIn+.1,lampIn+.1+big*2.5]) if (x+big<half*.97) S.add('front','bright',arc(x,mid-.004,big,0,6.283,14));
-  S.add('front','bright',round([[lampIn+.02,l1-.028],[half*.96,l1-.02],[half*.96,l1-.006],[lampIn+.05,l1-.012]],.004,1));
-  S.add('front','amber',round([[half*.875,l0+.02],[half*.955,l0+.022],[half*.955,l1-.035],[half*.89,l1-.035]],.01));
-  // Grille, lower intake, plate, badge.
-  const g1=l1-.01,g0=spec.bed || spec.cargo || spec.tractor?l0-.16:l0-.1;
-  S.add('front','trim',trap(gx*.86,g0,gx,g1,.035));
-  if (spec.grille==='chrome') S.add('front','bright',[trap(gx*.89,g0-.022,gx*1.03,g1+.016,.04),trap(gx*.84,g0+.012,gx*.97,g1-.016,.03)]);
-  S.add('front','trim',trap(half*.5,clear+.07,half*.56,Math.min(g0-.07,clear+.17),.03));
-  S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+.025,.02));
-  for (const x of [half*.8]) if (!spec.tractor) {S.add('front','trim',rect(x-.075,clear+.07,x+.075,clear+.17,.03));S.add('front','bright',arc(x,clear+.12,.026,0,6.283,10));}
+  const {lamp,mouth,intake,gap}=spec,X=half*1.02;
+  if (!lamp) { // the aero tractor: lamps in the hood's corners beside a tall grille
+    const gx=half*.6,x0=gx+.035,mid=(l0+l1)/2,big=Math.min(.05,(l1-l0)*.36),g0=l0-.16,g1=l1-.01;
+    S.add('front','lamp',round([[x0,l0+.005],[X,l0+.005],[X,l1+.005],[x0+.04,l1-.005]],.02));
+    for (const x of [x0+.1,x0+.1+big*2.5]) if (x+big<half*.97) S.add('front','bright',arc(x,mid-.004,big,0,6.283,14));
+    S.add('front','amber',round([[half*.875,l0+.02],[half*.955,l0+.022],[half*.955,l1-.035],[half*.89,l1-.035]],.01));
+    S.add('front','trim',trap(gx*.86,g0,gx,g1,.035));
+    S.add('front','bright',[trap(gx*.89,g0-.022,gx*1.03,g1+.016,.04),trap(gx*.84,g0+.012,gx*.97,g1-.016,.03)]);
+    S.add('front','trim',trap(half*.5,clear+.07,half*.56,Math.min(g0-.07,clear+.17),.03));
+    S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+.025,.02));
+    return;
+  }
+  // The day lamp is marked in the second seam's channel, which only a lamp reads as light.
+  const {style,day,x:lx,y:ly,Y:lY}=lamp,x0=half*lx,ym=(ly[0]+ly[1])/2,tall=ly[1]-ly[0];
+  if (style==='round') {
+    const r=tall/2,cx=x0+r+.02;
+    S.add('front','lamp',arc(cx,ym,r,0,6.283,22));
+    S.add('front','bright',[arc(cx,ym,r+.014,0,6.283,22),arc(cx,ym,r+.002,0,6.283,22)]);
+    S.add('front','bright',arc(cx,ym,r*.52,0,6.283,16));
+    S.add('front','seamB',[arc(cx,ym,r*.95,.25,2.9,14),arc(cx,ym,r*.76,2.9,.25,14)].flat());
+    S.add('front','amber',arc(cx+r+.07,ym-.035,.034,0,6.283,10));S.add('front','lamp',arc(cx+r+.07,ym-.035,.036,0,6.283,10));
+  } else {
+    const foot=t=>lerp(ly[0],lY[0],t),head=t=>lerp(ly[1],lY[1],t),at=(t,v)=>[lerp(x0,X,t),lerp(foot(t),head(t),v)];
+    S.add('front','lamp',round([at(0,0),at(.45,-.02),at(1,0),at(1,1),at(.45,1.02),at(.05,1)],.014));
+    const W=X-x0;
+    if (style==='reflector') { // clear glass over a big bowl and a small one
+      const r=Math.min(tall*.4,.058);
+      S.add('front','bright',arc(x0+W*.36,ym+.002,r,0,6.283,14));S.add('front','bright',arc(x0+W*.36+r*2.15,lerp(ym,(lY[0]+lY[1])/2,.4),r*.82,0,6.283,12));
+      S.add('front','amber',round([at(.74,.12),at(.9,.12),at(.9,.8),at(.78,.8)],.01));
+    } else if (style==='square') { // two lit blocks one over the other
+      for (const [a,b] of [[.12,.42],[.52,.84]]) S.add('front','bright',round([at(.2,a),at(.62,a),at(.62,b),at(.2,b)],.012));
+      S.add('front','amber',round([at(.7,.08),at(.86,.08),at(.86,.62),at(.7,.62)],.008));
+    } else if (style==='slim') { // small lenses deep in a dark case
+      const r=Math.max(.017,Math.min(.026,tall*.3));
+      for (const t of [.3,.48,.64]) S.add('front','bright',arc(...at(t,.46),r,0,6.283,10));
+      S.add('front','amber',round([at(.76,.1),at(.9,.1),at(.9,.34),at(.76,.34)],.004));
+    }
+    if (day==='top' || day==='hook') S.add('front','seamB',[at(.03,.99),at(1,.97),at(1,.78),at(.05,.8)]);
+    if (day==='foot' || day==='hook') S.add('front','seamB',day==='foot'?[at(.02,.03),at(.72,.03),at(.7,.2),at(.04,.2)]:[at(.0,.05),at(.1,.05),at(.12,.97),at(.02,.97)]);
+  }
+  if (lamp.low) { // the main lamps in the bumper, under the day strip
+    const [a,b,y0,y1]=lamp.low;
+    S.add('front','lamp',rect(half*a,y0,half*b,y1,.03));
+    for (const t of [.3,.7]) S.add('front','bright',arc(half*lerp(a,b,t),(y0+y1)/2,(y1-y0)*.27,0,6.283,12));
+  }
+  // The mouth, what it breathes through lower down, pockets at the corners, a lip that is never painted.
+  const g0=mouth[2],g1=mouth[3],m0=half*mouth[0],m1=half*mouth[1];
+  {
+    S.add('front','trim',trap(m0,g0,m1,g1,Math.min(.05,(g1-g0)*.35)));
+    if (spec.grille==='chrome') S.add('front','bright',[trap(m0+.022,g0-.02,m1+.026,g1+.018,.05),trap(m0+.002,g0+.002,m1+.002,g1-.002,.035)]);
+    else if (spec.trim==='bright') S.add('front','bright',[trap(m0+.008,g0-.01,m1+.01,g1+.002,.05),trap(m0,g0,m1,g1+.02,.05)]);
+  }
+  if (intake) S.add('front','trim',trap(half*intake[0],intake[2],half*intake[1],intake[3],.03));
+  const foot=clear+.15; // where the painted nose ends: nothing below it, and pockets keep a hand's breadth of paint under them
+  if (gap) {
+    const [a,b,g,h]=gap,y0=Math.max(g,foot+.05),y1=Math.max(h,y0+.1);
+    S.add('front','trim',round([[half*a,y0],[half*b,y0+.01],[half*(b+.02),y1],[half*(a+.05),y1-.02]],.025));
+    if (y1-y0>.12) {S.add('front','lamp',rect(half*lerp(a,b,.3),lerp(y0,y1,.4),half*lerp(a,b,.78),lerp(y0,y1,.62),.012));S.add('front','bright',rect(half*lerp(a,b,.36),lerp(y0,y1,.45),half*lerp(a,b,.72),lerp(y0,y1,.57),.008));}
+  } else if (!spec.tractor && !spec.bumper && !lamp?.low) {S.add('front','trim',rect(half*.8-.075,foot+.035,half*.8+.075,foot+.135,.03));S.add('front','lamp',arc(half*.8,foot+.085,.034,0,6.283,12));S.add('front','bright',arc(half*.8,foot+.085,.026,0,6.283,10));}
+  if (spec.bumper) {
+    const [b0,b1]=spec.bumper;
+    S.add('front',spec.grille==='chrome'?'bright':'trim',trap(half*1.05,b0,half*1.05,b1,.03));
+    if (intake) S.add('front','trim',trap(half*intake[0],intake[2],half*intake[1],intake[3],.02));
+  }
+  if (spec.lowBumper) S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,spec.lowBumper,.04));
+  S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+(spec.cladding?.09:.035),.02));
+  if (spec.cladding && !spec.bumper) S.add('front','trim',round([[half*.93,clear],[half*1.05,clear],[half*1.05,spec.radius+.3],[half*.985,spec.radius+.26]],.02));
+  if (spec.skid) S.add('front','bright',round([[-half*.44,clear+.02],[half*.44,clear+.02],[half*.5,clear+.085],[-half*.5,clear+.085]],.02));
   void front;
 }
 
@@ -167,35 +246,58 @@ function tail(S,spec,form) {
   const half=spec.width/2,{clear,rear}=spec,[t0,t1]=spec.tail;
   if (spec.cargo || spec.tractor) return;
   const tall=t1-t0>.2,trap=(x0,y0,x1,y1,r=.03)=>round([[-x0,y0],[x0,y0],[x1,y1],[-x1,y1]],r);
-  if (spec.back) {
+  if (spec.back && !spec.rearPane) {
     const [bh,bf]=spec.back,w=z=>form.wide(z,form.top(z))-form.edge;
     if (spec.bed) {
       S.add('rear','trim',round([[-w(bf)+.02,form.belt(-.9)+.1],[w(bf)-.02,form.belt(-.9)+.1],[w(bh)-.05,spec.height-.13],[-w(bh)+.05,spec.height-.13]],.05));
       S.add('rear','glass',round([[-w(bf)+.05,form.belt(-.9)+.13],[w(bf)-.05,form.belt(-.9)+.13],[w(bh)-.08,spec.height-.16],[-w(bh)+.08,spec.height-.16]],.05));
     } else {
-      S.add('rear','trim',round([[-w(bf)-.0,form.top(bf)-.01],[w(bf),form.top(bf)-.01],[w(bh),form.top(bh)+.01],[-w(bh),form.top(bh)+.01]],.04));
-      S.add('rear','glass',round([[-w(bf)+.04,form.top(bf)+.02],[w(bf)-.04,form.top(bf)+.02],[w(bh)-.04,form.top(bh)-.02],[-w(bh)+.04,form.top(bh)-.02]],.04));
+      // The same outline as from above, so that the pane's edge runs on where one view takes over from the other.
+      const pane=(a,b,by,up)=>{const r=seq(a,b,8).map(z=>[w(z)-by,form.top(z)]);r[0][1]-=up;r[8][1]+=up;return round([...r,...r.toReversed().map(([x,y])=>[-x,y])],.04);};
+      S.add('rear','trim',pane(bf,bh,.005,.01));S.add('rear','glass',pane(bf+.02,bh-.02,.035,0));
     }
   }
-  const x0=half*(tall?.76:.5);
-  S.add('rear','lamp',round([[x0,t0],[half*1.03,t0],[half*1.03,t1],[x0+(tall?.02:.05),t1]],.02));
-  S.add('rear','amber',rect(Math.max(x0+.03,half*.8),lerp(t0,t1,.12),half*.95,lerp(t0,t1,.32),.01));
-  S.add('rear','bright',rect(x0+.03,lerp(t0,t1,tall?.42:.14),tall?half*.94:half*.72,lerp(t0,t1,tall?.6:.42),.01));
+  if (spec.tails) {
+    const {x,y,Y,bar,bars,column}=spec.tails,a=half*x,X=half*1.03,at=(t,v)=>[lerp(a,X,t),lerp(lerp(y[0],Y[0],t),lerp(y[1],Y[1],t),v)];
+    if (bars) for (let k=0;k<bars;k++) {const w=(X-a)/bars;S.add('rear','lamp',round([[a+k*w+.012,Y[0]],[a+(k+1)*w-.012,Y[0]],[a+(k+1)*w-.004,Y[1]],[a+k*w+.02,Y[1]]],.012));}
+    else S.add('rear','lamp',round([at(0,0),at(1,0),at(1,1),at(0,1)],.016));
+    if (column) S.add('rear','lamp',round([[half*column[0],column[1]],[X,column[1]],[X,column[2]],[half*(column[0]+.02),column[2]]],.02));
+    if (bar) S.add('rear','lamp',[[-a,y[1]-.03],[a,y[1]-.03],[a,y[1]-.008],[-a,y[1]-.008]]);
+    if (bars) S.add('rear','bright',rect(a+.03,lerp(Y[0],Y[1],.12),a+(X-a)/bars-.03,lerp(Y[0],Y[1],.34),.006));
+    else if (t1-t0>.2 && !column) {S.add('rear','amber',round([at(.12,.1),at(.8,.1),at(.8,.3),at(.12,.3)],.01));S.add('rear','bright',round([at(.12,.36),at(.8,.36),at(.8,.52),at(.12,.52)],.01));}
+    else {S.add('rear','bright',round([at(.06,.12),at(.34,.12),at(.34,.42),at(.08,.42)],.008));S.add('rear','amber',round([at(.42,.12),at(.72,.12),at(.72,.4),at(.42,.4)],.008));}
+  } else {
+    const x0=half*(tall?.76:.5);
+    S.add('rear','lamp',round([[x0,t0],[half*1.03,t0],[half*1.03,t1],[x0+(tall?.02:.05),t1]],.02));
+    S.add('rear','amber',rect(Math.max(x0+.03,half*.8),lerp(t0,t1,.12),half*.95,lerp(t0,t1,.32),.01));
+    S.add('rear','bright',rect(x0+.03,lerp(t0,t1,tall?.42:.14),tall?half*.94:half*.72,lerp(t0,t1,tall?.6:.42),.01));
+  }
   if (spec.bus) {
     S.add('rear','trim',trap(half*.8,.55,half*.8,1.3,.04));
     S.add('rear','glass',trap(half*.75,1.75,half*.72,2.5,.08));
     return;
   }
-  const py=spec.bed?t0-.3:spec.panel?clear+.45:Math.max(clear+.32,tall?t0-.16:t0-.15);
-  S.add('rear','trim',rect(-.2,py-.015,.2,py+.13,.02));
-  S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,clear+(spec.cladding?.16:.1),.02));
-  if (!tall) S.add('rear','seamA',round([[-half*.72,clear+.36],[half*.72,clear+.36],[half*.76,1.6],[-half*.76,1.6]],.06));
-  else if (spec.panel) {
+  const py=spec.place[1],hatch=spec.stern.find(p=>p[1]>=.03 && p[0]>.5)?.[0] ?? t0-.1,skirt=spec.lowBumper ?? clear+(spec.belly ? spec.belly-clear : .1);
+  if (spec.bed) S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,py-.02,.01)); // nothing painted under its bumper
+  if (!spec.bed) S.add('rear','trim',rect(-.21,py-.1,.21,py+.115,.025)); // the plate sits in a dark hollow
+  S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,skirt,.03));
+  if (spec.skid) S.add('rear','bright',round([[-half*.42,clear+.05],[half*.42,clear+.05],[half*.48,clear+.13],[-half*.48,clear+.13]],.02));
+  if (spec.bumper && !spec.bed) S.add('rear','trim',trap(half*1.05,spec.bumper[0],half*1.05,spec.bumper[1],.03));
+  if (spec.cladding && !spec.bumper) S.add('rear','trim',round([[half*.93,clear],[half*1.05,clear],[half*1.05,spec.radius+.3],[half*.985,spec.radius+.26]],.02));
+  if (!spec.bed && !spec.panel) for (const y of [Math.max(skirt+.05,clear+.195)]) {S.add('rear','lamp',rect(half*.62,y,half*.82,y+.028,.008));}
+  if (spec.panel) {
     S.add('rear','seamA',rect(0,clear+.2,half*.88,spec.height-.16,.06));
     S.add('rear','trim',rect(.1,1.3,half*.72,1.86,.06));S.add('rear','glass',rect(.12,1.32,half*.7,1.84,.05));
     S.add('rear','bright',[[.02,1.02],[.05,1.02],[.05,1.2],[.02,1.2]]);
-  } else if (spec.bed) S.add('rear','seamA',trap(half*.8,t0-.14,half*.82,spec.height,.04));
-  else S.add('rear','seamA',trap(half*.78,clear+.3,half*.74,spec.height-.06,.06));
+  } else if (spec.bed) S.add('rear','seamA',trap(half*.79,t0-.12,half*.79,spec.height,.03));
+  else if (spec.rearPane) { // a side-hung door behind the spare wheel
+    const [a,y0,b,y1]=spec.rearPane;
+    S.add('rear','trim',trap(half*a+.03,y0-.03,half*b+.03,y1+.03,.05));S.add('rear','glass',trap(half*a,y0,half*b,y1,.04));
+    S.add('rear','seamA',trap(half*.8,hatch+.02,half*.78,spec.height-.07,.04));
+  } else { // lid or hatch: up from the bumper, in by the lamps
+    const lid=spec.tails?half*spec.tails.x:half*.72;
+    S.add('rear','seamA',round([[-half*.8,hatch],[half*.8,hatch],[Math.max(lid,half*.5)+(tall?-.02:.0),t0],[tall?lid-.02:lid,t1+.02],[half*.74,Math.max(t1+.1,spec.height-.06)],[-half*.74,Math.max(t1+.1,spec.height-.06)],[-(tall?lid-.02:lid),t1+.02],[-(Math.max(lid,half*.5)+(tall?-.02:.0)),t0]],.03));
+  }
   void rear;
 }
 

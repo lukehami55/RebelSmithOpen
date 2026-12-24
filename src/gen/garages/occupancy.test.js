@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {deckParking,roofDemand} from './occupancy.js';
 import {parkCar} from './build.js';
 import {rng} from '../../core/rng.js';
-import {SPECS,TYPES} from '../../game/vehicles/specs.js';
+import {SPECS,TYPES,parkedBody} from '../../game/vehicles/specs.js';
+const familyOf=t=>[...new Set(Array.from({length:200},(_,i)=>parkedBody(t,(i+.5)/200)))];
 
 const pixels=gray=>({colour(x,z){this.r=this.g=this.b=gray(x,z);return true;}});
 test('sparse joints leave the upper deck quiet, clustered vehicle contrast increases demand',()=>{
@@ -46,7 +47,7 @@ test('both parking directions clear the guard wall and sit on the sloped slab',(
     const [,x,y,z,yaw,,,,body]=car,nose=Math.sign(Math.cos(yaw))*fv;
     assert.ok(Math.abs(y-5-.05*x)<1e-7);
     assert.ok(Math.abs(Math.tan(car.at(-1))*Math.cos(yaw)-.05)<1e-7);
-    for (const type of body===0?['sedan','coupe']:body===2?['suv','minivan']:[TYPES[body]]) {
+    for (const type of familyOf(TYPES[body])) {
       const s=SPECS[type],front=z*fv+(nose>0?s.front:-s.rear),rear=z*fv+(nose>0?s.rear:-s.front);
       assert.ok(front<(spine?2.43:2.65) && rear> -2.65);
     }

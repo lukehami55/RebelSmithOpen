@@ -5,8 +5,8 @@ import {buildWheel} from './wheel.js';
 import {pod} from './parts.js';
 import {M,Shell} from './shell.js';
 
-test('far family cars retain their actual crowns within their original triangle counts',()=>{
-  for (const [type,limit] of Object.entries({hatch:186,suv:200,pickup:214,minivan:200,trailer:212})) {
+test('far family cars retain their actual crowns within a small triangle count',()=>{
+  for (const [type,limit] of Object.entries({hatch:226,suv:226,cuvm:226,pickup:226,pickupn:226,minivan:226,trailer:212})) {
     const mesh=buildBody(type,'far'),spec=SPECS[type];
     assert.equal(Math.max(...mesh.p.filter((v,i)=>i%3===1)),spec.height,type);
     assert.ok(mesh.triangles<=limit,type);

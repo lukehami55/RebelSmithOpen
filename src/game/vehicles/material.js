@@ -7,6 +7,7 @@ import {skinOf} from './paint.js';
 import {SIZE} from './skin.js';
 import {SKIN_EMISSIVE,SKIN_FRAGMENT,SKIN_PARS} from './skin-shader.js';
 import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {PLATE_PARS,plateUniforms} from './plates.js';
 import {env} from '../../render/environment.js';
 import {seasonal} from '../../render/season-shade.js';
 import {RIDER_PARS,RIDER_POSE} from './rider-shader.js';
@@ -22,15 +23,19 @@ export function skinUniforms(type) {
   const seat=cabinOf(spec);
   // Negative means civilian. The spare components identify the cargo panel
   // or the hatch's lamp and glass datums without splitting the instance list.
-  const hatch=type==='hatch' || type==='suv' || type==='minivan';
-  const second=SECOND[spec.livery] ?? (spec.panel?[-2,0,0]:hatch?[-3,spec.tail[1],spec.back[1]]:[-1,0,0]);
+  const hatch=HATCHES.has(type),{mouth,intake,tails,lamp}=spec;
+  const garnish=tails && tails.y[1]-tails.y[0]<.2?(tails.y[0]+tails.y[1])/2+.067:spec.tail[1];
+  const second=SECOND[spec.livery] ?? (spec.panel?[-2,0,0]:hatch?[-3,garnish,spec.back[1]]:[-1,0,0]);
   return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...second)},
-    uGrille:{value:new THREE.Vector4(l0-(deep?.16:.1),l1-.01,half,spec.bus?0:style)},
+    uGrille:{value:new THREE.Vector4(mouth?mouth[2]:l0-(deep?.16:.1),mouth?mouth[3]:l1-.01,half,spec.bus?0:style)},
+    // The lower intake (foot, head, half width); then what the head lamps are: 1 a day strip beside the bulbs, -1 clear glass over bowls.
+    uLow:{value:new THREE.Vector4(intake?intake[2]:0,intake?intake[3]:0,intake?half*Math.max(intake[0],intake[1])+.01:0,lamp?.day?1:spec.old?-1:0)},
     uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
     uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},
-    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:1)},
+    uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:spec.bed || spec.panel || spec.livery || spec.tall>1.6?2:1)},
     dispose() {this.uSkin0.value.dispose();this.uSkin1.value.dispose();}};
 }
+const HATCHES=new Set(['hatch','suv','minivan','cuvs','cuvm','cuvl']);
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
 
 /** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. */
@@ -39,15 +44,17 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
   const uBand={value:new THREE.Vector4(...band)};
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uBand,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
+    Object.assign(shader.uniforms,uniforms,plateUniforms,{uBand,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
     if (skin) {const {dispose,...own}=skin;void dispose;Object.assign(shader.uniforms,own);}
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 aColor;attribute vec3 aSurf;attribute vec4 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
       uniform vec3 uViewer;uniform float uTime;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;
       #ifdef SKIN
-      attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;
+      attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
+      uniform vec4 uPlateGround;varying float vPlateSeed; // whole steps, the same at every corner: 'flat' would cost a geometry shader for every car on Direct3D
       #endif
+      uniform float uNight;
       ${WEAR_VERTEX}`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
       vBody=aColor;vPaint=aPaint.rgb;vSurf=aSurf.xy/255.;vWear=aWear;vAt=position;vEdge=aEdge;
@@ -58,17 +65,27 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       vStand=aPaint.w<0.?aPaint.w:floor(aPaint.w)/256.;
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
       // Optional work fittings share the lamp tag channel and body draw.
-      if (kind>8.5) {
+      if (kind>8.5 && kind<9.5) {
         if (fract(abs(vStand))<.55) transformed=vec3(0.);
         kind=0.;
       }
+      #ifdef SKIN
+      if (kind>10.5) { // the front plate, where the state has one
+        if (uPlateGround.w<.5) transformed=vec3(0.);
+        kind=0.;
+      }
+      // By paint and age, which stay with a car: the same letters parked and taken.
+      vPlateSeed=floor(4096.*fract(sin(dot(aPaint.rgb,vec3(127.1,311.7,74.7))+(aPaint.w<0.?floor((-aPaint.w-1.)*256.+.5):floor(aPaint.w))*1.713)*43758.547));
+      #endif
       float left=step(aLights.z,-.5)*step(-2.5,aLights.z)+step(1.5,aLights.z)*step(aLights.z,2.5),right=step(.5,aLights.z)*step(aLights.z,2.5);
       float flash=step(2.5,aLights.z),beat=step(.0,sin(uTime*11.)*sin(uTime*37.));
-      vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(.3*aLights.x+1.15*aLights.y):
+      // Tail lamps burn with the low beams, not with day lamps. By day a brake lamp has the sun to beat.
+      vec2 rear=vec2(smoothstep(.45,.9,aLights.x)*(.3+.35*(1.-uNight)),aLights.y*(1.15+.75*(1.-uNight)));
+      vGlow=kind<.5?vec3(0.):kind<1.5?vec3(1.,.93,.82)*5.*aLights.x:kind<2.5?vec3(1.,.008,.006)*(rear.x+rear.y):
         kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:kind<5.5?vec3(1.,.97,.92)*2.2*aLights.w:
-        kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:vec3(1.,.01,.02)*5.*flash*(1.-beat);
+        kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:kind<8.5?vec3(1.,.01,.02)*5.*flash*(1.-beat):vec3(1.,.008,.006)*1.25*rear.y;
       #ifdef SKIN
-      vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;
+      vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;vTail=rear;
       #ifdef INTERIOR
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
       #endif
@@ -81,8 +98,9 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       uniform vec4 uBand;uniform float uNight,uFilm,uShower,uSalt;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;float seasonCar=0.;
       #ifdef SKIN
-      varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;
+      varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
       ${SKIN_PARS}
+      ${PLATE_PARS}
       #endif
       ${WEAR_FRAGMENT}`)
       .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
@@ -91,7 +109,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
       diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
       float bodyRough=vSurf.x,bodyMetal=vSurf.y;
-      float age=vStand<0.?-vStand-1.:vStand,film=max(uFilm,uShower*.7);
+      float age=floor((vStand<0.?-vStand-1.:vStand)*256.+.5)/256.,film=max(uFilm,uShower*.7);
       #ifdef WHEEL
       // Spokes smear into a disc before they can strobe.
       float rim=1.-smoothstep(.6,.69,length(vAt.yz));
@@ -139,6 +157,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-5'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-12'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

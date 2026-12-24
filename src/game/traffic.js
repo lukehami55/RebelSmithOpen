@@ -17,13 +17,47 @@ import {walkGap,playerObstacle} from './traffic/negotiation.js';
 import {createErrands} from './traffic/errands.js';
 import {heal} from './traffic/heal.js';
 import {rng} from '../core/rng.js';
-import {clamp,damp,dampAngle,wrap} from './core/math.js';
+import {clamp,damp,dampAngle,smoothstep,wrap} from './core/math.js';
 import {discOverlap} from './physics/shapes.js';
 import {clearFraction} from './camera.js';
 import {env} from '../render/environment.js';
 
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars are kept, where they can be seen; seconds between looks at a lane
+
+/** Yellow cabs among sedans and minivans, from the share of the streets about that are built up like a big city's. */
+export const cabsOf=dense=>.07*smoothstep(.5,.9,dense);
+const chanceOf=(who,k)=>who*k-Math.floor(who*k);
+/** What a driver shows ahead: 0 nothing, .35 day lamps (the newer cars), 1 low beams with the tail lamps. Each has a dusk and a
+ *  rain of their own; a few forget, and drive into the dark on day lamps alone. */
+export function headOf(spec,f,night,rain) {
+  if (spec.motorcycle) return 1;
+  const who=f.who,forgets=chanceOf(who,37.7)<.05,late=chanceOf(who,13.1);
+  if (night>(forgets?.8:.08+.24*late) || rain>.1+.3*late && !forgets) return 1;
+  return (spec.lamp?.day || f.finish<(spec.old?24:96) || spec.bus) && !spec.trailer?.35:0;
+}
+// Roll (radians at 1 g of cornering), by how high and soft a body stands.
+const rollOf=s=>s.bus || s.cargo?.17:s.panel?.16:s.bed?.145:s.tractor?.1:s.height>1.6?.13:s.height<1.4?.075:.1;
+/** Body roll and dive as damped springs about 1.4 Hz. turned: the change of heading this step. */
+export function sway(car,dt,turned) {
+  if (!(dt>0)) return;
+  const s=car.spec,h=Math.min(dt,.05),K=s.mass>4000?46:78,C=2*.3*Math.sqrt(K);
+  const lean=clamp(turned/dt*car.v/9.81,-.42,.42)*rollOf(s),dive=clamp(-(car.v>.05?car.a:0)/9.81,-.35,.6)*(s.mass>4000?.035:.062);
+  // Come to rest: exactly still, so that nothing is written for it again.
+  if (Math.abs(lean)+Math.abs(dive)<2e-4 && Math.abs(car.roll)+Math.abs(car.tilt)<4e-4 && Math.abs(car.leanV ?? 0)+Math.abs(car.tiltV ?? 0)<2e-3) {car.roll=car.tilt=car.leanV=car.tiltV=0;return;}
+  for (let k=0;k<2;k++) { // half steps: steady at 20 frames a second
+    car.leanV=(car.leanV ?? 0)+((lean-car.roll)*K-(car.leanV ?? 0)*C)*h/2;car.roll+=car.leanV*h/2;
+    car.tiltV=(car.tiltV ?? 0)+((dive-car.tilt)*K-(car.tiltV ?? 0)*C)*h/2;car.tilt+=car.tiltV*h/2;
+  }
+}
+/** The wheels stay on the road while the body moves over them. */
+function hubsOf(car) {
+  const s=car.spec,f=car.fleet,x=s.track/2,still=Math.abs(car.roll)+Math.abs(car.tilt)<.0015;
+  if (still) {if (f.hubs===f.sprung) f.hubs=null;return;}
+  if (f.hubs && f.hubs!==f.sprung) return;
+  const h=f.hubs=f.sprung ??=new Float32Array(4);
+  for (let k=0;k<4;k++) h[k]=s.radius-(k%2?-x:x)*Math.sin(car.roll)+s.axles[k>>1]*Math.sin(car.tilt);
+}
 
 // A patch of free asphalt can be the oncoming lane, a shoulder or the
 // unopened end of a turn pocket. Check the adjacent lane at every sample.
@@ -70,6 +104,16 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (d<SIM+300 && elapsed-(car.awaySince??=elapsed)<8) return;
     drop(car);
   }
+  // Yellow cabs belong to the few places built up from one end to the other; a small town's one dense block has none.
+  let cabs=0,cabsAt=-1e9;
+  function cabShare() {
+    if (elapsed-cabsAt>5 || elapsed<cabsAt) {
+      let dense=0,all=0;
+      for (const l of index.list) if (!l.isLink && !l.minor && !l.freeway) {all+=l.length;if ((l.density ?? 0)>=36) dense+=l.length;}
+      cabs=cabsOf(all?dense/all:0);cabsAt=elapsed;
+    }
+    return cabs;
+  }
   function make(lane,s,type=pickType(lane,hour(),R)) {
     const spec=SPECS[type],len=spec.front-spec.end,heavy=spec.mass>4000;
     // Desired speed: most drive a little over the limit on fast roads, under it on small ones.
@@ -85,7 +129,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const lead=leaderOf(car);
     if (lead.gap<200) car.v=Math.min(car.v,lead.v+Math.sqrt(2*2*Math.max(0,lead.gap-3)));
     car.onBump=(speed,by)=>bump(car,speed,by);
-    car.fleet=fleet.add({type,route:lane.cls,paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
+    car.fleet=fleet.add({type,cabs:cabShare(),paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
     cars.push(car);
     if (SPECS[type].tractor) hitch(car);
@@ -100,7 +144,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   /** A trailer on a tractor's fifth wheel: its own body, posed from the hitch. */
   function hitch(car) {
     const tr={id:++id,mode:'towed',lane:null,spec:T,type:'trailer',x:car.x,y:car.y,z:car.z,yaw:car.yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:T.front-T.end,width:T.width,height:T.height,mass:T.mass,rest:0,fire:burner.state(),smoke:0,len:T.front-T.end,v:0,a:0,hp:100,tractor:car};
-    tr.fleet=fleet.add({type:'trailer',route:car.lane?.cls,paint:T.fixedPaint});
+    tr.fleet=fleet.add({type:'trailer',paint:T.fixedPaint});
     tr.onBump=(speed,by)=>{if (speed>1.2) unhitch(car);bump(tr,speed,by);};
     car.trailer=tr;car.len=rigOf(car.type);
     cars.push(tr);
@@ -186,8 +230,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     }
     const y=(y0+y1)/2;
     car.y=snap?y:damp(car.y,y,16,dt);
-    car.tilt=damp(car.tilt,clamp(-car.a*.006,-.03,.035),5,dt);
-    car.pitch=-Math.atan2(y0-y1,wb)+car.tilt*-1;
+    // The body on its springs: it dives under the brakes, leans out of a turn, and rocks once or twice after a stop.
+    if (snap || spec.motorcycle || d>NEAR_POSE) {car.tilt=damp(car.tilt,0,5,dt);car.tiltV=car.leanV=0;}
+    else sway(car,dt,wrap(car.yaw-priorYaw));
+    car.pitch=-Math.atan2(y0-y1,wb)+car.tilt;
     const f=car.fleet;
     if (spec.motorcycle) {
       // A bike turns about the rear contact. Curvature gives the fork
@@ -198,11 +244,12 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       f.steer=damp(f.steer,clamp(Math.atan(wb*omega/Math.max(2,car.v)),-.38,.38),9,dt);
       car.pitch=-Math.atan2(y0-y1,wb);
     } else {
-      car.roll=damp(car.roll,0,4,dt);
+      if (snap || d>NEAR_POSE) car.roll=damp(car.roll,0,4,dt);
+      hubsOf(car);
       f.steer=damp(f.steer,clamp(steer,-.55,.55),9,dt);
     }
     f.wheelAngle=(f.wheelAngle+car.v*dt/spec.radius)%(Math.PI*2);
-    f.spin=car.v/spec.radius;f.lights.head=spec.motorcycle || env.uNight.value>.35?1:0;
+    f.spin=car.v/spec.radius;f.lights.head=headOf(spec,f,env.uNight.value,env.uRain.value);
     sync(car);
     if (car.trailer?.mode==='towed') tow(car,dt,snap);
   }

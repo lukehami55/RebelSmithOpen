@@ -43,7 +43,7 @@ test('police body styles, missing panels, truck damage and the independent repla
     ({...truck,kind:'police',variant,z:-15-i*10}));
   const game={truck,cars,focus:cars[0],strips:[],health:100};
   visuals.update(1/60,game);
-  assert.deepEqual([...entries].map(e=>e.type),['pickup','police','coupe','suv','pickup','sedan']);
+  assert.deepEqual([...entries].map(e=>e.type),['pickup','police','coupe','cuvl','pickup','sedann']);
   const bed=scene.getObjectByName('Ribbed bed liner'),attr=bed.geometry.attributes;
   const before=attr.position.array.slice(),clean=attr.color.array.slice();
   game.health=18;

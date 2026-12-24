@@ -13,6 +13,9 @@ The course database is available under ODbL 1.0. Rebuild with tools/disc-survey.
 https://www.openstreetmap.org/copyright   https://opendatacommons.org/licenses/odbl/1-0/
 State boundaries from the U.S. Census Bureau 2010 cartographic boundary files.
 
+NUMBER PLATES BY STATE (src/game/vehicles/plates.js)
+U.S. Census Bureau state outlines (public domain), reduced to a grid of a fifth of a degree.
+
 DATA (read live in the browser)
 Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), which include
 (c) OpenStreetMap contributors, Microsoft ML Buildings and other sources.
@@ -60,7 +63,8 @@ Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and a
 Concrete034 and others), CC0.
 Vegetation, building and recreation assets: see assets/*/SOURCES.md.
 Player car: Car Concept, Eric Chadwick / Darmstadt Graphics Group GmbH, 2024, CC BY 4.0
-(geometry compressed, textures re-encoded, model rescaled, wheels rigged and materials adjusted).
+(changed: geometry compressed, textures re-encoded, the Khronos and 3D Commerce marks painted out of the tyres and
+number plate, model rescaled, wheels rigged and materials adjusted).
 https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
 Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
 (compressed, rescaled, rotor blur added; changed: the name and mark on the hull are painted over).

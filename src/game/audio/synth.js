@@ -22,23 +22,79 @@ export function pink(rate,seconds,seed=3) {
   return out;
 }
 
+/** Firings a second each engine recording is made at. Between them the two nearest are blended, so the pipes keep their own pitch as the revs climb. */
+export const FIRES=[58,122,240,430];
+// What pipes, box and block ring at: [Hz, sharpness, share on a closed throttle, share under load].
+const PIPES=[[92,2.6,1,1],[178,3.2,.62,.95],[335,3.4,.26,.8],[640,3.2,.09,.62],[1180,2.8,.03,.46],[2150,2.2,.008,.27]];
 /**
- * One engine layer: a V8-like firing train at `fire` Hz. load 0 is smooth overrun, 1 is full throttle.
- * A whole number of engine cycles, so it loops.
+ * An eight running steadily at `fire` firings a second. load 0: throttle shut, soft pulses through long pipes; 1: open, hard
+ * pulses with a rasp; pops: fuel that lights in the pipes when the throttle is let go.
  */
-export function engineLoop(rate,load,fire=80,seconds=3) {
-  const cycles=Math.round(seconds*fire/8),n=Math.round(cycles*8/fire*rate),d=new Float32Array(n),r=noiseSource(load>.5?91:37);
+export function engineLoop(rate,load,fire=80,{seconds=2,pops=0}={}) {
+  const cycles=Math.max(6,Math.round(seconds*fire/8)),n=Math.round(cycles*8/fire*rate),d=new Float32Array(n),r=noiseSource(91-54*load+pops*13+fire);
+  // Firing strengths repeat each engine cycle; the odd ones give the burble. At idle no two are alike.
+  const bank=[1,.66,.96,.55,1.08,.76,.7,.98],late=[0,.09,-.05,.1,.02,-.08,.06,-.03],loose=.05+.22*Math.max(0,1-fire/150),strength=Array.from({length:cycles*8},(_,k)=>bank[k%8]*(1+r()*loose));
+  const bang=Array.from({length:cycles*8},()=>pops && (r()*.5+.5)<pops?1.5+1.5*Math.abs(r()):0);
+  const x=new Float32Array(n),fall=(1/(.0032-.0016*load))/rate,open=(1/.0085)/rate;
+  let u=0,k=0,age=0,hiss=0;
+  for (let i=0;i<n;i++) {
+    u=i/rate*fire;
+    let at=Math.floor(u);
+    const from=u-at;
+    if (from<late[at%8]) at--; else if (from>=1+late[(at+1)%8]) at++; // pipes of unequal length
+    if (at>k) {k=at;age=0;}
+    const j=k%(cycles*8),push=strength[j]*(Math.exp(-age*fall)-.55*Math.exp(-age*open)*Math.min(1,age*open));
+    hiss+=(r()-hiss)*(.25+.4*load);
+    x[i]=push*(1+hiss*(.25+.9*load))+hiss*(.012+.05*load)+(bang[j]?bang[j]*r()*Math.exp(-age*220/rate):0);
+    age++;
+  }
+  let mean=0;
+  for (const v of x) mean+=v;
+  mean/=n;
+  // Twice round, so that the end rings into the beginning.
+  for (const [hz,q,shut,wide] of PIPES) {
+    const w=TAU*hz/rate,a=Math.sin(w)/(2*q),b0=a/(1+a),a1=-2*Math.cos(w)/(1+a),a2=(1-a)/(1+a),g=shut+(wide-shut)*load+pops*.5;
+    let x1=0,x2=0,y1=0,y2=0;
+    for (let pass=0;pass<2;pass++) for (let i=0;i<n;i++) {
+      const v=x[i]-mean,y=b0*(v-x2)-a1*y1-a2*y2;
+      x2=x1;x1=v;y2=y1;y1=y;
+      if (pass) d[i]+=y*g*q;
+    }
+  }
+  let m=0;
+  for (const v of d) m=Math.max(m,Math.abs(v));
+  const drive=1.1+1.7*load;
+  for (let i=0;i<n;i++) d[i]=.7*Math.tanh(d[i]/m*drive)/Math.tanh(drive);
+  return d;
+}
+/** The whole set, by key: every firing rate shut and under load, and the overrun. */
+export function* engineSet(rate) {
+  for (const [i,fire] of FIRES.entries()) for (const load of [0,1]) yield [`engine${i}${load}`,engineLoop(rate,load,fire)];
+  yield ['enginePops',engineLoop(rate,.35,FIRES[2],{pops:.16,seconds:3})];
+}
+/** Shares of the recordings for a firing rate: equal power, never more than two at once. */
+export function engineBlend(fire,out=[]) {
+  const last=FIRES.length-1;
+  for (let i=0;i<=last;i++) {
+    const up=i<last?Math.log(fire/FIRES[i])/Math.log(FIRES[i+1]/FIRES[i]):-1,down=i?Math.log(FIRES[i]/fire)/Math.log(FIRES[i]/FIRES[i-1]):-1;
+    out[i]=Math.sqrt(Math.max(0,1-Math.max(0,up,down)));
+  }
+  return out;
+}
+/** Another car's engine as one hears it from the road; the locomotive idles on it too. */
+export function motorLoop(rate,fire=80,seconds=3) {
+  const cycles=Math.round(seconds*fire/8),n=Math.round(cycles*8/fire*rate),d=new Float32Array(n),r=noiseSource(91);
   // Firing strengths repeat each engine cycle; the odd ones give the burble.
   const bank=[1,.82,.95,.74,1.04,.88,.8,.97],jitter=Array.from({length:cycles*8},()=>1+r()*.07);
   let lp=0,lp2=0;
   for (let i=0;i<n;i++) {
     const t=i/rate*fire,k=Math.floor(t)%(cycles*8),u=t-Math.floor(t),amp=bank[k%8]*jitter[k];
-    const pulse=Math.exp(-u*(load>.5?5.2:7.5))*Math.sin(u*TAU*(load>.5?1.15:.9));
+    const pulse=Math.exp(-u*5.2)*Math.sin(u*TAU*1.15);
     const crackle=Math.exp(-u*11)*(1-Math.exp(-u*90))*(Math.sin(u*TAU*4.1)*.5+Math.sin(u*TAU*6.7+k)*.3+r()*.35);
     lp+=(r()-lp)*.18;
-    const v=amp*(pulse+crackle*(load>.5?.62:.16))+lp*(load>.5?.1:.03);
-    lp2+=(v-lp2)*(load>.5?.75:.4);
-    d[i]=Math.tanh(lp2*(load>.5?1.9:1.2));
+    const v=amp*(pulse+crackle*.62)+lp*.1;
+    lp2+=(v-lp2)*.75;
+    d[i]=Math.tanh(lp2*1.9);
   }
   let m=0,mean=0;
   for (const v of d) mean+=v;

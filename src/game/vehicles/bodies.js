@@ -15,12 +15,14 @@ export function buildBody(type,detail='near') {
   if (far) detail='low';
   if (spec.trailer) trailerBody(S,spec,detail);
   else {
+    S.skinned=true;
     shellOf(S,spec,near,low,far);
     const form=formOf(spec);
     fittings(S,spec,form,detail);
     if (spec.cargo) boxBody(S,spec,detail);
     if (spec.tractor) frames(S,spec,detail);
   }
+  S.compact();
   if (!near) {
     // Every axle uses spec.radius. Make each drum depth once and mirror the indexed shell.
     const tier=far && !spec.tractor && !spec.trailer?'least':low?'low':'far',drums=[];
@@ -40,14 +42,16 @@ export function wheelsOf(spec) {
 }
 
 function shellOf(S,spec,near,low,far=false) {
-  const form=formOf(spec),{half,ends,top,belt,wide}=form,{front,rear,clear}=spec,R=spec.radius,Ra=R+.062;
+  const form=formOf(spec),{half,ends,top,belt,wide,flank,along,over}=form,{front,rear,clear}=spec,R=spec.radius,Ra=R+.062;
   const axles=spec.axles.filter(a=>a>rear);
-  const bowed=(x,z)=>z-spec.bow*(x/half)**2*Math.max(0,1-(front-z)/1.5)+spec.bow*.7*(x/half)**2*Math.max(0,1-(z-rear)/.8);
+  // Heights the side is measured at, as shares of the way up to the shoulder: closest about the crease.
+  const steps=near?[0,.07,.17,.34,.52,.66,.755,.83,.93]:low?far?[0]:[0,.55]:[0,.17,.755];
   const foot=z=>{
     let y=spec.cabFoot?line(spec.cabFoot,z,0):clear+ends(z).lift;
     if (!low) for (const a of axles) {const d=z-a;if (Math.abs(d)<Ra+1e-6) y=Math.max(y,R+Math.sqrt(Math.max(0,Ra*Ra-d*d)));}
     return Math.min(y,belt(z)-.08);
   };
+  const plainSide=Boolean(spec.bus || spec.tractor),bowed=far?.55:1; // the far nose is one flat strip, as long as the round one on the whole
   const inBed=z=>spec.bed && !low && z>spec.bed[0] && z<spec.bed[1];
   // ---- stations ----
   const zs=new Set([rear,front]);
@@ -94,42 +98,50 @@ function shellOf(S,spec,near,low,far=false) {
     } else stations=keep;
   }
   const rows=stations.map(z=>{
-    const {w}=ends(z),T=top(z),b=belt(z),y0=foot(z),h=Math.max(.02,b-y0);
-    // Over a wheel the side stands out a little.
-    const flare=low?0:axles.reduce((s,a)=>s+.016*Math.max(0,1-((z-a)/(Ra+.2))**2),0),wl=w+Math.min(flare,.016);
-    const g=Math.max(.02,T-b),re=Math.min(spec.edge,g*.8),cap=T-re,pts=near?
-      [[wl*.957,y0],[wl*.985,y0+Math.min(.05,h*.15)],[wl,y0+h*.4],[wl*.996,y0+h*.75],[wl*.985,b-Math.min(.03,h*.1)]]:
-      far?[[wl*.985,y0]]:low?[[wl*.97,y0],[wl,y0+h*.55]]:[[wl*.96,y0],[wl,y0+h*.4],[wl*.994,b-Math.min(.06,h*.2)]];
-    const W=y=>wide(z,y),lower=pts.length;
+    const T=top(z),b=belt(z),y0=foot(z);
+    const g=Math.max(.02,T-b),re=Math.min(spec.edge,g*.8),cap=T-re,w=ends(z).w;
+    // Over an arch the lowest of them close up on its lip.
+    const pts=steps.map((f,k)=>{const y=Math.max(y0,Math.min(b-.004*(steps.length-k),clear+f*(b-clear)));return [w-flank(z,far && !k?y0+.05:y),y];});
+    if (plainSide) for (const p of pts) p[0]=w*(p[1]-y0<.05?.965:p[1]>b-.05?.985:1);
+    const W=y=>wide(z,y);
     pts.push([W(b),b]);
     if (inBed(z)) {
       const fl=.86;
-      pts.push(...(near?[[w*.955,T-.03],[w*.94,T],[w*.87,T],[w*.86,T-.015],[w*.855,fl],[w*.4,fl]]:[[w*.95,T],[w*.87,T],[w*.855,fl]]));
+      pts.push(...(near?[[w*.955,T-.03],[w*.94,T],[w*.87,T],[w*.86,T-.015],[w*.855,fl],[w*.6,fl],[w*.3,fl]]:[[w*.95,T],[w*.87,T],[w*.855,fl]]));
       pts.push([0,fl]);
     } else {
-      const e=W(cap)-re,crown=x=>T-spec.crown*(x/Math.max(.1,e))**2;
+      const e=W(cap)-re,crown=x=>over(x,z);
       if (near) for (const t of [.35,.72,1]) {const y=b+(cap-b)*t;pts.push([W(y),y]);}
       else if (!low) pts.push([W(cap),cap]);
       const r=re-spec.crown*.4;
-      if (near) pts.push([e+re*.707,cap+Math.max(.004,r)*.66],[e,crown(e)],[e*.55,crown(e*.55)],[0,T]);
+      if (near) pts.push([e+re*.707,Math.min(crown(e)-.001,cap+Math.max(.004,r)*.66)],[e,crown(e)],[e*.72,crown(e*.72)],[e*.5,crown(e*.5)],[0,T]);
       else if (low) pts.push([e+re*.35,crown(e)-re*.2],[0,T]);
       else pts.push([e+re*.3,crown(e)-re*.12],[e*.55,crown(e*.55)],[0,T]);
     }
-    void lower;
-    const at=([x,y],s)=>[x*s,y,bowed(x,z),z,y,x],row=pts.map(p=>at(p,1));
+    const at=([x,y],s)=>[x*s,y,along(x*bowed,y,z),z,y,x],row=pts.map(p=>at(p,1));
     return [...row,...pts.slice(0,-1).toReversed().map(p=>at(p,-1))];
   });
   const cols=rows[0].length,start=S.count,paint=M.paint;
   S.grid(rows,paint);
-  for (const r of [0,rows.length-1]) {
-    const row=rows[r],mid=row[(cols-1)/2],y=(row[0][1]+mid[1])/2,out=r?.006:-.006,c=S.vertex(0,y,mid[2]+out,paint,0,null,[mid[3],y,0]);
-    const ids=row.map(p=>S.vertex(p[0],p[1],p[2],paint,0,null,p.slice(3)));
-    for (let k=0;k<cols-1;k++) if (r) S.tri(c,ids[k],ids[k+1]); else S.tri(c,ids[k+1],ids[k]);
-    if (r) S.tri(c,ids[cols-1],ids[0]); else S.tri(c,ids[0],ids[cols-1]);
+  // The nose and the tail: level strips from side to side, each point as far forward as its height and its place across say.
+  const levels=(cols+1)/2,across=near?(spec.classic?6:10):far?1:low?2:4,lips=[];
+  for (const end of [0,rows.length-1]) {
+    const row=rows[end],z=stations[end],strips=[];
+    for (let k=0;k<levels;k++) {
+      const [x,y]=row[k];
+      strips.push(Array.from({length:across+1},(_,i)=>{const u=x*(1-2*i/across);return [u,y,along(u*bowed,y,z),z,y,Math.abs(u)];}));
+    }
+    S.grid(strips,paint,{flip:end!==0});
+    lips.push(strips[0]);
   }
   orient(S,start);
   S.smooth(start,S.count,near?.5:.4);
-  S.dress(layoutOf(spec),0,skinUv);
+  S.dress(layoutOf(spec),0,skinUv,undefined,spec.mouth?[spec.mouth[3]+.03,spec.tails?Math.max(spec.tails.y[1],spec.tails.Y[1])+.02:0]:null);
+  // The belly runs straight across, the nose bows out before it: the crescent between them.
+  if (across>1) for (const lip of lips) {
+    const [a,b]=lip,c=lip[across],down=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])<0;
+    S.face((down?lip:lip.toReversed()).map(p=>p.slice(0,3)),M.under);
+  }
   // The belly: the shell closed from sill to sill, over the wheels too.
   const belly=S.count,w=rows[0].length;
   rows.forEach((row,r)=>{

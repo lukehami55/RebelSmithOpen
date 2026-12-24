@@ -18,6 +18,7 @@ import {createBurner} from './vehicles/burn.js';
 import {createDestruction} from './destruction/index.js';
 import {createWalker} from './walker.js';
 import {createDrone} from './drone.js';
+import {NAMES as CAR_NAMES} from './vehicles/specs.js';
 import {createBoats} from './boats.js';
 import {createCharacter} from './character/character.js';
 import {createCameraRig} from './camera.js';
@@ -299,7 +300,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (!droneOut || Math.hypot(d.x-from.x,d.z-from.z)>160) {
         drone.place(from.x+Math.sin(yaw)*.6,previous==='drive'?from.y+1.4+Math.max(0,(ride().spec.height ?? 1.4)-1.5):from.y+2.4,from.z+Math.cos(yaw)*.6,yaw);
         d.vy=4;
-      }
+      } else drone.launch();
       droneOut=true;
       setMode('fly',{yaw,time:instant?.01:.9});
       combat.carbine.holster();
@@ -578,6 +579,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (d.wet>0) {events.emit('splash',{x:d.x,y:d.y-.3,z:d.z,speed:clamp(d.wet,1,7),size:.6});d.wet=0;}
       d.bump=0;
     }
+    // Left behind it lands by itself, where the world under it is there.
+    if (droneOut && mode!=='fly' && Math.hypot(drone.state.x-focus.x,drone.state.z-focus.z)<220) drone.leave(dt,actors.near(drone.state.x,drone.state.z,4));
     drone.setVisible(droneOut && !(mode==='fly' && hud?.capturing));
     drone.render(dt,mode==='fly');
     setFocus();
@@ -631,7 +634,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     waterFx?.update(dt,camera);
     underwater.update(dt);
     beneath.update(dt,underwater.on);
-    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.vehicle?.drowned?'Take the car back to the road':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${found.name==='suv'?'SUV':found.name}`:'Drive'}`:'';
+    prompt=found?`{enter}${found.moving?'Wait for it to stop':found.vehicle?.drowned?'Take the car back to the road':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${CAR_NAMES[found.name] ?? found.name}`:'Drive'}`:'';
     if (driving && !boats.active && garage.active.fire.lit>.25 && !garage.active.wrecked) prompt='{enter}Fire, get out';
     else if (driving && !boats.active && garage.active.drowned && !garage.active.wrecked && !busy) prompt='{right}Back to the road';
     // The first swim says how to dive; under water, how to come up.
@@ -680,15 +683,15 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     lamps.length=0;
     if (zombies) lamps.push(...zombies.lamps);
     for (const v of garage.live) {const h=(v.lights || v===garage.active && mode==='drive') && !v.wrecked;if (h) lamps.push({x:v.state.x,y:v.state.y-v.spec.cg,z:v.state.z,yaw:v.heading(),model:v.model,front:v.spec.length/2+v.spec.zc,rear:-v.spec.length/2+v.spec.zc,width:v.spec.width,head:1,brake:v.state.brake>.08?1:0,lamp:Math.min(1,v.spec.height*.46)});}
-    for (const t of traffic.cars) if (t.fleet?.lights.head>0) lamps.push({x:t.x,y:t.y,z:t.z,yaw:t.yaw,front:t.spec.front,rear:t.spec.end,width:t.width,head:t.fleet.lights.head,brake:t.fleet.lights.brake,lamp:(t.spec.light[0]+t.spec.light[1])/2,spec:t.spec,towing:t.trailer?.mode==='towed'});
+    if (env.uNight.value>.25) for (const t of traffic.cars) if (t.fleet?.lights.head>0) lamps.push({x:t.x,y:t.y,z:t.z,yaw:t.yaw,front:t.spec.front,rear:t.spec.end,width:t.width,head:t.fleet.lights.head,brake:t.fleet.lights.brake,lamp:(t.spec.light[0]+t.spec.light[1])/2,spec:t.spec,towing:t.trailer?.mode==='towed'});
     return lamps;
   }
   function soundState(i) {
     const v=ride(),s=v.state,w=walker.state,d=drone.state,g=world.groundAt(focus.x,focus.z,focus.y);
     camera.getWorldDirection(dirV);
-    return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
+    return {mode,time,listener:{x:camera.position.x,y:camera.position.y,z:camera.position.z,fx:dirV.x,fz:dirV.z},speed:mode==='drive'?s.speed:mode==='walk'?w.speed:Math.hypot(d.vx,d.vy,d.vz),rpm:s.rpm,gear:s.gear,throttle:s.throttle,boosting:s.boosting,voice:v.spec.voice,dead:v.wrecked,
       slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar && rig.driveView==='cockpit',horn:i.horn,vy:mode==='walk'?w.vy:0,
-      effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
+      effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,rotor:d.motor,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
       trains,traffic:traffic.cars,wheels:s.wheels,
       rain:env.weather?.localRain ?? env.uRain?.value ?? 0,wet:env.uWet?.value ?? 0,shelter:env.weather?.shelter ?? 0,
       town:clamp(traffic.cars.length/40,0,1),green:zombies?0:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
