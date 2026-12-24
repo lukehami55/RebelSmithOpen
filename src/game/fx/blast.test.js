@@ -130,10 +130,16 @@ test('smoke under a deck stays under it, runs out at its edge and climbs on',()=
   assert.ok(Math.abs(over.at(0,.5,0).roof-6)<.01 && Math.abs(over.at(0,.5,0).out)<1e-6,'the way out is +x');
   for (let k=0;k<60;k++) p.smoke({x:0,y:1+k*.03,z:0,vy:2,lift:.3,size:1,sizeEnd:3,alpha:.5,life:9});
   let most=0,free=0;
-  for (let t=0;t<8;t+=1/30) {p.update(1/30,camera);const {n,at}=seen(p,scene);for (let i=0;i<n;i++) {if (at[i*4]<2.5) most=Math.max(most,at[i*4+1]);else if (at[i*4+1]>8) free++;}}
+  for (let t=0;t<11;t+=1/30) {over.update(1/30);p.update(1/30,camera);const {n,at}=seen(p,scene);for (let i=0;i<n;i++) {if (at[i*4]<2.5) most=Math.max(most,at[i*4+1]);else if (at[i*4+1]>8) free++;}}
   assert.ok(most<6,'none in the deck: '+most);
   assert.ok(free>0,'some climb on beyond it');
   p.dispose();
+});
+test('a blast throws all it has at once: what is not looked at yet is as the place next to it, and a slope is followed',()=>{
+  const over=createOverhead((x,y,z,dx,dy)=>dy>.99?6+.05*x-y:null,()=>({x:0,y:1,z:0,dark:true}));
+  for (let k=0;k<6;k++) assert.ok(Math.abs(over.at(k*3-16,1,0)?.roof-6)<1.2,'no hole in the ceiling at '+k);
+  const c=over.at(-16,1,0);
+  assert.ok(Math.abs(c.gx-.05)<1e-6 && Math.abs(c.gz)<1e-6 && c.felt===false);
 });
 test('a beam overhead is no ceiling',()=>{
   const over=createOverhead((x,y,z,dx,dy)=>dy>.99 && Math.abs(x)<.4?3:null,()=>({x:0,y:1,z:0,dark:true}));

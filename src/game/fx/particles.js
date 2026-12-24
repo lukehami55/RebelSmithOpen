@@ -44,9 +44,9 @@ void main(){
   if(aMisc.y!=1.)o=vec2(c.x*cs*aPos.w*aMisc.y-c.y*sn*aPos.w,c.x*sn*aPos.w*aMisc.y+c.y*cs*aPos.w);
   mv.xy+=o;
   // How far this corner stands above the ground it was born on: it thins out there and is never cut off flat.
-  vFoot=(aPos.y+dot(viewMatrix[1].xy,o)-aLife.w)/(.04+min(1.1,aPos.w*.24));
-  // And how far below the ceiling over it, where there is one.
-  if(aMisc.w>7.5)vFoot=min(vFoot,(floor(aMisc.w/8.)/64.-32.-dot(viewMatrix[1].xy,o))/(.04+min(.9,aPos.w*.3)));
+  // And how far below the ceiling over it, where there is one. Between a low ceiling and the floor both thin it out over less.
+  float up=dot(viewMatrix[1].xy,o),lid=aMisc.w>7.5?floor(aMisc.w/8.)/64.-32.:1e6,room=max(.3,(lid+aPos.y-aLife.w)*.11);
+  vFoot=min((aPos.y+up-aLife.w)/(.04+min(min(1.1,room),aPos.w*.24)),(lid-up)/(.04+min(min(.9,room),aPos.w*.3)));
   vSize=aPos.w;
   // Fires near by light the cloud from their side.
   vGlow=vec3(0.);vGlowAt=vec3(0.,0.,1e-4);
@@ -238,12 +238,18 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
   }
   /** Smoke under a ceiling: it flattens against it, runs along it to where it ends, and climbs on from there. */
   function under(i,k,dt) {
-    const c=cover[i],dx=p[k]-c.x,dz=p[k+2]-c.z;
-    if (c.edge[Math.floor(Math.atan2(dz,dx)/6.28319*8+8.5)&7]**2<dx*dx+dz*dz) {roof[i]+=dt*9;v[k+1]+=dt*.6;if (roof[i]>c.roof+30) roof[i]=1e6;return;}
-    const u=age[i]/life[i],top=roof[i]-(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.3;
+    const c=cover[i],dx=p[k]-c.x,dz=p[k+2]-c.z,far=dx*dx+dz*dz;
+    if ((c.felt!==false || far>100) && c.edge[Math.floor(Math.atan2(dz,dx)/6.28319*8+8.5)&7]**2<far) {
+      // Where what it was under ends, another ceiling may go on.
+      const q=roof[i]===c.roof?hung.sky(p[k],Math.min(p[k+1],c.roof-1),p[k+2]):null;
+      if (q && q!==c && q.roof<1e5) {cover[i]=q;roof[i]=q.roof;return;}
+      roof[i]+=dt*9;v[k+1]+=dt*1.6;if (roof[i]>c.roof+30) roof[i]=1e6;return;}
+    const u=age[i]/life[i],over=roof[i]+(c.gx ?? 0)*dx+(c.gz ?? 0)*dz,top=over-(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.3;
+    // Shut in, it hangs about for longer.
+    if (u>.15) age[i]-=dt*.4;
     if (p[k+1]<=top) return;
-    p[k+1]+=(Math.max(top,Math.min(p[k+1],roof[i]-1.2))-p[k+1])*Math.min(1,dt*7);
-    if (v[k+1]>0) {const a=c.out+(seed[i]-.5)*2.4,w=v[k+1]*.8;v[k+1]=0;v[k]+=Math.cos(a)*w;v[k+2]+=Math.sin(a)*w;}
+    p[k+1]+=(Math.max(top,Math.min(p[k+1],over-1.2))-p[k+1])*Math.min(1,dt*7);
+    if (v[k+1]>0) {const a=c.out+(seed[i]-.5)*2.4,w=Math.min(2.6,v[k+1]*.45);v[k+1]=0;v[k]+=Math.cos(a)*w;v[k+2]+=Math.sin(a)*w;}
   }
   const view=new THREE.Vector3();
   function write(o,i,camera) {
@@ -253,8 +259,8 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     C[q]=color[k]+(colorEnd[k]-color[k])*u;C[q+1]=color[k+1]+(colorEnd[k+1]-color[k+1])*u;C[q+2]=color[k+2]+(colorEnd[k+2]-color[k+2])*u;C[q+3]=alpha[i]*Math.min(1,u/fade[i])*tail;
     X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i];X[q+3]=kind[i];
     if (cover) {
-      if (roof[i]<1e5) {const h=roof[i]-p[k+1]+32;if (h<96) X[q+3]+=8*Math.max(1,Math.round(h*64));}
       const c=cover[i];
+      if (roof[i]<1e5) {const h=roof[i]-p[k+1]+32+(c?(c.gx ?? 0)*(p[k]-c.x)+(c.gz ?? 0)*(p[k+2]-c.z):0);if (h<96) X[q+3]+=8*Math.max(1,Math.round(h*64));}
       if (c && p[k+1]<c.sun+3) {const w=c.sun>1e5?0:Math.max(0,Math.min(1,(p[k+1]-c.sun+3)/6)),d=.6+.4*w*w*(3-2*w);C[q]*=d;C[q+1]*=d;C[q+2]*=d;}
     }
     L[q]=u;L[q+1]=cool[i]?heat[i]*Math.exp(-age[i]/cool[i]):heat[i];L[q+2]=age[i];L[q+3]=foot[i];
