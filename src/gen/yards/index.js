@@ -10,7 +10,8 @@ import {areaOf,boundsOf,cut,depthInside,grow,insideShape,ringDistance,segmentDis
 import {recreationPlan,recreationRegions} from '../recreation/index.js';
 import {readApron} from '../recreation/plan-pool.js';
 import {planeOf} from '../recreation/grade.js';
-import {blockerIndex,detectPools,lineEvidence,readHouses,readLots,readYard} from './read.js';
+import {blockerIndex,lineEvidence,readHouses,readLots,readYard} from './read.js';
+import {detectPools} from './pools.js';
 import {planFences} from './fences.js';
 import {planYard} from './plan.js';
 import {assembleYards} from './assemble.js';
@@ -24,7 +25,7 @@ export function yardPlan(tile) {
 
 function make(tile) {
   const rec=recreationRegions(tile),blocked=blockerIndex(tile,rec),houses=readLots(readHouses(tile),blocked),pools=new Map(),stray=[];
-  for (const blob of detectPools(tile)) {
+  for (const blob of detectPools(tile,houses)) {
     let best=null;
     for (const h of houses) {
       const [u,v]=h.frame.local(blob.x,blob.z),d=Math.hypot(Math.max(0,Math.abs(u)-h.frame.hu),Math.max(0,Math.abs(v)-h.frame.hv));
@@ -34,7 +35,7 @@ function make(tile) {
     }
     if (!best || blocked(blob.x,blob.z)?.kind==='road') {stray.push(blob);continue;}
     const list=pools.get(best.h) ?? [];
-    if (list.length<2 && !(list.length && blob.area<12)) {list.push(blob);pools.set(best.h,list);best.h.hasPool=true;}
+    if (list.length<2 && !(list.length && blob.area<12)) {list.push(blob);pools.set(best.h,list);best.h.hasPool=blob.caged?'caged':true;}
   }
   const recipes=[],own=tile.bounds.map((v,i)=>i<2?v-26:v+26);
   for (const h of houses) {

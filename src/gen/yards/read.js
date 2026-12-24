@@ -3,10 +3,9 @@
 import {overlaps} from '../../data/geography.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {areaOf,insideRing,insideShape,lineDistance,rectFrame} from '../recreation/geometry.js';
+import {areaOf,insideRing,lineDistance,rectFrame} from '../recreation/geometry.js';
 import {components,patch} from '../recreation/evidence.js';
 import {colourClass,lightness} from '../recreation/palette.js';
-import {pixelReader} from '../ground/pixels.js';
 
 const HOUSE=/^(house|mobilehome|rowhouse|townhouse)$/;
 const ROAD_HALF={motorway:12,trunk:9,primary:8,secondary:7,tertiary:5.5,residential:4.3,unclassified:4,living_street:3.5,service:2.4,unknown:2};
@@ -97,36 +96,6 @@ export function readLots(houses,blocked) {
     h.rearKind=n?'house':near.e?near.e.kind:'open';
   }
   return houses;
-}
-
-/** Blue water in yards: [{x,z,ux,uz,long,short,area,fill,l}] */
-export function detectPools(tile) {
-  if (!tile.imagery) return [];
-  const [w,n,e,s]=tile.bounds.map((v,i)=>i<2?v-14:v+14),step=.7,cols=Math.round((e-w)/step),rows=Math.round((s-n)/step),mask=new Uint8Array(cols*rows),lum=new Float32Array(cols*rows),p=pixelReader(tile.imagery),c=[0,0,0];
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const x=w+(i+.5)*step,z=n+(j+.5)*step;
-    if (!p.colour(x,z)) continue;
-    const {r,g,b}=p;
-    if (b<84 || b-r<27 || g-r<13) continue;
-    c[0]=r;c[1]=g;c[2]=b;
-    // Water swallows infrared; blue roofs, tarps and cars do not.
-    const v=tile.imagery.ndvi(x,z);
-    // Infrared is stretched differently from survey to survey, so unmistakable pool colour asks less of it.
-    if (v==null || v>(b-r>b*.38 && g-r>b*.2?.035:-.09)) continue;
-    mask[j*cols+i]=1;lum[j*cols+i]=lightness(c);
-  }
-  const skip=[...tile.vectors.water,...tile.vectors.pitches,...tile.vectors.playgrounds,...tile.vectors.pools];
-  const list=components(mask,cols,rows,step,{min:12,origin:[w,n]});
-  return list.filter(b=>b.area>=6 && b.area<190 && b.fill>.42 && b.long<24 && b.short>1.6).map(b=>{
-    let l=0;
-    for (const o of b.cells) l+=lum[o];
-    return {x:b.u,z:b.v,ux:b.ux,uz:b.uz,long:b.long,short:b.short,area:b.area,fill:b.fill,l:l/b.cells.length};
-  }).filter(b=>!skip.some(p=>b.x>p.box[0]-4 && b.x<p.box[2]+4 && b.z>p.box[1]-4 && b.z<p.box[3]+4))
-    .filter(b=>{
-      // Most of it must lie outside roofs.
-      const roofs=tile.vectors.nearBuildings.filter(q=>b.x>q.box[0]-1 && b.x<q.box[2]+1 && b.z>q.box[1]-1 && b.z<q.box[3]+1);
-      return !roofs.some(q=>insideShape(b.x,b.z,{outer:q.outer,holes:[]}) && areaOf({outer:q.outer,holes:[]})>40);
-    });
 }
 
 /** What shows in one back yard: paved apron on the back wall, compact objects on the grass. */

@@ -59,7 +59,7 @@ export function planYard(h,obs,pools,{region,blocked,avoid,surfaceAt=null,attach
     regions.push(...pool.regions);
     pieces.push(...pool.pieces);
     paintInto(recipe,pool);
-    if (region.biome==='florida' && (blob.l<112 || random()<.2)) recipe.cages.push(cageFor(h,pool,f));
+    if (blob.caged) recipe.cages.push(cageFor(h,pool,f));
   }
 
   // Deck or patio on the back wall.
