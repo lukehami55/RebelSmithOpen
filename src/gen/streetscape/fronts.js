@@ -52,10 +52,12 @@ export const openness=([green,warm,edge])=>OPEN.one+OPEN.green*green+OPEN.warm*w
 
 const LOOK=6,GREEN=.15;                   // metres between looks, and the NDVI of grass and trees, where a side is asked only whether it is green
 const REACH=30,READ=100;                  // metres read beyond an edge's ends, and either side of its middle for a walk: no more is sure to be seen from every tile
-const LEAST=5,CORNER=4;                   // the shortest opening; kept clear of a crossing street's kerb
+const CORNER=4;                           // kept clear of a crossing street's kerb
 const DEPTHS=[1.5,2.5,4,6],PLAIN=1.5;     // depths of a strip, and the one laid where the photograph does not say
-const SURE={kerb:.5,none:-.5};            // openness past which a front stands open, on a kerbed street and on one without
-const GAP={over:1.2,least:-.8,near:9,long:8}; // an entrance: this much more open than the closed stations within 18 m, over 16 m at most
+// Is a front open? One reading says little: dull concrete, a hedge's shadow or a parked van hides a strip for a car's length. A front keeps
+// its state until the readings together are worth a change, as real kerbs do. Fitted to the labelled fronts of the tuning places.
+const RUN={gain:1.5,kerb:.5,none:-.8,step:1,most:3,turn:4}; // what openness is worth (from where, on a kerbed street and on one without), the same for standing out from the closed ones around it, at most, and what a change costs
+const NEAR=9;                             // stations either side a reading is compared with
 /** The same street past the end of an edge: {edge, turn} (turn: its stations run the other way), or null at a corner or a dead end. */
 function onward(edge,end) {
   const node=edge[end],[dx,dz]=heading(edge,end);let best=null,top=.8;
@@ -135,21 +137,10 @@ export function frontReader(tile) {
     if (!imagery?.color || !isFront(edge)) f=null;
     else {
       const line=stations(edge,side),mid=Array.from({length:line.n+1},(_,k)=>line.at(k)),before=past(edge,side,'a').reverse(),all=[...before,...mid,...past(edge,side,'b')];
-      const sure=edge.curbed?SURE.kerb:SURE.none,m=all.length;
-      // The middle of three, so that one car or shadow decides nothing.
-      const z=all.map((q,i)=>{const v=[all[i-1]?.z,q.z,all[i+1]?.z].filter(x=>x!=null).sort((a,b)=>a-b);return v.length?v[v.length>>1]:0;});
-      const open=Uint8Array.from(z,v=>v>sure?1:0),least=Math.ceil(LEAST/STEP);
-      const runs=(is,few,to)=>{for (let i=0;i<m;) {let j=i;while (j<m && open[j]===is) j++;if (j===i) {i++;continue;}if (j-i<few && i>0 && j<m) open.fill(to,i,j);i=j;}};
-      runs(0,2,1);runs(1,least,0);
-      // A gap in a strip that stands on both sides of it is an entrance, though it might not look open by itself: its apron is pale too.
-      const gap=z.map((v,i)=>{
-        if (v<=GAP.least) return false;
-        const near=z.slice(Math.max(0,i-GAP.near),i+GAP.near+1).sort((a,b)=>a-b),low=near[Math.floor(near.length/4)];
-        return v-low>GAP.over;
-      });
-      for (let i=0,j;i<m;i=j+1) {for (j=i;j<m && gap[j];j++);if (j-i>=2 && j-i<=GAP.long) open.fill(1,i,j);}
-      const state=new Uint8Array(mid.length),from=before.length;
-      for (let i=0;i<mid.length;i++) state[i]=mid[i].corner?2:open[from+i];
+      const m=all.length,from=before.length,cut=new Uint8Array(m);
+      for (const e of entrancesOf(edge,side)) mid.forEach((q,i)=>{if (Math.abs(q.s-e.s)<e.half+.8) cut[from+i]=1;});
+      const open=fronting(all.map((q,i)=>cut[i]?Infinity:q.corner?null:q.z),edge.curbed);
+      const state=open.slice(from,from+mid.length);
       // How deep the strip is over stations i to j: as far as the closed ones about each stay greener, warmer or paler than the lot behind.
       const deep=[],deepAt=k=>{if (deep[k]===undefined) {const q=all[k];deep[k]=q?.p && !open[k] && !q.corner?depthOf(q.p):null;}return deep[k];};
       const depth=(i,j)=>{
@@ -157,20 +148,36 @@ export function frontReader(tile) {
         for (let k=i;k<j;k++) {const near=[];for (let l=from+k-6;l<from+k+7;l++) {const d=deepAt(l);if (d!=null) near.push(d);}list.push(near.length?middle(near):PLAIN);}
         return middle(list);
       };
-      // A corner goes with the stretch next to it.
-      for (let i=0;i<mid.length;i++) if (state[i]===2) {
-        let j=1;while (j<mid.length && (state[i-j] ?? 2)===2 && (state[i+j] ?? 2)===2) j++;
-        const v=[state[i-j],state[i+j]].filter(v=>v===0 || v===1);state[i]=(v.length?Math.min(...v):edge.curbed?0:1)+2;
-      }
-      for (let i=0;i<mid.length;i++) state[i]&=1;
-      for (const e of entrancesOf(edge,side)) mid.forEach((q,i)=>{if (Math.abs(q.s-e.s)<e.half+.8) state[i]=1;});
       const lots=all.map(q=>Boolean(q.p) && paved(q.p));let walk=null;
-      f={n:mid.length-1,faces:lots.filter(Boolean).length*STEP>=16,step:edge.length/(mid.length-1),state,depth,yard:broad(lots).slice(from,from+mid.length),z:z.slice(from,from+mid.length),
+      f={n:mid.length-1,faces:lots.filter(Boolean).length*STEP>=16,step:edge.length/(mid.length-1),state,depth,yard:broad(lots).slice(from,from+mid.length),
         get walk() {return walk??=walkSeen(all.filter((q,i)=>q.p && !q.corner && !open[i] && (from>i || i>=from+mid.length || Math.abs(q.s-edge.length/2)<READ)));}};
     }
     own.set(key,f);
     return f;
   }};
+}
+/**
+ * Closed (0) or open (1) at each station of a front, from its openness: null where nothing can be read, Infinity where the map cuts an
+ * entrance. The one run of states that the readings speak for most, less what its changes cost (Viterbi's walk along the street).
+ */
+export function fronting(z,curbed) {
+  const n=z.length,out=new Uint8Array(n),back=new Uint8Array(n*2),{gain,step,most,turn}=RUN;
+  let shut=0,open=-turn/2;
+  for (let i=0;i<n;i++) {
+    let e=curbed?-.05:.05;
+    if (z[i]===Infinity) e=30;
+    else if (z[i]!=null) {
+      const near=[];
+      for (let k=Math.max(0,i-NEAR);k<=Math.min(n-1,i+NEAR);k++) if (z[k]!=null && z[k]<Infinity) near.push(z[k]);
+      near.sort((a,b)=>a-b);
+      e=Math.max(-most,Math.min(most,gain*(z[i]-(curbed?RUN.kerb:RUN.none))+step*Math.max(0,z[i]-near[near.length>>2]-1)));
+    }
+    const s=Math.max(shut,open-turn),o=Math.max(open,shut-turn);
+    back[i*2]=open-turn>shut?1:0;back[i*2+1]=shut-turn>open?0:1;
+    shut=s-e/2;open=o+e/2;
+  }
+  for (let i=n-1,at=open>shut?1:0;i>=0;at=back[i*2+at],i--) out[i]=at;
+  return out;
 }
 /** Bare and grey six to nine metres behind the kerb: a lot, a forecourt or a yard, and not a lawn or a roofless field. */
 const paved=({V,W,L})=>{const a=cell(5),b=cell(9);return middle(V,a,b+1)<.08 && middle(W,a,b+1)<26 && middle(L,a,b+1)<205;};
