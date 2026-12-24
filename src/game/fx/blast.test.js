@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {createEffects} from './effects.js';
+import {createDebris} from './debris.js';
+import {blastLight} from './glow.js';
+import {DIRT,createParticles} from './particles.js';
+import {createWounds,PAVED,DUSTED,POWDERED} from './marks.js';
+import {createBlasts,matterOf,throws} from './blast.js';
+import {rng} from '../../core/rng.js';
+
+const draw=seed=>{const R=rng(seed);return (a,b)=>a+R()*(b-a);};
+
+test('a blast flashes for two frames and burns out within the time of its fuel',()=>{
+  assert.equal(blastLight(0,.3).flash,1);
+  assert.ok(blastLight(.07,.3).flash<.2);
+  assert.ok(blastLight(.1,.3).fire>.6);
+  assert.ok(blastLight(1.2,.3).fire<.06);
+  assert.ok(blastLight(.6,1).fire>.4,'fuel goes on burning');
+});
+
+test('nothing is thrown into the face that was hit, one lobe goes much further, and no two blasts are alike',()=>{
+  for (const n of [[0,1,0],[1,0,0],[0,0,-1]]) for (let seed=1;seed<40;seed++) {
+    const list=throws(4,draw(seed),...n,{far:2,reach:[.7,1]}),far=list.map(l=>l.k).sort((a,b)=>b-a);
+    for (const l of list) {assert.ok(l.x*n[0]+l.y*n[1]+l.z*n[2]>0);assert.ok(Math.abs(Math.hypot(l.x,l.y,l.z)-1)<1e-9);}
+    assert.ok(far[0]>far[1]*1.39);
+  }
+  const a=throws(5,draw(1),0,1,0),b=throws(5,draw(2),0,1,0);
+  assert.ok(a.some((l,i)=>Math.abs(l.x-b[i].x)>.2));
+});
+
+test('dirt has the colour of what was hit, and snow whitens open ground only',()=>{
+  const soil=matterOf({surface:'grass'}),brick=matterOf({kind:'building',matter:'brick'}),road=matterOf({surface:'road'});
+  assert.ok(soil.jet[0]>soil.jet[2]*1.8 && brick.jet[0]>brick.jet[1]*1.5 && Math.abs(road.jet[0]-road.jet[2])<.05);
+  assert.ok(matterOf({surface:'grass'},1).dust[2]>.5);
+  assert.deepEqual(matterOf({surface:'road'},1),road);
+  assert.equal(matterOf({surface:'water'}).piece,null);
+  assert.ok(matterOf({kind:'building',matter:'something new'}).jet && matterOf({surface:'something new'}).jet);
+});
+
+test('ten blasts at once keep to the pools, and the air is clear again after a minute and a half',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,1.6,.1,500),world={groundAt:()=>({y:0,nx:0,ny:1,nz:0,surface:'road'})},fx=createEffects(scene,world,{detail:1.5});
+  camera.position.set(0,2,30);camera.updateMatrixWorld();
+  fx.explosion(0,.1,0,5);fx.update(1/60,camera);
+  const one=fx.particles.live;
+  assert.ok(one>60 && one<260,String(one));
+  for (let k=1;k<10;k++) fx.explosion(k*6-30,.1,-k*3,5,{kind:k%3?'ground':'fuel'});
+  for (let t=0;t<1;t+=1/30) {fx.update(1/30,camera);assert.ok(fx.particles.load<=1);}
+  for (let t=0;t<90;t+=.1) fx.update(.1,camera);
+  assert.equal(fx.particles.live,0);
+  assert.ok(scene.getObjectByName('wounds').count>10,'the marks stay');
+  assert.ok(scene.getObjectByName('debris chunk').count>10,'so do the pieces');
+  fx.clear();
+  assert.equal(scene.getObjectByName('wounds').count,0);
+  fx.dispose();
+});
+
+test('pieces in view never go: they wait to be out of sight, and a full pool turns new ones away',()=>{
+  const scene=new THREE.Scene(),debris=createDebris(scene,()=>({y:0,nx:0,ny:1,nz:0})),camera=new THREE.PerspectiveCamera(60,1,.1,500);
+  camera.position.set(0,1,0);camera.lookAt(0,0,-10);camera.updateMatrixWorld();
+  const piece=x=>debris.piece('chunk',{x,y:.05,z:-8,size:.3,life:3},()=>.5),run=t=>{for (let k=0;k<t*20;k++) debris.update(.05,camera);};
+  const d=piece(0);
+  run(9);
+  assert.ok(d.on && d.rest,'past its time, still there');
+  const cap=scene.getObjectByName('debris chunk').instanceMatrix.count;
+  for (let k=1;k<cap;k++) piece((k%40-20)*.15);
+  run(4);
+  const extra=piece(0);
+  assert.ok(d.on);assert.ok(!scene.getObjectByName('debris chunk').count || extra!==d,'none in view gives way');
+  camera.lookAt(0,1,10);camera.updateMatrixWorld();
+  run(1);
+  assert.ok(!d.on,'gone once nobody looks');
+  debris.dispose();
+});
+
+test('a leaf takes many seconds to come down, a stone one',()=>{
+  const debris=createDebris(new THREE.Scene(),()=>({y:0,nx:0,ny:1,nz:0}),{wind:{x:1,z:0}}),leaf=debris.piece('leaf',{x:0,y:8,z:0,size:.08,life:99}),stone=debris.piece('chunk',{x:0,y:8,z:0,size:.2,life:99});
+  let a=0,b=0;
+  for (let t=0;t<40;t+=1/60) {debris.update(1/60);if (!leaf.rest) a=t;if (stone.p.y>.3 && !b) continue;b||=t;}
+  assert.ok(a>5 && a<30,String(a));assert.ok(b<1.6,String(b));
+  debris.dispose();
+});
+
+test('the powder round a hole goes with its wall, marks on the ground stay',()=>{
+  const wounds=createWounds(new THREE.Scene(),new THREE.Texture()),k=[];
+  for (const kind of [PAVED,POWDERED,DUSTED,POWDERED]) wounds.add(kind,k.push(kind)*2,1,0,0,1,0,1);
+  assert.equal(wounds.shown,4);
+  wounds.bare(x=>x<5);
+  assert.equal(wounds.shown,3);
+  wounds.dispose();
+});
+
+test('a fire is seen less the more smoke hangs before it, and not dimmed by what is behind',()=>{
+  const p=createParticles(new THREE.Scene()),camera=new THREE.PerspectiveCamera();camera.updateMatrixWorld();
+  const puff=z=>p.smoke({x:0,y:0,z,size:4,alpha:.9,life:10,fadeIn:.001});
+  puff(-30);p.update(.1,camera);
+  assert.equal(p.through(camera,0,0,-20,2),1);
+  puff(-10);p.update(.1,camera);
+  const one=p.through(camera,0,0,-20,2);
+  puff(-9);p.update(.1,camera);
+  assert.ok(one<.5 && p.through(camera,0,0,-20,2)<one*.6);
+  p.dispose();
+});
+
+test('smoke of a car that blows up in the air thins out at the ground, as any other',()=>{
+  const feet=[],none=()=>{},R=rng(3),r=(a,b)=>a+R()*(b-a),world={groundAt:()=>({y:2,nx:0,ny:1,nz:0,surface:'parking'})};
+  const blasts=createBlasts({particles:{load:0,smoke:none,fire:none,lump:(kind,o)=>feet.push(o.foot)},glow:{blast:none,cloud:none},debris:{piece:none},wounds:{add:none},world,r,R,far:()=>20});
+  blasts.at(0,9,0,6,{kind:'fuel'});
+  assert.ok(feet.length>20 && feet.every(f=>f===2));
+  feet.length=0;blasts.at(0,60,0,6,{kind:'fuel'});
+  assert.ok(feet.every(f=>f<-1e5),'far above it there is no ground to thin out at');
+});
+
+test('dust raised in the shade of a building is dimmer than dust in the sun',()=>{
+  const dust=hit=>{
+    let sum=0,n=0;
+    const R=rng(5),r=(a,b)=>a+R()*(b-a),none=()=>{},world={groundAt:()=>({y:0,nx:0,ny:1,nz:0,surface:'road'}),raycast:()=>hit};
+    const particles={load:0,smoke:none,fire:none,lump(kind,o) {if (kind===DIRT) {sum+=o.r2 ?? o.r;n++;}}};
+    createBlasts({particles,glow:{blast:none,cloud:none},debris:{piece:none},wounds:{add:none},world,r,R,far:()=>20}).at(0,.1,0,5);
+    return sum/n;
+  };
+  assert.ok(dust({t:4})<dust(null)*.75);
+});

@@ -13,7 +13,6 @@ export function createBlows({effects,creature,quality=1}) {
     p.fire({x:ox,y:oy,z:oz,size:s*1.25*near,sizeEnd:s*2.5*near,r:5,g:4.1,b:2.8,alpha:1,life:.11+.05*k,fadeIn:.001,core:1});
     for (let i=0;i<(k>.5?9:5);i++) {const a=R()*6.283,v=s*r(5,9);p.fire({x:ox,y:oy,z:oz,vx:(nx*.5+Math.cos(a)*nz)*v,vy:Math.sin(a)*v,vz:(nz*.5-Math.cos(a)*nx)*v,size:s*.16,sizeEnd:s*.03,r:4.6,g:2.9,b:1.1,life:r(.08,.16),fadeIn:.001,stretch:.12,core:1});}
     glow.flash(ox,oy,oz,s*(k>.5?3.1:4.2)*near,k>.5?.24:.32,[1,.68,.34],(k>.5?3.8:3)*near); // the time about it runs slow then
-    glow.shock(ox,oy,oz,s*1.1);
     const out=(v,spread)=>{const a=R()*6.283,u=R()*spread;return {vx:(nx+Math.cos(a)*u*nz)*v,vy:(ny+Math.sin(a)*u)*v,vz:(nz-Math.cos(a)*u*nx)*v};};
     // Fire that rolls out of it and goes to smoke.
     for (let i=0,n=Math.round((14+26*k)*q);i<n;i++) {

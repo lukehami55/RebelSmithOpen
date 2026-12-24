@@ -1,7 +1,9 @@
 // Recipes: everything the game throws into the air or leaves on the ground.
 import * as THREE from 'three';
-import {createParticles} from './particles.js';
-import {createSkids,createDecals} from './marks.js';
+import {DIRT,createParticles} from './particles.js';
+import {createSkids,createDecals,createWounds} from './marks.js';
+import {createBlasts,matterOf} from './blast.js';
+import {env} from '../../render/environment.js';
 import {createDebris} from './debris.js';
 import {createFlames} from './flames.js';
 import {createGlow} from './glow.js';
@@ -16,14 +18,15 @@ export const dustColor=name=>DUST[name] ?? [.55,.54,.52];
 
 export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
   const R=rng(4242),r=(a,b)=>a+R()*(b-a);
-  const particles=createParticles(scene,{detail,room}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights}),tracers=createTracers(scene),flames=createFlames(scene,particles.map,{detail});
-  const debris=createDebris(scene,(x,z,y)=>world.groundAt(x,z,y),{detail,
+  const particles=createParticles(scene,{detail,room}),skids=createSkids(scene),decals=createDecals(scene,{detail:Math.min(1.3,detail)}),glow=createGlow(scene,{light:lights,lit:particles.lit}),tracers=createTracers(scene),flames=createFlames(scene,particles.map,{detail}),wounds=createWounds(scene,particles.map,{detail});
+  const debris=createDebris(scene,(x,z,y)=>world.groundAt(x,z,y),{detail,wind:particles.wind,
     onTrail(d) {
-      puff({x:d.p.x,y:d.p.y,z:d.p.z,vx:d.v.x*.1,vy:.4,vz:d.v.z*.1,size:.3,sizeEnd:r(.9,1.4),r:.07,g:.066,b:.062,alpha:.34,life:r(.7,1.3),drag:1.5,heat:.5,weak:true});
+      puff({x:d.p.x,y:d.p.y,z:d.p.z,vx:d.v.x*.2+r(-.4,.4),vy:r(0,.8),vz:d.v.z*.2+r(-.4,.4),size:r(.25,.55),sizeEnd:r(.9,2),ease:4,r:.07,g:.066,b:.062,alpha:r(.12,.34),life:r(.7,1.3),drag:1.5,heat:.5,weak:true});
       if (R()<.6) tongue(d.p.x,d.p.y,d.p.z,r(.3,.75),.8,d.v.x*.3,d.v.y*.2,d.v.z*.3,.3);
     },
-    onHit(d,speed) {if (speed>4 && d.s.x>.3) puff({x:d.p.x,y:d.p.y,z:d.p.z,vy:.5,size:.3,sizeEnd:1.1,r:.5,g:.48,b:.45,alpha:.16,life:.8,drag:2,weak:true});}});
+    onHit(d,speed) {if (speed>4 && d.s.x>.1) {const k=Math.min(1,d.s.x*3);puff({x:d.p.x,y:d.p.y,z:d.p.z,vy:.5,size:.12+.2*k,sizeEnd:.5+.8*k,r:.45,g:.42,b:.375,alpha:.12+.1*k,life:.8,drag:2,weak:true});}}});
   const o={},eye=new THREE.Vector3(),emitters=new Map();
+  const blasts=createBlasts({particles,glow,debris,wounds,world,r,R,far:(x,y,z)=>far(x,y,z),snow:()=>env.uSnow.value});
   const reset=()=>{for (const k in o) delete o[k];return o;};
   const puff=p=>particles.smoke(Object.assign(reset(),p)),spark=p=>particles.fire(Object.assign(reset(),p)),ball=p=>particles.ball(Object.assign(reset(),p));
   function tongue(x,y,z,size,heat,vx=0,vy=1.2,vz=0,life=.6) {
@@ -40,7 +43,7 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
   const drops=(x,y,z,k,nx=0,nz=0)=>{for (let i=0;i<14*k;i++) {const a=R()*6.283,s=r(.4,2.6)*Math.sqrt(k);particles.drop(Object.assign(reset(),{x:x+r(-.2,.2),y,z:z+r(-.2,.2),vx:Math.cos(a)*s+nx,vy:r(1.2,4.2)*Math.sqrt(k),vz:Math.sin(a)*s+nz,size:r(.04,.12),sizeEnd:.03,r:.75,g:.82,b:.86,alpha:.75,life:r(.5,.95),lift:-9.8,stretch:.12,floor:y-.05,weak:true}));}};
 
   const fx={
-    particles,skids,decals,debris,glow,flames,smoke:puff,
+    particles,skids,decals,wounds,debris,glow,flames,smoke:puff,
     get eye() {return eye;},
     footstep(w) {
       if (!w.grounded || w.swimming || w.speed<.4) return;
@@ -111,43 +114,16 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     },
     rocketTrail(x,y,z,dx,dy,dz) {
       spark({x,y,z,vx:-dx*4,vy:-dy*4,vz:-dz*4,size:.5,sizeEnd:.12,r:2.6,g:1.4,b:.5,life:.09,fadeIn:.01,core:1});
-      puff({x:x-dx*.4,y:y-dy*.4,z:z-dz*.4,vx:-dx*2+r(-.3,.3),vy:-dy*2+r(-.1,.4),vz:-dz*2+r(-.3,.3),size:.25,sizeEnd:r(1.2,1.9),r:.74,g:.74,b:.76,alpha:.4,life:r(1.1,1.9),drag:1.3,spin:r(-1,1),lift:.15,wind:.35,heat:.25});
+      const a=r(.2,.9);
+      puff({x:x-dx*a+r(-.1,.1),y:y-dy*a+r(-.1,.1),z:z-dz*a+r(-.1,.1),vx:-dx*2+r(-.5,.5),vy:-dy*2+r(-.3,.5),vz:-dz*2+r(-.5,.5),size:r(.3,.6),sizeEnd:r(1.1,2.3),ease:4,r:.52,g:.515,b:.51,alpha:r(.1,.32),life:r(.8,1.7),drag:1.3,spin:r(-1,1),lift:.15,wind:.35,heat:.25});
     },
-    /** A blast. kind: 'ground' | 'building' | 'fuel'. */
-    explosion(x,y,z,size,{kind='ground',surface='road',nx=0,ny=1,nz=0,vx=0,vz=0}={}) {
-      const s=size,ground=world.groundAt(x,z,y+2),gy=ground?ground.y:y,d=far(x,y,z),q=thin(d*.6),fuel=kind==='fuel',low=y-gy<s;
-      spark({x,y:y+.4,z,size:s*1.3,sizeEnd:s*2.6,r:3.2,g:2.5,b:1.6,alpha:1,life:.09,fadeIn:.001,core:1});
-      glow.flash(x,y+1,z,s*3,fuel?.9:.5,[1,.62,.28],3.2);
-      glow.shock(x,low?gy+.5:y,z,s);
-      // Fireball: a hot core that rolls up and goes to smoke.
-      for (let k=0,n=Math.round((fuel?20:13)*q);k<n;k++) {
-        const a=R()*6.283,e=r(-.1,1.35),sp=r(.15,1)*s*(fuel?1.5:1.9);
-        ball({x:x+Math.cos(a)*r(0,.25)*s,y:y+r(.05,.35)*s,z:z+Math.sin(a)*r(0,.25)*s,vx:Math.cos(a)*Math.cos(e)*sp+vx*.5,vy:Math.sin(e)*sp*.8+s*.22,vz:Math.sin(a)*Math.cos(e)*sp+vz*.5,size:s*r(.22,.4),sizeEnd:s*r(.75,1.15),r:.055,g:.05,b:.047,r2:.13,g2:.125,b2:.12,heat:r(.75,1.12),alpha:.95,life:r(fuel?1.2:.8,fuel?2.3:1.5),drag:2.7,lift:fuel?1.6:.9,fadeIn:.02,spin:r(-1.3,1.3),ease:3});
-      }
-      // Smoke that stays after the fire is out of it.
-      for (let k=0,n=Math.round((fuel?13:10)*q);k<n;k++) {
-        const a=R()*6.283,sp=r(.1,.6)*s;
-        puff({x:x+Math.cos(a)*r(0,.3)*s,y:y+r(.1,.6)*s,z:z+Math.sin(a)*r(0,.3)*s,vx:Math.cos(a)*sp*.6,vy:r(.5,1.5)*s*.4,vz:Math.sin(a)*sp*.6,size:s*r(.35,.55),sizeEnd:s*r(1.2,2),r:.06,g:.056,b:.053,r2:.22,g2:.215,b2:.21,alpha:.68,life:r(3,6),delay:r(.05,.4),drag:.9,lift:.45,spin:r(-.4,.4),fadeIn:.08,wind:.25,heat:.25});
-      }
-      if (low) { // the ring of dust and dirt the shock drives along the ground
-        const c=kind==='building'?dustColor('plaster'):dustColor(surface);
-        for (let k=0,n=Math.round(18*q);k<n;k++) {
-          const a=k/n*6.283+r(-.15,.15),sp=r(.9,1.7)*s;
-          puff({x:x+Math.cos(a)*s*.25,y:gy+.3,z:z+Math.sin(a)*s*.25,vx:Math.cos(a)*sp*1.5,vy:r(.1,.7),vz:Math.sin(a)*sp*1.5,size:s*.2,sizeEnd:s*r(.6,1),r:c[0]*.8,g:c[1]*.8,b:c[2]*.8,alpha:.42,life:r(1.2,2.4),drag:2.4,spin:r(-.5,.5),wind:.3,weak:true});
-        }
-        if (!fuel) for (let k=0,n=Math.round(9*q);k<n;k++) { // thrown earth
-          const a=R()*6.283,up=r(.8,1.5)*s;
-          puff({x:x+r(-.2,.2),y:gy+.2,z:z+r(-.2,.2),vx:Math.cos(a)*up*.35,vy:up*1.1,vz:Math.sin(a)*up*.35,size:s*.12,sizeEnd:s*.4,r:c[0]*.5,g:c[1]*.46,b:c[2]*.4,alpha:.75,life:r(.8,1.3),lift:-8,drag:.5,stretch:.02,weak:true});
-        }
-      }
-      const c=kind==='building'?CHIPS.concrete:fuel?CHIPS.vehicle:CHIPS.ground;
-      for (let k=0,n=Math.round((fuel?10:20)*q);k<n;k++) {
-        const a=R()*6.283,e=r(.3,1.45),sp=r(3,11)*Math.sqrt(s/5);
-        debris.piece(R()<.6?'chunk':'brick',{x,y:y+.4,z,vx:Math.cos(a)*Math.cos(e)*sp+nx*4,vy:Math.sin(e)*sp+ny*2,vz:Math.sin(a)*Math.cos(e)*sp+nz*4,size:[r(.06,.22),r(.05,.14),r(.06,.2)],color:k%2?c:[.05,.048,.046],life:r(6,14),trail:R()<.18?r(.5,1.4):0},R);
-      }
-      for (let k=0,n=Math.round(30*q);k<n;k++) {const a=R()*6.283,e=r(.05,1.45),sp=r(8,28)*Math.sqrt(s/6);spark({x,y:y+.4,z,vx:Math.cos(a)*Math.cos(e)*sp,vy:Math.sin(e)*sp,vz:Math.sin(a)*Math.cos(e)*sp,size:.07,sizeEnd:.02,r:3.2,g:1.7,b:.45,r2:2,g2:.4,b2:.05,life:r(.5,1.6),lift:-9.8,drag:.7,fadeIn:.01,stretch:.3,weak:true});}
-      if (ground && y-gy<s*.8 && ground.surface!=='water') decals.add('scorch',x,gy,z,ground.nx,ground.ny,ground.nz,s*(fuel?1.7:1.15),R()*6.3,{lift:.03});
-      if (ground?.surface==='water') drops(x,gy,z,6);
+    /** A blast of size s (its fire is about s across). kind: 'ground' | 'building' | 'fuel'; matter: what a building's wall is made of; n: the way the face looks. */
+    explosion(x,y,z,size,o={}) {
+      const b=blasts.at(x,y,z,size,o),ground=b.low?world.groundAt(x,z,y+2):null,nx=o.nx ?? 0,nz=o.nz ?? 0;
+      if (o.kind==='building' && b.q>.5) fx.paper(x+nx*.5,y,z+nz*.5,r(5,11)*b.q,nx*4,nz*4);
+      else if (ground && !b.wet && /grass|ground|dirt/.test(ground.surface)) fx.leaves(x,b.gy+.6,z,.8,[.13,.2,.05],1.2);
+      if (ground?.surface==='water') drops(x,b.gy,z,6);
+      else if (ground && o.kind==='fuel') decals.add('scorch',x,b.gy,z,ground.nx,ground.ny,ground.nz,size*1.7,R()*6.3,{lift:.03});
     },
     /** A standing fire over an area, each frame. k 0..1 its strength, tall: how it draws. The sheets stay where the fire is. */
     blaze(key,{x,y,z,fx:ax=0,fz:az=1,length=2,width=1,height=.4,k=1,tall=1,vx=0,vz=0,smoke=1,wall=null,foot=null,sheets=true},dt) {
@@ -204,10 +180,11 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     },
     /** Chunks knocked out of a wall: material 'brick' | 'wood' | 'concrete' | 'metal' | 'glass'. */
     masonry(x,y,z,nx,ny,nz,size,material='concrete',tone=null,n=14) {
-      const q=thin(far(x,y,z)),c=tone ?? CHIPS[material] ?? CHIPS.concrete,list=material==='wood'?['plank','plank','slab','chunk']:material==='brick'?['brick','brick','chunk','slab']:material==='metal'?['panel','chunk']:['chunk','slab','brick'];
-      for (let k=0;k<n*q;k++) {
-        const kind=list[R()*list.length|0],a=R()*6.283,o2=Math.sqrt(R())*size*.8,tx=-nz,tz=nx,f=kind==='plank'?[r(.5,1.6),1,r(.8,1.6)]:kind==='brick'?r(.16,.3):kind==='slab'?[r(.3,.9),r(.6,1.2),r(.3,.8)]:kind==='panel'?[r(.3,.9),1,r(.3,.7)]:r(.1,.42)*Math.min(1.4,.5+size*.25);
-        debris.piece(kind,{x:x+tx*Math.cos(a)*o2+nx*.15,y:y+Math.sin(a)*o2,z:z+tz*Math.cos(a)*o2+nz*.15,vx:nx*r(1,6)+r(-2,2),vy:ny*3+r(-.5,4.5),vz:nz*r(1,6)+r(-2,2),size:f,color:c,life:r(50,90),bounce:.22},R);
+      const q=thin(far(x,y,z)),c=tone ?? CHIPS[material] ?? CHIPS.concrete,list=material==='wood'?['plank','plank','plank','chunk']:material==='brick'?['brick','brick','brick','chunk']:material==='metal'?['panel','chunk']:['chunk','chunk','brick'];
+      // Many small pieces and few large: single bricks and halves, crumbs, here and there a block that held together.
+      for (let k=0;k<n*q*(material==='brick'?3:2);k++) {
+        const lump=k%9===4 && material!=='metal',kind=lump?'slab':list[R()*list.length|0],small=clamp(.035*Math.pow(Math.max(.01,R()),-.62),.035,.3)*Math.min(1.4,.6+size*.25),a=R()*6.283,o2=Math.sqrt(R())*size*.8,tx=-nz,tz=nx,f=kind==='plank'?[Math.min(1.5,small*7),r(.4,1),r(.3,1.2)]:kind==='brick'?[r(.09,.21),.2,.2]:kind==='slab'?[r(.25,.6),r(.6,1.1),r(.22,.5)]:kind==='panel'?[r(.3,.9),1,r(.3,.7)]:small;
+        debris.piece(kind,{x:x+tx*Math.cos(a)*o2+nx*.15,y:y+Math.sin(a)*o2,z:z+tz*Math.cos(a)*o2+nz*.15,vx:nx*r(1,lump?4:k%3?7:14)+r(-2.5,2.5),vy:ny*3+r(-.5,lump?2.5:6),vz:nz*r(1,lump?4:k%3?7:14)+r(-2.5,2.5),size:f,color:c,life:r(150,260),bounce:.24},R);
       }
       fx.dust(x+nx*.4,y,z+nz*.4,size*1.2,material,8*q,nx,nz);
     },
@@ -215,8 +192,21 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
       const c=dustColor(material);
       for (let k=0;k<n;k++) puff({x:x+r(-.5,.5)*size,y:y+r(-.4,.4)*size,z:z+r(-.5,.5)*size,vx:nx*r(.5,3)+r(-1,1)*size*.3,vy:r(0,up)*(1+size*.2),vz:nz*r(.5,3)+r(-1,1)*size*.3,size:size*r(.35,.6),sizeEnd:size*r(1.1,1.9),r:c[0]*.85,g:c[1]*.85,b:c[2]*.85,r2:c[0],g2:c[1],b2:c[2],alpha:r(.22,.4),life:r(1.8,3.8)*life,drag:1.5,spin:r(-.5,.5),fadeIn:.08,wind:.3,weak:k>n*.6});
     },
+    /** Leaves shaken or torn off: they flutter down over many seconds, in the colours of the season. A bare crown drops hardly any. */
     leaves(x,y,z,k,color=[.14,.24,.06],spread=1) {
-      for (let i=0;i<10*k;i++) debris.piece('shard',{x:x+r(-1,1)*spread,y:y+r(-1,1)*spread,z:z+r(-1,1)*spread,vx:r(-1.5,1.5),vy:r(-.5,1.5),vz:r(-1.5,1.5),size:r(.06,.12),color:color,life:r(3,6),spin:6},R);
+      const turned=env.uAutumn.value,n=10*k*(.15+.85*env.uLeaf.value);
+      for (let i=0;i<n;i++) {
+        const u=R(),t=turned*r(.5,1.1),old=u<.4?[.5,.3,.05]:u<.7?[.42,.14,.035]:[.27,.16,.07];
+        debris.piece('leaf',{x:x+r(-1,1)*spread,y:y+r(-1,1)*spread,z:z+r(-1,1)*spread,vx:r(-1.5,1.5),vy:r(-.5,1.5),vz:r(-1.5,1.5),size:r(.05,.1),color:color.map((v,j)=>v+(old[j]-v)*Math.min(1,t)),life:r(120,240),spin:5},R);
+      }
+    },
+    /** Paper and scraps from inside a room, drifting for a long while. */
+    paper(x,y,z,n,vx=0,vz=0) {
+      for (let i=0;i<n;i++) {const c=r(.55,.8);debris.piece('leaf',{x:x+r(-.4,.4),y:y+r(-.3,.5),z:z+r(-.4,.4),vx:vx*r(.4,1.6)+r(-3,3),vy:r(2,8),vz:vz*r(.4,1.6)+r(-3,3),size:[r(.1,.24),1,r(.16,.34)],color:R()<.2?[.3,.22,.15]:[c,c*.98,c*.93],life:r(120,240),spin:4},R);}
+    },
+    /** The wave of a blast knocks the dust off a sill, a roof edge, the top of a car. away: how it is pushed. */
+    knock(x,y,z,k=1,c=[.42,.4,.36],vx=0,vz=0,delay=0) {
+      particles.lump(DIRT,Object.assign(reset(),{x,y,z,vx:vx+r(-.4,.4),vy:r(-.2,.7),vz:vz+r(-.4,.4),size:r(.2,.4)*k,sizeEnd:r(.9,1.7)*k,r:c[0],g:c[1],b:c[2],alpha:r(.22,.42),life:r(1.8,3.6),drag:2,lift:-r(.4,1.1),fadeIn:.05,ease:3,wide:r(1.1,1.9),rot:r(-.2,.2),wind:.2,delay,weak:true}));
     },
     splinters(x,y,z,k,dx=0,dz=0) {
       for (let i=0;i<12*k;i++) debris.piece('plank',{x:x+r(-.2,.2),y:y+r(-.2,.4),z:z+r(-.2,.2),vx:dx*r(1,4)+r(-2.5,2.5),vy:r(1,5),vz:dz*r(1,4)+r(-2.5,2.5),size:[r(.15,.6),1,r(.3,.7)],color:[.42,.31,.19],life:r(20,40)},R);
@@ -225,13 +215,13 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     /** Old name kept for small fires. */
     burn(x,y,z,size,k=1) {tongue(x+r(-.4,.4)*size,y,z+r(-.4,.4)*size,size*1.3,k,0,1.4,0,.6);if (R()<.4) puff({x,y:y+.6*size,z,vy:r(1.4,2.4),size:size*.45,sizeEnd:size*r(1.5,2.3),r:.05,g:.048,b:.046,r2:.2,g2:.2,b2:.2,alpha:.4*k,life:r(2,3.6),drag:.5,lift:.3,spin:r(-.6,.6),fadeIn:.12,weak:true});},
     splash(x,y,z,k) {drops(x,y+.05,z,k);},
-    clear() {particles.clear();debris.clear();skids.clear();decals.clear(()=>true);emitters.clear();flames.clear();glow.clear();},
+    clear() {particles.clear();debris.clear();skids.clear();decals.clear(()=>true);wounds.clear();blasts.clear();emitters.clear();flames.clear();glow.clear();},
     update(dt,camera) {
       eye.setFromMatrixPosition(camera.matrixWorld);
       for (const [key,e] of emitters) {e.idle+=dt;if (e.idle>4) emitters.delete(key);}
-      particles.update(dt,camera);skids.update();debris.update(dt);flames.update(dt,camera,particles.wind);glow.update(dt,camera,world);tracers.update(dt,camera);
+      blasts.update(dt);particles.update(dt,camera);skids.update();debris.update(dt,camera);flames.update(dt,camera,particles.wind,particles.through);glow.update(dt,camera,world);tracers.update(dt,camera);
     },
-    dispose() {particles.dispose();skids.dispose();decals.dispose();debris.dispose();glow.dispose();tracers.dispose();flames.dispose();},
+    dispose() {particles.dispose();skids.dispose();decals.dispose();wounds.dispose();debris.dispose();glow.dispose();tracers.dispose();flames.dispose();},
   };
   return fx;
 }

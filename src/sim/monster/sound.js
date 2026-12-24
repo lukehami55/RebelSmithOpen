@@ -78,7 +78,7 @@ export function createSound({enabled=true}={}) {
       const at=(sound,gain=1,rate=1)=>audio.play(sound,{x,y,z,gain,rate});
       switch (type) {
         case 'collapse': at('crumble',clamp(.8+height*.03,.9,2.2),clamp(1.02-height*.006,.6,1));at('boom',clamp(height*.03,.2,1.1),.62);if (height>7) at('glass',.8,.9);break;
-        case 'fuel': case 'explosion': at('boom',1.5,.85);break;
+        case 'fuel': case 'explosion': audio.blast(x,y,z,{size:1.4,rate:.85});break;
         case 'glass': at('glass',clamp(.3+n*.1,.4,1.2));break;
         case 'crash': at(/wood|tree|fence/.test(kind)?'wood':/wall|stone|brick|concrete/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/12,.15,.9));break;
         case 'fell': at('timber',1);break;

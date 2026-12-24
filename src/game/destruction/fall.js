@@ -246,7 +246,8 @@ export function createFall(ctx) {
     ctx.holes=Math.max(0,ctx.holes-b.holes.length);
     b.holes.length=0;
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
-    effects.decals.clear((px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2);
+    const near=(px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2;
+    effects.decals.clear(near);effects.wounds?.bare(near);
     ctx.state.delete(b.id);
     ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8);
     keepFew(tile.key,handle);

@@ -14,10 +14,10 @@ test('empty effect pools leave the render list and become drawable again on reus
   for (let i=0;i<2;i++) {
     debris.piece('chunk',{x:0,y:2,z:-5,size:.2},()=>.5);
     glow.flash(0,1,-5,3,.2,[1,1,1]);
-    glow.shock(0,1,-5,3);
+    glow.cloud(0,.5,-5,3,.2,.45,1);
     tracers.add(0,1,-5,1,1,-6);
-    debris.update(.01);glow.update(.01,camera,world);tracers.update(.01,camera);
-    assert.deepEqual(visible(),['debris chunk','fire light','shock','tracers']);
+    debris.update(.01);glow.update(.1,camera,world);tracers.update(.01,camera);
+    assert.deepEqual(visible(),['debris chunk','fire light','smoke shade','tracers']);
     debris.clear();glow.update(.5,camera,world);tracers.update(.5,camera);
     assert.deepEqual(visible(),[]);
   }

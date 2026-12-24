@@ -29,7 +29,7 @@ export function createSound({camera,enabled}) {
     },
     event(type,e) {
       if (type==='collapse') {play('crumble',clamp(e.size/14,.7,1.3),clamp(1.15-e.size*.012,.62,1.1),e.x,e.y,e.z);play('timber',e.material==='wood'?1:.3,1,e.x,e.y,e.z);play('glass',.6,1,e.x,e.y,e.z);}
-      else if (type==='fuel') play('boom',1.2,.8,e.x,e.y,e.z);
+      else if (type==='fuel') {const p=camera.position,m=camera.matrixWorld.elements;audio.listen({x:p.x,y:p.y,z:p.z,fx:-m[8],fz:-m[10]});audio.blast(e.x,e.y,e.z,{size:1.2,rate:.8});}
       else if (type==='glass') play('glass',clamp(.3+e.n*.05,.3,.9),1,e.x,e.y,e.z);
       else if (type==='thump') play('thump',e.k,1,e.x,e.y,e.z);
       else if (type==='splash') play('splash',clamp((e.speed ?? 3)/9,.25,1),1,e.x,e.y,e.z);

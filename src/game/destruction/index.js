@@ -23,6 +23,7 @@ import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 import {note,noting} from '../../world/undo.js';
 import {createUndo} from './undo.js';
+import {PAVED} from '../fx/marks.js';
 import {createBridges,deckAt} from './bridges.js';
 
 const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
@@ -395,7 +396,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   /** A deck of concrete stands, with its surface broken out and lying about. */
   function crater(x,y,z,size,tile) {
     const ground=build.groundCache(y);
-    for (let k=0;k<3;k++) effects.decals.add('chip',x+r(-.7,.7)*size,y,z+r(-.7,.7)*size,0,1,0,size*r(1.6,2.4),R()*6.3,{lift:.04});
+    effects.wounds?.add(PAVED,x,y,z,0,1,0,size*3.2,[1,1,1],1,R()+1);
     wreck.add([],{materialFor,ruin,ground,random:R,parent:tile?groupOf(tile.key):undefined,core:wreck.core.concrete,stuff:'concrete',extra:Math.round(10+size*10),
       where:k=>[x+(k()-.5)*size*1.6,y+k()*.2,z+(k()-.5)*size*1.6],move(q,k) {const a=k()*6.283,d=size*(.6+3.4*k()*k());return {x:x+Math.cos(a)*d,z:z+Math.sin(a)*d,start:k()*.05,vy:2+k()*3,spin:1,lean:.4,sink:.1};}});
     hurtCount++;
@@ -580,6 +581,14 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
     quick.push(named('after',blastAfter(x,y,z,spec,weapon,big,seen)));
   }
+  /** Dust off the eaves and sills of a house that felt it. */
+  function shed(b,x,y,z,reach) {
+    if (!b || b.gone || !effects.knock) return;
+    const at=(px,py,pz)=>{const dx=x-px,dz=z-pz,d=Math.hypot(dx,y-py,dz) || 1;if (d<reach) effects.knock(px+dx/d*.25,py,pz+dz/d*.25,1.1-.4*d/reach,undefined,dx/d*.5,dz/d*.5,d/340);};
+    const w=b.windows ?? [];
+    for (let k=0,n=Math.min(5,w.length/3|0);k<n;k++) {const i=(R()*(w.length/3)|0)*3;at(w[i],w[i+1]-.6,w[i+2]);}
+    for (let k=0;k<6;k++) {const i=R()*b.ring.length|0,p=b.ring[i],q=b.ring[(i+1)%b.ring.length],u=R();at(p[0]+(q[0]-p[0])*u,Math.min(b.roof,b.base+b.height*.8),p[1]+(q[1]-p[1])*u);}
+  }
   function* blastAfter(x,y,z,spec,weapon,big,seen) {
     yield;
     // Shrubs near it are torn up, further off they lose leaves.
@@ -590,13 +599,25 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
     if (stems.length) lay(stems,x,z);
     yield;
+    // The wave shakes the crowns, and knocks the dust off roofs, sills and cars, nearest first.
+    const wave=spec.radius*(big?2.6:2.2);
+    let left=big?16:11;
+    for (const c of world.colliders(x,z,wave) ?? []) if (c.kind==='tree' && !c.gone && left>0) {
+      const d=Math.hypot(c.x-x,c.z-z),k=1-d/wave;
+      if (k<=0) continue;
+      left--;effects.leaves(c.x,c.y0+3.2+R()*2.5,c.z,.35+1.5*k*k,[.12,.2,.05],1.7);
+    }
+    left=14;
+    for (const v of vehicles(x,z,wave)) if (left-->0) {const dx=v.x-x,dz=v.z-z,d=Math.hypot(dx,dz) || 1;effects.knock?.(v.x+r(-.5,.5),v.y+1.35,v.z+r(-.5,.5),1,undefined,dx/d*1.4,dz/d*1.4,d/340);}
+    yield;
     // Windows of the street further off.
     for (const t of source.tiles?.values?.() ?? []) {
       if (x<t.bounds[0]-40 || x>t.bounds[2]+40 || z<t.bounds[1]-40 || z>t.bounds[3]+40) continue;
       for (const s of t.meta?.buildings?.structures ?? []) {
         if (seen.has(s.id) || Math.hypot(s.centre[0]-x,s.centre[2]-z)>spec.radius*1.6+40) continue;
-        const c=t.colliders.find(q=>q.id===s.id && !q.gone);
-        if (c && gapTo(c,x,y,z)<spec.radius*1.5) {const b=build.buildingOf(c);if (b) build.windows(b,x,y,z,spec.radius*1.6);}
+        const c=t.colliders.find(q=>q.id===s.id && !q.gone),gap=c?gapTo(c,x,y,z):Infinity;
+        if (gap<spec.radius*2.4) shed(build.buildingOf(c),x,y,z,spec.radius*2.8);
+        if (gap<spec.radius*1.5) {const b=build.buildingOf(c);if (b) build.windows(b,x,y,z,spec.radius*1.6);}
       }
     }
     yield;
@@ -851,7 +872,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (j.t>j.life) {jets.splice(i,1);continue;}
       const k=Math.min(1,(j.life-j.t)/6);
       j.clock=(j.clock ?? 0)+dt;
-      while (j.clock>.022) {j.clock-=.022;effects.particles.drop({x:j.x+r(-.06,.06),y:j.y,z:j.z+r(-.06,.06),vx:r(-.6,.6),vy:r(7,9.5)*k,vz:r(-.6,.6),size:.14,sizeEnd:.5,r:.82,g:.88,b:.92,alpha:.5,life:1.6*k+.2,lift:-9.8,stretch:.06,floor:j.y-.1,weak:true});}
+      while (j.clock>.022) {j.clock-=.022;j.gust=(j.gust ?? 1)+(r(.72,1.12)-(j.gust ?? 1))*.3;
+        // Water torn to streaks, uneven as it comes, and the white spray it drags up and drifts off as.
+        const up=9.2*k*j.gust,white=r(.62,.86);
+        effects.particles.drop({x:j.x+r(-.07,.07),y:j.y+r(0,.25),z:j.z+r(-.07,.07),vx:r(-.75,.75),vy:up*r(.8,1.05),vz:r(-.75,.75),size:r(.035,.1),sizeEnd:r(.05,.16),r:white,g:white*1.05,b:white*1.08,alpha:r(.45,.85),life:1.7*k+.2,lift:-9.8,stretch:r(.09,.2),floor:j.y-.1,weak:true});
+        if (R()<.4) effects.smoke({x:j.x+r(-.05,.05),y:j.y+r(0,.4),z:j.z+r(-.05,.05),vx:r(-.35,.35),vy:up*r(.75,1),vz:r(-.35,.35),size:r(.12,.26),sizeEnd:r(.7,1.7),ease:1.5,r:.78,g:.82,b:.85,alpha:r(.12,.34)*k,life:r(.9,1.7),lift:-7.5,drag:.5,wind:.3,spin:r(-1,1),weak:true});}
     }
   }
   const api={

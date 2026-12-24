@@ -130,7 +130,7 @@ export function createSound({enabled=true}={}) {
       case 'crackle': at('crackle',e,.7+.6*e.k);break;
       case 'lost': at('timber',e,1.5,.75);at('boom',e,.35,.7);break;
       case 'collapse': at('crumble',e,1.1);at('timber',e,1.1);at('glass',e,.6);break;
-      case 'boom': at('boom',e,1.2,.85);at('crash',e,.9);break;
+      case 'boom': audio.blast(e.x,e.y ?? 0,e.z,{size:1.2,rate:.85,falling:.5});at('crash',e,.9);break;
       case 'glass': at('glass',e,.9);break;
       case 'ember': near('tick',.9,1.5);break;
       case 'warn': if (alarm<=0) {alarm=1.2;chime([[0,12],[.13,7]],.06);}break;

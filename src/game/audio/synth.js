@@ -91,6 +91,12 @@ const SHOTS={
   reload:[2,(t,n,l,h)=>{const c=(a,k,g)=>t>a?E(-(t-a)*k)*g:0;return h*(c(.18,60,.6)+c(.22,90,.4)+c(1.05,50,.9)+c(1.08,120,.5)+c(1.55,45,.7)+c(1.66,60,.9))+S(1900,t)*(c(.18,50,.1)+c(1.05,45,.16)+c(1.66,50,.16))+l*(c(1.05,30,1.2)+c(.3,12,.2));}],
   rocket:[1.4,(t,n,l,h)=>n*.6*E(-t*14)+l*4*E(-t*2.6)+h*.25*E(-t*3.2)+S(70,t)*.5*E(-t*9)],
   boom:[3.2,(t,n,l,h,p)=>S(58*p-14*Math.min(1,t),t)*1.2*E(-t*4.2)+l*7*E(-t*2.1)+n*.7*E(-t*22)+h*.18*E(-t*5)*(1+Math.sin(t*37)*.5)+l*2*E(-t*.9)*.5],
+  // A blast in parts: the front of the wave, sharp only near by; the long roll that is all one hears from far; what comes back off walls; what falls after.
+  crack:[.55,(t,n,l,h,p)=>(t<.0035?1.6*(1-t/.0022):0)+n*1.5*E(-t*70)+l*5*E(-t*26)+h*.5*E(-t*17)+S(120*p,t)*.6*E(-t*22)],
+  roll:[8,(t,n,l,h,p)=>{const g=(1-E(-t*7))*E(-t*.48),w=.55+.25*Math.sin(t*3.1*p+1)*Math.sin(t*1.27)+.2*Math.sin(t*7.7*p);return l*7*g*w+S(38*p+4*Math.sin(t*1.7),t)*.35*g*w+n*.12*g*E(-t*1.6);}],
+  patter:[4.5,(t,n,l,h,p)=>{const g=Math.min(1,t*1.6)*E(-Math.max(0,t-.9)*.95),q=Math.sin(t*311*p)*Math.sin(t*177.3)*Math.sin(t*83.1*p)*Math.sin(t*29.7);return (h*1.1*(q>.34?1:0)+S(900*p,t)*.12*(q>.5?1:0)+l*2.2*(Math.sin(t*41)*Math.sin(t*17.3)*Math.sin(t*9.1)>.6?1:0))*g+h*.05*g;}],
+  // Car alarms, one maker's or another's: horn in beats, a siren that climbs, two notes in turn.
+  alarm:[4,(t,n,l,h,p)=>{const beat=(t%.5)<.27,sq=(f,k=5)=>{let v=0;for (let i=1;i<=k;i+=2) v+=S(f*i,t)/i;return v;};if (p<.98) {let v=0;for (const f of [420,520]) for (let i=1;i<6;i++) v+=S(f*i,t)/i;return v*.28*(beat?1:0);}if (p>1.02) return sq((t%.5)<.25?1450:1050)*.4;const u=(t%.8)/.8;return Math.sin(TAU*(900*.8*(u+.72*u*u)+Math.floor(t/.8)*1238))*.6;}],
   incoming:[1.3,(t,n,l,h)=>{const u=t/1.3;return (h*.3+S(900-520*u,t)*.22)*u*u*(1-Math.max(0,u-.92)/.08);}],
   crash:[.8,(t,n,l,h,p)=>S(62*p,t)*E(-t*14)+l*4*E(-t*12)+h*.45*E(-t*18)+(S(1130*p,t)*.1+S(1760*p,t)*.08+S(2890,t)*.05)*E(-t*9)+h*.25*(t>.12?E(-(t-.12)*16):0)],
   wood:[.6,(t,n,l,h,p)=>n*.7*E(-t*60)+S(230*p,t)*.4*E(-t*17)+S(540*p,t)*.25*E(-t*26)+l*2*E(-t*18)],

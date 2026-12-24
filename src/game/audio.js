@@ -5,14 +5,18 @@ import {footstepKind,panOf,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
-const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,gasp:.5,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,step_dirt:.35,step_sand:.32,step_ice:.31,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
+const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.5,glass:.6,crumble:1.25,crackle:.5,thump:.8,timber:.7,zap:.5,rustle:.4,splash:.75,gasp:.5,stroke:.4,shot:.62,dry:.4,reload:.42,rocket:.75,boom:1.15,crack:1.1,roll:.95,patter:.5,alarm:.4,incoming:.5,crash:.8,wood:.7,pole:.6,wall:.8,land:.75,ping:.3,thud:.3,stone:.35,hard:.34,grass:.36,gravel:.36,step_wood:.36,step_dirt:.35,step_sand:.32,step_ice:.31,water:.4,door:.55,ignition:.6,body:.6,honk:.5,bump:.5,hiss:.3,tick:.3,confirm:.4,chirp1:.1,chirp2:.09,chirp3:.09};
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
-const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:900,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
+const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:1700,crack:420,roll:4200,patter:110,alarm:240,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
+// How soon a sound weakens with distance (the rest: .035 a metre), and how soon the air takes its top off, in metres.
+const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:210,roll:260,crack:150};
+/** Seconds a sound is on its way: a blast 600 m off is heard 1.7 s after it is seen. */
+export const travel=d=>d/343;
 
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
   let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
-  let birdAt=2,surfaceName='road',engineOn=false,startUp=0;
+  let birdAt=2,town=.4,heard={t:-9,x:0,z:0},surfaceName='road',engineOn=false,startUp=0;
   const tyres={};
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
@@ -81,9 +85,9 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0}={}) {
-    if (!ctx || ctx.state!=='running' || muted || paused || voices.size>26 || !(kind in GAIN)) return;
-    const variant=Math.random()*3|0,key=kind+variant;
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0}={}) {
+    if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
+    const key=kind+variant;
     if (worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
     s.buffer=buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
@@ -93,8 +97,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (x!==null) {
       const dx=x-listener.x,dy=y-listener.y,dz=z-listener.z,d=Math.hypot(dx,dy,dz),reach=REACH[kind] ?? 60;
       if (d>reach) return;
-      v*=Math.pow(1-d/reach,1.5)/(1+d*.035);
-      const pan=ctx.createStereoPanner(),lp=filter('lowpass',lerp(15000,700,clamp(d/reach*1.2,0,1)),.5);
+      v*=Math.pow(1-d/reach,1.5)/(1+d*(FALL[kind] ?? .035));later+=travel(d);
+      const pan=ctx.createStereoPanner(),lp=filter('lowpass',Math.min(dull || 20000,AIR[kind]?240+14800*Math.exp(-d/AIR[kind]):lerp(15000,700,clamp(d/reach*1.2,0,1))),.5);
       // Right of facing (fx,fz) is (-fz,fx).
       pan.pan.value=panOf(listener,dx,dz,d);
       g.connect(lp).connect(pan);tail=pan;
@@ -103,7 +107,33 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     s.connect(g);tail.connect(x!==null?N.exterior.bus:N.around);
     voices.add(s);
     s.onended=()=>{voices.delete(s);tail.disconnect();};
-    s.start(x!==null?ctx.currentTime+Math.min(.9,Math.hypot(x-listener.x,z-listener.z)/343):0);
+    s.start(later?ctx.currentTime+later:0);
+  }
+  /**
+   * A blast as it is heard from here: the crack near by, the thump, the roll that goes on far off, its echoes off the walls of a
+   * town, and what falls down after it. size 1: a rocket. Too near, the ears close for a moment.
+   */
+  function blast(x,y,z,{size=1,rate=1,falling=1}={}) {
+    if (!ctx || !N) return;
+    // A car that goes up is told of twice, by its tank and by its body: one blast.
+    const now=ctx.currentTime;
+    if (now-heard.t<.12 && Math.hypot(heard.x-x,heard.z-z)<4) return;
+    heard={t:now,x,z};
+    const d=Math.hypot(x-listener.x,y-listener.y,z-listener.z),at={x,y,z,most:44},go=travel(d);
+    play('boom',{...at,gain:size*1.1,rate});
+    play('crack',{...at,gain:Math.min(1.3,size),rate:rate*1.02});
+    play('roll',{...at,gain:size*clamp(.25+d/260,.25,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
+    // Walls send it back: more of them the closer the town is built, later the further off they stand.
+    for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
+      const a=Math.random()*6.283,off=(22+k*34+Math.random()*30)*(1.5-.7*town);
+      play(k%2?'boom':'crack',{x:x+Math.cos(a)*off,y,z:z+Math.sin(a)*off,gain:size*(.5+.3*town)*Math.pow(.66,k),rate:rate*(.8+Math.random()*.12),later:off/343*1.2+.03,dull:1500-k*220,most:36});
+    }
+    if (d<100 && falling) {
+      play('patter',{...at,gain:falling*Math.min(1.4,size),later:.9+Math.random()*.4,rate:.85+Math.random()*.3});
+      for (let k=0;k<4;k++) {const a=Math.random()*6.283,o=3+Math.random()*9;play(Math.random()<.6?'stone':'thud',{x:x+Math.cos(a)*o,y,z:z+Math.sin(a)*o,gain:.5+Math.random()*.7,later:1.1+Math.random()*2.6,rate:.7+Math.random()*.4});}
+    }
+    const near=clamp((26-d)/20,0,1)*Math.min(1.2,size);
+    if (near>.05 && !under) {const f=N.muffle.frequency,t=ctx.currentTime+go+.07;f.cancelScheduledValues(t);f.setTargetAtTime(lerp(9000,650,Math.min(1,near)),t,.02);f.setTargetAtTime(20000,t+.25+near*.9,.55+near*.5);}
   }
   function footstep(w) {
     if (!w.grounded || w.swimming) return;
@@ -113,7 +143,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   /** state: see index.js soundState(). */
   function update(dt,st) {
     if (!ctx || !N) return;
-    Object.assign(listener,st.listener);
+    Object.assign(listener,st.listener);town=clamp(st.town ?? .4,0,1);
     const drive=st.mode==='drive',speed=st.speed;
     if (drive && !engineOn) {engineOn=true;startUp=st.quickStart?1:0;}
     if (!drive) engineOn=false;
@@ -155,7 +185,9 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     }
   }
   return {
-    unlock,play,footstep,update,
+    unlock,play,blast,footstep,update,
+    /** Where the ear is, for a mode without update(). */
+    listen(ear) {Object.assign(listener,ear);},
     /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
     get bus() {return N?.around;},
     get muted() {return muted;},
