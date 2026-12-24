@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {at,blocks,hit,index,makeCells,restOn,settle,solidsOf,standing} from './cells.js';
+import {at,blocks,floorUnder,hit,index,makeCells,settle,solidsOf,standing} from './cells.js';
 import {carve,holeSolids} from '../../world/destruction.js';
 import {ACROSS,BLIND,HUNG} from './buildings.js';
 import {OPEN} from '../../gen/buildings/openings.js';
@@ -50,7 +50,16 @@ test('an upper storey broken out leaves the one below',()=>{
   assert.ok(S.down[index(S,0,0,1)]);
   assert.ok(!S.down[index(S,0,0,0)]);
   const [x,z]=at(S,.5,.5);
-  assert.equal(restOn(S,x,z,5),3);
+  assert.equal(floorUnder(S,x,z,5),3);
+});
+test('what is flung into a room lies on its floor, not under the next one, and not where the floor is broken away',()=>{
+  const S=house(),[x,z]=at(S,1.5,1.5);
+  assert.equal(floorUnder(S,x,z,4.5),3);
+  assert.equal(floorUnder(S,x,z,1.5),-Infinity,'the ground');
+  assert.equal(floorUnder(S,x,z,6.4),6,'the roof');
+  assert.equal(floorUnder(S,x,z,4.5,(px,y)=>y===3),-Infinity);
+  assert.equal(floorUnder(S,x,z,6.4,(px,y)=>y===6),3);
+  assert.equal(floorUnder(S,-1,-1,4.5),-Infinity);
 });
 test('blocks cover exactly the bays given and their solids hold them',()=>{
   const S=house(),cells=[index(S,0,0,0),index(S,0,0,1),index(S,1,0,0),index(S,1,0,1),index(S,3,2,1)];

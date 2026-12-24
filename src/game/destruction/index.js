@@ -59,6 +59,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
   world.rubble=createRubble(world,heap);
   const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
+  // What a placed thing was made of had no plaster on it: its pieces are scuffed, and what stands is near as clean as it was.
+  const stands=ruin.clone(),flung=ruin.clone();stands.userData.grime=.1;flung.userData.grime=.4;
   world.eye=camera.position;
   const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
   let beat=0,warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
@@ -819,7 +821,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     later:(t,f)=>timers.push({t:0,f:q=>{if (q<t) return false;f();return true;}}),
     fireFalls:(b,rest,test)=>fire.fallWith(b,rest,test),
   });
-  const bursts=createBursts({source,world,wreck,ruin,groundCache:y=>build.groundCache(y),groupOf,quick:(name,g)=>quick.push(named(name,g)),ledger,random:R,dirty});
+  const bursts=createBursts({source,world,wreck,stands,flung,groundCache:y=>build.groundCache(y),groupOf,quick:(name,g)=>quick.push(named(name,g)),ledger,random:R,dirty});
 
   // --- returning tiles --------------------------------------------------------------
   scene.addEventListener('viewdrawn',build.afterDraw);
@@ -980,7 +982,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {past?.dispose();scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {past?.dispose();scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();stands.dispose();flung.dispose();},
   };
   return api;
 }

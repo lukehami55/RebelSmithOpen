@@ -9,7 +9,7 @@ vP=position.xy*2.*vHalf;vPane=vec4(aPane.xy,aPane.w,1.-smoothstep(uCap*.8,uCap-1
 #include <project_vertex>
 {vec4 nearer=projectionMatrix*vec4(mvPosition.xyz*max(.6,1.-.12/max(length(mvPosition.xyz),.5)),1.);if (nearer.w>0.) gl_Position.z=nearer.z/nearer.w*gl_Position.w;}`;
 const COMMON=/* glsl */`#include <common>
-varying vec2 vP,vHalf;varying vec4 vPane,vRoom;varying vec3 vEye;
+varying vec2 vP;varying vec3 vEye;flat varying vec2 vHalf;flat varying vec4 vPane,vRoom; // flat: a seed that wavers in its last digit is noise once it is hashed
 float paneHash(vec2 p) {return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 // How far the glass still held by one side of the frame reaches in, at t metres along it: long teeth and short, none like the next.
 float teeth(float t,float side) {
@@ -35,7 +35,7 @@ const COLOUR=/* glsl */`#include <color_fragment>
   vec3 hit=ro+rd*t;
   float tone=paneHash(vec2(floor(vRoom.z*7.)+floor(seed*31.),5.)),grain=paneHash(floor(hit.xz*9.));
   vec3 wall=mix(vec3(.6,.56,.48),vec3(.5,.54,.58),tone),col;
-  float day=.09+.5*exp(hit.z*.62);
+  float day=.13+.6*exp(hit.z*.55);
   if (t==t3.y) {
     if (rd.y>0.) { // the ceiling: plaster, or tiles in a grid, some of them down
       vec2 g=hit.xz/.6,cell=floor(g),f=abs(fract(g)-.5);
@@ -75,10 +75,10 @@ export function createPanes(scene,{detail=1}={}) {
   const material=new THREE.MeshLambertMaterial({transparent:true,depthWrite:false});
   material.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{uHead,uCap});
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPane,aRoom;uniform float uHead,uCap;varying vec2 vP,vHalf;varying vec4 vPane,vRoom;varying vec3 vEye;').replace('#include <project_vertex>',VERTEX);
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aPane,aRoom;uniform float uHead,uCap;varying vec2 vP;varying vec3 vEye;flat varying vec2 vHalf;flat varying vec4 vPane,vRoom;').replace('#include <project_vertex>',VERTEX);
     s.fragmentShader=s.fragmentShader.replace('#include <common>',COMMON).replace('#include <color_fragment>',COLOUR);
   };
-  material.customProgramCacheKey=()=>'game-pane';
+  material.customProgramCacheKey=()=>'game-pane-2';
   const mesh=new THREE.InstancedMesh(g,material,cap),places=new Float32Array(cap*3);
   Object.assign(mesh,{count:0,visible:false,frustumCulled:false,renderOrder:2,receiveShadow:true,name:'panes'});
   scene.add(mesh);

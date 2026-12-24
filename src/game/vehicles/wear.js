@@ -95,6 +95,6 @@ void wearSurface(vec3 p,vec2 e,vec4 w,bool glass,inout vec3 c,inout float rough,
     c=glass?mix(c,vec3(.004),soot):mix(c,steel,bare);
     rough=mix(rough,.95,max(bare,soot*.6));metal*=1.-max(bare,soot*.8);
   }
-  if (parts.z>.01) wearDust(p,face,parts.z*(1.-.6*burn),glass,c,rough,metal);
+  if (parts.z>.01) wearDust(p,face,parts.z*(1.-.88*burn),glass,c,rough,metal);
 }
 `;

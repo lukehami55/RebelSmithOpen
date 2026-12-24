@@ -105,7 +105,7 @@ export function createBuildings(ctx) {
     const depth=b.round?Math.max(rx,ry)*.95:flat?.95:th+1.1,out=b.round?Math.max(rx,ry)*.7:.9;
     const hole=holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,rng(seed),b.round?'metal':b.material,out);
     holes++;
-    b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed});
+    b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed,depth});
     b.cuts.push(hole.solids);
     markOpen(b);
     ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push})) ?? cutting(b,hole,{quiet,push}));

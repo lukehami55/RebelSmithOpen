@@ -13,8 +13,8 @@ const PAINT=SCHEMES.map(s=>s.map(linear));
 // How the shader of the kits' pieces (gen/recreation/materials.js) takes its paint down.
 const DULL=.74,FEW=.14;
 
-/** hooks: {source,world,wreck,ruin,groundCache(y),groupOf(key),quick(name,generator),ledger,random,dirty} */
-export function createBursts({source,world,wreck,ruin,groundCache,groupOf,quick,ledger,random:R,dirty}) {
+/** hooks: {source,world,wreck,stands,flung (what is left and what flies is drawn with),groundCache(y),groupOf(key),quick(name,generator),ledger,random,dirty} */
+export function createBursts({source,world,wreck,stands,flung,groundCache,groupOf,quick,ledger,random:R,dirty}) {
   const made=new Map(),left=[],V=new THREE.Vector3();
   let serial=0;
   const protoOf=kind=>source.instancer?.prototypes?.[kind];
@@ -108,11 +108,11 @@ export function createBursts({source,world,wreck,ruin,groundCache,groupOf,quick,
     const once=()=>{show();for (const m of rem?.handle?.meshes ?? []) m.visible=true;return false;};
     // What stays is made first and shown together with what flies, in the frame in which the whole thing goes.
     if (rem) {
-      const h=yield* wreck.addIn(plan.stay.map(n=>mesh(row,n,burnt,scorch(n))),{ruin,ground,random:R,parent:groupOf(tile.key),move:()=>({stay:true,start:0})});
+      const h=yield* wreck.addIn(plan.stay.map(n=>mesh(row,n,burnt,scorch(n))),{ruin:stands,ground,random:R,parent:groupOf(tile.key),move:()=>({stay:true,start:0})});
       for (const m of h.meshes) m.visible=false;
       if (rem.over) h.remove();else rem.handle=h;
     }
-    const h=yield* wreck.addIn(loose,{ruin,ground,random:R,parent:groupOf(tile.key),hold:once,
+    const h=yield* wreck.addIn(loose,{ruin:flung,ground,random:R,parent:groupOf(tile.key),hold:once,
       move(c) {const n=c.n,go=flight(n,how,ground);return {...go,start:n.blow>0?(at?gap(n,at.x,at.y,at.z)/300:0):.06+R()*.3+.05*(n.y0-ground(n.x,n.z))};}});
     dirty(h.box);
   }
