@@ -102,6 +102,15 @@ test('a fire is seen less the more smoke hangs before it, and not dimmed by what
   p.dispose();
 });
 
+test('smoke of a car that blows up in the air thins out at the ground, as any other',()=>{
+  const feet=[],none=()=>{},R=rng(3),r=(a,b)=>a+R()*(b-a),world={groundAt:()=>({y:2,nx:0,ny:1,nz:0,surface:'parking'})};
+  const blasts=createBlasts({particles:{load:0,smoke:none,fire:none,lump:(kind,o)=>feet.push(o.foot)},glow:{blast:none,cloud:none},debris:{piece:none},wounds:{add:none},world,r,R,far:()=>20});
+  blasts.at(0,9,0,6,{kind:'fuel'});
+  assert.ok(feet.length>20 && feet.every(f=>f===2));
+  feet.length=0;blasts.at(0,60,0,6,{kind:'fuel'});
+  assert.ok(feet.every(f=>f<-1e5),'far above it there is no ground to thin out at');
+});
+
 test('dust raised in the shade of a building is dimmer than dust in the sun',()=>{
   const dust=hit=>{
     let sum=0,n=0;

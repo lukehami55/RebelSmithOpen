@@ -62,7 +62,7 @@ export function createBlasts({particles,glow,debris,wounds,world,r,R,far,snow=()
     const ground=world.groundAt(x,z,y+2),gy=ground?ground.y:y-s,high=y-gy,low=high<s,d=far(x,y,z),fuel=kind==='fuel',wall=!fuel && Math.abs(ny)<.6;
     const m=matterOf({kind,surface:surface ?? ground?.surface ?? 'road',matter},snow()),wet=m.piece===null,floor=matterOf({surface:ground?.surface ?? 'road'},snow());
     // Fewer and larger far off, and while much else is in the air.
-    const q=clamp(1.25-d/260,.4,1)*clamp(1.5-particles.load*1.1,.45,1),wide=1+(1-q)*.35,shade=shaded(x+nx*.5,Math.max(y,gy)+1.2,z+nz*.5)?.6:1,foot=low || wall?gy:-1e6,cx=x+nx*s*.05,cy=y+ny*s*.05,cz=z+nz*s*.05;
+    const q=clamp(1.25-d/260,.4,1)*clamp(1.5-particles.load*1.1,.45,1),wide=1+(1-q)*.35,shade=shaded(x+nx*.5,Math.max(y,gy)+1.2,z+nz*.5)?.6:1,foot=ground && high<s*3 || wall?gy:-1e6,cx=x+nx*s*.05,cy=y+ny*s*.05,cz=z+nz*s*.05;
     const blow=.16+R()*.1,cool=fuel?r(.42,.6):r(.2,.3)*(s/5)**.4;
 
     // One or two frames that no film can hold: torn, not round.
