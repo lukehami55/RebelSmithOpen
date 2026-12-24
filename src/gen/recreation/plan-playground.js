@@ -6,7 +6,7 @@ import {boundsOf,wholeBoxInside,boxesOverlap,cut,depthInside,grow,insideShape,li
 import {schemeSlot} from './read-play-pieces.js';
 import {schemeFor} from './read-playground.js';
 import {runFence} from './fence.js';
-import {planStructure,structurePieces} from './plan-structure.js';
+import {planMeasured,planStructure,structurePieces} from './plan-structure.js';
 
 /** Stand-alone pieces: half sizes of the body and the clear use zone round it. */
 export const PLAY={
@@ -36,6 +36,8 @@ export function slotFor(blob,random) {
   return [['springRider','springRider','seesaw'][Math.floor(random()*3)]];
 }
 
+/** Things the survey measured keep their real distances, whatever the rules for new grounds ask. */
+const MEASURED=[.3,.3];
 const looseFill=f=>/chips|sand|gravel/.test(f);
 /** Where along a closed ring (0..1) it comes nearest a point. */
 function nearestAlong(ring,p) {
@@ -124,7 +126,8 @@ export function planPlayground(obs) {
     return false;
   };
   const axesOf=blob=>{
-    if ((blob?.equipment || blob?.edge) && blob.ux!=null) return [[blob.ux,blob.uz]];
+    if (blob?.kind==='structure') return [[blob.ux,blob.uz],[-blob.uz,blob.ux]];
+    if ((blob?.equipment || blob?.edge || blob?.kind==='swing') && blob.ux!=null) return [[blob.ux,blob.uz]];
     const base=blob?.ux!==undefined?snap(blob.ux,blob.uz):[frame.ux,frame.uz];
     return [base,[-base[1],base[0]]];
   };
@@ -132,6 +135,15 @@ export function planPlayground(obs) {
     const [kind,n=1,toddler=false]=slot,axes=axesOf(wish);
     const hue=kind==='structure' && !wish?.equipment && obs.hues[wish?.hue]<8?null:wish?.hue;
     const localScheme=schemeSlot(hue,kind==='swing'?0:2,scheme);
+    if (kind==='structure' && wish?.kind) {
+      // As long, as wide and as high as the survey measured it; where that finds no room between its neighbours, smaller.
+      for (const part of [1,.8,.62]) {
+        const s=planMeasured({activity,observed:Boolean(wish.hue),long:(wish.long+.6)*part,short:(wish.short+.6)*part,top:wish.top,decks:Math.round((wish.long+.6)*(wish.short+.6)*part*part/8),random,rng});
+        const cu=(s.box.u0+s.box.u1)/2,cv=(s.box.v0+s.box.v1)/2,hu=(s.box.u1-s.box.u0)/2,hv=(s.box.v1-s.box.v0)/2;
+        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv,structure:true},zone:MEASURED,pieces:()=>structurePieces(s,makeFrame(x,z,ux,uz).shift(-cu,-cv),localScheme)}),wish,axes,reach)) return true;
+      }
+      return false;
+    }
     if (kind==='structure') {
       for (let size=n,tries=0;size>=2;tries++,size-=tries%3?0:1) {
         const seed=Math.floor(random()*1e9);
@@ -146,16 +158,16 @@ export function planPlayground(obs) {
     }
     if (kind==='swing') {
       for (let bays=n;bays>=(wish?.edge?n:1);bays--) {
-        const spec=PLAY.swing,sx=wish?.long?Math.max(.82,Math.min(1.3,wish.long/(3.4*bays))):1;
+        const spec=wish?.kind?{...PLAY.swing,zone:MEASURED}:PLAY.swing,sx=wish?.long?Math.max(.82,Math.min(1.3,wish.long/(3.4*bays))):1;
         const sz=wish?.short?Math.max(.8,Math.min(1.3,wish.short/2.2)):1,hu=spec.hu*bays*sx+.05;
-        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv*sz},travel:wish?.equipment==='swing'?null:{x,z,ux,uz,hu,hv:spec.hv*sz+spec.zone[1]},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
+        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv*sz},travel:wish?.equipment==='swing' || wish?.kind==='swing'?null:{x,z,ux,uz,hu,hv:spec.hv*sz+spec.zone[1]},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
           const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4*sx,0);
           return {kind:bays>1 && k===bays-1?'play.swingToddler':'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:localScheme,sx,sz,box:[1.7*sx,.2*sz],h:2.4,open:true};
         })}),wish,axes,reach)) return true;
       }
       return false;
     }
-    const spec=PLAY[kind],k=kind==='sandbox'?3.2:1,observed=wish?.long && /monkeyBars|dome|netTower|balanceBeam/.test(kind);
+    const spec=wish?.kind?{...PLAY[kind],zone:MEASURED}:PLAY[kind],k=kind==='sandbox'?3.2:1,observed=wish?.long && /monkeyBars|dome|netTower|balanceBeam/.test(kind);
     const longZ=spec.hv>spec.hu,sx=observed && (!longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.short:wish.long)/(spec.hu*2))):1;
     const sz=observed && (longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.long:wish.short)/(spec.hv*2))):1;
     if (observed && longZ) axes.reverse();
@@ -193,9 +205,24 @@ export function planPlayground(obs) {
     for (const s of [-1,1]) pieces.push({kind:'play.rail',x:x-uz*s*.6,z:z+ux*s*.6,yaw:yaw+s*Math.PI/2,dy:height,id,variant});
     note('structure');
   }
+  // What the laser survey measured stands where it stands, and where it looked and saw nothing, nothing is made up.
+  const survey=obs.survey,before=placed.length;
+  for (const w of survey?.wishes ?? []) {
+    if (obs.mapped.some(m=>Math.hypot(m.x-w.x,m.z-w.z)<Math.max(2.4,w.long*.55))) continue;
+    if (place([w.kind,w.bays ?? 1],w,w.kind==='swing'?3:2.2)) note(w.kind);
+  }
+  const told=placed.length>before;
+  for (const c of survey?.canopies ?? []) {
+    const n=Math.max(1,Math.round(c.long/7)),m=Math.max(1,Math.round(c.short/7)),f=makeFrame(c.x,c.z,c.ux,c.uz);
+    for (let i=0;i<n;i++) for (let j=0;j<m;j++) {
+      const [x,z]=f.at(((i+.5)/n-.5)*c.long,((j+.5)/m-.5)*c.short);
+      pieces.push({kind:'play.shadeSail',x,z,yaw:yawX(c.ux,c.uz),variant:schemeSlot(c.hue,3,scheme),sx:Math.max(.5,(c.long+.4)/n/6),sz:Math.max(.5,(c.short+.4)/m/6),sy:Math.max(.75,Math.min(1.5,c.top/3.7)),h:3,r:0});
+    }
+    note('canopy');
+  }
   // A coloured run on its own may be part of a composite. Only a mapped
   // chute gets a standalone platform. Place explicit evidence before any inference.
-  const {groups,decks,bays}=program(used);
+  const {groups:usual,decks,bays}=program(used),groups=told?0:usual;
   const hints=obs.blobs.filter(b=>b.area<=area*.4 && !(b.dark>.75 && b.area>20) &&
     (b.confidence==null || b.confidence>=.3) && !obs.mapped.some(m=>Math.hypot(m.x-b.x,m.z-b.z)<Math.max(2.4,b.long*.55)));
   const beam=hints.find(b=>b.long>=5 && b.short<=3 && b.long/b.short>2.2);
@@ -211,7 +238,8 @@ export function planPlayground(obs) {
 
   // One beam parallel to an actual edge. Prefer the longest clear side, and
   // test the full swing travel against the inset, holes and walks.
-  if (!counts.swing && placed.length<groups && (bays || beam)) {
+  // Four in ten of the grounds sorted by hand have swings: without a beam to go by, no more than that get them.
+  if (!counts.swing && placed.length<groups && (beam || bays && (site>>>5)%100<40)) {
     const edges=shape.outer.map(([x,z],i)=>{
       const [a,b]=shape.outer[(i+1)%shape.outer.length],l=Math.hypot(a-x,b-z);
       return {x,z,l,ux:(a-x)/l,uz:(b-z)/l};
@@ -246,7 +274,7 @@ export function planPlayground(obs) {
     } else if ((counts[kind] ?? 0)>=(kind==='springRider'?2:1)) continue;
     if (place(slot,b,2.4)) note(kind);
   }
-  if (!obs.seen && !obs.mapped.length) {
+  if (!obs.seen && !obs.mapped.length && !told) {
     if (groups>=5 && place(['structure',3,true])) note('structure');
     const extras=['springRider','spinner','balanceBeam','dome','seesaw','monkeyBars'];
     while (placed.length<groups && extras.length) {
@@ -254,7 +282,7 @@ export function planPlayground(obs) {
       if (place([kind])) note(kind);
     }
   }
-  if (shade && !obs.canopy) {
+  if (shade && !obs.canopy && !survey) {
     const s=placed.find(p=>p.structure);
     if (s) pieces.push({kind:'play.shadeSail',x:s.x,z:s.z,yaw:yawX(s.ux,s.uz),variant:scheme,h:3,r:0});
   }
@@ -292,10 +320,11 @@ export function planPlayground(obs) {
       pieces.push({kind:'play.ramp',x:best.x+best.n[0]*s*.75,z:best.z+best.n[1]*s*.75,yaw:yawZ(best.n[0]*s,best.n[1]*s),r:0});
     }
   }
-  if (obs.street<24 && random()<.4) {
-    const g=grow(shape,1.6)[0];
+  const near=obs.street<24 && random()<.4,fenced=survey?.fenced ?? null;
+  if (fenced ?? near) {
+    const g=grow(shape,fenced?Math.max(.3,Math.min(3.5,fenced.offset)):1.6)[0];
     if (g) {
-      const colour=random()<.6?'black':'galv',run=runFence({points:[...g.outer,g.outer[0]],style:'chain',height:1.22,colour,gate:obs.entry?{at:nearestAlong(g.outer,obs.entry),width:1.5}:{at:.1,width:1.5},skip:obs.blocked});
+      const colour=random()<.6?'black':'galv',run=runFence({points:[...g.outer,g.outer[0]],style:'chain',height:fenced?Math.round(fenced.height*10)/10:1.22,colour,gate:obs.entry?{at:nearestAlong(g.outer,obs.entry),width:1.5}:{at:.1,width:1.5},skip:obs.blocked});
       if (run) fences.push(run);
     }
   }
@@ -311,5 +340,5 @@ export function planPlayground(obs) {
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
   return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:[{ring,style,access}],
-    scheme,placed,counts,level:true,outline:shape};
+    scheme,placed,counts,level:true,outline:shape,home:obs.home};
 }

@@ -15,6 +15,7 @@ import {assemble} from './assemble.js';
 import {rinkSheet} from './rink-build.js';
 import {mastsOf} from './aim.js';
 import {planeOf} from './grade.js';
+export {playAsks} from './read-play-survey.js';
 
 const cache=new WeakMap();
 export function recreationPlan(tile) {

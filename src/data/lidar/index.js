@@ -17,6 +17,7 @@ import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './cano
 import {measureRoof} from './roofs.js';
 import {ledgeGrid,ledgesOf} from './ledges.js';
 import {uprightProfile} from './profile.js';
+import {playProfile} from './play.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
 
@@ -55,7 +56,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -87,7 +88,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,pause));
+    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play},pause));
     stats.ms.total=since(began);
     return result;
   }
@@ -169,14 +170,14 @@ export class LidarSource {
   }
 
   /** In pieces: between them the worker hears its messages and a tile wanted sooner may take its turn (stats.ms.interpret counts work only). */
-  async interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright=[],pause=breathe) {
+  async interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,asked={},pause=breathe) {
     let t=performance.now(),spent=0;
     const rest=async()=>{spent+=performance.now()-t;await pause();t=performance.now();};
-    const result=await this.read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,rest);
+    const result=await this.read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,asked,rest);
     stats.ms.interpret=Math.round(spent+performance.now()-t);
     return result;
   }
-  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,upright,rest) {
+  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright=[],play=[]},rest) {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
@@ -219,9 +220,12 @@ export class LidarSource {
       const found=uprightProfile(points,[u.x,u.z],u.reach,datum.base(u.x,u.z));
       if (found) towers[u.id]=found;
     }
+    // Playgrounds asked about by outline: {[id]: what stands on them}. See play.js.
+    const grounds={};
+    for (const p of play) {const found=playProfile(points,p.ring,density);if (found) grounds[p.id]=found;}
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,wires,vehicles,stats,...(debug?{model,points}:{})};
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,wires,vehicles,stats,...(debug?{model,points}:{})};
   }
 }
 
