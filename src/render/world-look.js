@@ -50,7 +50,7 @@ export function worldLook(time,reflects) {
 }
 
 export function warmWorld(scene,materials,ground) {
-  addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material})));
+  addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material,rgba:material===ground.wear})));
 }
 
 const ASKED=typeof location==='undefined'?null:new URLSearchParams(location.search).get('sky');

@@ -371,6 +371,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=surfaceOf(edge,structures,field);
+    // Traffic wears a deck as it wears the road before it.
+    if (paint.wear) paint.wear.over=edge.bridge?paint.over:null;
     paint.off=edge.bridge?null:off;
     const A=armOf(edge,edge.a,'a'),B=armOf(edge,edge.b,'b');
     const receiving=edge.a.divider && edge.b.channelised && !edge.link;

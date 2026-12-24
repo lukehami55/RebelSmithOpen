@@ -220,9 +220,10 @@ function pinnate({colour,fronds,leaflets,length,width,spread=1.5,wood=[96,88,58]
 function frond(p) {
   // A whole feather frond laid along v; geometry bends it.
   const {size:S,random}=p,u=S/512,colour=[86,108,58];
-  for (const pass of [0,1]) for (let i=0;i<54;i++) for (const side of [-1,1]) {
-    const t=(i+random()*.6)/54,y=S*(.97-.93*t),l=S*.46*Math.sin(Math.PI*Math.min(1,.2+t*.78))**.7*(.9+.15*random()),d=-Math.PI/2+side*(1.15-.5*t+(random()-.5)*.14);
-    leaf(p,random,S*.5,y,d,l,6.6*u,'narrow',colour,pass?.6+.4*random():.2);
+  // Leaflets of uneven length and lie, with sky between them: set close they close up into a banana leaf a few metres off.
+  for (const pass of [0,1]) for (let i=0;i<42;i++) for (const side of [-1,1]) {
+    const t=(i+random()*.7)/42,y=S*(.97-.93*t),l=S*.46*Math.sin(Math.PI*Math.min(1,.2+t*.78))**.7*(.74+.32*random()),d=-Math.PI/2+side*(1.12-.5*t+(random()-.5)*.3);
+    leaf(p,random,S*.5,y,d,l,(pass?5.6:4.4)*u,'narrow',colour,pass?.6+.4*random():.2);
   }
   stem(p,[[S*.5,S],[S*.5,S*.5],[S*.5,S*.05]],7*u,2*u,[142,146,86]);
 }

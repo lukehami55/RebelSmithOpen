@@ -4,14 +4,18 @@ import * as THREE from 'three';
 
 /** Stand-ins for what a place may lack: one speck for each material a tile can carry. */
 export function addSpecks(scene,list) {
-  const geometry=new THREE.BufferGeometry(),set=(name,size)=>geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(3*size),size));
-  set('position',3);set('normal',3);set('uv',2);set('color',3);
-  geometry.setIndex([0,1,2]);
-  geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+  // A colour of four numbers makes another shader than one of three.
+  const [rgb,rgba]=[3,4].map(colours=>{
+    const geometry=new THREE.BufferGeometry(),set=(name,size)=>geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(3*size),size));
+    set('position',3);set('normal',3);set('uv',2);set('color',colours);
+    geometry.setIndex([0,1,2]);
+    geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+    return geometry;
+  });
   const group=new THREE.Group();
   group.name='specks';
-  for (const {material,cast=true} of list) {
-    const mesh=new THREE.Mesh(geometry,material);
+  for (const {material,cast=true,rgba:four=false} of list) {
+    const mesh=new THREE.Mesh(four?rgba:rgb,material);
     Object.assign(mesh,{castShadow:cast,receiveShadow:true,frustumCulled:false,matrixAutoUpdate:false});
     group.add(mesh);
   }

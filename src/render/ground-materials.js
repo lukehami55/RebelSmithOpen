@@ -64,12 +64,12 @@ vec3 detail(vec2 w,float scale,float layer){
   c*=c*4.;
   return mix(vec3(dot(c,vec3(.3,.59,.11))),c,.4);
 }
-/** The stones of the asphalt scan: its brightness over that of its own surroundings, two turned scales so no repeat shows. */
+/** The stones of the asphalt scan: its brightness over that of the few centimetres round them, two turned scales so no repeat shows. */
 float stones(vec2 w){
   const vec3 Y=vec3(.3,.59,.11);
   vec2 r=mat2(.809,-.588,.588,.809)*w;
   vec3 a=textureGrad(detailColor,vec3(w/1.52,5.),gDx/1.52,gDy/1.52).rgb,b=textureGrad(detailColor,vec3(r/1.13+.37,5.),gDx/1.13,gDy/1.13).rgb;
-  vec3 p=textureLod(detailColor,vec3(w/1.52,5.),5.).rgb,q=textureLod(detailColor,vec3(r/1.13+.37,5.),5.).rgb;
+  vec3 p=textureLod(detailColor,vec3(w/1.52,5.),3.5).rgb,q=textureLod(detailColor,vec3(r/1.13+.37,5.),3.5).rgb;
   return .5*(dot(a*a,Y)/dot(p*p,Y)+dot(b*b,Y)/dot(q*q,Y));
 }
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
@@ -82,8 +82,8 @@ const ASPHALT=/* glsl */`
       float px=max(length(gDx),length(gDy)),fade=1.-smoothstep(44.,112.,range);
       float wear=gNoise(n*.29+11.);
       near=flatColor*(1.+.05*(wear-.5));
-      float stony=1.-smoothstep(.012,.05,px);
-      if (stony>0.) near*=1.+(stones(n)-1.)*stony*(1.1+.5*age);
+      float stony=1.-smoothstep(.007,.03,px);
+      if (stony>0.) near*=1.+(stones(n)-1.)*stony*(.8+.5*age);
       // Paler and more open along the edge, where no wheel runs and the binder goes first.
       float rim=step(0.,seasonEdge)*(1.-smoothstep(.06,.62,seasonEdge+.5*(gNoise(n*.9+4.)-.5)));
       near*=1.+rim*fade*.16*(.4+.6*age);`;
@@ -236,11 +236,11 @@ const KINDS={
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the range is narrow.
     float tone=mix(.1,.185,smoothstep(.06,.94,age))*mix(.9,1.1,drift);
-    flatColor=mix(vec3(1.,.995,.965),vec3(1.,.98,.905),smoothstep(.15,.8,age))*tone;
-    // The fast carriageway reads a little cooler than a parallel local
-    // street. Use the existing cover fetch and keep road wear independent.
+    flatColor=mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone;
+    // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
+    // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
-      flatColor*=1.+vec3(-.06,-.05,-.03)*smoothstep(.59,.85,C.r);
+      flatColor*=1.+vec3(-.14,-.13,-.12)*smoothstep(.59,.85,C.r);
     #endif
     if (f<1.) {
       ${ASPHALT}
@@ -298,7 +298,7 @@ const KINDS={
     float age=C.g,drift=gFbm(w*.045+5.);
     seasonEdge=(128.-C.b*255.)/32.;
     float tone=mix(.1,.195,smoothstep(.1,.9,age))*mix(.9,1.1,drift);
-    flatColor=mix(vec3(1.,.995,.965),vec3(1.,.984,.915),smoothstep(.15,.8,age))*tone;
+    flatColor=mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone;
     if (f<1.) {
       ${ASPHALT}
       // Where engines stood: a few soft drips, never an outline.

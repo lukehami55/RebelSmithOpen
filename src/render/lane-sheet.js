@@ -77,7 +77,7 @@ export function createLaneSheet() {
   sheet.onBeforeCompile=program=>{
     Object.assign(program.uniforms,{uAnchor,uWet:env.uWet,uSnow:env.uSnow});
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)
-      .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;vSheet=color;vPlace=(modelMatrix*vec4(transformed,1.)).xz;');
+      .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;\n#ifdef USE_COLOR_ALPHA\nvSheet=color;\n#else\nvSheet=vec4(0.);\n#endif\nvPlace=(modelMatrix*vec4(transformed,1.)).xz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)
       .replace('#include <color_fragment>','diffuseColor=vec4(0.,0.,0.,darkness());');
   };

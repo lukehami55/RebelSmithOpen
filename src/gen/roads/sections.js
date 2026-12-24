@@ -618,7 +618,7 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
-  if (!guide && paint.wear && !edge.bridge && !edge.tunnel) laneSheet(paint.wear,edge,lines,j,s0,end);
+  if (!guide && paint.wear && (!edge.bridge || paint.wear.over) && !edge.tunnel) laneSheet(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;

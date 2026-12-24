@@ -6,7 +6,7 @@
 // (between the 27 in of old rails and the 31 in of new ones).
 import {hashString} from '../../core/rng.js';
 
-export const TOP=.76,BAY=3.81,GALV=[.27,.279,.283],TIMBER=[.17,.142,.112],POST_STEEL=[.235,.243,.245],BLOCKS={timber:[.185,.155,.122],steel:[.12,.118,.112]};
+export const TOP=.76,BAY=3.81,GALV=[.225,.233,.237],TIMBER=[.17,.142,.112],POST_STEEL=[.235,.243,.245],BLOCKS={timber:[.185,.155,.122],steel:[.12,.118,.112]};
 const NECK=[.10,.104,.106];
 /** The beam seen from its end: [height from its middle, metres toward the traffic, how the face leans there (up, out)]. */
 const BEAM=[[-.156,.004,-.55,.83],[-.106,.083,-.35,.94],[-.052,.083,.35,.94],[0,.010,0,1],[.052,.083,-.35,.94],[.106,.083,.35,.94],[.156,.004,.55,.83]];

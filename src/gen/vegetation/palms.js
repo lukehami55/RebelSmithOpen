@@ -6,6 +6,7 @@ import {LAYER} from './layers.js';
 /**
  * What tells one palm from another, by the figures growers give them (trunk radius, crown and frond lengths of grown street trees):
  * trunk: radius; foot: how much wider it stands on the ground; lean: metres its head stands off its foot; bulge: thickest above the foot.
+ * grey: how pale a smooth stem is.
  * fronds: how many; rise: the angle of the youngest and the oldest (radians above level); long: a frond along its rib;
  * droop: how far its tip turns down over its length; wide: a leaflet's reach beside the rib; hang: how far leaflets fall from it.
  */
@@ -15,11 +16,11 @@ export const PALM={
   // Mexican fan palm: a pole that tapers from a swollen foot, a small head, and a skirt of dead leaves under it.
   skyduster:{bark:'barkPalm',trunk:.15,foot:2.1,lean:.35,fronds:38,rise:[1.45,-.55],long:.85,stalk:.75,blade:1.15,dead:0,skirt:1.9,seed:187},
   // Queen palm: soft fronds that arch over and hang.
-  featherpalm:{bark:'barkSmooth',trunk:.15,foot:1.35,lean:.2,fronds:17,rise:[1.4,-.25],long:4.1,droop:1.75,wide:.6,hang:1.05,seed:173},
+  featherpalm:{bark:'solid',grey:.62,trunk:.15,foot:1.35,lean:.2,fronds:24,rise:[1.4,-.45],long:4.1,droop:1.75,wide:.5,hang:1.05,seed:173},
   // Royal palm: a pale column, a green shaft a man high above it, few long fronds over that.
-  royalpalm:{bark:'barkSmooth',trunk:.24,foot:1.3,lean:.1,bulge:.22,shaft:1.9,fronds:16,rise:[1.4,-.35],long:4.2,droop:1.25,wide:.62,hang:.75,seed:191},
+  royalpalm:{bark:'solid',grey:.84,trunk:.24,foot:1.3,lean:.1,bulge:.22,shaft:1.9,fronds:22,rise:[1.4,-.6],long:4.2,droop:1.35,wide:.56,hang:.85,seed:191},
   // Coconut: a thin stem that leans and curves up again, long fronds that spread level.
-  coconutpalm:{bark:'barkSmooth',trunk:.13,foot:1.9,lean:1.5,curve:1,fronds:24,rise:[1.35,-.65],long:5,droop:1.15,wide:.58,hang:.6,seed:193},
+  coconutpalm:{bark:'solid',grey:.66,trunk:.13,foot:1.9,lean:1.5,curve:1,fronds:30,rise:[1.35,-.8],long:5,droop:1.2,wide:.52,hang:.7,seed:193},
   // Date palm: a thick rough trunk under a dense globe of stiff fronds.
   datepalm:{bark:'barkPalm',trunk:.27,foot:1.1,lean:.1,fronds:56,rise:[1.45,-.6],long:3.9,droop:.75,wide:.36,hang:.3,seed:197},
 };
@@ -33,7 +34,7 @@ function palmTrunk(shape,k,H,crownY) {
     pts.push([Math.cos(phase)*off,t?top*t:-.3,Math.sin(phase)*off]);
     radii.push(k.trunk*flare*(1-.2*t+(k.bulge ?? 0)*Math.sin(Math.PI*Math.min(1,t*1.15))));
   }
-  shape.tube(pts,radii,9,LAYER[k.bark],{tile:1.2,flex:t=>t*t*.2,ao:t=>t>.93 && !k.shaft?.6:1});
+  shape.tube(pts,radii,9,LAYER[k.bark],{tile:1.2,flex:t=>t*t*.2,ao:t=>(k.grey ?? 1)*(t>.93 && !k.shaft?.6:1)});
   const at=pts.at(-1);
   if (!k.shaft) return at;
   // The green shaft: the sheaths of the fronds rolled round one another. The blade texture's plain middle gives its colour.
