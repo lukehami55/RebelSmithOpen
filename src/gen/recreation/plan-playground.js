@@ -38,6 +38,8 @@ export function slotFor(blob,random) {
 
 /** Things the survey measured keep their real distances, whatever the rules for new grounds ask. */
 const MEASURED=[.3,.3];
+/** Square metres: a ground with room for more than one group of things, and the least a set of decks takes up. */
+const LARGE=500,SET=22;
 const looseFill=f=>/chips|sand|gravel/.test(f);
 /** Where along a closed ring (0..1) it comes nearest a point. */
 function nearestAlong(ring,p) {
@@ -231,9 +233,10 @@ export function planPlayground(obs) {
   const observedRow=()=>beam && place(['swing',Math.max(1,Math.min(4,Math.round(beam.long/3.4)))],beam,1);
   if (!counts.swing && placed.length<groups && used>=300 && observedRow()) note('swing');
   const main=hints.find(b=>b!==beam && b.area>=10 && b.short>=2.5);
-  // Swings alone are rare. The set may stand under the trees, where the survey could not see it, or have come after the survey.
-  const hidden=told && counts.swing && !survey.canopies.length && (main || survey.shade>.12);
-  if (!placed.some(p=>p.structure) && (placed.length<groups || hidden)) {
+  // Swings alone are rare. The set may stand under the trees, where the survey could not see it, or have come after the survey;
+  // and on a large ground with swings a lone climber is not the whole of it.
+  const hidden=told && counts.swing && !survey.canopies.length && (main || survey.shade>.12 || used>=LARGE);
+  if (!placed.some(p=>p.structure && (!hidden || used<LARGE || p.hu*p.hv*4>=SET)) && (placed.length<groups || hidden)) {
     const n=main?Math.min(decks+1,Math.max(2,Math.round(main.area/8)),7):decks;
     if (main && place(['structure',n],main,3) || place(['structure',decks])) note('structure');
   }
