@@ -138,7 +138,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.name='fleet';
     if (castShadow) perCascade(mesh,()=>sorting,inMap);
     // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
-    if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};}
+    if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};mesh.blank=()=>true;}
     cap=n;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);

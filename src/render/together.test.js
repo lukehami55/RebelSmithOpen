@@ -49,7 +49,7 @@ function stage() {
     scene.onAfterRender(renderer,scene,camera);
     return log.slice();
   }
-  return {renderer,scene,root,together,render,properties,log};
+  return {renderer,scene,root,together,render,properties,log,camera};
 }
 const material=()=>new THREE.MeshLambertMaterial();
 function tile(s,name,z,m,{cast=false}={}) {
@@ -225,4 +225,11 @@ test('three walks past the rest of a tile only, and each tile is whole again aft
   s.render();
   assert.deepEqual(seen,[a,other]);
   assert.equal(s.together.homes.size,0);
+});
+
+test('what has nothing in this picture is out of the list three draws, once the shadow maps have had it',()=>{
+  const s=stage(),mesh=(name,o={})=>Object.assign(new THREE.Mesh(),{name},o),opaque=[mesh('a'),mesh('stand-in',{blank:()=>true}),mesh('pool',{blank:c=>c===s.camera}),mesh('b')].map(object=>({object}));
+  s.renderer.renderLists={get:(scene,depth)=>{assert.ok(scene===s.scene && depth===0);return {opaque};}};
+  s.renderer.shadowMap.render([],s.scene,s.camera);
+  assert.deepEqual(opaque.map(i=>i.object.name),['a','b']);
 });

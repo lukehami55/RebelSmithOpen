@@ -38,6 +38,7 @@ class Pool {
       this.mesh.customDepthMaterial=shadow;
       this.mesh.onBeforeShadow=()=>{this.mesh.geometry.instanceCount=this.count;};
       this.mesh.onBeforeRender=()=>{this.mesh.geometry.instanceCount=0;};
+      this.mesh.blank=()=>true; // render/together.js
     }
     parent.add(this.mesh);
   }

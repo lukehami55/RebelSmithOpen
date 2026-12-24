@@ -87,8 +87,19 @@ export class Together {
         this.casting=true;
         const {casters}=this;
         try {render.call(shadows,lights,casters.on?casters.of(scene,camera,root.parent===scene?root:null):scene,camera);} finally {this.casting=false;casters.done();}
+        if (casters.on) this.trim(scene,camera);
       };
     }
+  }
+  /** What only the shadow maps see, and pools with nothing in this picture, are out of three's list of it (blank(camera)): it would work
+   *  out where each stands and set the card for it to draw no copies. The shadow maps are drawn when the list is made, and it is drawn next. */
+  trim(scene,camera) {
+    const list=this.renderer.renderLists?.get(scene,0).opaque;
+    if (!list) return;
+    let n=0;
+    for (let i=0;i<list.length;i++) {const item=list[i];if (!item.object.blank?.(camera)) list[n++]=item;}
+    this.stats.blank=list.length-n;
+    list.length=n;
   }
   /** A group with members in it. While the scene is drawn it holds only the rest of its children (a ride that turns, a mesh three has
    *  this frame): the walks for the matrices, the picture and each shadow map would pass two thousand meshes with nothing to do there. */
