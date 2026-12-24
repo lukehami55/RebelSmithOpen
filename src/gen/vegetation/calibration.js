@@ -41,6 +41,6 @@ export const CALIBRATION={
 };
 export const scaleOf=(form,tier)=>CALIBRATION[form]?.[tier]?.[0] ?? 1;
 /** How much the cards that stay grow as the rest leave: size goes as keep^-grow. */
-export const growOf=form=>CALIBRATION[form]?.grow ?? (/fanpalm|featherpalm|saguaro/.test(form)?0:/spruce|fir|cypress/.test(form)?.25:.42);
+export const growOf=form=>CALIBRATION[form]?.grow ?? (/palm|skyduster|saguaro/.test(form)?0:/spruce|fir|cypress/.test(form)?.25:.42);
 export const coverOf=form=>CALIBRATION[form]?.impostor?.[0] ?? 1;
 export const gainOf=(form,tier)=>CALIBRATION[form]?.[tier]?.slice(1) ?? [1,1,1];

@@ -3,51 +3,79 @@ import {rng} from '../../core/rng.js';
 import {Shape,add,bezier,clamp,cross,jitter,lerp,norm,smooth,stratum} from './shape.js';
 import {LAYER} from './layers.js';
 
-function palmTrunk(shape,spec,sides,rows) {
-  const {H,trunk,seed,crownY}=spec,random=rng(seed+5),bend=.018*H,phase=random()*6.28,pts=[],radii=[];
+/**
+ * What tells one palm from another, by the figures growers give them (trunk radius, crown and frond lengths of grown street trees):
+ * trunk: radius; foot: how much wider it stands on the ground; lean: metres its head stands off its foot; bulge: thickest above the foot.
+ * fronds: how many; rise: the angle of the youngest and the oldest (radians above level); long: a frond along its rib;
+ * droop: how far its tip turns down over its length; wide: a leaflet's reach beside the rib; hang: how far leaflets fall from it.
+ */
+export const PALM={
+  // Cabbage palm: a round, close head of folded fans on a stout grey stem.
+  fanpalm:{bark:'barkPalm',trunk:.17,foot:1.15,lean:.25,fronds:46,rise:[1.45,-.75],long:1.0,stalk:.95,blade:1.25,dead:.07,seed:181},
+  // Mexican fan palm: a pole that tapers from a swollen foot, a small head, and a skirt of dead leaves under it.
+  skyduster:{bark:'barkPalm',trunk:.15,foot:2.1,lean:.35,fronds:38,rise:[1.45,-.55],long:.85,stalk:.75,blade:1.15,dead:0,skirt:1.9,seed:187},
+  // Queen palm: soft fronds that arch over and hang.
+  featherpalm:{bark:'barkSmooth',trunk:.15,foot:1.35,lean:.2,fronds:17,rise:[1.4,-.25],long:4.1,droop:1.75,wide:.6,hang:1.05,seed:173},
+  // Royal palm: a pale column, a green shaft a man high above it, few long fronds over that.
+  royalpalm:{bark:'barkSmooth',trunk:.24,foot:1.3,lean:.1,bulge:.22,shaft:1.9,fronds:16,rise:[1.4,-.35],long:4.2,droop:1.25,wide:.62,hang:.75,seed:191},
+  // Coconut: a thin stem that leans and curves up again, long fronds that spread level.
+  coconutpalm:{bark:'barkSmooth',trunk:.13,foot:1.9,lean:1.5,curve:1,fronds:24,rise:[1.35,-.65],long:5,droop:1.15,wide:.58,hang:.6,seed:193},
+  // Date palm: a thick rough trunk under a dense globe of stiff fronds.
+  datepalm:{bark:'barkPalm',trunk:.27,foot:1.1,lean:.1,fronds:56,rise:[1.45,-.6],long:3.9,droop:.75,wide:.36,hang:.3,seed:197},
+};
+/** Where its fronds spring from, in metres under the top of the crown. */
+const headOf=(k,H)=>H-(k.long+(k.stalk ?? 0))*(k.stalk?.86:k.droop>1.5?.5:.62);
+
+function palmTrunk(shape,k,H,crownY) {
+  const random=rng(k.seed+5),phase=random()*6.28,rows=k.curve?9:7,pts=[],radii=[],top=crownY-(k.shaft ?? 0);
   for (let i=0;i<=rows;i++) {
-    const t=i/rows,s=t*t;
-    pts.push([Math.cos(phase)*bend*s,t?crownY*t:-.3,Math.sin(phase)*bend*s]);
-    radii.push(trunk*(t<.08?1.4:1-.22*t)*(t>.93?1.2:1));
+    const t=i/rows,off=k.lean*(k.curve?Math.sin(t*Math.PI*.62)/Math.sin(Math.PI*.62):t*t),flare=1+(k.foot-1)*Math.max(0,1-t/.16)**2;
+    pts.push([Math.cos(phase)*off,t?top*t:-.3,Math.sin(phase)*off]);
+    radii.push(k.trunk*flare*(1-.2*t+(k.bulge ?? 0)*Math.sin(Math.PI*Math.min(1,t*1.15))));
   }
-  shape.tube(pts,radii,sides,LAYER.barkPalm,{tile:1.2,flex:t=>t*t*.2,ao:t=>t>.9?.6:1});
-  return pts.at(-1);
+  shape.tube(pts,radii,9,LAYER[k.bark],{tile:1.2,flex:t=>t*t*.2,ao:t=>t>.93 && !k.shaft?.6:1});
+  const at=pts.at(-1);
+  if (!k.shaft) return at;
+  // The green shaft: the sheaths of the fronds rolled round one another. The blade texture's plain middle gives its colour.
+  const r=radii.at(-1),rings=[[0,r*1.02],[.12,r*1.16],[.7,r*.95],[1,r*.62]].map(([t,w])=>[t,w].concat(Array.from({length:10},(_,i)=>{
+    const a=i/9*Math.PI*2,n=[Math.cos(a),.05,Math.sin(a)];
+    return shape.vertex([at[0]+n[0]*w,at[1]+k.shaft*t,at[2]+n[2]*w],n,.5,.62-.3*t,LAYER.blade,.95,.2,1,[at[0],at[1]+k.shaft*t,at[2]],.75);})));
+  for (let j=1;j<rings.length;j++) for (let i=2;i<11;i++) shape.quadIndex(rings[j-1][i],rings[j][i],rings[j][i+1],rings[j-1][i+1]);
+  return [at[0],at[1]+k.shaft,at[2]];
 }
 
-/** detail: 2 near, 1 mid, 0 far. */
-export function featherPalm(spec,detail) {
-  const {H,R,fronds,seed}=spec,shape=new Shape(),random=rng(seed),top=palmTrunk(shape,spec,[4,6,9][detail],[3,5,10][detail]);
-  const n=[Math.round(fronds*.62),fronds,fronds][detail],segments=[2,4,7][detail],wide=[1.35,1,1][detail]*(spec.fill[detail] ?? 1);
-  for (let k=0;k<n;k++) {
-    const t=(k+.5)/n,a=k*2.39996,rise=1.3-1.75*t,l=R*(1.2-.1*t)*(.92+.16*random()),out=[Math.cos(a),0,Math.sin(a)],side=[-out[2],0,out[0]];
-    // Each frond arches over: two half-width strips folded along the midrib.
-    const pts=[],root=add(top,out,.03+.05*t);
-    for (let i=0;i<=segments;i++) {
-      const s=i/segments,bend=rise-1.55*s*s*(.6+.4*t),h=l*s*Math.max(.25,Math.cos(bend*.55)),y=l*(Math.sin(rise)*s-(.38+.42*t)*s*s);
-      pts.push([top[0]+out[0]*h,top[1]+y,top[2]+out[2]*h]);
-    }
-    const w=l*.135*wide,light=q=>({normal:norm([(q[0]-top[0])/R,.75,(q[2]-top[2])/R]),ao:(.5+.5*smooth(.05,.5,Math.hypot(q[0]-top[0],q[2]-top[2])/R))*(1-.16*t)});
+/** Feather palms: every frond one arc of its rib with a half blade of leaflets hanging to either side. */
+export function featherPalm(k,H,R) {
+  const shape=new Shape(),random=rng(k.seed),top=palmTrunk(shape,k,H,headOf(k,H)),n=k.fronds,segments=n>40?4:7;
+  for (let i=0;i<n;i++) {
+    const t=(i+.5)/n,a=i*2.39996+(random()-.5)*.3,rise=k.rise[0]+(k.rise[1]-k.rise[0])*t**.85,l=k.long*(.9+.2*random())*(1-.12*(1-t)),out=[Math.cos(a),0,Math.sin(a)],side=[-out[2],0,out[0]],roll=(random()-.5)*.5;
+    const root=add(top,out,k.trunk*.5),pts=[root],down=k.droop*(.75+.5*random())*(.55+.45*Math.cos(rise*.8));
+    for (let q=1;q<=segments;q++) {const s=(q-.5)/segments,angle=Math.max(-1.45,rise-down*s**1.35);pts.push(add(add(pts[q-1],out,Math.cos(angle)*l/segments),[0,1,0],Math.sin(angle)*l/segments));}
+    const light=q=>({normal:norm([(q[0]-top[0])/R,.7,(q[2]-top[2])/R]),ao:(.48+.52*smooth(.05,.5,Math.hypot(q[0]-top[0],q[1]-top[1],q[2]-top[2])/R))*(1-.2*t)});
     for (const s of [-1,1]) {
-      const rows=pts.map((p,i)=>{
-        const v=i/segments,edge=add(add(p,side,s*w),[0,-w*(.25+.3*t),0]);
-        const A=light(p),B=light(edge);
-        return [shape.vertex(p,A.normal,.5,1-v*.97,LAYER.frond,A.ao,.3+.6*v,1,root,1),shape.vertex(edge,norm(add(B.normal,side,s*.3)),s<0?.02:.98,1-v*.97,LAYER.frond,B.ao,.35+.6*v,1,root,1)];
+      const rows=pts.map((p,q)=>{
+        const v=q/segments,fall=k.hang*(.55+.45*v)+s*roll,w=k.wide*(.55+.45*Math.sin(Math.PI*Math.min(1,.25+v*.6))),edge=add(add(p,side,s*w*Math.cos(fall)),[0,1,0],-w*Math.sin(fall)),A=light(p),B=light(edge);
+        return [shape.vertex(p,A.normal,.5,1-v*.97,LAYER.frond,A.ao,.25+.6*v,1,root,1),shape.vertex(edge,norm(add(B.normal,side,s*.35)),s<0?.03:.97,1-v*.97,LAYER.frond,B.ao,.3+.6*v,1,root,1)];
       });
-      for (let i=0;i<segments;i++) shape.quadIndex(rows[i][0],rows[i][1],rows[i+1][1],rows[i+1][0]);
+      for (let q=0;q<segments;q++) shape.quadIndex(rows[q][0],rows[q][1],rows[q+1][1],rows[q+1][0]);
     }
   }
   return shape.arrays();
 }
 
-export function fanPalm(spec,detail) {
-  const {H,R,fronds,seed}=spec,shape=new Shape(),random=rng(seed),top=palmTrunk(shape,spec,[4,6,9][detail],[3,5,10][detail]);
-  const n=[Math.round(fronds*.6),fronds,fronds][detail],wide=[1.22,1.05,1][detail]*(spec.fill[detail] ?? 1);
-  for (let k=0;k<n;k++) {
-    const t=(k+.5)/n,a=k*2.39996,rise=1.35-2.55*t**.85,l=R*(1+.22*random())*(1-.1*t),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
-    const right=norm(add(norm(cross(dir,[0,1,.01])),[0,(random()-.5)*.9,0])),dead=t>.84;
-    const shade=q=>({normal:norm([(q[0]-top[0])/R,(q[1]-top[1])/R*.6+.5,(q[2]-top[2])/R]),ao:dead?.46:(.42+.58*smooth(.2,.85,Math.hypot(q[0]-top[0],q[1]-top[1],q[2]-top[2])/R))*(1-.2*t)});
-    // A fan is stiff: seen edge-on it is a blade, not nothing (no thinning as it turns).
-    shape.card(add(top,[0,R*.25*(1-t),0]),dir,right,l,l*.8*wide,LAYER.fan,shade,{segments:detail===2?3:detail?2:1,bend:.2+.3*t,flex:.3+.3*random(),strip:true});
+/** Fan palms: a fan at the end of every stalk, the folded blades falling at their tips; under some a skirt of dead leaves. */
+export function fanPalm(k,H) {
+  const shape=new Shape(),random=rng(k.seed),top=palmTrunk(shape,k,H,headOf(k,H)),n=k.fronds,reach=k.stalk+k.long,skirts=k.skirt?14:0;
+  const shade=(dead,t)=>q=>{const d=[q[0]-top[0],q[1]-top[1],q[2]-top[2]],l=Math.hypot(...d);return {normal:norm([d[0]/reach,d[1]/reach*.6+.5,d[2]/reach]),ao:dead?.4:(.4+.6*smooth(.2,.9,l/reach))*(1-.2*t)};};
+  for (let i=0;i<n;i++) {
+    const t=(i+.5)/n,a=i*2.39996,rise=k.rise[0]+(k.rise[1]-k.rise[0])*t**.8,l=reach*(.88+.24*random()),dir=norm([Math.cos(a)*Math.cos(rise),Math.sin(rise),Math.sin(a)*Math.cos(rise)]);
+    const right=norm(add(norm(cross(dir,[0,1,.01])),[0,(random()-.5)*1.1,0]));
+    // The texture holds stalk and fan; its blade is as wide as the leaf is, and falls toward the tip.
+    shape.card(top,dir,right,l,k.blade*1.25,LAYER.fan,shade(t>1-k.dead,t),{segments:3,bend:.16+.26*t,flex:.3+.3*random(),strip:true});
+  }
+  for (let i=0;i<skirts;i++) {
+    const a=i*2.39996,out=[Math.cos(a),0,Math.sin(a)],y=.1+.9*(i/skirts);
+    shape.card(add(add(top,out,k.trunk*.9),[0,1,0],-y*k.skirt*.45),norm([out[0]*.34,-1,out[2]*.34]),[-out[2],0,out[0]],k.skirt*.72,k.blade*.95,LAYER.fan,shade(true,1),{segments:1,flex:.1,strip:true,leaf:.35});
   }
   return shape.arrays();
 }
