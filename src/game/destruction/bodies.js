@@ -1,7 +1,6 @@
 // Whole pieces and the parts they break into, drawn with their own prototypes and moved as rigid boxes about
 // their true middle: they fall, strike the ground and the heap, roll, lie down and then cost nothing.
 import * as THREE from 'three';
-import {fragment} from './fragments.js';
 import {isWire} from './pieces.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp} from '../core/math.js';
@@ -31,16 +30,19 @@ export function reachOf(list,more) {
   }
   return list.length?[(b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2,Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2+more]:null;
 }
-/** Hide a row of a packet: returns a copy of it. */
-export function hideRow(instancer,packet,o) {
+/** Hide a row of a packet: returns a copy of it. wait: the picture keeps it until redraw() says that what replaces it is there. */
+export function hideRow(instancer,packet,o,wait=false) {
   const row=packet.data.slice(o,o+STRIDE);
   if (noting()) note({kind:packet.kind,run() {packet.data.set(row,o);}});
   packet.data[o+4]=packet.data[o+5]=packet.data[o+6]=0;
   // A sheared piece keeps its width and height whatever its scale says: it is put out of sight instead.
   if (instancer?.prototypes?.[packet.kind]?.wire && row[1]>-5e4) packet.data[o+1]=-1e5;
-  instancer?.dirty.add(packet.kind);
-  if (instancer?.changedAt) instancer.changedAt(packet.kind,row); else instancer?.fresh?.add(packet.kind);
+  if (!wait) redraw(instancer,packet.kind,row);
   return row;
+}
+export function redraw(instancer,kind,row) {
+  instancer?.dirty.add(kind);
+  if (instancer?.changedAt) instancer.changedAt(kind,row); else instancer?.fresh?.add(kind);
 }
 
 export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
@@ -152,18 +154,17 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
     return o;
   }
   /**
-   * kind, row: the instance that comes loose. mode 'free' | 'hinge'. parts>1: it breaks into that many.
+   * kind, row: the instance that comes loose, whole (burst.js breaks things). mode 'free' | 'hinge'.
    * dir [dx,dz], speed (m/s), up; at {x,y,z}: where the blow landed, for spin and spread.
    * -> bodies. Each may be given onHit(x,y,z,speed) and onRest().
    */
-  function loosen(kind,row,{dx=0,dz=0,speed=2,up=0,mode='free',parts=1,at=null,tone=[1,1,1],delay=0,matter='wood',spin=1,keep=0}={}) {
+  function loosen(kind,row,{dx=0,dz=0,speed=2,up=0,mode='free',at=null,tone=[1,1,1],delay=0,matter='wood',spin=1,keep=0}={}) {
     const proto=world.source.instancer?.prototypes[kind];
     if (!proto) return [];
     if (proto.wire) {row=row.slice();row[4]=row[5]=1;} // sheared: drawn at its own width and height
     const base=proto.parts ?? [proto],stretch=Boolean(proto.gameShape?.stretch),l=Math.hypot(dx,dz) || 1,out=[];
     dx/=l;dz/=l;
-    const pieces=parts>1 && !stretch?fragment(kind,base,parts,matter):null;
-    if (mode==='hinge' && !pieces) {
+    if (mode==='hinge') {
       const pool=poolFor(kind,base);
       pool.stretch=stretch;
       const o=spawn(pool,row,tone);
@@ -172,18 +173,15 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
       pose(o);onDirty([o.foot.x,o.foot.y,o.foot.z,o.height+1]);
       return [o];
     }
-    const lists=pieces ?? [base];
-    lists.forEach((set,k)=>{
-      const pool=poolFor(pieces?`${kind}#${parts}.${k}`:kind,set);
-      pool.stretch=stretch;
-      const o=spawn(pool,row,tone),off=at?b.set(o.p.x-at.x,o.p.y-at.y,o.p.z-at.z):b.set(0,0,0),d=off.length() || 1,near=at?clamp(1.4-d/3,.25,1):1,heft=1/(1+o.half.x*o.half.y*o.half.z*2);
-      const burst=at?speed*.45*near/d:0,j=((o.id*2654435761)>>>0)/4294967296-.5,j2=((o.id*1597334677)>>>0)/4294967296-.5;
-      o.v.set(dx*speed*.6*near*heft+off.x*burst+j*.8,up*near*heft+Math.max(0,off.y)*burst*.5+Math.abs(j2)*.6,dz*speed*.6*near*heft+off.z*burst+j2*.8);
-      o.w.set(dz*speed*.5+j*3,j2*3,-dx*speed*.5-j*3).multiplyScalar(spin*heft*near/(.5+o.half.length()));
-      o.delay=delay;o.matter=matter;
-      pose(o);
-      out.push(o);
-    });
+    const pool=poolFor(kind,base);
+    pool.stretch=stretch;
+    const o=spawn(pool,row,tone),off=at?b.set(o.p.x-at.x,o.p.y-at.y,o.p.z-at.z):b.set(0,0,0),d=off.length() || 1,near=at?clamp(1.4-d/3,.25,1):1,heft=1/(1+o.half.x*o.half.y*o.half.z*2);
+    const burst=at?speed*.45*near/d:0,j=((o.id*2654435761)>>>0)/4294967296-.5,j2=((o.id*1597334677)>>>0)/4294967296-.5;
+    o.v.set(dx*speed*.6*near*heft+off.x*burst+j*.8,up*near*heft+Math.max(0,off.y)*burst*.5+Math.abs(j2)*.6,dz*speed*.6*near*heft+off.z*burst+j2*.8);
+    o.w.set(dz*speed*.5+j*3,j2*3,-dx*speed*.5-j*3).multiplyScalar(spin*heft*near/(.5+o.half.length()));
+    o.delay=delay;o.matter=matter;
+    pose(o);
+    out.push(o);
     onDirty(reachOf(out,1));
     return out;
   }

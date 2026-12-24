@@ -43,8 +43,10 @@ export function createPieces(world) {
     bins.set(tile,list=new Map());
     for (const packet of tile.instances ?? []) {
       if (SOFT.test(packet.kind) || SPANS[packet.kind] || !protoOf(packet.kind)) continue;
+      // What reaches further than a bin's margin from its own origin (a gantry, a pylon's arms) is asked after everywhere in its tile.
+      const b=sizeOf(packet.kind)?.box,wide=b && Math.hypot(Math.max(-b[0],b[3]),Math.max(-b[2],b[5]))>6;
       for (let k=0;k<packet.count;k++) {
-        const o=k*STRIDE,key=Math.floor(packet.data[o]/BIN)*4096+Math.floor(packet.data[o+2]/BIN);
+        const o=k*STRIDE,key=wide?'wide':Math.floor(packet.data[o]/BIN)*4096+Math.floor(packet.data[o+2]/BIN);
         if (!list.has(key)) list.set(key,[]);
         list.get(key).push(packet,o);
       }
@@ -75,9 +77,9 @@ export function createPieces(world) {
   function instances(x,z,r,y0=-Infinity,y1=Infinity) {
     const out=[],far=r+6;
     for (const tile of tilesNear(x,z,far)) {
-      const list=binsOf(tile);
-      for (let i=Math.floor((x-far)/BIN);i<=Math.floor((x+far)/BIN);i++) for (let j=Math.floor((z-far)/BIN);j<=Math.floor((z+far)/BIN);j++) {
-        const bin=list.get(i*4096+j);
+      const list=binsOf(tile),look=[list.get('wide')];
+      for (let i=Math.floor((x-far)/BIN);i<=Math.floor((x+far)/BIN);i++) for (let j=Math.floor((z-far)/BIN);j<=Math.floor((z+far)/BIN);j++) look.push(list.get(i*4096+j));
+      for (const bin of look) {
         if (bin) for (let k=0;k<bin.length;k+=2) {
           const packet=bin[k],o=bin[k+1],d=packet.data;
           if (!shown(d,o)) continue;

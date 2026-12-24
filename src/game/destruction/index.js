@@ -9,7 +9,8 @@ import {createLedger} from '../../world/ledger.js';
 import {createHeap} from './heap.js';
 import {createRubble} from './rubble.js';
 import {createWreck} from './wreck.js';
-import {createBodies,hideRow,reachOf} from './bodies.js';
+import {createBodies,hideRow,reachOf,redraw} from './bodies.js';
+import {createBursts} from './burst.js';
 import {createPieces} from './pieces.js';
 import {createBuildings,byMaterial} from './buildings.js';
 import {createTrees} from './trees.js';
@@ -31,6 +32,10 @@ const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|
 // The deck of a bridge, which no house owns, takes blows as a wall does.
 const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
 const FUEL=/^(pump|dispenser|propane)/;
+// How near a blast of a given reach its heart is, in which it breaks more than it shoves (breakup.js blowAt).
+const heartOf=radius=>.6+radius*.13;
+/** Does it come apart, by its rule? What is drawn sheared or stretched along its length goes whole. */
+const breaks=n=>n.type==='inst' && (n.rule.act==='break' || n.rule.act==='crumble');
 const DUST={wood:'wood',steel:'concrete',brick:'brick',concrete:'concrete',stone:'concrete',plastic:'plaster',glass:'plaster'};
 
 const sphereOf=at=>{
@@ -54,6 +59,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
   world.rubble=createRubble(world,heap);
   const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
+  // What a placed thing was made of had no plaster on it: its pieces are scuffed, and what stands is near as clean as it was.
+  const stands=ruin.clone(),flung=ruin.clone();stands.userData.grime=.1;flung.userData.grime=.4;
   world.eye=camera.position;
   const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
   let beat=0,warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
@@ -145,13 +152,15 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const nodes=yield* pieces.gatherIn(x,z,reach+5);
     for (const o of bodies.near(x,z,reach+5)) if (o.held) nodes.push(Object.assign({type:'body',body:o,key:'body'+o.id,x:o.p.x,z:o.p.z,ux:1,uz:0,hu:o.half.x,hv:o.half.z,y0:o.p.y-o.half.y,y1:o.p.y+o.half.y,reach:2.2,rule:{matter:o.matter,act:'fly',hp:10,parts:1}},{held:false}));
     for (const n of nodes) if (n.type==='body') n.held=pieces.holds(n,false);
+    // What an earlier blow left standing carries what is on it.
+    for (const q of bursts.near(x,z,reach+5)) nodes.push({type:'body',rem:true,body:q,key:q.id,x:q.x,z:q.z,ux:1,uz:0,hu:q.hu,hv:q.hv,y0:q.y0,y1:q.y1,reach:9,rule:{matter:q.matter,act:'none',hp:1e9},held:true});
     const links=contacts(nodes);
     return {nodes,links,stood:standing(nodes,links)};
   }
   /** After it: whatever stood and now does not comes down. */
   function after(was,x,z,reach,how) {
     const gone=new Set();
-    was.nodes.forEach((n,i)=>{if (!pieces.alive(n)) gone.add(i);else if (n.held) n.held=pieces.holds(n,Math.hypot(n.x-x,n.z-z)>reach+9);});
+    was.nodes.forEach((n,i)=>{if (!pieces.alive(n)) gone.add(i);else if (n.held && !n.rem) n.held=pieces.holds(n,Math.hypot(n.x-x,n.z-z)>reach+9);});
     const now=standing(was.nodes,was.links,gone),fall=[];
     was.nodes.forEach((n,i)=>{if (was.stood[i] && !now[i] && !gone.has(i)) fall.push(n);});
     // Lettering and other fixings go with what they were on.
@@ -172,9 +181,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (n.type==='body') {n.body.held=false;bodies.wake(n.body,dx*speed*.3,0,dz*speed*.3);continue;}
       const rule=n.rule,m=MATTER[rule.matter],mid=(n.y0+n.y1)/2;
       if (n.type==='inst') {
-        const row=hideRow(source.instancer,n.packet,n.o);
+        const plan=breaks(n)?n.plan ?? bursts.plan(n,rule.matter,heartFor(how)) ?? bursts.plan(n,rule.matter,null):null,row=hideRow(source.instancer,n.packet,n.o,Boolean(plan));
         ledger.row(n.tile,n.kind,row);
-        dropFor(n,row,how,rule);
+        dropFor(n,row,how,rule,plan);
       } else {
         let l=loose.get(n.tile);
         if (!l) loose.set(n.tile,l=[]);
@@ -212,7 +221,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
     // Bodies that stood for what is gone: theirs when nothing drawn is left in them.
     for (const tile of touched) if (tile) for (const c of world.colliders(cx,cz,reach+1)) {
-      if (c.gone || SHELL.test(c.kind ?? 'building') || FIXED.test(c.kind) || /^(tree|saguaro|rubble|car)$/.test(c.kind)) continue;
+      if (c.gone || SHELL.test(c.kind ?? 'building') || FIXED.test(c.kind) || /^(tree|saguaro|rubble|remains|car)$/.test(c.kind)) continue;
       if (!list.some(n=>n.type!=='body' && pieces.overlaps(c,n,.25))) continue;
       const own=tileOf(c),left=pieces.behind(c),done=c.kind==='fence'?left.reduce((s,n)=>s+n.tris?.length || 1,0)<6:!left.length;
       if (done) {drop(own,c);if (FUEL.test(c.kind)) pump(...centreOf(c).toSpliced(1,0,c.y0));}
@@ -229,12 +238,25 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       at+=l.size;
     }
   }
-  /** One instance comes loose by its rule. */
-  function dropFor(n,row,how,rule) {
+  /** The heart of a blow that breaks things by their pieces: {x,y,z,power,core}, or null when all of a thing goes. */
+  function heartFor({weapon,at,blow,speed=4,fall,burnt}) {
+    if (blow) return blow;
+    if (!at || fall || burnt) return null;
+    return weapon==='car'?{x:at.x,y:at.y,z:at.z,power:16*speed,core:1.3}:weapon==='bullet'?{x:at.x,y:at.y,z:at.z,power:150,core:.3}:null;
+  }
+  /** One instance comes loose by its rule; with a plan (burst.js) in pieces, as far as the blow broke it. */
+  function dropFor(n,row,how,rule,plan=null) {
     const {dx=0,dz=0,speed=4,weapon='blast',at=null,burnt=false,fall=false}=how,x=n.x,z=n.z,blast=weapon!=='car' && weapon!=='bullet' && !fall,old=wear.get(n.key);
     const act=fall && rule.act==='hinge' && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? n.y0)+.6?'fly':rule.act,tone=burnt?[.16,.15,.14]:blast && at && Math.hypot(at.x-x,at.z-z)<3.2?[.5,.48,.46]:[1,1,1];
-    const soft=rule.matter==='net' || rule.matter==='cloth',push=soft?speed*.35:speed,parts=act==='break' || act==='crumble'?(burnt?Math.min(3,rule.parts):rule.parts):1;
-    const list=bodies.loosen(n.kind,row,{dx,dz,speed:fall?.6:Math.max(1.5,push),up:fall?0:weapon==='car'?1+speed*.13:blast?1.6+speed*.36:.8,mode:act==='hinge'?'hinge':'free',parts,at:at && !fall?{x:at.x,y:at.y,z:at.z}:null,tone,matter:rule.matter,delay:fall?R()*.16:0,spin:fall?.35:1,keep:act==='hinge' && rule.matter==='steel' && weapon==='bullet'?.8:0});
+    const soft=rule.matter==='net' || rule.matter==='cloth',push=soft?speed*.35:speed;
+    if (plan) {
+      const panes=bursts.burst(n,row,rule.matter,plan,how,()=>redraw(source.instancer,n.kind,row));
+      panes.sort((p,q)=>q[3]-p[3]).slice(0,4).forEach(([px,py,pz,a])=>effects.glass(px,py,pz,dx || .7,0,dz || .7,clamp(Math.sqrt(a),.4,1.6),10));
+      if (panes.length) events.emit('glass',{x,y:n.y1-.5,z,n:Math.min(6,panes.length)});
+      const top=clamp(3+n.y1-n.y0,3,8),heavy=/concrete|brick|stone/.test(rule.matter);
+      for (const t of heavy?[.2]:[.35,.8]) thudLater(rule.matter,x,n.y0+.1,z,top,t+R()*.15);
+    }
+    const list=plan?[]:bodies.loosen(n.kind,row,{dx,dz,speed:fall?.6:Math.max(1.5,push),up:fall?0:weapon==='car'?1+speed*.13:blast?1.6+speed*.36:.8,mode:act==='hinge'?'hinge':'free',at:at && !fall?{x:at.x,y:at.y,z:at.z}:null,tone,matter:rule.matter,delay:fall?R()*.16:0,spin:fall?.35:1,keep:act==='hinge' && rule.matter==='steel' && weapon==='bullet'?.8:0});
     for (const o of list) {
       o.onHit=(px,py,pz,s)=>{thud(rule.matter,px,py,pz,s,clamp(rule.heavy/60,.3,2));if (rule.dark && !o.burst) {o.burst=true;effects.glass(px,py+.2,pz,0,1,0,.5,8);}};
       o.onSplash=(px,py,pz,s)=>events.emit('splash',{x:px,y:py,z:pz,speed:clamp(s,1,6),size:.7});
@@ -246,7 +268,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       events.emit('dark',{x,y:n.y1,z});
     }
     if (rule.spark) effects.sparks(x,n.y0+.6,z,0,0,1.4,18);
-    if (rule.wires) {cutWires(row[0],row[2],n.y1);withPole(row,how);}
+    if (rule.wires && !(plan && Math.max(-1e9,...plan.stay.map(q=>q.y1))>n.y0+(n.y1-n.y0)*.8)) {cutWires(row[0],row[2],n.y1);withPole(row,how);}
     if (rule.jet) jets.push({x,y:n.y0+.1,z,t:0,life:45});
     if (rule.fuel) pump(x,n.y0,z);
     if (weapon==='fire' || !list.length) thud(rule.matter,x,n.y0+.5,z,4);
@@ -291,6 +313,13 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function hurtNode(n,amount,how,out=null) {
     const rule=n.rule;
     if (rule.act==='none') return false;
+    // A blast breaks what it is too much for, piece by piece, near it and not at the far end.
+    if (how.blow && breaks(n)) {
+      hurtCount++;
+      const plan=n.plan=bursts.plan(n,rule.matter,how.blow);
+      if (plan) {wear.delete(n.key);if (out) out.push(n); else breakNodes([n],how);return true;}
+      if (bursts.can(n.kind,rule.matter)) return false;
+    }
     let w=wear.get(n.key);
     if (!w) wear.set(n.key,w={hp:rule.hp,stage:0});
     // A bullet does little to stone or thick steel.
@@ -299,7 +328,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     // Something long loses the part that was struck, not all of itself.
     if (w.hp<=0 && n.type==='mesh' && Math.max(n.hu,n.hv)>3.4 && how.weapon!=='car' && how.at && biteNode(n,how)) {w.hp=rule.hp;return false;}
     if (w.hp<=0) {wear.delete(n.key);if (out) out.push(n); else breakNodes([n],how);return true;}
-    if (w.hp<rule.hp*.55 && !w.stage) {w.stage=1;partial(n,w,how);}
+    if (w.hp<rule.hp*.55 && !w.stage) {w.stage=1;return partial(n,w,how);}
     return false;
   }
   /** A bite out of a long deck, wall or run. */
@@ -318,34 +347,30 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     dirty([x,y,z,size+4]);
     return true;
   }
-  /** Half way: a post leans, a shell loses its nearest part. The rest stays where it is, still solid. */
+  /** Half way: a post leans, a thing of pieces loses those that were struck. The rest stays where it is, still solid. Returns true when it is no longer the thing it was. */
   function partial(n,w,how) {
-    if (n.type!=='inst' || how.weapon==='fire') return;
+    if (n.type!=='inst' || how.weapon==='fire') return false;
     const {rule}=n,{dx=0,dz=0}=how;
-    if (rule.act!=='hinge' && rule.act!=='break' && rule.act!=='crumble' || rule.wires || rule.fuel) return;
+    if (rule.act!=='hinge' && rule.act!=='break' && rule.act!=='crumble' || rule.wires || rule.fuel) return false;
+    if (breaks(n)) {
+      n.plan=bursts.plan(n,rule.matter,heartFor(how));
+      if (!n.plan?.stay.length) {n.plan=null;return false;}
+      wear.delete(n.key);breakNodes([n],how);
+      return true;
+    }
     const colliders=world.colliders(n.x,n.z,n.r+1).filter(c=>!c.gone && (c.instance?.kind===n.kind || c.kind===n.kind) && pieces.overlaps(c,n));
-    if (!colliders.length) return; // nothing would be left to hit
-    if (rule.act==='hinge') {
+    if (!colliders.length) return false; // nothing would be left to hit
+    {
       const row=n.packet.data.slice(n.o,n.o+STRIDE),list=bodies.loosen(n.kind,row,{dx,dz,speed:1.5,mode:'hinge',matter:rule.matter,keep:.11+R()*.08});
-      if (!list.length) return;
+      if (!list.length) return false;
       hideRow(source.instancer,n.packet,n.o);
       ledger.row(n.tile,n.kind,row);
       list[0].held=true;w.bodies=list;w.node=n;
       for (const c of colliders) c.leaning={node:n,row,body:list[0],wear:w};
       if (rule.dark && R()<.6) events.emit('dark',{x:n.x,y:n.y1,z:n.z});
       dirty([n.x,(n.y0+n.y1)/2,n.z,n.y1-n.y0+(n.r ?? 2)+3]);
-      return;
     }
-    const row=n.packet.data.slice(n.o,n.o+STRIDE),list=bodies.loosen(n.kind,row,{dx,dz,speed:0,parts:rule.parts,matter:rule.matter});
-    if (list.length<2) {for (const o of list) bodies.remove(o);return;}
-    hideRow(source.instancer,n.packet,n.o);
-    ledger.row(n.tile,n.kind,row);
-    const at=how.at ?? {x:n.x+dx,y:n.y1,z:n.z+dz};
-    list.sort((a,b)=>a.p.distanceTo(spot.set(at.x,at.y,at.z))-b.p.distanceTo(spot.set(at.x,at.y,at.z)));
-    list.forEach((o,k)=>{if (k===0) {o.v.set(dx*2.2,1.2,dz*2.2);o.onHit=(x,y,z,s)=>thud(rule.matter,x,y,z,s);} else {o.rest=true;o.held=true;o.v.set(0,0,0);o.w.set(0,0,0);}});
-    w.bodies=list.slice(1);w.node=n;
-    for (const c of colliders) c.leaning={node:n,row,body:null,wear:w};
-    dirty([n.x,(n.y0+n.y1)/2,n.z,n.y1-n.y0+(n.r ?? 2)+3]);
+    return false;
   }
   /** A piece that was already half broken goes the rest of the way. */
   function finish(c,how) {
@@ -384,7 +409,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       events.emit('thump',{x:lx,y:g,z:lz,k:clamp(hard/14,.3,1.2)});
       crush(lx,lz,t.height*.22,40+hard*6);
       // What it comes down on.
-      blastNodes(lx,g+.8,lz,t.radius*.8,30+hard*3,{weapon:'fall',speed:2});
+      blastNodes(lx,g+.8,lz,t.radius*.8,30+hard*3,{weapon:'fall',speed:2,blow:{x:lx,y:g+.8,z:lz,power:30+hard*3,core:Math.max(.8,t.radius*.4)}});
       const l=Math.hypot(t.dx,t.dz) || 1;
       for (let k=.35;k<.95;k+=.2) for (const q of world.colliders(x+t.dx/l*t.height*k,z+t.dz/l*t.height*k,.7)) if (!q.gone && q.kind==='fence') damage({weapon:'car',collider:q,x:lx,y:g+.8,z:lz,dx:t.dx,dz:t.dz,speed:7,mass:1500});
     };
@@ -424,6 +449,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const node=hit.hit?pieces.struck(hit.hit):null;
     if (node && hit.weapon!=='car') return hurtNode(node,hit.amount ?? 10,how);
     if (!c) return false;
+    if (c.remains) return strikeRemains(c,hit,how);
     if (c.leaning) {
       const w=c.leaning.wear;
       if (hit.weapon==='car') return speed>c.leaning.node.rule.car*.5?finish(c,how):false;
@@ -492,6 +518,16 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     hurtNode(near,hit.amount,how);
     return Boolean(c.gone);
   }
+  /** A blow to what an earlier one left standing. Returns true when the body that was struck is gone. */
+  function strikeRemains(c,hit,how) {
+    const q=c.remains;
+    if (hit.weapon==='car' && how.speed*Math.sqrt((hit.mass ?? 1480)/1480)<3) return false;
+    if (hit.weapon==='bullet' && (q.hp-=hit.amount)>0) return false;
+    q.hp=45;hurtCount++;
+    if (!bursts.again(q,heartFor(how) ?? {...how.at,power:hit.amount ?? 60,core:1.2},how)) return false;
+    thud(q.matter,hit.x,hit.y,hit.z,Math.min(9,how.speed),1);
+    return Boolean(c.gone);
+  }
   const nearFuel=(tile,c)=>{const [x,z]=centreOf(c);return (tile.meta?.buildings?.covers ?? []).some(v=>v.kind==='fuel' && ringGap(v.outer,x,z)<4) || (tile.meta?.buildings?.structures ?? []).some(s=>s.kind==='canopy' && ringGap(s.ring,x,z)<3);};
   function damageShell(c,kind,hit,dx,dz,speed) {
     const b=build.buildingOf(c);
@@ -499,6 +535,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (hit.weapon==='bullet') {
       b.hp-=hit.amount*.02;hurtCount++;
       if (hit.material==='bldgOpening' || b.material==='glass') {effects.glass(hit.x,hit.y,hit.z,hit.nx ?? 0,0,hit.nz ?? 1,.3,4);build.windows(b,hit.x,hit.y,hit.z,.9);}
+      else if (hit.material==='bldgFacade') build.windows(b,hit.x,hit.y,hit.z,.7);
       // A post can be shot through.
       if (kind==='post' && b.material==='wood') {c.health??=150;c.health-=hit.amount;if (c.health<=0) return build.breakWing(c,{dx,dz,speed:2})>0;}
       return false;
@@ -545,8 +582,10 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (d>=radius) continue;
       const given=colliders.find(c=>c.material && (n.id?c.id===n.id:c.kind===n.kind || c.instance?.kind===n.kind));
       pieces.dress(n,given?.material ?? null);
+      if (breaks(n)) yield* bursts.ready(n.kind,n.rule.matter);
       hurtNode(n,power*blastFalloff(d,radius)*(n.rule.matter==='net'?.45:1),{...how,dx:0,dz:0,at:{x,y,z}},broken);
     }
+    for (const q of bursts.near(x,z,radius)) if (bursts.again(q,how.blow ?? {x,y,z,power,core:heartOf(radius)},{...how,dx:0,dz:0,at:{x,y,z}})) {yield;thud(q.matter,q.x,y,q.z,7,1);}
     // One blow, one break: each goes its own way from the middle.
     const groups=new Map();
     for (const n of broken) {const a=Math.round(Math.atan2(n.z-z,n.x-x)/.7854);if (!groups.has(a)) groups.set(a,[]);groups.get(a).push(n);}
@@ -559,7 +598,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     const seen=new Set(),big=spec.power>400,struck=hit?.collider && SHELL.test(kindOf(hit.collider))?keyOf(hit.collider):null;
     let down=0,cratered=false;
     // Loose pieces, plants and the street round about over the next frames: the frame of the blow carries only the fireball and the walls.
-    quick.push(named('nodes',blastNodesIn(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9})));
+    quick.push(named('nodes',blastNodesIn(x,y,z,spec.radius*.95,spec.power,{weapon,speed:big?13:9,blow:{x,y,z,power:spec.power,core:heartOf(spec.radius)}})));
     for (const {c,d} of list) {
       if (c.gone) continue;
       const id=keyOf(c),kind=kindOf(c),shell=SHELL.test(kind),amount=spec.power*blastFalloff(d,spec.radius);
@@ -779,8 +818,10 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       fire.light({id:`${b.id}/h${Math.round(h.x*3)},${Math.round(h.z*3)}`,type:'building',b,x:h.x-h.nx*.1,y:h.y-h.ry*.5,z:h.z-h.nz*.1,nx:h.nx,nz:h.nz,r:.4,size:Math.max(1.4,h.rx),burn:1,fuel:r(55,85)});
     },
     rubbleFire:(x,y,z,wood)=>fire.bed({x,y,z,length:r(1.8,3.2),width:r(1.4,2.6),size:2.2,height:.25,fuel:wood?r(50,80):r(30,50)}),
+    later:(t,f)=>timers.push({t:0,f:q=>{if (q<t) return false;f();return true;}}),
     fireFalls:(b,rest,test)=>fire.fallWith(b,rest,test),
   });
+  const bursts=createBursts({source,world,wreck,stands,flung,groundCache:y=>build.groundCache(y),groupOf,quick:(name,g)=>quick.push(named(name,g)),ledger,random:R,dirty});
 
   // --- returning tiles --------------------------------------------------------------
   scene.addEventListener('viewdrawn',build.afterDraw);
@@ -806,7 +847,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   /** Another place: nothing that was broken here belongs there. */
   function reset() {
     ledger.clear();heap.clear();wear.clear();tinted.clear();
-    fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();shells.reset();
+    bursts.reset();fire.reset();trees.reset();build.reset();wreck.reset();bodies.reset();shells.reset();
     for (const g of groups.values()) {g.traverse(o=>o.geometry?.dispose());scene.remove(g);}
     groups.clear();
     timers.length=jobs.length=jets.length=quick.length=0;hurtCount=0;
@@ -814,7 +855,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     events.emit('reset',{});
   }
   // A game that gives the town back (undo): what it changes is noted from the start.
-  const past=undo?createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,shells,groups,work:[timers,jobs,jets,quick],dirty}):null;
+  const past=undo?createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,shells,groups,work:[timers,jobs,jets,quick],dirty,bursts}):null;
   let epoch=source.epoch;
   function checkVisit() {
     if (source.epoch!==epoch) {epoch=source.epoch;reset();}
@@ -862,6 +903,17 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     if (!looks) stand();
     if (waiting.length) hand(waiting.splice(0));
   }
+  // The kinds of thing about the player are taken apart ahead of need, a sliver a frame, so that the first of a kind a car runs into costs no more than the next.
+  let coming=[],around=null;
+  function foresee() {
+    const p=camera.position;
+    if (!around || Math.hypot(p.x-around[0],p.z-around[1])>14) {
+      around=[p.x,p.z];
+      const seen=new Set();
+      coming=pieces.instances(p.x,p.z,30).filter(n=>!seen.has(n.kind) && seen.add(n.kind) && !bursts.made(n.kind) && breaks(pieces.dress(n,null))).map(n=>bursts.ready(n.kind,n.rule.matter));
+    }
+    for (const end=performance.now()+.4;coming.length && performance.now()<end;) if (coming[0].next().done) coming.shift();
+  }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
     if (link) feed(dt);else if (!looks) stand();
@@ -869,6 +921,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     // Long sums, a slice a frame; pieces that stand in for what broke first.
     for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)==='done') quick.shift();
     turn(4);
+    if (!quick.length && !jobs.length) foresee();
     for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;const t0=performance.now(),done=t.f(t.t),d=performance.now()-t0;if (d>12) slow.push(`timer ${d.toFixed(0)}`);if (done) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
     {const t0=performance.now();wreck.update(dt);bodies.update(dt);trees.update(dt);const d=performance.now()-t0;if (d>12) slow.push(`pieces ${d.toFixed(0)}`);}
     fire.update(dt);build.update(dt);
@@ -892,7 +945,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   const api={
-    damage,blast,update,ram,nudge,reset,jets,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,trees,fire,pieces,heap,build,shells,
+    damage,blast,update,ram,nudge,reset,jets,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,bursts,trees,fire,pieces,heap,build,shells,
     /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
     work(ms) {
       const end=performance.now()+ms;
@@ -929,7 +982,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     /** () -> [{id,x,y,z,size,k}]: what burns and is not ours. */
     set alight(f) {alight=f;},
     state:()=>({holes:build.holes,fires:fire.burning,gone:ledger.events,fallen:build.fallen.length,hurt:hurtCount,loose:bodies.list.length,awake:bodies.awake,vertices:wreck.vertices,heap:heap.cells}),
-    dispose() {past?.dispose();scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();},
+    dispose() {past?.dispose();scene.removeEventListener('viewdrawn',build.afterDraw);offRestore?.();offNear?.();off?.();wreck.dispose();bodies.dispose();trees.dispose();for (const g of groups.values()) scene.remove(g);ruin.dispose();stands.dispose();flung.dispose();},
   };
   return api;
 }

@@ -4,7 +4,7 @@ import {belongings,boxSolid,findTriangles,inRing,lift,ringGap,partTriangles} fro
 import {buildMound} from './walls.js';
 import {panels,panelsIn} from './panels.js';
 import {bulkOf,CORE as BACKS} from './stuff.js';
-import {at,blocks,gridOf,index as cellAt,restOn,solidsOf,standing} from './cells.js';
+import {at,blocks,floorUnder,gridOf,index as cellAt,solidsOf,standing} from './cells.js';
 import {rimsOf} from './interior.js';
 import {createTopple} from './topple.js';
 import {byMaterial} from './buildings.js';
@@ -78,8 +78,9 @@ export function createFall(ctx) {
       return (h[o]*(1-a)+h[o+1]*a)*(1-c)+(h[o+w]*(1-a)+h[o+w+1]*a)*c;
     };
   }
-  /** The floor a piece falling at (x,z) from y lands on, inside what still stands; -Infinity outside. */
-  const restAt=(b,x,z,y)=>b.S && !b.gone?restOn(b.S,x,z,y-.25):-Infinity;
+  /** The floor a piece falling at (x,z) from y lands on, inside what still stands; -Infinity outside. A hole in a wall took the edge of the floor with it: nothing lies there. */
+  const holed=(b,x,y,z)=>b.holes.some(h=>{const dx=x-h.x,dy=y-h.y,dz=z-h.z,s=dx*h.nx+dy*h.ny+dz*h.nz;return s<1 && s>-h.depth-.15 && dx*dx+dy*dy+dz*dz-s*s<Math.max(h.rx,h.ry)**2;});
+  const restAt=(b,x,z,y)=>b.S && !b.gone && inRing(b.ring,x,z)?floorUnder(b.S,x,z,y+.1,(px,py,pz)=>holed(b,px,py,pz)):-Infinity;
   const others=b=>(b.tile.meta?.buildings?.structures ?? []).filter(s=>s.id!==b.id && s.box[0]<b.box[3]+3 && s.box[3]>b.box[0]-3 && s.box[2]<b.box[5]+3 && s.box[5]>b.box[2]-3).map(s=>s.ring);
   const tones=b=>({wall:(b.colours?.wall ?? [.45,.43,.4]).map(v=>v*.8),roof:(b.colours?.roof ?? [.16,.15,.15]).map(v=>v*.9),dark:1-(b.scorched ?? 0)});
   /** The heap rises out of the dust as the pieces land. */
@@ -133,6 +134,9 @@ export function createFall(ctx) {
         return {x:tx,z:tz,start:w*.34+k()*.14,vy:near*near*(2+3*k()),spin:(wall?.35:.2)+near,lean:wall?1:.8,sink:.3,floor:restAt(b,tx,tz,py)};
       }});
     cut.apply();
+    // What was on the walls that went goes with them.
+    const went=(px,py,pz)=>py>S.base-1 && px>b.box[0]-1 && px<b.box[3]+1 && pz>b.box[2]-1 && pz<b.box[5]+1 && ringGap(b.ring,px,pz)<.6 && wave.has(cellOf(px,py,pz));
+    effects.decals.clear(went);effects.wounds?.bare(went);effects.panes?.clear(went);
     const rims=rimsOf(cut.rims,b.material,R).piece();
     if (rims.count && b.inner) b.inner.append(rims);
     // What reached the ground lies where it stood, deepest in the middle.
@@ -247,7 +251,7 @@ export function createFall(ctx) {
     b.holes.length=0;
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}
     const near=(px,py,pz)=>py>b.base-2 && px>b.box[0]-1.5 && px<b.box[3]+1.5 && pz>b.box[2]-1.5 && pz<b.box[5]+1.5 && ringGap(b.ring,px,pz)<1.2;
-    effects.decals.clear(near);effects.wounds?.bare(near);
+    effects.decals.clear(near);effects.wounds?.bare(near);effects.panes?.clear(near);
     ctx.state.delete(b.id);
     ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8);
     keepFew(tile.key,handle);

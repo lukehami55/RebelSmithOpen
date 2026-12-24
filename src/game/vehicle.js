@@ -1,6 +1,7 @@
 // A vehicle the player can drive: fixed-step physics with interpolation, continuous collision,
 // tyre smoke, skid marks, exhaust, nitro, sparks, damage and fire. The model is supplied.
 import {createCar,STEP,CAR} from './physics/car.js';
+import {dustOf,withDust} from './vehicles/wear.js';
 import {alignHubs} from './vehicles/contact.js';
 import {collideWorld,collideVehicle} from './physics/crash.js';
 import {insideRing,discOverlap} from './physics/shapes.js';
@@ -171,7 +172,8 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     v.y+=lift;contactGround.y+=lift;
     door=damp(door,doorTarget,doorTarget>door?9:11,dt);
     if (doorTarget===0 && door<.01) door=0;
-    wear[3]=wrecked?fire.soot:damp(wear[3],fire.soot,2,dt); // a wreck chars as it burns (vehicles/burn.js)
+    if (self.dust>0) self.dust=Math.max(0,self.dust-dt*(Math.max(0,Math.abs(s.speed)-8)*.0012+env.uRain.value*.02)); // wind and rain take it
+    wear[3]=withDust(wrecked?fire.soot:damp(wear[3]%256,fire.soot,2,dt),self.dust); // a wreck chars as it burns (vehicles/burn.js)
     model.update(view,dt,{occupied:active && !wrecked,lights:!wrecked && (lights || active && (env.uNight.value>.2 || env.uRain.value>.25)),ground:onGround?contactGround:null,steer:s.steer,wear,doorAngle:door,night:env.uNight.value,lost});
     contactGround.y-=lift;
     shake=Math.max(0,shake-dt*3);
@@ -262,7 +264,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
   }
 
   const self={
-    car,spec,state:s,model,place,update,view:view.state,broken,fire,wear,cameraBodies:null,
+    car,spec,state:s,model,place,update,view:view.state,broken,fire,wear,dust:0,cameraBodies:null,
     heading:()=>heading,
     get health() {return health;},
     set health(v) {if (!wrecked) health=clamp(v,0,100);},
@@ -287,13 +289,13 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
       if (ix || iy || iz) car.impulse(ix,iy,iz,s.x-ix*1e-4,s.y,s.z-iz*1e-4);
     },
     crush,explode,
-    repair() {health=100;wrecked=false;lost=0;self.dry();wear.fill(0);burner.reset(fire);},
+    repair() {health=100;wrecked=false;lost=0;self.dust=0;self.dry();wear.fill(0);burner.reset(fire);},
     /** Continue from a vehicle that was not simulated like this. */
     take({x,y,z,yaw,vx=0,vz=0,wy=0,hp=100,wear:w=null,lost:gone=0}) {
       place(x,z,yaw,y+.6);
       s.vx=vx;s.vz=vz;s.wy=wy;
       wrecked=false;health=hp;lost=gone;flooded=0;burner.reset(fire);
-      if (w) wear.set(w);
+      if (w) {wear.set(w);self.dust=dustOf(w[3]);}
       snapshot();
     },
     /** A world point on the car from body coordinates (metres from the centre of mass). */

@@ -14,7 +14,7 @@ export function putLists({tile,colliders,gone,plants,covers}) {
   if (covers) {const now=tile.meta.buildings.covers;now.length=0;now.push(...covers);}
 }
 
-export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,shells,groups,work,dirty}) {
+export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,shells,groups,work,dirty,bursts=null}) {
   const log=openJournal(),marks=new Set();
   // A tile that comes later was whole when it came, unless it had been here before.
   const add=tile=>{for (const m of marks) if (!m.lists.has(tile.key)) m.lists.set(tile.key,listsOf(tile));};
@@ -40,6 +40,7 @@ export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,she
     for (const later of marks) if (later.at>m.at) marks.delete(later);
     for (const h of [...wreck.handles]) if (!m.handles.has(h)) h.remove();
     for (const o of [...bodies.list]) if (!m.bodies.has(o)) bodies.remove(o);
+    bursts?.sift();
     trees.keep(t=>m.trees.has(t));
     fire.dropFor(f=>!m.fires.has(f));
     for (const [key,g] of groups) for (const o of [...g.children]) if (!m.groups.get(key)?.has(o)) {g.remove(o);o.traverse(q=>q.geometry?.dispose());}

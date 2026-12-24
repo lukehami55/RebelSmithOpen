@@ -252,7 +252,7 @@ if (skinGlass>.001 && vDist<40.) {
   vec3 sky=vec3(.42,.49,.55)*(1.-.94*uNight),low=sky*.34;
   #endif
   vec3 room=cabinOf(vAt+d*.01,d,vWho,sky,low);
-  float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,vWear.w));
+  float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,wearBurn(vWear.w)));
   totalEmissiveRadiance+=min(room,vec3(.3))*skinGlass*k;
 }
 #endif
