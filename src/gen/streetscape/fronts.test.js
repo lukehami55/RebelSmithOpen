@@ -61,3 +61,12 @@ test('a walk that only shows before a car park is laid, and meets the next piece
   assert.equal(frontWalks(edges.map(e=>({...e,curbed:false})),frontReader({imagery:imagery(look)})).length,0);
   assert.equal(frontWalks(edges.map(e=>({...e,facts:{walks:['no','no']}})),frontReader({imagery:imagery(look)})).length,0);
 });
+
+test('a divided street has a front on its right only, and an entrance knows the ground it leads to',()=>{
+  const open=imagery((d,x)=>d<3 && !(x>30 && x<70)?'lawn':'lot'),lay=extra=>layFronts([edge('e',0,100,extra)],frontReader({imagery:open}),[0,-50,100,50]);
+  const {gaps,strips}=lay({oneway:1,gap:12});
+  assert.ok(strips.length && strips.every(r=>r.some(p=>p[1]>5)));
+  assert.ok(lay({}).strips.some(r=>r.every(p=>p[1]<0)));
+  assert.equal(gaps.length,1);
+  assert.ok(gaps[0].back.every(p=>p[1]>6.4 && p[1]<16),'behind the strip');
+});

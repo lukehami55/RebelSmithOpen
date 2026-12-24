@@ -550,7 +550,11 @@ export function* regionSteps(tile,network,frontage,site) {
   const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge,accessBeds];
   yield;
   const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots],streets:[street,road]}):null;
-  const openings=union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),seenGaps,...ramps);
+  // An entrance only seen, if wider than a driveway, lowers the kerb only as far as paving a car can use lies behind it: a broad walk or a
+  // roof beside the street looks open as well.
+  const seenOnes=laid?laid.gaps.filter(g=>g.back && g.yard):[],long=seenOnes.filter(g=>g.s1-g.s0>DOOR),led=long.length?intersect(rings(long.map(g=>g.back)),union(lots,drives,seenHard?.all ?? [])):[];
+  const entrances=[...rings(seenOnes.filter(g=>g.s1-g.s0<=DOOR).map(g=>g.ring)),...(led.length?intersect(rings(long.map(g=>g.ring)),offset(led,LED)):[])];
+  const openings=union(offset(median.cuts,.3),mouths,...streets.drives.map(r=>intersect(r,window)),...tile.drivePlan.drives.map(d=>d.opening ?? d.region),entrances,...ramps);
   if (seenHard && (street.length || laid?.broad.length)) {
     // The kerb of a street runs on past such ground, with a strip of verge behind it: it opens at a drive, an entrance or a ramp,
     // not wherever a picture reads as paved.
@@ -572,6 +576,7 @@ export function* regionSteps(tile,network,frontage,site) {
     openings,decks,
     ground};
 }
+const DOOR=12,LED=5; // metres: the widest driveway; from the ground behind an entrance out to the kerb
 // Stretches that meet do not lie over one another.
 function apart(groups) {
   let used=[];

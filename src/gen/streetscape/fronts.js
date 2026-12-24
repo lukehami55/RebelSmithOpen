@@ -195,7 +195,7 @@ export function depthOf({L,W,V}) {
 }
 export const standardDepth=d=>DEPTHS.reduce((a,b)=>Math.abs(b-d)<Math.abs(a-d)?b:a);
 
-const WALK={yard:6,plain:10.5},HALF=.8,LONG=16,FLARE=1.2;
+const WALK={yard:6,plain:10.5},HALF=.8,LONG=16,FLARE=1.2,BACK=4;
 const said=v=>v==null || v===''?null:v!=='no' && v!=='none' && v!=='separate';
 /**
  * The walks beside kerbed streets that the map does not draw and one look at the middle of the street misses (unmapped-walks.js), as
@@ -233,14 +233,16 @@ export function frontWalks(edges,reader,have=[]) {
  * What is laid along the fronts of a tile: {strips, broad, cores, gaps, stubs}: lists of rings, and
  * stubs, the ends of the map's own aisles and drives ({points, half}). strips: kerb, turf or planting between the kerb and
  * what is paved behind it (broad: those before a lot
- * or a yard, not a house; cores: their first metre and a half, which no aisle beside the street may take); gaps: the entrances cut through them, their sides flared at the kerb.
+ * or a yard, not a house; cores: their first metre and a half, which no aisle beside the street may take); gaps: the entrances cut through
+ * them, their sides flared at the kerb, and `back`, the ground each one must lead to.
  */
 export function layFronts(edges,reader,box) {
   const strips=[],broad=[],cores=[],gaps=[],stubs=[];
   for (const edge of edges) {
     if (!isFront(edge) || !overlaps(edge.box,box,edge.half+12)) continue;
     for (const side of [-1,1]) {
-      const f=reader.of(edge,side);
+      // On its left a carriageway of a divided street has the median (streetscape/medians.js).
+      const f=isDivided(edge) && side<0?null:reader.of(edge,side);
       if (!f) continue;
       const at=(s,d)=>{const p=pointAt(edge.points,Math.max(0,Math.min(edge.length,s))),over=s<0?s:Math.max(0,s-edge.length),r=(kerbAt(edge,s,side)+d)*side;return [p.x+p.dx*over-p.dz*r,p.z+p.dz*over+p.dx*r];};
       const half=f.step/2,cuts=entrancesOf(edge,side),shut=[];
@@ -250,7 +252,9 @@ export function layFronts(edges,reader,box) {
         const s0=i?i*f.step-half:-.3,s1=j<=f.n?(j-1)*f.step+half:edge.length+.3;
         if (f.state[i]) {
           if (cuts.some(c=>c.s>=s0-2 && c.s<=s1+2) && s1-s0<LONG) continue; // the map's own: cut below, at its own place and width
-          gaps.push({ring:mouth(at,s0,s1,standardDepth(middle(f.depth.slice(i,j)))+.5),edge,side,s0,s1,yard:f.yard.slice(i,j).filter(Boolean).length*2>=j-i});
+          const deep=standardDepth(middle(f.depth.slice(i,j)))+.5,n=Math.max(1,Math.ceil((s1-s0)/6)),back=[];
+          for (const [d,way] of [[deep,1],[deep+BACK,-1]]) for (let k=0;k<=n;k++) back.push(at(s0+(s1-s0)*(way>0?k:n-k)/n,d));
+          gaps.push({ring:mouth(at,s0,s1,deep),back,edge,side,s0,s1,yard:f.yard.slice(i,j).filter(Boolean).length*2>=j-i});
         } else shut.push([s0,s1,i,j]);
       }
       for (const [s0,s1,i,j] of shut) {
