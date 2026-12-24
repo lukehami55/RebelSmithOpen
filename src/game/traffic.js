@@ -16,6 +16,7 @@ import {updateLamps} from './traffic/lamps.js';
 import {walkGap,playerObstacle} from './traffic/negotiation.js';
 import {createErrands} from './traffic/errands.js';
 import {heal} from './traffic/heal.js';
+import {driverOf} from './traffic/shapes.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,smoothstep,wrap} from './core/math.js';
 import {discOverlap} from './physics/shapes.js';
@@ -118,8 +119,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const spec=SPECS[type],len=spec.front-spec.end,heavy=spec.mass>4000;
     // Desired speed: most drive a little over the limit on fast roads, under it on small ones.
     const fast=lane.speed>20,style=heavy?Math.min(1,27/lane.speed)*(.94+R()*.06):fast?1.0+gauss()*.06:lane.speed>13?.97+gauss()*.07:.9+gauss()*.07;
-    const car={id:++id,lane,prev:lane.prevLanes[0] ?? null,next:null,s,v:0,a:0,len,spec,type,style:clamp(style,.75,1.2),heavy,stopped:0,wait:0,think:R()*2,turn:0,latT:0,latTime:1,latFrom:0,mode:'drive',hp:100,
-      x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,fire:burner.state(),offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0,lag:0,trip:0};
+    const car=driverOf({id:++id,lane,prev:lane.prevLanes[0] ?? null,next:null,s,v:0,a:0,len,spec,type,style:clamp(style,.75,1.2),heavy,stopped:0,wait:0,think:R()*2,turn:0,latT:0,latTime:1,latFrom:0,mode:'drive',hp:100,
+      x:0,y:0,z:0,yaw:0,pitch:0,roll:0,vx:0,vz:0,wy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,stuck:0,rest:0,fire:burner.state(),offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,hornT:0,smoke:0,lag:0,trip:0});
     car.v=pace*Math.min(index.limitAt(lane,s),lane.speed*car.style)*(lane.control==='signal'?.6:.9);
     car.next=chooseNext(car,R);
     // Leave braking distance when seeded just before a stop or a tight turn.
@@ -459,8 +460,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (shift===undefined) {pump.blocked=true;return null;}
       const x=pump.x+dx*shift,z=pump.z+dz*shift;
       for (const o of cars) if (Math.abs(o.x-x)<8 && Math.abs(o.z-z)<8) return null;
-      const car={id:++id,lane:null,next:null,prev:null,mode:'fuel',hp:100,spec,type,x,y,z,yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0,
-        s:0,style:.9,stopped:0,wait:0,think:2,turn:0,latT:0,latTime:1,latFrom:0,stuck:0,offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,lag:0,trip:0};
+      const car=driverOf({id:++id,lane:null,next:null,prev:null,mode:'fuel',hp:100,spec,type,x,y,z,yaw,pitch:0,roll:0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0,
+        s:0,style:.9,stopped:0,wait:0,think:2,turn:0,latT:0,latTime:1,latFrom:0,stuck:0,offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,lag:0,trip:0});
       car.onBump=(speed,by)=>{if (speed>1.2) {car.mode='loose';loose.add(car);}bump(car,speed,by);};
       car.fleet=fleet.add({type,x,y,z,yaw,paint:randomPaint(R)});
       car.fleet.who=0;
