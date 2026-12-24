@@ -15,7 +15,7 @@ import {findSeers,shareLots} from './seams.js';
 import {detectPools} from './pools.js';
 import {seenSheds} from './sheds.js';
 import {planFences} from './fences.js';
-import {planYard} from './plan.js';
+import {planYard,stepsWithPools} from './plan.js';
 import {assembleYards} from './assemble.js';
 import {spaceOf} from '../../world/clearance.js';
 
@@ -130,7 +130,7 @@ export function generateYards(tile) {
       }
       return false;
     };
-    for (const r of plan.recipes) r.pieces=r.pieces.filter(p=>stands(r,p) || Boolean(p.seen) && nudged(r,p));
+    for (const r of plan.recipes) r.pieces=stepsWithPools(r.pieces.filter(p=>stands(r,p) || Boolean(p.seen) && nudged(r,p)));
   }
   const out=assembleYards([...plan.recipes,{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};

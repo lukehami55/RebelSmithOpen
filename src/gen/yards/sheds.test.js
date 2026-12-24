@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {smallRoofs} from '../../data/lidar/sheds.js';
 import {seenSheds} from './sheds.js';
-import {planYard} from './plan.js';
+import {planYard,stepsWithPools} from './plan.js';
 import {makeFrame,insideShape} from '../recreation/geometry.js';
 
 /** Returns every half metre: ground, a gabled shed 3 x 2.4 m turned a little at (0,-14), a round bush at (8,-14). */
@@ -44,4 +44,10 @@ test('a measured shed stands where it was measured, at its size, its doors towar
   assert.ok(Math.abs(s[0].sx*2.72-4.25)<.01 && Math.abs(s[0].sz*3.32-2.85)<.01);
   // +z of the piece is its front; the house lies toward +z here.
   assert.ok(Math.cos(s[0].yaw)>.99);
+});
+
+test('steps do not stand where their pool found no room',()=>{
+  const pool=(x,r)=>({kind:'yard.roundPool',x,z:0,r}),steps=x=>({kind:'yard.poolSteps',x,z:0}),table={kind:'yard.patioSet',x:9,z:9};
+  assert.deepEqual(stepsWithPools([pool(0,2),steps(2.02),steps(12.02),table]),[pool(0,2),steps(2.02),table]);
+  assert.deepEqual(stepsWithPools([steps(2.02),table]),[table]);
 });

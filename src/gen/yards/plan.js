@@ -231,3 +231,8 @@ function cageFor(h,pool,f) {
   return {frame:f,u0:u0-.2,u1:attached?Math.min(u1+.5,-f.hu):u1+.2,v0:v0-.2,v1:v1+.2,attached};
 }
 
+/** The steps of a round pool that found no room go with it. */
+export function stepsWithPools(pieces) {
+  const pools=pieces.filter(p=>p.kind==='yard.roundPool');
+  return pieces.filter(p=>p.kind!=='yard.poolSteps' || pools.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<q.r+.1));
+}
