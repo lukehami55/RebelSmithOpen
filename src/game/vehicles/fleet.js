@@ -657,7 +657,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const {wheels:rims,wheel}=SPECS[type];
       rim=rims?rims[Math.floor(seed*7919)%rims.length]:wheel;
     }
-    const car={type,rim:rim ?? SPECS[type].wheel,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};
+    const car={type,rim:rim ?? SPECS[type].wheel,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint,
+      // What only some get later on, named here so that all cars stay one kind of object to the engine: it finds a field of one kind at
+      // once, and of ten kinds by looking its name up, some hundred times a car and frame.
+      cell:null,parked:false,park:0,chance:0,garage:0,under:false,home:null,owner:null,airborne:false,contactMatrix:null,riderPose:null,wheelPoses:null,lit:0};
     pose(car);
     cars.add(car);
     moving.add(car);
