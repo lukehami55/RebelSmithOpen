@@ -6,12 +6,13 @@ const CELL=4,KEEP=25,OPEN=1e6,STEPS=[1.6,4,8,15,26];
 export function createOverhead(ray,sun) {
   const cells=new Map(),rough=[];
   let clock=0,left=3;
-  const up=(c,x,z)=>{const t=ray(x,c.y,z,0,1,0,c.roof-c.y+1.2);return t!==null && t>c.roof-c.y-1.4?t:0;};
+  // Along a ramp it is felt for from as high over the floor as where it was found.
+  const up=(c,x,z)=>{const t=ray(x,c.y+c.gx*(x-c.x)+c.gz*(z-c.z),z,0,1,0,c.roof-c.y+1.2);return t!==null && t>c.roof-c.y-1.4?t:0;};
   function look(x,y,z) {
     const c={x,y:y+.25,z,t:clock,roof:OPEN,edge:new Float32Array(8).fill(3),out:0,gx:0,gz:0,sun:-OPEN},t=ray(x,c.y,z,0,1,0,26),s=sun();
     if (t!==null && t<=.3) c.beam=true;
     if (t!==null && t>.3) {
-      c.roof=c.y+t;
+      c.roof=Math.fround(c.y+t); // as the puffs keep it (particles.js), who ask whether it is still the same
       // A beam, a sill or an arm is no ceiling: most ways round it must go on.
       const d=[0,1,2,3].map(k=>{const a=k*Math.PI/2;return up(c,x+Math.cos(a)*STEPS[0],z+Math.sin(a)*STEPS[0]);}),on=d.filter(t=>t>0).length;
       // A ramp's deck slopes: the ceiling is followed, not a level at one height.
@@ -31,12 +32,13 @@ export function createOverhead(ray,sun) {
     return best && (best.roof!==OPEN || best.sun!==-OPEN)?best:null;
   };
   return {
-    at(x,y,z) {
+    /** sure: no guess from the place next to it; undefined where nobody has looked yet. */
+    at(x,y,z,sure=false) {
       const key=`${Math.floor(x/CELL)},${Math.floor(y/3)},${Math.floor(z/CELL)}`;
       let c=cells.get(key);
       if (!c || clock-c.t>KEEP) {
         // Not many in one frame: what is not known yet is as the nearest place that is (a blast throws all it has at once).
-        if (left<=0) return c ?? beside(x,y,z);
+        if (left<=0) return c ?? (sure?undefined:beside(x,y,z));
         left--;
         cells.set(key,c=look(x,y,z));
       }

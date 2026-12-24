@@ -124,14 +124,14 @@ test('dust raised in the shade of a building is dim, and bright once it has clim
 });
 test('smoke under a deck stays under it, runs out at its edge and climbs on',()=>{
   // A deck at 6 m that reaches 5 m to one side and far to the others.
-  const ray=(x,y,z,dx,dy)=>dy>.99 && x<5 && y<6?6-y:null,over=createOverhead(ray,()=>({x:0,y:1,z:0,dark:true})),scene=new THREE.Scene(),p=createParticles(scene),camera=new THREE.PerspectiveCamera();
+  const ray=(x,y,z,dx,dy)=>dy>.99 && x<5 && y<6.1?6.1-y:null,over=createOverhead(ray,()=>({x:0,y:1,z:0,dark:true})),scene=new THREE.Scene(),p=createParticles(scene),camera=new THREE.PerspectiveCamera();
   camera.updateMatrixWorld();p.sky=over.at;
   for (let k=0;k<40;k++) over.update(.02),over.at(0,.5,0);
-  assert.ok(Math.abs(over.at(0,.5,0).roof-6)<.01 && Math.abs(over.at(0,.5,0).out)<1e-6,'the way out is +x');
+  assert.ok(Math.abs(over.at(0,.5,0).roof-6.1)<.01 && Math.abs(over.at(0,.5,0).out)<1e-6,'the way out is +x');
   for (let k=0;k<60;k++) p.smoke({x:0,y:1+k*.03,z:0,vy:2,lift:.3,size:1,sizeEnd:3,alpha:.5,life:9});
   let most=0,free=0,early=0,late=0;
   for (let t=0;t<11;t+=1/30) {over.update(1/30);p.update(1/30,camera);const {n,at,tag}=seen(p,scene);for (let i=0;i<n;i++) {if (tag[i*4+3]<0 && at[i*4]<2.5) early++;if (tag[i*4+3]>=0 && at[i*4+1]>8) late++;if (at[i*4]<2.5) most=Math.max(most,at[i*4+1]);else if (at[i*4+1]>8) free++;}}
-  assert.ok(most<6,'none in the deck: '+most);
+  assert.ok(most<6.1,'none in the deck: '+most);
   assert.ok(free>0,'some climb on beyond it');
   assert.deepEqual([early,late],[0,0],'only what has left is taken as behind the edge');
   p.dispose();
@@ -141,6 +141,18 @@ test('a blast throws all it has at once: what is not looked at yet is as the pla
   for (let k=0;k<6;k++) assert.ok(Math.abs(over.at(k*3-16,1,0)?.roof-6)<1.2,'no hole in the ceiling at '+k);
   const c=over.at(-16,1,0);
   assert.ok(Math.abs(c.gx-.05)<1e-6 && Math.abs(c.gz)<1e-6 && c.felt===false);
+});
+test('along a ramp, and past more places than can be looked at in a frame, smoke stays under the deck',()=>{
+  // A ramp that climbs with x between two decks 3.4 m apart, open past z=6.
+  const floor=(x,z)=>.08*x,ray=(x,y,z,dx,dy)=>{if (dy<.99 || z>6) return null;const f=floor(x);return y<f?f-y:y<f+3.4?f+3.4-y:null;};
+  const over=createOverhead(ray,()=>({x:0,y:1,z:0,dark:true})),scene=new THREE.Scene(),p=createParticles(scene),camera=new THREE.PerspectiveCamera();camera.updateMatrixWorld();p.sky=over.at;
+  over.update(1/30);
+  for (let k=0;k<90;k++) {const a=k*2.4;p.smoke({x:Math.cos(a)*2,y:1+k%3*.4,z:Math.sin(a)*2,vx:Math.cos(a)*7,vz:Math.sin(a)*7,vy:1.5,lift:.3,drag:.5,size:1,sizeEnd:4,alpha:.5,life:12});}
+  let wrong=0,left=0,through=0;
+  for (let t=0;t<11;t+=1/30) {over.update(1/30);p.update(1/30,camera);const {n,at,tag}=seen(p,scene);for (let i=0;i<n;i++) {const [x,y,z]=[at[i*4],at[i*4+1],at[i*4+2]];if (z<4) {if (tag[i*4+3]<0) wrong++;if (y>floor(x)+3.45) through++;} else if (z>9 && tag[i*4+3]<0) left++;}}
+  assert.deepEqual([wrong,through],[0,0]);
+  assert.ok(left>0,'what is out in the open has left');
+  p.dispose();
 });
 test('what is thrown out beside a deck is behind its edge, what is far from one is not',()=>{
   const over=createOverhead((x,y,z,dx,dy)=>dy>.99 && x<5 && y<6?6-y:null,()=>({x:0,y:1,z:0,dark:true}));

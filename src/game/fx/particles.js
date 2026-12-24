@@ -33,7 +33,7 @@ function noiseTexture() {
 const VERT=/* glsl */`
 attribute vec4 aPos;attribute vec4 aColor;attribute vec4 aMisc;attribute vec4 aLife;
 uniform vec4 uFire[4];uniform vec3 uFireTint[4];
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying vec2 vFoot;varying float vSize;
 void main(){
   vColor=aColor;float tag=abs(aMisc.w);vMisc=aMisc;vMisc.w=mod(tag,8.);vLife=aLife;vQ=position.xy*2.;
   vec4 mv=viewMatrix*vec4(aPos.xyz,1.);
@@ -46,7 +46,8 @@ void main(){
   // How far this corner stands above the ground it was born on: it thins out there and is never cut off flat.
   // And how far below the ceiling over it, where there is one. Between a low ceiling and the floor both thin it out over less.
   float up=dot(viewMatrix[1].xy,o),lid=tag>7.5?floor(tag/8.)/64.-32.:1e6,room=max(.3,(lid+aPos.y-aLife.w)*.11);
-  vFoot=min((aPos.y+up-aLife.w)/(.04+min(min(1.1,room),aPos.w*.24)),(lid-up)/(.04+min(min(.9,room),aPos.w*.3)));
+  // Two numbers, and the lesser of them taken for each pixel: taken at the corners, a card larger than the room is lost in its middle too.
+  vFoot=vec2((aPos.y+up-aLife.w)/(.04+min(min(1.1,room),aPos.w*.24)),(lid-up)/(.04+min(min(.9,room),aPos.w*.3)));
   vSize=aPos.w;
   // Fires near by light the cloud from their side.
   vGlow=vec3(0.);vGlowAt=vec3(0.,0.,1e-4);
@@ -68,7 +69,7 @@ void main(){
 }`;
 const VOLUME=/* glsl */`
 uniform sampler2D map;uniform vec3 uLight;uniform vec3 uSunTint;uniform vec3 uSunView;uniform float uDark;
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying float vFoot;varying float vSize;
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vNear;varying vec2 vTurn;varying vec3 vGlow;varying vec3 vGlowAt;varying vec2 vFoot;varying float vSize;
 #include <common>
 vec3 ramp(float t){
   return vec3(.34,.028,.003)*smoothstep(.04,.28,t)+vec3(1.15,.3,.02)*smoothstep(.2,.55,t)+vec3(1.1,.72,.12)*smoothstep(.5,.9,t)+vec3(.9,.85,.6)*smoothstep(.95,1.4,t);
@@ -167,7 +168,7 @@ void main(){
       c+=vec3(.95,.34,.085)*heat*exp(-u*6.5)*under*under*(.35+.65*m)*mix(.22,.8,uDark);
     }
   }
-  a*=vNear*smoothstep(0.,1.,vFoot);
+  a*=vNear*smoothstep(0.,1.,min(vFoot.x,vFoot.y));
   if(a<.004)discard;
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
@@ -176,14 +177,14 @@ void main(){
 }`;
 const SPARK=/* glsl */`
 uniform sampler2D map;
-varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying float vFoot;
+varying vec4 vColor;varying vec2 vQ;varying vec4 vMisc;varying vec4 vLife;varying vec2 vFoot;
 #include <common>
 void main(){
   float a;
   if(vMisc.w>1.5)a=pow(max(0.,1.-abs(vQ.y)),2.)*max(0.,1.-abs(vQ.x));
   else{float r=length(vQ);a=pow(max(0.,1.-r),1.6)+(vMisc.w>.5?smoothstep(.45,.1,r)*.8:0.);
     if(vMisc.w>.5)a*=.6+.8*texture2D(map,vQ*.4+vMisc.z).r;}
-  a*=vColor.a*smoothstep(0.,1.,vFoot);
+  a*=vColor.a*smoothstep(0.,1.,min(vFoot.x,vFoot.y));
   if(a<.003)discard;
   gl_FragColor=vec4(vColor.rgb,a);
   #include <tonemapping_fragment>
@@ -240,13 +241,15 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
   }
   /** Smoke under a ceiling: it flattens against it, runs along it to where it ends, and climbs on from there. */
   function under(i,k,dt) {
-    const c=cover[i],dx=p[k]-c.x,dz=p[k+2]-c.z,far=dx*dx+dz*dz;
+    const c=cover[i],dx=p[k]-c.x,dz=p[k+2]-c.z,far=dx*dx+dz*dz,rise=(c.gx ?? 0)*dx+(c.gz ?? 0)*dz;
     if ((c.felt!==false || far>100) && c.edge[Math.floor(Math.atan2(dz,dx)/6.28319*8+8.5)&7]**2<far) {
       // Where what it was under ends, another ceiling may go on.
-      const q=roof[i]===c.roof?hung.sky(p[k],Math.min(p[k+1],c.roof-1),p[k+2]):null;
+      const q=roof[i]===c.roof?hung.sky(p[k],Math.min(p[k+1],c.roof+rise-1),p[k+2],true):null;
       if (q && q!==c && q.roof<1e5) {cover[i]=q;roof[i]=q.roof;return;}
-      roof[i]+=dt*9;v[k+1]+=dt*1.6;if (roof[i]>c.roof+30) roof[i]=1e6;return;}
-    const u=age[i]/life[i],over=roof[i]+(c.gx ?? 0)*dx+(c.gz ?? 0)*dz,top=over-(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.3;
+      // Not looked at yet, or a beam of this same ceiling: it is under it still.
+      if (q!==undefined && q!==c) {roof[i]+=dt*9;v[k+1]+=dt*1.6;if (roof[i]>c.roof+30) roof[i]=1e6;return;}
+    }
+    const u=age[i]/life[i],over=roof[i]+rise,top=over-(size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i])))*.3;
     // Shut in, it hangs about for longer.
     if (u>.15) age[i]-=dt*.4;
     if (p[k+1]<=top) return;
