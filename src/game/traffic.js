@@ -43,6 +43,8 @@ export function sway(car,dt,turned) {
   if (!(dt>0)) return;
   const s=car.spec,h=Math.min(dt,.05),K=s.mass>4000?46:78,C=2*.3*Math.sqrt(K);
   const lean=clamp(turned/dt*car.v/9.81,-.42,.42)*rollOf(s),dive=clamp(-(car.v>.05?car.a:0)/9.81,-.35,.6)*(s.mass>4000?.035:.062);
+  // Come to rest: exactly still, so that nothing is written for it again.
+  if (Math.abs(lean)+Math.abs(dive)<2e-4 && Math.abs(car.roll)+Math.abs(car.tilt)<4e-4 && Math.abs(car.leanV ?? 0)+Math.abs(car.tiltV ?? 0)<2e-3) {car.roll=car.tilt=car.leanV=car.tiltV=0;return;}
   for (let k=0;k<2;k++) { // half steps: steady at 20 frames a second
     car.leanV=(car.leanV ?? 0)+((lean-car.roll)*K-(car.leanV ?? 0)*C)*h/2;car.roll+=car.leanV*h/2;
     car.tiltV=(car.tiltV ?? 0)+((dive-car.tilt)*K-(car.tiltV ?? 0)*C)*h/2;car.tilt+=car.tiltV*h/2;

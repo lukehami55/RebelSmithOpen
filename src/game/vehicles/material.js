@@ -52,7 +52,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;
       #ifdef SKIN
       attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
-      uniform vec4 uPlateGround;flat varying float vPlateSeed;
+      uniform vec4 uPlateGround;varying float vPlateSeed; // whole steps, the same at every corner: 'flat' would cost a geometry shader for every car on Direct3D
       #endif
       uniform float uNight;
       ${WEAR_VERTEX}`)
@@ -75,7 +75,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         kind=0.;
       }
       // By paint and age, which stay with a car: the same letters parked and taken.
-      vPlateSeed=fract(sin(dot(aPaint.rgb,vec3(127.1,311.7,74.7))+(aPaint.w<0.?floor((-aPaint.w-1.)*256.+.5):floor(aPaint.w))*1.713)*43758.547);
+      vPlateSeed=floor(4096.*fract(sin(dot(aPaint.rgb,vec3(127.1,311.7,74.7))+(aPaint.w<0.?floor((-aPaint.w-1.)*256.+.5):floor(aPaint.w))*1.713)*43758.547));
       #endif
       float left=step(aLights.z,-.5)*step(-2.5,aLights.z)+step(1.5,aLights.z)*step(aLights.z,2.5),right=step(.5,aLights.z)*step(aLights.z,2.5);
       float flash=step(2.5,aLights.z),beat=step(.0,sin(uTime*11.)*sin(uTime*37.));
@@ -157,6 +157,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-11'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-12'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

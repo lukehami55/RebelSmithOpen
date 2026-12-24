@@ -77,7 +77,7 @@ export function letters() {
 /** GLSL: the plate's own face. p: 0..1 across (left to right as read) and up; seed: this car's; px: a pixel in plate widths. */
 export const PLATE_PARS=/* glsl */`
 uniform sampler2D uLetters;uniform vec4 uPlateGround,uPlateInk;uniform vec3 uPlateBand;
-flat varying float vPlateSeed;
+varying float vPlateSeed;
 vec3 plateFace(vec2 p,float seed,float px) {
   // One car in nine is from somewhere else.
   float far=step(.89,fract(seed*7.31));

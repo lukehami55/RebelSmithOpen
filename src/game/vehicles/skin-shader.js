@@ -120,7 +120,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
 export const SKIN_FRAGMENT=/* glsl */`
 skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
 if (vSkin.x< -1.5) {
-  diffuseColor.rgb=plateFace(vec2(-2.-vSkin.x,vSkin.y),vPlateSeed,fwidth(vSkin.x));bodyRough=.45;bodyMetal=0.;
+  diffuseColor.rgb=plateFace(vec2(-2.-vSkin.x,vSkin.y),floor(vPlateSeed+.5)/4096.,fwidth(vSkin.x));bodyRough=.45;bodyMetal=0.;
 } else if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.
