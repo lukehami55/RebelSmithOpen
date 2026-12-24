@@ -5,8 +5,12 @@
 // of its look, onto a shelf: one buffer of corners and one of indices, made at one go and never written again. Its own buffers are
 // let go of. When it changes it leaves its shelf and three sends it anew; a shelf half empty is copied together with what waits.
 //
+// Three short numbers or three bytes are laid down as four: no card here reads three, and the browser keeps a second, widened copy of the
+// whole buffer for them.
+//
 // Copying is done a little each frame, and a shelf is drawn from only when all of it is on the card.
 const KINDS=new Map([[Float32Array,5126],[Int16Array,5122],[Uint16Array,5123],[Int8Array,5120],[Uint8Array,5121],[Uint8ClampedArray,5121]]);
+const ONE=new Map([[Int16Array,32767],[Uint16Array,65535],[Int8Array,127],[Uint8Array,255],[Uint8ClampedArray,255]]);
 const FULL=6e6,LEAST=1.2e6,PATIENCE=90,WORK=.5,SEND=5e5,FREE=6; // bytes of a shelf, of the least worth making; frames to wait for more; ms of copying, bytes sent and meshes let go of a frame
 
 /** How a geometry's corners lie on a shelf, or null where it cannot go on one. The same object for the same set of attributes. */
@@ -18,7 +22,8 @@ export function layoutOf(g) {
   for (const name in g.attributes) {
     const a=g.attributes[name],type=a.array && KINDS.get(a.array.constructor);
     if (!type || a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute || a.count!==n || a.gpuType!==undefined && a.gpuType!==1015) return null; // 1015: FloatType, as every shader here reads them
-    parts.push({name,type,size:a.itemSize,normalized:a.normalized,at:stride,Kind:a.array.constructor});
+    const {constructor:Kind}=a.array,fourth=a.itemSize===3 && Kind!==Float32Array?a.normalized?ONE.get(Kind):1:null; // what a shader that wants four gets for a missing one
+    parts.push({name,type,size:a.itemSize,normalized:a.normalized,at:stride,Kind,fourth});
     stride+=a.itemSize*a.array.BYTES_PER_ELEMENT+3&~3;
     key+=`${name}:${type}:${a.itemSize}:${a.normalized}|`;
   }
@@ -152,9 +157,9 @@ export class Shelves {
     if (!m.waits || !m.geometry.index.array) return;
     const g=m.geometry,{parts,stride}=job.layout,n=g.attributes.position.count,ix=g.index.array,base=job.corner;
     parts.forEach((p,i)=>{
-      const from=g.attributes[p.name].array,to=job.views[i],w=to.BYTES_PER_ELEMENT,step=stride/w,{size}=p;
+      const from=g.attributes[p.name].array,to=job.views[i],w=to.BYTES_PER_ELEMENT,step=stride/w,{size,fourth}=p;
       let o=(base*stride+p.at)/w;
-      for (let v=0,k=0;v<n;v++,o+=step) for (let c=0;c<size;c++) to[o+c]=from[k++];
+      for (let v=0,k=0;v<n;v++,o+=step) {for (let c=0;c<size;c++) to[o+c]=from[k++];if (fourth!==null) to[o+3]=fourth;}
     });
     for (let k=0;k<ix.length;k++) job.index[job.at+k]=ix[k]+base;
     job.starts.set(m,{at:job.at,turn:m.turn,bytes:bytesOf(m)});
@@ -171,11 +176,11 @@ export class Shelves {
     gl.bindVertexArray(v);
     gl.bindBuffer(gl.ARRAY_BUFFER,shelf.corners);
     for (const p of shelf.layout.parts) {
-      const location=at[p.name]?.location ?? -1;
+      const location=at[p.name]?.location ?? -1,size=p.fourth===null?p.size:4;
       if (location<0) continue;
       gl.enableVertexAttribArray(location);
-      if (at[p.name].type===gl.INT || at[p.name].type===gl.UNSIGNED_INT) gl.vertexAttribIPointer(location,p.size,p.type,shelf.layout.stride,p.at);
-      else gl.vertexAttribPointer(location,p.size,p.type,p.normalized,shelf.layout.stride,p.at);
+      if (at[p.name].type===gl.INT || at[p.name].type===gl.UNSIGNED_INT) gl.vertexAttribIPointer(location,size,p.type,shelf.layout.stride,p.at);
+      else gl.vertexAttribPointer(location,size,p.type,p.normalized,shelf.layout.stride,p.at);
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,shelf.index);
     return v;
