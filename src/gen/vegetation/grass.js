@@ -109,7 +109,7 @@ grassBase*=mix(vec3(1.18,1.055,.83),vec3(.82,.96,1.1),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
-if (grassKind==3) grassBase=mix(grassBase,vec3(.07,.12,.03),.6);
+if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
 // At rest through winter, the dry and thin first (as ground-materials.js does to the turf), the tips before the roots; tall grass dead and tan.
 float grassTip=mix(.62,t,grassDetail);
 if (uDormant>0. || uWild.a>0.) {

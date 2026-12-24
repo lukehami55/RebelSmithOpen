@@ -12,19 +12,27 @@ import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
 // Three services carry NAIP, but not the same survey: the Forest Service's NAIP_plus on the federal GeoPlatform holds the newest
+// flight, in no state an older one than the other two and in twelve a newer (the catalogues, December 2026), so no year need be asked for
 // (Plymouth MN: the sharp 2023 flight, the one the node tools and the audit aerials read), The National Map's two an older, softer
 // one (other cars; hatching only a pale box). Raced, a block took whichever answered first, and every reading of the photograph
 // (stalls, hatches, islands, paint) changed with it. So they are asked in this fixed order, never raced: the next only once the one
-// before has really failed (a refusal, a band left out, no answer in time, after the network worker's own retries), and colour and
-// infrared always from one service. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
+// before has really failed (refused again and again, a band left out, twice no answer in 19 s), and colour and infrared always from one
+// service. A first service that only rests a moment after some refusals (net-queue.js) is waited for: a block that happened to be asked in that
+// moment would else show another year than its neighbours, and than itself on the next visit. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
 // GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
+// Beside a state line the first service holds two flights of one spot and shows whichever lies further north-west: the newest is asked
+// for (The National Map's two give that of themselves). It is the same one request, and takes no longer.
+const NEWEST='&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicAttribute',sortField:'year',sortValue:'3000',ascending:true,mosaicOperation:'MT_FIRST'}));
 const SERVERS=[
-  ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage'],
+  ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage',NEWEST],
   ['USGSNAIPImagery','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'],
   ['USGSNAIPPlus','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'],
-].map(([name,url])=>({name,url}));
-/** The survey every block should read; a photograph from another holds for its visit only (imagery-store.js). */
+].map(([name,url,rule=''])=>({name,url,rule}));
+/** The survey every block should read; one from another service is remembered for a week, as finished tiles are (imagery-store.js). */
 export const PREFERRED=SERVERS[0].name;
+// How long the first service's rest after a burst of refusals is waited out, ms: its first rest (net-queue.js), not the longer ones after it.
+// Then it is down, and every block of a cold arrival would pay for asking on.
+const REST=3000;
 const TILES='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile';
 export const BLOCK=512, BLOCK_PAD=16;
 
@@ -73,7 +81,7 @@ async function turn(signal,bounds,work) {
 
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
 async function ask(server,query,signal,limit) {
-  const response=await netFetch(`${server.url}?${query}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:true});
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:server===SERVERS[0]?REST:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
@@ -128,9 +136,14 @@ async function inOrder(list,rgbQuery,cirQuery,signal,limit) {
   if (partial) return partial;
   throw last;
 }
-// At speed a photograph that will not come in time is given up: the mosaic's answer now is worth more.
+// At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
+// made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
+const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again
 async function request(bounds,origin,size,signal) {
-  const until=hurried(signal,bounds);
+  const key=`${currentVisit()}/${bounds.join()}`,now=performance.now(),began=now-(waited.get(key) ?? -Infinity)<30000?waited.get(key):now;
+  if (waited.size>200) waited.clear();
+  waited.set(key,began);
+  const until=hurried(signal,bounds,{began});
   try {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
     return await turn(until.signal,bounds,()=>inOrder(SERVERS,rgb,cir,until.signal,19000));
@@ -307,12 +320,14 @@ export class ImagerySource {
       const t0=performance.now(),result=await fromReader(bx,bz,origin,shared);
       if (!result) return null;
       result.took={...result.took,asked:Math.round(performance.now()-t0)};
-      this.blocks.set(memo,result);
+      if (!result.late) this.blocks.set(memo,result);
       return result;
     });
     return sharedRead(this.pending,memo,signal,async shared=>{
       const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
-      const {rgb,cir,stamp}=await agreedPair(name,PREFERRED,()=>request(bounds,origin,size,shared),shared,()=>true);
+      let late=false;
+      const {rgb,cir,stamp}=await agreedPair(name,PREFERRED,()=>request(bounds,origin,size,shared),shared,error=>!error.late)
+        .catch(error=>{if (!error.late) throw error;late=true;return {rgb:null,cir:null};});
       shared.throwIfAborted();
       const t1=performance.now();
       let [colour,infrared]=await Promise.all([rgb?pixels(rgb,size):null,cir?pixels(cir,size):null]);
@@ -328,8 +343,8 @@ export class ImagerySource {
       infrared??=pseudoInfrared(colour);
       // survey: which photograph this block is (a server's survey, or the mosaic). Whatever is read from it is keyed by it.
       const survey=source==='basemap'?'basemap':rgb.from;
-      const result={key,bounds,size,rgb:colour,cir:infrared,masked,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
-      this.blocks.set(memo,result);
+      const result={key,bounds,size,rgb:colour,cir:infrared,masked,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,late,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
+      if (!late) this.blocks.set(memo,result);
       return result;
     });
   }
@@ -345,7 +360,7 @@ export class ImagerySource {
   /** Fetches a block's photographs into the shared store, and reads nothing: they will be there when a tile asks. */
   async prepare(bx,bz,origin,signal,size=1024) {
     const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD];
-    await agreedPair(pairName(bx,bz,origin,size),PREFERRED,()=>request(bounds,origin,size,signal),signal,e=>e.late);
+    await agreedPair(pairName(bx,bz,origin,size),PREFERRED,()=>request(bounds,origin,size,signal),signal,()=>false).catch(error=>{if (!error.late) throw error;});
   }
 
   /** One aligned 1024 m block of the cached national mosaic at 4 m a pixel: {key,bounds,size,rgb}, or null where this visit goes without it. */
@@ -371,7 +386,7 @@ export async function samePhotos(photos,origin) {
   const matches=await Promise.all(photos.map(async ({key,stamp,survey})=>{
     const [bx,bz]=key.split(',').map(Number);
     const pair=await heldPair(pairName(bx,bz,origin,1024),visit,PREFERRED);
-    // Non-preferred surveys can match only if already settled for this visit.
+    // Another survey matches only while its pair is remembered (imagery-store.js).
     return !!stamp && pair?.stamp===stamp && pair.rgb?.from===survey && pair.cir?.from===survey;
   }));
   return visit===currentVisit() && matches.every(Boolean);

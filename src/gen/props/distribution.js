@@ -2,6 +2,8 @@ import {insideRing} from '../../world/clearance.js';
 import {pointAt,project} from '../../core/line.js';
 import {polygon} from '../buildings/mesh.js';
 import {FINISH} from '../buildings/style.js';
+import {fixedOf} from '../../core/fixed.js';
+import {hashPoint} from '../../core/rng.js';
 
 // Pole crossarms run along local X. Keep the three-phase bundle used by
 // collision and destruction. Short jumpers connect it to the sockets at bends.
@@ -20,6 +22,8 @@ export function conductors(a,b) {
   return {runs,jumpers,yaw,length:Math.hypot(dx,dz)};
 }
 
+/** Longest service drop, m: over a side street and its front yard. */
+const REACH=38;
 // A service drop terminates on the nearest visible wall, just under the eave.
 // Test the full sag against other footprints, streets and bridges. The home owns
 // the drop, including when the support is on the other side of a tile boundary.
@@ -34,9 +38,9 @@ export function serviceDrops(tile,rows,poles,roofs) {
     const wall=[...ring,ring[0]];
     let best=null;
     for (const [x,z] of poles) {
-      if (x<b.box[0]-32 || x>b.box[2]+32 || z<b.box[1]-32 || z>b.box[3]+32) continue;
+      if (x<b.box[0]-REACH || x>b.box[2]+REACH || z<b.box[1]-REACH || z>b.box[3]+REACH) continue;
       const q=project(wall,x,z);
-      if (!q || q.distance<5 || q.distance>32 || q.distance>=(best?.q.distance ?? Infinity)) continue;
+      if (!q || q.distance<5 || q.distance>REACH || q.distance>=(best?.q.distance ?? Infinity)) continue;
       const from=tile.height(x,z)+7.15,to=tile.height(q.x,q.z)+Math.min(4.6,(b.height || 4.5)-.48);
       if (!Number.isFinite(from+to) || Math.abs(from-to)>6) continue;
       const nearby=roofs.filter(r=>r.id!==b.id && r.box[0]<=Math.max(q.x,x) && r.box[2]>=Math.min(q.x,x) &&
@@ -44,7 +48,8 @@ export function serviceDrops(tile,rows,poles,roofs) {
       let clear=true;
       for (let i=1,n=Math.ceil(q.distance);i<n;i++) {
         const t=i/n,u=x+(q.x-x)*t,v=z+(q.z-z)*t,y=from+(to-from)*t-.88*t*(1-t);
-        if (tile.surfaceAt(u,v)==='road' || y-tile.height(u,v)<3.2 || nearby.some(r=>insideRing(r.outer,u,v)) ||
+        // The homes over the way have theirs across the street, high enough for a truck.
+        if (y-tile.height(u,v)<(tile.surfaceAt(u,v)==='road'?4.9:3.2) || nearby.some(r=>insideRing(r.outer,u,v)) ||
             tile.structures?.at(u,v)?.some(r=>r.d<r.edge.half+1)) {clear=false;break;}
       }
       if (clear) best={x,z,q,from,to};
@@ -75,7 +80,9 @@ export function distributionPoles(tile,put,nearestRoad) {
     const rx=road?-road.dz*road.side:0,rz=road?road.dx*road.side:1;
     const spot=put.settle('pole.utility',x,z,rx,rz,{yaw,max:3});
     if (!spot || !put.clear(...spot,1.8)) continue;
-    put.place('pole.utility',spot,yaw,{},.15,10);
+    // One in three carries a transformer; a side street's line is a single phase.
+    const [u,v]=fixedOf(...spot,tile.origin),can=hashPoint(Math.round(u),Math.round(v),37)%3===0,arms=!road?.edge || road.edge.rank>=5;
+    put.place(arms?can?'pole.utility':'pole.line':can?'pole.tap':'pole.single',spot,yaw,{},.15,10);
     poles.push({x,z,spot,yaw});
   }
   return poles;

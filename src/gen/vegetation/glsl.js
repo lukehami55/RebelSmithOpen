@@ -216,8 +216,10 @@ export const LEAF_COLOUR=`
 vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   // Cooler sheltered clusters and warmer growing tips, on the same scale in the atlas.
   vec3 leafy=texel*tint*mix(vec3(.77,.89,1.12),vec3(1.12,1.045,.89),ao)*(1.+patchy*vec3(.13,.045,-.065));
-  // Summer leaves in full sun read darker and greyer than their scans.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,.86)*vec3(.7,.69,.72);
+  // Summer leaves in full sun read darker and greyer than their scans, the green ones most: photographs of real streets show two
+  // thirds of the scans' colour. Red and purple leaves and blossom keep theirs.
+  float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
   return mix(texel*mix(vec3(1.),tint,.15)*vec3(.66,.63,.6),leafy,leaf);
 }
 `;

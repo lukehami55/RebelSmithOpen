@@ -405,6 +405,18 @@ test('on a bend the country round the bend comes first',()=>{
   assert.ok(Math.abs(etaTo(3,2,{...east})-etaTo(3,-2,{...east}))<.5);
 });
 
+test('who would rather have the resting service waits out its first short rest, never the longer ones',()=>{
+  let now=0;
+  const refused=[],queue=new NetQueue(()=>{},{now:()=>now,refuse:j=>refused.push(j.name),later:()=>1});
+  const lane=queue.lane('x.org'),job=name=>({name,host:'x.org',elsewhere:3000,wants:[{geo:null,rank:0}]});
+  for (let i=0;i<6;i++) lane.breaker.bad(now);
+  queue.add(job('hiccup'));
+  assert.deepEqual(refused,[]);
+  now=2100;lane.waiting.length=0;lane.breaker.bad(now);
+  queue.add(job('outage'));
+  assert.deepEqual(refused,['outage']);
+});
+
 test('a resting service holds its line, lets go whoever can ask elsewhere, and is tried with one request',()=>{
   let now=0,alarm=null;
   const sent=[],refused=[],queue=new NetQueue(j=>sent.push(j.name),{now:()=>now,refuse:j=>refused.push(j.name),later:f=>{alarm=f;return 1;}});

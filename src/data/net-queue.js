@@ -163,8 +163,10 @@ export class NetQueue {
       return;
     }
     if (lane.breaker.resting(now)) {
-      // Whoever has somewhere else to ask goes there now. The rest wait: a service that rests is not one that has nothing.
-      for (const job of lane.waiting.filter(j=>j.elsewhere || now-j.at>HELD)) {this.drop(job);this.refuse?.(job);}
+      // Whoever has somewhere else to ask goes there now, or once the rest is longer than it cares to wait (elsewhere: ms). The others
+      // wait: a service that rests is not one that has nothing.
+      const tired=j=>typeof j.elsewhere==='number'?lane.breaker.until-j.at>j.elsewhere:j.elsewhere || now-j.at>HELD;
+      for (const job of lane.waiting.filter(tired)) {this.drop(job);this.refuse?.(job);}
       if (lane.waiting.length && !lane.alarm) lane.alarm=this.later(()=>{lane.alarm=null;this.pump(lane);},Math.min(4000,lane.breaker.until-now+20));
       return;
     }

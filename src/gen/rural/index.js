@@ -24,7 +24,7 @@ function plantedRecipes(tile,fields) {
 }
 const burials=tile=>sitesOf(tile,'cemetery').filter(p=>p.outer && touches(p.box,tile.bounds)).flatMap(p=>readCemetery(tile,p).map(o=>planCemetery({...o,origin:tile.origin})));
 export function planRural(tile) {
-  const {out:fields,pivots,lanes}=readFields(tile),recipes=[],blocked=new Set();
+  const {out:fields,pivots,lanes,yards}=readFields(tile),recipes=[],blocked=new Set();
   tile.fieldSurface=fieldSurface(tile,fields);
   const planted=plantedRecipes(tile,fields);
   fields.forEach((o,i)=>{
@@ -36,6 +36,7 @@ export function planRural(tile) {
   if (fields.length || lanes.length) {
     tile.ruralFieldDecisions=fields;
     tile.ruralCrops=groundOf({out:fields,lanes});
+    tile.ruralYards=yards;
     const ids=new Set((tile.vectors.farmland ?? []).map(p=>p.id));
     // Cover remains a field even on bare ground or where no row centre
     // belongs to this tile. Do not turn a crop into trees at a tile seam.
