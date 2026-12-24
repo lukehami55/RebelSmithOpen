@@ -25,7 +25,7 @@ export function pink(rate,seconds,seed=3) {
 /** Firings a second each engine recording is made at. Between them the two nearest are blended, so the pipes keep their own pitch as the revs climb. */
 export const FIRES=[58,122,240,430];
 // What pipes, box and block ring at: [Hz, sharpness, share on a closed throttle, share under load].
-const PIPES=[[92,2.6,1,1],[178,3.2,.62,.95],[335,3.4,.26,.8],[640,3.2,.09,.62],[1180,2.8,.03,.46],[2150,2.2,.008,.27]];
+const PIPES=[[92,2.6,1,1],[178,3.2,.62,.95],[335,3.4,.26,.85],[640,3.2,.09,1.05],[1180,2.8,.03,.55],[2150,2.2,.008,.2]];
 /**
  * An eight running steadily at `fire` firings a second. load 0: throttle shut, soft pulses through long pipes; 1: open, hard
  * pulses with a rasp; pops: fuel that lights in the pipes when the throttle is let go.
@@ -45,7 +45,7 @@ export function engineLoop(rate,load,fire=80,{seconds=2,pops=0}={}) {
     if (at>k) {k=at;age=0;}
     const j=k%(cycles*8),push=strength[j]*(Math.exp(-age*fall)-.55*Math.exp(-age*open)*Math.min(1,age*open));
     hiss+=(r()-hiss)*(.25+.4*load);
-    x[i]=push*(1+hiss*(.25+.9*load))+hiss*(.012+.05*load)+(bang[j]?bang[j]*r()*Math.exp(-age*220/rate):0);
+    x[i]=push*(1+hiss*(.25+.6*load))+hiss*(.012+.05*load)+(bang[j]?bang[j]*r()*Math.exp(-age*220/rate):0);
     age++;
   }
   let mean=0;
@@ -123,7 +123,8 @@ export function hornLoop(rate) {
 }
 
 const E=Math.exp,S=(f,t)=>Math.sin(TAU*f*t);
-// kind: [seconds, (t, noise, low, high, variantPitch) => sample]
+// kind: [seconds, (t, noise, low, high, variantPitch) => sample, (t) => Hz above which it is dull by then]. Measured against recordings of real
+// blasts: nearly all of one lies below 500 Hz, and what is bright is over in a few hundredths of a second.
 const SHOTS={
   shot:[.5,(t,n,l,h,p)=>n*1.2*E(-t*85)+l*4.5*E(-t*24)+S(95*p,t)*.9*E(-t*30)+h*.5*E(-t*38)+l*1.1*E(-t*7)],
   dry:[.07,(t,n,l,h)=>h*E(-t*130)+S(2600,t)*.2*E(-t*90)],
@@ -135,7 +136,7 @@ const SHOTS={
   holster:[.34,(t,n,l,h)=>h*.12*(1-E(-t*50))*E(-t*10)+l*(t>.14?E(-(t-.14)*36)*1.3:0)],
   door_open:[.42,(t,n,l,h)=>{const c=(a,k,g)=>t>a?E(-(t-a)*k)*g:0;return h*(c(0,110,.5)+c(.02,60,.3))+S(260,t)*c(0,38,.35)+l*(c(.02,20,1.4)+.4*(1-E(-t*20))*E(-t*9))+S(720,t)*c(.12,18,.04);}],
   glass:[1.1,(t,n,l,h,p)=>{let v=h*.9*E(-t*36);for (let k=0;k<9;k++) {const a=.02+k*.07+((k*37)%11)*.012;if (t>a) v+=S((2600+((k*731)%9)*460)*p,t)*E(-(t-a)*(14+k%4*6))*.16+h*E(-(t-a)*70)*.35;}return v;}],
-  crumble:[5.5,(t,n,l,h)=>{const env=(1-E(-t*5))*E(-t*.72);return l*7*env*(.7+.3*Math.sin(t*9.7)*Math.sin(t*23.1))+h*.34*env*(Math.sin(t*51)*Math.sin(t*37.3)>.35?1:.25)+S(41+4*Math.sin(t*3),t)*.7*(1-E(-t*8))*E(-t*1.1)+n*.5*E(-t*9)*(t<.6?1:0);}],
+  crumble:[5.5,(t,n,l,h)=>{const env=(1-E(-t*5))*E(-t*.72);return l*7*env*(.7+.3*Math.sin(t*9.7)*Math.sin(t*23.1))+h*.5*env*(Math.sin(t*51)*Math.sin(t*37.3)>.35?1:.25)+S(41+4*Math.sin(t*3),t)*.3*(1-E(-t*8))*E(-t*1.1)+n*.5*E(-t*9)*(t<.6?1:0);},t=>900+3200*E(-t*.9)],
   crackle:[1.4,(t,n,l,h)=>{const g=Math.sin(Math.PI*Math.min(1,t/1.4));let v=l*1.6*g*(.6+.4*Math.sin(t*13)*Math.sin(t*5.3));const q=Math.sin(t*91)*Math.sin(t*143.7)*Math.sin(t*37.1);return v+h*.7*g*(q>.55?1:0)+h*.07*g;}],
   thump:[.7,(t,n,l,h,p)=>S(54*p,t)*E(-t*9)+l*5*E(-t*11)+h*.16*E(-t*18)*(1-E(-t*30))],
   timber:[1.6,(t,n,l,h,p)=>{let v=0;for (let k=0;k<7;k++) {const a=.04+k*.13+((k*29)%7)*.02;if (t>a) v+=(h*.5+S((300+k*70)*p,t)*.3)*E(-(t-a)*46);}return v+S((92-18*t)*p,t)*.35*(1-E(-t*6))*E(-t*2.4)*Math.sign(Math.sin(t*61));}],
@@ -146,11 +147,11 @@ const SHOTS={
   gasp:[.8,(t,n,l,h)=>h*.5*Math.sin(Math.PI*Math.min(1,t/.42))*(t<.42?1:0)+h*.16*Math.sin(Math.PI*Math.min(1,Math.max(0,t-.46)/.34))],
   reload:[2,(t,n,l,h)=>{const c=(a,k,g)=>t>a?E(-(t-a)*k)*g:0;return h*(c(.18,60,.6)+c(.22,90,.4)+c(1.05,50,.9)+c(1.08,120,.5)+c(1.55,45,.7)+c(1.66,60,.9))+S(1900,t)*(c(.18,50,.1)+c(1.05,45,.16)+c(1.66,50,.16))+l*(c(1.05,30,1.2)+c(.3,12,.2));}],
   rocket:[1.4,(t,n,l,h)=>n*.6*E(-t*14)+l*4*E(-t*2.6)+h*.25*E(-t*3.2)+S(70,t)*.5*E(-t*9)],
-  boom:[3.2,(t,n,l,h,p)=>S(58*p-14*Math.min(1,t),t)*1.2*E(-t*4.2)+l*7*E(-t*2.1)+n*.7*E(-t*22)+h*.18*E(-t*5)*(1+Math.sin(t*37)*.5)+l*2*E(-t*.9)*.5],
+  boom:[3.2,(t,n,l,h,p)=>S(64*p-12*Math.min(1,t),t)*.55*E(-t*4.2)+(l*7+n*.35)*E(-t*2.1)+n*.7*E(-t*22)+l*2*E(-t*.9)*.5,t=>330+4200*E(-t*7)],
   // A blast in parts: the front of the wave, sharp only near by; the long roll that is all one hears from far; what comes back off walls; what falls after.
-  crack:[.55,(t,n,l,h,p)=>(t<.0035?1.6*(1-t/.0022):0)+n*1.5*E(-t*70)+l*5*E(-t*26)+h*.5*E(-t*17)+S(120*p,t)*.6*E(-t*22)],
-  roll:[8,(t,n,l,h,p)=>{const g=(1-E(-t*7))*E(-t*.48),w=.55+.25*Math.sin(t*3.1*p+1)*Math.sin(t*1.27)+.2*Math.sin(t*7.7*p);return l*7*g*w+S(38*p+4*Math.sin(t*1.7),t)*.35*g*w+n*.12*g*E(-t*1.6);}],
-  patter:[4.5,(t,n,l,h,p)=>{const g=Math.min(1,t*1.6)*E(-Math.max(0,t-.9)*.95),q=Math.sin(t*311*p)*Math.sin(t*177.3)*Math.sin(t*83.1*p)*Math.sin(t*29.7);return (h*1.1*(q>.34?1:0)+S(900*p,t)*.12*(q>.5?1:0)+l*2.2*(Math.sin(t*41)*Math.sin(t*17.3)*Math.sin(t*9.1)>.6?1:0))*g+h*.05*g;}],
+  crack:[.55,(t,n,l,h,p)=>(t<.02?2.6*(1-t/.006)*E(-t*190):0)+n*1.5*E(-t*60)+l*3*E(-t*30)+h*.4*E(-t*15)+S(120*p,t)*.4*E(-t*24),t=>2200+11000*E(-t*24)],
+  roll:[8,(t,n,l,h,p)=>{const g=(1-E(-t*7))*E(-t*.48),w=.55+.25*Math.sin(t*3.1*p+1)*Math.sin(t*1.27)+.2*Math.sin(t*7.7*p);return l*7*g*w+S(38*p+4*Math.sin(t*1.7),t)*.08*g*w+n*.25*g*w;},t=>330+800*E(-t*.9)],
+  patter:[4.5,(t,n,l,h,p)=>{const g=Math.min(1,t*1.6)*E(-Math.max(0,t-.9)*.95),q=Math.sin(t*311*p)*Math.sin(t*177.3)*Math.sin(t*83.1*p)*Math.sin(t*29.7);return (h*1.1*(q>.34?1:0)+S(900*p,t)*.12*(q>.5?1:0)+l*2.2*(Math.sin(t*41)*Math.sin(t*17.3)*Math.sin(t*9.1)>.6?1:0))*g+h*.03*g;},()=>3600],
   // Car alarms, one maker's or another's: horn in beats, a siren that climbs, two notes in turn.
   alarm:[4,(t,n,l,h,p)=>{const beat=(t%.5)<.27,sq=(f,k=5)=>{let v=0;for (let i=1;i<=k;i+=2) v+=S(f*i,t)/i;return v;};if (p<.98) {let v=0;for (const f of [420,520]) for (let i=1;i<6;i++) v+=S(f*i,t)/i;return v*.28*(beat?1:0);}if (p>1.02) return sq((t%.5)<.25?1450:1050)*.4;const u=(t%.8)/.8;return Math.sin(TAU*(900*.8*(u+.72*u*u)+Math.floor(t/.8)*1238))*.6;}],
   incoming:[1.3,(t,n,l,h)=>{const u=t/1.3;return (h*.3+S(900-520*u,t)*.22)*u*u*(1-Math.max(0,u-.92)/.08);}],
@@ -184,8 +185,12 @@ const SHOTS={
 };
 export const KINDS=Object.keys(SHOTS);
 export function oneShot(kind,rate,variant=0) {
-  const [seconds,f]=SHOTS[kind],n=Math.round(rate*seconds),d=new Float32Array(n),r=noiseSource(kind.length*7919+variant*104729+11),p=1+(variant-1)*.07;
+  const [seconds,f,cut]=SHOTS[kind],n=Math.round(rate*seconds),d=new Float32Array(n),r=noiseSource(kind.length*7919+variant*104729+11),p=1+(variant-1)*.07;
   let low=0;
   for (let i=0;i<n;i++) {const w=r();low+=(w-low)*.07;d[i]=Math.tanh(f(i/rate,w,low,w-low,p));}
+  if (cut) { // two poles that close as it goes
+    let a=0,b=0,k=0;
+    for (let i=0;i<n;i++) {if (!(i&31)) k=1-E(-TAU*cut(i/rate)/rate);a+=(d[i]-a)*k;b+=(a-b)*k;d[i]=b;}
+  }
   return finish(d,.85);
 }
