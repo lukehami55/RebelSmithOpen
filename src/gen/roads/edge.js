@@ -129,17 +129,18 @@ export const kerbOdds=({built,walk,near,old})=>1/(1+Math.exp(-(KERB.one+KERB.bui
 
 const QUIET=/^(tertiary|unclassified|residential|living_street)$/; // greater two-way streets are marked anyway (roads/marking-rules.js)
 /**
- * A reader of street edges for one tile: (road, stretch, section) -> {kerb: 0..1, walks: [left, right], line} with walks {share, off, tag, band};
+ * A reader of street edges for one tile: (road, stretch, section, paint=true) -> {kerb: 0..1, band, walks: [left, right], line} with walks {share, off, tag, band};
+ * kerb: by this stretch alone (street-kerbs.js settles it with its neighbours); band: score of the better of its two pale bands;
  * line: the aerial shows paint along the middle of a street that might have none.
  * housing: when the homes about a place were built (data/housing.js), or null.
  */
 export function edgeReader({roads,paths,imagery,housing}) {
   const habit=walkHabit({roads,paths});
-  return (road,stretch,section)=>{
+  return (road,stretch,section,paint=true)=>{
     const {x,z}=pointAt(stretch,lengthOf(stretch)/2),mapped=mappedWalks(stretch,paths),told=taggedWalks(road);
     const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,imagery)}));
     const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
-    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),walks,near,year,line:!road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
+    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:Math.max(...walks.map(w=>w.band.score)),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
   };
 }

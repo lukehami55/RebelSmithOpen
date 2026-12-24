@@ -107,9 +107,11 @@ export function alignRuns(edges,imagery) {
       // A planned piece's through lanes stand about its line (OSM's placement when none is tagged: the middle of the lanes), whatever lies
       // beyond them at the kerbs; the old kit's cross-section keeps its own offset (a freeway's toward its wide shoulder).
       const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,shift=(planned?0:mean(c))-mean(c.slice(kL,kL+T));
-      if (Math.abs(shift)<1e-9) continue;
+      // Where a street parts, two runs may both take in a piece: it moves to its place once, not as far again.
+      const move=shift-(e.shift ?? 0);
+      if (Math.abs(move)<1e-9) continue;
       e.shift=shift;
-      e.points=offsetLine(e.points,shift);
+      e.points=offsetLine(e.points,move);
       e.length=lengthOf(e.points);
     }
   }

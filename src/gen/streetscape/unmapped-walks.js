@@ -37,7 +37,7 @@ export function unmappedWalks(edges) {
     const n=Math.max(1,Math.round(edge.length/STEP)),side=k?1:-1,points=[];
     for (let i=0;i<=n;i++) {const p=pointAt(edge.points,edge.length*i/n);points.push([p.x-p.dz*off*side,p.z+p.dx*off*side]);}
     const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
-    out.push({id:`${edge.id}/walk${k}`,cls:'footway',sidewalk:true,crosswalk:false,unmapped:true,surface:'concrete',points,box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]});
+    out.push({id:`${edge.id}/walk${k}`,cls:'footway',sidewalk:true,crosswalk:false,unmapped:true,surface:'concrete',off:off-edge.half,points,box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]});
   }
   return out;
 }
