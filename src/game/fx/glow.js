@@ -146,7 +146,8 @@ export function createGlow(scene,{light=false,lit=null}={}) {
         // Fires side by side light the same ground: they share it.
         let crowd=1;
         for (const o of fires.values()) if (o!==f) {const d=Math.hypot(o.x-f.x,o.z-f.z);if (d<f.radius) crowd+=o.k*(1-d/f.radius)*1.1;}
-        const g=k*(.06+.94*night)/Math.pow(crowd,.85);
+        f.share=Math.pow(crowd,-.85);
+        const g=k*(.06+.94*night)*f.share;
         put(f.x,f.y,f.z,f.radius*(1+.35*night),.2*g,.075*g,.018*g);
         if (f.wall && c<POOLS) {
           q.setFromUnitVectors(UP,n.set(f.wall.nx,f.wall.ny ?? 0,f.wall.nz));
@@ -179,9 +180,9 @@ export function createGlow(scene,{light=false,lit=null}={}) {
       }
       if (lit) {
         let i=0;
-        for (const b of blasts.slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.size*.12,b.z,b.size*1.5,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
+        for (const b of blasts.filter(b=>b.flash+b.fire>.04).slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.size*.12,b.z,b.size*1.5,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
         // What burns on lights its smoke at night, the nearest and largest first.
-        if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=1.1*night*f.k*f.flicker;lit(i++,f.x,f.y,f.z,f.radius,k,.33*k,.07*k);}
+        if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=2*night*f.k*f.flicker*f.share;lit(i++,f.x,f.y,f.z,f.radius*1.1,k,.33*k,.07*k);}
         for (;i<LIT;i++) lit(i,0,0,0,0);
       }
       pools.count=c;pools.visible=c>0;blooms.count=b;blooms.visible=b>0;

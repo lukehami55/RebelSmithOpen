@@ -23,6 +23,7 @@ import {createBoats} from './boats.js';
 import {createCharacter} from './character/character.js';
 import {createCameraRig} from './camera.js';
 import {createFleet} from './vehicles/fleet.js';
+import {createCarDust} from './vehicles/dust.js';
 import {createTraffic} from './traffic.js';
 import {createPeople} from './people.js';
 import {createCombat} from './combat/combat.js';
@@ -147,7 +148,11 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const transit=createTransit({garage,walker,character,rig,audio,events,world});
   const heard=wireSounds({events,audio,rig,people,traffic,focus,survival:()=>zombies?.sounds});
 
-  events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();trains.reset();traffic.clear();people.reset();fleet.forget();effects.clear();chain.length=0;});
+  events.on('reset',()=>{garage.reset();boats.reset();actors.clear();swim?.reset();transit.stop();trains.reset();traffic.clear();people.reset();fleet.forget();effects.clear();carDust.clear();chain.length=0;});
+  // What a blast raises comes down on the cars about it.
+  const carDust=createCarDust({fleet,own:()=>garage.live,weather:()=>({wet:env.uWet.value,snow:env.uSnow.value}),water:(x,z)=>world.waterAt(x,z),
+    cars:(x,z,r,visit)=>{fleet.parkedNear(x,z,r,visit);for (const c of traffic.cars) if (c.mode!=='parked' && (c.x-x)**2+(c.z-z)**2<r*r) visit(c.fleet);}});
+  events.on('explosion',e=>carDust.blast(e.x,e.y,e.z,e.radius));
   // --- chain reactions ---------------------------------------------------------
   const chain=[];
   events.on('wreck',e=>chain.push({t:.06,x:e.x,y:e.y,z:e.z,spec:{radius:8.5,power:165}}));
@@ -604,6 +609,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       for (let k=chain.length-1;k>=0;k--) if ((chain[k].t-=dt)<=0) {const q=chain.splice(k,1)[0];combat.blast(q.x,q.y,q.z,q.spec,'fuel');}
       ramAhead();
       destruct.update(dt);
+      carDust.update(dt);
     }
     // Bodies on screen.
     const helm=person==='car' && boats.active && !boats.active.wrecked?boats.active:null;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {boxOf,contacts,islands,meets,standing,unsupported} from './support.js';
 import {isLand,matterOf,meshMatter,pieceRule} from './matter.js';
+import {WALKABLE} from './surface-index.js';
 import {fuelOf,heatOn,kindling,strength} from './fire-rules.js';
 import {colliderKey,createLedger} from './ledger.js';
 
@@ -60,6 +61,8 @@ test('matter comes from the name first, then the kit, also for kinds never seen'
   assert.equal(matterOf('newkit.thing'),'steel');
   assert.equal(meshMatter('recBuild','metal',1),'wood');
   assert.ok(isLand('recSurface') && isLand('waterDeep') && !isLand('waterDock') && !isLand('recBuild'));
+  // Whatever the ground kit lays is walked on, never thrown.
+  for (const m of WALKABLE) assert.ok(isLand(m) || m==='waterDock',m);
 });
 test('rules follow shape: posts hinge, small things fly, big ones break, light ones give way sooner',()=>{
   assert.equal(pieceRule('newkit.mast','metal',{w:.2,d:.2,h:6}).act,'hinge');
