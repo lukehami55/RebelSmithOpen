@@ -16,6 +16,7 @@ const EVERGREEN=new Map([[141,.07],[142,.93],[143,.5]]);
 // Scrub, grass and bare ground, and the thinnest of the built-up classes (121: a road through a wood, cabins under its crowns): what
 // trees stand there are of the kinds of the woods about them. A denser town (122 to 124) plants its own.
 const OPEN=new Set([121,131,152,176]);
+export const SHRUBLAND=152;
 /** The share of evergreens in the wood a class stands for, or null. around() -> that of the woods of the country about, or null. */
 export const evergreenShare=(code,around=()=>null)=>EVERGREEN.get(code) ?? (OPEN.has(code)?around():null);
 /** The share of evergreens over all the woods of one block of labels, or null where hardly a twentieth of it is wood. */

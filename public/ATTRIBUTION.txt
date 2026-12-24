@@ -43,6 +43,10 @@ https://www.usanpn.org/data/observational
 How lawns fade in winter there is fitted to the MODIS vegetation index MOD13Q1 (NASA LP DAAC, through ORNL DAAC's web service), 2023,
 public domain.
 
+The kinds and heights of trees and brush that grow by themselves at a place (assets/woods.json, made by tools/woods.py): USDA Forest
+Service BIGMAP 2018 tree species aboveground biomass, and LANDFIRE 2025 existing vegetation height (U.S. Department of the
+Interior, Geological Survey, and U.S. Department of Agriculture). Both public domain.
+
 Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
 OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),
 https://www.openstreetmap.org/copyright. The extracted database (assets/roads/) is itself made available under the ODbL 1.0;

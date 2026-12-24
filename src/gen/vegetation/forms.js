@@ -6,7 +6,7 @@ import {scaleOf} from './calibration.js';
 import {smooth} from './shape.js';
 import {broadleafNear,growBroadleaf} from './broadleaf.js';
 import {columnar,coniferNear,growConifer} from './conifer.js';
-import {bush,fallen,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
+import {brush,bush,fallen,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
 
 // Crown envelopes: radius fraction at height fraction t of the crown.
 const round=t=>Math.sin(Math.PI*(.08+.84*t**.9))**.55;
@@ -15,6 +15,7 @@ const vase=t=>(.34+.66*smooth(0,.62,t))*(1-.42*smooth(.78,1,t));
 const spread=t=>Math.sin(Math.PI*(.12+.72*t**.8))**.42;
 const tall=t=>Math.sin(Math.PI*(.1+.82*t))**.5*(.82+.18*smooth(0,.4,t));
 const slim=t=>Math.sin(Math.PI*(.1+.86*t**.8))**.65;
+const tuftTop=t=>(.42+.58*smooth(0,.4,t))*(1-.55*smooth(.62,1,t));
 const ragged=t=>(1-.72*t)*(.62+.38*smooth(0,.22,t));
 
 const BROAD={
@@ -28,6 +29,7 @@ const BROAD={
   liveoak:{base:.2,profile:spread,clumps:42,clumpSize:.25,trunkRadius:.38,bark:'barkRough',twig:'twigOval',clump:'clumpOval',leaves:1137,twigSize:1.42,massEvery:3,seed:83,fork:.3,flat:.7,lean:.04},
   eucalyptus:{base:.3,profile:tall,clumps:30,clumpSize:.27,trunkRadius:.27,bark:'barkSmooth',twig:'twigNarrow',clump:'clumpNarrow',leaves:1250,twigSize:1.35,massEvery:3,droop:-.5,seed:97,fork:.6,flat:.85,lean:.035},
   mesquite:{base:.2,profile:spread,clumps:28,clumpSize:.3,trunkRadius:.13,bark:'barkRough',twig:'twigPinnate',clump:'clumpPinnate',leaves:1000,twigSize:.95,massEvery:2,droop:-.15,seed:101,fork:.22,flat:.62,lean:.08,barkTile:.7},
+  tallpine:{base:.62,profile:tuftTop,clumps:27,clumpSize:.33,trunkRadius:.2,bark:'barkPine',twig:'twigPine',clump:'clumpPine',leaves:820,twigSize:1.12,massEvery:3,droop:.05,seed:127,fork:.95,flat:.6,lean:.012},
   pine:{base:.3,profile:ragged,clumps:36,clumpSize:.31,trunkRadius:.23,bark:'barkPine',twig:'twigPine',clump:'clumpPine',leaves:1150,twigSize:1.08,massEvery:3,droop:.12,seed:113,fork:.96,flat:.56,lean:.012,tier:9},
 };
 const CONIFER={
@@ -69,7 +71,12 @@ const BUILD={
   hedge:(H,R)=>two(bush({rx:R,ry:H*.5,rz:.42,y:H*.5,seed:9,layer:'shrub',size:.6,box:1},96)),
   sapling:(H,R)=>two(bush({rx:R,ry:H*.44,rz:R,y:H*.55,seed:13,layer:'twigFine',size:1.1,stems:4,lumpy:.5},88)),
   // Brush, brambles and young growth closing the foot of a wood: one wide piece to about two metres of its edge.
-  thicket:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R*.8,y:H*.47,seed:33,layer:'clumpFine',size:1.3,stems:5,lumpy:.6},46)),
+  thicket:(H,R)=>two(brush({H,R,seed:33,layer:'clumpFine',size:1.12,stems:9,cards:54,arch:.3,low:.12,deep:.85})),
+  // Young stems standing up through it, and bramble canes that bow over beside it.
+  whips:(H,R)=>two(brush({H,R,seed:41,layer:'twigFine',size:.86,stems:8,cards:46,arch:.08,low:.3,wood:.014})),
+  bramble:(H,R)=>two(brush({H,R,seed:43,layer:'clumpOval',size:.8,stems:12,cards:56,arch:.95,low:.15,wood:.009})),
+  // The thorn brush of dry warm country: many crooked stems and a thin crown of leaflets, down to the ground.
+  thornbrush:(H,R)=>two(brush({H,R,seed:47,layer:'clumpPinnate',size:1.08,stems:10,cards:58,arch:.42,low:.1,wood:.024})),
   deadfall:(H,R)=>two(fallen({H,R,seed:37})),
   creosote:(H,R)=>two(bush({rx:R,ry:H*.5,rz:R,y:H*.52,seed:15,layer:'clumpPinnate',size:.95,stems:6},58)),
   bunchgrass:(H,R)=>two(tuft({r:R,h:H,seed:17,layer:'grass',cards:16})),

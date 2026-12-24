@@ -1,6 +1,6 @@
 // Palms, saguaro and the small plants.
 import {rng} from '../../core/rng.js';
-import {Shape,add,clamp,cross,jitter,lerp,norm,smooth,stratum} from './shape.js';
+import {Shape,add,bezier,clamp,cross,jitter,lerp,norm,smooth,stratum} from './shape.js';
 import {LAYER} from './layers.js';
 
 function palmTrunk(shape,spec,sides,rows) {
@@ -105,6 +105,32 @@ export function bush({rx,ry,rz,y,seed,layer,size,box=0,stems=0,lumpy=0},cards) {
     const facing=norm(add(add(norm([d[0]/rx,d[1]/ry+.15,d[2]/rz]),jitter(random,.55)),[0,.05,0])),right=norm(cross(facing,norm(jitter(random,1)))),up=norm(cross(facing,right));
     const l=size*(.8+.4*random());
     shape.card(p,up,right,l,l,id,shade,{anchor:.5,flex:.25+.2*random()});
+  }
+  return shape.arrays();
+}
+
+/** Growth nobody trims: stems of all lengths from one foot, each going its own way with its leaves along it, so that the outline is ragged and
+ *  the sky shows between them. arch 0: they stand up; 1: canes that bow over to the ground. low: where along a stem its leaves begin. */
+export function brush({H,R,seed,layer,size,stems,cards,arch=.3,low=.3,wood=.016,deep=.8}) {
+  const shape=new Shape(),random=rng(seed),id=LAYER[layer],lines=[];
+  const shade=q=>{
+    const l=Math.hypot(q[0]/R,q[2]/R),h=clamp(q[1]/H,0,1);
+    return {normal:norm([q[0]/R*.8,.55+.5*h,q[2]/R*deep]),ao:.4+.6*Math.max(smooth(.15,.95,h),smooth(.45,1.05,l)*.85)};
+  };
+  for (let k=0;k<stems;k++) {
+    const a=k*2.39996+random()*.7,tall=H*(k%3===0?.86+.14*random():.42+.44*random()),out=R*(.3+.7*Math.sqrt(random()))*(1.15-.35*tall/H),foot=.16*R;
+    const base=[Math.cos(a+1)*foot*random(),-.08,Math.sin(a+1)*foot*random()],dir=[Math.cos(a),0,Math.sin(a)*deep],tip=add([0,tall*(1-arch*.72),0],dir,out);
+    const pts=bezier(base,add([0,tall*(.72+.55*arch),0],dir,out*(.12+.5*arch)),tip,4);
+    lines.push(pts);
+    shape.at=stratum(k,.4)*.5;
+    shape.tube([pts[0],pts[2],pts[4]],[wood*1.5,wood,wood*.45],3,LAYER.barkRough,{tile:.6,ao:t=>.45+.4*t,flex:t=>.2*t});
+  }
+  for (let k=0;k<cards;k++) {
+    const line=lines[k%stems],t=low+(1-low)*Math.sqrt((Math.floor(k/stems)+random())/Math.ceil(cards/stems)),s=t*4,i=Math.min(3,Math.floor(s)),at=lerp(line[i],line[i+1],s-i);
+    shape.at=stratum(k,.13);
+    const l=size*(.62+.7*random())*(1.12-.35*t),p=add(at,jitter(random,.16*R)),facing=norm(add([p[0]/R,.35,p[2]/R],jitter(random,.7))),right=norm(cross(facing,norm(jitter(random,1)))),up=norm(cross(facing,right));
+    p[1]=Math.max(l*.3,p[1]);
+    shape.card(p,up,right,l,l,id,shade,{anchor:.5,flex:.3+.3*t});
   }
   return shape.arrays();
 }

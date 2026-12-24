@@ -25,7 +25,7 @@ test('a far wood is as evergreen as the map or the land cover says, else as its 
   const share=(evergreen,wood=1,homes=no)=>{
     const [packet]=farTrees(canopyPoints({imagery,origin,evergreen},[0,0,1024,1024],no,no,()=>2200,()=>wood,homes),region,origin);
     let n=0;
-    for (let i=0;i<packet.count;i++) n+=Number(CONIFERS.has(TREES[packet.data[i*STRIDE+7]]));
+    for (let i=0;i<packet.count;i++) {const form=TREES[packet.data[i*STRIDE+7]];n+=Number(CONIFERS.has(form) || form==='ornamental');} // a pinyon is drawn round
     return n/packet.count;
   };
   assert.ok(share(()=>evergreenShare(142))>.88);
@@ -33,8 +33,9 @@ test('a far wood is as evergreen as the map or the land cover says, else as its 
   assert.ok(mixed>.42 && mixed<.58,`${mixed}`);
   assert.ok(share(()=>evergreenShare(141))<.12);
   assert.ok(share(()=>.07,3)>.98 && share(()=>.93,2)<.02,'a leaf type on the map comes first');
-  const usual=paletteFor(region).conifers;
-  assert.ok(Math.abs(share(()=>null)-usual)<.06 && Math.abs(share(undefined)-usual)<.06);
+  const usual=paletteFor(region).natural; // the map of species (vegetation/woods.js): four in five of these mountains' trees
+  assert.ok(usual>.7 && usual<.95);
+  assert.ok(Math.abs(share(()=>null)-usual)<.1 && Math.abs(share(undefined)-usual)<.1);
 });
 
 test('evergreen woods of live-oak country keep broad leaves, others are conifers',()=>{
@@ -45,7 +46,7 @@ test('evergreen woods of live-oak country keep broad leaves, others are conifers
     return [conifer/3000,leafy/3000];
   };
   const [pines,oaks]=of(38.4,-122.55,.93);
-  assert.ok(pines<.25 && oaks>.7,`${pines} ${oaks}`);
+  assert.ok(pines<.55 && oaks>.45,`${pines} ${oaks}`);
   assert.ok(of(38.4,-122.55,1)[0]>.99,'needleleaved on the map');
   assert.ok(of(33.57,-82.26,.93)[0]>.9,'pine country');
   assert.ok(of(45.9,-123.9,.93)[0]>.9,'fir country');

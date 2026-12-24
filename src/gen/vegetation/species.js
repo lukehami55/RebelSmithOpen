@@ -3,6 +3,7 @@ const cropBeds=cropForms();
 // What grows where. Every species is one prototype form plus a leaf tint and an
 // allometry (height from crown radius). Forms are built in forms.js.
 import {coniferChance,UNSURE} from './kind.js';
+import {withWoods} from './woods.js';
 import {localRegion} from '../../core/region.js';
 import {hashPoint,weighted} from '../../core/rng.js';
 
@@ -15,13 +16,13 @@ export const BASE_FORM_SIZE={
   boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
-export const FORM_SIZE={...BASE_FORM_SIZE,joshua:[4.6,1.7],thicket:[2.3,1.6],deadfall:[.8,2.6],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
+export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.6,1.8],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
 export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
-  'cypress','fanpalm','featherpalm','saguaro'];
-export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua','thicket','deadfall',...Object.keys(cropBeds)];
+  'cypress','fanpalm','featherpalm','saguaro','tallpine'];
+export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua','thicket','deadfall','whips','bramble','thornbrush',...Object.keys(cropBeds)];
 export const PALMS=new Set(['fanpalm','featherpalm']);
-export const CONIFERS=new Set(['spruce','pine','fir','cypress']);
+export const CONIFERS=new Set(['spruce','pine','fir','cypress','tallpine']);
 
 // name: [form, tint (linear multiplier on the form's own leaf colour), height = a + b*radius, min, max]
 export const BASE_SPECIES={
@@ -95,18 +96,37 @@ export const SPECIES={...BASE_SPECIES,
   subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
   limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
   krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
+  // The woods of the map of species (woods.js).
+  longleaf:['pine',[1,1.02,.82],[7,3.5],7,29],
+  shortleaf:['pine',[.92,.95,.8],[6,3.5],6,28],
+  scrubpine:['pine',[.94,.98,.84],[3.4,2.6],3,15],
+  lodgepole:['tallpine',[.94,.98,.8],[7,5],6,25],
+  beech:['linden',[1.02,1.06,.84],[5,2.4],5,26],
+  tupelo:['linden',[.88,.96,.8],[4.6,2.8],5,24],
+  blackcherry:['linden',[.92,.98,.82],[4.4,2.7],5,23],
+  baldcypress:['fir',[1.12,1.16,.86],[6,4.8],6,30],
+  larch:['fir',[1.12,1.18,.84],[5,5.2],5,38],
+  // Pines that grew close together: a bare pole, and a thin crown at the top of it.
+  loblollyPole:['tallpine',[.98,1,.8],[12,3.6],11,33],
+  slashPole:['tallpine',[1.08,1.08,.9],[11,3.4],10,28],
+  redpinePole:['tallpine',[.96,.98,.86],[9,3.6],9,27],
 };
+// In a wood these stand as poles; at its edge, where there is light from the side, some of them.
+const POLES={loblolly:'loblollyPole',shortleaf:'loblollyPole',slash:'slashPole',longleaf:'slashPole',redpine:'redpinePole'};
+/** The same kind as it grows in a close stand. height: null where nobody measured it. */
+export const inStand=(species,height,edge,chance)=>POLES[species] && !(height<9) && chance>(edge?.45:.06)?POLES[species]:species;
 
 // How each turns in autumn (glsl.js SEASON): 0 evergreen; 1 sugar maple, orange to red; 2 red maple, scarlet; 3 gold (ash, birch, poplar, linden, elm,
 // locust); 4 oak, russet and late, some held all winter; 5 deep red to purple (sweetgum, pear, dogwood-like); 6 small ornamentals, early orange; 7 desert
 // leaflets, yellow-olive, half kept. Packed into the instance seed's whole part: seed = code + random*.999.
 export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:5,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
-  aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0};
+  aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0,
+  beech:4,tupelo:2,blackcherry:3};
 /** Broad leaves all year: live oaks, eucalyptus, magnolias. */
 export const evergreenLeaf=species=>!FALL[species] && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]);
 /** Instance seed with its autumn class: shaders read floor() as the class and fract() as the random seed. */
 export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
-const SHRUB_FALL={shrub:6,sapling:3,thicket:3,fern:3,flowers:3,bunchgrass:3,creosote:0};
+const SHRUB_FALL={shrub:6,sapling:3,thicket:3,fern:3,flowers:3,bunchgrass:3,creosote:0,whips:3,bramble:4,thornbrush:0};
 export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
 
 // Only inferred trees thin out in the last 140 vertical metres.
@@ -233,7 +253,7 @@ const THORN={...PALETTE.texas,leafy:0,woods:W(['mesquite',66],['paloverde',10],[
 const mild=(list,k)=>list.map(([s,w])=>[s,w*(evergreenLeaf(s)?1+4*k:1-.75*k)]);
 const COAST_PALMS=W(['sabal',50],['fan',32],['date',18]);
 export function paletteFor(region) {
-  const p=paletteOf(region),mild=palmClimate(region);
+  const p=withWoods(paletteOf(region),region),mild=palmClimate(region);
   if (region.epa!=null && !region.palms) return {...p,palms:null,palm:0,streetPalms:false,excludePalms:true};
   // Streets are lined with palms where they are the street tree: the mild Gulf and Atlantic coasts, Florida, the low desert, Hawaii.
   const streetPalms=mild>0 || ['florida','desert','hawaii'].includes(region.biome);
@@ -271,8 +291,8 @@ function paletteOf(region) {
   return {...p,broad:hardy(p.broad),woods:hardy(p.woods)};
 }
 
-/** Species for a crown. context: {needles: the crown's own evidence as log odds (kind.js), else conifer 0..1 likelihood, stand: known share of conifers in this wood, wooded, radius, slim (measured height over radius), street (planted by a street), noPalm (the map names it otherwise), random} */
-export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,leafType,random}) {
+/** Species for a crown. context: {needles: the crown's own evidence as log odds (kind.js), else conifer 0..1 likelihood, stand: known share of conifers in this wood, wooded, radius, slim (measured height over radius), street (planted by a street), noPalm (the map names it otherwise), town (houses about: a grove in it is planted as much as grown), random} */
+export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wooded=false,wet=false,radius=3,slim=0,street=false,noPalm=false,town=false,leafType,random}) {
   // A recorded leaf class outranks spectral colour. A dark broadleaf
   // street tree should not become a conifer in the shade of an office.
   if (leafType==='palm' && !palette.excludePalms) return speciesOfTaxon('palm',palette);
@@ -285,8 +305,9 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
     const species=weighted(random,wooded && palette.woods || palette.broad);
     return CONIFERS.has(SPECIES[species][0]) || species==='pinyon'?weighted(random,palette.broad):species;
   }
+  if (wet && !street && palette.stand?.swamp>.04 && random()<Math.min(.6,palette.stand.swamp*2.5)) return 'baldcypress';
   if (wet && !street && random()<.64) {
-    const riparian=palette.woods.filter(([s])=>/^(cottonwood|alder|ash|redmaple|sycamore|elm|birch)$/.test(s));
+    const riparian=palette.woods.filter(([s])=>/^(cottonwood|alder|ash|redmaple|sycamore|elm|birch|tupelo)$/.test(s));
     if (riparian.length) return weighted(random,riparian);
   }
   // Where palms grow, a tall crown on a thin column is one; and streets, verges and medians are where they are planted most (a street
@@ -301,7 +322,7 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
     return weighted(random,evergreen?wooded && palette.wild || palette.conifer:wooded?palette.woods:palette.broad);
   }
   // Imagery decides between leaf types, with the region's usual share as prior.
-  const prior=palette.conifers;
+  const prior=wooded && !town?palette.natural ?? palette.conifers:palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
   const lean=conifer==null?0:conifer>.64?conifer-.64:Math.min(0,conifer-.5);
   const p=needles!=null?coniferChance(prior,needles-(wooded?0:UNSURE)):conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
@@ -334,7 +355,7 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     r=R*(.8+.4*random());
   } else {
     // Conifers are narrow: a wide crown means a tall tree only up to a point.
-    if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:4.6);
+    if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:form==='tallpine'?4.4:4.6);
     h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);

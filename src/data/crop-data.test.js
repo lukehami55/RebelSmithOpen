@@ -78,6 +78,7 @@ test('woods ask for the land cover where nothing is farmed, and only for that',a
   const mixed=await crops.evidence({bounds:[0,0,256,256],origin:computeWorldOrigin(40,-105),vectors:{}},new AbortController().signal);
   assert.ok(mixed.evergreen(100,100)>.9);
   assert.equal(mixed.evergreen(100+38*16,100),null);
+  assert.ok(mixed.scrub(100+16*16,100) && !mixed.scrub(100+38*16,100),'and brush is told from the rest');
   crops.cover=async()=>({farmed:false,wooded:false});
   assert.equal((await crops.evidence({bounds:[700,0,956,256],vectors:{}},new AbortController().signal)).evergreen,null);
 });

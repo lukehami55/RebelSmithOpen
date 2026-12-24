@@ -10,7 +10,7 @@ import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
 import {atWoodEdge} from './wood-edge.js';
-import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -95,7 +95,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       const about=tile.evergreen?.(...at) ?? 0;
       if (about>local.conifers+.15) {const keeps=habitat.lon<-100?.75:.3;share=keeps*about+(1-keeps)*local.conifers;native=random()<keeps;}
     }
-    species??=chooseSpecies(local,{conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,leafType,random});
+    species??=chooseSpecies(local,{conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
     if (finish==='blue' && !managed) finish='mid';
