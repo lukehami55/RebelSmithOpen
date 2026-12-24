@@ -10,7 +10,7 @@ import {seatPose} from './seated.js';
 // clip: frames, seconds of natural loop (walks and runs are driven by distance instead)
 export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1],limp:[32,1],heave:[32,1]};
 CLIPS.pitchForward=[24,1];
-Object.assign(CLIPS,{brisk:[32,1],stroll:[32,1],amble:[32,1],hobble:[32,1],jog:[28,1],rest:[32,6.4],chat:[32,6.2],flinch:[14,.55]});
+Object.assign(CLIPS,{brisk:[32,1],stroll:[32,1],amble:[32,1],hobble:[32,1],jog:[28,1],rest:[32,6.4],chat:[32,6.2],flinch:[14,.55],turn:[24,1]});
 // Falls and getting up, each played once; seconds.
 for (const k of Object.keys(FALLS)) CLIPS[k]=[30,1.15];
 for (const k of Object.keys(RISES)) CLIPS[k]=[40,2.7];
@@ -90,6 +90,7 @@ export function bake(bones) {
       else if (clip==='idle') poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});
       else if (clip==='rest' || clip==='chat' || clip==='talk') stand(poser,clip,u);
       else if (clip==='flinch') flinch(poser,f/(n-1));
+      else if (clip==='turn') turning(poser,u);
       else if (clip in FALLS) tumble(poser,FALLS[clip],f/(n-1));
       else if (clip in RISES) tumble(poser,RISES[clip],f/(n-1));
       else if (clip==='sit') {
@@ -147,6 +148,15 @@ function flinch(poser,u) {
     poser.get('clavicle'+side).setFromAxisAngle(Z,s*.22*k);
     poser.rot('thigh'+side,X,-.34*k);poser.rot('shin'+side,X,.62*k);poser.rot('foot'+side,X,-.28*k);
   }
+  poser.ground();
+}
+/** Turning where one stands: one foot lifted and set down, then the other. u 0..1 is both; the turn itself is the body's yaw (people.js). */
+function turning(poser,u) {
+  const left=Math.max(0,Math.sin(u*Math.PI*2))**1.3,right=Math.max(0,-Math.sin(u*Math.PI*2))**1.3;
+  poser.locomotion({speed:0,sway:0});
+  // The weight goes over the foot that stays.
+  poser.root.x+=.022*(right-left);
+  for (const [side,k] of [['L',left],['R',right]]) {poser.rot('thigh'+side,X,-.3*k);poser.rot('shin'+side,X,.56*k);poser.rot('foot'+side,X,-.1*k);}
   poser.ground();
 }
 function infected(poser,clip,u) {

@@ -265,9 +265,15 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
   const today=setting=>({temp:env.season.tempC,wet:env.uWet?.value ?? 0,snow:env.uSnow?.value ?? 0,hour:hour(),weekend:weekendNow(),setting});
   // as: what is known of them already (a child, somebody's company, what the place is: character/manner.js).
   function make(path,s,as={}) {
+    const U=undefined;
     const setting=path.lane?settingOf(path.lane):path.setting ?? 1,jog=!path.brief && !as.use && !as.child && !as.with && R()<(setting<2?.16:.04);
     const p={id:++id,type:null,path,s,dir:R()<.5?1:-1,pace:1.3,speed:0,state:'walk',t:R()*10,phase:R(),side:(R()-.5)*.8,
-      x:0,y:0,z:0,yaw:0,vx:0,vz:0,scale:1,anim:[0,0,0,0],clip:'walk',prev:'walk',prevPhase:0,fade:1,timer:0,r:.32,down:false,fallT:0,joint:null,hp:2,fear:0,pause:0,gender:0};
+      x:0,y:0,z:0,yaw:0,vx:0,vz:0,scale:1,anim:[0,0,0,0],clip:'walk',prev:'walk',prevPhase:0,fade:1,timer:0,r:.32,down:false,fallT:0,joint:null,hp:2,fear:0,pause:0,gender:0,
+      // Named from the start, so that all people have one shape and every loop over them (here, traffic, zombies) stays quick.
+      dress:U,wide:U,gait:U,stance:U,word:U,busy:U,carry:U,phone:U,fold:U,pack:U,reading:U,gaze:U,arms:U,hold:U,arm0:U,arm1:U,transition:U,vanish:U,
+      brute:U,lead:U,with:U,friend:U,beside:U,roomAt:U,abreast:U,gapX:U,gapZ:U,off:U,toward:U,watch:U,waiting:U,intent:U,crossing:U,curb:U,curbAt:U,
+      onRoad:U,gy:U,visit:U,nextVisit:U,seated:U,talking:U,clipPhase:U,gaitSpeed:U,delay:U,scan:U,turn:U,bend:U,fromX:U,fromZ:U,dodgeYaw:U,startle:U,
+      faced:U,turned:U,hurt:U,rising:U,riseT:U,fallYaw:U,fallClip:U,bumped:U,tx:U,tz:U,boardLift:U,clearIn:U,blockTime:U,wallX:U,wallZ:U,wallUntil:U,walls:U,face:U,pump:U,hose:U,hand:U};
     along(path,s,pt);
     p.x=pt.x-pt.dz*p.side;p.z=pt.z+pt.dx*p.side;p.y=world.groundAt(p.x,p.z,pt.y+1)?.y ?? pt.y;
     p.yaw=Math.atan2(pt.dx*p.dir,pt.dz*p.dir);
@@ -634,13 +640,21 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     return o;
   }
   function animate(p,dt,travel) {
-    const s=p.gaitSpeed=damp(p.gaitSpeed ?? p.speed,dt>0?travel/dt:0,14,dt);
+    const s=p.gaitSpeed=damp(p.gaitSpeed ?? p.speed,dt>0?travel/dt:0,14,dt),round=Math.abs(wrap(p.yaw-(p.faced ?? p.yaw)));
+    p.faced=p.yaw;
     if (p.state==='down') setClip(p,p.rising ?? p.fallClip ?? 'fallB');
     else if (p.state==='cower' && s<.6) setClip(p,'cower');
     else if (p.seated) setClip(p,'sit');
     else if (p.state==='flee' && p.startle<1 && s<1) setClip(p,'flinch');
+    // Turning where they stand, the feet step round; a step begun is ended.
+    else if (s<.3 && dt>0 && (round/dt>.7 || p.turned>0)) {
+      const was=p.turned || 0;
+      setClip(p,'turn');p.turned=was+Math.max(round/1.5,dt*.9);
+      if (round/dt<=.7 && Math.floor(p.turned*2)>Math.floor(was*2)) p.turned=0;
+    }
     else if (s<.3 || p.visit?.stage==='pause') setClip(p,p.talking?p.word ?? 'talk':p.stance ?? 'idle');
     else setClip(p,s>3.9?'run':s>2.1?'jog':p.hurt?'hobble':p.gait==='jog'?'walk':p.gait ?? 'walk');
+    if (p.clip!=='turn') p.turned=0;
     if (p.startle<1) p.startle+=dt/CLIPS.flinch[1];
     const clip=p.clip;
     let phase;
@@ -648,6 +662,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.phase+=travel/((crowd.strides[p.type]?.[clip] ?? STRIDE[clip])*p.scale);
       phase=p.phase-Math.floor(p.phase);
     } else if (clip==='flinch') phase=p.startle;
+    else if (clip==='turn') phase=p.turned%1;
     else if (p.state==='down') phase=p.rising?p.riseT:p.fallT;
     else phase=(p.t/LOOPS[clip])%1;
     p.clipPhase=phase;

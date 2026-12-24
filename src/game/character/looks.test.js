@@ -134,6 +134,17 @@ test('knocked down they fall with the push, lie, get up and stand where they ros
     crowd.dispose();
   }
 });
+test('turned on the spot the feet step round, and both are down again when the turn is over',()=>{
+  const crowd=street(1),p=crowd.eject(0,0,0,0,0,-5),seen=[];
+  Object.assign(p,{state:'pump',face:2.6,yaw:0,speed:0,startle:1,gaitSpeed:0,pump:1});
+  for (let i=0;i<150;i++) {crowd.update(1/30,{vehicles:[]});seen.push([p.clip,p.clipPhase,p.yaw]);}
+  assert.ok(seen.filter(s=>s[0]==='turn').length>12);
+  assert.ok(Math.abs(p.yaw-2.6)<.05 && p.clip!=='turn');
+  // No more than a foot's length of turn while both feet are on the ground.
+  const steps=seen.filter((s,i)=>s[0]==='turn' && Math.floor(s[1]*2)!==Math.floor((seen[i-1]?.[1] ?? 0)*2)).length;
+  assert.ok(steps>=2,`${steps} steps`);
+  crowd.dispose();
+});
 test('motion baked by a worker is the same as motion baked in the page, and a mode’s own clips make rows of their own',async()=>{
   const {bake,bakeOwn,EXTRA}=await import('./motion.js'),bones=skeleton('man4');
   const heard=[],was={onmessage:globalThis.onmessage,postMessage:globalThis.postMessage};

@@ -20,13 +20,16 @@ export function addSpecks(scene,list) {
   return group;
 }
 
-const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
 function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
   else if (o.isInstancedMesh) {
     m=new THREE.InstancedMesh(o.geometry,o.material,0);
     m.instanceMatrix=o.instanceMatrix;m.instanceColor=o.instanceColor;m.count=1;
+  } else if (o.isBatchedMesh) { // another program than a plain mesh's: one triangle of it, whoever's
+    m=new THREE.Mesh(o.geometry,o.material);
+    Object.assign(m,{isBatchedMesh:true,_colorsTexture:null,_multiDrawStarts:new Int32Array(1),_multiDrawCounts:new Int32Array([3]),_multiDrawCount:1});
   } else if (o.isMesh) m=new THREE.Mesh(o.geometry,o.material);
   else if (o.isLineSegments) m=new THREE.LineSegments(o.geometry,o.material);
   else if (o.isPoints) m=new THREE.Points(o.geometry,o.material);

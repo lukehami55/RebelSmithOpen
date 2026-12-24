@@ -27,10 +27,13 @@ test('a finished pedestrian blend keeps the body and shadow, only a corpse disso
   assert.ok(people.ready);
   const meshes=scene.getObjectByName('People').children.filter(m=>m.name==='crowd');
   function check(vanish,shadows) {
-    const bodies=meshes.filter(m=>!m.castShadow && m.visible);
-    assert.equal(bodies.length,1);
-    assert.equal(bodies[0].geometry.attributes.aTransition.getZ(0),vanish);
-    assert.equal(meshes.filter(m=>m.castShadow).reduce((sum,m)=>sum+m.count,0),shadows);
+    const near=meshes.filter(m=>m.runs.bodies);
+    assert.equal(near.length,1);
+    assert.equal(near[0].runs.bodies,1);
+    // Whose the first run is, and what the ledger says of them.
+    const told=near[0].runs.told,who=told[near[0].runs.base*4];
+    assert.equal(told[who*4+18],vanish);
+    assert.equal(meshes.reduce((sum,m)=>sum+(m.shade?.bodies ?? 0),0),shadows);
   }
   people.parkWalk({x:0,y:0,z:-5,tx:10,tz:-5});
   const [p]=people.people;
