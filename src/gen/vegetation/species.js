@@ -2,7 +2,7 @@ import {cropForms} from './crop-forms.js';
 const cropBeds=cropForms();
 // What grows where. Every species is one prototype form plus a leaf tint and an
 // allometry (height from crown radius). Forms are built in forms.js.
-import {coniferChance} from './kind.js';
+import {coniferChance,UNSURE} from './kind.js';
 import {localRegion} from '../../core/region.js';
 import {hashPoint,weighted} from '../../core/rng.js';
 
@@ -304,7 +304,7 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
   const prior=palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
   const lean=conifer==null?0:conifer>.64?conifer-.64:Math.min(0,conifer-.5);
-  const p=needles!=null?coniferChance(prior,needles):conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
+  const p=needles!=null?coniferChance(prior,needles-(wooded?0:UNSURE)):conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
   // What people plant (blue spruce, arborvitae) stays out of the woods.
   // A broad crown is seldom a conifer, unless the evidence says so plainly (old pines are broad).
   if ((needles!=null || radius<4.9 || lean>.1) && random()<p) return weighted(random,wooded && palette.wild || palette.conifer);

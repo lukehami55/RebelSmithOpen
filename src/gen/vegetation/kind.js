@@ -60,7 +60,10 @@ function odds({look,habit,height,slim,measured,radius},at) {
 
 const log=p=>Math.log(p/(1-p));
 // One crown is one kind. Evidence counts for more than its bare odds, or a tree that is needles at three to one would be drawn as a maple
-// one time in four; without evidence the region's share stands as it is.
-const TELLS=1.7;
+// one time in five; without evidence the region's share stands as it is.
+const TELLS=2.5;
+// By a street or in a yard a pine that is none is worse than a maple that is none: it stands green all winter among bare trees. The hits are as many
+// either way (62% of 715 trees kept apart), so there a crown must look the part before it is given needles.
+export const UNSURE=.7;
 /** The chance of a conifer from the share that is usual here and the crown's own evidence. */
 export const coniferChance=(share,needles)=>share<=0 || share>=1 || needles==null?share:1/(1+Math.exp(-log(Math.max(.02,Math.min(.98,share)))-TELLS*needles));
