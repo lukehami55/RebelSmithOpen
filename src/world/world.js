@@ -477,6 +477,7 @@ export class World {
     mesh.userData.lod=packet.lod;
     mesh.userData.packet=packet;
     mesh.renderOrder=ORDER[packet.material] ?? 0;
+    this.together?.join(mesh);
     return mesh;
   }
 
