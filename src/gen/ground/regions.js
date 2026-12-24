@@ -573,15 +573,18 @@ export function* regionSteps(tile,network,frontage,site) {
   }
   const hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
+  const across=gaps.length?acrossEntrances(gaps,[...lots,...hard]):[];
   // Ground left as a sliver between hard pieces (under 12 cm across) stands at its own height beside them: a step underfoot. The walk it touches takes it.
   let ground=subtract(window,street,road,lots,drives,walk,trail,water,flat,ballast,hard),walked=walk;
   // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
-  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:clip.joined(street,lots,road,hard),flats,flat,hard,hardGround:seenHard,
+  return {window,street,road,lots,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:clip.joined(street,lots,road,hard,across),flats,flat,hard,hardGround:seenHard,
     openings,decks,
     ground};
 }
+/** An entrance is open from the street to what lies behind it: the hair's breadth that rounding leaves between the two would carry the kerb across. */
+export const acrossEntrances=(gaps,behind)=>behind.length?intersect(gaps,offset(intersect(gaps,behind),.03)):[];
 const DOOR=12,LED=5; // metres: the widest driveway; from the ground behind an entrance out to the kerb
 // Stretches that meet do not lie over one another.
 function apart(groups) {

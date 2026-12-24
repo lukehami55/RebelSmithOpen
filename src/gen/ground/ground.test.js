@@ -6,7 +6,8 @@ import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
 import {latticeSampler,TILE,HALO,DEM_STEP} from '../../data/tile-source.js';
-import {areaOf,polygonRegion,rectRegion,intersect,subtract,trimFolds,toRing} from './clip.js';
+import {acrossEntrances} from './regions.js';
+import {areaOf,polygonRegion,rectRegion,intersect,subtract,trimFolds,toRing,union} from './clip.js';
 
 const road=(id,points,extra={})=>({id,points,cls:'residential',service:'',link:false,oneway:0,bridge:false,level:0,surface:'',name:'',
   box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -167,4 +168,11 @@ test('a walk only the aerial shows is laid, though the lanes asked for the plan 
   generateGround(t);
   const e=t.network.edges[0],band=rectRegion([20,128+half+2,230,128+half+2.8]);
   assert.ok(areaOf(intersect(t.regions.walk,band))>areaOf(band)*.9);
+});
+
+test('no kerb runs across an entrance where rounding leaves a hair of ground between street and lot',()=>{
+  const box=(w,n,e,s)=>rectRegion([w,n,e,s]),street=box(0,0,100,10),strips=[box(0,10,40,12),box(50,10,100,12)],lot=subtract(box(0,10.012,100,30),...strips);
+  const turn=region=>region.reduce((n,r)=>n+r.reduce((m,p,i)=>{const q=r[(i+1)%r.length],z=(p.Y+q.Y)/2000;return m+(z>9.9 && z<10.1 && Math.min(p.X,q.X)>=39000 && Math.max(p.X,q.X)<=51000?Math.hypot(p.X-q.X,p.Y-q.Y)/1000:0);},0),0);
+  assert.ok(turn(union(street,lot))>9,'the hair is an outline of its own');
+  assert.ok(turn(union(street,lot,acrossEntrances(box(40,9.7,50,12.5),lot)))<.2);
 });
