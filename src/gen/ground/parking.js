@@ -179,8 +179,8 @@ function bodyFor(random,long,mix) {
   return weighted(random,fit.length?fit:BODIES.slice(0,2));
 }
 
-/** Share of homes with none, one, two, three cars standing in the drive by day: a narrow drive, a wide one. */
-const OUT=[[.4,.42,.18],[.38,.36,.21,.05]];
+/** Share of homes with none, one, two, three cars in the drive at night, nearly half of them gone by day (fleet.js HERE): a narrow drive, a wide one. */
+const OUT=[[.26,.48,.26],[.26,.38,.29,.07]];
 const lengthOf=points=>points.reduce((n,p,i)=>i?n+Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]):0,0);
 /** The cars on the drives, clear of the door. drives: tile.drivePlan.drives. */
 export function drivewayStalls(drives,onDrive,origin=null) {
@@ -223,7 +223,7 @@ export function curbAccess(vectors,blocked) {
  * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty, though in a
  * built-up place one or two still stand on every other block (counted in aerials of a hundred streets);
  * where blocks are dense and have none it fills. Streets from before 1960, with a narrow drive or none to a house, are seldom without cars
- * (26 of 30 in open street photographs). homes: [{x,z,drive}] near the tile.
+ * (26 of 30 in open street photographs). What stands here is the night's: by day three in eight are out (fleet.js HERE). homes: [{x,z,drive}] near the tile.
  */
 export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
   const out=[],CELL=40,bins=new Map();
@@ -250,7 +250,7 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7));
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
-      const [n,drives,old]=around(p.x,p.z),rate=(old?.1+dense*.24:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
+      const [n,drives,old]=around(p.x,p.z),rate=(old?.16+dense*.38:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);
