@@ -16,6 +16,7 @@ import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
+import {packSolid} from '../game/physics/solid.js';
 import {loadHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
 import {attachLidar,serveLidar} from '../data/lidar/remote.js';
@@ -64,7 +65,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       at.done=Math.round(performance.timeOrigin+performance.now());
       Object.assign(packet,{epoch,trace:at,work:work()});
       packet.meta.timing=timing;
-      postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
+      postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.solid,packet.cover]));
       return;
     }
     // Evidence that needs only streets and ground starts while pictures are still arriving.
@@ -151,7 +152,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     controller.signal.throwIfAborted();
     at.done=Math.round(performance.timeOrigin+performance.now());
     out.meshes=out.meshes.filter(Boolean);
-    const index=buildSurfaceIndex(out.meshes,tile.bounds);
+    const index=buildSurfaceIndex(out.meshes,tile.bounds),solid=packSolid(out.meshes,tile.bounds);
     foldNear(out.meshes);
     mark('index');
     out.meta.provenance=provenanceOf(tile);
@@ -161,7 +162,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     }))};
     mark('provenance');
     const message={type:'tile',epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
-      meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,
+      meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,solid,
       degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
@@ -170,7 +171,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       while (held.size>HOLD) held.delete(held.keys().next().value);
       message.staged=true;
     }
-    const buffers=transferables([out.meshes,out.instances,index,out.cover]);
+    const buffers=transferables([out.meshes,out.instances,index,solid,out.cover]);
     cache.deliver(db,source.map.releaseName,origin,options,message,buffers,turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});

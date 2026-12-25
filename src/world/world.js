@@ -852,9 +852,9 @@ export class World {
 }
 
 /** Bytes of a tile's arrays. */
-function weightOf({meshes,instances,index,cover}) {
+function weightOf({meshes,instances,index,solid,cover}) {
   const size=a=>a?.byteLength ?? 0;
-  let n=size(index?.starts)+size(index?.data)+size(cover?.data);
+  let n=size(index?.starts)+size(index?.data)+size(solid?.starts)+size(solid?.data)+size(cover?.data);
   for (const m of meshes) {
     n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index);
     for (const a of Object.values(m.extra ?? {})) n+=size(a.array);
