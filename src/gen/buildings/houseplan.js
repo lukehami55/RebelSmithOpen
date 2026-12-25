@@ -290,7 +290,8 @@ export function designHouse(o) {
   // wall from a low one of two.
   const floorsUnder=e=>{
     const n=storeysFor(e,o.slab),{form}=massing;
-    return !form?n:form==='ranch' || form==='cape'?1:form==='split'?(e<3.45?1:e<5?1.5:2):e<4.3?1:Math.max(2,n);
+    // No one-floor wall stands as high as the eave of a second floor: that piece has two, whatever the rest of the roof said.
+    return !form?n:form==='ranch' || form==='cape'?(e>4.7?2:1):form==='split'?(e<3.45?1:e<5?1.5:2):e<4.3?1:Math.max(2,n);
   };
   let pieces=solids,fit=null;
   if (seen && seen.planes.length) {
