@@ -6,6 +6,7 @@ import {FADE} from './shell.js';
 import {FINISH,WALL,scale} from './style.js';
 import {divisionCaps} from './service-courts.js';
 import {overlapsRect} from '../rooftop/geometry.js';
+import {laid} from './roof-wings.js';
 
 /** Edges of a positive-area ring as face frames. y is absolute here. */
 export function ringEdges(ring,p=null) {
@@ -59,12 +60,17 @@ export function cap(b,ring,holes,y,colour,extra,up=true,frame=null) {
   }
 }
 
+/** cap() with every wing of a great roof in its own covering (see roof-wings). tone: how a covering reads in this level of detail. */
+export function deckCap(b,wings,ring,holes,y,colour,extra,frame=null,tone=c=>c) {
+  for (const q of laid(wings,ring,holes,colour)) cap(b,q.outer,q.holes,y,q.seen?tone(q.colour):q.colour,extra,true,frame);
+}
+
 /** Roof deck with a parapet: inner faces, coping and cap flashing. The outer face belongs to the wall. */
-export function flatRoof(sink,{ring,holes=[],y,parapet=.6,thick=.28,code,colour,coping,seed,frame,inner=null}) {
+export function flatRoof(sink,{ring,holes=[],y,parapet=.6,thick=.28,code,colour,coping,seed,frame,inner=null,wings=null}) {
   const top=y+parapet;
-  if (parapet<.05) {cap(sink.buf('bldgRoof'),ring,holes,y,colour,[code*256+seed],true,frame);return;}
+  if (parapet<.05) {deckCap(sink.buf('bldgRoof'),wings,ring,holes,y,colour,[code*256+seed],frame);return;}
   const inRing=offset(ring,-thick),b=sink.buf('bldgTrim'),x=[FINISH.metal,0];
-  cap(sink.buf('bldgRoof'),inRing,holes,y,colour,[code*256+seed],true,frame);
+  deckCap(sink.buf('bldgRoof'),wings,inRing,holes,y,colour,[code*256+seed],frame);
   for (let i=0;i<ring.length;i++) {
     const j=(i+1)%ring.length,a=ring[i],c=ring[j],ia=inRing[i],ic=inRing[j];
     // Coping.
@@ -131,6 +137,8 @@ export function coveredByRoofPiece(pieces,ring,y,x,z) {
     return Math.abs(dx*c+dz*s)<q.w/2+1.25 && Math.abs(dz*c-dx*s)<q.d/2+1.25;
   });
 }
+/** Is this the glass over a mall's walk? No unit stands on it. */
+export const underGlass=(p,x,z)=>Boolean(p.roofGlass?.some(g=>Math.hypot(g.x-x,g.z-z)<g.r));
 export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,avoid=[]}={}) {
   const A=Math.abs(area(ring));
   if (A<55) return;
@@ -139,7 +147,7 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   if (seams) divisionCaps(sink,p,y,avoid);
   const emit=(kind,x,y,z,...args)=>{
     if (seams?.some(q=>overlapsRect(q,{x,z,w:args[1],d:args[3],angle:-args[0]},.35))) return;
-    if (p.roofPhoto && !p.roofPhoto.color(x,z)) return;
+    if (p.roofPhoto && !p.roofPhoto.color(x,z) || underGlass(p,x,z)) return;
     if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
   };

@@ -520,7 +520,8 @@ const fragment=kind=>/* glsl */`
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
-    if (localBox.w>0. && range<95.) {
+    // On the high tier the light itself knows what stands about (bounce-field.js), and the sun is not dimmed for it.
+    if (localBox.w>0. && range<95. && !streetLit()) {
       vec2 uv=(w-localBox.xz)*localBox.w;
       float fade=localFade(uv)*(1.-smoothstep(54.,95.,range));
       // Sky blocked by the nearest wall and the broader canopy. The

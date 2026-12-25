@@ -4,24 +4,26 @@ import {climateOf,warmth} from './season-climate.js';
 import {COVER} from './sky-cover.js';
 
 // direct: what of the sun comes through. more: how much light the sky itself gives beside a bare blue one. veil: how far that light
-// has lost its blue. air: how much thicker than on a clean day the air is. wet: rain that has just gone, still lying.
+// has lost its blue. air: how much thicker than on a clean day the air is. wet: rain that has just gone, still lying. relief: how much
+// more its cloud is made to tell dark from light than in the picture, whose maker had evened it out. of: whose picture it is, if not its own;
+// milk: how far the horizon has gone white in it.
 export const SKIES={
-  fair:{direct:1,more:1.06,veil:.05,air:1,wet:0},
-  clear:{direct:1,more:.96,veil:0,air:.9,wet:0},
-  high:{direct:.94,more:1.16,veil:.25,air:1.15,wet:0},
+  fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0},
+  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0},
+  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0},
   broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0},
-  grey:{direct:.045,more:3.2,veil:.92,air:1.7,wet:.22},
-  haze:{direct:.8,more:1.5,veil:.55,air:2,wet:0},
-  veil:{direct:.74,more:1.45,veil:.5,air:1.5,wet:0},
-  white:{direct:.05,more:3.3,veil:.9,air:1.5,wet:0},
-  rained:{direct:.09,more:3,veil:.85,air:1.8,wet:.9},
+  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9},
+  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45},
+  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45},
+  white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.
 const LOOKS=[
-  ({damp})=>({clear:.62-.2*damp,high:.2,veil:.06,haze:.06+.34*damp}),
-  ({damp})=>({fair:.46,clear:.2-.1*damp,high:.2,haze:.08+.22*damp}),
-  ({damp})=>({fair:.5,broken:.25,veil:.17,haze:.08+.1*damp}),
+  ({damp})=>({clear:.62-.2*damp,high:.2,veil:.06,haze:.04+.16*damp}),
+  ({damp})=>({fair:.46,clear:.2-.1*damp,high:.2,haze:.05+.12*damp}),
+  ({damp})=>({fair:.5,broken:.25,veil:.17,haze:.05+.07*damp}),
   ({rain})=>({broken:.6,veil:.4,rained:.14*rain}),
   ({rain})=>({white:.55,grey:.27,rained:.1+.12*rain}),
 ];

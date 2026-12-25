@@ -54,7 +54,14 @@ export function emitShell(sink,o) {
         const r=a[(i+3)%4];
         return Math.hypot(q[0]-r[0],q[1]-r[1])>1e-4;
       });
-      if (pts.length>2) wallPolygon(sink,F,pts,top,bands,seed,face.line.u*face.line.ru+face.line.v*face.line.rv);
+      if (pts.length<3) continue;
+      const at=face.line.u*face.line.ru+face.line.v*face.line.rv,cuts=p.ground?o.cuts?.(face,s) ?? []:[];
+      if (!cuts.length) {wallPolygon(sink,F,pts,top,bands,seed,at);continue;}
+      // Every unit of a row in its own skin; what lies past the last one keeps the house's.
+      for (const c of [...cuts,{s0:-1e4,s1:cuts[0].s0,bands},{s0:cuts.at(-1).s1,s1:1e4,bands}]) {
+        const part=clip(clip(pts,1,0,-c.s0),-1,0,c.s1);
+        if (part.length>2) wallPolygon(sink,F,part,top,c.bands.map(q=>({...q})),seed,at);
+      }
     }
   }
   const edges=emitRoof(sink,o);
@@ -170,9 +177,9 @@ export function cornerBoards(sink,place,faces,solids,style,{base,width=.11,proud
 
 /** Standard cladding bands of a house wall. All heights relative to the floor. */
 export function houseBands(style,{front,face,solid,floorLow=-.12,split=false}) {
-  const out=[{to:floorLow,code:WALL.concrete,colour:style.foundation}];
+  const out=[{to:floorLow,code:style.skirt ?? WALL.concrete,colour:style.foundation}];
   const isFront=face.side===front;
-  if (style.wainscot && isFront && !solid.low0) out.push({to:Math.min(style.wainscot.height,solid.eave-.02),code:style.wainscot.code,colour:style.wainscot.colour});
+  if (style.wainscot && (isFront || style.wainscot.round) && !solid.low0) out.push({to:Math.min(style.wainscot.height,solid.eave-.02),code:style.wainscot.code,colour:style.wainscot.colour});
   // A split level changes over its sunken floor.
   const storeyTop=solid.storeys===1.5?1.22:2.64;
   if (style.accent && solid.eave>3.6) out.push({to:storeyTop,code:style.code,colour:style.wall},{to:style.gable?solid.eave:undefined,code:style.accent.code,colour:style.accent.colour});

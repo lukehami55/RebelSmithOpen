@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {clipped} from './props-shapes.js';
 
 export const cols=4,rows=9;
-export const LOT_CELLS={accessible:10,corral:11,menu:12,special:13,clearance:14,air:15};
+export const LOT_CELLS={accessible:10,corral:11,menu:12,special:13,clearance:14,air:15,leasing:35};
 
 /** Draws the lot signs into the prop atlas. cell(i, f) clips to one 128 px square; ctx is its 2d context. */
 export function drawLotCells(ctx,cell) {
@@ -32,6 +32,10 @@ export function drawLotCells(ctx,cell) {
   cell(LOT_CELLS.clearance,()=>{
     ctx.fillStyle='#e8bd22';ctx.fillRect(0,0,128,128);ctx.fillStyle='#171717';ctx.fillRect(0,46,128,36);ctx.fillStyle='#f2c62c';ctx.textAlign='center';ctx.font='bold 17px Arial';ctx.fillText('CLEARANCE 9 FT',64,70);
     for (let k=-1;k<9;k++) for (const y of [0,82]) {ctx.fillStyle='#171717';ctx.beginPath();ctx.moveTo(k*28,y+46);ctx.lineTo(k*28+14,y+46);ctx.lineTo(k*28+34,y);ctx.lineTo(k*28+20,y);ctx.fill();}
+  });
+  cell(LOT_CELLS.leasing,()=>{
+    ctx.fillStyle='#2f4a3f';ctx.fillRect(0,0,128,128);ctx.strokeStyle='#d8cfae';ctx.lineWidth=3;ctx.strokeRect(7,7,114,114);ctx.fillStyle='#f0ead6';ctx.textAlign='center';ctx.font='bold 19px Georgia';ctx.fillText('APARTMENT',64,42);ctx.fillText('HOMES',64,63);
+    ctx.fillStyle='#b8432f';ctx.fillRect(14,76,100,30);ctx.fillStyle='#fff8ea';ctx.font='bold 15px Arial';ctx.fillText('NOW LEASING',64,96);
   });
   cell(LOT_CELLS.air,()=>{
     ctx.fillStyle='#b3202a';ctx.fillRect(0,0,128,128);ctx.fillStyle='#f4f2ec';ctx.textAlign='center';ctx.font='bold 46px Arial';ctx.fillText('AIR',64,58);ctx.font='bold 24px Arial';ctx.fillText('VACUUM',64,96);

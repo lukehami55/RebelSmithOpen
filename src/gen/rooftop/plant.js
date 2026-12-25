@@ -2,7 +2,7 @@
 // Fit whole rows to exposed deck polygons, in the building's axes. Keep a
 // service aisle between paired rows and a clear strip along the parapet.
 import {area} from '../buildings/poly.js';
-import {coveredByRoofPiece} from '../buildings/flat.js';
+import {coveredByRoofPiece,underGlass} from '../buildings/flat.js';
 import {bounds,fits,overlapsRect} from './geometry.js';
 
 export function plantBank(deck,frame,seed,limit,reserved=[],cooling=false) {
@@ -40,7 +40,7 @@ export function emitPlant(sink,p,deck,frame,limit) {
   const bank=plantBank(deck,frame,p.seed,limit,reserved),tone=.84+(p.seed%7)*.036;
   let count=0;
   for (const {x,z,w,d,angle} of bank) {
-    if (p.roofPhoto && !p.roofPhoto.color(x,z)) continue;
+    if (p.roofPhoto && !p.roofPhoto.color(x,z) || underGlass(p,x,z)) continue;
     const args=[-angle,w,w*.47,d,0,[tone,tone,tone]];
     if (p.deferredUnits) p.deferredUnits.push({kind:'bldgRTU',x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance('bldgRTU',x,y,z,...args);

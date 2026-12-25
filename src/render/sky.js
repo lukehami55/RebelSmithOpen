@@ -38,7 +38,7 @@ const EVEN=[.97,1,1.06];
 const TOWN=[1,.86,.7];
 const LUMA=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
 // A camera sets its white by the sun it is under, so by day the sun is hardly yellow; only a low one shows its colour.
-const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.65,.37],3.35],[16,[1,.82,.61],3.65],[30,[1,.925,.79],3.76],[40,[1,.95,.85],3.84],[90,[1,.965,.9],3.94]];
+const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.69,.42],3.3],[16,[1,.875,.71],3.55],[30,[1,.96,.86],3.65],[40,[1,.98,.905],3.74],[90,[1,.99,.945],3.86]];
 const MOON={colour:[.6,.73,1],strength:.3};
 
 /** Climate is a proxy for atmospheric moisture. Thin air deepens the blue and
@@ -95,7 +95,7 @@ export function moonAt(hour,lat=40,phase=season(),lon=env.season.lon) {
 const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);return new THREE.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),-Math.cos(e)*Math.cos(a));};
 
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float turn,mirror,cloudy,day,night,dusk,white,contrast,cover,thin,lunar;
+uniform sampler2D map;uniform float turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
@@ -103,6 +103,9 @@ vec3 skyColour(vec3 d){
   // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
   // astronomical sun should produce a hot spot, including when it sits below the clouds.
   vec3 p=textureLod(map,vec2(a*.15915494+.5,asin(min(up,1.))*.63661977),0.).rgb*${REACH.toFixed(1)};
+  if (relief>1.) p*=clamp(pow(max(dot(p,vec3(.2126,.7152,.0722)),.01)/mean,relief-1.),.45,1.35);
+  // Bare sky goes deeper upward than the pictures, as street photographs have it; cloud keeps its white.
+  p*=mix(vec3(1.),vec3(.7,.82,.82),smoothstep(1.4,2.6,p.b/max(p.r,.01))*smoothstep(.04,.42,up));
   float t=clamp(.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5)),0.,1.);
   // Where the photograph is white rather than blue there is cloud.
   float cloud=cloudy*(1.-smoothstep(1.06,2.1,p.b/max(p.r,.01)))*smoothstep(.02,.16,d.y),body=mix(.55,clamp(dot(min(p,vec3(1.6)),vec3(.333)),0.,1.6),cloudy);
@@ -136,9 +139,24 @@ vec3 skyColour(vec3 d){
   return c+vec3(.25,.32,.45)*pow(max(0.,dot(d,moon)),900.)*.25*night*lunar;
 }`;
 
+const pictureOf=name=>SKIES[name].of ?? name;
+/** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */
+function photoOf(name) {
+  const {milk=0}=SKIES[name],own=PHOTOS[pictureOf(name)];
+  if (!milk) return own;
+  const pale=c=>c.map(v=>v+(1.18*LUMA(c)+.06-v)*milk);
+  return {...own,away:pale(own.away),toward:pale(own.toward),highAway:pale(own.highAway),highToward:pale(own.highToward)};
+}
+/** How bright the sky is in the middle of its picture's range, away from the horizon. */
+function meanOf({cells}) {
+  let sum=0,n=0;
+  for (let i=0;i<CELLS[0]*(CELLS[1]-2)*3;i+=3) {sum+=Math.log(Math.max(.01,LUMA(cells.slice(i,i+3))));n++;}
+  return Math.exp(sum/n);
+}
+
 /** The small copy of a sky, drawn until its picture is here: the same light and nearly the same look. */
 function stand(name) {
-  const [w,h]=CELLS,{cells}=PHOTOS[name],data=new Uint16Array(w*h*4);
+  const [w,h]=CELLS,{cells}=PHOTOS[pictureOf(name)],data=new Uint16Array(w*h*4);
   for (let y=0;y<h;y++) for (let x=0;x<w;x++) for (let k=0;k<4;k++) data[((h-1-y)*w+x)*4+k]=THREE.DataUtils.toHalfFloat(k<3?cells[(y*w+x)*3+k]/REACH:1);
   return dress(new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType));
 }
@@ -164,7 +182,7 @@ async function picture(url) {
 export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=40}={}) {
   let kind=SKIES.fair,photo=PHOTOS.fair,name='fair',turn=0;
   installChunks();
-  const v=()=>new THREE.Vector3(),u={map:{value:stand(name)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
+  const v=()=>new THREE.Vector3(),u={map:{value:stand(name)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
     contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
@@ -274,7 +292,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     const gain=sum.toArray().map((w,k)=>state.light[k]/Math.max(w,1e-5));
     // Walls and all that faces down are lit off the ground: about half of a street's ground lies in the sun.
     const sun=sky.light,rgb=sun.colour.toArray(),level=sun.intensity*Math.max(0,sun.direction.y)*.55;
-    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k])/Math.PI*4*Math.PI/total);
+    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k]));
+    sky.skylight=state.light;sky.below=ground.slice();
+    for (let k=0;k<3;k++) ground[k]*=4/total;
     c.forEach((q,j)=>q.set(q.x*gain[0]+below[j]*ground[0],q.y*gain[1]+below[j]*ground[1],q.z*gain[2]+below[j]*ground[2]));
   }
   const sky={dome,probe,ready:base===null,coming:null,get name() {return name;},sun:new THREE.Vector3(),light:{direction:new THREE.Vector3(),colour:new THREE.Color(),intensity:0},environment:null,hour,night:0,exposure:1,ambient:1,
@@ -283,15 +303,15 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       u.mirror.value=next.mirror ?? 1;
       if (next.name===name && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
       const mine=name=next.name;
-      kind=SKIES[name];photo=PHOTOS[name];
+      kind=SKIES[name];photo=photoOf(name);
       env.weather.damp=kind.wet;
       updateWetness();
       u.map.value.dispose();
-      u.map.value=stand(name);u.cloudy.value=photo.white;
+      u.map.value=stand(name);u.cloudy.value=photo.white;u.relief.value=kind.relief ?? 1;u.mean.value=meanOf(photo);
       if (base===null) return Promise.resolve();
       sky.ready=false;
       const done=()=>{fetched.delete(mine);if (mine===name) {sky.ready=true;sky.coming=null;}};
-      return sky.coming=(fetched.get(mine) ?? picture(`${base}${mine}.webp`)).then(texture=>{
+      return sky.coming=(fetched.get(mine) ?? picture(`${base}${pictureOf(mine)}.webp`)).then(texture=>{
         if (mine!==name || sky.ready) {texture.dispose();return;}
         u.map.value.dispose();
         u.map.value=texture;
@@ -301,7 +321,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     /** Fetches a sky's picture ahead of choose(), so that light and picture change in one step. */
     fetch(next) {
       if (base===null || next.name===name) return Promise.resolve();
-      if (!fetched.has(next.name)) fetched.set(next.name,picture(`${base}${next.name}.webp`));
+      if (!fetched.has(next.name)) fetched.set(next.name,picture(`${base}${pictureOf(next.name)}.webp`));
       return fetched.get(next.name).catch(()=>{});
     },
     /** Everything the hour decides. Cheap enough to call while a slider moves. */

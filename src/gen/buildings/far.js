@@ -7,20 +7,28 @@ import {floorsFor,SIDE} from './houseplan.js';
 import {placement} from './shell.js';
 import {envelope,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
+import {unitCuts} from './types.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
+import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
 import {whole} from './fronts.js';
-import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront,retailRoof} from './retail.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
+import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {mansard} from '../brands/pieces.js';
-import {area,cleanRing,segmentDistance} from './poly.js';
-import {farParts} from './parts.js';
+import {area,cleanRing,inside,segmentDistance} from './poly.js';
+import {farParts,farPortal,farStore} from './parts.js';
+import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
+import {garden,gardenEnd} from './garden.js';
+import {arrival} from './arrival.js';
+import {mainFront} from './frontage.js';
+import {stripFar,stripForm} from './stripfront.js';
+import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop} from './trades.js';
@@ -38,6 +46,7 @@ export function farWall(code,c) {
 export function farRoof(code,c) {
   return scale(c,{[ROOF.shingle]:.945,[ROOF.tile]:.83,[ROOF.seam]:.95,[ROOF.membrane]:.965,[ROOF.gravel]:.98}[code] ?? .95);
 }
+const wingTone=p=>c=>farRoof(p.finish.roof?.code,c);
 const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
 const PLAIN=[0,0,0,0],ROOFED=[0,0,0,2],PANEL=[0,0,0,3];
 
@@ -58,18 +67,18 @@ function shell(sink,o) {
   const {place,solids,base}=o;
   for (const face of wallFaces(solids)) {
     const F=place.face(face.line),s=solids[face.solid],role=o.role(face.side),n=o.floors(s),fh=o.fh;
-    for (const q of face.spans) {
+    for (const q of o.units?face.spans.flatMap(v=>byUnit(v,o.units(face))):face.spans) {
       const b0=q.ground?base:q.b0-.05,b1=q.ground?base:q.b1-.05,len=q.s1-q.s0,level=Math.abs(q.t0-q.t1)<.05;
-      const colour=o.colour(role,s),low=Math.min(q.t0,q.t1),top=Math.min(low,n*fh+.3);
+      const colour=q.skin?farWall(q.skin.code ?? o.code,q.skin.wall):o.colour(role,s),low=Math.min(q.t0,q.t1),top=Math.min(low,n*fh+.3);
       const spacing=o.spacing(role),bays=Math.max(1,Math.round((len-Math.min(1.5,len*.28)-.4)/spacing)),bay=len/bays;
       const width=o.window(role),win=q.ground && len>2 && n>0?[byte(Math.min(.8,width/bay)),byte(1.45/fh),byte(.72/fh),1]:PLAIN;
       if (q.ground && top>.9) {
-        const two=o.split?.(role,s),cut=two?.y;
+        const foot=q.skin?.wainscot,two=q.skin?(foot?{y:foot.height,above:colour}:null):o.split?.(role,s),cut=two?.y;
         if (cut<top) {
-          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],colour,win,bays/len,1/fh,q.s0);
+          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
           wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
         } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
-        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
+        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
       } else {
         // Wall over a lower roof goes on in what it is beside that roof.
         const two=o.split?.(role,s),c=level?(two && low>two.y+.3?two.above:colour):o.gable?.(s) ?? colour;
@@ -79,16 +88,23 @@ function shell(sink,o) {
   }
 }
 
+// A stretch of wall in the skins of the units along it.
+function byUnit(q,units) {
+  if (!q.ground || !units.length) return [q];
+  if (Math.abs(q.t0-q.t1)>.05) {const m=(q.s0+q.s1)/2;return [{...q,skin:units.find(c=>m>c.s0 && m<c.s1)?.skin}];}
+  const cuts=[{s0:q.s0,s1:units[0].s0},...units,{s0:units.at(-1).s1,s1:q.s1}];
+  return cuts.map(c=>({...q,s0:Math.max(q.s0,c.s0),s1:Math.min(q.s1,c.s1),skin:c.skin})).filter(c=>c.s1-c.s0>.05);
+}
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
   const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
-  const lower=role=>role!=='front' || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
+  const lower=role=>role!=='front' && !style.wainscot?.round || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
   // Under a porch the wall lies in shade.
   const shaded=(role,s)=>role==='front' && (s.inset===null || porchRoof && !s.porch);
-  shell(sink,{place,solids,base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
+  shell(sink,{place,solids,code:style.code,gabled:Boolean(style.gable),units:d.units && (face=>unitCuts(d,style,face)),base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
     role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
     colour:(role,s)=>{
       const c=lower(role);
@@ -137,8 +153,21 @@ function courtWalls(b,holes,base,top,colour) {
 function block(sink,p,o) {
   const ring=p.b.holes?.length?p.reg.ring:coarse(p.reg.ring,o.eps ?? .45),edges=ringEdges(ring,p),b=sink.buf('bldgFar','far',false);
   for (const e of edges) {
-    const w=o.windows?.(e),colour=o.colour(e);
+    const w=o.skip && Math.abs(e.nx*o.skip.nx+e.nz*o.skip.nz-1)<.02 && Math.abs((e.b[0]-o.skip.b[0])*e.nx+(e.b[1]-o.skip.b[1])*e.nz)<1?null:o.windows?.(e),colour=o.colour(e);
     const F=(s,y)=>e.F(s,y);
+    // A big store keeps its foot, its head and its entrance block.
+    const pal=o.store?.(e);
+    if (pal) {
+      const up=o.top-o.floor+(o.lift?.(e) ?? 0);
+      farStore(b,e,{s0:0,s1:e.len,t0:up,t1:up,ground:true},{b0:o.base,b1:o.base,floor:o.floor},pal,farWall);
+      const at=o.door?.(e);
+      if (at) farPortal(b,{e,s:at.s,len:e.len},doorLevel(o.floor,o.ground?.(e,at.s)),o.top,pal,farWall,at.width,at.lift);
+      const plot=at && gardenEnd(p,e,at.s);
+      if (plot) garden(sink,p,e,plot,{floor:o.floor,top:o.top,roofY:o.top-1},true);
+      const way=o.gate?.(e);
+      if (way) gate(sink,e,way.s,way.w,{floor:doorLevel(o.floor,o.ground?.(e,way.s)),top:o.top,colour:pal.wall,far:true});
+      continue;
+    }
     if (!w || e.len<2) {wall(sink,F,[[0,o.base],[e.len,o.base],[e.len,o.top],[0,o.top]],colour,PLAIN,0,0);continue;}
     const n=Math.max(1,Math.round(e.len/w.bay)),bay=e.len/n,top=Math.min(o.top,o.floor+w.rows*w.fh+.02);
     const cuts=o.split && o.floor+o.split<top?[[o.base,o.floor+o.split,colour],[o.floor+o.split,top,o.above]]:[[o.base,top,colour]];
@@ -146,10 +175,18 @@ function block(sink,p,o) {
     if (o.top-top>.1) wall(sink,F,[[0,top],[e.len,top],[e.len,o.top],[0,o.top]],o.upper?.(e) ?? colour,PLAIN,0,0);
   }
   if (o.roofY!==undefined) {
-    cap(b,ring,p.b.holes ?? [],o.roofY,o.roof,ROOFED,true,p.reg.frame);
+    deckCap(b,o.wings,ring,p.b.holes ?? [],o.roofY,o.roof,ROOFED,p.reg.frame,wingTone(p));
     courtWalls(b,p.b.holes,o.base,o.top,o.colour);
   }
   return {ring,edges};
+}
+/** What the walls of a big store or a mall show from afar, by edge. */
+function storeWalls(p) {
+  const edges=ringEdges(p.reg.ring,p),stores=p.mall?storeFronts(p,edges):null,gates=[],r=p.brand?recipeById(p.brand):null,main=mainFront(edges),near=(a,b)=>a && Math.abs(a.nx*b.nx+a.nz*b.nz-1)<.02 && Math.hypot(a.at(a.len/2)[0]-b.at(b.len/2)[0],a.at(a.len/2)[1]-b.at(b.len/2)[1])<4;
+  const own=e=>p.mall?blockAt(p,...e.at(e.len/2,-1)):null;
+  return {store:e=>own(e)?.pal ?? p.finish.pal,lift:e=>own(e)?.lift ?? 0,
+    door:e=>{const b=own(e);if (b) return near(stores.get(b),e)?{s:e.len/2}:null;return !p.mall && near(main,e) && p.door?.s!=null?{s:Math.max(6,Math.min(e.len-6,p.door.s)),width:r?.entryWidth,lift:r?.entryLift}:null;},
+    gate:e=>p.mall && !own(e)?gateOn(p,e,gates):null};
 }
 function decks(sink,p,o) {
   for (const r of roofLevels(p)?.raised ?? []) {
@@ -194,7 +231,7 @@ function farBlock(sink,p,tile,plan) {
       }
       if (pitch?.partial) cap(sink.buf('bldgFar','far',false),ring,[],top-.04,roof,ROOFED,true,reg.frame);
       if (pitch) {pitched(sink,p,floor,pitch,pitchStyle(p),farWall(s.style===3?WALL.panel:s.code,s.style===3?scale(s.colour,.6):s.colour));return;}
-      cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
+      deckCap(sink.buf('bldgFar','far',false),p.wings,ring,p.b.holes ?? [],top-parapet,roof,ROOFED,reg.frame,wingTone(p));
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
       if (plant?.tank) drawWaterTank(sink,p,plant,top-parapet,true);
       else if (plant) {
@@ -207,12 +244,25 @@ function farBlock(sink,p,tile,plan) {
     }
     case 'apartment': {
       const floor=Math.max(front+.16,g.hi-.9),{solids,eave,ST,top,storeys}=apartmentSolids(p),{lower,upper}=finish.pal;
-      const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),split=lower===upper?Infinity:ST*Math.max(1,storeys>3?storeys-1:1);
+      const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),look=p.flats,split=lower===upper?Infinity:ST*lowerFloors(look,storeys);
       if (solids) {
         const place=placement(reg.frame,floor);
         shell(sink,{place,solids,base:base-floor,fh:ST,floors:()=>storeys,role:side=>side===p.front?'front':side===(p.front+2)%4?'rear':'side',colour:()=>c0,split:()=>({y:split,above:c1}),spacing:()=>3.95,window:()=>1.55,gable:()=>c1});
         roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+      } else if (look.head==='mansard') {
+        const steep=farRoof(ROOF.shingle,style.roof);
+        block(sink,p,{base,floor,top:floor+top+.3,roofY:floor+eave,roof,colour:()=>c0,upper:()=>steep,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys-.14,w:1.55,h:1.5,sill:.7}:null});
       } else block(sink,p,{base,floor,top:floor+top,roofY:floor+eave,roof,colour:()=>c0,split,above:c1,upper:()=>split<Infinity?c1:c0,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys,w:1.55,h:1.5,sill:.7}:null});
+      // What stands before the walls of a new block, and the open stairs and balconies set into the others.
+      if (look.relief && !solids || look.hall==='open') for (const e of ringEdges(reg.ring,p)) {
+        const role=e.role==='other'?'side':e.role,bays=flatBays(look,e.len,{role,at:role==='front'?walkAt(p,(e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2,e.nx,e.nz,e.len):null});
+        if (look.hall==='open') for (const b of bays) if (b.kind==='hall') wall(sink,(s,y)=>e.F(s,y,.12),[[b.s-b.w/2,floor],[b.s+b.w/2,floor],[b.s+b.w/2,floor+storeys*ST-.4],[b.s-b.w/2,floor+storeys*ST-.4]],scale(c0,.42),PLAIN,0,0);
+        if (look.relief && !solids) for (const q of flatRelief(look,bays,e.len)) {
+          const f=finish.pal.accents[q.i%finish.pal.accents.length],c=farWall(f.code,f.colour),y0=floor+ST-.12,y1=floor+top+.4,n=Math.max(1,Math.round((q.s1-q.s0)/3.95));
+          polygon(sink.buf('bldgFar','far',false),[e.F(q.s0,y0,.55),e.F(q.s1,y0,.55),e.F(q.s1,y1,.55),e.F(q.s0,y1,.55)],c,(_,i)=>[i%3?n:0,i<2?1:storeys+.3],[byte(1.7/((q.s1-q.s0)/n)),byte(1.8/ST),byte(.45/ST),1]);
+          for (const [s,k] of [[q.s0,1],[q.s1,-1]]) wall(sink,(t,y)=>e.F(s,y,k>0?t:.55-t),[[0,y0],[.55,y0],[.55,y1],[0,y1]],c,PLAIN,0,0);
+        }
+      }
       return;
     }
     case 'parking': {
@@ -269,7 +319,12 @@ function farBlock(sink,p,tile,plan) {
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
-      block(sink,p,{base,floor,top,roofY:pitch?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5});
+      // The long front of a strip keeps its steps.
+      const face=kind==='strip' && !pitch && !shopRoof?.skirt && finish.pal && !p.wharf?mainFront(edges):null,row=face?.len>=15?face:null;
+      block(sink,p,{base,floor,top,roofY:pitch || p.mall?undefined:top-parapet,roof:covering,wings:p.wings,ground:(e,s)=>tile.height(...e.at(s,.4)),colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5,...kind==='bigbox' && finish.pal && !p.wharf?storeWalls(p):{},skip:row});
+      if (row) stripFar(sink.buf('bldgFar','far',false),p,row,edges,{floor,top,form:stripForm(p,row,edges,{floor,top,grade:s=>tile.height(...row.at(s,.4))}),pal:finish.pal,wall:farWall,roof:farRoof});
+      if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
+      if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
       if (pitch) {
         const seam=kind==='barn' || kind==='warehouse';
         pitched(sink,p,floor,pitch,shopRoof && finish.tint?{roofCode:ROOF.seam,roof:finish.tint}:seam?{roofCode:ROOF.seam,roof:finish.seam}:style,c,hall && finish.painted?covering:null);
@@ -332,6 +387,7 @@ export function generateFarBuildings(input) {
     const before=sink.counts().far,p=hydrate(recipe);
     try {
       if (p.parts) farParts(sink,p,tile,{farWall,farRoof});else if (p.design) farHouse(sink,p,tile);else farBlock(sink,p,tile,plan);
+      arrival(sink,p,tile,true);
     } catch (error) {errors.push(`far ${p.id} ${p.kind}: ${error.stack ?? error}`);}
     const c=classes[p.kind] ??= {count:0,far:0};
     c.count++;c.far+=sink.counts().far-before;

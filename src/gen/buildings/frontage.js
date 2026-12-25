@@ -3,6 +3,7 @@
 import {SIDE} from './roof.js';
 import {ringEdges} from './flat.js';
 import {inside} from './poly.js';
+import {flatBays} from './flats.js';
 
 /** Project the approach into wall coordinates (s along the wall, out in front). */
 export function approach(hint,x,z,nx,nz) {
@@ -129,6 +130,9 @@ export const apartmentBays=(p,len)=>Math.max(1,Math.round((len-.6)/(3.7+.1*(p.se
 export function apartmentDoor(p,paths) {
   const e=mainFront(ringEdges(p.reg.ring,p));
   if (!e || e.len<5) return null;
+  // Where the walls have stairs of their own, one of them; else anywhere on the front.
+  const halls=p.flats?flatBays(p.flats,e.len).filter(b=>b.kind==='hall'):[];
+  if (halls.length) return nearestDoor(p,e,paths,halls.map(b=>({s:b.s,width:2.2})));
   const n=apartmentBays(p,e.len),w=(e.len-.6)/n;
   return nearestDoor(p,e,paths,Array.from({length:n},(_,i)=>({s:.3+(i+.5)*w,width:2.2})));
 }

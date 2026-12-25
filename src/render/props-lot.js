@@ -36,8 +36,22 @@ export function lotKinds(make) {
       wall.translate(cartX,(h+.58)/2,z));
   }
   corral.push(rod([cartX-.28,.94,-.41],[cartX+.28,.94,-.41],.028,C.red,4,.028,true));
+  // The dumpster in its pen: three sides of boards on posts, two gates, one ajar.
+  const pen=[];
+  const fence=(x0,z0,x1,z1)=>{const l=Math.hypot(x1-x0,z1-z0),a=-Math.atan2(z1-z0,x1-x0);
+    pen.push(at(box(l,1.62,.05,'#8a7358'),(x0+x1)/2,.95,(z0+z1)/2,0,a),at(box(l,.07,.09,'#6d5a45'),(x0+x1)/2,1.78,(z0+z1)/2,0,a),at(box(.12,1.95,.12,'#6d5a45'),x0,.9,z0,0,a));};
+  fence(-1.95,1.6,-1.95,-1.6);fence(-1.95,-1.6,1.95,-1.6);fence(1.95,-1.6,1.95,1.6);fence(-1.95,1.6,-.1,1.62);fence(1.95,1.6,1.15,3.2);
+  pen.push(box(3.9,.62,3.3,C.concrete,0,-.26,0),
+    at(slab([[-.72,.18],[.62,.18],[.72,1.05],[-.72,1.38]],1.82,'#2f5a45'),0,0,-.45,0,-Math.PI/2),box(1.94,.09,.09,'#264a39',0,1.05,.27),
+    ...[-.47,.47].map(x=>at(box(.88,.035,1.42,C.black),x,1.27,-.46,.225)),...[-.99,.99].map(x=>box(.14,.17,.9,'#264a39',x,.86,-.45)));
+  // One stall's length of a roof on a single row of posts, sheet over two purlins.
+  const cover=[box(2.7,.06,5.5,'#cfcdc4',0,2.42,-.1),box(2.7,.2,.05,'#8f8b80',0,2.36,-2.86),box(2.7,.2,.05,'#8f8b80',0,2.36,2.66),
+    ...[-1.7,1.5].map(z=>box(2.7,.14,.07,C.steel,0,2.32,z)),box(.13,2.6,.13,'#8f8b80',1.35,1.1,2),box(.09,.18,4.6,'#8f8b80',1.35,2.22,0)];
+  const leasing=[box(2.5,.3,.62,C.concrete,0,0,0),box(2.36,1.05,.4,'#8a5b49',0,.62,0),box(2.56,.1,.56,'#b8ad98',0,1.2,0),...[-1.06,1.06].map(x=>box(.34,1.5,.5,'#8a5b49',x,.72,0)),
+    panel(1.6,.86,LOT_CELLS.leasing,0,.66,.206),panel(1.6,.86,LOT_CELLS.leasing,0,0,0).rotateY(Math.PI).translate(0,.66,-.206)];
   const stop=at(slab([[-.115,-.23],[.115,-.23],[.115,.055],[.073,.145],[-.073,.145],[-.115,.055]],1.83,'#b5b2a6'),0,0,0,0,Math.PI/2);
   return {
+    'flats.pen':make(pen,190),'flats.carport':make(cover,420),'flats.sign':make(leasing,210),
     'lot.accessible':make([post(1.92,true),box(.31,.46,.017,C.galv,0,1.75,.006),panel(.31,.46,LOT_CELLS.accessible,0,1.75,.016),
       turned([[.094,-.22],[.094,.82],[.088,.866],[.051,.89]],C.yellow,8).translate(0,0,-.03)],120),
     'lot.stop':make([stop,...[-.68,.68].map(x=>cyl(.019,.019,.009,C.iron,x,.145,0,6)),...[-.46,.46].map(x=>at(box(.24,.009,.057,'#d5ba71'),x,.103,.094,1.13))],95,false),
