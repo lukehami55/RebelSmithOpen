@@ -21,8 +21,8 @@ float laid(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,
 float darkness(){
   float busy=vSheet.r,age=vSheet.g,side=vSheet.a*16.;
   int what=int(vSheet.b*255.+.5);
-  bool slab=(what&2)!=0;
-  float lane=float(what>>3);
+  bool slab=(what&2)!=0,overlaid=(what&64)!=0,chips=(what&128)!=0;
+  float lane=float((what>>3)&7);
   // Where a lane ends at a crossing its marks pale out over the last metres, as its traffic does.
   float whole=(what&4)!=0?1.:smoothstep(0.,.05,busy);
   vec2 n=vPlace*uAnchor.xy+uAnchor.zw;
@@ -32,7 +32,9 @@ float darkness(){
   float slow=lNoise(vec2(v*.045,3.)),swing=(lNoise(vec2(v*.021,9.))-.5)*.3;
   float oil=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
-  keep*=1.-busy*(mix(.26,.40,smoothstep(.6,1.,busy))*oil*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
+  keep*=1.-busy*(mix(.26,.40,smoothstep(.6,1.,busy))*oil*(.55+.9*slow)*(.75+.5*blot)*(chips?.5:1.)+.07*(1.-paths));
+  // Tar comes up through the chips where the wheels press them in: black, shining ribbons, here thick, there gone.
+  if (chips) keep*=1.-(.3+.7*busy)*(.12+.34*smoothstep(.45,.8,lNoise(vec2(v*.018,27.+lane))))*exp(-pow((abs(u)-.9)/mix(.2,.36,lNoise(vec2(v*.07,6.))),2.))*(.6+.4*blot);
   // Long, faint streaks the way everything rolls.
   keep*=1.-(.08*lNoise(vec2(u*2.6+lane*9.,v*.12))*(1.-smoothstep(.15,.4,px))+.055*lNoise(vec2(u*7.3+lane*9.,v*.31))*(1.-smoothstep(.05,.14,px)));
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
@@ -43,36 +45,41 @@ float darkness(){
     keep*=1.-.13*lHash(vec2(id,2.+lane))*clamp(2.-fine,0.,1.);
     if (lHash(vec2(id,17.))>.9) keep*=1.-.5*laid(fract(v/4.57)*4.57-2.2-(lNoise(n*1.3)-.5)*.7,.01,pz);
     if ((what&1)!=0) keep*=1.-.55*laid(u-side,.012,px)-.12*laid(u-side,.09,px);
-  } else if (old>0. && vRange<190.) {
+  } else if (vRange<190.) {
     float ragged=lNoise(n*1.9)-.5,rough=fine<.09?(lNoise(n*9.)-.5)*(1.-smoothstep(.03,.09,fine)):0.;
-    // One lane in five of an old road has been laid anew, or worn faster, from one cut across to the next.
-    float strip=v/160.+.37*lane,piece=floor(strip);
-    if (lHash(vec2(piece,41.+lane))<.22*worn) keep*=1.-(.07+.13*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*160./pz,0.,1.);
+    // Tar is black on any road, so on a bleached one it takes away more.
+    float black=mix(.42,.84,age),shut=chips?.3:1.;
+    // Lane by lane: a long stretch of one is newer, and one lane in five of an old road has been laid anew from one cut across to the next.
+    float coat=v/430.+.29*lane,part=floor(coat),strip=v/140.+.37*lane,piece=floor(strip);
+    if (!chips && lHash(vec2(part,47.+lane))<.3) keep*=1.-old*(.05+.2*lHash(vec2(part,48.+lane)))*clamp((.5-abs(coat-part-.5))*430./pz,0.,1.);
+    if (lHash(vec2(piece,41.+lane))<.24*worn*shut) keep*=1.-(.1+.36*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
     // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
-    if ((what&1)!=0) {
-      float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));
-      keep*=1.-old*(gap*.5*laid(at,.012,px)*(1.-tar)+tar*.56*laid(at,.055+.03*rough,px));
+    if ((what&1)!=0 && !chips) {
+      float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=overlaid?1.:smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));
+      keep*=1.-old*(gap*.5*laid(at,.012,px)*(1.-tar)+tar*black*laid(at,.055+.03*rough,px));
     }
     // Cracks straight across, where the cold has pulled the mat apart: one every fifteen metres or so of an old road, none in a new one.
-    float cell=v/13.,id=floor(cell),pick=lHash(vec2(id,5.));
-    if (pick<(.25+.6*worn)*mix(.4,1.05,uFrost)) {
-      float at=(cell-id)*13.-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
-      float tar=step(mix(.8,.34,uFrost),lHash(vec2(id,12.)));
-      keep*=1.-old*mix(.5*laid(at,.011,pz),.58*laid(at,.05+.045*rough,pz),tar);
+    // Asphalt over a concrete road breaks over every joint of it, twenty feet apart, dead straight but for its ragged lips.
+    float step_=overlaid?6.1:13.,cell=v/step_,id=floor(cell),pick=lHash(vec2(id,5.));
+    if (pick<(overlaid?.55+.45*worn:(.25+.6*worn)*mix(.4,1.05,uFrost)*shut)) {
+      float at=overlaid?(cell-id)*step_-3.+.1*(lNoise(n*.45+id*3.1)-.5)-.09*ragged-.03*rough
+        :(cell-id)*step_-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
+      float tar=overlaid?smoothstep(.45,.55,lNoise(vec2(v*.006,57.))):step(mix(.8,.34,uFrost),lHash(vec2(id,12.)));
+      keep*=1.-max(old,overlaid?.45:0.)*mix(.5*laid(at,.012,pz)+(overlaid?.12*laid(at,.16,pz):0.),black*laid(at,.05+.045*rough,pz),tar);
     }
-    // Wandering cracks along the wheel paths.
+    // Cracks along the wheel paths, some of them sealed too.
     float run=lNoise(vec2(v*.023,71.+lane*3.));
-    if (run>.56) {
-      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.+lane))-.5)-(lNoise(vec2(v*.21,14.))-.5)*.8-.10*ragged-.03*rough;
-      keep*=1.-worn*smoothstep(.56,.62,run)*.55*laid(at,.045+.04*rough,px);
+    if (run>.56 && !chips) {
+      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.+lane))-.5)-(lNoise(vec2(v*.085,14.))-.5)*.5-.14*ragged-.04*rough,tar=step(.5,lHash(vec2(floor(v/90.),13.+lane)));
+      keep*=1.-worn*smoothstep(.56,.62,run)*mix(.5*laid(at,.014,px),black*laid(at,.045+.04*rough,px),tar);
     }
-    // A square cut out and filled again.
+    // A square cut out and filled again, black while it is new.
     float plot=v/41.+.31*lane,q=floor(plot)+lane*57.;
-    if (lHash(vec2(q,23.))<.10+.22*worn) {
+    if (lHash(vec2(q,23.))<(.10+.24*worn)*(chips?.6:1.)) {
       vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,fract(plot)*41.-10.-20.*lHash(vec2(q,27.)));
       vec2 d=abs(at)-size,cover=clamp(.5-d/vec2(px,pz),0.,1.);
-      float in_=cover.x*cover.y,rim=max(laid(d.x,.04,px)*step(d.y,0.),laid(d.y,.04,pz)*step(d.x,0.));
-      keep*=1.-old*(in_*(.10+.16*lHash(vec2(q,28.)))+.4*rim);
+      float in_=cover.x*cover.y,rim=max(laid(d.x,.04,px)*step(d.y,0.),laid(d.y,.04,pz)*step(d.x,0.)),fresh=lHash(vec2(q,28.));
+      keep*=1.-old*(in_*(.08+.5*fresh*fresh)+.4*rim);
     }
   }
   // A trench for a main or a service, cut straight across every lane and filled with newer, blacker stuff.

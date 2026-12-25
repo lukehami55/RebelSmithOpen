@@ -4,6 +4,7 @@ import {samples,project,pointAt} from '../../core/line.js';
 import {Placer,footOf} from './place.js';
 import {sidewalkGroups,rackGroup,hydrantOnWalk} from './sidewalk.js';
 import {gutterDrain} from './drain.js';
+import {culverts} from './culverts.js';
 import {roadNames} from './names.js';
 import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -392,6 +393,7 @@ export function generateProps(tile) {
     }
   }
 
+  culverts(tile,put,edges);
   warningSigns(put,edges.filter(e=>overlaps(e.box,tile.bounds,20)));
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
   // Mailboxes at the mouth of residential drives.

@@ -17,6 +17,8 @@ import {awning} from './retail.js';
 import {shopOpening,shopGlass,shopSign} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
 import {fillShops,soloTrade} from './shop-trades.js';
+import {glassRoom,roomFor} from './glassroom.js';
+import {stationGlass} from './stationfront.js';
 
 // A directory can list a whole centre. A wall sign needs a projection into this
 // actual unit. Where several names fall in one unit the surest keeps it, and the
@@ -241,10 +243,12 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
   }
 }
 
+/** Counter restaurants built or last dressed between about 1980 and 2000. */
+const lounge=p=>p.finish?.generation==='earlier' && p.brand!=='tacobell' && p.f.area>210 || p.brand==='fast-food' && p.f.year>=1976 && p.f.year<2000 && p.f.area>180;
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high,roofSkirt}) {
   const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? soloTrade(p),name=r?.text || t?.text || '';
-  const food=Boolean(t?.food || r?.food);
+  const food=Boolean(t?.food || r?.food),station=Boolean(r?.fuel || p.biz?.fuel);
   const display=shopPane(sink,e.F,floor,seed,food,t);
   // A raised cabinet can bridge the shallow painted bands. Keep a
   // dedicated band above the glazing even on a low single-storey pad.
@@ -329,10 +333,24 @@ export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,grou
     display(c,floor+.02,Math.min(2,w*.5),head-floor-.05,OPEN.entrance,pal.frame,seed+3&255,.2);
     if (entry!=='tower' && entry!=='portal' && entry!=='gable') {entryShade(sink,e,c,head,shadeDepth(sink,p,e,c-1.8,c+1.8,1.3),pal,r?.profile);face.block(c-1.8,c+1.8,head,head+.22);}
   }
+  if (station && primary && !skirt && !pitch && entry!=='gable') {
+    const depth=shadeDepth(sink,p,e,.5,e.len-.5,1.15);
+    for (const [a,b] of entry==='tower' || entry==='portal'?[[.4,c-w/2-.05],[c+w/2+.05,e.len-.4]]:[[.4,c-1.85],[c+1.85,e.len-.4]]) if (b-a>1) box(sink.buf('bldgTrim'),e.F,a,b,head+.02,head+.2,0,depth,pal.coping,[FINISH.metal,0],'b');
+    face.block(0,e.len,head,head+.22);
+  }
   // Dining-room glazing either side of the door; a working end stays solid.
   const gap=primary && e.len>5?[c-w/2-(entry==='blade'?1:.35),c+w/2+.35]:[e.len*.5,e.len*.5],sill=.75,runs=[[.7,gap[0]],[gap[1],e.len-.7]];
+  // The glazed lean-to of an earlier generation stands before the longer run.
+  const lean=primary && food && lounge(p) && !pitch && !station && e.len>11?runs[0][1]-runs[0][0]>=runs[1][1]-runs[1][0]?0:1:-1;
   for (const [k,[a,b]] of runs.entries()) {
     const len=b-a;
+    if (k===lean && len>=4 && roomFor(sink,e,a,Math.min(b,a+10))) {glassRoom(sink,e,a,Math.min(b,a+10),{floor,head:skirt?head+.1:head+.3,pal,seed:seed+k*29});face.block(a,b,head,head+.35);continue;}
+    if (station) {
+      // Under a low eave the glass goes up beside the sign, which hangs over the door.
+      const over=Math.max(head,Math.min(floor+2.35,top-.5));
+      if (primary && len>=1.6) {stationGlass(sink,e,a,b,{floor,head:over,pal,seed:seed+k*3,display});if (over>head) face.block(a,b,head,over+.05);}
+      continue;
+    }
     if (len<1.6 || !primary && k===1 && e.len>16) continue;
     const m=Math.max(1,Math.round(len/2.6)),ww=len/m;
     if (r?.visor && !skirt && !pitch) {
