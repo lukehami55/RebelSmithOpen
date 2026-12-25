@@ -41,7 +41,7 @@ export function lotKinds(make) {
   const fence=(x0,z0,x1,z1)=>{const l=Math.hypot(x1-x0,z1-z0),a=-Math.atan2(z1-z0,x1-x0);
     pen.push(at(box(l,1.62,.05,'#8a7358'),(x0+x1)/2,.95,(z0+z1)/2,0,a),at(box(l,.07,.09,'#6d5a45'),(x0+x1)/2,1.78,(z0+z1)/2,0,a),at(box(.12,1.95,.12,'#6d5a45'),x0,.9,z0,0,a));};
   fence(-1.95,1.6,-1.95,-1.6);fence(-1.95,-1.6,1.95,-1.6);fence(1.95,-1.6,1.95,1.6);fence(-1.95,1.6,-.1,1.62);fence(1.95,1.6,1.15,3.2);
-  pen.push(box(3.9,.12,3.3,C.concrete,0,-.01,0),
+  pen.push(box(3.9,.62,3.3,C.concrete,0,-.26,0),
     at(slab([[-.72,.18],[.62,.18],[.72,1.05],[-.72,1.38]],1.82,'#2f5a45'),0,0,-.45,0,-Math.PI/2),box(1.94,.09,.09,'#264a39',0,1.05,.27),
     ...[-.47,.47].map(x=>at(box(.88,.035,1.42,C.black),x,1.27,-.46,.225)),...[-.99,.99].map(x=>box(.14,.17,.9,'#264a39',x,.86,-.45)));
   // One stall's length of a roof on a single row of posts, sheet over two purlins.

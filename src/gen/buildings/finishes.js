@@ -119,6 +119,22 @@ export function officeForm(p,height) {
   return 'punched';
 }
 
+/**
+ * A tower people live in, by the years it went up: punched brick over a stone foot and under a cornice before the war, plain brick
+ * after it, stacked balconies on concrete and tan brick from 1960, precast and brick from the eighties, wide glass and panels since.
+ * clad: 0 plaster, 1 brick, 2 panel, 3 stone or concrete. every: a balcony on each n-th bay.
+ */
+export function homeTower(p,height,random) {
+  const known=p.f.year || p.built?.year || {old:1926,mid:1968,new:2010}[p.era] || 1975;
+  // The tallest among old houses are seldom of their age.
+  const year=!p.f.year && known<1955 && height>45 && random()<.45?2009:known;
+  if (year<1942) return {year,age:'old',style:0,clad:random()<.8?1:3,every:3};
+  if (year<1960) return {year,age:'plain',style:random()<.85?0:8,clad:1,every:4};
+  if (year<1984) return {year,age:'slab',style:weighted(random,[[8,5],[0,2],[1,2]]),clad:weighted(random,[[1,4],[3,3.4],[2,1.2],[0,.8]]),every:2};
+  if (year<2004) return {year,age:'late',style:weighted(random,[[8,4],[0,3],[1,2]]),clad:weighted(random,[[1,3.4],[3,3.4],[0,2]]),every:3};
+  return {year,age:'new',style:weighted(random,[[8,4],[1,2],[4,2],[3,height>45?3:.4]]),clad:weighted(random,[[2,4.5],[1,2.4],[3,1.8]]),every:3};
+}
+
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
   const b=p.b,random=rng(hashString(String(b.parentId ?? b.family ?? b.id))^0x77);
@@ -133,10 +149,11 @@ export function towerFinish(p) {
   if (form==='suburban') {style=2;clad??=height<12?1:2;}
   if (form==='punched') {style=0;clad??=p.era==='old' || masonryBlock(p,height)?1:3;}
   if (form==='curtain') style=3;
-  style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
+  const home=residential?homeTower(p,height,random):null;
+  style??=ward?0:home?home.style:use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
-  clad??=residential?weighted(random,[[1,4],[2,2],[3,1.4],[0,1.6]]):weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
+  clad??=home?home.clad:weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
   const adobe=(/adobe/.test(mat) || p.district?.adobe && !mat && !b.facadeColor) && height<24 && style!==3;
   if (adobe) clad=0;
   const sunny=['florida','desert','california'].includes(p.district?.group);
@@ -144,11 +161,11 @@ export function towerFinish(p) {
   // A glass curtain drawn over an explicitly mapped masonry finish hides
   // the mapped material entirely. Retain broad windows between solid piers.
   if (style===3 && mat && !/glass/.test(mat) && mappedWall(b)?.clad) style=4;
-  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
+  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?home?.age==='old'?WALLS.brick:[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
   const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
-  return {use,form,residential,style,clad,colour,bay:form==='brutalist'?3.1:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
-    floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:random()<.6?[.05,.05,.05]:[.4,.4,.4]};
+  return {use,form,residential,age:home?.age ?? null,every:home?.every ?? 3,style,clad,colour,bay:form==='brutalist'?3.1:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
+    floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:(home?.age==='old'?random()*0+.9:random())<.6?[.05,.05,.05]:[.4,.4,.4]};
 }
 
 // Resolve explicit materials after the ordinary finish draws. Changing
@@ -248,7 +265,7 @@ export function finishOf(p) {
     }
     case 'parking': finish={colour:random()<.25?brickColour(random):pick(random,WALLS.concrete),roof:{colour:ROOFS.gravel[0],code:ROOF.membrane}};break;
     case 'tower': case 'midrise': case 'office': case 'hotel': {
-      const t=towerFinish(p),code=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][t.clad],same=random()<.5 || t.use==='medical' && t.clad===1;
+      const t=towerFinish(p),code=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][t.clad],same=random()<.5 && t.age!=='old' || t.use==='medical' && t.clad===1;
       finish={...t,code,baseCode:same?code:WALL.concrete,baseColour:same?t.colour:stoneColour(random),roof:flatRoof(p,random)};
       break;
     }

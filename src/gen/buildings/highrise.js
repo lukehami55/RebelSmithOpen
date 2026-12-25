@@ -65,7 +65,9 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
       streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
     } else facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
     wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
-    if (!pitch) copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
+    if (!pitch) copingEdge(sink,e,top,s.age==='old'?s.baseColour:scale(s.colour,.5),s.age==='old'?{h:.75,o:.42}:{h:.28,o:.05});
+    // A belt of the same stone under the top floor.
+    if (s.age==='old' && levels>4 && bodyTop-cut-fh>y0+podium+fh) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,bodyTop-cut-fh-.16,bodyTop-cut-fh+.08,0,.1,s.baseColour,[FINISH.concrete,0],'b');
     if (podium) {
       box(sink.buf('bldgTrim','all',false),e.F,-.1,e.len+.1,y0+podium-.18,y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3),[FINISH.concrete,0],'b');
     }
@@ -265,15 +267,15 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
   const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),rail=sink.buf('bldgTrim','all',false),F=e.F;
   const glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
-  const odd=Math.floor(random()*3);
+  const every=s.every ?? 3,odd=Math.floor(random()*every);
   if (levels<2) return;
   for (let i=0;i<n;i++) {
-    if ((i+odd)%3) continue;
+    if ((i+odd)%every) continue;
     // The stack shares a guard finish and cantilever. Shallow Juliet
     // guards leave the door protected without another full projecting deck.
-    const stack=Math.floor((i+odd)/3),shallow=(stack+odd)%3===1;
+    const stack=Math.floor((i+odd)/every),shallow=s.age!=='slab' && (stack+odd)%3===1;
     const c=w*(i+.5),half=shallow?Math.min(w*.46,1.12):w*.46,l=c-half,r=c+half,reach=shallow?.38:1.4;
-    const pane=shallow?[.32,.35,.36]:stack%2?[.21,.26,.26]:[.16,.19,.2];
+    const pane=s.age==='slab'?mix(s.colour,[.5,.48,.44],.5):shallow?[.32,.35,.36]:stack%2?[.21,.26,.26]:[.16,.19,.2];
     for (let k=0;k<levels;k++) {
       const y=y0+k*fh;
       box(b,e.F,l,r,y-.16,y+.02,0,reach,[.45,.44,.42],[FINISH.concrete,0],'b');

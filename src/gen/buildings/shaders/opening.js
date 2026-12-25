@@ -34,6 +34,7 @@ varying vec2 vUV2;
 varying vec4 vOpen;
 varying vec2 vCase;
 float roomCoverage;
+uniform float uTime;
 ${SUN_LOCAL}
 ${REVEAL}
 ${WINDOW_LIGHT}
@@ -572,17 +573,41 @@ const SURFACE=/* glsl */`
         // Etched privacy film with one clear reveal above the kick plate.
         cover=bBand(c.y-floorY,.44,1.32,px)*.68;
       }
-      if (!shop && !dark && style>-.5 && (style<5.5 || style>16.5)) {
-        if (r1<.42) {                                            // blinds
-          float drop=.14+.66*r2b;
-          float slat=bStripe(c.y/.035,.14,.82,px/.035);
-          cover=smoothstep(-px,px,c.y-h*(1.-drop))*(.28+.72*slat);
-        } else if (r1<.8) {                                      // drapes
-          float side=.13+.16*r2b+.015*sin(c.y*3.);
-          float fromEdge=min(c.x,w-c.x)/w;
+      bool living=windowStyle && !shop && !dark;
+      if (living) {
+        // One household buys one kind of blind for most of its windows, and leaves each
+        // at its own height. Neighbours differ, so a wall of windows shows who lives where.
+        float home=bHash(floor((corner.xz+.25)/18.)+floor((corner.y+.25)/6.)*17.);
+        float kind=mix(home,r3,step(.72,r1)),hue=fract(home*37.3),fine=1.-smoothstep(.01,.05,px);
+        vec3 pale=mix(vec3(.80,.79,.75),vec3(.71,.65,.53),step(.62,hue));
+        if (style<5.5 && style>4.5 && kind<.44) {                // upright slats on a patio door
+          float gone=step(.55,r2b)*(.35+.5*r3);
+          cover=smoothstep(-px,px,c.x-w*gone)*(.42+.58*bStripe(c.x/.089,.08,.86,px/.089));
+          cloth=pale;
+        } else if (kind<.36) {                                   // slatted blinds, most of them right down
+          float drop=r2b<.52?1.:.22+.7*fract(r2b*9.7),open=step(.6,fract(r2b*23.1));
+          float slat=bStripe(c.y/.045,.10,mix(.93,.56,open),px/.045);
+          cover=smoothstep(-px,px,c.y-h*(1.-drop))*(.2+.8*slat);
+          cloth=mix(pale,vec3(.27,.155,.085),step(.9,hue));      // some are stained wood
+        } else if (kind<.54) {                                   // a plain shade on a roller
+          float lip=c.y-h*(.72-.72*fract(r2b*5.3)*step(.4,r2b));
+          cover=smoothstep(-px,px,lip);
+          cloth=pale*(1.-.25*(1.-smoothstep(.02,.03+px,lip)));
+        } else if (kind<.86) {                                   // curtains: drawn back, drawn, or a sheer across the pane
+          float side=kind>.79?.51:.14+.17*r2b+.02*sin(c.y*2.6);
+          float fromEdge=min(c.x,w-c.x)/w,fold=sin(c.x*41.+sin(c.y*1.7)*.8)*fine;
           cover=1.-smoothstep(side-px/w,side+px/w,fromEdge);
-          cloth*=.8+.22*sin(c.x*46.+sin(c.y*2.)*.8)*(1.-smoothstep(.01,.05,px));
-          cloth*=mix(vec3(1.),vec3(.8,.84,.9),step(.6,r3));
+          cloth=hue<.5?pale:hue<.66?vec3(.40,.44,.50):hue<.80?vec3(.47,.36,.25):hue<.91?vec3(.21,.24,.31):vec3(.42,.15,.11);
+          float sheer=(1.-cover)*step(.66,fract(home*11.9))*(.46+.10*fold);
+          cloth=mix(vec3(.80,.80,.78),cloth,cover)*(.84+.16*fold);
+          cover=max(cover,sheer);
+        }
+        // A plant or a row of things on the sill, against the dark of the room.
+        float sill=fract(r2b*61.7);
+        if (sill<.13 && fine>0. && cover<.9) {
+          float along=(c.x/w-.5-.3*(r3-.5))/(.13+.14*r1),lobe=sin(c.x*31.+r3*9.)*.5+sin(c.x*67.)*.3;
+          float top=(.17+.20*r1)*(1.-along*along)+.05*lobe,leaf=bBand(c.y,0.,max(top,.0),max(px,.008))*step(abs(along),1.);
+          room=mix(room,mix(vec3(.035,.075,.022),vec3(.16,.085,.05),step(c.y,.10))*(.7+.5*bHash(floor(c*36.))),leaf*fine*(1.-cover));
         }
       }
       // One reflected probe sample. Only the frame receives the exterior
@@ -598,11 +623,25 @@ const SURFACE=/* glsl */`
       vec3 inside;
       if (!commercial) {
         vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
-        inside=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);
+        inside=mix(daylight,cloth*(living?.34:.30),cover)*(1.-.98*uNight);
         float shift=tenantLight(r3,true);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
         vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
-        inside+=occupied*duskLight(r3,uNight)*warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover)*(dark?.48:1.);
+        vec3 evening=warmth*mix(.045+fall*.14+room*.56,cloth*.38,cover);
+        if (living) {
+          // Some rooms have only a television on, some a lamp with its shade by the wall.
+          float mood=fract(r2b*43.7);
+          if (mood<.15) evening=vec3(.34,.52,.95)*mix(.03+fall*.10+room*.3,cloth*.17,cover)
+            *(.82+.18*sin(uTime*.7+r3*40.)*sin(uTime*.31+r1*20.));
+          else if (mood>.5) {
+            float span=1.1+1.6*r1;
+            vec2 at=p+rd.xy/max(.05,-rd.z)*span-vec2(w*(.2+.6*r3),floorY+1.32);
+            float shade2=bBand(abs(at.x),0.,.19-.22*at.y,max(px,.01))*bBand(at.y,-.13,.15,max(px,.01));
+            evening*=.62;
+            evening+=warmth*(shade2*.95+.13*exp(-dot(at,at)*2.4))*mix(1.,.3,cover)*smoothstep(span-.1,span+.1,th*(-rd.z)+.2);
+          }
+        }
+        inside+=occupied*duskLight(r3,uNight)*evening*(dark?.48:1.);
       } else {
         vec3 behind=mix(room,cloth*.42,cover);
         // Lobbies keep security light. Shop doors and displays dim together,

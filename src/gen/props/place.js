@@ -60,7 +60,7 @@ export class Placer {
     // What has a broad foot stands on level ground.
     if (!shape.hu) return true;
     const h=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>this.tile.height(x+shape.ux*shape.hu*a-shape.uz*shape.hv*b,z+shape.uz*shape.hu*a+shape.ux*shape.hv*b));
-    return Math.max(...h)-Math.min(...h)<.22;
+    return Math.max(...h)-Math.min(...h)<(options.step ?? .22);
   }
   /** Nudges a wish outward until the piece's whole foot fits. */
   settle(kind,x,z,ox,oz,{yaw=0,max=3.2,...options}={}) {
