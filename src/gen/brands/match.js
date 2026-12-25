@@ -168,23 +168,43 @@ export function assignPlaces(buildings,places) {
   // A place point in the shop is at least as useful as one under the canopy.
   // Do not lend a brand to a nearby shed, school or occupied strip.
   for (const [canopy,place] of fuel) {
-    let best=null,least=34,known=null,named=null;
+    let best=null,least=Infinity,known=null,named=null,host=null;
     const brand=recipeFor(place);
     for (const b of shops) {
-      if (!/^(pad|retail|strip|warehouse|commercial|fuel|civic)$/.test(b.kind) || b.area<45 || b.area>1500) continue;
+      // Between the street and the pumps a low house of shops or desks is the station's own too, if nothing says otherwise.
+      const other=/^(mainstreet|office|midrise)$/.test(b.kind) && b.area<650 && !(b.height>9);
+      if (!other && !/^(pad|retail|strip|warehouse|commercial|fuel|civic)$/.test(b.kind) || b.area<45 || b.area>1500) continue;
       const biz=out.get(b.id),match=biz?.anchor && sameBusiness(biz.anchor.place,place);
-      if (!match && (biz || b.kind==='civic')) continue;
       const [w,n,e,s]=canopy.box;
+      // A convenience shop under a name of its own by a brand's pumps keeps its name, and is their shop.
+      if (!match && biz?.anchor && b.area<800 && /convenience|gas_station|fueling_station|truck_stop|food_mart/.test(biz.anchor.place.category ?? '') && b.box[0]<e+30 && b.box[2]>w-30 && b.box[1]<s+30 && b.box[3]>n-30) {
+        const d=Math.min(...b.ring.map(q=>edgeDistance(...q,canopy.ring)));
+        if (d<30 && (!host || d<host.d)) host={biz,d,b};
+        // Two records of one station, an old one and the present: the surer names the pumps as well.
+        const own=biz.anchor.place,pumps=out.get(canopy.id);
+        if (d<30 && pumps && recipeFor(own)?.fuel && /gas_station|fueling_station|truck_stop/.test(own.category) && own.confidence>place.confidence) pumps.anchor=biz.anchor;
+      }
+      if (!match && (biz || b.kind==='civic')) continue;
       if (b.box[0]>e+46 || b.box[2]<w-46 || b.box[1]>s+46 || b.box[3]<n-46) continue;
       const agrees=b.name && (sameBusiness(b,place) || brand?.text && fold(b.name)===fold(brand.text));
       if (!match && b.name && !agrees) continue;
       const d=Math.min(...b.ring.map(q=>edgeDistance(...q,canopy.ring)),...canopy.ring.map(q=>edgeDistance(...q,b.ring)));
       if (match && d<46 && (!known || d<known.d)) known={biz,d};
       if (agrees && d<34 && (!named || d<named.d)) named={b,d};
-      if (!match && d<least) {least=d;best=b;}
+      // The shop is the full-size building beside the pumps, not a shelter, a shed or a kiosk that stands a little nearer.
+      const cost=d+Math.max(0,240-b.area)*.06+(other?9:0);
+      if (!match && d<34 && !(b.height>0 && b.height<2.8) && cost<least) {least=cost;best=b;}
     }
     if (named) best=named.b;
     if (known) known.biz.fuel=true;
+    else if (host && !named) {
+      const own=host.biz.anchor.place;
+      host.biz.fuel=true;
+      // Of two brands at one station the surer is on the pumps and over the door, unless the shop has pumps of its own brand.
+      if (recipeFor(own)?.fuel && brand?.fuel && !sameBusiness(own,place) && place.confidence>own.confidence && ![...fuel].some(([c,p])=>c!==canopy && sameBusiness(p,own) && Math.min(...host.b.ring.map(q=>edgeDistance(...q,c.ring)))<40)) {
+        host.biz.anchor=tenant(place);host.biz.tenants=[host.biz.anchor];
+      }
+    }
     else if (best) out.set(best.id,{anchor:tenant(place),tenants:[tenant(place)],centre:'',fuel:true});
   }
   return out;
