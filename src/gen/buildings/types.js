@@ -6,6 +6,7 @@
 import {rng,hashPoint,hashString} from '../../core/rng.js';
 import {WALL,ROOF,mix,scale,rgb,luminance} from './style.js';
 import {WALLS,ROOFS,TRIM,SHUTTERS,DOORS,nearest} from './palette.js';
+import {wallShares} from './tract.js';
 
 /** 0..1: how much a year belongs to a type that came in from a to b and went out from c to d. */
 const years=(y,a,b,c,d)=>y<=a || y>=d?0:y<b?(y-a)/(b-a):y>c?(d-y)/(d-c):1;
@@ -77,6 +78,17 @@ export function typeOf(h,{seed,key=0,fix=[0,0]}) {
   return best;
 }
 
+// Share of new sided homes with a second wall of brick, and of stone and the like, in the nineties, the 2000s, the 2010s and since (Census
+// Bureau, Characteristics of New Housing, secondary exterior wall of homes in vinyl).
+const SECOND={northeast:[[22,6],[16,12],[11,18],[9,20]],midwest:[[38,4],[42,10],[32,27],[26,37]],south:[[25,2],[29,5],[27,19],[27,18]],west:[[29,4],[22,16],[16,36],[9,38]]};
+const REGION={northeast:'northeast',midwest:'midwest',south:'south',texas:'south',florida:'south'};
+/** The second wall of a sided house built since about 1980: 'brick', 'stone' or null. t: 0..1, its street's draw. */
+export function secondWall(year,group,t) {
+  const [brick,stone]=SECOND[REGION[group] ?? 'west'][Math.max(0,Math.min(3,Math.floor((year-1990)/10)))];
+  return t*100<brick?'brick':t*100<brick+stone?'stone':null;
+}
+const faced=(h,t,to)=>{const of=h.clad==='lap'?secondWall(h.year,h.group,t):null;return of && {of,to};};
+
 const pick=(r,list)=>list[Math.min(list.length-1,Math.floor(r()*list.length))];
 /**
  * How a house of a type is put together. r: its own random stream, s: its street's. -> {
@@ -119,12 +131,12 @@ const LOOKS={
   garrison:(h,r,s)=>({porch:r()<.55?{kind:'stoop'}:r()<.6?{kind:'portico',post:'box',depth:1.4,gable:true}:{kind:'full',post:s()<.5?'iron':'box',depth:1.7},over:.42,jetty:.34,below:h.clad==='brick',face:h.clad!=='brick' && r()<.8?{of:s()<.85?'brick':'stone',to:'floor'}:null,
     chimney:{at:r()<.55?'end':'none',w:.5},win:{spacing:2.8,w:1,tall:1.35,upper:'hung',living:r()<.5?'picture':'triple'},casing:.09,shutters:r()<.8,muntins:r()<.55,centre:true}),
   plainbox:(h,r)=>({porch:{kind:r()<.6?'stoop':'shed',post:'box',depth:1.4},over:.36,chimney:{at:r()<.35?'end':'none',w:.46},face:h.clad==='lap' && r()<.4?{of:'brick',to:'floor'}:null,win:{spacing:3,w:1,tall:1.35,upper:'hung',living:'triple'},casing:.09,shutters:r()<.45}),
-  garagefront:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','stoop','portico']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',chimney:{at:r()<.45?'end':'none',w:.62,clad:'wall'},face:h.clad==='lap' && s()<.62?{of:s()<.8?'brick':'stone',to:r()<.55?'eave':'floor'}:null,
+  garagefront:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','stoop','portico']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',chimney:{at:r()<.45?'end':'none',w:.62,clad:'wall'},face:faced(h,s(),r()<.55?'eave':'floor'),
     arch:'window',win:{spacing:3,w:1.05,tall:1.4,upper:'hung',living:'pair'},casing:.09,shutters:r()<.45,muntins:r()<.6,garageDoor:0}),
-  multigable:(h,r,s)=>({porch:{kind:pick(r,['full','gable','gable','shed']),post:'boxstone',depth:1.8,wide:.5},over:.36,gables:'several',chimney:{at:'none'},gableClad:pick(r,['batten','shake','batten',null]),face:h.clad==='lap' && s()<.72?{of:s()<.8?'stone':'brick',to:r()<.62?'sill':'floor'}:null,
+  multigable:(h,r,s)=>({porch:{kind:pick(r,['full','gable','gable','shed']),post:'boxstone',depth:1.8,wide:.5},over:.36,gables:'several',chimney:{at:'none'},gableClad:pick(r,['batten','shake','batten',null]),face:faced(h,s(),r()<.62?'sill':'floor'),
     win:{spacing:3,w:.98,tall:1.55,upper:'pair',living:'triple'},casing:.105,muntins:r()<.55,dark:r()<.3,garageDoor:2,brackets:r()<.35}),
   modernfarm:(h,r)=>({porch:{kind:r()<.6?'full':'gable',post:'box',depth:1.9,seam:true},over:.36,gables:'several',chimney:{at:'none'},gableClad:'batten',batten:r()<.6,white:true,win:{spacing:3,w:1,tall:1.65,upper:'pair',living:'triple'},casing:.08,muntins:r()<.5,dark:true,garageDoor:2}),
-  newranch:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','shed','full']),post:'boxstone',depth:1.7},over:.4,gables:'several',chimney:{at:'none'},gableClad:pick(r,['shake','batten',null]),face:h.clad==='lap' && s()<.7?{of:s()<.6?'stone':'brick',to:r()<.7?'sill':'eave'}:null,
+  newranch:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','shed','full']),post:'boxstone',depth:1.7},over:.4,gables:'several',chimney:{at:'none'},gableClad:pick(r,['shake','batten',null]),face:faced(h,s(),r()<.7?'sill':'eave'),
     win:{spacing:3,w:1,tall:1.5,upper:'hung',living:'triple'},casing:.1,muntins:r()<.5,garageDoor:2}),
   brickhouse:(h,r)=>({porch:{kind:pick(r,['gable','stoop','arch']),post:'pier',depth:1.6},over:.32,gables:'double',chimney:{at:r()<.35?'end':'none',w:.6},arch:'window',win:{spacing:3.1,w:1.05,tall:1.6,upper:'hung',living:'pair'},casing:0,shutters:r()<.3,muntins:r()<.6}),
   mediterranean:(h,r)=>({porch:{kind:r()<.7?'arch':'stoop',depth:1.8},over:.36,chimney:{at:'none'},gables:'double',arch:'window',tile:true,win:{spacing:3.2,w:1.2,tall:1.4,upper:'slider',living:'pair'},casing:.13,surround:true,muntins:r()<.35}),
@@ -170,8 +182,9 @@ export function roofFacts(obs,front) {
 const YEAR={old:1928,mid:1962,new:1996},WALL_OF={brick:'brick',stone:'stone',stucco:'stucco',block:'stucco',eifs:'stucco'};
 /** Gives a planned house its type, its look and the finishes that go with it. */
 export function giveType(p) {
-  const {f,reg,front,massing,obs,district,built,era}=p,[u0,v0,u1,v1]=reg.box,along=front%2,facts=roofFacts(obs,front);
-  const h={year:built?.year ?? YEAR[era] ?? 1975,group:district.group,form:massing.form,storeys:massing.storeys,wide:along?u1-u0:v1-v0,deep:along?v1-v0:u1-u0,area:f.area,clad:WALL_OF[p.style.main] ?? 'lap',...facts};
+  const {f,reg,front,massing,obs,district,built,era}=p,[u0,v0,u1,v1]=reg.box,along=front%2,facts=roofFacts(obs,front),year=built?.year ?? YEAR[era] ?? 1975,older=steepOld(facts,year,built?.spread ?? 20,district.group,massing.form);
+  if (older) inBrick(p);
+  const h={year:older?Math.min(year,1932):year,group:district.group,form:massing.form,storeys:massing.storeys,wide:along?u1-u0:v1-v0,deep:along?v1-v0:u1-u0,area:f.area,clad:WALL_OF[p.style.main] ?? 'lap',...facts};
   p.type=typeOf(h,{seed:f.seed,key:hashString(String(built?.key ?? '')),fix:f.fix});
   const look=lookOf(p.type,h,{seed:f.seed,fix:f.fix}),gap=f.near?.gap;
   // Houses close together keep their eaves to themselves.
@@ -196,9 +209,48 @@ export function raisedFloor(kind,year,group,fix,need,eave=null) {
  * What the houses of one row share, as the builder put them up side by side: the porch, the bay, the stone over the windows.
  * fix: nationwide metres; the row's own cell of 60 m decides.
  */
-export function rowLook(year,group,fix) {
-  const r=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x2f)),old=year<1946,porch=r(),bay=r(),stone=r(),post=r();
-  return {porch:old && porch<(year>1908?.62:.14),post:post<.5?'pier':post<.75?'box':'round',bay:old && year<1922 && bay<({northeast:.34,midwest:.5,california:.6}[group] ?? .15),stone:old && stone<.75,steps:year<1925};
+export function rowLook(year,group,fix,{storeys=2,width=5}={}) {
+  const r=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x2f)),old=year<1946,porch=r(),bay=r(),stone=r(),post=r(),head=r(),kind=r(),tall=storeys>=2.6;
+  // Porches came to rows after about 1905, with wider lots and two floors; three floors on a narrow lot open on a stoop. Bays belong to
+  // the decades before, and to the tall ones after: flat fronts under a cornice are the oldest.
+  const porched=old && porch<(tall || width<4.4?.05:year>1922?.62:year>1905?.5:.1);
+  const bays=old && !porched && width>=4.3 && year>1868 && bay<(year<1882?.2:year<1926?({northeast:.62,midwest:.55,california:.85}[group] ?? .4)*(tall?1.15:.9):.3);
+  return {porch:porched,post:post<.5?'pier':post<.75?'box':'round',bay:bays,oriel:kind<.24,stone:old && stone<.75,steps:year<1925,
+    // What closes the top: a bracketed cornice, or after 1905 a parapet behind a strip of slate or tile.
+    head:!old?'plain':year>1905 && head<(porched?.6:.3)?'pent':year<1926 && head<.93?'cornice':'plain',
+    // One in four of the tall rows of the sixties to the nineties had fronts of brown sandstone.
+    brownstone:year>1858 && year<1902 && tall && group==='northeast' && stone<.24};
+}
+/** The same of a planned building: its floors and the width of its lot from the street. */
+export const rowOf=p=>{const [u0,v0,u1,v1]=p.reg.box;return rowLook(p.built?.year ?? 1920,p.district.group,p.f.fix,{storeys:p.massing.storeys,width:p.front%2?u1-u0:v1-v0});};
+const PAINTED=['#d9d4c8','#c9c6bd','#e2ddd0','#8fa0a6','#b9a98c','#a9b3a4','#8a3b33','#5d6b78','#d8c79a'].map(rgb);
+/** One old brick front in six has been painted over, each by its own owner: the colour, or null. */
+export function paintedRow(seed) {
+  const r=rng((seed^0x2ab7)>>>0);
+  return r()<.16?PAINTED[Math.floor(r()*PAINTED.length)]:null;
+}
+/** A row house under a pitched roof, in the terms of a type: what its row shares, and since about 1965 what builders' town houses have. */
+export function rowTypeLook(year,group,fix,seed,{storeys,width,clad}) {
+  const q=rowLook(year,group,fix,{storeys,width}),r=rng((seed^0x10c4)>>>0),s=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x9d)),a=s(),b=s(),c=s(),d=s();
+  if (year<1946) return {type:'oldrow',porch:q.porch?{kind:'full',hip:true,post:q.post,depth:2,rail:true}:{kind:'stoop'},over:.22,bay:q.bay && width>5?{storeys:storeys>=2?2:1,at:'end',w:2.3}:null,chimney:{at:'ridge',w:.4},
+    win:{spacing:1.95,w:.9,tall:1.6,upper:'hung',living:'hung'},casing:.1,gables:'none'};
+  return {type:'newrow',porch:{kind:a<.55?'gable':'stoop',post:'box',depth:1.3,gable:true},over:.28,gables:b<.6?'small':'none',chimney:{at:'none'},face:faced({clad,year,group},c,r()<.5?'floor':'eave'),gableClad:year>1995 && d<.5?'shake':null,
+    win:{spacing:2.5,w:.98,tall:1.45,upper:a<.5?'pair':'hung',living:'pair'},casing:.09,shutters:b>.55,muntins:c<.6,garageDoor:year>1995?2:0};
+}
+
+/**
+ * The roof tells the years and the wall. Between the late forties and the eighties hardly anybody built houses under steep front gables:
+ * where the survey measured one among homes of those years, it was there before them, a house of the twenties or thirties. Of such
+ * houses brick is the commonest wall (field guides), so the odds the table gives for brick at the place (tract.js) count sixfold.
+ */
+export const steepOld=(facts,year,spread,group,form)=>facts.slope>=.78 && (facts.gable || facts.slope>=1) && year>1915 && year<1972 && (year<1950 || spread>=10) && form!=='ranch' && !/florida|desert/.test(group);
+function inBrick(p) {
+  const shares=wallShares(p.built),{style,district,f}=p;
+  if (!shares || p.b?.facadeMaterial || p.b?.facadeColor || style.main==='brick' || style.main==='stone') return;
+  // Half the draw is the street's: such houses came in groups. The mean of two draws falls under `most` as often as the odds say.
+  const own=rng((f.seed^0x7b1c)>>>0),street=rng(hashPoint(Math.floor(f.fix[0]/140),Math.floor(f.fix[1]/140),0x7b)),odds=shares.brick*6/(shares.brick*5+1),most=odds<.5?Math.sqrt(odds/2):1-Math.sqrt((1-odds)/2);
+  if ((own()+street())/2>most) return;
+  Object.assign(style,{main:'brick',code:WALL.brick,wall:WALLS.brick[district.brick[Math.floor(own()*district.brick.length)]],accent:null,wainscot:null});
 }
 
 const BLACK=rgb('#2c2d2e'),WHITE=TRIM[0];

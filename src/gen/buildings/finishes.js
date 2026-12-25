@@ -3,10 +3,12 @@
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
-import {wallOdds} from './tract.js';
+import {wallOdds,wallShares} from './tract.js';
+import {rowOf,paintedRow} from './types.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
 import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
+const BROWNSTONE=rgb('#6f5040');
 export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 // How sure each choice is, for whoever needs to know: a stated colour, a seen roof, or the shares of the neighbourhood. The odds of
 // a house's form by what it was read from, as counted against the records of homes in many counties.
@@ -231,9 +233,14 @@ export function finishOf(p) {
     default: {
       // Rows are built together: one brick, one cornice.
       const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5,rowChance=together();
-      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      // Since the sixties a row is walled like the houses of its place and years, with rather more brick.
+      const late=row && p.built?.year>=1965,own=late?wallShares(p.built)?.brick ?? .3:0;
+      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      const shared=row && !late?rowOf(p):null;
       const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
-      const colour=flatHouse && sunny && style.code!==WALL.stucco?stuccoColour(random):brick?(random()<.8?rowBrick:style.code===WALL.brick?style.wall:brickColour(random)):style.wall;
+      if (brick && shared?.brownstone) {finish={code:WALL.eifs,colour:BROWNSTONE,rowTrim:true,smooth:true,roof:flatRoof(p,random)};break;}
+      const paint=brick && shared?paintedRow(p.f.seed):null;
+      const colour=paint ?? (flatHouse && sunny && style.code!==WALL.stucco?stuccoColour(random):brick?(random()<.8?rowBrick:style.code===WALL.brick?style.wall:brickColour(random)):style.wall);
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};
     }
   }

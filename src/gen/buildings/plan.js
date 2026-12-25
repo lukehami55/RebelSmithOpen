@@ -10,7 +10,7 @@ import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {biomeGroup,districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
-import {giveType,raisedFloor} from './types.js';
+import {giveType,raisedFloor,rowTypeLook,wear} from './types.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
@@ -554,9 +554,16 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
       p.design=designHouse({...o,noGarage:true,model:{...p.model,porch:'stoop',front:'none',brow:false},massing:{storeys:1,mapped:0},district:{...district,pitch:.2,over:.12,hip:0}});
     } else if (kind==='rowhouse') {
+      const late=built?.year>=1965,[u0,v0,u1,v1]=reg.box,width=side%2?u1-u0:v1-v0;
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
-      const flat=obs?.good?obs.flat:f.near.touching && random()<(district.group==='northeast'?.8:.5);
-      if (form?form!=='flat':!flat) p.design=designHouse({...o,old:true,noGarage:true,entry:atEnd(),massing:{...mass,mapped:0}});
+      const flat=obs?.good?obs.flat:f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
+      if (form?form!=='flat':!flat) {
+        const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap'});
+        p.type=look.type;p.look=look;
+        p.style=wear(p.style,look,{year:built?.year ?? 1920,storeys:mass.storeys,clad:p.style.main},district,f.seed);
+        // Since the seventies the ground floor is a garage wherever the lot leaves room for a door beside it.
+        p.design=late?designHouse({...o,look,noGarage:!(width>5.2 && width<14 && built.year>=1970 && f.seed%10<7),entry:width>5.2?undefined:atEnd()}):designHouse({...o,look,old:true,noGarage:true,entry:atEnd(),massing:{...mass,mapped:0}});
+      }
     } else if (kind==='tripledecker') {
       if (form?form!=='flat':obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,entry:atEnd(),massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
