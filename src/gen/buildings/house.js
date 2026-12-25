@@ -153,6 +153,8 @@ export function buildHouse(sink,p,tile,ctx) {
       cantedBay({sink,F:place.face(f.line),s,w:B.w,depth:B.depth,y0:base,top,style,seed,win,floors:floors.slice(0,upper?2:1),
         band:style.wainscot && style.wainscot.height<1.3?style.wainscot:null,code:brickFront?style.wainscot.code:style.code,colour:brickFront?style.wainscot.colour:style.wall});
       anchors.push({...B,w:B.w+.3,top:upper?9:top+B.depth*.62+.15});
+      const l=f.line;
+      sink.colliders.push({type:'prism',ring:[[s-B.w/2,0],[s+B.w/2,0],[s+B.w/2-B.depth,B.depth],[s-B.w/2+B.depth,B.depth]].map(([t,o])=>reg.frame.world(l.u+l.ru*t+l.nu*o,l.v+l.rv*t+l.nv*o)),y0:floor+base,y1:floor+top,kind:'porch'});
     }
   }
   if (look.turret && !d.measured && d.door && d.storeys>=2) {
@@ -161,6 +163,7 @@ export function buildHouse(sink,p,tile,ctx) {
     const [c]=ends.sort((p,q)=>Math.hypot(q[0]-d.door.u,q[1]-d.door.v)-Math.hypot(p[0]-d.door.u,p[1]-d.door.v)),r=1.4,u=c[0]+(c[0]>(u0+u1)/2?-.55:.55),v=c[1]+(c[1]>(v0+v1)/2?-.55:.55);
     if (!m.rot && Math.hypot(c[0]-d.door.u,c[1]-d.door.v)>r+1.6 && !d.solids.some((s,i)=>i && s.walls && !s.dormer && s.side===d.front && !s.decor)) {
       turret(sink,place,{u,v,r,y0:base,eave:m.eave+.45,rise:3,style,seed,floors,facing:[nu,nv]});
+      sink.colliders.push({type:'prism',ring:Array.from({length:8},(_,k)=>reg.frame.world(u+r*Math.cos(k*Math.PI/4),v+r*Math.sin(k*Math.PI/4))),y0:floor+base,y1:floor+m.eave,kind:'porch'});
       for (const f of faces) {const l=f.line,t=(u-l.u)*l.ru+(v-l.v)*l.rv,o=(u-l.u)*l.nu+(v-l.v)*l.nv;if (o>-r && o<.6) anchors.push({side:f.side,u:l.u+l.ru*t,v:l.v+l.rv*t,w:r*2+.2,top:9});}
     }
   }
