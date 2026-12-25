@@ -35,7 +35,7 @@ export function edgeBoards(sink,place,faces,d,style) {
         board(b,F,next,end,-.045,.049,.14,style.trim,paint);
       }
       // Belt only where the cladding actually changes at the second floor.
-      if (style.accent && s.eave>3.6 && d.storeys!==1.5 && (!d.porch || f.side!==d.front) &&
+      if ((style.accent || style.belt) && s.eave>3.6 && d.storeys!==1.5 && (!d.porch || f.side!==d.front) &&
         Math.min(q.t0,q.t1)>2.9) board(b,F,a,end,2.72,.062,.16,style.trim,paint);
       if (over<.1) continue;
       if (Math.abs(q.t0-q.t1)>.02) {

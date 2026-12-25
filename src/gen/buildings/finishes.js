@@ -231,7 +231,7 @@ export function finishOf(p) {
     default: {
       // Rows are built together: one brick, one cornice.
       const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5;
-      const flatHouse=p.flat && !row && kind!=='tripledecker',brick=row && random()<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:row && random()<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
       const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
       const colour=flatHouse && sunny && style.code!==WALL.stucco?stuccoColour(random):brick?(random()<.8?rowBrick:style.code===WALL.brick?style.wall:brickColour(random)):style.wall;
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};

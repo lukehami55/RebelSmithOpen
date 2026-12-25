@@ -6,6 +6,7 @@ import {bay} from '../../gen/buildings/house-joinery.js';
 import {frontPorch,rearDeck} from '../../gen/buildings/porch.js';
 import {chimney} from '../../gen/buildings/houseparts.js';
 import {solid} from '../../gen/buildings/roof.js';
+import {wallFaces} from '../../gen/buildings/faces.js';
 import {placement,emitRoof,wallPolygon} from '../../gen/buildings/shell.js';
 import {frame} from '../../gen/buildings/poly.js';
 import {WALL,ROOF} from '../../gen/buildings/style.js';
@@ -56,10 +57,10 @@ export const architecture=[...openings,
   detail('rearDeck','Back door deck','Floor height determines whether the back door opens onto paving, stairs or a raised timber deck.',['buildings/porch.js:224','buildings/house.js:90'],
     [range('width','Deck width',3,5.2,.1,4,'m','seeded'),range('depth','Deck depth',2.6,3.7,.1,3,'m','seeded'),range('height','Door sill above yard',.2,2.4,.05,.8,'m','observed'),colours('stain','Timber stain',['#8c7a64','#9b8f7f','#7a6a58','#8b8580'],'seeded'),toggle('left','Steps on the left',true,'seeded')],
     (sink,o)=>{const finish=['#8c7a64','#9b8f7f','#7a6a58','#8b8580'].indexOf(o.stain),stream=[(o.width-3)/2.2,.5,(o.depth-2.6)/1.1,(finish+.5)/4,.6,o.left?.2:.8];rearDeck(sink,{place,face:{line:{u:0,v:0,ru:1,rv:0,nu:0,nv:1}},s:0,y:o.height,floor:0,grade:()=>0,style,random:()=>stream.shift() ?? .5,q:{s0:-5,s1:5},id:'deck',ctx:{nearBuildings:()=>[]}});},['Below a 0.38 m drop the kit can make a concrete slab. At 2.2 m of drop the stair opening closes.']),
-  detail('chimney','House chimney','A brick or clad stack reaches 0.75 m above the ridge.',['buildings/houseparts.js:9'],
+  detail('chimney','House chimney','A brick stack on the ridge, or one with a wide breast against the end wall, reaches 0.8 m above the ridge.',['buildings/houseparts.js:9'],
     [choice('position','Position',['ridge','gable'],'seeded'),choice('surface','Stack finish',['brick','siding'],'seeded')],
-    (s,o)=>{const values=[0,.5,.5,o.surface==='brick'?.2:.8,o.surface==='brick'?.2:undefined,o.position==='gable'?.2:.8,.1,.5].filter(v=>v!==undefined);
-      chimney(s,{p:{kind:'house',district:{group:'midwest'}},place,d:{solids:[solid({...roofBase,type:'gable',slope:.5})],front:1},style,random:()=>values.shift() ?? .5,base:0,seed:5,old:false});}),
+    (s,o)=>{const main=solid({...roofBase,type:'gable',slope:.5}),faces=wallFaces([main]),d={solids:[main],front:1},side=o.position==='gable'?0:null,f=faces.find(q=>q.side===0),l=f.line,k=l.len/2,u=l.u+l.ru*k+l.nu*.29,v=l.v+l.rv*k+l.nv*.29;
+      chimney(s,{flue:side===null?{u:0,v:.55,hu:.4,hv:.32,side,clad:o.surface==='brick'?null:'wall'}:{u,v,hu:.36,hv:.5,side,line:l,s:k,w:.5,t:.36,clad:o.surface==='brick'?null:'wall'},place,d,style,base:0,seed:5});}),
   detail('dormer','Gabled dormer','A small cross gable interrupts the host roof and carries a window.',['buildings/rooffit.js:164','buildings/house.js:94'],
     [range('width','Dormer width',1.4,5,.1,2.4,'m','observed'),...roofOpts],(s,o)=>{const main=solid({...roofBase,type:'gable',slope:.5}),d=solid({rect:[-o.width/2,0,o.width/2,2.5],eave:4.15,slope:o.pitch,type:'gable',axis:'v',over:[.3,.3,.3,0],dormer:true});roof(s,[main,d],o);pane(s,(x,y,z)=>[x,y,2.51+z],0,3.05,.9,1,OPEN.hung,TRIM[0],2);}),
   detail('roof','Roof forms','Roof planes meet at ridges, hips and valleys.',['buildings/roof.js:13','buildings/shell.js:65'],

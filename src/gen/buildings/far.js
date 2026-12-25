@@ -9,6 +9,7 @@ import {envelope,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
+import {whole} from './fronts.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront,retailRoof} from './retail.js';
 import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
@@ -76,7 +77,7 @@ function shell(sink,o) {
 
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
-  const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?26:9))),old=p.era==='old',walls=farWall(style.code,style.wall);
+  const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
   // Bands of the near wall, mixed by the height they cover.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   shell(sink,{place,solids,base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
@@ -84,7 +85,8 @@ function farHouse(sink,p,tile) {
     colour:(role,s)=>{
       let c=upper && s.eave>3.6?mix(walls,upper,.5):walls;
       if (wains && role==='front') c=mix(c,wains,Math.min(1,style.wainscot.height/Math.max(2.6,s.eave)));
-      return c;
+      // Under a porch the wall lies in shade.
+      return role==='front' && s.inset===null?scale(c,.62):c;
     },
     gable:s=>s.eave>3.6 && upper?upper:gable ?? walls,spacing:role=>role==='front'?(old?2.5:3.1):role==='rear'?3:(old?3.4:4.6),window:role=>role==='front'?1.45:role==='rear'?1.45:.72});
   roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));

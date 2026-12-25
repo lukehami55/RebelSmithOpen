@@ -148,10 +148,13 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
 }
 
 /** Positions along a run, kept clear of blocked stretches. */
-function columns(a,b,spacing,blocked,minGap=.7) {
+function columns(a,b,spacing,blocked,minGap=.7,odd=false) {
   const len=b-a;
   if (len<1.3) return [];
-  const n=Math.max(1,Math.round((len-.4)/spacing)),out=[];
+  let n=Math.max(1,Math.round((len-.4)/spacing));
+  // A door in the middle has a window over it and as many on either side.
+  if (odd && n>1 && n%2===0) n+=(len-.4)/spacing>n?1:-1;
+  const out=[];
   for (let i=0;i<n;i++) {
     const s=a+len*(i+.5)/n;
     if (blocked.every(([p,q])=>s<p-minGap || s>q+minGap)) out.push(s);
@@ -170,13 +173,19 @@ function columns(a,b,spacing,blocked,minGap=.7) {
 
 /**
  * Lays windows out on all wall faces of a house.
- * o: {faces, solids, front, old, random, groundAt(F,s)->relative ground height, anchors:[{side,u,v,w,top}], clearance(face,s)->m to neighbour}
+ * o: {faces, solids, front, old, win (what the type of the house has: types.js), attics (walls over a porch under the main roof), random, groundAt(F,s)->relative ground height, anchors:[{side,u,v,w,top}], clearance(face,s)->m to neighbour}
  * -> [{face,s,y,w,h,style,role}]
  */
 export function layoutWindows(o) {
   const {faces,solids,front,random,old,floorsOf,anchors}=o,out=[];
   const wide=[.92,1.02,1.12][Math.floor(random()*3)],upperKind=random()<.55?OPEN.hung:random()<.5?OPEN.slider:OPEN.casement;
-  const livingKind=random()<.5?OPEN.triple:OPEN.pair;
+  const livingKind=random()<.5?OPEN.triple:OPEN.pair,W=o.win;
+  // The windows of a type: their kind says how wide, the type how tall.
+  const sized=(name,k,fl)=>{
+    const h=Math.min(W.tall,k?1.55:1.9),head=fl.y+fl.head+(h>1.6 && !k?.12:0),one=W.w;
+    const [style,w,tall]={hung:[OPEN.hung,one,h],pair:[OPEN.pair,one*1.82,h],triple:[OPEN.triple,Math.min(2.5,one*2.45),h],casement:[OPEN.casement,Math.max(1.15,one),h],slider:[OPEN.slider,1.5,Math.min(h,1.15)],picture:[OPEN.triple,2.55,1.5]}[name];
+    return {style,w,y0:head-tall,y1:head};
+  };
   for (const face of faces) {
     const s=solids[face.solid],role=face.side===front?'front':face.side===(front+2)%4?'rear':'side';
     for (const ground of [true,false]) for (const r of runs(face,ground)) {
@@ -186,18 +195,22 @@ export function layoutWindows(o) {
         const c=(a.u-l.u)*l.ru+(a.v-l.v)*l.rv;
         return [c-a.w/2,c+a.w/2,a.top ?? 2.6,a.floor ?? 0];
       });
-      const spacing=role==='front'?(old?2.5:3.1):role==='rear'?(old?2.9:3.1):(old?3.4:4.6);
+      const spacing=W?W.spacing*(role==='front'?1:role==='rear'?1.08:1.4):role==='front'?(old?2.5:3.1):role==='rear'?(old?2.9:3.1):(old?3.4:4.6),odd=role==='front' && Boolean(o.centred?.(face,(r.s0+r.s1)/2));
       const margin=Math.min(.75,len*.14),floors=floorsOf(s),living=Math.floor(random()*8);
       floors.forEach((fl,k)=>{
         if (fl.low && !ground) return;
         const here=blocked.filter(b=>b[2]>fl.y+fl.sill-.1);
-        const cols=columns(r.s0+margin,r.s1-margin,spacing,here);
+        const cols=columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd);
         cols.forEach((c,i)=>{
           if (o.clearance(face,c)<1.35) return;
           if (role==='side' && random()<(k?.18:.3)) return;
           let w=wide,y0=fl.y+fl.sill,y1=fl.y+fl.head,style=k?upperKind:OPEN.hung;
           const room=Math.min(c-r.s0,r.s1-c)*2-.5;
           if (fl.short) {style=OPEN.slider;w=1.35;}
+          else if (W && !fl.dormer && (role==='front' || random()<.62)) {
+            const room1=role==='front' && k===0 && len>3.6 && i===living%Math.max(1,cols.length);
+            ({style,w,y0,y1}=sized(room1?W.living:k?W.upper:W.bed ?? 'hung',k,fl));
+          }
           else if (role==='front' && k===0 && (i===living%Math.max(1,cols.length)) && len>3.6) {style=livingKind;w=style===OPEN.triple?2.35:1.85;y0=fl.y+.55;}
           else if (role==='rear' && k===0 && random()<.3) {style=OPEN.pair;w=1.8;}
           else if (role==='rear' && random()<.2) {style=OPEN.small;w=.75;y0=y1-.7;}
@@ -213,7 +226,8 @@ export function layoutWindows(o) {
           // Under a level eave the soffit hangs below the roof line at the wall.
           const level=Math.abs(left-right)<.02,limit=roof-(level?.1+s.slope*s.over[face.local]+.18:.22);
           if (y1>limit) {y0=Math.min(y0,Math.max(fl.y+.45,y0-(y1-limit)));y1=limit;}
-          if (y0<bot+.32) y0=bot+.32;
+          const least=fl.dormer?.14:.32;
+          if (y0<bot+least) y0=bot+least;
           for (const z of o.zones ?? []) {
             if (z.side!==face.side || Math.abs((z.u-l.u)*l.nu+(z.v-l.v)*l.nv)>.4) continue;
             const zc=(z.u-l.u)*l.ru+(z.v-l.v)*l.rv;
@@ -221,7 +235,7 @@ export function layoutWindows(o) {
               if (y1-.3<z.y1 && y0<z.y0) y1=Math.min(y1,z.y0);else y0=Math.max(y0,z.y1);
             }
           }
-          if (y1-y0<(fl.short || style===OPEN.small?.5:.78)) return;
+          if (y1-y0<(fl.short || fl.dormer || style===OPEN.small?.5:.78)) return;
           // Stock shutters need both pockets, including the head/sill returns.
           // Anchors already include casing. Reserve extra room for the lantern
           // and lettering alongside entries and garage openings.
@@ -235,13 +249,29 @@ export function layoutWindows(o) {
         });
       });
       // A vent or small window high in a gable.
-      const peak=peakOf(r),last=floors.at(-1),free=peak && peak.y-(last.y+last.head);
-      if (peak && free>1.15 && peak.s>r.s0+.8 && peak.s<r.s1-.8) {
-        const big=free>2.5 && s.storeys>=2 && old,h=big?1.05:.62,w=big?.75:.46;
-        const y=big?last.y+last.head+.75:peak.y-.55-h-w*.35;
-        if (y>last.y+last.head+.25) out.push({face,s:peak.s,y,w,h,style:big?OPEN.hung:OPEN.louver,role,gable:true});
-      }
+      const last=floors.at(-1);
+      inPeak(face,r,last.y+last.head,s.storeys>=2 && old,role);
     }
+  }
+  for (const {face,over} of o.attics ?? []) for (const r of runs(face,true)) inPeak(face,r,over,old,'front');
+  function inPeak(face,r,under,tall,role) {
+    const peak=peakOf(r),free=peak && peak.y-under;
+    if (!peak || free<=1.15 || peak.s<=r.s0+.8 || peak.s>=r.s1-.8) return;
+    const want=W?.attic && role==='front' && W.attic!=='louver'?W.attic:tall && free>2.5?'hung':null,slope=(peak.y-r.topAt(peak.s-.8))/.8;
+    if (want) {
+      const h=want==='hung'?1.2:1.12;
+      let kind=want,w={hung:.82,pair:1.56,triple:2.1}[want],y=0;
+      // The widest that fits under the rakes.
+      for (;;) {
+        const most=peak.y-.42-slope*w/2-h;
+        y=Math.min(under+.8,most);
+        if (y>=under+.42 || kind==='hung') break;
+        kind=kind==='triple'?'pair':'hung';w=kind==='pair'?1.5:.72;
+      }
+      if (y>=under+.35) {out.push({face,s:peak.s,y,w,h,style:OPEN[kind],role,gable:true});return;}
+    }
+    const h=.62,w=.46,y=peak.y-.55-h-w*.35;
+    if (y>under+.25) out.push({face,s:peak.s,y,w,h,style:OPEN.louver,role,gable:true});
   }
   for (const w of out) {
     if (w.role!=='front' || w.shutterRoom===undefined) continue;
