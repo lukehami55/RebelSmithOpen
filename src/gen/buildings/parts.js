@@ -11,7 +11,7 @@ import {piers,streetLevel,towerBalconies} from './highrise.js';
 import {seats,stadiumParts} from './parts-stadium.js';
 import {ringEdges,cap} from './flat.js';
 import {emitPlant} from '../rooftop/plant.js';
-import {gradeAlong,groundAt} from './site.js';
+import {gradeAlong,groundAt,neighbourClearance} from './site.js';
 import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
@@ -23,7 +23,7 @@ import {towerFinish} from './finishes.js';
 import {roofSample,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
-import {kindWall,lookOf,portal,skinOf,useOf} from './parts-kinds.js';
+import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
 import {civicWing,wingOrder} from './civic-wing.js';
@@ -224,6 +224,12 @@ function doorsOf(p,list,walls) {
   return out;
 }
 
+/** Which side of the building a wall belongs to, and what that side is. */
+function facing(p,e) {
+  const [du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
+  return {side,role:Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side'};
+}
+
 export function buildParts(sink,p,tile,ctx) {
   const {floor,base,g,parts}=partFloor(p,tile),{seed}=p,{finish:fin,style}=parts,list=settled(parts,tile,floor),walls=exposedWalls(list),frame=makeFrame(p.reg.cx,p.reg.cz,parts.angle);
   const doors=doorsOf(p,list,walls),budget={panes:1400,columns:170},stone=fin.brick?fin.trim:mix(fin.wall.colour,[.74,.72,.67],.25),slabs=[];
@@ -243,6 +249,14 @@ export function buildParts(sink,p,tile,ctx) {
     (p.biz?.tenants?.length===1 || p.biz?.storefront) && front && mainSpan.score>6 && Math.abs(front.b0)<.12 && Math.abs(front.b1)<.12 &&
     Math.min(front.t0,front.t1)>3.7 && !list.some(s=>s.steps);
   if (shop) doors.clear();
+  // The street fronts of a shopping centre: every shop has its own piece, whatever the roofs above do.
+  const rows=new Map();
+  if (parts.use==='mall' && p.finish.pal) for (const w of walls) for (const q of w.spans) {
+    if (!q.ground || w.hole || list[w.solid].steps || Math.abs(q.b0-q.b1)>=.06 || Math.abs(q.t0-q.t1)>=.06) continue;
+    const e=w.edge,{side,role}=facing(p,e),sub={...e,side,role,len:q.s1-q.s0,b:e.at(q.s0,0),a:e.at(q.s1,0),F:(t,y,d)=>e.F(t+q.s0,y,d),at:(t,d)=>e.at(t+q.s0,d)};
+    if (shopRow(p,sub,role,sub.len,Math.min(q.t0,list[w.solid].top.eave)-Math.max(q.b0,0))) rows.set(q,{...sub,role:'front'});
+  }
+  const fronts=[...rows.values()];
   if (style==='classical') for (const s of list) {
     const H=Math.max(...walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans.map(q=>q.t0-Math.max(q.b0,0))),0);
     if (s.round && s.round.r>2.6 && H>3.2 && s.y1-s.rh>parts.body && !s.finial && !s.column) drums.add(s);
@@ -266,13 +280,13 @@ export function buildParts(sink,p,tile,ctx) {
     const n=s.ring.length,wall=s.wallF,round=Boolean(s.round);
     for (const q of w.spans) {
       const level=Math.abs(q.b0-q.b1)<.06 && Math.abs(q.t0-q.t1)<.06,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),eave=floor+Math.min(s.top.eave,Math.min(q.t0,q.t1));
-      // To the ground, however it falls.
-      if (q.ground && parts.masses) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
+      // To the ground, however it falls. A row of shops lays its own foot.
+      if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
         skin:parts.use?skinOf(p):{code:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][parts.tower.clad],colour:parts.tower.style===3?scale(parts.tower.colour,.8):parts.tower.colour},seed,top:y1});
-      else if (q.ground) panel(sink,e,q.s0,q.s1,base,base,floor+Math.min(q.b0,q.t0),floor+Math.min(q.b1,q.t1),style==='tower' || style==='plain'?{code:WALL.concrete,colour:[.27,.26,.245]}:{code:STONE,colour:scale(fin.brick?fin.trim:wall.colour,.9)},{floor,seed});
+      else if (q.ground && !rows.has(q)) panel(sink,e,q.s0,q.s1,base,base,floor+Math.min(q.b0,q.t0),floor+Math.min(q.b1,q.t1),style==='tower' || style==='plain'?{code:WALL.concrete,colour:[.27,.26,.245]}:{code:STONE,colour:scale(fin.brick?fin.trim:wall.colour,.9)},{floor,seed});
       const o={e,s0:q.s0,s1:q.s1,y0,y1,ground:q.ground,floor,wall:wall.code===WALL.concrete && style!=='tower'?{...wall,code:STONE}:wall,fin,seed,budget,crown:crowned(s) && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12,
         sign:q2=>{w.sign=q2;},temple:style==='classical' && s.y1>parts.body*.7 && e.len<46 && (doors.get(w)?.some(d=>d.stairs && d.s>q.s0 && d.s<q.s1) || pediment(list,e,q,s)),
-        grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},main:q===mainSpan?.q,doors:doors.get(w)?.map(d=>({...d,y:floor+d.y}))};
+        grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},main:q===mainSpan?.q,q,doors:doors.get(w)?.map(d=>({...d,y:floor+d.y}))};
       // Exposed walls start at the neighbouring parapet. The actual deck
       // is lower, so return the wall down to it along the foot of a setback.
       const reveal=deckReturn(list,e,q,style);
@@ -313,8 +327,9 @@ export function buildParts(sink,p,tile,ctx) {
     }
     if (s.seating) {seats.wall(to,{...o,s});return;}
     if (parts.use) {
-      const {e}=o,[du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3,role=Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side';
-      kindWall(to,o,{p,s,tile,use:parts.use,skin:skinOf(p),role,sub:{...e,side,role,b:e.at(o.s0,0),a:e.at(o.s1,0),len:o.s1-o.s0,F:(t,y,q)=>e.F(t+o.s0,y,q),at:(t,q)=>e.at(t+o.s0,q)},body:parts.body,main:o.main});
+      const {e}=o,{side,role}=facing(p,e),shops=rows.get(o.q);
+      kindWall(to,o,{p,s,shops,fronts,open:shops && neighbourClearance(ctx,p.id,...shops.at(shops.len/2),e.nx,e.nz,5),
+        under:shops && ((a,b,y)=>panel(to,e,o.s0+a,o.s0+b,base,base,y,y,{code:WALL.concrete,colour:rgb('#8f8b84')},{floor,seed})),tile,use:parts.use,skin:skinOf(p),role,sub:{...e,side,role,b:e.at(o.s0,0),a:e.at(o.s1,0),len:o.s1-o.s0,F:(t,y,q)=>e.F(t+o.s0,y,q),at:(t,q)=>e.at(t+o.s0,q)},body:parts.body,main:o.main});
       return;
     }
     if (style==='classical') {
@@ -334,12 +349,12 @@ export function buildParts(sink,p,tile,ctx) {
   function towerWall(to,o,s,v) {
     const {e,f}=v,H=v.y1-v.y0,len=v.s1-v.s0,podium=v.ground && H>7.5 && !v.bare && !(parts.masses && v.grade((v.s0+v.s1)/2)<v.y0-3.2)?Math.min(5.2,H*.4):0;
     if (!podium) {facadeWall(to,v);return;}
-    const [du,dv]=p.reg.frame.localDir(e.nx,e.nz),side=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3,role=Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side';
+    const {side,role}=facing(p,e);
     const same=(p.f.seed&2)>0 || f.use==='medical' && f.clad===1;
     const code=f.style===3?WALL.concrete:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][f.clad],baseCode=same?code:WALL.concrete,baseColour=same && f.style!==3?f.colour:STONES[p.f.seed%STONES.length];
     // A tenant is projected from the start of this exposed span, not the
     // parent wall's hidden corner behind the adjoining wing.
-    const sub={...e,role,len,b:e.at(v.s0,0),a:e.at(v.s1,0),F:(t,y,q)=>e.F(t+v.s0,y,q),at:(t,q)=>e.at(t+v.s0,q)};
+    const sub={...e,side,role,len,b:e.at(v.s0,0),a:e.at(v.s1,0),F:(t,y,q)=>e.F(t+v.s0,y,q),at:(t,q)=>e.at(t+v.s0,q)};
     streetLevel({sink:to,p,e:sub,y0:v.y0,podium,baseCode,baseColour,random:p.random,seed,s:{...f,frame:f.frame ?? [.06,.06,.06]},main:o.main,tile,top:v.y1});
     trim(to,e,v.s0-.1,v.s1+.1,v.y0+podium-.18,v.y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3));
     const up={...v,y0:v.y0+podium,ground:false};

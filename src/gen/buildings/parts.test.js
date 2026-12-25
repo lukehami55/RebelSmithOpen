@@ -5,6 +5,7 @@ import {readParts,roundOf,weld,shapely} from './parts-read.js';
 import {raise,settleParts,exposedWalls,openDeck} from './parts-walls.js';
 import {roofOf} from './parts-roof.js';
 import {partsOf,wantsParts} from './parts.js';
+import {shopRow} from './parts-kinds.js';
 import {settleFootprints} from './giveway.js';
 import {joinPieces} from '../../data/building-footprints.js';
 import {fitToBuildings,openRuns,wallIndex} from '../roads/indoors.js';
@@ -119,4 +120,13 @@ test('a drive moves off a wall and carries no lane inside a building',()=>{
   const open=openRuns(into,0,into.length);
   assert.equal(open.length,1);
   assert.ok(open[0][1]<40 && open[0][1]>36);
+});
+
+test('the street front of a centre cut into masses is a row of shops; one hall, a brand and a back wall are not',()=>{
+  const strip={kind:'strip',lots:[0,.6,0,0],biz:{tenants:[]}},e={side:1},hall={kind:'bigbox',lots:[],biz:{tenants:[{text:'A'}]}};
+  assert.ok(shopRow(strip,e,'front',12,5));
+  assert.ok(shopRow(strip,e,'side',40,5) && !shopRow(strip,{side:2},'side',40,5),'a long side only on its own parking');
+  assert.ok(!shopRow(strip,e,'rear',40,5) && !shopRow(strip,e,'front',12,2.5));
+  assert.ok(!shopRow({...strip,brand:'aldi'},e,'front',30,5) && !shopRow({...strip,wharf:'working'},e,'front',30,5));
+  assert.ok(!shopRow(hall,e,'front',60,8) && shopRow({...hall,biz:{tenants:[1,2,3]}},e,'front',60,8));
 });

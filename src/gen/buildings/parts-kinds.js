@@ -4,6 +4,7 @@ import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
 import {bigBoxWall} from './retail.js';
+import {stripFront} from './stripfront.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
 import {nameBoard} from './civic.js';
@@ -26,6 +27,13 @@ export function skinOf(p) {
 }
 /** Storey height and window grid of a use, as facade styles. */
 export const lookOf=(use,skin,seed)=>({floorH:use==='terminal'?5:4.1,bay:use==='terminal'?1.7:seed%3?4.4:3.4,style:(use==='terminal'?3:seed%3===0?1:seed%3===1?2:1)+(use==='terminal'?0:CLAD[skin.code] ?? 0),colour:use==='terminal'?rgb('#4f5a5e'):skin.colour});
+
+/** Whether a stretch of a centre's wall is a row of shops: its street front, or a long side on its own parking. One hall keeps its one entrance. */
+export function shopRow(p,e,role,len,H) {
+  if (p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
+  if (role==='side' && !(len>26 && (p.lots?.[e.side] ?? 0)>.15)) return false;
+  return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
+}
 
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {
