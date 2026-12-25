@@ -86,6 +86,8 @@ const middle=stretch=>stretch[stretch.length>>1];
 export function choosePavement(tile,edges) {
   const {imagery}=tile;
   // A bridge has no cover of its own to hold how worn it is (ground/age.js): below it lies ground. An aerial is not asked, so all tiles agree.
+  // Nor does each tile count the same houses along a street: whether it runs through open country (ditches.js) is told by its people.
+  for (const edge of edges) edge.open=country(tile.housing,middle(edge.reading ?? edge.points),edge.rural);
   for (const edge of edges) if (edge.bridge) edge.deckAge=asphaltLevel(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
   if (!imagery?.color) return;
   for (const edge of edges) {

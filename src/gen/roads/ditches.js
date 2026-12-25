@@ -11,7 +11,7 @@ const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3
 export const LIP=1.5,FLOOR=[4.4,5.1],BACK=.42,FAR=10;
 const MIDDLE=(FLOOR[0]+FLOOR[1])/2;
 
-export const ditched=edge=>edge.rural && !edge.curbed && !edge.bridge && !edge.tunnel && !edge.freeway && !edge.link && !edge.roundabout && !edge.roundApproach &&
+export const ditched=edge=>(edge.open ?? edge.rural) && !edge.curbed && !edge.bridge && !edge.tunnel && !edge.freeway && !edge.link && !edge.roundabout && !edge.roundApproach &&
   /^(trunk|primary|secondary|tertiary|unclassified|residential)$/.test(edge.cls) && !(edge.edging?.walks ?? []).some(w=>w.share>.3 || w.tag);
 const hash=(i,j)=>{const v=Math.sin(i*127.1+j*311.7)*43758.5453;return v-Math.floor(v);};
 function noise(x,z) {
