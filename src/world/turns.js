@@ -19,8 +19,10 @@ export function breathe() {
 
 const LONGEST=1000; // ms
 export class Turns {
-  constructor({order=etaTo}={}) {
+  constructor({order=etaTo,clock=()=>performance.now(),alarm=(f,ms)=>setTimeout(f,ms)}={}) {
     this.order=order;
+    this.clock=clock;
+    this.alarm=alarm;
     this.player={x:0,z:0,vx:0,vz:0};
     this.ready=[];
     this.running=null;
@@ -40,7 +42,7 @@ export class Turns {
   /** The piece is done. */
   rest() {
     this.running=null;
-    if (this.easy) {const now=performance.now();this.until=now+Math.min(LONGEST,now-this.began);}
+    if (this.easy) {const now=this.clock();this.until=now+Math.min(LONGEST,now-this.began);}
   }
   /** Resolves when it is this tile's turn to compute. */
   async take(job) {
@@ -64,8 +66,8 @@ export class Turns {
   }
   next() {
     if (this.running || !this.ready.length) return;
-    const left=this.easy?this.until-performance.now():0;
-    if (left>0) {this.timer ??= setTimeout(()=>{this.timer=null;this.next();},left);return;}
+    const left=this.easy?this.until-this.clock():0;
+    if (left>0) {this.timer ??= this.alarm(()=>{this.timer=null;this.next();},left);return;}
     let best=0,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     this.ready.forEach(({job},i)=>{
@@ -76,7 +78,7 @@ export class Turns {
     entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
     entry.job.begun=true;
-    this.began=performance.now();
+    this.began=this.clock();
     entry.resolve();
   }
   give(job) {
