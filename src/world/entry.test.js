@@ -77,3 +77,12 @@ test('a tile that came late takes its place only where nobody can tell, near onl
   world.player={vx:58,vz:0};
   assert.equal(r.unnoticed(tile(0,1),250,1e5),true); // in the air
 });
+
+test('a tile that has to go in in full view has what stood for it melt away; one nobody sees goes in at once',()=>{
+  const world={late:new Set(['0,1','0,-2']),tiles:new Map(),radius:768,quick:false,view:eye,player:{vx:0,vz:0},groundAt:()=>({y:0}),mend:{hidden:()=>true}},r=new Reveal(world);
+  const tile=(x,z)=>({key:`${x},${z}`,bounds:box(x,z),instances:[],group:{children:[]},packets:[{bounds:[0,0,0,0,7,0]}]}),seen=tile(0,1),unseen=tile(0,-2);
+  r.show(seen);r.show(unseen);
+  assert.ok(seen.shown && seen.melting>0);
+  assert.ok(unseen.shown && !unseen.melting);
+  assert.equal(world.late.size,0);
+});

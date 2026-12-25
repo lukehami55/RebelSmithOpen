@@ -13,7 +13,9 @@ import {STANDIN} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
+const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900; // MELT: ms
+/** Has a tile taken the far country's place whole? */
+const stands=t=>Boolean(t?.shown && !t.melting);
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
 const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
 const HIDE=level=>`
@@ -21,7 +23,8 @@ const HIDE=level=>`
     vec2 q=(vFar.xz-coverOrigin)/${TILE*CELLS}.;
     if (all(greaterThan(q,vec2(0.))) && all(lessThan(q,vec2(1.)))) {
       vec4 done=texture2D(finished,(floor(q*${CELLS}.)+.5)/${CELLS}.);
-      if (done.r>.5${level===1?' || done.g>.5':''}) discard;
+      // A tile that had to be put in in full view: what stood for it melts away over it (reveal.js), pixel by pixel.
+      if (done.r>fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))${level===1?' || done.g>.5':''}) discard;
     }
   }`;
 
@@ -266,18 +269,25 @@ export class Horizon {
     this.dirty=false;
     this.origin=[ox,oz];
     this.cover.fill(0);
-    const mark=(c,r,k)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=255;};
-    for (const t of this.world.tiles.values()) if (t.shown) mark(t.tx-ox,t.tz-oz,0);
+    const mark=(c,r,k,much=1)=>{if (c>=0 && r>=0 && c<CELLS && r<CELLS) this.cover[(r*CELLS+c)*4+k]=Math.round(255*much);};
+    for (const t of this.world.tiles.values()) if (t.shown) {
+      if (t.melting) {
+        const much=(performance.now()-t.melting)/MELT;
+        if (much<1) {mark(t.tx-ox,t.tz-oz,0,much);this.dirty=true;continue;}
+        t.melting=0;
+      }
+      mark(t.tx-ox,t.tz-oz,0);
+    }
     for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
     // Far trees stand in for those of a tile that is late, however near it is.
     this.trees?.setLate?.(new Set([...this.patches.values()].filter(p=>{
       if (p.level) return false;
-      for (let j=0;j<4;j++) for (let i=0;i<4;i++) if (!this.world.tiles.get(`${p.px*4+i},${p.pz*4+j}`)?.shown) return true;
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) if (!stands(this.world.tiles.get(`${p.px*4+i},${p.pz*4+j}`))) return true;
       return false;
     }).map(p=>p.key)));
     // A near-ring cell hides under a shown tile, a far-ring cell under a near-ring patch (as HIDE draws them).
-    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return Boolean(this.world.tiles.get(key)?.shown);};
+    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return stands(this.world.tiles.get(key));};
     for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {
       if (part.cells) {
         const open=this.uncelled?part.cells:part.cells.filter(c=>!hidden(c.key)),shown=open.map(c=>c.key).join(' ');
@@ -290,7 +300,7 @@ export class Horizon {
         part.mesh.visible=g.groups.length>0;
         continue;
       }
-      const open=part.ranges.filter(r=>!this.world.tiles.get(r.key)?.shown),shown=open.map(r=>r.key).join(' ');
+      const open=part.ranges.filter(r=>!stands(this.world.tiles.get(r.key))),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
       part.mesh.visible=open.length>0;
