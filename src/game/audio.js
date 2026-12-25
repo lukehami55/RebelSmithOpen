@@ -9,7 +9,7 @@ const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:1700,crack:420,roll:4200,patter:110,alarm:240,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 // How soon a sound weakens with distance (the rest: .035 a metre), and how soon the air takes its top off, in metres.
-const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:210,roll:260,crack:150};
+const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:150,roll:140,crack:105};
 /** Seconds a sound is on its way: a blast 600 m off is heard 1.7 s after it is seen. */
 export const travel=d=>d/343;
 
@@ -117,7 +117,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       pan.pan.value=panOf(listener,dx,dz,d);
       g.connect(lp).connect(pan);tail=pan;
     }
-    const take=layer && gain>=.35 && voices.size<most && N.exterior.clips?.peek(layer[0]);
+    const take=layer && (gain>=.35 || kind==='boom') && voices.size<most && N.exterior.clips?.peek(layer[0]);
     const at=later?ctx.currentTime+later:0;
     function start(node,weight) {
       if (weight===1) node.connect(g);
@@ -155,8 +155,11 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const d=Math.hypot(x-listener.x,y-listener.y,z-listener.z),at={x,y,z,most:44},go=travel(d);
     // Larger charges move more air and leave a slower tail.
     rate*=clamp(1/Math.sqrt(size),.9,1.15);
-    play('boom',{...at,gain:size*1.1,rate});
-    play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1)),rate:rate*1.02});
+    // A close double transient can outrun the compressor attack. Leave
+    // headroom for the crack without ducking the later debris and roll.
+    const attack=lerp(.24,1,smoothstep(0,32,d));
+    play('boom',{...at,gain:size*1.1*attack,rate});
+    play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1))*attack,rate:rate*1.02});
     play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
     for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
