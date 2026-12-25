@@ -134,8 +134,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     // The outer trees of a wood have the light from the side: they keep their limbs down to the brush.
-    const outer=canopy && (wooded && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6) || !managed && !cramped && !(kept?.home(x,z)>0) &&
-      rimAt(canopy,x,z,{within:size.radius+1.5,reach:size.radius+6}) && closedOn(canopy,x,z,size.radius+9));
+    const cover=canopy?.cover ?? canopy,outer=canopy && (wooded && atWoodEdge(cover,x,z,size.radius+1.5,size.radius+6) || !managed && !cramped && !(kept?.home(x,z)>0) &&
+      rimAt(cover,x,z,{within:size.radius+1.5,reach:size.radius+6}) && closedOn(cover,x,z,size.radius+9));
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
     // beams come through a closed crown). In competition the lower limbs die back in shade.

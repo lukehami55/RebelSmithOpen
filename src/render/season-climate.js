@@ -108,7 +108,9 @@ export function yearOf(lat,lon,height=0) {
     at(phase) {
       const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
       const late=d>=MID,grow=(a,b)=>ramp(green+a,green+b,late?d-DAYS:d),since=(late?d:d+DAYS)-fall;
-      const leaf=1-ramp(-47,47,since)*(1-grow(-38,38))*(1-keep);
+      // In one place the leaves come out within weeks, the early kinds first (the records' 76 days hold many places and years); the last
+      // hundredths are the weeks they still are fresh and pale (gen/vegetation/glsl.js vegTurn).
+      const leaf=1-ramp(-47,47,since)*(1-.96*grow(-36,18)-.04*grow(12,46))*(1-keep);
       const autumn=ramp(-54,19,since)*(1-grow(-66,-34))*(1-keep*.8)*(1-arid*.4);
       const bloom=grow(-50,-20)*(1-grow(-14,24))*(1-keep*.85)*(1-arid*.5);
       // Lying leaves: raked, blown and mown away through the winter.

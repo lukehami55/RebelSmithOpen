@@ -72,7 +72,7 @@ export const BUSHES={
   // The face of a wood where it has the light: low limbs, shoots and saplings grown into one, in leaf from the ground up; vines over it.
   mantle:{...base,square:2.3,belly:.4,taper:.06,lump:.3,jut:.75,holes:.1,sprays:330,spray:1.08,inner:.16,out:.6,up:.34,stems:15,leaf:'elm',wood:.03,twigs:.1,far:20,crook:.08},
   redshoots:{...base,square:2.1,belly:.46,taper:.16,lump:.28,jut:.8,holes:.12,sprays:320,spray:1.06,inner:.16,out:.6,up:.5,stems:9,leaf:'redmaple',wood:.035,twigs:.12,far:18,crook:.06,tint:[1.02,1.03,.92]},
-  vine:{...base,square:2.5,belly:.34,taper:-.04,lump:.4,jut:.35,holes:.05,sprays:390,spray:.84,inner:.1,out:.34,up:-.55,face:.8,stems:12,leaf:'broad',wood:.02,twigs:.03,far:18,crook:.1,tint:[1.06,1.08,.86]},
+  vine:{...base,square:2.5,belly:.34,taper:-.04,lump:.4,jut:.35,holes:.05,sprays:385,spray:.76,inner:.1,out:.34,up:-.55,face:.8,stems:12,leaf:'broad',wood:.02,twigs:.03,far:18,crook:.1,tint:[.8,.86,.66]},
   youngpine:{...base,square:1.35,belly:.16,taper:.1,lump:.2,jut:.5,holes:.06,sprays:330,spray:.62,inner:.24,out:.75,up:.55,face:.5,stems:1,leaf:'softpine',bark:'barkSkin',wood:.045,twigs:.2,far:16,tint:[1,1.06,1.02]},
   youngfir:{...base,square:1.25,belly:.12,taper:.08,lump:.13,jut:.3,holes:.04,sprays:340,spray:.56,inner:.26,out:.8,up:.12,face:.5,stems:1,leaf:'spruce',wood:.04,twigs:.2,far:16},
   cane:{...base,make:'canes',stems:28,arch:.14,low:.16,side:.24,sprays:280,spray:.56,leaf:'narrow',wood:.007,far:14,tint:[1.04,1.08,.8]},
