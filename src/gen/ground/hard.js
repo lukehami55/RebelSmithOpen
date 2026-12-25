@@ -6,7 +6,7 @@ import {contour,regionOfMask} from './contour.js';
 import {overlaps} from '../../data/geography.js';
 import * as clip from './clip.js';
 import {boxSum,readHard} from './hard-read.js';
-import {bank,believable,beyondVerge} from './hard-shape.js';
+import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
 import {enclosedPads} from './pads.js';
@@ -35,14 +35,11 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
   const never=createGrid(tile.padded,LATTICE,Uint8Array),{vectors:v}=tile;
   // Mapped lawns too: the shade of the crowns over a square's or a park's grass reads dark, not paved.
   for (const list of [v.sand,v.wetland,v.golf,v.pitches,v.playgrounds,(v.land ?? []).filter(p=>LAWN.test(p.kind))]) for (const p of list ?? []) if (p.outer && overlaps(p.box,tile.padded)) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
-  // Nor is a bank or a rock face, however grey.
-  const banked=bank(tile.rawHeight);
   // Judged every other metre.
   const C=cols/LATTICE|0,R=rows/LATTICE|0,size=C*R,score=new Float32Array(size),seen=new Float32Array(size),green=new Uint8Array(size),f=new Float32Array(32),makes=MAKES.map(()=>new Float32Array(size));
   for (let r=0;r<R;r++) for (let c=0;c<C;c++) {
     const i=r*LATTICE*cols+c*LATTICE,o=r*C+c;
     if (sureAt.data[o] && !grid.data[i]) {score[o]=seen[o]=1;makes[sureAt.data[o]-1][o]=4;continue;}
-    if (!grid.data[i] && !never.data[o] && banked(w+c*LATTICE,n+r*LATTICE)) never.data[o]=1;
     if (grid.data[i] || never.data[o] || !read.known(i)) continue;
     // Most open ground is plainly green.
     if (read.veg(i)>.62) {seen[o]=green[o]=1;continue;}

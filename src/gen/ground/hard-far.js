@@ -7,12 +7,11 @@ import {meshRegion} from './mesh.js';
 import {boxSum,readHard} from './hard-read.js';
 import {MAKES,paveScore,makeScores} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
-import {bank} from './hard-shape.js';
 
 // REACH: cells round about whose ground decides the make of one, as far as the near tiles look (hard.js).
 const REACH=5,STEP=4,PAD=48,SURE=.66,LEAST=1100,TONE=[null,[.31,.305,.29],[.22,.205,.18]];
 
-/** tile: {imagery (mosaic), rawHeight, groundTone, vectors, region, evidence}; taken(x,z): streets, lots, water. shade(x,z) -> asphalt rgb. */
+/** tile: {imagery (mosaic), groundTone, vectors, region, evidence}; taken(x,z): streets, lots, water. shade(x,z) -> asphalt rgb. */
 export function farHard(tile,bounds,{taken,shade}) {
   const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
   for (const b of tile.vectors.nearBuildings) {fillPolygon(grid,[b.outer],1);fillPolygon(pave,[b.outer],1);}
@@ -23,11 +22,10 @@ export function farHard(tile,bounds,{taken,shade}) {
   const read=readHard(tile,grid,distanceTo(pave,v=>v===1).data,{near:1,wide:2}),mask=new Uint8Array(size),makes=MAKES.map(()=>new Float32Array(size)),f=new Float32Array(32);
   const never=createGrid(area,STEP,Uint8Array);
   for (const list of [tile.vectors.sand,tile.vectors.wetland,tile.vectors.golf,tile.vectors.pitches]) for (const p of list ?? []) if (p.outer) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
-  const banked=bank(tile.rawHeight);
   for (let i=0;i<size;i++) {
     if (grid.data[i] || never.data[i] || !read.known(i) || read.veg(i)>.62) continue;
     read.at(i,f);
-    if (paveScore(f)<SURE || banked(w+(i%cols+.5)*STEP,n+((i/cols|0)+.5)*STEP)) continue;
+    if (paveScore(f)<SURE) continue;
     mask[i]=1;
     const m=makeScores(f);
     for (let k=0;k<m.length;k++) makes[k][i]=m[k];
