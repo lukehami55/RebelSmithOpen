@@ -63,7 +63,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   const signals=stageSignals(world);
   const fullRadius=world.radius;
   const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
-  const lamps=createLamps({scene,instancer,world,renderer});
+  const lamps=createLamps({scene,instancer,world,renderer,sky:reflects?sky:null});
   const grass=createGrass({quality:grassQuality,world:{
     heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
     tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class,c.crown]:[.1,.14,.05,0];},

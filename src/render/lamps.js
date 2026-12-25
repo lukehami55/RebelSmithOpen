@@ -7,7 +7,8 @@ import {hashPoint} from '../core/rng.js';
 import {fixedOf} from '../core/fixed.js';
 import {frame,inside,orientedBox} from '../gen/buildings/poly.js';
 import {env} from './environment.js';
-import {createLightField,FIELD} from './light-field.js';
+import {createBounceField} from './bounce-field.js';
+import {carried,createLightField,FIELD} from './light-field.js';
 import {LAMP_HOURS,lampTurn} from './lamp-hours.js';
 import {createShelter} from './season-shelter.js';
 import {ADD_LIGHT} from './add-light.js';
@@ -85,8 +86,9 @@ export function displayLights(tile) {
   return list;
 }
 
-export function createLamps({scene,instancer,world,renderer}) {
-  const field=createLightField({renderer,scene,world});
+/** sky: given on the high tier alone, whose shade is lit by the street about it (bounce-field.js). */
+export function createLamps({scene,instancer,world,renderer,sky=null}) {
+  const field=createLightField({renderer,scene,world}),bounce=sky?field.bounce(createBounceField):null;
   field.shelter=createShelter(world,renderer);
   const geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
   // Filter the luminous core in screen pixels. The physical housing and the
@@ -242,6 +244,10 @@ export function createLamps({scene,instancer,world,renderer}) {
       glow.visible=on && geometry.instanceCount>0;
       shafts.visible=on && cone.instanceCount>0;
       field.update(camera.position);
+      if (bounce) {
+        bounce.update(camera.position,{light:sky.light,skylight:sky.skylight,leaf:env.uLeaf.value,rest:env.uRest.value,dormant:env.uDormant.value,snow:env.uSnow.value});
+        if (bounce.ready) carried[9].setRGB(...sky.below.map(v=>v*sky.ambient));
+      }
     },
     /** Something was knocked down. */
     refresh() {dirty=true;},

@@ -4,6 +4,7 @@
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
 import {filmGLSL} from './camera-look.js';
+import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
 import {HANGS} from './sun.js';
@@ -153,8 +154,12 @@ export function installChunks() {
 
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.
-  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );');
-  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${SEASON_PARS}`;
+  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );')
+    .replace('irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );',`irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );
+		#if NUM_RECT_AREA_LIGHTS > 9
+			irradiance = streetLight( irradiance, geometryPosition, geometryNormal );
+		#endif`);
+  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${BOUNCE}${SEASON_PARS}`;
   ShaderChunk.lights_physical_fragment=SEASON_APPLY(true)+ShaderChunk.lights_physical_fragment;
   ShaderChunk.lights_lambert_fragment=SEASON_APPLY(false)+ShaderChunk.lights_lambert_fragment;
   // Those lights are no lights: their loop gives way to the lamps.
@@ -170,7 +175,14 @@ export function installChunks() {
   if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( LAMP_DIFFUSE ) );
 #endif
 `+ShaderChunk.lights_fragment_begin.slice(after);
-  ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');
+  ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','')+`
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && NUM_RECT_AREA_LIGHTS > 9
+  radiance = streetSeen( radiance, reflect( - geometryViewDir, geometryNormal ), material.roughness );
+  #ifdef USE_CLEARCOAT
+    clearcoatRadiance = streetSeen( clearcoatRadiance, reflect( - geometryViewDir, geometryClearcoatNormal ), material.clearcoatRoughness );
+  #endif
+#endif
+`;
 
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {

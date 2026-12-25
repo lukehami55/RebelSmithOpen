@@ -274,7 +274,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     const gain=sum.toArray().map((w,k)=>state.light[k]/Math.max(w,1e-5));
     // Walls and all that faces down are lit off the ground: about half of a street's ground lies in the sun.
     const sun=sky.light,rgb=sun.colour.toArray(),level=sun.intensity*Math.max(0,sun.direction.y)*.55;
-    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k])/Math.PI*4*Math.PI/total);
+    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k]));
+    sky.skylight=state.light;sky.below=ground.slice();
+    for (let k=0;k<3;k++) ground[k]*=4/total;
     c.forEach((q,j)=>q.set(q.x*gain[0]+below[j]*ground[0],q.y*gain[1]+below[j]*ground[1],q.z*gain[2]+below[j]*ground[2]));
   }
   const sky={dome,probe,ready:base===null,coming:null,get name() {return name;},sun:new THREE.Vector3(),light:{direction:new THREE.Vector3(),colour:new THREE.Color(),intensity:0},environment:null,hour,night:0,exposure:1,ambient:1,

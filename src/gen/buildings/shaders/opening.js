@@ -23,7 +23,15 @@ vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
   float closePane=1.-smoothstep(27.,63.,distance(cameraPosition,vWPos));
   if (closePane>.001 && localBox.w>0.) {
     vec2 hit=localBlock(vWPos+gN*.6,ray);
-    return radiance*mix(farTint,min(farTint,localTint(hit)),closePane);
+    vec3 street=radiance*min(farTint,localTint(hit));
+    #if NUM_RECT_AREA_LIGHTS > 9
+    // The house across the way as it is lit now, not a darker sky (render/bounce-field.js).
+    if (streetLit()) {
+      streetLight(vec3(0.),-vViewPosition,(viewMatrix*vec4(gN,0.)).xyz);
+      street=mix(street,streetAbout.rgb*RECIPROCAL_PI*mix(vec3(1.1),vec3(.34,.46,.24),hit.y),.85*max(hit.x,hit.y));
+    }
+    #endif
+    return mix(radiance*farTint,street,closePane);
   }
   return radiance*farTint;
 }
@@ -591,7 +599,7 @@ const SURFACE=/* glsl */`
       if (glass>.999) gRough=.8;
       vec2 tilt=vec2(bHash(paneIndex+id),bHash(paneIndex+id+37.))-.5;
       vec2 bow=deep?vec2(bNoise(p*1.2+id),bNoise(p*.9+id+31.))-.5:vec2(0.);
-      vec2 slopeGlass=tilt*.023+bow*.012*(1.-smoothstep(.03,.07,px));
+      vec2 slopeGlass=tilt*.023+bow*.02*(1.-smoothstep(.03,.07,px));
       vec3 paneNormal=normalize(gN+gT*slopeGlass.x+gB*slopeGlass.y);
       float fresnel=(shop?.115:.085)+.84*pow(1.-clamp(-dot(V,paneNormal),0.,1.),5.);
       vec3 radiance=glassOutside(reflect(V,paneNormal),gT.xz*(p.x-w*.5)/18.,(p.y-h*.50)/18.);
