@@ -192,7 +192,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const audible=!muted && !paused && !globalThis.document?.hidden && level*shares.around>0;
     const rain=audible?N.exterior.update(dt,listener,st):0,field=N.exterior.mix;
     set(N.breeze.g.gain,(field?.breeze ?? 1)*(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
-    set(N.town.g.gain,(.22+.3*st.town)*calm,.8);
+    set(N.town.g.gain,(field?.town ?? 1)*(.22+.3*st.town)*calm,.8);
     birdAt-=dt;
     if (birdAt<0) {
       birdAt=1.4+Math.random()*5;

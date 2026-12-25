@@ -33,7 +33,7 @@ export function recordings(ctx,base='./assets/game/field/') {
 
 // Each bed has half a second of matching audio on both sides of the join.
 // Keep the period exact even if the decoder leaves padding at either end.
-const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37};
+const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37,traffic:39};
 
 export function soundField(ctx,bus,set) {
   const beds=[],calls=[];
@@ -52,19 +52,25 @@ export function soundField(ctx,bus,set) {
     v.s=s;
     return s;
   }
-  function bed(name,buffer,volume,bearing,rate=1) {
+  function bed(name,buffer,volume,bearing,cutoff=0) {
     if (!buffer || volume<.001) return false;
     let v=beds.find(b=>b.name===name);
     if (!v) {
       v=beds.find(b=>!b.s);
       if (!v && beds.length>=5) return false;
       v ??=strip(beds);
-      const s=source(v,buffer,rate*(.98+Math.random()*.04));
+      if (cutoff && !v.filter) {
+        v.filter=ctx.createBiquadFilter();
+        v.filter.type='lowpass';v.filter.Q.value=.55;
+        v.gain.disconnect();v.gain.connect(v.filter).connect(v.pan);
+      }
+      const s=source(v,buffer,.98+Math.random()*.04);
       const period=periods[name];
       s.loop=true;s.loopStart=(buffer.duration-period)/2;s.loopEnd=s.loopStart+period;
       s.start(0,s.loopStart+Math.random()*period);
       v.name=name;
     }
+    if (v.filter) set(v.filter.frequency,cutoff || 19000,.25);
     v.used=true;v.stop=0;
     set(v.gain.gain,volume,.55);
     set(v.pan.pan,bearing,.24);

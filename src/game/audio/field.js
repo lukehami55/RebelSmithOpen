@@ -1,3 +1,4 @@
+import {roadSound,screening} from './roadside.js';
 import {env} from '../../render/environment.js';
 import {smoothstep} from '../core/math.js';
 import {panOf} from './contact.js';
@@ -19,10 +20,11 @@ export function seasonSounds({season,place,uLeaf,uNight,uSnow},hour,water) {
 
 // Use the solid trunks near the ear. Retain only a few positions, never
 // references to streamed tiles. Weight the breeze toward the thicker cover.
-export function grove(world,eye) {
+export function grove(world,eye,hour=12) {
   const trees=[];
   let cover=0,x=0,z=0;
-  for (const c of world.colliders?.(eye.x,eye.z,36,true) ?? []) {
+  const near=world.colliders?.(eye.x,eye.z,36,true) ?? [];
+  for (const c of near) {
     if (c.kind!=='tree') continue;
     const dx=c.x-eye.x,dz=c.z-eye.z,d=Math.hypot(dx,dz);
     if (d>=36 || Math.abs(c.y1-eye.y)>24) continue;
@@ -30,29 +32,39 @@ export function grove(world,eye) {
     cover+=w;x+=dx*w;z+=dz*w;
     if (d>6 && trees.length<16) trees.push({x:c.x,y:c.y1,z:c.z});
   }
-  return {trees,cover:Math.min(1,cover/5),x,z};
+  const road=roadSound(world,eye,hour);
+  road.block=screening(near,eye,road.x,road.z);
+  return {road,trees,cover:Math.min(1,cover/5),x,z};
 }
 
 export function createField({ctx,bus,world,hour=()=>12,set}) {
   const clips=recordings(ctx),voices=soundField(ctx,bus,set);
   let scan=0,tick=0,here,wait=2.4,last='',sx=0,sz=0;
-  const mix={breeze:1,chirps:true};
+  const mix={breeze:1,town:1,chirps:true};
   function update(dt,eye,st,m) {
     scan-=dt;wait-=dt;
     if ((tick-=dt)>0) return;
     tick=.1;
+    const h=hour();
     if (scan<=0 || (sx-eye.x)**2+(sz-eye.z)**2>144) {
-      here=grove(world,eye);sx=eye.x;sz=eye.z;scan=.55;
+      here=grove(world,eye,h);sx=eye.x;sz=eye.z;scan=.55;
     }
-    const h=hour(),a=seasonSounds(env,h,m.water),{trees,cover,x,z}=here;
+    const a=seasonSounds(env,h,m.water),{trees,cover,x,z,road}=here;
     const pan=panOf(eye,x,z,Math.hypot(x,z)),alt=st.mode==='fly'?smoothstep(8,60,st.altitude):0;
     const calm=1-smoothstep(4,20,st.mode==='drive'?st.speed:0)*.8;
-    const life=st.green>0?calm*(1-alt)*(1-smoothstep(.05,.55,m.rain)):0;
-    const wind=calm*(1-.8*alt)*cover;
+    const quiet=1-.44*env.uSnow.value;
+    const life=st.green>0?quiet*calm*(1-alt)*(1-smoothstep(.05,.55,m.rain)):0;
+    const wind=quiet*calm*(1-.8*alt)*cover;
     const background=life*(.18+.82*cover)*(1-.75*st.town);
     if (background>.01 && a.crickets) voices.bed('crickets',clips.get('crickets'),.063*background*a.night,.48*pan);
     if (background>.01 && a.cicadas && cover>.08) voices.bed('cicadas',clips.get('cicadas'),.042*background,.55*pan);
     if (background>.01 && a.dawn && cover>.1) voices.bed('dawn',clips.get('dawn'),.069*background*a.dawn,.34*pan);
+    const bearing=panOf(eye,road.x,road.z,Math.hypot(road.x,road.z));
+    const rush=road.level*calm*quiet*(1-.58*road.block)*(1-.65*alt);
+    const traffic=rush>.008 && voices.bed('traffic',clips.get('traffic'),.31*rush,bearing*.78,5500-4400*road.block);
+    // Keep some diffuse low end between mapped corridors. In open country
+    // the old continuous city rumble used to mask almost everything else.
+    mix.town=quiet*(traffic?.25:.36+.54*st.town)*(1-.42*a.night);
     const daylight=life>.45 && a.night<.75 && a.mainland;
     const open=!trees.length && st.town<.2 && a.singing && !m.water.level && /^(ground|grass|gravel|dirt)$/.test(st.surface);
     let ready=false;
@@ -82,7 +94,7 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
       const name=a.leaf>.42?'leaves':'bare';
       breeze=voices.bed(name,clips.get(name),wind*(.086+.045*a.leaf),pan*.62);
     }
-    mix.breeze=breeze?1-.8*cover:1;
+    mix.breeze=quiet*(breeze?1-.8*cover:1);
     voices.update(eye,life);
   }
   return {update,mix,dispose:clips.dispose};
