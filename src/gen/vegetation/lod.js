@@ -7,6 +7,7 @@ import {measureAmbient} from './ambient.js';
 import {FAR_KIND} from './far-trees.js';
 import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
+import {TREE_REFERENCE} from './glsl.js';
 import {withModel} from './grove.js';
 import {leafOn} from './season.js';
 import {hashPoint} from '../../core/rng.js';
@@ -16,6 +17,8 @@ const BUCKETS=24;
 const SHRUB_SHADOW=70;
 /** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
 const TWIGS_LAST=3.7;
+/** With more of its leaves than this a tree hides its twigs: none are sent. On a far quad they are hidden sooner. */
+const SHED=.7,SHED_FAR=.45;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
@@ -25,19 +28,19 @@ function release(geometry) {
   geometry.dispose();
 }
 
+/** Rows of a tile's trees from the n-th on. */
+function rowsFrom(g,buffer,which,n) {
+  ['iPlace','iScale','iTint'].forEach((k,i)=>g.setAttribute(k,new THREE.InterleavedBufferAttribute(buffer,4,n*STRIDE+i*4)));
+  g.setAttribute('iForm',new THREE.InterleavedBufferAttribute(which,1,n));
+}
+
 /** Growable instanced mesh fed from packet rows. */
 class Pool {
-  constructor(parent,geometry,material,{shadow=null,prepass=null,twigs=null,bare=null,name=''}={}) {
+  constructor(parent,geometry,material,{shadow=null,prepass=null,order=2,name=''}={}) {
     this.base=geometry;
-    if (twigs) {
-      this.twigs=new THREE.Mesh(new THREE.InstancedBufferGeometry(),twigs.material);
-      Object.assign(this.twigs,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name:name+':twigs',renderOrder:TWIGS_LAST+.01});
-      this.twigIndex=twigs.geometry.index;
-      bare.add(this.twigs);
-    }
     this.count=0;
     this.mesh=new THREE.Mesh(new THREE.InstancedBufferGeometry(),material);
-    Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:2});
+    Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:order});
     if (prepass) {
       this.first=new THREE.Mesh(this.mesh.geometry,prepass);
       Object.assign(this.first,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name:name+':depth',renderOrder:1});
@@ -72,14 +75,6 @@ class Pool {
     release(this.mesh.geometry);
     this.mesh.geometry=g;
     if (this.first) this.first.geometry=g;
-    if (this.twigs) {
-      // The same rows, and more of each plant.
-      const t=new THREE.InstancedBufferGeometry();
-      for (const key of Object.keys(g.attributes)) t.setAttribute(key,g.getAttribute(key));
-      t.setIndex(this.twigIndex);t.instanceCount=0;
-      release(this.twigs.geometry);
-      this.twigs.geometry=t;
-    }
   }
   push(source,o) {
     if (this.count===this.capacity) this.allocate(this.capacity*2);
@@ -95,10 +90,9 @@ class Pool {
   }
   flush(visibleInMain) {
     const g=this.mesh.geometry;
-    this.mesh.visible=this.count>0;
+    this.mesh.visible=this.count>0 && this.base.index?.count!==0;
     if (this.first) this.first.visible=this.mesh.visible;
     g.instanceCount=visibleInMain?this.count:0;
-    if (this.twigs) {this.twigs.visible=this.mesh.visible;this.twigs.geometry.instanceCount=g.instanceCount;}
     if (!this.endDirty) return;
     // A shadow pass may have skipped the previous flush. Retain unsent rows,
     // including those past a temporarily shorter visible prefix.
@@ -132,6 +126,8 @@ export class VegetationLod {
     this.owed=[];
     // Per form, while no individual comes in: those of it the atlas has, and how many other forms it has none of.
     this.met=new Map();this.metAt=-1;
+    // The year as the shaders had it last, for how many pictures, and the day the tiles are in order for (follow()).
+    this.last={};this.still=0;this.day=null;this.loose=new Set();
     this.late=new Set();
     this.arriving=new Map();
     this.cells=[];
@@ -153,16 +149,20 @@ export class VegetationLod {
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
       if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>{
-        const name=`veg:${form.models?'grown':form.name}:${t.name}`,pool=new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,twigs:t.twigs,bare:this.bare,name});
-        // Trees with not a leaf on: wood alone, a quarter of the model, and no pass for its depth first.
-        if (t.bark) pool.bark=new Pool(this.bare,t.bark.geometry,t.bark.material,{twigs:t.twigs,bare:this.bare,name:name+':bark'});
+        const name=`veg:${form.models?'grown':form.name}:${t.name}`,pool=new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name});
+        // Trees with not a leaf on: wood alone, a quarter of the model, and no pass for its depth first. Twigs: of those that have lost any.
+        if (t.bark) {
+          // (Of bushes no wood stands apart: such a pool has not a corner to draw, and is not drawn: flush.)
+          pool.bark=new Pool(this.bare,t.bark.geometry,t.bark.material,{name:name+':bark'});
+          pool.twigs=new Pool(this.bare,t.twigs.geometry,t.twigs.material,{order:TWIGS_LAST+.01,name:name+':twigs'});
+        }
         return pool;
       }));
       this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
         shadow:shadows && form.shadow?cast.get(form.shadow) ?? new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.models?'grown':form.name}:shadow`}):null};
       if (this.kinds[form.name].shadow) cast.set(form.shadow,this.kinds[form.name].shadow);
     }
-    this.pools=[...drawn.values()].flat().flatMap(p=>p.bark?[p,p.bark]:[p]);
+    this.pools=[...drawn.values()].flat().flatMap(p=>p.bark?[p,p.bark,p.twigs]:[p]);
     this.casters=[...cast.values()];
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
@@ -295,10 +295,8 @@ export class VegetationLod {
     g.setAttribute('normal',this.quad.getAttribute('normal'));
     g.setAttribute('uv',this.quad.getAttribute('uv'));
     const buffer=new THREE.InstancedInterleavedBuffer(data,STRIDE,1);
-    g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
-    g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(buffer,4,4));
-    g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(buffer,4,8));
-    g.setAttribute('iForm',new THREE.InstancedBufferAttribute(index,1));
+    const which=new THREE.InstancedInterleavedBuffer(index,1,1);
+    rowsFrom(g,buffer,which,0);
     g.instanceCount=count;
     g.boundingBox=box.expandByScalar(pad);
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
@@ -313,11 +311,58 @@ export class VegetationLod {
     this.group.add(mesh);
     const {twigMaterial}=this.prototypes.impostor;
     if (near && twigMaterial) {
-      const twigs=mesh.twigs=new THREE.Mesh(g,twigMaterial);
+      const own=new THREE.InstancedBufferGeometry(),twigs=mesh.twigs=new THREE.Mesh(own,twigMaterial);
+      own.setIndex(g.index);
+      for (const k of ['position','normal','uv']) own.setAttribute(k,g.getAttribute(k));
+      own.boundingBox=g.boundingBox;own.boundingSphere=g.boundingSphere;
       Object.assign(twigs,{matrixAutoUpdate:false,visible:false,renderOrder:TWIGS_LAST,name:`veg:twigs:${key}`});
       this.bare.add(twigs);
+      // The shadow maps have every tree of the tile, the picture those with leaves on (part()).
+      mesh.leafy=count;
+      mesh.onBeforeShadow=()=>{g.instanceCount=count;};
+      mesh.onBeforeRender=()=>{g.instanceCount=mesh.leafy;};
+      mesh.blank=()=>!mesh.leafy; // render/together.js
+      this.part(mesh,this.day);
     }
     return mesh;
+  }
+  /** Puts a tile's trees in order: in full leaf, part of it down, bare. The leaves are drawn of the first two, the twigs of the last two, and
+   *  of a tile that has none of a sort nothing. day: the state of the year (season.js leafOn), null: it is moving, all are in both. */
+  part(mesh,day) {
+    const {iPlace:{data:buffer},iForm:{data:which}}=mesh.geometry.attributes,{array:rows}=buffer,{array:index}=which,count=index.length;
+    let full=0,shed=0;
+    if (day) {
+      const forms=this.prototypes.impostor.atlas.forms,sort=new Uint8Array(count);
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {const f=forms[index[i]],on=leafOn(rows[o+11],TREE_REFERENCE*f.x*rows[o+5]/f.z,day);sort[i]=on>=SHED_FAR?0:on>0?1:2;if (!sort[i]) full++;else if (sort[i]===2) shed++;}
+      if (full<count && shed<count && sort.some((v,i)=>i && v<sort[i-1])) {
+        const from=rows.slice(),was=index.slice(),at=[0,full,count-shed];
+        for (let i=0;i<count;i++) {const to=at[sort[i]]++;index[to]=was[i];rows.set(from.subarray(i*STRIDE,(i+1)*STRIDE),to*STRIDE);}
+        // The whole of it, whatever else is asked of it before it is sent.
+        buffer.clearUpdateRanges();buffer.addUpdateRange(0,rows.length);
+        buffer.needsUpdate=which.needsUpdate=true;
+      }
+    }
+    mesh.leafy=count-shed;
+    if (day) this.loose.delete(mesh);else this.loose.add(mesh);
+    const {geometry}=mesh.twigs;
+    rowsFrom(geometry,buffer,which,full);
+    geometry.instanceCount=count-full;
+  }
+  /** What day it is, once the slider has come to rest; the tiles are put in order for it a few at a time. */
+  follow(uniforms) {
+    const autumn=uniforms.uAutumn.value,leaf=uniforms.uLeaf.value,bloom=uniforms.uBloom.value,{last}=this;
+    if (last.autumn!==autumn || last.leaf!==leaf || last.bloom!==bloom) {
+      this.last={autumn,leaf,bloom};this.still=0;
+      if (this.day) {
+        this.day=null;
+        for (const {meshes} of this.tiles.values()) for (const m of meshes) if (m.twigs) this.part(m,null);
+      }
+      return;
+    }
+    if (this.still<20 && ++this.still<20) return;
+    this.day=last;
+    let left=6;
+    for (const mesh of this.loose) {if (!left--) return;this.part(mesh,last);}
   }
   /** Trees may be bare from now on: what they are drawn of joins the scene, to be made ready with the rest of it. */
   season() {if (!this.bare.parent) this.group.add(this.bare);}
@@ -327,7 +372,7 @@ export class VegetationLod {
     if (!tile) return;
     for (const mesh of tile.meshes) {
       this.group.remove(mesh);
-      if (mesh.twigs) this.bare.remove(mesh.twigs);
+      if (mesh.twigs) {this.bare.remove(mesh.twigs);release(mesh.twigs.geometry);this.loose.delete(mesh);}
       release(mesh.geometry);
     }
     this.tiles.delete(key);
@@ -400,6 +445,7 @@ export class VegetationLod {
     // complete footprint is beyond either end contributes no pixels.
     const bare=uniforms.uLeaf?.value<1;
     if (bare) this.season();
+    if (bare || this.day) this.follow(uniforms);
     {
       const {renderer}=this.prototypes;
       if (renderer && uniforms.uPixel) uniforms.uPixel.value=2/(camera.projectionMatrix.elements[5]*renderer.getDrawingBufferSize(this.drawn ??=new THREE.Vector2()).y);
@@ -411,7 +457,7 @@ export class VegetationLod {
       const {center,radius}=mesh.geometry.boundingSphere;
       const dx=center.x-eye.x,dz=center.z-eye.z,d=Math.sqrt(dx*dx+dz*dz);
       // Near trees can still cast into a visible cascade.
-      if (mesh.twigs) mesh.twigs.visible=bare && d-radius<=horizon.y;
+      if (mesh.twigs) mesh.twigs.visible=bare && mesh.twigs.geometry.instanceCount>0 && d-radius<=horizon.y;
       mesh.visible=mesh.castShadow || (far?(d+radius>=horizon.x || this.late.has(key)) && d-radius<=limit.y:d-radius<=horizon.y);
     }
     uniforms.uTime.value=time%3600;
@@ -441,13 +487,14 @@ export class VegetationLod {
       seen++;
       for (let i=0,o=0;i<count;i++,o+=STRIDE) {
         const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
-        const shed=now && pools[0].bark && leafOn(data[o+11],form.height*data[o+5],now)<=0;
+        const on=now && pools[0].bark?leafOn(data[o+11],form.height*data[o+5],now):1;
         const s=form.height*data[o+5]/form.reference,d=Math.sqrt(dx*dx+dy*dy+dz*dz)/(s<.5?.5:s>1.3?1.3:s);
         for (let t=0;t<tiers.length;t++) {
           const r=tiers[t].range;
           // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.
           if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {
-            (shed?pools[t].bark:pools[t]).push(data,o);
+            (on<=0?pools[t].bark:pools[t]).push(data,o);
+            if (on<SHED) pools[t].twigs.push(data,o);
             instances++;
           }
         }
@@ -497,7 +544,7 @@ export class VegetationLod {
   dispose() {
     this.felling.dispose();
     for (const key of [...this.tiles.keys()]) this.removeTile(key);
-    for (const p of [...this.pools,...this.casters]) {release(p.mesh.geometry);if (p.twigs) release(p.twigs.geometry);}
+    for (const p of [...this.pools,...this.casters]) release(p.mesh.geometry);
     this.quad.dispose();
     this.group.removeFromParent();
   }

@@ -126,7 +126,15 @@ vegThrough=diffuseColor.rgb*vegFilter*(.75*vegLeaf);`;
 const BARE_CROWN=`// What is left when the leaves are down. The cover is the share of the sky that wood and twigs hide, as many frames as see it, no outline.
 if (vegBare<=.003) discard;
 vec4 vegN=vegNormal/vegBare;
-float vegTwigs=vegBare*(1.-vegRetained(vQuad,vSeason.z,vSeason.x));
+float vegGone=1.-vegRetained(vQuad,vSeason.z,vSeason.x);
+// Limbs come from the frame seen most, not from a blend of three: blended, each stands there three times, faint, and the crown is smoke.
+vec4 vegOne=vw*vw*vw*vw;vegOne/=max(dot(vegOne,vec4(1.)),1e-6);
+float vegLimbs=dot(vw,vec4(ta.w,tb.w,tc.w,td.w)),vegLimb=dot(vegOne,vec4(ta.w,tb.w,tc.w,td.w));
+// Small, a limb is spread over texels wider than it: drawn as dark as it is, as far as that can still be a line.
+vegLimb=mix(smoothstep(.1,.62,vegLimb),vegLimb,smoothstep(3.,7.,vegTexels))*vegGone;
+// The twigs without them. Most stand at the rim, and through the middle the limbs are seen.
+float vegRim=length((vQuad-vec2(.5,.52))*vec2(2.,1.9));
+float vegTwigs=clamp(1.-(1.-vegBare)/max(1.-vegLimbs,.12),0.,1.)*vegGone*mix(.5,1.,smoothstep(.2,.85,vegRim));
 // The atlas knows how many twigs there are, not each: strands rising out of the bole, fixed to the tree, two octaves the one going over into
 // the other, gather them into sprays with gaps between.
 if (vegTwigs>.02 && vegTexels>.7) {
@@ -135,27 +143,28 @@ if (vegTwigs>.02 && vegTexels>.7) {
   float vegGrain=mix(vegBlots(vegStem,fract(vSeason.z)),vegBlots(vegStem*2.,fract(vSeason.z*7.)),vegOctave-vegWhole);
   vegTwigs=1.-pow(max(1.-vegTwigs,1e-3),mix(1.,.3+1.4*vegGrain,.7*smoothstep(.7,1.8,vegTexels)));
 }
-diffuseColor.a=vegTwigs*vegKeep;
+float vegHides=1.-(1.-vegTwigs)*(1.-vegLimb),vegIsLimb=vegLimb/max(vegHides,.004);
+diffuseColor.a=vegHides*vegKeep;
 if (diffuseColor.a<=.006) discard;
 vegLeaf=0.;
 vegAo=vegBareAo(vegN.a,1.);
-vegSticks=1.;
-diffuseColor.rgb=vegTwigTone(vSeason.z);
+vegSticks=1.-.3*vegIsLimb;
+diffuseColor.rgb=vegTwigTone(vSeason.z)*(1.-.38*vegIsLimb);
 // Where there is more than twigs, the bark of the kind.
-if (vegBare>.7) {
+if (vegLimb>.7) {
   vec2 vegBest=ta.z>max(tb.z,max(tc.z,td.z))?vec2(0.):tb.z>max(tc.z,td.z)?vec2(1.,0.):tc.z>td.z?vec2(0.,1.):vec2(1.),vegAt2=vegBest.y<.5?(vegBest.x<.5?ta.xy:tb.xy):(vegBest.x<.5?tc.xy:td.xy);
   vec4 vegWood=textureGrad(uAtlas,vegCellAt(vegAt2,vFrames.x+vegBest.x,vFrames.z+vegBest.y),vegDx,vegDy);
   vegWood.rgb/=max(vegWood.a,.004);vegWood.rgb*=vegWood.rgb;
-  float vegIs=smoothstep(.7,.95,vegBare)*step(.3,vegWood.a)*(1.-smoothstep(-.004,.02,vegWood.g-vegWood.r));
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegMossy(vegColour(vegWood.rgb,vTintSeed.rgb,0.,vegAo,0.))*.8,vegIs);
-  vegSticks=1.-.5*vegIs;
+  float vegIs=smoothstep(.7,.95,vegLimb)*step(.3,vegWood.a)*(1.-smoothstep(-.004,.02,vegWood.g-vegWood.r));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegMossy(vegColour(vegWood.rgb,vTintSeed.rgb,0.,vegAo,0.))*.66,vegIs);
+  vegSticks=min(vegSticks,1.-.5*vegIs);
 }
 vegThrough=vec3(0.);`;
 /** One quad per tree, all forms in one draw per tile. uForm[i] = (height, radius, stretch reference, layer); uIn[i] = where the form's impostor comes in.
  *  twigs: only the wood and twigs of trees that have shed, laid over the rest as the near model's are (glsl.js BARE_SHARE); range: where they come in.
  *  The other near one leaves them out; beyond the horizon, a few pixels high, one draws all. */
 export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
-  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
+  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,forceSinglePass:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
   material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
   // Every tile counts as shown until told which are (lod.setShown).
@@ -288,9 +297,10 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
   vec4 n=textureGrad(uAtlasNormal,vegCellAt(f.xy,az,row),dx,dy);
   vec2 uv=f.xy+f.zw*(n.z*2.-1.);
 #ifdef VEG_TWIGS
-  float b=w*textureGrad(uAtlasBare,vegCellAt(uv,az,row),dx,dy).r*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
-  vegBare+=b;vegNormal+=n*b;
-  return vec4(uv,b,0.);
+  // Where the ray crosses the middle: the depth is that of the leaves, and would tear every limb to shreds.
+  vec2 b=textureGrad(uAtlasBare,vegCellAt(f.xy,az,row),dx,dy).rg*step(0.,f.x)*step(f.x,1.)*step(0.,f.y)*step(f.y,1.);
+  vegBare+=w*b.x;vegNormal+=n*w*b.x;
+  return vec4(f.xy,w*b.x,b.y);
 #else
   vec4 c=textureGrad(uAtlas,vegCellAt(uv,az,row),dx,dy);
   c.rgb/=max(c.a,.004);
