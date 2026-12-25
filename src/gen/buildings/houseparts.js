@@ -31,7 +31,7 @@ export function planChimney(p,d,faces,clear,taken=[]) {
           const s=at==='front'?q.s0+len*k:mid+len*(k-.5),u=l.u+l.ru*s,v=l.v+l.rv*s;
           if (s-w<q.s0+.3 || s+w>q.s1-.3 || taken.some(a=>a.side===side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12 && Math.abs((a.u-u)*l.ru+(a.v-v)*l.rv)<a.w/2+w+(at==='front'?1:.45)) || clear(f,s)<1.7) continue;
           const o=t*.8;
-          return {u:u+l.nu*o,v:v+l.nv*o,hu:l.ru?w:t,hv:l.ru?t:w,side,line:l,s,w,t,clad:look?.clad,anchor:{side,u,v,w:w*2+(look?.clad?.3:.9),top:99}};
+          return {u:u+l.nu*o,v:v+l.nv*o,hu:l.ru?w:t,hv:l.ru?t:w,side,line:l,s,w,t,clad:look?.clad,anchor:{side,u,v,w:w*2+(look?.clad || at==='front'?.3:.9),top:99}};
         }
       }
     }

@@ -159,11 +159,11 @@ function columns(a,b,spacing,blocked,minGap=.7,odd=false,fill=false) {
     const s=a+len*(i+.5)/n;
     if (blocked.every(([p,q])=>s<p-minGap || s>q+minGap)) out.push(s);
   }
-  if (fill && out.length && blocked.length) {
+  if (fill && blocked.length) {
     // Beside a chimney or a door a wide stretch of wall still gets its window.
     let from=a;
     for (const [p,q] of [...blocked.slice().sort((x,y)=>x[0]-y[0]),[b,b]]) {
-      if (p-from>2.5 && !out.some(s=>s>from && s<p)) out.push((from+p)/2);
+      if (p-from>1.4 && !out.some(s=>s>from && s<p)) out.push((from+p)/2);
       from=Math.max(from,q);
     }
     out.sort((x,y)=>x-y);
@@ -209,12 +209,13 @@ export function layoutWindows(o) {
       floors.forEach((fl,k)=>{
         if (fl.low && !ground) return;
         const here=blocked.filter(b=>b[2]>fl.y+fl.sill-.1);
-        const cols=columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd,Boolean(W) && role==='front');
+        const cols=fl.dormer && len<2.4?[(r.s0+r.s1)/2]:columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd,Boolean(W) && role==='front');
         cols.forEach((c,i)=>{
-          if (o.clearance(face,c)<1.35) return;
+          if (o.clearance(face,c)<(old?1:1.35)) return;
           if (role==='side' && random()<(k?.18:.3)) return;
           let w=wide,y0=fl.y+fl.sill,y1=fl.y+fl.head,style=k?upperKind:OPEN.hung;
-          const room=Math.min(c-r.s0,r.s1-c)*2-.5;
+          let room=Math.min(c-r.s0,r.s1-c)*2-.5;
+          if (W) for (const b of here) room=Math.min(room,Math.max(b[0]-c,c-b[1])*2-.36);
           if (fl.short) {style=OPEN.slider;w=1.35;}
           else if (W && !fl.dormer && (role==='front' || random()<.62)) {
             const room1=role==='front' && k===0 && len>3.6 && i===living%Math.max(1,cols.length);
