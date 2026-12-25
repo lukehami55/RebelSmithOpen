@@ -106,18 +106,18 @@ const ASPHALT=/* glsl */`
 const STONY=kind=>/* glsl */`
     if (range<300.${kind==='driveAsphalt'?'':' && (vFinish<.5 || vFinish>5.5 || vFinish>2.5 && vFinish<3.5)'}) {
       // Turned, so that no row of the picture runs with a street.
-      mat2 turn=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)};
+      float size=${STONES.size.toFixed(3)}${kind==='driveAsphalt'?'':'*(vFinish>6.5?1.8:1.)'};mat2 turn=mat2(.921,.389,-.389,.921)/size;
       vec4 stone=textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy);
       // Where tyres have polished it or fines have filled it the grain lies low; beside that it stands open, and more so the older it is.
       float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.66':'mix(.76,1.16,age)'}*mix(.62,1.15,open)*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
-      ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;'}
+      ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;else if (vFinish>6.5) rough*=1.4;'}
       // A glint is the sun's: it goes with it.
       float sunny=0.;
       #if NUM_DIR_LIGHTS > 0
         sunny=min(1.,directionalLights[0].color.g);
       #endif
-      diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.,.92)+(stone.a-.0093)*6.*sunny*mix(.4,1.2,open)));
-      stoneSlope=(stone.gb-.502)*6.07*.32*rough*turn*${STONES.size.toFixed(3)};
+      diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.,.92)+(stone.a-.0093)*5.*sunny*mix(.4,1.2,open)*(1.-min(1.,roadFilm))));
+      stoneSlope=(stone.gb-.502)*6.07*.32*rough*turn*size;
     }`;
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
 const KINDS={
@@ -509,12 +509,11 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
 // and attenuate subpixel courses before they shimmer. uv.x is constant on each piece.
 const ROAD_FINISH=/* glsl */`
     if (vFinish>6.5) {
-      // Chips the size of a fingernail, rolled into sprayed tar: the region's own stone, coarse and open, dark between.
-      float px=max(length(gDx),length(gDy)),stony=1.-smoothstep(.05,.16,px);
+      // Chips the size of a fingernail, rolled into sprayed tar: the region's own stone, coarse and open, dark between (STONY).
+      float px=max(length(gDx),length(gDy));
       vec3 chip=mix(vec3(1.,.975,.92),pal[5]/max(.02,dot(pal[5],vec3(.3,.59,.11))),.4);
       flatColor=uneven(chip*mix(.1,.265,age),n,px,.2);
       near=flatColor;
-      if (f<1. && stony>0.) near*=(1.+(stones(n*.62)-1.)*stony*1.9)*(1.+.75*grit(n*.7)+.55*grit(n*.83+7.3));
     }
     if (vFinish>.5 && vFinish<2.5) {
       // Crushed stone and earth: the region's own, as light as the aerial shows this road (age). Wheels pack fines into two
@@ -647,7 +646,7 @@ export function groundProgram(program,kind) {
       vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
       float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
       vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
-      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(.24/(d*d)*(.04+.96*t2*t2*turned)*.3/mix(2.*nl*nv,nl+nv,.49)*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
+      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
     }
     #endif`);
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
