@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import {createEffects} from './effects.js';
 import {createDebris} from './debris.js';
 import {blastLight} from './glow.js';
-import {DIRT,createParticles} from './particles.js';
+import {BURST,DIRT,createParticles} from './particles.js';
 import {createWounds,PAVED,DUSTED,POWDERED} from './marks.js';
-import {createBlasts,matterOf,throws} from './blast.js';
+import {columnTop,createBlasts,fireSpan,matterOf,throws} from './blast.js';
 import {createOverhead} from './overhead.js';
 import {rng} from '../../core/rng.js';
 
@@ -110,6 +110,43 @@ test('smoke of a car that blows up in the air thins out at the ground, as any ot
   assert.ok(feet.length>20 && feet.every(f=>f===2));
   feet.length=0;blasts.at(0,60,0,6,{kind:'fuel'});
   assert.ok(feet.every(f=>f<-1e5),'far above it there is no ground to thin out at');
+});
+
+/** What one blast throws up, as lists by kind, with nothing drawn. */
+function thrown(o,{s=5,at=[0,.1,0],seed=3,cover,raycast,gap=20,update=0}={}) {
+  const list=[],none=()=>{},R=rng(seed),r=(a,b)=>a+R()*(b-a),world={raycast,groundAt:()=>({y:0,nx:0,ny:1,nz:0,surface:'road'})},keep=kind=>q=>list.push({kind,...q}),glow=[];
+  const blasts=createBlasts({particles:{load:0,smoke:keep('smoke'),fire:keep('spark'),lump:(kind,q)=>list.push({kind,...q})},glow:{blast:(...a)=>glow.push(a),cloud:none},debris:{piece:none},wounds:{add:none},world,r,R,far:()=>gap,cover});
+  blasts.at(...at,s,o);
+  const n=list.length;for (let t=0;t<update;t+=1/30) blasts.update(1/30);
+  return {list:list.slice(0,n),later:list.slice(n),glow};
+}
+/** Where a puff ends that is slowed by the air and nothing else. */
+const height=q=>q.y+q.vy/q.drag;
+test('the fire of a blast grows with its size up to a limit, a column stands over it for half a minute, and it is no smaller seen from far',()=>{
+  assert.ok(fireSpan(5)>18 && fireSpan(12)<45 && fireSpan(5,true)>fireSpan(5) && fireSpan(30)<fireSpan(12)*1.3);
+  assert.ok(columnTop(5,1,0)>=40 && columnTop(40,1.2,1)<=95);
+  for (let seed=1;seed<12;seed++) for (const gap of [20,200]) {
+    const {list}=thrown({kind:'ground',surface:'road'},{seed,gap}),column=list.filter(q=>q.life>30 && q.kind===BURST);
+    assert.ok(column.length>=10 && Math.max(...column.map(height))>38,'as high from '+gap+' m');
+    assert.ok(list.filter(q=>q.heat>1).length>=9);
+  }
+  const tops=[1,2,3,4,5,6].map(seed=>Math.round(Math.max(...thrown({kind:'fuel'},{seed}).list.filter(q=>q.life>30).map(height))));
+  assert.ok(new Set(tops).size>3,'no two alike: '+tops);
+});
+test('under a deck a blast has no column and a fire no larger than its room',()=>{
+  const cover=()=>({roof:4,x:0,z:0}),{list,glow}=thrown({kind:'ground',surface:'road'},{cover});
+  assert.ok(!list.some(q=>q.life>30 && q.kind===BURST));
+  assert.ok(glow[0][5]<=4.4 && Math.max(...list.filter(q=>q.kind===BURST).map(q=>q.sizeEnd))<8);
+});
+test('dust that runs into a wall stops there and goes up it',()=>{
+  const raycast=(x,y,z,dx,dy,dz,max)=>dx>.05 && (6-x)/dx<max?{t:(6-x)/dx}:null,{list}=thrown({kind:'ground',surface:'road'},{raycast}),run=list.filter(q=>q.kind===DIRT && q.vx>4 && Math.abs(q.vy)<1.2 && q.life>=6);
+  for (const q of run.filter(q=>q.drag<2.2)) assert.ok(q.x+q.vx/q.drag<7.2);
+  assert.ok(list.some(q=>q.kind===DIRT && q.vy>2 && q.delay>0 && Math.abs(q.x-5.5)<.6),'some climbs');
+});
+test('burning bits leave threads of smoke along their way, and are gone when they come down',()=>{
+  const {later}=thrown({kind:'fuel'},{update:8}),thread=later.filter(q=>q.stretch);
+  assert.ok(thread.length>12 && thread.length<140 && Math.max(...thread.map(q=>q.y))>6);
+  assert.ok(thread.every(q=>q.y>=0));
 });
 
 const seen=(p,scene)=>{const g=scene.getObjectByName('particles').geometry;return {n:g.instanceCount,at:g.attributes.aPos.array,colour:g.attributes.aColor.array,tag:g.attributes.aMisc.array};};

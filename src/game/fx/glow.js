@@ -68,14 +68,15 @@ export function createGlow(scene,{light=false,lit=null}={}) {
         if (o.k>0) {o.k=o.l.intensity=0;o.key=o.flash=o.blast=null;continue;}
         const b=o.blast=o.next;
         o.next=o.key=o.flash=null;
-        o.l.position.set(b.x,b.y+b.size*.22,b.z);o.l.distance=b.size*10;
+        // It stands in the middle of the fire and reaches the fronts far down the street: beyond 6 m it falls off more slowly than a small fire's.
+        o.l.position.set(b.x,b.y+b.span*.5,b.z);o.l.distance=b.span*10;o.l.decay=1.35;
       }
       if (o.blast) {
         const b=o.blast;
-        if (b.done) {o.blast=null;o.k=0;o.l.distance=30;o.l.color.set(FIRE);} else {
+        if (b.done) {o.blast=null;o.k=0;o.l.distance=30;o.l.decay=1.8;o.l.color.set(FIRE);} else {
           const s=b.flash/(b.flash+b.fire+1e-3);
           o.l.color.setRGB(1,.42+.4*s,.13+.45*s);
-          o.k=(b.flash*(520-330*night)+b.fire*(230-120*night))*(b.size/5)**1.4;
+          o.k=(b.flash*(300-195*night)+b.fire*(190-120*night))*(b.size/5)**1.2;
         }
         o.l.intensity=o.k;
         continue;
@@ -108,9 +109,9 @@ export function createGlow(scene,{light=false,lit=null}={}) {
       const o=life>.3?lamps.find(q=>q.k<.02 && !q.key):null; // only a lamp that is dark may go to it
       if (o) {o.l.position.set(x,y+.6,z);o.flash={k:radius*power*.45*(1-.6*env.uNight.value),left:life*.5};}
     },
-    /** A blast: it lights the ground, the walls and its own smoke for as long as its fuel burns. cool: how long that is, about. */
-    blast(x,y,z,size,cool=.3) {
-      const b={x,y,z,size,cool,t:0,seed:x*3.1+z,flash:1,fire:0,done:false};
+    /** A blast: it lights the ground, the walls and its own smoke for as long as its fuel burns. cool: how long that is, about; span: how far its fire reaches. */
+    blast(x,y,z,size,cool=.3,span=size) {
+      const b={x,y,z,size,cool,span,t:0,seed:x*3.1+z,flash:1,fire:0,done:false};
       blasts.push(b);
       if (blasts.length>8) blasts.shift().done=true;
       const o=lamps.find(q=>!q.next && !q.key && !q.flash && !q.blast) ?? lamps.filter(q=>!q.next && !q.blast).sort((p,q)=>p.k-q.k)[0] ?? lamps.filter(q=>!q.next).sort((p,q)=>q.blast.t-p.blast.t)[0];
@@ -120,8 +121,10 @@ export function createGlow(scene,{light=false,lit=null}={}) {
     cloud(x,y,z,radius,high,life,k,vx=0,vz=0) {clouds.push({x,y,z,radius,high,life,k,vx,vz,t:0});if (clouds.length>SHADES) clouds.shift();},
     /** What burns now, for the haze. */
     get hot() {return fires.values();},
+    /** Blasts of this moment, for the wave in the air. */
+    get blasts() {return blasts;},
     get lamps() {return lamps;},
-    clear() {fires.clear();flashes.length=blasts.length=clouds.length=0;for (const o of lamps) {o.key=o.flash=o.blast=o.next=null;o.k=o.l.intensity=0;o.l.distance=30;o.l.color.set(FIRE);}},
+    clear() {fires.clear();flashes.length=blasts.length=clouds.length=0;for (const o of lamps) {o.key=o.flash=o.blast=o.next=null;o.k=o.l.intensity=0;o.l.distance=30;o.l.decay=1.8;o.l.color.set(FIRE);}},
     update(dt,camera,world) {
       clock+=dt;
       const night=env.uNight.value;
@@ -170,24 +173,28 @@ export function createGlow(scene,{light=false,lit=null}={}) {
         const k=(1-u)*(1-u)*f.power*(.03+.2*night)/Math.max(1,flashes.length*.6);
         put(f.x,f.y,f.z,f.radius,f.rgb[0]*k,f.rgb[1]*k,f.rgb[2]*k);
       }
+      let blown=b;
       for (let i=blasts.length-1;i>=0;i--) {
         const b=blasts[i],l=blastLight(b.t,b.cool,b.seed);
         b.flash=l.flash;b.fire=l.fire;b.t+=dt;
         if (b.t>b.cool*7+.2) {b.done=true;blasts.splice(i,1);continue;}
         // On the high tier the lamps do most of this.
         const k=(l.flash*1.6+l.fire)*(.04+.5*night)*(lamps.length?.35:1);
-        put(b.x,b.y,b.z,b.size*3.6,k,(.4+.3*l.flash)*k,(.1+.3*l.flash)*k);
+        put(b.x,b.y,b.z,b.size*2+b.span*2.4,k,(.4+.3*l.flash)*k,(.1+.3*l.flash)*k);
+        // What the air and the lens make of it after dark: wide and faint, gone with the fire.
+        const gap=camera.position.distanceTo(p.set(b.x,b.y,b.z)),a=(l.flash*.5+l.fire)*(.012+.1*night)*clamp((gap-10)/30,0,1);
+        if (a>.003 && blown<BLOOMS) {const w=b.span*6.5;m.makeScale(w,w,w).setPosition(b.x,b.y+b.span*.6,b.z);blooms.setMatrixAt(blown,m);aTone.setXYZW(blown,1,.42+.3*l.flash,.13+.4*l.flash,a);blown++;}
       }
       if (lit) {
         let i=0;
-        for (const b of blasts.filter(b=>b.flash+b.fire>.04).slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.size*.12,b.z,b.size*1.5,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
+        for (const b of blasts.filter(b=>b.flash+b.fire>.04).slice(-LIT)) {const k=b.flash*5+b.fire*3.4;lit(i++,b.x,b.y+b.span*.2,b.z,b.size*.5+b.span*.9,k,(.36+.4*b.flash)*k,(.08+.5*b.flash)*k);}
         // What burns on lights its smoke at night, the nearest and largest first.
         if (night>.02 && i<LIT) for (const f of [...fires.values()].filter(f=>f.k>.1 && f.score>.02).sort((a,b)=>b.score-a.score).slice(0,LIT-i)) {const k=2*night*f.k*f.flicker*f.share;lit(i++,f.x,f.y,f.z,f.radius*1.1,k,.33*k,.07*k);}
         for (;i<LIT;i++) lit(i,0,0,0,0);
       }
-      pools.count=c;pools.visible=c>0;blooms.count=b;blooms.visible=b>0;
+      pools.count=c;pools.visible=c>0;blooms.count=blown;blooms.visible=blown>0;
       if (c) {pools.instanceMatrix.needsUpdate=true;pools.instanceColor.needsUpdate=true;}
-      if (b) {blooms.instanceMatrix.needsUpdate=true;aTone.needsUpdate=true;}
+      if (blown) {blooms.instanceMatrix.needsUpdate=true;aTone.needsUpdate=true;}
       // Sun and cloud: the shade falls away from the sun, no further than three times the height.
       const sun=env.uSun.value,day=clamp((env.uSunColor.value.g ?? 1)*(1-night)*sun.y*3,0,1);
       let w=0;
