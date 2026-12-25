@@ -14,6 +14,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
+import {carveDitches,ditched} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -236,6 +237,13 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,1));
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
+    if (network.edges.some(ditched)) {
+      const kept=createGrid(padded,1,Uint8Array);
+      for (const region of [regions.walk,regions.trail,drives,regions.water,regions.lots,regions.hard ?? [],apron]) fill(region,kept,1);
+      if (regions.footprints.length) fill(clip.offset(regions.footprints,2.5),kept,1);
+      for (const pad of [...recreationPads(tile),...yardPads(tile)]) if (pad.outline) fill(clip.polygonRegion([{outer:pad.outline.outer}]),kept,1);
+      carveDitches(out,lattice,network.edges,{roadDistance,away:sampler(distanceTo(kept,1)),arid:tile.region.arid});
+    }
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
     gradeWalls(walls,out,lattice);
@@ -320,7 +328,7 @@ export function* groundSteps(tile) {
     return code(x,z)!==CODE.road || behind===CODE.driveway || behind===CODE.parking || behind===CODE.road;
   });
   const k0=paint.index.length;
-  paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
+  paintKerbs(paint,network.edges,bounds,atKerb,WHITE,vectors.places);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
   paintAirfield(paint,tile);
   // A quiet street's no-passing lead-in at a level crossing; before the rails are marked.

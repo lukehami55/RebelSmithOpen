@@ -12,7 +12,7 @@ import {blocksOf,mallPlan} from './mall.js';
 import {roofWings} from './roof-wings.js';
 import {biomeGroup,districtStyle,roofSample,MODELS,ROOF} from './style.js';
 import {finishOf} from './finishes.js';
-import {giveType,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
+import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
 import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -21,7 +21,8 @@ import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
-import {fold,signText,unfit} from '../brands/names.js';
+import {fold,sameBusiness,signText,unfit} from '../brands/names.js';
+import {stationRoofs} from './stations.js';
 import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
@@ -236,7 +237,12 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
+  stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
   trade(records,tile.vectors.places ?? []);
+  // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
+  for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
+  // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
+  for (const r of records) if (r.kind==='pad' && r.biz && !r.obs && !(r.f.levels>1) && r.f.height>7 && r.f.area<700) r.f.height=5.6;
   for (const r of records) {
     const brand=r.biz?.anchor?.brand;
     if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
@@ -365,6 +371,14 @@ function bigStore(r,biz) {
   if (!t || r.f.area<2300 || r.f.height>22 || r.f.levels>4 || PUBLIC.test(r.b.kind) || /^(office|industrial|warehouse|hotel|apartments|residential)$/.test(r.b.kind) || !(t.place?.confidence>=.8)) return false;
   return brand?.fit?.[0]>=1500 && r.f.area>=brand.fit[0]*.7 || /^(department_store|superstore|warehouse_store|home_improvement_store)$/.test(t.place.category);
 }
+/** Whether a listing of rooms speaks for the whole of a building in which others are listed too. */
+export function innkeeps(t,r,tenants) {
+  if (recipeById(t.brand)?.hotel || r.b.name && sameBusiness({name:r.b.name},t.place)) return true;
+  const firms=tenants.filter(o=>o!==t && !o.food && FIRM.test(o.place?.category ?? '')).length;
+  return firms<2 || firms<4 && t.place?.confidence>=.9 && INN.test(fold(t.place.name ?? ''));
+}
+const INN=/\b(inn|hotel|motel|lodge|suites|resort|hostel)\b/;
+const FIRM=/attorney|lawyer|legal|law|account|tax|insurance|financ|mortgage|consult|staffing|employment|software|information_technology|marketing|advertis|real_estate|property_management|counsel|psycho|therap|doctor|physician|dent|clinic|health|professional_service|business|corporate|engineer|architect|bank|invest|non_profit|organization|government/;
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
@@ -374,7 +388,7 @@ function trade(records,places) {
   const desks=new Set(records.filter(r=>!own.has(r) && fullOfDesks(r,places)));
   for (const r of desks) {r.kind='office';r.parts=null;}
   for (const r of records) if (!own.has(r) && r.kind!=='school' && schoolHouse(r,places)) {r.kind='school';r.parts=null;}
-  const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>({id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? ''})),places);
+  const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>({id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? '',height:r.b.height})),places);
   for (const r of records) {
     const biz=r.b.part?null:given.get(r.b.id),sole=own.get(r);
     if (sole) {
@@ -391,7 +405,8 @@ function trade(records,places) {
     // What the map calls public is no hotel, whoever lists rooms at its address.
     // Rooms let over a row of shops do not make the row a hotel.
     const row=r.zero && r.face.run>1 && biz.tenants.length>3;
-    const inn=!row && r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower','warehouse','barn','townhouse'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null;
+    // Nor does one listing of rooms among firms make a house full of desks one: a chain, the map's name for it or the lack of others does.
+    const rooms=!row && r.f.area>350 && !PUBLIC.test(r.b.kind) && ['retail','office','apartment','strip','bigbox','civic','midrise','tower','warehouse','barn','townhouse'].includes(r.kind)?biz.tenants.find(t=>recipeById(t.brand)?.hotel || /^(hotel|motel|resort|lodging|bed_and_breakfast|inn)/.test(t.place.category ?? '')):null,inn=rooms && innkeeps(rooms,r,biz.tenants)?rooms:null;
     if (inn) {
       biz.anchor=inn;
       // A hotel can share its podium with independently mapped shops.
@@ -410,6 +425,8 @@ function trade(records,places) {
       continue;
     }
     if (/^(office|warehouse|civic)$/.test(r.kind) && bigStore(r,biz)) {r.kind='bigbox';r.parts=null;continue;}
+    // The shop of a filling station stands by itself, whatever its outline looked like.
+    if (biz.fuel && biz.anchor && r.f.area<700 && /^(mainstreet|office|midrise|strip|civic|warehouse)$/.test(r.kind)) {r.kind='pad';r.parts=null;continue;}
     if (r.kind==='pad' && !biz.anchor && biz.tenants.length>1) r.kind='strip';
     else if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
     else if (brand?.fit && r.kind==='warehouse' && r.f.area>=brand.fit[0] && r.f.area<=brand.fit[1]) r.kind=r.f.area>2400?'bigbox':'retail';
@@ -545,6 +562,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
@@ -608,7 +626,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
       const flat=obs?.good?obs.flat:f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
       if (form?form!=='flat':!flat) {
-        const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap'});
+        const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap',seen:p.porchSeen});
         p.type=look.type;p.look=look;
         p.style=wear(p.style,look,{year:built?.year ?? 1920,storeys:mass.storeys,clad:p.style.main},district,f.seed);
         // Since the seventies the ground floor is a garage wherever the lot leaves room for a door beside it.

@@ -281,6 +281,8 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     if (top<4.2 && multi<.12 && roughness<.45 && area<32) continue; // vans, sheds, awnings
     if (area<6 && multi<.1 && roughness<1) continue; // vehicles, signs
     const low=crown.hag[Math.floor(crown.hag.length*.05)];
+    // How low its boughs come. From above few beams reach the lowest: the twentieth part of the returns lies metres over them in a closed crown.
+    const hang=crown.hag[Math.floor(crown.hag.length*.015)];
     // Keep one bit of structural evidence for leaf-off street trees. A
     // wire or eave can be tall but lacks a deep, spreading set of returns.
     const branching=top>=7 && area>=12 && thin>=.85 && wide<2.3*thin &&
@@ -288,7 +290,7 @@ export function measureCrowns(model,segments,points,picked,footprints) {
     out.push({x:crown.x/crown.weight,z:crown.z/crown.weight,height:top,radius:Math.sqrt(area/Math.PI),
       ...(branching?{branching:true}:{}),
       density:Math.min(1,Math.max(.15,.35*(1-crown.gap/crown.cells)+.65*Math.min(1,crown.points/area/1.6))),
-      crownBase:Math.min(top*.7,low),area,habit:habits.get(crown.k)});
+      crownBase:Math.min(top*.7,low),hang:Math.min(top*.7,hang),area,habit:habits.get(crown.k)});
   }
   return out;
 }

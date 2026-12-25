@@ -232,13 +232,19 @@ const SURFACE=/* glsl */`
       vec2 grain=mix(p,p.yx,onRail)*vec2(170.,2.3);
       tone*=1.+closeUp*(bNoise(grain)-.5)*.065*(1.-smoothstep(.003,.012,px));
       // A glazed storm leaf in front of the painted door.
-      if (style==6. && mod(seedI,3.)<1. && closeUp>0.) {
+      // muntin 1: white, a solid panel under the glass or a full light; 2: dark, with the bars of a security door.
+      if (muntin>.5 && p0.x<b.x && closeUp>0.) {
         vec2 face=p0;
-        float metal=max(rim(face,vec2(0.),vec2(w,h),.044,px),
-                        bBand(face.y,.76,.795,px));
+        bool barred=muntin>1.5;
+        float solid=!barred && mod(seedI,3.)<1.?bBand(face.y,0.,.62,px):0.;
+        float metal=max(max(rim(face,vec2(0.),vec2(b.x,h),.062,px),solid),
+                        bBand(face.y,.86,.93,px)*(mod(seedI,2.)<1.?1.:0.));
+        if (barred) metal=max(metal,max(bLine(face.x/.115,.013/.115,px/.115),bBand(abs(face.y-1.02),.13,.147,px))*(1.-smoothstep(.02,.05,px)*.6));
+        shade*=1.-.35*rim(face,vec2(.062),vec2(b.x,h)-.062,.03,px)*(1.-solid)*closeUp;
+        glass*=1.-metal*closeUp;
         float sheen=.045+.09*pow(1.-clamp(-rd.z,0.,1.),2.);
         tone=mix(tone,vec3(.30,.39,.46),closeUp*sheen*(1.-metal));
-        tone=mix(tone,mix(frameTone,vec3(.64,.63,.58),.56),metal*closeUp);
+        tone=mix(tone,barred?vec3(.03,.028,.026):vec3(.7,.69,.65)*(1.-.12*solid*bBand(face.y,.1,.12,px)),metal*closeUp);
         #ifdef ENVMAP_TYPE_CUBE_UV
         vec3 skyRay=reflect(V,gN);
         gEmissive+=min(textureCubeUV(envMap,envMapRotation*skyRay,.18).rgb,vec3(2.))*envMapIntensity*sheen*closeUp*(1.-metal);

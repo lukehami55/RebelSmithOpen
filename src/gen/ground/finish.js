@@ -62,7 +62,8 @@ function brightness(points,evidence) {
 
 // How far over the usual grey concrete begins. Where that grey is itself very pale the street is concrete too, or the picture is so
 // bright that little shows over it: drives of concrete are then no paler than the street.
-export const paleFrom=(usual,grey)=>usual?1.02:1.14-.18*Math.max(0,Math.min(1,(grey-165)/12));
+// Where drives are poured as a rule (the west, the south, the plains) only one far darker than its street is taken for asphalt.
+export const paleFrom=(usual,grey)=>usual?.86:1.14-.18*Math.max(0,Math.min(1,(grey-165)/12));
 
 /** One finish per planned drive, with unclassified tracks checked separately. */
 export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
@@ -79,7 +80,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     if (d.edge && isLoose(d.edge)) {d.finish='gravel';stone.push(d.region);claimed.push(d.region);continue;}
     // One paver did most of a block: a drive is judged with those about it, and one that does not show goes with them.
     const about=drives.flatMap((o,k)=>k!==i && seen[k]!=null && Math.hypot(o.x-d.x,o.z-d.z)<45?[seen[k]]:[]).sort((a,b)=>a-b),block=about.length>2?about[about.length>>1]:null;
-    const l=seen[i]!=null && block!=null?(seen[i]+block)/2:seen[i] ?? block,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<22;
+    const l=seen[i]!=null && block!=null?(seen[i]+block)/2:seen[i] ?? block,odd=hashPoint(...fixedOf(d.x,d.z,tile?.origin),17)%100<(usual?6:22);
     d.finish=(l==null?usual!==odd:l>paleFrom(usual,evidence.stats(d.x,d.z).light))?'concrete':'asphalt';
     if (d.finish==='concrete') concrete.push(d.region);
     else if (d.apron && d.street>=4.4 && d.edge?.curbed) concrete.push(d.apron);

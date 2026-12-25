@@ -42,7 +42,7 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
 const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iPlace.w));\n';
 // A grown tree or bush (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
 /** How much more of a tree stays with distance while it is bare: many fine twigs, for few grown large are strokes of a brush. */
-export const WOOD_STAYS='2.';
+export const WOOD_STAYS='1.6';
 /** In leaf the sprays reach a little further than they grew: a summer crown closes. */
 export const LEAF_FULL='.1';
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
@@ -179,7 +179,7 @@ if (rectAreaLights[6].color.x>=.5) {
  */
 export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false,grove=null,twigs=false,bark=false}) {
   // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
-  const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass && !twigs,...(field?{alphaTest:.5}:twigs?{transparent:true}:COVERAGE)});
+  const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass && !twigs,...(field?{alphaTest:.5}:twigs?{transparent:true,forceSinglePass:true}:COVERAGE)});
   material.name=twigs?'vegetation-twigs':'vegetation-foliage';
   if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:bark?{VEG_BARK:''}:{})};
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},

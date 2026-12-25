@@ -65,8 +65,10 @@ export function gables(sink,{place,d,faces,style,look,random}) {
         const n=Math.max(2,Math.round(width/.95)),board=(a,b,y0a,y0b,t=.075)=>polygon(near,[F(a-t,y0a,.03),F(a+t,y0a,.03),F(b+t,y0b,.03),F(b-t,y0b,.03)],TIMBER,null,wood);
         box(near,F,r.s0,r.s1,foot-.1,foot+.1,0,.045,TIMBER,wood,'b');
         for (let i=1;i<n;i++) {const t=r.s0+width*i/n,top=roofAt(t);if (top>foot+.4) board(t,t,foot,top);}
-        if (rise>1.7) {const y=foot+rise*.45,a=r.s0+width*.5*(y-foot)/rise+.1,b=r.s1-width*.5*(y-foot)/rise-.1;if (b>a+.5) box(near,F,a,b,y-.06,y+.06,0,.04,TIMBER,wood,'b');}
-        for (const k of [-1,1]) {const c=p.s+k*width*.24;board(c,c-k*width*.1,foot,Math.min(foot+rise*.5,roofAt(c)));}
+        // The ridge need not stand over the middle: each side goes by the roof line over it.
+        const reach=(y,k)=>{let t=p.s;while (t>r.s0 && t<r.s1 && roofAt(t)>y) t+=k*.05;return t;};
+        if (rise>1.7) {const y=foot+rise*.45,a=reach(y,-1)+.1,b=reach(y,1)-.1;if (b>a+.5) box(near,F,a,b,y-.06,y+.06,0,.04,TIMBER,wood,'b');}
+        for (const k of [-1,1]) {const wide=k<0?p.s-r.s0:r.s1-p.s,c=p.s+k*wide*.48;if (wide>1) board(c,c-k*Math.min(.55,wide*.2),foot,Math.min(foot+rise*.5,roofAt(c)));}
       }
       if (look.brackets && over>.3) {
         // Timber braces under the rake: at the feet, half way up and under the ridge.
@@ -96,7 +98,7 @@ export function cantedBay({sink,F,s,w,depth,y0,top,style,seed,floors,win,zero=0,
     const [a,b]=[pts[i],pts[i+1]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),ds=(b[0]-a[0])/len,dq=(b[1]-a[1])/len;
     // Along the canted wall, its own outward direction to the right of the way.
     const G=(t,y,o=0)=>F(a[0]+ds*t-dq*o,y,a[1]+dq*t+ds*o);
-    const bands=[{to:zero-.12,code:WALL.concrete,colour:style.foundation},...(band?[{to:zero+band.height,code:band.code,colour:band.colour}]:[]),{code,colour}];
+    const bands=[{to:zero-.12,code:style.skirt ?? WALL.concrete,colour:style.foundation},...(band?[{to:zero+band.height,code:band.code,colour:band.colour}]:[]),{code,colour}];
     wallPolygon(sink,G,[[0,y0],[len,y0],[len,top],[0,top]],()=>top,bands,seed,a[0]);
     const wide=i===1?Math.min(len-.3,i===1 && win.living==='triple' && len>2?2:1.05):Math.min(len-.26,.78);
     if (wide>.45) for (const fl of floors) {
@@ -126,7 +128,7 @@ export function turret(sink,place,{u,v,r,y0,eave,rise,style,seed,floors,facing})
     // Seen from outside, u right and v toward the viewer, the corners run from the later to the earlier.
     const a=P(k+1,r),b=P(k,r),len=Math.hypot(a[0]-b[0],a[1]-b[1]),nx=(a[0]+b[0])/2-u,nv=(a[1]+b[1])/2-v,m=Math.hypot(nx,nv);
     const F=(t,y,o=0)=>place.at(a[0]+(b[0]-a[0])*t/len+nx/m*o,a[1]+(b[1]-a[1])*t/len+nv/m*o,y);
-    wallPolygon(sink,F,[[0,y0],[len,y0],[len,eave],[0,eave]],()=>eave,[{to:-.12,code:WALL.concrete,colour:style.foundation},{to:2.66,code:style.code,colour:style.wall},{code:WALL.shake,colour:style.gable?.colour ?? style.wall}],seed,k*len);
+    wallPolygon(sink,F,[[0,y0],[len,y0],[len,eave],[0,eave]],()=>eave,[{to:-.12,code:style.skirt ?? WALL.concrete,colour:style.foundation},{to:2.66,code:style.code,colour:style.wall},{code:WALL.shake,colour:style.gable?.colour ?? style.wall}],seed,k*len);
     if (nx/m*facing[0]+nv/m*facing[1]>-.2) for (const fl of floors) {
       const w=Math.min(.8,len-.24),h=1.5;
       pane(sink,F,len/2,fl.y+.68,w,h,OPEN.hung,style.frame,(seed+k*13+fl.y*7)&255,.06);

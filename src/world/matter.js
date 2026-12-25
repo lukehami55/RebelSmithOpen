@@ -20,7 +20,7 @@ export const MATTER={
 
 const NAMED=[
   // About a front door (gen/homefront).
-  [/^home\.(rocker|swing)/,'wood'],[/^home\.pot/,'stone'],[/^home\.basket/,'leaf'],[/^home\.(letters|aircon|dish)/,'sheet'],[/^home\.hose/,'rubber'],[/^home\.trike/,'plastic'],
+  [/^home\.(rocker|swing)/,'wood'],[/^home\.pot/,'stone'],[/^home\.(basket|wreath)/,'leaf'],[/^home\.(letters|aircon|dish|gas)/,'sheet'],[/^home\.hose/,'rubber'],[/^home\.trike/,'plastic'],
   // Boats: fibreglass hulls, sealed pontoons and foam seats float when they break up.
   [/^boat\./,'plastic'],
   // Pieces whose names say less, or something else, than they are. What people ride in burns: seats, tyres, trim.
