@@ -9,7 +9,7 @@ import {env} from './environment.js';
 export const STEPS=26,STREAK='4.8';
 const SHADER=/* glsl */`
 uniform float smWet,smNight;
-uniform sampler2D smGlow; // what shines in the picture, already spread by the bloom
+uniform sampler2D smGlow; // what shines in the picture, on its way through the bloom
 uniform vec3 smUp;
 uniform vec4 smLens; // projection: x and y scale, then the two that make depth
 uniform vec2 smSun;
@@ -95,7 +95,8 @@ export function streetMirror(camera,glow) {
     uniforms:new Map([['smWet',wet],['smNight',night],['smGlow',shine],['smUp',new Uniform(up)],['smLens',new Uniform(lens)],['smSun',new Uniform(sun)],['smAway',new Uniform(away)],['smToward',new Uniform(toward)],['smView',new Uniform(view)]])});
   effect.update=()=>{
     wet.value=env.uWet.value>.004?1:0;
-    night.value=env.uNight.value;shine.value=glow.texture;
+    // An eighth of the picture's size: a lamp is then as tall as the step between two reads and its streak has no beads.
+    night.value=env.uNight.value;shine.value=(glow.mipmapBlurPass?.downsamplingMipmaps[2] ?? glow).texture;
     if (!wet.value) return;
     const e=camera.projectionMatrix.elements;
     lens.set(e[0],e[5],e[10],e[14]);

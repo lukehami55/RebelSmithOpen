@@ -151,7 +151,7 @@ void main(){
       float t=heat*(1.32-.42*r)-.3+bump*mix(-.35,.72,smoothstep(.25,.75,heat));
       float lit=smoothstep(.03,.34,t);
       // Whoever films by night holds the fire, not the dark: it keeps its yellow and its folds, and only the heart is white.
-      c=mix(c,petrol(t)*mix(1.,.42,uDark),lit);
+      c=mix(c,petrol(t*mix(1.,.86,uDark))*mix(1.,.45,uDark),lit);
       a=min(1.,a*(1.+.6*lit));
     }
   } else {
