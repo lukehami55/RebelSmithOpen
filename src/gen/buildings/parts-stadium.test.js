@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seats,stadiumParts,rakeOf} from './parts-stadium.js';
+import {inside} from './poly.js';
+import {Sink} from './mesh.js';
+
+const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
+const solid=(ring,y1,holes=[])=>{const xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),d=Math.max(...zs)-Math.min(...zs);
+  return {ring,holes,y0:0,y1,rh:0,shape:'flat',area:w*d-holes.length*7000,span:Math.min(w,d),length:Math.max(w,d),box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]};};
+/** A survey of a 220 by 180 m place: height(x,z) in cells of 3 m. */
+const survey=height=>{const cols=74,rows=60,y=new Float32Array(cols*rows);for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) y[j*cols+i]=100+height(-111+(i+.5)*3,-90+(j+.5)*3);return {ground:100,cells:{x0:-111,z0:-90,step:3,cols,rows,y}};};
+const pitch={outer:rect(0,0,110,60)},tile={vectors:{pitches:[pitch]},imagery:null,height:()=>0},record={id:'s',b:{id:'s',kind:'stadium',area:36000,holes:[]}};
+// North low and plain, south two decks with a box at the back, both ends open and low.
+const bowl=(x,z)=>{const d=Math.max(0,Math.abs(z)-30);if (Math.abs(x)>56) return 2;if (z<0) return Math.min(9,1+d*.4);return d<20?1+d*.4:d<24?9:d<44?16+(d-24)*.6:34;};
+
+test('one side of the seats can stand higher than the other, with its upper deck and its press box',()=>{
+  const s=solid(rect(0,0,200,160),30),p={...record,obs:survey(bowl)};
+  stadiumParts([s],p,tile);
+  assert.ok(s.seating.seen && s.holes.length===1,'measured, with the field left open');
+  const at=rakeOf(s).at,low=at(0,-60),high=at(0,72);
+  assert.ok(Math.abs(low-9)<1.2,`the plain side ends at 9 m, not ${low}`);
+  assert.ok(high>24 && high<30,`the upper deck ends under the box: ${high}`);
+  assert.ok(at(0,55)-at(0,50)>4,'a wall stands between the decks');
+  const box=s.seating.seen.boxes.find(Boolean);
+  assert.ok(box && box.y1>32 && box.y0<30,'the box is read apart from the seats');
+  const seen=[1,3].map(k=>s.seating.seen.sides[k]).flat();
+  assert.ok(seen.length<16,'a few straight pieces, no tracing');
+});
+
+test('a hall roofed over its middle has a roof and no seats; masts, boards and boxes stay out',()=>{
+  const s=solid(rect(0,0,120,90),24),p={id:'h',b:{id:'h',kind:'stadium',area:10800,holes:[]},obs:survey((x,z)=>Math.abs(x)<60 && Math.abs(z)<45?18+Math.min(6,(45-Math.abs(z))*.2):NaN)};
+  stadiumParts([s],p,{...tile,vectors:{pitches:[]}});
+  assert.ok(s.seating.roofed && !s.seating.seen);
+  assert.ok(rakeOf(s).at(0,0)>rakeOf(s).at(0,43),'it rises inward');
+  const sink=new Sink();seats.fittings(sink,p,[s],0,false,null);
+  assert.equal(sink.output().meshes.length,0);
+});
+
+test('a stand mapped by itself rises away from the field beside it',()=>{
+  const s=solid(rect(0,60,100,40),20),p={id:'g',b:{id:'g',kind:'grandstand',area:4000,holes:[]},obs:null};
+  stadiumParts([s],p,tile);
+  const at=rakeOf(s).at;
+  assert.ok(at(0,78)>at(0,42)+5,'low by the field, high behind');
+});
+
+test('near and far carry the same masts and board over the stands',()=>{
+  const p={...record,obs:survey(bowl)},s=solid(rect(0,0,200,160),30);
+  stadiumParts([s],p,tile);
+  const top=far=>{const sink=new Sink();let y=-Infinity;const b=sink.buf(far?'bldgFar':'bldgTrim',far?'far':'all',!far),v=b.vertex.bind(b);b.vertex=(x,h,...r)=>{y=Math.max(y,h);return v(x,h,...r);};if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) y=Math.max(y,c[1]);return t(q,...r);};}seats.fittings(sink,p,[s],0,far,null);return y;};
+  const a=top(false),b=top(true);
+  assert.ok(a>30 && Math.abs(a-b)<2.5,`${a} ${b}`);
+  assert.ok(inside(0,0,pitch.outer));
+});
