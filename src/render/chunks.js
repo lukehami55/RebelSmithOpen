@@ -14,6 +14,10 @@ import {HANGS} from './sun.js';
 // between the impostors and the detailed geometry during their handoff.
 // Dry haze scatters blue out first; the drops of rain and mist are far too big to care, and grey everything alike.
 const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, fogDensity ) )';
+// Air thins with height over the lower of the two ends of a look: up from a street or straight down from a drone it is the same air.
+const THICK='fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -abs( climb ) / 620.0 ) ) * 620.0 / abs( climb ) )';
+// Haze throws most light onward and little back: seen from above, with the light behind one, it is far darker than at the horizon.
+const FROM_ABOVE='mix( 1.0, .42, smoothstep( .03, .55, -dir.y ) )';
 const STREET_AIR=/* glsl */`
   // Forward scattering through the warm layer at sunrise and sunset.
   // The horizon chroma follows the weather and fades away under cloud.
@@ -120,13 +124,13 @@ export const HAZE_VERTEX=/* glsl */`
   float d = length( mvPosition.xyz );
   vec3 dir = ( vec4( mvPosition.xyz / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
   float climb = dir.y * d;
-  float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+  float thick = ${THICK};
   ${STREET_AIR}
   vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
-  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through );
+  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * ${FROM_ABOVE};
 }
 #endif
 `;
@@ -203,16 +207,15 @@ export function installChunks() {
   vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) {
     float d = length( vHaze );
     vec3 dir = ( vec4( vHaze / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
-    // Extinction thins with height above the viewer, so flights look out over it.
     float climb = dir.y * d;
-    float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+    float thick = ${THICK};
     ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
     vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
     vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
-    return colour * through + haze * ( 1.0 - through );
+    return colour * through + haze * ( 1.0 - through ) * ${FROM_ABOVE};
   }
 #endif
 `;
