@@ -215,13 +215,26 @@ export function rowLook(year,group,fix,{storeys=2,width=5}={}) {
   const r=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x2f)),old=year<1946,porch=r(),bay=r(),stone=r(),post=r(),head=r(),kind=r(),tall=storeys>=2.6;
   // Porches came to rows after about 1905, with wider lots and two floors; three floors on a narrow lot open on a stoop. Bays belong to
   // the decades before, and to the tall ones after: flat fronts under a cornice are the oldest.
-  const porched=old && porch<(tall || width<4.4?.05:year>1922?.62:year>1905?.5:.1);
+  const porched=old && porch<(tall || width<4.4?.05:year>1922?.42:year>1905?.32:.08);
   const bays=old && !porched && width>=4.3 && year>1868 && bay<(year<1882?.2:year<1926?({northeast:.62,midwest:.55,california:.85}[group] ?? .4)*(tall?1.15:.9):.3);
   return {porch:porched,post:post<.5?'pier':post<.75?'box':'round',bay:bays,oriel:kind<.24,stone:old && stone<.75,steps:year<1925,
     // What closes the top: a bracketed cornice, or after 1905 a parapet behind a strip of slate or tile.
     head:!old?'plain':year>1905 && head<(porched?.6:.3)?'pent':year<1926 && head<.93?'cornice':'plain',
     // One in four of the tall rows of the sixties to the nineties had fronts of brown sandstone.
     brownstone:year>1858 && year<1902 && tall && group==='northeast' && stone<.24};
+}
+// States of the old cities where a row was the common house: New England to Virginia, Ohio, Illinois, Missouri (FIPS).
+const ROWS=new Set([9,10,11,17,23,24,25,29,33,34,36,39,42,44,50,51]);
+/**
+ * When a row went up. The census counts everything before 1940 as one, so an old street reads 1938, and one with as many later flats
+ * among its rows 1950; yet hardly a row was begun in the north-east between 1931 and 1945. Such rows get the years they were built in,
+ * from the seventies to 1930 and most of them after 1895, by the cell of 120 m that one builder filled; three floors sooner than two.
+ */
+export function rowYear(built,fix,storeys=2) {
+  if (!built || !ROWS.has(built.state) || built.year<1931 || built.year>1962) return built;
+  const r=rng(hashPoint(Math.floor(fix[0]/120),Math.floor(fix[1]/120),0x3b7)),late=built.year>1945,t=r();
+  if (late && r()>.35+.02*Math.min(20,built.spread ?? 0)) return built;
+  return {...built,year:Math.round(1874+56*t**.7-(storeys>=2.6?9*(1-t):0))};
 }
 /** The same of a planned building: its floors and the width of its lot from the street. */
 export const rowOf=p=>{const [u0,v0,u1,v1]=p.reg.box;return rowLook(p.built?.year ?? 1920,p.district.group,p.f.fix,{storeys:p.massing.storeys,width:p.front%2?u1-u0:v1-v0});};

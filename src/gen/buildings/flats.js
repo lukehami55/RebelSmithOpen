@@ -28,6 +28,8 @@ export function flatLook(p) {
   const site=rng((hashString(String(built?.key ?? ''))^hashPoint(Math.floor(X/400),Math.floor(Z/400),0x5f1a))>>>0),own=rng((f.seed^0x2c61)>>>0);
   const a=site(),b=site(),c=site(),d=site(),e=site(),g=site();
   let year=Math.round(f.year || (built?.year ?? (district.era==='old'?1925:1975)));
+  // The census has one name for all before 1940; walk-ups went up in the boom that ended in 1930.
+  if (!f.year && year>1930 && year<1942) year=Math.round(1903+27*site()**.7);
   // A slab as deep as two flats and a corridor, four floors or more, under a flat roof, is seldom older than the lifts and codes
   // that made it: among old neighbours it is what replaced them.
   if (!f.year && year<1994 && storeys>=4 && storeys<=7 && f.wid>17 && f.wid<27 && f.len>42 && obs?.flat!==false && own()<.6) year=2014;
