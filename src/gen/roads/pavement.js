@@ -18,32 +18,35 @@ const bell=(text,salt)=>2*(luck(text,salt)+luck(text,salt+'b')+luck(text,salt+'c
 
 const read=new WeakMap();
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
-/** The middle brightness (0..255) of a road's own readings along `stretch`, or null where the photograph hides it. */
+/** The middle brightness (0..255) of a road's own readings along `stretch`, null where trees or shade hide it, undefined where this tile holds no photograph. */
 function brightness(imagery,stretch) {
   let held=read.get(imagery);
   if (!held) read.set(imagery,held=new Map());
   const a=stretch[0],b=stretch[stretch.length-1],key=`${a[0].toFixed(1)},${a[1].toFixed(1)},${b[0].toFixed(1)},${b[1].toFixed(1)},${stretch.length}`;
   if (held.has(key)) return held.get(key);
   const counts=new Uint16Array(256),c=[0,0,0];
-  let n=0,l=null;
+  let n=0,l=null,all=0,bare=0;
   for (const p of samples(stretch,4)) for (let o=-1.5;o<=1.5;o+=1.5) {
-    if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) continue;
+    all++;
+    if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) {bare++;continue;}
     const v=c[0]*.3+c[1]*.59+c[2]*.11;
     if (v>55 && grey(c[0],c[1],c[2])) {counts[Math.min(255,v|0)]++;n++;}
   }
-  if (n>8) {l=0;for (let k=n>>1;k>=counts[l];l++) k-=counts[l];}
+  if (bare>all*.25) l=undefined;
+  else if (n>8) {l=0;for (let k=n>>1;k>=counts[l];l++) k-=counts[l];}
   held.set(key,l);
   return l;
 }
 
 /**
  * Bare concrete? The survey's share for such a street is the opening bet, and its log-odds carry just the weight they were found
- * to have in 280 street photographs (1.02); an aerial 25 shades lighter than 150 multiplies the odds by two and a half. Streets of one
+ * to have in 280 street photographs (1.02); an aerial 25 shades lighter than 150 multiplies the odds by two and a half
+ * (by less on local streets, of which only fourteen photographs speak). Streets of one
  * name were poured together: they share their luck, so a street does not change from block to block for a shade.
  */
 export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
   const row=CONCRETE_SHARE[state] ?? CONCRETE_SHARE[0],share=clamp(row[(CLASS[cls] ?? 5)+(rural?6:0)]/100,.004,.97);
-  return .6+1.02*Math.log(share/(1-share))+.94*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
+  return .6+1.02*Math.log(share/(1-share))+((CLASS[cls] ?? 5)<5?.94:.6)*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
 }
 
 /**
@@ -68,6 +71,8 @@ export function choosePavement(tile,edges) {
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface || !unnamed(edge)) continue;
     const stretch=edge.reading,light=brightness(imagery,stretch);
+    // A street beyond this tile's photographs is not laid here either: the tiles that lay it hold them.
+    if (light===undefined) continue;
     // Under a roof of trees the photograph says nothing, and the odds speak alone.
     if (concreteOdds({state:place(tile.housing,middle(stretch)),rural:country(tile.housing,middle(stretch),edge.rural),cls:edge.cls,name:edge.name,light})>0) edge.likelySurface='concrete';
     decide(tile,'pavement',edge.id,edge.likelySurface==='concrete'?1:0);
@@ -78,7 +83,7 @@ const unnamed=edge=>[edge.facts?.surface,edge.streetTags?.surface,edge.surface].
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
   const stretch=readingStretch(road.read ?? road.points),light=brightness(tile.imagery,stretch);
-  if (light===null) return null;
+  if (light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
     asphaltLevel({state:place(tile.housing,middle(stretch)),name:road.name,light}));
 }
