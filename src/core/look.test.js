@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {looks} from './look.js';
+
+test('a look on trial is on only where a tester asks for it',()=>{
+  assert.equal(looks('?look=camera').size,0);
+  assert.equal(looks('').size,0);
+  assert.equal(looks(undefined).size,0);
+  assert.deepEqual([...looks('?qa&look=camera,shade')],['camera','shade']);
+});
+test('the deeper shade leaves open ground alone and never lights anything up',async()=>{
+  const {SHADE}=await import('../render/chunks.js'),s=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  const curves=[...SHADE.matchAll(/mix\( (\.\d+), 1\.0, smoothstep\( (\.\d+), (\d?\.\d+), here/g)].map(m=>m.slice(1).map(Number));
+  assert.equal(curves.length,2);
+  for (const [least,a,b] of curves) {
+    let before=0;
+    for (let x=0;x<=1.5;x+=.01) {const y=x*(least+(1-least)*s(a,b,x));assert.ok(y>=before-1e-9 && y<=x+1e-9);before=y;}
+    assert.ok(least+(1-least)*s(a,b,1.1)>.999);
+  }
+});

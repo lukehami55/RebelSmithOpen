@@ -2,6 +2,7 @@
 import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
 import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {env} from './environment.js';
+import {look} from '../core/look.js';
 
 /**
  * The film curve, in place of three's ACES (chunks.js). ACES is a cinema print: heavy blacks, colours pushed apart. A phone or a dash
@@ -11,7 +12,9 @@ import {env} from './environment.js';
  * photographs (tools/film-fit.py says how), so that ours spread over dark and light as they do.
  */
 export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
-export const filmGLSL=(f=FILM)=>{
+/** ?look=camera: a little harder and more colourful, and white comes sooner (x-look/ladder: the ground of our streets spans two thirds of a photograph's tones). */
+export const HOT={...FILM,power:1.75,white:4.5,colour:1.16};
+export const filmGLSL=(f=look.has('camera')?HOT:FILM)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power;
   return /* glsl */`
 vec3 ACESFilmicToneMapping( vec3 color ) {
@@ -34,7 +37,14 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
 
 // Reads six points. A lens is sharp in the middle and softer toward the corners, where its colours part by a hair and it is a little
 // darker; the sensor adds a fine grain, most in the darker tones. All of it is meant to be missed only when it is gone.
-const LENS=/* glsl */`
+// What a phone or a dash camera does instead (?look=camera): it draws the difference between neighbours out, in the tones the eye sees, and never
+// past a bound, so that a wire against the sky gets no white seam. The corners get less. It reads the same points.
+const SHARP=/* glsl */`
+  vec3 eye=sqrt(max(c,vec3(0.))),near=sqrt(max(soft,vec3(0.)));
+  float edge=dot(eye-near,vec3(.2126,.7152,.0722));
+  eye=max(eye+clamp(edge*(1.15-.5*r),-.1,.07),vec3(0.));
+  c=eye*eye;`;
+const lensGLSL=sharp=>/* glsl */`
 uniform float lensTurn;
 float lensNoise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
@@ -44,7 +54,7 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   vec3 c=inputColor.rgb;
   vec3 soft=texture2D(inputBuffer,uv+vec2(o.x,o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x,-o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x*.4,o.y)).rgb+texture2D(inputBuffer,uv+vec2(o.x*.4,-o.y)).rgb;
   soft=soft*.25;
-  c=mix(c,soft,.36+.4*r);
+${sharp?SHARP:'  c=mix(c,soft,.36+.4*r);'}
   c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
@@ -54,8 +64,8 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   c+=grain*sqrt(max(light,.002))*.021*(1.-.6*light);
   outputColor=vec4(max(c,vec3(0.)),1.);
 }`;
-export function lens() {
-  const turn=new Uniform(0),effect=new Effect('Lens',LENS,{attributes:EffectAttribute.CONVOLUTION,blendFunction:BlendFunction.SRC,uniforms:new Map([['lensTurn',turn]])});
+export function lens({sharp=look.has('camera')}={}) {
+  const turn=new Uniform(0),effect=new Effect('Lens',lensGLSL(sharp),{attributes:EffectAttribute.CONVOLUTION,blendFunction:BlendFunction.SRC,uniforms:new Map([['lensTurn',turn]])});
   effect.update=()=>{turn.value=(turn.value+1)%61;};
   return effect;
 }
@@ -65,10 +75,12 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8,rate:.5};
+export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8,rate:.5,sky:.5};
+/** ?look=camera: metered for the street. The sky counts a quarter and may go white, as it does in a photograph taken along a road. */
+export const STREET={...METER,key:.17,part:.8,most:2.2,sky:.25};
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
 class MeterPass extends Pass {
-  constructor() {
+  constructor(m=look.has('camera')?STREET:METER) {
     super('Meter');this.needsSwap=false;this.last=0;this.clock=0;
     const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     this.targets=[make(),make()];this.reading=new Uniform(null);
@@ -80,17 +92,17 @@ void main(){
   float sum=0.,all=0.;
   for (int j=0;j<9;j++) for (int i=0;i<16;i++) {
     vec3 c=texture2D(frame,(vec2(float(i),float(j))+.5)/vec2(16.,9.)).rgb*exposure;
-    float w=j<5?1.:.5,l=dot(c,vec3(.2126,.7152,.0722));
+    float w=j<5?1.:${m.sky.toFixed(2)},l=dot(c,vec3(.2126,.7152,.0722));
     // One point in the sun's own glare, or one that went wrong, must not set the picture.
     sum+=w*log(l>.01?min(l,3.):.01);all+=w;
   }
-  float want=clamp(pow(${METER.key}/exp(sum/all),${METER.part}),${METER.least.toFixed(2)},${METER.most.toFixed(2)});
+  float want=clamp(pow(${m.key}/exp(sum/all),${m.part}),${m.least.toFixed(2)},${m.most.toFixed(2)});
   want=mix(want,1.+(want-1.)*.35,smoothstep(1.4,1.6,exposure)); // night has to stay night
   // Small changes are let be, and none goes faster than half a stop a second: driving through the shade of trees must not make the
   // picture breathe, nor a fireball put the street out.
   float was=texture2D(before,vec2(.5)).r,off=gone<1.5?log2(want/was):0.;
-  off*=smoothstep(.05,.3,abs(off))*(1.-exp(-gone/${METER.seconds.toFixed(2)}));
-  gl_FragColor=vec4(gone<1.5?was*exp2(clamp(off,-${METER.rate}*gone,${METER.rate}*gone)):want,0.,0.,1.);
+  off*=smoothstep(.05,.3,abs(off))*(1.-exp(-gone/${m.seconds.toFixed(2)}));
+  gl_FragColor=vec4(gone<1.5?was*exp2(clamp(off,-${m.rate}*gone,${m.rate}*gone)):want,0.,0.,1.);
 }`});
   }
   render(renderer,input) {
