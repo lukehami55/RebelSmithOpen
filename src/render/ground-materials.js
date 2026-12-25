@@ -281,8 +281,8 @@ const KINDS={
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
-    float tone=mix(.062,.228,age)*mix(.92,1.08,drift);
-    flatColor=mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone;
+    float tone=mix(.062,.228,age);
+    flatColor=uneven(mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone,n,max(length(gDx),length(gDy)),.18);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -429,7 +429,7 @@ const KINDS={
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
     // Cast on its own and never swept clean: a grey between the road's and the walk's.
-    flatColor=vec3(1.,.985,.93)*mix(.165,.25,stain);
+    flatColor=uneven(vec3(1.,.985,.93)*mix(.165,.25,stain),n,max(length(gDx),length(gDy)),.2);
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
@@ -504,7 +504,7 @@ const ROAD_FINISH=/* glsl */`
     } else if (vFinish>2.5 && vFinish<5.5) {
       bool slab=vFinish<3.5,brick=vFinish>4.5;
       vec3 tone=slab?vec3(1.,.965,.89)*mix(.215,.275,age):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
-      flatColor=tone*(.88+.24*gFbm(n*.18));
+      flatColor=uneven(tone,n,max(length(gDx),length(gDy)),.24);
       near=flatColor;
       if (f<1.) {
         float px=max(length(gDx),length(gDy));

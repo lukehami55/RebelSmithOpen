@@ -60,6 +60,27 @@ test('a gravel approach stops at both halves of a paved through road',()=>{
   assert.ok(areaOf(mask)>350);
 });
 
+test('a crossing wears one surface, the greatest street\'s, cut straight across the other mouths',()=>{
+  const box=[0,0,100,100],middle=rectRegion([44,44,56,56]),cross=(rank,surfaces)=>{
+    const node={x:50,z:50,edges:[]},ends=[[0,50],[100,50],[50,0],[50,100]];
+    const edges=ends.map((end,i)=>({...main,box,a:node,b:null,points:[[50,50],end],length:50,trimA:9,rank:rank[i],half:4,surface:surfaces[i]}));
+    node.edges=edges.map(edge=>({edge}));
+    return finishMasks(edges,bounds).street.get(3) ?? [];
+  };
+  // The greater street is concrete right through; the lesser asphalt begins beyond the corners.
+  const over=cross([6,6,3,3],['concrete','concrete','asphalt','asphalt']);
+  assert.ok(Math.abs(areaOf(intersect(over,middle))-144)<.1);
+  assert.equal(intersect(over,rectRegion([46,0,54,38])).length,0);
+  // A lesser concrete street stops at both its mouths; so does one arm of four alike.
+  for (const mask of [cross([6,6,3,3],['asphalt','asphalt','concrete','concrete']),cross([3,3,3,3],['asphalt','concrete','asphalt','asphalt'])]) {
+    assert.equal(intersect(mask,middle).length,0);
+    assert.ok(areaOf(mask)>250);
+  }
+  // Two and two of one rank, side by side: still one surface in the middle, not a stair.
+  const even=areaOf(intersect(cross([3,3,3,3],['concrete','asphalt','concrete','asphalt']),middle));
+  assert.ok(even<.1 || even>143.9);
+});
+
 function read(tags) {
   return readWays(new Map([['w',{id:'w',tags:{class:'residential',subtype:'road',...tags},kept:true,whole:true,
     chains:[{points:[[10,50],[90,50]]}]}]]),null,bounds);
