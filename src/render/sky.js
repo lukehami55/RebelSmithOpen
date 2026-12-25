@@ -38,7 +38,7 @@ const EVEN=[.97,1,1.06];
 const TOWN=[1,.86,.7];
 const LUMA=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
 // A camera sets its white by the sun it is under, so by day the sun is hardly yellow; only a low one shows its colour.
-const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.65,.37],3.35],[16,[1,.82,.61],3.65],[30,[1,.925,.79],3.76],[40,[1,.95,.85],3.84],[90,[1,.965,.9],3.94]];
+const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.69,.42],3.3],[16,[1,.875,.71],3.55],[30,[1,.96,.86],3.65],[40,[1,.98,.905],3.74],[90,[1,.99,.945],3.86]];
 const MOON={colour:[.6,.73,1],strength:.3};
 
 /** Climate is a proxy for atmospheric moisture. Thin air deepens the blue and
