@@ -40,13 +40,13 @@ function brightness(imagery,stretch) {
 
 /**
  * Bare concrete? The survey's share for such a street is the opening bet, and its log-odds carry just the weight they were found
- * to have in 280 street photographs (1.02); an aerial 25 shades lighter than 150 multiplies the odds by two and a half
- * (by less on local streets, of which only fourteen photographs speak). Streets of one
- * name were poured together: they share their luck, so a street does not change from block to block for a shade.
+ * to have in 280 street photographs (1.02). An aerial 25 shades lighter than 150 nearly doubles the odds, on local streets a quarter
+ * more: the photographs would bear half as much again, but then one street in ten changed its stone at a crossing for a shade.
+ * Streets of one name were poured together: they share their luck.
  */
 export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
   const row=CONCRETE_SHARE[state] ?? CONCRETE_SHARE[0],share=clamp(row[(CLASS[cls] ?? 5)+(rural?6:0)]/100,.004,.97);
-  return .6+1.02*Math.log(share/(1-share))+((CLASS[cls] ?? 5)<5?.94:.6)*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
+  return .6+1.02*Math.log(share/(1-share))+((CLASS[cls] ?? 5)<5?.6:.25)*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
 }
 
 /**
