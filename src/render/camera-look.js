@@ -4,13 +4,27 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {env} from './environment.js';
 
 /**
+ * Trial of a street camera, off unless a tool asks for it in the address: ?qa=1&camera=street for all of it, or some of its parts by
+ * name (lens, meter, film, chroma), so that each can be judged alone.
+ */
+const PARTS=['lens','meter','film','chroma'];
+export function asked(search=globalThis.location?.search ?? '') {
+  const params=new URLSearchParams(search),names=params.has('qa')?(params.get('camera') ?? '').split(','):[];
+  return Object.fromEntries(PARTS.map(p=>[p,names.includes(p) || names.includes('street')]));
+}
+const ON=asked();
+
+/**
  * The film curve, in place of three's ACES (chunks.js). ACES is a cinema print: heavy blacks, colours pushed apart. A phone or a dash
  * camera opens the shade, lets a bright sky run gently into white and loses colour on the way there. Curving red, green and blue each for
  * itself also turns blue skies cyan and golden road paint lemon, which is what a render looks like; a camera holds the hue, so half of the
  * picture is curved by its strongest colour, all three together. The numbers are fitted to street
  * photographs (tools/film-fit.py says how), so that ours spread over dark and light as they do.
  */
-export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
+const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
+/** Fitted to pairs of photograph and game at places all over the country, same hour and same kind of sky: it lets a white sky go. */
+export const STREET={...CINEMA,gain:1.41,power:1.57,middle:.55,white:1.75};
+export const FILM=ON.film?STREET:CINEMA;
 export const filmGLSL=(f=FILM)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power;
   return /* glsl */`
@@ -44,8 +58,8 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   vec3 c=inputColor.rgb;
   vec3 soft=texture2D(inputBuffer,uv+vec2(o.x,o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x,-o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x*.4,o.y)).rgb+texture2D(inputBuffer,uv+vec2(o.x*.4,-o.y)).rgb;
   soft=soft*.25;
-  c=mix(c,soft,.36+.4*r);
-  c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
+  c=mix(c,soft,${ON.lens?'.3*r':'.36+.4*r'});
+${ON.chroma?'  // Cameras keep colour at half the size of light and dark.\n  c+=(soft-dot(soft,vec3(.2126,.7152,.0722)))-(c-dot(c,vec3(.2126,.7152,.0722)));\n':''}  c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
   float light=dot(c,vec3(.2126,.7152,.0722));
@@ -65,7 +79,9 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8,rate:.5};
+export const METER={key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {part:.85,least:.6,most:2.6,street:1}};
+/** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
+export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
 class MeterPass extends Pass {
   constructor() {
@@ -77,10 +93,10 @@ class MeterPass extends Pass {
       vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',
       fragmentShader:/* glsl */`uniform sampler2D frame,before;uniform float gone,exposure;
 void main(){
-  float sum=0.,all=0.;
+  float sum=0.,all=0.,row[9]=float[9](${Array.from({length:9},(_,j)=>weigh((j+.5)/9).toFixed(4)).join(',')});
   for (int j=0;j<9;j++) for (int i=0;i<16;i++) {
     vec3 c=texture2D(frame,(vec2(float(i),float(j))+.5)/vec2(16.,9.)).rgb*exposure;
-    float w=j<5?1.:.5,l=dot(c,vec3(.2126,.7152,.0722));
+    float w=row[j],l=dot(c,vec3(.2126,.7152,.0722));
     // One point in the sun's own glare, or one that went wrong, must not set the picture.
     sum+=w*log(l>.01?min(l,3.):.01);all+=w;
   }
