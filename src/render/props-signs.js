@@ -46,6 +46,8 @@ export function signKinds(make) {
     ...Object.fromEntries([['',g=>g],['.left',turned]].flatMap(([k,face])=>[
       ['sign.curve'+k,make([post(2.56),slab(diamond,.012,C.galv,0,2.26,.005),face(sheet(diamond,32,0,2.26,.012))],150)],
       ['sign.chevron'+k,make([post(2.0),slab(clipped(.457,.61,.02),.012,C.galv,0,1.62,.005),face(sheet(clipped(.457,.61,.02),33,0,1.62,.012))],140)]])),
+    // A post with a button of glass on it, white on the right-hand side of the road.
+    'sign.delineator':make([box(.055,1.42,.03,C.galv,0,.5,0),slab(clipped(.085,.2,.02),.012,'#d9dedb',0,1.1,.018)],110),
     'sign.arrows':make([post(1.9).translate(-.4,0,0),post(1.9).translate(.4,0,0),slab(clipped(1.2192,.6096,.03),.012,C.galv,0,1.55,.005),sheet(clipped(1.2192,.6096,.03),34,0,1.55,.012)],150),
     'sign.oneway':sign(clipped(.9144,.3048,.024),18,2.3,2.38,140,true),
     'sign.parking':sign(clipped(.305,.457,.02),19,2.15,2.3,120,true)

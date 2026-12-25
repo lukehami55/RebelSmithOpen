@@ -121,6 +121,19 @@ export const HOME_PIECES={
     m.box(.12,.05,.5,0,.2,-.02,{s:3,m:PLASTIC},{rx:.1});m.box(.28,.06,.26,0,.2,-.24,{s:4,m:PLASTIC});m.box(.27,.24,.05,0,.34,-.37,{s:4,m:PLASTIC},{rx:-.25});
     m.bar([-.06,.2,.34],[-.05,.52,.22],.018,{s:3,m:PLASTIC},6);m.bar([.06,.2,.34],[.05,.52,.22],.018,{s:3,m:PLASTIC},6);m.bar([-.22,.54,.17],[.22,.54,.17],.017,{s:5,m:PLASTIC},6,true);
   },
+  // Gas meter on its riser: valve, regulator and the pipe back into the wall. Origin on the ground at the wall.
+  gas(m) {
+    const PIPE={c:'#84888a',m:METAL},CASE={c:'#a9aca8',m:METAL};
+    m.bar([-.2,-.1,.13],[-.2,.52,.13],.021,PIPE,6);m.bar([-.2,.52,.13],[-.08,.52,.13],.021,PIPE,6);m.box(.05,.05,.05,-.2,.22,.13,{c:'#6d5a35',m:METAL});
+    m.add(m.place(new THREE.CylinderGeometry(.075,.075,.045,10),-.2,.42,.16,Math.PI/2),PIPE);
+    m.box(.25,.23,.16,.02,.4,.13,CASE);m.add(m.place(new THREE.CylinderGeometry(.115,.115,.15,12),.02,.36,.13,Math.PI/2),CASE);m.box(.13,.07,.012,.02,.45,.216,{c:'#26292a',m:PLASTIC});
+    m.bar([.1,.52,.13],[.2,.56,.13],.018,PIPE,6);m.bar([.2,.56,.13],[.2,.68,.13],.018,PIPE,6);m.bar([.2,.68,.14],[.2,.68,-.01],.018,PIPE,6);
+  },
+  // A ring of twigs and leaves on a door.
+  wreath(m) {
+    for (let k=0;k<9;k++) {const a=k/9*Math.PI*2;clump(m,Math.cos(a)*.17,Math.sin(a)*.17,.045,.072,k%3?LEAF:PALE,k+2,1);}
+    blooms(m,[[.1,-.17,.1],[.16,-.1,.1],[.05,-.2,.1]],.034,{s:6,m:MATTE});
+  },
   // Lantern on a post beside the front walk.
   lamp(m) {
     m.post(0,-.2,0,2.0,.042,DARK,8,.036);m.post(0,0,0,.09,.09,DARK,8,.05);m.box(.2,.02,.2,0,1.81,0,DARK);
@@ -130,7 +143,7 @@ export const HOME_PIECES={
   },
 };
 // How far each is drawn, and whether its shadow is worth a pass of its own.
-export const HOME_RANGE={flag:[200,true],rocker:[100,false],swing:[120,false],pot:[100,false],basket:[100,false],letters:[60,false],aircon:[120,false],dish:[140,false],hose:[60,false],bike:[80,false],trike:[80,false],lamp:[160,true]};
+export const HOME_RANGE={flag:[200,true],rocker:[100,false],swing:[120,false],pot:[100,false],basket:[100,false],letters:[60,false],aircon:[120,false],dish:[140,false],hose:[60,false],bike:[80,false],trike:[80,false],lamp:[160,true],gas:[75,false],wreath:[70,false]};
 
 export function createHomeFrontPrototypes(factories=pieceFactories()) {
   const out={};

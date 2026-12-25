@@ -126,6 +126,8 @@ const rows=[
   ['home.bike','1.62 × 0.98 × 0.57','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','4'],
   ['home.trike','0.56 × 0.55 × 0.96','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','345'],
   ['home.lamp','0.26 × 2.44 × 0.3','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','0'],
+  ['home.gas','0.49 × 0.72 × 0.26','gen/homefront/pieces.js:1','gen/buildings/walkpast.js:1','0'],
+  ['home.wreath','0.5 × 0.5 × 0.15','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','4'],
   ['yard.trampolineNet','3.58 × 1.68 × 3.58','gen/yards/pieces.js:141','gen/yards/plan.js:89','net'],
 ];
 const palettes={netPost:[8,9],netPostTall:[8,9,10],hoop:[11],dugout:[0,4,5,6],scoreboard:[0,4,5,6],gate:[8,11],flag:[0,5,3],cornerFlag:[0,4,5,6],

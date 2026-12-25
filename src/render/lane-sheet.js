@@ -11,7 +11,7 @@ import {env} from './environment.js';
 const VARY=/* glsl */`
 varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
 const BODY=/* glsl */`
-uniform vec4 uAnchor;uniform float uWet,uSnow;
+uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;
 float lHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float lNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(lHash(i),lHash(i+vec2(1,0)),f.x),mix(lHash(i+vec2(0,1)),lHash(i+vec2(1,1)),f.x),f.y);}
@@ -31,7 +31,7 @@ float darkness(){
   float slow=lNoise(vec2(v*.045,3.)),swing=(lNoise(vec2(v*.021,9.))-.5)*.3;
   float oil=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
-  keep*=1.-busy*(.30*oil*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
+  keep*=1.-busy*(mix(.26,.40,smoothstep(.6,1.,busy))*oil*(.55+.9*slow)*(.75+.5*blot)+.07*(1.-paths));
   // Long, faint streaks the way everything rolls.
   keep*=1.-(.08*lNoise(vec2(u*2.6+lane*9.,v*.12))*(1.-smoothstep(.15,.4,px))+.055*lNoise(vec2(u*7.3+lane*9.,v*.31))*(1.-smoothstep(.05,.14,px)));
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
@@ -39,7 +39,7 @@ float darkness(){
     // Sawn joints fifteen feet apart, filled and stained; one slab in ten has cracked across.
     float id=floor(v/4.57),at=abs(fract(v/4.57)-.5)*4.57-2.285;
     keep*=1.-.62*laid(at,.012,pz)-.16*laid(at,.11,pz);
-    keep*=1.-.05*lHash(vec2(id,2.));
+    keep*=1.-.13*lHash(vec2(id,2.+lane))*clamp(2.-fine,0.,1.);
     if (lHash(vec2(id,17.))>.9) keep*=1.-.5*laid(fract(v/4.57)*4.57-2.2-(lNoise(n*1.3)-.5)*.7,.01,pz);
     if ((what&1)!=0) keep*=1.-.55*laid(u-side,.012,px)-.12*laid(u-side,.09,px);
   } else if (old>0. && vRange<190.) {
@@ -54,9 +54,9 @@ float darkness(){
     }
     // Cracks straight across, where the cold has pulled the mat apart: one every fifteen metres or so of an old road, none in a new one.
     float cell=v/13.,id=floor(cell),pick=lHash(vec2(id,5.));
-    if (pick<.25+.6*worn) {
+    if (pick<(.25+.6*worn)*mix(.4,1.05,uFrost)) {
       float at=(cell-id)*13.-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
-      float tar=step(.42,lHash(vec2(id,12.)));
+      float tar=step(mix(.8,.34,uFrost),lHash(vec2(id,12.)));
       keep*=1.-old*mix(.5*laid(at,.011,pz),.58*laid(at,.05+.045*rough,pz),tar);
     }
     // Wandering cracks along the wheel paths.
@@ -74,17 +74,28 @@ float darkness(){
       keep*=1.-old*(in_*(.10+.16*lHash(vec2(q,28.)))+.4*rim);
     }
   }
+  // A trench for a main or a service, cut straight across every lane and filled with newer, blacker stuff.
+  if (!slab && vRange<200.) {
+    float trench=v/83.,q=floor(trench);
+    if (lHash(vec2(q,61.))<.2) {
+      float d=abs((trench-q)*83.-14.-55.*lHash(vec2(q,62.))-.02*(lNoise(n*2.3)-.5))-(.32+.45*lHash(vec2(q,63.)));
+      keep*=1.-(.12+.2*lHash(vec2(q,64.)))*smoothstep(.1,.4,age)*clamp(.5-d/pz,0.,1.)-.42*laid(d,.035,pz);
+    }
+  }
+  // Lines that were ground off and laid a stride over leave a scar.
+  if ((what&1)!=0 && lNoise(vec2(v*.009,83.))>.7) keep*=1.-.16*laid(u-side+.62,.13,px)*smoothstep(.3,.6,lNoise(vec2(v*.4,85.)));
   float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));
   return (1.-mix(1.,clamp(keep,0.,1.),whole))*seen;
 }`;
 
-export function createLaneSheet() {
+/** uFrost: how hard the winters are on a road here, 0..1. */
+export function createLaneSheet(uFrost={value:.7}) {
   // No light, no colour, one multiply: framebuffer × (1 − alpha).
   const sheet=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
     blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor}); // the picture's alpha says how wet the road is (street-mirror.js): keep it
   sheet.onBeforeCompile=program=>{
-    Object.assign(program.uniforms,{uAnchor,uWet:env.uWet,uSnow:env.uSnow});
+    Object.assign(program.uniforms,{uAnchor,uFrost,uWet:env.uWet,uSnow:env.uSnow});
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)
       .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;\n#ifdef USE_COLOR_ALPHA\nvSheet=color;\n#else\nvSheet=vec4(0.);\n#endif\nvPlace=(modelMatrix*vec4(transformed,1.)).xz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)

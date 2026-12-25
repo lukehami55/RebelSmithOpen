@@ -1,16 +1,55 @@
 // Finish identifiers are passed to the street shader in uv.x. Asphalt needs no attribute.
-import {project,slice} from '../../core/line.js';
+import {lengthOf,pointAt,project,slice} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
-import {circle,corridor,intersect,offset,subtract,union} from '../ground/clip.js';
+import {circle,corridor,intersect,offset,polygonRegion,subtract,union} from '../ground/clip.js';
 import {mergePackets} from '../ground/mesh.js';
 import {isMinor} from './network.js';
 import {isLoose,roadFinish} from './surface.js';
 export {roadFinish} from './surface.js';
 
+/** Convex outline of a cloud of points. */
+function hull(points) {
+  const p=[...points].sort((a,b)=>a[0]-b[0] || a[1]-b[1]),half=list=>{
+    const out=[];
+    for (const q of list) {
+      while (out.length>1 && (out.at(-1)[0]-out.at(-2)[0])*(q[1]-out.at(-2)[1])-(out.at(-1)[1]-out.at(-2)[1])*(q[0]-out.at(-2)[0])<=0) out.pop();
+      out.push(q);
+    }
+    return out.slice(0,-1);
+  };
+  return [...half(p),...half(p.toReversed())];
+}
+
+/**
+ * A crossing is paved in one go, with the greatest of its streets: {id, area} of a node where three or more sealed streets meet, else
+ * null. The others' pavement begins at a straight cut across their mouths, where the corners have run out.
+ */
+export function crossingFinish(node) {
+  const arms=(node?.edges ?? []).filter(({edge})=>!edge.bridge && !isMinor(edge) && !isLoose(edge));
+  if (arms.length<3) return null;
+  const top=Math.max(...arms.map(({edge})=>edge.rank ?? 0)),votes=new Map();
+  for (const {edge} of arms) if ((edge.rank ?? 0)===top) votes.set(roadFinish(edge),(votes.get(roadFinish(edge)) ?? 0)+1);
+  const id=[...votes].sort((a,b)=>b[1]-a[1] || a[0]-b[0])[0][0];
+  if (arms.every(({edge})=>roadFinish(edge)===id) && !id) return null;
+  const mouths=[];
+  for (const {edge} of arms) {
+    const from=edge.a===node,length=lengthOf(edge.points),widest=Math.max(...arms.filter(a=>a.edge!==edge).map(a=>a.edge.half));
+    const reach=Math.min(length,30,Math.max(widest+1,((from?edge.trimA:edge.trimB) ?? 0)+.6)),q=pointAt(edge.points,from?reach:length-reach),w=edge.half+.3;
+    mouths.push([q.x-q.dz*w,q.z+q.dx*w],[q.x+q.dz*w,q.z-q.dx*w]);
+  }
+  return {id,area:polygonRegion([{outer:hull(mouths)}])};
+}
+
 // Partition only the finished pavement. No second skin, changes to grip or extra draws.
 // A class of street owns its own surface, so a gravel alley cannot spill into a through lane.
 export function finishMasks(edges,bounds) {
-  const groups={street:new Map(),lot:new Map()};
+  const groups={street:new Map(),lot:new Map()},crossings=new Map();
+  const crossing=node=>{if (!crossings.has(node)) crossings.set(node,crossingFinish(node));return crossings.get(node);};
+  for (const edge of edges) if (!edge.bridge && !isMinor(edge) && overlaps(edge.box,bounds,32)) for (const node of [edge.a,edge.b]) {
+    if (!node || crossings.has(node)) continue;
+    const met=crossing(node);
+    if (met?.id) groups.street.set(met.id,[...groups.street.get(met.id) ?? [],met.area]);
+  }
   for (const edge of edges) {
     if (edge.bridge || edge.service==='driveway' || !overlaps(edge.box,bounds,edge.half+1)) continue;
     const id=roadFinish(edge);
@@ -22,6 +61,12 @@ export function finishMasks(edges,bounds) {
       if (node?.bulb) {
         const {x,z,radius}=node.bulb;
         mask=union(mask,circle(x,z,radius,48));
+      }
+      if (id>2 && node && !isMinor(edge)) {
+        const met=crossing(node);
+        if (met) {if (met.id!==id) mask=subtract(mask,met.area);}
+        // Where a street of one stone bends from one way into the next, the two square ends leave a wedge.
+        else if (node.edges.some(({edge:o})=>o!==edge && !o.bridge && roadFinish(o)===id)) mask=union(mask,circle(node.x,node.z,edge.half+.15,32));
       }
       // Keep loose shoulders out of a sealed through lane at a junction.
       if (id>2 || !(node?.edges.length>=3)) continue;

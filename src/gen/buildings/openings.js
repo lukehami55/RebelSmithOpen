@@ -115,7 +115,8 @@ export function dripTrim(b,F,l,r,low,high,depth,drop,colour,finish) {
 
 /** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
 export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false}) {
-  const pane=sink.lastPane;
+  const rowlock=kind==='rowlock',pane=sink.lastPane;   // rowlock: a masonry sill laid of bricks on edge
+  if (rowlock) kind='sill';
   const address=sink.numberDoor;
   if (door && address?.F===F && address.s===s && address.y===y) address.headDepth=kind==='board'?proud+.049:0;
   if (pane?.F===F && pane.s===s && pane.y===y && pane.w===w && pane.h===h) {
@@ -142,7 +143,7 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
       dripTrim(b,F,l-width-.045,r+width+.045,y-.085,y-.002,proud+.095,.015,colour,x);
     }
   } else if (!door) {
-    dripTrim(b,F,l-.06,r+.06,y-.09,y,.10,.012,colour,[FINISH.concrete,FADE.trim]);
+    dripTrim(b,F,l-.06,r+.06,y-.09,y,.10,.012,colour,[rowlock?FINISH.soldier:FINISH.concrete,FADE.trim]);
   }
   if (!door && painted) recordDetail(sink,b,index,vertex,F,s,y);
 }

@@ -14,6 +14,8 @@ const drop=t=>Math.sin(Math.PI*(.2+.77*t**.62))**.8;
 const tall=t=>Math.sin(Math.PI*(.12+.82*t**.9))**.58*(.8+.2*smooth(0,.4,t));
 const slim=t=>Math.sin(Math.PI*(.12+.84*t**.74))**.8;
 const crownTop=t=>(.4+.6*smooth(0,.36,t))*(1-.7*smooth(.6,1,t));
+// A pine carries its needles in plates, one above another with sky between, wide and narrow by turns: never one closed ball.
+const plates=t=>crownTop(t)*(.7+.3*Math.sin(t*17+.6))*(1-.16*smooth(.3,.9,t));
 
 /**
  * make: 'broad' (limbs, then twigs that grow towards light: space colonisation) or 'whorl' (boughs in rings on one stem).
@@ -46,10 +48,10 @@ export const KINDS={
   liveoak:{...base,profile:dome,base:.13,stem:.26,limbs:9,angle:[82,40],curve:.045,up:.1,stiff:.3,points:820,gaps:.05,lump:.2,leaves:1650,spray:1.35,leaf:'small',bark:'barkFurrow',trunk:.4,wander:.04,seed:83,dead:.04},
   eucalyptus:{...base,profile:tall,base:.32,stem:.6,limbs:9,angle:[44,22],curve:.02,points:540,gaps:.24,lump:.32,leaves:1450,spray:1.2,droop:-.6,face:0,leaf:'narrow',bark:'barkSkin',trunk:.27,wander:.035,variants:3,seed:97},
   mesquite:{...base,profile:dome,base:.2,stems:3,stem:.22,limbs:6,angle:[60,30],curve:-.02,up:.05,stiff:.26,points:440,gaps:.2,lump:.28,leaves:1300,spray:.68,droop:-.15,leaf:'pinnate',bark:'barkRough',tile:.7,trunk:.11,wander:.06,variants:3,seed:101},
-  pine:{...base,profile:crownTop,base:.34,stem:.95,limbs:19,angle:[84,40],curve:.09,up:.3,stiff:.4,points:520,gaps:.12,lump:.28,leaves:1150,spray:1,wideness:1,droop:.25,face:0,leaf:'longpine',bark:'barkPine',trunk:.23,wander:.012,variants:5,leafy:.9,seed:113,dead:.1},
-  tallpine:{...base,profile:crownTop,base:.52,stem:.97,limbs:16,angle:[84,36],curve:.09,up:.3,stiff:.4,points:430,gaps:.16,lump:.3,leaves:1100,spray:1,wideness:1,droop:.25,face:0,leaf:'longpine',bark:'barkPine',trunk:.2,wander:.012,leafy:.9,seed:127,dead:.14},
+  pine:{...base,profile:plates,base:.29,stem:.95,limbs:20,angle:[92,46],curve:.09,up:.3,stiff:.4,points:430,gaps:.26,lump:.42,leaves:1150,spray:1,wideness:1,droop:.25,face:0,leaf:'longpine',bark:'barkPine',trunk:.23,wander:.012,variants:5,leafy:.9,seed:113,dead:.1},
+  tallpine:{...base,profile:plates,base:.46,stem:.97,limbs:16,angle:[92,44],curve:.09,up:.3,stiff:.4,points:430,gaps:.26,lump:.44,leaves:1150,spray:1,wideness:1,droop:.25,face:0,leaf:'longpine',bark:'barkPine',trunk:.2,wander:.012,leafy:.9,seed:127,dead:.14},
   ponderosa:{...base,profile:t=>spire(t)*.5+crownTop(t)*.55,base:.24,stem:.97,limbs:30,angle:[96,46],curve:.07,up:.24,stiff:.42,points:430,gaps:.16,lump:.24,leaves:1350,spray:.98,wideness:1,droop:.2,face:0,leaf:'longpine',bark:'barkPlate',tile:1.5,trunk:.29,wander:.008,leafy:.8,variants:5,seed:293,dead:.08},
-  whitepine:{...base,make:'whorl',profile:t=>(1-t)**.62*(.6+.4*smooth(0,.26,t))+.04,base:.2,whorls:17,per:5,angle:[88,50],lift:.3,side:.5,plate:.9,gaps:.05,lump:.24,leaves:1600,spray:1.06,wideness:1,droop:.22,face:.3,leaf:'softpine',bark:'barkRidge',trunk:.25,variants:5,seed:307,dead:.05},
+  whitepine:{...base,make:'whorl',profile:t=>(1-t)**.8*(.66+.34*smooth(0,.2,t))+.04,base:.13,whorls:16,per:5,angle:[92,58],lift:.3,side:.5,plate:1,gaps:.08,lump:.32,leaves:1600,spray:1.06,wideness:1,droop:.12,face:.55,leaf:'softpine',bark:'barkRidge',trunk:.25,variants:5,seed:307,dead:.05},
   spruce:{...base,make:'whorl',profile:t=>(1-t)**.92*(.86+.14*smooth(0,.12,t))+.03,base:.03,whorls:24,per:7,angle:[104,58],lift:.34,side:.44,plate:.55,gaps:0,lump:.09,leaves:1750,spray:.94,wideness:.84,droop:-.42,face:.25,wander:.004,leaf:'spruce',bark:'barkRough',trunk:.17,variants:5,seed:131,dead:0},
   fir:{...base,make:'whorl',profile:t=>(1-t)**.8*(.84+.16*smooth(0,.16,t))+.03,base:.12,whorls:25,per:5,angle:[108,64],lift:.2,side:.46,plate:.7,gaps:.04,lump:.16,leaves:1600,spray:1.36,wideness:.84,droop:-.5,face:.3,wander:.004,leaf:'fir',bark:'barkFurrow',tile:1.6,trunk:.42,variants:4,seed:149,dead:0},
   cypress:{...base,make:'whorl',profile:t=>Math.sin(Math.PI*(.2+.77*t**.74))**.7,base:.02,whorls:30,per:6,angle:[42,16],lift:.1,side:.4,plate:.2,gaps:.02,lump:.2,leaves:1750,spray:.39,wideness:1,droop:.4,face:0,leaf:'juniper',bark:'barkRough',tile:.8,trunk:.09,variants:4,seed:163,dead:0},

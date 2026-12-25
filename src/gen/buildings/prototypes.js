@@ -116,6 +116,10 @@ const meter=()=>{
   k.box(-.059,.059,.071,.121,.186,.191,grey(.042),'budlr');
   k.box(-.074,.074,-.202,-.172,.12,.126,[.57,.21,.055],'budlr');
   k.box(-.03,.03,.24,1.1,.02,.08,c,'bud');k.box(-.02,.02,-1.5,-.3,.02,.06,c,'bud');
+  // The telephone and the cable company's boxes beside it, each with its own pipe into the ground.
+  const tan=[.43,.42,.38];
+  k.box(.27,.47,-.52,-.2,0,.09,tan,'b');k.box(.35,.38,-1.5,-.52,.015,.045,tan,'bud');
+  k.box(-.4,-.26,-.4,-.21,0,.07,grey(.2),'b');k.box(-.34,-.32,-1.5,-.4,.01,.035,grey(.06),'bud');
   return k.build();
 };
 const wallPack=()=>{

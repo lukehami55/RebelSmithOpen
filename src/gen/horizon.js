@@ -20,6 +20,8 @@ import {readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
+import {farPavement} from './roads/pavement.js';
+import {housingFor} from '../data/housing.js';
 import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
 import {kindOf} from './water/kinds.js';
@@ -59,6 +61,8 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   ]);
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
+  // The state names what its roads are made of (roads/pavement.js).
+  if (level===0 && vectors?.roads.length) held.housing=await housingFor(bounds,origin,signal).catch(spare(null));
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon,heights[(n*n-1)/2]);
   let fields=null;
@@ -134,6 +138,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
   const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
+  tile.housing=held.housing ?? null;
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
@@ -245,7 +250,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
     const list=samples(r.points,14),seen=[];
     // One tone a street, read along it as the near field does.
     if (evidence && r.cls!=='service') for (const p of list) if (evidence.coarseColor(p.x,p.z,q3) && Math.max(...q3)-Math.min(...q3)<Math.max(...q3)*.2) {const l=q3[0]*.3+q3[1]*.59+q3[2]*.11;if (l>55) seen.push(l);}
-    const own=seen.length>5?worn(middle(seen),.1,.185):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
+    const own=seen.length>5?farPavement(tile.housing,r,middle(seen)):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
     // A bridge runs from bank to bank, not along what it crosses.
     const deck=r.bridge?(h0=>(h1=>p=>h0+(h1-h0)*(p.s-first.s)/span+.9)(heightAt(last.x,last.z)))(heightAt(first.x,first.z)):null;
     for (let i=1;i<list.length;i++) {
