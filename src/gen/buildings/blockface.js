@@ -161,6 +161,16 @@ export function faceFront(r) {
 /** Walls close to the street with paving between: no front yard. */
 const zeroLot=s=>s?.street && s.street.weight>.5 && s.street.d<26 && s.green<.4 && !s.lot;
 
+/**
+ * Seen from the air, street trees hide the walk before an old row and pass for lawns. Three or more buildings wall to wall
+ * that trade, close to their street, have no front yards whatever is green there.
+ */
+function shaded(r,v,front) {
+  const F=r.face,s=F.sides[front];
+  return v>=2.5 && F.run>=3 && s?.street?.weight>.5 && s.street.d<20 && !s.lot &&
+    F.sides.some((q,i)=>(i+front)%2 && q.party>q.len*.5) && !(r.f.seen?.good && !r.f.seen.flat);
+}
+
 /** How much speaks for shops, about 0..4; 2.5 and over is trade. */
 export function shopScore(r) {
   const {face:F,f}=r,i=faceFront(r),s=F.sides[i];
@@ -200,7 +210,11 @@ export function keepUpperFloors(r) {
 /** Settles the kinds (and fronts) of rows after every building was judged alone. */
 export function settleFaces(records) {
   const verdict=new Map();
-  for (const r of records) if (!r.b.part && r.f.area>=40 && r.face.run>0) verdict.set(r,shopScore(r));
+  for (const r of records) if (!r.b.part && r.f.area>=40 && r.face.run>0) {
+    const q=shopScore(r);
+    if (!q.zero && shaded(r,q.v,q.front)) q.zero=true;
+    verdict.set(r,q);
+  }
   for (const [r,{v,front,zero}] of verdict) {
     const {f,face:F}=r,kind=r.kind;
     r.zero=zero;
@@ -253,10 +267,10 @@ export function joinStreet(records) {
     const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null;
     if (brand && (brand.drive || brand.bays || brand.fuel)) continue;
     const i=faceFront(r),s=F.sides[i];
-    if (!zeroLot(s) || s.street.d>19 || s.width<4.5) continue;
+    if (!s?.street || s.street.weight<=.5 || s.lot || s.street.d>19 || s.width<4.5) continue;
     let near=0;
     for (const n of shops) if (Math.hypot(n.f.x-f.x,n.f.z-f.z)<55) near++;
-    if (near>=4) found.push([r,i]);
+    if (near>=(s.green<.4?4:s.street.d<16 && s.green<.8?7:Infinity)) found.push([r,i]);
   }
   for (const [r,i] of found) {r.kind='mainstreet';r.front=i;r.zero=true;}
 }

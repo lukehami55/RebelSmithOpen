@@ -7,6 +7,7 @@ import {offset} from '../buildings/poly.js';
 import {emblem,hasMark,marks,printMark} from './emblems.js';
 import {layouts,plateOf} from './fit.js';
 import {prices} from '../buildings/fuel.js';
+import {hashString} from '../../core/rng.js';
 import {FINISH,ROOF,WALL,rgb,scale,luminance} from '../buildings/style.js';
 
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0];
@@ -210,13 +211,16 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,mi
 }
 
 /** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
+/** A centre with several shops mostly shows them in a clad frame that stands on the ground, not in a cabinet on two legs. */
+const framedSign=(form,lines)=>form==='pylon' && lines.length>2 && hashString(lines[0].text)%4<3;
 export function signSize(form,lines,fit=1,price=false) {
   const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layouts(lines[0].text)[0].wide;
-  const w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(4.4,Math.max(2.7,1.2+long*.4)))*fit;
+  const framed=framedSign(form,lines),w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(framed?4.9:4.4,Math.max(framed?3.5:2.7,1.2+long*.4)))*fit;
   const branded=hasMark(lines[0].brand);
-  const mainH=(monument?1.05:branded?2.45:1.7)*(.4+.6*fit),rowH=.62,priceH=price?1.32:0;
-  const base=monument?.75:form==='pole'?5.4:rows>2?3:branded?5.6:4.3;
+  const mainH=(monument?1.05:branded?2.45:framed?1.9:1.7)*(.4+.6*fit),rowH=framed?.4+.5*fit:.62,priceH=price?1.32:0;
+  const base=monument?.75:framed?1.7:form==='pole'?5.4:rows>2?3:branded?5.6:4.3;
   const top=base+mainH+rows*rowH+priceH+(monument?.14:.08);
+  if (framed) return {w,hu:w/2+.72,hv:.5,foot:w/2+.72,top:top+1.1,base,mainH,rowH,priceH,framed};
   return {w,hu:w/2+(monument?.27:.1),hv:.36,foot:monument?w/2+.27:w>3?w*.36+.2:.25,top,base,mainH,rowH,priceH};
 }
 
@@ -228,10 +232,25 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
   const [dx,dz]=at.dir,nx=-dz,nz=dx,g=at.ground,T=sink.buf('bldgTrim');
   // Two faces back to back; each is a face frame of its own.
   const face=sgn=>(s,y,o=0)=>[at.x+dx*s*sgn+nx*(o)*sgn,y,at.z+dz*s*sgn+nz*(o)*sgn],F=face(1),B=face(-1);
-  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),{w,base,mainH,rowH,priceH,top}=signSize(form,lines,fit,price);
+  const main=lines[0],rest=lines.slice(1,form==='monument'?4:6),{w,base,mainH,rowH,priceH,top,framed}=signSize(form,lines,fit,price);
   const y0=g+base,y1=y0+mainH+rest.length*rowH+priceH;
   const extra=[FINISH.sign,0];
-  if (form==='monument') {
+  if (framed) {
+    // Two clad piers on a stone foot, a cap across them, and the cabinets let in between.
+    const W=sink.buf('bldgWall'),k=hashString(main.text)>>>3,body=[[.72,.66,.56],[.55,.36,.27],[.62,.6,.56],[.76,.7,.6]][k%4],code=k%4===1?WALL.brick:k%4===2?WALL.stone:WALL.eifs,cap=y1+.35,b=w/2+.05;
+    cladPier(W,F,-b-.67,b+.67,g-.4,g+.75,-.48,.48,stone,WALL.stone,seed);
+    for (const [l,r] of [[-b-.55,-b],[b,b+.55]]) cladPier(W,F,l,r,g+.7,cap,-.36,.36,body,code,seed);
+    box(T,F,-b,b,y0-.12,y1+.05,-.2,.2,trim,METAL,'');
+    if (k%3) box(T,F,-b-.72,b+.72,cap,cap+.3,-.5,.5,scale(body,.62),[FINISH.concrete,0],'');
+    else {
+      const p=(s,y,o)=>F(s,y,o),x=[FINISH.concrete,0],dark=scale(body,.5);
+      for (const [o,flip] of [[.46,false],[-.46,true]]) {const tri=[p(-b-.72,cap,o),p(b+.72,cap,o),p(0,cap+.95,o)];polygon(T,flip?tri.reverse():tri,body,null,x);}
+      polygon(T,[p(b+.72,cap,.46),p(b+.72,cap,-.46),p(0,cap+.95,-.46),p(0,cap+.95,.46)],dark,null,x);
+      polygon(T,[p(-b-.72,cap,-.46),p(-b-.72,cap,.46),p(0,cap+.95,.46),p(0,cap+.95,-.46)],dark,null,x);
+      polygon(T,[p(-b-.72,cap,.46),p(-b-.72,cap,-.46),p(b+.72,cap,-.46),p(b+.72,cap,.46)],dark,null,x);
+    }
+    for (const c of [-b-.27,b+.27]) {const [x,,z]=F(c,g);sink.colliders.push({type:'cylinder',x,z,r:.42,y0:g-.4,y1:cap,kind:'post'});}
+  } else if (form==='monument') {
     cladPier(sink.buf('bldgWall'),F,-w/2-.25,w/2+.25,g-.4,y0,-.34,.34,stone,WALL.stone,seed);
     box(T,F,-w/2-.12,w/2+.12,y0,y1+.14,-.2,.2,trim,METAL,'d');
   } else {
