@@ -9,7 +9,7 @@ const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:1700,crack:420,roll:4200,patter:110,alarm:240,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 // How soon a sound weakens with distance (the rest: .035 a metre), and how soon the air takes its top off, in metres.
-const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:150,roll:140,crack:105};
+const FALL={boom:.018,roll:.0038,crack:.05},AIR={boom:98,roll:88,crack:95};
 /** Seconds a sound is on its way: a blast 600 m off is heard 1.7 s after it is seen. */
 export const travel=d=>d/343;
 
@@ -25,6 +25,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   let birdAt=2,town=.4,heard={t:-9,x:0,z:0},surfaceName='road',engineOn=false,startUp=0,pull=0,lastGear=1,shifting=0,letGo=9;
   const blendNow=[];
   const tyres={},steps={};
+  let blastTake=0;
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
     return buffers.get(key);
@@ -67,9 +68,9 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const exterior=createExterior({ctx,game:around,loop,filter,set,buffer,buffers,world,hour});
     // Ambience: breeze and distant traffic.
     const breezeF=filter('bandpass',520,.35),breeze=loop(noise,breezeF);
-    breezeF.connect(exterior.bus);
+    breezeF.connect(exterior.ambience);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
-    townF.connect(exterior.bus);
+    townF.connect(exterior.ambience);
     N={muffle,out,game,motor,around,eng,tone,cylinders:null,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
     globalThis.document?.addEventListener('visibilitychange',apply);
     apply();
@@ -99,7 +100,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,shoe=null,material=kind,layer=layers[material]}={}) {
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,returns=1,shoe=null,material=kind,layer=layers[material]}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
     const key=kind+variant,recorded=shoe || kind==='door' && N.exterior.mix?.door;
     if (!recorded && worker && !buffers.has(key)) return; // still being rendered
@@ -137,6 +138,9 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       g.gain.setValueAtTime(v*attack,at || ctx.currentTime);
       g.gain.linearRampToValueAtTime(v*lerp(.53,1,attack),(at || ctx.currentTime)+.08);
     }
+    // Near the source the roll recedes behind the falling fragments.
+    // At range the scattered low returns are most of what reaches us.
+    if (returns<1) g.gain.setTargetAtTime(v*returns,at+1.1,1.05);
     tail.connect(x!==null?N.exterior.bus:N.around);
     const send=N.exterior.mix?.send;
     if (send && (x!==null || /^(hard|grass|gravel|land|step_)/.test(kind))) tail.connect(send);
@@ -162,10 +166,17 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     rate*=clamp(1/Math.sqrt(size),.9,1.15);
     // A close double transient can outrun the compressor attack. Leave
     // headroom for the crack without ducking the later debris and roll.
-    const attack=lerp(.19,1,smoothstep(0,32,d));
-    play('boom',{...at,gain:size*1.1,attack,rate});
-    play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1))*attack,rate:rate*1.02});
-    play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
+    const attack=lerp(.18,.85,smoothstep(0,39,d));
+    // Pair independent field takes in a different order each time. If
+    // the alternate has not arrived yet, use the first take or synthesis.
+    const bank=N.exterior.clips;
+    blastTake=(blastTake+1+Math.floor(Math.random()*3))%4;
+    const shock=blastTake&1 && bank?.peek('shock2')?'shock2':'shock';
+    const echo=blastTake&2 && bank?.peek('echo2')?'echo2':'echo';
+    const far=smoothstep(65,360,d);
+    play('crack',{...at,gain:Math.min(1.3,size)*(1+.65*clamp((60-d)/50,0,1))*attack,rate:rate*1.02});
+    play('boom',{...at,gain:size*1.1,attack,rate,later:.023,layer:[shock,.59]});
+    play('roll',{...at,gain:size*(.54+.58*far),returns:smoothstep(12,255,d),rate:rate*(.91+Math.random()*.14),later:.085,layer:[echo,.71-.24*far]});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
     for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
       const a=Math.random()*6.283,off=(22+k*34+Math.random()*30)*(1.5-.7*town);
@@ -176,7 +187,13 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       for (let k=0;k<4;k++) {const a=Math.random()*6.283,o=3+Math.random()*9;play(Math.random()<.6?'stone':'thud',{x:x+Math.cos(a)*o,y,z:z+Math.sin(a)*o,gain:.5+Math.random()*.7,later:1.1+Math.random()*2.6,rate:.7+Math.random()*.4});}
     }
     const near=clamp((26-d)/20,0,1)*Math.min(1.2,size);
-    if (near>.05 && !under) {const f=N.muffle.frequency,t=ctx.currentTime+go+.07;f.cancelScheduledValues(t);f.setTargetAtTime(lerp(9000,650,Math.min(1,near)),t,.02);f.setTargetAtTime(20000,t+.25+near*.9,.55+near*.5);}
+    if (near>.05 && !under && !paused && !muted) {
+      const g=N.exterior.ambience.gain,t=now+go;
+      if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t);
+      else g.cancelScheduledValues?.(t);
+      g.setTargetAtTime(1-.88*Math.min(1,near),t,.018);
+      g.setTargetAtTime(1,t+.38,.54);
+    }
   }
   function footstep(w) {
     if (!w.grounded || w.swimming || !N || muted || paused || !level || !shares.around || globalThis.document?.hidden) return;

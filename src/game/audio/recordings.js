@@ -30,7 +30,7 @@ export function recordings(ctx,base='./assets/game/field/') {
   }
   // The first hit cannot wait for a network round trip. Warm the short
   // effects in spare transfer slots, after the first audible frame.
-  const effects=['shock','echo','shower','structure','pane','splinter','metal'];
+  const effects=['shock','echo','shower','structure','pane','splinter','metal','shock2','echo2'];
   let next=0;
   function warm() {
     if (pending || next===effects.length) return;

@@ -40,6 +40,9 @@ export function patter(rate) {
 export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,hour}) {
   const tone=filter('lowpass',18000),bus=ctx.createGain(),noise=buffers.get('pink');
   bus.connect(tone).connect(game);
+  // Keep pressure, debris and other direct events on the unattenuated path.
+  const ambience=ctx.createGain();
+  ambience.connect(bus);
   const places=createPlaces(world,hour),traffic={},cars=[],layers={};
   let field,clips,loading=false,closed=false;
   function prepare() {
@@ -49,14 +52,14 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
       if (closed) return;
       clips=recordings(ctx);
       if (world) return import('./field.js').then(({createField})=>{
-        if (!closed) field=createField({ctx,bus,world,hour,set,clips});
+        if (!closed) field=createField({ctx,bus:ambience,world,hour,set,clips});
       });
     }).catch(()=>{}); // All continuous and impact sounds have synthesis.
   }
   const drops=()=>patter(ctx.sampleRate);
   const pan=()=>{
     const p=ctx.createStereoPanner?.() ?? ctx.createGain();
-    p.connect(bus);
+    p.connect(ambience);
     return p;
   };
   function layer(key,gain,bearing,hz,q,source=noise,rate=1) {
@@ -131,6 +134,6 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     if (rain || layers.drops) layer('drops',outside*.53,0,1450,.65,buffer('drops',drops));
     return rain;
   }
-  return {bus,update,prepare,get clips() {return clips;},get mix() {return field?.mix;},
+  return {bus,ambience,update,prepare,get clips() {return clips;},get mix() {return field?.mix;},
     dispose() {closed=true;clips?.dispose();}};
 }

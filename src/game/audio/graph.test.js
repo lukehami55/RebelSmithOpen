@@ -59,9 +59,10 @@ test('field audio needs visible, unpaused play and rejoins the shared bus after 
     assert.ok(started.some(s=>s.loop && s.loopEnd-s.loopStart===29));
     for (let i=0;i<10;i++) await step();
     audio.blast(400,2,0);
-    const hit=started.find(s=>s.buffer.url?.endsWith('shock.ogg'));
-    assert.equal(hit.at,400/343);
-    assert.ok(started.some(s=>s.buffer.url?.endsWith('echo.ogg') && s.at>hit.at));
+    const hit=started.find(s=>/shock2?\.ogg$/.test(s.buffer.url));
+    assert.ok(started.some(s=>s.buffer.duration===.55 && s.at===400/343));
+    assert.equal(hit.at,400/343+.023);
+    assert.ok(started.some(s=>/echo2?\.ogg$/.test(s.buffer.url) && s.at>hit.at));
     assert.ok(!started.some(s=>s.buffer.url?.endsWith('shower.ogg')));
     for (const [kind,take] of [['glass','pane'],['timber','splinter'],['crash','metal'],['crumble','structure']]) {
       audio.play(kind,{x:10,y:2,z:0});

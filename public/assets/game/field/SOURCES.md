@@ -47,7 +47,7 @@ Each sole strip holds six separate contacts from a CC0 source, spaced 400 ms apa
 
 ## Archive recordings dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
-* From [Sunset Editorial, Explosions](https://archive.org/details/SSE_Library_EXPLOSIONS), USC. The REAL folder's Grenade explodes (shock), Dynamite explosion (echo) and Explosion with falling debris (shower).
+* From [Sunset Editorial, Explosions](https://archive.org/details/SSE_Library_EXPLOSIONS), USC. The REAL folder's Grenade explodes (shock), Dynamite explosion (echo), Heavy explosion with reverberation (echo2) and Explosion with falling debris (shock2 and shower).
 * From [Red Library, Crashes](https://archive.org/details/Red_Library_Crashes). R16-01 Structure Falling (structure), R28-11 Glass Windows Break (pane), R29-04 Crashing Collapse of Wood Building (splinter), R29-28 Large Metal Vehicle Crashes (metal).
 * From Sunset Editorial, USC. [Sports](https://archive.org/details/SSE_Library_SPORTS), COURT Basketball dribble, hit backboard (ball). [Ambience](https://archive.org/details/SSE_Library_AMBIENCE), SCHOOL Kids play on school playground outdoors (school). [Water](https://archive.org/details/SSE_Library_WATER), SPRAY Garden sprinkler, impact, Rainbird (sprinkler).
 * From [Red Library, Trains](https://archive.org/details/Red_Library_Trains). R20-24 Diesel Train with Air Horn (crossing).
