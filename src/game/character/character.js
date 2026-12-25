@@ -10,7 +10,7 @@ import {createFieldKit} from './field-kit.js';
 import {bakedGeometry} from '../assets.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
-/** Bones of one person in people.glb as [{name,parent,at}], plus its meshes by LOD. */
+/** Bones of one person in people-2.glb as [{name,parent,at}], plus its meshes by LOD. */
 export function readPerson(gltf,name) {
   const root=gltf.scene.getObjectByName(name),bones=[],meshes=[];
   root.updateMatrixWorld(true);
@@ -65,7 +65,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   rifleHolder.visible=false;
   const prev=[],tmpQ=new THREE.Quaternion(),aimQ=new THREE.Quaternion(),handQ=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),grip=new THREE.Vector3(),fore=new THREE.Vector3(),stock=new THREE.Vector3(),pole=new THREE.Vector3(),dir=new THREE.Vector3(),palm=new THREE.Vector3(),origin=new THREE.Vector3(),muzzle=new THREE.Vector3();
   const FLIP=new THREE.Quaternion().setFromAxisAngle(UP,Math.PI);
-  const loading=Promise.all([assets.load('people.glb'),assets.load('fps-m4a1-arms.glb')]).then(([people,gun])=>{
+  const loading=Promise.all([assets.load('people-2.glb'),assets.load('fps-m4a1-arms.glb')]).then(([people,gun])=>{
     if (disposed) return false;
     if (people) {
       // Keep the cached rig in bind pose. Each player owns their bones and

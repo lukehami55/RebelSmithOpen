@@ -81,7 +81,7 @@ function bake(g,poser) {
   return {position:out,normal:nor};
 }
 
-/** {geometry per pose, material factory} for one person of people.glb. */
+/** {geometry per pose, material factory} for one person of people-2.glb. */
 export function figureSet(gltf,name,time) {
   const person=readPerson(gltf,name),mesh=person.meshes[Math.min(1,person.meshes.length-1)],poser=new Poser(person.bones.map(({name:n,parent,at})=>({name:n,parent,at}))),src=dressed(mesh,person.root.userData.groups),out={};
   for (const [key,def] of Object.entries(POSES)) {

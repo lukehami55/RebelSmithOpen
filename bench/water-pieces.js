@@ -26,7 +26,7 @@ const berths={
   paddleboard:[['board',0,.1,-.1,0]],sailboat:[['sit',.55,1.1,-2.6,-1.4]],rowboat:[['sit',0,.36,-.15,Math.PI]]
 };
 async function makeCrew(time) {
-  const gltf=await new GLTFLoader().loadAsync('../assets/game/people.glb');
+  const gltf=await new GLTFLoader().loadAsync('../assets/game/people-2.glb');
   const src=readPerson(gltf,'man2').meshes[1];
   src.geometry.computeBoundingBox();
   const scale=1.75/src.geometry.boundingBox.getSize(new THREE.Vector3()).y;
