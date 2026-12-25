@@ -11,11 +11,16 @@ export const BARE_GROWN='float vegBareGrown(float s) {return max(s,min(s*1.65,1.
 // How much of a texel twigs must fill to be cut out, near by, and the side of their mask (textures.js).
 const TWIG_CUT='.3',TWIG_SIDE=256;
 export const TWIG_COVER=`
+#ifndef TWIG_FILL
+#define TWIG_FILL 1.15
+#endif
 /** Texels of the twig mask across one pixel. */
 float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SIDE}.;}
 /** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
-float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*1.15),smoothstep(.6,1.5,foot));}
+float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*TWIG_FILL),smoothstep(.6,1.5,foot));}
 `;
+/** Sprays (sprays.js) stand several deep where the painted twigs stood alone: each hides less of the sky. Defined before TWIG_COVER. */
+export const TWIG_FILL='#define TWIG_FILL .62\n';
 /** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
  *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
  *  over the far quad that baked them together, it comes to the same. */
@@ -153,6 +158,28 @@ float vegCover(float a,vec2 uv,float square) {
 }
 `;
 
+/** The same for the sprays of a grown tree, whose mips keep their true alphas. Leaves larger than a pixel are cut out; finer ones, and needles
+ *  sooner, cover the share of it they fill. salt: each card's own; with it goes a grain of the card's own, or cards behind one another would
+ *  fill the same samples and the sky would show between them in dots. */
+export const LEAF_COVER=`
+float vegGrain(float salt) {vec2 q=fract((gl_FragCoord.xy+salt*197.)*vec2(.1031,.1030));q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.x)-.5;}
+/** Twigs finer than a pixel: some pixels have one, most have none. */
+float vegTwigGrain(float c,float salt) {return clamp(c+vegGrain(salt)*min(c*2.4,.7),0.,1.);}
+float vegFine(vec2 uv,float needles) {
+  float foot=sqrt(max(dot(dFdx(uv),dFdx(uv)),dot(dFdy(uv),dFdy(uv))))*512.;
+  return mix(smoothstep(8.,40.,foot)*.75,smoothstep(1.5,8.,foot),needles);
+}
+// Seen all but edge-on a card is a streak: it goes, all of it at once, or a ghost of it would stand against the sky.
+float vegEdge(vec2 uv,float salt) {
+  vec2 x=dFdx(uv),y=dFdy(uv);
+  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.22-.16*salt)*50.+.5,0.,1.);
+}
+float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
+  float fine=vegFine(uv,needles);
+  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(salt)*.5)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
+}
+`;
+
 // Sky light as six directions measured once from scene.environment (ambient.js):
 // per-pixel environment lookups cost a third of the foliage pass on integrated graphics.
 export const AMBIENT=`
@@ -185,9 +212,20 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float toward=saturate(dot(geometryViewDir,-directLight.direction));
   float thin=vegAo*vegAo;
   float back=thin*saturate(.5-.65*nl)*(.17+.83*pow3(toward));
+#ifdef VEG_GROWN
+  // Crowns whose shade is worked out leaf by leaf (model.js): a twig sees the sun as far as its side of the crown is open. A third of the
+  // light that meets a leaf goes on through it, so the lit rim glows for whoever looks towards the sun, and from below.
+  float open=saturate(vegAo*1.25*(.72+.5*nl));
+  lit=mix(lit,open*(.3+.7*saturate((nl+.35)/1.35)),vegLeaf);
+  back=open*saturate(.72-.5*nl)*(.34+.95*pow3(toward));
+#endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
+  #ifdef VEG_GROWN
+  vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
+#else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
+#endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
@@ -222,7 +260,12 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   // Summer leaves in full sun read darker and greyer than their scans, the green ones most: photographs of real streets show two
   // thirds of the scans' colour. Red and purple leaves and blossom keep theirs.
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
+#ifdef VEG_GROWN
+  // Leaves photographed one by one (sprays.js) start greyer than those scans did.
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.92,.74,green))*mix(vec3(.7,.69,.72),vec3(.685,.66,.63),green);
+#else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
+#endif
   return mix(texel*mix(vec3(1.),tint,.15)*vec3(.66,.63,.6),leafy,leaf);
 }
 `;

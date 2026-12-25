@@ -80,7 +80,7 @@ export function rehearse({stage,destruct,discView,ring}) {
       for (const m of [pool.mesh,pool.first]) if (m) {swapped.push([m,m.geometry]);m.geometry=g;}
     });
     root.traverse(o=>{was.push([o,o.visible]);o.visible=true;});
-    try {compile(root);} finally {for (const [o,v] of was) o.visible=v;for (const [m,g] of swapped) m.geometry=g;}
+    try {compile(root);} finally {for (const [o,v] of was) o.visible=v;for (const [m,g] of swapped.reverse()) m.geometry=g;}
   });
   // Everything put out here, whether the eye looks at it or not: a felled tree's burning leaves are made below the picture.
   // A car's wheels are drawn only once one moves, as a thrown one does.

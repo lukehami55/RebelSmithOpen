@@ -52,8 +52,8 @@ export function* tilesNear(world,x,z,r) {
   }
 }
 
-const TREE=/^veg:(maple|oak|elm|linden|birch|cottonwood|ornamental|liveoak|pine)$/;
-const HEIGHT={maple:13,oak:14,elm:15,linden:12,birch:11,cottonwood:19,ornamental:6,liveoak:11,pine:17};
+const TREE=/^veg:(maple|oak|elm|linden|birch|cottonwood|ornamental|liveoak|pine|redoak|pinoak|ash|locust|pear|sycamore|redmaple|silvermaple|whitepine|ponderosa|sweetgum)$/;
+const HEIGHT={maple:13,oak:14,elm:15,linden:12,birch:11,cottonwood:19,ornamental:6,liveoak:11,pine:17,redoak:17,pinoak:15,ash:14,locust:13,pear:9,sycamore:20,redmaple:14,silvermaple:17,whitepine:20,ponderosa:21,sweetgum:16};
 const CLIMB=new WeakMap(),WIRES=new WeakMap();
 /** Climbable trees of a tile: [x,z,height,trunk radius, ...]. */
 export function treesOf(tile) {

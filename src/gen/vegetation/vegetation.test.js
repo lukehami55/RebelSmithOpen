@@ -8,7 +8,7 @@ import {assembleVegetation,farTrees,generateVegetation,limbOver,planVegetation} 
 import {FINISHES,finishOf,toneOf} from './finishes.js';
 import {readVegetation} from './read.js';
 import {buildSite,PAVED,ROOF,WATER} from './site.js';
-import {chooseSpecies,FORM_SIZE,paletteFor,PALMS,sizeOf,SPECIES} from './species.js';
+import {chooseSpecies,FORM_SIZE,paletteFor,PALMS,sizeOf,SPECIES,TREES} from './species.js';
 import {distanceInside,makeGrid,otsu} from './raster.js';
 import {buildForm} from './forms.js';
 
@@ -238,7 +238,7 @@ test('far trees: one packet, known forms, same tint rules',()=>{
   assert.equal(packet.data.length,500*STRIDE);
   for (let i=0;i<500;i++) {
     const f=packet.data[i*STRIDE+7];
-    assert.ok(Number.isInteger(f) && f>=0 && f<17);
+    assert.ok(Number.isInteger(f) && f>=0 && f<TREES.length);
     for (let c=8;c<11;c++) assert.ok(packet.data[i*STRIDE+c]>.2 && packet.data[i*STRIDE+c]<2);
   }
   assert.deepEqual(farTrees([],regionAt(45,-93.4)),[]);
