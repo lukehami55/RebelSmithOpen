@@ -377,9 +377,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const EDGES=[bands.near[3],bands.mid[0],bands.mid[3],bands.low[0],bands.low[3],bands.far[0],bands.far[3],CONTACT];
   const skins=Object.fromEntries(TYPES.filter(t=>!SPECS[t].trailer).map(t=>[t,skinUniforms(t)]));
   const plain=Object.fromEntries(Object.entries(bands).map(([k,b])=>[k,vehicleMaterial(uniforms,b)]));
-  const dressed={};
+  const dressed={},families={};
   /** A tier's material for a kind: one program, its own skin. */
-  const materialOf=(type,tier)=>skins[type] || type==='motorcycle'?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near',motorcycle:type==='motorcycle'})):plain[tier];
+  const materialOf=(type,tier)=>skins[type] || type==='motorcycle'?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near',motorcycle:type==='motorcycle',family:type==='motorcycle'?null:families[tier] ??={}})):plain[tier];
   // Made here tier by tier, not as each kind's bodies are: three draws in the order materials were made in, and all of a tier share a
   // program (the motorcycle has its own), so a street of cars changes it three times, not with every kind.
   for (const tier in bands) for (const type of MOVING_TYPES) if (type!=='motorcycle' && !(tier==='far' && FAR_AS[type])) materialOf(type,tier);

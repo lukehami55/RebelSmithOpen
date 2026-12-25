@@ -4,19 +4,22 @@ import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
 import {cascadeAt,cascadeVersion,cascadesNow,innermost,perCascade} from './cascades.js';
 import {joinChanges} from './caster-change.js';
+import {kin} from './kin.js';
 
 const NOISE='fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
 // A residency range alone says nothing about visibility. Only skip cells
 // when every part uses the actual camera-distance discard below.
 const fades=new WeakMap();
 
-/** Adds a distance dissolve to any instanced material. */
-export function withDissolve(material,range) {
+/** Adds a distance dissolve to any instanced material. family: the same object for materials that differ in their range alone (render/kin.js). */
+export function withDissolve(material,range,family=null) {
+  const own={dissolve:{value:range}};
+  if (family) kin(material,family,own);
   fades.set(material,range);
   const previous=material.onBeforeCompile;
   material.onBeforeCompile=(p,r)=>{
     previous?.(p,r);
-    p.uniforms.dissolve={value:range};
+    Object.assign(p.uniforms,own);
     p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying float vDissolve;uniform float dissolve;')
       .replace('#include <project_vertex>',`#include <project_vertex>
         {

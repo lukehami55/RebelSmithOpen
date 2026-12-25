@@ -106,7 +106,7 @@ export function createProps() {
     if (!materials.has(key)) {
       const m=material.clone();m.onBeforeCompile=material.onBeforeCompile;m.customProgramCacheKey=material.customProgramCacheKey;
       if (glazed) Object.assign(m,{transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,roughness:.18,metalness:.03});
-      materials.set(key,withDissolve(glazed?m:seasonal(m,'thing'),range));
+      materials.set(key,withDissolve(glazed?m:seasonal(m,'thing'),range,glazed?null:materials));
     }
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};
   }
