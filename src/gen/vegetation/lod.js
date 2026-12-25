@@ -17,6 +17,8 @@ const BUCKETS=24;
 const SHRUB_SHADOW=70;
 /** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
 const TWIGS_LAST=3.7;
+/** With more of its leaves than this a tree hides its twigs: none are sent. */
+const SHED=.9;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
@@ -88,7 +90,7 @@ class Pool {
   }
   flush(visibleInMain) {
     const g=this.mesh.geometry;
-    this.mesh.visible=this.count>0;
+    this.mesh.visible=this.count>0 && this.base.index?.count!==0;
     if (this.first) this.first.visible=this.mesh.visible;
     g.instanceCount=visibleInMain?this.count:0;
     if (!this.endDirty) return;
@@ -150,6 +152,7 @@ export class VegetationLod {
         const name=`veg:${form.models?'grown':form.name}:${t.name}`,pool=new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name});
         // Trees with not a leaf on: wood alone, a quarter of the model, and no pass for its depth first. Twigs: of those that have lost any.
         if (t.bark) {
+          // (Of bushes no wood stands apart: such a pool has not a corner to draw, and is not drawn: flush.)
           pool.bark=new Pool(this.bare,t.bark.geometry,t.bark.material,{name:name+':bark'});
           pool.twigs=new Pool(this.bare,t.twigs.geometry,t.twigs.material,{order:TWIGS_LAST+.01,name:name+':twigs'});
         }
@@ -330,7 +333,7 @@ export class VegetationLod {
     let full=0,shed=0;
     if (day) {
       const forms=this.prototypes.impostor.atlas.forms,sort=new Uint8Array(count);
-      for (let i=0,o=0;i<count;i++,o+=STRIDE) {const f=forms[index[i]],on=leafOn(rows[o+11],TREE_REFERENCE*f.x*rows[o+5]/f.z,day);sort[i]=on>=.9995?0:on>0?1:2;if (!sort[i]) full++;else if (sort[i]===2) shed++;}
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {const f=forms[index[i]],on=leafOn(rows[o+11],TREE_REFERENCE*f.x*rows[o+5]/f.z,day);sort[i]=on>=SHED?0:on>0?1:2;if (!sort[i]) full++;else if (sort[i]===2) shed++;}
       if (full<count && shed<count && sort.some((v,i)=>i && v<sort[i-1])) {
         const from=rows.slice(),was=index.slice(),at=[0,full,count-shed];
         for (let i=0;i<count;i++) {const to=at[sort[i]]++;index[to]=was[i];rows.set(from.subarray(i*STRIDE,(i+1)*STRIDE),to*STRIDE);}
@@ -491,7 +494,7 @@ export class VegetationLod {
           // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.
           if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {
             (on<=0?pools[t].bark:pools[t]).push(data,o);
-            if (on<.9995) pools[t].twigs.push(data,o);
+            if (on<SHED) pools[t].twigs.push(data,o);
             instances++;
           }
         }

@@ -155,7 +155,7 @@ vegThrough=vec3(0.);`;
  *  twigs: only the wood and twigs of trees that have shed, laid over the rest as the near model's are (glsl.js BARE_SHARE); range: where they come in.
  *  The other near one leaves them out; beyond the horizon, a few pixels high, one draws all. */
 export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
-  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
+  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,forceSinglePass:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
   material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
   // Every tile counts as shown until told which are (lod.setShown).
