@@ -63,9 +63,11 @@ function drops(scene) {
 
 export function createWeather({scene,world,camera,relight}) {
   const state=env.weather;
-  let mesh=null,lastCloud=state.cloud;
+  let mesh=null,lastCloud=state.cloud,lastTown=env.town.value;
   function update(dt,instant=false) {
     const storm=state.mode==='storm';
+    // Into a town at night, or out of it: its glow on the cloud changes.
+    if (env.uNight.value>.5 && Math.abs(env.town.value-lastTown)>.18) {lastTown=env.town.value;relight();}
     if (!storm && !state.cloud && !state.film && !env.uRain.value && !instant) return;
     // Clouds build before the first drops. Water remains in hollows after the front clears.
     const step=instant?Infinity:dt;

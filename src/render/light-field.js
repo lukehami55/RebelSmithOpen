@@ -191,6 +191,7 @@ export function createLightField({renderer,scene,world}) {
         else if (l.turn!==undefined) data[count*stride-1]=l.turn;
       }
       fixed=count;
+      env.town.value=1-Math.exp(-count/70);
       uploadFixed=true;
     },
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */

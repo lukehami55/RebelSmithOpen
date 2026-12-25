@@ -40,7 +40,7 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
-uniform float roadFilm,roadRain,roadMirror;
+uniform float roadFilm,roadRain,roadMirror,roadNight;
 uniform vec3 uRest,uCrop;uniform vec4 uWild; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
@@ -299,7 +299,7 @@ const KINDS={
       roadSheen=film*(.12+.3*damp+.58*pool)*(1.-smoothstep(170.,420.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
-        shade*=1.-.5*film;
+        shade*=1.-.5*film*(1.-.5*roadNight);
       #endif
       near*=shade;
       flatColor*=shade;
@@ -620,7 +620,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};

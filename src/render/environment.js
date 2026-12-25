@@ -18,6 +18,7 @@ export const env={
   uWet:{value:0},    // surface film from melting snow and rain
   uMirror:{value:0}, // 1: the last picture mirrors wet paving itself (street-mirror.js); the paving only says how wet it is
   place:{lat:45,lon:-93}, // where we are (placeSeason)
+  town:{value:0},  // how thick the lamps stand about here (light-field.js): the glow of a town on low cloud
   weather:{mode:'clear',cloud:0,film:0,damp:0,shelter:0,localRain:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild

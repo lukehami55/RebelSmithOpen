@@ -62,7 +62,7 @@ export function createView(canvas,settings,tier) {
     env.uMirror.value=1;
     const light=meter();
     composer.addPass(light.pass);
-    composer.addPass(new EffectPass(camera,streetMirror(camera),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    composer.addPass(new EffectPass(camera,streetMirror(camera,glow),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
   }
   function resize() {

@@ -6,9 +6,10 @@ import {BlendFunction,Effect,EffectAttribute} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26;
+export const STEPS=26,STREAK='7.';
 const SHADER=/* glsl */`
-uniform float smWet;
+uniform float smWet,smNight;
+uniform sampler2D smGlow; // what shines in the picture, already spread by the bloom
 uniform vec3 smUp;
 uniform vec4 smLens; // projection: x and y scale, then the two that make depth
 uniform vec2 smSun;
@@ -71,15 +72,30 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   float side=.5+.5*dot(normalize(w.xz+1e-5),smSun),out_=hitAt>=0. || r.z>=0.?0.:smoothstep(-.02,.05,max(max(at.x-1.,-at.x),max(at.y-1.,-at.y)));
   if (r.z>=0. && hitAt<0.) out_=1.;
   image=mix(image,mix(smAway,smToward,side*side),out_);
+  // By night every lamp, sign and tail light draws a long streak over wet stone toward the eye: the stones tip the mirror up and
+  // down far more than sideways. So the light is gathered from the mirrored point down past the
+  // horizon: headlamps burn lower than the eye.
+  if (smNight>.01) {
+    vec3 level=r-smUp*dot(r,smUp);
+    float low=smSee(p+level/max(1e-3,length(level))*4000.).y-.055,span=clamp(at.y-low,.02,.6),add=0.;
+    vec3 streak=vec3(0.);
+    for (int i=0;i<12;i++) {
+      float f=(float(i)+jitter)/12.,o=(f*f*1.12-.12*(1.-f)*(1.-f))*span;
+      vec2 q=vec2(at.x+(jitter-.5)*.004,at.y-o);
+      if (q.y<1.) streak+=texture2D(smGlow,q).rgb*exp(-4.*max(0.,o))*(f+.1)*span;
+    }
+    image+=min(streak*smNight*${STREAK},vec3(6.));
+  }
   outputColor.rgb=mix(inputColor.rgb,image,shine);
 }`;
 
-export function streetMirror(camera) {
-  const up=new Vector3(),lens=new Vector4(),sun=new Vector2(),away=new Vector3(),toward=new Vector3(),view=new Matrix4(),wet=new Uniform(0);
+export function streetMirror(camera,glow) {
+  const up=new Vector3(),lens=new Vector4(),sun=new Vector2(),away=new Vector3(),toward=new Vector3(),view=new Matrix4(),wet=new Uniform(0),night=new Uniform(0),shine=new Uniform(null);
   const effect=new Effect('StreetMirror',SHADER,{attributes:EffectAttribute.DEPTH,blendFunction:BlendFunction.SRC,
-    uniforms:new Map([['smWet',wet],['smUp',new Uniform(up)],['smLens',new Uniform(lens)],['smSun',new Uniform(sun)],['smAway',new Uniform(away)],['smToward',new Uniform(toward)],['smView',new Uniform(view)]])});
+    uniforms:new Map([['smWet',wet],['smNight',night],['smGlow',shine],['smUp',new Uniform(up)],['smLens',new Uniform(lens)],['smSun',new Uniform(sun)],['smAway',new Uniform(away)],['smToward',new Uniform(toward)],['smView',new Uniform(view)]])});
   effect.update=()=>{
     wet.value=env.uWet.value>.004?1:0;
+    night.value=env.uNight.value;shine.value=glow.texture;
     if (!wet.value) return;
     const e=camera.projectionMatrix.elements;
     lens.set(e[0],e[5],e[10],e[14]);
