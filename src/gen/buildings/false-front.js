@@ -6,8 +6,10 @@ import {FINISH,scale} from './style.js';
 
 export function falseFront(sink,p,e,floor,pitch,colour,far=false) {
   if (!p.frontScreen || !pitch || !e || e.len<7 || e.len>24 || !p.obs?.good || p.obs.flat) return null;
-  const top=floor+pitch.eave,rise=Math.max(...pitch.solids.map(ridgeOf))-pitch.eave;
-  if (rise<.65 || rise>4 || pitch.eave>8.5) return null;
+  // A higher wing behind the street wall need not disqualify the entire
+  // front. Limit the step by the street span as well as the measured ridge.
+  const top=floor+pitch.eave,rise=Math.min(e.len*.2,Math.max(...pitch.solids.map(ridgeOf))-pitch.eave);
+  if (rise<.65 || pitch.eave>8.5) return null;
   const w=e.len,base=top-.23,shoulder=top+rise*.6,step=top+rise*.83,peak=top+rise+.07;
   const x=w*.29,d=p.station?.43:.62;
   const profile=[[0,shoulder],[x,shoulder],[x,step],[w/2,peak],[w-x,step],[w-x,shoulder],[w,shoulder]];

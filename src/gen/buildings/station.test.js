@@ -105,7 +105,7 @@ test('a false front keeps the roof silhouette near and far and carries the full 
   const t=station(20,15,{name:'River Volunteer Fire Department',height:7.2,roofShape:'gabled',roofHeight:2});
   const p=t.buildingPlan.buildings[0];
   p.frontScreen=true;
-  p.obs={good:true,flat:false,pitch:20,ground:0,eave:4.9,ridge:7.2,planes:[]};
+  p.obs={good:true,flat:false,pitch:36,ground:0,eave:4.9,ridge:10.35,planes:[]};
   const near=generateBuildings(t),far=generateFarBuildings(t);
   assert.deepEqual(near.meta.errors,[]);
   assert.deepEqual(far.meta.errors,[]);
@@ -118,7 +118,7 @@ test('a false front keeps the roof silhouette near and far and carries the full 
     return y;
   };
   const a=edgeTop(near,'bldgTrim'),b=edgeTop(far,'bldgFar');
-  assert.ok(a>5.3 && Math.abs(a-b)<.1,[a,b].join(' '));
+  assert.ok(a>8.6 && a<9.4 && Math.abs(a-b)<.1,[a,b].join(' '));
 });
 
 test('the concrete apron follows the bay bank and refuses an obstructed crossing',async()=>{
