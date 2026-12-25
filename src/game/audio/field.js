@@ -80,7 +80,7 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
     let ready=false;
     if (daylight) {
       const kinds=a.gull?['gull']:open?['killdeer']:trees.length?
-        (a.singing?['robin','robin2','flicker','robin3','crow']:['crow']):[];
+        (a.singing?['robin','flicker','crow']:['crow']):[];
       let choice,n=0;
       for (const kind of kinds) {
         if (!clips.get(kind)) continue;

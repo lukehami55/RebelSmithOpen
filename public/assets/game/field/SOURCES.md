@@ -7,9 +7,9 @@ Both formats of each clip are edits of the same recording. The edits select shor
 The National Park Service releases the following collections into the public domain.
 
 * [Yellowstone Sound Library](https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm)
-  * robin, robin2 and robin3 from [American Robin](https://www.nps.gov/yell/learn/photosmultimedia/sounds-americanrobins.htm), NPS & MSU Acoustic Atlas / Jennifer Jerrett.
   * dawn from [Dawn Chorus](https://www.nps.gov/yell/learn/photosmultimedia/sounds-dawnchorus.htm), NPS / Jennifer Jerrett.
 * [NPS Sound Gallery](https://www.nps.gov/subjects/sound/gallery.htm)
+  * robin from [American Robin](https://www.nps.gov/subjects/sound/sounds-american-robin.htm), NPS.
   * flicker from [Northern Flicker](https://www.nps.gov/subjects/sound/sounds-northern-flicker.htm), NPS.
   * killdeer from [Killdeer](https://www.nps.gov/subjects/sound/sounds-killdeer.htm), NPS.
   * gull from [Western Gull](https://www.nps.gov/subjects/sound/sounds-western-gull.htm), NPS, Golden Gate National Recreation Area.
