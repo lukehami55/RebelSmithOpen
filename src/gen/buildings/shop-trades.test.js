@@ -40,12 +40,12 @@ test('a business the records put in the building takes an open unit before any t
   assert.equal(fillShops({id:'a',kind:'school',f:{}},e,bays,new Map()).size,0);
 });
 
-test('a strip across a tile seam says the same on its wall and on its road sign from both tiles',()=>{
+test('a strip across a tile seam says the same on its wall and on its road sign from both tiles, though they guess its age apart',()=>{
   const box=(id,x,z,w,d)=>({id,outer:[[x,z],[x+w,z],[x+w,z+d],[x,z+d]],holes:[],box:[x,z,x+w,z+d],area:w*d,part:false,height:5.4,minHeight:0,levels:1,kind:'retail'});
   const zero={};
   for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees','places']) zero[k]=[];
   const buildings=[box('strip',98,-60,56,18)],roads=[{id:'r',cls:'secondary',service:'',points:[[-160,9],[420,9]],box:[-160,9,420,9],bridge:false,level:0}];
-  const tile=x=>({key:`${x},0`,tx:x,tz:0,bounds:[x*256-128,-128,x*256+128,128],padded:[x*256-192,-192,x*256+192,192],origin:{},seed:x+1,region:regionAt(41,-88),surfaceAt:(a,b)=>buildings.some(q=>a>q.box[0] && a<q.box[2] && b>q.box[1] && b<q.box[3])?'building':'parking',imagery:null,lidar:null,housing:null,
+  const tile=x=>({key:`${x},0`,tx:x,tz:0,bounds:[x*256-128,-128,x*256+128,128],padded:[x*256-192,-192,x*256+192,192],origin:{},seed:x+1,region:regionAt(41,-88),surfaceAt:(a,b)=>buildings.some(q=>a>q.box[0] && a<q.box[2] && b>q.box[1] && b<q.box[3])?'building':'parking',imagery:null,lidar:null,housing:{at:()=>({year:x?1938:1996,low:.5})},
     height:()=>0,rawHeight:()=>0,vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads}});
   const lines=[0,1].map(x=>siteLines(planBuildings(tile(x)).byId.get('strip')).map(l=>l.text));
   assert.deepEqual(lines[0],lines[1]);

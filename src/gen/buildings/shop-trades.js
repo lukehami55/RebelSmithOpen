@@ -70,6 +70,9 @@ export function tradesOf(id,widths,{year=0,biome='midwest',main=false,taken=[]}=
   });
 }
 
+// The recorded year, else the usual age of its kind. Not the age read off the houses about it (p.built): that hangs on which houses a
+// tile holds, and the shop and its sign by the road may be planned from two tiles.
+const yearOf=p=>p.f?.year || (p.kind==='mainstreet'?1925:1985);
 const UNNAMED=/^(strip|retail|mainstreet|bigbox|pad|office|midrise|tower)$/;
 /**
  * Fills the openings of a shop front that no record names. held: Map of opening -> tenant, as tenantsOn gives it. A business the
@@ -87,7 +90,7 @@ export function fillShops(p,e,bays,held) {
     if (to>=0) {out.set(to,t);shown.add(t.text);}
   }
   const known=(p.biz?.tenants ?? []).map(t=>t.text ?? ''),names=tradesOf(`${p.id} ${e.i}`,bays.map(b=>b.s1-b.s0),
-    {year:p.f?.year || p.built?.year || 0,biome:p.f?.region?.biome,main:p.kind==='mainstreet' || p.kind==='tower' || p.kind==='midrise' || p.kind==='office',taken:known});
+    {year:yearOf(p),biome:p.f?.region?.biome,main:p.kind==='mainstreet' || p.kind==='tower' || p.kind==='midrise' || p.kind==='office',taken:known});
   bays.forEach((b,i)=>{if (free(i) && names[i]) out.set(i,names[i]);});
   return out;
 }
@@ -97,5 +100,5 @@ export function soloTrade(p) {
   if (!/^(pad|retail|bigbox)$/.test(p.kind) || p.mall || p.biz && !(p.kind==='bigbox' && !p.biz.tenants?.length) || p.brand || p.b?.name || p.wharf || p.clinic) return null;
   const z=p.f?.zone ?? {};
   if (!(z.commercial || z.retail || p.f?.lot?.parking>.1 || /^(retail|commercial|shop)$/.test(p.b?.kind)) || hashString(`solo ${p.id}`)%10>7) return null;
-  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,p.f.area>900 || p.kind==='bigbox'?40:12))],{year:p.f.year || p.built?.year || 0,biome:p.f.region?.biome})[0];
+  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,p.f.area>900 || p.kind==='bigbox'?40:12))],{year:yearOf(p),biome:p.f.region?.biome})[0];
 }
