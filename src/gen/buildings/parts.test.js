@@ -5,7 +5,10 @@ import {readParts,roundOf,weld,shapely} from './parts-read.js';
 import {raise,settleParts,exposedWalls,openDeck} from './parts-walls.js';
 import {roofOf} from './parts-roof.js';
 import {partsOf,wantsParts} from './parts.js';
-import {shopRow} from './parts-kinds.js';
+import {kindWall,shopRow} from './parts-kinds.js';
+import {ringEdges} from './flat.js';
+import {Sink} from './mesh.js';
+import {WALL} from './style.js';
 import {settleFootprints} from './giveway.js';
 import {joinPieces} from '../../data/building-footprints.js';
 import {fitToBuildings,openRuns,wallIndex} from '../roads/indoors.js';
@@ -129,4 +132,17 @@ test('the street front of a centre cut into masses is a row of shops; one hall, 
   assert.ok(!shopRow(strip,e,'rear',40,5) && !shopRow(strip,e,'front',12,2.5));
   assert.ok(!shopRow({...strip,brand:'aldi'},e,'front',30,5) && !shopRow({...strip,wharf:'working'},e,'front',30,5));
   assert.ok(!shopRow(hall,e,'front',60,8) && shopRow({...hall,biz:{tenants:[1,2,3]}},e,'front',60,8));
+});
+
+test('a row of shops in a centre cut into masses has a door and glass in every shop, and its own foot',()=>{
+  const pal={wall:[.5,.4,.3],upper:[.7,.7,.7],accent:[.2,.2,.2],coping:[.6,.6,.6],code:WALL.brick,frame:[.1,.1,.1]},ring=[[0,0],[40,0],[40,20],[0,20]];
+  const p={id:'c',kind:'strip',seed:5,front:1,f:{area:800},b:{},reg:{frame:F,ring},biz:{tenants:[]},finish:{pal},random:()=>.5},e=ringEdges(ring,p).find(q=>q.role==='front');
+  const panes=shops=>{
+    const sink=new Sink(),feet=[];
+    kindWall(sink,{e,s0:0,s1:e.len,y0:0,y1:5,ground:true,floor:0,seed:5,grade:()=>0},{p,s:{y1:5},use:'mall',skin:{code:WALL.brick,colour:pal.wall,trim:pal.upper},role:'front',sub:e,main:true,body:5,shops:shops && e,fronts:[e],open:5,under:(a,b)=>feet.push([a,b])});
+    return {glass:sink.buf('bldgOpening','all',false).indices/6,feet};
+  };
+  const row=panes(true),hall=panes(false);
+  assert.ok(row.feet.length>=4 && row.feet[0][0]===0 && Math.abs(row.feet.at(-1)[1]-e.len)<1e-6);
+  assert.ok(row.glass>=row.feet.length*2 && row.glass>hall.glass*2,`${row.glass} panes in ${row.feet.length} shops, ${hall.glass} in one hall`);
 });

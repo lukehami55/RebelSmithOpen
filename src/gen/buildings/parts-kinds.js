@@ -50,6 +50,7 @@ export function kindWall(sink,v,o) {
     return;
   }
   if (use==='mall') {
+    if (o.shops) {stripFront(sink,p,o.shops,o.fronts,{floor:y0,top:y1,pal:p.finish.pal,seed,form:'steps',grade:t=>v.grade(t+s0),under:o.under,open:o.open});return;}
     if (v.ground && H>3.4 && len>6) {bigBoxWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,grade:t=>v.grade(t+s0),main:o.main || role!=='rear' && len>26 && (p.lots?.[sub.side] ?? 0)>.15});return;}
     plain(y0,y1,v.ground?wall:{code:skin.code,colour:p.finish.pal?.upper ?? skin.colour});coping();return;
   }
