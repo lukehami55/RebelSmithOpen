@@ -42,10 +42,14 @@ export function planFrontFences(houses,tile,{room,year}) {
     if (!front) continue;
     if (kind==='hedge') {hedges.push({points:front.line,high:random()<.65?.75+.35*random():1.15+.5*random(),home:[f.x,f.z]});continue;}
     const style=kind==='wall'?'block':kind,colour=kind==='chain'?'galv':kind==='picket'?'white':kind==='iron'?'black':random()<.6?'block':'stucco';
-    const add=points=>{for (const [s0,s1] of room(points)) {const part=cutLine(points,s0,s1),run=runFence({points:part,style,height:HEIGHT[style],colour});if (run) runs.push({home:[f.x,f.z],run});}};
-    add(front.line);
+    const add=(points,free=room(points))=>{for (const [s0,s1] of free) {const part=cutLine(points,s0,s1),run=runFence({points:part,style,height:HEIGHT[style],colour});if (run) runs.push({home:[f.x,f.z],run});}};
+    // Too much in the way (a tree, a pole, the drive) and it is no fence but a stub on the lawn.
+    const [p0,p1]=front.line,long=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]),free=room(front.line);
+    if (free.reduce((t,[s0,s1])=>t+s1-s0,0)<Math.max(4,long*.5)) continue;
+    add(front.line,free);
     // Back along both sides to the line of the front wall, unless next door has just built the same one.
     for (const k of [0,1]) {
+      if (k?free.at(-1)[1]<long-.8:free[0][0]>.8) continue;
       const p=front.line[k],u=f.local(...p)[0]-f.hu,q=[p[0]-f.ux*u,p[1]-f.uz*u],mid=[(p[0]+q[0])/2,(p[1]+q[1])/2];
       if (u<2 || sides.some(o=>Math.hypot(o[0]-mid[0],o[1]-mid[1])<2.4)) continue;
       sides.push(mid);add([p,q]);

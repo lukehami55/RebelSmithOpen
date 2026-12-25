@@ -234,7 +234,9 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     return [n,drives,old*2>n];
   };
   for (const edge of edges) {
-    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || edge.half<4.2) continue;
+    // One lane one way leaves both kerbs free in seven metres; two lanes want more.
+    const single=edge.oneway && edge.lanes[0]+edge.lanes[1]===1;
+    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || edge.half<(single?3.5:4.2)) continue;
     // A busier street has them only where its plan leaves room for a parking lane.
     const local=/residential|unclassified|living_street/.test(edge.cls) && edge.lanes[0]<=1;
     if (!overlaps(edge.box,bounds,4)) continue;
