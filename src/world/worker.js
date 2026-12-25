@@ -8,6 +8,7 @@ import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {scheduleEvidence} from '../data/evidence-work.js';
 import {Turns} from './turns.js';
+import {better} from './map-outage.js';
 import {PacketCache} from './finished-tiles.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
@@ -47,11 +48,12 @@ function reset() {
 }
 reset();
 
-async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
-  const controller=new AbortController(),job={tx,tz,way,signal:controller.signal},timing={},at={};
+// mend: what the tile that stands lacked, when it is made again (mend.js). It gives way to every other, and is not built if that is still missing.
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null}) {
+  const controller=new AbortController(),job={tx,tz,way,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
   scheduleEvidence(job.signal,turns,job);
-  jobs.set(key,controller);
-  const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());postMessage({type:'stage',epoch,key,stage:name});};
+  jobs.set(id,controller);
+  const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());if (!mend) postMessage({type:'stage',epoch,key,stage:name});};
   stage('fetch');
   try {
     let t=performance.now();
@@ -62,7 +64,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     if (packet) {
       mark('cache');
       at.done=Math.round(performance.timeOrigin+performance.now());
-      Object.assign(packet,{epoch,trace:at,work:work()});
+      Object.assign(packet,{epoch,trace:at,work:work(),mend:Boolean(mend)});
       packet.meta.timing=timing;
       postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
       return;
@@ -71,7 +73,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {
       for (const kit of kits) if (kit.early) {
-        const job=Promise.resolve().then(()=>kit.early(partial,controller.signal));
+        const job=Promise.resolve().then(()=>kit.early(partial,controller.signal,Boolean(mend)));
         job.catch(()=>{});
         started.set(kit,job);
       }
@@ -103,6 +105,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       }
       mark(`${kit.name}.evidence`);
     }
+    if (mend && !better(mend,tile.degraded)) throw new Error(`still without ${tile.degraded.join(', ')}: ${Object.entries(timing).filter(([k])=>/Error$/.test(k)).map(([,v])=>v).join(', ')}`);
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
     await turns.take(job);
@@ -160,7 +163,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
       key:b.key,source:b.source,survey:b.survey,stamp:b.stamp,year:b.year ?? null,
     }))};
     mark('provenance');
-    const message={type:'tile',epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
+    const message={type:'tile',mend:Boolean(mend),epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
       meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,
       degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
@@ -173,10 +176,10 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0}) {
     const buffers=transferables([out.meshes,out.instances,index,out.cover]);
     cache.deliver(db,source.map.releaseName,origin,options,message,buffers,turns.player);
   } catch (error) {
-    if (!controller.signal.aborted) postMessage({type:'failed',epoch,key,message:String(error.stack ?? error),work:work()});
+    if (!controller.signal.aborted) postMessage({type:'failed',mend:Boolean(mend),epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
     turns.give(job);
-    if (jobs.get(key)===controller) jobs.delete(key);
+    if (jobs.get(id)===controller) jobs.delete(id);
   }
 }
 /** Stage 3 of a tile built in stages, from what stage 2 left: its close detail (part 'trim') or its lanes (part 'lanes'). */
@@ -268,6 +271,6 @@ self.onmessage=({data})=>{
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
-  else if (data.type==='cancel') {jobs.get(data.key)?.abort();jobs.delete(data.key);}
+  else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

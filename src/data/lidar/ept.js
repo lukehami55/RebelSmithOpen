@@ -139,7 +139,7 @@ export class HierarchyCache {
     this.pending=new Map();
   }
 
-  async read(project,key,signal,count,geo=null) {
+  async read(project,key,signal,count,geo=null,limit) {
     const url=`${project.url}ept-hierarchy/${key}.json`;
     if (this.files.has(url)) return this.files.get(url);
     return sharedRead(this.pending,url,signal,async shared=>{
@@ -147,7 +147,7 @@ export class HierarchyCache {
         const body=await response.arrayBuffer();
         count(body.byteLength);
         return JSON.parse(new TextDecoder().decode(body));
-      },geo);
+      },geo,limit);
       if (this.files.size>=this.limit) this.files.delete(this.files.keys().next().value);
       this.files.set(url,value);
       return value;
@@ -156,10 +156,10 @@ export class HierarchyCache {
 }
 
 /** A missing key is an ordinary answer here; a failed connection is not and is tried again once. */
-export async function readOptional(url,signal,use,geo=null) {
+export async function readOptional(url,signal,use,geo=null,limit=15000) {
   for (let attempt=0;;attempt++) {
     try {
-      const response=await netFetch(url,{signal,limit:15000,geo,rank:RANK.points,keep:true});
+      const response=await netFetch(url,{signal,limit,geo,rank:RANK.points,keep:true});
       if (response.ok) return await use(response);
       if (response.status===403 || response.status===404) return null;
       throw new Error(`LiDAR HTTP ${response.status}`);

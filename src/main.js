@@ -584,6 +584,7 @@ function step(now) {
     if (Math.hypot(vx,vz)>200) vx=vz=0;
     world.eye=camera.position;
     world.view=camera;
+    world.light=sun.direction;
     world.quick=begun;
     world.setAnchors(begun || free.on?[]:leftBehind());
     world.stream.active=state==='play';
