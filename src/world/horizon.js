@@ -167,7 +167,19 @@ export class Horizon {
     return list?list.colliders ??=prisms(list.solid):[];
   }
   /** The share of a picture in which each tile shows past what stands before it (sight.js). sketch: also by what is only sketched yet. */
-  sight(camera,over,sketch=false) {return inSight(camera,(x,z)=>this.heightAt(x,z) ?? (sketch?this.sketchAt(x,z):null),(tx,tz)=>this.topsIn(tx,tz,sketch),over);}
+  sight(camera,over,sketch=false,columns=undefined) {
+    const size=PATCH[0];
+    let px=NaN,pz=NaN,ground=null;
+    return inSight(camera,(x,z)=>{
+      const a=x/size,b=z/size,i=Math.floor(a),j=Math.floor(b);
+      if (i!==px || j!==pz) {
+        px=i;pz=j;
+        const key=`0:${i},${j}`,s=sketch?this.sketches.get(key):null;
+        ground=this.patches.get(key)?.ground ?? (s?{heights:s.heights,side:65}:null);
+      }
+      return ground?ground.heights[Math.round((b-j)*(ground.side-1))*ground.side+Math.round((a-i)*(ground.side-1))]:null;
+    },(tx,tz)=>this.topsIn(tx,tz,sketch),over,columns);
+  }
   topsIn(tx,tz,sketch=false) {
     const size=PATCH[0]/TILE,key=`0:${Math.floor(tx/size)},${Math.floor(tz/size)}`,list=(this.patches.get(key) ?? (sketch?this.sketches.get(key):null))?.solids.get(`${tx},${tz}`);
     if (list && list.tops===undefined) list.tops=topsOf(tx,tz,list.colliders ??=prisms(list.solid));

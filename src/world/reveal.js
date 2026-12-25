@@ -41,7 +41,7 @@ export class Reveal {
   behind(tile,now) {
     const d=this.world.distant;
     if (!d?.sight) return false;
-    if (!this.sight || now-this.sight.at>ASK*.8) this.sight={at:now,shares:d.sight(this.world.view,25)};
+    if (!this.sight || now-this.sight.at>ASK*1.5) this.sight={at:now,shares:d.sight(this.world.view,25,false,96)};
     return !(this.sight.shares.get(tile.key)>UNSEEN);
   }
   /**
