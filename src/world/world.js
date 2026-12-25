@@ -8,6 +8,7 @@ import {grassGround,sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
+import {Mender} from './mend.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
@@ -108,6 +109,7 @@ export class World {
     this.castersDirty=false;
     this.near=new NearDetail(this);
     this.stages=new Stages(this);
+    this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
@@ -166,6 +168,7 @@ export class World {
     this.homes.clear();
     this.shelf.clear();
     this.stages.reset();
+    this.mend.reset();
     this.anchors=[];
     this.summoned=null;
     this.scouted.clear();
@@ -240,6 +243,7 @@ export class World {
     const idle=!this.fresh && !this.queue.length;
     if (this.rushing(x,z)) this.rush(ahead);
     else if (!idle) this.drain(player,this.quick?6:0);
+    if (!s) this.mend.update();
     this.reveal.update(x,z,idle);
     this.stream.frame(start,performance.now(),this.renderer);
   }
@@ -415,6 +419,7 @@ export class World {
     if (data.work?.decodes.length && this.decodes.length<40000) for (const d of data.work.decodes) this.decodes.push([data.work.worker,...d]);
     if (data.work && this.lags.length<20000) this.lags.push([data.work.worker,data.work.at,data.work.lag,data.type]);
     if (data.epoch!==this.epoch) return;
+    if (data.mend) {this.mend.receive(data);return;}
     if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
@@ -527,6 +532,18 @@ export class World {
     this.ground.release(tile.source);
     tile.source.cover.dispose();
   }
+
+  /** A better tile in the place of one that stands, within one frame (mend.js sees to it that nobody is looking). */
+  exchange(tile,data) {
+    const {key,tx,tz,shown}=tile;
+    this.drop(key);
+    this.pending.set(key,{key,tx,tz,worker:-1,at:performance.now(),stage:'build'});
+    this.install(data);
+    const fresh=this.tiles.get(key);
+    if (shown && !fresh.shown) this.reveal.show(fresh);
+  }
+  /** A finished tile that is not wanted now, kept for when it is. */
+  keep(data) {this.shelf.put(data.key,data.tx,data.tz,data,weightOf(data));}
 
   /** These tiles are made again from the start: a source they went without may have come back. */
   remake(keys) {

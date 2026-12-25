@@ -49,6 +49,8 @@ export const ROOFS={
 };
 export const TRIM=list('#f0eee8 #ebe8e0 #e6e2d8 #f3f2ee');
 export const TRIM_DARK=list('#4b4640 #5a4f45 #3c3f42 #6a5f50');
+// Aluminium and vinyl edges of 1960 to 1990 in bronze and brown, those since in sand and clay, and the painted edges of old boards.
+export const TRIM_BRONZE=list('#4a3a2e #5a4636 #41352c #6a5642'),TRIM_SAND=list('#d8cbb2 #cbbca2 #ddd3bf #b9ab95'),TRIM_PAINTED=list('#3f4f42 #6a3430 #e6d9b6 #48545e #54433a #5c6a58 #2f3d4d');
 export const DOORS=list('#5e2a27 #2c3a4a #3b463c #3a322b #553a2a #1f2326 #6a4030 #3b5057 #4a2d2a #d9d5cb');
 export const SHUTTERS=list('#26302f #2d3a48 #4a2b28 #3a3f3a #2a2a2c');
 export const ACCENT=list('#7a2e26 #2e4a62 #3d5a44 #8a5a2b #3a3d42 #6a4a5a #a0702e #2f5f66');

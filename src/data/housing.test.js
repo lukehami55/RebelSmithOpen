@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {housingAssets,housingFor} from './housing.js';
+import {housingAssets,housingFor,inTown} from './housing.js';
 import {frameOf} from './frame.js';
 
 const table=readFileSync(new URL('../../public/assets/buildings/homes.bin',import.meta.url));
@@ -34,4 +34,11 @@ test('Connecticut is in the table, and the open country finds its far centre',as
 
 test('two tiles that share a house name the same group for it',async()=>{
   for (const [lat,lon] of [[48.32,-122.03],[41.8,-87.7],[41.9,-101.7]]) assert.equal((await at(lat,lon)).key,(await at(lat,lon,-256)).key);
+});
+
+test('a street in a town is known by the people around it, a farm road by their absence',()=>{
+  const ring=(n,r)=>Array.from({length:n},(_,k)=>({x:Math.cos(k)*r,z:Math.sin(k)*r}));
+  assert.equal(inTown(ring(3,2500),0,0),true);
+  assert.equal(inTown(ring(2,2500),0,0),false);
+  assert.equal(inTown(ring(9,5000),0,0),false);
 });

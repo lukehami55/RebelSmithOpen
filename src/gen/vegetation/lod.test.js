@@ -143,3 +143,27 @@ test('vegetation pool growth keeps shared prototype attributes and moves both pa
   assert.equal(p.data[128*STRIDE+5],1);
   lod.dispose();
 });
+
+test('in winter a tile draws leaves only of trees that have them and twigs only of those that lost some, and every tree still casts',()=>{
+  const {lod,camera}=garden(),imp=lod.prototypes.impostor;
+  imp.farMaterial=new T.MeshBasicMaterial();imp.twigMaterial=new T.MeshBasicMaterial();imp.atlas={forms:[new T.Vector4(12,4,12,0)]};
+  Object.assign(lod.prototypes.uniforms,{uHorizon:{value:new T.Vector2(500,640)},uFarLimit:{value:new T.Vector2(2300,2900)},uAutumn:{value:1},uLeaf:{value:.5},uBloom:{value:0}});
+  // Evergreen, maples early and late in the fall, by turns.
+  const codes=[0,1.02,1.5,1.98],data=new Float32Array(STRIDE*40);
+  for (let i=0;i<40;i++) data.set([i,0,-20,0,1,1,1,0,1,1,1,codes[i%4]],i*STRIDE);
+  const mesh=lod.impostors('t',[{layers:new Uint8Array(40),data,count:40}],imp.material),{twigs}=mesh;
+  lod.tiles.set('t',{meshes:[mesh]});
+  const rows=g=>{const p=g.attributes.iPlace,t=g.attributes.iTint;return Array.from({length:g.instanceCount},(_,i)=>[p.getX(i),t.getW(i)]);};
+  const shown=()=>{mesh.onBeforeRender();const leafy=rows(mesh.geometry),bare=rows(twigs.geometry);mesh.onBeforeShadow();return {leafy,bare,cast:mesh.geometry.instanceCount};};
+  const run=leaf=>{lod.prototypes.uniforms.uLeaf.value=leaf;lod.update(camera);const moving=shown();for (let i=0;i<30;i++) lod.update(camera);return [moving,shown()];};
+  const [moving,rest]=run(.5);
+  assert.deepEqual([moving.leafy.length,moving.bare.length],[40,40],'while the year moves none can be missing');
+  assert.equal(rest.cast,40);
+  assert.ok(rest.leafy.every(([,c])=>Math.abs(c-1.02)>.01) && rest.bare.every(([,c])=>c>0));
+  assert.equal(new Set([...rest.leafy,...rest.bare].map(r=>r[0])).size,40);
+  for (const [x,c] of [...rest.leafy,...rest.bare]) assert.ok(Math.abs(codes[x%4]-c)<1e-5,'a row keeps its own season');
+  const [,winter]=run(0);
+  assert.deepEqual([winter.leafy.length,winter.bare.length],[10,30]);
+  assert.equal(run(1)[1].leafy.length,40);
+  lod.dispose();
+});

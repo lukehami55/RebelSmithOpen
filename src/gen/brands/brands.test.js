@@ -162,6 +162,13 @@ test('dense assignment preserves building ownership and shared-name ties across 
   assert.equal(sameBusiness(place('Downtown Market'),place('Downtown Salon')),false);
 });
 
+test('three different stations well off a canopy leave it unnamed',()=>{
+  const roof=box('roof','canopy',-10,-10,10,10);
+  const far=(name,x,z)=>place(name,x,z,{category:'gas_station'});
+  assert.equal(assignPlaces([roof],[far('Shell',70,0),far('Mobil',-70,0),far('BP',0,70)]).size,0);
+  assert.equal(assignPlaces([roof],[far('Shell',70,0)]).get('roof').anchor.brand,'shell');
+});
+
 test('a station mapped in the shop keeps the forecourt and leaves unrelated buildings alone',()=>{
   const station=place('Holiday',24,1,{category:'gas_station'}),roof=box('roof','canopy',-10,-10,10,10);
   const list=[roof,box('shop','pad',18,-8,36,8),box('school','school',-26,-10,-11,10)];

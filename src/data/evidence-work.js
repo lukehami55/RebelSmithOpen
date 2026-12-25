@@ -29,13 +29,17 @@ export function shareEvidence(signal,client) {
   return ()=>readers.delete(priority);
 }
 
+let under=0;
+/** Is any reading of what has come under way in this worker, or in line for its turn? */
+export const computing=()=>under>0;
 export async function compute(signal,work) {
   const scope=scopes.get(signal);
   if (!scope) return work();
   const {turns,priority}=scope,job={signal,priority};
-  await turns.take(job);
+  under++;
   try {
+    await turns.take(job);
     signal.throwIfAborted();
     return await work(()=>turns.pause(job));
-  } finally {turns.give(job);}
+  } finally {under--;turns.give(job);}
 }

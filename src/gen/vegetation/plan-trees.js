@@ -50,7 +50,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const thorny=palette.stand?.thorn>.4;
   const ends=measured && rowEnds(tile);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
-  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
+  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -135,16 +135,17 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // The outer trees of a wood have the light from the side: they keep their limbs down to the brush.
     const outer=wooded && canopy && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6);
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
-    // Surveyed crown bases take priority over the usual pruning of a
-    // planted tree. In competition the lower limbs die back in shade.
+    // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
+    // beams come through a closed crown). In competition the lower limbs die back in shade.
     if (size.form==='fir' || size.form==='spruce') {
       // Vary the skirt between trees of one stand. The same pruning
       // height is consumed by the near model and the billboard.
-      const base=crownBase ?? size.height*(outer?.02+.05*tree.seed:wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed);
+      const usual=size.height*(outer?.02+.05*tree.seed:wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed),base=hang>3.2?Math.min(hang,Math.max(usual,size.height*.2)):hang!=null?usual:crownBase ?? usual;
       tree.limb=Math.min(size.height*.36,base);
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
-      const base=(outer?Math.min(crownBase ?? Infinity,size.height*(.04+.09*tree.seed)):crownBase) ?? (lawn?Math.min(2.4+tree.seed,size.height*.34):cramped || managed?Math.min(2.8,size.height*.34):
-        thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.24+.16*tree.seed):0);
+      const usual=outer?size.height*(.01+.08*tree.seed):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
+        thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.16+.16*tree.seed):0,
+        base=hang!=null?Math.min(Math.max(1.4,hang-.3),Math.max(usual,outer?0:size.height*.19)):outer?Math.min(crownBase ?? Infinity,usual):crownBase ?? usual;
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
       // allow a broader spread than a narrow street planting.
