@@ -9,7 +9,7 @@ import {makeFrame} from '../recreation/geometry.js';
 
 // A street along x at z 20 to 28, a walk before it, a drive at x 6 to 9.4; the house front lies on z 0.
 const surfaceAt=(x,z)=>z>21?'road':z>20.8?'curb':z>17.6 && z<19?'sidewalk':x>6 && x<9.4 && z>0?'driveway':Math.abs(x)<.6 && z>0?'path':z<0 && Math.abs(x)<10 && z>-9?'building':'ground';
-const tile=(year,biome='northeast')=>({bounds:[-100,-100,100,100],surfaceAt,region:{biome,epa:null},housing:{at:()=>({year})}});
+const tile=(year,biome='northeast')=>({height:()=>0,bounds:[-100,-100,100,100],surfaceAt,region:{biome,epa:null},housing:{at:()=>({year})}});
 const home={x:0,z:0,dirX:0,dirZ:1,half:9,left:3,right:3};
 
 test('a home draws the same set each time, some many things and some none, and a lived-in front shows more of everything',()=>{
@@ -49,7 +49,10 @@ test('old streets close some front yards, new ones hardly any, and no fence cros
   const room=points=>{const [a,b]=points,l=Math.hypot(b[0]-a[0],b[1]-a[1]),out=[];let from=null;for (let s=0;s<=l;s+=.25) {const ok=surfaceAt(a[0]+(b[0]-a[0])*s/l,a[1]+(b[1]-a[1])*s/l)==='ground';if (ok) from??=s;else if (from!==null) {if (s-from>1.6) out.push([from,s-.25]);from=null;}}if (from!==null) out.push([from,l]);return out;};
   const list=homes(400),old=planFrontFences(list,tile(1920),{room,year:()=>1920}),young=planFrontFences(list,tile(2005),{room,year:()=>2005}),count=p=>new Set(p.runs.map(r=>r.run)).size+p.hedges.length;
   assert.ok(count(old)>5*count(young) && old.hedges.length>5);
-  for (const {run} of old.runs) for (const {a,b} of run.spans) for (const t of [.1,.5,.9]) assert.equal(surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),'ground');
+  // A lawn .7 m over the sidewalk is mostly held by a wall, a gentle one is not.
+  const banked=planFrontFences(list,{...tile(1920),height:(x,z)=>z>16.4?0:.7},{room,year:()=>1920}),walls=p=>p.runs.filter(r=>r.run.style==='block').length;
+  assert.ok(walls(banked)>walls(old)+100,`${walls(banked)} ${walls(old)}`);
+  for (const {run} of [...old.runs,...banked.runs]) for (const {a,b} of run.spans) for (const t of [.1,.5,.9]) assert.equal(surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),'ground');
 });
 
 test('carts stand at the kerb on collection streets only, on the verge',()=>{
