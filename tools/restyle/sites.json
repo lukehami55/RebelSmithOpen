@@ -1,0 +1,74 @@
+{
+ "A05": {
+  "sky": "broken",
+  "t": 1690909200000,
+  "top": 0.3,
+  "side": -7
+ },
+ "A07": {
+  "sky": "high",
+  "top": 0
+ },
+ "A11": {
+  "sky": "clear",
+  "top": 0.6,
+  "side": -5
+ },
+ "A13": {
+  "sky": "fair",
+  "top": 1
+ },
+ "A18": {
+  "sky": "fair",
+  "top": 0,
+  "zoom": 1.5
+ },
+ "A20": {
+  "sky": "high",
+  "top": 0.1,
+  "zoom": 1.12
+ },
+ "boi_2": {
+  "sky": "fair",
+  "f": 0.8,
+  "side": -8
+ },
+ "lnk_0": {
+  "sky": "clear",
+  "top": 0.5
+ },
+ "lnk_1": {
+  "sky": "fair",
+  "top": 0.6
+ },
+ "gsp_2": {
+  "sky": "clear"
+ },
+ "oly_2": {
+  "sky": "clear",
+  "top": 1
+ },
+ "fnl_0": {
+  "sky": "clear"
+ },
+ "grr_2": {
+  "sky": "clear",
+  "top": 0.6
+ },
+ "aus_2": {
+  "sky": "clear",
+  "top": 0.7
+ },
+ "alb_1": {
+  "sky": "rained"
+ },
+ "pit_0": {
+  "sky": "grey",
+  "top": 0.6
+ },
+ "A03": {
+  "sky": "haze",
+  "top": 0.1,
+  "zoom": 1.0
+ }
+}
