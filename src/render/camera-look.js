@@ -95,6 +95,8 @@ void main(){
   }
   render(renderer,input) {
     const u=this.fullscreenMaterial.uniforms,now=performance.now(),clock=env.uTime.value,[a,b]=this.targets;
+    // Tools may read the frame as light, before the film curve (view.tap, qa).
+    if (this.tap) {const tap=this.tap;this.tap=null;tap(renderer,input);}
     u.frame.value=input.texture;u.before.value=a.texture;u.exposure.value=renderer.toneMappingExposure;
     // The game's own time where it runs, so that a slow frame is not a long one. After a cut or a pause it starts right.
     u.gone.value=clock>this.clock?clock-this.clock:(now-this.last)/1000;this.last=now;this.clock=clock;
