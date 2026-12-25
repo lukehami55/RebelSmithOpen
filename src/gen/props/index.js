@@ -339,6 +339,18 @@ export function generateProps(tile) {
       if (s<edge.trimA+14 || edge.length-s<edge.trimB+14) return;
       for (const side of edge.oneway?[1]:[-1,1]) gutterDrain(tile,names,edge,p,s,side);
     });
+    // Reflector posts: every tenth of a mile of a country freeway, and closer round the outside of a bend of any numbered country road.
+    if (!urban && !edge.curbed && (edge.freeway || edge.rank>=5)) {
+      const posted=(p,side)=>{
+        const rx=-p.dz*side,rz=p.dx*side,off=edge.half+(edge.freeway?.75:1.3),spot=put.settle('sign.delineator',p.x+rx*off,p.z+rz*off,rx,rz,{max:1.5});
+        if (spot && clear(spot[0],spot[1],2)) place('sign.delineator',spot,Math.atan2(-p.dx*side,-p.dz*side),{},.05,1.25);
+      };
+      if (edge.freeway) along(160,.5,p=>posted(p,1));
+      else along(38,.5,(p,d)=>{
+        const a=pointAt(edge.points,Math.max(0,d-30)),b=pointAt(edge.points,Math.min(edge.length,d+30)),turn=a.dx*b.dz-a.dz*b.dx;
+        if (Math.abs(turn)>.16) posted(p,turn>0?-1:1);
+      });
+    }
     // Hydrants.
     if (urban && edge.curbed) along(118,(seed%70)/100+.15,p=>{
       const side=seed%3===0?1:-1,rx=-p.dz*side,rz=p.dx*side;
