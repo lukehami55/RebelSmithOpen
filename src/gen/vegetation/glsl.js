@@ -274,6 +274,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #undef RE_Direct
 #undef RE_IndirectDiffuse
 #define RE_Direct RE_Direct_Veg
+#define SHADE_CROWN
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Veg
 `;
 

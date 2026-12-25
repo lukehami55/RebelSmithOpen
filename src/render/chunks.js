@@ -4,6 +4,7 @@
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
 import {filmGLSL} from './camera-look.js';
+import {look} from '../core/look.js';
 import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
@@ -148,6 +149,25 @@ export const HAZE_FRAGMENT_PARS=/* glsl */`
  * lights nothing here, carries the horizon toward it, and two strengthless lights carry the sky a little above both. The sun's
  * own bearing rides along: after sunset the light in the scene is the moon's, and the glow must stay in the west.
  */
+/**
+ * ?look=shade: where part of the sky is hidden the light falls off faster than ours does. Traced beside the game (x-look/ladder, vis.py): a wall under
+ * a grey sky gets .2 of the light on open ground, ours .4; ground at .5 should have .4; crowns at .35, .2. One curve of the light that is there fits all three,
+ * and the open ground keeps what it has. Inside crowns, where leaf hides leaf, it falls further (a third of ours in a sunny wood). It reads nothing: three products and a smoothstep.
+ */
+export const SHADE=/* glsl */`
+#if defined( USE_LIGHT_PROBES ) && defined( RE_IndirectDiffuse )
+{
+  float open = dot( shGetIrradianceAt( vec3( 0.0, 1.0, 0.0 ), lightProbe ), vec3( .2126, .7152, .0722 ) ) * RECIPROCAL_PI;
+  float here = dot( reflectedLight.indirectDiffuse, vec3( .2126, .7152, .0722 ) ) / max( dot( material.diffuseColor, vec3( .2126, .7152, .0722 ) ), 1e-3 );
+  #ifdef SHADE_CROWN
+    float hidden = mix( .36, 1.0, smoothstep( .2, 1.1, here / max( open, 1e-4 ) ) );
+  #else
+    float hidden = mix( .54, 1.0, smoothstep( .25, .88, here / max( open, 1e-4 ) ) );
+  #endif
+  reflectedLight.indirectDiffuse *= hidden; reflectedLight.indirectSpecular *= mix( hidden, 1.0, .5 );
+}
+#endif
+`;
 export function installChunks() {
   if (ShaderChunk.userInstalled) return;
   ShaderChunk.userInstalled=true;
@@ -188,6 +208,8 @@ export function installChunks() {
   #endif
 #endif
 `;
+
+  if (look.has('shade')) ShaderChunk.aomap_fragment+=SHADE;
 
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {
