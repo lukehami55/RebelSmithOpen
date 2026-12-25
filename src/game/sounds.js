@@ -29,7 +29,7 @@ export function wireSounds({events,audio,rig,people,traffic,focus,survival=()=>n
   events.on('crash',e=>{
     const kind=/tree|fence|bench|wood|play|dock/.test(e.kind)?'wood':/sign|pole|signal|hydrant|lamp/.test(e.kind)?'pole':/building|wall|pier/.test(e.kind)?'wall':'crash';
     audio.play(kind,{gain:clamp(e.speed/12,.15,1.2),x:e.x,y:e.y,z:e.z});
-    if (e.speed>5) audio.play('crash',{gain:clamp(e.speed/16,.2,1),x:e.x,y:e.y,z:e.z});
+    if (e.speed>5) audio.play('crash',{material:null,gain:clamp(e.speed/16,.2,1),x:e.x,y:e.y,z:e.z});
     if (e.kind==='tree' && e.speed>6) audio.play('timber',{gain:.9,x:e.x,y:e.y,z:e.z});
     rig.shake(clamp(e.speed/18,0,.9)*(near(e)<6?1:.1));
   });
@@ -55,7 +55,10 @@ export function wireSounds({events,audio,rig,people,traffic,focus,survival=()=>n
   });
   events.on('fuel',e=>{audio.blast(e.x,e.y,e.z,{size:1.25,rate:.8,falling:.5});witness(e,true);rig.shake(clamp(24/Math.max(8,near(e)),0,1),late(e));});
   events.on('collapse',e=>{
-    audio.play('crumble',{gain:clamp(e.size/14,.6,1.3),rate:clamp(1.15-e.size*.012,.62,1.1),x:e.x,y:e.y,z:e.z});audio.play('timber',{gain:e.material==='wood'?1:.3,x:e.x,y:e.y,z:e.z});audio.play('glass',{gain:.6,x:e.x,y:e.y,z:e.z});
+    const at={x:e.x,y:e.y,z:e.z},metal=e.material==='metal' || e.material==='steel';
+    audio.play('crumble',{...at,gain:clamp(e.size/14,.6,1.3),rate:clamp(1.15-e.size*.012,.62,1.1)});
+    audio.play(metal?'crash':'timber',{...at,gain:metal || e.material==='wood'?1:.3});
+    audio.play('glass',{...at,gain:.6});
     rig.shake(clamp(e.size*2/Math.max(10,near(e)),0,.9),late(e));
   });
   events.on('thump',e=>{audio.play('thump',{gain:e.k,x:e.x,y:e.y,z:e.z});audio.play('rustle',{gain:e.k,rate:.8,x:e.x,y:e.y,z:e.z});rig.shake(clamp(e.k*8/Math.max(8,near(e)),0,.4));});

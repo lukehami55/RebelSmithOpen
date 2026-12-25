@@ -1,7 +1,7 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
-// Everything is synthesised locally. Starts on the first user gesture.
+// Start on the first gesture. Outdoor recordings join after play begins.
 import {FIRES,KINDS,engineBlend,engineSet,hornLoop,motorLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
-import {footstepKind,panOf,tyreMix} from './audio/contact.js';
+import {footstepKind,nextStep,panOf,stepPeriod,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
@@ -9,16 +9,23 @@ const GAIN={magOut:.5,magIn:.62,tap:.4,bolt:.62,draw:.34,holster:.32,door_open:.
 const VOICE={four:[1.5,.62,.8],six:[1.22,.72,.9],eight:[1,1,1],diesel:[.52,.95,.55]}; // pitch, level, brightness
 const REACH={glass:170,crumble:950,crackle:75,thump:190,timber:150,zap:90,rustle:40,splash:130,door_open:30,shot:260,boom:1700,crack:420,roll:4200,patter:110,alarm:240,rocket:320,incoming:700,crash:190,wood:150,pole:150,wall:170,honk:130,ping:70,thud:60,stone:60,body:60};
 // How soon a sound weakens with distance (the rest: .035 a metre), and how soon the air takes its top off, in metres.
-const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:210,roll:260,crack:150};
+const FALL={boom:.018,roll:.0038,crack:.05},AIR={boom:98,roll:88,crack:95};
 /** Seconds a sound is on its way: a blast 600 m off is heard 1.7 s after it is seen. */
 export const travel=d=>d/343;
+
+// The recorded layer shares the synthesized attack's position, air filter,
+// propagation time and limiter. Keep the pitched pressure wave underneath.
+const layers={crumble:['structure',.8],glass:['pane',.82],timber:['splinter',.72],
+  wood:['splinter',.37],crash:['metal',.6],pole:['metal',.38],patter:['shower',.77],
+  boom:['shock',.64],roll:['echo',.77]};
 
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
   let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,town=.4,heard={t:-9,x:0,z:0},surfaceName='road',engineOn=false,startUp=0,pull=0,lastGear=1,shifting=0,letGo=9;
   const blendNow=[];
-  const tyres={};
+  const tyres={},steps={};
+  let blastTake=0;
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
     return buffers.get(key);
@@ -61,14 +68,15 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const exterior=createExterior({ctx,game:around,loop,filter,set,buffer,buffers,world,hour});
     // Ambience: breeze and distant traffic.
     const breezeF=filter('bandpass',520,.35),breeze=loop(noise,breezeF);
-    breezeF.connect(exterior.bus);
+    breezeF.connect(exterior.ambience);
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
-    townF.connect(exterior.bus);
+    townF.connect(exterior.ambience);
     N={muffle,out,game,motor,around,eng,tone,cylinders:null,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
+    globalThis.document?.addEventListener('visibilitychange',apply);
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
-  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
+  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused || globalThis.document?.hidden?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
   // Long sounds take tens of milliseconds to render: a worker makes them all before they are needed.
   let worker=null;
   /** The engine starts once its recordings are there: a tenth of a second after the first touch. */
@@ -92,12 +100,12 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0}={}) {
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,returns=1,shoe=null,material=kind,layer=layers[material]}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
-    const key=kind+variant;
-    if (worker && !buffers.has(key)) return; // still being rendered
+    const key=kind+variant,recorded=shoe || kind==='door' && N.exterior.mix?.door;
+    if (!recorded && worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
-    s.buffer=buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
+    s.buffer=recorded || buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
     s.playbackRate.value=rate*(.96+Math.random()*.08);
     const g=ctx.createGain();
     let v=GAIN[kind]*gain,tail=g;
@@ -110,11 +118,38 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       pan.pan.value=panOf(listener,dx,dz,d);
       g.connect(lp).connect(pan);tail=pan;
     }
+    const take=layer && gain>=.35 && voices.size<most && N.exterior.clips?.peek(layer[0]);
+    const at=later?ctx.currentTime+later:0;
+    function start(node,weight) {
+      if (weight===1) node.connect(g);
+      else {
+        const trim=ctx.createGain();
+        trim.gain.value=weight;
+        node.connect(trim).connect(g);
+      }
+      voices.add(node);
+      node.onended=()=>{voices.delete(node);if (!--playing) tail.disconnect();};
+      if (shoe) node.start(at,(shoe.duration-6*stepPeriod)/2+variant*stepPeriod,stepPeriod);
+      else node.start(at);
+    }
+    let playing=take?2:1;
     g.gain.value=v;
-    s.connect(g);tail.connect(x!==null?N.exterior.bus:N.around);
-    voices.add(s);
-    s.onended=()=>{voices.delete(s);tail.disconnect();};
-    s.start(later?ctx.currentTime+later:0);
+    if (attack<1) {
+      g.gain.setValueAtTime(v*attack,at || ctx.currentTime);
+      g.gain.linearRampToValueAtTime(v*lerp(.53,1,attack),(at || ctx.currentTime)+.08);
+    }
+    // Near the source the roll recedes behind the falling fragments.
+    // At range the scattered low returns are most of what reaches us.
+    if (returns<1) g.gain.setTargetAtTime(v*returns,at+1.1,1.05);
+    tail.connect(x!==null?N.exterior.bus:N.around);
+    const send=N.exterior.mix?.send;
+    if (send && (x!==null || /^(hard|grass|gravel|land|step_)/.test(kind))) tail.connect(send);
+    if (take) {
+      const grain=ctx.createBufferSource();
+      grain.buffer=take;grain.playbackRate.value=s.playbackRate.value;
+      start(grain,layer[1]);
+    }
+    start(s,take?Math.sqrt(1-layer[1]**2):1);
   }
   /**
    * A blast as it is heard from here: the crack near by, the thump, the roll that goes on far off, its echoes off the walls of a
@@ -127,25 +162,46 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (now-heard.t<.12 && Math.hypot(heard.x-x,heard.z-z)<4) return;
     heard={t:now,x,z};
     const d=Math.hypot(x-listener.x,y-listener.y,z-listener.z),at={x,y,z,most:44},go=travel(d);
-    play('boom',{...at,gain:size*1.1,rate});
-    play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1)),rate:rate*1.02});
-    play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
+    // Larger charges move more air and leave a slower tail.
+    rate*=clamp(1/Math.sqrt(size),.9,1.15);
+    // A close double transient can outrun the compressor attack. Leave
+    // headroom for the crack without ducking the later debris and roll.
+    const attack=lerp(.18,.85,smoothstep(0,39,d));
+    // Pair independent field takes in a different order each time. If
+    // the alternate has not arrived yet, use the first take or synthesis.
+    const bank=N.exterior.clips;
+    blastTake=(blastTake+1+Math.floor(Math.random()*3))%4;
+    const shock=blastTake&1 && bank?.peek('shock2')?'shock2':'shock';
+    const echo=blastTake&2 && bank?.peek('echo2')?'echo2':'echo';
+    const far=smoothstep(65,360,d);
+    play('crack',{...at,gain:Math.min(1.3,size)*(1+.65*clamp((60-d)/50,0,1))*attack,rate:rate*1.02});
+    play('boom',{...at,gain:size*1.1,attack,rate,later:.023,layer:[shock,.59]});
+    play('roll',{...at,gain:size*(.54+.58*far),returns:smoothstep(12,255,d),rate:rate*(.91+Math.random()*.14),later:.085,layer:[echo,.71-.24*far]});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
     for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
       const a=Math.random()*6.283,off=(22+k*34+Math.random()*30)*(1.5-.7*town);
-      play(k%2?'boom':'crack',{x:x+Math.cos(a)*off,y,z:z+Math.sin(a)*off,gain:size*(.5+.3*town)*Math.pow(.66,k),rate:rate*(.8+Math.random()*.12),later:off/343*1.2+.03,dull:1500-k*220,most:36});
+      play(k%2?'boom':'crack',{x:x+Math.cos(a)*off,y,z:z+Math.sin(a)*off,gain:size*(.5+.3*town)*Math.pow(.66,k),rate:rate*(.8+Math.random()*.12),later:off/343*1.2+.03,dull:1500-k*220,most:36,layer:null});
     }
     if (d<100 && falling) {
       play('patter',{...at,gain:falling*Math.min(1.4,size),later:.9+Math.random()*.4,rate:.85+Math.random()*.3});
       for (let k=0;k<4;k++) {const a=Math.random()*6.283,o=3+Math.random()*9;play(Math.random()<.6?'stone':'thud',{x:x+Math.cos(a)*o,y,z:z+Math.sin(a)*o,gain:.5+Math.random()*.7,later:1.1+Math.random()*2.6,rate:.7+Math.random()*.4});}
     }
     const near=clamp((26-d)/20,0,1)*Math.min(1.2,size);
-    if (near>.05 && !under) {const f=N.muffle.frequency,t=ctx.currentTime+go+.07;f.cancelScheduledValues(t);f.setTargetAtTime(lerp(9000,650,Math.min(1,near)),t,.02);f.setTargetAtTime(20000,t+.25+near*.9,.55+near*.5);}
+    if (near>.05 && !under && !paused && !muted) {
+      const g=N.exterior.ambience.gain,t=now+go;
+      if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t);
+      else g.cancelScheduledValues?.(t);
+      g.setTargetAtTime(1-.88*Math.min(1,near),t,.018);
+      g.setTargetAtTime(1,t+.38,.54);
+    }
   }
   function footstep(w) {
-    if (!w.grounded || w.swimming) return;
-    const kind=footstepKind(w),gain=clamp(.45+w.speed*.1,.4,1.1);
-    play(kind,{gain:kind==='water'?gain*.7:gain,rate:w.steps%2 ? .97 : 1.03});
+    if (!w.grounded || w.swimming || !N || muted || paused || !level || !shares.around || globalThis.document?.hidden) return;
+    const kind=footstepKind(w),variant=nextStep(steps[kind] ??= {last:-1});
+    const shoe=N.exterior.clips?.get('sole-'+kind);
+    const weight=kind==='grass'?.55:kind==='water'?.83:1;
+    const gain=weight*clamp(.44+w.speed*.105,.42,1.02)*(.87+.26*Math.random());
+    play(kind,{shoe,variant,gain:gain*(shoe?.74:.48),rate:w.steps%2?.976:1.024,later:Math.random()*.026});
   }
   /** state: see index.js soundState(). */
   function update(dt,st) {
@@ -165,10 +221,14 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     letGo=pull<was-.004 && was>.45?0:letGo+dt;
     const load=pull,shares8=engineBlend(clamp(fire,20,900),blendNow),on=Math.sin(load*1.5708),off=Math.cos(load*1.5708);
     if (N.cylinders) {
+      // A paired exterior/cabin idle measured about 15 dBA apart. The
+      // cabin filter already takes out about 3 dB. Release under load.
+      const coast=(1-smoothstep(.13,.42,revs))*(1-load);
+      const idle=world?(1+1.1*coast)*(st.inCar?1-.77*coast:1):1;
       N.cylinders.forEach(([shut,open],i)=>{
         const w=shares8[i];
         if (w>0) {const k=clamp(fire/FIRES[i],.25,3);set(shut.s.playbackRate,k,.03);set(open.s.playbackRate,k,.03);}
-        set(shut.g.gain,run*loud*inside*w*off*(.17+.1*revs),.04);set(open.g.gain,run*loud*inside*w*on*(.2+.2*revs),.04);
+        set(shut.g.gain,run*loud*idle*inside*w*off*(.17+.1*revs),.04);set(open.g.gain,run*loud*inside*w*on*(.2+.2*revs),.04);
       });
       set(N.pops.s.playbackRate,clamp(fire/FIRES[2],.5,1.6),.05);
       set(N.pops.g.gain,st.voice===undefined || st.voice==='eight'?run*inside*off*smoothstep(.34,.62,revs)*(1-smoothstep(.25,1.3,letGo))*.3:0,.04);
@@ -176,7 +236,13 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     set(N.tone.frequency,(520+revs*1700+load*(1300+revs*1900))*(st.inCar?.4:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
+    const visible=!muted && !paused && !globalThis.document?.hidden && level>0;
+    const clips=N.exterior.clips;
     tyreMix(st,tyres);
+    if (clips && world && visible && shares.around &&
+        clips.moving(tyres,tyres.takeName,N.around,(tyres.roll+tyres.grit)*.84*inside,.7+.48*clamp(speed/22,0,1),set)) {
+      tyres.roll*=.74;tyres.grit*=.45;
+    }
     set(N.roll.g.gain,tyres.roll);set(N.tyreF.frequency,tyres.hz);
     set(N.grit.g.gain,tyres.grit);set(N.gritF.frequency,tyres.cut);
     set(N.squeal.g.gain,tyres.squeal,.05);
@@ -184,17 +250,26 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const windy=drive?smoothstep(10,60,speed)*.5*(st.inCar?.6:1):st.mode==='fly'?smoothstep(5,50,speed)*.42:smoothstep(3,30,Math.abs(st.vy))*.3;
     set(N.wind.g.gain,windy);set(N.windF.frequency,420+speed*26);
     set(N.nitro.g.gain,st.boosting && drive?.5:0,st.boosting?.03:.15);
-    set(N.rotor.g.gain,st.mode==='fly'?(st.rotor ?? 1)*(.1+.05*clamp(st.effort,0,1)):st.droneDistance<30 && st.droneOn?(st.rotor ?? 1)*.05*(1-st.droneDistance/30):0,.15);
-    set(N.rotor.s.playbackRate,.86+.3*st.effort+speed*.0035,.1);
+    const spin=st.rotor ?? 1,thrust=clamp(st.effort,0,1);
+    const rotor=st.mode==='fly'?spin*(.1+.05*thrust):st.droneDistance<30 && st.droneOn?spin*.05*(1-st.droneDistance/30):0;
+    const pitchRotor=.86+.3*thrust+speed*.0035;
+    let quad=false;
+    if (world && visible && shares.engine && (rotor || N.rotor.take)) {
+      if (!clips) N.exterior.prepare();
+      quad=clips?.moving(N.rotor,'quad',N.motor,rotor*1.03,pitchRotor*(.65+.35*spin),set);
+    }
+    set(N.rotor.g.gain,rotor*(quad?.52:1),.15);
+    set(N.rotor.s.playbackRate,pitchRotor,.1);
     set(N.horn.g.gain,st.horn && drive?.24:0,.012);
     const calm=1-smoothstep(4,20,drive?speed:0)*.8,high=st.mode==='fly'?smoothstep(10,80,st.altitude):0;
-    set(N.breeze.g.gain,(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
-    set(N.town.g.gain,(.22+.3*st.town)*calm,.8);
-    const rain=muted || paused?0:N.exterior.update(dt,listener,st);
+    const audible=visible && shares.around>0;
+    const rain=audible?N.exterior.update(dt,listener,st):0,field=N.exterior.mix;
+    set(N.breeze.g.gain,(field?.breeze ?? 1)*(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
+    set(N.town.g.gain,(field?.town ?? 1)*(.22+.3*st.town)*calm,.8);
     birdAt-=dt;
     if (birdAt<0) {
       birdAt=1.4+Math.random()*5;
-      if (st.green>.25 && high<.6 && calm>.5 && rain<.35) {
+      if (audible && field?.chirps!==false && st.green>.25 && high<.6 && calm>.5 && rain<.35) {
         const a=Math.random()*6.28,r=14+Math.random()*25;
         play('chirp'+(1+(Math.random()*3|0)),{gain:1.6*st.green,rate:.9+Math.random()*.3,x:listener.x+Math.cos(a)*r,y:listener.y+4,z:listener.z+Math.sin(a)*r});
       }
@@ -207,7 +282,12 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   return {
     unlock,play,blast,footstep,update,
     /** Where the ear is, for a mode without update(). */
-    listen(ear) {Object.assign(listener,ear);},
+    listen(ear) {
+      Object.assign(listener,ear);
+      if (!muted && !paused && level*shares.around && !globalThis.document?.hidden) {
+        N?.exterior.prepare();N?.exterior.clips?.warm();
+      }
+    },
     /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
     get bus() {return N?.around;},
     get muted() {return muted;},
@@ -220,6 +300,6 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     /** engine, around: 0 to 1 of the master volume. */
     setShares(v) {for (const k in shares) shares[k]=clamp(v[k] ?? 1,0,1);apply();},
     get running() {return ctx?.state==='running';},
-    dispose() {worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
+    dispose() {globalThis.document?.removeEventListener('visibilitychange',apply);N?.exterior.dispose();worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
   };
 }
