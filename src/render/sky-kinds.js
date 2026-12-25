@@ -8,9 +8,9 @@ import {COVER} from './sky-cover.js';
 // more its cloud is made to tell dark from light than in the picture, whose maker had evened it out. of: whose picture it is, if not its own;
 // milk: how far the horizon has gone white in it.
 export const SKIES={
-  fair:{direct:1.12,more:.76,veil:.05,air:1,wet:0},
-  clear:{direct:1.22,more:.62,veil:0,air:.9,wet:0},
-  high:{direct:.98,more:1.02,veil:.25,air:1.15,wet:0},
+  fair:{direct:1.1,more:.88,veil:.05,air:1,wet:0},
+  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0},
+  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0},
   broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0},
   grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9},
   haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45},

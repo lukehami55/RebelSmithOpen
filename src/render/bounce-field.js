@@ -267,13 +267,13 @@ export const BOUNCE=/* glsl */`
     float lift=max(0.,p.y-rectAreaLights[8].color.z-b.w),down=.5-.5*wn.y;
     // What hides the sky at the ground hides less of it higher up, and nothing above its own top.
     float hide=rim*(1.-smoothstep(b.z*.3,b.z*1.15+1.5,lift));
-    float seen=clamp(a.a+.785*dot(b.xy,wn.xz),.04,1.);
+    float seen=clamp(a.a+.785*dot(b.xy,wn.xz),.1,1.);
     skyOpen=1.-(1.-seen)*hide;
     vec3 sky=max(fromProbe-below*down,vec3(0.));
     // The map holds the mean of all sides. A wall that looks away from its own house sees the open side alone, and all of its light.
     vec3 about=mix(below,a.rgb*(1.+.4*clamp(1.5*dot(b.xy,wn.xz),0.,1.)),rim*(1.-smoothstep(12.,60.,lift)));
     streetAbout=vec4(about,a.a);streetLean=b.xy;streetHide=hide;
-    return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down)*.6);
+    return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down)*.9);
   }
   // Paint, glass and metal show the street in place of the low sky: its skyline stands as high in each direction as what hides the sky there.
   vec3 streetSeen(vec3 fromSky,vec3 viewRay,float rough) {
@@ -283,9 +283,12 @@ export const BOUNCE=/* glsl */`
     // Roofs and crowns do not make a straight line, and the higher they stand the more sky shows between them.
     vec2 h=normalize(ray.xz+1e-5);
     float line=min(.62,.85*sqrt(1.-free)*streetHide)*(1.+.34*sin(h.x*11.+h.y*7.)*sin(h.y*19.-h.x*5.)*(1.-rough));
-    // Under the skyline stand walls and trees seen from their own side, greyer than the lit ground and darker toward their tops.
-    vec3 below=streetAbout.rgb*RECIPROCAL_PI;below=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.62);
-    vec3 stand=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.7)*mix(.85,.5,clamp(ray.y/max(line,.05),0.,1.));
+    // Under the skyline stand walls and trees seen from their own side, darker toward their tops.
+    // What stands and lies about is of many colours: a mirror of it is greyer than its mean light.
+    vec3 below=streetAbout.rgb*RECIPROCAL_PI;below=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.3);
+    // Steeply down a thing sees its own shadow.
+    below*=mix(.4,1.,smoothstep(-.75,-.12,ray.y));
+    vec3 stand=below*mix(.85,.5,clamp(ray.y/max(line,.05),0.,1.));
     soft+=.3*line;
     return mix(mix(below,stand,smoothstep(-.06,.06,ray.y)),fromSky,smoothstep(-soft,soft,ray.y-line));
   }
