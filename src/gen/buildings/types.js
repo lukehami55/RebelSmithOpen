@@ -5,7 +5,7 @@
 // (field guides to house styles, the RECS shares of cladding by region and years), never a list of places.
 import {rng,hashPoint,hashString} from '../../core/rng.js';
 import {WALL,ROOF,mix,scale,rgb,luminance} from './style.js';
-import {WALLS,ROOFS,TRIM,SHUTTERS,DOORS,nearest} from './palette.js';
+import {WALLS,ROOFS,TRIM,TRIM_BRONZE,TRIM_SAND,TRIM_PAINTED,SHUTTERS,DOORS,nearest} from './palette.js';
 import {wallShares} from './tract.js';
 
 /** 0..1: how much a year belongs to a type that came in from a to b and went out from c to d. */
@@ -297,6 +297,16 @@ function inBrick(p) {
 }
 
 const BLACK=rgb('#2c2d2e'),WHITE=TRIM[0];
+/** The colour of eaves, corners, casings and gutters where it is not white: a street where every edge is white is a drawing of one. */
+export function edges(year,{siding,timber,wall},r) {
+  const k=r(),pick=l=>l[Math.floor(r()*l.length)];
+  if (timber) return k<.6?pick(TRIM_BRONZE):null;
+  if (year<1932) return siding && k<.26?pick(TRIM_PAINTED):!siding && k<.2?pick(TRIM_BRONZE):null;
+  if (year<1960) return k<.1?pick(TRIM_SAND):k<.15?pick(TRIM_PAINTED):null;
+  if (year<1992) return k<.3?pick(TRIM_BRONZE):k<.42?pick(TRIM_SAND):k<.5 && siding?mix(wall,WHITE,.35):null;
+  return k<.24?pick(TRIM_SAND):k<.3?pick(TRIM_BRONZE):null;
+}
+
 /**
  * Dresses the finishes of a house in what its type wears. The leading wall stays what the evidence gave; the type says where a second
  * material goes, and its trim, shutters and frames.
@@ -323,6 +333,13 @@ export function wear(style,look,h,district,seed) {
   else if (h.year<1946 && luminance(style.frame)<.2 && r()<.7) out.frame=WHITE;
   out.casing=look.casing;out.belt=look.belt;
   if (look.tile && style.roofCode===ROOF.shingle && (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.roof);}
+  if (!look.white && luminance(style.trim)>.5) {
+    const edge=edges(h.year,{siding,timber:look.timber,wall:out.wall},rng((seed^0x7a11)>>>0));
+    if (edge) {
+      out.trim=edge;out.metalGutter=mix(edge,rgb('#d9d6cf'),.08);
+      if (!look.dark && luminance(edge)<.2 && r()<.3) out.frame=edge;
+    }
+  }
   if (look.garageDoor && siding && r()<.55) out.garage=mix(out.trim,out.wall,.15);
   if (h.year<1946) out.foundation=h.year<1915 && r()<.5?scale(WALLS.stone[Math.floor(r()*WALLS.stone.length)],.9):WALLS.foundation[Math.floor(r()*3)];
   if (h.year<1965 && r()<.35) out.door=pick(r,DOORS);

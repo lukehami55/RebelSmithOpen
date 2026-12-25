@@ -286,7 +286,7 @@ export function buildApartment(sink,p,tile,ctx) {
     const g0=r.grade(s,1);
     if (!(-g0>.1)) return;
     const start=1.04,from=-.02,colour=scale(style.foundation,1.1),low=Math.min(g0,r.grade(s-half,start),r.grade(s+half,start))-.28;
-    box(sink.buf('bldgTrim'),r.F,s-half,s+half,low,from,0,start,colour,CONC,'bd');
+    box(sink.near('bldgTrim',FADE.eave),r.F,s-half,s+half,low,from,0,start,colour,far(CONC),'bd');
     sink.colliders.push({type:'prism',ring:[[s-half,0],[s+half,0],[s+half,start],[s-half,start]].map(([a,o])=>r.at(a,o)),y0:floor+low,y1:floor+from,kind:'porch'});
     steps(sink,{F:r.F,s,half,from,to:o=>r.grade(s,o),start,colour,rail:-g0>.7});
   }

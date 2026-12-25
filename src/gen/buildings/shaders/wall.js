@@ -55,13 +55,16 @@ const SURFACE=/* glsl */`
     float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.13,.45,max(fw.x/size.x,fw.y/size.y));
     float h=bHash(m.yz+seed*13.),h2=bHash(m.yz*1.7+4.+seed*9.);
     vec3 brick=base*(1.+(h-.5)*.5*kx)*mix(vec3(1.),vec3(1.08,.95,.88),(h2-.5)*kx);
-    brick*=mix(1.,.62,step(.93,h2)*kx);
+    // Each house had its own load of brick and its own mason: an even one, or one with burnt and pale bricks among them; joints
+    // pale, buff or dark. On painted brick the joints are painted too.
+    float load=bHash(vec2(seed*151.,2.)),mason=bHash(vec2(seed*83.,6.));
+    brick*=mix(1.,.55,step(mix(.96,.8,load),h2)*kx)*mix(1.,1.3,step(mix(1.,.86,load),h)*kx);
     brick*=1.+(fine-.5)*.22;
-    vec3 mortar=mix(vec3(.36,.34,.31),base,.3);
-    diffuseColor.rgb=mix(brick*.94,mortar*(.92+.16*fine),m.x*.78);
+    vec3 mortar=mix(mason<.6?vec3(.43,.41,.37):mason<.82?vec3(.40,.33,.24):vec3(.15,.145,.14),base,mix(.18,.9,smoothstep(.42,.6,dot(base,vec3(.33)))));
+    diffuseColor.rgb=mix(brick*.93,mortar*(.92+.16*fine),m.x*.92);
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
-    tone*=1.-m.x*.19*keep;
+    tone*=1.-m.x*.1*keep;
     tone*=.93+.14*large;
     // Corbelled courses catch a line of sun below masonry parapet caps.
     // Fade the relief before a course becomes narrower than a pixel.
