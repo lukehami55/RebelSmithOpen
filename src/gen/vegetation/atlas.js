@@ -120,16 +120,17 @@ export function createAtlas(renderer,{room,textures,grove=null}) {
       list.forEach((f,i)=>{
         atlas.forms[first+i].set(f.height,f.radius,f.reference,first+i);atlas.gain[first+i].set(...(f.gain ?? [1,1,1]));atlas.fades[first+i].set(...f.fade,0);atlas.boughs[first+i].set(...(f.bough ?? [-1,1]));
       });
-      bake(renderer,list,first,{targets,textures,grove,width,height});
+      // New individuals come in all through a visit: what draws them is kept, or its shaders would be linked again for each, with the page waiting.
+      bake(renderer,list,first,{targets,textures,width,height},kit??=bakeKit(textures,grove));
       return list.map((_,i)=>first+i);
     },
-    dispose() {for (const t of targets) t.dispose();}};
+    dispose() {for (const t of targets) t.dispose();kit?.dispose();kit=null;}};
+  let kit=null;
   return atlas;
 }
 
-function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,width,height}) {
-  const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
-  const colourTarget=big(),normalTarget=big(),shared={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)},uBare:{value:0},uDye:{value:new THREE.Vector3(1,1,1)},uModel:{value:0},...grove?.uniforms};
+function bakeKit(textures,grove) {
+  const shared={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)},uBare:{value:0},uDye:{value:new THREE.Vector3(1,1,1)},uModel:{value:0},...grove?.uniforms};
   const materialOf=grown=>new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertexOf(grown),fragmentShader:fragmentOf(grown),side:THREE.DoubleSide,
     uniforms:shared,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcColorFactor});
   const plain=materialOf(false),grown=grove?materialOf(true):null,whole=grove?.geometry(grove.quadsAt(1));
@@ -141,6 +142,12 @@ function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,
   const flat=new THREE.Scene(),full=new THREE.Mesh(new THREE.PlaneGeometry(2,2),copy),flatCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   full.frustumCulled=false;
   flat.add(full);
+  return {shared,plain,grown,whole,copy,scene,mesh,camera,flat,flatCamera,dispose() {plain.dispose();grown?.dispose();whole?.dispose();copy.dispose();full.geometry.dispose();}};
+}
+function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,width,height},{shared,plain,grown,whole,copy,scene,mesh,camera,flat,flatCamera}) {
+  const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+  const colourTarget=big(),normalTarget=big();
+  shared.uAlbedo.value=textures.albedo;shared.uSurface.value=textures.surface;
   const saved={target:renderer.getRenderTarget(),clear:renderer.getClearColor(new THREE.Color()).clone(),alpha:renderer.getClearAlpha(),auto:renderer.autoClear,
     shadows:renderer.shadowMap.autoUpdate,tone:renderer.toneMapping};
   renderer.shadowMap.autoUpdate=false;
@@ -201,5 +208,6 @@ function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,
   renderer.autoClear=saved.auto;
   renderer.shadowMap.autoUpdate=saved.shadows;
   renderer.toneMapping=saved.tone;
-  colourTarget.dispose();normalTarget.dispose();plain.dispose();grown?.dispose();whole?.dispose();copy.dispose();full.geometry.dispose();
+  copy.uniforms.uSource.value=copy.uniforms.uCover.value=null;
+  colourTarget.dispose();normalTarget.dispose();
 }
