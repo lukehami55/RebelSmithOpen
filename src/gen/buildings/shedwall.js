@@ -7,7 +7,7 @@ import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
 
 const PAINTS=['#2f5f93','#a23b2e','#c9962b','#3f6b4d','#4b5560','#7a4a35','#2f7f86','#8b8f92'].map(rgb),PANEL=7.6;
-const WORKS=['#cdb05c','#c4bba6','#8d5a47','#7f8a80','#a7a197','#b7a58a'].map(rgb),HEADS=['#6f3228','#4b5355','#7b5a45','#3f5a50'].map(rgb);
+const WORKS=['#c9b47a','#c4bba6','#8a6455','#8b928a','#a7a197','#b3a48e'].map(rgb),HEADS=['#6f3228','#4b5355','#7b5a45','#3f5a50'].map(rgb);
 /** The paint scheme of a shed: {kind, foot, band, pale}. kind: 'bands' | 'blocks' | 'works' | 'plain' | 'ribbed' */
 export function shedScheme(p,{code,colour}=p.finish) {
   const k=((p.seed ?? 0)*7+3)%10,year=p.f?.year || p.built?.year || 1980,A=p.f?.area ?? 0,pale=luminance(colour)>.28?colour:mix(colour,[.62,.6,.55],.55);

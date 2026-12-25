@@ -15,7 +15,7 @@ const TRADES=[
   ['dealer',/^(car_dealer|used_car_dealer|motorcycle_dealer|truck_dealer|automotive_dealer|rv_dealer)$/,300,9000,()=>'retail',2],
   ['discount',/^(discount_store|dollar_store|variety_store|auto_parts_store|automotive_parts_store|auto_parts)$/,450,1900,()=>'retail',1],
   ['motel',/^motel$/,250,5000,()=>'hotel',3],
-  ['storage',/^(self_storage|self_storage_facility|storage_facility|mini_storage)$/,900,14000,()=>'warehouse',5],
+  ['storage',/^(self_storage|self_storage_facility|storage_facility|mini_storage)$/,900,14000,()=>'warehouse',8],
 ];
 const MAPPED=/^(|yes|building|unknown|commercial|retail|shop|store|medical|industrial|warehouse|service)$/,HOME=/^(house|garage|shed|townhouse|apartment|mobilehome|barn)$/,OPEN=/^(pad|retail|strip|warehouse|civic|office|mainstreet|bigbox)$/;
 const BUSY=/^(trunk|primary|secondary|tertiary)$/,CALLS=/\b(mobile|detail(ing|ers?)?|on demand|towing|consult\w*|corporate|office)\b/;
@@ -53,6 +53,20 @@ export function fullOfDesks(r,places) {
   }
   return desks>=5 && desks>=counters*5;
 }
+const LESSONS=/^(public_|private_|charter_)?(elementary_|middle_|high_|junior_high_|primary_)?school$/;
+/** Whether an untagged big detached building is a school: one is recorded within its walls, by name and by trade, and no row of counters. */
+export function schoolHouse(r,places) {
+  const {f,b,kind}=r;
+  if (b.part || !/^(warehouse|bigbox|strip|retail|office|mainstreet|civic)$/.test(kind) || !/^(|yes|building|unknown)$/.test(b.kind ?? '') || f.area<1500 || f.area>40000 || f.near.touching || f.downtown || f.levels>4) return false;
+  let found=false,counters=0;
+  for (const p of places) {
+    if (!(p.confidence>=.75) || !inside(p.x,p.z,r.reg.ring)) continue;
+    const cat=p.category ?? '';
+    if (COUNTERS.test(cat)) counters++;
+    if (LESSONS.test(cat) && p.confidence>=.85 && /\b(school|academy|elementary)\b/.test(fold(p.name)) && !/\b(driving|dance|music|bus|beauty|district|martial|swim|sunday)\b/.test(fold(p.name))) found=true;
+  }
+  return found && counters<2;
+}
 const NEAR=16;
 /** records -> Map record -> {place, type, kind}: every detached building that a sure record fills. */
 export function premisesOf(records,places) {
@@ -69,7 +83,7 @@ export function premisesOf(records,places) {
     }
     if (!best || least>0 && (confidence<.9 || next<least+7) || !takes(best,q.trade,q.chain,
       // A sure pin within the walls and the trade in the very name: nobody washes cars in a living room.
-      least===0 && confidence>=.9 && NAMED[q.trade.type]?.test(fold(q.place.name)))) continue;
+      (least===0 || best.f.area>=180) && confidence>=.9 && NAMED[q.trade.type]?.test(fold(q.place.name)))) continue;
     if (!hold.has(best)) hold.set(best,[]);
     hold.get(best).push({...q,d:least});
   }

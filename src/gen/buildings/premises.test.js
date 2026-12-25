@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {premisesOf,fullOfDesks} from './premises.js';
+import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
 import {shedFields} from './shedwall.js';
 
 const box=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
@@ -46,4 +46,11 @@ test('a building full of firms is an office, one with shops among them is not',(
   assert.equal(fullOfDesks(r,firms.slice(1)),false);
   assert.equal(fullOfDesks(r,[...firms,place('shoe_store','Shoes'),place('pizza_restaurant','Pizza')]),false);
   assert.equal(fullOfDesks(record('mainstreet',30,20,{near:{touching:2}}),firms),false);
+});
+test('an untagged hall with a school recorded in it is a school, a music school in a shop row is not',()=>{
+  const r=record('warehouse',90,50),pin=place('elementary_school','North Elementary School',{x:40,z:20,confidence:.93});
+  assert.equal(schoolHouse(r,[pin]),true);
+  assert.equal(schoolHouse(r,[{...pin,category:'music_school',name:'Great Lakes School of Music'}]),false);
+  assert.equal(schoolHouse(r,[{...pin,x:120}]),false);
+  assert.equal(schoolHouse(record('warehouse',90,50,{},{kind:'warehouse'}),[pin]),false);
 });

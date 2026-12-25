@@ -54,7 +54,7 @@ export function tradeTop(p,floor) {
   return floor+Math.max(lo,Math.min(hi,seen));
 }
 const motelLevels=(p,seen)=>Math.max(1,Math.min(2,Math.round((seen-.8)/2.9)));
-const storeLevels=seen=>Math.max(1,Math.min(5,Math.round((seen-1.1)/3.2)));
+const storeLevels=seen=>Math.max(1,Math.min(8,Math.round((seen-1.1)/3.2)));
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],CONC=[FINISH.concrete,0];
 /** Builds one; false when the footprint does not suit the trade after all. */
 export function buildTrade(sink,p,tile,ctx) {
@@ -134,18 +134,19 @@ function carwash(sink,p,tile,o) {
 }
 /** Self-service wash: a row of open bays between block piers, driven through from side to side, the pump room among them, a deep band of colour over all. */
 function washBays(sink,p,tile,o,c,top) {
-  const {edges,floor}=o,T=sink.buf('bldgTrim'),accent=HUES[p.seed%HUES.length],lot=e=>p.lots?.[e.side] ?? 0,long=edges.reduce((m,e)=>Math.max(m,e.len),0);
+  const {edges,floor}=o,T=sink.buf('bldgTrim'),accent=mix(HUES[p.seed%HUES.length],[.3,.3,.3],.3),lot=e=>p.lots?.[e.side] ?? 0,long=edges.reduce((m,e)=>Math.max(m,e.len),0);
   const face=edges.filter(e=>e.len>Math.max(8,long*.6)).sort((a,b)=>lot(b)-lot(a) || (b===o.front)-(a===o.front) || b.len-a.len)[0];
   if (!face) return false;
   const back=edges.filter(e=>e!==face && e.nx*face.nx+e.nz*face.nz<-.9 && e.len>face.len*.6).sort((a,b)=>b.len-a.len)[0];
   shell(sink,p,tile,o,top,c);
-  const n=Math.max(1,Math.min(8,Math.floor((face.len-.5)/4.9))),room=n>2?n>>1:-1,pier=rgb('#e9e6df'),lo=Math.min(top-1.25,floor+3.35);
+  const lo=Math.min(top-1.25,floor+3.35);
+  const band0=Math.max(lo+.1,top-1.35),n=Math.max(1,Math.min(8,Math.floor((face.len-.5)/4.9))),room=n>2?n>>1:-1,pier=rgb('#e9e6df');
   for (const e of edges) {
     const grade=grader(tile,e),open=e===face || e===back;
     wallQuad(sink,e,0,e.len,floor,top,c.code,c.colour,p.seed,{top,floor});
     copingEdge(sink,e,top,scale(accent,.8));
     // The band of colour goes round the whole building.
-    if (e.len>2) box(T,e.F,-.12,e.len+.12,lo+.1,top-.05,0,open?.5:.12,accent,METAL,'');
+    if (e.len>2) box(T,e.F,-.12,e.len+.12,band0,top-.05,0,open?.5:.12,accent,METAL,'');
     if (!open) continue;
     const cell=e.len/n;
     for (let i=0;i<n;i++) {
@@ -159,13 +160,13 @@ function washBays(sink,p,tile,o,c,top) {
     // Piers stand proud of the wall, with a painted foot where bumpers find them.
     for (let i=0;i<=n;i++) {
       const s=Math.max(.22,Math.min(e.len-.22,cell*i)),y=Math.min(floor,grade(s))-.1;
-      box(T,e.F,s-.22,s+.22,y,lo+.1,0,.22,pier,PAINT,'bud');
+      box(T,e.F,s-.22,s+.22,y,band0,0,.22,pier,PAINT,'bud');
       box(T,e.F,s-.24,s+.24,y,y+1,0,.24,scale(accent,.75),PAINT,'bd');
     }
     if (e===face) {
       const f=new Face(e);
-      f.block(0,e.len,floor,lo+.1);
-      putSign(sink,f,{text:name(p) || 'CAR WASH',brand:''},[{...band(.6,e.len-.6,lo+.16,top-.12,{o:.52,wall:accent,margin:.05}),panel:null}],{h:.75,seed:p.seed});
+      f.block(0,e.len,floor,band0);
+      putSign(sink,f,{text:name(p) || 'CAR WASH',brand:''},[{...band(.6,e.len-.6,band0+.06,top-.12,{o:.52,wall:accent,margin:.05}),panel:null}],{h:.75,seed:p.seed});
     }
   }
   const mid=face.at(face.len/2,0);
@@ -420,7 +421,7 @@ function bank(sink,p,tile,o) {
 
 /** Rented storage under one roof: a glass corner with rolling doors on show at every floor, ribbed walls over a masonry foot, false doors in the owner's colour, loading bays. */
 function storage(sink,p,tile,o) {
-  const {edges,floor,front}=o,k=p.seed,top=tradeTop(p,floor),levels=storeLevels(top-floor),brand=recipeById(p.biz?.anchor?.brand ?? ''),accent=brand?.panel?rgb(brand.panel):HUES[k%HUES.length];
+  const {edges,floor,front}=o,k=p.seed,top=tradeTop(p,floor),levels=storeLevels(top-floor),brand=recipeById(p.biz?.anchor?.brand ?? ''),accent=brand?.panel?rgb(brand.panel):mix(HUES[k%HUES.length],[.28,.28,.28],.25);
   if (front.len<11) return false;
   const c=pal(p),brick=c.code===WALL.brick,skinCode=brick?WALL.brick:WALL.metal,skin=brick?c.colour:[rgb('#d3cab8'),rgb('#c9ccca'),rgb('#b8a892')][k%3],foot=brick?scale(c.colour,.72):k%2?rgb('#8a5a48'):rgb('#9a9186'),footCode=brick || k%2?WALL.brick:WALL.block,T=sink.buf('bldgTrim'),fh=(top-floor-1.1)/levels,D=.9;
   shell(sink,p,tile,o,top,{...c,code:skinCode,colour:skin,coping:scale(accent,.7)});
