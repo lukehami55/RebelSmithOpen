@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
-import {declination,season} from './season.js';
+import {declination,season,updateWetness} from './season.js';
 import {SKIES} from './sky-kinds.js';
 import {CELLS,PHOTOS,REACH} from './sky-photos.js';
 
@@ -282,6 +282,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       if (next.name===name && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
       const mine=name=next.name;
       kind=SKIES[name];photo=PHOTOS[name];
+      env.weather.damp=kind.wet;
+      updateWetness();
       u.map.value.dispose();
       u.map.value=stand(name);u.cloudy.value=photo.white;
       if (base===null) return Promise.resolve();
@@ -309,7 +311,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       // view.air sets the base extinction on entering a biome. Never compound it on repeated time changes.
       if (scene.fog?.isFogExp2) {
         if (scene.fog.density!==appliedDensity) baseDensity=scene.fog.density;
-        scene.fog.density=appliedDensity=baseDensity*airState.density+airState.extinction;
+        scene.fog.density=appliedDensity=baseDensity*airState.density*kind.air+airState.extinction;
       }
       const sun=direction(e,s.azimuth),luna=moonAt(sky.hour,lat),moon=direction(luna.elevation,luna.azimuth);
       const state={sun,day,night,contrast,thin,cover,zenith:at(TABLE,e,1),away:at(TABLE,e,2),toward:at(TABLE,e,3)};
