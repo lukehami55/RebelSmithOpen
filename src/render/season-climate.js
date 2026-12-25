@@ -129,7 +129,7 @@ export function yearOf(lat,lon,height=0) {
       const old=ramp(330,440,d<MID?d+DAYS:d),moist=ramp(-97,-92,lon)*ramp(38.5,34,lat),tan=sample(cured,d),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
       const mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),rest=mix3(mix3([.172,.16,.1],[.202,.176,.113],ramp(.6,1,dormant)),[.276,.239,.152],south);
       const wild=flush>0?[.11,.135,.074]:mix3(mix3([.25,.205,.136],[.252,.181,.117],moist),[.22,.193,.14],old*.7);
-      return {phase,day:d,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
+      return {phase,day:d,since:ring(d-green+150)-150,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
         hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
         wet,cold:ramp(3,-2,t)};
     }};

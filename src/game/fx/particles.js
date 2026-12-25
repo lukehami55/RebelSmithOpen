@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {veils} from '../../render/veil.js';
+import {ADD_LIGHT} from '../../render/add-light.js';
 
 // BURST: burning fuel that cools to its own soot. DIRT: thrown earth and masonry dust. SPRAY: a throw of separate clods.
 export const SMOKE=0,FLAME=1,BALL=2,DROP=3,BURST=4,DIRT=5,SPRAY=6;
@@ -101,7 +102,7 @@ void main(){
     // Holes open upward and as it dies, so a tongue breaks into wisps.
     float t=body*(1.25-.55*rise)-(1.-m)*(.22+.75*rise)-(1.-k)*.22*rise-u*u*.75;
     t=clamp(t*1.75,0.,1.)*smoothstep(0.,.1,u)*smoothstep(0.,.14,rise);
-    c=ramp(t*heat*(.92-.3*rise));
+    c=ramp(t*heat*(.92-.3*rise))*mix(1.,.75,uDark);
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -149,7 +150,8 @@ void main(){
       // Bulges burn first and longest; then the outside goes to soot and the fire is seen in the folds.
       float t=heat*(1.32-.42*r)-.3+bump*mix(-.35,.72,smoothstep(.25,.75,heat));
       float lit=smoothstep(.03,.34,t);
-      c=mix(c,petrol(t),lit);
+      // Whoever films by night holds the fire, not the dark: it keeps its yellow and its folds, and only the heart is white.
+      c=mix(c,petrol(t*mix(1.,.86,uDark))*mix(1.,.45,uDark),lit);
       a=min(1.,a*(1.+.6*lit));
     }
   } else {
@@ -168,7 +170,7 @@ void main(){
     c+=max(vColor.rgb,vec3(.17,.15,.14)*uDark)*vGlow*(.4+.5*m)*mix(1.,.35+1.1*side(N,l),min(1.,length(vGlowAt))*uDark);
     if(kind>1.5){
       float t=heat*(1.-smoothstep(0.,.8,u)*1.1)-r*.34+(n-.5)*1.25+(m-.5)*.6;
-      c=mix(c,ramp(t),smoothstep(.1,.42,t));
+      c=mix(c,ramp(t)*mix(1.,.55,uDark),smoothstep(.1,.42,t));
       a=min(1.,a*(1.+smoothstep(.2,.6,t)));
     } else if(heat>.0){ // lit from below by the fire it left, and only while it is close to it
       float under=smoothstep(.5,-.8,q.x*vTurn.y+q.y*vTurn.x)*(.45+.55*dens);
@@ -205,7 +207,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
   const attr=name=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4);a.setUsage(THREE.DynamicDrawUsage);quad.setAttribute(name,a);return a;};
   const all=['aPos','aColor','aMisc','aLife'].map(attr),[aPos,aColor,aMisc,aLife]=all;
   const material=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:additive?SPARK:VOLUME,transparent:true,depthWrite:false,uniforms,
-    ...(additive?{blending:THREE.AdditiveBlending}:{blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor})});
+    ...(additive?ADD_LIGHT:{blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor})});
   const mesh=new THREE.Mesh(quad,material);
   Object.assign(mesh,{frustumCulled:false,renderOrder:additive?7:6,name:additive?'particles-add':'particles'});
   // Drawn once, invisibly, so the first blast does not wait for a program.

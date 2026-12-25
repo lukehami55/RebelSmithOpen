@@ -4,6 +4,7 @@
 // never travels.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {ADD_LIGHT,KEEP_WET} from '../../render/add-light.js';
 
 const POOLS=30,SHADES=12,BLOOMS=40,LAMPS=3,LIT=4;
 const FIRE=0xff8a3c,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -28,7 +29,7 @@ function radial(power) {
 /** lit(i,x,y,z,reach,r,g,b): what lights the smoke (particles.js). */
 export function createGlow(scene,{light=false,lit=null}={}) {
   const map=radial(2.1),geometry=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
-  const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
+  const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,...ADD_LIGHT,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-5});
   material.onBeforeCompile=s=>{ // depth a little nearer, so a flat card lights ground that is not quite flat
     s.vertexShader=s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
     vec4 nearer=projectionMatrix*vec4(mvPosition.xyz*max(.5,1.-.8/max(length(mvPosition.xyz),.5)),1.);
@@ -38,14 +39,14 @@ export function createGlow(scene,{light=false,lit=null}={}) {
   const pools=new THREE.InstancedMesh(geometry,material,POOLS);
   pools.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(POOLS*3),3);
   Object.assign(pools,{frustumCulled:false,count:0,visible:false,renderOrder:4,name:'fire light'});
-  const bloomMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  const bloomMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,
     vertexShader:'attribute vec4 aTone;varying vec2 vQ;varying vec4 vTone;void main(){vQ=position.xy*2.;vTone=aTone;vec4 c=viewMatrix*vec4(instanceMatrix[3].xyz,1.);float s=length(instanceMatrix[0].xyz),d=length(c.xyz);c.xyz*=max(.4,1.-s*.5/max(d,.3));c.xy+=position.xy*s;gl_Position=projectionMatrix*c;}',
     fragmentShader:'varying vec2 vQ;varying vec4 vTone;void main(){float r=length(vQ);if(r>1.)discard;float a=pow(1.-r,2.6);gl_FragColor=vec4(vTone.rgb*a*vTone.a,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
   const blooms=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),bloomMaterial,BLOOMS),aTone=new THREE.InstancedBufferAttribute(new Float32Array(BLOOMS*4),4);
   blooms.geometry.setAttribute('aTone',aTone);
   Object.assign(blooms,{frustumCulled:false,count:0,visible:false,renderOrder:6,name:'fire bloom'});
   // A cloud between the sun and the ground: it only takes light away.
-  const shadeMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.ZeroFactor,blendDst:THREE.SrcColorFactor,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
+  const shadeMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.ZeroFactor,blendDst:THREE.SrcColorFactor,...KEEP_WET,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
     vertexShader:`attribute float aFade;varying vec2 vQ;varying float vA;void main(){vA=aFade;vQ=position.xz*2.;vec4 mv=viewMatrix*instanceMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
       vec4 nearer=projectionMatrix*vec4(mv.xyz*max(.5,1.-.8/max(length(mv.xyz),.5)),1.);if(nearer.w>0.)gl_Position.z=nearer.z/nearer.w*gl_Position.w;}`,
     fragmentShader:'varying vec2 vQ;varying float vA;void main(){float r=length(vQ);if(r>1.)discard;float k=1.-r*r;gl_FragColor=vec4(vec3(1.-vA*k*k)*vec3(1.),1.);}'});

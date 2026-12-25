@@ -82,12 +82,58 @@ export function prepare(objects,fresh=true,later=false) {
 }
 /** The slow lane at once (a weapon is out). */
 prepare.hurry=()=>{queue.push(...slow.splice(0));};
+/** Anything else made since (a boat's hull, a new kind's pool) is often made before it is shown: looked for once a second. */
+function look(now) {
+  if (now-looked<=1000) return;
+  looked=now;
+  const t=performance.now(),found=[];
+  link.scene.traverse(o=>{if (!same(o) && (o.isMesh || o.isPoints || o.isLine)) {found.push(o);meet(o);}});
+  queue.push(...found);
+  stats.ms+=performance.now()-t;
+}
+let flying=[];
+/**
+ * Each frame while a place is loading and nothing is drawn of it: its programs are linked `most` at a time, from the start on. All at
+ * once (compileAsync of the scene) they kept every core for seven seconds, in which the tile workers all but stood still. Shadow
+ * passes too, and each program's first question is asked as soon as it is linked, not in the first picture. ms: script time at most.
+ * Returns how many are still being linked.
+ */
+export function prepareLoading(most,ms=5,now=performance.now()) {
+  if (!link) return 0;
+  look(now);
+  const {view,camera,scene}=link,programs=view.renderer.info.programs,t0=performance.now(),casts=[];
+  flying=flying.filter(p=>{
+    if (!p.program) return false;
+    if (!p.isReady()) return true;
+    p.getUniforms();p.getAttributes();stats.asked++;
+    return false;
+  });
+  const made=n=>{if (programs.length>n) flying.push(...programs.slice(n));},room=()=>flying.length<most && performance.now()-t0<ms;
+  // Unlike in play every material is made ready itself, not one of each kind: what is left over would hold up the first picture.
+  if (queue.length && room()) view.compileOnly({traverse(f) {
+    while (queue.length && room()) {
+      const o=queue.pop(),n=programs.length;
+      if (!o.parent || !o.geometry?.attributes?.position) continue;
+      let fresh=false;
+      for (const m of [o.material].flat()) {
+        if (!m) continue;
+        const key=signature(o,m),own=m.uuid+key;
+        if (!done.has(own)) {done.add(own);done.add(key);fresh=true;}
+        if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);if (!shaded.has(k)) {shaded.add(k);casts.push([o,m]);}}
+      }
+      if (fresh) {f(o);stats.compiled++;} else stats.skipped++;
+      made(n);
+    }
+  },traverseVisible() {}},camera,scene);
+  if (casts.length) {const n=programs.length;shadeAll(casts);made(n);}
+  stats.ms+=performance.now()-t0;
+  return flying.length;
+}
 /** Each frame: a couple of milliseconds of script at most; the program is linked with the frame's own target bound. */
 export function prepareTick(now=performance.now()) {
   if (!link) return;
   ask();
-  // Anything else made since (a boat's hull, a new kind's pool) is often made before it is shown: looked for once a second.
-  if (now-looked>1000) {looked=now;const t=performance.now(),found=[];link.scene.traverse(o=>{if (!same(o) && (o.isMesh || o.isPoints || o.isLine)) {found.push(o);meet(o);}});queue.push(...found);stats.ms+=performance.now()-t;}
+  look(now);
   // The slow lane: only while the quick one is empty, the last of its programs linked, and the rest after it over.
   let from=queue,one=false;
   if (!queue.length) {

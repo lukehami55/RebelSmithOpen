@@ -9,6 +9,7 @@ import {uAnchor} from './anchor.js';
 import {roadLook} from '../core/roadlook.js';
 import {FIELD_SURFACE} from '../gen/rural/field-surface.js';
 import {env} from './environment.js';
+import {LAWN_GLSL} from './lawn-shade.js';
 import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
@@ -40,8 +41,8 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
-uniform float roadFilm,roadRain,roadMirror;
-uniform vec3 uRest,uCrop;uniform vec4 uWild; // the season's grass and fields (environment.js)
+uniform float roadFilm,roadRain,roadMirror,roadNight;
+uniform vec3 uRest,uCrop;uniform vec4 uWild;uniform float uDay; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 vec2 gDx,gDy;float gNear;
@@ -49,6 +50,7 @@ float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
 float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7)*.16;}
+${LAWN_GLSL}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
 // Two rotated scales of a layer, mixed by slow noise, hide the repeat. Gradients
 // are explicit so a layer can be skipped where it does not show.
@@ -139,7 +141,7 @@ const KINDS={
     // blades have faded into the ground. Dry and shaded patches differ.
     vec3 cLawn=turf*mix(.81,1.17,macro)*mix(.92,1.07,broad)*mix(.89,1.07,patchy);
     vec3 cDry=dryTurf*mix(.78,1.15,macro)*mix(.87,1.1,patchy);
-    cLawn*=mix(mix(vec3(.89,.99,.94),vec3(.68,.96,.83),smoothstep(.22,.68,wet)),vec3(.93),gRest);
+    cLawn*=mix(mix(vec3(.91,.98,.87),vec3(.76,.95,.71),smoothstep(.22,.68,wet)),vec3(.93),gRest);
     cDry*=vec3(.93,.98,.92);
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
@@ -160,7 +162,21 @@ const KINDS={
     if (A.x>.3 && range<70.) {
       vec2 lawn=w/38.,id=floor(lawn),at=fract(lawn);
       float a=gHash(id+11.)*3.1416,s=dot(w,vec2(cos(a),sin(a)))*2.9,edge=at.x*(1.-at.x)*at.y*(1.-at.y)*16.;
-      cLawn*=1.+.083*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.2,.6,wet)*(1.-smoothstep(35.,69.,range))*step(.25,gHash(id+5.));
+      cLawn*=1.+(.05+.09*smoothstep(.3,.7,lwNoise(n*.023+3.)))*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.2,.6,wet)*(1.-smoothstep(35.,69.,range))*step(.25,gHash(id+5.));
+    }
+    float gCrown=0.;
+    if (A.x+A.y>.05 && range<260.) {
+      // Under crowns, a step off the paving (nearer, that channel is the paving's).
+      gCrown=C.g*smoothstep(.45,.9,(C.b*255.-128.)/32.);
+      vec4 mixed=lawnMix(n,gCrown);
+      float shown=1.-smoothstep(130.,260.,range);
+      vec2 heads=lawnBloom(uDay);
+      // Clover: darker and bluer than the grass, paler while it flowers. Thin turf lets last year's straw and the earth through.
+      cLawn=mix(cLawn,cLawn*vec3(.74,.97,.84)+vec3(.02,.021,.016)*heads.x,mixed.x*.85*shown*(1.-gRest));
+      vec3 thinned=mix(pal[1]*.95,pal[4],.12+.36*patchy);
+      cLawn=mix(cLawn,thinned,mixed.y*.46*shown);
+      cDry=mix(cDry,thinned,mixed.y*.4*shown);
+      cLawn*=1.+(.16*mixed.z*(patchy-.45)-.05*mixed.w)*shown;
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
     if (A.w>.02 && range>1700.) {
@@ -237,7 +253,7 @@ const KINDS={
     }
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn.
-    float gLitter=seasonWet().z*clamp(.07+.65*under+.9*A.w+.3*A.z,0.,1.);
+    float gLitter=seasonWet().z*clamp(.05+.5*under+.62*gCrown+.9*A.w+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
@@ -299,7 +315,7 @@ const KINDS={
       roadSheen=film*(.12+.3*damp+.58*pool)*(1.-smoothstep(170.,420.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
-        shade*=1.-.5*film;
+        shade*=1.-.5*film*(1.-.5*roadNight);
       #endif
       near*=shade;
       flatColor*=shade;
@@ -620,7 +636,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -693,7 +709,7 @@ export function createGroundMaterials(textures) {
       if (cls===3) return mix(p[3],p[2],.2);
       return turf;
     },
-    /** Grass cover: {tint:[r,g,b] linear, class}, or just the class for fine samples. Null off open ground. */
+    /** Grass cover: {tint:[r,g,b] linear, class, crown: 0..1 under trees that shed}, or just the class for fine samples. Null off open ground. */
     coverAt(cover,x,z,arid=false,classOnly=false) {
       const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size,plane=size*size*4;
       const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
@@ -719,7 +735,7 @@ export function createGroundMaterials(textures) {
         else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
       }
       if (cls===1 && edge<.3) cls=8;
-      return classOnly?cls:{tint:this.turf(mix4(plane*2)/255,at),class:cls};
+      return classOnly?cls:{tint:this.turf(mix4(plane*2)/255,at),class:cls,crown:edge>.5?data[c+1]/255:0};
     },
     setRegion(region) {
       // One continuous palette for the visit, independent of tile arrival order.

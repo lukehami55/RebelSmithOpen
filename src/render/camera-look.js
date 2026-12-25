@@ -1,6 +1,7 @@
 // The camera the world is seen through: how light becomes a picture (every tier) and what a lens does to it (high tier).
 import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
 import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
+import {env} from './environment.js';
 
 /**
  * The film curve, in place of three's ACES (chunks.js). ACES is a cinema print: heavy blacks, colours pushed apart. A phone or a dash
@@ -64,17 +65,17 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8};
+export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8,rate:.5};
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
 class MeterPass extends Pass {
   constructor() {
-    super('Meter');this.needsSwap=false;this.last=0;
+    super('Meter');this.needsSwap=false;this.last=0;this.clock=0;
     const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     this.targets=[make(),make()];this.reading=new Uniform(null);
     this.fullscreenMaterial=new ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,
-      uniforms:{frame:{value:null},before:{value:null},follow:{value:1},exposure:{value:1}},
+      uniforms:{frame:{value:null},before:{value:null},gone:{value:9},exposure:{value:1}},
       vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',
-      fragmentShader:/* glsl */`uniform sampler2D frame,before;uniform float follow,exposure;
+      fragmentShader:/* glsl */`uniform sampler2D frame,before;uniform float gone,exposure;
 void main(){
   float sum=0.,all=0.;
   for (int j=0;j<9;j++) for (int i=0;i<16;i++) {
@@ -85,13 +86,18 @@ void main(){
   }
   float want=clamp(pow(${METER.key}/exp(sum/all),${METER.part}),${METER.least.toFixed(2)},${METER.most.toFixed(2)});
   want=mix(want,1.+(want-1.)*.35,smoothstep(1.4,1.6,exposure)); // night has to stay night
-  gl_FragColor=vec4(mix(texture2D(before,vec2(.5)).r,want,follow),0.,0.,1.);
+  // Small changes are let be, and none goes faster than half a stop a second: driving through the shade of trees must not make the
+  // picture breathe, nor a fireball put the street out.
+  float was=texture2D(before,vec2(.5)).r,off=gone<1.5?log2(want/was):0.;
+  off*=smoothstep(.05,.3,abs(off))*(1.-exp(-gone/${METER.seconds.toFixed(2)}));
+  gl_FragColor=vec4(gone<1.5?was*exp2(clamp(off,-${METER.rate}*gone,${METER.rate}*gone)):want,0.,0.,1.);
 }`});
   }
   render(renderer,input) {
-    const u=this.fullscreenMaterial.uniforms,now=performance.now(),gone=(now-this.last)/1000,[a,b]=this.targets;
+    const u=this.fullscreenMaterial.uniforms,now=performance.now(),clock=env.uTime.value,[a,b]=this.targets;
     u.frame.value=input.texture;u.before.value=a.texture;u.exposure.value=renderer.toneMappingExposure;
-    u.follow.value=gone>1.5?1:1-Math.exp(-gone/METER.seconds);this.last=now; // after a cut or a pause it starts right
+    // The game's own time where it runs, so that a slow frame is not a long one. After a cut or a pause it starts right.
+    u.gone.value=clock>this.clock?clock-this.clock:(now-this.last)/1000;this.last=now;this.clock=clock;
     renderer.setRenderTarget(b);renderer.render(this.scene,this.camera);
     this.targets=[b,a];this.reading.value=b.texture;
   }

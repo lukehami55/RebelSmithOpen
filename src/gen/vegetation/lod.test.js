@@ -44,6 +44,32 @@ test('near cards occlude terrain while distant cards wait for the opaque scene, 
   lod.dispose();
 });
 
+test('plants near a point are found by square just as in a walk over all of them, also after tiles went',()=>{
+  const {lod}=garden(),form=lod.kinds.test.form;
+  form.group='shrub';form.name='boxwood';
+  let seed=7;
+  const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  const tile=(i,j)=>{
+    const n=60,data=new Float32Array(STRIDE*n);
+    for (let k=0;k<n;k++) data.set([(i+rnd())*80-3,0,(j+rnd())*80-3,0,1,.5+rnd(),1,0,1,1,1,0],k*STRIDE);
+    lod.addTile(i+','+j,[{kind:'test',data,count:n}]);
+  };
+  for (let i=-3;i<3;i++) for (let j=-3;j<3;j++) tile(i,j);
+  for (const key of ['0,0','-1,2','-3,-3']) lod.removeTile(key);
+  tile(0,0);
+  const quick=lod.about.bind(lod);
+  for (let k=0;k<300;k++) {
+    const x=rnd()*500-250,z=rnd()*500-250,reach=[.45,3,9,40][k%4];
+    const squares=[lod.felling.shrubs(x,z,reach),lod.felling.find(x,z,reach,'shrub')];
+    lod.about=()=>lod.cells;
+    assert.deepEqual(squares,[lod.felling.shrubs(x,z,reach),lod.felling.find(x,z,reach,'shrub')]);
+    lod.about=quick;
+  }
+  assert.ok(lod.felling.shrubs(20,20,40).length>20);
+  lod.dispose();
+  assert.equal(lod.squares.size,0);
+});
+
 test('far trees stand in for a tile that is late, and only there',()=>{
   const {lod}=garden(),imp=lod.prototypes.impostor,camera=new T.PerspectiveCamera(80,1,.1,5000);
   imp.farMaterial=new T.MeshBasicMaterial();

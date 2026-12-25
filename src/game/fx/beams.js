@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
 import {clamp} from '../core/math.js';
+import {ADD_LIGHT} from '../../render/add-light.js';
 
 const SPOTS=260,REACH=230,COLD=[1,.95,.84],RED=[1,.025,.012];
 
@@ -11,7 +12,7 @@ export function createBeams(scene) {
   const aSpot=look(SPOTS);
   const card=new THREE.PlaneGeometry(1,1);
   card.setAttribute('aLook',aSpot);
-  const spotMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  const spotMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,
     vertexShader:'attribute vec4 aLook;varying vec2 vQ;varying vec4 vLook;void main(){vQ=uv*2.-1.;vLook=aLook;vec4 c=viewMatrix*vec4(instanceMatrix[3].xyz,1.);float s=length(instanceMatrix[0].xyz);c.xyz*=max(.2,1.-.25/max(length(c.xyz),.3));c.xy+=position.xy*s*(1.+length(c.xyz)*.012);gl_Position=projectionMatrix*c;}',
     fragmentShader:'varying vec2 vQ;varying vec4 vLook;void main(){float r=length(vQ),a=pow(max(0.,1.-r),2.6)*.7+exp(-r*r*26.)*1.3;gl_FragColor=vec4(vLook.rgb*a*vLook.a,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
   const spots=new THREE.InstancedMesh(card,spotMaterial,SPOTS);

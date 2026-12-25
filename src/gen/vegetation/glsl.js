@@ -92,6 +92,8 @@ vec2 vegSeason(float code,float height) {
   // Young oaks (and beeches) hold some dead leaves all winter, old ones hardly ever; desert leaflets drop only half.
   if (c==4.) leaf=max(leaf,.42*smoothstep(.7,.8,r-.2*smoothstep(7.,15.,height))*smoothstep(.6,1.,uAutumn));
   if (c==7.) leaf=max(leaf,.45);
+  // Grasses go to straw and stand all winter, a little thinner.
+  if (c==8.) leaf=max(leaf,.94-.3*r);
   // Pears, cherries and crabapples flower on bare wood before they leaf.
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
   return vec2(leaf,turned);
@@ -137,8 +139,8 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   // Dull, as a whole crown is: beside the bright leaves of a close-up it holds shade, brown edges and leaves still green. Among red
   // maples as many go orange and yellow as red.
   vec3 hue=c<1.5?mix(vec3(.76,.42,.13),vec3(.6,.21,.1),r):c<2.5?mix(vec3(.68,.42,.13),vec3(.57,.17,.095),smoothstep(.2,.8,r)):c<3.5?mix(vec3(.7,.48,.14),vec3(.6,.54,.18),gold)
-    :c<4.5?mix(vec3(.44,.26,.115),vec3(.34,.2,.1),r):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):vec3(.5,.5,.18);
-  hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
+    :c<4.5?mix(vec3(.44,.26,.115),vec3(.34,.2,.1),r):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r);
+  if (c<7.5) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));

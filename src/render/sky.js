@@ -34,6 +34,8 @@ const SKYLIGHT=[
 ];
 // The colour of cloud in its own shade.
 const EVEN=[.97,1,1.06];
+// Street lamps on the underside of cloud: half new white ones, half old amber.
+const TOWN=[1,.86,.7];
 const LUMA=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
 // A camera sets its white by the sun it is under, so by day the sun is hardly yellow; only a low one shows its colour.
 const SUN=[[-5,[1,.42,.18],0],[0,[1,.46,.2],.36],[3,[1,.49,.21],2.4],[8,[1,.65,.37],3.35],[16,[1,.82,.61],3.65],[30,[1,.925,.79],3.76],[40,[1,.95,.85],3.84],[90,[1,.965,.9],3.94]];
@@ -307,7 +309,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.hour=env.uHour.value=((next%24)+24)%24;
       lat=latitude;
       const s=sunAt(sky.hour,lat),e=s.elevation,day=smooth(4,17,e),dusk=smooth(-9,-1,e)*(1-smooth(14,30,e));
-      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud),{night,contrast,thin,cover}=airState;
+      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud),{night,contrast,thin}=airState,cover=Math.max(airState.cover,smooth(.6,.8,kind.veil)*night);
       // view.air sets the base extinction on entering a biome. Never compound it on repeated time changes.
       if (scene.fog?.isFogExp2) {
         if (scene.fog.density!==appliedDensity) baseDensity=scene.fog.density;
@@ -317,7 +319,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       const state={sun,day,night,contrast,thin,cover,zenith:at(TABLE,e,1),away:at(TABLE,e,2),toward:at(TABLE,e,3)};
       // Under a whole sky of cloud there is no sunset to see. A front's own cloud is grey at any hour.
       state.toward=mix(state.toward,EVEN.map(w=>w*.6*LUMA(state.toward)),kind.veil*.85*(1-day));
-      state.ceiling=EVEN.map(w=>w*.92*LUMA(state.away));
+      // At night low cloud is lit from below, by the town: that is why a wet night in a street is never black.
+      const town=env.town.value*night*cover;
+      state.ceiling=EVEN.map((w,k)=>w*.92*LUMA(state.away)+TOWN[k]*town*.028);
       turn=Math.atan2(sun.z,sun.x);
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
@@ -353,7 +357,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       env.uSunColor.value.copy(sky.light.colour).multiplyScalar(airState.direct*kind.direct*(up?1:luna.strength));
       // Cloud gives its light back evenly and without its blue. Once the sun is down a grey sky is no brighter than a clear one.
       const more=1+(kind.more-1)*smooth(-2,22,e),plain=at(SKYLIGHT,e,1),veil=Math.max(kind.veil,cover),even=EVEN.map(w=>w*LUMA(plain));
-      state.light=mix(plain,even,veil).map(w=>w*(more+(1.25-more)*airState.storm));
+      state.light=mix(plain,even,veil).map((w,k)=>w*(more+(1.25-more)*airState.storm)+TOWN[k]*town*.13);
       project(state);
         const old=target;
       target=pmrem.fromScene(studio,0,.1,10);

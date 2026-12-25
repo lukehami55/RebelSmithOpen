@@ -62,7 +62,7 @@ export function createView(canvas,settings,tier) {
     env.uMirror.value=1;
     const light=meter();
     composer.addPass(light.pass);
-    composer.addPass(new EffectPass(camera,streetMirror(camera),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    composer.addPass(new EffectPass(camera,streetMirror(camera,glow),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
   }
   function resize() {
@@ -103,6 +103,8 @@ export function createView(canvas,settings,tier) {
       renderer.setRenderTarget(target);
       return Promise.all([done,veil?.warm(renderer)]).then(([result])=>{sendTextures(renderer,scene,sent);return result;});
     },
+    /** Sends the pictures of what has come into the scene since the last time. */
+    send() {sendTextures(renderer,scene,sent);},
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {
       const target=renderer.getRenderTarget();

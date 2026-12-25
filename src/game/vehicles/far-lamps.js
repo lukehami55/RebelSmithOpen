@@ -2,13 +2,14 @@
 // pixels, coming in where the near bloom (fx/beams.js) goes, out to the far edge of traffic. One draw, nothing by day.
 import * as THREE from 'three';
 import {env} from '../../render/environment.js';
+import {ADD_LIGHT} from '../../render/add-light.js';
 
 const MAX=1600;
 
 export function createFarLamps(parent) {
   const geometry=new THREE.PlaneGeometry(1,1),look=new THREE.InstancedBufferAttribute(new Float32Array(MAX*4),4);
   geometry.setAttribute('aLook',look);
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{uPx:{value:1/900}},
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,uniforms:{uPx:{value:1/900}},
     vertexShader:`attribute vec4 aLook;uniform float uPx;varying vec2 vQ;varying vec4 vLook;
       void main(){vQ=uv*2.-1.;vLook=aLook;vec4 c=viewMatrix*vec4(instanceMatrix[3].xyz,1.);float d=-c.z;
       // Pulled toward the eye so the body's own front never hides its lamp; at least 2.4 pixels across.

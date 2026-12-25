@@ -255,6 +255,7 @@ self.onmessage=({data})=>{
   else if (data.type==='horizon') horizon(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
+  else if (data.type==='ease') turns.ease(data.on);
   else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player);}
   else if (data.type==='sched') setSched(data.list);
   else if (data.type==='writer') cache.attach(data.port);

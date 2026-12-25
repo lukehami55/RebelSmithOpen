@@ -1,9 +1,10 @@
 // Tracers: short-lived streaks along a shot, instanced.
 import * as THREE from 'three';
+import {ADD_LIGHT} from '../../render/add-light.js';
 
 const COUNT=28;
 export function createTracers(scene) {
-  const geometry=new THREE.PlaneGeometry(1,1),material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+  const geometry=new THREE.PlaneGeometry(1,1),material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,side:THREE.DoubleSide,
     vertexShader:'varying vec2 vQ;void main(){vQ=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
     fragmentShader:'varying vec2 vQ;void main(){float a=pow(max(0.,1.-abs(vQ.y)),1.5)*smoothstep(-1.,.75,vQ.x)*smoothstep(1.,.86,vQ.x);gl_FragColor=vec4(vec3(3.2,2.2,1.)*a,a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
   const mesh=new THREE.InstancedMesh(geometry,material,COUNT),list=Array.from({length:COUNT},()=>({t:1,life:0,length:1,a:new THREE.Vector3(),b:new THREE.Vector3()}));
