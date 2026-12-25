@@ -59,6 +59,16 @@ test('looked at only when the eye may have crossed a bound, each packet stands a
   }
   assert.ok(looks<700,looks+' looks in 3000 frames');
 });
+test('what a tile still waits for from its worker is left alone',()=>{
+  const {tile,at}=setup(),rest=tile.rest={trim:true,lanes:true};
+  for (const x of [0,400,560,100]) at(x);
+  assert.equal(tile.rest,rest);
+  assert.deepEqual(rest,{trim:true,lanes:true});
+  const {tile:whole,near,at:go}=setup();
+  for (const x of [0,400,560,100]) go(x);
+  near.again(whole);
+  assert.ok(!('rest' in whole),'a tile that came whole waits for nothing');
+});
 test('what was destroyed meanwhile does not come back, and what was changed stays out',()=>{
   const {near,world,packet,at}=setup(),told=[];
   near.hooks.add((t,p)=>told.push(p));

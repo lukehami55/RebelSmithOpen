@@ -21,13 +21,13 @@ export class NearDetail {
     const out=[],meshes=new Map(tile.group.children.map(m=>[m.userData.packet,m]));
     for (const packet of tile.packets) if (packet.fade) out.push({tile,packet,mesh:meshes.get(packet) ?? null});
     tile.fadeMost=out.reduce((n,e)=>Math.max(n,e.packet.fade[1]),0);
-    tile.rest=0;
+    tile.calm=0;
     return out;
   }
   /** Its meshes were shown or hidden by another hand: each is looked at anew. */
   again(tile) {
-    tile.rest=0;
-    for (const e of tile.fading ?? []) e.rest=0;
+    tile.calm=0;
+    for (const e of tile.fading ?? []) e.calm=0;
   }
   update(x,z,eye) {
     for (const mesh of this.warming.splice(0)) {mesh.frustumCulled=true;mesh.geometry.setDrawRange(0,Infinity);}
@@ -35,11 +35,11 @@ export class NearDetail {
     if (at) {this.gone+=Math.hypot(eye.x-at.x,eye.y-at.y,eye.z-at.z);at.x=eye.x;at.y=eye.y;at.z=eye.z;} else this.at={x:eye.x,y:eye.y,z:eye.z};
     const {gone}=this;
     for (const tile of this.world.tiles.values()) {
-      if (tile.rest>gone || !tile.fading.length || !tile.out && gapTo(x,z,tile.tx,tile.tz)>tile.fadeMost+OPEN+60) continue;
+      if (tile.calm>gone || !tile.fading.length || !tile.out && gapTo(x,z,tile.tx,tile.tz)>tile.fadeMost+OPEN+60) continue;
       tile.out=0;
-      let rest=Infinity;
+      let calm=Infinity;
       for (const e of tile.fading) {
-        if (!(e.rest>gone)) {
+        if (!(e.calm>gone)) {
           const {packet}=e,end=packet.fade[1],away=Math.sqrt(boxGap2(packet.bounds,eye));
           let still=Infinity; // metres to the nearest bound that means something to it as it is
           if (e.mesh) {
@@ -51,12 +51,12 @@ export class NearDetail {
             still=away-end-OPEN;
             if (still<0) wanted.push({e,short:away-end});
           }
-          e.rest=gone+still-SLACK;
+          e.calm=gone+still-SLACK;
         }
         if (e.mesh) tile.out++;
-        if (e.rest<rest) rest=e.rest;
+        if (e.calm<calm) calm=e.calm;
       }
-      tile.rest=rest;
+      tile.calm=calm;
     }
     this.wanted=0;
     if (!wanted.length) return;
@@ -73,7 +73,7 @@ export class NearDetail {
     spread(packet);
     for (const p of packet.parts ?? []) if (destroyed.has(p.id)) {packet.index.fill(packet.index[p.start],p.start,p.start+p.count);packet.touched=true;}
     const mesh=e.mesh=this.world.mesh(packet,tile.source);
-    e.rest=tile.rest=0;
+    e.calm=tile.calm=0;
     if (!mesh) {tile.fading.splice(tile.fading.indexOf(e),1);return;}
     tile.group.add(mesh);
     tile.out=(tile.out ?? 0)+1;
