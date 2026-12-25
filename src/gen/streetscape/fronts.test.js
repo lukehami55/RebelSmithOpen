@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acrossKerb,depthOf,entrancesOf,frontReader,frontWalks,layFronts,openness,signs,standardDepth} from './fronts.js';
+import {acrossKerb,depthOf,entrancesOf,frontReader,fronting,frontWalks,layFronts,openness,signs,standardDepth} from './fronts.js';
 import {insidePolygon} from '../../data/geography.js';
 
 // A street along z=0, 5 m from its middle to each kerb, and what the aerial shows behind the right-hand one: look(depth, x).
@@ -70,4 +70,14 @@ test('a divided street has a front on its right only, a lawn needs none, and an 
   assert.ok(left(lay({}))>0);assert.equal(left(lay({},look)),0);
   assert.equal(gaps.length,1);
   assert.ok(gaps[0].back.every(p=>p[1]>6.4 && p[1]<16),'behind the strip');
+});
+
+test('one dull reading does not break a strip, and a plain entrance still does',()=>{
+  const strip=Array(40).fill(-1.5),dull=[...strip];dull[12]=.7;dull[13]=.6;dull[25]=1;
+  assert.equal(fronting(dull,true).reduce((a,b)=>a+b),0);
+  const real=[...strip];real.fill(1.9,18,23);
+  assert.deepEqual([...fronting(real,true)].flatMap((v,i)=>v?[i]:[]),[18,19,20,21,22]);
+  // The map's own entrance stands whatever the picture says, and no wider than the map has it.
+  const mapped=[...strip];mapped[8]=mapped[9]=Infinity;
+  assert.deepEqual([...fronting(mapped,true)].flatMap((v,i)=>v?[i]:[]),[8,9]);
 });

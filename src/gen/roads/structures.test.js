@@ -20,7 +20,7 @@ test('a compatible guard joins the end treatment and its collider, stopping befo
     const points=[[11,6.5],[35,6.5]],walls=[];
     terminal({edge:{rank:5}},{line:[[0,0],[32,0]]},[0,6],.86,{
       guards:[{kind:'guard_rail',points:reverse?points.toReversed():points}],
-      base:()=>0,own:()=>true,concrete:{quad(){}},kit:{beam(){}},solid:c=>walls.push(c),
+      base:()=>0,own:()=>true,concrete:{quad(){}},kit:{steel:new MeshBuilder('bridgeSteel',{color:true})},solid:c=>walls.push(c),
       blocked:x=>blocked && x>8,
     });
     const end=walls.at(-1).ring[1];

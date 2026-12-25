@@ -12,6 +12,8 @@ import {specLines} from '../streets2/lines.js';
 import {bayOf} from './sides.js';
 import {shoulderOnly,turnGuide} from './turn-paint.js';
 import {turnOffset} from './slip-turn.js';
+import {roadFinish} from './surface.js';
+import {hashString} from '../../core/rng.js';
 export {sidesAt};
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
@@ -259,22 +261,31 @@ export function dashRuns(edge,s0,s1) {
   return out.sort((a,b)=>a[0]-b[0]);
 }
 
-// (roads-y3 wear) World-fixed value noise, so a track's strength agrees whichever tile lays it.
+// World-fixed value noise, so a lane's wear agrees whichever tile lays it.
 const wHash=(i,j)=>{let h=Math.imul(i|0,374761393)+Math.imul(j|0,668265263);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296;};
 function wNoise(x,z) {
   const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j,a=u*u*(3-2*u),b=v*v*(3-2*v);
   return (wHash(i,j)*(1-a)+wHash(i+1,j)*a)*(1-b)+(wHash(i,j+1)*(1-a)+wHash(i+1,j+1)*a)*b;
 }
-const TRACK=[.03,.03,.03],RIM=.45,GAUGE=.88;
-/** Two soft dark tracks down the middle of every lane between adjacent lines (0.88 m either side of its middle), worn to a different
- *  depth along the way (world-fixed noise), faded in and out at the ends. The lines' own easing is followed, so tracks stay in lane. */
-function tyreTracks(wear,edge,lines,j,s0,s1) {
-  if (s1-s0<8 || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
+/** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; slabs of concrete; a shoulder, where nobody
+ *  drives; and from `lane` up its number across the road (three bits), so that lanes side by side do not wear alike. */
+export const SHEET={joint:1,slab:2,shoulder:4,lane:8},STEP=4,ROOM=16;
+/**
+ * The lane sheet: one ribbon over every lane between adjacent lines, which darkens the pavement the way years of use do
+ * (render/lane-sheet.js draws it: the oil strip, the joints between lanes, sealed cracks, patches, the cuts of a concrete road).
+ * uv: metres right of the middle of the traffic; metres along the mapped street, so neighbouring lanes, pieces and tiles share one crack.
+ * colour: how much traffic (red), the pavement's age (green, filled in by gen/ground/index.js), what it is (blue: SHEET), and how far its
+ * right-hand side lies from the middle of the traffic (alpha, in sixteenths of its range).
+ */
+function laneSheet(wear,edge,lines,j,s0,s1) {
+  if (s1-s0<8) return;
+  const finish=roadFinish(edge);
+  if (finish && finish!==3 || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
   const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
   const mid=(s0+s1)/2;
   // A lane bounded by the kerb, not a line: the pavement's edge (less its gutter) bounds it. An unmarked two-way street: its middle.
-  const [left,right]=sidesAt(edge,mid),gutter=edge.curbed?.5:.3;
-  for (const o of [-left+gutter,right-gutter,...(!edge.oneway && !lines.length?[0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o)<1.1)) offs.push(()=>o);
+  const gutter=edge.curbed?.5:.3,rims=[s=>-sidesAt(edge,s)[0]+gutter,s=>sidesAt(edge,s)[1]-gutter];
+  for (const o of [...rims,...(!edge.oneway && !lines.length?[()=>0]:[])]) if (!offs.some(f=>Math.abs(f(mid)-o(mid))<1.1)) offs.push(o);
   const order=offs.map((f,i)=>[f(mid),i]).sort((p,q)=>p[0]-q[0]);
   if (edge.turnFit) {
     const {width,forward}=laneOffsets(edge);
@@ -287,34 +298,38 @@ function tyreTracks(wear,edge,lines,j,s0,s1) {
   const busy=edge.aadt>0?Math.min(1,.24+.68*Math.sqrt(edge.aadt/(lanes*5500))):Math.min(1,.12+.12*(edge.rank ?? 4));
   // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
+  // No two streets are cracked alike: each has its own stretch of the pattern.
+  const phase=edge.phase ?? {at:0,dir:1,scale:1},start=(hashString(String(edge.osm ?? edge.id ?? ''))>>>0)%997*4;
   let list;
   for (let k=1;k<order.length;k++) {
     const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
+    if (gap<.9 || gap>11 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
     // The wide shoulder beyond a merge is not a second travelled lane.
-    if (edge.oneway && !edge.link && edge.lanes[0]===1 && shoulderOnly(edge) &&
-        A(mid)>laneOffsets(edge).forward[0]) continue;
-    if (gap<2.7 || gap>5.2 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
-    list??=samples(slice(edge.points,s0,s1),6);
+    const shoulder=gap<2.7 || edge.oneway && !edge.link && edge.lanes[0]===1 && shoulderOnly(edge) && A(mid)>laneOffsets(edge).forward[0];
+    list??=samples(slice(edge.points,s0,s1),STEP);
     if (list.length<2) continue;
     // On a controlled approach, the incoming tracks persist nearly to
     // the bar. Keep the ordinary fade on the departing side and at gaps.
     const forward=edge.oneway || (A(mid)+B(mid))*.5>(edge.axis ?? 0);
     const stop=forward?wear.brakeB:wear.brakeA;
-    for (const side of [-1,1]) {
-      const put=list.map(v=>{
-        const s=s0+v.s,c=(A(s)+B(s))/2,half=(B(s)-A(s))/2,o=c+side*Math.min(GAUGE,half-.7),x=v.x-v.dz*o,z=v.z+v.dx*o;
-        const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
-        const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
-        return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,o,k:Math.max(0,ends)*busy*(.4+.6*n)};
-      });
-      for (let i=1;i<put.length;i++) {
-        const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.o+v.x-v.dz*v.o)/2,mz=(u.z+u.dx*u.o+v.z+v.dx*v.o)/2;
-        if (!wear.inside(mx,mz)) continue;
-        // Across: clear rim, worn middle, clear rim (alpha by vertex).
-        const ids=[];
-        for (const w of [u,v]) for (const [d,a] of [[-RIM,0],[0,.3],[RIM,0]]) ids.push(wear.vertex(w.x-w.dz*(w.o+d),w.z+w.dx*(w.o+d),[...TRACK,a*w.k]));
-        for (let q=0;q<2;q++) wear.index.push(ids[q],ids[q+1],ids[q+3],ids[q+1],ids[q+4],ids[q+3]);
-      }
+    // On a wide street without lane lines people drive beside its middle and park along the rest.
+    const inner=!edge.oneway && gap>5.2?(forward?s=>A(s)+2:s=>B(s)-2):s=>(A(s)+B(s))/2;
+    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:0)|(shoulder?SHEET.shoulder:0)|(k&7)*SHEET.lane;
+    const put=list.map(v=>{
+      const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
+      const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
+      const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
+      return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,a,b,c,k:shoulder?0:Math.max(0,ends)*busy*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
+    });
+    const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
+      wear.uv.push(o-w.c,w.at);
+      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,.47,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
+    });
+    for (let i=1;i<put.length;i++) {
+      const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.c+v.x-v.dz*v.c)/2,mz=(u.z+u.dx*u.c+v.z+v.dx*v.c)/2;
+      if (!wear.inside(mx,mz)) continue;
+      const p=row(u),r=row(v);
+      for (let q=0;q<2;q++) wear.index.push(p[q],p[q+1],r[q],p[q+1],r[q+1],r[q]);
     }
   }
 }
@@ -604,7 +619,7 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
-  if (!guide && paint.wear && !edge.bridge && !edge.tunnel) tyreTracks(paint.wear,edge,lines,j,s0,end);
+  if (!guide && paint.wear && (!edge.bridge || paint.wear.over) && !edge.tunnel) laneSheet(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;
