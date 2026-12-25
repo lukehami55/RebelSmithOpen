@@ -247,7 +247,7 @@ export function buildChurch(sink,p,tile,ctx) {
   const {reg,seed}=p,g=gradeAlong(tile,reg.ring),hall=worshipHall(p,g),{floor,height:eave}=hall;
   worshipTops(sink,p,hall);
   if (!hall.nave) return buildCivic(sink,{...p,finish:{...p.finish,...p.finish.church}},tile,ctx,hall);
-  if (p.worship?.top==='cross') churchBoard(sink,p,tile,mainFront(ringEdges(reg.ring,p)));
+  // The shared roadside monument planner owns detached congregation signs.
   const {code,colour}=p.finish.church,solids=hall.pitch.solids,place=placement(reg.frame,floor);
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
@@ -277,31 +277,6 @@ export function buildChurch(sink,p,tile,ctx) {
     }
   }
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
-}
-
-
-function churchBoard(sink,p,tile,front) {
-  const text=plain(p.b.name);
-  if (!front || front.len<8 || !text || !tile.surfaceAt || !tile.padded || !tile.vectors) return;
-  const space=spaceOf(tile);
-  for (const s of [front.len*.2,front.len*.8]) for (const d of [11,7,4]) {
-    const [x,z]=front.at(s,d),area={x,z,r:2};
-    if (!space.known(x,z) || space.blocker('stand',area,{road:.8,y1:2.3})) continue;
-    const y=tile.height(x,z);
-    if ([-1.9,0,1.9].some(k=>{
-      const pt=front.at(s+k,d);
-      return !/^(grass|lawn|ground)$/.test(tile.surfaceAt(...pt)) || Math.abs(tile.height(...pt)-y)>.28;
-    })) continue;
-    const c=rgb('#e8e1d2');
-    if (!nameBoard(sink,front,{s,w:3.8,y:y+.85,o:d},text,c,.31)) return;
-    space.claim('stand',area,{id:'b:'+p.id,owner:'b:'+p.id,y1:2.3});
-    for (const k of [-1.56,1.56]) {
-      const [x,z]=front.at(s+k,d-.08);
-      box(sink.buf('bldgTrim'),front.F,s+k-.08,s+k+.08,y-.32,y+.85,d-.16,d,c,[FINISH.paint,0],'du');
-      sink.colliders.push({type:'cylinder',x,z,r:.1,y0:y-.32,y1:y+.85,kind:'pole'});
-    }
-    return;
-  }
 }
 
 // A small pediment shelters the door of a gable-ended nave. Keep both
