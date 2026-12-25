@@ -380,7 +380,8 @@ export function generateProps(tile) {
     posted.add(d.id);
     const m=d.mouth,random=rng(hashPoint(...fixedOf(m.x,m.z,tile.origin),9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
     // Just behind the curb: the mouth looks down the drive to the street.
-    for (const k of [side,-side]) {
+    // In streets from before the war the post is brought to the door (homefront/odds.js letters).
+    if (!(d.edge.curbed && tile.housing?.at(m.x,m.z)?.year<1950)) for (const k of [side,-side]) {
       const s=Math.abs(shift)*k,spot=put.settle('mailbox',m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});
       if (spot && clear(spot[0],spot[1],.8)) {place('mailbox',spot,Math.atan2(m.dirX,m.dirZ),{variant:Math.floor(random()*3)},.08,1.2);break;}
     }

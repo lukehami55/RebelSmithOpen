@@ -6,11 +6,11 @@ import {area as ringArea,cleanRing,inside,centroid,edgeDistance,segmentDistance,
 import {regularize,extentOf} from './regularize.js';
 import {decomposeSkew} from './skew.js';
 import {worshipSites,worshipStyle} from './worship.js';
-import {classify,massing,FAMILY} from './classify.js';
+import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
-import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
+import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
@@ -46,6 +46,7 @@ export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker'
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
 export const isSlab=region=>SLAB.has(region.biome);
 const REACH_ROAD=44;
+const NEW_ENGLAND=new Set([9,23,25,33,44,50]); // state codes of the census
 const median=list=>{if (!list.length) return 0;const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1];};
 const boxGap=(a,b)=>Math.max(0,Math.max(a[0]-b[2],b[0]-a[2]),Math.max(a[1]-b[3],b[1]-a[3]));
 const key=b=>`${b.part?'p':''}${b.id}:${Math.round(b.box[0]*2)},${Math.round(b.box[1]*2)},${b.minHeight}`;
@@ -198,7 +199,9 @@ export function planBuildings(tile) {
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.fix[0]/60),Math.floor(r.f.fix[1]/60),5))()<.3?3:2;
     commercialEvidence(r,ctx,tile);
-    r.kind=sites.has(r.b)?'church':classify(r.f);
+    const group=tile.housing?.at(r.f.x,r.f.z);
+    if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
+    r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
@@ -533,7 +536,10 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
-    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip)};
+    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip),
+      seed:f.seed,year:built?.year ?? 1975,tall:f.levels>=2 || b.height>=6.2 || !f.levels && !b.height && (built?.low ?? .6)<.5};
+    // A row house opens at one end of its front, whichever builder it goes to.
+    const atEnd=()=>{const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],run=nu?v1-v0:u1-u0,s=Math.max(0,run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);return [(u0+u1)/2+nu*(u1-u0)/2-nv*s,(v0+v1)/2+nv*(v1-v0)/2+nu*s];};
     if (kind==='townhouse') p.design=designTownhouse(o);
     else if (kind==='mobilehome') {
       Object.assign(p.style,mobileStyle(p,rng((f.seed^0x51d)>>>0)));
@@ -541,11 +547,15 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     } else if (kind==='rowhouse') {
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
       const flat=obs?.good?obs.flat:f.near.touching && random()<(district.group==='northeast'?.8:.5);
-      if (form?form!=='flat':!flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+      if (form?form!=='flat':!flat) p.design=designHouse({...o,old:true,noGarage:true,entry:atEnd(),massing:{...mass,mapped:0}});
     } else if (kind==='tripledecker') {
-      if (form?form!=='flat':obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,massing:{...mass,mapped:0}});
+      if (form?form!=='flat':obs?.good && !obs.flat) p.design=designHouse({...o,old:true,noGarage:true,entry:atEnd(),massing:{...mass,mapped:0}});
     } else if (!p.flat) p.design=designHouse(o);
-    if (kind==='house' && !p.design) ringEntry(p,random,hint);
+    if (kind==='house' && !p.design) {
+      const e=p.flat && entryOf(o);
+      if (e) {p.ringDoor=worldAnchor(p,e.door);if (e.garage) p.ringGarage={...worldAnchor(p,e.garage),width:e.garage.w};}
+      else ringEntry(p,rng((f.seed^0x3c6e)>>>0),hint);
+    }
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
       // Door at one end of the street wall, as residential.js builds it.
       const a=sideAnchor(p,side),s=Math.max(0,a.run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);

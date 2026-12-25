@@ -4,6 +4,7 @@
 import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
+import {HOME,planHomeFront} from './foundation.js';
 
 const CATALOGUE={
   arid:{row:['creosote','agave','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
@@ -113,7 +114,9 @@ function approaches(frontage) {
 
 /** One recipe per building; bounded to about 60 pieces. */
 export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingPlan?.frontage?.find(f=>f.id===b.id)) {
-  if (!b.outer || b.area<55 || b.area>9000 || b.part) return;
+  if (!b.outer || b.part) return;
+  if (frontage && b.area<420 && HOME.test(frontage.kind)) {planHomeFront(tile,site,b,put,beds,frontage,(...wall)=>greenBeside(canopy,...wall));return;}
+  if (b.area<55 || b.area>9000) return;
   const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(localRegion(tile,cx,cz)),house=b.area<420;
   const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
   if (recipe==='bare') return;

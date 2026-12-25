@@ -114,6 +114,18 @@ const rows=[
   ['yard.driveHoop','1.31 × 3.8 × 1.13','gen/yards/pieces.js:95','gen/yards/plan.js:167','03'],
   ['yard.grill','1.2 × 1.36 × 0.55','gen/yards/pieces.js:102','gen/yards/plan.js:77','0'],
   ['yard.patioSet','1.5 × 0.95 × 2.06','gen/yards/pieces.js:108','gen/yards/plan.js:76','15'],
+  ['home.flag','0.14 × 2.18 × 1.26','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','0'],
+  ['home.rocker','0.63 × 1.16 × 0.95','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','35'],
+  ['home.swing','1.38 × 2.02 × 0.61','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','35'],
+  ['home.pot','0.57 × 0.73 × 0.52','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','16'],
+  ['home.basket','0.59 × 0.7 × 0.56','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','6'],
+  ['home.letters','0.38 × 0.29 × 0.14','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','1'],
+  ['home.aircon','0.84 × 0.7 × 0.77','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','0'],
+  ['home.dish','0.56 × 0.78 × 0.86','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','0'],
+  ['home.hose','0.41 × 0.97 × 0.25','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','4'],
+  ['home.bike','1.62 × 0.98 × 0.57','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','4'],
+  ['home.trike','0.56 × 0.55 × 0.96','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','345'],
+  ['home.lamp','0.26 × 2.44 × 0.3','gen/homefront/pieces.js:1','gen/homefront/dress.js:1','0'],
   ['yard.trampolineNet','3.58 × 1.68 × 3.58','gen/yards/pieces.js:141','gen/yards/plan.js:89','net'],
 ];
 const palettes={netPost:[8,9],netPostTall:[8,9,10],hoop:[11],dugout:[0,4,5,6],scoreboard:[0,4,5,6],gate:[8,11],flag:[0,5,3],cornerFlag:[0,4,5,6],
@@ -128,9 +140,11 @@ const netSports={net:['tennis','pickleball','volleyball','beachvolleyball','badm
 const soil=['infield-tan','infield-pale','infield-red','infield-brown'];
 const shed={7:[1,1,1],3:[.75,.75,.78],5:[.62,.6,.56],1:[.8,.75,.65]};
 const names={netBand:'Net top tape',centreStrap:'Net centre strap',netPostTall:'Volleyball net post',netPost:'Low net post',pile:'Dock pile',base:'Base bag',mound:'Pitching mound',stake:'Horseshoe stake',flag:'Golf flag',yardPost:'Golf distance post',cart:'Golf cart',acUnit:'Air conditioner'};
+const HOME={flag:['House flag',[]],rocker:['Rocking chair',[18,8,1,20,9]],swing:['Porch swing',[18,20,1]],pot:['Flower pot',[7,1,12,8,14,5,0]],basket:['Hanging basket',[5,3,0,14]],letters:['Wall letter box',[8,18,11,10]],
+  aircon:['Window air conditioner',[]],dish:['Satellite dish',[]],hose:['Hose reel',[9,4,8]],bike:['Bicycle',[0,5,6,8,2,3,9]],trike:['Tricycle',[0,6,2,3,13]],lamp:['Yard lamp',[]]};
 export const equipment=rows.map(([id,size,model,plan,slots])=>{
-  const [prefix,k]=id.split('.'),net=slots==='net',options=[],fixed=['Unscaled model measures '+size+' m (width × height × depth).','The material ignores the extra placement value.'];
-  const schemes=prefix==='yard'&&k==='cart'?[8,9,0,11]:palettes[k] ?? [];
+  const [prefix,k]=id.split('.'),home=prefix==='home'?HOME[k]:null,net=slots==='net',options=[],fixed=['Unscaled model measures '+size+' m (width × height × depth).','The material ignores the extra placement value.'];
+  const schemes=home?home[1]:prefix==='yard'&&k==='cart'?[8,9,0,11]:palettes[k] ?? [];
   if(net) {
     options.push(choice('variant','Mesh pattern',netPatterns.map((label,value)=>({value,label})),k==='gateNet'?'context':'manual',netDefault[k],k==='gateNet'?'Fence colour selects galvanised (0) or black (4).':'Game uses '+netPatterns[netDefault[k]]+'.'));
     fixed.push('Fabric uses its own thread colour and ignores instance tint.');
@@ -146,11 +160,11 @@ export const equipment=rows.map(([id,size,model,plan,slots])=>{
   if(k==='teeSign')fixed.push('The tee planner sends park green (9). No vertex reads the scheme.');
   if(id==='yard.grill')fixed.push('The yard planner sends black (8). Its cast body has no palette slots.');
   if(k==='yardPost') fixed.push('100 yards uses scheme 5, 150 uses 3, and 200 uses 0.');
-  const family={sport:'Sports equipment',site:'Park furniture',golf:'Golf equipment',yard:'Yard equipment',range:'Golf equipment',mini:'Golf equipment'}[prefix];
-  const name=id==='yard.cart'?'Kerbside cart':names[k] ?? words(k);
+  const family={sport:'Sports equipment',site:'Park furniture',golf:'Golf equipment',yard:'Yard equipment',range:'Golf equipment',mini:'Golf equipment',home:'House fronts'}[prefix];
+  const name=home?home[0]:id==='yard.cart'?'Kerbside cart':names[k] ?? words(k);
   return piece({id,name,family,what:k.startsWith('yardBoard')?'A fixed distance board marked '+k.slice(9)+' yards.':name+' used in '+family.toLowerCase()+'.',
     source:['src/'+model,...(plan?['src/'+plan]:[]),'src/gen/recreation/assemble.js:10','src/gen/recreation/materials.js:'+(net?87:49),'src/gen/recreation/palette.js:4'],
-    evidence:[{sport:'Mapped sport, playing dimensions, paint and site boundaries.',site:'Paths, park or pool outlines and room around other equipment.',yard:'House frontage, yard depth, infrared and aerial shapes.',golf:'Mapped course features and measured mowing outlines.',range:'Mapped ranges, golf venues by place, the outfield read from the picture.',mini:'A mini golf place and its artificial turf in the picture.'}[prefix]],
+    evidence:[{sport:'Mapped sport, playing dimensions, paint and site boundaries.',site:'Paths, park or pool outlines and room around other equipment.',yard:'House frontage, yard depth, infrared and aerial shapes.',golf:'Mapped course features and measured mowing outlines.',range:'Mapped ranges, golf venues by place, the outfield read from the picture.',mini:'A mini golf place and its artificial turf in the picture.',home:'Years of building and region of the home, its porch, windows and door.'}[prefix]],
     options,fixed,colour:!net,yawSet:plan?'context':'manual',
     axes:['sport.net','sport.netBand','sport.centreStrap','sport.gateNet'].includes(id)&&size.endsWith(' × 0')?'xy':'xyz',
     build:o=>{

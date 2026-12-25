@@ -31,6 +31,31 @@ export function addFrontGable(plan,o,list,garage,door) {
   }
 }
 
+/**
+ * Dormers in the front slope of an old house: a pair or three on a cape, one broad one over a bungalow or a foursquare. A scan of a point or
+ * two a square metre misses the small ones of a cape; the others it would have shown, so a measured roof gets none of those.
+ */
+export function addDormers(plan,o,random) {
+  const main=plan.solids[0],front=plan.front,cape=plan.form==='cape';
+  if (main.rot || main.type!=='gable' || !(o.year<1965) || plan.solids.some((s,i)=>i && s.side===front && (s.dormer || s.decor || !s.low && s.walls && s.parent===0))) return;
+  if (plan.measured && !cape || !cape && o.year>=1945) return;
+  const alongFront=front%2===1?'u':'v',[u0,v0,u1,v1]=main.rect,len=alongFront==='u'?u1-u0:v1-v0,deep=(alongFront==='u'?v1-v0:u1-u0)/2;
+  if (main.axis!==alongFront && !main.hipped || len<6.4 || deep<2.6) return;
+  const roll=random(),count=cape?(roll<.62?(len>11.5 && roll<.2?3:2):0):roll<(main.hipped?.55:.42)?1:0,w=cape?1.45:main.hipped?1.9:Math.min(3.2,len*.34),tall=1.24,set=.75;
+  const slope=cape?.9:.45,eave=main.eave+main.slope*set+tall,rise=main.slope*deep;
+  // It has to fit under the ridge.
+  if (!count || eave-main.eave+slope*w/2>rise-.08) return;
+  const reach=main.hipped?len/2-deep*.55:len/2-1,step=count===3?Math.min(3.4,reach-w/2):Math.min(len*.24,reach-w/2);
+  if (reach<w/2) return;
+  for (let k=0;k<count;k++) {
+    const c=(alongFront==='u'?(u0+u1):(v0+v1))/2+(count===1?0:count===2?(k?step:-step):(k-1)*step),over=[.18,.18,.18,.18];
+    over[(front+2)%4]=0;
+    const near=[u1,v1,u0,v0][front]-(front<2?set:-set),mid=front%2?(v0+v1)/2:(u0+u1)/2;
+    const rect=front%2?[c-w/2,Math.min(near,mid),c+w/2,Math.max(near,mid)]:[Math.min(near,mid),c-w/2,Math.max(near,mid),c+w/2];
+    plan.solids.push(solid({rect,eave,slope,axis:front%2?'v':'u',type:'gable',hip:[false,false],over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:front,walls:true}));
+  }
+}
+
 export function addPorch(plan,o,door) {
   if (!door || door.run.rot) return;
   const run=door.run,[a,b]=door.free,f=plan.front,kind=o.model.porch,n=o.model.tone;

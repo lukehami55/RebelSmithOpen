@@ -28,7 +28,7 @@ export function ringOf(tree,{managed,commercial,cramped,wood,arid,conifer,origin
   if (conifer && tree.radius>1.2) return {kind:h<.18 && managed?'mulch':'needles',r:Math.min(2.4,tree.radius*(h<.18?.7:.6))};
   if (cramped) return h<.3?{kind:'mulch',r:Math.min(1.1,.5+trunk)}:{kind:'grass',r:.28+trunk};
   if (managed) {
-    const mulch=young?.34:.1,bare=mulch+.1;
+    const mulch=young?.48:.17,bare=mulch+.1;
     return h<mulch?{kind:'mulch',r:Math.min(1.3,.5+trunk*1.2+.4*hash01(fx,fz,89))}:h<bare?{kind:'dirt',r:.28+trunk*1.5}:{kind:'grass',r:.3+trunk};
   }
   return {kind:h<.3?'litter':'grass',r:.35+trunk*1.6};

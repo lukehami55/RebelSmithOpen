@@ -19,6 +19,8 @@ export const MATTER={
 };
 
 const NAMED=[
+  // About a front door (gen/homefront).
+  [/^home\.(rocker|swing)/,'wood'],[/^home\.pot/,'stone'],[/^home\.basket/,'leaf'],[/^home\.(letters|aircon|dish)/,'sheet'],[/^home\.hose/,'rubber'],[/^home\.trike/,'plastic'],
   // Boats: fibreglass hulls, sealed pontoons and foam seats float when they break up.
   [/^boat\./,'plastic'],
   // Pieces whose names say less, or something else, than they are. What people ride in burns: seats, tyres, trim.
@@ -59,6 +61,7 @@ export function meshMatter(material,given=null,pattern=-1) {
 
 // Things whose behaviour is more than their matter: [kind, what is special].
 const SPECIAL=[
+  [/^home\.lamp/,{hp:45,car:3.5,act:'hinge',dark:true}],
   [/^sign\.|^yard\.sign|\.sign\b|Sign$/,{hp:30,car:3,act:'fly'}],[/mailbox/,{hp:25,car:2.5,act:'fly'}],[/hydrant/,{hp:70,car:6.5,act:'fly',jet:true}],
   [/^bin|\.bin$|trash|cone|flexPost|separator|chevron/,{hp:20,car:1.6,act:'fly'}],[/(^|\.)pump$|dispenser|propane|gasTank/,{hp:80,car:8,act:'break',fuel:true}],
   [/lamp\.residential/,{hp:80,car:7,act:'hinge',dark:true}],[/^(lamp|light)|lightPole|courtLight|\.lamp/,{hp:150,car:10.5,act:'hinge',dark:true}],
