@@ -1,3 +1,4 @@
+import {falseFront} from './false-front.js';
 // Buildings known by their trade: what a place record says goes on inside chooses the front, and the footprint sizes it.
 // Car washes, car dealers, repair shops, fire stations, motels and banks with drive-up lanes.
 import {ringEdges,wallQuad,flatRoof,copingEdge,rooftopUnits,facadeQuad} from './flat.js';
@@ -330,13 +331,14 @@ function fire(sink,p,tile,o) {
       }
       continue;
     }
-    stationFront(sink,p,tile,e,floor,top,colour,station);
+    const screen=falseFront(sink,p,e,floor,pitch,colour);
+    stationFront(sink,p,tile,e,floor,top,colour,station,screen);
   }
   return true;
 }
 
 /** Fit the same apparatus doors to a whole wall or an exposed section of a wing. */
-export function stationFront(sink,p,tile,e,floor,top,colour,station) {
+export function stationFront(sink,p,tile,e,floor,top,colour,station,screen=null) {
   const {start,step,count,office}=station,trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
   const T=sink.buf('bldgTrim'),shutter=rgb('#d4d3cc'),steel=rgb('#686763');
   const grade=grader(tile,e),f=new Face(e),end=start+step*count;
@@ -357,7 +359,8 @@ export function stationFront(sink,p,tile,e,floor,top,colour,station) {
   f.block(office-hw,office+hw,floor,floor+2.65);
   const field={wall:colour,panel:null,margin:.06};
   const label=stationName(p);
-  const regions=[band(start,end,head+.18,top-.22,field),
+  const regions=screen?[band(.55,e.len-.55,screen.bottom,screen.top,{...field,o:screen.o})]:
+    [band(start,end,head+.18,top-.22,field),
     band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)];
   const write=text=>putSign(sink,f,{text,brand:''},regions,{h:.56,seed:p.seed});
   if (label && !write(label) && /\bdepartment\b/i.test(label)) write(label.replace(/\bdepartment\b/i,'Dept.'));

@@ -1,3 +1,4 @@
+import {falseFront} from './false-front.js';
 // Far shells: the recipe's own massing and finishes with nothing that is under a pixel
 // beyond 600 m. Same roofs, eaves, walls and colours as the near shell.
 import {Sink,polygon} from './mesh.js';
@@ -227,6 +228,7 @@ function farBlock(sink,p,tile,plan) {
     const floor=front+.06,{pitch,top,code,colour}=stationShell(p,floor),c=farWall(code,colour);
     block(sink,p,{base,floor,top,roofY:pitch?undefined:top-.7,roof,colour:()=>c,eps:0});
     if (pitch) pitched(sink,p,floor,pitch,style,c);
+    falseFront(sink,p,edges[p.station.edge],floor,pitch,c,true);
     return;
   }
   // Other trades use a flat shell of their own height.
@@ -341,6 +343,7 @@ function farBlock(sink,p,tile,plan) {
       if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
       if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
       if (pitch) {
+        if (p.frontScreen) falseFront(sink,p,mainFront(edges),floor,pitch,c,true);
         const seam=kind==='barn' || kind==='warehouse';
         pitched(sink,p,floor,pitch,shopRoof && finish.tint?{roofCode:ROOF.seam,roof:finish.tint}:seam?{roofCode:ROOF.seam,roof:finish.seam}:style,c,hall && finish.painted?covering:null);
       } else decks(sink,p,{y0:top-parapet,colour:c,roof:covering});

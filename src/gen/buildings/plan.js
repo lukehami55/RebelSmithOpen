@@ -38,7 +38,7 @@ import {massParts} from './masses.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
-import {planStation,tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {planStation,stationName,tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
@@ -661,6 +661,15 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       if (station) {p.station=station;p.front=station.side;p.door=station.door;}
       else p.trade='';
     } else if (p.trade && p.parts) p.parts=null;
+  }
+  // A short walk to the street, an older public hall or a volunteer
+  // company, and a roof measured behind the front rather than a deck.
+  if (!p.parts && p.obs?.good && !p.obs.flat && (p.station || kind==='civic')) {
+    const street=r.face.sides[p.front]?.street;
+    const old=(f.year || built?.year || 2000)<1948;
+    const eligible=p.station?old || /\b(volunteer|vol|vfd)\b/i.test(stationName(p)):
+      old && /\b(grange|town hall|village hall|community hall|lodge)\b/i.test(b.name);
+    if (eligible && street && street.d<=22 && street.weight>.5) p.frontScreen=true;
   }
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];

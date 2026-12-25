@@ -1,3 +1,4 @@
+import {falseFront} from './false-front.js';
 import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox,cap} from './flat.js';
@@ -182,6 +183,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     }
     if (service) pane(sink,e.F,door,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
   }
+  falseFront(sink,p,front,floor,pitch,colour);
   // On clear wall over the way in, or standing on the edge of its canopy.
   // A pin for a meeting or tenant does not rename a mapped branch.
   const branch=b.kind==='library' || b.kind==='post_office';

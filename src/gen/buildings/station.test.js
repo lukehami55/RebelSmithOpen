@@ -100,3 +100,23 @@ test('a fire company keeps Volunteer and the station number, and pitch alone doe
   p.b.roofShape='flat';
   assert.deepEqual(stationShell(p,0).colour,pitched.colour);
 });
+
+test('a false front keeps the roof silhouette near and far and carries the full volunteer name',()=>{
+  const t=station(20,15,{name:'River Volunteer Fire Department',height:7.2,roofShape:'gabled',roofHeight:2});
+  const p=t.buildingPlan.buildings[0];
+  p.frontScreen=true;
+  p.obs={good:true,flat:false,pitch:20,ground:0,eave:4.9,ridge:7.2,planes:[]};
+  const near=generateBuildings(t),far=generateFarBuildings(t);
+  assert.deepEqual(near.meta.errors,[]);
+  assert.deepEqual(far.meta.errors,[]);
+  const sign=near.meta.signs.find(x=>x.text===p.b.name);
+  assert.ok(sign);
+  const edgeTop=(out,mat)=>{
+    const v=out.meshes.filter(m=>m.material===mat).flatMap(m=>[...m.position]);
+    let y=-Infinity;
+    for(let i=0;i<v.length;i+=3) if (v[i+2]<-7.9 && v[i+2]>-7.94) y=Math.max(y,v[i+1]);
+    return y;
+  };
+  const a=edgeTop(near,'bldgTrim'),b=edgeTop(far,'bldgFar');
+  assert.ok(a>5.3 && Math.abs(a-b)<.1,[a,b].join(' '));
+});
