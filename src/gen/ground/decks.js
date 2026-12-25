@@ -53,7 +53,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   const concrete=new MeshBuilder('bridge',{castShadow:true}),meshes=[],colliders=[];
   const rooms_=new Map(),halves=medianHalves(tile.medians).filter(m=>!m.edge.bridge || structures.has(m.edge)),joints=tile.joints ?? planJoints(structures),regions=tile.deckRegions ?? deckRegions(structures,tile.padded,medianDecks(tile.medians),joints),rect=clip.rectRegion(bounds);
   const kit=new SpanKit(inside,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt?.(x,z)==='building'});
-  const ending={own:inside,base:(x,z)=>field.base(x,z),concrete,kit,solid,guards:tile.vectors?.guards,blocked:(x,z)=>/road|parking|driveway|sidewalk|path|water|building|hard|ballast/.test(tile.surfaceAt?.(x,z) ?? '')};
+  const ending={own:inside,base:(x,z)=>field.base(x,z),concrete,kit,solid,guards:tile.vectors?.guards,state:(x,z)=>tile.housing?.at(x,z)?.state,blocked:(x,z)=>/road|parking|driveway|sidewalk|path|water|building|hard|ballast/.test(tile.surfaceAt?.(x,z) ?? '')};
   for (const [edge,{region}] of regions) {
     if (!overlaps(edge.box,bounds,edge.half+24) || edge.foot && low(edge)) continue;
     const local=clip.intersect(indoors(edge,region),rect);

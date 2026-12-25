@@ -2,7 +2,7 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Coordinates relative to the baked hat and pack anchors. Each assembly is
-// instanced across all five rigs; no separate meshes for individual fittings.
+// instanced across every rig; no separate meshes for individual fittings.
 export function pieces() {
   const parts=[];
   function add(g,tint,x,y,z,rx=0,ry=0,rz=0) {

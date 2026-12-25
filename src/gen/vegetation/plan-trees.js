@@ -99,7 +99,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
     // In the open too, what grew by itself is of the wild kinds of the place: no crape myrtle on a road bank, and in thorn country mesquite.
     const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
-    species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
     if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';

@@ -16,6 +16,7 @@ import {Sink} from '../buildings/mesh.js';
 import {poleLines} from './pole-lines.js';
 import {distributionPoles,relayCabinet,transformer} from './distribution.js';
 import {contactLines} from './contact.js';
+import {warningSigns} from './warnings.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
 // Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
@@ -370,6 +371,7 @@ export function generateProps(tile) {
     }
   }
 
+  warningSigns(put,edges.filter(e=>overlaps(e.box,tile.bounds,20)));
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
   // Mailboxes at the mouth of residential drives.
   const posted=new Set();

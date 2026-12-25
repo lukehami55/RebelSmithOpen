@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {clipped} from './props-shapes.js';
 
-export const cols=4,rows=8;
+export const cols=4,rows=9;
 export const LOT_CELLS={accessible:10,corral:11,menu:12,special:13,clearance:14,air:15};
 
 /** Draws the lot signs into the prop atlas. cell(i, f) clips to one 128 px square; ctx is its 2d context. */
@@ -69,6 +69,12 @@ export function signAtlas() {
     hand.quadraticCurveTo(44,24,50,30);hand.lineTo(54,55);hand.lineTo(52,22);hand.quadraticCurveTo(55,15,60,22);
     hand.lineTo(62,54);hand.lineTo(63,21);hand.quadraticCurveTo(67,15,71,23);hand.lineTo(71,55);
     hand.lineTo(75,31);hand.quadraticCurveTo(81,24,82,33);hand.lineTo(80,71);hand.lineTo(73,94);hand.closePath();ctx.fill(hand);});
+  // Warning plates: black on yellow. The bend and the chevron point to the right; their left-hand twins turn the face over.
+  cell(32,()=>{fill('#edb52c');polygon([[64,5],[123,64],[64,123],[5,64]],'#edb52c','#252a28',3);
+    ctx.strokeStyle='#232624';ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(50,98);ctx.lineTo(50,82);ctx.quadraticCurveTo(50,62,70,49);ctx.stroke();
+    polygon([[61,37],[90,34],[78,61]],'#232624');});
+  cell(33,()=>{fill('#edb52c');polygon([[22,4],[70,4],[110,64],[70,124],[22,124],[62,64]],'#202321');});
+  cell(34,()=>{fill('#edb52c');border('#252a28',3);polygon([[8,64],[34,28],[34,50],[94,50],[94,28],[120,64],[94,100],[94,78],[34,78],[34,100]],'#202321');});
   // Galvanized basket mesh. The adjacent clear texels give the grid a filtered edge at street distance.
   cell(31,()=>{ctx.clearRect(0,0,128,128);ctx.fillStyle='#99a7a6';
     for(let i=0;i<128;i+=16){ctx.fillRect(i,0,3,128);ctx.fillRect(0,i,128,3);}

@@ -2,7 +2,7 @@ import {entry,choice,range,words} from './descriptor.js';
 import {BASE_FORM_SIZE,BASE_SPECIES as SPECIES} from '../../gen/vegetation/species.js';
 import {FINISHES,tintOf} from '../../gen/vegetation/finishes.js';
 
-const names={liveoak:'Live oak',fanpalm:'Fan palm',featherpalm:'Feather palm',bunchgrass:'Bunchgrass',redmaple:'Red maple',bluespruce:'Blue spruce',whitepine:'White pine',redpine:'Red pine',paloverde:'Palo verde'};
+const names={liveoak:'Live oak',fanpalm:'Cabbage palm',skyduster:'Fan palm',featherpalm:'Queen palm',royalpalm:'Royal palm',coconutpalm:'Coconut palm',datepalm:'Date palm',bunchgrass:'Bunchgrass',redmaple:'Red maple',bluespruce:'Blue spruce',whitepine:'White pine',redpine:'Red pine',paloverde:'Palo verde'};
 const label=k=>names[k] ?? words(k);
 export const plants=Object.entries(BASE_FORM_SIZE).map(([form,[h,r]])=>{
   const species=Object.entries(SPECIES).filter(([,v])=>v[0]===form),tree=species.length>0;
@@ -14,7 +14,7 @@ export const plants=Object.entries(BASE_FORM_SIZE).map(([form,[h,r]])=>{
     fixed.push(form==='saguaro'?'Grass ring, radius 0.3 m.':'Trunk rings are painted into terrain. Arid ground gets dirt, cramped and commercial sites get mulch. Woods get litter or conifer needles. Managed lawns can retain grass.');
     if(['pine','spruce','fir','cypress'].includes(form)) fixed.push('Survey crown radius is capped at '+(form==='cypress'?1.8:form==='pine'?5.2:4.6)+' m before the height estimate.');
     if(form!=='saguaro') fixed.push('Trunk radius estimate 0.12 + 0.014 × height. Dirt rings up to 1.5 m, mulch up to 1.25 m on cramped sites, woodland needle rings up to 2.5 m. Ground cover stores ring radii in 0.05 m steps.');
-    if(/palm$/.test(form))fixed.push('The crown radius stays at 85 to 115 percent of the nominal radius. Survey height or a species-weighted height varies independently.');
+    if(/palm$|skyduster/.test(form))fixed.push('The crown radius stays at 85 to 115 percent of the nominal radius. Survey height or a species-weighted height varies independently.');
     if(form==='saguaro')fixed.push('The width stays at 80 to 120 percent of nominal.');
     const finishes=Object.keys(FINISHES).filter(f=>f!=='purple'||['maple','ornamental','linden'].includes(form));
     options.push(choice('finish','Foliage condition',finishes,'observed','mid','Purple is restricted to maple, red maple, pear, crabapple and cherry. Crimson keeps its own tint. Blue spruce replaces a blue-finished spruce.'));

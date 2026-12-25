@@ -15,7 +15,7 @@ function walkAt(z,cs=[],groundAt=()=>flat,canCross) {
     world,traffic:{index:{nearby:()=>[],list:[]},visible:()=>true,canCross}});
   const p=crowd.eject(0,0,z,Math.PI/2,-5,0);
   Object.assign(p,{path:{points:[[0,0,z],[45,0,z]],cum:[0,45],length:45},speed:1.4,scale:1,pace:1.4,
-    dir:1,side:0,phase:0,state:'walk',s:0,fear:0});
+    dir:1,side:0,phase:0,state:'walk',gait:'walk',s:0,fear:0});
   return {crowd,p,calls:()=>calls};
 }
 
@@ -106,7 +106,7 @@ test('a signal call holds intent on red, a turning van clears before restart, an
   allowed=true;
   const van={x:4,y:0,z:-3,vx:0,vz:1.6,width:2,length:6,yaw:0};
   tick(45,[van]);
-  assert.ok(p.crossing && crowd.onRoad().includes(p) && p.x===stopped && p.yaw>2);
+  assert.ok(p.crossing && crowd.onRoad().includes(p) && p.x===stopped && p.yaw+p.gaze[0]+p.gaze[2]>2,'looks at the van, with the head more than the feet');
   van.z=2.6;
   tick(18,[van]);
   assert.equal(p.x,stopped,'rear bumper still in the way');
