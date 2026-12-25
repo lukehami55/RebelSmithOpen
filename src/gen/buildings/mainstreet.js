@@ -79,7 +79,7 @@ function shopRow(p,e,edges,n) {
 function shopsOf(p,i,start,end,per,mine) {
   const w=end-start,units=w>10 || mine.length>1?per:1;
   const stair=p.massing.storeys>1 && w>5.6 && (p.seed+i)%2===0,a=start+(stair?1.35:0),uw=(end-a)/units;
-  const f=p.finish.main.fronts[i],iw=uw-.84,width=Math.min(1.15,iw*.4);
+  const f=p.finish.main.fronts[i%p.finish.main.fronts.length],iw=uw-.84,width=Math.min(1.15,iw*.4);
   const offset=f.door===0 || iw>5.6?uw/2:f.door===1?.47+width/2:uw-.47-width/2;
   const shops=Array.from({length:units},(_,k)=>{
     const s0=a+uw*k,s1=s0+uw;

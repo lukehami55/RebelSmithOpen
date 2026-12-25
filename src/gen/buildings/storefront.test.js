@@ -5,6 +5,9 @@ import {stripForm,walkRing,DEPTH} from './stripfront.js';
 import {ringEdges} from './flat.js';
 import {frame} from './poly.js';
 import {joinStreet} from './blockface.js';
+import {generateBuildings} from './index.js';
+import {planBuildings} from './plan.js';
+import {regionAt} from '../../core/region.js';
 
 test('a shop front opens the wall between its piers and keeps the door where its walk leads',()=>{
   for (let k=0;k<60;k++) for (const w of [3.2,4.6,6,9]) for (const s of [1.1,w/2,w-1.1]) {
@@ -32,4 +35,19 @@ test('a low shop beside a street of shops joins it; one with pumps, a drive-thro
   joinStreet([...row,near,far,lawn,pumps,tall]);
   assert.deepEqual([near,far,lawn,pumps,tall].map(r=>r.kind),['mainstreet','pad','pad','pad','office']);
   assert.equal(near.front,1);
+});
+
+test('a corner block on two through streets is built whole, with shops and doors on both',()=>{
+  const box=(id,x,z,w,d)=>({id,outer:[[x,z],[x+w,z],[x+w,z+d],[x,z+d]],holes:[],box:[x,z,x+w,z+d],area:w*d,part:false,height:5.4,minHeight:0,levels:1,kind:'retail'});
+  const road=(id,a,b)=>({id,cls:'secondary',service:'',points:[a,b],box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],bridge:false,level:0}),zero={};
+  for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees']) zero[k]=[];
+  // Four attached shops along z=0; the last reaches back 38 m along the cross street.
+  const buildings=[box('a',-36,-22,9,22),box('b',-27,-24,9,24),box('c',-18,-22,9,22),box('d',-9,-38,9,38)],shop=(name,x,z)=>({id:name,name,brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x,z});
+  const tile={key:'0,0',tx:0,tz:0,bounds:[-128,-128,128,128],padded:[-192,-192,192,192],origin:{},seed:1,region:regionAt(41,-88),surfaceAt:(x,z)=>buildings.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3])?'building':'sidewalk',imagery:null,lidar:null,rawHeight:()=>100,height:()=>100,
+    vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads:[road('r',[-160,9],[160,9]),road('s',[9,-160],[9,160])],places:[shop('Ada Shoes',-31,-3),shop('Blue Hats',-22,-3),shop('Coats',-13,-3),shop('Dresses',-4,-3),shop('Elm Books',-1.5,-30)]}};
+  const o=generateBuildings(tile);
+  assert.deepEqual(o.meta.errors,[]);
+  const d=planBuildings(tile).byId.get('d'),glass=o.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>[m.position[i*3],m.position[i*3+2]]));
+  assert.equal(d.kind,'mainstreet');assert.ok(d.busy.length);
+  assert.ok(glass.filter(([x,z])=>Math.abs(x)<1.5 && z<-12 && z>-37).length>=16,'the side street has shop windows');
 });
