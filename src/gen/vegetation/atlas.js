@@ -1,7 +1,7 @@
 // Bakes near models into an impostor atlas: one array layer for each individual that stands anywhere near (as many as there is room for,
 // made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
 // frame's camera (so the impostor can correct parallax between frames) and occlusion; and of the tree bare the share of the sky its wood and
-// twigs hide (one channel).
+// twigs hide, and in a second channel its limbs alone.
 import {WINTER} from './model.js';
 import * as THREE from 'three';
 import {BARE_GROWN,BARE_KEEP,BARE_SHARE,LEAF_COVER,SPRAY,TWIG_COVER,TWIG_FILL,WIRE} from './glsl.js';
@@ -55,7 +55,10 @@ void main() {
   // Bare: of a leaf card only its twigs, wood whole. Twigs are far thinner than a texel here, so each card hides its share of what is behind
   // it (glsl.js SHED has the same share) and the cards multiply, in any order (the blending below): nothing is cut.
   if (uMode>1.5) {
-    colour=vec4(vTone.y>.5?vegTwigCover(texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a,vegFoot(vUvw.xy)):vWire);
+    bool card=vTone.y>.5;
+    float hides=card?vegTwigCover(texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a,vegFoot(vUvw.xy)):vWire;
+    // Limbs apart from twigs: what is not much thinner than a pixel. Far off they are drawn dark and sharp, the twigs as a haze.
+    colour=vec4(hides,card?0.:hides*smoothstep(.3,.8,vWire),0.,hides);
     return;
   }
   // As the near tier draws it (glsl.js): sprays seen edge-on thin out.
@@ -78,11 +81,11 @@ uniform sampler2D uSource;uniform sampler2D uCover;uniform vec4 uMean;
 in vec2 vUv;out vec4 colour;
 void main() {
   vec2 px=.5/vec2(textureSize(uSource,0));
-  vec4 sum=vec4(0.);float w=0.;
+  vec4 sum=vec4(0.);float w=0.;vec2 plain=vec2(0.);
   for (int k=0;k<4;k++) {
     vec2 q=vUv+px*vec2(float(k&1)*2.-1.,float(k>>1)*2.-1.);
     float a=texture(uCover,q).a;
-    sum+=texture(uSource,q)*a;w+=a;
+    vec4 s=texture(uSource,q);sum+=s*a;w+=a;plain+=s.rg;
   }
   colour=w>0.?sum/w:uMean;
   // Normals off the leaves are those of the leaves nearest, so filtering at an edge never brings in a sky-facing normal.
@@ -100,7 +103,7 @@ void main() {
   }
   // Colour is kept premultiplied by its cover, so filtering never brings in what lies outside the leaves.
   if (uMean.a<.5) colour=vec4(sum.rgb*.25,w*.25);
-  if (uMean.a<-.5) colour=vec4(w*.25);
+  if (uMean.a<-.5) colour=vec4(plain*.25,0.,1.);
 }`;
 
 /**
@@ -115,7 +118,7 @@ export function createAtlas(renderer,{room,textures,grove=null}) {
     return t;
   };
   // Light over a crown changes more slowly than its outline: half the size.
-  const albedo=make(1,THREE.RGBAFormat),normal=make(2,THREE.RGBAFormat),bare=make(1,THREE.RedFormat),targets=[albedo,normal,bare];
+  const albedo=make(1,THREE.RGBAFormat),normal=make(2,THREE.RGBAFormat),bare=make(1,THREE.RGFormat),targets=[albedo,normal,bare];
   const atlas={albedo:albedo.texture,normal:normal.texture,bare:bare.texture,targets,used:0,room,
     forms:Array.from({length:room},(_,i)=>new THREE.Vector4(1,1,12,i)),gain:Array.from({length:room},()=>new THREE.Vector3(1,1,1)),fades:Array.from({length:room},()=>new THREE.Vector4(1,2,1,0)),
     // The branch whose outline its shadow is made of: layer in the vegetation textures (-1 none), metres.
