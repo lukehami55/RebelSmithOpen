@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
+import {lens} from './camera-look.js';
+import {env} from './environment.js';
+import {streetMirror} from './street-mirror.js';
 import {sunScatter} from './sun-scatter.js';
 import {createVeil} from './veil.js';
 
@@ -55,8 +58,10 @@ export function createView(canvas,settings,tier) {
       composer.addPass(ao);
     }
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
-    const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:1.08,luminanceSmoothing:.42,intensity:.14,levels:4,radius:.55});
-    composer.addPass(new EffectPass(camera,sunScatter(camera,()=>skyState),glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68});
+    env.uMirror.value=1;
+    composer.addPass(new EffectPass(camera,streetMirror(camera),sunScatter(camera,()=>skyState),glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    composer.addPass(new EffectPass(camera,lens()));
   }
   function resize() {
     const w=innerWidth,h=innerHeight;
@@ -83,7 +88,7 @@ export function createView(canvas,settings,tier) {
     addEffect(effect) {
       if (!composer || !effect) return null;
       const pass=new EffectPass(camera,effect);
-      composer.addPass(pass,composer.passes.length-1);
+      composer.addPass(pass,composer.passes.length-2); // before the film curve and the lens
       return pass;
     },
     apply(key,value) {if (key==='fov') {camera.fov=value;camera.updateProjectionMatrix();}},
