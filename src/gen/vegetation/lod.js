@@ -17,8 +17,8 @@ const BUCKETS=24;
 const SHRUB_SHADOW=70;
 /** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
 const TWIGS_LAST=3.7;
-/** With more of its leaves than this a tree hides its twigs: none are sent. */
-const SHED=.9;
+/** With more of its leaves than this a tree hides its twigs: none are sent. On a far quad they are hidden sooner. */
+const SHED=.8,SHED_FAR=.55;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
@@ -333,7 +333,7 @@ export class VegetationLod {
     let full=0,shed=0;
     if (day) {
       const forms=this.prototypes.impostor.atlas.forms,sort=new Uint8Array(count);
-      for (let i=0,o=0;i<count;i++,o+=STRIDE) {const f=forms[index[i]],on=leafOn(rows[o+11],TREE_REFERENCE*f.x*rows[o+5]/f.z,day);sort[i]=on>=SHED?0:on>0?1:2;if (!sort[i]) full++;else if (sort[i]===2) shed++;}
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {const f=forms[index[i]],on=leafOn(rows[o+11],TREE_REFERENCE*f.x*rows[o+5]/f.z,day);sort[i]=on>=SHED_FAR?0:on>0?1:2;if (!sort[i]) full++;else if (sort[i]===2) shed++;}
       if (full<count && shed<count && sort.some((v,i)=>i && v<sort[i-1])) {
         const from=rows.slice(),was=index.slice(),at=[0,full,count-shed];
         for (let i=0;i<count;i++) {const to=at[sort[i]]++;index[to]=was[i];rows.set(from.subarray(i*STRIDE,(i+1)*STRIDE),to*STRIDE);}

@@ -13,11 +13,17 @@ vec4 lawnMix(vec2 n,float crown,float lot){
   // Fed, ordinary, dry, weedy, worn: how each keeps it against what the noise says of the neighbourhood.
   float care=clamp(smoothstep(.3,.7,lwNoise(n*.023+3.))+(lot<0.?0.:lot<9.?.5:lot<18.?0.:lot<27.?-.1:lot<36.?-.55:-.3),0.,1.);
   float a=lwNoise(n*.31+40.)*.6+lwNoise(n*1.13+9.)*.4,b=lwNoise(n*.24+80.)*.5+lwNoise(n*.87+21.)*.32+lwNoise(n*2.9+5.)*.18;
-  return vec4(smoothstep(0.,.09,a-mix(.6,.8,care)),smoothstep(0.,.2,b-mix(.62,.8,care)+.17*crown+(lot>=36.?.07:0.)),1.-care,care);
+  return vec4(smoothstep(0.,.09,a-mix(.6,.8,care)),smoothstep(0.,.2,b-mix(.62,.8,care)+.17*crown+(lot>=36.?.17:lot>=27.?.03:0.)),1.-care,care);
 }
+// How each is kept shows from the pavement as well: how high it is cut (against the common lawn), how much of it goes to rest in winter (fed
+// turf and cool grasses stay green beside a neighbour's straw), how many of the fallen leaves lie on, how far feet wear its edge.
+float lawnCut(float lot){return lot<0.?1.:lot<9.?1.16:lot<18.?1.:lot<27.?.74:lot<36.?1.75:.6;}
+float lawnRest(float lot){return lot<0.?1.:lot<9.?.3:lot<18.?.8:lot<27.?1.:lot<36.?.6:.95;}
+float lawnLeaves(float lot){return lot<0.?1.:lot<9.?.12:lot<18.?.5:lot<27.?.6:lot<36.?1.25:1.05;}
+float lawnEdge(float lot){return lot<0.?0.:lot<9.?-.3:lot<18.?0.:lot<27.?.07:lot<36.?.05:.2;}
 // The lawn's own colour, against its neighbours'. rest: 0 growing, 1 at rest, when straw is straw.
 vec3 lawnTone(float lot,float rest){
-  vec3 t=lot<0.?vec3(1.):lot<9.?vec3(.78,.95,.74):lot<18.?vec3(1.02,1.01,.99):lot<27.?vec3(1.36,1.16,1.):lot<36.?vec3(.92,1.02,.86):vec3(1.2,1.07,.95);
+  vec3 t=lot<0.?vec3(1.):lot<9.?vec3(.7,.92,.68):lot<18.?vec3(1.02,1.01,.99):lot<27.?vec3(1.36,1.17,1.):lot<36.?vec3(.86,1.02,.76):vec3(1.3,1.1,.98);
   return mix(t,vec3(1.)+(t-1.)*vec3(.55,.5,.4),rest);
 }
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.

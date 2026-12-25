@@ -130,6 +130,7 @@ const KINDS={
     // (grass.js does the same to the blades). What is fed and watered keeps some green under the straw.
     float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
     gRest=seasonDormant()>0.?smoothstep(0.,.3+.27*gRich,seasonDormant())*(1.-.25*gRich):0.;
+    gRest*=lawnRest(gLot);
     turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
@@ -184,8 +185,8 @@ const KINDS={
       // Clover: darker and bluer than the grass, paler while it flowers. Thin turf lets last year's straw and the earth through.
       cLawn=mix(cLawn,cLawn*vec3(.74,.97,.84)+vec3(.02,.021,.016)*heads.x,mixed.x*.85*shown*(1.-gRest));
       vec3 thinned=mix(pal[1]*.95,pal[4],.12+.36*patchy);
-      cLawn=mix(cLawn,thinned,mixed.y*.46*shown);
-      cDry=mix(cDry,thinned,mixed.y*.4*shown);
+      cLawn=mix(cLawn,thinned,mixed.y*(gLot>=36.?.78:.46)*shown);
+      cDry=mix(cDry,thinned,mixed.y*(gLot>=36.?.7:.4)*shown);
       cLawn*=1.+(.16*mixed.z*(patchy-.45)-.05*mixed.w)*shown;
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
@@ -211,8 +212,8 @@ const KINDS={
         // Along curbs and walks: a thin trodden line, then turf that leans over it.
         // wider and barer where feet cut the corner or salt has lain, grown shut where the lawn is kept.
         if (edgeD<1.2) {
-          float trod=smoothstep(.45,.75,gNoise(w*.37+61.)*.7+gNoise(w*1.3+7.)*.3+(gLot<0.?0.:gLot<9.?-.14:gLot<27.?0.:.09));
-          bare=smoothstep(.3+.7*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);
+          float trod=smoothstep(.45,.75,gNoise(w*.37+61.)*.7+gNoise(w*1.3+7.)*.3+lawnEdge(gLot));
+          bare=smoothstep(.22+.5*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);
         }
         // Round every trunk: what falls there, what is spread there, and the shade at its foot.
         vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
@@ -268,8 +269,8 @@ const KINDS={
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
-    float gRaked=gLot<0.?1.:gLot<9.?.38:gLot<18.?.62:.85,gHeap=smoothstep(.25,.75,patchy);
-    float gLitter=seasonWet().z*clamp(.05+.5*under+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
+    float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
+    float gLitter=seasonWet().z*clamp(.05*gRaked+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`

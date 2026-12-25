@@ -131,7 +131,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.094,.075,.058):c==5.||c==6.?vec3(.08,.07,.052):vec3(.088,.079,.061))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.086,.075,.061):c==5.||c==6.?vec3(.078,.071,.056):vec3(.083,.079,.066))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
@@ -151,7 +151,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
   // What an oak or a beech still holds by midwinter the weather has bleached to straw and buff.
-  if (c==4.) turned=mix(turned,vec3(.56,.4,.25)*light*1.6,(1.-uLeaf)*(1.-s.x)*.9);
+  if (c==4.) turned=mix(turned,vec3(.45,.27,.15)*light*1.15,(1.-uLeaf)*(1.-s.x)*.9);
   turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
@@ -180,7 +180,7 @@ float vegFine(vec2 uv,float needles) {
 // Seen all but edge-on a card is a streak: it goes, all of it at once, or a ghost of it would stand against the sky.
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
-  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.22-.16*salt)*50.+.5,0.,1.);
+  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.31-.17*salt)*50.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
@@ -229,7 +229,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // is seen by whoever looks towards the sun: the rim glows, the rest of the crown is not coloured by it.
   float open=saturate(vegAo*1.15*(.6+.52*nl));
   lit=mix(lit,open*(.12+.68*pow2(saturate((nl+.35)/1.35))),vegLeaf);
-  back=open*saturate(.6-.6*nl)*(.08+1.*pow3(toward)*toward);
+  back=open*saturate(.6-.6*nl)*(.15+.9*pow3(toward)*toward);
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
@@ -266,7 +266,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.08*vegAo));
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
 #else
   reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
 #endif
