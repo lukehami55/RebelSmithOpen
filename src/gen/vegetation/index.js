@@ -13,7 +13,7 @@ import {markTurf} from './turf.js';
 import {mownOf} from '../ground/mown.js';
 import {markLawns,markLots} from './lawn-marks.js';
 import {PALM} from './palms.js';
-import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,reachOf,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -77,7 +77,7 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
 // What must pass beneath a crown, in metres above the ground.
 const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,ballast:5.2,hard:2.9,gravel:2.6,water:0,building:0};
 // A crown as drawn: its form at its scale reaches past what was measured where the form is broad.
-const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*(t.scaleXZ ?? 1)*(t.aspect ?? 1.03))});
+const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*reachOf(t.form)*(t.scaleXZ ?? 1)*(t.aspect ?? 1.03))});
 /** Crowns over walks and lanes are pruned up, never past half the tree: 0 where nothing passes beneath. */
 export function limbOver(t,surfaceAt) {
   let need=0;

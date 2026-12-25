@@ -368,6 +368,13 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
   return species;
 }
 
+/**
+ * How far the twigs of a grown broadleaf reach on the mean side, against the radius its form is grown in: limbs stop where they stop. The
+ * survey and the photo measure the crown itself, so a tree drawn to a measured radius is drawn that much wider.
+ */
+export const REACH=.88;
+export const reachOf=form=>CONIFERS.has(form) || PALMS.has(form) || form==='saguaro'?1:REACH;
+
 /** Full instance sizing from species and measured radius/height. */
 export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span=null}={}) {
   const [form,,[a,b],lo,hi]=SPECIES[species],[H,R]=FORM_SIZE[form];
@@ -397,7 +404,7 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     // A measured crown is not widened past what the picture shows by much.
     if (shape<.62) r=Math.min(h/H*R*.62,radius*1.35);
   }
-  return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
+  return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R/reachOf(form)};
 }
 
 // Genera the map names, to the nearest form here; a palm only for palms.
