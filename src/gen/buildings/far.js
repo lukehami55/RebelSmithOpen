@@ -7,6 +7,7 @@ import {floorsFor,SIDE} from './houseplan.js';
 import {placement} from './shell.js';
 import {envelope,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
+import {unitCuts} from './types.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {whole} from './fronts.js';
@@ -59,18 +60,18 @@ function shell(sink,o) {
   const {place,solids,base}=o;
   for (const face of wallFaces(solids)) {
     const F=place.face(face.line),s=solids[face.solid],role=o.role(face.side),n=o.floors(s),fh=o.fh;
-    for (const q of face.spans) {
+    for (const q of o.units?face.spans.flatMap(v=>byUnit(v,o.units(face))):face.spans) {
       const b0=q.ground?base:q.b0-.05,b1=q.ground?base:q.b1-.05,len=q.s1-q.s0,level=Math.abs(q.t0-q.t1)<.05;
-      const colour=o.colour(role,s),low=Math.min(q.t0,q.t1),top=Math.min(low,n*fh+.3);
+      const colour=q.skin?farWall(q.skin.code ?? o.code,q.skin.wall):o.colour(role,s),low=Math.min(q.t0,q.t1),top=Math.min(low,n*fh+.3);
       const spacing=o.spacing(role),bays=Math.max(1,Math.round((len-Math.min(1.5,len*.28)-.4)/spacing)),bay=len/bays;
       const width=o.window(role),win=q.ground && len>2 && n>0?[byte(Math.min(.8,width/bay)),byte(1.45/fh),byte(.72/fh),1]:PLAIN;
       if (q.ground && top>.9) {
-        const two=o.split?.(role,s),cut=two?.y;
+        const foot=q.skin?.wainscot,two=q.skin?(foot?{y:foot.height,above:colour}:null):o.split?.(role,s),cut=two?.y;
         if (cut<top) {
-          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],colour,win,bays/len,1/fh,q.s0);
+          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
           wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
         } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
-        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
+        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
       } else {
         // Wall over a lower roof goes on in what it is beside that roof.
         const two=o.split?.(role,s),c=level?(two && low>two.y+.3?two.above:colour):o.gable?.(s) ?? colour;
@@ -80,16 +81,23 @@ function shell(sink,o) {
   }
 }
 
+// A stretch of wall in the skins of the units along it.
+function byUnit(q,units) {
+  if (!q.ground || !units.length) return [q];
+  if (Math.abs(q.t0-q.t1)>.05) {const m=(q.s0+q.s1)/2;return [{...q,skin:units.find(c=>m>c.s0 && m<c.s1)?.skin}];}
+  const cuts=[{s0:q.s0,s1:units[0].s0},...units,{s0:units.at(-1).s1,s1:q.s1}];
+  return cuts.map(c=>({...q,s0:Math.max(q.s0,c.s0),s1:Math.min(q.s1,c.s1),skin:c.skin})).filter(c=>c.s1-c.s0>.05);
+}
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
   const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
-  const lower=role=>role!=='front' || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
+  const lower=role=>role!=='front' && !style.wainscot?.round || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
   // Under a porch the wall lies in shade.
   const shaded=(role,s)=>role==='front' && (s.inset===null || porchRoof && !s.porch);
-  shell(sink,{place,solids,base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
+  shell(sink,{place,solids,code:style.code,gabled:Boolean(style.gable),units:d.units && (face=>unitCuts(d,style,face)),base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
     role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
     colour:(role,s)=>{
       const c=lower(role);

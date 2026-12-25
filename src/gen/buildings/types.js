@@ -198,6 +198,8 @@ export function giveType(p) {
  * eave: the measured eave over the ground, or null; need: what the storeys take of it.
  */
 export function raisedFloor(kind,year,group,fix,need,eave=null) {
+  // A manufactured home stands on its chassis and blocks, three steps up.
+  if (kind==='mobilehome') return Math.round(20*Math.max(.15,Math.min(.55,eave===null?.55:eave-.34-2.3)))/20;
   if (!(year<1941) || !['house','rowhouse','tripledecker'].includes(kind)) return 0;
   const r=rng(hashPoint(Math.floor(fix[0]/140),Math.floor(fix[1]/140),0x77))(),most={northeast:.62,midwest:.55,south:.5,northwest:.5,texas:.4}[group] ?? .28;
   let raise=most*(.45+.55*r)*(year<1920?1:.75);
@@ -284,4 +286,29 @@ export function wear(style,look,h,district,seed) {
   if (h.year<1946) out.foundation=h.year<1915 && r()<.5?scale(WALLS.stone[Math.floor(r()*WALLS.stone.length)],.9):WALLS.foundation[Math.floor(r()*3)];
   if (h.year<1965 && r()<.35) out.door=pick(r,DOORS);
   return out;
+}
+
+const DARK=['#3b3f43','#4d565c','#5a5048','#4a5a63'].map(rgb),LIGHT=['#e3e0d8','#d9d4c7','#cfcabd','#d6cdb8','#b9b4a6','#c8bfa9'].map(rgb);
+/**
+ * Rows of town houses since about 1965, one builder's for the whole development: the skins its fronts take in turn, how many have a
+ * garage beside the door, the little roof over the door. null before that. skins: what of the style each front changes.
+ */
+export function townLook(p) {
+  const year=p.built?.year ?? 1985,[X,Z]=p.f.fix,r=rng((hashPoint(Math.floor(X/260),Math.floor(Z/260),0x7e5)^hashString(String(p.built?.key ?? '')))>>>0),shares=wallShares(p.built) ?? {brick:.25,stucco:.05},group=p.district.group;
+  if (year<1962) return null;
+  const a=r(),b=r(),c=r(),d=r(),pick1=l=>l[Math.floor(r()*l.length)],brick={code:WALL.brick,wall:WALLS.brick[p.district.brick[Math.floor(b*p.district.brick.length)]]},skin=(code,wall,foot=null)=>({main:code===WALL.brick?'brick':'lap',code,wall,wainscot:foot && {code:foot.code,colour:foot.wall,height:2.6},accent:null});
+  const dry=/florida|desert|california/.test(group) || shares.stucco>.4,masonry=a<Math.max(.25,Math.min(.8,shares.brick*1.6));
+  let skins;
+  if (dry && a<.85) {const w=pick1(WALLS.stucco),v=pick1(WALLS.stuccoLight);skins=[skin(WALL.stucco,w),skin(WALL.stucco,b<.5?v:w)];}
+  // Colonial rows of the sixties to the eighties: a brick front, a boarded one, a brick one.
+  else if (year<1990) skins=c<.3?[skin(WALL.batten,pick1(WALLS.wood)),skin(WALL.batten,pick1(WALLS.wood))]:masonry?[skin(brick.code,brick.wall),skin(WALL.lap,pick1(LIGHT)),skin(brick.code,scale(brick.wall,1.18))]:[skin(WALL.lap,pick1(LIGHT)),skin(WALL.lap,pick1(WALLS.siding),b<.5?brick:null)];
+  else if (year<2010) {const w=pick1(LIGHT);skins=[skin(WALL.lap,w,masonry || c<.5?brick:null),skin(WALL.lap,c<.6?pick1(WALLS.siding):w,masonry?brick:null)];if (masonry && d<.5) skins.push(skin(brick.code,brick.wall));}
+  else {const dark=pick1(DARK);skins=[skin(WALL.batten,LIGHT[Math.floor(b*2)],c<.5?brick:null),skin(WALL.lap,dark,c<.5?brick:null)];if (d<.45) skins.push(skin(brick.code,brick.wall));}
+  return {skins,garage:year<1975?.25:year<1988?.6:.92,wide:year>1992 && d<.5,win:year<1990?{spacing:2.7,w:1,tall:1.4,upper:'hung',living:'pair'}:{spacing:2.5,w:1,tall:1.5,upper:b<.5?'pair':'hung',living:'triple'},hood:c<.38?'gable':c<.72?'shed':null,style:{...skins[0],skins,gable:year>1992 && d>.4?{code:WALL.shake,colour:pick1(LIGHT)}:null,shutters:year<2005 && a>.4?SHUTTERS[Math.floor(d*SHUTTERS.length)]:null}};
+}
+/** Where on a front face each unit of a row begins and ends, and what it wears: [{s0,s1,skin}] in order. */
+export function unitCuts(d,style,face) {
+  if (!d.units || !style.skins || face.side!==d.front) return [];
+  const l=face.line,at=q=>(q.u-l.u)*l.ru+(q.v-l.v)*l.rv,off=q=>Math.abs((q.u-l.u)*l.nu+(q.v-l.v)*l.nv);
+  return d.units.filter(u=>off(u.a)<.12 && off(u.b)<.12).map(u=>{const m=at(u.a),n=at(u.b);return {s0:Math.min(m,n),s1:Math.max(m,n),skin:style.skins[u.k%style.skins.length]};}).sort((m,n)=>m.s0-n.s0);
 }

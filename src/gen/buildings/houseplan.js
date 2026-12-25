@@ -56,8 +56,8 @@ function pavedInFront(tile,f,run,s0,s1,drives) {
   return known>n*.5?hard/known:.35;
 }
 
-export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint,year=1975}) {
-  if (area<(old?185:112) || hasDetached && area<230) return null;
+export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint,year=1975,row=false}) {
+  if (area<(old?185:row?48:112) || hasDetached && area<230) return null;
   // Before cars there was no garage in the house; a drive goes by it to the yard.
   if (year<1928 && !(hint?.strong && area>260)) return null;
   let best=null;
@@ -326,12 +326,14 @@ export function designTownhouse(o) {
   plan.solids=plan.solids.filter(s=>(!s.decor || plan.measured) && !s.porch);
   plan.porch=null;plan.doors=[];plan.garages=[];
   const {random,district,front}=o,main=plan.solids[0],flat=plan.solids.filter(s=>s.walls && !s.decor).map(s=>solid({rect:s.rect,rot:s.rot,eave:3,type:'flat'}));
-  const list=frontRuns(flat,front).filter(r=>r.len>4.6),two=random()<.5 && district.era!=='old',withGarage=random()<.72;
+  const list=frontRuns(flat,front).filter(r=>r.len>4.6),own=random(),two=o.town?o.town.wide:own<.5 && district.era!=='old',withGarage=random()<(o.town?.garage ?? .72);
+  plan.units=[];plan.hood=o.town?.hood ?? null;
   const alongFront=front%2===1?'u':'v',depth=(alongFront==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2;
   let k=0;
   for (const run of list) {
     const n=Math.max(1,Math.round(run.len/7.2)),w=run.len/n;
     for (let i=0;i<n;i++,k++) {
+      plan.units.push({a:anchor(run,w*i),b:anchor(run,w*(i+1)),k});
       const flip=i%2===1,gw=two && w>7.6?4.88:2.74,s0=w*i,beside=Math.max(.8,(w-gw-.45)/2);
       const gs=flip?s0+w-.45-gw/2:s0+.45+gw/2,ds=withGarage?(flip?s0+beside:s0+w-beside):s0+(flip?w-1.3:1.3);
       if (withGarage && w>gw+1.9) plan.garages.push({...anchor(run,gs),w:gw,doors:[gw],solid:run.solid,run:w});
