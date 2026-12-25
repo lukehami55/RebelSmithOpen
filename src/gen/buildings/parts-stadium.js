@@ -54,6 +54,8 @@ export function stadiumParts(solids,p,tile) {
     if (!cover) {s.seating.seen=seen;continue;}
     s.seating.cover=seen;s.y1=Math.max(5,s.y1*.72);s.seating.low=1.4;
   }
+  // The wall behind steps where one stand ends and the next begins, so its outline has a corner there.
+  if (seen && !cover) for (const s of list) if (s.seating) s.ring=stepped(s.ring,seen);
   // The stand nearest the field starts at its edge; what lies behind another starts above it.
   const [fx,fz]=centroid(field);
   for (const s of list) {
@@ -61,6 +63,24 @@ export function stadiumParts(solids,p,tile) {
     const edge=s.ring.concat(...s.holes).map(q=>({q,d:edgeDistance(...q,field)})).sort((a,b)=>a.d-b.d)[0].q;
     if (![.12,.25,.4].some(t=>{const x=edge[0]+(fx-edge[0])*t,z=edge[1]+(fz-edge[1])*t;return !inside(x,z,field) && list.some(o=>o!==s && o.seating && inside(x,z,o.ring) && !o.holes.some(h=>inside(x,z,h)));})) s.seating.low=1.4;
   }
+}
+/** An outline with a pair of points wherever it crosses the line between two unlike stands. */
+function stepped(ring,seen) {
+  const f=seen.frame,out=[];
+  ring.forEach((a,i)=>{
+    const b=ring[(i+1)%ring.length],A=beyond(f,...a),B=beyond(f,...b),l=Math.hypot(b[0]-a[0],b[1]-a[1]),cuts=[];
+    out.push(a);
+    for (const j of [0,1]) for (const k of [0,1]) {
+      if (!seen.crisp[j][k]) continue;
+      // Zero on the diagonal that leaves this corner of the field.
+      const m=k?-1:1,n=j?-1:1,g=q=>(m*q.a-f.hu)-(n*q.c-f.hv),p=g(A),r=g(B);
+      if (p*r>=0) continue;
+      const t=p/(p-r),a1=A.a+(B.a-A.a)*t;
+      if (m*a1>f.hu) cuts.push(t);
+    }
+    for (const t of cuts.sort((x,y)=>x-y)) for (const w of [-.04,.04]) {const k=t+w/l;if (k>.001 && k<.999) out.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);}
+  });
+  return out;
 }
 const COVER=rgb('#cfd1cf'),HALL=['#c9cac6','#b9bcbc','#d3d0c6','#9ba1a4'].map(rgb);
 /** Is there a roof over the middle? true or false from the survey, null where it saw nothing. */
@@ -142,19 +162,34 @@ function measured(list,field,p) {
   const lows=sides.filter(Boolean).flat().map(q=>q[1]);
   if (!lows.length || Math.max(...lows)-Math.min(...lows)<3) return null;
   // A side nothing was seen of is like the one across, else like its neighbour.
+  // A survey that ends at the edge of its sheet saw only the front of a stand: the back is like the stand across, else it rakes on.
+  const reach=[0,0,0,0];
+  for (const s of list) for (let i=0;i<s.ring.length;i++) for (const t of [0,.25,.5,.75]) {
+    const a=s.ring[i],b=s.ring[(i+1)%s.ring.length],q=beyond(f,a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t);
+    if (!q.du!==!q.dv) {const k=q.du?q.a>0?0:2:q.c>0?1:3;reach[k]=Math.max(reach[k],q.du+q.dv);}
+  }
+  const short=sides.map((r,k)=>r && !boxes[k] && r.at(-1)[0]<Math.min(reach[k]-12,reach[k]*.72)),top=Math.max(...lows);
+  for (const k of [0,1,2,3]) if (short[k]) {
+    const far=sides[(k+2)%4],[d,y]=sides[k].at(-1);
+    if (far && !short[(k+2)%4] && far.at(-1)[0]>reach[k]*.72) sides[k]=far;
+    else if (y<top-3) sides[k]=[...sides[k],[Math.min(reach[k],d+(top-y)/RAKE),Math.min(top,y+(reach[k]-d)*RAKE)]];
+  }
   for (const k of [0,1,2,3]) sides[k]??=[2,1,3].map(q=>sides[(k+q)%4]).find(Boolean);
-  return {frame:f,sides,boxes};
+  // Two stands of one bowl run round the corner between them; two different ones end there, each with its own side wall.
+  const crisp=[1,3].map(b=>[0,2].map(a=>{let most=0;for (let d=1;d<Math.min(sides[a].at(-1)[0],sides[b].at(-1)[0]);d+=2) most=Math.max(most,Math.abs(along(sides[a],d)-along(sides[b],d)));return most>3;}));
+  return {frame:f,sides,boxes,crisp};
 }
 const along=(run,d)=>{
   if (d<=run[0][0]) return run[0][1];
   for (let i=1;i<run.length;i++) if (d<=run[i][0]) return run[i-1][1]+(run[i][1]-run[i-1][1])*(d-run[i-1][0])/Math.max(.01,run[i][0]-run[i-1][0]);
   return run.at(-1)[1];
 };
-/** Height of the seats at a place. Round a corner one side passes evenly into the next. */
-function height({frame:f,sides},x,z) {
+/** Height of the seats at a place. Round a corner one side passes evenly into the next, or gives way to it. own: the side it is asked for. */
+function height({frame:f,sides,crisp},x,z,own=null) {
   const {a,c,du,dv}=beyond(f,x,z),d=Math.hypot(du,dv),end=sides[a>0?0:2],side=sides[c>0?1:3];
   if (!du) return along(side,d);
   if (!dv) return along(end,d);
+  if (crisp?.[c>0?0:1][a>0?0:1]) return along((own===null?du>dv:own%2===0)?end:side,d);
   const t=Math.atan2(dv,du)/(Math.PI/2),w=t*t*(3-2*t);
   return along(end,d)*(1-w)+along(side,d)*w;
 }
@@ -254,26 +289,90 @@ function surface(sink,s,floor,seed,far,tile) {
   const F=f && polygonRegion([{outer:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,c])=>[f.cx+f.ux*a*f.hu-f.uz*c*f.hv,f.cz+f.uz*a*f.hu+f.ux*c*f.hv])}]);
   const cuts=[];
   for (const d of (roofed?[roofed]:seen.sides).flatMap(q=>q.map(v=>v[0])).sort((a,c)=>a-c)) if (d>.2 && !(d-cuts.at(-1)<.45)) cuts.push(d);
-  let rest=whole;
+  let rest=whole,own=null;
   const lay=(region,d0,d1)=>{
-    const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+at(x,z);points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
+    const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
     const emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];
       if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,far?[0,0,0,0]:[ROOF.membrane*256+seed]);
       const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope>.13 && slope<1.15 && d1-d0>2;
-      polygon(b,v,roofed || cover || seat?colour:slope<.2?concrete:scale(concrete,.72),far?null:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
+      polygon(b,v,roofed || cover || seat?colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
     };
     for (const q of toPolygons(region)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?60:roofed?40:26,emit);
   };
   let from=0;
+  const split4=!roofed && seen.crisp?.flat().some(Boolean),wedge=split4?wedges(f):null;
   for (const d of [...cuts,Infinity]) {
     if (!rest.length) break;
     const next=d===Infinity?null:roofed?offset(whole,-d):offset(F,d);
     if (roofed) {lay(next?subtract(rest,next):rest,from,d);rest=next ?? [];}
-    else {lay(next?intersect(rest,next):rest,from,d);rest=next?subtract(rest,next):[];}
+    else {
+      const ring=next?intersect(rest,next):rest;
+      if (split4) for (own=0;own<4;own++) lay(intersect(ring,wedge[own]),from,d);
+      else lay(ring,from,d);
+      rest=next?subtract(rest,next):[];
+    }
     from=d;
   }
+  own=null;
+  if (split4) sideWalls(b,s,seen,floor,cuts,far?[0,0,0,2]:[ROOF.membrane*256+seed],cover?COVER:scale(concrete,.8),tile);
+  if (cover) supports(sink,s,cover,floor,far);
   if (!far && !roofed && !cover) aisles(sink,s,(x,z)=>Math.max(tile?groundAt(tile,x,z)+.25:-Infinity,floor+at(x,z)),0,F);
+}
+/** The four sides of the ground round a field, parted where its corners point: end+, side+, end-, side-. */
+function wedges(f) {
+  const R=400,m=Math.min(f.hu,f.hv),e=f.hu-m,g=f.hv-m,U=f.hu+R,V=f.hv+R,w=(a,c)=>[f.cx+f.ux*a-f.uz*c,f.cz+f.uz*a+f.ux*c],r=q=>polygonRegion([{outer:q.map(v=>w(...v))}]);
+  return [[[e,g],[e,-g],[U,-V],[U,V]],[[-e,g],[e,g],[U,V],[-U,V]],[[-e,-g],[-e,g],[-U,V],[-U,-V]],[[e,-g],[-e,-g],[-U,-V],[U,-V]]].map(r);
+}
+/** Where two unlike stands meet at a corner, the higher one shows its side. */
+function sideWalls(b,s,seen,floor,cuts,extra,colour,tile) {
+  const f=seen.frame,on=(x,z)=>inside(x,z,s.ring) && !s.holes.some(h=>inside(x,z,h)),far=Math.max(...s.ring.map(q=>Math.hypot(q[0]-f.cx,q[1]-f.cz)));
+  for (const i of [0,1]) for (const j of [0,1]) {
+    if (!seen.crisp[j][i]) continue;
+    const a=i?-1:1,c=j?-1:1,end=seen.sides[i?2:0],side=seen.sides[j?3:1],k=Math.SQRT1_2,at=d=>{const u=a*(f.hu+d*k),v=c*(f.hv+d*k);return [f.cx+f.ux*u-f.uz*v,f.cz+f.uz*u+f.ux*v];};
+    const stops=[...new Set([.2,...cuts,...Array.from({length:Math.ceil(far/4)},(_,n)=>n*4+2)])].sort((p,q)=>p-q);
+    for (let n=1;n<stops.length;n++) {
+      const d0=stops[n-1],d1=stops[n];
+      if (!on(...at((d0+d1)/2))) continue;
+      const q=[d0,d1].map(d=>{const [x,z]=at(d),low=tile?groundAt(tile,x,z)+.25:-Infinity;return {x,z,e:Math.max(low,floor+Math.max(.4,along(end,d))),s:Math.max(low,floor+Math.max(.4,along(side,d)))};});
+      if (Math.max(...q.map(v=>Math.abs(v.e-v.s)))<.15) continue;
+      const lo=q.map(v=>[v.x,Math.min(v.e,v.s),v.z]),hi=q.map(v=>[v.x,Math.max(v.e,v.s),v.z]),face=[lo[0],lo[1],hi[1],hi[0]],flip=(q[0].e+q[1].e>q[0].s+q[1].s)===(a*c>0);
+      polygon(b,flip?face:face.reverse(),colour,null,extra);
+    }
+  }
+}
+/** What carries a roof over the seats: raking posts from the head of the wall, a rafter under the sheeting, and its edge beam. */
+function supports(sink,s,cover,floor,far) {
+  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=far?[0,0,0,0]:[FINISH.metal,0],STEEL=[.62,.63,.63],ring=area(s.ring)>0?s.ring:s.ring.slice().reverse(),y=(px,pz)=>floor+height(cover,px,pz)-.5,wall=rakeOf(s).at;
+  let run=0;
+  for (let i=0;i<ring.length;i++) {
+    const p=ring[i],q=ring[(i+1)%ring.length],l=Math.hypot(q[0]-p[0],q[1]-p[1]);
+    if (l<.05) continue;
+    const ux=(q[0]-p[0])/l,uz=(q[1]-p[1])/l,at=(t,o)=>[p[0]+ux*t+uz*o,p[1]+uz*t-ux*o];
+    // The edge of the sheeting is a deep gutter beam, not a sheet of paper.
+    const [A,B]=[at(0,.05),at(l,.05)],[C,D]=[at(0,-.3),at(l,-.3)],h=[y(...A),y(...B)];
+    polygon(b,[[B[0],h[1]-.75,B[1]],[A[0],h[0]-.75,A[1]],[A[0],h[0]+.55,A[1]],[B[0],h[1]+.55,B[1]]],STEEL,null,x);
+    if (!far) polygon(b,[[C[0],h[0]-.75,C[1]],[D[0],h[1]-.75,D[1]],[D[0],h[1]-.2,D[1]],[C[0],h[0]-.2,C[1]]],STEEL,null,x);
+    const back=depths(cover.frame,...at(l/2,2)),front=depths(cover.frame,...at(l/2,-2)),out=Math.hypot(...back)>Math.hypot(...front);
+    if (out) for (let t=Math.ceil(run/14)*14-run;t<l;t+=14) {
+      const foot=at(t,-1.1),head=at(t,-.5),deep=at(t,-13);
+      if (!inside(...foot,s.ring)) continue;
+      const low=floor+wall(...foot);
+      strut(b,[foot[0],low-.6,foot[1]],[head[0],y(...head),head[1]],.36,STEEL,x);
+      if (!inside(...deep,s.ring)) continue;
+      strut(b,[head[0],y(...head)-.45,head[1]],[deep[0],y(...deep)-.3,deep[1]],.24,STEEL,x);
+      strut(b,[foot[0],Math.max(low+1.5,y(...head)-6),foot[1]],[deep[0],y(...deep)-.3,deep[1]],.2,STEEL,x);
+    }
+    run+=l;
+  }
+}
+/** A square bar from a to c. */
+function strut(b,a,c,r,colour,x) {
+  const d=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],L=Math.hypot(...d);
+  if (L<.5) return;
+  const w=d.map(v=>v/L),side=Math.abs(w[1])>.95?[1,0,0]:[w[2],0,-w[0]],n=Math.hypot(...side),u=side.map(v=>v/n*r),v=[w[1]*u[2]-w[2]*u[1],w[2]*u[0]-w[0]*u[2],w[0]*u[1]-w[1]*u[0]];
+  const K=[[1,1],[-1,1],[-1,-1],[1,-1]],P=(o,[m,k])=>[o[0]+u[0]*m+v[0]*k,o[1]+u[1]*m+v[1]*k,o[2]+u[2]*m+v[2]*k];
+  K.forEach((k,i)=>{const e=K[(i+1)%4];polygon(b,[P(a,k),P(a,e),P(c,e),P(c,k)],colour,null,x);});
 }
 /** Stairs between blocks of seats: straight out from the field every dozen metres. */
 function aisles(sink,s,height,cut,F) {

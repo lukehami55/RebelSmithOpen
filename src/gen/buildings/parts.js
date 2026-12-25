@@ -10,7 +10,7 @@ import {churchWall,classicalWall,drum,facadeWall} from './parts-dress.js';
 import {piers,streetLevel,towerBalconies} from './highrise.js';
 import {seats,stadiumParts} from './parts-stadium.js';
 import {stripFar} from './stripfront.js';
-import {blockAt,gate,gateOn,skylit,storeFronts,tinted} from './mall.js';
+import {blockAt,doorLevel,gate,gateOn,skylit,storeFronts,tinted} from './mall.js';
 import {ringEdges,cap} from './flat.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {gradeAlong,groundAt,neighbourClearance} from './site.js';
@@ -18,11 +18,12 @@ import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {lettering,ownName} from './signs.js';
+import {crownSign} from './crown-sign.js';
 import {nameBoard} from './civic.js';
 import {mansard} from '../brands/pieces.js';
 import {soleFront} from './shopfront.js';
 import {towerFinish} from './finishes.js';
-import {roofSample,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
+import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
@@ -88,6 +89,9 @@ export function planParts(p,read,tile,mine) {
     if (shaped && style==='plain' && p.brand && p.finish.tint && !s.roof && !s.roofMat)
       s.roofF={colour:p.finish.tint,code:ROOF.seam,metal:true};
     if (!shaped && s.roof) s.deckColour=roofFinish(s,fin).colour;
+    // The wings of a school, a hospital or an office block were roofed in different years.
+    else if (!shaped && mine && read.masses && solids.length>1 && s.area>300 && style!=='stadium')
+      s.deckColour=deckTone(roofSample(tile,s.ring,(x,z)=>inside(x,z,s.ring) && !solids.some(q=>q!==s && q.y0>s.y0+1 && inside(x,z,q.ring)),s.box)) ?? undefined;
   }
   // A drive passage splits the walls, but its upper solid is still
   // one continuous roof. Do not pitch a mapped wing, a flat survey or
@@ -324,6 +328,9 @@ export function buildParts(sink,p,tile,ctx) {
     if (parts.masses && parts.use!=='mall') for (const d of doors.get(w) ?? []) portal(sink,e,d,{p,floor,tile,skin:parts.use?skinOf(p):{trim:parts.tower.frame,colour:parts.tower.colour},top:floor+list[w.solid].y1});
     else if (!parts.masses && !(style==='tower' && list[w.solid].y1>7.5)) for (const d of doors.get(w) ?? []) entrance(sink,e,d,floor,fin,style,stone,tile,list[w.solid]);
   }
+  // A building of several masses has its name on the band under its highest parapet.
+  if (parts.masses && parts.use!=='mall') crownSign(sink,p,walls.flatMap(w=>w.hole || list[w.solid].top.kind!=='flat' || list[w.solid].seating?[]:w.spans.map(q=>({y0:floor+Math.max(q.b0,q.b1),y1:floor+Math.min(q.t0,q.t1),len:q.s1-q.s0,
+    e:{...w.edge,...facing(p,w.edge),len:q.s1-q.s0,b:w.edge.at(q.s0),a:w.edge.at(q.s1),F:(t,y,d)=>w.edge.F(t+q.s0,y,d),at:(t,d)=>w.edge.at(t+q.s0,d)}}))),floor,parts.use?skinOf(p).colour:parts.tower.colour);
   for (const s of drums) {
     const own=walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans),y0=Math.max(...own.map(q=>q.b0));
     drum(sink,{c:s.round,y0:floor+y0,y1:floor+s.top.eave,floor,wall:{...s.wallF,code:STONE},fin,seed,sides:s.ring.length,edges:ringEdges(s.ring)});
@@ -399,6 +406,12 @@ function deckReturn(list,e,q,style) {
   return lower?deckRim(lower,style):0;
 }
 
+/** One open deck in its coverings: by the blocks of a mall, by the wings of a very large mass, else whole. */
+function coverings(p,parts,s,q,deck) {
+  const colour=s.screen?scale(deck.colour,.58):deck.colour;
+  return p.mall || p.wings && parts.masses && !s.screen && s.area>6000?tinted(p,q.outer,q.holes,colour):[{outer:q.outer,holes:q.holes,colour}];
+}
+
 function deckFinish(s,parts) {
   const fin=parts.finish,formal=parts.style==='classical',warm=formal && fin.pitched.colour[0]>fin.pitched.colour[2]*1.4;
   const base=s.deckColour ?? fin.painted ?? (warm?fin.pitched.colour:fin.flat);
@@ -439,8 +452,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
       const deck=deckFinish(s,parts),y=floor+s.y1-rim;
       for (const q of openDeck(list,i)) {
         const buf=sink.buf('bldgRoof');
-        if (p.mall) for (const k of tinted(p,q.outer,q.holes,deck.colour)) cap(buf,k.outer,k.holes,y,k.colour,[deck.code*256+seed],true,frame);
-        else cap(buf,q.outer,q.holes,y,s.screen?scale(deck.colour,.58):deck.colour,[deck.code*256+seed],true,frame);
+        for (const k of coverings(p,parts,s,q,deck)) cap(buf,k.outer,k.holes,y,k.colour,[deck.code*256+seed],true,frame);
         if (buf.readDecks && (s.roofMat==='glass' || /penthouse|plant_room/.test(s.kind))) buf.readDecks.at(-1).plantRoom=true;
         if (s.area>160 && (parts.style==='tower' || parts.style==='plain' || parts.style==='stadium')) plant.push({...q,y});
       }
@@ -578,11 +590,11 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
     for (const q of w.spans) {
       const b0=q.ground?base:floor+q.b0,b1=q.ground?base:floor+q.b1,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),H=y1-y0,len=q.s1-q.s0;
       const block=p.mall && blockAt(p,...e.at((q.s0+q.s1)/2,-1));
-      if (block) {farStore(b,e,q,{b0,b1,floor},block.pal,farWall);if (fronts?.get(block)===q) farPortal(b,{e,s:(q.s0+q.s1)/2,len:q.s1-q.s0},floor,floor+q.t0,block.pal,farWall);continue;}
+      if (block) {farStore(b,e,q,{b0,b1,floor},block.pal,farWall);if (fronts?.get(block)===q) farPortal(b,{e,s:(q.s0+q.s1)/2,len:q.s1-q.s0},doorLevel(floor,groundAt(tile,...e.at((q.s0+q.s1)/2,.5))),floor+q.t0,block.pal,farWall);continue;}
       const row=shops.get(q);
       if (row) stripFar(b,p,row,[...shops.values()],{floor:y0,top:y1,form:'steps',pal:p.finish.pal,wall:farWall,roof:farRoof});
       const way=p.mall && q.ground && len>6 && H>4.2 && gateOn(p,{...e,...facing(p,e),len,at:(t,d)=>e.at(t+q.s0,d)},gates);
-      if (way) gate(sink,{...e,F:(t,y,d)=>e.F(t+q.s0,y,d)},way.s,way.w,{floor,top:floor+q.t0,colour:p.finish.pal.wall,far:true});
+      if (way) gate(sink,{...e,F:(t,y,d)=>e.F(t+q.s0,y,d)},way.s,way.w,{floor:doorLevel(floor,groundAt(tile,...e.at(way.s+q.s0,.5))),top:floor+q.t0,colour:p.finish.pal.wall,far:true});
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       const hall=parts.use==='school' && s.y1>parts.body+2.2 && s.area>240 && s.area<3600 && s.span>13,plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
@@ -611,7 +623,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
     else {
       const deck=deckFinish(s,parts);
       const y=floor+s.y1,rim=deckRim(s,parts.style);
-      for (const q of openDeck(list,i)) for (const k of tinted(p,q.outer,q.holes,s.screen?scale(deck.colour,.58):deck.colour)) cap(b,k.outer,k.holes,y-rim,farRoof(deck.code,k.colour),ROOFED,true);
+      for (const q of openDeck(list,i)) for (const k of coverings(p,parts,s,q,deck)) cap(b,k.outer,k.holes,y-rim,farRoof(deck.code,k.colour),ROOFED,true);
       if (s.screen) for (const e of ringEdges(s.ring))
         box(b,e.F,0,e.len,y-rim,y,-.38,.1,farWall(WALL.metal,s.wallF.colour),PLAIN,'dlr');
     }

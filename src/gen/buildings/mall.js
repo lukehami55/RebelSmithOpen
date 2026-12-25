@@ -5,12 +5,13 @@ import {area as ringArea,centroid,edgeDistance,inside} from './poly.js';
 import {simplify} from '../golf/outline.js';
 import {box,polygon} from './mesh.js';
 import {lettering} from './signs.js';
-import {FINISH,WALL,mix,rgb,scale} from './style.js';
+import {FINISH,WALL,deckTone,mix,rgb,scale} from './style.js';
 import {recipeById} from '../brands/catalogue.js';
 import {recipeFor} from '../brands/match.js';
 import {hashString} from '../../core/rng.js';
 import {fromRing,intersect,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
 import {cap,ringEdges,wallQuad} from './flat.js';
+import {laid} from './roof-wings.js';
 
 const NAME=/\b(mall|galleria|fashion (square|center|centre|place)|town ?cent(er|re)|outlets?|marketplace|shopping cent(er|re)|promenade)\b/i;
 // Walls big stores are built with: tilt-up or stucco over a darker foot, brick, stone-faced precast.
@@ -34,8 +35,6 @@ export function blocksOf(ring) {
   return out;
 }
 
-/** The covering of one block as the picture shows it: every owner laid a roof of their own. */
-const deckTone=c=>{if (!c) return null;const m=c[0]*.3+c[1]*.59+c[2]*.11;return c.map(v=>Math.max(.05,Math.min(.7,m+(v-m)*.6)));};
 /** Marks a recipe as a mall: {blocks:[{ring,c,pal,text,brand}], walk:[[a,b]], gates:[...]} or null. */
 export function mallPlan(p,places,seen=()=>null) {
   if (p.kind!=='bigbox' || p.brand || p.wharf || p.b.area<14000) return null;
@@ -89,6 +88,8 @@ export function blockAt(p,x,z) {
 /** A recipe as one big store wears it. */
 export const asStore=(p,b)=>({...p,mall:null,brand:recipeById(b.brand)?b.brand:'',b:{...p.b,name:b.text},biz:b.text?{anchor:{text:b.text,brand:b.brand,place:{category:'department_store',kinds:[],confidence:1}},tenants:[]}:null});
 
+/** Doors open where people walk: a storey below the main floor when the car park on that side lies that much lower. */
+export const doorLevel=(floor,ground)=>ground<floor-2?ground+.06:floor;
 const GLASS=[.075,.115,.135];
 /** Way into the hall: a tall glazed bay between two piers under a flat canopy, the mall's name over it. */
 export function gate(sink,e,s,w,{floor,top,name,colour,far=false}) {
@@ -166,13 +167,13 @@ export function storeFronts(p,edges) {
   return new Map([...best].map(([b,q])=>[b,q.e]));
 }
 
-/** A roof cut along the blocks: [{outer,holes,colour}], each in the covering seen on it. */
+/** A roof cut along the blocks of a mall and the wings the picture shows: [{outer,holes,colour}], each in the covering seen on it. */
 export function tinted(p,outer,holes,colour) {
-  if (!p.mall) return [{outer,holes,colour}];
+  if (!p.mall) return laid(p.wings,outer,holes,colour);
   let rest=polygonRegion([{outer,holes}]);
   const out=[],put=(region,c)=>{for (const q of toPolygons(region)) out.push({outer:fromRing(q.outer),holes:q.holes.map(fromRing),colour:c});};
   for (const b of p.mall.blocks) if (b.roof) {const B=polygonRegion([{outer:b.ring}]),own=intersect(rest,B);if (own.length) {put(own,b.roof);rest=subtract(rest,B);}}
-  put(rest,p.mall.hall ?? colour);
+  for (const q of toPolygons(rest)) out.push(...laid(p.wings,fromRing(q.outer),q.holes.map(fromRing),p.mall.hall ?? colour));
   return out;
 }
 /** Roof of a mall mapped as one flat outline: a deck to each block behind its own taller parapet. */

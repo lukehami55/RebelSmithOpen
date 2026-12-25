@@ -10,6 +10,7 @@ import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {districtStyle,roofSample,MODELS} from './style.js';
 import {blocksOf,mallPlan} from './mall.js';
+import {roofWings} from './roof-wings.js';
 import {finishOf} from './finishes.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -558,6 +559,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     const r=ring ?? reg.ring,xs=r.map(q=>q[0]),zs=r.map(q=>q[1]);
     return roofSample(tile,r,(x,z)=>inside(x,z,r) && (ring || !blocksOf(reg.ring).some(q=>inside(x,z,q))),[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]);
   });
+  if (mine && !RESIDENTIAL.has(kind) && kind!=='stadium' && kind!=='parking' && (obs?.good?obs.flat:true) && (!r.parts || r.parts.masses)) p.wings=roofWings(p,tile);
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);

@@ -6,6 +6,7 @@ import {FADE} from './shell.js';
 import {FINISH,WALL,scale} from './style.js';
 import {divisionCaps} from './service-courts.js';
 import {overlapsRect} from '../rooftop/geometry.js';
+import {laid} from './roof-wings.js';
 
 /** Edges of a positive-area ring as face frames. y is absolute here. */
 export function ringEdges(ring,p=null) {
@@ -59,12 +60,17 @@ export function cap(b,ring,holes,y,colour,extra,up=true,frame=null) {
   }
 }
 
+/** cap() with every wing of a great roof in its own covering (see roof-wings). tone: how a covering reads in this level of detail. */
+export function deckCap(b,wings,ring,holes,y,colour,extra,frame=null,tone=c=>c) {
+  for (const q of laid(wings,ring,holes,colour)) cap(b,q.outer,q.holes,y,q.seen?tone(q.colour):q.colour,extra,true,frame);
+}
+
 /** Roof deck with a parapet: inner faces, coping and cap flashing. The outer face belongs to the wall. */
-export function flatRoof(sink,{ring,holes=[],y,parapet=.6,thick=.28,code,colour,coping,seed,frame,inner=null}) {
+export function flatRoof(sink,{ring,holes=[],y,parapet=.6,thick=.28,code,colour,coping,seed,frame,inner=null,wings=null}) {
   const top=y+parapet;
-  if (parapet<.05) {cap(sink.buf('bldgRoof'),ring,holes,y,colour,[code*256+seed],true,frame);return;}
+  if (parapet<.05) {deckCap(sink.buf('bldgRoof'),wings,ring,holes,y,colour,[code*256+seed],frame);return;}
   const inRing=offset(ring,-thick),b=sink.buf('bldgTrim'),x=[FINISH.metal,0];
-  cap(sink.buf('bldgRoof'),inRing,holes,y,colour,[code*256+seed],true,frame);
+  deckCap(sink.buf('bldgRoof'),wings,inRing,holes,y,colour,[code*256+seed],frame);
   for (let i=0;i<ring.length;i++) {
     const j=(i+1)%ring.length,a=ring[i],c=ring[j],ia=inRing[i],ic=inRing[j];
     // Coping.

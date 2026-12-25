@@ -51,3 +51,13 @@ test('near and far carry the same masts and board over the stands',()=>{
   assert.ok(a>30 && Math.abs(a-b)<2.5,`${a} ${b}`);
   assert.ok(inside(0,0,pitch.outer));
 });
+
+test('a survey that ends half way up a stand takes the back from the stand across',()=>{
+  const p={...record,obs:survey((x,z)=>z<-46?NaN:Math.abs(x)>56?2:1+Math.max(0,Math.abs(z)-30)*.5)},s=solid(rect(0,0,200,160),26);
+  stadiumParts([s],p,tile);
+  const at=rakeOf(s).at;
+  assert.ok(Math.abs(at(0,-72)-at(0,72))<1.5,`${at(0,-72)} ${at(0,72)}`);
+  // The ends are low and flat: the tall stands stop at the corner and show their side there.
+  assert.ok(s.seating.seen.crisp.flat().every(Boolean));
+  assert.ok(at(60,72)-at(94,40)>8,'no stand swings down round the corner');
+});

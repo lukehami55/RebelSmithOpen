@@ -9,7 +9,7 @@ import {envelope,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
-import {ringEdges,facadeQuad,cap} from './flat.js';
+import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
 import {groundAtFront,retailRoof} from './retail.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
@@ -20,7 +20,7 @@ import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highris
 import {mansard} from '../brands/pieces.js';
 import {area,cleanRing,inside,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
-import {blockAt,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
+import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {garden,gardenEnd} from './garden.js';
 import {arrival} from './arrival.js';
 import {mainFront} from './frontage.js';
@@ -43,6 +43,7 @@ export function farWall(code,c) {
 export function farRoof(code,c) {
   return scale(c,{[ROOF.shingle]:.945,[ROOF.tile]:.83,[ROOF.seam]:.95,[ROOF.membrane]:.965,[ROOF.gravel]:.98}[code] ?? .95);
 }
+const wingTone=p=>c=>farRoof(p.finish.roof?.code,c);
 const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
 const PLAIN=[0,0,0,0],ROOFED=[0,0,0,2],PANEL=[0,0,0,3];
 
@@ -137,11 +138,11 @@ function block(sink,p,o) {
       const up=o.top-o.floor+(o.lift?.(e) ?? 0);
       farStore(b,e,{s0:0,s1:e.len,t0:up,t1:up,ground:true},{b0:o.base,b1:o.base,floor:o.floor},pal,farWall);
       const at=o.door?.(e);
-      if (at) farPortal(b,{e,s:at.s,len:e.len},o.floor,o.top,pal,farWall,at.width,at.lift);
+      if (at) farPortal(b,{e,s:at.s,len:e.len},doorLevel(o.floor,o.ground?.(e,at.s)),o.top,pal,farWall,at.width,at.lift);
       const plot=at && gardenEnd(p,e,at.s);
       if (plot) garden(sink,p,e,plot,{floor:o.floor,top:o.top,roofY:o.top-1},true);
       const way=o.gate?.(e);
-      if (way) gate(sink,e,way.s,way.w,{floor:o.floor,top:o.top,colour:pal.wall,far:true});
+      if (way) gate(sink,e,way.s,way.w,{floor:doorLevel(o.floor,o.ground?.(e,way.s)),top:o.top,colour:pal.wall,far:true});
       continue;
     }
     if (!w || e.len<2) {wall(sink,F,[[0,o.base],[e.len,o.base],[e.len,o.top],[0,o.top]],colour,PLAIN,0,0);continue;}
@@ -151,7 +152,7 @@ function block(sink,p,o) {
     if (o.top-top>.1) wall(sink,F,[[0,top],[e.len,top],[e.len,o.top],[0,o.top]],o.upper?.(e) ?? colour,PLAIN,0,0);
   }
   if (o.roofY!==undefined) {
-    cap(b,ring,p.b.holes ?? [],o.roofY,o.roof,ROOFED,true,p.reg.frame);
+    deckCap(b,o.wings,ring,p.b.holes ?? [],o.roofY,o.roof,ROOFED,p.reg.frame,wingTone(p));
     courtWalls(b,p.b.holes,o.base,o.top,o.colour);
   }
   return {ring,edges};
@@ -207,7 +208,7 @@ function farBlock(sink,p,tile,plan) {
       }
       if (pitch?.partial) cap(sink.buf('bldgFar','far',false),ring,[],top-.04,roof,ROOFED,true,reg.frame);
       if (pitch) {pitched(sink,p,floor,pitch,pitchStyle(p),farWall(s.style===3?WALL.panel:s.code,s.style===3?scale(s.colour,.6):s.colour));return;}
-      cap(sink.buf('bldgFar','far',false),ring,p.b.holes ?? [],top-parapet,roof,ROOFED,true,reg.frame);
+      deckCap(sink.buf('bldgFar','far',false),p.wings,ring,p.b.holes ?? [],top-parapet,roof,ROOFED,reg.frame,wingTone(p));
       const plant=p.b.part || roofLevels(p)?.raised.length?null:penthouse(p,h);
       if (plant?.tank) drawWaterTank(sink,p,plant,top-parapet,true);
       else if (plant) {
@@ -284,7 +285,7 @@ function farBlock(sink,p,tile,plan) {
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       // The long front of a strip keeps its steps.
       const face=kind==='strip' && !pitch && !shopRoof?.skirt && finish.pal && !p.wharf?mainFront(edges):null,row=face?.len>=15?face:null;
-      block(sink,p,{base,floor,top,roofY:pitch || p.mall?undefined:top-parapet,roof:covering,colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5,...kind==='bigbox' && finish.pal && !p.wharf?storeWalls(p):{},skip:row});
+      block(sink,p,{base,floor,top,roofY:pitch || p.mall?undefined:top-parapet,roof:covering,wings:p.wings,ground:(e,s)=>tile.height(...e.at(s,.4)),colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5,...kind==='bigbox' && finish.pal && !p.wharf?storeWalls(p):{},skip:row});
       if (row) stripFar(sink.buf('bldgFar','far',false),p,row,edges,{floor,top,form:stripForm(p,row,edges,{floor,top,grade:s=>tile.height(...row.at(s,.4))}),pal:finish.pal,wall:farWall,roof:farRoof});
       if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
       if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
