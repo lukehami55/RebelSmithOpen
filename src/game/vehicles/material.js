@@ -2,6 +2,7 @@
 // the glass, the dither between tiers, and snow on cars left standing.
 import * as THREE from 'three';
 import {SPECS} from './bodies.js';
+import {formOf} from './specs.js';
 import {cabinOf} from './cabin.js';
 import {skinOf} from './paint.js';
 import {SIZE} from './skin.js';
@@ -28,12 +29,23 @@ export function skinUniforms(type) {
   const second=SECOND[spec.livery] ?? (spec.panel?[-2,0,0]:hatch?[-3,garnish,spec.back[1]]:[-1,0,0]);
   return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...second)},
     uGrille:{value:new THREE.Vector4(mouth?mouth[2]:l0-(deep?.16:.1),mouth?mouth[3]:l1-.01,half,spec.bus?0:style)},
+    // What the light runs along near by (skin-shader.js): the arches, the hood's two ridges, the shoulder's line, the cups behind the handles.
+    ...reliefOf(spec,layout),
     // The lower intake (foot, head, half width); then what the head lamps are: 1 a day strip beside the bulbs, -1 clear glass over bowls.
     uLow:{value:new THREE.Vector4(intake?intake[2]:0,intake?intake[3]:0,intake?half*Math.max(intake[0],intake[1])+.01:0,lamp?.day?1:spec.old?-1:0)},
     uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
     uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},
     uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:spec.bed || spec.panel || spec.livery || spec.tall>1.6?2:1)},
     dispose() {this.uSkin0.value.dispose();this.uSkin1.value.dispose();}};
+}
+function reliefOf(spec,layout) {
+  const form=formOf(spec),[a0,a1]=spec.axles,half=spec.width/2,[sf]=spec.screen,work=spec.panel || spec.cargo || spec.bus || spec.tractor,slope=(form.belt(a0-.1)-form.belt(a1+.2))/(a0-a1-.3);
+  const soft=spec.old,truck=spec.bed || spec.spare,panes=spec.panes,own=panes.length && spec.doors?panes.at(-1)[0]+.06+(work?-.02:0):-99,back=panes.length>1 && spec.doors===2?panes.at(-2)[0]+(panes.length>2?.08:.22):-99;
+  const v=(...q)=>({value:q.length>3?new THREE.Vector4(...q):new THREE.Vector3(...q)}),per=(k,u)=>{const [p0,q0,p1,q1]=layout.range[k];return u/SIZE/(k===0?p1-p0:p1-p0);};
+  const [p0,q0,p1,q1]=layout.range[0],flank={value:new THREE.Vector2((2-p0/(p1-p0)*380)/SIZE,(2-q0/(q1-q0)*126)/SIZE)};
+  return {uArch:v(a0,a1>spec.rear?a1:-99,spec.radius,spec.radius+.062+(spec.cladding || 0)),uFlank:flank,uHood:v(sf,spec.front,-spec.rear,truck?1:0),uRidge:v(half*(truck?.62:soft?.66:.6),half*(truck?.58:soft?.5:.36),work?0:truck?.014:soft?.0045:.0095),
+    uCrease:v(form.belt(0)-(work?.12:truck?.1:.115),slope,work?.002:soft?.0045:truck?.006:.0085,spec.light && spec.lamp?Math.max(.1,spec.lamp.z*.7):.2),
+    uGrip:v(own,back,(own>-99?form.belt(own):1)-.085,spec.clear+(form.belt(0)-spec.clear)*.3),uPerM:v(per(2,186),172/SIZE/(q1-q0),per(0,380),126/SIZE/(q1-q0))};
 }
 const HATCHES=new Set(['hatch','suv','minivan','cuvs','cuvm','cuvl']);
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
@@ -67,6 +79,12 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       // Optional work fittings share the lamp tag channel and body draw.
       if (kind>8.5 && kind<9.5) {
         if (fract(abs(vStand))<.55) transformed=vec3(0.);
+        kind=0.;
+      }
+      // A box on the roof, a bicycle behind: on the few whose number comes up.
+      if (kind>11.5) {
+        float own=floor(fract(abs(vStand))*256.+.5);
+        if (kind<12.5?mod(own,17.)!=5.:mod(own,41.)!=9.) transformed=vec3(0.);
         kind=0.;
       }
       #ifdef SKIN
@@ -116,6 +134,26 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.108,.112),rim*vWear.x);
       bodyRough=mix(bodyRough,.55,rim*vWear.x);bodyMetal*=1.-.6*rim*vWear.x;
       float rubber=1.-rim;
+      { // Near by: grooves and sipes in the tread, ribs and moulded letters on the wall, the steel of the disc behind the spokes.
+        float rr=length(vAt.yz),turn=atan(vAt.y,vAt.z),pw=max(fwidth(rr),fwidth(vAt.x)),still=(1.-vWear.x)*(1.-smoothstep(12.,24.,vDist));
+        if (still>0.) {
+          float crisp=clamp(1.3-pw/.012,0.,1.)*still,tread=smoothstep(.972,.99,rr);
+          float ring=smoothstep(.02+pw,.02-pw,abs(abs(vAt.x)-.09))+smoothstep(.013+pw,.013-pw,abs(abs(vAt.x)-.19));
+          float cut=smoothstep(.36,.42,abs(fract(turn*11.14+abs(vAt.x)*2.6)-.5))*step(.105,abs(vAt.x))*.75;
+          float groove=max(min(ring,1.),cut)*tread;
+          diffuseColor.rgb*=1.-.72*groove*crisp;
+          float wall=(1.-tread)*step(.72,rr)*step(.2,abs(vAt.x));
+          float letters=step(.795,rr)*step(rr,.875)*step(.42,fract(turn*1.2732))*step(.3,fract(turn*13.4))*step(.25,fract(sin(floor(turn*26.8)*78.2)*43.7));
+          float rib=smoothstep(.006+pw,.006-pw,abs(rr-.925))+smoothstep(.004+pw,.004-pw,abs(rr-.75));
+          diffuseColor.rgb+=vec3(.022)*wall*crisp*min(1.,letters+rib);
+          bodyRough=mix(bodyRough,.62,wall*crisp*min(1.,letters+rib));
+          if (rr<.6 && vAt.x<.02) { // the disc: turned steel, its hat and vents
+            float vent=smoothstep(.035,.02,abs(fract(turn*3.82+rr*3.)-.5)*rr)*step(.36,rr);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.265,.26)*(.8+.2*sin(rr*190.)*clamp(1.-pw/.01,0.,1.))*(rr<.3?.35:1.)*(1.-.4*vent),still*step(rr,.57));
+            bodyRough=mix(bodyRough,.38,still);bodyMetal=mix(bodyMetal,.75,still);
+          }
+        }
+      }
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.053,.044),rubber*age*.32);
       diffuseColor.rgb*=1.-.32*film*rubber;
       bodyRough=mix(bodyRough,.41,rubber*film);
@@ -145,6 +183,16 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       }
       if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,pane,diffuseColor.rgb,bodyRough,bodyMetal);
       #endif`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      #ifdef INTERIOR
+      if (vDist<27.) { // the relief worked out with the skin turns the light, the mesh stays as it is
+        vec3 at=-vViewPosition,ax=dFdx(at),ay=dFdy(at),r1=cross(ay,normal),r2=cross(normal,ax);
+        float det=dot(ax,r1),hx=dFdx(skinRise),hy=dFdy(skinRise);
+        vec3 lean=sign(det)*(hx*r1+hy*r2)/max(abs(det),1e-9);
+        float steep=length(lean);
+        normal=normalize(normal-lean*(1.-smoothstep(.9,2.2,steep)));
+      }
+      #endif`)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
       .replace('#include <emissivemap_fragment>',`totalEmissiveRadiance=vGlow;
@@ -157,6 +205,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-13'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-16'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

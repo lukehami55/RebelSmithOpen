@@ -35,7 +35,7 @@ export function buildWheel(spec,detail='near',deep=1) {
   }
   // Revolve the section from the inner bead across the tread and back into
   // the barrel. Axial/radial normals follow the section without a weld pass.
-  const n=22,circle=Array.from({length:n},(_,k)=>[Math.sin(k/n*Math.PI*2),Math.cos(k/n*Math.PI*2)]);
+  const n=30,circle=Array.from({length:n},(_,k)=>[Math.sin(k/n*Math.PI*2),Math.cos(k/n*Math.PI*2)]);
   function lathe(profile) {
     for (let j=0;j<profile.length;j++) {
       const [x,r,nx,nr,m]=profile[j],l=Math.hypot(nx,nr),base=S.count;
@@ -75,17 +75,39 @@ export function buildWheel(spec,detail='near',deep=1) {
     return S;
   }
   disc(S,w*.1,rim*.5,12,[.2,.2,.21,0,.4,.8]);
-  // Spokes: raised wedges from hub to rim.
-  const step=Math.PI*2/count;
-  for (let k=0;k<count;k++) {
-    const a=spec.wheel==='split'?(k>>1)*step*2+(k%2?.62:0)*step:k*step,at=(r,off,x)=>[x,Math.sin(a+off)*r,Math.cos(a+off)*r],h=hubW*step/2,e=rimW*step/2;
-    const o=[at(rim*.16,-h*1.8,w*.72),at(rim*.16,h*1.8,w*.72),at(rim*.94,e,w*.84),at(rim*.94,-e,w*.84)];
-    const b=[at(rim*.16,-h*1.8,w*.35),at(rim*.16,h*1.8,w*.35),at(rim*.94,e*1.1,w*.5),at(rim*.94,-e*1.1,w*.5)];
-    out(S,o,metal);
-    out(S,[o[1],b[1],b[2],o[2]],metal,[0,Math.sin(a+step/2),Math.cos(a+step/2)]);
-    out(S,[o[3],b[3],b[0],o[0]],metal,[0,Math.sin(a-step/2),Math.cos(a-step/2)]);
+  // Spokes: each a blade with a flat, bright face, bevelled flanks and dark sides, dished from the hub and sweeping out to the lip.
+  const step=Math.PI*2/count,flank=metal.map((v,k)=>k<3?v*.42:v),side=metal.map((v,k)=>k<3?v*.16:v),point=(r,a,x)=>[x*w,Math.sin(a)*r*rim,Math.cos(a)*r*rim];
+  /** Along stations [radius (of the rim), angle, half width (metres of arc over the rim's radius), height (of w)]. */
+  function blade(list) {
+    for (let k=1;k<list.length;k++) {
+      const P=list[k-1],Q=list[k],mid=(P[1]+Q[1])/2,up=[1,0,0],on=(q,t,x)=>point(q[0],q[1]+t*q[2]/q[0],q[3]+x);
+      out(S,[on(P,-.62,0),on(P,.62,0),on(Q,.62,0),on(Q,-.62,0)],metal,up);
+      for (const t of [1,-1]) {
+        const away=[.4,Math.sin(mid+t*1.57),Math.cos(mid+t*1.57)];
+        out(S,[on(P,t*.62,0),on(P,t,-.09),on(Q,t,-.09),on(Q,t*.62,0)],flank,away);
+        out(S,[on(P,t,-.09),on(P,t*1.05,-.42),on(Q,t*1.05,-.42),on(Q,t,-.09)],side,[0,away[1],away[2]]);
+      }
+    }
   }
-  disc(S,w*.76,rim*.2,10,steel?M.dark:M.gloss);
+  const arc=k=>k*step/2;
+  for (let k=0;k<count;k++) {
+    const a=k*step;
+    if (spec.wheel==='five' || !STYLES[spec.wheel]) { // each spoke parts in two on its way out
+      blade([[.2,a,.13,.7],[.5,a,.085,.7]]);
+      for (const t of [1,-1]) blade([[.46,a+t*.075,.05,.7],[.74,a+t*.2,.048,.74],[.95,a+t*.27,.06,.86]]);
+    } else if (spec.wheel==='split') {
+      const at=(k>>1)*step*2+(k%2?.62:0)*step;
+      blade([[.2,at,.045,.7],[.6,at,.042,.71],[.95,at+(k%2?.05:-.05),.05,.86]]);
+    } else if (steel) blade([[.3,a,arc(.2),.66],[.62,a,arc(.3),.8],[.94,a,arc(.62),.72]]);
+    else blade([[.2,a,Math.min(.12,arc(hubW)*.3),.7],[.58,a,arc(hubW)*.36,.69],[.95,a,arc(rimW)*.72,.86]]);
+  }
+  // The hub: a pad with five nuts sunk in it, and the cap.
+  disc(S,w*.71,rim*.27,14,metal);
+  for (let k=0;k<5;k++) {
+    const a=(k+.5)*Math.PI*.4,c=point(.185,a,.722);
+    out(S,Array.from({length:6},(_,j)=>[c[0],c[1]+Math.sin(j*1.047)*rim*.042,c[2]+Math.cos(j*1.047)*rim*.042]),M.dark);
+  }
+  disc(S,w*.745,rim*.125,12,steel?M.dark:M.gloss);
   return S;
 }
 
