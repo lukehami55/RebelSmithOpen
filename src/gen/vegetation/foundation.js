@@ -127,9 +127,11 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
     }
   }
   if ((hand==='layered' || hand==='cottage') && frontage.door && random()<.38) {
-    // Low plants along the start of the front walk.
-    const d=frontage.door,s=d.walk ?? d,half=(s.width ?? 1.1)/2+.38,side=random()<.5?[1]:[1,-1];
-    for (const k of side) for (let u=.5;u<3.6+random()*2;u+=.62) set(low,s.x+d.dirX*u-d.dirZ*half*k,s.z+d.dirZ*u+d.dirX*half*k,.85);
+    // Low plants along the start of the front walk, as far as it runs straight.
+    const d=frontage.door,s=d.walk ?? d,half=(s.width ?? 1.1)/2+.38,side=random()<.5?[1]:[1,-1],end=3.6+random()*2;
+    let run=0;
+    while (run<end && /^(sidewalk|path)$/.test(tile.surfaceAt?.(s.x+d.dirX*(run+.3),s.z+d.dirZ*(run+.3)))) run+=.3;
+    for (const k of side) for (let u=.5;u<run;u+=.62) set(low,s.x+d.dirX*u-d.dirZ*half*k,s.z+d.dirZ*u+d.dirX*half*k,.85);
   }
 }
 
