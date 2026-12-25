@@ -60,7 +60,9 @@ export function mallPlan(p,places,seen=()=>null) {
 /** The covered walk: straight runs down the middle of the hall between the blocks. */
 function walkOf(p,blocks) {
   const f=p.reg.frame,[u0,v0,u1,v1]=p.reg.box,long=u1-u0>=v1-v0,[a0,a1,c0,c1]=long?[u0,u1,v0,v1]:[v0,v1,u0,u1],w=(a,c)=>long?f.world(a,c):f.world(c,a);
-  const hall=(x,z)=>inside(x,z,p.reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h)) && !blocks.some(b=>inside(x,z,b.ring)),mids=[];
+  const boxed=ring=>({ring,box:ring.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])});
+  const taken=[...(p.b.holes ?? []),...blocks.map(b=>b.ring)].map(boxed),mids=[];
+  const hall=(x,z)=>!taken.some(({ring,box:q})=>x>=q[0] && x<=q[2] && z>=q[1] && z<=q[3] && inside(x,z,ring)) && inside(x,z,p.reg.ring);
   for (let a=a0+4;a<a1;a+=8) {
     let best=null,from=null;
     for (let c=c0;c<=c1+3;c+=3) {

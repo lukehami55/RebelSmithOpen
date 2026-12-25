@@ -10,6 +10,7 @@ import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Reveal,SOON} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
+import {boxed,cell,refiled} from './collider-grid.js';
 import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
@@ -756,14 +757,15 @@ export class World {
     const [w,n,e,s]=tile.bounds;
     if (add) {
       tile.known=tile.colliders.length;
-      tile.over=tile.colliders.filter(c=>{const b=c.box ??=boxOf(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
+      tile.over=tile.colliders.filter(c=>{const b=boxed(c);return b[0]<w || b[1]<n || b[2]>e || b[3]>s;});
     }
     for (const c of tile.over) for (let tz=Math.floor(c.box[1]/TILE);tz<=Math.floor(c.box[3]/TILE);tz++) for (let tx=Math.floor(c.box[0]/TILE);tx<=Math.floor(c.box[2]/TILE);tx++) {
       if (tx===tile.tx && tz===tile.tz) continue;
       const key=`${tx},${tz}`,set=this.spill.get(key),there=this.tiles.get(key);
+      if (Boolean(set?.has(c))===add) continue;
       if (there) there.grid=null;
       if (add) {if (set) set.add(c);else this.spill.set(key,new Set([c]));}
-      else if (set) {set.delete(c);if (!set.size) this.spill.delete(key);}
+      else {set.delete(c);if (!set.size) this.spill.delete(key);}
     }
   }
   /** Colliders whose boxes meet the square of half-side r about x,z. tight: look only in the cells that square covers (each
@@ -792,7 +794,7 @@ export class World {
       }
       // What was put there since it was installed (rubble) may reach over the edge too.
       if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
-      const grid=tile.grid ??=colliderGrid(tile.colliders,this.spill.get(key),tile.bounds),[w,n]=tile.bounds;
+      const grid=tile.grid ??=tile.filed=refiled(tile.filed,tile.colliders,this.spill.get(key),tile.bounds),[w,n]=tile.bounds;
       if (tight==='car') {
         const cars=grid.cars ??=carGrid(grid,tile.bounds);
         for (let j=fine(z0-n);j<=fine(z1-n);j++) for (let i=fine(x0-w);i<=fine(x1-w);i++) {const bin=cars.get(j*FINE_N+i);if (bin) take(bin);}
@@ -841,9 +843,6 @@ function weightOf({meshes,instances,index,cover}) {
   for (const p of instances) n+=size(p.data);
   return n;
 }
-const boxOf=c=>c.type==='cylinder'?[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]:c.ring.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],[Infinity,Infinity,-Infinity,-Infinity]);
-/** The cell of a collider grid at an offset into its tile, kept on the grid: where colliderGrid files a box's corner. */
-const cell=v=>Math.max(0,Math.min(15,Math.floor(v/16)));
 /** A grid's cars filed again by cells of FINE m (FINE_N a side), made from the grid's own bins: it is thrown away with them. */
 const FINE=4,FINE_N=64,fine=v=>Math.max(0,Math.min(FINE_N-1,Math.floor(v/FINE)));
 function carGrid(grid,[w,n]) {
@@ -855,15 +854,5 @@ function carGrid(grid,[w,n]) {
     for (let j=fine(b[1]-n);j<=fine(b[3]-n);j++) for (let i=fine(b[0]-w);i<=fine(b[2]-w);i++) {const k=j*FINE_N+i,list=out.get(k);if (list) list.push(c);else out.set(k,[c]);}
   }
   return out;
-}
-function colliderGrid(colliders,spill,[w,n]) {
-  const grid=new Array(256).fill(null),clamp=cell;
-  const put=c=>{
-    const b=c.box ??=boxOf(c);
-    for (let j=clamp(b[1]-n);j<=clamp(b[3]-n);j++) for (let i=clamp(b[0]-w);i<=clamp(b[2]-w);i++) (grid[j*16+i] ??=[]).push(c);
-  };
-  for (const c of colliders) put(c);
-  for (const c of spill ?? []) put(c);
-  return grid;
 }
 let marks=0;

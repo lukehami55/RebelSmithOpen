@@ -2,7 +2,7 @@
 // slogans and departments; a sign carries a name. Nothing here invents one.
 
 const NOT_A_SHOP=/(^|_)(atm|atms|package_locker|rental_kiosk|vending_machine_supplier|propane_supplier|parking|charging_station|ev_charging_station|bus_station|bus_stop|park|playground|trail|bridge|lake|cemetery|historic_site|landmark_and_historical_building|neighborhood|money_transfer_service|shipping_center|key_and_locksmith|mailbox|monument|apartment|condominium|real_estate)($|_)/;
-const MACHINE=/\batms?\b|redbox|coinstar|ecoatm|bitcoin|libertyx|rockitcoin|amazon (locker|hub|counter)|ups access|fedex (drop|on ?site)|minute ?key|western union|moneygram|blue rhino|propane exchange|tesla (super|destination)|chargepoint|electrify|drop ?box|access point|clothing_rental|\bkiosk\b|rug doctor|impark|parking (lot|ramp|garage)|\bpark ?(&|and) ?ride\b/i;
+const MACHINE=/\batms?\b|redbox|\bcat scales?\b|coinstar|ecoatm|bitcoin|libertyx|rockitcoin|amazon (locker|hub|counter)|ups access|fedex (drop|on ?site)|minute ?key|western union|moneygram|blue rhino|propane exchange|tesla (super|destination)|chargepoint|electrify|drop ?box|access point|clothing_rental|\bkiosk\b|rug doctor|impark|parking (lot|ramp|garage)|\bpark ?(&|and) ?ride\b/i;
 const DEPARTMENT=/\b(pharmacy|bakery|deli|photo|optical|vision|eye (care|center)|garden center|tire|auto (care|center)|money ?center|floral|liquor|grocery|pickup|car wash|gas( station)?|fuel( center)?|tech|geek|cafe|bistro|customer service|departments?|express|drive.?thr(u|ough))\b/i;
 
 /** Plain ASCII with the marks the lettering has. */

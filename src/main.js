@@ -215,6 +215,7 @@ function pickSeason(phase) {
   const stop=state==='play';
   if (stop) game.setPaused(true);
   goFull();
+  plants.season();
   const load=seasonLoad={phase};
   view.warm().catch(()=>{}).then(async()=>{
     drawOnce(scene,()=>view.render());

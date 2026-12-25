@@ -3,7 +3,7 @@ import earcut from 'earcut';
 import {area,inside,edgeDistance,offset,segmentDistance} from './poly.js';
 import {polygon,box} from './mesh.js';
 import {FADE} from './shell.js';
-import {FINISH,WALL,scale} from './style.js';
+import {FINISH,WALL,rgb,scale} from './style.js';
 import {divisionCaps} from './service-courts.js';
 import {overlapsRect} from '../rooftop/geometry.js';
 import {laid} from './roof-wings.js';
@@ -107,13 +107,13 @@ export function copingEdge(sink,e,top,colour,{h=.2,o=.035}={}) {
 }
 
 /** Regular spots on a roof, well inside the edge. */
-export function roofSpots(ring,frame,random,{count,margin=3,avoid=[],holes=[]}) {
+export function roofSpots(ring,frame,random,{count,margin=3,avoid=[],holes=[],loose=1}) {
   const gaps=holes.map(h=>h.map(q=>frame.local(...q))),loc=ring.map(q=>frame.local(...q)),u0=Math.min(...loc.map(q=>q[0])),u1=Math.max(...loc.map(q=>q[0])),v0=Math.min(...loc.map(q=>q[1])),v1=Math.max(...loc.map(q=>q[1]));
   const out=[],W=u1-u0,D=v1-v0;
   const rows=Math.max(1,Math.round(Math.sqrt(count*D/Math.max(1,W)))),cols=Math.max(1,Math.ceil(count/rows));
   const ju=(random()-.5)*.3,jv=(random()-.5)*.35;
   for (let j=0;j<rows;j++) for (let i=0;i<cols && out.length<count;i++) {
-    const u=u0+W*(i+.5+ju+(random()-.5)*.35)/cols,v=v0+D*(j+.5+jv+(random()-.5)*.2)/rows;
+    const u=u0+W*(i+.5+ju+(random()-.5)*.35*loose)/cols,v=v0+D*(j+.5+jv+(random()-.5)*.2*loose)/rows;
     if (random()<.16) continue;
     if (!inside(u,v,loc) || edgeDistance(u,v,loc)<margin) continue;
     if (avoid.some(a=>Math.hypot(a[0]-u,a[1]-v)<a[2]) || gaps.some(h=>inside(u,v,h) || edgeDistance(u,v,h)<margin)) continue;
@@ -151,16 +151,37 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
     if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
   };
-  const margin=Math.min(3.2,Math.sqrt(A)*.16),spots=roofSpots(ring,frame,random,{count,margin,avoid,holes:p.b.holes ?? []});
+  const margin=Math.min(3.2,Math.sqrt(A)*.16),spots=roofSpots(ring,frame,random,{count,margin,avoid,holes:p.b.holes ?? [],loose:.14});
   const yaw=-frame.angle+(random()<.5?0:Math.PI/2);
-  const tint=.85+random()*.3;
+  const tint=.85+random()*.3,hall=A>2600?1.55:A>700?1.25:1,c=Math.cos(yaw),q=Math.sin(yaw),duct=[tint*.62,tint*.63,tint*.62];
+  // The supply duct out of a unit's end and down through a curb of its own.
+  const run=(x,z,k)=>{
+    if (p.deferredUnits || seams || p.roofPieces?.length || underGlass(p,x,z)) return;
+    const F=(s,h,o)=>[x+c*s+q*o,y+h,z-q*s+c*o],reach=k*(1.9+hall*.9),[ex,,ez]=F(reach+.5,0,0);
+    if (!inside(ex,ez,ring) || edgeDistance(ex,ez,ring)<1 || (p.b.holes ?? []).some(h=>inside(ex,ez,h))) return;
+    const b=sink.near('bldgTrim',FADE.trim),m=[FINISH.metal,FADE.trim];
+    box(b,F,k*1.08,reach,.34*k,.86*k,-.3*k,.3*k,duct,m,'l');
+    box(b,F,reach-.5*k,reach+.12,0,.34*k,-.36*k,.36*k,duct,m,'ud');
+  };
   for (const s of spots) {
-    const [x,z]=frame.world(s.u,s.v),k=size*(.8+random()*.5);
-    if (random()<.82) emit('bldgRTU',x,y,z,yaw+(random()<.15?Math.PI:0),2.2*k,1.25*k,1.5*k,0,[tint,tint,tint]);
+    // Units stand in rows on the steel below, all turned one way, of two sizes: one for the hall, one for the rooms off it.
+    const [x,z]=frame.world(s.u,s.v),k=size*(random()<.68?hall:.85);
+    if (random()<.86) {
+      emit('bldgRTU',x,y,z,yaw,2.2*k,1.25*k,1.5*k,0,[tint,tint,tint]);
+      if (random()<.55) run(x,z,k);
+    }
     else emit('bldgFan',x,y,z,0,k,k,k);
   }
   const loc=roofSpots(ring,frame,random,{count:Math.min(10,Math.round(A/140)),margin:1.4,avoid,holes:p.b.holes ?? []});
   for (const s of loc) {const [x,z]=frame.world(s.u,s.v);emit(random()<.75?'bldgPipe':'bldgFan',x,y,z,0,1.3,1.6,1.3);}
+  // The way up: a curbed hatch with a sloping lid and its yellow rail, near an end of the roof.
+  if (A<220 || p.deferredUnits || seams || p.roofPieces?.length) return;
+  const us=ring.map(v=>frame.local(...v)),u0=Math.min(...us.map(v=>v[0])),u1=Math.max(...us.map(v=>v[0])),v0=Math.min(...us.map(v=>v[1])),v1=Math.max(...us.map(v=>v[1])),h=[p.seed&1?u0+3.2:u1-3.2,v0+(v1-v0)*(p.seed&2?.3:.7)],[hx,hz]=frame.world(...h);
+  if (!inside(hx,hz,ring) || edgeDistance(hx,hz,ring)<1.8 || underGlass(p,hx,hz) || avoid.some(a=>Math.hypot(a[0]-h[0],a[1]-h[1])<a[2]+1) || spots.some(s=>Math.hypot(s.u-h[0],s.v-h[1])<3.4) || (p.b.holes ?? []).some(q=>inside(hx,hz,q) || edgeDistance(hx,hz,q)<1.5)) return;
+  const b=sink.near('bldgTrim',FADE.trim),m=[FINISH.metal,FADE.trim],yellow=[FINISH.paint,FADE.trim],F=(s,t,o)=>[hx+c*s+q*o,y+t,hz-q*s+c*o];
+  box(b,F,-.5,.5,0,.34,-.42,.42,[.42,.43,.43],m,'d');
+  box(b,F,-.56,.56,.34,.42,-.48,.48,[.62,.63,.63],m,'');
+  for (const s of [-.62,.62]) {for (const o of [-.6,.6]) box(b,F,s-.02,s+.02,0,1.07,o-.02,o+.02,rgb('#d9ae22'),yellow,'d');for (const t of [.55,1.05]) box(b,F,s-.02,s+.02,t,t+.04,-.6,.6,rgb('#d9ae22'),yellow,'');}
 }
 /** Simple box on a roof (penthouse, stair), in the building frame. */
 export function roofBox(sink,p,u,v,w,d,y0,y1,code,colour,roofColour,roofCode,seed) {

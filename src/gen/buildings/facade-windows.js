@@ -13,6 +13,8 @@ export function glassOf(style,bay,floorH) {
   else if (style===5) o={r:[bay*.09,bay*.91,.75,floorH-.45],panes:wide(2,bay/1.1),reveal:.2,room:1};
   else if (style===7) o=mid(.85,.62,2.2,2);
   else if (style===8) o=mid(.95,.03,2.25,2);
+  // Above the coloured panel: only that part is glass.
+  else if (style===11) o={r:[bay*.06,bay*.94,1.02,Math.min(2.95,floorH-.45)],panes:wide(1,bay*.88/1.3),reveal:.12,room:1};
   if (!o) return null;
   o.r[3]=Math.min(o.r[3],floorH-.12);
   return o.r[3]-o.r[2]>.3?o:null;

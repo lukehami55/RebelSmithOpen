@@ -10,7 +10,7 @@ import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {markTurf} from './turf.js';
-import {markLawns} from './lawn-marks.js';
+import {markLawns,markLots} from './lawn-marks.js';
 import {PALM} from './palms.js';
 import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
 
@@ -102,6 +102,7 @@ export function generateVegetation(tile) {
     if (tile.cover.data) {
       markTurf(tile.cover,observations.site,observations.canopy);
       markLawns(tile,observations.canopy,recipe.trees.filter(t=>CONIFERS.has(t.form) || evergreenLeaf(t.species)));
+      markLots(tile);
       tile.fieldSurface?.mark(tile.cover);
     }
   }

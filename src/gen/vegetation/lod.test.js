@@ -35,7 +35,7 @@ test('near cards occlude terrain while distant cards wait for the opaque scene, 
   imp.farMaterial=new T.MeshBasicMaterial();
   lod.shadows=false;
   lod.farShadow=false;
-  const trees=[[0,new Float32Array([0,0,0,0,1,1,1,0,1,1,1,0])]];
+  const trees=[{layers:new Uint8Array(1),data:new Float32Array([0,0,0,0,1,1,1,0,1,1,1,0]),count:1}];
   const near=lod.impostors('tile',trees,imp.material),far=lod.impostors('patch',trees,imp.farMaterial);
   assert.ok(near.renderOrder<0 && far.renderOrder>0);
   assert.ok(near.receiveShadow && !near.castShadow);
@@ -77,7 +77,7 @@ test('far trees stand in for a tile that is late, and only there',()=>{
   Object.assign(lod.prototypes.uniforms,{uHorizon:{value:new T.Vector2(500,640)},uFarLimit:{value:new T.Vector2(2300,2900)}});
   imp.atlas={forms:[new T.Vector4(14,5,13,0)]};
   lod.shadows=false;
-  const mesh=lod.impostors('0:0,0',[[0,new Float32Array([40,0,40,0,1,1,1,0,1,1,1,0])]],imp.farMaterial);
+  const mesh=lod.impostors('0:0,0',[{layers:new Uint8Array(1),data:new Float32Array([40,0,40,0,1,1,1,0,1,1,1,0]),count:1}],imp.farMaterial);
   lod.tiles.set('0:0,0',{meshes:[mesh]});
   lod.update(camera);
   assert.equal(mesh.visible,false,'near trees stand there');

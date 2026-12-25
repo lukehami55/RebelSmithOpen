@@ -27,6 +27,7 @@ import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
+import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
 import {civicWing,wingOrder} from './civic-wing.js';
@@ -580,6 +581,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   const byte=v=>Math.max(0,Math.min(255,Math.round(v*255))),gates=[];
   const shops=shopRows(p,parts,walls,list),fronts=p.mall && storeFronts(p,walls.flatMap(w=>w.hole?[]:w.spans.filter(q=>q.ground).map(q=>({...w.edge,...facing(p,w.edge),key:q,len:q.s1-q.s0,at:(t,d)=>w.edge.at(t+q.s0,d)}))));
   if (fronts) for (const [k,e] of fronts) fronts.set(k,e.key);
+  const shed=parts.use==='shed' && !p.wharf && !p.storage?shedScheme(p,skinOf(p)):null;
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
     if (s.skirt || s.finial && s.y1-s.foot<4) continue;
@@ -595,6 +597,11 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       if (row) stripFar(b,p,row,[...shops.values()],{floor:y0,top:y1,form:'steps',pal:p.finish.pal,wall:farWall,roof:farRoof});
       const way=p.mall && q.ground && len>6 && H>4.2 && gateOn(p,{...e,...facing(p,e),len,at:(t,d)=>e.at(t+q.s0,d)},gates);
       if (way) gate(sink,{...e,F:(t,y,d)=>e.F(t+q.s0,y,d)},way.s,way.w,{floor:doorLevel(floor,groundAt(tile,...e.at(way.s+q.s0,.5))),top:floor+q.t0,colour:p.finish.pal.wall,far:true});
+      if (shed && q.ground && H>=4 && len>=3) {
+        polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
+        for (const f of shedFields(shed,len,H,p.seed)) polygon(b,[e.F(q.s0+f.a,y0+f.lo),e.F(q.s0+f.b,y0+f.lo),e.F(q.s0+f.b,y0+f.hi),e.F(q.s0+f.a,y0+f.hi)],farWall(f.foot?WALL.block:skin.code,f.colour),null,PLAIN);
+        continue;
+      }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       const hall=parts.use==='school' && s.y1>parts.body+2.2 && s.area>240 && s.area<3600 && s.span>13,plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;

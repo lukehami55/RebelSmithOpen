@@ -140,6 +140,13 @@ export class Felling {
     mesh.receiveShadow=true;
     group.position.set(row[0],row[1],row[2]);
     group.add(mesh);
+    // Bare, its twigs are drawn apart (glsl.js BARE_SHARE); in a fire they go first.
+    let sticks=null;
+    if (tier.twigs && uniforms.uLeaf?.value<1 && !burn) {
+      const key=kind+':twigs';
+      if (!this.materials.has(key)) this.materials.set(key,createFoliageMaterial({textures,uniforms,size:new THREE.Vector2(form.height,form.reference),range:new THREE.Vector4(0,0,0,0),wind:false,grove:form.grove,twigs:true}));
+      sticks=new THREE.Mesh(g,this.materials.get(key));sticks.frustumCulled=false;sticks.renderOrder=3.7;group.add(sticks);
+    }
     group.userData.dispose=()=>{
       for (const key of own) g.deleteAttribute(key);
       g.setIndex(null);g.dispose();group.removeFromParent();

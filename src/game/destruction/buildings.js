@@ -10,6 +10,7 @@ import {makeCells,hit as hitCells,settle,standing} from './cells.js';
 import {interiorOf,rimsOf,isTank,THICK} from './interior.js';
 import {createFall} from './fall.js';
 import {hashPoint,rng} from '../../core/rng.js';
+import {nearestWall,frameHit} from './wall-hit.js';
 import {clamp} from '../core/math.js';
 import {blastFalloff} from '../combat/weapon.js';
 
@@ -220,19 +221,17 @@ export function createBuildings(ctx) {
     if (heard) events.emit('glass',{x,y,z,n:heard});
     return heard;
   }
-  function wallNormal(b,x,z) {
-    let best=Infinity,n=[0,1];
-    for (let i=0,j=b.ring.length-1;i<b.ring.length;j=i++) {
-      const p=b.ring[j],q=b.ring[i],ux=q[0]-p[0],uz=q[1]-p[1],l=ux*ux+uz*uz || 1,t=clamp(((x-p[0])*ux+(z-p[1])*uz)/l,0,1),d=Math.hypot(x-p[0]-ux*t,z-p[1]-uz*t);
-      if (d<best) {
-        best=d;
-        const s=Math.sqrt(l);
-        n=[uz/s,-ux/s];
-        if (inRing(b.ring,p[0]+ux*.5+n[0]*.3,p[1]+uz*.5+n[1]*.3)) n=[-n[0],-n[1]];
-      }
-    }
-    return n;
+  /** The nearest wall of the footprint before a point outside it, as a ray would strike it; null further off than `far` or over the roof. */
+  function facing(b,x,y,z,far) {
+    const q=b.round || y>b.roof || !b.ring?.length || inRing(b.ring,x,z)?null:nearestWall(b.ring,x,z);
+    return q && q.d<far?{x:q.x,y:Math.max(y,b.base+.4),z:q.z,nx:q.nx,ny:0,nz:q.nz}:null;
   }
+  /** A hole struck in the middle of glass or a door would only take the pane: it moves to the nearer jamb and up to the head, so that frame and wall go too. */
+  function toFrame(b,x,y,z,nx,nz,size) {
+    b.panes??=shells.openings?.(b.tile,b.id) ?? [];
+    return frameHit(b.panes,x,y,z,nx,nz,size*(CUT[b.material] ?? 1));
+  }
+  function wallNormal(b,x,z) {const q=nearestWall(b.ring,x,z);return q?[q.nx,q.nz]:[0,1];}
   /**
    * Damage to a building at a point. power and radius: the blow as it left its source; amount: what reached the building.
    * Returns true when nothing of it stands.
@@ -241,7 +240,10 @@ export function createBuildings(ctx) {
     if (b.gone) return false;
     b.hp-=amount;
     if (reach) windows(b,x,y,z,reach);
-    if (size && direct) open(b,x,y,z,nx,ny,nz,size,{push:weapon==='car'?2:4});
+    if (size && direct) {
+      const o=weapon==='car' || Math.abs(ny)>.6?null:toFrame(b,x,y,z,nx,nz,size);
+      open(b,o?.x ?? x,o?.y ?? y,o?.z ?? z,nx,ny,nz,size,{push:weapon==='car'?2:4});
+    }
     if (weapon!=='bullet' && weapon!=='fire') {
       const S=cellsOf(b);
       if (S) {
@@ -356,7 +358,7 @@ export function createBuildings(ctx) {
     for (const b of state.values()) if (b.tile.key===tile.key && b.cuts.length && packet.parts?.some(p=>p.id===b.id)) for (const solids of b.cuts) shells.cut(tile,b.id,solids,{only:packet}).apply();
   }
   return {
-    buildingOf,cellsOf,open,hurt,burn,windows,collapse,breakWing,char,reapply,nearCut,cloud,wallNormal,state,groundCache:fall.groundCache,restAt:fall.restAt,
+    buildingOf,cellsOf,open,hurt,burn,windows,collapse,breakWing,char,reapply,nearCut,cloud,wallNormal,facing,state,groundCache:fall.groundCache,restAt:fall.restAt,
     get holes() {return holes;},
     fallen:fall.fallen,afterDraw:fall.afterDraw,
     update(dt) {

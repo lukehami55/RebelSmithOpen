@@ -20,9 +20,19 @@ export function createProps() {
     p.uniforms.atlas={value:atlas};
     p.uniforms.clock=clock;
     p.uniforms.uSignals={value:lampTable};
-    p.uniforms.uNight=env.uNight;
-    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'uniform highp sampler2D uSignals;varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;')
+    p.uniforms.uNight=env.uNight;p.uniforms.uPixel=env.uPixel;
+    p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'uniform highp sampler2D uSignals;varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;attribute vec2 aVariant;\n#ifdef WIRE\nuniform float uPixel;varying float vWire;\n#endif')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
+        #ifdef WIRE
+        {
+          // A band that turns to the eye (from above it would be seen on edge) and is never thinner than a pixel, or it would break into dashes
+          // that run along it as one moves: it is drawn as faint as it is thin instead. uv.y: half its thickness, + one side, - the other.
+          vec3 core=vec3(position.x,position.y-uv.y,position.z),away=cameraPosition-(modelMatrix*instanceMatrix*vec4(core,1.)).xyz;
+          vec2 side=vec2(-away.y,dot(away.xz,instanceMatrix[0].xz));
+          float r=abs(uv.y),wide=max(r,.6*uPixel*length(away));
+          transformed=core;transformed.xy+=side/max(length(side),1e-3)*wide*sign(uv.y);vWire=r/wide;
+        }
+        #endif
         if (uv.x == -1. && uv.y == 9.) transformed.x *= aVariant.x;
         if (uv.x <= -6.) {
           float slot = aVariant.x;
@@ -55,8 +65,11 @@ export function createProps() {
           float cell=mph<25.?22.+(mph-10.)/5.:mph<=55.?1.+(mph-25.)/5.:25.+(mph-60.)/5.;
           vSheet=vec2((mod(cell,4.)+fract(uv.x*4.))*.25,(floor(cell/4.)+fract(uv.y*${rows}.))/${rows}.);
         }`);
-    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;uniform sampler2D atlas;uniform float clock;uniform float uNight;')
+    p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\n'+LAMP_HOURS+'varying vec2 vSheet;varying vec2 vKind;varying vec2 vOptic;uniform sampler2D atlas;uniform float clock;uniform float uNight;\n#ifdef WIRE\nvarying float vWire;\n#endif')
       .replace('#include <color_fragment>',`#include <color_fragment>
+        #ifdef WIRE
+        diffuseColor.a=vWire;
+        #endif
         if (abs(vSheet.x+3.)<.05) {
           vec2 punch=vec2(vSheet.x+3.,mod(vSheet.y+.0127,.0254)-.0127);
           float hole=.0048*(1.-smoothstep(.006,.016,fwidth(vSheet.y)));
@@ -102,10 +115,11 @@ export function createProps() {
   const clock={value:0};
   const materials=new Map();
   function make(parts,range,castShadow=true,extra={},glazed=false) {
-    const key=glazed?'glass':range;
+    const key=glazed?'glass':extra.wire?'wire':range;
     if (!materials.has(key)) {
       const m=material.clone();m.onBeforeCompile=material.onBeforeCompile;m.customProgramCacheKey=material.customProgramCacheKey;
       if (glazed) Object.assign(m,{transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,roughness:.18,metalness:.03});
+      if (extra.wire) {m.defines={...m.defines,WIRE:''};m.alphaToCoverage=true;}
       materials.set(key,withDissolve(glazed?m:seasonal(m,'thing'),range));
     }
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};
@@ -134,7 +148,9 @@ function wireGeometry(at,sag,thick=.014,steps=8) {
         a[0],a[1]+r,a[2],b[0],b[1]-r,b[2],a[0],a[1]-r,a[2],a[0],a[1]+r,a[2],b[0],b[1]+r,b[2],b[0],b[1]-r,b[2]]),3));
       // A cable is seen from below, its unlit side: facing up it would mirror the sky at a grazing angle and shine white.
       g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(36).map((_,i)=>i%3===1?-1:0),3));
-      out.push(tint(g,C.black));
+      tint(g,C.black);
+      [1,-1,-1,1,-1,1,1,-1,-1,1,1,-1].forEach((side,i)=>g.attributes.uv.setXY(i,-11,side*r));
+      out.push(g);
     }
   }
   return out;
