@@ -1,6 +1,6 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
-import {followEvidence} from '../data/evidence-work.js';
+import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
 import {dateAbsences} from '../data/building-dates.js';
@@ -30,8 +30,14 @@ const list=[
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
   {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
-    early:(tile,signal)=>loadLidar(lidar,tile.bounds,tile.origin,{signal:followEvidence(AbortSignal.any([signal,AbortSignal.timeout(45000)]),signal),
-      buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice}),
+    // A tile made again for want of the survey (world/mend.js) keeps nobody waiting: a slow line is given its time.
+    async early(tile,signal,mend) {
+      const wait=patient(signal,mend?180000:45000);
+      try {
+        return await loadLidar(lidar,tile.bounds,tile.origin,{signal:wait.signal,limit:mend?60000:15000,
+          buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
+      } finally {wait.done();}
+    },
     async evidence(tile,signal,started) {
       tile.lidar=await (started ?? this.early(tile,signal));
       await dateAbsences(tile,signal);
