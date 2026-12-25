@@ -95,10 +95,10 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   /** Play a one-shot; with x,y,z it is placed in the world. */
   function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
-    const key=kind+variant;
-    if (worker && !buffers.has(key)) return; // still being rendered
+    const key=kind+variant,recorded=kind==='door' && N.exterior.mix?.door;
+    if (!recorded && worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
-    s.buffer=buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
+    s.buffer=recorded || buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
     s.playbackRate.value=rate*(.96+Math.random()*.08);
     const g=ctx.createGain();
     let v=GAIN[kind]*gain,tail=g;

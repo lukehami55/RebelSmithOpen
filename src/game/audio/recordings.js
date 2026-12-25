@@ -33,7 +33,7 @@ export function recordings(ctx,base='./assets/game/field/') {
 
 // Each bed has half a second of matching audio on both sides of the join.
 // Keep the period exact even if the decoder leaves padding at either end.
-const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37,traffic:39};
+const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37,traffic:39,roof:29};
 
 export function soundField(ctx,bus,set) {
   const beds=[],calls=[];

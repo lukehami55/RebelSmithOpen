@@ -23,3 +23,5 @@ The National Park Service releases the following collections into the public dom
 * bare from [Winter wind through trees](https://freesound.org/people/kyles/sounds/454358/) by kyles.
 * dog from [Barking - Solo 1](https://freesound.org/people/unfa/sounds/245114/) by unfa.
 * traffic from [Distant highway traffic in California](https://freesound.org/people/kyles/sounds/454235/) by kyles.
+* door from [Car door close](https://freesound.org/people/mrspivey/sounds/805166/) by mrspivey.
+* roof from [Rain on car roof interior](https://freesound.org/people/Borgory/sounds/650774/) by Borgory.

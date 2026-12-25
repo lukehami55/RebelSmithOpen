@@ -115,8 +115,9 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     layer('rail',rail.level*(.13+.68*joints),rail.pan,1420,7);
     layer('water',water.level*(.19+.07*Math.sin(t*2.6)+.045*Math.sin(t*4.1)),water.pan,910,.45);
     layer('fan',shop.level*.135,shop.pan,185,.75,buffers.get('rotor'),.72);
-    layer('rain',rain*.29,0,3100,.55);
-    if (rain || layers.drops) layer('drops',rain*.53,0,1450,.65,buffer('drops',drops));
+    const outside=field?.mix.roof?rain*.34:rain;
+    layer('rain',outside*.29,0,3100,.55);
+    if (rain || layers.drops) layer('drops',outside*.53,0,1450,.65,buffer('drops',drops));
     return rain;
   }
   return {bus,update,get mix() {return field?.mix;},dispose() {closed=true;field?.dispose();}};

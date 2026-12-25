@@ -63,6 +63,8 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
     const quiet=1-.44*env.uSnow.value;
     const life=st.green>0?quiet*calm*(1-alt)*(1-smoothstep(.05,.55,m.rain)):0;
     const wind=quiet*calm*(1-.8*alt)*cover;
+    // Local precipitation already includes the shelter of a deck or awning.
+    mix.roof=st.inCar && m.rain>.01 && voices.bed('roof',clips.get('roof'),.56*m.rain,0);
     const background=life*(.18+.82*cover)*(1-.75*st.town);
     if (background>.01 && a.crickets) voices.bed('crickets',clips.get('crickets'),.063*background*a.night,.48*pan);
     if (background>.01 && a.cicadas && cover>.08) voices.bed('cicadas',clips.get('cicadas'),.042*background,.55*pan);
@@ -110,6 +112,7 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
       breeze=voices.bed(name,clips.get(name),wind*(.086+.045*a.leaf),pan*.62);
     }
     mix.breeze=quiet*(breeze?1-.8*cover:1);
+    mix.door=clips.get('door');
     voices.update(eye,life);
   }
   return {update,mix,dispose:clips.dispose};
