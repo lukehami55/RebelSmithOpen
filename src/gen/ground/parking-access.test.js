@@ -22,6 +22,17 @@ test('parking bans, perpendicular bays and their paint apply on the specified si
   assert.ok(parking.length && parking.every(q=>q.z>0));
 });
 
+test('stalls along a kerb are painted by shops, meters and mapped marks, never on a plain home street',()=>{
+  const lines=(e,places=[])=>{let n=0;const q={...edge,...e};q.kerb=kerbPlan(q,[1,1]);paintKerbs({polygon:()=>n++},[q],bounds,()=>false,null,places);return n;};
+  const shop=(x,k)=>({x,z:12,confidence:.9,category:k,kinds:[]}),row=k=>Array.from({length:6},(_,i)=>shop(300+i*12,k));
+  assert.equal(lines({}),0);
+  assert.equal(lines({},row('accountant')),0);
+  const main=lines({},row('restaurant'));
+  assert.ok(main>10 && main<140,String(main));
+  assert.ok(lines({facts:{tags:{'parking:both:fee':'yes'}}})>200);
+  assert.equal(lines({facts:{tags:{'parking:both:markings':'no'}}},row('restaurant')),0);
+});
+
 test('a busier street has cars at its kerbs only on the side its plan leaves room for them',()=>{
   const busy={...edge,cls:'tertiary',density:40},spec=(...kinds)=>kinds.map(kind=>({kind})),free=()=>false;
   assert.equal(curbStalls([busy],bounds,free).length,0);

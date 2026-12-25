@@ -166,7 +166,7 @@ export function createBuildings(ctx) {
   /** What is drawn at a place where glass can break: its size and its style. Read once for a building, when its first window goes. */
   function paneAt(b,x,y,z) {
     b.panes??=shells.openings?.(b.tile,b.id) ?? [];
-    let best=null,near=.45;
+    let best=null,near=1.3;
     for (const p of b.panes) {const d=Math.hypot(p[0]-x,p[1]-y,p[2]-z);if (d<near) {near=d;best=p;}}
     return best;
   }
@@ -207,12 +207,15 @@ export function createBuildings(ctx) {
       if (d>reach || R()>1.25-d/reach) continue;
       b.broken.add(k);
       if (b.broken.size>240) break;
-      const n=wallNormal(b,w[k],w[k+2]);
-      if (b.holes.some(h=>Math.hypot(h.x-w[k],h.y-w[k+1],h.z-w[k+2])<h.rx+.6)) continue;
+      // The list gives places on the walls; the glass is where it was drawn, facing its own way (a bay, a recess, behind a balcony). Where
+      // none was drawn there is nothing to break: a pane laid there all the same hung in the air as a grey square.
       const pane=paneAt(b,w[k],w[k+1],w[k+2]);
-      if (pane && BLIND.includes(pane[5])) continue;
-      breakPane(w[k],w[k+1],w[k+2],n[0],n[1],pane?.[3] ?? 1.1,pane?.[4] ?? 1.25,pane?.[5],b.floors<4 && !/shop|retail|office|commercial/.test(b.kind));
-      if (heard++<7) effects.glass(w[k],w[k+1],w[k+2],n[0],0,n[1],1.1,9);
+      if (!pane || BLIND.includes(pane[5])) continue;
+      const [px,py,pz,pw,ph,style,nx,nz]=pane,key=`o${b.panes.indexOf(pane)}`;
+      if (b.broken.has(key) || b.holes.some(h=>Math.hypot(h.x-px,h.y-py,h.z-pz)<h.rx+.6)) continue;
+      b.broken.add(key);
+      breakPane(px,py,pz,nx,nz,pw,ph,style,b.floors<4 && !/shop|retail|office|commercial/.test(b.kind));
+      if (heard++<7) effects.glass(px,py,pz,nx,0,nz,1.1,9);
     }
     if (heard) events.emit('glass',{x,y,z,n:heard});
     return heard;
