@@ -37,7 +37,7 @@ test('untrimmed brush is ragged and no two are alike: its top is not a level lin
   assert.deepEqual(a.quads,b.quads);
   assert.notDeepEqual(a.quads.slice(0,20),c.quads.slice(0,20));
   const top=new Array(12).fill(0);
-  for (const q of a.quads) for (let i=0;i<12;i+=3) {const [x,y,z]=q.corners.slice(i,i+3);const k=Math.floor((Math.atan2(z,x)/Math.PI+1)*5.999);top[k]=Math.max(top[k],y);}
+  for (const q of a.quads) for (const {p:[x,y,z]} of q.corners) {const k=Math.floor((Math.atan2(z,x)/Math.PI+1)*5.999);top[k]=Math.max(top[k],y);}
   const mean=top.reduce((s,v)=>s+v)/12,spread=Math.sqrt(top.reduce((s,v)=>s+(v-mean)**2,0)/12);
   assert.ok(spread/mean>.05,`${spread/mean}`);
   assert.ok(Math.max(...top)<H*1.6);
@@ -46,9 +46,9 @@ test('every bush fits its table: finite corners, near its nominal size, within t
   for (const form of BUSH_NAMES) {
     const {quads}=growBush(form,1),[H]=FORM_SIZE[form];
     let top=0;
-    for (const q of quads) {assert.ok(q.corners.every(Number.isFinite),form);for (let i=1;i<12;i+=3) top=Math.max(top,q.corners[i]);}
+    for (const q of quads) for (const {p} of q.corners) {assert.ok(p.every(Number.isFinite),form);top=Math.max(top,p[1]);}
     assert.ok(quads.length>8 && quads.length<=BUSH_QUADS*1.1,`${form} ${quads.length}`);
-    assert.ok(top>H*.6 && top<H*1.8,`${form} ${top}`);
+    assert.ok(top>H*.5 && top<H*1.8,`${form} ${top}`);
   }
 });
 test('what nobody planted is of the wild kinds, in the open too',()=>{

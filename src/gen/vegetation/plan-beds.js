@@ -4,7 +4,7 @@
 import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {HOME,planHomeFront} from './foundation.js';
+import {HOME,mild,planHomeFront} from './foundation.js';
 
 const CATALOGUE={
   arid:{row:['creosote','agave','sagebrush','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
@@ -12,7 +12,7 @@ const CATALOGUE={
   warm:{row:['holly','boxwood','azalea','privet'],accent:['liriope','reedgrass','rose','flowers','juniper'],corner:'privet',columns:0,hedge:true,flowers:.12},
   cold:{row:['boxwood','yew','spirea','juniper'],accent:['reedgrass','daylily','barberry','juniper','flowers'],corner:'burningbush',columns:.14,hedge:true,flowers:.1},
 };
-export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:r.warm || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
+export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:mild(r) || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
 
 const areaOf=ring=>{
   let a=0;
@@ -125,7 +125,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
   const spacing=1.45+random()*.5,size=.8+random()*.35,depth=house?.75+.35*random():1+.5*random();
   let count=0;
   const plant=(piece,x,z,o)=>{
-    if (count>=60 || !site.free(x,z,piece==='cypress' || piece==='juniper'?.9:.65,.4)) return false;
+    if (count>=60 || !site.free(x,z,piece==='arborvitae' || piece==='juniper'?.9:.65,.4)) return false;
     count++;
     put(piece,x,z,o);
     return true;
@@ -166,7 +166,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       // A taller bush frames the facade at its corners; now and then, where winters are cold, a pair of arborvitae.
       if (blocked(d)) continue;
       const [x,z]=at(d,1),k=.26+.16*random();
-      if (columns) plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
+      if (columns) plant('arborvitae',x,z,{yaw:random()*6.28,sx:k*4.2,sy:k*4.1,sz:k*4.2});
       else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.62+k*.6,sz:.8});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;

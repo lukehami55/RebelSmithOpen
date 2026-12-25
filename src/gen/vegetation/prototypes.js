@@ -102,7 +102,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
     }
     if (BUSHES[name]) {
       const own=LOW.has(name)?garden:shrubs;
-      forms[name]={name,group,height,radius,reference:bushes.reference,tiers:own.tiers,tint:BUSHES[name].tint ?? null,shadow:own.shadow,models:bushes.of[name],grove:bushes};
+      forms[name]={name,group,height,radius,reference:bushes.reference,tiers:own.tiers,tint:(BUSHES[name].tint ?? [1,1,1]).map(v=>v*1.2),shadow:own.shadow,models:bushes.of[name],grove:bushes};
       stats.triangles[name]=Object.fromEntries(own.tiers.map(t=>[t.name,t.triangles]));
       continue;
     }

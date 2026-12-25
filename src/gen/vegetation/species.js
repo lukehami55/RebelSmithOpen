@@ -3,7 +3,7 @@ const cropBeds=cropForms();
 // What grows where. Every species is one prototype form plus a leaf tint and an
 // allometry (height from crown radius). Forms are built in forms.js.
 import {coniferChance,UNSURE} from './kind.js';
-import {withWoods} from './woods.js';
+import {withWoods,woodsAt} from './woods.js';
 import {localRegion} from '../../core/region.js';
 import {hashPoint,weighted} from '../../core/rng.js';
 
@@ -17,7 +17,7 @@ export const BASE_FORM_SIZE={
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
 /** Bushes, garden plants and weeds with a form of their own (bushes.js). */
-export const BUSH_SIZE={yew:[1,.68],holly:[1,.62],privet:[1.3,.8],hydrangea:[1.1,.72],azalea:[.9,.66],rhododendron:[1.6,1],lilac:[2.4,1.15],forsythia:[1.8,1.25],burningbush:[1.7,1.05],barberry:[.8,.6],
+export const BUSH_SIZE={arborvitae:[2.2,.5],yew:[1,.68],holly:[1,.62],privet:[1.3,.8],hydrangea:[1.1,.72],azalea:[.9,.66],rhododendron:[1.6,1],lilac:[2.4,1.15],forsythia:[1.8,1.25],burningbush:[1.7,1.05],barberry:[.8,.6],
   spirea:[.8,.64],rose:[.95,.55],reedgrass:[1.4,.55],seedgrass:[.95,.42],liriope:[.38,.32],daylily:[.75,.45],hosta:[.45,.48],palmetto:[1.4,1.15],daisies:[.7,.34],salvia:[.55,.34],lace:[1,.36],
   chicory:[.85,.32],goldenrod:[1.15,.4],sumac:[2.9,1.5],greenbrier:[1.5,1.3],sagebrush:[.95,.68]};
 export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],redoak:[17,6],pinoak:[15,4.6],ash:[14,4.8],locust:[13,5],pear:[9,3.3],crepe:[5.5,2.3],sycamore:[20,6.5],
@@ -264,7 +264,7 @@ const VALLEY={...PALETTE.california,leafy:.3,broad:W(['sycamore',20],['elm',14],
 // The brush country of south Texas: a low thorn wood of mesquite and its kin, live oak only in mottes, and no conifers.
 const THORN={...PALETTE.texas,leafy:0,woods:W(['mesquite',66],['paloverde',10],['liveoak',12],['hackberry',12]),
   broad:W(['mesquite',30],['liveoak',30],['elm',14],['hackberry',12],['ash',8],['crepe',6]),wild:W(['mesquite',100]),
-  conifer:W(['italian',50],['aleppo',50]),conifers:.03,palm:.1};
+  conifer:W(['liveoak',86],['italian',8],['aleppo',6]),conifers:.03,palm:.1};
 /**
  * Oaks, laurels and magnolias that keep their leaves are few inland and north, and most of the broad crowns by the Gulf and down the
  * peninsula: their share of a list by how mild the winters are.
@@ -295,7 +295,7 @@ function paletteOf(region) {
   if (code===49 || code===50 || code===82) return NORTH_WOODS;
   if ([62,66,67,68,69].includes(code)) return BLUE_RIDGE;
   if (code===7) return VALLEY;
-  if (code===31 || code===34 && region.lat<28.3) return THORN;
+  if (code===31 || code===34 && region.lat<28.3 || region.biome==='texas' && region.lat<29.3 && woodsAt(region.lat,region.lon)?.thorn>.4) return THORN;
   if (code===34) return GULF;
   const p=PALETTE[region.biome] ?? PALETTE.midwest;
   // The humid Gulf plain is not the dry hill country: live oaks and water oaks under pines, no cedar brakes or cypress columns.

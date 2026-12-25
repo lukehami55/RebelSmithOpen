@@ -4,7 +4,7 @@ import {aridity,localRegion,treeline} from '../../core/region.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands,planWallFeet} from './plan-beds.js';
 import {planMedianBeds} from './plan-medians.js';
-import {plantHedges} from './foundation.js';
+import {mild,plantHedges} from './foundation.js';
 import {FORM_SIZE,PALMS} from './species.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
@@ -61,7 +61,7 @@ const YARD={cold:[['shrub',3],['lilac',2],['burningbush',2.4],['forsythia',2],['
   warm:[['azalea',3],['holly',2.4],['privet',3],['hydrangea',1.2],['rose',1],['shrub',2],['spirea',.8]],
   west:[['privet',4],['rose',1.4],['shrub',2],['holly',1.2],['rhododendron',.6]],wet:[['rhododendron',4],['privet',2.4],['shrub',2],['azalea',1.6],['hydrangea',1.2],['lilac',.6]],
   wild:[['shrub',5],['thicket',2],['sumac',1.2],['bramble',1.2],['privet',.6]],brush:[['thornbrush',6],['shrub',1.4],['sagebrush',1]]};
-const yardOf=({biome,warm})=>biome==='northwest'?YARD.wet:biome==='california'?YARD.west:warm || biome==='florida' || biome==='hawaii'?YARD.warm:YARD.cold;
+const yardOf=r=>r.biome==='northwest'?YARD.wet:r.biome==='california'?YARD.west:mild(r) || r.biome==='florida' || r.biome==='hawaii'?YARD.warm:YARD.cold;
 
 /** Above timberline even a broad photo crown can be a low mat of willow. */
 function observedShrubs(tile,{site,crowns},put) {
@@ -131,11 +131,11 @@ const grown=random=>.55+.85*random()**1.35+(random()<.12?.3:0);
 function trunkFeet(tile,{site,canopy},trees,put) {
   const dry=aridity(tile,tile.bounds);
   if (dry===true) return;
-  const ferns=ferny(tile.region);
+  const ferns=ferny(tile.region),mown=mownOf(tile.vectors,tile.bounds);
   let strips=0;
   for (const t of trees) {
     if (t.pit!=null || dry===null && localRegion(tile,t.x,t.z).arid) continue;
-    const random=rng(hashPoint(...fixedOf(t.x,t.z,tile.origin),73)),wild=t.wooded || !t.managed;
+    const random=rng(hashPoint(...fixedOf(t.x,t.z,tile.origin),73)),wild=t.wooded || !t.managed,kept=mown?.(t.x,t.z)>0;
     if (!wild && t.cramped && PALMS.has(t.form) && canopy && tile.surfaceAt && strips<8 &&
         palmGrass(tile,site,canopy,t,random,put)) {strips++;continue;}
     const n=wild?1+Math.floor(random()*3.4):t.managed && random()<.16?1:0,foot=.3+t.height*.016;
@@ -143,7 +143,7 @@ function trunkFeet(tile,{site,canopy},trees,put) {
       const a=random()*6.28,r=foot+.15+random()*.55,x=t.x+Math.cos(a)*r,z=t.z+Math.sin(a)*r;
       if (!site.free(x,z,.5,.8)) continue;
       const deep=canopy && canopy.grid.index(x,z)>=0 && canopy.depth[canopy.grid.index(x,z)]>5;
-      const piece=!wild?'flowers':deep?(random()<.7 && ferns?'fern':'bunchgrass'):weighted(random,[['bunchgrass',6],[ferns?'fern':'bunchgrass',2],['flowers',.5]]),s=.34+.34*random();
+      const piece=!wild?'flowers':deep?(random()<.7 && ferns?'fern':'bunchgrass'):weighted(random,kept?[['bunchgrass',4],['seedgrass',2],['daisies',.3]]:[['bunchgrass',5],['seedgrass',2],[ferns?'fern':'bunchgrass',2],['daisies',.5]]),s=(.34+.34*random())*(kept && !deep?.62:1);
       put(piece,x,z,{yaw:random()*6.28,sx:s*1.1,sy:s*(.8+.5*random()),sz:s*1.1,shade:piece==='bunchgrass'?.5:.95});
     }
   }
@@ -220,20 +220,25 @@ function brushLand(tile,{site,canopy,crowns},put) {
   },anchorOf(tile.origin));
 }
 
-// Ground nobody mows: seed heads over the grass, and in patches the weeds of the wayside, each in its weeks (bushes.js). Thick where the mower
-// turns (along verges, field margins, the backs of yards), scattered in the open.
+// Ground nobody mows: drifts of grass in seed and of the weeds of the wayside, one kind leading in each, every kind in its own weeks (bushes.js).
+// Thick where the mower turns (along verges, field margins, the backs of yards), thinner and further apart in the open.
 function meadow(tile,{site,canopy},put) {
   const mown=mownOf(tile.vectors,tile.bounds),{region}=tile;
   if (!mown || !tile.coverAt || aridity(tile,tile.bounds)===true) return;
-  const east=region.lon>-100 && region.lat>30.5,sage=region.lon<-104,south=region.warm && region.lon>-100;
-  lattice(tile.bounds,2.1,101,(x,z,random)=>{
-    const m=mown(x,z),margin=m>-6.5,cover=tile.coverAt(x,z);
-    if (cover!==CLASS.rough && cover!==CLASS.dry || m>1.5 || random()>(margin?.6:.16)) return;
+  const east=region.lon>-100 && region.lat>30.5,sage=region.lon<-104,south=region.warm && region.lon>-100,thorn=thorny(region);
+  const kinds=[['seedgrass',8],['bunchgrass',south?3:1.6],['daisies',.7],...(sage?[['sagebrush',1.4]]:[]),...(thorn?[['thornbrush',1.1]]:[]),...(east?[['goldenrod',1.7],['lace',1.3],['chicory',.8]]:[])];
+  const total=kinds.reduce((s,k)=>s+k[1],0);
+  const lead=t=>{let u=Math.min(.999,Math.max(0,(t-.22)/.56))*total;for (const [kind,share] of kinds) if ((u-=share)<=0) return kind;return 'seedgrass';};
+  lattice(tile.bounds,1.45,101,(x,z,random)=>{
+    const m=mown(x,z),margin=m>-7,drift=patches(tile,x,z,7,241),thick=Math.max(0,Math.min(1,(drift-.46)/.16));
+    if (m>1.2 || random()>(margin?.07+.7*thick:.012+.26*thick*thick)) return;
+    const cover=tile.coverAt(x,z);
+    if (cover!==CLASS.rough && cover!==CLASS.dry) return;
     if (site.cropAt(x,z) || site.lawnAt?.(x,z) || site.cutAt?.(x,z) || tile.scrub?.(x,z) || canopy?.seg.mask[canopy.grid.index(x,z)] || !site.free(x,z,.5,1.2) || localRegion(tile,x,z).arid) return;
-    const a=patches(tile,x,z,8,241),b=patches(tile,x,z,13,251),k=.62+.55*random();
-    const piece=weighted(random,[['seedgrass',5],['bunchgrass',south?3:1.2],['daisies',a>.72?2:.15],...(sage?[['sagebrush',1.6]]:[]),
-      ...(east?[['goldenrod',b>.55?5:.4],['lace',a<.42?2.8:.3],['chicory',margin && a>.45 && a<.7?2.4:.1],['shrub',margin?.12:.3]]:[])]);
-    put(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.85+.3*random()),sz:k,shade:.92+.16*random(),...(piece==='shrub'?{wild:true}:{})});
+    let piece=random()<.62?lead(patches(tile,x,z,15,251)):weighted(random,kinds);
+    if (random()<(margin?.012:.02)) piece='shrub';
+    const big=piece==='thornbrush' || piece==='shrub',k=(.45+.6*random())*(big?1.1:.8+.4*thick);
+    put(piece,x,z,{yaw:random()*6.28,sx:k*1.1,sy:k*(.8+.4*random()),sz:k*1.1,shade:.9+.18*random(),...(piece==='shrub'?{wild:true}:{})});
   },anchorOf(tile.origin));
 }
 

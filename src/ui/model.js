@@ -1,6 +1,6 @@
 // Page side of the arriving model (model-scene.js): gathers what the world and the far country have made and passes it
 // on, a little each frame. The model draws in a worker where the browser allows it, on the page otherwise.
-import {FORM_SIZE} from '../gen/vegetation/species.js';
+import {FORM_SIZE,TREES} from '../gen/vegetation/species.js';
 
 const PITCH=-.105,NEAR=1700;
 // The model is drawn about the address: what it is sent is moved by home rounded to whole tiles (X,Z metres; SX,SZ tiles).
