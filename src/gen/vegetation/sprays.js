@@ -26,12 +26,12 @@ const OUTLINE={
 /**
  * colour, under: sRGB of the two sides; leaf: length in metres on a card `span` metres square; shoots along the twig, how they stand
  * (degrees), nodes along each; pair: leaves stand opposite; tips: how many crowd the end; stalk: petiole; flat: how far faces stray from
- * the card's; fronds: leaflets (pairs) of a compound leaf; needles: a conifer's.
+ * the card's; fronds: leaflets (pairs) of a compound leaf; needles: a conifer's; reach: how much of a shoot a brush of them covers.
  */
 const base={span:.86,leaf:.1,shoots:8,angle:52,nodes:5,pair:false,tips:4,stalk:.35,stray:.8,fold:.4,curl:.18,wood:[104,92,78],vein:.3};
 const KIND={
-  maple:{...base,shape:'sugar',leaf:.1,pair:true,nodes:4,tips:3,colour:[84,108,50],under:[128,146,98]},
-  redmaple:{...base,shape:'red',leaf:.08,pair:true,nodes:5,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
+  maple:{...base,shape:'sugar',leaf:.088,pair:true,nodes:5,stray:1.05,tips:3,colour:[84,108,50],under:[128,146,98]},
+  redmaple:{...base,shape:'red',leaf:.076,pair:true,nodes:5,stray:1.05,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
   silver:{...base,shape:'silver',leaf:.105,pair:true,nodes:4,tips:3,colour:[92,114,62],under:[172,184,164],stray:.85,stalk:.6},
   oak:{...base,shape:'white',leaf:.125,nodes:5,tips:5,stalk:.08,colour:[80,102,54],under:[130,146,112]},
   redoak:{...base,shape:'pointed',leaf:.135,nodes:5,tips:5,stalk:.25,colour:[78,100,48],under:[118,136,88]},
@@ -46,10 +46,10 @@ const KIND={
   birch:{...base,shape:'birch',leaf:.084,shoots:12,angle:42,nodes:9,tips:2,stalk:.5,stray:.8,colour:[94,118,56],under:[132,152,98],wood:[92,70,58]},
   narrow:{...base,span:1.1,shape:'narrow',leaf:.2,shoots:10,angle:36,nodes:8,tips:4,stalk:.12,stray:.9,colour:[98,116,80],under:[104,120,86],vein:.12},
   pinnate:{...base,span:.7,shape:'small',leaf:.022,shoots:9,nodes:5,tips:2,stalk:.04,fronds:9,stray:.5,colour:[106,126,70],under:[126,144,92],vein:0},
-  longpine:{...base,span:.8,needles:'brush',shoots:8,angle:48,length:.17,colour:[82,104,58],under:[92,114,68],wood:[128,96,66]},
-  softpine:{...base,span:.74,needles:'brush',shoots:13,angle:54,length:.095,colour:[82,102,62],under:[100,120,86],wood:[112,96,80]},
-  spruce:{...base,span:.7,needles:'round',shoots:13,angle:58,length:.017,colour:[66,90,60],under:[74,98,72],wood:[116,86,62]},
-  fir:{...base,span:.9,needles:'flat',shoots:15,angle:60,length:.022,colour:[66,92,50],under:[98,120,90],wood:[104,82,60]},
+  longpine:{...base,span:.8,needles:'brush',shoots:9,angle:52,length:.15,reach:.36,colour:[78,92,58],under:[88,102,68],wood:[128,96,66]},
+  softpine:{...base,span:.74,needles:'brush',shoots:13,angle:54,length:.09,reach:.45,colour:[76,94,62],under:[100,120,86],wood:[112,96,80]},
+  spruce:{...base,span:.7,needles:'round',shoots:13,angle:58,length:.017,colour:[68,86,58],under:[74,98,72],wood:[116,86,62]},
+  fir:{...base,span:.9,needles:'flat',shoots:15,angle:60,length:.022,colour:[68,87,50],under:[96,114,88],wood:[104,82,60]},
   juniper:{...base,span:.56,needles:'scale',shoots:16,angle:34,length:.012,colour:[74,96,58],under:[84,106,68],wood:[110,82,62]},
 };
 
@@ -136,7 +136,7 @@ function needles(m,k,at,l,random,main) {
   if (k.needles==='brush') {
     // Needles stand in a brush round the last of the shoot, longest behind, closing on its bud.
     for (let q=0;q<(k.length>.12?96:130);q++) {
-      const t=1-.62*random()**1.3,{p,d}=at(t),a=(q%2?1:-1)*(.12+.95*random()*(1.25-.6*t)),e=norm(add(turn(d,a),[0,0,J(.6)]));
+      const t=1-k.reach*random()**1.2,{p,d}=at(t),a=(q%2?1:-1)*(.12+.95*random()*(1.25-.6*t)),e=norm(add(turn(d,a),[0,0,J(.6)]));
       m.needle(p,e,k.length*(.7+.45*random())*(1.1-.25*t),k.length>.12?.0029:.0026,random(),normal(e));
     }
     return;
@@ -219,7 +219,7 @@ void main() {
     } else c*=.86+.3*vAux.x;
   } else c*=.8+.3*(1.-abs(vAux.y));
   // Deeper leaves stand in the shade of those before them.
-  c*=uShade*mix(.66,1.06,smoothstep(-.13,.09,vDeep));
+  c*=uShade*mix(.5,1.1,smoothstep(-.12,.09,vDeep));
   if (leaf) c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.16)*1.12;
   colour=vec4(c,1.);
 }`;

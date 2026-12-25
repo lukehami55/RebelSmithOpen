@@ -225,7 +225,7 @@ vec3 normal=normalize(vNormal);
   vec2 sx=dFdx(vLeafUv.xy),sy=dFdy(vLeafUv.xy);
   vec3 along=py*sx.x+px*sy.x,down=py*sx.y+px*sy.y;
   float size=max(dot(along,along),dot(down,down));
-  vec2 tilt=(vegSurface.xy*2.-1.)*mix(1.25,.62-.3*vTone.z,vegLeaf);
+  vec2 tilt=(vegSurface.xy*2.-1.)*mix(1.25,.85-.4*vTone.z,vegLeaf);
   if (size>0.) normal=normalize(normal+(along*tilt.x+down*tilt.y)*inversesqrt(size));
 }
 vec3 nonPerturbedNormal=normal;`:`
