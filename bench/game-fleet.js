@@ -20,7 +20,7 @@ export function showFleet({scene,camera,renderer,stage}) {
 
 /** Every person at every tier, bind pose: game.html?fleet&people */
 function showPeople({scene,camera,renderer,stage}) {
-  createAssets(renderer,{base:'../assets/game/'}).load('people.glb').then(g=>{
+  createAssets(renderer,{base:'../assets/game/'}).load('people-2.glb').then(g=>{
     let i=0;
     for (const n of ['man1','man2','man3','woman1','woman2']) {
       const root=g.scene.getObjectByName(n);

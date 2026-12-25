@@ -3,7 +3,7 @@
 // hour, and where they are; the colours are the plain ones people mostly buy.
 import {Color} from 'three';
 
-/** share: of the grown people (weights). age: gait and hair. garments by kind, as people.glb names them. */
+/** share: of the grown people (weights). age: gait and hair. garments by kind, as people-2.glb names them. */
 export const BODIES={
   man1:{share:6.5,age:28,tops:['tee','hoodie','shirt'],coats:['puffer'],legs:['jeans'],shorts:['shorts'],shoes:['runners','boots'],hats:['beanie','cap'],hair:[],hues:['black']},
   man2:{share:4,age:29,tops:['tee','sweater','shirt'],coats:['coat'],legs:['trousers'],shorts:['shorts'],shoes:['sneakers','boots'],shades:true,hair:['short02'],hues:['black','black','ink']},

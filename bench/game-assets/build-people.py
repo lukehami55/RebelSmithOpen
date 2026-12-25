@@ -1,7 +1,7 @@
 # Builds the dressed, rigged people from MakeHuman's open assets.
 #   python -I build-people.py <makehuman repo>/makehuman/data <system assets dir> <packs dir> <out dir> [name ...]
 # Writes one .json + .bin (geometry, a run of triangles per garment) + skin .png per person, and the wardrobe's shared pictures;
-# pack-people.mjs adds shade, detail levels and writes public/assets/game/people.glb. Sources and licences: public/assets/game/SOURCES.md.
+# pack-people.mjs adds shade, detail levels and writes public/assets/game/people-2.glb. Sources and licences: public/assets/game/SOURCES.md.
 #
 # A person is a face, hands and limbs of their own plus eight to thirteen garments, each fitted to that body. The game shows the ones
 # worn, so one mesh a person gives many outfits. Cloth and hair are stored grey and dyed in play.

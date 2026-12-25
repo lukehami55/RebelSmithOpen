@@ -1,5 +1,5 @@
 // node bench/game-assets/pack-people.mjs <build-people out dir>      (needs `npm i --no-save meshoptimizer` for the encoder)
-// Detail levels, compression and pictures: writes public/assets/game/people.glb. One skinned mesh per person and level ("man1_0",
+// Detail levels, compression and pictures: writes public/assets/game/people-2.glb. One skinned mesh per person and level ("man1_0",
 // "man1_1", ...), one skeleton per person ("man1:hips", ...). Each person's node carries what the wardrobe needs to know: crown and eye
 // height, and the groups of triangles that can be worn or left off, [name, kind, what covers it, what skin it covers].
 import {readFile,writeFile} from 'node:fs/promises';
@@ -107,5 +107,5 @@ let json=Buffer.from(JSON.stringify(gltf));
 json=Buffer.concat([json,Buffer.alloc((4-json.length%4)%4,0x20)]);
 const header=Buffer.alloc(12);header.writeUInt32LE(0x46546C67,0);header.writeUInt32LE(2,4);header.writeUInt32LE(28+json.length+bin.length,8);
 const ch=(len,type)=>{const b=Buffer.alloc(8);b.writeUInt32LE(len,0);b.write(type,4,'binary');return b;};
-await writeFile('public/assets/game/people.glb',Buffer.concat([header,ch(json.length,'JSON'),json,ch(bin.length,'BIN\0'),bin]));
-console.log('people.glb',28+json.length+bin.length,'geometry',bin.length-gltf.images.reduce((n,i)=>n+gltf.bufferViews[i.bufferView].byteLength,0));
+await writeFile('public/assets/game/people-2.glb',Buffer.concat([header,ch(json.length,'JSON'),json,ch(bin.length,'BIN\0'),bin]));
+console.log('people-2.glb',28+json.length+bin.length,'geometry',bin.length-gltf.images.reduce((n,i)=>n+gltf.bufferViews[i.bufferView].byteLength,0));

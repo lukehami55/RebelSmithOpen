@@ -9,7 +9,7 @@ import {clipRow,createCrowd} from './crowd.js';
 
 /** The shipped skeletons and LODs, without decoding browser textures in Node. */
 async function shipped() {
-  const bytes=await readFile(new URL('../../../public/assets/game/people.glb',import.meta.url));
+  const bytes=await readFile(new URL('../../../public/assets/game/people-2.glb',import.meta.url));
   const length=bytes.readUInt32LE(12),json=JSON.parse(bytes.subarray(20,20+length));
   for (const m of json.materials) {delete m.pbrMetallicRoughness.baseColorTexture;delete m.emissiveTexture;delete m.normalTexture;}
   json.extensionsRequired=['EXT_meshopt_compression'];
