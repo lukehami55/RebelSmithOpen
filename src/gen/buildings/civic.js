@@ -8,6 +8,7 @@ import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,plinth} from './retail.js';
+import {plain} from '../brands/names.js';
 import {lettering,number,ownName} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
@@ -100,6 +101,50 @@ export function schoolGym(p,random) {
   return {w:Math.min(30,(r[2]-r[0])*.45),d:Math.min(24,(r[3]-r[1])*.7),u:r[0]+(r[2]-r[0])*(random()<.5?.27:.73),v:(r[1]+r[3])/2};
 }
 
+// The label on a public building outranks a pin for a tenant, mailbox
+// or meeting held there. An unnamed branch needs a matching occupant.
+function branchName(p) {
+  const {kind,name}=p.b,who=p.biz?.anchor;
+  if (name) return plain(name);
+  const matches=kind==='library'?who?.place?.category==='library':who?.brand==='usps';
+  return matches?who.text:'';
+}
+
+/** One-storey public counter or reading room. The lintel and sign share
+ * the measured headroom, even where a low eave rules out a parapet. */
+function branchFront(sink,p,tile,e,floor,top,name) {
+  const {code,colour,trim}=p.finish,H=top-floor,s=e.len/2,seed=p.seed;
+  const library=p.b.kind==='library',frame=library?scale(trim,.24):rgb('#223e5b'),trimBuf=sink.buf('bldgTrim');
+  const head=floor+Math.min(2.78,H-.94),over=coveredAt(p,e,s);
+  const half=Math.min(1.65,e.len*.145),jamb=half+.32;
+  const old=(p.f.year || p.built?.year || 1970)<1948;
+  wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
+  pane(sink,e.F,s,floor+.02,half*2,head-floor-.06,OPEN.entrance,frame,seed,.21);
+  const metal=[FINISH.metal,0],stone=[FINISH.concrete,0];
+  for (const a of [s-jamb,s+half+.04]) box(trimBuf,e.F,a,a+.28,floor-.1,head,0,.18,trim,stone,'bud');
+  const reach=Math.min(s-.24,old?jamb+.23:Math.max(jamb+.26,Math.min(7,s*.85)));
+  const tight=over || [-1,0,1].some(k=>/^(road|building|water)$/.test(tile.surfaceAt?.(...e.at(s+k*reach,1.3))));
+  const d=tight?.24:old?.48:1.6;
+  box(trimBuf,e.F,s-reach,s+reach,head,head+.18,0,d,trim,stone,'b');
+  if (!old) box(trimBuf,e.F,s-reach,s+reach,head-.06,head+.17,d-.01,d+.07,frame,metal,'b');
+  // The long sill stops at the entry surround. On older branches,
+  // individual tall lights replace the continuous band of glass.
+  const sill=floor+(old?.8:library?.48:.88),width=s-jamb-.94;
+  const n=Math.max(1,Math.round(width/(old?2.9:5.4))),bay=width/n;
+  for (const side of [-1,1]) {
+    const mid=s+side*(jamb+.36+width/2);
+    if (!old) box(trimBuf,e.F,mid-width/2,mid+width/2,sill-.12,sill,0,.13,trim,stone,'b');
+    for (let i=0;i<n;i++) {
+      const c=s+side*(jamb+.36+bay*(i+.5)),w=old?Math.min(1.45,bay*.68):bay-.23;
+      if (tile.height(...e.at(c,.35))>sill-.12) continue;
+      pane(sink,e.F,c,sill,w,head-sill-.12,old?OPEN.casement+32:OPEN.lobby,frame,(seed+i)&255,.17);
+      if (old) box(trimBuf,e.F,c-w/2-.07,c+w/2+.07,sill-.12,sill,0,.13,trim,stone,'b');
+    }
+  }
+  const h=Math.min(.56,H*.105);
+  putSign(sink,new Face(e),{text:name,brand:''},[region(.38,e.len-.38,head+.23,top-.34,{wall:colour,panel:null,margin:.04,maxW:17})],{h,min:.17,seed});
+}
+
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
 export function buildCivic(sink,p,tile,ctx,hall=null) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
@@ -109,7 +154,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
-  if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
+  const branch=!hall && (b.kind==='library' || b.kind==='post_office');
+  if (!branch && A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
     // The gym rises out of the block.
     const gym=schoolGym(p,random);
     if (gym) {
@@ -126,6 +172,11 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const year=p.f.year || p.built?.year || 1970,look=p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
+    if (branch && e===front && e.len>=9 && e.len<=50 && floors===1 && h>=3.45 && h<7) {
+      if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.26,o:.05});
+      branchFront(sink,p,tile,e,floor,top,branchName(p));
+      continue;
+    }
     const grouped=look && e.len>7 && fh>=2.7 && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
@@ -182,7 +233,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (service) pane(sink,e.F,door,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
   }
   // On clear wall over the way in, or standing on the edge of its canopy.
-  const name=entry?ownName(p):'';
+  const name=entry?(branch?branchName(p):ownName(p)):'';
   if (name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
     if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
