@@ -3,7 +3,8 @@ import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
-import {bigBoxWall} from './retail.js';
+import {bigBoxWall,mallWall} from './retail.js';
+import {blockAt} from './mall.js';
 import {stripFront} from './stripfront.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
@@ -30,7 +31,7 @@ export const lookOf=(use,skin,seed)=>({floorH:use==='terminal'?5:4.1,bay:use==='
 
 /** Whether a stretch of a centre's wall is a row of shops: its street front, or a long side on its own parking. One hall keeps its one entrance. */
 export function shopRow(p,e,role,len,H) {
-  if (p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
+  if (p.mall || p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
   if (role==='side' && !(len>26 && (p.lots?.[e.side] ?? 0)>.15)) return false;
   return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
 }
@@ -51,7 +52,10 @@ export function kindWall(sink,v,o) {
   }
   if (use==='mall') {
     if (o.shops) {stripFront(sink,p,o.shops,o.fronts,{floor:y0,top:y1,pal:p.finish.pal,seed,form:'steps',grade:t=>v.grade(t+s0),under:o.under,open:o.open});return;}
+    if (o.mall && v.ground && H>3.4 && len>6) {mallWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,massed:true,grade:t=>v.grade(t+s0)},o.mall);return;}
     if (v.ground && H>3.4 && len>6) {bigBoxWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,grade:t=>v.grade(t+s0),main:o.main || role!=='rear' && len>26 && (p.lots?.[sub.side] ?? 0)>.15});return;}
+    const block=p.mall && blockAt(p,...sub.at(len/2,-1));
+    if (block) {plain(y0,y1,{code:block.pal.code,colour:v.ground?block.pal.wall:block.pal.upper});coping();return;}
     plain(y0,y1,v.ground?wall:{code:skin.code,colour:p.finish.pal?.upper ?? skin.colour});coping();return;
   }
   const hall=s.y1>body+2.2 && s.area>240 && s.area<3600 && s.span>13 && use==='school',cap=v.crown?Math.min(.75,H*.2):0,look=lookOf(use,skin,seed);

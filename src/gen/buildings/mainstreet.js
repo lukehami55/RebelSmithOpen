@@ -10,6 +10,7 @@ import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn,dripEdge} from './shopfront.js';
+import {fillShops} from './shop-trades.js';
 import {recipeById} from '../brands/catalogue.js';
 import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
@@ -120,12 +121,21 @@ export function buildMainstreet(sink,p,tile,ctx) {
     }
     if (o.gallery || walk || stands) {
       const n=frontCount(p,e,e===main),row=shopRow(p,e,edges,n);
+      if (stands && !o.gallery) nameShops(p,e,row);
       for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery || e.role!=='front'?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk || busySide(p,e)});
     } else if ((street || use==='public') && e.len>4 && open>2.5 && !p.contacts?.[e.i]) corner(sink,p,e,fronts[0],o);
     else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
     else blank(sink,p,e,side,o);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+}
+
+/** Shops no record names carry their trade; a building with a name of its own and one shop keeps that name, and a hall stays a hall. */
+function nameShops(p,e,row) {
+  const shops=row.flatMap(q=>q.shops);
+  if (!p.biz?.tenants?.length && (shops.length===1 && ownName(p) || e.len>=22 && p.b.kind==='commercial')) return;
+  const held=fillShops(p,e,shops,new Map(shops.flatMap((q,i)=>q.t?[[i,q.t]]:[])));
+  shops.forEach((q,i)=>{q.t=held.get(i) ?? null;});
 }
 
 // A single lobby and marquee serve the volume of the auditorium. Keep

@@ -40,12 +40,12 @@ export function fieldOf(recipe) {
 export function mastsOf(recipes,tile,own) {
   const out=[];
   for (const r of recipes) {
-    const lights=r.pieces.filter(p=>LENSES[p.kind] && own(p.x,p.z));
+    const lights=r.pieces.filter(p=>LENSES[p.kind] && own(...(r.home ?? [p.x,p.z])));
     if (!lights.length) continue;
     const field=fieldOf(r);
     for (const p of lights) {
       const ground=tile.height(p.x,p.z),aim=aimMast(p.kind,p.x,p.z,ground,field,{sy:p.sy ?? 1,yaw:p.yaw,dy:p.dy ?? 0});
-      if (aim) out.push({kind:p.kind,x:p.x,z:p.z,ground,yaw:p.yaw,high:ground+(p.dy ?? 0)+(p.kind==='sport.lightPole'?18:p.kind==='range.flood'?20*(p.sy ?? 1):7.1*(p.sy ?? 1)),fixtures:aim.fixtures});
+      if (aim) out.push({kind:p.kind,x:p.x,z:p.z,ground,yaw:p.yaw,high:ground+(p.dy ?? 0)+(p.kind==='sport.lightPole'?18*(p.sy ?? 1):p.kind==='range.flood'?20*(p.sy ?? 1):7.1*(p.sy ?? 1)),fixtures:aim.fixtures});
     }
   }
   return out;

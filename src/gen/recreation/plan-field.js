@@ -157,5 +157,5 @@ export function planField(obs,{inTrack=false}={}) {
     const [x,z]=f.at(u*f.hu,s*(f.hv+(inTrack?24:7)));
     pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ(f.uz*s,-f.ux*s),box:[.3,.3],h:18,loose:true});
   }
-  return {kind:'field',id:obs.id,sport,regions,paint,pieces,fences:[],seen:obs.seen,soft:!turf,outline:{outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]}};
+  return {kind:'field',id:obs.id,sport,homeSide:-side,scheme:obs.scheme,regions,paint,pieces,fences:[],seen:obs.seen,soft:!turf,outline:{outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]}};
 }
