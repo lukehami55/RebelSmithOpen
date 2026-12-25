@@ -21,7 +21,7 @@ export function materialOf(p) {
  * Wall panels: one per ring edge from `base` to `roof`. Roof panels: the ring itself at `roof`.
  */
 export function structureOf(p,id,material,colliders,panes) {
-  const body=colliders.filter(c=>c.id===id && (c.kind==='building' || c.kind==='post'));
+  const body=colliders.filter(c=>c.id===id && !c.steeple && (c.kind==='building' || c.kind==='post'));
   if (!body.length) return null;
   let y0=Infinity,y1=-Infinity,w=Infinity,n=Infinity,e=-Infinity,s=-Infinity;
   for (const c of body) {
