@@ -1,6 +1,12 @@
 // Gaps in the lane graph: a through lane or a junction link that stops short of the lane it plainly runs on into (a link
 // the map data did not make). Bridged with a short link of our own, so nobody halts in the middle of a freeway. Pure.
 
+/** The lane of the same street beside the one named, or null. */
+function sibling(index,id) {
+  const m=/^(.*\/[fb])(\d+)$/.exec(id ?? '');
+  if (m) for (let k=+m[2]-1;k>=0;k--) {const o=index.byId.get(m[1]+k);if (o) return o;}
+  return null;
+}
 /** Bridges every open end it can; returns how many. Only lanes the index has changed can have an open end not yet looked
  * at (index.toHeal); the bridges are told to the index (index.gaps), which keeps them while both ends stand. A lane is
  * looked at once for each list of what follows it the world gives it (bridged), and again when its bridge is let go. */
@@ -10,6 +16,15 @@ export function heal(index) {
   for (const lane of index.toHeal?.() ?? index.list) {
     if (lane.minor && !lane.isLink || lane.nextLanes.length || lane.temp || lane.bridged===lane.raw.next) continue;
     lane.bridged=lane.raw.next;
+    // A link into a lane its street does not have (two tiles that count the lanes differently): into the street's nearest one.
+    const kin=lane.isLink?sibling(index,lane.raw.to ?? lane.raw.next?.[0]):null;
+    if (kin) {
+      lane.nextLanes=[kin];kin.prevLanes.push(lane);
+      for (const l of [lane,...kin.prevLanes]) for (const o of index.junctions?.get(l.junction) ?? []) o.conflicts=null;
+      index.gaps?.push([lane,null,kin]);
+      made++;
+      continue;
+    }
     const e=lane.points.at(-1),q=lane.points.at(-2),l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,dx=(e[0]-q[0])/l,dz=(e[2]-q[2])/l,ey=e[1] ?? 0;
     let best=null,score=Infinity;
     for (const o of index.nearby(e[0],e[2],50)) {
@@ -29,16 +44,24 @@ export function heal(index) {
     }
     // Or round the corner: a street that begins at the same junction, the turn the map left out (never back the way it came).
     if (!best) for (const o of index.nearby(e[0],e[2],20)) {
-      if (o===lane || o.isLink || o.minor || o.edge===lane.edge || o.length<20) continue;
+      if (o===lane || o.isLink || o.minor || o.edge===lane.edge || o.length<8) continue;
       const s=o.points[0],n=o.points[1],m=Math.hypot(n[0]-s[0],n[2]-s[2]) || 1,ox=(n[0]-s[0])/m,oz=(n[2]-s[2])/m,g=Math.hypot(s[0]-e[0],s[2]-e[2]);
       if (g>18 || ox*dx+oz*dz<-.3 || Math.abs((s[1] ?? ey)-ey)>2 || (s[0]-e[0])*dx+(s[2]-e[2])*dz<-2) continue;
       const v=g+(o.index ?? 0)*2+20;
       if (v<score) {score=v;best={o,at:0,turn:dx*oz-dz*ox>0?'r':'l'};}
     }
+    // Or, where a divided street stops at a junction whose other side is not made, round the median and back.
+    if (!best && !lane.isLink) for (const o of index.nearby(e[0],e[2],30)) {
+      if (o.isLink || o.minor || o.length<20) continue;
+      const s=o.points[0],n=o.points[1],m=Math.hypot(n[0]-s[0],n[2]-s[2]) || 1,gx=s[0]-e[0],gz=s[2]-e[2],along=gx*dx+gz*dz,left=gx*dz-gz*dx;
+      if (((n[0]-s[0])*dx+(n[2]-s[2])*dz)/m>-.9 || along<-9 || along>9 || left<9 || left>28 || Math.abs((s[1] ?? ey)-ey)>2) continue;
+      const v=left+Math.abs((o.index ?? 0)-(lane.index ?? 0))*4;
+      if (v<score) {score=v;best={o,at:0,turn:'u'};}
+    }
     if (!best) continue;
     const o=best.o;
     index.at(o,best.at,p);
-    const s=[p.x,p.y ?? ey,p.z],g=Math.hypot(s[0]-e[0],s[2]-e[2]),k=g*.4,steps=Math.max(2,Math.ceil(g/3)),pts=[];
+    const s=[p.x,p.y ?? ey,p.z],g=Math.hypot(s[0]-e[0],s[2]-e[2]),k=g*(best.turn==='u'?.66:.4),steps=Math.max(2,Math.ceil(g/(best.turn==='u'?1.2:3))),pts=[];
     for (let i=0;i<=steps;i++) {
       const t=i/steps,u=1-t,c1=[e[0]+dx*k,e[2]+dz*k],c2=[s[0]-p.dx*k,s[2]-p.dz*k];
       pts.push([e[0]*u*u*u+3*c1[0]*u*u*t+3*c2[0]*u*t*t+s[0]*t*t*t,ey*u+s[1]*t,e[2]*u*u*u+3*c1[1]*u*u*t+3*c2[1]*u*t*t+s[2]*t*t*t]);
