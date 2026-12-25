@@ -87,6 +87,23 @@ float grit(vec2 w){
   float at=length(vec2(dot(d,vec2(-along.y,along.x)),dot(d,along)/min(2.2,wide/thin)))/shown;
   return fade*r*r/(shown*shown)*clamp(1.25-at,0.,1.)*(1.-smoothstep(.4,.5,max(e.x,e.y)))*(fract(h*311.7)*1.7-1.05);
 }
+/** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
+float driveWear(vec2 n,vec2 w,float px,float aged,float range){
+  float k=1.,show=1.-smoothstep(22.,55.,range);
+  if (show<=0.) return k;
+  float fine=1.-smoothstep(.01,.045,px);
+  if (fine>0.) {
+    float c=abs(gNoise(n*.42+gNoise(n*1.7)*.35)-.5);
+    k*=1.-.55*fine*(1.-smoothstep(.003,.005+px*.6,c))*aged*smoothstep(.35,.5,gNoise(n*.17+31.));
+  }
+  vec2 spot=n/2.9,id=floor(spot);
+  float pick=gHash(id+73.);
+  if (pick>.72) {
+    float d=length((fract(spot)-.3-.4*vec2(gHash(id+11.),gHash(id+23.)))*2.9)+(gNoise(n*5.1)-.5)*.22;
+    k*=1.-(pick-.62)*1.05*smoothstep(.42,.04,d);
+  }
+  return mix(1.,k,show);
+}
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
@@ -358,19 +375,22 @@ const KINDS={
       }
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(1.,.988,.935)*mix(.07,.12,smoothstep(.3,.7,gFbm(w*.045)));
-    float px=max(length(gDx),length(gDy));
+    // Coated black this summer or bleached by twenty: one paver and one habit do for a few houses together.
+    float aged=smoothstep(.34,.66,gNoise(w*.031+17.)),px=max(length(gDx),length(gDy));
+    flatColor=mix(vec3(1.,.995,.975)*.052,vec3(1.,.985,.93)*.138,aged);
     flatColor=uneven(flatColor,n,px,.3);
     if (f<1.) {
       float stony=1.-smoothstep(.03,.1,px);
       near=flatColor*(stony>0.?(1.+(stones(n)-1.)*stony*1.4)*(1.+.6*grit(n)):1.);
+      near*=driveWear(n,w,px,aged,range);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.24,.36,smoothstep(.28,.72,gFbm(w*.045)));
     // One drive is new, the next thirty years old; cars drip where they stand, and what runs off leaves its grey.
-    flatColor=uneven(flatColor,n,max(length(gDx),length(gDy)),.3);
+    float px=max(length(gDx),length(gDy));
+    flatColor=uneven(flatColor,n,px,.3);
     flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);
-    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
+    if (f<1.) {near=flatColor*detail(w,2.4,6.)*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);

@@ -23,7 +23,7 @@ vec2 masonryBevel(vec2 p,vec2 size,float joint) {
 `;
 const SURFACE=/* glsl */`
 {
-  float pk=floor(vWallA.y+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.;
+  float pk=floor(vWallA.y+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.,worn=clamp((vWallA.y-pk)/.45,0.,1.); // shell.js WORN
   vec2 p=vUV2;
   vec2 fw=max(fwidth(p),vec2(1e-4));
   float px=max(fw.x,fw.y);
@@ -55,13 +55,16 @@ const SURFACE=/* glsl */`
     float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.13,.45,max(fw.x/size.x,fw.y/size.y));
     float h=bHash(m.yz+seed*13.),h2=bHash(m.yz*1.7+4.+seed*9.);
     vec3 brick=base*(1.+(h-.5)*.5*kx)*mix(vec3(1.),vec3(1.08,.95,.88),(h2-.5)*kx);
-    brick*=mix(1.,.62,step(.93,h2)*kx);
+    // Each house had its own load of brick and its own mason: an even one, or one with burnt and pale bricks among them; joints
+    // pale, buff or dark. On painted brick the joints are painted too.
+    float load=bHash(vec2(seed*151.,2.)),mason=bHash(vec2(seed*83.,6.));
+    brick*=mix(1.,.55,step(mix(.96,.8,load),h2)*kx)*mix(1.,1.3,step(mix(1.,.86,load),h)*kx);
     brick*=1.+(fine-.5)*.22;
-    vec3 mortar=mix(vec3(.36,.34,.31),base,.3);
-    diffuseColor.rgb=mix(brick*.94,mortar*(.92+.16*fine),m.x*.78);
+    vec3 mortar=mix(mason<.6?vec3(.43,.41,.37):mason<.82?vec3(.40,.33,.24):vec3(.15,.145,.14),base,mix(.18,.9,smoothstep(.42,.6,dot(base,vec3(.33)))));
+    diffuseColor.rgb=mix(brick*.93,mortar*(.92+.16*fine),m.x*.92);
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
-    tone*=1.-m.x*.19*keep;
+    tone*=1.-m.x*.1*keep;
     tone*=.93+.14*large;
     // Corbelled courses catch a line of sun below masonry parapet caps.
     // Fade the relief before a course becomes narrower than a pixel.
@@ -164,10 +167,32 @@ const SURFACE=/* glsl */`
     tone*=1.+(bHash(floor(vec2(q.x+floor(q.y)*.5,q.y))+seed*5.)-.5)*.04;
     gRough=.6;
   }
+  // Years: paint that lets go of old boards, a green film on the side the sun never dries, salt out of brick, cracks in render.
+  if (worn>.02 && px<.2) {
+    float film=worn*smoothstep(.1,.8,-gN.z)*smoothstep(.35,.75,bNoise(p*vec2(.6,.35)+seed*19.))*(1.-smoothstep(.2,2.6,p.y));
+    if (code<.5 || code>2.5 && code<3.5 || code>4.5 && code<5.5) {
+      base=mix(base,vec3(dot(base,vec3(.3,.6,.1))),.14*worn);
+      float bare=smoothstep(.62,1.,worn)*step(.45,bHash(vec2(seed*77.,5.)));
+      if (bare>0.) {
+        float at=bNoise(p*vec2(1.1,2.3)+seed*61.)*.62+bNoise(p*vec2(9.,31.))*.38,low=1.-smoothstep(0.,2.4,p.y);
+        float peel=smoothstep(.71-.11*low,.75-.11*low,at)*bare*(1.-smoothstep(.02,.1,px));
+        base=mix(base,vec3(.27,.225,.175)*(.8+.4*bNoise(vec2(p.x*3.,p.y*90.))),peel*.85);
+        gRough=mix(gRough,.92,peel);
+      }
+    } else if (code>.5 && code<1.5) {
+      float salt=smoothstep(.5,.85,bNoise(p*vec2(1.7,3.1)+seed*23.)*.6+bNoise(p*vec2(13.,17.))*.4)*(1.-smoothstep(.2,1.1,p.y))*worn;
+      base=mix(base,base*1.25+.05,salt*.6);
+    } else if (code<2.5) {
+      float crack=1.-smoothstep(.0015,.004+px*.8,abs(bNoise(p*vec2(.9,1.2)+bNoise(p*7.)*.09+seed*37.)-.5)*.6);
+      tone*=1.-.3*crack*worn*(1.-smoothstep(.008,.03,px))*step(.55,bNoise(p*.31+seed*11.));
+      tone*=1.-.08*worn*step(.72,bNoise(floor(p/vec2(1.7,1.1))+seed*9.));
+    }
+    base=mix(base,vec3(.17,.19,.12),film*.42);
+  }
   // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
   float head=max(0.,vWallA.x);
-  tone*=wallWeather(large,streak,p.y,head,px);
+  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),.8+.7*worn);
   float under=exp(-head*2.05);
   float toe=1.-smoothstep(0.,.44,p.y);
   gAO=1.-.62*under-.26*toe;

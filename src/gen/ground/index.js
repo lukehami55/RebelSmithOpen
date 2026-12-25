@@ -302,7 +302,7 @@ export function* groundSteps(tile) {
     return code(x,z)!==CODE.road || behind===CODE.driveway || behind===CODE.parking || behind===CODE.road;
   });
   const k0=paint.index.length;
-  paintKerbs(paint,network.edges,bounds,atKerb,WHITE);
+  paintKerbs(paint,network.edges,bounds,atKerb,WHITE,vectors.places);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
   paintAirfield(paint,tile);
   // A quiet street's no-passing lead-in at a level crossing; before the rails are marked.
