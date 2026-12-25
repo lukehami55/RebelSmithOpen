@@ -36,12 +36,37 @@ export function recordings(ctx,base='./assets/game/field/') {
     if (pending || next===effects.length) return;
     get(effects[next++]);
   }
-  return {get,warm,peek:name=>clips.get(name),dispose() {controller.abort();clips.clear();}};
+  // A single live take per moving source. End the old one with a short
+  // ramp when a tyre leaves the pavement, or the motor stops.
+  function moving(slot,name,dest,gain,rate,set) {
+    const v=slot.take,now=ctx.currentTime;
+    if (v && (name!==v.name || gain<.001)) {
+      set(v.g.gain,0,.023);v.s.stop(now+.14);
+      slot.take=null;slot.nextTake=now+.14;
+    }
+    if (!name || gain<.001 || now<slot.nextTake) return false;
+    if (!slot.take) {
+      const buffer=get(name);
+      if (!buffer) return false;
+      const s=ctx.createBufferSource(),g=ctx.createGain(),period=periods[name];
+      s.buffer=buffer;s.loop=true;s.playbackRate.value=rate;
+      s.loopStart=(buffer.duration-period)/2;s.loopEnd=s.loopStart+period;
+      g.gain.value=0;s.connect(g).connect(dest);
+      s.onended=()=>{s.disconnect();g.disconnect();};
+      s.start(now,s.loopStart+Math.random()*period);
+      slot.take={name,s,g};
+    }
+    set(slot.take.g.gain,gain,.06);
+    set(slot.take.s.playbackRate,rate,.055);
+    return true;
+  }
+  return {get,warm,moving,peek:name=>clips.get(name),dispose() {controller.abort();clips.clear();}};
 }
 
 // Each bed has half a second of matching audio on both sides of the join.
 // Keep the period exact even if the decoder leaves padding at either end.
-const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37,traffic:39,roof:29};
+const periods={dawn:36,cicadas:27,crickets:19.2,leaves:36,bare:37,traffic:39,roof:29,
+  asphalt:4.08,joints:4.25,gravel:4.76,spray:1.7,quad:4.59};
 
 export function soundField(ctx,bus,set) {
   const beds=[],calls=[];

@@ -173,7 +173,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   function footstep(w) {
     if (!w.grounded || w.swimming) return;
     const kind=footstepKind(w),gain=clamp(.45+w.speed*.1,.4,1.1);
-    play(kind,{gain:kind==='water'?gain*.7:gain,rate:w.steps%2 ? .97 : 1.03});
+    play(kind,{gain:kind==='water'?gain*.7:kind==='hard'?Math.min(1.85,gain*2.6):gain,rate:w.steps%2 ? .97 : 1.03});
   }
   /** state: see index.js soundState(). */
   function update(dt,st) {
@@ -193,10 +193,11 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     letGo=pull<was-.004 && was>.45?0:letGo+dt;
     const load=pull,shares8=engineBlend(clamp(fire,20,900),blendNow),on=Math.sin(load*1.5708),off=Math.cos(load*1.5708);
     if (N.cylinders) {
+      const idle=world?1+1.1*(1-smoothstep(.13,.42,revs))*(1-load):1;
       N.cylinders.forEach(([shut,open],i)=>{
         const w=shares8[i];
         if (w>0) {const k=clamp(fire/FIRES[i],.25,3);set(shut.s.playbackRate,k,.03);set(open.s.playbackRate,k,.03);}
-        set(shut.g.gain,run*loud*inside*w*off*(.17+.1*revs),.04);set(open.g.gain,run*loud*inside*w*on*(.2+.2*revs),.04);
+        set(shut.g.gain,run*loud*idle*inside*w*off*(.17+.1*revs),.04);set(open.g.gain,run*loud*inside*w*on*(.2+.2*revs),.04);
       });
       set(N.pops.s.playbackRate,clamp(fire/FIRES[2],.5,1.6),.05);
       set(N.pops.g.gain,st.voice===undefined || st.voice==='eight'?run*inside*off*smoothstep(.34,.62,revs)*(1-smoothstep(.25,1.3,letGo))*.3:0,.04);
@@ -204,7 +205,13 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     set(N.tone.frequency,(520+revs*1700+load*(1300+revs*1900))*(st.inCar?.4:1)*bright);
     set(N.intakeSrc.g.gain,run*load*revs*.28);set(N.intakeF.frequency,260+revs*900);
     set(N.whistle.g.gain,run*load*smoothstep(.3,.9,revs)*.35);set(N.whistleF.frequency,1500+revs*3600);
+    const visible=!muted && !paused && !globalThis.document?.hidden && level>0;
+    const clips=N.exterior.clips;
     tyreMix(st,tyres);
+    if (clips && world && visible && shares.around &&
+        clips.moving(tyres,tyres.takeName,N.around,(tyres.roll+tyres.grit)*.84*inside,.7+.48*clamp(speed/22,0,1),set)) {
+      tyres.roll*=.74;tyres.grit*=.45;
+    }
     set(N.roll.g.gain,tyres.roll);set(N.tyreF.frequency,tyres.hz);
     set(N.grit.g.gain,tyres.grit);set(N.gritF.frequency,tyres.cut);
     set(N.squeal.g.gain,tyres.squeal,.05);
@@ -212,11 +219,19 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const windy=drive?smoothstep(10,60,speed)*.5*(st.inCar?.6:1):st.mode==='fly'?smoothstep(5,50,speed)*.42:smoothstep(3,30,Math.abs(st.vy))*.3;
     set(N.wind.g.gain,windy);set(N.windF.frequency,420+speed*26);
     set(N.nitro.g.gain,st.boosting && drive?.5:0,st.boosting?.03:.15);
-    set(N.rotor.g.gain,st.mode==='fly'?(st.rotor ?? 1)*(.1+.05*clamp(st.effort,0,1)):st.droneDistance<30 && st.droneOn?(st.rotor ?? 1)*.05*(1-st.droneDistance/30):0,.15);
-    set(N.rotor.s.playbackRate,.86+.3*st.effort+speed*.0035,.1);
+    const spin=st.rotor ?? 1,thrust=clamp(st.effort,0,1);
+    const rotor=st.mode==='fly'?spin*(.1+.05*thrust):st.droneDistance<30 && st.droneOn?spin*.05*(1-st.droneDistance/30):0;
+    const pitchRotor=.86+.3*thrust+speed*.0035;
+    let quad=false;
+    if (world && visible && shares.engine && (rotor || N.rotor.take)) {
+      if (!clips) N.exterior.prepare();
+      quad=clips?.moving(N.rotor,'quad',N.motor,rotor*1.03,pitchRotor*(.65+.35*spin),set);
+    }
+    set(N.rotor.g.gain,rotor*(quad?.52:1),.15);
+    set(N.rotor.s.playbackRate,pitchRotor,.1);
     set(N.horn.g.gain,st.horn && drive?.24:0,.012);
     const calm=1-smoothstep(4,20,drive?speed:0)*.8,high=st.mode==='fly'?smoothstep(10,80,st.altitude):0;
-    const audible=!muted && !paused && !globalThis.document?.hidden && level*shares.around>0;
+    const audible=visible && shares.around>0;
     const rain=audible?N.exterior.update(dt,listener,st):0,field=N.exterior.mix;
     set(N.breeze.g.gain,(field?.breeze ?? 1)*(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
     set(N.town.g.gain,(field?.town ?? 1)*(.22+.3*st.town)*calm,.8);

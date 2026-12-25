@@ -26,6 +26,12 @@ The National Park Service releases the following collections into the public dom
 * door from [Car door close](https://freesound.org/people/mrspivey/sounds/805166/) by mrspivey.
 * roof from [Rain on car roof interior](https://freesound.org/people/Borgory/sounds/650774/) by Borgory.
 
+* asphalt from [Car rolling on asphalt](https://freesound.org/people/orlandorizo/sounds/591079/) by orlandorizo.
+* joints from [Cars Driving Over Bridge Joints](https://freesound.org/people/LicaRedMoth/sounds/866213/) by LicaRedMoth.
+* gravel from [Close recording of a front wheel on a gravel dirt road](https://freesound.org/people/felix.blume/sounds/685231/) by felix.blume.
+* spray from [Cars ambience passing R-L on wet road](https://freesound.org/people/KikeVilaplana/sounds/436526/) by KikeVilaplana.
+* quad from [Parrot AR drone 2.0 take off, flight and landing](https://freesound.org/people/timsc/sounds/332036/) by timsc. Early flight only.
+
 ## Archive recordings dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 * From [Sunset Editorial, Explosions](https://archive.org/details/SSE_Library_EXPLOSIONS), USC. The REAL folder's Grenade explodes (shock), Dynamite explosion (echo) and Explosion with falling debris (shower).

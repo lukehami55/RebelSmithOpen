@@ -96,7 +96,8 @@ The giant (creature.glb): original, made for this game by its own scripts; no ou
 Outdoor audio excerpts (filtered, levelled and re-encoded)
 National Park Service, including Jennifer Jerrett, public domain.
 Freesound CC0 1.0 contributors include qubodup, cosmodust, SamuelGremaud,
-unfa, kyles, mrspivey and Borgory.
+unfa, kyles, mrspivey, Borgory, orlandorizo, LicaRedMoth, felix.blume,
+KikeVilaplana and timsc.
 Sunset Editorial and Red Library effects via the USC archive, CC0 1.0.
 Individual credits, source links and licences in assets/game/field/SOURCES.md.
 Full game asset notes and licence texts: assets/game/SOURCES.md.

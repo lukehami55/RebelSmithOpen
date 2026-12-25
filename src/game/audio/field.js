@@ -114,7 +114,7 @@ export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
       const name=a.leaf>.42?'leaves':'bare';
       breeze=voices.bed(name,clips.get(name),wind*(.086+.045*a.leaf),pan*.62);
     }
-    mix.breeze=quiet*(breeze?1-.8*cover:1);
+    mix.breeze=quiet*(breeze?1-.8*cover:1)*(1-.58*st.town);
     mix.door=clips.get('door');
     voices.update(eye,life);
   }
