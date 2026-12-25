@@ -57,6 +57,7 @@ export class Together {
     this.shelves.on=SHELVES;
     this.close=0; // from the eye to its near plane
     this.flat=new Float64Array(24); // the six planes of the view asked about
+    this.keys=new Float64Array(256);this.which=new Int32Array(256); // what gather() sorts by, and whom
     this.open=[]; // the shelves of the look being drawn
     this.casters=new Casters();
     this.casters.on=FLAT;
@@ -226,7 +227,7 @@ export class Together {
       return false;
     }
     if (look.free) {look.free=false;for (const m of members) m.mesh.layers.mask=0;}
-    let w=0;
+    let w=0,n=0,{keys,which}=this;
     for (let i=0;i<lent.length;i++) {const m=lent[i];if (m.alone===frame) lent[w++]=m;else m.mesh.layers.mask=0;}
     lent.length=w;
     for (let k=0;k<6;k++) {const {normal:n,constant}=p[k];flat[k*4]=n.x;flat[k*4+1]=n.y;flat[k*4+2]=n.z;flat[k*4+3]=constant;}
@@ -255,16 +256,29 @@ export class Together {
       if (takes && !takes(m,z)) continue;
       // As three draws them: nearest first, so that what lies behind is not shaded; what is seen through, farthest first; and the
       // tiles' own ground, of which each has its material, tile by tile (two tiles meet at one depth along their edge).
-      const key=blend?-z:m.own?m.material.id ?? m.material[0].id:z;
-      let at=list.length;
-      while (at>0 && list[at-1].z>key) {list[at]=list[at-1];at--;}
-      m.z=key;list[at]=m;
+      if (n===keys.length) {const more=new Float64Array(n*2);more.set(keys);keys=this.keys=more;const turns=new Int32Array(n*2);turns.set(which);which=this.which=turns;}
+      keys[n]=blend?-z:m.own?m.material.id ?? m.material[0].id:z;which[n++]=i;
     }
-    if (!list.length) return false;
+    if (!n) return false;
+    this.put(n);
+    for (let i=0;i<n;i++) list[i]=members[which[i]];
     const first=list[0].mesh;
     proxy.geometry=dummyOf(first.geometry);
     proxy.material=Array.isArray(first.material)?first.material[0]:first.material;
     return true;
+  }
+  /** The first n of which, by their keys; those of one key as they came. In numbers alone: a look may have hundreds in view. */
+  put(n) {
+    const {keys,which}=this;
+    for (let i=1;i<n;i++) {
+      const key=keys[i];
+      if (keys[i-1]<=key) continue;
+      let lo=0,hi=i-1;
+      while (lo<hi) {const mid=lo+hi>>1;if (keys[mid]>key) hi=mid;else lo=mid+1;}
+      const w=which[i];
+      if (i-lo>24) {keys.copyWithin(lo+1,lo,i);which.copyWithin(lo+1,lo,i);} else for (let k=i;k>lo;k--) {keys[k]=keys[k-1];which[k]=which[k-1];}
+      keys[lo]=key;which[lo]=w;
+    }
   }
   /** Is all a mesh holds on the card as it stands? */
   clean(m,g) {
