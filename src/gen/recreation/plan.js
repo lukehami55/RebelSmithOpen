@@ -6,6 +6,7 @@ import {planCourt} from './plan-court.js';
 import {fitDiamondFixtures} from './fixtures.js';
 import {planDiamond} from './plan-diamond.js';
 import {planField} from './plan-field.js';
+import {schoolGround} from './school-ground.js';
 import {readBowls,readPump} from './read-skate.js';
 import {readPlaza} from './plaza.js';
 import {withBowls,withPump} from './skate.js';
@@ -29,12 +30,17 @@ export function planRecreation(input,tile) {
   const obs={golf:null,splash:[],minor:[],dogParks:[],disc:[],...input};
   // Seeds are read on the Earth (core/fixed.js), so each kit needs to know where the world's metres start.
   for (const list of Object.values(obs)) if (Array.isArray(list)) for (const o of list) if (o && typeof o==='object') for (const q of [o,o.obs,o.pitch]) if (q && typeof q==='object') q.origin=tile.origin;
-  const recipes=[],buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
+  const recipes=[],off=site(tile,tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2)),buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
   for (const {obs:o,pitch} of obs.diamonds) recipes.push(fitDiamondFixtures(planDiamond(o,pitch,tile),tile));
   for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
-  for (const f of obs.fields) recipes.push(planField(f,{inTrack:obs.tracks.some(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)}));
+  for (const f of obs.fields) {
+    const track=obs.tracks.find(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25),r=planField(f,{inTrack:Boolean(track)});
+    recipes.push(r);
+    const round=f.sport==='football' && schoolGround(r,tile,{obs:f,track,clear:off});
+    if (round) recipes.push(round);
+  }
   const grounds=obs.playgrounds.map(planPlayground);
   recipes.push(...grounds);
   for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
@@ -66,7 +72,6 @@ export function planRecreation(input,tile) {
     recipes.push(recipe);
   }
   recipes.push(...planPromenade(tile),...planDocks(tile),...mappedFences(tile));
-  const off=site(tile,buildings);
   for (const p of obs.dogParks) {const r=planDogPark(p,off);if (r) recipes.push(r);}
   poolyards(recipes,off);
   recipes.sort((a,b)=>a.kind<b.kind?-1:a.kind>b.kind?1:String(a.id)<String(b.id)?-1:1);
@@ -125,9 +130,9 @@ function tidy(recipes,tile,buildings) {
       if (/lightPole|courtLight/.test(p.kind) && ((tile.vectors.floodlights ?? []).some(m=>Math.hypot(m[0]-p.x,m[1]-p.z)<32) || lights.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<7))) return false;
       const team=r.kind==='diamond' || r.kind==='court';
       const ok=f.rect(-f.hu,-f.hv,f.hu,f.hv).concat([[p.x,p.z]]).every(([x,z])=>!bad(r,x,z) &&
-        (!team || !tile.vectors.paths.some(w=>!w.bridge && overlaps(w.box,[x,z,x,z],3) && lineDistance(x,z,w.points)<halfOf(w)))) && placed.every(q=>!boxesOverlap(f,q,.4));
+        (!team || !tile.vectors.paths.some(w=>!w.bridge && overlaps(w.box,[x,z,x,z],3) && lineDistance(x,z,w.points)<halfOf(w)))) && placed.every(q=>p.group && q.group===p.group || !boxesOverlap(f,q,.4));
       dropped=!ok;
-      if (ok) placed.push(f);
+      if (ok) placed.push(Object.assign(f,{group:p.group}));
       if (ok && /lightPole|courtLight/.test(p.kind)) lights.push(p);
       return ok;
     });
