@@ -9,6 +9,7 @@ import {groundAtFront,mainFront,backWall,plinth} from './retail.js';
 import {ownName} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band} from '../brands/fit.js';
+import {recipeById} from '../brands/catalogue.js';
 import {raised} from '../brands/pieces.js';
 import {strut} from '../landmarks/shapes.js';
 import {FADE} from './shell.js';
@@ -16,7 +17,7 @@ import {wallTop} from './massroof.js';
 import {payLanes,vacuums,displayRows,dealerFront,washArch} from './trades-site.js';
 
 const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotive_dealer|vehicle_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
-  ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|bank_or_credit_union|credit_union/]];
+  ['fire',/fire_station|fire_department/],['motel',/^motel$/],['bank',/^bank$|bank_credit_union|bank_or_credit_union|credit_union/],['storage',/^(self_storage|self_storage_facility|storage_facility|mini_storage)$/]];
 /** The trade a building shows outwardly, or ''. */
 export function tradeOf(p) {
   const who=p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null),place=who?.place,cats=[place?.category ?? '',...(place?.kinds ?? [])],cat=cats.join(' '),kind=p.b.kind ?? '';
@@ -29,6 +30,8 @@ export function tradeOf(p) {
     if (t==='autoshop' && (A<80 || A>2500)) return '';
     if (t==='motel' && (A<250 || A>5000 || (p.massing?.storeys ?? 1)>3)) return '';
     if (t==='bank' && (A<120 || A>1600)) return '';
+    // Rows of low units have a kit of their own (special.js).
+    if (t==='storage' && (p.storage || A<900 || A>14000)) return '';
     return t;
   }
   return '';
@@ -46,16 +49,18 @@ const HEIGHTS={carwash:[5.2,7],dealer:[5.6,8.5],autoshop:[4.6,6.5],fire:[6.2,9],
 export function tradeTop(p,floor) {
   const seen=wallTop(p,floor,3.2)-floor;
   if (p.trade==='motel') return floor+motelLevels(p,seen)*2.9+.8;
+  if (p.trade==='storage') return floor+storeLevels(seen)*3.2+1.1;
   const [lo,hi]=HEIGHTS[p.trade] ?? [3.2,30];
   return floor+Math.max(lo,Math.min(hi,seen));
 }
 const motelLevels=(p,seen)=>Math.max(1,Math.min(2,Math.round((seen-.8)/2.9)));
+const storeLevels=seen=>Math.max(1,Math.min(5,Math.round((seen-1.1)/3.2)));
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],CONC=[FINISH.concrete,0];
 /** Builds one; false when the footprint does not suit the trade after all. */
 export function buildTrade(sink,p,tile,ctx) {
   const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=groundAtFront(tile,edges,g)+.06,front=mainFront(edges);
   if (!front) return false;
-  const make={carwash,dealer,autoshop,fire,motel,bank}[p.trade];
+  const make={carwash,dealer,autoshop,fire,motel,bank,storage}[p.trade];
   return make(sink,p,tile,{ring,g,edges,floor,front,ctx});
 }
 const grader=(tile,e)=>s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);};
@@ -276,15 +281,17 @@ function motelFlight(T,F,s0,dir,deck,run,y,floor,colour,rail) {
 
 /** Motel: rooms off an open walk, a gallery and stair at each end where it has two floors. */
 function motel(sink,p,tile,o) {
-  const {edges,floor,front}=o,c=pal(p),top=tradeTop(p,floor),fh=2.9,levels=Math.round((top-floor-.8)/fh),room=3.9;
-  if (front.len<16) return false;
+  // The rooms look out of a long side, whichever wall the street sees: the one over the lot.
+  const long=o.edges.filter(e=>e.len>=16).sort((a,b)=>b.len*(1+(p.lots?.[b.side] ?? 0)+(b===o.front?.25:0))-a.len*(1+(p.lots?.[a.side] ?? 0)+(a===o.front?.25:0)))[0];
+  if (!long) return false;
+  const {edges,floor}=o,front=o.front.len<16 || o.front.len<long.len*.6?long:o.front,c=pal(p),top=tradeTop(p,floor),fh=2.9,levels=Math.round((top-floor-.8)/fh),room=3.9;
   shell(sink,p,tile,o,top,{...c,parapet:.6});
   const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.trim),deck=1.9,rail=rgb('#e3e0d8'),doors=mix(c.accent,[.35,.25,.2],.3);
   for (const e of edges) {
     const grade=grader(tile,e);
     wallQuad(sink,e,0,e.len,floor,top,c.code,c.colour,p.seed,{top,floor});
     copingEdge(sink,e,top,c.coping);
-    if (e!==front && !(e.role==='rear' && e.len>16 && (p.lots?.[e.side] ?? 0)>.3)) continue;
+    if (e!==front && !(e.len>16 && (p.lots?.[e.side] ?? 0)>.3)) continue;
     const n=Math.floor((e.len-1)/room),a=(e.len-n*room)/2;
     for (let k=0;k<levels;k++) for (let i=0;i<n;i++) {
       const s=a+room*(i+.5),y=floor+k*fh;
@@ -368,5 +375,59 @@ function bank(sink,p,tile,o) {
     }
   }
   void luminance;
+  return true;
+}
+
+/** Rented storage under one roof: a glass corner with rolling doors on show at every floor, ribbed walls over a masonry foot, false doors in the owner's colour, loading bays. */
+function storage(sink,p,tile,o) {
+  const {edges,floor,front}=o,k=p.seed,top=tradeTop(p,floor),levels=storeLevels(top-floor),brand=recipeById(p.biz?.anchor?.brand ?? ''),accent=brand?.panel?rgb(brand.panel):HUES[k%HUES.length];
+  if (front.len<11) return false;
+  const c=pal(p),skin=[rgb('#d3cab8'),rgb('#c9ccca'),rgb('#b8a892')][k%3],foot=k%2?rgb('#8a5a48'):rgb('#9a9186'),footCode=k%2?WALL.brick:WALL.block,T=sink.buf('bldgTrim'),fh=(top-floor-1.1)/levels,D=.9;
+  shell(sink,p,tile,o,top,{...c,code:WALL.metal,colour:skin,coping:scale(accent,.7)});
+  const w=Math.min(9,Math.max(6,front.len*.24)),left=(p.lots?.[front.side] ?? 0)>.1?k%2===0:!(k%2),t0=left?.3:front.len-w-.3,t1=t0+w,up=top+1.5;
+  for (const e of edges) {
+    const grade=grader(tile,e),lo=floor+Math.min(3.1,(top-floor)*.42);
+    wallQuad(sink,e,0,e.len,floor,lo,footCode,foot,p.seed,{top,floor});
+    wallQuad(sink,e,0,e.len,lo,top,WALL.metal,skin,p.seed,{top,floor});
+    copingEdge(sink,e,top,scale(accent,.7));
+    if (e.len>4) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,lo-.06,lo+.14,0,.06,scale(accent,.8),PAINT,'bd');
+    if (e.role==='rear' || e.len<9) continue;
+    // Shutters set in the upper floors as if every unit opened to the street: the sign all of these buildings give.
+    const a=e===front && left?t1+1:1,b=e===front && !left?t0-1:e.len-1,n=Math.max(0,Math.floor((b-a)/4.6));
+    for (let i=0;i<n;i++) for (let l=1;l<levels;l++) if (n<5 || (i+(k&3))%2===0) pane(sink,e.F,a+(b-a)*(i+.5)/n,floor+l*fh+.45,2.7,Math.min(2.2,fh-.8),OPEN.garage,accent,p.seed+i&255,.1);
+    // At the ground the doors are real.
+    const bays=Math.min(e===front?2:Math.floor(n*.7),8);
+    for (let i=0;i<bays;i++) {
+      const s=a+(b-a)*(i+.5)/Math.max(1,n),y=Math.min(floor,grade(s))+.03;
+      if (!/building|water/.test(tile.surfaceAt?.(...e.at(s,1.5)) ?? '')) pane(sink,e.F,s,y,2.9,Math.min(2.6,lo-y-.25),OPEN.garage,accent,p.seed+i*3&255,.12);
+    }
+  }
+  // The corner: glass from floor to floor with shutters standing behind it, a lid in the owner's colour, the office door at its foot.
+  const e=front,F=(s,y,q=0)=>e.F(s,y,q+D),dark=rgb('#2b2f33');
+  for (const [s,turn] of [[t0,1],[t1,-1]]) facadeQuad(sink,{F:(q,y)=>e.F(s,y,turn>0?q:D-q)},0,D,floor-.3,up-1.1,{floorH:fh,bay:1.4,style:3,colour:rgb('#55636a'),seed:p.seed});
+  const clear=!/building|road/.test(tile.surfaceAt?.(...e.at((t0+t1)/2,D+1)) ?? '');
+  if (!clear) return true;
+  for (let l=0;l<levels;l++) {
+    const y=floor+l*fh,hi=l===levels-1?up-1.1:y+fh;
+    if (l) for (let i=0;i<2;i++) {
+      const s=t0+w*(i+.5)/2;
+      box(T,F,s-1.35,s+1.35,y+.35,y+Math.min(2.6,fh-.45),-.3,-.12,accent,PAINT,'b');
+      for (let r=1;r<6;r++) box(sink.near('bldgTrim',FADE.fine),F,s-1.33,s+1.33,y+.35+r*.36,y+.39+r*.36,-.12,-.1,scale(accent,.7),[FINISH.paint,FADE.fine],'b');
+    }
+    box(T,F,t0,t1,y+(l?-.12:-.3),y+(l?.16:.12),-.3,.03,dark,METAL,'b');
+    // The glass in panes between dark bars; the shutters are read against it.
+    for (let i=0;i<=4;i++) {const s=t0+w*i/4;box(T,F,s-.05,s+.05,y,hi,-.04,.05,dark,METAL,'bud');}
+    if (!l) {
+      pane(sink,F,(t0+t1)/2,floor+.02,1.9,2.35,OPEN.entrance,dark,p.seed,.1);
+      for (const q of [-1,1]) shopPane(sink,F,floor,p.seed)((t0+t1)/2+q*w*.33,floor+.15,w*.25,2.3,OPEN.store,dark,p.seed+q&255,.1);
+      wallQuad(sink,{...e,F},t0,t1,floor+2.4,floor+fh,WALL.panel,scale(accent,.9),p.seed,{top:up,floor});
+    } else facadeQuad(sink,{...e,F:(s,yy,q=0)=>F(s,yy,q-.32)},t0,t1,y,hi,{floorH:hi-y,bay:w/4,style:3,colour:rgb('#6c7a80'),seed:p.seed});
+  }
+  box(T,e.F,t0-.25,t1+.25,up-1.1,up,-.5,D+.25,accent,PAINT,'');
+  sink.colliders.push({type:'prism',ring:[e.at(t0,0),e.at(t1,0),e.at(t1,D),e.at(t0,D)],y0:floor-.3,y1:up,kind:'building'});
+  const f=new Face(e),text={text:name(p) || 'SELF STORAGE',brand:''};
+  putSign(sink,new Face(e),text,[{...band(t0,t1,up-1.02,up-.08,{o:D+.27,wall:accent,margin:.08}),panel:null}],{h:.7,seed:p.seed});
+  f.block(t0-.4,t1+.4,floor,up);f.block(0,e.len,floor,top-1.15);
+  putSign(sink,f,text,[band(.5,e.len-.5,top-1.1,top-.12,{wall:skin,panel:null})],{h:.75,seed:p.seed});
   return true;
 }

@@ -57,7 +57,8 @@ export function classify(f) {
   if (SHED.test(kind)) return area>200?'retail':'shed';
   if (WORSHIP.test(kind)) return area<45?'shed':'church';
   if (SCHOOL.test(kind)) return floors>5?'office':'school';
-  if (CIVIC.test(kind)) return floors>5?'office':'civic';
+  // Ward blocks and clinics of some size are built like offices, floor over floor. Told by the outline, which every tile has alike.
+  if (CIVIC.test(kind)) return floors>5 || /^(hospital|medical)$/.test(kind) && area>1500?'office':'civic';
   if (INDUSTRIAL.test(kind)) return /barn|farm|cowshed|agri/.test(kind)?'barn':'warehouse';
   if (APARTMENT.test(kind)) return floors>=8?'tower':floors>=5?'midrise':f.area<170 && f.dense?'tripledecker':'apartment';
   if (kind==='hotel' || kind==='motel') return floors>=12?'tower':'hotel';

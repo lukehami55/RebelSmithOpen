@@ -22,6 +22,7 @@ import {area,centroid} from './poly.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {storageDoors} from './special.js';
+import {nameTop,shedScheme,shedWall} from './shedwall.js';
 import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
 import {wharfWall} from './waterfront.js';
@@ -34,7 +35,7 @@ export function buildWarehouse(sink,p,tile) {
   const A=Math.abs(area(ring)),top=wallTop(p,floor),h=top-floor,{code,colour,metal,pal,roof}=p.finish;
   const W=reg.box[2]-reg.box[0],D=reg.box[3]-reg.box[1];
   const measured=!b.holes?.length && measuredPitch(p,floor,{over:.15,least:3}),pitchedRoof=measured || metal && !b.holes?.length && !p.f.courts && !p.obs?.good && reg.orthogonal && reg.local.length<=8 && Math.min(W,D)<38;
-  const accent=scale(colour,.5);
+  const scheme=p.storage || p.wharf?null:shedScheme(p),accent=scheme?scale(scheme.kind==='ribbed'?scheme.paint:scheme.wall,.55):scale(colour,.5);
   if (pitchedRoof) {
     const place=placement(reg.frame,floor),dec=decompose(reg.local);
     const rise=.083,solids=measured?.solids ?? dec.wings.map(w=>{
@@ -42,16 +43,22 @@ export function buildWarehouse(sink,p,tile) {
       return solid({rect:r.slice(),eave:h-.4,slope:rise,axis:u>=v?'u':'v',type:'gable',over:[.12,.12,.12,.12],storeys:1});
     });
     emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style:{...p.style,roof:p.finish.seam,roofCode:ROOF.seam,trim:accent,metalGutter:accent},fascia:.22,
-      bandsFor:()=>[{to:.0,code:WALL.concrete,colour:rgb('#8a867f')},{to:p.finish.band?1.1:undefined,code,colour:scale(colour,.8)},{code,colour}].filter((v,i,a)=>!(i===1 && v.to===undefined))});
+      bandsFor:()=>[{to:.0,code:WALL.concrete,colour:rgb('#8a867f')},{to:scheme?.foot || p.finish.band?1.1:undefined,code:scheme?.foot?WALL.block:code,colour:scheme?.foot ?? scale(colour,.8)},{code,colour}].filter((v,i,a)=>!(i===1 && v.to===undefined))});
   } else {
     flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.6,parapet:.6,code:roof.code,colour:roof.colour,coping:scale(colour,.6),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
     courtyards(sink,b.holes,{y0:g.lo-.4,top:top-.6,code,colour,seed});
     rooftopUnits(sink,p,ring,top-.6,random,{per:700,max:24,avoid:raisedDecks(sink,p,{y0:top-.6,code,colour,roof})});
+    const front0=mainFront(edges);
     for (const e of edges) {
       plinth(sink,e,tile,g.lo-.6,floor,code,code===WALL.metal?colour:scale(colour,.78),seed,top);
-      const band=floor+Math.min(2.4,h*.3);
-      wallQuad(sink,e,0,e.len,floor,band,code,code===WALL.metal?colour:scale(colour,.78),seed,{top,floor});
-      wallQuad(sink,e,0,e.len,band,top,code,colour,seed,{top,floor});
+      if (scheme) {
+        const office=e===front0 && e.len>6?warehouseOffice(p,e):null;
+        shedWall(sink,e,0,e.len,{y0:floor,y1:top,code,seed,scheme,high:!(office && ownName(p)),clear:office && [office.s0,office.s0+office.w]});
+      } else {
+        const band=floor+Math.min(2.4,h*.3);
+        wallQuad(sink,e,0,e.len,floor,band,code,code===WALL.metal?colour:scale(colour,.78),seed,{top,floor});
+        wallQuad(sink,e,0,e.len,band,top,code,colour,seed,{top,floor});
+      }
       copingEdge(sink,e,top,accent);
     }
   }
@@ -59,13 +66,13 @@ export function buildWarehouse(sink,p,tile) {
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.5);return tile.height(x,z);};
     if (p.storage) storageDoors(sink,p,e,{floor,top,grade,seed});
-    else if (e===front && e.len>6) officeCorner(sink,e,{floor,top,seed,pal,p});
+    else if (e===front && e.len>6) officeCorner(sink,e,{floor,top,seed,pal,p,scheme:pitchedRoof?null:scheme});
     else if (p.wharf && wharfWall(sink,p,e,tile,{floor,top:pitchedRoof?top-.4:top,seed,colour,code,shell:true})) continue;
     else if (e.len>7) {
       const measured=trailerDoors(e,tile.industryPlan?.parts ?? []);
       if (measured.length || e.role==='rear' && e.len>12 || e.role==='side' && e.len>30 && e===long[0])
         loadingBank(sink,p,e,tile,{floor,top,pal,random,seed,grade,share:A>3000?.6:.3,measured});
-      else if (metal && h>4.2) {
+      else if ((metal || scheme?.kind==='works') && h>4.2) {
         const s=e.len*(.3+random()*.4),y=Math.max(grade(s)+.02,floor-.1);
         serviceBay(sink,p,e,tile,{s,y,top,seed,colour});
       }
@@ -74,8 +81,8 @@ export function buildWarehouse(sink,p,tile) {
   courtStock(sink,p,tile);
   for (const footprint of b.holes?.length?courtPrisms(ring,b.holes):[ring]) sink.colliders.push({type:'prism',ring:footprint.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
-function officeCorner(sink,e,{floor,top,seed,pal,p}) {
-  const {w,n,s0}=warehouseOffice(p,e),left=s0<(e.len-w)/2,rows=top-floor>7?2:1,face=new Face(e);
+function officeCorner(sink,e,{floor,top,seed,pal,p,scheme}) {
+  const {w,n,s0}=warehouseOffice(p,e),left=s0<(e.len-w)/2,rows=top-floor>(scheme?.kind==='works'?8.6:7)?2:1,high=scheme?floor+nameTop(scheme,top-floor):top-.4,face=new Face(e);
   face.block(s0-.1,s0+w+.1,floor,floor+2.9+(rows-1)*3.2);
   for (let k=0;k<rows;k++) for (let i=0;i<n;i++) {
     const s=s0+w*(i+.5)/n;
@@ -85,7 +92,7 @@ function officeCorner(sink,e,{floor,top,seed,pal,p}) {
   box(sink.buf('bldgTrim'),e.F,s0+w/n*.5-1.5,s0+w/n*.5+1.5,floor+2.65,floor+2.85,0,1.2,scale(pal.wall,.4),[FINISH.metal,0],'b');
   if (p.number) number(sink,face,p.number,{s:left?Math.min(e.len-1,s0+w+1):Math.max(1,s0-1),y0:floor+2.2,y1:floor+2.8,h:.3,wall:p.finish.colour});
   const name=ownName(p);
-  if (name && top-floor>4.2) putSign(sink,face,{text:name,brand:''},[region(.3,e.len-.3,floor+2.7,top-.4,{wall:p.finish.colour,at:.8,panel:null,maxW:e.len*.5})],{h:.7,seed});
+  if (name && top-floor>4.2) putSign(sink,face,{text:name,brand:''},[region(.3,e.len-.3,floor+2.7,high,{wall:scheme?.wall ?? p.finish.colour,at:.8,panel:null,maxW:e.len*.5})],{h:.7,seed});
 }
 
 export function schoolGym(p,random) {
@@ -101,7 +108,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
-  if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:7+(code===WALL.brick?16:0)}});
+  if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
   if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
     // The gym rises out of the block.
@@ -116,9 +123,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   if (!pitch) rooftopUnits(sink,p,ring,top-.7,random,{per:240,max:20,avoid});
   const front=mainFront(edges),ribbon=random()<.55 || p.clinic,face=front && new Face(front);
   let entry=null;
+  // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
+  const year=p.f.year || p.built?.year || 1970,look=p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
-    wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
+    const grouped=look && e.len>7 && fh>=2.7 && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
+    if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
     const main=e===front && n>2,service=e.role==='rear' && e.len>9;
@@ -131,6 +141,15 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         box(bt,e.F,0,door-half-.03,floor+.62,floor+.78,0,.04,trim,x,'bdl');
         box(bt,e.F,door+half+.03,e.len,floor+.62,floor+.78,0,.04,trim,x,'bdr');
       }
+    }
+    if (grouped) {
+      const blank=main?[w*mid,w*(mid+1)]:service?[0,Math.min(e.len,door+half+.5)]:null,rows=floor+floors*fh;
+      for (const [a,c] of blank?[[0,blank[0]],[blank[1],e.len]]:[[0,e.len]]) {
+        facadeQuad(sink,e,a,c,floor,rows,{floorH:fh,bay:look.bay,style:look.style,colour,seed});
+        if (e===front) face.block(a,c,floor,rows);
+      }
+      if (blank) wallQuad(sink,e,blank[0],blank[1],floor,rows,code,colour,seed,{top,floor});
+      wallQuad(sink,e,0,e.len,rows,top,code,colour,seed,{top,floor});
     }
     if (e.len<5) continue;
     // Storeys share jamb positions. Sample the finished grade once for
@@ -151,7 +170,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         entry={s,hw,depth,top:y+.45};
         continue;
       }
-      if ((p.kind==='school' && i%5===4) || random()<.04) continue;
+      if (grouped || (p.kind==='school' && i%5===4) || random()<.04) continue;
       const lobby=p.clinic && main && k===0 && Math.abs(i-mid)===1;
       const sill=lobby?.86:p.clinic?1.25:.95;
       const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+sill,hh=Math.min(lobby?2.05:1.75,fh-sill-.45);
@@ -170,6 +189,13 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+}
+
+const CLADS={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
+/** How a school's or an office wing's glass is grouped, by its years: tall pairs, walls of windows over coloured panels, bands, groups. */
+function groupLook(p,year,code) {
+  const k=p.seed%5,school=p.kind==='school',style=year<1948?1:year<1986?(school?k<3?11:2:k<3?2:11):k<2?2:1;
+  return {style:style+(CLADS[code] ?? 0),bay:style===11?5.6:style===2?3.6:year<1948?3.1:4.2};
 }
 
 /** A board along the front edge of a canopy with a name on it. */

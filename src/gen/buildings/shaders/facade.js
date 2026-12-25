@@ -5,7 +5,7 @@
 // aFacade: floor height, facade height, bay width (m), style*256+seed.
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
-// 8 balcony door, 9 glazed walkway, 10 stadium concourse. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+// 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -73,12 +73,24 @@ const SURFACE=/* glsl */`
   else if (style<5.5) {r=vec4(bay*.09,bay*.91,.75,floorH-.45);mullions=max(2.,floor(bay/1.1+.5));reveal=.2;}
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
+  else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
   r.w=min(r.w,floorH-.12);
   float valid=step(0.,v)*step(row,rows-.5);
   vec2 pm=vec2(fx*bay,fy*floorH);
-  bool ribbon=style>1.5 && style<2.5;
+  bool ribbon=style>1.5 && style<2.5,homely=style<.5 || style>6.5 && style<10.5;
+  if (style>6.5 && style<7.5) {
+    // An inn's windows stand in strips of a second tone from the ground to the eaves, a louvre for the room's own unit under each.
+    float strip=bBand(pm.x,bay*.5-1.12,bay*.5+1.12,fw.x)*valid*step(.24,fract(seed*4.9));
+    diffuseColor.rgb*=mix(1.,mix(.58,.82,fract(seed*6.7)),strip);
+    float grille=bBand(pm.x,r.x,r.y,fw.x)*bBand(pm.y,.1,.5,fw.y)*valid;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.225,.21)*(1.-.45*bStripe(pm.y/.07,.45,.95,fw.y/.07)),grille);
+  } else if (style>.5 && style<2.5 && clad>.5 && fract(seed*2.9)<.62) {
+    // A pale course of cast stone at every floor, a second one under the sills where the windows run in bands.
+    float belt=bBand(pm.y,0.,.26,fw.y)+(ribbon?bBand(pm.y,r.z-.2,r.z,fw.y):0.);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.47,.41)*(.55+.45*tone),clamp(belt,0.,1.)*valid*.82);
+  }
   if (reveal>.01 && !glassSpandrel && r.z>.15 && valid>.5 && pm.y<r.z+fw.y) {
     // Sill drip edge, contact underneath and runoff at the two ends.
     float below=r.z-pm.y;
@@ -134,7 +146,7 @@ const SURFACE=/* glsl */`
     gRough=.92;
     gEmissive=slot*uNight*vec3(.35,.33,.28)*.4;
   } else if (inside>.001) {
-    bool home=style<.5 || style>6.5;
+    bool home=homely;
     float suite=floor(col/(home?2.:style<1.5?3.:6.));
     float tenant=bHash(vec2(suite+sid,row+53.));
     // The same two-bay room must have the same blinds on both sides of
@@ -173,10 +185,11 @@ const SURFACE=/* glsl */`
         float bar=bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x);
         frame=max(frame,ribbon?bar:bar*step(.4,mx)*step(mx,mullions-.4));
         if (style>4.5 && style<5.5) {float my=(p.y-lo.y)/span.y*4.;frame=max(frame,bLine(my,.1,fw.y*4./span.y));}
-        if (style<.5 || style>6.5) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
+        if (homely) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
       }
       float spandrel=0.;
       if (glassSpandrel) spandrel=style>3.5?bBand(pm.y,0.,.85,fw.y)+bBand(pm.y,floorH-.35,floorH+1.,fw.y):bBand(pm.y,-1.,.94,fw.y)+0.*pm.x;
+      if (style>10.5) {spandrel=1.-smoothstep(1.02-fw.y,1.02+fw.y,pm.y);frame=max(frame,bBand(pm.y,.98,1.06,fw.y));}
       spandrel=clamp(spandrel,0.,1.);
       float glass=inside*(1.-frame);
       // Room box.
@@ -201,8 +214,8 @@ const SURFACE=/* glsl */`
       }
       else if (th==t3.z) inr=mix(wc*.14,vec3(.06),step(hit.y,.8+.4*step(.5,bHash(vec2(floor(hit.x*1.3),row)))));
       inr*=.2+.8*fall;
-      float blindOn=style<.5 || style>6.5?step(.45,r2):step(.62,r2);
-      float drop=blindOn*(style<.5 || style>6.5?mix(.25,1.,r3):mix(.1,.55,r3));
+      float blindOn=homely?step(.45,r2):step(.62,r2);
+      float drop=blindOn*(homely?mix(.25,1.,r3):mix(.1,.55,r3));
       float wy=(pm.y-lo.y)/max(.1,span.y);
       vec3 cloth=mix(vec3(.6,.58,.53),vec3(.48,.49,.5),r1);
       float blind=smoothstep(1.-drop-fw.y/span.y,1.-drop+fw.y/span.y,wy)*blindOn*(1.-spandrel);
@@ -212,6 +225,7 @@ const SURFACE=/* glsl */`
       vec3 frameCol=fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
       if (style<.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
       vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
+      if (style>10.5) {float k=fract(seed*8.3);spCol=k<.3?vec3(.07,.19,.21):k<.5?vec3(.07,.13,.27):k<.75?vec3(.5,.46,.37):vec3(.2,.21,.21);}
       inr=mix(inr,spCol,spandrel);
       vec3 paneCol=inr*glassTint*(.77+.19*r1);
       diffuseColor.rgb=mix(diffuseColor.rgb,frameCol,inside*frame);

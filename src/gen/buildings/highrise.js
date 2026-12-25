@@ -22,6 +22,7 @@ import {fits,rectangle} from '../rooftop/geometry.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {courtPrisms} from './parts-roof.js';
 import {fillShops} from './shop-trades.js';
+import {bodyWall,massesOf} from './bodyform.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -64,7 +65,11 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
     if (ground && lowOffice && !podium && e===front && bodyTop-y0>=3.15) {
       streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
-    } else facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+    } else {
+      const masses=ground && !pitch?massesOf(p,e,height):[];
+      bodyWall(sink,p,e,masses,{y0:y0+podium,y1:bodyTop-cut,top,floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+      if (e===front) for (const m of masses) shut.push([m.s0-.1,m.s1+.1,y0+podium,top+m.up+.2]);
+    }
     wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
     if (!pitch) copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
     if (podium) {
@@ -103,7 +108,10 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     } else if ((height>14 || pitch) && podium) { // under eaves there is no parapet to letter
       for (const q of shut) F.block(...q);
       putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,y0+podium-.93,y0+podium-.2,{...o,o:.06,wall:baseColour,margin:.06})],{h:.5,seed});
-    } else putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
+    } else {
+      for (const q of shut) F.block(...q);
+      putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
+    }
   }
   // The number is on the edge of the entrance canopy.
   if (p.number && front && ground && podium && door) {

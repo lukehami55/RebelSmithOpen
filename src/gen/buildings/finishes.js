@@ -108,7 +108,9 @@ export function towerFinish(p) {
   if (form==='suburban') {style=2;clad??=height<12?1:2;}
   if (form==='punched') {style=0;clad??=p.era==='old' || masonryBlock(p,height)?1:3;}
   if (form==='curtain') style=3;
-  style??=ward?0:residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
+  // Wards: single windows in brick before the war's end, bands of glass between courses of brick or precast since the sixties.
+  const wardYear=p.f.year || p.built?.year || (p.era==='old'?1935:p.era==='mid'?1968:1995);
+  style??=ward?(wardYear<1958?0:height<9 && wardYear<1985?0:2):residential?weighted(random,[[0,5],[8,2],[1,1],[4,height>45?2:.3]]):use==='hotel'?7:
     height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
   clad??=residential?weighted(random,[[1,4],[2,2],[3,1.4],[0,1.6]]):weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
