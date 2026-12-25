@@ -523,9 +523,8 @@ const ROAD_FINISH=/* glsl */`
       }
     }
     if (LANED && vFinish<.5 && seasonEdge<1.5 && range<140. && f<1.) {
-      // Along a gutter: a black open joint against the pan here and there, sand and grit washed to it, thickest in the low places.
+      // Along a gutter: sand and grit washed to it, thickest in the low places.
       float drifted=smoothstep(.36,.72,gNoise(n*.19+11.))*(.55+.45*gNoise(n*2.7+4.)),away=1.-smoothstep(80.,140.,range);
-      near*=1.-.34*(1.-smoothstep(.5,.6,seasonEdge))*smoothstep(.3,.5,gNoise(n*.37+21.))*away;
       near=mix(near,mix(pal[5],pal[4],.4)*.82,.62*drifted*(1.-smoothstep(.5,.72+.7*drifted,seasonEdge))*away);
     }
     if ((vFinish>5.5 || vFinish>.5 && vFinish<2.5) && seasonEdge<1.3 && range<160.) {
