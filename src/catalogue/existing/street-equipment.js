@@ -13,6 +13,11 @@ const rows=[
   ['sign.crossing','1.08 × 3.08 × 0.06','render/props-signs.js:40','gen/props/index.js:151',''],
   ['sign.oneway','0.91 × 2.73 × 0.07','render/props-signs.js:41','gen/props/index.js:111',''],
   ['sign.parking','0.31 × 2.66 × 0.07','render/props-signs.js:42','',''],
+  ['sign.curve','1.08 × 3.08 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
+  ['sign.curve.left','1.08 × 3.08 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
+  ['sign.chevron','0.46 × 2.4 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
+  ['sign.chevron.left','0.46 × 2.4 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
+  ['sign.arrows','1.22 × 2.3 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
   ['lamp.street','0.56 × 9.26 × 2.87','render/props-poles.js:120','gen/props/index.js:157',''],
   ['lamp.highway','0.56 × 12.35 × 3.69','render/props-poles.js:120','gen/props/index.js:189',''],
   ['lamp.residential','0.39 × 5.85 × 0.46','render/props-poles.js:121','gen/props/index.js:184',''],
@@ -56,7 +61,7 @@ const rows=[
 ];
 const labels={'lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lot':'Parking lot lamp','lamp.residential':'Residential lantern','lamp.flood':'Floodlight',
   'sign.bus':'Bus stop sign','sign.stop':'Stop sign','sign.street':'Street name blades','sign.oneway':'One-way sign','sign.yield':'Yield sign','sign.speed':'Speed limit sign',
-  'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
+  'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','sign.curve':'Curve ahead, to the right','sign.curve.left':'Curve ahead, to the left','sign.chevron':'Curve chevron, to the right','sign.chevron.left':'Curve chevron, to the left','sign.arrows':'Arrow board at the end of a road','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
   'pole.utility':'Utility pole with transformer','pole.line':'Utility pole','pole.single':'Single phase pole','pole.tap':'Single phase pole with transformer','pole.arm':'Street lamp on a pole','pole.guy':'Pole guy wire',
   'utility.cover':'Manhole cover','tree.grate':'Tree grate','parking.meter':'Parking meter','bin.cart':'Wheeled bin','utility.transformer':'Ground transformer',
   'utility.cabinet':'Controller cabinet','lot.accessible':'Accessible parking sign','lot.stop':'Wheel stop','lot.menu':'Drive-through menu','lot.air':'Tyre air station',
@@ -67,7 +72,7 @@ export const streetEquipment=rows.map(([id,size,model,plan])=>{
   const wire=id in SPANS,signal=id.startsWith('signal.');
   if(!plan) fixed.push('Registered model with no placement in the baseline street planner.');
   if(id.startsWith('sign.')||['lot.accessible','lot.menu','lot.clearance','lot.corral','lot.air'].includes(id)) fixed.push('Printed faces keep their atlas colours when the post is tinted.');
-  const faces={'sign.stop':'Red octagon with STOP','sign.bus':'Blue bus stop marker','sign.yield':'Inverted red and white triangle','sign.crossing':'Yellow pedestrian crossing diamond','sign.oneway':'One-way arrow','sign.parking':'Parking restriction','lot.corral':'Shopping cart return','lot.menu':'Two menu boards and one specials board','lot.clearance':'Overhead clearance sign','lot.air':'Air pump instructions','lot.accessible':'Wheelchair sign'};
+  const faces={'sign.stop':'Red octagon with STOP','sign.bus':'Blue bus stop marker','sign.yield':'Inverted red and white triangle','sign.crossing':'Yellow pedestrian crossing diamond','sign.oneway':'One-way arrow','sign.parking':'Parking restriction','sign.curve':'Yellow curve diamond','sign.curve.left':'Yellow curve diamond','sign.chevron':'Black chevron on yellow','sign.chevron.left':'Black chevron on yellow','sign.arrows':'Two-headed black arrow on yellow','lot.corral':'Shopping cart return','lot.menu':'Two menu boards and one specials board','lot.clearance':'Overhead clearance sign','lot.air':'Air pump instructions','lot.accessible':'Wheelchair sign'};
   if(faces[id])fixed.push('Fixed face: '+faces[id]+'.');
   if(id==='sign.street') options.push(choice('across','Upper street name',['OAK ST','MAPLE AVE','PARK BLVD'],'map'),choice('along','Lower street name',['MAIN ST','LAKE DR','PINE RD'],'map'));
   if(id==='sign.speed') options.push(choice('variant','Speed limit',Array.from({length:16},(_,i)=>{const value=10+5*i;return {value,label:value+' mph',set:value>75?'manual':'map'};}),'map',35,'The road speed is rounded to 5 mph. A mapped maximum of 34 m/s yields 75 mph. The atlas also has 80 and 85 mph faces. Zero keeps the printed 30 mph face.'));

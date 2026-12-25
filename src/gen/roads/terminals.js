@@ -1,13 +1,14 @@
 // How a parapet ends on the ground: a sloped block where there are curbs, a guardrail that carries on and turns away from
 // the traffic where there are none. It follows the approach and stops short of whatever else is paved.
 import {lengthOf,pointAt,project} from '../../core/line.js';
+import {TOP,guardEnd,guardForm,guardPost,tube,wBeam} from './guard-rail.js';
 
-const BLOCK=2.4,RAIL=15.2,POST=1.9,GALV=[.5,.51,.52],WOOD=[.2,.15,.1];
+const BLOCK=2.4,RAIL=15.2,POST=1.9;
 const ease=t=>t*t*(3-2*t);
 
 /**
  * joint: where the deck ends (gen/roads/joints.js); ext: {line} its approach; at [x,z]: foot of the parapet's inner face; tall: its height.
- * put: {own, base(x,z), blocked(x,z), concrete: MeshBuilder, kit: SpanKit, solid(collider)}
+ * put: {own, base(x,z), blocked(x,z), concrete: MeshBuilder, kit: SpanKit, solid(collider), state(x,z): FIPS code}
  */
 export function terminal(joint,ext,at,tall,put) {
   if (!ext || ext.blunt) return;
@@ -27,7 +28,7 @@ export function terminal(joint,ext,at,tall,put) {
       const a=project(ext.line,...p),s=a.s-q.s,out=a.distance-q.distance,dx=r[0]-p[0],dz=r[1]-p[1];
       if (a.side!==side || s<6 || s>Math.min(20,available-.1) || out<0 || out>1.35 ||
           dx*a.dx+dz*a.dz<.94*Math.hypot(dx,dz) || join && join.s<=s) continue;
-      join={s,out:out+.04};
+      join={s,out};
     }
   }
   const want=Math.min(available,join?.s ?? (rail?RAIL:BLOCK));
@@ -52,12 +53,20 @@ export function terminal(joint,ext,at,tall,put) {
   }
   if (!rail || free<6) return;
   const turn=s=>join?bend(s):1.1*Math.max(0,(s-(free-4.6))/4.6)**2,n=Math.round((free-block+.8)/POST),station=k=>block-.8+(free-block+.8)*k/n;
+  const form=guardForm(put.state?.(...at),joint.edge),mesh=put.kit.steel,q0=place(1),q1=place(1,1),f=[q0[0]-q1[0],q0[1]-q1[1]];
   for (let k=0;k<n;k++) {
-    const s0=station(k),s1=station(k+1),p=place(s0,turn(s0)-.04),r=place(s1,turn(s1)-.04),yp=y(p),yr=y(r),drop=!join && k===n-1?.3:0;
-    for (const h of [.5,.68]) put.kit.beam([p[0],yp+h,p[1]],[r[0],yr+h-drop,r[1]],.05,.15,GALV);
-    put.kit.beam([p[0],yp+.59,p[1]],[r[0],yr+.59-drop,r[1]],.03,.06,GALV);
-    const f=place(s1,turn(s1)+.12),yf=y(f);
-    put.kit.beam([f[0],yf-.4,f[1]],[f[0],yf+(drop?.4:.72),f[1]],.15,.2,WOOD);
+    const s0=station(k),s1=station(k+1),p=place(s0,turn(s0)),r=place(s1,turn(s1)),yp=y(p),yr=y(r);
+    if (put.own((p[0]+r[0])/2,(p[1]+r[1])/2)) {
+      const A=[p[0],yp,p[1]],B=[r[0],yr,r[1]];
+      if (form.rail==='box') tube(mesh,A,B,f,f,{ta:TOP-.05,tb:TOP-.05,h:.152,d:.152,o:.076});
+      else wBeam(mesh,A,B,f,f);
+      if (k<n-1 || join) guardPost(mesh,B,f,form);
+      else {
+        // The far end of the rail: whoever drives toward the bridge on this side meets it.
+        const l=Math.hypot(r[0]-p[0],r[1]-p[1]) || 1;
+        guardEnd(mesh,B,f,[(p[0]-r[0])/l,(p[1]-r[1])/l],form,joint.edge.oneway?joint.end==='a':side<0);
+      }
+    }
     put.solid({type:'prism',kind:'wall',material:'metal',y0:Math.min(yp,yr)-.1,y1:Math.max(yp,yr)+.78,ring:[p,r,place(s1,turn(s1)+.2),place(s0,turn(s0)+.2)]});
   }
 }

@@ -4,14 +4,18 @@ import * as THREE from 'three';
 
 /** Stand-ins for what a place may lack: one speck for each material a tile can carry. */
 export function addSpecks(scene,list) {
-  const geometry=new THREE.BufferGeometry(),set=(name,size)=>geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(3*size),size));
-  set('position',3);set('normal',3);set('uv',2);set('color',3);
-  geometry.setIndex([0,1,2]);
-  geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+  // A colour of four numbers makes another shader than one of three.
+  const [rgb,rgba]=[3,4].map(colours=>{
+    const geometry=new THREE.BufferGeometry(),set=(name,size)=>geometry.setAttribute(name,new THREE.BufferAttribute(new Float32Array(3*size),size));
+    set('position',3);set('normal',3);set('uv',2);set('color',colours);
+    geometry.setIndex([0,1,2]);
+    geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+    return geometry;
+  });
   const group=new THREE.Group();
   group.name='specks';
-  for (const {material,cast=true} of list) {
-    const mesh=new THREE.Mesh(geometry,material);
+  for (const {material,cast=true,rgba:four=false} of list) {
+    const mesh=new THREE.Mesh(four?rgba:rgb,material);
     Object.assign(mesh,{castShadow:cast,receiveShadow:true,frustumCulled:false,matrixAutoUpdate:false});
     group.add(mesh);
   }
@@ -20,13 +24,16 @@ export function addSpecks(scene,list) {
   return group;
 }
 
-const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
 function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
   else if (o.isInstancedMesh) {
     m=new THREE.InstancedMesh(o.geometry,o.material,0);
     m.instanceMatrix=o.instanceMatrix;m.instanceColor=o.instanceColor;m.count=1;
+  } else if (o.isBatchedMesh) { // another program than a plain mesh's: one triangle of it, whoever's
+    m=new THREE.Mesh(o.geometry,o.material);
+    Object.assign(m,{isBatchedMesh:true,_colorsTexture:null,_multiDrawStarts:new Int32Array(1),_multiDrawCounts:new Int32Array([3]),_multiDrawCount:1});
   } else if (o.isMesh) m=new THREE.Mesh(o.geometry,o.material);
   else if (o.isLineSegments) m=new THREE.LineSegments(o.geometry,o.material);
   else if (o.isPoints) m=new THREE.Points(o.geometry,o.material);

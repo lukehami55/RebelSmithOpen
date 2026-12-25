@@ -10,6 +10,7 @@ import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {markTurf} from './turf.js';
+import {PALM} from './palms.js';
 import {CONIFERS,FORM_SIZE,PALMS,SPECIES,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
@@ -142,7 +143,7 @@ function footDrop(ground,t,y) {
 
 /** Radius at bumper height. Must stay in step with the modelled trunks in forms.js. */
 export function trunkRadius({form,height,scaleXZ}) {
-  if (form==='fanpalm' || form==='featherpalm') return .24*scaleXZ;
+  if (PALM[form]) return PALM[form].trunk*1.2*scaleXZ;
   if (form==='saguaro') return .26*scaleXZ;
   if (form==='cypress') return .14*scaleXZ;
   return Math.max(.07,Math.min(.75,height*.0155*(.6+.4*scaleXZ)));

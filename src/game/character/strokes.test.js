@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {Vector3} from 'three';
 import {Poser,cadenceOf} from './pose.js';
 import {createFeet} from './feet.js';
-import {measureStride,PEOPLE} from './crowd.js';
+import {PEOPLE} from './crowd.js';
+import {measureStride} from './motion.js';
 
 // The player's skeleton straight from people.glb (bones carry translations only).
 function skeleton(model='player') {
@@ -73,7 +74,7 @@ test('a standing quarter turn steps one foot at a time without snapping to a new
   assert.ok(steps>10);
 });
 
-test('the five crowd skeletons have distinct measured strides in both gaits',()=>{
+test('the crowd skeletons have distinct measured strides in both gaits',()=>{
   const models=PEOPLE.map(name=>new Poser(skeleton(name)));
   for (const speed of [1.35,5]) {
     const lengths=models.map(poser=>measureStride(poser,speed));

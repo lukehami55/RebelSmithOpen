@@ -153,7 +153,7 @@ if (command==='shoot') {
       const hand=conifer?[44*k,56*k]:[58*k,76*k],model=tree && avg(await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:hand[0],to:hand[1],step:3,tier:'near'}]),...hand);
       const alone=tree && avg(await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:hand[0],to:hand[1],step:3,tier:'impostor'}]),...hand);
       const [full,pow,least]=conifer?[19.5,1,.3]:tree?[17,1.6,.05]:[14,1.6,.16],keep=Math.max(least,(full/Math.max(thin[0]/k,full))**pow),progress=(1-keep)/(1-least);
-      if (!/fanpalm|featherpalm|saguaro/.test(name)) c.grow=Math.max(0,Math.min(.8,(c.grow ?? (conifer?.25:.42))+Math.log(A[0]/B[0])/(-2*Math.log(keep))*.8));
+      if (!/palm|skyduster|saguaro/.test(name)) c.grow=Math.max(0,Math.min(.8,(c.grow ?? (conifer?.25:.42))+Math.log(A[0]/B[0])/(-2*Math.log(keep))*.8));
       // Light: the whole plant at one framing, close by before a card has left. Read further out, where the gain is already coming in, it
       // would chase itself upwards. The colour balance still comes of the two views above.
       const still=tree?(await page.evaluate(([n,o])=>bench.dolly(n,o).rows,[name,{from:12,to:Math.round(thin[1]),step:4}])):null,mean=(a,b)=>{const r=still.filter(([d])=>d>=a && d<=b);return r.reduce((s,q)=>s+q[2],0)/r.length;};

@@ -3,8 +3,12 @@ import {samples,project,dist} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {coveredMouth} from '../../data/roads.js';
 import {SpanKit} from './span-kit.js';
+import {BAY,TOP,guardBay,guardEnd,guardForm} from './guard-rail.js';
+import {hashPoint} from '../../core/rng.js';
 
-const CONCRETE=[.36,.346,.32],SHADE=[.018,.021,.024],GALV=[.48,.5,.51];
+const CONCRETE=[.36,.346,.32],SHADE=[.018,.021,.024];
+// A rail shorter than four bays (15 m) guards nothing, and one or two bays where the bank is a little lower do not interrupt it.
+const LEAST=4,BRIDGED=2;
 const point=(p,o,h=0)=>[p.x-p.dz*o,p.y+h,p.z+p.dx*o];
 
 // Only a daylight end gets a portal. Internal segment boundaries and cuts by
@@ -54,22 +58,22 @@ function bore(kit,tile,way) {
   }
 }
 
-export function roadsideKind(edge,side,turn,drop) {
+export function roadsideKind(edge,side,turn,drop,ease=1) {
   if (edge.bridge || edge.tunnel || edge.curbed || edge.rank<4 || edge.roundabout) return null;
   // The left of a divided highway is already owned by the median planner.
   if (edge.oneway && side<0 && edge.freeway) return null;
   // The tag describes earthworks, not a rail. Only relax the drop threshold
   // on major routes, on the falling side. A panel needs both adjacent probes.
   const bank=edge.streetTags?.embankment==='yes' || edge.facts?.tags?.embankment==='yes';
-  if (drop>2.2 || bank && edge.rank>=7 && drop>=1.5 ||
-      (edge.rank>=5 || edge.rural) && turn*side<-.16) return 'guard';
+  if (drop>2.2*ease || bank && edge.rank>=7 && drop>=1.5*ease ||
+      (edge.rank>=5 || edge.rural) && turn*side<-.16*ease) return 'guard';
   return null;
 }
 
 function protection(kit,tile,edge,obstacles) {
   if (edge.bridge || edge.curbed || edge.rank<4 || edge.roundabout || edge.length<15 ||
       !overlaps(edge.box,tile.bounds,edge.half+14)) return;
-  const path=samples(edge.points,3.81),length=edge.length;
+  const path=samples(edge.points,BAY),length=edge.length;
   // A bridge terminal already extends up to 15.2 m along its approach.
   const room=node=>node.edges.some(q=>q.edge.bridge)?16:node.edges.length>2?12:2;
   const start=room(edge.a),end=length-room(edge.b);
@@ -79,16 +83,79 @@ function protection(kit,tile,edge,obstacles) {
       if (p.s<start || p.s>end || !overlaps([p.x,p.z,p.x,p.z],tile.bounds,edge.half+28)) return null;
       const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)];
       const a=path[Math.max(0,i-2)],b=path[Math.min(path.length-1,i+2)];
-      const fall=tile.rawHeight(...at(.5))-tile.rawHeight(...at(7));
-      const kind=roadsideKind(edge,side,a.dx*b.dz-a.dz*b.dx,fall);
-      if (!kind) return null;
+      const fall=tile.rawHeight(...at(.5))-tile.rawHeight(...at(7)),turn=a.dx*b.dz-a.dz*b.dx;
+      const sure=Boolean(roadsideKind(edge,side,turn,fall));
+      if (!sure && !roadsideKind(edge,side,turn,fall,.6)) return null;
       const [x,z]=at(1.1);
       if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 ||
           nearby.some(g=>project(g.points,x,z)?.distance<4) ||
           tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
-      return {x,z,y:tile.height(x,z),kind};
+      return {x,z,y:tile.height(x,z),f:[side*p.dz,-side*p.dx],sure};
     });
-    panels(kit,states);
+    // Traffic on the right of a two-way street runs with the line, on the left against it.
+    guardRuns(kit,tile,states,edge,side<0 && !edge.oneway);
+  }
+}
+
+/** Stations of a rail, null where none can stand -> its bays and ends. back: the traffic beside it comes from the last station's end. */
+function guardRuns(kit,tile,states,road,back) {
+  const joined=(a,b)=>{const l=Math.hypot(b.x-a.x,b.z-a.z);return Math.abs(a.y-b.y)<=1.25 && l>=2 && l<=6;};
+  // Stretches where the need is only nearly there: short ones between two sure ones are carried through, the rest is let go.
+  for (let i=0;i<states.length;i++) {
+    if (!states[i] || states[i].sure) continue;
+    let j=i;
+    while (states[j] && !states[j].sure) j++;
+    if (!(i && states[i-1] && states[j] && j-i<=BRIDGED)) for (let k=i;k<j;k++) states[k]=null;
+    i=j;
+  }
+  for (let i=0;i<states.length;i++) {
+    if (!states[i]) continue;
+    let j=i;
+    while (states[j+1] && joined(states[j],states[j+1])) j++;
+    if (j-i>=LEAST) guardRun(kit,tile,states.slice(i,j+1),road,back);
+    i=j;
+  }
+}
+function guardRun(kit,tile,run,road,back) {
+  const G=run.map(p=>[p.x,p.y,p.z]),form=guardForm(tile.housing?.at(run[0].x,run[0].z)?.state,road);
+  for (let i=1;i<run.length;i++) {
+    const a=run[i-1],b=run[i];
+    if (!kit.own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+    // Bays are replaced one at a time, so neighbours are not of one age.
+    const tint=.9+.2*(hashPoint(Math.round(a.x),Math.round(a.z),61)>>>0)/4294967296;
+    guardBay(kit.steel,G[i-1],G[i],a.f,b.f,form,{tint});
+    const l=Math.hypot(b.x-a.x,b.z-a.z),dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,foot=(q,k)=>[q.x-dz*.1*k,q.z+dx*.1*k];
+    kit.colliders.push({type:'prism',kind:'wall',material:'metal',y0:Math.min(a.y,b.y)-.25,y1:Math.max(a.y,b.y)+TOP+.02,ring:[foot(a,-1),foot(b,-1),foot(b,1),foot(a,1)]});
+  }
+  for (const [k,next,facing] of [[0,1,!back],[run.length-1,run.length-2,back]]) {
+    const a=run[k],b=run[next],l=Math.hypot(b.x-a.x,b.z-a.z);
+    if (kit.own((a.x+b.x)/2,(a.z+b.z)/2)) guardEnd(kit.steel,G[k],a.f,[(b.x-a.x)/l,(b.z-a.z)/l],form,facing);
+  }
+}
+
+/** Rails and concrete barriers the map draws beside a road: their own line, in the standard piece. A median's is planned with its carriageways. */
+function mappedGuard(kit,tile,guard,medians) {
+  if (!overlaps(guard.box,tile.bounds,6) || guard.kind==='cable_barrier') return;
+  const path=samples(guard.points,BAY),concrete=guard.kind==='jersey_barrier';
+  const near=tile.network.edges.filter(e=>!e.tunnel && !e.foot && overlaps(e.box,guard.box,e.half+16));
+  let votes=0,road=null,least=Infinity;
+  for (const p of path) for (const e of near) {
+    const q=project(e.points,p.x,p.z);
+    if (!q || q.distance>e.half+16) continue;
+    if (q.distance-e.half<least) {least=q.distance-e.half;road=e;}
+    votes+=Math.sign((q.x-p.x)*-p.dz+(q.z-p.z)*p.dx)/(1+Math.max(0,q.distance-e.half));
+  }
+  const side=votes<0?-1:1;
+  const states=path.map(p=>{
+    if (!overlaps([p.x,p.z,p.x,p.z],tile.bounds,28) || tile.surfaceAt(p.x,p.z)!=='ground' || tile.clearance(p.x,p.z)<.3 ||
+        medians.some(m=>m.list.some(q=>Math.hypot(q.x+q.dz*q.o-p.x,q.z-q.dx*q.o-p.z)<4)) || tile.structures?.at(p.x,p.z)?.some(q=>q.d<q.edge.half+1)) return null;
+    return {x:p.x,z:p.z,y:tile.height(p.x,p.z),f:[-side*p.dz,side*p.dx],sure:true,kind:'jersey'};
+  });
+  if (concrete) panels(kit,states);
+  else {
+    const q=road && project(road.points,path[0].x,path[0].z);
+    // People drive on the right, so the nearest lane of a two-way road has the rail on its own right hand.
+    guardRuns(kit,tile,states,road,q && road.oneway?q.dx*path[0].dx+q.dz*path[0].dz<0:side>0);
   }
 }
 
@@ -103,26 +170,34 @@ function noiseWall(kit,tile,wall) {
   panels(kit,states);
 }
 
+const JERSEY=[[.3,-.2],[.3,.08],[.18,.33],[.1,.81]];
+/** Cast walls, a bay at a time: the sound wall between its posts, the safety barrier's own section. */
 function panels(kit,states) {
   for (let i=1;i<states.length;i++) {
     const a=states[i-1],b=states[i];
     if (!a || a.kind!==b?.kind || Math.abs(a.y-b.y)>1.25) continue;
     const l=Math.hypot(b.x-a.x,b.z-a.z);
-    if (l<2 || l>6) continue;
-    const sound=a.kind==='sound',height=sound?4.2:.78;
+    if (l<2 || l>6 || !kit.own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+    const sound=a.kind==='sound',height=sound?4.2:.81,dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,w=sound?.17:.2;
     const P=(t,h)=>[a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t+h,a.z+(b.z-a.z)*t];
-    const along=(h,w,d,color)=>kit.beam(P(0,h),P(1,h),w,d,color);
     if (sound) {
-      along(1.9,.2,4.5,CONCRETE);
-      along(4.17,.29,.12,[.49,.47,.43]);
+      kit.beam(P(0,1.9),P(1,1.9),.2,4.5,CONCRETE);
+      kit.beam(P(0,4.17),P(1,4.17),.29,.12,[.49,.47,.43]);
+      kit.beam(P(0,-.3),P(0,height),.34,.34,[.29,.28,.26]);
     } else {
-      for (const h of [.53,.69]) along(h,.095,.155,GALV);
+      const at=(q,o,h)=>[q.x-dz*o,q.y+h,q.z+dx*o],m=kit.steel;
+      for (const k of [-1,1]) for (let j=1;j<JERSEY.length;j++) {
+        const [o,h]=JERSEY[j-1],[u,v]=JERSEY[j],c=[at(a,o*k,h),at(b,o*k,h),at(b,u*k,v),at(a,u*k,v)];
+        m.quad(...(k<0?c:c.toReversed()),null,CONCRETE);
+      }
+      m.quad(at(a,-.1,.81),at(b,-.1,.81),at(b,.1,.81),at(a,.1,.81),null,CONCRETE);
+      for (const [q,open,k] of [[a,!states[i-2],1],[b,!states[i+1],-1]]) if (open) for (let j=1;j<JERSEY.length;j++) {
+        const [o,h]=JERSEY[j-1],[u,v]=JERSEY[j],c=[at(q,-o,h),at(q,o,h),at(q,u,v),at(q,-u,v)];
+        m.quad(...(k<0?c:c.toReversed()),null,CONCRETE);
+      }
     }
-    for (const t of sound?[0]:[0,.5]) kit.beam(P(t,-.3),P(t,height),sound?.34:.15,sound?.34:.17,sound?[.29,.28,.26]:[.19,.14,.1]);
-    if (!kit.own((a.x+b.x)/2,(a.z+b.z)/2)) continue;
-    const dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,w=sound?.17:.1;
     const foot=(q,k)=>[q.x-dz*w*k,q.z+dx*w*k];
-    kit.colliders.push({type:'prism',kind:'wall',material:sound?'concrete':'metal',y0:Math.min(a.y,b.y)-.25,
+    kit.colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.y,b.y)-.25,
       y1:Math.max(a.y,b.y)+height,ring:[foot(a,-1),foot(b,-1),foot(b,1),foot(a,1)]});
   }
 }
@@ -133,6 +208,8 @@ export function roadside(tile) {
   for (const r of v.tunnels ?? []) if (overlaps(r.box,tile.bounds,18)) bore(kit,tile,r);
   for (const wall of v.noiseBarriers ?? []) noiseWall(kit,tile,wall);
   const obstacles=[...v.guards ?? [],...v.barriers ?? [],...v.noiseBarriers ?? []].filter(q=>q.box && q.points?.length>1);
+  const planned=(tile.medians?.runs ?? []).filter(r=>r.kind!=='raised');
+  for (const guard of v.guards ?? []) if (guard.points?.length>1) mappedGuard(kit,tile,guard,planned);
   for (const edge of tile.network.edges) protection(kit,tile,edge,obstacles);
   return {meshes:kit.packets(),colliders:kit.colliders};
 }
