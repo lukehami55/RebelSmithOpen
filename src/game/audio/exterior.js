@@ -84,7 +84,8 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     c.active=!!v.car;
     // A dry 12 m/s pass at 7 m rises about 13 dBA above the background
     // (250 ms windows). Cap very close passes before the shared limiter.
-    const tread=clips?.moving(c,v.takeName,c.p,Math.min(1.78,v.tyre*15.7),v.treadRate,set);
+    const trim=v.takeName==='spray'?10.5:v.takeName==='gravel'?9.5:v.takeName==='joints'?15:12.5;
+    const tread=clips?.moving(c,v.takeName,c.p,Math.min(1.55,v.tyre*trim),v.treadRate,set);
     set(c.motor.g.gain,v.engine*2.7);set(c.road.g.gain,v.tyre*(tread?.8:2.9));
     if (v.diesel && !c.diesel) {
       c.diesel=loop(buffer('traffic-diesel',()=>dieselLoop(ctx.sampleRate)),c.p);

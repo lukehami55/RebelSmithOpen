@@ -99,7 +99,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,material=kind,layer=layers[material]}={}) {
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,material=kind,layer=layers[material]}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
     const key=kind+variant,recorded=kind==='door' && N.exterior.mix?.door;
     if (!recorded && worker && !buffers.has(key)) return; // still being rendered
@@ -117,7 +117,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       pan.pan.value=panOf(listener,dx,dz,d);
       g.connect(lp).connect(pan);tail=pan;
     }
-    const take=layer && (gain>=.35 || kind==='boom') && voices.size<most && N.exterior.clips?.peek(layer[0]);
+    const take=layer && gain>=.35 && voices.size<most && N.exterior.clips?.peek(layer[0]);
     const at=later?ctx.currentTime+later:0;
     function start(node,weight) {
       if (weight===1) node.connect(g);
@@ -132,6 +132,10 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     }
     let playing=take?2:1;
     g.gain.value=v;
+    if (attack<1) {
+      g.gain.setValueAtTime(v*attack,at || ctx.currentTime);
+      g.gain.linearRampToValueAtTime(v*lerp(.53,1,attack),(at || ctx.currentTime)+.08);
+    }
     tail.connect(x!==null?N.exterior.bus:N.around);
     const send=N.exterior.mix?.send;
     if (send && (x!==null || /^(hard|grass|gravel|land|step_)/.test(kind))) tail.connect(send);
@@ -157,8 +161,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     rate*=clamp(1/Math.sqrt(size),.9,1.15);
     // A close double transient can outrun the compressor attack. Leave
     // headroom for the crack without ducking the later debris and roll.
-    const attack=lerp(.24,1,smoothstep(0,32,d));
-    play('boom',{...at,gain:size*1.1*attack,rate});
+    const attack=lerp(.19,1,smoothstep(0,32,d));
+    play('boom',{...at,gain:size*1.1,attack,rate});
     play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1))*attack,rate:rate*1.02});
     play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
