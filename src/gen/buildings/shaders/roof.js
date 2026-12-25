@@ -59,6 +59,9 @@ const SURFACE=/* glsl */`
     float grit=px<.006?bHash(floor(p*260.)):.5;
     tone*=1.+(grit-.5)*.3*(1.-smoothstep(.0015,.006,px));
     gNm.y=(.055-.29*lap)*keep;
+    // Sheathing sags between the rafters and packs lie unevenly; a low sun finds both.
+    gNm.x+=(pack-.5)*.1*blend+(large-.5)*.16;
+    if (streetLit()) gNm.y+=(bNoise(vec2(p.x*.41+seed*23.,p.y*1.7))-.5)*.12;
     // Streaks that follow the water down.
     float run=bNoise(vec2(p.x*1.1+seed*9.,p.y*.07));
     tone*=1.-smoothstep(.49,.93,run)*(.14+.13*(1.-large));
@@ -82,6 +85,7 @@ const SURFACE=/* glsl */`
     tone*=1.-keep*bBand(f,.54,.62,w)*.25+rib*.04;
     // Slight crown between folded ribs catches a broader highlight.
     gNm.x+=keep*(fract(x+.5)-.5)*.09;
+    gNm.xy+=(large-.5)*vec2(.1,.06);
     // Its paint is matt: at the slant a street sees it, a glossy one is a strip of blue sky and no longer the colour it was given.
     gRough=.57+(large-.5)*.055;gMetal=.05;
   } else if (code<3.5) {                           // single-ply membrane
