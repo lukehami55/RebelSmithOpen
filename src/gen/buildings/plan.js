@@ -14,7 +14,7 @@ import {designHouse,designTownhouse,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
-import {commercialEvidence,roadPads,historicRows} from './commercial.js';
+import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
 import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
@@ -222,6 +222,7 @@ export function planBuildings(tile) {
   }
   joinStreet(records);
   roadPads(records);
+  for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
