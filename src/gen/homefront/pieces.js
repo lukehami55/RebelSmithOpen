@@ -130,7 +130,7 @@ export const HOME_PIECES={
   },
 };
 // How far each is drawn, and whether its shadow is worth a pass of its own.
-export const HOME_RANGE={flag:[200,true],rocker:[100,false],swing:[120,false],pot:[100,false],basket:[100,false],letters:[60,false],aircon:[120,false],dish:[140,false],hose:[60,false],bike:[80,true],trike:[80,false],lamp:[160,true]};
+export const HOME_RANGE={flag:[200,true],rocker:[100,false],swing:[120,false],pot:[100,false],basket:[100,false],letters:[60,false],aircon:[120,false],dish:[140,false],hose:[60,false],bike:[80,false],trike:[80,false],lamp:[160,true]};
 
 export function createHomeFrontPrototypes(factories=pieceFactories()) {
   const out={};
