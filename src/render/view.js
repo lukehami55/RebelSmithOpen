@@ -52,7 +52,7 @@ export function createView(canvas,settings,tier) {
     composer.addPass(new RenderPass(scene,camera));
     if (tier.ao!==false) {
       ao=new N8AOPostPass(scene,camera,1,1);
-      Object.assign(ao.configuration,{aoRadius:2.2,distanceFalloff:.6,intensity:2.1,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
+      Object.assign(ao.configuration,{aoRadius:2.7,distanceFalloff:.6,intensity:2.6,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
       ao.setQualityMode(tier.ao ?? 'Medium');
       veil=createVeil(ao,camera);
       composer.addPass(ao);

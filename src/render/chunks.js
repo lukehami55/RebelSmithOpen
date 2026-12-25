@@ -4,6 +4,7 @@
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
 import {filmGLSL} from './camera-look.js';
+import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
 import {HANGS} from './sun.js';
@@ -13,6 +14,10 @@ import {HANGS} from './sun.js';
 // between the impostors and the detailed geometry during their handoff.
 // Dry haze scatters blue out first; the drops of rain and mist are far too big to care, and grey everything alike.
 const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, fogDensity ) )';
+// Air thins with height over the lower of the two ends of a look: up from a street or straight down from a drone it is the same air.
+const THICK='fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -abs( climb ) / 620.0 ) ) * 620.0 / abs( climb ) )';
+// Haze throws most light onward and little back: seen from above, with the light behind one, it is far darker than at the horizon.
+const FROM_ABOVE='mix( 1.0, .42, smoothstep( .03, .55, -dir.y ) )';
 const STREET_AIR=/* glsl */`
   // Forward scattering through the warm layer at sunrise and sunset.
   // The horizon chroma follows the weather and fades away under cloud.
@@ -20,7 +25,8 @@ const STREET_AIR=/* glsl */`
   float scatter = max(0.,dot(dir.xz,sun));
   scatter *= scatter;
   scatter *= scatter;
-  float air = 1.77 + 5.3 * warmth * scatter * scatter;
+  // On a clean day a street's length of air is nothing: trees at two hundred metres are as dark as the near ones.
+  float air = mix( .4, 1.77, smoothstep( .0001, .00017, fogDensity ) ) + 5.3 * warmth * scatter * scatter;
   thick += min(fogDensity,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
 `;
 
@@ -118,13 +124,13 @@ export const HAZE_VERTEX=/* glsl */`
   float d = length( mvPosition.xyz );
   vec3 dir = ( vec4( mvPosition.xyz / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
   float climb = dir.y * d;
-  float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+  float thick = ${THICK};
   ${STREET_AIR}
   vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
-  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through );
+  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * ${FROM_ABOVE};
 }
 #endif
 `;
@@ -153,8 +159,12 @@ export function installChunks() {
 
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.
-  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );');
-  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${SEASON_PARS}`;
+  ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.replace('vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );','vec3 irradiance = vec3( 0.0 );')
+    .replace('irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );',`irradiance += getLightProbeIrradiance( lightProbe, geometryNormal );
+		#if NUM_RECT_AREA_LIGHTS > 9
+			irradiance = streetLight( irradiance, geometryPosition, geometryNormal );
+		#endif`);
+  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${BOUNCE}${SEASON_PARS}`;
   ShaderChunk.lights_physical_fragment=SEASON_APPLY(true)+ShaderChunk.lights_physical_fragment;
   ShaderChunk.lights_lambert_fragment=SEASON_APPLY(false)+ShaderChunk.lights_lambert_fragment;
   // Those lights are no lights: their loop gives way to the lamps.
@@ -170,7 +180,14 @@ export function installChunks() {
   if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( LAMP_DIFFUSE ) );
 #endif
 `+ShaderChunk.lights_fragment_begin.slice(after);
-  ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');
+  ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','')+`
+#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && NUM_RECT_AREA_LIGHTS > 9
+  radiance = streetSeen( radiance, reflect( - geometryViewDir, geometryNormal ), material.roughness );
+  #ifdef USE_CLEARCOAT
+    clearcoatRadiance = streetSeen( clearcoatRadiance, reflect( - geometryViewDir, geometryClearcoatNormal ), material.clearcoatRoughness );
+  #endif
+#endif
+`;
 
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {
@@ -190,16 +207,15 @@ export function installChunks() {
   vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) {
     float d = length( vHaze );
     vec3 dir = ( vec4( vHaze / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
-    // Extinction thins with height above the viewer, so flights look out over it.
     float climb = dir.y * d;
-    float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
+    float thick = ${THICK};
     ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
     vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
     vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
-    return colour * through + haze * ( 1.0 - through );
+    return colour * through + haze * ( 1.0 - through ) * ${FROM_ABOVE};
   }
 #endif
 `;

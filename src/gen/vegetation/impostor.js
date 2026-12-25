@@ -263,19 +263,20 @@ float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
 #ifndef SEASON_LEAN
 vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
-float vegTwigs=vegBare*(1.-vegKept);
+// Far off the finest twigs, lost in the bake, close a crown: a wood in winter is a brown mass, not lace.
+float vegTwigs=min(1.,vegBare*(1.-vegKept)*(1.+.45*smoothstep(.8,2.2,vegTexels)));
 #ifndef SEASON_LEAN
 // The atlas knows how many twigs there are, not each. Half cover against a bright sky comes out all but white and full cover dark, so a grove
 // stood as flat patches of the two. So twigs are drawn: a grain of streaks rising out of the bole, fixed to the tree, one to three pixels fine at
 // every distance (two octaves, the one going over into the other), cut where it gives the share of twigs.
-// Half the cover stays an even haze: the twigs too fine to draw.
+// Most of the cover stays an even haze: the twigs too fine to draw.
 if (vegTwigs>.02 && vegTexels>.7) {
   float vegLift=vQuad.y+.3,vegOctave=-log2(max(vegTexels*${(1.4/FRAME).toFixed(5)}/vegLift,1e-4)),vegWhole=floor(vegOctave);
   vec2 vegStem=vec2((vQuad.x-.5)/vegLift,vQuad.y*.45)*exp2(vegWhole)/7.;
   float vegGrain=mix(vegBlots(vegStem,fract(vSeason.z)),vegBlots(vegStem*2.,fract(vSeason.z*7.)),vegOctave-vegWhole);
   // Where the model hands over it is as smooth as the model.
   float vegSharp=smoothstep(.7,1.8,vegTexels);
-  vegTwigs=mix(vegTwigs,clamp((vegGrain-mix(.85,.25,min(vegTwigs*1.1,1.)))*1.2+.5,0.,1.)*smoothstep(.02,.1,vegTwigs),.5*vegSharp);
+  vegTwigs=mix(vegTwigs,clamp((vegGrain-mix(.85,.25,min(vegTwigs*1.1,1.)))*1.2+.5,0.,1.)*smoothstep(.02,.1,vegTwigs),.34*vegSharp);
 }
 #endif
 float vegAlpha=vegLeafCover*vegKept*vCover;
@@ -339,7 +340,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-24-${count}-${far}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-25-${count}-${far}`;
   material.defines={...material.defines,VEG_GROWN:''};
   return leanable(material,'leaf');
 }

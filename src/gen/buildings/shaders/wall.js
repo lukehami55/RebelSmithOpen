@@ -45,6 +45,8 @@ const SURFACE=/* glsl */`
     float jx=(p.x+bHash(vec2(row,seed*17.))*3.66)/3.66;
     tone*=1.-bLine(jx,.0009,fw.x/3.66)*.22*keep*(1.-smoothstep(.004,.02,fw.x));
     gNm.y=keep*(.09-shadow*.3);
+    // Boards hang loose on their nails and bow between the studs: a low sun along the wall shows it, course by course.
+    if (streetLit()) gNm.x+=(bNoise(vec2(p.x*1.25+row*7.3,row*3.7+seed*40.))-.5)*.13*keep;
     tone*=1.+(fine-.5)*.03+(px<.02?(bNoise(vec2(p.x*3.,p.y*90.))-.5)*.035:0.);
     gRough=.62;
   } else if (code<1.5) {                           // brick
@@ -126,7 +128,9 @@ const SURFACE=/* glsl */`
     tone*=1.-keep*(down*.1+minor*.07)-.015;
     float lap=bLine(p.y/6.1,.004,fw.y/6.1);
     tone*=1.-lap*.2;
-    tone*=1.+(bNoise(vec2(p.x*.5,p.y*.1))-.5)*.05;
+    float can=bNoise(vec2(p.x*.5,p.y*.1));
+    tone*=1.+(can-.5)*.05;
+    gNm.x+=(can-.5)*.12; // thin sheet, never flat
     gRough=.42;
   } else if (code<8.5) {                           // tilt-up concrete
     float jx=bLine(p.x/7.6,.02/7.6,fw.x/7.6),jy=bLine(p.y/2.9+.02,.02/2.9,fw.y/2.9);
@@ -166,9 +170,11 @@ const SURFACE=/* glsl */`
   tone*=wallWeather(large,streak,p.y,head,px);
   float under=exp(-head*2.05);
   float toe=1.-smoothstep(0.,.44,p.y);
-  gAO=1.-.5*under-.19*toe;
+  gAO=1.-.62*under-.26*toe;
   tone*=1.-.19*under-.15*bBand(head,-.08,.055,px)-.08*toe;
   gRough=clamp(gRough+(large-.5)*.075,.36,1.);
+  // No wall is true: a sun that rakes it finds the swells.
+  gNm.xy+=(vec2(large,streak)-.5)*vec2(.07,.05);
   diffuseColor.rgb=base*tone;
   gNm=normalize(gNm);
 }
