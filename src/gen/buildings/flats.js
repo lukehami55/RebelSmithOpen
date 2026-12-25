@@ -12,10 +12,11 @@ const DRY=/florida|desert|california/,WARM=/florida|desert|california|texas/;
  */
 export const KINDS={
   walkup:h=>h.year<1942?1:h.year<1950?.4:0,
-  block:h=>span(h.year,1940,1949,1965,1978)*(h.warm?.35:1),
+  // A small one of any late year has one plain closed stair.
+  block:h=>span(h.year,1940,1949,1965,1978)*(h.warm?.35:1)+(h.year>1975 && (h.storeys<2 || h.len<27)?1.2:0),
   garden:h=>span(h.year,1956,1964,1979,1988)*(h.storeys<=3?1:.15)*(h.warm?.6:1),
   gallery:h=>span(h.year,1948,1956,1984,1993)*(h.storeys<=3?1:.2)*(h.wid<17?1:.4)*({florida:1.4,desert:1.5,california:1.7,texas:1,south:.4}[h.group] ?? .08),
-  breezeway:h=>span(h.year,1975,1984,2030,2060)*(h.storeys<=3?1:h.storeys===4?.3:0)*(h.wid<11?.3:1)*(h.group==='northeast'?.7:1.1),
+  breezeway:h=>span(h.year,1975,1984,2030,2060)*(h.storeys<=3?1:h.storeys===4?.3:0)*(h.wid<11 || h.storeys<2 || h.len<27?.3:1)*(h.group==='northeast'?.7:1.1),
   corridor:h=>span(h.year,1964,1982,2004,2040)*(h.storeys<3?.12:h.storeys===3?.5:1)*(h.warm?.35:1)*(h.len>34?1:.4),
   urban:h=>span(h.year,1996,2006,2060,2090)*(h.storeys>=4?3.4:h.storeys===3?.12:0),
 };
