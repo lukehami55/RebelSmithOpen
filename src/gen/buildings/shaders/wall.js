@@ -175,7 +175,9 @@ const SURFACE=/* glsl */`
   gRough=clamp(gRough+(large-.5)*.075,.36,1.);
   // No wall is true: a sun that rakes it finds the swells.
   gNm.xy+=(vec2(large,streak)-.5)*vec2(.07,.05);
-  diffuseColor.rgb=base*tone;
+  // Where the sun never dries it a wall is grown over from the foot up.
+  float damp=smoothstep(.2,.9,-gN.z)*(1.-smoothstep(.1,1.6+1.2*streak,p.y));
+  diffuseColor.rgb=uneven(base*tone,p+seed*37.,px,.2)*mix(vec3(1.),vec3(.82,.9,.78),damp*.7);
   gNm=normalize(gNm);
 }
 `;

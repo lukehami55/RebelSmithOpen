@@ -1,7 +1,7 @@
 // Impostor materials: the distant tree quad and the tree shadow card. Both read the
 // baked atlas; one faces the viewer, the other the sun.
 import * as THREE from 'three';
-import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG,TWIG_SHOWN} from './glsl.js';
+import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
@@ -48,8 +48,9 @@ float vegBlots(vec2 q,float seed) {
 float vegMelt(vec2 fade,float blot) {return smoothstep(-.12,.12,fade.x*1.24-.12-blot)*smoothstep(-.12,.12,fade.y*1.24-.12-blot);}
 float vegRetained(vec2 quad,float code,float leaf) {
   if (leaf>=.999) return 1.;
-  float n=vegBlots(quad*1.7,fract(code)+.5);
-  return smoothstep(n-.08,n+.08,leaf*1.16-.08);
+  // Dead leaves hang on by the spray, all over the crown, not in one great patch.
+  float n=vegBlots(quad*1.7,fract(code)+.5)*.4+vegBlots(quad*13.,fract(code))*.6;
+  return smoothstep(n-.14,n+.14,leaf*1.28-.14);
 }
 `;
 
@@ -78,10 +79,84 @@ function allShown() {
   t.needsUpdate=true;
   return t;
 }
-/** One quad per tree, all forms in one draw per tile. uForm[i] = (height, radius, stretch reference, layer); uIn[i] = where the form's impostor comes in. */
-export function createImpostorMaterial({atlas,uniforms,range,far=false}) {
-  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...COVERAGE}),count=atlas.forms.length;
-  material.name='vegetation-impostor';
+/** What the pixel of a crown in leaf is, from its frames; and of a bare one (twigs). */
+const LEAFY_CROWN=`vw*=vec4(ta.a,tb.a,tc.a,td.a);
+float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
+#ifndef SEASON_LEAN
+vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
+#endif
+float vegTwigs=vegBare*(1.-vegKept);
+float vegAlpha=vegLeafCover*vegKept*vCover;
+// The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
+// leaves of the model it was baked from are drawn.
+diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp(vegAlpha*1.35-.17,0.,1.),smoothstep(.35,.9,vegTexels));
+#if !defined( SEASON_LEAN ) && defined( VEG_FAR )
+// The twigs of a bare crown count by the share of the sky they hide.
+diffuseColor.a=max(diffuseColor.a,vegTwigs);
+#endif
+diffuseColor.a*=vegKeep;
+if (diffuseColor.a<=.12) discard;
+// Normalise by the samples before shedding. Dividing by the remaining
+// coverage would brighten a thinning crown and rotate its snow normals.
+vw/=max(vegLeafCover,1e-4);
+vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;
+vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
+// Bark is lit and coloured as the model's wood is: its texels are not green.
+float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
+vegLeaf=vegGreen;
+vegAo=vegN.a;
+diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
+// In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
+// the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
+#ifndef SEASON_LEAN
+if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
+  // Leaves turn; bark does not.
+  float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
+  float vegTwig=VEG_TWIG_PART*vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
+  // The trunk that stood clear below the leaves keeps its bark.
+  diffuseColor.rgb=mix(vegMossy(diffuseColor.rgb),diffuseColor.rgb,vegGreen);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegTwigTone(vSeason.z),vegTwig*(1.-(1.-vegGreen)*smoothstep(.5,.95,vegLeafCover)));
+  vegAo=vegBareAo(vegAo,vegTwig);
+  vegSticks=vegTwig;
+  vegLeaf*=1.-vegTwig;
+}
+#endif
+vegThrough=diffuseColor.rgb*vegFilter*(.75*vegLeaf);`;
+const BARE_CROWN=`// What is left when the leaves are down. The cover is the share of the sky that wood and twigs hide, as many frames as see it, no outline.
+if (vegBare<=.003) discard;
+vec4 vegN=vegNormal/vegBare;
+float vegTwigs=vegBare*(1.-vegRetained(vQuad,vSeason.z,vSeason.x));
+// The atlas knows how many twigs there are, not each: strands rising out of the bole, fixed to the tree, two octaves the one going over into
+// the other, gather them into sprays with gaps between.
+if (vegTwigs>.02 && vegTexels>.7) {
+  float vegLift=vQuad.y+.3,vegOctave=-log2(max(vegTexels*${(1.4/FRAME).toFixed(5)}/vegLift,1e-4)),vegWhole=floor(vegOctave);
+  vec2 vegStem=vec2((vQuad.x-.5)/vegLift,vQuad.y*.45)*exp2(vegWhole)/7.;
+  float vegGrain=mix(vegBlots(vegStem,fract(vSeason.z)),vegBlots(vegStem*2.,fract(vSeason.z*7.)),vegOctave-vegWhole);
+  vegTwigs=1.-pow(max(1.-vegTwigs,1e-3),mix(1.,.3+1.4*vegGrain,.7*smoothstep(.7,1.8,vegTexels)));
+}
+diffuseColor.a=vegTwigs*vegKeep;
+if (diffuseColor.a<=.006) discard;
+vegLeaf=0.;
+vegAo=vegBareAo(vegN.a,1.);
+vegSticks=1.;
+diffuseColor.rgb=vegTwigTone(vSeason.z);
+// Where there is more than twigs, the bark of the kind.
+if (vegBare>.7) {
+  vec2 vegBest=ta.z>max(tb.z,max(tc.z,td.z))?vec2(0.):tb.z>max(tc.z,td.z)?vec2(1.,0.):tc.z>td.z?vec2(0.,1.):vec2(1.),vegAt2=vegBest.y<.5?(vegBest.x<.5?ta.xy:tb.xy):(vegBest.x<.5?tc.xy:td.xy);
+  vec4 vegWood=textureGrad(uAtlas,vegCellAt(vegAt2,vFrames.x+vegBest.x,vFrames.z+vegBest.y),vegDx,vegDy);
+  vegWood.rgb/=max(vegWood.a,.004);vegWood.rgb*=vegWood.rgb;
+  float vegIs=smoothstep(.7,.95,vegBare)*step(.3,vegWood.a)*(1.-smoothstep(-.004,.02,vegWood.g-vegWood.r));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegMossy(vegColour(vegWood.rgb,vTintSeed.rgb,0.,vegAo,0.))*.8,vegIs);
+  vegSticks=1.-.5*vegIs;
+}
+vegThrough=vec3(0.);`;
+/** One quad per tree, all forms in one draw per tile. uForm[i] = (height, radius, stretch reference, layer); uIn[i] = where the form's impostor comes in.
+ *  twigs: only the wood and twigs of trees that have shed, laid over the rest as the near model's are (glsl.js BARE_SHARE); range: where they come in.
+ *  The other near one leaves them out; beyond the horizon, a few pixels high, one draws all. */
+export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
+  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
+  material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
   // Every tile counts as shown until told which are (lod.setShown).
   if (far) Object.assign(own,{uShown:{value:allShown()},uShownAt:{value:new THREE.Vector2()},uShownSpan:{value:1}});
@@ -132,11 +207,13 @@ if (vegHere<1.) {
 }
 vFade=vec3(vegHere,1.-smoothstep(uFarLimit.x,uFarLimit.y,vegAway),iTint.w);`
   :`float vegD=distance(uEye,iPlace.xyz)/clamp(vegForm.x*iScale.y/vegForm.z,.5,1.3);
-vFade=vec3(smoothstep(vegIn.x,vegIn.y,vegD),1.-smoothstep(uHorizon.x,uHorizon.y,vegAway),iTint.w);`}
+vFade=vec3(smoothstep(${twigs?'uRange.x,uRange.y':'vegIn.x,vegIn.y'},vegD),1.-smoothstep(uHorizon.x,uHorizon.y,vegAway),iTint.w);`}
 // All four corners agree. Skip the four parallax projections entirely
 // for trees hidden by the full model or on the wrong side of the ring.
 if (vFade.x<=0. || vFade.y<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
-vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
+vSeason=vec3(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z),iTint.w);
+${far?'':`if (vSeason.x${twigs?'>=.999':'<=0.'}) {gl_Position=vec4(2.,2.,2.,1.);return;}
+`}vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
 // A stand can straddle the frustum. Test the card's circumsphere
 // against the four side planes before calculating the atlas rays.
 vec4 vegCentre=projectionMatrix*(viewMatrix*vec4(vegMid,1.));
@@ -171,7 +248,6 @@ vD=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z+1.,vegForm);
 vTintSeed=iTint;
 vTurn=vec2(vegC,vegS);
 vCover=vegIn.z;
-vSeason=vec3(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z),iTint.w);
 vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
 #if defined(USE_SHADOWMAP)
@@ -199,7 +275,7 @@ varying vec4 vC;
 varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
-${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}${TWIG_SHOWN}
+${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
 vec3 vegCellAt(vec2 uv,float az,float row) {
   vec2 cell=vec2(mod(floor(az+.5),${AZ}),min(floor(row+.5),${TOP}));
   return vec3((cell+clamp(uv,.004,.996))/vec2(${AZ},${EL}),floor(vLayer+.5));
@@ -211,15 +287,21 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
   if (w<=0.) return vec4(0.);
   vec4 n=textureGrad(uAtlasNormal,vegCellAt(f.xy,az,row),dx,dy);
   vec2 uv=f.xy+f.zw*(n.z*2.-1.);
+#ifdef VEG_TWIGS
+  float b=w*textureGrad(uAtlasBare,vegCellAt(uv,az,row),dx,dy).r*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+  vegBare+=b;vegNormal+=n*b;
+  return vec4(uv,b,0.);
+#else
   vec4 c=textureGrad(uAtlas,vegCellAt(uv,az,row),dx,dy);
   c.rgb/=max(c.a,.004);
   c.a*=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
   vegNormal+=n*w*c.a;
   // The tree bare, where the season has taken leaves.
-  #ifndef SEASON_LEAN
+  #if !defined( SEASON_LEAN ) && defined( VEG_FAR )
   if (vSeason.x<.999) vegBare+=w*textureGrad(uAtlasBare,vegCellAt(uv,az,row),dx,dy).r*step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
   #endif
   return c;
+#endif
 }`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>
 ${LIGHT}`,
@@ -232,21 +314,27 @@ vegDy/=vec2(${AZ},${EL});
 // Over a walk the low leaves are pruned (glsl.js); the trunk stands. With the fade, known before any texel is read: what neither keeps costs nothing more.
 float vegKeep=1.;
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
+#ifdef VEG_TWIGS
+vegKeep*=vFade.x*vFade.y;
+if (vegKeep<=.01) discard;
+#else
 if (vFade.x<1. || vFade.y<1.) vegKeep*=vegMelt(vFade.xy,vegBlots(vQuad,vTintSeed.w));
 if (vegKeep<=.12) discard;
-#ifdef VEG_EARLY
+#endif
+#if defined( VEG_EARLY ) || defined( VEG_TWIGS )
+#define VEG_COVER ${twigs?'uAtlasBare':'uAtlas'}
 // (lod.setImpostorEarly) Where the nearest frame is empty even at its mip-4 cover (16 texels square), the pixel is left before the eight
 // reads below: two thirds of impostor fragments are discarded, most of them in such gaps.
 {
   bool vegR=vFrames.y>=.5,vegU=vFrames.w>=.5;
   vec4 vegF=vegR?(vegU?vD:vB):(vegU?vC:vA);
-  if (textureLod(uAtlas,vegCellAt(vegF.xy,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),4.).a<.02) discard;
+  if (textureLod(VEG_COVER,vegCellAt(vegF.xy,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),4.)${twigs?'.r<.004':'.a<.02'}) discard;
 }
 #endif
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
 // The faintest of the four frames is let go: three at most, and the weights still change smoothly. A tree whose frame is under
-// about 35 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.
-float vegSmall=smoothstep(3.6,5.2,vegTexels);
+// about 32 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.
+float vegSmall=smoothstep(2.6,4.,vegTexels);
 float vegFourth=min(min(vw.x,vw.y),min(vw.z,vw.w)),vegThird=0.;
 if (vegSmall>0.) {
   float hi=max(max(vw.x,vw.y),max(vw.z,vw.w)),second=max(min(max(vw.x,vw.y),max(vw.z,vw.w)),max(min(vw.x,vw.y),min(vw.z,vw.w)));
@@ -258,64 +346,7 @@ vegNormal=vec4(0.);
 vegBare=0.;
 vec4 ta=vegRead(vA,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB,vFrames.x+1.,vFrames.z,vegDx,vegDy,vw.y);
 vec4 tc=vegRead(vC,vFrames.x,vFrames.z+1.,vegDx,vegDy,vw.z),td=vegRead(vD,vFrames.x+1.,vFrames.z+1.,vegDx,vegDy,vw.w);
-vw*=vec4(ta.a,tb.a,tc.a,td.a);
-float vegLeafCover=vw.x+vw.y+vw.z+vw.w,vegKept=1.;
-#ifndef SEASON_LEAN
-vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
-#endif
-// Far off the finest twigs, lost in the bake, close a crown: a wood in winter is a brown mass, not lace.
-float vegTwigs=min(1.,vegBare*(1.-vegKept)*(1.+.45*smoothstep(.8,2.2,vegTexels)));
-#ifndef SEASON_LEAN
-// The atlas knows how many twigs there are, not each. Half cover against a bright sky comes out all but white and full cover dark, so a grove
-// stood as flat patches of the two. So twigs are drawn: a grain of streaks rising out of the bole, fixed to the tree, one to three pixels fine at
-// every distance (two octaves, the one going over into the other), cut where it gives the share of twigs.
-// Most of the cover stays an even haze: the twigs too fine to draw.
-if (vegTwigs>.02 && vegTexels>.7) {
-  float vegLift=vQuad.y+.3,vegOctave=-log2(max(vegTexels*${(1.4/FRAME).toFixed(5)}/vegLift,1e-4)),vegWhole=floor(vegOctave);
-  vec2 vegStem=vec2((vQuad.x-.5)/vegLift,vQuad.y*.45)*exp2(vegWhole)/7.;
-  float vegGrain=mix(vegBlots(vegStem,fract(vSeason.z)),vegBlots(vegStem*2.,fract(vSeason.z*7.)),vegOctave-vegWhole);
-  // Where the model hands over it is as smooth as the model.
-  float vegSharp=smoothstep(.7,1.8,vegTexels);
-  vegTwigs=mix(vegTwigs,clamp((vegGrain-mix(.85,.25,min(vegTwigs*1.1,1.)))*1.2+.5,0.,1.)*smoothstep(.02,.1,vegTwigs),.34*vegSharp);
-}
-#endif
-float vegAlpha=vegLeafCover*vegKept*vCover;
-// The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
-// leaves of the model it was baked from are drawn.
-diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp(vegAlpha*1.35-.17,0.,1.),smoothstep(.35,.9,vegTexels));
-#ifndef SEASON_LEAN
-// A bare crown is a haze of twigs, each far thinner than a texel: its cover is the share of the sky they hide, not an outline.
-diffuseColor.a=max(diffuseColor.a,vegTwigShown(clamp(vegTwigs*vCover,0.,1.)));
-#endif
-diffuseColor.a*=vegKeep;
-if (diffuseColor.a<=.12) discard;
-// Normalise by the samples before shedding. Dividing by the remaining
-// coverage would brighten a thinning crown and rotate its snow normals.
-vw/=max(vegLeafCover,1e-4);
-vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;
-vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
-// Bark is lit and coloured as the model's wood is: its texels are not green.
-float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
-vegLeaf=vegGreen;
-vegAo=vegN.a;
-diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
-// In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
-// the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
-#ifndef SEASON_LEAN
-if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
-  // Leaves turn; bark does not.
-  float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
-  float vegTwig=vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
-  // The trunk that stood clear below the leaves keeps its bark.
-  diffuseColor.rgb=mix(vegMossy(diffuseColor.rgb),diffuseColor.rgb,vegGreen);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegTwigTone(vSeason.z),vegTwig*(1.-(1.-vegGreen)*smoothstep(.5,.95,vegLeafCover)));
-  vegAo=vegBareAo(vegAo,vegTwig);
-  vegSticks=vegTwig;
-  vegLeaf*=1.-vegTwig;
-}
-#endif
-vegThrough=diffuseColor.rgb*vegFilter*(.75*vegLeaf);
+${twigs?BARE_CROWN:LEAFY_CROWN}
 vec2 vegOct=vegN.xy*2.-1.;
 vec3 vegObject=vec3(vegOct.x,1.-abs(vegOct.x)-abs(vegOct.y),vegOct.y);
 if (vegObject.y<0.) vegObject.xz=(1.-abs(vegObject.zx))*vec2(vegObject.x>=0.?1.:-1.,vegObject.z>=0.?1.:-1.);
@@ -340,8 +371,8 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-25-${count}-${far}`;
-  material.defines={...material.defines,VEG_GROWN:''};
+  material.customProgramCacheKey=()=>`vegetation-impostor-28-${count}-${far}-${twigs}`;
+  material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
 
@@ -429,7 +460,9 @@ mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
   float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
-  vegWood=bare*(1.-retained);vegCast*=retained;
+  // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A third of what the twigs hide is cast,
+  // the limbs and the bole whole.
+  vegWood=bare*mix(.32,1.,smoothstep(.8,.96,bare))*(1.-retained);vegCast*=retained;
 }
 #endif
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;}
@@ -437,6 +470,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood)<.4) discard;}
 else if (!vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-5-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-7-${count}`;
   return leanable(material,'leaf');
 }

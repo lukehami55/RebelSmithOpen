@@ -28,6 +28,8 @@ import {garden,gardenEnd} from './garden.js';
 import {arrival} from './arrival.js';
 import {mainFront} from './frontage.js';
 import {stripFar,stripForm} from './stripfront.js';
+import {bodyWall,massesOf} from './bodyform.js';
+import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
@@ -168,6 +170,12 @@ function block(sink,p,o) {
       if (way) gate(sink,e,way.s,way.w,{floor:doorLevel(o.floor,o.ground?.(e,way.s)),top:o.top,colour:pal.wall,far:true});
       continue;
     }
+    const fields=e.len>=3?o.fields?.(e):null;
+    if (fields) {
+      wall(sink,F,[[0,o.base],[e.len,o.base],[e.len,o.floor],[0,o.floor]],colour,PLAIN,0,0);
+      for (const f of fields) wall(sink,F,[[f.a,o.floor+f.lo],[f.b,o.floor+f.lo],[f.b,o.floor+f.hi],[f.a,o.floor+f.hi]],farWall(f.foot?WALL.block:p.finish.code,f.colour),PLAIN,0,0);
+      continue;
+    }
     if (!w || e.len<2) {wall(sink,F,[[0,o.base],[e.len,o.base],[e.len,o.top],[0,o.top]],colour,PLAIN,0,0);continue;}
     const n=Math.max(1,Math.round(e.len/w.bay)),bay=e.len/n,top=Math.min(o.top,o.floor+w.rows*w.fh+.02);
     const cuts=o.split && o.floor+o.split<top?[[o.base,o.floor+o.split,colour],[o.floor+o.split,top,o.above]]:[[o.base,top,colour]];
@@ -227,7 +235,7 @@ function farBlock(sink,p,tile,plan) {
           if (podium) polygon(sink.buf('bldgFar','far',false),[e.F(0,base),e.F(e.len,base),e.F(e.len,y0+podium),e.F(0,y0+podium)],c,(_,i)=>[i%3?n:0,((i<2?base:y0+podium)-y0)/podium],[byte(.74),byte((podium-1.1)/podium),byte(.03),e.role==='rear'?0:4]);
           else wall(sink,(q,y)=>e.F(q,y),[[0,base],[e.len,base],[e.len,y0],[0,y0]],farWall(WALL.concrete,[.25,.24,.22]),PLAIN,0,0);
         }
-        facadeQuad(sink,e,0,e.len,y0+podium,top,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed},'far',body-y0-podium-crownOf(p,h,fh,ground));
+        bodyWall(sink,p,e,ground && !pitch?massesOf(p,e,h):[],{y0:y0+podium,y1:body,top,far:true,height:body-y0-podium-crownOf(p,h,fh,ground),floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed:p.seed});
       }
       if (pitch?.partial) cap(sink.buf('bldgFar','far',false),ring,[],top-.04,roof,ROOFED,true,reg.frame);
       if (pitch) {pitched(sink,p,floor,pitch,pitchStyle(p),farWall(s.style===3?WALL.panel:s.code,s.style===3?scale(s.colour,.6):s.colour));return;}
@@ -321,7 +329,7 @@ function farBlock(sink,p,tile,plan) {
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       // The long front of a strip keeps its steps.
       const face=kind==='strip' && !pitch && !shopRoof?.skirt && finish.pal && !p.wharf?mainFront(edges):null,row=face?.len>=15?face:null;
-      block(sink,p,{base,floor,top,roofY:pitch || p.mall?undefined:top-parapet,roof:covering,wings:p.wings,ground:(e,s)=>tile.height(...e.at(s,.4)),colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5,...kind==='bigbox' && finish.pal && !p.wharf?storeWalls(p):{},skip:row});
+      block(sink,p,{base,floor,top,roofY:pitch || p.mall?undefined:top-parapet,roof:covering,wings:p.wings,ground:(e,s)=>tile.height(...e.at(s,.4)),colour:()=>c,windows,eps:kind==='bigbox'?1.2:.5,...kind==='warehouse' && !pitch && !p.trade && !p.storage && !p.wharf?{fields:e=>shedFields(shedScheme(p),e.len,top-floor,p.seed)}:{},...kind==='bigbox' && finish.pal && !p.wharf?storeWalls(p):{},skip:row});
       if (row) stripFar(sink.buf('bldgFar','far',false),p,row,edges,{floor,top,form:stripForm(p,row,edges,{floor,top,grade:s=>tile.height(...row.at(s,.4))}),pal:finish.pal,wall:farWall,roof:farRoof});
       if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
       if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
