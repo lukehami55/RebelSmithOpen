@@ -78,3 +78,13 @@ test('stepped fire halls keep their taller wing and put bays on an exposed groun
   assert.equal(bays,p.station.count);
   assert.equal(near.meta.signs.filter(s=>s.text===p.b.name).length,1);
 });
+
+test('a wing that cuts the apparatus room short can turn the bays to a clear public street',()=>{
+  const p=hydrate(station(24,32).buildingPlan.buildings[0]),other=(p.front+1)%4;
+  const sides=Array.from({length:4},()=>({len:24,party:0,street:{weight:1,d:14}}));
+  const wall=(side,len)=>({side,len,facing:1,at:s=>[s,0]});
+  const edges=[wall(p.front,15),wall(other,24)];
+  assert.equal(planStation(p,sides,edges).side,other);
+  sides[other].street.weight=.22;
+  assert.equal(planStation(p,sides,edges).side,p.front);
+});

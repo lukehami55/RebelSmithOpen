@@ -259,22 +259,25 @@ function autoshop(sink,p,tile,o) {
 }
 
 /** Fire station: tall apparatus doors in brick, a flag, the station's name. */
+const bayCount=span=>Math.max(1,Math.min(5,Math.floor((span-3.1)/5.1)));
 /** The public door and the bays must share a single clear wall. A return
  * on the corner may be nearer the road but is too short for the engines. */
 export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
+  const [u0,v0,u1,v1]=p.reg.box,target=bayCount(Math.min(u1-u0,v1-v0));
   let front=null,best=-1;
   for (const e of edges) {
     if (e.len<7.8 || e.facing<.86) continue;
     const side=sides?.[e.side],street=side?.street;
     if (side && side.party>side.len*.35 || e.side!==p.front && !(street?.weight>.7 && street.d<48)) continue;
-    // Keep the street chosen by the frontage plan when it has enough
-    // room. A longer side wall alone is no reason to turn the engines.
-    const score=(e.side===p.front?1:0)+e.len/(1+e.len);
+    // A jog or wing can split the street wall. Prefer a clear run for
+    // the bays that fit across the narrow dimension of the hall, then
+    // the planned street. Extra length beyond that adds no capacity.
+    const score=2*Math.min(target,bayCount(e.len))+(e.side===p.front?1:0)+e.len/(1+e.len);
     if (score>best) {front=e;best=score;}
   }
   if (!front) return null;
   const e=front,span=e.len,room=span-3.1;
-  const count=Math.max(1,Math.min(5,Math.floor(room/5.1))),step=Math.min(5.5,room/count);
+  const count=bayCount(span),step=Math.min(5.5,room/count);
   const left=p.seed%2===0,width=count*step,start=left?span-width-.35:.35;
   const office=left?start/2:(start+width+span)/2,[x,z]=e.at(office);
   return {edge:e.i,side:e.side,...e.part,count,step,start,office,door:{x,z,dirX:e.nx,dirZ:e.nz}};
