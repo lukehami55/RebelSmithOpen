@@ -128,6 +128,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
       walls:[{F:e.F,s0:.1,s1:e.len-.1,top:Math.min(topAt(.2),topAt(e.len-.2)),ground:t=>grade(t,.2)}]});
     if (mode==='flat') {
       if (row && e===front && shared.head==='pent') pent(e);
+      else if (row && masonry && e===front && shared.crest) crest(e);
       else if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62),row && !rowTrim && shared.head!=='cornice');
       else copingEdge(sink,e,floor+eaveRel,scale(colour,.92),{h:.1,o:.02});
     }
@@ -140,6 +141,14 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     polygon(R,[e.F(0,low,out),e.F(e.len,low,out),e.F(e.len,top,.1),e.F(0,top,.1)],tone,(_,i)=>[i===1 || i===2?e.len:0,i<2?0:1.26],x);
     box(b,e.F,0,e.len,low-.2,low,0,out+.03,style.trim,[FINISH.paint,0],'');
     for (const [s,k] of [[0,1],[e.len,-1]]) polygon(b,k>0?[e.F(s,low,0),e.F(s,low,out),e.F(s,top,.1),e.F(s,top,0)]:[e.F(s,low,out),e.F(s,low,0),e.F(s,top,0),e.F(s,top,.1)],style.trim,null,[FINISH.paint,0]);
+  }
+
+  // A stepped parapet of the wall's own brick under stone, and the string of stone at the foot of it.
+  function crest(e) {
+    const b=sink.near('bldgTrim',FADE.eave),x=[code===WALL.brick?FINISH.brick:FINISH.paint,FADE.eave],stone=[FINISH.concrete,FADE.eave],top=floor+eaveRel-.03,mid=Math.min(2.3,e.len*.42)/2,tone=scale(colour,.94),cap=scale(trimColour,1.1);
+    const block=(a,z,y,h)=>{box(b,e.F,a,z,y,y+h,-.24,.012,tone,x,'');box(b,e.F,a-.03,z+.03,y+h,y+h+.075,-.27,.05,cap,stone,'');};
+    block(.02,.42,top,.26);block(e.len-.42,e.len-.02,top,.26);block(e.len/2-mid,e.len/2+mid,top,.3);block(e.len/2-mid*.6,e.len/2+mid*.6,top+.375,.2);
+    box(b,e.F,0,e.len,top-.62,top-.5,0,.05,cap,stone,'');
   }
 
   // The bay of a row or a two-flat, through all its floors beside the door, and the stone that ties the windows together.
@@ -204,8 +213,14 @@ function frontDoor(o) {
     const rf=sink.buf('bldgRoof'),x=[style.roofCode*256+seed];
     polygon(rf,[e.F(-.05,ey,d+.25),e.F(e.len+.05,ey,d+.25),e.F(e.len+.05,ey+.6,0),e.F(-.05,ey+.6,0)],style.roof,(_,i)=>[i%3?e.len:0,i<2?0:d],x);
     box(b,e.F,0,e.len,ey-.2,ey-.02,0,d+.2,style.trim,[FINISH.paint,0],'b');
-    railing(sink,e.F,.5,d-.1,Math.max(.6,s-.8),d-.1,floor-.05,{colour:style.trim});
-    railing(sink,e.F,Math.min(e.len-.6,s+.8),d-.1,e.len-.5,d-.1,floor-.05,{colour:style.trim});
+    for (const [a,z] of [[.48,s-.8],[s+.8,e.len-.48]]) {
+      if (z-a<.25) continue;
+      // Brick porches have walls to lean on, wooden ones a rail.
+      if (masonry && code===WALL.brick && o.shared.walls) {
+        const near=sink.near('bldgTrim',FADE.eave);
+        box(near,e.F,a,z,floor-.05,floor+.72,d-.3,d-.09,colour,[FINISH.brick,FADE.eave],'b');box(near,e.F,a,z,floor+.72,floor+.79,d-.34,d-.05,scale(trimColour,1.1),[FINISH.concrete,FADE.eave],'');
+      } else railing(sink,e.F,a,d-.1,z,d-.1,floor-.05,{colour:style.trim});
+    }
     blocked.push({s0:-1,s1:99,k0:9,k1:9});
     steps(sink,{F:e.F,s,half:.65,from:floor-.05,to:t=>grade(s,t),start:d,colour:scale(style.foundation,1.1),rail:drop>.7});
     sink.colliders.push({type:'prism',ring:[[0,0],[e.len,0],[e.len,d],[0,d]].map(([a,t])=>e.at(a,t)),y0:lo,y1:floor-.05,kind:'porch'});

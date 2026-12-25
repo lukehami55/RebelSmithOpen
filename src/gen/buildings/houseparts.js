@@ -6,6 +6,7 @@ import {edgeBoards,finishHouseTrim,recordDetail} from './house-edges.js';
 import {well,fitDoorNumber} from './house-joinery.js';
 import {heightAt,topAt} from './roof.js';
 import {rng} from '../../core/rng.js';
+import {serviceWall} from './walkpast.js';
 
 /**
  * Where the chimney stands, by the type of house (types.js) or by the habits of the region: through the ridge, against an end wall, or on the
@@ -41,10 +42,12 @@ export function planChimney(p,d,faces,clear,taken=[]) {
   const u=along?u0+(u1-u0)*k:(u0+u1)/2+(d.front%2?.55:.55*back),v=along?(v0+v1)/2+(d.front%2?.55*back:.55):v0+(v1-v0)*k,c=Math.min(.46,w);
   return {u,v,hu:along?c:.32,hv:along?.32:c,side:null,w:c,t:.32};
 }
-export function chimney(sink,{flue,place,d,style,base,seed}) {
+export function chimney(sink,{flue,place,d,style,base,seed,year=1975}) {
   const {u:cu,v:cv,hu,hv,side}=flue,m=d.solids[0],[u0,v0,u1,v1]=m.span,brick=flue.clad!=='wall' && style.code!==WALL.stucco,own=style.code===WALL.brick || style.code===WALL.stone;
-  const colour=brick?(own?style.wall:style.wainscot?.code===WALL.brick || style.wainscot?.code===WALL.stone?style.wainscot.colour:rgb(['#7d4a3b','#8a5443','#6f4034','#86594a'][seed%4])):style.wall;
-  const code=brick?(own?style.code:style.wainscot?.code===WALL.stone?WALL.stone:WALL.brick):style.code;
+  // Old stacks that let the rain in were coated over, and are still so.
+  const parged=brick && side===null && year<1945 && seed%7<2;
+  const colour=parged?rgb(['#b9b3a6','#d8d4c9'][seed%2]):brick?(own?style.wall:style.wainscot?.code===WALL.brick || style.wainscot?.code===WALL.stone?style.wainscot.colour:rgb(['#7d4a3b','#8a5443','#6f4034','#86594a'][seed%4])):style.wall;
+  const code=parged?WALL.stucco:brick?(own?style.code:style.wainscot?.code===WALL.stone?WALL.stone:WALL.brick):style.code;
   // Clear of every roof round it, not only the main one: a dormer or wing over the stack would swallow it.
   // Against a wall it clears the roof within three metres of it, as the fire code asks.
   let ridge=side!==null?-Infinity:Math.max(heightAt(m,Math.max(u0,Math.min(u1,cu)),Math.max(v0,Math.min(v1,cv))),heightAt(m,(u0+u1)/2,(v0+v1)/2));
@@ -65,9 +68,25 @@ export function chimney(sink,{flue,place,d,style,base,seed}) {
   const k=side!==null && brick?.82:1,cu2=side===null || !brick?cu:cu+flue.line.nu*(flue.t*.9-.05-flue.t*.8),cv2=side===null || !brick?cv:cv+flue.line.nv*(flue.t*.9-.05-flue.t*.8),au=side===null || !brick?hu:flue.line.ru?flue.w*k:(flue.t*1.8+.1)/2,av=side===null || !brick?hv:flue.line.ru?(flue.t*1.8+.1)/2:flue.w*k;
   if (!brick) box2(sink,place,cu,cv,hu+.05,hv+.05,top,top+.08,scale(style.trim,.5),[FINISH.metal,0]);
   else {
+    const t=sink.near('bldgTrim',FADE.eave),E=[FINISH.concrete,FADE.eave],steel=[FINISH.metal,FADE.eave],long=au>av,room=Math.max(au,av)-.17;
     box2(sink,place,cu2,cv2,au+.06,av+.06,top,top+.1,[.36,.34,.31],[FINISH.concrete,0]);
-    box2(sink,place,cu2,cv2,.13,.13,top+.1,top+.36,[.3,.13,.08],[FINISH.concrete,FADE.eave],sink.near('bldgTrim',FADE.eave));
+    // Two courses stepping out below the cap.
+    if (!parged && code===WALL.brick) for (const [k,y] of [[.03,.29],[.055,.15]]) box2(sink,place,cu2,cv2,au+k,av+k,top-y,top-y+.14,scale(colour,.95),[FINISH.brick,FADE.eave],t);
+    // One clay flue for each fire: the old houses had a stove to a floor. Newer ones wear a steel hood against rain and squirrels.
+    const n=year<1935 && room>.16?2+(seed>>3)%2:room>.3 && seed%5<2?2:1,hood=year>1935 && seed%9<5;
+    for (let i=0;i<n;i++) {
+      const s=n===1?0:room*(i/(n-1)*2-1)*(n===3?1:.75),u=cu2+(long?s:0),v=cv2+(long?0:s),r=n===3?.095:.125,h=year<1935?.34+.09*((seed>>i)&3):.24;
+      box2(sink,place,u,v,r,r,top+.1,top+.1+h,[.3,.13,.08],E,t);
+      if (hood) {box2(sink,place,u,v,r+.015,r+.015,top+.1+h,top+.24+h,[.05,.05,.05],steel,t);box2(sink,place,u,v,r+.09,r+.09,top+.24+h,top+.28+h,[.34,.35,.35],steel,t);}
+    }
   }
+}
+/** A house without a chimney still has its furnace: a steel pipe with a cap, near the ridge on the side away from the street. */
+export function furnaceVent(sink,{place,d,seed}) {
+  const m=d.solids[0],[u0,v0,u1,v1]=m.span,along=m.axis==='u',k=.3+.4*((seed*13&255)/255),away=d.front===1 || d.front===2?-1:1,b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim];
+  const u=along?u0+(u1-u0)*k:(u0+u1)/2+away*.7,v=along?(v0+v1)/2+away*.7:v0+(v1-v0)*k,y=topAt(d.solids,u,v);
+  if (!Number.isFinite(y)) return;
+  box2(sink,place,u,v,.075,.075,y-.15,y+.62,[.42,.43,.43],x,b);box2(sink,place,u,v,.13,.13,y+.62,y+.72,[.36,.37,.37],x,b);
 }
 export function stack(sink,place,cu,cv,hu,hv,y0,y1,colour,code,seed) {
   const b=sink.buf('bldgWall');
@@ -176,7 +195,7 @@ export function yardUnits(sink,options) {
   finishHouseTrim(sink);
 }
 
-function furnishYard(sink,{place,faces,d,grade,random,tile,anchors,windows=[]}) {
+function furnishYard(sink,{p=null,place,faces,d,grade,random,tile,anchors,windows=[]}) {
   fitDoorNumber(sink);
   for (const a of anchors) {
     if (a.top!==-.3 || a.w>1.1) continue;
@@ -219,8 +238,10 @@ function furnishYard(sink,{place,faces,d,grade,random,tile,anchors,windows=[]}) 
   for (const f of sides.sort((a,b)=>rank(a)-rank(b))) for (const q of f.spans) {
     if (!q.ground || q.s1-q.s0<2.5) continue;
     const l=f.line,F=place.face(l),span=q.s1-q.s0;
-    const sites=[.88,span-.88,span*.5,span*.33,span*.67];
+    const sites=[.88,span-.88,span*.5,span*.33,span*.67],streetward=l.ru*fu+l.rv*fv;
+    // The reader and the wire come from the street: that end of the side wall first.
     if (random()<.5) sites.reverse();
+    if (p && Math.abs(streetward)>.5) sites.sort((a,b)=>(b-a)*streetward);
     const s=sites.map(k=>q.s0+k).find(t=>{
       if (windows.some(w=>w.face===f && Math.abs(w.s-t)<w.w/2+.48)) return false;
       if (anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-t)<a.w/2+.55)) return false;
@@ -231,6 +252,9 @@ function furnishYard(sink,{place,faces,d,grade,random,tile,anchors,windows=[]}) 
     if (s==null) continue;
     const g=grade(f,s,.2),[x,,z]=F(s,0,.01),[dx,dz]=place.frame.dir(l.nu,l.nv);
     sink.instance('bldgMeter',x,place.floorY+g+1.35,z,Math.atan2(dx,dz));
+    if (p) serviceWall(sink,{p,F,s,g,top:q.t0+(q.t1-q.t0)*(s-q.s0)/Math.max(.01,span),yaw:Math.atan2(dx,dz),grade:t=>grade(f,t,.2),
+      free:(t,half,y0,y1)=>t-half>q.s0+.1 && t+half<q.s1-.1 && !windows.some(w=>w.face===f && Math.abs(w.s-t)<w.w/2+half+.1 && w.y<y1+.1 && w.y+w.h>y0-.1) &&
+        !anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12 && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-t)<a.w/2+half+.1)});
     const b=sink.near('bldgTrim',FADE.fine),tap=s-.33,y=grade(f,tap,.18)+.54;
     const brass=[.29,.195,.079],metal=[FINISH.bare,FADE.fine];
     box(b,F,tap-.027,tap+.027,y-.022,y+.023,.012,.135,brass,metal,'b');

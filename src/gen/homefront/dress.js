@@ -26,6 +26,7 @@ export function dressFront(o) {
   if (porch) onPorch();else atStoop();
   if (has.letters && !(porch && porch.arch)) put('letters',F(s-(w/2+.42),y+1.35,.02),0,pick(random,BOX));
   if (has.flag) flag();
+  if (has.wreath) put('wreath',F(s,y+1.5,.055),0,bloom);
   if (has.awning) awnings();
   if (has.aircon) {
     // Bedrooms first, and never the picture window.

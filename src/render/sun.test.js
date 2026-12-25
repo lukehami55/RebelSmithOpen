@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {createSun} from './sun.js';
+import {HANGS,createSun} from './sun.js';
 
 test('coincident outer steps keep the wide map and its transform together for at most one frame',()=>{
   const sun=createSun(new T.Scene(),new T.Vector3(0,1,0)),forward=new T.Vector3(0,0,-1);
@@ -59,4 +59,11 @@ test('maps rest under a light too faint to cast, only where asked, and are drawn
     assert.equal(drawn(sun,91),'111');
     sun.dispose();
   }
+});
+
+test('a caster just HANG above is claimed by one of the two maps, whatever their biases and texels',()=>{
+  const sun=createSun(new T.Scene(),new T.Vector3(0,1,0),'high'),[fine,wide]=sun.cascades,deep=c=>c.light.shadow.camera.far-c.light.shadow.camera.near;
+  const out=c=>c.light.shadow.normalBias-c.light.shadow.bias*deep(c)+c.texel;
+  assert.ok(HANGS[0]*deep(fine)-HANGS[1]*deep(wide)>out(fine)+out(wide));
+  sun.dispose();
 });

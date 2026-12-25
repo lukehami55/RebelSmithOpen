@@ -69,7 +69,7 @@ export function registration({grid,seg},crowns) {
 /** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
 export function fuseCrowns(tile,canopy,lidar) {
   const read=lidar.filter(c=>c.height>=1.8);
-  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
+  if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,hang:c.hang,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
   const [sx,sz]=registration(canopy,read),crowns=[];
   for (const c of read) {
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
@@ -84,7 +84,7 @@ export function fuseCrowns(tile,canopy,lidar) {
     // Light masts, goals and backstops stand on turf as green as any crown: ask for something crown-like there.
     if (!bare && !near && (slim>4 || c.height<4 || c.radius<1.7) && leafy(canopy,c.x+sx,c.z+sz,Math.max(1.8,c.radius))<.12) continue;
     crowns.push({x:c.x,z:c.z,radius:Math.max(.8,c.radius),height:c.height,conifer:bare?0:lean(near?.conifer ?? null,slim),finish:near?.finish ?? 'mid',
-      crownBase:c.crownBase,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim,habit:c.habit,look:near?.look,bare});
+      crownBase:c.crownBase,hang:c.hang,aspect:near?.aspect,yaw:near?.yaw,solitary:near?.solitary ?? 1,source:'lidar',confidence:alive ?? .5,measured:c.radius,slim,habit:c.habit,look:near?.look,bare});
   }
   const split=join(canopy,crowns,sx,sz,tile.vectors?.trees);
   const seen=grow(canopy,crowns,sx,sz);

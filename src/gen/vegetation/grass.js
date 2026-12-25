@@ -102,10 +102,13 @@ if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
   vec2 heads=lawnBloom(uDay);
   if (pick<.05*lawn.x*heads.x) grassOther=1;
   else if (pick>1.-.0075*heads.y*(.1+.9*lawn.z)*smoothstep(.4,.62,grassPatchy)) grassOther=2;
-  if (uLitter>.01 && fract(pick*17.3)<uLitter*(.012+(.3*grassTone.a))) grassOther=3;
+  if (uLitter>.01 && fract(pick*17.3)<uLitter*lawnLeaves(grassLot)*(.03+(.3*grassTone.a))) grassOther=3;
   if (grassRand<lawn.y*.8) grassTall*=.35;
   grassTall*=1.-.22*lawn.x+.18*lawn.z*(grassPatchy-.3);
   grassThick*=1.+.9*lawn.x;
+  // Cut to its owner's height; where it is let go it stands in tufts, where it is worn out little stands at all.
+  grassTall*=lawnCut(grassLot)*(grassLot>=27. && grassLot<36.?mix(.55,1.5,smoothstep(.25,.75,grassPatchy)):1.);
+  if (grassLot>=36. && grassRand<.35+.6*lawn.y) grassTall*=.3;
 }
 // Dead stems lie down under rain, wind and snow.
 if (grassKind==2) grassTall*=1.-.4*uWild.a*(.6+.8*grassPatchy);
@@ -135,8 +138,9 @@ if (grassOther>0) {
 // Use the same tufts for colour and growth. As individual blades shrink
 // below a pixel, retain the tuft colour and lose their lighting contrast.
 float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
+float grassRest=lawnRest(grassLot,uDormant);
 float grassDrift=mix(grassClump,grassPatchy,.57);
-if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,uDormant)*(1.+lawnStripe(grassXZ*uAnchor.xy+uAnchor.zw,grassLot,normalize(uEye.xz-grassXZ+1e-3),.01)*(1.-.6*uDormant));
+if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,grassRest)*(1.+lawnStripe(grassXZ*uAnchor.xy+uAnchor.zw,grassLot,normalize(uEye.xz-grassXZ+1e-3),.01)*(1.-.6*grassRest));
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
 grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
@@ -149,7 +153,7 @@ if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
 float grassTip=mix(.62,t,grassDetail);
 if (uDormant>0. || uWild.a>0.) {
   bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
-  float grassRich=clamp(.35+(grassPatchy-.5)*.7,0.,1.),grassGone=uDormant*(1.+(grassTip-.62)*.4);
+  float grassRich=clamp(.35+(grassPatchy-.5)*.7,0.,1.),grassGone=grassRest*(1.+(grassTip-.62)*.4);
   float grassDry=grassMown?smoothstep(0.,.3+.27*grassRich,grassGone)*(1.-.25*grassRich):uWild.a*mix(.92,.6,grassRich*(1.-t));
   grassBase=mix(grassBase,(grassMown?uRest:uWild.rgb)*mix(.8,1.18,grassRand),clamp(grassDry,0.,1.));
 }
