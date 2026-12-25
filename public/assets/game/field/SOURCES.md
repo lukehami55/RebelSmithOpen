@@ -21,4 +21,5 @@ The National Park Service releases the following collections into the public dom
 * cicadas from [cicadas.aiff](https://freesound.org/people/cosmodust/sounds/402302/) by cosmodust.
 * leaves from [Wind and Leaves 3](https://freesound.org/people/SamuelGremaud/sounds/546526/) by SamuelGremaud.
 * bare from [Winter wind through trees](https://freesound.org/people/kyles/sounds/454358/) by kyles.
+* dog from [Barking - Solo 1](https://freesound.org/people/unfa/sounds/245114/) by unfa.
 * traffic from [Distant highway traffic in California](https://freesound.org/people/kyles/sounds/454235/) by kyles.

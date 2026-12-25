@@ -22,9 +22,15 @@ export function seasonSounds({season,place,uLeaf,uNight,uSnow},hour,water) {
 // references to streamed tiles. Weight the breeze toward the thicker cover.
 export function grove(world,eye,hour=12) {
   const trees=[];
-  let cover=0,x=0,z=0;
+  let cover=0,x=0,z=0,yard=null;
   const near=world.colliders?.(eye.x,eye.z,36,true) ?? [];
   for (const c of near) {
+    // Only a fence belonging to a house. A dock rail or a ball field
+    // uses the same collider kind but should never put a dog there.
+    if (!yard && c.kind==='fence' && c.id?.startsWith('f:yard:') && c.box) {
+      const u=(c.box[0]+c.box[2])/2,v=(c.box[1]+c.box[3])/2,d=Math.hypot(u-eye.x,v-eye.z);
+      if (d>14 && d<36 && Math.abs(eye.y-c.y0)<6) yard={x:u,y:c.y0+1,z:v};
+    }
     if (c.kind!=='tree') continue;
     const dx=c.x-eye.x,dz=c.z-eye.z,d=Math.hypot(dx,dz);
     if (d>=36 || Math.abs(c.y1-eye.y)>24) continue;
@@ -34,15 +40,17 @@ export function grove(world,eye,hour=12) {
   }
   const road=roadSound(world,eye,hour);
   road.block=screening(near,eye,road.x,road.z);
-  return {road,trees,cover:Math.min(1,cover/5),x,z};
+  return {road,yard,trees,cover:Math.min(1,cover/5),x,z};
 }
 
 export function createField({ctx,bus,world,hour=()=>12,set}) {
   const clips=recordings(ctx),voices=soundField(ctx,bus,set);
   let scan=0,tick=0,here,wait=2.4,last='',sx=0,sz=0;
+  let bark=38+Math.random()*112;
   const mix={breeze:1,town:1,chirps:true};
   function update(dt,eye,st,m) {
     scan-=dt;wait-=dt;
+    if (here?.yard && st.green>0 && hour()>=8 && hour()<21) bark-=dt;
     if ((tick-=dt)>0) return;
     tick=.1;
     const h=hour();
@@ -86,6 +94,13 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
         }
         last=choice;
         wait=(a.singing?8+Math.random()*19:32+Math.random()*70)*(1-.36*a.dawn);
+      }
+    }
+    if (here.yard && life>.55 && h>=8 && h<21 && bark<=0) {
+      const dog=clips.get('dog'),p=here.yard;
+      if (dog) {
+        voices.call(dog,p,.079,Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z));
+        bark=115+Math.random()*210;
       }
     }
     mix.chirps=daylight && a.singing && !ready && trees.length>0;

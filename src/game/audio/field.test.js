@@ -28,6 +28,15 @@ test('wind points to the tree across a tile boundary and disappears outside its 
   assert.equal(grove(world,eye).cover,0);
 });
 
+test('only a distant residential yard fence offers a position for a dog',()=>{
+  const c={kind:'fence',box:[271,0,275,3],y0:0,id:'f:sport:7'};
+  const world={colliders:()=>[c]};
+  assert.equal(grove(world,eye).yard,null);
+  c.id='f:yard:7:2';
+  assert.equal(grove(world,eye).yard.x,273);
+  assert.equal(grove(world,{...eye,x:272}).yard,null);
+});
+
 test('request only when used, decode one at a time, fall back to MP3 and abort on disposal',async t=>{
   const urls=[],now=()=>new Promise(done=>setImmediate(done));
   let signal;
