@@ -87,7 +87,7 @@ export function buildHouse(sink,p,tile,ctx) {
       const side=random(),lite=side<(look.type && !look.centre && p.built?.year<1980?.06:.28) && D.runLen>3?OPEN.sidelite:random()<(p.built?.year<1990?.78:.5)?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
-      if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed?0:topOf(f,s)-.32;
+      if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed || look.arch==='door'?0:topOf(f,s)-.32;
       casing(sink,F,s,y,w,h,{kind:trimKind==='sill' || brickFront && masonry?'none':'board',colour:style.trim,width:look.centre?.17:.11,door:true});
       // A round head over the door, where nothing covers it.
       if (look.arch==='door' && !d.porch?.roofed && topOf(f,s)-y-h>.95) fan(sink,F,s,y+h+.02,Math.min(w,1.1),{colour:style.trim,frame:style.frame,masonry,wall:style.wall,ring:.16});
