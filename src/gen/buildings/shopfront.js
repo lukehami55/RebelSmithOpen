@@ -16,6 +16,7 @@ import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 import {shopOpening,shopGlass,shopSign} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
+import {fillShops,soloTrade} from './shop-trades.js';
 
 // A directory can list a whole centre. A wall sign needs a projection into this
 // actual unit. Where several names fall in one unit the surest keeps it, and the
@@ -169,7 +170,7 @@ export function dripEdge(T,F,l,r,y,depth,below,above,colour,finish) {
 /** A row of bays: piers, glazing, sign band, canopy. */
 export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false,under=null,open=5}) {
   const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
-  const continuous=kind==='strip' && primary && !walk && !pitch && n>=3,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),held=new Map(tenantsOn(p,e,edges,n,bays).map(q=>[q.i,q.item]));
+  const continuous=kind==='strip' && primary && !walk && !pitch && n>=3,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),named=new Map(tenantsOn(p,e,edges,n,bays).map(q=>[q.i,q.item])),held=primary && !walk?fillShops(p,e,bays,named):named;
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
   // Gutters and downpipes hang below a sloped roof's eave; piers and lamps stand out from the wall.
   for (let i=0;i<n && !single;i++) {const a=bays[i].s0;face.block(a-.3,a+.3,floor,top+2);if (i) face.block(a+.12,a+.5,head+.25,head+.8);}
@@ -242,7 +243,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high,roofSkirt}) {
-  const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
+  const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? soloTrade(p),name=r?.text || t?.text || '';
   const food=Boolean(t?.food || r?.food);
   const display=shopPane(sink,e.F,floor,seed,food,t);
   // A raised cabinet can bridge the shallow painted bands. Keep a

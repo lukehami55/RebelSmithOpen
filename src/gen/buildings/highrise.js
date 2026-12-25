@@ -21,6 +21,7 @@ import {lobbyBay} from './frontage.js';
 import {fits,rectangle} from '../rooftop/geometry.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {courtPrisms} from './parts-roof.js';
+import {fillShops} from './shop-trades.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -53,7 +54,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:s.style===3?WALL.panel:code,colour:s.style===3?scale(s.colour,.6):s.colour,seed});
-  else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
+  else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),wings:p.wings,thick:Math.min(.35,Math.sqrt(A)*.04)});
   const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;
   const crown=crownOf(p,height,fh,ground);
   let door=null;
@@ -197,6 +198,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   }
   const retailRow=(shopWing || held.filter(Boolean).length>=2) && podium>=4.3 && use!=='medical' && use!=='public' && !s.residential;
   const units=cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old:baseCode===WALL.brick || baseCode===WALL.stone});
+  if (units.size) fillShops(p,e,Array.from({length:n},(_,i)=>({s0:units.has(i)?w*i:-99,s1:units.has(i)?w*(i+1):-99})),new Map(held.flatMap((t,i)=>t?[[i,t]]:[]))).forEach((t,i)=>{if (units.has(i)) held[i]=t;});
   // The wall is cut open for each shop.
   let from=0;
   for (const {q,top:lintel} of units.values()) {wall(from,q.in0,y0,lintel);from=q.in1;}

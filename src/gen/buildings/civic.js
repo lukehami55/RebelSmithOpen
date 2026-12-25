@@ -44,7 +44,7 @@ export function buildWarehouse(sink,p,tile) {
     emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style:{...p.style,roof:p.finish.seam,roofCode:ROOF.seam,trim:accent,metalGutter:accent},fascia:.22,
       bandsFor:()=>[{to:.0,code:WALL.concrete,colour:rgb('#8a867f')},{to:p.finish.band?1.1:undefined,code,colour:scale(colour,.8)},{code,colour}].filter((v,i,a)=>!(i===1 && v.to===undefined))});
   } else {
-    flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.6,parapet:.6,code:roof.code,colour:roof.colour,coping:scale(colour,.6),seed,frame:reg.frame,inner:scale(colour,.8)});
+    flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.6,parapet:.6,code:roof.code,colour:roof.colour,coping:scale(colour,.6),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
     courtyards(sink,b.holes,{y0:g.lo-.4,top:top-.6,code,colour,seed});
     rooftopUnits(sink,p,ring,top-.6,random,{per:700,max:24,avoid:raisedDecks(sink,p,{y0:top-.6,code,colour,roof})});
     for (const e of edges) {
@@ -100,7 +100,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
   const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
-  else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8)});
+  else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:7+(code===WALL.brick?16:0)}});
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
   if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {

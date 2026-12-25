@@ -107,6 +107,33 @@ const pieces={
     m.faces(ink,WHITE).faces(sockets,{c:'#101315',m:PLASTIC}).faces(segments,{c:'#482c21',m:MATTE});
     for (const y of [3.06,4.39,4.8]) m.box(5.32,.025,.075,0,y,.142,ALU);
   },
+  // The room over the back row of a home stand: twelve metres of sliding windows under a flat roof, on legs behind the seats.
+  pressBox(m) {
+    m.box(12,1.02,2.5,0,.51,0,{s:4,m:METAL});m.box(12,.72,2.5,0,2.36,0,{s:4,m:METAL});m.box(11.9,1,2.4,0,1.5,0,DARK);
+    for (let i=0;i<=8;i++) m.box(.09,1.02,.06,-5.96+i*1.49,1.51,1.24,ALU);
+    for (const s of [-1,1]) m.box(.06,1.02,2.5,s*5.98,1.51,0,{s:4,m:METAL});
+    m.box(12.7,.13,3.5,0,2.79,.35,ALU);m.box(12.1,.09,.42,0,.99,1.42,ALU);
+    m.box(7.2,.44,.03,0,2.36,1.27,{c:'#ecebe4',m:PLASTIC});
+    for (const x of [-5.4,-1.8,1.8,5.4]) {m.box(.16,5.4,.16,x,-2.7,-.95,GALV);m.bar([x,-.1,-.95],[x,-1.5,.9],.05,GALV,5);}
+    // Stairs up the back.
+    m.beam([6.3,-5,-1.6],[1.2,0,-1.6],.9,.12,GALV);m.bar([6.3,-4,-2],[1.2,1,-2],.03,GALV,5);
+  },
+  // A football board nine metres wide: the score, the clock and the downs, a name plate over it.
+  gridBoard(m) {
+    for (const x of [-3.2,3.2]) m.box(.3,7.2,.3,x,3.4,-.2,GALV);
+    m.box(9.1,3.3,.3,0,4.75,0,{s:4,m:MATTE});m.box(8.8,3.02,.03,0,4.75,.16,{c:'#17191c',m:MATTE});
+    m.box(9.1,1.15,.26,0,7.05,0,{s:6,m:MATTE});m.box(9.1,.75,.22,0,2.68,0,{c:'#e9e6dc',m:PLASTIC});
+    const ink=[],lit=[],dark=[],rect=(x,y,w,h,z)=>[[x-w/2,y-h/2,z],[x+w/2,y-h/2,z],[x+w/2,y+h/2,z],[x-w/2,y+h/2,z]];
+    const type={A:[2,5,7,5,5],B:[6,5,6,5,6],C:[7,4,4,4,7],D:[6,5,5,5,6],E:[7,4,7,4,7],G:[7,4,5,5,7],H:[5,5,7,5,5],L:[4,4,4,4,7],M:[5,7,7,5,5],N:[7,5,5,5,5],O:[7,5,5,5,7],Q:[7,5,5,7,1],R:[7,5,7,6,5],S:[7,4,7,1,7],T:[7,2,2,2,2],U:[5,5,5,5,7],W:[5,5,7,7,5],' ':[0,0,0,0,0]};
+    const label=(word,x,y,u,z=.18,to=ink)=>[...word].forEach((ch,i)=>type[ch].forEach((bits,j)=>{for (let k=0;k<3;k++) if (bits&(4>>k)) to.push(rect(x+(i-(word.length-1)/2)*4*u+(k-1)*u,y+(2-j)*u,u,u,z));}));
+    const digit=(x,y,h,on)=>{dark.push(rect(x,y,h*.62,h*1.12,.178));const w=h*.44;for (const [i,q] of [[0,[0,h/2,w,h*.1]],[1,[w/2,h/4,h*.1,h*.42]],[2,[w/2,-h/4,h*.1,h*.42]],[3,[0,-h/2,w,h*.1]],[4,[-w/2,-h/4,h*.1,h*.42]],[5,[-w/2,h/4,h*.1,h*.42]],[6,[0,0,w,h*.1]]]) if (on.includes(i)) lit.push(rect(x+q[0],y+q[1],q[2],q[3],.184));};
+    label('HOME',-3,5.88,.085);label('GUEST',3,5.88,.085);
+    for (const s of [-1,1]) for (const d of [-.36,.36]) digit(s*3+d,5.08,.95,[0,1,2,3,4,5]);
+    for (const x of [-1.12,-.5,.5,1.12]) digit(x,5.35,.82,[0,1,2,3,4,5]);
+    for (const y of [5.2,5.5]) lit.push(rect(0,y,.09,.09,.184));
+    for (const [word,x,n] of [['DOWN',-3.3,1],['TO GO',-1.15,2],['BALL ON',1.2,2],['QTR',3.4,1]]) {label(word,x,4.1,.055);for (let i=0;i<n;i++) digit(x+(i-(n-1)/2)*.42,3.62,.55,n>1?[0,1,2,3,4,5]:[1,2]);}
+    m.faces(ink,WHITE).faces(dark,{c:'#0b0c0d',m:MATTE}).faces(lit,{c:'#c9862c',m:PLASTIC});
+  },
   umpireChair(m) {
     for (const x of [-.4,.4]) for (const z of [-.55,.45]) m.bar([x,0,z],[x*.6,1.85,z*.35],.028,GREEN,6);
     for (const y of [.4,.8,1.2,1.6]) m.bar([-.36+y*.06,y,.45-y*.15],[.36-y*.06,y,.45-y*.15],.02,GREEN,5);
@@ -180,7 +207,7 @@ const pieces={
 };
 
 const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,hockeyGoal:230,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
-  foulPole:320,scoreboard:420,umpireChair:150,gate:110,flag:220,cornerFlag:140,pylon:120,rugbyGoal:420,wicket:100,pitchScreen:140,stake:80,archeryTarget:170,tableTennis:150,lightPole:700,courtLight:340,skateQuarter:240,skateBox:170,skateRail:130};
+  foulPole:320,scoreboard:420,pressBox:600,gridBoard:600,umpireChair:150,gate:110,flag:220,cornerFlag:140,pylon:120,rugbyGoal:420,wicket:100,pitchScreen:140,stake:80,archeryTarget:170,tableTennis:150,lightPole:700,courtLight:340,skateQuarter:240,skateBox:170,skateRail:130};
 const NOSHADOW=new Set(['netBand','centreStrap','base','mound','pylon','stake','gate']);
 
 /** Netting, drawn with the fabric material. uv in metres before instance scale; the third axis is unused. */
