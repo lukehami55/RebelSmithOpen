@@ -25,7 +25,7 @@ test('a loop past the packet shelf restores changed objects before the first rev
   const w=Object.assign(Object.create(World.prototype),{
     epoch:1,region:{},quick:true,failed:new Map(),pending:new Map(),wantedAt:new Map(),tiles:new Map(),
     destroyed:new Set(),restorers:new Set(),listeners:new Set(),spill:new Map(),root:new Group(),
-    joints:new Map(),openLanes:new Map(),network:{byId:new Map(),walks:[],version:0},stream:new StreamStats(),
+    joints:new Map(),ends:new Map(),linked:0,openLanes:new Map(),network:{byId:new Map(),walks:[],version:0},stream:new StreamStats(),
     shelf:new Shelf({bytes:50000,count:1}),ground:{release(){}},
     instancer:{add(key,packets,tile) {seen.push([key,packets[0].data[4],!!tile.colliders[0].gone]);},remove(){}},
   });
