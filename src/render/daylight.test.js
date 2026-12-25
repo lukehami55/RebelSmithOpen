@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {existsSync,readFileSync,statSync} from 'node:fs';
 import {createSky,sunAt} from './sky.js';
-import {SKIES,skyAt} from './sky-kinds.js';
+import {coverAt,oddsAt,SKIES,skyAt} from './sky-kinds.js';
 import {CELLS,PHOTOS,REACH} from './sky-photos.js';
 import {env} from './environment.js';
 import {placeSeason,setSeason} from './season.js';
@@ -14,7 +14,7 @@ const card=(sky,n=UP)=>sky.probe.sh.getIrradianceAt(n,new THREE.Vector3()).multi
 const sunlight=sky=>sky.light.colour.toArray().map(v=>v*sky.light.intensity*Math.max(0,sky.light.direction.y));
 
 test('each sky has its picture, its small copy and no sun left in either',()=>{
-  assert.deepEqual(Object.keys(PHOTOS),NAMES);
+  assert.deepEqual(Object.keys(PHOTOS).sort(),[...NAMES].sort());
   for (const name of NAMES) {
     const file=new URL(`../../public/assets/sky/${name}.webp`,import.meta.url),{cells}=PHOTOS[name];
     assert.ok(existsSync(file) && statSync(file).size<400000);
@@ -47,7 +47,8 @@ test('light on a grey card follows sun and sky as it does outdoors, and is never
     }
     sky.setHour(12.9,40);
     const ratio=lum(card(sky))/lum(sunlight(sky)),blue=card(sky)[2]/card(sky)[0];
-    if (name==='grey') assert.ok(ratio>5 && blue<1.2);
+    if (['grey','white','rained'].includes(name)) assert.ok(ratio>3 && blue<1.25,`${name} ${ratio} ${blue}`);
+    else if (['haze','veil'].includes(name)) assert.ok(ratio>.28 && ratio<.6 && blue>1.1 && blue<1.5,`${name} ${ratio} ${blue}`);
     else assert.ok(ratio>.14 && ratio<.32 && blue>1.25 && blue<1.8,`${name} ${ratio} ${blue}`);
   }
   // Low sun rakes: at ten degrees it still gives level ground as much as half of what the sky does.
@@ -63,15 +64,31 @@ test('light on a grey card follows sun and sky as it does outdoors, and is never
   assert.ok(card(sky)[2]/card(sky)[0]<1.15);
 });
 
-test('a place keeps its sky on a day, a fair one is usual, and dry country has the bluest',()=>{
+test('a place keeps its sky on a day, and skies come as often as the stations about it have seen them',()=>{
   const count=(lat,lon,phase)=>{const n={};for (let i=0;i<40;i++) for (let j=0;j<40;j++) {const s=skyAt(lat+i*.25,lon+j*.25,phase);n[s.name]=(n[s.name] ?? 0)+1/1600;}return n;};
   assert.deepEqual(skyAt(39.7392,-104.9903,.54),skyAt(39.7391,-104.9905,.54));
-  const east=count(31,-90,.54),west=count(32,-115,.54),winter=count(38,-90,.06);
-  for (const n of [east,west,winter]) {
-    assert.ok((n.fair ?? 0)+(n.clear ?? 0)>.5 && (n.grey ?? 0)<.14);
-    assert.ok(Object.keys(n).length>=4);
+  const dull=n=>(n.grey ?? 0)+(n.white ?? 0)+(n.rained ?? 0),east=count(31,-90,.54),west=count(32,-115,.54),winter=count(38,-90,.06);
+  for (const n of [east,west,winter]) assert.ok(Object.keys(n).length>=6);
+  assert.ok(west.clear>.3 && west.clear>east.clear && east.haze>west.haze && dull(west)<.08 && dull(winter)>.25 && dull(east)<.25);
+  for (const [lat,lon] of [[47.6,-122.3],[33.4,-112],[25.8,-80.2],[44.9,-68.7],[49,-95]]) for (const day of [0,80,196,364.9]) {
+    const odds=Object.values(oddsAt(lat,lon,day)),shares=coverAt(lat,lon,day);
+    for (const list of [odds,shares]) assert.ok(list.every(v=>v>=0) && Math.abs(list.reduce((a,b)=>a+b,0)-1)<1e-9);
+    // Over New Year, and from month to month, without a jump.
+    coverAt(lat,lon,day+1).forEach((v,i)=>assert.ok(Math.abs(v-shares[i])<.02));
   }
-  assert.ok(west.clear>east.clear && (west.grey ?? 0)<east.grey);
+});
+
+test('rain that has gone leaves the street wet, not falling, and none of it under snow',async t=>{
+  t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',()=>new THREE.WebGLRenderTarget(1,1));
+  t.after(()=>{env.weather.damp=0;setSeason(.54);});
+  placeSeason(45,-93,280);setSeason(.54);
+  const sky=await createSky({},new THREE.Scene(),{hour:12.9,lat:45});
+  sky.choose({name:'rained'});
+  assert.ok(env.uWet.value>.8 && env.uRain.value===0);
+  sky.choose({name:'fair'});
+  assert.equal(env.uWet.value,0);
+  sky.choose({name:'rained'});setSeason(.05);
+  assert.ok(env.uSnow.value>.6 && env.uWet.value===env.season.thaw);
 });
 
 test('lamps along a street each have their own moment, spread over the dusk',()=>{

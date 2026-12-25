@@ -40,7 +40,7 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
-uniform float roadFilm,roadRain;
+uniform float roadFilm,roadRain,roadMirror;
 uniform vec3 uRest,uCrop;uniform vec4 uWild; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
@@ -293,14 +293,13 @@ const KINDS={
       // invented lanes across a wide junction. Filter before grazing.
       float lateral=abs(seasonEdge-1.83+(drift-.5)*.14);
       float track=(1.-smoothstep(.13,.41,abs(lateral-.78)))*(1.-smoothstep(.14,.65,max(length(gDx),length(gDy))));
-      float basin=drift+.17*gutter+.14*track;
-      float pool=smoothstep(.60,.87,basin+.19*film);
-      roadSheen=film*(.52+.48*pool)*(1.-smoothstep(65.,165.,range));
+      // Still water stands in the slow hollows; between them the stone shows through a film, and dries first where it is highest.
+      float basin=drift+.17*gutter+.14*track+.1*(gNoise(w*.31+17.)-.5);
+      float pool=smoothstep(.54,.66,basin+.12*film),damp=smoothstep(.2,.46,basin+.2*film);
+      roadSheen=film*(.12+.3*damp+.58*pool)*(1.-smoothstep(170.,420.,range));
       float shade=1.-.10*film-.23*roadSheen;
       #ifdef SEASON_LEAN
-        shade*=1.-.38*film;
-        float grazing=1.-abs(dot(normalize(vViewPosition),viewMatrix[1].xyz));
-        shade+=.24*film*grazing*grazing;
+        shade*=1.-.5*film;
       #endif
       near*=shade;
       flatColor*=shade;
@@ -492,6 +491,8 @@ const ROAD_FINISH=/* glsl */`
       flatColor=mix(flatColor,verge,lay*.8);
       near=mix(near,verge*(f<1.?mix(vec3(1.),detail(n,1.27,2.),.8):vec3(1.)),lay);
     }`;
+// Paving that says for itself how wet it is.
+const WETS=new Set(['street']);
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
@@ -519,6 +520,17 @@ const fragment=kind=>/* glsl */`
       float above=area.r*255.-(vGround.y-localBox.y)*area.a;
       diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*vec3(1.,.92,.79);
     }
+    ${WETS.has(kind)?'':`
+    #ifdef SEASON_LEAN
+    // Wet earth, grass and stone are darker than dry; the season's own pass (season-shade.js) says it on other days.
+    if (roadFilm>.004) {
+      float open=1.;
+      #if NUM_RECT_AREA_LIGHTS > 6
+        open-=snowShelter(vGround);
+      #endif
+      diffuseColor.rgb*=1.-${kind==='ground' || kind==='bed'?'.2':'.4'}*roadFilm*open;
+    }
+    #endif`}
     groundSlope=slope.xy*gNear;
   }
 `;
@@ -526,7 +538,7 @@ const fragment=kind=>/* glsl */`
 /** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
 const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {
-  const pavement=['street','lot','driveAsphalt','apron'].includes(kind);
+  const pavement=['street','lot','driveAsphalt','apron'].includes(kind),slab=['concrete','driveConcrete','gutter'].includes(kind);
   if (pavement) Object.assign(program.uniforms,incident);
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
@@ -548,11 +560,11 @@ export function groundProgram(program,kind) {
       .replace('vGround=(modelMatrix','vFinish=uv.x; vAcross=uv.y; vGround=(modelMatrix');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFinish,vAcross;');
   }
-  if (pavement) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+incidentPars).replace('#include <opaque_fragment>',`
+  if (pavement || slab) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+(pavement?incidentPars:'')).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
     ${kind==='street'?'':`if (roadFilm>.004) {
-      float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*1.28);
-      roadSheen=roadFilm*(1.-snowShelter(vGround))*(.28+.41*smoothstep(.51,.8,basin))*(1.-smoothstep(40.,100.,length(vViewPosition)));
+      float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*.21);
+      roadSheen=roadFilm*(1.-snowShelter(vGround))*(${slab?'.1+.45':'.16+.8'}*smoothstep(.47,.62,basin))*(1.-smoothstep(120.,300.,length(vViewPosition)));
     }`}
     if (roadSheen>.001) {
       // Return the sky on the reflected bearing. Limit the lobe where
@@ -561,7 +573,7 @@ export function groundProgram(program,kind) {
       vec3 ray=(vec4(reflect(-eye,normal),0.)*viewMatrix).xyz;
       // A drop briefly tips a ring of normals. Integrate out rings
       // smaller than a pixel rather than sparkling down the street.
-      float closeRain=roadRain*(1.-smoothstep(.017,.08,max(length(gDx),length(gDy))));
+      float ripplesAt=0.,closeRain=roadRain*(1.-smoothstep(.017,.08,max(length(gDx),length(gDy))));
       if (closeRain>.01) {
         vec2 cell=(vGround.xz*uAnchor.xy+uAnchor.zw)*2.25;
         vec2 id=floor(cell);
@@ -571,7 +583,15 @@ export function groundProgram(program,kind) {
         float wave=(radius-age*.32)*29.;
         float ripple=wave*exp(-wave*wave)*smoothstep(.0,.16,age)*(1.-age);
         ray=normalize(ray+vec3(r.x,.55,r.y)*ripple*.39*closeRain);
+        ripplesAt=abs(ripple)*closeRain;
       }
+      // What lies on a slope, a kerb's face above all, holds no water.
+      roadSheen*=smoothstep(.8,.97,(vec4(nonPerturbedNormal,0.)*viewMatrix).y);
+      #ifdef SEASON_LIVE
+        roadSheen*=1.-smoothstep(.01,.22,snowOpen(vGround));
+      #endif
+      if (roadMirror>.5) roadSheen*=1.-min(.6,1.6*ripplesAt);
+      else {
       float az=rectAreaLights[3].color.z;
       float alignment=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az)));
       vec3 reflection=mix(rectAreaLights[0].color,rectAreaLights[1].color,alignment*alignment);
@@ -583,15 +603,15 @@ export function groundProgram(program,kind) {
         vec2 hit=localBlock(vGround,ray);
         reflection*=mix(vec3(1.),localTint(hit),skyWeight*(1.-smoothstep(42.,68.,length(vViewPosition))));
       }
-      float film=roadSheen*(.054+.62*pow4(graze))*smoothstep(-.15,.04,ray.y);
-      #ifdef SEASON_LIVE
-        film*=1.-smoothstep(.01,.22,snowOpen(vGround));
-      #endif
+      float film=roadSheen*min(.74,.02+.98*pow4(graze)*graze)*smoothstep(-.15,.04,ray.y);
       outgoingLight=mix(outgoingLight,reflection,film);
+      roadSheen=0.;
+      }
     }
     #endif
-    ${incidentRoad}
-    #include <opaque_fragment>`);
+    ${pavement?incidentRoad:''}
+    #include <opaque_fragment>
+    if (roadMirror>.5) gl_FragColor.a=1.-roadSheen;`);
 
 }
 
@@ -600,7 +620,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,uRest:env.uRest,uWild:env.uWild,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -620,7 +640,9 @@ export function createGroundMaterials(textures) {
     if (source) material.own={look:material.name,uniforms};
     return material;
   }
-  const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6});
+  const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
+    // Paint is as wet as the road under it: what that says in its alpha stays (street-mirror.js).
+    blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
   paint.onBeforeCompile=program=>{
     program.uniforms.uAnchor=uAnchor;
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
@@ -649,6 +671,8 @@ export function createGroundMaterials(textures) {
         // Filled cracks and patches darken what is under them; they are not paint.
         float top=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
         diffuseColor.a*=mix(1.,mix(.7,.3,smoothstep(.06,.078,top)),1.-smoothstep(.1,.15,top));
+        // Yellow paint in the street is golden, not lemon: nine photographs of double lines have a hue of 40 degrees where ours had 50.
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.r*vec3(.96,.605,.18),smoothstep(.4,.2,diffuseColor.b/max(top,1e-3))*smoothstep(.45,.6,diffuseColor.g/max(top,1e-3))*step(diffuseColor.g,diffuseColor.r));
         diffuseColor.rgb*=.78;
       }`);
   };
