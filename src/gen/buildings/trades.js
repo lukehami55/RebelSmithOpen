@@ -261,8 +261,7 @@ function autoshop(sink,p,tile,o) {
 /** Fire station: tall apparatus doors in brick, a flag, the station's name. */
 /** The public door and the bays must share a single clear wall. A return
  * on the corner may be nearer the road but is too short for the engines. */
-export function planStation(p,sides) {
-  const edges=ringEdges(p.reg.ring,p);
+export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
   let front=null,best=-1;
   for (const e of edges) {
     if (e.len<7.8 || e.facing<.86) continue;
@@ -278,7 +277,7 @@ export function planStation(p,sides) {
   const count=Math.max(1,Math.min(5,Math.floor(room/5.1))),step=Math.min(5.5,room/count);
   const left=p.seed%2===0,width=count*step,start=left?span-width-.35:.35;
   const office=left?start/2:(start+width+span)/2,[x,z]=e.at(office);
-  return {edge:e.i,side:e.side,count,step,start,office,door:{x,z,dirX:e.nx,dirZ:e.nz}};
+  return {edge:e.i,side:e.side,...e.part,count,step,start,office,door:{x,z,dirX:e.nx,dirZ:e.nz}};
 }
 
 /** The bottom of the roof, shared by both shells. Only the clearance
@@ -299,14 +298,13 @@ export function stationShell(p,floor) {
 function fire(sink,p,tile,o) {
   const station=p.station ?? planStation(p);
   if (!station) return false;
-  const {edges,floor,g,ring}=o,{edge,start,step,count,office}=station;
+  const {edges,floor,g,ring}=o,{edge}=station;
   const {pitch,top,code,colour}=stationShell(p,floor),trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
   if (pitch) {
     emitPitch(sink,p,floor,pitch,{style:p.style,code,colour,seed:p.seed});
     for (const e of edges) plinth(sink,e,tile,g.lo-.6,floor,code,colour,p.seed,top);
     sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
   } else shell(sink,p,tile,o,top,{code,colour,coping:trim});
-  const T=sink.buf('bldgTrim'),shutter=rgb('#d4d3cc'),steel=rgb('#686763');
   for (const e of edges) {
     wallQuad(sink,e,0,e.len,floor,top,code,colour,p.seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,trim,{h:.18,o:.06});
@@ -318,28 +316,35 @@ function fire(sink,p,tile,o) {
       }
       continue;
     }
-    const grade=grader(tile,e),f=new Face(e),end=start+step*count;
-    const head=Math.min(floor+4.35,top-.87),width=Math.min(4.15,step-.78);
-    for (let i=0;i<count;i++) {
-      const s=start+step*(i+.5),y=Math.max(floor-.45,Math.min(head-3,grade(s)+.025));
-      const l=s-width/2,r=s+width/2;
-      pane(sink,e.F,s,y,width,head-y,OPEN.garageLite+2*MUNTIN,shutter,p.seed,.24);
-      apron(sink,e.F,s,y,width,'dock');
-      for (const a of [l-.13,r]) box(T,e.F,a,a+.13,y-.12,head,0,.105,steel,METAL,'bud');
-    }
-    const inset=(step-width)/2-.19;
-    box(T,e.F,start+inset,end-inset,head,head+.15,0,.16,trim,CONC,'b');
-    f.block(start,end,floor,head+.17);
-    pane(sink,e.F,office,floor+.02,1.22,2.28,OPEN.doorLite,frame,p.seed,.16);
-    const hw=Math.min(1.12,office-.15,e.len-office-.15);
-    box(T,e.F,office-hw,office+hw,floor+2.45,floor+2.61,0,.83,steel,METAL,'b');
-    f.block(office-hw,office+hw,floor,floor+2.65);
-    const field={wall:colour,panel:null,margin:.06};
-    const label=plain(p.b.name || p.biz?.anchor?.place?.name || name(p));
-    putSign(sink,f,{text:label,brand:''},[band(start,end,head+.18,top-.22,field),
-      band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)],{h:.56,seed:p.seed});
+    stationFront(sink,p,tile,e,floor,top,colour,station);
   }
   return true;
+}
+
+/** Fit the same apparatus doors to a whole wall or an exposed section of a wing. */
+export function stationFront(sink,p,tile,e,floor,top,colour,station) {
+  const {start,step,count,office}=station,trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
+  const T=sink.buf('bldgTrim'),shutter=rgb('#d4d3cc'),steel=rgb('#686763');
+  const grade=grader(tile,e),f=new Face(e),end=start+step*count;
+  const head=Math.min(floor+4.35,top-.87),width=Math.min(4.15,step-.78);
+  for (let i=0;i<count;i++) {
+    const s=start+step*(i+.5),y=Math.max(floor-.45,Math.min(head-3,grade(s)+.025));
+    const l=s-width/2,r=s+width/2;
+    pane(sink,e.F,s,y,width,head-y,OPEN.garageLite+2*MUNTIN,shutter,p.seed,.24);
+    apron(sink,e.F,s,y,width,'dock');
+    for (const a of [l-.13,r]) box(T,e.F,a,a+.13,y-.12,head,0,.105,steel,METAL,'bud');
+  }
+  const inset=(step-width)/2-.19;
+  box(T,e.F,start+inset,end-inset,head,head+.15,0,.16,trim,CONC,'b');
+  f.block(start,end,floor,head+.17);
+  pane(sink,e.F,office,floor+.02,1.22,2.28,OPEN.doorLite,frame,p.seed,.16);
+  const hw=Math.min(1.12,office-.15,e.len-office-.15);
+  box(T,e.F,office-hw,office+hw,floor+2.45,floor+2.61,0,.83,steel,METAL,'b');
+  f.block(office-hw,office+hw,floor,floor+2.65);
+  const field={wall:colour,panel:null,margin:.06};
+  const label=plain(p.b.name || p.biz?.anchor?.place?.name || name(p));
+  putSign(sink,f,{text:label,brand:''},[band(start,end,head+.18,top-.22,field),
+    band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)],{h:.56,seed:p.seed});
 }
 
 // A landing, then a continuous flight. The sloping soffit and the two

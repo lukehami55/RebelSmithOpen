@@ -61,3 +61,20 @@ test('a longer cross street wall does not move an adequate main entrance',()=>{
   sides[p.front].party=32;
   assert.notEqual(planStation(p,sides).side,p.front);
 });
+
+test('stepped fire halls keep their taller wing and put bays on an exposed ground span',()=>{
+  const parts=[{...rectangle(24,18),id:'hall',height:5.1,roofShape:'flat'},
+    {...rectangle(10,8,4,4),id:'wing',height:9,roofShape:'flat'}];
+  const t=station(24,18,{parts}),p=t.buildingPlan.buildings[0];
+  assert.ok(p.parts && p.station);
+  const near=generateBuildings(t),far=generateFarBuildings(t);
+  for (const out of [near,far]) {
+    assert.deepEqual(out.meta.errors,[]);
+    assert.ok(peak(out)>8.5);
+  }
+  const m=near.meshes.find(q=>q.material==='bldgOpening'),a=m.extra.aOpen.array;
+  let bays=0;
+  for (let i=0;i<a.length;i+=16) if (Math.floor(a[i+2]/256)%32===OPEN.garageLite) bays++;
+  assert.equal(bays,p.station.count);
+  assert.equal(near.meta.signs.filter(s=>s.text===p.b.name).length,1);
+});

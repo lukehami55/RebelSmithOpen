@@ -28,7 +28,7 @@ import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
 import {roofTint,homeTone} from './roofcolour.js';
 import {coversOf} from './covers.js';
-import {partsOf,planParts,wantsParts} from './parts.js';
+import {partsOf,planParts,wantsParts,stationOnParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
 import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
@@ -657,7 +657,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     if (p.trade==='fire') {
       // Preserve measured wings and mapped building parts. A row of bays
       // on a guessed flat box would erase them at both detail levels.
-      const station=!p.parts && planStation(p,r.face.sides);
+      const station=p.parts?stationOnParts(p,r.face.sides):planStation(p,r.face.sides);
       if (station) {p.station=station;p.front=station.side;p.door=station.door;}
       else p.trade='';
     } else if (p.trade && p.parts) p.parts=null;
