@@ -57,7 +57,8 @@ export function buildHouse(sink,p,tile,ctx) {
         const solidTop=Math.min(...[-.5,0,.5].map(k=>topOf(f,c+w*k)));
         const h=Math.max(1.95,Math.min(2.16,solidTop-y-.3));
         highest=Math.max(highest,y+h);
-        pane(sink,F,c,y,w,h,garageStyle,style.garage,seed,.16);
+        // Since the eighties the door hangs behind a wall of two by sixes, faced: twice as deep in shadow.
+        pane(sink,F,c,y,w,h,garageStyle,style.garage,seed,p.built?.year>=1980?.32:.16);
         casing(sink,F,c,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:trimColour,width:.12,door:true});
         // Grade-following concrete lip with a dark compression seal. Stop at
         // the jambs and only extend onto the actual driveway.

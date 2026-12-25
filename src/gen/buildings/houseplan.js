@@ -285,7 +285,7 @@ export function designHouse(o) {
   };
   let pieces=solids,fit=null;
   if (seen && seen.planes.length) {
-    fit=fitRoofs(solids,seen,finish);
+    fit=fitRoofs(solids,seen,finish,o.year>=1980 && !profile?front:null);
     if (fit) {
       pieces=fit.solids;
       for (const [i,s] of pieces.entries()) {
