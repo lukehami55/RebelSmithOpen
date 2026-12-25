@@ -238,11 +238,11 @@ export function rowYear(built,fix,storeys=2) {
 }
 /** The same of a planned building: its floors and the width of its lot from the street. */
 export const rowOf=p=>{const [u0,v0,u1,v1]=p.reg.box;return rowLook(p.built?.year ?? 1920,p.district.group,p.f.fix,{storeys:p.massing.storeys,width:p.front%2?u1-u0:v1-v0});};
-const PAINTED=['#d9d4c8','#c9c6bd','#e2ddd0','#8fa0a6','#b9a98c','#a9b3a4','#8a3b33','#5d6b78','#d8c79a'].map(rgb);
-/** One old brick front in six has been painted over, each by its own owner: the colour, or null. */
+const PAINTED=['#d9d4c8','#c9c6bd','#e2ddd0','#8fa0a6','#b9a98c','#a9b3a4','#8a3b33','#a8452f','#5d6b78','#7f97ad','#d8c79a'].map(rgb);
+/** One old brick front in five has been painted over, each by its own owner: the colour, or null. */
 export function paintedRow(seed) {
   const r=rng((seed^0x2ab7)>>>0);
-  return r()<.16?PAINTED[Math.floor(r()*PAINTED.length)]:null;
+  return r()<.22?PAINTED[Math.floor(r()*PAINTED.length)]:null;
 }
 /** A row house under a pitched roof, in the terms of a type: what its row shares, and since about 1965 what builders' town houses have. */
 export function rowTypeLook(year,group,fix,seed,{storeys,width,clad}) {
