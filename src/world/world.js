@@ -111,6 +111,7 @@ export class World {
     this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
     this.look=null; // someone is about to arrive, and this is their first view (entry.js lookOf): what it shows is made first
+    this.awaited=null; // the tiles the player waits for before they are let in: nothing goes before these
     this.late=new Set(); // tiles that were not standing when the player came in: they are put in unnoticed (reveal.js)
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
@@ -171,7 +172,7 @@ export class World {
     this.stages.reset();
     this.mend.reset();
     this.anchors=[];
-    this.summoned=this.look=null;
+    this.summoned=this.look=this.awaited=null;
     this.late.clear();
     this.scouted.clear();
     this.scouting=0;
@@ -193,7 +194,7 @@ export class World {
   begin(origin,options) {
     this.open(origin,options);
     this.quick=true;
-    const {x,z}=options.home,player={x,z,vx:0,vz:0,turn:0,view:this.radius+70,road:null};
+    const {x,z}=options.home,player={x,z,vx:0,vz:0,turn:0,view:this.radius+70,road:null,waited:true};
     this.tell(player);
     this.plan(player);
   }
@@ -219,7 +220,7 @@ export class World {
     this.focus=[x,z];
     // The player is in, and off, or all of it has come: from here on the way they go orders the work.
     if (this.look && !this.quick && (Math.hypot(vx,vz)>3 || !this.late.size)) this.look=null;
-    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,look:this.look,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,look:this.look,waited:this.quick,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
     const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
     // Keep the same deadlines when a job moves from the page to a worker,
@@ -229,7 +230,9 @@ export class World {
       this.deadlines=this.also?.some(a=>a.key)?new Map(this.also.filter(a=>a.key).map(a=>[a.key,a.eta])):null;
       this.told=null;
     }
-    if (!s && this.deadlines) player.deadlines=this.deadlines;
+    if (this.awaited && !this.quick) this.awaited=this.told=null;
+    if (this.awaited) player.deadlines=this.first(x,z);
+    else if (!s && this.deadlines) player.deadlines=this.deadlines;
     if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
     this.tell(ahead);
     if (!this.askedWire || performance.now()-this.askedWire>1000) {
@@ -250,6 +253,15 @@ export class World {
     if (!s) this.mend.update();
     this.reveal.update(x,z,idle);
     this.stream.frame(start,performance.now(),this.renderer);
+  }
+  /** Deadlines (arrival.js) that put the awaited tiles before all others, nearest first. */
+  first(x,z) {
+    if (this.firstOf!==this.awaited) {
+      this.firstOf=this.awaited;
+      this.firsts=new Map([...this.awaited].map(key=>[key,gapTo(x,z,...key.split(',').map(Number))/20-UNSHOWN]));
+      this.told=null;
+    }
+    return this.firsts;
   }
   plan(player,here=player) {
     const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
@@ -289,8 +301,12 @@ export class World {
     this.beyond=beyond;
     for (const key of this.wantedAt.keys()) if (!listed.has(key) && !this.pending.has(key)) this.wantedAt.delete(key);
     for (const [key,f] of this.failed) if (!listed.has(key) && now-f.at>LIMIT) this.failed.delete(key);
+    const only=this.quick && this.awaited,early=p=>/sent|fetch/.test(p.stage);
+    // All that the line and the workers can do is done for the tiles the player waits for, until the last of these has its sources.
+    const held=only && [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k))));
+    if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && early(p)) this.cancel(p,'not awaited',player);
     const open=list.filter(t=>{
-      if (this.tiles.has(t.key) || this.pending.has(t.key)) return false;
+      if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
       const fail=this.failed.get(t.key);
       return !fail || now-fail.at>restAfter(fail.count);
@@ -328,7 +344,7 @@ export class World {
       loads[worker]++;
       rememberRecent(this.homes,blockOf(next.tx,next.tz),worker,256);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
-      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0,arriving:this.quick});
     }
     // What the first view shows has the line to itself until its sources are here.
     if (!this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage))) this.scout(player,now);
@@ -411,11 +427,11 @@ export class World {
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
     const t=this.told,now=performance.now();
-    const same=t && (t.look ?? null)===(player.look ?? null);
+    const same=t && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data) {

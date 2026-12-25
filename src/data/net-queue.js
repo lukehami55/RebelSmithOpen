@@ -65,6 +65,29 @@ export class Health {
   }
 }
 
+// Files off a shelf: their time is the line's. The other services take their own time over an answer and leave the line idle meanwhile.
+const SHELVED=/amazonaws\.com|overturemaps|openfreemap|^basemap\.|source\.coop/;
+/**
+ * How many shelved files are fetched at once while someone waits to be let in. With all lanes full (sixty), a slow line hands every
+ * file out in crumbs, and the ground under the player's feet comes no sooner than a wood a kilometre off. So: as many as arrive
+ * within the second, those wanted first before the others, whichever service they lie at.
+ */
+export class Share {
+  constructor({least=8,most=48,start=16}={}) {Object.assign(this,{least,most,at:start,open:0,far:0});}
+  /** One has come: bytes in ms. Small ones say more of the way than of the line. */
+  came(bytes,ms) {
+    if (bytes<120000) return;
+    if (ms<450) this.at=Math.min(this.most,this.at+1);
+    else if (ms>1100) this.at=Math.max(this.least,this.at-.5);
+  }
+  get full() {return this.open>=this.at;}
+  /** A quarter of it is the far country's (gen/horizon.js), which others make meanwhile: neither waits for the other to end. */
+  get forFar() {return this.far<this.at/4;}
+}
+
+// What only the far country asks for (net.js RANK.near, RANK.far).
+const forFar=job=>job.wants.length>0 && job.wants.every(w=>w.rank<-5 || w.rank>10);
+
 const hintKey=([w,s])=>`${w.toFixed(4)},${s.toFixed(4)}`;
 export class NetQueue {
   /** send(job) starts a job; the owner calls done(job) when it has ended. */
@@ -74,6 +97,7 @@ export class NetQueue {
     this.player={x:0,z:0,vx:0,vz:0};
     this.origin=null;
     this.hints=new Map(); // ground -> other ground it is wanted for
+    this.share=new Share();
   }
   hint(geo,forGeo) {
     const key=hintKey(geo),list=this.hints.get(key) ?? [];
@@ -87,7 +111,7 @@ export class NetQueue {
     if (this.hints.size>500) this.hints.delete(this.hints.keys().next().value);
   }
   lane(host) {
-    if (!this.lanes.has(host)) this.lanes.set(host,{waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
+    if (!this.lanes.has(host)) this.lanes.set(host,{shelved:SHELVED.test(host),waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
     return this.lanes.get(host);
   }
   // A pump may compare the same block hundreds of times between player updates.
@@ -149,17 +173,25 @@ export class NetQueue {
     lane.waiting.splice(i,1);
     return true;
   }
-  done(job) {
+  /** bytes, ms: what it brought and how long it took, if it came. */
+  done(job,bytes=0,ms=0) {
     const lane=this.lane(job.host);
     lane.active--;
+    if (lane.shelved) {this.share.open--;this.share.came(bytes,ms);if (job.far) this.share.far--;}
     this.pump(lane);
+  }
+  /** Where the player is (the world's tell()). waited: they are not in yet. */
+  tell(player) {
+    const was=this.player.waited;
+    this.player=player;
+    if (was && !player.waited) for (const lane of this.lanes.values()) this.pump(lane);
   }
   pump(lane) {
     const now=this.now();
     if (lane.health.down(now)) {
       const one=lane.waiting.length && lane.health.due(now)?this.best(lane):null;
       for (const job of lane.waiting.splice(0)) this.refuse?.(job);
-      if (one) {lane.active++;this.send(one);}
+      if (one) this.start(lane,one);
       return;
     }
     if (lane.breaker.resting(now)) {
@@ -170,23 +202,47 @@ export class NetQueue {
       if (lane.waiting.length && !lane.alarm) lane.alarm=this.later(()=>{lane.alarm=null;this.pump(lane);},Math.min(4000,lane.breaker.until-now+20));
       return;
     }
-    // After a rest a few go first, to see.
-    while (lane.active<(lane.breaker.wait?Math.min(3,lane.limit):lane.limit) && lane.waiting.length) {
-      const job=this.best(lane);
-      lane.active++;
-      this.send(job);
+    if (this.player.waited && lane.shelved) {this.deal(now);return;}
+    while (this.room(lane)) this.start(lane,this.best(lane));
+  }
+  // After a rest a few go first, to see.
+  room(lane) {return lane.waiting.length>0 && lane.active<(lane.breaker.wait?Math.min(3,lane.limit):lane.limit);}
+  start(lane,job) {
+    lane.active++;
+    if (lane.shelved) {
+      this.share.open++;
+      if (job.far=forFar(job)) this.share.far++;
+    }
+    this.send(job);
+  }
+  /** The files wanted soonest of all shelves, as many as the line carries. */
+  deal(now) {
+    while (!this.share.full) {
+      let near=null,far=null;
+      for (const lane of this.lanes.values()) {
+        if (!lane.shelved || !this.room(lane) || lane.breaker.resting(now) || lane.health.down(now)) continue;
+        const a=this.soonest(lane,job=>!forFar(job)),b=this.soonest(lane,forFar);
+        if (a && !(a.score>=near?.score)) near={...a,lane};
+        if (b && !(b.score>=far?.score)) far={...b,lane};
+      }
+      const next=far && (this.share.forFar || !near)?far:near;
+      if (!next) return;
+      this.start(next.lane,next.lane.waiting.splice(next.at,1)[0]);
     }
   }
   /** Takes the job wanted soonest out of the line. */
-  best(lane) {
-    let best=0,least=Infinity,most=0;
+  best(lane) {return lane.waiting.splice(this.soonest(lane).at,1)[0];}
+  soonest(lane,which=null) {
+    let best=-1,least=Infinity,most=0;
     for (let i=0;i<lane.waiting.length;i++) {
-      const job=lane.waiting[i],s=this.score(job);
+      const job=lane.waiting[i];
+      if (which && !which(job)) continue;
+      const s=this.score(job);
       if (s>least) continue;
       // At equal urgency, unblock the most survey readers first.
       const readers=job.wants.length+(job.geo?this.hints.get(hintKey(job.geo))?.length ?? 0:0);
       if (s<least || readers>most) {least=s;best=i;most=readers;}
     }
-    return lane.waiting.splice(best,1)[0];
+    return best<0?null:{at:best,score:least};
   }
 }

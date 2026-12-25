@@ -49,19 +49,19 @@ export const lookOf=({x,z,yaw},fov,aspect)=>({x,z,dx:Math.sin(yaw),dz:Math.cos(y
 
 /**
  * Where the player will probably start, from the street map alone: it is here in a second or two, the lanes themselves only with the
- * finished ground. On the nearest street, driving with the address on the right. It only orders work: where the player does start
- * is read from the lanes (game/core/road-start.js). lines: [{k (0 service .. 4 motorway), flat [x,z,...]}].
+ * finished ground. On the nearest street, driving with the address on the right unless it is one-way. It only orders work: where the
+ * player does start is read from the lanes (game/core/road-start.js). lines: game/nav/map-source.js streets().
  */
 export function guessStart(lines,home) {
   let best=null,least=Infinity;
-  for (const {k,flat} of lines) {
+  for (const {k,flat,one=0,ramp=false,level=0} of lines) {
     if (!(k>0)) continue;
     for (let i=2;i<flat.length;i+=2) {
       const x=flat[i-2],z=flat[i-1],dx=flat[i]-x,dz=flat[i+1]-z,l=dx*dx+dz*dz;
       if (l<1) continue;
-      const t=Math.max(0,Math.min(1,((home.x-x)*dx+(home.z-z)*dz)/l)),u=x+t*dx,v=z+t*dz,score=Math.hypot(u-home.x,v-home.z)+(k>=4?120:0);
+      const t=Math.max(0,Math.min(1,((home.x-x)*dx+(home.z-z)*dz)/l)),u=x+t*dx,v=z+t*dz,score=Math.hypot(u-home.x,v-home.z)+(k>=4?120:0)+(ramp?65:0)+(level?48:0);
       if (score>=least) continue;
-      const right=(home.z-v)*dx-(home.x-u)*dz>=0?1:-1;
+      const right=one || ((home.z-v)*dx-(home.x-u)*dz>=0?1:-1);
       least=score;best={x:u,z:v,yaw:Math.atan2(dx*right,dz*right)};
     }
   }

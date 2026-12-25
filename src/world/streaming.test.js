@@ -15,6 +15,7 @@ import {NearDetail} from './near.js';
 import {Stages} from './stages.js';
 import {Shelf} from './anchors.js';
 import {Horizon} from './horizon.js';
+import {lookOf} from './entry.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
 
 const still={x:128,z:128,vx:0,vz:0},east={x:128,z:128,vx:58,vz:0};
@@ -183,6 +184,39 @@ test('during loading a worker can start the next batch while finished tiles awai
   assert.equal(new Set(sent.map(m=>m.key)).size,4,'queued tiles are never requested twice');
   assert.equal(w.pending.size,4);
   assert.ok(sent.every(m=>!m.allow));
+});
+
+test('while the player waits, the tiles they wait for have the line to themselves until their sources are here',()=>{
+  const sent=[],w=Object.assign(Object.create(World.prototype),{
+    radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
+    workers:[{postMessage:m=>m.type==='load' && sent.push(m)},{postMessage:m=>m.type==='load' && sent.push(m)}],depth:3,queue:[],shelf:{take(){}},scout(){},
+    quick:true,cancel(p){this.pending.delete(p.key);},
+  });
+  w.plan(still);
+  assert.equal(sent.length,6,'nothing is known of the first view yet');
+  const [kept]=sent;
+  w.awaited=new Set([kept.key,'2,1']);
+  w.plan(still);
+  assert.deepEqual([...w.pending.keys()].sort(),[kept.key,'2,1'].sort());
+  for (const p of w.pending.values()) p.stage='evidence';
+  w.plan(still);
+  assert.equal(w.pending.size,6,'their sources are here: the others may ask');
+  w.pending.clear();
+  w.failed.set(kept.key,{count:2,at:performance.now()});w.failed.set('2,1',{count:2,at:performance.now()});
+  w.plan(still);
+  assert.equal(w.pending.size,6,'a tile that fails holds nobody up');
+});
+
+test('far country behind a first view waits until the player is in; what stands in for tiles does not',()=>{
+  const sent=[],world={quick:true,look:lookOf({x:128,z:128,yaw:2},60,1.6),distance:Array.from({length:60},()=>({postMessage:m=>sent.push(m.key)}))};
+  const h=Object.assign(Object.create(Horizon.prototype),{
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+  });
+  h.update(128,128);
+  const shown=h.shown(128,128,world.look),all=new Set([...h.needed(128,128,3000),...h.needed(128,128,14000,1)]);
+  assert.ok(shown.size<all.size*.6,`${shown.size} of ${all.size}`);
+  assert.deepEqual([...new Set(sent)].filter(k=>!shown.has(k)),[]);
+  assert.ok([...h.needed(128,128,300)].every(k=>shown.has(k)),'also behind them');
 });
 
 test('horizon workers can refill during loading without asking again for queued patches',()=>{
@@ -558,4 +592,24 @@ test('cancelling a paused decode wakes a tile already waiting to build',async()=
   assert.equal(turns.running,build);
   await next;
   turns.give(build);
+});
+test('while the player waits, the shelved files of all services share one line, soonest first; the rest are not held',()=>{
+  const sent=[],queue=new NetQueue(j=>sent.push(j.name)),origin={centerLat:40,centerLon:-88,mPerDegLat:111000,mPerDegLon:85000};
+  const job=(name,host,m)=>({name,host,wants:[{geo:[-88+m/85000,40,-88+m/85000,40],rank:0}]});
+  queue.origin=origin;queue.share.at=3;
+  queue.tell({x:0,z:0,vx:0,vz:0,waited:true});
+  const far=[900,800,700,600,500].map(m=>job(`far${m}`,'s3-us-west-2.amazonaws.com',m)),near=[10,20].map(m=>job(`near${m}`,'prd-tnm.s3.amazonaws.com',m));
+  for (const j of far) queue.add(j);
+  for (const j of near) queue.add(j);
+  queue.add(job('photo','imagery.geoplatform.gov/x',5));
+  assert.deepEqual(sent,['far900','far800','far700','photo']);
+  queue.done(far[0]);queue.done(far[1]);queue.done(far[2]);
+  assert.deepEqual(sent.slice(4),['near10','near20','far500']);
+  // In: every lane has its own connections again.
+  queue.tell({x:0,z:0,vx:0,vz:0});
+  assert.equal(sent.at(-1),'far600');
+  for (let i=0;i<9;i++) queue.share.came(5e5,200);
+  assert.equal(queue.share.at,12);
+  for (let i=0;i<99;i++) queue.share.came(5e5,4000);
+  assert.equal(queue.share.at,8);
 });

@@ -106,7 +106,7 @@ export class ElevationBlocks {
   }
 
   /**
-   * Heights of a sheet, from the first of these that holds it: the seamless 1 m survey, the national mosaic. Which
+   * Heights of a sheet, from the first of these that holds it: the seamless 1 m survey, the 1 m surveys as flown, the national mosaic. Which
    * one that is follows from what is published, never from which answered first, so a place is the same on every
    * load. A source that does not answer is unknown and the read fails, to be tried again; only at speed, or where
    * allow says the stated limit has passed, does coarser ground stand in, for this visit.
@@ -135,9 +135,17 @@ export class ElevationBlocks {
       }
     };
     let heights=null,source='';
+    // Its files are looked up meanwhile: where the seamless survey is not published yet, they are next.
+    if (this.survey?.surveyFiles) for (const box of canonicalBoxes(geo)) this.survey.surveyFiles(box,{signal:until}).catch(()=>{});
     try {
       heights=this.survey?await again(3,()=>this.survey.seamless(coords,canonicalBoxes(geo),{signal:until,count(){}})):null;
       source='seamless 1 m';
+      if (!heights && this.survey?.surveyed) {
+        // The surveys the mosaic is made of, from files that answer in a second: the mosaic itself is drawn on request, in one to
+        // twenty. It stands in where they leave a gap or cannot be read: it is the same ground to a few centimetres.
+        heights=await this.survey.surveyed(coords,canonicalBoxes(geo),{signal:until,count(){}}).catch(error=>{until.throwIfAborted();errors.push(String(error.message ?? error));return null;});
+        source='1 m surveys';
+      }
       if (!heights) {
         heights=await again(3,async attempt=>{
           const out=new Float32Array(WIDE*WIDE).fill(NaN),read=await readElevationExport([geo],coords,out,WIDE,{signal:until,geo,whole:true,count(){}},14000+attempt*6000);

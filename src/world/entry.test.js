@@ -53,6 +53,8 @@ test('the probable start: on the nearest street with the address on the right, n
   assert.ok(-Math.cos(p.yaw)*(0-p.x)+Math.sin(p.yaw)*(0-p.z)>0);
   const other=guessStart(lines.map(l=>({...l,flat:[...l.flat].map((v,i)=>i&1?-v:v)})),home);
   assert.ok(-Math.cos(other.yaw)*(0-other.x)+Math.sin(other.yaw)*(0-other.z)>0);
+  const oneWay=[1,-1].map(one=>guessStart(lines.map(l=>({...l,one})),home).yaw);
+  assert.deepEqual(oneWay.map(y=>Math.round(Math.sin(y))),[1,-1]);
   assert.equal(guessStart([],home),null);
 });
 

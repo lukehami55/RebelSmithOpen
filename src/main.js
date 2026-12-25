@@ -38,8 +38,6 @@ import {crewParam,radiusParam} from './core/query.js';
 import {createEarly} from './world/early.js';
 import {MapWatch,mapless} from './world/map-outage.js';
 import {cameraAt,entryTiles,guessStart,lookOf,STANDIN} from './world/entry.js';
-import {outOfView} from './world/arrival.js';
-import {PATCH} from './gen/horizon.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
 const settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -64,6 +62,8 @@ const shell=createShell({
   onOpen:go,
   onPick:next=>{if (withinUsCoverage(next.lat,next.lon)) early.pick(next);},
   onUnpick:()=>early.clear(),
+  // Pointed at in the list and not picked yet: begun as well, and dropped at the next key.
+  onLikely:next=>{if (!next) early.clear();else if (withinUsCoverage(next.lat,next.lon)) early.pick(next);},
   onAnyway() {anyway=true;},
   outage:()=>!match && barren(),
   onReload:reload,
@@ -314,7 +314,7 @@ function lay(next) {
   // Optional event colliders must never differ between peers.
   events=!match && settings.markets==='on';
   if (!(begun?.place===next && begun.markets===events)) world.open(origin,{markets:events,home});
-  begun=null;
+  begun=guessed=null;
   horizon.open();
 }
 /** Whatever is under way for a place is given up. */
@@ -344,6 +344,7 @@ function open(next,mode='drive') {
     setHour(gold+(dusk-gold)*.76);
   }
   state='loading';
+  if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
   warmed=null;arriveAt=null;entry=null;guessed=null;rehearsed=0;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
@@ -392,28 +393,32 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
+function guess() {
+  if (guessed || WHOLE || !game.hud.map.source.works) return;
+  const pass=guessed={};
+  game.hud.map.source.streets(home.x,home.z,400).then(lines=>{
+    const p=guessed===pass && !arriveAt && guessStart(lines,home);
+    if (!p) return;
+    pass.start=p;
+    world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
+    world.awaited=entryTiles(world.needed(home.x,home.z),p,firstViews({...p,y:0}),()=>0);
+  });
+}
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
   if (!arriveAt) {
-    if (!guessed && game.hud.map.source.works) {
-      const pass=guessed={};
-      game.hud.map.source.streets(home.x,home.z,400).then(lines=>{
-        const p=guessed===pass && !arriveAt && state==='loading' && guessStart(lines,home);
-        if (p) world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-      });
-    }
+    guess();
     return null;
   }
   if (entry) return entry;
-  if (!guessed?.sure) {guessed={sure:true};world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);}
-  // Of the far country: what stands in for tiles, and what the first view shows.
-  const size=PATCH[0],near=horizon.needed(arriveAt.x,arriveAt.z,STANDIN),patches=new Set([...horizon.needed(home.x,home.z,2400)].filter(k=>{
-    const [x,z]=k.slice(2).split(',').map(Number);
-    return near.has(k) || !outOfView([x*size,z*size,(x+1)*size,(z+1)*size],world.look,Infinity);
-  }));
-  if (![...patches].every(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2)) return null;
+  if (!guessed?.sure) {guessed={...guessed,sure:true};world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);}
+  // The heights of the far country say how large a tile is in the picture.
+  const {x,z}=arriveAt,known=k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2;
+  if (![...horizon.needed(x,z,STANDIN)].every(known)) return null;
   const top=(tx,tz)=>horizon.collidersIn(tx,tz).reduce((y,c)=>Math.max(y,c.y1),-Infinity);
-  return entry={patches,tiles:entryTiles(world.needed(home.x,home.z),arriveAt,firstViews(arriveAt),(x,z)=>horizon.heightAt(x,z) ?? NaN,top)};
+  const tiles=entryTiles(world.needed(home.x,home.z),arriveAt,firstViews(arriveAt),(x,z)=>horizon.heightAt(x,z) ?? NaN,top);
+  world.awaited=tiles;
+  return entry={patches:horizon.shown(x,z,world.look),tiles};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -624,6 +629,7 @@ function step(now) {
     world.view=camera;
     world.light=sun.direction;
     world.quick=begun;
+    if (begun && state==='start') guess(); // the same order of work as after Launch
     world.setAnchors(begun || free.on?[]:leftBehind());
     world.stream.active=state==='play';
     world.update(at.x,at.z,vx,vz);
@@ -702,6 +708,7 @@ if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon
   geo:(x,z)=>toGeo(x+home.x,z+home.z,origin),
   get state() {return state;},
   settled:()=>state==='play',
+  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null};},
   stats:()=>({...world.stats(),latency:world.latency,props:instancer.stats(),patches:horizon.patches.size,patchFails:horizon.failed.size,patchError:horizon.lastError,
     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,ms:Math.round(performance.now()-startedAt),opened}),
 };

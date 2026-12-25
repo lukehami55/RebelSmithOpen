@@ -111,6 +111,16 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
 
 - `world/arrival.js` `etaOf(box,player)`: seconds until a piece of ground matters. Tiles, network requests, worker turns and installs are
   all ordered by it, so what is approached is what is worked on. `world/scheduler.js` (pure) decides what to make, where, and what to give up.
+- Arrival (`world/entry.js`): play begins when the tiles stand that the first view can show in full or the first seconds of driving can reach, and
+  the far country stands in for the rest (`entryTiles`, `horizon.shown`). Until then the line and the workers serve these alone (`world.awaited`,
+  `horizon.update`), and shelved files share the line by urgency (`Share` in net-queue.js). The view is guessed from the street lines
+  (`guessStart`) before the ground is known; the guess orders work and decides nothing.
+- What was not standing at the start (`world.late`) goes in behind the player, or so far off that it does not show (`reveal.js` `unnoticed`); only what
+  the player is about to reach goes in regardless.
+- Heights come from the seamless 1 m survey, else from the published 1 m survey files (newest flight first), and only then from the mosaic
+  service, which is made of the same files and takes 1 to 20 s a sheet (`data/elevation-blocks.js`). Survey points are fetched ahead by coarse heights
+  (`LidarSource.ahead`); which are used is still decided by the true ones.
+- `?entry=whole` waits for the whole neighbourhood, as before: for comparisons.
 - `data/net.js`: workers ask for survey data with `netFetch(url,{signal,geo,rank,limit,keep})`, never `fetch`. One network worker sends in
   order of arrival, shares identical requests, limits connections per service, rests services that fail, and keeps what cannot change.
 - Scouts: raw sources for the country ahead (maps, elevation sheets, photographs) are sent for about 35 s before it is reached.

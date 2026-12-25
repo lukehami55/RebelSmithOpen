@@ -85,7 +85,7 @@ async function send(job) {
   }
   host.ms+=performance.now()-began;
   logged(job,entry.error ?? entry.status,entry.body?.byteLength ?? 0);
-  queue.done(job);
+  queue.done(job,entry.body?.byteLength,performance.now()-began);
   finish(job,entry);
 }
 
@@ -159,11 +159,11 @@ self.onmessage=({data})=>{
     }
     clients.set(data.port,new Map());
     data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
-  } else if (data.type==='player') queue.player=data.player;
+  } else if (data.type==='player') queue.tell(data.player);
   else if (data.type==='open') {
     for (const job of jobs.values()) if (!job.wants.length) job.controller.abort();
     queue.hints.clear();
-    queue.origin=data.origin;queue.player={x:0,z:0,vx:0,vz:0};
+    queue.origin=data.origin;queue.tell({x:0,z:0,vx:0,vz:0});
     for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
   } else if (data.type==='log') {logging=true;postMessage({type:'log',log:log.splice(0)});}
   else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});

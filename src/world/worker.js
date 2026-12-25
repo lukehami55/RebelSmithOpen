@@ -1,6 +1,6 @@
 // Loads sources and runs every generator for one tile at a time.
 import {setRoadLook} from '../core/roadlook.js';
-import {TileSource} from '../data/tile-source.js';
+import {TileSource,tileBounds} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
@@ -49,7 +49,7 @@ function reset() {
 reset();
 
 // mend: what the tile that stands lacked, when it is made again (mend.js). It gives way to every other, and is not built if that is still missing.
-async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null}) {
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,arriving=false}) {
   const controller=new AbortController(),job={tx,tz,way,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
   scheduleEvidence(job.signal,turns,job);
   jobs.set(id,controller);
@@ -69,6 +69,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
       postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
       return;
     }
+    // Someone waits for this place: what would be asked for only once the ground is known is asked for now.
+    if (arriving) for (const kit of kits) kit.ahead?.(tileBounds(tx,tz),origin,controller.signal).then(s=>{timing['ahead nodes']=s.nodes;},()=>{});
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {

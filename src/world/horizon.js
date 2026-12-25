@@ -8,7 +8,8 @@ import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
 import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
-import {etaOf,gapToBox} from './arrival.js';
+import {etaOf,gapToBox,outOfView} from './arrival.js';
+import {STANDIN} from './entry.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
@@ -157,17 +158,29 @@ export class Horizon {
     const list=patch.solids.get(`${tx},${tz}`);
     return list?list.colliders ??=prisms(list.solid):[];
   }
-  /** Keys of near-ring patches within a distance. */
-  needed(x,z,radius) {
-    const keys=new Set(),size=PATCH[0];
+  /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about x,z. */
+  shown(x,z,look) {
+    const keys=this.needed(x,z,STANDIN);
+    RINGS.forEach((radius,level)=>{
+      const size=PATCH[level];
+      for (const key of this.needed(x,z,radius,level)) {
+        const [px,pz]=key.slice(2).split(',').map(Number),box=[px*size,pz*size,(px+1)*size,(pz+1)*size];
+        if (!outOfView(box,look,gapToBox(x,z,box))) keys.add(key);
+      }
+    });
+    return keys;
+  }
+  /** Keys of the patches of a ring within a distance. */
+  needed(x,z,radius,level=0) {
+    const keys=new Set(),size=PATCH[level];
     for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
-      if (Math.hypot(Math.max(px*size-x,0,x-(px+1)*size),Math.max(pz*size-z,0,z-(pz+1)*size))<=radius) keys.add(`0:${px},${pz}`);
+      if (Math.hypot(Math.max(px*size-x,0,x-(px+1)*size),Math.max(pz*size-z,0,z-(pz+1)*size))<=radius) keys.add(`${level}:${px},${pz}`);
     }
     return keys;
   }
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
-    const wanted=[],now=performance.now(),player={x,z,vx,vz,look:this.world.look};
+    const wanted=[],now=performance.now(),look=this.world.look,player={x,z,vx,vz,look};
     for (const [key,at] of this.failedAt) {
       if (now-at<45000 || this.pending.has(key)) continue;
       const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];
@@ -180,6 +193,8 @@ export class Horizon {
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
         const box=[px*size,pz*size,(px+1)*size,(pz+1)*size],gap=gapToBox(x,z,box),key=`${level}:${px},${pz}`;
         if (gap>radius || this.patches.has(key) || this.pending.has(key)) continue;
+        // Until the player is in, the line and the workers are for what the first view shows; what lies behind it comes as they arrive.
+        if (look && this.world.quick && (level || gap>STANDIN) && outOfView(box,look,gap)) continue;
         const fails=this.failed.get(key) ?? 0;
         if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
         // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery.

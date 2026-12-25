@@ -1,7 +1,7 @@
 import {compute} from './evidence-work.js';
 import {PMTiles, FetchSource} from 'pmtiles';
 import {abortableDelay,sharedRead} from './requests.js';
-import {netFetch,RANK,tileGeo} from './net.js';
+import {netFetch,RANK,tileGeo,netHint} from './net.js';
 import {decodeMvtTile, latLonToTileXY} from './upstream-geo.js';
 import {Keep} from './keep.js';
 import {decoded as noteDecode} from './decode-log.js';
@@ -120,6 +120,8 @@ export class MapSource {
   async tile(theme,z,x,y,context,archive,url='open') {
     const key = `${url}/${z}/${x}/${y}`;
     if (this.tiles.has(key)) return this.tiles.get(key);
+    // It is as urgent as the ground it is read for, though it may begin a kilometre away from that.
+    if (context.forGeo) netHint(tileGeo(z,x,y),context.forGeo);
     return sharedRead(this.pending,key,context.signal,async signal=>{
       const place={geo:tileGeo(z,x,y),rank:context.rank ?? RANK.streets};
       places.set(signal,place);
