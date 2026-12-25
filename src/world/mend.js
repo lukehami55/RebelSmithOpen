@@ -6,6 +6,7 @@ import {gapTo} from './scheduler.js';
 import {better,mapless} from './map-outage.js';
 
 const FIRST=6000,MOST=120000,TRIES=9; // ms before the first try, and between tries that find nothing new; tries for one tile
+const BOUNDLESS=3000; // the ground's buffers claim every height (gen/ground/mesh.js)
 const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the ones that stand where the eye is and may wait long
 
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
@@ -68,7 +69,12 @@ export class Mender {
     if (next) this.ask(next,now);
   }
   /** Out of the picture, with its shadow? */
-  hidden(tile,more=[]) {const w=this.world;return Boolean(w.view) && this.unseenBy(w.view,tile.bounds,[...tile.packets,...more],w.light);}
+  hidden(tile,more=[]) {
+    const w=this.world,[x0,z0,x1,z1]=tile.bounds,parts=[...tile.packets,...more].filter(p=>p.bounds && p.bounds[4]-p.bounds[1]<BOUNDLESS);
+    // The ground does not say how high it lies: it is asked.
+    for (const x of [x0+1,(x0+x1)/2,x1-1]) for (const z of [z0+1,(z0+z1)/2,z1-1]) {const y=w.groundAt?.(x,z)?.y;if (Number.isFinite(y)) parts.push({bounds:[x,y-8,z,x,y+8,z]});}
+    return Boolean(w.view) && this.unseenBy(w.view,tile.bounds,parts,w.light);
+  }
   /** Does the eye stand in or right beside this tile? */
   close(tile) {const f=this.world.focus;return Boolean(f) && gapTo(f[0],f[1],tile.tx,tile.tz)<20;}
   /** The tile to try: the least often tried, then one that is out of the picture, then the nearest. */

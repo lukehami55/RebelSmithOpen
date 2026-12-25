@@ -99,3 +99,13 @@ test('time spent on our own work is not waiting for the service',()=>{
   for (let i=0;i<270;i++) tick();
   assert.ok(p.signal.aborted,'but not for ever');
 });
+
+test('the ground, whose buffers claim every height, does not keep a tile in the picture',()=>{
+  const camera=new THREE.PerspectiveCamera(60,16/9,.1,4000);
+  camera.position.set(0,2,0);camera.updateMatrixWorld();
+  const t=tile(0,2),w=world([t]);
+  t.packets=[{bounds:[0,-500,512,256,9000,768]}];w.view=camera;w.light={x:0,y:.7,z:-.7};w.groundAt=()=>({y:0});
+  assert.ok(new Mender(w).hidden(t),'behind the eye');
+  w.tiles.set('0,-2',Object.assign(tile(0,-2),{packets:t.packets}));
+  assert.ok(!new Mender(w).hidden(w.tiles.get('0,-2')),'before it');
+});
