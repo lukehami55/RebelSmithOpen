@@ -1,3 +1,5 @@
+import {civicFlag} from './civic-flag.js';
+import {classrooms,isSchool} from './classrooms.js';
 import {falseFront} from './false-front.js';
 import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
@@ -125,6 +127,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const front=mainFront(edges),ribbon=random()<.55 || p.clinic,face=front && new Face(front);
   let entry=null;
   // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
+  const school=isSchool(p);
   const year=p.f.year || p.built?.year || 1970,look=p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
@@ -146,7 +149,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (grouped) {
       const blank=main?[w*mid,w*(mid+1)]:service?[0,Math.min(e.len,door+half+.5)]:null,rows=floor+floors*fh;
       for (const [a,c] of blank?[[0,blank[0]],[blank[1],e.len]]:[[0,e.len]]) {
-        facadeQuad(sink,e,a,c,floor,rows,{floorH:fh,bay:look.bay,style:look.style,colour,seed});
+        if (school && c-a>=4) {
+          wallQuad(sink,e,a,c,floor,rows,code,colour,seed,{top,floor});
+          classrooms(sink,e,a,c,floor,floors,fh,p);
+        } else facadeQuad(sink,e,a,c,floor,rows,{floorH:fh,bay:look.bay,style:look.style,colour,seed});
         if (e===front) face.block(a,c,floor,rows);
       }
       if (blank) wallQuad(sink,e,blank[0],blank[1],floor,rows,code,colour,seed,{top,floor});
@@ -187,7 +193,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   // On clear wall over the way in, or standing on the edge of its canopy.
   // A pin for a meeting or tenant does not rename a mapped branch.
   const branch=b.kind==='library' || b.kind==='post_office';
-  const name=entry?(branch && plain(b.name) || ownName(p)):'';
+  if (school && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
+  const name=entry?((branch || school) && plain(b.name) || ownName(p)):'';
   if (name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
     if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);

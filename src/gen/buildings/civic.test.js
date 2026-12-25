@@ -19,3 +19,10 @@ test('a public branch keeps its mapped name when another group meets inside',()=
     assert.deepEqual(out.meta.signs.map(q=>q.text),[name]);
   }
 });
+
+test('mapped school has groups of classroom lights and keeps its school name',()=>{
+  const t=branch('school','West High School',38,1972),out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  assert.deepEqual(out.meta.signs.map(q=>q.text),['West High School']);
+  assert.ok(out.meshes.some(m=>m.material==='bldgOpening' && m.position.length>12*12));
+});
