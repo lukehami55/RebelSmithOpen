@@ -114,7 +114,7 @@ export function yearOf(lat,lon,height=0) {
       const autumn=ramp(-54,19,since)*(1-grow(-66,-34))*(1-keep*.8)*(1-arid*.4);
       const bloom=grow(-50,-20)*(1-grow(-14,24))*(1-keep*.85)*(1-arid*.5);
       // Lying leaves: raked, blown and mown away through the winter.
-      const litter=ramp(-32,34,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
+      const litter=ramp(-42,22,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
       const s=k=>sample(snows[k],d);
       let line=height+LOW+(LEVELS-1)*STEP;

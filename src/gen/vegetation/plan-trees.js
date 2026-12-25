@@ -34,6 +34,8 @@ function rowEnds(tile) {
   return index;
 }
 
+/** Forms that rise on a few steep limbs and arch over: broad at the top only. Few old crowns that are wide all the way down are of these. */
+const VASE=new Set(['elm','silvermaple']);
 /** Radius over height of a kind as it is modelled. */
 const spread=species=>{const [h,r]=FORM_SIZE[SPECIES[species][0]];return r/h;};
 
@@ -105,8 +107,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
     species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
     // Much wider than its kind grows, the survey says: it stood in the open for a hundred years, and is of a kind that spreads there.
-    if (!named && source==='lidar' && height>=8 && !cramped && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]) && radius/height>1.18*spread(species)) {
-      const wide=local.broad.filter(([s])=>spread(s)>Math.max(.39,spread(species)) && SPECIES[s][4]>=height*.8);
+    if (!named && source==='lidar' && height>=8 && !cramped && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]) && radius/height>(VASE.has(SPECIES[species][0])?.95:1.18)*spread(species)) {
+      const wide=local.broad.filter(([s])=>spread(s)>Math.max(.39,spread(species)) && SPECIES[s][4]>=height*.8).map(([s,w])=>[s,VASE.has(SPECIES[s][0])?w*.25:w]);
       if (wide.length) species=weighted(random,wide);
     }
     if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
