@@ -21,7 +21,8 @@ const STREET_AIR=/* glsl */`
   float scatter = max(0.,dot(dir.xz,sun));
   scatter *= scatter;
   scatter *= scatter;
-  float air = 1.77 + 5.3 * warmth * scatter * scatter;
+  // On a clean day a street's length of air is nothing: trees at two hundred metres are as dark as the near ones.
+  float air = mix( .4, 1.77, smoothstep( .0001, .00017, fogDensity ) ) + 5.3 * warmth * scatter * scatter;
   thick += min(fogDensity,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
 `;
 

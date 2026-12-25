@@ -239,7 +239,13 @@ export const SKIN_EMISSIVE=/* glsl */`
     vec3 to=inverseTransformDirection(reflect(-v,normal),viewMatrix);
     diffuseColor.rgb*=1.-f;
     // Low down a panel does not see the bright rim of the sky but what stands along the street.
-    totalEmissiveRadiance+=textureCubeUV(envMap,envMapRotation*to,.09).rgb*envMapIntensity*f*mix(.3,1.,smoothstep(.02,.34,to.y));
+    vec3 seen=textureCubeUV(envMap,envMapRotation*to,.09).rgb*envMapIntensity;
+    #if NUM_RECT_AREA_LIGHTS > 9
+    if (streetLit()) {streetLight(vec3(0.),-vViewPosition,normal);seen=streetSeen(seen,reflect(-v,normal),.05);}
+    else
+    #endif
+    seen*=mix(.3,1.,smoothstep(.02,.34,to.y));
+    totalEmissiveRadiance+=seen*f;
   }
 }
 #endif

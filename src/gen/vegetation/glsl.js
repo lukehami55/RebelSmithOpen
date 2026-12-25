@@ -20,7 +20,7 @@ float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SID
 float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*TWIG_FILL),smoothstep(.6,1.5,foot));}
 `;
 /** Sprays (sprays.js) stand several deep where the painted twigs stood alone: each hides less of the sky. Defined before TWIG_COVER. */
-export const TWIG_FILL='#define TWIG_FILL .62\n';
+export const TWIG_FILL='#define TWIG_FILL .92\n';
 /** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
  *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
  *  over the far quad that baked them together, it comes to the same. */
@@ -125,7 +125,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.088,.063,.055):c==5.||c==6.?vec3(.077,.06,.055):vec3(.08,.069,.058))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.09,.075,.053):c==5.||c==6.?vec3(.08,.07,.052):vec3(.086,.08,.056))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
@@ -166,7 +166,7 @@ float vegCover(float a,vec2 uv,float square) {
 export const LEAF_COVER=`
 float vegGrain(float salt) {vec2 q=fract((gl_FragCoord.xy+salt*197.)*vec2(.1031,.1030));q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.x)-.5;}
 /** Twigs finer than a pixel: some pixels have one, most have none. */
-float vegTwigGrain(float c,float salt) {return clamp(c+vegGrain(salt)*min(c*2.4,.7),0.,1.);}
+float vegTwigGrain(float c,float salt) {return clamp(c+vegGrain(salt)*min(c*1.5,.45),0.,1.);}
 float vegFine(vec2 uv,float needles) {
   float foot=sqrt(max(dot(dFdx(uv),dFdx(uv)),dot(dFdy(uv),dFdy(uv))))*512.;
   return mix(smoothstep(8.,40.,foot)*.75,smoothstep(1.5,8.,foot),needles);
@@ -248,7 +248,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #if NUM_RECT_AREA_LIGHTS > 9
   open=skyOpen;
 #endif
-  vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
+  vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.

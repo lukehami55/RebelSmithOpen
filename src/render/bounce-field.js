@@ -23,7 +23,7 @@ void main() {
   float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
   vec3 turf=mix(mix(pal[1],pal[0],smoothstep(.12,.8,C.r)),rest,dormant);
   vec3 soft=(turf*A.x*.86+mix(pal[1],turf,.5)*A.y+pal[2]*A.z+pal[3]*A.w+pal[4]*B.x+pal[5]*B.y+pal[6]*B.z+pal[7]*B.w)/total;
-  vec3 c=mix(vec3(.2,.197,.187),soft,smoothstep(.44,.52,C.b));
+  vec3 c=mix(vec3(.27,.262,.243),soft,smoothstep(.44,.52,C.b));
   colour=vec4(mix(c,vec3(.7,.72,.75),snow),1.);
 }`;
 const HIGH_VERTEX=/* glsl */`
@@ -148,7 +148,7 @@ export function createBounceField({renderer,world,target,place}) {
   const walls=add(highs,new THREE.BufferGeometry(),make(HIGH_VERTEX,HIGH,{...u,crown:{value:0}},max)),crowns=add(highs,new THREE.InstancedBufferGeometry().copy(quad),make(HIGH_VERTEX,HIGH,{...u,crown:{value:1}},max));
   add(lits,quad,make(QUAD,LIT));add(fields,quad,make(QUAD,FIELD_PASS));add(hands,quad,make(QUAD,HAND_ON));
   let dirty=true,known=new WeakMap(),razed=0,at='',stage=0,next=null,ready=false;
-  const lastSun=new THREE.Vector4(),paved=new THREE.Color().setRGB(.2,.197,.187),none=new THREE.Color(0);
+  const lastSun=new THREE.Vector4(),paved=new THREE.Color().setRGB(.27,.262,.243),none=new THREE.Color(0);
   world.onTile?.(()=>{dirty=true;});
   const sheets=new WeakMap(),heights=new Map(),saved=new THREE.Color();
   const fill=(geometry,name,size,parts,kind)=>{
@@ -270,7 +270,8 @@ export const BOUNCE=/* glsl */`
     float seen=clamp(a.a+.785*dot(b.xy,wn.xz),.04,1.);
     skyOpen=1.-(1.-seen)*hide;
     vec3 sky=max(fromProbe-below*down,vec3(0.));
-    vec3 about=mix(below,a.rgb,rim*(1.-smoothstep(12.,60.,lift)));
+    // The map holds the mean of all sides. A wall that looks away from its own house sees the open side alone, and all of its light.
+    vec3 about=mix(below,a.rgb*(1.+1.1*clamp(1.5*dot(b.xy,wn.xz),0.,1.)),rim*(1.-smoothstep(12.,60.,lift)));
     streetAbout=vec4(about,a.a);streetLean=b.xy;streetHide=hide;
     return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down)*.6);
   }
@@ -278,8 +279,15 @@ export const BOUNCE=/* glsl */`
   vec3 streetSeen(vec3 fromSky,vec3 viewRay,float rough) {
     if (rectAreaLights[9].color.g<=0. || streetAbout.g<=0.) return fromSky;
     vec3 ray=(vec4(viewRay,0.)*viewMatrix).xyz;
-    float free=clamp(streetAbout.a+.9*dot(streetLean,normalize(ray.xz+1e-5)),0.,1.),line=sqrt(1.-free)*streetHide,soft=.03+.4*rough;
-    return mix(streetAbout.rgb*(ray.y<0.?RECIPROCAL_PI:.8*RECIPROCAL_PI),fromSky,smoothstep(-soft,soft,ray.y-line));
+    float free=clamp(streetAbout.a+.9*dot(streetLean,normalize(ray.xz+1e-5)),0.,1.),soft=.03+.4*rough;
+    // Roofs and crowns do not make a straight line, and the higher they stand the more sky shows between them.
+    vec2 h=normalize(ray.xz+1e-5);
+    float line=min(.62,.85*sqrt(1.-free)*streetHide)*(1.+.34*sin(h.x*11.+h.y*7.)*sin(h.y*19.-h.x*5.)*(1.-rough));
+    // Under the skyline stand walls and trees seen from their own side, greyer than the lit ground and darker toward their tops.
+    vec3 below=streetAbout.rgb*RECIPROCAL_PI;
+    vec3 stand=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.45)*mix(.85,.5,clamp(ray.y/max(line,.05),0.,1.));
+    soft+=.3*line;
+    return mix(mix(below,stand,smoothstep(-.06,.06,ray.y)),fromSky,smoothstep(-soft,soft,ray.y-line));
   }
 #else
   bool streetLit() {return false;}
