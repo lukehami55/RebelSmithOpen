@@ -125,7 +125,9 @@ export function assignPlaces(buildings,places) {
     if (found) {
       // An awning or narrow link beside the same shop is not a pump roof.
       const {w,d}=orientedBox(b.ring);
-      if (d>=4.6 && w>=7 && (d>=7 || w/d<4)) fuel.set(b,found.place);
+      // One row of pumps has a slim roof, and it stands clear of every wall with the record right by it.
+      const slim=()=>d>=5 && w/d<7 && edgeDistance(found.place.x,found.place.z,b.ring)<16 && shops.every(o=>o===b || o.kind==='canopy' || o.box[0]>b.box[2]+4 || o.box[2]<b.box[0]-4 || o.box[1]>b.box[3]+4 || o.box[3]<b.box[1]-4 || Math.min(...o.ring.map(q=>edgeDistance(...q,b.ring)),...b.ring.map(q=>edgeDistance(...q,o.ring)))>3.5);
+      if (d>=4.6 && w>=7 && (d>=7 || w/d<4 || slim())) fuel.set(b,found.place);
     }
   }
   for (const b of shops) {
