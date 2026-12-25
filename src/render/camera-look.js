@@ -5,12 +5,13 @@ import {env} from './environment.js';
 
 /**
  * Trial of a street camera, off unless a tool asks for it in the address: ?qa=1&camera=street for all of it, or some of its parts by
- * name (lens, meter, film, chroma), so that each can be judged alone.
+ * name (lens, meter, film, chroma), so that each can be judged alone; a number of FILM or METER may be set too (camera=street,white:2).
  */
 const PARTS=['lens','meter','film','chroma'];
 export function asked(search=globalThis.location?.search ?? '') {
   const params=new URLSearchParams(search),names=params.has('qa')?(params.get('camera') ?? '').split(','):[];
-  return Object.fromEntries(PARTS.map(p=>[p,names.includes(p) || names.includes('street')]));
+  const set=Object.fromEntries(names.filter(n=>n.includes(':')).map(n=>n.split(':')).map(([k,v])=>[k,+v]).filter(([,v])=>Number.isFinite(v)));
+  return {...Object.fromEntries(PARTS.map(p=>[p,names.includes(p) || names.includes('street')])),set:o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,set[k] ?? v]))};
 }
 const ON=asked();
 
@@ -24,7 +25,7 @@ const ON=asked();
 const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
 /** Fitted to pairs of photograph and game at places all over the country, same hour and same kind of sky: it lets a white sky go. */
 export const STREET={...CINEMA,gain:1.41,power:1.57,middle:.55,white:1.75};
-export const FILM=ON.film?STREET:CINEMA;
+export const FILM=ON.set(ON.film?STREET:CINEMA);
 export const filmGLSL=(f=FILM)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power;
   return /* glsl */`
@@ -79,7 +80,7 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {part:.85,least:.6,most:2.6,street:1}};
+export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {part:.85,least:.6,most:2.6,street:1}});
 /** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
 export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
