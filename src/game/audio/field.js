@@ -2,6 +2,7 @@ import {roadSound,screening} from './roadside.js';
 import {env} from '../../render/environment.js';
 import {smoothstep} from '../core/math.js';
 import {panOf} from './contact.js';
+import {facades,reflections} from './reflections.js';
 import {soundField} from './recordings.js';
 
 // The same local daylight, zero-based calendar and climate as the renderer.
@@ -40,11 +41,11 @@ export function grove(world,eye,hour=12) {
   }
   const road=roadSound(world,eye,hour);
   road.block=screening(near,eye,road.x,road.z);
-  return {road,yard,trees,cover:Math.min(1,cover/5),x,z};
+  return {faces:facades(near,eye),road,yard,trees,cover:Math.min(1,cover/5),x,z};
 }
 
 export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
-  const voices=soundField(ctx,bus,set);
+  const voices=soundField(ctx,bus,set),room=reflections(ctx,bus,set);
   let scan=0,tick=0,here,wait=2.4,last='',sx=0,sz=0;
   let bark=38+Math.random()*112;
   const mix={breeze:1,town:1,chirps:true};
@@ -56,6 +57,8 @@ export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
     const h=hour();
     if (scan<=0 || (sx-eye.x)**2+(sz-eye.z)**2>144) {
       here=grove(world,eye,h);sx=eye.x;sz=eye.z;scan=.55;
+      room.update(here.faces,m.overhead);
+      mix.send=room.send;
     }
     const a=seasonSounds(env,h,m.water),{trees,cover,x,z,road}=here;
     const pan=panOf(eye,x,z,Math.hypot(x,z)),alt=st.mode==='fly'?smoothstep(8,60,st.altitude):0;

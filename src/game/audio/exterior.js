@@ -80,6 +80,7 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
       c=cars[i]={p,f,motor:loop(buffers.get('on'),p),road:loop(noise,f)};
     }
     if (!c || !v.car && !c.active) return;
+    if (!c.reflected && field?.mix.send) {c.p.connect(field.mix.send);c.reflected=true;}
     c.active=!!v.car;
     set(c.motor.g.gain,v.engine);set(c.road.g.gain,v.tyre);
     if (v.diesel && !c.diesel) {

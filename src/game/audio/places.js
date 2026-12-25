@@ -42,7 +42,8 @@ export function createPlaces(world,hour=()=>12) {
     // Shelter from the weather model is available during rain. In clear
     // weather the highest road over the eye still changes the acoustics.
     const top=ground?.groundAt?.(x,z);
-    deck=top?.surface==='road' && top.y>eye.y+.3;
+    deck=(top?.surface==='road' || top?.surface==='parking' || top?.onDeck) && top.y>eye.y+.3;
+    mix.overhead=deck && top.y-eye.y<14?top.y-eye.y:0;
     bank(world,eye,water);
     for (let dx=-reach;dx<=reach;dx+=reach*2) for (let dz=-reach;dz<=reach;dz+=reach*2) {
       const tile=world?.tileAt?.(x+dx,z+dz);

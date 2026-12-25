@@ -133,6 +133,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     let playing=take?2:1;
     g.gain.value=v;
     tail.connect(x!==null?N.exterior.bus:N.around);
+    const send=N.exterior.mix?.send;
+    if (send && (x!==null || /^(hard|grass|gravel|land|step_)/.test(kind))) tail.connect(send);
     if (take) {
       const grain=ctx.createBufferSource();
       grain.buffer=take;grain.playbackRate.value=s.playbackRate.value;
