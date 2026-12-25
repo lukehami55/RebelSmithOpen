@@ -631,7 +631,7 @@ const SURFACE=/* glsl */`
       vec3 inside;
       if (!commercial) {
         vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
-        roomDay=mix(daylight,cloth*(living?.34:.30),cover)*(1.-.98*uNight);inside=vec3(0.);
+        roomDay=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);inside=vec3(0.);
         float shift=tenantLight(r3,true);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
         vec3 warmth=mix(vec3(1.,.54,.26),vec3(1.,.82,.57),r2b);
