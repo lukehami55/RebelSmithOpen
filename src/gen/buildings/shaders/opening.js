@@ -631,7 +631,7 @@ const SURFACE=/* glsl */`
         if (living) {
           // Some rooms have only a television on, some a lamp with its shade by the wall.
           float mood=fract(r2b*43.7);
-          if (mood<.15) evening=vec3(.34,.52,.95)*mix(.03+fall*.10+room*.3,cloth*.17,cover)
+          if (mood<.15) evening=vec3(.42,.56,.88)*mix(.03+fall*.10+room*.3,cloth*.17,cover)
             *(.82+.18*sin(uTime*.7+r3*40.)*sin(uTime*.31+r1*20.));
           else if (mood>.5) {
             float span=1.1+1.6*r1;
