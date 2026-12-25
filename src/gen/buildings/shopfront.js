@@ -211,7 +211,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     if (q) {
       const reach=open>1.6?Math.min(1.15,open-.5):0;
       shopGlass(sink,e.F,q,{y0:base,low:foot,head:lintel,old:false,seed,tenant:t,colour:null,wall:pal.base?.colour,code:pal.base?.code,primary:primary || i%2===0});
-      const sign=shopSign(sink,e.F,{s0:s0+(single?.2:.42),s1:s1-(single?.2:.42),head:lintel+.1,y1:up-(pitch?.42:.28),y0:base,t,seed,k:seed+i*31,old:false,trim:pal.coping,wall:colour,reach,mix:[14,t?46:34,76],bare:true});
+      const sign=shopSign(sink,e.F,{s0:s0+(single?.2:.42),s1:s1-(single?.2:.42),head:lintel+.1,y1:up-(pitch?.42:.28),y0:base,t,seed,k:seed+i*31,old:false,trim:pal.coping,wall:colour,reach,mix:[14,t?46:34,76],bare:true,size:Math.max(1,Math.min(2,(up-lintel)/1.9))});
       if (!sign.cover && reach) box(sink.buf('bldgTrim'),e.F,s0+pier-.2,s1-pier+.2,lintel-.02,lintel+.13,0,shadeDepth(sink,p,e,s0+pier,s1-pier,reach),pal.coping,[FINISH.metal,0],'b');
       continue;
     }

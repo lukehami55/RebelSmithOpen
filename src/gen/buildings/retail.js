@@ -288,14 +288,15 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
     display(c,floor+.02,door,3,OPEN.entrance,pal.frame,seed,.1);
     for (const k of [-1,1]) display(c+k*(gap+door)*.25,floor+.15,lite,2.87,OPEN.store,pal.frame,(seed+k*9)&255,.14);
     box(b,G,c-gap*.39,c+gap*.39,head-.018,head,.8,.96,[.82,.77,.63],[-513-(seed&255),0],'bflru');
-    const name=r?.text || ownName(p);
+    // A coffee counter inside does not name the hall: a chain far too small for it has its sign beside the doors.
+    const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p));
     if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
     if (r?.stripes) {stripes(sink,e,0,a,hi+.02,r.stripes,.32);stripes(sink,e,z,e.len,hi+.02,r.stripes,.32);}
     // A bank, a coffee shop or a pharmacy within carries its own small name beside the doors.
     const side=new Face(e);
     side.block(a-.2,z+.2,floor,top+9);
     if (r?.stripes) side.block(0,e.len,hi-r.stripes.length*.32-.05,hi+.1);
-    for (const {item:t,s:at} of supportedBays((p.biz?.tenants ?? []).filter(t=>t!==p.biz.anchor),e,Math.max(1,Math.floor(e.len/8))).slice(0,2)) {
+    for (const {item:t,s:at} of supportedBays((p.biz?.tenants ?? []).filter(t=>within || t!==anchor),e,Math.max(1,Math.floor(e.len/8))).slice(0,2)) {
       if (at>3 && at<e.len-3 && (at<a-1 || at>z+1)) putSign(sink,side,t,[region(Math.max(.5,at-4),Math.min(e.len-.5,at+4),floor+(hi-floor)*.5,hi-.3,{o:.23,wall:pal.wall,s:at})],{h:.75,seed});
     }
     sink.colliders.push({type:'prism',ring:[[a,0],[c-gap/2,0],[c-gap/2,d],[a,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'},

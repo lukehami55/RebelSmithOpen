@@ -40,7 +40,11 @@ function sill(tile,edges,g) {
   return m;
 }
 
+/** The return wall of a corner block on a second through street, lined with shops like its front. */
+export const busySide=(p,e)=>e.role==='side' && e.len>7 && Boolean(p.busy?.includes(e.side)) && !p.auditorium && p.frontUses?.[e.i]!=='closed' && !p.contacts?.[e.i]?.length;
+
 export function frontCount(p,e,primary) {
+  if (busySide(p,e)) return Math.max(1,Math.round(e.len/8.4));
   const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],count=p.finish.main.fronts.length;
   return primary || e.len>9?Math.max(1,Math.min(count,Math.round(count*e.len/Math.max(1,total)))):1;
 }
@@ -68,7 +72,7 @@ function shopRow(p,e,edges,n) {
   // Project the address pins onto the wall once, even on a long block.
   // An arcade can bring the public walkway round the corner. Compare
   // all of its exposed faces before assigning any one business pin.
-  const walls=p.gallery?edges.map(q=>p.gallery.some(g=>g.i===q.i)?{...q,role:'front'}:q):edges;
+  const walls=edges.map(q=>p.gallery?.some(g=>g.i===q.i) || busySide(p,q)?{...q,role:'front'}:q);
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   return Array.from({length:n},(_,i)=>shopsOf(p,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i)));
 }
@@ -106,7 +110,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;
     const gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
-    const stands=!p.auditorium && use!=='closed' && !(gallery && open>2.5) && !walk && e.role==='front' && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
+    const stands=!p.auditorium && use!=='closed' && !(gallery && open>2.5) && !walk && (e.role==='front' || busySide(p,e) && open>2.5) && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
     if (!stands) under(0,e.len,floor);
     if (p.auditorium) {hallWall(sink,p,e,fronts[0],o);continue;}
     if (use==='closed') {blank(sink,p,e,side,{...o,open:0});continue;}
@@ -116,7 +120,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
     }
     if (o.gallery || walk || stands) {
       const n=frontCount(p,e,e===main),row=shopRow(p,e,edges,n);
-      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
+      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery || e.role!=='front'?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk || busySide(p,e)});
     } else if ((street || use==='public') && e.len>4 && open>2.5 && !p.contacts?.[e.i]) corner(sink,p,e,fronts[0],o);
     else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
     else blank(sink,p,e,side,o);

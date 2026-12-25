@@ -509,6 +509,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
+  // On a corner of two through streets the shops go on round it.
+  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>{const s=r.face.sides[i];return s.street.weight>=1.1 && s.party<s.len*.12 && !s.lot;}):[];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   // A mapped shop or amenity can supply the kit even without a named POI.
   const mapped=f.mappedTrade && recipeById(f.business);
