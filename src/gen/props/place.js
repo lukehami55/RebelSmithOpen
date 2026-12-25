@@ -28,6 +28,7 @@ const FOOT={'sign.stop':['sign',.36,2.6],'sign.yield':['sign',.42,2.6],'sign.one
   'signal.mast':['signal',.3,7],'signal.span':['signal',.3,7],'signal.walk':['signal',.25,3.2],'utility.cabinet':['cabinet',[.6,.45],1.6],hydrant:['hydrant',.22,.9],mailbox:['mailbox',.24,1.3],'mailbox.cluster':['furniture',[.5,.4],1.6],
   'utility.transformer':['cabinet',[.77,.63],1.35],
   'lamp.street':['lamp',.2,9],'lamp.residential':['lamp',.2,5.5],'lamp.highway':['lamp',.25,11.9],'lamp.flood':['lamp',.35,16],'pole.utility':['pole',.2,10.5],'pole.line':['pole',.2,10.5],'pole.single':['pole',.2,10.5],'pole.tap':['pole',.2,10.5],'pole.catenary':['lamp',.2,8.3],pylon:['tower',2,20],
+  'flats.pen':['cabinet',[2,1.7],1.9],'flats.sign':['sign',[1.35,.35],1.7],
   bench:['furniture',[.92,.38],1],bin:['furniture',.34,1.1],planter:['furniture',.62,1],newspaper:['furniture',[.5,.35],1.2],bikerack:['furniture',[.85,.4],1],shelter:['shelter',[1.75,.85],2.7]};
 export const footOf=kind=>FOOT[kind] ?? ['furniture',.3,1.5];
 /** The plan shape of a piece: `yaw` is its facing about +y, its local x runs across. */

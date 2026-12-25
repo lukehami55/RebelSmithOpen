@@ -304,7 +304,9 @@ export function townLook(p) {
   else if (year<1990) skins=c<.3?[skin(WALL.batten,pick1(WALLS.wood)),skin(WALL.batten,pick1(WALLS.wood))]:masonry?[skin(brick.code,brick.wall),skin(WALL.lap,pick1(LIGHT)),skin(brick.code,scale(brick.wall,1.18))]:[skin(WALL.lap,pick1(LIGHT)),skin(WALL.lap,pick1(WALLS.siding),b<.5?brick:null)];
   else if (year<2010) {const w=pick1(LIGHT);skins=[skin(WALL.lap,w,masonry || c<.5?brick:null),skin(WALL.lap,c<.6?pick1(WALLS.siding):w,masonry?brick:null)];if (masonry && d<.5) skins.push(skin(brick.code,brick.wall));}
   else {const dark=pick1(DARK);skins=[skin(WALL.batten,LIGHT[Math.floor(b*2)],c<.5?brick:null),skin(WALL.lap,dark,c<.5?brick:null)];if (d<.45) skins.push(skin(brick.code,brick.wall));}
-  return {skins,garage:year<1975?.25:year<1988?.6:.92,wide:year>1992 && d<.5,win:year<1990?{spacing:2.7,w:1,tall:1.4,upper:'hung',living:'pair'}:{spacing:2.5,w:1,tall:1.5,upper:b<.5?'pair':'hung',living:'triple'},hood:c<.38?'gable':c<.72?'shed':null,style:{...skins[0],skins,gable:year>1992 && d>.4?{code:WALL.shake,colour:pick1(LIGHT)}:null,shutters:year<2005 && a>.4?SHUTTERS[Math.floor(d*SHUTTERS.length)]:null}};
+  // A wall the map states is the wall of the whole row.
+  if (p.b?.facadeMaterial || p.b?.facadeColor) skins=null;
+  return {skins,garage:year<1975?.25:year<1988?.6:.92,wide:year>1992 && d<.5,win:year<1990?{spacing:2.7,w:1,tall:1.4,upper:'hung',living:'pair'}:{spacing:2.5,w:1,tall:1.5,upper:b<.5?'pair':'hung',living:'triple'},hood:c<.38?'gable':c<.72?'shed':null,style:!skins?{}:{...skins[0],skins,gable:year>1992 && d>.4?{code:WALL.shake,colour:pick1(LIGHT)}:null,shutters:year<2005 && a>.4?SHUTTERS[Math.floor(d*SHUTTERS.length)]:null}};
 }
 /** Where on a front face each unit of a row begins and ends, and what it wears: [{s0,s1,skin}] in order. */
 export function unitCuts(d,style,face) {

@@ -14,7 +14,7 @@ const models=[
   ['shed','Shed','shed',6,4,1,1,1,'Low outbuilding with a pitched or simple roof.'],
   ['strip-garage','Garage row','garages',34,7,1,1,1,'A long garage footprint with repeated vehicle doors.'],
   ['apartment','Apartment block','apartments',32,16,2,4,3,'Repeated apartment bays and entrances.'],
-  ['midrise','Mid-rise','apartments',32,20,5,7,6,'Five to seven storeys on a mapped apartment block.'],
+  ['midrise','Mid-rise','apartments',48,38,5,7,6,'Five to seven storeys on a deep mapped apartment block.'],
   ['tower','Tower','apartments',35,23,8,24,14,'Tall apartment mass with repeated facade bays.'],
   ['office','Office','office',28,20,2,10,4,'Office floors and window bands.'],
   ['hotel','Hotel','hotel',36,17,2,10,4,'Hotel rooms, ground-floor entrance and roof fittings.'],
@@ -61,7 +61,7 @@ export function paletteHex(c) {return '#'+c.map(v=>Math.round(255*(v<=.0031308?1
 // Widest footprints, each way from the typical one, that stay in the same class (measured with the planner).
 export const SPAN={house:[6.25,25.25,5,17.5], mobilehome:[7.5,26.25,2.5,8.5], rowhouse:[8,25.5,4,14], townhouse:[27.25,56,5,17.5],
   tripledecker:[10,15.5,7,10.75], garage:[3.5,12.5,3,10.5], shed:[3,10.5,2,7], 'strip-garage':[25.75,49.75,5.5,10.5],
-  apartment:[16,56,8,28], midrise:[16,56,10,35], tower:[17.5,61.25,10.25,41.5], office:[12.5,50.5,10,35],
+  apartment:[16,56,8,28], midrise:[38,60,35,46], tower:[17.5,61.25,10.25,41.5], office:[12.5,50.5,10,35],
   hotel:[18,64.75,7.75,29.75], parking:[21,75.5,10.25,41.5], strip:[51.5,90.5,13.25,25.5], bigbox:[68,131.5,45.5,84.75],
   pad:[15.5,26.25,12.25,20], retail:[30.25,43.5,22,36.75], mainstreet:[11.5,28.5,8.5,22], warehouse:[30,105,17.5,61.25],
   barn:[12.5,43.75,6.5,23.5], school:[25,87.5,10.75,42], civic:[16,56,8.5,34.25], church:[12.5,50.5,6.25,25.25],
