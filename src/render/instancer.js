@@ -2,7 +2,7 @@
 // distance with a fixed screen pattern, so nothing pops.
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
-import {cascadeAt,cascadeVersion,cascadesNow,innermost,perCascade} from './cascades.js';
+import {anyIn,cascadeAt,cascadeVersion,cascadesNow,innermost,mapOf,perCascade} from './cascades.js';
 import {joinChanges} from './caster-change.js';
 import {kin} from './kin.js';
 
@@ -253,7 +253,12 @@ export class Instancer {
     const all=()=>{const p=poolOf();mesh.instanceMatrix=p.matrix;mesh.instanceColor=p.color;g.attributes.aVariant=p.variant;mesh.count=p.count;whole=true;};
     const back=()=>{if (!whole) return;const s=poolOf().seen;mesh.instanceMatrix=s.matrix;mesh.instanceColor=s.color;g.attributes.aVariant=s.variant;mesh.count=s.count;whole=false;};
     const before=mesh.onBeforeShadow,after=mesh.onAfterShadow;
-    mesh.onBeforeShadow=function(...a) {all();before.apply(this,a);};
+    mesh.onBeforeShadow=function(...a) {
+      all();before.apply(this,a);
+      // Most pools have nothing in the nearest map: a kind that stands three streets off is not drawn into it at all.
+      const {asked,packets}=poolOf();
+      if (mesh.count && !anyIn(mapOf(a[3]),asked,packets.length,ASKED)) mesh.count=0;
+    };
     mesh.onAfterShadow=function(...a) {after.apply(this,a);back();};
     mesh.onBeforeRender=(renderer,scene,camera)=>{if (!this.sees(camera)) all();};
     mesh.onAfterRender=back;
