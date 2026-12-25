@@ -112,8 +112,8 @@ export function assignPlaces(buildings,places) {
     let found=null,lone;
     for (const place of stations) {
       const d=inside(place.x,place.z,b.ring)?0:edgeDistance(place.x,place.z,b.ring);
-      // At a truck stop the pin is in the shop, a wide forecourt away from the pumps: it counts where it is the only station about.
-      if (d>=46) {if (d<105) lone=lone===undefined || recipeFor(lone)===recipeFor(place)?lone && lone.confidence>=place.confidence?lone:place:null;continue;}
+      // At a truck stop the pin is in the shop, a wide forecourt away from the pumps: it counts where it is the only station about (null: more than one).
+      if (d>=46) {if (d<105 && lone!==null) lone=lone===undefined || recipeFor(lone)===recipeFor(place)?lone && lone.confidence>=place.confidence?lone:place:null;continue;}
       // Directly mapped pumps carry their own identity. A neighbouring
       // convenience chain may have a higher place confidence and its own
       // canopy, even when the two stations share an entrance.
