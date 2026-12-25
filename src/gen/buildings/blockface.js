@@ -1,7 +1,7 @@
 // Block faces: buildings that stand wall to wall along a street are one row, and what the row is (shops, homes) is
 // judged together: shared walls, what trades there, what lies between the wall and the street, how built-up the lots are.
 import {edgeDistance,inside,segmentDistance} from './poly.js';
-import {commercialType} from '../brands/catalogue.js';
+import {commercialType,recipeById} from '../brands/catalogue.js';
 import {unfit} from '../brands/names.js';
 
 const REACH=45,CELL=32;
@@ -48,18 +48,21 @@ export function readFaces(records,ctx,tile) {
       const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
       if (l<.4) continue;
       const [du,dv]=r.reg.frame.localDir((b[1]-a[1])/l,-(b[0]-a[0])/l),side=r.face.sides[Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3];
-      const k=Math.max(1,Math.round(l/1.3)),step=l/k;
+      const k=Math.max(1,Math.round(l/1.3)),step=l/k,ox=(b[1]-a[1])/l*.6,oz=-(b[0]-a[0])/l*.6;
       side.len+=l;
       for (let j=0;j<k;j++) {
         const t=(j+.5)/k,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
-        let met=false;
+        let met=false,barred=false;
         for (const n of others) {
           const q=n.b.box;
           if (x<q[0]-1 || z<q[1]-1 || x>q[2]+1 || z>q[3]+1) continue;
           if (edgeDistance(x,z,n.reg.ring)<1 || inside(x,z,n.reg.ring)) {shared.set(n,(shared.get(n) ?? 0)+step);met=true;break;}
         }
-        if (met) {
-          side.party+=step;
+        // Within a pace of a neighbour is not behind it: a shop is walled up only where something stands before it, not
+        // beside the flush front next door.
+        if (met) barred=others.some(n=>inside(x+ox,z+oz,n.reg.ring) || edgeDistance(x+ox,z+oz,n.reg.ring)<.45);
+        if (met) side.party+=step;
+        if (barred) {
           // Preserve where contact occurred. A midpoint alone misses a
           // party wall along one end of an otherwise exposed shop row.
           // Wall coordinates run from b back to a.
@@ -158,6 +161,16 @@ export function faceFront(r) {
 /** Walls close to the street with paving between: no front yard. */
 const zeroLot=s=>s?.street && s.street.weight>.5 && s.street.d<26 && s.green<.4 && !s.lot;
 
+/**
+ * Seen from the air, street trees hide the walk before an old row and pass for lawns. Three or more buildings wall to wall
+ * that trade, close to their street, have no front yards whatever is green there.
+ */
+function shaded(r,v,front) {
+  const F=r.face,s=F.sides[front];
+  return v>=2.5 && F.run>=3 && s?.street?.weight>.5 && s.street.d<20 && !s.lot &&
+    F.sides.some((q,i)=>(i+front)%2 && q.party>q.len*.5) && !(r.f.seen?.good && !r.f.seen.flat);
+}
+
 /** How much speaks for shops, about 0..4; 2.5 and over is trade. */
 export function shopScore(r) {
   const {face:F,f}=r,i=faceFront(r),s=F.sides[i];
@@ -197,7 +210,11 @@ export function keepUpperFloors(r) {
 /** Settles the kinds (and fronts) of rows after every building was judged alone. */
 export function settleFaces(records) {
   const verdict=new Map();
-  for (const r of records) if (!r.b.part && r.f.area>=40 && r.face.run>0) verdict.set(r,shopScore(r));
+  for (const r of records) if (!r.b.part && r.f.area>=40 && r.face.run>0) {
+    const q=shopScore(r);
+    if (!q.zero && shaded(r,q.v,q.front)) q.zero=true;
+    verdict.set(r,q);
+  }
   for (const [r,{v,front,zero}] of verdict) {
     const {f,face:F}=r,kind=r.kind;
     r.zero=zero;
@@ -211,7 +228,8 @@ export function settleFaces(records) {
     const open=s.width,tight=F.run>1 || zero && F.sides.some((q,i)=>(i+front)%2 && q.party>0);
     if (v>=2.5 && SHOPS.has(kind) && f.area>=48 && open>3.4 && zero && (tight || v>=2.8 && f.lot.parking<.2) && !(kind==='garage' && F.trade<.4)) {
       if (floors<=(f.area>1100?4:5) && f.area<4200 && !(f.parts && f.area>1500)) {r.kind='mainstreet';r.front=front;}
-      else if (kind!=='midrise' && kind!=='hotel') {r.kind='office';r.front=front;}
+      // A wide low shell is a shopping centre, whatever trades in it; offices stand higher.
+      else if (kind!=='midrise' && kind!=='hotel' && !(floors<3 && /^(strip|retail|bigbox|warehouse)$/.test(kind))) {r.kind='office';r.front=front;}
       continue;
     }
     if (kind==='mainstreet' && !zero && s.green>.5) {r.kind=f.area<620?'pad':'retail';continue;}
@@ -239,6 +257,23 @@ export function settleFaces(records) {
     const k=levels[levels.length>>1];
     if (levels.filter(v=>v===k).length>levels.length/2) r.f.adjacentLevels=k;
   }
+}
+/** A low shop, office or pad on a street of shops, its wall at the walk, is one more of its fronts even where a gap parts it from the row. */
+export function joinStreet(records) {
+  const shops=records.filter(r=>r.kind==='mainstreet' && !r.b.part && r.front!=null),found=[];
+  for (const r of records) {
+    const {f,face:F}=r;
+    if (!/^(pad|retail|strip|office)$/.test(r.kind) || r.b.part || r.parts || r.wharf || !F || r.biz?.fuel || TAGGED.test(f.kind) || f.area<60 || f.area>2600 ||
+        (f.levels || Math.round((f.height || 0)/3.9))>4 || f.lot.parking>.45 || f.year>1975) continue;
+    const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null;
+    if (brand && (brand.drive || brand.bays || brand.fuel)) continue;
+    const i=faceFront(r),s=F.sides[i];
+    if (!s?.street || s.street.weight<=.5 || s.lot || s.street.d>19 || s.width<4.5) continue;
+    let near=0;
+    for (const n of shops) if (Math.hypot(n.f.x-f.x,n.f.z-f.z)<55) near++;
+    if (near>=(s.green<.4?4:s.street.d<16 && s.green<.8?7:Infinity)) found.push([r,i]);
+  }
+  for (const [r,i] of found) {r.kind='mainstreet';r.front=i;r.zero=true;}
 }
 /** What stands between shops, on their street and against them, is one of them. */
 function fillGaps(verdict) {

@@ -40,9 +40,11 @@ export function setSeason(next) {
 export const season=()=>phase;
 /** {spring, autumn}: the phases of this place's best days, or null (season-climate.js). Worked out when first asked for. */
 export const seasonBest=()=>best??=bestDays(year);
-/** Both the clock and the storm can change the film. Neither can erase the other's contribution. */
+/** The season's thaw, a storm and the day's own shower (sky-kinds.js) can all wet the ground. None can erase another's share. */
 export function updateWetness() {
-  carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*env.weather.film;
+  // What a shower left behind freezes, or lies under the snow, where there is any.
+  const film=Math.max(env.weather.film,env.weather.damp*Math.max(0,1-2*env.uSnow.value));
+  carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*film;
 }
 /** Can this phase be drawn with the materials as they are (summer's lean build, or full)? */
 export const seasonReady=next=>canShow(year.at(((next%1)+1)%1));

@@ -81,7 +81,8 @@ float darkness(){
 export function createLaneSheet() {
   // No light, no colour, one multiply: framebuffer × (1 − alpha).
   const sheet=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
-    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor});
+    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor}); // the picture's alpha says how wet the road is (street-mirror.js): keep it
   sheet.onBeforeCompile=program=>{
     Object.assign(program.uniforms,{uAnchor,uWet:env.uWet,uSnow:env.uSnow});
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)

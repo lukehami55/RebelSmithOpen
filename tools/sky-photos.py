@@ -15,14 +15,20 @@ CELLS=(36,9)
 # file, gain, clear-air tint (red, green, blue of blue sky: a panorama's own blue is thin beside what a camera records), cloud tint,
 # how much of the picture's white is cloud (0: a bare sky, its white is glare).
 SKIES={
- 'fair':('kloofendal_48d_partly_cloudy',1.42,(.80,1.10,.98),(.975,1.0,.97),1),
- 'clear':('kloofendal_43d_clear',1.22,(.80,1.03,1.03),(.95,1.0,1.04),0),
+ 'fair':('kloofendal_48d_partly_cloudy',1.3,(.80,1.10,.98),(.975,1.0,.97),1),
+ 'clear':('kloofendal_43d_clear',.98,(.80,1.03,1.03),(.95,1.0,1.04),0),
  'high':('kloofendal_38d_partly_cloudy',1.22,(.72,1.02,1.18),(1.0,1.0,1.0),.8),
  'broken':('sunflowers',1.04,(.80,.98,1.22),(.98,.98,1.09),1),
  'grey':('overcast_soil',.57,(1.0,1.0,1.03),(.97,1.0,1.05),1),
+ 'haze':('kloofendal_28d_misty',1.0,(.95,1.0,1.03),(1.03,1.0,.96),.6),
+ 'veil':('kloppenheim_03',1.12,(.78,1.0,1.15),(1.0,1.0,1.02),1),
+ 'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
+ 'rained':('kloofendal_overcast',.5,(1.03,1.0,.95),(1.07,1.0,.86),1),
 }
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
+# with cloud about, the air between is damp and paler
+PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 
@@ -33,7 +39,7 @@ def read(path):
  y,x=np.unravel_index(cv2.GaussianBlur(u.sum(-1),(0,0),2).argmax(),u.shape[:2])
  return np.roll(u,u.shape[1]//2-x,1),(.5-(y+.5)/(2*n))*180
 
-def make(src,gain,air,cloud,white):
+def make(src,gain,air,cloud,white,deepest=DEEP):
  u,sun=read(src);n,w=u.shape[:2]
  # The sun and the glare close about it are rolled off to the brightness of a lit cloud, colour kept.
  u=u*gain;top=u.max(-1,keepdims=True);knee=.9
@@ -56,7 +62,7 @@ def make(src,gain,air,cloud,white):
   rise=cv2.resize(cv2.GaussianBlur(rise,(0,0),9)[24:-24,40:-40],(W,H),interpolation=cv2.INTER_CUBIC)[...,None]
   gain=np.power(np.clip(rise/(far@LUM)[...,None],1,6),.3);u=far*gain+(far@LUM)[...,None]*(gain-1)*.35;blue=np.ones_like(blue)
  deep=blue*step(np.radians(1.5),np.radians(8),E)[...,None]
- u=u*(1-deep*(1-np.array(DEEP,np.float32)))
+ u=u*(1-deep*(1-np.array(deepest,np.float32)))
  u=cv2.resize(u,(W,H),interpolation=cv2.INTER_AREA if w>=W else cv2.INTER_CUBIC)
  return np.clip(u,0,REACH),sun
 
@@ -69,7 +75,7 @@ def band(u,centre,spread,e0,e1):
 def main():
  src=Path(sys.argv[1]);out=ROOT/'public/assets/sky';out.mkdir(parents=True,exist_ok=True);rows=[]
  for name,(file,gain,air,cloud,white) in SKIES.items():
-  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white)
+  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white,PALE.get(name,DEEP))
   v=u/REACH;s=np.where(v<=.0031308,v*12.92,1.055*np.power(np.maximum(v,1e-9),1/2.4)-.055)*255
   rnd=np.random.default_rng(1);img=np.clip(s+rnd.uniform(-.5,.5,s.shape),0,255).round().astype(np.uint8)
   cv2.imwrite(str(out/f'{name}.webp'),img[...,::-1],[cv2.IMWRITE_WEBP_QUALITY,86])

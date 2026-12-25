@@ -314,6 +314,9 @@ export function turnByGarage(b,d,g,half) {
 export function planWalks(tile,edges) {
   const out=[],mine=new Map();
   for (const d of tile.drivePlan?.drives ?? []) if (!mine.has(d.id)) mine.set(d.id,d);
+  // Asked for every door of the neighbourhood: the streets are picked out once, and by a door only their boxes are read.
+  const streets=edges.filter(e=>!isMinor(e) && !e.freeway),boxes=new Float64Array(streets.length*4);
+  streets.forEach((e,i)=>boxes.set(e.box,i*4));
   for (const f of tile.buildingPlan?.frontage ?? []) {
     for (const d of f.doors?.length?f.doors:f.door?[f.door]:[]) {
       const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
@@ -332,9 +335,9 @@ export function planWalks(tile,edges) {
         }
       }
       let best=null;
-      for (const e of edges) {
-        if (isMinor(e) || e.freeway || !overlaps(e.box,[d.x-30,d.z-30,d.x+30,d.z+30])) continue;
-        const h=project(e.points,b[0],b[1]);
+      for (let i=0,o=0;i<streets.length;i++,o+=4) {
+        if (!(boxes[o]<d.x+30 && boxes[o+1]<d.z+30 && boxes[o+2]>d.x-30 && boxes[o+3]>d.z-30)) continue;
+        const h=project(streets[i].points,b[0],b[1]);
         if (h.distance<26 && (!best || h.distance<best.distance) && (h.x-b[0])*d.dirX+(h.z-b[1])*d.dirZ>0) best=h;
       }
       if (best) out.push(corridor([a,b,[best.x,best.z]],half,{cap:'round'}));

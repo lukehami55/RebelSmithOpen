@@ -1,3 +1,4 @@
+import {hashString} from '../../core/rng.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {inside} from './poly.js';
 
@@ -93,9 +94,31 @@ export function roadPads(records) {
   }
 }
 
+/**
+ * The old shop block stands tall at the street with lower additions behind it. Its height is the roof just behind the front, not the
+ * lowest wide deck, or the street would see a blank box over a one-storey shop.
+ */
+export function streetBlock(r) {
+  const levels=r.obs?.good && r.obs.flat && !r.parts?r.obs.levels:null;
+  if (r.kind!=='mainstreet' || r.front==null || !(levels?.length>1) || r.f.levels===1) return;
+  const [u0,v0,u1,v1]=r.reg.box,[nu,nv]=[[1,0],[0,1],[-1,0],[0,-1]][r.front],wide=nu?v1-v0:u1-u0,hits=new Map();
+  let n=0;
+  for (const back of [2,3.5,5]) for (const t of [.15,.325,.5,.675,.85]) {
+    const a=(t-.5)*wide,u=nu?(nu>0?u1-back:u0+back):(u0+u1)/2+a,v=nv?(nv>0?v1-back:v0+back):(v0+v1)/2+a;
+    n++;
+    let top=null;
+    for (const l of levels) if (l.parts.some(q=>inside(u,v,q.poly)) && (!top || l.y>top.y)) top=l;
+    if (top) hits.set(top,(hits.get(top) ?? 0)+1);
+  }
+  const [best]=[...hits].sort((a,b)=>b[1]-a[1] || b[0].y-a[0].y);
+  if (best && best[1]>=n*.45 && best[0].y+.5>r.f.height+1.6 && best[0].y<19) r.f.height=best[0].y+.5;
+}
+
 // Group only parallel, contiguous shop fronts, never a whole city block.
-// Quantize cornices to storeys. Keep a surveyed departure over one metre
-// and never use an inferred height as evidence for the next storefront.
+// Owners built one lot at a time, so no two cornices need meet: a surveyed
+// height stands as it is, and an unknown one keeps to whole storeys of the row,
+// give or take a few courses of brick. Never use an inferred height as evidence
+// for the next storefront.
 export function historicRows(records,housing) {
   const eligible=r=>r.kind==='mainstreet' && r.front!=null && !r.parts && !r.wharf &&
     r.f.area<=820 && r.f.height<=14 && r.f.levels<=3 && r.face.sides[r.front].width<=23 &&
@@ -116,6 +139,6 @@ export function historicRows(records,housing) {
     const levels=row.map(n=>n.f.levels || (n.f.height?floors(n.f.height):0)).filter(Boolean).sort((a,b)=>a-b);
     const typical=levels[(levels.length-1)>>1] || 2;
     const storeys=f.levels || (f.height?floors(f.height):typical),line=storeys*3.8+.9;
-    f.cornice={storeys,height:f.height>3 && Math.abs(line-f.height)>1?f.height:line};
+    f.cornice={storeys,height:f.height>3?f.height:line+[0,.35,-.3,.6,0,-.45,.2][hashString(String(r.b.id ?? ''))%7]};
   }
 }

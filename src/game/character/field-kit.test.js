@@ -6,7 +6,7 @@ import {buildKit,createFieldKit} from './field-kit.js';
 import {createSleeves} from './sleeves.js';
 import {squeezeDepth} from '../combat/first-person.js';
 
-const bytes=readFileSync(new URL('../../../public/assets/game/people.glb',import.meta.url));
+const bytes=readFileSync(new URL('../../../public/assets/game/people-2.glb',import.meta.url));
 const asset=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
 const skin=asset.skins.find(s=>asset.nodes[s.joints[0]].name.startsWith('player:'));
 const bones=skin.joints.map(i=>({name:asset.nodes[i].name.split(':')[1]}));

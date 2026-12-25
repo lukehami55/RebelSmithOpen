@@ -11,7 +11,7 @@ import {Poser} from './pose.js';
 import {FALLS,RISES,landing,tumble} from './tumble.js';
 import {BODIES,CHILDREN,PEOPLE,dressFor,looksLike,onto,shown,someone} from './wardrobe.js';
 
-const file=readFileSync(new URL('../../../public/assets/game/people.glb',import.meta.url)),json=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)).toString()),nodes=json.nodes;
+const file=readFileSync(new URL('../../../public/assets/game/people-2.glb',import.meta.url)),json=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)).toString()),nodes=json.nodes;
 function skeleton(model) {
   const out=[],visit=(i,parent,at)=>{
     const x=nodes[i],t=x.translation ?? [0,0,0],p=at.map((v,k)=>v+t[k]);

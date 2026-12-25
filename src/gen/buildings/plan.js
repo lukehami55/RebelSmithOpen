@@ -15,7 +15,7 @@ import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './housep
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
-import {commercialEvidence,roadPads,historicRows} from './commercial.js';
+import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
 import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
@@ -26,7 +26,7 @@ import {coversOf} from './covers.js';
 import {partsOf,planParts,wantsParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
 import {planServiceCourts} from './service-courts.js';
-import {keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
+import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts} from './masses.js';
@@ -224,7 +224,9 @@ export function planBuildings(tile) {
     const brand=r.biz?.anchor?.brand;
     if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
   }
+  joinStreet(records);
   roadPads(records);
+  for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
@@ -514,6 +516,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
+  // On a corner of two through streets the shops go on round it.
+  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>{const s=r.face.sides[i];return s.street.weight>=1.1 && s.party<s.len*.12 && !s.lot;}):[];
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   // A mapped shop or amenity can supply the kit even without a named POI.
   const mapped=f.mappedTrade && recipeById(f.business);

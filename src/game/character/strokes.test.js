@@ -7,9 +7,9 @@ import {createFeet} from './feet.js';
 import {PEOPLE} from './crowd.js';
 import {measureStride} from './motion.js';
 
-// The player's skeleton straight from people.glb (bones carry translations only).
+// The player's skeleton straight from people-2.glb (bones carry translations only).
 function skeleton(model='player') {
-  const b=readFileSync(new URL('../../../public/assets/game/people.glb',import.meta.url)),j=JSON.parse(b.slice(20,20+b.readUInt32LE(12)).toString()),n=j.nodes,out=[];
+  const b=readFileSync(new URL('../../../public/assets/game/people-2.glb',import.meta.url)),j=JSON.parse(b.slice(20,20+b.readUInt32LE(12)).toString()),n=j.nodes,out=[];
   const visit=(i,parent,at)=>{
     const x=n[i],t=x.translation ?? [0,0,0],p=[at[0]+t[0],at[1]+t[1],at[2]+t[2]];
     if (!x.name.startsWith(model+':')) return;

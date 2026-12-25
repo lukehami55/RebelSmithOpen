@@ -139,7 +139,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.name='fleet';
     if (castShadow) perCascade(mesh,()=>sorting,inMap);
     // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
-    if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};}
+    if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};mesh.blank=()=>true;}
     cap=n;
     if (old) {
       mesh.instanceMatrix.array.set(old.instanceMatrix.array);
@@ -380,6 +380,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const dressed={};
   /** A tier's material for a kind: one program, its own skin. */
   const materialOf=(type,tier)=>skins[type] || type==='motorcycle'?(dressed[type+tier] ??=vehicleMaterial(uniforms,bands[tier],{skin:skins[type],inside:tier==='near',motorcycle:type==='motorcycle'})):plain[tier];
+  // Made here tier by tier, not as each kind's bodies are: three draws in the order materials were made in, and all of a tier share a
+  // program (the motorcycle has its own), so a street of cars changes it three times, not with every kind.
+  for (const tier in bands) for (const type of MOVING_TYPES) if (type!=='motorcycle' && !(tier==='far' && FAR_AS[type])) materialOf(type,tier);
+  for (const tier in bands) materialOf('motorcycle',tier);
   const wheelMaterial=vehicleMaterial(uniforms,bands.near,{wheel:true});
   const proxyMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
   const tiers={},wheels={};
@@ -654,7 +658,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const {wheels:rims,wheel}=SPECS[type];
       rim=rims?rims[Math.floor(seed*7919)%rims.length]:wheel;
     }
-    const car={type,rim:rim ?? SPECS[type].wheel,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint};
+    const car={type,rim:rim ?? SPECS[type].wheel,spec:SPECS[type],x,y,z,yaw,pitch,roll,paint,fixed,finish,matrix:new Float32Array(16),lamps:[0,0,0,0],lights:{head:0,brake:0,turn:0,reverse:0},wear:new Float32Array(4),spin:0,lost:0,door:0,hubs:null,q:null,wheelAngle:0,steer:0,hidden:false,who:fixed?-1-finish/256:0,char:0,basePaint:paint,
+      // What only some get later on, named here so that all cars stay one kind of object to the engine: it finds a field of one kind at
+      // once, and of ten kinds by looking its name up, some hundred times a car and frame.
+      cell:null,parked:false,park:0,chance:0,garage:0,under:false,home:null,owner:null,airborne:false,contactMatrix:null,riderPose:null,wheelPoses:null,lit:0};
     pose(car);
     cars.add(car);
     moving.add(car);

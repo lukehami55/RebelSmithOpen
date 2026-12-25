@@ -4,6 +4,7 @@ import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
 import {bigBoxWall} from './retail.js';
+import {stripFront} from './stripfront.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
 import {nameBoard} from './civic.js';
@@ -27,6 +28,13 @@ export function skinOf(p) {
 /** Storey height and window grid of a use, as facade styles. */
 export const lookOf=(use,skin,seed)=>({floorH:use==='terminal'?5:4.1,bay:use==='terminal'?1.7:seed%3?4.4:3.4,style:(use==='terminal'?3:seed%3===0?1:seed%3===1?2:1)+(use==='terminal'?0:CLAD[skin.code] ?? 0),colour:use==='terminal'?rgb('#4f5a5e'):skin.colour});
 
+/** Whether a stretch of a centre's wall is a row of shops: its street front, or a long side on its own parking. One hall keeps its one entrance. */
+export function shopRow(p,e,role,len,H) {
+  if (p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
+  if (role==='side' && !(len>26 && (p.lots?.[e.side] ?? 0)>.15)) return false;
+  return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
+}
+
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {
   const {e,s0,s1,y0,y1,seed,floor}=v,{p,s,use,skin,role,sub,body}=o,len=s1-s0,H=y1-y0,wall={code:skin.code,colour:skin.colour},plain=(a,b,w=wall)=>panel(sink,e,s0,s1,a,a,b,b,w,{floor,seed});
@@ -42,6 +50,7 @@ export function kindWall(sink,v,o) {
     return;
   }
   if (use==='mall') {
+    if (o.shops) {stripFront(sink,p,o.shops,o.fronts,{floor:y0,top:y1,pal:p.finish.pal,seed,form:'steps',grade:t=>v.grade(t+s0),under:o.under,open:o.open});return;}
     if (v.ground && H>3.4 && len>6) {bigBoxWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,grade:t=>v.grade(t+s0),main:o.main || role!=='rear' && len>26 && (p.lots?.[sub.side] ?? 0)>.15});return;}
     plain(y0,y1,v.ground?wall:{code:skin.code,colour:p.finish.pal?.upper ?? skin.colour});coping();return;
   }
