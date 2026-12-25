@@ -13,7 +13,9 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter
 
 # In the order of SCANS in src/gen/rock/kinds.js.
-SCANS = {'blocky': 'marble_cliff_06', 'bedded': 'cliff_side', 'columned': 'marble_cliff_01', 'shattered': 'marble_cliff_02'}
+SCANS = {'blocky': 'marble_cliff_06', 'bedded': 'cliff_side', 'columned': 'marble_cliff_01', 'shattered': 'marble_cliff_02', 'massive': 'marble_cliff_05'}
+# The kit's blocks have cracks of their own: a scan full of them keeps only some of its contrast.
+SOFT = {'blocky': .6, 'bedded': .85, 'columned': .7}
 source, out = Path(sys.argv[1]), Path(__file__).resolve().parents[1] / 'public/assets/rock'
 out.mkdir(exist_ok=True)
 for name, scan in SCANS.items():
@@ -23,6 +25,7 @@ for name, scan in SCANS.items():
     # Broad stains would show how often the picture repeats.
     light /= gaussian_filter(light, 150, mode='wrap') ** .75
     light *= read('arm')[:, :, 0] ** .8
+    light **= SOFT.get(name, 1)
     light /= light.mean()
     normal = read('nor_gl')
     pixels = np.stack([normal[:, :, 0], np.sqrt(np.clip(light, 0, 4)) / 2, normal[:, :, 1]], 2)

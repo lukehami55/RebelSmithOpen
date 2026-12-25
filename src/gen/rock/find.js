@@ -4,11 +4,12 @@
 import {pixelReader} from '../ground/pixels.js';
 import {blur} from '../ground/raster.js';
 import {rockAt} from '../../core/bedrock.js';
+import {anchorOf,toAnchor} from '../../core/anchor.js';
 import {ROCKS} from './kinds.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 const RISE=[2.6,4.2],REACH=3,LEAST=[5,11]; // metres of height within 6 m; nodes of 49 that must be steep
-const GENTLE=.55; // tangent under which no rock in the list shows
+const SQUARE=32,GENTLE=.55; // tangent under which no rock in the list shows
 
 const LAYERED=/^(limestone|shale)$/;
 /** The rock a face at x,z would be of; lava stands in columns where it is young, in the West. */
@@ -17,12 +18,33 @@ export function kindAt(origin,x,z) {
   const lon=origin.centerLon+x/origin.mPerDegLon,kind=rockAt(origin.centerLat-z/origin.mPerDegLat,lon);
   return kind==='basalt' && lon>-104?'trap':kind;
 }
-/** Is what the picture shows of the steep ground red? Then of the layered rocks mapped together it is the sandstone. */
-function red({heights,side,step,bounds:[w,n]},slope,px) {
-  if (!px) return false;
-  let r=0,all=0;
-  for (let o=0;o<heights.length;o+=3) if (slope[o]>GENTLE+.15 && px.at(w+o%side*step,n+Math.floor(o/side)*step) && !(px.v>.15)) {const a=px.r**2.2,b=px.g**2.2,c=px.b**2.2;r+=a;all+=a+b+c;}
-  return all>0 && r/all>.44;
+/**
+ * The rock of every 32 m square of the world: kind(x,z), a name or null. The line between two kinds wanders with the country rather than
+ * along the map's cells, and squares, not tiles, decide, so neighbours agree. Where the picture shows the steep ground red, then of the
+ * layered rocks mapped together it is the sandstone.
+ */
+export function kindMap(tile) {
+  const {origin,dem:{heights,side,step,bounds:[w,n]}}=tile,px=tile.imagery?pixelReader(tile.imagery):null,held=new Map(),a=anchorOf(origin);
+  const red=(i,j)=>{
+    if (!px) return false;
+    let r=0,all=0;
+    const c0=Math.max(1,Math.ceil(((i-1)*SQUARE-w)/step)),c1=Math.min(side-2,((i+2)*SQUARE-w)/step),r0=Math.max(1,Math.ceil(((j-1)*SQUARE-n)/step)),r1=Math.min(side-2,((j+2)*SQUARE-n)/step);
+    for (let q=r0;q<=r1;q+=2) for (let c=c0;c<=c1;c+=2) {
+      const o=q*side+c;
+      if (Math.hypot(heights[o+1]-heights[o-1],heights[o+side]-heights[o-side])/(2*step)<GENTLE+.1 || !px.at(w+c*step,n+q*step) || px.v>.15) continue;
+      const u=px.r**2.2,v=px.g**2.2,t=px.b**2.2;r+=u;all+=u+v+t;
+    }
+    return all>0 && r/all>.44;
+  };
+  return (x,z)=>{
+    const i=Math.floor(x/SQUARE),j=Math.floor(z/SQUARE),key=i*65536+j;
+    if (held.has(key)) return held.get(key);
+    const cx=(i+.5)*SQUARE,cz=(j+.5)*SQUARE,[u,v]=toAnchor(cx,cz,a);
+    let kind=kindAt(origin,cx+260*Math.sin(v/170)+110*Math.sin(u/61),cz+260*Math.sin(u/190)+110*Math.sin(v/67));
+    if (kind && LAYERED.test(kind) && red(i,j)) kind='sandstone';
+    held.set(key,kind);
+    return kind;
+  };
 }
 /** Sums over a square of (2r+1) nodes. */
 function around(data,side,r) {
@@ -34,7 +56,7 @@ function around(data,side,r) {
   }
   return out;
 }
-/** tile: dem, region, origin, imagery. keepOff(x,z): 0 on and by what people built .. 1 clear of it. -> null | {kind, rock, bare (0..1 per node), side, step, bounds, area} */
+/** tile: dem, region, origin, imagery. keepOff(x,z): 0 on and by what people built .. 1 clear of it. -> null | {kind(x,z), bare (0..1 per node), side, step, bounds, area} */
 export function findRock(tile,keepOff=()=>1) {
   const {heights:h,side,step,bounds:[w,n]}=tile.dem,slope=new Float32Array(side*side);
   let steep=0;
@@ -44,12 +66,8 @@ export function findRock(tile,keepOff=()=>1) {
     if (g>GENTLE) steep++;
   }
   if (steep<LEAST[0]) return null;
-  const {origin:at,bounds:b}=tile,x=(b[0]+b[2])/2,z=(b[1]+b[3])/2;
-  let kind=kindAt(at,x,z);
-  if (!kind) return null;
   const px=tile.imagery?pixelReader(tile.imagery):null;
-  if (LAYERED.test(kind) && red(tile.dem,slope,px)) kind='sandstone';
-  const rock=ROCKS[kind],score=new Float32Array(side*side);
+  const kind=kindMap(tile),score=new Float32Array(side*side);
   for (let j=REACH;j<side-REACH;j++) for (let i=REACH;i<side-REACH;i++) {
     const o=j*side+i;
     if (slope[o]<=GENTLE) continue;
@@ -57,6 +75,8 @@ export function findRock(tile,keepOff=()=>1) {
     for (let r=-REACH;r<=REACH;r++) for (let c=-REACH;c<=REACH;c++) {const y=h[o+r*side+c];if (y<lo) lo=y;if (y>hi) hi=y;}
     const rise=ramp(hi-lo,...RISE);
     if (!rise) continue;
+    const rock=ROCKS[kind(w+i*step,n+j*step)];
+    if (!rock) continue;
     // A bare slope is rock from a gentler angle in dry country, where nothing else keeps grass away; under leaves only a real wall is.
     const green=px?.at(w+i*step,n+j*step) && Number.isFinite(px.v)?ramp(px.v,.08,.3):.4;
     const from=rock.stand-(tile.region.arid?3:1)+green*(tile.region.arid?7:11);
@@ -73,5 +93,5 @@ export function findRock(tile,keepOff=()=>1) {
     bare[o]=v;
     if (v>.5) area+=step*step;
   }
-  return area<LEAST[0]*step*step?null:{kind,rock,bare,side,step,bounds:tile.dem.bounds,area};
+  return area<LEAST[0]*step*step?null:{kind,bare,side,step,bounds:tile.dem.bounds,area};
 }

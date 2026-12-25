@@ -24,7 +24,7 @@ test('a saved tile outlives a change it could not have come from, and no other',
 test('every file the tile workers fetch from the site counts, and what only the page loads does not',async()=>{
   const now=await tileVersion(),{files,modules}=await madeOf();
   const has=dir=>files.some(f=>f.startsWith(`public/assets/${dir}`));
-  for (const dir of ['roads/','buildings/','lidar/','streets/','ecoregions.json']) assert.ok(has(dir),dir);
+  for (const dir of ['roads/','buildings/','lidar/','streets/','ecoregions.json','bedrock.json']) assert.ok(has(dir),dir);
   for (const dir of ['game/','sky/']) assert.ok(!has(dir),dir);
   assert.notEqual(await withFile('public/assets/buildings/homes.bin'),now);
   assert.equal(await withFile('public/assets/game/people-2.glb'),now);

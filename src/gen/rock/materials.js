@@ -1,4 +1,4 @@
-// Main thread. One material for faces and stones: the kit's tones (kinds.js) under one of four scanned surfaces, laid on from three
+// Main thread. One material for faces and stones: the kit's tones (kinds.js) under one of five scanned surfaces, laid on from three
 // sides so nothing stretches on a wall. Lightness and relief are the scan's; no colour comes from it, nor from the aerial picture.
 import * as THREE from 'three';
 import data from '../../../public/assets/rock/stones.json' with {type:'json'};
@@ -8,7 +8,7 @@ import {uAnchor} from '../../render/anchor.js';
 import {SCANS} from './kinds.js';
 
 const SIZE=1024;
-/** Even grey until a place has rock: then the four scans are fetched, once. */
+/** Even grey until a place has rock: then the scans are fetched, once. */
 function scans(base) {
   const blank=new Uint8Array(4*SCANS.length).map((_,i)=>i%4===3?255:128),texture=new THREE.DataArrayTexture(blank,1,1,SCANS.length);
   const dress=t=>Object.assign(t,{format:THREE.RGBAFormat,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,anisotropy:4,colorSpace:THREE.NoColorSpace,needsUpdate:true});
@@ -53,7 +53,7 @@ vec3 rockTap(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide){
 const BODY=/* glsl */`
 {
   vec3 rx=dFdx(vRock),ry=dFdy(vRock),N=normalize(cross(rx,ry));
-  float layer=floor(vMark.a*3.+.5),size=layer<.5?5.6:layer<1.5?2.9:layer<2.5?4.3:5.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
+  float layer=floor(vMark.a*5.+.5),size=layer<.5?5.6:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
   vec3 f=abs(N);f*=f;f*=f;f/=f.x+f.y+f.z;
   float light=0.;vec3 bend=vec3(0.);
   if (f.x>.04) {vec3 t=rockTap(vRock.zy,rx.zy,ry.zy,size,layer,wide);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
@@ -65,8 +65,8 @@ const BODY=/* glsl */`
   // Iron in the rock and what water leaves on it: broad, and drawn out down the face.
   float stain=rNoise(vec2(along*.23,vRock.y*.31)+3.),run=rNoise(vec2(along*1.3,vRock.y*.11)+17.)*steep;
   vec3 c=diffuseColor.rgb*mix(1.,min(light,2.4),.85);
-  c*=mix(vec3(1.05,1.02,.98),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.6);
-  c*=1.-.34*smoothstep(.55,.95,run);
+  c*=mix(vec3(1.05,1.02,.98),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.32);
+  c*=1.-.3*smoothstep(.55,.95,run);
   c*=vMark.g;
   // Soil, moss and litter keep on what lies level and in the open.
   float lie=N.y+(rNoise(vRock.xz*1.9)-.5)*.35-(light-1.)*.12;
@@ -84,7 +84,7 @@ export function createRock(base) {
       p.vertexShader=p.vertexShader.replace('#include <common>',`#include <common>\nvarying vec3 vRock;varying vec4 vMark;varying vec2 vTurn;uniform vec4 uAnchor;${stone?'':'attribute vec4 aRock;'}`)
         .replace('#include <worldpos_vertex>',`#include <worldpos_vertex>\n${stone?`{
           vec3 sx=instanceMatrix[0].xyz,sz=instanceMatrix[2].xyz;float lx=length(sx);
-          vTurn=sx.xz/max(1e-4,lx);vMark=vec4(0.,1.,.5,0.);
+          vTurn=sx.xz/max(1e-4,lx);vMark=vec4(0.,1.,.5,.8);
           vRock=transformed*vec3(lx,length(instanceMatrix[1].xyz),length(sz))+fract(instanceMatrix[3].xyz*.37)*40.;
         }`:'vRock=(modelMatrix*vec4(transformed,1.)).xyz;vRock.xz=vRock.xz*uAnchor.xy+uAnchor.zw;vMark=aRock;vTurn=vec2(1.,0.);'}`);
       p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}`).replace('#include <color_fragment>',`#include <color_fragment>\n${BODY}`)

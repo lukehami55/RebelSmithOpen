@@ -21,6 +21,8 @@ Overture Maps Foundation, base, buildings and transportation themes (ODbL 1.0), 
 (c) OpenStreetMap contributors, Microsoft ML Buildings and other sources.
 https://docs.overturemaps.org/attribution/   https://www.openstreetmap.org/copyright
 OpenFreeMap / OpenMapTiles, (c) OpenStreetMap contributors (ODbL).
+Bedrock: USGS State Geologic Map Compilation, Data Series 1052, https://doi.org/10.5066/F7WH2N65 (public domain),
+reduced to one kind of rock per cell.
 USGS 3D Elevation Program: elevation and LiDAR point clouds (public domain). LiDAR is served by the
 USGS / Hobu Entwine archive on AWS Open Data.
 US EPA, Level III Ecoregions of the Conterminous United States (public domain).
@@ -74,6 +76,8 @@ Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal / Poly Haven, CC0. https:
 How often each sky comes: NOAA hourly climate normals 1991-2020, public domain.
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
+Rock faces and boulders: Poly Haven (marble_cliff_01, 02, 05 and 06, cliff_side, boulder_01 and
+namaqualand_boulder_03, 04 and 05), CC0 (re-encoded, simplified).
 Tree bark: Poly Haven (tree_small_02 by Rico Cilliers; bark_willow_02, japanese_sycamore and japanese_camphor_bark by
 Charlotte Baglioni; bark_brown_02 by Rob Tuytel; pine_bark by Dimitrios Savva), CC0.
 Vegetation, building and recreation assets: see assets/*/SOURCES.md.

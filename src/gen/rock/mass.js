@@ -197,16 +197,26 @@ export function contour(mass,[w,n,e,s],cell,wanted,out,paint,buried=()=>false) {
     paint(spot[0],spot[1],spot[2]);
     return c.v;
   };
+  // Quads first, then only those of pieces that hang together: a splinter no bigger than a few cells floats beside its block.
+  const quads=[],top=c=>{while (c.up) c=c.up;return c;};
   for (let q=0;q<edges.length;q+=5) {
-    const axis=edges[q],i=edges[q+1],j=edges[q+2],k=edges[q+3],flip=edges[q+4];
+    const axis=edges[q],i=edges[q+1],j=edges[q+2],k=edges[q+3];
     // Owned: the edge starts within the box or on the row just past it.
     if (i<1 || j<1 || i>ni-2 || j>nj-2) continue;
     const c=axis===0?[[i,j,k],[i,j-1,k],[i,j-1,k-1],[i,j,k-1]]:axis===1?[[i,j,k],[i-1,j,k],[i-1,j-1,k],[i,j-1,k]]:[[i,j,k],[i,j,k-1],[i-1,j,k-1],[i-1,j,k]];
     const list=c.map(([a,b,d])=>cells.get(key(a,b,d)));
     if (list.some(v=>!v)) continue;
+    quads.push(list,edges[q+4]);
+    const root=top(list[0]);
+    for (const v of list) {const r=top(v);if (r!==root) {r.up=root;root.size=(root.size ?? 0)+(r.size ?? 0);}}
+    root.size=(root.size ?? 0)+1;
+  }
+  for (let q=0;q<quads.length;q+=2) {
+    const list=quads[q],rim=list.some(c=>c.i<2 || c.j<2 || c.i>ni-4 || c.j>nj-4);
+    if (top(list[0]).size<14 && !rim) continue;
     if (list.every(c=>{if (c.hid===undefined) c.hid=buried(c.x/c.n,c.y/c.n,c.z/c.n);return c.hid;})) continue;
     const [a,b,d,f]=list.map(place);
-    if (flip) out.index.push(a,b,d,a,d,f);else out.index.push(a,d,b,a,f,d);
+    if (quads[q+1]) out.index.push(a,b,d,a,d,f);else out.index.push(a,d,b,a,f,d);
   }
 }
 /** Where in its cell the surface's planes meet: least squares about the middle of the crossings, held within the cell. */
