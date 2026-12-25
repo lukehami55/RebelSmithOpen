@@ -54,7 +54,6 @@ export function unit(sink,p,e,bay,t,{floor,foot=floor,lintel,upTo,back,code,colo
 
 function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
   const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.trim),F=e.F,L=e.len,k=p.seed>>>4,head=floor+Math.min(3,H-1.05),lintel=Math.min(head-.12,floor+2.72);
-  const warm=/^(desert|florida|california|highdesert)$/.test(p.district?.group) || /^(california|desert|highdesert|florida)$/.test(p.f.region?.biome);
   // Walk, soffit, and the walls that close its ends.
   polygon(T,[F(0,floor+.012,0),F(L,floor+.012,0),F(L,floor+.012,-DEPTH),F(0,floor+.012,-DEPTH)],rgb('#9b958a'),null,[FINISH.concrete,0]);
   polygon(T,[F(L,head,0),F(0,head,0),F(0,head,-DEPTH),F(L,head,-DEPTH)],mix(pal.upper,[.8,.78,.72],.5),null,PAINT);
@@ -92,7 +91,7 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
     box(N,F,s-.62,s+.62,head-.03,head,-DEPTH*.55-.07,-DEPTH*.55+.07,[.88,.82,.66],[-513-((seed+i*31)&255),FADE.trim],'u');
   }
   if (form==='skirt') {
-    const out=1.05,y0=head+.3,y1=top+.4,run=Math.hypot(out,y1-y0),roof=warm?'tile':k%2?'shingle':'seam',list=SKIRTS[roof],tint=p.finish.tint ?? rgb(list[(k>>>3)%list.length]);
+    const out=1.05,y0=head+.3,y1=top+.4,run=Math.hypot(out,y1-y0),{roof,tint}=skirtOf(p);
     polygon(sink.buf('bldgRoof'),[F(-.05,y0,out),F(L+.05,y0,out),F(L+.05,y1,-.02),F(-.05,y1,-.02)],tint,(_,i)=>[i%3?L:0,i<2?0:run],[ROOF[roof]*256+(seed&255)]);
     box(T,F,-.05,L+.05,head-.02,y0+.02,0,out,pal.coping,PAINT,'b');
     // The skirt's back and ends, seen from the roof and the side.
@@ -110,7 +109,7 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
     return;
   }
   // One long fascia. Every third shop and the largest stand up out of it.
-  const up=bays.map((b,i)=>b.anchor?1.25:(i+k)%3===0 && bays.length>3?.65:0),two=k%2===1,band=two?mix(pal.wall,pal.upper,.6):pal.wall;
+  const up=bays.map((b,i)=>lift(p,b,i,bays.length)),two=k%2===1,band=two?mix(pal.wall,pal.upper,.6):pal.wall;
   for (const [i,b] of bays.entries()) {
     const h=top+up[i],accent=up[i]?pal.upper:band;
     if (up[i]) {
@@ -124,15 +123,48 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
   box(sink.buf('bldgTrim','all',false),F,0,L,head-.03,head+.12,0,.06,pal.coping,PAINT,'b');
 }
 
+/** How far one shop of a stepped wall stands out and up, and in what. */
+function step(p,b,i,n,pal,top) {
+  const k=p.seed>>>4,j=(k+i*5)%7,codes=[pal.code,WALL.eifs,pal.code===WALL.brick?WALL.eifs:WALL.brick];
+  const proud=b.anchor?.75:n<3?0:j%3===0?.5:j%3===1?0:.22,up=top+(b.anchor?1.35:proud>.4?.85:proud?.4:0);
+  const brick=j%3===2,code=proud?codes[(j>>1)%3]:pal.code,colour=proud?brick && code===WALL.brick?rgb(['#8f5442','#7d4a3a','#a0674f'][j%3]):FIELD[(k+i*3)%FIELD.length]:i%2?mix(pal.wall,pal.upper,.5):pal.wall;
+  return {proud,up,code,colour};
+}
+/** How far one shop stands up out of a long fascia. */
+const lift=(p,b,i,n)=>b.anchor?1.25:(i+(p.seed>>>4))%3===0 && n>3?.65:0;
+/** The same front from afar: the steps, the skirt and the shade under the walk, in the colours of the near one. */
+export function stripFar(b,p,e,edges,{floor,top,form,pal,wall,roof}) {
+  const X=[0,0,0,0],F=e.F,bays=shopBays(p,e,edges,true),n=bays.length,head=floor+Math.min(3.05,top-floor-1.05),L=e.len;
+  if (form!=='steps') {
+    polygon(b,[F(.4,floor,.03),F(L-.4,floor,.03),F(L-.4,head,.03),F(.4,head,.03)],[.085,.08,.075],null,X);
+    if (form==='skirt') {
+      const s=skirtOf(p),y0=head+.25,y1=top+.4,out=1.05;
+      polygon(b,[F(0,y0,out),F(L,y0,out),F(L,y1,0),F(0,y1,0)],roof(ROOF[s.roof],s.tint),null,[0,0,0,2]);
+      for (const q of [0,L]) {const t=[F(q,y0,0),F(q,y0,out),F(q,y1,0)];polygon(b,q?t.reverse():t,wall(pal.code,pal.upper),null,X);}
+    } else for (const [i,q] of bays.entries()) {const h=lift(p,q,i,n);if (h) box(b,F,q.s0+.05,q.s1-.05,head,top+h,-.3,.32,wall(pal.code,pal.upper),X,'d');}
+    return;
+  }
+  for (const [i,q] of bays.entries()) {
+    const s=step(p,q,i,n,pal,top),c=wall(s.code,s.colour);
+    if (s.proud) box(b,F,q.s0+.04,q.s1-.04,head,s.up,-.3,s.proud,c,X,'d');
+    polygon(b,[F(q.s0+.7,floor,s.proud+.03),F(q.s1-.7,floor,s.proud+.03),F(q.s1-.7,head,s.proud+.03),F(q.s0+.7,head,s.proud+.03)],[.1,.105,.105],null,X);
+    if (s.proud>.1) for (const [l,r] of [[q.s0+.04,q.s0+.7],[q.s1-.7,q.s1-.04]]) box(b,F,l,r,floor-.2,head,0,s.proud,c,X,'bud');
+  }
+}
+function skirtOf(p) {
+  const k=p.seed>>>4,warm=/^(desert|florida|california|highdesert)$/.test(p.district?.group) || /^(california|desert|highdesert|florida)$/.test(p.f.region?.biome);
+  const roof=warm?'tile':k%2?'shingle':'seam',list=SKIRTS[roof];
+  return {roof,tint:p.finish.tint ?? rgb(list[(k>>>3)%list.length])};
+}
+
 function stepped(sink,p,e,bays,held,{floor,top,pal,seed,H,grade,under,open=9}) {
-  const T=sink.buf('bldgTrim'),B=sink.buf('bldgWall'),F=e.F,L=e.len,k=p.seed>>>4,n=bays.length,codes=[pal.code,WALL.eifs,pal.code===WALL.brick?WALL.eifs:WALL.brick];
+  const T=sink.buf('bldgTrim'),B=sink.buf('bldgWall'),F=e.F,L=e.len,k=p.seed>>>4,n=bays.length;
   const heads=floor+Math.min(H-1.15,3.05),own=pal.base ?? {code:WALL.stone,colour:STONE};
   for (const [i,b] of bays.entries()) {
-    const t=held.get(i) ?? null,w=b.s1-b.s0,j=(k+i*5)%7;
+    const t=held.get(i) ?? null,w=b.s1-b.s0;
     // The walk may fall along the row; each shop stands on its own stretch of it, under one line of lintels.
     const walk=grade?Math.max(floor-3.2,Math.min(floor,grade(b.s)+.05)):floor,y0=floor-walk>.12?walk:floor,head=Math.min(heads,y0+3.3);
-    const proud=b.anchor?.75:n<3?0:j%3===0?.5:j%3===1?0:.22,up=top+(b.anchor?1.35:proud>.4?.85:proud?.4:0);
-    const brick=j%3===2,code=proud?codes[(j>>1)%3]:pal.code,colour=proud?brick && code===WALL.brick?rgb(['#8f5442','#7d4a3a','#a0674f'][j%3]):FIELD[(k+i*3)%FIELD.length]:i%2?mix(pal.wall,pal.upper,.5):pal.wall;
+    const {proud,up,code,colour}=step(p,b,i,n,pal,top);
     under?.(b.s0,b.s1,Math.min(y0,floor));
     unit(sink,p,e,b,t,{floor:y0,foot:Math.min(y0,floor),lintel:head,upTo:top,back:0,code:pal.code,colour:pal.wall,base:own,seed,i,top});
     const G=proud?(s,y,o=0)=>F(s,y,o+proud):F,a=b.s0+.04,z=b.s1-.04;

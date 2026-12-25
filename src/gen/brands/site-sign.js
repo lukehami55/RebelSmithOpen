@@ -23,7 +23,7 @@ const line=t=>{
 export function siteLines(p) {
   const biz=p.biz;
   if (p.kind==='strip' && !p.brand && !p.wharf) return stripLines(p);
-  if (!biz && /^(pad|retail)$/.test(p.kind) && !p.b.name) {const t=soloTrade(p);return t && hashString(`sign ${p.id}`)%3?[line(t)]:null;}
+  if (!biz && /^(pad|retail|bigbox)$/.test(p.kind) && !p.b.name) {const t=soloTrade(p);return t && hashString(`sign ${p.id}`)%3?[line(t)]:null;}
   if (!biz) return p.kind==='school' || p.kind==='civic' || p.kind==='church'?named(p):null;
   const labelled=(biz.tenants ?? []).filter(t=>t.text || t.brand);
   if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...labelled.slice(0,4).map(line)];

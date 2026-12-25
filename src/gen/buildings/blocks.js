@@ -7,6 +7,7 @@ import {buildRingHouse} from './residential.js';
 import {buildHouse} from './house.js';
 import {exposedTables} from '../rooftop/flush.js';
 import {buildGarden} from '../rooftop/gardens.js';
+import {arrival} from './arrival.js';
 import {decksOf} from '../rooftop/decks.js';
 import {roofPieces} from '../rooftop/plan-roof.js';
 import {coveredByRoofPiece} from './flat.js';
@@ -33,6 +34,7 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     const shed={...p,kind:'shed'};
     return buildOutbuilding(sink,shed,tile)===false?buildRingHouse(sink,shed,tile,ctx,'poly'):undefined;
   }
+  arrival(sink,p,tile);
   if (p.parts && p.roofObjects) {
     // The parts builder has already settled each solid and cut the exposed
     // deck polygons. Keep those exact caps until the fittings are assembled.

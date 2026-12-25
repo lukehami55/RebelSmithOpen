@@ -9,6 +9,7 @@ import {worshipSites,worshipStyle} from './worship.js';
 import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {districtStyle,roofSample,MODELS} from './style.js';
+import {blocksOf,mallPlan} from './mall.js';
 import {finishOf} from './finishes.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -127,6 +128,15 @@ function bowl(b,tile) {
   if (found) b.kind='stadium';
   return found;
 }
+/** A big hall that a place record, or its own name, calls an arena. */
+function arena(b,tile) {
+  if (b.area<3500 || b.parts || !/^(|undefined|null|school|university|college|civic|public|sports_centre|sports_hall|entertainment|event_venue|arena)$/.test(`${b.kind ?? ''}`)) return false;
+  const found=/\b(arena|coliseum|field ?house)\b/i.test(b.name ?? '') && !/garage|parking|hotel|inn\b/i.test(b.name) || (tile.vectors.places ?? []).some(p=>/^(stadium_arena|arena|basketball_stadium|hockey_arena)$/.test(p.category) && p.confidence>.75 && inside(p.x,p.z,b.outer) && !(b.holes ?? []).some(h=>inside(p.x,p.z,h)));
+  if (found) b.kind='stadium';
+  return found;
+}
+/** A line round a whole ground whose stands are mapped too is the ground, not a building. */
+const grounds=(b,list)=>b.kind==='stadium' && b.area>5000 && list.reduce((t,o)=>o!==b && /^(stadium|grandstand)$/.test(o.kind) && o.area<b.area && inside(...o.outer.reduce((m,q)=>[m[0]+q[0]/o.outer.length,m[1]+q[1]/o.outer.length],[0,0]),b.outer)?t+o.area:t,0)>b.area*.25;
 const cache=new WeakMap();
 
 /** -> {buildings:[recipe], frontage:[...], byId:Map} */
@@ -142,7 +152,7 @@ export function planBuildings(tile) {
   planLandmarks(tile);
   // Stands, and buildings that start above the ground, are drawn by the parts kit whether or not anyone drew them as parts.
   for (const list of [tile.vectors.buildings,tile.vectors.nearBuildings ?? []]) for (const b of list) if (b.minHeight>2.2 && !/^(roof|canopy|carport)$/.test(b.kind) && b.height>b.minHeight+1 && !b.parts) b.parts=[{...b,part:true,parentId:b.id}];
-    else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
+    else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile) || arena(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
   const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs);
@@ -151,7 +161,7 @@ export function planBuildings(tile) {
   const records=[];
   for (const b of list) {
     // Gone since it was mapped.
-    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || removed.has(b) && !b.parts || tile.uprightBuildings?.has(b.id)) continue;
+    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || removed.has(b) && !b.parts || tile.uprightBuildings?.has(b.id) || grounds(b,list)) continue;
     const r=features(b,ctx,shape,tile);
     // Overture heights can themselves be derived from the old USGS cloud.
     const stale=absent.has(b.id) && !b.parts;
@@ -339,6 +349,12 @@ export function pumpRoof({b,kind,parts,reg},{places,roads}) {
     !r.service && r.points?.length>1 && project(r.points,...f.world(k*(o.w/2+4),0))?.distance<4));
 }
 
+/** A department store or a warehouse club in a hall of its own, which its outline alone takes for offices. */
+function bigStore(r,biz) {
+  const t=biz.anchor,brand=recipeById(t?.brand);
+  if (!t || r.f.area<2300 || r.f.height>22 || r.f.levels>4 || PUBLIC.test(r.b.kind) || /^(office|industrial|warehouse|hotel|apartments|residential)$/.test(r.b.kind) || !(t.place?.confidence>=.8)) return false;
+  return brand?.fit?.[0]>=1500 && r.f.area>=brand.fit[0]*.7 || /^(department_store|superstore|warehouse_store|home_improvement_store)$/.test(t.place.category);
+}
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
   if (!places.length) return;
@@ -370,6 +386,7 @@ function trade(records,places) {
       if (!biz.anchor?.place?.brand) biz.anchor=null;
       continue;
     }
+    if (/^(office|warehouse|civic)$/.test(r.kind) && bigStore(r,biz)) {r.kind='bigbox';r.parts=null;continue;}
     if (r.kind==='pad' && !biz.anchor && biz.tenants.length>1) r.kind='strip';
     else if (r.kind==='strip' && biz.anchor && biz.tenants.length<2 && r.f.area<950) r.kind='pad';
     else if (brand?.fit && r.kind==='warehouse' && r.f.area>=brand.fit[0] && r.f.area<=brand.fit[1]) r.kind=r.f.area>2400?'bigbox':'retail';
@@ -537,6 +554,10 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   p.shore=shore;
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
+  if (kind==='bigbox' && b.area>14000) p.mall=mallPlan(p,tile.vectors.places ?? [],ring=>{
+    const r=ring ?? reg.ring,xs=r.map(q=>q[0]),zs=r.map(q=>q[1]);
+    return roofSample(tile,r,(x,z)=>inside(x,z,r) && (ring || !blocksOf(reg.ring).some(q=>inside(x,z,q))),[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]);
+  });
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);

@@ -131,6 +131,8 @@ export function coveredByRoofPiece(pieces,ring,y,x,z) {
     return Math.abs(dx*c+dz*s)<q.w/2+1.25 && Math.abs(dz*c-dx*s)<q.d/2+1.25;
   });
 }
+/** Is this the glass over a mall's walk? No unit stands on it. */
+export const underGlass=(p,x,z)=>Boolean(p.roofGlass?.some(g=>Math.hypot(g.x-x,g.z-z)<g.r));
 export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,avoid=[]}={}) {
   const A=Math.abs(area(ring));
   if (A<55) return;
@@ -139,7 +141,7 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   if (seams) divisionCaps(sink,p,y,avoid);
   const emit=(kind,x,y,z,...args)=>{
     if (seams?.some(q=>overlapsRect(q,{x,z,w:args[1],d:args[3],angle:-args[0]},.35))) return;
-    if (p.roofPhoto && !p.roofPhoto.color(x,z)) return;
+    if (p.roofPhoto && !p.roofPhoto.color(x,z) || underGlass(p,x,z)) return;
     if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
   };

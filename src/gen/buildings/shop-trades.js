@@ -94,8 +94,8 @@ export function fillShops(p,e,bays,held) {
 
 /** The trade of a small building on its own, with no record and no name; null where it may be no shop at all. */
 export function soloTrade(p) {
-  if (!/^(pad|retail)$/.test(p.kind) || p.biz || p.brand || p.b?.name || p.wharf || p.clinic) return null;
+  if (!/^(pad|retail|bigbox)$/.test(p.kind) || p.mall || p.biz && !(p.kind==='bigbox' && !p.biz.tenants?.length) || p.brand || p.b?.name || p.wharf || p.clinic) return null;
   const z=p.f?.zone ?? {};
   if (!(z.commercial || z.retail || p.f?.lot?.parking>.1 || /^(retail|commercial|shop)$/.test(p.b?.kind)) || hashString(`solo ${p.id}`)%10>7) return null;
-  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,p.f.area>900?40:12))],{year:p.f.year || p.built?.year || 0,biome:p.f.region?.biome})[0];
+  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,p.f.area>900 || p.kind==='bigbox'?40:12))],{year:p.f.year || p.built?.year || 0,biome:p.f.region?.biome})[0];
 }

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradesOf,glassWords,fillShops} from './shop-trades.js';
+import {stripFar} from './stripfront.js';
+import {ringEdges} from './flat.js';
+import {Sink} from './mesh.js';
 import {siteLines} from '../brands/site-sign.js';
 import {BRANDS} from '../brands/catalogue.js';
 import {generateBuildings} from './index.js';
@@ -51,4 +54,14 @@ test('a strip across a tile seam says the same on its wall and on its road sign 
   assert.deepEqual(out.flatMap(o=>o.meta.errors),[]);
   const wall=new Set(out.flatMap(o=>o.meta.signs).map(s=>s.text));
   assert.ok(lines[0].filter(t=>t!=='SHOPPING CENTER').every(t=>wall.has(t)),`${lines[0]} | ${[...wall]}`);
+});
+
+test('from afar a strip keeps the steps, the skirt and the raised fascias of its near front',()=>{
+  const wall=(code,c)=>c,far=form=>{
+    const sink=new Sink(),b=sink.buf('bldgFar','far',false),e=ringEdges([[0,0],[60,0],[60,14],[0,14]]).find(q=>q.nz>.9);
+    const p={kind:'strip',id:'x',seed:77,f:{year:0,region:{biome:'midwest'}},finish:{},district:{group:'midwest'}},pal={code:0,wall:[.5,.5,.5],upper:[.6,.6,.6],coping:[.3,.3,.3]};
+    stripFar(b,p,{...e,role:'front'},[{...e,role:'front'}],{floor:0,top:5.4,form,pal,wall,roof:wall});
+    return sink.output().meshes[0].bounds;
+  };
+  for (const form of ['steps','skirt','walk']) {const q=far(form);assert.ok(q[4]>5.6 && q[4]<7,`${form} rises over the wall: ${q[4]}`);assert.ok(q[5]>14.2,`${form} stands out`);}
 });

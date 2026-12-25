@@ -1,14 +1,17 @@
 // Strip centres, big boxes, pads. Main-street blocks are in mainstreet.js.
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
 import {pane,OPEN,shopPane} from './openings.js';
-import {box,polygon} from './mesh.js';
+import {box,polygon,post} from './mesh.js';
+import {garden,gardenEnd} from './garden.js';
 import {gradeAlong,neighbourClearance} from './site.js';
 import {ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix} from './style.js';
-import {area as ringArea} from './poly.js';
+import {area as ringArea,inside} from './poly.js';
+import {asStore,blockAt,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn,shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
+import {soloTrade} from './shop-trades.js';
 import {stripForm,stripFront,walkRing} from './stripfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -46,12 +49,18 @@ export function buildRetail(sink,p,tile,ctx) {
     if (!skirt.crown) rooftopUnits(sink,p,ring,deck,random,{per:110,max:8,avoid:[]});
   } else if (pitch) emitPitch(sink,p,floor,pitch,{style:p.finish.tint?{...p.style,roof:tint,roofCode:2}:p.style,code:pal.code,colour:pal.wall,seed});
   else {
-    flatRoof(sink,{ring,holes,y:roofY,parapet,code:roof.code,colour:roof.colour,coping:pal.coping,seed,frame:reg.frame,inner:scale(pal.wall,.8)});
+    if (p.mall) mallRoof(sink,p,{y:roofY,top,code:roof.code,colour:roof.colour,seed});
+    else flatRoof(sink,{ring,holes,y:roofY,parapet,code:roof.code,colour:roof.colour,coping:pal.coping,seed,frame:reg.frame,inner:scale(pal.wall,.8)});
     courtyards(sink,holes,{y0:base,top:roofY,code:pal.code,colour:pal.wall,seed});
+    // Glass over a mall's walk; the units keep off it.
+    if (p.mall) p.roofGlass=skylit(sink,p,(x,z)=>inside(x,z,ring) && !holes.some(h=>inside(x,z,h))?roofY:null);
+    const lead=kind==='bigbox' && mainFront(edges),plot=lead && p.door?.s!=null && gardenEnd(p,lead,p.door.s);
+    if (plot) p.roofGlass=[4,12,20,28].map(d=>{const [x,z]=lead.at((plot.s0+plot.s1)/2,-d);return {x,z,r:(plot.s1-plot.s0)/2+1};});
     const avoid=raisedDecks(sink,p,{y0:roofY,code:pal.code,colour:pal.wall,roof});
     rooftopUnits(sink,p,ring,roofY,random,{per:kind==='bigbox'?420:150,max:kind==='bigbox'?26:14,avoid});
   }
   let ringIn=ring;
+  const stores=p.mall?storeFronts(p,edges):null,gates=[];
   const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high,roofSkirt:skirt};
@@ -69,10 +78,11 @@ export function buildRetail(sink,p,tile,ctx) {
     }
     else if (p.wharf && !shop && e!==drive && kind!=='bigbox' && wharfWall(sink,p,e,tile,{floor,top,seed,colour:pal.wall,code:pal.code,cap:false})) continue;
     else if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
-    else if (kind==='bigbox' && e===main && !r && !p.wharf && centre(p,e,edges)) {
+    else if (kind==='bigbox' && !p.mall && e===main && !r && !p.wharf && centre(p,e,edges)) {
       const [x,z]=e.at(e.len/2);
       stripFront(sink,p,e,edges,{...o,form:'steps',open:neighbourClearance(ctx,p.id,x,z,e.nx,e.nz,5)});
-    } else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
+    } else if (p.mall) mallWall(sink,p,e,o,{stores,gates});
+    else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (front && e===main && kind==='strip' && !pitch && !skirt && e.len>=15) {
@@ -248,7 +258,7 @@ export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup})
   }
 }
 
-export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
+export function bigBoxWall(sink,p,e,{floor,top,roofY,pal,random,seed,grade,main,store=false}) {
   const r=p.brand?recipeById(p.brand):null,code=r?pal.code:pal.code===WALL.brick?WALL.block:WALL.tilt,H=top-floor,low=floor+Math.min(1.2,H*.15),hi=top-Math.min(1.6,H*.18);
   wallQuad(sink,e,0,e.len,floor,low,pal.base?.code ?? code,pal.base?.colour ?? scale(pal.wall,.72),seed,{top,floor});
   wallQuad(sink,e,0,e.len,low,hi,code,pal.wall,seed,{top,floor});
@@ -288,8 +298,13 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
     display(c,floor+.02,door,3,OPEN.entrance,pal.frame,seed,.1);
     for (const k of [-1,1]) display(c+k*(gap+door)*.25,floor+.15,lite,2.87,OPEN.store,pal.frame,(seed+k*9)&255,.14);
     box(b,G,c-gap*.39,c+gap*.39,head-.018,head,.8,.96,[.82,.77,.63],[-513-(seed&255),0],'bflru');
+    // Bollards guard the doors.
+    const N=sink.near('bldgTrim',FADE.trim);
+    if (access(sink,e,c,gap*.5,3)) for (let i=0,m=Math.max(3,Math.round(gap/1.7));i<m;i++) {const [px,pz]=e.at(c-gap*.5+gap*(i+.5)/m,d+1.25);post(N,px,pz,Math.min(floor,grade?.(c) ?? floor)-.2,floor+.95,.1,.1,7,[.72,.53,.06],[FINISH.paint,FADE.trim],true);}
+    const plot=!store && gardenEnd(p,e,c);
+    if (plot) garden(sink,p,e,plot,{floor,top,roofY:roofY ?? top-1});
     // A coffee counter inside does not name the hall: a chain far too small for it has its sign beside the doors.
-    const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p));
+    const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p)) || (store?'':soloTrade(p)?.text ?? '');
     if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
     if (r?.stripes) {stripes(sink,e,0,a,hi+.02,r.stripes,.32);stripes(sink,e,z,e.len,hi+.02,r.stripes,.32);}
     // A bank, a coffee shop or a pharmacy within carries its own small name beside the doors.
@@ -303,6 +318,15 @@ export function bigBoxWall(sink,p,e,{floor,top,pal,random,seed,grade,main}) {
       {type:'prism',ring:[[c+gap/2,0],[z,0],[z,d],[c+gap/2,d]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'});
   } else if (e.role==='front' && e.len>12 && r?.stripes) stripes(sink,e,0,e.len,hi+.02,r.stripes,.32);
   else if (e.role==='rear' && e.len>12) docks(sink,p,e,{floor,top,pal,random,seed,grade,share:.45});
+}
+
+/** One wall of a mall: a big store's own, or the hall's with its gate. */
+export function mallWall(sink,p,e,o,{stores,gates}) {
+  const b=blockAt(p,...e.at(e.len/2,-1));
+  if (b) {bigBoxWall(sink,asStore(p,b),e,{...o,top:o.top+(o.massed?0:b.lift),pal:b.pal,main:stores.get(b)===e.key || stores.get(b)===e,store:true});return;}
+  bigBoxWall(sink,{...p,biz:null},e,{...o,main:false});
+  const g=o.top-o.floor>4.2 && gateOn(p,e,gates);
+  if (g) gate(sink,e,g.s,g.w,{...o,name:p.mall.name,colour:p.finish.pal.wall});
 }
 
 /** A bank of dock doors with seals, and man doors. */
