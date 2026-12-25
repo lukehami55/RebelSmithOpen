@@ -8,8 +8,9 @@ import {decomposeSkew} from './skew.js';
 import {worshipSites,worshipStyle} from './worship.js';
 import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
-import {districtStyle,roofSample,MODELS} from './style.js';
+import {biomeGroup,districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
+import {giveType,raisedFloor} from './types.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
@@ -269,6 +270,8 @@ function houseForms(records,tile) {
     if (r.f.form || n || r.obs || r.f.height>=2.4 && r.f.height<=12.5) return;
     const group=tile.housing?.at(r.f.x,r.f.z);
     if (group?.low!==undefined) r.f.form=usualForm(group,r.f.area,rng((r.f.seed^0x2b5f)>>>0)());
+    // Of the small low houses of 1932 to 1958 where winters are cold, a good part had rooms under a steep roof.
+    if (r.f.form==='ranch' && group.year>=1932 && group.year<1958 && r.f.area<125 && ['northeast','midwest'].includes(biomeGroup(tile.region.biome)) && rng((r.f.seed^0x4ca9)>>>0)()<.4) r.f.form='cape';
   });
   for (const r of records) if (r.obs) delete r.obs.own;
 }
@@ -495,8 +498,9 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
-  const slab=isSlab(tile.region) && kind!=='rowhouse',raise=slab?0:raisedBasement(obs,f),lift=floorLift(slab)+raise;
-  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=datedOf(f,builtOf(f,tile.housing,ctx,shore)),era=eraOf(f,built),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
+  const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),built=datedOf(f,builtOf(f,tile.housing,ctx,shore)),era=eraOf(f,built);
+  const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
+  const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
@@ -537,10 +541,11 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   p.shore=shore;
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
+  if (kind==='house' && !p.flat) giveType(p);
   if (['house','mobilehome','rowhouse','townhouse','tripledecker'].includes(kind)) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
-    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip),
+    const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip),look:p.look,
       seed:f.seed,year:built?.year ?? 1975,tall:f.levels>=2 || b.height>=6.2 || !f.levels && !b.height && (built?.low ?? .6)<.5};
     // A row house opens at one end of its front, whichever builder it goes to.
     const atEnd=()=>{const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],run=nu?v1-v0:u1-u0,s=Math.max(0,run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);return [(u0+u1)/2+nu*(u1-u0)/2-nv*s,(v0+v1)/2+nv*(v1-v0)/2+nu*s];};

@@ -36,17 +36,22 @@ export function planFrontFences(houses,tile,{room,year}) {
     const [a,b]=h.fix,street=salt=>hashPoint(Math.round(a/FAR),Math.round(b/FAR),salt)/4294967296,random=rng((h.seed^0x7f3d)>>>0);
     // Two thirds of the chance is the street's: a closed street has most of its yards closed.
     const habit=street(311),own=random(),share=odds[age]*(habit<.3?2.2:.49);
-    if (own>share) continue;
-    const kind=street(313)<.6?weighted(()=>street(317),kinds):weighted(random,kinds);
-    const [x,z]=f.at(f.hu,0),front=frontLine(tile,{x,z,dirX:f.ux,dirZ:f.uz,half:f.hv,left:h.sides[-1].reach,right:h.sides[1].reach});
+    // Old streets were cut into the slope: where the lawn stands over the sidewalk a low wall often holds it.
+    const held=built<1946 && street(331)<.7 && own<.7;
+    if (own>share && !held) continue;
+    const bank=held?rising(tile,f,h):null;
+    if (own>share && !bank) continue;
+    const kind=bank?'wall':street(313)<.6?weighted(()=>street(317),kinds):weighted(random,kinds);
+    const [x,z]=f.at(f.hu,0),front=bank?.front ?? frontLine(tile,{x,z,dirX:f.ux,dirZ:f.uz,half:f.hv,left:h.sides[-1].reach,right:h.sides[1].reach});
     if (!front) continue;
     if (kind==='hedge') {hedges.push({points:front.line,high:random()<.65?.75+.35*random():1.15+.5*random(),home:[f.x,f.z]});continue;}
     const style=kind==='wall'?'block':kind,colour=kind==='chain'?'galv':kind==='picket'?'white':kind==='iron'?'black':random()<.6?'block':'stucco';
-    const add=(points,free=room(points))=>{for (const [s0,s1] of free) {const part=cutLine(points,s0,s1),run=runFence({points:part,style,height:HEIGHT[style],colour});if (run) runs.push({home:[f.x,f.z],run});}};
+    const add=(points,free=room(points))=>{for (const [s0,s1] of free) {const part=cutLine(points,s0,s1),run=runFence({points:part,style,height:bank?.high ?? HEIGHT[style],colour});if (run) runs.push({home:[f.x,f.z],run});}};
     // Too much in the way (a tree, a pole, the drive) and it is no fence but a stub on the lawn.
     const [p0,p1]=front.line,long=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]),free=room(front.line);
     if (free.reduce((t,[s0,s1])=>t+s1-s0,0)<Math.max(4,long*.5)) continue;
     add(front.line,free);
+    if (bank) continue;
     // Back along both sides to the line of the front wall, unless next door has just built the same one.
     for (const k of [0,1]) {
       if (k?free.at(-1)[1]<long-.8:free[0][0]>.8) continue;
@@ -56,6 +61,17 @@ export function planFrontFences(houses,tile,{room,year}) {
     }
   }
   return {runs,hedges};
+}
+/** The front line of a yard that stands .4 to 1.3 m over the sidewalk within its first steps, and the wall that holds it. */
+function rising(tile,f,h) {
+  const [x,z]=f.at(f.hu,0),front=frontLine(tile,{x,z,dirX:f.ux,dirZ:f.uz,half:f.hv,left:h.sides[-1].reach,right:h.sides[1].reach});
+  if (!front) return null;
+  let least=Infinity,sum=0;
+  for (const t of [.2,.5,.8]) {
+    const px=front.line[0][0]+(front.line[1][0]-front.line[0][0])*t,pz=front.line[0][1]+(front.line[1][1]-front.line[0][1])*t,rise=tile.height(px-f.ux*2,pz-f.uz*2)-tile.height(px+f.ux*.3,pz+f.uz*.3);
+    least=Math.min(least,rise);sum+=rise/3;
+  }
+  return least>.4 && sum<1.3?{front,high:Math.round(Math.min(.95,sum*.85+.1)*20)/20}:null;
 }
 function cutLine([a,b],s0,s1) {
   const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,at=s=>[a[0]+(b[0]-a[0])*s/l,a[1]+(b[1]-a[1])*s/l];

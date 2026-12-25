@@ -5,55 +5,68 @@ import {WALL,FINISH,rgb,scale} from './style.js';
 import {edgeBoards,finishHouseTrim,recordDetail} from './house-edges.js';
 import {well,fitDoorNumber} from './house-joinery.js';
 import {heightAt,topAt} from './roof.js';
+import {rng} from '../../core/rng.js';
 
-export function chimney(sink,{p,place,d,style,random,base,seed,old}) {
-  const g=p.district.group;
-  const chance=old?.75:{florida:.04,desert:.14,california:.4,texas:.5,south:.4,northeast:.5,northwest:.45,midwest:.34}[g];
-  if (p.kind==='mobilehome' || random()>chance) return;
-  const m=d.solids[0],[u0,v0,u1,v1]=m.rect,along=m.axis==='u',w=.5+random()*.22,t=.34+random()*.08;
-  const brick=old || style.code===WALL.brick || random()<.4;
-  const colour=brick?(style.code===WALL.brick?style.wall:rgb(['#7d4a3b','#8a5443','#6f4034'][Math.floor(random()*3)])):style.wall;
-  const code=brick?WALL.brick:style.code;
-  const outside=!m.hipped && m.type==='gable' && random()<.5;
-  const end=random()<.5?0:1;
-  // On the ridge, offset a little down the back slope; or against a gable wall.
-  let cu,cv;
-  const back=d.front;
-  if (outside) {
-    if (along) {cu=end?u1+t*.8:u0-t*.8;cv=(v0+v1)/2+(v1-v0)*.12*(back===1?-1:1);}
-    else {cv=end?v1+t*.8:v0-t*.8;cu=(u0+u1)/2+(u1-u0)*.12*(back===0?-1:1);}
-    // Never up the face of the house: the street end keeps its door, garage and windows.
-    const side=along?(end?0:2):end?1:3;
-    if (side===d.front) return;
-    const inner=d.solids.some((s,i)=>i && s.walls && cu>s.rect[0]-t && cu<s.rect[2]+t && cv>s.rect[1]-t && cv<s.rect[3]+t);
-    if (inner) return;
-  } else {
-    const k=.3+random()*.4;
-    cu=along?u0+(u1-u0)*k:(u0+u1)/2+.7;cv=along?(v0+v1)/2+.7:v0+(v1-v0)*k;
+/**
+ * Where the chimney stands, by the type of house (types.js) or by the habits of the region: through the ridge, against an end wall, or on the
+ * front. -> {u,v,hu,hv,side (the wall it leans on, or null), w,t, look, anchor (keeps windows clear)}, or null
+ */
+export function planChimney(p,d,faces,clear,taken=[]) {
+  if (p.kind==='mobilehome') return null;
+  const random=rng((p.f.seed^0x4c1e)>>>0),g=p.district.group,old=p.era==='old',look=p.look?.win?p.look.chimney:null;
+  let at=look?.at ?? 'none',w=look?.w ?? .3+random()*.2;
+  if (!look) at=random()<(old?.75:{florida:.04,desert:.14,california:.4,texas:.5,south:.4,northeast:.5,northwest:.45,midwest:.34}[g])?(random()<.5?'end':'ridge'):'none';
+  else if (random()>({florida:.2,desert:.5,california:.8,texas:.8}[g] ?? 1)) at='none';
+  if (at==='none') return null;
+  const m=d.solids[0],t=.36;
+  if (at!=='ridge') {
+    const sides=at==='front'?[d.front]:random()<.5?[(d.front+1)%4,(d.front+3)%4]:[(d.front+3)%4,(d.front+1)%4];
+    for (const side of sides) {
+      const list=faces.filter(f=>f.side===side && !d.solids[f.solid].dormer && !d.solids[f.solid].rot && d.solids[f.solid].eave>2.3).flatMap(f=>f.spans.filter(q=>q.ground).map(q=>({f,q,len:q.s1-q.s0}))).filter(q=>q.len>w*2+1.4 && (at!=='front' || Math.abs(q.q.t0-q.q.t1)<.05)).sort((a,b)=>b.len-a.len).slice(0,3);
+      for (const {f,q,len} of list) {
+        const l=f.line,mid=(q.s0+q.s1)/2,door=d.door && (d.door.u-l.u)*l.ru+(d.door.v-l.v)*l.rv,off=k=>door==null?k:Math.abs(q.s0+len*k-door);
+        // On the front it stands beside the door, and leaves the rest of the wall to the windows.
+        const tries=at==='front'?[.2,.3,.4,.5,.6,.7,.8].sort((a,b)=>off(a)-off(b)):[.5+(random()<.5?-.1:.1),.35,.65];
+        for (const k of tries) {
+          const s=at==='front'?q.s0+len*k:mid+len*(k-.5),u=l.u+l.ru*s,v=l.v+l.rv*s;
+          if (s-w<q.s0+.3 || s+w>q.s1-.3 || taken.some(a=>a.side===side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12 && Math.abs((a.u-u)*l.ru+(a.v-v)*l.rv)<a.w/2+w+(at==='front'?1:.45)) || clear(f,s)<1.7) continue;
+          const o=t*.8;
+          return {u:u+l.nu*o,v:v+l.nv*o,hu:l.ru?w:t,hv:l.ru?t:w,side,line:l,s,w,t,clad:look?.clad,anchor:{side,u,v,w:w*2+(look?.clad || at==='front'?.3:.9),top:99}};
+        }
+      }
+    }
+    if (at==='front' || look?.clad) return null;
   }
-  const hu=along?t:w,hv=along?w:t;
+  const [u0,v0,u1,v1]=m.span,along=m.axis==='u',k=.36+random()*.28,back=[-1,-1,1,1][d.front];
+  const u=along?u0+(u1-u0)*k:(u0+u1)/2+(d.front%2?.55:.55*back),v=along?(v0+v1)/2+(d.front%2?.55*back:.55):v0+(v1-v0)*k,c=Math.min(.46,w);
+  return {u,v,hu:along?c:.32,hv:along?.32:c,side:null,w:c,t:.32};
+}
+export function chimney(sink,{flue,place,d,style,base,seed}) {
+  const {u:cu,v:cv,hu,hv,side}=flue,m=d.solids[0],[u0,v0,u1,v1]=m.span,brick=flue.clad!=='wall' && style.code!==WALL.stucco,own=style.code===WALL.brick || style.code===WALL.stone;
+  const colour=brick?(own?style.wall:style.wainscot?.code===WALL.brick || style.wainscot?.code===WALL.stone?style.wainscot.colour:rgb(['#7d4a3b','#8a5443','#6f4034','#86594a'][seed%4])):style.wall;
+  const code=brick?(own?style.code:style.wainscot?.code===WALL.stone?WALL.stone:WALL.brick):style.code;
   // Clear of every roof round it, not only the main one: a dormer or wing over the stack would swallow it.
-  let ridge=Math.max(heightAt(m,cu,cv),heightAt(m,(u0+u1)/2,(v0+v1)/2));
-  for (const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1],[0,0]]) for (const r of [0,.9]) ridge=Math.max(ridge,topAt(d.solids,cu+a*(hu+r),cv+b*(hv+r)));
-  const top=ridge+.75;
-  const low=outside?base:topAt(d.solids,cu,cv)-1;
-  stack(sink,place,cu,cv,hu,hv,low,top,colour,code,seed);
-  if (outside && brick && !m.rot) {
-    // Corbel from a wider exterior breast into the shaft below the eaves.
-    const shoulder=Math.min(top-.85,m.eave-.2),b=sink.near('bldgTrim',FADE.fine);
-    const F=(s,y,o)=>place.at(cu+s,cv+o,y);
-    const stretch=along?[.035,.16]:[.16,.035];
-    const G=(s,y,o)=>{
-      const blend=Math.min(1,Math.max(0,(shoulder+.32-y)/.32));
-      return F(s*(hu+stretch[0]*blend),y,o*(hv+stretch[1]*blend));
-    };
-    box(b,G,-1,1,low,shoulder,-1,1,colour,[FINISH.concrete,FADE.fine],'ud');
-    box(b,G,-1,1,shoulder,shoulder+.32,-1,1,colour,[FINISH.concrete,FADE.fine],'ud');
-  }
+  // Against a wall it clears the roof within three metres of it, as the fire code asks.
+  let ridge=side!==null?-Infinity:Math.max(heightAt(m,Math.max(u0,Math.min(u1,cu)),Math.max(v0,Math.min(v1,cv))),heightAt(m,(u0+u1)/2,(v0+v1)/2));
+  for (const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1],[0,0]]) for (const r of side===null?[0,.9]:[0,.9,1.8,2.6]) ridge=Math.max(ridge,topAt(d.solids,cu+a*(hu+r),cv+b*(hv+r)));
+  const top=ridge+(brick?.8:.5),low=side===null?topAt(d.solids,cu,cv)-1:base;
+  if (side!==null && brick) {
+    // A wide breast by the hearth, drawn in over the sloping shoulders of the smoke chamber.
+    const F=place.face(flue.line),wall=sink.buf('bldgWall'),shoulder=Math.min(top-1.6,Math.max(1.9,m.eave*.55)),W=flue.w*1.5,w=flue.w*.82,rise=(W-w)*1.15,o=flue.t*1.8,s=flue.s;
+    const quad=(pts,uv)=>polygon(wall,pts,colour,(_,i)=>uv[i],(_,i)=>[Math.max(0,top-uv[i][1]),code*256+seed]),line=[[-W,low],[-W,shoulder],[-w,shoulder+rise],[-w,top]];
+    for (let i=1;i<4;i++) {
+      const [a,y0]=line[i-1],[b,y1]=line[i];
+      if (i!==2 || W>w) quad([F(s+a,y0,o),F(s-a,y0,o),F(s-b,y1,o),F(s+b,y1,o)],[[a,y0],[-a,y0],[-b,y1],[b,y1]]);
+      quad([F(s+a,y0,-.1),F(s+a,y0,o),F(s+b,y1,o),F(s+b,y1,-.1)],[[0,y0],[o,y0],[o,y1],[0,y1]]);
+      quad([F(s-a,y0,o),F(s-a,y0,-.1),F(s-b,y1,-.1),F(s-b,y1,o)],[[0,y0],[o,y0],[o,y1],[0,y1]]);
+    }
+    quad([F(s+w,m.eave-.4,-.1),F(s-w,m.eave-.4,-.1),F(s-w,top,-.1),F(s+w,top,-.1)],[[0,m.eave],[w*2,m.eave],[w*2,top],[0,top]]);
+  } else stack(sink,place,cu,cv,hu,hv,low,top,colour,code,seed);
+  const k=side!==null && brick?.82:1,cu2=side===null || !brick?cu:cu+flue.line.nu*(flue.t*.9-.05-flue.t*.8),cv2=side===null || !brick?cv:cv+flue.line.nv*(flue.t*.9-.05-flue.t*.8),au=side===null || !brick?hu:flue.line.ru?flue.w*k:(flue.t*1.8+.1)/2,av=side===null || !brick?hv:flue.line.ru?(flue.t*1.8+.1)/2:flue.w*k;
   if (!brick) box2(sink,place,cu,cv,hu+.05,hv+.05,top,top+.08,scale(style.trim,.5),[FINISH.metal,0]);
   else {
-    box2(sink,place,cu,cv,hu+.06,hv+.06,top,top+.1,[.36,.34,.31],[FINISH.concrete,0]);
-    box2(sink,place,cu,cv,.13,.13,top+.1,top+.36,[.3,.13,.08],[FINISH.concrete,FADE.eave],sink.near('bldgTrim',FADE.eave));
+    box2(sink,place,cu2,cv2,au+.06,av+.06,top,top+.1,[.36,.34,.31],[FINISH.concrete,0]);
+    box2(sink,place,cu2,cv2,.13,.13,top+.1,top+.36,[.3,.13,.08],[FINISH.concrete,FADE.eave],sink.near('bldgTrim',FADE.eave));
   }
 }
 export function stack(sink,place,cu,cv,hu,hv,y0,y1,colour,code,seed) {
@@ -72,7 +85,7 @@ export function box2(sink,place,cu,cv,hu,hv,y0,y1,colour,extra,buf=sink.buf('bld
 }
 
 export function roofVents(sink,{place,d,random}) {
-  const m=d.solids[0],[u0,v0,u1,v1]=m.rect,along=m.axis==='u',rear=d.front;
+  const m=d.solids[0],[u0,v0,u1,v1]=m.span,along=m.axis==='u',rear=d.front;
   const yaw=-place.frame.angle;
   const n=1+Math.floor(random()*2);
   // Plumbing stacks and box vents sit on the slope away from the street.

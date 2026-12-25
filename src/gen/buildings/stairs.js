@@ -57,14 +57,16 @@ function timber(sink,{n,rise,run,foot},{F,s,half,from,start,colour,open=false}) 
   const b=sink.buf('bldgTrim'),x=[FINISH.wood,0],e=sink.near('bldgTrim',FADE.eave),xe=[FINISH.wood,FADE.eave];
   const t=.034,end=start+n*run,slope=rise/run,depth=.2/Math.cos(Math.atan(slope)),side=scale(colour,.86);
   const under=o=>from-rise-t-slope*(o-start)-depth,floor=foot+.02;
-  const lines=half>.55?[-1,0,1]:[-1,1];
+  // Behind closed risers only the outer cheek of a stringer is ever seen.
+  const lines=open && half>.55?[-1,0,1]:[-1,1];
   for (const k of lines) {
     const at=s+k*(half-.03),w=.019,buf=k===0?e:b,xx=k===0?xe:x;
     // The board, slice by slice between notches (each slice is convex): flat notch on top, the sloped underside or the pad below.
     for (let i=1;i<=n;i++) {
       const o0=start+(i-1)*run,o1=o0+run,y=from-i*rise-t,lo=o=>Math.max(under(o),floor),cut=under(o0)>floor && under(o1)<floor?o0+(under(o0)-floor)/slope:null;
       const ring=[[o0,y],[o1,y],[o1,lo(o1)],...(cut?[[cut,floor]]:[]),[o0,lo(o0)]];
-      for (const d of [-w,w]) {const pts=ring.map(([o,yy])=>F(at+d,yy,o));polygon(buf,d<0?pts.slice().reverse():pts,side,null,xx);}
+      for (const d of open?[-w,w]:[k*w]) {const pts=ring.map(([o,yy])=>F(at+d,yy,o));polygon(buf,d<0?pts.slice().reverse():pts,side,null,xx);}
+      if (!open) continue;
       // Riser face of the notch, and the underside.
       const above=i===1?from-.04:from-(i-1)*rise-t;
       polygon(buf,[F(at-w,y,o0),F(at+w,y,o0),F(at+w,above,o0),F(at-w,above,o0)],side,null,xx);
@@ -74,10 +76,10 @@ function timber(sink,{n,rise,run,foot},{F,s,half,from,start,colour,open=false}) 
   }
   for (let i=1;i<=n;i++) {
     const top=from-i*rise,o=start+(i-1)*run;
+    if (!open) {box(b,F,s-half,s+half,top-t,top,o+.004,o+run+.025,colour,x,'b');box(e,F,s-half+.02,s+half-.02,top,top+rise-t,o+.005,o+.024,side,xe,'u');continue;}
     // Two boards, the outer one carried a little past the stringer: the nosing.
     box(b,F,s-half,s+half,top-t,top,o+.004,o+run/2-.004,colour,x,'');
     box(b,F,s-half,s+half,top-t,top,o+run/2+.004,o+run+.025,colour,x,'');
-    if (!open) box(e,F,s-half+.02,s+half-.02,top,top+rise-t,o+.005,o+.024,side,xe,'u');
   }
   // Footing pad.
   box(sink.buf('bldgTrim'),F,s-half-.1,s+half+.1,foot-.25,foot+.02,Math.min(end-.4,start+(from-rise-t-depth-floor)/slope-.1),end+.4,[.42,.41,.38],[FINISH.concrete,0],'d');
