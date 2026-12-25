@@ -352,6 +352,14 @@ export function generateProps(tile) {
       const o=edge.half*(seed%2?.3:-.3),x=p.x-p.dz*o,z=p.z+p.dx*o;
       if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.004,z,0);
     });
+    // Two or three valve lids of the water main where a street leaves a crossing.
+    if (urban && !edge.freeway && !edge.bridge && edge.a?.edges?.length>2 && edge.length-edge.trimA-edge.trimB>24) {
+      const p=pointAt(edge.points,edge.trimA+5+seed%4),side=seed%3?1:-1;
+      for (let i=0;i<2+seed%2;i++) {
+        const f=(i%2)*.62+.1*i,o=side*(edge.half*.52+i*.31),x=p.x+p.dx*f-p.dz*o,z=p.z+p.dz*f+p.dx*o;
+        if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.003,z,0,{sx:.4,sz:.4});
+      }
+    }
     if (edge.density>3 && edge.curbed && !edge.freeway) {
       let k=0;
       along(23,.37,p=>{

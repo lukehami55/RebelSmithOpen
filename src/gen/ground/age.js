@@ -1,10 +1,10 @@
 // How worn pavement looks: one step of the kit's scale for each street and each mapped lot, read over the whole of it,
 // eased together where they meet. Elsewhere the smooth field of the country round. No patch begins at a tile's edge.
 import {overlaps} from '../../data/geography.js';
-import {samples} from '../../core/line.js';
 import {decide,evidenceOf} from '../../world/feature-evidence.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
-import {readRoads,readingStretch} from '../roads/network.js';
+import {readRoads} from '../roads/network.js';
+import {asphaltLevel,pavementLevel} from '../roads/pavement.js';
 import {corridor,fromRing} from './clip.js';
 import {createGrid,fillPolygon} from './raster.js';
 
@@ -23,45 +23,28 @@ function middle(counts,n) {
 }
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
 
-// A street's age is as fine as its photograph: the middle of its own readings, not one of four steps, so that no two streets of a town
-// are quite alike and none is a step darker than the next for two shades of grey.
-const levelOf=l=>Math.max(.08,Math.min(.92,.14+(l-85)*.0096));
-function streetLevel(tile,road) {
-  const {imagery}=tile,counts=new Uint16Array(256),c=[0,0,0];
-  let n=0;
-  for (const p of samples(readingStretch(road.read ?? road.points),4)) for (let o=-1.5;o<=1.5;o+=1.5) {
-    if (!imagery.color(p.x-p.dz*o,p.z+p.dx*o,c)) continue;
-    const l=c[0]*.3+c[1]*.59+c[2]*.11;
-    if (l>55 && grey(c[0],c[1],c[2])) {counts[Math.min(255,l|0)]++;n++;}
-  }
-  if (n<=8) return null;
-  let l=0;
-  for (let k=n>>1;k>=counts[l];l++) k-=counts[l];
-  // Grip and suspension read the same age. Keep this measurement
-  // independent of any cosmetic finish on the street material.
-  return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,levelOf(l));
-}
-
 /** Byte map of age over bounds at size^2. */
 export function pavementAge(tile,bounds,size,aggregate=null) {
   const out=new Uint8Array(size*size).fill(120),{imagery,vectors}=tile;
   if (!imagery) return out;
-  const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Float32Array),{cols,rows,data,bounds:[w,n]}=grid,ground=groundToneOf(imagery),q={};
+  const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Float32Array),{cols,rows,data,bounds:[w,n]}=grid,ground=groundToneOf(imagery),q={},state=tile.housing?.at?.((w+area[2])/2,(n+area[3])/2)?.state ?? 0;
   // Start on the background reading and overwrite it with the measured
   // corridors and lots. This grid is also the first blur buffer.
   for (let r=0;r<rows;r+=4) for (let k=0;k<cols;k+=4) {
-    const a=Math.max(.1,Math.min(.9,(ground(w+k*STEP,n+r*STEP,q).pave-72)/100));
+    const a=asphaltLevel({state,light:ground(w+k*STEP,n+r*STEP,q).pave});
     for (let j=r;j<Math.min(rows,r+4);j++) for (let i=k;i<Math.min(cols,k+4);i++) data[j*cols+i]=a;
   }
-  const known=readRoads(vectors.roads,tile.padded);
+  const known=readRoads(vectors.roads,tile.padded),later=[];
   for (const road of vectors.roads.filter(r=>HALF[r.cls] && r.cls!=='service' && overlaps(r.box,area,12) && known.has(r)).sort((a,b)=>RANK[b.cls]-RANK[a.cls] || (String(a.id)<String(b.id)?-1:1))) {
-    const v=streetLevel(tile,road);
+    const v=pavementLevel(tile,road);
     const through=aggregate && (road.cls==='motorway' || road.cls==='trunk') && !road.bridge && !road.tunnel;
     if (v==null && !through) continue;
     const rings=corridor(road.points,HALF[road.cls]+3,{cap:'butt'}).map(fromRing);
-    if (v!=null) fillPolygon(grid,rings,v);
+    // Where a way is cut in two the cells on the cut belong to neither: each half first reaches a little over it.
+    if (v!=null) {fillPolygon(grid,corridor(road.points,HALF[road.cls]+3,{cap:'square'}).map(fromRing),v);later.push([rings,v]);}
     if (through) fillPolygon(aggregate,rings,218);
   }
+  for (const [rings,v] of later) fillPolygon(grid,rings,v);
   const evidence=evidenceOf(tile);
   for (const lot of vectors.parking) {
     if (!overlaps(lot.box,area)) continue;

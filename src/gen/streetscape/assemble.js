@@ -2,6 +2,8 @@ import {spaceOf} from '../../world/clearance.js';
 import {grow,cut,rectFrame,insideShape,makeFrame,circleRing} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
 import {lengthOf,pointAt,project,walker} from '../../core/line.js';
+import {anchorOf,toAnchor} from '../../core/anchor.js';
+import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {sitesOf} from '../../data/sites.js';
 import {neighbours} from '../roads/gores.js';
@@ -148,6 +150,22 @@ function calms(tile,paint,relief) {
   return existing.length;
 }
 
+/**
+ * Slabs of other years: a pale one poured last summer, a dark one no machine has washed; and in an old town roots have lifted some a
+ * thumb's breadth (the shadow of the step) and grass has found the joint. p: the slab's first joint, q: its far end, a, b: its reach left and right.
+ */
+function agedSlab(paint,tile,p,q,a,b,pitch) {
+  const [u,v]=toAnchor(p.x,p.z,anchorOf(tile.origin)),k=hashPoint(Math.round(u),Math.round(v),431)/4294967296,old=Math.max(0,Math.min(1,(1995-(tile.housing.at(p.x,p.z)?.year ?? 1975))/45));
+  const slab=color=>paint.polygon([p.x,p.z],p.dx,p.dz,[[.02,-a],[pitch-.02,-a],[pitch-.02,b],[.02,b]],color);
+  const whole=p.dx*q.dx+p.dz*q.dz>.998 && [-a+.05,b-.05].every(o=>tile.surfaceAt(q.x-q.dz*o,q.z+q.dx*o)==='sidewalk');
+  if (whole && k<.05) slab([.56,.548,.515]);
+  else if (whole && k<.08+.16*old) slab([.052,.05,.046]);
+  if (k>1-.09*old) paint.polygon([p.x,p.z],p.dx,p.dz,[[.012,-a],[.05,-a],[.03,b],[.012,b]],[.07,.066,.06]);
+  else if (k>.97-.36*old) {
+    const from=-a+(a+b)*.1*(k*97%5),to=Math.min(b,from+(a+b)*(.25+.5*(k*53%1)));
+    paint.polygon([p.x,p.z],p.dx,p.dz,[[-.03,from],[.025,from+.05],[.03,to],[-.02,to-.06]],[.13,.17,.07]);
+  }
+}
 export function assembleStreet(tile,plan) {
   const pieces=[],relief=[],meta={},paint=new Paint(tile.bounds,tile.field),space=spaceOf(tile);
   const inLanding=(x,z,r)=>tile.landings?.some(l=>{
@@ -215,7 +233,9 @@ export function assembleStreet(tile,plan) {
       while (b>.25 && tile.surfaceAt(p.x-p.dz*b,p.z+p.dx*b)!=='sidewalk') b-=.2;
       // Include the softly stained shoulders of a cut so the joint
       // survives beyond the first few panels without a black hairline.
-      if (a>.25 && b>.25) paint.polygon([p.x,p.z],p.dx,p.dz,[[-.016,-a],[.016,-a],[.016,b],[-.016,b]],[.29,.282,.269]);
+      if (!(a>.25 && b>.25)) continue;
+      paint.polygon([p.x,p.z],p.dx,p.dz,[[-.016,-a],[.016,-a],[.016,b],[-.016,b]],[.29,.282,.269]);
+      if (tile.housing) agedSlab(paint,tile,p,along(Math.min(l,s+pitch-.02)),a,b,pitch);
     }
   }
   paint.level=null;
