@@ -1,5 +1,6 @@
 // Front-of-house pieces chosen by the builder's model: cross gables, porches, garage eyebrows.
 import {solid} from './roof.js';
+import {WALL} from './style.js';
 
 const boxOf=(a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
 const at=(run,s,o=0)=>[run.u0+run.ru*s+run.nu*o,run.v0+run.rv*s+run.nv*o];
@@ -114,10 +115,11 @@ function openPorch(plan,o,door) {
   const c=Math.max(a+.7,Math.min(b-.7,at0)),r=f<2?wall:-wall;
   if (f%2) {d.u=c;d.v=r;} else {d.u=r;d.v=c;}
   d.solid=behind;
-  plan.porch={rect:strip(f,wall,R,a,b),w,depth,full:w>W*.6,eave:s.eave,gable:s.type==='gable' && (s.axis==='v')===(f%2===1),arch:false,roofed:true,side:f,style:postOf(o,look),railed:look?.rail ?? w>3.4,found:true};
+  plan.porch={rect:strip(f,wall,R,a,b),w,depth,full:w>W*.6,eave:s.eave,gable:s.type==='gable' && (s.axis==='v')===(f%2===1),arch:false,roofed:true,side:f,style:postOf(o,look),railed:look?.rail ?? (o.year<1980 && w>3.4),found:true};
   return true;
 }
-const postOf=(o,look)=>look?.post ?? (o.year<OLD?o.model.post:'box');
+/** A stucco house of the last decades stands its porch on stucco posts, never on timber ones. */
+const postOf=(o,look)=>o.style?.code===WALL.stucco && o.year>=1978?'stucco':look?.post ?? (o.year<OLD?o.model.post:'box');
 
 /** A porch under the main roof, as bungalows and cottages have it: the wall stands back, the roof stays where it is. */
 function recessPorch(plan,o,door) {

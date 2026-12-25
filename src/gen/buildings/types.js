@@ -140,7 +140,7 @@ const LOOKS={
   modernfarm:(h,r)=>({porch:{kind:r()<.6?'full':'gable',post:'box',depth:1.9,seam:true},over:.36,gables:'several',front:{out:.6,nest:.35,entry:.15},chimney:{at:'none'},gableClad:'batten',batten:r()<.75,white:true,grids:true,win:{spacing:2.9,w:1,tall:1.7,upper:'pair',living:'triple'},casing:.05,muntins:r()<.6,dark:true,garageDoor:2}),
   newranch:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','shed','full']),post:'boxstone',depth:1.7},over:.4,gables:'several',front:{out:.6,nest:.4,entry:0},chimney:{at:'none'},gableClad:pick(r,['shake','batten','shake',null]),face:faced(h,s(),pick(r,['sill','mass','sill','eave'])),
     brickfront:s()<.5,peak:pick(s,['louver','fan','louver']),grids:true,win:{spacing:2.9,w:1,tall:1.55,upper:'hung',living:'triple'},casing:.1,shutters:s()<.35,muntins:s()<.55,garageDoor:2}),
-  brickhouse:(h,r,s)=>({porch:{kind:pick(r,['arch','stoop','gable','arch']),post:'pier',depth:1.5,lofty:true},over:.32,gables:'double',front:{out:.55,nest:.3,entry:.6},chimney:{at:r()<.35?'end':'none',w:.6},arch:'window',foyer:true,brickfront:s()<.5 && h.group!=='texas',grids:true,
+  brickhouse:(h,r,s)=>({porch:{kind:pick(r,['arch','stoop','gable','arch']),post:'pier',depth:1.5,lofty:true},over:.32,gables:'double',front:{out:.55,nest:.3,entry:.6},chimney:{at:r()<.35?'end':'none',w:.6},arch:'window',foyer:true,brickfront:s()<.5,grids:true,
     win:{spacing:3,w:1.05,tall:1.7,upper:'hung',living:'pair'},casing:0,shutters:s()<.35,muntins:s()<.65}),
   mediterranean:(h,r,s)=>({porch:{kind:r()<.78?'arch':'stoop',depth:1.7,lofty:true},over:.4,chimney:{at:'none'},gables:'double',front:{out:.6,nest:.2,entry:0},arch:'window',tile:true,peak:pick(s,['fan','vent','none']),belt:s()<.4,face:s()<.3 && h.year>1998?{of:'stone',to:r()<.6?'sill':'mass'}:null,
     grids:true,win:{spacing:3.1,w:1.25,tall:1.45,upper:'slider',living:'pair'},casing:.15,surround:true,shutters:h.year>1998 && s()<.4,muntins:s()<.45}),
@@ -319,7 +319,8 @@ export function wear(style,look,h,district,seed) {
   if (!look.win) return style;
   const r=rng((seed^0x3c0a)>>>0),out={...style,type:look.type},brick=()=>WALLS.brick[district.brick[Math.floor(r()*district.brick.length)%district.brick.length]],other=()=>WALLS.siding[district.siding[Math.floor(r()*district.siding.length)%district.siding.length]];
   // Brick on a house of these years is a front as often as a wall: it turns the corner and stops, and the sides are boarded.
-  if (look.brickfront && style.code===WALL.brick) {style={...style,code:WALL.lap,wall:other()};look.face={of:'brick',to:'eave',colour:out.wall};Object.assign(out,{code:WALL.lap,wall:style.wall});}
+  // In Texas the brick goes round the house.
+  if (look.brickfront && h.group!=='texas' && style.code===WALL.brick) {style={...style,code:WALL.lap,wall:other()};look.face={of:'brick',to:'eave',colour:out.wall};Object.assign(out,{code:WALL.lap,wall:style.wall});}
   const siding=[WALL.lap,WALL.shake,WALL.batten].includes(style.code),masonry=style.code===WALL.brick || style.code===WALL.stone;
   if (look.white && siding) {out.wall=WALLS.siding[0];if (look.batten) out.code=WALL.batten;}
   // The stone skirt of a new stucco house stays as its finishes gave it.
