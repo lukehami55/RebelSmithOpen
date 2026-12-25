@@ -1,0 +1,201 @@
+// Bare rock: road cuts, cliffs, ledges, and the stones that come off them. find.js reads where it stands from the survey and the
+// picture, core/bedrock.js says what it is, kinds.js how that kind breaks, mass.js builds the face. Pure (worker side).
+import {project} from '../../core/line.js';
+import {hashPoint} from '../../core/rng.js';
+import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
+import {overlaps} from '../../data/geography.js';
+import {splineSampler} from '../ground/field.js';
+import {pixelReader} from '../ground/pixels.js';
+import {findRock,kindAt} from './find.js';
+import {layOf,massOf,contour} from './mass.js';
+import {ROCKS} from './kinds.js';
+
+const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
+// Cells by how far a face is from where people drive or walk: [metres, cell].
+const CHUNK=32,CELLS=[[26,.64],[64,1],[Infinity,2]];
+const DROP=1.9; // how far, square to the face, the ground's own mesh is held under it
+export const BOULDERS=4;
+
+/** Before the ground is meshed. keepOff: see find.js. -> null | {kind, rock, bare(x,z), drop(x,z), tone(x,z)} ; tile.rock */
+export function planRock(tile,keepOff) {
+  const found=tile.dem?findRock(tile,keepOff):null;
+  if (!found) return null;
+  const {side,step,bounds,bare:heights}=found,[w,n]=bounds,sample=splineSampler({bounds,side,step,heights}),far=(side-1)*step;
+  const bare=(x,z)=>{
+    if (x<w || z<n || x>w+far || z>n+far) return 0;
+    const v=sample(x,z);
+    return v>.02?Math.min(1,v):0;
+  };
+  return {...found,bare,drop:()=>0,height:null,tone:toneReader(tile,found)};
+}
+
+/**
+ * Two metre heights lean every wall back. Between the lowest and the highest ground within reach a face is stood up again: what lies
+ * above the middle goes towards the top, what lies below it towards the foot; a long even slope stays as it is. Sets plan.height and plan.drop.
+ */
+export function standUp(plan,tile,ground) {
+  const {side,step,bounds,bare}=plan,[w,n]=bounds,h=new Float32Array(side*side),R=2;
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) h[j*side+i]=ground(w+i*step,n+j*step);
+  const least=new Float32Array(h.length),most=new Float32Array(h.length);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+    let lo=Infinity,hi=-Infinity;
+    for (let r=Math.max(0,j-R);r<=Math.min(side-1,j+R);r++) for (let c=Math.max(0,i-R);c<=Math.min(side-1,i+R);c++) {const y=h[r*side+c];if (y<lo) lo=y;if (y>hi) hi=y;}
+    least[j*side+i]=lo;most[j*side+i]=hi;
+  }
+  const lowest=splineSampler({bounds,side,step,heights:least}),highest=splineSampler({bounds,side,step,heights:most});
+  plan.height=(x,z)=>{
+    const y=ground(x,z),m=ramp(bare(x,z),.3,.8);
+    if (!m) return y;
+    const lo=lowest(x,z),hi=highest(x,z),t=Math.max(0,Math.min(1,(y-lo)/(hi-lo || 1)));
+    return y+(lo+(hi-lo)*ramp(t,.18,.82)-y)*m;
+  };
+  // The ground's mesh is a flat piece every four metres and cuts across what the face does: under solid rock it is let down.
+  plan.drop=(x,z)=>{
+    const m=ramp(bare(x,z),.5,.85);
+    if (!m) return 0;
+    const y=ground(x,z),g=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
+    return Math.max(0,y-plan.height(x,z))+m*DROP*Math.min(2.6,Math.hypot(1,g));
+  };
+  return plan;
+}
+
+/**
+ * Which of the kind's own tones a stretch has: the one nearest what the picture shows of it. The picture's colour itself never leaves here.
+ * Asked on a 24 m lattice fixed to the world, blended between.
+ */
+function toneReader(tile,{rock,bare,side,step,bounds:[w,n]}) {
+  const px=tile.imagery?pixelReader(tile.imagery):null,SIZE=24,nodes=new Map(),lin=v=>(v/255)**2.2;
+  const node=(i,j)=>{
+    const key=i*65536+j;
+    let t=nodes.get(key);
+    if (t) return t;
+    let r=0,g=0,b=0,k=0;
+    const c0=Math.max(0,Math.ceil(((i-1)*SIZE-w)/step)),c1=Math.min(side-1,((i+1)*SIZE-w)/step),r0=Math.max(0,Math.ceil(((j-1)*SIZE-n)/step)),r1=Math.min(side-1,((j+1)*SIZE-n)/step);
+    if (px) for (let q=r0;q<=r1;q++) for (let c=c0;c<=c1;c++) if (bare[q*side+c]>.5 && px.at(w+c*step,n+q*step) && !(px.v>.2) && px.r+px.g+px.b>150) {r+=lin(px.r);g+=lin(px.g);b+=lin(px.b);k++;}
+    t=rock.tones[0];
+    if (k>3) {
+      const sum=r+g+b,light=sum/k/3;
+      let least=Infinity;
+      for (const q of rock.tones) {
+        const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-r/sum)*2+Math.abs(q[2]/s-b/sum)*2+Math.abs(Math.log((s/3)/light))*.12;
+        if (d<least) {least=d;t=q;}
+      }
+    } else if (k===0 || !px) {const h=hashPoint(i,j,71)%rock.tones.length;t=rock.tones[Math.min(h,1)];}
+    nodes.set(key,t);
+    return t;
+  };
+  return (x,z,out=[0,0,0])=>{
+    const u=x/SIZE,v=z/SIZE,i=Math.floor(u),j=Math.floor(v),a=ramp(u-i,0,1),b=ramp(v-j,0,1);
+    const p=node(i,j),q=node(i+1,j),r=node(i,j+1),s=node(i+1,j+1);
+    for (let k=0;k<3;k++) out[k]=(p[k]*(1-a)+q[k]*a)*(1-b)+(r[k]*(1-a)+s[k]*a)*b;
+    return out;
+  };
+}
+
+/** The faces of a tile and the stones about them: {meshes, instances, colliders}. height: the finished ground before the rock. */
+export function buildRock(tile,plan,height) {
+  const out={meshes:[],instances:[],colliders:[]};
+  if (plan) faces(tile,plan,plan.height,out);
+  stones(tile,plan,height,out);
+  return out;
+}
+
+/** A slow field asked again and again over a tile: worked out once on a half-metre lattice, where it is asked, and read between. */
+function latticed(field,[w,n,e,s]) {
+  const D=.5,PAD=12,x0=w-PAD,z0=n-PAD,cols=(e-w+2*PAD)/D+1,rows=(s-n+2*PAD)/D+1,data=new Float32Array(cols*rows).fill(NaN);
+  const at=(i,j)=>{const o=j*cols+i,v=data[o];return v===v?v:data[o]=field(x0+i*D,z0+j*D);};
+  return (x,z)=>{
+    const u=(x-x0)/D,v=(z-z0)/D,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+    if (i<0 || j<0 || i>cols-2 || j>rows-2) return field(x,z);
+    return (at(i,j)*(1-a)+at(i+1,j)*a)*(1-b)+(at(i,j+1)*(1-a)+at(i+1,j+1)*a)*b;
+  };
+}
+
+function faces(tile,plan,surface,out) {
+  const [w,n,e,s]=tile.bounds,{rock}=plan,height=latticed(surface,tile.bounds),bare=latticed(plan.bare,tile.bounds),lay=layOf(rock,tile.origin,(w+e)/2,(n+s)/2);
+  const mass=massOf(rock,lay,height,bare),{depth,at}=mass;
+  const ways=[...(tile.network?.edges ?? []).filter(q=>!q.tunnel),...(tile.vectors?.paths ?? [])].filter(q=>q.points?.length>1);
+  const mesh={position:[],index:[]},color=[],mark=[],tone=[0,0,0],growth=tile.region.arid?.12:.8;
+  const paint=(x,y,z)=>{
+    // Which block this corner belongs to: the one just within.
+    at.block=null;
+    depth(x,y-.06,z);
+    const b=at.block ?? {tone:0,warm:.5},s=at.s;
+    // Shut in from above or in front: less sky.
+    const over=depth(x,y+.8,z)>.05?1:0;
+    const gx=height(x+1,z)-height(x-1,z),gz=height(x,z+1)-height(x,z-1),l=Math.hypot(gx,gz) || 1;
+    const out1=depth(x-gx/l*.8,y+.25,z-gz/l*.8)>.05?1:0,back=ramp((height(x,z)-y)*s,-.1,1.1);
+    plan.tone(x,z,tone);
+    const k=1+b.tone;
+    for (let c=0;c<3;c++) color.push(Math.round(255*Math.max(0,Math.min(1,tone[c]*k*(1+(b.warm-.5)*(c===0?.1:c===2?-.12:0))))));
+    mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.warm*255),rock.scan*85);
+  };
+  // Under the ground nobody sees it.
+  const buried=(x,y,z)=>y<height(x,z)-plan.drop(x,z)-.7;
+  for (let z=n;z<s;z+=CHUNK) for (let x=w;x<e;x+=CHUNK) {
+    let any=false;
+    for (let j=-2;j<=CHUNK+2 && !any;j+=2) for (let i=-2;i<=CHUNK+2;i+=2) if (bare(x+i,z+j)>0) {any=true;break;}
+    if (!any) continue;
+    const mx=x+CHUNK/2,mz=z+CHUNK/2,cell=CELLS.find(([d])=>{
+      const reach=d+CHUNK*.5,box=[mx-reach,mz-reach,mx+reach,mz+reach];
+      return d===Infinity || ways.some(q=>(!q.box || overlaps(q.box,box,0)) && project(q.points,mx,mz)?.distance<reach);
+    })[1];
+    contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,(u,v)=>bare(u,v)>.1,mesh,paint,buried);
+  }
+  if (!mesh.index.length) return;
+  const position=Float32Array.from(mesh.position),bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {bounds[a]=Math.min(bounds[a],position[k+a]);bounds[a+3]=Math.max(bounds[a+3],position[k+a]);}
+  out.meshes.push({material:'rock',position,color:Uint8Array.from(color),extra:{aRock:{array:Uint8Array.from(mark),itemSize:4,normalized:true}},
+    index:position.length/3>65535?new Uint32Array(mesh.index):new Uint16Array(mesh.index),castShadow:true,receiveShadow:true,lod:'all',bounds});
+  solid(tile,{bare},height,out);
+}
+
+// What a car or a walker runs into: wherever the face climbs faster than a wheel or a leg can, a pillar up to the lower of its two heights.
+function solid(tile,{bare},height,out) {
+  const [w,n,e,s]=tile.bounds,D=2;
+  for (let z=n;z<s;z+=D) {
+    let run=null;
+    const flush=()=>{if (run) out.colliders.push({type:'prism',kind:'wall',material:'stone',y0:run.y0-3,y1:run.y1,ring:[[run.x0,z],[run.x1,z],[run.x1,z+D],[run.x0,z+D]]});run=null;};
+    for (let x=w;x<e;x+=D) {
+      const cx=x+D/2,cz=z+D/2,y=height(cx,cz),steep=bare(cx,cz)>.5 && Math.hypot(height(cx+1,cz)-height(cx-1,cz),height(cx,cz+1)-height(cx,cz-1))/2>.8;
+      if (!steep) {flush();continue;}
+      const top=y-.15;
+      if (run && Math.abs(run.y1-top)<.9 && run.x1-run.x0<12) {run.x1=x+D;run.y0=Math.min(run.y0,top);run.y1=Math.min(run.y1,top);}
+      else {flush();run={x0:x,x1:x+D,y0:top,y1:top};}
+    }
+    flush();
+  }
+}
+
+/** Fallen blocks at the foot of a face, thinning away from it, and stones that lie on steep bare slopes. */
+function stones(tile,plan,height,out) {
+  const {dem,origin,imagery,region,bounds:[w,n,e,s]}=tile;
+  if (!dem || !tile.surfaceAt) return;
+  const slope=(x,z)=>[(height(x+2,z)-height(x-2,z))/4,(height(x,z+2)-height(x,z-2))/4];
+  let kind=plan?.kind,rock=plan?.rock,asked=Boolean(plan);
+  const px=imagery?pixelReader(imagery):null,a=anchorOf(origin),STEP=3,[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a),rows=Array.from({length:BOULDERS},()=>[]),tone=[0,0,0];
+  for (let j=Math.floor(v0/STEP);j<=v1/STEP;j++) for (let i=Math.floor(u0/STEP);i<=u1/STEP;i++) {
+    const h=k=>hashPoint(i,j,900+k)/4294967296,[x,z]=fromAnchor((i+h(0))*STEP,(j+h(1))*STEP,a);
+    if (x<w || x>=e || z<n || z>=s) continue;
+    const chance=h(2);
+    if (chance>.72) continue;
+    const [gx,gz]=slope(x,z),g=Math.hypot(gx,gz);
+    let p=0;
+    if (plan && plan.bare(x,z)<.45) for (const d of [2,4,6.5,9.5]) if (plan.bare(x+gx/(g || 1)*d,z+gz/(g || 1)*d)>.5) {p=(rock ?? plan.rock).foot*.09*(1-d/12);break;}
+    if (g>.42 && p<.1) {
+      if (!asked) {asked=true;kind=kindAt(origin,x,z);rock=ROCKS[kind];}
+      // They lie in drifts, and green ground hides or has none.
+      const bald=px?.at(x,z) && Number.isFinite(px.v)?1-ramp(px.v,.06,.24):.3,drift=hashPoint(Math.floor(i/7),Math.floor(j/7),911)/4294967296;
+      if (rock) p=Math.max(p,ramp(g,.42,.8)*bald*(region.arid?.16:.09)*(drift>.45?1.6:.25)*(rock===ROCKS.shale?.3:1));
+    }
+    if (!(chance<p) || tile.surfaceAt(x,z)!=='ground' || tile.openGround?.(x,z)<1.4 || tile.buildingDistance?.(x,z)<3) continue;
+    // Mostly small; now and then one as big as a car.
+    const size=Math.min(2.6,rock.stone*(.45+1.1*h(3)*h(4)+1.9*h(5)**7)),variant=Math.floor(h(6)*BOULDERS);
+    const sx=size*(.8+.5*h(7)),sy=size*(.55+.4*h(8)),sz=size*(.8+.5*h(9)),y=height(x,z)-sy*.28;
+    if (plan) plan.tone(x,z,tone);else for (let k=0;k<3;k++) tone[k]=rock.tones[1][k];
+    const t=.85+.3*h(10);
+    rows[variant].push(x,y,z,h(11)*Math.PI*2,sx,sy,sz,0,tone[0]*t,tone[1]*t,tone[2]*t,0);
+    if (size>.75) out.colliders.push({type:'cylinder',kind:'rock',material:'stone',x,z,r:Math.min(sx,sz)*.5,y0:y,y1:y+sy*.8});
+  }
+  rows.forEach((data,k)=>{if (data.length) out.instances.push({kind:`rock.boulder${k}`,count:data.length/12,data:Float32Array.from(data)});});
+}

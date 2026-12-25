@@ -38,7 +38,7 @@ import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
-import {MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
+import {CLASS,MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {looseLots} from './lots/finish.js';
@@ -53,12 +53,13 @@ import {recreationPads,recreationRegions,recreationSteps} from '../recreation/in
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
+import {planRock,standUp,buildRock} from '../rock/index.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 // How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
 // part by metres, and the sky showed through.
 const EDGE=8;
-export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast','hard','gravel','dirt'];
+export const SURFACES=['ground','road','sidewalk','driveway','parking','path','water','building','curb','court','pool','ballast','hard','gravel','dirt','rock'];
 const CODE=Object.fromEntries(SURFACES.map((name,i)=>[name,i]));
 
 // Footways a tile owns (by midpoint), for pedestrians: as planned (streetscape/walks.js), crossings as mapped.
@@ -88,6 +89,17 @@ function bareOf(coverBounds,code,built,{condition,lie},aggregate) {
     if (c===CODE.road) condition[i]=aggregate?.data[i] || 128;
   }
   return bare;
+}
+/** Bare rock is a surface of its own: nothing is planted or put on it. */
+function rockCodes({bounds:[w,n],step,cols,rows,data},rock) {
+  for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) if (!data[o] && rock.bare(w+(i+.5)*step,n+(j+.5)*step)>.4) data[o]=CODE.rock;
+}
+/** Round a face the soil is thin: stony ground, wherever the picture saw grass between the blocks. */
+function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code) {
+  for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
+    const x=w+(i+.5)*step,z=n+(j+.5)*step,c=code(x,z);
+    if ((!c || c===CODE.rock) && rock.bare(x,z)>.06) data[o]=CLASS.scree;
+  }
 }
 /** The drivable lanes of a tile whose ground stage has run. */
 export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures});
@@ -238,7 +250,7 @@ export function* groundSteps(tile) {
   fill(regions.footprints,footprint,1);
   const code=cellAt(codes),built=cellAt(footprint);
   const surfaceAt=(x,z)=>built(x,z)?'building':SURFACES[code(x,z)];
-  const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking || c>=CODE.hard;};
+  const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking || c>=CODE.hard && c!==CODE.rock;};
   // Exact near an edge (signed distance to the outline of open ground, less the curb's top where there is one); the raster beyond.
   const soil=signedDistance(regions.ground,area,2.5,(x,z)=>-clearance(x,z)),openGround=(x,z)=>{
     const d=-soil(x,z);
@@ -247,6 +259,12 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
+  // Bare rock stands clear of what people have built: a steep step there is a wall.
+  const walled=createGrid(area,1,Uint8Array);
+  if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
+  const wall=cellAt(walled);
+  const rock=tile.rock=planRock(tile,(x,z)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();
 
@@ -272,7 +290,7 @@ export function* groundSteps(tile) {
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null}),{open:region===regions.road,edges:stony});
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
@@ -335,7 +353,8 @@ export function* groundSteps(tile) {
   // The plant kit's crown reading, which the cover reads first, in pieces of its own.
   // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
   if (tile.imagery) yield* evidenceSteps(tile);
-  const read=readCover(tile,area,1,{taken:(x,z)=>code(x,z)>0 || built(x,z)>0,isRoad:(x,z)=>code(x,z)===CODE.road});
+  const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road});
+  if (rock) stonyCover(read,rock,code);
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const aggregate=network.edges.some(e=>e.freeway || e.cls==='trunk')?createGrid(coverBounds,1,Uint8Array):null;
@@ -347,7 +366,10 @@ export function* groundSteps(tile) {
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
-  tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
-  return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],
+  yield;
+  const crag=buildRock(tile,rock,field.base);
+  meshes.push(...crag.meshes);
+  tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders];
+  return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],
     meta:{crossingAxes:tile.crossingAxes,railOps:track.railOps,arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }
