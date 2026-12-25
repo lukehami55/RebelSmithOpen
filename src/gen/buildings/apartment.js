@@ -203,13 +203,13 @@ export function buildApartment(sink,p,tile,ctx) {
 
   /** A part of the front that stands before the rest: its face, two returns, a lid and a floor. */
   function project(r,{s0,s1,finish,d=.55,y0=ST-.12,y1=top+.4}) {
-    const F=r.F,H=y1-y0,b=sink.buf('bldgTrim'),one=[{code:finish.code,colour:finish.colour}],face=(G,len)=>wallPolygon(sink,G,[[0,y0],[len,y0],[len,y1],[0,y1]],()=>y1,one,seed,0),back=y1>top?.3:0;
+    const F=r.F,b=sink.buf('bldgTrim'),one=[{code:finish.code,colour:finish.colour}],face=(G,len)=>wallPolygon(sink,G,[[0,y0],[len,y0],[len,y1],[0,y1]],()=>y1,one,seed,0),back=y1>top?.3:0;
     face((t,y)=>F(s0+t,y,d),s1-s0);
     face((t,y)=>F(s0,y,t-back),d+back);face((t,y)=>F(s1,y,d-t),d+back);
     if (back) face((t,y)=>F(s1-t,y,-back),s1-s0);
     polygon(b,[F(s0,y0,0),F(s1,y0,0),F(s1,y0,d),F(s0,y0,d)],scale(finish.colour,.7),null,PAINT);
     polygon(b,[F(s0,y1,d),F(s1,y1,d),F(s1,y1,-back),F(s0,y1,-back)],scale(finish.colour,.8),null,METAL);
-    if (H>2) sink.colliders.push({type:'prism',ring:[[s0,0],[s1,0],[s1,d],[s0,d]].map(([s,o])=>r.at(s,o)),y0:floor+y0,y1:floor+y1,kind:'porch'});
+    // No collider of its own: it starts a storey up, and as a thing apart it would come down whole where a blast should bite a hole.
   }
 
   /** Hollow in the wall: two sides, a back and a ceiling. */
