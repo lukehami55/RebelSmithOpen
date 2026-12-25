@@ -133,8 +133,12 @@ function bowl(b,tile) {
 function arena(b,tile) {
   if (b.area<3500 || b.parts || !/^(|undefined|null|school|university|college|civic|public|sports_centre|sports_hall|entertainment|event_venue|arena)$/.test(`${b.kind ?? ''}`)) return false;
   const found=/\b(arena|coliseum|field ?house)\b/i.test(b.name ?? '') && !/garage|parking|hotel|inn\b/i.test(b.name) || (tile.vectors.places ?? []).some(p=>/^(stadium_arena|arena|basketball_stadium|hockey_arena)$/.test(p.category) && p.confidence>.75 && inside(p.x,p.z,b.outer) && !(b.holes ?? []).some(h=>inside(p.x,p.z,h)));
-  if (found) b.kind='stadium';
-  return found;
+  if (!found) return false;
+  // Halls with lower wings about them read better as the masses the survey saw than under one great roof.
+  const o=orientedBox(b.outer);
+  if (b.area<o.w*o.d*.74) return false;
+  b.kind='stadium';
+  return true;
 }
 /** A line round a whole ground whose stands are mapped too is the ground, not a building. */
 const grounds=(b,list)=>b.kind==='stadium' && b.area>5000 && list.reduce((t,o)=>o!==b && /^(stadium|grandstand)$/.test(o.kind) && o.area<b.area && inside(...o.outer.reduce((m,q)=>[m[0]+q[0]/o.outer.length,m[1]+q[1]/o.outer.length],[0,0]),b.outer)?t+o.area:t,0)>b.area*.25;
