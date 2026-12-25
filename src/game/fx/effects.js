@@ -28,7 +28,7 @@ export function createEffects(scene,world,{detail=1,lights=false,room=1}={}) {
     },
     onHit(d,speed) {if (speed>4 && d.s.x>.1) {const k=Math.min(1,d.s.x*3);puff({x:d.p.x,y:d.p.y,z:d.p.z,vy:.5,size:.12+.2*k,sizeEnd:.5+.8*k,r:.45,g:.42,b:.375,alpha:.12+.1*k,life:.8,drag:2,weak:true});}}});
   const o={},eye=new THREE.Vector3(),emitters=new Map();
-  const blasts=createBlasts({particles,glow,debris,wounds,world,r,R,far:(x,y,z)=>far(x,y,z),snow:()=>env.uSnow.value});
+  const blasts=createBlasts({particles,glow,debris,wounds,world,r,R,far:(x,y,z)=>far(x,y,z),snow:()=>env.uSnow.value,cover:(x,y,z)=>over?.at(x,y,z)});
   const over=world.raycast?createOverhead((x,y,z,dx,dy,dz,max)=>world.raycast(x,y,z,dx,dy,dz,max,{posts:false,ground:false})?.t ?? null,()=>{const s=env.uSun.value;return {x:s.x,y:s.y,z:s.z,dark:env.uNight.value>=.5};}):null;
   particles.sky=over?.at ?? null;
   const reset=()=>{for (const k in o) delete o[k];return o;};
