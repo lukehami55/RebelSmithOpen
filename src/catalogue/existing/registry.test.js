@@ -28,7 +28,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     ids.push(...['curve','curve.left','chevron','chevron.left','arrows','delineator'].map(k=>'sign.'+k)); // gen/props/warnings.js, gen/props/index.js
     ids.push('road.culvert'); // gen/props/culverts.js
     ids.push('sport.hockeyGoal','sport.hockeyNet'); // made after the baseline
-    ids.push(...['flag','rocker','swing','pot','basket','letters','aircon','dish','hose','bike','trike','lamp'].map(k=>'home.'+k)); // gen/homefront/pieces.js
+    ids.push(...['flag','rocker','swing','pot','basket','letters','aircon','dish','hose','bike','trike','lamp','gas','wreath'].map(k=>'home.'+k)); // gen/homefront/pieces.js
     ids.push('play.panelTicTacToe',...['skyduster','royalpalm','coconutpalm','datepalm'].map(k=>'veg:'+k));
     ids.push('pole.line','pole.single','pole.tap','pole.arm','pole.guy','wire.one','wire.low'); // lines along streets: gen/props/pole-lines.js
     ids.push(...Object.keys(BUSH_SIZE).map(k=>'veg:'+k)); // gen/vegetation/bushes.js

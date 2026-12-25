@@ -263,17 +263,34 @@ export function bays(edge) {
   }
   return out;
 }
-/** Stall marks: ticks along the curb, or slanted lines. */
-export function paintKerbs(paint,edges,bounds,blocked,white) {
+// Shops, food, banks and the like: what a street with meters has along it. A business run from a home says nothing of its street.
+const TRADE=/retail|shop|store|restaurant|cafe|coffee|bakery|\bbar\b|pub|eat|food|bank|salon|barber|pharmacy|theat|cinema|hotel|laundr/i,MAIN=55,SHOPS=5;
+/**
+ * Are the stalls along this kerb painted? American home streets carry no stall marks; cars simply stand there. Marked are angled bays,
+ * kerbs the survey says are marked, paid or timed, and stretches with shops: SHOPS of them within MAIN metres (inside every tile's margin,
+ * so both sides of a seam agree). Returns (x,z)=>boolean.
+ */
+export function markedKerb(edge,side,kind,shops=[]) {
+  if (kind==='slant') return ()=>true;
+  const t=edge.facts?.tags ?? {},say=k=>t[`parking:${side>0?'right':'left'}:${k}`] ?? t[`parking:both:${k}`],m=say('markings');
+  if (m) return ()=>m!=='no';
+  if (/^(yes|interval)$/.test(say('fee') ?? '') || /ticket|disc/.test(say('authentication') ?? '')) return ()=>true;
+  return (x,z)=>shops.reduce((n,p)=>n+(Math.hypot(p.x-x,p.z-z)<MAIN),0)>=SHOPS;
+}
+export const shopsOf=places=>(places ?? []).filter(p=>p.confidence>=.5 && TRADE.test([p.category,...(p.kinds ?? [])].join(' ')));
+/** Stall marks: ticks along the curb, or slanted lines. places: the businesses near (vectors.places). */
+export function paintKerbs(paint,edges,bounds,blocked,white,places=[]) {
+  const shops=shopsOf(places);
   for (const edge of edges) {
     if (!edge.kerb || edge.kerb.tight || !overlaps(edge.box,bounds,4)) continue;
     for (const [kind,side] of [[edge.kerb.right,1],[edge.kerb.left,-1]]) {
       if (!kind || edge.rank<4 && kind!=='slant' || edge.survey?.parking?.[side>0?1:0]==='no') continue;
       const {pitch,c,s,long:l}=bayGeometry(edge,side,kind),[from,to]=runOf(edge,side>0?0:1),n=Math.floor((to-from)/pitch),start=from+(to-from-n*pitch)/2;
       if (n<1) continue;
+      const marked=markedKerb(edge,side,kind,shops);
       for (let i=0;i<=n;i++) {
         const p=pointAt(edge.points,start+pitch*i),nx=-p.dz*side,nz=p.dx*side,x=p.x+nx*(edge.half-.6),z=p.z+nz*(edge.half-.6);
-        if (blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;
+        if (!marked(x,z) || blocked(p.x+nx*(edge.half+1.2),p.z+nz*(edge.half+1.2),x,z)) continue;
         // Forward towards the curb, from the stall's mouth.
         const dx=p.dx*side*c+nx*s,dz=p.dz*side*c+nz*s,mx=p.x+nx*(edge.half-.15)-dx*l,mz=p.z+nz*(edge.half-.15)-dz*l;
         paint.polygon([mx,mz],dx,dz,[[0,-.05],[l-.1,-.05],[l-.1,.05],[0,.05]],white);

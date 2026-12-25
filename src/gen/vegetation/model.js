@@ -67,16 +67,34 @@ export function growModel(form,variant=0) {
   const kind=KINDS[form],[H,R]=FORM_SIZE[form],tree=growSkeleton(kind,{H,R},variant),{nodes,foot}=tree,random=rng(tree.seed+5),out=new Quads(),shade=new Shade(H,R);
   const sprays=placeSprays(tree,kind,random);
   for (const s of sprays) shade.add(add(s.p,s.dir,s.l*.5),s.l*s.w*.55);
-  // The lowest leaf anything carries: over a walk a limb goes with its last leaf.
-  for (const o of nodes) o.top=-1;
-  for (const s of sprays) nodes[s.at].top=Math.max(nodes[s.at].top,s.low);
-  for (let i=nodes.length-1;i>0;i--) {const o=nodes[i];if (o.parent>=0) nodes[o.parent].top=Math.max(nodes[o.parent].top,o.top);}
+  hang(nodes,sprays);
   wood(out,tree,kind,shade,random);
   leaves(out,sprays,kind,shade,random,R);
   boughs(out,tree,kind,sprays,shade,random);
   if (kind.make==='broad' && !EVERGREEN.has(form)) winterWood(out,tree,kind,shade);
   out.list.sort((a,b)=>a.rank-b.rank);
   return {form,variant,quads:out.list,foot,tree};
+}
+
+/**
+ * How low each branch hangs (top) and each twig (low): over a walk both go. A small branch goes as one, a third of its leaves hanging below the
+ * height it goes at, so that a pruned crown is not cut off along a line; a limb goes once most of what it bears is gone, and takes the rest along.
+ */
+function hang(nodes,sprays,most=40) {
+  const own=nodes.map(()=>[]);
+  sprays.forEach(s=>own[s.at].push(s));
+  const at=(list,share)=>list.map(s=>s.low).sort((a,b)=>a-b)[Math.floor(list.length*share)];
+  const all=own.map(l=>l.slice()),kept=own;
+  for (let i=nodes.length-1;i>=0;i--) {
+    const o=nodes[i],q=nodes[o.parent];
+    if (q) for (const s of all[i]) all[o.parent].push(s);
+    if (!q || q.trunk || kept[i].length+kept[o.parent].length>most) {if (kept[i].length) {const low=at(kept[i],.3);for (const s of kept[i]) s.low=low;}} else for (const s of kept[i]) kept[o.parent].push(s);
+  }
+  nodes.forEach((o,i)=>{
+    o.top=all[i].length?at(all[i],o.trunk?.999:.6):-1;
+    if (o.parent>=0 && !nodes[o.parent].trunk && nodes[o.parent].top>=0) o.top=Math.min(o.top,nodes[o.parent].top);
+  });
+  for (const s of sprays) if (!nodes[s.at].trunk) s.low=Math.min(s.low,nodes[s.at].top);
 }
 
 /** A leafy twig is a card that grows out of the branch: along it at the tip, to the left and right by turns behind it. */
@@ -97,6 +115,8 @@ function placeSprays(tree,kind,random) {
     const l=len(sub(o.p,q.p)),w=l*(1.15-.5*Math.min(1,o.tip/kind.leafy))+(o.kids?0:.35*kind.spray);
     runs.push([i,w]);total+=w;
   }
+  // Leaves turn to the light, and at the crown's edge that comes from the side: seen from the street the crown is closed, not a pile of trays.
+  const open=p=>{const out=norm([p[0],.5*(p[1]-foot-(H-foot)*.45),p[2]]),far=smooth(.15,.7,Math.hypot(p[0],p[2])/R);return [out[0]*far,out[1]*far,out[2]*far];};
   const each=kind.leaves/total;
   let debt=random();
   for (const [i,w] of runs) {
@@ -111,7 +131,10 @@ function placeSprays(tree,kind,random) {
       const aside=end?(random()-.5)*.5:turn*(.75+.55*random()),roll=(random()-.5)*2*(1-kind.face)*1.5;
       const up=norm(cross(flat,along)),side=add([flat[0]*Math.cos(roll),flat[1]*Math.cos(roll),flat[2]*Math.cos(roll)],up,Math.sin(roll));
       let dir=norm(add(add([along[0],along[1],along[2]],side,aside*1.15),[jitter(random,.16)[0],kind.droop*(.5+random()),jitter(random,.16)[2]]));
-      const l=kind.spray*(.74+.5*random())*(o.tip<.01 || end?1.06:1)*(conifer?clamp(.42+3.4*(1-p[1]/H),0,1):1),face=norm(add([0,1,0],jitter(random,1),(1-kind.face)*1.25));
+      // Its leaves face the way out, so a twig at the edge leans across it: one that points at the eye is a streak. Not more, for bare it has to
+      // go on outward from its limb: laid right across, the twigs of winter are balls.
+      if (!conifer) {const out=open(p);dir=norm(add(dir,out,-.4*dot(dir,out)));}
+      const l=kind.spray*(.74+.5*random())*(conifer && (o.tip<.01 || end)?1.06:1)*(conifer?clamp(.42+3.4*(1-p[1]/H),0,1):1),face=norm(add(add([0,1,0],open(p),conifer?0:.95),jitter(random,1),(1-kind.face)*(conifer?1.25:.95)));
       let right=cross(dir,face);right=len(right)<.2?perpendicular(dir,random()*6.28):norm(right);
       const from=add(p,dir,-l*.05);
       list.push({p:from,dir,right,l,w:l*kind.wideness,at:i,low:Math.min(from[1],from[1]+dir[1]*l)-Math.abs(right[1])*l*.3});
@@ -235,7 +258,7 @@ function wood(out,tree,kind,shade,random) {
     if (split<0) split=pts.length;
     if (stem) split=Math.max(split,pts.length>3?pts.length-2:pts.length);
     let along=0;
-    if (split>1) along=tube(out,pts.slice(0,Math.min(pts.length,split+1)),{sides:stem?12:thick>.11?8:thick>.06?6:5,layer,tile,stem,seed:tree.seed,lit,foot});
+    if (split>1) along=tube(out,pts.slice(0,Math.min(pts.length,split+1)),{sides:stem?(kind.stems>1?7:12):thick>.11?8:thick>.06?6:5,layer,tile,stem,seed:tree.seed,lit,foot});
     for (let k=Math.max(1,split);k<pts.length;k++) {
       if (split>1 && k===split) continue;
       along+=ribbon(out,pts[k-1],pts[k],{layer,tile,along,lit});

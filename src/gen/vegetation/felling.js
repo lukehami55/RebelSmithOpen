@@ -76,23 +76,26 @@ export class Felling {
 
   /** Takes a tree out of every tier and the shadow map. */
   erase({cell,o,row}) {
-    const shown=[];
-    for (let k=4;k<7;k++) cell.data[o+k]=0;
-    for (const mesh of this.lod.tiles.get(cell.tile)?.meshes ?? []) {
-      const buffer=mesh.geometry.getAttribute('iPlace')?.data;
-      if (!buffer) continue;
-      const d=buffer.array;
-      for (let q=0;q<d.length;q+=STRIDE) if (Math.abs(d[q]-row[0])<.01 && Math.abs(d[q+2]-row[2])<.01) {
-        shown.push([buffer,q]);
-        for (let k=4;k<7;k++) d[q+k]=0;
-        buffer.addUpdateRange(q,STRIDE);
-        buffer.needsUpdate=true;
+    // Looked for again when it is put back: the rows of a tile change places with the season (lod.js part).
+    const size=(a,b,c)=>{
+      for (const mesh of this.lod.tiles.get(cell.tile)?.meshes ?? []) {
+        const buffer=mesh.geometry.getAttribute('iPlace')?.data;
+        if (!buffer) continue;
+        const d=buffer.array;
+        for (let q=0;q<d.length;q+=STRIDE) if (Math.abs(d[q]-row[0])<.01 && Math.abs(d[q+2]-row[2])<.01) {
+          d[q+4]=a;d[q+5]=b;d[q+6]=c;
+          buffer.addUpdateRange(q,STRIDE);
+          buffer.needsUpdate=true;
+        }
       }
-    }
+    };
+    for (let k=4;k<7;k++) cell.data[o+k]=0;
+    size(0,0,0);
     this.gone.push([row[0],row[2]]);
     if (noting()) note({run:()=>{
       for (let k=4;k<7;k++) cell.data[o+k]=row[k];
-      for (const [buffer,q] of shown) {for (let k=4;k<7;k++) buffer.array[q+k]=row[k];buffer.addUpdateRange(q,STRIDE);buffer.needsUpdate=true;}
+      size(row[4],row[5],row[6]);
+      for (const mesh of this.lod.tiles.get(cell.tile)?.meshes ?? []) if (mesh.twigs) this.lod.loose.add(mesh);
     }});
   }
 

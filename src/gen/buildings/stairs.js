@@ -40,9 +40,17 @@ export function flight(sink,o) {
   return {end:f.end,bottom:from-f.n*f.rise};
 }
 
+// The bulk under the treads, one slope and its two cheeks. The steps themselves go where eaves lose their detail (sink.near) and throw no
+// shadow; this stays and throws theirs.
+function bulk(sink,F,s,half,start,y0,end,y1,low,colour,x) {
+  const b=sink.buf('bldgTrim'),q=[[start,y0],[end,y1],[end,low],[start,low]].filter((p,i)=>i!==2 || y1-low>.02);
+  polygon(b,[F(s-half,y1,end),F(s+half,y1,end),F(s+half,y0,start),F(s-half,y0,start)],colour,null,x);
+  for (const k of [-1,1]) {const pts=q.map(([o,y])=>F(s+k*half,y,o));polygon(b,k>0?pts.reverse():pts,colour,null,x);}
+}
 // Poured steps: every riser block reaches down to a common footing below the lowest grade, so the sides read as one pour.
-function poured(sink,{n,rise,run,foot},{F,s,half,from,to,start,colour}) {
-  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],end=start+n*run,low=Math.min(foot,to(start),to(end+.3))-.3;
+function poured(sink,{n,rise,run,foot},{F,s,half,from,to,start,colour,finish=FINISH.concrete}) {
+  const b=sink.near('bldgTrim',FADE.eave),x=[finish,FADE.eave],end=start+n*run,low=Math.min(foot,to(start),to(end+.3))-.3;
+  if (n) bulk(sink,F,s,half-.004,start,from-rise-.004,end,foot-.004,low,colour,[finish,0]);
   for (let i=1;i<=n;i++) {
     const top=from-i*rise,o=start+(i-1)*run;
     box(b,F,s-half,s+half,low,top,o,o+run,colour,x,'bd');
@@ -59,8 +67,10 @@ function timber(sink,{n,rise,run,foot},{F,s,half,from,start,colour,open=false}) 
   const under=o=>from-rise-t-slope*(o-start)-depth,floor=foot+.02;
   // Behind closed risers only the outer cheek of a stringer is ever seen.
   const lines=open && half>.55?[-1,0,1]:[-1,1];
+  // One plank along the stringers for far away and for the shadow, under the treads.
+  if (open) for (const up of [1,-1]) {const q=[[-half+.04,end,0],[half-.04,end,0],[half-.04,start,0],[-half+.04,start,0]].map(([a,o])=>F(s+a,from-rise-t-slope*(o-start)-.09,o));polygon(b,up>0?q:q.reverse(),side,null,x);}
   for (const k of lines) {
-    const at=s+k*(half-.03),w=.019,buf=k===0?e:b,xx=k===0?xe:x;
+    const at=s+k*(half-.03),w=.019,buf=open?e:b,xx=open?xe:x;
     // The board, slice by slice between notches (each slice is convex): flat notch on top, the sloped underside or the pad below.
     for (let i=1;i<=n;i++) {
       const o0=start+(i-1)*run,o1=o0+run,y=from-i*rise-t,lo=o=>Math.max(under(o),floor),cut=under(o0)>floor && under(o1)<floor?o0+(under(o0)-floor)/slope:null;
@@ -78,8 +88,8 @@ function timber(sink,{n,rise,run,foot},{F,s,half,from,start,colour,open=false}) 
     const top=from-i*rise,o=start+(i-1)*run;
     if (!open) {box(b,F,s-half,s+half,top-t,top,o+.004,o+run+.025,colour,x,'b');box(e,F,s-half+.02,s+half-.02,top,top+rise-t,o+.005,o+.024,side,xe,'u');continue;}
     // Two boards, the outer one carried a little past the stringer: the nosing.
-    box(b,F,s-half,s+half,top-t,top,o+.004,o+run/2-.004,colour,x,'');
-    box(b,F,s-half,s+half,top-t,top,o+run/2+.004,o+run+.025,colour,x,'');
+    box(e,F,s-half,s+half,top-t,top,o+.004,o+run/2-.004,colour,xe,'');
+    box(e,F,s-half,s+half,top-t,top,o+run/2+.004,o+run+.025,colour,xe,'');
   }
   // Footing pad.
   box(sink.buf('bldgTrim'),F,s-half-.1,s+half+.1,foot-.25,foot+.02,Math.min(end-.4,start+(from-rise-t-depth-floor)/slope-.1),end+.4,[.42,.41,.38],[FINISH.concrete,0],'d');

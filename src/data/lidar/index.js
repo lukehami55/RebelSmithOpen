@@ -59,7 +59,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],groundHeight=null,maxBytes=6e6,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -73,7 +73,7 @@ export class LidarSource {
     for (const project of candidates.slice(0,4)) {
       const t=performance.now();
       let next=null;
-      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo);} catch (error) {
+      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit);} catch (error) {
         // Another survey must not stand in because this one was slow: that would be another wood.
         throw error;
       }
@@ -88,7 +88,7 @@ export class LidarSource {
     const {project}=plan;
     let t=performance.now();
     stats.ms.decode=0;
-    const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo);
+    const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo,limit);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
     const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play},pause));
@@ -96,7 +96,7 @@ export class LidarSource {
     return result;
   }
 
-  async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo) {
+  async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit) {
     const box=frame.box(grow(bounds,CANOPY_PAD));
     const base=groundHeight?groundHeight((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2):NaN;
     // Both units, always: what this tile finds must not depend on what an earlier tile settled (the reader's history).
@@ -104,13 +104,13 @@ export class LidarSource {
     const nodes=await walkHierarchy(project,box,frame.kx,key=>this.hierarchy.read(project,key,signal,bytes=>{
       stats.hierarchyBytes+=bytes;
       stats.requests++;
-    },geo),{zRange});
+    },geo,limit),{zRange});
     const ground=groundHeight && ((mx,my)=>groundHeight(frame.toX(mx),frame.toZ(my)));
     return {project,...selectNodes(nodes,box,frame.kx,{ground,maxBytes:Math.min(SOFT_BYTES,maxBytes*.9)})};
   }
 
   /** Decoded nodes, most useful first; stops early rather than pass the byte budget. */
-  async fetchNodes(project,chosen,decode,signal,stats,maxBytes,geo) {
+  async fetchNodes(project,chosen,decode,signal,stats,maxBytes,geo,limit) {
     const out=[],queue=[];
     let failure=null,planned=0;
     for (const node of chosen) if (planned+node.count*5<=maxBytes) {queue.push(node);planned+=node.count*5;}
@@ -126,7 +126,7 @@ export class LidarSource {
         }
         try {
           const fresh=await sharedRead(this.pending,url,signal,async shared=>{
-            const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes),geo);
+            const buffer=await readOptional(url,shared,response=>this.body(response,maxBytes),geo,limit);
             if (!buffer) return null;
             const value=await compute(shared,()=>{
               const t=performance.now(),points=decode(buffer),ms=performance.now()-t;

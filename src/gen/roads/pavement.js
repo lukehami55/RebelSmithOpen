@@ -61,10 +61,14 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
  */
 export function asphaltLevel({state=0,name='',light=null,pave=null}) {
   const stone=DARK.has(state)?-.13:PALE.has(state)?.12:SUN.has(state)?.1:0;
-  if (name && !pave?.year && luck(name,'seal')<.08) return .03+.1*luck(name,'sealed');
+  if (name && !pave?.year && luck(name,'seal')<.06) return .03+.1*luck(name,'sealed');
   // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
   const since=pave?.year?clamp((2025-pave.year)/14,0,1):null,known=since==null?0:.5*(Math.sqrt(since)-.72)+(pave.worn?.06:0);
-  return clamp(.5+stone+known+.04*clamp(((light ?? 160)-150)/25,-2.5,2.5)+(name?(since==null?.23:.15)*bell(name,'year'):0),.02,.98);
+  // Of the streets an aerial shows pale one in four is dark from the ground, of the middling ones three in five; more it does not tell.
+  const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
+  // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
+  const level=.47+stone+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
+  return clamp(level,since!=null && since<.3?.02:.2,.98);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
 export const asphaltTone=level=>.045+.255*level**1.3;

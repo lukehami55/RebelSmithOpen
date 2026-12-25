@@ -4,6 +4,10 @@ const MAP=/^(transportation|buildings): /;
 /** Was this tile made without the streets or the buildings of the map? */
 export const mapless=tile=>(tile.degraded ?? []).some(t=>MAP.test(t));
 
+const source=text=>text.split(': ')[0];
+/** Does a tile made again (degraded: `now`) lack less than it did, and nothing it did not lack before? */
+export const better=(old,now)=>now.length<old.length && now.every(n=>old.some(o=>source(o)===source(n)));
+
 const PAUSE=8000; // ms between two tries
 export class MapWatch {
   constructor() {this.reset();}

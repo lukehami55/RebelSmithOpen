@@ -87,6 +87,23 @@ float grit(vec2 w){
   float at=length(vec2(dot(d,vec2(-along.y,along.x)),dot(d,along)/min(2.2,wide/thin)))/shown;
   return fade*r*r/(shown*shown)*clamp(1.25-at,0.,1.)*(1.-smoothstep(.4,.5,max(e.x,e.y)))*(fract(h*311.7)*1.7-1.05);
 }
+/** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
+float driveWear(vec2 n,vec2 w,float px,float aged,float range){
+  float k=1.,show=1.-smoothstep(22.,55.,range);
+  if (show<=0.) return k;
+  float fine=1.-smoothstep(.01,.045,px);
+  if (fine>0.) {
+    float c=abs(gNoise(n*.42+gNoise(n*1.7)*.35)-.5);
+    k*=1.-.55*fine*(1.-smoothstep(.003,.005+px*.6,c))*aged*smoothstep(.35,.5,gNoise(n*.17+31.));
+  }
+  vec2 spot=n/2.9,id=floor(spot);
+  float pick=gHash(id+73.);
+  if (pick>.72) {
+    float d=length((fract(spot)-.3-.4*vec2(gHash(id+11.),gHash(id+23.)))*2.9)+(gNoise(n*5.1)-.5)*.22;
+    k*=1.-(pick-.62)*1.05*smoothstep(.42,.04,d);
+  }
+  return mix(1.,k,show);
+}
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
@@ -130,6 +147,7 @@ const KINDS={
     // (grass.js does the same to the blades). What is fed and watered keeps some green under the straw.
     float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
     gRest=seasonDormant()>0.?smoothstep(0.,.3+.27*gRich,seasonDormant())*(1.-.25*gRich):0.;
+    gRest=lawnRest(gLot,gRest);
     turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
@@ -184,8 +202,8 @@ const KINDS={
       // Clover: darker and bluer than the grass, paler while it flowers. Thin turf lets last year's straw and the earth through.
       cLawn=mix(cLawn,cLawn*vec3(.74,.97,.84)+vec3(.02,.021,.016)*heads.x,mixed.x*.85*shown*(1.-gRest));
       vec3 thinned=mix(pal[1]*.95,pal[4],.12+.36*patchy);
-      cLawn=mix(cLawn,thinned,mixed.y*.46*shown);
-      cDry=mix(cDry,thinned,mixed.y*.4*shown);
+      cLawn=mix(cLawn,thinned,mixed.y*(gLot>=36.?.78:.46)*shown);
+      cDry=mix(cDry,thinned,mixed.y*(gLot>=36.?.7:.4)*shown);
       cLawn*=1.+(.16*mixed.z*(patchy-.45)-.05*mixed.w)*shown;
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
@@ -211,8 +229,8 @@ const KINDS={
         // Along curbs and walks: a thin trodden line, then turf that leans over it.
         // wider and barer where feet cut the corner or salt has lain, grown shut where the lawn is kept.
         if (edgeD<1.2) {
-          float trod=smoothstep(.45,.75,gNoise(w*.37+61.)*.7+gNoise(w*1.3+7.)*.3+(gLot<0.?0.:gLot<9.?-.14:gLot<27.?0.:.09));
-          bare=smoothstep(.3+.7*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);
+          float trod=smoothstep(.45,.75,gNoise(w*.37+61.)*.7+gNoise(w*1.3+7.)*.3+lawnEdge(gLot));
+          bare=smoothstep(.22+.5*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);
         }
         // Round every trunk: what falls there, what is spread there, and the shade at its foot.
         vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
@@ -268,8 +286,8 @@ const KINDS={
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
-    float gRaked=gLot<0.?1.:gLot<9.?.38:gLot<18.?.62:.85,gHeap=smoothstep(.25,.75,patchy);
-    float gLitter=seasonWet().z*clamp(.05+.5*under+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
+    float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
+    float gLitter=seasonWet().z*clamp((gLot<0.?.05:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
@@ -282,7 +300,8 @@ const KINDS={
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
     float tone=.045+.255*pow(age,1.3);
-    flatColor=uneven(vec3(1.,.992-.012*age,.985-.075*age)*tone,n,max(length(gDx),length(gDy)),.18);
+    // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
+    flatColor=uneven(vec3(1.,.992-.012*age,.985-.075*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -358,19 +377,22 @@ const KINDS={
       }
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(1.,.988,.935)*mix(.07,.12,smoothstep(.3,.7,gFbm(w*.045)));
-    float px=max(length(gDx),length(gDy));
+    // Coated black this summer or bleached by twenty: one paver and one habit do for a few houses together.
+    float aged=smoothstep(.34,.66,gNoise(w*.031+17.)),px=max(length(gDx),length(gDy));
+    flatColor=mix(vec3(1.,.995,.975)*.052,vec3(1.,.985,.93)*.138,aged);
     flatColor=uneven(flatColor,n,px,.3);
     if (f<1.) {
       float stony=1.-smoothstep(.03,.1,px);
       near=flatColor*(stony>0.?(1.+(stones(n)-1.)*stony*1.4)*(1.+.6*grit(n)):1.);
+      near*=driveWear(n,w,px,aged,range);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.24,.36,smoothstep(.28,.72,gFbm(w*.045)));
     // One drive is new, the next thirty years old; cars drip where they stand, and what runs off leaves its grey.
-    flatColor=uneven(flatColor,n,max(length(gDx),length(gDy)),.3);
+    float px=max(length(gDx),length(gDy));
+    flatColor=uneven(flatColor,n,px,.3);
     flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);
-    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
+    if (f<1.) {near=flatColor*detail(w,2.4,6.)*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);

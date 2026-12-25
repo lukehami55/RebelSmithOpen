@@ -62,7 +62,8 @@ export class Turns {
   }
   priority(job) {
     const aside=job.way===false && !sched('side')?sideWait(Math.hypot(this.player.vx ?? 0,this.player.vz ?? 0)):0;
-    return this.order(job.tx,job.tz,this.player)+aside;
+    // A tile made again in place of one that stands (mend.js) waits behind all that are not there yet.
+    return this.order(job.tx,job.tz,this.player)+aside+(job.later?600:0);
   }
   next() {
     if (this.running || !this.ready.length) return;

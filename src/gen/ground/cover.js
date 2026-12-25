@@ -185,7 +185,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
     if (l<glow*.45) {data[i]=SHADE;continue;}
     if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
-    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16) || mown && mown(x,z)<=0 && !(parks.data[i] && texture[i]<.1)?CLASS.rough:CLASS.lawn;
+    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16) && !(mown && mown.town(x,z)>.5 && mown(x,z)>0) || mown && mown(x,z)<=0 && !(parks.data[i] && texture[i]<.1)?CLASS.rough:CLASS.lawn;
     else if (region.arid) {
       // Dry washes and graded earth often show a small infrared response.
       // Read the redder, smooth stretches as soil before admitting straw.
@@ -538,7 +538,7 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
 // the height field; the actual survey determines where the low spots are.
 export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
-  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base;
+  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
   // finished pavement, including the extra width of a ramp or merge.
   let highway=null;
@@ -561,12 +561,14 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
     const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
-    const width=grassy?1.25-.3*low:1.3+.65*low;
+    // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
+    const town=grassy && mown?mown.town(x,z):0,soft=.85-.4*town;
+    const width=grassy?(1.12-.25*low)*(1-.75*town):1.3+.65*low;
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    const stone=Math.max(cut,(1-ramp(d-.5,width-.85,width+.85))*.92);
+    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
     const ditch=bank*(1-stone),keep=1-stone-ditch;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
