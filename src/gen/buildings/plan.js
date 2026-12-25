@@ -38,7 +38,7 @@ import {massParts} from './masses.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
-import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {planStation,tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
@@ -652,7 +652,16 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=['pad','retail'].includes(kind) && f.area<=2300?pickupWindow(p,tile.vectors.roads,p.brand && brand?.drive):null;
-  if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {p.trade=tradeOf(p);if (p.trade && p.parts) p.parts=null;}
+  if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {
+    p.trade=tradeOf(p);
+    if (p.trade==='fire') {
+      // Preserve measured wings and mapped building parts. A row of bays
+      // on a guessed flat box would erase them at both detail levels.
+      const station=!p.parts && planStation(p,r.face.sides);
+      if (station) {p.station=station;p.front=station.side;p.door=station.door;}
+      else p.trade='';
+    } else if (p.trade && p.parts) p.parts=null;
+  }
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];
     if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;

@@ -33,7 +33,7 @@ import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
-import {tradeTop} from './trades.js';
+import {tradeTop,stationShell} from './trades.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
@@ -223,7 +223,13 @@ function pitched(sink,p,floor,pitch,style,c,covering=null) {
 function farBlock(sink,p,tile,plan) {
   const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
   const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
-  // A trade's building is a flat-roofed shell of its own height (trades.js), whatever kind it was planned as.
+  if (p.station) {
+    const floor=front+.06,{pitch,top,code,colour}=stationShell(p,floor),c=farWall(code,colour);
+    block(sink,p,{base,floor,top,roofY:pitch?undefined:top-.7,roof,colour:()=>c,eps:0});
+    if (pitch) pitched(sink,p,floor,pitch,style,c);
+    return;
+  }
+  // Other trades use a flat shell of their own height.
   switch (p.trade?'retail':kind) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
