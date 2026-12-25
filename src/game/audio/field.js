@@ -3,6 +3,7 @@ import {env} from '../../render/environment.js';
 import {smoothstep} from '../core/math.js';
 import {panOf} from './contact.js';
 import {facades,reflections} from './reflections.js';
+import {bellTower,neighbourhood} from './neighbours.js';
 import {soundField} from './recordings.js';
 
 // The same local daylight, zero-based calendar and climate as the renderer.
@@ -23,9 +24,17 @@ export function seasonSounds({season,place,uLeaf,uNight,uSnow},hour,water) {
 // references to streamed tiles. Weight the breeze toward the thicker cover.
 export function grove(world,eye,hour=12) {
   const trees=[];
-  let cover=0,x=0,z=0,yard=null;
+  let cover=0,x=0,z=0,yard=null,play=null,hoop=null;
   const near=world.colliders?.(eye.x,eye.z,36,true) ?? [];
   for (const c of near) {
+    if (c.box && (!play && c.id?.startsWith('r:playground:') || !hoop && c.kind==='sport.hoop')) {
+      const p={x:(c.box[0]+c.box[2])/2,y:c.y0+1,z:(c.box[1]+c.box[3])/2};
+      const d=Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z);
+      if (d>12 && d<36) {
+        if (c.kind==='sport.hoop') hoop=p;
+        else play=p;
+      }
+    }
     // Only a fence belonging to a house. A dock rail or a ball field
     // uses the same collider kind but should never put a dog there.
     if (!yard && c.kind==='fence' && c.id?.startsWith('f:yard:') && c.box) {
@@ -41,11 +50,13 @@ export function grove(world,eye,hour=12) {
   }
   const road=roadSound(world,eye,hour);
   road.block=screening(near,eye,road.x,road.z);
-  return {faces:facades(near,eye),road,yard,trees,cover:Math.min(1,cover/5),x,z};
+  const tower=bellTower(world.tileAt?.(eye.x,eye.z),eye,(world.source ?? world).destroyed);
+  return {faces:facades(near,eye),road,yard,play,hoop,tower,trees,cover:Math.min(1,cover/5),x,z};
 }
 
 export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
   const voices=soundField(ctx,bus,set),room=reflections(ctx,bus,set);
+  const neighbours=neighbourhood(ctx,clips,voices);
   let scan=0,tick=0,here,wait=2.4,last='',sx=0,sz=0;
   let bark=38+Math.random()*112;
   const mix={breeze:1,town:1,chirps:true};
@@ -116,6 +127,7 @@ export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
     }
     mix.breeze=quiet*(breeze?1-.8*cover:1)*(1-.58*st.town);
     mix.door=clips.get('door');
+    neighbours(eye,here,h,env,st,m.water,life);
     voices.update(eye,life);
   }
   return {update,mix};

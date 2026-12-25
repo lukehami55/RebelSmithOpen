@@ -109,14 +109,16 @@ export function soundField(ctx,bus,set) {
     set(v.pan.pan,bearing,.24);
     return true;
   }
-  function call(buffer,point,volume,d) {
+  function call(buffer,point,volume,d,reach=68) {
     let v=calls.find(c=>!c.s);
     if (!v && calls.length>=2) return;
     v ??=strip(calls);
     const s=source(v,buffer,.97+Math.random()*.06);
+    v.reach=reach;
     v.x=point.x;v.y=point.y;v.z=point.z;v.volume=volume;
     s.onended=()=>{s.disconnect();v.s=null;};
     s.start(ctx.currentTime+d/343);
+    return true;
   }
   function update(eye,level) {
     for (const v of beds) {
@@ -128,7 +130,7 @@ export function soundField(ctx,bus,set) {
     }
     for (const v of calls) if (v.s) {
       const x=v.x-eye.x,z=v.z-eye.z,d=Math.hypot(x,v.y-eye.y,z);
-      set(v.gain.gain,v.volume*level*Math.max(0,1-d/68)**2,.1);
+      set(v.gain.gain,v.volume*level*Math.max(0,1-d/v.reach)**2,.1);
       set(v.pan.pan,panOf(eye,x,z,d),.06);
     }
   }
