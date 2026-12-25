@@ -5,7 +5,7 @@ import {area,inside,frame as makeFrame} from './poly.js';
 import {deckTone,roofSample} from './style.js';
 import {fromRing,intersect,polygonRegion,toPolygons} from '../ground/clip.js';
 
-const LEAST=15,STEP=.08,MOST=9;
+const LEAST=15,STEP=.07,MOST=12;
 /** Best straight cut of a box of cells, or null when it is one covering. S: prefix sums of n, l, l*l. */
 function bestCut(S,w,[i0,j0,i1,j1],least) {
   const sum=(a,b,c,d)=>{const at=(i,j)=>(j*w+i)*3,o=[0,0,0];for (let k=0;k<3;k++) o[k]=S[at(c,d)+k]-S[at(a,d)+k]-S[at(c,b)+k]+S[at(a,b)+k];return o;};
@@ -15,7 +15,7 @@ function bestCut(S,w,[i0,j0,i1,j1],least) {
   const weigh=(a,b,cut)=>{
     if (a[0]<12 || b[0]<12) return;
     const gain=(total-spread(a)-spread(b))/total;
-    if (Math.abs(a[1]/a[0]-b[1]/b[0])>STEP && gain>.1 && !(gain<=best?.gain)) best={gain,cut};
+    if (Math.abs(a[1]/a[0]-b[1]/b[0])>STEP && gain>.05 && !(gain<=best?.gain)) best={gain,cut};
   };
   for (let i=i0+least;i<=i1-least;i++) weigh(sum(i0,j0,i,j1),sum(i,j0,i1,j1),[[i0,j0,i,j1],[i,j0,i1,j1]]);
   for (let j=j0+least;j<=j1-least;j++) weigh(sum(i0,j0,i1,j),sum(i0,j,i1,j1),[[i0,j0,i1,j],[i0,j,i1,j1]]);
@@ -53,7 +53,7 @@ export function roofWings(p,tile) {
   const im=tile.imagery,A=p.b.area;
   if (!im || A<3500) return null;
   const f=makeFrame(p.reg.frame.cx,p.reg.frame.cz,grain(p.reg.ring)),local=p.reg.ring.map(q=>f.local(...q)),us=local.map(q=>q[0]),vs=local.map(q=>q[1]),[u0,v0,u1,v1]=[Math.min(...us),Math.min(...vs),Math.max(...us),Math.max(...vs)];
-  const step=Math.max(2.5,Math.min(7,Math.sqrt(A/900))),cols=Math.ceil((u1-u0)/step),rows=Math.ceil((v1-v0)/step),holes=p.b.holes ?? [];
+  const step=Math.max(2.5,Math.min(7,Math.sqrt(A/900))),cols=Math.ceil((u1-u0)/step),rows=Math.ceil((v1-v0)/step),holes=[...(p.b.holes ?? []),...(p.mall?.blocks ?? []).map(b=>b.ring)];
   const on=(x,z)=>inside(x,z,p.reg.ring) && !holes.some(h=>inside(x,z,h));
   const boxes=cutTones(cols,rows,(i,j)=>{
     const [x,z]=f.world(u0+(i+.5)*step,v0+(j+.5)*step),c=on(x,z) && im.color(x,z);

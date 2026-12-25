@@ -55,7 +55,7 @@ export function stadiumParts(solids,p,tile) {
     s.seating.cover=seen;s.y1=Math.max(5,s.y1*.72);s.seating.low=1.4;
   }
   // The wall behind steps where one stand ends and the next begins, so its outline has a corner there.
-  if (seen && !cover) for (const s of list) if (s.seating) s.ring=stepped(s.ring,seen);
+  if (seen) for (const s of list) if (s.seating) s.ring=stepped(s.ring,seen);
   // The stand nearest the field starts at its edge; what lies behind another starts above it.
   const [fx,fz]=centroid(field);
   for (const s of list) {
@@ -64,9 +64,12 @@ export function stadiumParts(solids,p,tile) {
     if (![.12,.25,.4].some(t=>{const x=edge[0]+(fx-edge[0])*t,z=edge[1]+(fz-edge[1])*t;return !inside(x,z,field) && list.some(o=>o!==s && o.seating && inside(x,z,o.ring) && !o.holes.some(h=>inside(x,z,h)));})) s.seating.low=1.4;
   }
 }
-/** An outline with a pair of points wherever it crosses the line between two unlike stands. */
+/**
+ * An outline with a pair of points wherever it crosses the line between two unlike stands, and one wherever it passes a break
+ * of the profile: the end wall of a stand then follows its decks.
+ */
 function stepped(ring,seen) {
-  const f=seen.frame,out=[];
+  const f=seen.frame,out=[],breaks=[...new Set(seen.sides.flat().map(v=>v[0]))].filter(d=>d>.3),far=(a,b,t)=>Math.hypot(...depths(f,a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t));
   ring.forEach((a,i)=>{
     const b=ring[(i+1)%ring.length],A=beyond(f,...a),B=beyond(f,...b),l=Math.hypot(b[0]-a[0],b[1]-a[1]),cuts=[];
     out.push(a);
@@ -78,7 +81,15 @@ function stepped(ring,seen) {
       const t=p/(p-r),a1=A.a+(B.a-A.a)*t;
       if (m*a1>f.hu) cuts.push(t);
     }
-    for (const t of cuts.sort((x,y)=>x-y)) for (const w of [-.04,.04]) {const k=t+w/l;if (k>.001 && k<.999) out.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);}
+    const at=cuts.flatMap(t=>[t-.04/l,t+.04/l]),n=Math.ceil(l/3);
+    // Along the rim the depth hardly changes: only an edge that runs in towards the field is cut.
+    if (l>1.5 && Math.abs(far(a,b,0)-far(a,b,1))>l*.3) for (let i=0,p=far(a,b,0);i<n;i++) {
+      const q=far(a,b,(i+1)/n);
+      for (const d of breaks) if ((p-d)*(q-d)<0) at.push((i+(d-p)/(q-p))/n);
+      p=q;
+    }
+    let last=0;
+    for (const k of at.sort((x,y)=>x-y)) if ((k-last)*l>.05 && (1-k)*l>.05) {out.push([a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]);last=k;}
   });
   return out;
 }
@@ -215,7 +226,7 @@ function domed(list,p,[cx,cz]) {
     if (s.area<900) continue;
     const run=vault(s,p);
     s.shape='flat';s.rh=0;s.steps=false;
-    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],colour:HALL[hashString(String(p.b.id))%HALL.length],roofed:run};
+    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:HALL[hashString(String(p.b.id))%HALL.length],roofed:run};
   }
 }
 /** Surface of a stand: {kind,eave,at}. */
@@ -289,15 +300,20 @@ function surface(sink,s,floor,seed,far,tile) {
   const F=f && polygonRegion([{outer:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,c])=>[f.cx+f.ux*a*f.hu-f.uz*c*f.hv,f.cz+f.uz*a*f.hu+f.ux*c*f.hv])}]);
   const cuts=[];
   for (const d of (roofed?[roofed]:seen.sides).flatMap(q=>q.map(v=>v[0])).sort((a,c)=>a-c)) if (d>.2 && !(d-cuts.at(-1)<.45)) cuts.push(d);
-  let rest=whole,own=null;
+  let rest=whole,own=null,tint=null;
   const lay=(region,d0,d1)=>{
     const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
     const emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];
       if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,far?[0,0,0,0]:[ROOF.membrane*256+seed]);
       const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope>.13 && slope<1.15 && d1-d0>2;
-      polygon(b,v,roofed || cover || seat?colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
+      polygon(b,v,roofed || cover || seat?tint ?? colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
     };
+    if (roofed && s.seating.wings && !tint) {
+      // The flanks of a hall are often covered unlike its middle.
+      for (const w of s.seating.wings) {tint=w.colour ?? colour;lay(intersect(region,polygonRegion([{outer:w.ring}])),d0,d1);}
+      tint=null;return;
+    }
     for (const q of toPolygons(region)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?60:roofed?40:26,emit);
   };
   let from=0;
@@ -429,8 +445,8 @@ function fittings(sink,p,list,floor,far,tile) {
   const small=f.hu<10,own=stands.find(s=>s.seating.seen)?.seating.seen ?? null;
   // A stand mapped by itself carries only what stands on it: its neighbours bring the rest.
   const whole=stands.some(s=>s.holes.length || inside(f.cx,f.cz,s.ring)) || stands.length>2;
-  // Lamp masts: over the corners of a small ground, round all of a large one.
-  if (!small) {
+  // Lamp masts: over the corners of a small ground, round all of a large one. Under a roof the lamps hang from its edge.
+  if (!small && !stands.some(s=>s.seating.cover)) {
     const n=A>16000?8:4,spread=n===8?[.3,.86]:[.62];
     for (const su of [-1,1]) for (const sv of [-1,1]) for (const k of spread) {
       const a=k*Math.PI/2.4,l=Math.hypot(Math.sin(a)*f.hu,Math.cos(a)*(f.hv+20)),du=su*Math.sin(a)*f.hu/l,dv=sv*Math.cos(a)*(f.hv+20)/l,r=rim(0,0,du,dv);

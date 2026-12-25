@@ -61,3 +61,13 @@ test('a survey that ends half way up a stand takes the back from the stand acros
   assert.ok(s.seating.seen.crisp.flat().every(Boolean));
   assert.ok(at(60,72)-at(94,40)>8,'no stand swings down round the corner');
 });
+
+test('the end wall of a stand follows its decks',()=>{
+  // Only the south side: its ends run straight out from the field.
+  const p={...record,obs:survey(bowl)},s=solid(rect(0,57,100,50),30);
+  stadiumParts([s],p,tile);
+  const at=rakeOf(s).at,r=s.ring;
+  let worst=0;
+  r.forEach((a,i)=>{const b=r[(i+1)%r.length];for (const t of [.25,.5,.75]) worst=Math.max(worst,Math.abs(at(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)-at(...a)*(1-t)-at(...b)*t));});
+  assert.ok(worst<.4,`the wall leaves the seats by ${worst} m`);
+});
