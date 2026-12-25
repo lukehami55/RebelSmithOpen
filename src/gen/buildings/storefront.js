@@ -151,8 +151,9 @@ export function paintedWall(sink,e,t,{y0,top,seed,at}) {
 
 /** A canvas awning over the whole front, its name on the slope. shape: 0 shed, 1 quarter round, 2 deep valance. */
 export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,stripe=false}={}) {
-  const T=sink.buf('bldgTrim'),x=[FINISH.dark,0],val=shape===2?.42:.24,n=shape===1?4:1,H=y1-y0;
-  const at=i=>shape===1?[depth*Math.cos(i/n*Math.PI/2),y0+H*Math.sin(i/n*Math.PI/2)]:i?[.03,y1]:[depth,y0];
+  const T=sink.buf('bldgTrim'),x=[FINISH.dark,0],val=shape===2?.42:.24,n=shape===1?3:1,H=y1-y0;
+  // The round one has a flat middle, so that its name lies on the cloth and not in it.
+  const bend=[0,.24,1.33,Math.PI/2],at=i=>shape===1?[depth*Math.cos(bend[i]),y0+H*Math.sin(bend[i])]:i?[.03,y1]:[depth,y0];
   const m=stripe?Math.max(3,Math.round((s1-s0)/.42)|1):1,w=(s1-s0)/m;
   for (let j=0;j<m;j++) {
     const c=j%2?CREAM:cloth,a=s0+w*j,b=a+w;
@@ -167,7 +168,7 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
   }
   polygon(T,[F(s1,y0-val,depth),F(s0,y0-val,depth),F(s0,y1-.05,.02),F(s1,y1-.05,.02)],scale(cloth,.42),null,x);
   if (!t) return 0;
-  const [o0,yy0]=at(shape===1?1:0),[o1,yy1]=at(shape===1?3:n),l=Math.hypot(o1-o0,yy1-yy0),uy=(yy1-yy0)/l,uo=(o1-o0)/l;
+  const [o0,yy0]=at(shape===1?1:0),[o1,yy1]=at(shape===1?2:n),l=Math.hypot(o1-o0,yy1-yy0),uy=(yy1-yy0)/l,uo=(o1-o0)/l;
   const S=(s,y,o=0)=>F(s,yy0+y*uy-o*uo,o0+y*uo+o*uy),mid=(s0+s1)/2;
   const field=stripe && Math.min(s1-s0-.6,Math.max(1.6,(s1-s0)*.62));
   if (field) sheet(T,S,mid-field/2,mid+field/2,l*.12,l*.9,.012,cloth,x);
@@ -186,6 +187,8 @@ export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,re
   const w=s1-s0,mid=(s0+s1)/2,room=y1-head,{field,ink,cloth}=signColours(t,k),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
   const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.text)%100:(k*37)%100;
   let kind=r?r.awning && !hasMark(r.id)?'awning':r.panel || hasMark(r.id)?'cabinet':'letters':u<share[0]?'board':u<share[1]?'awning':u<share[2]?'cabinet':'letters';
+  // Under a high wall the name goes up on the wall.
+  if (kind==='awning' && t && !r && bare && room>1.8) kind=k%2 || share[2]>=100?'cabinet':'letters';
   if (kind==='awning' && (reach<.6 || canopy || head-y0<2.3)) kind=share[2]>=100?'cabinet':bare?'letters':'board';
   if (!t && kind!=='awning') {if (bare) return {cover:'',y:head};kind='board';}
   const mark=r && hasMark(r.id);

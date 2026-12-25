@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shopOpening} from './storefront.js';
+import {shopOpening,letteredAwning} from './storefront.js';
+import {Sink} from './mesh.js';
 import {stripForm,walkRing,DEPTH} from './stripfront.js';
 import {ringEdges} from './flat.js';
 import {frame} from './poly.js';
@@ -50,4 +51,17 @@ test('a corner block on two through streets is built whole, with shops and doors
   const d=planBuildings(tile).byId.get('d'),glass=o.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>[m.position[i*3],m.position[i*3+2]]));
   assert.equal(d.kind,'mainstreet');assert.ok(d.busy.length);
   assert.ok(glass.filter(([x,z])=>Math.abs(x)<1.5 && z<-12 && z>-37).length>=16,'the side street has shop windows');
+});
+
+test('a name on an awning lies on the cloth, whatever the awning is shaped like',()=>{
+  for (const shape of [0,1,2]) {
+    const sink=new Sink(),tris=m=>{const p=m.p,x=m.i.slice(0,m.indices);return Array.from({length:x.length/3},(_,k)=>[0,1,2].map(i=>[p[x[k*3+i]*3],p[x[k*3+i]*3+1],p[x[k*3+i]*3+2]]));};
+    assert.ok(letteredAwning(sink,(s,y,o=0)=>[s,y,o],0,5,2.6,3.6,1.2,[.1,.2,.1],[.9,.9,.9],{text:'Ada Shoes'},{shape})>0);
+    const cloth=tris(sink.buf('bldgTrim')),ink=tris(sink.buf('bldgSign','all',false)).flatMap(t=>[...t,...t.map((q,i)=>q.map((v,k)=>(v+t[(i+1)%3][k])/2))]);
+    for (const [s,y,o] of ink) for (const [a,b,c] of cloth) { // straight out from the wall through the letter's corners and middles
+      const d=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);if (Math.abs(d)<1e-7) continue;
+      const u=((s-a[0])*(c[1]-a[1])-(c[0]-a[0])*(y-a[1]))/d,v=((b[0]-a[0])*(y-a[1])-(s-a[0])*(b[1]-a[1]))/d;
+      if (u>=0 && v>=0 && u+v<=1) assert.ok(o>a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]),`shape ${shape}: a letter under the cloth`);
+    }
+  }
 });
