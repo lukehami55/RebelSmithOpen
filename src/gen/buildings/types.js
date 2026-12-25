@@ -46,8 +46,8 @@ export const ODDS={
   // The middle of the century.
   cape:h=>(h.form==='cape')*years(h.year,1922,1934,1960,1972)*along(h)*gabled(h)*3.4*by(h.group,{northeast:1.5}),
   minimal:h=>low(h)*years(h.year,1932,1939,1954,1962)*(h.area<150)*2.2,
-  ranch:h=>low(h)*years(h.year,1943,1952,1984,1998)*3,
-  blockranch:h=>low(h)*years(h.year,1938,1950,1988,2004)*by(h.group,STUCCO,0)*(h.clad==='stucco')*8,
+  ranch:h=>low(h)*years(h.year,1943,1952,1982,1994)*3,
+  blockranch:h=>low(h)*years(h.year,1938,1950,1980,1992)*by(h.group,STUCCO,0)*(h.clad==='stucco')*8,
   split:h=>(h.form==='split')*14*(h.year>1940),
   garrison:h=>two(h)*years(h.year,1950,1960,1979,1990)*along(h)*3*by(h.group,{midwest:1.4,california:.3,desert:.2,florida:.2}),
   plainbox:h=>two(h)*years(h.year,1946,1965,1985,1998)*.7,
@@ -55,7 +55,7 @@ export const ODDS={
   garagefront:h=>two(h)*years(h.year,1976,1984,2001,2010)*3,
   multigable:h=>two(h)*years(h.year,1995,2003,2200,2201)*3.4,
   modernfarm:h=>(two(h) || h.form==='cape')*years(h.year,2011,2017,2200,2201)*1.4,
-  newranch:h=>low(h)*years(h.year,1980,1992,2200,2201)*3,
+  newranch:h=>low(h)*years(h.year,1978,1988,2200,2201)*3,
   brickhouse:h=>!low(h)*years(h.year,1968,1980,2016,2030)*(h.clad==='brick')*by(h.group,{texas:9,south:5,midwest:1},.6),
   mediterranean:h=>years(h.year,1968,1980,2200,2201)*by(h.group,STUCCO,0)*(h.clad==='stucco')*(low(h)?2.6:9),
   // What nothing else fits.
@@ -131,15 +131,19 @@ const LOOKS={
   garrison:(h,r,s)=>({porch:r()<.55?{kind:'stoop'}:r()<.6?{kind:'portico',post:'box',depth:1.4,gable:true}:{kind:'full',post:s()<.5?'iron':'box',depth:1.7},over:.42,jetty:.34,below:h.clad==='brick',face:h.clad!=='brick' && r()<.8?{of:s()<.85?'brick':'stone',to:'floor'}:null,
     chimney:{at:r()<.55?'end':'none',w:.5},win:{spacing:2.8,w:1,tall:1.35,upper:'hung',living:r()<.5?'picture':'triple'},casing:.09,shutters:r()<.8,muntins:r()<.55,centre:true}),
   plainbox:(h,r)=>({porch:{kind:r()<.6?'stoop':'shed',post:'box',depth:1.4},over:.36,chimney:{at:r()<.35?'end':'none',w:.46},face:h.clad==='lap' && r()<.4?{of:'brick',to:'floor'}:null,win:{spacing:3,w:1,tall:1.35,upper:'hung',living:'triple'},casing:.09,shutters:r()<.45}),
-  garagefront:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','stoop','portico']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',chimney:{at:r()<.45?'end':'none',w:.62,clad:'wall'},face:faced(h,s(),r()<.55?'eave':'floor'),
-    arch:'window',win:{spacing:3,w:1.05,tall:1.4,upper:'hung',living:'pair'},casing:.09,shutters:r()<.45,muntins:r()<.6,garageDoor:0}),
-  multigable:(h,r,s)=>({porch:{kind:pick(r,['full','gable','gable','shed']),post:'boxstone',depth:1.8,wide:.5},over:.36,gables:'several',chimney:{at:'none'},gableClad:pick(r,['batten','shake','batten',null]),face:faced(h,s(),r()<.62?'sill':'floor'),
-    win:{spacing:3,w:.98,tall:1.55,upper:'pair',living:'triple'},casing:.105,muntins:r()<.55,dark:r()<.3,garageDoor:2,brackets:r()<.35}),
-  modernfarm:(h,r)=>({porch:{kind:r()<.6?'full':'gable',post:'box',depth:1.9,seam:true},over:.36,gables:'several',chimney:{at:'none'},gableClad:'batten',batten:r()<.6,white:true,win:{spacing:3,w:1,tall:1.65,upper:'pair',living:'triple'},casing:.08,muntins:r()<.5,dark:true,garageDoor:2}),
-  newranch:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','shed','full']),post:'boxstone',depth:1.7},over:.4,gables:'several',chimney:{at:'none'},gableClad:pick(r,['shake','batten',null]),face:faced(h,s(),r()<.7?'sill':'eave'),
-    win:{spacing:3,w:1,tall:1.5,upper:'hung',living:'triple'},casing:.1,muntins:r()<.5,garageDoor:2}),
-  brickhouse:(h,r)=>({porch:{kind:pick(r,['gable','stoop','arch']),post:'pier',depth:1.6},over:.32,gables:'double',chimney:{at:r()<.35?'end':'none',w:.6},arch:'window',win:{spacing:3.1,w:1.05,tall:1.6,upper:'hung',living:'pair'},casing:0,shutters:r()<.3,muntins:r()<.6}),
-  mediterranean:(h,r)=>({porch:{kind:r()<.7?'arch':'stoop',depth:1.8},over:.36,chimney:{at:'none'},gables:'double',arch:'window',tile:true,win:{spacing:3.2,w:1.2,tall:1.4,upper:'slider',living:'pair'},casing:.13,surround:true,muntins:r()<.35}),
+  // Since about 1980 the front is a composition (newfront.js). front: how far its pieces stand out, how often a gable is set into another and
+  // how often the door has a tall piece of its own. grids: panes are divided on the street side only, as the vinyl windows were sold.
+  garagefront:(h,r,s)=>({porch:{kind:pick(r,['gable','portico','stoop','gable']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',front:{out:.5,nest:.25,entry:.55},chimney:{at:r()<.35?'end':'none',w:.62,clad:'wall'},
+    face:faced(h,s(),pick(r,['eave','eave','mass','floor'])),brickfront:s()<.62,arch:'window',foyer:true,peak:pick(s,['louver','fan','louver']),grids:true,win:{spacing:2.9,w:1.02,tall:1.45,upper:'hung',living:'pair'},casing:.09,shutters:s()<.6,muntins:s()<.62,garageDoor:0}),
+  multigable:(h,r,s)=>({porch:{kind:pick(r,['full','gable','gable','shed']),post:'boxstone',depth:1.8,wide:.5},over:.36,gables:'several',front:{out:.6,nest:.5,entry:.3},chimney:{at:'none'},gableClad:pick(r,['batten','shake','batten','shake']),
+    face:faced(h,s(),pick(r,['sill','mass','sill','floor'])),brickfront:s()<.55,foyer:true,grids:true,win:{spacing:2.9,w:.98,tall:1.6,upper:'pair',living:'triple'},casing:.115,shutters:s()<.3,muntins:s()<.6,dark:h.year>2012 && r()<.45,garageDoor:2,brackets:r()<.35}),
+  modernfarm:(h,r)=>({porch:{kind:r()<.6?'full':'gable',post:'box',depth:1.9,seam:true},over:.36,gables:'several',front:{out:.6,nest:.35,entry:.15},chimney:{at:'none'},gableClad:'batten',batten:r()<.75,white:true,grids:true,win:{spacing:2.9,w:1,tall:1.7,upper:'pair',living:'triple'},casing:.05,muntins:r()<.6,dark:true,garageDoor:2}),
+  newranch:(h,r,s)=>({porch:{kind:pick(r,['gable','gable','shed','full']),post:'boxstone',depth:1.7},over:.4,gables:'several',front:{out:.6,nest:.4,entry:0},chimney:{at:'none'},gableClad:pick(r,['shake','batten','shake',null]),face:faced(h,s(),pick(r,['sill','mass','sill','eave'])),
+    brickfront:s()<.5,peak:pick(s,['louver','fan','louver']),grids:true,win:{spacing:2.9,w:1,tall:1.55,upper:'hung',living:'triple'},casing:.1,shutters:s()<.35,muntins:s()<.55,garageDoor:2}),
+  brickhouse:(h,r,s)=>({porch:{kind:pick(r,['arch','stoop','gable','arch']),post:'pier',depth:1.5,lofty:true},over:.32,gables:'double',front:{out:.55,nest:.3,entry:.6},chimney:{at:r()<.35?'end':'none',w:.6},arch:'window',foyer:true,brickfront:s()<.5 && h.group!=='texas',grids:true,
+    win:{spacing:3,w:1.05,tall:1.7,upper:'hung',living:'pair'},casing:0,shutters:s()<.35,muntins:s()<.65}),
+  mediterranean:(h,r,s)=>({porch:{kind:r()<.78?'arch':'stoop',depth:1.7,lofty:true},over:.4,chimney:{at:'none'},gables:'double',front:{out:.6,nest:.2,entry:0},arch:'window',tile:true,peak:pick(s,['fan','vent','none']),belt:s()<.4,face:s()<.3 && h.year>1998?{of:'stone',to:r()<.6?'sill':'mass'}:null,
+    grids:true,win:{spacing:3.1,w:1.25,tall:1.45,upper:'slider',living:'pair'},casing:.15,surround:true,shutters:h.year>1998 && s()<.4,muntins:s()<.45}),
   plain:()=>({over:null,win:null}),
 };
 // The roof a type has where no survey saw it: [how often hipped, how often its ridge runs at the street (null: as the outline says), slope].
@@ -184,7 +188,7 @@ const YEAR={old:1928,mid:1962,new:1996},WALL_OF={brick:'brick',stone:'stone',stu
 export function giveType(p) {
   const {f,reg,front,massing,obs,district,built,era}=p,[u0,v0,u1,v1]=reg.box,along=front%2,facts=roofFacts(obs,front),year=built?.year ?? YEAR[era] ?? 1975,older=steepOld(facts,year,built?.spread ?? 20,district.group,massing.form);
   if (older) inBrick(p);
-  const h={year:older?Math.min(year,1932):year,group:district.group,form:massing.form,storeys:massing.storeys,wide:along?u1-u0:v1-v0,deep:along?v1-v0:u1-u0,area:f.area,clad:WALL_OF[p.style.main] ?? 'lap',...facts};
+  const h={year:older?Math.min(year,1932):year,group:district.group,form:massing.form,storeys:massing.storeys,wide:along?u1-u0:v1-v0,deep:along?v1-v0:u1-u0,area:f.area,clad:WALL_OF[p.style.main] ?? 'lap',key:hashString(String(built?.key ?? '')),...facts};
   p.type=typeOf(h,{seed:f.seed,key:hashString(String(built?.key ?? '')),fix:f.fix});
   const look=lookOf(p.type,h,{seed:f.seed,fix:f.fix}),gap=f.near?.gap;
   // Houses close together keep their eaves to themselves.
@@ -314,25 +318,30 @@ export function edges(year,{siding,timber,wall},r) {
 export function wear(style,look,h,district,seed) {
   if (!look.win) return style;
   const r=rng((seed^0x3c0a)>>>0),out={...style,type:look.type},brick=()=>WALLS.brick[district.brick[Math.floor(r()*district.brick.length)%district.brick.length]],other=()=>WALLS.siding[district.siding[Math.floor(r()*district.siding.length)%district.siding.length]];
+  // Brick on a house of these years is a front as often as a wall: it turns the corner and stops, and the sides are boarded.
+  if (look.brickfront && style.code===WALL.brick) {style={...style,code:WALL.lap,wall:other()};look.face={of:'brick',to:'eave',colour:out.wall};Object.assign(out,{code:WALL.lap,wall:style.wall});}
   const siding=[WALL.lap,WALL.shake,WALL.batten].includes(style.code),masonry=style.code===WALL.brick || style.code===WALL.stone;
   if (look.white && siding) {out.wall=WALLS.siding[0];if (look.batten) out.code=WALL.batten;}
   // The stone skirt of a new stucco house stays as its finishes gave it.
-  if (style.code!==WALL.stucco || h.year<1985) out.wainscot=null;
+  if (style.code!==WALL.stucco || h.year<1985 || look.face) out.wainscot=null;
   out.accent=null;
-  if (look.face && siding) {
-    const of=look.face.of,to={sill:.95,half:1.24,floor:2.62,eave:99}[look.face.to];
-    out.wainscot={code:WALL[of],colour:of==='brick'?brick():style.stone,height:to};
+  if (look.face && (siding || look.surround)) {
+    const of=look.face.of,to={sill:.95,half:1.24,floor:2.62,eave:99,mass:99}[look.face.to];
+    // On the pieces that stand out alone the masonry goes round their corners.
+    out.wainscot={code:WALL[of],colour:look.face.colour ?? (of==='brick'?brick():style.stone),height:to,mass:look.face.to==='mass'};
   }
   if (look.below && masonry && h.storeys>=1.5) out.accent={code:WALL.lap,colour:other(),from:1};
   // The gable of a brick house was finished in siding as often as not; of a boarded one in shingles or battens of its own colour.
   const clad=look.gableClad;
   out.gable=look.timber?{code:WALL.stucco,colour:rgb('#d8cdb8')}:masonry?(r()<.5 || clad==='lap'?{code:clad && clad!=='lap'?WALL[clad]:WALL.lap,colour:other()}:null):clad && siding?{code:WALL[clad],colour:r()<.55?out.wall:other()}:null;
   out.shutters=look.shutters && !masonry?SHUTTERS[Math.floor(r()*SHUTTERS.length)]:look.shutters && masonry?(r()<.5?WHITE:SHUTTERS[Math.floor(r()*SHUTTERS.length)]):null;
-  out.muntins=look.muntins ?? style.muntins;
+  out.muntins=look.muntins ?? style.muntins;out.grids=look.grids;
   if (look.dark) out.frame=BLACK;
   else if (h.year<1946 && luminance(style.frame)<.2 && r()<.7) out.frame=WHITE;
   out.casing=look.casing;out.belt=look.belt;
-  if (look.tile && style.roofCode===ROOF.shingle && (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.roof);}
+  // Whole subdivisions of the hot dry west, and many in California, have concrete tile in greys and browns that a picture cannot tell from shingles.
+  const tract=h.year>=1986 && look.surround?rng((h.key^0x3d1)>>>0)()<({desert:district.tileRoof>.4?.94:.2,california:.85,florida:.35}[h.group] ?? 0):false;
+  if (look.tile && style.roofCode===ROOF.shingle && (tract || (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12)) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.roof);}
   if (!look.white && luminance(style.trim)>.5) {
     const edge=edges(h.year,{siding,timber:look.timber,wall:out.wall},rng((seed^0x7a11)>>>0));
     if (edge) {

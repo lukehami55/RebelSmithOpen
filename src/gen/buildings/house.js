@@ -33,7 +33,7 @@ export function buildHouse(sink,p,tile,ctx) {
     const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s+l.nu*o,l.v+l.rv*s+l.nv*o);
     return tile.height(x,z)-floor;
   };
-  const look=p.look?.win?p.look:{},casingW=style.casing || .095,brickFront=!masonry && style.wainscot?.height>=2.6;
+  const look=p.look?.win?p.look:{},casingW=style.casing || .095,brickFront=!masonry && style.wainscot?.height>=2.6 && !style.wainscot.mass;
   const trimKind=masonry?'sill':stucco?(random()<.4?'board':'sill'):'board';
   const trimColour=masonry?scale(style.wall,1.05):stucco && trimKind==='board'?mix(style.wall,[1,1,1],.35):stucco?style.wall:style.trim;
 
@@ -96,7 +96,7 @@ export function buildHouse(sink,p,tile,ctx) {
       if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed || look.arch==='door'?0:topOf(f,s)-.32;
       casing(sink,F,s,y,w,h,{kind:trimKind==='sill' || brickFront && masonry?'none':'board',colour:style.trim,width:look.centre?.17:.11,door:true});
       // A round head over the door, where nothing covers it.
-      if (look.arch==='door' && !d.porch?.roofed && topOf(f,s)-y-h>.95) fan(sink,F,s,y+h+.02,Math.min(w,1.1),{colour:style.trim,frame:style.frame,masonry,wall:style.wall,ring:.16});
+      if ((look.arch==='door' || d.entry) && !d.porch?.roofed && topOf(f,s)-y-h>.95) fan(sink,F,s,y+h+.02,Math.min(w,1.1),{colour:style.trim,frame:style.frame,masonry,wall:style.wall,ring:.16});
       anchors.push({...D,w:w+.5,top:y+h+.3});
       if (halfUp(f) && d.solids[f.solid].eave>3.5 && !(d.porch?.roofed && di===0) && topOf(f,s)-y-h>1.25) {
         // Split entry: tall glass over the door lights the stair.
@@ -190,11 +190,18 @@ export function buildHouse(sink,p,tile,ctx) {
     windows.splice(0,windows.length,...rest,...high);
   } else clearOfRoofs(windows,d.solids);
   gables(sink,{place,d,faces:attics.length?[...faces.filter(f=>!d.solids[f.solid].inset),...attics.map(q=>q.face)]:faces,style,look,random});
+  if (look.foyer && d.storeys>=2) {
+    // The hall behind the door is two floors high, and its window says so.
+    const e=entries[0],w=e && windows.find(w=>w.role==='front' && w.floor===1 && !w.gable && w.face===e.f && Math.abs(w.s-e.s)<1.25);
+    const low=w && (d.porch?.roofed && roof?roof.eave+(d.porch.gable?roof.slope*d.porch.w/2:roof.slope*d.porch.depth)+.3:e.y+2.75),top=w && w.y+w.h;
+    if (w && w.y-low>.12 && w.w<2.2) {w.s=Math.max(w.face.spans[0].s0+w.w/2+.3,e.s);w.y=Math.max(low,top-2.35);w.h=top-w.y;w.shutterRoom=-1;}
+  }
   const round=look.arch==='window' && archOver(windows);
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
-    const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,S=d.solids[w.face.solid],sided=masonry && style.accent && S.eave>3.6 && w.y+w.h/2>(S.storeys===1.5?1.22:2.64) && ![WALL.brick,WALL.stone].includes(style.accent.code),brickHere=masonry && !sided || brickFront && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
-    pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
+    if (w.style===OPEN.louver && w.role==='front' && look.peak && look.peak!=='louver') {peakMark(sink,frontOf(w.face)(w,w.floor),w,look.peak,style);continue;}
+    const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,S=d.solids[w.face.solid],sided=masonry && style.accent && S.eave>3.6 && w.y+w.h/2>(S.storeys===1.5?1.22:2.64) && ![WALL.brick,WALL.stone].includes(style.accent.code),brickHere=masonry && !sided || (brickFront || !masonry && style.wainscot?.mass && S.pop) && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
+    pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio || style.grids && w.role!=='front'?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
     if (look.surround) casing(sink,F,w.s,w.y,w.w,w.h,{kind:'board',colour:trimColour===style.wall?mix(style.wall,[1,1,1],.4):trimColour,width:.13});
     else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?(laid && (bricks || !masonry && style.wainscot.code===WALL.brick)?'rowlock':'sill'):sided || trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:sided?style.trim:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW});
     if (w===round) fan(sink,F,w.s,w.y+w.h+.02,w.w,{colour:style.trim,frame:style.frame,masonry,wall:style.wall});
@@ -223,7 +230,7 @@ export function buildHouse(sink,p,tile,ctx) {
   }
   const top=Math.max(...d.solids.map(ridgeOf));
   // A porch cut from the house or found under its roof is open: the walls behind it stop a walker, not the outline.
-  const solid3=d.porch?.inset || d.porch?.found?d.solids.filter(s=>s.walls && !s.dormer && !s.decor).map(s=>s.poly.map(q=>reg.frame.world(...q))):[reg.ring.map(q=>q.slice())];
+  const solid3=d.porch?.inset || d.porch?.found?d.solids.filter(s=>s.walls && !s.dormer && !s.decor).map(s=>s.poly.map(q=>reg.frame.world(...q))):[reg.ring.map(q=>q.slice()),...d.solids.filter(s=>s.pop).map(s=>s.poly.map(q=>reg.frame.world(...q)))];
   for (const ring of solid3) sink.colliders.push({type:'prism',ring,y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
   return {floor,site,faces,edges};
 
@@ -249,6 +256,12 @@ export function buildHouse(sink,p,tile,ctx) {
     const q=f.spans.find(v=>v.ground && s>=v.s0-.01 && s<=v.s1+.01) ?? f.spans[0];
     return q.t0+(q.t1-q.t0)*(s-q.s0)/Math.max(.01,q.s1-q.s0);
   }
+}
+
+/** What stands high in a gable instead of a louver: a half round light, or the three clay pipes of the south-west. */
+function peakMark(sink,F,w,kind,style) {
+  if (kind==='fan') fan(sink,F,w.s,w.y,1.05,{colour:style.trim,frame:style.trim,wall:style.wall,ring:.13});
+  else if (kind==='vent') for (const [s,y] of [[-.17,0],[.17,0],[0,.28]]) box(sink.near('bldgTrim',FADE.trim),F,w.s+s-.09,w.s+s+.09,w.y+.1+y,w.y+.28+y,0,.03,[.07,.05,.04],[FINISH.dark,FADE.trim],'b');
 }
 
 /** Keeps a measured eave where it was measured: the floor shifts a little, the wall takes the rest. */

@@ -22,23 +22,24 @@ const strip=(front,r0,r1,a,b)=>{const o=front<2?[r0,r1]:[-r1,-r0];return front%2
 export function addFrontGable(plan,o,list,garage,door) {
   const main=plan.solids[0],front=plan.front,kind=o.look?.type && o.look.win?o.look.gables ?? 'none':o.model.front;
   const alongFront=front%2===1?'u':'v';
-  if (kind==='none' || main.rot || main.axis!==alongFront || plan.solids.some(s=>s.side===front && s.type!=='shed' && !s.low && s.parent===0)) return;
+  if (kind==='none' || main.rot || main.axis!==alongFront && !(o.look?.front && main.hipped) || plan.solids.some(s=>s.side===front && s.type!=='shed' && !s.low && s.parent===0)) return;
   if (plan.storeys===1.5 && kind!=='entry') return;
   const run=kind==='entry'?door?.run.solid===0 && door.run.len>5.5 && door.run:list.find(r=>r.solid===0 && r.len>(kind==='steep'?6.6:7.5));
   if (!run) return;
-  const depth=(alongFront==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2,tone=o.model.tone,spots=[];
+  // Over the end of a hipped roof a gable runs back as far as that slope goes.
+  const depth=(main.axis==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2,tone=o.model.tone,spots=[];
   // Away from the door, on the wider half of the wall.
   const free=door && door.run===run?(door.s>run.len/2?.27:.73):tone%2?.27:.73;
   if (kind==='entry') spots.push({s:door.s,w:2.7,slope:1.5});
   else if (kind==='steep') spots.push({s:run.len*free,w:Math.max(3,Math.min(5.4,run.len*.45)),slope:Math.max(1.15,plan.slope*1.2)});
   else if (kind==='small') spots.push({s:run.len*free,w:Math.min(4.2,run.len*.36)});
   else {
-    if (garage && garage.run===run) spots.push({s:garage.s,w:Math.min(run.len*.6,garage.w+1.1)});
+    if (garage && garage.run===run) spots.push({s:garage.s,w:o.look?.front?Math.min(run.len*.66,garage.w+1.1+tone%3*.7):Math.min(run.len*.6,garage.w+1.1)});
     else spots.push({s:door && door.run===run && tone%2?door.s:run.len*(tone%2?.27:.73),w:Math.min(run.len*.5,4.2+tone%3*.6)});
     const other=spots[0].s>run.len/2?.2:.8,w=kind==='several'?3+tone%2*.7:3.2;
     if ((kind==='double' || kind==='several') && run.len>11 && Math.abs(run.len*other-spots[0].s)>(w+spots[0].w)/2+.3) spots.push({s:run.len*other,w});
     // A narrower gable before a wide one: the fashion of the years since 2000.
-    if (kind==='several' && spots[0].w>4.6) spots.push({s:spots[0].s,w:spots[0].w*.58,nest:.42});
+    if (kind==='several' && spots[0].w>4.6 && !o.look?.front) spots.push({s:spots[0].s,w:spots[0].w*.58,nest:.42});
   }
   for (const t of spots) {
     const w=Math.max(2.6,t.w),s=Math.max(w/2+.05,Math.min(run.len-w/2-.05,t.s));
@@ -158,6 +159,8 @@ export function addPorch(plan,o,door) {
   over[back]=0;
   // Never out beyond another wing that already shelters it, and never across a garage door.
   if (plan.solids.some((q,i)=>i!==run.solid && q.walls && rect[0]<q.box[2]-.05 && rect[2]>q.box[0]+.05 && rect[1]<q.box[3]-.05 && rect[3]>q.box[1]+.05)) return;
+  // The arched entries of the south-west and Florida stand higher than the eave beside them, where the survey has not seen it level.
+  const lofty=arch && look?.lofty && !(plan.measured && plan.dotted && !main.pop);
   const pitch=Math.min(.55,Math.max(.3,plan.slope)),common={axis,over,walls:false,porch:true,parent:run.solid,side:f};
   const porch={rect,w,depth,full,gable:kind==='gable' && look?.gable!==false || arch,arch,roofed:true,side:f,style:arch?'arch':postOf(o,look),railed:look?Boolean(look.rail):full && n%2===0};
   // Two floors of porches, or one with a balcony on it: the front of a house for two families.
@@ -170,8 +173,8 @@ export function addPorch(plan,o,door) {
   let roof=null,eave=2.55;
   const gable=porch.gable && !arch,hip=look?Boolean(look.hip) && !gable:kind==='hip' && !full;
   if (arch) {
-    eave=tall?3.05:Math.min(2.95,main.eave+.2);
-    roof=solid({...common,rect:growTo(rect,back,tall?.02:1.6),eave,slope:Math.min(.45,pitch),type:'gable',hip:main.hipped?[f===2 || f===3,f===0 || f===1]:[false,false]});
+    eave=tall?(lofty && main.eave>4.6?Math.min(3.95,main.eave-.5):3.05):Math.min(lofty?3.4:2.95,main.eave+(lofty?.5:.2));
+    roof=solid({...common,rect:growTo(rect,back,tall?.02:1.6),eave,slope:Math.min(.45,pitch),type:'gable',hip:main.hipped && !(lofty && n%2)?[f===2 || f===3,f===0 || f===1]:[false,false]});
   } else if (!tall) {
     // Under a one-storey eave a porch roof runs up into the main slope.
     eave=Math.max(2.48,main.eave-.2);
