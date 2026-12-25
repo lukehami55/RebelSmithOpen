@@ -1,10 +1,11 @@
 // Swept body and vegetation for the target game. The arena still owns rays and floors.
 import {boxOf,discOverlap,segmentHit} from '../game/physics/shapes.js';
 import {CROP_BEDS} from '../gen/vegetation/crop-forms.js';
+import {LOW as HERBS} from '../gen/vegetation/bushes.js';
 import {crownDensity,crownOf} from './crowns.js';
 
 const CELL=12,CACHE=160,PLANT_REACH=24;
-const LOW=new Set(['flowers','mulch','bunchgrass','fern']);
+const LOW=new Set(['mulch',...HERBS]);
 const LEVEL=[0,1,0],SOFT={bounce:.035,grip:1.35,dig:.65,keep:.15},EPS=.001;
 const RING=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
 const overlap={depth:0,nx:0,nz:0};

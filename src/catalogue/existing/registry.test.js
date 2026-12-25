@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {registerHooks} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {existing} from './index.js';
+import {BUSH_SIZE} from '../../gen/vegetation/species.js';
 
 // A separate module URL for every historical source avoids reusing working-tree modules.
 test('one descriptor for every kind registered by the six baseline factories',async()=>{
@@ -29,6 +30,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     ids.push(...['flag','rocker','swing','pot','basket','letters','aircon','dish','hose','bike','trike','lamp'].map(k=>'home.'+k)); // gen/homefront/pieces.js
     ids.push('play.panelTicTacToe',...['skyduster','royalpalm','coconutpalm','datepalm'].map(k=>'veg:'+k));
     ids.push('pole.line','pole.single','pole.tap','pole.arm','pole.guy','wire.one','wire.low'); // lines along streets: gen/props/pole-lines.js
+    ids.push(...Object.keys(BUSH_SIZE).map(k=>'veg:'+k)); // gen/vegetation/bushes.js
     ids.push('site.canopy',...['netPole','flood','target','balls','picker','bay','stall',...[50,75,100,125,150,175,200,250,300].map(y=>'yard'+y)].map(k=>'range.'+k),...['windmill','bridge','rocks','lighthouse'].map(k=>'mini.'+k)); // pass 4: ranges, venues, mini golf, park canopies
     assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
   }finally{

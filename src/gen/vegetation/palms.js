@@ -1,6 +1,6 @@
 // Palms, saguaro and the small plants.
 import {rng} from '../../core/rng.js';
-import {Shape,add,bezier,clamp,cross,jitter,lerp,norm,smooth,stratum} from './shape.js';
+import {Shape,add,bezier,clamp,cross,lerp,norm,smooth,stratum} from './shape.js';
 import {LAYER} from './layers.js';
 
 /**
@@ -114,58 +114,6 @@ export function saguaro(spec,detail) {
   return shape.arrays();
 }
 
-/** Rounded leafy mass: boxwood, shrubs, juniper mats, hedge blocks, saplings. */
-export function bush({rx,ry,rz,y,seed,layer,size,box=0,stems=0,lumpy=0},cards) {
-  const shape=new Shape(),random=rng(seed),id=LAYER[layer];
-  const shade=q=>{
-    const d=[q[0]/rx,(q[1]-y)/ry,q[2]/rz],l=Math.hypot(...d);
-    return {normal:norm(add(norm([d[0]/rx,d[1]/ry+.22,d[2]/rz]),[0,.1,0])),ao:(.36+.64*smooth(.3,1,l))*(.74+.26*smooth(-.9,.4,d[1]))};
-  };
-  for (let k=0;k<stems;k++) {
-    const a=k*2.4,e=[Math.cos(a)*rx*.5,y,Math.sin(a)*rz*.5];
-    shape.at=.5;
-    shape.tube([[Math.cos(a)*.05,-.1,Math.sin(a)*.05],lerp([0,0,0],e,.6),e],[.028,.02,.01],3,LAYER.barkRough,{tile:.6,ao:()=>.5,flex:t=>.2*t});
-  }
-  for (let k=0;k<cards;k++) {
-    shape.at=stratum(k,.13);
-    const v=1-2*(k+.5)/cards,a=k*2.39996,s=Math.sqrt(1-v*v);
-    let d=[Math.cos(a)*s,v,Math.sin(a)*s];
-    if (box) d=d.map(c=>Math.sign(c)*Math.abs(c)**(1-box*.62));
-    if (d[1]<-.6) d[1]=-.6;
-    const lump=1+lumpy*(.6*Math.sin(a*2.2+seed)*Math.cos(v*3+seed)+.4*Math.sin(a*3.7-v*4)),k1=(.66+.2*random())*lump,p=[d[0]*rx*k1,y+d[1]*ry*k1,d[2]*rz*k1];
-    const facing=norm(add(add(norm([d[0]/rx,d[1]/ry+.15,d[2]/rz]),jitter(random,.55)),[0,.05,0])),right=norm(cross(facing,norm(jitter(random,1)))),up=norm(cross(facing,right));
-    const l=size*(.8+.4*random());
-    shape.card(p,up,right,l,l,id,shade,{anchor:.5,flex:.25+.2*random()});
-  }
-  return shape.arrays();
-}
-
-/** Growth nobody trims: stems of all lengths from one foot, each going its own way with its leaves along it, so that the outline is ragged and
- *  the sky shows between them. arch 0: they stand up; 1: canes that bow over to the ground. low: where along a stem its leaves begin. */
-export function brush({H,R,seed,layer,size,stems,cards,arch=.3,low=.3,wood=.016,deep=.8}) {
-  const shape=new Shape(),random=rng(seed),id=LAYER[layer],lines=[];
-  const shade=q=>{
-    const l=Math.hypot(q[0]/R,q[2]/R),h=clamp(q[1]/H,0,1);
-    return {normal:norm([q[0]/R*.8,.55+.5*h,q[2]/R*deep]),ao:.4+.6*Math.max(smooth(.15,.95,h),smooth(.45,1.05,l)*.85)};
-  };
-  for (let k=0;k<stems;k++) {
-    const a=k*2.39996+random()*.7,tall=H*(k%3===0?.86+.14*random():.42+.44*random()),out=R*(.3+.7*Math.sqrt(random()))*(1.15-.35*tall/H),foot=.16*R;
-    const base=[Math.cos(a+1)*foot*random(),-.08,Math.sin(a+1)*foot*random()],dir=[Math.cos(a),0,Math.sin(a)*deep],tip=add([0,tall*(1-arch*.72),0],dir,out);
-    const pts=bezier(base,add([0,tall*(.72+.55*arch),0],dir,out*(.12+.5*arch)),tip,4);
-    lines.push(pts);
-    shape.at=stratum(k,.4)*.5;
-    shape.tube([pts[0],pts[2],pts[4]],[wood*1.5,wood,wood*.45],3,LAYER.barkRough,{tile:.6,ao:t=>.45+.4*t,flex:t=>.2*t});
-  }
-  for (let k=0;k<cards;k++) {
-    const line=lines[k%stems],t=low+(1-low)*Math.sqrt((Math.floor(k/stems)+random())/Math.ceil(cards/stems)),s=t*4,i=Math.min(3,Math.floor(s)),at=lerp(line[i],line[i+1],s-i);
-    shape.at=stratum(k,.13);
-    const l=size*(.62+.7*random())*(1.12-.35*t),p=add(at,jitter(random,.16*R)),facing=norm(add([p[0]/R,.35,p[2]/R],jitter(random,.7))),right=norm(cross(facing,norm(jitter(random,1)))),up=norm(cross(facing,right));
-    p[1]=Math.max(l*.3,p[1]);
-    shape.card(p,up,right,l,l,id,shade,{anchor:.5,flex:.3+.3*t});
-  }
-  return shape.arrays();
-}
-
 /** A trunk that came down, with what is left of its limbs: wood alone. */
 export function fallen({H,R,seed}) {
   const shape=new Shape(),random=rng(seed),bark=LAYER.barkRough,r=H*.16,at=t=>[(t*2-1)*R,H*(.1+.17*t),R*.12*Math.sin(t*2.6)];
@@ -175,22 +123,6 @@ export function fallen({H,R,seed}) {
     const t=.35+.13*k,p=at(t),side=k%2?1:-1,l=R*(.3-.03*k)*(.8+.4*random()),q=[p[0]+l*.55,p[1]+l*(.15+.55*random()),p[2]+side*l*.8];
     shape.at=.2+.1*k;
     shape.tube([p,lerp(add(p,[0,l*.12,0]),q,.5),q],[r*.42,r*.28,r*.08],3,bark,{tile:.8,ao:()=>.75});
-  }
-  return shape.arrays();
-}
-
-/** Upright cards from the ground: grasses, flowers, ferns. */
-export function tuft({r,h,seed,layer,cards,lean=.35,wide=1,segments=2}) {
-  const shape=new Shape(),random=rng(seed);
-  const shade=q=>({normal:norm([q[0]/r*.5,.9,q[2]/r*.5]),ao:.42+.58*smooth(0,.6,q[1]/h)});
-  for (let k=0;k<cards;k++) {
-    shape.at=stratum(k,.29);
-    // Young shoots stand upright inside the tuft. The older outer
-    // blades splay and arch, breaking the flat rim of the clump.
-    const a=k*2.39996,x=Math.cos(a),z=Math.sin(a),age=k/cards,o=r*.35*Math.sqrt(age);
-    const tilt=lean*(.25+1.25*age),d=norm([x*tilt,1,z*tilt]);
-    shape.card([x*o,-.04,z*o],d,norm([-z,(random()-.5)*.3,x]),h*(.93+.24*random()-.11*age),r*1.5*wide,LAYER[layer],shade,
-      {segments,bend:.035+.21*age,flex:.45+.21*age});
   }
   return shape.arrays();
 }

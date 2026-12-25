@@ -4,15 +4,15 @@
 import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {HOME,planHomeFront} from './foundation.js';
+import {HOME,mild,planHomeFront} from './foundation.js';
 
 const CATALOGUE={
-  arid:{row:['creosote','agave','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
-  tropic:{row:['shrub','boxwood','fern'],accent:['bunchgrass','yucca','fern','flowers'],corner:'sapling',hedge:true,flowers:.14},
-  warm:{row:['boxwood','shrub','boxwood'],accent:['bunchgrass','flowers','juniper'],corner:'shrub',columns:0,hedge:true,flowers:.12},
-  cold:{row:['boxwood','shrub','juniper'],accent:['bunchgrass','juniper','flowers'],corner:'shrub',columns:.14,hedge:true,flowers:.1},
+  arid:{row:['creosote','agave','sagebrush','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
+  tropic:{row:['privet','holly','palmetto','fern'],accent:['liriope','reedgrass','yucca','fern','flowers'],corner:'sapling',hedge:true,flowers:.14},
+  warm:{row:['holly','boxwood','azalea','privet'],accent:['liriope','reedgrass','rose','flowers','juniper'],corner:'privet',columns:0,hedge:true,flowers:.12},
+  cold:{row:['boxwood','yew','spirea','juniper'],accent:['reedgrass','daylily','barberry','juniper','flowers'],corner:'burningbush',columns:.14,hedge:true,flowers:.1},
 };
-export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:r.warm || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
+export const catalogueFor=r=>r.arid?CATALOGUE.arid:r.biome==='florida'?CATALOGUE.tropic:mild(r) || r.biome==='california'?CATALOGUE.warm:CATALOGUE.cold;
 
 const areaOf=ring=>{
   let a=0;
@@ -125,7 +125,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
   const spacing=1.45+random()*.5,size=.8+random()*.35,depth=house?.75+.35*random():1+.5*random();
   let count=0;
   const plant=(piece,x,z,o)=>{
-    if (count>=60 || !site.free(x,z,piece==='cypress' || piece==='juniper'?.9:.65,.4)) return false;
+    if (count>=60 || !site.free(x,z,piece==='arborvitae' || piece==='juniper'?.9:.65,.4)) return false;
     count++;
     put(piece,x,z,o);
     return true;
@@ -166,8 +166,8 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       // A taller bush frames the facade at its corners; now and then, where winters are cold, a pair of arborvitae.
       if (blocked(d)) continue;
       const [x,z]=at(d,1),k=.26+.16*random();
-      if (columns) plant('cypress',x,z,{yaw:random()*6.28,sx:k*1.6,sy:k,sz:k*1.6});
-      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:book.corner==='shrub'?.72+k*.5:.8,sz:.8});
+      if (columns) plant('arborvitae',x,z,{yaw:random()*6.28,sx:k*4.2,sy:k*4.1,sz:k*4.2});
+      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.62+k*.6,sz:.8});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
     for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(book===CATALOGUE.arid?1.06+.75*random():1)) {
@@ -182,7 +182,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       }
       if (random()<(recipe==='beds'?.3:.12)) continue;
       const block=Math.floor(d/4.5)%2===0;
-      const piece=recipe==='grasses'?(block?'bunchgrass':main):random()<book.flowers*(recipe==='beds'?3:1)?'flowers':random()<.7?main:accent,k=size*(.85+.3*random());
+      const piece=recipe==='grasses'?(block?book===CATALOGUE.arid?'bunchgrass':'reedgrass':main):random()<book.flowers*(recipe==='beds'?3:1)?'flowers':random()<.7?main:accent,k=size*(.85+.3*random());
       const [x,z]=at(d,Math.min(depth+.1,.62+.22*k+(piece==='juniper'?.3:0)+random()*.12));
       plant(piece,x,z,{yaw:random()*6.28,sx:k,sy:k*(.85+.3*random()),sz:k});
     }
@@ -203,7 +203,7 @@ export function planIslands(tile,site,observations,put,beds) {
     const finish=region.arid || lot<.2?'rock':green && lot>.62?'turf':'mulch';
     if (finish!=='turf') beds.push({ring,inset:.12});
     if (island.planted===false || x<w || x>=e || z<n || z>=s || finish==='turf') continue;
-    const fx=island.fx ?? 0,fz=island.fz ?? 1,half=(island.depth ?? 5)/2-.9,kind=lot<.55?['bunchgrass','bunchgrass',pick(random,book.row)]:[pick(random,book.row),pick(random,book.accent)];
+    const fx=island.fx ?? 0,fz=island.fz ?? 1,half=(island.depth ?? 5)/2-.9,kind=lot<.55?[region.arid?'bunchgrass':'reedgrass',region.arid || random()<.4?'bunchgrass':'daylily',pick(random,book.row)]:[pick(random,book.row),pick(random,book.accent)];
     for (let d=-half;d<=half;d+=region.arid?1.2+.95*random():.95+.3*random()) {
       if (random()<.22) continue;
       const px=x+fx*d+(random()-.5)*.25,pz=z+fz*d+(random()-.5)*.25;

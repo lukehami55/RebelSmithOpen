@@ -258,7 +258,7 @@ horizon.onInstall=group=>prepare([group]);
 const lamps=createLamps({scene,instancer,world,renderer});
 const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
-  tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class]:[.1,.14,.05,0];},
+  tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class,c.crown]:[.1,.14,.05,0];},
   grassClass:(x,z)=>world.grassClass(x,z),
   clearanceAt:(x,z)=>world.grassGround(x,z)?1:0,
 }});

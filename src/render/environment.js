@@ -14,6 +14,7 @@ export const env={
   uLeaf:{value:1},   // leaf on broadleaf crowns: 1 full, 0 bare (evergreens and palms never drop)
   uIce:{value:0},    // still water and rinks frozen over
   uBloom:{value:0},  // blossom about leaf-out
+  uDay:{value:60},   // days since the leaves were half out here, -150..215: what flowers, and when (vegetation/bushes.js)
   uRain:{value:0},   // falling precipitation outdoors
   uWet:{value:0},    // surface film from melting snow and rain
   uMirror:{value:0}, // 1: the last picture mirrors wet paving itself (street-mirror.js); the paving only says how wet it is

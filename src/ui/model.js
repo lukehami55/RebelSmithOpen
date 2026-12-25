@@ -1,6 +1,6 @@
 // Page side of the arriving model (model-scene.js): gathers what the world and the far country have made and passes it
 // on, a little each frame. The model draws in a worker where the browser allows it, on the page otherwise.
-import {FORM_SIZE} from '../gen/vegetation/species.js';
+import {FORM_SIZE,TREES} from '../gen/vegetation/species.js';
 
 const PITCH=-.105,NEAR=1700;
 // The model is drawn about the address: what it is sent is moved by home rounded to whole tiles (X,Z metres; SX,SZ tiles).
@@ -55,7 +55,7 @@ export function createModel() {
       lanes.push({points:P,y,big:l.minor?0:l.rank>=5?1:.45});
     }
     for (const p of t.instances ?? []) {
-      if (!p.kind.startsWith('veg:') || /shrub|bush|hedge|flower/.test(p.kind)) continue;
+      if (!p.kind.startsWith('veg:') || !TREES.includes(p.kind.slice(4))) continue;
       const form=FORM_SIZE[p.kind.slice(4)] ?? [9,3];
       for (let i=0;i<p.count;i+=2) {const o=i*12;trees.push(p.data[o]-X,p.data[o+1]+form[0]*p.data[o+5]*.5,p.data[o+2]-Z,Math.max(3,form[1]*(p.data[o+4]+p.data[o+6])));}
     }
