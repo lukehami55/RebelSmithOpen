@@ -11,7 +11,11 @@ export function createSound({camera,enabled}) {
   let chain=0,last=0;
   function play(kind,gain=1,rate=1,x=null,y=0,z=0) {
     const p=camera.position,d=x===null?0:Math.hypot(x-p.x,y-p.y,z-p.z),g=gain/(1+d*.02);
-    if (g>.03) audio.play(kind,{gain:g,rate});
+    if (g>.03) {
+      const m=camera.matrixWorld.elements;
+      audio.listen({x:p.x,y:p.y,z:p.z,fx:-m[8],fz:-m[10]});
+      audio.play(kind,{gain:g,rate});
+    }
   }
   return {
     play,
@@ -20,7 +24,7 @@ export function createSound({camera,enabled}) {
     broke(matter,q,gain,scale,x,y,z) {
       const now=performance.now(),deep=clamp(1.25-Math.log2(scale)*.07,.55,1.25);
       play(HIT[matter] ?? 'wood',clamp(.35+q,.3,1.1),deep*(1.15-q*.3),x,y,z);
-      if (q>.55) play('crash',clamp(q*.6,.2,.7),deep*.9,x,y,z);
+      if (q>.55) play(matter==='steel' || matter==='sheet'?'crash':'thump',clamp(q*.6,.2,.7),deep*.9,x,y,z);
       if (gain && now-last>55) {last=now;chain=Math.min(14,chain+1);play('confirm',.55,.8*2**(chain/12)*Math.sqrt(deep));}
     },
     blocked(matter,speed,x,y,z) {

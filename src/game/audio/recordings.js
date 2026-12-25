@@ -28,7 +28,15 @@ export function recordings(ctx,base='./assets/game/field/') {
     if (!pending && !clips.has(name) && !failed.has(name) && !controller.signal.aborted) load(name);
     return clips.get(name);
   }
-  return {get,dispose() {controller.abort();clips.clear();}};
+  // The first hit cannot wait for a network round trip. Warm the short
+  // effects in spare transfer slots, after the first audible frame.
+  const effects=['shock','echo','shower','structure','pane','splinter','metal'];
+  let next=0;
+  function warm() {
+    if (pending || next===effects.length) return;
+    get(effects[next++]);
+  }
+  return {get,warm,peek:name=>clips.get(name),dispose() {controller.abort();clips.clear();}};
 }
 
 // Each bed has half a second of matching audio on both sides of the join.

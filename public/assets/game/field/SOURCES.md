@@ -25,3 +25,8 @@ The National Park Service releases the following collections into the public dom
 * traffic from [Distant highway traffic in California](https://freesound.org/people/kyles/sounds/454235/) by kyles.
 * door from [Car door close](https://freesound.org/people/mrspivey/sounds/805166/) by mrspivey.
 * roof from [Rain on car roof interior](https://freesound.org/people/Borgory/sounds/650774/) by Borgory.
+
+## Archive recordings dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+* From [Sunset Editorial, Explosions](https://archive.org/details/SSE_Library_EXPLOSIONS), USC. The REAL folder's Grenade explodes (shock), Dynamite explosion (echo) and Explosion with falling debris (shower).
+* From [Red Library, Crashes](https://archive.org/details/Red_Library_Crashes). R16-01 Structure Falling (structure), R28-11 Glass Windows Break (pane), R29-04 Crashing Collapse of Wood Building (splinter), R29-28 Large Metal Vehicle Crashes (metal).

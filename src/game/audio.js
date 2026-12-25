@@ -13,6 +13,12 @@ const FALL={boom:.018,roll:.006,crack:.05},AIR={boom:210,roll:260,crack:150};
 /** Seconds a sound is on its way: a blast 600 m off is heard 1.7 s after it is seen. */
 export const travel=d=>d/343;
 
+// The recorded layer shares the synthesized attack's position, air filter,
+// propagation time and limiter. Keep the pitched pressure wave underneath.
+const layers={crumble:['structure',.8],glass:['pane',.82],timber:['splinter',.72],
+  wood:['splinter',.37],crash:['metal',.6],pole:['metal',.38],patter:['shower',.77],
+  boom:['shock',.64],roll:['echo',.77]};
+
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
   let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
@@ -93,7 +99,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0}={}) {
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,material=kind,layer=layers[material]}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
     const key=kind+variant,recorded=kind==='door' && N.exterior.mix?.door;
     if (!recorded && worker && !buffers.has(key)) return; // still being rendered
@@ -111,11 +117,28 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       pan.pan.value=panOf(listener,dx,dz,d);
       g.connect(lp).connect(pan);tail=pan;
     }
+    const take=layer && gain>=.35 && voices.size<most && N.exterior.clips?.peek(layer[0]);
+    const at=later?ctx.currentTime+later:0;
+    function start(node,weight) {
+      if (weight===1) node.connect(g);
+      else {
+        const trim=ctx.createGain();
+        trim.gain.value=weight;
+        node.connect(trim).connect(g);
+      }
+      voices.add(node);
+      node.onended=()=>{voices.delete(node);if (!--playing) tail.disconnect();};
+      node.start(at);
+    }
+    let playing=take?2:1;
     g.gain.value=v;
-    s.connect(g);tail.connect(x!==null?N.exterior.bus:N.around);
-    voices.add(s);
-    s.onended=()=>{voices.delete(s);tail.disconnect();};
-    s.start(later?ctx.currentTime+later:0);
+    tail.connect(x!==null?N.exterior.bus:N.around);
+    if (take) {
+      const grain=ctx.createBufferSource();
+      grain.buffer=take;grain.playbackRate.value=s.playbackRate.value;
+      start(grain,layer[1]);
+    }
+    start(s,take?Math.sqrt(1-layer[1]**2):1);
   }
   /**
    * A blast as it is heard from here: the crack near by, the thump, the roll that goes on far off, its echoes off the walls of a
@@ -128,13 +151,15 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (now-heard.t<.12 && Math.hypot(heard.x-x,heard.z-z)<4) return;
     heard={t:now,x,z};
     const d=Math.hypot(x-listener.x,y-listener.y,z-listener.z),at={x,y,z,most:44},go=travel(d);
+    // Larger charges move more air and leave a slower tail.
+    rate*=clamp(1/Math.sqrt(size),.9,1.15);
     play('boom',{...at,gain:size*1.1,rate});
     play('crack',{...at,gain:Math.min(1.3,size)*(1+.8*clamp((60-d)/50,0,1)),rate:rate*1.02});
     play('roll',{...at,gain:size*clamp(.5+d/260,.5,1.1),rate:rate*(.9+Math.random()*.15),later:.05});
     // Walls send it back: more of them the closer the town is built, later the further off they stand.
     for (let k=0,n=voices.size>26?1:Math.round(1+town*4+Math.random());k<n;k++) {
       const a=Math.random()*6.283,off=(22+k*34+Math.random()*30)*(1.5-.7*town);
-      play(k%2?'boom':'crack',{x:x+Math.cos(a)*off,y,z:z+Math.sin(a)*off,gain:size*(.5+.3*town)*Math.pow(.66,k),rate:rate*(.8+Math.random()*.12),later:off/343*1.2+.03,dull:1500-k*220,most:36});
+      play(k%2?'boom':'crack',{x:x+Math.cos(a)*off,y,z:z+Math.sin(a)*off,gain:size*(.5+.3*town)*Math.pow(.66,k),rate:rate*(.8+Math.random()*.12),later:off/343*1.2+.03,dull:1500-k*220,most:36,layer:null});
     }
     if (d<100 && falling) {
       play('patter',{...at,gain:falling*Math.min(1.4,size),later:.9+Math.random()*.4,rate:.85+Math.random()*.3});
@@ -209,7 +234,12 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   return {
     unlock,play,blast,footstep,update,
     /** Where the ear is, for a mode without update(). */
-    listen(ear) {Object.assign(listener,ear);},
+    listen(ear) {
+      Object.assign(listener,ear);
+      if (!muted && !paused && level*shares.around && !globalThis.document?.hidden) {
+        N?.exterior.prepare();N?.exterior.clips?.warm();
+      }
+    },
     /** Continuous sounds from a mode share the same pause, limiter and volume as the engine. */
     get bus() {return N?.around;},
     get muted() {return muted;},

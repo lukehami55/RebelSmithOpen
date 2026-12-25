@@ -9,7 +9,7 @@ function fakeContext(started) {
   return class {
     constructor() {this.sampleRate=8000;this.state='running';this.currentTime=0;this.destination=node();}
     createBuffer(c,n,rate) {const d=new Float32Array(n);return {duration:n/rate,length:n,getChannelData:()=>d};}
-    createBufferSource() {return {...node(),start() {assert.ok(this.buffer?.duration>0,'a source without a recording');started.push(this);},stop() {}};}
+    createBufferSource() {return {...node(),start(at) {this.at=at;assert.ok(this.buffer?.duration>0,'a source without a recording');started.push(this);},stop() {}};}
     createOscillator() {return {...node(),start() {},stop() {}};}
     createGain() {return node();}createBiquadFilter() {return node();}createStereoPanner() {return node();}createDynamicsCompressor() {return node();}
     resume() {return Promise.resolve();}close() {return Promise.resolve();}
@@ -35,12 +35,12 @@ test('field audio needs visible, unpaused play and rejoins the shared bus after 
   const was=[globalThis.AudioContext,globalThis.Worker,globalThis.document],started=[],requests=[],doc=new EventTarget();
   globalThis.document=doc;
   globalThis.AudioContext=class extends fakeContext(started) {
-    async decodeAudioData() {return {duration:30};}
+    async decodeAudioData(url) {return {duration:30,url};}
   };
   globalThis.Worker=undefined;
   t.mock.method(globalThis,'fetch',async url=>{
     requests.push(url);
-    return {ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};
+    return {ok:true,arrayBuffer:async()=>url};
   });
   const audio=createAudio({world:{},hour:()=>12});
   try {
@@ -57,6 +57,16 @@ test('field audio needs visible, unpaused play and rejoins the shared bus after 
     audio.setShares({around:1});await step();await step();await step();
     assert.equal(requests.filter(x=>x.endsWith('roof.ogg')).length,1);
     assert.ok(started.some(s=>s.loop && s.loopEnd-s.loopStart===29));
+    for (let i=0;i<10;i++) await step();
+    audio.blast(400,2,0);
+    const hit=started.find(s=>s.buffer.url?.endsWith('shock.ogg'));
+    assert.equal(hit.at,400/343);
+    assert.ok(started.some(s=>s.buffer.url?.endsWith('echo.ogg') && s.at>hit.at));
+    assert.ok(!started.some(s=>s.buffer.url?.endsWith('shower.ogg')));
+    for (const [kind,take] of [['glass','pane'],['timber','splinter'],['crash','metal'],['crumble','structure']]) {
+      audio.play(kind,{x:10,y:2,z:0});
+      assert.ok(started.some(s=>s.buffer.url?.endsWith(take+'.ogg') && s.at===10/343));
+    }
   } finally {
     audio.dispose();
     [globalThis.AudioContext,globalThis.Worker,globalThis.document]=was;

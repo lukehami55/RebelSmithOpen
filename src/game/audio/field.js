@@ -2,7 +2,7 @@ import {roadSound,screening} from './roadside.js';
 import {env} from '../../render/environment.js';
 import {smoothstep} from '../core/math.js';
 import {panOf} from './contact.js';
-import {recordings,soundField} from './recordings.js';
+import {soundField} from './recordings.js';
 
 // The same local daylight, zero-based calendar and climate as the renderer.
 // Avoid exporting the mainland song mix to islands, or high summer to snow.
@@ -43,8 +43,8 @@ export function grove(world,eye,hour=12) {
   return {road,yard,trees,cover:Math.min(1,cover/5),x,z};
 }
 
-export function createField({ctx,bus,world,hour=()=>12,set}) {
-  const clips=recordings(ctx),voices=soundField(ctx,bus,set);
+export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
+  const voices=soundField(ctx,bus,set);
   let scan=0,tick=0,here,wait=2.4,last='',sx=0,sz=0;
   let bark=38+Math.random()*112;
   const mix={breeze:1,town:1,chirps:true};
@@ -115,5 +115,5 @@ export function createField({ctx,bus,world,hour=()=>12,set}) {
     mix.door=clips.get('door');
     voices.update(eye,life);
   }
-  return {update,mix,dispose:clips.dispose};
+  return {update,mix};
 }

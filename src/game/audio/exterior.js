@@ -41,7 +41,18 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
   const tone=filter('lowpass',18000),bus=ctx.createGain(),noise=buffers.get('pink');
   bus.connect(tone).connect(game);
   const places=createPlaces(world,hour),traffic={},cars=[],layers={};
-  let field,loading=false,closed=false;
+  let field,clips,loading=false,closed=false;
+  function prepare() {
+    if (loading || !ctx.decodeAudioData || ctx.state!=='running') return;
+    loading=true;
+    import('./recordings.js').then(({recordings})=>{
+      if (closed) return;
+      clips=recordings(ctx);
+      if (world) return import('./field.js').then(({createField})=>{
+        if (!closed) field=createField({ctx,bus,world,hour,set,clips});
+      });
+    }).catch(()=>{}); // All continuous and impact sounds have synthesis.
+  }
   const drops=()=>patter(ctx.sampleRate);
   const pan=()=>{
     const p=ctx.createStereoPanner?.() ?? ctx.createGain();
@@ -95,14 +106,9 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
   }
   function update(dt,eye,st) {
     const m=places(dt,eye,st),{rail,motor,shop,water,rain}=m,t=st.time;
-    // Simulator modes without a world keep their own sound design.
-    if (world && !loading && ctx.decodeAudioData && ctx.state==='running' && dt>0) {
-      loading=true;
-      import('./field.js').then(({createField})=>{
-        if (!closed) field=createField({ctx,bus,world,hour,set});
-      }).catch(()=>{}); // The local synthesis also works offline.
-    }
+    if (dt>0) prepare();
     field?.update(dt,eye,st,m);
+    clips?.warm();
     set(tone.frequency,m.cutoff,.1);set(bus.gain,m.gain,.1);
     passingTraffic(st.traffic,eye,traffic,dt,world,st.wet);
     layer('wash',traffic.gain*.45,traffic.pan,780,.55);
@@ -120,5 +126,6 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     if (rain || layers.drops) layer('drops',outside*.53,0,1450,.65,buffer('drops',drops));
     return rain;
   }
-  return {bus,update,get mix() {return field?.mix;},dispose() {closed=true;field?.dispose();}};
+  return {bus,update,prepare,get clips() {return clips;},get mix() {return field?.mix;},
+    dispose() {closed=true;clips?.dispose();}};
 }
