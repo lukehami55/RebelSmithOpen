@@ -29,18 +29,18 @@ test('the front of a lot is found behind the public walk, and not where the grou
   assert.equal(frontLine(tile(1930),{...home,z:95}),null);
 });
 
-test('planting stands before the wall, off the door, the walk and the drive',()=>{
+test('planting stands before the wall or round its corner, off the door, the walk and the drive',()=>{
   const outer=[[-9,-9],[9,-9],[9,0],[-9,0]],b={id:'a',outer,area:162,box:[-9,-9,9,0]},door={x:0,z:0,dirX:0,dirZ:1,walk:{x:0,z:1,width:1.1}},garage={x:7.7,z:0,dirX:0,dirZ:1,width:2.8};
   const site={free:(x,z)=>surfaceAt(x,z)==='ground'};
-  let homes=0;
+  let homes=0,round=0;
   for (let k=0;k<60;k++) {
     const t={...tile(1990),origin:null},o=k*7.3,pieces=[],shift=(x,z)=>surfaceAt(x-o,z);
     const at={...b,outer:outer.map(([x,z])=>[x+o,z]),box:[o-9,-9,o+9,0]},f={kind:'house',door:{...door,x:o,walk:{...door.walk,x:o}},garage:{...garage,x:o+7.7}};
     planHomeFront({...t,surfaceAt:undefined},{free:(x,z)=>shift(x,z)==='ground'},at,(piece,x,z)=>pieces.push([piece,x-o,z]),[],f,()=>null);
     if (pieces.length) homes++;
-    for (const [p,x,z] of pieces) assert.ok(z>0 && Math.abs(x)>.6 && !(x>6 && x<9.4),`${p} ${x} ${z}`);
+    for (const [p,x,z] of pieces) {const side=Math.abs(x)>9.2 && z<0 && z>-6.5;if (side) round++;assert.ok(side || z>0 && Math.abs(x)>.6 && !(x>6 && x<9.4),`${p} ${x} ${z}`);}
   }
-  assert.ok(homes>40 && homes<60);
+  assert.ok(homes>40 && homes<60 && round>20);
   assert.ok(site.free(3,3));
 });
 

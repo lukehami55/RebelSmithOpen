@@ -9,7 +9,7 @@ import {FORM_SIZE} from './species.js';
 
 export const HOME=/^(house|mobilehome|rowhouse|townhouse|tripledecker)$/;
 /** Weight of each hand by age, as in homefront/odds.js: before 1940, 1940 to 59, 1960 to 79, 1980 to 99, 2000 on. */
-const HANDS={bare:[30,24,17,11,11],few:[20,20,17,12,11],clipped:[12,20,20,15,11],grown:[17,18,14,7,1],layered:[12,14,29,54,64],cottage:[9,4,3,1,2]};
+const HANDS={bare:[26,20,14,10,10],few:[14,13,12,9,9],clipped:[13,21,21,16,12],grown:[25,26,19,9,2],layered:[13,16,31,55,65],cottage:[9,4,3,1,2]};
 /** Shrubs by name: [form, radius, height, spread of both, leaf colour over the form's own]. Metres. */
 const YEW=['boxwood',.62,.95,.16,[.6,.76,.56]],BOX=['boxwood',.45,.68,.14,[.88,1,.76]],HOLLY=['boxwood',.55,.9,.16,[.62,.8,.5]],SPIREA=['shrub',.55,.75,.18,[1.35,1.24,.5]],BARBERRY=['shrub',.5,.72,.18,[1.2,.24,.7]],
   HYDRANGEA=['shrub',.68,1.05,.2,[.92,1.04,.78]],LILAC=['shrub',.95,2,.2,[.86,.98,.86]],JUNIPER=['juniper',.8,.5,.2,[.9,1,1.02]],LOROPETALUM=['shrub',.7,1.05,.2,[.95,.24,.95]],NANDINA=['shrub',.42,.85,.2,[1.25,.72,.55]],
@@ -41,8 +41,16 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
     put(form,x,z,{yaw:random()*6.28,sx:r*a/R,sz:r*a/R,sy:h*c/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
     return true;
   };
+  // Planting often turns the corner: a shrub or three along the side wall, from its street end.
+  const round=hand!=='dry' && random()<.6;
+  const corner=(at,l,toFront)=>{
+    const kind=hand==='clipped'?row:hand==='layered'?backKind:old,k=(hand==='grown'?1.3:1)*(.95+.25*random()),step=kind[1]*k*1.95,n=Math.min(1+Math.floor(random()*3),Math.floor(l*.6/step));
+    let last=0;
+    for (let j=0;j<n;j++) {const d=.35+step*(j+.5),[x,z]=at(toFront?l-d:d,kind[1]*k+.3);if (!set(kind,x,z,k*(1-.12*j))) break;last=d+step/2;}
+    if (last && hand!=='grown') {const p=at(toFront?l-.2:.2,.5),q=at(toFront?l-last:last,.5);beds.push({ax:p[0],az:p[1],bx:q[0],bz:q[1],r:.95});}
+  };
   const gaps=[];
-  for (const d of frontage.doors?.length?frontage.doors:[frontage.door]) if (d) gaps.push([d,(d.walk?.width ?? 1.1)/2+.42]);
+  for (const d of frontage.doors?.length?frontage.doors:[frontage.door]) if (d) gaps.push([d,(d.walk?.width ?? 1.1)/2+.55]);
   for (const g of frontage.garages?.length?frontage.garages:[frontage.garage]) if (g) gaps.push([g,(g.width ?? 3)/2+.5]);
   const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),tall=random()<.42;
   const deep=hand==='layered'?1.7+.9*random():hand==='cottage'?1.5+.4*random():hand==='grown'?1.5:1.15,curved=hand==='layered' && random()<.7;
@@ -50,10 +58,12 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
     const [ax,az]=ring[i],[bx,bz]=ring[(i+1)%ring.length],l=Math.hypot(bx-ax,bz-az);
     if (l<1.4) continue;
     const tx=(bx-ax)/l,tz=(bz-az)/l,nx=tz*sign,nz=-tx*sign;
-    if (nx*door.dirX+nz*door.dirZ<.7) continue;
+    const faces=nx*door.dirX+nz*door.dirZ;
+    if (faces<-.5) continue;
     const green=seen(ax,az,tx,tz,nx,nz,l);
     if (green!=null && green<.08) continue;
     const at=(d,o)=>[ax+tx*d+nx*o,az+tz*d+nz*o];
+    if (faces<.7) {if (round && faces<.5 && l>4) corner(at,l,tx*door.dirX+tz*door.dirZ>0);continue;}
     // What stands before the wall (a porch, a landing) keeps the planting before it.
     const foot=d=>{
       if (!space) return 0;
@@ -73,7 +83,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
         continue;
       }
       if (hand==='few') {
-        for (let k=0,n=Math.min(3,1+Math.floor(long/3.2*random()+.4));k<n;k++) {const [x,z]=at(d0+long*(k+.25+.5*random())/n,base+.75);if (set(random()<.6?backKind:old,x,z,.9+.35*random()) && random()<.4) beds.push({ax:x-tx*.1,az:z-tz*.1,bx:x+tx*.1,bz:z+tz*.1,r:.62});}
+        for (let k=0,n=Math.min(4,1+Math.floor(long/2.6*(.4+.6*random())));k<n;k++) {const t=long*(k+.25+.5*random())/n,[x,z]=at(d0+Math.max(Math.min(.55,long/2),Math.min(long-.55,t)),base+.8);if (set(random()<.5?backKind:old,x,z,1.05+.4*random()) && random()<.4) beds.push({ax:x-tx*.1,az:z-tz*.1,bx:x+tx*.1,bz:z+tz*.1,r:.62});}
         continue;
       }
       if (hand!=='grown' || random()<.45) {
