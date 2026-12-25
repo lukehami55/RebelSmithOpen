@@ -266,7 +266,8 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
   const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),rail=sink.buf('bldgTrim','all',false),F=e.F;
-  const glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
+  // The slabs of the sixties and seventies have solid guards.
+  const glass=[s.age==='slab'?FINISH.concrete:FINISH.glass,0],cap=s.age==='slab'?scale(s.colour,.7):[.08,.09,.1],metal=[FINISH.metal,0];
   const every=s.every ?? 3,odd=Math.floor(random()*every);
   if (levels<2) return;
   for (let i=0;i<n;i++) {
