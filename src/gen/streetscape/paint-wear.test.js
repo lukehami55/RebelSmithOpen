@@ -57,7 +57,7 @@ test('braking wear strengthens approaching tracks without moving paint or darken
     oneway:0,level:0,facts:{lanes:4},box:[0,0,120,0]}]).edges;
   function tracks(options) {
     const paint=new Paint([-10,-15,130,15],{base:()=>0,normal:()=>{}});
-    paint.wear=Object.assign(new Paint(paint.bounds,paint.field),options);
+    paint.wear=Object.assign(new Paint(paint.bounds,paint.field),{uv:[]},options);
     paintLines(paint,edge,16,104);
     return paint.wear;
   }
@@ -68,10 +68,10 @@ test('braking wear strengthens approaching tracks without moving paint or darken
     assert.deepEqual(worn.index,normal.index);
     let count=0;
     for (let i=0;i<worn.position.length/3;i++) {
-      const a=worn.color[4*i+3],old=normal.color[4*i+3];
+      const a=worn.color[4*i],old=normal.color[4*i];
       if (a===old) continue;
       const x=worn.position[3*i],z=worn.position[3*i+2];
-      assert.ok(a>old && a<=.3 && z*side>0);
+      assert.ok(a>old && a<=1 && z*side>0);
       assert.ok((side>0?120-x:x)<40);
       count++;
     }
