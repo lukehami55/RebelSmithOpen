@@ -10,7 +10,7 @@ function stub() {
   const geometry=new THREE.InstancedBufferGeometry();
   geometry.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
   const form={name:'oak',group:'tree',height:14,reference:12,tiers:[]};
-  return {cells:[{tile:'0,0',kind:{form},data,count:2,x:12,z:10,r:12}],tiles:new Map([['0,0',{meshes:[{geometry}]}]]),group:new THREE.Group(),buffer};
+  return {about() {return this.cells;},cells:[{tile:'0,0',kind:{form},data,count:2,x:12,z:10,r:12}],tiles:new Map([['0,0',{meshes:[{geometry}]}]]),group:new THREE.Group(),buffer};
 }
 
 test('felling takes one tree out of every tier, once, and leaves its neighbour',()=>{
