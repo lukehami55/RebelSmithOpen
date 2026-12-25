@@ -29,7 +29,8 @@ async function growAll(list) {
 
 export async function createGrove({quality='balanced'}={}) {
   const list=roster(quality),models=await growAll(list),height=Math.ceil(list.length*QUADS*4*WORDS/4/WIDTH),data=new Uint32Array(WIDTH*height*4);
-  models.forEach((m,i)=>{data.set(m.data,i*QUADS*4*WORDS);m.data=null;});
+  // Places a tree leaves empty leave first.
+  models.forEach((m,i)=>{data.set(m.data,i*QUADS*4*WORDS);for (let k=m.data.length+3;k<QUADS*4*WORDS;k+=WORDS) data[i*QUADS*4*WORDS+k]=65535;m.data=null;});
   const corners=new THREE.DataTexture(data,WIDTH,height,THREE.RGBAIntegerFormat,THREE.UnsignedIntType);
   corners.internalFormat='RGBA32UI';corners.minFilter=corners.magFilter=THREE.NearestFilter;corners.generateMipmaps=false;corners.unpackAlignment=4;corners.needsUpdate=true;
   // Sent once: not kept twice.
@@ -77,6 +78,12 @@ vec3 pullPosition;vec3 pullNormal;vec2 pullUv;vec4 pullData;vec4 pullRoot;float 
 #define vegRoot pullRoot
 #define vegRank pullRank
 #define uSize pullSize
+// The kind, and when this corner's card leaves.
+float vegKindOf(int model) {
+  pullKind=texelFetch(uKinds,ivec2(0,model),0);pullSize=vec2(pullKind.x,12.);
+  int at=(model*${QUADS*4}+gl_VertexID)*2;return float(texelFetch(uGrove,ivec2(at&${WIDTH-1},at/${WIDTH}),0).w&65535u)*(2./65535.);
+}
+// Its place and look, after vegKindOf.
 void vegPull(int model) {
   int at=(model*${QUADS*4}+gl_VertexID)*2;
   ivec2 c=ivec2(at&${WIDTH-1},at/${WIDTH});
@@ -93,9 +100,7 @@ void vegPull(int model) {
   // As shape.js has it: layer (+128: thins out as it turns edge-on), occlusion, flex, leaf.
   pullData=vec4(float(b.z&255u)+((pullFlags&8)!=0?128.:0.),float(b.x>>24),float(b.z>>8&255u),(pullFlags&1)!=0?255.:0.);
   pullSalt=float(b.z>>24)/255.;
-  pullKind=texelFetch(uKinds,ivec2(0,model),0);
   pullGain=texelFetch(uKinds,ivec2(1,model),0).rgb;
-  pullSize=vec2(pullKind.x,12.);
 }
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {

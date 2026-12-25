@@ -20,7 +20,7 @@ uniform mat4 projectionMatrix;uniform mat4 viewMatrix;uniform vec4 uView;uniform
 uniform float uBare;
 ${BARE_GROWN}out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;${grown?'out vec2 vNeedle;':''}
 void main() {
-  ${grown?`vegPull(uModel);
+  ${grown?`vegKindOf(uModel);vegPull(uModel);
   vegRibbon(uView.xyz*200.);vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:''}
   vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
   // The model as it stands where the impostor takes over (glsl.js vegGrown at that distance): the two then share one outline.

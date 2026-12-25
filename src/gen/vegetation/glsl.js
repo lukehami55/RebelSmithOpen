@@ -176,7 +176,7 @@ float vegEdge(vec2 uv,float salt) {
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
-  return mix(vegCover(a,uv,0.),clamp(a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(salt)*.5)*smoothstep(.04,.3,a),0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
+  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(salt)*.5)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
 }
 `;
 

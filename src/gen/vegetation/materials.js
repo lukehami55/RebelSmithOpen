@@ -43,7 +43,10 @@ const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iP
 // A grown tree (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
 mat2 vegTurn=mat2(cos(vegYaw),-sin(vegYaw),sin(vegYaw),cos(vegYaw));
-vegPull(int(floor(iPlace.w/6.2831853)));
+int vegTree=int(floor(iPlace.w/6.2831853));
+// What distance has thinned away altogether (glsl.js vegGrown) is let go before anything of it is worked out.
+if (vegKindOf(vegTree)>vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y))*1.28) {gl_Position=vec4(2.,2.,2.,1.);return;}
+vegPull(vegTree);
 vec3 vegLook=transpose(mat3(modelMatrix))*(cameraPosition-modelMatrix[3].xyz)-iPlace.xyz;
 vegLook.xz=vegLook.xz*vegTurn;
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
@@ -235,7 +238,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-18'+(field?'-field':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-19'+(field?'-field':grove?'-grove':'');
   return material;
 }
 
@@ -284,7 +287,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-11'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-12'+(grove?'-grove':'');
   return material;
 }
 

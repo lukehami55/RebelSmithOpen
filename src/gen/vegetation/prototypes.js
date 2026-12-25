@@ -23,7 +23,7 @@ export const TIERS={
   low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]}},
 };
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
-const THIN={tree:1.25,shrub:1.6},LEAST={tree:.05,shrub:.16};
+const THIN={tree:1.4,shrub:1.6},LEAST={tree:.05,shrub:.16};
 /** Impostor layers: every individual of a plain mixed town has its own; where more kinds meet, some stand for others (lod.js modelFor). */
 const ROOM={high:56,balanced:40,low:32};
 /** How a model thins: distance of full detail, how fast, least share kept. */

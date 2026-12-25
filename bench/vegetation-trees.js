@@ -33,7 +33,7 @@ export function measureTree({renderer,scene,camera,lod,prototypes,seen,season},n
   };
   const search=(lo,hi,n,set,short)=>{let v;for (let i=0;i<n;i++) {v=(lo+hi)/2;set(v);if (short()) lo=v;else hi=v;}return v;};
   lod.modelFor=place;empty();
-  const at=keep=>full*keep**(-1/1.25)*Math.min(1.3,Math.max(.5,h/12)),far=at(.168),mid=at(.4),out={};
+  const at=keep=>full*keep**(-1/1.4)*Math.min(1.3,Math.max(.5,h/12)),far=at(.168),mid=at(.4),out={};
   let goal;
   if (grown) {
     grove.retable(name,{grow:.2,bough:.8,gain:[1,1,1]});
