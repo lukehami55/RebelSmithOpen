@@ -119,6 +119,7 @@ export class Instancer {
     this.dirty=new Set();
     this.fresh=new Changes(); // kinds whose instances really changed, so their shadows must be redrawn
     this.eye=null;
+    this.gone=0; // metres it has gone in all
     this.sorted=null; // where the shadow maps were when the casters were sorted
     this.view=true; // the picture draws only the cells in view; false (tools): every resident instance, as the shadow maps do
     this.seen=null; // the camera the cells were chosen for, and its matrices then
@@ -177,11 +178,16 @@ export class Instancer {
   }
   update(camera) {
     const {x,z}=camera.position;
-    if (!this.eye || Math.hypot(x-this.eye[0],z-this.eye[1])>12) {
+    const far=this.eye?Math.hypot(x-this.eye[0],z-this.eye[1]):Infinity;
+    if (far>12) {
+      if (this.eye) this.gone+=far;
       this.eye=[x,z];
+      const {gone}=this;
       for (const list of this.tiles.values()) for (const p of list) {
+        if (p.rest>gone) continue; // it has not gone as far as to this packet's bound
         const beyond=this.reach(p),near=p.near?beyond<LEAVE:beyond<ENTER;
         if (near!==p.near) {p.near=near;this.dirty.add(p.kind);}
+        p.rest=gone+Math.abs(beyond-(near?LEAVE:ENTER))-.01;
       }
     }
     this.sort();
