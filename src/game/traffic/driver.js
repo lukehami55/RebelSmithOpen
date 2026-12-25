@@ -330,7 +330,11 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     for (const o of car.next.cars) if (o!==car && !(o.by===car && o.v<.3 && o.stuck>1.5) && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o);car.waiting=true;break;}
     const o=car.next.guest;
     if (o && !car.waiting && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4 && !(o.v<2.5 && car.stuck>5)) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o.body);car.waiting=true;}
-  } else if (!car.next && left<60 && !car.sink) least(idm(car.v,v0,Math.max(.05,left),0,DRIVER),'end'); // road ends here (unless it only ends where the world does)
+  } else if (!car.next && left<60 && !car.sink) {
+    // Where a lane beside goes on, short of the end: there has to be room left to pull over into it.
+    const on=[lane.left,lane.right].some(id=>{const o=id && index.byId.get(id);return o && !o.isLink && !noWay(o);});
+    least(idm(car.v,v0,Math.max(.05,left-(on?5:0)),0,DRIVER),'end');
+  } // road ends here (unless it only ends where the world does)
   a=Math.max(-8.5,a);
   car.a=a;car.why=why;car.by=by;
   car.v=Math.max(0,car.v+a*dt);
@@ -388,7 +392,7 @@ function changeLane(car,dt,index,v0,lead,random) {
   car.think=.8+random()*1.4;
   const lane=car.lane,left=lane.length-car.s;
   // A lane that leads nowhere while one beside it goes on must be left in time.
-  const over=l=>!l.nextLanes?.length || l.nextLanes.length===1 && l.nextLanes[0].temp && l.nextLanes[0].entry!==undefined;
+  const over=l=>!l.nextLanes?.length || noWay(l) || l.nextLanes.length===1 && l.nextLanes[0].temp && l.nextLanes[0].entry!==undefined;
   const ends=over(lane),must=ends && left<260;
   if (!must && (left<38 || car.s<16) || car.v<3 && !must) return;
   const own=must?-3*(1-left/260):idm(car.v,v0,lead.gap,lead.v,DRIVER),fast=lane.speed>19;

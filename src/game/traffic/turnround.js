@@ -132,7 +132,8 @@ export function createTurns({world,index,cars,random,join,honk}) {
       const left=(end-q.k)*STEP,look=Math.min(end,q.k+(1+q.v*q.v/3)/STEP),o=touches(car,place(q,look),.35);
       q.idle=o?q.idle+dt:0;
       if (q.idle>3 && q.idle-dt<=3) honk(car);
-      const v=q.v=o && !(q.idle>14 && !touches(car,place(q,Math.min(end,q.k+2)),.05))?Math.max(0,q.v-4*dt):Math.min(gear>0?2.8:1.6,q.v+1.4*dt,Math.sqrt(2.4*left)+.12);
+      // Whoever stands in its way for good is squeezed past in the end: a street must not stay shut for a hand's breadth.
+      const v=q.v=o && !(q.idle>14 && (q.idle>60 || !touches(car,place(q,Math.min(end,q.k+2)),q.idle>30?-.3:.05)))?Math.max(0,q.v-4*dt):Math.min(gear>0?2.8:1.6,q.v+1.4*dt,Math.sqrt(2.4*left)+.12);
       q.k=Math.min(end,q.k+v*dt/STEP);
       const at=place(q,Math.min(q.k,last-1e-6)),x0=car.x,z0=car.z;
       car.x=at.x;car.z=at.z;car.yaw=at.yaw;car.v=v;car.vx=(car.x-x0)/(dt || 1);car.vz=(car.z-z0)/(dt || 1);
