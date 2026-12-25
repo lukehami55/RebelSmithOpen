@@ -22,6 +22,9 @@ export function placement(frame,floorY) {
     }};
 }
 
+// How worn a wall is (0..1) rides on its seed as a fraction: shaders/wall.js takes it off again.
+export const WORN=.45;
+
 /** One wall polygon in (s,y), split into bands [{to, code, colour}] ordered by height. */
 export function wallPolygon(sink,F,pts,top,bands,seed,s0=0) {
   const buf=sink.buf('bldgWall');
@@ -44,7 +47,7 @@ export function wallPolygon(sink,F,pts,top,bands,seed,s0=0) {
  * -> {faces, edges}
  */
 export function emitShell(sink,o) {
-  const {place,solids,seed}=o,faces=wallFaces(solids);
+  const {place,solids}=o,faces=wallFaces(solids),seed=o.seed+WORN*(o.wear ?? 0);
   for (const face of faces) {
     const F=place.face(face.line),s=solids[face.solid],bands=o.bandsFor(face,s);
     for (const p of face.spans) {

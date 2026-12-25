@@ -191,7 +191,7 @@ export function createShells(world) {
         }
       }};
   }
-  /** The openings of a building as they were drawn: [x,y,z of the middle, width, height, style] each. */
+  /** The openings of a building as they were drawn: [x,y,z of the middle, width, height, style, nx,nz the way it faces] each. */
   function openings(tile,id) {
     const out=[];
     for (const mesh of tile.group.children) {
@@ -206,7 +206,8 @@ export function createShells(world) {
           if (d>best) {best=d;x=(p[a]+p[b])/2;y=(p[a+1]+p[b+1])/2;z=(p[a+2]+p[b+2])/2;}
         }
         const o=ix[t*3]*open.itemSize;
-        out.push([x,y,z,open.array[o],open.array[o+1],Math.floor(open.array[o+2]/256)%32]);
+        const a=ix[t*3]*3,b=ix[t*3+1]*3,c=ix[t*3+2]*3,ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2],nx=uy*vz-uz*vy,nz=ux*vy-uy*vx,l=Math.hypot(nx,nz);
+        if (l>1e-6) out.push([x,y,z,open.array[o],open.array[o+1],Math.floor(open.array[o+2]/256)%32,nx/l,nz/l]);
       }
     }
     return out;

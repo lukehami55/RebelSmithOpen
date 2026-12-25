@@ -87,6 +87,23 @@ float grit(vec2 w){
   float at=length(vec2(dot(d,vec2(-along.y,along.x)),dot(d,along)/min(2.2,wide/thin)))/shown;
   return fade*r*r/(shown*shown)*clamp(1.25-at,0.,1.)*(1.-smoothstep(.4,.5,max(e.x,e.y)))*(fract(h*311.7)*1.7-1.05);
 }
+/** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
+float driveWear(vec2 n,vec2 w,float px,float aged,float range){
+  float k=1.,show=1.-smoothstep(22.,55.,range);
+  if (show<=0.) return k;
+  float fine=1.-smoothstep(.01,.045,px);
+  if (fine>0.) {
+    float c=abs(gNoise(n*.42+gNoise(n*1.7)*.35)-.5);
+    k*=1.-.55*fine*(1.-smoothstep(.003,.005+px*.6,c))*aged*smoothstep(.35,.5,gNoise(n*.17+31.));
+  }
+  vec2 spot=n/2.9,id=floor(spot);
+  float pick=gHash(id+73.);
+  if (pick>.72) {
+    float d=length((fract(spot)-.3-.4*vec2(gHash(id+11.),gHash(id+23.)))*2.9)+(gNoise(n*5.1)-.5)*.22;
+    k*=1.-(pick-.62)*1.05*smoothstep(.42,.04,d);
+  }
+  return mix(1.,k,show);
+}
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
@@ -279,9 +296,10 @@ const KINDS={
     // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
     // give back a tenth more red than blue. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
-    // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the range is narrow.
-    float tone=mix(.1,.185,smoothstep(.06,.94,age))*mix(.9,1.1,drift);
-    flatColor=mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone;
+    // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
+    // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
+    float tone=mix(.062,.228,age);
+    flatColor=uneven(mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone,n,max(length(gDx),length(gDy)),.18);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -357,19 +375,22 @@ const KINDS={
       }
     }`},
   driveAsphalt:{range:[80,260],body:/* glsl */`
-    flatColor=vec3(1.,.988,.935)*mix(.07,.12,smoothstep(.3,.7,gFbm(w*.045)));
-    float px=max(length(gDx),length(gDy));
+    // Coated black this summer or bleached by twenty: one paver and one habit do for a few houses together.
+    float aged=smoothstep(.34,.66,gNoise(w*.031+17.)),px=max(length(gDx),length(gDy));
+    flatColor=mix(vec3(1.,.995,.975)*.052,vec3(1.,.985,.93)*.138,aged);
     flatColor=uneven(flatColor,n,px,.3);
     if (f<1.) {
       float stony=1.-smoothstep(.03,.1,px);
       near=flatColor*(stony>0.?(1.+(stones(n)-1.)*stony*1.4)*(1.+.6*grit(n)):1.);
+      near*=driveWear(n,w,px,aged,range);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.24,.36,smoothstep(.28,.72,gFbm(w*.045)));
     // One drive is new, the next thirty years old; cars drip where they stand, and what runs off leaves its grey.
-    flatColor=uneven(flatColor,n,max(length(gDx),length(gDy)),.3);
+    float px=max(length(gDx),length(gDy));
+    flatColor=uneven(flatColor,n,px,.3);
     flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);
-    if (f<1.) {near=flatColor*detail(w,2.4,6.);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
+    if (f<1.) {near=flatColor*detail(w,2.4,6.)*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
@@ -427,7 +448,8 @@ const KINDS={
     }`},
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
-    flatColor=vec3(1.,.982,.915)*mix(.2,.3,stain);
+    // Cast on its own and never swept clean: a grey between the road's and the walk's.
+    flatColor=uneven(vec3(1.,.985,.93)*mix(.165,.25,stain),n,max(length(gDx),length(gDy)),.2);
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
@@ -501,8 +523,8 @@ const ROAD_FINISH=/* glsl */`
       }
     } else if (vFinish>2.5 && vFinish<5.5) {
       bool slab=vFinish<3.5,brick=vFinish>4.5;
-      vec3 tone=slab?vec3(.32,.306,.28):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
-      flatColor=tone*(.88+.24*gFbm(n*.18));
+      vec3 tone=slab?vec3(1.,.965,.89)*mix(.215,.275,age):brick?vec3(.235,.088,.051):vec3(.216,.20,.177);
+      flatColor=uneven(tone,n,max(length(gDx),length(gDy)),.24);
       near=flatColor;
       if (f<1.) {
         float px=max(length(gDx),length(gDy));
@@ -520,11 +542,24 @@ const ROAD_FINISH=/* glsl */`
         near*=1.+((gHash(floor(q))-.5)*(slab?.07:.23)-.55*joint*min(1.,r/aa))*fade;
       }
     }
-    if ((vFinish>5.5 || vFinish>.5 && vFinish<2.5) && seasonEdge<.9 && range<160.) {
+    if (LANED && vFinish<.5 && seasonEdge<1.5 && range<140. && f<1.) {
+      // Along a gutter: sand and grit washed to it, thickest in the low places.
+      float drifted=smoothstep(.36,.72,gNoise(n*.19+11.))*(.55+.45*gNoise(n*2.7+4.)),away=1.-smoothstep(80.,140.,range);
+      near=mix(near,mix(pal[5],pal[4],.4)*.82,.62*drifted*(1.-smoothstep(.5,.72+.7*drifted,seasonEdge))*away);
+    }
+    if ((vFinish>5.5 || vFinish>.5 && vFinish<2.5) && seasonEdge<1.3 && range<160.) {
       // No kerb holds this edge. It crumbles in bites a hand to a stride long, and grit from the verge lies over what is left.
-      float bite=.05+.30*smoothstep(.34,.74,gNoise(n*.83+2.))+.13*(gNoise(n*3.7+6.)-.4),over=1.-smoothstep(bite-.05,bite+.05,seasonEdge);
+      float poor=smoothstep(.3,.75,age),wide=max(length(gDx),length(gDy));
+      // Broken, not washed: cusps between short bites, ragged by the stones, and long stretches that hold.
+      float bite=.03+mix(.06,.24,poor)*smoothstep(.38,.68,gNoise(n*.21+2.))*(1.-abs(2.*gNoise(n*1.45+5.)-1.))+.13*(gNoise(n*4.1+6.)-.4)+.05*(gNoise(n*12.7+3.)-.5),soft=.022+.5*wide,over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
       float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
       vec3 verge=mix(pal[5],pal[4],.42)*mix(.7,.95,gNoise(n*1.3));
+      // Grass takes the crumbs where nobody drives, and a crack runs along a stride in, where the wheels break the edge down.
+      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(.5,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
+      if (vFinish>5.5 && f<1.) {
+        float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
+        near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));
+      }
       flatColor=mix(flatColor,verge,lay*.8);
       near=mix(near,verge*(f<1.?mix(vec3(1.),detail(n,1.27,2.),.8):vec3(1.)),lay);
     }`;
@@ -537,7 +572,7 @@ const fragment=kind=>/* glsl */`
     gDx=dFdx(w);gDy=dFdy(w);gNear=1.-smoothstep(14.,60.,range);
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
-    ${kind==='street' || kind==='lot'?ROAD_FINISH.replace('LANED',String(kind==='street')):''}
+    ${kind==='street' || kind==='lot'?ROAD_FINISH.replaceAll('LANED',String(kind==='street')):''}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
@@ -658,7 +693,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -704,6 +739,8 @@ export function createGroundMaterials(textures) {
           float wear=coarse*.47+fine*.23+pNoise(n*.35)*.30;
           coverage=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(14.,52.,r));
         }
+        // Along some stretches the plough and the tyres have nearly had it all: slow enough to look the same from any distance.
+        coverage*=mix(1.,.52,smoothstep(.56,.86,pNoise(n*.017+7.)));
         diffuseColor.a*=coverage;
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
         // Filled cracks and patches darken what is under them; they are not paint.
@@ -717,7 +754,7 @@ export function createGroundMaterials(textures) {
   seasonal(paint,'paint');
   paint.customProgramCacheKey=()=>'ground:paint';
   paint.name='ground.paint';
-  const wear=roadLook('wear')?createLaneSheet():null;
+  const wear=roadLook('wear')?createLaneSheet(shared.uFrost):null;
   paint.lies={over:wear};
   return {
     paint,wear,uniforms:shared,
@@ -765,6 +802,8 @@ export function createGroundMaterials(textures) {
       return {tint:this.turf(mix4(plane*2)/255,at),class:cls,crown:edge>.5?data[c+1]/255:0};
     },
     setRegion(region) {
+      // How hard the frost works on the roads: none by the Gulf, all of it from the Ohio north and in the mountains.
+      shared.uFrost.value=region?.lat==null?.7:Math.max(.1,Math.min(1,(region.lat+Math.max(0,region.elevation ?? 0)/260-31)/9.5));
       // One continuous palette for the visit, independent of tile arrival order.
       const weights=typeof region==='string'?{[region]:1}:groundMix(region);
       NAMES.forEach((n,i)=>{

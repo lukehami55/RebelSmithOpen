@@ -23,13 +23,14 @@ export function addFrontGable(plan,o,list,garage,door) {
   const main=plan.solids[0],front=plan.front,kind=o.look?.type && o.look.win?o.look.gables ?? 'none':o.model.front;
   const alongFront=front%2===1?'u':'v';
   if (kind==='none' || main.rot || main.axis!==alongFront || plan.solids.some(s=>s.side===front && s.type!=='shed' && !s.low && s.parent===0)) return;
-  if (plan.storeys===1.5) return;
-  const run=list.find(r=>r.solid===0 && r.len>(kind==='steep'?6.6:7.5));
+  if (plan.storeys===1.5 && kind!=='entry') return;
+  const run=kind==='entry'?door?.run.solid===0 && door.run.len>5.5 && door.run:list.find(r=>r.solid===0 && r.len>(kind==='steep'?6.6:7.5));
   if (!run) return;
   const depth=(alongFront==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2,tone=o.model.tone,spots=[];
   // Away from the door, on the wider half of the wall.
   const free=door && door.run===run?(door.s>run.len/2?.27:.73):tone%2?.27:.73;
-  if (kind==='steep') spots.push({s:run.len*free,w:Math.max(3,Math.min(5.4,run.len*.45)),slope:Math.max(1.15,plan.slope*1.2)});
+  if (kind==='entry') spots.push({s:door.s,w:2.7,slope:1.5});
+  else if (kind==='steep') spots.push({s:run.len*free,w:Math.max(3,Math.min(5.4,run.len*.45)),slope:Math.max(1.15,plan.slope*1.2)});
   else if (kind==='small') spots.push({s:run.len*free,w:Math.min(4.2,run.len*.36)});
   else {
     if (garage && garage.run===run) spots.push({s:garage.s,w:Math.min(run.len*.6,garage.w+1.1)});

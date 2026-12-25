@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ODDS,TYPE_NAMES,lookOf,typeOf,rowYear} from './types.js';
+import {ODDS,TYPE_NAMES,lookOf,porchSeen,typeOf,rowLook,rowYear} from './types.js';
 import {solid,heightAt} from './roof.js';
 import {whole} from './fronts.js';
 
@@ -31,6 +31,12 @@ test('a porch cut from under the main roof leaves the roof as it was',()=>{
   const o={rect:[0,0,8,11],eave:3,slope:.6,form:'gable',axis:'v',over:[.4,.4,.4,.4]},s=solid(o),cut=solid({...o,rect:[0,0,8,9],inset:[0,2,0,0]});
   for (const [u,v] of [[1,1],[4,5],[7,10]]) for (const t of [cut,whole(cut)]) assert.ok(Math.abs(heightAt(t,u,v)-heightAt(s,u,v))<1e-6);
   assert.equal(cut.box[3],9);
+});
+test('the survey says whether a row has porches, and says nothing where it saw little',()=>{
+  const cols=80,reg={box:[-3,-6,3,6],frame:{world:(u,v)=>[u,v]}},grid=(tall,bare)=>{const g={bounds:[-40,-40,40,40],cols,rows:cols,tall:new Uint8Array(cols*cols),bare:new Uint8Array(cols*cols)};for (let c=0;c<cols;c++) for (const r of [46,47]) {g.tall[r*cols+c]=tall;g.bare[r*cols+c]=bare;}return g;};
+  assert.equal(porchSeen(grid(1,1),reg,1),true);assert.equal(porchSeen(grid(0,1),reg,1),false);assert.equal(porchSeen(grid(0,0),reg,1),null);assert.equal(porchSeen(null,reg,1),null);
+  assert.equal(porchSeen(grid(1,1),reg,3),null);
+  for (const seen of [true,false]) assert.equal(rowLook(1920,'northeast',[5e6,2e6],{seen}).porch,seen);
 });
 test('a row the census calls 1938 was built before 1931, a late or a western one keeps its year',()=>{
   for (let i=0;i<200;i++) {

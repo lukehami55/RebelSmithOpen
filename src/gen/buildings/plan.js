@@ -12,7 +12,7 @@ import {blocksOf,mallPlan} from './mall.js';
 import {roofWings} from './roof-wings.js';
 import {biomeGroup,districtStyle,roofSample,MODELS,ROOF} from './style.js';
 import {finishOf} from './finishes.js';
-import {giveType,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
+import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
 import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
@@ -562,6 +562,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
@@ -625,7 +626,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
       const flat=obs?.good?obs.flat:f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
       if (form?form!=='flat':!flat) {
-        const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap'});
+        const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap',seen:p.porchSeen});
         p.type=look.type;p.look=look;
         p.style=wear(p.style,look,{year:built?.year ?? 1920,storeys:mass.storeys,clad:p.style.main},district,f.seed);
         // Since the seventies the ground floor is a garage wherever the lot leaves room for a door beside it.
