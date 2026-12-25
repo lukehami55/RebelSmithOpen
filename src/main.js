@@ -31,6 +31,7 @@ import {getPresets,getSeasons,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {poseOf} from './ui/model.js';
+import {gapTo} from './world/scheduler.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 import {crewParam,radiusParam} from './core/query.js';
@@ -529,7 +530,9 @@ function updateLoading(now) {
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,anyway:short && world.tiles.size>need.size*.6,
     note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
-  const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
+  // On a slow line or a busy machine play may begin before the far tiles stand, never without the street at the player's feet.
+  const about=[...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || gapTo(home.x,home.z,...k.split(',').map(Number))>260);
+  const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && (about || elapsed>180);
   if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
     if (!warmed) {game.fleet.prime?.();prepareWith(view,scene,camera,calm);}
     linking=prepareLoading(1e9,warmed?20:1e9);
