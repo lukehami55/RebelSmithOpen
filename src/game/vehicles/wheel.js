@@ -4,7 +4,7 @@ import {Shell,M} from './shell.js';
 // Rim face layouts: spokes, spoke half-width at hub and rim (fractions of pi/spokes).
 const STYLES={five:[5,.36,.3],six:[6,.4,.34],multi:[10,.34,.3],steel:[8,.62,.7],cap:[7,.5,.62],split:[10,.2,.19]};
 // cap: a plastic cover over a steel wheel, dull silver; split: thin spokes in pairs over a black well.
-const FACE={cap:[.33,.335,.345,0,.42,.5],split:[.42,.43,.44,0,.24,.85]};
+const FACE={cast:[.52,.53,.55,0,.32,.78],cap:[.33,.335,.345,0,.42,.5],split:[.42,.43,.44,0,.24,.85]};
 
 /** deep: how many times the width it reaches inward (twins). */
 export function buildWheel(spec,detail='near',deep=1) {
@@ -51,7 +51,7 @@ export function buildWheel(spec,detail='near',deep=1) {
     [-.82,R*.985,-.28,1,M.rubber],[0,R,0,1,M.rubber],[.82,R*.985,.28,1,M.rubber],
     [1.04,R*.86,1,.14,sidewall],[.98,rim*1.06,1,-.23,sidewall],[.86,rim,.42,-1,M.under]]);
   // Bright machined lip, shaded inner barrel, dark disc behind the spokes.
-  const [count,hubW,rimW]=STYLES[spec.wheel] ?? STYLES.five,steel=spec.wheel==='steel',metal=steel?[.3,.3,.31,0,.5,.5]:FACE[spec.wheel] ?? M.alloy;
+  const [count,hubW,rimW]=STYLES[spec.wheel] ?? STYLES.five,steel=spec.wheel==='steel',metal=steel?[.3,.3,.31,0,.5,.5]:FACE[spec.wheel] ?? FACE.cast;
   lathe([[.86,rim,1,.12,steel?metal:M.chrome],[.82,rim*.93,.68,-.74,metal],[-.2,rim*.9,.05,-1,M.dark]]);
   disc(S,-w*.1,rim*.92,14,M.dark); // brake disc and well
   if (spec.wheel==='freight') {
