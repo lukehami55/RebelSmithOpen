@@ -65,8 +65,10 @@ export function gables(sink,{place,d,faces,style,look,random}) {
         const n=Math.max(2,Math.round(width/.95)),board=(a,b,y0a,y0b,t=.075)=>polygon(near,[F(a-t,y0a,.03),F(a+t,y0a,.03),F(b+t,y0b,.03),F(b-t,y0b,.03)],TIMBER,null,wood);
         box(near,F,r.s0,r.s1,foot-.1,foot+.1,0,.045,TIMBER,wood,'b');
         for (let i=1;i<n;i++) {const t=r.s0+width*i/n,top=roofAt(t);if (top>foot+.4) board(t,t,foot,top);}
-        if (rise>1.7) {const y=foot+rise*.45,a=r.s0+width*.5*(y-foot)/rise+.1,b=r.s1-width*.5*(y-foot)/rise-.1;if (b>a+.5) box(near,F,a,b,y-.06,y+.06,0,.04,TIMBER,wood,'b');}
-        for (const k of [-1,1]) {const c=p.s+k*width*.24;board(c,c-k*width*.1,foot,Math.min(foot+rise*.5,roofAt(c)));}
+        // The ridge need not stand over the middle: each side goes by the roof line over it.
+        const reach=(y,k)=>{let t=p.s;while (t>r.s0 && t<r.s1 && roofAt(t)>y) t+=k*.05;return t;};
+        if (rise>1.7) {const y=foot+rise*.45,a=reach(y,-1)+.1,b=reach(y,1)-.1;if (b>a+.5) box(near,F,a,b,y-.06,y+.06,0,.04,TIMBER,wood,'b');}
+        for (const k of [-1,1]) {const wide=k<0?p.s-r.s0:r.s1-p.s,c=p.s+k*wide*.48;if (wide>1) board(c,c-k*Math.min(.55,wide*.2),foot,Math.min(foot+rise*.5,roofAt(c)));}
       }
       if (look.brackets && over>.3) {
         // Timber braces under the rake: at the feet, half way up and under the ridge.
