@@ -1,4 +1,6 @@
 // Curb ramps where a crossing is painted, with the tactile pad a walker meets before the roadway.
+import {anchorOf,toAnchor} from '../../core/anchor.js';
+import {hashPoint} from '../../core/rng.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {overlaps} from '../../data/geography.js';
 import {Outline} from '../ground/drives/apron.js';
@@ -6,7 +8,14 @@ import {signedDistance} from '../ground/distance.js';
 import {crossingOf} from '../streetscape/crossings.js';
 import {polygonRegion,circle,intersect,toRing} from '../ground/clip.js';
 
-const DEPTH=.61,PAD=[.86,.64,.18];
+const DEPTH=.61,PAD=[.86,.64,.18],PLATES=[[PAD,.62],[[.5,.15,.09],.24],[[.2,.2,.2],.14]];
+/** The plate a town buys: safety yellow mostly, brick red, or cast iron. One town, five kilometres of the Earth, one catalogue. */
+function plateOf(origin,x,z) {
+  const [u,v]=toAnchor(x,z,anchorOf(origin));
+  let k=hashPoint(Math.floor(u/5000),Math.floor(v/5000),419)/4294967296;
+  for (const [color,share] of PLATES) {if (k<share) return color;k-=share;}
+  return PAD;
+}
 
 /** [{x,z,dx,dz}]: the foot of each ramp at the curb, facing out over the crossing. */
 export function rampsOf(controls,crossings=[]) {
@@ -97,7 +106,7 @@ function nearbyTriangles({position:p,index},panels) {
   return (x,z)=>bins.get(cell(x)*65536+cell(z));
 }
 
-function drape(mesh,{position:p,index},{x,z,tx,tz,width},lookup) {
+function drape(mesh,{position:p,index},{x,z,tx,tz,width,color},lookup) {
   const local=i=>{
     const dx=p[i]-x,dz=p[i+2]-z;
     return [dx*tx+dz*tz,dx*tz-dz*tx,p[i+1]];
@@ -113,7 +122,7 @@ function drape(mesh,{position:p,index},{x,z,tx,tz,width},lookup) {
     if (poly.length<3) continue;
     const base=mesh.count;
     // Negative u tags a warning panel in the shared surface material. Both coordinates are local metres.
-    for (const [u,v,y] of poly) mesh.vertex(Math.fround(x+tx*u+tz*v),y+.006,Math.fround(z+tz*u-tx*v),0,1,0,-1-u,v,PAD);
+    for (const [u,v,y] of poly) mesh.vertex(Math.fround(x+tx*u+tz*v),y+.006,Math.fround(z+tz*u-tx*v),0,1,0,-1-u,v,color);
     // Test winding at the packet's precision. Two cuts against a corner can round to the same vertex.
     const q=mesh.p,o=base*3;
     for (let j=2;j<poly.length;j++) {
@@ -124,7 +133,7 @@ function drape(mesh,{position:p,index},{x,z,tx,tz,width},lookup) {
 }
 
 /** Fit whole warning panels behind the curb, sharing the walk triangles and the tile's surface draw. */
-export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt,crossings=[]) {
+export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt,crossings=[],origin=null) {
   const [w,n,e,s]=bounds,walks=meshes.filter(m=>m.material==='sidewalk');
   const near=(x,z)=>x>w-4 && x<e+4 && z>n-4 && z<s+4;
   const mapped=paths.filter(p=>p.crosswalk && !p.bridge && p.points.length>1 && (!p.box || overlaps(p.box,bounds,4)));
@@ -162,7 +171,7 @@ export function warningPads(meshes,ramps,paths,bounds,regions,curb,surfaceAt,cro
       const box=[toRing([at(shift-h,d),at(shift-h,d+DEPTH),at(shift+h,d+DEPTH),at(shift+h,d)])];
       if (panels.some(p=>Math.hypot(p.hx-x,p.hz-z)<4 && intersect(p.box,box).length)) continue;
       const [px,pz]=at(shift-h,d);
-      panels.push({hx:x,hz:z,x:px,z:pz,tx,tz,width,box});
+      panels.push({color:plateOf(origin,x,z),hx:x,hz:z,x:px,z:pz,tx,tz,width,box});
       return;
     }
   }

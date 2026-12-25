@@ -7,6 +7,7 @@ import {planControls} from '../roads/control.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {finishMasks,finishPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
+import {choosePavement} from '../roads/pavement.js';
 import {edgeReader} from '../roads/edge.js';
 import {unmappedWalks} from '../streetscape/unmapped-walks.js';
 import {frontReader,frontWalks} from '../streetscape/fronts.js';
@@ -100,6 +101,7 @@ export function* groundSteps(tile) {
   const {bounds,padded,vectors,imagery}=tile;
   const fields=[...(vectors.farmland ?? []),...(tile.cropBoundaries ?? [])];
   const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields,edgeReader({roads:vectors.roads,paths:vectors.paths,imagery,housing:tile.housing}));
+  choosePavement(tile,network.edges);
   fitToBuildings(network,tile);
   fitKerbs(network,tile);
   fitStreetLanes(tile,network);
@@ -288,7 +290,7 @@ export function* groundSteps(tile) {
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
-  const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings);
+  const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings,tile.origin);
   if (panel) flats.push(panel);
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));

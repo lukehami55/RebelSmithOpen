@@ -2,7 +2,7 @@
 
 /** The finish identifier passed to the street shader: 0 asphalt, 1 gravel, 2 dirt, 3 concrete, 4 stone setts, 5 brick. */
 export function roadFinish(edge) {
-  const tag=edge.facts?.surface || edge.streetTags?.surface || edge.surface || edge.likelySurface;
+  const said=edge.facts?.surface || edge.streetTags?.surface || edge.surface,tag=(said!=='paved' && said) || edge.likelySurface;
   if (/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(tag)) return 1;
   if (/^(dirt|earth|ground|sand|mud|clay)$/.test(tag)) return 2;
   if (/^concrete(:plates|:lanes)?$/.test(tag)) return 3;
