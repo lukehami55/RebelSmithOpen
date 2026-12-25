@@ -30,26 +30,26 @@ const OUTLINE={
  */
 const base={span:.86,leaf:.1,shoots:8,angle:52,nodes:5,pair:false,tips:4,stalk:.35,stray:.8,fold:.4,curl:.18,wood:[104,92,78],vein:.3};
 const KIND={
-  maple:{...base,shape:'sugar',leaf:.1,pair:true,nodes:3,tips:3,colour:[84,108,50],under:[128,146,98]},
-  redmaple:{...base,shape:'red',leaf:.08,pair:true,nodes:4,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
-  silver:{...base,shape:'silver',leaf:.105,pair:true,nodes:3,tips:3,colour:[92,114,62],under:[172,184,164],stray:.85,stalk:.6},
-  oak:{...base,shape:'white',leaf:.125,nodes:3,tips:5,stalk:.08,colour:[80,102,54],under:[130,146,112]},
-  redoak:{...base,shape:'pointed',leaf:.135,nodes:3,tips:5,stalk:.25,colour:[78,100,48],under:[118,136,88]},
+  maple:{...base,shape:'sugar',leaf:.1,pair:true,nodes:4,tips:3,colour:[84,108,50],under:[128,146,98]},
+  redmaple:{...base,shape:'red',leaf:.08,pair:true,nodes:5,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
+  silver:{...base,shape:'silver',leaf:.105,pair:true,nodes:4,tips:3,colour:[92,114,62],under:[172,184,164],stray:.85,stalk:.6},
+  oak:{...base,shape:'white',leaf:.125,nodes:5,tips:5,stalk:.08,colour:[80,102,54],under:[130,146,112]},
+  redoak:{...base,shape:'pointed',leaf:.135,nodes:5,tips:5,stalk:.25,colour:[78,100,48],under:[118,136,88]},
   elm:{...base,shape:'oval',leaf:.084,shoots:10,angle:42,nodes:9,tips:2,stalk:.08,stray:.4,colour:[82,106,52],under:[118,138,90]},
-  ash:{...base,shape:'leaflet',leaf:.088,shoots:7,pair:true,nodes:2,tips:1,stalk:.2,fronds:3,colour:[88,112,54],under:[128,148,100]},
-  heart:{...base,shape:'heart',leaf:.094,shoots:9,nodes:7,tips:2,stalk:.5,colour:[82,108,50],under:[126,146,98]},
+  ash:{...base,shape:'leaflet',leaf:.088,shoots:7,pair:true,nodes:3,tips:1,stalk:.2,fronds:3,colour:[88,112,54],under:[128,148,100]},
+  heart:{...base,shape:'heart',leaf:.1,shoots:9,nodes:8,tips:2,stalk:.5,colour:[82,108,50],under:[126,146,98]},
   locust:{...base,shape:'small',leaf:.028,shoots:9,nodes:4,tips:3,stalk:.05,fronds:10,stray:.4,colour:[112,136,62],under:[136,156,92],vein:0},
   gloss:{...base,shape:'oval',leaf:.085,shoots:11,nodes:8,tips:4,stalk:.4,curl:.32,colour:[76,102,46],under:[118,138,92]},
   small:{...base,shape:'small',leaf:.078,shoots:14,nodes:10,tips:5,stalk:.08,curl:.25,colour:[80,100,54],under:[138,148,116]},
-  plane:{...base,span:1.1,shape:'plane',leaf:.14,shoots:7,nodes:3,tips:3,stalk:.35,colour:[96,118,60],under:[142,156,114]},
-  star:{...base,shape:'star',leaf:.105,shoots:8,nodes:4,tips:5,stalk:.7,colour:[86,112,50],under:[122,144,92]},
+  plane:{...base,span:1.1,shape:'plane',leaf:.14,shoots:7,nodes:5,tips:3,stalk:.35,colour:[96,118,60],under:[142,156,114]},
+  star:{...base,shape:'star',leaf:.105,shoots:8,nodes:6,tips:5,stalk:.7,colour:[86,112,50],under:[122,144,92]},
   birch:{...base,shape:'birch',leaf:.084,shoots:12,angle:42,nodes:9,tips:2,stalk:.5,stray:.8,colour:[94,118,56],under:[132,152,98],wood:[92,70,58]},
   narrow:{...base,span:1.1,shape:'narrow',leaf:.2,shoots:10,angle:36,nodes:8,tips:4,stalk:.12,stray:.9,colour:[98,116,80],under:[104,120,86],vein:.12},
   pinnate:{...base,span:.7,shape:'small',leaf:.022,shoots:9,nodes:5,tips:2,stalk:.04,fronds:9,stray:.5,colour:[106,126,70],under:[126,144,92],vein:0},
   longpine:{...base,span:.8,needles:'brush',shoots:8,angle:48,length:.17,colour:[82,104,58],under:[92,114,68],wood:[128,96,66]},
   softpine:{...base,span:.74,needles:'brush',shoots:13,angle:54,length:.095,colour:[82,102,62],under:[100,120,86],wood:[112,96,80]},
-  spruce:{...base,span:.7,needles:'round',shoots:16,angle:58,length:.017,colour:[66,90,60],under:[74,98,72],wood:[116,86,62]},
-  fir:{...base,span:.9,needles:'flat',shoots:20,angle:60,length:.022,colour:[66,92,50],under:[98,120,90],wood:[104,82,60]},
+  spruce:{...base,span:.7,needles:'round',shoots:13,angle:58,length:.017,colour:[66,90,60],under:[74,98,72],wood:[116,86,62]},
+  fir:{...base,span:.9,needles:'flat',shoots:15,angle:60,length:.022,colour:[66,92,50],under:[98,120,90],wood:[104,82,60]},
   juniper:{...base,span:.56,needles:'scale',shoots:16,angle:34,length:.012,colour:[74,96,58],under:[84,106,68],wood:[110,82,62]},
 };
 
@@ -90,7 +90,7 @@ function twig(k,random) {
   const shoots=[];
   for (let i=0;i<k.shoots;i++) {
     const t=.1+.86*(i+.3*random())/k.shoots,side=i%2?1:-1,a=side*(k.angle*(1.1-.35*t)+J(9))*Math.PI/180;
-    let l=S*(.56-.3*t)*(k.needles?.55+.7*random():.8+.35*random())*(t<.2?.85:1);
+    let l=S*(.56-.3*t)*(k.needles?.35+1.05*random():.8+.35*random())*(t<.2?.85:1);
     let d=norm([-Math.sin(a),Math.cos(a),J(.3)]),p=on(t);
     const line=[p],n=4;
     for (let q=0;q<n;q++) {d=norm(add(turn(d,-a*.07+J(.07)),[0,0,-.04]));p=add(p,d,l/n);line.push(p);}

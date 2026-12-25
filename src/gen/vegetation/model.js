@@ -83,9 +83,9 @@ function placeSprays(tree,kind,random) {
   let total=0;
   const dead=new Set();
   if (kind.dead) for (let i=1;i<nodes.length;i++) {
-    // Shaded out from below: some of the lowest boughs carry nothing any more.
+    // Shaded out from below: some of the lowest boughs carry nothing any more (a dead one that hung would have dropped).
     const o=nodes[i];
-    if (dead.has(o.parent) || o.order>=1 && o.count<9 && o.p[1]<foot+(H-foot)*.42 && Math.hypot(o.p[0],o.p[2])<R*.62 && random()<kind.dead) dead.add(i);
+    if (dead.has(o.parent) || o.order>=1 && o.count<9 && (conifer || o.p[1]>nodes[o.parent].p[1]) && o.p[1]<foot+(H-foot)*.42 && Math.hypot(o.p[0],o.p[2])<R*.62 && random()<kind.dead) dead.add(i);
   }
   for (const i of dead) nodes[i].dead=true;
   for (let i=1;i<nodes.length;i++) {
@@ -100,7 +100,8 @@ function placeSprays(tree,kind,random) {
   for (const [i,w] of runs) {
     const o=nodes[i],q=nodes[o.parent],along=norm(sub(o.p,q.p));
     debt+=w*each;
-    const n=Math.floor(debt);debt-=n;
+    // Every live tip ends in leaves; what that costs is saved further in.
+    const n=Math.max(o.kids?0:1,Math.floor(debt));debt-=n;
     for (let k=0;k<n;k++) {
       const end=!o.kids && k===0,t=end?1:(k+random())/n,p=lerp(q.p,o.p,t),turn=(list.length&1?1:-1);
       // The side a twig leaves by lies mostly level: leaves turn their faces up.
@@ -118,21 +119,22 @@ function placeSprays(tree,kind,random) {
 }
 
 function leaves(out,sprays,kind,shade,random,R) {
+  const own=kind.make==='whorl'?.14:.42;
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
   // The order in which they leave is spread evenly over the crown.
   for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
   sprays.forEach((s,i)=>{
     const near=shade.see(add(s.p,s.dir,s.l*.15)),tip=shade.see(add(s.p,s.dir,s.l*.85));
     s.seen=tip;
-    put(out,s,{layer,rank:SPRAY_LAST+(1-SPRAY_LAST)*(order[i]+.5)/n,flex:.4+.4*random(),flags:FLAG.leaf|FLAG.square,near,tip,R});
+    put(out,s,{layer,rank:SPRAY_LAST+(1-SPRAY_LAST)*(order[i]+.5)/n,flex:.4+.4*random(),flags:FLAG.leaf|FLAG.square,near,tip,R,own});
   });
 }
-/** A card with its light: which way it is open, tempered by the way it faces. */
-function put(out,s,{layer,rank,flex,flags,near,tip,R}) {
+/** A card with its light: which way it is open, tempered by the way it faces (own: how much; needles face every way at once). */
+function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42}) {
   const f=norm(cross(s.right,s.dir)),mid=[(near[1]+tip[1])/2,(near[2]+tip[2])/2,(near[3]+tip[3])/2],up=dot(f,add(mid,[0,1,0],.35))<0?-1:1,c=[];
   for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
     const p=add(add(s.p,s.dir,s.l*v),s.right,(u-.5)*s.w),g=v?tip:near,open=norm(add([g[1],g[2]+.12,g[3]],[p[0]/R,0,p[2]/R],.12));
-    const n=norm(add(add(open,f,up*.42),s.right,(u-.5)*.5));
+    const n=norm(add(add(open,f,up*own),s.right,(u-.5)*own*1.2));
     c.push({p,n,u:u?.99:.01,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
   }
   out.put(c,{layer,rank,flex,hold:2+Math.max(0,s.low),flags});

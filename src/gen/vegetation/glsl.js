@@ -20,7 +20,7 @@ float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SID
 float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*TWIG_FILL),smoothstep(.6,1.5,foot));}
 `;
 /** Sprays (sprays.js) stand several deep where the painted twigs stood alone: each hides less of the sky. Defined before TWIG_COVER. */
-export const TWIG_FILL='#define TWIG_FILL .5\n';
+export const TWIG_FILL='#define TWIG_FILL .62\n';
 /** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
  *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
  *  over the far quad that baked them together, it comes to the same. */
