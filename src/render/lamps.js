@@ -10,6 +10,7 @@ import {env} from './environment.js';
 import {createLightField,FIELD} from './light-field.js';
 import {LAMP_HOURS,lampTurn} from './lamp-hours.js';
 import {createShelter} from './season-shelter.js';
+import {ADD_LIGHT} from './add-light.js';
 
 const REACH=900,NEAR=FIELD/2+24,WARM=[1,.74,.45],WHITE=[.9,.95,1],SOFT=[1,.8,.56],FIELD_WHITE=[.95,.97,1],ROAD=[1,.85,.65];
 // A flat lens under a head is seen from far down the street at a low angle: its cone is wide (a short aim).
@@ -91,7 +92,7 @@ export function createLamps({scene,instancer,world,renderer}) {
   // Filter the luminous core in screen pixels. The physical housing and the
   // softer halo can still grow as the camera gets closer.
   const pixel={value:2/720};
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel},
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel},
     vertexShader:LAMP_HOURS+`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;varying vec2 vUv;varying vec3 vTone;varying float vCore;
       void main(){
         vUv=uv*2.-1.;
@@ -117,7 +118,7 @@ export function createLamps({scene,instancer,world,renderer}) {
   scene.add(glow);
   // The air before a floodlight: a faint cone, brightest at the lens, gone by the ground; seen best along its edge.
   const cone=new THREE.InstancedBufferGeometry().copy(new THREE.CylinderGeometry(1,1,1,14,1,true).translate(0,-.5,0));
-  const shaftMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false,side:THREE.DoubleSide,uniforms:{uNight:env.uNight},
+  const shaftMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,side:THREE.DoubleSide,uniforms:{uNight:env.uNight},
     vertexShader:`attribute vec4 place;attribute vec4 aim;uniform float uNight;varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
       void main(){
         vec3 d=normalize(aim.xyz),side=normalize(cross(d,abs(d.y)>.99?vec3(1.,0.,0.):vec3(0.,1.,0.))),up=cross(side,d);

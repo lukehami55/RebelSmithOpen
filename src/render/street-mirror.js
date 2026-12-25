@@ -6,7 +6,7 @@ import {BlendFunction,Effect,EffectAttribute} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26,STREAK='7.';
+export const STEPS=26,STREAK='4.8';
 const SHADER=/* glsl */`
 uniform float smWet,smNight;
 uniform sampler2D smGlow; // what shines in the picture, already spread by the bloom
@@ -79,9 +79,9 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
     vec3 level=r-smUp*dot(r,smUp);
     float low=smSee(p+level/max(1e-3,length(level))*4000.).y-.055,span=clamp(at.y-low,.02,.6),add=0.;
     vec3 streak=vec3(0.);
-    for (int i=0;i<12;i++) {
-      float f=(float(i)+jitter)/12.,o=(f*f*1.12-.12*(1.-f)*(1.-f))*span;
-      vec2 q=vec2(at.x+(jitter-.5)*.004,at.y-o);
+    for (int i=0;i<18;i++) {
+      float f=(float(i)+jitter)/18.,o=(f*f*1.12-.12*(1.-f)*(1.-f))*span;
+      vec2 q=vec2(at.x,at.y-o);
       if (q.y<1.) streak+=texture2D(smGlow,q).rgb*exp(-4.*max(0.,o))*(f+.1)*span;
     }
     image+=min(streak*smNight*${STREAK},vec3(6.));

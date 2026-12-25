@@ -1,5 +1,6 @@
 // The strike marker: an amber ring draped on the ground with ticks, brackets and a thin column.
 import * as THREE from 'three';
+import {ADD_LIGHT} from '../../render/add-light.js';
 
 export function createBeacon(scene,world,radius) {
   const SEG=96,rings=[[.985,1.0],[.93,.965],[.5,.512],[.16,.19]],parts=rings.length;
@@ -13,7 +14,7 @@ export function createBeacon(scene,world,radius) {
   attr.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('position',attr);g.setAttribute('aInfo',new THREE.BufferAttribute(info,2));g.setIndex(index);
   const uniforms={uTime:{value:0},uShow:{value:0},uLock:{value:0}};
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6,
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,...ADD_LIGHT,uniforms,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6,
     vertexShader:'attribute vec2 aInfo;varying vec2 vI;void main(){vI=aInfo;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`uniform float uTime,uShow,uLock;varying vec2 vI;
     void main(){
@@ -28,7 +29,7 @@ export function createBeacon(scene,world,radius) {
     }`});
   const ring=new THREE.Mesh(g,material);
   ring.frustumCulled=false;ring.renderOrder=9;
-  const column=new THREE.Mesh(new THREE.CylinderGeometry(.09,.5,60,10,1,true).translate(0,30,0),new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms,
+  const column=new THREE.Mesh(new THREE.CylinderGeometry(.09,.5,60,10,1,true).translate(0,30,0),new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,...ADD_LIGHT,uniforms,
     vertexShader:'varying float vY;void main(){vY=position.y/60.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`uniform float uTime,uShow,uLock;varying float vY;void main(){float a=pow(max(0.,1.-vY),2.)*(.35+.2*sin(vY*60.-uTime*9.));gl_FragColor=vec4(mix(vec3(1.,.6,.15),vec3(1.,.2,.1),uLock)*1.4,a*uShow);
     #include <colorspace_fragment>
