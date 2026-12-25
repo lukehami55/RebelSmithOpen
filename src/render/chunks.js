@@ -11,6 +11,8 @@ import {HANGS} from './sun.js';
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
 // the extra optical depth bounded at long range, and share the expression
 // between the impostors and the detailed geometry during their handoff.
+// Dry haze scatters blue out first; the drops of rain and mist are far too big to care, and grey everything alike.
+const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, fogDensity ) )';
 const STREET_AIR=/* glsl */`
   // Forward scattering through the warm layer at sunrise and sunset.
   // The horizon chroma follows the weather and fades away under cloud.
@@ -118,7 +120,7 @@ export const HAZE_VERTEX=/* glsl */`
   float climb = dir.y * d;
   float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
   ${STREET_AIR}
-  vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+  vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
@@ -193,7 +195,7 @@ export function installChunks() {
     float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
     ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
-    vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+    vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
     vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );

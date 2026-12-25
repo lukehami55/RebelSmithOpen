@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
-import {lens} from './camera-look.js';
+import {lens,meter} from './camera-look.js';
 import {env} from './environment.js';
 import {streetMirror} from './street-mirror.js';
 import {sunScatter} from './sun-scatter.js';
@@ -60,7 +60,9 @@ export function createView(canvas,settings,tier) {
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
     const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68});
     env.uMirror.value=1;
-    composer.addPass(new EffectPass(camera,streetMirror(camera),sunScatter(camera,()=>skyState),glow,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    const light=meter();
+    composer.addPass(light.pass);
+    composer.addPass(new EffectPass(camera,streetMirror(camera),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
   }
   function resize() {

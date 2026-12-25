@@ -1,6 +1,6 @@
 // The camera the world is seen through: how light becomes a picture (every tier) and what a lens does to it (high tier).
-import {Uniform} from 'three';
-import {BlendFunction,Effect,EffectAttribute} from 'postprocessing';
+import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
+import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 
 /**
  * The film curve, in place of three's ACES (chunks.js). ACES is a cinema print: heavy blacks, colours pushed apart. A phone or a dash
@@ -9,7 +9,7 @@ import {BlendFunction,Effect,EffectAttribute} from 'postprocessing';
  * picture is curved by its strongest colour, all three together. The numbers are fitted to street
  * photographs (tools/film-fit.py says how), so that ours spread over dark and light as they do.
  */
-export const FILM={gain:1.24,power:1.55,middle:.52,white:8.5,mix:.02,hold:.5,colour:1.08};
+export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.5,colour:1.14};
 export const filmGLSL=(f=FILM)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power;
   return /* glsl */`
@@ -57,4 +57,49 @@ export function lens() {
   const turn=new Uniform(0),effect=new Effect('Lens',LENS,{attributes:EffectAttribute.CONVOLUTION,blendFunction:BlendFunction.SRC,uniforms:new Map([['lensTurn',turn]])});
   effect.update=()=>{turn.value=(turn.value+1)%61;};
   return effect;
+}
+
+/**
+ * The light meter: a camera opens up in the shade of a building or under trees and closes a little on a bright lot; a fixed exposure
+ * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
+ * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and leaves the night alone.
+ */
+export const METER={key:.17,part:.45,least:.8,most:1.55,seconds:.8};
+export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
+class MeterPass extends Pass {
+  constructor() {
+    super('Meter');this.needsSwap=false;this.last=0;
+    const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
+    this.targets=[make(),make()];this.reading=new Uniform(null);
+    this.fullscreenMaterial=new ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,
+      uniforms:{frame:{value:null},before:{value:null},follow:{value:1},exposure:{value:1}},
+      vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',
+      fragmentShader:/* glsl */`uniform sampler2D frame,before;uniform float follow,exposure;
+void main(){
+  float sum=0.,all=0.;
+  for (int j=0;j<9;j++) for (int i=0;i<16;i++) {
+    vec3 c=texture2D(frame,(vec2(float(i),float(j))+.5)/vec2(16.,9.)).rgb*exposure;
+    float w=j<5?1.:.5,l=dot(c,vec3(.2126,.7152,.0722));
+    // One point in the sun's own glare, or one that went wrong, must not set the picture.
+    sum+=w*log(l>.01?min(l,3.):.01);all+=w;
+  }
+  float want=clamp(pow(${METER.key}/exp(sum/all),${METER.part}),${METER.least.toFixed(2)},${METER.most.toFixed(2)});
+  want=mix(want,1.,smoothstep(1.4,1.6,exposure));
+  gl_FragColor=vec4(mix(texture2D(before,vec2(.5)).r,want,follow),0.,0.,1.);
+}`});
+  }
+  render(renderer,input) {
+    const u=this.fullscreenMaterial.uniforms,now=performance.now(),gone=(now-this.last)/1000,[a,b]=this.targets;
+    u.frame.value=input.texture;u.before.value=a.texture;u.exposure.value=renderer.toneMappingExposure;
+    u.follow.value=gone>1.5?1:1-Math.exp(-gone/METER.seconds);this.last=now; // after a cut or a pause it starts right
+    renderer.setRenderTarget(b);renderer.render(this.scene,this.camera);
+    this.targets=[b,a];this.reading.value=b.texture;
+  }
+  dispose() {for (const t of this.targets) t.dispose();super.dispose();}
+}
+/** The pass that reads the frame, and the effect (before the film curve) that opens or closes the picture by it. */
+export function meter() {
+  const pass=new MeterPass();
+  return {pass,effect:new Effect('Metered','varying float metered;void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){outputColor=vec4(inputColor.rgb*metered,inputColor.a);}',
+    {blendFunction:BlendFunction.SRC,uniforms:new Map([['meterReading',pass.reading]]),vertexShader:'uniform sampler2D meterReading;varying float metered;void mainSupport(const in vec2 uv){metered=texture2D(meterReading,vec2(.5)).r;}'})};
 }

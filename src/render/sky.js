@@ -330,8 +330,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       const air=w=>mix(state.zenith,w,.55),low=[mix(state.away,photo.away,day),mix(state.toward,photo.toward,day)],high=[mix(air(state.away),photo.highAway,day),mix(air(state.toward),photo.highToward,day)];
       // Keep horizontal distance cues cool across the sun, warm into it.
       for (const band of [low,high]) {
-        band[0]=band[0].map((v,k)=>v*(1+[-.05,.01,.04][k]*day));
-        band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day));
+        band[0]=band[0].map((v,k)=>v*(1+[-.05,.01,.04][k]*day*(1-cover)));
+        band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day*(1-cover)));
       }
       for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling,cover);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
