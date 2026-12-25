@@ -9,13 +9,14 @@ import {heightAt,ridgeOf,solid,topAt} from './roof.js';
 import {bar,frontPorch,porchBeam,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {lettering} from './signs.js';
-import {chimney,planChimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {chimney,furnaceVent,planChimney,roofVents,downspouts,yardUnits} from './houseparts.js';
 import {cantedBay,fan,gables,jetty,porchWalls,turret,whole} from './fronts.js';
 import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
 import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
+import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
@@ -23,8 +24,9 @@ export function buildHouse(sink,p,tile,ctx) {
   const {floor,design:d}=settle(p,site);
   const place=placement(reg.frame,floor),base=site.lo-floor-.5;
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
+  const bricks=style.code===WALL.brick,laid=bareBrick(p);
   const reveal=masonry?.11:stucco?.12:.055;
-  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
+  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,wear:wearOf(p),fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
     bandsFor:(face,s)=>houseBands(style,{front:d.front,face,solid:s,floorLow:slab?-.06:-.14}),
     cuts:(face,s)=>unitCuts(d,style,face).map(c=>({...c,bands:houseBands({...style,...c.skin},{front:d.front,face,solid:s,floorLow:slab?-.06:-.14})}))});
   const grade=(face,s,o=.3)=>{
@@ -71,7 +73,7 @@ export function buildHouse(sink,p,tile,ctx) {
           const b=sink.near('bldgTrim',FADE.fine),a=left+.03,r=left+w-.03;
           polygon(b,[F(a,y,.03),F(r,y,.03),F(r,y+.04,.03),F(a,y+.04,.03)],[.036,.033,.03],null,[FINISH.dark,FADE.fine]);
         }
-        if (masonry) lintel(sink,F,c,y+h,w,style);
+        if (masonry) lintel(sink,F,c,y+h,w,{...style,soldier:laid && bricks});
         left+=w+.5;
       });
       anchors.push({...G,w:G.w+.3,top:highest+.15});
@@ -89,7 +91,7 @@ export function buildHouse(sink,p,tile,ctx) {
       const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
         halfUp(f)?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
       const side=random(),lite=side<(look.type && !look.centre && p.built?.year<1980?.06:.28) && D.runLen>3?OPEN.sidelite:random()<(p.built?.year<1990?.78:.5)?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
-      pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
+      pane(sink,F,s,y,w,h,lite+32*stormDoor(p,di),style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
       if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed || look.arch==='door'?0:topOf(f,s)-.32;
       casing(sink,F,s,y,w,h,{kind:trimKind==='sill' || brickFront && masonry?'none':'board',colour:style.trim,width:look.centre?.17:.11,door:true});
@@ -191,12 +193,13 @@ export function buildHouse(sink,p,tile,ctx) {
   const round=look.arch==='window' && archOver(windows);
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
-    const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,brickHere=masonry || brickFront && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
+    const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,S=d.solids[w.face.solid],sided=masonry && style.accent && S.eave>3.6 && w.y+w.h/2>(S.storeys===1.5?1.22:2.64) && ![WALL.brick,WALL.stone].includes(style.accent.code),brickHere=masonry && !sided || brickFront && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
     pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
     if (look.surround) casing(sink,F,w.s,w.y,w.w,w.h,{kind:'board',colour:trimColour===style.wall?mix(style.wall,[1,1,1],.4):trimColour,width:.13});
-    else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?'sill':trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW});
+    else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?(laid && (bricks || !masonry && style.wainscot.code===WALL.brick)?'rowlock':'sill'):sided || trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:sided?style.trim:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW});
     if (w===round) fan(sink,F,w.s,w.y+w.h+.02,w.w,{colour:style.trim,frame:style.frame,masonry,wall:style.wall});
-    else if (brickHere && !louver && !w.gable) lintel(sink,F,w.s,w.y+w.h,w.w,masonry?style:{wall:style.wainscot.colour});
+    else if (brickHere && !louver && !w.gable) lintel(sink,F,w.s,w.y+w.h,w.w,{wall:masonry?style.wall:style.wainscot.colour,soldier:laid && (bricks || !masonry && style.wainscot.code===WALL.brick)});
+    if (w.role==='front' && w.floor===0 && !w.gable) planter(sink,{p,place,F,face:w.face,w,grade,style,entries,faces});
     if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair || w.style===OPEN.triple && w.floor===0) && !w.gable && w!==round) {
       const gap=!windows.some(q=>q!==w && q.face===w.face && q.floor===w.floor && Math.abs(q.s-w.s)<=(q.w+w.w)/2+.95);
       if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
@@ -206,10 +209,11 @@ export function buildHouse(sink,p,tile,ctx) {
   if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
-  if (flue) chimney(sink,{flue,place,d,style,base,seed});
+  if (flue) chimney(sink,{flue,place,d,style,base,seed,year:p.built?.year ?? 1975});
+  else if ((p.built?.year ?? 1975)>1945) furnaceVent(sink,{place,d,seed});
   roofVents(sink,{place,d,random,seed});
   downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
-  yardUnits(sink,{place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
+  yardUnits(sink,{p,place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
   for (const {di,D,f,F,s,y,w,porch} of entries) {
     // A row of units is dressed door by door, each its own stretch of the front.
     const unit=entries.length>1?[s-D.s+D.free[0],s-D.s+D.free[1]]:null,[x,z]=reg.frame.world(D.u,D.v),[nx,nz]=reg.frame.dir(D.nu,D.nv),mine=(q,t)=>!unit || q===f && t>unit[0] && t<unit[1];
@@ -267,6 +271,8 @@ function headroom(design) {
 export const raise=(s,d)=>solid({...s,eave:s.eave+d});
 
 function lintel(sink,F,s,y,w,style) {
+  // Since brick became a face on a frame, the head is a course of the same bricks stood on end.
+  if (style.soldier) {box(sink.near('bldgTrim',FADE.fine),F,s-w/2-.11,s+w/2+.11,y,y+.213,-.01,.012,scale(style.wall,.9),[FINISH.soldier,FADE.fine],'b');return;}
   box(sink.near('bldgTrim',FADE.fine),F,s-w/2-.16,s+w/2+.16,y,y+.2,-.01,.016,scale(style.wall,.86),[FINISH.concrete,FADE.fine],'b');
 }
 export function lamp(sink,place,face,s,y) {
@@ -300,14 +306,14 @@ function entry(o) {
   // Stoop: a landing and steps down to the walk.
   const drop=y-g;
   if (drop<.1) return null;
-  const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],c=scale(style.foundation,1.12);
+  const step=stoopLook(p,style),b=sink.buf('bldgTrim'),x=[step.finish,0],c=step.colour;
   const depth=drop>.75?1.35:1.05,half=Math.max(.85,w/2+.3);
   box(b,F,s-half,s+half,g-.8,y-.03,0,depth,c,x,'bd');
   const ring=[[s-half,0],[s+half,0],[s+half,depth],[s-half,depth]].map(([t,d])=>{
     const [x,,z]=F(t,0,d);return [x,z];
   });
   sink.colliders.push({type:'prism',ring,y0:floor+g-.8,y1:floor+y-.03,kind:'porch'});
-  steps(sink,{F,s,half:Math.min(half,.8),from:y-.03,to:(o2)=>grade(face,s,o2),start:depth,colour:c,rail:drop>.65});
+  steps(sink,{F,s,half:Math.min(half,.8),from:y-.03,to:(o2)=>grade(face,s,o2),start:depth,colour:c,finish:step.finish,rail:drop>(p.built?.year<1990?.38:.65)});
   return null;
 }
 

@@ -66,9 +66,19 @@ const surface=dithered=>/* glsl */`
     tone=0.;gF0=0.;gRough=.82;
   }
   else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
+  else if (code>9.5) {                             // brickwork: flat courses, or one course on end (heads and sills)
+    bool flatTop=abs(gN.y)>.9,onEnd=code>10.5;
+    vec2 size=onEnd?vec2(.0762,.24):vec2(.213,.0762),q=vec2(st.x+(onEnd?0.:size.x*.5*mod(floor(st.y/size.y),2.)),st.y)/size,fw=fwidth(st)/size;
+    float keep=flatTop?0.:1.-smoothstep(.2,.6,max(fw.x,fw.y));
+    float joint=max(bLine(q.x,.0105/size.x,fw.x),onEnd?0.:bLine(q.y,.0105/size.y,fw.y))*(flatTop?0.:1.);
+    tone*=1.+(bHash(floor(q)+3.)-.5)*.46*keep;
+    diffuseColor.rgb=mix(vTone,vec3(.36,.34,.31),joint*.7);
+    tone*=1.+((px<.03?bNoise(st*38.):.5)-.5)*.2;
+    gRough=.9;
+  }
   else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
-  diffuseColor.rgb=min(vTone*tone*mix(1.,2.18,smoothstep(.35,.95,-gN.y)),vec3(.95));
+  diffuseColor.rgb=min((code>9.5?diffuseColor.rgb:vTone)*tone*mix(1.,2.18,smoothstep(.35,.95,-gN.y)),vec3(.95));
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},

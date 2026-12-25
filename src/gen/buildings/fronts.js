@@ -96,7 +96,7 @@ export function cantedBay({sink,F,s,w,depth,y0,top,style,seed,floors,win,zero=0,
     const [a,b]=[pts[i],pts[i+1]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),ds=(b[0]-a[0])/len,dq=(b[1]-a[1])/len;
     // Along the canted wall, its own outward direction to the right of the way.
     const G=(t,y,o=0)=>F(a[0]+ds*t-dq*o,y,a[1]+dq*t+ds*o);
-    const bands=[{to:zero-.12,code:WALL.concrete,colour:style.foundation},...(band?[{to:zero+band.height,code:band.code,colour:band.colour}]:[]),{code,colour}];
+    const bands=[{to:zero-.12,code:style.skirt ?? WALL.concrete,colour:style.foundation},...(band?[{to:zero+band.height,code:band.code,colour:band.colour}]:[]),{code,colour}];
     wallPolygon(sink,G,[[0,y0],[len,y0],[len,top],[0,top]],()=>top,bands,seed,a[0]);
     const wide=i===1?Math.min(len-.3,i===1 && win.living==='triple' && len>2?2:1.05):Math.min(len-.26,.78);
     if (wide>.45) for (const fl of floors) {
@@ -126,7 +126,7 @@ export function turret(sink,place,{u,v,r,y0,eave,rise,style,seed,floors,facing})
     // Seen from outside, u right and v toward the viewer, the corners run from the later to the earlier.
     const a=P(k+1,r),b=P(k,r),len=Math.hypot(a[0]-b[0],a[1]-b[1]),nx=(a[0]+b[0])/2-u,nv=(a[1]+b[1])/2-v,m=Math.hypot(nx,nv);
     const F=(t,y,o=0)=>place.at(a[0]+(b[0]-a[0])*t/len+nx/m*o,a[1]+(b[1]-a[1])*t/len+nv/m*o,y);
-    wallPolygon(sink,F,[[0,y0],[len,y0],[len,eave],[0,eave]],()=>eave,[{to:-.12,code:WALL.concrete,colour:style.foundation},{to:2.66,code:style.code,colour:style.wall},{code:WALL.shake,colour:style.gable?.colour ?? style.wall}],seed,k*len);
+    wallPolygon(sink,F,[[0,y0],[len,y0],[len,eave],[0,eave]],()=>eave,[{to:-.12,code:style.skirt ?? WALL.concrete,colour:style.foundation},{to:2.66,code:style.code,colour:style.wall},{code:WALL.shake,colour:style.gable?.colour ?? style.wall}],seed,k*len);
     if (nx/m*facing[0]+nv/m*facing[1]>-.2) for (const fl of floors) {
       const w=Math.min(.8,len-.24),h=1.5;
       pane(sink,F,len/2,fl.y+.68,w,h,OPEN.hung,style.frame,(seed+k*13+fl.y*7)&255,.06);

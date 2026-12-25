@@ -211,13 +211,16 @@ export function raisedFloor(kind,year,group,fix,need,eave=null) {
  * What the houses of one row share, as the builder put them up side by side: the porch, the bay, the stone over the windows.
  * fix: nationwide metres; the row's own cell of 60 m decides.
  */
-export function rowLook(year,group,fix,{storeys=2,width=5}={}) {
-  const r=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x2f)),old=year<1946,porch=r(),bay=r(),stone=r(),post=r(),head=r(),kind=r(),tall=storeys>=2.6;
+export function rowLook(year,group,fix,{storeys=2,width=5,seen=null}={}) {
+  const r=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x2f)),old=year<1946,porch=r(),bay=r(),stone=r(),post=r(),head=r(),kind=r(),crest=r(),walls=r(),tall=storeys>=2.6;
   // Porches came to rows after about 1905, with wider lots and two floors; three floors on a narrow lot open on a stoop. Bays belong to
   // the decades before, and to the tall ones after: flat fronts under a cornice are the oldest.
-  const porched=old && porch<(tall || width<4.4?.05:year>1922?.42:year>1905?.32:.08);
+  // Where the survey shows what stands before the row (porchSeen), that decides.
+  const porched=old && (seen ?? porch<(tall || width<4.4?.05:year>1922?.42:year>1905?.32:.08));
   const bays=old && !porched && width>=4.3 && year>1868 && bay<(year<1882?.2:year<1926?({northeast:.62,midwest:.55,california:.85}[group] ?? .4)*(tall?1.15:.9):.3);
   return {porch:porched,post:post<.5?'pier':post<.75?'box':'round',bay:bays,oriel:kind<.24,stone:old && stone<.75,steps:year<1925,
+    // Brick rows of 1905 to 1935 end in a parapet that steps up over the middle of each house.
+    crest:old && year>1904 && crest<.55,walls:walls<.65,
     // What closes the top: a bracketed cornice, or after 1905 a parapet behind a strip of slate or tile.
     head:!old?'plain':year>1905 && head<(porched?.6:.3)?'pent':year<1926 && head<.93?'cornice':'plain',
     // One in four of the tall rows of the sixties to the nineties had fronts of brown sandstone.
@@ -237,7 +240,32 @@ export function rowYear(built,fix,storeys=2) {
   return {...built,year:Math.round(1874+56*t**.7-(storeys>=2.6?9*(1-t):0))};
 }
 /** The same of a planned building: its floors and the width of its lot from the street. */
-export const rowOf=p=>{const [u0,v0,u1,v1]=p.reg.box;return rowLook(p.built?.year ?? 1920,p.district.group,p.f.fix,{storeys:p.massing.storeys,width:p.front%2?u1-u0:v1-v0});};
+export const rowOf=p=>{const [u0,v0,u1,v1]=p.reg.box;return rowLook(p.built?.year ?? 1920,p.district.group,p.f.fix,{storeys:p.massing.storeys,width:p.front%2?u1-u0:v1-v0,seen:p.porchSeen});};
+const REACH=20;
+/**
+ * Whether porch roofs stand before a row: returns of the survey at 2.8 to 4.6 m above the ground (tile.lidar.vehicles, by the metre) within
+ * two metres of the front line, which a row has in common, so it is followed past the neighbours on both sides. true, false, or null where
+ * too little was seen or the two are mixed.
+ */
+export function porchSeen(grid,reg,side) {
+  if (!grid) return null;
+  const [u0,v0,u1,v1]=reg.box,f=reg.frame,along=side%2===1,line=[u1,v1,u0,v0][side],out=side<2?1:-1,mid=along?(u0+u1)/2:(v0+v1)/2,half=(along?u1-u0:v1-v0)/2;
+  let roof=0,open=0;
+  for (let s=-half-REACH;s<=half+REACH;s+=.9) {
+    let tall=false,bare=false;
+    for (const d of [.6,1.3,2]) {
+      const [x,z]=along?f.world(mid+s,line+out*d):f.world(line+out*d,mid+s),c=Math.floor(x-grid.bounds[0]),r=Math.floor(z-grid.bounds[1]);
+      if (c<0 || r<0 || c>=grid.cols || r>=grid.rows) continue;
+      tall||=grid.tall[r*grid.cols+c]>0;bare||=grid.bare[r*grid.cols+c]>0;
+    }
+    // The house's own front counts double.
+    const w=Math.abs(s)<half?2:1;
+    if (tall) roof+=w;else if (bare) open+=w;
+  }
+  const share=roof/(roof+open);
+  return roof+open<12?null:share>.46?true:share<.27?false:null;
+}
+
 const PAINTED=['#d9d4c8','#c9c6bd','#e2ddd0','#8fa0a6','#b9a98c','#a9b3a4','#8a3b33','#a8452f','#5d6b78','#7f97ad','#d8c79a'].map(rgb);
 /** One old brick front in five has been painted over, each by its own owner: the colour, or null. */
 export function paintedRow(seed) {
@@ -245,8 +273,8 @@ export function paintedRow(seed) {
   return r()<.22?PAINTED[Math.floor(r()*PAINTED.length)]:null;
 }
 /** A row house under a pitched roof, in the terms of a type: what its row shares, and since about 1965 what builders' town houses have. */
-export function rowTypeLook(year,group,fix,seed,{storeys,width,clad}) {
-  const q=rowLook(year,group,fix,{storeys,width}),r=rng((seed^0x10c4)>>>0),s=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x9d)),a=s(),b=s(),c=s(),d=s();
+export function rowTypeLook(year,group,fix,seed,{storeys,width,clad,seen}) {
+  const q=rowLook(year,group,fix,{storeys,width,seen}),r=rng((seed^0x10c4)>>>0),s=rng(hashPoint(Math.floor(fix[0]/60),Math.floor(fix[1]/60),0x9d)),a=s(),b=s(),c=s(),d=s();
   if (year<1946) return {type:'oldrow',porch:q.porch?{kind:'full',hip:true,post:q.post,depth:2,rail:true}:{kind:'stoop'},over:.22,bay:q.bay && width>5?{storeys:storeys>=2?2:1,at:'end',w:2.3}:null,chimney:{at:'ridge',w:.4},
     win:{spacing:1.95,w:.9,tall:1.6,upper:'hung',living:'hung'},casing:.1,gables:'none'};
   return {type:'newrow',porch:{kind:a<.55?'gable':'stoop',post:'box',depth:1.3,gable:true},over:.28,gables:b<.6?'small':'none',chimney:{at:'none'},face:faced({clad,year,group},c,r()<.5?'floor':'eave'),gableClad:year>1995 && d<.5?'shake':null,
@@ -298,6 +326,12 @@ export function wear(style,look,h,district,seed) {
   if (look.garageDoor && siding && r()<.55) out.garage=mix(out.trim,out.wall,.15);
   if (h.year<1946) out.foundation=h.year<1915 && r()<.5?scale(WALLS.stone[Math.floor(r()*WALLS.stone.length)],.9):WALLS.foundation[Math.floor(r()*3)];
   if (h.year<1965 && r()<.35) out.door=pick(r,DOORS);
+  // What it stands on: rubble or brick under the oldest, block until poured walls took over, brick down to the ground in the south.
+  const south=/south|texas|florida/.test(district.group),k=r();
+  if (style.code===WALL.brick && h.year>=1946) {out.skirt=WALL.brick;out.foundation=style.wall;}
+  else if (south && h.year<1995 && k<.6) {out.skirt=WALL.brick;out.foundation=brick();}
+  else if (h.year<1946 && k<.42) out.skirt=WALL.stone;
+  else if (h.year<1982 && k<.85) {out.skirt=WALL.block;if (r()<.45) out.foundation=mix(out.foundation,out.wall,.55);}
   return out;
 }
 

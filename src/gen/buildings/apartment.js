@@ -42,6 +42,8 @@ export function apartmentSolids(p) {
 }
 
 const METAL=[FINISH.metal,0],CONC=[FINISH.concrete,0],PAINT=[FINISH.paint,0],WOOD=[FINISH.wood,0],TIMBER=rgb('#8c7a64'),SLAB=rgb('#9a968f'),STONE=rgb('#b8ad98');
+// What is thin or lies deep in a stair hall goes at the distance where eaves lose their detail (sink.near).
+const far=x=>[x[0],FADE.eave];
 const cutLeft=(p,s)=>clip(p,1,0,-s),cutRight=(p,s)=>clip(p,-1,0,s);
 /** A wall without its holes [{s0,s1,y0,y1}]: convex pieces. */
 function around(pts,holes) {
@@ -252,9 +254,9 @@ export function buildApartment(sink,p,tile,ctx) {
       guard(r,s0,-.1,s1,-.1,half);
       for (const [a,c,y0,up] of [[s0+.06,mid-.06,y,1],[mid+.06,s1-.06,half,-1]]) {
         const yo=o=>up>0?y0+(o-o1)/(o0-o1)*ST/2:y0+(o0-o)/(o0-o1)*ST/2;
-        polygon(T,[F(a,yo(o1)-.28,o1),F(c,yo(o1)-.28,o1),F(c,yo(o0)-.28,o0),F(a,yo(o0)-.28,o0)],scale(tone,.7),null,CONC);
-        polygon(T,[F(a,yo(o0)-.02,o0),F(c,yo(o0)-.02,o0),F(c,yo(o1)-.02,o1),F(a,yo(o1)-.02,o1)],tone,null,CONC);
-        for (const [s,k2] of [[a,-1],[c,1]]) {const q=[F(s,yo(o1)-.28,o1),F(s,yo(o0)-.28,o0),F(s,yo(o0)+.04,o0),F(s,yo(o1)+.04,o1)];polygon(T,k2>0?q.reverse():q,scale(tone,.85),null,CONC);}
+        polygon(N,[F(a,yo(o1)-.28,o1),F(c,yo(o1)-.28,o1),F(c,yo(o0)-.28,o0),F(a,yo(o0)-.28,o0)],scale(tone,.7),null,xn);
+        polygon(N,[F(a,yo(o0)-.02,o0),F(c,yo(o0)-.02,o0),F(c,yo(o1)-.02,o1),F(a,yo(o1)-.02,o1)],tone,null,xn);
+        for (const [s,k2] of [[a,-1],[c,1]]) {const q=[F(s,yo(o1)-.28,o1),F(s,yo(o0)-.28,o0),F(s,yo(o0)+.04,o0),F(s,yo(o1)+.04,o1)];polygon(N,k2>0?q.reverse():q,scale(tone,.85),null,xn);}
         for (let i=0;i<n;i++) {
           const oa=up>0?o1+i*run:o0-i*run,ob=up>0?oa+run:oa-run,h=y0+(i+1)*rise;
           const lo=Math.min(oa,ob),hi=Math.max(oa,ob);
@@ -270,13 +272,13 @@ export function buildApartment(sink,p,tile,ctx) {
 
   /** The door of a closed stair: old ones in a stone frame, later ones under a slab. */
   function entrance(r,b) {
-    const s=b.s,y=Math.max(0,r.grade(s,1)+.02),T=sink.buf('bldgTrim'),oldOne=look.type==='walkup',w=oldOne?1.25:1.7;
+    const s=b.s,y=Math.max(0,r.grade(s,1)+.02),T=sink.near('bldgTrim',FADE.eave),oldOne=look.type==='walkup',w=oldOne?1.25:1.7;
     pane(sink,r.F,s,y,w,2.2,oldOne?OPEN.doorLite:OPEN.sidelite,oldOne?style.door:frame,seed,.2);
     if (oldOne) {
       pane(sink,r.F,s,y+2.24,w,.45,OPEN.small,style.frame,seed,.16);
-      for (const k of [-1,1]) box(T,r.F,s+k*(w/2+.2)-.2,s+k*(w/2+.2)+.2,y-.1,y+2.75,0,.13,STONE,CONC,'bd');
-      dripTrim(T,r.F,s-w/2-.55,s+w/2+.55,y+2.75,y+3.05,.28,.02,STONE,CONC);
-    } else dripTrim(T,r.F,s-1.5,s+1.5,y+2.36,y+2.52,1.25,.02,look.pattern?style.trim:SLAB,CONC);
+      for (const k of [-1,1]) box(T,r.F,s+k*(w/2+.2)-.2,s+k*(w/2+.2)+.2,y-.1,y+2.75,0,.13,STONE,far(CONC),'bd');
+      dripTrim(T,r.F,s-w/2-.55,s+w/2+.55,y+2.75,y+3.05,.28,.02,STONE,far(CONC));
+    } else dripTrim(sink.buf('bldgTrim'),r.F,s-1.5,s+1.5,y+2.36,y+2.52,1.25,.02,look.pattern?style.trim:SLAB,CONC);
     step(r,s,w/2+.35);
   }
   /** Landing and steps from a threshold down to the ground. */
@@ -295,7 +297,7 @@ export function buildApartment(sink,p,tile,ctx) {
     hollow(r,b.well);
     for (let k=y0>1?1:0;k<b.floors;k++) {
       const y=k*ST,back=atBack(r.F,d),unit=(seed+i*29+k*67)&255;
-      if (k) box(T,r.F,s0,s1,y-.22,y,-d,.04,SLAB,CONC,'blr');
+      if (k) box(sink.near('bldgTrim',FADE.eave),r.F,s0,s1,y-.22,y,-d,.04,SLAB,far(CONC),'blr');
       else polygon(T,[r.F(s0,y,0),r.F(s1,y,0),r.F(s1,y,-d),r.F(s0,y,-d)],SLAB,null,CONC);
       pane(sink,back,(s0+s1)/2-.35,y+.02,Math.min(2.1,s1-s0-1),2.08,OPEN.patio,frame,unit,.06);
       if (k || r.grade(b.s)<-.5) guard(r,s0,-.06,s1,-.06,y,false);
@@ -314,7 +316,7 @@ export function buildApartment(sink,p,tile,ctx) {
   /** Balconies hung before the wall, or stacked on posts. */
   function balcony(r,{s,y,k,w,wood,last}) {
     const b=sink.buf('bldgTrim'),d=wood?1.75:1.5,a=s-w/2,c=s+w/2,tone=wood?TIMBER:SLAB;
-    const posts=()=>{for (const q of [a+.09,c-.09]) box(b,r.F,q-.09,q+.09,k===0?r.grade(q,d-.1)-.3:y-.1,y+(last?2.5:ST-.2),d-.2,d-.02,look.rail==='wood' && !look.pattern?style.trim:scale(tone,.85),WOOD,'ud');};
+    const posts=()=>{for (const q of [a+.09,c-.09]) box(sink.near('bldgTrim',FADE.eave),r.F,q-.09,q+.09,k===0?r.grade(q,d-.1)-.3:y-.1,y+(last?2.5:ST-.2),d-.2,d-.02,look.rail==='wood' && !look.pattern?style.trim:scale(tone,.85),far(WOOD),'ud');};
     if (k===0) {
       const g0=Math.min(r.grade(a,d),r.grade(c,d));
       if (r.grade(s,d)<y+.05) box(b,r.F,a,c,g0-.4,y-.04,0,d,rgb('#a39e95'),CONC,'bd');
@@ -342,7 +344,7 @@ export function buildApartment(sink,p,tile,ctx) {
       for (let i=0;i<free.length;i+=2) if (free[i+1]-free[i]>.4) guard(r,free[i],d-.06,free[i+1],d-.06,y);
       for (const [q,t] of [[s0+.05,0],[s1-.05,1]]) if (t) guard(r,q,d-.06,q,0,y);else guard(r,q,0,q,d-.06,y);
     }
-    for (let i=0;i<=n;i++) {const q=s0+.1+(len-.2)*i/n;box(T,F,q-.07,q+.07,r.grade(q,d)-.3,roofY-.18,d-.16,d-.02,look.rail==='wood'?TIMBER:style.trim,look.rail==='wood'?WOOD:METAL,'ud');}
+    for (let i=0;i<=n;i++) {const q=s0+.1+(len-.2)*i/n;box(sink.near('bldgTrim',FADE.eave),F,q-.07,q+.07,r.grade(q,d)-.3,roofY-.18,d-.16,d-.02,look.rail==='wood'?TIMBER:style.trim,far(look.rail==='wood'?WOOD:METAL),'ud');}
     for (const q of gaps) for (let k=0;k<floors-1;k++) {
       const yTop=(k+1)*ST-.02,foot=k*ST,s=q.dir>0?q.hi:q.lo,G=q.dir>0?(t,y,o=0)=>F(s+o,y,d+.6-t):(t,y,o=0)=>F(s-o,y,d+.6+t);
       box(T,F,q.lo,q.hi,yTop-.2,yTop,d,d+1.15,SLAB,CONC,'b');

@@ -23,7 +23,7 @@ vec2 masonryBevel(vec2 p,vec2 size,float joint) {
 `;
 const SURFACE=/* glsl */`
 {
-  float pk=floor(vWallA.y+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.;
+  float pk=floor(vWallA.y+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.,worn=clamp((vWallA.y-pk)/.45,0.,1.); // shell.js WORN
   vec2 p=vUV2;
   vec2 fw=max(fwidth(p),vec2(1e-4));
   float px=max(fw.x,fw.y);
@@ -164,10 +164,32 @@ const SURFACE=/* glsl */`
     tone*=1.+(bHash(floor(vec2(q.x+floor(q.y)*.5,q.y))+seed*5.)-.5)*.04;
     gRough=.6;
   }
+  // Years: paint that lets go of old boards, a green film on the side the sun never dries, salt out of brick, cracks in render.
+  if (worn>.02 && px<.2) {
+    float film=worn*smoothstep(.1,.8,-gN.z)*smoothstep(.35,.75,bNoise(p*vec2(.6,.35)+seed*19.))*(1.-smoothstep(.2,2.6,p.y));
+    if (code<.5 || code>2.5 && code<3.5 || code>4.5 && code<5.5) {
+      base=mix(base,vec3(dot(base,vec3(.3,.6,.1))),.14*worn);
+      float bare=smoothstep(.62,1.,worn)*step(.45,bHash(vec2(seed*77.,5.)));
+      if (bare>0.) {
+        float at=bNoise(p*vec2(1.1,2.3)+seed*61.)*.62+bNoise(p*vec2(9.,31.))*.38,low=1.-smoothstep(0.,2.4,p.y);
+        float peel=smoothstep(.71-.11*low,.75-.11*low,at)*bare*(1.-smoothstep(.02,.1,px));
+        base=mix(base,vec3(.27,.225,.175)*(.8+.4*bNoise(vec2(p.x*3.,p.y*90.))),peel*.85);
+        gRough=mix(gRough,.92,peel);
+      }
+    } else if (code>.5 && code<1.5) {
+      float salt=smoothstep(.5,.85,bNoise(p*vec2(1.7,3.1)+seed*23.)*.6+bNoise(p*vec2(13.,17.))*.4)*(1.-smoothstep(.2,1.1,p.y))*worn;
+      base=mix(base,base*1.25+.05,salt*.6);
+    } else if (code<2.5) {
+      float crack=1.-smoothstep(.0015,.004+px*.8,abs(bNoise(p*vec2(.9,1.2)+bNoise(p*7.)*.09+seed*37.)-.5)*.6);
+      tone*=1.-.3*crack*worn*(1.-smoothstep(.008,.03,px))*step(.55,bNoise(p*.31+seed*11.));
+      tone*=1.-.08*worn*step(.72,bNoise(floor(p/vec2(1.7,1.1))+seed*9.));
+    }
+    base=mix(base,vec3(.17,.19,.12),film*.42);
+  }
   // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
   float head=max(0.,vWallA.x);
-  tone*=wallWeather(large,streak,p.y,head,px);
+  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),.8+.7*worn);
   float under=exp(-head*2.05);
   float toe=1.-smoothstep(0.,.44,p.y);
   gAO=1.-.62*under-.26*toe;

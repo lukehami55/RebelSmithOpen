@@ -21,6 +21,7 @@ export const ODDS={
   trike:    [.04, .05, .05, .06, .07],
   lamp:     [.03, .07, .1,  .09, .05],
   awning:   [.13, .16, .05, .01, 0],
+  wreath:   [.1,  .1,  .1,  .12, .12],
 };
 const REGION={
   flag:g=>g==='california' || g==='desert'?.6:1,
