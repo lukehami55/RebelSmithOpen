@@ -6,19 +6,37 @@ import {areaOf,fromRing,intersect,offset,polygonRegion,subtract,toPolygons,union
 
 const STEP=1.5,LEAST=70,MOST=14;
 
+/** Where a ring crosses the line z: a spot x lies inside when an odd number of these lie beyond it (as inside() counts). */
+const crossings=(ring,z)=>{
+  const out=[];
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const a=ring[i],b=ring[j];if ((a[1]>z)!==(b[1]>z)) out.push((b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0]);}
+  return out;
+};
+const beyond=(list,x)=>{let odd=false;for (const c of list) if (x<c) odd=!odd;return odd;};
 /** Roof samples in the building's frame: [{u,v,y}], y over `ground`; unseen spots take the nearest seen one's height. */
-export function roofLattice(cells,frame,ring,isInside) {
-  const {x0,z0,step,cols,rows,y}=cells,known=[],out=[];
-  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
-    const x=x0+(i+.5)*step,z=z0+(j+.5)*step;
-    if (!isInside(x,z,ring)) continue;
+export function roofLattice(cells,frame,ring,holes=[]) {
+  const {x0,z0,step,cols,rows,y}=cells,known=[],out=[],near=new Float64Array(9);
+  for (let j=0;j<rows;j++) {
+   const z=z0+(j+.5)*step,line=crossings(ring,z);
+   if (!line.length) continue;
+   const gaps=holes.map(h=>crossings(h,z));
+   for (let i=0;i<cols;i++) {
+    const x=x0+(i+.5)*step;
+    if (!beyond(line,x) || gaps.some(l=>beyond(l,x))) continue;
     // A rough 3x3 median takes off masts, trees and the returns of a wall.
-    const near=[];
-    for (let b=-1;b<=1;b++) for (let a=-1;a<=1;a++) {const v=i+a>=0 && i+a<cols && j+b>=0 && j+b<rows?y[(j+b)*cols+i+a]:NaN;if (v===v) near.push(v);}
-    const [u,v]=frame.local(x,z),h=near.length>2?near.sort((p,q)=>p-q)[near.length>>1]:NaN;
+    let n=0;
+    for (let b=Math.max(0,j-1);b<=j+1 && b<rows;b++) for (let a=Math.max(0,i-1);a<=i+1 && a<cols;a++) {
+      const v=y[b*cols+a];
+      if (v!==v) continue;
+      let k=n++;
+      while (k && near[k-1]>v) {near[k]=near[k-1];k--;}
+      near[k]=v;
+    }
+    const [u,v]=frame.local(x,z),h=n>2?near[n>>1]:NaN;
     const p={u,v,y:h,index:j*cols+i,seen:h===h && Number.isFinite(y[j*cols+i])};
     if (h===h) known.push(p);
     out.push(p);
+   }
   }
   if (known.length<out.length*.35 || known.length<30) return null;
   const thin=known.filter((_,i)=>i%Math.ceil(known.length/900)===0);
@@ -107,7 +125,7 @@ function upperDecks(lattice,cells,whole,frame,ground,isInside) {
 export function massParts(b,reg,obs,isInside) {
   const cells=obs?.cells;
   if (!cells) return null;
-  const frame=reg.frame,lattice=roofLattice(cells,frame,b.outer,(x,z,r)=>isInside(x,z,r) && !(b.holes ?? []).some(h=>isInside(x,z,h)));
+  const frame=reg.frame,lattice=roofLattice(cells,frame,b.outer,b.holes ?? []);
   if (!lattice) return null;
   let lowest=Infinity,highest=-Infinity;
   for (const p of lattice) {lowest=Math.min(lowest,p.y);highest=Math.max(highest,p.y);}

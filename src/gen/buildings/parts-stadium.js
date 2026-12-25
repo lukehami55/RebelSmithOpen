@@ -39,7 +39,9 @@ export function stadiumParts(solids,p,tile) {
   }
   // The picture shows which colour the seats are. Most are bare aluminium or plain grey.
   const big=list.reduce((a,b)=>b.area>a.area?b:a),tone=roofSample(tile,big.ring,(x,z)=>inside(x,z,big.ring) && !big.holes.some(h=>inside(x,z,h)),big.box);
-  const colour=p.tint?.share>.12 && p.tint.colour?byHue(p.tint.colour):!tone?SEATS[hashString(String(p.b.id))%SEATS.length]:Math.max(...tone)-Math.min(...tone)>Math.max(...tone)*.42?byHue(tone):Math.max(...tone)>.3?BENCH[0]:BENCH[1];
+  // Among aisles, dust and shade the paint itself is never seen pure: half of it is what the picture averages to.
+  const painted=seatVote(tile,list);
+  const colour=painted?tone?mix(painted,tone,.55):painted:p.tint?.share>.12 && p.tint.colour?byHue(p.tint.colour):!tone?SEATS[hashString(String(p.b.id))%SEATS.length]:Math.max(...tone)-Math.min(...tone)>Math.max(...tone)*.42?byHue(tone):Math.max(...tone)>.3?BENCH[0]:BENCH[1];
   for (const s of list) {
     const ds=[...s.ring,...s.holes.flat()].map(([x,z])=>inside(x,z,field)?0:edgeDistance(x,z,field)),d0=Math.min(...ds),d1=Math.max(...ds);
     if (d1-d0<8) continue;
@@ -47,6 +49,8 @@ export function stadiumParts(solids,p,tile) {
     s.shape='flat';s.rh=0;s.steps=false;
     s.seating={field:field.map(q=>[q[0],q[1]]),d0,d1,low:Math.max(1.4,s.y1-RAKE*(d1-d0)),colour};
   }
+  const stands=list.filter(s=>s.seating);
+  if (stands.length===1 && solids.length===1) stands[0].ring=unfolded(stands[0]);
   const seen=measured(list.filter(s=>s.seating),field,p);
   // High over the front row already: what the survey saw is a roof over the seats.
   const cover=seen && Math.min(...seen.sides.map(q=>q[0][1]))>7;
@@ -64,6 +68,40 @@ export function stadiumParts(solids,p,tile) {
     if (![.12,.25,.4].some(t=>{const x=edge[0]+(fx-edge[0])*t,z=edge[1]+(fz-edge[1])*t;return !inside(x,z,field) && list.some(o=>o!==s && o.seating && inside(x,z,o.ring) && !o.holes.some(h=>inside(x,z,h)));})) s.seating.low=1.4;
   }
 }
+/** Coloured seats between pale aisles and grey benches: the average is a dull brown, but one hue still leads the count. Tan dust and grass do not vote. */
+function seatVote(tile,list) {
+  const im=tile.imagery;
+  if (!im?.color) return null;
+  const votes=new Map(VIVID.map(v=>[v,0])),step=Math.max(1.5,Math.sqrt(list.reduce((t,s)=>t+s.area,0)/900));
+  let n=0,reds=0;
+  for (const s of list) for (let z=s.box[1]+step/2;z<s.box[3];z+=step) for (let x=s.box[0]+step/2;x<s.box[2];x+=step) {
+    if (!inside(x,z,s.ring) || s.holes.some(h=>inside(x,z,h))) continue;
+    const c=im.color(x,z);
+    if (!c) continue;
+    n++;
+    const most=Math.max(...c),h=hue(c),red=h<24 || h>330;
+    // Shade is dim and blue all by itself.
+    if (most-Math.min(...c)<most*(red?.15:h>180 && h<260?.55:.45) || most<.05 || h>24 && h<140) continue;
+    if (red) reds++;
+    const v=byHue(c);votes.set(v,votes.get(v)+1);
+  }
+  const [v,k]=[...votes].sort((a,b)=>b[1]-a[1])[0];
+  return n>80 && (k>n*.16 || reds>n*.16 && (v===VIVID[0] || v===VIVID[1]))?v:null;
+}
+/** The outside wall without the folds a hand-drawn outline leaves at ramps and stair towers: notches narrower than a bay are closed. */
+function unfolded(s) {
+  const closed=toPolygons(offset(offset(polygonRegion([{outer:s.ring}]),FOLD),-FOLD)),outer=closed.length===1 && !closed[0].holes.length?fromRing(closed[0].outer):null;
+  if (!outer) return s.ring;
+  const turn=area(outer)*area(s.ring)<0?outer.slice().reverse():outer,out=[];
+  // Round joins leave a trail of short chords: a point that hardly bends the line is dropped.
+  for (let i=0;i<turn.length;i++) {
+    const a=out.at(-1) ?? turn.at(-1),b=turn[i],c=turn[(i+1)%turn.length],l=Math.hypot(c[0]-a[0],c[1]-a[1]);
+    if (l>1e-6 && Math.abs((c[0]-a[0])*(b[1]-a[1])-(c[1]-a[1])*(b[0]-a[0]))/l<.35) continue;
+    out.push(b);
+  }
+  return out.length>3 && Math.abs(area(out))<Math.abs(area(s.ring))*1.12?out:s.ring;
+}
+const FOLD=5;
 /**
  * An outline with a pair of points wherever it crosses the line between two unlike stands, and one wherever it passes a break
  * of the profile: the end wall of a stand then follows its decks.
@@ -301,12 +339,18 @@ function surface(sink,s,floor,seed,far,tile) {
   const cuts=[];
   for (const d of (roofed?[roofed]:seen.sides).flatMap(q=>q.map(v=>v[0])).sort((a,c)=>a-c)) if (d>.2 && !(d-cuts.at(-1)<.45)) cuts.push(d);
   let rest=whole,own=null,tint=null;
+  // A level strip is a walk between decks; one deeper than any walk is seating the survey could not read the rake of.
+  // The cuts of all four sides part every side: how deep a piece is, its own side's profile says.
+  const depth=(d0,d1)=>{
+    const m=d1===Infinity?d0+1:(d0+d1)/2,of=run=>{const i=run.findIndex(v=>v[0]>m);return i<0?Infinity:run[i][0]-(run[i-1]?.[0] ?? 0);};
+    return roofed || !seen?.sides?d1-d0:own===null?Math.max(...seen.sides.map(of)):of(seen.sides[own]);
+  };
   const lay=(region,d0,d1)=>{
     const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
-    const emit=t=>{
+    const deep=depth(d0,d1),emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];
       if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,far?[0,0,0,0]:[ROOF.membrane*256+seed]);
-      const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope>.13 && slope<1.15 && d1-d0>2;
+      const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope<1.15 && deep>2 && (slope>.13 || deep>9);
       polygon(b,v,roofed || cover || seat?tint ?? colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
     };
     if (roofed && s.seating.wings && !tint) {

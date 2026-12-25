@@ -82,7 +82,7 @@ export function buildApartment(sink,p,tile,ctx) {
     if (pal.upper.code===WALL.lap) cornerBoards(sink,place,faces,solids,style,{base:pal.lower===pal.upper?0:ST*cut});
   } else {
     flatRoof(sink,{ring,holes:p.b.holes ?? [],y:floor+eave,parapet,code:roof.code,colour:roof.colour,coping:rgb('#55504a'),seed,frame:reg.frame,inner:scale(pal.upper.colour,.8)});
-    courtyards(sink,p.b.holes,{y0:base,floor,top:floor+eave,code:pal.upper.code,colour:pal.upper.colour,seed,facade:{floorH:ST,bay:3.2,style:7+(pal.upper.code===WALL.brick?16:0)}});
+    courtyards(sink,p.b.holes,{y0:base,floor,top:floor+eave,code:pal.upper.code,colour:pal.upper.colour,seed,facade:{floorH:ST,bay:3.2,style:0+(pal.upper.code===WALL.brick?16:0)}});
     rooftopUnits(sink,p,ring,floor+eave,random,{per:190,max:12,size:.75});
     for (const r of runsList) {
       for (const part of around([[0,base-floor],[r.s1,base-floor],[r.s1,top],[0,top]],r.holes)) wallPolygon(sink,r.F,part,()=>top,bands(),seed,0);

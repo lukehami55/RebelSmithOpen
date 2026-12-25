@@ -109,10 +109,11 @@ export function assignPlaces(buildings,places) {
   const fuel=new Map();
   for (const b of shops) {
     if (b.kind!=='canopy' || b.area<38 || !stations.length) continue;
-    let found=null;
+    let found=null,lone;
     for (const place of stations) {
       const d=inside(place.x,place.z,b.ring)?0:edgeDistance(place.x,place.z,b.ring);
-      if (d>=46) continue;
+      // At a truck stop the pin is in the shop, a wide forecourt away from the pumps: it counts where it is the only station about.
+      if (d>=46) {if (d<105) lone=lone===undefined || recipeFor(lone)===recipeFor(place)?lone && lone.confidence>=place.confidence?lone:place:null;continue;}
       // Directly mapped pumps carry their own identity. A neighbouring
       // convenience chain may have a higher place confidence and its own
       // canopy, even when the two stations share an entrance.
@@ -120,6 +121,7 @@ export function assignPlaces(buildings,places) {
       const score=rank(place,d)+(direct?.55:0)+(b.name && (sameBusiness(b,place) || recipeFor(place)?.match?.test(fold(b.name)))?.85:0);
       if (!found || score>found.score) found={place,score};
     }
+    if (!found && lone && b.area>150 && lone.confidence>=.75 && recipeFor(lone)?.fuel && !shops.some(o=>o!==b && o.kind!=='canopy' && o.area>45 && inside(lone.x,lone.z,o.ring) && HOMES.has(o.kind))) found={place:lone};
     if (found) {
       // An awning or narrow link beside the same shop is not a pump roof.
       const {w,d}=orientedBox(b.ring);
@@ -208,7 +210,8 @@ function onceInARow(shops,out) {
 const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
 /** Two businesses of one trade recorded at one spot: the surer is the one there now. */
 const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category===b.category || isFuel(a) && isFuel(b) && a.confidence-b.confidence>.04);
-function tenant(place) {
+/** A record as the kits take it: what to letter, and whose recipe. */
+export function tenant(place) {
   const recipe=recipeFor(place);
   return {text:recipe?.text || signText(place) || recipe?.label || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
     food:/(?:^|[_ ])(?:restaurant|eatery|coffee|coffeeshop|cafe|bakery|bar|pub|bistro|ice_cream|pizzeria|pizza|sandwich|fast_food)(?:[_ ]|$)/.test([place.category,...(place.kinds ?? [])].join(' '))};

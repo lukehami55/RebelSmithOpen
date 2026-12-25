@@ -127,7 +127,10 @@ export function lotSides(ctx,f,[u0,v0,u1,v1],aisles,look=false) {
       const t=(i+.5)/7,[x,z]=f.world(a0+(a1-a0)*t+du*o,b0+(b1-b0)*t+dv*o);
       n++;
       if (ctx.inParking(x,z)) hit+=1;
-      else if (aisles.some(r=>{const h=nearestOnLine(x,z,r.points);return h && h.d<8;})) hit+=.8;
+      else if (aisles.some(r=>{
+        if (r.box && (x<r.box[0]-8 || x>r.box[2]+8 || z<r.box[1]-8 || z>r.box[3]+8)) return false;
+        const h=nearestOnLine(x,z,r.points);return h && h.d<8;
+      })) hit+=.8;
     }
     return Math.max(hit/n,seen(a0,b0,a1,b1,du,dv));
   });
