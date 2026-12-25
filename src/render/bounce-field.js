@@ -95,7 +95,7 @@ void main() {
         tall+=h.r*(sinB-wall);much+=sinB-wall;
         wall=sinB;
       }
-      float hid=h.b*sinT*mix(.12,.4,leaf);
+      float hid=h.b*sinT*mix(.12,.32,leaf);
       tall+=h.g*hid;much+=hid;
       crowns*=1.-hid;
       float w=before/(1.+d*.11);
@@ -108,7 +108,7 @@ void main() {
     bounce+=seen/weight*(1.-wall*.5);
   }
   // Under a crown the sky is hid overhead too.
-  float over=self.b*mix(.1,.34,leaf);
+  float over=self.b*mix(.1,.24,leaf);
   open*=(1.-over)/N;lean*=2.*(1.-over)/N;tall+=self.g*over;much+=over;
   outA=vec4(bounce/N,open);
   outB=vec4(lean,tall/much,textureLod(rough,uv,0.).r);
@@ -273,7 +273,7 @@ export const BOUNCE=/* glsl */`
     // The map holds the mean of all sides. A wall that looks away from its own house sees the open side alone, and all of its light.
     vec3 about=mix(below,a.rgb*(1.+.4*clamp(1.5*dot(b.xy,wn.xz),0.,1.)),rim*(1.-smoothstep(12.,60.,lift)));
     streetAbout=vec4(about,a.a);streetLean=b.xy;streetHide=hide;
-    return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down)*.9);
+    return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down));
   }
   // Paint, glass and metal show the street in place of the low sky: its skyline stands as high in each direction as what hides the sky there.
   vec3 streetSeen(vec3 fromSky,vec3 viewRay,float rough) {
