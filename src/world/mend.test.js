@@ -68,6 +68,13 @@ test('a tile the player changed is left alone, and one left behind goes to the s
   assert.deepEqual([w.kept,w.put],[['1,0'],[]]);
 });
 
+test('a parked car that traffic took over does not keep a street without its survey',()=>{
+  const t=tile(0,0),w=world([t]),m=new Mender(w,{unseenBy:()=>false});
+  t.colliders=[{gone:true,kind:'car'},{gone:true,taken:true,kind:'prop'}];
+  m.update(0);m.update(9000);
+  assert.deepEqual(w.sent.map(s=>s.key),['0,0']);
+});
+
 test('better is less missing, and nothing new missing',()=>{
   assert.ok(better(['lidar','places: HTTP 500'],['places: no answer']));
   assert.ok(!better(['lidar'],['lidar']) && !better(['lidar','rural'],['road facts']));

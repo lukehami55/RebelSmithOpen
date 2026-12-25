@@ -128,5 +128,5 @@ export class Mender {
     this.rest=now+Math.min(MOST,FIRST*2**this.fails++);
   }
 }
-/** Has the player changed something here? Then it stays as they left it. */
-const broken=tile=>tile.colliders.some(c=>c.gone);
+/** Has the player changed something here? Then it stays as they left it. Parked cars are no sign of it: traffic takes over every one near the player. */
+const broken=tile=>tile.colliders.some(c=>c.gone && !c.taken && c.kind!=='car');
