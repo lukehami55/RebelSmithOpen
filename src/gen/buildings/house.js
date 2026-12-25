@@ -2,7 +2,7 @@
 import {placement,emitShell,cornerBoards,houseBands,FADE} from './shell.js';
 import {floorsFor,SIDE} from './houseplan.js';
 import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN} from './openings.js';
-import {houseFloor,neighbourClearance} from './site.js';
+import {houseFloor,neighbourClearance,roomBefore} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb,luminance} from './style.js';
 import {polygon,box} from './mesh.js';
 import {heightAt,ridgeOf,solid,topAt} from './roof.js';
@@ -12,6 +12,7 @@ import {lettering} from './signs.js';
 import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
 import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
+import {dressFront} from '../homefront/dress.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
@@ -31,7 +32,7 @@ export function buildHouse(sink,p,tile,ctx) {
 
   // Which mass a face belongs to says how its floors sit: half of a split level stands on the ground, half over a sunken floor.
   const halfUp=f=>d.form?d.form==='split' && d.solids[f.solid]?.storeys===1.5:d.storeys===1.5;
-  const anchors=[];
+  const anchors=[],entries=[];
   const faceFor=a=>faces.find(f=>f.side===a.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.12 &&
     f.spans.some(q=>{const s=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;return q.ground && s>q.s0-.02 && s<q.s1+.02;}));
   const along=(f,a)=>(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;
@@ -89,7 +90,7 @@ export function buildHouse(sink,p,tile,ctx) {
       }
       lamp(sink,place,f,s+w/2+.3,y+1.75);
       if (p.number && di===0) lettering(sink,F,s+w/2+.32,y+1.42,.13,p.number,luminance(style.wall)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
-      entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal});
+      entries.push({di,D,f,F,s,y,w,porch:entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal})});
     }
   }
   // Rear slider and deck or patio.
@@ -149,6 +150,13 @@ export function buildHouse(sink,p,tile,ctx) {
   roofVents(sink,{place,d,random,seed});
   downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
   yardUnits(sink,{place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
+  for (const {di,D,f,F,s,y,w,porch} of entries) {
+    // A row of units is dressed door by door, each its own stretch of the front.
+    const unit=entries.length>1?[s-D.s+D.free[0],s-D.s+D.free[1]]:null,[x,z]=reg.frame.world(D.u,D.v),[nx,nz]=reg.frame.dir(D.nu,D.nv),mine=(q,t)=>!unit || q===f && t>unit[0] && t<unit[1];
+    const walls=faces.filter(q=>q.side===f.side).flatMap(q=>{const W=q===f?F:place.face(q.line);return q.spans.filter(v=>v.ground && (!unit || q===f)).map(v=>({F:W,s0:Math.max(v.s0,unit?.[0] ?? v.s0),s1:Math.min(v.s1,unit?.[1] ?? v.s1),top:Math.min(v.t0,v.t1),ground:t=>grade(q,t,.2)}));}).filter(q=>q.s1-q.s0>.8);
+    dressFront({sink,p:di?{...p,f:{...p.f,seed:p.f.seed+di*7919}}:p,tile,F,s,y,w,g:grade(f,s,.6),grade:(t,q)=>grade(f,t,q),porch,walls,group:p.district.group,lawn:Math.min(14,roomBefore(tile,x,z,nx,nz)),
+      windows:windows.filter(q=>q.role==='front' && !q.gable && mine(q.face,q.s)).map(q=>({F:q.face===f?F:place.face(q.face.line),s:q.s,y:q.y,w:q.w,h:q.h,floor:q.floor,hung:q.style===OPEN.hung}))});
+  }
   const top=Math.max(...d.solids.map(ridgeOf));
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
   return {floor,site,faces,edges};
@@ -191,7 +199,7 @@ function entry(o) {
   if (d.porch && o.porch) return frontPorch(sink,{...o,g});
   // Stoop: a landing and steps down to the walk.
   const drop=y-g;
-  if (drop<.1) return;
+  if (drop<.1) return null;
   const b=sink.buf('bldgTrim'),x=[FINISH.concrete,0],c=scale(style.foundation,1.12);
   const depth=drop>.75?1.35:1.05,half=Math.max(.85,w/2+.3);
   box(b,F,s-half,s+half,g-.8,y-.03,0,depth,c,x,'bd');
@@ -200,6 +208,7 @@ function entry(o) {
   });
   sink.colliders.push({type:'prism',ring,y0:floor+g-.8,y1:floor+y-.03,kind:'porch'});
   steps(sink,{F,s,half:Math.min(half,.8),from:y-.03,to:(o2)=>grade(face,s,o2),start:depth,colour:c,rail:drop>.65});
+  return null;
 }
 
 // Doors and windows in an exposed lower storey on sloping sites.

@@ -346,6 +346,6 @@ export function homesOf(tile) {
   const own=new Set((tile.drivePlan?.drives ?? []).map(d=>d.id));
   return (tile.buildingPlan?.frontage ?? []).filter(f=>/^(house|mobilehome|rowhouse|townhouse|tripledecker|apartment)$/.test(f.kind)).map(f=>{
     const a=f.door ?? f.garage ?? tile.buildingPlan.byId?.get(f.id)?.reg;
-    return a && {x:a.x ?? a.cx,z:a.z ?? a.cz,drive:own.has(f.id)};
+    return a && {x:a.x ?? a.cx,z:a.z ?? a.cz,drive:own.has(f.id),year:tile.housing?.at?.(a.x ?? a.cx,a.z ?? a.cz)?.year};
   }).filter(Boolean);
 }

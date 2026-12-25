@@ -1,0 +1,137 @@
+// Plan: what grows along the front of a home. Each house gets one hand: nothing, a few lone shrubs, a clipped row, old yews grown broad, a
+// cottage border or the deep layered bed of a newer house, drawn by the years it was built in. In the desert it is stones and spikes.
+import {localRegion} from '../../core/region.js';
+import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
+import {fixedOf} from '../../core/fixed.js';
+import {spaceOf} from '../../world/clearance.js';
+import {ageOf} from '../homefront/odds.js';
+import {FORM_SIZE} from './species.js';
+
+export const HOME=/^(house|mobilehome|rowhouse|townhouse|tripledecker)$/;
+/** Weight of each hand by age, as in homefront/odds.js: before 1940, 1940 to 59, 1960 to 79, 1980 to 99, 2000 on. */
+const HANDS={bare:[30,24,17,11,11],few:[20,20,17,12,11],clipped:[12,20,20,15,11],grown:[17,18,14,7,1],layered:[12,14,29,54,64],cottage:[9,4,3,1,2]};
+/** Shrubs by name: [form, radius, height, spread of both, leaf colour over the form's own]. Metres. */
+const YEW=['boxwood',.62,.95,.16,[.6,.76,.56]],BOX=['boxwood',.45,.68,.14,[.88,1,.76]],HOLLY=['boxwood',.55,.9,.16,[.62,.8,.5]],SPIREA=['shrub',.55,.75,.18,[1.35,1.24,.5]],BARBERRY=['shrub',.5,.72,.18,[1.2,.24,.7]],
+  HYDRANGEA=['shrub',.68,1.05,.2,[.92,1.04,.78]],LILAC=['shrub',.95,2,.2,[.86,.98,.86]],JUNIPER=['juniper',.8,.5,.2,[.9,1,1.02]],LOROPETALUM=['shrub',.7,1.05,.2,[.95,.24,.95]],NANDINA=['shrub',.42,.85,.2,[1.25,.72,.55]],
+  AZALEA=['boxwood',.6,.8,.2,[.86,1,.66]],CROTON=['shrub',.5,.8,.2,[1.6,.7,.4]],PITTOSPORUM=['boxwood',.65,.85,.16,[1,1.12,.86]],RHODODENDRON=['shrub',1,1.5,.2,[.62,.8,.58]];
+const HOSTA=['fern',.42,.42,.2,[1.1,1.24,.9]],FERN=['fern',.45,.55,.2,[.95,1.05,.8]],BLOOM=['flowers',.34,.46,.25],GRASS=['bunchgrass',.45,.8,.25],TALLGRASS=['bunchgrass',.62,1.25,.18],LIRIOPE=['bunchgrass',.3,.36,.2,[.7,.95,.6]];
+const BOOK={
+  cold:{back:[[YEW,3],[BOX,3],[SPIREA,2.4],[BARBERRY,1.8],[HYDRANGEA,3]],low:[[HOSTA,4],[BLOOM,3.4],[GRASS,1.6],[JUNIPER,1.6]],old:[[YEW,5],[RHODODENDRON,1.6],[LILAC,1]],row:[[YEW,4],[BOX,4],[HOLLY,1]],corner:'cypress',hedge:[.86,1,.76]},
+  warm:{back:[[HOLLY,4],[AZALEA,3.4],[LOROPETALUM,2],[NANDINA,1.8],[BOX,2]],low:[[LIRIOPE,4],[BLOOM,3],[GRASS,1.4],[JUNIPER,1]],old:[[AZALEA,4],[HOLLY,4],[HYDRANGEA,1]],row:[[HOLLY,5],[BOX,3],[AZALEA,2]],corner:'cypress',hedge:[.7,.86,.6]},
+  tropic:{back:[[CROTON,3],[PITTOSPORUM,3],[HOLLY,2],[LOROPETALUM,1]],low:[[LIRIOPE,3],[BLOOM,3],[FERN,2],[GRASS,1]],old:[[PITTOSPORUM,3],[CROTON,2],[HOLLY,2]],row:[[PITTOSPORUM,4],[HOLLY,3]],corner:'yucca',hedge:[.86,1,.66]},
+  west:{back:[[PITTOSPORUM,4],[HOLLY,2],[NANDINA,1.6],[LOROPETALUM,1]],low:[[GRASS,3],[BLOOM,3],[LIRIOPE,2],[JUNIPER,1.4]],old:[[PITTOSPORUM,3],[HOLLY,2],[JUNIPER,2]],row:[[BOX,4],[PITTOSPORUM,3]],corner:'cypress',hedge:[.82,1,.66]},
+};
+const bookOf=r=>r.biome==='florida' || r.biome==='hawaii'?BOOK.tropic:r.biome==='california'?BOOK.west:r.warm?BOOK.warm:BOOK.cold;
+const DRY=[[['agave',.55,.55,.25],3],[['yucca',.6,1.2,.25],2],[['barrel',.3,.5,.25],1.6],[['bunchgrass',.45,.7,.25],2.4],[['creosote',.8,1.1,.25],1.6],[['rock',.45,.4,.4],3]];
+const area2=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-q[0]*p[1];},0);
+
+/** frontage: tile.buildingPlan.frontage of this home. seen(ax,az,tx,tz,nx,nz,l): share of green beside a wall, or null. */
+export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
+  const door=frontage.door ?? frontage.doors?.[0] ?? frontage.garage;
+  if (!door || !(b.area>=35)) return;
+  const [cx,cz]=[(b.box[0]+b.box[2])/2,(b.box[1]+b.box[3])/2],random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),163)),region=localRegion(tile,cx,cz),group=tile.housing?.at?.(cx,cz),age=ageOf(group?.year);
+  const hand=region.arid?'dry':weighted(random,Object.entries(HANDS).map(([k,v])=>[k,v[age]])),book=bookOf(region);
+  if (hand==='bare') return;
+  const ring=tile.buildingPlan?.byId?.get?.(b.id)?.reg?.ring ?? b.outer,sign=area2(ring)>0?1:-1,space=tile.surfaceAt?spaceOf(tile):null;
+  let left=hand==='layered' || hand==='cottage'?46:26;
+  const set=([form,r,h,vary,tint],x,z,k=1,more={})=>{
+    if (left<=0 || !site.free(x,z,Math.min(.5,r*k*.7),.3)) return false;
+    left--;
+    const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1));
+    put(form,x,z,{yaw:random()*6.28,sx:r*a/R,sz:r*a/R,sy:h*c/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
+    return true;
+  };
+  const gaps=[];
+  for (const d of frontage.doors?.length?frontage.doors:[frontage.door]) if (d) gaps.push([d,(d.walk?.width ?? 1.1)/2+.42]);
+  for (const g of frontage.garages?.length?frontage.garages:[frontage.garage]) if (g) gaps.push([g,(g.width ?? 3)/2+.5]);
+  const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),tall=random()<.42;
+  const deep=hand==='layered'?1.7+.9*random():hand==='cottage'?1.5+.4*random():hand==='grown'?1.5:1.15,curved=hand==='layered' && random()<.7;
+  for (let i=0;i<ring.length;i++) {
+    const [ax,az]=ring[i],[bx,bz]=ring[(i+1)%ring.length],l=Math.hypot(bx-ax,bz-az);
+    if (l<1.4) continue;
+    const tx=(bx-ax)/l,tz=(bz-az)/l,nx=tz*sign,nz=-tx*sign;
+    if (nx*door.dirX+nz*door.dirZ<.7) continue;
+    const green=seen(ax,az,tx,tz,nx,nz,l);
+    if (green!=null && green<.08) continue;
+    const at=(d,o)=>[ax+tx*d+nx*o,az+tz*d+nz*o];
+    // What stands before the wall (a porch, a landing) keeps the planting before it.
+    const foot=d=>{
+      if (!space) return 0;
+      for (let o=.35;o<3.4;o+=.3) {const [x,z]=at(d,o);if (!space.standing('plant',{x,z,r:.12},{gap:.02,y0:.05,y1:1})) return o-.35;}
+      return null;
+    };
+    const shut=gaps.map(([g,half])=>{const d=(g.x-ax)*tx+(g.z-az)*tz,o=(g.x-ax)*nx+(g.z-az)*nz;return o>-2.5 && o<4?[d-half,d+half]:null;}).filter(Boolean).sort((p,q)=>p[0]-q[0]),free=[];
+    let from=.15;
+    for (const [p,q] of shut) {if (p-from>.9) free.push([from,p]);from=Math.max(from,q);}
+    if (l-.1-from>.9) free.push([from,l-.1]);
+    for (const [d0,d1] of free) {
+      const long=d1-d0,mid=foot((d0+d1)/2),ends=[foot(d0+.35),foot(d1-.35)],known=[mid,...ends].filter(v=>v!=null);
+      if (!known.length) continue;
+      const base=Math.max(...known);
+      if (hand==='dry') {
+        for (let k=0,n=1+Math.round(long*(.35+.5*random()));k<n;k++) {const [x,z]=at(d0+random()*long,base+.6+3.6*random()**1.4);set(weighted(random,DRY),x,z,.8+.5*random());}
+        continue;
+      }
+      if (hand==='few') {
+        for (let k=0,n=Math.min(3,1+Math.floor(long/3.2*random()+.4));k<n;k++) {const [x,z]=at(d0+long*(k+.25+.5*random())/n,base+.75);if (set(random()<.6?backKind:old,x,z,.9+.35*random()) && random()<.4) beds.push({ax:x-tx*.1,az:z-tz*.1,bx:x+tx*.1,bz:z+tz*.1,r:.62});}
+        continue;
+      }
+      if (hand!=='grown' || random()<.45) {
+        // The bed: straight and shallow under a clipped row, swelling toward the corner in a newer front.
+        const n=Math.max(4,Math.ceil(long/.7)),outer=[],swell=curved?.35+.5*random():0,to=random()<.5;
+        for (let k=0;k<=n;k++) {
+          const t=k/n,end=Math.min(1,Math.min(t,1-t)*long/.75),q=to?t:1-t;
+          outer.push(at(d0-.1+(long+.2)*t,base+deep*(.45+.55*Math.sqrt(end))+swell*Math.sin(Math.PI*Math.min(1,q*1.15))**2*(long>3?1:.4)));
+        }
+        beds.push({ring:[at(d0-.1,Math.max(-.1,base-.25)),...outer,at(d1+.1,Math.max(-.1,base-.25))],inset:0});
+      }
+      if (hand==='clipped' || hand==='grown') {
+        const kind=hand==='grown'?old:row,k=hand==='grown'?1.25+.35*random():.95+.2*random(),step=kind[1]*k*(hand==='grown'?1.75:2.02),n=Math.max(1,Math.floor((long-.2)/step));
+        for (let j=0;j<n;j++) {
+          if (random()<(hand==='grown'?.16:.05)) continue;
+          const [x,z]=at(d0+long*(j+.5)/n,base+kind[1]*k+.22);
+          set(kind,x,z,k*(hand==='grown'?.85+.35*random():1));
+        }
+        if (hand==='clipped' && random()<.4) edging(low,.62);
+        continue;
+      }
+      // Layers: groups of one kind behind, something upright at the end by the corner, drifts of low plants before them.
+      const n=Math.max(1,Math.round(long/1.12));
+      for (let j=0;j<n;j++) {
+        const outerEnd=(j===0 && d0<.5) || (j===n-1 && d1>l-.5),[x,z]=at(d0+long*(j+.5)/n+(random()-.5)*.2,base+.72+.14*random());
+        if (tall && outerEnd && long>2 && l>3.5 && book.corner==='cypress') {const k=.27+.1*random();if (left>0 && site.free(x,z,.5,.35)) {left--;put('cypress',x,z,{yaw:random()*6.28,sx:k*1.45,sy:k,sz:k*1.45,shade:1});}continue;}
+        set(Math.floor(j/2)%2?second:backKind,x,z,.9+.2*random());
+      }
+      edging(low,.66);
+      if (deep>2.05) edging(lower,.74,.62);
+      if (random()<.22) {const [x,z]=at(d0+long*(.2+.6*random()),base+deep*.8);set(['rock',.42,.36,.3],x,z);}
+
+      function edging(kind,step,back=0) {
+        const m=Math.max(1,Math.floor(long/(step*(kind[1]>.6?1.9:1))));
+        for (let j=0;j<m;j++) {
+          if (random()<.14) continue;
+          const drift=Math.floor(j/4)%2 && hand!=='clipped'?lower:kind,[x,z]=at(d0+long*(j+.5)/m+(random()-.5)*.16,base+deep-.34-back+(random()-.5)*.16);
+          set(drift,x,z,.9+.25*random());
+        }
+      }
+    }
+  }
+  if ((hand==='layered' || hand==='cottage') && frontage.door && random()<.38) {
+    // Low plants along the start of the front walk.
+    const d=frontage.door,s=d.walk ?? d,half=(s.width ?? 1.1)/2+.38,side=random()<.5?[1]:[1,-1];
+    for (const k of side) for (let u=.5;u<3.6+random()*2;u+=.62) set(low,s.x+d.dirX*u-d.dirZ*half*k,s.z+d.dirZ*u+d.dirX*half*k,.85);
+  }
+}
+
+/** Clipped hedges along the front of a lot (yards/front-fences.js): one piece meets the next. */
+export function plantHedges(tile,site,put) {
+  for (const {points:[a,b],high,home} of tile.frontHedges ?? []) {
+    const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.round(l/1.08)),tx=(b[0]-a[0])/l,tz=(b[1]-a[1])/l,yaw=Math.atan2(-tz,tx),{hedge}=bookOf(localRegion(tile,...home));
+    for (let k=0;k<n;k++) {
+      const d=l*(k+.5)/n,x=a[0]+tx*d,z=a[1]+tz*d;
+      if (![-.45,0,.45].every(q=>site.free(x+tx*q,z+tz*q,.12,.4))) continue;
+      const grow=Math.sin(d*.83+l);
+      put('hedge',x,z,{yaw,sx:1,sy:high/1.2*(1+.04*grow),sz:.85+.05*grow,shade:.95+.06*grow,tint:hedge});
+    }
+  }
+}

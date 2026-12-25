@@ -4,6 +4,7 @@ import {aridity,localRegion,treeline} from '../../core/region.js';
 import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {planBuilding,planIslands,planWallFeet} from './plan-beds.js';
 import {planMedianBeds} from './plan-medians.js';
+import {plantHedges} from './foundation.js';
 import {FORM_SIZE,PALMS} from './species.js';
 import {SHRUB} from './shrub-size.js';
 import {lattice} from './plan-trees.js';
@@ -42,6 +43,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
   const fronts=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f]));
   for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds,fronts.get(b.id) ?? null);
+  plantHedges(tile,site,put);
   planIslands(tile,site,observations,put,beds);
   planMedianBeds(tile,observations,put,beds);
   planWallFeet(tile,observations,put);
