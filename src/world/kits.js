@@ -5,6 +5,7 @@ import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
 import {dateAbsences} from '../data/building-dates.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
+import {foundPumpRoofs,pumpAsks} from '../gen/buildings/stations.js';
 import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
 import {generateGarages,planGarages} from '../gen/garages/index.js';
@@ -35,11 +36,12 @@ const list=[
       const wait=patient(signal,mend?180000:45000);
       try {
         return await loadLidar(lidar,tile.bounds,tile.origin,{signal:wait.signal,limit:mend?60000:15000,
-          buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
+          buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}
     },
     async evidence(tile,signal,started,mend) {
       tile.lidar=await (started ?? this.early(tile,signal,mend));
+      foundPumpRoofs(tile);
       if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
   // Where drives arrive, read from the picture before any garage is planned.

@@ -1,6 +1,7 @@
 // Assemble: masts, chimneys, turbines, silos, tanks, flagpoles, billboards, transmission towers.
 import {lathe,strut,dome} from './shapes.js';
 import {tankStairs} from './tank-stairs.js';
+import {drawRound,roundForm} from '../buildings/tanks.js';
 import {box,polygon,post} from '../buildings/mesh.js';
 import {FADE} from '../buildings/shell.js';
 import {FINISH,rgb,scale} from '../buildings/style.js';
@@ -66,13 +67,7 @@ export const BUILD={
     }
     sink.colliders.push({type:'cylinder',x,z,r:R,y0:g-.6,y1:g+H,kind:'building',material:'concrete'});
   },
-  silo(sink,r,x,z,g) {
-    const b=sink.buf('bldgTrim'),R=r.radius,H=r.height,metal=r.seed%2===0,c=metal?rgb('#b9b6ad'):rgb('#bdb8ac'),cap=R*.55;
-    lathe(b,x,z,[[R,g-.5],[R,g+H-cap],...dome(R,g+H-cap,cap,5).slice(1)],26,c,metal?METAL:CONCRETE);
-    const n=sink.near('bldgTrim',FADE.fine);
-    for (let y=1;y<H-cap;y+=.9) post(n,x,z,g+y,g+y+.05,R+.02,R+.02,26,scale(c,.65),[FINISH.metal,FADE.fine],false);
-    sink.colliders.push({type:'cylinder',x,z,r:R,y0:g-.6,y1:g+H,kind:'building',material:metal?'metal':'concrete'});
-  },
+  silo(sink,r,x,z,g) {drawRound(sink,x,z,g,roundForm({r:r.radius,height:r.height,farm:true,seed:r.seed}),r.seed);},
   storage_tank(sink,r,x,z,g) {
     const b=sink.buf('bldgTrim'),R=r.radius,H=r.height,c=rgb(['#d9d8d2','#e6e4de','#c3c1b8','#cfc6b3'][r.seed%4]);
     lathe(b,x,z,[[R,g-.4],[R,g+H],[R*.98,g+H+.05],[.05,g+H+R*.12]],32,c,METAL);

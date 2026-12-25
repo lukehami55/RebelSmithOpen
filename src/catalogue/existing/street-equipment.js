@@ -19,6 +19,7 @@ const rows=[
   ['sign.chevron.left','0.46 × 2.4 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
   ['sign.arrows','1.22 × 2.3 × 0.06','render/props-signs.js:46','gen/props/warnings.js:84',''],
   ['sign.delineator','0.09 × 1.71 × 0.04','render/props-signs.js:50','gen/props/index.js:342',''],
+  ['road.culvert','0.4 × 0.4 × 1.22','render/props-signs.js:52','gen/props/culverts.js:46',''],
   ['lamp.street','0.56 × 9.26 × 2.87','render/props-poles.js:120','gen/props/index.js:157',''],
   ['lamp.highway','0.56 × 12.35 × 3.69','render/props-poles.js:120','gen/props/index.js:189',''],
   ['lamp.residential','0.39 × 5.85 × 0.46','render/props-poles.js:121','gen/props/index.js:184',''],
@@ -65,7 +66,7 @@ const rows=[
 ];
 const labels={'lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lot':'Parking lot lamp','lamp.residential':'Residential lantern','lamp.flood':'Floodlight',
   'sign.bus':'Bus stop sign','sign.stop':'Stop sign','sign.street':'Street name blades','sign.oneway':'One-way sign','sign.yield':'Yield sign','sign.speed':'Speed limit sign',
-  'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','sign.curve':'Curve ahead, to the right','sign.curve.left':'Curve ahead, to the left','sign.chevron':'Curve chevron, to the right','sign.chevron.left':'Curve chevron, to the left','sign.arrows':'Arrow board at the end of a road','sign.delineator':'Reflector post','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
+  'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','sign.curve':'Curve ahead, to the right','sign.curve.left':'Curve ahead, to the left','sign.chevron':'Curve chevron, to the right','sign.chevron.left':'Curve chevron, to the left','sign.arrows':'Arrow board at the end of a road','sign.delineator':'Reflector post','road.culvert':'Mouth of a culvert pipe','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
   'pole.utility':'Utility pole with transformer','pole.line':'Utility pole','pole.single':'Single phase pole','pole.tap':'Single phase pole with transformer','pole.arm':'Street lamp on a pole','pole.guy':'Pole guy wire',
   'utility.cover':'Manhole cover','tree.grate':'Tree grate','parking.meter':'Parking meter','bin.cart':'Wheeled bin','utility.transformer':'Ground transformer',
   'utility.cabinet':'Controller cabinet','flats.pen':'Dumpster in its pen','flats.carport':'Carport over one stall','flats.sign':'Sign of an apartment complex','lot.accessible':'Accessible parking sign','lot.stop':'Wheel stop','lot.menu':'Drive-through menu','lot.air':'Tyre air station',
