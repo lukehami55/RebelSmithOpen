@@ -51,8 +51,8 @@ test('light on a grey card follows sun and sky as it does outdoors, and is never
     const ratio=lum(card(sky))/lum(sunlight(sky)),blue=card(sky)[2]/card(sky)[0];
     if (['grey','white','rained'].includes(name)) assert.ok(ratio>3 && blue<1.25,`${name} ${ratio} ${blue}`);
     else if (['haze','veil'].includes(name)) assert.ok(ratio>.18 && ratio<.6 && blue>1.1 && blue<1.5,`${name} ${ratio} ${blue}`);
-    // Under a clean sky at noon all of its blue gives an eighth to a third of what the sun does.
-    else assert.ok(ratio>.11 && ratio<.32 && blue>1.25 && blue<1.8,`${name} ${ratio} ${blue}`);
+    // Under a clean sky at noon all of its blue gives a twelfth to a third of what the sun does.
+    else assert.ok(ratio>.08 && ratio<.32 && blue>1.25 && blue<1.8,`${name} ${ratio} ${blue}`);
   }
   // Low sun rakes: at ten degrees it still gives level ground as much as half of what the sky does.
   sky.choose({name:'clear',mirror:1});

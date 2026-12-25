@@ -271,7 +271,7 @@ export const BOUNCE=/* glsl */`
     skyOpen=1.-(1.-seen)*hide;
     vec3 sky=max(fromProbe-below*down,vec3(0.));
     // The map holds the mean of all sides. A wall that looks away from its own house sees the open side alone, and all of its light.
-    vec3 about=mix(below,a.rgb*(1.+1.1*clamp(1.5*dot(b.xy,wn.xz),0.,1.)),rim*(1.-smoothstep(12.,60.,lift)));
+    vec3 about=mix(below,a.rgb*(1.+.4*clamp(1.5*dot(b.xy,wn.xz),0.,1.)),rim*(1.-smoothstep(12.,60.,lift)));
     streetAbout=vec4(about,a.a);streetLean=b.xy;streetHide=hide;
     return sky*skyOpen+about*(down+(1.-skyOpen)*(1.-down)*.6);
   }
@@ -284,8 +284,8 @@ export const BOUNCE=/* glsl */`
     vec2 h=normalize(ray.xz+1e-5);
     float line=min(.62,.85*sqrt(1.-free)*streetHide)*(1.+.34*sin(h.x*11.+h.y*7.)*sin(h.y*19.-h.x*5.)*(1.-rough));
     // Under the skyline stand walls and trees seen from their own side, greyer than the lit ground and darker toward their tops.
-    vec3 below=streetAbout.rgb*RECIPROCAL_PI;
-    vec3 stand=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.45)*mix(.85,.5,clamp(ray.y/max(line,.05),0.,1.));
+    vec3 below=streetAbout.rgb*RECIPROCAL_PI;below=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.62);
+    vec3 stand=mix(vec3(dot(below,vec3(.2126,.7152,.0722))),below,.7)*mix(.85,.5,clamp(ray.y/max(line,.05),0.,1.));
     soft+=.3*line;
     return mix(mix(below,stand,smoothstep(-.06,.06,ray.y)),fromSky,smoothstep(-soft,soft,ray.y-line));
   }
