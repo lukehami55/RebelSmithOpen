@@ -6,10 +6,11 @@ import {houseFloor,neighbourClearance,roomBefore} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb,luminance} from './style.js';
 import {polygon,box} from './mesh.js';
 import {heightAt,ridgeOf,solid,topAt} from './roof.js';
-import {frontPorch,rearDeck,steps} from './porch.js';
+import {frontPorch,porchBeam,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {lettering} from './signs.js';
-import {chimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {chimney,planChimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {cantedBay,fan,gables,jetty,porchWalls,turret,whole} from './fronts.js';
 import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
 import {dressFront} from '../homefront/dress.js';
@@ -27,17 +28,23 @@ export function buildHouse(sink,p,tile,ctx) {
     const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s+l.nu*o,l.v+l.rv*s+l.nv*o);
     return tile.height(x,z)-floor;
   };
+  const look=p.look?.win?p.look:{},casingW=style.casing || .095,brickFront=!masonry && style.wainscot?.height>=2.6;
   const trimKind=masonry?'sill':stucco?(random()<.4?'board':'sill'):'board';
   const trimColour=masonry?scale(style.wall,1.05):stucco && trimKind==='board'?mix(style.wall,[1,1,1],.35):stucco?style.wall:style.trim;
 
   // Which mass a face belongs to says how its floors sit: half of a split level stands on the ground, half over a sunken floor.
   const halfUp=f=>d.form?d.form==='split' && d.solids[f.solid]?.storeys===1.5:d.storeys===1.5;
   const anchors=[],entries=[];
+  // Walls that stand out before the shell: an upper floor over the lower one.
+  const outs=new Map(),frontOf=face=>{
+    const F=place.face(face.line),j=outs.get(face);
+    return (w,floor=0)=>j && floor>=1?(s,y,o=0)=>F(s,y,o+j):F;
+  };
   const faceFor=a=>faces.find(f=>f.side===a.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.12 &&
     f.spans.some(q=>{const s=(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;return q.ground && s>q.s0-.02 && s<q.s1+.02;}));
   const along=(f,a)=>(a.u-f.line.u)*f.line.ru+(a.v-f.line.v)*f.line.rv;
 
-  const garageStyle=(p.model.garage===1 || p.model.garage===3?OPEN.garageLite:OPEN.garage)+32*p.model.garage;
+  const garageKind=look.garageDoor ?? p.model.garage,garageStyle=(garageKind===1 || garageKind===3?OPEN.garageLite:OPEN.garage)+32*garageKind;
   for (const G of d.garages ?? (d.garage?[d.garage]:[])) {
     const f=faceFor(G);
     if (f) {
@@ -77,11 +84,13 @@ export function buildHouse(sink,p,tile,ctx) {
       // let each unit meet its own walk on a steep or terraced frontage.
       const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
         halfUp(f)?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
-      const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
+      const side=random(),lite=side<(look.type && !look.centre && p.built?.year<1980?.06:.28) && D.runLen>3?OPEN.sidelite:random()<(p.built?.year<1990?.78:.5)?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
-      if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed?0:topOf(f,s)-.32;
-      casing(sink,F,s,y,w,h,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
+      if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed || look.arch==='door'?0:topOf(f,s)-.32;
+      casing(sink,F,s,y,w,h,{kind:trimKind==='sill' || brickFront && masonry?'none':'board',colour:style.trim,width:look.centre?.17:.11,door:true});
+      // A round head over the door, where nothing covers it.
+      if (look.arch==='door' && !d.porch?.roofed && topOf(f,s)-y-h>.95) fan(sink,F,s,y+h+.02,Math.min(w,1.1),{colour:style.trim,frame:style.frame,masonry,wall:style.wall,ring:.16});
       anchors.push({...D,w:w+.5,top:y+h+.3});
       if (halfUp(f) && d.solids[f.solid].eave>3.5 && !(d.porch?.roofed && di===0) && topOf(f,s)-y-h>1.25) {
         // Split entry: tall glass over the door lights the stair.
@@ -91,6 +100,12 @@ export function buildHouse(sink,p,tile,ctx) {
       lamp(sink,place,f,s+w/2+.3,y+1.75);
       if (p.number && di===0) lettering(sink,F,s+w/2+.32,y+1.42,.13,p.number,luminance(style.wall)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
       entries.push({di,D,f,F,s,y,w,porch:entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal})});
+      if (di===0 && d.porch?.deck && topOf(f,s)>4.9) {
+        // The way out to the balcony.
+        pane(sink,F,s,d.porch.deck+.14,.86,2.02,OPEN.doorLite,style.door,seed,.1);
+        casing(sink,F,s,d.porch.deck+.14,.86,2.02,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
+        anchors.at(-1).top=4.9;
+      }
     }
   }
   // Rear slider and deck or patio.
@@ -115,29 +130,69 @@ export function buildHouse(sink,p,tile,ctx) {
   const muntin=style.muntins?MUNTIN:0;
   // A porch roof takes its strip of wall.
   const zones=[],brow=d.brow && d.solids.find(s=>s.brow),roof=d.porch?.roofed && d.solids.find(s=>s.porch);
-  if (roof) {
-    const [u0,v0,u1,v1]=d.porch.rect,[nu,nv]=SIDE[d.porch.side];
-    zones.push({side:d.porch.side,u:(u0+u1)/2-nu*(u1-u0)/2,v:(v0+v1)/2-nv*(v1-v0)/2,w:d.porch.w+.6,y0:roof.eave-.25,y1:roof.eave+roof.slope*(d.porch.gable?d.porch.w/2:d.porch.depth)+.22});
+  if (d.porch?.roofed) {
+    const q=d.porch,[u0,v0,u1,v1]=q.rect,[nu,nv]=SIDE[q.side],strip={side:q.side,u:(u0+u1)/2-nu*(u1-u0)/2,v:(v0+v1)/2-nv*(v1-v0)/2,w:q.w+.6};
+    if (q.inset) zones.push({...strip,y0:porchBeam(d)-.12,y1:30});
+    else if (q.deck) zones.push({...strip,y0:q.deck-.25,y1:q.deck+.2});
+    if (roof) zones.push({...strip,y0:roof.eave-.25,y1:roof.eave+roof.slope*(q.gable?q.w/2:q.depth)+.22,fall:q.gable?roof.slope:0});
   }
+  const attics=d.porch?.inset?porchWalls(sink,place,d,style,seed,porchBeam(d)).map(face=>({face,over:porchBeam(d)-.3})):[];
+  // The upper floor of a garrison house stands out over the lower one, under the eave.
+  if (look.jetty && d.storeys>=2 && !(d.porch?.full)) for (const f of faces) {
+    const s=d.solids[f.solid];
+    if (f.side!==d.front || s.dormer || s.eave<4.7 || f.spans.length!==1 || !f.spans[0].ground || Math.abs(f.spans[0].t0-f.spans[0].t1)>.03) continue;
+    const out=Math.min(look.jetty,s.over[f.local]-.1),q=f.spans[0];
+    if (out<.15) continue;
+    jetty(sink,place.face(f.line),q,{y:2.52,out,top:()=>q.t0-s.slope*out-.02,style,seed});
+    outs.set(f,out);
+  }
+  if (d.bay) {
+    const f=faceFor(d.bay),B=d.bay;
+    if (f && neighbourClear(f,along(f,B))>1.6) {
+      const s=along(f,B),eave=d.solids[f.solid].eave,upper=B.storeys>1 && eave>4.9,top=upper?eave-.16:Math.min(2.52,eave-.1),win=look.win ?? {tall:1.4,living:'hung'};
+      cantedBay({sink,F:place.face(f.line),s,w:B.w,depth:B.depth,y0:base,top,style,seed,win,floors:floors.slice(0,upper?2:1),
+        band:style.wainscot && style.wainscot.height<1.3?style.wainscot:null,code:brickFront?style.wainscot.code:style.code,colour:brickFront?style.wainscot.colour:style.wall});
+      anchors.push({...B,w:B.w+.3,top:upper?9:top+B.depth*.62+.15});
+      const l=f.line;
+      sink.colliders.push({type:'prism',ring:[[s-B.w/2,0],[s+B.w/2,0],[s+B.w/2-B.depth,B.depth],[s-B.w/2+B.depth,B.depth]].map(([t,o])=>reg.frame.world(l.u+l.ru*t+l.nu*o,l.v+l.rv*t+l.nv*o)),y0:floor+base,y1:floor+top,kind:'porch'});
+    }
+  }
+  if (look.turret && !d.measured && d.door && d.storeys>=2) {
+    // At the front corner away from the door.
+    const m=d.solids[0],[u0,v0,u1,v1]=m.rect,[nu,nv]=SIDE[d.front],a=[nu>0?u1:nu<0?u0:0,nv>0?v1:nv<0?v0:0],ends=nu?[[a[0],v0],[a[0],v1]]:[[u0,a[1]],[u1,a[1]]];
+    const [c]=ends.sort((p,q)=>Math.hypot(q[0]-d.door.u,q[1]-d.door.v)-Math.hypot(p[0]-d.door.u,p[1]-d.door.v)),r=1.4,u=c[0]+(c[0]>(u0+u1)/2?-.55:.55),v=c[1]+(c[1]>(v0+v1)/2?-.55:.55);
+    if (!m.rot && Math.hypot(c[0]-d.door.u,c[1]-d.door.v)>r+1.6 && !d.solids.some((s,i)=>i && s.walls && !s.dormer && s.side===d.front && !s.decor)) {
+      turret(sink,place,{u,v,r,y0:base,eave:m.eave+.45,rise:3,style,seed,floors,facing:[nu,nv]});
+      sink.colliders.push({type:'prism',ring:Array.from({length:8},(_,k)=>reg.frame.world(u+r*Math.cos(k*Math.PI/4),v+r*Math.sin(k*Math.PI/4))),y0:floor+base,y1:floor+m.eave,kind:'porch'});
+      for (const f of faces) {const l=f.line,t=(u-l.u)*l.ru+(v-l.v)*l.rv,o=(u-l.u)*l.nu+(v-l.v)*l.nv;if (o>-r && o<.6) anchors.push({side:f.side,u:l.u+l.ru*t,v:l.v+l.rv*t,w:r*2+.2,top:9});}
+    }
+  }
+  const flue=planChimney(p,d,faces,(f,s)=>neighbourClear(f,s),anchors);
+  if (flue?.anchor) anchors.push(flue.anchor);
   if (brow && d.garage) {
     zones.push({side:d.front,u:d.garage.u,v:d.garage.v,w:d.garage.w+1.2,y0:2.3,y1:3.1});
     const f=faceFor(d.garage),t=sink.near('bldgTrim',FADE.trim);
     if (f) for (const k of [-1,1]) box(t,place.face(f.line),along(f,d.garage)+k*(d.garage.w/2+.3)-.05,along(f,d.garage)+k*(d.garage.w/2+.3)+.05,2.1,2.6,0,.45,style.trim,[FINISH.paint,FADE.trim],'b');
   }
-  const windows=layoutWindows({zones,faces,solids:d.solids,front:d.front,random,old:p.era==='old',floorsOf,anchors,groundAt:grade,
-    clearance:(face,s)=>{
-      const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=reg.frame.dir(l.nu,l.nv);
-      return neighbourClearance(ctx,p.id,x,z,dx,dz,2.2);
-    }});
+  const windows=layoutWindows({zones,faces,solids:d.solids,front:d.front,random,old:p.era==='old',floorsOf,anchors,groundAt:grade,win:look.win,attics,
+    centred:(f,mid)=>look.centre && d.door && faceFor(d.door)===f && Math.abs(along(f,d.door)-mid)<.7,clearance:neighbourClear});
   roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old',view:p.shore});
-  clearOfRoofs(windows,d.solids);
+  if (attics.length) {
+    const own=new Set(attics.map(q=>q.face)),high=windows.filter(w=>own.has(w.face)),rest=windows.filter(w=>!own.has(w.face));
+    clearOfRoofs(high,d.solids.map(whole));clearOfRoofs(rest,d.solids);
+    windows.splice(0,windows.length,...rest,...high);
+  } else clearOfRoofs(windows,d.solids);
+  gables(sink,{place,d,faces:attics.length?[...faces.filter(f=>!d.solids[f.solid].inset),...attics.map(q=>q.face)]:faces,style,look,random});
+  const round=look.arch==='window' && archOver(windows);
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
-    const F=place.face(w.face.line),louver=w.style===OPEN.louver;
+    const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,brickHere=masonry || brickFront && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
     pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
-    casing(sink,F,w.s,w.y,w.w,w.h,{kind:trimKind,colour:trimColour});
-    if (masonry && !louver) lintel(sink,F,w.s,w.y+w.h,w.w,style);
-    if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair) && !w.gable) {
+    if (look.surround) casing(sink,F,w.s,w.y,w.w,w.h,{kind:'board',colour:trimColour===style.wall?mix(style.wall,[1,1,1],.4):trimColour,width:.13});
+    else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?'sill':trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW});
+    if (w===round) fan(sink,F,w.s,w.y+w.h+.02,w.w,{colour:style.trim,frame:style.frame,masonry,wall:style.wall});
+    else if (brickHere && !louver && !w.gable) lintel(sink,F,w.s,w.y+w.h,w.w,masonry?style:{wall:style.wainscot.colour});
+    if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair || w.style===OPEN.triple && w.floor===0) && !w.gable && w!==round) {
       const gap=!windows.some(q=>q!==w && q.face===w.face && q.floor===w.floor && Math.abs(q.s-w.s)<=(q.w+w.w)/2+.95);
       if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
     }
@@ -146,7 +201,7 @@ export function buildHouse(sink,p,tile,ctx) {
   walkout(sink,{sites,faces,place,grade,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
-  chimney(sink,{p,place,d,style,random,base,seed,old:p.era==='old'});
+  if (flue) chimney(sink,{flue,place,d,style,base,seed});
   roofVents(sink,{place,d,random,seed});
   downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
   yardUnits(sink,{place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
@@ -158,9 +213,29 @@ export function buildHouse(sink,p,tile,ctx) {
       windows:windows.filter(q=>q.role==='front' && !q.gable && mine(q.face,q.s)).map(q=>({F:q.face===f?F:place.face(q.face.line),s:q.s,y:q.y,w:q.w,h:q.h,floor:q.floor,hung:q.style===OPEN.hung}))});
   }
   const top=Math.max(...d.solids.map(ridgeOf));
-  sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
+  // A porch cut from the house or found under its roof is open: the walls behind it stop a walker, not the outline.
+  const solid3=d.porch?.inset || d.porch?.found?d.solids.filter(s=>s.walls && !s.dormer && !s.decor).map(s=>s.poly.map(q=>reg.frame.world(...q))):[reg.ring.map(q=>q.slice())];
+  for (const ring of solid3) sink.colliders.push({type:'prism',ring,y0:site.lo-1,y1:floor+Math.max(d.eave,top*.8),kind:'building'});
   return {floor,site,faces,edges};
 
+  function neighbourClear(face,s) {
+    const l=face.line,[x,z]=reg.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=reg.frame.dir(l.nu,l.nv);
+    return neighbourClearance(ctx,p.id,x,z,dx,dz,2.2);
+  }
+  /** The one window with a round head: over the door or under the largest gable, where the wall leaves room for it. */
+  function archOver(list) {
+    let best=null,most=0;
+    for (const w of list) {
+      if (w.role!=='front' || w.gable || w.style===OPEN.slider || w.w<.8 || w.w>2.4 || d.solids[w.face.solid].dormer) continue;
+      const q=w.face.spans.find(v=>w.s>=v.s0 && w.s<=v.s1);
+      if (!q) continue;
+      const roofTop=q.t0+(q.t1-q.t0)*(w.s-q.s0)/Math.max(.01,q.s1-q.s0),free=roofTop-w.y-w.h-Math.min(.62,w.w/2);
+      if (free<.4 || w.floor===0 && (d.porch?.roofed || d.storeys>=2 && free<1.3)) continue;
+      const score=free+(d.solids[w.face.solid].decor?1.5:0)+w.w*.3;
+      if (score>most) {most=score;best=w;}
+    }
+    return best;
+  }
   function topOf(f,s) {
     const q=f.spans.find(v=>v.ground && s>=v.s0-.01 && s<=v.s1+.01) ?? f.spans[0];
     return q.t0+(q.t1-q.t0)*(s-q.s0)/Math.max(.01,q.s1-q.s0);
@@ -174,7 +249,7 @@ export function settle(p,site) {
   const want=p.obs.ground+p.lift;
   floor=Math.max(site.doorGrade+.12,Math.min(site.floor+.45,Math.max(site.floor-.3,want)));
   const d=Math.max(-1.1,Math.min(1.1,want-floor));
-  if (Math.abs(d)>.01) design={...design,eave:design.eave+d,solids:design.solids.map(s=>s.porch || s.brow?s:raise(s,d))};
+  if (Math.abs(d)>.01) design={...design,eave:design.eave+d,solids:design.solids.map(s=>s.porch && !s.found || s.brow?s:s.found?solid({...s,eave:Math.max(2.32,s.eave+d)}):raise(s,d))};
   return {design:headroom(design),floor};
 }
 // No wall of a home is lower than a door head, its casing and the soffit over it: a measured eave that says less
@@ -301,7 +376,8 @@ function clearOfRoofs(windows,solids) {
     let front=-Infinity,rake=Infinity;
     for (const s of [w.s-w.w/2+.06,w.s,w.s+w.w/2-.06]) {
       const u=l.u+l.ru*s,v=l.v+l.rv*s;
-      for (const o of [.12,.35]) front=Math.max(front,topAt(solids,u+l.nu*o,v+l.nv*o,-1,false));
+      // The roof of a porch over its head leaves a window alone.
+      for (const o of [.12,.35]) front=Math.max(front,topAt(solids.filter(q=>q.walls || q.eave<w.y+w.h+.02),u+l.nu*o,v+l.nv*o,-1,false));
       if (w.gable) rake=Math.min(rake,topAt(solids,u-l.nu*.06,v-l.nv*.06));
     }
     const top=w.y+w.h;

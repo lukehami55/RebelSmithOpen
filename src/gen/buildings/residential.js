@@ -16,6 +16,8 @@ import {offset,area} from './poly.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
+import {cantedBay} from './fronts.js';
+import {rowLook} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 
 const triangulate=ring=>{
@@ -40,6 +42,7 @@ export function edgeWindows(sink,e,o) {
     pane(sink,e.F,s,y,w,h,kind+(kind===OPEN.louver?0:muntin),style.frame,(seed+i*31+k*53)&255,reveal);
     o.laid?.push({F:e.F,s,y,w,h,floor:k,hung:kind===OPEN.hung});
     casing(sink,e.F,s,y,w,h,{kind:trim,colour:trimColour});
+    if (o.stone) box(sink.near('bldgTrim',FADE.eave),e.F,s-w/2-.14,s+w/2+.14,y+h,y+h+.2,-.01,.03,trimColour,[FINISH.concrete,FADE.eave],'b');
   }
 }
 
@@ -48,11 +51,11 @@ export function ringGrade(tile,e) {return (s,o=.35)=>{const [x,z]=e.at(s,o);retu
 /** kind: 'poly' (hip over any outline), 'flat' (parapet). */
 export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
-  const site=houseFloor(tile,ring,p.door,slab && !row),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
+  const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
   const measured=p.obs?.good?p.obs.eave-p.lift:0,eaveRel=mode==='flat' && measured>2.6?measured+.3:storeys*storey+(mode==='flat'?.35:.02),base=site.lo-.5,edges=ringEdges(ring,p);
   const {code,colour,rowTrim}=p.finish;
   const masonry=code===WALL.brick || code===WALL.stone,stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
-  const trim=masonry?'sill':stucco?'none':'board',trimColour=masonry?[.5,.47,.42]:style.trim;
+  const trim=masonry?'sill':stucco?'none':'board',trimColour=masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowLook(p.built?.year ?? 1975,district.group,p.f.fix);
   const loc=ring.map(q=>reg.frame.local(...q));
   let roof=null;
   if (mode==='poly') {
@@ -103,7 +106,8 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
       blocked.push({s0:s-G.width/2-.2,s1:s+G.width/2+.2,k0:0,k1:0});
       for (const k of [-1,1]) {const [lx,lz]=e.at(s+k*(G.width/2+.36),.02);sink.instance('bldgLamp',lx,y+1.8,lz,Math.atan2(e.nx,e.nz));}
     }
-    if (e===front && e.len>2) entry=frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
+    if (e===front && e.len>2) entry=frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour,shared});
+    if (entry && (row && shared.bay || flats) && !entry.porch) bayFront(entry);
     else if (e.role==='rear' && e.len>3.5 && !row) {
       const s=e.len*(.3+.4*random()),g=grade(s,1);
       if (g<floor+.2 && floor-g<1.2) {
@@ -114,7 +118,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
       }
     }
     edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
-      width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0,laid});
+      width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0,laid,stone:masonry && e===front && (row?shared.stone:old)});
     if (entry) dressFront({sink,p,tile,F:e.F,s:entry.s,y:floor,w:.96,g:grade(entry.s,.6),grade,porch:entry.porch,windows:laid,group:district.group,lawn:roomBefore(tile,...e.at(entry.s),e.nx,e.nz),
       walls:[{F:e.F,s0:.1,s1:e.len-.1,top:Math.min(topAt(.2),topAt(e.len-.2)),ground:t=>grade(t,.2)}]});
     if (mode==='flat') {
@@ -123,6 +127,20 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     }
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+eaveRel+(roof?.6:0),kind:'building'});
+
+  // The bay of a row or a two-flat, through all its floors beside the door, and the stone that ties the windows together.
+  function bayFront({s,e,blocked,topAt}) {
+    const right=s<e.len/2,free=right?e.len-s-1:s-1,w=Math.min(flats?3.3:2.5,free-.35),c=right?e.len-w/2-.3:w/2+.3,depth=.75,room=roomBefore(tile,...e.at(c),e.nx,e.nz);
+    if (w<1.9 || room<2) return;
+    const top=Math.min(topAt(c-w/2),topAt(c+w/2))-(mode==='flat'?.75:.35);
+    cantedBay({sink,F:e.F,s:c,w,depth,y0:base,top,zero:floor,style,seed,floors:Array.from({length:storeys},(_,k)=>({y:floor+k*storey,sill:.6,head:2.2})),win:{tall:1.6,living:'hung'},roof:false,code,colour});
+    if (masonry) for (let k=0;k<=storeys;k++) {
+      const y=k===storeys?top-.12:floor+k*storey+.42,cant=Math.min(depth*1.05,w*.3),b=sink.near('bldgTrim',FADE.eave),x=[FINISH.concrete,FADE.eave];
+      box(b,e.F,c-w/2+cant-.02,c+w/2-cant+.02,y,y+.13,depth-.02,depth+.05,trimColour,x,'b');
+    }
+    sink.colliders.push({type:'prism',ring:[[c-w/2,0],[c+w/2,0],[c+w/2-.7,depth],[c-w/2+.7,depth]].map(([a,t])=>e.at(a,t)),y0:base,y1:top,kind:'building'});
+    blocked.push({s0:c-w/2-.1,s1:c+w/2+.1,k0:0,k1:9});
+  }
 }
 
 export function cornice(sink,e,top,main,colour,plain=false) {
@@ -149,7 +167,7 @@ function frontDoor(o) {
   if (deck3) return {s,porch:stackedPorch(o,s)};
   // A porch needs a yard to stand in.
   const yard=row?roomBefore(tile,...e.at(s),e.nx,e.nz):9;
-  if (row && random()<.35 && storeys>=2 && e.len>4 && yard>3.4) {
+  if (row && o.shared.porch && storeys>=2 && e.len>4 && yard>3.4) {
     // Full-width porch on brick piers, the Pittsburgh and Baltimore habit.
     const d=1.9,b=sink.buf('bldgTrim'),lo=Math.min(grade(.3,d),grade(e.len-.3,d),grade(e.len/2,d))-.5,ey=floor+2.6;
     box(b,e.F,.05,e.len-.05,lo,floor-.05,0,d,style.foundation,[FINISH.concrete,0],'bd');
@@ -179,7 +197,7 @@ function frontDoor(o) {
   sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
   if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,luminance(colour)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
   fitDoorNumber(sink);
-  return {s,porch:null};
+  return {s,porch:null,e,blocked,topAt:o.topAt};
 }
 
 /** Fit a level landing and its actual downhill treads inside the setback. */

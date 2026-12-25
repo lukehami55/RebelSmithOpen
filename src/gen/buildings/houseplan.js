@@ -5,7 +5,7 @@ import {decompose} from './wings.js';
 import {wallFaces,runs} from './faces.js';
 import {nearestOnLine} from './poly.js';
 import {fitRoofs} from './rooffit.js';
-import {addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
+import {addBay,addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
 import {readEvidence} from '../ground/evidence.js';
 import {approach,bayCentre,singleLane} from './frontage.js';
 import {rng} from '../../core/rng.js';
@@ -56,8 +56,10 @@ function pavedInFront(tile,f,run,s0,s1,drives) {
   return known>n*.5?hard/known:.35;
 }
 
-export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint}) {
+export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint,year=1975}) {
   if (area<(old?185:112) || hasDetached && area<230) return null;
+  // Before cars there was no garage in the house; a drive goes by it to the yard.
+  if (year<1928 && !(hint?.strong && area>260)) return null;
   let best=null;
   const reachMax=list[0]?.reach ?? 0,total=list.reduce((s,r)=>s+r.len,0);
   for (const run of list) {
@@ -89,9 +91,13 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
   return best;
 }
 
-export function chooseDoor(list,garage,{old,symmetric,random}) {
+export function chooseDoor(list,garage,{old,symmetric,random,year=1975,tall=false}) {
   let best=null;
   for (const run of list) {
+    // The narrow front bump of an old house is its porch, and the door is behind it.
+    const porch=old && list.some(q=>q!==run && run.reach-q.reach>1 && run.reach-q.reach<3.5) && run.len>1.9?.7:0;
+    // Centre doors came with the colonial revival; the narrow houses before it had theirs at one side.
+    const centred=tall && year>1916 && year<1988 && !(garage && garage.run===run) && run.len>8 && run.len<15.5,sided=old && !centred && run.len>5.5 && run.len<11.5;
     const parts=garage && garage.run===run?[[.3,garage.s-garage.w/2-.55],[garage.s+garage.w/2+.55,run.len-.3]]:[[.3,run.len-.3]];
     for (const [a,b] of parts) {
       const len=b-a;
@@ -100,7 +106,7 @@ export function chooseDoor(list,garage,{old,symmetric,random}) {
       const beside=garage?[a+.9+Math.min(.5,len*.1),b-.9-Math.min(.5,len*.1)]:[a+1.2,b-1.2,(a+b)/2];
       for (const s of symmetric || len<3.4?[(a+b)/2]:[...beside,(a+b)/2]) {
         if (s<a+.65 || s>b-.65) continue;
-        let score=Math.min(len,7)*.12+random()*.12-(run.rot?.2:0);
+        let score=Math.min(len,7)*.12+random()*.12-(run.rot?.2:0)+porch+(centred && Math.abs(s-run.len/2)<.6?.8:0)-(sided && Math.abs(s-run.len/2)<run.len*.17?.35:0);
         if (garage) {
           const gx=garage.run.u0+garage.run.ru*garage.s,gz=garage.run.v0+garage.run.rv*garage.s;
           const d=Math.hypot(run.u0+run.ru*s-gx,run.v0+run.rv*s-gz);
@@ -131,7 +137,7 @@ function doorNear(list,[u,v]) {
  */
 export function chooseEntry(list,o) {
   const own=salt=>rng(((o.seed ?? 0)^salt)>>>0),garage=o.noGarage?null:chooseGarage(list,{...o,random:own(0x6a09)}),random=own(0xbb67),symmetric=!garage && Boolean(o.tall) && random()<.6;
-  return {garage,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,area:o.area})};
+  return {garage,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,year:o.year,tall:Boolean(o.tall)})};
 }
 const wingsOf=({reg,skew})=>{const dec=skew ?? (reg.orthogonal?decompose(reg.local):null);return dec && dec.coverage>=(skew?.88:.95)?dec.wings:null;};
 const flatRuns=(wings,front)=>{const flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));return frontRuns(flat,front);};
@@ -167,19 +173,25 @@ export function designHouse(o) {
   // Rooms in the roof need the height for them.
   const attic=massing.form==='cape',maxRise=attic?4.1:storeys<=1?3.1:3.5;
   if (attic) slope=Math.max(slope,.72);
-  slope=Math.min(slope,maxRise/(short/2));
+  // The type of the house has its own roof, where nobody measured or mapped one.
+  const own=!seen && !mappedForm(o.b) && o.look?.roof;
+  if (own) {
+    hipped=own.hip;slope=like?.slope?(like.slope+own.slope)/2:own.slope*(.94+(slope*100%7)/50);
+    if (own.across!==null) axis=own.across?across:alongFront;
+  }
+  slope=Math.min(slope,maxRise/((own?(axis==='u'?D:W):short)/2));
   if (o.style.roofCode===1) slope=Math.min(slope,.42);
   if (seen && seen.pitch>7) slope=Math.max(.1,Math.min(1.5,Math.round(Math.tan(seen.pitch*Math.PI/180)*24)/24));
   const form=!seen && mappedForm(o.b);
   const profile=form && mappedProfile(o.b,form,o.f,wings[0],slope,maxRise);
   if (profile) ({axis,hipped,slope}=profile);
   let eave=eaveFor(storeys);
-  if (seen) eave=Math.max(2.2,seen.eave+slope*district.over*.5);
+  const ov=o.look?.over ?? district.over;
+  if (seen) eave=Math.max(2.2,seen.eave+slope*Math.min(.6,ov)*.5);
   else if (massing.mapped) {
     const now=eave+slope*short/2*.45;
     eave+=Math.max(-.12,Math.min(.35,(massing.mapped-now)*.5));
   }
-  const ov=district.over,rake=hipped?ov:Math.min(ov,.32);
   const solids=[finish(solid({rect:m.slice(),rot:wings[0].rot,eave,slope,axis,type:profile?.type ?? 'gable',
     rise:profile?.rise,hip:hipped?[true,true]:[false,false],hipped,storeys,main:true}))];
   if (profile && o.b.height>0) {
@@ -198,7 +210,7 @@ export function designHouse(o) {
       s={...s,hip,hipped:hip[0] || hip[1]};
     }
     // Overhangs follow the piece: eaves overhang more than rakes; ends buried in a parent have none.
-    const r=s.hipped?ov:Math.min(ov,.32),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
+    const r=s.hipped?ov:Math.min(ov,o.look?.brackets?.62:.32),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
     if (s.type!=='shed' && s.hip) {
       const [a,b]=s.axis==='u'?[2,0]:[3,1];
       if (s.hip[0]) over[a]=ov;if (s.hip[1]) over[b]=ov;
@@ -234,7 +246,9 @@ export function designHouse(o) {
       if (cross) {
         ax=normalU?'u':'v';
         const rises=s*width/2;
-        if (low && (depth<2.6 || width>depth*2.4 && width>7) || !low && depth<1.1 && width>7.5) {
+        // Since the eighties the garage that stands before a house has had its own gable to the street.
+        const showy=side===front && depth>.9 && /several|double/.test(o.look?.gables ?? '');
+        if (!showy && low && (depth<2.6 || width>depth*2.4 && width>7) || !low && depth<1.1 && width>7.5) {
           type='shed';rise=(side+2)%4;
           s=low?Math.min(.3,(p.eave-e-.35)/Math.max(.8,depth)):Math.min(slope,.5/depth);
         } else {
@@ -299,6 +313,7 @@ export function designHouse(o) {
     door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
   if (!fit && !profile) addFrontGable(plan,o,list,garage,door);
   if (!profile) addDormers(plan,o,rng(((o.seed ?? 0)^0x3c6e)>>>0));
+  addBay(plan,o,door);
   addPorch(plan,o,door);
   addBrow(plan,o,garage);
   return plan;
@@ -306,7 +321,7 @@ export function designHouse(o) {
 
 /** A row of attached units behind one roof: door and garage per unit, cross gables in rhythm. */
 export function designTownhouse(o) {
-  const plan=designHouse({...o,noGarage:true,old:false,massing:{...o.massing,mapped:0}});
+  const plan=designHouse({...o,noGarage:true,noPorch:true,old:false,massing:{...o.massing,mapped:0}});
   if (!plan) return null;
   plan.solids=plan.solids.filter(s=>(!s.decor || plan.measured) && !s.porch);
   plan.porch=null;plan.doors=[];plan.garages=[];
