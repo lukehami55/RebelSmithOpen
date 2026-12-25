@@ -148,7 +148,7 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
 }
 
 /** Positions along a run, kept clear of blocked stretches. */
-function columns(a,b,spacing,blocked,minGap=.7,odd=false,fill=false) {
+function columns(a,b,spacing,blocked,minGap=.7,odd=false,fill=null) {
   const len=b-a;
   if (len<1.3) return [];
   let n=Math.max(1,Math.round((len-.4)/spacing));
@@ -161,9 +161,9 @@ function columns(a,b,spacing,blocked,minGap=.7,odd=false,fill=false) {
   }
   if (fill && blocked.length) {
     // Beside a chimney or a door a wide stretch of wall still gets its window.
-    let from=a;
-    for (const [p,q] of [...blocked.slice().sort((x,y)=>x[0]-y[0]),[b,b]]) {
-      if (p-from>1.4 && !out.some(s=>s>from && s<p)) out.push((from+p)/2);
+    let from=fill[0];
+    for (const [p,q] of [...blocked.slice().sort((x,y)=>x[0]-y[0]),[fill[1],fill[1]]]) {
+      if (p-from>1.25 && !out.some(s=>s>from && s<p)) out.push((from+p)/2);
       from=Math.max(from,q);
     }
     out.sort((x,y)=>x-y);
@@ -209,7 +209,7 @@ export function layoutWindows(o) {
       floors.forEach((fl,k)=>{
         if (fl.low && !ground) return;
         const here=blocked.filter(b=>b[2]>fl.y+fl.sill-.1);
-        const cols=fl.dormer && len<2.4?[(r.s0+r.s1)/2]:columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd,Boolean(W) && role==='front');
+        const cols=fl.dormer && len<2.4?[(r.s0+r.s1)/2]:columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd,W && role==='front'?[r.s0+.3,r.s1-.3]:null);
         cols.forEach((c,i)=>{
           if (o.clearance(face,c)<(old?1:1.35)) return;
           if (role==='side' && random()<(k?.18:.3)) return;
@@ -241,8 +241,12 @@ export function layoutWindows(o) {
           for (const z of o.zones ?? []) {
             if (z.side!==face.side || Math.abs((z.u-l.u)*l.nu+(z.v-l.v)*l.nv)>.4) continue;
             const zc=(z.u-l.u)*l.ru+(z.v-l.v)*l.rv;
-            if (c+w/2+.15>zc-z.w/2 && c-w/2-.15<zc+z.w/2 && y1>z.y0 && y0<z.y1) {
-              if (y1-.3<z.y1 && y0<z.y0) y1=Math.min(y1,z.y0);else y0=Math.max(y0,z.y1);
+            // A gabled porch roof falls away to its sides.
+            const top=z.y1-(z.fall ?? 0)*Math.max(0,Math.abs(c-zc)-w/2);
+            if (c+w/2+.15>zc-z.w/2 && c-w/2-.15<zc+z.w/2 && y1>z.y0 && y0<top) {
+              if (y1-.3<top && y0<z.y0) y1=Math.min(y1,z.y0);
+              // Over a high porch roof the window moves up with its head, as far as the wall goes.
+              else {y0=Math.max(y0,top);if (y1-y0<1.05) y1=Math.max(y1,Math.min(limit,y0+1.05));}
             }
           }
           if (y1-y0<(fl.short || fl.dormer || style===OPEN.small?.5:.78)) return;

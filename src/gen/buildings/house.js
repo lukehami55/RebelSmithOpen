@@ -134,7 +134,7 @@ export function buildHouse(sink,p,tile,ctx) {
     const q=d.porch,[u0,v0,u1,v1]=q.rect,[nu,nv]=SIDE[q.side],strip={side:q.side,u:(u0+u1)/2-nu*(u1-u0)/2,v:(v0+v1)/2-nv*(v1-v0)/2,w:q.w+.6};
     if (q.inset) zones.push({...strip,y0:porchBeam(d)-.12,y1:30});
     else if (q.deck) zones.push({...strip,y0:q.deck-.25,y1:q.deck+.2});
-    if (roof) zones.push({...strip,y0:roof.eave-.25,y1:roof.eave+roof.slope*(q.gable?q.w/2:q.depth)+.22});
+    if (roof) zones.push({...strip,y0:roof.eave-.25,y1:roof.eave+roof.slope*(q.gable?q.w/2:q.depth)+.22,fall:q.gable?roof.slope:0});
   }
   const attics=d.porch?.inset?porchWalls(sink,place,d,style,seed,porchBeam(d)).map(face=>({face,over:porchBeam(d)-.3})):[];
   // The upper floor of a garrison house stands out over the lower one, under the eave.
