@@ -3,10 +3,11 @@
 // or three high-tension cables on posts 3.2 m apart), turned down into the ground at its ends.
 import {MeshBuilder} from '../../core/packets.js';
 import {rise,TAPER} from './medians.js';
+import {TOP,guardPost,wBeam} from './guard-rail.js';
 
-const TALL=.82,CURB=.16,STEEL=[.5,.51,.5],POST=[.42,.43,.42];
+const TALL=.82,CURB=.16,STEEL=[.3,.31,.31],POST=[.25,.258,.26];
 // Post spacing, post height, and the rails: [height of the middle, height, depth] each.
-const STEELS={guard:{every:1.905,post:.72,rails:[[.62,.31,.08]],face:.2},cable:{every:3.2,post:.86,rails:[[.53,.025,.025],[.65,.025,.025],[.77,.025,.025]],face:0}};
+const STEELS={guard:{every:1.905,post:.72,rails:[[TOP-.156,.312,.083]],face:.275},cable:{every:3.2,post:.86,rails:[[.53,.025,.025],[.65,.025,.025],[.77,.025,.025]],face:0}};
 // [half width, height] from the foot of the near face to the middle of the top.
 const BARRIER=[[.31,-.22],[.31,.08],[.19,.33],[.11,TALL],[-.02,TALL]];
 
@@ -73,19 +74,27 @@ function steelRun(spec,list,[w,n,e,s],field,mesh,colliders) {
     const ka=Math.min(1,a.p.in/TAPER),kb=Math.min(1,b.p.in/TAPER);
     if (own((a.x+b.x)/2,(a.z+b.z)/2)) {
       const ox=-(b.z-a.z)/l,oz=(b.x-a.x)/l;
-      for (const side of spec.face?[-1,1]:[0]) for (const [mid,h,d] of spec.rails) {
-        const o=side*(spec.face+d/2);
-        bar(mesh,[a.x+ox*o,a.y+mid*ka-h/2*ka,a.z+oz*o],[b.x+ox*o,b.y+mid*kb-h/2*kb,b.z+oz*o],d,Math.max(.02,h*Math.min(ka,kb)),STEEL);
+      if (spec.face) for (const side of [-1,1]) {
+        const f=[ox*side,oz*side];
+        wBeam(mesh,[a.x,a.y,a.z],[b.x,b.y,b.z],f,f,{ta:.05+(TOP-.05)*ka,tb:.05+(TOP-.05)*kb,sa:.3+.7*ka,sb:.3+.7*kb,o:spec.face});
+      } else for (const [mid,h,d] of spec.rails) {
+        bar(mesh,[a.x,a.y+mid*ka-h/2*ka,a.z],[b.x,b.y+mid*kb-h/2*kb,b.z],d,Math.max(.02,h*Math.min(ka,kb)),STEEL);
       }
       const top=Math.max(...spec.rails.map(([m,h])=>m+h/2));
       if (Math.min(ka,kb)>.3) colliders.push({type:'prism',kind:'wall',material:'metal',y0:Math.min(a.y,b.y)-.2,y1:Math.max(a.y,b.y)+top,
-        ring:[[a.x+ox*.25,a.z+oz*.25],[b.x+ox*.25,b.z+oz*.25],[b.x-ox*.25,b.z-oz*.25],[a.x-ox*.25,a.z-oz*.25]]});
+        ring:[[a.x+ox*.34,a.z+oz*.34],[b.x+ox*.34,b.z+oz*.34],[b.x-ox*.34,b.z-oz*.34],[a.x-ox*.34,a.z-oz*.34]]});
     }
     for (;next<=along+l;next+=spec.every) {
       const t=(next-along)/l,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,y=a.y+(b.y-a.y)*t,k=Math.min(1,(a.p.in+(b.p.in-a.p.in)*t)/TAPER);
       if (!own(x,z) || k<.15) continue;
+      if (spec.face) {
+        // Steel posts with a block to either side carry the two beams back to back.
+        const f=[-(b.z-a.z)/l,(b.x-a.x)/l];
+        for (const side of [-1,1]) {const g=f.map(v=>v*side);guardPost(mesh,[x+g[0]*spec.face,y,z+g[1]*spec.face],g,side>0?{rail:'w',post:'steel'}:{rail:'w',post:'none'},.05+(TOP-.05)*k);}
+        continue;
+      }
       const ux=(b.x-a.x)/l*.04,uz=(b.z-a.z)/l*.04;
-      bar(mesh,[x-ux,y-.1,z-uz],[x+ux,y-.1,z+uz],spec.face?.15:.08,.1+spec.post*k,POST);
+      bar(mesh,[x-ux,y-.1,z-uz],[x+ux,y-.1,z+uz],.08,.1+spec.post*k,POST);
     }
     along+=l;
   }

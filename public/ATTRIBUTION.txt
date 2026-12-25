@@ -83,6 +83,10 @@ Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures 
 https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
 Both models: https://creativecommons.org/licenses/by/4.0/
 Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
-People: built from MakeHuman CC0 assets.
+People: built from MakeHuman CC0 assets, with garments from the MakeHuman community asset packs (refitted, simplified, recoloured):
+hooded jacket and shorts by Elvaerwyn, jumpers, dresses, knitted hat and oxford shoes by Mindfront, jeans by punkduck, CC BY 4.0;
+women's jeans, winter coat, running shoes, sneakers and glasses by punkduck, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/);
+polo shirt by namuhekam, suit, wool trousers, boots, flats, cap shape and bobbed hair by MargaretToigo, CC0.
+https://static.makehumancommunity.org/assets/assetpacks.html
 The giant (creature.glb): original, made for this game by its own scripts; no outside source.
 Full game asset notes and licence texts: assets/game/SOURCES.md.

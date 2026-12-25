@@ -24,7 +24,7 @@ function fingerprint(result) {
 
 test('descriptor identities, baseline plant membership, source references and colours',()=>{
   assert.equal(new Set(existing.map(e=>e.id)).size,existing.length);
-  assert.equal(Object.keys(BASE_FORM_SIZE).length,31);assert.equal(Object.keys(SPECIES).length,63);
+  assert.equal(Object.keys(BASE_FORM_SIZE).length,35);assert.equal(Object.keys(SPECIES).length,63);
   const plants=existing.filter(e=>e.preview && e.family==='Plants');
   assert.deepEqual(plants.map(e=>e.preview().plant.form).sort(),Object.keys(BASE_FORM_SIZE).sort());
   for(const [name,[form]] of Object.entries(SPECIES)) {

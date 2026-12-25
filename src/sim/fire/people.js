@@ -1,11 +1,13 @@
 // The people who live here, all of them out long ago: they stand together at the kerb well clear of the fire, watch it, point, and cheer
 // when a home is saved. Never anyone at a door or a window, and never anyone hurt; whoever is caught by the water ducks and laughs.
 import * as THREE from 'three';
-import {createCrowd,clipRow,PEOPLE} from '../../game/character/crowd.js';
+import {createCrowd,clipRow} from '../../game/character/crowd.js';
+import {dressFor,someone} from '../../game/character/wardrobe.js';
+import {env} from '../../render/environment.js';
+import {rng} from '../../core/rng.js';
 import {discOverlap} from '../../game/physics/shapes.js';
 import {clamp,wrap} from '../../game/core/math.js';
 
-const SHIRTS=[[.82,.82,.8],[.2,.23,.3],[.12,.2,.42],[.5,.12,.1],[.16,.32,.2],[.62,.52,.36],[.4,.46,.56],[.72,.58,.2],[.4,.24,.36]],HAIRS=[[1,1,1],[.75,.7,.65],[.55,.5,.45],[1.1,1,.85],[.4,.38,.36]];
 /** Nearer to a seat that could burn than this nobody stands. */
 const CLEAR=7.5;
 const overlap={depth:0,nx:0,nz:0,px:0,pz:0},up=new THREE.Vector3(),fore=new THREE.Vector3();
@@ -30,7 +32,7 @@ const point={frames:16,pose(p,u) {
 }};
 
 export function createResidents({scene,assets,view,random:R}) {
-  const crowd=createCrowd(scene,assets,{extra:[cheer,point]}),people=[];
+  const crowd=createCrowd(scene,assets,{extra:[cheer,point]}),people=[],looks=rng(4417);
   let joy=0,clock=0;
   const r=(a,b)=>a+R()*(b-a);
   /** Whether someone could stand here: level open ground, off the road, clear of everything solid and of every home that may burn. */
@@ -71,7 +73,8 @@ export function createResidents({scene,assets,view,random:R}) {
       for (let i=0,tries=0;i<n && tries<30;tries++) {
         const a=R()*6.283,d=.55+R()*1.7,x=at.x+Math.cos(a)*d,z=at.z+Math.sin(a)*d,y=ground(x,z,at.y,seats,road);
         if (y===null || people.some(p=>Math.hypot(p.x-x,p.z-z)<.68)) continue;
-        people.push({id:people.length,type:PEOPLE[Math.floor(R()*PEOPLE.length)],x,y,z,home:{x,z},yaw:0,scale:.94+R()*.11,shirt:SHIRTS[Math.floor(R()*SHIRTS.length)],hair:HAIRS[Math.floor(R()*HAIRS.length)],anim:[0,0,0,0],transition:[0,0],t:R()*9,pace:r(.85,1.15),act:'idle',left:r(0,4),shy:R(),soaked:0});
+        const type=someone(looks,k=>people.length<2 || k!==people.at(-1).type && k!==people.at(-2).type);
+        people.push({id:people.length,type,dress:dressFor(type,{temp:env.season?.tempC ?? 15,hour:21,weekend:true,R:looks}),x,y,z,home:{x,z},yaw:0,scale:.94+R()*.11,anim:[0,0,0,0],transition:[0,0],t:R()*9,pace:r(.85,1.15),act:'idle',left:r(0,4),shy:R(),soaked:0});
         i++;
       }
     }

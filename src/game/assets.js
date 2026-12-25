@@ -11,6 +11,7 @@ export function createAssets(renderer,{base='assets/game/'}={}) {
   const loader=new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   const cache=new Map();
   return {
+    renderer,
     load(name) {
       if (!cache.has(name)) cache.set(name,loader.loadAsync(root+name).catch(e=>{console.warn(`game asset ${name}: ${e.message}`);return null;}));
       return cache.get(name);

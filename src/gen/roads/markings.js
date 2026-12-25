@@ -35,7 +35,7 @@ export class Paint {
       this.n[0]=this.n[2]=0;this.n[1]=1;
     } else {
       this.position.push(x,this.level==='walk'?this.field.height(x,z)+.006:this.field.base(x,z)+LIFT+(this.lift ?? 0),z);
-      this.field.normal(x,z,this.n);
+      if (!this.alpha) this.field.normal(x,z,this.n); // the lane sheet takes no light
     }
     this.normal.push(...this.n);
     this.color.push(...c);
@@ -95,7 +95,7 @@ export class Paint {
     if (!this.index.length) return null;
     const position=new Float32Array(this.position),b=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
     for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {b[a]=Math.min(b[a],position[k+a]);b[a+3]=Math.max(b[a+3],position[k+a]);}
-    return {material,position,normal:Int16Array.from(this.normal,v=>Math.round(v*32767)),uv:null,
+    return {material,position,normal:Int16Array.from(this.normal,v=>Math.round(v*32767)),uv:this.uv?new Float32Array(this.uv):null,
       color:Uint8Array.from(this.color,v=>Math.round(v*255)),...(this.alpha?{colorSize:4}:{}),index:new Uint32Array(this.index),castShadow:false,receiveShadow:true,lod:'all',bounds:b};
   }
 }
@@ -279,8 +279,8 @@ export function arrowStations(edge,arm,stop,L,bay) {
 
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null,landings=[]) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
-  // (roads-y3 wear) Tyre tracks: their own see-through layer (colour and alpha per vertex), laid with the lane lines (sections.js).
-  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;}
+  // The lane sheet: a see-through layer of its own, laid with the lane lines (sections.js laneSheet).
+  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;paint.wear.uv=[];}
   // Nothing is painted where the pavement gave way to something else.
   const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
   // Mapped crosswalks away from the junction arms that paint their own (drawn below): the street's lines stop a metre short of them too.
@@ -371,6 +371,8 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=surfaceOf(edge,structures,field);
+    // Traffic wears a deck as it wears the road before it.
+    if (paint.wear) paint.wear.over=edge.bridge?paint.over:null;
     paint.off=edge.bridge?null:off;
     const A=armOf(edge,edge.a,'a'),B=armOf(edge,edge.b,'b');
     const receiving=edge.a.divider && edge.b.channelised && !edge.link;

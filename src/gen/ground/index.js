@@ -44,7 +44,7 @@ import {looseLots} from './lots/finish.js';
 import {backFittedRows} from './lots/backing.js';
 import {paintAirfield} from '../rural/paint-air.js';
 import {pavementAge} from './age.js';
-import {repairStrips} from './road-wear.js';
+import {repairStrips,sheetAge} from './road-wear.js';
 import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
@@ -310,7 +310,8 @@ export function* groundSteps(tile) {
   paintCrossings(paint,rails,WHITE,warnings);
   railLetters(paint,warnings);
   push(paint.packet());
-  push(paint.wear?.packet('wear'));
+  const sheet=paint.wear?.packet('wear');
+  push(sheet);
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});
   meshes.push(...decks.meshes);
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
@@ -342,6 +343,7 @@ export function* groundSteps(tile) {
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...cars.colliders],

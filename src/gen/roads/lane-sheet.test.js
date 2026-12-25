@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildNetwork} from './network.js';
+import {paintLines,SHEET} from './sections.js';
+import {Paint} from './markings.js';
+import {sheetAge} from '../ground/road-wear.js';
+
+const road=facts=>buildNetwork([{id:'r',osm:7,name:'Main',points:[[0,0],[160,0]],cls:'secondary',oneway:0,level:0,facts,box:[0,0,160,0]}]).edges[0];
+function sheet(edge,bounds=[-10,-20,170,20],[a,b]=[0,edge.length]) {
+  const paint=new Paint(bounds,{base:()=>0,normal:()=>{}});
+  paint.wear=Object.assign(new Paint(bounds,paint.field),{uv:[]});
+  paintLines(paint,edge,a,b);
+  return paint.wear.packet('wear');
+}
+const corners=p=>Array.from({length:p.position.length/3},(_,i)=>({x:p.position[i*3],z:p.position[i*3+2],u:p.uv[i*2],v:p.uv[i*2+1],k:p.color[i*4]/255,what:p.color[i*4+2],side:p.color[i*4+3]/255*16}));
+
+test('every lane carries a ribbon measured from the middle of its own traffic',()=>{
+  const list=corners(sheet(road({lanes:4}))),row=list.filter(q=>Math.abs(q.x-80)<.01);
+  const middles=[...new Set(row.filter(q=>q.u===0 && q.k>0).map(q=>q.z.toFixed(1)))];
+  assert.equal(middles.length,4);
+  // A joint is drawn at the lane's right side: every lane says how far that is.
+  for (const q of row.filter(q=>q.k>0)) assert.ok(q.side>1.2 && q.side<2.6,`side ${q.side}`);
+  assert.ok(row.some(q=>q.what&SHEET.joint) && row.some(q=>!(q.what&SHEET.joint)));
+  // Four lanes, four numbers: no two side by side are patched alike.
+  assert.equal(new Set(row.filter(q=>q.k>0 && !(q.what&SHEET.shoulder)).map(q=>Math.floor(q.what/SHEET.lane))).size,4);
+});
+
+test('two tiles that share a street lay the same pattern on it',()=>{
+  const edge=road({lanes:2}),at=(list,x)=>{
+    // metres along the street of the pattern at x, read off the ribbon's middle row
+    const row=list.filter(q=>q.u===0).sort((a,b)=>a.x-b.x),j=row.findIndex(q=>q.x>=x),a=row[j-1],b=row[j];
+    return a.v+(b.v-a.v)*(x-a.x)/(b.x-a.x || 1);
+  };
+  const west=corners(sheet(edge,[-10,-20,90,20])),east=corners(sheet(edge,[70,-20,170,20]));
+  for (const x of [75,80.5,87]) assert.ok(Math.abs(at(west,x)-at(east,x))<1e-3);
+});
+
+test('a concrete street is told apart from asphalt, and the pavement\'s age is filled in afterwards',()=>{
+  const slab=sheet(road({lanes:2,surface:'concrete'})),plain=sheet(road({lanes:2}));
+  assert.ok(corners(slab).every(q=>q.what&SHEET.slab));
+  assert.ok(corners(plain).every(q=>!(q.what&SHEET.slab)));
+  const before=[...plain.color];
+  sheetAge(plain,cover(.8));
+  const n=plain.color.length/4;
+  for (let i=0;i<n;i++) {
+    assert.ok(Math.abs(plain.color[i*4+1]-204)<=2);
+    for (const c of [0,2,3]) assert.equal(plain.color[i*4+c],before[i*4+c]);
+  }
+});
+/** A cover map that says one age everywhere. */
+function cover(age) {
+  const size=4,data=new Uint8Array(size*size*3*4);
+  for (let i=0;i<size*size;i++) data[(2*size*size+i)*4+1]=Math.round(age*255);
+  return {data,size,bounds:[-20,-20,180,180]};
+}

@@ -17,6 +17,8 @@ export function sheet(outline,cell,x,y,z) {
   }
   return g.translate(x,y,z);
 }
+/** The same face turned over left to right. */
+const turned=g=>{const uv=g.attributes.uv,mid=[...uv.array].filter((v,i)=>i%2===0),lo=Math.min(...mid),hi=Math.max(...mid);for (let i=0;i<uv.count;i++) uv.setX(i,lo+hi-uv.getX(i));return g;};
 export const panel=(w,h,cell,x,y,z)=>sheet(rectangle(w,h),cell,x,y,z);
 // The negative UV band describes the holes in metres, shared by all punched steel posts.
 export function post(h,square=false) {
@@ -41,6 +43,10 @@ export function signKinds(make) {
     'sign.speed':sign(clipped(.61,.762,.035),2,2.15,2.42,140),
     'sign.street':make([post(2.60,true),blade(1.02,.18,2.70,Math.PI/2),blade(1.02,.18,2.90),box(.03,.05,.03,C.steel,0,2.80,0)],130),
     'sign.yield':sign(yieldShape,16,2.29,2.47,150),'sign.crossing':sign(diamond,17,2.26,2.56,150),
+    ...Object.fromEntries([['',g=>g],['.left',turned]].flatMap(([k,face])=>[
+      ['sign.curve'+k,make([post(2.56),slab(diamond,.012,C.galv,0,2.26,.005),face(sheet(diamond,32,0,2.26,.012))],150)],
+      ['sign.chevron'+k,make([post(2.0),slab(clipped(.457,.61,.02),.012,C.galv,0,1.62,.005),face(sheet(clipped(.457,.61,.02),33,0,1.62,.012))],140)]])),
+    'sign.arrows':make([post(1.9).translate(-.4,0,0),post(1.9).translate(.4,0,0),slab(clipped(1.2192,.6096,.03),.012,C.galv,0,1.55,.005),sheet(clipped(1.2192,.6096,.03),34,0,1.55,.012)],150),
     'sign.oneway':sign(clipped(.9144,.3048,.024),18,2.3,2.38,140,true),
     'sign.parking':sign(clipped(.305,.457,.02),19,2.15,2.3,120,true)
   };
