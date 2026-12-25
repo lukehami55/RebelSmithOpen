@@ -138,7 +138,9 @@ export function edgeReader({roads,paths,imagery,housing}) {
   const habit=walkHabit({roads,paths});
   return (road,stretch,section,paint=true)=>{
     const {x,z}=pointAt(stretch,lengthOf(stretch)/2),mapped=mappedWalks(stretch,paths),told=taggedWalks(road);
-    const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,imagery)}));
+    // Out of town the pale strip beside a road is its gravel shoulder, not a walk.
+    const open=housing?.town && !housing.town(x,z) && section.density<6;
+    const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,open?null:imagery)}));
     const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
     return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:Math.max(...walks.map(w=>w.band.score)),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};

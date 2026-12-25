@@ -281,8 +281,8 @@ const KINDS={
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
-    float tone=mix(.062,.228,age);
-    flatColor=uneven(mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone,n,max(length(gDx),length(gDy)),.18);
+    float tone=.045+.255*pow(age,1.3);
+    flatColor=uneven(vec3(1.,.992-.012*age,.985-.075*age)*tone,n,max(length(gDx),length(gDy)),.18);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -486,6 +486,14 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
 // Concrete contraction joints, running bond and aggregate. Keep joints fixed in the world
 // and attenuate subpixel courses before they shimmer. uv.x is constant on each piece.
 const ROAD_FINISH=/* glsl */`
+    if (vFinish>6.5) {
+      // Chips the size of a fingernail, rolled into sprayed tar: the region's own stone, coarse and open, dark between.
+      float px=max(length(gDx),length(gDy)),stony=1.-smoothstep(.05,.16,px);
+      vec3 chip=mix(vec3(1.,.975,.92),pal[5]/max(.02,dot(pal[5],vec3(.3,.59,.11))),.4);
+      flatColor=uneven(chip*mix(.1,.265,age),n,px,.2);
+      near=flatColor;
+      if (f<1. && stony>0.) near*=(1.+(stones(n*.62)-1.)*stony*1.9)*(1.+.75*grit(n*.7)+.55*grit(n*.83+7.3));
+    }
     if (vFinish>.5 && vFinish<2.5) {
       // Crushed stone and earth: the region's own, as light as the aerial shows this road (age). Wheels pack fines into two
       // pale smooth paths a lane and throw the loose stone into the ridge between them and out to the edges.

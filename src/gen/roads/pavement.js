@@ -5,12 +5,15 @@ import {hashString} from '../../core/rng.js';
 import {decide} from '../../world/feature-evidence.js';
 import {readingStretch} from './network.js';
 import {CONCRETE_SHARE} from './pavement-table.js';
-import {roadFinish} from './surface.js';
+import {CHIPS,roadFinish} from './surface.js';
 
 const CLASS={motorway:0,trunk:1,primary:2,secondary:3,tertiary:4,residential:5,unclassified:5,living_street:5};
 // Worn asphalt shows its stone. Basalt, trap and greenstone of both coasts' uplands are dark, the limestone and dolomite between the
 // Appalachians and the plains pale; in the dry West the sun bleaches the binder. FIPS codes. Seen in 319 street photographs too.
 const DARK=new Set([9,10,11,15,16,24,25,34,41,42,44,51,53]),PALE=new Set([1,5,12,17,18,19,20,21,29,31,39,40,46,47,48,55]),SUN=new Set([4,8,30,32,35,49,56]);
+// Who sprays tar and strews chips on the roads of the country instead of laying new asphalt: of ten such roads about six across the plains, the
+// mountains and Texas, one or two in New England and the corn belt's concrete states, four elsewhere. Practice as highway people tell it, not a count.
+const CHIPPED=new Set([4,8,16,20,30,31,32,35,38,40,41,46,48,49,53,56]),SELDOM=new Set([9,10,11,12,15,19,23,24,25,33,34,44,50]),QUIET={trunk:.3,primary:.45,secondary:.75};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const luck=(text,salt)=>(hashString(`${salt}|${text}`)>>>0)/4294967296;
 /** Of a bell curve with spread 1: the sum of three draws. */
@@ -50,15 +53,25 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
 }
 
 /**
- * How worn and pale asphalt looks, 0 (laid this year) to 1 (bleached). The photograph says little of it (rank correlation .17 with 204
- * streets seen from the ground), the stone of the region most (.5); the rest is each street's own year. How
- * great the road is does not come in here: the shader says that, and a way may change its class where its pavement runs on.
+ * How worn and pale asphalt looks, 0 (laid this year) to 1 (bleached). Of 248 asphalt streets seen from the ground the stone of the region
+ * tells most (rank correlation .55 in one half of them, .58 in the other). An aerial tells next to nothing more, held against the paint, the
+ * grass or the brightest things in the same picture (.06 at best): it is older than the coat. The year of the last works moves it where the
+ * inventory has one; the rest is each street's own. How great the road is does not come in here: the shader says that, and a way may
+ * change its class where its pavement runs on.
  */
-export function asphaltLevel({state=0,name='',light=null}) {
+export function asphaltLevel({state=0,name='',light=null,pave=null}) {
   const stone=DARK.has(state)?-.13:PALE.has(state)?.12:SUN.has(state)?.1:0;
-  if (name && luck(name,'seal')<.07) return .07+.1*luck(name,'sealed');
-  return clamp(.5+stone+.04*clamp(((light ?? 160)-150)/25,-2.5,2.5)+(name?.17*bell(name,'year'):0),.06,.94);
+  if (name && !pave?.year && luck(name,'seal')<.08) return .03+.1*luck(name,'sealed');
+  // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
+  const since=pave?.year?clamp((2025-pave.year)/14,0,1):null,known=since==null?0:.5*(Math.sqrt(since)-.72)+(pave.worn?.06:0);
+  return clamp(.5+stone+known+.04*clamp(((light ?? 160)-150)/25,-2.5,2.5)+(name?(since==null?.23:.15)*bell(name,'year'):0),.02,.98);
 }
+/** What a level gives back of the light (render/ground-materials.js has the same line). */
+export const asphaltTone=level=>.045+.255*level**1.3;
+
+/** Is this street of the country chip sealed? known: {state, name, aadt}. */
+export const chipped=({state,name='',way='',cls,aadt=0,pave=null})=>CLASS[cls]>0 && !(aadt>6000) && pave?.stone!==4 &&
+  luck(name || `way ${way}`,'chips')<(CHIPPED.has(state)?.6:SELDOM.has(state)?.15:.4)*(QUIET[cls] ?? 1);
 
 const place=(housing,[x,z])=>housing?.at?.(x,z)?.state ?? 0;
 // The survey counts a street as a town's by the people around, not by the houses along it: a works road is a town street.
@@ -69,29 +82,37 @@ export function choosePavement(tile,edges) {
   const {imagery}=tile;
   if (!imagery?.color) return;
   for (const edge of edges) {
-    if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface || !unnamed(edge)) continue;
-    const stretch=edge.reading,light=brightness(imagery,stretch);
+    if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface) continue;
+    const stretch=edge.reading,known=knownOf(tile.housing,edge,middle(stretch));
+    if (known.rural && !edge.curbed && !edge.freeway && !edge.link && mayBeChips(edge) && chipped(known)) {edge.likelySurface='chipseal';decide(tile,'pavement',edge.id,CHIPS);continue;}
+    if (!unnamed(edge)) continue;
+    const light=brightness(imagery,stretch);
     // A street beyond this tile's photographs is not laid here either: the tiles that lay it hold them.
     if (light===undefined) continue;
     // Under a roof of trees the photograph says nothing, and the odds speak alone.
-    if (concreteOdds({state:place(tile.housing,middle(stretch)),rural:country(tile.housing,middle(stretch),edge.rural),cls:edge.cls,name:edge.name,light})>0) edge.likelySurface='concrete';
+    if (concreteOdds({...known,light})>0) edge.likelySurface='concrete';
     decide(tile,'pavement',edge.id,edge.likelySurface==='concrete'?1:0);
   }
 }
-const unnamed=edge=>[edge.facts?.surface,edge.streetTags?.surface,edge.surface].every(tag=>!tag || tag==='paved');
+const knownOf=(housing,road,p)=>({state:place(housing,p),rural:country(housing,p,road.rural),cls:road.cls,name:road.name,way:road.osm,aadt:road.aadt,pave:road.facts?.pave});
+const says=(road,may)=>[road.facts?.surface,road.streetTags?.surface,road.surface].every(tag=>!tag || may.test(tag));
+/** Nobody has said what it is made of: neither the map nor the inventory. */
+const unnamed=road=>!road.facts?.pave?.stone && says(road,/^paved$/);
+// Whoever maps or counts roads calls chip seal asphalt.
+const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
   const stretch=readingStretch(road.read ?? road.points),light=brightness(tile.imagery,stretch);
   if (light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    asphaltLevel({state:place(tile.housing,middle(stretch)),name:road.name,light}));
+    asphaltLevel({state:place(tile.housing,middle(stretch)),name:road.name,light,pave:road.facts?.pave}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
 export function farPavement(housing,road,light) {
-  const p=middle(road.points),known={state:place(housing,p),name:road.name,light};
-  const slab=CLASS[road.cls]!==undefined && (roadFinish(road)===3 || unnamed(road) && !roadFinish(road) && concreteOdds({...known,cls:road.cls,rural:country(housing,p)})>0);
-  const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:(.062+.166*level)*great;
-  return slab?[tone,tone*.965,tone*.89]:[tone,tone*.985,tone*(.985-.05*level)];
+  const p=middle(road.points),known={...knownOf(housing,road,p),light},finish=roadFinish(road);
+  const slab=CLASS[road.cls]!==undefined && (finish===3 || unnamed(road) && !finish && concreteOdds(known)>0);
+  const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
+  return slab?[tone,tone*.965,tone*.89]:[tone,tone*(.992-.012*level),tone*(.985-.075*level)];
 }

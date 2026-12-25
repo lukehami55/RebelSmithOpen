@@ -538,7 +538,7 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
 // the height field; the actual survey determines where the low spots are.
 export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
-  const arid=tile.region.arid,h=tile.rawHeight;
+  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base;
   // The mask selects the type of road. Distances still start at the
   // finished pavement, including the extra width of a ramp or merge.
   let highway=null;
@@ -556,7 +556,8 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     if (clearance(x,z)<=d-1) continue;
     const o=(r*size+k)*4,y=h(x,z);
     const west=h(x-3,z),east=h(x+3,z),north=h(x,z-3),south=h(x,z+3);
-    const fall=(west+east+north+south)*.25-y;
+    // The survey's own low places, and the ditches cut beside a country road (roads/ditches.js).
+    const fall=Math.max((west+east+north+south)*.25-y,made && !wide?(made(x-3,z)+made(x+3,z)+made(x,z-3)+made(x,z+3))*.25-made(x,z):-1);
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
     const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
