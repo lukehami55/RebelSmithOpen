@@ -88,8 +88,9 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
     stretches(group,keep=>grove.quadsAt(keep,forms),n=>grove.geometry(n),(name,range,geometry,n,how,fade)=>{
       const detail=new THREE.Vector4(how.full,how.thin,0,how.least),size=new THREE.Vector2(grove.reference,grove.reference);
       list.push({name,range,geometry,triangles:n*2,material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,prepass:true,grove}),prepass:createFoliagePrepass({textures,uniforms,size,range:fade,detail,grove}),
-        // Bare (glsl.js BARE_SHARE): from the same table, with the thin wood that stays longer.
-        twigs:{geometry:grove.geometry(grove.quadsAt(Math.min(1,keepAt(range.x,how)*WOOD_STAYS),forms,true)),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,twigs:true})}});
+        // Bare (glsl.js BARE_SHARE): from the same table, with the thin wood that stays longer; and its trunk and limbs, without the leaves.
+        twigs:{geometry:grove.geometry(grove.quadsAt(Math.min(1,keepAt(range.x,how)*WOOD_STAYS),forms,'twigs')),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,twigs:true})},
+        bark:{geometry:grove.geometry(grove.quadsAt(keepAt(range.x,how),forms,'bark')),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,bark:true})}});
     },thin);
     return list;
   };
@@ -151,6 +152,6 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   return {forms,grove,bushes,impostor,uniforms,textures,stats,renderer,
     dispose() {
       textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.twigMaterial.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
-      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();t.twigs?.geometry.dispose();t.twigs?.material.dispose();}}
+      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();for (const part of [t.twigs,t.bark]) {part?.geometry.dispose();part?.material.dispose();}}}
     }};
 }

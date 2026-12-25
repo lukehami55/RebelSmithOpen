@@ -36,16 +36,19 @@ export async function createGroves({quality='balanced'}={}) {
 }
 function groveOf(list,models,{quads:QUADS,reference}) {
   const height=Math.ceil(list.length*QUADS*4*WORDS/4/WIDTH),data=new Uint32Array(WIDTH*height*4);
-  // Places a plant leaves empty leave first.
-  // Bare, a tree is drawn of its branches and twigs alone (materials.js TWIGS_DRAWN): which they are, first to leave last.
-  const order=new Uint16Array(WIDTH*Math.ceil(list.length*QUADS/WIDTH)).fill(65535),bare=models.map((m,i)=>{
-    const own=[];
-    m.ranks.forEach((r,k)=>{const flags=m.data[k*4*WORDS+6]>>>16&255;if ((flags&3) && !(flags&20)) own.push([r>=WINTER-.001?r-WINTER:r,k]);});
-    own.sort((a,b)=>a[0]-b[0]).forEach(([,k],j)=>{order[i*QUADS+j]=k;});
-    return own.map(o=>o[0]);
+  // Bare, a tree is drawn of its branches and twigs, laid over the rest (materials.js TWIGS_DRAWN), and of its trunk and limbs, solid: which
+  // quads those are, first to leave last; the twigs from the front of its share of the list, the solid wood from the back.
+  const order=new Uint16Array(WIDTH*Math.ceil(list.length*QUADS/WIDTH)).fill(65535),bare={twigs:[],bark:[]};
+  models.forEach((m,i)=>{
+    const twigs=[],bark=[];
+    m.ranks.forEach((r,k)=>{const flags=m.data[k*4*WORDS+6]>>>16&255;if (flags&20) return;(flags&3?twigs:bark).push([r>=WINTER-.001?r-WINTER:r,k]);});
+    for (const own of [twigs,bark]) own.sort((a,b)=>a[0]-b[0]);
+    twigs.forEach(([,k],j)=>{order[i*QUADS+j]=k;});bark.forEach(([,k],j)=>{order[(i+1)*QUADS-1-j]=k;});
+    bare.twigs.push(twigs.map(o=>o[0]));bare.bark.push(bark.map(o=>o[0]));
   });
   const orders=new THREE.DataTexture(order,WIDTH,order.length/WIDTH,THREE.RedIntegerFormat,THREE.UnsignedShortType);
   orders.internalFormat='R16UI';orders.minFilter=orders.magFilter=THREE.NearestFilter;orders.unpackAlignment=2;orders.needsUpdate=true;
+  // Places a plant leaves empty leave first.
   models.forEach((m,i)=>{data.set(m.data,i*QUADS*4*WORDS);for (let k=m.data.length+3;k<QUADS*4*WORDS;k+=WORDS) data[i*QUADS*4*WORDS+k]=65535;m.data=null;});
   const corners=new THREE.DataTexture(data,WIDTH,height,THREE.RGBAIntegerFormat,THREE.UnsignedIntType);
   corners.internalFormat='RGBA32UI';corners.minFilter=corners.magFilter=THREE.NearestFilter;corners.generateMipmaps=false;corners.unpackAlignment=4;corners.needsUpdate=true;
@@ -72,10 +75,10 @@ function groveOf(list,models,{quads:QUADS,reference}) {
     g.setIndex(new THREE.BufferAttribute(n<QUADS?index.subarray(0,n*6):index,1));
     return g;
   };
-  /** Most quads any individual (of these forms) still shows when a share `keep` of its ranks is left; twigs: of those a bare one is drawn of. */
-  const quadsAt=(keep,forms=null,twigs=false)=>{
+  /** Most quads any individual (of these forms) still shows when a share `keep` of its ranks is left; part: of the 'twigs' or the 'bark' of a bare one. */
+  const quadsAt=(keep,forms=null,part=null)=>{
     let most=0;
-    models.forEach(({form,ranks:leafy},i)=>{const ranks=twigs?bare[i]:leafy;if (forms && !forms(form)) return;let lo=0,hi=ranks.length;while (lo<hi) {const m=(lo+hi)>>1;if (ranks[m]<keep*1.28+1e-4) lo=m+1;else hi=m;}most=Math.max(most,lo);});
+    models.forEach(({form,ranks:leafy},i)=>{const ranks=part?bare[part][i]:leafy;if (forms && !forms(form)) return;let lo=0,hi=ranks.length;while (lo<hi) {const m=(lo+hi)>>1;if (ranks[m]<keep*1.28+1e-4) lo=m+1;else hi=m;}most=Math.max(most,lo);});
     return most;
   };
   return {models,list,of,corners,kinds,geometry,quadsAt,reference,uniforms:{uGrove:{value:corners},uGroveBare:{value:orders},uKinds:{value:kinds},uGroveShape:{value:new THREE.Vector2(QUADS*4,reference)}},
@@ -93,7 +96,7 @@ uniform highp usampler2D uGrove;
 uniform highp sampler2D uKinds;
 // Corners of each individual; the height (m) at which distances are taken as they are.
 uniform highp vec2 uGroveShape;
-#ifdef VEG_TWIGS
+#if defined( VEG_TWIGS ) || defined( VEG_BARK )
 uniform highp usampler2D uGroveBare;
 #endif
 // The corner this vertex is, of those of its individual.
@@ -110,8 +113,12 @@ vec3 pullPosition;vec3 pullNormal;vec2 pullUv;vec4 pullData;vec4 pullRoot;float 
 float vegKindOf(int model) {
   pullKind=texelFetch(uKinds,ivec2(0,model),0);pullSize=vec2(pullKind.x,uGroveShape.y);
   pullAt=gl_VertexID;
-#ifdef VEG_TWIGS
-  int nth=model*(int(uGroveShape.x)>>2)+(gl_VertexID>>2);uint own=texelFetch(uGroveBare,ivec2(nth&${WIDTH-1},nth/${WIDTH}),0).r;
+#if defined( VEG_TWIGS ) || defined( VEG_BARK )
+  int most=int(uGroveShape.x)>>2,nth=gl_VertexID>>2;
+#ifdef VEG_BARK
+  nth=most-1-nth;
+#endif
+  nth+=model*most;uint own=texelFetch(uGroveBare,ivec2(nth&${WIDTH-1},nth/${WIDTH}),0).r;
   if (own==65535u) return 9.;
   pullAt=int(own)*4+(gl_VertexID&3);
 #endif

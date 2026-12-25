@@ -359,9 +359,9 @@ export function pack(quads,most=QUADS) {
 }
 const hash=p=>{const v=Math.sin(p[0]*12.9898+p[1]*78.233+p[2]*37.719)*43758.5453;return v-Math.floor(v);};
 
-/** The same tree as plain vertex arrays (shape.js arrays), for tools and tests that draw one alone: twigs, not the far branch cards. */
+/** The same tree as plain vertex arrays (shape.js arrays), for tools and tests that draw one alone: twigs, not the far branch cards nor what only a bare one shows. */
 export function plainModel(model) {
-  const quads=model.quads.filter(q=>!(q.flags&FLAG.bough)),n=quads.length*4,position=new Float32Array(n*3),normal=new Int8Array(n*3),uv=new Float32Array(n*2),root=new Float32Array(n*4),data=new Uint8Array(n*4),rank=new Float32Array(n),index=new Uint32Array(quads.length*6),ranks=new Float32Array(quads.length*2);
+  const quads=model.quads.filter(q=>!(q.flags&FLAG.bough) && q.rank<WINTER),n=quads.length*4,position=new Float32Array(n*3),normal=new Int8Array(n*3),uv=new Float32Array(n*2),root=new Float32Array(n*4),data=new Uint8Array(n*4),rank=new Float32Array(n),index=new Uint32Array(quads.length*6),ranks=new Float32Array(quads.length*2);
   quads.forEach((q,i)=>{
     q.corners.forEach((c,k)=>{
       const o=i*4+k,ribbon=q.flags&FLAG.ribbon,side=ribbon?norm(sub(c.p,c.root)):c.n;

@@ -64,6 +64,8 @@ vec3 vegLook=transpose(mat3(modelMatrix))*(cameraPosition-modelMatrix[3].xyz)-iP
 vegLook.xz=vegLook.xz*vegTurn;
 #ifdef VEG_TWIGS
 vegTurnTwigs(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
+#elif defined( VEG_BARK )
+if ((pullFlags&3)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 #else
 if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
 #endif
@@ -173,13 +175,13 @@ if (rectAreaLights[6].color.x>=.5) {
 
 /**
  * One foliage material per (form,tier): they differ only in uniforms, so they share one program.
- * `spread` is the crown radius of trees whose shadow is a sun-facing card (0 = no card).
+ * twigs, bark: the two parts a bare grown tree is drawn of. `spread` is the crown radius of trees whose shadow is a sun-facing card (0 = no card).
  */
-export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false,grove=null,twigs=false}) {
+export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false,grove=null,twigs=false,bark=false}) {
   // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
   const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass && !twigs,...(field?{alphaTest:.5}:twigs?{transparent:true}:COVERAGE)});
   material.name=twigs?'vegetation-twigs':'vegetation-foliage';
-  if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:{})};
+  if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:bark?{VEG_BARK:''}:{})};
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
   if (grove) Object.assign(own,grove.uniforms);
@@ -301,7 +303,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-27'+(field?'-field':twigs?'-twigs':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-28'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

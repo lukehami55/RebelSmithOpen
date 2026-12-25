@@ -8,6 +8,7 @@ import {FAR_KIND} from './far-trees.js';
 import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
 import {withModel} from './grove.js';
+import {leafOn} from './season.js';
 import {hashPoint} from '../../core/rng.js';
 
 const CELL=32,squareOf=(i,j)=>i*1000003+j;
@@ -146,12 +147,17 @@ export class VegetationLod {
     this.layers=layers;
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
-      if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,twigs:t.twigs,bare:this.bare,name:`veg:${form.models?'grown':form.name}:${t.name}`})));
+      if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>{
+        const name=`veg:${form.models?'grown':form.name}:${t.name}`,pool=new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,twigs:t.twigs,bare:this.bare,name});
+        // Trees with not a leaf on: wood alone, a quarter of the model, and no pass for its depth first.
+        if (t.bark) pool.bark=new Pool(this.bare,t.bark.geometry,t.bark.material,{twigs:t.twigs,bare:this.bare,name:name+':bark'});
+        return pool;
+      }));
       this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
         shadow:shadows && form.shadow?cast.get(form.shadow) ?? new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.models?'grown':form.name}:shadow`}):null};
       if (this.kinds[form.name].shadow) cast.set(form.shadow,this.kinds[form.name].shadow);
     }
-    this.pools=[...drawn.values()].flat();
+    this.pools=[...drawn.values()].flat().flatMap(p=>p.bark?[p,p.bark]:[p]);
     this.casters=[...cast.values()];
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
@@ -394,6 +400,7 @@ export class VegetationLod {
     for (const p of this.casters) p.count=0;
     for (const b of buckets) b.length=0;
     let instances=0,seen=0;
+    const now=bare && {autumn:uniforms.uAutumn.value,leaf:uniforms.uLeaf.value,bloom:uniforms.uBloom.value};
     for (const c of this.cells) {
       const dx=c.x-eye.x,dy=c.y-eye.y,dz=c.z-eye.z,far=Math.sqrt(dx*dx+dy*dy+dz*dz)-c.r;
       if (c.kind.shadow && far<SHRUB_SHADOW) this.castFrom(c,eye);
@@ -409,12 +416,13 @@ export class VegetationLod {
       seen++;
       for (let i=0,o=0;i<count;i++,o+=STRIDE) {
         const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
+        const shed=now && pools[0].bark && leafOn(data[o+11],form.height*data[o+5],now)<=0;
         const s=form.height*data[o+5]/form.reference,d=Math.sqrt(dx*dx+dy*dy+dz*dz)/(s<.5?.5:s>1.3?1.3:s);
         for (let t=0;t<tiers.length;t++) {
           const r=tiers[t].range;
           // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.
           if (d>=r.x && (d<r.w || r.x<r.y && d===r.w)) {
-            pools[t].push(data,o);
+            (shed?pools[t].bark:pools[t]).push(data,o);
             instances++;
           }
         }
