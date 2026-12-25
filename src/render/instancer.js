@@ -65,15 +65,21 @@ class Changes extends Map {
   at(kind,x,y,z,r) {const w=this.get(kind);if (w===true) return;if (w) w.push(x,y,z,r);else this.set(kind,[x,y,z,r]);}
 }
 
-const FRUSTUM=new THREE.Frustum(),PM=new THREE.Matrix4(),EYE=new THREE.Vector3();
+const FRUSTUM=new THREE.Frustum(),PM=new THREE.Matrix4(),EYE=new THREE.Vector3(),PLANES=new Float64Array(24);
+// What look() asks of each packet every frame, end to end: its sphere (radius -1: none, always drawn) and the box of its origins.
+const ASKED=10;
 
 // The shader uses the instance origin, even for elongated props. A box of
 // origins gives a conservative bound. Allow a metre for floating point error.
-function inRange(p,r2) {
-  const b=p.box,h=p.ys;
-  const dx=Math.max(0,b[0]-EYE.x,EYE.x-b[2]),dz=Math.max(0,b[1]-EYE.z,EYE.z-b[3]);
-  const dy=Math.max(0,h[0]-EYE.y,EYE.y-h[1]);
+function inRange(a,o,r2) {
+  const dx=Math.max(0,a[o+4]-EYE.x,EYE.x-a[o+6]),dz=Math.max(0,a[o+5]-EYE.z,EYE.z-a[o+7]);
+  const dy=Math.max(0,a[o+8]-EYE.y,EYE.y-a[o+9]);
   return dx*dx+dy*dy+dz*dz<=r2;
+}
+function inView(a,o) {
+  const x=a[o],y=a[o+1],z=a[o+2],edge=-a[o+3];
+  for (let k=0;k<24;k+=4) if (PLANES[k]*x+PLANES[k+1]*y+PLANES[k+2]*z+PLANES[k+3]<edge) return false;
+  return true;
 }
 
 function rowChanged(instancer,kind,data,o) {
@@ -104,6 +110,7 @@ export class Instancer {
     this.prototypes=prototypes;
     this.external=external; // kind prefix -> {add(key,packet,tile), remove(key)}
     this.tiles=new Map();
+    this.byKind=new Map(); // the same packets: tile -> kind -> packets
     this.kinds=new Map();
     this.missing=new Set();
     this.dirty=new Set();
@@ -142,6 +149,9 @@ export class Instancer {
       this.dirty.add(packet.kind);
     }
     this.tiles.set(key,kept);
+    const by=new Map();
+    for (const p of kept) {const list=by.get(p.kind);if (list) list.push(p);else by.set(p.kind,[p]);}
+    this.byKind.delete(key);this.byKind.set(key,by);
   }
   /** A packet of instances came or went: its shadows are redrawn only where the maps show them. */
   packetChanged({kind,box,ys,count}) {
@@ -152,7 +162,7 @@ export class Instancer {
   }
   remove(key) {
     for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.packetChanged(p);}
-    this.tiles.delete(key);
+    this.tiles.delete(key);this.byKind.delete(key);
     for (const owner of new Set(Object.values(this.external))) owner.remove(key);
   }
   /** Metres from the eye to the packet beyond its kind's range. */
@@ -194,15 +204,15 @@ export class Instancer {
     m.set(camera.matrixWorldInverse.elements);m.set(camera.projectionMatrix.elements,16);
     this.seen={camera,m};
     FRUSTUM.setFromProjectionMatrix(PM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    FRUSTUM.planes.forEach(({normal:n,constant},k)=>{PLANES[k*4]=n.x;PLANES[k*4+1]=n.y;PLANES[k*4+2]=n.z;PLANES[k*4+3]=constant;});
     EYE.setFromMatrixPosition(camera.matrixWorld);
     for (const pool of this.kinds.values()) {
-      const s=pool.seen,list=pool.packets;
+      const s=pool.seen,list=pool.packets,{asked,fade2}=pool,{shown}=s;
       if (!list) continue;
       let changed=s.dirty;
-      for (let j=0;j<list.length;j++) {
-        const p=list[j],v=!this.view || !p.sphere ||
-          (FRUSTUM.intersectsSphere(p.sphere) && (!pool.fade2 || inRange(p,pool.fade2)))?1:0;
-        if (v!==s.shown[j]) {s.shown[j]=v;changed=true;}
+      for (let j=0,o=0;j<shown.length;j++,o+=ASKED) {
+        const v=!this.view || asked[o+3]<0 || inView(asked,o) && (!fade2 || inRange(asked,o,fade2))?1:0;
+        if (v!==shown[j]) {shown[j]=v;changed=true;}
       }
       if (!changed) continue;
       s.dirty=false;
@@ -256,7 +266,7 @@ export class Instancer {
   rebuild(kind) {
     const packets=[];
     let count=0;
-    for (const list of this.tiles.values()) for (const p of list) if (p.kind===kind && p.near) {packets.push(p);count+=p.count;}
+    for (const by of this.byKind.values()) for (const p of by.get(kind) ?? []) if (p.near) {packets.push(p);count+=p.count;}
     const proto=this.prototypes[kind],parts=proto.parts ?? [proto];
     let pool=this.kinds.get(kind);
     if (!pool || pool.capacity<count) {
@@ -306,9 +316,18 @@ export class Instancer {
       p.sphere=[x0,z0,x1,z1,y0,y1,r].every(Number.isFinite)?new THREE.Sphere(new THREE.Vector3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),r):null;
     }
     i=0;
+    const asked=pool.asked=new Float64Array(packets.length*ASKED);
+    packets.forEach(({sphere:s,box,ys},j)=>{
+      const o=j*ASKED;
+      if (s) {asked[o]=s.center.x;asked[o+1]=s.center.y;asked[o+2]=s.center.z;asked[o+3]=s.radius;} else asked[o+3]=-1;
+      asked.set(box,o+4);asked[o+8]=ys[0];asked[o+9]=ys[1];
+    });
     pool.packets=packets;pool.seen.shown=new Uint8Array(packets.length);pool.seen.dirty=true;
-    for (const {data,count:n} of packets) for (let k=0;k<n;k++,i++) {
-      const o=k*STRIDE,sx=data[o+4],sy=data[o+5],sz=data[o+6],cos=Math.cos(data[o+3]),sin=Math.sin(data[o+3]),q=i*16;
+    for (const p of packets) for (let k=0,{data,count:n}=p,turns=p.turns ??=new Float64Array(n*3).fill(NaN);k<n;k++,i++) {
+      const o=k*STRIDE,sx=data[o+4],sy=data[o+5],sz=data[o+6],yaw=data[o+3],q=i*16;
+      // A pool is made anew whenever a tile of it comes or goes; nearly all of it stands as it stood.
+      if (turns[k*3]!==yaw) {turns[k*3]=yaw;turns[k*3+1]=Math.cos(yaw);turns[k*3+2]=Math.sin(yaw);}
+      const cos=turns[k*3+1],sin=turns[k*3+2];
       // Yaw turns +z toward (sin, cos). Wires shear instead: sy is the rise over their length.
       m[q]=cos*(proto.wire?1:sx);m[q+1]=0;m[q+2]=-sin*(proto.wire?1:sx);m[q+3]=0;
       m[q+4]=0;m[q+5]=proto.wire?1:sy;m[q+6]=0;m[q+7]=0;
