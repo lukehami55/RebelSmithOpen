@@ -39,8 +39,9 @@ export function stadiumParts(solids,p,tile) {
   }
   // The picture shows which colour the seats are. Most are bare aluminium or plain grey.
   const big=list.reduce((a,b)=>b.area>a.area?b:a),tone=roofSample(tile,big.ring,(x,z)=>inside(x,z,big.ring) && !big.holes.some(h=>inside(x,z,h)),big.box);
+  // Among aisles, dust and shade the paint itself is never seen pure: half of it is what the picture averages to.
   const painted=seatVote(tile,list);
-  const colour=painted?painted:p.tint?.share>.12 && p.tint.colour?byHue(p.tint.colour):!tone?SEATS[hashString(String(p.b.id))%SEATS.length]:Math.max(...tone)-Math.min(...tone)>Math.max(...tone)*.42?byHue(tone):Math.max(...tone)>.3?BENCH[0]:BENCH[1];
+  const colour=painted?tone?mix(painted,tone,.55):painted:p.tint?.share>.12 && p.tint.colour?byHue(p.tint.colour):!tone?SEATS[hashString(String(p.b.id))%SEATS.length]:Math.max(...tone)-Math.min(...tone)>Math.max(...tone)*.42?byHue(tone):Math.max(...tone)>.3?BENCH[0]:BENCH[1];
   for (const s of list) {
     const ds=[...s.ring,...s.holes.flat()].map(([x,z])=>inside(x,z,field)?0:edgeDistance(x,z,field)),d0=Math.min(...ds),d1=Math.max(...ds);
     if (d1-d0<8) continue;
