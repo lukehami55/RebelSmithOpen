@@ -53,7 +53,7 @@ vec3 rockTap(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide){
 const BODY=/* glsl */`
 {
   vec3 rx=dFdx(vRock),ry=dFdy(vRock),N=normalize(cross(rx,ry));
-  float layer=floor(vMark.a*5.+.5),size=layer<.5?5.6:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
+  float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?5.6:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
   vec3 f=abs(N);f*=f;f*=f;f/=f.x+f.y+f.z;
   float light=0.;vec3 bend=vec3(0.);
   if (f.x>.04) {vec3 t=rockTap(vRock.zy,rx.zy,ry.zy,size,layer,wide);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
@@ -67,6 +67,14 @@ const BODY=/* glsl */`
   vec3 c=diffuseColor.rgb*mix(1.,min(light,2.4),.85);
   c*=mix(vec3(1.05,1.02,.98),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.32);
   c*=1.-.3*smoothstep(.55,.95,run);
+  // A cut for a big road was split off along a row of drill holes: half of each is left in the face, here and there.
+  float tiny=fwidth(along);
+  if (drilled*steep>.5 && tiny<.12) {
+    float hole=along/.92,u=(fract(hole)-.5)*.92,left=smoothstep(.5,.54,rNoise(vec2(floor(hole)*.31,vRock.y*.2)+31.))*smoothstep(.12,.04,tiny);
+    float groove=(1.-smoothstep(.04,.05+tiny,abs(u)))*left;
+    c*=1.+groove*.3-.34*left*smoothstep(.03+tiny,0.,abs(abs(u)-.055));
+    rockN=normalize(rockN+(f.x>f.z?vec3(0.,0.,1.):vec3(1.,0.,0.))*clamp(u/.05,-1.,1.)*groove*.8);
+  }
   c*=vMark.g;
   // Soil, moss and litter keep on what lies level and in the open.
   float lie=N.y+(rNoise(vRock.xz*1.9)-.5)*.35-(light-1.)*.12;

@@ -15,6 +15,7 @@ const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 const CHUNK=32,CELLS=[[24,.8],[64,1.28],[Infinity,2]],WIDE=[[24,1.28],[Infinity,2]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
 const DROP=1.9; // how far, square to the face, the ground's own mesh is held under it
 export const BOULDERS=4;
+const BIG=/^(motorway|trunk|primary)$/;
 const NAMES=Object.values(ROCKS);
 
 /** Before the ground is meshed. keepOff: see find.js. -> null | {kind(x,z), bare(x,z), height(x,z), drop(x,z), tone(x,z,rock)} ; tile.rock */
@@ -116,8 +117,9 @@ function faces(tile,plan,surface,out) {
   const [w,n,e,s]=tile.bounds,height=latticed(surface,tile.bounds),bare=latticed(plan.bare,tile.bounds);
   // One solid for each kind of rock the tile has; almost always one.
   const masses=new Map(),massAt=rock=>{let m=masses.get(rock);if (!m) masses.set(rock,m=massOf(rock,layOf(rock,tile.origin,(w+e)/2,(n+s)/2),height,bare));return m;};
-  let rock=null,mass=null;
+  let rock=null,mass=null,drilled=0;
   const ways=[...(tile.network?.edges ?? []).filter(q=>!q.tunnel),...(tile.vectors?.paths ?? [])].filter(q=>q.points?.length>1);
+  const cuts=(tile.network?.edges ?? []).filter(q=>BIG.test(q.cls) && !q.tunnel && q.points?.length>1); // blasted for, along drilled holes
   const mesh={position:[],index:[]},color=[],mark=[],tone=[0,0,0],growth=tile.region.arid?.12:.8;
   const paint=(x,y,z)=>{
     const {depth,at}=mass;
@@ -132,7 +134,7 @@ function faces(tile,plan,surface,out) {
     plan.tone(x,z,rock,tone);
     const k=1+b.tone;
     for (let c=0;c<3;c++) color.push(Math.round(255*Math.max(0,Math.min(1,tone[c]*k*(1+(b.warm-.5)*(c===0?.1:c===2?-.12:0))))));
-    mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.warm*255),rock.scan*51);
+    mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.warm*255),rock.scan*51+drilled);
   };
   // Under the ground nobody sees it.
   const buried=(x,y,z)=>y<height(x,z)-plan.drop(x,z)-.7;
@@ -146,6 +148,7 @@ function faces(tile,plan,surface,out) {
     })[1];
     rock=ROCKS[plan.kind(mx,mz)];
     if (!rock) continue;
+    drilled=rock!==ROCKS.shale && cuts.some(q=>project(q.points,mx,mz)?.distance<34)?25:0;
     mass=massAt(rock);
     contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,(u,v)=>bare(u,v)>.1,mesh,paint,buried);
   }
