@@ -17,7 +17,7 @@ import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
 import {cantedBay} from './fronts.js';
-import {rowLook} from './types.js';
+import {rowOf} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 
 const triangulate=ring=>{
@@ -54,8 +54,8 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
   const measured=p.obs?.good?p.obs.eave-p.lift:0,eaveRel=mode==='flat' && measured>2.6?measured+.3:storeys*storey+(mode==='flat'?.35:.02),base=site.lo-.5,edges=ringEdges(ring,p);
   const {code,colour,rowTrim}=p.finish;
-  const masonry=code===WALL.brick || code===WALL.stone,stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
-  const trim=masonry?'sill':stucco?'none':'board',trimColour=masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowLook(p.built?.year ?? 1975,district.group,p.f.fix);
+  const masonry=code===WALL.brick || code===WALL.stone || Boolean(p.finish.smooth),stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
+  const trim=masonry?'sill':stucco?'none':'board',trimColour=p.finish.smooth?scale(colour,1.12):masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowOf(p);
   const loc=ring.map(q=>reg.frame.local(...q));
   let roof=null;
   if (mode==='poly') {
@@ -117,29 +117,50 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
         if (floor-g>.25) steps(sink,{F:e.F,s,half:.9,from:floor-.05,to:o=>grade(s,o),start:.02,colour:style.foundation});
       }
     }
+    // Cellar lights under the front rooms of a raised floor.
+    if (e===front && old && entry && !entry.porch) for (const s of [e.len*.3,e.len*.7]) {
+      if (Math.abs(s-entry.s)<1.3 || blocked.some(b=>b.k0===0 && s>b.s0-.5 && s<b.s1+.5 && b.k1>5) || floor-grade(s)<.72) continue;
+      pane(sink,e.F,s,floor-.62,.8,.42,OPEN.small,style.frame,(seed+7)&255,.1);
+    }
     edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
       width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0,laid,stone:masonry && e===front && (row?shared.stone:old)});
     if (entry) dressFront({sink,p,tile,F:e.F,s:entry.s,y:floor,w:.96,g:grade(entry.s,.6),grade,porch:entry.porch,windows:laid,group:district.group,lawn:roomBefore(tile,...e.at(entry.s),e.nx,e.nz),
       walls:[{F:e.F,s0:.1,s1:e.len-.1,top:Math.min(topAt(.2),topAt(e.len-.2)),ground:t=>grade(t,.2)}]});
     if (mode==='flat') {
-      if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62),row && !rowTrim);
+      if (row && e===front && shared.head==='pent') pent(e);
+      else if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62),row && !rowTrim && shared.head!=='cornice');
       else copingEdge(sink,e,floor+eaveRel,scale(colour,.92),{h:.1,o:.02});
     }
   }
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:site.lo-1,y1:floor+eaveRel+(roof?.6:0),kind:'building'});
 
+  // A strip of steep roof before the parapet, slate or tile, on a boxed eave: rows of 1905 to 1935.
+  function pent(e) {
+    const top=floor+eaveRel+.12,low=top-1.15,out=.62,b=sink.buf('bldgTrim'),R=sink.buf('bldgRoof'),tile=p.f.fix[0]%7<2,tone=tile?rgb('#8a4a35'):[.075,.08,.09],x=[(tile?ROOF.tile:ROOF.shingle)*256+seed];
+    polygon(R,[e.F(0,low,out),e.F(e.len,low,out),e.F(e.len,top,.1),e.F(0,top,.1)],tone,(_,i)=>[i===1 || i===2?e.len:0,i<2?0:1.26],x);
+    box(b,e.F,0,e.len,low-.2,low,0,out+.03,style.trim,[FINISH.paint,0],'');
+    for (const [s,k] of [[0,1],[e.len,-1]]) polygon(b,k>0?[e.F(s,low,0),e.F(s,low,out),e.F(s,top,.1),e.F(s,top,0)]:[e.F(s,low,out),e.F(s,low,0),e.F(s,top,0),e.F(s,top,.1)],style.trim,null,[FINISH.paint,0]);
+  }
+
   // The bay of a row or a two-flat, through all its floors beside the door, and the stone that ties the windows together.
   function bayFront({s,e,blocked,topAt}) {
-    const right=s<e.len/2,free=right?e.len-s-1:s-1,w=Math.min(flats?3.3:2.5,free-.35),c=right?e.len-w/2-.3:w/2+.3,depth=.75,room=roomBefore(tile,...e.at(c),e.nx,e.nz);
+    const right=s<e.len/2,free=right?e.len-s-1:s-1,w=Math.min(flats?3.3:2.5,free-.35),c=right?e.len-w/2-.3:w/2+.3,depth=.75,from=row && shared.oriel && storeys>1?1:0,room=roomBefore(tile,...e.at(c),e.nx,e.nz);
     if (w<1.9 || room<2) return;
     const top=Math.min(topAt(c-w/2),topAt(c+w/2))-(mode==='flat'?.75:.35);
-    cantedBay({sink,F:e.F,s:c,w,depth,y0:base,top,zero:floor,style,seed,floors:Array.from({length:storeys},(_,k)=>({y:floor+k*storey,sill:.6,head:2.2})),win:{tall:1.6,living:'hung'},roof:false,code,colour});
-    if (masonry) for (let k=0;k<=storeys;k++) {
+    const foot=from?floor+storey-.2:base;
+    cantedBay({sink,F:e.F,s:c,w,depth,y0:foot,top,zero:from?foot-9:floor,style,seed,floors:Array.from({length:storeys},(_,k)=>({y:floor+k*storey,sill:.6,head:2.2})).slice(from),win:{tall:1.6,living:'hung'},roof:false,code,colour});
+    if (from) {
+      // It hangs over the ground floor on a moulded foot.
+      const b=sink.buf('bldgTrim');
+      box(b,e.F,c-w/2+.12,c+w/2-.12,foot-.34,foot+.01,0,depth*.62,scale(style.trim,.8),[FINISH.paint,0],'b');
+      polygon(b,[[c-w/2,0],[c+w/2,0],[c+w/2-Math.min(depth*1.05,w*.3),depth],[c-w/2+Math.min(depth*1.05,w*.3),depth]].map(([s,o])=>e.F(s,foot,o)),scale(style.trim,.62),null,[FINISH.paint,0]);
+    }
+    if (masonry) for (let k=from;k<=storeys;k++) {
       const y=k===storeys?top-.12:floor+k*storey+.42,cant=Math.min(depth*1.05,w*.3),b=sink.near('bldgTrim',FADE.eave),x=[FINISH.concrete,FADE.eave];
       box(b,e.F,c-w/2+cant-.02,c+w/2-cant+.02,y,y+.13,depth-.02,depth+.05,trimColour,x,'b');
     }
-    sink.colliders.push({type:'prism',ring:[[c-w/2,0],[c+w/2,0],[c+w/2-.7,depth],[c-w/2+.7,depth]].map(([a,t])=>e.at(a,t)),y0:base,y1:top,kind:'building'});
-    blocked.push({s0:c-w/2-.1,s1:c+w/2+.1,k0:0,k1:9});
+    sink.colliders.push({type:'prism',ring:[[c-w/2,0],[c+w/2,0],[c+w/2-.7,depth],[c-w/2+.7,depth]].map(([a,t])=>e.at(a,t)),y0:foot,y1:top,kind:'porch'});
+    blocked.push({s0:c-w/2-.1,s1:c+w/2+.1,k0:from,k1:9});
   }
 }
 

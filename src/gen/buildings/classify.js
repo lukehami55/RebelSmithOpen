@@ -161,7 +161,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     const e=seen.good && !seen.flat && seen.ridge-seen.eave<5?seen.eave-.2:seen.flat?f.height-.6:seen.ridge-1.6;
     return {storeys:Math.max(1,Math.min(7,Math.round(e/2.95))),mapped,seen:true};
   }
-  if (kind==='apartment') return {storeys:Math.max(2,Math.min(5,levels || (f.height>4?Math.round((f.height-.6)/3):area>900?3:2))),mapped};
+  if (kind==='apartment') return {storeys:Math.max(2,Math.min(7,levels || (f.height>4?Math.round((f.height-.6)/3):area>900?3:2))),mapped};
   if (kind==='mobilehome' || kind==='shed' || kind==='garage' || kind==='strip-garage') return {storeys:1,mapped:Math.min(mapped || 0,5)};
   if (kind==='tower' || kind==='midrise' || kind==='office' || kind==='hotel') {
     const per=kind==='office' || kind==='tower' && !f.residentialTower?3.8:3.15;

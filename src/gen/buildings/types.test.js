@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ODDS,TYPE_NAMES,lookOf,typeOf} from './types.js';
+import {ODDS,TYPE_NAMES,lookOf,typeOf,rowYear} from './types.js';
 import {solid,heightAt} from './roof.js';
 import {whole} from './fronts.js';
 
@@ -31,4 +31,11 @@ test('a porch cut from under the main roof leaves the roof as it was',()=>{
   const o={rect:[0,0,8,11],eave:3,slope:.6,form:'gable',axis:'v',over:[.4,.4,.4,.4]},s=solid(o),cut=solid({...o,rect:[0,0,8,9],inset:[0,2,0,0]});
   for (const [u,v] of [[1,1],[4,5],[7,10]]) for (const t of [cut,whole(cut)]) assert.ok(Math.abs(heightAt(t,u,v)-heightAt(s,u,v))<1e-6);
   assert.equal(cut.box[3],9);
+});
+test('a row the census calls 1938 was built before 1931, a late or a western one keeps its year',()=>{
+  for (let i=0;i<200;i++) {
+    const fix=[5e6+i*130,2e6],y=rowYear({state:36,year:1938},fix).year;
+    assert.ok(y>=1865 && y<=1930,String(y));
+  }
+  for (const b of [{state:36,year:1975},{state:6,year:1938}]) assert.equal(rowYear(b,[5e6,2e6]),b);
 });

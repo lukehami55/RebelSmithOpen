@@ -32,6 +32,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     ids.push('pole.line','pole.single','pole.tap','pole.arm','pole.guy','wire.one','wire.low'); // lines along streets: gen/props/pole-lines.js
     ids.push(...Object.keys(BUSH_SIZE).map(k=>'veg:'+k)); // gen/vegetation/bushes.js
     ids.push('site.canopy',...['netPole','flood','target','balls','picker','bay','stall',...[50,75,100,125,150,175,200,250,300].map(y=>'yard'+y)].map(k=>'range.'+k),...['windmill','bridge','rocks','lighthouse'].map(k=>'mini.'+k)); // pass 4: ranges, venues, mini golf, park canopies
+    ids.push('flats.pen','flats.carport','flats.sign'); // gen/props/flats-yard.js
     assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
   }finally{
     hooks.deregister();

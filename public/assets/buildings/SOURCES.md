@@ -11,3 +11,7 @@ stucco, one-storey and split-level homes to expect there. Age and place are from
 B25034/B25035 and the 2020 block group centres of population. The shares are estimates from the detached homes of the US Energy
 Information Administration's RECS 2020 microdata, weighted toward homes of the same state, years, kind of town and climate; the
 climate of each group comes from NOAA's US Climate Normals 1991-2020. All are public domain. Built by `tools/housing/homes-table.py`.
+
+The odds of a kind of apartment house by its years and floors, and of brick on houses and rows by region and decade, follow the US
+Census Bureau's Survey of Construction (Characteristics of New Housing: exterior wall material, floors in multifamily buildings);
+public domain. Only the shares are used, written into `src/gen/buildings/types.js` and `flats.js`.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {frame} from './poly.js';
+import {flatLook} from './flats.js';
 import {driveFront,shopDoor,lobbyDoor,apartmentDoor,pickupWindow,warehouseOffice} from './frontage.js';
 import {chooseDoor,chooseGarage} from './houseplan.js';
 import {ringEdges} from './flat.js';
@@ -183,16 +184,19 @@ test('a glazed entry follows grade under a fixed head, with one quad and limited
 });
 
 test('an apartment bay follows its walk even when the exposed run changes slightly',()=>{
-  const p=building(31,.4),sink=new Sink(),e=mainFront(ringEdges(p.reg.ring,p));
-  p.kind='apartment';
-  p.door=apartmentDoor(p,[{points:[e.at(8,1),e.at(8,5)]}]);
-  p.reg.ring[2]=p.reg.frame.world(31.6,12);
-  p.district={group:'midwest'};
-  p.style={trim:grey,frame:grey,foundation:grey};
-  const skin={code:1,colour:grey};
-  Object.assign(p.finish,{flatChance:0,pal:{lower:skin,upper:skin}});
-  buildApartment(sink,p,{height:()=>0},{nearBuildings:()=>[]});
-  assert.ok(centres(sink,OPEN.entrance).some(([x,z])=>Math.hypot(x-p.door.x,z-p.door.z)<.02));
+  for (const [type,year,found] of [['corridor',1990,OPEN.entrance],['block',1955,OPEN.sidelite]]) {
+    const p=building(31,.4),sink=new Sink(),e=mainFront(ringEdges(p.reg.ring,p));
+    p.kind='apartment';
+    p.flats={...flatLook({f:{fix:[0,0],seed:1,len:31,wid:12,year},massing:{storeys:3},district:{group:'midwest'}}),type,hall:type==='block'?'closed':'lobby',core:19};
+    p.door=apartmentDoor(p,[{points:[e.at(8,1),e.at(8,5)]}]);
+    p.reg.ring[2]=p.reg.frame.world(31.6,12);
+    p.district={group:'midwest'};
+    p.style={trim:grey,frame:grey,foundation:grey};
+    const skin={code:1,colour:grey};
+    Object.assign(p.finish,{flatChance:0,pal:{lower:skin,upper:skin}});
+    buildApartment(sink,p,{height:()=>0},{nearBuildings:()=>[]});
+    assert.ok(centres(sink,found).some(([x,z])=>Math.hypot(x-p.door.x,z-p.door.z)<.02));
+  }
 });
 
 test('warehouse office follows a mapped path and opposing loading doors avoid a blocked apron',()=>{

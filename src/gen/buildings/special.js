@@ -6,16 +6,65 @@ import {cap,ringEdges} from './flat.js';
 import {orientedBox,frame as makeFrame,inside} from './poly.js';
 import {neighbourClearance,groundAt} from './site.js';
 import {FADE} from './shell.js';
+import {railing} from './porch.js';
+import {flight} from './stairs.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {WALLS,rgb,nearest} from './palette.js';
 import {ROOF,WALL,FINISH,scale,luminance,mappedWall} from './style.js';
 
 const SHEET=['#d9d8d2','#c9c7be','#b9b7ae','#a39c8e','#8c8a84','#7a6d60','#6f7a74','#9a6f5c'].map(rgb),PALE=['#e6e2d6','#dcd6c6','#d3d6cf','#cfd6d8','#d8cdb8','#c9cbbd','#b9c4c4','#e3dccb','#c4b59e'].map(rgb);
-/** Finish of a manufactured home: painted sheet walls and roof, skirting to the ground. */
+/**
+ * Its door is in a long side, and all the homes of a park open the same way: the long side that faces the park's own direction. A
+ * long side to the street comes first.
+ */
+export function longFront(reg,f,street) {
+  const [u0,v0,u1,v1]=reg.box,long=u1-u0>v1-v0?1:0;
+  if (street%2===long) return street;
+  const a=hashPoint(Math.floor(f.fix[0]/300),Math.floor(f.fix[1]/300),0x1f)%628/100,[x,z]=reg.frame.dir(long?0:1,long?1:0);
+  return long+(x*Math.cos(a)+z*Math.sin(a)>0?0:2);
+}
+const STRIPE=['#6f5a45','#55685a','#4d6273','#8a5648','#8c7f5c','#6d6a66'].map(rgb),SHINGLES=['#4a4744','#5e564d','#6f675e','#54585c'].map(rgb);
+/**
+ * Finish of a manufactured home. Until about 1980 ribbed sheet in two tones under a sheet roof; since then boards of vinyl under
+ * shingles. The skirting is panels of their own, white, grey or the wall's.
+ */
 export function mobileStyle(p,random) {
   // A colour the map states is the nearest of the pale factory finishes.
   const pick=PALE[Math.floor(random()*PALE.length)],seen=mappedWall(p.b)?.colour,wall=seen?nearest(PALE,seen):pick,roof=p.seen?nearest(SHEET,p.seen):SHEET[Math.floor(random()*4)];
-  return {main:'lap',code:random()<.35?WALL.metal:WALL.lap,wall,accent:null,wainscot:null,gable:null,roofCode:ROOF.seam,roof,shutters:null,foundation:scale(wall,random()<.5?.8:.92),trim:random()<.6?rgb('#e9e6de'):scale(wall,.62),muntins:random()<.3};
+  const year=(p.built?.year ?? 1980)+(random()-.5)*26,sheet=year<1983,stripe=sheet && random()<.62,skirt=random(),shingle=!sheet && random()<.75 && (!p.seen || luminance(p.seen)<.36);
+  return {main:'lap',code:sheet?WALL.metal:WALL.lap,wall,accent:null,wainscot:stripe?{code:WALL.metal,colour:STRIPE[Math.floor(random()*STRIPE.length)],height:.95,round:true}:null,gable:null,
+    roofCode:shingle?ROOF.shingle:ROOF.seam,roof:shingle?nearest(SHINGLES,p.seen ?? SHINGLES[Math.floor(random()*4)]):roof,shutters:!sheet && random()<.5?STRIPE[Math.floor(random()*STRIPE.length)]:null,
+    skirt:skirt<.75?WALL.batten:WALL.block,foundation:skirt<.4?rgb('#d9d6cc'):skirt<.6?rgb('#a9a59b'):skirt<.75?scale(wall,.85):rgb('#8d8a84'),trim:random()<.6?rgb('#e9e6de'):scale(wall,.62),muntins:random()<.3};
+}
+const BOARDS=['#8c7a64','#7a6a58','#9a8d7a','#6f5d4a'].map(rgb);
+/** The way up to its door: a landing with steps, or a deck of boards, often under an awning of sheet on posts. */
+export function trailerDeck(sink,{p,tile,face,F,s,y,style,grade,floor}) {
+  const r=rng((p.f.seed^0x4d1)>>>0),lo=Math.min(...face.spans.map(q=>q.s0))+.1,hi=Math.max(...face.spans.map(q=>q.s1))-.1,size=r(),open=o=>[lo+1,s,hi-1].every(t=>{const [x,,z]=F(Math.max(s-2.6,Math.min(s+2.6,t)),0,o);return !/road|water|building|parking/.test(tile.surfaceAt?.(x,z) ?? '');});
+  const deck=size>.4 && hi-lo>7 && open(3.4),d=deck?2.1+.8*r():1.25,w=deck?3+2.6*r():1.7,k=r()<.5?.3:.7;
+  let a=Math.max(lo,s-Math.max(.85,w*k)),b=Math.min(hi,a+w);
+  a=Math.max(lo,Math.min(a,b-w));
+  const T=sink.buf('bldgTrim'),wood=deck || r()<.6,c=wood?BOARDS[Math.floor(r()*BOARDS.length)]:[.42,.41,.39],x=[wood?FINISH.wood:FINISH.concrete,0],top=y-.03,g=Math.min(grade(face,a,d),grade(face,b,d),grade(face,s,.5));
+  if (top-g<.12) return null;
+  if (wood) {
+    box(T,F,a,b,top-.17,top,0,d,c,x,'b');
+    for (const t of [a+.07,b-.07]) box(T,F,t-.06,t+.06,grade(face,t,d)-.3,top-.17,d-.16,d-.04,c,x,'ud');
+    // Nobody stores a mower in sight: boards or lattice close it.
+    if (top-g>.35 && r()<.7) polygon(sink.near('bldgTrim',FADE.trim),[F(a,g-.2,d-.05),F(b,g-.2,d-.05),F(b,top-.17,d-.05),F(a,top-.17,d-.05)],scale(c,.6),null,[FINISH.wood,FADE.trim]);
+  } else box(T,F,a,b,g-.4,top,0,d,c,x,'bd');
+  const stair=Math.max(a+.6,Math.min(b-.6,s)),R={colour:wood?(r()<.4?style.trim:c):[.09,.09,.1],finish:wood?FINISH.wood:FINISH.metal},o=d-.07;
+  if (top-g>.3) {
+    railing(sink,F,a+.06,0,a+.06,o,top,{...R,endPost:false});railing(sink,F,b-.06,o,b-.06,0,top,{...R,startPost:false});
+    railing(sink,F,a+.06,o,stair-.6,o,top,R);railing(sink,F,stair+.6,o,b-.06,o,top,R);
+  }
+  const roofed=r()<(deck?.6:.35),head=top+2.24,m=[FINISH.metal,0],sheet=r()<.5?style.trim:style.roof;
+  if (roofed) {
+    const f=(t,h,q)=>F(t,h-q*.05,q);
+    box(T,f,a-.15,b+.15,head,head+.07,.02,d+.25,sheet,m,'b');
+    for (const t of deck?[a+.08,b-.08]:[]) box(T,F,t-.05,t+.05,top,head-d*.05,d-.13,d-.03,style.trim,[FINISH.paint,0],'ud');
+  }
+  sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,d],[a,d]].map(([t,q])=>{const v=F(t,0,q);return [v[0],v[2]];}),y0:floor+g-.4,y1:floor+top,kind:'porch'});
+  flight(sink,{F,s:stair,half:.55,from:top,to:q=>grade(face,stair,q),start:d,colour:c,rail:top-g>.6,finish:wood?FINISH.wood:FINISH.concrete});
+  return {a,b,depth:d,top,stair,arch:false,beam:roofed?head-d*.05:null};
 }
 /** A roof on posts along one long side, over the drive. */
 export function carport(sink,p,tile,ctx) {

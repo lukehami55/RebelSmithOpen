@@ -1,10 +1,11 @@
 // Lots: stalls, islands, painted marks, parked cars and the lamps that light them. Planning lives in lots/.
 import {pointAt,project,samples} from '../../core/line.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
-import {hashPoint,rng,weighted} from '../../core/rng.js';
+import {hashPoint,hashString,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {planAccessible,planCorrals,planLamps,planLots} from './lots/plan.js';
 import {paintLot,paintMarks,paintRows} from './lots/paint.js';
+import {paintWords} from './lots/lettering.js';
 import {paintJoints,paintWear} from './lots/wear.js';
 import {auditStalls} from './lots/audit.js';
 import {parkRigs,planRigs} from './lots/trucks.js';
@@ -127,6 +128,19 @@ export function paintStalls(paint,parking,tile) {
   if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open);
   paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined);
   paintMarks(paint,plan?.marks);
+  if (tile) paintNumbers(paint,parking.stalls,tile.origin);
+}
+
+/** Flats hand out their stalls: in two lots of five a number stands at the mouth of each, counted along the row. */
+export function paintNumbers(paint,stalls,origin) {
+  for (const p of stalls) {
+    if (p.use!=='apartment' || p.kind && p.kind!=='car' || !p.row || p.k===undefined) continue;
+    const {row}=p,first=row.k0 ?? 0,key=hashString(`${row.lot ?? row.aisle ?? ''}|${row.half ?? ''}|${row.module ?? ''}|${first}`);
+    const [X,Z]=fixedOf(p.x,p.z,origin);
+    if (hashPoint(Math.floor(X/400),Math.floor(Z/400),0x5c)%5>1) continue;
+    const d=p.depth/2-.42;
+    paintWords(paint,{x:p.x-p.fx*d,z:p.z-p.fz*d,dx:p.fx,dz:p.fz,lines:[String(1+key%160+p.k-first)],size:.34},[.86,.86,.83]);
+  }
 }
 
 /** One way of painting lines per lot: most single lines, about one in five hairpins. Decided by the mapped lot, else by the aisle. */

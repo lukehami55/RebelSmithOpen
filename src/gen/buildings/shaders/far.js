@@ -23,11 +23,13 @@ const SURFACE=/* glsl */`
     vec2 s2=kind>3.5?size*.96:size*vec2(.78,.84),l2=lo+(size-s2)*.5;
     float glass=bStripe(vUV2.x,l2.x,l2.x+s2.x,w.x)*bStripe(vUV2.y,l2.y,l2.y+s2.y,w.y)*step(0.,vUV2.y);
     diffuseColor.rgb=mix(diffuseColor.rgb,kind>3.5?vec3(.08):vec3(.5),inside*.55);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.075,.078,.08),glass);
+    vec2 room=floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05);
+    // Pale blinds in some, dark rooms in others, settling to their mean as the grid shrinks.
+    float cloth=mix(step(.62,bHash(room+3.7))*.13,.05,smoothstep(.2,.6,max(w.x,w.y)))*step(kind,1.5);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.06,.063,.065)+cloth*vec3(1.,.97,.9),glass);
     gF0=mix(.04,.085,glass);
     gRough=mix(gRough,.2,glass*.8);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.25,.235),step(vUV2.y,-.02));
-    vec2 room=floor(vUV2)+floor((vWPos.xz*uAnchor.xy+uAnchor.zw)*.05);
     float shift=tenantLight(bHash(floor(room*vec2(.33,1.))),kind<1.5);
     float lit=mix(step(.96,bHash(room)),step(.55,bHash(room)),shift);
     gEmissive=glass*lit*uNight*vec3(.18,.14,.095);

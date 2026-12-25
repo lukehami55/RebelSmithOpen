@@ -39,6 +39,9 @@ const rows=[
   ['shelter','3.55 × 3.13 × 1.67','render/props-furniture.js:56','gen/props/index.js:157',''],
   ['bikerack','0.88 × 1 × 0.18','render/props-furniture.js:129','gen/props/index.js:158',''],
   ['mailbox.cluster','1.19 × 1.92 × 0.48','render/props-furniture.js:76','gen/props/index.js:253',''],
+  ['flats.pen','4.02 × 1.88 × 4.86','render/props-lot.js:41','gen/props/flats-yard.js:66',''],
+  ['flats.carport','2.77 × 2.45 × 5.57','render/props-lot.js:52','gen/props/flats-yard.js:43',''],
+  ['flats.sign','2.56 × 1.47 × 0.62','render/props-lot.js:54','gen/props/flats-yard.js:95',''],
   ['newspaper','0.52 × 1.39 × 0.44','render/props-furniture.js:131','gen/props/index.js:205',''],
   ['bin.cart','0.51 × 1.06 × 0.57','render/props-furniture.js:89','',''],
   ['parking.meter','0.23 × 1.74 × 0.2','render/props-furniture.js:95','',''],
@@ -64,7 +67,7 @@ const labels={'lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lo
   'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','sign.curve':'Curve ahead, to the right','sign.curve.left':'Curve ahead, to the left','sign.chevron':'Curve chevron, to the right','sign.chevron.left':'Curve chevron, to the left','sign.arrows':'Arrow board at the end of a road','mailbox.cluster':'Cluster mailbox','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
   'pole.utility':'Utility pole with transformer','pole.line':'Utility pole','pole.single':'Single phase pole','pole.tap':'Single phase pole with transformer','pole.arm':'Street lamp on a pole','pole.guy':'Pole guy wire',
   'utility.cover':'Manhole cover','tree.grate':'Tree grate','parking.meter':'Parking meter','bin.cart':'Wheeled bin','utility.transformer':'Ground transformer',
-  'utility.cabinet':'Controller cabinet','lot.accessible':'Accessible parking sign','lot.stop':'Wheel stop','lot.menu':'Drive-through menu','lot.air':'Tyre air station',
+  'utility.cabinet':'Controller cabinet','flats.pen':'Dumpster in its pen','flats.carport':'Carport over one stall','flats.sign':'Sign of an apartment complex','lot.accessible':'Accessible parking sign','lot.stop':'Wheel stop','lot.menu':'Drive-through menu','lot.air':'Tyre air station',
   'lot.clearance':'Clearance bar','lot.corral':'Shopping cart corral','lot.speaker':'Order speaker',bikerack:'Bicycle rack',pylon:'Power pylon',shelter:'Bus shelter',wire:'Overhead wires','wire.one':'Single overhead wire','wire.low':'House supply and phone cables'};
 export const streetEquipment=rows.map(([id,size,model,plan])=>{
   plan ||= {'lot.stop':'gen/ground/parking.js:35','lot.accessible':'gen/ground/parking.js:31'}[id];
