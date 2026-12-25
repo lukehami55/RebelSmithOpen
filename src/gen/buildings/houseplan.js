@@ -5,7 +5,7 @@ import {decompose} from './wings.js';
 import {wallFaces,runs} from './faces.js';
 import {nearestOnLine} from './poly.js';
 import {fitRoofs} from './rooffit.js';
-import {addFrontGable,addPorch,addBrow} from './entryplan.js';
+import {addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
 import {readEvidence} from '../ground/evidence.js';
 import {approach,bayCentre,singleLane} from './frontage.js';
 import {rng} from '../../core/rng.js';
@@ -298,6 +298,7 @@ export function designHouse(o) {
     garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
     door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
   if (!fit && !profile) addFrontGable(plan,o,list,garage,door);
+  if (!profile) addDormers(plan,o,rng(((o.seed ?? 0)^0x3c6e)>>>0));
   addPorch(plan,o,door);
   addBrow(plan,o,garage);
   return plan;

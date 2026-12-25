@@ -537,7 +537,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     const hasDetached=records.some(o=>o.kind==='garage' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<24);
     const drives=roads.filter(q=>q.road.service==='driveway' && q.d<26).map(q=>q.road);
     const o={b,reg,f:reg.frame,front:side,massing:mass,district,model:p.model,style:p.style,area:b.area,random,tile,old:era==='old',hasDetached,drives,hint,obs,lift,skew,slab:isSlab(tile.region),like:likeRoof(f,notes,district.hip),
-      seed:f.seed,tall:f.levels>=2 || b.height>=6.2 || !f.levels && !b.height && (built?.low ?? .6)<.5};
+      seed:f.seed,year:built?.year ?? 1975,tall:f.levels>=2 || b.height>=6.2 || !f.levels && !b.height && (built?.low ?? .6)<.5};
     // A row house opens at one end of its front, whichever builder it goes to.
     const atEnd=()=>{const [u0,v0,u1,v1]=reg.box,[nu,nv]=SIDE[side],run=nu?v1-v0:u1-u0,s=Math.max(0,run/2-(kind==='rowhouse'?1.05:1.2))*(p.seed&1?1:-1);return [(u0+u1)/2+nu*(u1-u0)/2-nv*s,(v0+v1)/2+nv*(v1-v0)/2+nu*s];};
     if (kind==='townhouse') p.design=designTownhouse(o);

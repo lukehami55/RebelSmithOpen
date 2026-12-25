@@ -13,7 +13,7 @@ export const ODDS={
   swing:    [.1,  .05, .02, .03, .04],   // of homes with a wide porch
   pots:     [.34, .28, .24, .27, .3],
   basket:   [.16, .1,  .07, .07, .08],   // of homes with a porch roof
-  letters:  [.5,  .34, .12, .04, .02],
+  letters:  [.62, .4,  .12, .04, .02],
   aircon:   [.34, .24, .1,  .02, .01],   // a front window with a unit in it, where summers are short
   dish:     [.1,  .1,  .09, .06, .03],
   hose:     [.1,  .13, .13, .1,  .08],
