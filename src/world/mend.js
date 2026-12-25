@@ -6,20 +6,24 @@ import {gapTo} from './scheduler.js';
 import {better,mapless} from './map-outage.js';
 
 const FIRST=6000,MOST=120000,TRIES=9; // ms before the first try, and between tries that find nothing new; tries for one tile
-const HELD=5; // better tiles kept in hand at once
+const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the ones that stand where the eye is and may wait long
 
-const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),box=new THREE.Box3();
-/** Is nothing of these buffers, nor of the shadows they throw, in the picture? */
-export function unseen(camera,bounds,packets) {
+const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
+/** Is nothing of these buffers, nor of the shadows they throw, in the picture? light: the way to the sun. */
+export function unseen(camera,bounds,packets,light=STILL) {
   let low=Infinity,high=-Infinity;
   for (const p of packets) if (p.bounds) {low=Math.min(low,p.bounds[1]);high=Math.max(high,p.bounds[4]);}
   if (low>high) return false;
-  high+=25; // trees and poles are not among the buffers
-  const reach=30+Math.min(150,(high-low)*1.2);
-  box.min.set(bounds[0]-reach,low-5,bounds[1]-reach);
-  box.max.set(bounds[2]+reach,high,bounds[3]+reach);
+  low-=5;high+=25; // trees and poles are not among the buffers
+  const flat=Math.hypot(light.x,light.z),far=flat>1e-4?Math.min(260,(high-low)*flat/Math.max(.12,light.y))/flat:0,sx=-light.x*far,sz=-light.z*far;
+  const w=bounds[0]-12,n=bounds[1]-12,e=bounds[2]+12,s=bounds[3]+12;
   camera.updateMatrixWorld();
-  return !frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)).intersectsBox(box);
+  frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  // All of the block and of its shadow beyond one side of the picture.
+  return frustum.planes.some(({normal:m,constant})=>{
+    const x=m.x>0?e:w,z=m.z>0?s:n,ground=m.x*x+m.z*z+constant;
+    return ground+m.y*(m.y>0?high:low)<0 && ground+m.x*sx+m.z*sz+m.y*(m.y>0?high:low)<0;
+  });
 }
 
 export class Mender {
@@ -50,29 +54,35 @@ export class Mender {
     for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.pending.size>w.workers.length) this.cancel(key,j);
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
-      if (w.quick || !tile.shown || w.view && this.unseenBy(w.view,tile.bounds,[...tile.packets,...data.meshes])) {
+      if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {
         this.hand.delete(key);
         w.exchange(tile,data);
         this.count.mended++;
         break;
       }
     }
-    if (now<this.rest || w.pending.size || w.queue.length || this.hand.size+this.jobs.size>=HELD) return;
+    // The last few of a first round may take a minute each; the workers that are done need not wait for them.
+    if (now<this.rest || w.pending.size>(w.workers.length>>2) || w.queue.length || this.hand.size+this.jobs.size>=HELD) return;
     if (this.jobs.size>=(this.wide?Math.max(1,Math.min(3,w.workers.length-2)):1)) return;
     const next=this.next(now);
     if (next) this.ask(next,now);
   }
+  /** Out of the picture, with its shadow? */
+  hidden(tile,more=[]) {const w=this.world;return Boolean(w.view) && this.unseenBy(w.view,tile.bounds,[...tile.packets,...more],w.light);}
+  /** Does the eye stand in or right beside this tile? */
+  close(tile) {const f=this.world.focus;return Boolean(f) && gapTo(f[0],f[1],tile.tx,tile.tz)<20;}
   /** The tile to try: the least often tried, then one that is out of the picture, then the nearest. */
   next(now) {
     const w=this.world,[x,z]=w.focus ?? [0,0];
-    let best=null,least=Infinity;
+    let best=null,least=Infinity,near=0;
+    for (const {tile} of [...this.hand.values(),...this.jobs.values()]) near+=this.close(tile);
     for (const tile of w.tiles.values()) {
       if (!tile.degraded.length || this.jobs.has(tile.key) || this.hand.has(tile.key)) continue;
       let k=this.known.get(tile);
       if (!k) this.known.set(tile,k={since:now,tries:0});
       // Behind the loading screen the street map is asked for by the one who watches it (map-outage.js).
-      if (now-k.since<FIRST || k.tries>=TRIES || w.quick && mapless(tile) || tile.rest || broken(tile)) continue;
-      const score=k.tries*1e5+(w.view && this.unseenBy(w.view,tile.bounds,tile.packets)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
+      if (now-k.since<FIRST || k.tries>=TRIES || w.quick && mapless(tile) || tile.rest || broken(tile) || near>=CLOSE && this.close(tile)) continue;
+      const score=k.tries*1e5+(w.view && this.hidden(tile)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
       if (score<least) {least=score;best=tile;}
     }
     return best;

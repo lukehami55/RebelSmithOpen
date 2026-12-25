@@ -20,7 +20,7 @@ test('a tile that lost its survey is made again when nothing else is wanted, and
   const m=new Mender(w,{unseenBy:()=>!seen});
   m.update(0);
   assert.equal(w.sent.length,0,'not at once');
-  w.pending.set('5,5',{});
+  for (let i=0;i<3;i++) w.pending.set(`5,${i}`,{});
   m.update(10000);
   assert.equal(w.sent.length,0,'others first');
   w.pending.clear();
@@ -79,7 +79,8 @@ test('out of the picture means the shadows too',()=>{
   const packets=[{bounds:[0,0,0,10,12,10]}];
   assert.ok(!unseen(camera,[-128,-600,128,-344],packets));
   assert.ok(unseen(camera,[-128,344,128,600],packets));
-  assert.ok(!unseen(camera,[-128,20,128,276],packets),'just behind the eye: its shadow may reach into view');
+  assert.ok(!unseen(camera,[-128,20,128,276],packets,{x:0,y:.5,z:.87}),'just behind the eye, the sun behind it: its shadow reaches into view');
+  assert.ok(unseen(camera,[-128,20,128,276],packets,{x:0,y:.5,z:-.87}),'the sun ahead: its shadow falls away');
   assert.ok(!unseen(camera,[-128,-128,128,128],packets),'the tile the eye stands in');
 });
 
