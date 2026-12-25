@@ -2,10 +2,11 @@
 // made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
 // frame's camera (so the impostor can correct parallax between frames) and occlusion; and of the tree bare the share of the sky its wood and
 // twigs hide (one channel).
+import {WINTER} from './model.js';
 import * as THREE from 'three';
-import {BARE_GROWN,BARE_KEEP,LEAF_COVER,SPRAY,TWIG_COVER,TWIG_FILL} from './glsl.js';
+import {BARE_GROWN,BARE_KEEP,BARE_SHARE,LEAF_COVER,SPRAY,TWIG_COVER,TWIG_FILL,WIRE} from './glsl.js';
 import {PULL} from './grove.js';
-import {SHARE} from './materials.js';
+import {LEAF_FULL,SHARE} from './materials.js';
 
 export const AZIMUTHS=8;
 export const ELEVATIONS=[0,.35,.75,1.25];
@@ -17,17 +18,23 @@ const vertexOf=grown=>`
 precision highp float;precision highp int;
 ${grown?PULL.replace('vec2 pullSize;','vec2 pullSize;uniform int uModel;')+SHARE:'in vec3 position;in vec3 normal;in vec2 uv;in vec4 vegData;in vec4 vegRoot;in float vegRank;'}
 uniform mat4 projectionMatrix;uniform mat4 viewMatrix;uniform vec4 uView;uniform vec2 uThin;
-uniform float uBare;
-${BARE_GROWN}out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;${grown?'out vec2 vNeedle;':''}
+uniform float uBare;uniform float uPixel;out float vWire;
+${WIRE}${BARE_GROWN}out vec3 vUvw;out vec3 vN;out vec2 vTone;out float vDepth;${grown?'out vec2 vNeedle;':''}
 void main() {
   ${grown?`vegKindOf(uModel);vegPull(uModel);
-  vegRibbon(uView.xyz*200.);vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:''}
+  // The branches only a bare tree shows (model.js winterWood).
+  if (pullRank>=${WINTER}-.001) {if (uBare<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}pullRank-=${WINTER};}
+  // Bare, as the near model is drawn (materials.js): twigs turned to the eye, thin wood as faint as it is thin.
+  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);
+  vegRibbon(uView.xyz*200.);vWire=1.;
+  if (uBare>0. && (pullFlags&2)!=0) {vec3 off=pullPosition-pullRoot.xyz;float r=length(off);vec2 w=vegWire(r,uPixel);pullPosition=pullRoot.xyz+off*(w.x/max(r,1e-4));vWire=w.y;}
+  vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:'vWire=1.;'}
   vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
   // The model as it stands where the impostor takes over (glsl.js vegGrown at that distance): the two then share one outline.
   float k=uThin.x*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
-  if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y)${grown?'*vegShare(uThin.x,1.,1.)':''};
+  if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y)${grown?`*vegShare(uThin.x,1.,1.)*(uBare>0.?1.:1.+${LEAF_FULL})`:''};
   // Bare, the same cards are let go as in the near tier (materials.js STAND).
-  if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s*=smoothstep(0.,1.,(${grown?'.8':BARE_KEEP}-fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453))/.15);
+  if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s*=smoothstep(0.,1.,(${grown?BARE_SHARE:BARE_KEEP}-fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453))/.15);
   ${grown?'':'if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s=vegBareGrown(s);'}
   vec3 p=vegRoot.w>.5?mix(vegRoot.xyz,position,s):position;
   vDepth=dot(p-vec3(0.,uView.w,0.),uView.xyz);
@@ -36,7 +43,7 @@ void main() {
 const fragmentOf=grown=>`
 precision highp float;precision highp sampler2DArray;
 uniform sampler2DArray uAlbedo;uniform sampler2DArray uSurface;uniform float uMode;uniform float uSpan;uniform vec3 uDye;
-in vec3 vUvw;in vec3 vN;in vec2 vTone;in float vDepth;
+in vec3 vUvw;in vec3 vN;in vec2 vTone;in float vDepth;in float vWire;
 ${grown?'in vec2 vNeedle;\n'+SPRAY+LEAF_COVER+TWIG_FILL:''}${TWIG_COVER}vec2 octahedral(vec3 n) {
   n/=abs(n.x)+abs(n.y)+abs(n.z);
   vec2 q=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x>=0.?1.:-1.,n.z>=0.?1.:-1.);
@@ -48,7 +55,7 @@ void main() {
   // Bare: of a leaf card only its twigs, wood whole. Twigs are far thinner than a texel here, so each card hides its share of what is behind
   // it (glsl.js SHED has the same share) and the cards multiply, in any order (the blending below): nothing is cut.
   if (uMode>1.5) {
-    colour=vec4(vTone.y>.5?vegTwigCover(texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a,vegFoot(vUvw.xy)):1.);
+    colour=vec4(vTone.y>.5?vegTwigCover(texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).a,vegFoot(vUvw.xy)):vWire);
     return;
   }
   // As the near tier draws it (glsl.js): sprays seen edge-on thin out.
@@ -120,19 +127,20 @@ export function createAtlas(renderer,{room,textures,grove=null}) {
       list.forEach((f,i)=>{
         atlas.forms[first+i].set(f.height,f.radius,f.reference,first+i);atlas.gain[first+i].set(...(f.gain ?? [1,1,1]));atlas.fades[first+i].set(...f.fade,0);atlas.boughs[first+i].set(...(f.bough ?? [-1,1]));
       });
-      bake(renderer,list,first,{targets,textures,grove,width,height});
+      // New individuals come in all through a visit: what draws them is kept, or its shaders would be linked again for each, with the page waiting.
+      bake(renderer,list,first,{targets,textures,width,height},kit??=bakeKit(textures,grove));
       return list.map((_,i)=>first+i);
     },
-    dispose() {for (const t of targets) t.dispose();}};
+    dispose() {for (const t of targets) t.dispose();kit?.dispose();kit=null;}};
+  let kit=null;
   return atlas;
 }
 
-function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,width,height}) {
-  const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
-  const colourTarget=big(),normalTarget=big(),shared={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)},uBare:{value:0},uDye:{value:new THREE.Vector3(1,1,1)},uModel:{value:0},...grove?.uniforms};
+function bakeKit(textures,grove) {
+  const shared={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uMode:{value:0},uView:{value:new THREE.Vector4()},uSpan:{value:1},uThin:{value:new THREE.Vector2(1,0)},uBare:{value:0},uPixel:{value:.05},uDye:{value:new THREE.Vector3(1,1,1)},uModel:{value:0},...grove?.uniforms};
   const materialOf=grown=>new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertexOf(grown),fragmentShader:fragmentOf(grown),side:THREE.DoubleSide,
     uniforms:shared,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcColorFactor});
-  const plain=materialOf(false),grown=grove?materialOf(true):null,whole=grove?.geometry(grove.quadsAt(1));
+  const plain=materialOf(false),grown=grove?materialOf(true):null,whole=grove?.geometry(grove.quadsAt(2));
   const copy=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:copyVertex,fragmentShader:copyFragment,depthTest:false,depthWrite:false,
     uniforms:{uSource:{value:null},uCover:{value:null},uMean:{value:new THREE.Vector4()}}});
   const scene=new THREE.Scene(),mesh=new THREE.Mesh(new THREE.BufferGeometry(),plain),camera=new THREE.OrthographicCamera();
@@ -141,6 +149,12 @@ function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,
   const flat=new THREE.Scene(),full=new THREE.Mesh(new THREE.PlaneGeometry(2,2),copy),flatCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   full.frustumCulled=false;
   flat.add(full);
+  return {shared,plain,grown,whole,copy,scene,mesh,camera,flat,flatCamera,dispose() {plain.dispose();grown?.dispose();whole?.dispose();copy.dispose();full.geometry.dispose();}};
+}
+function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,width,height},{shared,plain,grown,whole,copy,scene,mesh,camera,flat,flatCamera}) {
+  const big=()=>new THREE.WebGLRenderTarget(width*2,height*2,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+  const colourTarget=big(),normalTarget=big();
+  shared.uAlbedo.value=textures.albedo;shared.uSurface.value=textures.surface;
   const saved={target:renderer.getRenderTarget(),clear:renderer.getClearColor(new THREE.Color()).clone(),alpha:renderer.getClearAlpha(),auto:renderer.autoClear,
     shadows:renderer.shadowMap.autoUpdate,tone:renderer.toneMapping};
   renderer.shadowMap.autoUpdate=false;
@@ -170,7 +184,7 @@ function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,
           camera.position.set(Math.cos(angle)*Math.cos(e)*reach,form.height*.5+Math.sin(e)*reach,Math.sin(angle)*Math.cos(e)*reach);
           camera.lookAt(0,form.height*.5,0);
           shared.uView.value.set(Math.cos(angle)*Math.cos(e),Math.sin(e),Math.sin(angle)*Math.cos(e),form.height*.5);
-          shared.uSpan.value=spanOf(form);
+          shared.uSpan.value=spanOf(form);shared.uPixel.value=r/FRAME;
           out.viewport.set(a*FRAME*2,row*FRAME*2,FRAME*2,FRAME*2);
           out.scissor.set(a*FRAME*2,row*FRAME*2,FRAME*2,FRAME*2);
           out.scissorTest=true;
@@ -201,5 +215,6 @@ function bake(renderer,forms,first,{targets:[albedo,normal,bare],textures,grove,
   renderer.autoClear=saved.auto;
   renderer.shadowMap.autoUpdate=saved.shadows;
   renderer.toneMapping=saved.tone;
-  colourTarget.dispose();normalTarget.dispose();plain.dispose();grown?.dispose();whole?.dispose();copy.dispose();full.geometry.dispose();
+  copy.uniforms.uSource.value=copy.uniforms.uCover.value=null;
+  colourTarget.dispose();normalTarget.dispose();
 }

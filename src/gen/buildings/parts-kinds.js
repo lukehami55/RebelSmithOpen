@@ -3,12 +3,14 @@ import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
-import {bigBoxWall} from './retail.js';
+import {bigBoxWall,mallWall} from './retail.js';
+import {blockAt} from './mall.js';
 import {stripFront} from './stripfront.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
 import {nameBoard} from './civic.js';
 import {wharfWall} from './waterfront.js';
+import {shedScheme,shedWall} from './shedwall.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
@@ -26,11 +28,11 @@ export function skinOf(p) {
   return {code,colour,trim:f.trim ?? pal.upper ?? mix(colour,[.6,.58,.53],.5),base:pal.base ?? null};
 }
 /** Storey height and window grid of a use, as facade styles. */
-export const lookOf=(use,skin,seed)=>({floorH:use==='terminal'?5:4.1,bay:use==='terminal'?1.7:seed%3?4.4:3.4,style:(use==='terminal'?3:seed%3===0?1:seed%3===1?2:1)+(use==='terminal'?0:CLAD[skin.code] ?? 0),colour:use==='terminal'?rgb('#4f5a5e'):skin.colour});
+export const lookOf=(use,skin,seed)=>({floorH:use==='terminal'?5:4.1,bay:use==='terminal'?1.7:use==='school' && seed%4<2?5.4:seed%3?4.4:3.4,style:(use==='terminal'?3:use==='school' && seed%4<2?11:seed%3===1?2:1)+(use==='terminal'?0:CLAD[skin.code] ?? 0),colour:use==='terminal'?rgb('#4f5a5e'):skin.colour});
 
 /** Whether a stretch of a centre's wall is a row of shops: its street front, or a long side on its own parking. One hall keeps its one entrance. */
 export function shopRow(p,e,role,len,H) {
-  if (p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
+  if (p.mall || p.wharf || p.brand || H<3.3 || len<6.6 || role==='rear' || role==='other') return false;
   if (role==='side' && !(len>26 && (p.lots?.[e.side] ?? 0)>.15)) return false;
   return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
 }
@@ -40,7 +42,9 @@ export function kindWall(sink,v,o) {
   const {e,s0,s1,y0,y1,seed,floor}=v,{p,s,use,skin,role,sub,body}=o,len=s1-s0,H=y1-y0,wall={code:skin.code,colour:skin.colour},plain=(a,b,w=wall)=>panel(sink,e,s0,s1,a,a,b,b,w,{floor,seed});
   const coping=()=>{if (v.crown) trim(sink,e,s0-.02,s1+.02,y1-.28,y1+.03,0,.06,scale(skin.trim,.8),{skip:'bd',finish:FINISH.metal});};
   if (use==='shed') {
-    plain(y0,y1);coping();
+    if (!v.ground || p.wharf || p.storage || H<4 || len<3) plain(y0,y1);
+    else shedWall(sink,e,s0,s1,{y0,y1,code:skin.code,seed,scheme:shedScheme(p,skin),high:!o.main && !/water/.test(o.tile.surfaceAt?.(...e.at((s0+s1)/2,2)) ?? '')});
+    coping();
     if (v.ground && !o.main && p.wharf && wharfWall(sink,p,sub,o.tile,{floor:y0,top:y1,seed,...skin,shell:true})) return;
     if (v.ground && len>7 && !o.main) {
       const measured=trailerDoors(sub,o.tile.industryPlan?.parts ?? []);
@@ -51,7 +55,10 @@ export function kindWall(sink,v,o) {
   }
   if (use==='mall') {
     if (o.shops) {stripFront(sink,p,o.shops,o.fronts,{floor:y0,top:y1,pal:p.finish.pal,seed,form:'steps',grade:t=>v.grade(t+s0),under:o.under,open:o.open});return;}
+    if (o.mall && v.ground && H>3.4 && len>6) {mallWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,massed:true,grade:t=>v.grade(t+s0)},o.mall);return;}
     if (v.ground && H>3.4 && len>6) {bigBoxWall(sink,p,sub,{floor:y0,top:y1,pal:p.finish.pal,random:p.random,seed,grade:t=>v.grade(t+s0),main:o.main || role!=='rear' && len>26 && (p.lots?.[sub.side] ?? 0)>.15});return;}
+    const block=p.mall && blockAt(p,...sub.at(len/2,-1));
+    if (block) {plain(y0,y1,{code:block.pal.code,colour:v.ground?block.pal.wall:block.pal.upper});coping();return;}
     plain(y0,y1,v.ground?wall:{code:skin.code,colour:p.finish.pal?.upper ?? skin.colour});coping();return;
   }
   const hall=s.y1>body+2.2 && s.area>240 && s.area<3600 && s.span>13 && use==='school',cap=v.crown?Math.min(.75,H*.2):0,look=lookOf(use,skin,seed);

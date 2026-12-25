@@ -63,18 +63,19 @@ export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
 
 /**
  * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
- *        over:[4 overhangs by side], walls:boolean, ...})
+ *        over:[4 overhangs by side], inset:[4: how far the wall stands back under the roof, by side], walls:boolean, ...})
+ * With an inset the roof is that of the larger rectangle, `span`: a porch under the main roof leaves the roof as it was measured.
  */
 export function solid(o) {
-  const [u0,v0,u1,v1]=o.rect;
+  const back=o.inset,span=back?[o.rect[0]-back[2],o.rect[1]-back[3],o.rect[2]+back[0],o.rect[3]+back[1]]:o.rect,[u0,v0,u1,v1]=span;
   const over=o.over ?? [0,0,0,0];
   const domain=[u0-over[2],v0-over[3],u1+over[0],v1+over[1]],rot=o.rot ?? 0,c=Math.cos(rot),n=Math.sin(rot);
   const turn=p=>turnPlane(p,c,n),turnPoint=([p,q])=>rot?[p*c-q*n,p*n+q*c]:[p,q];
   const poly=rectPoly(o.rect).map(turnPoint),grown=rectPoly(domain).map(turnPoint);
-  const planes=roofPlanes(o.rect,o.eave,o,rot,c,n),wall=rectPlanes(o.rect),edge=rectPlanes(domain);
+  const planes=roofPlanes(span,o.eave,o,rot,c,n),wall=rectPlanes(o.rect),edge=rectPlanes(domain),hold=back?rectPlanes(span):wall;
   // Half planes in the order of rectPlanes: sides 2, 0, 3, 1.
-  return {walls:true,...o,rot,cos:c,sin:n,planes,over,domain,poly,grown,
-    wall:rot?wall.map(turn):wall,edge:rot?edge.map(turn):edge,
+  return {walls:true,...o,rot,cos:c,sin:n,planes,over,span,domain,poly,grown,
+    wall:rot?wall.map(turn):wall,hold:rot?hold.map(turn):hold,edge:rot?edge.map(turn):edge,
     box:[Math.min(...poly.map(p=>p[0])),Math.min(...poly.map(p=>p[1])),Math.max(...poly.map(p=>p[0])),Math.max(...poly.map(p=>p[1]))]};
 }
 export const HALF_SIDE=[2,0,3,1];
@@ -92,7 +93,7 @@ export function heightAt(s,u,v) {
 }
 export function ridgeOf(s) {
   let top=-Infinity;
-  const [a,b,c,d]=s.poly,mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
+  const [a,b,c,d]=s.inset?rectPoly(s.span).map(([p,q])=>[p*s.cos-q*s.sin,p*s.sin+q*s.cos]):s.poly,mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
   for (const p of [a,c,mid(a,c),mid(a,b),mid(b,c),mid(c,d),mid(d,a)]) top=Math.max(top,heightAt(s,p[0],p[1]));
   return top;
 }
@@ -115,7 +116,7 @@ export function envelope(solids) {
         if (j===i || !parts.length) return;
         const same=j<i && t.planes.some(q=>coplanar(p,q)) || Math.abs(s.eave-t.eave)<.4 && s.walls && t.walls && i!==j;
         const e=j<i?1e-4:-1e-4;
-        const cut=[...(same?t.edge:t.wall),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
+        const cut=[...(same?t.edge:t.hold),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
         parts=parts.flatMap(part=>subtract(part,cut));
       });
       for (const part of parts) if (Math.abs(area(part))>.002) out.push({solid:i,plane:p,poly:area(part)<0?part.slice().reverse():part});

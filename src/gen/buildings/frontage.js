@@ -3,6 +3,7 @@
 import {SIDE} from './roof.js';
 import {ringEdges} from './flat.js';
 import {inside} from './poly.js';
+import {flatBays} from './flats.js';
 
 /** Project the approach into wall coordinates (s along the wall, out in front). */
 export function approach(hint,x,z,nx,nz) {
@@ -44,15 +45,22 @@ export const mainFront=edges=>edges.filter(e=>e.role==='front').sort((a,b)=>b.le
 // Look for a lane running alongside a wall, including a long rear wall.
 // An unnamed service way needs sustained close contact. A signed queue
 // can be a little further out. Neither may reach through another wing.
+const service=new WeakMap();
+/** The service ways of a tile and whether each is a mapped queue, sorted out once. */
+function serviceWays(roads) {
+  if (!roads) return [];
+  let list=service.get(roads);
+  if (!list) service.set(roads,list=roads.filter(r=>r.cls==='service' && !r.tunnel && !r.bridge && r.points?.length).map(r=>({r,queue:/^drive[-_ ]?thr(ough|u)$/.test(r.service ?? '')})));
+  return list;
+}
 export function pickupWindow(p,roads,branded) {
+  const box=p.b?.box,ways=serviceWays(roads).filter(({r,queue})=>(queue || branded && !(r.service && r.service!=='service' || r.name)) &&
+    !(r.box && box && (r.box[0]>box[2]+7 || r.box[2]<box[0]-7 || r.box[1]>box[3]+7 || r.box[3]<box[1]-7)));
+  if (!ways.length && !branded) return null;
   const edges=ringEdges(p.reg.ring,p).filter(e=>e.role!=='front' && e.len>3.5 && e.facing>.85);
   const at=(e,s)=>({...anchor(e,s),side:e.side,edge:e.i});
   let best=null;
-  for (const r of roads ?? []) {
-    if (r.cls!=='service' || r.tunnel || r.bridge || !r.points?.length) continue;
-    const queue=/^drive[-_ ]?thr(ough|u)$/.test(r.service ?? '');
-    if (!queue && (!branded || r.service && r.service!=='service' || r.name)) continue;
-    if (r.box && p.b?.box && (r.box[0]>p.b.box[2]+7 || r.box[2]<p.b.box[0]-7 || r.box[1]>p.b.box[3]+7 || r.box[3]<p.b.box[1]-7)) continue;
+  for (const {r,queue} of ways) {
     for (const e of edges) {
       let support=0,weight=0,centre=0,distance=0;
       for (let i=1;i<r.points.length;i++) {
@@ -129,6 +137,9 @@ export const apartmentBays=(p,len)=>Math.max(1,Math.round((len-.6)/(3.7+.1*(p.se
 export function apartmentDoor(p,paths) {
   const e=mainFront(ringEdges(p.reg.ring,p));
   if (!e || e.len<5) return null;
+  // Where the walls have stairs of their own, one of them; else anywhere on the front.
+  const halls=p.flats?flatBays(p.flats,e.len).filter(b=>b.kind==='hall'):[];
+  if (halls.length) return nearestDoor(p,e,paths,halls.map(b=>({s:b.s,width:2.2})));
   const n=apartmentBays(p,e.len),w=(e.len-.6)/n;
   return nearestDoor(p,e,paths,Array.from({length:n},(_,i)=>({s:.3+(i+.5)*w,width:2.2})));
 }

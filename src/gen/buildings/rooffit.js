@@ -73,8 +73,11 @@ export function ridgeShift(solids,planes) {
 }
 const moved=(planes,du,dv)=>planes.map(p=>({...p,c:p.c+p.a*du+p.b*dv,poly:p.poly.map(([u,v])=>[u-du,v-dv])}));
 
-/** -> {solids, before, after}. `finish(s)` resets overhangs once a piece has been chosen. */
-export function fitRoofs(solids,seen,finish) {
+/**
+ * -> {solids, before, after}. `finish(s)` resets overhangs once a piece has been chosen. `showy` is the side of a street front built
+ * since 1980: nearly all of them wear small gables there, so weaker signs of one are enough.
+ */
+export function fitRoofs(solids,seen,finish,showy=null) {
   let obs=seen;
   const main=solids.find(s=>s.walls && !s.decor),[du,dv]=main && !main.rot?ridgeShift(solids,seen.planes):[0,0];
   if (du || dv) {
@@ -260,9 +263,9 @@ export function fitRoofs(solids,seen,finish) {
   const walls=current.filter(s=>s.walls),shows=new Set(envelope(walls).map(q=>walls[q.solid]));
   if (current.every(s=>s.walls)) current=drop(current,shows);
   best=cost(current,samples);
-  for (const g of crossGables(current,obs)) {
+  for (const g of crossGables(current,obs,showy)) {
     const trial=[...current,g],k=cost(trial,samples);
-    if (k<best*.965 && current.length<14) {best=k;current=trial;}
+    if (k<best*(g.side===showy?.992:.965) && current.length<14) {best=k;current=trial;}
   }
   return {solids:current,before,after:best};
 }
@@ -379,14 +382,26 @@ function bestPiece(s,mine,slopes,obs,rise=null) {
 }
 
 // Pairs of opposing planes standing above the model become gables across a slope.
-function crossGables(solids,obs) {
+function crossGables(solids,obs,showy) {
   const out=[],left=obs.planes.filter(p=>p.pitch>=10 && p.area>3.5).map(p=>{
     const g=Math.hypot(p.a,p.b),[u,v]=centre(p.poly);
     const host=solids.findIndex(s=>s.walls && within(s,u,v,.1)),above=host<0?0:p.a*u+p.b*v+p.c-top(solids,u,v);
     return {p,g,du:p.a/g,dv:p.b/g,u,v,host,above};
-  }).filter(q=>q.host>=0 && q.above>.28);
-  const used=new Set();
-  left.forEach((a,i)=>left.forEach((b,j)=>{
+  }).filter(q=>q.host>=0 && q.above>(showy===null?.28:.2));
+  const used=new Set(),pairs=[];
+  left.forEach((a,i)=>left.forEach((b,j)=>pairs.push([a,i,b,j])));
+  // Of a small gable the survey often holds one slope only, its other side too short of points: the ridge is where that slope ends.
+  if (showy!==null) left.forEach((a,i)=>{
+    const h=solids[a.host],U=Math.abs(a.du)>.93,k=U?0:1,front=showy%2?1:0;
+    if (h.rot || k===front || !U && Math.abs(a.dv)<.93 || h.axis!==(U?'u':'v')) return;
+    const mid=(h.rect[front]+h.rect[front+2])/2;
+    if ((front?a.v:a.u)>mid!==(showy<2)) return;
+    const s=(U?a.du:a.dv)>0?1:-1,at=a.p.poly.map(q=>q[k]),ridge=s>0?Math.max(...at):Math.min(...at),turn=q=>k?[q[0],2*ridge-q[1]]:[2*ridge-q[0],q[1]],[u,v]=turn([a.u,a.v]);
+    if (u<h.rect[0] || u>h.rect[2] || v<h.rect[1] || v>h.rect[3]) return;
+    const p={...a.p,a:k?a.p.a:-a.p.a,b:k?-a.p.b:a.p.b,c:a.p.c+2*ridge*(k?a.p.b:a.p.a),poly:a.p.poly.map(turn)};
+    pairs.push([a,i,{...a,p,u,v,du:U?-a.du:a.du,dv:U?a.dv:-a.dv},left.length+i]);
+  });
+  pairs.forEach(([a,i,b,j])=>{
     if (j<=i || used.has(i) || used.has(j) || a.du*b.du+a.dv*b.dv>-.9 || Math.abs(a.g-b.g)>.22) return;
     const h=solids[a.host];
     if (h.rot) return;
@@ -416,7 +431,7 @@ function crossGables(solids,obs) {
     over[(side+2)%4]=0;
     out.push(solid({rect,eave,slope,axis,type:'gable',hip:[false,false],over,storeys:h.storeys,decor:true,dormer:!flush,parent:a.host,side,walls:true}));
     used.add(i);used.add(j);
-  }));
+  });
   return out;
 }
 export {SIDE,cost};

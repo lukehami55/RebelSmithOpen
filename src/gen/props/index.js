@@ -17,6 +17,7 @@ import {poleLines} from './pole-lines.js';
 import {distributionPoles,relayCabinet,transformer} from './distribution.js';
 import {contactLines} from './contact.js';
 import {warningSigns} from './warnings.js';
+import {flatsYard} from './flats-yard.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
 // Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
@@ -408,12 +409,7 @@ export function generateProps(tile) {
     if (d.edge.curbed && !d.edge.rural && hashPoint(...fixedOf(m.x,m.z,tile.origin),61)%6===0) transformer(put,d,side);
   }
   sidewalkGroups(put);
-  // Apartments collect their mail in one place.
-  for (const f of tile.buildingPlan?.frontage ?? []) {
-    if (f.kind!=='apartment' || !f.door || hashString(String(f.id))%3) continue;
-    const {x,z,dirX,dirZ}=f.door,spot=put.settle('mailbox.cluster',x+dirX*3-dirZ*2.6,z+dirZ*3+dirX*2.6,-dirZ,dirX,{yaw:Math.atan2(dirX,dirZ),max:4});
-    if (spot && clear(spot[0],spot[1],1.5)) place('mailbox.cluster',spot,Math.atan2(dirX,dirZ),{},.35,1.4);
-  }
+  flatsYard(put);
   // An aisle mapped through a lot takes the lamp that stood in it.
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z) && tile.surfaceAt(lamp.x,lamp.z)!=='road') {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);

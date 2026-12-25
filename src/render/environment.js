@@ -3,6 +3,8 @@ import * as THREE from 'three';
 
 export const env={
   uNight:{value:0},
+  // Metres a pixel covers one metre from the eye: what is thinner than its pixel is drawn that wide, and as faint as it is thin.
+  uPixel:{value:.001},
   uHour:{value:10.2}, // local clock for lighting schedules, even after the sun is fully down
   uSun:{value:new THREE.Vector3(.5,.7,.5).normalize()},
   uSunColor:{value:new THREE.Color(1,.95,.86)},

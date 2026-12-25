@@ -21,6 +21,8 @@ import {lobbyBay} from './frontage.js';
 import {fits,rectangle} from '../rooftop/geometry.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {courtPrisms} from './parts-roof.js';
+import {fillShops} from './shop-trades.js';
+import {bodyWall,massesOf} from './bodyform.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -53,7 +55,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:s.style===3?WALL.panel:code,colour:s.style===3?scale(s.colour,.6):s.colour,seed});
-  else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),thick:Math.min(.35,Math.sqrt(A)*.04)});
+  else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),wings:p.wings,thick:Math.min(.35,Math.sqrt(A)*.04)});
   const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;
   const crown=crownOf(p,height,fh,ground);
   let door=null;
@@ -63,9 +65,15 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
     if (ground && lowOffice && !podium && e===front && bodyTop-y0>=3.15) {
       streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
-    } else facadeQuad(sink,e,0,e.len,y0+podium,bodyTop-cut,{floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+    } else {
+      const masses=ground && !pitch?massesOf(p,e,height):[];
+      bodyWall(sink,p,e,masses,{y0:y0+podium,y1:bodyTop-cut,top,floorH:fh,bay:s.bay,style:fs,colour:s.colour,seed});
+      if (e===front) for (const m of masses) shut.push([m.s0-.1,m.s1+.1,y0+podium,top+m.up+.2]);
+    }
     wallQuad(sink,e,0,e.len,bodyTop-cut,top,s.style===3?WALL.panel:code,s.style===3?scale(s.colour,.6):s.colour,seed,{top,floor:y0});
-    if (!pitch) copingEdge(sink,e,top,scale(s.colour,.5),{h:.28,o:.05});
+    if (!pitch) copingEdge(sink,e,top,s.age==='old'?s.baseColour:scale(s.colour,.5),s.age==='old'?{h:.75,o:.42}:{h:.28,o:.05});
+    // A belt of the same stone under the top floor.
+    if (s.age==='old' && levels>4 && bodyTop-cut-fh>y0+podium+fh) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,bodyTop-cut-fh-.16,bodyTop-cut-fh+.08,0,.1,s.baseColour,[FINISH.concrete,0],'b');
     if (podium) {
       box(sink.buf('bldgTrim','all',false),e.F,-.1,e.len+.1,y0+podium-.18,y0+podium+.16,0,.16,mix(baseColour,[.6,.58,.54],.3),[FINISH.concrete,0],'b');
     }
@@ -102,7 +110,10 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
     } else if ((height>14 || pitch) && podium) { // under eaves there is no parapet to letter
       for (const q of shut) F.block(...q);
       putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,y0+podium-.93,y0+podium-.2,{...o,o:.06,wall:baseColour,margin:.06})],{h:.5,seed});
-    } else putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
+    } else {
+      for (const q of shut) F.block(...q);
+      putSign(sink,F,{text:name,brand:''},[region(.3,front.len-.3,bodyTop+.02,top-.29,{...o,o:.06,wall:s.colour,margin:.06})],{h:.6,seed});
+    }
   }
   // The number is on the edge of the entrance canopy.
   if (p.number && front && ground && podium && door) {
@@ -197,6 +208,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   }
   const retailRow=(shopWing || held.filter(Boolean).length>=2) && podium>=4.3 && use!=='medical' && use!=='public' && !s.residential;
   const units=cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old:baseCode===WALL.brick || baseCode===WALL.stone});
+  if (units.size) fillShops(p,e,Array.from({length:n},(_,i)=>({s0:units.has(i)?w*i:-99,s1:units.has(i)?w*(i+1):-99})),new Map(held.flatMap((t,i)=>t?[[i,t]]:[]))).forEach((t,i)=>{if (units.has(i)) held[i]=t;});
   // The wall is cut open for each shop.
   let from=0;
   for (const {q,top:lintel} of units.values()) {wall(from,q.in0,y0,lintel);from=q.in1;}
@@ -264,16 +276,17 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
 }
 function towerBalconies(sink,e,y0,fh,levels,s,random) {
   const n=Math.max(1,Math.round(e.len/s.bay)),w=e.len/n,b=sink.buf('bldgTrim','all',true),rail=sink.buf('bldgTrim','all',false),F=e.F;
-  const glass=[FINISH.glass,0],cap=[.08,.09,.1],metal=[FINISH.metal,0];
-  const odd=Math.floor(random()*3);
+  // The slabs of the sixties and seventies have solid guards.
+  const glass=[s.age==='slab'?FINISH.concrete:FINISH.glass,0],cap=s.age==='slab'?scale(s.colour,.7):[.08,.09,.1],metal=[FINISH.metal,0];
+  const every=s.every ?? 3,odd=Math.floor(random()*every);
   if (levels<2) return;
   for (let i=0;i<n;i++) {
-    if ((i+odd)%3) continue;
+    if ((i+odd)%every) continue;
     // The stack shares a guard finish and cantilever. Shallow Juliet
     // guards leave the door protected without another full projecting deck.
-    const stack=Math.floor((i+odd)/3),shallow=(stack+odd)%3===1;
+    const stack=Math.floor((i+odd)/every),shallow=s.age!=='slab' && (stack+odd)%3===1;
     const c=w*(i+.5),half=shallow?Math.min(w*.46,1.12):w*.46,l=c-half,r=c+half,reach=shallow?.38:1.4;
-    const pane=shallow?[.32,.35,.36]:stack%2?[.21,.26,.26]:[.16,.19,.2];
+    const pane=s.age==='slab'?mix(s.colour,[.5,.48,.44],.5):shallow?[.32,.35,.36]:stack%2?[.21,.26,.26]:[.16,.19,.2];
     for (let k=0;k<levels;k++) {
       const y=y0+k*fh;
       box(b,e.F,l,r,y-.16,y+.02,0,reach,[.45,.44,.42],[FINISH.concrete,0],'b');

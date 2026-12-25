@@ -614,6 +614,8 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
           const tx=clamp(x,b.box[0],b.box[3]),tz=clamp(z,b.box[2],b.box[5]),ty=clamp(y,b.base+.8,b.roof-.4),px=(tx+b.x*.02)/1.02-x,py=ty-y,pz=(tz+b.z*.02)/1.02-z,pl=Math.hypot(px,py,pz);
           const w=pl>.05?world.raycast(x,y,z,px/pl,py/pl,pz/pl,spec.radius,{posts:false,ground:false}):null;
           if (w?.triangle && w.collider && keyOf(w.collider)===id) at=w;
+          // In the recess of a door, or beside a wall askew to the box, that line runs along the wall: straight at the nearest wall instead.
+          else at=build.facing(b,x,y,z,spec.radius*.45);
         }
         const size=at?clamp((big?3.1:1.65)*(1-d/spec.radius*.8),.7,big?4:2):0,cap=down>=2?spec.power*.2:Infinity;
         if (build.hurt(b,Math.min(amount,cap),{x:at?.x ?? x,y:at?.y ?? y,z:at?.z ?? z,nx:at?.nx ?? 0,ny:at?.ny ?? 0,nz:at?.nz ?? 0,weapon,size,reach:spec.radius*(big?1.5:1.35),direct:Boolean(at),power:Math.min(spec.power,cap),radius:spec.radius})) down++;

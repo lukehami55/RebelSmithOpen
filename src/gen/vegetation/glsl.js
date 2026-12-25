@@ -17,14 +17,20 @@ export const TWIG_COVER=`
 /** Texels of the twig mask across one pixel. */
 float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SIDE}.;}
 /** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
-float vegTwigCover(float twigs,float foot) {return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),min(1.,twigs*TWIG_FILL),smoothstep(.6,1.5,foot));}
+float vegTwigCover(float twigs,float foot) {
+  // The finest are drawn fainter than they fill and what bears them as it is: the eye finds lines in a haze, not a fog.
+  float c=min(1.,twigs*TWIG_FILL),far=c*min(1.,.5+.8*c);
+  return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),far,smoothstep(.6,1.5,foot));
+}
 `;
-/** Sprays (sprays.js) stand several deep where the painted twigs stood alone: each hides less of the sky. Defined before TWIG_COVER. */
-export const TWIG_FILL='#define TWIG_FILL .62\n';
-/** The sky behind is many times brighter than bark, and light adds up before the picture is toned: a pixel half filled with twigs would come
- *  out all but white, where the eye and a photograph see grey. So twigs count for the share that looks right. Over several cards, or once
- *  over the far quad that baked them together, it comes to the same. */
-export const TWIG_SHOWN='float vegTwigShown(float c) {return 1.-(1.-c)*(1.-c)*(1.-.5*c);}\n';
+/** Of the sprays (sprays.js) every twig is there: they hide just what they fill. Defined before TWIG_COVER. */
+export const TWIG_FILL='#define TWIG_FILL 1.\n';
+/** How a bare grown tree is drawn. Its twigs are finer than a pixel from ten metres on: cut out or thrown as a grain of dots they are blue
+ *  specks that crawl. So they are laid over what is behind them, each card by the share it hides, near model and far quad alike, after all that
+ *  is solid, and leave no depth. In any order it comes to the same: one twig is as brown as the next. Of its leaf cards this share stands. */
+export const BARE_SHARE='.95';
+/** Wood thinner than a pixel is drawn a pixel wide and as faint as it is thin. px: a pixel, r: half the width there is. -> half the width drawn, its share. */
+export const WIRE='vec2 vegWire(float r,float px) {float w=max(r,.62*px);return vec2(w,r/w);}\n';
 
 // Instances are read straight from InstancePacket rows (STRIDE 12).
 export const INSTANCE=`
@@ -114,10 +120,10 @@ float vegSnowRetention(float code,float ao,float up) {
 export const SHED=`
 float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
-${TWIG_COVER}${TWIG_SHOWN}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
+${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
   if (on>=.999) return vec2(leafCover,0.);
   float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
-  return vec2(leafCover*kept,vegTwigShown(vegTwigCover(twigs,foot))*(1.-kept));
+  return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
 }
 `;
 // Bare twigs by class: grey-brown, red maples and the flowering trees redder. The light comes through a bare crown: little of it is shaded.
@@ -125,7 +131,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.088,.063,.055):c==5.||c==6.?vec3(.077,.06,.055):vec3(.08,.069,.058))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.094,.075,.058):c==5.||c==6.?vec3(.08,.07,.052):vec3(.088,.079,.061))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
@@ -144,6 +150,8 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
+  // What an oak or a beech still holds by midwinter the weather has bleached to straw and buff.
+  if (c==4.) turned=mix(turned,vec3(.56,.4,.25)*light*1.6,(1.-uLeaf)*(1.-s.x)*.9);
   turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
@@ -165,8 +173,6 @@ float vegCover(float a,vec2 uv,float square) {
  *  fill the same samples and the sky would show between them in dots. */
 export const LEAF_COVER=`
 float vegGrain(float salt) {vec2 q=fract((gl_FragCoord.xy+salt*197.)*vec2(.1031,.1030));q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.x)-.5;}
-/** Twigs finer than a pixel: some pixels have one, most have none. */
-float vegTwigGrain(float c,float salt) {return clamp(c+vegGrain(salt)*min(c*2.4,.7),0.,1.);}
 float vegFine(vec2 uv,float needles) {
   float foot=sqrt(max(dot(dFdx(uv),dFdx(uv)),dot(dFdy(uv),dFdy(uv))))*512.;
   return mix(smoothstep(8.,40.,foot)*.75,smoothstep(1.5,8.,foot),needles);
@@ -208,7 +214,10 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
   float lit=mix(saturate(nl),pow2(saturate((nl+.3)/1.3))*.86+.14*saturate(nl),vegLeaf);
-  lit=mix(lit,.3+.12*nl,vegSticks);
+  // Bare wood under the sun is grey-brown and brighter than a blue sky with the sun behind one, dark against it: round sticks show the side
+  // that is lit, or the other.
+  float shows=.5+.5*dot(geometryViewDir,directLight.direction);
+  lit=mix(lit,.14+.92*shows*shows+.1*nl,vegSticks);
   // The outer leaves transmit a low sun. Several layers inside the crown
   // absorb it. Keep the waxy grazing reflection broad and in the shadow test.
   float toward=saturate(dot(geometryViewDir,-directLight.direction));
@@ -240,15 +249,20 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #if NUM_DIR_LIGHTS > 0
   twice=mix(.76,1.15,smoothstep(.2,1.5,directionalLights[0].color.g));
 #endif
-  vec3 sky=max(mix((irradiance+vegIrradiance)*twice,vegIrradiance*1.05,uNight),uMinAmbient)*(.3+.7*vegAo);
+  // What houses and the crowns about it hide of the sky (render/bounce-field.js; the probe's own light has that in it already).
+  float open=1.;
+#if NUM_RECT_AREA_LIGHTS > 9
+  open=skyOpen;
+#endif
+  vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.
   float up=dot(geometryNormal,viewMatrix[1].xyz);
   #ifdef VEG_GROWN
-  sky+=directionalLights[0].color*mix(.3,.5,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
+  sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,.5,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
   #else
-  sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
+  sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
   #endif
 #endif
 #ifdef VEG_GROWN
@@ -273,10 +287,13 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
 #ifdef VEG_GROWN
   // Leaves photographed one by one (sprays.js): in a crown they give back about .05 red, .09 green, .04 blue, their wax some of the sky.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.62,green))*mix(vec3(.68,.67,.72),vec3(.62,.58,.61),green);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.68,green))*mix(vec3(.68,.67,.72),vec3(.575,.59,.635),green);
 #else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
 #endif
-  return mix(texel*mix(vec3(1.),tint,.15)*vec3(.66,.63,.6),leafy,leaf);
+  // Bark is grey with a little brown in it, never the red-brown of its scans.
+  vec3 bark=texel*mix(vec3(1.),tint,.15);
+  bark=mix(vec3(dot(bark,vec3(.2126,.7152,.0722))),bark,.5)*vec3(.66,.63,.6);
+  return mix(bark,leafy,leaf);
 }
 `;

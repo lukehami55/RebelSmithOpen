@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
+import {UNEVEN} from '../../../render/uneven.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -35,6 +36,7 @@ float bStripe(float x,float a,float b,float w) {
   float c=bBand(f,a,b,w)+bBand(f,a-1.,b-1.,w)+bBand(f,a+1.,b+1.,w);
   return mix(c,b-a,smoothstep(.35,.8,w));
 }
+${UNEVEN('bNoise')}
 // Stable per-pixel threshold for distance dithering.
 float bDither(vec2 p) {return fract(52.9829189*fract(dot(floor(p),vec2(.06711056,.00583715))));}
 `;
@@ -110,7 +112,7 @@ float shopLight(float id,float trade) {
 // existing probe and occlusion, taper where direct sun already reaches
 // the wall. No emissive floor in dark rooms, no extra sky lookup.
 const WALL_BOUNCE=/* glsl */`
-if (vUV2.y<13. && gRough>.45 && uNight<1.) {
+if (vUV2.y<13. && gRough>.45 && uNight<1. && !streetLit()) {
   float shade=1.-smoothstep(.01,.25,reflectedLight.directDiffuse.g);
   float bounce=shade*(1.-uNight)*(1.-smoothstep(2.,13.,vUV2.y))*smoothstep(.45,.68,gRough);
   reflectedLight.indirectDiffuse*=1.+bounce*vec3(.17,.105,.038);
@@ -171,7 +173,7 @@ ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${afterLights}`);
   };
   seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
-  const key='bldg-'+name+'-9';
+  const key='bldg-'+name+'-10';
   m.customProgramCacheKey=()=>key;
   return m;
 }

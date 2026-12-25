@@ -215,6 +215,7 @@ function pickSeason(phase) {
   const stop=state==='play';
   if (stop) game.setPaused(true);
   goFull();
+  plants.season();
   const load=seasonLoad={phase};
   view.warm().catch(()=>{}).then(async()=>{
     drawOnce(scene,()=>view.render());
@@ -256,7 +257,7 @@ const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants
 // The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
 scene.add(horizon.standIns());
 horizon.onInstall=group=>prepare([group]);
-const lamps=createLamps({scene,instancer,world,renderer});
+const lamps=createLamps({scene,instancer,world,renderer,sky:reflects?sky:null});
 const grass=createGrass({quality:settings.quality,world:{
   heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
   tintAt:(x,z)=>{const c=world.coverAt(x,z);return c?[...c.tint,c.class,c.crown]:[.1,.14,.05,0];},

@@ -11,6 +11,7 @@ import {layouts} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {hasMark,markLayout,marks,printMark} from '../brands/emblems.js';
 import {recordSign} from '../brands/pieces.js';
+import {glassWords} from './shop-trades.js';
 
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],SIGN=[FINISH.sign,0];
 const JOINERY=['#2d2f31','#33463c','#2b3b52','#5e2c29','#6d5842','#ded8ca','#767b7c','#43332a','#1f4f55','#7d3a2c','#e7e2d6','#3c3f44'].map(rgb);
@@ -27,7 +28,7 @@ export function signColours(t,seed=0) {
     const field=hasMark(r.id)?marks[r.id][1]:r.panel ?? r.panel2 ?? (luminance(rgb(r.ink))>.25?'#2a2a2c':'#f1efe8');
     return {field:rgb(field),ink:rgb(r.ink),cloth:rgb(r.awning ?? r.trim)};
   }
-  const k=t?.text?hashString(t.text):seed*7919,[a,b]=FIELDS[k%FIELDS.length];
+  const k=t?.text?hashString(t.trade?`${t.text} ${seed}`:t.text):seed*7919,[a,b]=FIELDS[k%FIELDS.length];
   return {field:rgb(a),ink:rgb(b),cloth:CLOTH[(k>>>5)%CLOTH.length]};
 }
 
@@ -100,14 +101,42 @@ export function shopGlass(sink,F,q,{y0,low=y0,head,old,seed,tenant=null,colour=n
     for (let i=0;i<n;i++) display(in0+w*(i+.5),gh+.08,w-.1,trans-.1,OPEN.small,frame,(k+i)&255,.07);
   } else sheet(T,F,in0,in1,gh,head+.01,0,wood,PAINT);
   if (old) for (const s of [in0+.05,in1-.05]) box(T,F,s-.09,s+.09,low,head,0,.1,wood,PAINT,'bud');
-  stickers(sink,F,q,{y0:y0+bulk,gh,tenant,k});
+  stickers(sink,F,q,{y0:y0+bulk,gh,tenant,k,old});
   return {frame,wood};
 }
 
+/** Words lettered on the glass itself: what the shop does, its name in gold leaf in an old front, or that it is to let. */
+function painted(sink,F,runs,{y0,gh,tenant:t,k,old}) {
+  const long=runs.filter(([a,b])=>b-a>1.15);
+  if (!long.length || gh-y0<1.2) return;
+  const put=(run,y,h,text,ink)=>lettering(sink,F,(run[0]+run[1])/2,y,h,text,ink,(run[1]-run[0])*.86,.045,.07);
+  if (!t) {put(long[k%long.length],y0+(gh-y0)*.5,.24,'FOR LEASE',[.82,.08,.05]);return;}
+  if (t.brand) return;
+  const ink=[[.86,.84,.78],[.86,.84,.78],[.8,.58,.2],[.82,.12,.08]][(k>>>1)%4],words=glassWords(t);
+  if (old && k%5<2 && t.text.length<22) {
+    const run=long.toSorted((a,b)=>b[1]-b[0]-a[1]+a[0])[0],gold=[.78,.56,.2];
+    put(run,y0+(gh-y0)*.52,.3,t.text,gold);
+    if (words[0]) put(run,y0+(gh-y0)*.52-.26,.13,words.join(' - '),gold);
+    return;
+  }
+  if (!words.length || k%3===2) return;
+  if (long.length>1) long.forEach((run,i)=>words[i] && put(run,y0+(gh-y0)*(k%2?.16:.56),.17,words[i],ink));
+  else words.slice(0,3).forEach((w,i)=>put(long[0],y0+(gh-y0)*.5-i*.3,.17,w,ink));
+}
+
+/** A small board hung across a covered walk, read by whoever walks along it. */
+export function underSign(sink,F,s,head,o,t,seed) {
+  const r=t.brand?recipeById(t.brand):null,{field,ink}=signColours(t,seed),w=1.3,h=.34,y=head-.12-h,N=sink.near('bldgTrim',FADE.trim),x=[FINISH.sign,FADE.trim];
+  box(N,F,s-.025,s+.025,y,y+h,o-w/2,o+w/2,field,x,'');
+  for (const q of [-.45,.45]) box(N,F,s-.012,s+.012,y+h,head,o+q-.012,o+q+.012,[.08,.08,.08],[FINISH.metal,FADE.trim],'ud');
+  for (const q of [1,-1]) lettering(sink,(u,v,d)=>q>0?F(s+.025+d,v,o-u):F(s-.025-d,v,o+u),0,y+.09,.16,r?.text || t.text,ink,w-.16,.012,.05);
+}
+
 /** What is stuck or hung inside the glass: a lit OPEN, hours on the door, a few bills. */
-function stickers(sink,F,{in0,in1,d,m0,m1,k},{y0,gh,tenant,k:key}) {
+function stickers(sink,F,{in0,in1,d,m0,m1,k},{y0,gh,tenant,k:key,old}) {
   const N=sink.near('bldgTrim',FADE.fine),runs=[[in0+.1,d-m0-.1],[d+m1+.1,in1-.1]].filter(([a,b])=>b-a>.9);
   if (!runs.length) return;
+  painted(sink,F,runs,{y0,gh,tenant,k:key,old});
   const [a,b]=runs[k%runs.length],kind=tenant?.place?.category ?? '';
   if (k%5<3) {
     const s=a+.5+(b-a-1)*((k>>>3)%8)/8,y=gh-.62;
@@ -185,7 +214,7 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
  */
 export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false,size:big=1}) {
   const w=s1-s0,mid=(s0+s1)/2,room=y1-head,{field,ink,cloth}=signColours(t,k),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
-  const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.text)%100:(k*37)%100;
+  const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.trade?`${t.text}${k}`:t.text)%100:(k*37)%100;
   let kind=r?r.awning && !hasMark(r.id)?'awning':r.panel || hasMark(r.id)?'cabinet':'letters':u<share[0]?'board':u<share[1]?'awning':u<share[2]?'cabinet':'letters';
   // Under a high wall the name goes up on the wall.
   if (kind==='awning' && t && !r && bare && room>1.8) kind=k%2 || share[2]>=100?'cabinet':'letters';

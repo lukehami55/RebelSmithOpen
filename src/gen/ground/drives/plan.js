@@ -223,6 +223,8 @@ export function planDrives(tile,edges,outline=null) {
     // Where an alley runs behind the lots, cars come in from it: no drive is laid across the front lawn.
     const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2;
     if (ways.some(e=>e.service==='alley' && overlaps(e.box,[cx-38,cz-38,cx+38,cz+38]) && project(e.points,cx,cz).distance<38)) return false;
+    // Lots laid out before cars came mostly have none, unless the picture hints at one.
+    if (tile.housing?.at?.(cx,cz)?.year<1925 && !(hint?.share>.4)) return false;
     const d=f.door ?? {x:cx,z:cz,dirX:0,dirZ:0},best=street(d.x,d.z,46,{dirX:d.dirX,dirZ:d.dirZ,name:named.get(f.id),alley:false});
     if (!best || best.distance<6) return false;
     const ux=best.dx,uz=best.dz,nx=(best.x-d.x)/best.distance,nz=(best.z-d.z)/best.distance;

@@ -1,6 +1,7 @@
 // Porches, stoops, steps, decks and railings.
 import {box,polygon} from './mesh.js';
-import {FADE} from './shell.js';
+import {FADE,wallPolygon} from './shell.js';
+import {wallFaces} from './faces.js';
 import {FINISH,WALL,scale,mix,rgb} from './style.js';
 import {clip} from './poly.js';
 import {mat,transom} from './house-joinery.js';
@@ -36,6 +37,64 @@ export function railing(sink,F,s0,o0,s1,o1,y,{colour,height=.95,finish=FINISH.pa
   polygon(b,[G(len,y+.13,-.016),G(0,y+.13,-.016),G(0,y+height-.06,-.016),G(len,y+height-.06,-.016)],colour,null,xb);
 }
 
+/** Under side of a porch's roof over the floor: the main eave where the porch lies under it. */
+export function porchBeam(d) {
+  const q=d.porch;
+  if (!q?.roofed) return null;
+  if (q.deck) return q.deck-.02;
+  if (q.inset) return Math.max(2.24,Math.min(...d.solids.filter(s=>s.inset).map(s=>s.eave))-.04);
+  return d.solids.find(r=>r.porch).eave-.02;
+}
+// A post from the porch floor to its beam. The tapered ones and the columns over masonry piers are what a bungalow is known by.
+function post(sink,F,c,o,foot,head,kind,style,seed) {
+  const buf=sink.buf('bldgTrim'),wall=sink.buf('bldgWall'),paint=[FINISH.paint,0],cap=(h,r)=>box(buf,F,c-r,c+r,h,h+.07,o-r,o+r,scale(style.foundation,1.15),[FINISH.concrete,0],'d');
+  const own=style.code===WALL.brick || style.code===WALL.stone,stone=style.wainscot ?? (own?{code:style.code,colour:style.wall}:{code:WALL.brick,colour:rgb(['#84624c','#7b4a3a','#8d5b48','#70645a'][seed%4])});
+  if (kind==='craftsman') {
+    pier(wall,F,c,o,.235,foot,foot+.8,stone.colour,stone.code,seed);cap(foot+.8,.25);
+    // Four battered faces meet one square cap and the beam above it.
+    const tapered=(ds,h,off)=>{const r=.17-.065*(h-foot-.87)/(head-foot-.87);return F(c+ds*r,h,o+off*r);};
+    box(buf,tapered,-1,1,foot+.87,head,-1,1,style.trim,paint,'ud');
+  } else if (kind==='pier') pier(wall,F,c,o,.22,foot,head+.02,stone.colour,stone.code,seed);
+  else if (kind==='brick' || kind==='boxstone') {
+    const r=kind==='brick'?.17:.21,m=kind==='brick'?stone:style.wainscot?.code===WALL.stone?style.wainscot:own?stone:{code:WALL.stone,colour:style.stone ?? stone.colour};
+    pier(wall,F,c,o,r,foot,foot+.92,m.colour,m.code,seed);cap(foot+.92,r+.03);
+    box(buf,F,c-.11,c+.11,foot+.99,head,o-.11,o+.11,style.trim,paint,'ud');
+  } else if (kind==='iron') {
+    // Wrought iron: two thin bars and what is twisted between them.
+    const t=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim];
+    for (const k of [-1,1]) box(buf,F,c+k*.12-.018,c+k*.12+.018,foot,head,o-.018,o+.018,style.trim,[FINISH.metal,0],'ud');
+    const m=Math.max(3,Math.round((head-foot)/.42));
+    for (let i=0;i<m;i++) {const y0=foot+(head-foot)*i/m,y1=foot+(head-foot)*(i+1)/m;bar(t,F,c-.11,y0,o,c+.11,y1-.03,o,style.trim,x,.011);bar(t,F,c+.11,y0,o,c-.11,y1-.03,o,style.trim,x,.011);}
+  } else if (kind==='round') {
+    let prev;
+    for (const [h,r] of [[foot+.12,.115],[head-.12,.095]]) {
+      const ring=Array.from({length:8},(_,j)=>F(c+r*Math.cos(-j*Math.PI/4),h,o+r*Math.sin(-j*Math.PI/4)));
+      if (prev) for (let j=0;j<8;j++) polygon(buf,[prev[j],prev[(j+1)%8],ring[(j+1)%8],ring[j]],style.trim,null,paint);
+      prev=ring;
+    }
+    box(buf,F,c-.14,c+.14,foot,foot+.12,o-.14,o+.14,style.trim,paint,'d');box(buf,F,c-.13,c+.13,head-.12,head,o-.13,o+.13,style.trim,paint,'u');
+  } else {
+    const w=kind==='box'?.1:.065,t=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim];
+    box(buf,F,c-w,c+w,foot,head,o-w,o+w,style.trim,paint,'ud');
+    if (kind==='turned') turnedColumn(t,F,c,o,foot,head,style.trim,x);
+    box(t,F,c-w-.03,c+w+.03,foot,foot+.16,o-w-.03,o+w+.03,scale(style.trim,.82),x,'d');
+    const capital=(ds,h,dz)=>{const r=w+(h<head-.05?.03:.064);return F(c+ds*r,h,o+dz*r);};
+    box(t,capital,-1,1,head-.1,head,-1,1,style.trim,x,'u');
+  }
+}
+/** The walls a roof on posts still has over its beam: gable triangles and the ends of a shed. But not on the house's own wall. */
+function closeRoof(sink,place,roof,beam,style,seed,own) {
+  const band=style.gable ?? {code:style.code,colour:style.wall};
+  for (const face of wallFaces([{...roof,walls:true}])) {
+    const m=face.line,F=place.face(m);
+    if (m.nu*own.nu+m.nv*own.nv<-.9) continue;
+    for (const v of face.spans) {
+      const top=t=>v.t0+(v.t1-v.t0)*(t-v.s0)/Math.max(1e-6,v.s1-v.s0),pts=[[v.s0,beam],[v.s1,beam],[v.s1,Math.max(beam,v.t1-.015)],[v.s0,Math.max(beam,v.t0-.015)]].filter((p,i,a)=>Math.hypot(p[0]-a[(i+3)%4][0],p[1]-a[(i+3)%4][1])>1e-4);
+      if (pts.length>2 && Math.max(v.t0,v.t1)>beam+.05) wallPolygon(sink,F,pts,top,[band],seed,0);
+    }
+  }
+}
+
 export function frontPorch(sink,o) {
   const {p,place,face,F,s,y,style,grade,g,random=p.random}=o,d=p.design,q=d.porch,l=face.line;
   const [u0,v0,u1,v1]=q.rect,f=q.side;
@@ -46,7 +105,7 @@ export function frontPorch(sink,o) {
   const lo=Math.min(grade(face,a,depth),grade(face,b,depth),grade(face,(a+b)/2,depth),grade(face,(a+b)/2,.2))-.5;
   const top=y-.04,slab=scale(style.foundation,1.1);
   const stair=Math.max(a+.8,Math.min(b-.8,s));
-  const wooden=old && !['brick'].includes(q.style) && y-g>.45;
+  const wooden=old && !['brick','pier'].includes(q.style) && y-g>.45;
   if (wooden) {
     box(buf,F,a,b,top-.16,top,0,depth,rgb('#9a958c'),[FINISH.wood,0],'b');
     // Skirt of lattice or boards under the deck.
@@ -54,71 +113,70 @@ export function frontPorch(sink,o) {
     const foot=Math.max(top-1.15,lo+.3);
     lattice(sink,F,a+.07,b-.07,foot,top-.17,depth-.068,style.trim);
   } else box(buf,F,a,b,lo,top,0,depth,slab,concrete,'bd');
-  if (q.roofed && q.eave>y+2.59 && (old || q.style==='craftsman' || q.arch))
+  const under=porchBeam(d);
+  if (q.roofed && under>y+2.59 && !q.deck && (old || q.style==='craftsman' || q.arch))
     transom(sink,F,s,y+2.195,o.w,style.frame);
   if (q.arch) archPorch(sink,o,{a,b,depth,top,lo});
   else if (q.roofed) {
-    const roof=d.solids.find(r=>r.porch),beam=roof.eave-.02;
-    const n=Math.max(2,Math.min(5,Math.round((b-a)/2.6)+1)),w=q.style==='square'?.16:q.style==='brick'?.34:q.style==='craftsman'?.2:.13;
-    const inset=q.style==='craftsman'?.255:w/2+.06,oc=depth-inset;
-    const spacing=(b-a-2*inset)/(n-1);
+    const roof=d.solids.find(r=>r.porch),paint=[FINISH.paint,0],wide={craftsman:.47,pier:.44,boxstone:.42,brick:.34,box:.2,round:.24,iron:.08}[q.style] ?? .13;
+    const n=Math.max(2,Math.min(5,Math.round((b-a)/(wide>.3?3.4:2.7))+1)),inset=wide/2+(q.style==='craftsman'?.02:.06),oc=depth-inset,spacing=(b-a-2*inset)/(n-1);
+    const cols=[];
     for (let i=0;i<n;i++) {
       let c=a+inset+spacing*i;
       // Retain the stair centre shared with the walkway. An intermediate pier
       // can shift along its beam to clear the gate and the concrete nosing.
       if (i>0 && i<n-1) {
-        const clear=.86+(q.style==='craftsman'?.25:w/2);
+        const clear=.86+wide/2;
         if (Math.abs(c-stair)<clear) c=stair+(c<stair?-clear:clear);
+        if (c<a+inset+wide+.3 || c>b-inset-wide-.3 || cols.some(t=>Math.abs(t-c)<wide+.4)) continue;
       }
-      if (q.style==='craftsman') {
-        const masonry=style.wainscot;
-        pier(sink.buf('bldgWall'),F,c,oc,.235,top,top+.8,masonry?.colour ?? rgb('#84624c'),masonry?.code ?? WALL.brick,p.seed);
-        box(buf,F,c-.25,c+.25,top+.8,top+.87,oc-.25,oc+.25,style.foundation,concrete,'d');
-        // Four battered faces meet one square cap and the beam above it.
-        const tapered=(ds,h,off)=>{
-          const r=.154-.06*(h-top-.87)/(beam-.2-top-.87);
-          return F(c+ds*r,h,oc+off*r);
-        };
-        box(buf,tapered,-1,1,top+.87,beam-.2,-1,1,style.trim,[FINISH.paint,0],'ud');
-      } else if (q.style==='brick') {
-        const wall=sink.buf('bldgWall');
-        pier(wall,F,c,oc,w/2,top,top+.95,style.wainscot?.colour ?? style.wall,style.wainscot?.code ?? (style.code===WALL.brick?WALL.brick:WALL.stone),p.seed);
-        box(buf,F,c-.1,c+.1,top+.95,beam-.2,oc-.1,oc+.1,style.trim,[FINISH.paint,0],'ud');
-      } else {
-        box(buf,F,c-w/2,c+w/2,top,beam-.2,oc-w/2,oc+w/2,style.trim,[FINISH.paint,0],'ud');
-        const t=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim];
-        if (q.style==='turned') turnedColumn(t,F,c,oc,top,beam-.2,style.trim,x);
-        box(t,F,c-w/2-.03,c+w/2+.03,top,top+.16,oc-w/2-.03,oc+w/2+.03,scale(style.trim,.82),x,'d');
-        const capital=(ds,h,dz)=>{const r=w/2+(h<beam-.25?.03:.064);return F(c+ds*r,h,oc+dz*r);};
-        box(t,capital,-1,1,beam-.3,beam-.2,-1,1,style.trim,x,'u');
+      cols.push(c);
+    }
+    // One storey of the porch: its posts, the beam they carry, the boards of its ceiling and its rail.
+    const storey=(foot,beam,style2,gate)=>{
+      for (const c of cols) post(sink,F,c,oc,foot,beam-.2,style2,style,p.seed);
+      const thick=wide>.3?.3:.19;
+      box(buf,F,a,b,beam-.24,beam+.003,depth-thick,depth-.02,style.trim,paint,'');
+      for (const c of [a+.02,b-.14]) box(sink.near('bldgTrim',FADE.eave),F,c,c+.12,beam-.22,beam-.02,0,depth-.1,style.trim,[FINISH.paint,FADE.eave],'b');
+      polygon(buf,[F(a,beam-.03,0),F(b,beam-.03,0),F(b,beam-.03,depth),F(a,beam-.03,depth)],mix(style.trim,rgb('#b9c3c2'),.5),null,paint);
+      if (!(q.railed || gate===null || y-g>.55)) return;
+      const R={colour:q.style==='iron'?mix(style.trim,rgb('#2c2d2e'),.6):style.trim},half=.75;
+      if (gate===null) railing(sink,F,a+inset,oc,b-inset,oc,foot,R);
+      else {
+        railing(sink,F,a+inset,oc,Math.max(a+inset,stair-half),oc,foot,{...R,startPost:false});
+        railing(sink,F,Math.min(b-inset,stair+half),oc,b-inset,oc,foot,{...R,endPost:false});
+      }
+      railing(sink,F,a+inset,0,a+inset,oc,foot,{...R,endPost:false});railing(sink,F,b-inset,oc,b-inset,0,foot,{...R,startPost:false});
+    };
+    const light={craftsman:'box',pier:'box',brick:'box',boxstone:'box'}[q.style] ?? q.style;
+    storey(top,under,q.style,stair);
+    if (q.deck) {
+      box(buf,F,a-.04,b+.04,q.deck-.02,q.deck+.12,0,depth+.05,scale(style.trim,.93),paint,'b');
+      if (q.double) storey(q.deck+.12,roof.eave-.02,light,null);
+      else {
+        const R={colour:style.trim},y1=q.deck+.12;
+        railing(sink,F,a+.1,depth-.1,b-.1,depth-.1,y1,R);railing(sink,F,a+.1,0,a+.1,depth-.1,y1,{...R,endPost:false});railing(sink,F,b-.1,depth-.1,b-.1,0,y1,{...R,startPost:false});
       }
     }
-    // Beam and ceiling.
-    box(buf,F,a,b,beam-.22,beam+.003,depth-(q.style==='craftsman'?.35:q.style==='brick'?.28:.19),depth-.02,style.trim,[FINISH.paint,0],'');
-    for (const c of [a+.02,b-.14]) box(sink.near('bldgTrim',FADE.eave),F,c,c+.12,beam-.22,beam-.02,0,depth-.1,style.trim,[FINISH.paint,FADE.eave],'b');
-    polygon(buf,[F(a,beam-.03,0),F(b,beam-.03,0),F(b,beam-.03,depth),F(a,beam-.03,depth)],mix(style.trim,rgb('#b9c3c2'),.5),null,[FINISH.paint,0]);
-    if (q.gable) {
-      // The little pediment above the beam.
-      const m=(a+b)/2,rise=roof.slope*(b-a)/2;
-      polygon(sink.buf('bldgWall'),[F(a,roof.eave-.03,depth),F(b,roof.eave-.03,depth),F(m,roof.eave+rise-.03,depth)],style.gable?.colour ?? style.wall,
-        (_,i)=>[[a,0],[b,0],[m,rise]][i],[.3,(style.gable?.code ?? style.code)*256+p.seed]);
-    } else if (!roof.hipEnds) {
-      // Close the ends of the shed.
-      const wall=sink.buf('bldgWall'),h0=roof.eave,h1=roof.eave+roof.slope*depth,e=[.3,style.code*256+p.seed];
-      polygon(wall,[F(a,h0-.03,depth),F(a,h1-.03,0),F(a,h0-.03,0)].reverse(),style.wall,(_,i)=>[i,i*.3],e);
-      polygon(wall,[F(b,h0-.03,depth),F(b,h0-.03,0),F(b,h1-.03,0)],style.wall,(_,i)=>[i,i*.3],e);
-    }
-    if (y-g>.55 || q.railed) {
-      const R={colour:style.trim},e=oc,half=.75;
-      railing(sink,F,a+inset,e,Math.max(a+inset,stair-half),e,top,{...R,startPost:false});
-      railing(sink,F,Math.min(b-inset,stair+half),e,b-inset,e,top,{...R,endPost:false});
-      railing(sink,F,a+inset,0,a+inset,e,top,{...R,endPost:false});railing(sink,F,b-inset,e,b-inset,0,top,{...R,startPost:false});
+    if (roof && !q.deck || q.double) {
+      if (q.found) closeRoof(sink,place,roof,roof.eave-.03,style,p.seed,l);
+      else if (q.gable) {
+        // The little pediment above the beam.
+        const m=(a+b)/2,rise=roof.slope*(b-a)/2;
+        polygon(sink.buf('bldgWall'),[F(a,roof.eave-.03,depth),F(b,roof.eave-.03,depth),F(m,roof.eave+rise-.03,depth)],style.gable?.colour ?? style.wall,
+          (_,i)=>[[a,0],[b,0],[m,rise]][i],[.3,(style.gable?.code ?? style.code)*256+p.seed]);
+      } else if (!roof.hipEnds) {
+        // Close the ends of the shed.
+        const wall=sink.buf('bldgWall'),h0=roof.eave,h1=roof.eave+roof.slope*depth,e=[.3,style.code*256+p.seed];
+        polygon(wall,[F(a,h0-.03,depth),F(a,h1-.03,0),F(a,h0-.03,0)].reverse(),style.wall,(_,i)=>[i,i*.3],e);
+        polygon(wall,[F(b,h0-.03,depth),F(b,h0-.03,0),F(b,h1-.03,0)],style.wall,(_,i)=>[i,i*.3],e);
+      }
     }
   }
   steps(sink,{F,s:stair,matAt:s,half:Math.min(.85,(b-a)/2),from:top,to:t=>grade(face,stair,t),start:depth,colour:wooden?rgb('#9a958c'):slab,rail:y-g>.7,
     finish:wooden?FINISH.wood:FINISH.concrete});
   sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,depth],[a,depth]].map(([c,t])=>{const w=F(c,0,t);return [w[0],w[2]];}),y0:place.floorY+lo,y1:place.floorY+top,kind:'porch'});
-  return {a,b,depth,top,stair,arch:Boolean(q.arch),beam:q.roofed?d.solids.find(r=>r.porch).eave-(q.arch?.3:.24):null};
+  return {a,b,depth,top,stair,arch:Boolean(q.arch),beam:q.roofed?under-(q.arch?.28:.22):null};
 }
 // A ventilated timber skirt. The existing backing reads as shade behind the slats.
 function lattice(sink,F,a,b,bottom,top,depth,colour) {

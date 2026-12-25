@@ -12,9 +12,9 @@ const TEXELS=896,STEP=16;
 // Above the lamps' square, a strip of the same map holds the shelter (season-shelter.js): SHELTER metres a side about the eye.
 export const SHELTER=512,ROWS=TEXELS+SHELTER,SHELTER_AT=(FIELD-SHELTER)/2;
 // A light with no strength: three carries its colour, and two textures, to every lit material (see chunks.js).
-const slots=Array.from({length:8},()=>{const l=new THREE.RectAreaLight(0xffffff,1,.01,.01);l.name='uniform carrier';return l;});
+const slots=Array.from({length:10},()=>{const l=new THREE.RectAreaLight(0xffffff,1,.01,.01);l.name='uniform carrier';return l;});
 /** Values every lit material reads: 0 and 1 the sky a little above the horizon (away from the sun, toward it); 2 the light field's place; 3 lamps on, shelter drawn,
- *  the sun's bearing; 4 to 7 the season (season.js). */
+ *  the sun's bearing; 4 to 7 the season (season.js); 8 where the bounce field lies (bounce-field.js), 9 what the probe has from the ground, 0 while there is no such field. */
 export const carried=slots.map(l=>l.color);
 // The same atlas is available to unlit particles without adding a texture to lit materials.
 export const shelterMap={value:null};
@@ -156,6 +156,7 @@ export function createLightField({renderer,scene,world}) {
   mesh.frustumCulled=false;
   own.add(mesh);
   const stride=20;
+  let bounce=null;
   let capacity=0,data=null,buffer=null,count=0,fixed=0,clear=true,shelter=null,uploadFixed=true;
   function room(n) {
     if (n<=capacity) return;
@@ -196,6 +197,8 @@ export function createLightField({renderer,scene,world}) {
     },
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */
     set shelter(s) {shelter=s;},
+    /** What draws the light of ground and walls by day into its corner of the map: make({renderer,world,target,place}). */
+    bounce(make) {bounce=make({renderer,world,target,place:carried[8]});return bounce;},
     /** Once a frame, before the scene is drawn. */
     update(eye) {
       const on=env.uNight.value>.02,weather=on || carried[6].r>.5 || carried[5].r>.004 || env.uRain.value>0;

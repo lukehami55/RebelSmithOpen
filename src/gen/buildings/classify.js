@@ -57,7 +57,8 @@ export function classify(f) {
   if (SHED.test(kind)) return area>200?'retail':'shed';
   if (WORSHIP.test(kind)) return area<45?'shed':'church';
   if (SCHOOL.test(kind)) return floors>5?'office':'school';
-  if (CIVIC.test(kind)) return floors>5?'office':'civic';
+  // Ward blocks and clinics of some size are built like offices, floor over floor. Told by the outline, which every tile has alike.
+  if (CIVIC.test(kind)) return floors>5 || /^(hospital|medical)$/.test(kind) && area>1500?'office':'civic';
   if (INDUSTRIAL.test(kind)) return /barn|farm|cowshed|agri/.test(kind)?'barn':'warehouse';
   if (APARTMENT.test(kind)) return floors>=8?'tower':floors>=5?'midrise':f.area<170 && f.dense?'tripledecker':'apartment';
   if (kind==='hotel' || kind==='motel') return floors>=12?'tower':'hotel';
@@ -160,7 +161,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     const e=seen.good && !seen.flat && seen.ridge-seen.eave<5?seen.eave-.2:seen.flat?f.height-.6:seen.ridge-1.6;
     return {storeys:Math.max(1,Math.min(7,Math.round(e/2.95))),mapped,seen:true};
   }
-  if (kind==='apartment') return {storeys:Math.max(2,Math.min(5,levels || (f.height>4?Math.round((f.height-.6)/3):area>900?3:2))),mapped};
+  if (kind==='apartment') return {storeys:Math.max(2,Math.min(7,levels || (f.height>4?Math.round((f.height-.6)/3):area>900?3:2))),mapped};
   if (kind==='mobilehome' || kind==='shed' || kind==='garage' || kind==='strip-garage') return {storeys:1,mapped:Math.min(mapped || 0,5)};
   if (kind==='tower' || kind==='midrise' || kind==='office' || kind==='hotel') {
     const per=kind==='office' || kind==='tower' && !f.residentialTower?3.8:3.15;
