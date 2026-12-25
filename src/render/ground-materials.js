@@ -671,6 +671,8 @@ export function createGroundMaterials(textures) {
         // Filled cracks and patches darken what is under them; they are not paint.
         float top=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
         diffuseColor.a*=mix(1.,mix(.7,.3,smoothstep(.06,.078,top)),1.-smoothstep(.1,.15,top));
+        // Yellow paint in the street is golden, not lemon: nine photographs of double lines have a hue of 40 degrees where ours had 50.
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.r*vec3(.96,.605,.18),smoothstep(.4,.2,diffuseColor.b/max(top,1e-3))*smoothstep(.45,.6,diffuseColor.g/max(top,1e-3))*step(diffuseColor.g,diffuseColor.r));
         diffuseColor.rgb*=.78;
       }`);
   };
