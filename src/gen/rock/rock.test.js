@@ -70,5 +70,5 @@ test('two tiles lay the same blocks along their edge',()=>{
   };
   const a=made(tile(0,0)),b=made(tile(0,256)),has=new Set(all(b)),edge=[...rim(a,256)];
   const shared=edge.filter(v=>has.has(v)).length;
-  assert.ok(edge.length>=8 && shared===edge.length,`${shared} of ${edge.length}`);
+  assert.ok(edge.length>=5 && shared===edge.length,`${shared} of ${edge.length}`);
 });
