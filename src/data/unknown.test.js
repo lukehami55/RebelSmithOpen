@@ -82,6 +82,10 @@ test('where the seamless survey is not published the surveys as flown stand in, 
     const b=await read(coords=>new Float32Array(coords.length/2).fill(5));
     assert.equal(b.source,'1 m surveys');
     assert.equal(asked.length,0,'the mosaic is not asked');
+    // Refused once is not "none there": asked again, the place is the same as on any other day.
+    let times=0;
+    assert.equal((await read(coords=>{if (!times++) throw new Error('no inventory');return new Float32Array(coords.length/2).fill(5);})).source,'1 m surveys');
+    assert.equal(asked.length,0);
     for (const none of [()=>null,()=>{throw new Error('HTTP 500');}]) {
       asked.length=0;
       await assert.rejects(read(none));

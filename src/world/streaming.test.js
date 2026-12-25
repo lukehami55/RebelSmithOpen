@@ -632,3 +632,14 @@ test('while the player waits, the shelved files of all services share one line, 
   for (let i=0;i<99;i++) queue.share.came(5e5,4000);
   assert.equal(queue.share.at,8);
 });
+test('the line is idle only when next to nothing is under way and no file waits',()=>{
+  const queue=new NetQueue(()=>{}),job=host=>({host,wants:[{geo:null,rank:0}]}),jobs=Array.from({length:4},()=>job('a.amazonaws.com'));
+  assert.ok(queue.idle);
+  for (const j of jobs.slice(0,3)) queue.add(j);
+  queue.add(job('elevation.nationalmap.gov'));
+  assert.ok(queue.idle,'a slow service leaves the line to others');
+  queue.add(jobs[3]);
+  assert.ok(!queue.idle);
+  queue.done(jobs[0]);
+  assert.ok(queue.idle);
+});

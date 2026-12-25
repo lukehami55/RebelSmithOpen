@@ -131,7 +131,7 @@ export class World {
     this.netFault=0;
     net.onmessage=({data})=>{
       this.netFault=this.netTries=0;
-      if (data.type==='log') this.netLog?.(data.log);else this.wire=data;
+      if (data.type==='log') this.netLog?.(data.log);else {this.wire=data;this.idles=data.idle?(this.idles ?? 0)+1:0;}
     };
     net.onerror=event=>{
       console.warn('Network worker:',event.message ?? 'did not load');
@@ -236,7 +236,7 @@ export class World {
     else if (!s && this.deadlines) player.deadlines=this.deadlines;
     if (s && (performance.now()-s.at>12000 || s.ready && Math.hypot(x-s.x,z-s.z)<80)) this.summoned=null;
     this.tell(ahead);
-    if (!this.askedWire || performance.now()-this.askedWire>1000) {
+    if (!this.askedWire || performance.now()-this.askedWire>(this.awaited?300:1000)) {
       this.askedWire=performance.now();
       this.checkNet(this.askedWire);
       this.generation.check(this.askedWire);
@@ -348,8 +348,9 @@ export class World {
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
       this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0,arriving:this.quick});
     }
-    // What the first view shows has the line to itself until its sources are here.
-    if (!this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage))) this.scout(player,now);
+    // What the first view shows has the line to itself until its sources are here, or while a slow service is all that it waits for.
+    const spare=held && this.idles>2;
+    if (spare || !this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage))) this.scout(player,now,spare?4:20);
     // Letting go costs a little too: one tile a frame, unless they pile up.
     const away=(tx,tz)=>Math.min(gapTo(x,z,tx,tz),gapTo(here.x,here.z,tx,tz));
     const stale=[],resting=[];
@@ -367,7 +368,8 @@ export class World {
     for (const p of [...this.pending.values()]) if (p.stage!=='build' && !(gapToAnchors(anchors,p.tx,p.tz)<STAND) && !beyond.has(p.key) && away(p.tx,p.tz)>keep && etaTo(p.tx,p.tz,player)>40) this.cancel(p,'stale',player);
   }
   /** Sends for the sources of the country ahead, before its tiles are begun. */
-  scout(player,now) {
+  /** most: squares sent for at a time. */
+  scout(player,now,most=20) {
     if (now-this.scoutAt<400) return;
     this.scoutAt=now;
     // Standing (arriving too), the heights of the country about are read one sheet at a time, behind all that is wanted sooner: a new
@@ -380,7 +382,7 @@ export class World {
     const asked=[];
     for (const a of this.also ?? []) for (let bz=Math.floor((a.z-a.r)/512);bz<=Math.floor((a.z+a.r)/512);bz++) for (let bx=Math.floor((a.x-a.r)/512);bx<=Math.floor((a.x+a.r)/512);bx++) asked.push({key:`${bx},${bz}`,bx,bz});
     for (const next of [...asked,...scoutSquares(player,this.radius,this.pending.size?64:400)]) {
-      if (this.scouting>=20*this.scouts.length) return;
+      if (this.scouting>=most*this.scouts.length) return;
       if (this.scouted.has(next.key)) continue;
       rememberRecent(this.scouted,next.key,null,256);
       this.scouting+=this.scouts.length;

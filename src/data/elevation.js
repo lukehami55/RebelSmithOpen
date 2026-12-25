@@ -269,7 +269,7 @@ ${from}`;
       const held=this.surveys.get(cell);
       if (held) return held;
       const query=new URLSearchParams({bbox:cell,datasets:'Digital Elevation Model (DEM) 1 meter',max:'60',outputFormat:'JSON'});
-      const {items,error}=JSON.parse(new TextDecoder().decode(await elevationBytes(`${NATIONAL_MAP}?${query}`,{signal,count:this.count,keep:true},7000)));
+      const {items,error}=JSON.parse(new TextDecoder().decode(await elevationBytes(`${NATIONAL_MAP}?${query}`,{signal,count:this.count,keep:true},5000)));
       if (error || !items) throw new Error(String(error ?? 'no inventory'));
       if (this.surveys.size>=24) this.surveys.delete(this.surveys.keys().next().value);
       this.surveys.set(cell,items);

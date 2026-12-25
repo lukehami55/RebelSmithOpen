@@ -169,6 +169,8 @@ export class NetQueue {
     const {waited,look}=this.player;
     return Boolean(waited && look) && rank<-5 && gapToBox(look.x,look.z,this.metres(geo))<STANDIN;
   }
+  /** Is there room on the line, and no file waiting for it? What is asked for now takes nobody's place. */
+  get idle() {return this.share.open<4 && ![...this.lanes.values()].some(l=>l.shelved && l.waiting.length>0);}
   metres([west,south,east,north]) {
     const o=this.origin,x=lon=>(lon-o.centerLon)*o.mPerDegLon,z=lat=>(o.centerLat-lat)*o.mPerDegLat;
     return [x(west),z(north),x(east),z(south)];

@@ -166,5 +166,5 @@ self.onmessage=({data})=>{
     queue.origin=data.origin;queue.tell({x:0,z:0,vx:0,vz:0});
     for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
   } else if (data.type==='log') {logging=true;postMessage({type:'log',log:log.splice(0)});}
-  else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});
+  else if (data.type==='stats') postMessage({...stats,idle:queue.idle,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});
 };
