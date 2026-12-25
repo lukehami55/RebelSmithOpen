@@ -3,9 +3,9 @@ import test from 'node:test';
 import {FILM,filmGLSL,metered} from './camera-look.js';
 
 test('the light meter opens in shade, closes on a bright lot, and only so far',()=>{
-  assert.equal(metered(.17),1);
-  assert.ok(metered(.07)>1.4 && metered(.27)<.85);
-  assert.equal(metered(.001),1.55);
+  assert.equal(metered(.18),1);
+  assert.ok(metered(.07)>1.5 && metered(.27)<.85);
+  assert.equal(metered(.001),1.75);
   assert.equal(metered(3),.8);
 });
 test('the film curve is written with plain numbers and leaves white a way to be reached',()=>{

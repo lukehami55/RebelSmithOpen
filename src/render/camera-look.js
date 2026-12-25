@@ -9,7 +9,7 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
  * picture is curved by its strongest colour, all three together. The numbers are fitted to street
  * photographs (tools/film-fit.py says how), so that ours spread over dark and light as they do.
  */
-export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.5,colour:1.14};
+export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
 export const filmGLSL=(f=FILM)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power;
   return /* glsl */`
@@ -43,7 +43,7 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   vec3 c=inputColor.rgb;
   vec3 soft=texture2D(inputBuffer,uv+vec2(o.x,o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x,-o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x*.4,o.y)).rgb+texture2D(inputBuffer,uv+vec2(o.x*.4,-o.y)).rgb;
   soft=soft*.25;
-  c=mix(c,soft,.45+.4*r);
+  c=mix(c,soft,.36+.4*r);
   c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
@@ -62,9 +62,9 @@ export function lens() {
 /**
  * The light meter: a camera opens up in the shade of a building or under trees and closes a little on a bright lot; a fixed exposure
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
- * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and leaves the night alone.
+ * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.17,part:.45,least:.8,most:1.55,seconds:.8};
+export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8};
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
 class MeterPass extends Pass {
   constructor() {
@@ -84,7 +84,7 @@ void main(){
     sum+=w*log(l>.01?min(l,3.):.01);all+=w;
   }
   float want=clamp(pow(${METER.key}/exp(sum/all),${METER.part}),${METER.least.toFixed(2)},${METER.most.toFixed(2)});
-  want=mix(want,1.,smoothstep(1.4,1.6,exposure));
+  want=mix(want,1.+(want-1.)*.35,smoothstep(1.4,1.6,exposure)); // night has to stay night
   gl_FragColor=vec4(mix(texture2D(before,vec2(.5)).r,want,follow),0.,0.,1.);
 }`});
   }
