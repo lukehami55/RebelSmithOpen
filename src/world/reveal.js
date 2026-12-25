@@ -1,6 +1,7 @@
 // When a standing tile is drawn, and how its buffers get to the card.
 import {gapTo} from './scheduler.js';
 import {NOTICE,sizeInPicture} from './entry.js';
+import {UNSEEN} from './sight.js';
 
 // Tiles nearer than this are shown at once; the others from radius+SHOW, having sent this many bytes to the card a frame
 // over the AHEAD metres before that.
@@ -34,7 +35,14 @@ export class Reveal {
     }
     w.view.updateMatrixWorld();
     const size=sizeInPicture(w.view,tile.bounds,...tile.lies);
-    return size>0?size<=NOTICE:w.mend.hidden(tile);
+    return size>0?size<=NOTICE || this.behind(tile,now):w.mend.hidden(tile);
+  }
+  /** Does it lie behind hills or houses? Trees are given room to look over them. */
+  behind(tile,now) {
+    const d=this.world.distant;
+    if (!d?.sight) return false;
+    if (!this.sight || now-this.sight.at>ASK*.8) this.sight={at:now,shares:d.sight(this.world.view,25)};
+    return !(this.sight.shares.get(tile.key)>UNSEEN);
   }
   /**
    * Shows what has come near enough. A tile made ahead of a flight stands (ground, colliders, lanes) from the moment it is

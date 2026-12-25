@@ -55,8 +55,8 @@ export class FeatureSource {
     return Object.assign(new Map(out.filter(Boolean).map(b=>[b.key,b])),{lost});
   }
   /** Whole shapes and the coarse blocks under every feature that reaches far past the tile. */
-  async gather({vectors,padded,origin,started,signal,kinds=PREFETCH,view=true}) {
-    const first=await started,coarse=new Map(first),context={signal,count(){},forGeo:geoBounds(padded,origin)},wanted=new Set();
+  async gather({vectors,padded,origin,started,signal,kinds=PREFETCH,view=true,rank}) {
+    const first=await started,coarse=new Map(first),context={signal,count(){},rank,forGeo:origin && geoBounds(padded,origin)},wanted=new Set();
     for (const k of kinds) for (const f of vectors[k] ?? []) if (f.id!=null && overlaps(f.box,padded)) wanted.add(String(f.id));
     const shapes=wanted.size?await this.wholeShapes(wanted,padded,origin,context):new Map(),more=new Map();
     const boxes=[...shapes.values()].map(s=>s.box);

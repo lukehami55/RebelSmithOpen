@@ -10,6 +10,7 @@ import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox,outOfView} from './arrival.js';
 import {STANDIN} from './entry.js';
+import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000];
@@ -73,6 +74,8 @@ export class Horizon {
     this.pending=new Map(); // patch key -> worker (the distance workers, then the tile workers)
     this.failed=new Map();
     this.failedAt=new Map();
+    this.sketches=new Map(); // near patch key -> null (asked for) or {heights, solids}, until the player is in (gen/horizon.js sketchHorizon)
+    this.unseen=new Set(); // asked for behind the first view
     this.queue=[];
     this.uncelled=false; // tools: every cell drawn (set dirty after changing it)
     this.root=new THREE.Group();
@@ -97,6 +100,8 @@ export class Horizon {
     this.pending.clear();
     this.failed.clear();
     this.failedAt.clear();
+    this.unseen.clear();
+    this.sketches.clear();
     this.queue.length=0;
   }
   hide(program,level) {
@@ -158,6 +163,21 @@ export class Horizon {
     const list=patch.solids.get(`${tx},${tz}`);
     return list?list.colliders ??=prisms(list.solid):[];
   }
+  /** The share of a picture in which each tile shows past what stands before it (sight.js). sketch: also by what is only sketched yet. */
+  sight(camera,over,sketch=false) {return inSight(camera,(x,z)=>this.heightAt(x,z) ?? (sketch?this.sketchAt(x,z):null),(tx,tz)=>this.topsIn(tx,tz,sketch),over);}
+  topsIn(tx,tz,sketch=false) {
+    const size=PATCH[0]/TILE,key=`0:${Math.floor(tx/size)},${Math.floor(tz/size)}`,list=(this.patches.get(key) ?? (sketch?this.sketches.get(key):null))?.solids.get(`${tx},${tz}`);
+    if (list && list.tops===undefined) list.tops=topsOf(tx,tz,list.colliders ??=prisms(list.solid));
+    return list?.tops ?? null;
+  }
+  tallest(tx,tz,sketch) {return this.topsIn(tx,tz,sketch)?.top ?? -Infinity;}
+  sketchAt(x,z) {
+    const size=PATCH[0],px=Math.floor(x/size),pz=Math.floor(z/size),s=this.sketches.get(`0:${px},${pz}`);
+    return s?s.heights[Math.round((z/size-pz)*64)*65+Math.round((x/size-px)*64)]:null;
+  }
+  sketched({epoch,key,heights,blocks}) {
+    if (epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
+  }
   /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about x,z. */
   shown(x,z,look) {
     const keys=this.needed(x,z,STANDIN);
@@ -180,7 +200,8 @@ export class Horizon {
   }
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
-    const wanted=[],now=performance.now(),look=this.world.look,player={x,z,vx,vz,look};
+    let wanted=[];
+    const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look};
     for (const [key,at] of this.failedAt) {
       if (now-at<45000 || this.pending.has(key)) continue;
       const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];
@@ -193,19 +214,27 @@ export class Horizon {
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
         const box=[px*size,pz*size,(px+1)*size,(pz+1)*size],gap=gapToBox(x,z,box),key=`${level}:${px},${pz}`;
         if (gap>radius || this.patches.has(key) || this.pending.has(key)) continue;
-        // Until the player is in, the line and the workers are for what the first view shows; what lies behind it comes as they arrive.
-        if (look && this.world.quick && (level || gap>STANDIN) && outOfView(box,look,gap)) continue;
         const fails=this.failed.get(key) ?? 0;
         if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
-        // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery.
-        wanted.push({key,level,px,pz,order:etaOf(box,player)+(level?25:0)});
+        // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery. While the player waits,
+        // what lies about them comes first: it says which tiles they will see at all.
+        (look && quick && (level || gap>STANDIN) && outOfView(box,look,gap)?behind:wanted).push({key,level,px,pz,order:quick && look && !level && gap<=STANDIN?gap/STANDIN-99:etaOf(box,player)+(level?25:0)});
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
-    this.world.patching=Boolean(this.world.quick && look && wanted.length+this.pending.size);
+    // Until the player is in, the line and the workers are for what the first view shows. What lies behind them comes after that, before
+    // they turn to it; nobody waits for it.
+    if (!wanted.length && ![...this.pending.keys()].some(k=>!this.unseen.has(k))) {wanted=behind;for (const b of behind) this.unseen.add(b.key);}
+    this.world.patching=Boolean(quick && look && [...wanted.map(w=>w.key),...this.pending.keys()].some(k=>!this.unseen.has(k)));
+    if (!quick) {this.unseen.clear();this.sketches.clear();}
+    else for (const key of this.needed(x,z,STANDIN)) if (!this.sketches.has(key) && !this.patches.has(key)) {
+      const [px,pz]=key.slice(2).split(',').map(Number),{distance,origin,epoch}=this.world;
+      this.sketches.set(key,null);
+      distance[this.sketches.size%distance.length].postMessage({type:'sketch',key,px,pz,origin,epoch});
+    }
     // Behind the loading screen a tile worker with no tile in hand makes distant patches too, two at a time: the last tiles keep only some
     // of them busy, and the player waits for the near ring as well. In play they are left free for the tiles ahead.
-    const {distance,workers=[],quick}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
+    const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
     if (quick && workers.length) {
       const made=new Set(this.world.queue.map(packet=>packet.key));
       for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key)) most[distance.length+p.worker]=0;

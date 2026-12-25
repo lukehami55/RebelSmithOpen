@@ -3,6 +3,7 @@
 // seen for what it is. The rest arrives while the player is there; world/reveal.js puts it in where nobody can tell.
 import * as THREE from 'three';
 import {TILE} from './scheduler.js';
+import {STANDIN} from './arrival.js';
 
 /**
  * How much of the picture a tile may take and still change places with the far country unnoticed. Measured on six places (suburb, old
@@ -12,8 +13,7 @@ import {TILE} from './scheduler.js';
 export const NOTICE=.006;
 /** Tiles this near the start stand whichever way they lie: the player may turn round at once. */
 export const NEAR=150;
-/** Patches of the far country this near stand too: they stand in for the tiles that do not. */
-export const STANDIN=768;
+export {STANDIN};
 const OBJECTS=8; // m that houses and planting stand above the ground, where nothing says more
 const MARGIN=.12; // radians to either side of the first view that count with it
 
@@ -81,15 +81,15 @@ export function span(tx,tz,heightAt) {
 /**
  * The tiles that must stand before anyone comes in: those about the start, and all that the cameras show large enough to be noticed.
  * tiles: keys to choose from; heightAt, topOf(tx,tz) (the tallest thing known there, or -Infinity): the far country's. A tile it knows
- * nothing of yet is needed.
+ * nothing of yet is needed. hides(tx,tz): it lies behind hills or houses.
  */
-export function entryTiles(tiles,start,cameras,heightAt,topOf=()=>-Infinity) {
+export function entryTiles(tiles,start,cameras,heightAt,topOf=()=>-Infinity,hides=()=>false) {
   const need=new Set();
   for (const key of tiles) {
     const [tx,tz]=key.split(',').map(Number),box=[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
     if (Math.hypot(Math.max(box[0]-start.x,0,start.x-box[2]),Math.max(box[1]-start.z,0,start.z-box[3]))<=NEAR) {need.add(key);continue;}
     const h=span(tx,tz,heightAt);
-    if (!h || cameras.some(c=>sizeInPicture(c,box,h[0],Math.max(h[1],topOf(tx,tz)))>NOTICE)) need.add(key);
+    if (!h || !hides(tx,tz) && cameras.some(c=>sizeInPicture(c,box,h[0],Math.max(h[1],topOf(tx,tz)))>NOTICE)) need.add(key);
   }
   return need;
 }

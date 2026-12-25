@@ -306,7 +306,7 @@ export class World {
     // All that the line and the workers can do is done for the tiles the player waits for, until the last of these has its sources
     // and the far country of the first view stands.
     const held=only && (this.patching || [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k)))));
-    if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && early(p)) this.cancel(p,'not awaited',player);
+    if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && !/build|done/.test(p.stage)) this.cancel(p,'not awaited',player);
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
@@ -446,6 +446,7 @@ export class World {
     if (data.mend) {this.mend.receive(data);return;}
     if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
+    if (data.type==='sketch') {this.distant?.sketched?.(data);return;}
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}

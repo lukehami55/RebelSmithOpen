@@ -17,7 +17,7 @@ import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
-import {loadHorizon} from '../gen/horizon.js';
+import {loadHorizon,sketchHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
 import {attachLidar,serveLidar} from '../data/lidar/remote.js';
 import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
@@ -213,6 +213,13 @@ async function horizon(job) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});
   } finally {jobs.delete(id);}
 }
+async function sketch(job) {
+  const controller=new AbortController(),id=`sketch ${job.key}`;
+  jobs.set(id,controller);
+  try {
+    postMessage({type:'sketch',epoch:job.epoch,key:job.key,...await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))});
+  } catch {} finally {jobs.delete(id);} // it only orders work
+}
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
 async function scout({bx,bz,origin,epoch,part}) {
   const controller=new AbortController(),id=`scout ${bx},${bz}`,{signal}=controller,box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
@@ -258,6 +265,7 @@ function canopyDiff(a,b,early,late) {
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
   else if (data.type==='horizon') horizon(data);
+  else if (data.type==='sketch') sketch(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='ease') turns.ease(data.on);

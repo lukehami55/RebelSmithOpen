@@ -21,6 +21,8 @@ export function outOfView(box,{x,z,dx,dz,half,near},gap) {
 }
 // Seconds that what the first view does not show waits behind what it does.
 export const UNSHOWN=40;
+/** Patches of the far country this near stand too: they stand in for the tiles that do not. */
+export const STANDIN=768;
 const atRest=(box,player,gap)=>gap*STILL+(player.look && outOfView(box,player.look,gap)?UNSHOWN:0);
 
 const ASIDE=1/30,BEHIND=1/12,STILL=1/20,STEP=2,SPAN=36,EASE=7;

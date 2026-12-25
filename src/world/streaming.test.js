@@ -208,9 +208,9 @@ test('while the player waits, the tiles they wait for have the line to themselve
 });
 
 test('far country behind a first view waits until the player is in; what stands in for tiles does not',()=>{
-  const sent=[],world={quick:true,look:lookOf({x:128,z:128,yaw:2},60,1.6),distance:Array.from({length:60},()=>({postMessage:m=>sent.push(m.key)}))};
+  const sent=[],world={quick:true,look:lookOf({x:128,z:128,yaw:2},60,1.6),distance:Array.from({length:60},()=>({postMessage:m=>m.type==='horizon' && sent.push(m.key)}))};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
   });
   h.update(128,128);
   const shown=h.shown(128,128,world.look),all=new Set([...h.needed(128,128,3000),...h.needed(128,128,14000,1)]);
@@ -220,9 +220,9 @@ test('far country behind a first view waits until the player is in; what stands 
 });
 
 test('horizon workers can refill during loading without asking again for queued patches',()=>{
-  const sent=[],world={quick:true,distance:[{postMessage:m=>sent.push(m)}]};
+  const sent=[],world={quick:true,distance:[{postMessage:m=>m.type==='horizon' && sent.push(m)}]};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
     install({key}){this.pending.delete(key);this.patches.set(key,{level:0,px:0,pz:0});},
   });
   h.update(128,128);
@@ -235,10 +235,10 @@ test('horizon workers can refill during loading without asking again for queued 
 });
 
 test('behind the loading screen idle tile workers make distant patches too; busy ones, and any in play, do not',()=>{
-  const sent=[[],[],[]],port=k=>({postMessage:m=>sent[k].push(m)});
+  const sent=[[],[],[]],port=k=>({postMessage:m=>m.type==='horizon' && sent[k].push(m)});
   const world={quick:true,distance:[port(0)],workers:[port(1),port(2)],pending:new Map([['0,0',{key:'0,0',worker:0}]]),queue:[]};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
   });
   h.update(128,128);
   assert.deepEqual(sent.map(m=>m.length),[4,0,2],'the first tile worker has a tile in hand');
@@ -358,6 +358,19 @@ test('a survey sheet inherits the earliest flight deadline across all its tiles,
   assert.equal(q.need(sheet),0,'while someone waits, its apron counts: the tile beside it is not made without it');
   q.player=still;
   assert.ok(q.need(sheet)>.4);
+});
+
+test('while the player waits, the far country about them goes before the points of their tiles, a shore it is read for with it',()=>{
+  const q=new NetQueue(()=>{}),at=(x,z,d=100)=>[-93+(x-d)/78800,45-(z+d)/111000,-93+(x+d)/78800,45-(z-d)/111000];
+  q.origin=origin;
+  const look=lookOf({x:128,z:128,yaw:0},60,1.6),job=(geo,rank)=>({wants:[{geo,rank}]}),points=job(at(128,300),2),behind=job(at(128,-400),-12),shore=job(at(128,-3000),-12),far=job(at(128,-5000),14);
+  q.player={...still,look,waited:true,deadlines:new Map([['0,1',-38]])};
+  assert.ok(q.score(behind)<q.score(points) && !q.forFar(behind));
+  assert.ok(q.score(shore)>q.score(points) && q.forFar(shore) && q.forFar(far));
+  q.hint(shore.wants[0].geo,behind.wants[0].geo);
+  assert.ok(q.score(shore)<q.score(points) && !q.forFar(shore));
+  q.player={...still,look,deadlines:q.player.deadlines};
+  assert.ok(q.score(behind)>q.score(points),'they are in: what lies behind them waits');
 });
 
 test('a 500 mile route bounds scheduler history and reopens the starting area',()=>{

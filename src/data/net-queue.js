@@ -1,5 +1,5 @@
 // The order of requests. Pure: net-worker.js supplies the sending.
-import {needOf} from '../world/arrival.js';
+import {gapToBox,needOf,STANDIN,UNSHOWN} from '../world/arrival.js';
 import {TILE} from '../world/scheduler.js';
 
 // Connections per service. Object stores allow six; the photograph and elevation services slow
@@ -155,12 +155,17 @@ export class NetQueue {
   /** Seconds until a job matters. Jobs with no place are wanted by everyone. */
   score(job) {
     let best=Infinity;
-    for (const {geo,rank} of job.wants) {
-      best=Math.min(best,(geo && this.origin?this.need(geo):-30)+rank);
-      if (geo && this.origin) for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,this.need(other)+rank);
-    }
+    for (const {geo,rank} of job.wants) best=Math.min(best,(geo && this.origin?this.soon(geo,rank):-30)+rank);
     return best;
   }
+  /** The need of a place, or of the most urgent of those it is read for. */
+  soon(geo,rank) {
+    let best=this.about(geo,rank)?-UNSHOWN:this.need(geo);
+    for (const other of this.hints.get(hintKey(geo)) ?? []) best=Math.min(best,this.about(other,rank)?-UNSHOWN:this.need(other));
+    return best;
+  }
+  /** While the player waits: far country close about them (world/entry.js), which says what they will see at all. */
+  about(geo,rank) {return Boolean(this.player.waited && this.player.look) && rank<-5 && gapToBox(this.player.x,this.player.z,this.metres(geo))<STANDIN;}
   metres([west,south,east,north]) {
     const o=this.origin,x=lon=>(lon-o.centerLon)*o.mPerDegLon,z=lat=>(o.centerLat-lat)*o.mPerDegLat;
     return [x(west),z(north),x(east),z(south)];
@@ -220,7 +225,7 @@ export class NetQueue {
     this.send(job);
   }
   /** Does only the far country ask for it (net.js RANK.near, RANK.far), and for ground of its own? */
-  forFar(job) {return job.wants.length>0 && job.wants.every(w=>(w.rank<-5 || w.rank>10) && !(w.geo && this.origin && this.need(w.geo)<0));}
+  forFar(job) {return job.wants.length>0 && job.wants.every(w=>(w.rank<-5 || w.rank>10) && !(w.geo && this.origin && this.soon(w.geo,w.rank)<0));}
   /** The files wanted soonest of all shelves, as many as the line carries. */
   deal(now) {
     while (!this.share.full) {

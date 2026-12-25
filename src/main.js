@@ -38,6 +38,7 @@ import {crewParam,radiusParam} from './core/query.js';
 import {createEarly} from './world/early.js';
 import {MapWatch,mapless} from './world/map-outage.js';
 import {cameraAt,entryTiles,guessStart,lookOf,STANDIN} from './world/entry.js';
+import {UNSEEN} from './world/sight.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
 const settings=loadSettings(params),tier=TIERS[settings.quality];
@@ -393,16 +394,44 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
+const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
+/**
+ * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
+ * the picture, and its hills and blocks what lies hidden. guess: by a sketch of that country, and a little to either side.
+ */
+function tilesFrom(start,guess=false) {
+  const turns=guess?TURNS:[0],least=guess?UNSEEN/2:UNSEEN,heightAt=(x,z)=>horizon.heightAt(x,z) ?? (guess?horizon.sketchAt(x,z):null) ?? NaN;
+  if (![...horizon.needed(start.x,start.z,STANDIN)].every(k=>horizon.patches.has(k) || (guess?horizon.sketches.get(k):(horizon.failed.get(k) ?? 0)>2))) return null;
+  if (guess) start={...start,y:heightAt(start.x,start.z)};
+  const views=turns.flatMap(turn=>firstViews({...start,yaw:start.yaw+turn})),sights=[];
+  // On the way down from the one view to the other as well.
+  for (let i=0;i<views.length;i+=2) {
+    const half=views[i].clone();
+    half.position.lerp(views[i+1].position,.5);
+    half.updateMatrixWorld();
+    sights.push(...[views[i],views[i+1],half].map(v=>horizon.sight(v,undefined,guess)));
+  }
+  return entryTiles(world.needed(home.x,home.z),start,views,heightAt,
+    (tx,tz)=>horizon.tallest(tx,tz,guess),
+    (tx,tz)=>sights.every(s=>!(s.get(`${tx},${tz}`)>least)));
+}
 function guess() {
-  if (guessed || WHOLE || !game.hud.map.source.works) return;
+  if (WHOLE || !game.hud.map.source.works) return;
+  if (guessed) {
+    const p=guessed.start;
+    if (!p || guessed.sure || guessed.seen) return;
+    const tiles=tilesFrom(p,true);
+    if (tiles) {guessed.seen=tiles;world.awaited=tiles;}
+    return;
+  }
   const pass=guessed={};
   game.hud.map.source.streets(home.x,home.z,400).then(lines=>{
     const p=guessed===pass && !arriveAt && guessStart(lines,home);
     if (!p) return;
     pass.start=p;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    // A little to either side, and with houses on it: a tile too many costs less than one too few.
-    world.awaited=entryTiles(world.needed(home.x,home.z),p,[-.1,.1].flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
+    // Before anything is known of the ground: as if it were flat, with houses on it.
+    world.awaited=entryTiles(world.needed(home.x,home.z),p,TURNS.flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
   });
 }
 function enter() {
@@ -413,13 +442,10 @@ function enter() {
   }
   if (entry) return entry;
   if (!guessed?.sure) {guessed={...guessed,sure:true};world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);}
-  // The heights of the far country say how large a tile is in the picture.
-  const {x,z}=arriveAt,known=k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2;
-  if (![...horizon.needed(x,z,STANDIN)].every(known)) return null;
-  const top=(tx,tz)=>horizon.collidersIn(tx,tz).reduce((y,c)=>Math.max(y,c.y1),-Infinity);
-  const tiles=entryTiles(world.needed(home.x,home.z),arriveAt,firstViews(arriveAt),(x,z)=>horizon.heightAt(x,z) ?? NaN,top);
+  const tiles=tilesFrom(arriveAt);
+  if (!tiles) return null;
   world.awaited=tiles;
-  return entry={patches:horizon.shown(x,z,world.look),tiles};
+  return entry={patches:horizon.shown(arriveAt.x,arriveAt.z,world.look),tiles};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -709,7 +735,7 @@ if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon
   geo:(x,z)=>toGeo(x+home.x,z+home.z,origin),
   get state() {return state;},
   settled:()=>state==='play',
-  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null};},
+  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null,guessed:guessed?.seen ?? null};},
   stats:()=>({...world.stats(),latency:world.latency,props:instancer.stats(),patches:horizon.patches.size,patchFails:horizon.failed.size,patchError:horizon.lastError,
     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,ms:Math.round(performance.now()-startedAt),opened}),
 };
