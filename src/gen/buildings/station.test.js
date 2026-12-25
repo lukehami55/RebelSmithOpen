@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
-import {planStation} from './trades.js';
+import {planStation,stationName,stationShell} from './trades.js';
 import {hydrate} from './plan.js';
 import {OPEN} from './openings.js';
 
@@ -87,4 +87,16 @@ test('a wing that cuts the apparatus room short can turn the bays to a clear pub
   assert.equal(planStation(p,sides,edges).side,other);
   sides[other].street.weight=.22;
   assert.equal(planStation(p,sides,edges).side,p.front);
+});
+
+test('a fire company keeps Volunteer and the station number, and pitch alone does not repaint the wall',()=>{
+  const p=hydrate(station(22,18,{name:'River Fire Department',roofShape:'gabled',height:7.2,roofHeight:2}).buildingPlan.buildings[0]);
+  p.biz={anchor:{place:{name:'River Volunteer Fire Department'},text:'River Volunteer Fire'}};
+  assert.equal(stationName(p),'River Volunteer Fire Department');
+  p.b.name='River Fire Station 12';
+  assert.equal(stationName(p),p.b.name);
+  const pitched=stationShell(p,0);
+  assert.ok(pitched.pitch);
+  p.b.roofShape='flat';
+  assert.deepEqual(stationShell(p,0).colour,pitched.colour);
 });

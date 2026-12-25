@@ -260,6 +260,17 @@ function autoshop(sink,p,tile,o) {
 
 /** Fire station: tall apparatus doors in brick, a flag, the station's name. */
 const bayCount=span=>Math.max(1,Math.min(5,Math.floor((span-3.1)/5.1)));
+// Raw map names still carry station numbers and "Volunteer", fields
+// which can disappear from the short tenant label used in a strip mall.
+export function stationName(p) {
+  const who=p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null);
+  const building=plain(p.b.name),place=plain(who?.place?.name || who?.text);
+  if (!building) return place;
+  if (!/\b(?:volunteer|vol\.?|vfd)\b/i.test(place) || /\d/.test(building)) return building;
+  const stem=s=>s.toLowerCase().replace(/\b(?:volunteer|vol\.?|vfd|fire|station|department|dept|company|co)\b|[^a-z0-9]/g,'');
+  return stem(place)===stem(building)?place:building;
+}
+
 /** The public door and the bays must share a single clear wall. A return
  * on the corner may be nearer the road but is too short for the engines. */
 export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
@@ -293,8 +304,8 @@ export function stationShell(p,floor) {
   const pitch=measuredPitch({...p,trade:'',district:{pitch:slope}},floor,{least:4.05,over:.32});
   const top=pitch?floor+pitch.eave:p.obs?.good || p.b.height?wallTop(p,floor,4.05):tradeTop(p,floor);
   const mapped=p.b.facadeColor || p.b.facadeMaterial;
-  const code=mapped?p.finish.pal?.code ?? p.finish.code ?? WALL.brick:pitch?WALL.metal:WALL.brick;
-  const colour=mapped?p.finish.pal?.wall ?? p.finish.colour ?? p.style.wall:pitch?rgb('#d3cfc4'):rgb('#884f40');
+  const code=mapped?p.finish.pal?.code ?? p.finish.code ?? WALL.brick:WALL.brick;
+  const colour=mapped?p.finish.pal?.wall ?? p.finish.colour ?? p.style.wall:rgb('#884f40');
   return {pitch,top,code,colour};
 }
 
@@ -345,9 +356,11 @@ export function stationFront(sink,p,tile,e,floor,top,colour,station) {
   box(T,e.F,office-hw,office+hw,floor+2.45,floor+2.61,0,.83,steel,METAL,'b');
   f.block(office-hw,office+hw,floor,floor+2.65);
   const field={wall:colour,panel:null,margin:.06};
-  const label=plain(p.b.name || p.biz?.anchor?.place?.name || name(p));
-  putSign(sink,f,{text:label,brand:''},[band(start,end,head+.18,top-.22,field),
-    band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)],{h:.56,seed:p.seed});
+  const label=stationName(p);
+  const regions=[band(start,end,head+.18,top-.22,field),
+    band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)];
+  const write=text=>putSign(sink,f,{text,brand:''},regions,{h:.56,seed:p.seed});
+  if (label && !write(label) && /\bdepartment\b/i.test(label)) write(label.replace(/\bdepartment\b/i,'Dept.'));
 }
 
 // A landing, then a continuous flight. The sloping soffit and the two
