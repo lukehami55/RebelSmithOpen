@@ -11,6 +11,22 @@ import {apronAt} from './apron.js';
 import * as clip from '../clip.js';
 
 const {union,corridor,fillet,circle}=clip;
+// Reject a side street, a skew crossing or a path through any other
+// structure or water. Test the whole run, including both outside doors.
+export function engineAccess(a,hit,field) {
+  if (hit.facing<.94 || hit.distance<hit.edge.half+.6 || hit.edge.service==='driveway' ||
+      hit.edge.service==='alley' || hit.edge.cls==='service') return false;
+  const side=a.width/2,points=[];
+  for (let j=0,n=Math.ceil(a.width);j<=n;j++) {
+    const offset=side-a.width*j/n,x=a.x-offset*a.dirZ,z=a.z+offset*a.dirX;
+    if (!j || j===n) points.push([x,z],[hit.x-offset*a.dirZ,hit.z+offset*a.dirX]);
+    for (let d=1.4;d<hit.distance-hit.edge.half;d+=1) {
+      const i=field.cell(x+d*(hit.x-a.x)/hit.distance,z+d*(hit.z-a.z)/hit.distance);
+      if (i<0 || field.blocked[i]) return false;
+    }
+  }
+  return seenByAll(points);
+}
 export const HOME=/^(house|mobilehome)$/;
 const TILE=256,HALO=64;
 
@@ -40,7 +56,17 @@ export function planDrives(tile,edges,outline=null) {
     const hint=hints.get(f.id),b=byId.get(f.id),kind=f.kind ?? 'house';
     if (!b && !f.garage) continue;
     const doors=(f.garages?.length?f.garages:f.garage?[f.garage]:[]).filter(Boolean);
-    if (HOME.test(kind)) {
+    if (f.engineApron && tile.buildingPlan.byId?.get(f.id)?.station) {
+      // At most one full-width crossing, only for a retained station.
+      const a=f.engineApron,hit=street(a.x,a.z,34,a);
+      if (hit && engineAccess(a,hit,field)) {
+        const points=[[a.x,a.z],[hit.x,hit.z]];
+        if (push(f,'fire','bays',points,a.width,a.width,{hit})) {
+          const right=hit.dx*(a.z-hit.z)-hit.dz*(a.x-hit.x)>0;
+          if (hit.edge.survey?.parking?.[right?1:0]==='no') drives.at(-1).keepClear=true;
+        }
+      }
+    } else if (HOME.test(kind)) {
       if (hint?.strong && hint.length<120) lay(f,hint,doors[0]);
       else if (doors[0]) {
         const own=fromDoor(f,doors[0]);

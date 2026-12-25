@@ -1,3 +1,4 @@
+import {civicFlag} from './civic-flag.js';
 import {falseFront} from './false-front.js';
 // Buildings known by their trade: what a place record says goes on inside chooses the front, and the footprint sizes it.
 // Car washes, car dealers, repair shops, fire stations, motels and banks with drive-up lanes.
@@ -8,7 +9,7 @@ import {gradeAlong} from './site.js';
 import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,backWall,plinth} from './retail.js';
 import {plain} from '../brands/names.js';
-import {ownName} from './signs.js';
+import {ownName,lettering} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -292,7 +293,9 @@ export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
   const count=bayCount(span),step=Math.min(5.5,room/count);
   const left=p.seed%2===0,width=count*step,start=left?span-width-.35:.35;
   const office=left?start/2:(start+width+span)/2,[x,z]=e.at(office);
-  return {edge:e.i,side:e.side,...e.part,count,step,start,office,door:{x,z,dirX:e.nx,dirZ:e.nz}};
+  const [cx,cz]=e.at(start+width/2);
+  const apron={x:cx,z:cz,dirX:e.nx,dirZ:e.nz,width:width-.45};
+  return {edge:e.i,side:e.side,...e.part,count,step,start,office,apron,door:{x,z,dirX:e.nx,dirZ:e.nz}};
 }
 
 /** The bottom of the roof, shared by both shells. Only the clearance
@@ -342,12 +345,26 @@ export function stationFront(sink,p,tile,e,floor,top,colour,station,screen=null)
   const {start,step,count,office}=station,trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
   const T=sink.buf('bldgTrim'),shutter=rgb('#d4d3cc'),steel=rgb('#686763');
   const grade=grader(tile,e),f=new Face(e),end=start+step*count;
+  const drive=tile.drivePlan?.drives.find(d=>d.kind==='fire' && d.id===p.id);
+  if (drive) {
+    civicFlag(sink,p,tile,e,office,top-floor);
+    // Only mark a mapped parking prohibition. Lay the lettering across
+    // the concrete on the station side, well clear of the pavement.
+    if (drive.keepClear && drive.at?.run>6 && drive.width>=8) {
+      const d=drive.at.run-2.5;
+      const paint=(s,h)=>{
+        const [x,z]=e.at(s,d-h);
+        return [x,tile.height(x,z)+.035,z];
+      };
+      lettering(sink,paint,(start+end)/2,0,.77,'KEEP CLEAR',rgb('#f5f0df'),7);
+    }
+  }
   const head=Math.min(floor+4.35,top-.87),width=Math.min(4.15,step-.78);
   for (let i=0;i<count;i++) {
     const s=start+step*(i+.5),y=Math.max(floor-.45,Math.min(head-3,grade(s)+.025));
     const l=s-width/2,r=s+width/2;
     pane(sink,e.F,s,y,width,head-y,OPEN.garageLite+2*MUNTIN,shutter,p.seed,.24);
-    apron(sink,e.F,s,y,width,'dock');
+    if (!drive) apron(sink,e.F,s,y,width,'dock');
     for (const a of [l-.13,r]) box(T,e.F,a,a+.13,y-.12,head,0,.105,steel,METAL,'bud');
   }
   const inset=(step-width)/2-.19;

@@ -120,3 +120,35 @@ test('a false front keeps the roof silhouette near and far and carries the full 
   const a=edgeTop(near,'bldgTrim'),b=edgeTop(far,'bldgFar');
   assert.ok(a>5.3 && Math.abs(a-b)<.1,[a,b].join(' '));
 });
+
+test('the concrete apron follows the bay bank and refuses an obstructed crossing',async()=>{
+  const {engineAccess}=await import('../ground/drives/plan.js');
+  const t=station(24,16),f=t.buildingPlan.frontage[0],a=f.engineApron;
+  const b=t.buildingPlan.buildings[0].station;
+  assert.equal(a.width,b.count*b.step-.45);
+  assert.ok(Math.abs(f.door.x-a.x)>a.width/2);
+  const hit={x:a.x,z:a.z-13,distance:13,facing:1,edge:{half:4}};
+  const field={cell:x=>x>a.x+5?1:0,blocked:[0,0]};
+  assert.ok(engineAccess(a,hit,field));
+  field.blocked[1]=1;
+  assert.ok(!engineAccess(a,hit,field));
+  assert.ok(!engineAccess(a,{...hit,facing:0},field));
+});
+
+test('only a kept fire hall opens the kerb across the bank of bays',async()=>{
+  const {planDrives}=await import('../ground/drives/plan.js');
+  const {Outline}=await import('../ground/drives/apron.js');
+  const {corridor}=await import('../ground/clip.js');
+  for (const kept of [true,false]) {
+    const t=station(24,16),f=t.buildingPlan.frontage[0];
+    if (!kept) t.buildingPlan.byId.delete(f.id);
+    const edge={cls:'residential',points:[[-70,-18],[70,-18]],half:4,box:[-70,-22,70,-14],survey:{parking:['parallel','no']}};
+    const {drives}=planDrives(t,[edge],new Outline(corridor(edge.points,4)));
+    assert.equal(drives.length,Number(kept));
+    if (kept) {
+      assert.equal(drives[0].street,f.engineApron.width);
+      assert.ok(drives[0].opening.length && drives[0].keepClear);
+      assert.deepEqual(generateBuildings(t).meta.errors,[]);
+    }
+  }
+});

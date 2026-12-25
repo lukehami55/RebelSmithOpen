@@ -795,7 +795,7 @@ function frontage(p) {
     return {...d,lift,stoop:{depth:landing,steps,reach},walk:{x:d.x+d.dirX*reach,z:d.z+d.dirZ*reach,dirX:d.dirX,dirZ:d.dirZ,width:home?1.1:1.8}};
   };
   const apron=g=>g && {...g,lift:.015};
-  return {id:p.id,kind:p.kind,driveThrough:p.driveThrough ?? undefined,garage:apron(p.garage),door:withWalk(p.door,p.design?.porch),axis:p.reg.frame.angle,front:p.front,
+  return {id:p.id,kind:p.kind,...(p.station && {engineApron:p.station.apron}),driveThrough:p.driveThrough ?? undefined,garage:apron(p.garage),door:withWalk(p.door,p.design?.porch),axis:p.reg.frame.angle,front:p.front,
     garages:many(p.design?.garages,g=>apron({...worldAnchor(p,g),width:g.w})),doors:many(p.design?.doors,d=>withWalk(worldAnchor(p,d),null))};
 }
 
