@@ -9,7 +9,8 @@ import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
-import {atWoodEdge} from './wood-edge.js';
+import {atWoodEdge,closedOn,rimAt} from './wood-edge.js';
+import {mownOf} from '../ground/mown.js';
 import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
@@ -48,7 +49,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   // Thorn woods are brush grown tall: leaves from the ground up, no clean stems.
   const thorny=palette.stand?.thorn>.4;
-  const ends=measured && rowEnds(tile);
+  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
   const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
@@ -133,7 +134,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     // The outer trees of a wood have the light from the side: they keep their limbs down to the brush.
-    const outer=wooded && canopy && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6);
+    const outer=canopy && (wooded && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6) || !managed && !cramped && !(kept?.home(x,z)>0) &&
+      rimAt(canopy,x,z,{within:size.radius+1.5,reach:size.radius+6}) && closedOn(canopy,x,z,size.radius+9));
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
     // beams come through a closed crown). In competition the lower limbs die back in shade.
