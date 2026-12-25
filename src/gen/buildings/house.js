@@ -133,7 +133,7 @@ export function buildHouse(sink,p,tile,ctx) {
     }
   }
   const attic=d.form==='cape',floors=floorsFor(d.storeys,attic),low=floorsFor(1,attic);
-  const floorsOf=s=>s.dormer?[{y:0,sill:s.eave-1.15,head:s.eave-.06,dormer:true}]:s.low?low:s.storeys===d.storeys?floors:floorsFor(s.storeys);
+  const floorsOf=s=>s.dormer?[{y:0,sill:s.eave-1.15,head:s.eave-.06,dormer:true}]:s.low && !(s.storeys>=2)?low:s.storeys===d.storeys?floors:floorsFor(s.storeys);
   const muntin=style.muntins?MUNTIN:0;
   // A porch roof takes its strip of wall.
   const zones=[],brow=d.brow && d.solids.find(s=>s.brow),roof=d.porch?.roofed && d.solids.find(s=>s.porch);
