@@ -21,8 +21,8 @@ export function mannerOf(car) {
 }
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
 
-/** Does a street lead only into turns whose own street is not there? Then it ends at its line, not in the middle of the junction. */
-export const noWay=lane=>!lane.isLink && lane.nextLanes.every(o=>o.isLink && !o.nextLanes?.length);
+/** Does a street lead only into turns whose own street is not there, or is a stub that does? Then it ends at its line, where there is room to turn. */
+export const noWay=(lane,deep=0)=>!lane.isLink && lane.nextLanes.every(o=>o.isLink && (!o.nextLanes?.length || deep<3 && o.nextLanes[0].length<20 && noWay(o.nextLanes[0],deep+1)));
 
 export function chooseNext(car,random) {
   let options=car.lane.nextLanes;
