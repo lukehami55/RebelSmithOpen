@@ -152,7 +152,7 @@ function trunkFeet(tile,{site,canopy},trees,put) {
 function understory(tile,{site,canopy},put) {
   const dry=aridity(tile,tile.bounds),ferns=ferny(tile.region);
   if (!canopy || dry===true) return;
-  const water=tile.vectors.water?.length || tile.vectors.streams?.length,rain=rainy(tile.region),thorn=thorny(tile.region),saw=sawy(tile.region);
+  const water=tile.vectors.water?.length || tile.vectors.streams?.length,rain=rainy(tile.region),thorn=thorny(tile.region),saw=sawy(tile.region),mown=mownOf(tile.vectors,tile.bounds);
   lattice(tile.bounds,2.7,81,(x,z,random)=>{
     const k=canopy.grid.index(x,z);
     if (k<0 || site.cutAt?.(x,z) || dry===null && localRegion(tile,x,z).arid) return;
@@ -171,7 +171,7 @@ function understory(tile,{site,canopy},put) {
       return;
     }
     const edge=canopy.depth[k]<3.2;
-    if (random()>(thorn?.6:rain?.42:saw?.3:.13) || site.lawnAt?.(x,z) || !site.free(x,z,.8,1.4)) return;
+    if (random()>(thorn?.6:rain?.42:saw?.3:.13) || site.lawnAt?.(x,z) || mown?.(x,z)>0 && site.roofAt(x,z)<14 || !site.free(x,z,.8,1.4)) return;
     const piece=random()<.05?'deadfall':weighted(random,thorn?[['thornbrush',8],['bunchgrass',1.2],['yucca',.15]]:rain?[['fern',6],['privet',3],['shrub',1],['bramble',1],['whips',.8]]:saw?[['palmetto',9],['fern',2],['privet',1],['sapling',1],['greenbrier',1]]:[[ferns?'fern':'bunchgrass',5],['sapling',1.4],['whips',1.2],['shrub',1.6],['greenbrier',.6]]);
     const size=.7+.6*random();
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86,...(rain?{green:piece==='fern' || piece==='shrub'}:{wild:piece==='shrub'})});

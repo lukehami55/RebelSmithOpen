@@ -92,13 +92,13 @@ else if (grassKind==8) grassTall=mix(.021,.055,grassRand)*smoothstep(.21,.52,gra
 vec4 grassTone=grassTint(grassXZ),lawn=vec4(0.);
 // In a lawn some of the blades are something else: 1 a head of clover, 2 a dandelion, 3 a fallen leaf lying on the grass.
 int grassOther=0;
-if (grassKind==1 || grassKind==6 || grassKind==8) {
-  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a);
+if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
+  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a)*(1.-smoothstep(24.,34.,grassFar));
   float pick=fract(grassSeed*61.7+grassRand*7.);
   vec2 heads=lawnBloom(uDay);
   if (pick<.05*lawn.x*heads.x) grassOther=1;
   else if (pick>1.-.0075*heads.y*(.1+.9*lawn.z)*smoothstep(.4,.62,grassPatchy)) grassOther=2;
-  if (uLitter>.01 && fract(pick*17.3)<uLitter*(.012+.22*grassTone.a)) grassOther=3;
+  if (uLitter>.01 && fract(pick*17.3)<uLitter*(.012+(.3*grassTone.a))) grassOther=3;
   if (grassRand<lawn.y*.8) grassTall*=.35;
   grassTall*=1.-.22*lawn.x+.18*lawn.z*(grassPatchy-.3);
   grassThick*=1.+.9*lawn.x;
@@ -122,11 +122,11 @@ transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004
 transformed.y+=t*grassTall;
 if (grassOther>0) {
   // The same three corners, laid out flat about the head and no smaller than can be seen.
-  float size=(grassOther==1?.021:grassOther==2?.036:mix(.05,.085,grassRand))*mix(1.,uWidth,.5)*grassKeep*(1.+grassFar*.02);
-  vec2 at=vec2(position.x,t*.87-.29)*size;
+  float size=(grassOther==1?.021:grassOther==2?.036:mix(.03,.052,grassRand))*mix(1.,uWidth,.5)*grassKeep*(1.+grassFar*.02);
+  vec2 at=vec2(position.x*(grassOther==3?.7:1.),t*.87-.29)*size;
   transformed=vec3(grassXZ.x,grassGround+(grassOther==3?.7*grassTall+.008:grassTall*1.15+.018),grassXZ.y);
   transformed.xz+=grassFace*at.x+grassLean*at.y;
-  transformed.y+=(at.y*(grassRand-.5)+at.x*(grassSeed-.5))*(grassOther==3?1.5:.7);
+  transformed.y+=(at.y*(grassRand-.5)+at.x*(grassSeed-.5))*(grassOther==3?2.2:.7);
 }
 // Use the same tufts for colour and growth. As individual blades shrink
 // below a pixel, retain the tuft colour and lose their lighting contrast.

@@ -46,7 +46,7 @@ export const BUSHES={
   rose:{...base,make:'canes',stems:14,arch:.34,low:.16,side:.22,sprays:150,spray:.3,leaf:'ash',wood:.006,tint:[.82,.9,.8],bloom:{as:'open',n:34,size:.12,wide:1,colours:[[.62,.03,.06],[.85,.36,.42]],from:32,to:168,low:.35}},
   // Out of the ground every spring.
   bunchgrass:{...base,make:'tuft',cards:34,lean:.5,sag:.3,wide:.75,variants:3,tint:[.95,.98,.84]},
-  reedgrass:{...base,make:'tuft',cards:46,lean:.34,sag:.34,wide:.62,tall:.72,variants:3,bloom:{as:'plume',n:26,size:.5,wide:.34,colours:[[.55,.42,.3],[.7,.57,.4]],from:88,to:318}},
+  reedgrass:{...base,make:'tuft',cards:46,lean:.34,sag:.34,wide:.62,tall:.72,variants:3,bloom:{as:'plume',n:26,size:.5,wide:.34,colours:[[.4,.31,.21],[.52,.42,.29]],from:88,to:318}},
   seedgrass:{...base,make:'tuft',cards:20,lean:.42,sag:.22,wide:.8,tall:.62,variants:3,bloom:{as:'plume',n:26,size:.21,wide:.34,colours:[[.4,.33,.2],[.52,.44,.28]],from:26,to:300}},
   liriope:{...base,make:'tuft',leaf:'straps',cards:20,lean:.7,sag:.55,wide:1,variants:2,tint:[.72,.84,.8],bloom:{as:'spike',n:8,size:.2,wide:.4,colours:[[.5,.36,.8],[.6,.44,.9]],from:100,to:150}},
   daylily:{...base,make:'tuft',leaf:'straps',cards:22,lean:.62,sag:.62,wide:.95,tall:.8,variants:2,tint:[1.05,1.08,.86],bloom:{as:'lily',n:6,size:.24,wide:1,colours:[[1.3,.78,.1],[1.15,.32,.07]],from:48,to:104}},

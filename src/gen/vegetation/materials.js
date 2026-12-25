@@ -202,7 +202,11 @@ vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
 if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
-else if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
+else {
+  if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
+  // Bare trunks stand wet and dark against the winter sky.
+  diffuseColor.rgb*=mix(.8,1.,vSeason.x);
+}
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
@@ -245,7 +249,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-20'+(field?'-field':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-21'+(field?'-field':grove?'-grove':'');
   return material;
 }
 
