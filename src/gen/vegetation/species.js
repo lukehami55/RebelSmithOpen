@@ -16,13 +16,16 @@ export const BASE_FORM_SIZE={
   boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
-export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.6,1.8],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
+export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],redoak:[17,6],pinoak:[15,4.6],ash:[14,4.8],locust:[13,5],pear:[9,3.3],crepe:[5.5,2.3],sycamore:[20,6.5],
+  redmaple:[14,4.6],silvermaple:[17,6.6],whitepine:[20,4.6],ponderosa:[21,3.3],sweetgum:[16,4.2],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.6,1.8],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
 export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
-  'cypress','fanpalm','featherpalm','saguaro','tallpine'];
+  'cypress','fanpalm','featherpalm','saguaro','tallpine','redoak','pinoak','ash','locust','pear','crepe','sycamore','redmaple','silvermaple','whitepine','ponderosa','sweetgum'];
 export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua','thicket','deadfall','whips','bramble','thornbrush',...Object.keys(cropBeds)];
 export const PALMS=new Set(['fanpalm','featherpalm']);
-export const CONIFERS=new Set(['spruce','pine','fir','cypress','tallpine']);
+export const CONIFERS=new Set(['spruce','pine','fir','cypress','tallpine','whitepine','ponderosa']);
+/** Conifers of an open, rounded or tiered head: a wall takes branches off one side of them as it does off a broadleaf. */
+export const PINES=new Set(['pine','whitepine','ponderosa']);
 
 // name: [form, tint (linear multiplier on the form's own leaf colour), height = a + b*radius, min, max]
 export const BASE_SPECIES={
@@ -91,10 +94,17 @@ export const BASE_SPECIES={
   saguaro:['saguaro',[1,1,1],[4,0],2.5,9],
 };
 // Keep the historic catalogue fixed as regional variants are added.
+// Kinds that have a form of their own since: the form, and a tint measured against its own leaves.
+const OWN_FORM={redmaple:['redmaple',[1.02,.97,.9]],ash:['ash',[1,1,.95]],sweetgum:['sweetgum',[1,1.02,.9]],hickory:['redoak',[1.06,1.05,.86]],redoak:['redoak',[.95,.96,.9]],
+  locust:['locust',[1.04,1.04,.88]],jacaranda:['locust',[1.02,.94,1.1]],pepper:['locust',[.94,.96,.9]],sissoo:['locust',[.9,.96,.8]],sycamore:['sycamore',[1.02,1.02,.92]],crepe:['crepe',[1.04,1,.86]],
+  pear:['pear',[1,1.03,.86]],magnolia:['pear',[.74,.82,.7]],whitepine:['whitepine',[1,1.02,1.03]],ponderosa:['ponderosa',[1,1,.9]]};
 export const SPECIES={...BASE_SPECIES,
+  ...Object.fromEntries(Object.entries(OWN_FORM).map(([k,[form,tint]])=>[k,[form,tint,...BASE_SPECIES[k].slice(2)]])),
+  pinoak:['pinoak',[.95,.97,.88],[4.4,2.3],5,23],
+  silvermaple:['silvermaple',[.98,1,.98],[4.6,1.85],5,26],
   engelmann:['spruce',[.9,1.04,1.16],[1.8,3.2],2,27],
   subalpineFir:['fir',[.86,1,.96],[2.2,3.8],2,28],
-  limber:['pine',[.98,1.03,.91],[1.6,2.3],2,19],
+  limber:['whitepine',[.98,1.03,.91],[1.6,2.3],2,19],
   krummholz:['spruce',[.86,.96,.84],[.55,.74],.8,3.8],
   // The woods of the map of species (woods.js).
   longleaf:['pine',[1,1.02,.82],[7,3.5],7,29],
@@ -121,7 +131,7 @@ export const inStand=(species,height,edge,chance)=>POLES[species] && !(height<9)
 // leaflets, yellow-olive, half kept. Packed into the instance seed's whole part: seed = code + random*.999.
 export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:2,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
   aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0,
-  beech:4,tupelo:2,blackcherry:3};
+  pinoak:4,silvermaple:3,beech:4,tupelo:2,blackcherry:3};
 /** Broad leaves all year: live oaks, eucalyptus, magnolias. */
 export const evergreenLeaf=species=>!FALL[species] && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]);
 /** Instance seed with its autumn class: shaders read floor() as the class and fract() as the random seed. */
@@ -155,21 +165,21 @@ export function allowedTree(species,r) {
 const W=(...list)=>list;
 // broad / conifer / small: yard & street mixes; woods: forest mixes; palm: share of small round crowns that are palms.
 // leafy: of the evergreen woods, the share that keeps broad leaves (the land cover calls a hill of live oaks evergreen forest too).
-const north={broad:W(['maple',24],['redmaple',9],['ash',16],['linden',14],['oak',13],['elm',9],['locust',12],['birch',3],['hackberry',6],['cottonwood',3]),
+const north={broad:W(['maple',18],['redmaple',9],['silvermaple',9],['ash',14],['linden',12],['oak',10],['pinoak',5],['pear',3],['elm',9],['locust',12],['birch',3],['hackberry',6],['cottonwood',3]),
   conifer:W(['spruce',44],['bluespruce',22],['whitepine',14],['redpine',8],['balsam',8],['arborvitae',4]),
   small:W(['crabapple',6],['birch',2],['pear',3],['arborvitae',2],['cherry',1]),
   woods:W(['maple',22],['oak',22],['ash',10],['elm',12],['linden',14],['birch',5],['cottonwood',8],['aspen',5],['redoak',12]),
   wild:W(['whitepine',34],['spruce',26],['redpine',20],['balsam',20]),conifers:.16,palm:0};
 const PALETTE={
   midwest:north,
-  northeast:{...north,broad:W(['maple',22],['redmaple',14],['oak',18],['redoak',8],['ash',8],['linden',8],['elm',8],['locust',8],['birch',3],['sycamore',5],['pear',4]),
+  northeast:{...north,broad:W(['maple',19],['redmaple',13],['silvermaple',5],['oak',12],['pinoak',8],['redoak',8],['ash',8],['linden',8],['elm',8],['locust',8],['birch',3],['sycamore',5],['pear',4]),
     woods:W(['redmaple',20],['oak',18],['redoak',14],['maple',16],['birch',7],['hickory',9],['ash',6],['tulip',6]),
     wild:W(['whitepine',40],['hemlock',28],['spruce',18],['balsam',14]),
     conifer:W(['whitepine',36],['spruce',24],['hemlock',18],['bluespruce',10],['balsam',6],['arborvitae',6]),conifers:.2},
   plains:{...north,broad:W(['cottonwood',12],['elm',18],['hackberry',16],['ash',18],['locust',14],['maple',10],['oak',8],['pear',6]),
     woods:W(['cottonwood',26],['elm',20],['hackberry',20],['ash',18],['oak',16]),wild:W(['juniperus',56],['ponderosa',44]),
     conifer:W(['juniperus',30],['ponderosa',28],['spruce',20],['bluespruce',16],['redpine',6]),conifers:.14},
-  south:{...north,broad:W(['oak',20],['redoak',10],['maple',10],['redmaple',8],['sweetgum',10],['hickory',8],['elm',8],['pear',10],['tulip',6],['magnolia',4],['sycamore',6]),
+  south:{...north,broad:W(['oak',16],['redoak',10],['pinoak',5],['maple',8],['silvermaple',4],['redmaple',8],['sweetgum',10],['hickory',8],['elm',8],['pear',10],['tulip',6],['magnolia',4],['sycamore',6]),
     woods:W(['oak',24],['hickory',18],['redoak',16],['tulip',12],['sweetgum',12],['redmaple',10],['elm',8]),wild:W(['loblolly',34],['juniperus',30],['whitepine',36]),
     conifer:W(['loblolly',34],['juniperus',26],['whitepine',22],['spruce',10],['arborvitae',8]),small:W(['crepe',5],['crabapple',3],['cherry',3],['juniperus',2]),conifers:.14},
   southeast:{...north,broad:W(['oak',16],['redoak',10],['liveoak',12],['redmaple',10],['sweetgum',10],['tulip',8],['magnolia',8],['pear',8],['elm',8],['hickory',6],['sycamore',4]),
@@ -355,7 +365,7 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     r=R*(.8+.4*random());
   } else {
     // Conifers are narrow: a wide crown means a tall tree only up to a point.
-    if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:form==='tallpine'?4.4:4.6);
+    if (CONIFERS.has(form)) r=Math.min(r,form==='cypress'?1.8:form==='pine'?5.2:form==='whitepine'?5.4:form==='tallpine' || form==='ponderosa'?4.4:4.6);
     h=h ?? Math.max(Math.min(lo,limit),Math.min(hi,limit,(a+b*r)*ratio*(.88+.24*random())));
     // Keep proportions near the modelled form so branches never look stretched.
     const shape=(r/R)/(h/H);
@@ -374,7 +384,7 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
 
 // Genera the map names, to the nearest form here; a palm only for palms.
 const GENERA=[
-  [/quercus\s+agrifolia|coast live oak/i,'coastoak'],[/quercus\s+rubra|red oak/i,'redoak'],[/acer\s+macrophyllum|bigleaf maple/i,'bigleaf'],
+  [/quercus\s+agrifolia|coast live oak/i,'coastoak'],[/quercus\s+(palustris|phellos)|pin oak|willow oak/i,'pinoak'],[/quercus\s+(rubra|coccinea|velutina|falcata|shumardii)|red oak/i,'redoak'],[/acer\s+saccharinum|silver maple/i,'silvermaple'],[/acer\s+macrophyllum|bigleaf maple/i,'bigleaf'],
   [/alnus|\balder\b/i,'alder'],[/populus\s+tremuloides|\baspen\b/i,'aspen'],[/liriodendron|tulip tree/i,'tulip'],[/carya|hickory/i,'hickory'],
   [/pinus\s+ponderosa|ponderosa pine/i,'ponderosa'],[/pinus\s+resinosa|red pine/i,'redpine'],[/pinus\s+taeda|loblolly pine/i,'loblolly'],
   [/pinus\s+elliottii|slash pine/i,'slash'],[/pinus\s+halepensis|aleppo pine/i,'aleppo'],[/picea\s+pungens|blue spruce/i,'bluespruce'],

@@ -145,7 +145,7 @@ vec2 vegPad=vec2(abs(projectionMatrix[0][0])+1.,abs(projectionMatrix[1][1])+1.)*
 if (any(greaterThan(abs(vegCentre.xy),vegCentre.ww+vegPad))) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vec3 vegTo=uEye-vegMid;
 // The viewer as the tree's own frame sees it.
-float vegC=cos(iPlace.w),vegS=sin(iPlace.w);
+float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853,vegC=cos(vegYaw),vegS=sin(vegYaw);
 vec3 vegOwn=vec3(vegC*vegTo.x-vegS*vegTo.z,vegTo.y,vegS*vegTo.x+vegC*vegTo.z)/max(iScale.xyz,vec3(.01));
 vec3 vegRay=normalize(vegOwn);
 float vegFar=length(vegTo),vegPlan=max(length(vegTo.xz),.001);
@@ -281,7 +281,7 @@ if (vegTwigs>.02 && vegTexels>.7) {
 float vegAlpha=vegLeafCover*vegKept*vCover;
 // The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
 // leaves of the model it was baked from are drawn.
-diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp((vegAlpha-.18)*1.5,0.,1.),smoothstep(.45,1.1,vegTexels));
+diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp(vegAlpha*1.35-.17,0.,1.),smoothstep(.35,.9,vegTexels));
 #ifndef SEASON_LEAN
 // A bare crown is a haze of twigs, each far thinner than a texel: its cover is the share of the sky they hide, not an outline.
 diffuseColor.a=max(diffuseColor.a,vegTwigShown(clamp(vegTwigs*vCover,0.,1.)));
@@ -340,7 +340,7 @@ if (rectAreaLights[6].color.x>=.5) {
     });
   };
   material.customProgramCacheKey=()=>`vegetation-impostor-24-${count}-${far}`;
-  material.defines={...material.defines};
+  material.defines={...material.defines,VEG_GROWN:''};
   return leanable(material,'leaf');
 }
 
@@ -399,7 +399,7 @@ if (vLeafOn.x<.999) {
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegCast*=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);
 #ifndef SEASON_LEAN
 // The shade of twigs is a haze: speckled, fixed to the tree, and smoothed by the shadow's own filter.
-if (vLeafOn.x<.999) {if (vegCast<=.1+.75*vegBlot(floor(vQuad*vec2(72.,88.))+floor(vLeafOn.y*97.))) discard;}
+if (vLeafOn.x<.999) {if (vegCast<=.1+.75*vegBlot(floor(vQuad*vec2(190.,230.))+floor(vLeafOn.y*97.))) discard;}
 else
 #endif
 if (vegCast<.4) discard;`,

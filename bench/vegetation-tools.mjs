@@ -131,46 +131,37 @@ if (command==='shoot') {
   }
   await env.close();
 } else if (command==='calibrate') {
-  // Each plant flown at: its far cards grow and its far light is set to hold the area and light it has close by, and its impostor's cover and
-  // light to those of the model where it takes over. Rewrites src/gen/vegetation/calibration.js.
+  // Trees: vegetation-trees.js. Shrubs are flown at: their far cards grow and their far light is set to hold the area and light they have close
+  // by. Rewrites src/gen/vegetation/calibration.js.
   const file=resolve(root,'src/gen/vegetation/calibration.js'),rounds=Number(arg('rounds','3')),only=arg('only','').split(',').filter(Boolean);
   const {CALIBRATION:table}=JSON.parse(JSON.stringify({CALIBRATION:(await import(pathToFileURL(file).href+'?'+Date.now())).CALIBRATION}));
   const save=()=>{const text=readFileSync(file,'utf8').replaceAll('\r\n','\n');writeFileSync(file,text.replace(/export const CALIBRATION=[\s\S]*?\n};\n/,()=>'export const CALIBRATION={\n'+Object.entries(table).map(([k,v])=>
     `  ${k}:{${Object.entries(v).map(([t,a])=>`${t}:${Array.isArray(a)?`[${a.map(n=>+n.toFixed(3)).join(',')}]`:+a.toFixed(3)}`).join(',')}},`).join('\n')+'\n};\n'));};
   const avg=(rows,a,b)=>{const r=rows.filter(([d])=>d>=a && d<=b);return [1,2,3,4,5].map(k=>r.reduce((s,q)=>s+q[k],0)/r.length);};
+  const trees=await launch([700,700]),stand=await trees.open('&zoo=1&quality=high');
+  for (const name of await stand.evaluate(()=>Object.values(bench.prototypes.forms).filter(f=>f.group==='tree').map(f=>f.name))) if (!only.length || only.includes(name)) {
+    const {line,cover:[whole,thin,impostor]}=await stand.evaluate(n=>bench.tree(n),name);
+    table[name]={...table[name],...line};
+    console.log(`${name.padEnd(11)} thinned: area ${(thin/whole*100).toFixed(0)}% | impostor: area ${(impostor/thin*100).toFixed(0)}%`);
+  }
+  await trees.close();
+  save();
   for (let round=0;round<rounds;round++) {
     // A fresh server each round: it must read the table just written.
     const env=await launch([360,360]),page=await env.open('&zoo=1');
-    const forms=(await page.evaluate(()=>Object.values(bench.prototypes.forms).filter(f=>!f.tiers.some(t=>t.name==='far')).map(f=>[f.name,f.group,f.height,f.tiers.at(-1).range.z]))).filter(([n])=>!only.length || only.includes(n));
+    const forms=(await page.evaluate(()=>Object.values(bench.prototypes.forms).filter(f=>f.group!=='tree' && !f.tiers.some(t=>t.name==='far')).map(f=>[f.name,f.height]))).filter(([n])=>!only.length || only.includes(n));
     let worst=0;
-    for (const [name,group,height,out] of forms) {
-      const tree=group==='tree',k=Math.min(1.3,Math.max(.5,height/(tree?12:2))),conifer=/spruce|fir|cypress/.test(name);
-      // Model close by, model at its thinnest before the hand-over, impostor alone.
-      const near=tree?[30*k,40*k]:[4*k,6*k],thin=tree?(conifer?[38*k,40*k]:[50*k,54*k]):[30*k,36*k];
-      const rows=await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:near[0],to:thin[1],step:tree?2:1}]);
-      const A=avg(rows,...near),B=avg(rows,...thin),c=table[name]??={};
-      // Where the hand-over happens, the model alone and the impostor alone, the same view.
-      const hand=conifer?[44*k,56*k]:[58*k,76*k],model=tree && avg(await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:hand[0],to:hand[1],step:3,tier:'near'}]),...hand);
-      const alone=tree && avg(await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:hand[0],to:hand[1],step:3,tier:'impostor'}]),...hand);
-      const [full,pow,least]=conifer?[19.5,1,.3]:tree?[17,1.6,.05]:[14,1.6,.16],keep=Math.max(least,(full/Math.max(thin[0]/k,full))**pow),progress=(1-keep)/(1-least);
-      if (!/fanpalm|featherpalm|saguaro/.test(name)) c.grow=Math.max(0,Math.min(.8,(c.grow ?? (conifer?.25:.42))+Math.log(A[0]/B[0])/(-2*Math.log(keep))*.8));
-      // Light: the whole plant at one framing, close by before a card has left. Read further out, where the gain is already coming in, it
-      // would chase itself upwards. The colour balance still comes of the two views above.
-      const still=tree?(await page.evaluate(([n,o])=>bench.dolly(n,o).rows,[name,{from:12,to:Math.round(thin[1]),step:4}])):null,mean=(a,b)=>{const r=still.filter(([d])=>d>=a && d<=b);return r.reduce((s,q)=>s+q[2],0)/r.length;};
-      const level=still?mean(12,17)/mean(thin[0]-4,thin[1]):1,tilt=still?A[1]/B[1]:1;
-      c.far=[1,...(c.far ?? [1,1,1,1]).slice(1).map((g,i)=>Math.max(.5,Math.min(1.8,g*(level*A[i+2]/B[i+2]/tilt)**(1/progress))))];
-      worst=Math.max(worst,Math.abs(A[0]/B[0]-1),Math.abs((still?1/level:B[1]/A[1])-1));
-      let line=`${name.padEnd(11)} thin: area ${(B[0]/A[0]*100).toFixed(0)}% light ${((still?1/level:B[1]/A[1])*100).toFixed(0)}%`;
-      if (tree) {
-        const M=model,C=alone,i=c.impostor ?? [1,1,1,1];
-        c.impostor=[Math.max(.6,Math.min(1.6,i[0]*(M[0]/C[0])**.9)),...i.slice(1).map((g,j)=>Math.max(.5,Math.min(1.8,g*M[j+2]/C[j+2])))];
-        worst=Math.max(worst,Math.abs(M[0]/C[0]-1),Math.abs(M[1]/C[1]-1));
-        line+=` | impostor at the hand-over: area ${(C[0]/M[0]*100).toFixed(0)}% light ${(C[1]/M[1]*100).toFixed(0)}%`;
-      }
-      console.log(line);
+    for (const [name,height] of forms) {
+      // Close by, and at its thinnest.
+      const k=Math.min(1.3,Math.max(.5,height/2)),near=[4*k,6*k],thin=[30*k,36*k],rows=await page.evaluate(([n,o])=>bench.curve(n,o),[name,{from:near[0],to:thin[1],step:1}]);
+      const A=avg(rows,...near),B=avg(rows,...thin),c=table[name]??={},keep=Math.max(.16,(14/Math.max(thin[0]/k,14))**1.6),progress=(1-keep)/(1-.16);
+      c.grow=Math.max(0,Math.min(.8,(c.grow ?? .42)+Math.log(A[0]/B[0])/(-2*Math.log(keep))*.8));
+      c.far=[1,...(c.far ?? [1,1,1,1]).slice(1).map((g,i)=>Math.max(.5,Math.min(1.8,g*(A[i+2]/B[i+2])**(1/progress))))];
+      worst=Math.max(worst,Math.abs(A[0]/B[0]-1),Math.abs(B[1]/A[1]-1));
+      console.log(`${name.padEnd(11)} thin: area ${(B[0]/A[0]*100).toFixed(0)}% light ${(B[1]/A[1]*100).toFixed(0)}%`);
     }
     await env.close();
     save();
-    console.log('round',round,'worst',worst.toFixed(3));
+    if (forms.length) console.log('round',round,'worst',worst.toFixed(3));
   }
 } else console.log('commands: shoot, transitions, dolly, calibrate');

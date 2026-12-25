@@ -7,15 +7,17 @@ import {measureAmbient} from './ambient.js';
 import {FAR_KIND} from './far-trees.js';
 import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
+import {withModel} from './grove.js';
+import {hashPoint} from '../../core/rng.js';
 
 const CELL=32;
 const BUCKETS=24;
-const SHRUB_SHADOW=70,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
+const SHRUB_SHADOW=70;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
 function release(geometry) {
-  for (const key of KEYS) geometry.deleteAttribute(key);
+  for (const key of Object.keys(geometry.attributes)) if (!geometry.getAttribute(key).isInterleavedBufferAttribute && !geometry.getAttribute(key).isInstancedBufferAttribute) geometry.deleteAttribute(key);
   geometry.setIndex(null);
   geometry.dispose();
 }
@@ -46,7 +48,7 @@ class Pool {
     this.capacity=capacity;
     this.data=new Float32Array(capacity*STRIDE);
     if (old) this.data.set(old);
-    for (const key of KEYS) g.setAttribute(key,this.base.getAttribute(key));
+    for (const key of Object.keys(this.base.attributes)) g.setAttribute(key,this.base.getAttribute(key));
     g.setIndex(this.base.index);
     this.buffer=new THREE.InstancedInterleavedBuffer(this.data,STRIDE,1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -105,6 +107,7 @@ export class VegetationLod {
     this.group.matrixAutoUpdate=false;
     scene.add(this.group);
     this.tiles=new Map();
+    this.owed=[];
     this.late=new Set();
     this.arriving=new Map();
     this.cells=[];
@@ -114,15 +117,44 @@ export class VegetationLod {
     this.buckets=Array.from({length:BUCKETS},()=>[]);
     this.setImpostorEarly(early);
     this.kinds={};
+    // Forms with the same tiers (the grown trees) are drawn together.
+    const drawn=new Map(),layers=prototypes.impostor.layers ??= new Map();
+    this.layers=layers;
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
-      this.kinds[form.name]={form,reach:last.range.w,
-        pools:form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.name}:${t.name}`})),
+      if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.models?'grown':form.name}:${t.name}`})));
+      this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
         shadow:shadows && form.shadow?new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.name}:shadow`}):null};
     }
+    this.pools=[...drawn.values()].flat();
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
     this.felling=new Felling(this);
+  }
+
+  /**
+   * Which individual of a grown form stands at a place, and always the same one: {model, layer of its impostor}. The first time one is
+   * asked for, its impostor is owed (bakeOwed). Where the atlas is as good as full (each form not met yet keeps a place) one that is there stands in.
+   */
+  modelFor(form,x,z) {
+    const {atlas}=this.prototypes.impostor,{models}=form,want=models[hashPoint(Math.round(x*20),Math.round(z*20),311)%models.length];
+    if (!this.layers.has(want)) {
+      const had=models.filter(m=>this.layers.has(m)),spare=Object.values(this.prototypes.forms).filter(f=>f.models && f!==form && !f.models.some(m=>this.layers.has(m))).length;
+      if (had.length && atlas.used+this.owed.length+spare>=atlas.room) return had[hashPoint(Math.round(x*20),Math.round(z*20),313)%had.length];
+      this.layers.set(want,atlas.used+this.owed.length);
+      this.owed.push(want);
+    }
+    return want;
+  }
+  bakeOwed() {
+    if (this.owed.length) this.prototypes.impostor.bake(this.owed.splice(0));
+  }
+  /** Row as drawn: a grown tree's yaw says which individual it is. -> impostor layer */
+  settle(form,row) {
+    if (!form.models) return this.prototypes.impostor.index[form.name];
+    const model=this.modelFor(form,row[0],row[2]);
+    row[3]=withModel(row[3],model);
+    return this.layers.get(model);
   }
 
   /** packets: InstancePacket[] from generateVegetation for one tile. Unknown kinds are ignored. */
@@ -131,7 +163,7 @@ export class VegetationLod {
     const cells=new Map(),trees=[],distant=[];
     for (const {kind:named,count,data} of packets) {
       if (named===FAR_KIND) {
-        for (let i=0;i<count;i++) distant.push([this.prototypes.impostor.index[TREES[data[i*STRIDE+7]]],data.subarray(i*STRIDE,i*STRIDE+STRIDE)]);
+        for (let i=0;i<count;i++) {const row=data.slice(i*STRIDE,i*STRIDE+STRIDE);distant.push([this.settle(this.kinds[TREES[row[7]]].form,row),row]);}
         continue;
       }
       const kind=named.replace(/^veg:/,''),k=this.kinds[kind];
@@ -145,9 +177,10 @@ export class VegetationLod {
         if (this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
         if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
         cell.rows.push(row);
-        if (k.form.group==='tree') trees.push([this.prototypes.impostor.index[kind],row]);
+        if (k.form.group==='tree') trees.push([this.settle(k.form,row),row]);
       }
     }
+    this.bakeOwed();
     const list=[];
     for (const {kind,rows} of cells.values()) {
       const data=new Float32Array(rows.length*STRIDE);
@@ -293,10 +326,8 @@ export class VegetationLod {
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
     const {sphere,frustum,buckets}=this,kinds=Object.values(this.kinds);
-    for (const k of kinds) {
-      for (const p of k.pools) p.count=0;
-      if (k.shadow) k.shadow.count=0;
-    }
+    for (const p of this.pools) p.count=0;
+    for (const k of kinds) if (k.shadow) k.shadow.count=0;
     for (const b of buckets) b.length=0;
     let instances=0,seen=0;
     for (const c of this.cells) {
@@ -325,10 +356,8 @@ export class VegetationLod {
         }
       }
     }
-    for (const k of kinds) {
-      for (const p of k.pools) p.flush(true);
-      k.shadow?.flush(false);
-    }
+    for (const p of this.pools) p.flush(true);
+    for (const k of kinds) k.shadow?.flush(false);
     this.stats.cells=seen;
     this.stats.instances=instances;
     this.stats.ms=performance.now()-started;
@@ -361,7 +390,7 @@ export class VegetationLod {
   dispose() {
     this.felling.dispose();
     for (const key of [...this.tiles.keys()]) this.removeTile(key);
-    for (const k of Object.values(this.kinds)) for (const p of [...k.pools,k.shadow]) if (p) release(p.mesh.geometry);
+    for (const p of [...this.pools,...Object.values(this.kinds).map(k=>k.shadow)]) if (p) release(p.mesh.geometry);
     this.quad.dispose();
     this.group.removeFromParent();
   }

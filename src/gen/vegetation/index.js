@@ -10,7 +10,7 @@ import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {markTurf} from './turf.js';
-import {CONIFERS,FORM_SIZE,PALMS,SPECIES,seasonSeed,shrubSeed} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -91,7 +91,7 @@ export function generateVegetation(tile) {
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
   if (tile.surfaceAt) {
     const space=spaceOf(tile),{site}=observations;
-    recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && t.form!=='pine',(x,z)=>site.free(x,z,.5,.85,'tree'))));
+    recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && !PINES.has(t.form),(x,z)=>site.free(x,z,.5,.85,'tree'))));
   }
   const out=assembleVegetation(recipe,ground,tile.origin);
   if (tile.cover) {
