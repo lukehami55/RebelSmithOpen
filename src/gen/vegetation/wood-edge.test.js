@@ -28,7 +28,7 @@ const bare=(region)=>{
 };
 
 test('dry open slopes carry brush even where none shows green, and the kept ground round the house does not',()=>{
-  const dry=bare({arid:true,biome:'mountain'}),brush=dry.filter(p=>/juniper|thicket/.test(p.piece));
+  const dry=bare({arid:true,biome:'mountain'}),brush=dry.filter(p=>/sagebrush|bunchgrass/.test(p.piece));
   assert.ok(brush.length>150);
   assert.ok(!brush.some(p=>p.x<30 && p.z<30));
   assert.equal(bare({arid:false,biome:'midwest'}).length,0);

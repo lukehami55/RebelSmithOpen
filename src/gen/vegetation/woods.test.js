@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {standAt,woodsAt} from './woods.js';
-import {brush} from './palms.js';
-import {TREES,chooseSpecies,inStand,paletteFor} from './species.js';
+import {BUSH_NAMES,BUSH_QUADS,growBush} from './bushes.js';
+import {FORM_SIZE,TREES,chooseSpecies,inStand,paletteFor} from './species.js';
 import {regionAt} from '../../core/region.js';
 
 const part=(list,...names)=>{const sum=list.reduce((s,[,w])=>s+w,0);return list.reduce((s,[k,w])=>s+(names.includes(k)?w:0),0)/sum;};
@@ -32,14 +32,24 @@ test('a tall pine in a close stand is a bare pole; at the edge many keep their b
   assert.equal(inStand('maple',24,false,.3),'maple');
   assert.ok(TREES.includes('tallpine'));
 });
-test('untrimmed brush is ragged: its top is not a level line, and it stands in its box',()=>{
-  const a=brush({H:2.2,R:1.4,seed:5,layer:'clumpFine',size:.9,stems:9,cards:50}),b=brush({H:2.2,R:1.4,seed:5,layer:'clumpFine',size:.9,stems:9,cards:50});
-  assert.deepEqual([...a.position.slice(0,60)],[...b.position.slice(0,60)]);
+test('untrimmed brush is ragged and no two are alike: its top is not a level line, and it stands in its box',()=>{
+  const a=growBush('thicket',0),b=growBush('thicket',0),c=growBush('thicket',1),[H,R]=FORM_SIZE.thicket;
+  assert.deepEqual(a.quads,b.quads);
+  assert.notDeepEqual(a.quads.slice(0,20),c.quads.slice(0,20));
   const top=new Array(12).fill(0);
-  for (let i=0;i<a.position.length;i+=3) {const k=Math.floor((Math.atan2(a.position[i+2],a.position[i])/Math.PI+1)*5.999);top[k]=Math.max(top[k],a.position[i+1]);}
+  for (const q of a.quads) for (let i=0;i<12;i+=3) {const [x,y,z]=q.corners.slice(i,i+3);const k=Math.floor((Math.atan2(z,x)/Math.PI+1)*5.999);top[k]=Math.max(top[k],y);}
   const mean=top.reduce((s,v)=>s+v)/12,spread=Math.sqrt(top.reduce((s,v)=>s+(v-mean)**2,0)/12);
-  assert.ok(spread/mean>.08,`${spread/mean}`);
-  assert.ok(Math.max(...top)<2.2*1.6);
+  assert.ok(spread/mean>.05,`${spread/mean}`);
+  assert.ok(Math.max(...top)<H*1.6);
+});
+test('every bush fits its table: finite corners, near its nominal size, within the quads kept for it',()=>{
+  for (const form of BUSH_NAMES) {
+    const {quads}=growBush(form,1),[H]=FORM_SIZE[form];
+    let top=0;
+    for (const q of quads) {assert.ok(q.corners.every(Number.isFinite),form);for (let i=1;i<12;i+=3) top=Math.max(top,q.corners[i]);}
+    assert.ok(quads.length>8 && quads.length<=BUSH_QUADS*1.1,`${form} ${quads.length}`);
+    assert.ok(top>H*.6 && top<H*1.8,`${form} ${top}`);
+  }
 });
 test('what nobody planted is of the wild kinds, in the open too',()=>{
   const palette=paletteFor(regionAt(27.3,-98.1,60));

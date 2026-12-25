@@ -11,18 +11,19 @@ export const HOME=/^(house|mobilehome|rowhouse|townhouse|tripledecker)$/;
 /** Weight of each hand by age, as in homefront/odds.js: before 1940, 1940 to 59, 1960 to 79, 1980 to 99, 2000 on. */
 const HANDS={bare:[26,20,14,10,10],few:[14,13,12,9,9],clipped:[13,21,21,16,12],grown:[25,26,19,9,2],layered:[13,16,31,55,65],cottage:[9,4,3,1,2]};
 /** Shrubs by name: [form, radius, height, spread of both, leaf colour over the form's own]. Metres. */
-const YEW=['boxwood',.62,.95,.16,[.6,.76,.56]],BOX=['boxwood',.45,.68,.14,[.88,1,.76]],HOLLY=['boxwood',.55,.9,.16,[.62,.8,.5]],SPIREA=['shrub',.55,.75,.18,[1.35,1.24,.5]],BARBERRY=['shrub',.5,.72,.18,[1.2,.24,.7]],
-  HYDRANGEA=['shrub',.68,1.05,.2,[.92,1.04,.78]],LILAC=['shrub',.95,2,.2,[.86,.98,.86]],JUNIPER=['juniper',.8,.5,.2,[.9,1,1.02]],LOROPETALUM=['shrub',.7,1.05,.2,[.95,.24,.95]],NANDINA=['shrub',.42,.85,.2,[1.25,.72,.55]],
-  AZALEA=['boxwood',.6,.8,.2,[.86,1,.66]],CROTON=['shrub',.5,.8,.2,[1.6,.7,.4]],PITTOSPORUM=['boxwood',.65,.85,.16,[1,1.12,.86]],RHODODENDRON=['shrub',1,1.5,.2,[.62,.8,.58]];
-const HOSTA=['fern',.42,.42,.2,[1.1,1.24,.9]],FERN=['fern',.45,.55,.2,[.95,1.05,.8]],BLOOM=['flowers',.34,.46,.25],GRASS=['bunchgrass',.45,.8,.25],TALLGRASS=['bunchgrass',.62,1.25,.18],LIRIOPE=['bunchgrass',.3,.36,.2,[.7,.95,.6]];
+const YEW=['yew',.62,.95,.16],BOX=['boxwood',.45,.68,.14],HOLLY=['holly',.55,.9,.16],SPIREA=['spirea',.55,.72,.18],BARBERRY=['barberry',.5,.7,.18],
+  HYDRANGEA=['hydrangea',.68,1.05,.2],LILAC=['lilac',.95,2,.2],JUNIPER=['juniper',.8,.46,.2],LOROPETALUM=['privet',.7,1.05,.2,[.92,.34,.72]],NANDINA=['privet',.42,.85,.2,[1.2,.84,.66]],
+  AZALEA=['azalea',.6,.8,.2],CROTON=['privet',.5,.8,.2,[1.5,.78,.45]],PITTOSPORUM=['privet',.65,.85,.16,[1,1.1,.92]],RHODODENDRON=['rhododendron',1,1.5,.2],FORSYTHIA=['forsythia',1,1.45,.2],
+  BURNINGBUSH=['burningbush',.85,1.4,.2],ROSE=['rose',.48,.85,.2],PALMETTO=['palmetto',.8,1,.2];
+const HOSTA=['hosta',.42,.4,.2],FERN=['fern',.45,.55,.2],BLOOM=['flowers',.34,.4,.25],DAISIES=['daisies',.32,.62,.2],SALVIA=['salvia',.32,.5,.2],DAYLILY=['daylily',.42,.66,.2],GRASS=['bunchgrass',.45,.7,.25],TALLGRASS=['reedgrass',.55,1.3,.18],LIRIOPE=['liriope',.32,.36,.2];
 const BOOK={
-  cold:{back:[[YEW,3],[BOX,3],[SPIREA,2.4],[BARBERRY,1.8],[HYDRANGEA,3]],low:[[HOSTA,4],[BLOOM,3.4],[GRASS,1.6],[JUNIPER,1.6]],old:[[YEW,5],[RHODODENDRON,1.6],[LILAC,1]],row:[[YEW,4],[BOX,4],[HOLLY,1]],corner:'cypress',hedge:[.86,1,.76]},
-  warm:{back:[[HOLLY,4],[AZALEA,3.4],[LOROPETALUM,2],[NANDINA,1.8],[BOX,2]],low:[[LIRIOPE,4],[BLOOM,3],[GRASS,1.4],[JUNIPER,1]],old:[[AZALEA,4],[HOLLY,4],[HYDRANGEA,1]],row:[[HOLLY,5],[BOX,3],[AZALEA,2]],corner:'cypress',hedge:[.7,.86,.6]},
-  tropic:{back:[[CROTON,3],[PITTOSPORUM,3],[HOLLY,2],[LOROPETALUM,1]],low:[[LIRIOPE,3],[BLOOM,3],[FERN,2],[GRASS,1]],old:[[PITTOSPORUM,3],[CROTON,2],[HOLLY,2]],row:[[PITTOSPORUM,4],[HOLLY,3]],corner:'yucca',hedge:[.86,1,.66]},
-  west:{back:[[PITTOSPORUM,4],[HOLLY,2],[NANDINA,1.6],[LOROPETALUM,1]],low:[[GRASS,3],[BLOOM,3],[LIRIOPE,2],[JUNIPER,1.4]],old:[[PITTOSPORUM,3],[HOLLY,2],[JUNIPER,2]],row:[[BOX,4],[PITTOSPORUM,3]],corner:'cypress',hedge:[.82,1,.66]},
+  cold:{back:[[YEW,3],[BOX,3],[SPIREA,2.2],[BARBERRY,1.6],[HYDRANGEA,3],[ROSE,1.2]],low:[[HOSTA,4],[BLOOM,2.2],[DAYLILY,2.2],[DAISIES,1.2],[SALVIA,.8],[TALLGRASS,.8],[GRASS,.6],[JUNIPER,1.6]],old:[[YEW,5],[RHODODENDRON,1.6],[LILAC,1],[FORSYTHIA,1],[BURNINGBUSH,1.2]],row:[[YEW,4],[BOX,4],[HOLLY,1]],corner:'cypress',hedge:[1,1,.92]},
+  warm:{back:[[HOLLY,4],[AZALEA,3.4],[LOROPETALUM,2],[NANDINA,1.8],[BOX,2],[ROSE,1]],low:[[LIRIOPE,4],[BLOOM,2],[DAYLILY,1.6],[SALVIA,.6],[TALLGRASS,1],[JUNIPER,1]],old:[[AZALEA,4],[HOLLY,4],[HYDRANGEA,1]],row:[[HOLLY,5],[BOX,3],[AZALEA,2]],corner:'cypress',hedge:[.92,.98,.86]},
+  tropic:{back:[[CROTON,3],[PITTOSPORUM,3],[HOLLY,2],[LOROPETALUM,1],[PALMETTO,.8]],low:[[LIRIOPE,3],[BLOOM,3],[FERN,2],[GRASS,1]],old:[[PITTOSPORUM,3],[CROTON,2],[HOLLY,2],[PALMETTO,.8]],row:[[PITTOSPORUM,4],[HOLLY,3]],corner:'yucca',hedge:[1.02,1.06,.86]},
+  west:{back:[[PITTOSPORUM,4],[HOLLY,2],[NANDINA,1.6],[LOROPETALUM,1],[ROSE,1.6]],low:[[TALLGRASS,1.6],[GRASS,1.4],[BLOOM,2],[SALVIA,1.8],[LIRIOPE,2],[JUNIPER,1.4]],old:[[PITTOSPORUM,3],[HOLLY,2],[JUNIPER,2],[ROSE,.8]],row:[[BOX,4],[PITTOSPORUM,3]],corner:'cypress',hedge:[1,1.04,.86]},
 };
 const bookOf=r=>r.biome==='florida' || r.biome==='hawaii'?BOOK.tropic:r.biome==='california'?BOOK.west:r.warm?BOOK.warm:BOOK.cold;
-const DRY=[[['agave',.55,.55,.25],3],[['yucca',.6,1.2,.25],2],[['barrel',.3,.5,.25],1.6],[['bunchgrass',.45,.7,.25],2.4],[['creosote',.8,1.1,.25],1.6],[['rock',.45,.4,.4],3]];
+const DRY=[[['agave',.55,.55,.25],3],[['yucca',.6,1.2,.25],2],[['barrel',.3,.5,.25],1.6],[['bunchgrass',.45,.7,.25],2.4],[['creosote',.8,1.1,.25],1.2],[['sagebrush',.6,.85,.2],1.4],[['rock',.45,.4,.4],3]];
 const area2=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-q[0]*p[1];},0);
 
 /** frontage: tile.buildingPlan.frontage of this home. seen(ax,az,tx,tz,nx,nz,l): share of green beside a wall, or null. */

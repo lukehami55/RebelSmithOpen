@@ -118,15 +118,17 @@ export class VegetationLod {
     this.setImpostorEarly(early);
     this.kinds={};
     // Forms with the same tiers (the grown trees) are drawn together.
-    const drawn=new Map(),layers=prototypes.impostor.layers ??= new Map();
+    const drawn=new Map(),cast=new Map(),layers=prototypes.impostor.layers ??= new Map();
     this.layers=layers;
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
       if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.models?'grown':form.name}:${t.name}`})));
       this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
-        shadow:shadows && form.shadow?new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.name}:shadow`}):null};
+        shadow:shadows && form.shadow?cast.get(form.shadow) ?? new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.models?'grown':form.name}:shadow`}):null};
+      if (this.kinds[form.name].shadow) cast.set(form.shadow,this.kinds[form.name].shadow);
     }
     this.pools=[...drawn.values()].flat();
+    this.casters=[...cast.values()];
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
     this.felling=new Felling(this);
@@ -138,6 +140,8 @@ export class VegetationLod {
    */
   modelFor(form,x,z) {
     const {atlas}=this.prototypes.impostor,{models}=form,want=models[hashPoint(Math.round(x*20),Math.round(z*20),311)%models.length];
+    // Bushes are models at every distance.
+    if (form.group==='shrub') return want;
     if (!this.layers.has(want)) {
       const had=models.filter(m=>this.layers.has(m)),spare=Object.values(this.prototypes.forms).filter(f=>f.models && f!==form && !f.models.some(m=>this.layers.has(m))).length;
       if (had.length && atlas.used+this.owed.length+spare>=atlas.room) return had[hashPoint(Math.round(x*20),Math.round(z*20),313)%had.length];
@@ -178,6 +182,7 @@ export class VegetationLod {
         if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
         cell.rows.push(row);
         if (k.form.group==='tree') trees.push([this.settle(k.form,row),row]);
+        else if (k.form.models) this.settle(k.form,row);
       }
     }
     this.bakeOwed();
@@ -325,9 +330,9 @@ export class VegetationLod {
     uniforms.uTime.value=time%3600;
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
-    const {sphere,frustum,buckets}=this,kinds=Object.values(this.kinds);
+    const {sphere,frustum,buckets}=this;
     for (const p of this.pools) p.count=0;
-    for (const k of kinds) if (k.shadow) k.shadow.count=0;
+    for (const p of this.casters) p.count=0;
     for (const b of buckets) b.length=0;
     let instances=0,seen=0;
     for (const c of this.cells) {
@@ -357,7 +362,7 @@ export class VegetationLod {
       }
     }
     for (const p of this.pools) p.flush(true);
-    for (const k of kinds) k.shadow?.flush(false);
+    for (const p of this.casters) p.flush(false);
     this.stats.cells=seen;
     this.stats.instances=instances;
     this.stats.ms=performance.now()-started;
@@ -390,7 +395,7 @@ export class VegetationLod {
   dispose() {
     this.felling.dispose();
     for (const key of [...this.tiles.keys()]) this.removeTile(key);
-    for (const p of [...this.pools,...Object.values(this.kinds).map(k=>k.shadow)]) if (p) release(p.mesh.geometry);
+    for (const p of [...this.pools,...this.casters]) release(p.mesh.geometry);
     this.quad.dispose();
     this.group.removeFromParent();
   }

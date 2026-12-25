@@ -18,7 +18,6 @@ export {FORM_SIZE,SPECIES};
 
 /** Packet kinds carry this prefix so the world can hand them to VegetationLod. */
 export const PREFIX='veg:';
-const PIECE_TINT={boxwood:[.9,.96,.84],hedge:[.9,.96,.84],thornbrush:[1.08,1.02,1.12],bramble:[.92,.98,.86]};
 
 /** observations -> recipe: plain data, {trees:[piece], planting:[piece], beds:[outline], cover} */
 export function planVegetation(tile,observations) {
@@ -57,7 +56,7 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
-    const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=p.tint ?? PIECE_TINT[p.piece] ?? [1,1,1],y=ground(p.x,p.z);
+    const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=p.tint ?? [1,1,1],y=ground(p.x,p.z);
     put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),p.green?Math.min(.999,random()):p.wild?3+Math.min(.999,random()):shrubSeed(p.piece,random())]);
     if (p.piece==='saguaro' || p.piece==='joshua' || (p.piece==='rock' && p.sx>.9)) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece==='joshua'?'tree':p.piece});

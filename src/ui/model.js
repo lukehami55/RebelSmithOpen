@@ -55,7 +55,7 @@ export function createModel() {
       lanes.push({points:P,y,big:l.minor?0:l.rank>=5?1:.45});
     }
     for (const p of t.instances ?? []) {
-      if (!p.kind.startsWith('veg:') || /shrub|bush|hedge|flower/.test(p.kind)) continue;
+      if (!p.kind.startsWith('veg:') || !TREES.includes(p.kind.slice(4))) continue;
       const form=FORM_SIZE[p.kind.slice(4)] ?? [9,3];
       for (let i=0;i<p.count;i+=2) {const o=i*12;trees.push(p.data[o]-X,p.data[o+1]+form[0]*p.data[o+5]*.5,p.data[o+2]-Z,Math.max(3,form[1]*(p.data[o+4]+p.data[o+6])));}
     }

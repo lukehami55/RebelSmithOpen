@@ -16,12 +16,16 @@ export const BASE_FORM_SIZE={
   boxwood:[1,.6],shrub:[1.7,1],juniper:[.6,1.1],hedge:[1.2,.62],bunchgrass:[1,.55],flowers:[.45,.4],fern:[.7,.6],sapling:[3.4,1.1],
   agave:[.8,.8],mulch:[.1,1],creosote:[1.5,1],barrel:[.6,.3],rock:[.6,.7],yucca:[1.6,.7],
 };
+/** Bushes, garden plants and weeds with a form of their own (bushes.js). */
+export const BUSH_SIZE={yew:[1,.68],holly:[1,.62],privet:[1.3,.8],hydrangea:[1.1,.72],azalea:[.9,.66],rhododendron:[1.6,1],lilac:[2.4,1.15],forsythia:[1.8,1.25],burningbush:[1.7,1.05],barberry:[.8,.6],
+  spirea:[.8,.64],rose:[.95,.55],reedgrass:[1.4,.55],seedgrass:[.95,.42],liriope:[.38,.32],daylily:[.75,.45],hosta:[.45,.48],palmetto:[1.4,1.15],daisies:[.7,.34],salvia:[.55,.34],lace:[1,.36],
+  chicory:[.85,.32],goldenrod:[1.15,.4],sumac:[2.9,1.5],greenbrier:[1.5,1.3],sagebrush:[.95,.68]};
 export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],redoak:[17,6],pinoak:[15,4.6],ash:[14,4.8],locust:[13,5],pear:[9,3.3],crepe:[5.5,2.3],sycamore:[20,6.5],
-  redmaple:[14,4.6],silvermaple:[17,6.6],whitepine:[20,4.6],ponderosa:[21,3.3],sweetgum:[16,4.2],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.6,1.8],...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
+  redmaple:[14,4.6],silvermaple:[17,6.6],whitepine:[20,4.6],ponderosa:[21,3.3],sweetgum:[16,4.2],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.3,1.7],...BUSH_SIZE,...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
 export const TREES=['maple','oak','elm','linden','birch','cottonwood','ornamental','liveoak','eucalyptus','mesquite','spruce','pine','fir',
   'cypress','fanpalm','featherpalm','saguaro','tallpine','skyduster','royalpalm','coconutpalm','datepalm','redoak','pinoak','ash','locust','pear','crepe','sycamore','redmaple','silvermaple','whitepine','ponderosa','sweetgum'];
-export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua','thicket','deadfall','whips','bramble','thornbrush',...Object.keys(cropBeds)];
+export const SHRUBS=['boxwood','shrub','juniper','hedge','bunchgrass','flowers','fern','sapling','agave','creosote','barrel','rock','yucca','mulch','joshua','thicket','deadfall','whips','bramble','thornbrush',...Object.keys(BUSH_SIZE),...Object.keys(cropBeds)];
 export const PALMS=new Set(['fanpalm','featherpalm','skyduster','royalpalm','coconutpalm','datepalm']);
 export const CONIFERS=new Set(['spruce','pine','fir','cypress','tallpine','whitepine','ponderosa']);
 /** Conifers of an open, rounded or tiered head: a wall takes branches off one side of them as it does off a broadleaf. */
@@ -139,7 +143,9 @@ export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,
 export const evergreenLeaf=species=>!FALL[species] && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]);
 /** Instance seed with its autumn class: shaders read floor() as the class and fract() as the random seed. */
 export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
-const SHRUB_FALL={shrub:6,sapling:3,thicket:3,fern:3,flowers:3,bunchgrass:3,creosote:0,whips:3,bramble:4,thornbrush:0};
+// 8: grasses, straw all winter.
+const SHRUB_FALL={shrub:3,sapling:2,thicket:3,fern:3,flowers:3,creosote:0,whips:3,bramble:4,thornbrush:0,hydrangea:3,lilac:3,forsythia:3,burningbush:2,barberry:2,spirea:1,rose:3,bunchgrass:8,reedgrass:8,
+  seedgrass:8,daylily:3,hosta:3,daisies:3,salvia:3,lace:3,chicory:3,goldenrod:3,sumac:2,greenbrier:3};
 export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
 
 // Only inferred trees thin out in the last 140 vertical metres.

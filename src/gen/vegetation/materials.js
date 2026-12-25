@@ -11,7 +11,7 @@ export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uMoss:env.uMoss,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uDay:env.uDay,uMoss:env.uMoss,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -40,7 +40,7 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
 }
 `;
 const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iPlace.w));\n';
-// A grown tree (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
+// A grown tree or bush (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
 mat2 vegTurn=mat2(cos(vegYaw),-sin(vegYaw),sin(vegYaw),cos(vegYaw));
 int vegTree=int(floor(iPlace.w/6.2831853));
@@ -55,8 +55,9 @@ vNeedle=vec2(pullNeedles?1.:0.,pullSalt);
 // Which of a grown tree's cards stand. Leaves are the size of leaves on a young tree too: it has fewer twigs, not smaller ones. Where
 // distance thins the twigs, a card for each whole branch opens in their place (model.js boughs).
 export const SHARE=`
+uniform float uDay;
 float vegShare(float keep,float size,float leaf) {
-  if (leaf<=0.) return 1.;
+  if (leaf<=0. || pullGain.w<.5 || (pullFlags&16)!=0) return 1.;
   if ((pullFlags&4)!=0) return (1.-smoothstep(${BOUGH_IN[0]},${BOUGH_IN[1]},keep))*pullKind.w*pow(keep,pullKind.z);
   float few=size*size,order=(vegRank-${SPRAY_LAST})/${(1-SPRAY_LAST).toFixed(2)};
   return (size<1.?smoothstep(-.02,.02,max(few,.2)-order)/max(size,.45):inversesqrt(min(size,1.7)));
@@ -106,7 +107,13 @@ vLeafUv=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);
 const STAND_GROVE=patch(STAND,{
   [`(${BARE_KEEP}+.5*vSeason.x-vSeason.w)/.15`]:'(.8+.4*vSeason.x-vSeason.w)/.15',
   'vSeason.x-vSeason.w)/.15);':'vSeason.x-vSeason.w)/.15);\nvegG*=vegShare(vegFraction,(iScale.x+iScale.y+iScale.z)/3.,vegLeafy);',
-  'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':''});
+  'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
+  // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
+  'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
+if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w);
+float vegFraction=`,
+  'if (vegCalm>0.)':`if (vegFlower) transformed=mix(vegRoot.xyz,transformed,vegBloomed(vegTree,uDay));
+if (vegCalm>0.)`});
 const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribute vec4 vegRoot;\nattribute float vegRank;\n','').replaceAll('uDetail.z','pullKind.z');
 // Whether a card thins out as it turns edge-on; and how much finer than usual the leaves of trees are read: their edges are coverage.
 const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
@@ -149,7 +156,7 @@ objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${grove?STAND_GROVE:STAND}
 vLeaf=vec4(iTint.rgb*vegCropTint,vegData.w/255.);
 vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegFraction)/(1.-uDetail.w):uDetail.w);
-${grove?'vLeaf.rgb*=mix(vec3(1.),pullGain,vTone.z*vTone.z);':''}
+${grove?`vLeaf.rgb=!vegFlower?vLeaf.rgb*mix(vec3(1.),pullGain.rgb,vTone.z*vTone.z):vegData.x==${LAYER.herb_straps}.?vec3(.85,.95,.75):vegBloomColour(vegTree,fract(iTint.w*7.13));`:''}
 vIrradiance=vegSky(objectNormal);
 ${field?`// Height alone cannot hide a horizontal canopy seen from above.
 float rowDistance=length(uEye-transformed)/vegStretch(iScale.y);
@@ -158,7 +165,7 @@ vFieldVisibility=1.-smoothstep(.68*uRange.z,.91*uRange.w,rowDistance);`:''}`,
       // A tree's shadow is cast by a card through its middle: lift its own receivers to the sunny side of that card.
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
 #if defined(USE_SHADOWMAP)
-worldPosition.xyz+=uSun*(${grove?'true':'uSpread>0.'}?.35+(vegData.w>0.?${grove?'pullKind.y':'uSpread'}*max(iScale.x,iScale.z):max(0.,(uSize.x*iScale.y*.5+iPlace.y-transformed.y)*uSun.y)):.12);
+worldPosition.xyz+=uSun*(${grove?'true':'uSpread>0.'}?${grove?'min(.35,uSize.y*.05)':'.35'}+(vegData.w>0.?${grove?'pullKind.y*(uSize.y>5.?1.:.75)':'uSpread'}*max(iScale.x,iScale.z):max(0.,(uSize.x*iScale.y*.5+iPlace.y-transformed.y)*uSun.y)):.12);
 #endif`,
     });
     shader.fragmentShader=patch(shader.fragmentShader,{
@@ -238,7 +245,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-19'+(field?'-field':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-20'+(field?'-field':grove?'-grove':'');
   return material;
 }
 
@@ -287,7 +294,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-12'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-13'+(grove?'-grove':'');
   return material;
 }
 
@@ -313,3 +320,37 @@ vLeafUv=vec3(uv,mod(vegData.x,128.));`,
   material.customProgramCacheKey=()=>'vegetation-depth-2';
   return material;
 }
+
+/** The shadows of bushes (grove.js): their branch cards and stems, as far on in the year as they are. */
+export function createGroveDepth({textures,uniforms,grove}) {
+  const material=new THREE.MeshDepthMaterial({side:THREE.DoubleSide});
+  material.name='vegetation-bush-depth';
+  material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,uniforms,grove.uniforms,{uAlbedo:{value:textures.albedo}});
+    shader.vertexShader=patch(shader.vertexShader,{
+      '#include <common>':`#include <common>\n${INSTANCE}${PULL}${SEASON}uniform vec3 uEye;\nuniform vec3 uSun;\nvarying vec3 vLeafUv;\nvarying float vLeafy;`,
+      '#include <begin_vertex>':`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
+mat2 vegTurn=mat2(cos(vegYaw),-sin(vegYaw),sin(vegYaw),cos(vegYaw));
+int vegTree=int(floor(iPlace.w/6.2831853));
+if (vegKindOf(vegTree)>${SHADOWED}) {gl_Position=vec4(2.,2.,2.,1.);return;}
+vegPull(vegTree);
+if ((pullFlags&16)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
+vec3 vegLook=uSun*200.;vegLook.xz=vegLook.xz*vegTurn;
+vegRibbon(vegLook);
+vLeafy=vegData.w/255.;
+float vegOpen=vLeafy>.5?((pullFlags&4)!=0?pullKind.w:pullGain.w<.5?1.6:1.)*mix(.4,1.,vegSeason(iTint.w,uSize.x*iScale.y).x):1.;
+vec3 transformed=mix(vegRoot.xyz,position,vegOpen)*iScale.xyz*(1.-smoothstep(45.,70.,distance(uEye,iPlace.xyz)));
+transformed.xz=vegTurn*transformed.xz;
+transformed+=iPlace.xyz;
+vLeafUv=vec3(uv,mod(vegData.x,128.));`,
+    });
+    shader.fragmentShader=patch(shader.fragmentShader,{
+      '#include <common>':'#include <common>\nprecision highp sampler2DArray;\nuniform sampler2DArray uAlbedo;\nvarying vec3 vLeafUv;\nvarying float vLeafy;',
+      '#include <map_fragment>':'if (vLeafy>.5 && texture(uAlbedo,vec3(vLeafUv.xy,floor(vLeafUv.z+.5))).a<.4) discard;',
+    });
+  };
+  material.customProgramCacheKey=()=>'vegetation-bush-depth-1';
+  return material;
+}
+/** Ranks (model.js) below this cast shadows. */
+export const SHADOWED='.2';

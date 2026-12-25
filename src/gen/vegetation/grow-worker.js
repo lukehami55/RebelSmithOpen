@@ -1,8 +1,9 @@
-// Grows individuals off the main thread: {id, form, variant} in, packed corners out.
+// Grows individuals off the main thread: {id, form, variant, bush} in, packed corners out.
 import {extentOf,growModel,pack} from './model.js';
+import {BUSH_QUADS,growBush} from './bushes.js';
 
-export function grown({form,variant}) {
-  const {quads,foot}=growModel(form,variant),{data,ranks,count}=pack(quads);
+export function grown({form,variant,bush}) {
+  const {quads,foot}=bush?growBush(form,variant):growModel(form,variant),{data,ranks,count}=bush?pack(quads,BUSH_QUADS):pack(quads);
   return {form,variant,data,ranks,count,foot,...extentOf(quads)};
 }
 if (typeof WorkerGlobalScope!=='undefined' && globalThis instanceof WorkerGlobalScope) globalThis.onmessage=({data})=>{
