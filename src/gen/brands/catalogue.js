@@ -10,6 +10,7 @@
 //   visor, pickup   window shade and pickup hood colours. laneCover is width along the queue in m.
 //   signHeight and stripeHeight in m.
 //   profile  folded shade and fin or timber gable, used only on a standalone entrance
+//   piers  colour of the timber panels over stone piers, at the corners and along the walls of a station's shop
 //   awning colour over glazing  site   'pylon' | 'monument' | 'pole'      fuel   canopy colours {fascia, stripe}
 //   line   line of work a bare name must be in, where that is neither shop nor kitchen (LINES in match.js)
 //   fit    footprint range (m2) the building recipe suits; outside it only the sign is used
@@ -231,7 +232,7 @@ export const BRANDS=[
   R('flyingj',/^flying j\b/,{text:'FLYING J',ink:'#f6f3ec',panel:'#c4202f',wall:['eifs','#d8d0c2'],base:['stone','#8f877a'],trim:'#c4202f',roof:'parapet',entry:'tower',accent:'#c4202f',site:'pylon',fit:[200,2200],fuel:{fascia:'#c4202f',stripe:'#e8e6e0'}}),
   R('loves',/^loves( travel.*| country.*)?$/,{text:"LOVE'S",ink:'#c4202f',panel:'#f2c81e',wall:['eifs','#d8d0c2'],base:['stone','#8f877a'],trim:'#c4202f',roof:'parapet',entry:'tower',accent:'#f2c81e',stripes:['#f2c81e','#e8742c','#c4202f'],stripeHeight:.17,site:'pylon',fit:[200,2200],fuel:{fascia:'#f2c81e',stripe:'#c4202f',second:'#e8742c'}}),
   R('royalfarms',/^royal farms\b/,{text:'ROYAL FARMS',ink:'#f6f3ec',panel:'#1f4f9c',wall:['brick','#9a6a52'],base:['stone','#8f877a'],trim:'#1f5a3c',roof:'hip',tint:'#3f5f4c',entry:'gable',accent:'#1f5a3c',site:'monument',fit:small,fuel:{fascia:'#1f5a3c',stripe:'#e8e6e0'}}),
-  R('maverik',/^maverik\b/,{text:'MAVERIK',ink:'#f6f3ec',panel:'#b8202c',wall:['stucco','#c9a77c'],base:['stone','#8f7d68'],trim:'#7a2f26',roof:'parapet',entry:'tower',accent:'#8a5a3c',site:'pylon',fit:small,fuel:{fascia:'#b8202c',stripe:'#1d1d1f'}}),
+  R('maverik',/^maverik\b/,{text:'MAVERIK',ink:'#f6f3ec',panel:'#b8202c',wall:['batten','#c6b48f'],base:['stone','#8f7d68'],trim:'#ece4d0',roof:'parapet',tint:'#2f5a4a',entry:'gable',profile:'lodge',entryWidth:7,entryRise:.5,piers:'#6b4a37',accent:'#8a5a3c',site:'pylon',fit:small,fuel:{fascia:'#b8202c',stripe:'#1d1d1f'}}),
   R('kumgo',/^kum go\b/,{text:'KUM & GO',ink:'#f6f3ec',panel:'#c4202f',wall:['brick','#8a7562'],base:['stone','#8f877a'],trim:'#c4202f',roof:'parapet',entry:'tower',accent:'#c4202f',site:'pylon',fit:small,fuel:{fascia:'#c4202f',stripe:'#e8e6e0'}}),
   R('stewarts',/^stewarts shops?\b/,{text:"Stewart's Shops",ink:'#f6f3ec',panel:'#7a1f2b',wall:['lap','#e2ddd0'],base:['brick','#8a5443'],trim:'#7a1f2b',roof:'hip',tint:'#54504c',entry:'gable',accent:'#7a1f2b',site:'monument',fit:small,fuel:{fascia:'#7a1f2b',stripe:'#e8e6e0'}}),
   // Motor trade.

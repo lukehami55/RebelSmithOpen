@@ -75,6 +75,12 @@ export function tradesOf(id,widths,{year=0,biome='midwest',main=false,taken=[]}=
 const yearOf=p=>p.f?.year || (p.kind==='mainstreet'?1925:1985);
 const UNNAMED=/^(strip|retail|mainstreet|bigbox|pad|office|midrise|tower)$/;
 /**
+ * Which building may carry trades nobody recorded. A unit in a row may: one small shop among several looks bare without its word, and is
+ * easily believed. A building that stands alone is somebody's in particular, and a made-up trade right across it is plainly wrong: it
+ * stays without a name unless it is small and the map itself calls it a shop.
+ */
+export const inRow=p=>/^(strip|mainstreet|midrise|tower|office)$/.test(p.kind) || Boolean(p.f?.near?.touching) || (p.biz?.tenants?.length ?? 0)>1;
+/**
  * Fills the openings of a shop front that no record names. held: Map of opening -> tenant, as tenantsOn gives it. A business the
  * records put inside this building but on no wall comes first; the rest carry their trade.
  */
@@ -89,6 +95,7 @@ export function fillShops(p,e,bays,held) {
     bays.forEach((b,i)=>{const q=Math.abs((b.s0+b.s1)/2-s);if (free(i) && q<near) {near=q;to=i;}});
     if (to>=0) {out.set(to,t);shown.add(t.text);}
   }
+  if (!inRow(p) || p.biz?.fuel) return out;
   const known=(p.biz?.tenants ?? []).map(t=>t.text ?? ''),names=tradesOf(`${p.id} ${e.i}`,bays.map(b=>b.s1-b.s0),
     {year:yearOf(p),biome:p.f?.region?.biome,main:p.kind==='mainstreet' || p.kind==='tower' || p.kind==='midrise' || p.kind==='office',taken:known});
   bays.forEach((b,i)=>{if (free(i) && names[i]) out.set(i,names[i]);});
@@ -97,8 +104,7 @@ export function fillShops(p,e,bays,held) {
 
 /** The trade of a small building on its own, with no record and no name; null where it may be no shop at all. */
 export function soloTrade(p) {
-  if (!/^(pad|retail|bigbox)$/.test(p.kind) || p.mall || p.biz && !(p.kind==='bigbox' && !p.biz.tenants?.length) || p.brand || p.b?.name || p.wharf || p.clinic) return null;
-  const z=p.f?.zone ?? {};
-  if (!(z.commercial || z.retail || p.f?.lot?.parking>.1 || /^(retail|commercial|shop)$/.test(p.b?.kind)) || hashString(`solo ${p.id}`)%10>7) return null;
-  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,p.f.area>900 || p.kind==='bigbox'?40:12))],{year:yearOf(p),biome:p.f.region?.biome})[0];
+  if (!/^(pad|retail)$/.test(p.kind) || !(p.f?.area<=230) || p.mall || p.biz || p.brand || p.b?.name || p.wharf || p.clinic) return null;
+  if (!/^(retail|shop|store|kiosk)$/.test(p.b?.kind) || hashString(`solo ${p.id}`)%10>7) return null;
+  return tradesOf(`${p.id} solo`,[Math.max(6,Math.min(p.f.len,12))],{year:yearOf(p),biome:p.f.region?.biome})[0];
 }

@@ -30,7 +30,7 @@ const groups={
     pile:[12,4,12,'Aggregate stockpile'],windrow:[10,3.3,22,'Linear stockpile'],conveyor:[1.8,5,15,'Belt conveyor'],
     bin:[5.5,1.55,7,'Concrete push-wall bin'],excavator:[3,4.2,7.5,'Tracked excavator'],loader:[2.8,3.4,7,'Wheel loader'],
     dumpTruck:[2.65,3.4,8.4,'Dump truck'],siteTrailer:[3,3.3,10,'Site office trailer'],toilet:[1.17,2.3,1.17,'Portable toilet'],
-    siltFence:[.15,.85,6,'Silt fence'],lumber:[2.2,1.45,5,'Banded lumber stack'],pipes:[2.5,1.8,6,'Nested pipe stack'],
+    siltFence:[.15,.85,6,'Silt fence'],lumber:[2.2,1.45,5,'Banded lumber stack'],pallets:[1.25,1.5,2.5,'Wrapped goods on pallets'],pipes:[2.5,1.8,6,'Nested pipe stack'],
     rtg:[19,17,78,'Terminal transfer gantry'],
     crane:[3.4,34,39,'Tower crane'],
   },

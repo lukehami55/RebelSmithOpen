@@ -13,6 +13,7 @@ import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn,shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {soloTrade} from './shop-trades.js';
 import {stripForm,stripFront,walkRing} from './stripfront.js';
+import {stationPiers,stationPosts} from './stationfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {emblem,hasMark,marks,printMark} from '../brands/emblems.js';
@@ -92,6 +93,11 @@ export function buildRetail(sink,p,tile,ctx) {
     } else if (shop) shopWall(sink,p,e,edges,{...o,under,primary:front,open:neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5)});
     else backWall(sink,p,e,{...o,pickup:e===drive});
     if (e===drive) driveWindow(sink,p,e,o);
+    if (r?.piers && !pitch && !skirt) {
+      const half=(r.entryWidth ?? 6)/2+.45,skip=[...(e===main && p.door?.s!=null?[[p.door.s-half,p.door.s+half]]:[]),...(e===drive?[[p.driveThrough.s-1.8,p.driveThrough.s+1.8]]:[])];
+      stationPiers(sink,e,{floor,ground:Math.min(floor,grade(0),grade(e.len)),top,stone:pal.base ?? {code:WALL.stone,colour:rgb('#8a7a68')},timber:rgb(r.piers),seed,skip});
+    }
+    if (e===main && sole && (r?.fuel || p.biz?.fuel)) stationPosts(sink,p,e,tile,{floor,colour:rgb(['#e4b51c','#b3202a','#2b2d30'][seed%3])});
     // One return sign per exposed side. No branding on a neighbour's
     // party wall, shared strip, service door or unsupported tenant bay.
     if ((sole || kind==='bigbox') && hasMark(p.brand) && e!==main && !skirt && !pitch && !walk &&

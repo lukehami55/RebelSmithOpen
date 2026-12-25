@@ -2,6 +2,8 @@
 // slogans and departments; a sign carries a name. Nothing here invents one.
 
 const NOT_A_SHOP=/(^|_)(atm|atms|package_locker|rental_kiosk|vending_machine_supplier|propane_supplier|parking|charging_station|ev_charging_station|bus_station|bus_stop|park|playground|trail|bridge|lake|cemetery|historic_site|landmark_and_historical_building|neighborhood|money_transfer_service|shipping_center|key_and_locksmith|mailbox|monument|apartment|condominium|real_estate)($|_)/;
+// Counters inside other people's shops: their name is on the window, never on the building.
+const COUNTER=/^(hunt brothers|krispy krunchy|chester s chicken|champs chicken|noble roman s take|pizza hut express|godfather s pizza express|cooper s express|deli express)\b/;
 const MACHINE=/\batms?\b|redbox|\bcat scales?\b|coinstar|ecoatm|bitcoin|libertyx|rockitcoin|amazon (locker|hub|counter)|ups access|fedex (drop|on ?site)|minute ?key|western union|moneygram|blue rhino|propane exchange|tesla (super|destination)|chargepoint|electrify|drop ?box|access point|clothing_rental|\bkiosk\b|rug doctor|impark|parking (lot|ramp|garage)|\bpark ?(&|and) ?ride\b/i;
 const DEPARTMENT=/\b(pharmacy|bakery|deli|photo|optical|vision|eye (care|center)|garden center|tire|auto (care|center)|money ?center|floral|liquor|grocery|pickup|car wash|gas( station)?|fuel( center)?|tech|geek|cafe|bistro|customer service|departments?|express|drive.?thr(u|ough))\b/i;
 
@@ -54,6 +56,7 @@ export function unfit(place) {
   if (MACHINE.test(place.name) || kinds.some(k=>/^(atm|package_locker|rental_kiosk|propane_supplier|vending_machine_supplier)$/.test(k))) return 'machine';
   // A parcel counter with a shop front of its own is a shop; a depot or a drop point is not.
   if (NOT_A_SHOP.test(place.category ?? '') && !/auto_parts/.test(place.category) && !/^(the )?ups store\b|^fedex office\b/i.test(place.name)) return 'not a shop';
+  if (COUNTER.test(fold(place.name))) return 'not a shop';
   if (kinds.some(k=>/^(atm|park|structure_and_geography|geographic_entities)$/.test(k))) return 'not a shop';
   if (!(place.confidence>=(place.brand?.length?.5:.6))) return 'doubtful';
   return '';
