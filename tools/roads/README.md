@@ -69,3 +69,16 @@ Unchanged buckets retain their original compressed bytes. There is no extra requ
 
 For a complete national refresh use the US extract and HPMS procedure above, with a pinned download date.
 Use a new folder and update VERSION even if the underlying federal inventory has not changed.
+
+## Pavement (what a street is made of, and since when)
+
+A set of files of its own, tied to no OSM way: the game takes the word of the inventory's line beside a street
+(`src/data/pave-facts.js`). It needs nothing but Python.
+
+```bash
+python -I tools/roads/pave_fetch.py ../roaddata-raw/pave
+python -I tools/roads/pave.py ../roaddata-raw/pave public/assets/roads/pavement-2024-YYMMDD
+```
+
+A new build goes in a new folder; set `PAVE_VERSION` to it. Only about a third of the country's streets have an entry:
+states must report the great roads and a sample of the rest, and some report all.
