@@ -179,19 +179,25 @@ function bodyFor(random,long,mix) {
   return weighted(random,fit.length?fit:BODIES.slice(0,2));
 }
 
-/** A car or two on some drives, clear of the door. drives: tile.drivePlan.drives. */
+/** Share of homes with none, one, two, three cars in the drive at night, nearly half of them gone by day (fleet.js HERE): a narrow drive, a wide one. */
+const OUT=[[.26,.48,.26],[.26,.38,.29,.07]];
+const lengthOf=points=>points.reduce((n,p,i)=>i?n+Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]):0,0);
+/** The cars on the drives, clear of the door. drives: tile.drivePlan.drives. */
 export function drivewayStalls(drives,onDrive,origin=null) {
   const out=[],homes=new Set();
   for (const d of drives ?? []) {
     if (!d.home || homes.has(d.id)) continue;
     homes.add(d.id);
-    const random=rng(hashPoint(...fixedOf(d.x,d.z,origin),33)),wide=d.house>4.4;
-    for (const lane of wide?[-1.35,1.35]:[0]) {
-      const roll=random(),jitter=random();
-      if (roll>(wide?.17:.3)) continue;
+    const random=rng(hashPoint(...fixedOf(d.x,d.z,origin),33)),wide=d.house>4.4,roll=random(),first=random()<.5?-1.35:1.35,length=lengthOf(d.points);
+    // How many stand out: a drive as wide as two cars takes them side by side, a narrow one behind one another.
+    const share=OUT[wide?1:0],cars=share.findIndex((_,k)=>roll<share.slice(0,k+1).reduce((a,b)=>a+b));
+    for (let k=0;k<cars;k++) {
+      const jitter=random(),row=wide?k>>1:k,lane=wide?(k&1?-first:first):0;
       // Off the wall by a walker's width, on the first straight stretch.
-      const p=pointAt(d.points,(d.kind==='garage'?3.9:3.4)+jitter*1.1),x=p.x-p.dz*lane,z=p.z+p.dx*lane;
-      if ([2.5,-2.3].every(f=>[-.85,.85].every(r=>onDrive(x+p.dx*f-p.dz*r,z+p.dz*f+p.dx*r)))) out.push({x,z,fx:-p.dx,fz:-p.dz,occupancy:1});
+      const s=(d.kind==='garage'?3.9:3.4)+jitter*1.1+row*6.3;
+      if (row && s+2.8>length) continue;
+      const p=pointAt(d.points,s),x=p.x-p.dz*lane,z=p.z+p.dx*lane,way=random()<.12?1:-1;
+      if ([2.5,-2.3].every(f=>[-.85,.85].every(r=>onDrive(x+p.dx*f-p.dz*r,z+p.dz*f+p.dx*r)))) out.push({x,z,fx:p.dx*way,fz:p.dz*way,occupancy:1});
     }
   }
   return out;
@@ -216,18 +222,21 @@ export function curbAccess(vectors,blocked) {
 /**
  * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty, though in a
  * built-up place one or two still stand on every other block (counted in aerials of a hundred streets);
- * where blocks are dense and have none it fills. homes: [{x,z,drive}] near the tile.
+ * where blocks are dense and have none it fills. Streets from before 1960, with a narrow drive or none to a house, are seldom without cars
+ * (26 of 30 in open street photographs). What stands here is the night's: by day three in eight are out (fleet.js HERE). homes: [{x,z,drive}] near the tile.
  */
 export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
   const out=[],CELL=40,bins=new Map();
   for (const h of homes) {const k=`${Math.floor(h.x/CELL)},${Math.floor(h.z/CELL)}`;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(h);}
   const around=(x,z)=>{
-    let drives=0,n=0;
-    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) for (const h of bins.get(`${Math.floor(x/CELL)+i},${Math.floor(z/CELL)+j}`) ?? []) if (Math.hypot(h.x-x,h.z-z)<46) {n++;drives+=h.drive?1:0;}
-    return [n,drives];
+    let drives=0,n=0,old=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) for (const h of bins.get(`${Math.floor(x/CELL)+i},${Math.floor(z/CELL)+j}`) ?? []) if (Math.hypot(h.x-x,h.z-z)<46) {n++;drives+=h.drive?1:0;old+=h.year<1960?1:0;}
+    return [n,drives,old*2>n];
   };
   for (const edge of edges) {
-    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || edge.half<4.2) continue;
+    // One lane one way leaves both kerbs free in seven metres; two lanes want more.
+    const single=edge.oneway && edge.lanes[0]+edge.lanes[1]===1;
+    if (edge.service || edge.bridge || edge.freeway || !edge.curbed || edge.half<(single?3.5:4.2)) continue;
     // A busier street has them only where its plan leaves room for a parking lane.
     const local=/residential|unclassified|living_street/.test(edge.cls) && edge.lanes[0]<=1;
     if (!overlaps(edge.box,bounds,4)) continue;
@@ -241,7 +250,7 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7));
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
-      const [n,drives]=around(p.x,p.z),rate=.012+dense*.012+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
+      const [n,drives,old]=around(p.x,p.z),rate=(old?.16+dense*.38:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3);
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);

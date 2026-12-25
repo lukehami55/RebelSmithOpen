@@ -15,6 +15,8 @@ import {findSeers,shareLots} from './seams.js';
 import {detectPools} from './pools.js';
 import {seenSheds} from './sheds.js';
 import {planFences} from './fences.js';
+import {planFrontFences} from './front-fences.js';
+import {collection,planKerbDay} from './kerb-day.js';
 import {planYard,stepsWithPools} from './plan.js';
 import {assembleYards} from './assemble.js';
 import {spaceOf} from '../../world/clearance.js';
@@ -78,6 +80,7 @@ function make(tile) {
     return hard.some(g=>x>g.box[0] && x<g.box[2] && z>g.box[1] && z<g.box[3] && insideShape(x,z,g));
   };
   const room=points=>spaceOf(tile).runs('fence',points,{half:.07,step:.35,least:1.6,gap:.12,y1:1.6,owner:'yards'});
+  const front=()=>planFrontFences(houses,tile,{room,year:h=>tile.housing?.at(h.frame.x,h.frame.z)?.year});
   const fences=()=>planFences(houses,tile.region,{shared:lots,bounds:tile.bounds,year:h=>tile.housing?.at(h.frame.x,h.frame.z)?.year,skip,room:tile.surfaceAt?room:null});
   // Pieces that ended up in a fence line or a pool give way.
   for (const r of recipes) r.pieces=r.pieces.filter(p=>p.kind.startsWith('site.') || !hard.some(g=>g.kind==='pool' && depthInside(p.x,p.z,g)>0));
@@ -85,7 +88,7 @@ function make(tile) {
     decks:recipes.reduce((s,r)=>s+r.decks.length,0),cages:recipes.reduce((s,r)=>s+r.cages.length,0),patios:regions.filter(g=>g.kind==='patio').length};
   // Where attached slabs and decks of other kits should keep out.
   const claims=regions.filter(g=>g.kind==='pool').map(g=>({kind:g.kind,outer:g.outer}));
-  return {recipes,regions,fences,houses,summary,claims};
+  return {recipes,regions,fences,front,houses,summary,claims};
 }
 
 export const yardRegions=tile=>yardPlan(tile).regions.filter(g=>overlaps(boundsOf(g.outer),tile.padded));
@@ -95,11 +98,11 @@ export function yardPads(tile) {
 }
 
 export function generateYards(tile) {
-  const plan=yardPlan(tile),fences=plan.fences();
+  const plan=yardPlan(tile),fences=plan.fences(),front=plan.front();
   if (tile.surfaceAt) {
     // Lines first, then what stands within them: all of a piece on its own ground, clear of doors, porches and fences.
     const space=spaceOf(tile);
-    for (const run of fences) for (const {a,b} of run.spans) {
+    for (const run of [...fences,...front.runs.map(r=>r.run)]) for (const {a,b} of run.spans) {
       const l=Math.hypot(b[0]-a[0],b[1]-a[1]);
       if (l>.05 && space.known((a[0]+b[0])/2,(a[1]+b[1])/2)) space.claim('fence',{x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,ux:(b[0]-a[0])/l,uz:(b[1]-a[1])/l,hu:l/2,hv:.08},{id:'yard fence',owner:'yards',y1:run.height});
     }
@@ -132,7 +135,11 @@ export function generateYards(tile) {
     };
     for (const r of plan.recipes) r.pieces=stepsWithPools(r.pieces.filter(p=>stands(r,p) || Boolean(p.seen) && nudged(r,p)));
   }
-  const out=assembleYards([...plan.recipes,{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
+  // Hedges are planted by the vegetation kit, which runs later.
+  tile.frontHedges=front.hedges;
+  const day=tile.surfaceAt?planKerbDay(plan.houses,tile,spot=>spaceOf(tile).standing('furniture',spot,{gap:.08,y1:1})):[];
+  for (const r of plan.recipes) if (day.length && r.house && collection(r.house)) r.pieces=r.pieces.filter(p=>p.kind!=='yard.cart');
+  const out=assembleYards([...plan.recipes,...day.map(({home,pieces},i)=>({kind:'kerb',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces,fences:[]})),...front.runs.map(({home,run},i)=>({kind:'front',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces:[],fences:[run]})),{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};
   return out;
 }

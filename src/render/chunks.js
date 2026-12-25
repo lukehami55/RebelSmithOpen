@@ -3,12 +3,16 @@
 //  - haze in linear light whose colour follows the sky in that direction
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
+import {filmGLSL} from './camera-look.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
+import {HANGS} from './sun.js';
 
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
 // the extra optical depth bounded at long range, and share the expression
 // between the impostors and the detailed geometry during their handoff.
+// Dry haze scatters blue out first; the drops of rain and mist are far too big to care, and grey everything alike.
+const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, fogDensity ) )';
 const STREET_AIR=/* glsl */`
   // Forward scattering through the warm layer at sunrise and sunset.
   // The horizon chroma follows the weather and fades away under cloud.
@@ -67,6 +71,15 @@ const CASCADE_PARS=/* glsl */`
     mid = max( mid, smoothstep( .955, .995, vDirectionalShadowCoord[ 1 ].z / vDirectionalShadowCoord[ 1 ].w ) );
     float s0 = 1.0, s1 = 1.0, s2 = 1.0;
     if ( near < 1.0 ) s0 = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, vDirectionalShadowCoord[ 0 ] );
+    // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
+    // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
+    if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
+      vec4 high = vDirectionalShadowCoord[ 0 ], wide = vDirectionalShadowCoord[ 1 ];
+      high.z -= ${HANGS[0].toFixed(6)} * high.w;
+      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      float close = clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 );
+      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );
+    }
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );
     if ( near > 0.0 && mid > 0.0 && far < 1.0 ) s2 = steadyShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowBias, vDirectionalShadowCoord[ 2 ] );
     return mix( s0, mix( s1, mix( s2, 1.0, far ), mid ), near );
@@ -107,7 +120,7 @@ export const HAZE_VERTEX=/* glsl */`
   float climb = dir.y * d;
   float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
   ${STREET_AIR}
-  vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+  vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
@@ -159,8 +172,11 @@ export function installChunks() {
 `+ShaderChunk.lights_fragment_begin.slice(after);
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','');
 
-  // The film curve washes colour out of the middle; what it took is given back where colour is weak, in every tier alike. An eye wide open sees little colour in the dark, and that blue.
-  ShaderChunk.tonemapping_pars_fragment=ShaderChunk.tonemapping_pars_fragment.replace('color = ACESOutputMat * color;','color = ACESOutputMat * color; { float most = max( color.r, max( color.g, color.b ) ), least = min( color.r, min( color.g, color.b ) ); color = mix( vec3( dot( color, vec3( .2126, .7152, .0722 ) ) ), color, 1.26 - .26 * clamp( ( most - least ) / max( most, 1e-3 ), 0.0, 1.0 ) ); color = mix( color, dot( color, vec3( .2126, .7152, .0722 ) ) * vec3( .76, .95, 1.62 ), .42 * smoothstep( 1.48, 1.74, toneMappingExposure ) * ( 1.0 - smoothstep( .02, .17, most ) ) * ( 1.0 - smoothstep( .15, .6, ( color.r - color.b ) / max( most, 1e-3 ) ) ) ); }');
+  // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
+  {
+    const from=ShaderChunk.tonemapping_pars_fragment.indexOf('vec3 ACESFilmicToneMapping('),to=ShaderChunk.tonemapping_pars_fragment.indexOf('\n}',from)+2;
+    ShaderChunk.tonemapping_pars_fragment=ShaderChunk.tonemapping_pars_fragment.slice(0,from)+filmGLSL()+ShaderChunk.tonemapping_pars_fragment.slice(to);
+  }
 
   ShaderChunk.fog_pars_vertex='\n#ifdef USE_FOG\n varying vec3 vHaze;\n#endif\n';
   ShaderChunk.fog_vertex='\n#ifdef USE_FOG\n vHaze = mvPosition.xyz;\n#endif\n';
@@ -179,7 +195,7 @@ export function installChunks() {
     float thick = fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -climb / 620.0 ) ) * 620.0 / climb );
     ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
-    vec3 through = exp( -max( 0.0, thick ) * vec3( .76, .98, 1.32 ) ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+    vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
     vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );

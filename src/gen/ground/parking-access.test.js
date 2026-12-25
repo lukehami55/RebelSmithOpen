@@ -30,6 +30,15 @@ test('a busier street has cars at its kerbs only on the side its plan leaves roo
   assert.ok(cars.length && cars.every(q=>q.z>0));
 });
 
+test('a dense old street stands full at the kerb, a new one nearly empty, and one lane one way has room for both sides',()=>{
+  const street={points:[[-300,0,0],[300,0,0]].map(([x,z])=>[x,z]),box:[-300,-5,300,5],cls:'residential',curbed:true,half:3.8,lanes:[1,0],oneway:true,density:24,trimA:0,trimB:0,length:600,laneSpec:null};
+  const homes=year=>Array.from({length:120},(_,k)=>({x:-300+(k>>1)*10,z:k%2?16:-16,drive:true,year})),wide=[-300,-50,300,50],stand=(e,year)=>curbStalls([e],wide,()=>false,homes(year));
+  const old=stand(street,1925),young=stand(street,1995);
+  assert.ok(old.length>25 && young.length<old.length*.45,`${old.length} ${young.length}`);
+  assert.ok([1,-1].every(s=>old.some(p=>Math.sign(p.z)===s)) && old.every(p=>Math.abs(p.z)-.95>1.6));
+  assert.equal(stand({...street,oneway:false,lanes:[1,1]},1925).length,0);
+});
+
 test('a bus stop reserves only its curb and a crosswalk reserves both',()=>{
   const blocked=curbAccess({busStops:[{point:[15,6]}],paths:[{crosswalk:true,points:[[55,-8],[55,8]],box:[55,-8,55,8]}]},()=>false);
   assert.ok(blocked(18,6,18,4));

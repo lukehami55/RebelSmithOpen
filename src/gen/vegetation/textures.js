@@ -1,9 +1,10 @@
-// Leaf, needle, frond and bark textures, painted at startup into two texture
-// arrays: albedo+alpha (sRGB) and surface (normal.xy, transmission). No downloads
-// except one CC0 bark photo. Main thread only.
+// Leaf, needle, frond and bark textures, made at startup into two texture
+// arrays: albedo+alpha (sRGB) and surface (normal.xy, transmission): the leaves of trees modelled and photographed (sprays.js), the rest
+// painted (paint.js), barks from CC0 photographs. Main thread only.
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {PAINTERS} from './paint.js';
+import {photographSprays} from './sprays.js';
 import {LAYER,LAYERS,OPAQUE} from './layers.js';
 export {LAYER,LAYERS};
 
@@ -36,18 +37,26 @@ function shrink(src,size) {
   return out;
 }
 
-function coverage(data,scale) {
-  let n=0;
-  for (let k=3;k<data.length;k+=4) if (data[k]*scale>=127.5) n++;
-  return n/(data.length/4);
+/** How many texels have each alpha. */
+function histogram(data) {
+  const n=new Uint32Array(256);
+  for (let k=3;k<data.length;k+=4) n[data[k]]++;
+  return n;
+}
+/** Share of the texels that pass the alpha test, all alphas scaled. */
+function coverage(n,scale) {
+  let on=0,all=0;
+  for (let a=0;a<256;a++) {all+=n[a];if (a*scale>=127.5) on+=n[a];}
+  return on/all;
 }
 
 /** Scale each mip's alpha so as many texels pass the alpha test as in the full image: leaves keep their density far away. */
 function keepCoverage(data,target) {
+  const n=histogram(data);
   let lo=.25,hi=8;
   for (let i=0;i<12;i++) {
     const mid=(lo+hi)/2;
-    if (coverage(data,mid)<target) lo=mid;else hi=mid;
+    if (coverage(n,mid)<target) lo=mid;else hi=mid;
   }
   const out=new Uint8ClampedArray(data),s=(lo+hi)/2;
   for (let k=3;k<out.length;k+=4) out[k]=data[k]*s;
@@ -85,34 +94,42 @@ async function photo(url) {
   } catch {return null;}
 }
 
+/** Photographed barks: bark-<name>.jpg and its normals (green toward the root, as v runs). */
+const BARKS=['furrow','ridge','plate','plane','skin'];
 /** Returns {albedo, surface, means} texture arrays shared by every vegetation material. */
-export async function createVegetationTextures({size=512,base='assets/vegetation/'}={}) {
+export async function createVegetationTextures({renderer,size=512,base='assets/vegetation/'}) {
   const surfaceSize=size/2,depth=LAYERS.length,albedo=arrayTexture(size,depth,true),surface=arrayTexture(surfaceSize,depth,false);
   const canvas=()=>{const c=new OffscreenCanvas(size,size);return c.getContext('2d',{willReadFrequently:true});};
   const small=new OffscreenCanvas(surfaceSize,surfaceSize).getContext('2d',{willReadFrequently:true});
-  const [bark,barkNormal]=await Promise.all([photo(base+'bark-color.jpg'),photo(base+'bark-normal.jpg')]);
+  const sprays=await photographSprays(renderer,size),photos=Object.fromEntries(await Promise.all(BARKS.map(async n=>[n,await Promise.all([photo(`${base}bark-${n}.jpg`),photo(`${base}bark-${n}-normal.jpg`)])])));
+  photos.rough=await Promise.all([photo(base+'bark-color.jpg'),photo(base+'bark-normal.jpg')]);
   const means={};
   const stems=canvas();
   LAYERS.forEach((name,layer)=>{
-    const a=canvas(),n=canvas(),w=stems;
-    w.clearRect(0,0,size,size);
-    PAINTERS[name]({a,n,w,size,random:rng(layer*7919+13),bark,barkNormal});
-    const opaque=OPAQUE.has(name);
-    let data=a.getImageData(0,0,size,size).data;
+    const opaque=OPAQUE.has(name),spray=sprays[name];
+    let data,sdata,bare;
+    if (spray) ({colour:data,surface:sdata,bare}=spray);
+    else {
+      const a=canvas(),n=canvas(),w=stems;
+      w.clearRect(0,0,size,size);
+      PAINTERS[name]({a,n,w,size,random:rng(layer*7919+13),photos});
+      data=a.getImageData(0,0,size,size).data;
+      small.globalCompositeOperation='copy';
+      small.drawImage(n.canvas,0,0,surfaceSize,surfaceSize);
+      sdata=small.getImageData(0,0,surfaceSize,surfaceSize).data;
+      // Surface alpha: the bare twigs (paint.js stem mask). Wood layers are all wood; what has none stays clear.
+      small.drawImage(w.canvas,0,0,surfaceSize,surfaceSize);
+      bare=small.getImageData(0,0,surfaceSize,surfaceSize).data.filter((_,k)=>k%4===3);
+    }
     means[name]=bleed(data,[90,110,60]);
-    const target=opaque?1:coverage(data,1);
+    const target=opaque?1:coverage(histogram(data),1);
     for (let l=0;l<albedo.mips.length;l++) {
-      const s=size>>l,kept=l && !opaque?keepCoverage(data,target):data;
+      // (The sprays of trees keep their true alphas: far off, glsl.js vegLeafCover reads them as the share of each pixel that is leaf.)
+      const s=size>>l,kept=l && !opaque && !spray?keepCoverage(data,target):data;
       albedo.mips[l].data.set(kept,layer*s*s*4);
       if (s>1) data=halve(data,s);
     }
-    small.globalCompositeOperation='copy';
-    small.drawImage(n.canvas,0,0,surfaceSize,surfaceSize);
-    let sdata=small.getImageData(0,0,surfaceSize,surfaceSize).data;
     bleed(sdata,[128,128,160]);
-    // Surface alpha: the bare twigs (paint.js stem mask). Wood layers are all wood; what has none stays clear.
-    small.drawImage(w.canvas,0,0,surfaceSize,surfaceSize);
-    let bare=small.getImageData(0,0,surfaceSize,surfaceSize).data.filter((_,k)=>k%4===3);
     for (let k=0;k<sdata.length;k+=4) sdata[k+3]=255;
     for (let l=0;l<surface.mips.length;l++) {
       const s=surfaceSize>>l,level=sdata.slice();

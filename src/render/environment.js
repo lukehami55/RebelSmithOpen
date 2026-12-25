@@ -16,8 +16,9 @@ export const env={
   uBloom:{value:0},  // blossom about leaf-out
   uRain:{value:0},   // falling precipitation outdoors
   uWet:{value:0},    // surface film from melting snow and rain
+  uMirror:{value:0}, // 1: the last picture mirrors wet paving itself (street-mirror.js); the paving only says how wet it is
   place:{lat:45,lon:-93}, // where we are (placeSeason)
-  weather:{mode:'clear',cloud:0,film:0,shelter:0,localRain:0},
+  weather:{mode:'clear',cloud:0,film:0,damp:0,shelter:0,localRain:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
   // Resting mown grass, its colour; grass nobody mows, its colour and how far it has gone there; fields: how high the crop stands, how ripe,

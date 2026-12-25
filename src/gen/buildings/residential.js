@@ -16,6 +16,7 @@ import {offset,area} from './poly.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
+import {dressFront} from '../homefront/dress.js';
 
 const triangulate=ring=>{
   const t=earcut(ring.flat(),null,2),out=[];
@@ -37,6 +38,7 @@ export function edgeWindows(sink,e,o) {
     if (blocked.some(b=>k>=b.k0 && k<=b.k1 && s+w/2+.12>b.s0 && s-w/2-.12<b.s1)) continue;
     if (y+h>top || y<(grades[i]??=grade(s))+.3) continue;
     pane(sink,e.F,s,y,w,h,kind+(kind===OPEN.louver?0:muntin),style.frame,(seed+i*31+k*53)&255,reveal);
+    o.laid?.push({F:e.F,s,y,w,h,floor:k,hung:kind===OPEN.hung});
     casing(sink,e.F,s,y,w,h,{kind:trim,colour:trimColour});
   }
 }
@@ -93,14 +95,15 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     }
     const mid=e.at(e.len/2,0),gap=neighbourClearance(ctx,p.id,mid[0],mid[1],e.nx,e.nz,3);
     if (gap<.9) continue;
-    const blocked=[];
+    const blocked=[],laid=[];
+    let entry=null;
     if (e===front && p.ringGarage) {
       const G=p.ringGarage,s=(G.x-e.b[0])*e.rx+(G.z-e.b[1])*e.rz,y=Math.max(grade(s),grade(s-2),grade(s+2))+.015;
       pane(sink,e.F,s,y,G.width,2.14,OPEN.garage+32*p.model.garage,style.garage,seed,.2);
       blocked.push({s0:s-G.width/2-.2,s1:s+G.width/2+.2,k0:0,k1:0});
       for (const k of [-1,1]) {const [lx,lz]=e.at(s+k*(G.width/2+.36),.02);sink.instance('bldgLamp',lx,y+1.8,lz,Math.atan2(e.nx,e.nz));}
     }
-    if (e===front && e.len>2) frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
+    if (e===front && e.len>2) entry=frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour});
     else if (e.role==='rear' && e.len>3.5 && !row) {
       const s=e.len*(.3+.4*random()),g=grade(s,1);
       if (g<floor+.2 && floor-g<1.2) {
@@ -111,7 +114,9 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
       }
     }
     edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
-      width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0});
+      width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0,laid});
+    if (entry) dressFront({sink,p,tile,F:e.F,s:entry.s,y:floor,w:.96,g:grade(entry.s,.6),grade,porch:entry.porch,windows:laid,group:district.group,lawn:roomBefore(tile,...e.at(entry.s),e.nx,e.nz),
+      walls:[{F:e.F,s0:.1,s1:e.len-.1,top:Math.min(topAt(.2),topAt(e.len-.2)),ground:t=>grade(t,.2)}]});
     if (mode==='flat') {
       if (row || deck3) cornice(sink,e,floor+eaveRel,e===front,rowTrim?scale(style.trim,.8):scale(colour,.62),row && !rowTrim);
       else copingEdge(sink,e,floor+eaveRel,scale(colour,.92),{h:.1,o:.02});
@@ -141,7 +146,7 @@ function frontDoor(o) {
   if (masonry) box(sink.near('bldgTrim',FADE.trim),e.F,s-.75,s+.75,floor+(row?2.62:2.16),floor+(row?2.82:2.36),0,.06,trimColour,[FINISH.concrete,FADE.trim],'b');
   blocked.push({s0:s-.75,s1:s+.75,k0:0,k1:0});
   const g=grade(s,1.2),drop=floor-g;
-  if (deck3) return stackedPorch(o,s);
+  if (deck3) return {s,porch:stackedPorch(o,s)};
   // A porch needs a yard to stand in.
   const yard=row?roomBefore(tile,...e.at(s),e.nx,e.nz):9;
   if (row && random()<.35 && storeys>=2 && e.len>4 && yard>3.4) {
@@ -165,7 +170,7 @@ function frontDoor(o) {
     blocked.push({s0:-1,s1:99,k0:9,k1:9});
     steps(sink,{F:e.F,s,half:.65,from:floor-.05,to:t=>grade(s,t),start:d,colour:scale(style.foundation,1.1),rail:drop>.7});
     sink.colliders.push({type:'prism',ring:[[0,0],[e.len,0],[e.len,d],[0,d]].map(([a,t])=>e.at(a,t)),y0:lo,y1:floor-.05,kind:'porch'});
-    return;
+    return {s,porch:{a:0,b:e.len,depth:d-.1,top:floor-.05,beam:ey-.2,stair:s}};
   }
   if (drop>.1) {
     compactStoop(sink,e,s,floor,grade,yard,scale(style.foundation,1.1),tile);
@@ -174,6 +179,7 @@ function frontDoor(o) {
   sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
   if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,luminance(colour)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
   fitDoorNumber(sink);
+  return {s,porch:null};
 }
 
 /** Fit a level landing and its actual downhill treads inside the setback. */
@@ -213,5 +219,6 @@ function stackedPorch({sink,e,floor,storeys,storey,style,grade,blocked,random,se
   box(B,e.F,a+.05,b-.05,lo,floor-.27,.05,d-.15,scale(trim,.5),[FINISH.wood,0],'bud');
   steps(sink,{F:e.F,s,half:.6,from:floor-.05,to:t=>grade(s,t),start:d,colour:rgb('#9a958c'),finish:FINISH.wood,rail:floor-g>.5});
   sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,d],[a,d]].map(([q,t])=>e.at(q,t)),y0:lo,y1:floor-.05,kind:'porch'});
+  return {a,b,depth:d-.12,top:floor-.05,beam:storeys>1?floor+storey-.27:top-.2,stair:s};
 }
 export {area,gradeAlong,lamp};

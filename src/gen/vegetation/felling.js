@@ -6,9 +6,10 @@ import {STRIDE} from '../../core/packets.js';
 import {createFoliageMaterial} from './materials.js';
 import {FORM_SIZE} from './species.js';
 import {gainOf} from './calibration.js';
+import {modelOf,withModel} from './grove.js';
 import {note,noting} from '../../world/undo.js';
 
-const REACH=.45,STUMPS=96,KEYS=['position','normal','uv','vegData','vegRoot','vegRank'];
+const REACH=.45,STUMPS=96;
 
 // Fire in a crown: it climbs from below, leaves brown, glow at the edge and are gone, and what is left standing is
 // charred trunk and branches. uBurn 0 green .. 1 bare, uEmber how brightly the edge still glows.
@@ -28,7 +29,7 @@ function burning(material,burn) {
   material.onBeforeCompile=(shader,renderer)=>{
     before(shader,renderer);
     shader.uniforms.uBurn=burn;
-    shader.vertexShader=shader.vertexShader.replace('attribute vec4 vegData;','attribute vec4 vegData;\nvarying vec3 vBurnAt;').replace('vLeaf=vec4(iTint','vBurnAt=vec3(position.x*iScale.x,position.y/uSize.x,position.z*iScale.z);\nvLeaf=vec4(iTint');
+    shader.vertexShader=shader.vertexShader.replace('varying vec4 vLeaf;','varying vec4 vLeaf;\nvarying vec3 vBurnAt;').replace('vLeaf=vec4(iTint','vBurnAt=vec3(position.x*iScale.x,position.y/uSize.x,position.z*iScale.z);\nvLeaf=vec4(iTint');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+CELLS)
       .replace('vegLeaf=vLeaf.a*(1.-vegTwig);',`vegLeaf=vLeaf.a*(1.-vegTwig);
 float burnN=burnNoise(vec3(vBurnAt.x,vBurnAt.y*9.,vBurnAt.z)*1.15)*.6+burnNoise(vec3(vBurnAt.x,vBurnAt.y*9.,vBurnAt.z)*4.3)*.4;
@@ -120,29 +121,27 @@ export class Felling {
   object(form,row,{burn=null,far=false}={}) {
     const tier=(far && form.tiers.find(t=>t.name==='far')) || form.tiers[0],g=new THREE.InstancedBufferGeometry(),data=row.slice();
     data[0]=data[1]=data[2]=0;
-    for (const key of KEYS) g.setAttribute(key,tier.geometry.getAttribute(key));
+    // A row made up for a form (sim/sandbox/rehearse.js) names no individual of it.
+    if (form.models && !form.models.includes(modelOf(data[3]))) data[3]=withModel(data[3],form.models[0]);
+    const own=Object.keys(tier.geometry.attributes);
+    for (const key of own) g.setAttribute(key,tier.geometry.getAttribute(key));
     g.setIndex(tier.geometry.index);
     const buffer=new THREE.InstancedInterleavedBuffer(data,STRIDE,1);
     g.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
     g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(buffer,4,4));
     g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(buffer,4,8));
     g.instanceCount=1;
-    if (!this.materials.has(form.name)) {
-      const {textures,uniforms}=this.lod.prototypes;
-      this.materials.set(form.name,createFoliageMaterial({textures,uniforms,size:new THREE.Vector2(form.height,form.reference),range:new THREE.Vector4(0,0,0,0),wind:false,gain:gainOf(form.name,'near')}));
-    }
-    let material=this.materials.get(form.name);
-    if (burn) {
-      const {textures,uniforms}=this.lod.prototypes;
-      material=burning(createFoliageMaterial({textures,uniforms,size:new THREE.Vector2(form.height,form.reference),range:new THREE.Vector4(0,0,0,0),wind:false,gain:gainOf(form.name,'near')}),burn);
-    }
+    const {textures,uniforms}=this.lod.prototypes,kind=form.models?'grown':form.name;
+    const make=()=>createFoliageMaterial({textures,uniforms,size:new THREE.Vector2(form.height,form.reference),range:new THREE.Vector4(0,0,0,0),wind:false,gain:gainOf(form.name,'near'),grove:form.grove});
+    if (!burn && !this.materials.has(kind)) this.materials.set(kind,make());
+    const material=burn?burning(make(),burn):this.materials.get(kind);
     const mesh=new THREE.Mesh(g,material),group=new THREE.Group();
     mesh.frustumCulled=false;
     mesh.receiveShadow=true;
     group.position.set(row[0],row[1],row[2]);
     group.add(mesh);
     group.userData.dispose=()=>{
-      for (const key of KEYS) g.deleteAttribute(key);
+      for (const key of own) g.deleteAttribute(key);
       g.setIndex(null);g.dispose();group.removeFromParent();
       if (burn) material.dispose();
     };
@@ -152,12 +151,14 @@ export class Felling {
   /** Hidden stand-ins of what a fall or a fire draws (stumps, a burning crown), so its programs are made before play. */
   warmers() {
     this.stumpMesh();
-    const form=Object.values(this.lod.prototypes.forms).find(f=>f.tiers?.[0]?.geometry && FORM_SIZE[f.name]);
-    if (!form) return [];
-    const row=new Float32Array(STRIDE);row[4]=row[5]=row[6]=1e-4;
-    const g=this.object(form,row,{burn:{value:new THREE.Vector2(0,0)}});
-    g.visible=false;
-    return [g];
+    // The grown trees and the other plants are drawn by programs of their own.
+    const able=Object.values(this.lod.prototypes.forms).filter(f=>f.tiers?.[0]?.geometry && FORM_SIZE[f.name]);
+    return [able.find(f=>f.models),able.find(f=>!f.models)].filter(Boolean).map(form=>{
+      const row=new Float32Array(STRIDE);row[4]=row[5]=row[6]=1e-4;
+      const g=this.object(form,row,{burn:{value:new THREE.Vector2(0,0)}});
+      g.visible=false;
+      return g;
+    });
   }
 
   stumpMesh() {

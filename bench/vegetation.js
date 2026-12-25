@@ -9,6 +9,7 @@ import {VegetationLod} from '../src/gen/vegetation/lod.js';
 import {createGrass} from '../src/gen/vegetation/grass.js';
 import {buildSite,PAVED,PLAY,ROOF,WATER} from '../src/gen/vegetation/site.js';
 import {FORM_SIZE,SHRUBS,TREES,seasonSeed} from '../src/gen/vegetation/species.js';
+import {measureTree} from './vegetation-trees.js';
 import {env} from '../src/render/environment.js';
 import {goFull} from '../src/render/season-variants.js';
 
@@ -93,6 +94,8 @@ window.bench={renderer,scene,camera,lod,grass,prototypes,world,state,light,frame
       return {ms:each[n>>2],median:each[n>>1],tris:renderer.info.render.triangles,draws:renderer.info.render.calls,lodMs:lod.stats.ms,instances:lod.stats.instances,
         gpu:gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)};
     },
+    /** What calibration.js should hold for one tree. */
+    tree(name) {return measureTree({...this,seen},name);},
     /** Coverage and mean colour of each tier of one form against black, so tiers can be matched by number. */
     measure(name,{elevation=.08,azimuth=0,size=256}={}) {
       const form=prototypes.forms[name],out={},saved=[scene.background,scene.fog],h=FORM_SIZE[name][0],r=FORM_SIZE[name][1];

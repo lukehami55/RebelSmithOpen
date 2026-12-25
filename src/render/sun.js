@@ -16,6 +16,8 @@ const FAINT=.005;
 // Frames between two redraws of a map for changes it alone shows (the widest map draws a kilometre of town).
 const EVERY=[1,1,3],HELD=64;
 
+/** High level: what throws a shadow from more than HANG metres above has a soft edge (chunks.js), here as a share of the first two maps' depth. */
+export const HANG=2.2,HANGS=LEVELS.high.slice(0,2).map(([half])=>HANG/(Math.min(half*2+900,half*3+450)-1));
 /** rests: the maps are left as they are while the light is too faint to show them. */
 export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4,{rests=false}={}) {
   const levels=LEVELS[quality] ?? LEVELS.balanced;

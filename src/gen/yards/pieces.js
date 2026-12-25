@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE} from '../recreation/model.js';
 import {pieceFactories} from '../recreation/pieces.js';
 import {backboard} from '../recreation/backboard.js';
+import {createHomeFrontPrototypes} from '../homefront/pieces.js';
 
 const CEDAR={c:'#9a7350',m:WOOD},DARKWOOD={c:'#6a4d36',m:WOOD},WHITE={c:'#e6e3dc',m:MATTE},GALV={c:'#a5abae',m:METAL},DARK={c:'#222528',m:METAL},GREY={c:'#9aa09f',m:METAL},SHINGLE={c:'#5a5652',m:STONE},
   STONY={c:'#8d867b',m:STONE},SOIL={c:'#3d2e22',m:STONE},LEAF={c:'#48683a',m:MATTE},WATER={c:'#57a9b8',m:PLASTIC},SIDING={s:5,m:MATTE},TRIM={s:1,m:MATTE};
@@ -179,5 +180,5 @@ export function createYardPrototypes(factories=pieceFactories()) {
   g.setIndex(idx);
   g.computeBoundingSphere();
   out['yard.trampolineNet']=factories.makeNet(g,160);
-  return out;
+  return Object.assign(out,createHomeFrontPrototypes(factories));
 }
