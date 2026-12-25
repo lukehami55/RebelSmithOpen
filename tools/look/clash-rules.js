@@ -18,7 +18,7 @@ export function clashes({tiles,ground,sizes,forms,box}) {
   const SKIP=/wire|signal\.head|utility\.cover|water\.(pile|reeds|stone|lily|cordgrass|buoy)|rail\.|Wire|netBand|base$|mound|\.net$|gateNet|soccerNet|lacrosseNet|lampGlow|bldg|porchLamp|puttFlag|rake|teeMarker|veg:(bunchgrass|flowers|fern|mulch|corn|soybean|sorghum|grain|cotton|vegetable|vineyard|hay)|^roof\.|^industry\.(rtg|crane|dropLine|\w*Car|truck|locomotive|boxcar|gondola|\w*Hopper|autorack|hopperBay|bulkLoad|wearPatch)/;
   for (const t of tiles) for (const p of t.instances ?? []) {
     if (SKIP.test(p.kind)) continue;
-    const veg=p.kind.startsWith('veg:')?p.kind.slice(4):null,size=sizes[p.kind],cls=veg?(/shrub|boxwood|hedge|juniper|sapling|agave|creosote|barrel|rock|yucca/.test(veg)?'shrub':'tree'):CLASS.find(([r])=>r.test(p.kind))?.[1];
+    const veg=p.kind.startsWith('veg:')?p.kind.slice(4):null,size=sizes[p.kind],cls=veg?(/shrub|boxwood|hedge|juniper|sapling|agave|creosote|barrel|rock|yucca|yew|holly|privet|hydrangea|azalea|rhododendron|lilac|forsythia|burning|barberry|spirea|rose|palmetto|sage|thornbrush|arborvitae/.test(veg)?'shrub':'tree'):CLASS.find(([r])=>r.test(p.kind))?.[1];
     if (!cls || !veg && !size) continue;
     for (let k=0;k<p.count;k++) {
       // A parked car's sy says who parks there (fleet.js HERE), not its size.

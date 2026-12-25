@@ -13,20 +13,21 @@ import {add,clamp,cross,dot,jitter,len,lerp,norm,perpendicular,smooth,stratum,su
 export const SPRAY_LAST=.17;
 /** They open between these keeps. */
 export const BOUGH_IN=['.16','.5'];
-export const FLAG={leaf:1,ribbon:2,bough:4,square:8};
+/** bloom: a flower, there only in the weeks its kind has (bushes.js). */
+export const FLAG={leaf:1,ribbon:2,bough:4,square:8,bloom:16};
 /** When wood of a radius leaves: once thinner than about a pixel. */
 const woodRank=r=>Math.min(1,(17/Math.max(17,1100*r))**1.25)*.99;
 
-class Quads {
+export class Quads {
   constructor() {this.list=[];}
   /** corners: [{p,n,u,v,ao,root}] in order round the quad. */
   put(corners,{layer,rank=0,flex=0,hold=0,flags=0}) {this.list.push({corners,layer,rank,flex,hold,flags});}
 }
 
 /** Leaf area in cells, and the light left on the way out of any point. */
-class Shade {
-  constructor(H,R) {
-    this.s=Math.max(.45,R*.13);this.w=Math.ceil((R*1.5+1)*2/this.s);this.h=Math.ceil((H+2)/this.s);this.o=-this.w*this.s/2;
+export class Shade {
+  constructor(H,R,s=Math.max(.45,R*.13),margin=1) {
+    this.s=s;this.w=Math.ceil((R*1.5+margin)*2/s);this.h=Math.ceil((H*1.25+Math.min(2,margin))/s);this.o=-this.w*this.s/2;
     this.d=new Float32Array(this.w*this.w*this.h);
   }
   add(p,area) {
@@ -118,7 +119,7 @@ function placeSprays(tree,kind,random) {
   return list;
 }
 
-function leaves(out,sprays,kind,shade,random,R) {
+export function leaves(out,sprays,kind,shade,random,R) {
   const own=kind.make==='whorl'?.14:.42;
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
   // The order in which they leave is spread evenly over the crown.
@@ -142,10 +143,10 @@ function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42}) {
   }
   out.put(c,{layer,rank,flex,hold:2+Math.max(0,s.low),flags});
 }
-const light=v=>clamp(.1+1.12*v**.85,0,1);
+export const light=v=>clamp(.1+1.12*v**.85,0,1);
 
 /** The branches that a card each can stand for, far off: cut where a branch carries its share of the twigs. */
-function boughs(out,tree,kind,sprays,shade,random) {
+export function boughs(out,tree,kind,sprays,shade,random,{least=.8,over=.2}={}) {
   const {nodes,R}=tree,share=sprays.length/kind.far,own=nodes.map(()=>[]),load=new Float64Array(nodes.length);
   sprays.forEach((s,i)=>{own[s.at].push(i);load[s.at]++;});
   for (let i=nodes.length-1;i>0;i--) if (nodes[i].parent>=0) load[nodes[i].parent]+=load[i];
@@ -174,12 +175,12 @@ function boughs(out,tree,kind,sprays,shade,random) {
     let right=perpendicular(axis,random()*6.28);
     for (let it=0;it<5;it++) {let a=[0,0,0];for (const i of l) {let d=sub(add(sprays[i].p,sprays[i].dir,sprays[i].l*.5),m);d=add(d,axis,-dot(d,axis));a=add(a,d,dot(d,right));}if (len(a)>1e-4) right=norm(a);}
     const third=norm(cross(axis,right)),reach=v=>{let a=Infinity,b=-Infinity;for (const i of l) for (const e of [0,1]) {const d=dot(sub(add(sprays[i].p,sprays[i].dir,sprays[i].l*e),m),v);a=Math.min(a,d);b=Math.max(b,d);}return [a,b];};
-    const [a0,a1]=reach(axis),[b0,b1]=reach(right),[c0,c1]=reach(third),long=Math.max(.8,a1-a0),low=Math.min(...l.map(i=>sprays[i].low));
+    const [a0,a1]=reach(axis),[b0,b1]=reach(right),[c0,c1]=reach(third),long=Math.max(least,a1-a0),low=Math.min(...l.map(i=>sprays[i].low));
     // Two that cross: from any side one of them faces the eye.
     const turn=.35+.5*random();
     for (const [way,half,mid] of [[norm(add([right[0]*Math.cos(turn),right[1]*Math.cos(turn),right[2]*Math.cos(turn)],third,Math.sin(turn))),Math.max(b1-b0,(c1-c0)*.8),(b0+b1)/2],
       [norm(add([-right[0]*Math.sin(turn),-right[1]*Math.sin(turn),-right[2]*Math.sin(turn)],third,Math.cos(turn))),Math.max(c1-c0,(b1-b0)*.8),(c0+c1)/2]]) {
-      const p=add(add(m,axis,a0-long*.02),way,mid*.5),s={p,dir:axis,right:way,l:long*1.04,w:Math.max(long*.62,half*1.02),low:low+.2};
+      const p=add(add(m,axis,a0-long*.02),way,mid*.5),s={p,dir:axis,right:way,l:long*1.04,w:Math.max(long*.62,half*1.02),low:low+over};
       put(out,s,{layer,rank:0,flex:.4+.3*random(),flags:FLAG.leaf|FLAG.square|FLAG.bough,near:shade.see(add(p,axis,s.l*.2)),tip:shade.see(add(p,axis,s.l*.85)),R});
       // Which of them would go first, were there fewer: none do (kept in rank 0), but the season needs them told apart.
       out.list.at(-1).order=stratum(k++,.3);
@@ -188,12 +189,10 @@ function boughs(out,tree,kind,sprays,shade,random) {
   return many;
 }
 
-/** Trunk, limbs and twigs. Branches are followed from the ground along the thicker fork: each is one tapering length. */
-function wood(out,tree,kind,shade,random) {
-  const {nodes,foot}=tree,layer=LAYER[kind.bark],tile=kind.tile,kids=nodes.map(()=>[]);
-  nodes.forEach((o,i)=>{if (o.parent>=0) kids[o.parent].push(i);});
-  const starts=[],chains=[];
-  nodes.forEach((o,i)=>{if (o.parent<0) starts.push([i]);});
+/** Branches followed from the ground along the thicker fork: each is one tapering length, as a list of its joints. */
+export function chainsOf(nodes) {
+  const kids=nodes.map(()=>[]),starts=[],chains=[];
+  nodes.forEach((o,i)=>{if (o.parent>=0) kids[o.parent].push(i);else starts.push([i]);});
   while (starts.length) {
     const chain=starts.pop();
     for (;;) {
@@ -206,6 +205,12 @@ function wood(out,tree,kind,shade,random) {
     }
     chains.push(chain);
   }
+  return chains;
+}
+
+/** Trunk, limbs and twigs. */
+function wood(out,tree,kind,shade,random) {
+  const {nodes,foot}=tree,layer=LAYER[kind.bark],tile=kind.tile,chains=chainsOf(nodes);
   const seen=new Map(),lit=i=>{let v=seen.get(i);if (v===undefined) seen.set(i,v=light(shade.see(nodes[i].p)[0]));return v;};
   for (const chain of chains) {
     const first=nodes[chain[0]],stem=first.parent<0;
@@ -238,8 +243,8 @@ function wood(out,tree,kind,shade,random) {
 }
 
 /** A length of thin branch as one quad: its middle line and its radius; the shader turns it to the eye. */
-function ribbon(out,a,b,{layer,tile,along,lit}) {
-  const d=sub(b.p,a.p),l=len(d),axis=norm(d),side=perpendicular(axis,.7),c=[],r1=Math.max(.0045,a.r),r2=Math.max(.0035,b.r);
+export function ribbon(out,a,b,{layer,tile,along,lit,fine=.0045}) {
+  const d=sub(b.p,a.p),l=len(d),axis=norm(d),side=perpendicular(axis,.7),c=[],r1=Math.max(fine,a.r),r2=Math.max(fine*.78,b.r);
   for (const [s,q,r,v] of [[-1,a,r1,along],[1,a,r1,along],[1,b,r2,along+l],[-1,b,r2,along+l]]) c.push({p:add(q.p,side,s*r),n:axis,u:s<0?0:1,v:(v/tile)%8+(v>along?0:0),ao:lit(q.i)*.92,root:q.p});
   // The bark must not run backwards where the tile count wraps.
   const v0=(along/tile)%8;c[0].v=c[1].v=v0;c[2].v=c[3].v=v0+l/tile;
@@ -309,8 +314,8 @@ export const WORDS=8;
 export const QUADS=2816;
 const u16=v=>Math.max(0,Math.min(65535,Math.round(v))),i8=v=>Math.round(clamp(v,-1,1)*127)+128;
 const place=v=>u16((v+16)/48*65535);
-export function pack(quads) {
-  if (quads.length>QUADS) quads=quads.slice(0,QUADS);
+export function pack(quads,most=QUADS) {
+  if (quads.length>most) quads=quads.slice(0,most);
   const data=new Uint32Array(quads.length*4*WORDS),ranks=new Float32Array(quads.length);
   quads.forEach((q,i)=>{
     ranks[i]=q.rank;
