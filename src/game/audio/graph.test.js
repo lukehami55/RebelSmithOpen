@@ -30,3 +30,35 @@ test('driving among traffic, beside a train and with the drone up starts every l
     audio.dispose();
   } finally {[globalThis.AudioContext,globalThis.Worker]=was;}
 });
+
+test('field audio needs visible, unpaused play and rejoins the shared bus after unmute',async t=>{
+  const was=[globalThis.AudioContext,globalThis.Worker,globalThis.document],started=[],requests=[],doc=new EventTarget();
+  globalThis.document=doc;
+  globalThis.AudioContext=class extends fakeContext(started) {
+    async decodeAudioData() {return {duration:30};}
+  };
+  globalThis.Worker=undefined;
+  t.mock.method(globalThis,'fetch',async url=>{
+    requests.push(url);
+    return {ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};
+  });
+  const audio=createAudio({world:{},hour:()=>12});
+  try {
+    const st={listener:{x:0,y:2,z:0,fx:0,fz:1},mode:'drive',surface:'road',speed:0,rpm:900,throttle:0,gear:1,carDistance:1,slide:0,effort:0,altitude:0,town:0,green:0,wet:1,time:1,inCar:true,rain:1};
+    const step=async()=>{audio.update(.15,st);await new Promise(r=>setImmediate(r));};
+    await import('./field.js');
+    audio.unlock();
+    audio.setPaused(true);await step();audio.setPaused(false);
+    audio.setMuted(true);await step();audio.setMuted(false);
+    doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));await step();
+    doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
+    audio.setShares({around:0});await step();
+    assert.equal(requests.length,0);
+    audio.setShares({around:1});await step();await step();await step();
+    assert.equal(requests.filter(x=>x.endsWith('roof.ogg')).length,1);
+    assert.ok(started.some(s=>s.loop && s.loopEnd-s.loopStart===29));
+  } finally {
+    audio.dispose();
+    [globalThis.AudioContext,globalThis.Worker,globalThis.document]=was;
+  }
+});
