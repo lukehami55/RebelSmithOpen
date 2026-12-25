@@ -62,9 +62,10 @@ function tileRange(bounds, zoom) {
 
 const RELEASE_URL='https://release.invalid/overture';
 const releaseStore=()=>globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
-async function heldRelease(store) {
+/** old: also a name past its week, as long as the catalogue once gave it. */
+async function heldRelease(store,old=false) {
   const r=await store?.match(RELEASE_URL).catch(()=>null);
-  return r && Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for'))?r.text():null;
+  return r && (old?r.headers.get('x-told')!=='0':Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for')))?r.text():null;
 }
 
 export class MapSource {
@@ -95,8 +96,10 @@ export class MapSource {
         const version=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
         if (/^\d{4}-\d{2}-\d{2}\.\d+$/.test(version)) name=version;
       } catch {context.signal.throwIfAborted();}
-      await store?.put(RELEASE_URL,new Response(name ?? RELEASE,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5)}})).catch(()=>{});
-      return name ?? RELEASE;
+      // The catalogue is silent: the release this browser read last makes the same streets again, the one the app was built with may not.
+      const last=name?null:await heldRelease(store,true),out=name ?? last ?? RELEASE;
+      await store?.put(RELEASE_URL,new Response(out,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5),'x-told':name || last?'1':'0'}})).catch(()=>{});
+      return out;
     };
     this.releaseName=await sharedRead(this.pending,'overture/latest',context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());
     return this.releaseName;
