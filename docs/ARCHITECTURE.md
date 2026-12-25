@@ -115,8 +115,8 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
   the far country stands in for the rest (`entryTiles`, `horizon.shown`). Until then the line and the workers serve these alone (`world.awaited`,
   `horizon.update`), and shelved files share the line by urgency (`Share` in net-queue.js). The view is guessed from the street lines
   (`guessStart`) before the ground is known; the guess orders work and decides nothing.
-- What was not standing at the start (`world.late`) goes in behind the player, or so far off that it does not show (`reveal.js` `unnoticed`); only what
-  the player is about to reach goes in regardless.
+- A tile that stands only when it is already within the range tiles are shown at (`world.late`: all that were not made at the start, and any the work
+  falls behind on) goes in behind the player, or where it is too small to show (`reveal.js` `unnoticed`); within 210 m or six seconds it goes in regardless.
 - Heights come from the seamless 1 m survey, else from the published 1 m survey files (newest flight first), and only then from the mosaic
   service, which is made of the same files and takes 1 to 20 s a sheet (`data/elevation-blocks.js`). Survey points are fetched ahead by coarse heights
   (`LidarSource.ahead`); which are used is still decided by the true ones.

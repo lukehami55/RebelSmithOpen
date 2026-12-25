@@ -85,9 +85,8 @@ export class Share {
   get forFar() {return this.far<this.at/4;}
 }
 
-// What only the far country asks for (net.js RANK.near, RANK.far).
-const forFar=job=>job.wants.length>0 && job.wants.every(w=>w.rank<-5 || w.rank>10);
 
+const APRON=28; // metres: under that of a height sheet, over that of a photo
 const hintKey=([w,s])=>`${w.toFixed(4)},${s.toFixed(4)}`;
 export class NetQueue {
   /** send(job) starts a job; the owner calls done(job) when it has ended. */
@@ -129,8 +128,13 @@ export class NetQueue {
       // One photo covers four tile centres and a height sheet covers sixteen.
       // Ignore the narrow sampling apron. Small reads use their own centre.
       const [w,n,e,s]=box;
-      const left=Math.ceil(w/TILE-.5),right=Math.floor(e/TILE-.5);
-      const top=Math.ceil(n/TILE-.5),bottom=Math.floor(s/TILE-.5);
+      let left=Math.ceil(w/TILE-.5),right=Math.floor(e/TILE-.5);
+      let top=Math.ceil(n/TILE-.5),bottom=Math.floor(s/TILE-.5);
+      if (this.player.waited && right>left && bottom>top) {
+        // Someone waits: a height sheet is wanted for the tiles along its edge too, which are not made without its apron (DEM_PAD).
+        left=Math.floor((w+APRON)/TILE);right=Math.ceil((e-APRON)/TILE)-1;
+        top=Math.floor((n+APRON)/TILE);bottom=Math.ceil((s-APRON)/TILE)-1;
+      }
       if (right<left || bottom<top) {
         eta=Math.min(eta,deadlines.get(`${Math.floor((w+e)/(2*TILE))},${Math.floor((n+s)/(2*TILE))}`) ?? Infinity);
       } else if ((right-left+1)*(bottom-top+1)<=deadlines.size) {
@@ -211,21 +215,24 @@ export class NetQueue {
     lane.active++;
     if (lane.shelved) {
       this.share.open++;
-      if (job.far=forFar(job)) this.share.far++;
+      if (job.far=this.forFar(job)) this.share.far++;
     }
     this.send(job);
   }
+  /** Does only the far country ask for it (net.js RANK.near, RANK.far), and for ground of its own? */
+  forFar(job) {return job.wants.length>0 && job.wants.every(w=>(w.rank<-5 || w.rank>10) && !(w.geo && this.origin && this.need(w.geo)<0));}
   /** The files wanted soonest of all shelves, as many as the line carries. */
   deal(now) {
     while (!this.share.full) {
       let near=null,far=null;
       for (const lane of this.lanes.values()) {
         if (!lane.shelved || !this.room(lane) || lane.breaker.resting(now) || lane.health.down(now)) continue;
-        const a=this.soonest(lane,job=>!forFar(job)),b=this.soonest(lane,forFar);
+        const a=this.soonest(lane,job=>!this.forFar(job)),b=this.soonest(lane,job=>this.forFar(job));
         if (a && !(a.score>=near?.score)) near={...a,lane};
         if (b && !(b.score>=far?.score)) far={...b,lane};
       }
-      const next=far && (this.share.forFar || !near)?far:near;
+      // Below nought are the tiles the player waits for (world.js first()): what nobody waits for goes after the far country.
+      const next=far && (this.share.forFar || !(near?.score<0))?far:near;
       if (!next) return;
       this.start(next.lane,next.lane.waiting.splice(next.at,1)[0]);
     }

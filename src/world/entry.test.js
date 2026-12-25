@@ -71,6 +71,9 @@ test('a tile that came late takes its place only where nobody can tell, near onl
   assert.equal(r.unnoticed({...tile(0,-2),key:'0,2'},300,1e5),true); // behind
   world.mend.hidden=()=>false; // its shadow falls into the picture
   assert.equal(r.unnoticed({...tile(0,-2),key:'0,2'},300,1e5),false);
-  world.player={vx:30,vz:0};
-  assert.equal(r.unnoticed(tile(0,1),250,1e5),true);
+  world.player={vx:40,vz:0};
+  assert.equal(r.unnoticed(tile(0,1),250,1e5),false);
+  assert.equal(r.at(tile(0,1),235),true); // six seconds away
+  world.player={vx:58,vz:0};
+  assert.equal(r.unnoticed(tile(0,1),250,1e5),true); // in the air
 });

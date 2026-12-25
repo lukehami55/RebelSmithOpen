@@ -111,8 +111,9 @@ export class World {
     this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
     this.look=null; // someone is about to arrive, and this is their first view (entry.js lookOf): what it shows is made first
+    this.patching=false; // some of the far country the first view shows is still to come (horizon.js)
     this.awaited=null; // the tiles the player waits for before they are let in: nothing goes before these
-    this.late=new Set(); // tiles that were not standing when the player came in: they are put in unnoticed (reveal.js)
+    this.late=new Set(); // tiles that were not standing when the player came in, or came near: they are put in unnoticed (reveal.js)
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
     this.destroyed=new Set(); // ids of things the player has brought down
@@ -172,7 +173,7 @@ export class World {
     this.stages.reset();
     this.mend.reset();
     this.anchors=[];
-    this.summoned=this.look=this.awaited=null;
+    this.summoned=this.look=this.awaited=null;this.patching=false;
     this.late.clear();
     this.scouted.clear();
     this.scouting=0;
@@ -302,8 +303,9 @@ export class World {
     for (const key of this.wantedAt.keys()) if (!listed.has(key) && !this.pending.has(key)) this.wantedAt.delete(key);
     for (const [key,f] of this.failed) if (!listed.has(key) && now-f.at>LIMIT) this.failed.delete(key);
     const only=this.quick && this.awaited,early=p=>/sent|fetch/.test(p.stage);
-    // All that the line and the workers can do is done for the tiles the player waits for, until the last of these has its sources.
-    const held=only && [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k))));
+    // All that the line and the workers can do is done for the tiles the player waits for, until the last of these has its sources
+    // and the far country of the first view stands.
+    const held=only && (this.patching || [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k)))));
     if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && early(p)) this.cancel(p,'not awaited',player);
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
@@ -311,7 +313,7 @@ export class World {
       const fail=this.failed.get(t.key);
       return !fail || now-fail.at>restAfter(fail.count);
     });
-    const loads=this.workers.map(()=>0),most=this.depth;
+    const loads=this.workers.map(()=>0),most=held?Math.max(this.depth,Math.ceil(only.size/this.workers.length)):this.depth; // all the awaited may ask at once
     const installing=installingKeys(this.queue,this.quick,most*loads.length);
     for (const p of this.pending.values()) if (p.worker>=0 && !installing?.has(p.key)) loads[p.worker]++;
     // Workers and the picture share one memory and slow each other: while nothing is wanted within four times the work of a tile,
@@ -500,7 +502,9 @@ export class World {
     tile.trace={...data.trace,wanted:Math.round(performance.timeOrigin+(this.wantedAt.get(data.key) ?? job.at)),asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
     this.wantedAt.delete(data.key);
     this.fresh=tile;
-    if (!tile.waiting && (this.quick || !this.focus || this.reveal.at(tile,gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)))) this.reveal.show(tile);
+    const gap=this.focus?gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz):0;
+    if (!this.quick && gap<this.radius) this.late?.add(tile.key);
+    if (!tile.waiting && (this.quick || this.reveal.at(tile,gap))) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
     if (this.stream.firstControlMs!==null && this.stream.active) this.stream.installs.add(performance.now()-began);
@@ -539,6 +543,7 @@ export class World {
     const tile=this.tiles.get(key);
     if (!tile) return;
     this.tiles.delete(key);
+    this.late?.delete(key);
     this.spillOver(tile,false);
     this.root.remove(tile.group);
     tile.group.traverse(o=>o.geometry?.dispose());

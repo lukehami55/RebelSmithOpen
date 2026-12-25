@@ -354,6 +354,8 @@ test('a survey sheet inherits the earliest flight deadline across all its tiles,
   for (let i=0;i<30;i++) many.set(`${i},-1`,.1);
   q.player={...still,deadlines:many};
   assert.equal(q.need(sheet),.2);
+  q.player={...still,deadlines,waited:true};
+  assert.equal(q.need(sheet),0,'while someone waits, its apron counts: the tile beside it is not made without it');
   q.player=still;
   assert.ok(q.need(sheet)>.4);
 });

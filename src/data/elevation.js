@@ -51,10 +51,10 @@ export class ElevationSource {
     this.surveys = new Map();
     this.surveyPending = new Map();
     this.heads = new Map();
-    // Reserve two of the six range slots for the fallback. An incomplete
-    // set of survey requests cannot keep the lower-resolution read queued.
-    this.readFineRange = rangeReadQueue(4);
-    this.readCoarseRange = rangeReadQueue(2);
+    // Which read goes first is for the network worker to say, which knows where the player is: wide enough here that they all get there.
+    // The fallback has its own, so that surveys which do not come cannot keep it waiting.
+    this.readFineRange = rangeReadQueue(24);
+    this.readCoarseRange = rangeReadQueue(4);
   }
 
   async seamlessProduct(name,context) {
@@ -140,14 +140,12 @@ ${from}`;
       url,
       request:async options => {
         const requestSignal=AbortSignal.any([signal,options.signal ?? signal]);
-        const key=url+'\n'+new Headers(options.headers).get('range');
         // The reader walks a file's headers a few bytes at a time, each a round trip: they are read by the block.
         const small=await this.header(url,options.headers,requestSignal,readRange);
         if (small) return small;
-        return sharedRead(this.rangePending,key,requestSignal,sharedSignal=>
-          readRange(sharedSignal,()=>{
-            return elevationRange(url,options.headers,sharedSignal,this.count,places.get(options.signal));
-          }));
+        // One piece of a file may serve several sheets, and the nearest of them says when it is wanted: each asks for itself, and the
+        // network worker sends one request for all.
+        return readRange(requestSignal,()=>elevationRange(url,options.headers,requestSignal,this.count,places.get(options.signal)));
       },
     },{allowFullFile:false},signal);
     const reference=await tiff.getImage();

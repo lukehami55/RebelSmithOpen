@@ -401,7 +401,8 @@ function guess() {
     if (!p) return;
     pass.start=p;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    world.awaited=entryTiles(world.needed(home.x,home.z),p,firstViews({...p,y:0}),()=>0);
+    // A little to either side, and with houses on it: a tile too many costs less than one too few.
+    world.awaited=entryTiles(world.needed(home.x,home.z),p,[-.1,.1].flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
   });
 }
 function enter() {

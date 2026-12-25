@@ -202,6 +202,7 @@ export class Horizon {
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
+    this.world.patching=Boolean(this.world.quick && look && wanted.length+this.pending.size);
     // Behind the loading screen a tile worker with no tile in hand makes distant patches too, two at a time: the last tiles keep only some
     // of them busy, and the player waits for the near ring as well. In play they are left free for the tiles ahead.
     const {distance,workers=[],quick}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);

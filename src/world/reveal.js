@@ -6,9 +6,9 @@ import {NOTICE,sizeInPicture} from './entry.js';
 // over the AHEAD metres before that.
 export const SOON=300;
 const SHOW=70,AHEAD=220,LOAD=1.6e6;
-// A tile that was still being made when the player came in waits until it can take its place unnoticed, but not nearer than HOLD, nor
-// for someone who comes at it faster than FAST (m/s).
-const HOLD=210,FAST=26,ASK=120; // ASK: ms between two looks at one tile
+// A tile that comes late (world.late: still being made when the player came in, or when it came near) waits until it can take its place
+// unnoticed, but not nearer than HOLD metres or REACH seconds, nor for someone faster than FAST (m/s).
+const HOLD=210,REACH=6,FAST=45,ASK=120; // ASK: ms between two looks at one tile
 
 export class Reveal {
   constructor(world) {
@@ -16,11 +16,12 @@ export class Reveal {
     this.staging=null; // a tile whose buffers are on their way to the card
   }
   /** Is this tile so near that it is drawn as it comes? */
-  at(tile,gap) {return this.world.quick || gap<(this.world.late?.has(tile.key)?HOLD:SOON);}
+  at(tile,gap) {return this.world.quick || gap<(this.world.late?.has(tile.key)?Math.min(SOON,Math.max(HOLD,this.speed*REACH)):SOON);}
+  get speed() {const p=this.world.player;return Math.hypot(p?.vx ?? 0,p?.vz ?? 0);}
   /** May it take the far country's place now? Always, unless it came late (world.late): then where nobody can tell. */
   unnoticed(tile,gap,now=performance.now()) {
     const w=this.world;
-    if (!w.late?.has(tile.key) || !w.view || gap>w.radius || Math.hypot(w.player?.vx ?? 0,w.player?.vz ?? 0)>FAST) return true;
+    if (!w.late?.has(tile.key) || !w.view || gap>w.radius || this.speed>FAST) return true;
     if (now<(tile.askAt ?? 0)) return false;
     tile.askAt=now+ASK;
     if (!tile.lies) {
