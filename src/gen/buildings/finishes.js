@@ -135,6 +135,8 @@ export function homeTower(p,height,random) {
   return {year,age:'new',style:weighted(random,[[8,4],[1,2],[4,2],[3,height>45?3:.4]]),clad:weighted(random,[[2,4.5],[1,2.4],[3,1.8]]),every:3};
 }
 
+// The pressed and common brick of the old city rows: redder and darker than what is laid now.
+const ROW_BRICK=['#8a4636','#7d3f33','#93503c','#74403a','#8f5a48','#6b3a33'].map(rgb);
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
   const b=p.b,random=rng(hashString(String(b.parentId ?? b.family ?? b.id))^0x77);
@@ -272,7 +274,7 @@ export function finishOf(p) {
     case 'canopy': finish={roof:{colour:p.fuel?ROOFS.membrane[1]:ROOFS.gravel[1],code:p.fuel?ROOF.membrane:ROOF.seam},band:pick(random,ACCENT)};break;
     default: {
       // Rows are built together: one brick, one cornice.
-      const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowBrick=brickColour(together),rowTrim=together()<.5,rowChance=together();
+      const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowMade=brickColour(together),rowTrim=together()<.5,rowChance=together(),rowBrick=row && !(p.built?.year>=1946) && !['california','desert','florida'].includes(g) && together()<.72?pick(together,ROW_BRICK):rowMade;
       // Since the sixties a row is walled like the houses of its place and years, with rather more brick.
       const late=row && p.built?.year>=1965,own=late?wallShares(p.built)?.brick ?? .3:0;
       const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
