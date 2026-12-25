@@ -208,7 +208,8 @@ function onceInARow(shops,out) {
 const rank=(p,d)=>p.confidence+(p.brand?.1:0)+(recipeFor(p)?.fuel?.3:0)-d*.008;
 /** Two businesses of one trade recorded at one spot: the surer is the one there now. */
 const renamed=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)<7 && a.category && (a.category===b.category || isFuel(a) && isFuel(b) && a.confidence-b.confidence>.04);
-function tenant(place) {
+/** A record as the kits take it: what to letter, and whose recipe. */
+export function tenant(place) {
   const recipe=recipeFor(place);
   return {text:recipe?.text || signText(place) || recipe?.label || kindWord(place.category),brand:recipe?.id ?? '',place,x:place.x,z:place.z,
     food:/(?:^|[_ ])(?:restaurant|eatery|coffee|coffeeshop|cafe|bakery|bar|pub|bistro|ice_cream|pizzeria|pizza|sandwich|fast_food)(?:[_ ]|$)/.test([place.category,...(place.kinds ?? [])].join(' '))};

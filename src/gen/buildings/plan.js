@@ -18,7 +18,8 @@ import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
-import {assignPlaces,isFuel,recipeFor} from '../brands/match.js';
+import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
+import {premisesOf} from './premises.js';
 import {fold,signText,unfit} from '../brands/names.js';
 import {wharves} from './waterfront.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -367,9 +368,17 @@ function bigStore(r,biz) {
 function trade(records,places) {
   if (!places.length) return;
   for (const r of records) if (namedBranch(r,places)) r.kind='pad';
+  const own=premisesOf(records,places);
+  for (const [r,q] of own) if (q.kind!==r.kind) {r.kind=q.kind;r.parts=null;}
   const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>({id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? ''})),places);
   for (const r of records) {
-    const biz=r.b.part?null:given.get(r.b.id);
+    const biz=r.b.part?null:given.get(r.b.id),sole=own.get(r);
+    if (sole) {
+      const t=tenant(sole.place);
+      r.biz={anchor:t,tenants:[t],centre:'',fuel:Boolean(biz?.fuel) || sole.type==='fuel'};
+      r.premises=sole.type;
+      continue;
+    }
     if (!biz) continue;
     r.biz=biz;
     // An inn with a restaurant and an agency in it is still an inn.
