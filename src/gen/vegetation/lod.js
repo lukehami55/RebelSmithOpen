@@ -109,9 +109,14 @@ export class VegetationLod {
     scene.add(this.group);
     this.tiles=new Map();
     this.owed=[];
+    // Per form, while no individual comes in: those of it the atlas has, and how many other forms it has none of.
+    this.met=new Map();this.metAt=-1;
     this.late=new Set();
     this.arriving=new Map();
     this.cells=[];
+    // Of each: x, y, z and the square of the distance past which nothing of it is drawn or casts. Ten thousand cells are looked over every
+    // frame, and nearly all are too far: one array instead of as many objects.
+    this.places=new Float64Array(0);this.placed=null;
     // The same cells by the 32 m square they stand in, each with its number in the order they came: see about().
     this.squares=new Map();
     this.serial=0;
@@ -147,7 +152,11 @@ export class VegetationLod {
     // Bushes are models at every distance.
     if (form.group==='shrub') return want;
     if (!this.layers.has(want)) {
-      const had=models.filter(m=>this.layers.has(m)),spare=Object.values(this.prototypes.forms).filter(f=>f.models && f!==form && !f.models.some(m=>this.layers.has(m))).length;
+      // Asked by every tree of a wood once the atlas is full: counted again only when an individual has come in.
+      if (this.metAt!==this.layers.size) {this.metAt=this.layers.size;this.met.clear();}
+      let known=this.met.get(form);
+      if (!known) this.met.set(form,known={had:models.filter(m=>this.layers.has(m)),spare:Object.values(this.prototypes.forms).filter(f=>f.models && f!==form && !f.models.some(m=>this.layers.has(m))).length});
+      const {had,spare}=known;
       if (had.length && atlas.used+this.owed.length+spare>=atlas.room) return had[hashPoint(Math.round(x*20),Math.round(z*20),313)%had.length];
       this.layers.set(want,atlas.used+this.owed.length);
       this.owed.push(want);
@@ -157,58 +166,66 @@ export class VegetationLod {
   bakeOwed() {
     if (this.owed.length) this.prototypes.impostor.bake(this.owed.splice(0));
   }
-  /** Row as drawn: a grown tree's yaw says which individual it is. -> impostor layer */
-  settle(form,row) {
+  /** The row at o as drawn: a grown tree's yaw says which individual it is. -> impostor layer */
+  settle(form,data,o) {
     if (!form.models) return this.prototypes.impostor.index[form.name];
-    const model=this.modelFor(form,row[0],row[2]);
-    row[3]=withModel(row[3],model);
+    const model=this.modelFor(form,data[o],data[o+2]);
+    data[o+3]=withModel(data[o+3],model);
     return this.layers.get(model);
   }
 
   /** packets: InstancePacket[] from generateVegetation for one tile. Unknown kinds are ignored. */
   addTile(key,packets) {
     this.removeTile(key);
-    const cells=new Map(),trees=[],distant=[];
-    for (const {kind:named,count,data} of packets) {
+    // Tens of thousands of plants in a wood: they are copied a packet at a time and then only pointed at.
+    const cells=new Map(),order=[],near=[],distant=[];
+    for (const {kind:named,count:sent,data:rows} of packets) {
+      const data=rows.slice(0,sent*STRIDE);
+      let count=sent;
       if (named===FAR_KIND) {
-        for (let i=0;i<count;i++) {const row=data.slice(i*STRIDE,i*STRIDE+STRIDE);distant.push([this.settle(this.kinds[TREES[row[7]]].form,row),row]);}
+        const layers=new Uint8Array(count);
+        for (let i=0,o=0;i<count;i++,o+=STRIDE) layers[i]=this.settle(this.kinds[TREES[data[o+7]]].form,data,o);
+        distant.push({layers,data,count});
         continue;
       }
       const kind=named.replace(/^veg:/,''),k=this.kinds[kind];
       if (!k) continue;
-      const tint=k.form.tint;
-      for (let i=0;i<count;i++) {
-        const o=i*STRIDE,id=`${kind}:${Math.floor(data[o]/CELL)},${Math.floor(data[o+2]/CELL)}`;
-        let cell=cells.get(id);
-        if (!cell) cells.set(id,cell={kind:k,rows:[],square:squareOf(Math.floor(data[o]/CELL),Math.floor(data[o+2]/CELL))});
-        const row=data.slice(o,o+STRIDE);
-        if (this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
-        if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
-        cell.rows.push(row);
-        if (k.form.group==='tree') trees.push([this.settle(k.form,row),row]);
-        else if (k.form.models) this.settle(k.form,row);
+      if (this.felling.gone.length) {
+        count=0;
+        for (let i=0,o=0;i<sent;i++,o+=STRIDE) if (!this.felling.isGone(data[o],data[o+2])) data.copyWithin(STRIDE*count++,o,o+STRIDE);
       }
+      const {tint,group,models}=k.form,layers=group==='tree'?new Uint8Array(count):null;
+      let own=cells.get(kind),cell=null;
+      if (!own) cells.set(kind,own=new Map());
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {
+        const square=squareOf(Math.floor(data[o]/CELL),Math.floor(data[o+2]/CELL));
+        if (cell?.square!==square && !(cell=own.get(square))) {own.set(square,cell={kind:k,rows:[],square});order.push(cell);}
+        if (tint) for (let c=0;c<3;c++) data[o+8+c]*=tint[c];
+        cell.rows.push(data,o);
+        if (layers) layers[i]=this.settle(k.form,data,o);
+        else if (models) this.settle(k.form,data,o);
+      }
+      if (layers && count) near.push({layers,data,count});
     }
     this.bakeOwed();
     const list=[];
-    for (const {kind,rows,square} of cells.values()) {
-      const data=new Float32Array(rows.length*STRIDE);
-      const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
-      let tall=0,stretch=0;
-      rows.forEach((row,i)=>{
-        data.set(row,i*STRIDE);
-        const h=kind.form.height*row[5],w=h*.8+2;
-        for (let a=0;a<3;a++) {box[a]=Math.min(box[a],row[a]-(a===1?1:w));box[a+3]=Math.max(box[a+3],row[a]+(a===1?h+1:w));}
-        tall=Math.max(tall,h);
-        stretch=Math.max(stretch,this.stretch(kind.form,row[5]));
-      });
-      const x=(box[0]+box[3])/2,y=(box[1]+box[4])/2,z=(box[2]+box[5])/2;
-      list.push({tile:key,kind,data,count:rows.length,x,y,z,r:Math.hypot(box[3]-x,box[4]-y,box[5]-z),reach:kind.reach*stretch,square,serial:this.serial++});
+    for (const {kind,rows,square} of order) {
+      const count=rows.length/2,data=new Float32Array(count*STRIDE),{form}=kind;
+      let w=Infinity,n=Infinity,low=Infinity,e=-Infinity,s=-Infinity,top=-Infinity,stretch=0;
+      for (let i=0;i<count;i++) {
+        const from=rows[i*2],o=rows[i*2+1],to=i*STRIDE;
+        for (let q=0;q<STRIDE;q++) data[to+q]=from[o+q];
+        const x=data[to],y=data[to+1],z=data[to+2],h=form.height*data[to+5],out=h*.8+2;
+        w=Math.min(w,x-out);e=Math.max(e,x+out);n=Math.min(n,z-out);s=Math.max(s,z+out);low=Math.min(low,y-1);top=Math.max(top,y+(h+1));
+        stretch=Math.max(stretch,this.stretch(form,data[to+5]));
+      }
+      const x=(w+e)/2,y=(low+top)/2,z=(n+s)/2;
+      list.push({tile:key,kind,data,count,x,y,z,r:Math.hypot(e-x,top-y,s-z),reach:kind.reach*stretch,square,serial:this.serial++});
     }
     this.cells.push(...list);
     for (const c of list) {const all=this.squares.get(c.square);if (all) all.push(c);else this.squares.set(c.square,[c]);}
     const meshes=[];
-    if (trees.length) meshes.push(this.impostors(key,trees,this.prototypes.impostor.material));
+    if (near.length) meshes.push(this.impostors(key,near,this.prototypes.impostor.material));
     if (distant.length) meshes.push(this.impostors(key,distant,this.prototypes.impostor.farMaterial));
     this.tiles.set(key,{meshes});
   }
@@ -223,25 +240,30 @@ export class VegetationLod {
     },remove:key=>{this.arriving.delete(key);this.removeTile(key);}};
   }
 
-  impostors(key,trees,material) {
-    const g=new THREE.InstancedBufferGeometry(),data=new Float32Array(trees.length*STRIDE),index=new Uint8Array(trees.length);
-    const box=new THREE.Box3(),p=new THREE.Vector3();
-    let pad=12;
-    trees.forEach(([form,row],i)=>{
-      data.set(row,i*STRIDE);
-      index[i]=form;
-      const extent=this.prototypes.impostor.atlas?.forms[form];
+  /** lists: [{layers (which impostor each is), data (rows), count}] */
+  impostors(key,lists,material) {
+    const count=lists.reduce((n,l)=>n+l.count,0),g=new THREE.InstancedBufferGeometry();
+    let {data,layers:index}=lists[0];
+    if (lists.length>1 || data.length!==count*STRIDE) {
+      data=new Float32Array(count*STRIDE);index=new Uint8Array(count);
+      let at=0;
+      for (const l of lists) {data.set(l.data.subarray(0,l.count*STRIDE),at*STRIDE);index.set(l.layers.subarray(0,l.count),at);at+=l.count;}
+    }
+    const forms=this.prototypes.impostor.atlas?.forms;
+    let pad=12,x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+    for (let i=0,o=0;i<count;i++,o+=STRIDE) {
+      const x=data[o],z=data[o+2],extent=forms?.[index[i]];
+      let low=data[o+1],high=low+40;
       if (extent) {
-        const h=extent.x*row[5]*.5,r=extent.y*Math.max(row[4],row[6])*1.04;
+        const h=extent.x*data[o+5]*.5,r=extent.y*Math.max(data[o+4],data[o+6])*1.04;
         // Any camera or sun angle. The card's half height is at most
         // hypot(h,r), its half width at most r.
         pad=Math.max(pad,Math.sqrt(h*h+2*r*r));
-        box.expandByPoint(p.set(row[0],row[1]+h,row[2]));
-        return;
+        low+=h;high=low;
       }
-      box.expandByPoint(p.set(row[0],row[1],row[2]));
-      box.expandByPoint(p.set(row[0],row[1]+40,row[2]));
-    });
+      x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);y0=Math.min(y0,low);y1=Math.max(y1,high);
+    }
+    const box=new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
     g.setIndex(this.quad.index);
     g.setAttribute('position',this.quad.getAttribute('position'));
     g.setAttribute('normal',this.quad.getAttribute('normal'));
@@ -251,7 +273,7 @@ export class VegetationLod {
     g.setAttribute('iScale',new THREE.InterleavedBufferAttribute(buffer,4,4));
     g.setAttribute('iTint',new THREE.InterleavedBufferAttribute(buffer,4,8));
     g.setAttribute('iForm',new THREE.InstancedBufferAttribute(index,1));
-    g.instanceCount=trees.length;
+    g.instanceCount=count;
     g.boundingBox=box.expandByScalar(pad);
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
     const mesh=new THREE.Mesh(g,material);
@@ -357,8 +379,11 @@ export class VegetationLod {
     for (const p of this.casters) p.count=0;
     for (const b of buckets) b.length=0;
     let instances=0,seen=0;
-    for (const c of this.cells) {
-      const dx=c.x-eye.x,dy=c.y-eye.y,dz=c.z-eye.z,far=Math.sqrt(dx*dx+dy*dy+dz*dz)-c.r;
+    const {x:ex,y:ey,z:ez}=eye,{cells}=this,places=this.place();
+    for (let i=0,o=0;i<cells.length;i++,o+=4) {
+      const dx=places[o]-ex,dy=places[o+1]-ey,dz=places[o+2]-ez,d2=dx*dx+dy*dy+dz*dz;
+      if (d2>places[o+3]) continue;
+      const c=cells[i],far=Math.sqrt(d2)-c.r;
       if (c.kind.shadow && far<SHRUB_SHADOW) this.castFrom(c,eye);
       if (far>c.reach) continue;
       sphere.center.set(c.x,c.y,c.z);
@@ -390,6 +415,16 @@ export class VegetationLod {
     this.stats.ms=performance.now()-started;
   }
 
+  place() {
+    const {cells}=this;
+    // Tiles come and go as whole lists: the list and its length tell.
+    if (this.placed===cells && this.placedCount===cells.length) return this.places;
+    if (this.places.length<cells.length*4) this.places=new Float64Array(cells.length*6);
+    const p=this.places;
+    cells.forEach((c,i)=>{const most=Math.max(c.reach,c.kind.shadow?SHRUB_SHADOW:0)+c.r;p[i*4]=c.x;p[i*4+1]=c.y;p[i*4+2]=c.z;p[i*4+3]=most*most*1.000001;});
+    this.placed=cells;this.placedCount=cells.length;
+    return p;
+  }
   castFrom(c,eye) {
     const {data,count,kind}=c;
     for (let i=0,o=0;i<count;i++,o+=STRIDE) {
