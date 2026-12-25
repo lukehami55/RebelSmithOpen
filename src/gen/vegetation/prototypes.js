@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
 import {TREE_REFERENCE} from './glsl.js';
 import {CROP_BEDS} from './crop-forms.js';
-import {createFoliageDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
+import {SHADOWED,createFoliageDepth,createGroveDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {createAtlas} from './atlas.js';
-import {createGrove} from './grove.js';
+import {createGroves} from './grove.js';
+import {BUSHES,LOW} from './bushes.js';
 import {KINDS} from './kinds.js';
 import {LAYER} from './layers.js';
 import {FORM_TINT,buildForm} from './forms.js';
@@ -18,12 +19,13 @@ import {coverOf,gainOf,growOf} from './calibration.js';
 // then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
 // `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]}},
-  balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]}},
-  low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]}},
+  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:13,cuts:[21,36,66],out:[180,245]}},
+  balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:10,cuts:[17,30,52],out:[140,195]}},
+  low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:8,cuts:[14,26],out:[95,135]}},
 };
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
-const THIN={tree:1.4,shrub:1.6},LEAST={tree:.05,shrub:.16};
+// Bushes thin as the shrubs that are not grown do, down to their branch cards.
+const THIN={tree:1.4,shrub:1.6,bush:1.5},LEAST={tree:.05,shrub:.16,bush:.1};
 /** Impostor layers: every individual of a plain mixed town has its own; where more kinds meet, some stand for others (lod.js modelFor). */
 const ROOM={high:56,balanced:40,low:32};
 /** How a model thins: distance of full detail, how fast, least share kept. */
@@ -70,27 +72,38 @@ function extent(arrays) {
  * -> {forms:{name:{group,height,reference,tiers:[{name,range,geometry,material,triangles}],shadow:{geometry,depth},models?}}, grove, impostor, uniforms, textures, stats}
  */
 export async function createVegetationPrototypes({renderer,uniforms=createVegetationUniforms(),base='assets/vegetation/',textureSize=512,quality='balanced',tiers=TIERS[quality]}={}) {
-  const started=performance.now(),[grove,textures]=await Promise.all([createGrove({quality}),createVegetationTextures({renderer,size:textureSize,base})]),painted=performance.now();
+  const started=performance.now(),[{trees:grove,bushes},textures]=await Promise.all([createGroves({quality}),createVegetationTextures({renderer,size:textureSize,base})]),painted=performance.now();
   const forms={},stats={triangles:{}},t=tiers.tree,how=thinOf('tree',t);
   // Baked as the model stands midway through the hand-over, thinned as it is there.
   const handover=keepAt((t.impostor[0]+t.out[1])/2,how),reference=REFERENCE.tree,baked={};
-  const stretches=(group,ranks,geometry,make)=>{
-    const t=tiers[group],how=thinOf(group,t),stops=[0,...t.cuts,t.out[1]];
+  const stretches=(group,ranks,geometry,make,thin=group)=>{
+    const t=tiers[group],how=thinOf(thin,t),stops=[0,...t.cuts,t.out[1]];
     for (let i=1;i<stops.length;i++) {
       const last=i===stops.length-1,range=new THREE.Vector4(stops[i-1],stops[i-1],stops[i],stops[i]),n=ranks(keepAt(stops[i-1],how));
       make(i===1?'near':`d${stops[i-1]}`,range,geometry(n,i===1),n,how,new THREE.Vector4(0,0,last?t.out[0]:0,last?t.out[1]:0));
     }
   };
-  const shared=[];
-  stretches('tree',keep=>grove.quadsAt(keep),n=>grove.geometry(n),(name,range,geometry,n,how,fade)=>{
-    const detail=new THREE.Vector4(how.full,how.thin,0,how.least),size=new THREE.Vector2(reference,reference);
-    shared.push({name,range,geometry,triangles:n*2,material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,prepass:true,grove}),prepass:createFoliagePrepass({textures,uniforms,size,range:fade,detail,grove})});
-  });
+  const pulled=(grove,group,thin,forms)=>{
+    const list=[];
+    stretches(group,keep=>grove.quadsAt(keep,forms),n=>grove.geometry(n),(name,range,geometry,n,how,fade)=>{
+      const detail=new THREE.Vector4(how.full,how.thin,0,how.least),size=new THREE.Vector2(grove.reference,grove.reference);
+      list.push({name,range,geometry,triangles:n*2,material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,prepass:true,grove}),prepass:createFoliagePrepass({textures,uniforms,size,range:fade,detail,grove})});
+    },thin);
+    return list;
+  };
+  const shared=pulled(grove,'tree','tree',null),low=n=>LOW.has(n),high=n=>!LOW.has(n),depth=createGroveDepth({textures,uniforms,grove:bushes});
+  const [garden,shrubs]=[low,high].map(which=>({tiers:pulled(bushes,'bush','bush',which),shadow:{geometry:bushes.geometry(bushes.quadsAt(SHADOWED/1.28,which)),depth}}));
   for (const name of [...TREES,...SHRUBS]) {
     const group=TREES.includes(name)?'tree':'shrub',[height,radius]=FORM_SIZE[name];
     if (KINDS[name]) {
       forms[name]={name,group,height,radius,reference,tiers:shared,tint:null,shadow:null,models:grove.of[name],grove};
       stats.triangles[name]=Object.fromEntries(shared.map(t=>[t.name,t.triangles]));
+      continue;
+    }
+    if (BUSHES[name]) {
+      const own=LOW.has(name)?garden:shrubs;
+      forms[name]={name,group,height,radius,reference:bushes.reference,tiers:own.tiers,tint:(BUSHES[name].tint ?? [1,1,1]).map(v=>v*1.2),shadow:own.shadow,models:bushes.of[name],grove:bushes};
+      stats.triangles[name]=Object.fromEntries(own.tiers.map(t=>[t.name,t.triangles]));
       continue;
     }
     const built=buildForm(name),t=tiers[group],crop=Object.hasOwn(CROP_BEDS,name.replace(/End$/,''));
@@ -132,9 +145,9 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
     material:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4()}),
     farMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(),far:true}),shadow:createImpostorShadow({atlas,uniforms,textures})};
   stats.ms={paint:painted-started,geometry:built-painted,bake:performance.now()-built};
-  return {forms,grove,impostor,uniforms,textures,stats,renderer,
+  return {forms,grove,bushes,impostor,uniforms,textures,stats,renderer,
     dispose() {
-      textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
+      textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
       for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();}}
     }};
 }

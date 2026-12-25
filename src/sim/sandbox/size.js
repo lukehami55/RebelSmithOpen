@@ -2,7 +2,7 @@
 // One rule for every kit and every place: a thing's box and its matter give a size in metres, and a disc breaks what is
 // no larger than its limit. Nothing here knows a site, and no kind is listed that its box and matter already explain.
 import {MATTER,pieceRule} from '../../world/matter.js';
-import {BASE_FORM_SIZE} from '../../gen/vegetation/species.js';
+import {cropForms} from '../../gen/vegetation/crop-forms.js';
 
 /** Diameter (m) of an ordinary disc, and the largest there is. */
 export const START=.27,MOST=170;
@@ -10,6 +10,7 @@ const REACH=1.75,GAIN=.2,KEEN=2.4,TINY=.16;
 // How much larger a thing counts for what it is made of.
 const FIRM={leaf:.6,cloth:.5,net:.6,glass:.6,plastic:.8,rubber:.8,sheet:.95,wood:1,steel:1.35,concrete:1.5,brick:1.5,stone:1.7};
 const SHELL={wood:.9,metal:.85,brick:1.1,glass:1.05,concrete:1.25};
+const CROPS=new Set(Object.keys(cropForms()));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 const bulk=(w,d,h)=>{w=Math.max(.03,w);d=Math.max(.03,d);h=Math.max(.03,h);return .55*Math.cbrt(w*d*h)+.1*Math.max(w,d,h);};
@@ -23,7 +24,7 @@ export const brushSize=width=>({need:bulk(width,width,width*.8)*FIRM.leaf,matter
 /** A low plant: height and radius. Stones lie among them; a bed of a crop is only as firm as its stems. */
 export function plantSize(name,height,radius) {
   const matter=/rock|stone/.test(name)?'stone':'leaf';
-  const wide=name in BASE_FORM_SIZE?radius*2:Math.min(radius*2,.6);
+  const wide=!CROPS.has(name)?radius*2:Math.min(radius*2,.6);
   return {need:bulk(wide,wide,height)*FIRM[matter]*(matter==='stone'?.7:1),matter};
 }
 export const treeSize=(height,trunk)=>({need:.35+.135*height+4.2*trunk,matter:'wood'});

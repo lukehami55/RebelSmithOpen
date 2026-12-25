@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {SEASON_GLSL,seasonUniforms} from '../../render/season-shade.js';
 import {env} from '../../render/environment.js';
+import {LAWN_GLSL} from '../../render/lawn-shade.js';
+import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -38,14 +40,16 @@ float grassHeight(vec2 p) {
   return mix(mix(texelFetch(uHeight,a,0).r,texelFetch(uHeight,ivec2(b.x,a.y),0).r,f.x),
     mix(texelFetch(uHeight,ivec2(a.x,b.y),0).r,texelFetch(uHeight,b,0).r,f.x),f.y);
 }
-vec3 grassTint(vec2 p) {
+// rgb: the turf's colour, a: how much it lies under crowns
+vec4 grassTint(vec2 p) {
   vec2 q=p*.5-.5,i=floor(q),f=q-i;
   ivec2 a=ivec2(mod(i,${FIELD/2}.)),b=ivec2(mod(i+1.,${FIELD/2}.));
-  return mix(mix(texelFetch(uTint,a,0).rgb,texelFetch(uTint,ivec2(b.x,a.y),0).rgb,f.x),
-    mix(texelFetch(uTint,ivec2(a.x,b.y),0).rgb,texelFetch(uTint,b,0).rgb,f.x),f.y);
+  return mix(mix(texelFetch(uTint,a,0),texelFetch(uTint,ivec2(b.x,a.y),0),f.x),
+    mix(texelFetch(uTint,ivec2(a.x,b.y),0),texelFetch(uTint,b,0),f.x),f.y);
 }
 ${SEASON_GLSL}
-uniform vec3 uRest;uniform vec4 uWild;
+uniform vec3 uRest;uniform vec4 uWild;uniform float uDay;
+${ANCHOR_PARS}${LAWN_GLSL}
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
 int grassClass(vec2 p) {return int(texelFetch(uCover,ivec2(mod(floor(p*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);}
@@ -85,6 +89,20 @@ else if (grassKind==6) {grassTall=grassRand>mix(.66,.14,grassPatchy)?mix(.023,.0
 else if (grassKind==5) {grassTall=mix(.12,.3,grassRand);grassThick=1.5;}
 else if (grassKind==7) {grassTall=mix(.1,.26,grassRand)*mix(.75,1.15,grassPatchy);grassThick=1.25;}
 else if (grassKind==8) grassTall=mix(.021,.055,grassRand)*smoothstep(.21,.52,grassPatchy);
+vec4 grassTone=grassTint(grassXZ),lawn=vec4(0.);
+// In a lawn some of the blades are something else: 1 a head of clover, 2 a dandelion, 3 a fallen leaf lying on the grass.
+int grassOther=0;
+if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
+  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a)*(1.-smoothstep(24.,34.,grassFar));
+  float pick=fract(grassSeed*61.7+grassRand*7.);
+  vec2 heads=lawnBloom(uDay);
+  if (pick<.05*lawn.x*heads.x) grassOther=1;
+  else if (pick>1.-.0075*heads.y*(.1+.9*lawn.z)*smoothstep(.4,.62,grassPatchy)) grassOther=2;
+  if (uLitter>.01 && fract(pick*17.3)<uLitter*(.012+(.3*grassTone.a))) grassOther=3;
+  if (grassRand<lawn.y*.8) grassTall*=.35;
+  grassTall*=1.-.22*lawn.x+.18*lawn.z*(grassPatchy-.3);
+  grassThick*=1.+.9*lawn.x;
+}
 // Dead stems lie down under rain, wind and snow.
 if (grassKind==2) grassTall*=1.-.4*uWild.a*(.6+.8*grassPatchy);
 // Snow buries the blades where it lies on the ground beside them (render/season-shade.js, the same field), the short ones first.
@@ -102,13 +120,23 @@ vec2 grassBend=grassLean*(.28+.5*grassRand)*(grassKind==2?1.+1.3*uWild.a:1.)*t*t
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
 transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004,grassTall)*(1.+grassFar*.028)+grassBend*grassTall;
 transformed.y+=t*grassTall;
+if (grassOther>0) {
+  // The same three corners, laid out flat about the head and no smaller than can be seen.
+  float size=(grassOther==1?.021:grassOther==2?.036:mix(.03,.052,grassRand))*mix(1.,uWidth,.5)*grassKeep*(1.+grassFar*.02);
+  vec2 at=vec2(position.x*(grassOther==3?.7:1.),t*.87-.29)*size;
+  transformed=vec3(grassXZ.x,grassGround+(grassOther==3?.7*grassTall+.008:grassTall*1.15+.018),grassXZ.y);
+  transformed.xz+=grassFace*at.x+grassLean*at.y;
+  transformed.y+=(at.y*(grassRand-.5)+at.x*(grassSeed-.5))*(grassOther==3?2.2:.7);
+}
 // Use the same tufts for colour and growth. As individual blades shrink
 // below a pixel, retain the tuft colour and lose their lighting contrast.
 float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
 float grassDrift=mix(grassClump,grassPatchy,.57);
-vec3 grassBase=grassTint(grassXZ)*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
-grassBase*=mix(vec3(1.18,1.055,.83),vec3(.82,.96,1.1),grassDrift);
+vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
+grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
+grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
+grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
@@ -122,7 +150,10 @@ if (uDormant>0. || uWild.a>0.) {
 }
 // Sheltered roots and straw-coloured tips. Interpolate the finished tint
 // across the blade, and tilt the lighting gently with its resting lean.
-vGrass=grassBase*mix(vec3(.55,.64,.72),vec3(1.29,1.22,1.09),grassTip);
+vGrass=grassBase*mix(vec3(.59,.65,.6),vec3(1.29,1.22,1.09),grassTip);
+if (grassOther==1) vGrass=vec3(.42,.41,.35);
+else if (grassOther==2) vGrass=vec3(.62,.43,.03);
+else if (grassOther==3) vGrass=(grassSeed<.4?vec3(.25,.13,.045):grassSeed<.75?vec3(.29,.2,.07):vec3(.135,.083,.042))*mix(.75,1.15,grassRand);
 vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
 vec3 objectNormal=vec3(grassTilt.x,1.,grassTilt.y);
 `;
@@ -139,9 +170,9 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   const heightMap=data(height,FIELD,THREE.RedFormat,THREE.FloatType),coverMap=data(cover,FIELD*FINE,THREE.RedFormat,THREE.UnsignedByteType);
   const tintMap=data(tint,FIELD/2,THREE.RGBAFormat,THREE.FloatType);
-  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,uRest:env.uRest,uWild:env.uWild,...uniforms};
+  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uLitter:env.uLitter,uAnchor,...uniforms};
   const heightAt=world.heightAt ?? ((x,z)=>world.groundAt?.(x,z)?.y ?? 0);
-  // tintAt may return [r,g,b], [r,g,b,class] or {tint|color, class}: the ground kit's own lawn colour, linear.
+  // tintAt may return [r,g,b], [r,g,b,class], [r,g,b,class,crown] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];
   const tintAt=(x,z)=>{const t=read(x,z);return Array.isArray(t)?t:t.tint ?? t.color;};
   const classAt=world.grassClass ?? ((x,z)=>{
@@ -158,7 +189,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
 
   const fillHeight=(i,j)=>{height[mod(j,FIELD)*FIELD+mod(i,FIELD)]=heightAt(i+.5,j+.5);};
   const fillCover=(i,j)=>{cover[mod(j,FIELD*FINE)*FIELD*FINE+mod(i,FIELD*FINE)]=coverAt((i+.5)/FINE,(j+.5)/FINE);};
-  const fillTint=(i,j)=>{const c=tintAt((i+.5)*2,(j+.5)*2);tint.set([c[0],c[1],c[2],1],(mod(j,FIELD/2)*FIELD/2+mod(i,FIELD/2))*4);};
+  const fillTint=(i,j)=>{const c=tintAt((i+.5)*2,(j+.5)*2);tint.set([c[0],c[1],c[2],c[4] ?? 0],(mod(j,FIELD/2)*FIELD/2+mod(i,FIELD/2))*4);};
   // The field is a window about the eye on three wrapped lattices: what stays in it when the eye moves is kept. Each lattice lists
   // rectangles [i0,i1,j0,j1) (texels, world-fixed): `fresh` came into the window and is unread (its cover says UNREAD, which grows
   // nothing); `stale` is read again after a tile came or went, its old texels standing till then. Rows are read nearest first, a
@@ -344,7 +375,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-8';
+  material.customProgramCacheKey=()=>'vegetation-grass-9';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

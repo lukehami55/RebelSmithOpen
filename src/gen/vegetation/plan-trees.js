@@ -10,7 +10,7 @@ import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
 import {atWoodEdge} from './wood-edge.js';
-import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,SPECIES} from './species.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -106,11 +106,13 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && habitat.band!=='alpine' && habitat.band!=='subalpine' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
-    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome,pine:species==='ponderosa' && (habitat.paletteCode ?? habitat.epa)===9});
+    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome,leader:PINES.has(SPECIES[species][0]),pine:species==='ponderosa' && (habitat.paletteCode ?? habitat.epa)===9});
+    // Mesquite nobody planted stays brush: closed, low and wide.
+    const brush=(native || sown) && !height && SPECIES[species][0]==='mesquite';
     // Woods are of all ages; a stand of one height reads as a plantation.
     const age=height || !wooded?1:.62+.5*stand(...fixedOf(x,z,tile.origin),random);
     const rise=tile.rawHeight && !height && !managed?Math.hypot(tile.rawHeight(x+4,z)-tile.rawHeight(x-4,z),tile.rawHeight(x,z+4)-tile.rawHeight(x,z-4)):0;
-    const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06)),limit,span});
+    const size=sizeOf(species,radius,height,random,{ratio:ratio*age*(1-Math.min(.2,Math.max(0,rise-1)*.06))*(brush?.72:1),limit,span});
     if (openEdge && size.radius>span+.2) {
       size.scaleXZ*=(span+.2)/size.radius;
       size.radius=span+.2;
@@ -247,8 +249,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
 }
 
 /** No tree without a measured height may outgrow its place. */
-export function ceiling({radius,wooded,cramped,young,roof,biome,pine=false}) {
+export function ceiling({radius,wooded,cramped,young,roof,biome,pine=false,leader=false}) {
   const tall=pine || biome==='northwest'?1.35:biome==='desert' || biome==='highdesert'?.7:biome==='california' || biome==='texas' || biome==='plains'?.88:1;
+  // A pine puts on a metre a year for its first fifteen, and its crown but a third of that.
+  if (leader && (cramped || young)) return Math.min(14,4.2+3.1*radius);
   if (cramped) return Math.min(10,3.2+1.3*radius);
   if (young) return Math.min(9,3+1.6*radius);
   if (wooded) return 25*tall;

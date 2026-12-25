@@ -63,126 +63,6 @@ function stem({a,n,w},points,w0,w1,colour) {
   }
 }
 
-// Leafy spray: a stem with side shoots, leaves at every node and the tips.
-function twig({shape,length,width,colour,shoots=7,per=6,wood=[92,78,58],spread=1}) {
-  return p=>{
-    const {size:S,random}=p,u=S/512,leaves=[];
-    const spine=[];
-    for (let i=0;i<=8;i++) spine.push([S*.5+Math.sin(i*.9)*7*u,S*(.985-i*.07)]);
-    const lines=[[spine,6*u,2.4*u]];
-    for (let i=0;i<shoots;i++) {
-      const t=.12+.86*i/(shoots-1),base=spine[Math.min(8,Math.round(t*8))],side=i%2?1:-1;
-      const ang=-Math.PI/2+side*(1.25-.75*t)*spread+(random()-.5)*.25,len=S*(.43-.1*t)*(.85+.25*random());
-      const line=[];
-      for (let k=0;k<=4;k++) line.push([base[0]+Math.cos(ang+side*k*.04)*len*k/4,base[1]+Math.sin(ang)*len*k/4+k*k*1.2*u]);
-      lines.push([line,3*u,1.2*u]);
-      for (let k=0;k<per;k++) {
-        const s=(k+.7)/per,q=line[Math.min(4,Math.round(s*4))],dir=ang+(k%2?1:-1)*(.5+.6*random())*(1-s*.6);
-        leaves.push([q[0]+(random()-.5)*14*u,q[1]+(random()-.5)*14*u,dir]);
-      }
-    }
-    for (let k=0;k<4;k++) leaves.push([spine[8][0],spine[8][1]+k*10*u,-Math.PI/2+(k-1.5)*.5]);
-    leaves.sort(()=>random()-.5);
-    const back=Math.floor(leaves.length*.4);
-    const draw=(l,depth)=>leaf(p,random,l[0],l[1],l[2],length*u*(.75+.4*random()),width*u*(.8+.35*random()),shape,colour,depth);
-    leaves.slice(0,back).forEach(l=>draw([l[0],l[1],l[2]+(random()-.5)*.8],.15+.35*random()));
-    for (const [line,w0,w1] of lines) stem({a:p.a,n:p.n},line,w0,w1,wood);
-    bareSpray(p,random,'twig');
-    leaves.slice(back).forEach((l,i)=>draw(l,.5+.5*i/(leaves.length-back)));
-  };
-}
-
-// Whole-branch mass seen from a little distance: many leaves, dark behind, lit in front, ragged rim.
-function clump({shape,length,width,colour,count=170,fill=.8}) {
-  return p=>{
-    const {size:S,random}=p,u=S/512,lobes=[];
-    for (let i=0;i<7;i++) {const a=i/7*TAU+random()*.5,r=S*(.2+.07*random());lobes.push([S*.5+Math.cos(a)*r,S*.5+Math.sin(a)*r*.92,S*(.17+.05*random())]);}
-    lobes.push([S*.5,S*.5,S*.2]);
-    for (let i=0;i<count;i++) {
-      const t=i/count,[lx,ly,lr]=lobes[Math.floor(random()*lobes.length)],a=random()*TAU,r=lr*Math.sqrt(random())*(t<.4?fill:1.04);
-      const x=lx+Math.cos(a)*r,y=ly+Math.sin(a)*r,out=Math.atan2(y-S*.52,x-S*.5);
-      leaf(p,random,x,y,out+(random()-.5)*1.9,length*u*(.7+.5*random()),width*u*(.75+.45*random()),shape,colour,t**1.2);
-    }
-    bareSpray(p,random,'clump');
-  };
-}
-/**
- * What is left of a card when its leaves are down, for the stem mask: branchlets that fork to twigs a few millimetres thick, side shoots
- * alternating along each at a narrow angle, their tips making the ragged round edge of a bare crown. A twig card is one branchlet, a
- * clump card (drawn for several, and from further off) a fan of them.
- */
-export function bareSpray({w:ctx,size:S},random,kind) {
-  if (!ctx) return;
-  const u=S/512,least=2.1*u,out=(x,y)=>Math.hypot(x-S*.5,y-S*.5)>S*.495;
-  ctx.strokeStyle='#fff';ctx.lineCap='round';
-  const shoot=(x,y,angle,length,thick,left)=>{
-    const n=left>1?5:left?4:2,step=length/n;
-    let a=angle,side=random()<.5?1:-1;
-    for (let k=0;k<n;k++) {
-      // Every shoot wanders, and turns a little to the light at its tip.
-      a+=(random()-.5)*.3+Math.cos(a)*-.04;
-      const px=x+Math.cos(a)*step,py=y+Math.sin(a)*step;
-      if (out(px,py) && py<S*.9) return;
-      ctx.lineWidth=Math.max(least,thick*(1-.6*(k+.5)/n));
-      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke();
-      x=px;y=py;
-      if (left && k<n-1) {shoot(x,y,a+side*(.42+.38*random()),length*(1-(k+1)/n)*(.62+.4*random()),thick*(1-.6*(k+1)/n)*.62,left-1);side=-side;}
-    }
-  };
-  if (kind==='twig') shoot(S*.5,S*.99,-Math.PI/2+(random()-.5)*.12,S*.95,7*u,2);
-  else for (const a of [-.62,-.2,.2,.62]) shoot(S*.5,S*.99,-Math.PI/2+a+(random()-.5)*.14,S*(.95-.2*Math.abs(a))*(.88+.2*random()),5*u,2);
-}
-
-function needles({a,n},random,x,y,angle,length,count,reach,colour,depth,width) {
-  for (let i=0;i<count;i++) {
-    const t=i/count,px=x+Math.cos(angle)*length*t,py=y+Math.sin(angle)*length*t,side=i%2?1:-1,d=angle+side*(.55+.45*random());
-    const l=reach*(.75+.4*random())*(1-.35*t),k=mix(.62,1.08,depth)*(.82+.34*random());
-    for (const [ctx,style] of [[a,css(colour,k)],[n,tilt(Math.cos(d)*.5+(random()-.5)*.5,Math.sin(d)*.5+(random()-.5)*.5,150)]]) {
-      ctx.strokeStyle=style;ctx.lineWidth=width;ctx.lineCap='round';
-      ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+Math.cos(d)*l,py+Math.sin(d)*l);ctx.stroke();
-    }
-  }
-}
-
-// A flat conifer bough: branchlets taper to the tip, needles along all of them.
-function bough({colour,reach,width,pairs=13,angle=.95,wood=[84,66,50],density=1,droop=.1}) {
-  return p=>{
-    const {size:S,random}=p,u=S/512,spine=[];
-    for (let i=0;i<=10;i++) spine.push([S*.5+Math.sin(i*.7)*4*u,S*(.99-i*.094)]);
-    for (const pass of [0,1]) {
-      for (let i=0;i<pairs;i++) for (const side of [-1,1]) {
-        if (pass===0 && random()<.35) continue;
-        const t=(i+.4+.4*random())/pairs,q=spine[Math.min(10,Math.floor(t*10))],y=mix(S*.97,S*.1,t);
-        const len=S*.47*Math.min(1,(1-t)*1.25+.1)*(.85+.25*random())*(t<.12?.75:1),d=-Math.PI/2+side*(angle+(random()-.5)*.25-.25*t);
-        const mid=[q[0]+Math.cos(d)*len*.5,y+Math.sin(d)*len*.5],end=d+side*droop;
-        if (pass) stem(p,[[q[0],y],mid],2.2*u,1.2*u,wood);
-        needles(p,random,q[0],y,d,len*.55,Math.round(len*.2/u*density),reach*u,colour,pass?.5+.5*random():.1+.2*random(),width*u);
-        needles(p,random,mid[0],mid[1],end,len*.5,Math.round(len*.2/u*density),reach*u*.95,colour,pass?.6+.4*random():.15,width*u);
-        for (const s2 of [-1,1]) needles(p,random,mid[0],mid[1],end+s2*.7,len*.3,Math.round(len*.1/u*density),reach*u*.85,colour,pass?.5+.5*random():.2,width*u);
-      }
-      if (!pass) stem(p,spine,5*u,2*u,wood);
-    }
-    needles(p,random,spine[8][0],spine[8][1],-Math.PI/2,S*.17,34,reach*u,colour,.9,width*u);
-  };
-}
-
-// Compound leaves with paired leaflets (mesquite, palo verde, fern).
-function pinnate({colour,fronds,leaflets,length,width,spread=1.5,wood=[96,88,58]}) {
-  return p=>{
-    const {size:S,random}=p,u=S/512;
-    for (let f=0;f<fronds;f++) {
-      const depth=f/fronds,ang=-Math.PI/2+(random()-.5)*2*spread,len=S*(.3+.16*random()),x=S*.5+(random()-.5)*S*.3*Math.min(1,spread),y=S*(.93-.36*random()),curve=(random()-.5)*.6;
-      const at=t=>[x+Math.cos(ang+curve*t)*len*t,y+Math.sin(ang+curve*t)*len*t];
-      stem(p,[[S*.5,S*.97],[x,y]],3*u,1.6*u,wood);
-      stem(p,[at(0),at(.35),at(.7),at(1)],2*u,1*u,wood);
-      for (let k=0;k<leaflets;k++) for (const s of [-1,1]) {
-        const t=.12+.88*k/leaflets,[px,py]=at(t);
-        leaf(p,random,px,py,ang+curve*t+s*1.1,length*u*(1-.35*t),width*u,'narrow',colour,.3+.7*depth);
-      }
-    }
-  };
-}
-
 function frond(p) {
   // A whole feather frond laid along v; geometry bends it.
   const {size:S,random}=p,u=S/512,colour=[86,108,58];
@@ -200,34 +80,6 @@ function fan(p) {
   for (let i=0;i<46;i++) {
     const t=i/45,a=-Math.PI/2+(t-.5)*4.6,l=S*(.36+.09*Math.cos((t-.5)*3))*(.92+.12*random());
     leaf(p,random,cx,cy,a,l,11*u,'narrow',[94,114,68],i%2?.95:.6);
-  }
-}
-
-function grass(p) {
-  const {size:S,random}=p,u=S/512;
-  for (let i=0;i<120;i++) {
-    const x=S*(.5+(random()-.5)*.34),a=-Math.PI/2+(x/S-.5)*2.6+(random()-.5)*.5,l=S*(.5+.4*random()),c=mix(.6,1.1,i/120);
-    for (const [ctx,style] of [[p.a,css([134,134,76],c*(.85+.3*random()))],[p.n,tilt(Math.cos(a)*.6,-.3,200)]]) {
-      ctx.strokeStyle=style;ctx.lineWidth=(2.4+1.6*random())*u;ctx.lineCap='round';
-      ctx.beginPath();ctx.moveTo(x,S*.995);
-      ctx.quadraticCurveTo(x+Math.cos(a)*l*.45,S-l*.62,x+Math.cos(a)*l*.95,S*.99+Math.sin(a)*l);
-      ctx.stroke();
-    }
-  }
-}
-
-function flower(p) {
-  const {size:S,random}=p,u=S/512;
-  for (let i=0;i<70;i++) leaf(p,random,S*(.5+(random()-.5)*.5),S*(.95-.4*random()),-Math.PI/2+(random()-.5)*2,60*u,12*u,'oval',[84,112,50],i/70);
-  const tones=[[206,92,104],[222,188,84],[226,222,214],[162,110,178]];
-  for (let i=0;i<44;i++) {
-    const x=S*(.5+(random()-.5)*.74),y=S*(.12+.55*random()),c=tones[Math.floor(random()*4)],r=(15+9*random())*u;
-    for (let k=0;k<6;k++) {
-      const a=k/6*TAU;
-      for (const [ctx,style] of [[p.a,css(c,.85+.25*random())],[p.n,tilt(Math.cos(a)*.4,Math.sin(a)*.4,190)]]) {
-        ctx.fillStyle=style;ctx.beginPath();ctx.ellipse(x+Math.cos(a)*r*.6,y+Math.sin(a)*r*.6,r*.55,r*.34,a,0,TAU);ctx.fill();
-      }
-    }
   }
 }
 
@@ -309,19 +161,9 @@ function solid(p) {
   field(p,(u,v)=>f(u*16,v*16)*.6+g(u*64,v*64)*.4,v=>{const k=150+v*80;return [k,k,k];});
 }
 
-// Needles give back a half to two thirds of the light broad leaves do: pines and spruces are the dark trees of any wood.
-const G={oval:[88,112,58],fine:[100,122,60],cedar:[68,91,50],pinnate:[116,134,74],shrub:[84,114,50]};
-
 import {cropPainters} from './crop-paint.js';
 export const PAINTERS={
   ...cropPainters,
-  twigFine:twig({shape:'oval',length:32,width:10,colour:G.fine,shoots:13,per:15}),
-  twigCedar:bough({colour:G.cedar,reach:13,width:4,pairs:16,angle:.74,droop:-.15,wood:[88,74,52],density:1.15}),
   frond,fan,
-  twigPinnate:pinnate({colour:G.pinnate,fronds:24,leaflets:15,length:24,width:5}),
-  clumpOval:clump({shape:'oval',length:26,width:10,colour:G.oval,count:900}),
-  clumpFine:clump({shape:'oval',length:28,width:8.5,colour:G.fine,count:620}),
-  clumpPinnate:pinnate({colour:G.pinnate,fronds:52,leaflets:13,length:24,width:5.5,spread:2.6}),
-  shrub:clump({shape:'oval',length:30,width:11,colour:G.shrub,count:560,fill:.95}),
-  grass,flower,blade,barkRough:photographed('rough'),barkFurrow:photographed('furrow'),barkRidge:photographed('ridge'),barkPlate:photographed('plate'),barkPlane:photographed('plane'),barkSkin:photographed('skin'),barkBirch,barkSmooth,barkPalm,barkPine,solid,
+  blade,barkRough:photographed('rough'),barkFurrow:photographed('furrow'),barkRidge:photographed('ridge'),barkPlate:photographed('plate'),barkPlane:photographed('plane'),barkSkin:photographed('skin'),barkBirch,barkSmooth,barkPalm,barkPine,solid,
 };
