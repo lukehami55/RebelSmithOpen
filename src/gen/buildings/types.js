@@ -211,7 +211,9 @@ export function wear(style,look,h,district,seed) {
   const r=rng((seed^0x3c0a)>>>0),out={...style,type:look.type},brick=()=>WALLS.brick[district.brick[Math.floor(r()*district.brick.length)%district.brick.length]],other=()=>WALLS.siding[district.siding[Math.floor(r()*district.siding.length)%district.siding.length]];
   const siding=[WALL.lap,WALL.shake,WALL.batten].includes(style.code),masonry=style.code===WALL.brick || style.code===WALL.stone;
   if (look.white && siding) {out.wall=WALLS.siding[0];if (look.batten) out.code=WALL.batten;}
-  out.wainscot=null;out.accent=null;
+  // The stone skirt of a new stucco house stays as its finishes gave it.
+  if (style.code!==WALL.stucco || h.year<1985) out.wainscot=null;
+  out.accent=null;
   if (look.face && siding) {
     const of=look.face.of,to={sill:.95,half:1.24,floor:2.62,eave:99}[look.face.to];
     out.wainscot={code:WALL[of],colour:of==='brick'?brick():style.stone,height:to};
