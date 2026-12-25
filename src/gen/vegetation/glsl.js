@@ -131,7 +131,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.094,.075,.058):c==5.||c==6.?vec3(.08,.07,.052):vec3(.09,.078,.061))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.094,.075,.058):c==5.||c==6.?vec3(.08,.07,.052):vec3(.088,.079,.061))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
@@ -151,7 +151,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
   // What an oak or a beech still holds by midwinter the weather has bleached to straw and buff.
-  if (c==4.) turned=mix(turned,vec3(.56,.4,.25)*light*1.25,(1.-uLeaf)*(1.-s.x)*.9);
+  if (c==4.) turned=mix(turned,vec3(.56,.4,.25)*light*1.6,(1.-uLeaf)*(1.-s.x)*.9);
   turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
@@ -287,7 +287,7 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
 #ifdef VEG_GROWN
   // Leaves photographed one by one (sprays.js): in a crown they give back about .05 red, .09 green, .04 blue, their wax some of the sky.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.68,green))*mix(vec3(.68,.67,.72),vec3(.58,.59,.7),green);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.68,green))*mix(vec3(.68,.67,.72),vec3(.575,.59,.635),green);
 #else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
 #endif
