@@ -14,6 +14,7 @@ import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
 import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
+import {shopOpening,shopGlass,shopSign} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
 
 // A directory can list a whole centre. A wall sign needs a projection into this
@@ -166,7 +167,7 @@ export function dripEdge(T,F,l,r,y,depth,below,above,colour,finish) {
 }
 
 /** A row of bays: piers, glazing, sign band, canopy. */
-export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false}) {
+export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,pitch,walk=false,under=null,open=5}) {
   const H=top-floor,single=e.len<9,bays=shopBays(p,e,edges,primary),n=bays.length;
   const continuous=kind==='strip' && primary && !walk && !pitch && n>=3,head=floor+Math.min(H-1.5,H>5.4?3.1:2.75),held=new Map(tenantsOn(p,e,edges,n,bays).map(q=>[q.i,q.item]));
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim],face=new Face(e);
@@ -181,9 +182,20 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
   for (let i=0;i<n;i++) {
     const {s0,s1,pier,anchor}=bays[i],w=s1-s0,t=held.get(i) ?? null,raisedBay=continuous && anchor;
     const colour=raisedBay?pal.upper:i%3===1 && kind==='strip'?mix(pal.wall,pal.upper,.5):pal.wall,up=raisedBay?top+.9:top;
-    const bandTo=pal.base?floor+.95:floor;
-    if (pal.base) wallQuad(sink,e,s0,s1,floor,bandTo,pal.base.code,pal.base.colour,seed,{top:up,floor});
-    wallQuad(sink,e,s0,s1,bandTo,up,pal.code,colour,seed,{top:up,floor});
+    // A row can descend with the walk beneath a common parapet. Lower
+    // the complete display and hood with the door, keeping the sign band.
+    const [gx,gz]=e.at(bays[i].s,.5);
+    const base=sink.grade && /^(path|hard|sidewalk|parking|driveway)$/.test(sink.ground?.(gx,gz))?
+      Math.max(floor-3.5,Math.min(floor,sink.grade(gx,gz)+.04)):floor;
+    const lintel=Math.min(head,base+3.1),q=walk || continuous?null:shopOpening({s0:s0+pier-.44,s1:s1-pier+.44,s:bays[i].s,width:bays[i].width},{seed:seed+i*31,old:false});
+    const foot=q?Math.min(base,floor):floor,bandTo=pal.base?foot+.95:foot,wall=(a,b,y0,y1,c=pal.code,k=colour)=>wallQuad(sink,e,a,b,y0,y1,c,k,seed,{top:up,floor});
+    under?.(s0,s1,foot);
+    // The wall stands open where a shop front is set into it.
+    for (const [a,b] of q?[[s0,q.in0],[q.in1,s1]]:[[s0,s1]]) {
+      if (pal.base) wall(a,b,foot,bandTo,pal.base.code,pal.base.colour);
+      wall(a,b,bandTo,q?lintel:up);
+    }
+    if (q) wall(s0,s1,lintel,up);
     if (!raisedBay && !pitch) copingEdge(sink,{F:(s,y,o)=>e.F(s0+s,y,o),len:w},top,pal.coping);
     if (raisedBay) {
       const B=sink.buf('bldgWall'),ex=[.5,pal.code*256+seed],uv=(_,k)=>[k%3?1:0,k<2?0:1];
@@ -193,13 +205,17 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
       polygon(sink.buf('bldgTrim'),[e.F(s0,up,0),e.F(s1,up,0),e.F(s1,up,-.5),e.F(s0,up,-.5)],pal.coping,null,[FINISH.metal,0]);
       box(b,e.F,s0-.03,s1+.03,up-.22,up+.02,0,.06,pal.coping,x,'b');
     }
+    if (!single) box(sink.buf('bldgTrim','all',false),e.F,s0-.28,s0+.28,floor,up-.25,0,.12,mix(colour,pal.upper,.4),[FINISH.concrete,0],'bd');
+    const [lx,lz]=e.at(s0+.3,.12);
+    if (i) sink.instance('bldgWallPack',lx,head+.5,lz,Math.atan2(e.nx,e.nz));
+    if (q) {
+      const reach=open>1.6?Math.min(1.15,open-.5):0;
+      shopGlass(sink,e.F,q,{y0:base,low:foot,head:lintel,old:false,seed,tenant:t,colour:null,wall:pal.base?.colour,code:pal.base?.code,primary:primary || i%2===0});
+      const sign=shopSign(sink,e.F,{s0:s0+(single?.2:.42),s1:s1-(single?.2:.42),head:lintel+.1,y1:up-(pitch?.42:.28),y0:base,t,seed,k:seed+i*31,old:false,trim:pal.coping,wall:colour,reach,mix:[14,t?46:34,76],bare:true});
+      if (!sign.cover && reach) box(sink.buf('bldgTrim'),e.F,s0+pier-.2,s1-pier+.2,lintel-.02,lintel+.13,0,shadeDepth(sink,p,e,s0+pier,s1-pier,reach),pal.coping,[FINISH.metal,0],'b');
+      continue;
+    }
     const r=t?.brand?recipeById(t.brand):null,awned=!continuous && (r?Boolean(r.awning) && (!hasMark(r.id) || up-head>2.27):random()<.4 && up-head>1.75),signY=head+(awned?.95:.28);
-    // A row can descend with the walk beneath a common parapet. Lower
-    // the complete display and hood with the door, keeping the sign band.
-    const [gx,gz]=e.at(bays[i].s,.5);
-    const base=sink.grade && /^(path|hard|sidewalk|parking|driveway)$/.test(sink.ground?.(gx,gz))?
-      Math.max(floor-3.5,Math.min(floor,sink.grade(gx,gz)+.04)):floor;
-    const lintel=Math.min(head,base+3.1);
     const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,tenant:t,food:t?.food});
     if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (!walk && primary && up-signY>.9) {
@@ -221,9 +237,6 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
         }
       }
     }
-    if (!single) box(sink.buf('bldgTrim','all',false),e.F,s0-.28,s0+.28,floor,up-.25,0,.12,mix(colour,pal.upper,.4),[FINISH.concrete,0],'bd');
-    const [lx,lz]=e.at(s0+.3,.12);
-    if (i) sink.instance('bldgWallPack',lx,head+.5,lz,Math.atan2(e.nx,e.nz));
   }
 }
 

@@ -59,7 +59,10 @@ export function buildRetail(sink,p,tile,ctx) {
     const walk=!front && e!==drive && !r?.bays && p.wharf!=='tickets' && promenadeFront(tile,e);
     const shop=front || walk || visibleSide && e!==drive && p.wharf!=='tickets';
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
-    plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top);
+    const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top,{s0,s1,to});
+    // A row of shops stands each on its own stretch of a sloping walk, and lays its own foot.
+    const row=shop && !walk && !sole && kind!=='bigbox' && !p.wharf && !(r?.bays && front && e.len>=7.4);
+    if (!row) under(0,e.len,floor);
     if (p.wharf==='tickets' && !drive && top-floor>=3.1 && e.len>1) {
       if (front && e===main) ticketCounter(sink,p,e,tile,o);
       else ticketSideWall(sink,e,tile,o);
@@ -72,8 +75,8 @@ export function buildRetail(sink,p,tile,ctx) {
     else if (front && e===main && kind==='strip' && !pitch && !skirt && e.len>=15) {
       const form=stripForm(p,e,edges,o),[x,z]=e.at(e.len/2);
       if (form!=='steps') ringIn=walkRing(ring,e);
-      stripFront(sink,p,e,edges,{...o,form,open:neighbourClearance(ctx,p.id,x,z,e.nx,e.nz,5)});
-    } else if (shop) shopWall(sink,p,e,edges,{...o,primary:front});
+      stripFront(sink,p,e,edges,{...o,under,form,open:neighbourClearance(ctx,p.id,x,z,e.nx,e.nz,5)});
+    } else if (shop) shopWall(sink,p,e,edges,{...o,under,primary:front,open:neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5)});
     else backWall(sink,p,e,{...o,pickup:e===drive});
     if (e===drive) driveWindow(sink,p,e,o);
     // One return sign per exposed side. No branding on a neighbour's
@@ -155,13 +158,13 @@ function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {
   if (r.stripes) face.block(0,e.len,top-.25-r.stripes.length*.2,top);
   putSign(sink,face,{text:r.text || ownName(p),brand:r.id},[region(.2,e.len-.2,heads,top-.26,{wall:pal.wall,s:o0+office/2,maxW:Math.max(office+1,e.len*.5)})],{h:.6,seed});
 }
-/** Concrete to just above grade, then the wall's own finish up to the floor. */
-export function plinth(sink,e,tile,base,floor,code,colour,seed,top) {
+/** Concrete to just above grade, then the wall's own finish up to the floor, or up to a shop's own lower doorstep. */
+export function plinth(sink,e,tile,base,floor,code,colour,seed,top,{s0=0,s1=e.len,to=floor}={}) {
   let hi=-Infinity;
   for (let i=0;i<=4;i++) {const [x,z]=e.at(e.len*i/4,.3);hi=Math.max(hi,tile.height(x,z));}
-  const y=Math.max(base+.05,Math.min(floor,hi+.22));
-  wallQuad(sink,e,0,e.len,base,y,WALL.concrete,rgb('#8f8b84'),seed,{top,floor});
-  if (floor>y) wallQuad(sink,e,0,e.len,y,floor,code,colour,seed,{top,floor});
+  const y=Math.max(base+.05,Math.min(to,hi+.22));
+  wallQuad(sink,e,s0,s1,base,y,WALL.concrete,rgb('#8f8b84'),seed,{top,floor});
+  if (to>y) wallQuad(sink,e,s0,s1,y,to,code,colour,seed,{top,floor});
 }
 export {mainFront};
 export function groundAtFront(tile,edges,g) {

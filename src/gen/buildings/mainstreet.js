@@ -103,15 +103,18 @@ export function buildMainstreet(sink,p,tile,ctx) {
   for (const e of edges) {
     const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
     const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i]};
-    plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
+    const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
+    o.under=under;
+    const gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
+    const stands=!p.auditorium && use!=='closed' && !(gallery && open>2.5) && !walk && e.role==='front' && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
+    if (!stands) under(0,e.len,floor);
     if (p.auditorium) {hallWall(sink,p,e,fronts[0],o);continue;}
     if (use==='closed') {blank(sink,p,e,side,{...o,open:0});continue;}
-    const walk=open>2.5 && promenadeFront(tile,e),gallery=p.gallery?.find(q=>q.i===e.i);
     if (gallery && open>2.5) {
       buildGallery(sink,e,gallery,tile,fronts[0]);
       o.gallery=gallery;
     }
-    if (o.gallery || walk || e.role==='front' && e.len>2.6 && (open>1.2 || p.contacts?.[e.i])) {
+    if (o.gallery || walk || stands) {
       const n=frontCount(p,e,e===main),row=shopRow(p,e,edges,n);
       for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
     } else if ((street || use==='public') && e.len>4 && open>2.5 && !p.contacts?.[e.i]) corner(sink,p,e,fronts[0],o);
@@ -236,6 +239,7 @@ function facade(sink,p,e,s0,s1,f,o) {
   const {stair,shops}=o.unit,low=Math.min(y0,floor),old=/bracket|pier|front|stonefront/.test(f.look),open=[];
   if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=shopOpening(q,{seed,old});
   for (const q of shops) if (q.opening) open.push([q.opening.in0,q.opening.in1]);
+  if (!o.gallery && !o.walk) o.under(s0,s1,open.length?low:floor);
   if (y0<floor && !open.length) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
   const from=Math.max(head+band+.25,o.gallery?.y ?? -Infinity);
   shell(sink,e,s0,s1,f,o,from,open.length?{open,low,head}:null);

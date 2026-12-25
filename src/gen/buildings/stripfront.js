@@ -35,6 +35,7 @@ export function walkRing(ring,e) {
 }
 
 export function stripFront(sink,p,e,edges,o) {
+  if (o.form!=='steps') o.under?.(0,e.len,o.floor);
   const {floor,top,pal,seed,form,grade}=o,H=top-floor,bays=shopBays(p,e,edges,true),held=new Map(tenantsOn(p,e,edges,bays.length,bays).map(q=>[q.i,q.item]));
   (form==='steps'?stepped:covered)(sink,p,e,bays,held,{...o,H});
   if (p.number) number(sink,new Face(e),p.number,{s:1.1,y0:top-.75,y1:top-.3,h:.3,wall:pal.wall});
@@ -42,7 +43,7 @@ export function stripFront(sink,p,e,edges,o) {
 }
 
 /** One shop in a wall that stands `back` behind the edge's line. */
-function unit(sink,p,e,bay,t,{floor,foot=floor,lintel,upTo,back,code,colour,base,seed,i,top}) {
+export function unit(sink,p,e,bay,t,{floor,foot=floor,lintel,upTo,back,code,colour,base,seed,i,top}) {
   const {s0,s1}=bay,F=back?(s,y,o=0)=>e.F(s,y,o-back):e.F,q=shopOpening({s0:s0+.12,s1:s1-.12,s:bay.s,width:bay.width},{seed:seed+i*37,old:false}),x={top,floor,o:-back};
   const wall=(a,b,y0,y1)=>wallQuad(sink,e,a,b,y0,y1,code,colour,seed,x);
   if (!q) {wall(s0,s1,foot,upTo);return;}
@@ -121,7 +122,7 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
   box(sink.buf('bldgTrim','all',false),F,0,L,head-.03,head+.12,0,.06,pal.coping,PAINT,'b');
 }
 
-function stepped(sink,p,e,bays,held,{floor,top,pal,seed,H,grade,open=9}) {
+function stepped(sink,p,e,bays,held,{floor,top,pal,seed,H,grade,under,open=9}) {
   const T=sink.buf('bldgTrim'),B=sink.buf('bldgWall'),F=e.F,L=e.len,k=p.seed>>>4,n=bays.length,codes=[pal.code,WALL.eifs,pal.code===WALL.brick?WALL.eifs:WALL.brick];
   const heads=floor+Math.min(H-1.15,3.05),own=pal.base ?? {code:WALL.stone,colour:STONE};
   for (const [i,b] of bays.entries()) {
@@ -130,6 +131,7 @@ function stepped(sink,p,e,bays,held,{floor,top,pal,seed,H,grade,open=9}) {
     const walk=grade?Math.max(floor-3.2,Math.min(floor,grade(b.s)+.05)):floor,y0=floor-walk>.12?walk:floor,head=Math.min(heads,y0+3.3);
     const proud=b.anchor?.75:n<3?0:j%3===0?.5:j%3===1?0:.22,up=top+(b.anchor?1.35:proud>.4?.85:proud?.4:0);
     const brick=j%3===2,code=proud?codes[(j>>1)%3]:pal.code,colour=proud?brick && code===WALL.brick?rgb(['#8f5442','#7d4a3a','#a0674f'][j%3]):FIELD[(k+i*3)%FIELD.length]:i%2?mix(pal.wall,pal.upper,.5):pal.wall;
+    under?.(b.s0,b.s1,Math.min(y0,floor));
     unit(sink,p,e,b,t,{floor:y0,foot:Math.min(y0,floor),lintel:head,upTo:top,back:0,code:pal.code,colour:pal.wall,base:own,seed,i,top});
     const G=proud?(s,y,o=0)=>F(s,y,o+proud):F,a=b.s0+.04,z=b.s1-.04;
     if (proud) {
