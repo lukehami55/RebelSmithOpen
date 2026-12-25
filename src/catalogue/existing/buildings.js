@@ -13,7 +13,7 @@ const models=[
   ['garage','Garage','garage',7,6,1,1,1,'Garage doors face the approach.'],
   ['shed','Shed','shed',6,4,1,1,1,'Low outbuilding with a pitched or simple roof.'],
   ['strip-garage','Garage row','garages',34,7,1,1,1,'A long garage footprint with repeated vehicle doors.'],
-  ['apartment','Apartment block','apartments',32,16,2,4,3,'Repeated apartment bays and entrances.'],
+  ['apartment','Apartment block','apartments',32,16,2,7,3,'Repeated apartment bays and entrances.'],
   ['midrise','Mid-rise','apartments',48,38,5,7,6,'Five to seven storeys on a deep mapped apartment block.'],
   ['tower','Tower','apartments',35,23,8,24,14,'Tall apartment mass with repeated facade bays.'],
   ['office','Office','office',28,20,2,10,4,'Office floors and window bands.'],

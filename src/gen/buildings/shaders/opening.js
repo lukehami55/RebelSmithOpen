@@ -597,7 +597,7 @@ const SURFACE=/* glsl */`
           float side=kind>.79?.51:.14+.17*r2b+.02*sin(c.y*2.6);
           float fromEdge=min(c.x,w-c.x)/w,fold=sin(c.x*41.+sin(c.y*1.7)*.8)*fine;
           cover=1.-smoothstep(side-px/w,side+px/w,fromEdge);
-          cloth=hue<.5?pale:hue<.66?vec3(.40,.44,.50):hue<.80?vec3(.47,.36,.25):hue<.91?vec3(.21,.24,.31):vec3(.42,.15,.11);
+          cloth=hue<.5?pale:hue<.66?vec3(.40,.44,.50):hue<.80?vec3(.47,.36,.25):hue<.95?vec3(.21,.24,.31):vec3(.36,.14,.11);
           float sheer=(1.-cover)*step(.66,fract(home*11.9))*(.46+.10*fold);
           cloth=mix(vec3(.80,.80,.78),cloth,cover)*(.84+.16*fold);
           cover=max(cover,sheer);
