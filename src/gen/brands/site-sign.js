@@ -6,6 +6,12 @@ import {siteSign,signSize} from './pieces.js';
 import {ownName} from '../buildings/signs.js';
 import {spaceOf} from '../../world/clearance.js';
 import {prices} from '../buildings/fuel.js';
+import {ringEdges} from '../buildings/flat.js';
+import {mainFront} from '../buildings/frontage.js';
+import {shopBays,tenantsOn} from '../buildings/shopfront.js';
+import {fillShops,soloTrade} from '../buildings/shop-trades.js';
+import {hashString} from '../../core/rng.js';
+import {frame as makeFrame} from '../buildings/poly.js';
 
 const INK='#1f2022',PALE='#e9e6de';
 const line=t=>{
@@ -16,6 +22,8 @@ const line=t=>{
 /** What the sign says: lines, the top one largest; or null. */
 export function siteLines(p) {
   const biz=p.biz;
+  if (p.kind==='strip' && !p.brand && !p.wharf) return stripLines(p);
+  if (!biz && /^(pad|retail)$/.test(p.kind) && !p.b.name) {const t=soloTrade(p);return t && hashString(`sign ${p.id}`)%3?[line(t)]:null;}
   if (!biz) return p.kind==='school' || p.kind==='civic' || p.kind==='church'?named(p):null;
   const labelled=(biz.tenants ?? []).filter(t=>t.text || t.brand);
   if (biz.centre) return [{text:biz.centre,ink:PALE,panel:'#3a3f46'},...labelled.slice(0,4).map(line)];
@@ -33,6 +41,27 @@ export function siteLines(p) {
   if (labelled.length>2) return labelled.slice(0,5).map(line);
   return named(p);
 }
+/** What the tenants of a row put on the sign by its road: the centre's name where one is known, then the shops as they stand on its wall. */
+function stripLines(recipe) {
+  const p=!recipe.reg || recipe.reg.frame?recipe:{...recipe,reg:{...recipe.reg,frame:makeFrame(recipe.reg.cx,recipe.reg.cz,recipe.reg.angle)}};
+  const edges=p.reg?ringEdges(p.reg.ring,p):[],e=p.reg && mainFront(edges),biz=p.biz,list=biz?[biz.anchor,...biz.tenants ?? []].filter(t=>t?.text || t?.brand):[];
+  if (e?.len>=15 && !p.parts) {
+    const bays=shopBays(p,e,edges,true);
+    list.push(...fillShops(p,e,bays,new Map(tenantsOn(p,e,edges,bays.length,bays).map(q=>[q.i,q.item]))).values());
+  }
+  const lines=new Map(),mapped=ownNameOf(p),head=biz?.centre || (list.length>2?mapped:'');
+  if (head) lines.set(head.toLowerCase(),{text:head,ink:PALE,panel:HEADS[hashString(p.id)%HEADS.length]});
+  else if (list.length>4 && !list.some(t=>t?.brand) && hashString(`head ${p.id}`)%5<2) lines.set('',{text:'SHOPPING CENTER',ink:PALE,panel:HEADS[hashString(p.id)%HEADS.length]});
+  for (const t of list) {
+    if (lines.size===5) break;
+    if (!t) continue;
+    const q=line(t);
+    if (q.text && !lines.has(q.text.toLowerCase())) lines.set(q.text.toLowerCase(),q);
+  }
+  return lines.size?[...lines.values()]:named(p);
+}
+const HEADS=['#3a3f46','#5a2a2c','#22405e','#2a4a38','#6a4a2c','#1f2022'];
+const ownNameOf=p=>p.biz?.anchor?.text?'':ownName(p);
 function named(p) {
   const text=ownName(p);
   return text?[{text,ink:PALE,panel:'#3a3f46'}]:null;

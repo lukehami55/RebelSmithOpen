@@ -7,9 +7,10 @@ import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
 import {number} from './signs.js';
 import {shopBays,tenantsOn} from './shopfront.js';
-import {shopOpening,shopGlass,shopSign,slant} from './storefront.js';
+import {shopOpening,shopGlass,shopSign,slant,underSign} from './storefront.js';
 import {Face} from '../brands/fit.js';
 import {raised,cladPier} from '../brands/pieces.js';
+import {fillShops} from './shop-trades.js';
 
 const METAL=[FINISH.metal,0],PAINT=[FINISH.paint,0],DEPTH=2.5;
 const SKIRTS={tile:['#a3674a','#94563c','#b07a58'],shingle:['#5a4a3e','#4b4744','#6b5a4a','#54504c'],seam:['#3f5a4a','#6e3029','#33506e','#54504c','#7a5a40']};
@@ -36,7 +37,7 @@ export function walkRing(ring,e) {
 
 export function stripFront(sink,p,e,edges,o) {
   if (o.form!=='steps') o.under?.(0,e.len,o.floor);
-  const {floor,top,pal,seed,form,grade}=o,H=top-floor,bays=shopBays(p,e,edges,true),held=new Map(tenantsOn(p,e,edges,bays.length,bays).map(q=>[q.i,q.item]));
+  const {floor,top,pal,seed,form,grade}=o,H=top-floor,bays=shopBays(p,e,edges,true),held=fillShops(p,e,bays,new Map(tenantsOn(p,e,edges,bays.length,bays).map(q=>[q.i,q.item])));
   (form==='steps'?stepped:covered)(sink,p,e,bays,held,{...o,H});
   if (p.number) number(sink,new Face(e),p.number,{s:1.1,y0:top-.75,y1:top-.3,h:.3,wall:pal.wall});
   void grade;void seed;
@@ -84,9 +85,10 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
     const [x,z]=e.at(s,mid);
     sink.colliders.push({type:'cylinder',x,z,r:d*.62,y0:floor-.4,y1:head,kind:'post'});
   }
-  // Round lamps in the soffit.
+  // Round lamps in the soffit, and each shop's small sign across the walk.
   for (const [i,b] of bays.entries()) {
     const s=(b.s0+b.s1)/2;
+    if (held.get(i) && head-floor>2.82) underSign(sink,F,s+(b.s<s?1.3:-1.3),head,-DEPTH*.5,held.get(i),seed+i*31);
     box(N,F,s-.62,s+.62,head-.03,head,-DEPTH*.55-.07,-DEPTH*.55+.07,[.88,.82,.66],[-513-((seed+i*31)&255),FADE.trim],'u');
   }
   if (form==='skirt') {

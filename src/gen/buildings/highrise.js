@@ -21,6 +21,7 @@ import {lobbyBay} from './frontage.js';
 import {fits,rectangle} from '../rooftop/geometry.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {courtPrisms} from './parts-roof.js';
+import {fillShops} from './shop-trades.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -197,6 +198,7 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
   }
   const retailRow=(shopWing || held.filter(Boolean).length>=2) && podium>=4.3 && use!=='medical' && use!=='public' && !s.residential;
   const units=cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old:baseCode===WALL.brick || baseCode===WALL.stone});
+  if (units.size) fillShops(p,e,Array.from({length:n},(_,i)=>({s0:units.has(i)?w*i:-99,s1:units.has(i)?w*(i+1):-99})),new Map(held.flatMap((t,i)=>t?[[i,t]]:[]))).forEach((t,i)=>{if (units.has(i)) held[i]=t;});
   // The wall is cut open for each shop.
   let from=0;
   for (const {q,top:lintel} of units.values()) {wall(from,q.in0,y0,lintel);from=q.in1;}
