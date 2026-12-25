@@ -1,144 +1,47 @@
-// Instanced skinned people. Motion is baked once into bone textures; the GPU blends two
-// rows per instance. Tiers cross-fade by dither exactly like vehicles.
+// Skinned people. Motion is baked once into one bone texture for all bodies; the GPU blends two rows a person. Tiers cross-fade by dither exactly
+// like vehicles. Every body comes with all its clothes; of those the ones worn are drawn, in the colours given (wardrobe.js). All bodies of a tier are
+// one draw (many.js), however many different ones are about.
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {Poser,strideOf} from './pose.js';
 import {cinderHood,cinderMantle,distressEquipment} from './cinder.js';
-import {seatPose} from './seated.js';
 import {readPerson} from './character.js';
+import {BODIES,PEOPLE,onto,packed,plainDress,shown} from './wardrobe.js';
+import {ARM_ROWS,EXTRA,bake,bakeOwn} from './motion.js';
+import {LEDGER,Many,createLedger,createRuns} from './many.js';
 import {hypot3} from '../core/math.js';
 import {workHelmet,breathingMask,tornCollar,salvageRig,INFECTED_PARS,INFECTED_SKIN} from './infected.js';
 
-export const PEOPLE=['man1','man2','man3','woman1','woman2'];
-// clip: frames, seconds of natural loop (walk and run are driven by distance instead)
-export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1],limp:[32,1],heave:[32,1]};
-CLIPS.pitchForward=[24,1];
-const falling=clip=>clip==='fall' || clip==='pitchForward';
-const BANDS=[[-2,-1,15,20],[15,20,46,56],[46,56,190,220]];
-const ROWS={};
-let total=0;
-for (const [k,[n]] of Object.entries(CLIPS)) {ROWS[k]=total;total+=n;}
-export const clipRow=(clip,t,out=[0,0,0])=>{ // two rows and a blend for phase t 0..1 (into out: a frame's people make no arrays)
-  const n=CLIPS[clip][0],once=falling(clip),f=once?Math.min(1,t)*(n-1):(t-Math.floor(t))*n,i=Math.floor(f);
-  out[0]=ROWS[clip]+i;out[1]=ROWS[clip]+(once?Math.min(n-1,i+1):(i+1)%n);out[2]=f-i;
-  return out;
-};
+export {PEOPLE};
+export {CLIPS,STEPS,STRIDE,armRow,blendClip,clipRow} from './motion.js';
+const BANDS=[[-2,-1,8,10.5],[8,10.5,33,41],[33,41,190,220]],SHADE=12; // past SHADE metres a shadow is one of three figures'
+const NAMES=Object.keys(BODIES),FIGURES=['man4','woman1','boy1'],BONES=23;
+// Garments left off between two that are worn are drawn too if they are this few corners: one run instead of two, and the vertex shader drops them.
+const GAP=600;
 
-// On a change of action, retain the dominant pose for a short ease-out.
-// One extra bone lookup only during a blend. Gear and shadows use it too.
-export function blendClip(body,clip,phase,dt) {
-  const from=body.transition ??= [0,0],a=body.anim;
-  if (body.clip && body.clip!==clip) {
-    if (from[1]<.5) from[0]=a[a[2]<.5?0:1];
-    body.blend=1;
-  }
-  body.clip=clip;
-  const duration=clip==='stagger'?.065:falling(clip)?.16:.125;
-  const t=body.blend=Math.max(0,(body.blend || 0)-dt/duration);
-  from[1]=t*t*(3-2*t);
-  clipRow(clip,phase,a);
-}
-
-/** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
-export const STRIDE={walk:strideOf(1.35),run:strideOf(5)};
-export function measureStride(poser,speed) {
-  const n=64,f=['footL','footR'].map(k=>poser.index.get(k)),feet=[];
-  for (let i=0;i<n;i++) {poser.locomotion({speed,phase:i/n,sway:0});feet.push(f.map(b=>poser.wp[b].clone()));}
-  const floor=[0,1].map(k=>Math.min(...feet.map(q=>q[k].y)));
-  let travel=0,count=0;
-  for (let i=0;i<n;i++) {
-    const a=feet[i],b=feet[(i+1)%n],low=a[0].y<a[1].y?0:1;
-    if (b[low].y>floor[low]+.02) continue;
-    travel+=(a[low].z-b[low].z)*n;count++;
-  }
-  return count>4 && travel/count>.3?travel/count:strideOf(speed);
-}
-function bake(bones,stride,gear,height,extra) {
-  const poser=new Poser(bones),w=bones.length*3,rows=total+extra.reduce((n,c)=>n+c.frames,0),data=new Float32Array(w*rows*4),m=new THREE.Matrix4(),t=new THREE.Matrix4();
-  const head=poser.index.get('head'),chest=poser.index.get('chest');
-  const seat={hip:[0,.55,0],feet:0,yaw:0};
-  stride.walk=measureStride(poser,1.35);stride.run=measureStride(poser,5);
-  for (const [clip,[n,seconds]] of Object.entries(CLIPS)) for (let f=0;f<n;f++) {
-    const u=f/n;
-    if (clip==='idle') poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});
-    else if (clip==='talk') {
-      poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});
-      const g=Math.sin(u*Math.PI*4),k=new THREE.Vector3(-.15,-.75,.5),q=new THREE.Vector3(.1+g*.12,.25+Math.cos(u*Math.PI*2)*.25,.9);
-      poser.arm('R',k,q);poser.solve();
-    }
-    else if (clip==='sit') {
-      seatPose(poser,seat,{time:u*Math.PI*2/1.6,steer:.7*Math.sin(u*Math.PI*2)});
-      poser.root.y=seat.hip[1]-poser.offset[0].y;poser.solve();
-    }
-    else if (['shamble','lunge','rush','stagger','limp','heave'].includes(clip)) {
-      const limp=clip==='limp',heavy=clip==='heave';
-      const rush=clip==='rush',attack=clip==='lunge',wave=u*Math.PI*2,sway=Math.sin(wave);
-      const flinch=clip==='stagger'?Math.sin(Math.sqrt(u)*Math.PI):0;
-      // Contact at 0.42 s, after drawing the right shoulder back.
-      const wind=attack?Math.max(0,Math.sin(Math.min(1,u/.43)*Math.PI)):0;
-      const reach=attack?Math.exp(-((u-.48)**2)/.024):0;
-      const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
-      const gait=limp?u+.037*(1-Math.cos(wave)):u;
-      poser.locomotion({speed:rush?4:heavy?2.1:clip==='shamble'||limp?1.65:0,phase:gait,lean:.18*sway,armsFree:0});
-      if(limp) {
-        poser.rot('spine',Z,-.23-.17*sway);
-        poser.rot('head',Z,.65);
-        poser.rot('spine',X,.16);
-      }
-      if(heavy) {
-        poser.rot('chest',X,.16);
-        poser.rot('spine',Y,.21*Math.sin(wave+1));
-        poser.rot('head',Z,.27);
-      }
-      poser.rot('spine',X,.24+.36*reach-.24*wind-.62*flinch);
-      poser.rot('chest',Y,.14*sway+.56*(wind-reach)+flinch*.28);
-      poser.rot('chest',Z,.1+.09*sway);
-      poser.rot('head',X,-.18-.27*flinch+.07*Math.sin(2*wave));
-      poser.rot('head',Z,-.32+.13*sway);
-      for (const side of 'LR') {
-        const k=side==='L'?1:-1;
-        const lift=limp?-.63*k:heavy?-.22:k<0?.92*wind+.62*reach:.23*reach;
-        poser.arm(side,new THREE.Vector3(k*(.24+.36*wind),-.5+.26*k+.22*k*sway+lift,
-          .57+k*sway*(rush?.78:.29)+reach-wind*.65-flinch*.7),new THREE.Vector3(-k*.13,.16+.25*k+lift,.84));
-        poser.curl(side,.38+.22*sway);
-      }
-      poser.solve();
-    }
-    else if (clip==='walk') poser.locomotion({speed:1.35,phase:u,sway:0});
-    else if (clip==='run') poser.locomotion({speed:5,phase:u,sway:0});
-    else if (clip==='cower') poser.cower(u*seconds);
-    else poser.fall(f/(n-1),clip==='pitchForward'?-1:1);
-    keep(ROWS[clip]+f);
-  }
-  let at=total;
-  for (const c of extra) for (let f=0;f<c.frames;f++) {c.pose(poser,f/c.frames);keep(at++);}
-  /** The pose as it stands, as one row. */
-  function keep(row) {
-    for (let b=0;b<bones.length;b++) {
-      m.makeRotationFromQuaternion(poser.wq[b]).setPosition(poser.wp[b]).multiply(t.makeTranslation(-poser.at[b].x,-poser.at[b].y,-poser.at[b].z));
-      const e=m.elements,o=(row*w+b*3)*4;
-      data.set([e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14]],o);
-      // The same rows drive accessories and the skinned mesh through fades.
-      if (b===head || b===chest) {
-        const base=b===head?t.makeTranslation(0,height-.061,poser.at[b].z):t.makeTranslation(0,poser.at[b].y-.015,poser.at[b].z-.176);
-        gear[b===head?'hat':'pack'][row]=m.clone().multiply(base);
-      }
-    }
-  }
-  const tex=new THREE.DataTexture(data,w,rows,THREE.RGBAFormat,THREE.FloatType);
-  tex.needsUpdate=true;
-  return tex;
-}
-
+// A person's ten numbers of four in the ledger: place (3), clip rows and blend, the row before and the eyes, gaze and arms, seven colours and what is
+// worn, then which body, its crown and neck, its eye and how far that is shut.
+const PERSON=10;
 const HEAD=`
-attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aAnim;attribute vec3 aTransition;
+${LEDGER}
+attribute vec4 skinIndex;attribute vec4 skinWeight;attribute vec4 aDye;
 uniform highp sampler2D uBones;
-mat4 boneAt(float b,float row){int x=int(b)*3,y=int(row);
+vec4 aAnim,aTransition,aLook,aTintB,aSelf;
+bool worn(){return mod(floor(aTintB.w/exp2(floor(aDye.z*255.+.5))),2.)>.5;}
+mat4 boneAt(float b,float row){int x=(int(aSelf.x)*${BONES}+int(b))*3,y=int(row);
   vec4 a=texelFetch(uBones,ivec2(x,y),0),c=texelFetch(uBones,ivec2(x+1,y),0),d=texelFetch(uBones,ivec2(x+2,y),0);
   return mat4(a.x,c.x,d.x,0.,a.y,c.y,d.y,0.,a.z,c.z,d.z,0.,a.w,c.w,d.w,1.);}
+// Bones 5 to 9 and 14 to 18 are the arms; one that is busy hangs from the chest instead.
+mat4 boneNow(float b,float row){
+  float busy=b>4.5&&b<9.5?aLook.z:b>13.5&&b<18.5?aLook.w:-1.;
+  mat4 M=boneAt(b,row);
+  if(busy>=0.) {float k=min(1.,fract(busy)/.98);M=M*(1.-k)+boneAt(2.,row)*boneAt(b,floor(busy))*k;}
+  return M;}
 mat4 poseAt(float row, vec3 w) {
-  return boneAt(skinIndex.x,row)*w.x+boneAt(skinIndex.y,row)*w.y+boneAt(skinIndex.z,row)*w.z;
+  mat4 M=boneNow(skinIndex.x,row)*w.x;
+  if(w.y>.004) M+=boneNow(skinIndex.y,row)*w.y;
+  if(w.z>.004) M+=boneNow(skinIndex.z,row)*w.z;
+  return M;
 }
 mat4 skinNow(){
   vec3 w=skinWeight.xyz/max(.0001,skinWeight.x+skinWeight.y+skinWeight.z);
@@ -147,7 +50,38 @@ mat4 skinNow(){
   if(aTransition.y>.004) A=A*(1.-aTransition.y)+poseAt(aTransition.x,w)*aTransition.y;
   return A;}
 `;
+// The head turns on the neck, and the eyes lead it.
+const GAZE=`
+vec3 uNeck,uEye;float uBlink;
+vec3 turned(vec3 v,float yaw,float pitch){float c=cos(pitch),s=sin(pitch);v=vec3(v.x,v.y*c-v.z*s,v.y*s+v.z*c);c=cos(yaw);s=sin(yaw);return vec3(v.x*c+v.z*s,v.y,v.z*c-v.x*s);}
+void gaze(inout vec3 p,inout vec3 n,float part){
+  if(part>3.5){vec3 e=vec3(p.x>0.?uEye.x:-uEye.x,uEye.yz);p=e+turned(p-e,aTransition.w,0.);n=turned(n,aTransition.w,0.);}
+  // A blink: the skin over the eyeball slides down its curve.
+  if(uBlink>0.&&part<.5){vec3 e=vec3(p.x>0.?uEye.x:-uEye.x,uEye.yz),r=p-e;float k=(1.-smoothstep(.017,.026,length(r)))*smoothstep(-.003,.004,r.y);if(k>0.)p=e+turned(r,0.,uBlink*k);}
+  float w=dot(vec4(equal(skinIndex,vec4(4.))),skinWeight)+.4*dot(vec4(equal(skinIndex,vec4(3.))),skinWeight);
+  if(w>.01&&(aLook.x!=0.||aLook.y!=0.)){p=uNeck+turned(p-uNeck,aLook.x*w,aLook.y*w);n=turned(n,aLook.x*w,aLook.y*w);}
+}
+`;
+const WHO=`int who=whose();mat4 batchingMatrix=placeOf(who);
+  aAnim=told(who+3);aTransition=told(who+4);aLook=told(who+5);aTintB=told(who+7);aSelf=told(who+8);
+  if(!worn()){gl_Position=vec4(2.,2.,2.,1.);return;}
+`;
+/** The merged geometry's share of a shader: three's own batching left out for the ledger's. */
+const batched=(src,pars,main)=>src.replace('#include <batching_pars_vertex>','').replace('#include <common>',`#include <common>\n${pars}`).replace('#include <batching_vertex>',main);
 
+/** The motion of all bodies, baked by a worker: of(name) gives a promise, or null where there is no worker and the caller must do it. */
+function bakery(bodies) {
+  let worker=null;
+  const waiting=new Map(),stop=()=>{worker?.terminate();worker=null;for (const [,{bones,done}] of waiting) done(bake(bones));waiting.clear();},made=new Map();
+  try {
+    if (typeof Worker!=='function' || typeof document==='undefined') throw 0;
+    worker=new Worker(new URL('./motion-worker.js',import.meta.url),{type:'module'});
+    worker.onmessage=({data})=>{waiting.get(data.name)?.done(data);waiting.delete(data.name);};
+    worker.onerror=stop;
+    for (const {name,bones} of bodies) {made.set(name,new Promise(done=>waiting.set(name,{bones,done})));worker.postMessage({name,bones});}
+  } catch {worker=null;made.clear();}
+  return {of:name=>made.get(name) ?? null,end() {worker?.terminate();worker=null;waiting.clear();}};
+}
 /** extra: clips of a mode's own, [{frames,pose(poser,u)}], in the rows after the game's; crowd.own(i,t) finds their rows. */
 export function createCrowd(scene,assets,{extra=[]}={}) {
   const group=new THREE.Group();
@@ -155,172 +89,324 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
   scene.add(group);
   const uViewer={value:new THREE.Vector3()},sets=new Map();
   const owned=[],strides={};
-  const accessory=parts=>{
+  let disposed=false;
+  const ledger=createLedger([1024,1024,1024,1024,256]),TIERS=[0,1,2].map(k=>createRuns(ledger,ledger.first[k],1024)),cast=createRuns(ledger,ledger.first[3],1024),carried=createRuns(ledger,ledger.first[4],256);
+  const uTold={value:ledger.texture},list=k=>({value:ledger.first[k]});
+  owned.push(ledger.texture);
+  // What the infected wear: few kinds at once and only in that mode, so instanced meshes of their own.
+  const accessory=(parts,cap=96)=>{
     const geometry=mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g));
-    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.81,vertexColors:!!geometry.attributes.color}),96);
-    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.81,vertexColors:!!geometry.attributes.color}),cap);
+    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.castShadow=true;mesh.receiveShadow=true;
     group.add(mesh);owned.push(mesh,geometry,mesh.material);
     return mesh;
   };
-  const hat=accessory([new THREE.SphereGeometry(1,12,7,0,Math.PI*2,0,Math.PI*.54).scale(.118,.119,.137),
-    new THREE.CylinderGeometry(.123,.12,.052,12).scale(1,1,1.15)]);
-  const pack=accessory([new RoundedBoxGeometry(.32,.42,.16,1,.05),
-    new RoundedBoxGeometry(.255,.17,.065,1,.028).translate(0,-.09,-.09),
-    ...[-1,1].map(s=>new THREE.TorusGeometry(.18,.018,4,12).scale(.8,1.24,1).rotateY(Math.PI/2).translate(s*.105,0,.15))]);
+  // Things carried: all of them one geometry, each a run of it.
+  const goods=[],thing=parts=>{const g=mergeGeometries(parts);goods.push(g);return goods.length-1;};
+  // Things in the hand. Each hangs from the grip at its own origin.
+  const tinted=(g,c)=>{const n=g.attributes.position.count,a=new Float32Array(n*3);for (let i=0;i<n;i++) a.set(c,i*3);g.setAttribute('color',new THREE.BufferAttribute(a,3));return g.index?g.toNonIndexed():g;};
+  const loop=(w,h,z)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[-w,-h,z],[-w*.8,-h*.4,z*.7],[0,0,0],[w*.8,-h*.4,z*.7],[w,-h,z]].map(p=>new THREE.Vector3(...p))),10,.004,4);
+  const pack=thing([new RoundedBoxGeometry(.3,.42,.15,1,.05),new RoundedBoxGeometry(.235,.17,.065,1,.028).translate(0,-.09,-.085),
+    ...[-1,1].map(s=>new THREE.TorusGeometry(.18,.018,4,12).scale(.8,1.24,1).rotateY(Math.PI/2).translate(s*.105,0,.15))].map(g=>tinted(g,[1,1,1])));
+  const phone=thing([tinted(new RoundedBoxGeometry(.074,.152,.009,1,.004),[.02,.02,.022]),tinted(new THREE.PlaneGeometry(.066,.142).rotateY(Math.PI).translate(0,0,-.0051),[.16,.2,.26])]);
+  const shopping=thing([tinted(new THREE.BoxGeometry(.13,.34,.3,1,2,1).translate(0,-.37,0),[1,1,1]),tinted(loop(.07,.21,.055).rotateY(Math.PI/2),[.5,.45,.4]),tinted(loop(.07,.21,-.055).rotateY(Math.PI/2),[.5,.45,.4])]);
+  const handbag=thing([tinted(new RoundedBoxGeometry(.11,.2,.29,1,.03).translate(0,-.29,0),[1,1,1]),tinted(loop(.1,.21,.0).rotateY(Math.PI/2),[.8,.8,.8]),tinted(new THREE.BoxGeometry(.02,.03,.04).translate(.055,-.24,0),[1.6,1.4,.9])]);
+  const cup=thing([tinted(new THREE.CylinderGeometry(.041,.031,.115,14),[.86,.85,.82]),tinted(new THREE.CylinderGeometry(.0405,.035,.052,14).scale(1.04,1,1.04).translate(0,.005,0),[.3,.19,.1]),tinted(new THREE.CylinderGeometry(.043,.043,.012,14).translate(0,.062,0),[.05,.05,.05])]);
+  const HELD={phone:[phone,'phone',[-.02,.035,.005],[.86,.25,0]],call:[phone,'call',[-.028,.03,0],[-.12,Math.PI/2,0]],shopping:[shopping,'bag',[-.018,-.02,0],[0,0,0]],handbag:[handbag,'bag',[-.018,-.02,0],[0,0,0]],cup:[cup,'cup',[-.036,.012,-.006],[0,0,0]]};
+  const THING=4,wares=mergeGeometries(goods),wareRuns=goods.map((g,i)=>[goods.slice(0,i).reduce((n,q)=>n+q.attributes.position.count,0),g.attributes.position.count]);
+  goods.forEach(g=>g.dispose());wares.setIndex(new THREE.BufferAttribute(Uint32Array.from({length:wares.attributes.position.count},(_,i)=>i),1));
+  {
+    const uniforms={uTold,uList:list(4)},of=material=>{material.onBeforeCompile=sh=>{Object.assign(sh.uniforms,uniforms);
+      sh.vertexShader=batched(sh.vertexShader,LEDGER,`int who=whose();mat4 batchingMatrix=placeOf(who);${material.isMeshDepthMaterial?'':'vColor.rgb*=told(who+3).rgb;'}`);};
+      material.customProgramCacheKey=()=>'game-crowd-things';owned.push(material);return material;};
+    const mesh=new Many(wares,of(new THREE.MeshStandardMaterial({roughness:.81,vertexColors:true})),carried,carried);
+    mesh.customDepthMaterial=of(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}));mesh.name='things';
+    group.add(mesh);owned.push(wares);
+  }
   const mantle=accessory(cinderMantle()),hood=accessory(cinderHood());
   const helmet=accessory(workHelmet()),mask=accessory(breathingMask()),collar=accessory(tornCollar());
   const salvage=accessory(salvageRig());
-  const accessories=[hat,pack,mantle,hood,helmet,mask,collar,salvage];
+  const accessories=[mantle,hood,helmet,mask,collar,salvage];
   for(const mesh of [mantle,hood,helmet,mask,collar,salvage]) distressEquipment(mesh.material);
-  const gearMatrix=new THREE.Matrix4(),color=new THREE.Color();
-  function wear(mesh,rows,p) {
+  const gearMatrix=new THREE.Matrix4(),color=new THREE.Color(),g16=gearMatrix.elements;
+  const PACKS=[[.045,.05,.06],[.03,.035,.055],[.09,.1,.11],[.16,.045,.04],[.07,.1,.07]],WHITE=[1,1,1],BAGS=[[.62,.5,.36],[.8,.8,.78],[.3,.09,.08],[.05,.09,.16],[.85,.83,.78]],LEATHERS=[[.02,.016,.014],[.13,.06,.03],[.28,.17,.09],[.05,.02,.025]];
+  /** Bone b of row `row`, weighed into the gear matrix. */
+  const addRow=(s,b,row,k)=>{const d=s.held,o=(row*2+(b>>2))*12;for (let r=0;r<3;r++) for (let c=0;c<4;c++) g16[c*4+r]+=d[o+r*4+c]*k;};
+  /** Where a thing on bone b (chest 2, head 4) is now, `rel` being where it sits at rest. */
+  function hung(s,b,rel,p) {
+    const [ra,rb,k]=p.anim,t=p.transition?.[1] ?? 0;
+    g16.fill(0);g16[15]=1;
+    addRow(s,b,ra,(1-k)*(1-t));if (k) addRow(s,b,rb,k*(1-t));if (t) addRow(s,b,p.transition[0],t);
+    return gearMatrix.multiply(rel).premultiply(m);
+  }
+  function wear(mesh,s,b,rel,p) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
-    const [a,b,k]=p.anim,from=rows[a].elements,to=rows[b].elements;
-    for (let i=0;i<16;i++) gearMatrix.elements[i]=from[i]+(to[i]-from[i])*k;
-    if (p.transition?.[1]) {
-      const [row,t]=p.transition,old=rows[row].elements,v=gearMatrix.elements;
-      for(let i=0;i<16;i++) v[i]+=(old[i]-v[i])*t;
-    }
-    mesh.setMatrixAt(mesh.count,gearMatrix.premultiply(m));
-    if (mesh.geometry.attributes.color) color.setScalar(1);
-    else color.fromArray(mesh===hat?p.shirt:p.hair).multiplyScalar(mesh===hat?.68:.13);
+    mesh.setMatrixAt(mesh.count,hung(s,b,rel,p));
+    if (mesh.geometry.attributes.color) color.setScalar(1);else color.fromArray(p.hair ?? [1,1,1]).multiplyScalar(.13);
     mesh.setColorAt(mesh.count++,color);
   }
-  let ready=false;
-  assets.load('people.glb').then(gltf=>{
-    if (!gltf) return;
-    for (const name of PEOPLE) {
-      const person=readPerson(gltf,name),bones=person.bones.map(({name:n,parent,at})=>({name:n,parent,at}));
-      strides[name]={};
-      const gear={hat:[],pack:[]},geometry=person.meshes[0].geometry;
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const uBones={value:bake(bones,strides[name],gear,geometry.boundingBox.max.y,extra)};
-      owned.push(uBones.value);
-      const base=person.meshes[0].material;
-      const lods=person.meshes.map((mesh,k)=>{
-        const g=new THREE.BufferGeometry(),s=mesh.geometry;
-        for (const [from,to] of [['position','position'],['normal','normal'],['uv','uv'],['skinIndex','skinIndex'],['skinWeight','skinWeight'],['_dye','aDye']]) if (s.attributes[from]) g.setAttribute(to,s.attributes[from]);
-        g.setIndex(s.index);
-        const band={value:new THREE.Vector4(...BANDS[k])};
-        const material=new THREE.MeshStandardMaterial({map:base.map,roughness:.82,metalness:0,alphaTest:.45,side:THREE.DoubleSide,envMapIntensity:.8});
-        material.onBeforeCompile=sh=>{
-          Object.assign(sh.uniforms,{uBones,uViewer,uBand:band,uCrown:{value:geometry.boundingBox.max.y}});
-          sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>\n${HEAD}\nattribute vec4 aDye;attribute vec3 aShirt;attribute vec3 aHair;uniform vec3 uViewer;varying vec3 vDye;varying float vDist;`)
-            .replace('#include <beginnormal_vertex>','mat4 skinM=skinNow();vec3 objectNormal=mat3(skinM)*normal;')
-            .replace('varying vec3 vDye;', 'uniform float uCrown; varying vec4 vRot; varying vec3 vDye; varying float vFabric; varying float vFade;')
-            .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(position,1.)).xyz;
-              float part=floor(aDye.y*5.+.5);
-              vFabric=1.-step(.5,abs(part-1.));
-              vDye=part>1.5&&part<2.5?aHair:mix(vec3(1.),aShirt,aDye.x);
-              vRot=vec4(position.x,position.y-uCrown,position.z,aAnim.w);
-              vFade=aTransition.z;
-              vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);`);
-          sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uBand;varying vec3 vDye;varying float vDist;')
-            .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
-              float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-              if(dither<vFade||dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
-            .replace('varying vec3 vDye;', 'varying vec4 vRot; varying vec3 vDye; varying float vFabric; varying float vFade;\n'+INFECTED_PARS)
-            .replace('#include <map_fragment>',`#include <map_fragment>
-              diffuseColor.rgb*=vDye;
-              float ember=0.,rotGloss=.82;
-              if(abs(vRot.w)>.5){
-                ${INFECTED_SKIN}
-              }`)
-            .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-              if(abs(vRot.w)>.5)roughnessFactor=clamp(rotGloss,.29,.92);`)
-            .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-              totalEmissiveRadiance+=(vRot.w<0.?vec3(5.,.09,.02):vec3(3.8,.66,.11))*ember;`);
-        };
-        material.customProgramCacheKey=()=>'game-crowd';
-        owned.push(material);
-        return makeSet(g,material,k===0?10:24);
-      });
-      // One shadow caster per person type, the middle tier at every distance.
-      const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});
-      depth.onBeforeCompile=sh=>{
-        sh.uniforms.uBones=uBones;
-        sh.vertexShader=sh.vertexShader.replace('#include <common>',`#include <common>\n${HEAD}`).replace('#include <begin_vertex>','vec3 transformed=(skinNow()*vec4(position,1.)).xyz;');
-      };
-      depth.customProgramCacheKey=()=>'game-crowd-depth';
-      const hidden=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false});
-      const casterGeometry=lods[1].mesh.geometry.clone();
-      const caster=makeSet(casterGeometry,hidden,32);
-      caster.mesh.castShadow=true;caster.mesh.receiveShadow=false;caster.mesh.customDepthMaterial=depth;
-      owned.push(depth,hidden);
-      sets.set(name,{lods,caster,gear,all:[...lods,caster]});
-    }
-    ready=true;
-  });
-  function makeSet(g,material,cap) {
-    const geometry=g;
-    geometry.setAttribute('aAnim',new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4));
-    geometry.setAttribute('aTransition',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
-    geometry.setAttribute('aShirt',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
-    geometry.setAttribute('aHair',new THREE.InstancedBufferAttribute(new Float32Array(cap*3),3));
-    const mesh=new THREE.InstancedMesh(geometry,material,cap);
-    mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;mesh.name='crowd';
-    group.add(mesh);
-    return {mesh,cap,n:0};
+  const told=ledger.data,place=(who,e)=>{for (let r=0,o=who*4;r<3;r++) for (let c=0;c<4;c++) told[o++]=e[c*4+r];};
+  function carry(what,s,rel,p,tint=WHITE) {
+    const who=ledger.room(THING);
+    if (who<0) return;
+    place(who,hung(s,2,rel,p).elements);
+    for (let k=0;k<3;k++) told[who*4+12+k]=tint[k];
+    carried.add(who,p.x,p.y+.9,p.z,2.2,wareRuns[what]);
   }
+  let ready=false,motion=null;
+  const loading=assets.load('people.glb').then(async gltf=>{
+    if (!gltf || disposed) return;
+    // One picture sent in a frame, so none of the first minute of play is held up by it (not where there are no frames: node). A page out of sight
+    // has none either, so there the clock carries it on.
+    const rest=typeof requestAnimationFrame==='function'?()=>new Promise(r=>{const late=setTimeout(r,120);requestAnimationFrame(()=>{clearTimeout(late);r();});}):null;
+    const renderer=assets.renderer,send=async t=>{renderer.initTexture(t);if (rest) await rest();};
+    const bodies=NAMES.map(name=>{const person=readPerson(gltf,name);return {name,person,bones:person.bones.map(({name:n,parent,at})=>({name:n,parent,at}))};});
+    motion=bakery(bodies);
+    // One geometry for all bodies and tiers. In each body's part the triangles lie garment by garment, so that what is worn is a few runs of them.
+    const meshes=bodies.flatMap(b=>b.person.meshes),sum=k=>meshes.reduce((n,o)=>n+(k==='index'?o.geometry.index:o.geometry.attributes.position).count,0),geometry=new THREE.BufferGeometry(),parts=new Map();
+    for (const [from,to,size,T] of [['position','position',3,Float32Array],['normal','normal',4,Int8Array],['uv','uv',2,Uint16Array],['skinIndex','skinIndex',4,Uint8Array],['skinWeight','skinWeight',4,Uint8Array],['_dye','aDye',4,Uint8Array]]) {
+      const a=new THREE.BufferAttribute(new T(sum('position')*size),size,T!==Float32Array && to!=='skinIndex');
+      geometry.setAttribute(to,a);parts.set(from,a);
+    }
+    const corners=new Uint32Array(sum('index'));
+    geometry.setIndex(new THREE.BufferAttribute(corners,1));geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e4);
+    owned.push(geometry);
+    let points=0,filled=0;
+    /** One mesh into it: where each of its garments' corners begin and how many there are. */
+    const pour=({geometry:g},groups)=>{
+      for (const [from,to] of parts) {const a=g.attributes[from],raw=a.isInterleavedBufferAttribute?a.data.array:a.array;to.array.set(raw,points*to.itemSize);}
+      const ix=g.index.array,dye=g.attributes._dye,d=dye.isInterleavedBufferAttribute?dye.data.array:dye.array,runs=new Int32Array(groups*2);
+      for (let i=0;i<ix.length;i+=3) runs[d[ix[i]*4+2]*2+1]+=3;
+      for (let k=0,o=filled;k<groups;k++) {runs[k*2]=o;o+=runs[k*2+1];}
+      const next=Array.from({length:groups},(_,k)=>runs[k*2]);
+      for (let i=0;i<ix.length;i+=3) {const k=d[ix[i]*4+2];for (let j=0;j<3;j++) corners[next[k]++]=ix[i+j]+points;}
+      points+=g.attributes.position.count;filled+=ix.length;
+      return runs;
+    };
+    const rows=EXTRA+extra.reduce((n,c)=>n+c.frames,0),bones=new THREE.DataTexture(null,BONES*3*NAMES.length,rows,THREE.RGBAFormat,THREE.FloatType);
+    // The skin pictures as layers of one.
+    const base=bodies[0].person.meshes[0].material,wardrobe=base.emissiveMap,folds=base.normalMap,size=base.map?.image ?? {width:1,height:1},skins=new THREE.DataArrayTexture(null,size.width,size.height,NAMES.length);
+    Object.assign(skins,{colorSpace:THREE.SRGBColorSpace,magFilter:THREE.LinearFilter,minFilter:THREE.LinearMipmapLinearFilter,anisotropy:base.map?.anisotropy ?? 1,generateMipmaps:true});
+    // Room on the card first, filled a body at a time.
+    for (const t of [bones,skins]) {t.source.dataReady=false;t.needsUpdate=true;owned.push(t);}
+    if (renderer) for (const t of [bones,skins,wardrobe,folds]) {await send(t);if (disposed) return;}
+    const spot=new THREE.Vector3();
+    skins.generateMipmaps=false;
+    for (const [body,{name,person,bones:skeleton}] of bodies.entries()) {
+      const info=person.root.userData,made=motion.of(name) ?? bake(skeleton),{strides:steps,data}=made.then?await made:made;
+      if (disposed) return;
+      strides[name]=steps;
+      const own=extra.length?bakeOwn(skeleton,extra):null,wide=BONES*12;
+      if (renderer) {
+        const one=new THREE.DataTexture(data,BONES*3,EXTRA,THREE.RGBAFormat,THREE.FloatType);
+        renderer.copyTextureToTexture(one,bones,null,spot.set(body*BONES*3,0,0));
+        if (own) renderer.copyTextureToTexture(new THREE.DataTexture(own,BONES*3,rows-EXTRA,THREE.RGBAFormat,THREE.FloatType),bones,null,spot.set(body*BONES*3,EXTRA,0));
+        if (rest) await rest();
+        if (body===NAMES.length-1) skins.generateMipmaps=true;
+        renderer.copyTextureToTexture(person.meshes[0].material.map,skins,null,spot.set(0,0,body));
+        if (rest) await rest();
+        if (disposed) return;
+      }
+      const runs=person.meshes.map(mesh=>pour(mesh,info.groups.length)),at=k=>new THREE.Vector3(...skeleton.find(b=>b.name===k).at),crown=info.eyes[0][1]+.122,eye=info.eyes[0][0]>0?info.eyes[0]:info.eyes[1];
+      // Of the baked rows only chest and head are asked for again here: things hang from them.
+      const hangers=new Float32Array(rows*24);
+      for (let r=0;r<rows;r++) for (const [i,b] of [2,4].entries()) {const from=r<EXTRA?data:own,o=((r<EXTRA?r:r-EXTRA)*BONES+b)*12;for (let k=0;k<12;k++) hangers[(r*2+i)*12+k]=from[o+k];}
+      const chest=at('chest'),head=at('head'),tilt=new THREE.Euler(),grips={};
+      for (const [k,[mesh,arm,offset,turn]] of Object.entries(HELD)) for (const side of 'LR') {
+        // The grip, in the chest's own space: from the wrist along the hand of that arm's pose.
+        const row=ARM_ROWS[arm]+(side==='R'?1:0),d=data,b=skeleton.findIndex(q=>q.name==='hand'+side),f=skeleton.findIndex(q=>q.name==='fingers'+side),o=row*wide+b*12;
+        const h=new THREE.Vector3(...skeleton[b].at),n=new THREE.Vector3(...skeleton[f].at),grip=h.lerp(n,.92),v=new THREE.Vector3();
+        v.set(d[o]*grip.x+d[o+1]*grip.y+d[o+2]*grip.z+d[o+3],d[o+4]*grip.x+d[o+5]*grip.y+d[o+6]*grip.z+d[o+7],d[o+8]*grip.x+d[o+9]*grip.y+d[o+10]*grip.z+d[o+11]);
+        grips[k+side]={mesh,rel:new THREE.Matrix4().makeRotationFromEuler(tilt.set(turn[0],turn[1]*(side==='L'?1:-1),0)).setPosition(v.x+offset[0]*(side==='L'?1:-1),v.y+offset[1],v.z+offset[2])};
+      }
+      sets.set(name,{body,runs,info,crown,held:hangers,grips,self:[body,crown,head.y,head.z,...eye],
+        hat:new THREE.Matrix4().makeTranslation(0,crown-.061,head.z),pack:new THREE.Matrix4().makeTranslation(0,chest.y-.015,chest.z-.176-(BODIES[name].heavy?.02:0))});
+    }
+    const uBones={value:bones},uSkins={value:skins},uFolds={value:folds};
+    for (const k of [0,1,2]) {
+      const band={value:new THREE.Vector4(...BANDS[k])},near=k===0,look=k<2;
+      const material=new THREE.MeshStandardMaterial({map:wardrobe,roughness:.82,metalness:0,alphaTest:.45,side:THREE.DoubleSide,envMapIntensity:.8});
+      material.onBeforeCompile=sh=>{
+        Object.assign(sh.uniforms,{uBones,uTold,uList:list(k),uViewer,uBand:band,uSkins,uFolds});
+        sh.vertexShader=batched(sh.vertexShader,`${HEAD}${look?GAZE:''}
+            uniform vec3 uViewer;flat varying float vBody;varying vec4 vRot;varying vec4 vDye;varying float vDist,vFade,vOpen;
+            vec3 dyeOf(float f){vec3 c=floor(vec3(f/65536.,mod(f/256.,256.),mod(f,256.)))/255.;return c*c;}`,
+            `${WHO}vec4 aTintA=told(who+6);float uCrown=aSelf.y;vBody=aSelf.x;${look?'uNeck=vec3(0.,aSelf.zw);vec4 last=told(who+9);uEye=last.xyz;uBlink=last.w;':''}`)
+          .replace('#include <beginnormal_vertex>',`float part=floor(aDye.y*5.+.5),slot=floor(aDye.x*255.+.5);
+            vec3 posed=position,objectNormal=normal;${look?'gaze(posed,objectNormal,part);':''}
+            mat4 skinM=skinNow();objectNormal=mat3(skinM)*objectNormal;`)
+          .replace('#include <begin_vertex>',`vec3 transformed=(skinM*vec4(posed,1.)).xyz;
+            vDye=vec4(slot>6.5?vec3(1.):dyeOf(slot<.5?aTintA.x:slot<1.5?aTintA.y:slot<2.5?aTintA.z:slot<3.5?aTintA.w:slot<4.5?aTintB.x:slot<5.5?aTintB.y:aTintB.z),part);
+            if(slot<6.5) vDye.rgb*=1.389; // the pictures keep the plain cloth at .72
+            vOpen=aDye.w;
+            vRot=vec4(position.x,position.y-uCrown,position.z,aAnim.w);
+            vFade=aTransition.z;
+            vDist=distance((modelMatrix*batchingMatrix)[3].xyz,uViewer);`)
+          // What is worn over something else wins the depth test against it by a finger's breadth, so no skin or shirt tail comes through
+          // where the cloth is drawn with few triangles: coat over top over trousers over skin, long hair over all of them.
+          .replace('#include <project_vertex>',`#include <project_vertex>
+            float low=position.y-uCrown,over=slot<.5?.011:slot<1.5?.004:slot<2.5?.002:slot<3.5?(low<-.27?.022:.002):slot<4.5?0.:slot<5.5?.02:slot<6.5?.014:(vDye.w<1.5&&low<-.3?.017:0.);
+            vec4 nearer=projectionMatrix*vec4(mvPosition.xyz*(1.-min(.3,over*(1.+.05*vDist)/max(.3,-mvPosition.z))),1.);
+            gl_Position.z=nearer.z/nearer.w*gl_Position.w;`);
+        sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>\nuniform vec4 uBand;uniform sampler2D uFolds;uniform mediump sampler2DArray uSkins;flat varying float vBody;varying vec4 vRot;varying vec4 vDye;varying float vDist,vFade,vOpen;\n${INFECTED_PARS}`)
+          .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+            float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+            if(dither<vFade||dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.)||dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.))discard;`)
+          // Skin and eyes from this body's own picture, clothes, shoes and hair from the wardrobe's. Gradients taken outside the choice.
+          .replace('#include <map_fragment>',`vec2 du=dFdx(vMapUv),dv=dFdy(vMapUv);
+            bool dressed=vDye.w>.5&&vDye.w<3.5;float vFabric=vDye.w>.5&&vDye.w<1.5?1.:0.;
+            vec4 cloth=dressed?textureGrad(map,vMapUv,du,dv):vec4(textureGrad(uSkins,vec3(vMapUv,vBody),du,dv).rgb,1.);
+            diffuseColor*=vec4(cloth.rgb*vDye.rgb,cloth.a);
+            float ember=0.,rotGloss=.82;
+            if(abs(vRot.w)>.5){
+              ${INFECTED_SKIN}
+            }`)
+          .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+            roughnessFactor=vDye.w<.5?.56:vDye.w<1.5?.9:vDye.w<2.5?.72:vDye.w<3.5?.62:.12;
+            if(abs(vRot.w)>.5)roughnessFactor=clamp(rotGloss,.29,.92);`)
+          .replace('#include <normal_fragment_maps>',near?`#include <normal_fragment_maps>
+            if(vFabric>.5){
+              // Folds and seams, with the frame found from the picture's own gradients.
+              vec3 fold=textureGrad(uFolds,vMapUv,du,dv).xyz*2.-1.,q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);
+              vec3 q1p=cross(q1,normal),q0p=cross(normal,q0),T=q1p*du.x+q0p*dv.x,B=q1p*du.y+q0p*dv.y;
+              float det=max(dot(T,T),dot(B,B));
+              if(det>0.){float sc=inversesqrt(det);normal=normalize(T*(fold.x*sc)-B*(fold.y*sc)+normal*fold.z);}
+            }`:'#include <normal_fragment_maps>')
+          .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+            // Armpits, chins, collars: less of the sky, and a little less of the sun.
+            reflectedLight.indirectDiffuse*=vOpen;reflectedLight.indirectSpecular*=vOpen*vOpen;reflectedLight.directDiffuse*=.55+.45*vOpen;
+            // Light comes a little way through skin: the shaded side of a face is warm, not grey.
+            if(vDye.w<.5&&abs(vRot.w)<.5)reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.055,.018,.01)*vOpen*dot(reflectedLight.indirectDiffuse,vec3(.5));`)
+          .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+            totalEmissiveRadiance+=(vRot.w<0.?vec3(5.,.09,.02):vec3(3.8,.66,.11))*ember;`);
+      };
+      material.customProgramCacheKey=()=>'game-crowd'+k;
+      owned.push(material);
+      const mesh=new Many(geometry,material,TIERS[k],k===1?cast:null);
+      mesh.name='crowd';
+      if (k===1) {
+        // Shadows: the middle tier near by; far off, the last tier of one of three figures stands for everybody. Cut-out hair casts whole.
+        const depth=mesh.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});
+        depth.onBeforeCompile=sh=>{
+          Object.assign(sh.uniforms,{uBones,uTold,uList:list(3)});
+          sh.vertexShader=batched(sh.vertexShader,HEAD,WHO).replace('#include <begin_vertex>','vec3 transformed=(skinNow()*vec4(position,1.)).xyz;');
+          sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>','').replace('#include <alphatest_fragment>','');
+        };
+        depth.customProgramCacheKey=()=>'game-crowd-depth';
+        owned.push(depth);
+      }
+      group.add(mesh);
+    }
+    // Once on the card, the page's own copy of it is not needed again.
+    for (const a of [geometry.index,...Object.values(geometry.attributes)]) a.onUpload(function() {this.array=new this.array.constructor(0);});
+    // On a slow line this ends after play has begun: the shaders are made on the side before anybody is drawn.
+    if (renderer) await renderer.compileAsync(group,new THREE.PerspectiveCamera(),scene).catch(()=>{});
+    if (disposed) return;
+    ready=true;motion.end();
+  });
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),sc=new THREE.Vector3();
   const flag=(a,size,n)=>{a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true;};
-  function push(set,p) {
-    if (set.n>=set.cap) return;
-    const g=set.mesh.geometry,n=set.n++;
-    m.toArray(set.mesh.instanceMatrix.array,n*16);
-    g.attributes.aTransition.setXYZ(n,p.transition?.[0] ?? 0,p.transition?.[1] ?? 0,p.vanish ?? 0);
-    g.attributes.aAnim.array.set(p.anim,n*4);g.attributes.aShirt.array.set(p.shirt,n*3);g.attributes.aHair.array.set(p.hair,n*3);
+  /** The runs of one tier of a body that show with these garments on. */
+  function runsOf(s,tier,mask) {
+    const all=s.runs[tier],out=[];
+    for (let k=0;k<all.length/2;k++) {
+      const n=all[k*2+1],o=all[k*2],e=out.length;
+      if (!n || Math.floor(mask/2**k)%2===0) continue;
+      if (e && o-out[e-2]-out[e-1]<=GAP) out[e-1]=o+n-out[e-2];else out.push(o,n);
+    }
+    return out;
+  }
+  /** An outfit as the shader reads it, worked out once. */
+  function pressed(d) {
+    const s=sets.get(d.type),on=type=>shown(sets.get(type).info.groups,type===d.type?d.wear:onto(type,d.wear)),b=BODIES[d.type],mask=on(d.type);
+    d.told=[...[d.top,d.bottom,d.shoes,d.hair].map(packed),packed(d.skin.map(v=>v*.67)),packed(d.coat),packed(d.hat),mask];
+    d.runs=[0,1,2].map(k=>runsOf(s,k,mask));
+    d.figure=b.child?FIGURES[2]:b.woman?FIGURES[1]:FIGURES[0];
+    const f=sets.get(d.figure);
+    d.far=on(d.figure);d.shade=runsOf(f,2,d.far);d.tall=s.crown/f.crown;d.pressed=true;
+  }
+  /** Writes a person down as they stand (m), on their own body or a stand-in's: the first texel, or -1 when there is no room. */
+  function tell(p,d,s,mask) {
+    const who=ledger.room(PERSON),o=who*4+12,t=p.transition,g=p.gaze,h=p.arms,a=p.anim;
+    if (who<0) return who;
+    place(who,m.elements);
+    told[o]=a[0];told[o+1]=a[1];told[o+2]=a[2];told[o+3]=a[3];
+    told[o+4]=t?t[0]:0;told[o+5]=t?t[1]:0;told[o+6]=p.vanish ?? 0;told[o+7]=g?g[2]:0;
+    told[o+8]=g?g[0]:0;told[o+9]=g?g[1]:0;told[o+10]=h?h[0]:-1;told[o+11]=h?h[1]:-1;
+    for (let k=0;k<7;k++) told[o+12+k]=d.told[k];
+    told[o+19]=mask;
+    for (let k=0;k<7;k++) told[o+20+k]=s.self[k];
+    // How far the lids are down: a fifth of a second, every few seconds.
+    const u=(p.t+p.id*1.3)%(3.1+p.id%4*.8);
+    told[o+27]=u<.2 && !a[3]?Math.sin(u*5*Math.PI)*.8:0;
+    return who;
   }
   return {
-    group,strideOf,strides,
+    group,strides,loading,
+    /** What is known of a body: crown and eye height, groups. */
+    body:type=>sets.get(type)?.info,
     own(i,t,out=[0,0,0]) {
-      let row=total;
+      let row=EXTRA;
       for (let k=0;k<i;k++) row+=extra[k].frames;
       const n=extra[i].frames,f=(t-Math.floor(t))*n,a=Math.floor(f);
       out[0]=row+a;out[1]=row+(a+1)%n;out[2]=f-a;
       return out;
     },
     get ready() {return ready;},
-    /** people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],shirt,hair,vanish?}] (vanish is death dissolve only, independent of clip blending) */
+    /**
+     * people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],dress,gaze:[yaw,pitch,eyes],arms:[left,right],carry:[[thing,side,tint]],vanish?}]
+     * (vanish is death dissolve only, independent of clip blending). Without a dress: plain clothes in the shirt and hair colours given.
+     */
     draw(people,camera) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
       for(const mesh of accessories) mesh.count=0;
-      for (const s of sets.values()) {for (const l of s.lods) l.n=0;s.caster.n=0;}
+      ledger.begin();for (const t of TIERS) t.begin();cast.begin();carried.begin();
       for (let i=0;i<people.length;i++) {
         const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
-        const s=sets.get(p.type);
-        sc.setScalar(p.scale);
+        const s=sets.get(p.type),dress=p.dress ??= plainDress(p.type,p);
+        if (!dress.pressed) pressed(dress);
+        const wide=p.wide ?? 1;
+        sc.set(p.scale*wide,p.scale,p.scale*wide);
         if (p.brute) {sc.x*=1.32;sc.z*=1.22;}
         m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
-        if (d<56 && p.hat) wear(hat,s.gear.hat,p);
-        if (d<56 && p.pack) wear(pack,s.gear.pack,p);
+        if (d<56 && p.pack) carry(pack,s,s.pack,p,PACKS[(p.id ?? 0)%PACKS.length]);
+        if (d<45 && p.carry) for (const [thing,side] of p.carry) {
+          // In the hand only while the arm is doing its part.
+          const h=s.grips[thing+side],arm=p.arms?.[side==='L'?0:1] ?? -1;
+          if (arm>=0 && arm-Math.floor(arm)>.5) carry(h.mesh,s,h.rel,p,h.mesh===shopping?BAGS[p.id%BAGS.length]:h.mesh===handbag?LEATHERS[p.id%LEATHERS.length]:WHITE);
+        }
         if (d<62 && p.brute && !(p.vanish>.5)) {
-          wear(mantle,s.gear.pack,p);
-          wear(hood,s.gear.hat,p);
+          wear(mantle,s,2,s.pack,p);
+          wear(hood,s,4,s.hat,p);
         }
         if(d<48 && p.anim[3]>0 && !(p.vanish>.5)) {
-          if(p.id%4===1) wear(helmet,s.gear.hat,p);
-          if(p.id%4===0) wear(mask,s.gear.hat,p);
-          if(p.id%4===2) wear(collar,s.gear.pack,p);
-          if(p.id%4===3) wear(salvage,s.gear.pack,p);
+          if(p.id%4===1) wear(helmet,s,4,s.hat,p);
+          if(p.id%4===0) wear(mask,s,4,s.hat,p);
+          if(p.id%4===2) wear(collar,s,2,s.pack,p);
+          if(p.id%4===3) wear(salvage,s,2,s.pack,p);
         }
-        for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) push(s.lods[k],p);
-        if (!(p.vanish>.5)) push(s.caster,p);
+        const who=tell(p,dress,s,dress.told[7]);
+        if (who<0) continue;
+        // Upright, sitting or flat on the ground beside where they stood.
+        const y=p.y+.9*p.scale,r=2.2*p.scale*(p.brute?1.3:1);
+        for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) TIERS[k].add(who,p.x,y,p.z,r,dress.runs[k]);
+        if (p.vanish>.5) continue;
+        if (d<SHADE) {cast.add(who,p.x,y,p.z,r,dress.runs[1]);continue;}
+        // As tall as they are, on the figure's own bones.
+        const f=sets.get(dress.figure),k=dress.tall;
+        m.scale(v.set(k,k,k));
+        const stand=tell(p,dress,f,dress.far);
+        if (stand>=0) cast.add(stand,p.x,y,p.z,r,dress.shade);
       }
       for (const mesh of accessories) {
         mesh.visible=mesh.count>0;
         if (mesh.visible) {flag(mesh.instanceMatrix,16,mesh.count);flag(mesh.instanceColor,3,mesh.count);}
       }
-      for (const s of sets.values()) for (let j=0;j<s.all.length;j++) {
-        const l=s.all[j];
-        l.mesh.count=l.n;l.mesh.visible=l.n>0;
-        if (!l.n) continue;
-        const at=l.mesh.geometry.attributes;
-        flag(l.mesh.instanceMatrix,16,l.n);flag(at.aAnim,4,l.n);flag(at.aTransition,3,l.n);flag(at.aShirt,3,l.n);flag(at.aHair,3,l.n);
-      }
+      for (const mesh of group.children) if (mesh.isBatchedMesh) mesh.visible=mesh.runs.n>0 || mesh.shade?.n>0;
+      ledger.done();
     },
-    dispose() {scene.remove(group);for (const s of sets.values()) for (const l of [...s.lods,s.caster]) {l.mesh.geometry.dispose();l.mesh.dispose();}owned.forEach(o=>o.dispose());},
+    dispose() {disposed=true;motion?.end();scene.remove(group);owned.forEach(o=>o.dispose());},
   };
 }
