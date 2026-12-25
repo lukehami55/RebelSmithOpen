@@ -18,7 +18,7 @@ vec4 lawnMix(vec2 n,float crown,float lot){
 // How each is kept shows from the pavement as well: how high it is cut (against the common lawn), how much of it goes to rest in winter (fed
 // turf and cool grasses stay green beside a neighbour's straw), how many of the fallen leaves lie on, how far feet wear its edge.
 float lawnCut(float lot){return lot<0.?1.:lot<9.?1.16:lot<18.?1.:lot<27.?.74:lot<36.?1.75:.6;}
-float lawnRest(float lot,float rest){return lot<0.?rest:1.-pow(max(1.-rest,.0001),lot<9.?.5:lot<18.?1.5:lot<27.?2.6:lot<36.?1.1:2.1);}
+float lawnRest(float lot,float rest){return 1.-pow(max(1.-rest,.0001),lot<0.?1.3:lot<9.?.8:lot<18.?2.4:lot<27.?4.:lot<36.?1.6:3.);}
 float lawnLeaves(float lot){return lot<0.?1.:lot<9.?.15:lot<18.?.8:lot<27.?1.1:lot<36.?1.9:1.6;}
 float lawnEdge(float lot){return lot<0.?0.:lot<9.?-.3:lot<18.?0.:lot<27.?.07:lot<36.?.05:.2;}
 // The lawn's own colour, against its neighbours'. rest: 0 growing, 1 at rest, when straw is straw.
