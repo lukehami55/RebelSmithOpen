@@ -377,10 +377,10 @@ export class VegetationLod {
     // The shader fades by horizontal root distance. A patch whose
     // complete footprint is beyond either end contributes no pixels.
     const bare=uniforms.uLeaf?.value<1;
-    if (bare) {
-      this.season();
+    if (bare) this.season();
+    {
       const {renderer}=this.prototypes;
-      if (renderer) uniforms.uPixel.value=2/(camera.projectionMatrix.elements[5]*renderer.getDrawingBufferSize(this.drawn ??=new THREE.Vector2()).y);
+      if (renderer && uniforms.uPixel) uniforms.uPixel.value=2/(camera.projectionMatrix.elements[5]*renderer.getDrawingBufferSize(this.drawn ??=new THREE.Vector2()).y);
     }
     this.bare.visible=bare;
     const horizon=uniforms.uHorizon?.value,limit=uniforms.uFarLimit?.value;
