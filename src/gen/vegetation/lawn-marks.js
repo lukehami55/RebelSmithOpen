@@ -2,6 +2,8 @@
 // under crowns that shed their leaves (layer 2, green, on open ground only: paving keeps its age there), and the strip along a fence no mower reaches.
 import {hashPoint} from '../../core/rng.js';
 import {gapTo} from '../../world/clearance.js';
+import {rectFrame} from '../recreation/geometry.js';
+import {LOT,TURNS,lotCode} from '../../render/lawn-shade.js';
 
 export function markLawns(tile,canopy,evergreens=[]) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;
@@ -33,5 +35,47 @@ export function markLawns(tile,canopy,evergreens=[]) {
   function each(box,reach,visit) {
     for (let r=Math.max(0,Math.floor((box[1]-reach-n)/cell));r<=Math.min(size-1,Math.floor((box[3]+reach-n)/cell));r++)
       for (let k=Math.max(0,Math.floor((box[0]-reach-w)/cell));k<=Math.min(size-1,Math.floor((box[2]+reach-w)/cell));k++) visit((r*size+k)*4,w+(k+.5)*cell,n+(r+.5)*cell);
+  }
+}
+
+// How lawns are kept, by hash of the house: fed, ordinary, dry, weedy, worn (lawn-shade.js), of a hundred.
+const SHARE=[24,34,14,16,12],REACH=32;
+/**
+ * Whose lawn each metre of open ground is: the nearest house's, found alike from both sides of a tile's edge, written where the shore
+ * channel says "no water near" (layer 2 alpha). Large buildings are kept by one firm: fed or ordinary. Then the lie of the land:
+ * a hollow holds water and stays green, a crown or a steep bank to the sun dries out first (layer 2 red, the condition).
+ */
+export function markLots(tile) {
+  const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size,near=new Float32Array(size*size).fill(REACH);
+  if (data.length<plane*3) return;
+  for (const b of tile.vectors?.nearBuildings ?? []) {
+    if (!b.outer || (b.area ?? 100)<45) continue;
+    const f=rectFrame(b.outer),large=(b.area ?? 0)>650,cx=Math.round(f.x*2),cz=Math.round(f.z*2);
+    let roll=hashPoint(cx,cz,91)%100,kind=0;
+    if (large) kind=roll<45?0:1;else while (roll>=SHARE[kind]) roll-=SHARE[kind++];
+    // Along the house, across it, or on the slant.
+    const way=hashPoint(cx,cz,92)%10,yaw=Math.atan2(f.uz,f.ux)+(way<5?0:way<8?Math.PI/2:Math.PI/4),code=lotCode(kind,((Math.round(yaw/Math.PI*TURNS)%TURNS)+TURNS)%TURNS);
+    const [x0,z0,x1,z1]=b.box;
+    for (let r=Math.max(0,Math.floor((z0-REACH-n)/cell));r<=Math.min(size-1,Math.floor((z1+REACH-n)/cell));r++) for (let k=Math.max(0,Math.floor((x0-REACH-w)/cell));k<=Math.min(size-1,Math.floor((x1+REACH-w)/cell));k++) {
+      const i=r*size+k,o=plane*2+i*4;
+      if (data[o+2]<128) continue;
+      const x=w+(k+.5)*cell-f.x,z=n+(r+.5)*cell-f.z,d=Math.hypot(Math.max(0,Math.abs(x*f.ux+z*f.uz)-f.hu),Math.max(0,Math.abs(z*f.ux-x*f.uz)-f.hv));
+      if (d>=near[i] || data[o+3]<LOT) continue;
+      near[i]=d;data[o+3]=code;
+    }
+  }
+  const h=tile.rawHeight;
+  if (!h) return;
+  const G=4,M=2,side=Math.ceil((e-w)/G)+1+2*M,H=new Float32Array(side*side),wet=new Float32Array(side*side);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) H[j*side+i]=h(w+(i-M)*G,n+(j-M)*G);
+  for (let j=M;j<side-M;j++) for (let i=M;i<side-M;i++) {
+    const o=j*side+i,bowl=(H[o-2]+H[o+2]+H[o-2*side]+H[o+2*side]+H[o-side-1]+H[o-side+1]+H[o+side-1]+H[o+side+1])/8-H[o],sun=(H[o-side]-H[o+side])/(2*G);
+    wet[o]=Math.max(-34,Math.min(30,bowl*120))-Math.max(0,Math.min(22,(sun-.06)*110));
+  }
+  for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
+    const i=r*size+k,o=plane*2+i*4;
+    if (data[o+2]<128 || data[i*4]+data[i*4+1]<90 || data[plane+i*4+3]) continue;
+    const u=(k+.5)*cell/G+M,v=(r+.5)*cell/G+M,a=Math.floor(u),b=Math.floor(v),s=u-a,t=v-b,q=b*side+a;
+    data[o]=Math.max(0,Math.min(255,Math.round(data[o]+(wet[q]*(1-s)+wet[q+1]*s)*(1-t)+(wet[q+side]*(1-s)+wet[q+side+1]*s)*t)));
   }
 }

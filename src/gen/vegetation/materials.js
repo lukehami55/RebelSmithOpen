@@ -1,16 +1,16 @@
 // Main-thread materials for near/mid/far foliage: colour, depth prepass and shrub
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
 import * as THREE from 'three';
-import {AMBIENT,BARE_KEEP,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LEAF_COVER,LIGHT,SEASON,SHED,SPRAY,TURN,TWIG,TWIG_FILL} from './glsl.js';
+import {AMBIENT,BARE_KEEP,BARE_SHARE,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LEAF_COVER,LIGHT,SEASON,SHED,SPRAY,TURN,TWIG,TWIG_FILL,WIRE} from './glsl.js';
 import {LAYER} from './layers.js';
 import {PULL} from './grove.js';
-import {BOUGH_IN,SPRAY_LAST} from './model.js';
+import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
 
 export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
-    uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
+    uPixel:{value:.001},uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
     uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uDay:env.uDay,uMoss:env.uMoss,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
@@ -41,15 +41,37 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
 `;
 const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iPlace.w));\n';
 // A grown tree or bush (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
+/** How much more of a tree stays with distance while it is bare: many fine twigs, for few grown large are strokes of a brush. */
+export const WOOD_STAYS='2.';
+/** In leaf the sprays reach a little further than they grew: a summer crown closes. */
+export const LEAF_FULL='.1';
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
 mat2 vegTurn=mat2(cos(vegYaw),-sin(vegYaw),sin(vegYaw),cos(vegYaw));
 int vegTree=int(floor(iPlace.w/6.2831853));
 // What distance has thinned away altogether (glsl.js vegGrown) is let go before anything of it is worked out.
-if (vegKindOf(vegTree)>vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y))*1.28) {gl_Position=vec4(2.,2.,2.,1.);return;}
+float vegOwn=vegKindOf(vegTree);
+#ifdef VEG_TWIGS
+// Only what a bare tree is drawn of here (grove.js), its twigs and its wood while that is thin: by day of the year, evergreens never.
+if (vegSeason(iTint.w,uSize.x*iScale.y).x>=.999) {gl_Position=vec4(2.,2.,2.,1.);return;}
+bool vegWinter=vegOwn>=${WINTER}-.001;if (vegWinter) vegOwn-=${WINTER};
+#endif
+if (vegOwn>vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y))*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vegPull(vegTree);
+#ifdef VEG_TWIGS
+if (vegWinter) pullRank-=${WINTER};
+#endif
 vec3 vegLook=transpose(mat3(modelMatrix))*(cameraPosition-modelMatrix[3].xyz)-iPlace.xyz;
 vegLook.xz=vegLook.xz*vegTurn;
+#ifdef VEG_TWIGS
+vegTurnTwigs(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
+#else
+if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
+#endif
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
+#ifdef VEG_TWIGS
+vWire=1.;
+if ((pullFlags&2)!=0) {vec3 off=pullPosition-pullRoot.xyz;float r=length(off);vec2 w=vegWire(r,uPixel*length(vegLook)/max(iScale.x,.01));pullPosition=pullRoot.xyz+off*(w.x/max(r,1e-4));vWire=w.y;}
+#endif
 vNeedle=vec2(pullNeedles?1.:0.,pullSalt);
 `;
 // Which of a grown tree's cards stand. Leaves are the size of leaves on a young tree too: it has fewer twigs, not smaller ones. Where
@@ -105,8 +127,16 @@ vLeafUv=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);
 `;
 /** The same for a grown tree: its twigs stand where they grew, so bare ones need no reaching back; branch cards open as the twigs leave. */
 const STAND_GROVE=patch(STAND,{
-  [`(${BARE_KEEP}+.5*vSeason.x-vSeason.w)/.15`]:'(.8+.4*vSeason.x-vSeason.w)/.15',
-  'vSeason.x-vSeason.w)/.15);':'vSeason.x-vSeason.w)/.15);\nvegG*=vegShare(vegFraction,(iScale.x+iScale.y+iScale.z)/3.,vegLeafy);',
+  [`(${BARE_KEEP}+.5*vSeason.x-vSeason.w)/.15`]:`(${BARE_SHARE}+.4*vSeason.x-vSeason.w)/.15`,
+  // Bare, twigs and thin wood stay further off: there are no leaves to stand for them (nor whole branches on one card).
+  'float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);':`#ifdef VEG_TWIGS
+vegFraction=min(1.,vegFraction*${WOOD_STAYS});
+float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+if (vegLeafy<=0.) {vWire*=vegG;vegG=min(1.,vegG*50.);}
+#else
+float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+#endif`,
+  'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);\nvegG*=vegShare(vegFraction,(iScale.x+iScale.y+iScale.z)/3.,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
@@ -119,15 +149,37 @@ const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribu
 const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
 const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position=vec4(2.,2.,2.,1.);';
 
+/** What a bare tree is drawn of besides its trunk and limbs: a twig card hides the share its twigs fill, a branch the share of a pixel it is wide. */
+const TWIGS_DRAWN=`
+vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
+float vegFeet=vegFoot(vLeafUv.xy),vegTwigs=texture(uSurface,vegUv).a;
+bool vegSpray=vLeaf.a>.5;
+diffuseColor.a=vegSpray?vegShed(0.,vegTwigs,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w).y:vWire;
+if (diffuseColor.a<.006) discard;
+vegLeaf=0.;
+vegAo=vegBareAo(vTone.x,1.);
+vegIrradiance=vIrradiance;
+// Bark: the mean of its scan; twigs by kind, those deep in the crown darker.
+diffuseColor.rgb=vegSpray?vegTwigTone(vSeason.z)*(.9+.28*vSeason.w)*(1.1-.5*smoothstep(.25,.75,diffuseColor.a)):vegMossy(vegColour(textureLod(uAlbedo,vegUv,5.).rgb,vLeaf.rgb,0.,vegAo,0.))*.7;
+vegSticks=vegSpray?1.:.6;
+vegThrough=vec3(0.);
+#ifdef SEASON_LIVE
+if (rectAreaLights[6].color.x>=.5) {
+  vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
+  float vegLie=snowOpen(vegAt);
+  if (vegLie>0.) diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),snowCover(vegLie*vegSnowHold(vSeason.z,0.),snowField(vegAt.xz+vegAt.y*.37,.2),.6,.18)*vegSnowRetention(vSeason.z,vegAo,.6));
+}
+#endif`;
+
 /**
  * One foliage material per (form,tier): they differ only in uniforms, so they share one program.
  * `spread` is the crown radius of trees whose shadow is a sun-facing card (0 = no card).
  */
-export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false,grove=null}) {
+export function createFoliageMaterial({textures,uniforms,size,range,detail=new THREE.Vector4(),wind=true,gain=[1,1,1],prepass=false,spread=0,field=false,grove=null,twigs=false}) {
   // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
-  const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass,...(field?{alphaTest:.5}:COVERAGE)});
-  material.name='vegetation-foliage';
-  if (grove) material.defines={...material.defines,VEG_GROWN:''};
+  const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass && !twigs,...(field?{alphaTest:.5}:twigs?{transparent:true}:COVERAGE)});
+  material.name=twigs?'vegetation-twigs':'vegetation-foliage';
+  if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:{})};
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
   if (grove) Object.assign(own,grove.uniforms);
@@ -139,7 +191,7 @@ export function createFoliageMaterial({textures,uniforms,size,range,detail=new T
 #include <common>
 ${INSTANCE}${grove?PULL+pulled(FADE_VERTEX+FOLD)+SHARE:FADE_VERTEX+FOLD}${SWAY}${AMBIENT}${SEASON}
 ${grove?'varying vec2 vNeedle;':'attribute vec4 vegData;'}
-uniform vec3 uSun;
+${twigs?'uniform float uPixel;\nvarying float vWire;\n'+WIRE:''}uniform vec3 uSun;
 uniform float uAnimate;
 uniform vec3 uCrop;
 uniform float uSpread;
@@ -181,9 +233,9 @@ varying vec4 vLeaf;
 varying vec3 vTone;
 varying vec3 vIrradiance;
 ${field?'varying float vFieldVisibility;':''}
-${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}${grove?TWIG_FILL:''}${SHED}${TURN}${TWIG}`,
+${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}${grove?TWIG_FILL:''}${SHED}${TURN}${TWIG}${twigs?'varying float vWire;\n':''}`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
-      '#include <map_fragment>':`
+      '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
 vec4 vegSurface=texture(uSurface,vegUv);
@@ -191,7 +243,7 @@ float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNee
 float vegFeet=vegFoot(vLeafUv.xy);
 ${grove?'if (vLeaf.a>.5) vegSurface.a=vSeason.x<.999?texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y):0.;':''}
 vec2 vegOn=vLeaf.a>.5?vegShed(vegA,vegSurface.a,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
-${grove?'if (vegOn.y>0.) vegOn.y=vegTwigGrain(vegOn.y,vNeedle.y);\n':''}diffuseColor.a=max(vegOn.x,vegOn.y);
+${grove?'vegOn.y=0.; // (its twigs: TWIGS_DRAWN)\n':''}diffuseColor.a=max(vegOn.x,vegOn.y);
 if (diffuseColor.a<=0.) discard;
 ${field?`// Fade coverage into the actual ground material without blending or another pass.
 float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -204,8 +256,8 @@ diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)${grove?
 if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
 else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
-  // Bare trunks stand wet and dark against the winter sky.
-  diffuseColor.rgb*=mix(.8,1.,vSeason.x);
+  // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
+  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vTone.y);
 }
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
@@ -228,7 +280,7 @@ if (rectAreaLights[6].color.x>=.5) {
   }
 }
 #endif`,
-      '#include <normal_fragment_begin>':grove?`
+      '#include <normal_fragment_begin>':twigs?'vec3 normal=normalize(vNormal);\nvec3 nonPerturbedNormal=normal;':grove?`
 // Each leaf's and ridge's own tilt, in the frame of the card or bark it is on; less of it as the model thins into its atlas.
 vec3 normal=normalize(vNormal);
 {
@@ -249,7 +301,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-21'+(field?'-field':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-27'+(field?'-field':twigs?'-twigs':grove?'-grove':'');
   return material;
 }
 
@@ -258,6 +310,7 @@ export function createFoliagePrepass({textures,uniforms,size,range,detail=new TH
   // Pushed back a hair: the colour pass then passes its depth test without bit-equal positions.
   const material=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,colorWrite:false,alphaToCoverage:true,polygonOffset:true,polygonOffsetFactor:.5,polygonOffsetUnits:2});
   material.name='vegetation-prepass';
+  if (grove) material.defines={WOOD_LAST:'1.28'};
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},uAnimate:{value:wind?1:0},...grove?.uniforms};
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms,own);
@@ -292,13 +345,12 @@ diffuseColor.a=vegA;
 if (uLeaf<1.) {
   float vegTwigs=${grove?'texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y)':'texture(uSurface,vegUv).a'},vegFeet=vegFoot(vLeafUv.xy);
   vec2 vegOn=vLeafy>.5 && vSeason.x<.999?vegShed(vegA,vegTwigs,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w):vec2(vegA,0.);
-  ${grove?'if (vegOn.y>0.) vegOn.y=vegTwigGrain(vegOn.y,vNeedle.y);':''}
-  diffuseColor.a=max(vegOn.x,vegOn.y);
+  diffuseColor.a=${grove?'vegOn.x':'max(vegOn.x,vegOn.y)'};
 }
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-13'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-14'+(grove?'-grove':'');
   return material;
 }
 

@@ -13,6 +13,8 @@ import {hashPoint} from '../../core/rng.js';
 const CELL=32,squareOf=(i,j)=>i*1000003+j;
 const BUCKETS=24;
 const SHRUB_SHADOW=70;
+/** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
+const TWIGS_LAST=3.7;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.
@@ -24,8 +26,14 @@ function release(geometry) {
 
 /** Growable instanced mesh fed from packet rows. */
 class Pool {
-  constructor(parent,geometry,material,{shadow=null,prepass=null,name=''}={}) {
+  constructor(parent,geometry,material,{shadow=null,prepass=null,twigs=null,bare=null,name=''}={}) {
     this.base=geometry;
+    if (twigs) {
+      this.twigs=new THREE.Mesh(new THREE.InstancedBufferGeometry(),twigs.material);
+      Object.assign(this.twigs,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name:name+':twigs',renderOrder:TWIGS_LAST+.01});
+      this.twigIndex=twigs.geometry.index;
+      bare.add(this.twigs);
+    }
     this.count=0;
     this.mesh=new THREE.Mesh(new THREE.InstancedBufferGeometry(),material);
     Object.assign(this.mesh,{frustumCulled:false,matrixAutoUpdate:false,visible:false,name,castShadow:!!shadow,receiveShadow:!shadow,renderOrder:2});
@@ -63,6 +71,14 @@ class Pool {
     release(this.mesh.geometry);
     this.mesh.geometry=g;
     if (this.first) this.first.geometry=g;
+    if (this.twigs) {
+      // The same rows, and more of each plant.
+      const t=new THREE.InstancedBufferGeometry();
+      for (const key of Object.keys(g.attributes)) t.setAttribute(key,g.getAttribute(key));
+      t.setIndex(this.twigIndex);t.instanceCount=0;
+      release(this.twigs.geometry);
+      this.twigs.geometry=t;
+    }
   }
   push(source,o) {
     if (this.count===this.capacity) this.allocate(this.capacity*2);
@@ -81,6 +97,7 @@ class Pool {
     this.mesh.visible=this.count>0;
     if (this.first) this.first.visible=this.mesh.visible;
     g.instanceCount=visibleInMain?this.count:0;
+    if (this.twigs) {this.twigs.visible=this.mesh.visible;this.twigs.geometry.instanceCount=g.instanceCount;}
     if (!this.endDirty) return;
     // A shadow pass may have skipped the previous flush. Retain unsent rows,
     // including those past a temporarily shorter visible prefix.
@@ -107,6 +124,9 @@ export class VegetationLod {
     this.group.name='vegetation';
     this.group.matrixAutoUpdate=false;
     scene.add(this.group);
+    // What only bare trees are drawn of: in the scene from the first day that has any (season).
+    this.bare=new THREE.Group();
+    this.bare.name='vegetation bare';this.bare.matrixAutoUpdate=false;
     this.tiles=new Map();
     this.owed=[];
     this.late=new Set();
@@ -126,7 +146,7 @@ export class VegetationLod {
     this.layers=layers;
     for (const form of Object.values(prototypes.forms)) {
       const last=form.tiers.at(-1);
-      if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,name:`veg:${form.models?'grown':form.name}:${t.name}`})));
+      if (!drawn.has(form.tiers)) drawn.set(form.tiers,form.tiers.map(t=>new Pool(this.group,t.geometry,t.material,{prepass:t.prepass,twigs:t.twigs,bare:this.bare,name:`veg:${form.models?'grown':form.name}:${t.name}`})));
       this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
         shadow:shadows && form.shadow?cast.get(form.shadow) ?? new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.models?'grown':form.name}:shadow`}):null};
       if (this.kinds[form.name].shadow) cast.set(form.shadow,this.kinds[form.name].shadow);
@@ -263,14 +283,23 @@ export class VegetationLod {
       renderOrder:near?-1:3,name:`veg:impostor:${key}`});
     mesh.customDepthMaterial=this.prototypes.impostor.shadow;
     this.group.add(mesh);
+    const {twigMaterial}=this.prototypes.impostor;
+    if (near && twigMaterial) {
+      const twigs=mesh.twigs=new THREE.Mesh(g,twigMaterial);
+      Object.assign(twigs,{matrixAutoUpdate:false,visible:false,renderOrder:TWIGS_LAST,name:`veg:twigs:${key}`});
+      this.bare.add(twigs);
+    }
     return mesh;
   }
+  /** Trees may be bare from now on: what they are drawn of joins the scene, to be made ready with the rest of it. */
+  season() {if (!this.bare.parent) this.group.add(this.bare);}
 
   removeTile(key) {
     const tile=this.tiles.get(key);
     if (!tile) return;
     for (const mesh of tile.meshes) {
       this.group.remove(mesh);
+      if (mesh.twigs) this.bare.remove(mesh.twigs);
       release(mesh.geometry);
     }
     this.tiles.delete(key);
@@ -341,12 +370,20 @@ export class VegetationLod {
     eye.setFromMatrixPosition(camera.matrixWorld);
     // The shader fades by horizontal root distance. A patch whose
     // complete footprint is beyond either end contributes no pixels.
+    const bare=uniforms.uLeaf?.value<1;
+    if (bare) {
+      this.season();
+      const {renderer}=this.prototypes;
+      if (renderer) uniforms.uPixel.value=2/(camera.projectionMatrix.elements[5]*renderer.getDrawingBufferSize(this.drawn ??=new THREE.Vector2()).y);
+    }
+    this.bare.visible=bare;
     const horizon=uniforms.uHorizon?.value,limit=uniforms.uFarLimit?.value;
     if (horizon && limit) for (const [key,tile] of this.tiles) for (const mesh of tile.meshes) {
       const far=mesh.material===this.prototypes.impostor.farMaterial;
       const {center,radius}=mesh.geometry.boundingSphere;
       const dx=center.x-eye.x,dz=center.z-eye.z,d=Math.sqrt(dx*dx+dz*dz);
       // Near trees can still cast into a visible cascade.
+      if (mesh.twigs) mesh.twigs.visible=bare && d-radius<=horizon.y;
       mesh.visible=mesh.castShadow || (far?(d+radius>=horizon.x || this.late.has(key)) && d-radius<=limit.y:d-radius<=horizon.y);
     }
     uniforms.uTime.value=time%3600;
@@ -417,7 +454,7 @@ export class VegetationLod {
   dispose() {
     this.felling.dispose();
     for (const key of [...this.tiles.keys()]) this.removeTile(key);
-    for (const p of [...this.pools,...this.casters]) release(p.mesh.geometry);
+    for (const p of [...this.pools,...this.casters]) {release(p.mesh.geometry);if (p.twigs) release(p.twigs.geometry);}
     this.quad.dispose();
     this.group.removeFromParent();
   }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {createVegetationTextures} from './textures.js';
 import {TREE_REFERENCE} from './glsl.js';
 import {CROP_BEDS} from './crop-forms.js';
-import {SHADOWED,createFoliageDepth,createGroveDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
+import {SHADOWED,WOOD_STAYS,createFoliageDepth,createGroveDepth,createFoliageMaterial,createFoliagePrepass,createVegetationUniforms} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {createAtlas} from './atlas.js';
 import {createGroves} from './grove.js';
@@ -87,7 +87,9 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
     const list=[];
     stretches(group,keep=>grove.quadsAt(keep,forms),n=>grove.geometry(n),(name,range,geometry,n,how,fade)=>{
       const detail=new THREE.Vector4(how.full,how.thin,0,how.least),size=new THREE.Vector2(grove.reference,grove.reference);
-      list.push({name,range,geometry,triangles:n*2,material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,prepass:true,grove}),prepass:createFoliagePrepass({textures,uniforms,size,range:fade,detail,grove})});
+      list.push({name,range,geometry,triangles:n*2,material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,prepass:true,grove}),prepass:createFoliagePrepass({textures,uniforms,size,range:fade,detail,grove}),
+        // Bare (glsl.js BARE_SHARE): from the same table, with the thin wood that stays longer.
+        twigs:{geometry:grove.geometry(grove.quadsAt(Math.min(1,keepAt(range.x,how)*WOOD_STAYS),forms,true)),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,twigs:true})}});
     },thin);
     return list;
   };
@@ -143,11 +145,12 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
     /** Layers for these grown models, baked now. */
     bake:models=>atlas.add(models.map(m=>{const {form,h,r}=grove.models[m];return spec(form,{height:h,radius:r*1.02+.2,model:m,keep:1,bough:[LAYER['bough_'+KINDS[form].leaf],KINDS[form].spray*2]});})),
     material:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4()}),
+    twigMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(...t.out,0,0),twigs:true}),
     farMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(),far:true}),shadow:createImpostorShadow({atlas,uniforms,textures})};
   stats.ms={paint:painted-started,geometry:built-painted,bake:performance.now()-built};
   return {forms,grove,bushes,impostor,uniforms,textures,stats,renderer,
     dispose() {
-      textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
-      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();}}
+      textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.twigMaterial.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
+      for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();t.twigs?.geometry.dispose();t.twigs?.material.dispose();}}
     }};
 }

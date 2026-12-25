@@ -39,7 +39,9 @@ const SURFACE=/* glsl */`
     if (streetLit()) gNm.y+=(bNoise(vec2(p.x*.41+seed*23.,p.y*1.7))-.5)*.12;
     // Streaks that follow the water down.
     float run=bNoise(vec2(p.x*1.1+seed*9.,p.y*.07));
-    tone*=1.-smoothstep(.49,.93,run)*(.14+.13*(1.-large));
+    // Algae live on what the sun does not dry: the north slope is streaked, the south one bleached.
+    float north=smoothstep(-.25,.45,-gN.z);
+    tone*=(1.-smoothstep(mix(.55,.38,north),.93,run)*(.12+.2*north+.13*(1.-large)))*mix(1.07,.96,north);
     gRough=.95;
   } else if (code<1.5) {                           // barrel tile
     float per=.29,x=p.x/per,w=fw.x/per,keep=1.-smoothstep(.12,.42,w),f=fract(x);
@@ -82,6 +84,7 @@ const SURFACE=/* glsl */`
     gRough=.97-.13*pond;
   }
   diffuseColor.rgb=(code>.5 && code<1.5 || code>2.5 && code<3.5?diffuseColor.rgb:vTone)*tone;
+  diffuseColor.rgb=uneven(diffuseColor.rgb,p+seed*53.,px,code<2.5?.3:.2);
   gNm=normalize(gNm);
 }
 `;

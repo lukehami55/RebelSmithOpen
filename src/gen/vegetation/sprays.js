@@ -37,7 +37,7 @@ const OUTLINE={
  * thick: its twigs beside a tree's.
  */
 const base={span:.86,leaf:.1,shoots:8,angle:52,nodes:5,pair:false,tips:4,stalk:.35,stray:.8,fold:.4,curl:.18,wood:[104,92,78],vein:.3};
-const KIND={
+export const KIND={
   maple:{...base,shape:'sugar',leaf:.088,pair:true,nodes:5,stray:1.05,tips:3,colour:[84,108,50],under:[128,146,98]},
   redmaple:{...base,shape:'red',leaf:.076,pair:true,nodes:5,stray:1.05,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
   silver:{...base,shape:'silver',leaf:.105,pair:true,nodes:4,tips:3,colour:[92,114,62],under:[172,184,164],stray:.85,stalk:.6},
@@ -98,13 +98,37 @@ class Mesh {
 }
 const turn=(d,a)=>[d[0]*Math.cos(a)-d[1]*Math.sin(a),d[0]*Math.sin(a)+d[1]*Math.cos(a),d[2]];
 
+/** Wood that falls with the leaves. */
+const STALK=.25;
+/** What winter shows of a shoot: twigs left and right of it that fork twice more, all sweeping toward its tip, down to the thickness of a
+ *  straw. Seen across a street they are what a bare crown is made of: fine lines in a haze round the clear limbs. Drawn from
+ *  their own dice: how winter looks never moves a leaf. */
+function winter(m,k,at,l,main) {
+  const S=k.span,random=rng(Math.round(l*1e6)),thin=Math.sqrt(k.thick ?? 1),n=Math.max(4,Math.min(main?9:8,Math.round(l/S*19))),inside=p=>Math.abs(p[0])<S*.47 && p[1]>S*.01 && p[1]<S*.965;
+  /** A twig in three bends; shorter where the card ends. -> its joints */
+  const grow=(p,d,side,length,r)=>{
+    const line=[p];
+    for (let i=0;i<3;i++) {const e=turn(d,-side*.13*i+(random()-.5)*.24),q=add(line[i],e,length/3);if (!inside(q)) break;m.stick(line[i],q,r*(1-i*.16),r*(1-i*.16-.16),-1);line.push(q);}
+    return line;
+  };
+  for (let q=0;q<n;q++) {
+    const t=.06+.92*(q+random()*.7)/n,{p,d}=at(t),side=q%2?1:-1,length=l*(.62-.36*t)*(.62+.7*random())*(main?.8:1),line=grow(p,turn(d,side*(.5+.38*random())),side,length*1.12,.0029*thin);
+    for (let i=1;i<line.length;i++) for (const s of [-1,1]) {
+      if (random()<.18) continue;
+      const a=line[i-1],b=line[i],e=norm([b[0]-a[0],b[1]-a[1],0]),fine=grow(add(a,e,length/3*random()),turn(e,s*(.45+.4*random())),s,length*(.52-.11*i)*(.6+.7*random()),.00155*thin);
+      if (fine.length>2 && random()<.7) grow(fine[1],turn(e,-s*(.2+.3*random())),-s,length*.19,.001*thin);
+    }
+  }
+}
+
 /** One twig of a kind in metres: from (0,0,0) up the card's middle, z toward whoever looks. */
-function twig(k,random) {
+export function twig(k,random) {
   const m=new Mesh(),S=k.span,spine=[],J=v=>(random()-.5)*2*v;
   for (let i=0;i<=8;i++) spine.push([Math.sin(i*.9+k.span*7)*.012*S,i/8*S*(k.needles?.8:.76),.06*S*Math.sin(i/8*2.2)]);
   const on=t=>{const f=Math.min(7.999,t*8),i=Math.floor(f),a=spine[i],b=spine[i+1],u=f-i;return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];};
   const thick=k.thick ?? 1;
   for (let i=1;i<9;i++) m.stick(spine[i-1],spine[i],.0052*thick*(1-i*.08),.0052*thick*(1-i*.08-.08));
+  if (!k.needles) for (let i=1;i<6;i++) m.stick(spine[i-1],spine[i],.0074*thick*(1-i*.08),.0074*thick*(1-i*.08-.08),-1);
   const shoots=[];
   for (let i=0;i<k.shoots;i++) {
     const t=.1+.86*(i+.3*random())/k.shoots,side=i%2?1:-1,a=side*(k.angle*(1.1-.35*t)+J(9))*Math.PI/180;
@@ -118,22 +142,21 @@ function twig(k,random) {
   for (const {line,l,main} of shoots) {
     if (!main) for (let q=1;q<5;q++) m.stick(line[q-1],line[q],.0030*thick*(1-q*.13),.0030*thick*(1-q*.13-.13));
     const at=t=>{const f=Math.min(3.999,t*4),i=Math.floor(f),u=f-i,a=line[i],b=line[i+1];return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u],d:norm([b[0]-a[0],b[1]-a[1],b[2]-a[2]])};};
-    // What winter shows: spurs that fork again to the finest twigs.
-    for (let q=0;q<5;q++) {
-      const {p,d}=at(.12+.86*(q+random()*.6)/5),s=q%2?1:-1,e=turn(d,s*(.55+.5*random())),ll=l*(.46-.04*q)*(.5+.9*random()),tip=add(p,e,ll);
-      m.stick(p,tip,.0015*thick**.5,.001*thick**.5,-1);
-      for (const s2 of [-1,1]) if (random()<.6) {const b=add(p,e,ll*(.35+.4*random()));m.stick(b,add(b,turn(e,s2*(.5+.4*random())),ll*.42),.0011*thick**.5,.0009*thick**.5,-1);}
+    if (!k.needles) {
+      // Bare, what bears them stands clear of them.
+      for (let q=1;q<line.length;q++) {const r=main?.0044:.0046*(1-q*.13);m.stick(line[q-1],line[q],r*thick,r*thick*.88,-1);}
+      winter(m,k,at,l,main);
     }
     if (k.needles) {needles(m,k,at,l,random,main);continue;}
     const blade=(p,d,size=1)=>{
       const n=norm([J(k.stray),J(k.stray),1]),hue=random(),L=k.leaf*size*(.72+.45*random()),stalk=L*k.stalk*(.7+.6*random()),flat=norm(add(d,n,-(d[0]*n[0]+d[1]*n[1]+d[2]*n[2]))),q=add(p,flat,stalk);
-      if (k.stalk>.1) m.stick(p,q,.0011*thick,.0009*thick);
+      if (k.stalk>.1) m.stick(p,q,.0011*thick,.0009*thick,STALK);
       const how={fold:k.fold*(.4+.9*random()),curl:k.curl*(.4+1.2*random())};
       if (!k.fronds) {m.leaf(k.shape,q,flat,n,L,hue,how);return;}
       // A compound leaf: leaflets in pairs along one stalk, one at its end.
       const gap=L*(k.fronds>5?.42:.62),out=turn(flat,0),long=gap*(k.fronds+.5);let c=q;const bend=J(.05);let f=out;
       for (let j=0;j<k.fronds;j++) {
-        const e=add(c,f,gap);m.stick(c,e,.001,.0008);c=e;f=turn(f,bend);
+        const e=add(c,f,gap);m.stick(c,e,.001,.0008,STALK);c=e;f=turn(f,bend);
         for (const s of [-1,1]) m.leaf(k.shape,c,turn(f,s*1.05),norm(add(n,[J(.3),J(.3),0])),L*(.85+.25*random())*(1-.25*Math.abs(j/k.fronds-.45)),hue*.7+random()*.3,how);
       }
       m.leaf(k.shape,c,f,n,L,hue,how);
@@ -264,10 +287,10 @@ in vec3 position;in vec3 normal;in vec4 aux;
 uniform mat3 uTurn;uniform vec3 uAt;uniform vec3 uFrame;uniform float uMode;
 out vec3 vN;out vec4 vAux;out float vDeep;
 void main() {
-  // aux.w: 1 leaf, 0 wood, -1 wood seen only bare.
+  // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 wood seen only bare.
   vec3 p=uTurn*position+uAt;
   vN=uTurn*normal;vAux=aux;vDeep=p.z/uFrame.x;
-  bool shown=uMode>1.5?aux.w<.5:aux.w>-.5;
+  bool shown=uMode>1.5?aux.w<.1:aux.w>-.5;
   // The foot of the card is the last row.
   gl_Position=shown?vec4(p.x/uFrame.x*2.*uFrame.z,1.-(p.y/uFrame.x*uFrame.z+.012)*2.,-p.z/uFrame.y*.5,1.):vec4(2.,2.,2.,1.);
 }`;
@@ -324,8 +347,9 @@ export async function photographSprays(renderer,size) {
     put(scenes['herb_'+name]=new THREE.Scene(),g);
   }
   for (const leaf of LEAVES) {
-    const seed=SEEDS.indexOf(leaf),k=KIND[leaf],m=twig(k,rng(seed*7919+31)),g=geometryOf(m);
-    fit([{at:[0,0,0]}],m.p,k.span,f=>g.getAttribute('position').array.forEach((v,i,a)=>{a[i]=v*f;}));
+    const seed=SEEDS.indexOf(leaf),k=KIND[leaf],m=twig(k,rng(seed*7919+31)),g=geometryOf(m),leafy=m.p.filter((_,i)=>m.a[Math.floor(i/3)*4+3]>=0);
+    // (Sized by what summer shows of it: the twigs of winter keep inside that.)
+    fit([{at:[0,0,0]}],leafy,k.span,f=>g.getAttribute('position').array.forEach((v,i,a)=>{a[i]=v*f;}));
     shapes[leaf]=g;
     put(scenes['twig_'+leaf]=new THREE.Scene(),g);
     // A branch: twigs left and right of a bough, before it and behind it, closing to its tip.
@@ -337,7 +361,7 @@ export async function photographSprays(renderer,size) {
       if (random()<.5) for (const c of [0,1,2]) turn.elements[c]*=-1;
       places.push({turn,at:[Math.sin(lean)*out*span*.2,span*(.03+.6*t),z],shade:.74+.34*Math.min(1,Math.max(0,.5+z/k.span))});
     }
-    fit(places,g.getAttribute('position').array,span,f=>{for (const p of places) {p.turn.multiplyScalar(f);p.at=p.at.map(v=>v*f);}});
+    fit(places,leafy,span,f=>{for (const p of places) {p.turn.multiplyScalar(f);p.at=p.at.map(v=>v*f);}});
     const bough=new Mesh();
     for (let i=0;i<6;i++) bough.stick([Math.sin(i*1.1)*.012*span,i*.12*span,-.01],[Math.sin((i+1)*1.1)*.012*span,(i+1)*.12*span,-.01],.013*(1-i*.14),.013*(1-i*.14-.14));
     put(scene,geometryOf(bough));

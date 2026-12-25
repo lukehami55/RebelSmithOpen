@@ -74,6 +74,7 @@ export function growModel(form,variant=0) {
   wood(out,tree,kind,shade,random);
   leaves(out,sprays,kind,shade,random,R);
   boughs(out,tree,kind,sprays,shade,random);
+  if (kind.make==='broad' && !EVERGREEN.has(form)) winterWood(out,tree,kind,shade);
   out.list.sort((a,b)=>a.rank-b.rank);
   return {form,variant,quads:out.list,foot,tree};
 }
@@ -242,6 +243,31 @@ function wood(out,tree,kind,shade,random) {
   }
 }
 
+/** From this rank on nothing is drawn of a tree in leaf. */
+export const WINTER=1.3;
+const EVERGREEN=new Set(['liveoak','eucalyptus','pine','tallpine','ponderosa']);
+/** The branches leaves hide, which only a bare tree shows: long shoots, two fingers thick where they start, that leave all smaller limbs by
+ *  turns and rise side by side to the crown's edge. Last in the order, so that a tree in leaf never comes to them. */
+function winterWood(out,tree,kind,shade) {
+  const {nodes,foot,crown,reach,R}=tree,random=rng(tree.seed+977),layer=LAYER[kind.bark],size=kind.trunk/.25,thick=.021*Math.sqrt(size);
+  const from=nodes.filter(o=>o.parent>=0 && !o.trunk && !o.dead && !o.hub && o.r<.13*size && o.p[1]>foot*.9).map(o=>[o,random()*(o.r>.02?.45:1)]).sort((a,b)=>a[1]-b[1]).slice(0,WINTER_SHOOTS);
+  from.forEach(([o],k)=>{
+    const along=norm(sub(o.p,nodes[o.parent].p)),way=norm([o.p[0],.35*(o.p[1]-foot-crown*.3),o.p[2]]),side=perpendicular(along,random()*6.28);
+    let d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.3+kind.up)),p=o.p,r=Math.min(o.r*.9+.004,thick*(.7+.5*random())),at=0;
+    const step=R*(.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
+    for (let i=0;i<4;i++) {
+      d=norm(add(add(add(d,[0,1,0],.13),way,.06),jitter(random,.13)));
+      const q=add(p,d,step),t=(q[1]-foot)/crown;
+      if (t>1.02 || Math.hypot(q[0],q[2])>reach(q[1],Math.atan2(q[2],q[0]))*1.04) break;
+      const s=r*.76,c=[],w=perpendicular(d,.7);
+      for (const [m,e,x,v] of [[-1,p,r,at],[1,p,r,at],[1,q,s,at+step],[-1,q,s,at+step]]) c.push({p:add(e,w,m*x),n:d,u:m<0?0:1,v:v/kind.tile,ao,root:e});
+      out.put(c,{layer,rank:WINTER+.6*(k+.5)/from.length,flex:.3,hold:2+Math.max(0,Math.min(p[1],q[1])),flags:FLAG.ribbon});
+      p=q;r=s;at+=step;
+    }
+  });
+}
+const WINTER_SHOOTS=290;
+
 /** A length of thin branch as one quad: its middle line and its radius; the shader turns it to the eye. */
 export function ribbon(out,a,b,{layer,tile,along,lit,fine=.0045}) {
   const d=sub(b.p,a.p),l=len(d),axis=norm(d),side=perpendicular(axis,.7),c=[],r1=Math.max(fine,a.r),r2=Math.max(fine*.78,b.r);
@@ -311,7 +337,7 @@ export function extentOf(quads) {
 // --- packed for the GPU: two texels of four 32-bit words a corner (glsl.js PULL reads them) ----------------------------------------------
 export const WORDS=8;
 /** Quads kept of every individual: one count for all, so one draw serves them. What is over (the first twigs to leave) is let go. */
-export const QUADS=2816;
+export const QUADS=3840;
 const u16=v=>Math.max(0,Math.min(65535,Math.round(v))),i8=v=>Math.round(clamp(v,-1,1)*127)+128;
 const place=v=>u16((v+16)/48*65535);
 export function pack(quads,most=QUADS) {
