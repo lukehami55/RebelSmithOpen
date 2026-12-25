@@ -52,7 +52,9 @@ uniform vec3 uRest;uniform vec4 uWild;uniform float uDay;
 ${ANCHOR_PARS}${LAWN_GLSL}
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
-int grassClass(vec2 p) {return int(texelFetch(uCover,ivec2(mod(floor(p*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);}
+int grassCell(vec2 p) {return int(texelFetch(uCover,ivec2(mod(floor(p*${FINE}.),${FIELD*FINE}.)),0).r*255.+.5);}
+// 16 and up: a lawn, 48 numbers to a class, and whose it is (lawn-shade.js) in what is left over.
+int grassClass(vec2 p) {int k=grassCell(p);return k<16 || k>=160?k:k<64?1:k<112?6:8;}
 `;
 // blade = (x, z, rank, seed) within the unit patch; position = (side, 0, along).
 const vertexBody=`
@@ -63,7 +65,7 @@ float grassGround=grassHeight(grassXZ);
 // A blade that will have no width (past its own reach, or on what grows nothing) is dropped before any of its work: the same picture.
 float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=uReach.y*(1.-.6*blade.z);
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
-int grassKind=grassClass(grassXZ);
+int grassKind=grassClass(grassXZ);float grassLot=-1.;
 if (grassKind==0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 // A cover cell is half a metre wide. Its centre may be lawn even when
 // the blade is on a curb. Check adjacent cell centres at close range.
@@ -76,7 +78,9 @@ if (grassFar<16.+6.*blade.w) {
 // Where kinds of cover meet, each blade asks a little way off, by noise at the scale of tufts: the border frays blade by blade.
 // What grows nothing (paving, beds, anything standing on the ground) is asked exactly, so no blade crosses onto it.
 if (grassKind>0) {
-  int grassNear=grassClass(grassXZ+(vec2(grassNoise(grassXZ*1.3),grassNoise(grassXZ*1.3+17.))-.5)*1.1+(vec2(grassHash(grassXZ*5.1),grassHash(grassXZ*5.7+3.))-.5)*.35);
+  vec2 grassOff=grassXZ+(vec2(grassNoise(grassXZ*1.3),grassNoise(grassXZ*1.3+17.))-.5)*1.1+(vec2(grassHash(grassXZ*5.1),grassHash(grassXZ*5.7+3.))-.5)*.35;
+  int grassNear=grassClass(grassOff),grassWhose=grassCell(grassOff);
+  if (grassWhose>=16 && grassWhose<160) grassLot=float((grassWhose-16)%48);
   if (grassNear>0) grassKind=grassNear;
 }
 float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassNoise(grassXZ*.8)*.65+grassNoise(grassXZ*2.1+7.)*.35,grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
@@ -93,7 +97,7 @@ vec4 grassTone=grassTint(grassXZ),lawn=vec4(0.);
 // In a lawn some of the blades are something else: 1 a head of clover, 2 a dandelion, 3 a fallen leaf lying on the grass.
 int grassOther=0;
 if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
-  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a)*(1.-smoothstep(24.,34.,grassFar));
+  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a,grassLot)*(1.-smoothstep(24.,34.,grassFar));
   float pick=fract(grassSeed*61.7+grassRand*7.);
   vec2 heads=lawnBloom(uDay);
   if (pick<.05*lawn.x*heads.x) grassOther=1;
@@ -132,6 +136,7 @@ if (grassOther>0) {
 // below a pixel, retain the tuft colour and lose their lighting contrast.
 float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
 float grassDrift=mix(grassClump,grassPatchy,.57);
+if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,uDormant)*(1.+lawnStripe(grassXZ*uAnchor.xy+uAnchor.zw,grassLot,normalize(uEye.xz-grassXZ+1e-3),.01)*(1.-.6*uDormant));
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
 grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
@@ -375,7 +380,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-9';
+  material.customProgramCacheKey=()=>'vegetation-grass-10';
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

@@ -6,6 +6,7 @@ import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {FORM_SIZE,TREES} from './species.js';
 import {LIGHT,SEASON,TREE_REFERENCE,TURN} from './glsl.js';
 import {yearOf} from '../../render/season-climate.js';
+import {leafOn} from './season.js';
 
 function compile(material,kind) {
   const {vertexShader,fragmentShader}=ShaderLib[kind];
@@ -53,4 +54,13 @@ test('field rows keep their distance fade before the shared leaf lighting',()=>{
   assert.match(vertexShader,/vFieldVisibility=1\.-smoothstep\([^;]+rowDistance\)/);
   assert.match(fragmentShader,/if \(vFieldVisibility<=rowNoise\) discard;[\s\S]+vegThrough=diffuseColor.rgb/);
   assert.doesNotMatch(compile(near,'lambert').fragmentShader,/vFieldVisibility/);
+});
+
+test('in midwinter only trees with leaves on are drawn with them',()=>{
+  const now={autumn:1,leaf:0,bloom:0};
+  assert.equal(leafOn(1.5,14,now),0);
+  assert.equal(leafOn(0,14,now),1);
+  assert.ok(leafOn(4.95,6,now)>.3 && leafOn(4.7,24,now)===0);
+  assert.equal(leafOn(1.5,14,{...now,leaf:1}),1);
+  assert.ok(leafOn(5.5,8,{...now,bloom:1})>.8);
 });

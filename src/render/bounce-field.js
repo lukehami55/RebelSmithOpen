@@ -260,8 +260,10 @@ export const BOUNCE=/* glsl */`
     vec3 p=(vec4(viewPoint,0.)*viewMatrix).xyz+cameraPosition,wn=(vec4(n,0.)*viewMatrix).xyz;
     // A wall's light is read a step before it, clear of its own footprint.
     vec2 at=(p.xz+wn.xz*2.2-rectAreaLights[8].color.xy)*${(1/SPAN).toFixed(9)},q=abs(at*2.-1.);
-    float rim=1.-smoothstep(.8,.96,max(q.x,q.y));
-    if (rim<=0.) return fromProbe;
+    // It gives out by the distance from the eye, not from the map's middle: that moves on in hops, and the far streets blinked with it.
+    vec2 off=abs(p.xz-cameraPosition.xz)*${(2/SPAN).toFixed(9)};
+    float rim=1.-smoothstep(.76,.93,max(off.x,off.y));
+    if (rim<=0. || max(q.x,q.y)>.99) return fromProbe;
     at=(at*${CELLS}.+vec2(${CORNER.map(v=>v.toFixed(1)).join(',')}))*vec2(${(1/FIELD).toFixed(9)},${(1/ROWS).toFixed(9)});
     vec4 a=textureLod(ltc_1,at,0.),b=textureLod(ltc_2,at,0.);
     float lift=max(0.,p.y-rectAreaLights[8].color.z-b.w),down=.5-.5*wn.y;

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {roster} from './kinds.js';
 import {BUSHES,BUSH_QUADS,bushRoster} from './bushes.js';
 import {TREE_REFERENCE} from './glsl.js';
-import {QUADS,WORDS} from './model.js';
+import {QUADS,WINTER,WORDS} from './model.js';
 import {FORM_SIZE} from './species.js';
 import {LAYER} from './layers.js';
 import {boughOf,gainOf,growOf} from './calibration.js';
@@ -36,6 +36,18 @@ export async function createGroves({quality='balanced'}={}) {
 }
 function groveOf(list,models,{quads:QUADS,reference}) {
   const height=Math.ceil(list.length*QUADS*4*WORDS/4/WIDTH),data=new Uint32Array(WIDTH*height*4);
+  // Bare, a tree is drawn of its branches and twigs, laid over the rest (materials.js TWIGS_DRAWN), and of its trunk and limbs, solid: which
+  // quads those are, first to leave last; the twigs from the front of its share of the list, the solid wood from the back.
+  const order=new Uint16Array(WIDTH*Math.ceil(list.length*QUADS/WIDTH)).fill(65535),bare={twigs:[],bark:[]};
+  models.forEach((m,i)=>{
+    const twigs=[],bark=[];
+    m.ranks.forEach((r,k)=>{const flags=m.data[k*4*WORDS+6]>>>16&255;if (flags&20) return;(flags&3?twigs:bark).push([r>=WINTER-.001?r-WINTER:r,k]);});
+    for (const own of [twigs,bark]) own.sort((a,b)=>a[0]-b[0]);
+    twigs.forEach(([,k],j)=>{order[i*QUADS+j]=k;});bark.forEach(([,k],j)=>{order[(i+1)*QUADS-1-j]=k;});
+    bare.twigs.push(twigs.map(o=>o[0]));bare.bark.push(bark.map(o=>o[0]));
+  });
+  const orders=new THREE.DataTexture(order,WIDTH,order.length/WIDTH,THREE.RedIntegerFormat,THREE.UnsignedShortType);
+  orders.internalFormat='R16UI';orders.minFilter=orders.magFilter=THREE.NearestFilter;orders.unpackAlignment=2;orders.needsUpdate=true;
   // Places a plant leaves empty leave first.
   models.forEach((m,i)=>{data.set(m.data,i*QUADS*4*WORDS);for (let k=m.data.length+3;k<QUADS*4*WORDS;k+=WORDS) data[i*QUADS*4*WORDS+k]=65535;m.data=null;});
   const corners=new THREE.DataTexture(data,WIDTH,height,THREE.RGBAIntegerFormat,THREE.UnsignedIntType);
@@ -63,16 +75,16 @@ function groveOf(list,models,{quads:QUADS,reference}) {
     g.setIndex(new THREE.BufferAttribute(n<QUADS?index.subarray(0,n*6):index,1));
     return g;
   };
-  /** Most quads any individual (of these forms) still shows when a share `keep` of its ranks is left. */
-  const quadsAt=(keep,forms=null)=>{
+  /** Most quads any individual (of these forms) still shows when a share `keep` of its ranks is left; part: of the 'twigs' or the 'bark' of a bare one. */
+  const quadsAt=(keep,forms=null,part=null)=>{
     let most=0;
-    for (const {form,ranks} of models) if (!forms || forms(form)) {let lo=0,hi=ranks.length;while (lo<hi) {const m=(lo+hi)>>1;if (ranks[m]<keep*1.28+1e-4) lo=m+1;else hi=m;}most=Math.max(most,lo);}
+    models.forEach(({form,ranks:leafy},i)=>{const ranks=part?bare[part][i]:leafy;if (forms && !forms(form)) return;let lo=0,hi=ranks.length;while (lo<hi) {const m=(lo+hi)>>1;if (ranks[m]<keep*1.28+1e-4) lo=m+1;else hi=m;}most=Math.max(most,lo);});
     return most;
   };
-  return {models,list,of,corners,kinds,geometry,quadsAt,reference,uniforms:{uGrove:{value:corners},uKinds:{value:kinds},uGroveShape:{value:new THREE.Vector2(QUADS*4,reference)}},
+  return {models,list,of,corners,kinds,geometry,quadsAt,reference,uniforms:{uGrove:{value:corners},uGroveBare:{value:orders},uKinds:{value:kinds},uGroveShape:{value:new THREE.Vector2(QUADS*4,reference)}},
     /** After a change of calibration.js at run time (bench). */
     retable(form,{grow,bough,gain}) {for (const i of of[form]) {const o=i*KIND_TEXELS*4;if (grow!==undefined) table[o+2]=grow;if (bough!==undefined) table[o+3]=bough;if (gain) table.set(gain,o+4);}kinds.needsUpdate=true;},
-    dispose() {corners.dispose();kinds.dispose();}};
+    dispose() {corners.dispose();orders.dispose();kinds.dispose();}};
 }
 /** Yaw and individual in one number. */
 export const withModel=(yaw,model)=>((yaw%TAU)+TAU)%TAU*.99999+model*TAU;
@@ -84,6 +96,11 @@ uniform highp usampler2D uGrove;
 uniform highp sampler2D uKinds;
 // Corners of each individual; the height (m) at which distances are taken as they are.
 uniform highp vec2 uGroveShape;
+#if defined( VEG_TWIGS ) || defined( VEG_BARK )
+uniform highp usampler2D uGroveBare;
+#endif
+// The corner this vertex is, of those of its individual.
+int pullAt;
 vec3 pullPosition;vec3 pullNormal;vec2 pullUv;vec4 pullData;vec4 pullRoot;float pullRank;vec2 pullSize;vec4 pullKind;vec4 pullGain;float pullSalt;int pullFlags;bool pullNeedles;
 #define position pullPosition
 #define normal pullNormal
@@ -95,11 +112,21 @@ vec3 pullPosition;vec3 pullNormal;vec2 pullUv;vec4 pullData;vec4 pullRoot;float 
 // The kind, and when this corner's card leaves.
 float vegKindOf(int model) {
   pullKind=texelFetch(uKinds,ivec2(0,model),0);pullSize=vec2(pullKind.x,uGroveShape.y);
-  int at=(model*int(uGroveShape.x)+gl_VertexID)*2;return float(texelFetch(uGrove,ivec2(at&${WIDTH-1},at/${WIDTH}),0).w&65535u)*(2./65535.);
+  pullAt=gl_VertexID;
+#if defined( VEG_TWIGS ) || defined( VEG_BARK )
+  int most=int(uGroveShape.x)>>2,nth=gl_VertexID>>2;
+#ifdef VEG_BARK
+  nth=most-1-nth;
+#endif
+  nth+=model*most;uint own=texelFetch(uGroveBare,ivec2(nth&${WIDTH-1},nth/${WIDTH}),0).r;
+  if (own==65535u) return 9.;
+  pullAt=int(own)*4+(gl_VertexID&3);
+#endif
+  int at=(model*int(uGroveShape.x)+pullAt)*2;return float(texelFetch(uGrove,ivec2(at&${WIDTH-1},at/${WIDTH}),0).w&65535u)*(2./65535.);
 }
 // Its place and look, after vegKindOf.
 void vegPull(int model) {
-  int at=(model*int(uGroveShape.x)+gl_VertexID)*2;
+  int at=(model*int(uGroveShape.x)+pullAt)*2;
   ivec2 c=ivec2(at&${WIDTH-1},at/${WIDTH});
   uvec4 a=texelFetch(uGrove,c,0),b=texelFetch(uGrove,c+ivec2(1,0),0);
   uvec2 r=uvec2(a.y>>16,a.z);
@@ -116,11 +143,24 @@ void vegPull(int model) {
   pullSalt=float(b.z>>24)/255.;
   pullGain=texelFetch(uKinds,ivec2(1,model),0);
 }
+// The other end of a card's side: from it the way the card grows.
+vec3 vegAcross(int model) {
+  int at=(model*int(uGroveShape.x)+(pullAt^3))*2;uvec4 a=texelFetch(uGrove,ivec2(at&${WIDTH-1},at/${WIDTH}),0);
+  return vec3(a.x&65535u,a.x>>16,a.y&65535u)*(48./65535.)-16.;
+}
+// Bare, a card of twigs turns about its own stem to the eye: twigs stand round it every way, and a flat card seen from its edge would be none.
+void vegTurnTwigs(int model,vec3 eye) {
+  if ((pullFlags&1)==0 || (pullFlags&20)!=0) return;
+  vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,middle=pullRoot.xyz+((pullAt&3)<2?vec3(0.):way),half_=pullPosition-middle;
+  vec3 side=cross(way,eye-pullRoot.xyz);
+  float l=length(side);
+  if (l>.02*length(way)) pullPosition=middle+side/l*length(half_)*((pullAt+1&3)<2?-1.:1.);
+}
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {
   if ((pullFlags&2)==0) return;
   vec3 axis=normalize(pullNormal),to=normalize(eye-pullRoot.xyz),side=cross(axis,to);
-  float l=length(side),r=distance(pullPosition,pullRoot.xyz),s=(gl_VertexID+1&3)<2?-1.:1.;
+  float l=length(side),r=distance(pullPosition,pullRoot.xyz),s=(pullAt+1&3)<2?-1.:1.;
   side=l>.02?side/l:vec3(1.,0.,0.);
   pullPosition=pullRoot.xyz+side*(s*r);
   pullNormal=normalize(cross(side,axis)+side*(s*.85));
