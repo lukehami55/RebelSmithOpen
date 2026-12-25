@@ -165,7 +165,10 @@ export class NetQueue {
     return best;
   }
   /** While the player waits: far country close about them (world/entry.js), which says what they will see at all. */
-  about(geo,rank) {return Boolean(this.player.waited && this.player.look) && rank<-5 && gapToBox(this.player.x,this.player.z,this.metres(geo))<STANDIN;}
+  about(geo,rank) {
+    const {waited,look}=this.player;
+    return Boolean(waited && look) && rank<-5 && gapToBox(look.x,look.z,this.metres(geo))<STANDIN;
+  }
   metres([west,south,east,north]) {
     const o=this.origin,x=lon=>(lon-o.centerLon)*o.mPerDegLon,z=lat=>(o.centerLat-lat)*o.mPerDegLat;
     return [x(west),z(north),x(east),z(south)];

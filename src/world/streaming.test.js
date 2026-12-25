@@ -217,6 +217,10 @@ test('far country behind a first view waits until the player is in; what stands 
   assert.ok(shown.size<all.size*.6,`${shown.size} of ${all.size}`);
   assert.deepEqual([...new Set(sent)].filter(k=>!shown.has(k)),[]);
   assert.ok([...h.needed(128,128,300)].every(k=>shown.has(k)),'also behind them');
+  // They may start some way from the address the rings lie about: nothing is waited for that is not asked for.
+  const start=lookOf({x:300,z:-90,yaw:2.4},60,1.6);
+  assert.ok([...h.shown(128,128,start)].every(k=>all.has(k)));
+  assert.ok([...h.needed(300,-90,300)].every(k=>h.shown(128,128,start).has(k)));
 });
 
 test('horizon workers can refill during loading without asking again for queued patches',()=>{

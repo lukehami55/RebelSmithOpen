@@ -181,14 +181,14 @@ export class Horizon {
   sketched({epoch,key,heights,blocks}) {
     if (epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
   }
-  /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about x,z. */
+  /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about it; of those asked for about x,z (update). */
   shown(x,z,look) {
-    const keys=this.needed(x,z,STANDIN);
+    const keys=this.needed(look.x,look.z,STANDIN);
     RINGS.forEach((radius,level)=>{
       const size=PATCH[level];
       for (const key of this.needed(x,z,radius,level)) {
         const [px,pz]=key.slice(2).split(',').map(Number),box=[px*size,pz*size,(px+1)*size,(pz+1)*size];
-        if (!outOfView(box,look,gapToBox(x,z,box))) keys.add(key);
+        if (!outOfView(box,look,gapToBox(look.x,look.z,box))) keys.add(key);
       }
     });
     return keys;
@@ -221,7 +221,8 @@ export class Horizon {
         if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
         // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery. While the player waits,
         // what lies about them comes first: it says which tiles they will see at all.
-        (look && quick && (level || gap>STANDIN) && outOfView(box,look,gap)?behind:wanted).push({key,level,px,pz,order:quick && look && !level && gap<=STANDIN?gap/STANDIN-99:etaOf(box,player)+(level?25:0)});
+        const off=quick && look?gapToBox(look.x,look.z,box):null;
+        (off!==null && (level || off>STANDIN) && outOfView(box,look,off)?behind:wanted).push({key,level,px,pz,order:off!==null && !level && off<=STANDIN?off/STANDIN-99:etaOf(box,player)+(level?25:0)});
       }
     });
     wanted.sort((a,b)=>a.order-b.order);
@@ -230,7 +231,7 @@ export class Horizon {
     if (!wanted.length && ![...this.pending.keys()].some(k=>!this.unseen.has(k))) {wanted=behind;for (const b of behind) this.unseen.add(b.key);}
     this.world.patching=Boolean(quick && look && [...wanted.map(w=>w.key),...this.pending.keys()].some(k=>!this.unseen.has(k)));
     if (!quick) {this.unseen.clear();this.sketches.clear();}
-    else for (const key of this.needed(x,z,STANDIN)) if (!this.sketches.has(key) && !this.patches.has(key)) {
+    else for (const key of this.needed(look?.x ?? x,look?.z ?? z,STANDIN)) if (!this.sketches.has(key) && !this.patches.has(key)) {
       const [px,pz]=key.slice(2).split(',').map(Number),{distance,origin,epoch}=this.world;
       this.sketches.set(key,null);
       distance[this.sketches.size%distance.length].postMessage({type:'sketch',key,px,pz,origin,epoch});

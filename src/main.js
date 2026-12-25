@@ -445,7 +445,7 @@ function enter() {
   const tiles=tilesFrom(arriveAt);
   if (!tiles) return null;
   world.awaited=tiles;
-  return entry={patches:horizon.shown(arriveAt.x,arriveAt.z,world.look),tiles};
+  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
