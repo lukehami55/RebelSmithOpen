@@ -53,7 +53,8 @@ Interior, Geological Survey, and U.S. Department of Agriculture). Both public do
 Road attributes (lanes, turn lanes, widths, sidewalks, bike lanes, parking, crossings, traffic islands): extracted from
 OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0),
 https://www.openstreetmap.org/copyright. The extracted database (assets/roads/) is itself made available under the ODbL 1.0;
-tools/roads/ in the source repository rebuilds it. Traffic volumes, medians, shoulders, lane widths and turn-lane codes:
+tools/roads/ in the source repository rebuilds it. Traffic volumes, medians, shoulders, lane widths, turn-lane codes and
+what a street is paved with and since when (assets/roads/pavement-2024-261225/):
 FHWA Highway Performance Monitoring System 2024 (HPMS Spatial All Sections, data.transportation.gov), U.S. public domain.
 
 CODE
