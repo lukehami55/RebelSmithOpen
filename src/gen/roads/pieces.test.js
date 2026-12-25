@@ -179,6 +179,26 @@ test('a tagged bank needs a sustained shoulder drop and a major road to lower th
   assert.ok(rails.length>5 && rails.every(q=>q.ring.every(([,z])=>z>50)));
 });
 
+test('a rail stands where the map draws one, faces its road, and keeps off the paving',()=>{
+  const tile=base();tile.network.edges=[main];tile.vectors.guards=[{kind:'guard_rail',points:[[10,56],[90,56]],box:[10,56,90,56]}];
+  const {meshes,colliders}=roadside(tile);
+  assert.ok(colliders.length>10 && colliders.every(c=>c.material==='metal' && c.ring.every(([,z])=>Math.abs(z-56)<.2)));
+  // The beam is toward the road at z=50, its posts behind it.
+  const z=meshes[0].position.filter((v,i)=>i%3===2 && meshes[0].position[i-1]>10.5);
+  assert.ok(Math.min(...z)<55.93 && Math.max(...z)>56.2);
+  tile.surfaceAt=()=>'road';assert.equal(roadside(tile).colliders.length,0);
+});
+
+test('a bank a little lower for a bay or two does not break the rail, a short need builds none',()=>{
+  const tile=base();tile.network.edges=[main];
+  const fall=f=>(x,z)=>z>60?10-f(x):10;
+  tile.rawHeight=fall(x=>x>44 && x<50?1.6:3);
+  const whole=roadside(tile).colliders.length;
+  tile.rawHeight=fall(()=>3);assert.equal(roadside(tile).colliders.length,whole);
+  tile.rawHeight=fall(x=>x>44 && x<50?0:3);assert.ok(roadside(tile).colliders.length<whole);
+  tile.rawHeight=fall(x=>x>44 && x<54?3:0);assert.equal(roadside(tile).colliders.length,0);
+});
+
 test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
   const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000};
   const infrastructure=[{class:'wall'},{source_tags:{barrier:'wall',wall:'noise_barrier'}},

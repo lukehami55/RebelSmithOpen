@@ -6,7 +6,7 @@ import {scaleOf} from './calibration.js';
 import {smooth} from './shape.js';
 import {broadleafNear,growBroadleaf} from './broadleaf.js';
 import {columnar,coniferNear,growConifer} from './conifer.js';
-import {brush,bush,fallen,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
+import {PALM,brush,bush,fallen,fanPalm,featherPalm,lump,rosette,joshua,saguaro,tuft} from './palms.js';
 
 // Crown envelopes: radius fraction at height fraction t of the crown.
 const round=t=>Math.sin(Math.PI*(.08+.84*t**.9))**.55;
@@ -55,12 +55,7 @@ const BUILD={
     const s={H,R,seed:163,bark:'barkRough'};
     return {near:columnar(s,150,.19,'twigCedar')};
   },
-  featherpalm(H,R) {
-    return {near:featherPalm({H,R,crownY:H*.8,trunk:.2,fronds:30,seed:173,fill:[]},2)};
-  },
-  fanpalm(H,R) {
-    return {near:fanPalm({H,R,crownY:H*.88,trunk:.19,fronds:54,seed:181,fill:[]},2)};
-  },
+  ...Object.fromEntries(Object.entries(PALM).map(([name,k])=>[name,(H,R)=>({near:k.stalk?fanPalm(k,H):featherPalm(k,H,R)})])),
   joshua:(H,R)=>lumps(joshua(H,R,8,28),joshua(H,R,4,10)),
   saguaro(H,R) {
     return {near:saguaro({H,R,seed:191,fill:[]},2)};
