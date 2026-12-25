@@ -61,6 +61,8 @@ void main(){
   float reach=length(mv.xyz);
   vNear=smoothstep(.16,.9,reach/max(aPos.w,.05));
   gl_Position=projectionMatrix*mv;
+  // The eye is so far inside it that nothing of it is seen: no pixels for it.
+  if(vNear<=0.)gl_Position=vec4(2.,2.,2.,1.);
   // Judge depth half a puff nearer, so the ground does not cut a hard line through it. Not so what has left from under a
   // ceiling (tag below 0): it would show before the ceiling it is behind, cut off where that comes nearer than half a puff.
   float nearer=aMisc.w<0.?.6*clamp(1.-(lid-aPos.w*.5)*.25,0.,1.):.6;
@@ -76,7 +78,7 @@ vec3 ramp(float t){
 }
 // Burning petrol on film: near white for a moment, yellow, then a deep dirty orange that goes to red in the folds.
 vec3 petrol(float t){
-  return vec3(.5,.045,.004)*smoothstep(.02,.3,t)+vec3(1.5,.34,.03)*smoothstep(.22,.62,t)+vec3(1.7,.95,.2)*smoothstep(.6,1.05,t)+vec3(2.6,2.4,1.7)*smoothstep(1.05,1.7,t);
+  return vec3(.3,.045,.012)*smoothstep(.02,.34,t)+vec3(1.5,.43,.065)*smoothstep(.26,.7,t)+vec3(1.8,1.,.24)*smoothstep(.62,1.05,t)+vec3(2.6,2.4,1.7)*smoothstep(1.05,1.7,t);
 }
 // Lit on the side that faces a light: N the bump of the cloud, l the light, both as the eye sees them.
 float side(vec3 N,vec3 l){return clamp(dot(N,l)*.62+.42,0.,1.);}
@@ -85,6 +87,8 @@ void main(){
   float kind=vMisc.w,u=vLife.x,seed=vMisc.z,heat=vLife.y;
   vec2 q=vQ,uv=vQ*.5+.5,sd=vec2(fract(seed*7.13),fract(seed*3.71));
   float r=length(q),a;
+  // Nothing but a flame reaches into the corners of its card: do not work them out.
+  if(r>1.&&(kind<.5||kind>1.5))discard;
   vec3 c;
   if(kind>2.5&&kind<3.5){ // drop: a soft bright bead or sheet of water
     a=smoothstep(1.,.25,r)*vColor.a;
@@ -117,7 +121,10 @@ void main(){
     a=(1.-smoothstep(-.03,.03,d))*step(.44,h.r*.6+h2.b*.4)*smoothstep(1.,.8,r)*vColor.a;
     c=vColor.rgb*(.4+.7*h.b)*(uLight+uSunTint*(.2+.45*step(0.,e.x+e.y))+vGlow*.3);
   } else if(kind>3.5){ // a lump of a blast: folds of soot or dirt, the fire showing between them while it is hot
-    float age=vLife.z,dirt=kind>4.5?1.:0.;
+    float age=vLife.z,dirt=kind>4.5?1.:0.,fine=1.+floor(seed)*.25;
+    // A great sheet goes on for long, but is soft within seconds as any other.
+    float worn=fine>1.?max(u,.72*smoothstep(.6,11.,age)):u;
+    uv*=fine;
     vec2 roll=vec2(0.,-age*mix(.05,.02,dirt));
     float n=texture2D(map,uv*.46+sd+roll).r;
     vec2 w=uv+(n-.5)*.22;
@@ -125,8 +132,8 @@ void main(){
     float m=texture2D(map,w*1.05+sd.yx+roll*1.7).g,k=texture2D(map,w*2.3+sd*1.3+roll*2.4).b,e=texture2D(map,w*4.7+sd.yx*2.1).g;
     float bump=(n-.5)*1.5+(m-.5)*1.05+(k-.6)*.5+(e-.5)*.42;
     // Low toward the rim, so the folds and not the card make the outline.
-    float body=(1.-r*r)*1.7-.4+bump*mix(1.1,1.7,u)-u*u*mix(.6,.38,dirt);
-    float hard=mix(.34,1.05,smoothstep(0.,.8,u));
+    float body=(1.-r*r)*1.7-.4+bump*mix(1.1,1.7,u)-u*u*mix(.6,.38,dirt)+(fine>1.?.24:0.);
+    float hard=mix(.34,1.05,smoothstep(0.,.8,worn));
     float dens=smoothstep(.2,.2+hard,body)*smoothstep(1.,.8,length(q));
     a=dens*vColor.a;
     // The same noise a step toward the light: what stands before it is in shade. This is what gives a cloud its weight.
@@ -206,7 +213,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
   scene.add(mesh);
   veils.add(mesh);
   const F=n=>new Float32Array(capacity*n);
-  const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1),wide=F(1),foot=F(1),cool=F(1),sway=F(1);
+  const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1),wide=F(1),foot=F(1),cool=F(1),sway=F(1),fold=F(1);
   const alive=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
   // What hangs over each (see `sky` below), and the height at which it is cut: past the edge of a ceiling that climbs out of the way.
   const cover=additive?null:new Array(capacity).fill(null),roof=F(1);
@@ -237,6 +244,8 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     heat[i]=o.heat ?? 0;wind[i]=o.wind ?? 0;ease[i]=o.ease ?? 2;
     // wide: broader than tall. foot: the ground under it, where it thins out. cool: seconds in which its heat falls to a third. sway: how it wanders.
     wide[i]=o.wide ?? 1;foot[i]=o.foot ?? -1e6;cool[i]=o.cool ?? 0;sway[i]=o.sway ?? 0;
+    // fold: how much finer than usual the folds of a large sheet are drawn, in quarters, carried with its seed.
+    fold[i]=o.fold>1?Math.min(8,Math.round((o.fold-1)*4)):0;
     if (cover) {const c=cover[i]=hung.sky && kind[i]!==FLAME && kind[i]!==DROP && kind[i]!==SPRAY && size[i*2+1]>.7?hung.sky(o.x,o.y,o.z):null;roof[i]=c && c.roof>o.y+.2?c.roof:1e6;}
   }
   /** Smoke under a ceiling: it flattens against it, runs along it to where it ends, and climbs on from there. */
@@ -262,7 +271,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     P[q]=p[k];P[q+1]=p[k+1];P[q+2]=p[k+2];P[q+3]=size[i*2]+(size[i*2+1]-size[i*2])*(1-Math.pow(1-u,ease[i]));
     const tail=kind[i]===FLAME || kind[i]===BALL && !additive?Math.min(1,(1-u)*2.2):(1-u)*(1-u*u*.3);
     C[q]=color[k]+(colorEnd[k]-color[k])*u;C[q+1]=color[k+1]+(colorEnd[k+1]-color[k+1])*u;C[q+2]=color[k+2]+(colorEnd[k+2]-color[k+2])*u;C[q+3]=alpha[i]*Math.min(1,u/fade[i])*tail;
-    X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i];X[q+3]=kind[i];
+    X[q]=spin[i*2];X[q+1]=wide[i];X[q+2]=seed[i]+fold[i];X[q+3]=kind[i];
     if (cover) {
       const c=cover[i],out=c && (c.rim || c.roof<1e5 && roof[i]!==c.roof),h=roof[i]<1e5?roof[i]-p[k+1]+32+(c?(c.gx ?? 0)*(p[k]-c.x)+(c.gz ?? 0)*(p[k+2]-c.z):0):1e6;
       if (h<95 || out) X[q+3]+=8*Math.max(1,Math.round(Math.min(h,95)*64));

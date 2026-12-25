@@ -636,7 +636,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     fleet.update(camera,dt,time);
     beams.update(lampList(),camera,world);
     effects.update(dt,camera);
-    if (haze?.pass) haze.update(haze.pass,camera,effects.glow.hot);
+    if (haze?.pass) haze.update(haze.pass,camera,effects.glow.hot,effects.glow.blasts);
     waterFx?.update(dt,camera);
     underwater.update(dt);
     beneath.update(dt,underwater.on);
