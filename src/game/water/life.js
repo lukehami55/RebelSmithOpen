@@ -35,7 +35,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
   scene.add(group);
   const NONE=[];
   let figures=null,frame=0,seeded=false,id=0,link=null;
-  assets?.load('people.glb').then(gltf=>{
+  assets?.load('people-2.glb').then(gltf=>{
     if (!gltf) return;
     figures=NEAR_FIGURES.map(name=>figureSet(gltf,name,time));
     for (const pose of Object.keys(POSES)) figureOf(0,pose); // their shaders are made while the place is

@@ -22,8 +22,8 @@ function findRecipe(place) {
   return recipeById(commercialType(place));
 }
 const LINES={food:/restaurant|eatery|food|coffee|cafe|bakery|ice_cream|sandwich|burger|pizza|donut|chicken|drive|bar/,fuel:/fuel|gas|convenience|car_wash|truck_stop|service_station|store/,
-  shop:/shop|store|retail|grocery|supermarket|pharmacy|market|warehouse|depot|department|hardware|electronics|vehicle|auto|tire|oil|beauty|hair|salon|insurance|mobile/,
-  money:/bank|credit|financ|atm/,post:/post|ship/,stay:/hotel|motel|lodging|inn|accommodation/};
+  shop:/shop|store|retail|grocery|supermarket|pharmacy|market|warehouse|depot|department|hardware|electronics|vehicle|auto|tire|oil|beauty|hair|salon|insurance|mobile|sporting|supply/,
+  money:/bank|credit|financ|atm/,post:/post|ship|mail|print/,sport:/gym|fitness|sport|health_club/,desk:/tax|insurance|account|financ/,storage:/storage/,rent:/rental|rent_a|car_dealer|automotive/,stay:/hotel|motel|lodging|inn|accommodation/};
 function suits(r,place) {
   const kinds=[place.category,...(place.kinds ?? [])].join(' ');
   if (!kinds.trim()) return true;
@@ -31,8 +31,7 @@ function suits(r,place) {
   // A convenience store may be indexed under its pizza counter.
   if (r.id==='caseys' && /pizza_restaurant|pizza_delivery_service/.test(kinds)) return true;
   if (r.fuel) return LINES.fuel.test(kinds) || LINES.shop.test(kinds);
-  if (r.id==='usps') return LINES.post.test(kinds);
-  if (/wellsfargo|chase|bofa|usbank|pnc|tdbank/.test(r.id)) return LINES.money.test(kinds);
+  if (r.line) return LINES[r.line].test(kinds);
   return LINES.food.test(kinds) || LINES.shop.test(kinds);
 }
 export const isFuel=place=>/fueling_station|gas_station|truck_stop/.test([place.category,...(place.kinds ?? [])].join(' ')) || Boolean(recipeFor(place)?.fuel);

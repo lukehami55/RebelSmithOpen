@@ -13,7 +13,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
-import {prepare,prepareState,prepareTick,prepareWith} from './render/prepare.js';
+import {prepare,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
@@ -30,6 +30,7 @@ import {createShell} from './ui/shell.js';
 import {getPresets,getSeasons,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
+import {poseOf} from './ui/model.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 import {crewParam,radiusParam} from './core/query.js';
@@ -149,8 +150,16 @@ else {
   if (linked) shell.toast('This link is outside the lower 48. Pick another location.');
 }
 
+// A linked place is begun while the page still reads its textures and makes its materials: its workers need neither.
+let begun=null;
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
-  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory)}).catch(error=>{
+  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory),begun(world) {
+    if (!wanted || match) return false;
+    const frame=frameOf(wanted.lat,wanted.lon);
+    begun={place:wanted,origin:frame.origin,home:frame.home,markets:settings.markets==='on'};
+    world.begin(frame.origin,begun);
+    return true;
+  }}).catch(error=>{
   // The page that offers to try again (index.html) loads this one anew: it comes back to the place that was asked for.
   if (wanted && !match) rememberDestination(wanted);
   throw error;
@@ -299,7 +308,8 @@ function lay(next) {
   plants.resetFelled();
   // Optional event colliders must never differ between peers.
   events=!match && settings.markets==='on';
-  world.open(origin,{markets:events,home});
+  if (!(begun?.place===next && begun.markets===events)) world.open(origin,{markets:events,home});
+  begun=null;
   horizon.open();
 }
 /** Whatever is under way for a place is given up. */
@@ -330,7 +340,7 @@ function open(next,mode='drive') {
   }
   state='loading';
   if (match) game.prepareZombies();
-  warmed=null;lastWarm=null;arriveAt=null;anyway=false;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;rehearsed=0;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
@@ -455,20 +465,33 @@ canvas.addEventListener('webglcontextrestored',()=>{
 });
 
 // --- loading -----------------------------------------------------------------
-// Shaders compile in the background while the place is built, then once more when all of it stands.
-let warming=null,warmedAt=0,warmed=null,lastWarm=null;
+// Shaders are linked in the background while the place is built, a few at a time, then all that is left when all of it stands.
+let sentAt=0,warmed=null,linking=0;
+const LINKS=Math.max(2,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
 function warm(now) {
-  if (warming || warmed || now-warmedAt<2500 || world.tiles.size<3) return;
-  // A slow final survey used to trigger repeated compiles of an unchanged
-  // scene. The final pass below still covers late models and replaced tiles.
-  const stamp=[world.tiles.size,horizon.patches.size,instancer.kinds.size,modelsReady].join('/');
-  if (stamp===lastWarm) return;
-  lastWarm=stamp;
-  warmedAt=now;
-  // The vehicle tiers are made with the first warm-up (not at boot, which holds up the place's opening): their programs are linked
-  // while the place is made, not all at once as play begins.
+  if (warmed) return;
+  // The vehicle tiers are made first (not at boot, which holds up the place's opening): their programs are linked while the place is made.
   game.fleet.prime?.();
-  warming=view.warm().catch(error=>console.warn('compile',error)).finally(()=>{warming=null;});
+  prepareWith(view,scene,camera,calm);
+  if (!prepareLoading(LINKS) && !prepareState().waiting) rehearse(now);
+  if (now-sentAt>2500) {sentAt=now;view.send();}
+}
+// The first picture took three seconds: each program's first use, the buffers and pictures of all that stands, and the shadow maps, all in
+// one frame. Now and then what stands so far is drawn out of sight from where it will first be seen, so that the last only adds to it.
+const REHEARSE=params.get('rehearse')!=='0'; // (perf audit)
+let rehearsedAt=0,rehearsed=0;
+function rehearse(now) {
+  if (!REHEARSE || !arriveAt || now-rehearsedAt<3000 || world.tiles.size<rehearsed+4) return;
+  rehearsed=world.tiles.size;
+  const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
+  glide.update(0,camera,shell.arrival.pose ?? poseOf(arriveAt),settings.fov);
+  game.fleet.update(camera,.016,time.value,true);
+  sun.update(focus.set(x,y,z),forward.set(s,0,k),true);
+  sky.dome.position.copy(camera.position);
+  plants.update(camera,time.value);
+  drawOnce(scene,()=>view.render());
+  world.castersDirty=true;
+  rehearsedAt=performance.now();
 }
 // Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
 let outageAt=-Infinity;
@@ -508,16 +531,16 @@ function updateLoading(now) {
     note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6;
   if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
+    if (!warmed) {game.fleet.prime?.();prepareWith(view,scene,camera,calm);}
+    linking=prepareLoading(1e9,warmed?20:1e9);
     if (!warmed) {
-      game.fleet.prime?.();
       // Keep the completion tied to this visit. A location change while a
       // driver is compiling must not release the next visit's loading screen.
       const pass=warmed={at:now,done:false};
-      Promise.resolve(warming).then(()=>pass===warmed && view.warm())
-        .catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
+      view.warm().catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
     }
     // A driver that never reports must not keep the player waiting.
-    if ((warmed.done || now-warmed.at>25000) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
+    if ((warmed.done && !linking || now-warmed.at>25000) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
   } else warm(now);
 }
 
@@ -609,6 +632,7 @@ requestAnimationFrame(frame);
 
 ready=true;
 if (wanted) open(wanted);
+if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned back meanwhile: what was begun is dropped
 early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,

@@ -238,6 +238,7 @@ export class Instancer {
     mesh.onAfterShadow=function(...a) {after.apply(this,a);back();};
     mesh.onBeforeRender=(renderer,scene,camera)=>{if (!this.sees(camera)) all();};
     mesh.onAfterRender=back;
+    mesh.blank=camera=>mesh.count===0 && this.sees(camera); // render/together.js
   }
   /** Heavy casters are put in order again when the shadow maps have moved some way. */
   sort() {

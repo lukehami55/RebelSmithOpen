@@ -4,7 +4,7 @@ import {evacuationBays} from './evacuation.js';
 import {locateCheckpoints} from './checkpoints.js';
 
 // Planted-foot travel in metres, sampled with measureStride on the twelve
-// grown people.glb skeletons at the exact speeds used to bake their clips.
+// grown people-2.glb skeletons at the exact speeds used to bake their clips.
 const shamble=[1.352,1.273,1.34,1.344,1.268,1.307,1.195,1.18,1.143,1.17,1.15,1.139],
   rush=[2.061,1.916,2.037,2.026,1.927,1.966,1.79,1.769,1.714,1.741,1.724,1.694];
 export function infectedStride(e) {

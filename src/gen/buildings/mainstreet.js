@@ -15,11 +15,13 @@ import {drawSign,hex,hangingSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {awning,mainFront,plinth} from './retail.js';
 import {nearestDoor,diningBay} from './frontage.js';
+import {shopOpening,shopGlass,shopSign,signColours,paintedWall} from './storefront.js';
 import {promenadeFront} from './promenade-front.js';
 import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
+import {fireEscape,windowUnit} from './upstairs.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
@@ -38,7 +40,11 @@ function sill(tile,edges,g) {
   return m;
 }
 
+/** The return wall of a corner block on a second through street, lined with shops like its front. */
+export const busySide=(p,e)=>e.role==='side' && e.len>7 && Boolean(p.busy?.includes(e.side)) && !p.auditorium && p.frontUses?.[e.i]!=='closed' && !p.contacts?.[e.i]?.length;
+
 export function frontCount(p,e,primary) {
+  if (busySide(p,e)) return Math.max(1,Math.round(e.len/8.4));
   const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],count=p.finish.main.fronts.length;
   return primary || e.len>9?Math.max(1,Math.min(count,Math.round(count*e.len/Math.max(1,total)))):1;
 }
@@ -66,14 +72,14 @@ function shopRow(p,e,edges,n) {
   // Project the address pins onto the wall once, even on a long block.
   // An arcade can bring the public walkway round the corner. Compare
   // all of its exposed faces before assigning any one business pin.
-  const walls=p.gallery?edges.map(q=>p.gallery.some(g=>g.i===q.i)?{...q,role:'front'}:q):edges;
+  const walls=edges.map(q=>p.gallery?.some(g=>g.i===q.i) || busySide(p,q)?{...q,role:'front'}:q);
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   return Array.from({length:n},(_,i)=>shopsOf(p,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i)));
 }
 function shopsOf(p,i,start,end,per,mine) {
   const w=end-start,units=w>10 || mine.length>1?per:1;
   const stair=p.massing.storeys>1 && w>5.6 && (p.seed+i)%2===0,a=start+(stair?1.35:0),uw=(end-a)/units;
-  const f=p.finish.main.fronts[i],iw=uw-.84,width=Math.min(1.15,iw*.4);
+  const f=p.finish.main.fronts[i%p.finish.main.fronts.length],iw=uw-.84,width=Math.min(1.15,iw*.4);
   const offset=f.door===0 || iw>5.6?uw/2:f.door===1?.47+width/2:uw-.47-width/2;
   const shops=Array.from({length:units},(_,k)=>{
     const s0=a+uw*k,s1=s0+uw;
@@ -101,17 +107,20 @@ export function buildMainstreet(sink,p,tile,ctx) {
   for (const e of edges) {
     const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
     const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i]};
-    plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top);
+    const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
+    o.under=under;
+    const gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
+    const stands=!p.auditorium && use!=='closed' && !(gallery && open>2.5) && !walk && (e.role==='front' || busySide(p,e) && open>2.5) && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
+    if (!stands) under(0,e.len,floor);
     if (p.auditorium) {hallWall(sink,p,e,fronts[0],o);continue;}
     if (use==='closed') {blank(sink,p,e,side,{...o,open:0});continue;}
-    const walk=open>2.5 && promenadeFront(tile,e),gallery=p.gallery?.find(q=>q.i===e.i);
     if (gallery && open>2.5) {
       buildGallery(sink,e,gallery,tile,fronts[0]);
       o.gallery=gallery;
     }
-    if (o.gallery || walk || e.role==='front' && e.len>2.6 && (open>1.2 || p.contacts?.[e.i])) {
+    if (o.gallery || walk || stands) {
       const n=frontCount(p,e,e===main),row=shopRow(p,e,edges,n);
-      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk});
+      for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery || e.role!=='front'?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk || busySide(p,e)});
     } else if ((street || use==='public') && e.len>4 && open>2.5 && !p.contacts?.[e.i]) corner(sink,p,e,fronts[0],o);
     else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
     else blank(sink,p,e,side,o);
@@ -154,10 +163,13 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
   const exposed=side.code===WALL.brick && storeys>1 && open>2.5 && e.len>3.5;
   copingEdge(sink,e,top,exposed?mix(side.colour,[.46,.42,.36],.6):scale(side.colour,.55),exposed?{h:.17,o:.14}:undefined);
   if (e.len<3.5 || open<2.5) return;
+  // Painted near the street end, where it is read from the walk.
+  const t=p.biz?.anchor,ends=[e.b,e.a].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z);return [u,v,-u,-v][p.front];}),art=t && e.role==='side' && side.code===WALL.brick && open>4 && e.len>9 && p.seed%5<2 && !p.contacts?.[e.i]?.length?
+    paintedWall(sink,e,t,{y0:floor,top,seed,at:ends[0]>ends[1]?0:e.len}):null;
   const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
-    if (touchesWall(p,e,s-.85,s+.85)) continue;
+    if (touchesWall(p,e,s-.85,s+.85) || art && s>art[0] && s<art[1] && floor+k*fh+2.6>art[2]) continue;
     if (k===0) {
       if (i%3!==1) continue;
       const y=Math.max(floor-2.4,Math.min(floor+.26,grade(s)+.03));
@@ -181,10 +193,17 @@ function shaded(f,{top,storeys,contacts},from,w) {
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
   return n>0 && y1-from>1.9 && w>2 && (n>3 || w>26)?[from,y1]:null;
 }
-function shell(sink,e,s0,s1,f,o,from) {
+// cut: where shop fronts open the wall, up to the head.
+function shell(sink,e,s0,s1,f,o,from,cut=null) {
   const {floor,top,seed}=o,q=shaded(f,o,from,s1-s0),wall=(a,b,y0,y1)=>wallQuad(sink,e,a,b,y0,y1,f.code,f.colour,seed,{top,floor});
-  if (!q) {wall(s0,s1,floor,top);return;}
-  wall(s0,s1,floor,q[0]);wall(s0,s1,q[1],top);wall(s0,s0+.45,q[0],q[1]);wall(s1-.45,s1,q[0],q[1]);
+  let foot=floor;
+  if (cut?.open.length) {
+    let a=s0;
+    for (const [l,r] of [...cut.open,[s1,s1]]) {wall(a,l,cut.low,cut.head);a=r;}
+    foot=cut.head;
+  }
+  if (!q) {wall(s0,s1,foot,top);return;}
+  wall(s0,s1,foot,q[0]);wall(s0,s1,q[1],top);wall(s0,s0+.45,q[0],q[1]);wall(s1-.45,s1,q[0],q[1]);
 }
 /** Street wall round the corner: one shop window, then windows upstairs over a plain wall. */
 function corner(sink,p,e,f,o) {
@@ -210,7 +229,7 @@ function corner(sink,p,e,f,o) {
 
 /** One front of the street wall. */
 function facade(sink,p,e,s0,s1,f,o) {
-  const {floor,top,seed,random,grade,tile,i,n}=o,w=s1-s0,adobe=f.look==='adobe',H=top-floor;
+  const {floor,top,seed,random,grade,tile,i,n,storeys}=o,w=s1-s0,adobe=f.look==='adobe',H=top-floor;
   let own=-Infinity;
   for (const t of [.1,.5,.9]) own=Math.max(own,grade(s0+w*t,.7));
   // On a hillside the return frontage can be uphill from the main
@@ -220,15 +239,20 @@ function facade(sink,p,e,s0,s1,f,o) {
   // Modillions hang down 90 cm. Leave a margin over the band even
   // when a low single-storey shop has very little parapet to spare.
   const band=Math.min(.72,(top-head)*.42,f.look==='bracket'?top-head-1:Infinity),up=f.rise+(f.crest?.5+.06*w:0);
-  if (y0<floor) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
-  const from=Math.max(head+band+.25,o.gallery?.y ?? -Infinity);
-  shell(sink,e,s0,s1,f,o,from);
   // Shops: one or two to a front, each with its own door.
-  const {stair,shops}=o.unit;
+  const {stair,shops}=o.unit,low=Math.min(y0,floor),old=/bracket|pier|front|stonefront/.test(f.look),open=[];
+  if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=shopOpening(q,{seed,old});
+  for (const q of shops) if (q.opening) open.push([q.opening.in0,q.opening.in1]);
+  if (!o.gallery && !o.walk) o.under(s0,s1,open.length?low:floor);
+  if (y0<floor && !open.length) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
+  const from=Math.max(head+band+.25,o.gallery?.y ?? -Infinity);
+  shell(sink,e,s0,s1,f,o,from,open.length?{open,low,head}:null);
   if (stair && !touchesWall(p,e,s0+.26,s0+1.34)) {
     pane(sink,e.F,s0+.82,y0+.03,.95,2.15,OPEN.doorLite,scale(f.shop,.85),seed+i&255,.2);
     if (head-y0>2.9) pane(sink,e.F,s0+.82,y0+2.28,.95,.45,OPEN.small,f.shop,seed,.12);
   }
+  // The sign field ends under the first upstairs windows, or below the cornice of a one-storey front.
+  const inset=/pier|stonefront|deco|bracket/.test(f.look)?.42:.08,signTop=Math.min(from-.12+(storeys<2?9:0),top-(f.look==='bracket'?1.05:.5));
   for (const q of shops) {
     if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
     if (o.gallery && !q.t && !p.biz?.tenants?.some(t=>t.food || /store|shop|boutique|market/.test(t.place?.category))) {
@@ -244,7 +268,7 @@ function facade(sink,p,e,s0,s1,f,o) {
       const high=Math.min(y0+3.8,o.gallery.y-.38-band-.16);
       shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head:Math.max(y0+2.35,high),band,
         t:q.t,d:q.s,dw:q.width,walk:true,name:''});
-    } else if (!q.t && !p.biz?.tenants?.length && e.len>=22 && e.role==='front' && p.b.kind==='commercial' && !o.walk && q.s1-q.s0>3.6) {
+    } else if (hall(p,e,q,o)) {
       // A single commercial record can be a hall or showroom. Preserve
       // its actual approach and use larger glazed bays between piers.
       const entry=p.door && Math.abs(q.s-p.door.s)<.01 && e.nx*p.door.dirX+e.nz*p.door.dirZ>.99;
@@ -252,16 +276,38 @@ function facade(sink,p,e,s0,s1,f,o) {
       const spans=entry?[[q.s0+.48,q.s-q.width/2-.18],[q.s+q.width/2+.18,q.s1-.48]]:[[q.s0+.55,q.s1-.55]];
       for (const [a,b] of spans) if (b-a>.68)
         pane(sink,e.F,(a+b)/2,y0+.77,b-a,head-y0-.98,OPEN.lobby,f.shop,seed,.23);
+    } else if (q.opening) {
+      const t=q.t ?? (e.role==='front' && o.primary && shops.length*n===1 && !p.biz?.tenants?.length && ownName(p)?{text:ownName(p)}:null),covered=coveredAt(p,e,(q.s0+q.s1)/2);
+      shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
+      const canopy=!covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
+      const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
+      const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
+      if (canopy) canopyOver(sink,e,q.s0,q.s1,Math.min(head-.02,y0+3.15),f,tile);
+      if (q.t && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
+        const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
+        hangingSign(sink,new Face(e),{s:q.s1-.3,y:Math.max(y0+2.75,s.y+.12),top:top-.6},{ink:as(ink),panel:as(field)},q.t.text);
+      }
     } else shop(sink,p,e,q.s0,q.s1,f,{...o,y0,head,band,t:q.t,d:q.s,dw:q.width,name:e.role==='front' && o.primary && shops.length*n===1 && !q.t && !p.biz?.tenants?.length?ownName(p):''});
   }
   // Piers at the party lines.
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const s of [s0+.2,s1-.2]) box(T,e.F,s-.22,s+.22,y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
-  upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i]});
+  upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i],lived:livedIn(p,f,o)});
   crown(sink,e,s0,s1,f,{...o,up});
   if (adobe) vigas(sink,e,s0,s1,top-.9,f);
   if (adobe && p.massing.storeys<3 && (p.f.seed>>3)%9<5 && !coveredAt(p,e,(s0+s1)/2)) portal(sink,e,s0,s1,y0,f,o);
   void tile;
+}
+
+// A single commercial record can be a hall or showroom, not a row of shops.
+const hall=(p,e,q,o)=>!o.gallery && !q.t && !p.biz?.tenants?.length && e.len>=22 && e.role==='front' && p.b.kind==='commercial' && !o.walk && q.s1-q.s0>3.6;
+/** A flat metal canopy on tie rods. */
+function canopyOver(sink,e,s0,s1,cy,f,tile) {
+  const d=1.9,T=sink.buf('bldgTrim');
+  if (tile.surfaceAt?.(...e.at((s0+s1)/2,d))==='building') return;
+  box(T,e.F,s0-.02,s1+.02,cy-.2,cy,0,d,scale(f.trim,.85),[FINISH.metal,0],'b');
+  const N=sink.near('bldgTrim',FADE.trim);
+  for (const s of [s0+.5,s1-.5]) polygon(N,[e.F(s,cy,d-.1),e.F(s+.04,cy,d-.1),e.F(s+.04,cy+1.1,.03),e.F(s,cy+1.1,.03)],[.08,.08,.08],null,[FINISH.metal,FADE.trim]);
 }
 
 function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,primary,d,dw,walk}) {
@@ -318,8 +364,14 @@ function shop(sink,p,e,s0,s1,f,{y0,floor,head,band,top,random,seed,t,name,tile,p
   }
 }
 
+/** Flats over the shops: air conditioners in the sashes of old fronts, and in the old cities of the northeast an iron fire escape. */
+function livedIn(p,f,{i,open,gallery,primary}) {
+  if (gallery || !/bracket|pier|plain/.test(f.look) || p.f.year>1960) return null;
+  const biome=p.f.region?.biome,u=(p.seed*31+i*47)%100;
+  return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
+}
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery}) {
+function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
   if (n<1 || H<1.9 || w<2) return;
   const fh=H/n;
@@ -336,6 +388,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
     if (grade && grade(s)>y-.3) continue;
     pane(sink,e.F,s,y,ww,h,broad?OPEN.triple:adobe?OPEN.casement:OPEN.hung,frame,(seed+i*11+j*37)&255,.16);
     casing(sink,e.F,s,y,ww,h,sill);
+    if (lived?.units && !broad && (seed+i*13+j*29)%11<2) windowUnit(sink,e.F,{s,y,seed:seed+i+j});
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
     else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
     else if (f.lintel==='arch' && f.look==='bracket') {
@@ -348,6 +401,10 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
       }
       box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
     }
+  }
+  if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
+    const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
+    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
   if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');
 }

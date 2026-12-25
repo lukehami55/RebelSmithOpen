@@ -1,5 +1,6 @@
 // Lane graph with fast lookups, rebuilt when the resident network changes. Pure.
 import {curveSpeed} from './idm.js';
+import {laneOf} from './shapes.js';
 
 // A tile coming or going changes only its own lanes and those that run into them: the index is brought up to date by
 // what changed (incremental), never rebuilt from every lane, and the result is exactly the full rebuild's (lanes.test.js):
@@ -51,7 +52,7 @@ export function createLaneIndex({full=false}={}) {
       limit[i]=Math.min(limit[i],Math.max(3,curveSpeed(k)));
     }
     for (let i=n-2;i>=0;i--) limit[i]=Math.min(limit[i],Math.sqrt(limit[i+1]**2+2*1.9*(cum[i+1]-cum[i])));
-    return {...raw,points:p,cum,length,limit,raw,cars:[],nextLanes:null,prevLanes:[],isLink:raw.junction!==undefined && raw.junction!==null};
+    return laneOf({...raw,points:p,cum,length,limit,raw,cars:[],nextLanes:null,prevLanes:[],isLink:raw.junction!==undefined && raw.junction!==null});
   }
   function enter(lane) {
     if (lane.isLink) {

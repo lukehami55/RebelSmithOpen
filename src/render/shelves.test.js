@@ -28,7 +28,7 @@ function check(gl,m) {
   for (let k=0;k<g.index.count;k+=97) {
     const v=g.index.array[k],o=ix[m.start+k]*stride;
     assert.deepEqual([D.getFloat32(o,true),D.getFloat32(o+4,true),D.getFloat32(o+8,true)],[m.seed,v,-v]);
-    assert.deepEqual([D.getInt16(o+12,true),D.getInt16(o+14,true),D.getInt16(o+16,true)],[v,m.seed,-1]);
+    assert.deepEqual([D.getInt16(o+12,true),D.getInt16(o+14,true),D.getInt16(o+16,true),D.getInt16(o+18,true)],[v,m.seed,-1,32767]);
     assert.deepEqual([D.getUint8(o+20),D.getUint8(o+21)],[v&255,m.seed]);
   }
 }
@@ -46,6 +46,14 @@ test('meshes that stand still are copied corner for corner, look by look, and th
   // One look's lie together.
   const starts=[...all].sort((a,b)=>a.start-b.start).map(m=>m.look).join('');
   assert.match(starts,/^(a+b+|b+a+)$/);
+});
+
+test('the card is told of four short numbers or bytes where there are three, and of no more than there are elsewhere',()=>{
+  const gl=card(),shelves=new Shelves({getContext:()=>gl},()=>true),all=Array.from({length:30},(_,k)=>mesh('a',600,k));
+  for (const m of all) shelves.offer(m);
+  run(shelves);
+  shelves.arrays(all[0].shelf,{getAttributes:()=>({position:{location:0,type:0},normal:{location:1,type:0},color:{location:2,type:0}})});
+  assert.deepEqual(gl.pointers,[[0,3,5126,false,24,0],[1,4,5122,true,24,12],[2,4,5121,true,24,20]]);
 });
 
 test('what changes while it is copied, or later, is not drawn from a shelf; a shelf nobody lies on goes',()=>{

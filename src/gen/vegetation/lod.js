@@ -10,7 +10,7 @@ import {TREES} from './species.js';
 import {withModel} from './grove.js';
 import {hashPoint} from '../../core/rng.js';
 
-const CELL=32;
+const CELL=32,squareOf=(i,j)=>i*1000003+j;
 const BUCKETS=24;
 const SHRUB_SHADOW=70;
 
@@ -40,6 +40,7 @@ class Pool {
       this.mesh.customDepthMaterial=shadow;
       this.mesh.onBeforeShadow=()=>{this.mesh.geometry.instanceCount=this.count;};
       this.mesh.onBeforeRender=()=>{this.mesh.geometry.instanceCount=0;};
+      this.mesh.blank=()=>true; // render/together.js
     }
     parent.add(this.mesh);
   }
@@ -111,6 +112,9 @@ export class VegetationLod {
     this.late=new Set();
     this.arriving=new Map();
     this.cells=[];
+    // The same cells by the 32 m square they stand in, each with its number in the order they came: see about().
+    this.squares=new Map();
+    this.serial=0;
     this.frustum=new THREE.Frustum();
     this.matrix=new THREE.Matrix4();
     this.sphere=new THREE.Sphere();
@@ -172,7 +176,7 @@ export class VegetationLod {
       for (let i=0;i<count;i++) {
         const o=i*STRIDE,id=`${kind}:${Math.floor(data[o]/CELL)},${Math.floor(data[o+2]/CELL)}`;
         let cell=cells.get(id);
-        if (!cell) cells.set(id,cell={kind:k,rows:[]});
+        if (!cell) cells.set(id,cell={kind:k,rows:[],square:squareOf(Math.floor(data[o]/CELL),Math.floor(data[o+2]/CELL))});
         const row=data.slice(o,o+STRIDE);
         if (this.felling.gone.length && this.felling.isGone(row[0],row[2])) continue;
         if (tint) for (let c=0;c<3;c++) row[8+c]*=tint[c];
@@ -182,7 +186,7 @@ export class VegetationLod {
     }
     this.bakeOwed();
     const list=[];
-    for (const {kind,rows} of cells.values()) {
+    for (const {kind,rows,square} of cells.values()) {
       const data=new Float32Array(rows.length*STRIDE);
       const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
       let tall=0,stretch=0;
@@ -194,9 +198,10 @@ export class VegetationLod {
         stretch=Math.max(stretch,this.stretch(kind.form,row[5]));
       });
       const x=(box[0]+box[3])/2,y=(box[1]+box[4])/2,z=(box[2]+box[5])/2;
-      list.push({tile:key,kind,data,count:rows.length,x,y,z,r:Math.hypot(box[3]-x,box[4]-y,box[5]-z),reach:kind.reach*stretch});
+      list.push({tile:key,kind,data,count:rows.length,x,y,z,r:Math.hypot(box[3]-x,box[4]-y,box[5]-z),reach:kind.reach*stretch,square,serial:this.serial++});
     }
     this.cells.push(...list);
+    for (const c of list) {const all=this.squares.get(c.square);if (all) all.push(c);else this.squares.set(c.square,[c]);}
     const meshes=[];
     if (trees.length) meshes.push(this.impostors(key,trees,this.prototypes.impostor.material));
     if (distant.length) meshes.push(this.impostors(key,distant,this.prototypes.impostor.farMaterial));
@@ -264,7 +269,24 @@ export class VegetationLod {
       release(mesh.geometry);
     }
     this.tiles.delete(key);
-    this.cells=this.cells.filter(c=>c.tile!==key);
+    const kept=[];
+    for (const c of this.cells) {
+      if (c.tile!==key) {kept.push(c);continue;}
+      const all=this.squares.get(c.square);
+      all.splice(all.indexOf(c),1);
+      if (!all.length) this.squares.delete(c.square);
+    }
+    this.cells=kept;
+  }
+
+  /** The cells that can hold a plant within `reach` metres of a point, in the order they came. Fires ask this for each burning thing. */
+  about(x,z,reach) {
+    const out=[],r=reach+.01,x1=Math.floor((x+r)/CELL),z1=Math.floor((z+r)/CELL);
+    for (let i=Math.floor((x-r)/CELL);i<=x1;i++) for (let j=Math.floor((z-r)/CELL);j<=z1;j++) {
+      const all=this.squares.get(squareOf(i,j));
+      if (all) out.push(...all);
+    }
+    return out.sort((a,b)=>a.serial-b.serial);
   }
 
   /** Impostors leave pixels their nearest frame has empty before reading it (on), or read every pixel (off). A few hundred pixels differ. */

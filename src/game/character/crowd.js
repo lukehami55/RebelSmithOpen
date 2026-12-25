@@ -154,7 +154,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
     carried.add(who,p.x,p.y+.9,p.z,2.2,wareRuns[what]);
   }
   let ready=false,motion=null;
-  const loading=assets.load('people.glb').then(async gltf=>{
+  const loading=assets.load('people-2.glb').then(async gltf=>{
     if (!gltf || disposed) return;
     // One picture sent in a frame, so none of the first minute of play is held up by it (not where there are no frames: node). A page out of sight
     // has none either, so there the clock carries it on.

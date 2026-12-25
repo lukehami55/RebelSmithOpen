@@ -52,7 +52,8 @@ export function unfit(place) {
   const kinds=[place.category,...(place.kinds ?? [])].filter(Boolean);
   if (!place.name) return 'nameless';
   if (MACHINE.test(place.name) || kinds.some(k=>/^(atm|package_locker|rental_kiosk|propane_supplier|vending_machine_supplier)$/.test(k))) return 'machine';
-  if (NOT_A_SHOP.test(place.category ?? '') && !/auto_parts/.test(place.category)) return 'not a shop';
+  // A parcel counter with a shop front of its own is a shop; a depot or a drop point is not.
+  if (NOT_A_SHOP.test(place.category ?? '') && !/auto_parts/.test(place.category) && !/^(the )?ups store\b|^fedex office\b/i.test(place.name)) return 'not a shop';
   if (kinds.some(k=>/^(atm|park|structure_and_geography|geographic_entities)$/.test(k))) return 'not a shop';
   if (!(place.confidence>=(place.brand?.length?.5:.6))) return 'doubtful';
   return '';

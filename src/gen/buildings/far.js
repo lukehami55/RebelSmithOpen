@@ -11,7 +11,7 @@ import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap} from './flat.js';
 import {groundAtFront,retailRoof} from './retail.js';
-import {mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
+import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
@@ -210,9 +210,9 @@ function farBlock(sink,p,tile,plan) {
       const {edges:walls,floor,top,roofY,storeys}=mainstreetMass(p,tile),{fronts,side}=finish.main,b=sink.buf('bldgFar','far',false),ring=p.b.holes?.length?reg.ring:coarse(reg.ring,.4);
       for (const e of walls) {
         const gallery=p.gallery?.find(g=>g.i===e.i);
-        const shop=(gallery || e.role==='front') && e.len>2.6 && !p.auditorium && p.frontUses?.[e.i]!=='closed',n=shop?frontCount(p,e,true):1,cuts=frontCuts(p,e,n);
+        const shop=(gallery || e.role==='front' || busySide(p,e)) && e.len>2.6 && !p.auditorium && p.frontUses?.[e.i]!=='closed',n=shop?frontCount(p,e,true):1,cuts=frontCuts(p,e,n);
         for (let i=0;i<n;i++) {
-          const f=fronts[gallery?0:i%fronts.length],c=farWall(shop?f.code:side.code,shop?f.colour:side.colour),s0=cuts[i],s1=cuts[i+1],w=s1-s0,up=shop && f.look!=='bracket'?f.rise:0,head=floor+Math.min(3.35,top-floor-1.35),from=Math.max(head+.95,gallery?.y ?? -Infinity),y1=top-1;
+          const f=fronts[gallery || e.role!=='front'?0:i%fronts.length],c=farWall(shop?f.code:side.code,shop?f.colour:side.colour),s0=cuts[i],s1=cuts[i+1],w=s1-s0,up=shop && f.look!=='bracket'?f.rise:0,head=floor+Math.min(3.35,top-floor-1.35),from=Math.max(head+.95,gallery?.y ?? -Infinity),y1=top-1;
           if (!shop || touchesWall(p,e,s0+.42,s1-.42)) {wall(sink,(s,y)=>e.F(s,y),[[s0,base],[s1,base],[s1,top],[s0,top]],c,PLAIN,0,0);continue;}
           const bays=Math.max(1,Math.round(w/6.4)),quad=(a,z,rows,win,u)=>polygon(b,[e.F(s0,a),e.F(s1,a),e.F(s1,z),e.F(s0,z)],c,(_,k)=>[k%3?u:0,k<2?(a===base?(base-floor)/(head-floor):0):rows],win);
           quad(base,head,1,[byte(.8),byte(.74),byte(.16),4],bays);

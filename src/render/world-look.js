@@ -24,9 +24,10 @@ import {createStreetscapePrototypes} from '../gen/streetscape/pieces.js';
 import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
 
 // Worker modules parse while the three independent texture sets load. No
-// survey requests or tile installation until the caller opens the world.
-export async function loadWorld({scene,renderer,base,quality,radius,crew}) {
+// survey requests or tile installation until the caller opens the world; begun(world): the place is known already, and may be opened now.
+export async function loadWorld({scene,renderer,base,quality,radius,crew,begun=null}) {
   const world=new World({scene,renderer,radius,crew});
+  if (begun?.(world)) await world.awake();
   world.together=new Together({renderer,scene});
   try {
     const [sky,textures,prototypes]=await Promise.all([

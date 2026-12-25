@@ -20,7 +20,7 @@ test('recipes are complete and only use this kit\'s finishes',()=>{
     assert.ok(r.hotel || r.fit?.length===2,r.id);
     assert.ok(['parapet','mansard','hip'].includes(r.roof),r.id);
   }
-  assert.equal(ids.size,147);
+  assert.equal(ids.size,BRANDS.length+KITS.length);
 });
 
 test('a brand needs its own name, not a word of it',()=>{
@@ -74,6 +74,16 @@ test('standalone restaurant profiles change the silhouette within the same entra
   const wall=sink.output().meshes.find(m=>m.material==='bldgWall');
   // Stone piers must have full-scale mapping on the sides, not constant UVs.
   assert.ok(wall.uv.some((u,i)=>Math.floor(wall.extra.aWall.array[i+1]/256)===WALL.stone && u>.5));
+});
+
+test('a chain is known by the name the map gives it, and only in its own line of work',()=>{
+  const is=(name,category,id)=>assert.equal(recipeFor(place(name,0,0,{category,kinds:[]}))?.id ?? '',id,name+' '+category);
+  is('H&R Block','tax_services','hrblock');is('Bath & Body Works','cosmetic_and_beauty_supplies_store','bathbody');is("Dick's Sporting Goods",'sporting_goods','dicks');
+  is('M&T Bank','bank_credit_union','mtbank');is('Citibank','bank_credit_union','citibank');is('The UPS Store','shipping_center','upsstore');is('76','gas_station','union76');
+  is('Planet Fitness','gym','planetfitness');is('Public Storage','self_storage_facility','publicstorage');is('Metro by T-Mobile','mobile_phone_store','metropcs');is('T-Mobile','mobile_phone_store','tmobile');
+  is('Kum & Go','gas_station','kumgo');is("Love's Travel Stop",'truck_stop','loves');is('Tractor Supply Co.','farm_supply_store','tractorsupply');
+  for (const [name,category] of [['Regions Hospital','hospital'],['Pilot Knob Church','church_cathedral'],['Burlington High School','school'],['Enterprise Elementary','elementary_school'],['Midas Touch Salon Studio Spa Suites','spas'],['Huntington Beach Library','library'],['Outback Trailhead','hiking_trail']])
+    assert.ok(!recipeFor(place(name,0,0,{category,kinds:[]}))?.match,name);
 });
 
 test('new restaurant recipes are limited to appropriate footprint ranges',()=>{
@@ -191,7 +201,8 @@ test('all original chain ids survive alongside the twelve fallback kits',()=>{
     cenex gulf autozone oreilly advanceauto napa jiffylube valvoline discounttire firestone
     wellsfargo chase bofa usbank pnc tdbank usps statefarm hampton holidayinn
     marriott bestwestern laquinta motel6 super8`.split(/\s+/);
-  assert.deepEqual(BRANDS.map(r=>r.id).sort(),expected.sort());
+  const ids=new Set(BRANDS.map(r=>r.id));
+  assert.deepEqual(expected.filter(id=>!ids.has(id)),[]);
   assert.equal(KITS.length,12);
 });
 

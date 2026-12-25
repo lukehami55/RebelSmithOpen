@@ -14,6 +14,7 @@ import {recipeById} from '../brands/catalogue.js';
 import {raised,recordSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
 import {putSign,supportedBays} from './shopfront.js';
+import {shopOpening,shopGlass,shopSign} from './storefront.js';
 import {area,centroid,inside,offset} from './poly.js';
 import {blockPitch,emitPitch,pitchStyle,raisedDecks,wallTop} from './massroof.js';
 import {lobbyBay} from './frontage.js';
@@ -150,12 +151,28 @@ export function drawWaterTank(sink,p,plant,y,far=false) {
   }
 }
 
+// In the middle of a city the street wall is shops from corner to corner, whatever is upstairs, with the lobby between
+// them. A tenant the map puts there keeps its bay; the others are open fronts without a name.
+const cityHead=podium=>Math.min(3.25,podium-1.05);
+function cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old}) {
+  const units=new Map(),named=held.some(Boolean);
+  if (quiet || shopWing || podium<4.1 || w<3.4 || !p.f?.downtown || !(p.f.near?.count>=5) || /^(medical|public|hotel)$/.test(use) ||
+      !(main || e.role==='side' && p.corner?.includes(e.side)) || !named && (p.seed*7+3)%10>6) return units;
+  const paved=(s,o)=>/^(sidewalk|hard|path|court|plaza)$/.test(tile.surfaceAt?.(...e.at(s,o)) ?? '');
+  for (let i=0;i<n;i++) {
+    if (main && i===mid) continue;
+    const s0=w*i+.12,s1=w*(i+1)-.12,c=w*(i+.5);
+    if (![s0+.3,c,s1-.3].every(s=>paved(s,.9))) continue;
+    const left=(seed+i)%2,q=shopOpening({s0,s1,s:left?s0+1.15:s1-1.15,width:1.05},{seed:seed+i*41,old});
+    if (q) units.set(i,{q:{...q,old},top:y0+cityHead(podium),reach:[s0,c,s1].every(s=>paved(s,1.5)) && !coveredAt(p,e,c)?1.2:0});
+  }
+  return units;
+}
+
 // Lobby, shopfronts and service doors at the sidewalk.
 function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,tile,top}) {
-  wallQuad(sink,e,0,e.len,y0,y0+podium,baseCode,baseColour,seed,{top,floor:y0});
-  if (e.len<3.5) return;
-  const [mx,mz]=e.at(e.len/2,3);
-  if (tile.surfaceAt?.(mx,mz)==='building') return;
+  const wall=(a,b,y,z)=>wallQuad(sink,e,a,b,y,z,baseCode,baseColour,seed,{top,floor:y0}),[mx,mz]=e.at(e.len/2,3);
+  if (e.len<3.5 || tile.surfaceAt?.(mx,mz)==='building') {wall(0,e.len,y0,y0+podium);return;}
   const head=podium-.95,quiet=e.role==='rear',n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
   // Street-level names only for what trades at street level.
   const out={door:null,shut:[]},face=new Face(e);
@@ -179,9 +196,21 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
   }
   const retailRow=(shopWing || held.filter(Boolean).length>=2) && podium>=4.3 && use!=='medical' && use!=='public' && !s.residential;
+  const units=cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old:baseCode===WALL.brick || baseCode===WALL.stone});
+  // The wall is cut open for each shop.
+  let from=0;
+  for (const {q,top:lintel} of units.values()) {wall(from,q.in0,y0,lintel);from=q.in1;}
+  if (units.size) wall(from,e.len,y0,y0+cityHead(podium));
+  wall(0,e.len,y0+(units.size?cityHead(podium):0),y0+podium);
+  for (const [i,{q,top:lintel,reach}] of units) {
+    const t=held[i] ?? null,a=w*i+.12,b=w*(i+1)-.12,trim=scale(baseColour,luminance(baseColour)>.3?.6:1.4);
+    shopGlass(sink,e.F,q,{y0,head:lintel,old:q.old,seed,tenant:t,wall:scale(baseColour,.8),code:baseCode});
+    const r=shopSign(sink,e.F,{s0:a+.2,s1:b-.2,head:lintel,y1:y0+podium-.24,y0,t,seed,k:q.k,old:q.old,trim,wall:baseColour,reach,mix:[34,66,90],bare:true});
+    out.shut.push([a,b,lintel-.6,Math.max(lintel,r.y)+.05]);
+  }
   for (let i=0;i<n;i++) {
     const c=w*(i+.5),gw=w-1.1;
-    if (gw<1) continue;
+    if (gw<1 || units.has(i)) continue;
     if (retailRow && i!==mid && tile.surfaceAt?.(...e.at(c,.7))==='building') continue;
     if (quiet) {
       if (i%4===1) pane(sink,e.F,c,y0+.03,Math.min(3,gw),Math.min(3.1,head),OPEN.dock,[.4,.4,.39],seed+i&255,.15);

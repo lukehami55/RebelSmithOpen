@@ -162,7 +162,11 @@ test('rotated lobby, main street and strip frontage share the doorway with the w
       buildMainstreet(sink,p,{height:()=>0},{nearBuildings:()=>[]});
     }
     const d=p.door,doors=centres(sink,OPEN.entrance);
-    assert.ok(doors.some(([x,z])=>Math.hypot(x-d.x,z-d.z)<.02),kind+' '+width);
+    assert.ok(doors.some(([x,z])=>{
+      // On the walk's own line; a shop's door may be set back from the wall.
+      const back=(d.x-x)*e.nx+(d.z-z)*e.nz;
+      return Math.abs((x-d.x)*e.rx+(z-d.z)*e.rz)<.02 && back>-.02 && back<(kind==='mainstreet'?1.35:.02);
+    }),kind+' '+width);
     if (d.path) assert.equal(planWalks({buildingPlan:{frontage:[{door:d}]}},[]).length,1);
   }
 });
