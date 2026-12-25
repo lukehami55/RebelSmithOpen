@@ -11,6 +11,7 @@ import {createContext,lotSides} from './context.js';
 import {biomeGroup,districtStyle,roofSample,MODELS} from './style.js';
 import {finishOf} from './finishes.js';
 import {giveType,raisedFloor,rowTypeLook,wear} from './types.js';
+import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
 import {mappedForm,SIDE} from './roof.js';
@@ -46,7 +47,7 @@ import {confirmedGone} from './absence.js';
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
 export const isSlab=region=>SLAB.has(region.biome);
-const REACH_ROAD=44;
+const FLATS=/^(apartments|residential_apartments|condominium|dormitory)$/,REACH_ROAD=44;
 const NEW_ENGLAND=new Set([9,23,25,33,44,50]); // state codes of the census
 const median=list=>{if (!list.length) return 0;const s=list.slice().sort((a,b)=>a-b);return s[s.length>>1];};
 const boxGap=(a,b)=>Math.max(0,Math.max(a[0]-b[2],b[0]-a[2]),Math.max(a[1]-b[3],b[1]-a[3]));
@@ -492,7 +493,9 @@ export function eligibleWaterTank(p) {
 }
 
 function planOne(r,tile,ctx,records,owned,notes=[]) {
-  const {b,f,roads,aisles,kind,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
+  const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
+  // Homes of five to seven floors are built like the lower ones, not like offices.
+  const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
   const seenSide=kind==='house' && r.seenSide || streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):seenSide.side);
@@ -539,6 +542,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   // A roof on posts is a fuel canopy where a station is recorded, or where nothing is recorded and it has the shape of one.
   p.fuel=kind==='canopy' && !r.slips && b.kind!=='carport' && (p.biz?.fuel || !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-f.x,q.z-f.z)<70) && b.area>110 && f.wid>8 && f.near.gap>2.5 && f.len/f.wid<4 && Boolean(f.zone.commercial || f.zone.retail || f.lot.parking>.1));
   p.shore=shore;
+  if (kind==='apartment') p.flats=flatLook(p);
   Object.assign(p,finishOf(p));
   if (p.brand) brandFinish(p);
   if (kind==='house' && !p.flat) giveType(p);

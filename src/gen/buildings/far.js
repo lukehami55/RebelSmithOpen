@@ -17,6 +17,7 @@ import {touchesWall} from './public-wall.js';
 import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
+import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {mansard} from '../brands/pieces.js';
 import {area,cleanRing,segmentDistance} from './poly.js';
@@ -207,12 +208,25 @@ function farBlock(sink,p,tile,plan) {
     }
     case 'apartment': {
       const floor=Math.max(front+.16,g.hi-.9),{solids,eave,ST,top,storeys}=apartmentSolids(p),{lower,upper}=finish.pal;
-      const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),split=lower===upper?Infinity:ST*Math.max(1,storeys>3?storeys-1:1);
+      const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),look=p.flats,split=lower===upper?Infinity:ST*lowerFloors(look,storeys);
       if (solids) {
         const place=placement(reg.frame,floor);
         shell(sink,{place,solids,base:base-floor,fh:ST,floors:()=>storeys,role:side=>side===p.front?'front':side===(p.front+2)%4?'rear':'side',colour:()=>c0,split:()=>({y:split,above:c1}),spacing:()=>3.95,window:()=>1.55,gable:()=>c1});
         roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
+      } else if (look.head==='mansard') {
+        const steep=farRoof(ROOF.shingle,style.roof);
+        block(sink,p,{base,floor,top:floor+top+.3,roofY:floor+eave,roof,colour:()=>c0,upper:()=>steep,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys-.14,w:1.55,h:1.5,sill:.7}:null});
       } else block(sink,p,{base,floor,top:floor+top,roofY:floor+eave,roof,colour:()=>c0,split,above:c1,upper:()=>split<Infinity?c1:c0,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys,w:1.55,h:1.5,sill:.7}:null});
+      // What stands before the walls of a new block, and the open stairs and balconies set into the others.
+      if (look.relief && !solids || look.hall==='open') for (const e of ringEdges(reg.ring,p)) {
+        const role=e.role==='other'?'side':e.role,bays=flatBays(look,e.len,{role,at:role==='front'?walkAt(p,(e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2,e.nx,e.nz,e.len):null});
+        if (look.hall==='open') for (const b of bays) if (b.kind==='hall') wall(sink,(s,y)=>e.F(s,y,.12),[[b.s-b.w/2,floor],[b.s+b.w/2,floor],[b.s+b.w/2,floor+storeys*ST-.4],[b.s-b.w/2,floor+storeys*ST-.4]],scale(c0,.42),PLAIN,0,0);
+        if (look.relief && !solids) for (const q of flatRelief(look,bays,e.len)) {
+          const f=finish.pal.accents[q.i%finish.pal.accents.length],c=farWall(f.code,f.colour),y0=floor+ST-.12,y1=floor+top+.4,n=Math.max(1,Math.round((q.s1-q.s0)/3.95));
+          polygon(sink.buf('bldgFar','far',false),[e.F(q.s0,y0,.55),e.F(q.s1,y0,.55),e.F(q.s1,y1,.55),e.F(q.s0,y1,.55)],c,(_,i)=>[i%3?n:0,i<2?1:storeys+.3],[byte(1.7/((q.s1-q.s0)/n)),byte(1.8/ST),byte(.45/ST),1]);
+          for (const [s,k] of [[q.s0,1],[q.s1,-1]]) wall(sink,(t,y)=>e.F(s,y,k>0?t:.55-t),[[0,y0],[.55,y0],[.55,y1],[0,y1]],c,PLAIN,0,0);
+        }
+      }
       return;
     }
     case 'parking': {

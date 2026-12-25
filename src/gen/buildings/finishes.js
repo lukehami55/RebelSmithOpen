@@ -4,6 +4,7 @@ import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
 import {wallOdds,wallShares} from './tract.js';
+import {flatLook} from './flats.js';
 import {rowOf,paintedRow} from './types.js';
 import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
 import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
@@ -35,11 +36,33 @@ export function retailPalette(group,random,adobe=false) {
   return {code,wall,base,accent:accentColour(random),coping:random()<.5?rgb('#4a4742'):mix(wall,rgb('#5d574e'),.6),
     frame:random()<.6?[.05,.048,.045]:[.5,.5,.49],upper:nearest(WALLS.commercial,mix(wall,[1,1,1],.22))};
 }
-function apartmentFinish(p,random) {
-  const g=p.district.group,stuccoLand=['florida','desert','california'].includes(g);
-  const lower=stuccoLand?{code:WALL.stucco,colour:p.district.adobe?adobeColour(random):stuccoColour(random)}:{code:WALL.brick,colour:brickColour(random)},r=random();
-  const upper=stuccoLand?{code:WALL.stucco,colour:r<.5 || p.district.adobe?lower.colour:stuccoColour(random)}:r<.35?lower:r<.68?{code:WALL.lap,colour:sidingColour(random)}:{code:WALL.panel,colour:sidingColour(random)};
-  return {lower,upper};
+const STONES=['#d9d4c8','#b9b4aa','#5a5d60','#3b3d40'].map(rgb),TIMBERS=['#8a6a4f','#9a7b5c','#7a5c45'].map(rgb),SPARK=['#8d4a3c','#b0803c','#4f6a72','#5f7358','#46556a'].map(rgb);
+/** The walls of a complex: one builder's choice for all its buildings, by its kind and years and by what homes there are made of. */
+function apartmentFinish(p) {
+  const g=p.district.group,look=p.flats ?? flatLook(p),random=rng((look.seed^0x3e19)>>>0),dry=['florida','desert','california'].includes(g),shares=wallShares(p.built)??{brick:.4,stucco:dry?.6:.05},r=random(),s=random();
+  const brick={code:WALL.brick,colour:look.type==='walkup' || random()<.7?brickColour(random):WALLS.brickTan[Math.floor(random()*WALLS.brickTan.length)]},plaster=()=>({code:WALL.stucco,colour:p.district.adobe?adobeColour(random):stuccoColour(random)});
+  const boards=()=>({code:WALL.lap,colour:sidingColour(random)});
+  if (look.type==='walkup') {const all=dry && r<.75 || shares.stucco>.35 && r<.6?plaster():brick;return {lower:all,upper:all};}
+  if (look.type==='block' || look.type==='gallery') {
+    // Masonry through and through; of stucco or painted block where homes are.
+    const all=r<(dry?.8:look.type==='gallery'?.25:.05)?plaster():brick,second=s<.3?{code:all.code===WALL.stucco?WALL.stucco:WALL.lap,colour:mix(all.colour,[.7,.68,.62],.5)}:all;
+    return {lower:all,upper:second};
+  }
+  if (look.type==='garden') {
+    // Brown stained boards and shingles over brick were the taste of the seventies.
+    const wood={code:s<.6?WALL.batten:WALL.shake,colour:TIMBERS[Math.floor(random()*TIMBERS.length)]},low=dry && r<.8?plaster():brick;
+    return {lower:low,upper:look.head==='mansard' || r>.62?low:s<.55?wood:boards()};
+  }
+  if (look.type==='breezeway' || look.type==='corridor') {
+    if (dry || shares.stucco>.4) {const a=plaster(),b=plaster();return {lower:a,upper:s<.5?a:b};}
+    const low=r<.62?brick:r<.75?{code:WALL.stone,colour:stoneColour(random)}:null,up=look.type==='corridor' && s<.4?{code:WALL.eifs,colour:stuccoColour(random)}:boards();
+    if (r>.9 || shares.brick>.55 && s<.5) return {lower:brick,upper:brick};
+    return {lower:low ?? up,upper:up};
+  }
+  // New fronts change their skin at every step: boards of fibre cement light and dark, one of wood grain or colour, brick at the foot.
+  const pale={code:WALL.panel,colour:STONES[r<.6?0:1]},dark={code:s<.5?WALL.panel:WALL.lap,colour:STONES[s<.4?3:2]},spark=random()<.55?{code:WALL.lap,colour:TIMBERS[Math.floor(random()*3)]}:{code:WALL.panel,colour:SPARK[Math.floor(random()*SPARK.length)]};
+  const foot=random()<.65?(random()<.7?brick:{code:WALL.brick,colour:STONES[2]}):dark;
+  return {lower:foot,upper:pale,accents:random()<.5?[dark,spark]:random()<.6?[foot.code===WALL.brick?foot:dark,dark]:[spark,dark,foot]};
 }
 // Height can route a hotel, hospital or school through the tower generator.
 // Preserve the use separately so that wings and podiums agree with the main block.
@@ -198,7 +221,7 @@ export function finishOf(p) {
       }
       break;
     }
-    case 'apartment': finish={pal:apartmentFinish(p,random),roof:flatRoof(p,random),flatChance:random(),hip:random()<p.district.hip+.15};break;
+    case 'apartment': finish={pal:apartmentFinish(p),roof:flatRoof(p,random),flatChance:random(),hip:random()<p.district.hip+.15};break;
     case 'warehouse': case 'barn': {
       const metal=p.f.area<2600?random()<.65:random()<.25,barnMetal=random()<.6;
       const code=kind==='barn'?(barnMetal?WALL.metal:WALL.batten):metal?WALL.metal:random()<.6?WALL.tilt:WALL.block;
