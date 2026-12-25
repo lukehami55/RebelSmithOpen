@@ -13,7 +13,7 @@ import {ROCKS} from './kinds.js';
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 // Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
 const CHUNK=32,CELLS=[[24,.8],[64,1.28],[160,2],[Infinity,32/12]],WIDE=[[24,1.28],[96,2],[Infinity,32/12]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
-const DROP=1.9; // how far, square to the face, the ground's own mesh is held under it
+const DROP=1; // metres the ground's own mesh is held under the lowest ground near a face
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
 const NAMES=Object.values(ROCKS);
@@ -51,12 +51,11 @@ export function standUp(plan,tile,ground) {
     const lo=lowest(x,z),hi=highest(x,z),t=Math.max(0,Math.min(1,(y-lo)/(hi-lo || 1)));
     return y+(lo+(hi-lo)*ramp(t,.18,.82)-y)*m;
   };
-  // The ground's mesh is a flat piece every four metres and cuts across what the face does: under solid rock it is let down.
+  // The ground's mesh is a flat piece every four metres and cuts across what the face does, and blocks are missing from it as deep as two
+  // metres. Under solid rock it is let down to the lowest ground within reach: well behind the face all the way up, and no pit at its foot.
   plan.drop=(x,z)=>{
     const m=ramp(bare(x,z),.35,.7);
-    if (!m) return 0;
-    const y=ground(x,z),g=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
-    return Math.max(0,y-plan.height(x,z))+m*DROP*Math.min(2.6,Math.hypot(1,g));
+    return m && Math.max(0,m*(ground(x,z)-lowest(x,z)+DROP));
   };
   return plan;
 }

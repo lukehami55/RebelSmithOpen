@@ -59,6 +59,35 @@ test('leaves over a bank hide no rock unless it is a wall',()=>{
   const bank=x=>300+9*Math.max(0,Math.min(1,(x-126)/10));
   assert.equal(made(tile(0,0,bank,.5)).plan,null);
 });
+test('from the road a tall face is rock all the way up: the ground behind it never shows',()=>{
+  for (const [rise,run] of [[9,5],[26,9],[60,16],[40,40]]) {
+    const r=made(tile(0,0,x=>300+rise*Math.max(0,Math.min(1,(x-126)/run)))),{plan,ground,meshes:[{position:p,index}]}=r;
+    // The ground as meshed: flat triangles between corners four metres apart.
+    const corner=(x,z)=>ground(x,z)-plan.drop(x,z),soil=(x,z)=>{
+      const i=Math.floor(x/4),j=Math.floor(z/4),a=x/4-i,b=z/4-j,q=(c,d)=>corner((i+c)*4,(j+d)*4);
+      return a+b<=1?q(0,0)*(1-a-b)+q(1,0)*a+q(0,1)*b:q(1,1)*(a+b-1)+q(0,1)*(1-a)+q(1,0)*(1-b);
+    };
+    let shown=0,all=0;
+    for (let z=80.3;z<176;z+=3.1) {
+      const near=[];
+      for (let t=0;t<index.length;t+=3) {const [a,b,c]=[0,1,2].map(k=>p[index[t+k]*3+2]-z);if (Math.min(a,b,c)<=0 && Math.max(a,b,c)>=0) near.push([0,1,2].flatMap(k=>[...p.subarray(index[t+k]*3,index[t+k]*3+3)]));}
+      for (let y=301;y<300+rise-1.5;y+=.7) {
+        let rock=Infinity;
+        for (const [ax,ay,az,bx,by,bz,cx,cy,cz] of near) {
+          const d=(by-ay)*(cz-az)-(bz-az)*(cy-ay);
+          if (Math.abs(d)<1e-9) continue;
+          const u=((y-ay)*(cz-az)-(z-az)*(cy-ay))/d,v=((by-ay)*(z-az)-(bz-az)*(y-ay))/d;
+          if (u>=0 && v>=0 && u+v<=1) rock=Math.min(rock,ax+u*(bx-ax)+v*(cx-ax));
+        }
+        let x=110;
+        while (x<200 && soil(x,z)<y) x+=.1;
+        all++;
+        if (x<rock-.05) shown++;
+      }
+    }
+    assert.ok(shown<=all*.01,`${rise} m over ${run}: ${shown} of ${all}`);
+  }
+});
 test('two tiles lay the same blocks along their edge',()=>{
   const all=r=>{const p=r.meshes[0].position,out=[];for (let k=0;k<p.length;k+=3) out.push([p[k],p[k+1],p[k+2]].map(v=>v.toFixed(2)).join());return out;};
   // The open rim of a mesh: corners of edges only one triangle has. Along the seam the neighbour must have every one of them.
