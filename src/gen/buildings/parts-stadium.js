@@ -340,16 +340,17 @@ function surface(sink,s,floor,seed,far,tile) {
   for (const d of (roofed?[roofed]:seen.sides).flatMap(q=>q.map(v=>v[0])).sort((a,c)=>a-c)) if (d>.2 && !(d-cuts.at(-1)<.45)) cuts.push(d);
   let rest=whole,own=null,tint=null;
   // A level strip is a walk between decks; one deeper than any walk is seating the survey could not read the rake of.
-  const deep=(d0,d1)=>{
-    const m=d1===Infinity?d0+1:(d0+d1)/2,run=seen?.sides?.[own ?? 0],i=run?run.findIndex(v=>v[0]>m):-1;
-    return Boolean(run) && (i<0 || i>0 && run[i][0]-run[i-1][0]>9);
+  // The cuts of all four sides part every side: how deep a piece is, its own side's profile says.
+  const depth=(d0,d1)=>{
+    const m=d1===Infinity?d0+1:(d0+d1)/2,of=run=>{const i=run.findIndex(v=>v[0]>m);return i<0?Infinity:run[i][0]-(run[i-1]?.[0] ?? 0);};
+    return roofed || !seen?.sides?d1-d0:own===null?Math.max(...seen.sides.map(of)):of(seen.sides[own]);
   };
   const lay=(region,d0,d1)=>{
     const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
-    const emit=t=>{
+    const deep=depth(d0,d1),emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];
       if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,far?[0,0,0,0]:[ROOF.membrane*256+seed]);
-      const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope<1.15 && d1-d0>2 && (slope>.13 || deep(d0,d1));
+      const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope<1.15 && deep>2 && (slope>.13 || deep>9);
       polygon(b,v,roofed || cover || seat?tint ?? colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
     };
     if (roofed && s.seating.wings && !tint) {
