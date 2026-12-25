@@ -181,6 +181,22 @@ export class World {
     this.wantedAt.clear();
   }
 
+  /** Opened before the page can take tiles in (its textures are still being read): the first are asked for, and wait in the queue. */
+  begin(origin,options) {
+    this.open(origin,options);
+    this.quick=true;
+    const {x,z}=options.home,player={x,z,vx:0,vz:0,turn:0,view:this.radius+70,road:null};
+    this.tell(player);
+    this.plan(player);
+  }
+  /** Workers' files are read through the page's own thread: busy, it keeps them all asleep. Resolves once the first survey request is out. */
+  async awake(most=900) {
+    for (const until=performance.now()+most;performance.now()<until && !this.wire?.asked;) {
+      this.net.postMessage({type:'stats'});
+      await new Promise(done=>setTimeout(done,25));
+    }
+  }
+
   /** callback(tile,packet): close detail was brought out; what is gone from it must go again. */
   onNear(callback) {this.near.hooks.add(callback);return ()=>this.near.hooks.delete(callback);}
   onTile(callback) {this.listeners.add(callback);return ()=>this.listeners.delete(callback);}

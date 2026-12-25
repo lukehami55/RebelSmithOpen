@@ -149,8 +149,16 @@ else {
   if (linked) shell.toast('This link is outside the lower 48. Pick another location.');
 }
 
+// A linked place is begun while the page still reads its textures and makes its materials: its workers need neither.
+let begun=null;
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
-  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory)}).catch(error=>{
+  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory),begun(world) {
+    if (!wanted || match) return false;
+    const frame=frameOf(wanted.lat,wanted.lon);
+    begun={place:wanted,origin:frame.origin,home:frame.home,markets:settings.markets==='on'};
+    world.begin(frame.origin,begun);
+    return true;
+  }}).catch(error=>{
   // The page that offers to try again (index.html) loads this one anew: it comes back to the place that was asked for.
   if (wanted && !match) rememberDestination(wanted);
   throw error;
@@ -299,7 +307,8 @@ function lay(next) {
   plants.resetFelled();
   // Optional event colliders must never differ between peers.
   events=!match && settings.markets==='on';
-  world.open(origin,{markets:events,home});
+  if (!(begun?.place===next && begun.markets===events)) world.open(origin,{markets:events,home});
+  begun=null;
   horizon.open();
 }
 /** Whatever is under way for a place is given up. */
@@ -609,6 +618,7 @@ requestAnimationFrame(frame);
 
 ready=true;
 if (wanted) open(wanted);
+if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned back meanwhile: what was begun is dropped
 early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
