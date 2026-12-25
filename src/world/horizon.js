@@ -167,7 +167,7 @@ export class Horizon {
   }
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
-    const wanted=[],now=performance.now(),player={x,z,vx,vz};
+    const wanted=[],now=performance.now(),player={x,z,vx,vz,look:this.world.look};
     for (const [key,at] of this.failedAt) {
       if (now-at<45000 || this.pending.has(key)) continue;
       const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];

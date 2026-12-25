@@ -9,9 +9,10 @@ import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
-import {Reveal,SOON} from './reveal.js';
+import {Reveal} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
+import {UNSHOWN} from './arrival.js';
 import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
@@ -109,6 +110,8 @@ export class World {
     this.stages=new Stages(this);
     this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
+    this.look=null; // someone is about to arrive, and this is their first view (entry.js lookOf): what it shows is made first
+    this.late=new Set(); // tiles that were not standing when the player came in: they are put in unnoticed (reveal.js)
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
     this.destroyed=new Set(); // ids of things the player has brought down
@@ -168,7 +171,8 @@ export class World {
     this.stages.reset();
     this.mend.reset();
     this.anchors=[];
-    this.summoned=null;
+    this.summoned=this.look=null;
+    this.late.clear();
     this.scouted.clear();
     this.scouting=0;
     this.scoutAt=0;
@@ -213,7 +217,9 @@ export class World {
     const start=performance.now();
     syncMoorings(this);
     this.focus=[x,z];
-    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
+    // The player is in, and off, or all of it has come: from here on the way they go orders the work.
+    if (this.look && !this.quick && (Math.hypot(vx,vz)>3 || !this.late.size)) this.look=null;
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,look:this.look,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
     const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
     // Keep the same deadlines when a job moves from the page to a worker,
@@ -324,7 +330,8 @@ export class World {
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
       this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0});
     }
-    this.scout(player,now);
+    // What the first view shows has the line to itself until its sources are here.
+    if (!this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage))) this.scout(player,now);
     // Letting go costs a little too: one tile a frame, unless they pile up.
     const away=(tx,tz)=>Math.min(gapTo(x,z,tx,tz),gapTo(here.x,here.z,tx,tz));
     const stale=[],resting=[];
@@ -404,10 +411,11 @@ export class World {
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
     const t=this.told,now=performance.now();
-    if (t && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
-    if (t && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
+    const same=t && (t.look ?? null)===(player.look ?? null);
+    if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
+    if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data) {
@@ -476,7 +484,7 @@ export class World {
     tile.trace={...data.trace,wanted:Math.round(performance.timeOrigin+(this.wantedAt.get(data.key) ?? job.at)),asked:Math.round(performance.timeOrigin+job.at),standing:Math.round(performance.timeOrigin+began),here:[]};
     this.wantedAt.delete(data.key);
     this.fresh=tile;
-    if (!tile.waiting && (this.quick || !this.focus || gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)<SOON)) this.reveal.show(tile);
+    if (!tile.waiting && (this.quick || !this.focus || this.reveal.at(tile,gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz)))) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
     if (this.stream.firstControlMs!==null && this.stream.active) this.stream.installs.add(performance.now()-began);
@@ -677,10 +685,10 @@ export class World {
    * What is really happening to the tiles around a point. share runs 0..1 and never overstates: waiting 0,
    * sources arriving, sources here, being built, standing. slow names services that are keeping it waiting.
    */
-  progress(x=0,z=0) {
+  progress(x=0,z=0,keys=null) {
     const now=performance.now(),tiles=[];
     let sum=0,done=0,failed=0;
-    for (const key of this.needed(x,z)) {
+    for (const key of keys ?? this.needed(x,z)) {
       const [tx,tz]=key.split(',').map(Number),p=this.pending.get(key),ready=p && this.queue.some(q=>q.key===key),lost=(this.failed.get(key)?.count ?? 0)>3;
       const stage=this.tiles.has(key)?'done':ready?'ready':p?STAGES[p.stage] ?? 'waiting':lost?'failed':'waiting';
       const share=SHARE[stage]+(p?.[p.stage] && stage==='arriving'?Math.min(.25,(now-p[p.stage])/1000*.04):0);

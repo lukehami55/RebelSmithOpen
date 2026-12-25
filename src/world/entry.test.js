@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cameraAt,entryTiles,guessStart,lookOf,NEAR,NOTICE,sizeInPicture} from './entry.js';
+import {etaOf,needOf,outOfView,UNSHOWN} from './arrival.js';
+import {Reveal} from './reveal.js';
+
+const box=(x,z)=>[x*256,z*256,x*256+256,z*256+256],flat=()=>0;
+const about=(r=3)=>{const list=[];for (let z=-r;z<=r;z++) for (let x=-r;x<=r;x++) list.push(`${x},${z}`);return list;};
+// Standing in the middle of tile 0,0 and looking south (+z), as the first view does.
+const start={x:128,z:128,yaw:0},eye=cameraAt({x:128,y:27,z:100,yaw:0,pitch:-.2},60,16/9);
+
+test('a block takes more of the picture the nearer it is, and none behind the eye',()=>{
+  const near=sizeInPicture(eye,box(0,1),0,8),far=sizeInPicture(eye,box(0,3),0,8);
+  assert.ok(near>far && far>0,`${near} ${far}`);
+  assert.equal(sizeInPicture(eye,box(0,-2),0,8),0);
+  // About the eye itself: all of the lower picture, not a mirrored scrap of it.
+  assert.ok(sizeInPicture(eye,box(0,0),0,8)>.3);
+});
+
+test('what must stand: all that is near, and ahead what is large in the picture',()=>{
+  const need=entryTiles(about(),start,[eye],flat);
+  for (const key of ['0,0','1,0','-1,0','0,-1','0,1']) assert.ok(need.has(key),key);
+  assert.ok(!need.has('0,-3') && !need.has('0,-2') && !need.has('3,0'));
+  assert.ok(need.size<about().length/2,`${need.size}`);
+  // A tower far ahead is seen for what it is; ground nobody knows yet is waited for.
+  assert.ok(!need.has('0,3'));
+  assert.ok(entryTiles(about(),start,[eye],flat,(x,z)=>x===0 && z===3?180:-Infinity).has('0,3'));
+  assert.ok(entryTiles(about(),start,[eye],(x,z)=>z<-300?NaN:0).has('0,-3'));
+});
+
+test('the first view orders the work of someone at rest, and nothing once they move',()=>{
+  const look=lookOf(start,60,16/9),at={x:128,z:128,look};
+  assert.equal(outOfView(box(0,2),look,384),false);
+  assert.equal(outOfView(box(0,-2),look,384),true);
+  assert.equal(outOfView(box(0,-1),look,NEAR-20),false);
+  // Whatever the way it looks, a tile straight ahead is in the picture and one straight behind is not.
+  for (let i=0;i<24;i++) {
+    const yaw=i*Math.PI/12,l=lookOf({...start,yaw},60,16/9),put=d=>{const x=128+Math.sin(yaw)*d,z=128+Math.cos(yaw)*d;return [x-60,z-60,x+60,z+60];};
+    assert.equal(outOfView(put(500),l,440),false,`${yaw}`);assert.equal(outOfView(put(-500),l,440),true,`${yaw}`);
+  }
+  for (const f of [etaOf,needOf]) {
+    assert.equal(f(box(0,-2),at)-f(box(0,-2),{x:128,z:128}),UNSHOWN);
+    assert.equal(f(box(0,2),at),f(box(0,2),{x:128,z:128}));
+    assert.equal(f(box(0,-2),{...at,vx:12,vz:0}),f(box(0,-2),{x:128,z:128,vx:12,vz:0}));
+  }
+});
+
+test('the probable start: on the nearest street with the address on the right, not on a drive or a motorway',()=>{
+  const lines=[{k:0,flat:[-50,3,50,3]},{k:4,flat:[-900,30,900,30]},{k:1,flat:[-200,60,200,60]}],home={x:0,z:0};
+  const p=guessStart(lines,home);
+  assert.equal(p.z,60);
+  // Facing yaw (x sin, z cos), the right hand is (-cos, sin): the address lies there.
+  assert.ok(-Math.cos(p.yaw)*(0-p.x)+Math.sin(p.yaw)*(0-p.z)>0);
+  const other=guessStart(lines.map(l=>({...l,flat:[...l.flat].map((v,i)=>i&1?-v:v)})),home);
+  assert.ok(-Math.cos(other.yaw)*(0-other.x)+Math.sin(other.yaw)*(0-other.z)>0);
+  assert.equal(guessStart([],home),null);
+});
+
+test('a tile that came late takes its place only where nobody can tell, near only when it must',()=>{
+  const world={late:new Set(['0,1','0,2','0,5']),radius:768,quick:false,view:eye,player:{vx:0,vz:0},groundAt:()=>({y:0}),mend:{hidden:()=>true}},r=new Reveal(world);
+  const tile=(x,z)=>({key:`${x},${z}`,bounds:box(x,z),packets:[{bounds:[0,0,0,0,7,0]}]});
+  assert.ok(sizeInPicture(eye,box(0,1),-2,8)>NOTICE);
+  assert.equal(r.at(tile(0,1),250),false);
+  assert.equal(r.at(tile(0,1),200),true);
+  assert.equal(r.at(tile(1,1),250),true); // not late: as ever
+  assert.equal(r.unnoticed(tile(0,1),250,1e5),false);
+  assert.equal(r.unnoticed(tile(1,1),250,1e5),true);
+  assert.equal(r.unnoticed(tile(0,5),700,1e5),true); // small
+  assert.equal(r.unnoticed({...tile(0,-2),key:'0,2'},300,1e5),true); // behind
+  world.mend.hidden=()=>false; // its shadow falls into the picture
+  assert.equal(r.unnoticed({...tile(0,-2),key:'0,2'},300,1e5),false);
+  world.player={vx:30,vz:0};
+  assert.equal(r.unnoticed(tile(0,1),250,1e5),true);
+});
