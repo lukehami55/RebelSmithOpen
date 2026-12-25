@@ -111,12 +111,14 @@ export function createAtlas(renderer,{room,textures,grove=null}) {
   const albedo=make(1,THREE.RGBAFormat),normal=make(2,THREE.RGBAFormat),bare=make(1,THREE.RedFormat),targets=[albedo,normal,bare];
   const atlas={albedo:albedo.texture,normal:normal.texture,bare:bare.texture,targets,used:0,room,
     forms:Array.from({length:room},(_,i)=>new THREE.Vector4(1,1,12,i)),gain:Array.from({length:room},()=>new THREE.Vector3(1,1,1)),fades:Array.from({length:room},()=>new THREE.Vector4(1,2,1,0)),
+    // The branch whose outline its shadow is made of: layer in the vegetation textures (-1 none), metres.
+    boughs:Array.from({length:room},()=>new THREE.Vector2(-1,1)),
     add(list) {
       if (!list.length) return [];
       if (atlas.used+list.length>room) throw new Error('impostor atlas is full');
       const first=atlas.used;atlas.used+=list.length;
       list.forEach((f,i)=>{
-        atlas.forms[first+i].set(f.height,f.radius,f.reference,first+i);atlas.gain[first+i].set(...(f.gain ?? [1,1,1]));atlas.fades[first+i].set(...f.fade,0);
+        atlas.forms[first+i].set(f.height,f.radius,f.reference,first+i);atlas.gain[first+i].set(...(f.gain ?? [1,1,1]));atlas.fades[first+i].set(...f.fade,0);atlas.boughs[first+i].set(...(f.bough ?? [-1,1]));
       });
       bake(renderer,list,first,{targets,textures,grove,width,height});
       return list.map((_,i)=>first+i);

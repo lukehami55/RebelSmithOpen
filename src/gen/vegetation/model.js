@@ -241,7 +241,7 @@ function ribbon(out,a,b,{layer,tile,along,lit}) {
   // The bark must not run backwards where the tile count wraps.
   const v0=(along/tile)%8;c[0].v=c[1].v=v0;c[2].v=c[3].v=v0+l/tile;
   const r=Math.max(a.r,b.r);
-  out.put(c,{layer,rank:woodRank(r),flex:.1+.3*clamp(1-r/.05,0,1),hold:Math.max(a.top,b.top)>=0?2+Math.max(a.top,b.top):b.dead?2+b.p[1]:.75,flags:FLAG.ribbon});
+  out.put(c,{layer,rank:woodRank(r),flex:.1+.3*clamp(1-r/.05,0,1),hold:2+(b.top>=0?b.top:Math.max(0,b.p[1])),flags:FLAG.ribbon});
   return l;
 }
 
@@ -268,9 +268,9 @@ function tube(out,pts,{sides,layer,tile,stem,seed,lit,foot}) {
     rows.push(row);
   });
   for (let k=1;k<rows.length;k++) {
-    const r=Math.max(list[k-1].r,list[k].r),top=Math.max(list[k-1].top,list[k].top),v=Math.floor(rows[k-1][0].v);
+    const r=Math.max(list[k-1].r,list[k].r),top=list[k].top>=0?list[k].top:Math.max(0,list[k].p[1]),v=Math.floor(rows[k-1][0].v);
     for (let s=0;s<sides;s++) out.put([rows[k-1][s],rows[k][s],rows[k][s+1],rows[k-1][s+1]].map(q=>({...q,v:q.v-v})),
-      {layer,rank:stem?0:woodRank(r),flex:stem?clamp((list[k].p[1]/12)**2*.1,0,.12):.1,hold:stem || top<0?.75:2+top,flags:0});
+      {layer,rank:stem?0:woodRank(r),flex:stem?clamp((list[k].p[1]/12)**2*.1,0,.12):.1,hold:stem?.75:2+top,flags:0});
   }
   if (stem) roots(out,list[1].r,{layer,tile,seed});
   return along;

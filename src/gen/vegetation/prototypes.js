@@ -9,6 +9,7 @@ import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {createAtlas} from './atlas.js';
 import {createGrove} from './grove.js';
 import {KINDS} from './kinds.js';
+import {LAYER} from './layers.js';
 import {FORM_TINT,buildForm} from './forms.js';
 import {FORM_SIZE,SHRUBS,TREES} from './species.js';
 import {coverOf,gainOf,growOf} from './calibration.js';
@@ -127,9 +128,9 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   const others=Object.keys(baked),index=Object.fromEntries(atlas.add(others.map(n=>spec(n,baked[n]))).map((layer,i)=>[others[i],layer]));
   const impostor={atlas,index,range:new THREE.Vector2(...t.impostor),
     /** Layers for these grown models, baked now. */
-    bake:models=>atlas.add(models.map(m=>{const {form,h,r}=grove.models[m];return spec(form,{height:h,radius:r*1.02+.2,model:m,keep:1});})),
+    bake:models=>atlas.add(models.map(m=>{const {form,h,r}=grove.models[m];return spec(form,{height:h,radius:r*1.02+.2,model:m,keep:1,bough:[LAYER['bough_'+KINDS[form].leaf],KINDS[form].spray*2]});})),
     material:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4()}),
-    farMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(),far:true}),shadow:createImpostorShadow({atlas,uniforms})};
+    farMaterial:createImpostorMaterial({atlas,uniforms,range:new THREE.Vector4(),far:true}),shadow:createImpostorShadow({atlas,uniforms,textures})};
   stats.ms={paint:painted-started,geometry:built-painted,bake:performance.now()-built};
   return {forms,grove,impostor,uniforms,textures,stats,renderer,
     dispose() {

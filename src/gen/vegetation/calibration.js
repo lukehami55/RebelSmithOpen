@@ -30,9 +30,9 @@ export const CALIBRATION={
   oak:{far:[1,1.373,1.347,1.385],impostor:[1.018,0.824,0.836,0.779],grow:0.495,bough:0.609},
   elm:{far:[1,1.106,1.095,1.125],impostor:[0.965,0.796,0.801,0.757],grow:0.495,bough:0.666},
   maple:{far:[1,1.101,1.076,1.127],impostor:[1.045,0.904,0.905,0.848],grow:0.495,bough:0.797},
-  fanpalm:{far:[1,1.059,1.079,1.078],impostor:[1.56,1.049,1.09,1.07]},
-  featherpalm:{far:[1,1.048,1.068,1.029],impostor:[1.454,0.903,0.968,0.793]},
-  saguaro:{far:[1,1.026,1.025,1.026],impostor:[1.119,0.5,0.5,0.5]},
+  fanpalm:{far:[1,1.059,1.079,1.078],impostor:[1.39,0.648,0.67,0.901]},
+  featherpalm:{far:[1,1.048,1.068,1.029],impostor:[1.204,0.629,0.663,0.798]},
+  saguaro:{far:[1,1.026,1.025,1.026],impostor:[1.735,0.578,0.477,0.982]},
   boxwood:{far:[1,1.239,1.243,1.253],grow:0.16},
   shrub:{far:[1,1.308,1.301,1.341],grow:0.318},
   juniper:{far:[1,1.537,1.541,1.557],grow:0.16},
@@ -51,10 +51,10 @@ export const CALIBRATION={
   rock:{far:[1.123,0.81,0.811,0.765]},
   yucca:{far:[1,1.539,1.743,1.711],grow:0.366},
   mulch:{far:[1.047,1.053,1.036,1.013]},
-  skyduster:{far:[1,1.239,1.239,1.236],impostor:[1.498,0.732,0.889,0.831]},
-  royalpalm:{far:[1,0.956,0.993,0.931],impostor:[1.285,0.92,0.964,0.863]},
-  coconutpalm:{far:[1,0.984,1.007,0.957],impostor:[1.6,0.924,0.961,0.844]},
-  datepalm:{far:[1,0.981,1.059,1.03],impostor:[1.6,1.068,1.119,1.089]},
+  skyduster:{far:[1,1.239,1.239,1.236],impostor:[1.177,0.642,0.666,0.842]},
+  royalpalm:{far:[1,0.956,0.993,0.931],impostor:[1.124,0.571,0.6,0.688]},
+  coconutpalm:{far:[1,0.984,1.007,0.957],impostor:[1.23,0.636,0.665,0.818]},
+  datepalm:{far:[1,0.981,1.059,1.03],impostor:[1.177,0.664,0.72,0.978]},
 };
 export const scaleOf=(form,tier)=>CALIBRATION[form]?.[tier]?.[0] ?? 1;
 /** How much the cards that stay grow as the rest leave: size goes as keep^-grow. */

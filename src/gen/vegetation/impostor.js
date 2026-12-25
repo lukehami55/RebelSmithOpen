@@ -344,18 +344,44 @@ if (rectAreaLights[6].color.x>=.5) {
   return leanable(material,'leaf');
 }
 
+/** What a crown covers in part, whole branches cover: three layers of them, each turned its own way, as many as hide that share of the sky.
+ *  A map too coarse to show one draws larger ones. */
+const BOUGHS=`
+bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float cut,float fine) {
+  if (cover<.02 || cover>.9) return cover>.9;
+  float cell=max(vBough.y,length(across[0])*fine),salt=fract(vBough.z*61.),fill=max(textureLod(boughs,vec3(.5,.5,vBough.x),12.).a,.04);
+  // The share of the places taken; when all are, the branches grow together.
+  float share=(1.-pow(1.-cover,.3333))/fill,edge=cut*(1.-.9*clamp((share-1.)*.7,0.,1.));
+  for (int k=0;k<3;k++) {
+    float a=float(k)*2.1+salt*6.2832,s=sin(a),c=cos(a);
+    mat2 to=mat2(c,s,-s,c)/cell;
+    vec2 p=to*metres+vec2(float(k)*.37+salt*5.,float(k)*.71),i=floor(p),f=p-i;
+    float h=vegBlot(i+float(k)*7.+floor(salt*31.));
+    if (h>=share) continue;
+    float turn=fract(h*57.3);
+    if (turn>.5) f.x=1.-f.x;
+    if (fract(turn*2.)>.5) f=1.-f.yx;
+    if (textureGrad(boughs,vec3(f,vBough.x),to*across[0],to*across[1]).a>edge) return true;
+  }
+  return false;
+}
+`;
+
 /** Tree shadows: the quad turned to the sun. Two triangles per tree at every range, so no shadow ever changes tier. */
-export function createImpostorShadow({atlas,uniforms}) {
+export function createImpostorShadow({atlas,uniforms,textures}) {
   const material=new THREE.MeshDepthMaterial({side:THREE.DoubleSide}),count=atlas.forms.length;
   material.name='vegetation-impostor-shadow';
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uAtlas:{value:atlas.albedo},uAtlasBare:{value:atlas.bare},uForm:{value:atlas.forms}});
+    Object.assign(shader.uniforms,uniforms,{uAtlas:{value:atlas.albedo},uAtlasBare:{value:atlas.bare},uForm:{value:atlas.forms},uBough:{value:atlas.boughs},uLeaves:{value:textures.albedo},uTwigs:{value:textures.surface}});
     shader.vertexShader=patch(shader.vertexShader,{
       '#include <common>':`#include <common>
 ${INSTANCE}
 attribute float iForm;
 uniform vec3 uSun;
 uniform vec4 uForm[${count}];
+uniform vec2 uBough[${count}];
+varying vec3 vBough;
+varying vec2 vMetres;
 varying vec2 vQuad;
 varying vec4 vFrames;
 varying float vLayer;
@@ -368,6 +394,8 @@ vLeafOn=vec2(vegSeason(iTint.w,${TREE_REFERENCE}.0*vegForm.x*iScale.y/vegForm.z)
 vec3 vegMid=iPlace.xyz+vec3(0.,vegForm.x*.5*iScale.y,0.);
 vec3 vegTo=uSun;
 ${ORIENT}
+vBough=vec3(uBough[int(iForm+.5)],iTint.w);
+vMetres=(uv*2.-1.)*vec2(vegWide,vegHigh);
 // The nearest azimuth is constant across the entire card.
 vFrames.x=floor(vFrames.x+vFrames.y+.5);
 vPrune=vec3(transformed.y-iPlace.y,iScale.w*step(vegEl,.8),max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
@@ -377,34 +405,37 @@ vPrune=vec3(transformed.y-iPlace.y,iScale.w*step(vegEl,.8),max(.35,vegForm.x*iSc
 precision highp sampler2DArray;
 uniform sampler2DArray uAtlas;
 uniform sampler2DArray uAtlasBare;
+uniform sampler2DArray uLeaves;
+uniform sampler2DArray uTwigs;
 varying vec2 vQuad;
 varying vec4 vFrames;
 varying float vLayer;
 varying vec2 vLeafOn;
 varying vec3 vPrune;
+varying vec3 vBough;
+varying vec2 vMetres;
 ${BLOTS}
+${BOUGHS}
 ${CELL}`,
       '#include <map_fragment>':`
 float vegAz=vFrames.x;
 vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
+float vegWood=0.;
+mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
   float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
-  vegCast=max(bare*(1.-retained),vegCast*retained);
+  vegWood=bare*(1.-retained);vegCast*=retained;
 }
 #endif
-if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegCast*=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);
-#ifndef SEASON_LEAN
-// The shade of twigs is a haze: speckled, fixed to the tree, and smoothed by the shadow's own filter.
-if (vLeafOn.x<.999) {if (vegCast<=.1+.75*vegBlot(floor(vQuad*vec2(190.,230.))+floor(vLeafOn.y*97.))) discard;}
-else
-#endif
-if (vegCast<.4) discard;`,
+if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;}
+if (vBough.x<0.) {if (max(vegCast,vegWood)<.4) discard;}
+else if (!vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-4-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-5-${count}`;
   return leanable(material,'leaf');
 }
