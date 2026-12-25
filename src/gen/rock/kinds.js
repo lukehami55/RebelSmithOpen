@@ -10,7 +10,7 @@ const tone=(...hex)=>hex.map(h=>[1,3,5].map(i=>{const c=parseInt(h.slice(i,i+2),
 export const ROCKS={
   granite:{bed:2.6,merge:.35,joint:[2.4,2.9],persist:3,dip:14,blocky:.62,jut:.5,tilt:.2,wave:.3,strata:.05,stand:42,scan:4,foot:5,stone:.75,
     tones:tone('#a59c90','#8f8b85','#b3a08a','#7b7773','#bdb4a8')},
-  gneiss:{bed:1.1,merge:.4,joint:[1.7,2.6],persist:3,dip:42,blocky:.6,jut:.42,tilt:.2,wave:.35,strata:.16,stand:42,scan:0,foot:6,stone:.55,
+  gneiss:{bed:1.1,merge:.4,joint:[1.7,2.6],persist:3,dip:42,blocky:.6,jut:.42,tilt:.2,wave:.35,strata:.16,stand:42,scan:4,foot:6,stone:.55,
     tones:tone('#8d8880','#777572','#9c8f7e','#63625f','#a69e92')},
   quartzite:{bed:.9,merge:.35,joint:[1.3,1.6],persist:2,dip:25,blocky:.7,jut:.4,tilt:.14,wave:.15,strata:.12,stand:43,scan:0,foot:7,stone:.5,
     tones:tone('#a88f86','#b8a598','#8d7f7a','#c6b8aa')},

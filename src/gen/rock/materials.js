@@ -53,7 +53,7 @@ vec3 rockTap(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide){
 const BODY=/* glsl */`
 {
   vec3 rx=dFdx(vRock),ry=dFdy(vRock),N=normalize(cross(rx,ry));
-  float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?5.6:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
+  float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?8.:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
   vec3 f=abs(N);f*=f;f*=f;f/=f.x+f.y+f.z;
   float light=0.;vec3 bend=vec3(0.);
   if (f.x>.04) {vec3 t=rockTap(vRock.zy,rx.zy,ry.zy,size,layer,wide);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}

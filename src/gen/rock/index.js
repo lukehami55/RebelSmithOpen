@@ -11,8 +11,8 @@ import {layOf,massOf,contour} from './mass.js';
 import {ROCKS} from './kinds.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
-// Cells by how far a face is from where people drive or walk: [metres, cell].
-const CHUNK=32,CELLS=[[24,.8],[64,1.28],[Infinity,2]],WIDE=[[24,1.28],[Infinity,2]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
+// Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
+const CHUNK=32,CELLS=[[24,.8],[64,1.28],[160,2],[Infinity,32/12]],WIDE=[[24,1.28],[96,2],[Infinity,32/12]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
 const DROP=1.9; // how far, square to the face, the ground's own mesh is held under it
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
@@ -76,10 +76,10 @@ function toneReader(tile,{bare,side,step,bounds:[w,n]}) {
     if (px) for (let q=r0;q<=r1;q++) for (let c=c0;c<=c1;c++) if (bare[q*side+c]>.5 && px.at(w+c*step,n+q*step) && !(px.v>.2) && px.r+px.g+px.b>150) {r+=lin(px.r);g+=lin(px.g);b+=lin(px.b);k++;}
     t=rock.tones[0];
     if (k>3) {
-      const sum=r+g+b,light=sum/k/3;
+      const sum=r+g+b,light=sum/k/3,more=1+.9*ramp(r/sum,.38,.47),pr=1/3+(r/sum-1/3)*more,pb=1/3+(b/sum-1/3)*more; // air and glare bleach red rock most
       let least=Infinity;
       for (const q of rock.tones) {
-        const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-r/sum)*2+Math.abs(q[2]/s-b/sum)*2+Math.abs(Math.log((s/3)/light))*.12;
+        const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-pr)*2+Math.abs(q[2]/s-pb)*2+Math.abs(Math.log((s/3)/light))*.12;
         if (d<least) {least=d;t=q;}
       }
     } else if (k===0 || !px) {const h=hashPoint(i,j,71)%rock.tones.length;t=rock.tones[Math.min(h,1)];}
