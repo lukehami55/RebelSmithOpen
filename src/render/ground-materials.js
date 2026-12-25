@@ -539,11 +539,15 @@ const ROAD_FINISH=/* glsl */`
       // No kerb holds this edge. It crumbles in bites a hand to a stride long, and grit from the verge lies over what is left.
       float poor=smoothstep(.3,.75,age),wide=max(length(gDx),length(gDy));
       // Broken, not washed: cusps between short bites, ragged by the stones, and long stretches that hold.
-      float bite=.03+mix(.06,.24,poor)*smoothstep(.38,.68,gNoise(n*.21+2.))*(1.-abs(2.*gNoise(n*1.45+5.)-1.))+.13*(gNoise(n*4.1+6.)-.4)+.05*(gNoise(n*12.7+3.)-.5),soft=.022+.5*wide,over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
+      float bite=.03+mix(.06,.24,poor)*smoothstep(.38,.68,gNoise(n*.21+2.))*(1.-abs(2.*gNoise(n*1.45+5.)-1.))+.13*(gNoise(n*4.1+6.)-.4)+.05*(gNoise(n*12.7+3.)-.5),soft=.022+.5*wide;
+      // A road of loose stone has no edge at all: it runs out into the grass, further in some places than in others.
+      bool loose=vFinish<2.5;
+      if (loose) {bite+=.6*smoothstep(.2,.75,gNoise(n*.37+23.))*(.55+.7*gNoise(n*1.9+9.));soft+=.16;}
+      float over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
       float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
       vec3 verge=mix(pal[5],pal[4],.42)*mix(.7,.95,gNoise(n*1.3));
       // Grass takes the crumbs where nobody drives, and a crack runs along a stride in, where the wheels break the edge down.
-      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(.5,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
+      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.2:.5,loose?.5:.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
       if (vFinish>5.5 && f<1.) {
         float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
         near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));

@@ -7,36 +7,45 @@ import concurrent.futures, gzip, os, sys, time, urllib.parse, urllib.request
 
 VIEW = 'https://data.transportation.gov/resource/42um-tgh5.csv'
 FIELDS = 'f_system,surface_type,year_last_improvement,year_last_construction,iri,cracking_percent,line'
-WHERE = 'stateid={}{}'
 SAID = ' and (surface_type is not null or year_last_improvement is not null or iri is not null)'
 STATES = [s for s in range(1, 57) if s not in (2, 3, 7, 14, 15, 43, 52)]  # lower 48 and DC (FIPS)
 PAGE = 50000
 
 
-def page(state, offset):
-    # Texas is too long to be sifted at the other end within its time limit: all of it is taken, and pave.py sifts.
-    q = urllib.parse.urlencode({'$select': FIELDS, '$where': WHERE.format(state, '' if state == 48 else SAID), '$order': ':id', '$limit': PAGE, '$offset': offset})
+def page(where, more):
+    q = urllib.parse.urlencode({'$select': FIELDS, '$where': where, **more})
     for attempt in range(6):
         try:
-            with urllib.request.urlopen(f'{VIEW}?{q}', timeout=300) as r:
+            with urllib.request.urlopen(f'{VIEW}?{q}', timeout=900) as r:
                 return r.read()
         except Exception as e:  # noqa: BLE001
-            print('retry', state, offset, e, flush=True)
+            print('retry', where, more, e, flush=True)
             time.sleep(4 * (attempt + 1))
-    raise RuntimeError(f'state {state} offset {offset} failed')
+    raise RuntimeError(f'{where} {more} failed')
+
+
+def pages(state):
+    if state == 48:
+        # Texas is too long to be sifted and ordered at the other end within its time limit: one piece for each class of road, unordered.
+        for system in range(1, 8):
+            yield page(f'stateid=48 and f_system={system}' + (' and surface_type is not null' if system > 2 else ''), {'$limit': 1500000})
+        return
+    offset = 0
+    while True:
+        body = page(f'stateid={state}{SAID}', {'$order': ':id', '$limit': PAGE, '$offset': offset})
+        yield body
+        if body.count(b'\n') - 1 < PAGE:
+            return
+        offset += PAGE
 
 
 def fetch(out, state):
-    path, offset = os.path.join(out, f'{state:02d}.csv.gz'), 0
+    path = os.path.join(out, f'{state:02d}.csv.gz')
     if os.path.exists(path):
         return
     with gzip.open(path + '.part', 'wb', compresslevel=3) as f:
-        while True:
-            body = page(state, offset)
-            f.write(body if not offset else body[body.index(b'\n') + 1:])
-            if body.count(b'\n') - 1 < PAGE:
-                break
-            offset += PAGE
+        for i, body in enumerate(pages(state)):
+            f.write(body[body.index(b'\n') + 1:] if i else body)
     os.replace(path + '.part', path)
     print(state, 'done', flush=True)
 
