@@ -29,7 +29,7 @@ const NAMED=[
   [/^industry\.(pile|windrow)|^rural\.(rubble|armour|obelisk|cross|slant|marker)/,'stone'],[/^industry\.(toilet|siltFence)|^rural\.wrapped/,'plastic'],
   [/^rural\.(roundBale|squareStack|bare|plasticulture)|^roof\.planting/,'leaf'],
   [/slide|play\.(panel|beadPanel|roof|climbWall|playHouse|tunnel|spring|podSteps|balanceBeam|music|basket)|\.bin$|\bbin|cart|trash|cone|flexPost|kayak|paddleboard|jetski|lounger|lawnChair|poolSlide|separator|chevron|delineat|barrel|portable|porta|newspaper|buoy/i,'plastic'],
-  [/net(?!Post)|chain|fabric|Band|Strap|backstop/,'net'],
+  [/(?<!cabi)net(?!Post|Pole)|Net(?!Post|Pole)|chain|fabric|Band|Strap|backstop/,'net'],
   [/flag|umbrella|shadeSail|shade\.|awning|banner|canvas|tarp|trampolineNet|windsock|tent/i,'cloth'],
   [/glass|glaz|skylight|panel\.solar|solar|pvPanel|greenhouse/i,'glass'],
   [/boulder|rock|\bstone|grave|tablet|veteran|jetty|headstone|family/i,'stone'],
@@ -63,7 +63,7 @@ const SPECIAL=[
   [/^bin|\.bin$|trash|cone|flexPost|separator|chevron/,{hp:20,car:1.6,act:'fly'}],[/(^|\.)pump$|dispenser|propane|gasTank/,{hp:80,car:8,act:'break',fuel:true}],
   [/lamp\.residential/,{hp:80,car:7,act:'hinge',dark:true}],[/^(lamp|light)|lightPole|courtLight|\.lamp/,{hp:150,car:10.5,act:'hinge',dark:true}],
   [/^signal\.mast/,{hp:190,car:12,act:'hinge',dark:true}],[/^signal/,{hp:60,car:12,act:'fly',dark:true}],
-  [/^pole/,{hp:170,car:13,act:'hinge',wires:true}],[/^pylon/,{hp:900,car:60,act:'hinge',wires:true}],[/utility\.transformer|cabinet/,{hp:120,car:9,act:'fly',spark:true}],
+  [/^pole/,{hp:170,car:13,act:'hinge',wires:true}],[/^pylon/,{hp:900,car:60,act:'break',wires:true}],[/utility\.transformer|cabinet/,{hp:120,car:9,act:'fly',spark:true}],
   [/goal|hoop|netPost|foulPole|flagPole|windsock|mast/i,{act:'hinge'}],[/boat\./,{hp:130,car:7,act:'break'}],[/^wire(\.(one|low))?$/,{hp:1e9,car:1e9,act:'none'}],
   // What carries fuel goes up when it breaks.
   [/^industry\.(schoolBus|transitBus|rv|cargoVan|tanker|tankCar|locomotive|dumpTruck|excavator|loader)|^rural\.(airliner|businessJet|twin|highWing|lowWing|tractor|motorhome)/,{hp:170,car:11,act:'break',fuel:true}],
@@ -81,11 +81,14 @@ export function pieceRule(kind,material,size) {
   const slim=h>2.4*l && h>1.4,small=long<1.15,soft=matter==='net' || matter==='cloth' || matter==='leaf';
   let act=soft?'fly':matter==='concrete' || matter==='stone' || matter==='brick'?(small && span<.4?'fly':'crumble'):slim && (matter==='steel' || matter==='wood')?'hinge':small?'fly':'break';
   if (matter==='glass') act='crumble';
+  // A bale goes whole, a tent or a climbing net with its masts does not.
+  if (soft && long>(matter==='net'?2.5:1.6)) act='break';
   const rule={matter,hp:Math.max(8,m.tough*(.35+span*1.1)),car:Math.min(24,Math.max(1.6,1.6+m.tough*.045*Math.sqrt(span)*(act==='hinge'?1.5:1)+m.heavy*span*2.2)),act,parts:act==='fly' || act==='hinge'?1:Math.max(2,Math.min(6,Math.round(1.2+long*1.1))),heavy:m.heavy*span*span*span*900};
   // Frames of pipe or lattice: their box is mostly air, so they are far weaker than its bulk.
   if (/play\.(dome|arch|swing|monkey|climb|posts|rail|bridge|spinner)|swingBay|truss|lattice|rack|frame|tower\.leg/i.test(kind)) {rule.hp*=.35;rule.car*=.7;}
   const s=SPECIAL.find(([re]) => re.test(kind))?.[1];
-  if (s) Object.assign(rule,s);
+  // Named for what is small or flat of that name: a thing of that name as big as a cart breaks as its matter does, and paint has no height.
+  if (s && !(s.act==='fly' && l>1.9 && !s.dark) && !(s.act==='none' && h>1.5 && s.hp>1e8 && slim)) Object.assign(rule,s);
   if (rule.act==='fly' || rule.act==='hinge') rule.parts=1;
   else if (rule.parts<2) rule.parts=2;
   return rule;
@@ -93,7 +96,7 @@ export function pieceRule(kind,material,size) {
 export const flammable=matter=>MATTER[matter]?.burn ?? 0;
 
 /** Packets whose triangles are land, water, paint or a building's own shell, never loose things. */
-const LAND=/^(ground|street|gutter|lot|drive|sidewalk|curb|trail|bed|ballast|paint|wear$|water(Deep|Far)?$|recPaint|recSurface|recPool|poolShell|deck|bridge|railBed|court|crop|field|horizon)/i;
+const LAND=/^(ground|street|gutter|lot|drive|sidewalk|curb|trail|apron|gravelYard|dirtYard|bed|ballast|paint|wear$|water(Deep|Far)?$|recPaint|recSurface|recPool|poolShell|deck|bridge|railBed|court|crop|field|horizon)/i;
 export const isLand=material=>LAND.test(material);
 /** Lettering and trim that only goes with what it is fixed to. */
 export const isDecor=material=>/Sign$|Decal|Letter/.test(material);

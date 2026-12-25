@@ -18,6 +18,7 @@ import {buildMotorcycle,motorcycle} from './motorcycle.js';
 import {contactTexture} from './contact.js';
 import {createFarLamps} from './far-lamps.js';
 import {skinUniforms,vehicleMaterial} from './material.js';
+import {withBurn} from './wear.js';
 import {buildWheel} from './wheel.js';
 import {splitDoor} from './doors.js';
 import {env} from '../../render/environment.js';
@@ -1209,8 +1210,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     prime() {if (!built && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,putBack,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count,t.far.count]]));},
+    /** Its paint changed where it stands, not its shape: the shadows stay as they are. */
+    dusted(car) {if (car.cell) car.cell.draw=car.cell.pic=null;},
     /** Blacken and wreck a vehicle for good. */
-    wreck(car) {if (car.cell) car.cell.blocks=car.cell.draw=car.cell.pic=null;car.wear[3]=Math.max(car.wear[3],.5);car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
+    wreck(car) {if (car.cell) car.cell.blocks=car.cell.draw=car.cell.pic=null;car.wear[3]=withBurn(car.wear[3],Math.max(car.wear[3]%256,.5));car.wear[0]=Math.max(car.wear[0],.45);car.wear[1]=Math.max(car.wear[1],.5);car.lights.head=car.lights.brake=car.lights.turn=car.lights.reverse=0;car.lamps.fill(0);car.wrecked=true;},
     dispose() {
       for (const ls of listsAll) for (const l of ls) l.dispose();
       for (const l of Object.values(wheels)) l.dispose();

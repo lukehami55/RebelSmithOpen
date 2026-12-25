@@ -105,12 +105,13 @@ export function createBuildings(ctx) {
     const depth=b.round?Math.max(rx,ry)*.95:flat?.95:th+1.1,out=b.round?Math.max(rx,ry)*.7:.9;
     const hole=holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,rng(seed),b.round?'metal':b.material,out);
     holes++;
-    b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed});
+    b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed,depth});
     b.cuts.push(hole.solids);
     markOpen(b);
     ctx.jobs.push(ctx.named?.('cut',cutting(b,hole,{quiet,push})) ?? cutting(b,hole,{quiet,push}));
     effects.decals.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*.95);
     effects.wounds?.bare((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*1.6);
+    effects.panes?.clear((px,py,pz)=>Math.hypot(px-x,py-y,pz-z)<Math.max(rx,ry)*1.05);
     if (!quiet) {
       effects.masonry(x,y,z,nx,ny,nz,size,b.material,(CHIP[b.material] ?? CHIP.concrete),Math.round((6+size*5)*detail));
       if (!flat && !b.round) powder(b,hole,x,y,z,nx,nz,Math.max(rx,ry));
@@ -170,30 +171,47 @@ export function createBuildings(ctx) {
     return best;
   }
   /** Each sash of a window goes or stays by itself; at least one goes. */
-  function breakPane(x,y,z,nx,nz,w,h,style) {
+  function breakPane(x,y,z,nx,nz,w,h,style,home=true) {
     const wide=ACROSS[style] ?? 1,high=style===HUNG?2:1,sure=Math.floor(R()*wide*high),sw=w/wide,sh=h/high;
     for (let i=0;i<wide*high;i++) {
       if (i!==sure && R()<.3) continue;
       const s=(i%wide+.5)*sw-w/2,up=(Math.floor(i/wide)+.5)*sh-h/2;
-      effects.decals.add(R()<.5?'broken':'broken2',x+nz*s,y+up,z-nx*s,nx,0,nz,Math.max(.2,sw-.12),R()<.5?0:Math.PI,{upright:true,tall:Math.max(.2,sh-.12)/Math.max(.2,sw-.12),lift:.05});
+      // One room behind all its sashes: its sides and floor are where they are from the middle of the window.
+      effects.panes?.add(x+nz*s+nx*.03,y+up,z-nx*s+nz*.03,nx,nz,Math.max(.2,sw-.1),Math.max(.2,sh-.1),{room:[-w*.5-.9-s,w*.5+1.3-s,Math.min(-h*.5-.05,-1.5)-up,Math.max(h*.5+.15,1)-up],reveal:.05,home,seed:R()});
     }
+  }
+  /** The windows a wall only paints (towers, hotels, schools): the pane goes, its glass falls to the street. */
+  function facadeWindows(b,x,y,z,reach) {
+    let heard=0,high=0;
+    // A large pane gives way to less.
+    for (const p of shells.facadePanes?.(b.tile,b.id,x,y,z,reach*1.35) ?? []) {
+      const key=`${Math.round(p.x*4)},${Math.round(p.y*4)},${Math.round(p.z*4)}`,strong=reach*(p.w*p.h>1.8?1.35:1);
+      if (b.broken.has(key) || p.d>strong || R()>1.25-p.d/strong) continue;
+      if (b.broken.size>240 || heard>=70) break;
+      b.broken.add(key);
+      if (b.holes.some(h=>Math.hypot(h.x-p.x,h.y-p.y,h.z-p.z)<h.rx+.3)) continue;
+      effects.panes?.add(p.x,p.y,p.z,p.n[0],p.n[2],p.w-.06,p.h-.06,{room:p.room,reveal:p.reveal,home:p.home,seed:p.seed});
+      if (heard++<10) {effects.glass(p.x,p.y,p.z,p.n[0],0,p.n[2],Math.min(2.4,Math.max(p.w,p.h)),10);high=Math.max(high,p.y-b.base);}
+    }
+    // What fell from high up is heard again below.
+    if (heard && high>5) ctx.later?.(Math.sqrt(high/4.9),()=>events.emit('glass',{x,y:b.base+.3,z,n:Math.min(8,heard)}));
+    return heard;
   }
   /** Blow out windows near a point. */
   function windows(b,x,y,z,reach) {
-    const w=b.windows;
-    let heard=0;
-    if (!w?.length) return 0;
+    const w=b.windows ?? [],painted=facadeWindows(b,x,y,z,reach);
+    let heard=painted;
     for (let k=0;k<w.length;k+=3) {
       if (b.broken.has(k)) continue;
       const d=Math.hypot(w[k]-x,w[k+1]-y,w[k+2]-z);
       if (d>reach || R()>1.25-d/reach) continue;
       b.broken.add(k);
-      if (b.broken.size>90) return heard;
+      if (b.broken.size>240) break;
       const n=wallNormal(b,w[k],w[k+2]);
       if (b.holes.some(h=>Math.hypot(h.x-w[k],h.y-w[k+1],h.z-w[k+2])<h.rx+.6)) continue;
       const pane=paneAt(b,w[k],w[k+1],w[k+2]);
       if (pane && BLIND.includes(pane[5])) continue;
-      breakPane(w[k],w[k+1],w[k+2],n[0],n[1],pane?.[3] ?? 1.1,pane?.[4] ?? 1.25,pane?.[5]);
+      breakPane(w[k],w[k+1],w[k+2],n[0],n[1],pane?.[3] ?? 1.1,pane?.[4] ?? 1.25,pane?.[5],b.floors<4 && !/shop|retail|office|commercial/.test(b.kind));
       if (heard++<7) effects.glass(w[k],w[k+1],w[k+2],n[0],0,n[1],1.1,9);
     }
     if (heard) events.emit('glass',{x,y,z,n:heard});

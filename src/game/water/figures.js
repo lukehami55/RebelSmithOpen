@@ -6,6 +6,7 @@ import {readPerson} from '../character/character.js';
 import {seatPose} from '../character/seated.js';
 import {SEATS} from './seats.js';
 import {breast} from '../character/strokes.js';
+import {shown} from '../character/wardrobe.js';
 
 const X=new THREE.Vector3(1,0,0),V=(x,y,z)=>new THREE.Vector3(x,y,z),E=(x,y,z)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z,'YXZ'));
 
@@ -40,9 +41,29 @@ export const POSES={
 // Height of the hips over each pose's own origin; a pose hung from the hips has none.
 for (const [key,def] of Object.entries(POSES)) if (key!=='fish' && key!=='swim' && key!=='wade') def.hip=def.drop===undefined?0:key==='board'?.89:.95-def.drop;
 
+// What they wear on the water, whoever they are, and its colours by dye slot (the top is each one's own).
+const AFLOAT=['tee','wtee','shorts','wshorts','sneakers','runners','short02','ponytail01'];
+const DYES=[null,[.09,.12,.17],[.5,.5,.48],[.055,.036,.024],[.72,.72,.72]];
+/** Only the triangles of that outfit, on their own points: {position, normal, skinIndex, skinWeight, uv, tint, cloth}. */
+function dressed(mesh,groups) {
+  const src=mesh.geometry,d=src.attributes._dye,index=src.index,mask=shown(groups,AFLOAT),keep=new Map(),list=[],order=[];
+  const on=v=>Math.floor(mask/2**Math.round(d.getZ(v)*255))%2===1;
+  for (let i=0;i<index.count;i+=3) {
+    const t=[index.getX(i),index.getX(i+1),index.getX(i+2)];
+    if (t.every(on)) for (const v of t) {if (!keep.has(v)) {keep.set(v,list.length);list.push(v);}order.push(keep.get(v));}
+  }
+  const g=new THREE.BufferGeometry(),put=(name,size,f,T=Float32Array)=>{const a=new T(list.length*size);list.forEach((v,i)=>{for (let k=0;k<size;k++) a[i*size+k]=f(v,k);});g.setAttribute(name,new THREE.BufferAttribute(a,size));};
+  for (const [name,size] of [['position',3],['normal',3],['uv',2],['skinIndex',4],['skinWeight',4]]) put(name,size,(v,k)=>src.attributes[name].getComponent(v,k),name==='skinIndex'?Uint16Array:Float32Array);
+  const slot=v=>Math.round(d.getX(v)*255),part=v=>Math.round(d.getY(v)*5);
+  put('tint',4,(v,k)=>k===3?slot(v)===0?1:0:(DYES[slot(v)]?.[k] ?? 1)*(slot(v)<7?1.389:1));
+  put('cloth',2,(v,k)=>k?d.getW(v):part(v)>0 && part(v)<4?1:0);
+  g.setIndex(order);
+  return g;
+}
+
 /** Positions and normals of a skinned mesh in the poser's current pose. */
-function bake(mesh,poser) {
-  const g=mesh.geometry,n=g.attributes.position.count,{position:P,normal:N,skinIndex:I,skinWeight:W}=g.attributes,out=new Float32Array(n*3),nor=new Float32Array(n*3),v=new THREE.Vector3(),a=new THREE.Vector3(),c=new THREE.Vector3(),d=new THREE.Vector3(),e=new THREE.Vector3();
+function bake(g,poser) {
+  const n=g.attributes.position.count,{position:P,normal:N,skinIndex:I,skinWeight:W}=g.attributes,out=new Float32Array(n*3),nor=new Float32Array(n*3),v=new THREE.Vector3(),a=new THREE.Vector3(),c=new THREE.Vector3(),d=new THREE.Vector3(),e=new THREE.Vector3();
   for (let i=0;i<n;i++) {
     v.set(P.getX(i),P.getY(i),P.getZ(i));d.set(N.getX(i),N.getY(i),N.getZ(i));
     a.set(0,0,0);e.set(0,0,0);
@@ -62,32 +83,34 @@ function bake(mesh,poser) {
 
 /** {geometry per pose, material factory} for one person of people.glb. */
 export function figureSet(gltf,name,time) {
-  const person=readPerson(gltf,name),mesh=person.meshes[Math.min(1,person.meshes.length-1)],poser=new Poser(person.bones.map(({name:n,parent,at})=>({name:n,parent,at}))),src=mesh.geometry,out={};
+  const person=readPerson(gltf,name),mesh=person.meshes[Math.min(1,person.meshes.length-1)],poser=new Poser(person.bones.map(({name:n,parent,at})=>({name:n,parent,at}))),src=dressed(mesh,person.root.userData.groups),out={};
   for (const [key,def] of Object.entries(POSES)) {
     const frames=[def.a,def.b].map(f=>{f(poser);poser.root.set(0,0,0);poser.solve();
       // Stand on the soles, or hang from the hips when seated.
       if (def.drop===0) poser.ground();else {poser.root.y=def.drop===undefined?-poser.offset[0].y:-def.drop;poser.solve();}
-      return bake(mesh,poser);});
+      return bake(src,poser);});
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.BufferAttribute(frames[0].position,3));g.setAttribute('normal',new THREE.BufferAttribute(frames[0].normal,3));
     g.setAttribute('aPosB',new THREE.BufferAttribute(frames[1].position,3));g.setAttribute('aNorB',new THREE.BufferAttribute(frames[1].normal,3));
     g.setAttribute('uv',src.attributes.uv);
-    if (src.attributes._dye) g.setAttribute('aDye',src.attributes._dye);
+    g.setAttribute('aTint',src.attributes.tint);g.setAttribute('aCloth',src.attributes.cloth);
     g.setIndex(src.index);
     out[key]=g;
   }
-  const map=mesh.material.map;
+  const {map,emissiveMap:wardrobe}=mesh.material;
   const material=rate=>{
     const m=new THREE.MeshStandardMaterial({map,roughness:.82,metalness:0,alphaTest:.45,side:THREE.DoubleSide,envMapIntensity:.8});
     m.onBeforeCompile=p=>{
-      p.uniforms.uT=time;
-      p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 aPosB,aNorB,aShirt;attribute vec4 aDye;attribute vec2 aPhase;uniform float uT;varying vec3 vDye;varying float vFade;')
+      p.uniforms.uT=time;p.uniforms.uWardrobe={value:wardrobe};
+      p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 aPosB,aNorB,aShirt;attribute vec4 aTint;attribute vec2 aCloth,aPhase;uniform float uT;varying vec3 vDye;varying vec2 vCloth;varying float vFade;')
         .replace('#include <beginnormal_vertex>',`float beat=.5+.5*sin(uT*${rate.toFixed(2)}*aPhase.y+aPhase.x);beat=beat*beat*(3.-2.*beat);vec3 objectNormal=normalize(mix(normal,aNorB,beat));`)
-        .replace('#include <begin_vertex>',`vec3 transformed=mix(position,aPosB,beat);float part=floor(aDye.y*5.+.5);vDye=mix(vec3(1.),aShirt,aDye.x);
+        .replace('#include <begin_vertex>',`vec3 transformed=mix(position,aPosB,beat);vDye=mix(aTint.rgb,aShirt,aTint.a);vCloth=aCloth;
           vFade=1.-smoothstep(190.,260.,distance((modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz,cameraPosition));`);
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vDye;varying float vFade;')
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uWardrobe;varying vec3 vDye;varying vec2 vCloth;varying float vFade;')
         .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (vFade<1. && vFade<=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))) discard;')
-        .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=vDye;');
+        .replace('#include <map_fragment>',`vec2 du=dFdx(vMapUv),dv=dFdy(vMapUv);vec4 worn=vCloth.x>.5?textureGrad(uWardrobe,vMapUv,du,dv):vec4(textureGrad(map,vMapUv,du,dv).rgb,1.);
+          diffuseColor*=vec4(worn.rgb*vDye,worn.a);`)
+        .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=vCloth.y;');
     };
     m.customProgramCacheKey=()=>`water-figure:${rate}`;
     return m;

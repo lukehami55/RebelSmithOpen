@@ -189,10 +189,16 @@ export function solidsOf(S,b,{over=3.2,up=40,ragged=true}={}) {
   }
   return out;
 }
-/** Height a falling piece may come to rest on inside the plan: the floor over the highest bay that still stands below y. */
-export function restOn(S,x,z,y) {
+/**
+ * The floor under a thing at (x,y,z) in a building that stands: of its own storey, or of one further down where the bay has fallen or
+ * where open(x,y,z) says that the floor is broken away; -Infinity where that is the ground, or outside.
+ */
+export function floorUnder(S,x,z,y,open=()=>false) {
   const [gu,gv]=gridOf(S,x,z),i=Math.floor(gu),j=Math.floor(gv);
   if (i<0 || j<0 || i>=S.nu || j>=S.nv) return -Infinity;
-  for (let k=Math.min(S.nk-1,Math.floor((y-S.base)/S.h));k>=0;k--) {const c=index(S,i,j,k);if (S.occ[c] && !S.down[c]) return k>=S.nk-1?S.roof:S.base+(k+1)*S.h;}
+  for (let k=Math.min(S.nk,Math.floor((y-S.base)/S.h));k>0;k--) {
+    const c=index(S,i,j,k-1),level=k>=S.nk?S.roof:S.base+k*S.h;
+    if (S.occ[c] && !S.down[c] && !open(x,level,z)) return level;
+  }
   return -Infinity;
 }

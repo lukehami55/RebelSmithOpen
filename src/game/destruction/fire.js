@@ -34,7 +34,7 @@ export function createFire({world,effects,events,hooks,random,detail=1,max=16,ho
   function candidates(x,z,reach,high=null) {
     const out=[],sky=season();
     for (const c of world.colliders(x,z,reach+2.5) ?? []) {
-      if (c.gone || c.kind==='car' || c.kind==='rubble') continue;
+      if (c.gone || c.kind==='car' || c.kind==='rubble' || c.kind==='remains') continue;
       const kind=c.kind ?? 'building';
       if (kind==='tree') {if (!done.has(keyOf(c))) out.push({id:keyOf(c),type:'tree',c,x:c.x,y:high===null?c.y0+1.4:clamp(high,c.y0+1,c.y1),z:c.z,r:crownOf(c,high),size:Math.min(3.2,1.1+c.r*4),burn:.5+.12*sky.leaf+.14*sky.dry,fuel:(30+c.r*40)*(.7+.3*sky.leaf)});continue;}
       if (kind==='building') {

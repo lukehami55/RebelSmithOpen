@@ -28,13 +28,13 @@ void piecePose() {
 }
 `;
 const GRIME=/* glsl */`
-varying vec3 vPieceAt;varying float vPieceDust;uniform sampler2D uDustMap;
+varying vec3 vPieceAt;varying float vPieceDust;uniform sampler2D uDustMap;uniform float uGrime;
 `;
 const DIRTY=/* glsl */`
-if (vPieceDust>0.) { // plaster dust in drifts, soil and scuffs: two looks at one noise
+if (vPieceDust>0.) {float dust=vPieceDust*uGrime; // plaster dust in drifts, soil and scuffs: two looks at one noise
   vec4 g1=texture2D(uDustMap,vPieceAt.xz*.31+vPieceAt.y*.37),g2=texture2D(uDustMap,vPieceAt.zy*1.45+vPieceAt.x*1.17);
-  diffuseColor.rgb*=mix(1.,.3+.75*g2.r+.9*(g2.g-.5)+.3*(g1.g-.5),vPieceDust);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.155,.135)*(.45+1.*g2.g),vPieceDust*smoothstep(.4,.66,g1.r*.6+g2.r*.4)*.85);
+  diffuseColor.rgb*=mix(1.,.3+.75*g2.r+.9*(g2.g-.5)+.3*(g1.g-.5),dust);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.155,.135)*(.45+1.*g2.g),dust*smoothstep(.4,.66,g1.r*.6+g2.r*.4)*.85);
 }
 #include <alphatest_fragment>`;
 const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceOn?1.:0.;{vec4 e=pieceData(1),q=pieceData(2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
@@ -92,7 +92,9 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   }
 
   // Moving and resting pieces share one program (one link before play, not two): uStill skips the pose and lays the dust where the piece lies.
-  const lookOf=(still,uPieces)=>(shader,r)=>{
+  // grime: how much of the building's dust lies on them (a material's userData.grime, 1 for what came out of a building).
+  const lookOf=(still,uPieces,grime)=>(shader,r)=>{
+    shader.uniforms.uGrime={value:grime};
     shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;shader.uniforms.uStill={value:still};
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
     // The pose is wanted by whichever comes first, the normal or the position.
@@ -103,7 +105,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   function look(base,still,page=first) {
     const held=still?stills:page.variants;
     if (held.has(base)) return held.get(base);
-    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces);
+    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces,base.userData.grime ?? 1);
     m.onBeforeCompile=(shader,r)=>{base.onBeforeCompile?.(shader,r);own(shader,r);};
     m.customProgramCacheKey=()=>key()+'|pieces';
     m.side=THREE.DoubleSide;m.polygonOffset=false;
@@ -151,6 +153,10 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
    * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}. Writes its texels.
    */
   function plan(data,i,c,go,ground,random,record) {
+    if (go.stay) { // it was not moved: it stands where it stood (what a burst leaves, burst.js)
+      data.set([c.c[0],c.c[1],c.c[2],go.start, c.c[0],c.c[1],c.c[2],0, 0,0,0,1, 0,0,0,0],i*EACH*4);
+      return 0;
+    }
     const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground;
     let [x,z]=heap.roll(go.x,go.z,h);
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
@@ -211,6 +217,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
+      if (c.mesh) {placed(c.mesh,k,solid);continue;}
       for (const [piece,tri] of c.tris) {
         const key=piece.material+piece.stride;
         let b=byMaterial.get(key);
@@ -284,6 +291,15 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     handles.add(handle);
     onDirty(handle.box);
     return handle;
+  }
+  /** A piece of a placed thing (breakup.js), stood where its row stands. */
+  function placed({q,row,colours},k,o) {
+    const [X,Y,Z,yaw,sx,sy,sz]=row,c=Math.cos(yaw),s=Math.sin(yaw),{p,n,count}=q;
+    for (let i=0,j=0;i<count;i++,j+=3) {
+      const x=p[j]*sx,z=p[j+2]*sz,a=n[j]/(sx || 1),b=n[j+1]/(sy || 1),d=n[j+2]/(sz || 1),l=Math.hypot(a,b,d) || 1;
+      o.P.push(X+x*c+z*s,Y+p[j+1]*sy,Z-x*s+z*c);o.N.push((a*c+d*s)/l,b/l,(d*c-a*s)/l);o.C.push(colours[j],colours[j+1],colours[j+2]);
+      o.X.push(o.I.length);o.I.push(k);
+    }
   }
   function quad(o,a,b,c,d,n,col,k) {
     const i=o.I.length;
