@@ -1,6 +1,7 @@
 // Reads what covers the open ground. Imagery, infrared and map evidence become a
 // class and a condition per cell; kit materials are then laid from the classes.
 // No pixel colour leaves this module.
+import {fixedOf} from '../../core/fixed.js';
 import {aridity,localRegion,treeline} from '../../core/region.js';
 import {hashPoint} from '../../core/rng.js';
 import {createGrid,fillPolygon,fillRegion,distanceTo} from './raster.js';
@@ -562,10 +563,12 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
     const town=grassy && mown?mown.town(x,z):0,soft=.7-.25*town;
-    const width=grassy?(1-.25*low)*(1-.7*town):1.3+.65*low;
+    // Wider where they pull off, a hand where nobody does, the same on both sides of a tile's seam.
+    const [X,Z]=fixedOf(x,z,tile.origin),pull=.85+.45*Math.sin(X*.061+1.3*Math.sin(Z*.043))*Math.sin(Z*.057+.7);
+    const width=grassy?(1-.25*low)*(1-.7*town)*(town<.4?pull:1):1.3+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      const cut=(1-ramp(d,1.7,2.9))*(1-town),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      const cut=(1-ramp(d,2.5,3.7))*(1-town),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
       put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
     }
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));

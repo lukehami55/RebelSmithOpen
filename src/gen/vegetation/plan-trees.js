@@ -1,6 +1,6 @@
 // Plan: observations -> tree pieces. Priority: LiDAR crowns, mapped trees and rows,
 // crowns found in the photo, then the region's ordinary habit where nothing is known.
-import {hashPoint,rng} from '../../core/rng.js';
+import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
 import {lengthOf,samples} from '../../core/line.js';
@@ -11,7 +11,7 @@ import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
 import {atWoodEdge,closedOn,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
-import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,PINES,SPECIES} from './species.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -33,6 +33,9 @@ function rowEnds(tile) {
   }
   return index;
 }
+
+/** Radius over height of a kind as it is modelled. */
+const spread=species=>{const [h,r]=FORM_SIZE[SPECIES[species][0]];return r/h;};
 
 function atRowEnd(ends,site,x,z,radius) {
   const bed=ends.nearest(x,z,5)?.bed;
@@ -101,6 +104,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // In the open too, what grew by itself is of the wild kinds of the place: no crape myrtle on a road bank, and in thorn country mesquite.
     const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
     species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    // Much wider than its kind grows, the survey says: it stood in the open for a hundred years, and is of a kind that spreads there.
+    if (!named && source==='lidar' && height>=8 && !cramped && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]) && radius/height>1.18*spread(species)) {
+      const wide=local.broad.filter(([s])=>spread(s)>Math.max(.39,spread(species)) && SPECIES[s][4]>=height*.8);
+      if (wide.length) species=weighted(random,wide);
+    }
     if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';

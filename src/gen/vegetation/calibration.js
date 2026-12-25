@@ -55,6 +55,12 @@ export const CALIBRATION={
   royalpalm:{far:[1,0.956,0.993,0.931],impostor:[1.151,1.124,1.143,1.054]},
   coconutpalm:{far:[1,0.984,1.007,0.957],impostor:[1.204,1.357,1.333,1.267]},
   datepalm:{far:[1,0.981,1.059,1.03],impostor:[1.151,1.363,1.401,1.436]},
+  mantle:{grow:.34,far:[1,1.082,1.061,1.119]},
+  redshoots:{grow:.38,far:[1,1.361,1.334,1.331]},
+  vine:{grow:.3,far:[1,1.409,1.432,1.54]},
+  youngpine:{grow:.33,far:[1,1.15,1.141,1.131]},
+  youngfir:{grow:.3,far:[1,1.368,1.338,1.285]},
+  cane:{grow:0.488,far:[1,1.237,1.164,1.195]},
 };
 export const scaleOf=(form,tier)=>CALIBRATION[form]?.[tier]?.[0] ?? 1;
 /** How much the cards that stay grow as the rest leave: size goes as keep^-grow. */

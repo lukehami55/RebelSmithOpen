@@ -154,7 +154,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   if (c==4.) turned=mix(turned,vec3(.45,.27,.15)*light*1.15,(1.-uLeaf)*(1.-s.x)*.9);
   // Young leaves are thin and yellow-green, on every tree of the place until weeks after it is full, on the early ones first.
   float young=(1.-step(.05,uAutumn))*max(1.-smoothstep(.2,.9,s.x),smoothstep(1.,.955,uLeaf)*(.6+.4*r));
-  turned*=mix(vec3(1.),vec3(1.42,1.26,.62),young);
+  turned*=mix(vec3(1.),vec3(1.2,1.17,.68),young);
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
 }

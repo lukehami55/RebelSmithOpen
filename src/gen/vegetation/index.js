@@ -10,6 +10,7 @@ import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {markTurf} from './turf.js';
+import {mownOf} from '../ground/mown.js';
 import {markLawns,markLots} from './lawn-marks.js';
 import {PALM} from './palms.js';
 import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
@@ -100,7 +101,8 @@ export function generateVegetation(tile) {
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form),origin:tile.origin}));
     markGround(tile,{trees:recipe.trees,beds:recipe.beds,rings},observations.site);
     if (tile.cover.data) {
-      markTurf(tile.cover,observations.site,observations.canopy);
+      const mown=mownOf(tile.vectors,tile.bounds);
+      markTurf(tile.cover,observations.site,observations.canopy,(x,z)=>!mown || mown.home(x,z)>0 || mown.town(x,z)>.4);
       markLawns(tile,observations.canopy,recipe.trees.filter(t=>CONIFERS.has(t.form) || evergreenLeaf(t.species)));
       markLots(tile);
       tile.fieldSurface?.mark(tile.cover);
