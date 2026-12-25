@@ -4,7 +4,7 @@
 // survey measured; it never asks for a form the measured roof rules out. All weights are general habits of American building
 // (field guides to house styles, the RECS shares of cladding by region and years), never a list of places.
 import {rng,hashPoint,hashString} from '../../core/rng.js';
-import {WALL,ROOF,mix,scale,rgb,luminance} from './style.js';
+import {WALL,ROOF,stuccoColour,mix,scale,rgb,luminance} from './style.js';
 import {WALLS,ROOFS,TRIM,TRIM_BRONZE,TRIM_SAND,TRIM_PAINTED,SHUTTERS,DOORS,nearest} from './palette.js';
 import {wallShares} from './tract.js';
 
@@ -318,15 +318,15 @@ export function edges(year,{siding,timber,wall},r) {
 export function wear(style,look,h,district,seed) {
   if (!look.win) return style;
   const r=rng((seed^0x3c0a)>>>0),out={...style,type:look.type},brick=()=>WALLS.brick[district.brick[Math.floor(r()*district.brick.length)%district.brick.length]],other=()=>WALLS.siding[district.siding[Math.floor(r()*district.siding.length)%district.siding.length]];
-  // Brick on a house of these years is a front as often as a wall: it turns the corner and stops, and the sides are boarded.
+  // Brick on a house of these years is a front as often as a wall: it turns the corner and stops, and the sides are boarded, or stucco where houses are.
   // In Texas the brick goes round the house.
-  if (look.brickfront && h.group!=='texas' && style.code===WALL.brick) {style={...style,code:WALL.lap,wall:other()};look.face={of:'brick',to:'eave',colour:out.wall};Object.assign(out,{code:WALL.lap,wall:style.wall});}
+  if (look.brickfront && h.group!=='texas' && style.code===WALL.brick) {const dry=/desert|california|florida/.test(h.group);style={...style,code:dry?WALL.stucco:WALL.lap,wall:dry?stuccoColour(r):other()};look.face={of:'brick',to:'eave',colour:out.wall};Object.assign(out,{code:style.code,wall:style.wall});}
   const siding=[WALL.lap,WALL.shake,WALL.batten].includes(style.code),masonry=style.code===WALL.brick || style.code===WALL.stone;
   if (look.white && siding) {out.wall=WALLS.siding[0];if (look.batten) out.code=WALL.batten;}
   // The stone skirt of a new stucco house stays as its finishes gave it.
   if (style.code!==WALL.stucco || h.year<1985 || look.face) out.wainscot=null;
   out.accent=null;
-  if (look.face && (siding || look.surround)) {
+  if (look.face && (siding || look.surround || look.face.colour)) {
     const of=look.face.of,to={sill:.95,half:1.24,floor:2.62,eave:99,mass:99}[look.face.to];
     // On the pieces that stand out alone the masonry goes round their corners.
     out.wainscot={code:WALL[of],colour:look.face.colour ?? (of==='brick'?brick():style.stone),height:to,mass:look.face.to==='mass'};
