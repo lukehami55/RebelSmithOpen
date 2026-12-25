@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
+import {planStation} from './trades.js';
+import {hydrate} from './plan.js';
 import {OPEN} from './openings.js';
 
 function station(w,d,extra={}) {
@@ -50,4 +52,12 @@ test('the watch room door and engine bays fit even on the shortest front',()=>{
     assert.ok(spans[0][0]>-width/2 && spans.at(-1)[1]<width/2);
     for (let i=1;i<spans.length;i++) assert.ok(spans[i][0]>spans[i-1][1]);
   }
+});
+
+test('a longer cross street wall does not move an adequate main entrance',()=>{
+  const p=hydrate(station(21,38).buildingPlan.buildings[0]);
+  const sides=Array.from({length:4},()=>({len:32,party:0,street:{weight:1,d:16}}));
+  assert.equal(planStation(p,sides).side,p.front);
+  sides[p.front].party=32;
+  assert.notEqual(planStation(p,sides).side,p.front);
 });

@@ -268,7 +268,9 @@ export function planStation(p,sides) {
     if (e.len<7.8 || e.facing<.86) continue;
     const side=sides?.[e.side],street=side?.street;
     if (side && side.party>side.len*.35 || e.side!==p.front && !(street?.weight>.7 && street.d<48)) continue;
-    const score=Math.min(24,e.len)*(e.side===p.front?1.1:1)*(street?.d<6?.65:1);
+    // Keep the street chosen by the frontage plan when it has enough
+    // room. A longer side wall alone is no reason to turn the engines.
+    const score=(e.side===p.front?1:0)+e.len/(1+e.len);
     if (score>best) {front=e;best=score;}
   }
   if (!front) return null;
