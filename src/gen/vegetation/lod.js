@@ -18,7 +18,7 @@ const SHRUB_SHADOW=70;
 /** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
 const TWIGS_LAST=3.7;
 /** With more of its leaves than this a tree hides its twigs: none are sent. On a far quad they are hidden sooner. */
-const SHED=.8,SHED_FAR=.55;
+const SHED=.7,SHED_FAR=.45;
 
 // Prototype attributes are shared by many instanced geometries: detach them before
 // disposing one, or three deletes GL buffers the others still use.

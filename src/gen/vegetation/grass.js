@@ -102,7 +102,7 @@ if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
   vec2 heads=lawnBloom(uDay);
   if (pick<.05*lawn.x*heads.x) grassOther=1;
   else if (pick>1.-.0075*heads.y*(.1+.9*lawn.z)*smoothstep(.4,.62,grassPatchy)) grassOther=2;
-  if (uLitter>.01 && fract(pick*17.3)<uLitter*lawnLeaves(grassLot)*(.012+(.3*grassTone.a))) grassOther=3;
+  if (uLitter>.01 && fract(pick*17.3)<uLitter*lawnLeaves(grassLot)*(.03+(.3*grassTone.a))) grassOther=3;
   if (grassRand<lawn.y*.8) grassTall*=.35;
   grassTall*=1.-.22*lawn.x+.18*lawn.z*(grassPatchy-.3);
   grassThick*=1.+.9*lawn.x;
@@ -138,7 +138,7 @@ if (grassOther>0) {
 // Use the same tufts for colour and growth. As individual blades shrink
 // below a pixel, retain the tuft colour and lose their lighting contrast.
 float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
-float grassRest=uDormant*lawnRest(grassLot);
+float grassRest=lawnRest(grassLot,uDormant);
 float grassDrift=mix(grassClump,grassPatchy,.57);
 if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,grassRest)*(1.+lawnStripe(grassXZ*uAnchor.xy+uAnchor.zw,grassLot,normalize(uEye.xz-grassXZ+1e-3),.01)*(1.-.6*grassRest));
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));

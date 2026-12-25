@@ -101,10 +101,10 @@ const turn=(d,a)=>[d[0]*Math.cos(a)-d[1]*Math.sin(a),d[0]*Math.sin(a)+d[1]*Math.
 /** Wood that falls with the leaves. */
 const STALK=.25;
 /** What winter shows of a shoot: twigs left and right of it that fork twice more, all sweeping toward its tip, down to the thickness of a
- *  straw. Seen across a street they are what a bare crown is made of: fine lines in a haze round the clear limbs. Drawn from
+ *  straw, as many on a card with many shoots as on one with few. Seen across a street they are what a bare crown is made of: fine lines in a haze round the clear limbs. Drawn from
  *  their own dice: how winter looks never moves a leaf. */
 function winter(m,k,at,l,main) {
-  const S=k.span,random=rng(Math.round(l*1e6)),thin=Math.sqrt(k.thick ?? 1),n=Math.max(4,Math.min(main?9:8,Math.round(l/S*19))),inside=p=>Math.abs(p[0])<S*.47 && p[1]>S*.01 && p[1]<S*.965;
+  const S=k.span,random=rng(Math.round(l*1e6)),thin=Math.sqrt(k.thick ?? 1),full=Math.min(1,8/k.shoots),n=Math.max(main?4:2,Math.round(Math.min(main?9:8,l/S*19)*(main?1:full))),inside=p=>Math.abs(p[0])<S*.47 && p[1]>S*.01 && p[1]<S*.965;
   /** A twig in three bends; shorter where the card ends. -> its joints */
   const grow=(p,d,side,length,r)=>{
     const line=[p];

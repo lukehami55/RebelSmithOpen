@@ -130,7 +130,7 @@ const KINDS={
     // (grass.js does the same to the blades). What is fed and watered keeps some green under the straw.
     float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
     gRest=seasonDormant()>0.?smoothstep(0.,.3+.27*gRich,seasonDormant())*(1.-.25*gRich):0.;
-    gRest*=lawnRest(gLot);
+    gRest=lawnRest(gLot,gRest);
     turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
@@ -270,7 +270,7 @@ const KINDS={
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
     float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
-    float gLitter=seasonWet().z*clamp(.05*gRaked+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
+    float gLitter=seasonWet().z*clamp((gLot<0.?.05:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+.3*A.z,0.,1.);
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`

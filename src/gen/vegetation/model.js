@@ -131,8 +131,9 @@ function placeSprays(tree,kind,random) {
       const aside=end?(random()-.5)*.5:turn*(.75+.55*random()),roll=(random()-.5)*2*(1-kind.face)*1.5;
       const up=norm(cross(flat,along)),side=add([flat[0]*Math.cos(roll),flat[1]*Math.cos(roll),flat[2]*Math.cos(roll)],up,Math.sin(roll));
       let dir=norm(add(add([along[0],along[1],along[2]],side,aside*1.15),[jitter(random,.16)[0],kind.droop*(.5+random()),jitter(random,.16)[2]]));
-      // Its leaves face the way out, so a twig at the edge lies across it: one that points at the eye is a streak.
-      if (!conifer) {const out=open(p);dir=norm(add(dir,out,-.75*dot(dir,out)));}
+      // Its leaves face the way out, so a twig at the edge leans across it: one that points at the eye is a streak. Not more, for bare it has to
+      // go on outward from its limb: laid right across, the twigs of winter are balls.
+      if (!conifer) {const out=open(p);dir=norm(add(dir,out,-.4*dot(dir,out)));}
       const l=kind.spray*(.74+.5*random())*(conifer && (o.tip<.01 || end)?1.06:1)*(conifer?clamp(.42+3.4*(1-p[1]/H),0,1):1),face=norm(add(add([0,1,0],open(p),conifer?0:.95),jitter(random,1),(1-kind.face)*(conifer?1.25:.95)));
       let right=cross(dir,face);right=len(right)<.2?perpendicular(dir,random()*6.28):norm(right);
       const from=add(p,dir,-l*.05);
