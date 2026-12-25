@@ -157,7 +157,7 @@ export function contour(mass,[w,n,e,s],cell,wanted,out,paint,buried=()=>false) {
     let x0=ax,y0=ay,z0=az,x1=ax+(axis===0?cell:0),y1=ay+(axis===1?cell:0),z1=az+(axis===2?cell:0);
     if (flip) {let t=x0;x0=x1;x1=t;t=y0;y0=y1;y1=t;t=z0;z0=z1;z1=t;}
     let f0=flip?vb:va,f1=flip?va:vb,b0=null,b1=null;
-    for (let t=0;t<9;t++) {
+    for (let t=0;t<6;t++) {
       const x=(x0+x1)/2,y=(y0+y1)/2,z=(z0+z1)/2;
       at.block=null;
       const f=depth(x,y,z);
