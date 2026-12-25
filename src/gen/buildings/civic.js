@@ -1,3 +1,4 @@
+import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox,cap} from './flat.js';
 import {pane,casing,OPEN} from './openings.js';
@@ -182,7 +183,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (service) pane(sink,e.F,door,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
   }
   // On clear wall over the way in, or standing on the edge of its canopy.
-  const name=entry?ownName(p):'';
+  // A pin for a meeting or tenant does not rename a mapped branch.
+  const branch=b.kind==='library' || b.kind==='post_office';
+  const name=entry?(branch && plain(b.name) || ownName(p)):'';
   if (name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
     if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
