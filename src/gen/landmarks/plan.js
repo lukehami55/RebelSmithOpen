@@ -30,7 +30,7 @@ export function planUpright(f,o) {
     case 'wind_turbine': return {kind:f.kind,height:clamp(f.height ?? o.top ?? 82,20,120),blade:clamp((Number(t['rotor:diameter']) || 0)/2 || (f.height ?? 82)*.52,6,62),seed,confidence:o.confidence};
     case 'chimney': return {kind:f.kind,height:clamp(o.top ?? 38,10,200),radius:clamp(o.radius ?? 1.6,.6,7),seed,confidence:o.confidence};
     case 'cooling_tower': return {kind:f.kind,height:clamp(o.top ?? (o.radius ?? 8)*(o.radius>25?2.6:1.4),5,160),radius:clamp(o.radius ?? 8,2,70),seed,confidence:o.confidence};
-    case 'silo': return {kind:f.kind,height:clamp(o.top ?? Math.max(12,(o.radius ?? 3)*4),6,60),radius:clamp(o.radius ?? 3,1.5,14),seed,confidence:o.confidence};
+    case 'silo': return {kind:f.kind,height:clamp(o.top ?? ((o.radius ?? 3)>=3.6?o.radius*1.75:Math.max(12,(o.radius ?? 3)*4)),4.5,60),radius:clamp(o.radius ?? 3,1.5,14),seed,confidence:o.confidence};
     case 'storage_tank': return {kind:f.kind,height:clamp(o.top && o.top<30?o.top:(o.radius ?? 5)>8?11:(o.radius ?? 5)*1.5,3,24),radius:clamp(o.radius ?? 4,1.2,50),seed,confidence:o.confidence};
     case 'flagpole': return {kind:f.kind,height:clamp(f.height ?? 9,5,40),seed,confidence:o.confidence};
     case 'billboard': return {kind:f.kind,height:clamp(f.height ?? 11,4,25),seed,confidence:o.confidence};

@@ -81,6 +81,8 @@ export function worshipSites(buildings,places=[],roofs) {
       best=b;gap=d;
     }
     if (!best) continue;
+    // A doubtful listing of a ministry among several sure ones of other trades rents a room there.
+    if (!gap && worship && p.confidence<.7 && !mapped(best) && places.filter(o=>o!==p && o.confidence>=.85 && !venue(o) && inside(o.x,o.z,best.outer)).length>1) continue;
     if (!gap && worship && generic(best) && best.area>=80 && best.area<6000 && !(best.levels>3 || best.height>18) && !pins.has(best)) pins.set(best,[]);
     if (pins.has(best)) pins.get(best).push(p);
   }

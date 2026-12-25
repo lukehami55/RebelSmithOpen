@@ -13,9 +13,9 @@ export function roadWearAt(cover,x,z) {
   return ((data[o]*(1-a)+data[o+dx]*a)*(1-b)+(data[o+dz]*(1-a)+data[o+dz+dx]*a)*b)/255;
 }
 
-/** The lane sheet (gen/roads/sections.js) is laid before the pavement's age is read: its green byte is filled in here. */
+/** The lane sheet (gen/roads/sections.js) is laid before the pavement's age is read: its green byte is filled in here, save on a bridge, which says its own. */
 export function sheetAge(packet,cover) {
-  if (packet) for (let i=0,p=packet.position,n=p.length/3;i<n;i++) packet.color[i*4+1]=Math.round(255*roadWearAt(cover,p[i*3],p[i*3+2]));
+  if (packet) for (let i=0,p=packet.position,n=p.length/3;i<n;i++) if (!packet.color[i*4+1]) packet.color[i*4+1]=Math.round(255*roadWearAt(cover,p[i*3],p[i*3+2]));
 }
 
 // A darker strip along a lane can be a reinstatement. Demand a run, neutral

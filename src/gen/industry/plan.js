@@ -154,7 +154,7 @@ export function reserve(tile,plan) {
     (tile.kitOutlines??=[]).push(shape);
     if (p.slot || p.terrainPile || ['siteTrailer','excavator','loader','dumpTruck'].includes(p.key)) (tile.industryStands??=[]).push({...shape,x:p.x,z:p.z});
     if (p.terrainPile) (tile.kitPads??=[]).push({outline:shape,plane:{x:p.x,z:p.z,y:p.y,sx:0,sz:0},ease:1.5});
-    if (p.terrainPile || p.rail || p.station || p.water || p.slot || p.key==='crane' || p.key==='rtg' || p.key==='conveyor') continue;
+    if (p.terrainPile || p.rail || p.station || p.water || p.slot || p.stored || p.key==='crane' || p.key==='rtg' || p.key==='conveyor') continue;
     if (overlaps(shape.box,tile.bounds,4)) (tile.kitPads??=[]).push({outline:shape,plane:{x:p.x,z:p.z,y:tile.rawHeight(p.x,p.z),sx:0,sz:0},ease:1.2});
   }
 }

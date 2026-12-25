@@ -19,6 +19,7 @@ import {ledgeGrid,ledgesOf} from './ledges.js';
 import {uprightProfile} from './profile.js';
 import {playProfile} from './play.js';
 import {smallRoofs} from './sheds.js';
+import {pumpRoofs} from './pumps.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
 
@@ -59,7 +60,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],pumps=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -91,7 +92,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo,limit);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play},pause));
+    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play,pumps},pause));
     stats.ms.total=since(began);
     return result;
   }
@@ -180,7 +181,7 @@ export class LidarSource {
     stats.ms.interpret=Math.round(spent+performance.now()-t);
     return result;
   }
-  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright=[],play=[]},rest) {
+  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright=[],play=[],pumps=[]},rest) {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
     const points=gatherPoints(decoded,frame,roofBox);
     if (points.n<60) return null;
@@ -229,9 +230,11 @@ export class LidarSource {
     for (const p of play) {const found=playProfile(points,p.ring,density,roofed);if (found) grounds[p.id]=found;}
     // Garden sheds and the like behind the homes.
     const sheds=buildings.some(b=>b.area>60 && b.area<700)?smallRoofs(points,footprints.at,grow(bounds,SHED_PAD),density):[];
+    // Roofs over the pumps of the filling stations asked about.
+    const canopy=pumpRoofs(points,footprints.at,pumps,roofBox,density,buildings);
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,wires,vehicles,stats,...(debug?{model,points}:{})};
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,pumps:canopy,wires,vehicles,stats,...(debug?{model,points}:{})};
   }
 }
 

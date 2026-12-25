@@ -37,6 +37,7 @@ import {tradeTop} from './trades.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
+import {farTank} from './tanks.js';
 
 // What each covering averages to once its courses are below a pixel (see shaders/wall.js and roof.js).
 const MORTAR=[.36,.34,.31];
@@ -351,11 +352,7 @@ function farBlock(sink,p,tile,plan) {
       block(sink,p,{base:y-.3,floor:y,top:y,roofY:y,roof,colour:()=>[.25,.23,.2]});
       return;
     }
-    case 'tank': {
-      const h=Math.max(3,Math.min(26,p.f.height || Math.sqrt(p.f.area/Math.PI)*1.3));
-      block(sink,p,{base,floor:g.lo,top:g.lo+h,roofY:g.lo+h,roof:[.5,.49,.46],colour:()=>[.5,.49,.46],eps:.7});
-      return;
-    }
+    case 'tank': farTank(sink,p,tile);return;
     case 'garage': case 'shed': case 'strip-garage': {
       const floor=g.hi+.04,h=kind==='shed'?2.2:2.6,W=p.reg.box[2]-p.reg.box[0],D=p.reg.box[3]-p.reg.box[1],solids=pitchedSolids(p,{eave:h,slope:Math.min(p.district.pitch,2.4/(Math.min(W,D)/2)),over:.25,cover:.9});
       const c=farWall(style.code,style.wall);

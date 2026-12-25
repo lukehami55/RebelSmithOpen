@@ -9,6 +9,7 @@ import {behind,outward,past,planJoints,reachOf} from '../roads/joints.js';
 import {medianDecks,medianHalves} from '../roads/medians.js';
 import {insideRing} from '../../world/clearance.js';
 import {isMinor} from '../roads/network.js';
+import {roadFinish} from '../roads/surface.js';
 import {SpanKit} from '../roads/span-kit.js';
 import {terminal} from '../roads/terminals.js';
 import {deckWalks,walkStrips} from '../roads/deck-walks.js';
@@ -57,7 +58,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   for (const [edge,{region}] of regions) {
     if (!overlaps(edge.box,bounds,edge.half+24) || edge.foot && low(edge)) continue;
     const local=clip.intersect(indoors(edge,region),rect);
-    if (local.length) meshes.push(...slab(local,bounds,(x,z)=>structures.height(edge,x,z),liftOf(edge),edge.middle || edge.link?2:4));
+    if (local.length) meshes.push(...slab(local,bounds,(x,z)=>structures.height(edge,x,z),liftOf(edge),edge.middle || edge.link?2:4,[roadFinish(edge)===3?3:0,8+(edge.deckAge ?? .47)]));
     outline(edge,indoors(edge,region));
     girders(edge);
     for (const end of ['a','b']) abutment(edge,end);
@@ -393,13 +394,14 @@ function parapetFinish(mesh,at,p,r,l,station,start,end) {
   }
 }
 
-/** Top and underside of a deck region, following a height function. */
-function slab(region,bounds,height,lift=()=>LIFT,cell=4) {
+/** Top and underside of a deck region, following a height function. pave: what the top is paved with, and 8 + how worn it is (render/ground-materials.js). */
+function slab(region,bounds,height,lift=()=>LIFT,cell=4,pave=[0,8.47]) {
   const surface=meshRegion(region,bounds,cell),count=surface.p.length/2;
   if (!surface.i.length) return [];
   const position=new Float32Array(count*3),normal=new Int16Array(count*3),under=new Float32Array(count*3),down=new Int16Array(count*3);
-  const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity],uv=new Float32Array(count*2);
   for (let k=0;k<count;k++) {
+    uv.set(pave,k*2);
     const x=surface.p[k*2],z=surface.p[k*2+1],h=height(x,z),y=h+lift(x,z),gx=height(x+1,z)-h,gz=height(x,z+1)-h,l=Math.hypot(gx,1,gz);
     position.set([x,y,z],k*3);under.set([x,y-SLAB,z],k*3);
     normal.set([-gx/l,1/l,-gz/l].map(v=>Math.round(v*32767)),k*3);down.set([0,-32767,0],k*3);
@@ -408,6 +410,6 @@ function slab(region,bounds,height,lift=()=>LIFT,cell=4) {
   const Index=count>65535?Uint32Array:Uint16Array,flip=[];
   for (let k=0;k<surface.i.length;k+=3) flip.push(surface.i[k],surface.i[k+2],surface.i[k+1]);
   const common={uv:null,color:null,receiveShadow:true,lod:'all'};
-  return [{...common,material:'deck',position,normal,index:new Index(surface.i),castShadow:false,bounds:box},
+  return [{...common,uv,material:'deck',position,normal,index:new Index(surface.i),castShadow:false,bounds:box},
     {...common,material:'bridge',position:under,normal:down,index:new Index(flip),castShadow:true,bounds:[box[0],box[1]-SLAB,box[2],box[3],box[4]-SLAB,box[5]]}];
 }

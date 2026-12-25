@@ -57,6 +57,11 @@ export const worksModels={
   siltFence(m) {m.box(.035,.71,6,0,.31,0,tyre);for (const z of [-2.95,0,2.95]) m.box(.065,1.02,.07,.045,.36,z,wood);},
   lumber(m) {for (let i=0;i<5;i++) m.box(2.12,.233,5,0,.19+i*.27,0,wood);
     for (const z of [-1.65,1.65]) m.box(2.14,1.38,.065,0,.7,z,frame);},
+  pallets(m) {for (const z of [-.63,.63]) {
+    for (const x of [-.52,0,.52]) m.box(.1,.1,1.2,x,.05,z,wood);
+    m.box(1.2,.04,1.2,0,.12,z,wood).box(1.1,1.34,1.12,0,.81,z,body);
+    for (const y of [.55,1.02]) m.box(1.12,.05,1.14,0,y,z,frame);
+  }},
   pipes(m) {for (let row=0;row<3;row++) for (let i=0;i<3-row;i++) {
     const x=(i-(2-row)/2)*.79,y=.42+row*.65;m.bar([x,y,-3],[x,y,3],.40,steel,10);
     m.bar([x,y,-2.95],[x,y,2.95],.358,frame,10,true);

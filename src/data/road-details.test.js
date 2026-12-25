@@ -12,6 +12,7 @@ async function joined(flags=[],extra={}) {
   const v=readWays(new Map([['a',segment]]),origin,[-32,-32,256,256]);
   const facts=new RoadFacts();
   facts.trolleys=async()=>new Set();
+  facts.pave.bucket=async()=>null;
   facts.bucket=async()=>({ways:new Map([[42,{tags:{tunnel:'yes',surface:'brick',embankment:'yes'}}]])});
   await facts.join(v.roads,origin,new AbortController().signal);
   applyTunnelFacts(v);

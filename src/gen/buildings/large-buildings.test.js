@@ -4,7 +4,8 @@ import {Sink} from './mesh.js';
 import {FINISH,WALL,ROOF} from './style.js';
 import {OPEN} from './openings.js';
 import {frame} from './poly.js';
-import {buildCivic,buildChurch,buildTank} from './civic.js';
+import {buildCivic,buildChurch} from './civic.js';
+import {buildTank,farTank,tankForm} from './tanks.js';
 import {towerBalconies} from './highrise.js';
 import {buildSkyways,farSkyways} from './skyways.js';
 import {loft,ribs} from './parts-emit.js';
@@ -130,6 +131,22 @@ test('round roofs have upright crown normals and continuous ribs',()=>{
     const shell=tank.output().meshes.find(q=>q.lod==='all');
     assert.ok(shell.normal.some((v,i)=>i%3===1 && v>0 && v<32767));
     assert.ok(Math.abs(shell.bounds[4]-height)<1e-4);
+  }
+});
+
+test('round buildings are told by slenderness and by the land around them, alike near and far',()=>{
+  const at=(r,height,zone={},kind='')=>tankForm({seed:1,b:{kind},f:{area:Math.PI*r*r,height,zone}});
+  assert.equal(at(5,9).trade,'bin');assert.equal(at(3,18).trade,'silo');
+  assert.equal(at(5,22,{residential:true}).trade,'standpipe');
+  assert.equal(at(12,14,{industrial:true}).trade,'tank');assert.equal(at(12,14,{},'storage_tank').trade,'tank');
+  // Without a height a bin of that girth still is one.
+  assert.equal(at(5,0).trade,'bin');
+  for (const height of [9,20]) {
+    const p={...hall(),f:{area:78,height}},near=new Sink(),far=new Sink();
+    buildTank(near,p,tile);farTank(far,p,tile);
+    const a=near.output().meshes.find(q=>q.lod==='all'),b=far.output().meshes[0];
+    assert.ok(Math.abs(a.bounds[4]-b.bounds[4])<.25,`${a.bounds[4]} ${b.bounds[4]}`);
+    assert.ok(b.index.length/3<160);
   }
 });
 

@@ -12,7 +12,7 @@ import {specLines} from '../streets2/lines.js';
 import {bayOf} from './sides.js';
 import {shoulderOnly,turnGuide} from './turn-paint.js';
 import {turnOffset} from './slip-turn.js';
-import {roadFinish} from './surface.js';
+import {CHIPS,isOverlaid,roadFinish} from './surface.js';
 import {hashString} from '../../core/rng.js';
 export {sidesAt};
 
@@ -269,7 +269,7 @@ function wNoise(x,z) {
 }
 /** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; slabs of concrete; a shoulder, where nobody
  *  drives; and from `lane` up its number across the road (three bits), so that lanes side by side do not wear alike. */
-export const SHEET={joint:1,slab:2,shoulder:4,lane:8},STEP=4,ROOM=16;
+export const SHEET={joint:1,slab:2,shoulder:4,lane:8,overlaid:64,chips:128},STEP=4,ROOM=16;
 /**
  * The lane sheet: one ribbon over every lane between adjacent lines, which darkens the pavement the way years of use do
  * (render/lane-sheet.js draws it: the oil strip, the joints between lanes, sealed cracks, patches, the cuts of a concrete road).
@@ -280,7 +280,7 @@ export const SHEET={joint:1,slab:2,shoulder:4,lane:8},STEP=4,ROOM=16;
 function laneSheet(wear,edge,lines,j,s0,s1) {
   if (s1-s0<8) return;
   const finish=roadFinish(edge);
-  if (finish && finish!==3 || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
+  if (finish && finish!==3 && finish!==CHIPS || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
   const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
   const mid=(s0+s1)/2;
   // A lane bounded by the kerb, not a line: the pavement's edge (less its gutter) bounds it. An unmarked two-way street: its middle.
@@ -314,7 +314,7 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     const stop=forward?wear.brakeB:wear.brakeA;
     // On a wide street without lane lines people drive beside its middle and park along the rest.
     const inner=!edge.oneway && gap>5.2?(forward?s=>A(s)+2:s=>B(s)-2):s=>(A(s)+B(s))/2;
-    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:0)|(shoulder?SHEET.shoulder:0)|(k&7)*SHEET.lane;
+    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:finish===CHIPS?SHEET.chips:isOverlaid(edge)?SHEET.overlaid:0)|(shoulder?SHEET.shoulder:0)|(k&7)*SHEET.lane;
     const put=list.map(v=>{
       const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
       const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
@@ -323,7 +323,7 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     });
     const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
       wear.uv.push(o-w.c,w.at);
-      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,.47,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
+      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,edge.bridge?edge.deckAge ?? .47:0,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
     });
     for (let i=1;i<put.length;i++) {
       const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.c+v.x-v.dz*v.c)/2,mz=(u.z+u.dx*u.c+v.z+v.dx*v.c)/2;

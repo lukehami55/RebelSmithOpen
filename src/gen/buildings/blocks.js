@@ -15,7 +15,8 @@ import {hydrate} from './plan.js';
 import {buildParts} from './parts.js';
 import {buildTrade} from './trades.js';
 import {buildSlips,carport} from './special.js';
-import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildTank,buildOutbuilding} from './civic.js';
+import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildOutbuilding} from './civic.js';
+import {buildTank} from './tanks.js';
 
 export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);

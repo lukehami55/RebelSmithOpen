@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {C,at,box,clipped,slab,merge,tint} from './props-shapes.js';
+import {C,at,box,clipped,disc,merge,rod,slab,tint} from './props-shapes.js';
 import {cols,rows} from './props-atlas.js';
 
 const rectangle=(w,h)=>[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
@@ -48,6 +48,9 @@ export function signKinds(make) {
       ['sign.chevron'+k,make([post(2.0),slab(clipped(.457,.61,.02),.012,C.galv,0,1.62,.005),face(sheet(clipped(.457,.61,.02),33,0,1.62,.012))],140)]])),
     // A post with a button of glass on it, white on the right-hand side of the road.
     'sign.delineator':make([box(.055,1.42,.03,C.galv,0,.5,0),slab(clipped(.085,.2,.02),.012,'#d9dedb',0,1.1,.018)],110),
+    // Corrugated steel, fifteen inches across, out of the bank and into the ditch: rolled rings, a rolled rim, dark within.
+    'road.culvert':make([rod([0,.19,-1],[0,.19,.2],.186,C.steel,16),...Array.from({length:6},(_,i)=>rod([0,.19,.13-.12*i],[0,.19,.17-.12*i],.196,C.steel,16)),
+      rod([0,.19,.19],[0,.19,.222],.2,C.galv,16,.194),disc(.2,C.steel,0,.19,.221,16),disc(.174,'#0b0d0d',0,.19,.224,16)],90),
     'sign.arrows':make([post(1.9).translate(-.4,0,0),post(1.9).translate(.4,0,0),slab(clipped(1.2192,.6096,.03),.012,C.galv,0,1.55,.005),sheet(clipped(1.2192,.6096,.03),34,0,1.55,.012)],150),
     'sign.oneway':sign(clipped(.9144,.3048,.024),18,2.3,2.38,140,true),
     'sign.parking':sign(clipped(.305,.457,.02),19,2.15,2.3,120,true)

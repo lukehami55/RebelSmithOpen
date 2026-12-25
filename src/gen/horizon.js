@@ -62,7 +62,8 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
   // The state names what its roads are made of (roads/pavement.js).
-  if (level===0 && vectors?.roads.length) held.housing=await housingFor(bounds,origin,signal).catch(spare(null));
+  if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([housingFor(bounds,origin,signal).catch(spare(null)),
+    source.roadFacts?.stones(vectors.roads,origin,signal).catch(()=>signal?.throwIfAborted())]);
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon,heights[(n*n-1)/2]);
   let fields=null;

@@ -83,7 +83,8 @@ export function premisesOf(records,places) {
     }
     if (!best || least>0 && (confidence<.9 || next<least+7) || !takes(best,q.trade,q.chain,
       // A sure pin within the walls and the trade in the very name: nobody washes cars in a living room.
-      (least===0 || best.f.area>=180) && confidence>=.9 && NAMED[q.trade.type]?.test(fold(q.place.name)))) continue;
+      // Nor does a chain with a drive-through or pumps keep house: its record inside an outline of a shop's size settles it.
+      (least===0 || best.f.area>=180) && confidence>=.9 && (NAMED[q.trade.type]?.test(fold(q.place.name)) || least===0 && q.chain && best.f.area>=150 && Boolean(recipeFor(q.place)?.drive || recipeFor(q.place)?.fuel)))) continue;
     if (!hold.has(best)) hold.set(best,[]);
     hold.get(best).push({...q,d:least});
   }

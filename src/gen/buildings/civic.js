@@ -27,7 +27,6 @@ import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
 import {wharfWall} from './waterfront.js';
 import {courtPrisms} from './parts-roof.js';
-import {tankStairs} from '../landmarks/tank-stairs.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
@@ -354,40 +353,6 @@ function storeOf(p,plan) {
   return e && e.k>.3?{e:e.e,floor:best.q.floor ?? Infinity,door:best.q.door}:null;
 }
 const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
-
-// Follow the cap's slope with the normals. Shared rings let the specular
-// highlight travel smoothly over the dome, all the way to a single apex.
-function tankCap(b,x,z,y,r,silo,colour) {
-  const n=28,rows=silo?4:1,rise=silo?.7:.18,extra=[FINISH.metal,0];
-  const base=b.count,apex=b.vertex(x,y+rise*r,z,0,1,0,0,0,colour,extra);
-  for (let j=0;j<rows;j++) {
-    const a=j*Math.PI/(2*rows),w=Math.cos(a),h=Math.sin(a);
-    const ny=silo?h:1,nr=rise*w,len=Math.hypot(ny,nr),tone=scale(colour,.84+.16*h);
-    for (let i=0;i<n;i++) {
-      const t=i*2*Math.PI/n,c=Math.cos(t),s=Math.sin(t);
-      b.vertex(x+r*w*c,y+rise*r*h,z+r*w*s,c*nr/len,ny/len,s*nr/len,0,0,tone,extra);
-    }
-  }
-  for (let j=0;j<rows;j++) for (let i=0;i<n;i++) {
-    const a=base+1+j*n+i,d=i+1===n?a+1-n:a+1;
-    if (j===rows-1) b.tri(a,apex,d);
-    else {b.tri(a,a+n,d);b.tri(d,a+n,d+n);}
-  }
-}
-
-export function buildTank(sink,p,tile) {
-  const g=gradeAlong(tile,p.reg.ring),[x,z]=centroid(p.reg.ring),r=Math.sqrt(p.f.area/Math.PI),top=p.f.height || (p.f.area<90?r*4.2:r*1.3),b=sink.buf('bldgTrim'),silo=top>r*2.6,h=Math.max(2.5,Math.min(30,top)-(silo?r*.7:r*.18));
-  const c=silo?(p.seed%3?rgb('#b9b6ad'):rgb('#44577a')):rgb('#c3c1b8'),x2=[silo && p.seed%3?FINISH.concrete:FINISH.metal,0];
-  post(b,x,z,g.lo-.4,g.lo+h,r,r,28,c,x2,false);
-  tankCap(b,x,z,g.lo+h,r,silo,silo?rgb('#a7a9a6'):scale(c,.95));
-  if (silo) {
-    const n=sink.near('bldgTrim',FADE.fine),hoop=scale(c,.6);
-    for (let y=1;y<h;y+=.9) post(n,x,z,g.lo+y,g.lo+y+.05,r+.02,r+.02,28,hoop,[FINISH.metal,FADE.fine],false);
-  } else {
-    tankStairs(sink,x,z,g.lo,r,h,p.seed,scale(c,.6));
-  }
-  sink.colliders.push({type:'cylinder',x,z,r,y0:g.lo-1,y1:g.lo+h,kind:'building'});
-}
 
 /** Detached garages, sheds, long garage rows. */
 export function buildOutbuilding(sink,p,tile) {
