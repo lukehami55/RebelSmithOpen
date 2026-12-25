@@ -68,6 +68,14 @@ test('a yard nobody mapped is found, and the tiles it crosses agree on it',()=>{
   assert.ok(seen>80,`${seen}`);
 });
 
+test('a grey face is no yard, however grey',()=>{
+  const {t}=tile(0),read=()=>readHardGround(t,{taken:[rectRegion([0,150,512,158])],paved:[rectRegion([0,150,512,158])]});
+  t.rawHeight=x=>x*.05;
+  assert.ok(read()?.all.length);
+  t.rawHeight=x=>x*.9;
+  assert.equal(read(),null);
+});
+
 test('dormant turf is no gravel: as green for its red as the turf of the picture; gravel is neutral, soil redder, deserts their own',()=>{
   // Seen at a hospital lawn in Pennsylvania, a yard in Illinois, a feedlot in Idaho.
   const lawn={...yard,veg:.45,vegWide:.5,warm:.22,warmWide:.22,chroma:.23,fresh:-.06,lawn:-.03,near:.56,work:0,hall:.11};

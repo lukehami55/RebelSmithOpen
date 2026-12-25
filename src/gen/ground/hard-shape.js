@@ -52,3 +52,7 @@ export function beyondVerge(kept,sure,street,reach,sum) {
   }
   for (let o=0;o<kept.length;o++) if (kept[o] && street[o]<=VERGE && !sure(o) && !(near && near[o]<JOIN)) kept[o]=0;
 }
+
+const STEEPEST=.55; // metres of rise to the metre, over 8 m
+/** Is the ground at x,z steeper than anybody paves? The grey of a cliff or a cut is no yard. */
+export const bank=height=>(x,z)=>Boolean(height) && Math.hypot(height(x+4,z)-height(x-4,z),height(x,z+4)-height(x,z-4))/8>STEEPEST;
