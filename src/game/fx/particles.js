@@ -101,7 +101,7 @@ void main(){
     // Holes open upward and as it dies, so a tongue breaks into wisps.
     float t=body*(1.25-.55*rise)-(1.-m)*(.22+.75*rise)-(1.-k)*.22*rise-u*u*.75;
     t=clamp(t*1.75,0.,1.)*smoothstep(0.,.1,u)*smoothstep(0.,.14,rise);
-    c=ramp(t*heat*(.92-.3*rise));
+    c=ramp(t*heat*(.92-.3*rise))*mix(1.,.75,uDark);
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -149,7 +149,8 @@ void main(){
       // Bulges burn first and longest; then the outside goes to soot and the fire is seen in the folds.
       float t=heat*(1.32-.42*r)-.3+bump*mix(-.35,.72,smoothstep(.25,.75,heat));
       float lit=smoothstep(.03,.34,t);
-      c=mix(c,petrol(t),lit);
+      // Whoever films by night holds the fire, not the dark: it keeps its yellow and its folds, and only the heart is white.
+      c=mix(c,petrol(t)*mix(1.,.55,uDark),lit);
       a=min(1.,a*(1.+.6*lit));
     }
   } else {
@@ -168,7 +169,7 @@ void main(){
     c+=max(vColor.rgb,vec3(.17,.15,.14)*uDark)*vGlow*(.4+.5*m)*mix(1.,.35+1.1*side(N,l),min(1.,length(vGlowAt))*uDark);
     if(kind>1.5){
       float t=heat*(1.-smoothstep(0.,.8,u)*1.1)-r*.34+(n-.5)*1.25+(m-.5)*.6;
-      c=mix(c,ramp(t),smoothstep(.1,.42,t));
+      c=mix(c,ramp(t)*mix(1.,.7,uDark),smoothstep(.1,.42,t));
       a=min(1.,a*(1.+smoothstep(.2,.6,t)));
     } else if(heat>.0){ // lit from below by the fire it left, and only while it is close to it
       float under=smoothstep(.5,-.8,q.x*vTurn.y+q.y*vTurn.x)*(.45+.55*dens);
