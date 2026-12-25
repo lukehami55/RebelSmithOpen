@@ -36,6 +36,15 @@ The National Park Service releases the following collections into the public dom
 * peepers from [SpringPeepersMarch2012](https://freesound.org/people/kvgarlic/sounds/149493/) by kvgarlic.
 * chime from [Tolling Bell](https://freesound.org/people/SamuelGremaud/sounds/454855/) by SamuelGremaud.
 
+Each sole strip holds six separate contacts from a CC0 source, spaced 400 ms apart. The cuts are band-limited and matched by A-weighted energy.
+
+* sole-hard from [Concrete footsteps](https://freesound.org/people/seth-m/sounds/271039/) by seth-m.
+* sole-grass from [Hiking Boot Footsteps on Grass](https://freesound.org/people/Fission9/sounds/521587/) by Fission9, layered boot and grass Foley.
+* sole-gravel from [Slow sneaker steps on dirt and gravel](https://freesound.org/people/felix.blume/sounds/705738/), sole-step_dirt from [Sneakers on a sandy gravel path](https://freesound.org/people/felix.blume/sounds/705746/) and sole-step_sand from [Sneakers on desert sand](https://freesound.org/people/felix.blume/sounds/705513/), all by felix.blume.
+* sole-step_wood from [Male footsteps on wood floor 3](https://freesound.org/people/FOSSarts/sounds/740291/) by FOSSarts.
+* sole-step_ice from [Walking snow and ice](https://freesound.org/people/kvgarlic/sounds/784346/) by kvgarlic.
+* sole-water from [Splashing Footsteps Shallow Water](https://freesound.org/people/ChristopherJngs/sounds/861369/) by ChristopherJngs.
+
 ## Archive recordings dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 * From [Sunset Editorial, Explosions](https://archive.org/details/SSE_Library_EXPLOSIONS), USC. The REAL folder's Grenade explodes (shock), Dynamite explosion (echo) and Explosion with falling debris (shower).

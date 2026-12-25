@@ -9,6 +9,21 @@ export function footstepKind(w) {
   return kind==='wood'?'step_wood':kind;
 }
 
+// Six independently recorded contacts in each strip. Draw without
+// replacement. The next strip must not begin with the previous last shoe.
+export const stepPeriod=.4;
+export function nextStep(state) {
+  if (!state.left) state.left=63;
+  let choices=state.left & ~(1<<state.last);
+  if (!choices) choices=state.left;
+  let n=0;
+  for (let i=0;i<6;i++) if (choices & (1<<i)) {
+    if (Math.random()*++n<1) state.last=i;
+  }
+  state.left&=~(1<<state.last);
+  return state.last;
+}
+
 // Roll level and centre Hz, tread noise level and cutoff Hz, rubber squeal.
 const hard=[.36,240,0,1500,1],grass=[.13,180,.11,1050,.03];
 const tyres={

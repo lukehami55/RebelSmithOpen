@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {footstepKind,passingTraffic,tyreMix,treadSound} from './contact.js';
+import {footstepKind,nextStep,passingTraffic,tyreMix,treadSound} from './contact.js';
 import {dieselLoop} from './exterior.js';
 
 test('heavy vehicle release follows a stop and trailer noise follows the articulated axle',()=>{
@@ -38,6 +38,15 @@ test('the road and range rate set the tyre sound, independent of engine load',()
   const base=step();car.z-=1.4;assert.ok(step()>base);
   car.z+=1.4;assert.ok(step()<base);
   eye.z=car.z;car.z+=16;assert.equal(step(),base);
+});
+
+test('each surface exhausts its six soles without repeating at the join',()=>{
+  const deck={last:-1};
+  for (let pass=0;pass<20;pass++) {
+    const last=deck.last,takes=Array.from({length:6},()=>nextStep(deck));
+    assert.notEqual(takes[0],last);
+    assert.deepEqual(takes.sort(),[0,1,2,3,4,5]);
+  }
 });
 
 import {oneShot} from './synth.js';

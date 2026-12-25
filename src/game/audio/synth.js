@@ -184,10 +184,20 @@ const SHOTS={
   chirp3:[.7,(t,n,l,h,p)=>t<.3?Math.sin(TAU*(4200*p*t-2400*t*t))*.35*Math.sin(Math.PI*t/.3):t>.4 && t<.62?Math.sin(TAU*3000*p*t)*.3*Math.sin(Math.PI*(t-.4)/.22):0],
 };
 export const KINDS=Object.keys(SHOTS);
+export const stepKind=kind=>/^(hard|grass|water|gravel|step_.*)$/.test(kind);
+
 export function oneShot(kind,rate,variant=0) {
   const [seconds,f,cut]=SHOTS[kind],n=Math.round(rate*seconds),d=new Float32Array(n),r=noiseSource(kind.length*7919+variant*104729+11),p=1+(variant-1)*.07;
   let low=0;
   for (let i=0;i<n;i++) {const w=r();low+=(w-low)*.07;d[i]=Math.tanh(f(i/rate,w,low,w-low,p));}
+  // Keep offline shoes in the same band as the recorded soles.
+  if (stepKind(kind)) {
+    const k=1-E(-TAU*2250/rate);
+    let a=0,b=0,c=0;
+    for (let i=0;i<n;i++) {
+      a+=(d[i]-a)*k;b+=(a-b)*k;c+=(b-c)*k;d[i]=c;
+    }
+  }
   if (cut) { // two poles that close as it goes
     let a=0,b=0,k=0;
     for (let i=0;i<n;i++) {if (!(i&31)) k=1-E(-TAU*cut(i/rate)/rate);a+=(d[i]-a)*k;b+=(a-b)*k;d[i]=b;}

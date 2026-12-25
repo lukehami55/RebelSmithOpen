@@ -1,7 +1,7 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
 // Start on the first gesture. Outdoor recordings join after play begins.
 import {FIRES,KINDS,engineBlend,engineSet,hornLoop,motorLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
-import {footstepKind,panOf,tyreMix} from './audio/contact.js';
+import {footstepKind,nextStep,panOf,stepPeriod,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
 
@@ -24,7 +24,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,town=.4,heard={t:-9,x:0,z:0},surfaceName='road',engineOn=false,startUp=0,pull=0,lastGear=1,shifting=0,letGo=9;
   const blendNow=[];
-  const tyres={};
+  const tyres={},steps={};
   const buffer=(key,make)=>{
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
     return buffers.get(key);
@@ -99,9 +99,9 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     } catch {ctx=null;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
-  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,material=kind,layer=layers[material]}={}) {
+  function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,shoe=null,material=kind,layer=layers[material]}={}) {
     if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
-    const key=kind+variant,recorded=kind==='door' && N.exterior.mix?.door;
+    const key=kind+variant,recorded=shoe || kind==='door' && N.exterior.mix?.door;
     if (!recorded && worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
     s.buffer=recorded || buffer(key,()=>oneShot(kind,ctx.sampleRate,variant));
@@ -128,7 +128,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
       }
       voices.add(node);
       node.onended=()=>{voices.delete(node);if (!--playing) tail.disconnect();};
-      node.start(at);
+      if (shoe) node.start(at,(shoe.duration-6*stepPeriod)/2+variant*stepPeriod,stepPeriod);
+      else node.start(at);
     }
     let playing=take?2:1;
     g.gain.value=v;
@@ -178,9 +179,12 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (near>.05 && !under) {const f=N.muffle.frequency,t=ctx.currentTime+go+.07;f.cancelScheduledValues(t);f.setTargetAtTime(lerp(9000,650,Math.min(1,near)),t,.02);f.setTargetAtTime(20000,t+.25+near*.9,.55+near*.5);}
   }
   function footstep(w) {
-    if (!w.grounded || w.swimming) return;
-    const kind=footstepKind(w),gain=clamp(.45+w.speed*.1,.4,1.1);
-    play(kind,{gain:kind==='water'?gain*.7:kind==='hard'?Math.min(1.85,gain*2.6):gain,rate:w.steps%2 ? .97 : 1.03});
+    if (!w.grounded || w.swimming || !N || muted || paused || !level || !shares.around || globalThis.document?.hidden) return;
+    const kind=footstepKind(w),variant=nextStep(steps[kind] ??= {last:-1});
+    const shoe=N.exterior.clips?.get('sole-'+kind);
+    const weight=kind==='grass'?.55:kind==='water'?.83:1;
+    const gain=weight*clamp(.44+w.speed*.105,.42,1.02)*(.87+.26*Math.random());
+    play(kind,{shoe,variant,gain:gain*(shoe?.74:.48),rate:w.steps%2?.976:1.024,later:Math.random()*.026});
   }
   /** state: see index.js soundState(). */
   function update(dt,st) {
@@ -200,7 +204,10 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     letGo=pull<was-.004 && was>.45?0:letGo+dt;
     const load=pull,shares8=engineBlend(clamp(fire,20,900),blendNow),on=Math.sin(load*1.5708),off=Math.cos(load*1.5708);
     if (N.cylinders) {
-      const idle=world?1+1.1*(1-smoothstep(.13,.42,revs))*(1-load):1;
+      // A paired exterior/cabin idle measured about 15 dBA apart. The
+      // cabin filter already takes out about 3 dB. Release under load.
+      const coast=(1-smoothstep(.13,.42,revs))*(1-load);
+      const idle=world?(1+1.1*coast)*(st.inCar?1-.77*coast:1):1;
       N.cylinders.forEach(([shut,open],i)=>{
         const w=shares8[i];
         if (w>0) {const k=clamp(fire/FIRES[i],.25,3);set(shut.s.playbackRate,k,.03);set(open.s.playbackRate,k,.03);}
