@@ -55,7 +55,16 @@ export function nearestGroup(groups,x,z) {
   return best;
 }
 
-/** -> {year(x,z), spread(x,z), state(x,z), at(x,z)} for a box of the world, or null where the table says nothing. */
+// Three groups' centres (some 4,500 people) within 3 km: about 400 people a square mile, near the census's own line for an urban area.
+const TOWN=3000,CROWD=3;
+/** Pure: do the people round x,z live as in a town? Works and shopping streets count with the town they lie in. */
+export function inTown(groups,x,z) {
+  let n=0;
+  for (const g of groups) if ((g.x-x)**2+(g.z-z)**2<TOWN*TOWN && ++n>=CROWD) return true;
+  return false;
+}
+
+/** -> {year(x,z), spread(x,z), state(x,z), town(x,z), at(x,z)} for a box of the world, or null where the table says nothing. */
 export async function housingFor([w,n,e,s],origin,signal) {
   const h=await readHead(signal);
   // In the country the centre of a group lies far off: look further until every corner is nearer to a group than the look reached,
@@ -66,7 +75,7 @@ export async function housingFor([w,n,e,s],origin,signal) {
     for (let j=Math.floor(south)-h.south;j<=Math.floor(north)-h.south;j++) for (let i=Math.floor(west)-h.west;i<=Math.floor(east)-h.west;i++) jobs.push(cell(h,j,i,signal));
     const groups=(await Promise.all(jobs)).flat().filter(g=>g.lat>=south && g.lat<=north && g.lon>=west && g.lon<=east).map(g=>{const [x,z]=toWorld(g.lat,g.lon,origin);return {...g,x,z};});
     const at=(x,z)=>nearestGroup(groups,x,z),near=(x,z)=>{const g=at(x,z);return g!==null && Math.hypot(g.x-x,g.z-z)<=reach;};
-    if ([[w,n],[e,n],[e,s],[w,s]].every(c=>near(...c))) return {at,year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
+    if ([[w,n],[e,n],[e,s],[w,s]].every(c=>near(...c))) return {at,town:(x,z)=>inTown(groups,x,z),year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
   }
   return null;
 }

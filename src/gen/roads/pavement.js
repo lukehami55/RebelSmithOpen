@@ -43,7 +43,7 @@ function brightness(imagery,stretch) {
  */
 export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
   const row=CONCRETE_SHARE[state] ?? CONCRETE_SHARE[0],share=clamp(row[(CLASS[cls] ?? 5)+(rural?6:0)]/100,.004,.97);
-  return .6+1.02*Math.log(share/(1-share))+.94*(clamp(light ?? 140,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
+  return .6+1.02*Math.log(share/(1-share))+.94*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
 }
 
 /**
@@ -54,10 +54,13 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
 export function asphaltLevel({state=0,name='',light=null}) {
   const stone=DARK.has(state)?-.13:PALE.has(state)?.12:SUN.has(state)?.1:0;
   if (name && luck(name,'seal')<.07) return .07+.1*luck(name,'sealed');
-  return clamp(.5+stone+.04*clamp(((light ?? 150)-150)/25,-2.5,2.5)+(name?.17*bell(name,'year'):0),.06,.94);
+  return clamp(.5+stone+.04*clamp(((light ?? 160)-150)/25,-2.5,2.5)+(name?.17*bell(name,'year'):0),.06,.94);
 }
 
-const place=(tile,stretch)=>{const [x,z]=stretch[stretch.length>>1];return tile.housing?.at?.(x,z)?.state ?? 0;};
+const place=(housing,[x,z])=>housing?.at?.(x,z)?.state ?? 0;
+// The survey counts a street as a town's by the people around, not by the houses along it: a works road is a town street.
+const country=(housing,[x,z],thin)=>housing?.town?!housing.town(x,z):Boolean(thin);
+const middle=stretch=>stretch[stretch.length>>1];
 /** Settles which unnamed pavements of the network are concrete (edge.likelySurface, which roadFinish reads). */
 export function choosePavement(tile,edges) {
   const {imagery}=tile;
@@ -65,8 +68,8 @@ export function choosePavement(tile,edges) {
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface || !unnamed(edge)) continue;
     const stretch=edge.reading,light=brightness(imagery,stretch);
-    if (light===null) continue;
-    if (concreteOdds({state:place(tile,stretch),rural:edge.rural,cls:edge.cls,name:edge.name,light})>0) edge.likelySurface='concrete';
+    // Under a roof of trees the photograph says nothing, and the odds speak alone.
+    if (concreteOdds({state:place(tile.housing,middle(stretch)),rural:country(tile.housing,middle(stretch),edge.rural),cls:edge.cls,name:edge.name,light})>0) edge.likelySurface='concrete';
     decide(tile,'pavement',edge.id,edge.likelySurface==='concrete'?1:0);
   }
 }
@@ -77,13 +80,13 @@ export function pavementLevel(tile,road) {
   const stretch=readingStretch(road.read ?? road.points),light=brightness(tile.imagery,stretch);
   if (light===null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    asphaltLevel({state:place(tile,stretch),name:road.name,light}));
+    asphaltLevel({state:place(tile.housing,middle(stretch)),name:road.name,light}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
 export function farPavement(housing,road,light) {
-  const p=road.points[road.points.length>>1],state=housing?.at?.(p[0],p[1])?.state ?? 0,known={state,name:road.name,light};
-  const slab=CLASS[road.cls]!==undefined && (roadFinish(road)===3 || unnamed(road) && !roadFinish(road) && concreteOdds({...known,cls:road.cls})>0);
+  const p=middle(road.points),known={state:place(housing,p),name:road.name,light};
+  const slab=CLASS[road.cls]!==undefined && (roadFinish(road)===3 || unnamed(road) && !roadFinish(road) && concreteOdds({...known,cls:road.cls,rural:country(housing,p)})>0);
   const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:(.062+.166*level)*great;
   return slab?[tone,tone*.965,tone*.89]:[tone,tone*.985,tone*(.985-.05*level)];
 }
