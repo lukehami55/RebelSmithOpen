@@ -14,6 +14,8 @@ import {UNEVEN} from './uneven.js';
 import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
+import {lookKey,relook} from './surface-look.js';
+import {STONES} from './stones.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
@@ -46,6 +48,7 @@ uniform float roadFilm,roadRain,roadMirror,roadNight;
 uniform vec3 uRest,uCrop;uniform vec4 uWild;uniform float uDay; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
+uniform sampler2D stoneGrain;
 vec2 gDx,gDy;float gNear;
 float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -67,26 +70,6 @@ vec3 detail(vec2 w,float scale,float layer){
   c*=c*4.;
   return mix(vec3(dot(c,vec3(.3,.59,.11))),c,.4);
 }
-/** The stones of the asphalt scan: its brightness over that of the half hand round them. Two turned scales, picked by slow noise, hide the repeat. */
-float stones(vec2 w){
-  const vec3 Y=vec3(.3,.59,.11);
-  float k=smoothstep(.4,.6,gNoise(w*.23+45.)),o=0.;
-  if (k<.99) {vec3 a=textureGrad(detailColor,vec3(w/1.9,5.),gDx/1.9,gDy/1.9).rgb,b=textureLod(detailColor,vec3(w/1.9,5.),5.).rgb;o+=(1.-k)*dot(a*a,Y)/dot(b*b,Y);}
-  if (k>.01) {vec2 r=mat2(.809,-.588,.588,.809)*w/1.61+.37;vec3 a=textureGrad(detailColor,vec3(r,5.),gDx/1.61,gDy/1.61).rgb,b=textureLod(detailColor,vec3(r,5.),5.).rgb;o+=k*dot(a*a,Y)/dot(b*b,Y);}
-  return o;
-}
-/** Single pale stones and dark pits, a few to the hand. They stand up from the mat, so seen aslant they stay as tall as they are wide;
- *  one thinner than a pixel pales instead of flickering, and near the eye, where the scan has its own, they step back. */
-float grit(vec2 w){
-  float a=length(gDx),b=length(gDy),thin=max(1e-5,min(a,b)),wide=max(a,b),fade=(1.-smoothstep(.0035,.011,thin))*(.3+.7*smoothstep(.0008,.004,thin));
-  if (fade<=0.) return 0.;
-  vec2 along=(b>a?gDy:gDx)/max(1e-5,wide),q=w*38.,c=floor(q);
-  float h=gHash(c),r=.08+.15*pow(fract(h*173.3),2.),shown=max(r,thin*38.);
-  vec2 d=q-c-.32-.36*vec2(fract(h*17.31),fract(h*71.7)),e=abs(q-c-.5);
-  d.x*=.7+.8*fract(h*37.9);
-  float at=length(vec2(dot(d,vec2(-along.y,along.x)),dot(d,along)/min(2.2,wide/thin)))/shown;
-  return fade*r*r/(shown*shown)*clamp(1.25-at,0.,1.)*(1.-smoothstep(.4,.5,max(e.x,e.y)))*(fract(h*311.7)*1.7-1.05);
-}
 /** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
 float driveWear(vec2 n,vec2 w,float px,float aged,float range){
   float k=1.,show=1.-smoothstep(22.,55.,range);
@@ -107,20 +90,35 @@ float driveWear(vec2 n,vec2 w,float px,float aged,float range){
 vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
 `;
 
-// Asphalt at eye height is matt and even, but not blank: single stones and pits close by, gone within a dozen metres, and slow, faint
-// changes of tone. How much of each was read off 46 street photos (the spread of brightness in three sizes of detail).
-// All that has a direction (oil, joints, cracks, patches) belongs to the lane and lies on the lane sheet (lane-sheet.js).
-// The scan is read against its own blur, so only the stones are left of it: its larger clouds, stretched, looked like hammered tin.
+// Slow, faint changes of tone; what the eye takes for asphalt is its single stones (STONY below). All that has a direction (oil, joints,
+// cracks, patches) belongs to the lane and lies on the lane sheet (lane-sheet.js).
 const ASPHALT=/* glsl */`
       float px=max(length(gDx),length(gDy)),fade=1.-smoothstep(44.,112.,range);
       float wear=gNoise(n*.29+11.);
       near=flatColor*(1.+.05*(wear-.5)+.08*(gNoise(n*1.7+4.)-.5)*(1.-smoothstep(.2,.6,px)));
-      float stony=1.-smoothstep(.03,.1,px);
-      if (stony>0.) near*=(1.+(stones(n)-1.)*stony*(.9+.7*age))*(1.+.05*(gNoise(n*4.3)-.5)*stony)*(1.+(.42+.36*age)*grit(n));
       // Paler and more open along the edge, where no wheel runs and the binder goes first.
       float rim=step(0.,seasonEdge)*(1.-smoothstep(.06,.62,seasonEdge+.5*(gNoise(n*.9+4.)-.5)));
       near*=1.+rim*fade*.16*(.4+.6*age);`;
 
+// Beside photographs of real roads ours had their contrast upside down: at seven metres a real one varies by 14 % from one pixel to the next,
+// 11 at two, 6 at four and 3 at eight, ours by 3 at every size, a carpet with clouds. So each stone is there with its light and its slope
+// (stones.js), read once, and nothing but the size of the pixel takes it away: 16-fold filtering averages what lies in it, no more.
+const STONY=kind=>/* glsl */`
+    if (range<300.${kind==='driveAsphalt'?'':' && (vFinish<.5 || vFinish>5.5 || vFinish>2.5 && vFinish<3.5)'}) {
+      // Turned, so that no row of the picture runs with a street.
+      mat2 turn=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)};
+      vec4 stone=textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy);
+      // Where tyres have polished it or fines have filled it the grain lies low; beside that it stands open, and more so the older it is.
+      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.66':'mix(.76,1.16,age)'}*mix(.62,1.15,open)*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;'}
+      // A glint is the sun's: it goes with it.
+      float sunny=0.;
+      #if NUM_DIR_LIGHTS > 0
+        sunny=min(1.,directionalLights[0].color.g);
+      #endif
+      diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.,.92)+(stone.a-.0093)*6.*sunny*mix(.4,1.2,open)));
+      stoneSlope=(stone.gb-.502)*6.07*.32*rough*turn*${STONES.size.toFixed(3)};
+    }`;
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
 const KINDS={
   ground:{range:[70,240],body:/* glsl */`
@@ -381,9 +379,7 @@ const KINDS={
     flatColor=mix(vec3(1.,.995,.975)*.052,vec3(1.,.985,.93)*.138,aged);
     flatColor=uneven(flatColor,n,px,.3);
     if (f<1.) {
-      float stony=1.-smoothstep(.03,.1,px);
-      near=flatColor*(stony>0.?(1.+(stones(n)-1.)*stony*1.4)*(1.+.6*grit(n)):1.);
-      near*=driveWear(n,w,px,aged,range);
+      near=flatColor*driveWear(n,w,px,aged,range);
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.24,.36,smoothstep(.28,.72,gFbm(w*.045)));
@@ -530,7 +526,7 @@ const ROAD_FINISH=/* glsl */`
       if (f<1.) {
         float px=max(length(gDx),length(gDy));
         float grain=gNoise(n*22.)-.5;
-        near*=(1.+grain*(slab?.06:.20)*(1.-smoothstep(.025,.16,px)))*(slab?1.+.22*grit(n):1.);
+        near*=(1.+grain*(slab?.06:.20)*(1.-smoothstep(.025,.16,px)));
         vec2 cell=slab?vec2(3.66,4.57):brick?vec2(.204,.102):vec2(.30,.15);
         vec2 q=n/cell;
         if (!slab) q.x+=.5*mod(floor(q.y),2.);
@@ -564,6 +560,8 @@ const ROAD_FINISH=/* glsl */`
       flatColor=mix(flatColor,verge,lay*.8);
       near=mix(near,verge*(f<1.?mix(vec3(1.),detail(n,1.27,2.),.8):vec3(1.)),lay);
     }`;
+// Paving made of stones in tar.
+const STONED=new Set(['street','lot','driveAsphalt']);
 // Paving that says for itself how wet it is.
 const WETS=new Set(['street']);
 const fragment=kind=>/* glsl */`
@@ -575,6 +573,7 @@ const fragment=kind=>/* glsl */`
     ${anchored(KINDS[kind].body)}
     ${kind==='street' || kind==='lot'?ROAD_FINISH.replaceAll('LANED',String(kind==='street')):''}
     diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
+    ${STONED.has(kind)?STONY(kind):''}
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
     // On the high tier the light itself knows what stands about (bounce-field.js), and the sun is not dimmed for it.
@@ -616,13 +615,24 @@ export function groundProgram(program,kind) {
   if (pavement) Object.assign(program.uniforms,incident);
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.);float roadSheen=0.;`)
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
-        normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55);
+        normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
       }`);
+  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon.
+  if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+    {
+      // What the sun gives here, shadows and all, is in the diffuse light already. Snow and leaves (paler) do not shine.
+      vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
+      float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
+      vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
+      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(.24/(d*d)*(.04+.96*t2*t2*turned)*.3/mix(2.*nl*nv,nl+nv,.49)*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
+    }
+    #endif`);
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
   if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
     #if defined(GROUND_CURB) && NUM_DIR_LIGHTS > 0
@@ -636,6 +646,15 @@ export function groundProgram(program,kind) {
   }
   if (pavement || slab) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+(pavement?incidentPars:'')).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
+    ${STONED.has(kind)?`{
+      // Aslant one sees the stones' tops and none of the pits, and they throw the low sky back: five roads in photographs pale by a third
+      // to a half from six metres to thirty.
+      vec3 eye=(vec4(normalize(vViewPosition),0.)*viewMatrix).xyz,ray=vec3(-eye.x,max(.02,eye.y),-eye.z);
+      float az=rectAreaLights[3].color.z,toward=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az))),c=1.-clamp(eye.y,0.,1.),pale=.15*c*c*c*c*c*(1.-min(1.,roadFilm));
+      vec3 low=mix(rectAreaLights[0].color,rectAreaLights[1].color,toward*toward);
+      if (localBox.w>0. && length(vViewPosition)<68.) low*=mix(vec3(1.),localTint(localBlock(vGround,normalize(ray))),1.-smoothstep(42.,68.,length(vViewPosition)));
+      outgoingLight=outgoingLight*(1.+1.6*pale)+mix(vec3(dot(low,vec3(.2126,.7152,.0722))),low,.2)*pale*.6;
+    }`:''}
     ${kind==='street'?'':`if (roadFilm>.004) {
       float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*.21);
       roadSheen=roadFilm*(1.-snowShelter(vGround))*(${slab?'.1+.45':'.16+.8'}*smoothstep(.47,.62,basin))*(1.-smoothstep(120.,300.,length(vViewPosition)));
@@ -694,7 +713,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -705,10 +724,10 @@ export function createGroundMaterials(textures) {
       material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;
     }
     const shader=kind==='curb' || kind==='sidewalk'?'concrete':kind==='deck'?'street':kind;
-    material.onBeforeCompile=program=>{Object.assign(program.uniforms,uniforms);groundProgram(program,shader);};
+    material.onBeforeCompile=program=>{Object.assign(program.uniforms,uniforms);groundProgram(program,shader);relook(program,`ground.${shader}`);};
     const worn=SEASON[kind];
     if (worn) seasonal(material,worn);
-    material.customProgramCacheKey=()=>`ground:${shader}`;
+    material.customProgramCacheKey=()=>`ground:${shader}${lookKey()}`;
     material.name=`ground.${kind}`;
     // All that sets one tile's ground apart from another's (render/together.js).
     if (source) material.own={look:material.name,uniforms};
@@ -718,28 +737,26 @@ export function createGroundMaterials(textures) {
     // Paint is as wet as the road under it: what that says in its alpha stays (street-mirror.js).
     blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
   paint.onBeforeCompile=program=>{
-    program.uniforms.uAnchor=uAnchor;
+    program.uniforms.uAnchor=uAnchor;program.uniforms.stoneGrain=shared.stoneGrain;
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>
       varying vec3 vGround;
       uniform vec4 uAnchor;
+      uniform sampler2D stoneGrain;vec2 stoneSlope=vec2(0.);
       float pHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
       float pNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(pHash(i),pHash(i+vec2(1,0)),f.x),mix(pHash(i+vec2(0,1)),pHash(i+vec2(1,1)),f.x),f.y);}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
       {
         float r=length(vViewPosition);
         vec2 n=vGround.xz*uAnchor.xy+uAnchor.zw;
-        // Subpixel flecks resolve to their mean. Keep low-frequency scuffing
-        // in sight after the grain fades and skip distant noise altogether.
-        float px=max(length(dFdx(n)),length(dFdy(n)));
-        float coverage=.92;
-        if (r<52.) {
-          float fine=px<.07?mix(pNoise(n*23.),.5,smoothstep(.018,.07,px)):.5;
-          float coarse=px<.19?mix(pNoise(n*7.),.5,smoothstep(.06,.19,px)):.5;
-          float wear=coarse*.47+fine*.23+pNoise(n*.35)*.30;
-          coverage=mix(.92,smoothstep(.16,.36,wear)*.9,1.-smoothstep(14.,52.,r));
-        }
+        // It lies on the stones: their grain shows in it, and tyres and ploughs take it off their tops first, on some stretches half of it.
+        mat2 turn=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)};
+        vec4 stone=texture2D(stoneGrain,turn*n);
+        float px=max(length(dFdx(n)),length(dFdy(n))),soft=mix(.02,.3,smoothstep(.002,.03,px)),worn=.75*smoothstep(.35,.8,pNoise(n*.35)*.5+pNoise(n*1.9+3.)*.5);
+        float coverage=.97-.75*smoothstep(1.55-soft-worn,1.55+soft-worn,stone.r*3.984);
+        diffuseColor.rgb*=max(.3,1.+(stone.r*3.984-1.)*.42);
+        stoneSlope=(stone.gb-.502)*6.07*.2*turn*${STONES.size.toFixed(3)};
         // Along some stretches the plough and the tyres have nearly had it all: slow enough to look the same from any distance.
         coverage*=mix(1.,.52,smoothstep(.56,.86,pNoise(n*.017+7.)));
         diffuseColor.a*=coverage;
@@ -750,10 +767,12 @@ export function createGroundMaterials(textures) {
         // Yellow paint in the street is golden, not lemon: nine photographs of double lines have a hue of 40 degrees where ours had 50.
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.r*vec3(.96,.605,.18),smoothstep(.4,.2,diffuseColor.b/max(top,1e-3))*smoothstep(.45,.6,diffuseColor.g/max(top,1e-3))*step(diffuseColor.g,diffuseColor.r));
         diffuseColor.rgb*=.78;
-      }`);
+      }`).replace('#include <normal_fragment_maps>',`
+      {vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);normal=normalize(normal-tx*stoneSlope.x-tz*stoneSlope.y);}`);
+    relook(program,'ground.paint');
   };
   seasonal(paint,'paint');
-  paint.customProgramCacheKey=()=>'ground:paint';
+  paint.customProgramCacheKey=()=>'ground:paint'+lookKey();
   paint.name='ground.paint';
   const wear=roadLook('wear')?createLaneSheet(shared.uFrost):null;
   paint.lies={over:wear};

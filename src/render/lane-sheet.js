@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import {uAnchor} from './anchor.js';
 import {env} from './environment.js';
+import {lookKey,relook} from './surface-look.js';
 
 const VARY=/* glsl */`
 varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
@@ -100,8 +101,9 @@ export function createLaneSheet(uFrost={value:.7}) {
       .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;\n#ifdef USE_COLOR_ALPHA\nvSheet=color;\n#else\nvSheet=vec4(0.);\n#endif\nvPlace=(modelMatrix*vec4(transformed,1.)).xz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)
       .replace('#include <color_fragment>','diffuseColor=vec4(0.,0.,0.,darkness());');
+    relook(program,'ground.wear');
   };
-  sheet.customProgramCacheKey=()=>'ground:lane-sheet';
+  sheet.customProgramCacheKey=()=>'ground:lane-sheet'+lookKey();
   sheet.name='ground.wear';
   // Sheets on the ground whose own pieces never cross: all tiles' at once, each before or after the other as it was (render/together.js).
   sheet.lies={over:null};
