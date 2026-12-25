@@ -116,7 +116,7 @@ function covered(sink,p,e,bays,held,{floor,top,pal,seed,form,H}) {
       polygon(T,[F(b.s1-.05,head,0),F(b.s0+.05,head,0),F(b.s0+.05,head,.32),F(b.s1-.05,head,.32)].reverse(),scale(accent,.8),null,PAINT);
     }
     wallQuad(sink,e,b.s0,b.s1,head,top,pal.code,band,seed,{top,floor});
-    shopSign(sink,up[i]?(s,y,o=0)=>F(s,y,o+.32):F,{s0:b.s0+.3,s1:b.s1-.3,head:head+.08,y1:h-.22,y0:floor,t:held.get(i) ?? null,seed,k:seed+i*31,old:false,trim:pal.coping,wall:accent,reach:0,mix:[0,0,36],bare:true});
+    shopSign(sink,up[i]?(s,y,o=0)=>F(s,y,o+.32):F,{s0:b.s0+.3,s1:b.s1-.3,head:head+.08,y1:h-.22,y0:floor,t:held.get(i) ?? null,seed,k:seed+i*31,old:false,trim:pal.coping,wall:accent,reach:0,mix:[0,0,36],bare:true,size:Math.max(1,Math.min(1.7,(h-head-.3)/1.3))});
   }
   copingEdge(sink,e,top,pal.coping,{h:.24,o:.08});
   box(sink.buf('bldgTrim','all',false),F,0,L,head-.03,head+.12,0,.06,pal.coping,PAINT,'b');
@@ -142,7 +142,7 @@ function stepped(sink,p,e,bays,held,{floor,top,pal,seed,H,grade,under,open=9}) {
       box(T,F,a-.09,z+.09,up-.34,up-.2,proud,proud+.16,pal.coping,PAINT,'b');
       if (proud>.4) sink.colliders.push(...[[a,a+pier],[z-pier,z]].map(([l,r])=>({type:'prism',ring:[[l,0],[r,0],[r,proud],[l,proud]].map(([s,o])=>e.at(s,o)),y0:y0-1,y1:up,kind:'building'})));
     } else copingEdge(sink,{F:(s,y,o)=>F(b.s0+s,y,o),len:w},top,pal.coping);
-    const s=shopSign(sink,G,{s0:a+.35,s1:z-.35,head:head+.1,y1:up-(proud?.4:.24),y0,t,seed,k:seed+i*31,old:false,trim:pal.coping,wall:proud?colour:pal.wall,reach:open>1.6?1.15:0,mix:[0,t?22:40,48],bare:true});
+    const s=shopSign(sink,G,{s0:a+.35,s1:z-.35,head:head+.1,y1:up-(proud?.4:.24),y0,t,seed,k:seed+i*31,old:false,trim:pal.coping,wall:proud?colour:pal.wall,reach:open>1.6?1.15:0,mix:[0,H>6?0:t?22:40,48],bare:true,size:Math.max(1,Math.min(2.3,(up-head)/1.9))});
     if (s.cover || proud>.4) continue;
     // A thin metal shade on the plainer shops.
     box(T,F,b.s0+.4,b.s1-.4,head-.02,head+.13,0,Math.min(1.2,proud+.95),pal.coping,METAL,'b');

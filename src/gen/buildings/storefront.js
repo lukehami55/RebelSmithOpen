@@ -179,10 +179,10 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
 
 /**
  * The name of the shop and its shade. mix: how many in a hundred have a board, up to an awning, up to a cabinet; the rest
- * letters. bare: no empty board where no name is known. room: the wall free above the head, up to y1. Returns what it hangs out over the walk:
+ * letters. size: larger signs on a high wall, hung higher. bare: no empty board where no name is known. room: the wall free above the head, up to y1. Returns what it hangs out over the walk:
  * {cover, y} so that the caller keeps other covers off.
  */
-export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false}) {
+export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false,size:big=1}) {
   const w=s1-s0,mid=(s0+s1)/2,room=y1-head,{field,ink,cloth}=signColours(t,k),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
   const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.text)%100:(k*37)%100;
   let kind=r?r.awning && !hasMark(r.id)?'awning':r.panel || hasMark(r.id)?'cabinet':'letters':u<share[0]?'board':u<share[1]?'awning':u<share[2]?'cabinet':'letters';
@@ -195,13 +195,13 @@ export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,re
     if (room>1.1) box(T,F,s0+.1,s1-.1,top+.1,top+.2,0,.07,trim,PAINT,'b');
     return {cover:'awning',y:top};
   }
-  const b0=head+.05,bh=Math.min(room-.1,kind==='cabinet'?.95:.8);
+  const spare=room-(kind==='cabinet'?.95:.8)*big,b0=head+.05+(big>1?Math.max(0,spare)*.38:0),bh=Math.min(room-.1,(kind==='cabinet'?.95:.8)*big);
   if (bh<.3) return {cover:'',y:head};
   if (kind==='cabinet') {
     const cw=Math.min(w-.3,Math.max(w*.66,2.2)),d=.24;
     box(T,F,mid-cw/2,mid+cw/2,b0+.03,b0+bh,0,d-.02,[.12,.12,.12],METAL,'b');
     box(T,F,mid-cw/2+.05,mid+cw/2-.05,b0+.08,b0+bh-.05,d-.02,d,field,SIGN,'b');
-    name(sink,F,t,mid,b0+.1,b0+bh-.07,cw-.3,ink,d+.02,{h:.62});
+    name(sink,F,t,mid,b0+.1,b0+bh-.07,cw-.3,ink,d+.02,{h:.62*big});
     recordSign(sink,F,mid-cw/2,mid+cw/2,b0+.03,b0+bh,d,d,t.text);
     return {cover:'',y:b0+bh};
   }
@@ -214,7 +214,7 @@ export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,re
   }
   if (!t) return {cover:'',y:b0+bh+.12};
   const letters=painted?ink:luminance(wall)>.2?[[.03,.03,.032],[.36,.02,.025],[.02,.07,.26],[.03,.16,.07]][k%4]:[.88,.85,.77];
-  const size=name(sink,F,t,mid,b0+.02,b0+bh-.02,w*.84,r && !painted && Math.abs(luminance(rgb(r.ink))-luminance(wall))>.12?rgb(r.ink):letters,o+(painted?.02:.06),{h:mark?.7:.5});
+  const size=name(sink,F,t,mid,b0+.02,b0+bh-.02,w*.84,r && !painted && Math.abs(luminance(rgb(r.ink))-luminance(wall))>.12?rgb(r.ink):letters,o+(painted?.02:.06),{h:(mark?.7:.5)*big});
   if (size) recordSign(sink,F,s0+w*.08,s1-w*.08,b0+.08,b0+bh-.03,o+.02,0,t.text);
   // Goose-neck lamps reach over the letters.
   if (!r && k%2 && room>bh+.45) for (let i=0,n=Math.max(2,Math.round(w/2.1));i<n;i++) {

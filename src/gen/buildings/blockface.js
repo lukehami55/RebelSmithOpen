@@ -228,7 +228,8 @@ export function settleFaces(records) {
     const open=s.width,tight=F.run>1 || zero && F.sides.some((q,i)=>(i+front)%2 && q.party>0);
     if (v>=2.5 && SHOPS.has(kind) && f.area>=48 && open>3.4 && zero && (tight || v>=2.8 && f.lot.parking<.2) && !(kind==='garage' && F.trade<.4)) {
       if (floors<=(f.area>1100?4:5) && f.area<4200 && !(f.parts && f.area>1500)) {r.kind='mainstreet';r.front=front;}
-      else if (kind!=='midrise' && kind!=='hotel') {r.kind='office';r.front=front;}
+      // A wide low shell is a shopping centre, whatever trades in it; offices stand higher.
+      else if (kind!=='midrise' && kind!=='hotel' && !(floors<3 && /^(strip|retail|bigbox|warehouse)$/.test(kind))) {r.kind='office';r.front=front;}
       continue;
     }
     if (kind==='mainstreet' && !zero && s.green>.5) {r.kind=f.area<620?'pad':'retail';continue;}

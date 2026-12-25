@@ -8,7 +8,7 @@ import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix} from './style.js';
 import {area as ringArea} from './poly.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
-import {shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
+import {tenantsOn,shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {stripForm,stripFront,walkRing} from './stripfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -69,7 +69,10 @@ export function buildRetail(sink,p,tile,ctx) {
     }
     else if (p.wharf && !shop && e!==drive && kind!=='bigbox' && wharfWall(sink,p,e,tile,{floor,top,seed,colour:pal.wall,code:pal.code,cap:false})) continue;
     else if (walk) shopWall(sink,p,e,edges,{...o,primary:false,walk:true});
-    else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
+    else if (kind==='bigbox' && e===main && !r && !p.wharf && centre(p,e,edges)) {
+      const [x,z]=e.at(e.len/2);
+      stripFront(sink,p,e,edges,{...o,form:'steps',open:neighbourClearance(ctx,p.id,x,z,e.nx,e.nz,5)});
+    } else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (front && e===main && kind==='strip' && !pitch && !skirt && e.len>=15) {
@@ -104,6 +107,9 @@ export function buildRetail(sink,p,tile,ctx) {
   sink.colliders.push({type:'prism',ring:ringIn.map(q=>q.slice()),y0:g.lo-1,y1:skirt?skirt.y1+(skirt.crown?.86:0):top,kind:'building'});
   return {floor,top};
 }
+
+/** A large shell shared by several shops shows each its own piece of front. */
+const centre=(p,e,edges)=>e.len>30 && tenantsOn(p,e,edges,Math.max(3,Math.round(e.len/16))).length>2;
 
 // Give the operator a view of the berth. Keep a solid back for storage
 // and carry the water table and eave trim around the side windows.
