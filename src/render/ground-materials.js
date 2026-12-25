@@ -294,6 +294,10 @@ const KINDS={
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.035);
     seasonEdge=(128.-C.b*255.)/32.;
+    // Under a bridge the cover tells of the ground below, crowns and all. The deck says for itself how worn it is (gen/ground/decks.js).
+    #ifdef GROUND_DECK
+      age=vAcross>4.?vAcross-8.:.47;seasonEdge=99.;
+    #endif
     // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
     // give back a tenth more red than blue. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
@@ -567,9 +571,9 @@ const ROAD_FINISH=/* glsl */`
       if (loose) {bite+=.6*smoothstep(.2,.75,gNoise(n*.37+23.))*(.55+.7*gNoise(n*1.9+9.));soft+=.16;}
       float over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
       float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
-      vec3 verge=mix(pal[5],pal[4],.42)*mix(.7,.95,gNoise(n*1.3));
+      vec3 verge=mix(pal[5],pal[4],loose?.08:.42)*mix(loose?.84:.7,loose?1.06:.95,gNoise(n*1.3));
       // Grass takes the crumbs where nobody drives, and a crack runs along a stride in, where the wheels break the edge down.
-      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.2:.5,loose?.5:.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
+      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.4:.5,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
       if (vFinish>5.5 && f<1.) {
         float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
         near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));

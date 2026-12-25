@@ -9,8 +9,9 @@ import {CHIPS,roadFinish} from './surface.js';
 
 const CLASS={motorway:0,trunk:1,primary:2,secondary:3,tertiary:4,residential:5,unclassified:5,living_street:5};
 // Worn asphalt shows its stone. Basalt, trap and greenstone of both coasts' uplands are dark, the limestone and dolomite between the
-// Appalachians and the plains pale; in the dry West the sun bleaches the binder. FIPS codes. Seen in 319 street photographs too.
-const DARK=new Set([9,10,11,15,16,24,25,34,41,42,44,51,53]),PALE=new Set([1,5,12,17,18,19,20,21,29,31,39,40,46,47,48,55]),SUN=new Set([4,8,30,32,35,49,56]);
+// Appalachians and the plains pale; in the dry West the sun bleaches the binder. FIPS codes. Seen in 319 street photographs too:
+// Virginia, New Jersey and Washington are the darkest, New England and Oregon between those and the rest.
+const DARK=new Set([11,15,24,34,42,51,53]),DUSKY=new Set([9,10,16,25,41,44]),PALE=new Set([1,5,12,17,18,19,20,21,29,31,39,40,46,47,48,55]),SUN=new Set([4,8,30,32,35,49,56]);
 // Who sprays tar and strews chips on the roads of the country instead of laying new asphalt: of ten such roads about six across the plains, the
 // mountains and Texas, one or two in New England and the corn belt's concrete states, four elsewhere. Practice as highway people tell it, not a count.
 const CHIPPED=new Set([4,8,16,20,30,31,32,35,38,40,41,46,48,49,53,56]),SELDOM=new Set([9,10,11,12,15,19,23,24,25,33,34,44,50]),QUIET={trunk:.3,primary:.45,secondary:.75};
@@ -60,7 +61,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
  * change its class where its pavement runs on.
  */
 export function asphaltLevel({state=0,name='',light=null,pave=null}) {
-  const stone=DARK.has(state)?-.13:PALE.has(state)?.12:SUN.has(state)?.1:0;
+  const stone=DARK.has(state)?-.14:DUSKY.has(state)?-.07:PALE.has(state)?.12:SUN.has(state)?.1:0;
   if (name && !pave?.year && luck(name,'seal')<.06) return .03+.1*luck(name,'sealed');
   // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
   const since=pave?.year?clamp((2025-pave.year)/14,0,1):null,known=since==null?0:.5*(Math.sqrt(since)-.72)+(pave.worn?.06:0);
@@ -84,6 +85,8 @@ const middle=stretch=>stretch[stretch.length>>1];
 /** Settles which unnamed pavements of the network are concrete (edge.likelySurface, which roadFinish reads). */
 export function choosePavement(tile,edges) {
   const {imagery}=tile;
+  // A bridge has no cover of its own to hold how worn it is (ground/age.js): below it lies ground. An aerial is not asked, so all tiles agree.
+  for (const edge of edges) if (edge.bridge) edge.deckAge=asphaltLevel(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
   if (!imagery?.color) return;
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface) continue;

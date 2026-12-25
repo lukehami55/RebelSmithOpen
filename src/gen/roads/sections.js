@@ -323,7 +323,7 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     });
     const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
       wear.uv.push(o-w.c,w.at);
-      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,.47,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
+      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,edge.bridge?edge.deckAge ?? .47:0,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
     });
     for (let i=1;i<put.length;i++) {
       const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.c+v.x-v.dz*v.c)/2,mz=(u.z+u.dx*u.c+v.z+v.dx*v.c)/2;
