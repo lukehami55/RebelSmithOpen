@@ -213,11 +213,12 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float thin=vegAo*vegAo;
   float back=thin*saturate(.5-.65*nl)*(.17+.83*pow3(toward));
 #ifdef VEG_GROWN
-  // Crowns whose shade is worked out leaf by leaf (model.js): a twig sees the sun as far as its side of the crown is open. A third of the
-  // light that meets a leaf goes on through it, so the lit rim glows for whoever looks towards the sun, and from below.
-  float open=saturate(vegAo*1.25*(.72+.5*nl));
-  lit=mix(lit,open*(.3+.7*saturate((nl+.35)/1.35)),vegLeaf);
-  back=open*saturate(.72-.5*nl)*(.34+.95*pow3(toward));
+  // Crowns whose shade is worked out leaf by leaf (model.js): a twig sees the sun as far as its side of the crown is open. Leaves lie every
+  // way and shade each other, so even the lit side gives back well under what one leaf held to the sun would. What goes on through a leaf
+  // is seen by whoever looks towards the sun: the rim glows, the rest of the crown is not coloured by it.
+  float open=saturate(vegAo*1.15*(.6+.52*nl));
+  lit=mix(lit,open*(.12+.68*pow2(saturate((nl+.35)/1.35))),vegLeaf);
+  back=open*saturate(.6-.6*nl)*(.08+1.*pow3(toward)*toward);
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
@@ -242,9 +243,17 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.
   float up=dot(geometryNormal,viewMatrix[1].xyz);
+  #ifdef VEG_GROWN
+  sky+=directionalLights[0].color*mix(.3,.5,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
+  #else
   sky+=directionalLights[0].color*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
+  #endif
 #endif
+#ifdef VEG_GROWN
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.08*vegAo));
+#else
   reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
+#endif
 }
 #undef RE_Direct
 #undef RE_IndirectDiffuse
@@ -261,8 +270,8 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   // thirds of the scans' colour. Red and purple leaves and blossom keep theirs.
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
 #ifdef VEG_GROWN
-  // Leaves photographed one by one (sprays.js) start greyer than those scans did.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.92,.74,green))*mix(vec3(.7,.69,.72),vec3(.685,.66,.63),green);
+  // Leaves photographed one by one (sprays.js): in a crown they give back about .05 red, .09 green, .04 blue, their wax some of the sky.
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.62,green))*mix(vec3(.68,.67,.72),vec3(.62,.58,.61),green);
 #else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
 #endif

@@ -109,7 +109,7 @@ function placeSprays(tree,kind,random) {
       const aside=end?(random()-.5)*.5:turn*(.75+.55*random()),roll=(random()-.5)*2*(1-kind.face)*1.5;
       const up=norm(cross(flat,along)),side=add([flat[0]*Math.cos(roll),flat[1]*Math.cos(roll),flat[2]*Math.cos(roll)],up,Math.sin(roll));
       let dir=norm(add(add([along[0],along[1],along[2]],side,aside*1.15),[jitter(random,.16)[0],kind.droop*(.5+random()),jitter(random,.16)[2]]));
-      const l=kind.spray*(.74+.5*random())*(o.tip<.01 || end?1.06:1),face=norm(add([0,1,0],jitter(random,1),(1-kind.face)*1.25));
+      const l=kind.spray*(.74+.5*random())*(o.tip<.01 || end?1.06:1)*(conifer?clamp(.42+3.4*(1-p[1]/H),0,1):1),face=norm(add([0,1,0],jitter(random,1),(1-kind.face)*1.25));
       let right=cross(dir,face);right=len(right)<.2?perpendicular(dir,random()*6.28):norm(right);
       const from=add(p,dir,-l*.05);
       list.push({p:from,dir,right,l,w:l*kind.wideness,at:i,low:Math.min(from[1],from[1]+dir[1]*l)-Math.abs(right[1])*l*.3});
@@ -123,7 +123,10 @@ function leaves(out,sprays,kind,shade,random,R) {
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
   // The order in which they leave is spread evenly over the crown.
   for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  // The few that make the leader of a conifer go last, or its top would come apart far off.
+  const top=kind.make==='whorl'?Math.max(...sprays.map(s=>s.p[1]))*.8:Infinity;
   sprays.forEach((s,i)=>{
+    if (s.p[1]>top) order[i]*=.3;
     const near=shade.see(add(s.p,s.dir,s.l*.15)),tip=shade.see(add(s.p,s.dir,s.l*.85));
     s.seen=tip;
     put(out,s,{layer,rank:SPRAY_LAST+(1-SPRAY_LAST)*(order[i]+.5)/n,flex:.4+.4*random(),flags:FLAG.leaf|FLAG.square,near,tip,R,own});
