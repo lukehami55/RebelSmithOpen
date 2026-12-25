@@ -24,7 +24,9 @@ export function planChimney(p,d,faces,clear,taken=[]) {
     for (const side of sides) {
       const list=faces.filter(f=>f.side===side && !d.solids[f.solid].dormer && !d.solids[f.solid].rot && d.solids[f.solid].eave>2.3).flatMap(f=>f.spans.filter(q=>q.ground).map(q=>({f,q,len:q.s1-q.s0}))).filter(q=>q.len>w*2+1.4 && (at!=='front' || Math.abs(q.q.t0-q.q.t1)<.05)).sort((a,b)=>b.len-a.len).slice(0,3);
       for (const {f,q,len} of list) {
-        const l=f.line,mid=(q.s0+q.s1)/2,tries=at==='front'?[.5,.3,.7,.18,.82]:[.5+(random()<.5?-.1:.1),.35,.65];
+        const l=f.line,mid=(q.s0+q.s1)/2,door=d.door && (d.door.u-l.u)*l.ru+(d.door.v-l.v)*l.rv,off=k=>door==null?k:Math.abs(q.s0+len*k-door);
+        // On the front it stands beside the door, and leaves the rest of the wall to the windows.
+        const tries=at==='front'?[.2,.3,.4,.5,.6,.7,.8].sort((a,b)=>off(a)-off(b)):[.5+(random()<.5?-.1:.1),.35,.65];
         for (const k of tries) {
           const s=at==='front'?q.s0+len*k:mid+len*(k-.5),u=l.u+l.ru*s,v=l.v+l.rv*s;
           if (s-w<q.s0+.3 || s+w>q.s1-.3 || taken.some(a=>a.side===side && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.12 && Math.abs((a.u-u)*l.ru+(a.v-v)*l.rv)<a.w/2+w+(at==='front'?1:.45)) || clear(f,s)<1.7) continue;

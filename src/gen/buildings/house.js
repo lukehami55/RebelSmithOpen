@@ -84,7 +84,7 @@ export function buildHouse(sink,p,tile,ctx) {
       // let each unit meet its own walk on a steep or terraced frontage.
       const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
         halfUp(f)?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
-      const side=random(),lite=side<.28 && D.runLen>3?OPEN.sidelite:random()<.5?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
+      const side=random(),lite=side<(look.type && !look.centre && p.built?.year<1980?.06:.28) && D.runLen>3?OPEN.sidelite:random()<(p.built?.year<1990?.78:.5)?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
       pane(sink,F,s,y,w,h,lite,style.door,seed,.1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
       if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed?0:topOf(f,s)-.32;

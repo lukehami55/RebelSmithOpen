@@ -148,7 +148,7 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
 }
 
 /** Positions along a run, kept clear of blocked stretches. */
-function columns(a,b,spacing,blocked,minGap=.7,odd=false) {
+function columns(a,b,spacing,blocked,minGap=.7,odd=false,fill=false) {
   const len=b-a;
   if (len<1.3) return [];
   let n=Math.max(1,Math.round((len-.4)/spacing));
@@ -158,6 +158,15 @@ function columns(a,b,spacing,blocked,minGap=.7,odd=false) {
   for (let i=0;i<n;i++) {
     const s=a+len*(i+.5)/n;
     if (blocked.every(([p,q])=>s<p-minGap || s>q+minGap)) out.push(s);
+  }
+  if (fill && out.length && blocked.length) {
+    // Beside a chimney or a door a wide stretch of wall still gets its window.
+    let from=a;
+    for (const [p,q] of [...blocked.slice().sort((x,y)=>x[0]-y[0]),[b,b]]) {
+      if (p-from>2.5 && !out.some(s=>s>from && s<p)) out.push((from+p)/2);
+      from=Math.max(from,q);
+    }
+    out.sort((x,y)=>x-y);
   }
   if (!out.length && blocked.length) {
     // One window in the widest free stretch.
@@ -200,7 +209,7 @@ export function layoutWindows(o) {
       floors.forEach((fl,k)=>{
         if (fl.low && !ground) return;
         const here=blocked.filter(b=>b[2]>fl.y+fl.sill-.1);
-        const cols=columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd);
+        const cols=columns(r.s0+margin,r.s1-margin,spacing,here,.7,odd,Boolean(W) && role==='front');
         cols.forEach((c,i)=>{
           if (o.clearance(face,c)<1.35) return;
           if (role==='side' && random()<(k?.18:.3)) return;

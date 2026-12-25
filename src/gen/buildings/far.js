@@ -53,7 +53,7 @@ function roofFacets(sink,place,pieces,colour) {
     polygon(b,pts.reverse(),colour,null,ROOFED);
   }
 }
-/** Walls and roof of solids. o: {place, solids, base, role(side), colours:{wall,upper,split}, floors(solid), fh, spacing(role)} */
+/** Walls and roof of solids. o: {place, solids, base, role(side), colour(role,solid), split(role,solid) -> {y,above} where a wall changes, floors(solid), fh, spacing(role)} */
 function shell(sink,o) {
   const {place,solids,base}=o;
   for (const face of wallFaces(solids)) {
@@ -64,13 +64,17 @@ function shell(sink,o) {
       const spacing=o.spacing(role),bays=Math.max(1,Math.round((len-Math.min(1.5,len*.28)-.4)/spacing)),bay=len/bays;
       const width=o.window(role),win=q.ground && len>2 && n>0?[byte(Math.min(.8,width/bay)),byte(1.45/fh),byte(.72/fh),1]:PLAIN;
       if (q.ground && top>.9) {
-        const cut=o.split && o.split<top?o.split:null;
-        if (cut) {
+        const two=o.split?.(role,s),cut=two?.y;
+        if (cut<top) {
           wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],colour,win,bays/len,1/fh,q.s0);
-          wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],o.above,win,bays/len,1/fh,q.s0);
+          wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
         } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
         if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
-      } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),o.gable?.(s) ?? colour,PLAIN,0,0);
+      } else {
+        // Wall over a lower roof goes on in what it is beside that roof.
+        const two=o.split?.(role,s),c=level?(two && low>two.y+.3?two.above:colour):o.gable?.(s) ?? colour;
+        wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+      }
     }
   }
 }
@@ -78,15 +82,23 @@ function shell(sink,o) {
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
   const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
-  // Bands of the near wall, mixed by the height they cover.
+  // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
+  const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
+  const lower=role=>role!=='front' || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
+  // Under a porch the wall lies in shade.
+  const shaded=(role,s)=>role==='front' && (s.inset===null || porchRoof && !s.porch);
   shell(sink,{place,solids,base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
     role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
     colour:(role,s)=>{
-      let c=upper && s.eave>3.6?mix(walls,upper,.5):walls;
-      if (wains && role==='front') c=mix(c,wains,Math.min(1,style.wainscot.height/Math.max(2.6,s.eave)));
-      // Under a porch the wall lies in shade.
-      return role==='front' && s.inset===null?scale(c,.62):c;
+      const c=lower(role);
+      return shaded(role,s)?scale(c,.62):c;
+    },
+    split:(role,s)=>{
+      const above=upper && s.eave>3.6?upper:walls,shade=shaded(role,s);
+      if (above===upper) return {y:s.storeys===1.5?1.22:2.64,above};
+      if (shade && s.eave>3.6) return {y:porchRoof?.eave ?? 2.75,above};
+      return wains && !skirt && role==='front' && style.wainscot.height<s.eave-.3?{y:style.wainscot.height,above:shade?scale(above,.62):above}:null;
     },
     gable:s=>s.eave>3.6 && upper?upper:gable ?? walls,spacing:role=>role==='front'?(old?2.5:3.1):role==='rear'?3:(old?3.4:4.6),window:role=>role==='front'?1.45:role==='rear'?1.45:.72});
   roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
@@ -198,7 +210,7 @@ function farBlock(sink,p,tile,plan) {
       const c0=farWall(lower.code,lower.colour),c1=farWall(upper.code,upper.colour),split=lower===upper?Infinity:ST*Math.max(1,storeys>3?storeys-1:1);
       if (solids) {
         const place=placement(reg.frame,floor);
-        shell(sink,{place,solids,base:base-floor,fh:ST,floors:()=>storeys,role:side=>side===p.front?'front':side===(p.front+2)%4?'rear':'side',colour:()=>c0,split,above:c1,spacing:()=>3.95,window:()=>1.55,gable:()=>c1});
+        shell(sink,{place,solids,base:base-floor,fh:ST,floors:()=>storeys,role:side=>side===p.front?'front':side===(p.front+2)%4?'rear':'side',colour:()=>c0,split:()=>({y:split,above:c1}),spacing:()=>3.95,window:()=>1.55,gable:()=>c1});
         roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
       } else block(sink,p,{base,floor,top:floor+top,roofY:floor+eave,roof,colour:()=>c0,split,above:c1,upper:()=>split<Infinity?c1:c0,windows:e=>e.len>3?{bay:3.95,fh:ST,rows:storeys,w:1.55,h:1.5,sill:.7}:null});
       return;
@@ -295,7 +307,7 @@ function farBlock(sink,p,tile,plan) {
     }
     default: {
       // Ring houses, rows and triple-deckers.
-      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
+      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
       const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
       const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
       if (!flat) {

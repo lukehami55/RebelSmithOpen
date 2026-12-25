@@ -56,8 +56,10 @@ function pavedInFront(tile,f,run,s0,s1,drives) {
   return known>n*.5?hard/known:.35;
 }
 
-export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint}) {
+export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint,year=1975}) {
   if (area<(old?185:112) || hasDetached && area<230) return null;
+  // Before cars there was no garage in the house; a drive goes by it to the yard.
+  if (year<1928 && !(hint?.strong && area>260)) return null;
   let best=null;
   const reachMax=list[0]?.reach ?? 0,total=list.reduce((s,r)=>s+r.len,0);
   for (const run of list) {
