@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {premisesOf} from './premises.js';
+import {premisesOf,fullOfDesks} from './premises.js';
 import {shedFields} from './shedwall.js';
 
 const box=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
@@ -18,7 +18,7 @@ test('a sure record of a trade that fills its building decides what the building
 });
 test('a business run from home, a row of shops and another chain at the address change nothing',()=>{
   const main={road:{cls:'primary',dist:25}};
-  assert.equal(one(record('house',14,10),place('car_wash','Clean Car Wash')),null,'a house on a quiet street');
+  assert.equal(one(record('house',14,10),place('car_wash','Clean Cars')),null,'a house on a quiet street');
   assert.equal(one(record('house',14,10,main),place('car_wash','Joe Mobile Detailing')),null);
   assert.equal(one(record('house',14,10,main,{kind:'house'}),place('fast_food_restaurant','Burger King')),null,'the map calls it a house');
   assert.equal(one(record('strip',60,14),place('bank','First Bank')),null);
@@ -39,4 +39,11 @@ test('the painted fields of a shed cover its wall once, whatever the scheme',()=
     assert.ok(Math.abs(fields.reduce((t,f)=>t+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<1e-6,`${kind} ${len} ${H}`);
     assert.ok(fields.every(f=>f.hi>f.lo && f.b>f.a));
   }
+});
+test('a building full of firms is an office, one with shops among them is not',()=>{
+  const r=record('bigbox',90,45,{},{kind:'commercial'}),firms=['accountant','attorney_or_law_firm','employment_agency','hospice','professional_service'].map((c,i)=>place(c,'Firm '+i,{x:8+i*9}));
+  assert.equal(fullOfDesks(r,firms),true);
+  assert.equal(fullOfDesks(r,firms.slice(1)),false);
+  assert.equal(fullOfDesks(r,[...firms,place('shoe_store','Shoes'),place('pizza_restaurant','Pizza')]),false);
+  assert.equal(fullOfDesks(record('mainstreet',30,20,{near:{touching:2}}),firms),false);
 });

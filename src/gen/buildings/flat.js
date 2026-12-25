@@ -3,7 +3,7 @@ import earcut from 'earcut';
 import {area,inside,edgeDistance,offset,segmentDistance} from './poly.js';
 import {polygon,box} from './mesh.js';
 import {FADE} from './shell.js';
-import {FINISH,WALL,scale} from './style.js';
+import {FINISH,WALL,rgb,scale} from './style.js';
 import {divisionCaps} from './service-courts.js';
 import {overlapsRect} from '../rooftop/geometry.js';
 import {laid} from './roof-wings.js';
@@ -174,6 +174,14 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   }
   const loc=roofSpots(ring,frame,random,{count:Math.min(10,Math.round(A/140)),margin:1.4,avoid,holes:p.b.holes ?? []});
   for (const s of loc) {const [x,z]=frame.world(s.u,s.v);emit(random()<.75?'bldgPipe':'bldgFan',x,y,z,0,1.3,1.6,1.3);}
+  // The way up: a curbed hatch with a sloping lid and its yellow rail, near an end of the roof.
+  if (A<220 || p.deferredUnits || seams || p.roofPieces?.length) return;
+  const us=ring.map(v=>frame.local(...v)),u0=Math.min(...us.map(v=>v[0])),u1=Math.max(...us.map(v=>v[0])),v0=Math.min(...us.map(v=>v[1])),v1=Math.max(...us.map(v=>v[1])),h=[p.seed&1?u0+3.2:u1-3.2,v0+(v1-v0)*(p.seed&2?.3:.7)],[hx,hz]=frame.world(...h);
+  if (!inside(hx,hz,ring) || edgeDistance(hx,hz,ring)<1.8 || underGlass(p,hx,hz) || avoid.some(a=>Math.hypot(a[0]-h[0],a[1]-h[1])<a[2]+1) || spots.some(s=>Math.hypot(s.u-h[0],s.v-h[1])<3.4) || (p.b.holes ?? []).some(q=>inside(hx,hz,q) || edgeDistance(hx,hz,q)<1.5)) return;
+  const b=sink.near('bldgTrim',FADE.trim),m=[FINISH.metal,FADE.trim],yellow=[FINISH.paint,FADE.trim],F=(s,t,o)=>[hx+c*s+q*o,y+t,hz-q*s+c*o];
+  box(b,F,-.5,.5,0,.34,-.42,.42,[.42,.43,.43],m,'d');
+  box(b,F,-.56,.56,.34,.42,-.48,.48,[.62,.63,.63],m,'');
+  for (const s of [-.62,.62]) {for (const o of [-.6,.6]) box(b,F,s-.02,s+.02,0,1.07,o-.02,o+.02,rgb('#d9ae22'),yellow,'d');for (const t of [.55,1.05]) box(b,F,s-.02,s+.02,t,t+.04,-.6,.6,rgb('#d9ae22'),yellow,'');}
 }
 /** Simple box on a roof (penthouse, stair), in the building frame. */
 export function roofBox(sink,p,u,v,w,d,y0,y1,code,colour,roofColour,roofCode,seed) {

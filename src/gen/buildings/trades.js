@@ -79,7 +79,7 @@ function carwash(sink,p,tile,o) {
   const {edges,floor,front}=o,c=pal(p),top=tradeTop(p,floor),long=edges.reduce((m,e)=>Math.max(m,e.len),0);
   // The tunnel runs along the long axis: its doors are in the short walls.
   const doors=edges.filter(e=>e.len<long*.6 && e.len>3.6);
-  if (long<12 || !doors.length) return false;
+  if (p.f.area<300 || long<22 || !doors.length) return washBays(sink,p,tile,o,c,top);
   shell(sink,p,tile,o,top,c);
   const accent=HUES[p.seed%HUES.length],T=sink.buf('bldgTrim'),steel=rgb('#aeb3b6'),id=`b:${p.id}`;
   const entry=doors.slice().sort((a,b)=>(b===front)-(a===front) || (p.lots?.[b.side] ?? 0)-(p.lots?.[a.side] ?? 0) || b.len-a.len)[0];
@@ -130,6 +130,46 @@ function carwash(sink,p,tile,o) {
   // Vacuum stalls round the lot, clear of the lanes in and out.
   const ax=entry.nx,az=entry.nz,mid=entry.at(entry.len/2,0),half=entry.len/2+3;
   vacuums(sink,o.ring,tile,{accent,id,keep:(x,z)=>{const u=(x-mid[0])*ax+(z-mid[1])*az,v=-(x-mid[0])*az+(z-mid[1])*ax;return !(Math.abs(v)<half && u>-long-30 && u<30);}});
+  return true;
+}
+/** Self-service wash: a row of open bays between block piers, driven through from side to side, the pump room among them, a deep band of colour over all. */
+function washBays(sink,p,tile,o,c,top) {
+  const {edges,floor}=o,T=sink.buf('bldgTrim'),accent=HUES[p.seed%HUES.length],lot=e=>p.lots?.[e.side] ?? 0,long=edges.reduce((m,e)=>Math.max(m,e.len),0);
+  const face=edges.filter(e=>e.len>Math.max(8,long*.6)).sort((a,b)=>lot(b)-lot(a) || (b===o.front)-(a===o.front) || b.len-a.len)[0];
+  if (!face) return false;
+  const back=edges.filter(e=>e!==face && e.nx*face.nx+e.nz*face.nz<-.9 && e.len>face.len*.6).sort((a,b)=>b.len-a.len)[0];
+  shell(sink,p,tile,o,top,c);
+  const n=Math.max(1,Math.min(8,Math.floor((face.len-.5)/4.9))),room=n>2?n>>1:-1,pier=rgb('#e9e6df'),lo=Math.min(top-1.25,floor+3.35);
+  for (const e of edges) {
+    const grade=grader(tile,e),open=e===face || e===back;
+    wallQuad(sink,e,0,e.len,floor,top,c.code,c.colour,p.seed,{top,floor});
+    copingEdge(sink,e,top,scale(accent,.8));
+    // The band of colour goes round the whole building.
+    if (e.len>2) box(T,e.F,-.12,e.len+.12,lo+.1,top-.05,0,open?.5:.12,accent,METAL,'');
+    if (!open) continue;
+    const cell=e.len/n;
+    for (let i=0;i<n;i++) {
+      const s=cell*(i+.5),y=Math.min(floor,grade(s))+.02,own=(e===face?i:n-1-i)===room;
+      if (own) {
+        pane(sink,e.F,s-.7,floor+.02,1,2.15,OPEN.door,scale(accent,.8),p.seed,.1);
+        // The change machine beside the pump room's door.
+        if (e===face) {box(T,e.F,s+.35,s+1.15,floor+.75,floor+1.85,0,.16,rgb('#d9dcdd'),METAL,'b');box(sink.near('bldgTrim',FADE.fine),e.F,s+.45,s+1.05,floor+1.5,floor+1.75,.16,.175,accent,[FINISH.paint,FADE.fine],'b');}
+      } else pane(sink,e.F,s,y,cell-.85,lo-y-.05,OPEN.dock,[.05,.05,.055],p.seed+i&255,1.4);
+    }
+    // Piers stand proud of the wall, with a painted foot where bumpers find them.
+    for (let i=0;i<=n;i++) {
+      const s=Math.max(.22,Math.min(e.len-.22,cell*i)),y=Math.min(floor,grade(s))-.1;
+      box(T,e.F,s-.22,s+.22,y,lo+.1,0,.22,pier,PAINT,'bud');
+      box(T,e.F,s-.24,s+.24,y,y+1,0,.24,scale(accent,.75),PAINT,'bd');
+    }
+    if (e===face) {
+      const f=new Face(e);
+      f.block(0,e.len,floor,lo+.1);
+      putSign(sink,f,{text:name(p) || 'CAR WASH',brand:''},[{...band(.6,e.len-.6,lo+.16,top-.12,{o:.52,wall:accent,margin:.05}),panel:null}],{h:.75,seed:p.seed});
+    }
+  }
+  const mid=face.at(face.len/2,0);
+  vacuums(sink,o.ring,tile,{accent,id:`b:${p.id}`,keep:(x,z)=>{const u=(x-mid[0])*face.nx+(z-mid[1])*face.nz,v=-(x-mid[0])*face.nz+(z-mid[1])*face.nx;return !(Math.abs(v)<face.len/2+1 && Math.abs(u)<26);}});
   return true;
 }
 const HUES=['#1f5aa6','#c1272d','#2f8f4e','#e8a21a','#5b2a86'].map(rgb);
@@ -382,13 +422,13 @@ function bank(sink,p,tile,o) {
 function storage(sink,p,tile,o) {
   const {edges,floor,front}=o,k=p.seed,top=tradeTop(p,floor),levels=storeLevels(top-floor),brand=recipeById(p.biz?.anchor?.brand ?? ''),accent=brand?.panel?rgb(brand.panel):HUES[k%HUES.length];
   if (front.len<11) return false;
-  const c=pal(p),skin=[rgb('#d3cab8'),rgb('#c9ccca'),rgb('#b8a892')][k%3],foot=k%2?rgb('#8a5a48'):rgb('#9a9186'),footCode=k%2?WALL.brick:WALL.block,T=sink.buf('bldgTrim'),fh=(top-floor-1.1)/levels,D=.9;
-  shell(sink,p,tile,o,top,{...c,code:WALL.metal,colour:skin,coping:scale(accent,.7)});
+  const c=pal(p),brick=c.code===WALL.brick,skinCode=brick?WALL.brick:WALL.metal,skin=brick?c.colour:[rgb('#d3cab8'),rgb('#c9ccca'),rgb('#b8a892')][k%3],foot=brick?scale(c.colour,.72):k%2?rgb('#8a5a48'):rgb('#9a9186'),footCode=brick || k%2?WALL.brick:WALL.block,T=sink.buf('bldgTrim'),fh=(top-floor-1.1)/levels,D=.9;
+  shell(sink,p,tile,o,top,{...c,code:skinCode,colour:skin,coping:scale(accent,.7)});
   const w=Math.min(9,Math.max(6,front.len*.24)),left=(p.lots?.[front.side] ?? 0)>.1?k%2===0:!(k%2),t0=left?.3:front.len-w-.3,t1=t0+w,up=top+1.5;
   for (const e of edges) {
     const grade=grader(tile,e),lo=floor+Math.min(3.1,(top-floor)*.42);
     wallQuad(sink,e,0,e.len,floor,lo,footCode,foot,p.seed,{top,floor});
-    wallQuad(sink,e,0,e.len,lo,top,WALL.metal,skin,p.seed,{top,floor});
+    wallQuad(sink,e,0,e.len,lo,top,skinCode,skin,p.seed,{top,floor});
     copingEdge(sink,e,top,scale(accent,.7));
     if (e.len>4) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,lo-.06,lo+.14,0,.06,scale(accent,.8),PAINT,'bd');
     if (e.role==='rear' || e.len<9) continue;

@@ -66,12 +66,13 @@ export function shedWall(sink,e,s0,s1,{y0,y1,code,seed,scheme:q,high=true,clear=
     box(T,e.F,s0,s1,y0+lo-.06,y0+lo+.08,0,.05,scale(q.paint,.8),[FINISH.concrete,0],'bd');
     return;
   }
-  if (len<9) return;
+  // A wall that carries the name keeps clear of pipes and glass.
+  if (len<9 || !high) return;
   // A downpipe at every other panel joint, from a scupper at the roof.
   const N=sink.near('bldgTrim',FADE.trim),n=Math.max(1,Math.round(len/(PANEL*2)));
   if (q.kind!=='ribbed') for (let i=1;i<n;i++) {const s=s0+len*i/n;box(N,e.F,s-.07,s+.07,y0+.1,y1-.75,0,.13,scale(q.wall,.82),[FINISH.metal,FADE.trim],'bud');box(N,e.F,s-.2,s+.2,y1-.8,y1-.45,0,.2,scale(q.wall,.7),[FINISH.metal,FADE.trim],'b');}
   // High windows, over every door and clear of the office's own.
-  if (!high || H<7.4) return;
+  if (H<7.4) return;
   const m=Math.min(14,Math.max(1,Math.round(len/PANEL))),y=y0+Math.min(H-2.9,Math.max(4.4,H*.55));
   for (let i=0;i<m;i++) {
     const s=s0+len*(i+.5)/m;

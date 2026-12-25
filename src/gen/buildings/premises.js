@@ -27,16 +27,31 @@ export function premisesTrade(place) {
   return q && !(CALLS.test(fold(place.name)) && !recipeFor(place)?.match)?{type:q[0],least:q[2],most:q[3],kind:q[4],storeys:q[5]}:null;
 }
 /** What speaks for customers driving up: parking, a paved apron, a main road before it. */
+const NAMED={carwash:/\b(car ?wash|auto ?wash|carwash)\b/,storage:/\bstorage\b/,motel:/\b(motel|motor (inn|lodge|court))\b/};
 const served=f=>(f.lot?.parking ?? 0)>.08 || Boolean(f.lot?.aisles) || (f.lot?.apron ?? 0)>=10 || BUSY.test(f.road?.cls ?? '') && f.road.dist<42;
 
 /** Whether one building can be the premises of a trade by itself. */
-export function takes(r,trade,chain) {
+export function takes(r,trade,chain,surely=false) {
   const {f,b,kind}=r,home=HOME.test(kind);
   if (b.part || r.parts?.solids?.some(s=>s.y0>2.2) || !MAPPED.test(b.kind ?? '') || !home && !OPEN.test(kind) || f.mobile || f.near.touching || f.downtown) return false;
   if (f.area<trade.least || f.area>trade.most || f.levels>trade.storeys || !f.levels && f.height>trade.storeys*4.2+5) return false;
   if (!home) return kind!=='mainstreet' || served(f);
   // Many a business is run from its owner's house: there the map, a chain or the lot has to agree.
-  return /^(commercial|retail|shop|store|industrial|warehouse|service)$/.test(b.kind ?? '') || served(f) && (chain || !f.zone.residential && f.area>=110);
+  return /^(commercial|retail|shop|store|industrial|warehouse|service)$/.test(b.kind ?? '') || surely || served(f) && (chain || !f.zone.residential && f.area>=110);
+}
+const DESKS=/attorney|lawyer|legal_|law_firm|account(ant|ing)|tax_service|bookkeep|insurance|financ|mortgage|consult|employment|staffing|software|information_technology|marketing|advertis|real_estate|notary|counsel|psycholog|therap|doctor|physician|dentist|dental|clinic|health|hospice|professional_service|title_company|architect|engineer|property_management|nonprofit|charity/;
+const COUNTERS=/restaurant|cafe|coffee|bakery|(^|_)(bar|store|shop|salon|market|grocery|supermarket|pharmacy|boutique|gym|laundry|laundromat|cleaner|cleaning_shop)(_|$)/;
+/** Whether a detached building is full of desks: many firms listed within its walls and hardly a counter among them. */
+export function fullOfDesks(r,places) {
+  const {f,b,kind}=r;
+  if (b.part || !/^(retail|strip|bigbox|warehouse|mainstreet)$/.test(kind) || !/^(|yes|building|unknown|commercial|medical)$/.test(b.kind ?? '') || f.area<400 || f.near.touching || f.downtown) return false;
+  let desks=0,counters=0;
+  for (const p of places) {
+    if (!(p.confidence>=.75) || p.x<b.box[0] || p.x>b.box[2] || p.z<b.box[1] || p.z>b.box[3] || !inside(p.x,p.z,r.reg.ring)) continue;
+    const cat=p.category ?? '';
+    if (COUNTERS.test(cat)) counters++; else if (DESKS.test(cat)) desks++;
+  }
+  return desks>=5 && desks>=counters*5;
 }
 const NEAR=16;
 /** records -> Map record -> {place, type, kind}: every detached building that a sure record fills. */
@@ -52,7 +67,9 @@ export function premisesOf(records,places) {
       const d=inside(x,z,r.reg.ring)?0:edgeDistance(x,z,r.reg.ring);
       if (d<least) {next=best?least:Infinity;least=d;best=r;} else next=Math.min(next,d);
     }
-    if (!best || least>0 && (confidence<.9 || next<least+7) || !takes(best,q.trade,q.chain)) continue;
+    if (!best || least>0 && (confidence<.9 || next<least+7) || !takes(best,q.trade,q.chain,
+      // A sure pin within the walls and the trade in the very name: nobody washes cars in a living room.
+      least===0 && confidence>=.9 && NAMED[q.trade.type]?.test(fold(q.place.name)))) continue;
     if (!hold.has(best)) hold.set(best,[]);
     hold.get(best).push({...q,d:least});
   }
