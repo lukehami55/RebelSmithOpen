@@ -1,5 +1,5 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
-// Everything is synthesised locally. Starts on the first user gesture.
+// Start on the first gesture. Outdoor recordings join after play begins.
 import {FIRES,KINDS,engineBlend,engineSet,hornLoop,motorLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
 import {footstepKind,panOf,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
@@ -65,10 +65,11 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     const townF=filter('lowpass',150,.5),town=loop(noise,townF);
     townF.connect(exterior.bus);
     N={muffle,out,game,motor,around,eng,tone,cylinders:null,intakeF,intakeSrc,whistleF,whistle,tyreF,roll,gritF,grit,sq1,sq2,squeal,windF,wind,nitroF,nitro,rotorF,rotor,horn,breeze,town,exterior};
+    globalThis.document?.addEventListener('visibilitychange',apply);
     apply();
   }
   const set=(param,v,t=.06)=>param.setTargetAtTime(v,ctx.currentTime,t);
-  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
+  function apply() {if (N) {set(N.out.gain,muted?0:level*level*1.25,.05);set(N.game.gain,paused || globalThis.document?.hidden?0:1,.05);set(N.motor.gain,shares.engine**2,.05);set(N.around.gain,shares.around**2,.05);}}
   // Long sounds take tens of milliseconds to render: a worker makes them all before they are needed.
   let worker=null;
   /** The engine starts once its recordings are there: a tenth of a second after the first touch. */
@@ -188,13 +189,14 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     set(N.rotor.s.playbackRate,.86+.3*st.effort+speed*.0035,.1);
     set(N.horn.g.gain,st.horn && drive?.24:0,.012);
     const calm=1-smoothstep(4,20,drive?speed:0)*.8,high=st.mode==='fly'?smoothstep(10,80,st.altitude):0;
-    set(N.breeze.g.gain,(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
+    const audible=!muted && !paused && !globalThis.document?.hidden && level*shares.around>0;
+    const rain=audible?N.exterior.update(dt,listener,st):0,field=N.exterior.mix;
+    set(N.breeze.g.gain,(field?.breeze ?? 1)*(.1+.05*Math.sin(st.time*.23)+.04*Math.sin(st.time*.61)+high*.1)*calm,.5);
     set(N.town.g.gain,(.22+.3*st.town)*calm,.8);
-    const rain=muted || paused?0:N.exterior.update(dt,listener,st);
     birdAt-=dt;
     if (birdAt<0) {
       birdAt=1.4+Math.random()*5;
-      if (st.green>.25 && high<.6 && calm>.5 && rain<.35) {
+      if (audible && field?.chirps!==false && st.green>.25 && high<.6 && calm>.5 && rain<.35) {
         const a=Math.random()*6.28,r=14+Math.random()*25;
         play('chirp'+(1+(Math.random()*3|0)),{gain:1.6*st.green,rate:.9+Math.random()*.3,x:listener.x+Math.cos(a)*r,y:listener.y+4,z:listener.z+Math.sin(a)*r});
       }
@@ -220,6 +222,6 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     /** engine, around: 0 to 1 of the master volume. */
     setShares(v) {for (const k in shares) shares[k]=clamp(v[k] ?? 1,0,1);apply();},
     get running() {return ctx?.state==='running';},
-    dispose() {worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
+    dispose() {globalThis.document?.removeEventListener('visibilitychange',apply);N?.exterior.dispose();worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
   };
 }

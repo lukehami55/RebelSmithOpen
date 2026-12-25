@@ -15,12 +15,14 @@ function closest(point,eye,x,y,z) {
 // Weight the bearing towards the wet side. In open water the bearings cancel.
 function bank(world,eye,water) {
   let x=0,z=0,sum=0,level=0;
+  water.coast=false;
   if (world?.waterAt) for (const [dx,dz] of shore) {
     const w=world.waterAt(eye.x+dx,eye.z+dz);
     if (!w || w.pool || w.ice>=.05 || w.depth<=0) continue;
     const d=Math.sqrt(dx*dx+dz*dz+(eye.y-w.y)**2);
     if (d>=28) continue;
     const k=(1-d/28)*(1+Math.min(.5,Math.abs(w.flowX ?? 0)+Math.abs(w.flowZ ?? 0)));
+    if (w.kind==='ocean' || w.kind==='bay') water.coast=true;
     level=Math.max(level,k);
     sum+=k;x+=dx*k;z+=dz*k;
   }

@@ -92,4 +92,8 @@ women's jeans, winter coat, running shoes, sneakers and glasses by punkduck, CC 
 polo shirt by namuhekam, suit, wool trousers, boots, flats, cap shape and bobbed hair by MargaretToigo, CC0.
 https://static.makehumancommunity.org/assets/assetpacks.html
 The giant (creature.glb): original, made for this game by its own scripts; no outside source.
+Outdoor audio excerpts (filtered, levelled and re-encoded)
+National Park Service and MSU Acoustic Atlas / Jennifer Jerrett, public domain.
+Freesound CC0 1.0 contributors include qubodup, cosmodust, SamuelGremaud and kyles.
+Individual credits, source links and licences in assets/game/field/SOURCES.md.
 Full game asset notes and licence texts: assets/game/SOURCES.md.
