@@ -78,7 +78,7 @@ vec3 ramp(float t){
 }
 // Burning petrol on film: near white for a moment, yellow, then a deep dirty orange that goes to red in the folds.
 vec3 petrol(float t){
-  return vec3(.3,.045,.012)*smoothstep(.02,.34,t)+vec3(1.5,.43,.065)*smoothstep(.26,.7,t)+vec3(1.8,1.,.24)*smoothstep(.62,1.05,t)+vec3(2.6,2.4,1.7)*smoothstep(1.05,1.7,t);
+  return vec3(.2,.04,.014)*smoothstep(.02,.34,t)+vec3(1.45,.46,.08)*smoothstep(.3,.74,t)+vec3(1.8,1.,.24)*smoothstep(.62,1.05,t)+vec3(2.6,2.4,1.7)*smoothstep(1.05,1.7,t);
 }
 // Lit on the side that faces a light: N the bump of the cloud, l the light, both as the eye sees them.
 float side(vec3 N,vec3 l){return clamp(dot(N,l)*.62+.42,0.,1.);}
