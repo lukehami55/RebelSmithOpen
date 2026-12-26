@@ -153,6 +153,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   let entry=null;
   // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
   const school=isSchool(p),church=hall && p.worship?.top==='cross',arch=church && archStyle(p);
+  const readingRoom=floors===1 && h>5.4 && (p.branch==='library' || b.kind==='library');
   const date=p.f.year || p.built?.year;
   const oldCivic=!pitch && (date?date<1940:p.era==='old') && (p.b.kind==='post_office' || p.biz?.anchor?.place?.category==='post_office'?4:
     p.branch==='library' || p.b.kind==='library'?2:0);
@@ -281,8 +282,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
       if (grouped || main && p.entryTower && Math.abs(s-door)<2.42+w*.39 || (p.kind==='school' && i%5===4) || random()<.04) continue;
       const lobby=p.clinic && main && k===0 && Math.abs(i-mid)===1;
       const sill=lobby?.86:p.clinic?1.25:.95;
-      const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+sill,hh=Math.min(lobby?2.05:1.75,fh-sill-.45);
-      if (hh<.6 || service && !k && Math.abs(s-door)<half+ww/2+.12) continue;
+      // A bank rising along a reading room should lift the sill, not
+      // erase every window in its sole row. Leave space for the head.
+      const ww=readingRoom?w*.68:ribbon?w*.78:Math.min(1.7,w*.6);
+      const y=readingRoom?Math.max(floor+.85,(grades[i] ??= tile.height(...e.at(s,.4)))+.72):floor+k*fh+sill;
+      const hh=readingRoom?Math.min(2.75,floor+fh-y-.55):Math.min(lobby?2.05:1.75,fh-sill-.45);
+      if (hh<(readingRoom?1.3:.6) || service && !k && Math.abs(s-door)<half+ww/2+.12) continue;
       if ((grades[i] ??= tile.height(...e.at(s,.4)))>y-.2) continue;
       pane(sink,e.F,s,y,ww,hh,lobby?OPEN.lobby:OPEN.punched,[.1,.1,.1],(seed+i*13+k*41)&255,.15);
       if (e===front) face.block(s-ww/2-.08,s+ww/2+.08,y-.1,y+hh+.05);

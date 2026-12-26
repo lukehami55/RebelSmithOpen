@@ -24,7 +24,7 @@ test('a raised entrance needs independent support over both shoulders',()=>{
   const r=sample([6.6,6.7,6.9,7,7.4,7.9]);
   const tower=raisedEntry(r,frame,edge);
   assert.equal(tower.edge,3);
-  assert.equal(tower.cap,127);
+  assert.ok(tower.cap>126 && tower.cap<127);
   assert.ok(tower.peak>127 && tower.peak<=128);
   assert.equal(raisedEntry(sample([4,4,4,4,20]),frame,edge),undefined);
   assert.equal(raisedEntry(sample([7,7,7,7,7],6.5),frame,edge),undefined);

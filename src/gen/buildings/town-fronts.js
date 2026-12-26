@@ -38,7 +38,10 @@ export function raisedEntry(r,frame,e) {
   if (high<Math.max(shoulder+1.9,r.eave+2,r.ridge-.65) ||
       centre.filter(y=>y>shoulder+1.35).length<5) return;
   const crest=centre[Math.floor(centre.length*.9)];
-  return {edge:e.i,cap:r.ground+high,peak:r.ground+Math.min(high+2.4,Math.max(high+.85,crest,r.ridge))};
+  const peak=Math.min(high+2.4,Math.max(high+.85,crest,r.ridge));
+  // The returns straddle the sloping cap. Its fascia lies below
+  // their median. Keep the measured crest as the upper bound.
+  return {edge:e.i,cap:r.ground+Math.min(high,peak-1.55),peak:r.ground+peak};
 }
 
 const limestone=rgb('#d6c6ad'),stone=[FINISH.concrete,0];
