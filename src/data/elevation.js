@@ -6,6 +6,7 @@ import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
 import {readElevationExport} from './elevation-export.js';
 import {elevationBytes,elevationRange,rangeReadQueue} from './elevation-range.js';
 import {chooseElevation} from './elevation-selection.js';
+import {surveyIndex} from './survey-index.js';
 import {albers6350,publishedSeamlessTile,seamlessPrefixes} from './seamless-dem.js';
 
 const NATIONAL_MAP = 'https://tnmaccess.nationalmap.gov/api/v1/products';
@@ -48,9 +49,6 @@ export class ElevationSource {
     this.seamlessInventory = new Map();
     this.seamlessPending = new Map();
     this.rangePending = new Map();
-    this.surveys = new Map();
-    this.surveyPending = new Map();
-    this.surveyRefused = new Set();
     this.heads = new Map();
     // Which read goes first is for the network worker to say, which knows where the player is: wide enough here that they all get there.
     // The fallback has its own, so that surveys which do not come cannot keep it waiting.
@@ -262,26 +260,12 @@ ${from}`;
 
   /**
    * The 1 m surveys published over a box, newest first: what the national mosaic is made of (it agrees with the newest to 2 cm at the
-   * median, 7 cm at nine tenths, on seven places). Asked by cells of a twentieth of a degree, so that neighbours ask one question.
+   * median, 7 cm at nine tenths, on seven places). From a list of our own, not from the service's inventory.
    */
-  async surveyFiles(bbox,context) {
-    const [w,s,e,n]=bbox,cell=[Math.floor(w*20)/20,Math.floor(s*20)/20,Math.ceil(e*20)/20,Math.ceil(n*20)/20].map(v=>v.toFixed(2)).join(',');
-    const items=await sharedRead(this.surveyPending,cell,context.signal,async signal=>{
-      const held=this.surveys.get(cell);
-      if (held) return held;
-      const query=new URLSearchParams({bbox:cell,datasets:'Digital Elevation Model (DEM) 1 meter',max:'60',outputFormat:'JSON'});
-      // Under load it answers "error" with status 200, at once, or the truth after ten seconds. The error is not to be kept for an answer.
-      const fresh=this.surveyRefused.has(cell),{items,error}=JSON.parse(new TextDecoder().decode(await elevationBytes(`${NATIONAL_MAP}?${query}`,{signal,count:this.count,keep:true,fresh},12000)));
-      if (error || !items) {this.surveyRefused.add(cell);throw new Error(String(error ?? 'no inventory'));}
-      if (this.surveys.size>=24) this.surveys.delete(this.surveys.keys().next().value);
-      this.surveys.set(cell,items);
-      return items;
-    });
-    return surveyOrder(items.filter(({boundingBox:b})=>!b || b.maxX>w && b.minX<e && b.maxY>s && b.minY<n).map(i=>i.downloadURL).filter(u=>u?.startsWith(HOST+'/') && u.endsWith('.tif')));
-  }
+  async surveyFiles(bbox,context) {return surveyOrder((await surveyIndex(context.signal)).over(bbox));}
   /** The heights those surveys hold: null where together they leave a gap. A read that fails throws. */
   async surveyed(coords,boxes,context) {
-    const urls=surveyOrder([...new Set((await Promise.all(boxes.map(box=>this.surveyFiles(box,context)))).flat())]).slice(0,6);
+    const urls=surveyOrder([...new Set((await Promise.all(boxes.map(box=>this.surveyFiles(box,context)))).flat())]).slice(0,12);
     if (!urls.length) return null;
     // Their headers at once: a file whose corner alone lies here says so in its first bytes.
     for (const url of urls.slice(0,3)) this.image(url,context.signal).catch(()=>{});

@@ -1,5 +1,6 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
+import {surveyAssets} from '../data/survey-index.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
@@ -31,7 +32,7 @@ const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
   {name:'lidar',optional:true,
-    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
+    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);surveyAssets(assetBase);},
     // Asked for with the first of its sources: the ground's exact heights can take seconds, and so do the points.
     ahead(bounds,origin,signal) {
       const wait=patient(signal,45000);

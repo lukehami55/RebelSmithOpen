@@ -14,7 +14,7 @@ import {decoded} from './decode-log.js';
 
 export const DEM_BLOCK=512,DEM_PAD=32,DEM_STEP=2;
 export const SHEET=1024;
-const SIDE=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1,WIDE=(SHEET+2*DEM_PAD)/DEM_STEP+1,PER=SHEET/DEM_BLOCK,STORE='rebelsmith-ground-4',KEEP=260,HASTY='rebelsmith-ground-hasty-1';
+const SIDE=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1,WIDE=(SHEET+2*DEM_PAD)/DEM_STEP+1,PER=SHEET/DEM_BLOCK,STORE='rebelsmith-ground-5',KEEP=260,HASTY='rebelsmith-ground-hasty-1';
 
 /** Weight of a block at a point: 1 inside, ramping through the overlap so neighbours sum to 1. */
 export function blockWeight(d,size=DEM_BLOCK,pad=DEM_PAD) {
@@ -50,7 +50,7 @@ export class ElevationBlocks {
     Object.assign(this,{survey,stored});
     this.blocks=new Keep('heights',{bytes:9e6});
     this.sheets=new Keep('height sheets',{count:4});
-    if (stored) globalThis.caches?.delete(HASTY).catch(()=>{});
+    if (stored) for (const old of [HASTY,'rebelsmith-ground-4']) globalThis.caches?.delete(old).catch(()=>{});
     this.pending=new Map();
   }
 
@@ -135,8 +135,6 @@ export class ElevationBlocks {
       }
     };
     let heights=null,source='',brief=false;
-    // Its files are looked up meanwhile: where the seamless survey is not published yet, they are next.
-    if (this.survey?.surveyFiles) for (const box of canonicalBoxes(geo)) this.survey.surveyFiles(box,{signal:until}).catch(()=>{});
     try {
       heights=this.survey?await again(3,()=>this.survey.seamless(coords,canonicalBoxes(geo),{signal:until,count(){}})):null;
       source='seamless 1 m';

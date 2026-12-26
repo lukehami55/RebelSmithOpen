@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {SurveyIndex} from './survey-index.js';
 import test from 'node:test';
 import {ElevationSource,surveyOrder} from './elevation.js';
 import assert from 'node:assert/strict';
@@ -98,23 +100,13 @@ test('surveys are read newest first, whatever order they are listed in',async()=
   const want=[names[3],names[4],names[1],names[0],names[2]].map(at);
   assert.deepEqual(surveyOrder(names.map(at)),want);
   assert.deepEqual(surveyOrder(names.map(at).reverse()),want);
-  // One question for a whole cell, and only what lies under the box is read.
-  const real=globalThis.fetch,urls=[];
-  globalThis.fetch=async url=>{urls.push(String(url));return new Response(JSON.stringify({items:[{downloadURL:at(names[0]),boundingBox:{minX:-88.2,maxX:-88.1,minY:41.7,maxY:41.8}},{downloadURL:at(names[3]),boundingBox:{minX:-88.1,maxX:-88,minY:41.7,maxY:41.8}}]}));};
-  try {
-    const s=new ElevationSource(()=>{}),context={signal:new AbortController().signal};s.count=()=>{};
-    assert.deepEqual(await s.surveyFiles([-88.16,41.76,-88.15,41.77],context),[at(names[0])]);
-    assert.deepEqual(await s.surveyFiles([-88.17,41.76,-88.155,41.77],context),[at(names[0])]);
-    assert.equal(urls.length,1);
-  } finally {globalThis.fetch=real;}
 });
-test('an error that comes as an answer is not kept as the list of surveys: it is asked for afresh',async()=>{
-  const real=globalThis.fetch,asked=[];
-  globalThis.fetch=async (url,options)=>{asked.push(options?.cache);return new Response(asked.length<2?'{"error":"Expecting value: line 1 column 1 (char 0)"}':'{"items":[]}');};
-  try {
-    const s=new ElevationSource(()=>{}),context={signal:new AbortController().signal},box=[-88.16,41.76,-88.15,41.77];
-    await assert.rejects(s.surveyFiles(box,context));
-    assert.deepEqual(await s.surveyFiles(box,context),[]);
-    assert.equal(asked.at(-1),'reload');
-  } finally {globalThis.fetch=real;}
+test('the files of the 1 m surveys are found by their 10 km cells, without asking a service',()=>{
+  const index=new SurveyIndex(JSON.parse(readFileSync(new URL('../../public/assets/ground/surveys-261225.json',import.meta.url)))),names=box=>index.over(box).map(u=>u.slice(u.lastIndexOf('/')+1)).sort();
+  // As the national inventory answers for these two boxes (25 December 2026).
+  assert.deepEqual(names([-96.77,32.854,-96.7588,32.8637]),['USGS_1M_14_x70y364_TX_Pecos_Dallas_2018_D19.tif']);
+  const both=names([-96.80,32.85,-96.70,32.90]);
+  assert.deepEqual(both,['x70y364','x70y365','x71y364','x71y365'].map(c=>`USGS_1M_14_${c}_TX_Pecos_Dallas_2018_D19.tif`));
+  assert.ok(index.over([-96.77,32.854,-96.7588,32.8637])[0].startsWith('https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_Pecos_Dallas_2018_D19/TIFF/'));
+  assert.deepEqual(names([-40,30,-39.9,30.1]),[],'the open sea');
 });

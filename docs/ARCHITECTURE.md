@@ -120,7 +120,10 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
   falls behind on) goes in behind the player, or where it is hidden or too small to show (`reveal.js` `unnoticed`); within 210 m or six seconds it goes in regardless.
 - Heights come from the seamless 1 m survey, else from the published 1 m survey files (newest flight first), and only then from the mosaic
   service, which is made of the same files and takes 1 to 20 s a sheet (`data/elevation-blocks.js`). Survey points are fetched ahead by coarse heights
-  (`LidarSource.ahead`); which are used is still decided by the true ones.
+  (`LidarSource.ahead`); which are used is still decided by the true ones. Which files those are is read from a list of our own (`data/survey-index.js`,
+  43 kB for the country; make it again with `tools/elevation/surveys.mjs` when new surveys are out), not from the service's inventory.
+- A slow evening: while the player waits, photographs and mosaics are asked for twelve at a time instead of six, one that is owed for six seconds is
+  asked for once more (same service, same question), and after twenty seconds only the first view's tiles within 300 m are waited for.
 - `?entry=whole` waits for the whole neighbourhood, as before: for comparisons.
 - `data/net.js`: workers ask for survey data with `netFetch(url,{signal,geo,rank,limit,keep})`, never `fetch`. One network worker sends in
   order of arrival, shares identical requests, limits connections per service, rests services that fail, and keeps what cannot change.
