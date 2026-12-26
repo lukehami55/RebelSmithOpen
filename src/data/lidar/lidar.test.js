@@ -42,6 +42,7 @@ test('shared survey pass keeps vehicle bands, roof indices, tile density and out
   assert.equal(vehicles.car[11],0);
   assert.equal(vehicles.tall[5],1);
   assert.equal(vehicles.tall[8],0);
+  assert.deepEqual([vehicles.brush[10],vehicles.brush[5]],[0,1]);
   assert.equal(ledges.data[5],52);
   assert.equal(ledges.data[8],0);
   assert.equal(surveyCells(data,box,none,{vegetation:false},[],box).ledges,null);

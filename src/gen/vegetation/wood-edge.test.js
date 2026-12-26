@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeGrid} from './raster.js';
-import {atWoodEdge,brushCover,closedOn,rimAt} from './wood-edge.js';
+import {atWoodEdge,brushCover,brushSeen,closedOn,rimAt} from './wood-edge.js';
 import {planPlanting} from './plan-planting.js';
 
 const canopy=mask=>{
@@ -64,4 +64,12 @@ test('a wood along a road is closed to the verge; mown yards beneath trees stay 
   assert.ok(at.length>25 && at.every((z,i)=>!i || z-at[i-1]<14),`${at.length}`);
   assert.ok(wall.length>high.length);
   assert.equal(plan(true).filter(p=>/mantle|redshoots|vine/.test(p.piece)).length,0);
+});
+
+test('brush is where the laser met something over bare ground, unknown where no beam got down',()=>{
+  const n=20,cells=(low,high)=>({bounds:[0,0,n,n],cols:n,rows:n,bare:new Uint8Array(n*n).fill(low),brush:new Uint8Array(n*n).fill(high)});
+  assert.equal(brushSeen(cells(3,0))(10,10),0);
+  assert.equal(brushSeen(cells(3,1))(10,10),1);
+  assert.equal(brushSeen(cells(0,0))(10,10),null);
+  assert.equal(brushSeen(null)(10,10),null);
 });

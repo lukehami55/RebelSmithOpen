@@ -7,7 +7,7 @@ import {seasonal} from '../../render/season-shade.js';
 import {uAnchor} from '../../render/anchor.js';
 import {SCANS} from './kinds.js';
 
-const SIZE=1024;
+const SIZE=1024,WALL_RANGE=140;
 /** Even grey until a place has rock: then the scans are fetched, once. */
 function scans(base) {
   const blank=new Uint8Array(4*SCANS.length).map((_,i)=>i%4===3?255:128),texture=new THREE.DataArrayTexture(blank,1,1,SCANS.length);
@@ -120,11 +120,11 @@ export function createRock(base) {
     m.onBeforeRender=(renderer,scene,camera,geometry,object)=>{if (geometry.attributes.aRock || object.count>1) load();};
     return m;
   };
-  return {face:make(false),stone:make(true)};
+  return {face:make(false),stone:make(true),laid:make(true)};
 }
 
-/** Four stones, each as wide, high and deep as 1. */
-export function createStones(material) {
+/** Four stones, each as wide, high and deep as 1. laid: the same material once more, for the plainer stones of a field wall. */
+export function createStones(material,laid) {
   const range=420,skin=withDissolve(material,range),kinds={};
   data.stones.forEach((reach,k)=>{
     const position=new Float32Array(data.points.length*3);
@@ -136,5 +136,15 @@ export function createStones(material) {
     geometry.translate(0,.36,0);
     kinds[`rock.boulder${k}`]={geometry,material:skin,range,castShadow:true};
   });
+  // Every fourth of their corners is enough for a stone half a metre wide among hundreds.
+  const course=laid && withDissolve(laid,WALL_RANGE),faces=[];
+  for (let i=0;i<data.faces.length;i+=4) faces.push(data.faces[i][0],data.faces[i+1][1],data.faces[i+2][2]);
+  if (laid) for (let k=0;k<2;k++) {
+    const whole=kinds[`rock.boulder${k}`].geometry.getAttribute('position').array,geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(whole.slice(0,(Math.max(...faces)+1)*3),3));
+    geometry.setIndex(faces);
+    geometry.computeVertexNormals();
+    kinds[`rock.laid${k}`]={geometry,material:course,range:WALL_RANGE,castShadow:true};
+  }
   return kinds;
 }

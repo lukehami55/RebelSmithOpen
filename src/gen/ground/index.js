@@ -40,6 +40,7 @@ import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
 import {CLASS,MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
+import {readVerge} from './verge.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
 import {looseLots} from './lots/finish.js';
@@ -376,7 +377,8 @@ export function* groundSteps(tile) {
   const age=pavementAge(tile,coverBounds,COVER_SIZE,aggregate);
   repairStrips(tile,age,coverBounds,COVER_SIZE);
   const maps=weightMaps(read,coverBounds,COVER_SIZE,water);
-  if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
+  tile.verge=regions.road.length?readVerge(tile,read,roadOnly ?? toPlain):null;
+  if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance,tile.verge);
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   const seen=tile.evidence?.coarseColor;
