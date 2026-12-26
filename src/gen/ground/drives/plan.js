@@ -339,6 +339,9 @@ export function turnByGarage(b,d,g,half) {
 /** Front walks: door to the drive beside it, else to the street. */
 export function planWalks(tile,edges) {
   const out=[],mine=new Map();
+  // Their own lines too: the joints of a walk run across it (laid.js).
+  const lay=(points,half)=>{out.push(corridor(points,half,{cap:'round'}));(tile.frontLines ??=[]).push({points,half});};
+  tile.frontLines=[];
   for (const d of tile.drivePlan?.drives ?? []) if (!mine.has(d.id)) mine.set(d.id,d);
   // Asked for every door of the neighbourhood: the streets are picked out once, and by a door only their boxes are read.
   const streets=edges.filter(e=>!isMinor(e) && !e.freeway),boxes=new Float64Array(streets.length*4);
@@ -347,7 +350,7 @@ export function planWalks(tile,edges) {
     for (const d of f.doors?.length?f.doors:f.door?[f.door]:[]) {
       const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
       if (d.path) {
-        if (Math.hypot(d.path[0]-a[0],d.path[1]-a[1])>.1) out.push(corridor([a,d.path],half,{cap:'round'}));
+        if (Math.hypot(d.path[0]-a[0],d.path[1]-a[1])>.1) lay([a,d.path],half);
         continue;
       }
       const b=turnByGarage([s.x+d.dirX*1.8,s.z+d.dirZ*1.8],d,drive && f.kind==='house'?f.garage:null,half);
@@ -356,7 +359,7 @@ export function planWalks(tile,edges) {
         if (h.distance<15) {
           // Out of the door, then across to the drive, square to it.
           const t=Math.max(0,(h.x-b[0])*d.dirX+(h.z-b[1])*d.dirZ),c=[b[0]+d.dirX*t,b[1]+d.dirZ*t];
-          out.push(corridor([a,b,...(t>.6 && t<9?[c]:[]),[h.x,h.z]],half,{cap:'round'}));
+          lay([a,b,...(t>.6 && t<9?[c]:[]),[h.x,h.z]],half);
           continue;
         }
       }
@@ -366,7 +369,7 @@ export function planWalks(tile,edges) {
         const h=project(streets[i].points,b[0],b[1]);
         if (h.distance<26 && (!best || h.distance<best.distance) && (h.x-b[0])*d.dirX+(h.z-b[1])*d.dirZ>0) best=h;
       }
-      if (best) out.push(corridor([a,b,[best.x,best.z]],half,{cap:'round'}));
+      if (best) lay([a,b,[best.x,best.z]],half);
     }
   }
   return out;

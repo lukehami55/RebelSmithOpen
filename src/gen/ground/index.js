@@ -10,6 +10,7 @@ import {isLoose} from '../roads/surface.js';
 import {choosePavement} from '../roads/pavement.js';
 import {edgeReader} from '../roads/edge.js';
 import {unmappedWalks} from '../streetscape/unmapped-walks.js';
+import {LAID,crownOver,laidLines,layOut} from './laid.js';
 import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
@@ -97,6 +98,8 @@ function bareOf(coverBounds,code,built,{condition,lie},aggregate) {
 function rockCodes({bounds:[w,n],step,cols,rows,data},rock) {
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) if (!data[o] && rock.bare(w+(i+.5)*step,n+(j+.5)*step)>.4) data[o]=CODE.rock;
 }
+// Whose slabs lie along a line.
+const LAID_ON={sidewalk:'walk',driveConcrete:'drive',driveAsphalt:'drive'};
 /** Round a face the soil is thin: stony ground, wherever the picture saw grass between the blocks. */
 function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code) {
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
@@ -370,6 +373,9 @@ export function* groundSteps(tile) {
   // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
   if (tile.imagery) yield* evidenceSteps(tile);
   const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road});
+  // The crowns are known now: which line each slab lies along, and what hangs over it.
+  const laid=laidLines(tile,tile.frontLines),crowned=crownOver(tile);
+  for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);
   if (rock) stonyCover(read,rock,code);
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);

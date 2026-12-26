@@ -1,6 +1,7 @@
 // Builds what roads/medians.js planned: one continuous concrete barrier or raised median per road pair, following
 // the ground and the decks, sloped into the pavement at its ends; or a steel one in a grass median (double-faced W-beam on posts 1.9 m apart,
 // or three high-tension cables on posts 3.2 m apart), turned down into the ground at its ends.
+import {wallEdge} from './retaining.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {rise,TAPER} from './medians.js';
 import {TOP,guardPost,wBeam} from './guard-rail.js';
@@ -20,7 +21,9 @@ function section(kind,p) {
 }
 
 export function medianBarriers(medians,tile,field,structures) {
-  const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[];
+  const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[],edges=[];
+  // A barrier says how high above the road and how far under its top each corner is (gen/rails/materials.js): rain runs down it, dirt is thrown up.
+  const quad=(wall,...pts)=>{mesh.quad(...pts);for (const p of pts) edges.push(wall?p[3]:0,wall?p[4]:0);};
   // Both halves take the higher of the two surfaces that meet under them, so they never part where one abutment stands before the other.
   const deck=(e,x,z)=>e?.bridge && structures?.has(e)?structures.height(e,x,z)+.01:null;
   const level=(p,x,z)=>{
@@ -36,16 +39,16 @@ export function medianBarriers(medians,tile,field,structures) {
     });
     const height=q=>Number.isNaN(q.y)?q.y=level(q.p,q.x,q.z):q.y;
     // Toward the carriageway is to the right of travel from the middle.
-    const at=(q,[o,h])=>[q.x-q.p.dz*o,q.y+h,q.z+q.p.dx*o];
+    const at=(q,[o,h])=>[q.x-q.p.dz*o,q.y+h,q.z+q.p.dx*o,Math.max(0,h)+.4,q.section.at(-1)[1]-h];
     for (let i=1;i<put.length;i++) {
       const a=put[i-1],b=put[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=Math.hypot(b.x-a.x,b.z-a.z);
       if (mx<w || mx>=e || mz<n || mz>=s || l<.05) continue;
       height(a);height(b);
-      for (let k=1;k<a.section.length;k++) mesh.quad(at(a,a.section[k]),at(a,a.section[k-1]),at(b,b.section[k-1]),at(b,b.section[k]));
+      for (let k=1;k<a.section.length;k++) quad(kind==='barrier',at(a,a.section[k]),at(a,a.section[k-1]),at(b,b.section[k-1]),at(b,b.section[k]));
       if (i===1 || i===put.length-1) {
         // The sloped end is closed.
         const q=i===1?a:b,face=[...q.section.map(v=>at(q,v)),at(q,[-.02,-.22])];
-        for (let k=1;k+1<face.length;k++) {const t=i===1?[face[0],face[k+1],face[k]]:[face[0],face[k],face[k+1]];mesh.quad(t[0],t[1],t[2],t[2]);}
+        for (let k=1;k+1<face.length;k++) {const t=i===1?[face[0],face[k+1],face[k]]:[face[0],face[k],face[k+1]];quad(kind==='barrier',t[0],t[1],t[2],t[2]);}
       }
       if (kind!=='barrier') continue;
       const tall=TALL*Math.min(rise(a.p.in),rise(b.p.in));
@@ -53,7 +56,9 @@ export function medianBarriers(medians,tile,field,structures) {
         ring:[[a.x,a.z],[b.x,b.z],[b.x-b.p.dz*.28,b.z+b.p.dx*.28],[a.x-a.p.dz*.28,a.z+a.p.dx*.28]]});
     }
   }
-  return {meshes:[mesh.packet(),steel.packet()].filter(Boolean),colliders};
+  const cast=mesh.packet();
+  if (cast) cast.extra={aWallEdge:wallEdge(edges)};
+  return {meshes:[cast,steel.packet()].filter(Boolean),colliders};
 }
 
 /** A box from a to b (world points at its bottom middle), w across and h tall, its sides square to the run. */

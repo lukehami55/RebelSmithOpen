@@ -18,6 +18,7 @@ import {lookKey,relook} from './surface-look.js';
 import {TURF_TONE,look,tone} from '../core/look.js';
 import {STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
+import {LAID_PARS,LAID_VERT,WORN,wornBody} from './laid.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
@@ -272,7 +273,14 @@ const KINDS={
     vec3 cDry=dryTurf*mix(.78,1.15,macro)*mix(.87,1.1,patchy);
     cLawn*=mix(mix(vec3(.91,.98,.87),vec3(.76,.95,.71),smoothstep(.22,.68,wet)),vec3(.93),gRest);
     cDry*=vec3(.93,.98,.92);
-    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),1.-smoothstep(.5,1.6,pixel));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
+${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes from dark to light and back over a few strides, softly, and where it is
+    // light it is yellower. While it grows its dry places are pale green; straw is for the ones at rest.
+    float swell=gNoise(n*.27+51.)*.5+gNoise(n*.58+7.)*.33+gNoise(n*1.31+3.)*.17;
+    cLawn=mix(vec3(dot(cLawn,vec3(.3,.6,.1))),cLawn,mix(.78,1.,gRest));
+    cLawn*=mix(vec3(1.),vec3(.72,.97,.72),(1.-gRest)*(1.-smoothstep(.2,.55,wet)))*mix(vec3(1.),mix(vec3(.68,.76,.8),vec3(1.36,1.24,1.06),smoothstep(.2,.8,swell)),1.-.5*gRest);
+`:''}${WORN?`    // Dry and green run into one another while the grass grows; there is no line round a dry patch.
+    cDry=mix(cDry,cLawn,.5*(1.-gRest));
+`:''}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),1.-smoothstep(.5,1.6,pixel));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
     vec3 gTall=pal[2];
@@ -523,7 +531,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     flatColor=mix(vec3(1.,.995,.975)*.052,vec3(1.,.985,.93)*.138,aged);
     flatColor=uneven(flatColor,n,px,.3);
     if (f<1.) {
-      near=flatColor*driveWear(n,w,px,aged,range);
+      near=flatColor${WORN?'':'*driveWear(n,w,px,aged,range)'};
     }`},
   driveConcrete:{range:[80,260],body:/* glsl */`
     flatColor=vec3(1.,.982,.915)*mix(.24,.36,smoothstep(.28,.72,gFbm(w*.045)));
@@ -531,7 +539,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     float px=max(length(gDx),length(gDy));
     flatColor=uneven(flatColor,n,px,.3);
     flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);${CEMENT}
-    if (f<1.) {near=flatColor*detail(w,2.4,6.)*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
+    if (f<1.) {near=flatColor*detail(w,2.4,6.)${WORN?'':'*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range)'};slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
@@ -624,7 +632,9 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
     if (f<1.) near=flatColor*detail(w,2.,B.z>.5?3.:2.);`},
 };
 // Kinds whose finish does not depend on a tile's cover map share one material.
-const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
+// (Drives as they wear must know where their edge is: that is in the cover.)
+const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail',...(WORN?[]:['driveAsphalt','driveConcrete'])]);
+const LAID=new Set(['sidewalk','driveConcrete','driveAsphalt']);
 
 // Ground-marks stores exact centres and reserved support codes. Never
 // interpolate these bytes across texels or apply them to a bridge above.
@@ -657,6 +667,24 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
   .replace('dot(w,vec2','dot(n,vec2');
 // Concrete contraction joints, running bond and aggregate. Keep joints fixed in the world
 // and attenuate subpixel courses before they shimmer. uv.x is constant on each piece.
+// ?look=worn: how such an edge goes. First a net of cracks a stride wide, then pieces as big as a hand go and leave a ragged line; sand from the
+// verge lies in tongues over what holds, most where cars turn in, and single stones have been thrown out on to the paving.
+const RIM=/* glsl */`
+      if (!loose && f<1. && wide<.35) {
+        float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),bad=poor*smoothstep(.36,.6,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road
+        float net=min(abs(gNoise(n*2.3+gNoise(n*5.1)*.3)-.5)/2.3,abs(gNoise(n*3.7+17.)-.5)/3.7);
+        near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,seasonEdge))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
+        float gone=.62*bad*smoothstep(.5,.62,gNoise(n*.9+2.)*.6+gNoise(n*2.7+9.)*.4);
+        lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,seasonEdge))*step(.02,gone)*away);
+        // The broken face of the mat is black for a finger's breadth.
+        near*=1.-.45*away*step(.05,gone)*clamp((.5*(wide+.022)-abs(seasonEdge-gone-soft))/wide,0.,min(1.,.022/wide));
+        float tongue=(.3+1.5*smoothstep(.42,.75,gNoise(n*.12+37.)))*(.35+.95*gNoise(n*.7+13.)),sand=(1.-smoothstep(tongue*.25,tongue,seasonEdge))*(.35+.65*gNoise(n*3.3+1.));
+        lay=max(lay,.72*sand*away);
+        // Stones the size of a thumb: fewer the further in.
+        float s=${STONES.size.toFixed(3)}*3.4;mat2 lie=mat2(.788,.616,-.616,.788)/s;
+        float big=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
+        lay=max(lay,smoothstep(1.35,1.75,big)*step(gNoise(n*7.1+3.),.75-.5*seasonEdge)*(1.-smoothstep(.5,1.3,seasonEdge))*(1.-smoothstep(.02,.07,wide))*.9);
+      }`;
 const ROAD_FINISH=/* glsl */`
     if (vFinish>6.5) {
       // Chips the size of a fingernail, rolled into sprayed tar: the region's own stone, coarse and open, dark between (STONY).
@@ -723,6 +751,7 @@ const ROAD_FINISH=/* glsl */`
         float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
         near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));
       }
+      ${WORN?RIM:''}
       flatColor=mix(flatColor,verge,lay*.8);
       near=mix(near,verge*(f<1.?mix(vec3(1.),detail(n,1.27,2.),.8):vec3(1.)),lay);
     }`;
@@ -739,6 +768,7 @@ const fragment=kind=>/* glsl */`
     gDx=dFdx(w);gDy=dFdy(w);gNear=1.-smoothstep(14.,60.,range);
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
+    ${WORN?wornBody(kind):''}
     ${kind==='street' || kind==='lot'?ROAD_FINISH.replaceAll('LANED',String(kind==='street')):''}
     diffuseColor.rgb*=${toned(kind)}(f<1.?mix(near,flatColor,f):flatColor);
     ${STONED.has(kind)?STONY(kind):''}
@@ -812,9 +842,10 @@ const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {
   const pavement=['street','lot','driveAsphalt','apron'].includes(kind),slab=['concrete','driveConcrete','gutter'].includes(kind);
   if (pavement) Object.assign(program.uniforms,incident);
-  program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
-    .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.;`)
+  const worn=WORN && /^(concrete|driveConcrete|driveAsphalt)$/.test(kind);
+  program.vertexShader=program.vertexShader.replace('#include <common>',`#include <common>\nvarying vec3 vGround;${worn?LAID_VERT:''}`)
+    .replace('#include <worldpos_vertex>',`#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;${worn?'\n#ifdef GROUND_LAID\nvRun=aRun;vLaid=aLaid;\n#endif\n':''}`);
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}${worn?LAID_PARS(kind):''}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
@@ -928,6 +959,7 @@ export function createGroundMaterials(textures) {
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
     const material=new THREE.MeshLambertMaterial();
     if (kind==='deck') material.defines={GROUND_DECK:1};
+    if (WORN && LAID.has(kind)) material.defines={GROUND_LAID:1};
     if (kind==='curb') {
       material.defines={USE_UV:1,GROUND_CURB:1};
       material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;

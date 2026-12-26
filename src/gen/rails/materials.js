@@ -1,4 +1,5 @@
 // Main thread. Materials for structures and track, and the instanced track pieces.
+import {WORN} from '../../render/laid.js';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {withDissolve} from '../../render/instancer.js';
@@ -66,7 +67,23 @@ export function createRailMaterials() {
         float foot=1.-smoothstep(.58,.96,vWallEdge.x);
         shelter*=max(.42,1.+.23*cap-.36*lip-.32*foot-(1.-cap)*dot(joint,vec2(.22,.27)));
       } else grain=.5*(grain+bNoise(w*9.));
-      diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
+${WORN?`      // Rain takes the dirt of the top down with it, in streaks a finger to a hand wide that thin out as they go; iron in it here and there.
+      vec3 marks=vec3(1.);
+      if (f.y<.8) {
+        float px=max(fwidth(w.x),.002),d=vWallEdge.y>.0?vWallEdge.y:1.2*bNoise(vec2(w.x*.9,w.y*.31));
+        float band=bNoise(vec2(w.x*3.1,2.)),line=mix(bNoise(vec2(w.x*13.,5.))*.6+bNoise(vec2(w.x*37.,7.))*.4,.5,smoothstep(.03,.16,px));
+        float streak=smoothstep(.38,.75,band*.55+line*.5)*exp(-d/(.12+1.3*bNoise(vec2(w.x*1.9,11.))));
+        marks*=mix(vec3(1.),bNoise(vec2(w.x*.23,13.))>.72?vec3(.72,.55,.4):vec3(.55,.54,.52),streak*.8);
+        if (vWallEdge.x>.1) {
+          // Spray and salt thrown up from the road, thickest at the foot.
+          float up=vWallEdge.x-.4,high=up+vWallEdge.y;
+          marks*=mix(vec3(1.),vec3(.62,.57,.5),(1.-smoothstep(.02,.22+.5*bNoise(vec2(w.x*.7,17.)),up))*(.55+.45*bNoise(w*vec2(5.,9.))));
+          // On a barrier: rubber, where somebody has leant on it.
+          if (high<1.4) {float run=w.x/7.3,id=floor(run),e=bHash(vec2(id,3.)),at=.18+.4*bHash(vec2(id,5.))+.05*sin(fract(run)*5.);marks*=1.-.5*step(.6,e)*smoothstep(.1,.2,fract(run))*(1.-smoothstep(.3,.75,fract(run)))*(1.-smoothstep(.02,.07+px,abs(up-at)))*smoothstep(.25,.6,bNoise(vec2(w.x*9.,up*40.)));}
+        }
+      }
+      diffuseColor.rgb*=mix(marks,vec3(.93),far);
+`:''}      diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
     railSteel:railSteel(),
     // Painted or weathered members of bridges: colour per member.
     bridgeSteel:worldly(new THREE.MeshLambertMaterial({vertexColors:true}),'bridgeSteel',/* glsl */`
