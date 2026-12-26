@@ -2,9 +2,9 @@
 // address asks for it.
 //   roads   paving made of single stones, sun gloss, paler to the horizon (render/stones.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
-//   lens    detail drawn out as cameras do, instead of our blur          (render/camera-look.js, this one and the rest)
+//   lens    without our blur                                              (render/camera-look.js, this one and the rest)
 //   meter   exposed for the street, not for the sky
-//   film    a white that is soon reached
+//   film    by day half as bright again, and a white that is soon reached
 //   chroma  colour at half the size of light and dark
 //   cast    a slight tint, as every lens and windscreen has
 export const PARTS=['roads','shade','lens','meter','film','chroma','cast'];
