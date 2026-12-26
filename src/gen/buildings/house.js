@@ -217,7 +217,7 @@ export function buildHouse(sink,p,tile,ctx) {
     }
   }
   const sites=[];
-  if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
+  if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,anchors,garage:d.garage || d.garages?.length});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
   if (flue) chimney(sink,{flue,place,d,style,base,seed,year:p.built?.year ?? 1975});
@@ -335,7 +335,7 @@ function entry(o) {
 }
 
 // Doors and windows in an exposed lower storey on sloping sites.
-function walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,random,anchors}) {
+function walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,anchors,garage}) {
   for (const face of faces) for (const q of face.spans) {
     if (!q.ground || q.s1-q.s0<3) continue;
     const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),F=place.face(face.line),l=face.line;
@@ -355,11 +355,13 @@ function walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,t
       if (anchors.some(a=>a.side===face.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.9 && (a.top ?? 0)<1)) continue;
       // A drive cutting into the hill under the house is stronger evidence
       // than the garden doors we would otherwise put on a daylight basement.
-      if (g< -2.56 && g> -3.3 && (q.s1-q.s0)/n>3.15 && tile.surfaceAt &&
-          [1,3].every(d=>{
-            const [x,,z]=F(s,0,d);
+      if (!garage && g< -2.56 && g> -3.3 && (q.s1-q.s0)/n>3.15 && tile.surfaceAt &&
+          [1,3].every(d=>[-1,0,1].every(offset=>{
+            const [x,,z]=F(s+offset,0,d);
             return tile.surfaceAt(x,z)==='driveway';
-          }) && Math.abs(grade(face,s-1.36)-grade(face,s+1.36))<.22) {
+          })) && Math.abs(grade(face,s-1.36)-grade(face,s+1.36))<.22) {
+        // One continuous apron can wrap a corner or pass a second bay.
+        garage=true;
         const sill=Math.max(grade(face,s-1.36),grade(face,s+1.36))+.04;
         sites.push({side:face.side,u:l.u+l.ru*s,v:l.v+l.rv*s,w:2.72,top:-.25});
         pane(sink,F,s,sill,2.72,2.1,OPEN.garage,style.trim,seed,.12);
