@@ -4,7 +4,7 @@ import {pick,rng} from '../../core/rng.js';
 import {rgb,WALLS} from './palette.js';
 import {WALL} from './style.js';
 
-const red=[WALL.brick,['#905553','#a4625c','#9b605e','#865350','#b47469','#945752'].map(rgb)];
+const red=[WALL.brick,['#703925','#824429','#783f26','#713826','#8d502f','#743a23'].map(rgb)];
 const buff=[WALL.brick,['#b28962','#b8875b','#c59a6d','#a97e5e'].map(rgb)];
 const white=['#edece3','#e6e5df','#f0ede4','#dadbd7'].map(rgb);
 const boards=[WALL.lap,white],painted=[WALL.brick,white];
