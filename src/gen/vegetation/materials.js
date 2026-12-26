@@ -148,7 +148,7 @@ vegG*=vegMade;
 // Within a few steps a leaf is seen for what it measures: there a card is no larger than its leaves should be, whatever the plant was scaled by.
 if (vegLeafy>0.) {
   vec3 vegAt=vegRoot.xyz*iScale.xyz;vegAt.xz=vegTurn*vegAt.xz;
-  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.6,.9),1.,smoothstep(3.,9.,distance(uEye,vegAt+iPlace.xyz)));
+  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.5,.9),1.,smoothstep(5.,18.,distance(uEye,vegAt+iPlace.xyz)));
 }`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
@@ -350,7 +350,7 @@ vec3 normal=normalize(vNormal);
     float s=inversesqrt(size);
     vec2 own=(vegSurface.xy*2.-1.)*1.7;
     // The leaf itself, as the card holds it: the crown's round is in how much of the sun comes in, not in how a leaf lies.
-    vec3 flat_=normalize(cross(dx,dy));
+    vec3 flat_=cross(dx,dy);flat_*=inversesqrt(max(dot(flat_,flat_),1e-30));
     vegFace=normalize(flat_*sqrt(max(.04,1.-dot(own,own)))+(along*own.x+down*own.y)*s);
     normal=normalize(normal+(along*tilt.x+down*tilt.y)*s);
   }
@@ -365,7 +365,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-51'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-53'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
