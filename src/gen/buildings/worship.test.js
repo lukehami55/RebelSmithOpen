@@ -6,6 +6,7 @@ import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
+import {archStyle} from './sanctuary.js';
 import {horizonTops} from './parts-horizon.js';
 
 for (const [e,tradition,top] of [
@@ -216,4 +217,25 @@ test('Orthodox crowns keep one drum and the same profile at both detail levels',
     assert.equal(near.size,cone?1:7);
     assert.deepEqual(profile(generateFarBuildings(t)),near);
   }
+});
+
+test('sanctuary arch forms use age and surveyed tower evidence only in a church',()=>{
+  const p={b:{denomination:'baptist'},worship:{top:'cross'},f:{year:1910}};
+  assert.equal(archStyle(p),'round');
+  p.b.denomination='lutheran';
+  assert.equal(archStyle(p),'pointed');
+  p.f.year=1982;
+  assert.equal(archStyle(p),'');
+  p.obs={ground:30,peaks:[{y:57}]};
+  assert.equal(archStyle(p),'pointed');
+  p.worship.top='none';
+  assert.equal(archStyle(p),'');
+});
+
+test('a compact, flat-roofed hall has a centred door on the public wall',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22),p=t.buildingPlan.buildings[0];
+  assert.ok(Number.isInteger(p.portalEdge));
+  assert.ok(Math.abs(p.door.x)<.01 && Math.abs(p.door.z+11)<.01);
+  assert.deepEqual(generateBuildings(t).meta.errors,[]);
+  assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
 });
