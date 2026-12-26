@@ -91,10 +91,12 @@ export class Felling {
     };
     for (let k=4;k<7;k++) cell.data[o+k]=0;
     size(0,0,0);
+    this.lod.changed();
     this.gone.push([row[0],row[2]]);
     if (noting()) note({run:()=>{
       for (let k=4;k<7;k++) cell.data[o+k]=row[k];
       size(row[4],row[5],row[6]);
+      this.lod.changed();
       for (const mesh of this.lod.tiles.get(cell.tile)?.meshes ?? []) if (mesh.twigs) this.lod.loose.add(mesh);
     }});
   }

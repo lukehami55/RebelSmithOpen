@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {STRIDE} from '../../core/packets.js';
+import {openJournal} from '../../world/undo.js';
 import {VegetationLod} from './lod.js';
 
 test('a dense orchard tile keeps one batch with every tree and its sun-facing card, including across negative coordinates',()=>{
@@ -116,11 +117,11 @@ test('tiny camera motion keeps rows on the GPU, edits upload only their span',()
   assert.equal(shadow.mesh.geometry.instanceCount,0);
   assert.equal(shadow.mesh.visible,true);
   const rows=lod.cells[0].data;
-  rows[STRIDE+5]=0;
+  rows[STRIDE+5]=0;lod.changed();
   lod.update(camera);
   assert.deepEqual(p.buffer.updateRanges,[{start:STRIDE,count:STRIDE}]);
   p.buffer.onUploadCallback();
-  rows[8]=.25;
+  rows[8]=.25;lod.changed();
   lod.update(camera);
   assert.deepEqual(p.buffer.updateRanges,[{start:0,count:STRIDE}]);
   assert.deepEqual(shadow.buffer.updateRanges,[{start:0,count:2*STRIDE}],'unrendered changes survive');
@@ -181,4 +182,66 @@ test('which individual stands at a place hangs on the place alone, not on what c
   const a=visit(asked),b=visit([...asked].reverse());
   for (const [k,m] of a) assert.equal(b.get(k),m);
   for (const f of forms) assert.ok(new Set(asked.filter(q=>q[0]===f).map(([,x,z])=>a.get(`${f.name} ${x} ${z}`))).size===f.models.length,f.name);
+});
+
+test('whatever happens to the plants, the year, the late tiles or the eye, the same is drawn as when every plant is looked at in every frame',t=>{
+  const scene=()=>{
+    const material=new T.MeshBasicMaterial(),farMaterial=new T.MeshBasicMaterial(),twigMaterial=new T.MeshBasicMaterial(),geometry=new T.PlaneGeometry();
+    const tier=(name,range,wood)=>({name,geometry,material,range:new T.Vector4(...range),...(wood?{bark:{geometry,material},twigs:{geometry,material:twigMaterial}}:{})});
+    const forms={oak:{name:'oak',group:'tree',height:14,reference:14,tiers:[tier('near',[0,0,30,40],true),tier('mid',[30,40,90,90],true)],shadow:null},
+      boxwood:{name:'boxwood',group:'shrub',height:1,reference:1,tiers:[tier('near',[0,0,16,27]),tier('far',[16,27,150,210])],shadow:{geometry,depth:material}}};
+    const uniforms={uEye:{value:new T.Vector3()},uTime:{value:0},uAutumn:{value:0},uLeaf:{value:1},uBloom:{value:0},uHorizon:{value:new T.Vector2(250,390)},uFarLimit:{value:new T.Vector2(900,1200)}};
+    return new VegetationLod({scene:new T.Scene(),prototypes:{forms,uniforms,textures:new Proxy({},{get:()=>({})}),impostor:{material,farMaterial,twigMaterial,index:{oak:0},atlas:{forms:[new T.Vector4(14,5,14,0)]}}}});
+  };
+  const lod=scene(),plain=scene(),both=[lod,plain],camera=new T.PerspectiveCamera(70,1.6,.1,3000);
+  plain.near=function() {return this.cells.keys();};
+  plain.moved=()=>true;
+  let seed=11,skipped=0,frames=0;
+  const rnd=()=>(seed=seed*16807%2147483647)/2147483647,moved=lod.moved;
+  lod.moved=function(...a) {const m=moved.apply(this,a);frames++;if (!m) skipped++;return m;};
+  const packets=(i,j)=>['oak','boxwood'].map(kind=>{
+    const count=50,data=new Float32Array(STRIDE*count);
+    for (let k=0;k<count;k++) data.set([(i+rnd())*80,rnd()*3,(j+rnd())*80,0,1,.6+rnd()*.6,1,0,1,1,1,kind==='oak'?1+Math.floor(rnd()*8)+rnd()*.98:0],k*STRIDE);
+    return {kind,count,data};
+  });
+  // [on, the rows sent] of every pool, and which tile meshes are drawn.
+  const drawn=l=>[[...l.pools,...l.casters].map(p=>[p.mesh.visible,p.mesh.geometry.instanceCount,p.count,[...p.data.subarray(0,p.count*STRIDE)]]),
+    [...l.tiles].map(([key,q])=>[key,q.meshes.map(m=>[m.visible,m.leafy,m.twigs?.visible,m.twigs?.geometry.instanceCount])])];
+  const same=what=>{for (const l of both) l.update(camera,frames/60);assert.deepEqual(drawn(lod),drawn(plain),what);};
+  const year=(autumn,leaf)=>both.forEach(l=>{l.prototypes.uniforms.uAutumn.value=autumn;l.prototypes.uniforms.uLeaf.value=leaf;});
+  const of=(name,v)=>both.forEach(l=>{l.prototypes.uniforms[name].value=v;});
+  const where=()=>{const c=lod.cells[Math.floor(rnd()*lod.cells.length)],o=Math.floor(rnd()*c.count)*STRIDE;return [c.data[o],c.data[o+2]];};
+  const before=(x,z)=>{camera.position.set(x,2,z+10);camera.rotation.set(0,0,0);};
+  const put=(key,list)=>both.forEach(l=>{for (const p of list) l.external().add(key,{...p,data:p.data.slice()});});
+  for (let i=-2;i<3;i++) for (let j=-2;j<3;j++) put(i+','+j,packets(i,j));
+  camera.position.set(10,2,20);same('the start');same('nothing');
+  let journals=null,kept=null;
+  t.after(()=>openJournal(false));
+  // The journal is one for all: each of the two notes in its own.
+  const noted=f=>both.map((l,k)=>{openJournal(true);const log=openJournal(true);const r=f(l);openJournal(false);if (journals) journals[k].push(...log);return r;});
+  const acts={
+    stands() {},step() {camera.position.x+=rnd()*3-1.5;camera.position.z+=rnd()*3-1.5;},leap() {camera.position.set(rnd()*400-180,1+rnd()*60,rnd()*400-180);},
+    creep() {camera.position.x+=20;same('20 m on');camera.position.x+=11.9;same('just within what was picked out');camera.position.x+=1;},
+    turn() {camera.rotation.y+=rnd()*2;},zoom() {camera.fov=40+rnd()*50;camera.updateProjectionMatrix();},
+    goes() {const key=[...lod.tiles.keys()][Math.floor(rnd()*lod.tiles.size)];if (lod.tiles.size>12) both.forEach(l=>l.external().remove(key));},
+    comes() {const i=Math.floor(rnd()*5)-2,j=Math.floor(rnd()*5)-2;put(i+','+j,packets(i,j));},
+    fells() {const [x,z]=where(),[a,b]=noted(l=>Boolean(l.fell(x,z,{object:false,stump:false})));assert.equal(a,b);},
+    tears() {const [x,z]=where();noted(l=>l.takeShrub(x,z,1));},
+    hides() {const [x,z]=where();noted(l=>l.hide(`t:${Math.round(x*20)},${Math.round(z*20)}`));},
+    notes() {journals=[[],[]];},
+    undoes() {if (journals) for (const log of journals) for (const n of log.reverse()) n.run();journals=null;},
+    mends() {if (journals) return;const [x,z]=where();before(x,z);journals=[[],[]];same('before it');noted(l=>l.takeShrub(x,z,.2) ?? l.hide(`t:${Math.round(x*20)},${Math.round(z*20)}`));same('taken');for (const log of journals) for (const n of log.reverse()) n.run();journals=null;},
+    forgets() {both.forEach(l=>l.resetFelled());},
+    year() {year(rnd(),rnd());},falls() {of('uLeaf',rnd());},
+    // An oak that keeps its brown leaves, and nothing but the colour of the year changing.
+    colours() {for (const c of lod.cells) for (let o=0;o<c.data.length;o+=STRIDE) if (c.data[o+11]>4.92 && c.data[o+11]<5) before(c.data[o],c.data[o+2]);of('uLeaf',0);of('uAutumn',0);same('green');of('uAutumn',1);},blooms() {of('uLeaf',0);of('uBloom',0);same('in bud');of('uBloom',1);same('in bloom');of('uBloom',0);},summer() {year(0,1);},rests() {for (let i=0;i<24;i++) same('the year at rest');},
+    late() {const mesh=l=>l.impostors('0:0,0',[{layers:new Uint8Array(1),data:kept,count:1}],l.prototypes.impostor.farMaterial);kept ??=new Float32Array([40,0,40,0,1,1,1,0,1,1,1,0]);
+      if (!lod.tiles.has('0:0,0')) both.forEach(l=>l.tiles.set('0:0,0',{meshes:[mesh(l)]}));const on=rnd()<.5;both.forEach(l=>l.setLate(new Set(on?['0:0,0']:[])));},
+    horizon() {const far=200+rnd()*200;both.forEach(l=>l.setHorizon(far-140,far));},
+    drew() {both.forEach(l=>{for (const p of l.casters) p.mesh.onBeforeShadow();});},
+  };
+  const names=Object.keys(acts);
+  for (let k=0;k<900;k++) {const name=k<names.length*3?names[k%names.length]:names[Math.floor(rnd()*names.length)];acts[name]();same(name+' '+k);if (rnd()<.4) same('and nothing after '+name);}
+  assert.ok(skipped>frames*.3,'the rows were left alone in '+skipped+' of '+frames+' frames');
+  both.forEach(l=>l.dispose());
 });
