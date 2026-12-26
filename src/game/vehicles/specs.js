@@ -101,7 +101,7 @@ export const SPECS={
     screen:[1.72,1.6],back:null,panes:[[.92,1.62]],rearCut:0,light:[1.2,1.42],tail:[.7,.9],glass:[1.72,1.6,.2,.1],end:-3.5,cabFoot:[[-.15,1.16],[1.82,1.16],[1.9,.66],[4.05,.66]]}),
   // ---- the fleet of today (appended: parked packets count by the first fourteen) ----
   // Small crossover: a tall hatchback on black arches, slim day lamps over the main ones.
-  cuvs:D({length:4.4,width:1.82,height:1.62,front:2.2,rear:-2.2,axles:[1.32,-1.32],radius:.348,track:1.57,mass:1440,wheel:'split',wheels:['split','multi','five'],clear:.21,cladding:.062,roofRails:true,sill:.17,grille:'mesh',wing:.08,flank:FLANK,flare:.024,tumble:.77,
+  cuvs:D({length:4.4,width:1.82,height:1.62,front:2.2,rear:-2.2,axles:[1.32,-1.32],radius:.348,track:1.57,mass:1440,wheel:'split',wheels:['split','multi','five'],clear:.21,cladding:.075,roofRails:true,sill:.17,grille:'mesh',wing:.08,flank:FLANK,flare:.024,tumble:.77,
     top:[[-2.2,.95],[-2.185,1.13],[-2.13,1.2],[-1.94,1.47],[-1.86,1.545],[-1.45,1.59],[-.55,1.62],[-.1,1.608],[.16,1.55],[.93,1.095],[1.03,1.075],[1.6,1.055],[1.92,1.025],[2.09,.975],[2.17,.88],[2.2,.75]],
     belt:[[-2.2,.95],[-1.95,1.2],[-1.2,1.145],[0,1.09],[.94,1.045],[1.8,.98],[2.2,.75]],
     screen:[.9,.2],back:[-1.88,-2.12],panes:[[-1.62,-1.29],[-1.17,-.29],[-.18,.72]],rearCut:.18,light:[.74,.88],tail:[.94,1.1],glass:[.9,.2,-1.8,-2.12],
@@ -109,7 +109,7 @@ export const SPECS={
     lamp:{style:'split',day:'top',x:.5,y:[.855,.885],Y:[.845,.9],z:.34,S:[.875,.905],low:[.7,.92,.56,.72]},tails:{x:.5,y:[.98,1.05],Y:[.95,1.1],z:.28,S:[1.02,1.1]},
     mouth:[.56,.46,.62,.8],intake:[.6,.56,.3,.48],place:[.5,.84],belly:.44,skid:true}),
   // The compact crossover, the commonest car there is: upright nose, level shoulder, a hatch under a wing.
-  cuvm:D({length:4.65,width:1.87,height:1.69,front:2.27,rear:-2.38,axles:[1.35,-1.35],radius:.363,track:1.61,mass:1630,wheel:'five',wheels:['five','split','multi'],clear:.2,cladding:.05,roofRails:true,sill:.15,grille:'mesh',wing:.09,flank:FLANK,flare:.022,tumble:.78,trim:'bright',
+  cuvm:D({length:4.65,width:1.87,height:1.69,front:2.27,rear:-2.38,axles:[1.35,-1.35],radius:.363,track:1.61,mass:1630,wheel:'five',wheels:['five','split','multi'],clear:.2,cladding:.07,roofRails:true,sill:.15,grille:'mesh',wing:.09,flank:FLANK,flare:.022,tumble:.78,trim:'bright',
     top:[[-2.38,.95],[-2.365,1.16],[-2.31,1.235],[-2.13,1.52],[-2.05,1.605],[-1.55,1.66],[-.6,1.69],[-.16,1.68],[.13,1.62],[.94,1.15],[1.04,1.13],[1.64,1.11],[2.0,1.075],[2.16,1.03],[2.24,.945],[2.27,.8]],
     belt:[[-2.38,.95],[-2.13,1.2],[-1.2,1.19],[0,1.14],[.95,1.095],[1.9,1.02],[2.27,.8]],
     screen:[.91,.17],back:[-2.07,-2.3],panes:[[-1.86,-1.36],[-1.24,-.3],[-.19,.74]],rearCut:.14,light:[.8,.92],tail:[.96,1.14],glass:[.91,.17,-2.0,-2.3],
@@ -117,7 +117,7 @@ export const SPECS={
     lamp:{style:'slim',day:'top',x:.55,y:[.82,.895],Y:[.81,.935],z:.42,S:[.89,.94]},tails:{x:.52,y:[1.0,1.075],Y:[.97,1.13],z:.33,S:[1.05,1.13]},
     mouth:[.46,.55,.62,.895],intake:[.62,.56,.28,.46],gap:[.7,.88,.4,.6],place:[.5,.86],belly:.42}),
   // Three rows: long, tall, squared off, a wide grille and upright tail lamps.
-  cuvl:D({length:5.0,width:1.96,height:1.77,front:2.4,rear:-2.6,axles:[1.44,-1.44],radius:.385,track:1.68,mass:2010,wheel:'split',wheels:['split','six','multi'],clear:.21,cladding:.045,roofRails:true,sill:.14,seats:3,grille:'mesh',wing:.07,flank:SLAB,flare:.024,tumble:.8,taper:[.13,.6,.07,.45],trim:'bright',
+  cuvl:D({length:5.0,width:1.96,height:1.77,front:2.4,rear:-2.6,axles:[1.44,-1.44],radius:.385,track:1.68,mass:2010,wheel:'split',wheels:['split','six','multi'],clear:.21,cladding:.062,roofRails:true,sill:.14,seats:3,grille:'mesh',wing:.07,flank:SLAB,flare:.024,tumble:.8,taper:[.13,.6,.07,.45],trim:'bright',
     top:[[-2.6,1.0],[-2.585,1.22],[-2.54,1.3],[-2.39,1.6],[-2.31,1.69],[-1.75,1.745],[-.6,1.77],[-.1,1.76],[.19,1.7],[1.03,1.21],[1.13,1.19],[1.75,1.17],[2.12,1.14],[2.29,1.09],[2.37,.99],[2.4,.84]],
     belt:[[-2.6,1.0],[-2.35,1.23],[-1.2,1.225],[0,1.19],[1.04,1.15],[2.0,1.085],[2.4,.84]],
     screen:[1.0,.23],back:[-2.33,-2.53],panes:[[-2.16,-1.44],[-1.32,-.31],[-.2,.82]],rearCut:.08,light:[.82,1.02],tail:[.92,1.3],glass:[1.0,.23,-2.26,-2.53],

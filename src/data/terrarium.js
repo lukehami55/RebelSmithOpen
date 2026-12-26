@@ -4,6 +4,7 @@ import {compute} from './evidence-work.js';
 import {sharedRead} from './requests.js';
 import {netFetch,RANK,tileGeo} from './net.js';
 import {Keep} from './keep.js';
+import {toGeo} from './geography.js';
 
 const ROOT='https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 const cache=new Keep('far heights',{bytes:11e6}),pending=new Map();
@@ -51,4 +52,18 @@ export async function terrariumHeights(coords,z,signal) {
     }
     return out;
   });
+}
+
+/** Heights of a piece of the world to a few metres, there within the second: a function of x,z. For what cannot wait for the survey's. */
+export async function coarseHeights([w,n,e,s],origin,signal) {
+  const step=16,pad=32,cols=Math.ceil((e-w+2*pad)/step)+1,rows=Math.ceil((s-n+2*pad)/step)+1,coords=new Float64Array(cols*rows*2);
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const [lat,lon]=toGeo(w-pad+i*step,n-pad+j*step,origin),k=(j*cols+i)*2;
+    coords[k]=lon;coords[k+1]=lat;
+  }
+  const heights=await terrariumHeights(coords,14,signal);
+  return (x,z)=>{
+    const u=Math.min(cols-1.0001,Math.max(0,(x-w+pad)/step)),v=Math.min(rows-1.0001,Math.max(0,(z-n+pad)/step)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*cols+i;
+    return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+cols]*(1-a)+heights[o+cols+1]*a)*b;
+  };
 }

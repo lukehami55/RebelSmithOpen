@@ -24,7 +24,8 @@ OpenFreeMap / OpenMapTiles, (c) OpenStreetMap contributors (ODbL).
 Bedrock: USGS State Geologic Map Compilation, Data Series 1052, https://doi.org/10.5066/F7WH2N65 (public domain),
 reduced to one kind of rock per cell.
 USGS 3D Elevation Program: elevation and LiDAR point clouds (public domain). LiDAR is served by the
-USGS / Hobu Entwine archive on AWS Open Data.
+USGS / Hobu Entwine archive on AWS Open Data. assets/ground/surveys-*.json lists where the program's 1 m
+elevation files lie, made from the names of the files themselves (tools/elevation/surveys.mjs).
 US EPA, Level III Ecoregions of the Conterminous United States (public domain).
 Rasterized from https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip
 USDA National Agriculture Imagery Program via USGS The National Map, and the USGS Imagery basemap

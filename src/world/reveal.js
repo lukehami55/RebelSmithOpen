@@ -1,15 +1,54 @@
 // When a standing tile is drawn, and how its buffers get to the card.
 import {gapTo} from './scheduler.js';
+import {NOTICE,sizeInPicture} from './entry.js';
+import {UNSEEN} from './sight.js';
 
 // Tiles nearer than this are shown at once; the others from radius+SHOW, having sent this many bytes to the card a frame
 // over the AHEAD metres before that.
 export const SOON=300;
 const SHOW=70,AHEAD=220,LOAD=1.6e6;
+// A tile that comes late (world.late: still being made when the player came in, or when it came near) waits until it can take its place
+// unnoticed, but not nearer than HOLD metres or REACH seconds, nor for someone faster than FAST (m/s).
+const HOLD=210,REACH=6,FAST=45,ASK=120; // ASK: ms between two looks at one tile
 
 export class Reveal {
   constructor(world) {
     this.world=world;
     this.staging=null; // a tile whose buffers are on their way to the card
+  }
+  /** Is this tile so near that it is drawn as it comes? */
+  at(tile,gap) {return this.world.quick || gap<(this.world.late?.has(tile.key)?Math.min(SOON,Math.max(HOLD,this.speed*REACH)):SOON);}
+  get speed() {const p=this.world.player;return Math.hypot(p?.vx ?? 0,p?.vz ?? 0);}
+  /** Too fast to wait for a moment that nobody can tell? Not on the way down to the start (stream.active: in play), which looks fast too. */
+  get rushed() {return this.speed>FAST && Boolean(this.world.stream?.active);}
+  /** May it take the far country's place now? Always, unless it came late (world.late): then where nobody can tell. */
+  unnoticed(tile,gap,now=performance.now()) {
+    const w=this.world;
+    if (!w.late?.has(tile.key) || !w.view || gap>w.radius) return true;
+    if (now<(tile.askAt ?? 0)) return false;
+    tile.askAt=now+ASK;
+    if (!tile.lies) {
+      let low=Infinity,high=-Infinity;
+      const [x0,z0,x1,z1]=tile.bounds;
+      for (const x of [x0+1,(x0+x1)/2,x1-1]) for (const z of [z0+1,(z0+z1)/2,z1-1]) {const y=w.groundAt(x,z)?.y;if (Number.isFinite(y)) {low=Math.min(low,y);high=Math.max(high,y+8);}}
+      // The ground's buffers claim every height.
+      for (const p of tile.packets) if (p.bounds && p.bounds[4]-p.bounds[1]<3000) high=Math.max(high,p.bounds[4]);
+      tile.lies=[low-2,high];
+    }
+    w.view.updateMatrixWorld();
+    const size=sizeInPicture(w.view,tile.bounds,...tile.lies);
+    return size>0?size<=NOTICE || this.behind(tile,now):w.mend.hidden(tile);
+  }
+  /** Does it lie behind hills or houses? Trees are given room to look over them. */
+  behind(tile,now) {
+    const d=this.world.distant;
+    if (!d?.sight) return false;
+    const e=this.world.view.matrixWorld.elements,s=this.sight,age=s?now-s.at:Infinity;
+    // What was hidden a moment ago says nothing once the eye has turned or moved on; it is looked at anew, but not at every frame.
+    const moved=s && (e[8]*s.e[8]+e[9]*s.e[9]+e[10]*s.e[10]<.9996 || Math.hypot(e[12]-s.e[12],e[13]-s.e[13],e[14]-s.e[14])>4);
+    if (moved && age<ASK/2) return false;
+    if (moved || age>ASK*1.5) this.sight={at:now,e:e.slice(),shares:d.sight(this.world.view,25,false,96)};
+    return !(this.sight.shares.get(tile.key)>UNSEEN);
   }
   /**
    * Shows what has come near enough. A tile made ahead of a flight stands (ground, colliders, lanes) from the moment it is
@@ -23,7 +62,7 @@ export class Reveal {
     if (s) {
       // A turn or a leap can put an unfinished upload under the player.
       // Restore the temporary zero draw ranges before making the tile visible.
-      if (this.world.tiles.get(s.tile.key)===s.tile && (this.world.quick || gapTo(x,z,s.tile.tx,s.tile.tz)<SOON)) {
+      if (this.world.tiles.get(s.tile.key)===s.tile && this.at(s.tile,gapTo(x,z,s.tile.tx,s.tile.tz))) {
         this.show(s.tile);
         return;
       }
@@ -38,7 +77,7 @@ export class Reveal {
       const gap=gapTo(x,z,tile.tx,tile.tz);
       // Sent ahead, it shows as it comes near the player, or near the eye where that stands far behind (a ball in flight).
       const eye=this.world.eye,seen=tile.sent1 && eye && gapTo(eye.x,eye.z,tile.tx,tile.tz)<this.world.radius*.9;
-      if (gap<SOON || this.world.quick || tile.sent1 && (gap<this.world.radius+SHOW || seen)) {this.show(tile);return;}
+      if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && (this.rushed || this.unnoticed(tile,gap))) {this.show(tile);return;}
       // A place asked for besides the player's (world.also: where a ball in flight comes down) is sent whole, nearest the way first.
       const asked=!tile.sent1 && this.world.also?.some(a=>a.send && gapTo(a.x,a.z,tile.tx,tile.tz)<=a.r);
       if (!tile.sent1 && (asked || gap<this.world.radius+SHOW+AHEAD) && (asked?-1e6+gap:gap)<least) {least=asked?-1e6+gap:gap;next=tile;}
@@ -68,8 +107,11 @@ export class Reveal {
     }
   }
   show(tile) {
+    // It could not wait to be out of sight: what stands for it melts away (horizon.js) rather than being gone in one frame.
+    if (!this.world.quick && !this.rushed && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
     tile.shown=true;
+    this.world.late?.delete(tile.key);
     tile.group.visible=true;
     for (const mesh of tile.group.children) if (!mesh.userData.packet.fade) mesh.visible=true;
     this.world.instancer?.add(tile.key,tile.instances,tile);
@@ -80,7 +122,7 @@ export class Reveal {
   /** Stands but is not drawn: the far country takes its place again. */
   hide(tile) {
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
-    tile.shown=false;
+    tile.shown=false;tile.melting=0;
     tile.group.visible=false;
     this.world.instancer?.remove(tile.key);
     this.cast(tile);

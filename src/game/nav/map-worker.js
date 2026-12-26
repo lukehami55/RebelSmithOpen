@@ -92,7 +92,7 @@ function build(layers,z,x,y) {
     if (z===14 && !(k===0 && /driveway|parking_aisle/.test(t.service ?? ''))) for (const pts of f.geom) {
       const flat=new Float32Array(pts.length*2);
       pts.forEach((q,i)=>{const [a,b]=toWorld(q[0],q[1],origin);flat[i*2]=a;flat[i*2+1]=b;});
-      (out.lines ??=[]).push({k,flat});
+      (out.lines ??=[]).push({k,flat,one:Math.sign(Number(t.oneway) || 0),ramp:Boolean(Number(t.ramp)),level});
     }
   });
   out.roads.sort((a,b)=>a.level-b.level);

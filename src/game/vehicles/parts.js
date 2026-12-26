@@ -100,6 +100,7 @@ export function fittings(S,spec,form,detail) {
     plate(S,ahead,Math.max(...reach(form.nose,ahead))+.004,1,near);
     if (!spec.cargo && !spec.spare) plate(S,behind,Math.min(...reach(form.tail,behind))-.004,-1,near);
   }
+  if (carries(spec) && !low) luggage(S,spec,form,onTop,near);
   // The high lamp over the rear glass: lit by the brake alone.
   if (spec.back && !low) {
     const z=spec.back[0]-(spec.bed?.0:.05),y=spec.bed?spec.height-.095:top(z)-.012;
@@ -157,6 +158,37 @@ export function fittings(S,spec,form,detail) {
     S.box(-half*.9,y+.075,rear-.08,half*.9,y+.083,rear+.02,M.black);
     S.box(-.13,spec.tail[1]-.09,rear-.004,.13,spec.tail[1]-.045,rear+.02,M.black);
   }
+}
+
+/** What a family car may carry on its roof or behind (material.js lets a few show it). */
+export const carries=spec=>!!spec.back && !spec.bed && !spec.panel && !spec.cargo && !spec.livery && !spec.spare && !spec.bus && spec.height>1.44;
+function luggage(S,spec,form,onTop,near) {
+  // A box: a wedge of a lid, blunt behind and drawn down to the front, on two bars.
+  const a=spec.back[0]+.12,b=Math.min(spec.screen[1]-.12,a+1.75),y=spec.height+(spec.roofRails?.075:.06),n=near?[-1,-.86,-.5,0,.5,.86,1]:[-1,-.7,.7,1];
+  for (const z of [a+.35,b-.45]) S.box(-spec.width*.36,y-.05,z-.03,spec.width*.36,y-.012,z+.03,M.black,LIGHT.box);
+  const rows=(near?[[0,.12],[.03,.72],[.12,.96],[.35,1],[.62,.96],[.82,.74],[.94,.42],[1,.08]]:[[0,.4],[.08,.95],[.6,.96],[.9,.5],[1,.1]]).map(([t,h])=>n.map(u=>{const c=Math.min(1,h*1.6);return [u*.4*(.82+.18*c),y+.05+(.29*h)*(1-.35*Math.abs(u)**4)*(Math.abs(u)>.99?.12:1),a+(b-a)*t];}));
+  const start=S.grid(rows,[.022,.023,.025,0,.34,.05],{light:LIGHT.box});
+  S.smooth(start,S.count,.8);
+  S.box(-.385,y-.012,a+.02,.385,y+.075,b-.08,[.03,.031,.033,0,.5,.03],LIGHT.box);
+
+  // A bicycle across the tail on a hitch rack.
+  const tail=spec.rear-.17,py=spec.clear+.42,W=.335,ink=[[.42,.03,.025],[.03,.12,.3],[.05,.05,.055]][spec.length>4.7?1:spec.height>1.65?0:2],frame=[...ink,0,.3,.2];
+  S.box(-.03,spec.clear+.06,tail-.12,.03,spec.clear+.12,spec.rear+.15,M.black,LIGHT.bike);
+  S.box(-.72,py-.16,tail-.1,.72,py-.12,tail+.02,M.black,LIGHT.bike);S.box(-.03,spec.clear+.1,tail-.08,.03,py+.75,tail-.03,M.black,LIGHT.bike);
+  const k=near?18:10,z=tail-.06;
+  for (const c of [-.52,.52]) for (let i=0;i<k;i++) {
+    const A=i/k*Math.PI*2,B=(i+1)/k*Math.PI*2,p=(t,r,d)=>[c+Math.cos(t)*r,py+W-.12+Math.sin(t)*r,z+d];
+    for (const d of [-.02,.02]) {const q=[p(A,W,d),p(B,W,d),p(B,W-.045,d),p(A,W-.045,d)];S.face(d>0?q:q.toReversed(),M.rubber,LIGHT.bike);}
+    if (near) {const q=[p(A,W,-.02),p(A,W,.02),p(B,W,.02),p(B,W,-.02)];S.face(q,M.rubber,LIGHT.bike);}
+  }
+  const hub=py+W-.12,rod=(x1,y1,x2,y2,w=.017,m=frame)=>{
+    const l=Math.hypot(x2-x1,y2-y1),nx=-(y2-y1)/l*w,ny=(x2-x1)/l*w;
+    for (const d of [-.018,.018]) {const q=[[x1+nx,y1+ny,z+d],[x1-nx,y1-ny,z+d],[x2-nx,y2-ny,z+d],[x2+nx,y2+ny,z+d]];S.face(d>0?q:q.toReversed(),m,LIGHT.bike);}
+    for (const e of [-1,1]) {const q=[[x1+nx*e,y1+ny*e,z-.018],[x1+nx*e,y1+ny*e,z+.018],[x2+nx*e,y2+ny*e,z+.018],[x2+nx*e,y2+ny*e,z-.018]];S.face(e>0?q:q.toReversed(),m,LIGHT.bike);}
+  };
+  const crank=[-.08,hub-.03],seat=[-.2,hub+.46],head=[.34,hub+.44];
+  rod(...crank,...seat);rod(...crank,...head,.02);rod(seat[0]+.03,seat[1]-.08,...head);rod(-.52,hub,...crank,.011);rod(-.52,hub,seat[0]+.02,seat[1]-.08,.01);rod(.52,hub,head[0]-.03,head[1]+.1,.014);
+  rod(seat[0]-.03,seat[1]+.1,seat[0],seat[1]-.02,.012,M.black);rod(seat[0]-.15,seat[1]+.11,seat[0]+.1,seat[1]+.12,.02,M.black);rod(head[0]-.03,head[1]+.1,head[0]+.08,head[1]+.13,.014,M.black);
 }
 
 function mirrors(S,spec,form,detail) {

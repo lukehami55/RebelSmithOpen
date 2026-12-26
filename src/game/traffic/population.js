@@ -2,6 +2,8 @@
 // (demand.js), filled when it comes within reach, fed where the network begins, nudged back toward its share now and then,
 // and only ever where nobody can see a car appear or go.
 import {capacityOf,densityOf,flowOf,pickType,weekendNow,laneContext} from './demand.js';
+import {onRound,roundShare,schoolShare} from './rounds.js';
+import {SPECS} from '../vehicles/specs.js';
 import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
@@ -16,6 +18,11 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       const {kind,stops}=laneContext(lane,world.source?.tiles?.values?.(),index);
       lane.localUse=kind;lane.busStops=stops;
       lane.useAt=index.rebuilt;
+    }
+    if (onRound(lane)) {
+      const h=hour(),r=R(),school=!SPECS.schoolbus || lane.busStops?0:schoolShare(h,weekend); // none until they have a body of their own
+      if (r<school) return 'bus';
+      if (r<school+roundShare(h,weekend)) return 'van';
     }
     return pickType(lane,hour(),R,weekend,riding());
   }
@@ -82,11 +89,14 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
     const before=new Set(pool);
     pool=[...index.nearby(cx,cz,SIM)].filter(l=>!l.isLink && l.length>8 && l.cls!=='driveway' && l.service!=='driveway');
     for (const l of pool) {const m=l.points[l.points.length>>1];l.far=Math.hypot(m[0]-cx,m[2]-cz);}
+    // Lanes from which there is no way on (a stub at the edge of what is made, a street without an end): who drives in stands there in
+    // plain sight, so few are sent in (driver.js chooseNext). It works its way back a lane at each look.
+    for (const l of pool) l.shut=l.far<SEEN-60 && l.nextLanes.every(o=>o.isLink?!o.nextLanes?.length || o.nextLanes[0].shut:o.shut);
     pool.sort((a,b)=>a.far-b.far);
     let sum=0,reach=SIM;
     const h=hour(),budget=cap()*.8;
     for (const l of pool) if ((sum+=demand(l,h))>budget) {reach=Math.max(160,l.far);break;}
-    for (const l of pool) {l.share=Math.max(0,Math.min(1,(reach+60-l.far)/120));l.qCap=l.q*l.share;}
+    for (const l of pool) {l.share=Math.max(0,Math.min(1,(reach+60-l.far)/120))*(l.shut?.4:1);l.qCap=l.q*l.share;}
     for (const l of pool) before.delete(l);
     for (const l of before) {l.seen=false;l.share=0;} // left behind: filled again if it comes back
     poolAt=frame;

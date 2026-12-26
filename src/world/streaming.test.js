@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import {compute,scheduleEvidence} from '../data/evidence-work.js';
 import {sharedRead} from '../data/requests.js';
 import test from 'node:test';
@@ -15,6 +16,7 @@ import {NearDetail} from './near.js';
 import {Stages} from './stages.js';
 import {Shelf} from './anchors.js';
 import {Horizon} from './horizon.js';
+import {lookOf} from './entry.js';
 import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
 
 const still={x:128,z:128,vx:0,vz:0},east={x:128,z:128,vx:58,vz:0};
@@ -185,10 +187,47 @@ test('during loading a worker can start the next batch while finished tiles awai
   assert.ok(sent.every(m=>!m.allow));
 });
 
-test('horizon workers can refill during loading without asking again for queued patches',()=>{
-  const sent=[],world={quick:true,distance:[{postMessage:m=>sent.push(m)}]};
+test('while the player waits, the tiles they wait for have the line to themselves until their sources are here',()=>{
+  const sent=[],w=Object.assign(Object.create(World.prototype),{
+    radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
+    workers:[{postMessage:m=>m.type==='load' && sent.push(m)},{postMessage:m=>m.type==='load' && sent.push(m)}],depth:3,queue:[],shelf:{take(){}},scout(){},
+    quick:true,cancel(p){this.pending.delete(p.key);},
+  });
+  w.plan(still);
+  assert.equal(sent.length,6,'nothing is known of the first view yet');
+  const [kept]=sent;
+  w.awaited=new Set([kept.key,'2,1']);
+  w.plan(still);
+  assert.deepEqual([...w.pending.keys()].sort(),[kept.key,'2,1'].sort());
+  for (const p of w.pending.values()) p.stage='evidence';
+  w.plan(still);
+  assert.equal(w.pending.size,6,'their sources are here: the others may ask');
+  w.pending.clear();
+  w.failed.set(kept.key,{count:2,at:performance.now()});w.failed.set('2,1',{count:2,at:performance.now()});
+  w.plan(still);
+  assert.equal(w.pending.size,6,'a tile that fails holds nobody up');
+});
+
+test('far country behind a first view waits until the player is in; what stands in for tiles does not',()=>{
+  const sent=[],world={quick:true,look:lookOf({x:128,z:128,yaw:2},60,1.6),distance:Array.from({length:60},()=>({postMessage:m=>m.type==='horizon' && sent.push(m.key)}))};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
+  });
+  h.update(128,128);
+  const shown=h.shown(128,128,world.look),all=new Set([...h.needed(128,128,3000),...h.needed(128,128,14000,1)]);
+  assert.ok(shown.size<all.size*.6,`${shown.size} of ${all.size}`);
+  assert.deepEqual([...new Set(sent)].filter(k=>!shown.has(k)),[]);
+  assert.ok([...h.needed(128,128,300)].every(k=>shown.has(k)),'also behind them');
+  // They may start some way from the address the rings lie about: nothing is waited for that is not asked for.
+  const start=lookOf({x:300,z:-90,yaw:2.4},60,1.6);
+  assert.ok([...h.shown(128,128,start)].every(k=>all.has(k)));
+  assert.ok([...h.needed(300,-90,300)].every(k=>h.shown(128,128,start).has(k)));
+});
+
+test('horizon workers can refill during loading without asking again for queued patches',()=>{
+  const sent=[],world={quick:true,distance:[{postMessage:m=>m.type==='horizon' && sent.push(m)}]};
+  const h=Object.assign(Object.create(Horizon.prototype),{
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
     install({key}){this.pending.delete(key);this.patches.set(key,{level:0,px:0,pz:0});},
   });
   h.update(128,128);
@@ -201,10 +240,10 @@ test('horizon workers can refill during loading without asking again for queued 
 });
 
 test('behind the loading screen idle tile workers make distant patches too; busy ones, and any in play, do not',()=>{
-  const sent=[[],[],[]],port=k=>({postMessage:m=>sent[k].push(m)});
+  const sent=[[],[],[]],port=k=>({postMessage:m=>m.type==='horizon' && sent[k].push(m)});
   const world={quick:true,distance:[port(0)],workers:[port(1),port(2)],pending:new Map([['0,0',{key:'0,0',worker:0}]]),queue:[]};
   const h=Object.assign(Object.create(Horizon.prototype),{
-    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),queue:[],origin:[0,0],paintCover(){},
+    world,patches:new Map(),pending:new Map(),failed:new Map(),failedAt:new Map(),unseen:new Set(),sketches:new Map(),queue:[],origin:[0,0],paintCover(){},
   });
   h.update(128,128);
   assert.deepEqual(sent.map(m=>m.length),[4,0,2],'the first tile worker has a tile in hand');
@@ -320,8 +359,23 @@ test('a survey sheet inherits the earliest flight deadline across all its tiles,
   for (let i=0;i<30;i++) many.set(`${i},-1`,.1);
   q.player={...still,deadlines:many};
   assert.equal(q.need(sheet),.2);
+  q.player={...still,deadlines,waited:true};
+  assert.equal(q.need(sheet),0,'while someone waits, its apron counts: the tile beside it is not made without it');
   q.player=still;
   assert.ok(q.need(sheet)>.4);
+});
+
+test('while the player waits, the far country about them goes before the points of their tiles, a shore it is read for with it',()=>{
+  const q=new NetQueue(()=>{}),at=(x,z,d=100)=>[-93+(x-d)/78800,45-(z+d)/111000,-93+(x+d)/78800,45-(z-d)/111000];
+  q.origin=origin;
+  const look=lookOf({x:128,z:128,yaw:0},60,1.6),job=(geo,rank)=>({wants:[{geo,rank}]}),points=job(at(128,300),2),behind=job(at(128,-400),-12),shore=job(at(128,-3000),-12),far=job(at(128,-5000),14);
+  q.player={...still,look,waited:true,deadlines:new Map([['0,1',-38]])};
+  assert.ok(q.score(behind)<q.score(points) && !q.forFar(behind));
+  assert.ok(q.score(shore)>q.score(points) && q.forFar(shore) && q.forFar(far));
+  q.hint(shore.wants[0].geo,behind.wants[0].geo);
+  assert.ok(q.score(shore)<q.score(points) && !q.forFar(shore));
+  q.player={...still,look,deadlines:q.player.deadlines};
+  assert.ok(q.score(behind)>q.score(points),'they are in: what lies behind them waits');
 });
 
 test('a 500 mile route bounds scheduler history and reopens the starting area',()=>{
@@ -558,4 +612,58 @@ test('cancelling a paused decode wakes a tile already waiting to build',async()=
   assert.equal(turns.running,build);
   await next;
   turns.give(build);
+});
+test('while the player waits, the shelved files of all services share one line, soonest first; the rest are not held',()=>{
+  const sent=[],queue=new NetQueue(j=>sent.push(j.name)),origin={centerLat:40,centerLon:-88,mPerDegLat:111000,mPerDegLon:85000};
+  const job=(name,host,m)=>({name,host,wants:[{geo:[-88+m/85000,40,-88+m/85000,40],rank:0}]});
+  queue.origin=origin;queue.share.at=3;
+  queue.tell({x:0,z:0,vx:0,vz:0,waited:true});
+  const far=[900,800,700,600,500].map(m=>job(`far${m}`,'s3-us-west-2.amazonaws.com',m)),near=[10,20].map(m=>job(`near${m}`,'prd-tnm.s3.amazonaws.com',m));
+  for (const j of far) queue.add(j);
+  for (const j of near) queue.add(j);
+  queue.add(job('photo','imagery.geoplatform.gov/x',5));
+  assert.deepEqual(sent,['far900','far800','far700','photo']);
+  queue.done(far[0]);queue.done(far[1]);queue.done(far[2]);
+  assert.deepEqual(sent.slice(4),['near10','near20','far500']);
+  // In: every lane has its own connections again.
+  queue.tell({x:0,z:0,vx:0,vz:0});
+  assert.equal(sent.at(-1),'far600');
+  for (let i=0;i<9;i++) queue.share.came(5e5,200);
+  assert.equal(queue.share.at,12);
+  for (let i=0;i<99;i++) queue.share.came(5e5,4000);
+  assert.equal(queue.share.at,8);
+});
+test('the line is idle only when next to nothing is under way and no file waits',()=>{
+  const queue=new NetQueue(()=>{}),job=host=>({host,wants:[{geo:null,rank:0}]}),jobs=Array.from({length:4},()=>job('a.amazonaws.com'));
+  assert.ok(queue.idle);
+  for (const j of jobs.slice(0,3)) queue.add(j);
+  queue.add(job('elevation.nationalmap.gov'));
+  assert.ok(queue.idle,'a slow service leaves the line to others');
+  queue.add(jobs[3]);
+  assert.ok(!queue.idle);
+  queue.done(jobs[0]);
+  assert.ok(queue.idle);
+});
+test('while the player waits a service that draws its answers is asked for twice as many, and once more for one it owes for long',()=>{
+  const sent=[],queue=new NetQueue(j=>sent.push(j)),host='imagery.geoplatform.gov/NAIP',job=rank=>({host,wants:[{geo:null,rank}]});
+  for (let i=0;i<14;i++) queue.add(job(0));
+  assert.equal(sent.length,6);
+  assert.ok(!queue.twice(sent[0]),'not while playing');
+  queue.tell({x:0,z:0,vx:0,vz:0,waited:true});
+  assert.equal(sent.length,12);
+  assert.ok(!queue.twice(sent[0]),'others are still waiting for their first turn');
+  for (const j of sent.slice(0,3)) queue.done(j);
+  assert.equal(sent.length,14);
+  assert.ok(queue.twice(sent[5]));
+  queue.add(job(5));queue.add(job(5));
+  assert.equal(queue.lane(host).waiting.length,1);
+  assert.ok(queue.twice(sent[5]),'one wanted sooner than those in line goes before them');
+  assert.ok(!queue.twice(job(100)),'nobody waits for this one');
+});
+test('a patch that comes into the picture is there bit by bit, and covers the far ring once it is there whole',()=>{
+  const p={key:'0:3,-2',level:0,px:3,pz:-2,coming:1000},h=Object.assign(Object.create(Horizon.prototype),{patches:new Map([[p.key,p]]),arriving:[p],uniforms:{coming:{value:Array.from({length:4},()=>new THREE.Vector4())}}});
+  h.come(1450);
+  assert.deepEqual(h.uniforms.coming.value[0].toArray(),[3,-2,1024,.5]);
+  h.come(1950);
+  assert.deepEqual([h.arriving.length,p.coming,h.dirty,h.uniforms.coming.value[0].z],[0,0,true,0]);
 });

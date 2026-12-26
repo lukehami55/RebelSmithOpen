@@ -319,10 +319,12 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     const nose=p.curb || random()<.72 || p.slant?1:-1;
     let f=p.long?0:(random()-.5)*(p.slant?.2:.5);
     const mix=FLEETS[p.use] ?? BODIES;
-    let r=(random()-.5)*(p.curb?.12:p.slant?.16:.24),body=p.long?bodyFor(random,p.long,mix):null;
+    const aside=random()-.5;
+    let r=aside*(p.curb?.12:p.slant?.16:.2)+(p.curb || p.slant?0:aside**3*.9),body=p.long?bodyFor(random,p.long,mix):null;
     // In an angled kerb stall the car is pulled up until its bumper is just over the kerb, so the tail stays inside the paint whatever its length.
     if (p.long) f=p.long/2+.3-ENDS[body][0]-random()*.15;
-    const angle=(random()-.5)*.03;
+    // Most stand straight; the odd one was in a hurry.
+    const askew=random()-.5,angle=askew*.03+(p.curb?0:askew**3*(p.slant?.12:.34));
     body??=weighted(random,mix);
     if (p.curb && !p.long) {
       // Centre between the bumpers, not the axles. Leave 15 cm at both ends

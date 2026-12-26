@@ -21,9 +21,10 @@ export function away(from,to,units) {
 
 /**
  * near(): {lat,lon} that suggestions lean to, or null. player(): where distances are measured from, or null.
- * onChoose(place,{fly}) a place was picked; onClear() it was let go; onGo(place) Enter on a picked place.
+ * onChoose(place,{fly}) a place was picked; onClear() it was let go; onGo(place) Enter on a picked place. onLikely(place) one is pointed
+ * at in the list, or is the only one there; onLikely(null) no longer.
  */
-export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,action=null,inline=false,placeholder='Address, place or lat, lon'}) {
+export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,onLikely=()=>{},action=null,inline=false,placeholder='Address, place or lat, lon'}) {
   const input=el('input',{type:'text',className:'find-input',placeholder,autocomplete:'off',spellcheck:false,enterKeyHint:'search','aria-label':'U.S. address',role:'combobox','aria-expanded':'false','aria-controls':'suggestions','aria-autocomplete':'list','data-osk':''});
   const clear=el('button',{type:'button',className:'clear',textContent:'×','aria-label':'Clear',hidden:true});
   const list=el('ul',{className:`suggest${inline?' inline scroll':''}`,id:'suggestions',role:'listbox',hidden:true}),status=el('p',{className:'status',role:'status'});
@@ -40,6 +41,7 @@ export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,a
   const mark=k=>{
     at=k;
     [...list.children].forEach((n,i)=>n.setAttribute('aria-selected',String(i===k)));
+    if (k>=0 && !chosen) onLikely(items[k]);
     if (k>=0) {input.setAttribute('aria-activedescendant',`s${k}`);list.children[k].scrollIntoView({block:'nearest'});}
   };
   function choose(place,{fly=true,text=true,quiet=false}={}) {
@@ -59,6 +61,7 @@ export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,a
     list.hidden=!found.length;
     input.setAttribute('aria-expanded',String(found.length>0));
     at=-1;
+    if (found.length===1 && !chosen) onLikely(found[0]);
   }
   function look() {
     const q=input.value.trim();
@@ -77,7 +80,7 @@ export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,a
   }
   input.oninput=()=>{
     stop();items=[];close();
-    if (chosen) {chosen=null;onClear?.();}
+    if (chosen) {chosen=null;onClear?.();} else onLikely(null);
     clear.hidden=!input.value;
     say1('');
     timer=setTimeout(look,140);
@@ -93,7 +96,7 @@ export function createFinder({near,units,player=()=>null,onChoose,onClear,onGo,a
     } else if (event.key==='Enter' && at>=0 && !list.hidden) {event.preventDefault();choose(items[at]);}
   };
   input.addEventListener('padopen',()=>{input.focus();keyboard.open();});
-  clear.onclick=()=>{stop();input.value='';if (chosen) onClear?.();chosen=null;items=[];clear.hidden=true;say1('');close();input.focus();};
+  clear.onclick=()=>{stop();input.value='';if (chosen) onClear?.();else onLikely(null);chosen=null;items=[];clear.hidden=true;say1('');close();input.focus();};
   async function submit(event) {
     event.preventDefault();
     if (chosen) {onGo(chosen);return;}

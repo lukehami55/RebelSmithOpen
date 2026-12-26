@@ -6,6 +6,7 @@ import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
 import {readElevationExport} from './elevation-export.js';
 import {elevationBytes,elevationRange,rangeReadQueue} from './elevation-range.js';
 import {chooseElevation} from './elevation-selection.js';
+import {surveyIndex} from './survey-index.js';
 import {albers6350,publishedSeamlessTile,seamlessPrefixes} from './seamless-dem.js';
 
 const NATIONAL_MAP = 'https://tnmaccess.nationalmap.gov/api/v1/products';
@@ -31,6 +32,12 @@ function boxOf(coordinates) {
   return [w,s,e,n];
 }
 
+/** Files of the 1 m survey by the year they were flown, newest first: it ends their name (.._D22.tif, .._2015.tif). */
+export const surveyOrder=urls=>{
+  const year=u=>{const y=+(/_[A-Z]?(\d{2}|\d{4})\.tif$/.exec(u)?.[1] ?? 0);return y && y<100?2000+y:y;},name=u=>u.slice(u.lastIndexOf('/')+1);
+  return [...urls].sort((a,b)=>year(b)-year(a) || (name(a)<name(b)?-1:1));
+};
+
 const HEAD=65536;
 export class ElevationSource {
   constructor(count) {
@@ -43,10 +50,10 @@ export class ElevationSource {
     this.seamlessPending = new Map();
     this.rangePending = new Map();
     this.heads = new Map();
-    // Reserve two of the six range slots for the fallback. An incomplete
-    // set of survey requests cannot keep the lower-resolution read queued.
-    this.readFineRange = rangeReadQueue(4);
-    this.readCoarseRange = rangeReadQueue(2);
+    // Which read goes first is for the network worker to say, which knows where the player is: wide enough here that they all get there.
+    // The fallback has its own, so that surveys which do not come cannot keep it waiting.
+    this.readFineRange = rangeReadQueue(24);
+    this.readCoarseRange = rangeReadQueue(4);
   }
 
   async seamlessProduct(name,context) {
@@ -132,14 +139,12 @@ ${from}`;
       url,
       request:async options => {
         const requestSignal=AbortSignal.any([signal,options.signal ?? signal]);
-        const key=url+'\n'+new Headers(options.headers).get('range');
         // The reader walks a file's headers a few bytes at a time, each a round trip: they are read by the block.
         const small=await this.header(url,options.headers,requestSignal,readRange);
         if (small) return small;
-        return sharedRead(this.rangePending,key,requestSignal,sharedSignal=>
-          readRange(sharedSignal,()=>{
-            return elevationRange(url,options.headers,sharedSignal,this.count,places.get(options.signal));
-          }));
+        // One piece of a file may serve several sheets, and the nearest of them says when it is wanted: each asks for itself, and the
+        // network worker sends one request for all.
+        return readRange(requestSignal,()=>elevationRange(url,options.headers,requestSignal,this.count,places.get(options.signal)));
       },
     },{allowFullFile:false},signal);
     const reference=await tiff.getImage();
@@ -244,6 +249,26 @@ ${from}`;
   async seamless(coords,boxes,context) {
     const names=boxes.flatMap(seamlessPrefixes),urls=[...new Set((await Promise.all(names.map(name=>this.seamlessProduct(name,context)))).filter(Boolean))].sort();
     if (!urls.length) return null;
+    const heights=new Float32Array(coords.length/2).fill(NaN);
+    for (const url of urls) {
+      const {reference,overview}=await this.image(url,context.signal);
+      await this.rasterWindow(overview ?? reference,reference,coords,heights,context.signal);
+      if (!heights.includes(NaN)) return heights;
+    }
+    return null;
+  }
+
+  /**
+   * The 1 m surveys published over a box, newest first: what the national mosaic is made of (it agrees with the newest to 2 cm at the
+   * median, 7 cm at nine tenths, on seven places). From a list of our own, not from the service's inventory.
+   */
+  async surveyFiles(bbox,context) {return surveyOrder((await surveyIndex(context.signal)).over(bbox));}
+  /** The heights those surveys hold: null where together they leave a gap. A read that fails throws. */
+  async surveyed(coords,boxes,context) {
+    const urls=surveyOrder([...new Set((await Promise.all(boxes.map(box=>this.surveyFiles(box,context)))).flat())]).slice(0,12);
+    if (!urls.length) return null;
+    // Their headers at once: a file whose corner alone lies here says so in its first bytes.
+    for (const url of urls.slice(0,3)) this.image(url,context.signal).catch(()=>{});
     const heights=new Float32Array(coords.length/2).fill(NaN);
     for (const url of urls) {
       const {reference,overview}=await this.image(url,context.signal);

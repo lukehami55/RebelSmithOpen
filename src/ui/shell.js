@@ -19,7 +19,7 @@ export const PLACES=[
  * map is missing. onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
  * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season likewise; waypoint: the game's.
  */
-export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch,onPick,onUnpick,onAnyway,outage,onReload}) {
+export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch,onPick,onUnpick,onLikely,onAnyway,outage,onReload}) {
   let mode='start',map=null,chosen=null,finder=null,lobby=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
   const mapBox=el('div',{className:'map','aria-label':'Map. Pick a spot to drop a pin.'}),mapNote=el('p',{className:'map-note'});
@@ -92,7 +92,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     lobby=createLobby({onOpen,onLeave,locations,action,resetPanel:()=>panel(false),
       kidsMode:settings.find(s=>s.key==='kidsMode').get()==='on',onKidsMode:on=>onSetting('kidsMode',on?'on':'off')});
     finder=createFinder({action,placeholder:narrow.matches?'Address or place':'Address, place or lat, lon',near:()=>{const c=map?.centre();return c && c.zoom>5?c:null;},onGo:lobby.launch,
-      onClear() {resetPin();onUnpick?.();},
+      onClear() {resetPin();onUnpick?.();},onLikely,
       onChoose(place,{fly}) {
         chosen=place;
         onPick?.(place);
