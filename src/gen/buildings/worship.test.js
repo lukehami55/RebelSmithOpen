@@ -26,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -335,4 +335,17 @@ test('the shaft under a ridge lantern clears the gable window below',()=>{
   assert.equal(q.form,'lantern');
   assert.ok(q.x+q.r<14.9);
   assert.equal(q.x,t.x);
+});
+
+test('a tight approach leaves no wide unsupported portico',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22);
+  t.surfaceAt=()=> 'road';
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const width=[];
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (v[i+2]<-12 && v[i+1]>2.6 && v[i+1]<6) width.push(Math.abs(v[i]));
+  }
+  assert.ok(width.length && Math.max(...width)<3.7);
 });
