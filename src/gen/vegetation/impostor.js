@@ -109,7 +109,7 @@ diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
 // the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
 #ifndef SEASON_LEAN
-if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0.)) {
+if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0. || uLeaf<1.)) {
   // Leaves turn; bark does not.
   float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
   diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);

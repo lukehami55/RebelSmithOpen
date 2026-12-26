@@ -5,9 +5,9 @@
 export const CALIBRATION={
   cypress:{far:[1,1.419,1.399,1.426],impostor:[2.187,0.704,0.7,0.716],grow:0.17,bough:0.909},
   fir:{far:[1,1.073,1.046,1.037],impostor:[0.779,0.808,0.797,0.854],grow:0.373,bough:0.891},
-  whitepine:{far:[1,1.353,1.346,1.359],impostor:[0.912,0.796,0.765,0.727],grow:0.373,bough:0.778},
+  whitepine:{far:[1,1.323,1.308,1.324],impostor:[1.177,0.798,0.781,0.724],grow:0.373,bough:0.647},
   ponderosa:{far:[1,1.415,1.367,1.342],impostor:[1.257,0.829,0.857,0.846],grow:0.455,bough:0.928},
-  tallpine:{far:[1,1.416,1.388,1.36],impostor:[1.416,0.842,0.862,0.843],grow:0.373,bough:0.947},
+  tallpine:{far:[1,1.522,1.496,1.446],impostor:[1.549,0.871,0.895,0.875],grow:0.333,bough:1.022},
   mesquite:{far:[1,1.197,1.16,1.159],impostor:[1.23,0.865,0.873,0.837],grow:0.455,bough:0.778},
   eucalyptus:{far:[1,1.365,1.331,1.338],impostor:[1.151,0.876,0.886,0.861],grow:0.455,bough:0.909},
   liveoak:{far:[1,1.127,1.107,1.135],impostor:[2.187,0.867,0.864,0.812],grow:0.414,bough:0.872},
@@ -26,7 +26,7 @@ export const CALIBRATION={
   redmaple:{far:[1,1.236,1.201,1.215],impostor:[1.363,0.849,0.869,0.819],grow:0.495,bough:0.797},
   locust:{far:[1,1.379,1.328,1.405],impostor:[1.151,0.892,0.897,0.856],grow:0.495,bough:0.609},
   spruce:{far:[1,1.144,1.111,1.099],impostor:[1.363,0.849,0.855,0.858],grow:0.333,bough:0.797},
-  pine:{far:[1,1.099,1.068,1.1],impostor:[0.699,1.055,1.085,1.003],grow:0.373,bough:0.778},
+  pine:{far:[1,1.129,1.106,1.148],impostor:[0.752,1.037,1.061,0.977],grow:0.373,bough:0.853},
   oak:{far:[1,1.322,1.299,1.336],impostor:[1.23,0.992,0.972,0.948],grow:0.495,bough:0.647},
   elm:{far:[1,1.27,1.237,1.267],impostor:[0.991,0.804,0.808,0.784],grow:0.455,bough:0.797},
   maple:{far:[1,1.197,1.159,1.199],impostor:[1.39,0.939,0.934,0.912],grow:0.414,bough:0.853},
@@ -55,6 +55,12 @@ export const CALIBRATION={
   royalpalm:{far:[1,0.956,0.993,0.931],impostor:[1.151,1.124,1.143,1.054]},
   coconutpalm:{far:[1,0.984,1.007,0.957],impostor:[1.204,1.357,1.333,1.267]},
   datepalm:{far:[1,0.981,1.059,1.03],impostor:[1.151,1.363,1.401,1.436]},
+  mantle:{grow:.34,far:[1,1.082,1.061,1.119]},
+  redshoots:{grow:.38,far:[1,1.361,1.334,1.331]},
+  vine:{grow:.3,far:[1,1.409,1.432,1.54]},
+  youngpine:{grow:.33,far:[1,1.15,1.141,1.131]},
+  youngfir:{grow:.3,far:[1,1.368,1.338,1.285]},
+  cane:{grow:0.488,far:[1,1.237,1.164,1.195]},
 };
 export const scaleOf=(form,tier)=>CALIBRATION[form]?.[tier]?.[0] ?? 1;
 /** How much the cards that stay grow as the rest leave: size goes as keep^-grow. */
