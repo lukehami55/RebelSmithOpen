@@ -15,7 +15,7 @@ export const SHADE=/* glsl */`
   float open = dot( shGetIrradianceAt( vec3( 0.0, 1.0, 0.0 ), lightProbe ), vec3( .2126, .7152, .0722 ) ) * RECIPROCAL_PI;
   float here = dot( reflectedLight.indirectDiffuse, vec3( .2126, .7152, .0722 ) ) / max( dot( material.diffuseColor, vec3( .2126, .7152, .0722 ) ), 1e-3 );
   #ifdef SHADE_CROWN
-    float hidden = mix( .36, 1.0, smoothstep( .2, 1.1, here / max( open, 1e-4 ) ) );
+    float hidden = mix( .6, 1.0, smoothstep( .2, 1.1, here / max( open, 1e-4 ) ) );
   #else
     float hidden = mix( .54, 1.0, smoothstep( .25, .88, here / max( open, 1e-4 ) ) );
   #endif

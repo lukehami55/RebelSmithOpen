@@ -111,6 +111,7 @@ vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 // Bark is lit and coloured as the model's wood is: its texels are not green.
 float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
+vegLight=vegKind(vSeason.z);
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
