@@ -201,7 +201,7 @@ export class Horizon {
     return s?s.heights[Math.round((z/size-pz)*64)*65+Math.round((x/size-px)*64)]:null;
   }
   sketched({epoch,key,heights,blocks}) {
-    if (epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
+    if (blocks && epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
   }
   /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about it; of those asked for about x,z (update). */
   shown(x,z,look) {
@@ -250,7 +250,7 @@ export class Horizon {
     wanted.sort((a,b)=>a.order-b.order);
     // Until the player is in, the line and the workers are for what the first view shows. What lies behind them comes after that, before
     // they turn to it; nobody waits for it.
-    if (!wanted.length && ![...this.pending.keys()].some(k=>!this.unseen.has(k))) {wanted=behind;for (const b of behind) this.unseen.add(b.key);}
+    if (!wanted.length && !this.world.owed && ![...this.pending.keys()].some(k=>!this.unseen.has(k))) {wanted=behind;for (const b of behind) this.unseen.add(b.key);}
     this.world.patching=Boolean(quick && look && [...wanted.map(w=>w.key),...this.pending.keys()].some(k=>!this.unseen.has(k)));
     if (!quick) {this.unseen.clear();this.sketches.clear();}
     else for (const key of this.needed(look?.x ?? x,look?.z ?? z,STANDIN)) if (!this.sketches.has(key) && !this.patches.has(key)) {
