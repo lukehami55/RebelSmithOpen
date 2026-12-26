@@ -43,7 +43,11 @@ export class Reveal {
   behind(tile,now) {
     const d=this.world.distant;
     if (!d?.sight) return false;
-    if (!this.sight || now-this.sight.at>ASK*1.5) this.sight={at:now,shares:d.sight(this.world.view,25,false,96)};
+    const e=this.world.view.matrixWorld.elements,s=this.sight,age=s?now-s.at:Infinity;
+    // What was hidden a moment ago says nothing once the eye has turned or moved on; it is looked at anew, but not at every frame.
+    const moved=s && (e[8]*s.e[8]+e[9]*s.e[9]+e[10]*s.e[10]<.9996 || Math.hypot(e[12]-s.e[12],e[13]-s.e[13],e[14]-s.e[14])>4);
+    if (moved && age<ASK/2) return false;
+    if (moved || age>ASK*1.5) this.sight={at:now,e:e.slice(),shares:d.sight(this.world.view,25,false,96)};
     return !(this.sight.shares.get(tile.key)>UNSEEN);
   }
   /**

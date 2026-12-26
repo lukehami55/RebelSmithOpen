@@ -111,7 +111,7 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
 
 - `world/arrival.js` `etaOf(box,player)`: seconds until a piece of ground matters. Tiles, network requests, worker turns and installs are
   all ordered by it, so what is approached is what is worked on. `world/scheduler.js` (pure) decides what to make, where, and what to give up.
-- Arrival (`world/entry.js`, `main.js` `enter`): play begins when the tiles stand that the first view can show or that lie within 150 m; the far
+- Arrival (`world/entry.js`, `main.js` `enter`): play begins when the tiles stand that the first view can show or that lie within 200 m; the far
   country stands in for the rest. The order: street map (guess the start, `guessStart`), a sketch of the country within 768 m of it (heights and blocks alone,
   `sketchHorizon`), by which hills and blocks say what lies hidden (`world/sight.js`: in a city street four tiles are seen, not sixteen), those tiles, the far country of that view. The line and
   the workers do nothing else until then (`world.awaited`, `world.patching`), and shelved files share the line by urgency (`Share` in net-queue.js).

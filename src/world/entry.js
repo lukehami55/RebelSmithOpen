@@ -12,7 +12,7 @@ import {STANDIN} from './arrival.js';
  */
 export const NOTICE=.006;
 /** Tiles this near the start stand whichever way they lie: the player may turn round at once. */
-export const NEAR=150;
+export const NEAR=200;
 export {STANDIN};
 const OBJECTS=8; // m that houses and planting stand above the ground, where nothing says more
 const MARGIN=.12; // radians to either side of the first view that count with it
