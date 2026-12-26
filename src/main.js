@@ -371,14 +371,12 @@ function startPoint(keys=null) {
     tiles.flatMap(t=>t.meta?.railOps?.crossings ?? []),tiles.flatMap(t=>t.meta?.crossingAxes ?? []));
 }
 
-/** The tiles whose streets the start is chosen from. */
-const aboutHome=()=>new Set([...world.needed(home.x,home.z)].filter(k=>gapTo(home.x,home.z,...k.split(',').map(Number))<70));
 /** Where the player will stand, as soon as the ground about the address is certain. */
 let arriveAt=null;
 function findArrival() {
   const {x,z}=home;
   if (arriveAt || !world.tileAt(x,z)) return arriveAt;
-  const near=aboutHome();
+  const near=new Set(world.about(x,z));
   for (const key of near) if (!world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
   const p=[startPoint(near),startPoint()].find(p=>p.y!==undefined);
   if (p) arriveAt={...p,...glide.vantage(p)};
@@ -439,8 +437,8 @@ function guess() {
     const p=guessed===pass && !arriveAt && !pass.start && guessStart(lines,home);
     if (p) take(p);
   });
-  world.firstLanes([...aboutHome()]).then(lanes=>{
-    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}));
+  world.firstLanes(world.about(home.x,home.z)).then(({lanes,walks})=>{
+    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}),[],walks);
     if (p?.y!==undefined && !(pass.start && Math.hypot(p.x-pass.start.x,p.z-pass.start.z)<15 && Math.cos(p.yaw-pass.start.yaw)>.995)) take(p);
     if (p?.y!==undefined) pass.lanes={...p,at:Math.round(performance.now())};
   });
@@ -490,7 +488,7 @@ function play() {
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
-  settling={frames:0,even:0,at:performance.now()};
+  settling={frames:0,even:0,took:[],at:performance.now()};
 }
 let settling=null;
 function settle(dt) {
@@ -505,7 +503,10 @@ function settle(dt) {
     settling.drawn=true;
   }
   settling.even=dt<.085?settling.even+1:0;
-  if (settling.even>5 && shell.arrival.ready || late) {
+  // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
+  settling.took.push(dt);
+  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>2500 && settling.took.length>24 && mean(-10)>mean(-20,-10)*.9;
+  if ((settling.even>5 || steady) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
     else glide.begin(shell.arrival.pose,settings.fov);
     resume();

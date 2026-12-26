@@ -231,14 +231,18 @@ async function sketch(job) {
 }
 // The lanes about the address before anything else is known of it (gen/roads/first-lanes.js): the page reads from them where the player will stand.
 async function lanes({key,keys,origin,epoch}) {
-  const controller=new AbortController(),out=[],signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+  const controller=new AbortController(),out=[],walks=[],signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
   jobs.set(key,controller);
   try {
     const maps=await Promise.all(keys.map(k=>source.streets(...k.split(',').map(Number),origin,signal)));
-    for (const map of maps) for (const {id,points,stopAt,minor,freeway,rank,level,link,turns} of firstLanes(map)) out.push({id,points,stopAt,minor,freeway,rank,level,link,turns});
+    for (const map of maps) {
+      const first=firstLanes(map);
+      walks.push(...first.walks);
+      for (const {id,points,stopAt,minor,freeway,rank,level,link,turns} of first.lanes) out.push({id,points,stopAt,minor,freeway,rank,level,link,turns});
+    }
   } catch (error) {if (!controller.signal.aborted) console.warn('First lanes',error);} // the start is read from the finished ground then
   finally {jobs.delete(key);}
-  if (!controller.signal.aborted) postMessage({type:'lanes',epoch,key,lanes:out});
+  if (!controller.signal.aborted) postMessage({type:'lanes',epoch,key,lanes:out,walks});
 }
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
 async function scout({bx,bz,origin,epoch,part}) {

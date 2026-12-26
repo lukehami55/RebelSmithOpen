@@ -4,7 +4,7 @@ import {sharedRead} from '../data/requests.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corridor,etaOf,reachAside} from './arrival.js';
-import {blockOf,chooseWorker,etaTo,nextSheet,restAfter,scoutSquares,setSched,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,nextSheet,overfull,restAfter,scoutSquares,setSched,wantedTiles,worstJob} from './scheduler.js';
 import {tooLate} from '../data/hurry.js';
 import {breathe,Turns} from './turns.js';
 import {World} from './world.js';
@@ -161,6 +161,19 @@ test('work goes to the least busy worker, and home when that costs nothing',()=>
   assert.equal(chooseWorker(4,4,[0,0,1],homes,3),2);
   assert.equal(chooseWorker(4,4,[0,1,2],homes,3),0);
   assert.equal(chooseWorker(4,4,[3,3,3],homes,3),-1);
+});
+
+test('while the player waits a worker with two tiles more than another hands its furthest on, once, and only before its sources are here',()=>{
+  const job=(key,worker,gap,stage='fetch')=>({key,worker,gap,stage}),moved=new Set();
+  const jobs=[job('a',0,0),job('b',0,40),job('c',0,300),job('d',1,90),job('e',2,120)];
+  assert.equal(overfull(jobs,3,moved).key,'c');
+  moved.add('c');
+  assert.equal(overfull(jobs,3,moved).key,'b');
+  jobs[1].stage='evidence';
+  assert.equal(overfull(jobs,3,moved).key,'a');
+  assert.equal(overfull(jobs.slice(1),3,moved),null,'two and one are even enough');
+  assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3),1);
+  assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3,0),0,'then neighbours need not go to one worker');
 });
 
 test('during loading a worker can start the next batch while finished tiles await installation',()=>{

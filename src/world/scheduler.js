@@ -88,12 +88,26 @@ export function installingKeys(queue,quick,capacity) {
  * The worker for a tile: the least busy one, and among near equals the one that lately made its
  * neighbours, whose sources it still holds. loads: jobs in hand per worker; homes: block -> worker.
  */
-export function chooseWorker(tx,tz,loads,homes,limit) {
+export function chooseWorker(tx,tz,loads,homes,limit,slack=1) {
   const home=homes.get(blockOf(tx,tz));
   let best=-1;
   for (let i=0;i<loads.length;i++) if (loads[i]<limit && (best<0 || loads[i]<loads[best])) best=i;
   if (best<0) return -1;
-  return home!==undefined && loads[home]<limit && loads[home]<=loads[best]+1?home:best;
+  return home!==undefined && loads[home]<limit && loads[home]<=loads[best]+slack?home:best;
+}
+/**
+ * While the player waits: the tile to be handed to another worker, or null. Neighbours go to one worker, who holds their sources; but a
+ * tile is many seconds of work on a busy machine, and the last of three on one worker holds the player up while the others have done.
+ * Only one whose sources are still on their way, and not twice. jobs: all under way; moved: keys handed on before.
+ */
+export function overfull(jobs,workers,moved) {
+  const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done');
+  for (const j of mine) loads[j.worker]++;
+  const most=Math.max(...loads);
+  if (most-Math.min(...loads)<2) return null;
+  let last=null;
+  for (const j of mine) if (loads[j.worker]===most && /sent|fetch/.test(j.stage) && !moved.has(j.key) && !(last?.gap>=j.gap)) last=j;
+  return last;
 }
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 

@@ -13,7 +13,7 @@ import {Reveal} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
 import {UNSHOWN} from './arrival.js';
-import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
 import {roadAhead} from './road-ahead.js';
@@ -113,6 +113,7 @@ export class World {
     this.look=null; // someone is about to arrive, and this is their first view (entry.js lookOf): what it shows is made first
     this.patching=false; // some of the far country the first view shows is still to come (horizon.js)
     this.awaited=null; // the tiles the player waits for before they are let in: nothing goes before these
+    this.moved=null; // awaited tiles handed from a worker with many to one with few
     this.late=new Set(); // tiles that were not standing when the player came in, or came near: they are put in unnoticed (reveal.js)
     this.reveal=new Reveal(this);
     this.water=createWaterQuery(this);
@@ -198,14 +199,20 @@ export class World {
     const {x,z}=options.home,player={x,z,vx:0,vz:0,turn:0,view:this.radius+70,road:null,waited:true};
     this.tell(player);
     this.plan(player);
+    this.firstLanes(this.about(x,z));
   }
-  /** The lanes of these tiles from the map alone, seconds before the tiles: [{id, points [[x,y,z]]…}], y nought on these tiles and unknown beyond. */
+  /** The tiles within r metres of a place: from their streets the start is chosen. */
+  about(x,z,r=70) {return [...this.needed(x,z)].filter(k=>gapTo(x,z,...k.split(',').map(Number))<r);}
+  /** The lanes of these tiles from the map alone, seconds before the tiles: {lanes: [{id, points [[x,y,z]]…}], walks}, y nought on these tiles and unknown beyond. */
   firstLanes(keys) {
-    const on=new Set(keys);
-    return new Promise(done=>{
+    const on=new Set(keys),asked=`${this.epoch} ${keys.join(' ')}`;
+    if (this.lanesOf?.asked===asked) return this.lanesOf.lanes; // begun while the page was still being made
+    const lanes=new Promise(done=>{
       this.laned=done;
       this.workers[0].postMessage({type:'lanes',key:'lanes',keys,origin:this.origin,epoch:this.epoch});
-    }).then(lanes=>lanes.map(l=>({...l,points:l.points.map(([x,z])=>[x,on.has(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`)?0:NaN,z])})));
+    }).then(({lanes,walks})=>({walks,lanes:lanes.map(l=>({...l,points:l.points.map(([x,z])=>[x,on.has(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`)?0:NaN,z])}))}));
+    this.lanesOf={asked,lanes};
+    return lanes;
   }
   /** Workers' files are read through the page's own thread: busy, it keeps them all asleep. Resolves once the first survey request is out. */
   async awake(most=900) {
@@ -315,6 +322,12 @@ export class World {
     // and the far country of the first view stands.
     const held=only && (this.patching || [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k)))));
     if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && !/build|done/.test(p.stage)) this.cancel(p,'not awaited',player);
+    // Only what the player waits for is under way now: spread evenly, before its sources are here.
+    if (!held) this.moved=null;
+    else if ([...only].every(k=>this.tiles.has(k) || this.pending.has(k))) {
+      const job=overfull([...this.pending.values()],this.workers.length,this.moved ??= new Set());
+      if (job) {this.moved.add(job.key);this.cancel(job,'handed on',player);}
+    }
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
@@ -349,7 +362,7 @@ export class World {
         this.queue.push(kept);
         continue;
       }
-      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most);
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most,held?0:1);
       if (worker<0) continue;
       loads[worker]++;
       rememberRecent(this.homes,blockOf(next.tx,next.tz),worker,256);
@@ -457,7 +470,7 @@ export class World {
     if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='sketch') {this.distant?.sketched?.(data);return;}
-    if (data.type==='lanes') {this.laned?.(data.lanes);this.laned=null;return;}
+    if (data.type==='lanes') {this.laned?.(data);this.laned=null;return;}
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
