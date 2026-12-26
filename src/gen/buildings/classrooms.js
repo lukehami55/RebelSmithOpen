@@ -35,8 +35,9 @@ export function classroomBay(p,e,a,b,levels,year) {
 }
 
 export function classrooms(sink,e,a,b,floor,levels,fh,p) {
-  const year=p.f.year || p.built?.year,early=year && year<1948;
-  const bay=classroomBay(p,e,a,b,levels,year),centre=bay==='centre';
+  // The age of surrounding homes dates the district, not a rebuilt wing.
+  const bay=classroomBay(p,e,a,b,levels,p.f.year),centre=bay==='centre';
+  const year=p.f.year || p.built?.year,early=!bay && year && year<1948;
   const band=!bay && !early && b-a>=12 && fh<=4.6;
   const n=Math.max(1,Math.round((b-a)/(bay?3.85:band?4.1:4.8))),step=(b-a)/n;
   const width=Math.min(step-(band?.32:1),bay?1.98:band?4.5:3.8),T=sink.buf('bldgTrim');
