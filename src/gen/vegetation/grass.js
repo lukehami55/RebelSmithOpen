@@ -155,8 +155,12 @@ grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
 grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
-// Tall grass that is still growing is green to the tips; the straw comes with the autumn (below).
-if (grassKind==2) grassBase*=mix(vec3(.8,1.04,.72),vec3(1.),uWild.a);
+// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe; the rest of the
+// straw comes with the autumn (below).
+if (grassKind==2) {
+  grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
+  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed)));
+}
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
@@ -396,7 +400,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-11'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-12'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

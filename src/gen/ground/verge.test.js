@@ -25,7 +25,7 @@ const strip=(green,edge={},lidar=null,east=null)=>{
 
 test('each side of a road has the strip its own picture shows',()=>{
   const v=strip((d,right)=>right && d<4?0:1),right=v.at(36.5,30),left=v.at(27.5,30);
-  assert.ok(right.wide>left.wide+1.5 && right.thin>.8 && left.thin<.1);
+  assert.ok(right.wide>left.wide+.8 && right.thin>.8 && left.thin<.1);
   assert.equal(v.at(60,30),null);
 });
 

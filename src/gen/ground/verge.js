@@ -106,7 +106,8 @@ export function readVerge(tile,{grid,green},road) {
         // One stretch in six is wider: a soft edge the lorries use, a row of letter boxes, a wide place to pass.
         let width=dry*USUAL[e.cls]*pull+(dry>1?0:.85*ramp(slow(X,Z,70,271+side),.62,.8));
         if (loose) width=Math.max(width,Math.min(2.4,.8*(h.shoulderR ?? 1.2)));
-        if (seen.wide!=null) width=Math.min(dry>1?4:1.8,.5*width+.55*seen.wide);
+        // (From Texas to Dakota the turf is straw by August and tells nothing.)
+        if (seen.wide!=null && !(dry===1 && tile.region?.lon<-94)) width=dry>1?Math.min(4,.5*width+.55*seen.wide):Math.min(1.4,.7*width+.35*seen.wide);
         // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
         // has been this year the grass stands from the grit.
         const mow=4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78);
