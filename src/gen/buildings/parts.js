@@ -27,6 +27,7 @@ import {towerFinish} from './finishes.js';
 import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
+import {schoolHall,schoolRows,isSchool} from './classrooms.js';
 import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
@@ -632,13 +633,13 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-      const hall=parts.use==='school' && s.y1>parts.body+2.2 && s.area>240 && s.area<3600 && s.span>13,plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
+      const hall=parts.use==='school' && schoolHall(p,s,parts.body,facing(p,e).role,len),plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
       if (plain) {polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);continue;}
       if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       else if (Math.abs(q.b0-q.b1)>.06) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       const fine=look?{bay:look.bay,fh:look.floorH,w:look.style===3?.92:look.style===2?.95:.55,h:look.style===3?.8:.5,sill:.22}:{bay:parts.style==='church'?4.6:3.9,fh:parts.style==='church'?Math.max(5,H):5,w:.4,h:.6,sill:.22};
       const wing=parts.style==='classical' && q.ground && !s.round && len>=11 && H>=13 && H<=42 && wingOrder(len,H);
-      const rows=wing?wing.rows+1:Math.max(1,Math.round(H/fine.fh)),n=wing?wing.n:s.round?Math.max(1,Math.round(Math.PI*2*s.round.r/fine.bay))/s.ring.length:Math.max(1,Math.round(len/fine.bay));
+      const rows=wing?wing.rows+1:isSchool(p)?schoolRows(H):Math.max(1,Math.round(H/fine.fh)),n=wing?wing.n:s.round?Math.max(1,Math.round(Math.PI*2*s.round.r/fine.bay))/s.ring.length:Math.max(1,Math.round(len/fine.bay));
       if (wing) {
         box(b,e.F,q.s0,q.s1,y0+wing.base-.55,y0+wing.base+.15,0,.48,scale(colour,.81),PLAIN,'b');
         box(b,e.F,q.s0,q.s1,y1-.55,y1+.04,0,.56,colour,PLAIN,'b');
