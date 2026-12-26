@@ -10,17 +10,17 @@ import {COVER} from './sky-cover.js';
 // held: how far the light meter may open before the sky stops growing brighter with it (on trial). A camera in dark woods opens up twofold and
 // more; ours then burnt every cloud to blank white, where a phone holds the sky at nearly one brightness and shows the grey undersides. The
 // numbers put the middle of each sky where street photographs of its kind have it (a white one stays blank there too).
-// two: there is a second picture of it; which of the two stands over a place goes by the day.
+// two: there is a second picture of it, and on what share of its days that one stands over a place.
 export const SKIES={
   fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:.7,trial:{milk:.2}},
-  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:.92,trial:{milk:.15}},
-  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:.62,two:true,trial:{milk:.2}},
-  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:.6,two:true,trial:{relief:1.15,milk:.25}},
-  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9,held:.76},
-  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:.85},
-  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:.5,trial:{relief:1.2,milk:.3}},
+  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:1.05,trial:{milk:.15}},
+  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:.72,two:.5,trial:{milk:.2}},
+  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:.6,two:.6,trial:{relief:1.35,milk:.25}},
+  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9,held:.82},
+  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:1},
+  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:.46,trial:{relief:1.2,milk:.3}},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:1.35},
-  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5,held:.58},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5,held:.54},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.
@@ -66,5 +66,6 @@ export function skyAt(lat,lon,phase) {
   const odds=Object.entries(oddsAt(x/4,z/4,day));
   let at=pick(1),i=0;
   while (i<odds.length-1 && (at-=odds[i][1])>=0) i++;
-  return {name:odds[i][0],mirror:pick(2)<.5?-1:1,other:pick(3)<.5};
+  const name=odds[i][0];
+  return {name,mirror:pick(2)<.5?-1:1,other:pick(3)<(SKIES[name].two ?? 0)};
 }

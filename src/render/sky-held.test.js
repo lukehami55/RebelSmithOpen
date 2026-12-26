@@ -24,6 +24,9 @@ test('by day a sky is held at one brightness, and let go toward night and under 
     assert.ok(u.held.value>.8 && u.level.value===SKIES[name].held);
     env.weather.cloud=1;sky.setHour(12.9,40);assert.equal(u.held.value,0);env.weather.cloud=0;
   }
+  // What it is evened out by is smooth: no cell of the small copy can be seen in it, not where its ends meet either.
+  const {image}=u.wide.value,at=(x,y)=>THREE.DataUtils.fromHalfFloat(image.data[y*image.width+(x+image.width)%image.width]);
+  for (let y=0;y<image.height;y++) for (let x=0;x<image.width;x++) assert.ok(Math.abs(Math.log(at(x+1,y)/at(x,y)))<.2);
   // The meter's own reading is what the dome is drawn by, whichever picture holds it this frame.
   const reading={value:null};
   sky.follow(reading);
@@ -38,7 +41,7 @@ test('a kind with two pictures shows one or the other, each with its own light, 
     sky.choose({name,mirror:1,other:true});const two=lit();
     assert.notEqual(one,two);assert.equal(sky.name,name);
   }
-  let other=0;
-  for (let i=0;i<400;i++) if (skyAt(30+i*.04,-120+i*.1,(i%12)/12).other) other++;
-  assert.ok(other>140 && other<260,`${other}`);
+  const days=[0,0];
+  for (let i=0;i<900;i++) {const {name,other}=skyAt(30+i*.02,-120+i*.05,(i%12)/12);if (SKIES[name].two) days[+other]++;else assert.equal(other,false);}
+  assert.ok(days[0]>60 && days[1]>60,`${days}`);
 });

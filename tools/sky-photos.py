@@ -24,8 +24,8 @@ SKIES={
  'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
  'rained':('kloofendal_overcast',.5,(1.03,1.0,.95),(1.07,1.0,.86),1),
  # a second day of the same kind (sky-kinds.js takes one or the other)
- 'broken2':('farm_field',.42,(.85,1.0,1.06),(1.0,1.0,1.03),1),
- 'high2':('aristea_wreck',.48,(.95,1.0,.95),(1.0,1.0,1.02),1),
+ 'broken2':('farm_field',.42,(.85,1.03,1.05),(.97,1.0,1.0),1),
+ 'high2':('aristea_wreck',.48,(1.5,1.3,1.0),(.97,1.0,1.0),1),
 }
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)

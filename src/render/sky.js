@@ -159,6 +159,15 @@ function meanOf({cells}) {
   return Math.exp(sum/n);
 }
 
+/** How bright a sky is far and wide about each point of it: its small copy, blurred, and fine enough to show no cells. */
+export function wideOf({cells},fine=4) {
+  const [w,h]=CELLS,W=w*fine,H=h*fine,rows=new Float32Array(W*h),data=new Uint16Array(W*H),near=[-3,-2,-1,0,1,2,3];
+  const blur=(at,read)=>{const c=(at+.5)/fine-.5,m=Math.round(c);let sum=0,all=0;for (const k of near) {const f=Math.exp(-((m+k-c)**2)/2.4);sum+=f*read(m+k);all+=f;}return sum/all;};
+  for (let y=0;y<h;y++) for (let x=0;x<W;x++) rows[y*W+x]=blur(x,i=>{const q=(y*w+(i+w)%w)*3;return .2126*cells[q]+.7152*cells[q+1]+.0722*cells[q+2];});
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++) data[(H-1-y)*W+x]=THREE.DataUtils.toHalfFloat(Math.max(.02,blur(y,i=>rows[Math.max(0,Math.min(h-1,i))*W+x])));
+  return dress(new THREE.DataTexture(data,W,H,THREE.RedFormat,THREE.HalfFloatType));
+}
+
 /** The small copy of a sky, drawn until its picture is here: the same light and nearly the same look. */
 function stand(picture) {
   const [w,h]=CELLS,{cells}=PHOTOS[picture],data=new Uint16Array(w*h*4);
@@ -173,8 +182,11 @@ function dress(texture) {
   return texture;
 }
 /** The picture itself, decoded away from the page's own thread. */
-async function picture(url) {
-  const answer=await fetch(url,{signal:AbortSignal.timeout(12000)}); // the arrival waits for it: a line gone dead leaves the small copy up
+async function picture(url,again=true) {
+  // The arrival waits for it: a line gone dead leaves the small copy up. A slow machine may be so busy arriving that the time is over
+  // before it gets to read an answer that has long come: hence once more.
+  const answer=await fetch(url,{signal:AbortSignal.timeout(12000)}).catch(error=>{if (again && error.name==='TimeoutError') return null;throw error;});
+  if (!answer) return picture(url,false);
   if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
   const texture=dress(new THREE.Texture(await createImageBitmap(await answer.blob(),{imageOrientation:'flipY',colorSpaceConversion:'none'})));
   texture.flipY=false;
@@ -188,19 +200,21 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   let kind=kindOf('fair'),photo=photoOf({name:'fair'}),name='fair',shown='fair',turn=0;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},held:{value:0},level:{value:1},brim:{value:0},reading:{value:null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},held:{value:0},level:{value:1},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
-    varying vec3 vDir;uniform sampler2D reading;uniform float held,level,brim;
+    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,brim;
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       // What the eye sees of the sky, not what it lays on the ground: it is held at one brightness while the light meter opens and closes
-      // on the street, less so at the horizon, where the far country has to end in it.
+      // on the street, less so at the horizon, where the far country has to end in it. Its bright side is taken down and its dark side up,
+      // as a telephone does: over a street neither the sun's side is blank nor the other one deep blue.
       if (held>0.) {
         float open=texture2D(reading,vec2(.5)).r;
         open=open>.05?open:1.;
-        c*=pow(level/open,held*mix(.3,1.,smoothstep(-.005,.1,d.y)));
+        float about=texture2D(wide,vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,0.,1.))*.63661977)).r;
+        c*=pow(level/open*pow(mean/about,.6),held*mix(.3,1.,smoothstep(-.005,.1,d.y)));
         // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
         float full=dot(c,vec3(.2126,.7152,.0722))*open*brim-.8;
         if (brim>0. && full>0.) c*=(.8+full/(1.+full))/(.8+full);
@@ -324,6 +338,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       updateWetness();
       u.map.value.dispose();
       u.map.value=stand(shown);u.cloudy.value=photo.white;u.relief.value=kind.relief ?? 1;u.mean.value=meanOf(photo);
+      if (TRIAL) {u.wide.value.dispose();u.wide.value=wideOf(photo);}
       if (base===null) return Promise.resolve();
       sky.ready=false;
       const done=()=>{fetched.delete(mine);if (mine===shown) {sky.ready=true;sky.coming=null;}};
