@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entranceRows} from './entrance-rows.js';
 import {inventoryRows} from './inventory.js';
+import {entranceBeds} from './entrance-beds.js';
 import {parkCars,paintStalls,planParking} from '../parking.js';
 import {site} from '../../../catalogue/existing/sample-site.js';
 
@@ -92,4 +93,20 @@ test('stock needs car bodies facing an open aisle and only the small showroom ma
   assert.deepEqual(inventoryRows(t,(x,z)=>x>=9 && x<=13),[]);
   delete front.premises;
   assert.deepEqual(inventoryRows(t,yes),[]);
+});
+
+test('a planted strip needs a wall behind it and a clear edge to the lane',()=>{
+  const {t}=scene();
+  const planted=[],accept=b=>planted.push(b);
+  t.imagery.ndvi=(x,z)=>z>=5 && z<=12 && x<5?.3:0;
+  entranceBeds(t,yes,no,accept);
+  entranceBeds(t,no,yes,accept);
+  assert.equal(planted.length,0);
+  entranceBeds(t,yes,yes,accept);
+  assert.equal(planted.length,1);
+  assert.ok(planted[0].shrubs>=3);
+  assert.ok(planted[0].ring.every(([x,z])=>x>1.5 && x<4 && z>4));
+  t.imagery.ndvi=()=>.4;
+  entranceBeds(t,yes,yes,accept);
+  assert.equal(planted.length,1);
 });

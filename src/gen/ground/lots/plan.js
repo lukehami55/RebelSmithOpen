@@ -21,6 +21,7 @@ import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
 import {flushApproach,rectangle,reserved as overlapsWalk} from './storefront.js';
 import {inventoryRows} from './inventory.js';
+import {entranceBeds} from './entrance-beds.js';
 import {entranceRows} from './entrance-rows.js';
 import {shopFrontages} from './frontage.js';
 import {bankCaps} from './bank-caps.js';
@@ -500,6 +501,16 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     plan.hatches=plan.hatches.filter(h=>!inQueue(h.x,h.z,h.ring));
     if (plan.walks) plan.walks=plan.walks.filter(w=>!inQueue(w.x,w.z,w.ring));
   }
+  entranceBeds(tile,anyPaving,building,bed=>{
+    if (inTurn(bed) || inQueue(bed.x,bed.z,bed.ring)) return false;
+    if ([...plan.islands,...plan.hatches,...(plan.walks ?? []),...aprons].some(p=>collide(bed.ring,p.ring))) return false;
+    if (placed.some(bed.x,bed.z,14,p=>collide(bed.ring,p.ring))) return false;
+    for (let d=-bed.depth/2;d<=bed.depth/2;d+=.5) for (const w of [-.9,0,.9]) {
+      if (!clearBed(bed.x+d*bed.fx-w*bed.fz,bed.z+d*bed.fz+w*bed.fx)) return false;
+    }
+    plan.islands.push(bed);
+    return true;
+  });
   plan.borders=pocketBorders(plan.rows,planter,clearBed);
   plan.aprons=aprons;
   if (aprons.length) {
@@ -738,7 +749,7 @@ export function planLamps(plan) {
   const dark=(x,z)=>unlit.some(l=>insideAny(l.polys,x,z));
   const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(...fixedOf(x,z,plan.origin),83)%1000)/1000};list.push(l);bins.add(l);};
   // An island kept for a standing tree (the lot kit's tree caps and wells) gives the trunk its room: no lamp.
-  for (const i of plan.islands) if (i.planted && !i.tree && !i.queue && !dark(i.x,i.z)) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
+  for (const i of plan.islands) if (i.planted && !i.wall && !i.tree && !i.queue && !dark(i.x,i.z)) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
   for (const p of plan.stalls) {
     if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3 || dark(p.x,p.z)) continue;
     // On the line between two stalls, past their noses.
