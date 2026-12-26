@@ -4,6 +4,7 @@
 //
 // Positions are taken in the frame fixed on the Earth (core/anchor.js): two tiles, and two visits, lay the same blocks.
 import {anchorOf,toAnchor} from '../../core/anchor.js';
+import {beltAt} from '../../core/folds.js';
 
 const h3=(a,b,c)=>{let h=Math.imul(a,374761393)^Math.imul(b,668265263)^Math.imul(c,2246822519);h=Math.imul(h^h>>>13,1274126177);h=Math.imul(h^h>>>15,2246822519);return ((h^h>>>16)>>>0)/4294967296;};
 const smooth=t=>t*t*(3-2*t);
@@ -23,23 +24,27 @@ function between(w,mean,merge,salt) {
   cut[0]=lo;cut[1]=at(lo);cut[2]=at(hi);
 }
 
-/** The lie of a kind of rock about a place: which way its layers dip and its cracks run, the same over a half degree. */
+/**
+ * The lie of a kind of rock about a place: which way its layers dip and its cracks run. The same over some half a degree, and in a belt
+ * of folds (core/folds.js) over one limb of a fold.
+ */
 export function layOf(rock,origin,x,z) {
-  const a=anchorOf(origin),[X,Z]=toAnchor(x,z,a),qx=Math.floor(X/48000),qz=Math.floor(Z/48000);
-  const strike=h3(qx,qz,3)*Math.PI,dip=(.25+.75*h3(qx,qz,4))*rock.dip*Math.PI/180;
-  return {a,x0:qx*48000,z0:qz*48000,cs:Math.cos(strike),sn:Math.sin(strike),cd:Math.cos(dip),sd:Math.sin(dip)};
+  const a=anchorOf(origin),[X,Z]=toAnchor(x,z,a),belt=rock.layered && origin.mPerDegLat?beltAt(origin.centerLat-z/origin.mPerDegLat,origin.centerLon+x/origin.mPerDegLon):null,S=belt?4096:48000;
+  const qx=Math.floor(X/S),qz=Math.floor(Z/S),D=Math.PI/180,h=h3(qx,qz,4);
+  const strike=belt?(belt.run+(h3(qx,qz,3)-.5)*24)*D:h3(qx,qz,3)*Math.PI,dip=belt?(belt.tilt[0]+(belt.tilt[1]-belt.tilt[0])*h)*D*(h3(qx,qz,6)<.5?-1:1):(.25+.75*h)*rock.dip*D;
+  return {a,x0:qx*S,z0:qz*S,cs:Math.cos(strike),sn:Math.sin(strike),cd:Math.cos(dip),sd:Math.sin(dip)};
 }
 
 /**
  * The solid. height(x,z): finished ground, bare(x,z): 0..1 how much of it is rock. Returns {depth(x,y,z) > 0 within the rock, and block: what
- * the last call stood in}. lift: how far the middle of the rock stands proud of the survey's softened slope, sink: how far below ground it dives where it ends.
+ * the last call stood in}. cell: metres of the lattice it will be read on; beds too thin for that lie as one. lift: how far the middle of the rock stands proud of the survey's softened slope, sink: how far below ground it dives where it ends.
  */
 const OUT=2.4; // no block stands further out of the slope, or is missing further into it
 // Where the rock gives way to soil only its highest blocks still show; past that it dives.
 const sunk=(m,sink)=>{const a=1-ramp(m,.05,.35),b=1-ramp(m,.3,.7);return a*sink+b*.65;};
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
-export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1}={}) {
-  const {a,x0,z0,cs,sn,cd,sd}=lay,[ju,jv]=rock.joint,blocks=new Map(),hex=rock.columns;
+export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
+  const {a,x0,z0,cs,sn,cd,sd}=lay,[ju,jv]=rock.joint,blocks=new Map(),hex=rock.columns,unit=rock.bed*rock.unit;
   const at={block:null,y:0,s:1,m:0};
   // The plan is asked over and over at one spot on the way up a column.
   let lx=NaN,lz=NaN,U=0,V=0,warp=0;
@@ -60,9 +65,14 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1}={}) {
     return [(X-a.ox)/a.sx,y,(Z-a.oz)/a.sz];
   };
   const blockAt=(u,v,w)=>{
-    between(w,rock.bed,rock.merge,31);
-    const k=cut[0],w0=cut[1],w1=cut[2],tier=Math.floor(k/rock.persist);
-    let i,j,uc,vc;
+    // Layers come in packs: here one or two thick beds, there many thin ones.
+    between(w,unit,rock.merge,31);
+    const K=cut[0],from=cut[1],thick=cut[2]-from,massive=h3(K,7,32)<rock.massive;
+    const n=Math.max(1,Math.min(24,Math.floor(thick/(cell*.75)),massive?1+(h3(K,8,32)<.3?1:0):2+Math.floor(h3(K,9,32)*thick/(rock.bed*.45)))),edge=i=>i<=0?0:i>=n?1:(i+.7*(h3(K,i,33)-.5))/n;
+    let m=Math.min(n-1,Math.floor((w-from)/thick*n));
+    if (edge(m)*thick>w-from) m--;else if (edge(m+1)*thick<=w-from) m++;
+    const k=K*32+m,w0=from+edge(m)*thick,w1=from+edge(m+1)*thick;
+    let i,j,uc,vc,hu=1,hv=1;
     if (hex) {
       // Columns: each spot belongs to the nearest of a slightly shaken triangular lattice.
       const row=hex*.866,jj=Math.floor(v/row);
@@ -75,19 +85,30 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1}={}) {
         }
       }
     } else {
-      between(u+h3(tier,1,51)*ju,ju,.25,52);i=cut[0];uc=(cut[1]+cut[2])/2-h3(tier,1,51)*ju;
-      between(v+h3(tier,2,51)*jv,jv,.25,53);j=cut[0];vc=(cut[1]+cut[2])/2-h3(tier,2,51)*jv;
+      // Some cracks go through a whole pack and those next to it; the rest end within their bed, wide apart in a thick one, close in a thin one.
+      const through=h3(k,6,54)<rock.through,own=through?1:Math.max(.55,Math.min(2,Math.sqrt((w1-w0)/rock.bed))),salt=through?Math.floor(K/rock.persist)*2:k*2+1;
+      between(u,ju*own,.25,salt+5200);i=cut[0];uc=(cut[1]+cut[2])/2;hu=(cut[2]-cut[1])/2;
+      between(v,jv*own,.25,salt+9300);j=cut[0];vc=(cut[1]+cut[2])/2;hv=(cut[2]-cut[1])/2;
     }
-    const key=((i&4095)*4096+(j&4095))*4096+(k&4095);
+    const key=((i&4095)*4096+(j&4095))*65536+(k&65535);
     let b=blocks.get(key);
     if (!b) {
       const wc=(w0+w1)/2,c=back(uc,vc,wc-warp),salt=Math.imul(k,7919);
-      const layer=h3(k,5,61),soft=rock.strata>.09 && layer<.3?1:0; // the weak beds weather back under the strong ones
+      // The weak beds weather back under the strong ones: a pack of thin beds as a whole, and every third bed besides.
+      const layer=h3(k,5,61),pack=h3(K,5,60),stout=Math.max(.3,Math.min(1.25,(w1-w0)/rock.bed)),soft=rock.strata>.09?(layer<.3?.6:0)+(massive?0:.5):0;
       const y=height(c[0],c[2]),e=1.5,gx=(height(c[0]+e,c[2])-height(c[0]-e,c[2]))/(2*e),gz=(height(c[0],c[2]+e)-height(c[0],c[2]-e))/(2*e);
       const deep=Math.max(-1.15,Math.min(1.15,(y+lift-c[1])/Math.hypot(1,gx,gz)));
-      const jut=rock.jut*((h3(i,j,salt+62)-.5)*1.5-soft*.55),t=rock.tilt*2;
+      const jut=rock.jut*((h3(i,j,salt+62)-.5)*1.5*stout+(pack-.5)*.7-soft*.6),t=rock.tilt*2*stout,luck=h3(i,j,salt+68);
       b={i,j,k,c,push:rock.blocky*deep+jut,tx:(h3(i,j,salt+63)-.5)*t,ty:(h3(i,j,salt+64)-.5)*t,tz:(h3(i,j,salt+65)-.5)*t,
-        tone:(h3(i,j,salt+66)-.5)*.16+(layer-.5)*2*rock.strata,warm:h3(i,j,salt+67)};
+        tone:(h3(i,j,salt+66)-.5)*.14+(pack-.5)*1.5*rock.strata+(layer-.5)*rock.strata,warm:h3(i,j,salt+67),pack,
+        // 0: broken off of late, pale and clean .. 1: weathered dark long ago
+        age:luck<rock.fresh?0:.45+.55*h3(i,j,salt+69)};
+      if (rock.taper) {
+        // Rock without layers ends in a blunt point over the middle of each block, not in whatever corner the slope reaches highest.
+        let most=y,least=y;
+        for (const [p,q] of [[-.8,-.8],[.8,-.8],[-.8,.8],[.8,.8]]) {const o=back(uc+p*hu,vc+q*hv,wc-warp);const at=height(o[0],o[2]);most=Math.max(most,at);least=Math.min(least,at);}
+        b.top=most+lift+.2;b.uc=uc+(h3(i,j,salt+70)-.5)*hu;b.vc=vc+(h3(i,j,salt+71)-.5)*hv;b.hu=hu;b.hv=hv;b.fall=Math.min(rock.taper*Math.min(hu,hv)*(.6+.8*h3(i,j,salt+72)),.2+.3*(most-least));
+      }
       blocks.set(key,b);
     }
     return b;
@@ -95,11 +116,16 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1}={}) {
   const depth=(x,y,z)=>{
     if (x!==lx || z!==lz) plan(x,z);
     const d=(at.y+lift-y)*at.s;
-    if (at.m<=0) return d-sink;
+    const dive=sink*Math.max(.3,at.s); // so many metres straight down, on a wall too
+    if (at.m<=0) return d-dive;
     // Far from the face nothing can change sides.
     if (d>OUT || d<-OUT) return d;
     const w0=y,u=U*cd+w0*sd,w=w0*cd-U*sd+warp,b=at.block=blockAt(u,V,w);
-    return (1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2])-sunk(at.m,sink);
+    const f=(1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2]);
+    if (b.top===undefined) return f-sunk(at.m,dive);
+    const p=(u-b.uc)/b.hu,q=(V-b.vc)/b.hv;
+    // Never so far down that the ground kept beneath comes through.
+    return Math.max(Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7),Math.min(f,d-1.1))-sunk(at.m,dive);
   };
   /** The normal of the crack between two blocks: from the first to the second. */
   const crack=(b,c)=>{

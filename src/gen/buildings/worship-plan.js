@@ -129,6 +129,10 @@ function ridgeLantern(p,solids) {
   if (s.type!=='gable' || s.rot || s.slope<(p.f.year>=1980?.65:.43)) return;
   const k=s.axis==='u'?0:1,j=1-k,a=s.rect,len=a[k+2]-a[k],width=a[j+2]-a[j];
   if (width<7 || width>24 || len<1.12*width) return;
+  // The generic gable is deliberately steep, even on a low meeting
+  // house. Only a surveyed slope can overrule a long, one-storey hall.
+  const wall=obs?.good?obs.eave:b.height;
+  if (wall>0 && wall<3.6 && len>=1.6*width && !(obs?.good && obs.pitch>=32)) return;
   const r=Math.min(1.6,Math.max(.8,width*.095)),c=[(a[0]+a[2])/2,(a[1]+a[3])/2];
   const front=p.front%2===k?p.front:p.score[k]>=p.score[k+2]?k:k+2;
   c[k]+=(front<2?1:-1)*(len/2-r*2.6);
@@ -140,8 +144,8 @@ function ridgeLantern(p,solids) {
   return {kind:'cross',form:'lantern',x,z,r,base:peak-r*1.65,y:peak+1.65*r,rise:2.9*r,inferred:true};
 }
 
-export function worshipHall(p,g) {
-  const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
+export function worshipHall(p,g,floor=Math.max(g.mean+.3,g.hi-.5)) {
+  const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top;
   const whole=p.obs?.good && !b.holes?.length && p.f.area<=4500 && !crowns[top]?decompose(reg.local):null,mixed=naveOf(p,whole?.coverage>=(reg.orthogonal?.9:.96)?whole:null);
   const gabled=top!=='flat' && !crowns[top] && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
   const dec=gabled && reg.orthogonal && !b.holes?.length && p.f.area<=2200?decompose(reg.local):null;

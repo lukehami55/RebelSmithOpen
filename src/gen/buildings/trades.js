@@ -30,12 +30,12 @@ export function tradeOf(p) {
   for (const [t,re] of TRADES) if (cats.some(c=>re.test(c))) {
     const A=p.f.area;
     if (t==='carwash' && (A<70 || A>1400)) return '';
-    if (t==='dealer' && (A<300 || A>9000)) return '';
+    if (t==='dealer' && (A<(p.premises==='dealer'?150:300) || A>9000)) return '';
     if (t==='autoshop' && (A<80 || A>2500)) return '';
     if (t==='motel' && (A<250 || A>5000 || (p.massing?.storeys ?? 1)>3)) return '';
     if (t==='bank' && (A<120 || A>1600)) return '';
     // Rows of low units have a kit of their own (special.js).
-    if (t==='storage' && (p.storage || A<900 || A>14000)) return '';
+    if (t==='storage' && (p.storage || A<(p.premises==='storage'?420:900) || A>14000)) return '';
     return t;
   }
   return '';
@@ -54,6 +54,7 @@ export function tradeTop(p,floor) {
   const seen=wallTop(p,floor,3.2)-floor;
   if (p.trade==='motel') return floor+motelLevels(p,seen)*2.9+.8;
   if (p.trade==='storage') return floor+storeLevels(seen)*3.2+1.1;
+  if (p.trade==='dealer' && p.premises==='dealer') return floor+Math.max(4.1,Math.min(8.5,seen));
   const [lo,hi]=HEIGHTS[p.trade] ?? [3.2,30];
   return floor+Math.max(lo,Math.min(hi,seen));
 }
@@ -199,6 +200,13 @@ function dealer(sink,p,tile,o) {
       const n=Math.max(1,Math.round(e.len/3));
       for (let i=0;i<=n;i++) box(T,e.F,e.len*i/n-.05,e.len*i/n+.05,floor+.3,top-1.3,0,.08,dark,METAL,'bu');
       if (e===entry) {
+        // A sales office has a door in the glass and a name on the fascia.
+        if (p.premises==='dealer') {
+          const s=e.len/2;
+          pane(sink,e.F,s,floor+.02,Math.min(2.1,e.len*.4),2.48,OPEN.entrance,dark,p.seed,.1);
+          putSign(sink,new Face(e),{text:name(p),brand:''},[band(.35,e.len-.35,top-1.15,top-.1,{wall:silver,panel:null,s})],{h:.58,seed:p.seed});
+          continue;
+        }
         const w=Math.min(8,Math.max(4.5,e.len*.22)),s=Math.max(w/2+1,Math.min(e.len-w/2-1,e.len*(p.seed%2?.35:.65))),f=new Face(e),up=top+2.4;
         const G=(t,yy,q=0)=>e.F(t,yy,q+.5);
         // The entry stands proud of the glass and above the roof: a brushed frame, glass inside it to the head.
@@ -217,7 +225,7 @@ function dealer(sink,p,tile,o) {
         const f=new Face(e);
         putSign(sink,f,{text:name(p),brand:''},[band(.5,e.len-.5,top-1.15,top-.1,{wall:silver,panel:null,s:e.len/2})],{h:.8,seed:p.seed});
       }
-    } else if (e===service) {
+    } else if (e===service && p.f.area>=300) {
       wallQuad(sink,e,0,e.len,floor,top,WALL.panel,silver,p.seed,{top,floor});
       copingEdge(sink,e,top,rgb('#8e9295'));
       const n=Math.max(1,Math.min(8,Math.floor((e.len-3)/4.4)));
