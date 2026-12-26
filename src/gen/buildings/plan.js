@@ -43,7 +43,7 @@ import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
-import {churchEnd} from './sanctuary.js';
+import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
@@ -660,6 +660,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       p.ringDoor={x,z,dirX:e.nx,dirZ:e.nz};
     }
   }
+  if (kind==='church' && !p.parts && p.portalEdge==null && f.area<=2200)
+    p.front=naveEnd(p,r.face.sides);
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
   p.garage=garageOf(p);

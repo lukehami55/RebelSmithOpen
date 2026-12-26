@@ -363,6 +363,16 @@ test('a named congregation can own an untagged hall without a steeple or a priva
   assert.equal(worshipSites([second,a],[pin]).size,0);
   assert.equal(worshipSites([a,second],[pin]).size,0);
 });
+test('the nave uses the public gable even beside a closer cross street',()=>{
+  const t=site(),b={...rectangle(30,14),kind:'church',height:8,roofShape:'gabled'};
+  t.vectors.buildings=t.vectors.nearBuildings=[b];
+  t.vectors.roads=[road([[-80,-11],[80,-11]]),road([[-32,-70],[-32,70]],{id:'end'})];
+  const p=planBuildings(t).buildings[0];
+  assert.equal(p.front,2);
+  assert.ok(p.door.dirX<-.95);
+  assert.equal(p.garage,null);
+});
+
 test('a business, a tagged house and a rented unit keep their own use',()=>{
   const a={...rectangle(14,25),kind:''},q={category:'church',name:'Neighborhood Church',x:0,z:0,confidence:.94};
   for (const kind of ['house','school','fire_station','retail','apartments']) assert.equal(worshipSites([{...a,kind}],[q]).size,0);
