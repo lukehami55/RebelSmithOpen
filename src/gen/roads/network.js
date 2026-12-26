@@ -20,6 +20,7 @@ import {insideRing} from '../../world/clearance.js';
 import {isLoose,likelySurfaces} from './surface.js';
 import {pavementHalf} from './pavement-width.js';
 import {streetKerbs} from './street-kerbs.js';
+import {packed} from '../ground/parking-demand.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -175,6 +176,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const gap=(middle?.width ?? 0)/2;
     // A freeway's shoulders give way (to 1 m) before a surveyed lane does.
     if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
+    // Two lanes counted on a one-way street where homes stand shoulder to shoulder are the lane and its row of parked cars, unless there is
+    // room for two and for cars at both kerbs.
+    if (oneway && cls==='residential' && lanes[0]===2 && half<5.2 && !surveyed.turns && packed(density)>.5) lanes[0]=1;
     else {
       const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
