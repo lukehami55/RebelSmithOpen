@@ -1,5 +1,6 @@
 import {contains,extent,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
 import {fixedOf} from '../core/fixed.js';
+import {byName,nearby} from './nearby.js';
 import {hashPoint} from '../core/rng.js';
 import {open,polygonRegion,subtract,toPolygons,fromRing,union} from '../gen/ground/clip.js';
 
@@ -143,9 +144,39 @@ export function footprintReader(origin) {
   };
 }
 
+/** What the map says of one outline: read once, however many windows it stands in. */
+function described(f,q,source,part) {
+  const t=f.tags;
+  return {
+    outer:q.outer,holes:q.holes,box:q.box,area:q.area,source,part,
+    sourceYear:footprintYear(t.sources),
+    id:t.id ?? f.id,
+    parentId:part ? t.building_id : undefined,
+    hasParts:flag(t.has_parts),
+    height:metres(t.height ?? t.render_height),
+    minHeight:metres(t.min_height ?? t.render_min_height),
+    levels:metres(t.num_floors),
+    kind:t.class || t.subtype || '',
+    ...(t.subtype && t.class && t.subtype!==t.class?{subtype:t.subtype}:{}),
+    ...(t.shop?{shop:t.shop}:{}),
+    ...(t.start_date || t.year_built?{start_date:t.start_date || t.year_built}:{}),
+    ...(t.religion || t.denomination || t.amenity || t.building && t.building!=='yes'?
+      {religion:t.religion,denomination:t.denomination,amenity:t.amenity,building:t.building}:{}),
+    roofShape:t.roof_shape,
+    roofHeight:metres(t.roof_height),
+    roofOrientation:t.roof_orientation,
+    roofDirection:t.roof_direction==null || t.roof_direction===''?null:Number(t.roof_direction),
+    minLevel:metres(t.min_floor),
+    facadeColor:paint(t.facade_color) || (source==='OpenFreeMap'?mapTint(t.colour):''),
+    roofColor:paint(t.roof_color),
+    facadeMaterial:t.facade_material,
+    roofMaterial:t.roof_material,
+    name:t['@name'] ?? t.name ?? '',
+  };
+}
 function tileFootprints(tiles,layer,source,bounds,origin,read) {
   const footprints=[];
-  for (const tile of tiles) for (const f of tile[layer] ?? []) {
+  for (const tile of tiles) for (const f of nearby(tile[layer],bounds,origin,35)) {
     if (f.type!==3) continue;
     const t=f.tags;
     if (!reaches(f,bounds,origin,35) || flag(t.is_underground) || t.location==='underground') continue;
@@ -155,34 +186,8 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
       if (outer.length<3 || !Number.isFinite(area) || area<.25 || !overlaps(box,bounds,35)) continue;
       const part=layer==='building_part';
       q.holes??=p.holes.map(ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin)));
-      // Projected rings are shared between the owned and halo selections.
-      if (q.sourceYear===undefined) q.sourceYear=footprintYear(t.sources);
-      footprints.push({
-        outer,holes:q.holes,box,area,source,part,
-        sourceYear:q.sourceYear,
-        id:t.id ?? f.id,
-        parentId:part ? t.building_id : undefined,
-        hasParts:flag(t.has_parts),
-        height:metres(t.height ?? t.render_height),
-        minHeight:metres(t.min_height ?? t.render_min_height),
-        levels:metres(t.num_floors),
-        kind:t.class || t.subtype || '',
-        ...(t.subtype && t.class && t.subtype!==t.class?{subtype:t.subtype}:{}),
-        ...(t.shop?{shop:t.shop}:{}),
-        ...(t.start_date || t.year_built?{start_date:t.start_date || t.year_built}:{}),
-        ...(t.religion || t.denomination || t.amenity || t.building && t.building!=='yes'?
-          {religion:t.religion,denomination:t.denomination,amenity:t.amenity,building:t.building}:{}),
-        roofShape:t.roof_shape,
-        roofHeight:metres(t.roof_height),
-        roofOrientation:t.roof_orientation,
-        roofDirection:t.roof_direction==null || t.roof_direction===''?null:Number(t.roof_direction),
-        minLevel:metres(t.min_floor),
-        facadeColor:paint(t.facade_color) || (source==='OpenFreeMap'?mapTint(t.colour):''),
-        roofColor:paint(t.roof_color),
-        facadeMaterial:t.facade_material,
-        roofMaterial:t.roof_material,
-        name:t['@name'] ?? t.name ?? '',
-      });
+      // Each selection owns the object it is given (tags are lent from one record to another, parts are hung on); the outlines are shared.
+      footprints.push({...q.said??=described(f,q,source,part)});
     }
   }
   return footprints;
@@ -300,23 +305,18 @@ function borrowTint(host,feature,shared) {
 // The map gives the wings of one school, or the blocks of one estate, a single record: one id, several outlines apart from each other.
 // Each is a building that is surveyed, burns and falls by itself, so each is known by the id and its place. A building drawn as parts
 // keeps the id its parts name. `family` is the record's own id: what stands under one record is built alike.
-function scattered(tiles) {
-  const shapes=new Map(),out=new Set();
-  for (const tile of tiles) for (const f of tile.building ?? []) {
-    const id=f.type===3?f.tags.id ?? f.id:null;
-    if (id==null) continue;
-    if (shapes.has(id)) shapes.get(id).push(...f.geom);else shapes.set(id,f.geom.slice());
-  }
+function scattered(id,tiles) {
+  if (id==null) return false;
+  const shapes=[];
+  for (const tile of tiles) if (tile.building) for (const f of byName(tile.building).get(String(id)) ?? []) if (f.type===3) shapes.push(...f.geom);
+  if (shapes.length<2) return false;
   // What a map tile cuts comes in pieces that overlap: those are one outline still (joinPieces).
-  for (const [id,list] of shapes) if (list.length>1) {
-    const boxes=list.map(p=>extent(p.outer));
-    if (boxes.some(b=>!overlaps(boxes[0],b))) out.add(id);
-  }
-  return out;
+  const boxes=shapes.map(p=>extent(p.outer));
+  return boxes.some(b=>!overlaps(boxes[0],b));
 }
 function nameApart(buildings,tiles,origin) {
-  const ids=scattered(tiles);
-  if (ids.size) for (const b of buildings) if (b.source==='Overture' && !b.parts && ids.has(b.id)) {
+  const known=new Map(),apart=id=>{let v=known.get(id);if (v===undefined) known.set(id,v=scattered(id,tiles));return v;};
+  for (const b of buildings) if (b.source==='Overture' && !b.parts && apart(b.id)) {
     const [x,z]=centerOf(b.box);
     b.family=b.id;
     b.id+=`~${hashPoint(...fixedOf(x,z,origin),61).toString(36)}`;

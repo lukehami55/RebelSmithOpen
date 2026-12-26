@@ -111,6 +111,27 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
   }
 }
 
+/** Light, greenness, warmth and freshness of every cell, against what the country round it calls pavement and turf. */
+function readBands({cols,rows,step,bounds:[w,n]},all,px,{lum,veg,warm,fresh},{paved,span,cast}) {
+  for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
+    const i=r*cols+k;
+    let R=0,G=0,B=0,v=0;
+    if (all) {
+      const q=(r+n-all.n)*all.cols+k+w-all.w;
+      v=all.v[q];
+      if (!all.known[q] || v!==v) {veg[i]=NaN;continue;}
+      R=all.r[q];G=all.g[q];B=all.b[q];
+    } else {
+      if (!px.at(w+(k+.5)*step,n+(r+.5)*step) || px.v!==px.v) {veg[i]=NaN;continue;}
+      v=px.v;R=px.r;G=px.g;B=px.b;
+    }
+    const max=Math.max(R,G,B);
+    lum[i]=R*.3+G*.59+B*.11;
+    veg[i]=(v-paved[i])/span[i];
+    warm[i]=(R-B)/Math.max(30,max);
+    fresh[i]=(G-R)/Math.max(40,max)-cast[i];
+  }
+}
 function classify(tile,bounds,step,{taken,isRoad},region) {
   const {imagery,vectors}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
@@ -130,25 +151,8 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   }
   [paved,span,bright,cast,usual,lush].forEach((out,t)=>{for (let r=0;r<rows;r++) latticeRow(nodes,t,qc,out,r,cols,w,n,w0,n0,step,Q);});
   // Nearby, every metre of the window has been read already.
-  const lum=blank(),veg=blank(),warm=blank(),fresh=blank(),all=step===1 && tile.padded && w>=tile.padded[0] && n>=tile.padded[1] && bounds[2]<=tile.padded[2] && bounds[3]<=tile.padded[3]?metres(imagery,tile.padded):null,px=all?null:pixelReader(imagery);
-  for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    const i=r*cols+k;
-    let R=0,G=0,B=0,v=0;
-    if (all) {
-      const q=(r+n-all.n)*all.cols+k+w-all.w;
-      v=all.v[q];
-      if (!all.known[q] || v!==v) {veg[i]=NaN;continue;}
-      R=all.r[q];G=all.g[q];B=all.b[q];
-    } else {
-      if (!px.at(w+(k+.5)*step,n+(r+.5)*step) || px.v!==px.v) {veg[i]=NaN;continue;}
-      v=px.v;R=px.r;G=px.g;B=px.b;
-    }
-    const max=Math.max(R,G,B);
-    lum[i]=R*.3+G*.59+B*.11;
-    veg[i]=(v-paved[i])/span[i];
-    warm[i]=(R-B)/Math.max(30,max);
-    fresh[i]=(G-R)/Math.max(40,max)-cast[i];
-  }
+  const lum=blank(),veg=blank(),warm=blank(),fresh=blank(),all=step===1 && tile.padded && w>=tile.padded[0] && n>=tile.padded[1] && bounds[2]<=tile.padded[2] && bounds[3]<=tile.padded[3]?metres(imagery,tile.padded):null;
+  readBands(grid,all,all?null:pixelReader(imagery),{lum,veg,warm,fresh},{paved,span,cast});
   // Local roughness separates mown turf from crowns and meadow.
   const texture=new Float32Array(cols*rows),reach=Math.max(1,Math.round(1.5/step));
   for (let r=reach;r<rows-reach;r++) roughRow(lum,texture,cols,r,reach);

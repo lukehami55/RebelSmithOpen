@@ -90,8 +90,8 @@ export class Turns {
     this.ready.forEach(({job},i)=>{
       const due=job.priority?.() ?? this.priority(job),t=due-(job.begun?1.5:0);
       // Someone waits to be let in and this tile is none of theirs (arrival.js: theirs are due before nought): it lies where it is, or it
-      // takes a core from those on other workers. What is read of a survey may be for several, and goes on.
-      if (this.player.owed && !job.priority && due>=0) return;
+      // takes a core from those on other workers. What is read for more than such tiles (a patch of the far country, a scout) goes on.
+      if (this.player.owed && due>=0 && (!job.priority || job.tile?.())) return;
       if (best<0 || t<least) {least=t;best=i;}
     });
     if (best<0) return;

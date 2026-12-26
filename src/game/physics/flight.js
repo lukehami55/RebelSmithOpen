@@ -5,7 +5,8 @@ import {Soup,segmentSoup,sphereSoup} from './solid.js';
 import {sphereHull} from '../core/hull.js';
 
 export const R=.42;
-const CRUISE=24,BOOST=58,CLIMB=11;
+export const CRUISE=24,BOOST=58;
+const CLIMB=11;
 const flat={depth:0,nx:0,nz:0,px:0,pz:0},contact={depth:0,nx:0,ny:0,nz:0};
 
 export function createFlight(world) {

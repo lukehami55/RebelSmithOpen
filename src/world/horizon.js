@@ -263,7 +263,7 @@ export class Horizon {
     const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
     if (quick && workers.length) {
       const made=new Set(this.world.queue.map(packet=>packet.key));
-      for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key)) most[distance.length+p.worker]=0;
+      for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key) && (this.world.awaited?.has(p.key) ?? true)) most[distance.length+p.worker]=0;
     }
     const installing=installingKeys(this.queue,quick,depth*crew.length);
     for (const [key,w] of this.pending) if (!installing?.has(key) && w<loads.length) loads[w]++;

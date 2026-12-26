@@ -1,5 +1,6 @@
 import {contains, extent, overlaps, reaches, toWorld} from './geography.js';
 import {playgroundEquipment} from './playground-plan.js';
+import {marked,nearby} from './nearby.js';
 
 const surfaces = new Set(['playground','beach','plaza','track']);
 const decks = new Set(['pier','dock','boardwalk','footbridge']);
@@ -187,6 +188,9 @@ export function spansOf([x,z],towers,lines) {
   return {voltage,spans};
 }
 
+const saysPower=raw=>typeof raw==='string'?raw.includes('power'):Boolean(raw?.power);
+// Towers and lines are read from as far as the map tiles go: whatever says it is one.
+const carriesPower=f=>f.type!==3 && (/^power_/.test(f.tags.class ?? '') || f.tags.subtype==='power_line' || saysPower(f.tags.source_tags ?? f.raw));
 export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   const features=[], dedup=new Set(), primaryByKind=new Map(), unmodeled=new Map(), trees=[], seenTrees=new Set();
   const utilityAlignments=[],towers=[],lines=[];
@@ -195,7 +199,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   const pads=[bounds[0]-9,bounds[1]-9,bounds[2]+9,bounds[3]+9];
   const project=([lat,lon])=>toWorld(lat,lon,origin);
   const scan=(tiles,source)=>{
-    for (const tile of tiles) for (const layer of discoveryLayers[source]) for (const f of tile[layer] ?? []) {
+    for (const tile of tiles) for (const layer of discoveryLayers[source]) for (const f of nearby(tile[layer],near,origin,0,source==='Overture' && tile[layer]?marked(tile[layer],'power',carriesPower):null)) {
       const t=f.tags, raw=f.raw ?? parseObject(t.source_tags);
       // Only lines and towers matter from farther off: see spansOf.
       if (f.type===3 && !reaches(f,pads,origin)) continue;

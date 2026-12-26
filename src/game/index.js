@@ -51,6 +51,8 @@ import {createTrains} from './trains.js';
 import {env} from '../render/environment.js';
 import {worldView} from './core/world-view.js';
 import {prepare} from '../render/prepare.js';
+import {heldBack,heldFlight} from '../world/leash.js';
+import {BOOST,CRUISE} from './physics/flight.js';
 
 export {controls};
 export {createFleet} from './vehicles/fleet.js';
@@ -550,6 +552,24 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (w.steps!==lastSteps) {lastSteps=w.steps;audio.footstep(w);effects.footstep(w);}
     found=zombies || transit.busy?null:garage.near(w.x,w.y,w.z) ?? boats.near(w.x,w.y,w.z);
   }
+  // Where the machine cannot keep ahead, the car and the drone go no faster than the world is made (world/leash.js).
+  let reinedAt=0;
+  function reined(i) {
+    if (!world.pace) return i;
+    const flying=mode==='fly',s=flying?drone.state:ride().state,speed=Math.hypot(s.vx,s.vz),yaw=flying?rig.look.yaw:ride().heading(),sin=Math.sin(yaw),cos=Math.cos(yaw);
+    // Whoever flies goes where the stick points, whoever drives where the car does.
+    let dx=sin,dz=cos;
+    if (flying) {
+      const mx=i.moveX || 0,my=i.moveY || 0,l=Math.hypot(mx,my);
+      if (l<.05) return i;
+      dx=(sin*my-cos*mx)/l;dz=(cos*my+sin*mx)/l;
+    } else if (speed>2) {dx=s.vx/speed;dz=s.vz/speed;}
+    const most=world.pace(s.x,s.z,dx,dz);
+    if (!(most<Infinity)) return i;
+    const out=flying?heldFlight(i,most,CRUISE,BOOST):heldBack(i,s.forward,most);
+    if (out!==i && speed>most-3 && time-reinedAt>20) {reinedAt=time;hud?.note('Still building the way ahead');}
+    return out;
+  }
   function update(dt,now=time+dt) {
     dt=clamp(dt,0,.1);
     if (busy) {
@@ -568,14 +588,14 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     if (paused) return; // A controller map pick may have opened a new world.
     const stopped=zombies?.update(dt,mapped?{}:i);
     const idle=mapped || busy || transit.busy || stopped?{moveX:0,moveY:0}:null,driving=mode==='drive',aboard=driving && !boats.active;
-    if (!zombies) garage.update(dt,idle?{brake:mapped?0:1}:i,aboard && !idle,focus);
+    if (!zombies) garage.update(dt,idle?{brake:mapped?0:1}:aboard?reined(i):i,aboard && !idle,focus);
     boats.update(dt,idle?{}:i,driving && !!boats.active);
     transit.update(dt);
     found=null;
     if (mode==='walk') onFoot(dt,i,idle);
     if (mode==='fly') {
       const d=drone.state,near=actors.near(d.x,d.z,14);
-      drone.update(dt,idle ?? i,rig.look.yaw,{hover:combat.targeting,vehicles:near});
+      drone.update(dt,idle ?? reined(i),rig.look.yaw,{hover:combat.targeting,vehicles:near});
       if (d.bump>1 && !(world.kidsMode && d.bumpKind==='person')) {
         audio.play(d.bumpKind==='wire'?'zap':'bump',{gain:clamp(d.bump/10,.2,1)});
         if (d.bump>6) {effects.sparks(d.bx,d.by,d.bz,0,0,.6,d.bumpKind==='wire'?16:8);rig.shake(clamp(d.bump/40,.05,.35));}

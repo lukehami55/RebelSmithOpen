@@ -8,7 +8,7 @@ import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
-import {basemap,pseudoInfrared} from '../data/imagery.js';
+import {basemap,infraredInto,pseudoInfrared} from '../data/imagery.js';
 import {UNKNOWN,agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
 import {selectBuildings} from '../data/building-footprints.js';
@@ -142,10 +142,10 @@ const sampler=(image,size,bounds)=>{
 
 // The coarse mosaic read as a photograph without infrared.
 const mosaic=color=>{
-  const t=new Uint8ClampedArray(4),c=[0,0,0],ndvi=(x,z)=>{
+  const t=new Uint8ClampedArray(4),q=new Uint8ClampedArray(4),c=[0,0,0],ndvi=(x,z)=>{
     if (!color(x,z,c)) return null;
     t[0]=c[0];t[1]=c[1];t[2]=c[2];
-    const q=pseudoInfrared(t);
+    infraredInto(q,t);
     return (q[0]-q[1])/(q[0]+q[1]+1);
   };
   return {color,ndvi,nir:()=>null};

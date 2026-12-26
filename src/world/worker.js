@@ -59,7 +59,7 @@ reset();
 
 // mend: what the tile that stands lacked, when it is made again (mend.js). It gives way to every other, and is not built if that is still missing.
 async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,arriving=false}) {
-  const controller=new AbortController(),job={tx,tz,way,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
+  const controller=new AbortController(),job={tx,tz,way,tile:true,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
   scheduleEvidence(job.signal,turns,job);
   jobs.set(id,controller);
   const stage=name=>{at[name]=Math.round(performance.timeOrigin+performance.now());if (!mend) postMessage({type:'stage',epoch,key,stage:name});};

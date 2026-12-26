@@ -7,6 +7,7 @@
 import {extent,geoBounds,overlaps,toWorld} from '../data/geography.js';
 import {COARSE,COARSE_STEP} from '../data/imagery.js';
 import {createTone} from './evidence-tone.js';
+import {byName} from '../data/nearby.js';
 
 /** A feature this long or shorter is read at full resolution: every tile that touches it holds all of it. */
 export const FINE_SPAN=190;
@@ -114,24 +115,30 @@ function tileBox([z,x,y],inset=0) {
   return [(x+inset)/n*360-180,lat(y+1-inset),(x+1-inset)/n*360-180,lat(y+inset)];
 }
 const indexed=new WeakMap();
-// Polygons of a map tile by id, with the borders each one crosses.
+const SHAPES=['water','land','land_use','infrastructure'];
+const isWater=f=>!/swimming_pool|wetland/.test(f.tags.class),isWood=f=>/^(wood|forest)$/.test(f.tags.class ?? '');
+/** Polygons of a map tile by id, with the borders each one crosses, and its water and woods. Worked out one by one, when they are asked for. */
 function indexOf(tile,origin) {
   const place=`${origin.centerLat},${origin.centerLon}`,held=indexed.get(tile);
   if (held?.place===place) return held.index;
-  const index=Object.assign(new Map(),{water:[],woods:[]}),[w,s,e,n]=tileBox(tile.address);
-  for (const layer of ['water','land','land_use','infrastructure']) for (const f of tile[layer] ?? []) {
-    if (f.type!==3 || f.tags.id==null) continue;
-    const id=String(f.tags.id),list=layer==='water'?/swimming_pool|wetland/.test(f.tags.class)?null:index.water:/^(wood|forest)$/.test(f.tags.class ?? '')?index.woods:null;
-    for (const p of f.geom) {
+  const [w,s,e,n]=tileBox(tile.address),made=new Map(),piecesOf=f=>{
+    let out=made.get(f);
+    if (out) return out;
+    made.set(f,out=[]);
+    if (f.type===3 && f.tags.id!=null) for (const p of f.geom) {
       const beyond=new Map();
       for (const [lat,lon] of p.outer) for (const [i,j,out] of [[-1,0,lon<w],[1,0,lon>e],[0,-1,lat>n],[0,1,lat<s]]) if (out) beyond.set(`${i},${j}`,[i,j]);
       const outer=p.outer.map(([a,b])=>toWorld(a,b,origin));
-      if (!index.has(id)) index.set(id,[]);
-      const piece={outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box:extent(outer),cls:f.tags.class ?? '',beyond:[...beyond.values()]};
-      index.get(id).push(piece);
-      list?.push(piece);
+      out.push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box:extent(outer),cls:f.tags.class ?? '',beyond:[...beyond.values()]});
     }
-  }
+    return out;
+  };
+  let water,woods;
+  const index={
+    get:id=>SHAPES.flatMap(layer=>tile[layer]?(byName(tile[layer]).get(id) ?? []).flatMap(piecesOf):[]),
+    get water() {return water??=(tile.water ?? []).filter(isWater).flatMap(piecesOf);},
+    get woods() {return woods??=SHAPES.slice(1).flatMap(layer=>(tile[layer] ?? []).filter(isWood).flatMap(piecesOf));},
+  };
   indexed.set(tile,{place,index});
   return index;
 }

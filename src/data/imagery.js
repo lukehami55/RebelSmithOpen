@@ -409,7 +409,10 @@ const pairName=(bx,bz,origin,size)=>`${surveyKey(origin,bx,bz,BLOCK)},pair,${siz
 
 // Without infrared, greenness stands in for it: coarser, but the same meaning.
 export function pseudoInfrared(rgb) {
-  const out=new Uint8ClampedArray(rgb.length);
+  return infraredInto(new Uint8ClampedArray(rgb.length),rgb);
+}
+/** The same into an array that is there already. */
+export function infraredInto(out,rgb) {
   for (let i=0;i<rgb.length;i+=4) {
     const r=rgb[i],g=rgb[i+1],b=rgb[i+2],green=(2*g-r-b)/(r+g+b+1);
     const ndvi=Math.max(-.2,Math.min(.5,green*2.1+.02));

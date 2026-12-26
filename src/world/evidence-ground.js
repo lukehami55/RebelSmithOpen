@@ -27,8 +27,13 @@ function readCell(imagery,w,n,stride) {
     if (rough>l*.085+3) continue;
     turf[bin(v,VEG)]++;lawn[bin(l,HIST.lawn)]++;fresh[bin((g-r)/Math.max(40,max),HIST.fresh)]++;
   }
-  return out;
+  // Which bins hold anything, name by name one after another: most of them do not, and some eighteen nodes read each cell.
+  const where=[],what=[];
+  NAMES.forEach((k,j)=>{const h=out[k];for (let i=0;i<BINS;i++) if (h[i]) {where.push(j*BINS+i);what.push(h[i]);}});
+  return {n:out.n,sum:out.sum,where:Uint16Array.from(where),what:Float32Array.from(what)};
 }
+/** Adds a cell's histograms, times k, to the sums of a node: all of its bins in one list. */
+function add(sums,{where,what},k) {for (let t=0;t<where.length;t++) sums[where[t]]+=what[t]*k;}
 const AX=[1,-1,0,0],AZ=[0,0,1,-1];
 const quantile=(h,f,[a,b],least)=>{
   let total=0;
@@ -83,15 +88,15 @@ export function createGroundTone(imagery,{stride=3,cellsOf=null}={}) {
   const node=(i,j)=>{
     const key=(i+65536)*131072+j+65536,had=nodes.get(key);
     if (had) return had;
-    const u=i*NODE/CELL-.5,v=j*NODE/CELL-.5,h={};
+    const u=i*NODE/CELL-.5,v=j*NODE/CELL-.5,h={},sums=new Float32Array(NAMES.length*BINS);
     let n=0,sum=0;
-    for (const k of NAMES) h[k]=new Float32Array(BINS);
+    NAMES.forEach((k,t)=>{h[k]=sums.subarray(t*BINS,(t+1)*BINS);});
     for (let q=Math.ceil(v-RADIUS);q<=v+RADIUS;q++) for (let p=Math.ceil(u-RADIUS);p<=u+RADIUS;p++) {
       const d=((p-u)**2+(q-v)**2)/RADIUS**2;
       if (d>=1) continue;
       const c=cell(p,q),k=(1-d)*(1-d);
       n+=c.n*k;sum+=c.sum*k;
-      for (const name of NAMES) {const a=h[name],b=c[name];for (let t=0;t<BINS;t++) a[t]+=b[t]*k;}
+      add(sums,c,k);
     }
     const out=groundFigures(h,n,sum);
     nodes.set(key,out);

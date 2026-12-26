@@ -4,7 +4,7 @@
 const scopes=new WeakMap();
 
 export function scheduleEvidence(signal,turns,job) {
-  scopes.set(signal,{turns,priority:()=>turns.priority(job)});
+  scopes.set(signal,{turns,priority:()=>turns.priority(job),tile:()=>Boolean(job.tile)});
 }
 
 export function followEvidence(signal,parent) {
@@ -20,13 +20,13 @@ export function shareEvidence(signal,client) {
     const readers=new Set();
     scopes.set(signal,{turns:scope.turns,readers,priority() {
       let best=Infinity;
-      for (const reader of readers) best=Math.min(best,reader());
+      for (const reader of readers) best=Math.min(best,reader.priority());
       return best;
-    }});
+    },tile:()=>[...readers].every(reader=>reader.tile())});
   }
-  const {readers}=scopes.get(signal),priority=()=>scope.priority();
-  readers.add(priority);
-  return ()=>readers.delete(priority);
+  const {readers}=scopes.get(signal),reader={priority:()=>scope.priority(),tile:()=>scope.tile()};
+  readers.add(reader);
+  return ()=>readers.delete(reader);
 }
 
 let under=0;
@@ -35,7 +35,7 @@ export const computing=()=>under>0;
 export async function compute(signal,work) {
   const scope=scopes.get(signal);
   if (!scope) return work();
-  const {turns,priority}=scope,job={signal,priority};
+  const {turns,priority,tile}=scope,job={signal,priority,tile};
   under++;
   try {
     await turns.take(job);

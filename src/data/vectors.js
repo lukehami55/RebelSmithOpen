@@ -13,6 +13,7 @@ import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
 import {signalPoint} from './road-facts.js';
+import {marked,nearby} from './nearby.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -50,6 +51,8 @@ function readBridgeFeature(list,f,tags,origin) {
 
 // How far past its window a tile reads playing grounds and golf features.
 const SITE_REACH=140,GOLF_REACH=460;
+// What is read from farther off than that: rows of trees and golf holes; bridges.
+const readFar=f=>f.type===2 && f.tags.class==='tree_row' || f.tags.subtype==='golf',isBridge=f=>f.tags.subtype==='bridge';
 const GREEN=/^(park|grass|meadow|recreation_ground|cemetery|garden|village_green|scrub|heath|shrub|grassland)$/;
 const GROUNDS=/^(park|recreation_ground|village_green|dog_park|stadium|school|college|university|schoolyard|kindergarten|sports_centre)$/;
 const ZONES=new Set(['residential','developed','education','medical','religious','campground','military','transportation','entertainment']);
@@ -135,6 +138,9 @@ export function applyGarages(out,owned,padded) {
   }
 }
 
+const said=v=>typeof v==='string'?v:JSON.stringify(v ?? ''),kindsSaid=t=>`${t.basic_category ?? ''}${said(t.taxonomy)}`;
+const DISC_GOLF={name:'disc golf',test:t=>/disc_golf_course/.test(kindsSaid(t))};
+const GOLF_PLACES={name:'golf',test:t=>/driving_range|miniature_golf|golf_entertainment/.test(kindsSaid(t)) || /top ?golf|drive ?shack|big ?shots golf/i.test(`${t['@name'] ?? ''} ${said(t.brand)}`)};
 /** Features overlapping `padded`. `buildings`, `landmarks` and `trees` are owned
  *  by `owned` (centre inside), so adjoining tiles never build one twice. */
 export async function loadVectors(source,owned,padded,origin,geoBox,context) {
@@ -173,8 +179,51 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
     });
     for (let i=n;i<out.parkingFar.length;i++) if (overlaps(out.parkingFar[i].box,padded)) out.parking.push(out.parkingFar[i]);
   };
+  // Each kind of feature by itself: as the body of a loop it was compiled anew, with all of this function, for every tile.
+  const land=f=>{
+    const tags=(f.raw ?? parse(f.tags.source_tags)),cls=f.tags.class ?? '';
+    if (f.type===2 && cls==='tree_row') {
+      for (const line of f.geom) out.treeRows.push(line.map(([lat,lon])=>toWorld(lat,lon,origin)));
+      return;
+    }
+    if (f.type!==3) return;
+    const crop=cropTag(f.tags,tags);
+    if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
+    else if (cls==='wetland') read(out.wetland,f,tags.wetland ?? 'wetland');
+    else if (/^(beach|sand|dune)$/.test(cls)) read(out.sand,f,cls);
+    else if (/parking/.test(cls) && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) parkingArea(f,tags);
+    else if (/^(pitch|track)$/.test(cls)) readSite(out.pitches,f,cls,recreationTags(f.tags,tags));
+    else if (cls==='playground') readSite(out.playgrounds,f,cls,recreationTags(f.tags,tags));
+    else if (f.tags.subtype==='golf') readGolf(out.golf,f,cls,recreationTags(f.tags,tags));
+    else if (crop) read(out.farmland,f,crop);
+    else if (GREEN.test(cls)) read(out.land,f,cls);
+    else if (tags.amenity==='place_of_worship' || cls==='place_of_worship') read(out.zones,f,cls,{subtype:'religious'});
+    else if (ZONES.has(f.tags.subtype)) read(out.zones,f,cls,{subtype:f.tags.subtype});
+    // Where games are played: parks, schools, dog parks, stadiums.
+    if (/^(pedestrian|plaza)$/.test(cls)) read(out.paved,f,'plaza',{surface:tags.surface});
+    if (context.markets) eventArea(f,tags);
+    if (GROUNDS.test(cls)) readSite(out.grounds,f,cls,recreationTags(f.tags,tags));
+  },built=f=>{
+    const tags=(f.raw ?? parse(f.tags.source_tags));
+    if (context.markets) eventArea(f,tags);
+    if (f.tags.subtype==='bridge' && f.type!==1 && reaches(f,padded,origin,BRIDGE_REACH)) {readBridgeFeature(out.bridges,f,tags,origin);return;}
+    if (f.type===3 && f.tags.class==='parking' && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) {
+      parkingArea(f,tags);
+    }
+    workOrField(out,f,tags,read,origin,padded);
+    const list=POINT_LISTS[f.tags.class];
+    if (f.type!==1 || !list) return;
+    if (list==='signals' && !signalPoint({...tags,highway:'traffic_signals'})) return;
+    for (const g of f.geom) {
+      const point=toWorld(g[0],g[1],origin),R=POINT_REACH;
+      if (point[0]>=padded[0]-R && point[0]<=padded[2]+R && point[1]>=padded[1]-R && point[1]<=padded[3]+R) out[list].push({point,kind:f.tags.class,tags});
+      // the road kit's window reaches past the tile's halo (its build holds a block plus 160 m): it reads its map
+      // points from everything the wide fetch holds, so a stop sign just outside the halo is seen by every tile alike
+      if (point[0]>=padded[0]-SITE_REACH && point[0]<=padded[2]+SITE_REACH && point[1]>=padded[1]-SITE_REACH && point[1]<=padded[3]+SITE_REACH) out.kitPoints[list].push({point,kind:f.tags.class,tags});
+    }
+  };
   for (const tile of layers[2]) {
-    for (const f of tile.water ?? []) {
+    for (const f of nearby(tile.water,padded,origin)) {
       if (f.type===3) {
         if (f.tags.class==='swimming_pool') read(out.pools,f,'pool');
         else if (!/wetland/.test(f.tags.class)) read(out.water,f,f.tags.class);
@@ -183,55 +232,14 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
         if (overlaps(box,padded)) out.streams.push({kind:f.tags.class,points,box});
       }
     }
-    for (const f of [...(tile.land ?? []),...(tile.land_use ?? [])]) {
-      const tags=(f.raw ?? parse(f.tags.source_tags)),cls=f.tags.class ?? '';
-      if (f.type===2 && cls==='tree_row') {
-        for (const line of f.geom) out.treeRows.push(line.map(([lat,lon])=>toWorld(lat,lon,origin)));
-        continue;
-      }
-      if (f.type!==3) continue;
-      const crop=cropTag(f.tags,tags);
-      if (/^(wood|forest)$/.test(cls)) read(out.woods,f,cls,{leafType:tags.leaf_type});
-      else if (cls==='wetland') read(out.wetland,f,tags.wetland ?? 'wetland');
-      else if (/^(beach|sand|dune)$/.test(cls)) read(out.sand,f,cls);
-      else if (/parking/.test(cls) && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) parkingArea(f,tags);
-      else if (/^(pitch|track)$/.test(cls)) readSite(out.pitches,f,cls,recreationTags(f.tags,tags));
-      else if (cls==='playground') readSite(out.playgrounds,f,cls,recreationTags(f.tags,tags));
-      else if (f.tags.subtype==='golf') readGolf(out.golf,f,cls,recreationTags(f.tags,tags));
-      else if (crop) read(out.farmland,f,crop);
-      else if (GREEN.test(cls)) read(out.land,f,cls);
-      else if (tags.amenity==='place_of_worship' || cls==='place_of_worship') read(out.zones,f,cls,{subtype:'religious'});
-      else if (ZONES.has(f.tags.subtype)) read(out.zones,f,cls,{subtype:f.tags.subtype});
-      // Where games are played: parks, schools, dog parks, stadiums.
-      if (/^(pedestrian|plaza)$/.test(cls)) read(out.paved,f,'plaza',{surface:tags.surface});
-      if (context.markets) eventArea(f,tags);
-      if (GROUNDS.test(cls)) readSite(out.grounds,f,cls,recreationTags(f.tags,tags));
-    }
-    for (const f of tile.infrastructure ?? []) {
-      const tags=(f.raw ?? parse(f.tags.source_tags));
-      if (context.markets) eventArea(f,tags);
-      if (f.tags.subtype==='bridge' && f.type!==1 && reaches(f,padded,origin,BRIDGE_REACH)) {readBridgeFeature(out.bridges,f,tags,origin);continue;}
-      if (f.type===3 && f.tags.class==='parking' && !['underground','street_side','lane'].includes(tags.parking) && !readDeck(readSite,out,f,tags)) {
-        parkingArea(f,tags);
-      }
-      workOrField(out,f,tags,read,origin,padded);
-      const list=POINT_LISTS[f.tags.class];
-      if (f.type!==1 || !list) continue;
-      if (list==='signals' && !signalPoint({...tags,highway:'traffic_signals'})) continue;
-      for (const g of f.geom) {
-        const point=toWorld(g[0],g[1],origin),R=POINT_REACH;
-        if (point[0]>=padded[0]-R && point[0]<=padded[2]+R && point[1]>=padded[1]-R && point[1]<=padded[3]+R) out[list].push({point,kind:f.tags.class,tags});
-        // the road kit's window reaches past the tile's halo (its build holds a block plus 160 m): it reads its map
-        // points from everything the wide fetch holds, so a stop sign just outside the halo is seen by every tile alike
-        if (point[0]>=padded[0]-SITE_REACH && point[0]<=padded[2]+SITE_REACH && point[1]>=padded[1]-SITE_REACH && point[1]<=padded[3]+SITE_REACH) out.kitPoints[list].push({point,kind:f.tags.class,tags});
-      }
-    }
+    for (const f of [tile.land,tile.land_use].flatMap(list=>nearby(list,grow(SITE_REACH),origin,0,list && marked(list,'far',readFar)))) land(f);
+    for (const f of nearby(tile.infrastructure,grow(SITE_REACH),origin,0,tile.infrastructure && marked(tile.infrastructure,'bridge',isBridge))) built(f);
   }
   out.pitches.push(...openPitches(layers[3],out.pitches,grow(SITE_REACH),origin));
   // Centres and sizes over a wider reach decide how built-up a street is.
   out.built=[];
   const footprint=footprintReader(origin);
-  for (const tile of layers[0]) for (const f of tile.building ?? []) if (f.type===3 && reaches(f,padded,origin,BUILT_REACH)) for (const p of f.geom) {
+  for (const tile of layers[0]) for (const f of nearby(tile.building,padded,origin,BUILT_REACH)) if (f.type===3 && reaches(f,padded,origin,BUILT_REACH)) for (const p of f.geom) {
     const {outer,box}=footprint(p);
     // `solid`: something a street must keep clear of, however far off it stands.
     if (overlaps(box,padded,BUILT_REACH)) out.built.push({id:f.tags.id ?? f.id,box,area:(box[2]-box[0])*(box[3]-box[1])*.75,outer,solid:!(f.tags.min_height>2) && !/^(roof|canopy|shelter|kiosk)$/.test(f.tags.class ?? '') && !/^(true|1)$/.test(String(f.tags.is_underground ?? '')) && (box[2]-box[0])*(box[3]-box[1])>90});
@@ -266,9 +274,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.places=readPlaces(layers[4],padded,origin);
   out.addresses=readAddresses(layers[5],padded,origin);
   // A disc golf course is one named point; its park reaches far past a tile.
-  out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/disc_golf_course/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`)).filter(p=>p.category==='disc_golf_course');
+  out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,DISC_GOLF).filter(p=>p.category==='disc_golf_course');
   // Driving ranges, golf entertainment venues and mini golf: their grounds reach far past a tile too (gen/ranges).
-  out.golfPlaces=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/driving_range|miniature_golf|golf_entertainment/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`) || /top ?golf|drive ?shack|big ?shots golf/i.test(`${t['@name'] ?? ''} ${typeof t.brand==='string'?t.brand:JSON.stringify(t.brand ?? '')}`));
+  out.golfPlaces=readPlaces(layers[4],grow(GOLF_REACH),origin,GOLF_PLACES);
   out.landmarks=features;
   out.airways=await wholeAirways(source,out.airways,padded,origin,context);
   out.sites=readSites(layers[2],padded,origin);

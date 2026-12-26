@@ -17,6 +17,7 @@ import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,remem
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
 import {roadAhead} from './road-ahead.js';
+import {paceTowards} from './leash.js';
 import {StreamStats,coverage} from './stream-stats.js';
 import {syncMoorings} from '../render/water-occupancy.js';
 import {installRides} from '../gen/recreation/ride-view.js';
@@ -45,6 +46,7 @@ const PLAN=60; // ms
 const OVERLAP=5000; // ms the worker a tile is taken from keeps it (handOn)
 // The tile workers read the laser survey themselves; the scout reads the crowns (below). With both, the scout's one thread (it also decodes
 // every photograph) fell behind at 80 m/s on four cores (perfaudit A3). `?lidar=scout` gives the survey to the scout too (for A/B).
+const FARTHEST=460; // metres within which ground that is still to be made may hold a driver back
 const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')==='scout';
 // The scout reads the crowns too (remote-canopy.js), with the same code and the same answer: fewer late tiles at speed (timed on the
 // Mac, 6 of 6 paired runs at 58 and 80 m/s). `?crowns=tile` keeps the reading on the tile workers (for A/B).
@@ -283,6 +285,11 @@ export class World {
     for (const k of this.awaited) if (!this.tiles.has(k) && this.pending.get(k)?.stage!=='done' && !((this.failed.get(k)?.count ?? 0)>1)) return true;
     return false;
   }
+  /** Has every tile the player waits for all that it is made of? */
+  get sourced() {
+    for (const k of this.awaited) if (!this.tiles.has(k) && !/build|done/.test(this.pending.get(k)?.stage)) return false;
+    return true;
+  }
   /** Deadlines (arrival.js) that put the awaited tiles before all others, nearest first. */
   first(x,z) {
     if (this.firstOf!==this.awaited) {
@@ -333,7 +340,9 @@ export class World {
     const only=this.quick && this.awaited;
     // All that the line and the workers can do is done for the tiles the player waits for, until the last of these is made
     // and the far country of the first view stands.
-    const held=only && (this.patching || this.owed);
+    // Once the sources of all of these are here the line is free, long before the last is built: what the player will want next is sent for
+    // then, so that it is at hand when they set off. It is not worked on yet (turns.js).
+    const held=only && (this.patching || this.owed) && !this.sourced;
     if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && !/build|done/.test(p.stage)) this.cancel(p,'not awaited',player);
     // Only what the player waits for is under way now: spread evenly, before its sources are here.
     if (!held) this.moved=null;
@@ -433,6 +442,21 @@ export class World {
     this.road={at:now,x,z,line};
     return line;
   }
+  /** The most metres a second to go towards (dx,dz) from here, so that nothing has yet to appear close by (leash.js); Infinity nearly always. */
+  pace(x,z,dx,dz) {
+    if (this.quick || !this.stream?.active) return Infinity;
+    const now=performance.now(),held=this.missing;
+    if (!held || now-held.at>150 || Math.hypot(x-held.x,z-held.z)>8) {
+      const list=[],reach=Math.min(this.radius,FARTHEST),n=v=>Math.floor(v/TILE);
+      for (let tz=n(z-reach);tz<=n(z+reach);tz++) for (let tx=n(x-reach);tx<=n(x+reach);tx++) {
+        const key=`${tx},${tz}`;
+        // What a service does not give may never come, and what is being put in is as good as there.
+        if (!this.tiles.has(key) && !this.failed.has(key) && gapTo(x,z,tx,tz)<reach) list.push([tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE]);
+      }
+      this.missing={at:now,x,z,list};
+    }
+    return this.missing.list.length?paceTowards(x,z,dx,dz,this.missing.list):Infinity;
+  }
   /** Radians a second the line of travel is turning, smoothed. */
   turning(vx,vz) {
     const now=performance.now(),dt=(now-(this.heading?.at ?? now))/1000,speed=Math.hypot(vx,vz),angle=Math.atan2(vz,vx);
@@ -486,7 +510,7 @@ export class World {
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
     const t=this.told,now=performance.now();
-    player.owed=this.owed;
+    player.owed=this.owed || Boolean(this.quick && this.awaited && this.patching);
     const same=t && Boolean(t.owed)===player.owed && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
