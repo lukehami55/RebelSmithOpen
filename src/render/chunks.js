@@ -238,6 +238,8 @@ export function installChunks() {
 #endif
 `;
   ShaderChunk.fog_fragment='';
+  // One pixel that is no number (the root of something a hair below nothing) the glow would spread over half the screen, black.
+  ShaderChunk.opaque_fragment=ShaderChunk.opaque_fragment.replace('vec4( outgoingLight,','vec4( clamp( outgoingLight, 0.0, 6e4 ),');
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
   #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3

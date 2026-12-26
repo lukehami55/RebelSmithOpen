@@ -312,10 +312,10 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
-  own=pow(own,vec3(1.35)); // (through more than one)
+  own=pow(max(own,0.),vec3(1.35)); // (through more than one)
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
-  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(1.-abs(dot(vegFace,geometryViewDir)),5.),.05*vegGlint,vegMany);
+  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.),.05*vegGlint,vegMany);
   reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
   sky*=mix(vec3(1.),own,deep);
 #else

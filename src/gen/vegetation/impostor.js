@@ -402,7 +402,7 @@ bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float c
   if (cover<.02 || cover>.9) return cover>.9;
   float cell=max(vBough.y,length(across[0])*fine),salt=fract(vBough.z*61.),fill=max(textureLod(boughs,vec3(.5,.5,vBough.x),12.).a,.04);
   // The share of the places taken; when all are, the branches grow together.
-  float share=(1.-pow(1.-cover,.3333))/fill,edge=cut*(1.-.9*clamp((share-1.)*.7,0.,1.));
+  float share=(1.-pow(max(1.-cover,0.),.3333))/fill,edge=cut*(1.-.9*clamp((share-1.)*.7,0.,1.));
   for (int k=0;k<3;k++) {
     float a=float(k)*2.1+salt*6.2832,s=sin(a),c=cos(a);
     mat2 to=mat2(c,s,-s,c)/cell;
