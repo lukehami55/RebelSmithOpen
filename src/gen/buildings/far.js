@@ -1,3 +1,4 @@
+import {falseFront} from './false-front.js';
 // Far shells: the recipe's own massing and finishes with nothing that is under a pixel
 // beyond 600 m. Same roofs, eaves, walls and colours as the near shell.
 import {Sink,polygon} from './mesh.js';
@@ -33,7 +34,7 @@ import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
-import {tradeTop} from './trades.js';
+import {tradeTop,stationShell} from './trades.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
@@ -223,7 +224,14 @@ function pitched(sink,p,floor,pitch,style,c,covering=null) {
 function farBlock(sink,p,tile,plan) {
   const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
   const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
-  // A trade's building is a flat-roofed shell of its own height (trades.js), whatever kind it was planned as.
+  if (p.station) {
+    const floor=front+.06,{pitch,top,code,colour}=stationShell(p,floor),c=farWall(code,colour);
+    block(sink,p,{base,floor,top,roofY:pitch?undefined:top-.7,roof,colour:()=>c,eps:0});
+    if (pitch) pitched(sink,p,floor,pitch,style,c);
+    falseFront(sink,p,edges[p.station.edge],floor,pitch,c,true);
+    return;
+  }
+  // Other trades use a flat shell of their own height.
   switch (p.trade?'retail':kind) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
@@ -335,6 +343,7 @@ function farBlock(sink,p,tile,plan) {
       if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
       if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
       if (pitch) {
+        if (p.frontScreen) falseFront(sink,p,mainFront(edges),floor,pitch,c,true);
         const seam=kind==='barn' || kind==='warehouse';
         pitched(sink,p,floor,pitch,shopRoof && finish.tint?{roofCode:ROOF.seam,roof:finish.tint}:seam?{roofCode:ROOF.seam,roof:finish.seam}:style,c,hall && finish.painted?covering:null);
       } else decks(sink,p,{y0:top-parapet,colour:c,roof:covering});

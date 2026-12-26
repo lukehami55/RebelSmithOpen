@@ -147,12 +147,22 @@ test('both shells put the steeple at the measured end of the hall',()=>{
   p.obs={ground:0,peaks:[{x:-16,z:1,y:39}]};
   const [q]=worshipHall(hydrate(p),{mean:0,hi:0}).pieces;
   assert.deepEqual([q.x,q.z],[-16,1]);
+  const tower=generateBuildings(t).colliders.filter(c=>c.steeple);
+  assert.equal(tower.length,2);
+  assert.ok(tower.every(c=>c.id && c.x===q.x && c.z===q.z && c.y0<c.y1 && c.y1<39));
   for (const out of [generateBuildings(t),generateFarBuildings(t)]) {
     assert.ok(Math.abs(checkTip(out,true)-39)<.01);
     const vertices=out.meshes.flatMap(m=>Array.from(m.position));
     const i=vertices.findIndex((y,i)=>i%3===1 && Math.abs(y-39)<.01);
     assert.ok(Math.hypot(vertices[i-1]+16,vertices[i+1]-1)<.1);
   }
+});
+
+test('short steeples fit below the measured tip and do not raise the ridge',()=>{
+  const b=rectangle(32,14),p={obs:{peaks:[{x:5,z:0,y:118}]}};
+  const [q]=topPieces('cross',b,11,[],p,100);
+  assert.ok(q.y>11 && Math.abs(q.y+q.rise+1.7-18)<.001);
+  assert.deepEqual(topPieces('cross',b,16,[],p,100),[]);
 });
 
 test('minarets use distinct survey peaks, mapped towers or the entrance wall',()=>{
