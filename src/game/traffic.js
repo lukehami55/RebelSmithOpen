@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {withBurn} from './vehicles/wear.js';
 import {createLaneIndex} from './traffic/lanes.js';
 import {aheadAt,axleAt} from './traffic/path.js';
-import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,noWay,leaderOf} from './traffic/driver.js';
+import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,noWay,leaderOf,elsewhere} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
@@ -791,6 +791,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function unknot() {
     // Held by the corner of one that stands and will not move for it: with half a metre's care it gets by.
     for (const car of cars) if (car.mode==='drive' && car.stuck>7 && car.why==='obstacle' && !car.force && car.by?.mode==='drive' && car.by.stuck>4 && guard.meets(car,car.by,.9)===Infinity) {car.force=car.by;car.forceAll=false;car.forceT=5;}
+    // At the line of a street that stays full: another way that is open will do (streets full all round a block hold each other for ever).
+    for (const car of cars) if (car.mode==='drive' && car.why==='exit' && car.wait>12+car.id%7 && car.waiting && !car.home && !car.stop) {const way=elsewhere(car);if (way) {car.next=way;car.plan=null;car.wait=0;}}
     // Behind one that is shut in, or behind a knot nothing undoes: some do not wait for the end of it.
     // The last in the queue has the room to and goes first; between two bumpers nobody can.
     const followed=new Set();

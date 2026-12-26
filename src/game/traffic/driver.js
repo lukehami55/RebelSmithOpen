@@ -179,6 +179,8 @@ export function mustWait(car,link,index,time) {
   }
   return false;
 }
+/** Another way out of this lane that has room beyond, for who has waited long at a street that stays full; or null. */
+export const elsewhere=car=>car.lane.nextLanes.find(o=>o!==car.next && o!==car.lane.over && o.isLink && o.turn!=='u' && o.nextLanes[0]?.nextLanes?.length && !noWay(o.nextLanes[0]) && !roomBeyond(car,o,o.nextLanes[0])) ?? null;
 /** The car that leaves no room beyond the junction for this one, or null. Counts those already on their way in. */
 function roomBeyond(car,link,exit) {
   let tail=Infinity,last=null;
