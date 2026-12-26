@@ -36,7 +36,7 @@ def wrap(name,whole):
         q=mir[l]&(t[...,0].mean(1)*s>0)
         if q.any(): p=V[F[q]].reshape(-1,3);far=np.abs(p[:,0])>np.abs(p[:,0]).max()-.17;k=np.bincount(K[F[q]].ravel(),minlength=19);p=p[far];boxes.append([*p.min(0).round(3).tolist(),*p.max(0).round(3).tolist(),int(k.argmax())])
         q=rail[l]&(t[...,0].mean(1)*s>0)
-        if q.any(): box(q)
+        if q.any(): box(q);b=boxes[-1];b[1],b[4]=round(b[1]-.014,3),round(min(b[4],b[1]+.046),3) # a rail and not a plank
     use=~(mir|rail)[l]&(np.abs(t[...,0]).min(1)<side+.03);G=K[F[:,0]];use&=G!=M('under');T,Kt,Fu=t[use],G[use],F[use]
     # a dark disc stands in every arch, just behind the wheel's face: the gap round the tyre, and nothing to simplify behind it
     if lifted: J=json.load(open(D+name+'f.json'));axles,Rw_,xf,Ra=J['axles'],J['R'],J['track']/2+J['R']*.31,J['R']*1.13+.02
