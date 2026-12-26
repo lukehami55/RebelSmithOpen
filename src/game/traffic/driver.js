@@ -239,11 +239,19 @@ export function zipLeader(car,index) {
   return best;
 }
 
+const joint=l=>l?.temp && l.entry!==undefined && l.prevLanes.length>0;
+/** Is anybody let into this lane from the side, or into one of the `on` after it? */
+const joined=(l,on)=>!l.isLink && l.prevLanes.some(joint) || on>0 && l.nextLanes.some(o=>joined(o,on-1));
+/** That nobody is, which is so of nearly all lanes, is worked out once for each that has a driver on it, until the lanes change. */
+function alone(lane,index) {
+  if (lane.aloneAt!==index.rebuilt) {lane.aloneAt=index.rebuilt;lane.alone=!joined(lane,2);}
+  return lane.alone;
+}
 /** A lane that ends beside one that runs on (heal's bridge into the side of it): the two streams close like a zip, whoever is nearer
  *  the point where they meet goes first, and the one behind leaves the gap while they are still side by side. */
 export function sideZip(car,index=null) {
   let via=null,mine=0;
-  const lane=car.lane,next=car.next,joint=l=>l?.temp && l.entry!==undefined && l.prevLanes.length>0;
+  const lane=car.lane,next=car.next;
   if (joint(lane)) {via=lane;mine=lane.length-car.s;}
   else if (joint(next)) {via=next;mine=lane.length-car.s+next.length;}
   let best=null;
@@ -260,7 +268,7 @@ export function sideZip(car,index=null) {
     if (E<60) for (const a of exit.prevLanes) if (a.entry===undefined) {from(a,E+a.length);if (a.isLink) for (const b of a.prevLanes) from(b,E+a.length+b.length,a);}
     return best;
   }
-  if (index && lane.alone===index.rebuilt) return null; // (heal.js besides)
+  if (index && !lane.temp && alone(lane,index)) return null;
   for (let l=lane,d=-car.s,k=0;l && k<3 && d<60;k++) {
     if (!l.isLink) for (const a of l.prevLanes) if (joint(a) && a.entry+d>0) {
       mine=a.entry+d;
