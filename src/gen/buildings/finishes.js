@@ -317,9 +317,10 @@ export function finishOf(p) {
     default: {
       // Rows are built together: one brick, one cornice.
       const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowMade=brickColour(together),rowTrim=together()<.5,rowChance=together(),rowBrick=row && !(p.built?.year>=1946) && !['california','desert','florida'].includes(g) && together()<.72?pick(together,ROW_BRICK):rowMade;
+      // Of 28 fronts of old rows in street photographs of the northeast and the south 26 were brick, bare or painted.
       // Since the sixties a row is walled like the houses of its place and years, with rather more brick.
       const late=row && p.built?.year>=1965,own=late?wallShares(p.built)?.brick ?? .3:0;
-      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.9);
       const shared=row && !late?rowOf(p):null;
       const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
       if (brick && shared?.brownstone) {finish={code:WALL.eifs,colour:BROWNSTONE,rowTrim:true,smooth:true,roof:flatRoof(p,random)};break;}

@@ -231,8 +231,8 @@ const junction=node=>!node?.edges || node.edges.filter(q=>q.edge.service!=='driv
 const clear=(edge,end,turn)=>!junction(edge[end])?.5:Math.max((end==='a'?edge.trimA:edge.trimB)+(turn?APPROACH:8.5),9);
 const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [clear(edge,'a',end==='a'),edge.length-clear(edge,'b',end==='b')];};
 /** After ground/parking.js kerbsideClass: a bay by shops and offices (park 6) is taken nine times in ten before the hour's presence, one by homes
- *  about two in three (fewer angled), on a packed street nine in ten. */
-export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68+.24*(p.full ?? 0));
+ *  about two in three (fewer angled), on a packed street four in five. */
+export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68+.12*(p.full ?? 0));
 /** How deep a side's angled bays are: the planned parking lane's width at that kerb (5.0-5.2 m, section.js), else the kit's. */
 export function slantDepth(edge,side) {
   const s=edge.laneSpec,l=s?.length?side>0?s.at(-1):s[0]:null;

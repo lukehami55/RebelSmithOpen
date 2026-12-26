@@ -177,11 +177,12 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
     const gap=(middle?.width ?? 0)/2;
     // A freeway's shoulders give way (to 1 m) before a surveyed lane does.
-    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
-    // Two lanes counted on a one-way street where homes stand shoulder to shoulder are the lane and its row of parked cars, unless there is
-    // room for two and for cars at both kerbs.
-    if (oneway && cls==='residential' && lanes[0]===2 && half<5.2 && !surveyed.turns && packed(density)>.5) lanes[0]=1;
-    else {
+    if (oneway) {
+      lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
+      // Two lanes counted on a one-way street where homes stand shoulder to shoulder are the lane and its row of parked cars, unless there is
+      // room for two and for cars at both kerbs.
+      if (cls==='residential' && lanes[0]===2 && half<5.2 && !surveyed.turns && packed(density)>.5) lanes[0]=1;
+    } else {
       const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
     }
