@@ -29,9 +29,20 @@ float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
 // How much light a pane lets by: clear at the front seats, privacy glass behind them on tall bodies, film on some others.
 float paneOf(float z,float who) {
   float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
-  if (uCabinB.w<.5) return .5;
-  float front=film<.14?.3:.74,rear=uCabinB.w>1.5?.17:film<.3?.24:.62;
+  if (uCabinB.w<.5) return .62;
+  float front=film<.1?.42:.8,rear=uCabinB.w>1.5?.34:film<.2?.36:.74;
   return mix(front,rear,behind);
+}
+/** What stands about a car, seen from it: sky over a line of trees and roofs, the lit street below the eye. slide: moves it on as the car drives. */
+vec3 aroundOf(vec3 w,vec3 sky,vec3 lit,float slide) {
+  float a=atan(w.x,w.z)+slide,cell=a*3.1,k=floor(cell),h1=fract(sin(k*12.99)*437.58),h2=fract(sin(k*39.35)*217.41);
+  // A pane far off shows one spot of it: a house now and a tree the next moment would flicker as the car drives. From there it is the mean of both.
+  float near=1.-smoothstep(16.,48.,vDist);h1=mix(.5,h1,near);
+  float crown=.13+near*(.05*sin(a*5.+1.3)+.028*sin(a*13.)+.016*sin(a*31.+.7)),roof=.07+.12*h1,house=mix(.5,step(.45,h2),near);
+  float line=mix(crown,roof,house),soft=mix(.03,.008,house);
+  vec3 stand=lit*mix(vec3(.085,.105,.062)*(.8+.3*near*sin(a*47.+w.y*60.)),mix(vec3(.3,.2,.16),vec3(.46,.44,.4),h1)*(.85+near*(.4*step(.5,fract(cell*2.7))*step(fract(w.y*17.),.5)-.1)),house);
+  vec3 floor_=lit*mix(vec3(.21,.21,.205),vec3(.26,.26,.25),smoothstep(-.05,-.5,w.y));
+  return mix(mix(floor_,stand,smoothstep(-.03,.0,w.y)),sky,smoothstep(line-soft,line+soft,w.y));
 }
 float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
   vec3 o=(p-at)*s,e=d*s;float A=dot(e,e),B=dot(o,e),D=B*B-A*(dot(o,o)-1.);
@@ -53,7 +64,7 @@ float limb(vec3 p,vec3 d,vec3 a,vec3 b,float r,out vec3 m) {
   return t>0.?t:1e3;
 }
 // What lies behind a pane: position and direction in the vehicle's frame, a seed, and the light there is.
-vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
+vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
   vec3 i=1./(d+vec3(1e-5)),lo=vec3(-uCabinA.x,uCabinA.y,uCabinB.x),hi=vec3(uCabinA.x,uCabinA.z,uCabinA.w),n=vec3(0.),q;
   vec3 b1=(lo-p)*i,b2=(hi-p)*i,bm=max(b1,b2);
   float far=max(0.,min(min(bm.x,bm.y),bm.z)),seed=fract(abs(who)*7.13),t=far;
@@ -68,9 +79,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   else if (top) c=vec3(.016);
   else if (at.y>belt+.03 && at.y<uCabinA.z-.06) {
     float post=side?smoothstep(.03,.05,abs(fract((at.z-uCabinB.x)/1.05)-.5)*1.05):1.;
-    // Level with the eye stand walls, trees and other cars; the open sky is only above them.
-    vec3 out_=mix(ground*.7,mix(sky*.3,sky,smoothstep(.1,.42,d.y)),smoothstep(-.12,.0,d.y));
-    c=out_*post*paneOf(at.z,who);
+    c=aroundOf(vFacing*d,sky,lit,slide)*post*paneOf(at.z,who);
     e=vec3(post);
   }
   // Dash, seats, wheel, whoever drives.
@@ -79,8 +88,9 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   float front=uCabinA.w,seat=uSeat.y-.66,x0=uSeat.x,w=min(.25,uCabinA.x*.4);
   THING(vec3(-uCabinA.x,uCabinA.y,uSeat.z+.52),vec3(uCabinA.x,uCabinB.z-.015,front+1.4),vec3(.022))
   float z0=uSeat.z-.14;
+  vec3 c0=c,e0=e; // seats and people fade in as a car comes near
   for (int r=0;r<3;r++) {
-    if (float(r)>=uCabinB.y) break;
+    if (float(r)>=uCabinB.y || vDist>95.) break;
     float z=z0-float(r)*.86;
     if (r==0) {
       for (int k=-1;k<2;k+=2) {
@@ -94,11 +104,13 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
       THING(vec3(-uCabinA.x*.9,seat,z-.16),vec3(uCabinA.x*.9,seat+.52,z),cloth)
     }
   }
+  float shown=1.-smoothstep(68.,95.,vDist);c=mix(c0,c,shown);e=mix(e0,e,shown);
   // Steering wheel: a ring in a leaning plane.
   vec3 wc=uSeat+vec3(0.,-.29,.43),wn=normalize(vec3(0.,.42,-.9));
   float wt=dot(wc-p,wn)/dot(d,wn);
   if (wt>0. && wt<t) {vec3 v=p+d*wt-wc;float rr=length(v);if (abs(rr-.18)<.018 || rr<.05 || rr<.18 && abs(v.x)<.02 && v.y<.0) {t=wt;c=vec3(.016);e=vec3(0.);}}
-  if (who>.0) {
+  c0=c;e0=e;
+  if (who>.0 && vDist<70.) {
     for (int k=0;k<2;k++) {
       if (k==1 && fract(who*3.71)>.3) break;
       float x=k==0?x0:-x0;
@@ -119,10 +131,11 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
       }
     }
   }
+  shown=1.-smoothstep(50.,70.,vDist);c=mix(c0,c,shown);e=mix(e0,e,shown);
   // A cabin is a cave with holes: by the windscreen some of the day, behind the front seats little of it.
   vec3 hitAt=p+d*t;
   float day=mix(uCabinB.w>1.5?.09:.19,.36,smoothstep(uSeat.z-.55,uSeat.z+.1,hitAt.z))+.3*smoothstep(uSeat.z+.5,uSeat.z+.8,hitAt.z);
-  vec3 light=(sky*.78+ground*.35)*day;
+  vec3 light=(sky*.6+lit*.45)*day*1.5;
   return mix(c*light,c,e)*paneOf(p.z,who);
 }
 `;
@@ -152,7 +165,7 @@ if (vSkin.x< -1.5) {
     }
   } else if (vSkin.x> -1.24) {
     skinGlass=1.;
-    diffuseColor.rgb=mix(vec3(.098,.104,.108),vec3(.094,.1,.098),age);bodyRough=.055+age*age*.11;bodyMetal=.86-.1*age;
+    diffuseColor.rgb=vec3(.085);bodyRough=.055+age*age*.05;bodyMetal=1.;
   } else if (vSkin.x> -1.32) { // a grille: a mesh, or thin slats
     float k;
     if (vSkin.y<.5) {vec2 m=vAt.xy/vec2(.046,.034);m=abs(fract(vec2(m.x+m.y,m.x-m.y))-.5)*2.;k=mix(smoothstep(.60-px*25.,.60+px*25.,max(m.x,m.y)),.36,clamp(px/.02,0.,1.));}
@@ -163,18 +176,22 @@ if (vSkin.x< -1.5) {
     skinLamp=1.;bodyRough=.09;bodyMetal=0.;
     float crisp=1.-smoothstep(.002,.008,px),fin=mix(.4,smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),crisp);
     if (vSkin.y<.25) diffuseColor.rgb=mix(vec3(.012),vec3(.075,.077,.082),fin);
-    else if (vSkin.y<.75) {
-      diffuseColor.rgb=vec3(.30,.33,.36);bodyMetal=.35;bodyRough=.06;
-      skinGlow+=vec3(1.,.93,.82)*5.*vLamp.x*smoothstep(.4,.85,vLamp.x);
+    else if (vSkin.y<.75) { // a lens: .3 at its rim, .7 in its middle; a ball of dark glass in a bright cup
+      float r=clamp((.7-vSkin.y)/.4,0.,1.),w=max(fwidth(r),.02),cup=smoothstep(.66-w,.66+w,r);
+      diffuseColor.rgb=mix(vec3(.05,.058,.07)+vec3(.12,.14,.17)*smoothstep(.1,.6,r),vec3(.42,.44,.46)*(1.-.45*smoothstep(.9,1.,r)),cup);bodyMetal=mix(.45,.8,cup);bodyRough=mix(.05,.16,cup);
+      skinGlow+=vec3(1.,.93,.82)*(1.+7.*exp(-r*r*3.))*vLamp.x*smoothstep(.4,.85,vLamp.x);
     } else {
       diffuseColor.rgb=vec3(.52,.53,.54);
       skinGlow+=vec3(.95,.98,1.)*7.*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x));
     }
   } else { // tail lamps: a bright guide round the edge, a darker fluted field in it
     skinLamp=1.;bodyRough=.1;bodyMetal=.04;
-    float crisp=1.-smoothstep(.002,.009,px),rib=mix(.38,smoothstep(.55,.95,abs(fract(vAt.y*38.)-.5)*2.),crisp),cell=mix(1.,.55+.45*smoothstep(.1,.35,abs(fract((abs(vAt.x)-vAt.z)*38.)-.5)*2.),crisp);
-    diffuseColor.rgb=vec3(.15,.005,.006)*(vSkin.y>.5?1.15:.35+.7*rib*cell);
-    skinGlow+=vec3(1.,.008,.006)*(vTail.x+vTail.y)*(vSkin.y>.5?1.2:.07+.62*rib*cell);
+    // Unlit it is dark red glass over a cut reflector. The guide and a shimmer of the field burn with the low beams, the brake in its own half alone.
+    float crisp=1.-smoothstep(.002,.009,px),along=vSkin.y/.45,w=max(fwidth(along),.02),guide=step(.5,vSkin.y);
+    vec2 cut=abs(fract(vec2(abs(vAt.x)-vAt.z,vAt.y)*42.)-.5)*2.;
+    float facet=mix(.5,.22+.78*(1.-max(cut.x,cut.y))+.25*step(cut.x,cut.y)*(1.-cut.y),crisp),wall=(1.-smoothstep(.0,.03+w,abs(along-.5)))*(1.-guide),brake=smoothstep(.5-w,.5+w,along)*(1.-guide);
+    diffuseColor.rgb=mix(vec3(.085,.0025,.0035)*(.3+1.1*facet)*(1.+.25*brake)*(1.-.7*wall),vec3(.17,.007,.009),guide);
+    skinGlow+=vec3(1.,.008,.006)*(vTail.x*mix(mix(.42,.10+.12*facet,crisp),1.25,guide)+vTail.y*(brake*(.45+.8*facet)+.05+.1*guide))*(1.-.8*wall);
   }
 } else if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
@@ -348,10 +365,9 @@ if (vSkin.x< -1.5) {
   skinGlow=mix(skinGlow,vec3(1.,.3,.01)*(1.7*turnOn+(vSkin.y<.34?.4*vLamp.x*smoothstep(.4,.85,vLamp.x):0.)),amber*lamp);
   skinGlass=glass;skinLamp=lamp;
   if (glass>.001) {
-    // Two faces of glass throw back a tenth of what stands before them and a dark cabin gives nothing: a mirror
-    // colour with the metal share does that, by day, under trees and at night, the same in every tier.
-    vec3 pane=mix(vec3(.098,.104,.108),vec3(.094,.1,.098),age);
-    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.055+age*age*.11,glass);bodyMetal=mix(bodyMetal,.86-.1*age,glass);
+    // Two faces of glass throw back a tenth of what stands before them; what is seen through them is added below (SKIN_EMISSIVE).
+    vec3 pane=vec3(.085);
+    diffuseColor.rgb=mix(diffuseColor.rgb,pane,glass);bodyRough=mix(bodyRough,.055+age*age*.05,glass);bodyMetal=mix(bodyMetal,1.,glass);
   }
 }
 `;
@@ -375,23 +391,25 @@ export const SKIN_EMISSIVE=/* glsl */`
   }
 }
 #endif
-#ifdef INTERIOR
-if (skinGlass>.001 && vDist<40.) {
-  vec3 d=normalize(vAt-vEye);
-  #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
-  vec3 sky=textureCubeUV(envMap,envMapRotation*normalize(vFacing*d+vec3(0.,.25,0.)),.75).rgb*envMapIntensity,low=textureCubeUV(envMap,envMapRotation*vec3(0.,-1.,0.),1.).rgb*envMapIntensity;
-  #else
-  vec3 sky=vec3(.42,.49,.55)*(1.-.94*uNight),low=sky*.34;
+#if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+if (skinGlass>.001) {
+  // A pane gives two pictures at once: what it mirrors, and the cabin and the street beyond through it.
+  float whole=skinGlass*(1.-smoothstep(.2,.5,wearBurn(vWear.w)));
+  vec3 v=normalize(vViewPosition),away=reflect(-v,normal),to=inverseTransformDirection(away,viewMatrix),w=inverseTransformDirection(-v,viewMatrix),d=normalize(w*vFacing);
+  vec3 here=cameraPosition+w*length(vViewPosition);float slide=(here.x+here.z)*.031;
+  vec3 dome=textureCubeUV(envMap,envMapRotation*vec3(0.,1.,0.),1.).rgb*envMapIntensity,lit=dome;
+  #if NUM_DIR_LIGHTS > 0
+  lit+=directionalLights[0].color*max(0.,inverseTransformDirection(directionalLights[0].direction,viewMatrix).y)*.318;
   #endif
-  vec3 room=min(cabinOf(vAt+d*.01,d,vWho,sky,low),vec3(.3));
-  if (vWho<-.5 && vSkin.y>.34 && vAt.z>uSeat.z && uCabinB.w>.5 && fract(vWho*97.31)<.11) {
-    // Left in the sun: a silver screen stands behind the windscreen, quilted, folded down the middle.
-    vec2 q=abs(fract(vec2(vAt.x*3.1,vAt.y*7.+vAt.x*vAt.x*.6)+.5)-.5);
-    float puff=smoothstep(.0,.22,min(q.x,q.y))*(1.-.5*smoothstep(.02,.0,abs(vAt.x)));
-    room=(vec3(dot(sky,vec3(.33)))*.8+low*.3)*mix(.42,.8,puff);
-  }
-  float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,wearBurn(vWear.w)));
-  totalEmissiveRadiance+=room*skinGlass*k;
+  vec3 clear=textureCubeUV(envMap,envMapRotation*to,.05).rgb*envMapIntensity,seen=aroundOf(to,clear,lit,slide);
+  #if NUM_RECT_AREA_LIGHTS > 9
+  if (streetLit()) {streetLight(vec3(0.),-vViewPosition,normal);clear=seen=vec3(0.);}
+  #endif
+  vec3 share=EnvironmentBRDF(normal,v,vec3(.085),1.,.055);
+  vec3 through=textureCubeUV(envMap,envMapRotation*normalize(w+vec3(0.,.2,0.)),.4).rgb*envMapIntensity;
+  vec3 room=cabinOf(vAt+d*.01,d,vWho,through,lit,slide+1.7);
+  // The standard light has put the open sky into the pane: take out what stands before it.
+  totalEmissiveRadiance+=((seen-clear)*share+room*(1.-share))*whole;
 }
 #endif
 `;
