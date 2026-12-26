@@ -163,10 +163,14 @@ void vegLean(int model,vec3 eye) {
   vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,middle=pullRoot.xyz+((pullAt&3)<2?vec3(0.):way),wide=pullPosition-middle;
   vec3 up=normalize(way),to=normalize(eye-pullRoot.xyz),side=cross(up,to);
   float l=length(side),w=length(wide);
-  if (l<.05 || w<1e-4) return;
+  if (l<.01 || w<1e-4) return;
   side/=l;vec3 deep=cross(up,side);
   float c=dot(wide,side)/w,s=dot(wide,deep)/w,t=-s*c*smoothstep(.05,.35,l);
   pullPosition=middle+(side*(c*cos(t)-s*sin(t))+deep*(s*cos(t)+c*sin(t)))*w;
+  // And one that points at the eye, or away from it, swings aside on its foot, by the same rule; a whole branch half as far.
+  float k=((pullFlags&4)!=0?-.45:-.9)*l*dot(up,to);
+  vec3 off=pullPosition-pullRoot.xyz;
+  pullPosition=pullRoot.xyz+off*cos(k)+cross(side,off)*sin(k)+side*(dot(side,off)*(1.-cos(k)));
 }
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {
