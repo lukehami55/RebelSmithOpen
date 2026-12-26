@@ -20,6 +20,7 @@ import {FADE} from './shell.js';
 import {lettering,ownName} from './signs.js';
 import {crownSign} from './crown-sign.js';
 import {nameBoard} from './civic.js';
+import {planStation,stationFront} from './trades.js';
 import {mansard} from '../brands/pieces.js';
 import {soleFront} from './shopfront.js';
 import {towerFinish} from './finishes.js';
@@ -237,6 +238,26 @@ function facing(p,e) {
   return {side,role:Math.max(Math.abs(du),Math.abs(dv))<.75?'other':side===p.front?'front':side===(p.front+2)%4?'rear':'side'};
 }
 
+// Keep the stepped roof. Only a complete, exposed ground span can take
+// the apron and the door. Plan from the shared solids before terrain lifts.
+function bayWall(e,q) {
+  return {...e,len:q.s1-q.s0,b:e.at(q.s0),a:e.at(q.s1),F:(t,y,d)=>e.F(t+q.s0,y,d),at:(t,d)=>e.at(t+q.s0,d)};
+}
+export function stationOnParts(p,sides) {
+  if (p.parts.approach || p.parts.use==='mall' || p.parts.solids.length>24) return null;
+  const list=settled(p.parts),edges=[];
+  for (const w of exposedWalls(list)) {
+    const s=list[w.solid],e=w.edge;
+    if (w.hole || s.steps || s.column || s.finial || s.round) continue;
+    const [du,dv]=p.reg.frame.localDir(e.nx,e.nz);
+    for (const q of w.spans) {
+      if (!q.ground || Math.max(q.b0,q.b1)>.1 || Math.min(q.t0,q.t1,s.top.eave)<4.05 || Math.max(q.t0,q.t1)>12) continue;
+      edges.push({...bayWall(e,q),side:facing(p,e).side,facing:Math.max(Math.abs(du),Math.abs(dv)),part:{solid:w.solid,s0:q.s0,s1:q.s1}});
+    }
+  }
+  return planStation(p,sides,edges);
+}
+
 /** The stretches of wall that are rows of shops: span -> its own edge. */
 function shopRows(p,parts,walls,list) {
   const rows=new Map();
@@ -266,7 +287,9 @@ export function buildParts(sink,p,tile,ctx) {
   const front=mainSpan?.q,shop=style==='plain' && !parts.masses && p.brand && /^(pad|retail)$/.test(p.kind) &&
     (p.biz?.tenants?.length===1 || p.biz?.storefront) && front && mainSpan.score>6 && Math.abs(front.b0)<.12 && Math.abs(front.b1)<.12 &&
     Math.min(front.t0,front.t1)>3.7 && !list.some(s=>s.steps);
-  if (shop) doors.clear();
+  const station=p.station,wing=station && walls.find(w=>!w.hole && w.solid===station.solid && w.edge.i===station.edge);
+  const bay=wing?.spans.find(q=>q.ground && Math.abs(q.s0-station.s0)<.01 && Math.abs(q.s1-station.s1)<.01 && Math.min(q.t0,q.t1,list[wing.solid].top.eave)>=3.9);
+  if (shop || bay) doors.clear();
   // The street fronts of a shopping centre: every shop has its own piece, whatever the roofs above do.
   const rows=shopRows(p,parts,walls,list);
   const fronts=[...rows.values()];
@@ -300,6 +323,11 @@ export function buildParts(sink,p,tile,ctx) {
       if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
         skin:parts.use?skinOf(p):{code:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][parts.tower.clad],colour:parts.tower.style===3?scale(parts.tower.colour,.8):parts.tower.colour},seed,top:y1});
       else if (q.ground && !rows.has(q)) panel(sink,e,q.s0,q.s1,base,base,floor+Math.min(q.b0,q.t0),floor+Math.min(q.b1,q.t1),style==='tower' || style==='plain'?{code:WALL.concrete,colour:[.27,.26,.245]}:{code:STONE,colour:scale(fin.brick?fin.trim:wall.colour,.9)},{floor,seed});
+      if (q===bay) {
+        panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,wall,{floor,seed});
+        stationFront(sink,p,tile,bayWall(e,q),floor,eave,wall.colour,station);
+        continue;
+      }
       const o={e,s0:q.s0,s1:q.s1,y0,y1,ground:q.ground,floor,wall:wall.code===WALL.concrete && style!=='tower'?{...wall,code:STONE}:wall,fin,seed,budget,crown:crowned(s) && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12,
         sign:q2=>{w.sign=q2;},temple:style==='classical' && s.y1>parts.body*.7 && e.len<46 && (doors.get(w)?.some(d=>d.stairs && d.s>q.s0 && d.s<q.s1) || pediment(list,e,q,s)),
         grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},main:q===mainSpan?.q,q,doors:doors.get(w)?.map(d=>({...d,y:floor+d.y}))};
@@ -330,7 +358,7 @@ export function buildParts(sink,p,tile,ctx) {
     else if (!parts.masses && !(style==='tower' && list[w.solid].y1>7.5)) for (const d of doors.get(w) ?? []) entrance(sink,e,d,floor,fin,style,stone,tile,list[w.solid]);
   }
   // A building of several masses has its name on the band under its highest parapet.
-  if (parts.masses && parts.use!=='mall') crownSign(sink,p,walls.flatMap(w=>w.hole || list[w.solid].top.kind!=='flat' || list[w.solid].seating?[]:w.spans.map(q=>({y0:floor+Math.max(q.b0,q.b1),y1:floor+Math.min(q.t0,q.t1),len:q.s1-q.s0,
+  if (!bay && parts.masses && parts.use!=='mall') crownSign(sink,p,walls.flatMap(w=>w.hole || list[w.solid].top.kind!=='flat' || list[w.solid].seating?[]:w.spans.map(q=>({y0:floor+Math.max(q.b0,q.b1),y1:floor+Math.min(q.t0,q.t1),len:q.s1-q.s0,
     e:{...w.edge,...facing(p,w.edge),len:q.s1-q.s0,b:w.edge.at(q.s0),a:w.edge.at(q.s1),F:(t,y,d)=>w.edge.F(t+q.s0,y,d),at:(t,d)=>w.edge.at(t+q.s0,d)}}))),floor,parts.use?skinOf(p).colour:parts.tower.colour);
   for (const s of drums) {
     const own=walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans),y0=Math.max(...own.map(q=>q.b0));
@@ -383,7 +411,7 @@ export function buildParts(sink,p,tile,ctx) {
     if (f.residential && f.style===8 && len>6 && H<75) towerBalconies(to,sub,v.y0+podium,(H-podium-(o.crown?(H>14?1:.7):0))/levels,levels,f,p.random);
   }
   roofs(sink,{...p,parts},list,walls,floor,frame,tile);
-  nameOver(sink,p,list,walls,doors,floor);
+  if (!bay) nameOver(sink,p,list,walls,doors,floor);
   colliders(sink,p,list,floor,g,slabs);
   void ctx;
 }

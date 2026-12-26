@@ -6,7 +6,16 @@ uniform sampler2D uSkin0,uSkin1;
 uniform float uReach;
 uniform vec4 uGrille,uLow,uCabinA,uCabinB;
 uniform vec3 uSecond,uSeat;
+uniform vec4 uArch,uHood,uCrease,uGrip,uPerM;uniform vec3 uRidge;uniform vec2 uFlank;
 varying vec2 vSkin;varying vec3 vEye;varying float vWho;
+#ifdef INTERIOR
+/** How far the skin's picture shifts for what lies so many metres behind the sheet. */
+vec2 inwards(float deep) {
+  vec3 d=normalize(vAt-vEye);
+  return deep*(vSkin.y<.34?vec2(d.z,d.y)/max(.4,abs(d.x))*uPerM.zw:vec2(d.x*sign(vAt.x),d.y)/max(.4,abs(d.z))*uPerM.xy);
+}
+#endif
+float skinRise=0.; // how far the sheet stands out here, metres: read by the light alone (relief)
 float skinGlass,skinLamp;vec3 skinGlow;
 float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
 float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
@@ -131,7 +140,10 @@ if (vSkin.x< -1.5) {
   float px=clamp(length(fwidth(vAt))*.55,.0011,uReach*.45);
   bool ahead=vAt.z>0.;
   float marking=edgeOf(s1.a,px);
-  if (uSecond.r>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,marking);
+  if (uSecond.b>.3 && vPaint.r>.7 && vPaint.b<.03) { // a bus in school yellow: three black rails along the side, not the town's band
+    float rail=max(edgeOf(.03-abs(vAt.y-1.27),px),max(edgeOf(.03-abs(vAt.y-.95),px),edgeOf(.024-abs(vAt.y-.62),px)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012),rail*step(.6,abs(vAt.x)));
+  } else if (uSecond.r>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,marking);
   else if (uSecond.r== -2.) {
     // Service blue keeps the swept stripe. Teal vans get a straight belt,
     // silver ones blank cargo doors. Private vans can also have a solid rear.
@@ -158,6 +170,53 @@ if (vSkin.x< -1.5) {
   diffuseColor.rgb*=1.-.3*(1.-smoothstep(.0,.013,g))*min(1.,.02/px);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006),groove*.94);
   bodyRough=mix(bodyRough,.8,groove);bodyMetal*=1.-groove;
+  // The shape pressed into the sheet, near the camera only: what the light runs along. The mesh stays as it is.
+  float rel=0.;
+  #ifdef INTERIOR
+  rel=1.-smoothstep(15.,27.,vDist);
+  if (rel>0.) {
+    bool flankView=vSkin.y<.34,topView=!flankView && vSkin.y<.54;
+    float fine=clamp(1.4-px/.0032,0.,1.),soft=px*2.;
+    skinRise-=.0042*(1.-smoothstep(.0,.0105+soft,g))*fine; // both panels roll into the gap
+    skinRise-=.0035*smoothstep(-.006-soft,.005+soft,s0.b)*fine;  // glass sits in its rubber
+    skinRise-=.0032*(1.-smoothstep(.0,.005+soft,abs(s1.r)))*fine; // the gap about a lamp
+    if (flankView) {
+      vec2 q=(vSkin-uFlank)/uPerM.zw; // where the skin was drawn: the sheet about the wheel is drawn out a little from there
+      vec2 a=vec2(q.x-(q.x>0.?uArch.x:uArch.y),q.y-uArch.z);
+      float d=length(a)-uArch.w,up=smoothstep(-.12,.05,a.y);
+      if (vAt.z>0. || uArch.y>-50.) skinRise+=(.0065*(1.-smoothstep(.012-soft,.03+soft,d))+.015*(1.-smoothstep(.02,.16,d)))*up; // a rolled lip on a swelling
+      // The shoulder: a sharp line one looks along, drawn in below the windows; lower down the door is scooped above the sill.
+      float along=smoothstep(uCrease.w-.03,uCrease.w+.3,uHood.y-vAt.z)*smoothstep(-.03,.3,vAt.z+uHood.z),y=vAt.y-uCrease.x-uCrease.y*vAt.z;
+      float away=smoothstep(.0,.13,d);
+      float round_=sqrt(y*y+soft*soft+.000009);
+      skinRise+=uCrease.z*1.25*exp((y-round_)*4.5-(y+round_)*15.)*along*mix(.35,1.,away);
+      float low=vAt.y-uGrip.w-.05*vAt.z*sign(uCrease.y+.001);
+      skinRise-=.013*exp(-low*low*130.)*(low<0.?1.:exp(-low*5.))*away*along;
+      // A cup behind each handle.
+      for (int k=0;k<2;k++) {
+        float z=k==0?uGrip.x:uGrip.y;if (z<-50.) continue;
+        vec2 h=vec2(vAt.z-z,vAt.y-uGrip.z-uCrease.y*(z-uGrip.x))*vec2(9.5,24.);
+        float e=length(h);
+        skinRise-=.013*(1.-smoothstep(.45,1.,e))*fine;
+        diffuseColor.rgb*=1.-.42*(1.-smoothstep(.5,1.02,e));
+      }
+    } else if (topView && vAt.z>uHood.x+.05) {
+      // The hood: raised between two lines that draw together towards the grille, and rolling off at its sides.
+      float t=clamp((vAt.z-uHood.x)/(uHood.y-uHood.x),0.,1.),x=abs(vAt.x)-mix(uRidge.x,uRidge.y,t);
+      skinRise+=uRidge.z*(1.-smoothstep(-.03,.085,x))*smoothstep(1.02,.8,t);
+    }
+    skinRise*=mix(1.,.0,edgeOf(s0.b-.03,px));
+
+  }
+  #endif
+  if (vSkin.y>.54 && vAt.y<uCrease.x) {
+    skinRise-=.012*smoothstep(-.003-px,.016+px,s0.a)*rel; // the mouth and the plate's hollow are set in
+  }
+  if (vAt.z>0. && vAt.y<uCrease.x && uGrille.w>.5 && uLow.w>.5) { // by place on the car, not by sheet, so it runs on across the corner
+    // Today's nose is folded: a bar stands out under the mouth, a fin runs from the lamp down to the corner, and the sheet falls away behind it.
+    float bar=(vAt.y-uGrille.x+.085)/.075,x=abs(vAt.x)/uGrille.z,fin=x-mix(.86,.66,clamp((vAt.y-uGrille.x+.3)/.42,0.,1.)),low=smoothstep(uCrease.x-.12,uCrease.x-.3,vAt.y);
+    skinRise+=(.016*exp(-bar*bar)*(1.-smoothstep(.55,.72,x))*smoothstep(uHood.y-.45,uHood.y-.25,vAt.z)+.020*(fin<0.?exp(fin*9.):exp(-fin*24.))*low)*rel;
+  }
   float trim=edgeOf(s0.a,px),glass=edgeOf(s0.b,px),lamp=edgeOf(s1.r,px),amber=edgeOf(s1.g,px),bright=vSkin.y<.34?edgeOf(min(s1.b,.0065-abs(s0.a-.0035)),px)*min(1.,.0095/px):edgeOf(s1.b,px);
   if (uSecond.r== -3. && !ahead && vSkin.y>.34) {
     // A high-sill hatch with a black tailgate garnish or a narrower chrome
@@ -182,15 +241,36 @@ if (vSkin.x< -1.5) {
     float low=step(uLow.x,vAt.y)*step(vAt.y,uLow.y)*step(abs(vAt.x),uLow.z)*(1.-in_),slat=abs(fract((vAt.y-uLow.x)/.034)-.5)*2.;
     k=mix(k,mix(smoothstep(.6-px*40.,.6+px*40.,slat),.3,clamp(px/.012,0.,1.)),low);in_=max(in_,low);
     tc=mix(vec3(.004),mix(bar,vec3(.03),low),k*in_);tr=mix(.8,uGrille.w>2.5?.25:.35,k*in_);tm=uGrille.w>2.5?k*in_*.8*(1.-low):0.;
+    skinRise+=.0035*k*in_*trim*rel*clamp(1.5-px/.0016,0.,1.);
   }
   diffuseColor.rgb=mix(diffuseColor.rgb,tc,trim);bodyRough=mix(bodyRough,tr,trim);bodyMetal=mix(bodyMetal,tm,trim);
   float chrome=bright*(1.-lamp);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.62,.64),chrome);bodyRough=mix(bodyRough,.2,chrome);bodyMetal=mix(bodyMetal,.92,chrome);
   // Lamps.
-  float bulb=bright*lamp,ring=smoothstep(.0,.022,s1.b),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
+  float lampB=s1.b,lampR=s1.r,dayG=s0.g,lit=bright,wall=1.;vec2 facing=vec2(0.);
+  #ifdef INTERIOR
+  if (rel>0. && lamp>0.) { // bulbs and bowls stand in the depth of the housing, behind the clear cover
+    vec2 in_=inwards(1.);
+    vec4 far=(textureLod(uSkin1,vSkin+in_*(ahead?.05:.016),0.)*255.-128.)/127.*uReach;
+    float up=(textureLod(uSkin1,vSkin+in_*.05+vec2(0.,.0026),0.).b*255.-128.)/127.*uReach-far.b,out_=(textureLod(uSkin1,vSkin+in_*.05+vec2(.0026,0.),0.).b*255.-128.)/127.*uReach-far.b;
+    dayG=mix(dayG,(textureLod(uSkin0,vSkin+in_*.012,0.).g*255.-128.)/127.*uReach,rel);
+    lampR=mix(lampR,far.r,rel);wall=mix(1.,smoothstep(-.012,.02,far.r),rel);
+    if (ahead && vSkin.y>.54) {lampB=mix(lampB,far.b,rel);lit=edgeOf(lampB,px);facing=normalize(vec2(out_,up)+1e-5)*rel;}
+  }
+  #endif
+  float bulb=lit*lamp,ring=smoothstep(.0,.022,lampB),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
   // Today: small lenses in a dark case and a strip that burns by day. Before about 2010: clear glass over silvered bowls.
-  float older=step(uLow.w,-.5),strip=ahead && uLow.w>.5?edgeOf(s0.g,px)*lamp:0.,bowl=older*(.7+.16*sin(vAt.x*430.)*(1.-smoothstep(.001,.004,px))+.5*(vAt.y-uGrille.y+.04));
+  float older=step(uLow.w,-.5),strip=ahead && uLow.w>.5?edgeOf(dayG,px)*lamp:0.,bowl=older*(.7+.16*sin(vAt.x*430.)*(1.-smoothstep(.001,.004,px))+.5*(vAt.y-uGrille.y+.04));
   vec3 lens=ahead?mix(mix(vec3(.028,.029,.032),vec3(.24,.25,.265)*bowl,older),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
+  #ifdef INTERIOR
+  if (ahead && lamp>0. && rel>0.) {
+    // Modern: a black case with stepped fins, a chromed ring about each round lens. Older: silvered bowls, fluted, brightest where they turn to the sky.
+    float fin=smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),rimB=1.-smoothstep(.0025,.0055,abs(lampB-.002));
+    vec3 case_=mix(mix(vec3(.014),vec3(.055,.056,.06),fin)*wall+vec3(.035)*(1.-wall),vec3(.2,.21,.22)*(.55+.6*fin)*mix(.5,1.,wall),older);
+    vec3 ball=mix(vec3(.05,.058,.07)+vec3(.42,.46,.5)*smoothstep(.1,.9,-facing.y)*(1.-ring*.7)+.2*pow(ring,4.),vec3(.34,.35,.36)+vec3(.42)*smoothstep(-.6,.9,facing.y)*(1.-.6*ring),older);
+    lens=mix(lens,mix(mix(case_,ball,bulb),vec3(.62,.64,.66),rimB*(.4+.5*step(older,.5))),rel);
+  }
+  #endif
   lens=mix(lens,vec3(.46,.47,.48),strip*.8);
   float rearLight=1.;
   if (!ahead && lamp>0.) {
@@ -198,14 +278,14 @@ if (vSkin.x< -1.5) {
     // faces. Keep a dark gasket outside a narrow light guide. Subpixel
     // lenses converge to the original signal strength at distance.
     float nearLens=1.-smoothstep(.009,.028,px);
-    float rim=smoothstep(.003-px,.013+px,s1.r);
-    float guide=1.-smoothstep(.004,.013+px,abs(s1.r-.021));
+    float rim=smoothstep(.003-px,.013+px,lampR);
+    float guide=1.-smoothstep(.004,.013+px,abs(lampR-.021));
     if (uSecond.r== -3.) {
       // Pair the hatch garnish with a horizontal guide or tightly inset
       // perimeter. Only redistribute light inside the common signal mask.
       float finish=fract(age*11.);
       if (finish<.4) guide=1.-smoothstep(.008,.022+px,abs(vAt.y-uSecond.g+.045));
-      else if (finish>.72) guide=1.-smoothstep(.004,.013+px,abs(s1.r-.014));
+      else if (finish>.72) guide=1.-smoothstep(.004,.013+px,abs(lampR-.014));
     }
     float flute=(1.-smoothstep(.002,.009,px))*(abs(fract(vAt.y*46.)-.5)-.25);
     lens*=mix(.87,(.42+.48*rim+.16*guide+flute),nearLens);
@@ -257,9 +337,15 @@ if (skinGlass>.001 && vDist<40.) {
   #else
   vec3 sky=vec3(.42,.49,.55)*(1.-.94*uNight),low=sky*.34;
   #endif
-  vec3 room=cabinOf(vAt+d*.01,d,vWho,sky,low);
+  vec3 room=min(cabinOf(vAt+d*.01,d,vWho,sky,low),vec3(.3));
+  if (vWho<-.5 && vSkin.y>.34 && vAt.z>uSeat.z && uCabinB.w>.5 && fract(vWho*97.31)<.11) {
+    // Left in the sun: a silver screen stands behind the windscreen, quilted, folded down the middle.
+    vec2 q=abs(fract(vec2(vAt.x*3.1,vAt.y*7.+vAt.x*vAt.x*.6)+.5)-.5);
+    float puff=smoothstep(.0,.22,min(q.x,q.y))*(1.-.5*smoothstep(.02,.0,abs(vAt.x)));
+    room=(vec3(dot(sky,vec3(.33)))*.8+low*.3)*mix(.42,.8,puff);
+  }
   float k=(1.-smoothstep(24.,38.,vDist))*(1.-smoothstep(.2,.5,wearBurn(vWear.w)));
-  totalEmissiveRadiance+=min(room,vec3(.3))*skinGlass*k;
+  totalEmissiveRadiance+=room*skinGlass*k;
 }
 #endif
 `;

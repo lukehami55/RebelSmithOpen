@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
+import {lookKey,relook} from '../../../render/surface-look.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -171,10 +172,11 @@ reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${afterLights}`);
+    relook(shader,'bldg.'+name);
   };
   seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
   const key='bldg-'+name+'-10';
-  m.customProgramCacheKey=()=>key;
+  m.customProgramCacheKey=()=>key+lookKey();
   return m;
 }
 export const SUN_LOCAL=/* glsl */`

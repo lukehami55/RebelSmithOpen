@@ -1,4 +1,7 @@
 // Walls of large buildings cut into masses, by use: schools and civic blocks, malls and big boxes, sheds, terminals.
+import {schoolWarning} from './school-warning.js';
+import {civicFlag} from './civic-flag.js';
+import {isSchool,classrooms,schoolDoors,schoolRack} from './classrooms.js';
 import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
@@ -71,7 +74,10 @@ export function kindWall(sink,v,o) {
     return;
   }
   const levels=Math.max(1,Math.round((H-cap)/look.floorH)),fh=(H-cap)/levels;
-  if (use==='terminal' && role!=='front' && v.ground) {
+  if (isSchool(p) && fh>=2.7 && len>=4 && !(levels>1 && look.style%16===11)) {
+    plain(y0,y1-cap);
+    classrooms(sink,e,s0,s1,y0,levels,fh,p);
+  } else if (use==='terminal' && role!=='front' && v.ground) {
     plain(y0,y0+fh);
     if (levels>1) grid(sink,e,s0,s1,y0+fh,y1-cap,{floorH:fh,bay:look.bay,style:look.style,colour:look.colour,seed});
   } else grid(sink,e,s0,s1,y0,y1-cap,{floorH:fh,bay:look.bay,style:look.style,colour:look.colour,seed});
@@ -84,14 +90,24 @@ export function kindWall(sink,v,o) {
 export function portal(sink,e,d,{p,floor,tile,skin,top,wide=5.4,deep=3.4}) {
   const [gx,gz]=e.at(d.s,1.6),y=Math.min(floor+.02,Math.max(tile.height(gx,gz)+.04,floor-9)),h=3.05,w=Math.min(wide,e.len-1),T=sink.buf('bldgTrim'),metal=[FINISH.metal,0],c=scale(skin.trim,.75);
   if (top-y<3.3) return;
-  pane(sink,e.F,d.s,y,w*.52,h,OPEN.entrance,[.05,.05,.05],seedOf(d.s),.3);
-  for (const k of [-1,1]) pane(sink,e.F,d.s+k*w*.39,y,w*.24,h,p.kind==='school' || p.kind==='civic'?OPEN.lobby:OPEN.store,[.05,.05,.05],seedOf(d.s+k),.3);
+  const school=isSchool(p) && w>=4.8;
+  if (school) schoolDoors(sink,e,d.s,y,w*.72,h,seedOf(d.s));
+  else pane(sink,e.F,d.s,y,w*.52,h,OPEN.entrance,[.05,.05,.05],seedOf(d.s),.3);
+  for (const k of [-1,1]) pane(sink,e.F,d.s+k*w*(school?.44:.39),y,w*(school?.14:.24),h,p.kind==='school' || p.kind==='civic'?OPEN.lobby:OPEN.store,[.05,.05,.05],seedOf(d.s+k),.3);
   const clear=[...Array(5).keys()].every(i=>!/road|water|building/.test(tile.surfaceAt?.(...e.at(d.s+(i/4-.5)*w*1.3,deep)) ?? '')),reach=clear?deep:1.6;
   box(T,e.F,d.s-w*.66,d.s+w*.66,y+h+.15,y+h+.62,0,reach,c,metal,'b');
   if (clear) for (const k of [-1,1]) {
     const [x,z]=e.at(d.s+k*w*.6,reach-.35),g=tile.height(x,z);
     post(T,x,z,g-.2,y+h+.2,.17,.17,10,c,metal,false);
     sink.colliders.push({type:'cylinder',x,z,r:.2,y0:g-.2,y1:y+h,kind:'post'});
+  }
+  if (school) {
+    const [x,z]=e.at(d.s);
+    schoolWarning(sink,tile,{x,z,dirX:e.nx,dirZ:e.nz});
+  }
+  if (clear && school) {
+    civicFlag(sink,p,tile,e,d.s,top-floor,reach);
+    schoolRack(sink,p,e,{s:d.s,hw:w*.66,depth:reach},tile);
   }
   const name=ownName(p);
   // On the edge of the canopy: windows run over the wall behind.

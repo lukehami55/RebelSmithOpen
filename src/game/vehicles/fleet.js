@@ -695,11 +695,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     moving.delete(car);
     changes++;
   }
-  /** Parked cars within r of a point. */
-  function parkedNear(x,z,r,visit) {
+  /** Parked cars within r of a point; away: instead those not there at this hour. */
+  function parkedNear(x,z,r,visit,away=false) {
     for (let j=Math.floor((z-r)/SIZE);j<=Math.floor((z+r)/SIZE);j++) for (let i=Math.floor((x-r)/SIZE);i<=Math.floor((x+r)/SIZE);i++) {
       const cell=cells.get(`${i},${j}`);
-      if (cell) for (const f of cell.list) if (f.fixed && !f.hidden && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
+      if (cell) for (const f of cell.list) if (f.fixed && f.hidden===away && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
     }
   }
   const taken=new Set(),spot=(x,z)=>`${Math.round(x*4)},${Math.round(z*4)}`;
@@ -1176,6 +1176,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       const car=add({type:kind,x:d[o],y:d[o+1],z:d[o+2],yaw:d[o+3],pitch:deck?0:grade,roll:deck?grade:0,paint:[d[o+8],d[o+9],d[o+10]],fixed:true});
       car.parked=true;car.park=d[o+5]>1.5?Math.round(d[o+5]):1;car.chance=Math.abs(Math.sin(d[o]*12.9898+d[o+2]*78.233))*43758.5453%1;
       car.hidden=!presentAt(car,hourNow);
+      const lock=h*17.3%1;if (lock<.34 && !SPECS[kind].trailer) car.steer=(lock<.17?-1:1)*(.08+(h*131.7%1)*.36); // left with the wheels turned
       car.lamps[2]=.25; // left standing: wears the season (render/season-shade.js)
       if (deck) { // in a garage (garages/build.js): its id, and whether a deck lies over it
         car.garage=d[o+4];car.under=d[o+6]>1.5;

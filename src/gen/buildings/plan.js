@@ -28,7 +28,7 @@ import {recipeById} from '../brands/catalogue.js';
 import {brandFinish} from '../brands/finish.js';
 import {roofTint,homeTone} from './roofcolour.js';
 import {coversOf} from './covers.js';
-import {partsOf,planParts,wantsParts} from './parts.js';
+import {partsOf,planParts,wantsParts,stationOnParts} from './parts.js';
 import {settleFootprints} from './giveway.js';
 import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
@@ -38,11 +38,12 @@ import {massParts} from './masses.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
-import {tradeOf,TRADE_KINDS,plainParts} from './trades.js';
+import {planStation,stationName,tradeOf,TRADE_KINDS,plainParts} from './trades.js';
 import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
+import {churchEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
@@ -647,12 +648,41 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     }
   }
   if (r.parts) p.parts=planParts(p,r.parts,tile,mine);
+  // A large multi-wing sanctuary can have its back facing the nearest
+  // street in the bounding rectangle. Keep its threshold on the actual edge.
+  if (kind==='church' && !p.parts && (f.area>2200 || obs?.good && obs.flat || b.roofShape==='flat' || !reg.orthogonal)) {
+    const e=churchEnd(p,ringEdges(reg.ring,p),r.face.sides);
+    if (e) {
+      const [x,z]=e.at(e.len/2);
+      p.portalEdge=e.i;
+      p.front=e.side;
+      p.ringDoor={x,z,dirX:e.nx,dirZ:e.nz};
+    }
+  }
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
   p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=['pad','retail'].includes(kind) && f.area<=2300?pickupWindow(p,tile.vectors.roads,p.brand && brand?.drive):null;
-  if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {p.trade=tradeOf(p);if (p.trade && p.parts) p.parts=null;}
+  if (TRADE_KINDS.has(kind) && (!p.parts || plainParts(p))) {
+    p.trade=tradeOf(p);
+    if (p.trade==='fire') {
+      // Preserve measured wings and mapped building parts. A row of bays
+      // on a guessed flat box would erase them at both detail levels.
+      const station=p.parts?stationOnParts(p,r.face.sides):planStation(p,r.face.sides);
+      if (station) {p.station=station;p.front=station.side;p.door=station.door;}
+      else p.trade='';
+    } else if (p.trade && p.parts) p.parts=null;
+  }
+  // A short walk to the street, an older public hall or a volunteer
+  // company, and a roof measured behind the front rather than a deck.
+  if (!p.parts && p.obs?.good && !p.obs.flat && (p.station || kind==='civic')) {
+    const street=r.face.sides[p.front]?.street;
+    const old=(f.year || built?.year || 2000)<1948;
+    const eligible=p.station?old || /\b(volunteer|vol|vfd)\b/i.test(stationName(p)):
+      old && /\b(grange|town hall|village hall|community hall|lodge)\b/i.test(b.name);
+    if (eligible && street && street.d<=22 && street.weight>.5) p.frontScreen=true;
+  }
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];
     if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;
@@ -679,7 +709,7 @@ export function streetGrade(obs,reg,side,tile,kind) {
   if (!obs?.good || obs.flat || !tile.rawHeight || !['house','townhouse','rowhouse','tripledecker'].includes(kind)) return obs;
   const d=Math.min(3.2,frontRise(obs,reg,side,tile));
   if (!(d>.6) || obs.eave-d<2.3) return obs;
-  return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),street:d};
+  return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),dots:obs.dots?.map(([u,v,y])=>[u,v,y-d]),street:d};
 }
 /** How much higher the yard before the street side stands than the ground a roof was measured from. */
 function frontRise(obs,reg,side,tile) {
@@ -777,7 +807,7 @@ function frontage(p) {
     return {...d,lift,stoop:{depth:landing,steps,reach},walk:{x:d.x+d.dirX*reach,z:d.z+d.dirZ*reach,dirX:d.dirX,dirZ:d.dirZ,width:home?1.1:1.8}};
   };
   const apron=g=>g && {...g,lift:.015};
-  return {id:p.id,kind:p.kind,driveThrough:p.driveThrough ?? undefined,garage:apron(p.garage),door:withWalk(p.door,p.design?.porch),axis:p.reg.frame.angle,front:p.front,
+  return {id:p.id,kind:p.kind,...(p.station && {engineApron:p.station.apron}),driveThrough:p.driveThrough ?? undefined,garage:apron(p.garage),door:withWalk(p.door,p.design?.porch),axis:p.reg.frame.angle,front:p.front,
     garages:many(p.design?.garages,g=>apron({...worldAnchor(p,g),width:g.w})),doors:many(p.design?.doors,d=>withWalk(worldAnchor(p,d),null))};
 }
 
@@ -786,6 +816,7 @@ function strip(p) {
   const {cx,cz,angle}=p.reg.frame;
   p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
   delete p.random;
+  if (p.obs?.dots) p.obs={...p.obs,dots:null};
 }
 /** A recipe ready for assembly. */
 export function hydrate(p) {

@@ -262,7 +262,19 @@ export function measureRoof(points,list,building,ground,profile) {
   return {ground,eave:eaveY-ground,ridge:ridgeY-ground,p95:quantile(all,.95)-ground,eaveY,ridgeY,
     ...(all.at(-1)>=minimum?{peaks:towerPeaks(points,hard,minimum)}:{}),
     shape:flat?'flat':'pitched',flat,axis:flat?null:ridgeAxis(pitched),pitch:pitched[0]?.pitch ?? described[0]?.pitch ?? 0,
-    planes:described,cells:heightCells(points,hard,building),confidence,points:used,treeCover:multi,fitted};
+    planes:described,cells:heightCells(points,hard,building),dots:dotsOf(points,hard,footprint,ground),confidence,points:used,treeCover:multi,fitted};
+}
+
+/**
+ * The returns of a home's roof themselves, [x,z,metres above the ground]...: a plane needs a dozen returns, and the small gables, dormers and
+ * porch roofs that make a street front hold fewer. rooffit.js tries its pieces on them.
+ */
+const DOTS=620,MOST=900;
+function dotsOf(points,hard,footprint,ground) {
+  if (footprint>=DOTS) return null;
+  const step=Math.max(1,Math.ceil(hard.length/MOST)),out=new Float32Array(Math.ceil(hard.length/step)*3);
+  for (let i=0,n=0;i<hard.length;i+=step) {const k=hard[i];out[n++]=points.x[k];out[n++]=points.z[k];out[n++]=points.y[k]-ground;}
+  return out;
 }
 
 /** The low edge of the planes that make up the roof proper; a porch or a hedge does not count. */

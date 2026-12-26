@@ -6,6 +6,7 @@ import {wallFaces,runs} from './faces.js';
 import {nearestOnLine} from './poly.js';
 import {fitRoofs} from './rooffit.js';
 import {addBay,addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
+import {composeFront} from './newfront.js';
 import {readEvidence} from '../ground/evidence.js';
 import {approach,bayCentre,singleLane} from './frontage.js';
 import {rng} from '../../core/rng.js';
@@ -57,7 +58,7 @@ function pavedInFront(tile,f,run,s0,s1,drives) {
 }
 
 export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hint,year=1975,row=false}) {
-  if (area<(old?185:row?48:112) || hasDetached && area<230) return null;
+  if (area<(old?185:row?48:year>=1985?90:112) || hasDetached && area<230) return null;
   // Before cars there was no garage in the house; a drive goes by it to the yard.
   if (year<1928 && !(hint?.strong && area>260)) return null;
   let best=null;
@@ -65,9 +66,10 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
   for (const run of list) {
     if (run.len<3.5) continue;
     const h=hint?.strong?approach(hint,...f.world(run.u0,run.v0),...f.dir(run.nu,run.nv)):null;
-    const two=run.len>=6 && area>138,three=run.len>=10.2 && area>265 && total>run.len+3.5;
-    const split=two && random()<.16,lone=!list.some(q=>q!==run && q.len>=2.1);
-    const single=h && (singleLane(hint) || lone && run.len<7.8);
+    const late=year>=1985 && !row,two=run.len>=6 && area>(late?105:138),three=run.len>=10.2 && area>265 && total>run.len+3.5;
+    const split=two && random()<(late?.24:.16),lone=!list.some(q=>q!==run && q.len>=2.1);
+    // Four in five homes built since the eighties have a garage for two cars or more (Census Bureau, Characteristics of New Housing).
+    const single=h && (singleLane(hint) && !(late && two) || lone && run.len<(late?7.3:7.8));
     const pair=split && (!h || run.len>=(lone?8.6:6.7));
     const doors=single?[2.74]:three && (!h || hint.house>=7.6)?[4.88,2.6]:pair?[2.6,2.6]:two?[4.88]:[2.74];
     const w=doors.reduce((s,d)=>s+d,0)+(doors.length-1)*.5;
@@ -85,9 +87,10 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
     }
   }
   // A mapped or seen drive that does not reach the door means the door is elsewhere or not there: never a door onto the lawn.
-  if (!best || best.paved<.22 && (best.score<1.6 || drives.length || hint?.strong)) return null;
+  // Since the eighties nine homes in ten have one; where nothing is known of a drive the odds say there is.
+  if (!best || best.paved<(year>=1985 && !row && !drives.length && !hint?.strong && !hasDetached?.06:.22) && (best.score<1.6 || drives.length || hint?.strong)) return null;
   // The drive goes round to a side or the back: so does the door.
-  if (hint?.strong && best.off>8.5) {const [dx,dz]=f.dir(best.run.nu,best.run.nv);if (dx*hint.nx+dz*hint.nz<.35) return null;}
+  if (hint?.strong && best.off>8.5) {const [dx,dz]=f.dir(best.run.nu,best.run.nv);if (dx*hint.nx+dz*hint.nz<.35) return {round:true};}
   return best;
 }
 
@@ -130,23 +133,28 @@ function doorNear(list,[u,v]) {
   }
   return best;
 }
+/** The garage door in the side or back wall that the drive runs up to: a drive never ends at a blank wall. */
+function garageAside(runsOn,o,random) {
+  const [u,v]=o.f.localDir(o.hint.nx,o.hint.nz),g=chooseGarage(runsOn(Math.abs(u)>Math.abs(v)?u>0?0:2:v>0?1:3),{...o,random});
+  return g && !g.round?g:null;
+}
 /**
  * Garage and door of a house front. Drives and walks are laid to them from every tile that sees the house, so they are chosen from what all
  * of these have (outline, drives, the map) and on random streams of their own: never from the roof one tile has measured.
  * o: as for designHouse, with seed (the house's), tall (the map says two floors) and entry (u, v of a door that is settled already).
  */
-export function chooseEntry(list,o) {
-  const own=salt=>rng(((o.seed ?? 0)^salt)>>>0),garage=o.noGarage?null:chooseGarage(list,{...o,random:own(0x6a09)}),random=own(0xbb67),symmetric=!garage && Boolean(o.tall) && random()<.6;
-  return {garage,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,year:o.year,tall:Boolean(o.tall)})};
+export function chooseEntry(list,o,runsOn=null) {
+  const own=salt=>rng(((o.seed ?? 0)^salt)>>>0),found=o.noGarage?null:chooseGarage(list,{...o,random:own(0x6a09)}),garage=found?.round?null:found,random=own(0xbb67),symmetric=!garage && Boolean(o.tall) && random()<.6;
+  return {garage,aside:found?.round && o.year>=1955 && !o.row && runsOn?garageAside(runsOn,o,own(0x6a09)):null,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,year:o.year,tall:Boolean(o.tall)})};
 }
 const wingsOf=({reg,skew})=>{const dec=skew ?? (reg.orthogonal?decompose(reg.local):null);return dec && dec.coverage>=(skew?.88:.95)?dec.wings:null;};
-const flatRuns=(wings,front)=>{const flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));return frontRuns(flat,front);};
+const flatRuns=wings=>{const flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));return side=>frontRuns(flat,side);};
 /** The same for a house that is not built from wings (a flat roof): {door, garage} as anchors, or null. */
 export function entryOf(o) {
-  const wings=wingsOf(o),list=wings && flatRuns(wings,o.front);
+  const wings=wingsOf(o),runsOn=wings && flatRuns(wings),list=runsOn?.(o.front);
   if (!list?.length) return null;
-  const {garage,door}=chooseEntry(list,o);
-  return door && {door:anchor(door.run,door.s),garage:garage && {...anchor(garage.run,garage.s),w:garage.w}};
+  const {garage,aside,door}=chooseEntry(list,o,runsOn),g=garage ?? aside;
+  return door && {door:anchor(door.run,door.s),garage:g && {...anchor(g.run,g.s),w:g.w}};
 }
 
 /**
@@ -156,11 +164,12 @@ export function entryOf(o) {
 export function designHouse(o) {
   const {front,massing,district,random,area,old,obs}=o,wings=wingsOf(o);
   if (!wings) return null;
-  const list=flatRuns(wings,front);
+  const runsOn=flatRuns(wings),list=runsOn(front);
   if (!list.length) return null;
-  const {garage,door,symmetric}=chooseEntry(list,o);
+  // garage: in the front. aside: in another wall, where the front is composed as if there were none.
+  const {garage,aside,door,symmetric}=chooseEntry(list,o,runsOn);
   // Heights over the floor rather than over the ground.
-  const seen=obs?.good?{...obs,eave:obs.eave-o.lift,ridge:obs.ridge-o.lift,planes:obs.planes.map(p=>({...p,c:p.c-o.lift}))}:null;
+  const seen=obs?.good?{...obs,eave:obs.eave-o.lift,ridge:obs.ridge-o.lift,planes:obs.planes.map(p=>({...p,c:p.c-o.lift})),dots:obs.dots?.map(([u,v,y])=>[u,v,y-o.lift])}:null;
   let {storeys}=massing;
   const m=wings[0].rect,W=m[2]-m[0],D=m[3]-m[1],short=Math.min(W,D),ratio=Math.max(W,D)/short;
   const alongFront=front%2===1?'u':'v',across=alongFront==='u'?'v':'u',longAxis=W>=D?'u':'v';
@@ -220,7 +229,7 @@ export function designHouse(o) {
     if (s.type==='shed' && s.buried!==undefined && s.buried!==null) for (const q of [(s.buried+1)%4,(s.buried+3)%4]) over[q]=Math.min(.25,ov);
     return solid({...s,over});
   }
-  const gWing=garage?garage.run.solid:-1;
+  const gWing=(garage ?? aside)?.run.solid ?? -1;
   wings.slice(1).forEach((w,i)=>{
     const k=i+1,p=w.parent>=0?solids[w.parent]:null;
     if (form==='flat') {
@@ -281,11 +290,12 @@ export function designHouse(o) {
   // wall from a low one of two.
   const floorsUnder=e=>{
     const n=storeysFor(e,o.slab),{form}=massing;
-    return !form?n:form==='ranch' || form==='cape'?1:form==='split'?(e<3.45?1:e<5?1.5:2):e<4.3?1:Math.max(2,n);
+    // No one-floor wall stands as high as the eave of a second floor: that piece has two, whatever the rest of the roof said.
+    return !form?n:form==='ranch' || form==='cape'?(e>4.7?2:1):form==='split'?(e<3.45?1:e<5?1.5:2):e<4.3?1:Math.max(2,n);
   };
   let pieces=solids,fit=null;
   if (seen && seen.planes.length) {
-    fit=fitRoofs(solids,seen,finish,o.year>=1980 && !profile?front:null);
+    fit=fitRoofs(solids,seen,finish,o.year>=1980 && !profile?front:null,profile?null:front);
     if (fit) {
       pieces=fit.solids;
       for (const [i,s] of pieces.entries()) {
@@ -300,7 +310,7 @@ export function designHouse(o) {
   // to the new wall that actually carries each opening.
   const main=pieces[0];
   if (fit) {
-    for (const point of [door,garage]) if (point) {
+    for (const point of [door,garage,aside]) if (point) {
       const run=point.run,at=anchor(run,point.s);
       const index=pieces.findIndex(s=>s.walls && !s.decor &&
         within(s,at.u-at.nu*.09,at.v-at.nv*.09,.035) &&
@@ -308,12 +318,17 @@ export function designHouse(o) {
       if (index>=0) point.run={...run,solid:index};
     }
   }
-  const plan={solids:pieces,eave,slope,front,storeys,form:massing.form,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after},
-    garage:garage?{...anchor(garage.run,garage.s),w:garage.w,doors:garage.doors,solid:garage.run.solid,run:garage.run.len}:null,
-    door:door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null};
+  const plan={solids:pieces,eave,slope,front,storeys,form:massing.form,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after,shift:fit.shift},dotted:(seen?.dots?.length ?? 0)>area*.8};
+  const openings=()=>{
+    const g=garage ?? aside;
+    plan.garage=g?{...anchor(g.run,g.s),w:g.w,doors:g.doors,solid:g.run.solid,run:g.run.len}:null;
+    plan.door=door?{...anchor(door.run,door.s),free:door.free,runLen:door.run.len,s:door.s,solid:door.run.solid}:null;
+  };
+  openings();
   if (!fit && !profile) addFrontGable(plan,o,list,garage,door);
   // A Tudor has a steep gable to the street. Where the survey found none it is the small one over the door, too narrow for its returns.
   else if (o.look?.type==='tudor') addFrontGable(plan,{...o,look:{...o.look,gables:'entry'}},list,garage,door);
+  if (o.look?.front && !profile && !o.row) {composeFront(plan,o.look,garage,door,rng(((o.seed ?? 0)^0x4f1d)>>>0));openings();}
   if (!profile) addDormers(plan,o,rng(((o.seed ?? 0)^0x3c6e)>>>0));
   addBay(plan,o,door);
   addPorch(plan,o,door);

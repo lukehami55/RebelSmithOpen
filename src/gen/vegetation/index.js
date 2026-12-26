@@ -10,9 +10,10 @@ import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
 import {markTurf} from './turf.js';
+import {mownOf} from '../ground/mown.js';
 import {markLawns,markLots} from './lawn-marks.js';
 import {PALM} from './palms.js';
-import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
+import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,reachOf,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
 
 export {farTrees} from './far-trees.js';
 export {FORM_SIZE,SPECIES};
@@ -76,7 +77,7 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
 // What must pass beneath a crown, in metres above the ground.
 const HEADROOM={sidewalk:2.5,path:2.5,driveway:2.6,parking:2.9,road:4.2,curb:3,court:3,pool:2.5,ballast:5.2,hard:2.9,gravel:2.6,water:0,building:0};
 // A crown as drawn: its form at its scale reaches past what was measured where the form is broad.
-const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*(t.scaleXZ ?? 1)*(t.aspect ?? 1.03))});
+const drawn=t=>({x:t.x,z:t.z,height:t.height,radius:Math.max(t.radius,(FORM_SIZE[t.form]?.[1] ?? 0)*reachOf(t.form)*(t.scaleXZ ?? 1)*(t.aspect ?? 1.03))});
 /** Crowns over walks and lanes are pruned up, never past half the tree: 0 where nothing passes beneath. */
 export function limbOver(t,surfaceAt) {
   let need=0;
@@ -87,7 +88,14 @@ export function limbOver(t,surfaceAt) {
 export function generateVegetation(tile) {
   const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
   if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=Math.max(t.limb ?? 0,limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z)));
-  const ground=drawnGround(tile),decks=decksBy(tile);
+  const decks=decksBy(tile),{rock}=tile;
+  let ground=drawnGround(tile);
+  if (rock?.height) {
+    // A face of rock holds only a small tree here and there, rooted in a crack; what the laser took for a tall one there is mostly the face.
+    recipe.trees=recipe.trees.filter(t=>rock.bare(t.x,t.z)<.5 || t.height<9 && hashPoint(...fixedOf(t.x,t.z,tile.origin),23)%5===0);
+    const soil=ground;
+    ground=(x,z)=>rock.bare(x,z)>.4?rock.height(x,z)-.25:soil(x,z);
+  }
   if (decks) recipe.trees=recipe.trees.filter(t=>{t.radius=Math.max(t.radius,drawn(t).radius);return fitToDecks(t,ground(t.x,t.z),decks(t.x,t.z,t.radius+1));});
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
   if (tile.surfaceAt) {
@@ -100,7 +108,8 @@ export function generateVegetation(tile) {
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form),origin:tile.origin}));
     markGround(tile,{trees:recipe.trees,beds:recipe.beds,rings},observations.site);
     if (tile.cover.data) {
-      markTurf(tile.cover,observations.site,observations.canopy);
+      const mown=mownOf(tile.vectors,tile.bounds);
+      markTurf(tile.cover,observations.site,observations.canopy,(x,z)=>!mown || mown.home(x,z)>0 || mown.town(x,z)>.4);
       markLawns(tile,observations.canopy,recipe.trees.filter(t=>CONIFERS.has(t.form) || evergreenLeaf(t.species)));
       markLots(tile);
       tile.fieldSurface?.mark(tile.cover);

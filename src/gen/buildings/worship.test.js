@@ -6,6 +6,9 @@ import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
+import {finishOf} from './finishes.js';
+import {WALL} from './style.js';
+import {archStyle} from './sanctuary.js';
 import {horizonTops} from './parts-horizon.js';
 
 for (const [e,tradition,top] of [
@@ -23,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of Jehovah’s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -147,12 +150,22 @@ test('both shells put the steeple at the measured end of the hall',()=>{
   p.obs={ground:0,peaks:[{x:-16,z:1,y:39}]};
   const [q]=worshipHall(hydrate(p),{mean:0,hi:0}).pieces;
   assert.deepEqual([q.x,q.z],[-16,1]);
+  const tower=generateBuildings(t).colliders.filter(c=>c.steeple);
+  assert.equal(tower.length,2);
+  assert.ok(tower.every(c=>c.id && c.x===q.x && c.z===q.z && c.y0<c.y1 && c.y1<39));
   for (const out of [generateBuildings(t),generateFarBuildings(t)]) {
     assert.ok(Math.abs(checkTip(out,true)-39)<.01);
     const vertices=out.meshes.flatMap(m=>Array.from(m.position));
     const i=vertices.findIndex((y,i)=>i%3===1 && Math.abs(y-39)<.01);
     assert.ok(Math.hypot(vertices[i-1]+16,vertices[i+1]-1)<.1);
   }
+});
+
+test('short steeples fit below the measured tip and do not raise the ridge',()=>{
+  const b=rectangle(32,14),p={obs:{peaks:[{x:5,z:0,y:118}]}};
+  const [q]=topPieces('cross',b,11,[],p,100);
+  assert.ok(q.y>11 && Math.abs(q.y+q.rise+1.7-18)<.001);
+  assert.deepEqual(topPieces('cross',b,16,[],p,100),[]);
 });
 
 test('minarets use distinct survey peaks, mapped towers or the entrance wall',()=>{
@@ -206,4 +219,49 @@ test('Orthodox crowns keep one drum and the same profile at both detail levels',
     assert.equal(near.size,cone?1:7);
     assert.deepEqual(profile(generateFarBuildings(t)),near);
   }
+});
+
+test('sanctuary arch forms use age and surveyed tower evidence only in a church',()=>{
+  const p={b:{denomination:'baptist'},worship:{top:'cross'},f:{year:1910}};
+  assert.equal(archStyle(p),'round');
+  p.b.denomination='lutheran';
+  assert.equal(archStyle(p),'pointed');
+  p.f.year=1982;
+  assert.equal(archStyle(p),'');
+  p.obs={ground:30,peaks:[{y:57}]};
+  assert.equal(archStyle(p),'pointed');
+  p.worship.top='none';
+  assert.equal(archStyle(p),'');
+});
+
+test('a compact, flat-roofed hall has a centred door on the public wall',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22),p=t.buildingPlan.buildings[0];
+  assert.ok(Number.isInteger(p.portalEdge));
+  assert.ok(Math.abs(p.door.x)<.01 && Math.abs(p.door.z+11)<.01);
+  assert.deepEqual(generateBuildings(t).meta.errors,[]);
+  assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
+});
+
+test('a bright rural roof can suggest boards but a street corner keeps its wall',()=>{
+  const t=fixture({kind:'church',height:8},14,22),p=t.buildingPlan.buildings[0];
+  const wall=(seen,corner)=>finishOf({...p,seen,corner,apron:null,f:{...p.f,near:{...p.f.near,count:2}}}).finish.church;
+  const bright=[.5,.5,.5];
+  assert.equal(wall(bright,[]).code,WALL.lap);
+  assert.deepEqual(wall(bright,[1]),wall(null,[1]));
+});
+
+test('a short sanctuary fits its porch below the flat roof',()=>{
+  const t=fixture({kind:'church',height:4.5,roofShape:'flat'},16,22);
+  // The planner infers a taller church without a survey. Exercise the
+  // renderer at a low eave as if it came back from the roof fit.
+  t.buildingPlan.buildings[0].massing.height=4.5;
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const heights=[];
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (v[i+2]<-13.9 && Math.abs(v[i])<.1) heights.push(v[i+1]);
+  }
+  const peak=Math.max(...heights);
+  assert.ok(peak>3.7 && peak<=4.8,peak);
 });
