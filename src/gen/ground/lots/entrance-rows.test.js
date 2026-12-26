@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entranceRows} from './entrance-rows.js';
-import {planParking} from '../parking.js';
+import {inventoryRows} from './inventory.js';
+import {parkCars,paintStalls,planParking} from '../parking.js';
 import {site} from '../../../catalogue/existing/sample-site.js';
 
 function scene(angle=0) {
@@ -50,6 +51,21 @@ test('a bare court, isolated kerb, building shadow or missing imagery supplies n
   assert.deepEqual(entranceRows(t,yes,no),[]);
 });
 
+test('a dealer pin alone supplies neither cars nor paint',()=>{
+  const {t,front}=scene();
+  front.trade=front.premises='dealer';
+  t.imagery.color=(x,z,out)=>out.fill(145);
+  assert.deepEqual(inventoryRows(t,yes),[]);
+  const p={kind:'stock',x:0,z:0,fx:1,fz:0,ux:0,uz:1,pitch:2.8,depth:5.4,occupancy:1};
+  const cars=parkCars([p],t.bounds,t.height,0);
+  assert.equal(cars.instances[0].kind,'car.parked');
+  assert.equal(cars.colliders.length,1);
+  assert.equal(cars.instances[0].count,1);
+  let marks=0;
+  paintStalls({bounds:t.bounds,polygon(){marks++;}},{stalls:[p]});
+  assert.equal(marks,0);
+});
+
 test('a worn divider can be bridged inside a bank and the existing access kit still serves it',()=>{
   const {t,front}=scene();
   const color=t.imagery.color;
@@ -63,4 +79,17 @@ test('a worn divider can be bridged inside a bank and the existing access kit st
   assert.equal(lot.furniture.filter(p=>p.kind==='lot.accessible').length,2);
   const blocked=planParking(t,{edges:[],nodes:new Map()},(x,z)=>Math.abs(z)<5,no,{hard:open,building:no});
   assert.equal(blocked.stalls.length,0);
+});
+
+test('stock needs car bodies facing an open aisle and only the small showroom may claim it',()=>{
+  const {t,front}=scene();
+  front.trade=front.premises='dealer';
+  t.imagery.color=(x,z,out)=>out.fill(Math.abs(x-11)<2.2 && Math.abs(z)<12 &&
+    Math.abs(z-Math.round(z/2.8)*2.8)<.9?45:154);
+  const [bank]=inventoryRows(t,yes);
+  assert.ok(bank.rows[0].stalls.length>=7);
+  assert.ok(bank.rows[0].stalls.every(p=>p.kind==='stock' && p.occupancy>.9));
+  assert.deepEqual(inventoryRows(t,(x,z)=>x>=9 && x<=13),[]);
+  delete front.premises;
+  assert.deepEqual(inventoryRows(t,yes),[]);
 });
