@@ -126,12 +126,13 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     await turns.take(job);
     mark('wait');
     stage('build');
-    let spent=performance.now();
+    let spent=performance.now(),toil=0;
     const rest=async name=>{
       mark(name);
       const piece=performance.now()-spent;
       if (piece>(timing.piece ?? 0)) {timing.piece=Math.round(piece);timing.longest=name;}
       if (piece<90) return;
+      toil+=piece;
       await turns.pause(job);
       mark('wait');
       spent=performance.now();
@@ -168,6 +169,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
       await rest(kit.name);
     }
     controller.signal.throwIfAborted();
+    timing.toil=Math.round(toil);
     at.done=Math.round(performance.timeOrigin+performance.now());
     out.meshes=out.meshes.filter(Boolean);
     const index=buildSurfaceIndex(out.meshes,tile.bounds),solid=packSolid(out.meshes,tile.bounds);
@@ -322,3 +324,10 @@ self.onmessage=({data})=>{
   else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };
+// What this machine has to spare, there and then: the same small sum in every worker as it starts, all at once (generation.js fit).
+{
+  const began=performance.now();
+  let sum=0;
+  for (let i=0;i<4e5;i++) sum=Math.imul(sum^i,16777619)>>>0;
+  postMessage({type:'up',ms:performance.now()-began,sum});
+}

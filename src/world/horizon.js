@@ -226,7 +226,7 @@ export class Horizon {
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0) {
     let wanted=[];
-    const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look};
+    const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look},speed=Math.hypot(vx,vz),ahead=this.world.pressed && speed>3?{x,z,dx:vx/speed,dz:vz/speed,half:1,near:STANDIN}:null;
     for (const [key,at] of this.failedAt) {
       if (now-at<45000 || this.pending.has(key)) continue;
       const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];
@@ -239,6 +239,8 @@ export class Horizon {
       for (let pz=Math.floor((z-radius)/size);pz<=Math.floor((z+radius)/size);pz++) for (let px=Math.floor((x-radius)/size);px<=Math.floor((x+radius)/size);px++) {
         const box=[px*size,pz*size,(px+1)*size,(pz+1)*size],gap=gapToBox(x,z,box),key=`${level}:${px},${pz}`;
         if (gap>radius || this.patches.has(key) || this.pending.has(key)) continue;
+        // The tiles on the way are behindhand: what is not on it either makes do with the far ring for now.
+        if (ahead && !level && gap>STANDIN && outOfView(box,ahead,gap)) continue;
         const fails=this.failed.get(key) ?? 0;
         if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
         // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery. While the player waits,
@@ -260,7 +262,7 @@ export class Horizon {
     }
     // Behind the loading screen a tile worker with no tile in hand makes distant patches too, two at a time: the last tiles keep only some
     // of them busy, and the player waits for the near ring as well. In play they are left free for the tiles ahead.
-    const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
+    const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map((_,i)=>ahead?i?0:1:depth),...workers.map(()=>2)],loads=crew.map(()=>0);
     if (quick && workers.length) {
       const made=new Set(this.world.queue.map(packet=>packet.key));
       for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key) && (this.world.awaited?.has(p.key) ?? true)) most[distance.length+p.worker]=0;

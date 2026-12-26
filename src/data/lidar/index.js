@@ -78,7 +78,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo,limit);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{worship,upright,play,pumps},pause));
+    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{worship,upright,play,pumps},pause),{idle:true});
     stats.ms.total=since(began);
     return result;
   }
@@ -153,7 +153,7 @@ export class LidarSource {
               stats.ms.decode+=ms;
               decoded('laz',url.slice(-40),ms);
               return {...points,bytes:buffer.byteLength};
-            });
+            },{idle:true});
             this.keep(url,value);
             return value;
           });

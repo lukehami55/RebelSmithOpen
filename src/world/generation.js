@@ -8,6 +8,7 @@ export const SILENCE=120000;
 // minutes, and is no silence. A worker that has begun to beat and stops is lost, or in one piece of work longer than any ever seen (8 s at a
 // fifth of the usual speed): it is given QUIET, and then GRACE more, for the page itself may have been the one that did not listen.
 export const QUIET=45000,GRACE=5000;
+const QUICK=15; // ms, for the sum a worker does as it starts (worker.js)
 const spawn=()=>new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
 
 // Stable handles keep the planner's worker indices and pending counts valid.
@@ -28,6 +29,7 @@ class Slot {
       if (worker!==this.worker) return;
       this.last=performance.now();
       this.retries=0;
+      if (data.type==='up') {this.pool.up(data.ms);return;}
       if (data.type==='beat') {
         this.beat=this.last;
         for (const {key,epoch} of data.building) {const job=this.jobs.get(key);if (job?.message.epoch===epoch) job.at=this.last;}
@@ -100,7 +102,7 @@ class Slot {
 }
 
 export class GenerationPool {
-  constructor({net,receive,tiles,distance,lidar,canopy,split=false,writer,create=spawn}) {
+  constructor({net,receive,tiles,distance,most=null,lidar,canopy,split=false,writer,create=spawn}) {
     this.net=net;
     this.receive=receive;
     this.spawn=create;
@@ -115,6 +117,29 @@ export class GenerationPool {
     for (const slot of this.tiles) this.connect(slot);
     for (const slot of this.distance) this.keeps(slot);
     this.restarts=this.repeats=0;
+    this.most=most; // {tiles, distance}: as many as this machine may have, once it has shown that it has the cores for them
+    this.ups=[];
+  }
+  /**
+   * A worker has started and did its sum in so many ms. Every worker is an engine of its own, and each compiles all it runs anew: on a machine
+   * with idle cores that costs nothing, on one that is slow or busy more than half of all the work (ten of them there took half as long
+   * again to open a place as five). So a few start, and the others only where the first were quick.
+   */
+  up(ms) {
+    this.ups.push(ms);
+    if (!this.most || this.ups.length<this.slots.length) return;
+    const all=[...this.ups].sort((a,b)=>a-b),{tiles,distance}=this.most;
+    this.most=null;
+    if (all[all.length>>1]>QUICK) return;
+    for (let i=this.tiles.length;i<tiles;i++) this.join(this.tiles,'tile'+i,s=>this.connect(s));
+    for (let i=this.distance.length;i<distance;i++) this.join(this.distance,'distance'+i,s=>this.keeps(s));
+  }
+  /** One more, that knows what the others have been told. */
+  join(crew,id,line) {
+    const like=crew[0],slot=new Slot(this,id);
+    crew.push(slot);
+    line(slot);
+    for (const message of [like.reset,like.player]) if (message) slot.postMessage(message);
   }
   /** A line to the one cache writer, for whatever makes something worth keeping; a replacement needs its own. */
   keeps(slot) {

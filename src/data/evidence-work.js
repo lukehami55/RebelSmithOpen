@@ -15,7 +15,12 @@ export function followEvidence(signal,parent) {
 
 export function shareEvidence(signal,client) {
   const scope=scopes.get(client);
-  if (!scope) return;
+  if (!scope) {
+    // Somebody without a place in the order (a patch of the far country) reads along: not a tile, so nobody else's wait is theirs.
+    const readers=scopes.get(signal)?.readers,reader={priority:()=>Infinity,tile:()=>false};
+    if (readers) {readers.add(reader);scopes.get(signal).turns.next?.();}
+    return ()=>readers?.delete(reader);
+  }
   if (!scopes.has(signal)) {
     const readers=new Set();
     scopes.set(signal,{turns:scope.turns,readers,priority() {
@@ -32,10 +37,12 @@ export function shareEvidence(signal,client) {
 let under=0;
 /** Is any reading of what has come under way in this worker, or in line for its turn? */
 export const computing=()=>under>0;
-export async function compute(signal,work) {
+/** idle: it may lie for as long as others are waited for (turns.js). Never what is done while something is held that others may want too
+ *  (a lock, a place in a line). */
+export async function compute(signal,work,{idle=false}={}) {
   const scope=scopes.get(signal);
   if (!scope) return work();
-  const {turns,priority,tile}=scope,job={signal,priority,tile};
+  const {turns,priority,tile}=scope,job={signal,priority,tile:idle?tile:null};
   under++;
   try {
     await turns.take(job);

@@ -13,7 +13,7 @@ import {Reveal} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
 import {UNSHOWN} from './arrival.js';
-import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {atHand,blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
 import {roadAhead} from './road-ahead.js';
@@ -47,6 +47,7 @@ const OVERLAP=5000; // ms the worker a tile is taken from keeps it (handOn)
 // The tile workers read the laser survey themselves; the scout reads the crowns (below). With both, the scout's one thread (it also decodes
 // every photograph) fell behind at 80 m/s on four cores (perfaudit A3). `?lidar=scout` gives the survey to the scout too (for A/B).
 const FARTHEST=460; // metres within which ground that is still to be made may hold a driver back
+const FAR=Number(new URLSearchParams(globalThis.location?.search ?? '').get('far')) || 0; // workers for the far country (A/B)
 const LIDAR_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('lidar')==='scout';
 // The scout reads the crowns too (remote-canopy.js), with the same code and the same answer: fewer late tiles at speed (timed on the
 // Mac, 6 of 6 paired runs at 58 and 80 m/s). `?crowns=tile` keeps the reading on the tile workers (for A/B).
@@ -71,6 +72,7 @@ export class World {
     this.stream=new StreamStats();
     this.latency=7;
     this.making=6; // seconds of work in a tile, here and now
+    this.toil=3; // the same without its reading, much of which is waiting for a service
     this.easy=false;
     this.planned=0;
     this.root=new THREE.Group();
@@ -85,14 +87,15 @@ export class World {
     this.netTries=0;
     this.startNet();
     const cores=navigator.hardwareConcurrency || 4;
-    // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
+    // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte. A machine
+    // that is busy or slow is better off with three (generation.js up).
+    const most=this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),far=FAR || (cores>7?2:1);
     if (typeof __TILE_VERSION__==='string' && __TILE_VERSION__) {
       try {this.writer=new Worker(new URL('./tile-writer.js',import.meta.url),{type:'module'});}
       catch { /* a cache is optional */ }
     }
     this.generation=new GenerationPool({net:this.net,receive:(data,slot)=>this.receive(data,slot),
-      tiles:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),
-      distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
+      tiles:this.crew || Math.min(3,most),distance:FAR || 1,most:{tiles:most,distance:far},lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
     this.workers=this.generation.tiles;
     this.distance=this.generation.distance;
     this.scoutWorker=this.generation.scout;
@@ -242,6 +245,8 @@ export class World {
     const start=performance.now();
     syncMoorings(this);
     this.focus=[x,z];
+    // Someone who is held back (pace) is still going there: work is ordered by where they want to be, not by how slowly they get on.
+    if (this.wish && start-this.wish.at<1000 && Math.hypot(vx,vz)<Math.hypot(this.wish.vx,this.wish.vz)) ({vx,vz}=this.wish);
     // The player is in, and off, or all of it has come: from here on the way they go orders the work.
     if (this.look && !this.quick && (Math.hypot(vx,vz)>3 || !this.late.size)) this.look=null;
     const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,look:this.look,waited:this.quick,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
@@ -368,6 +373,9 @@ export class World {
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
       easy=soonest>4+this.making*4;
     }
+    // On the move, and what lies on the way will be reached before three tiles are made: the far country waits for it (horizon.js).
+    const soon=this.toil*3;
+    this.pressed=!this.quick && (open.some(t=>t.way && t.eta<soon) || [...this.pending.values()].some(p=>p.way && p.stage!=='done' && etaTo(p.tx,p.tz,player)<soon));
     if (easy!==Boolean(this.easy)) {this.easy=easy;for (const worker of this.workers) worker.postMessage({type:'ease',on:easy});}
     // A tile that is wanted sooner takes the place of one under way far off; at speed the last place in each worker is kept for the way.
     // Not more places at speed, and no tile beside the way given up for one on it: on a two-core laptop both only had workers read and
@@ -442,8 +450,9 @@ export class World {
     this.road={at:now,x,z,line};
     return line;
   }
-  /** The most metres a second to go towards (dx,dz) from here, so that nothing has yet to appear close by (leash.js); Infinity nearly always. */
-  pace(x,z,dx,dz) {
+  /** The most metres a second to go towards (dx,dz) from here, so that nothing has yet to appear close by (leash.js); Infinity nearly always.
+   *  want: how fast they would go, if let. */
+  pace(x,z,dx,dz,want=0) {
     if (this.quick || !this.stream?.active) return Infinity;
     const now=performance.now(),held=this.missing;
     if (!held || now-held.at>150 || Math.hypot(x-held.x,z-held.z)>8) {
@@ -455,7 +464,9 @@ export class World {
       }
       this.missing={at:now,x,z,list};
     }
-    return this.missing.list.length?paceTowards(x,z,dx,dz,this.missing.list):Infinity;
+    const most=this.missing.list.length?paceTowards(x,z,dx,dz,this.missing.list):Infinity;
+    if (most<want) this.wish={at:now,vx:dx*want,vz:dz*want};
+    return most;
   }
   /** Radians a second the line of travel is turning, smoothed. */
   turning(vx,vz) {
@@ -511,11 +522,12 @@ export class World {
   tell(player) {
     const t=this.told,now=performance.now();
     player.owed=this.owed || Boolean(this.quick && this.awaited && this.patching);
-    const same=t && Boolean(t.owed)===player.owed && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
+    player.limit=this.quick?Infinity:atHand(this.pending.values(),player,this.toil);
+    const same=t && (t.limit===player.limit || t.limit<Infinity && player.limit<Infinity && now-t.at<500) && Boolean(t.owed)===player.owed && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,limit:player.limit,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data,slot=null) {
@@ -554,6 +566,7 @@ export class World {
     if (job.worker>=0) this.latency+=(Math.min(20,(performance.now()-job.at)/1000)-this.latency)*.12;
     const {trace,meta}=data;
     if (job.worker>=0 && trace?.evidence && meta?.timing) this.making+=(Math.min(20,(trace.done-trace.evidence-(meta.timing.wait ?? 0))/1000)-this.making)*.12;
+    if (job.worker>=0 && meta?.timing?.toil) this.toil+=(Math.min(20,meta.timing.toil/1000)-this.toil)*.25;
     this.failed.delete(data.key);
     if (this.focus) {
       (this.arrivals ??=[]).push(Math.round(gapTo(this.focus[0],this.focus[1],data.tx,data.tz)));

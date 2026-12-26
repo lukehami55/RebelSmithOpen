@@ -241,3 +241,14 @@ test('when the scout is replaced, tile workers that are well are not ended: they
   assert.deepEqual(old.sent.slice(sent).map(m=>m.type),['photos','lidar','canopy','reset','load']);
   assert.ok(other.dead,'one that has never been heard of may hang with the scout');
 });
+
+test('where the first workers start quickly the rest of the crew joins them, told what they were told',()=>{
+  for (const [ms,tiles,distance] of [[4,5,2],[60,2,1]]) {
+    const {pool,slot}=fixture({most:{tiles:5,distance:2}});
+    pool.tiles.forEach(s=>s.postMessage({type:'reset',visit:'one'}));
+    slot.postMessage({type:'player',player:{x:4}});
+    for (const s of [...pool.slots]) s.worker.reply({type:'up',ms});
+    assert.deepEqual([pool.tiles.length,pool.distance.length],[tiles,distance]);
+    if (tiles>2) assert.deepEqual(pool.tiles[4].worker.sent.map(m=>m.type),['net','sched','photos','lidar','canopy','reset','player']);
+  }
+});

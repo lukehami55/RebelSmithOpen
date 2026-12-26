@@ -516,7 +516,7 @@ function settle(dt) {
   settling.even=dt<.085?settling.even+1:0;
   // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
   settling.took.push(dt);
-  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>2500 && settling.took.length>24 && mean(-10)>mean(-20,-10)*.9;
+  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>1200 && settling.took.length>14 && mean(-6)>mean(-12,-6)*.9;
   if ((settling.even>5 || steady) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
     else glide.begin(shell.arrival.pose,settings.fov);
@@ -704,7 +704,7 @@ function step(now) {
     world.stream.active=state==='play';
     world.update(at.x,at.z,vx,vz);
     weather.update(dt);
-    horizon.update(at.x,at.z,vx,vz);
+    horizon.update(at.x,at.z,world.player.vx,world.player.vz);
     if (state==='play') tellOutage(now,at.x,at.z);
     instancer.update(camera);
   }

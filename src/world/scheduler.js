@@ -113,6 +113,18 @@ export function overfull(jobs,workers,moved) {
   if (job) for (let i=0;i<workers;i++) if (!first.has(i) && (worker<0 || loads[i]<loads[worker])) worker=i;
   return worker<0?null:{job,worker};
 }
+/**
+ * A machine that needs long for a tile has fewer cores to spare than there are workers: side by side, all their tiles are done late and none
+ * soon. Then only the first few that have what they need to be worked on are, and the others lie (turns.js): the seconds until the last of
+ * these is due, else Infinity. toil: seconds of work in a tile, here and now.
+ */
+export function atHand(jobs,player,toil) {
+  if (toil<SLOW) return Infinity;
+  const due=[];
+  for (const job of jobs) if (/evidence|build/.test(job.stage)) due.push(etaTo(job.tx,job.tz,player));
+  return due.length>FEW?due.sort((a,b)=>a-b)[FEW-1]+.01:Infinity;
+}
+const SLOW=5,FEW=3;
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 
 /**

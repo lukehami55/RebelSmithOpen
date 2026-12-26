@@ -564,7 +564,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (l<.05) return i;
       dx=(sin*my-cos*mx)/l;dz=(cos*my+sin*mx)/l;
     } else if (speed>2) {dx=s.vx/speed;dz=s.vz/speed;}
-    const most=world.pace(s.x,s.z,dx,dz);
+    const push=Math.min(1,Math.hypot(i.moveX || 0,i.moveY || 0)),most=world.pace(s.x,s.z,dx,dz,flying?push*(i.boost?BOOST:CRUISE):(i.throttle ?? 0)>.1?Math.max(speed,CRUISE*.6):speed);
     if (!(most<Infinity)) return i;
     const out=flying?heldFlight(i,most,CRUISE,BOOST):heldBack(i,s.forward,most);
     if (out!==i && speed>most-3 && time-reinedAt>20) {reinedAt=time;hud?.note('Still building the way ahead');}

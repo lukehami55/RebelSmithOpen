@@ -5,8 +5,8 @@
 /** Metres from the player within which nothing may still have to appear. */
 export const CLEAR=170;
 // Seconds of driving kept between here and there; the pace below which nobody is slowed, m/s: a tile that is long in coming does not
-// strand them. Only what lies within some seventy degrees of the way counts: beside and behind it no speed changes anything.
-const AHEAD=4,CREEP=2,ASIDE=.34;
+// strand them. What the way goes by at that distance or more counts for nothing: no speed changes anything about it.
+const AHEAD=4,CREEP=2,ASIDE=.17;
 
 /**
  * The most metres a second to go towards (dx,dz) from x,z. missing: boxes [w,n,e,s] of ground that is wanted and not there yet.
@@ -18,7 +18,9 @@ export function paceTowards(x,z,dx,dz,missing) {
     const gx=Math.max(w-x,0,x-e)*(x<w?1:-1),gz=Math.max(n-z,0,z-s)*(z<n?1:-1),gap=Math.hypot(gx,gz);
     const along=gap>1?(gx*dx+gz*dz)/gap:1;
     if (along<ASIDE) continue;
-    most=Math.min(most,Math.max(CREEP,(gap-CLEAR)/AHEAD/along));
+    const by=gap*Math.sqrt(1-along*along);
+    // Metres to go until it is that near.
+    if (by<CLEAR) most=Math.min(most,Math.max(CREEP,(gap*along-Math.sqrt(CLEAR*CLEAR-by*by))/AHEAD));
   }
   return most;
 }

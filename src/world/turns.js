@@ -57,6 +57,7 @@ export class Turns {
   }
   /** The piece is done. */
   rest() {
+    if (this.running) this.running.spent=(this.running.spent ?? 0)+this.clock()-this.began;
     this.running=null;
     if (this.easy) {const now=this.clock();this.until=now+Math.min(LONGEST,now-this.began);}
   }
@@ -88,10 +89,13 @@ export class Turns {
     let best=-1,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     this.ready.forEach(({job},i)=>{
-      const due=job.priority?.() ?? this.priority(job),t=due-(job.begun?1.5:0);
+      // What has been put into a tile counts for it, second for second: on a slow machine three of them, twenty seconds of work each, taken
+      // by turns as the player moves would all be done after sixty, and none before.
+      const due=job.priority?.() ?? this.priority(job),t=due-(job.begun?Math.max(1.5,(job.spent ?? 0)/1000):0);
       // Someone waits to be let in and this tile is none of theirs (arrival.js: theirs are due before nought): it lies where it is, or it
       // takes a core from those on other workers. What is read for more than such tiles (a patch of the far country, a scout) goes on.
-      if (this.player.owed && due>=0 && (!job.priority || job.tile?.())) return;
+      // Likewise where the machine is far behind, for all but the few tiles that come next (scheduler.js atHand).
+      if (due>(this.player.owed?-Number.MIN_VALUE:this.player.limit ?? Infinity) && (!job.priority || job.tile?.())) return;
       if (best<0 || t<least) {least=t;best=i;}
     });
     if (best<0) return;
