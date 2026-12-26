@@ -40,11 +40,26 @@ export function patter(rate) {
 export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,hour}) {
   const tone=filter('lowpass',18000),bus=ctx.createGain(),noise=buffers.get('pink');
   bus.connect(tone).connect(game);
+  // Keep pressure, debris and other direct events on the unattenuated path.
+  const ambience=ctx.createGain();
+  ambience.connect(bus);
   const places=createPlaces(world,hour),traffic={},cars=[],layers={};
+  let field,clips,loading=false,closed=false;
+  function prepare() {
+    if (loading || !ctx.decodeAudioData || ctx.state!=='running') return;
+    loading=true;
+    import('./recordings.js').then(({recordings})=>{
+      if (closed) return;
+      clips=recordings(ctx);
+      if (world) return import('./field.js').then(({createField})=>{
+        if (!closed) field=createField({ctx,bus:ambience,world,hour,set,clips});
+      });
+    }).catch(()=>{}); // All continuous and impact sounds have synthesis.
+  }
   const drops=()=>patter(ctx.sampleRate);
   const pan=()=>{
     const p=ctx.createStereoPanner?.() ?? ctx.createGain();
-    p.connect(bus);
+    p.connect(ambience);
     return p;
   };
   function layer(key,gain,bearing,hz,q,source=noise,rate=1) {
@@ -68,8 +83,13 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
       c=cars[i]={p,f,motor:loop(buffers.get('on'),p),road:loop(noise,f)};
     }
     if (!c || !v.car && !c.active) return;
+    if (!c.reflected && field?.mix.send) {c.p.connect(field.mix.send);c.reflected=true;}
     c.active=!!v.car;
-    set(c.motor.g.gain,v.engine);set(c.road.g.gain,v.tyre);
+    // A dry 12 m/s pass at 7 m rises about 13 dBA above the background
+    // (250 ms windows). Cap very close passes before the shared limiter.
+    const trim=v.takeName==='spray'?10.5:v.takeName==='gravel'?9.5:v.takeName==='joints'?15:12.5;
+    const tread=clips?.moving(c,v.takeName,c.p,Math.min(1.55,v.tyre*trim),v.treadRate,set);
+    set(c.motor.g.gain,v.engine*2.7);set(c.road.g.gain,v.tyre*(tread?.8:2.9));
     if (v.diesel && !c.diesel) {
       c.diesel=loop(buffer('traffic-diesel',()=>dieselLoop(ctx.sampleRate)),c.p);
       const air=filter('bandpass',3700,.55);
@@ -94,6 +114,9 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
   }
   function update(dt,eye,st) {
     const m=places(dt,eye,st),{rail,motor,shop,water,rain}=m,t=st.time;
+    if (dt>0) prepare();
+    field?.update(dt,eye,st,m);
+    clips?.warm();
     set(tone.frequency,m.cutoff,.1);set(bus.gain,m.gain,.1);
     passingTraffic(st.traffic,eye,traffic,dt,world,st.wet);
     layer('wash',traffic.gain*.45,traffic.pan,780,.55);
@@ -106,9 +129,11 @@ export function createExterior({ctx,game,loop,filter,set,buffer,buffers,world,ho
     layer('rail',rail.level*(.13+.68*joints),rail.pan,1420,7);
     layer('water',water.level*(.19+.07*Math.sin(t*2.6)+.045*Math.sin(t*4.1)),water.pan,910,.45);
     layer('fan',shop.level*.135,shop.pan,185,.75,buffers.get('rotor'),.72);
-    layer('rain',rain*.29,0,3100,.55);
-    if (rain || layers.drops) layer('drops',rain*.53,0,1450,.65,buffer('drops',drops));
+    const outside=field?.mix.roof?rain*.34:rain;
+    layer('rain',outside*.29,0,3100,.55);
+    if (rain || layers.drops) layer('drops',outside*.53,0,1450,.65,buffer('drops',drops));
     return rain;
   }
-  return {bus,update};
+  return {bus,ambience,update,prepare,get clips() {return clips;},get mix() {return field?.mix;},
+    dispose() {closed=true;clips?.dispose();}};
 }
