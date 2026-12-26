@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {asphaltLevel,asphaltTone,choosePavement,concreteOdds,farPavement} from './pavement.js';
+import {asphaltLevel,asphaltTone,choosePavement,concreteOdds,farPavement,pavementState,STATE} from './pavement.js';
 import {CONCRETE_SHARE} from './pavement-table.js';
 import {CHIPS,isOverlaid,roadFinish} from './surface.js';
 import {readingStretch} from './network.js';
@@ -26,9 +26,11 @@ test('one answer along a street, whatever its pieces; what the map says stands',
 
 test('asphalt runs from new to bleached, darker where the stone is dark',()=>{
   const names=Array.from({length:400},(_,i)=>`Street ${i}`),of=state=>names.map(name=>asphaltLevel({state,name,light:150})),mean=l=>l.reduce((a,b)=>a+b)/l.length;
-  assert.ok(mean(of(53))<mean(of(29))-.15);
+  assert.ok(mean(of(53))<mean(of(29))-.1);
+  // A country road is a whole step paler than a town's street.
+  assert.ok(mean(names.map(name=>asphaltLevel({state:26,name,light:150,rural:true})))>mean(of(26))+.12);
   const all=of(26);
-  assert.ok(Math.min(...all)<.12 && Math.max(...all)>.88 && all.every(v=>v>=.02 && v<=.98));
+  assert.ok(Math.min(...all)<.12 && Math.max(...all)>.8 && all.every(v=>v>=.02 && v<=.88));
   // From afar a street is as light as close up, within a step no one sees.
   const [far]=farPavement({at:()=>({state:53})},{cls:'residential',name:names[3],points:[[0,0],[9,0]]},150);
   assert.ok(Math.abs(far-asphaltTone(asphaltLevel({state:53,name:names[3],light:150})))<1e-9);
@@ -49,4 +51,24 @@ test('works of last year are near black, and quiet country roads of the plains w
   const share=(town,curbed)=>{const list=roads(curbed);choosePavement(tile(town),list);return list.filter(e=>roadFinish(e)===CHIPS).length/200;};
   assert.ok(share(false,false)>.45 && share(false,false)<.75);
   assert.equal(share(true,false)+share(false,true),0);
+});
+
+test('streets break up as those of the photographs: most are sound, dark ones all but always, and what the inventory calls worn never',()=>{
+  const names=Array.from({length:900},(_,i)=>`Street ${i}`),of=(state,pave)=>names.map(name=>pavementState({state,name,cls:'secondary',pave}));
+  const share=(list,test)=>list.filter(test).length/list.length,all=[25,39,48,6,29].flatMap(state=>of(state));
+  assert.ok(Math.abs(share(all,s=>s.cracked===STATE.sound)-.66)<.08);
+  assert.ok(Math.abs(share(all,s=>s.cracked>STATE.few)-.09)<.05);
+  assert.equal(share(of(27,{stone:2,year:0,worn:1}),s=>s.cracked===STATE.sound),0);
+  assert.ok(share(of(27,{stone:2,year:2024,worn:0}),s=>s.cracked===STATE.sound)>.95);
+  assert.ok(all.every(s=>s.faded>=0 && s.faded<=1) && share(all,s=>s.faded>.5)>.05);
+});
+
+test('asphalt over concrete is taken for bare only where the aerial shows it pale and even, and never against the map or fresh works',()=>{
+  const lay=(shade,{state=31,year=2009,surface}={})=>{
+    const tile={imagery:{color(x,z,c){c.fill(shade(x));return c;}},housing:{at:()=>({state}),town:()=>true}};
+    const edge={id:'a',cls:'primary',name:'',surface,points:[[0,0],[160,0]],reading:readingStretch([[0,0],[160,0]]),facts:{pave:{stone:4,year}}};
+    choosePavement(tile,[edge]);return [roadFinish(edge),isOverlaid(edge)];
+  };
+  assert.deepEqual(lay(()=>195),[3,false]);
+  for (const other of [lay(()=>150),lay(x=>x%80<40?195:120),lay(()=>195,{state:25}),lay(()=>195,{year:2024}),lay(()=>195,{surface:'asphalt'})]) assert.deepEqual(other,[0,true]);
 });
