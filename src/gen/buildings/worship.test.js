@@ -410,3 +410,12 @@ test('a traditional nave can carry a repeatable small lantern only with inconclu
   p.b.roofShape='flat';
   assert.deepEqual(pieces(),[]);
 });
+
+test('the age of neighbouring houses cannot date a broad parish roof',()=>{
+  const t=fixture({kind:'church',name:'First Baptist Church'},38,23),p=hydrate(t.buildingPlan.buildings[0]);
+  const pieces=()=>worshipHall(p,{mean:0,hi:0}).pieces;
+  p.built={year:1990};
+  assert.equal(pieces()[0]?.form,'lantern');
+  p.f.year=2004;
+  assert.deepEqual(pieces(),[]);
+});

@@ -134,11 +134,13 @@ function sanctuaryPitch(p,floor) {
 // A modest ridge lantern on a traditional gabled nave. A well sampled
 // bare roof, an explicit tower or even a low measured peak takes priority.
 function ridgeLantern(p,solids) {
+  // A congregation can predate nearby homes. Only the hall's own
+  // construction year justifies applying the modern pitch threshold.
   const {b,obs,reg}=p,year=p.f.year || p.built?.year;
   if (!solids?.length || b.holes?.length || spireEvidence(b,obs) ||
       !p.worship?.parish && !(year && year<1945) || obs?.density>=.7 && !obs.uncertainTip) return;
   const s=solids[0];
-  if (s.type!=='gable' || s.rot || s.slope<(year>=1980?.65:.43)) return;
+  if (s.type!=='gable' || s.rot || s.slope<(p.f.year>=1980?.65:.43)) return;
   const k=s.axis==='u'?0:1,j=1-k,a=s.rect,len=a[k+2]-a[k],width=a[j+2]-a[j];
   if (width<7 || width>24 || len<1.12*width) return;
   const r=Math.min(1.6,Math.max(.8,width*.095)),c=[(a[0]+a[2])/2,(a[1]+a[3])/2];
