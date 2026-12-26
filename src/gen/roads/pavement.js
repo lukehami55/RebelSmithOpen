@@ -44,13 +44,13 @@ function reading(imagery,stretch) {
   return l;
 }
 
-const EVEN=178; // brighter than this an aerial shows concrete, bleached stone or glare
+const EVEN=170; // brighter than this an aerial shows concrete, bleached stone or glare
 /**
  * Bare concrete? The survey's share for such a street is the opening bet, and its log-odds carry just the weight they were found
  * to have in 280 street photographs (1.02). An aerial 25 shades lighter than 150 nearly doubles the odds, on local streets a quarter
  * more: the photographs would bear half as much again, but then one street in ten changed its stone at a crossing for a shade.
- * Streets of one name were poured together: they share their luck, a little. A poured road is even from end to end: of 28 bright and even
- * ones in photographs (spread) nine were concrete, of eleven bright ones that go from light to dark along them one.
+ * Streets of one name were poured together: they share their luck, a little. A poured road is even from end to end: of 39 bright and even
+ * ones in photographs (spread) ten were concrete, of 15 bright ones that go from light to dark along them one.
  */
 export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=null}) {
   const row=CONCRETE_SHARE[state] ?? CONCRETE_SHARE[0],share=clamp(row[(CLASS[cls] ?? 5)+(rural?6:0)]/100,.004,.97);
