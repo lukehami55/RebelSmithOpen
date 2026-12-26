@@ -14,7 +14,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
-import {carveDitches,ditched} from '../roads/ditches.js';
+import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -35,7 +35,7 @@ import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket,gutterRegion} from './curbs.js';
 import {buildBase,createField} from './field.js';
-import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
+import {meshRegion,mergePackets,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
@@ -50,6 +50,7 @@ import {pavementAge} from './age.js';
 import {repairStrips,sheetAge} from './road-wear.js';
 import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
+import {rockCountry,bareAmong} from '../rock/country.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
@@ -238,6 +239,7 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,1));
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
+    levelBeds(out,lattice,network.edges);
     if (network.edges.some(ditched)) {
       const kept=createGrid(padded,1,Uint8Array);
       for (const region of [regions.walk,regions.trail,drives,regions.water,regions.lots,regions.hard ?? [],apron]) fill(region,kept,1);
@@ -272,7 +274,7 @@ export function* groundSteps(tile) {
   const walled=createGrid(area,1,Uint8Array);
   if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
   const wall=cellAt(walled);
-  const rock=tile.rock=planRock(tile,(x,z)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.max(sure,Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();
@@ -299,12 +301,17 @@ export function* groundSteps(tile) {
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
+        const sheet=meshRegion(piece,bounds,cell);
+        if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
+        const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
+        return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
+      },{open:region===regions.road,edges:stony});
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',field,{depth:.4,edge:EDGE}));
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }
@@ -374,6 +381,8 @@ export function* groundSteps(tile) {
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance,tile.verge);
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const seen=tile.evidence?.coarseColor;
+  if (seen && tile.imagery) cover.rock=bareAmong(rockCountry({height:tile.rawHeight,color:seen,origin:tile.origin},coverBounds,COVER_SIZE),rock,tile.rawHeight,coverBounds,COVER_SIZE);
   sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   yield;

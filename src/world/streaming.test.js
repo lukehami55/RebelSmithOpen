@@ -175,8 +175,46 @@ test('while the player waits the nearest tiles get a worker each, handed on once
   jobs[4].stage='evidence';
   assert.equal(next(jobs,4),null);
   assert.deepEqual(next(jobs,5),['c',3]);
+  const late=[job('a',0,0,'build'),job('b',0,40,'evidence'),job('c',1,90,'build')];
+  assert.equal(next(late,2),null,'no worker without work');
+  assert.deepEqual(overfull(late,3,moved),{job:late[1],worker:2,race:true},'it lies behind one that is being built');
+  assert.equal(overfull(late,3,new Set(['race b'])),null,'once');
+  late[0].stage='evidence';
+  assert.equal(overfull(late,3,moved),null);
   assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3),1);
   assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3,0),0,'then neighbours need not go to one worker');
+});
+
+test('a tile two workers have goes to the one that begins to build it first',()=>{
+  const told=[[],[]],workers=told.map(t=>({postMessage:m=>t.push(`${m.type} ${m.key}`)}));
+  const begin=()=>{
+    told.forEach(t=>{t.length=0;});
+    const w=Object.assign(Object.create(World.prototype),{workers,leaving:[],pending:new Map(),failed:new Map(),decodes:[],lags:[],queue:[],epoch:1,mend:{},stages:{receive:()=>false}});
+    w.pending.set('1,1',{key:'1,1',tx:1,tz:1,worker:0,stage:'evidence',at:0});
+    w.handOn(w.pending.get('1,1'),1,0,true);
+    assert.deepEqual(told,[[],['load 1,1']]);
+    return w;
+  };
+  const say=(w,k,type,stage)=>w.receive({type,stage,key:'1,1',epoch:1},workers[k]),now=w=>{const p=w.pending.get('1,1');return [p.worker,p.stage,w.leaving.length];};
+  let w=begin();
+  say(w,1,'stage','evidence');say(w,1,'stage','build');
+  assert.deepEqual(now(w),[1,'build',0]);
+  assert.deepEqual(told,[['cancel 1,1'],['load 1,1']]);
+  w=begin();
+  say(w,1,'stage','fetch');say(w,0,'stage','build');
+  assert.deepEqual(now(w),[0,'build',0]);
+  assert.deepEqual(told,[[],['load 1,1','cancel 1,1']]);
+  w=begin();
+  say(w,1,'failed');
+  assert.deepEqual(now(w),[0,'evidence',0],'the first still has it');
+  assert.equal(w.failed.size,0);
+  w=begin();
+  say(w,0,'failed');
+  assert.deepEqual(now(w),[1,'sent',0]);
+  w=begin();
+  say(w,1,'tile');
+  assert.deepEqual(told[0],['cancel 1,1'],'found ready made');
+  assert.equal(w.queue.length,1);
 });
 
 test('during loading a worker can start the next batch while finished tiles await installation',()=>{

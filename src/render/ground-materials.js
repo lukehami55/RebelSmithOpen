@@ -53,6 +53,14 @@ vec2 gDx,gDy;float gNear;
 float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
+// Blocks of a face of rock as light and shade, 1 on average: at: along it and up, size: of a block, px: of a pixel. Each row breaks where it likes.
+float gBlocks(vec2 at,vec2 size,vec2 px){
+  vec2 q=at/size;
+  at+=size*(vec2(gNoise(q*.8),gNoise(q*.7+31.))-.5)*vec2(1.1,.75)+size*(vec2(gNoise(q*2.7+7.),gNoise(q*2.3+3.))-.5)*.3;
+  float y=at.y/size.y;y+=.9*sin(y*.9)*gNoise(vec2(y*.13,2.));
+  float row=floor(y),wide=size.x*mix(.5,2.4,gHash(vec2(row,7.))),x=at.x/wide+9.*gHash(vec2(row,3.)),g=fract(x),h=gHash(vec2(floor(x),row)),w=gHash(vec2(row,floor(x)+.5));
+  float v=mix(.3,1.45,h*mix(.4,1.,h))*mix(.35,1.,min(smoothstep(-.1,.42,1.-fract(y)+.3*w),smoothstep(-.06,.2,min(g,1.-g)+.2*fract(w*7.))));
+  return mix(1.,v/.72,1.-smoothstep(.3,.95,max(px.x/wide,px.y/size.y)));}
 float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7)*.16;}
 ${LAWN_GLSL}${UNEVEN('gNoise')}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
@@ -226,6 +234,29 @@ const KINDS={
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
+    // as far off as nothing else is built of it (gen/rock/country.js).
+    vec4 gFace=vec4(0.);
+    if (textureSize(cover,0).z>(coverMarks>0.?4:3)) {
+      vec4 gRock=coverAt(w,coverMarks>0.?4.:3.);
+      float bedded=step(.5,gRock.a),much=min(1.,(gRock.a*255.-128.*bedded)/127.);
+      if (much>.01) {
+        vec3 own=gRock.rgb*gRock.rgb,cross_=cross(dFdx(vGround),dFdy(vGround));
+        float face=smoothstep(.72,.94,much),up=vGround.y,along=abs(cross_.x)>abs(cross_.z)?n.y:n.x,py=max(fwidth(up),pixel*.5),px=max(fwidth(along),1e-3);
+        vec3 earth=mix(pal[4],own,.6)*mix(.84,1.12,patchy)*mix(.92,1.08,broad);
+        face=smoothstep(.2,.7,face+(patchy-.5)*1.2*face*(1.-face)*4.);
+        float relief=.8;
+        if (face>.01) {
+          up+=gNoise(vec2(along*.013,3.))*6.;
+          vec2 at=vec2(along,up),px2=vec2(px,py);
+          relief=bedded>.5?gBlocks(at,vec2(3.,1.7),px2)*mix(1.,gBlocks(at,vec2(17.,7.),px2),.65):gBlocks(at,vec2(2.6,7.),px2)*mix(1.,gBlocks(at,vec2(9.,29.),px2),.65);
+          relief=mix(.62,relief*.52,smoothstep(90.,420.,range)); // close by, only what shows between the blocks that stand there
+        }
+        float shown=max(face,much*clamp(B.x+B.y+B.z+.75*A.y+.6*A.z+.35*A.w,0.,1.));
+        gFace=vec4(mix(earth,own*relief,face),shown);
+        flatColor=mix(flatColor,gFace.rgb,shown);
+      }
+    }
     float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
@@ -295,7 +326,7 @@ const KINDS={
       }
       vec3 grown=blades*A.x+worn*(A.y+A.z)+litter*A.w+grit*(B.x+B.y)+grain*B.z+blades*B.w;
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
-      near=flatColor*grown;
+      near=flatColor*mix(grown,gFace.a>.01?detail(w,1.9,2.):grown,gFace.a);
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
       slope.xy*=1.+(.52-.42*deposit)*B.y-.38*B.x-.45*B.z;
     }

@@ -25,7 +25,15 @@ export function houseFloor(tile,ring,door,slab,raise=0) {
   const g=gradeAlong(tile,ring),lift=(slab?.14:.34)+raise;
   const d=door?tile.height(door.x+door.dirX*.9,door.z+door.dirZ*.9):g.mean;
   const range=g.hi-g.lo;
-  const floor=range<1?Math.max(g.hi+.1,d+lift):Math.max(d+lift,g.hi-.85);
+  // A tall bank at the back is no reason for another flight at the front.
+  // Keep the designed basement lift. Check both jambs on a cross slope.
+  let floor=range<1?Math.max(g.hi+.1,d+lift):Math.max(d+lift,g.hi-.85);
+  if (door && range>.6 && floor>d+lift+.1) {
+    const {x,z,dirX,dirZ}=door;
+    const at=s=>groundAt(tile,x+dirX*.35-dirZ*s,z+dirZ*.35+dirX*s);
+    const walk=Math.max(d,at(0),at(-.53),at(.53));
+    floor=Math.min(floor,Math.max(d+lift,walk+.12,g.hi-2.15));
+  }
   // Steps to a door end before the curb does.
   if (door && tile.surfaceAt && floor-d>.5) {
     const room=roomBefore(tile,door.x,door.z,door.dirX,door.dirZ);
