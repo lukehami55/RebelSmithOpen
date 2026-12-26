@@ -349,3 +349,35 @@ test('a tight approach leaves no wide unsupported portico',()=>{
   }
   assert.ok(width.length && Math.max(...width)<3.7);
 });
+
+test('a named congregation can own an untagged hall without a steeple or a private yard',()=>{
+  const a={...rectangle(12,26),kind:'',height:6};
+  const pin={category:'baptist_place_of_worship',name:'Main Street Baptist Church',confidence:.92,x:0,z:14.5};
+  const t=site();t.vectors.buildings=t.vectors.nearBuildings=[a];t.vectors.places=[pin];
+  const p=planBuildings(t).buildings[0];
+  assert.equal(p.kind,'church');
+  assert.equal(p.worship.top,'cross');
+  assert.equal(p.design,undefined);
+  assert.equal(p.garage,null);
+  const second={...rectangle(12,20,0,26),kind:'',id:'b'};
+  assert.equal(worshipSites([second,a],[pin]).size,0);
+  assert.equal(worshipSites([a,second],[pin]).size,0);
+});
+test('a business, a tagged house and a rented unit keep their own use',()=>{
+  const a={...rectangle(14,25),kind:''},q={category:'church',name:'Neighborhood Church',x:0,z:0,confidence:.94};
+  for (const kind of ['house','school','fire_station','retail','apartments']) assert.equal(worshipSites([{...a,kind}],[q]).size,0);
+  for (const name of ['Church Street Apartments','Temple Dental','Parish Hall','Chapel Hill School',"Church’s Chicken"]) {
+    assert.equal(worshipSites([{...a,name}],[]).size,0);
+  }
+  assert.equal(worshipSites([a],[q,{x:0,z:3,confidence:.94,category:'grocery_store',name:'Grocer'}]).size,0);
+});
+test('one named campus selects a sanctuary, leaving its rectory and hall alone',()=>{
+  const t=site(),hall={...rectangle(16,24),kind:'',roofShape:'gabled'},annex={...rectangle(18,20,27),kind:'',id:'annex'};
+  const home={...rectangle(14,15,-21),kind:'house',id:'home'};
+  t.vectors.zones=[{...rectangle(100,90),subtype:'religious',name:'Saint Luke Parish'}];
+  t.vectors.places=[{x:0,z:18,name:'Saint Luke Lutheran Church',confidence:.88,category:'church'}];
+  t.vectors.buildings=t.vectors.nearBuildings=[home,annex,hall];
+  const plan=planBuildings(t);
+  assert.deepEqual(plan.buildings.filter(p=>p.kind==='church').map(p=>p.id),[hall.id]);
+  assert.equal(plan.byId.get(hall.id).worship.top,'cross');
+});
