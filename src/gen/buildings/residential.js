@@ -13,8 +13,8 @@ import {steps,railing} from './porch.js';
 import {layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon} from './mesh.js';
 import {offset,area} from './poly.js';
-import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
-import {lettering} from './signs.js';
+import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
+import {against,lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
 import {cantedBay} from './fronts.js';
 import {rowOf} from './types.js';
@@ -231,7 +231,7 @@ function frontDoor(o) {
   }
   const [lx,lz]=e.at(s+.75,.02);
   sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
-  if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,luminance(colour)>.2?[.03,.03,.03]:[.8,.79,.75],.5,.02,.06);
+  if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,against(colour,[.03,.03,.03]),.5,.02,.06);
   fitDoorNumber(sink);
   return {s,porch:null,e,blocked,topAt:o.topAt};
 }

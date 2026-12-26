@@ -13,7 +13,7 @@ import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
 import {whole} from './fronts.js';
-import {groundAtFront,retailRoof} from './retail.js';
+import {groundAtFront,hallFloor,retailRoof} from './retail.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
@@ -22,7 +22,7 @@ import {apartmentSolids} from './apartment.js';
 import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {mansard} from '../brands/pieces.js';
-import {area,cleanRing,inside,segmentDistance} from './poly.js';
+import {area,cleanRing,inside,offset,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
 import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {garden,gardenEnd} from './garden.js';
@@ -311,8 +311,9 @@ function farBlock(sink,p,tile,plan) {
       return;
     }
     case 'strip': case 'retail': case 'pad': case 'bigbox': case 'warehouse': case 'school': case 'civic': case 'church': case 'barn': {
-      const hall=kind==='church'?worshipHall(p,g):null;
-      const floor=hall?hall.floor:kind==='barn'?g.hi+.05:kind==='warehouse'?Math.max(front+.08,g.hi-.8):Math.max(front+.06,g.hi-1.1);
+      const hallUse=!p.trade && (kind==='church' || kind==='school' || kind==='civic' || kind==='warehouse');
+      const floor=hallUse?hallFloor(p,tile,edges,g):kind==='barn'?g.hi+.05:front+.06;
+      const hall=kind==='church' && !p.trade?worshipHall(p,g,floor):null;
       const code=kind==='church'?finish.church.code:finish.pal?.code ?? finish.code,colour=kind==='church'?finish.church.colour:finish.pal?.wall ?? finish.colour,c=farWall(code,colour);
       const shopRoof=p.brand && !p.trade && /^(pad|retail|strip|bigbox)$/.test(kind)?retailRoof(p,front+.06):null;
       if (shopRoof?.skirt) {

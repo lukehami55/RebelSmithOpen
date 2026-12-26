@@ -14,8 +14,10 @@ const ROAD={a:1.7,b:2.2,T:1.3,s0:2.1},CITY={a:2.2,b:2.4,T:1.0,s0:1.8}; // town d
 /** No two drive alike: one hangs back and pulls away slowly, the next sits close behind. Each keeps their own way of it, in town and out. */
 export function mannerOf(car) {
   if (!car.town) {
-    const h=Math.abs(Math.sin((car.id ?? 0)*12.9898)*43758.5453)%1,k=Math.abs(Math.sin((car.id ?? 0)*78.233)*12543.123)%1,of=d=>({a:d.a*(.82+.36*k),b:d.b,T:d.T*(.74+.6*h*h+.12*h),s0:d.s0*(.85+.55*h)});
-    car.town=of(CITY);car.open=of(ROAD);
+    const h=Math.abs(Math.sin((car.id ?? 0)*12.9898)*43758.5453)%1,k=Math.abs(Math.sin((car.id ?? 0)*78.233)*12543.123)%1,of=d=>({a:d.a*(.82+.36*k),b:d.b,T:d.T*(.74+.6*h*h+.12*h),s0:d.s0*(.85+.55*h)}),
+      // The same driver before a line, something in the way, a gap to close: kept, not made anew at every step.
+      kept=d=>{const m=of(d);return Object.assign(m,{line:{...m,s0:1.5},shy:{...m,s0:2.6},nose:{...m,s0:.5},zip:{...m,T:1.1},beside:{...m,T:1}});};
+    car.town=kept(CITY);car.open=kept(ROAD);
   }
   return car.lane.speed<17?car.town:car.open;
 }
@@ -239,7 +241,7 @@ export function zipLeader(car,index) {
 
 /** A lane that ends beside one that runs on (heal's bridge into the side of it): the two streams close like a zip, whoever is nearer
  *  the point where they meet goes first, and the one behind leaves the gap while they are still side by side. */
-export function sideZip(car) {
+export function sideZip(car,index=null) {
   let via=null,mine=0;
   const lane=car.lane,next=car.next,joint=l=>l?.temp && l.entry!==undefined && l.prevLanes.length>0;
   if (joint(lane)) {via=lane;mine=lane.length-car.s;}
@@ -258,6 +260,7 @@ export function sideZip(car) {
     if (E<60) for (const a of exit.prevLanes) if (a.entry===undefined) {from(a,E+a.length);if (a.isLink) for (const b of a.prevLanes) from(b,E+a.length+b.length,a);}
     return best;
   }
+  if (index && lane.alone===index.rebuilt) return null; // (heal.js besides)
   for (let l=lane,d=-car.s,k=0;l && k<3 && d<60;k++) {
     if (!l.isLink) for (const a of l.prevLanes) if (joint(a) && a.entry+d>0) {
       mine=a.entry+d;
@@ -319,25 +322,25 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   if (car.force && !((car.forceT-=dt)>0)) car.force=null;
   const least=(b,w,o=null)=>{if (b<a && !past(car,o)) {a=b;why=w;by=o;}};
   if (turnBrake<0) least(turnBrake,'turn');
-  if (obstacle) least(idm(car.v,v0,obstacle.gap,obstacle.v,{...DRIVER,s0:2.6}),'obstacle',obstacle.what);
+  if (obstacle) least(idm(car.v,v0,obstacle.gap,obstacle.v,DRIVER.shy),'obstacle',obstacle.what);
   const zip=zipLeader(car,index);
-  if (zip) least(gently(idm(car.v,v0,zip.gap,zip.v,{...DRIVER,T:1.1}),car.v,zip),'zip',zip.who);
-  const beside=sideZip(car);
-  if (beside) least(gently(idm(car.v,v0,beside.gap,beside.v,{...DRIVER,T:1}),car.v,beside),'zip',beside.who);
+  if (zip) least(gently(idm(car.v,v0,zip.gap,zip.v,DRIVER.zip),car.v,zip),'zip',zip.who);
+  const beside=sideZip(car,index);
+  if (beside) least(gently(idm(car.v,v0,beside.gap,beside.v,DRIVER.beside),car.v,beside),'zip',beside.who);
   // Junction line.
   car.waiting=false;
-  if (stop<Math.max(26,car.v*car.v/3.4+8)) least(idm(car.v,v0,Math.max(.05,stop+1.4),0,{...DRIVER,s0:1.5}),'approach');
+  if (stop<Math.max(26,car.v*car.v/3.4+8)) least(idm(car.v,v0,Math.max(.05,stop+1.4),0,DRIVER.line),'approach');
   // A walker or player car can appear inside braking distance. Never move
   // the front bumper through them in a coarse simulation step.
   let barrier=obstacle?.what?.walks || obstacle?.what?.isPlayer?car.s+Math.max(0,obstacle.gap-.4):Infinity;
   if (car.stop) {
     const d=car.stop.gap;
-    least(idm(car.v,v0,Math.max(.05,d+1.4),0,{...DRIVER,s0:1.5}),'bus');
+    least(idm(car.v,v0,Math.max(.05,d+1.4),0,DRIVER.line),'bus');
     if (car.stop.lane===lane) barrier=Math.min(barrier,car.stop.dwell?car.s:car.stop.s);
   }
   const rail=railStop(car,lead);
   if (rail<Infinity) {
-    least(idm(car.v,v0,Math.max(.05,rail+1.4),0,{...DRIVER,s0:1.5}),'rail');
+    least(idm(car.v,v0,Math.max(.05,rail+1.4),0,DRIVER.line),'rail');
     barrier=Math.min(barrier,car.s+rail);
   }
   if (!lane.isLink && car.next?.isLink) {
@@ -345,7 +348,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     const line=lineOf(lane)+(lane.control==='stop' && car.wait>.8 && car.id%3?Math.min(.4,(car.wait-.8)*.2):0),d=line-car.s;
     if (d>-.6 && d<Math.max(26,car.v*car.v/3.4+8)) {
       if (mustWait(car,car.next,index,time) && !(held.why!=='red' && past(car,held.by))) {
-        least(idm(car.v,v0,Math.max(.05,d+1.4),0,{...DRIVER,s0:1.5}),held.why,held.by);
+        least(idm(car.v,v0,Math.max(.05,d+1.4),0,DRIVER.line),held.why,held.by);
         car.waiting=true;
         if (ruled(lane)) barrier=Math.min(barrier,Math.max(car.s,line));
         if (d<3.2 && car.v<.35) {if (!car.stopped) car.came=time;car.stopped+=dt;if (held.why!=='red') car.wait+=dt;} // a red light is no reason to lose patience
@@ -353,9 +356,9 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     }
   } else if (lane.entry!==undefined && !lane.prevLanes.length && car.next && left<30) {
     // Out of a forecourt: wait for a gap in the street.
-    for (const o of car.next.cars) if (o!==car && !(o.by===car && o.v<.3 && o.stuck>1.5) && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o);car.waiting=true;break;}
+    for (const o of car.next.cars) if (o!==car && !(o.by===car && o.v<.3 && o.stuck>1.5) && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4) {least(idm(car.v,v0,Math.max(.05,left-.5),0,DRIVER.nose),'street',o);car.waiting=true;break;}
     const o=car.next.guest;
-    if (o && !car.waiting && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4 && !(o.v<2.5 && car.stuck>5)) {least(idm(car.v,v0,Math.max(.05,left-.5),0,{...DRIVER,s0:.5}),'street',o.body);car.waiting=true;}
+    if (o && !car.waiting && o.s>lane.entry-14-o.v*3 && o.s-o.len<lane.entry+4 && !(o.v<2.5 && car.stuck>5)) {least(idm(car.v,v0,Math.max(.05,left-.5),0,DRIVER.nose),'street',o.body);car.waiting=true;}
   } else if (!car.next && left<60 && !car.sink) {
     // Where a lane beside goes on, short of the end: there has to be room left to pull over into it.
     const on=[lane.left,lane.right].some(id=>{const o=id && index.byId.get(id);return o && !o.isLink && !noWay(o);});

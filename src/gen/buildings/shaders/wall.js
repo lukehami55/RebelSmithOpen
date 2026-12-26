@@ -52,7 +52,7 @@ const SURFACE=/* glsl */`
   } else if (code<1.5) {                           // brick
     vec2 size=vec2(.213,.0762);
     vec4 m=masonry(p,size,.0105,fw);
-    float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.13,.45,max(fw.x/size.x,fw.y/size.y));
+    float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.19,.5,max(fw.x/size.x,fw.y/size.y));
     float h=bHash(m.yz+seed*13.),h2=bHash(m.yz*1.7+4.+seed*9.);
     vec3 brick=base*(1.+(h-.5)*.5*kx)*mix(vec3(1.),vec3(1.08,.95,.88),(h2-.5)*kx);
     // Each house had its own load of brick and its own mason: an even one, or one with burnt and pale bricks among them; joints
@@ -60,7 +60,7 @@ const SURFACE=/* glsl */`
     float load=bHash(vec2(seed*151.,2.)),mason=bHash(vec2(seed*83.,6.));
     brick*=mix(1.,.55,step(mix(.96,.8,load),h2)*kx)*mix(1.,1.3,step(mix(1.,.86,load),h)*kx);
     brick*=1.+(fine-.5)*.22;
-    vec3 mortar=mix(mason<.6?vec3(.43,.41,.37):mason<.82?vec3(.40,.33,.24):vec3(.15,.145,.14),base,mix(.18,.9,smoothstep(.42,.6,dot(base,vec3(.33)))));
+    vec3 mortar=mix(mason<.6?vec3(.46,.435,.39):mason<.82?vec3(.40,.33,.24):vec3(.15,.145,.14),base,mix(.18,.9,smoothstep(.42,.6,dot(base,vec3(.33)))));
     diffuseColor.rgb=mix(brick*.93,mortar*(.92+.16*fine),m.x*.92);
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
