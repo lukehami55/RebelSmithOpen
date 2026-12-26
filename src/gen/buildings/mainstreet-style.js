@@ -84,7 +84,8 @@ export function mainstreetFinish(p,random,width) {
       const draw=((p.f.seed+i*5)>>>0)%13;
       if (draw<8) {
         f.look='bracket';
-        f.lintel=draw<3?'arch':'stone';
+        f.lintel=draw<3?'arch':f.lintel==='stone'?'stone':'flat';
+        f.corbelled=true;
       } else if (f.look==='bracket') f.look='pier';
     }
   }

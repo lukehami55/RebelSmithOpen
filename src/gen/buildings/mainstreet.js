@@ -437,7 +437,8 @@ function crown(sink,e,s0,s1,f,{top,up,seed}) {
       box(T,e.F,s0,s1,top-.95,top-.42,0,.1,mix(f.trim,f.colour,.42),PAINT,'bu');
       // Raking brackets flare to the cornice. The end blocks already
       // occupy the first and last positions.
-      const m=Math.max(2,Math.round(w/.7)),tone=scale(f.trim,.94),finish=[FINISH.paint,FADE.fine];
+      // On older fronts the deep corbels follow the upper window bays.
+      const m=Math.max(2,Math.round(w/(f.corbelled?2.7:.7))),tone=scale(f.trim,.94),finish=[FINISH.paint,FADE.fine];
       const rake=(s,y,o)=>e.F(s,y,.1+o*(.065+.34*(y-top+.9)));
       for (let i=1;i<m;i++) {const s=s0+.12+(w-.24)*i/m;box(fine,rake,s-.07,s+.07,top-.9,top-.42,0,1,tone,finish,'bu');}
       for (const s of [s0+.14,s1-.14]) box(T,e.F,s-.14,s+.14,top-1.05,top+.1,0,.42,f.trim,PAINT,'b');
