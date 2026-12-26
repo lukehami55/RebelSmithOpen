@@ -17,7 +17,7 @@ export const SKIES={
   clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:2.45,trial:{milk:.15}},
   high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:1.68,two:.5,trial:{milk:.2}},
   broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,two:.6,trial:{relief:1.35,milk:.25}},
-  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9,held:1.91},
+  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9}, // (not held: held, it was paler and flatter than it had been)
   haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
   veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3}},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},

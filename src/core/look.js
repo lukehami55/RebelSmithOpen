@@ -28,7 +28,7 @@ export const look=looks(typeof document==='undefined'?'':globalThis.location?.se
  * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, lawn: turf at rest and the floor of woods; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
-export const TONES={leaf:.85,leafhue:.8,needle:1.4,brush:1.2,lawn:.55,green:1,road:.68,concrete:.6,paint:.76,cloud:.42};
+export const TONES={leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:1.25,road:.68,concrete:.6,paint:.76,cloud:.42};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));
