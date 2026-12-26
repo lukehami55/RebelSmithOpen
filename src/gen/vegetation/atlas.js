@@ -25,7 +25,7 @@ void main() {
   // The branches only a bare tree shows (model.js winterWood).
   if (pullRank>=${WINTER}-.001) {if (uBare<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}pullRank-=${WINTER};}
   // Bare, as the near model is drawn (materials.js): twigs turned to the eye, thin wood as faint as it is thin.
-  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);
+  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);else vegLean(uModel,uView.xyz*200.);
   vegRibbon(uView.xyz*200.);vWire=1.;
   if (uBare>0. && (pullFlags&2)!=0) {vec3 off=pullPosition-pullRoot.xyz;float r=length(off);vec2 w=vegWire(r,uPixel);pullPosition=pullRoot.xyz+off*(w.x/max(r,1e-4));vWire=w.y;}
   vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:'vWire=1.;'}
@@ -71,7 +71,11 @@ void main() {
     if (cover<mix(.5,dot4,max(vegFine(vUvw.xy,vNeedle.x),.35))) discard;
   }`:''}
   ${grown?'if (false':'if (t.a<.5+step(.1,vUvw.z-floor(vUvw.z+.5))*.7*smoothstep(.78,.36,turned)'}) discard;
-  colour=uMode<.5?vec4(sqrt(t.rgb*uDye),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),vTone.x);
+  float first=0.,held=1.;
+  ${grown?`// Which leaves lie first and which last (sprays.js), as far as a texel still tells: how much of sun and sky finds each (glsl.js LIGHT).
+  // And a whole twig is held to the sun or edge-on to it: from afar that is most of the light and dark in a crown (a: each its own).
+  if (vTone.y>.5) held=.65+.7*vNeedle.y,first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).b-.2)*1.25,0.,1.);`:''}
+  colour=uMode<.5?vec4(sqrt(t.rgb*uDye*(held*(1.+1.9*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.2*first),0.,1.));
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 // 2x2 resolve weighted by coverage.
