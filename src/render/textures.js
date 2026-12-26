@@ -2,6 +2,7 @@
 // their own mean, so a kit material multiplies them onto its palette colour.
 import * as THREE from 'three';
 import {stoneTexture} from './stones.js';
+import {look} from '../core/look.js';
 
 const COLOR=['lawn','rough','soil','sand','mulch','asphalt','concrete'];
 const NORMAL=['lawn','rough','soil','soil','rough','asphalt','concrete'];
@@ -26,7 +27,7 @@ function arrayTexture(data,size,depth,{wrap=THREE.RepeatWrapping,anisotropy=4}={
 export async function loadGroundTextures(renderer,base) {
   const unique=[...new Set(NORMAL)],anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const [stones,colors,normals]=await Promise.all([
-    stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())),
+    look.has('roads')?stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())):null,
     Promise.all(COLOR.map(n=>pixels(`${base}${n}-color.webp`,SIZE))),
     Promise.all(unique.map(n=>pixels(`${base}${n}-normal.webp`,SIZE))),
   ]);

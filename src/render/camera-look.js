@@ -2,16 +2,18 @@
 import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
 import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {env} from './environment.js';
+import {looks} from '../core/look.js';
 
 /**
  * Trial of a street camera, off unless a tool asks for it in the address: ?qa=1&camera=street for all of it, or some of its parts by
- * name (lens, meter, film, chroma), so that each can be judged alone; a number of FILM or METER may be set too (camera=street,white:2).
+ * name (lens, meter, film, chroma, cast), so that each can be judged alone (?look=, core/look.js, asks for the same parts); a number of FILM or METER may be set too (camera=street,white:2).
  */
-const PARTS=['lens','meter','film','chroma'];
+const PARTS=['lens','meter','film','chroma','cast'];
 export function asked(search=globalThis.location?.search ?? '') {
   const params=new URLSearchParams(search),names=params.has('qa')?(params.get('camera') ?? '').split(','):[];
   const set=Object.fromEntries(names.filter(n=>n.includes(':')).map(n=>n.split(':')).map(([k,v])=>[k,+v]).filter(([,v])=>Number.isFinite(v)));
-  return {...Object.fromEntries(PARTS.map(p=>[p,names.includes(p) || names.includes('street')])),set:o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,set[k] ?? v]))};
+  const on=looks(search);
+  return {...Object.fromEntries(PARTS.map(p=>[p,on.has(p) || names.includes(p) || names.includes('street')])),set:o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,set[k] ?? v]))};
 }
 const ON=asked();
 
@@ -43,12 +45,21 @@ vec3 ACESFilmicToneMapping( vec3 color ) {
   // An eye wide open sees little colour in the dark, and that blue.
   float most = max( color.r, max( color.g, color.b ) );
   color = mix( color, dot( color, vec3( .2126, .7152, .0722 ) ) * vec3( .76, .95, 1.62 ), .42 * smoothstep( 1.48, 1.74, toneMappingExposure ) * ( 1.0 - smoothstep( .02, .17, most ) ) * ( 1.0 - smoothstep( .15, .6, ( color.r - color.b ) / max( most, 1e-3 ) ) ) );
-  return saturate( color );
+${ON.cast?`  // Glass and white balance never leave grey quite grey: photographs of streets lean four to seven steps (Lab) to the green, this about half of that.
+  color *= vec3( .972, 1.011, .976 );
+`:''}  return saturate( color );
 }`;
 };
 
 // Reads six points. A lens is sharp in the middle and softer toward the corners, where its colours part by a hair and it is a little
 // darker; the sensor adds a fine grain, most in the darker tones. All of it is meant to be missed only when it is gone.
+// What a phone or a dash camera does instead: it draws the difference between neighbours out, in the tones the eye sees and never past a bound,
+// so that a wire against the sky gets no white seam. Less toward the corners. The same six points are read.
+const SHARP=/* glsl */`
+  vec3 eye=sqrt(max(c,vec3(0.))),near=sqrt(max(soft,vec3(0.)));
+  float edge=dot(eye-near,vec3(.2126,.7152,.0722));
+  eye=max(eye+clamp(edge*(.8-.7*r),-.08,.06),vec3(0.));
+  c=eye*eye;`;
 const LENS=/* glsl */`
 uniform float lensTurn;
 float lensNoise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
@@ -59,7 +70,7 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   vec3 c=inputColor.rgb;
   vec3 soft=texture2D(inputBuffer,uv+vec2(o.x,o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x,-o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x*.4,o.y)).rgb+texture2D(inputBuffer,uv+vec2(o.x*.4,-o.y)).rgb;
   soft=soft*.25;
-  c=mix(c,soft,${ON.lens?'.3*r':'.36+.4*r'});
+${ON.lens?SHARP:'  c=mix(c,soft,.36+.4*r);'}
 ${ON.chroma?'  // Cameras keep colour at half the size of light and dark.\n  c+=(soft-dot(soft,vec3(.2126,.7152,.0722)))-(c-dot(c,vec3(.2126,.7152,.0722)));\n':''}  c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
