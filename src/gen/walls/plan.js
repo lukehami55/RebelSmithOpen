@@ -75,13 +75,14 @@ function walkSide(e,list,side,{surface,built,inside,height,edges},least) {
     if (Math.max(Math.abs(height(x,z)-y),Math.abs(height(p.x+ux*(e.half+7),p.z+uz*(e.half+7))-y))<least) return null;
     const wide=surface(p.x+ux*(e.half+2.2),p.z+uz*(e.half+2.2))==='road';
     if (wide && theirs(p.x+ux*(e.half+2.2),p.z+uz*(e.half+2.2))) return null;
-    let edge=e.half;
+    let edge=e.half,shut=false;
     for (let d=e.half-.25;d<e.half+(wide?REACH+6:REACH);d+=.25) {
       const px=p.x+ux*d,pz=p.z+uz*d,kind=surface(px,pz);
-      if (built(px,pz)) break;
+      // A shop stands on its walk: level up to its wall.
+      if (built(px,pz)) {shut=d<edge+1.2;break;}
       if (kind==='sidewalk' || kind==='road' && d<Math.min(edge+.6,e.half+(wide?12:3))) edge=d+.125;
     }
-    return {p,ux,uz,edge};
+    return {p,ux,uz,edge,shut};
   });
   // A door's walk reads as a walk all the way to the house: the middle one of the neighbours says where the street's own walk ends.
   const middle=at.map((a,i)=>{
@@ -114,7 +115,7 @@ export function levelWalks(out,{bounds:[w,n],side:N,step},o) {
       let y=0,m=0;
       for (let k=Math.max(0,i-4);k<=Math.min(list.length-1,i+4);k++) {const c=1-Math.abs(k-i)/5;y+=(level[k][side>0?0:1]-level[i][side>0?0:1])*c;m+=c;}
       y=level[i][side>0?0:1]+(m?y/m:0);
-      const {p,ux,uz,edge}=a,last=edge+.7,far=last+2.6,cx=p.x+ux*(d0+far)/2,cz=p.z+uz*(d0+far)/2,r=(far-d0)/2+1;
+      const {p,ux,uz,edge}=a,last=edge+(a.shut?2.5:.7),far=last+2.6,cx=p.x+ux*(d0+far)/2,cz=p.z+uz*(d0+far)/2,r=(far-d0)/2+1;
       for (let j=Math.max(0,Math.ceil((cz-r-n)/step));j<=Math.min(N-1,Math.floor((cz+r-n)/step));j++) for (let c=Math.max(0,Math.ceil((cx-r-w)/step));c<=Math.min(N-1,Math.floor((cx+r-w)/step));c++) {
         const x=w+c*step,z=n+j*step,rx=x-p.x,rz=z-p.z,along=Math.abs(rx*p.dx+rz*p.dz),d=rx*ux+rz*uz;
         if (along>STEP*.75 || d<=d0 || d>=far) continue;
@@ -142,13 +143,15 @@ function* streetRuns(tile,o) {
         let q=null;
         if (a) {
           const d=a.edge+BACK,{p,ux,uz}=a,g=k=>[p.x+ux*k,p.z+uz*k],x=p.x+ux*d,z=p.z+uz*d;
-          const street=ground(...g(d-SIDE)),y1=height(...g(d+2.7)),y2=height(...g(d+6.4)),slope=(y2-y1)/3.7,near=height(...g(d-1)),rise=y1-Math.max(-.35,Math.min(.35,slope))*1.4-street,sign=Math.sign(rise) || 1;
+          const street=ground(...g(d-SIDE)),y1=height(...g(d+2.7)),y2=height(...g(d+6.4)),slope=(y2-y1)/3.7,near=height(...g(d-1)),first=y1-Math.max(-.35,Math.min(.35,slope))*1.4-street,sign=Math.sign(first) || 1;
+          // Steeper than earth lies as far as the profile goes, and people on both sides of it: a tall wall, smeared.
+          const sheer=(y2-street)*sign>5.4 && Math.abs(y1-street)>1.6,rise=sheer?sign*Math.min(5.5,.92*Math.abs(height(...g(d+4.5))-street)):first;
           // What a plain slope of the yard's own steepness would make of the same reach is no step.
           const over=Math.abs(y1-street)-Math.max(0,slope*sign)*3.4,peak=Math.max(Math.abs(y1-height(...g(d+.7))),Math.abs(height(...g(d+1.7))-height(...g(d-.3))),Math.abs(height(...g(d+.7))-near))/2;
           const last=run.at(-1);
           // Where as much again follows behind it, it is a bank that goes on.
-          if (Math.abs(rise)>=LEAST && over>=Math.max(.3,.45*Math.abs(y1-street)) && !(last && (last.x-x)**2+(last.z-z)**2<.25)) {
-            q={x,z,ux,uz,sign,rise:Math.abs(rise),peak,street,yard:street+rise,home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
+          if (Math.abs(rise)>=LEAST && (sheer || over>=Math.max(.3,.45*Math.abs(y1-street))) && !(last && (last.x-x)**2+(last.z-z)**2<.25)) {
+            q={x,z,ux,uz,sign,rise:Math.abs(rise),peak:sheer?1:peak,street,yard:street+rise,home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
             if (taken.near(x,z,4)) q.kind='stop';
           }
         }
@@ -371,7 +374,7 @@ function corners(walls,{surface,built}) {
   }
 }
 
-const GO=.17,RUN=.29;
+const GO=.17,RUN=.29,MOST=3.2;
 /**
  * Where a door's walk meets a wall: steps go up through it, cut into the ground behind, as long as the walk runs on straight for them.
  * Where they do not fit the wall comes down to the walk on both sides. Sets wall.stairs [{s,x,z,dx,dz (uphill),half,long,n,y0,y1}] and tapers.
@@ -384,6 +387,8 @@ function openings(wall,lines) {
     if (!line[i].kind) continue;
     let j=i;
     while (j<line.length-1 && line[j+1].kind) j++;
+    // Nobody cuts a garden's steps through a wall two floors high: the way to that door is round the other side.
+    if (line[i].yHigh-line[i].yLow>MOST) {i=j;continue;}
     const a=line[Math.max(0,i-1)],b=line[Math.min(line.length-1,j+1)],stairs=stairsAt(line,a.s-1,b.s+1,lines);
     if (stairs) wall.stairs.push(stairs);
     else gaps.push([line[i].s-.4,line[j].s+.4]);

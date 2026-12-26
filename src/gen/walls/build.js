@@ -138,10 +138,12 @@ function stairs(sink,wall,q,field) {
     }
   }
 }
-/** Any other walk to a door that climbs more than a foot takes on a ramp has steps where it is steep. */
+/** Any other walk of its own has steps where it climbs steeper than a foot takes on a ramp. */
 function walkSteps(tile,walls,field,sink,mine,count) {
   const kind=tile.surfaceAt,trim=sink.buf('bldgTrim'),grey=[.40,.385,.35],x=[FINISH.concrete,0],D=.3;
-  for (const {points,half} of tile.doorLines ?? []) for (let k=1;k<points.length;k++) {
+  // (A walk beside a street climbs as the street does, without steps.)
+  const paths=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && !l.beside && !l.path?.bridge);
+  for (const {points,half} of [...(tile.doorLines ?? []),...paths]) for (let k=1;k<points.length;k++) {
     const [ax,az]=points[k-1],[bx,bz]=points[k],l=Math.hypot(bx-ax,bz-az),dx=(bx-ax)/l,dz=(bz-az)/l,m=Math.floor(l/D);
     if (m<3 || !mine((ax+bx)/2,(az+bz)/2)) continue;
     const at=i=>{const px=ax+dx*i*D,pz=az+dz*i*D,s=kind(px,pz);return s!=='sidewalk' && s!=='path' || walls.some(w=>w.stairs.some(q=>Math.hypot(px-q.x-q.dx*q.long/2,pz-q.z-q.dz*q.long/2)<q.long/2+q.half))?null:field.height(px,pz);};
