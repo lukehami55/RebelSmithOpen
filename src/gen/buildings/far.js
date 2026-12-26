@@ -104,13 +104,13 @@ function farHouse(sink,p,tile) {
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
-  const lower=role=>role!=='front' && !style.wainscot?.round || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
+  const lower=(role,s)=>role!=='front' && !style.wainscot?.round || !wains || style.wainscot.mass && !s.pop?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
   // Under a porch the wall lies in shade.
   const shaded=(role,s)=>role==='front' && (s.inset===null || porchRoof && !s.porch);
   shell(sink,{place,solids,code:style.code,gabled:Boolean(style.gable),units:d.units && (face=>unitCuts(d,style,face)),base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
     role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
     colour:(role,s)=>{
-      const c=lower(role);
+      const c=lower(role,s);
       return shaded(role,s)?scale(c,.62):c;
     },
     split:(role,s)=>{

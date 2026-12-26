@@ -182,7 +182,7 @@ export function cornerBoards(sink,place,faces,solids,style,{base,width=.11,proud
 export function houseBands(style,{front,face,solid,floorLow=-.12,split=false}) {
   const out=[{to:floorLow,code:style.skirt ?? WALL.concrete,colour:style.foundation}];
   const isFront=face.side===front;
-  if (style.wainscot && (isFront || style.wainscot.round) && !solid.low0) out.push({to:Math.min(style.wainscot.height,solid.eave-.02),code:style.wainscot.code,colour:style.wainscot.colour});
+  if (style.wainscot?.mass?solid.pop:style.wainscot && (isFront || style.wainscot.round) && !solid.low0) out.push({to:Math.min(style.wainscot.height,solid.eave-.02),code:style.wainscot.code,colour:style.wainscot.colour});
   // A split level changes over its sunken floor.
   const storeyTop=solid.storeys===1.5?1.22:2.64;
   if (style.accent && solid.eave>3.6) out.push({to:storeyTop,code:style.code,colour:style.wall},{to:style.gable?solid.eave:undefined,code:style.accent.code,colour:style.accent.colour});

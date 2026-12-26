@@ -2,14 +2,17 @@
 // others wait, and everyone reads the answer back, whether it came or not: were one tile to get the
 // photograph and its neighbour the stand-in, every reading of a field, court or lake would differ
 // along their edge.
-// A miss holds for the visit: asked again later, a block could answer, and a tile made then would disagree along its edge with
-// neighbours already standing that read the mosaic. The records of a visit are filed under its id (the page names it at each new
+// What stands in for an answer that did not come is settled too, so that neighbours agree, but not for good: every tile that read it
+// says so (tile-source.js: degraded) and is made again out of sight (world/mend.js), and that asks for the right one again. So a
+// street ends as the same street whatever was slow or down when it was first made. The records of a visit are filed under its id (the page names it at each new
 // place, the same for every worker) and only ever added to while it lasts: a worker that hears of the place late clears what is
 // left of earlier visits, never what another worker has settled in this one.
 // A photograph is kept for later visits when colour and infrared both came from one survey: for good when that is the one every visit
 // should read (imagery.js: the preferred survey), and for a week when it had truly failed and another answered. So a place looks the
 // same when one comes back, as its finished tiles do (world/finished-tiles.js keeps those a week too), and no stand-in lasts longer.
 // (rebelsmith-photo-1 was filled by a race of three servers, two of them an older survey, so it is dropped unread.)
+// An answer that did not come (UNKNOWN: not the same as nothing there, null) is not asked for again for so long, ms.
+export const UNKNOWN=undefined,RETRY=20000;
 const WEEK=7*864e5,STORE='rebelsmith-photo-2',VISIT='rebelsmith-photo-visit-1',MISS='rebelsmith-photo-miss-2',KEEP=700;
 let visit='';
 export const currentVisit=()=>visit;
@@ -62,30 +65,38 @@ export async function heldPair(name,id,preferred) {
   const held=exception ?? kept;
   if (!held) return null;
   const from=held.headers.get('x-from'),split=Number(held.headers.get('x-rgb')),length=Number(held.headers.get('x-length'));
-  if (exception && from==='none') return remember(url,{rgb:null,cir:null},id);
+  // sure: this is the photograph every visit should read here; no survey that ought to come first failed to answer.
+  const sure=held.headers.get('x-sure')==='1' || from===preferred && split<length,at=Number(held.headers.get('x-at') ?? 0);
+  if (exception && from==='none') return remember(url,{rgb:null,cir:null,sure,at},id);
   const old=Date.now()-Number(held.headers.get('x-at') ?? 0)>WEEK;
   if (!from || !(split>0 && split<=length) || (!exception && (split===length || from!==preferred && old))) return null;
   const body=await held.blob().catch(()=>null);
   if (body?.size!==length) return null;
   const part=(start,end)=>Object.assign(body.slice(start,end,'image/jpeg'),{from});
-  return remember(url,{rgb:part(0,split),cir:split<length?part(split,length):null,stamp:held.headers.get('x-stamp')},id);
+  return remember(url,{rgb:part(0,split),cir:split<length?part(split,length):null,stamp:held.headers.get('x-stamp'),sure,at},id);
 }
 
-/** A complete pair lasts, one from another survey than the preferred for a week. Anything else, including a settled miss, belongs to one visit. */
-export async function agreedPair(name,preferred,fetchPair,signal,giveUp) {
-  const id=visit,read=()=>heldPair(name,id,preferred);
+/**
+ * A complete pair lasts, one from another survey than the preferred for a week. Anything else, including a settled miss, belongs to one visit.
+ * again: for a tile made again: what only stands in is asked for once more (fetchPair gets it), and given up for the right one alone.
+ */
+export async function agreedPair(name,preferred,fetchPair,signal,giveUp,{again=false}={}) {
+  const id=visit,read=()=>heldPair(name,id,preferred),settled=pair=>pair && (pair.sure || !again || Date.now()-pair.at<RETRY);
   const found=await read();
-  if (found) return found;
+  if (settled(found)) return found;
   return locked(`naip:${name}`,signal,async ()=>{
     const held=await read();
-    if (held) return held;
+    if (settled(held)) return held;
     signal.throwIfAborted();
     let pair;
-    try {pair=await fetchPair();} catch (error) {
+    try {pair=await fetchPair(held);} catch (error) {
       signal.throwIfAborted();
-      if (!giveUp(error)) throw error;
-      pair={rgb:null,cir:null};
+      if (!held && !giveUp(error)) throw error;
+      // none: every survey answered, and has nothing here.
+      pair=held?{...held,sure:Boolean(error.none)}:{rgb:null,cir:null,sure:Boolean(error.none)};
     }
+    if (held && !pair.sure && !(pair.rgb && !held.rgb)) return remember(url0(id,name),{...held,at:Date.now()},id);
+    pair.at=Date.now();
     const {rgb,cir}=pair,lasting=Boolean(rgb?.from) && cir?.from===rgb.from;
     const body=new Blob(cir?[rgb,cir]:rgb?[rgb]:[]);
     // The same service can publish a new flight at the same URL. Fingerprint the bytes once on write.
@@ -93,23 +104,29 @@ export async function agreedPair(name,preferred,fetchPair,signal,giveUp) {
       const hash=await crypto.subtle.digest('SHA-256',await body.arrayBuffer());
       pair.stamp=[...new Uint8Array(hash,0,12)].map(b=>b.toString(16).padStart(2,'0')).join('');
     }
-    const headers={'x-from':rgb?.from ?? 'none','x-rgb':String(rgb?.size ?? 0),'x-length':String(body.size),'x-stamp':pair.stamp ?? '','x-at':String(Date.now())};
-    const store=await opened(lasting?STORE:VISIT),url=address(`${id}/${name}`);
+    const headers={'x-from':rgb?.from ?? 'none','x-rgb':String(rgb?.size ?? 0),'x-length':String(body.size),'x-stamp':pair.stamp ?? '','x-at':String(pair.at),'x-sure':pair.sure?'1':'0'};
+    const store=await opened(lasting?STORE:VISIT),url=url0(id,name);
     signal.throwIfAborted();
     const written=await store?.put(lasting?address(name):url,new Response(body,{headers})).then(()=>true,()=>false);
+    // What stood in for it in this visit would be read before it.
+    if (held && written && lasting) await (await opened(VISIT))?.delete(url).catch(()=>{});
     if (written && lasting && Math.random()<.04) await prune(store);
     return remember(url,pair,id);
   });
 }
 
-// Single-file crop evidence has no alternative survey.
+const url0=(id,name)=>address(`${id}/${name}`);
+
+/** One file with no alternative: its blob, null where the service says it has nothing, or UNKNOWN while it does not answer. */
 export async function agreedPhoto(name,fetchBlob,signal,giveUp=()=>false) {
   const url=address(name),miss=missOf(name);
   const [store,misses]=await Promise.all([opened(STORE),opened(MISS)]);
   const held=await store?.match(url).catch(()=>null);
   if (held) return held.blob();
-  if (await misses?.match(miss).catch(()=>null)) return null;
-  let blob=null;
+  const missed=await misses?.match(miss).catch(()=>null);
+  if (missed && missed.headers.get('x-none')==='1') return null;
+  if (missed && Date.now()-Number(missed.headers.get('x-at'))<RETRY) return UNKNOWN;
+  let blob=UNKNOWN;
   try {blob=await fetchBlob();} catch (error) {
     signal.throwIfAborted();
     if (!giveUp(error)) throw error;
@@ -119,29 +136,32 @@ export async function agreedPhoto(name,fetchBlob,signal,giveUp=()=>false) {
     await store.put(url,new Response(blob)).catch(()=>{});
     if (Math.random()<.04) await prune(store);
   }
-  if (!blob) await misses?.put(miss,new Response('')).catch(()=>{});
+  if (!blob) await misses?.put(miss,new Response('',{headers:{'x-none':blob===null?'1':'0','x-at':String(Date.now())}})).catch(()=>{});
   return blob;
 }
 
 /**
- * A picture made of the mosaic (its tiles are kept, so it is the same bytes each time it is made), or null where this visit has
- * gone without it: settled once for every worker. Never had, it is not asked for again this visit, so nothing made later differs
- * from what stands. Had, a failure is thrown to be tried again, never taken for an answer.
+ * A picture made of the mosaic (its tiles are kept, so it is the same bytes each time it is made), null where the mosaic has none, or
+ * UNKNOWN while it does not answer: settled for every worker at once, and asked again after a while. Had, a failure is thrown to be
+ * tried again, never taken for an answer.
  */
 export async function agreedMosaic(name,make,signal) {
   const url=missOf(`mosaic/${name}`),misses=await opened(MISS),read=async ()=>(await misses?.match(url).catch(()=>null))?.headers.get('x-had') ?? null;
-  const known=await read();
+  const known=await read(),wait=v=>v?.startsWith('?') && Date.now()-Number(v.slice(1))<RETRY;
   if (known==='0') return null;
+  if (wait(known)) return UNKNOWN;
   if (known==='1') return make();
   return locked(`mosaic:${url}`,signal,async ()=>{
     const now=await read();
     if (now==='0') return null;
-    let out=null;
+    if (wait(now)) return UNKNOWN;
+    let out=UNKNOWN;
     try {out=await make();} catch (error) {
       signal.throwIfAborted();
       if (now==='1') throw error;
+      if (error.none) out=null;
     }
-    if (now!=='1') await misses?.put(url,new Response('',{headers:{'x-had':out?'1':'0'}})).catch(()=>{});
+    if (now!=='1') await misses?.put(url,new Response('',{headers:{'x-had':out?'1':out===null?'0':`?${Date.now()}`}})).catch(()=>{});
     return out;
   });
 }

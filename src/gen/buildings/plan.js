@@ -679,7 +679,7 @@ export function streetGrade(obs,reg,side,tile,kind) {
   if (!obs?.good || obs.flat || !tile.rawHeight || !['house','townhouse','rowhouse','tripledecker'].includes(kind)) return obs;
   const d=Math.min(3.2,frontRise(obs,reg,side,tile));
   if (!(d>.6) || obs.eave-d<2.3) return obs;
-  return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),street:d};
+  return {...obs,ground:obs.ground+d,eave:obs.eave-d,ridge:obs.ridge-d,p95:obs.p95-d,planes:obs.planes.map(q=>({...q,c:q.c-d})),dots:obs.dots?.map(([u,v,y])=>[u,v,y-d]),street:d};
 }
 /** How much higher the yard before the street side stands than the ground a roof was measured from. */
 function frontRise(obs,reg,side,tile) {
@@ -786,6 +786,7 @@ function strip(p) {
   const {cx,cz,angle}=p.reg.frame;
   p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
   delete p.random;
+  if (p.obs?.dots) p.obs={...p.obs,dots:null};
 }
 /** A recipe ready for assembly. */
 export function hydrate(p) {
