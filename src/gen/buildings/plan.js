@@ -397,6 +397,7 @@ function trade(records,places) {
       const t=tenant(sole.place);
       r.biz={anchor:t,tenants:[t],centre:'',fuel:Boolean(biz?.fuel) || sole.type==='fuel'};
       r.premises=sole.type;
+      if (sole.type==='clinic') r.clinic=true;
       continue;
     }
     if (!biz) continue;
@@ -572,6 +573,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
+  if (r.premises==='library') p.branch='library';
+  if (r.premises==='storage' || r.premises==='dealer') p.premises=r.premises;
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];

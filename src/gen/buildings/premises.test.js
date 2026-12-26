@@ -54,3 +54,43 @@ test('an untagged hall with a school recorded in it is a school, a music school 
   assert.equal(schoolHouse(r,[{...pin,x:120}]),false);
   assert.equal(schoolHouse(record('warehouse',90,50,{},{kind:'warehouse'}),[pin]),false);
 });
+
+
+test('a place with the whole footprint has a use even without a building tag',()=>{
+  const sites=[
+    ['library','Hill Public Library','library','civic'],
+    ['dialysis_clinic','River Kidney Care','clinic','civic'],
+    ['used_auto_dealer','North Auto Sales','dealer','retail'],
+    ['car_wash','Main Car Wash','carwash','pad'],
+    ['self_storage_facility','City Self Storage','storage','warehouse'],
+  ];
+  for (const [category,name,type,kind] of sites) {
+    const r=record('warehouse',28,20),p=place(category,name);
+    assert.deepEqual(one(r,p),{type,kind,place:p});
+    assert.equal(one(record('house',28,20,{},{kind:'house'}),p),null);
+    assert.equal(one(r,{...p,confidence:.48}),null);
+  }
+});
+
+test('the premises and its occupants must agree',()=>{
+  const r=record('strip',30,23),p=place('public_health_clinic','Ridge Health Clinic');
+  const tenant=place('family_practice','Family Practice'),shop=place('grocery_store','Corner Foods');
+  assert.equal(one(r,tenant,p).type,'clinic');
+  assert.equal(one(r,tenant,p,shop),null);
+  assert.equal(one(r,shop,p,tenant),null);
+  assert.equal(one(r,place('library','Little Free Library')),null);
+  assert.equal(one(record('office',22,22,{},{name:'Federal Archives'}),place('library','Downtown Library')),null);
+  assert.equal(one(r,place('auto_dealer','East Auto Sales'),place('automotive_repair','Cedar Auto Repair'))?.type,'tyres');
+  assert.equal(one(record('civic',20,20,{height:19}),p),null);
+});
+
+test('a displaced pin on a paved lot must pick one building unambiguously',()=>{
+  const r=record('house',20,12,{lot:{parking:.2}}),p=place('library','Town Library',{x:22});
+  const other=record('office',18,20,{},{id:'b2',box:[24,0,42,20]});
+  other.reg.ring=box(24,0,18,20);
+  assert.equal(one(r,p).type,'library');
+  assert.equal(premisesOf([r,other],[p]).size,0);
+  assert.equal(premisesOf([other,r],[p]).size,0);
+  assert.equal(one(record('house',20,12,{zone:{residential:true}}),p),null);
+  assert.equal(one({...r,parts:{solids:[{y0:5}]}},p),null);
+});
