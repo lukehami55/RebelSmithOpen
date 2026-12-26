@@ -1,11 +1,11 @@
 // Roof coverings. uv is in surface metres: x along the eave, y up the slope.
 import * as THREE from 'three';
-import {surfaceMaterial} from './common.js';
+import {LAP,LAPS,surfaceMaterial} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying float vRoofA;
-// What years leave on a flat roof, in cells so that most of it stays clean. x: the dirt a puddle left as it dried, strongest in rings at
+${LAPS?LAP:''}// What years leave on a flat roof, in cells so that most of it stays clean. x: the dirt a puddle left as it dried, strongest in rings at
 // its edge; y: a mended patch, square to the rolls; z: its shade; w: the bead round it. wet, mend: the shares of cells that have one.
 vec4 roofWear(vec2 p,float seed,float px,float wet,float mend) {
   float shown=1.-smoothstep(.5,2.2,px),edge=max(px,.02);
@@ -50,11 +50,11 @@ const SURFACE=/* glsl */`
     // the individual cutouts have disappeared at driving distance.
     float pack=bHash(vec2(floor(p.x/.94+.5*mod(floor(y/2.),2.)),floor(y/2.))+seed*27.);
     float blend=1.-smoothstep(.23,.86,max(w*.5,fw.x/.94));
-    tone*=.86+(h-.5)*.41*k+(pack-.5)*.19*blend;
+    tone*=.86+(h-.5)*${LAPS?'.5':'.41'}*k+(pack-.5)*${LAPS?'.3':'.19'}*blend;
     tone*=1.-tab*.1*k;
     // Shadow line where the course above ends, deeper under the laminated tabs.
-    float lap=bStripe(y,.86,.99,w);
-    tone*=1.-lap*mix(.36,.26+.2*tab,k);
+    float lap=bStripe(y,${LAPS?'.93':'.86'},.99,w);
+    ${LAPS?'tone*=1.-lap*.45;gSun*=1.-lapShade(y,e,.004+.005*tab*k+.0025*(1.-k),w);':'tone*=1.-lap*mix(.36,.26+.2*tab,k);'}
     tone*=1.-bLine(x,.035,fw.x/.17)*.12*k;
     float grit=px<.006?bHash(floor(p*260.)):.5;
     tone*=1.+(grit-.5)*.3*(1.-smoothstep(.0015,.006,px));

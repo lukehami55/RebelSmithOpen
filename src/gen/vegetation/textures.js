@@ -63,6 +63,17 @@ function keepCoverage(data,target) {
   return out;
 }
 
+/** Leaves finer than a texel lie in tufts, some in the sun and some behind: of the light and dark of a crown (surface.b, sprays.js) each doubling
+ *  of the distance takes a tenth, as photographs from 3 to 150 m have it, where a plain mean of the texels would take half. */
+function keepDepths(level,l,first) {
+  let n=0,sum=0,square=0;
+  for (let k=2;k<level.length;k+=4) {const v=level[k];if (v<51) continue;n++;sum+=v;square+=v*v;}
+  if (n<8) return first;
+  const mean=sum/n,spread=Math.sqrt(Math.max(square/n-mean*mean,1e-3));
+  if (l) {const k=Math.min(4,Math.max(1,first*.9**l/spread));for (let i=2;i<level.length;i+=4) if (level[i]>=51) level[i]=Math.max(51,Math.min(255,mean+(level[i]-mean)*k));}
+  return first ?? spread;
+}
+
 function arrayTexture(size,depth,srgb) {
   const levels=mipCount(size),mips=[];
   for (let l=0;l<levels;l++) {const s=size>>l;mips.push({data:new Uint8Array(s*s*4*depth),width:s,height:s,depth});}
@@ -129,11 +140,12 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
       albedo.mips[l].data.set(kept,layer*s*s*4);
       if (s>1) data=halve(data,s);
     }
-    bleed(sdata,[128,128,160]);
+    bleed(sdata,[128,128,160]);let depths;
     for (let k=0;k<sdata.length;k+=4) sdata[k+3]=255;
     for (let l=0;l<surface.mips.length;l++) {
       const s=surfaceSize>>l,level=sdata.slice();
       for (let k=0;k<s*s;k++) level[k*4+3]=opaque?255:bare[k];
+      if (spray) depths=keepDepths(level,l,depths);
       surface.mips[l].data.set(level,layer*s*s*4);
       if (s>1) {sdata=halve(sdata,s);bare=shrink(bare,s);}
     }

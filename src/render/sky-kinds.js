@@ -6,17 +6,22 @@ import {COVER} from './sky-cover.js';
 // direct: what of the sun comes through. more: how much light the sky itself gives beside a bare blue one. veil: how far that light
 // has lost its blue. air: how much thicker than on a clean day the air is. wet: rain that has just gone, still lying. relief: how much
 // more its cloud is made to tell dark from light than in the picture, whose maker had evened it out. of: whose picture it is, if not its own;
-// milk: how far the horizon has gone white in it.
+// milk: how far the horizon has gone white in it. relief, milk: on trial (?look=sky) `trial` puts others in their place.
+// held: how much light its middle may lay on the film, meter and gain together, however far the meter opens (on trial). A camera in dark woods opens up twofold and
+// more; ours then burnt every cloud to blank white, where a phone holds the sky at nearly one brightness and shows the grey undersides. The
+// numbers put the middle of each sky where street photographs of its kind have it (a white one stays blank there too).
+// neutral: how far the colour of the light its picture was taken in is drawn out of its cloud (on trial): rain cloud is never yellow at noon.
+// two: there is a second picture of it, and on what share of its days that one stands over a place.
 export const SKIES={
-  fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0},
-  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0},
-  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0},
-  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0},
-  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9},
-  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45},
-  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45},
-  white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1},
-  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5},
+  fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:1.63,trial:{milk:.2}},
+  clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:2.45,trial:{milk:.15}},
+  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:1.68,two:.5,trial:{milk:.2}},
+  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,two:.6,trial:{relief:1.35,milk:.25}},
+  grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,relief:1.9,held:1.91},
+  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
+  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3}},
+  white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5,held:1.1,trial:{relief:1.2,neutral:.85}},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.
@@ -55,12 +60,13 @@ export function oddsAt(lat,lon,day) {
   return odds;
 }
 
-/** {name, mirror}: the sky of a place at a time of year (phase 0..1). Height is left out: it is learnt late, and the sky must not change then. */
+/** {name, mirror, other}: the sky of a place at a time of year (phase 0..1), and whether it is the second picture of its kind. Height is left out: it is learnt late, and the sky must not change then. */
 export function skyAt(lat,lon,phase) {
   // Weather is wider than a town: a quarter of a degree shares it, so the next address down the road has the same day.
   const x=Math.round(lat*4),z=Math.round(lon*4),day=Math.round((((phase%1)+1)%1)*365)%365,pick=n=>hashPoint(x,z,n*1009+day)/2**32;
   const odds=Object.entries(oddsAt(x/4,z/4,day));
   let at=pick(1),i=0;
   while (i<odds.length-1 && (at-=odds[i][1])>=0) i++;
-  return {name:odds[i][0],mirror:pick(2)<.5?-1:1};
+  const name=odds[i][0];
+  return {name,mirror:pick(2)<.5?-1:1,other:pick(3)<(SKIES[name].two ?? 0)};
 }
