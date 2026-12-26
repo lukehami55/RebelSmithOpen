@@ -1,5 +1,6 @@
 // Main-thread materials for near/mid/far foliage: colour, depth prepass and shrub
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
+import {look} from '../../core/look.js';
 import * as THREE from 'three';
 import {AMBIENT,BARE_KEEP,BARE_SHARE,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LEAF_COVER,LIGHT,SEASON,SHED,SPRAY,TURN,TWIG,TWIG_FILL,WIRE} from './glsl.js';
 import {LAYER} from './layers.js';
@@ -42,7 +43,7 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
 const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iPlace.w));\n';
 // A grown tree or bush (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
 /** How much more of a tree stays with distance while it is bare: many fine twigs, for few grown large are strokes of a brush. */
-export const WOOD_STAYS='1.6';
+export const WOOD_STAYS=look.has('crowns')?'2.6':'1.6';
 /** In leaf the sprays reach a little further than they grew: a summer crown closes. */
 export const LEAF_FULL='.1';
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;

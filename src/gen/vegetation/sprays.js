@@ -124,7 +124,7 @@ function winter(m,k,at,l,main) {
 
 /**
  * ?look=crowns: the end of a real bare branch, a line that forks, and not all that could have borne a leaf. The winter above hides a seventh of its
- * card, and fourteen hundred cards of it are balls of fuzz with nothing between them and the limbs; this hides a fortieth (some seven metres of twig
+ * card, and fourteen hundred cards of it are balls of fuzz with nothing between them and the limbs; this hides a fourteenth (some twelve metres of twig
  * on a square metre), each fork about .6 as thick, all bent toward the light. Its own kind (BARE), so that no leafy shoot shows with it.
  */
 const BARE=-2;
@@ -136,14 +136,14 @@ export function bareTwig(m,k,random) {
     return line;
   };
   const on=(line,t)=>{const f=Math.min(line.length-1.001,t*(line.length-1)),i=Math.floor(f),a=line[i],b=line[i+1],u=f-i;return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,0],d:norm([b[0]-a[0],b[1]-a[1],0])};};
-  const main=grow([0,0,0],[0,1,0],S*.95,.0058,.0018,7,J(.3),.12);
-  for (let i=0;i<7;i++) {
-    const t=.1+.85*(i+.8*random())/7,s=i%2?1:-1,{p,d}=on(main,t),l=S*(.56-.34*t)*(.6+.6*random()),a=s*(.55+.4*random()),line=grow(p,turn(d,a),l,.0032,.0017,4,-a*.55,.22);
+  const main=grow([0,0,0],[0,1,0],S*.95,.0105,.0028,7,J(.3),.12);
+  for (let i=0;i<9;i++) {
+    const t=.1+.85*(i+.8*random())/9,s=i%2?1:-1,{p,d}=on(main,t),l=S*(.56-.34*t)*(.6+.6*random()),a=s*(.55+.4*random()),line=grow(p,turn(d,a),l,.0058,.0026,4,-a*.55,.22);
     if (line.length<2) continue;
-    const n=Math.max(1,Math.round(3*l/S/.4));
+    const n=Math.max(1,Math.round(2.6*l/S/.4));
     for (let q=0;q<n;q++) {
-      const u=.2+.75*(q+.7*random())/n,e=q%2?1:-1,at=on(line,u),b=e*(.45+.45*random()),fine=grow(at.p,turn(at.d,b),l*(.55-.25*u)*(.6+.8*random()),.0017,.0012,3,-b*.5,.22);
-      if (fine.length>2 && random()<.4) {const f=on(fine,.3+.4*random());grow(f.p,turn(f.d,-e*(.4+.4*random())),l*.2,.0013,.001,2,0,.2);}
+      const u=.2+.75*(q+.7*random())/n,e=q%2?1:-1,at=on(line,u),b=e*(.45+.45*random()),fine=grow(at.p,turn(at.d,b),l*(.55-.25*u)*(.6+.8*random()),.0025,.0016,3,-b*.5,.22);
+      if (fine.length>2 && random()<.55) {const f=on(fine,.3+.4*random());grow(f.p,turn(f.d,-e*(.4+.4*random())),l*.2,.0016,.0012,2,0,.2);}
     }
   }
 }

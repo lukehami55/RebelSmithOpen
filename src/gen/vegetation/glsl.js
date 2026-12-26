@@ -132,7 +132,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.086,.075,.061):c==5.||c==6.?vec3(.078,.071,.056):vec3(.083,.079,.066))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.086,.075,.061):c==5.||c==6.?vec3(.078,.071,.056):vec3(.083,.079,.066))*(.8+.4*fract(code))${look.has('crowns')?'*.62':''});}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.

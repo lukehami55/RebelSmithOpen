@@ -311,7 +311,7 @@ function winterLimbs(out,tree,kind,shade) {
       return joints;
     };
     const d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.15+kind.up*.6)),step=R*(.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
-    const joints=grow(o.p,d,Math.min(o.r*.9+.004,thick*(.8+.6*random())),0,step,5,ao),fork=joints[Math.min(1+Math.floor(random()*2),joints.length-1)];
+    const joints=grow(o.p,d,Math.min(o.r*.9+.004,thick*(1.05+.7*random())),0,step,5,ao),fork=joints[Math.min(1+Math.floor(random()*2),joints.length-1)];
     if (fork) {const [p,e,r,at]=fork;grow(p,norm(add(e,perpendicular(e,random()*6.28),.75)),r*.68,at,step*.72,3,ao);}
   });
 }
