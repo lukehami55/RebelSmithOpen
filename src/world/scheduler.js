@@ -100,6 +100,8 @@ export function chooseWorker(tx,tz,loads,homes,limit,slack=1) {
  * the second one of a worker holds the player up while others have done. So the nearest tiles, as many as there are workers, get one each;
  * those further off, which may turn out not to be needed, wait behind them. Only a tile whose sources are still on their way is handed on
  * (later, a survey would be read anew, which takes as long as the wait), and not twice. jobs: those waited for; moved: keys handed on before.
+ * With all of them asked for, one that has its sources but lies behind another being built may be made by a worker that has nothing left to
+ * do as well (race): whichever of the two begins to build it first goes on.
  */
 export function overfull(jobs,workers,moved) {
   const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done').sort((a,b)=>a.gap-b.gap),first=new Set();
@@ -111,7 +113,10 @@ export function overfull(jobs,workers,moved) {
   }
   let worker=-1;
   if (job) for (let i=0;i<workers;i++) if (!first.has(i) && (worker<0 || loads[i]<loads[worker])) worker=i;
-  return worker<0?null:{job,worker};
+  if (worker>=0) return {job,worker};
+  worker=loads.indexOf(0);
+  job=worker<0?null:mine.find(j=>j.stage==='evidence' && !moved.has(`race ${j.key}`) && mine.some(o=>o.worker===j.worker && o.stage==='build'));
+  return job?{job,worker,race:true}:null;
 }
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 

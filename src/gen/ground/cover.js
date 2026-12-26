@@ -19,7 +19,6 @@ import {mownOf} from './mown.js';
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
 const UNKNOWN=0,SHADE=254,CANOPY=255;
-const GARDEN=15;
 
 // Far off there is no window to share figures in: these hold for the cached mosaic everywhere.
 const FAR={paved:-.02,turf:.2,light:122,cast:0,fresh:0};
@@ -207,17 +206,23 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
-  // Round a house the grass is cut under the trees too: no forest floor within GARDEN metres of its walls, whatever crowns meet over it.
-  const garden=yard && mown?i=>{const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;return yard(x,z)<GARDEN && mown.home(x,z)>0;}:()=>false;
-  if (yard && mown) for (let i=0;i<data.length;i++) if (woods.data[i] && data[i]===CANOPY && garden(i)) woods.data[i]=0;
-  inherit(grid,woods,rest,garden);
+  // The ground's own green beside the roads (verge.js); crowns and shade hide it.
+  if (step===1 && tile.surfaceAt) for (let i=0;i<data.length;i++) if (data[i]===CANOPY || data[i]===SHADE) veg[i]=NaN;
+  // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
+  // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
+  inherit(grid,woods,rest,i=>{
+    if (step>4 || !mown) return step>4?0:+!!parks.data[i];
+    if (parks.data[i]) return 1;
+    const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
+    return mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0?2:0;
+  });
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
     woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
   const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,fields,woods,beach,marsh,
     warm,lum,veg,span,paved,texture,fresh,cast,condition,surfaceAt:tile.surfaceAt}):null;
-  return {grid,condition,lie,verge,finish};
+  return {grid,condition,lie,verge,finish,green:veg};
 }
 
 // Keep coherent differences that a vote on broad land-cover classes loses.
@@ -421,8 +426,11 @@ function mapped(tile,grid,base,condition,lie) {
   set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
-// Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
-function inherit(grid,woods,rest,garden) {
+// Ground under crowns and in shade takes the class around it; deep canopy is forest floor. But where somebody mows, and in parks, crowns are
+// a street's or a garden's though they close over it: grass, unless the map says wood or they run on unbroken: nobody mows deep in there.
+// kept(i): 2 where somebody mows, 1 where only the map says park. Where no open ground is near, a park's crowns are its wood.
+const SHADED=9;
+export function inherit(grid,woods,rest,kept=()=>0) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -432,7 +440,10 @@ function inherit(grid,woods,rest,garden) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !garden(j))?CLASS.forest:data[i];
+    const deep=data[j]===CANOPY && depth[j]>3.6;
+    if (data[j]===CANOPY && woods.data[j] && depth[j]>2 || deep && !(depth[j]<SHADED && kept(j))) data[j]=CLASS.forest;
+    // A bare spot at the rim (often only dark road edge) says nothing of what is kept further in.
+    else data[j]=deep && (data[i]===CLASS.soil || data[i]===CLASS.gravel)?rest(j):data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,
@@ -443,7 +454,7 @@ function inherit(grid,woods,rest,garden) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && !garden(i)?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || depth[i]>=SHADED || kept(i)<2)?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.
@@ -541,7 +552,7 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
 // swale. Use the finished road outline so the band follows junctions too.
 // Only the cover weights change. No new geometry or continuous ditch on
 // the height field; the actual survey determines where the low spots are.
-export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
+export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance,beside=null) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
   const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
@@ -555,7 +566,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
     const i=offset+r*cols+k,d=road.data[i],cls=data[i];
     const wide=highway?.data[i];
-    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
+    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest && d>6 || cls>=CLASS.sand) continue;
     const x=w+k+.5,z=n+r+.5;
     // A walk, driveway, lot or other intervening surface ends the shoulder.
     if (clearance(x,z)<=d-1) continue;
@@ -565,28 +576,35 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const fall=Math.max((west+east+north+south)*.25-y,made && !wide?(made(x-3,z)+made(x+3,z)+made(x,z-3)+made(x,z+3))*.25-made(x,z):-1);
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
-    const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
+    const low=ramp(fall,-.06,.18),turf=!arid && cls<=CLASS.forest,grassy=turf && !wide;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
-    const town=grassy && mown?mown.town(x,z):0,soft=.7-.25*town;
-    // Wider where they pull off, a hand where nobody does, the same on both sides of a tile's seam.
-    const [X,Z]=fixedOf(x,z,tile.origin),pull=.85+.45*Math.sin(X*.061+1.3*Math.sin(Z*.043))*Math.sin(Z*.057+.7);
-    const width=grassy?(1-.25*low)*(1-.7*town)*(town<.4?pull:1):1.3+.65*low;
+    const town=grassy && mown?mown.town(x,z):0,yard=grassy && mown?Math.min(1,Math.max(0,mown.home(x,z)/2)):0,soft=(.7-.25*town)*(1-.6*yard);
+    // How wide it lies bare there and how thin the grass behind it stands: verge.js.
+    const seen=beside?.at(x,z),thin=(seen?.thin ?? .5*Math.exp(-d/2.5))*(1-.5*town)*(1-yard);
+    const width=grassy?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      const cut=(1-ramp(d,2.5,3.7))*(1-town),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      // (Along the lesser roads that is once or twice a year: there it stands nearly up to the grit.)
+      const mow=seen && seen.slow?1.1:2.5,cut=(1-ramp(d,mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
       put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
+    }
+    // Salt, grit and the plough: what grows next to the paving is thin and half of it straw, and the earth shows between.
+    if (turf) {
+      const v=Math.round(a[o]*thin*.72);
+      a[o]-=v;a[o+1]+=v;
+      condition[o/4]=Math.round(condition[o/4]*(1-.5*thin));
     }
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town));
+    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
-    const ditch=bank*(1-stone),keep=1-stone-ditch;
+    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*.3*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
-      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:arid && t===0?ditch:0));
+      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:t===0?(arid?ditch:0)+earth:0));
     }
   }
 }

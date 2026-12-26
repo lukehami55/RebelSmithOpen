@@ -1,6 +1,6 @@
 // Draws all resident vegetation. Distance alone decides what is drawn: ranges are
 // fixed, buffers grow instead of capping, and the shader thins every model (glsl.js vegGrown).
-// Impostors are static per tile; only the close tiers are refilled each frame.
+// Impostors are static per tile; only the close tiers are refilled, in every frame in which the eye, the year or a plant changed.
 import * as THREE from 'three';
 import {STRIDE} from '../../core/packets.js';
 import {measureAmbient} from './ambient.js';
@@ -132,6 +132,10 @@ export class VegetationLod {
     // Of each: x, y, z and the square of the distance past which nothing of it is drawn or casts. Ten thousand cells are looked over every
     // frame, and nearly all are too far: one array instead of as many objects.
     this.places=new Float64Array(0);this.placed=null;
+    // The numbers of those that can come into reach before the eye has gone CELL metres from where they were picked out: see near().
+    this.close=[];this.closeAt=new THREE.Vector3(Infinity);
+    // Counts what is done to the plants (changed()), and what the rows in the pools were last chosen for.
+    this.edits=0;this.chosen={edits:-1,numbers:new Float64Array(37)};
     // The same cells by the 32 m square they stand in, each with its number in the order they came: see about().
     this.squares=new Map();
     this.serial=0;
@@ -240,12 +244,16 @@ export class VegetationLod {
       list.push({tile:key,kind,data,count,x,y,z,r:Math.hypot(e-x,top-y,s-z),reach:kind.reach*stretch,square,serial:this.serial++});
     }
     this.cells.push(...list);
+    this.changed();
     for (const c of list) {const all=this.squares.get(c.square);if (all) all.push(c);else this.squares.set(c.square,[c]);}
     const meshes=[];
     if (near.length) meshes.push(this.impostors(key,near,this.prototypes.impostor.material));
     if (distant.length) meshes.push(this.impostors(key,distant,this.prototypes.impostor.farMaterial));
     this.tiles.set(key,{meshes});
   }
+
+  /** Everything that puts plants in, takes them out or alters their rows says so here: while the eye rests, nothing else is looked at. */
+  changed() {this.edits++;}
 
   stretch(form,scaleY) {return Math.min(1.3,Math.max(.5,form.height*scaleY/form.reference));}
 
@@ -375,6 +383,7 @@ export class VegetationLod {
       if (!all.length) this.squares.delete(c.square);
     }
     this.cells=kept;
+    this.changed();
   }
 
   /** The cells that can hold a plant within `reach` metres of a point, in the order they came. Fires ask this for each burning thing. */
@@ -452,6 +461,13 @@ export class VegetationLod {
       mesh.visible=mesh.castShadow || (far?(d+radius>=horizon.x || this.late.has(key)) && d-radius<=limit.y:d-radius<=horizon.y);
     }
     uniforms.uTime.value=time%3600;
+    if (!this.moved(camera,uniforms)) {
+      // The rows are what they were. The passes over the pools may have been left halfway by whoever drew last.
+      for (const p of this.pools) p.flush(true);
+      for (const p of this.casters) p.flush(false);
+      this.stats.ms=performance.now()-started;
+      return;
+    }
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
     const {sphere,frustum,buckets}=this;
@@ -461,8 +477,8 @@ export class VegetationLod {
     let instances=0,seen=0;
     const now=bare && {autumn:uniforms.uAutumn.value,leaf:uniforms.uLeaf.value,bloom:uniforms.uBloom.value};
     const {x:ex,y:ey,z:ez}=eye,{cells}=this,places=this.place();
-    for (let i=0,o=0;i<cells.length;i++,o+=4) {
-      const dx=places[o]-ex,dy=places[o+1]-ey,dz=places[o+2]-ez,d2=dx*dx+dy*dy+dz*dz;
+    for (const i of this.near(places,eye)) {
+      const o=i*4,dx=places[o]-ex,dy=places[o+1]-ey,dz=places[o+2]-ez,d2=dx*dx+dy*dy+dz*dz;
       if (d2>places[o+3]) continue;
       const c=cells[i],far=Math.sqrt(d2)-c.r;
       if (c.kind.shadow && far<SHRUB_SHADOW) this.castFrom(c,eye);
@@ -498,6 +514,30 @@ export class VegetationLod {
     this.stats.ms=performance.now()-started;
   }
 
+  /** Has the eye, the year or any plant changed since the rows in the pools were chosen? Asked once a frame: it notes how things are. */
+  moved(camera,{uAutumn,uLeaf,uBloom}) {
+    const {chosen,edits}=this,{numbers}=chosen,view=camera.matrixWorld.elements,lens=camera.projectionMatrix.elements;
+    let same=chosen.edits===edits;
+    chosen.edits=edits;
+    const is=(i,v)=>{if (numbers[i]!==v) {numbers[i]=v;same=false;}};
+    for (let i=0;i<16;i++) {is(i,view[i]);is(16+i,lens[i]);}
+    is(32,camera.coordinateSystem);is(33,camera.reversedDepth?1:0);
+    is(34,uAutumn?.value ?? 0);is(35,uLeaf?.value ?? 1);is(36,uBloom?.value ?? 0);
+    return !same;
+  }
+  /** The cells worth looking at from here, in their order: those that can come into reach within CELL metres of where the list was made. */
+  near(places,eye) {
+    if (this.closeAt.distanceToSquared(eye)<=CELL*CELL) return this.close;
+    const {close,cells}=this,{x,y,z}=eye;
+    let n=0;
+    for (let i=0,o=0;i<cells.length;i++,o+=4) {
+      const dx=places[o]-x,dy=places[o+1]-y,dz=places[o+2]-z,far=Math.sqrt(places[o+3])+CELL+.01;
+      if (dx*dx+dy*dy+dz*dz<=far*far) close[n++]=i;
+    }
+    close.length=n;
+    this.closeAt.copy(eye);
+    return close;
+  }
   place() {
     const {cells}=this;
     // Tiles come and go as whole lists: the list and its length tell.
@@ -506,6 +546,7 @@ export class VegetationLod {
     const p=this.places;
     cells.forEach((c,i)=>{const most=Math.max(c.reach,c.kind.shadow?SHRUB_SHADOW:0)+c.r;p[i*4]=c.x;p[i*4+1]=c.y;p[i*4+2]=c.z;p[i*4+3]=most*most*1.000001;});
     this.placed=cells;this.placedCount=cells.length;
+    this.closeAt.x=Infinity;
     return p;
   }
   castFrom(c,eye) {
@@ -530,7 +571,7 @@ export class VegetationLod {
   takeShrub(x,z,reach) {return this.felling.takeShrub(x,z,reach);}
   shrubs(x,z,reach) {return this.felling.shrubs(x,z,reach);}
   /** Forget what was felled (a new place was opened). */
-  resetFelled() {this.felling.gone.length=0;if (this.felling.stumps) {this.felling.stumps.count=this.felling.next=0;this.felling.stumps.visible=false;}}
+  resetFelled() {this.changed();this.felling.gone.length=0;if (this.felling.stumps) {this.felling.stumps.count=this.felling.next=0;this.felling.stumps.visible=false;}}
 
   dispose() {
     this.felling.dispose();

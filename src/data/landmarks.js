@@ -244,7 +244,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
           surface:t.surface ?? raw.surface ?? raw.material ?? '',
           width:metres(t.width ?? raw.width,.1,60),height:metres(t.height ?? raw.height,.16,130),
           orientation:Number(t.direction ?? raw.direction), backrest:raw.backrest!=='no',
-          color:raw.colour ?? raw.color ?? '', fenceType:t.fence_type ?? raw.fence_type ?? '',
+          color:raw.colour ?? raw.color ?? '', fenceType:t.fence_type ?? raw.fence_type ?? '',wallType:t.wall ?? raw.wall ?? '',
         };
         if (equipment) {
           feature.equipment=equipment;

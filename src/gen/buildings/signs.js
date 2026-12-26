@@ -12,6 +12,16 @@ export function ownName(p) {
   return mapped && mapped.length<34?mapped:'';
 }
 
+// Keep the original pigment where it reads. All inputs are linear RGB.
+// Test the backing actually painted, which may be a cabinet instead of brick.
+const darkInk=[.008,.012,.017],lightInk=[.96,.95,.91];
+export function against(wall,ink) {
+  if (!wall) return ink;
+  const a=luminance(wall)+.05,b=luminance(ink)+.05;
+  if (Math.max(a,b)>=4*Math.min(a,b)) return ink;
+  return a*a>(luminance(darkInk)+.05)*(luminance(lightInk)+.05)?darkInk:lightInk;
+}
+
 /** Centred lettering on a face: F(s,y,o), cap height h, at most maxW wide. Returns its width. */
 export function lettering(sink,F,s,y,h,text,colour,maxW,o=.06,min=.12) {
   if (!text) return 0;
@@ -27,6 +37,6 @@ export function lettering(sink,F,s,y,h,text,colour,maxW,o=.06,min=.12) {
 /** A street number where the face has room for one near (s, y0..y1). */
 export function number(sink,face,text,{s,y0,y1,h,wall,room=1,o=.06}) {
   const q=face.place(text,[{poly:[[s-room,y0],[s+room,y0],[s+room,y1],[s-room,y1]],o,s,at:.3,margin:.02}],{h,min:.12});
-  if (q) lettering(sink,face.e.F,q.s,q.y-q.k/2,q.k,text,luminance(wall)>.22?[.02,.02,.024]:[.86,.85,.81],9,o,.1);
+  if (q) lettering(sink,face.e.F,q.s,q.y-q.k/2,q.k,text,against(wall,[.02,.02,.024]),9,o,.1);
   return q;
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WALLS,ROOFS,nearestIndex} from './palette.js';
+import {TOWN_COLOURS} from './town-walls.js';
 import {solid,heightAt,topAt,ridgeOf,within} from './roof.js';
 import {fitRoofs,bareWall,unseenHips} from './rooffit.js';
 import {readRoof} from './read.js';
@@ -150,7 +151,7 @@ test('a bent plan becomes wings at their own angles',()=>{
 
 const has=(list,c)=>list.some(e=>e.every((v,k)=>Math.abs(v-c[k])<1e-9));
 test('every wall and roof colour is a palette entry',()=>{
-  const walls=[...Object.values(WALLS).flat()],roofs=Object.values(ROOFS).flat();
+  const walls=[...Object.values(WALLS).flat(),...TOWN_COLOURS],roofs=Object.values(ROOFS).flat();
   for (const [lat,lon] of [[45,-93],[33.3,-111.8],[28,-82.5],[42.3,-71],[30,-97],[34,-118.3]]) {
     const kinds=['','','retail','office','industrial','school','church','apartments','parking','terrace','barn','hotel'];
     const t=tile(kinds.map((kind,i)=>B('k'+i+lat,turn([[0,0],[18+i,0],[18+i,11+i%4],[0,11+i%4]],.1*i,10+(i%4)*55,14+Math.floor(i/4)*64),{kind,height:5+i})),{lat,lon});
