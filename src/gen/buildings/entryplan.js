@@ -33,6 +33,8 @@ export function addFrontGable(plan,o,list,garage,door) {
   const free=door && door.run===run?(door.s>run.len/2?.27:.73):tone%2?.27:.73;
   if (kind==='entry') spots.push({s:door.s,w:2.7,slope:1.5});
   else if (kind==='steep') spots.push({s:run.len*free,w:Math.max(3,Math.min(5.4,run.len*.45)),slope:Math.max(1.15,plan.slope*1.2)});
+  // The wide one over the hall of a long front, as high as the main ridge nearly.
+  else if (kind==='centre') spots.push({s:door && door.run===run && Math.abs(door.s-run.len/2)<run.len*.2?door.s:run.len/2,w:Math.min(6.4,Math.max(3.6,run.len*(.3+tone%3*.06))),slope:Math.max(plan.slope,.62)});
   else if (kind==='small') spots.push({s:run.len*free,w:Math.min(4.2,run.len*.36)});
   else {
     if (garage && garage.run===run) spots.push({s:garage.s,w:o.look?.front?Math.min(run.len*.66,garage.w+1.1+tone%3*.7):Math.min(run.len*.6,garage.w+1.1)});
@@ -105,7 +107,8 @@ function openPorch(plan,o,door) {
     // Nothing else stands in it or before it.
     if (solids.some((t,j)=>j!==i && t.walls && !t.dormer && reachOf(t.rect,f)>wall+.4 && Math.min(b,lateral(t.rect,f)[1])-Math.max(a,lateral(t.rect,f)[0])>.4)) return;
     const off=Math.max(0,a+.7-at0,at0-b+.7);
-    if (old?off>2.6:off>.1 || w>Math.max(4.6,W*.5)) return;
+    // Since about 1980 a low roof as deep as a chair and a way past it, before the front door, is a porch however wide it is.
+    if (old?off>2.6:o.year>=1978?off>1.3 || depth<1:off>.1 || w>Math.max(4.6,W*.5)) return;
     if (!best || w>best.w) best={i,a,b,w,R,wall,depth,behind,off};
   });
   if (!best) return false;

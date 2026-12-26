@@ -65,6 +65,18 @@ function tile(s,name,z,m,{cast=false}={}) {
 }
 const drawn=log=>log.filter(l=>l[0]==='draw').length,byThree=log=>log.filter(l=>l[0]==='three').map(l=>l[1]);
 
+test('a buffer that two meshes hold keeps both with three, and one that went with its mesh can be held again',()=>{
+  const s=stage(),m=material(),a=tile(s,'a',-10,m),b=tile(s,'b',-20,m);
+  b.geometry.setAttribute('position',a.geometry.attributes.position);
+  s.render();assert.deepEqual(byThree(s.render()),['b']);
+  a.geometry.attributes.position.needsUpdate=true;
+  assert.deepEqual(byThree(s.render()).sort(),['a','b']);
+  a.parent.remove(a);a.geometry.dispose();
+  s.render();assert.deepEqual(byThree(s.render()),[]);
+  b.geometry.attributes.position.needsUpdate=true;
+  assert.deepEqual(byThree(s.render()),['b']);
+});
+
 test('three draws a mesh once, to send it; from then on one stand-in draws all of a look, nearest first',()=>{
   const s=stage(),m=material(),far=tile(s,'far',-90,m),near=tile(s,'near',-10,m);
   assert.deepEqual(byThree(s.render()),['far','near']);

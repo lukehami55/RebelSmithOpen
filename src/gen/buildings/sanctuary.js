@@ -19,6 +19,19 @@ export function archStyle(p) {
   return 'round';
 }
 
+// The door and walk need the same end as the gabled shell. Prefer the
+// street or car park over a stronger signal from the long side of the lot.
+export function naveEnd(p,sides) {
+  if (p.worship?.top!=='cross' || !p.reg.orthogonal || p.b.holes?.length ||
+      p.b.roofShape==='flat' || p.obs?.good && p.obs.flat) return p.front;
+  const [a,b,c,d]=p.reg.box,axis=p.obs?.axis ?? (c-a>=d-b?'u':'v'),k=axis==='u'?0:1;
+  const usable=i=>!sides[i] || sides[i].party<sides[i].len*.25;
+  const end=i=>usable(i)?p.score[i]+(p.lots?.[i] || 0):0;
+  const left=end(k),right=end(k+2);
+  if (Math.max(left,right)<.035) return p.front;
+  return left===right && p.front%2===k?p.front:left>=right?k:k+2;
+}
+
 // Choose the exposed wall by the church tower or a short end facing a
 // public road. A driveway or an interior courtyard cannot win this vote.
 export function churchEnd(p,edges,sides) {

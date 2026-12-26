@@ -14,6 +14,7 @@ import {applyDatum,classProfile,gatherPoints} from './points.js';
 import {rasterFootprints} from './footprints.js';
 import {wiresOf} from './wires.js';
 import {canopyModel,cellFor,measureCrowns,segmentCrowns,treePoints} from './canopy.js';
+import {towerSurvey} from './tower-survey.js';
 import {measureRoof} from './roofs.js';
 import {ledgeGrid,ledgesOf} from './ledges.js';
 import {uprightProfile} from './profile.js';
@@ -60,7 +61,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],upright=[],play=[],pumps=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],worship=[],upright=[],play=[],pumps=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -77,7 +78,7 @@ export class LidarSource {
     const decoded=await this.fetchNodes(project,plan.chosen,await decoding,signal,stats,maxBytes,geo,limit);
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
-    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play,pumps},pause));
+    const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{worship,upright,play,pumps},pause));
     stats.ms.total=since(began);
     return result;
   }
@@ -199,9 +200,10 @@ export class LidarSource {
     stats.ms.interpret=Math.round(spent+performance.now()-t);
     return result;
   }
-  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright=[],play=[],pumps=[]},rest) {
+  async read(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{worship=[],upright=[],play=[],pumps=[]},rest) {
     const roofBox=grow(bounds,ROOF_PAD),canopyBox=grow(bounds,CANOPY_PAD);
-    const points=gatherPoints(decoded,frame,roofBox);
+    const asks=worship.length?new Set(worship):null,noise=asks?[]:null;
+    const points=gatherPoints(decoded,frame,roofBox,noise);
     if (points.n<60) return null;
     const datum=applyDatum(points,roofBox,groundHeight,verticalUnit(project.verticalCrs),project.verifiedMetres);
     const footprints=rasterFootprints(buildings,roofBox);
@@ -217,6 +219,7 @@ export class LidarSource {
       else if (roof) {
         tops[k]=Math.max(roof.p95,roof.ridge);
         if (cx>=bounds[0] && cx<bounds[2] && cz>=bounds[1] && cz<bounds[3]) {
+          if (asks?.has(building.id)) roof.peaks=towerSurvey(points,noise,building,roof,footprints.at,k);
           const strips=ledgesOf(ledges,building,roof);
           if (strips) roof.ledges=strips;
           roofs[building.id]=roof;
