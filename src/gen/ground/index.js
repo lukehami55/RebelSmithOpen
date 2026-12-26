@@ -33,7 +33,7 @@ import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
-import {curbPacket,gutterRegion} from './curbs.js';
+import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
 import {buildBase,createField} from './field.js';
 import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
@@ -299,6 +299,7 @@ export function* groundSteps(tile) {
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
       const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell,{bent:field.bent}),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
+      if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);

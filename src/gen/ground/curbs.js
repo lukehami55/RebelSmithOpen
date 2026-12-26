@@ -12,6 +12,13 @@ export function gutterRegion({street,pavement,road},ramps) {
   return subtract(street,offset(pavement,-.48),...(breaks.length?[union(...breaks)]:[]));
 }
 
+/** For each corner of a gutter how far it lies from the kerb (curb: signed distance, below nothing on the paving): dirt gathers by it. */
+export function fromKerb(position,curb) {
+  const uv=new Float32Array(position.length/3*2);
+  for (let k=0;k<uv.length/2;k++) uv[k*2+1]=Math.max(0,-curb(position[k*3],position[k*3+2]));
+  return uv;
+}
+
 // [outward metres, fraction of curb height, extra metres]
 const LIP=.018,FLUSH=.003,BACK=.4; // BACK: how deep the back reaches: where a bank falls away behind it, a shallow one left an open slit
 // A poured kerb is a block: a face a few degrees off plumb, an edge tooled round by a couple of centimetres and a flat top.

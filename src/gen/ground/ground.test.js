@@ -70,6 +70,19 @@ test('meshes are finite, wind upward and never overlap in area',()=>{
   assert.ok(Math.abs(area-256*256)<3,`mesh area ${area}`);
 });
 
+test('every corner of a gutter says how far it lies from the kerb',()=>{
+  const t=tile(0,0,{roads:cross,buildings:houses}),out=generateGround(t);
+  const pans=out.meshes.filter(m=>m.material==='gutter' && m.uv);
+  assert.ok(pans.length);
+  let by=0,off=0;
+  for (const m of pans) for (let k=0;k<m.uv.length/2;k++) {
+    const d=m.uv[k*2+1];
+    assert.ok(d>=0 && d<.6,`${d}`);
+    if (d<.01) by++;else if (Math.abs(d-.48)<.03) off++;
+  }
+  assert.ok(by>20 && off>20,`${by} corners at the kerb, ${off} at the joint`);
+});
+
 test('neighbouring tiles agree on heights and street edges along their shared border',()=>{
   const a=tile(0,0,{roads:cross,buildings:houses}),b=tile(1,0,{roads:cross,buildings:houses});
   generateGround(a);generateGround(b);

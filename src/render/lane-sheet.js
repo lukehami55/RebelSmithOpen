@@ -130,6 +130,22 @@ float darkness(){
       keep*=1.-(.12+.2*lHash(vec2(q,64.)))*smoothstep(.1,.4,age)*clamp(.5-d/pz,0.,1.)-.42*laid(d,.035,pz);
     }
   }
+  // Rubber where somebody braked hard: two streaks a car's track apart, each printed by the ribs of its tread. They fade in and end where the
+  // car stood (or begin black where it leapt off), bend a little, and lie mostly where people stop: in photographs one in some eight hundred metres of lane.
+  if (vRange<170. && pz<3.) {
+    float bit=v/96.+.41*lane,q=floor(bit),pick=lHash(vec2(q,101.+lane*7.));
+    if (pick<.3) {
+      float at=fract(bit)*96.,len=7.+17.*lHash(vec2(q,102.+lane)),from=8.+60.*lHash(vec2(q,103.+lane)),t=(at-from)/len;
+      if (t>-.1 && t<1.1) {
+        float way=lHash(vec2(q,104.+lane))<.72?t:1.-t,bend=(lHash(vec2(q,105.+lane))-.5)*1.1,end=.5*pz/len+.012;
+        float du=u-(lHash(vec2(q,106.+lane))-.5)*.5-bend*way*way,wheel=abs(abs(du)-.77);
+        // One wheel bites sooner than the other.
+        float start=du<0.?0.:.22*lHash(vec2(q,107.+lane)),strength=smoothstep(start,start+.55,way)*(1.-smoothstep(1.-end,1.+end,way));
+        float print=clamp((.1-wheel)/px+.5,0.,1.)*min(1.,.2/px),rib=mix(.5+.5*cos(wheel*6.2832/.052),.5,smoothstep(.014,.034,px));
+        keep*=1.-strength*print*(.55+.45*rib)*(.6+.4*lNoise(n*2.9))*mix(.3,.52,age)*mix(.45,1.,lHash(vec2(q,108.+lane)))*smoothstep(0.,.05,.05+.25*busy*busy-pick);
+      }
+    }
+  }
   // Lines that were ground off and laid a stride over leave a scar.
   if ((what&1)!=0 && lNoise(vec2(v*.009,83.))>.7) keep*=1.-.16*laid(u-side+.62,.13,px)*smoothstep(.3,.6,lNoise(vec2(v*.4,85.)));
   float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));

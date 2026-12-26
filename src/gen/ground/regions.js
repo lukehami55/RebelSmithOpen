@@ -488,10 +488,11 @@ export function* regionSteps(tile,network,frontage,site) {
   const wound=list=>list.map(ring=>{const r=clip.toRing(ring);return clip.areaOf([r])<0?r.reverse():r;});
   const bed=(strips,cores)=>strips.length?union(subtract(wound(strips),gaps,...beside),subtract(wound(cores),gaps)):[];
   const beds=laid?bed(laid.strips,laid.cores):[],seenGaps=laid?rings(laid.gaps.filter(g=>!g.map && g.yard).map(g=>g.ring)):[];
-  const lots=front.length || beds.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,beds,accessBeds,...streets.centres),2):paved0;
+  let lots=front.length || beds.length || accessBeds.length || streets.centres.length?dropSmall(subtract(paved0,front,buffer,beds,accessBeds,...streets.centres),2):paved0;
   const own=garageDrives(tile,edges,union(all,lots));
   const drives0=dropSmall(subtract(intersect(union(...streets.drives,...own),window),
-    all,lots,water,accessBeds,offset(footprints,-.15)),2),drives=front.length?dropSmall(subtract(drives0,front),2):drives0;
+    all,lots,water,accessBeds,offset(footprints,-.15)),2);
+  let drives=front.length?dropSmall(subtract(drives0,front),2):drives0;
   const mouths=front.length?offset(intersect(front,union(...streets.lots,drives0,seenGaps.length?intersect(seenGaps,paved0):[])),.6):[];
   yield;
   const decks=edges.filter(e=>e.bridge && overlaps(e.box,padded));
@@ -532,9 +533,17 @@ export function* regionSteps(tile,network,frontage,site) {
   const ballast=site.rails?.length?dropSmall(subtract(intersect(site.rails,window),all,lots,drives,water,inset),.5):[];
   const solid=clip.joined(all,lots,drives,water,ballast);
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
-  const paved=clip.joined(solid,courts,inset);
+  let paved=clip.joined(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
   const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
+  // A drive or a lot stopped at such a strip runs on to the kerb: left as ground it was an open slit along the lowered kerb.
+  const spare=front.length?clip.open(subtract(intersect(front,union(drives0,paved0)),walk,paved,beds,buffer),.01):[];
+  if (spare.length) {
+    const own=intersect(spare,drives0),rest=subtract(spare,drives0);
+    if (own.length) drives=union(drives,own);
+    if (rest.length) lots=union(lots,rest);
+    paved=clip.joined(paved,spare);
+  }
   // These masks can include every street and walk in the halo. Only
   // build one when there is actually a surface to cut against it.
   const planks=boards.length?apart(cut(boards,union(paved,walk))):[];
