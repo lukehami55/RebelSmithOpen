@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {withBurn} from './vehicles/wear.js';
 import {createLaneIndex} from './traffic/lanes.js';
 import {aheadAt,axleAt} from './traffic/path.js';
-import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,leaderOf} from './traffic/driver.js';
+import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,noWay,leaderOf,elsewhere} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
 import {createPopulation} from './traffic/population.js';
@@ -17,6 +17,9 @@ import {updateLamps} from './traffic/lamps.js';
 import {walkGap,playerObstacle} from './traffic/negotiation.js';
 import {createErrands} from './traffic/errands.js';
 import {heal} from './traffic/heal.js';
+import {createDriveways} from './traffic/driveways.js';
+import {halted,houseStop,onRound,roundShare,schoolShare} from './traffic/rounds.js';
+import {createTurns,oncoming} from './traffic/turnround.js';
 import {driverOf} from './traffic/shapes.js';
 import {rng} from '../core/rng.js';
 import {clamp,damp,dampAngle,smoothstep,wrap} from './core/math.js';
@@ -32,6 +35,7 @@ export const cabsOf=dense=>.07*smoothstep(.5,.9,dense);
 const chanceOf=(who,k)=>who*k-Math.floor(who*k);
 /** What a driver shows ahead: 0 nothing, .35 day lamps (the newer cars), 1 low beams with the tail lamps. Each has a dusk and a
  *  rain of their own; a few forget, and drive into the dark on day lamps alone. */
+const SCHOOL=[.83,.4,.006]; // the yellow every school bus is painted
 export function headOf(spec,f,night,rain) {
   if (spec.motorcycle) return 1;
   const who=f.who,forgets=chanceOf(who,37.7)<.05,late=chanceOf(who,13.1);
@@ -131,7 +135,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     const lead=leaderOf(car);
     if (lead.gap<200) car.v=Math.min(car.v,lead.v+Math.sqrt(2*2*Math.max(0,lead.gap-3)));
     car.onBump=(speed,by)=>bump(car,speed,by);
-    car.fleet=fleet.add({type,cabs:cabShare(),paint:spec.fixedPaint ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
+    car.brave=2.3+R()*1.9; // how hard they would rather brake than run an amber
+    if (type==='van' && onRound(lane) && roundShare(hour())) car.round=lane;
+    if (type==='bus' && !lane.busStops && onRound(lane) && schoolShare(hour())) {car.school=true;car.round=lane;schools.push(car);}
+    car.fleet=fleet.add({type,cabs:cabShare(),paint:(car.school?SCHOOL:spec.fixedPaint) ?? (car.round?[.76,.77,.78]:null) ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
     cars.push(car);
     if (SPECS[type].tractor) hitch(car);
@@ -367,9 +374,14 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   function resume(car) {
     const n=index.nearest(car.x,car.z,6,l=>!l.isLink);
     if (!n || Math.abs(wrap(Math.atan2(n.dx,n.dz)-car.yaw))>.8 || n.lane.length-n.s<8) return;
+    if (!clearAt(n.lane,Math.min(n.lane.length-.5,n.s+car.len/2),2)) return;
+    join(car,n.lane,n.s);
+  }
+  /** Into a lane from where it stands beside it: the pose eases over, nothing jumps. s: metres along, of the car's middle. */
+  function join(car,lane,s=index.nearest(car.x,car.z,9,l=>l===lane)?.s ?? 0) {
     const x=car.x,z=car.z,yaw=car.yaw;
-    car.lane=n.lane;car.prev=null;car.back=null;car.lag=0;car.next=chooseNext(car,R);car.s=Math.min(n.lane.length-.5,n.s+car.len/2);car.v=0;car.latT=0;car.offX=car.offZ=car.offYaw=0;
-    if (!clearAt(car.lane,car.s,2)) return;
+    Object.assign(car,{lane,prev:null,back:null,lag:0,s:Math.min(lane.length-.5,s+car.spec.front),v:0,latT:0,off:0,pass:0,offX:0,offZ:0,offYaw:0,plan:null,intent:null,done:false,sink:false,stuck:0,barred:0,stopped:0,wait:0});
+    car.next=chooseNext(car,R);
     car.mode='drive';loose.delete(car);
     place(car,0,true);
     car.offX=x-car.x;car.offZ=z-car.z;car.offYaw=wrap(yaw-car.yaw);
@@ -487,14 +499,14 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   // --- round what does not move ---------------------------------------------------
   const PASS=24;
   /** Is the strip beside the lane free for passing? side in metres, right positive. */
-  function roomBeside(car,side,reach) {
+  function roomBeside(car,side,reach,over=false,but=null) {
     for (let d=-car.len;d<reach;d+=2.4) {
       const lane=aheadAt(car,Math.max(-car.s,d),index,p);
-      if (!lane || !passingStrip(index,lane,p,side,car.width)) return false;
+      if (!lane || !over && !passingStrip(index,lane,p,side,car.width)) return false;
       const x=p.x-p.dz*side,z=p.z+p.dx*side,g=world.groundAt(x,z,p.y+.8);
       if (!g || Math.abs(g.y-p.y)>.6 || !/^(road|parking|driveway)$/.test(g.surface ?? '')) return false;
       for (const o of obstacles) if (o!==car && Math.hypot(o.x-x,o.z-z)<(o.r ?? o.width/2+.3)+car.width/2) return false;
-      for (const o of cars) if (o!==car && o.mode==='drive') {
+      for (const o of cars) if (o!==car && o!==but && o.mode==='drive') {
         const gx=o.x-x,gz=o.z-z,away=Math.hypot(gx,gz);
         if (away<o.len*.6+car.width/2+.4) return false;
         // Somebody coming the other way.
@@ -504,12 +516,21 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     }
     return true;
   }
+  /** Is the other side of the road free long enough to go by on it? */
+  function nobodyComes(car,across,reach=PASS) {
+    const s=Math.sin(car.yaw),c=Math.cos(car.yaw),time=reach/4+3;
+    for (const o of cars) if (o!==car && o.mode==='drive') {
+      const dx=o.x-car.x,dz=o.z-car.z,along=dx*s+dz*c,left=dx*c-dz*s;
+      if (along>-6 && Math.abs(left-across)<2.4+along*.12 && along<reach+12+Math.max(o.v,2)*time) return false;
+    }
+    return true;
+  }
   function passing(car,obstacle,dt) {
     // Round what is stranded (a wreck, a loose car, a hazard), never round traffic that is only waiting its turn.
-    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && !o.isPlayer && o.mode!=='drive' && o.mode!=='towed' && !o.block;
+    const o=obstacle?.what,still=o && obstacle.gap<9 && Math.hypot(o.vx || 0,o.vz || 0)<.4 && !o.walks && !o.isPlayer && o.mode!=='drive' && o.mode!=='towed' && o.mode!=='lot' && !o.block && !o.room;
     if (car.pass) {
       car.passed=(car.passed ?? 0)+car.v*dt;
-      if (car.passed>PASS || car.lane.isLink) {car.pass=0;car.passed=0;}
+      if (car.passed>(car.past?car.passFor:PASS) || car.lane.isLink) {car.pass=0;car.passed=0;car.past=null;}
     } else if (still && car.v<1.2 && !car.waiting && !car.lane.isLink) {
       car.held=(car.held ?? 0)+dt;
       if (car.held>2.2+car.id%3) {
@@ -520,10 +541,25 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
           const side=sign*(other?Math.max(need,(car.lane.width+other.width)/2):need);
           if (roomBeside(car,side,PASS)) {car.pass=side;car.passed=0;break;}
         }
+        // Or by the other side of the road, when nobody comes for as long as it takes.
+        const opp=car.pass || car.lane.speed>20?null:oncoming(index,car,5.5)[0];
+        if (opp && car.lane.length-car.s>PASS+6 && nobodyComes(car,opp.across) && roomBeside(car,-opp.across,PASS,true)) {car.pass=-opp.across;car.passed=0;}
       }
-    } else car.held=0;
+    } else {
+      // Round a van or a bus that stands at the kerb with its hazards on: by the other side of the road, once nobody comes.
+      const van=car.why==='lead' && car.by?.stop?.dwell>.5 && !car.by.stop.school && car.by.lane===car.lane?car.by:null,gap=van?van.s-van.len-car.s:0;
+      if (van && gap<12 && car.v<3 && !car.stop && !car.lane.isLink) {
+        car.held=(car.held ?? 0)+dt;
+        const reach=gap+van.len+car.len+5;
+        if (car.held>.8+car.id%4*.6 && van.stop.hold-van.stop.dwell>2.5) {
+          car.held=0;
+          const opp=oncoming(index,car,5.5)[0];
+          if (opp && car.lane.length-car.s>reach+6 && nobodyComes(car,opp.across,reach) && roomBeside(car,-opp.across,reach,true,van)) Object.assign(car,{pass:-Math.min(opp.across,(car.width+van.width)/2+1.1),passed:0,passFor:reach,past:van,force:van,forceAll:false,forceT:14});
+        }
+      } else car.held=0;
+    }
     const was=car.off ?? 0;
-    car.off=damp(was,car.pass ?? 0,Math.min(1.6,car.v*.5),dt);
+    car.off=damp(was,car.pass || (car.yields ?? 0),Math.min(1.6,car.v*.5),dt);
     car.swing=dt>0?clamp((car.off-was)/dt/Math.max(2,car.v),-.5,.5):0;
     if (Math.abs(car.off)<.02) car.off=0;
   }
@@ -545,19 +581,46 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       return true;
     }
     car.fleet.lights.reverse=0;
-    if (blocks.includes(b.o)) {car.v=0;car.fleet.lights.brake=1;place(car,dt);return true;}
+    if (blocks.includes(b.o)) { // it will be a while: most turn round and find another way
+      b.stood=(b.stood ?? 0)+dt;
+      if (b.stood>3+car.id%7 && car.id%6) {b.stood-=2;if (turns.begin(car,(obstacle?.gap ?? 9)+1)) {car.back0=null;return true;}}
+      car.v=0;car.fleet.lights.brake=1;place(car,dt);return true;
+    }
     car.back0=null;
     return false;
   }
+  const turns=createTurns({world,index,cars,random:R,join,honk:car=>events.emit('horn',{x:car.x,y:car.y+1,z:car.z})});
+  // --- leaving home and coming home ----------------------------------------------------
+  const drives=createDriveways({world,index,cars,fleet,random:R,visible,hour,join:(car,lane)=>join(car,lane),honk:car=>events.emit('horn',{x:car.x,y:car.y+1,z:car.z}),
+    room:()=>enabled && cars.length<cap(),
+    /** The car that stands there, with somebody at the wheel. */
+    claim(f) {
+      const spec=f.spec,len=spec.front-spec.end;
+      ghost(f.x,f.z);
+      const own=fleet.take(f),car=driverOf({id:++id,lane:null,next:null,prev:null,mode:'lot',hp:100,spec,type:f.type,x:f.x,y:f.y,z:f.z,yaw:f.yaw,pitch:f.pitch || 0,roll:f.roll || 0,vx:0,vz:0,wy:0,vy:0,length:len,width:spec.width,height:spec.height,mass:spec.mass,rest:0,fire:burner.state(),smoke:0,len,v:0,a:0,
+        s:0,style:.85+R()*.2,stopped:0,wait:0,think:2,turn:0,latT:0,latTime:1,latFrom:0,stuck:0,offX:0,offZ:0,offYaw:0,tilt:0,blocked:0,lag:0,trip:0});
+      car.brave=2.3+R()*1.9;
+      car.onBump=(speed,by)=>bump(car,speed,by);
+      car.fleet=own;own.who=.05+R()*.95;own.lamps[2]=0;
+      cars.push(car);
+      return car;
+    },
+    /** Home: the engine off, everybody out. It stays where it stands until nobody is near. */
+    settle(car) {
+      Object.assign(car,{mode:'loose',lane:null,next:null,empty:true,deserted:true,v:0,vx:0,vz:0,rest:21});
+      const l=car.fleet.lights;l.head=l.brake=l.turn=l.reverse=0;car.fleet.spin=0;car.fleet.who=0;
+      loose.add(car);sync(car);
+    }});
   const sideOf=car=>lateral(car)+(car.off ?? 0);
 
-  const obstacles=[],blocks=[];
+  const obstacles=[],blocks=[],schools=[];
   const guard=createGuard(index,world),guests=createGuests(index);
 
   /** Nearest thing in the way of this car's path: {gap,v} or null. */
   function obstacleFor(car,near) {
     let best=guard.crowdFor(car,near?guard.rubbleIn(car):null,crowd);
     if (!near) return best;
+    if (schools.length) {const gap=halted(car,schools);if (gap<(best?.gap ?? Infinity)) best={gap,v:0,what:null};}
     const reach=Math.min(44,car.v*2.6+9);
     for (const o of obstacles) {
       if (o===car || Math.abs(o.y-car.y)>2.5) continue;
@@ -569,8 +632,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (player && (!best || player.gap<best.gap)) best=player;
         continue;
       }
-      if (dx*dx+dz*dz>(reach+(o.block?o.r:9))**2) continue;
-      if (o.block && dx*dx+dz*dz<(o.r+car.length*.5)**2) continue; // caught in the middle of it: out, not stop
+      if (dx*dx+dz*dz>(reach+(o.block || o.room?o.r:9))**2) continue;
+      if ((o.block || o.room) && dx*dx+dz*dz<(o.r+car.length*.5)**2) continue; // caught in the middle of it: out, not stop
       if (o.walks) {
         const gap=walkGap(car,o,index,reach);
         if (gap<(best?.gap ?? Infinity)) best={gap,v:0,what:o};
@@ -643,6 +706,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     for (const h of hazards) if (index.nearest(h.x,h.z,h.r+3)) obstacles.push(h);
     fuel.update(dt,cx,cz,hour());
     errands.update(dt,cx,cz,h,initial,obstacles);
+    turns.update(dt);turns.rooms(obstacles);
+    drives.update(dt,cx,cz,obstacles);drives.rooms(obstacles);
     filling=false;
     for (const car of cars) if (car.mode==='lot') obstacles.push(car);
     crowd.length=0;
@@ -651,12 +716,13 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     for (const car of cars) {
       const drives=car.mode==='drive',d2=(car.x-cx)**2+(car.z-cz)**2;
       if (drives) car.due=due(car,d2,dt,brisk);
-      if (!(drives || car.mode==='towed') || d2>=SEEN*SEEN) continue;
+      if (!(drives || car.mode==='towed') || d2>=SEEN*SEEN) {car.routeN=0;continue;} // out of the ring nobody looks: never along the way they had when they left it
       // The way ahead is looked along only by those who decide now; the others' is that of a frame ago.
       if (!drives) car.routeN=0; else if (car.due || !car.routeN) guard.routeOf(car);
       crowd.push(car);
     }
     guard.sort(crowd);
+    for (let i=schools.length-1;i>=0;i--) if (schools[i].mode!=='drive' || !cars.includes(schools[i])) schools.splice(i,1);
     horn=Math.max(0,horn-dt);
     for (let i=cars.length-1;i>=0;i--) {
       const car=cars[i];
@@ -678,15 +744,17 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         // Decide for the elapsed interval, but travel just this frame. Rewinding
         // the previous frames at the new speed made a braking car jump back.
         const step=car.lag;car.lag=0;
+        car.yields=0;
         const near=d<150,obstacle=car.route?obstacleFor(car,near):null;
         car.wary=!!obstacle && obstacle.gap<14;
         car.pace=pace;
         let haste=car.haste ?? 1;
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
-        if (!car.next && !car.lane.nextLanes.length) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
+        if (!car.next && (!car.lane.nextLanes.length || noWay(car.lane))) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         if (backing(car,obstacle,dt)) continue;
+        if (car.round) {houseStop(car,index,step,R);if (car.stop && car.stop.gap<16) car.yields=.6;} // pulled over to the kerb
         passing(car,obstacle,dt);
-        if (car.type==='bus') serviceStop(car,index,world,step,busBoard);
+        if (car.type==='bus' && !car.school) serviceStop(car,index,world,step,busBoard);
         drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
         const f=car.fleet;
         car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
@@ -696,6 +764,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
         if (car.blocked>2.2 && !obstacle?.what?.walks && !obstacle?.what?.block && horn===0 && d<60) {horn=1.4+R()*2;car.blocked=0;events.emit('horn',{x:car.x,y:car.y+1,z:car.z});}
         car.stuck=car.v<.1?car.stuck+step:0;
+        // Shut in: the road ends here, or something lies across it that will not move. After a while the driver turns round.
+        const what=obstacle?.what,shut=car.v<.2 && (car.why==='end' && !car.sink || what && !car.pass && !what.walks && !what.isPlayer && obstacle.gap<9 && (what.block || what.mode==='wreck' || what.mode==='loose' && what.rest>1 || !what.mode && !what.room));
+        car.barred=shut?(car.barred ?? 0)+step:0;
+        if (car.barred>(car.why==='end'?1.2:5+car.id%6*1.5) && d<150) {if (turns.begin(car,car.why==='end'?Infinity:obstacle.gap)) continue;car.barred-=1.5;}
         if (car.hp<58 || car.fire.lit) {if (burnTick(car,dt)) {explode(car);continue;}}
         car.trip+=car.v*step;
         // A protected turn can legitimately wait longer than 45 seconds.
@@ -713,28 +785,44 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     void driving;
   }
   /** Gridlock: drivers who each wait for the next in a ring never move. One of them goes where nobody sees; if all are
-   * in view and it has lasted, the one held by something across its path (never by the car in front) is let through. */
+   * in view and it has lasted, the one held by something across its path (never by a car in front that stands the same way) is let through. */
   let knots=0;
+  const head=car=>car.by?.tractor ?? car.by; // who holds a car: of a trailer, the one that draws it
   function unknot() {
+    // Held by the corner of one that stands and will not move for it: with half a metre's care it gets by.
+    for (const car of cars) if (car.mode==='drive' && car.stuck>7 && car.why==='obstacle' && !car.force && car.by?.mode==='drive' && car.by.stuck>4 && guard.meets(car,car.by,.9)===Infinity) {car.force=car.by;car.forceAll=false;car.forceT=5;}
+    // At the line of a street that stays full: another way that is open will do (streets full all round a block hold each other for ever).
+    for (const car of cars) if (car.mode==='drive' && car.why==='exit' && car.wait>12+car.id%7 && car.waiting && !car.home && !car.stop) {const way=elsewhere(car);if (way) {car.next=way;car.plan=null;car.wait=0;}}
+    // Behind one that is shut in, or behind a knot nothing undoes: some do not wait for the end of it.
+    // The last in the queue has the room to and goes first; between two bumpers nobody can.
+    const followed=new Set();
+    for (const car of cars) if (car.by && car.mode==='drive' && Math.abs(car.x-car.by.x)+Math.abs(car.z-car.by.z)<13) followed.add(car.by);
+    for (const car of cars) if (car.mode==='drive' && car.stuck>(followed.has(car)?12+car.id%8*2:1.5+car.id%5) && car.why!=='red' && Math.hypot(car.x-camera.position.x,car.z-camera.position.z)<150) {
+      let x=car,k=0;
+      while (k++<14 && head(x)?.mode==='drive' && x.why!=='red' && !(x.barred>3) && !x.back0) x=head(x);
+      if (x.barred>3 || x.back0 && x!==car || x.why!=='red' && x.stuck>50) {const lead=leaderOf(car);if (turns.begin(car,lead.gap)) break;}
+    }
     const walk=new Set();
     for (const car of cars) {
-      if (car.mode!=='drive' || !(car.stuck>12) || walk.has(car)) continue;
+      if (car.mode!=='drive' || !(car.stuck>7) || walk.has(car)) continue;
       const path=[];
       let x=car;
-      while (x && x.mode==='drive' && x.stuck>6 && !walk.has(x) && path.length<40) {walk.add(x);path.push(x);x=x.by;}
+      while (x && x.mode==='drive' && x.stuck>4 && !walk.has(x) && path.length<40) {walk.add(x);path.push(x);x=head(x);}
       const at=path.indexOf(x);
       if (!x || at<0) continue;
       const ring=path.slice(at);
       knots++;
       const hidden=ring.filter(c=>!seen(c)).sort((a,b)=>Math.hypot(b.x-camera.position.x,b.z-camera.position.z)-Math.hypot(a.x-camera.position.x,a.z-camera.position.z));
       if (hidden.length) {drop(hidden[0]);continue;}
-      const free=ring.filter(c=>c.why!=='lead' && c.why!=='red' && c.stuck>30).sort((a,b)=>b.stuck-a.stuck)[0];
-      if (free) {free.force=free.by;free.forceT=6;}
+      const free=ring.filter(c=>(c.why!=='lead' || c.by && Math.cos(c.yaw-c.by.yaw)<.64) && c.why!=='red' && c.stuck>12).sort((a,b)=>b.stuck-a.stuck)[0];
+      if (free) {free.force=free.by;free.forceAll=true;free.forceT=6;} // past all who stand in the knot
     }
   }
   /** Does nothing go on beyond this lane's end (the edge of what is made, not a dead end in the street)? */
   function edgeOf(lane) {
     if (lane.edgeAt===index.rebuilt) return lane.atEdge;
+    if (lane.nextLanes.length || !lane.isLink && /signal|stop/.test(lane.control ?? '')) {lane.edgeAt=index.rebuilt;return lane.atEdge=true;} // a junction with nothing made beyond it
+    if (lane.isLink && lane.raw.to && !index.byId.has(lane.raw.to)) {lane.edgeAt=index.rebuilt;return lane.atEdge=true;} // the street it turns into is not made yet
     const e=lane.points.at(-1),q=lane.points.at(-2),l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,dx=(e[0]-q[0])/l,dz=(e[2]-q[2])/l;
     const unmade=!(e[1]>-1e4); // no ground there yet: its tile is not made
     let ahead=false;
@@ -826,10 +914,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (near) {near.left=Math.max(near.left,left);return;}
       if (blocks.length<8 && index.nearest(x,z,r+4)) blocks.push({x,y,z,r,left,vx:0,vz:0,block:true});
     },
-    reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel' || c.mode==='lot') && !c.kept) drop(c);fuel.clear();errands.clear();seeded=false;people_.reset();},
+    reset() {for (const c of [...cars]) if ((c.lane || c.mode==='fuel' || c.mode==='lot') && !c.kept) drop(c);fuel.clear();errands.clear();turns.clear();drives.clear();seeded=false;people_.reset();},
     /** Another place: nobody left here follows. */
-    clear() {blocks.length=0;for (const c of [...cars]) drop(c);fuel.clear();errands.clear();signals.clear();seeded=false;people_.reset();},
-    stats,fuel,errands,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
+    clear() {blocks.length=0;for (const c of [...cars]) drop(c);fuel.clear();errands.clear();turns.clear();drives.clear();signals.clear();seeded=false;people_.reset();},
+    stats,fuel,errands,turns,drives,get healed() {return healed;},get pool() {return people_.pool;},set weekend(v) {people_.weekend=v;},
     /** A tile came back: cars that left it must not leave their colliders behind. */
     tileAdded(tile) {for (const c of tile.colliders ?? []) if (c.kind==='car' && c.ring) {const x=c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,z=c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;if (fleet.taken(x,z) || fleet.parkedAt(x,z)?.hidden) c.gone=true;}},
     setEnabled(v) {enabled=v;},

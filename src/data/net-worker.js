@@ -1,5 +1,5 @@
 // One worker talks to the services for all the others: see net.js.
-import {NetQueue,byName,laneOf} from './net-queue.js';
+import {NetQueue,byName,laneOf,slowAfter} from './net-queue.js';
 
 import {DiskLRU} from './disk-lru.js';
 import {Keep} from './keep.js';
@@ -51,6 +51,40 @@ function again(job,most=TRIES) {
   },300*2**job.tries*(.6+Math.random()*.8));
   return true;
 }
+/**
+ * The answer to a job: {status, ok, headers, body}. One that a slow service owes for long is asked for once more beside the first
+ * (NetQueue.twice): the first good answer is taken and the other let go. Both are the same service's to the same question.
+ */
+function bring(job,lane) {
+  return new Promise((resolve,reject)=>{
+    const stops=[],after=job.range?[]:slowAfter(job.host).filter(ms=>ms<job.limit),began=performance.now();
+    let open=0,poor=null,timer=null;
+    const end=(settle,value)=>{clearTimeout(timer);settle(value);for (const s of stops) s.abort();};
+    const run=async cache=>{
+      const stop=new AbortController();
+      stops.push(stop);open++;
+      try {
+        const response=await fetch(byName(job.url),{signal:AbortSignal.any([job.controller.signal,stop.signal,AbortSignal.timeout(job.limit)]),headers:job.range?{range:job.range}:{},cache});
+        const got={status:response.status,ok:response.ok,headers:[...response.headers],body:await response.arrayBuffer()};
+        open--;
+        if (refused(got.status) && open) poor=got;
+        else end(resolve,got);
+      } catch (error) {if (!--open) poor?end(resolve,poor):end(reject,error);}
+    };
+    const again=()=>{
+      if (!open) return;
+      if (!queue.twice(job)) {timer=setTimeout(again,700);return;}
+      stats.twice=(stats.twice ?? 0)+1;
+      lane.second++;
+      run('no-store').finally(()=>{lane.second--;});
+      next();
+    };
+    const next=()=>{if (after.length) timer=setTimeout(again,Math.max(0,began+after.shift()-performance.now()));};
+    next();
+    // The browser keeps refusals too: whatever is asked again is asked of the service itself.
+    run(job.range?'no-store':job.tries?'reload':job.cache ?? (job.keep?'force-cache':'default'));
+  });
+}
 async function send(job) {
   const host=stats.hosts[job.host] ??={sent:0,ms:0,wait:0,failed:0},lane=queue.lane(job.host),began=performance.now();
   job.sent=true;job.sentAt=began;
@@ -59,11 +93,8 @@ async function send(job) {
   host.sent++;stats.sent++;host.wait+=began-job.at;
   let entry;
   try {
-    // The browser keeps refusals too: whatever is asked again is asked of the service itself.
-    const signal=AbortSignal.any([job.controller.signal,AbortSignal.timeout(job.limit)]);
-    const response=await fetch(byName(job.url),{signal,headers:job.range?{range:job.range}:{},cache:job.range?'no-store':job.tries?'reload':job.cache ?? (job.keep?'force-cache':'default')});
-    const body=await response.arrayBuffer();
-    entry={status:response.status,headers:[...response.headers],body};
+    const response=await bring(job,lane),{body}=response;
+    entry={status:response.status,headers:response.headers,body};
     stats.bytes+=body.byteLength;
     if (refused(response.status)) {
       host.error=`HTTP ${response.status}`;
@@ -85,7 +116,7 @@ async function send(job) {
   }
   host.ms+=performance.now()-began;
   logged(job,entry.error ?? entry.status,entry.body?.byteLength ?? 0);
-  queue.done(job);
+  queue.done(job,entry.body?.byteLength,performance.now()-began);
   finish(job,entry);
 }
 
@@ -141,6 +172,9 @@ function cancel(port,id) {
   if (i>=0) job.wants.splice(i,1);
   if (job.wants.length) return;
   if (queue.drop(job)) {stats.dropped++;if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
+  // Before the player is in, what they will see first is still being found out: a photograph half way here is kept rather than asked for
+  // anew a moment later.
+  if (job.sent && queue.keeps(job)) {job.whole=true;return;}
   // What cannot change is finished and kept: it is nearly always wanted again on the way back.
   if (job.sent && !job.keep && !job.whole) {if (jobs.get(job.key)===job) jobs.delete(job.key);job.controller.abort();}
 }
@@ -159,12 +193,12 @@ self.onmessage=({data})=>{
     }
     clients.set(data.port,new Map());
     data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
-  } else if (data.type==='player') queue.player=data.player;
+  } else if (data.type==='player') queue.tell(data.player);
   else if (data.type==='open') {
     for (const job of jobs.values()) if (!job.wants.length) job.controller.abort();
     queue.hints.clear();
-    queue.origin=data.origin;queue.player={x:0,z:0,vx:0,vz:0};
+    queue.origin=data.origin;queue.tell({x:0,z:0,vx:0,vz:0});
     for (const lane of queue.lanes.values()) {lane.breaker.ok();lane.health.ok(performance.now());}
   } else if (data.type==='log') {logging=true;postMessage({type:'log',log:log.splice(0)});}
-  else if (data.type==='stats') postMessage({...stats,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});
+  else if (data.type==='stats') postMessage({...stats,idle:queue.idle,down:[...queue.lanes].filter(([,l])=>l.health.down(performance.now())).map(([host])=>host),waiting:[...queue.lanes].map(([host,l])=>[host,l.waiting.length,l.active,Math.round(Math.max(0,l.breaker.until-performance.now()))]),memoryBytes:memory.bytes,writingBytes:ranges.pending});
 };
