@@ -391,8 +391,9 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
-// A slow evening for a service: after LONG seconds only the tiles within NEAR_BY metres are waited for. The others come as late ones do (reveal.js).
-const LONG=20,NEAR_BY=300;
+// A slow evening for a service, or a slow machine: after LONG seconds, or NONE without a single tile, only the tiles within NEAR_BY metres
+// are waited for. The others come as late ones do (reveal.js).
+const LONG=20,NONE=12,NEAR_BY=300;
 const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
 /**
  * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
@@ -443,7 +444,7 @@ function guess() {
   });
 }
 const sameStart=(a,b)=>Boolean(a && b) && Math.hypot(a.x-b.x,a.z-b.z)<15 && Math.cos(a.yaw-b.yaw)>.995;
-const slow=()=>performance.now()-startedAt>LONG*1000;
+const slow=()=>{const s=(performance.now()-startedAt)/1000;return shortened || s>LONG || s>NONE && !world.tiles.size;};
 /** The tiles the player waits for, seen from p: on a slow evening those close by, before the start is certain as after; and those that will tell it. */
 const waitFor=(keys,p)=>{
   shortened=slow();

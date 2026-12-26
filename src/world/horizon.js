@@ -201,7 +201,7 @@ export class Horizon {
     return s?s.heights[Math.round((z/size-pz)*64)*65+Math.round((x/size-px)*64)]:null;
   }
   sketched({epoch,key,heights,blocks}) {
-    if (epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
+    if (blocks && epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
   }
   /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about it; of those asked for about x,z (update). */
   shown(x,z,look) {

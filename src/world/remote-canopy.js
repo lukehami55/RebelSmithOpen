@@ -25,11 +25,15 @@ export function askCanopy(tile,site,signal) {
   const keys=(tile.imageBlocks ?? []).map(b=>b?.key ?? null);
   if (!line || !tile.imagery || keys.some(k=>!k)) return null;
   const id=++asked,{grid}=site;
+  let late;
   const job=new Promise((resolve,reject)=>{
     answers.set(id,{resolve,reject});
+    late=()=>{if (answers.delete(id)) {line.postMessage({cancel:id});resolve();}};
     signal?.addEventListener('abort',()=>{if (answers.delete(id)) {line.postMessage({cancel:id});reject(signal.reason);}},{once:true});
   });
   job.catch(()=>{});
+  // It has been waited for long enough: the worker reads the same photographs itself, as where the scout has let them go.
+  job.late=late;
   const [w,n,e,s]=tile.bounds;
   const nearby=keys.filter(key=>{
     const [x,z]=key.split(',').map(Number);

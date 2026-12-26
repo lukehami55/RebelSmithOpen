@@ -96,20 +96,22 @@ export function chooseWorker(tx,tz,loads,homes,limit,slack=1) {
   return home!==undefined && loads[home]<limit && loads[home]<=loads[best]+slack?home:best;
 }
 /**
- * While the player waits: the tile to be handed to another worker, or null. Neighbours go to one worker, who holds their sources; but a
- * tile is many seconds of work on a busy machine, and the last of three on one worker holds the player up while the others have done.
- * Only one lately asked for, whose sources are still on their way (later, all it has read already is read anew, which takes as long as the
- * wait), and not twice. jobs: all under way; moved: keys handed on before.
+ * While the player waits: {job, worker}, a tile to be handed to another worker, or null. A tile is many seconds of work on a busy machine, and
+ * the second one of a worker holds the player up while others have done. So the nearest tiles, as many as there are workers, get one each;
+ * those further off, which may turn out not to be needed, wait behind them. Only a tile whose sources are still on their way is handed on
+ * (later, a survey would be read anew, which takes as long as the wait), and not twice. jobs: those waited for; moved: keys handed on before.
  */
-const LATELY=15000; // ms
-export function overfull(jobs,workers,moved,now) {
-  const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done');
+export function overfull(jobs,workers,moved) {
+  const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done').sort((a,b)=>a.gap-b.gap),first=new Set();
   for (const j of mine) loads[j.worker]++;
-  const most=Math.max(...loads);
-  if (most-Math.min(...loads)<2) return null;
-  let last=null;
-  for (const j of mine) if (loads[j.worker]===most && /sent|fetch/.test(j.stage) && now-j.at<LATELY && !moved.has(j.key) && !(last?.gap>=j.gap)) last=j;
-  return last;
+  let job=null;
+  for (const j of mine.slice(0,workers)) {
+    if (!first.has(j.worker)) first.add(j.worker);
+    else if (!job && /sent|fetch/.test(j.stage) && !moved.has(j.key)) job=j;
+  }
+  let worker=-1;
+  if (job) for (let i=0;i<workers;i++) if (!first.has(i) && (worker<0 || loads[i]<loads[worker])) worker=i;
+  return worker<0?null:{job,worker};
 }
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 

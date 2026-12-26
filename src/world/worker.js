@@ -7,7 +7,7 @@ import {attachNet} from '../data/net.js';
 import {setVisit} from '../data/imagery-store.js';
 import {setTraveller} from '../data/hurry.js';
 import {scheduleEvidence} from '../data/evidence-work.js';
-import {Turns} from './turns.js';
+import {BEAT,Turns} from './turns.js';
 import {better} from './map-outage.js';
 import {PacketCache} from './finished-tiles.js';
 import {provenanceOf} from './provenance.js';
@@ -37,9 +37,16 @@ const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns(),cache=new PacketCache();
+const LATE=20000; // ms the scout may take over a crown reading once it is waited for (remote-canopy.js)
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
 setInterval(()=>{const n=performance.now();lagSum+=Math.max(0,n-lagAt-100);lagN++;lagAt=n;},100);
+// The page hears which tiles are under way here, in work or in line for a turn (generation.js).
+const building=new Map(); // its AbortController -> {key, epoch}
+setInterval(()=>{
+  if (turns.look()) console.warn('A turn was not given back');
+  postMessage({type:'beat',building:[...building.values()]});
+},BEAT);
 function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
@@ -114,6 +121,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     still();
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
+    building.set(controller,{key,epoch});
     await turns.take(job);
     mark('wait');
     stage('build');
@@ -136,7 +144,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
       // A step may hand over a promise (the scout's crown reading): what it brings is passed back in.
       if (!done && value?.then) {
         await rest('ground');
-        answer=await turns.read(job,value,()=>mark('scout'));
+        const late=setTimeout(()=>value.late?.(),LATE);
+        answer=await turns.read(job,value,()=>{clearTimeout(late);mark('scout');});
         mark('wait');
         spent=performance.now();
         continue;
@@ -184,6 +193,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',mend:Boolean(mend),epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
+    building.delete(controller);
     turns.give(job);
     if (jobs.get(id)===controller) jobs.delete(id);
   }
@@ -223,11 +233,12 @@ async function horizon(job) {
 async function sketch(job) {
   const controller=new AbortController(),id=`sketch ${job.key}`;
   jobs.set(id,controller);
+  let made=null;
   try {
-    // The patch itself is at hand, and says it better.
-    if (cache.hasPatch(await source.map.knownRelease(),job.origin,job.key,options)) return;
-    postMessage({type:'sketch',epoch:job.epoch,key:job.key,...await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))});
+    // The patch itself, when at hand, says it better.
+    if (!cache.hasPatch(await source.map.knownRelease(),job.origin,job.key,options)) made=await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]));
   } catch {} finally {jobs.delete(id);} // it only orders work
+  if (!controller.signal.aborted) postMessage({type:'sketch',epoch:job.epoch,key:job.key,...made});
 }
 // The lanes about the address before anything else is known of it (gen/roads/first-lanes.js): the page reads from them where the player will stand.
 async function lanes({key,keys,origin,epoch}) {
@@ -244,9 +255,10 @@ async function lanes({key,keys,origin,epoch}) {
   finally {jobs.delete(key);}
   if (!controller.signal.aborted) postMessage({type:'lanes',epoch,key,lanes:out,walks});
 }
+const AHEAD=90000; // ms a look ahead may take: behind all that is wanted sooner, a slow service may never come to it
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
 async function scout({bx,bz,origin,epoch,part}) {
-  const controller=new AbortController(),id=`scout ${bx},${bz}`,{signal}=controller,box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
+  const controller=new AbortController(),id=`scout ${bx},${bz}`,signal=AbortSignal.any([controller.signal,AbortSignal.timeout(AHEAD)]),box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
   jobs.set(id,controller);
   scheduleEvidence(signal,turns,{tx:bx*2,tz:bz*2});
   const reads=[];
@@ -262,10 +274,10 @@ async function scout({bx,bz,origin,epoch,part}) {
 }
 // One elevation sheet, read and kept (data/elevation-blocks.js) before any tile on it is begun.
 async function sheet({sx,sz,origin,epoch}) {
-  const controller=new AbortController(),id=`sheet ${sx},${sz}`;
+  const controller=new AbortController(),id=`sheet ${sx},${sz}`,signal=AbortSignal.any([controller.signal,AbortSignal.timeout(AHEAD)]);
   jobs.set(id,controller);
-  scheduleEvidence(controller.signal,turns,{tx:sx*4,tz:sz*4});
-  try {await source.elevation.sheet(sx,sz,origin,controller.signal);} catch {/* the tile that needs it asks again */}
+  scheduleEvidence(signal,turns,{tx:sx*4,tz:sz*4});
+  try {await source.elevation.sheet(sx,sz,origin,signal);} catch {/* the tile that needs it asks again */}
   jobs.delete(id);
   postMessage({type:'sheeted',epoch,work:work()});
 }
@@ -294,7 +306,7 @@ self.onmessage=({data})=>{
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='ease') turns.ease(data.on);
-  else if (data.type==='player') {turns.player=data.player;setTraveller(data.player);setImageryFocus(data.player);}
+  else if (data.type==='player') {turns.told(data.player);setTraveller(data.player);setImageryFocus(data.player);}
   else if (data.type==='sched') setSched(data.list);
   else if (data.type==='writer') cache.attach(data.port);
   else if (data.type==='net') attachNet(data.port);
@@ -305,7 +317,7 @@ self.onmessage=({data})=>{
   else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source,turns);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
-  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
+  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns,data);
   else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };
