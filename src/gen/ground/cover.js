@@ -206,7 +206,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
-  inherit(grid,woods,rest);
+  inherit(grid,woods,rest,i=>!!mown && mown(w+(i%cols+.5)*step,n+(Math.floor(i/cols)+.5)*step)>0);
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
@@ -417,8 +417,9 @@ function mapped(tile,grid,base,condition,lie) {
   set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
-// Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
-function inherit(grid,woods,rest) {
+// Ground under crowns and in shade takes the class around it; deep canopy is forest floor. But where somebody mows, a crown is a street tree or
+// a garden's, however wide and however many close over a street: what is under them is grass, unless the map says wood.
+export function inherit(grid,woods,rest,kept=()=>false) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -428,7 +429,7 @@ function inherit(grid,woods,rest) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6)?CLASS.forest:data[i];
+    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !kept(j))?CLASS.forest:data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,
@@ -439,7 +440,7 @@ function inherit(grid,woods,rest) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || !kept(i))?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.
