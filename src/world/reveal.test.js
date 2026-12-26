@@ -6,9 +6,9 @@ import {StreamStats} from './stream-stats.js';
 
 const mesh=()=>({visible:true,frustumCulled:true,castShadow:false,userData:{packet:{}},geometry:{attributes:{position:{array:new Float32Array(300000)}},index:{array:new Uint16Array(9)},boundingSphere:{center:{x:0,y:0,z:0},radius:1},range:[0,Infinity],setDrawRange(a,b) {this.range=[a,b];}}});
 function setup(tx) {
-  const tile={key:`${tx},0`,tx,tz:0,shown:false,instances:[],source:{},group:{visible:false,children:[mesh(),mesh(),mesh()]}},added=[];
-  const world={tiles:new Map([[tile.key,tile]]),radius:640,quick:false,view:null,instancer:{add:k=>added.push(k)},near:{warm() {}},distant:{dirty:false}};
-  return {tile,world,added,r:new Reveal(world)};
+  const tile={key:`${tx},0`,tx,tz:0,shown:false,instances:[],source:{},group:{visible:false,children:[mesh(),mesh(),mesh()]}},added=[],again=[];
+  const world={tiles:new Map([[tile.key,tile]]),radius:640,quick:false,view:null,instancer:{add:k=>added.push(k)},near:{warm() {},again:t=>again.push(t)},distant:{dirty:false}};
+  return {tile,world,added,again,r:new Reveal(world)};
 }
 const at=(tile,gap)=>tile.tx*256-gap;
 
@@ -43,7 +43,7 @@ test('a rapid approach preempts staging and counts only replacements in the came
 });
 
 test('a tile ahead is sent to the card bit by bit and shown only where tiles come at rest',()=>{
-  const {tile,world,added,r}=setup(10);
+  const {tile,world,added,again,r}=setup(10);
   r.update(at(tile,1100),0,true);
   assert.equal(r.staging,null,'too far to bother');
   for (let k=0;k<12;k++) {
@@ -52,6 +52,7 @@ test('a tile ahead is sent to the card bit by bit and shown only where tiles com
     assert.ok(tile.group.children.every(m=>!m.visible || m.geometry.range[1]===0),'nothing of it is drawn');
   }
   assert.equal(tile.sent1,true);
+  assert.deepEqual(again,[tile],'its close detail, hidden with the rest, is looked at anew');
   r.update(at(tile,700),0,true);
   assert.equal(tile.shown && tile.group.visible && world.castersDirty && world.distant.dirty,true);
   assert.ok(tile.group.children.every(m=>m.visible && m.geometry.range[1]===Infinity));
