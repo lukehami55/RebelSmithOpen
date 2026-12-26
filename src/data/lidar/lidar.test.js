@@ -242,6 +242,16 @@ test('separate and touching trees are found at their centres',()=>{
   });
 });
 
+test('an old open-grown tree with many tops is one broad crown; three trees side by side stay three',()=>{
+  // Seven domes in a ring and a middle, as the big limbs of an oak: wider than tall.
+  const random=rng(31),oak=[[30,30,15.5],...Array.from({length:6},(_,k)=>[30+5.4*Math.cos(k*Math.PI/3),30+5.4*Math.sin(k*Math.PI/3),14.2+.6*random()])];
+  const broad=crowns(oak.flatMap(([x,z,h])=>Array.from({length:520},()=>{const r=3.7*Math.sqrt(random()),t=random()*6.283;return {x:x+r*Math.cos(t),z:z+r*Math.sin(t),y:h-.24*h*(r/3.7)**2-random()*.5,nr:2};})));
+  assert.equal(broad.length,1);
+  assert.ok(broad[0].radius>7.5 && Math.hypot(broad[0].x-30,broad[0].z-30)<1);
+  const three=[[30,30],[37.5,30],[33.8,36.6]].flatMap(([x,z])=>tree(random,x,z,14,4,420));
+  assert.equal(crowns(three).length,3);
+});
+
 test('leaf-off support requires depth, branching and multiple echoes in the measured cloud',()=>{
   const random=rng(18),cloud=tree(random,24,24,14,4,180);
   for (const p of cloud) p.y-=random()*3;

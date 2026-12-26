@@ -5,7 +5,7 @@ import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
-import {SHADE} from '../../../render/chunks.js';
+import {SHADE} from '../../../render/sky-shade.js';
 import {look} from '../../../core/look.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
