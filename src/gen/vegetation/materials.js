@@ -69,6 +69,9 @@ if ((pullFlags&3)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 #else
 if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
 #endif
+#ifndef VEG_TWIGS
+vegLean(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
+#endif
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
 #ifdef VEG_TWIGS
 vWire=1.;
@@ -265,7 +268,9 @@ vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
-vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
+vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
+${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
+vegFine_=mix(1.,smoothstep(3.,40.,vegFeet*2.),vLeaf.a);`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -291,7 +296,14 @@ vec3 normal=normalize(vNormal);
   vec3 along=py*sx.x+px*sy.x,down=py*sx.y+px*sy.y;
   float size=max(dot(along,along),dot(down,down));
   vec2 tilt=(vegSurface.xy*2.-1.)*mix(1.25,.85-.4*vTone.z,vegLeaf);
-  if (size>0.) normal=normalize(normal+(along*tilt.x+down*tilt.y)*inversesqrt(size));
+  if (size>0.) {
+    float s=inversesqrt(size);
+    vec2 own=(vegSurface.xy*2.-1.)*1.7;
+    // The leaf itself, as the card holds it: the crown's round is in how much of the sun comes in, not in how a leaf lies.
+    vec3 flat_=normalize(cross(dx,dy));
+    vegFace=normalize(flat_*sqrt(max(.04,1.-dot(own,own)))+(along*own.x+down*own.y)*s);
+    normal=normalize(normal+(along*tilt.x+down*tilt.y)*s);
+  }
 }
 vec3 nonPerturbedNormal=normal;`:`
 // Keep the painted tilt fixed in the world as the view turns. Let the
@@ -303,7 +315,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-28'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-30'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

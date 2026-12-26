@@ -38,20 +38,20 @@ const OUTLINE={
  */
 const base={span:.86,leaf:.1,shoots:8,angle:52,nodes:5,pair:false,tips:4,stalk:.35,stray:.8,fold:.4,curl:.18,wood:[104,92,78],vein:.3};
 export const KIND={
-  maple:{...base,fold:.6,shoots:14,span:1.1,shape:'sugar',leaf:.064,pair:true,nodes:12,stray:1.3,tips:3,colour:[84,108,50],under:[128,146,98]},
-  redmaple:{...base,fold:.6,shoots:14,span:1.06,shape:'red',leaf:.062,pair:true,nodes:13,stray:1.3,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
-  silver:{...base,fold:.55,shoots:13,span:1.15,shape:'silver',leaf:.078,pair:true,nodes:10,tips:3,colour:[92,114,62],under:[172,184,164],stray:1.2,stalk:.6},
-  oak:{...base,stray:1.1,fold:.55,shoots:14,span:1.1,shape:'white',leaf:.09,nodes:15,tips:5,stalk:.08,colour:[80,102,54],under:[130,146,112]},
-  redoak:{...base,stray:1.1,fold:.55,shoots:14,span:1.1,shape:'pointed',leaf:.095,nodes:15,tips:5,stalk:.25,colour:[78,100,48],under:[118,136,88]},
-  elm:{...base,span:1.05,shape:'oval',leaf:.088,shoots:16,angle:42,nodes:14,tips:2,stalk:.08,stray:.4,colour:[82,106,52],under:[118,138,90]},
-  ash:{...base,span:1.15,shape:'leaflet',leaf:.088,shoots:12,pair:true,nodes:5,tips:1,stalk:.2,fronds:3,colour:[88,112,54],under:[128,148,100]},
-  heart:{...base,stray:1.1,fold:.55,span:1,shape:'heart',leaf:.09,shoots:13,nodes:11,tips:2,stalk:.5,colour:[82,108,50],under:[126,146,98]},
+  maple:{...base,fold:.6,shoots:14,span:1.1,shape:'sugar',leaf:.112,pair:true,nodes:5,stray:1.1,tips:3,colour:[84,108,50],under:[128,146,98]},
+  redmaple:{...base,fold:.6,shoots:14,span:1.06,shape:'red',leaf:.088,pair:true,nodes:8,stray:1.2,tips:3,colour:[88,110,56],under:[146,160,130],wood:[116,86,76]},
+  silver:{...base,fold:.55,shoots:13,span:1.15,shape:'silver',leaf:.11,pair:true,nodes:6,tips:3,colour:[92,114,62],under:[172,184,164],stray:1.2,stalk:.6},
+  oak:{...base,stray:1.1,fold:.55,shoots:14,span:1.1,shape:'white',leaf:.14,nodes:7,tips:4,stalk:.08,colour:[80,102,54],under:[130,146,112]},
+  redoak:{...base,stray:1.1,fold:.55,shoots:14,span:1.1,shape:'pointed',leaf:.155,nodes:6,tips:4,stalk:.25,colour:[78,100,48],under:[118,136,88]},
+  elm:{...base,span:1.05,shape:'oval',leaf:.105,shoots:16,angle:42,nodes:11,tips:2,stalk:.08,stray:.7,colour:[82,106,52],under:[118,138,90]},
+  ash:{...base,span:1.15,shape:'leaflet',leaf:.1,shoots:12,pair:true,nodes:4,tips:1,stalk:.2,fronds:3,colour:[88,112,54],under:[128,148,100]},
+  heart:{...base,stray:1.1,fold:.55,span:1,shape:'heart',leaf:.105,shoots:13,nodes:9,tips:2,stalk:.5,colour:[82,108,50],under:[126,146,98]},
   locust:{...base,shape:'small',leaf:.028,shoots:9,nodes:4,tips:3,stalk:.05,fronds:10,stray:.4,colour:[112,136,62],under:[136,156,92],vein:0},
-  gloss:{...base,span:1,shape:'oval',leaf:.08,shoots:16,nodes:12,tips:4,stalk:.4,curl:.32,colour:[76,102,46],under:[118,138,92]},
+  gloss:{...base,span:1,shape:'oval',leaf:.07,shoots:16,nodes:17,tips:4,stalk:.4,curl:.32,stray:1,colour:[76,102,46],under:[118,138,92]},
   small:{...base,span:1.05,shape:'small',leaf:.078,shoots:20,nodes:14,tips:5,stalk:.08,curl:.25,colour:[80,100,54],under:[138,148,116]},
-  plane:{...base,span:1.3,shape:'plane',leaf:.108,shoots:11,nodes:10,tips:3,stalk:.35,colour:[96,118,60],under:[142,156,114]},
-  star:{...base,span:1.05,shape:'star',leaf:.076,shoots:12,nodes:11,tips:5,stalk:.7,colour:[86,112,50],under:[122,144,92]},
-  birch:{...base,span:1,shape:'birch',leaf:.08,shoots:17,angle:42,nodes:12,tips:2,stalk:.5,stray:.8,colour:[94,118,56],under:[132,152,98],wood:[92,70,58]},
+  plane:{...base,span:1.3,shape:'plane',leaf:.16,shoots:11,nodes:5,tips:3,stalk:.35,stray:1.1,colour:[96,118,60],under:[142,156,114]},
+  star:{...base,span:1.05,shape:'star',leaf:.12,shoots:12,nodes:5,tips:4,stalk:.7,stray:1.1,colour:[86,112,50],under:[122,144,92]},
+  birch:{...base,span:1,shape:'birch',leaf:.065,shoots:17,angle:42,nodes:17,tips:2,stalk:.5,stray:1,colour:[94,118,56],under:[132,152,98],wood:[92,70,58]},
   narrow:{...base,span:1.1,shape:'narrow',leaf:.2,shoots:10,angle:36,nodes:8,tips:4,stalk:.12,stray:.9,colour:[98,116,80],under:[104,120,86],vein:.12},
   pinnate:{...base,span:.7,shape:'small',leaf:.022,shoots:9,nodes:5,tips:2,stalk:.04,fronds:9,stray:.5,colour:[106,126,70],under:[126,144,92],vein:0},
   // Bushes: box, privet, azalea by its size; rhododendron and its like, leaves in whorls; hydrangea; sumac; sagebrush.
@@ -297,17 +297,35 @@ void main() {
 const fragment=`
 precision highp float;
 in vec3 vN;in vec4 vAux;in float vDeep;
-uniform float uMode;uniform vec3 uColour;uniform vec3 uUnder;uniform vec3 uWood;uniform float uVein;uniform float uRibs;uniform float uShade;uniform float uNeedle;
+uniform float uMode;uniform vec3 uColour;uniform vec3 uUnder;uniform vec3 uWood;uniform float uVein;uniform float uRibs;uniform float uShade;uniform float uNeedle;uniform highp sampler2D uDepths;uniform vec4 uTile;
 out vec4 colour;
+/** Of the ways light comes to this point from before the card, the share its own leaves and twigs bar. */
+float barred(float z) {
+  float shut=0.;
+  for (int k=0;k<7;k++) {
+    float a=float(k)*2.39996+.4,rise=k%3==0?1.6:k%3==1?.9:.5;
+    vec2 way=vec2(cos(a),sin(a));
+    for (int j=1;j<8;j++) {
+      float d=.0045*float(j)*(1.+.55*float(j));vec2 at=gl_FragCoord.xy+way*d*uTile.z;
+      if (at.x<uTile.x || at.y<uTile.y || at.x>=uTile.x+uTile.z || at.y>=uTile.y+uTile.z) break;
+      vec4 q=texelFetch(uDepths,ivec2(at),0);
+      float over=q.r+q.g/255.-.5-z-d*rise;
+      if (q.a>.5 && over>.004 && over<.09) {shut+=1.;break;}
+    }
+  }
+  return shut/7.;
+}
 void main() {
+  if (uMode>2.5) {float z=clamp(vDeep+.5,0.,1.)*255.;colour=vec4(floor(z)/255.,fract(z),0.,1.);return;}
   if (uMode>1.5) {colour=vec4(1.);return;}
   bool leaf=vAux.w>.5;
   vec3 n=normalize(vN);
   bool under=n.z<0.;
   if (under) n=-n;
   if (uMode>.5) {
-    // Leaves let light through; the thin ones most. y runs to the card's foot, as v does.
-    colour=vec4(n.x*.433+.5,-n.y*.433+.5,leaf?(uNeedle>.5?.42:.92):.08,1.);
+    // y runs to the card's foot, as v does. Third: how deep a leaf lies among its own, which decides whether the sun finds it (glsl.js LIGHT);
+    // half of that is what lies before it, half its own chance. Made even over the card below. Wood 0.
+    colour=vec4(n.x*.433+.5,-n.y*.433+.5,leaf?.3+.7*clamp(.62*barred(vDeep)+.38*fract(vAux.z*7.31),0.,1.):0.,1.);
     return;
   }
   vec3 c=leaf?(under?uUnder:uColour):uWood;
@@ -321,8 +339,8 @@ void main() {
       c*=1.-.1*smoothstep(.8,1.,w);
     } else c*=.86+.3*vAux.x;
   } else c*=.8+.3*(1.-abs(vAux.y));
-  // Deeper leaves stand in the shade of those before them.
-  c*=uShade*mix(.5,1.1,smoothstep(-.12,.09,vDeep));
+  // (No shade in the colour: what is hidden is worked out where the light is.)
+  c*=mix(1.,uShade,.3);
   if (leaf) c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.16)*1.12;
   colour=vec4(c,1.);
 }`;
@@ -331,9 +349,9 @@ void main() {
 export async function photographSprays(renderer,size) {
   const names=[...HERBS.map(l=>['herb_',l]),...LEAVES.map(l=>['twig_',l]),...LEAVES.map(l=>['bough_',l])],across=7,out={};
   const target=s=>new THREE.WebGLRenderTarget(s*across,s,{samples:4,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
-  const large=target(size),small=target(size/2);
+  const large=target(size),small=target(size/2),depths=new THREE.WebGLRenderTarget(size/2*across,size/2,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,uniforms:{uTurn:{value:new THREE.Matrix3()},uAt:{value:new THREE.Vector3()},
-    uFrame:{value:new THREE.Vector3()},uMode:{value:0},uColour:{value:new THREE.Vector3()},uUnder:{value:new THREE.Vector3()},uWood:{value:new THREE.Vector3()},uVein:{value:0},uRibs:{value:0},uShade:{value:1},uNeedle:{value:0}}});
+    uFrame:{value:new THREE.Vector3()},uMode:{value:0},uColour:{value:new THREE.Vector3()},uUnder:{value:new THREE.Vector3()},uWood:{value:new THREE.Vector3()},uVein:{value:0},uRibs:{value:0},uShade:{value:1},uNeedle:{value:0},uDepths:{value:null},uTile:{value:new THREE.Vector4()}}});
   const camera=new THREE.Camera(),u=material.uniforms,shapes={},scenes={};
   // Every copy of a twig is a mesh of its own place, turn and shade.
   const put=(scene,geometry,{turn=new THREE.Matrix3(),at=[0,0,0],shade=1}={})=>{
@@ -371,19 +389,21 @@ export async function photographSprays(renderer,size) {
   const rgb=(v,c)=>v.set(c[0]/255,c[1]/255,c[2]/255),jobs=[];
   const draw=(into,s,mode,row)=>{
     renderer.setRenderTarget(into);renderer.setClearColor(0,0);into.scissorTest=false;into.viewport.set(0,0,s*across,s);renderer.setRenderTarget(into);renderer.clear();
-    u.uMode.value=mode;
+    u.uMode.value=mode;u.uDepths.value=mode===1?depths.texture:null;
     row.forEach(([form,leaf],i)=>{
       const k=form==='herb_'?HERB[leaf]:KIND[leaf],span=form==='herb_'?1:form==='twig_'?k.span:k.span*BOUGH;
-      rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,.98);
+      rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,.98);u.uTile.value.set(i*s,0,s,0);
       into.viewport.set(i*s,0,s,s);into.scissor.set(i*s,0,s,s);into.scissorTest=true;renderer.setRenderTarget(into);
       renderer.render(scenes[form+leaf],camera);
     });
+    if (mode===3) return null;
     const pixels=new Uint8Array(s*across*s*4);
     return renderer.readRenderTargetPixelsAsync(into,0,0,s*across,s,pixels).then(()=>pixels);
   };
   renderer.shadowMap.autoUpdate=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=false;
   for (let r=0;r<names.length;r+=across) {
     const row=names.slice(r,r+across);
+    draw(depths,size/2,3,row);
     jobs.push([row,draw(large,size,0,row),draw(small,size/2,1,row),draw(small,size/2,2,row)]);
   }
   large.scissorTest=small.scissorTest=false;
@@ -395,14 +415,22 @@ export async function photographSprays(renderer,size) {
     for (let j=0;j<o.length;j+=4) {const a=o[j+3];if (a && a<255) {const f=255/a;o[j]*=f;o[j+1]*=f;o[j+2]*=f;}}
     return o;
   };
+  // As many leaves of a card lie at one depth as at another: then the share of them the sun finds is just the share of it that comes in.
+  const even=o=>{
+    const n=new Float64Array(257);let all=0;
+    for (let j=0;j<o.length;j+=4) if (o[j+3]>127 && o[j+2]>=76) {n[o[j+2]+1]++;all++;}
+    for (let v=1;v<257;v++) n[v]+=n[v-1];
+    for (let j=0;j<o.length;j+=4) o[j+2]=o[j+2]<76?o[j+2]*.6:all?51+204*(n[o[j+2]]+n[o[j+2]+1])/2/all:153;
+    return o;
+  };
   for (const [row,...reads] of jobs) {
     const [a,b,c]=await Promise.all(reads);
     row.forEach(([form,leaf],i)=>{
-      const surface=cut(b,size/2,i),bare=cut(c,size/2,i),mask=new Uint8ClampedArray(size*size/4);
+      const surface=even(cut(b,size/2,i)),bare=cut(c,size/2,i),mask=new Uint8ClampedArray(size*size/4);
       for (let j=0;j<mask.length;j++) mask[j]=bare[j*4+3];
       out[form+leaf]={colour:cut(a,size,i),surface,bare:mask};
     });
   }
-  large.dispose();small.dispose();material.dispose();for (const scene of Object.values(scenes)) for (const mesh of scene.children) mesh.geometry.dispose();
+  large.dispose();small.dispose();depths.dispose();material.dispose();for (const scene of Object.values(scenes)) for (const mesh of scene.children) mesh.geometry.dispose();
   return out;
 }
