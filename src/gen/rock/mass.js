@@ -116,15 +116,16 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
   const depth=(x,y,z)=>{
     if (x!==lx || z!==lz) plan(x,z);
     const d=(at.y+lift-y)*at.s;
-    if (at.m<=0) return d-sink;
+    const dive=sink*Math.max(.3,at.s); // so many metres straight down, on a wall too
+    if (at.m<=0) return d-dive;
     // Far from the face nothing can change sides.
     if (d>OUT || d<-OUT) return d;
     const w0=y,u=U*cd+w0*sd,w=w0*cd-U*sd+warp,b=at.block=blockAt(u,V,w);
     const f=(1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2]);
-    if (b.top===undefined) return f-sunk(at.m,sink);
+    if (b.top===undefined) return f-sunk(at.m,dive);
     const p=(u-b.uc)/b.hu,q=(V-b.vc)/b.hv;
     // Never so far down that the ground kept beneath comes through.
-    return Math.max(Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7),Math.min(f,d-1.1))-sunk(at.m,sink);
+    return Math.max(Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7),Math.min(f,d-1.1))-sunk(at.m,dive);
   };
   /** The normal of the crack between two blocks: from the first to the second. */
   const crack=(b,c)=>{

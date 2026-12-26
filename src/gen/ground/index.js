@@ -35,7 +35,7 @@ import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket,gutterRegion} from './curbs.js';
 import {buildBase,createField} from './field.js';
-import {meshRegion,mergePackets,skirtPacket,surfacePacket} from './mesh.js';
+import {meshRegion,mergePackets,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
@@ -299,12 +299,17 @@ export function* groundSteps(tile) {
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
+        const sheet=meshRegion(piece,bounds,cell);
+        if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
+        const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
+        return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
+      },{open:region===regions.road,edges:stony});
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE})); // it hangs from the ground as let down beneath rock
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }

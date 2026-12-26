@@ -1,7 +1,8 @@
 // The ditch beside a country road. The survey of the ground knows the great ones; the common one, two strides wide and knee deep, falls
 // between its points or was eased away with the road's own bed. So where no kerb holds the water one is cut: a shoulder, a grassy slope
 // down, a narrow floor and a back slope up to whatever ground lies behind. It stops short of every drive, walk, lot and wall, where a
-// pipe takes the water under (gen/props/culverts.js), and it only ever lowers the ground: a deeper one the survey shows stays as it is.
+// pipe takes the water under (gen/props/culverts.js), and it only ever lowers the ground: a deeper one the survey shows stays as it is,
+// and so does a wall of rock.
 import {project} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {splineSampler} from '../ground/field.js';
@@ -28,7 +29,8 @@ export const ditchDepth=(edge,x,z,arid=false)=>(edge.cls==='residential'?.42:.7)
 export function carveDitches(out,{bounds:[w,n],side,step},edges,{roadDistance,away,arid=false}) {
   const box=[w,n,w+(side-1)*step,n+(side-1)*step],roads=edges.filter(e=>ditched(e) && overlaps(e.box,box,FAR+e.half));
   if (!roads.length) return;
-  const before=splineSampler({bounds:[w,n],side,step,heights:out.slice()}),low=new Map();
+  const was=out.slice(),before=splineSampler({bounds:[w,n],side,step,heights:was}),low=new Map();
+  const slope=o=>Math.hypot(was[o+1]-was[o-1],was[o+side]-was[o-side])/(2*step);
   for (const edge of roads) {
     const reach=edge.half+FAR;
     for (let i=1;i<edge.points.length;i++) {
@@ -46,7 +48,9 @@ export function carveDitches(out,{bounds:[w,n],side,step},edges,{roadDistance,aw
           if (!free) continue;
           const f=edge.half/off,rim=before(px+(x-px)*f,pz+(z-pz)*f);
           const y=rim-(far<FLOOR[0]?depth*smooth(LIP,FLOOR[0],far):depth-Math.max(0,far-FLOOR[1])*BACK),o=j*side+k;
-          if (y<out[o]) low.set(o,Math.min(low.get(o) ?? Infinity,out[o]+(y-out[o])*free));
+          // It is dug in soil. A wall beside the road, steeper than soil lies, and whatever stands on top of one stay as they are.
+          const cut=out[o]-y,stays=Math.max(smooth(.8,1.2,slope(o))*smooth(.5,1.3,cut),smooth(4,6,cut));
+          if (cut>0) low.set(o,Math.min(low.get(o) ?? Infinity,out[o]-cut*free*(1-stays)));
         }
     }
   }

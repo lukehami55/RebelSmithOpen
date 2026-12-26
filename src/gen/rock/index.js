@@ -16,7 +16,7 @@ const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 const CHUNK=32,CELLS=[[24,.8],[64,1.28],[160,2],[Infinity,32/12]],WIDE=[[24,1.28],[96,2],[Infinity,32/12]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
 const FINE=.045,COARSE=.55; // metres a face may move for fewer triangles: to a metre of cell, and from FAR on (world/far-index.js)
 const CELL=4; // the ground's mesh (gen/ground/index.js)
-const DROP=1; // metres the ground's own mesh is held under the lowest ground near a face
+const DROP=1.6; // metres the ground's own mesh is held under the lowest ground near a face
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
 const NAMES=Object.values(ROCKS);
@@ -47,7 +47,14 @@ export function standUp(plan,tile,ground) {
     for (let r=Math.max(0,j-R);r<=Math.min(side-1,j+R);r++) for (let c=Math.max(0,i-R);c<=Math.min(side-1,i+R);c++) {const y=h[r*side+c];if (y<lo) lo=y;if (y>hi) hi=y;}
     least[j*side+i]=lo;most[j*side+i]=hi;
   }
-  const lowest=splineSampler({bounds,side,step,heights:least}),highest=splineSampler({bounds,side,step,heights:most});
+  // What the ground may be let down to: the lowest a face can come to anywhere in the four pieces round a corner.
+  const beneath=new Float32Array(h.length),K=CELL/step;
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+    let lo=Infinity;
+    for (let r=Math.max(0,j-K);r<=Math.min(side-1,j+K);r++) for (let c=Math.max(0,i-K);c<=Math.min(side-1,i+K);c++) lo=Math.min(lo,least[r*side+c]);
+    beneath[j*side+i]=lo;
+  }
+  const bottom=splineSampler({bounds,side,step,heights:beneath}),lowest=splineSampler({bounds,side,step,heights:least}),highest=splineSampler({bounds,side,step,heights:most});
   plan.height=(x,z)=>{
     const y=ground(x,z),m=ramp(bare(x,z),.3,.8);
     if (!m) return y;
@@ -58,11 +65,11 @@ export function standUp(plan,tile,ground) {
   // metres. Under solid rock it is let down to the lowest ground within reach: well behind the face all the way up, and no pit at its foot.
   plan.drop=(x,z)=>{
     const m=ramp(bare(x,z),.35,.7);
-    return m && Math.max(0,m*(ground(x,z)-lowest(x,z)+DROP));
+    return m && Math.max(0,m*(ground(x,z)-bottom(x,z)+DROP));
   };
-  // As low as its mesh may come here: one corner of a piece let down takes the rest of the piece with it.
-  const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i*CELL,j*CELL)-plan.drop(i*CELL,j*CELL));return y;};
-  plan.under=(x,z)=>{const i=Math.floor(x/CELL),j=Math.floor(z/CELL);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
+  // As low as its mesh may come here, by the metre: so fine is it where it goes down (ground/mesh.js stepped).
+  const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i,j)-plan.drop(i,j));return y;};
+  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
   return plan;
 }
 
@@ -147,6 +154,8 @@ function faces(tile,plan,surface,out) {
   };
   // Under the ground nobody sees it.
   const buried=(x,y,z)=>y<plan.under(x,z)-.7;
+  // And wherever a piece of ground goes down with one of its corners, rock takes its place, though the face itself ends before.
+  const wanted=(x,z)=>bare(x,z)>.1 || height(x,z)-plan.under(x,z)>1.2;
   for (let z=n;z<s;z+=CHUNK) for (let x=w;x<e;x+=CHUNK) {
     let any=false;
     for (let j=-2;j<=CHUNK+2 && !any;j+=2) for (let i=-2;i<=CHUNK+2;i+=2) if (bare(x+i,z+j)>0) {any=true;break;}
@@ -161,7 +170,7 @@ function faces(tile,plan,surface,out) {
     mass=massAt(rock,cell);
     {const l=layAt(rock);way=[l.cs,l.sn,l.cd,l.sd].map(v=>Math.round(v*127));}
     const first=mesh.index.length;
-    contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,(u,v)=>bare(u,v)>.1,mesh,paint,buried);
+    contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,wanted,mesh,paint,buried);
     if (mesh.index.length>first) pieces.push([first,mesh.index.length,cell]);
   }
   if (!mesh.index.length) return;

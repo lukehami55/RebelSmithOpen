@@ -35,3 +35,12 @@ test('none in town, beside a kerb or where a walk runs; none across a drive; nev
   for (let k=3;k<98;k++) assert.equal(deep[46*101+k],7);
   assert.ok(out.every(v=>v<=10));
 });
+
+test('no ditch is dug through a wall of rock: it stands as the survey has it, and so does what lies on top',()=>{
+  const {out}=cut(road(),{shape:(h,side)=>{for (let j=54;j<side;j++) for (let k=0;k<side;k++) h[j*side+k]=22;}});
+  for (let k=3;k<98;k++) for (let j=54;j<60;j++) assert.ok(out[j*101+k]>21.9,`${j} ${out[j*101+k]}`);
+  // A bank of soil is still shaped.
+  const bank=(h,side)=>{for (let j=52;j<side;j++) for (let k=0;k<side;k++) h[j*side+k]=10+(j-52);},{out:soil}=cut(road(),{shape:bank}),{out:plain}=lattice();
+  bank(plain,101);
+  assert.ok(Array.from({length:90},(_,k)=>plain[54*101+k+5]-soil[54*101+k+5]).some(v=>v>.5));
+});
