@@ -306,7 +306,11 @@ vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSu
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
 vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
 vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
-vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,smoothstep(1.5,9.,vegFeet*2.));`:''}
+vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
+// Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
+float vegPin=vNeedle.x*vLeaf.a;
+vegGloss=1.-.65*vegPin;vegFine_=max(vegFine_,.6*vegPin);
+diffuseColor.rgb*=mix(vec3(1.),vec3(.76,.84,1.08),vegPin);`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -351,7 +355,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-38'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-41'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
