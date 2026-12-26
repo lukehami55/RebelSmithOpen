@@ -88,9 +88,14 @@ if (grassKind>0) {
   if (grassNear>0) grassKind=grassNear;
 }
 float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassNoise(grassXZ*.8)*.65+grassNoise(grassXZ*2.1+7.)*.35,grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
-float grassTall=0.,grassThick=1.;
+float grassTall=0.,grassThick=1.,grassRise=grassKind==9?.42:grassKind==10?.7:1.;
+if (grassKind==9 || grassKind==10) grassKind=2;
 if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
-else if (grassKind==2) {grassTall=mix(.16,.52,grassRand*grassRand)*mix(.6,1.2,grassPatchy);grassThick=1.5;}
+else if (grassKind==2) {
+  // Drifts of a few steps that run together, taller and lower; the patches of a stride only ruffle them.
+  float grassDune=grassNoise(grassXZ*.23+31.);
+  grassTall=mix(.16,.5,grassRand*grassRand)*mix(.72,1.12,grassPatchy)*mix(.6,1.35,smoothstep(.2,.75,grassDune))*grassRise;grassThick=1.5;
+}
 else if (grassKind==3) {grassTall=mix(.1,.3,grassRand)*smoothstep(.36,.56,grassPatchy+(grassRand-.5)*.2);grassThick=1.5;}
 else if (grassKind==4) {grassTall=grassRand>.35?mix(.12,.32,grassRand)*smoothstep(.66,.8,grassPatchy+(grassRand-.5)*.12):0.;grassThick=1.3;}
 else if (grassKind==6) {grassTall=grassRand>mix(.66,.14,grassPatchy)?mix(.023,.067,grassRand)*mix(.7,1.2,grassClump):0.;grassThick=.72;}
@@ -391,7 +396,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-10'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-11'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

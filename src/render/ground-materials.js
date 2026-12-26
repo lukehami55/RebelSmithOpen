@@ -1032,6 +1032,8 @@ export function createGroundMaterials(textures) {
         else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
       }
       if (cls===1 && edge<.3) cls=8;
+      // Grass that is let grow rises from the paving: lowest where salt and the wind of the traffic keep it down.
+      if (cls===2 && edge<2.6) cls=edge<1.1?9:10;
       if (classOnly) {
         // Whose lawn it is goes along with the class (gen/vegetation/grass.js): 16 and up, 48 to a class.
         const lot=data[c+3]-LOT;
