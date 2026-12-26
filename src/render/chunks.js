@@ -47,26 +47,27 @@ const CASCADES=/* glsl */`
 
 /**
  * ?look=flecks: a chink in a crown ten to twenty metres up throws a picture of the sun, ten to twenty centimetres wide. So what hangs above is asked of
- * the finest map over a disc of that width, not of the coarser one, whose every texel is half of it.
+ * the coarser map over a disc of that width, wider the higher it hangs, and of the finest one only where an edge is crisp.
  */
-const TALL=7;
+const TALL=7,TALLER=(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6);
 const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high );
-      // One look at the coarser map, whose texel is as wide as the disc: where neither map has anything overhead there is no edge near, and nothing more to read.
+      // One look at the coarser map first: where neither map has anything overhead there is no edge near, and nothing more to read.
       vec4 wide = vDirectionalShadowCoord[ 1 ];
       wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       vec3 w = wide.xyz / wide.w;
-      float wideOpen = textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
-      if ( sharp < 1.0 || wideOpen < 1.0 ) {
-        vec3 d = high.xyz / high.w;
-        d.z += directionalLightShadows[ 0 ].shadowBias;
-        vec2 t = 1.0 / directionalLightShadows[ 0 ].shadowMapSize;
+      w.z += directionalLightShadows[ 1 ].shadowBias;
+      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], w, 0.0 ) < 1.0 ) {
+        vec2 t = 1.0 / directionalLightShadows[ 1 ].shadowMapSize;
+        // Does more than TALL metres up the ray hang something hereabouts? Asked a step and a half away on three sides, or every chink would say no.
+        float tall = 0.0;
+        ${[0,1,2].map(i=>`tall += 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(i*2.0944+.4)*17).toFixed(1)}, ${(Math.sin(i*2.0944+.4)*17).toFixed(1)} ), w.z - ${TALLER} ), 0.0 );`).join('\n        ')}
+        tall = min( 1.0, tall * .6 );
+        // The light from up there has come a long way: every chink throws a round and fainter picture of the sun. The coarser map's own filter closes the
+        // gaps between the looks; between those of the finer one the smallest chinks stood as dots.
+        t *= mix( .8, 2.15, tall );
         float disc = 0.0;
-        // The further up the crown, the wider the sun's picture and the fainter it stands out: does what hangs here hang more than TALL metres up the ray?
-        // At the rim of a shadow it is held narrower.
-        float tall = 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z - ${(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6)} + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
-        t *= mix( mix( 5.0, 8.5, tall ), 2.6, wideOpen );
-        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
-        s0 = mix( disc / 12.0, sharp, mix( .05, .3, wideOpen ) ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), w.z ), 0.0 );`;}).join('\n        ')}
+        s0 = mix( disc / 12.0, sharp, .3 - .28 * tall ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
       }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
