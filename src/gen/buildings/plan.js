@@ -92,9 +92,11 @@ function features(b,ctx,shape,tile) {
   }
   const roads=ctx.roadsNear(x,z,REACH_ROAD+Math.max(m.len,10)/2);
   const main=roads.filter(r=>r.weight>=.35).sort((a,b2)=>a.d/a.weight-b2.d/b2.weight)[0];
+  let alike=0;
+  if (b.area>560 && b.area<1500) for (const q of ctx.nearBuildings(x,z,90)) if (q!==b && Math.hypot((q.box[0]+q.box[2])/2-x,(q.box[1]+q.box[3])/2-z)<90 && q.id!==b.id && !q.name && Math.abs(q.area-b.area)<b.area*.3) alike++;
   const aisles=ctx.aislesNear(b.box,20),zone=ctx.zoneAt(x,z),medianArea=median(areas);
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
-    round:round(b),zone,near:{count,medianArea,bigger,gap,touching},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
+    round:round(b),zone,near:{count,medianArea,bigger,gap,touching,alike},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
     alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.family ?? b.id))};
   let perimeter=0;
@@ -178,7 +180,7 @@ export function planBuildings(tile) {
     // Overture heights can themselves be derived from the old USGS cloud.
     const stale=absent.has(b.id) && !b.parts;
     if (stale) r.f.height=0;
-    r.b=b;r.f.downtown=downtown;
+    r.b=b;r.f.downtown=downtown;r.unseen=stale;
     r.reg=regularize(b.outer);
     if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
@@ -199,6 +201,8 @@ export function planBuildings(tile) {
       // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
       if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
       if (!r.parts) r.f.height=attachedHeight(r.f,b);
+      // Crowns alone were seen where it stands: the map knows better how tall it is, and what was read there is no roof.
+      if (!r.parts && !r.obs.good && r.obs.confidence<.25 && b.height>0 && b.height<r.f.height*.7 && b.area<900) {r.f.height=b.height;r.f.seen=undefined;r.obs=null;r.crowns=true;}
     }
     if (r.parts) {
       // The largest masses say how tall it is, not its spire.
@@ -209,6 +213,11 @@ export function planBuildings(tile) {
     records.push(r);
   }
   markMobileHomes(records);
+  // Crowns over a home among homes the survey never saw were the wood that made way for it.
+  for (const r of records) if (r.crowns) {
+    const by=records.filter(q=>q!==r && q.b.area>85 && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<90);
+    if (by.length>2 && by.filter(q=>q.unseen || q.crowns).length>by.length*.6) r.unseen=true;
+  }
   // Some sources report heights far above any house. Trust the pattern, not the number.
   // Only house-sized buildings off the main streets are judged, and only they are corrected: a downtown block or a courthouse keeps its height.
   const homely=r=>!r.obs && r.f.height>0 && !r.f.levels && r.f.area>85 && r.f.area<480 && !r.f.downtown && !r.f.near.touching && !r.f.zone.commercial && !r.f.zone.industrial;
@@ -305,6 +314,8 @@ function houseForms(records,tile) {
     // A count of floors says nothing of half floors.
     r.f.form=n>=2 && (form==='ranch' || !form)?'two':n===1 && (form==='two' || !form)?'ranch':form;
     if (r.f.form || n || r.obs || r.f.height>=2.4 && r.f.height<=12.5) return;
+    // Nothing stood there when the survey flew, so a height as tall as a house of two floors comes from a newer source than the survey.
+    if (r.unseen && r.b.height>=7.6 && r.b.height<13) {r.f.form='two';return;}
     const group=tile.housing?.at(r.f.x,r.f.z);
     if (group?.low!==undefined) r.f.form=usualForm(group,r.f.area,rng((r.f.seed^0x2b5f)>>>0)());
     // Of the small low houses of 1932 to 1958 where winters are cold, a good part had rooms under a steep roof.
@@ -515,6 +526,11 @@ export function datedOf(f,built) {
   if (!built) return {year:f.year};
   return {...built,year:f.year,replaced:false,apart:Math.abs(f.year-built.year)>15};
 }
+/** What stands where the survey still saw a field or a wood was built after it, whatever the census says of the neighbours. */
+export function sinceSurvey(r,tile,built) {
+  const flown=tile.lidar?.year;
+  return r.unseen && !r.f.year && built && flown && built.year<=flown?{...built,year:flown+2,spread:Math.min(built.spread ?? 6,6),replaced:false}:built;
+}
 function eraOf(f,built) {
   if (built) return built.year<1946?'old':built.year<1980?'mid':'new';
   const m=f.near.medianArea || f.area;
@@ -568,7 +584,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
-  const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=datedOf(f,builtOf(f,tile.housing,ctx,shore)),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
+  const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=sinceSurvey(r,tile,datedOf(f,builtOf(f,tile.housing,ctx,shore))),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
   const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
