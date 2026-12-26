@@ -206,7 +206,13 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
-  inherit(grid,woods,rest);
+  // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
+  // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
+  inherit(grid,woods,rest,i=>{
+    if (step>4 || parks.data[i] || !mown) return step<=4 && !!parks.data[i];
+    const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
+    return mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0;
+  });
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
@@ -417,8 +423,10 @@ function mapped(tile,grid,base,condition,lie) {
   set(tile.vectors.wetland,CLASS.marsh);set(tile.vectors.sand,CLASS.sand);
 }
 
-// Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
-function inherit(grid,woods,rest) {
+// Ground under crowns and in shade takes the class around it; deep canopy is forest floor. But where somebody mows, and in parks, crowns are
+// a street's or a garden's though they close over it: grass, unless the map says wood or they run on unbroken: nobody mows deep in there.
+const SHADED=9;
+export function inherit(grid,woods,rest,kept=()=>false) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -428,7 +436,7 @@ function inherit(grid,woods,rest) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6)?CLASS.forest:data[i];
+    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !(depth[j]<SHADED && kept(j)))?CLASS.forest:data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,
@@ -439,7 +447,7 @@ function inherit(grid,woods,rest) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || depth[i]>=SHADED || !kept(i))?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.
