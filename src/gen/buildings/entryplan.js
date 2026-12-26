@@ -33,6 +33,8 @@ export function addFrontGable(plan,o,list,garage,door) {
   const free=door && door.run===run?(door.s>run.len/2?.27:.73):tone%2?.27:.73;
   if (kind==='entry') spots.push({s:door.s,w:2.7,slope:1.5});
   else if (kind==='steep') spots.push({s:run.len*free,w:Math.max(3,Math.min(5.4,run.len*.45)),slope:Math.max(1.15,plan.slope*1.2)});
+  // The wide one over the hall of a long front, as high as the main ridge nearly.
+  else if (kind==='centre') spots.push({s:door && door.run===run && Math.abs(door.s-run.len/2)<run.len*.2?door.s:run.len/2,w:Math.min(6.4,Math.max(3.6,run.len*(.3+tone%3*.06))),slope:Math.max(plan.slope,.62)});
   else if (kind==='small') spots.push({s:run.len*free,w:Math.min(4.2,run.len*.36)});
   else {
     if (garage && garage.run===run) spots.push({s:garage.s,w:o.look?.front?Math.min(run.len*.66,garage.w+1.1+tone%3*.7):Math.min(run.len*.6,garage.w+1.1)});

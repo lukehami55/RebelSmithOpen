@@ -16,6 +16,8 @@ import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from '
 import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
+import {roofUnder} from './roofmasses.js';
+import {decompose} from './wings.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
@@ -181,6 +183,7 @@ export function planBuildings(tile) {
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
     r.obs=stale?null:readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    if (r.obs?.loose && b.area>60 && !b.parts) r.obs=roofUnder(r.obs,r.reg.orthogonal?decompose(r.reg.local)?.wings.map(w=>w.rect):null) ?? {...r.obs,loose:null};
     // A mast says nothing about the stands: the survey does.
     if (/^(stadium|grandstand)$/.test(b.kind) && b.parts?.length===1 && r.obs?.cells) {
       const ys=[...r.obs.cells.y].filter(v=>v===v).sort((m,n)=>m-n),top=ys[Math.floor(ys.length*.95)]-r.obs.ground;
@@ -231,9 +234,13 @@ export function planBuildings(tile) {
   }
   // Of a row nothing was measured in, the rows about it tell the floors.
   const rows=records.filter(r=>/^(rowhouse|townhouse)$/.test(r.kind)),known=rows.filter(r=>r.obs?.good);
-  for (const r of rows) if (!r.obs && !r.f.levels && !(r.f.height>0)) {
-    const by=known.filter(q=>Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<110).map(q=>q.obs.eave);
-    if (by.length>2) {const e=median(by);r.f.rowStoreys=e<4.4?1:e<7.4?2:3;}
+  for (const r of rows) if (!r.obs) {
+    const by=known.filter(q=>Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<110);
+    if (by.length<3) continue;
+    r.f.rowPitched=by.filter(q=>!q.obs.flat).length>by.length*.7;
+    if (r.f.levels || r.f.height>0) continue;
+    const e=median(by.map(q=>q.obs.eave));
+    r.f.rowStoreys=e<4.4?1:e<7.4?2:3;
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
@@ -630,7 +637,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     } else if (kind==='rowhouse') {
       const late=built?.year>=1965,[u0,v0,u1,v1]=reg.box,width=side%2?u1-u0:v1-v0;
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
-      const flat=obs?.good?obs.flat:f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
+      const flat=obs?.good?obs.flat:!f.rowPitched && f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
       if (form?form!=='flat':!flat) {
         const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap',seen:p.porchSeen});
         p.type=look.type;p.look=look;

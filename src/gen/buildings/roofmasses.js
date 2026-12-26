@@ -6,7 +6,7 @@ import {solid} from './roof.js';
 
 // What a return counts at most (m), and the prices, all in cubic metres of error: of a piece, of a square metre of outline without a roof
 // and of a roof beyond the outline, of the rarer forms.
-const GOOD=.06,CAP=1.5,PIECE=3.2,SMALL=2.2,BARE=1.1,BEYOND=1.6,SHED=1.2,HALF=.5,OTHER=.35;
+const GOOD=.06,CAP=1.5,PIECE=3.2,SMALL=2.2,BARE=1.1,LEFT=.2,FOOT=2.6,BEYOND=1.6,SHED=1.2,HALF=.5,OTHER=.35,SLICE=9;
 const CELL=.9,DOTS=170,MOST=7;
 // Roof forms: gables along u and v with their four hip choices, sheds rising to each side, flat.
 const FORMS=[];
@@ -56,24 +56,39 @@ export function massRoof(solids,wings,dots,slopes,highest=99) {
   // The outline as cells.
   const cells=[];
   for (let j=0;j<nv;j++) for (let i=0;i<nu;i++) {const u=box[0]+(i+.5)*(box[2]-box[0])/nu,v=box[1]+(j+.5)*(box[3]-box[1])/nv;cells.push([u,v,rects.some(r=>inside(r,u,v))?1:0]);}
+  const du=(box[2]-box[0])/nu,dv=(box[3]-box[1])/nv,first0=(v,from,d)=>Math.max(0,Math.ceil((v-from)/d-.5)),last0=(v,from,d,n)=>Math.min(n-1,Math.floor((v-from)/d-.5));
+  /** Runs over the cells of a rectangle that others left free: what one more roof there wins of the outline, and takes beyond it. */
+  const gain=(r,cover,mark)=>{
+    const i0=first0(r[0],box[0],du),i1=last0(r[2],box[0],du,nu),j0=first0(r[1],box[1],dv),j1=last0(r[3],box[1],dv,nv);let a=0;
+    for (let j=j0;j<=j1;j++) for (let k=j*nu+i0,e=j*nu+i1;k<=e;k++) if (!cover[k]) {a+=cells[k][2]===2?-LEFT:cells[k][2]?-BARE:BEYOND;if (mark) cover[k]=1;}
+    return a;
+  };
   const cell=(box[2]-box[0])*(box[3]-box[1])/(nu*nv),area=cells.reduce((a,c)=>a+c[2],0)*cell,all=dots.filter(([u,v,y])=>y<highest+.8 && rects.some(r=>inside(r,u,v)));
   if (all.length<20 || all.length<area*.1) return null;
-  const D=evenly(all,Math.max(.8,Math.sqrt(area/DOTS))),n=D.length,w=area/n,pitches=slopes.slice(0,3);
-  const price=(p,main)=>{const a=(p.r[2]-p.r[0])*(p.r[3]-p.r[1]);return PIECE+(a<9?SMALL:0)+FORMS[p.f].fee+(p.s!==main && FORMS[p.f].type!=='flat'?OTHER:0);};
+  const D=evenly(all,Math.max(.8,Math.sqrt(area/DOTS))),n=D.length,w=area/n,pitches=slopes.slice(0,4);
+  const price=(p,main)=>{
+    const u=p.r[2]-p.r[0],v=p.r[3]-p.r[1],a=u*v,F=FORMS[p.f],ridge=F.axis==='u'?u:v,across=F.axis==='u'?v:u;
+    // A gable much wider than it is deep is the slice of another roof.
+    return (F.type==='gable' && across>5 && ridge<across*.45?SLICE:0)+PIECE+(a<9?SMALL:0)+FORMS[p.f].fee+(p.s!==main && FORMS[p.f].type!=='flat'?OTHER:0);
+  };
   const main=pitches[0],height=(p,u,v)=>p.e+p.s*run(FORMS[p.f],p.r,u,v);
+  // Bare ground, or the foot of a wall, where the outline is drawn too wide is no fault.
+  const low=new Uint8Array(cells.length),high=new Uint8Array(cells.length);
+  for (const [u,v,y] of all) for (let j=Math.floor((v-box[1])/dv-.6);j<=(v-box[1])/dv+.6;j++) for (let i=Math.floor((u-box[0])/du-.6);i<=(u-box[0])/du+.6;i++) if (i>=0 && j>=0 && i<nu && j<nv) (y<FOOT?low:high)[j*nu+i]=1;
+  cells.forEach((c,i)=>{if (c[2] && low[i] && !high[i]) c[2]=2;});
+  const owed=cells.reduce((a,c)=>a+(c[2]===2?LEFT:c[2]?BARE:0),0);
   /** What a set of pieces leaves for one more: heights at the returns and the cells covered. */
   const under=pieces=>{
-    const top=new Float64Array(n).fill(-1),cover=new Uint8Array(cells.length);
+    const top=new Float64Array(n).fill(-1),cover=new Uint8Array(cells.length);let bare=owed;
     for (const p of pieces) {
       for (let i=0;i<n;i++) if (inside(p.r,D[i][0],D[i][1])) top[i]=Math.max(top[i],height(p,D[i][0],D[i][1]));
-      for (let i=0;i<cells.length;i++) if (inside(p.r,cells[i][0],cells[i][1])) cover[i]=1;
+      bare+=gain(p.r,cover,true);
     }
-    return {top,cover,fee:pieces.reduce((a,p)=>a+price(p,main),0)};
+    return {top,cover,bare,fee:pieces.reduce((a,p)=>a+price(p,main),0)+Math.max(0,pieces.length-3)*1.6};
   };
-  // Bare ground where the outline is drawn too wide is no fault.
-  const miss=(y,t)=>t<0?(y<2?.1:CAP*.7):Math.min(CAP,Math.abs(y-t));
-  /** Cells left bare or roofed beyond the outline, with rectangles added. */
-  const ground=(base,...rs)=>{let a=0;for (let i=0;i<cells.length;i++) {const c=cells[i],on=base.cover[i] || rs.some(r=>inside(r,c[0],c[1]));if (c[2]?!on:on) a+=c[2]?BARE:BEYOND;}return a*cell;};
+  const miss=(y,t)=>t<0?(y<FOOT?.15:CAP*.7):Math.min(CAP,Math.abs(y-t));
+  /** What is left bare or roofed beyond the outline, with one rectangle more. */
+  const ground=(base,r)=>(base.bare+(r?gain(r,base.cover,false):0))*cell;
   // Two ridges side by side over one another are one roof drawn twice.
   const twice=pieces=>{
     let fee=0;
@@ -206,6 +221,13 @@ export function massRoof(solids,wings,dots,slopes,highest=99) {
   const whole=best(box,under([]));
   if (whole && P.length>1 && off(got.pieces)>GOOD) {const b=solve([whole.p]);if (b.e<got.e) got=b;}
   if (got.e>first*.94 || !got.pieces.length) return null;
+  // What stands a floor above the greatest mass is a tower only if its returns lie on one roof; a crown's do not.
+  const size=p=>(p.r[2]-p.r[0])*(p.r[3]-p.r[1]),great=got.pieces.reduce((a,p)=>size(p)>size(a)?p:a);
+  got.pieces=got.pieces.filter(p=>{
+    if (p.e<great.e+2 || size(p)>size(great)*.4) return true;
+    let on=0,all=0;for (const q of D) if (inside(p.r,q[0],q[1])) {all++;if (Math.abs(q[2]-height(p,q[0],q[1]))<.45) on++;}
+    return on>all*.72;
+  });
   // Walls stand on the lines of the outline where they are near them: doors and drives were laid to those.
   for (const p of got.pieces) for (let k=0;k<4;k++) {
     const line=edges[k%2].reduce((a,e)=>Math.abs(e-p.r[k])<Math.abs(a-p.r[k])?e:a),was=p.r;
@@ -213,7 +235,12 @@ export function massRoof(solids,wings,dots,slopes,highest=99) {
     p.r=was.slice();p.r[k]=line;
     if (total(got.pieces)>got.e+2.5) p.r=was;
   }
-  return relate(got.pieces,first,got.e);
+  // Two that stand a hand apart stand wall to wall.
+  for (const p of got.pieces) for (const q of got.pieces) if (p!==q) for (const k of [0,1]) {
+    const gap=q.r[k]-p.r[k+2];
+    if (gap>0 && gap<.62 && Math.min(p.r[3-k],q.r[3-k])-Math.max(p.r[1-k],q.r[1-k])>.8) {const low=p.e<q.e?p:q;low.r=low.r.slice();low.r[low===p?k+2:k]=low===p?q.r[k]+.02:p.r[k+2]-.02;}
+  }
+  return Object.assign(relate(got.pieces,first,got.e),{on:1-off(got.pieces)});
 }
 
 /**
@@ -226,9 +253,9 @@ function clear(pieces) {
     if (h===p) continue;
     const o=[Math.max(p.r[0],h.r[0]),Math.max(p.r[1],h.r[1]),Math.min(p.r[2],h.r[2]),Math.min(p.r[3],h.r[3])];
     if (o[2]-o[0]<.12 || o[3]-o[1]<.12) continue;
-    let under=true;
-    for (const a of [.05,.5,.95]) for (const b of [.05,.5,.95]) {const u=o[0]+(o[2]-o[0])*a,v=o[1]+(o[3]-o[1])*b;if (at(p,u,v)>at(h,u,v)-.15) under=false;}
-    if (!under) continue;
+    let over=0;
+    for (const a of [.1,.5,.9]) for (const b of [.1,.5,.9]) {const u=o[0]+(o[2]-o[0])*a,v=o[1]+(o[3]-o[1])*b;if (at(p,u,v)>at(h,u,v)-.1) over++;}
+    if (over>3) continue;
     for (const k of [0,1]) {
       if (o[1-k]>p.r[1-k]+.2 || o[3-k]<p.r[3-k]-.2) continue;
       const high=o[k+2]>p.r[k+2]-.02,low=o[k]<p.r[k]+.02;
@@ -237,7 +264,9 @@ function clear(pieces) {
       if (deep<.8) break;
       if (F.type==='gable' && (F.axis==='u')===(k===1)) {
         if (deep>ridge+.9) break;
-        const top=p.s*Math.min(ridge,deep);
+        // No higher at the wall than the wall is.
+        let wallTop=Infinity;for (const a of [.03,.5,.97]) {const q=o[1-k]+(o[3-k]-o[1-k])*a,w=wall+(high?.05:-.05);wallTop=Math.min(wallTop,k?at(h,q,w):at(h,w,q));}
+        const top=Math.max(.35,Math.min(p.s*Math.min(ridge,deep),wallTop-p.e-.12));
         p.f=FORMS.findIndex(f=>f.rise===(high?k:k+2));p.s=top/deep;
       } else if (F.type==='shed' && F.rise%2===k && F.rise!==(high?k:k+2)) p.e+=p.s*(p.r[k+2]-p.r[k]-deep);
       p.r=p.r.slice();p.r[high?k+2:k]=wall+(high?.02:-.02);
@@ -270,4 +299,43 @@ function relate(pieces,before,after) {
     out.push({...s,main:false,parent:host,side,buried:level?null:back});
   });
   return Object.assign(out.map(s=>solid({...s,hipped:s.hip[0] || s.hip[1]})),{before,after});
+}
+
+// Pitches builders use, for a roof none of whose planes could be read.
+const USUAL=[.5,.75,.33,1];
+/** The planes of a piece as the survey would show them: {a,b,c,area,pitch,poly}. */
+function planesOf(s) {
+  const [u0,v0,u1,v1]=s.rect,k=s.slope,along=s.axis==='u',mu=(u0+u1)/2,mv=(v0+v1)/2,out=[];
+  const add=(a,b,c,poly)=>{
+    let area=0;for (let i=0,j=poly.length-1;i<poly.length;j=i++) area+=poly[j][0]*poly[i][1]-poly[i][0]*poly[j][1];
+    if (Math.abs(area)>4) out.push({a,b,c,area:Math.abs(area)/2,pitch:Math.atan(Math.hypot(a,b))*180/Math.PI,poly});
+  };
+  if (s.type==='flat') add(0,0,s.eave,[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]);
+  else if (s.type==='shed') {
+    const a=s.rise===0?k:s.rise===2?-k:0,b=s.rise===1?k:s.rise===3?-k:0;
+    add(a,b,s.eave-(a>0?a*u0:a*u1)-(b>0?b*v0:b*v1),[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]);
+  } else {
+    const half=along?(v1-v0)/2:(u1-u0)/2,lo=s.hip[0]?half:0,hi=s.hip[1]?half:0;
+    if (along) {
+      add(0,k,s.eave-k*v0,[[u0,v0],[u1,v0],[u1-hi,mv],[u0+lo,mv]]);add(0,-k,s.eave+k*v1,[[u1,v1],[u0,v1],[u0+lo,mv],[u1-hi,mv]]);
+      if (lo) add(k,0,s.eave-k*u0,[[u0,v0],[u0+half,mv],[u0,v1]]);if (hi) add(-k,0,s.eave+k*u1,[[u1,v0],[u1,v1],[u1-half,mv]]);
+    } else {
+      add(k,0,s.eave-k*u0,[[u0,v0],[u0,v1],[mu,v1-hi],[mu,v0+lo]]);add(-k,0,s.eave+k*u1,[[u1,v1],[u1,v0],[mu,v0+lo],[mu,v1-hi]]);
+      if (lo) add(0,k,s.eave-k*v0,[[u0,v0],[mu,v0+half],[u1,v0]]);if (hi) add(0,-k,s.eave+k*v1,[[u0,v1],[u1,v1],[mu,v1-half]]);
+    }
+  }
+  return out;
+}
+/**
+ * A home whose survey was not trusted, for the crowns over it or the few returns on it: the catalogue is laid on the returns as they are.
+ * Leaves lie on no plane, so a roof most of them agree with is the roof. obs: readRoof's answer with `loose` returns; rects: of its
+ * outline. -> obs as if it had been read well, or null.
+ */
+export function roofUnder(obs,rects) {
+  if (!obs?.loose || obs.loose.length<30 || !rects?.length) return null;
+  const wings=rects.map(rect=>solid({rect,eave:3,slope:.5,axis:rect[2]-rect[0]>rect[3]-rect[1]?'u':'v',type:'gable',hip:[false,false]})),got=massRoof(wings,wings,obs.loose,USUAL);
+  if (!got || got.on<.66) return null;
+  const main=got[0],peak=s=>s.eave+(s.type==='flat'?0:s.slope*Math.min(s.rect[2]-s.rect[0],s.rect[3]-s.rect[1])/(s.type==='shed'?1:2)),ridge=Math.max(...got.map(peak)),planes=got.flatMap(planesOf);
+  if (main.eave<2.2 || main.eave>10 || ridge>main.eave+7 || !planes.length) return null;
+  return {...obs,eave:main.eave,ridge,p95:ridge,flat:main.type==='flat',pitch:Math.atan(main.slope)*180/Math.PI,axis:main.axis,good:true,through:true,planes,own:planes,dots:obs.loose,loose:null};
 }

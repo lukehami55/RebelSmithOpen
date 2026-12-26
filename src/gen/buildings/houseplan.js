@@ -94,13 +94,13 @@ export function chooseGarage(list,{tile,f,area,old,hasDetached,drives,random,hin
   return best;
 }
 
-export function chooseDoor(list,garage,{old,symmetric,random,year=1975,tall=false}) {
+export function chooseDoor(list,garage,{old,symmetric,random,year=1975,tall=false,centre=false}) {
   let best=null;
   for (const run of list) {
     // The narrow front bump of an old house is its porch, and the door is behind it.
     const porch=old && list.some(q=>q!==run && run.reach-q.reach>1 && run.reach-q.reach<3.5) && run.len>1.9?.7:0;
     // Centre doors came with the colonial revival; the narrow houses before it had theirs at one side.
-    const centred=tall && year>1916 && year<1988 && !(garage && garage.run===run) && run.len>8 && run.len<15.5,sided=old && !centred && run.len>5.5 && run.len<11.5;
+    const centred=tall && year>1916 && (year<1988 || centre) && !(garage && garage.run===run) && run.len>8 && run.len<15.5,sided=old && !centred && run.len>5.5 && run.len<11.5;
     const parts=garage && garage.run===run?[[.3,garage.s-garage.w/2-.55],[garage.s+garage.w/2+.55,run.len-.3]]:[[.3,run.len-.3]];
     for (const [a,b] of parts) {
       const len=b-a;
@@ -182,7 +182,7 @@ function garageAside(runsOn,o,random) {
  */
 export function chooseEntry(list,o,runsOn=null) {
   const own=salt=>rng(((o.seed ?? 0)^salt)>>>0),found=o.noGarage?null:chooseGarage(list,{...o,random:own(0x6a09)}),garage=found?.round?null:found,random=own(0xbb67),symmetric=!garage && Boolean(o.tall) && random()<.6;
-  return {garage,aside:found?.round && o.year>=1955 && !o.row && runsOn?garageAside(runsOn,o,own(0x6a09)):null,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,year:o.year,tall:Boolean(o.tall)})};
+  return {garage,aside:found?.round && o.year>=1955 && !o.row && runsOn?garageAside(runsOn,o,own(0x6a09)):null,symmetric,door:o.entry && doorNear(list,o.entry) || chooseDoor(list,garage,{old:o.old,symmetric,random,year:o.year,tall:Boolean(o.tall),centre:Boolean(o.look?.centre)})};
 }
 const wingsOf=({reg,skew})=>{const dec=skew ?? (reg.orthogonal?decompose(reg.local):null);return dec && dec.coverage>=(skew?.88:.95)?dec.wings:null;};
 const flatRuns=wings=>{const flat=wings.map(w=>solid({rect:w.rect,rot:w.rot,eave:3,type:'flat'}));return side=>frontRuns(flat,side);};
