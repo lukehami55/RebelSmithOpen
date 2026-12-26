@@ -100,23 +100,27 @@ const turn=(d,a)=>[d[0]*Math.cos(a)-d[1]*Math.sin(a),d[0]*Math.sin(a)+d[1]*Math.
 
 /** Wood that falls with the leaves. */
 const STALK=.25;
-/** What winter shows of a shoot: twigs left and right of it that fork twice more, all sweeping toward its tip, down to the thickness of a
- *  straw, as many on a card with many shoots as on one with few. Seen across a street they are what a bare crown is made of: fine lines in a haze round the clear limbs. Drawn from
- *  their own dice: how winter looks never moves a leaf. */
-function winter(m,k,at,l,main) {
-  const S=k.span,random=rng(Math.round(l*1e6)),thin=Math.sqrt(k.thick ?? 1),full=Math.min(1,8/k.shoots),n=Math.max(main?4:2,Math.round(Math.min(main?9:8,l/S*19)*(main?1:full))),inside=p=>Math.abs(p[0])<S*.47 && p[1]>S*.01 && p[1]<S*.965;
-  /** A twig in three bends; shorter where the card ends. -> its joints */
-  const grow=(p,d,side,length,r)=>{
+/**
+ * What is left of a twig in winter: a line that forks, not all that could have borne a leaf. A crown is some fourteen hundred cards deep in six
+ * layers: a card that hid a seventh of its square made balls of fuzz with nothing between them and the limbs. This one hides a fourteenth (some
+ * twelve metres of twig on a square metre), each fork about .6 as thick, all bent toward the light. Drawn from its own dice: how winter looks never moves a leaf.
+ */
+function winter(m,k,random) {
+  const S=k.span,thick=Math.sqrt(k.thick ?? 1),J=v=>(random()-.5)*2*v,inside=p=>Math.abs(p[0])<S*.47 && p[1]>=0 && p[1]<S*.965;
+  const grow=(p,d,l,a,b,n,bend,stray)=>{
     const line=[p];
-    for (let i=0;i<3;i++) {const e=turn(d,-side*.13*i+(random()-.5)*.24),q=add(line[i],e,length/3);if (!inside(q)) break;m.stick(line[i],q,r*(1-i*.16),r*(1-i*.16-.16),-1);line.push(q);}
+    for (let i=0;i<n;i++) {d=turn(d,bend/n+J(stray));const q=add(line[i],d,l/n);if (!inside(q)) break;m.stick(line[i],q,(a+(b-a)*i/n)*thick,(a+(b-a)*(i+1)/n)*thick,-1);line.push(q);}
     return line;
   };
-  for (let q=0;q<n;q++) {
-    const t=.06+.92*(q+random()*.7)/n,{p,d}=at(t),side=q%2?1:-1,length=l*(.62-.36*t)*(.62+.7*random())*(main?.8:1),line=grow(p,turn(d,side*(.5+.38*random())),side,length*1.12,.0029*thin);
-    for (let i=1;i<line.length;i++) for (const s of [-1,1]) {
-      if (random()<.18) continue;
-      const a=line[i-1],b=line[i],e=norm([b[0]-a[0],b[1]-a[1],0]),fine=grow(add(a,e,length/3*random()),turn(e,s*(.45+.4*random())),s,length*(.52-.11*i)*(.6+.7*random()),.00155*thin);
-      if (fine.length>2 && random()<.7) grow(fine[1],turn(e,-s*(.2+.3*random())),-s,length*.19,.001*thin);
+  const on=(line,t)=>{const f=Math.min(line.length-1.001,t*(line.length-1)),i=Math.floor(f),a=line[i],b=line[i+1],u=f-i;return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,0],d:norm([b[0]-a[0],b[1]-a[1],0])};};
+  const main=grow([0,0,0],[0,1,0],S*.95,.0105,.0028,7,J(.3),.12);
+  for (let i=0;i<9;i++) {
+    const t=.1+.85*(i+.8*random())/9,s=i%2?1:-1,{p,d}=on(main,t),l=S*(.56-.34*t)*(.6+.6*random()),a=s*(.55+.4*random()),line=grow(p,turn(d,a),l,.0058,.0026,4,-a*.55,.22);
+    if (line.length<2) continue;
+    const n=Math.max(1,Math.round(2.6*l/S/.4));
+    for (let q=0;q<n;q++) {
+      const u=.2+.75*(q+.7*random())/n,e=q%2?1:-1,at=on(line,u),b=e*(.45+.45*random()),fine=grow(at.p,turn(at.d,b),l*(.55-.25*u)*(.6+.8*random()),.0025,.0016,3,-b*.5,.22);
+      if (fine.length>2 && random()<.55) {const f=on(fine,.3+.4*random());grow(f.p,turn(f.d,-e*(.4+.4*random())),l*.2,.0016,.0012,2,0,.2);}
     }
   }
 }
@@ -128,7 +132,6 @@ export function twig(k,random) {
   const on=t=>{const f=Math.min(7.999,t*8),i=Math.floor(f),a=spine[i],b=spine[i+1],u=f-i;return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];};
   const thick=k.thick ?? 1;
   for (let i=1;i<9;i++) m.stick(spine[i-1],spine[i],.0052*thick*(1-i*.08),.0052*thick*(1-i*.08-.08));
-  if (!k.needles) for (let i=1;i<6;i++) m.stick(spine[i-1],spine[i],.0074*thick*(1-i*.08),.0074*thick*(1-i*.08-.08),-1);
   const shoots=[];
   for (let i=0;i<k.shoots;i++) {
     const t=.1+.86*(i+.3*random())/k.shoots,side=i%2?1:-1,a=side*(k.angle*(1.1-.35*t)+J(9))*Math.PI/180;
@@ -142,11 +145,6 @@ export function twig(k,random) {
   for (const {line,l,main} of shoots) {
     if (!main) for (let q=1;q<5;q++) m.stick(line[q-1],line[q],.0030*thick*(1-q*.13),.0030*thick*(1-q*.13-.13));
     const at=t=>{const f=Math.min(3.999,t*4),i=Math.floor(f),u=f-i,a=line[i],b=line[i+1];return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u],d:norm([b[0]-a[0],b[1]-a[1],b[2]-a[2]])};};
-    if (!k.needles) {
-      // Bare, what bears them stands clear of them.
-      for (let q=1;q<line.length;q++) {const r=main?.0044:.0046*(1-q*.13);m.stick(line[q-1],line[q],r*thick,r*thick*.88,-1);}
-      winter(m,k,at,l,main);
-    }
     if (k.needles) {needles(m,k,at,l,random,main);continue;}
     const blade=(p,d,size=1)=>{
       const n=norm([J(k.stray),J(k.stray),1]),hue=random(),L=k.leaf*size*(.72+.45*random()),stalk=L*k.stalk*(.7+.6*random()),flat=norm(add(d,n,-(d[0]*n[0]+d[1]*n[1]+d[2]*n[2]))),q=add(p,flat,stalk);
@@ -169,6 +167,7 @@ export function twig(k,random) {
     const end=at(1);
     for (let q=0;q<k.tips;q++) blade(end.p,norm(add(turn(end.d,(q/(k.tips-1 || 1)-.5)*2.5+J(.2)),[0,0,J(.4)])));
   }
+  if (!k.needles) winter(m,k,rng(Math.round(k.span*1e6)+k.shoots*31));
   return m;
 }
 
@@ -287,10 +286,10 @@ in vec3 position;in vec3 normal;in vec4 aux;
 uniform mat3 uTurn;uniform vec3 uAt;uniform vec3 uFrame;uniform float uMode;
 out vec3 vN;out vec4 vAux;out float vDeep;
 void main() {
-  // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 wood seen only bare.
+  // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 the bare twig.
   vec3 p=uTurn*position+uAt;
   vN=uTurn*normal;vAux=aux;vDeep=p.z/uFrame.x;
-  bool shown=uMode>1.5?aux.w<.1:aux.w>-.5;
+  bool shown=uMode>2.5 && uMode<3.5?aux.w<-.5:uMode>1.5 && uMode<2.5?aux.w<.1:aux.w>-.5;
   // The foot of the card is the last row.
   gl_Position=shown?vec4(p.x/uFrame.x*2.*uFrame.z,1.-(p.y/uFrame.x*uFrame.z+.012)*2.,-p.z/uFrame.y*.5,1.):vec4(2.,2.,2.,1.);
 }`;
@@ -316,7 +315,7 @@ float barred(float z) {
   return shut/7.;
 }
 void main() {
-  if (uMode>2.5) {float z=clamp(vDeep+.5,0.,1.)*255.;colour=vec4(floor(z)/255.,fract(z),0.,1.);return;}
+  if (uMode>3.5) {float z=clamp(vDeep+.5,0.,1.)*255.;colour=vec4(floor(z)/255.,fract(z),0.,1.);return;}
   if (uMode>1.5) {colour=vec4(1.);return;}
   bool leaf=vAux.w>.5;
   vec3 n=normalize(vN);
@@ -389,21 +388,23 @@ export async function photographSprays(renderer,size) {
   const rgb=(v,c)=>v.set(c[0]/255,c[1]/255,c[2]/255),jobs=[];
   const draw=(into,s,mode,row)=>{
     renderer.setRenderTarget(into);renderer.setClearColor(0,0);into.scissorTest=false;into.viewport.set(0,0,s*across,s);renderer.setRenderTarget(into);renderer.clear();
-    u.uMode.value=mode;u.uDepths.value=mode===1?depths.texture:null;
+    u.uDepths.value=mode===1?depths.texture:null;
     row.forEach(([form,leaf],i)=>{
       const k=form==='herb_'?HERB[leaf]:KIND[leaf],span=form==='herb_'?1:form==='twig_'?k.span:k.span*BOUGH;
       rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,.98);u.uTile.value.set(i*s,0,s,0);
+      // Bare, a twig that sheds its leaves is drawn by itself; needles and herbs show the wood they have.
+      u.uMode.value=mode===2 && form!=='herb_' && !k.needles?3:mode;
       into.viewport.set(i*s,0,s,s);into.scissor.set(i*s,0,s,s);into.scissorTest=true;renderer.setRenderTarget(into);
       renderer.render(scenes[form+leaf],camera);
     });
-    if (mode===3) return null;
+    if (mode===4) return null;
     const pixels=new Uint8Array(s*across*s*4);
     return renderer.readRenderTargetPixelsAsync(into,0,0,s*across,s,pixels).then(()=>pixels);
   };
   renderer.shadowMap.autoUpdate=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=false;
   for (let r=0;r<names.length;r+=across) {
     const row=names.slice(r,r+across);
-    draw(depths,size/2,3,row);
+    draw(depths,size/2,4,row);
     jobs.push([row,draw(large,size,0,row),draw(small,size/2,1,row),draw(small,size/2,2,row)]);
   }
   large.scissorTest=small.scissorTest=false;
