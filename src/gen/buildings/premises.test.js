@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
+import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
+import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
 import {shedFields} from './shedwall.js';
 
 const box=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
@@ -98,4 +100,25 @@ test('a displaced pin on a paved lot must pick one building unambiguously',()=>{
   assert.equal(premisesOf([other,r],[p]).size,0);
   assert.equal(one(record('house',20,12,{zone:{residential:true}}),p),null);
   assert.equal(one({...r,parts:{solids:[{y0:5}]}},p),null);
+});
+
+test('the building takes the name of its main occupant, even with a separate service desk',()=>{
+  for (const [category,name,len,w,tag] of [
+    ['dialysis_clinic','River Kidney Care',42,18,''],
+    ['auto_dealer','North Motors',50,26,'retail'],
+    ['used_auto_dealer','North Auto Sales',20,10,''],
+  ]) {
+    const t=site(),b={...rectangle(len,w),kind:tag,height:4.5,levels:1,minHeight:0};
+    t.vectors.buildings=t.vectors.nearBuildings=[b];
+    t.vectors.roads=[road([[-90,-25],[90,-25]])];
+    t.vectors.places=[place(category,name,{x:0,z:tag?-w/2-7:0,confidence:.94})];
+    if (tag) t.vectors.places.push(place('automotive_repair','Tires & Service',{x:5,z:-3,confidence:.96}));
+    t.buildingPlan=planBuildings(t);
+    const p=t.buildingPlan.buildings[0],near=generateBuildings(t);
+    if (category==='dialysis_clinic') assert.ok(p.kind==='civic' && p.clinic);
+    else assert.ok(p.trade==='dealer' && p.premises==='dealer');
+    assert.deepEqual(near.meta.signs.map(s=>s.text),[name]);
+    assert.deepEqual(near.meta.errors,[]);
+    assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
+  }
 });
