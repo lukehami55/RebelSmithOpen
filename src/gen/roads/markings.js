@@ -18,7 +18,7 @@ import {sharedArrow} from './divided-entry.js';
 import {layEdgeBreaks} from './edge-breaks.js';
 import {dividerBar,mergeGuide,yieldPaint} from './turn-paint.js';
 import {turnOffset} from './slip-turn.js';
-import {approachStations,bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
+import {approachStations,bayEntry,bayRun,dashRuns,joins,layWear,layoutOf,paintLines,runsOn,sideLeg} from './sections.js';
 import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
 
@@ -282,7 +282,7 @@ export function arrowStations(edge,arm,stop,L,bay) {
 export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures=null,imagery=null,landings=[]) {
   const paint=new Paint(bounds,field),paved=structures?.paved ?? (()=>false);
   // The lane sheet: a see-through layer of its own, laid with the lane lines (sections.js laneSheet).
-  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;paint.wear.uv=[];}
+  if (roadLook('wear')) {paint.wear=new Paint(bounds,field);paint.wear.alpha=true;paint.wear.apart=true;paint.wear.uv=[];}
   // Nothing is painted where the pavement gave way to something else.
   const off=(x,z)=>!/^(road|parking|driveway|hard|gravel|dirt|curb)$/.test(surfaceAt(x,z)) && !paved(x,z);
   // Mapped crosswalks away from the junction arms that paint their own (drawn below): the street's lines stop a metre short of them too.
@@ -402,6 +402,13 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     if (paint.wear) {
       paint.wear.brakeA=A && barred(A) && !continuous(A)?A.bar:null;
       paint.wear.brakeB=B && barred(B) && !continuous(B)?B.bar:null;
+    }
+    // Wear pays no heed to a crosswalk between two crossings, nor to a corner where nobody stops: it goes through.
+    if (paint.wear) {
+      const free=(e,end)=>{const arm=armOf(e,e[end],end);return !arm || arm.control==='none';};
+      const on={a:Boolean(runsOn(edge,'a',free)),b:Boolean(runsOn(edge,'b',free))};
+      const from=on.a?0:Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),to=on.b?0:Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0);
+      layWear(paint,edge,from,edge.length-to,on);
     }
     if (B && edge.turnFit) mergeGuide(paint,edge,crossings.get(B),WHITE);
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
