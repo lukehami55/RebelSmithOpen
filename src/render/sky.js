@@ -2,6 +2,7 @@
 // relit by a table of twilight colours, down to stars and a moon. Ambient light, reflections, haze and the sun all come from
 // this one sky, and change with the hour, region and season.
 import * as THREE from 'three';
+import {look} from '../core/look.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
@@ -95,7 +96,7 @@ export function moonAt(hour,lat=40,phase=season(),lon=env.season.lon) {
 const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);return new THREE.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),-Math.cos(e)*Math.cos(a));};
 
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar;
+uniform sampler2D map;uniform float turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar,over;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
@@ -183,13 +184,14 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   let kind=SKIES.fair,photo=PHOTOS.fair,name='fair',turn=0;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(name)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},over:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
     varying vec3 vDir;
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
+      c*=1.+over*smoothstep(-.005,.06,d.y);
       if (night>.02) {
         // Stars sit on a fixed lattice of directions; their size never falls under a pixel, so they hold still.
         vec3 q=d*58.,id=floor(q),f=fract(q)-.5;
@@ -346,6 +348,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
+      // What the eye sees of a whole sky of cloud, not what it lays on the ground: over a real street it is six or seven times as bright as
+      // the road, ours was four; a camera set for the street then lets it go white.
+      u.over.value=look.has('sky')?.5*smooth(.35,.85,kind.veil)*day:0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);

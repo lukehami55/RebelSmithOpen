@@ -9,8 +9,9 @@
 //   film    by day half as bright again, and a white that is soon reached
 //   chroma  colour at half the size of light and dark
 //   cast    a slight tint, as every lens and windscreen has
-export const PARTS=['roads','shade','deep','crowns','lens','meter','film','chroma','cast'];
-const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast']};
+//   sky     a sky full of cloud is as bright as it is over a real street     (render/sky.js)
+export const PARTS=['roads','shade','deep','crowns','lens','meter','film','chroma','cast','sky'];
+const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky']};
 export function looks(search) {
   const p=new URLSearchParams(search ?? ''),on=new Set();
   if (p.has('qa')) for (const name of (p.get('look') ?? '').split(',').filter(Boolean)) {
