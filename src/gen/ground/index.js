@@ -14,7 +14,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
-import {carveDitches,ditched} from '../roads/ditches.js';
+import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
@@ -238,6 +238,7 @@ export function* groundSteps(tile) {
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,1));
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
+    levelBeds(out,lattice,network.edges);
     if (network.edges.some(ditched)) {
       const kept=createGrid(padded,1,Uint8Array);
       for (const region of [regions.walk,regions.trail,drives,regions.water,regions.lots,regions.hard ?? [],apron]) fill(region,kept,1);

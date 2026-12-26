@@ -57,6 +57,32 @@ export function carveDitches(out,{bounds:[w,n],side,step},edges,{roadDistance,aw
   for (const [o,y] of low) out[o]=y;
 }
 
+/**
+ * A road as mapped may run with one side over the foot of a cliff or out over a drop: no road leans like that, it was cut in or banked up.
+ * Where its bed departs too far from the height of its own middle it takes that. Changes `out` in place; ordinary cross slopes stay.
+ */
+export function levelBeds(out,{bounds:[w,n],side,step},edges) {
+  const box=[w,n,w+(side-1)*step,n+(side-1)*step],roads=edges.filter(e=>!e.bridge && !e.tunnel && e.points?.length>1 && overlaps(e.box,box,e.half+3));
+  if (!roads.length) return;
+  const was=splineSampler({bounds:[w,n],side,step,heights:out.slice()}),near=new Map();
+  for (const edge of roads) {
+    const reach=edge.half+3;
+    for (let i=1;i<edge.points.length;i++) {
+      const [ax,az]=edge.points[i-1],[bx,bz]=edge.points[i],ux=bx-ax,uz=bz-az,l=ux*ux+uz*uz || 1;
+      for (let j=Math.max(2,Math.ceil((Math.min(az,bz)-reach-n)/step));j<=Math.min(side-3,(Math.max(az,bz)+reach-n)/step);j++)
+        for (let k=Math.max(2,Math.ceil((Math.min(ax,bx)-reach-w)/step));k<=Math.min(side-3,(Math.max(ax,bx)+reach-w)/step);k++) {
+          const x=w+k*step,z=n+j*step,c=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/l)),px=ax+ux*c,pz=az+uz*c,off=Math.hypot(x-px,z-pz),o=j*side+k,held=near.get(o);
+          // The nearest road has it.
+          if (off<reach && !(held && held[0]<=off-edge.half)) near.set(o,[off-edge.half,off,px,pz]);
+        }
+    }
+  }
+  for (const [o,[beyond,off,px,pz]] of near) {
+    const lean=out[o]-was(px,pz),k=smooth(.35,.9,Math.abs(lean)-.12*off)*(1-smooth(1.2,3,beyond));
+    if (k) out[o]-=(lean-Math.sign(lean)*.05*off)*k;
+  }
+}
+
 /** The middle of the ditch's floor beside p ({x,z,dx,dz} on the road), on side 1 (right) or -1. */
 export const ditchAt=(edge,p,side)=>[p.x-p.dz*side*(edge.half+MIDDLE),p.z+p.dx*side*(edge.half+MIDDLE)];
 /** Is x,z nearer another street than its own? */
