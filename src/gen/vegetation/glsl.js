@@ -275,10 +275,12 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
   #ifdef VEG_GROWN
   // Its wax shows the sun.
-  vec3 midway=directLight.direction+geometryViewDir;float half_=saturate(dot(vegFace,midway)*inversesqrt(max(dot(midway,midway),1e-6))),shine=pow(half_,18.);
-  float wax=vegGloss*(.15*shine+.4*shine*shine*shine*shine)*found*saturate(held*4.)*vegLeaf;
+  // Little of it when the sun is behind the eye, much where it grazes them.
+  vec3 midway=directLight.direction+geometryViewDir;midway*=inversesqrt(max(dot(midway,midway),1e-6));
+  float half_=saturate(dot(vegFace,midway)),shine=pow(half_,18.);
+  float wax=vegGloss*(.09*shine+.16*shine*shine*shine*shine)*(1.+5.*pow4(1.-saturate(dot(geometryViewDir,midway))))*found*saturate(held*4.)*vegLeaf;
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
-  wax=mix(wax,.02*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
+  wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
   vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
 #else
@@ -324,8 +326,10 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // Normals in the light loop are in view space. Use world up even when the camera pitches.
   float up=dot(geometryNormal,viewMatrix[1].xyz);
   #ifdef VEG_GROWN
-  // So has what the sun sends on from leaf to leaf, and it too gets less far in.
-  sky+=directionalLights[0].color*mix(vec3(.3),mix(vec3(1.),own,.75)*(1.9-1.3*vegBury),vegLeaf)*(mix(.3,1.,open)*(.03+.14*vegAo)*(.7+.3*up));
+  // So has what the sun sends on from leaf to leaf, and it too gets less far in. A low sun stays in the first trees and houses it meets: along a
+  // street in the evening the crowns stand dark over the paler road.
+  float high=mix(.3,1.,smoothstep(.02,.5,dot(directionalLights[0].direction,viewMatrix[1].xyz)));
+  sky+=directionalLights[0].color*high*mix(vec3(.3),mix(vec3(1.),own,.75)*(1.9-1.3*vegBury),vegLeaf)*(mix(.3,1.,open)*(.03+.14*vegAo)*(.7+.3*up));
   #else
   sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
   #endif

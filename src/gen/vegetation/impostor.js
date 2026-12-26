@@ -389,7 +389,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-40-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-41-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
@@ -414,6 +414,18 @@ bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float c
     if (textureGrad(boughs,vec3(f,vBough.x),to*across[0],to*across[1]).a>edge) return true;
   }
   return false;
+}
+// The chinks of a crown too thick for its picture to show any: here and there a spray that is not there. Most of a crown is passed by without a
+// look at any picture.
+bool vegChink(sampler2DArray boughs,vec2 metres,mat2 across,float open) {
+  float cell=max(vBough.y*.7,length(across[0])*24.),a=vBough.z*383.;
+  mat2 to=mat2(cos(a),sin(a),-sin(a),cos(a))/cell;
+  vec2 p=to*metres,i=floor(p),f=p-i;
+  float h=vegBlot(i+floor(vBough.z*61.));
+  if (h>=open*4.) return false; // (no spray fills less than a quarter of its picture)
+  if (h*max(textureLod(boughs,vec3(.5,.5,vBough.x),12.).a,.25)>=open) return false;
+  if (fract(h*57.3)>.5) f.x=1.-f.x;
+  return textureGrad(boughs,vec3(f,vBough.x),to*across[0],to*across[1]).a>.5;
 }
 `;
 
@@ -475,14 +487,13 @@ float vegWood=0.,vegLimb=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // The picture of a crown is too coarse for the chinks between its leaves: a seventh of the sun finds a way through a shade tree in leaf, however
 // thick. Its bole and limbs let none by.
-// (Of the wood: red all of it hides, green what the limbs do, atlas.js.)
-vec2 vegHides=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w);
-vegCast=min(vegCast,mix(.86,1.,smoothstep(.3,.8,vegHides.g)));
+if (vBough.x>=0. && vegCast>.86 && vegChink(uLeaves,vMetres,vegAcross,.14) && textureLod(uAtlasBare,vFrames.w>.5?vegQ:vegP,1.).g<.5) vegCast=0.;
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
-  vec2 bare=vegHides*(1.-retained);
+  // (Red all of the wood hides, green what the limbs do, atlas.js.)
+  vec2 bare=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w)*(1.-retained);
   // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A part of what the twigs hide is cast; the
   // limbs and the bole are, line by line.
   vegLimb=bare.g;vegWood=max(0.,bare.r-bare.g)*.6;vegCast*=retained;
@@ -493,6 +504,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-9-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-10-${count}`;
   return leanable(material,'leaf');
 }
