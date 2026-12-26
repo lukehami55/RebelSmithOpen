@@ -89,12 +89,47 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
   return pieces;
 }
 
+// Flat classroom wings can outvote the sanctuary. Give the ordinary roof
+// fitter just the nave footprint where two sizeable slopes share a ridge.
+// Keep the level deck elsewhere, including the aisles and the apse.
+function sanctuaryPitch(p,floor) {
+  const {obs,reg,b}=p;
+  if (!obs?.good || !obs.flat || b.holes?.length || !reg.orthogonal) return null;
+  const planes=obs.planes.filter(q=>q.area>=Math.max(24,b.area*.04) && q.pitch>=18);
+  for (const a of planes) for (const c of planes) {
+    const k=Math.abs(a.a)>Math.abs(a.b)?0:1,j=1-k;
+    const slope=k?a.b:a.a,down=k?c.b:c.a;
+    if (slope<=0 || down>=0 || Math.abs(slope+down)>.23 || Math.max(Math.abs(k?a.a:a.b),Math.abs(k?c.a:c.b))>.15) continue;
+    const min=(q,i)=>Math.min(...q.poly.map(t=>t[i])),max=(q,i)=>Math.max(...q.poly.map(t=>t[i]));
+    let lo=Math.max(min(a,j),min(c,j)),hi=Math.min(max(a,j),max(c,j));
+    const mid=(lo+hi)/2,origin=a.c+mid*(k?a.a:a.b);
+    const ridge=(c.c+mid*(k?c.a:c.b)-origin)/(slope-down),height=origin+ridge*slope;
+    if (hi-lo<6 || Math.abs(height-obs.ridge)>2 || Math.abs(max(a,k)-ridge)>2 || Math.abs(min(c,k)-ridge)>2) continue;
+    let half=Math.min((height-obs.eave)*2/(slope-down),ridge-min(a,k)+1.6,max(c,k)-ridge+1.6);
+    const at=(u,v)=>k?[u,v]:[v,u],inRing=(u,v)=>inside(...at(u,v),reg.local);
+    // Stop at the end walls or the first notch across either eave.
+    const fits=t=>[-1,0,1].every(m=>inRing(t,ridge+m*(half-.12)));
+    while (half>2.7 && ![lo,mid,hi].every(fits)) half-=.25;
+    if (half<=2.7 || hi-lo<half*1.4) continue;
+    for (let i=0;i<16 && fits(lo-.25);i++) lo-=.25;
+    for (let i=0;i<16 && fits(hi+.25);i++) hi+=.25;
+    if (reg.local.some(q=>q[j]>lo+.2 && q[j]<hi-.2 && Math.abs(q[k]-ridge)<half-.3)) continue;
+    const local=[at(lo,ridge-half),at(hi,ridge-half),at(hi,ridge+half),at(lo,ridge+half)];
+    const seen={...obs,flat:false,planes:[a,c],pitch:a.pitch,eave:height-half*(slope-down)/2,axis:k?'u':'v'};
+    const fit=measuredPitch({...p,reg:{...reg,local},obs:seen},floor,{over:.36,least:3});
+    if (fit && Math.abs(Math.max(...fit.solids.map(ridgeOf))+floor-obs.ground-height)<1.5)
+      return {...fit,partial:true,eave:Math.min(fit.eave,Math.max(3,obs.eave+obs.ground-floor))};
+  }
+  return null;
+}
+
 export function worshipHall(p,g) {
   const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
   const gabled=top!=='flat' && !crowns[top] && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
   const dec=gabled && reg.orthogonal && !b.holes?.length && p.f.area<=2200?decompose(reg.local):null;
   const nave=dec?.coverage>=.9;
   let pitch=measuredPitch(p,floor,{over:.4,least:3});
+  if (!pitch && (top==='cross' || top==='spire' || top==='none')) pitch=sanctuaryPitch(p,floor);
   if (nave && !pitch) {
     const eave=Math.max(4.2,Math.min(8,p.massing.height*.62));
     const solids=dec.wings.map(({rect},i)=>{

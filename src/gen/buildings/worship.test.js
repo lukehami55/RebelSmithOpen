@@ -279,3 +279,17 @@ test('measured steps and tapers choose the kit without moving either tip',()=>{
   assert.equal(form({bands:[3,4,5,3,.2]},'onion'),'onion');
   assert.deepEqual(topPieces('cross',{...b,roofShape:'pyramidal'},7),[]);
 });
+
+test('a lower flat aisle leaves the opposed slopes of a sanctuary intact',()=>{
+  const t=fixture({kind:'church'},40,34),p=hydrate(t.buildingPlan.buildings[0]);
+  const slope=(b,n,s,c)=>({a:0,b,c,pitch:45,area:190,poly:[[-18,n],[18,n],[18,s],[-18,s]]});
+  p.obs={good:true,ground:0,flat:true,eave:7,ridge:14,pitch:0,planes:[slope(1,-16,-10,24)]};
+  const hall=()=>worshipHall(p,{mean:0,hi:0});
+  assert.equal(hall().pitch,null);
+  p.obs.planes.push(slope(-1,-10,-4,4));
+  const {pitch}=hall();
+  assert.ok(pitch?.partial);
+  assert.equal(pitch.solids[0].axis,'u');
+  assert.ok(pitch.solids[0].slope>.9 && pitch.solids[0].rect[3]<0);
+});
+
