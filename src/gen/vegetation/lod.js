@@ -124,8 +124,6 @@ export class VegetationLod {
     this.bare.name='vegetation bare';this.bare.matrixAutoUpdate=false;
     this.tiles=new Map();
     this.owed=[];
-    // Per form, while no individual comes in: those of it the atlas has, and how many other forms it has none of.
-    this.met=new Map();this.metAt=-1;
     // The year as the shaders had it last, for how many pictures, and the day the tiles are in order for (follow()).
     this.last={};this.still=0;this.day=null;this.loose=new Set();
     this.late=new Set();
@@ -171,20 +169,13 @@ export class VegetationLod {
 
   /**
    * Which individual of a grown form stands at a place, and always the same one: {model, layer of its impostor}. The first time one is
-   * asked for, its impostor is owed (bakeOwed). Where the atlas is as good as full (each form not met yet keeps a place) one that is there stands in.
+   * asked for, its impostor is owed (bakeOwed); the atlas has room for all there are.
    */
   modelFor(form,x,z) {
-    const {atlas}=this.prototypes.impostor,{models}=form,want=models[hashPoint(Math.round(x*20),Math.round(z*20),311)%models.length];
+    const {models}=form,want=models[hashPoint(Math.round(x*20),Math.round(z*20),311)%models.length];
     // Bushes are models at every distance.
-    if (form.group==='shrub') return want;
-    if (!this.layers.has(want)) {
-      // Asked by every tree of a wood once the atlas is full: counted again only when an individual has come in.
-      if (this.metAt!==this.layers.size) {this.metAt=this.layers.size;this.met.clear();}
-      let known=this.met.get(form);
-      if (!known) this.met.set(form,known={had:models.filter(m=>this.layers.has(m)),spare:Object.values(this.prototypes.forms).filter(f=>f.models && f!==form && !f.models.some(m=>this.layers.has(m))).length});
-      const {had,spare}=known;
-      if (had.length && atlas.used+this.owed.length+spare>=atlas.room) return had[hashPoint(Math.round(x*20),Math.round(z*20),313)%had.length];
-      this.layers.set(want,atlas.used+this.owed.length);
+    if (form.group!=='shrub' && !this.layers.has(want)) {
+      this.layers.set(want,this.prototypes.impostor.atlas.used+this.owed.length);
       this.owed.push(want);
     }
     return want;

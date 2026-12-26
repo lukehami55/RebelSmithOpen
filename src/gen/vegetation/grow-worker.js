@@ -2,8 +2,8 @@
 import {extentOf,growModel,pack} from './model.js';
 import {BUSH_QUADS,growBush} from './bushes.js';
 
-export function grown({form,variant,bush,crowns}) {
-  const {quads,foot}=bush?growBush(form,variant):growModel(form,variant,crowns),{data,ranks,count}=bush?pack(quads,BUSH_QUADS):pack(quads);
+export function grown({form,variant,bush}) {
+  const {quads,foot}=bush?growBush(form,variant):growModel(form,variant),{data,ranks,count}=bush?pack(quads,BUSH_QUADS):pack(quads);
   return {form,variant,data,ranks,count,foot,...extentOf(quads)};
 }
 if (typeof WorkerGlobalScope!=='undefined' && globalThis instanceof WorkerGlobalScope) globalThis.onmessage=({data})=>{
