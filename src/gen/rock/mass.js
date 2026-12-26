@@ -124,7 +124,8 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
     const f=(1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2]);
     if (b.top===undefined) return f-sunk(at.m,sink);
     const p=(u-b.uc)/b.hu,q=(V-b.vc)/b.hv;
-    return Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7)-sunk(at.m,sink);
+    // Never so far down that the ground kept beneath comes through.
+    return Math.max(Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7),Math.min(f,d-1.1))-sunk(at.m,sink);
   };
   /** The normal of the crack between two blocks: from the first to the second. */
   const crack=(b,c)=>{
