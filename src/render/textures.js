@@ -1,6 +1,7 @@
 // Detail scans packed into two texture arrays. Colour layers are divided by
 // their own mean, so a kit material multiplies them onto its palette colour.
 import * as THREE from 'three';
+import {stoneTexture} from './stones.js';
 
 const COLOR=['lawn','rough','soil','sand','mulch','asphalt','concrete'];
 const NORMAL=['lawn','rough','soil','soil','rough','asphalt','concrete'];
@@ -24,7 +25,8 @@ function arrayTexture(data,size,depth,{wrap=THREE.RepeatWrapping,anisotropy=4}={
 
 export async function loadGroundTextures(renderer,base) {
   const unique=[...new Set(NORMAL)],anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-  const [colors,normals]=await Promise.all([
+  const [stones,colors,normals]=await Promise.all([
+    stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())),
     Promise.all(COLOR.map(n=>pixels(`${base}${n}-color.webp`,SIZE))),
     Promise.all(unique.map(n=>pixels(`${base}${n}-normal.webp`,SIZE))),
   ]);
@@ -42,7 +44,7 @@ export async function loadGroundTextures(renderer,base) {
   });
   const normal=new Uint8Array(SIZE*SIZE*4*NORMAL.length);
   NORMAL.forEach((name,layer)=>normal.set(normals[unique.indexOf(name)],layer*SIZE*SIZE*4));
-  return {color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
+  return {stones,color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
 }
 
 /** What the card holds need not be held here too: the texture lets go of its picture once it has been sent. */

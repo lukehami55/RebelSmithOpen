@@ -215,7 +215,55 @@ export function segmentCrowns({cols,rows,cell,height}) {
     size[p]+=size[q];
   }
   for (let c=0;c<label.length;c++) if (label[c]>=0) label[c]=find(label[c]);
+  joinBroad({cols,rows,cell},label,seeds,saddle,find,parent);
   return {label,seeds};
+}
+
+/** Widest an old tree grown in the open gets, by its height. */
+export const broadLimit=h=>Math.min(13,1.8+.54*h);
+/** How far the parts of a round crown stand from its middle, against those of a disc of the same area: 1 a disc, 1.22 three trees, 1.5 two. */
+const ROUND=1.09;
+/**
+ * An old oak or maple in the open is wider than tall and has many tops, some with a deep dip between. Tops that hang together and fill one
+ * disc between them are one such crown; two or three trees side by side never do.
+ */
+function joinBroad({cols,cell},label,seeds,saddle,find,parent) {
+  const parts=new Map(),links=new Map();
+  for (let c=0;c<label.length;c++) {
+    const k=label[c];
+    if (k<0) continue;
+    let p=parts.get(k);
+    if (!p) parts.set(k,p={k,n:0,x:0,z:0,s:0});
+    const x=(c%cols)*cell,z=Math.floor(c/cols)*cell;
+    p.n++;p.x+=x;p.z+=z;p.s+=x*x+z*z;
+  }
+  for (const [key,low] of saddle) {
+    const p=find(Math.floor(key/1e6)),q=find(key%1e6);
+    if (p===q || low<.66*Math.min(seeds[p].soft,seeds[q].soft)) continue;
+    for (const [a,b] of [[p,q],[q,p]]) {if (!links.has(a)) links.set(a,new Set());links.get(a).add(b);}
+  }
+  const gone=new Set();let joined=false;
+  for (const p of [...parts.values()].filter(p=>seeds[p.k].h>=8).sort((a,b)=>seeds[b.k].soft-seeds[a.k].soft || a.k-b.k)) {
+    if (gone.has(p.k) || !links.has(p.k)) continue;
+    const h=seeds[p.k].h,limit=broadLimit(h),most=Math.PI*limit*limit,near=[],seen=new Set([p.k]),px=p.x/p.n,pz=p.z/p.n;
+    for (const queue=[p.k];queue.length;) for (const q of links.get(queue.shift()) ?? []) {
+      const o=parts.get(q);
+      if (seen.has(q) || gone.has(q) || !o || seeds[q].h<h*.5) continue;
+      seen.add(q);
+      const d=Math.hypot(o.x/o.n-px,o.z/o.n-pz);
+      if (d<limit*1.25) {near.push({o,d});queue.push(q);}
+    }
+    near.sort((a,b)=>a.d-b.d || a.o.k-b.o.k);
+    // Nearest first; the most of them that still make a disc.
+    let {n,x,z,s}=p,take=0;
+    near.forEach(({o},i)=>{
+      n+=o.n;x+=o.x;z+=o.z;s+=o.s;
+      const area=n*cell*cell,spread=s/n-(x/n)**2-(z/n)**2;
+      if (area<most && spread<ROUND*area/(2*Math.PI)) take=i+1;
+    });
+    for (const {o} of near.slice(0,take)) {gone.add(o.k);parent[o.k]=p.k;joined=true;}
+  }
+  if (joined) for (let c=0;c<label.length;c++) if (label[c]>=0) label[c]=find(label[c]);
 }
 
 /**

@@ -1,6 +1,6 @@
 // Loads sources and runs every generator for one tile at a time.
 import {setRoadLook} from '../core/roadlook.js';
-import {TileSource} from '../data/tile-source.js';
+import {TileSource,tileBounds} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
@@ -17,10 +17,11 @@ import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
-import {loadHorizon} from '../gen/horizon.js';
+import {loadHorizon,sketchHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
 import {attachLidar,serveLidar} from '../data/lidar/remote.js';
 import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
+import {firstLanes} from '../gen/roads/first-lanes.js';
 import {buildSite} from '../gen/vegetation/site.js';
 import {drainDecodes} from '../data/decode-log.js';
 import {createScoutStats,startScoutStats} from './scout-stats.js';
@@ -49,7 +50,7 @@ function reset() {
 reset();
 
 // mend: what the tile that stands lacked, when it is made again (mend.js). It gives way to every other, and is not built if that is still missing.
-async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null}) {
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,arriving=false}) {
   const controller=new AbortController(),job={tx,tz,way,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
   scheduleEvidence(job.signal,turns,job);
   jobs.set(id,controller);
@@ -69,6 +70,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
       postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
       return;
     }
+    // Someone waits for this place: what would be asked for only once the ground is known is asked for now.
+    if (arriving) for (const kit of kits) kit.ahead?.(tileBounds(tx,tz),origin,controller.signal).then(s=>{timing['ahead nodes']=s.nodes;},()=>{});
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,again:Boolean(mend),early(partial) {
@@ -208,11 +211,34 @@ async function horizon(job) {
   const controller=new AbortController(),id=`horizon ${job.key}`;
   jobs.set(id,controller);
   try {
+    const kept=await cache.patch(source.map,job.origin,job.key,options).catch(()=>null);
+    controller.signal.throwIfAborted();
+    if (kept) {postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));return;}
     const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
-    postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch));
+    cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});
   } finally {jobs.delete(id);}
+}
+async function sketch(job) {
+  const controller=new AbortController(),id=`sketch ${job.key}`;
+  jobs.set(id,controller);
+  try {
+    // The patch itself is at hand, and says it better.
+    if (cache.hasPatch(await source.map.knownRelease(),job.origin,job.key,options)) return;
+    postMessage({type:'sketch',epoch:job.epoch,key:job.key,...await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))});
+  } catch {} finally {jobs.delete(id);} // it only orders work
+}
+// The lanes about the address before anything else is known of it (gen/roads/first-lanes.js): the page reads from them where the player will stand.
+async function lanes({key,keys,origin,epoch}) {
+  const controller=new AbortController(),out=[],signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+  jobs.set(key,controller);
+  try {
+    const maps=await Promise.all(keys.map(k=>source.streets(...k.split(',').map(Number),origin,signal)));
+    for (const map of maps) for (const {id,points,stopAt,minor,freeway,rank,level,link,turns} of firstLanes(map)) out.push({id,points,stopAt,minor,freeway,rank,level,link,turns});
+  } catch (error) {if (!controller.signal.aborted) console.warn('First lanes',error);} // the start is read from the finished ground then
+  finally {jobs.delete(key);}
+  if (!controller.signal.aborted) postMessage({type:'lanes',epoch,key,lanes:out});
 }
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
 async function scout({bx,bz,origin,epoch,part}) {
@@ -259,6 +285,8 @@ function canopyDiff(a,b,early,late) {
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
   else if (data.type==='horizon') horizon(data);
+  else if (data.type==='sketch') sketch(data);
+  else if (data.type==='lanes') lanes(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='ease') turns.ease(data.on);

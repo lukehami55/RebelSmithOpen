@@ -1,9 +1,11 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
 import {thinReady} from '../gen/rock/thin.js';
+import {surveyAssets} from '../data/survey-index.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
+import {coarseHeights} from '../data/terrarium.js';
 import {dateAbsences} from '../data/building-dates.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {foundPumpRoofs,pumpAsks} from '../gen/buildings/stations.js';
@@ -33,7 +35,12 @@ const list=[
   // What thins the faces of rock (gen/rock) is there before a tile is made.
   {name:'rock',evidence:()=>thinReady()},
   {name:'lidar',optional:true,
-    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
+    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);surveyAssets(assetBase);},
+    // Asked for with the first of its sources: the ground's exact heights can take seconds, and so do the points.
+    ahead(bounds,origin,signal) {
+      const wait=patient(signal,45000);
+      return lidar.ahead(bounds,origin,{signal:wait.signal,limit:15000,coarse:()=>coarseHeights(bounds,origin,wait.signal)}).finally(()=>wait.done());
+    },
     // A tile made again for want of the survey (world/mend.js) keeps nobody waiting: a slow line is given its time.
     async early(tile,signal,mend) {
       const wait=patient(signal,mend?180000:45000);

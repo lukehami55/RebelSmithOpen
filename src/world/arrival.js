@@ -4,6 +4,27 @@
 /** Metres from a point to a box [w,n,e,s]. */
 export const gapToBox=(x,z,[w,n,e,s])=>Math.hypot(Math.max(w-x,0,x-e),Math.max(n-z,0,z-s));
 
+/**
+ * Is a box out of the first view of someone about to arrive (player.look, entry.js lookOf: from x,z towards dx,dz, half the picture's
+ * width in radians), and not close about them? near: metres from where they will stand.
+ */
+export function outOfView(box,{x,z,dx,dz,half,near},gap) {
+  if (gap<=near) return false;
+  const [w,n,e,s]=box,c=Math.cos(half),k=Math.sin(half);
+  if (((dx>0?e:w)-x)*dx+((dz>0?s:n)-z)*dz<0) return true;
+  for (const side of [-1,1]) {
+    // The normal of the picture's side plane, outwards.
+    const nx=-dz*side*c-dx*k,nz=dx*side*c-dz*k;
+    if ((nx>0?w-x:e-x)*nx+(nz>0?n-z:s-z)*nz>0) return true;
+  }
+  return false;
+}
+// Seconds that what the first view does not show waits behind what it does.
+export const UNSHOWN=40;
+/** Patches of the far country this near stand too: they stand in for the tiles that do not. */
+export const STANDIN=768;
+const atRest=(box,player,gap)=>gap*STILL+(player.look && outOfView(box,player.look,gap)?UNSHOWN:0);
+
 const ASIDE=1/30,BEHIND=1/12,STILL=1/20,STEP=2,SPAN=36,EASE=7;
 
 /**
@@ -55,7 +76,7 @@ export function gapToPath(box,player,reach) {
  */
 export function etaOf(box,player) {
   const {x,z,vx=0,vz=0}=player,gap=gapToBox(x,z,box),speed=Math.hypot(vx,vz);
-  if (speed<3) return gap*STILL;
+  if (speed<3) return atRest(box,player,gap);
   if (gap<1) return 0;
   let best=6+gap*BEHIND;
   for (const [t,px,pz] of pathOf(player)) {
@@ -77,7 +98,7 @@ const VIEW=710,HALF=.9,UNSEEN=14,NEAR=.004,OUTSIDE=1/15,REACH=.25;
  */
 export function needOf(box,player) {
   const {x,z,vx=0,vz=0}=player,gap=gapToBox(x,z,box),speed=Math.hypot(vx,vz);
-  if (speed<3) return gap*STILL;
+  if (speed<3) return atRest(box,player,gap);
   if (gap<1) return 0;
   const view=player.view ?? VIEW,unseen=Math.min(1,Math.max(0,(speed-8)/20))*UNSEEN,path=pathOf(player),[w,n,e,s]=box,cx=(w+e)/2,cz=(n+s)/2,half=Math.hypot(e-w,s-n)/2;
   let best=6+gap*BEHIND,heading=Math.atan2(vz,vx);

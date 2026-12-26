@@ -9,8 +9,9 @@ import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
-import {agreedMosaic} from '../data/imagery-store.js';
+import {UNKNOWN,agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
+import {selectBuildings} from '../data/building-footprints.js';
 import {RANK} from '../data/net.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
@@ -41,31 +42,30 @@ export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
-/** allow: the stated limit has passed, so a patch may be made without what did not answer. */
+/** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
+ *  be kept for the next visit (world/finished-tiles.js). */
 export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
-  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},allow,rank:level?RANK.far:RANK.near},spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  const n=level===0?65:65,coords=new Float64Array(n*n*2),geo=geoBounds(bounds,origin);
-  for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
-    const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
-    coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
-  }
+  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
+  let complete=!allow;
+  const without=()=>{signal.throwIfAborted();complete=false;return null;};
+  const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
   // Fields take the crop their tiles will give them; the far ring only says what the map and the picture do.
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
     // service returns reads as the one that stood.
-    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v ?? null).catch(spare(null)),
+    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
-  const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
-  held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
+  const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water'],rank}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
+  held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source,without).catch(spare(null)):null;
   // The state names what its roads are made of (roads/pavement.js).
   if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([housingFor(bounds,origin,signal).catch(spare(null)),
-    source.roadFacts?.stones(vectors.roads,origin,signal).catch(()=>signal?.throwIfAborted())]);
+    source.roadFacts?.stones(vectors.roads,origin,signal).catch(without)]);
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon,heights[(n*n-1)/2]);
   let fields=null;
@@ -74,17 +74,41 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image)};
+  if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image),complete};
 }
 
+/**
+ * Ground heights and the blocks on it alone, of a near patch: all that says what hides what (world/sight.js), of three small sources and
+ * long before the patch itself. {heights, blocks:[{tx,tz,solid}]}; orders work, and nothing is drawn or decided by it.
+ */
+export async function sketchHorizon({px,pz,origin},source,signal) {
+  const size=PATCH[0],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},rank:RANK.near},geo=geoBounds(bounds,origin);
+  const [heights,built,open]=await Promise.all([terrariumHeights(latticeOf(bounds,65,origin),14,signal),source.map.theme('buildings',geo,context),source.map.theme('open',geo,context)]);
+  return {heights,blocks:blocks(selectBuildings(built.tiles,open.tiles,bounds,origin).buildings,heightsOver(heights,65,bounds),origin).map(({tx,tz,solid})=>({tx,tz,solid}))};
+}
+function latticeOf(bounds,n,origin) {
+  const coords=new Float64Array(n*n*2),size=bounds[2]-bounds[0];
+  for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
+    const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
+    coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
+  }
+  return coords;
+}
+/** Height between the points of an n by n lattice over bounds. */
+const heightsOver=(heights,n,[w,north,e])=>(x,z)=>{
+  const size=e-w,u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-north)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
+  return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
+};
+
 // Bridges over the patch, with the heights under the whole of each.
-async function spansOver(vectors,bounds,origin,signal,source=null) {
+async function spansOver(vectors,bounds,origin,signal,source=null,without=()=>signal.throwIfAborted()) {
   const found=bridgeBox(vectors,bounds);
   if (!found) return null;
   // The streets beneath take the widths and lane counts their tiles will give them (road facts), so a bridge's spans and bents are planned
   // alike near and far: without them a freeway reads a lane wider here and its rail bridge turned into a truss until its tile came.
   const under=vectors.roads.filter(r=>overlaps(r.box,found.box));
-  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(()=>signal.throwIfAborted());
+  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(without);
   const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
   for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
   return {found,far:over(await terrariumHeights(coords,14,signal))};
@@ -130,11 +154,7 @@ const mosaic=color=>{
 };
 
 function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
-  const size=PATCH[level],[w,nz]=bounds;
-  const heightAt=(x,z)=>{
-    const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
-    return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
-  };
+  const [w,nz]=bounds,heightAt=heightsOver(heights,n,bounds);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   dropLots(v,heightAt);
   const taken=createGrid(bounds,STEP[level],Uint8Array),road=createGrid(bounds,STEP[level],Uint8Array);
