@@ -9,10 +9,12 @@ import {pixelReader} from '../ground/pixels.js';
 import {findRock,kindAt} from './find.js';
 import {layOf,massOf,contour} from './mass.js';
 import {ROCKS} from './kinds.js';
+import {thin,compact} from './thin.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 // Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
 const CHUNK=32,CELLS=[[24,.8],[64,1.28],[160,2],[Infinity,32/12]],WIDE=[[24,1.28],[96,2],[Infinity,32/12]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
+const FINE=.045,COARSE=.55; // metres a face may move for fewer triangles: to a metre of cell, and from FAR on (world/far-index.js)
 const DROP=1; // metres the ground's own mesh is held under the lowest ground near a face
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
@@ -115,25 +117,29 @@ function latticed(field,[w,n,e,s]) {
 function faces(tile,plan,surface,out) {
   const [w,n,e,s]=tile.bounds,height=latticed(surface,tile.bounds),bare=latticed(plan.bare,tile.bounds);
   // One solid for each kind of rock the tile has; almost always one.
-  const masses=new Map(),massAt=rock=>{let m=masses.get(rock);if (!m) masses.set(rock,m=massOf(rock,layOf(rock,tile.origin,(w+e)/2,(n+s)/2),height,bare));return m;};
-  let rock=null,mass=null,drilled=0;
+  const masses=new Map(),lays=new Map();
+  const layAt=rock=>{let l=lays.get(rock);if (!l) lays.set(rock,l=layOf(rock,tile.origin,(w+e)/2,(n+s)/2));return l;};
+  const massAt=(rock,cell)=>{const key=rock.scan*1000+NAMES.indexOf(rock)*100+cell;let m=masses.get(key);if (!m) masses.set(key,m=massOf(rock,layAt(rock),height,bare,{cell}));return m;};
+  let rock=null,mass=null,drilled=0,way=null;
   const ways=[...(tile.network?.edges ?? []).filter(q=>!q.tunnel),...(tile.vectors?.paths ?? [])].filter(q=>q.points?.length>1);
   const cuts=(tile.network?.edges ?? []).filter(q=>BIG.test(q.cls) && !q.tunnel && q.points?.length>1); // blasted for, along drilled holes
-  const mesh={position:[],index:[]},color=[],mark=[],tone=[0,0,0],growth=tile.region.arid?.12:.8;
+  const mesh={position:[],index:[]},pieces=[],color=[],mark=[],lie=[],tone=[0,0,0],growth=tile.region.arid?.12:.8;
   const paint=(x,y,z)=>{
     const {depth,at}=mass;
     // Which block this corner belongs to: the one just within.
     at.block=null;
     depth(x,y-.06,z);
-    const b=at.block ?? {tone:0,warm:.5},s=at.s;
+    const b=at.block ?? {tone:0,warm:.5,pack:.5,age:.7},s=at.s;
     // Shut in from above or in front: less sky.
     const over=depth(x,y+.8,z)>.05?1:0;
     const gx=height(x+1,z)-height(x-1,z),gz=height(x,z+1)-height(x,z-1),l=Math.hypot(gx,gz) || 1;
     const out1=depth(x-gx/l*.8,y+.25,z-gz/l*.8)>.05?1:0,back=ramp((height(x,z)-y)*s,-.1,1.1);
     plan.tone(x,z,rock,tone);
-    const k=1+b.tone;
-    for (let c=0;c<3;c++) color.push(Math.round(255*Math.max(0,Math.min(1,tone[c]*k*(1+(b.warm-.5)*(c===0?.1:c===2?-.12:0))))));
-    mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.warm*255),rock.scan*51+drilled);
+    // A pack in three was laid down in other times: its colour leans to another of the kind's.
+    const k=1+b.tone,q=rock.tones[Math.floor(b.pack*97)%rock.tones.length],lean=rock.layered && b.pack<.34?.34:0;
+    for (let c=0;c<3;c++) color.push(Math.round(255*Math.max(0,Math.min(1,(tone[c]+(q[c]-tone[c])*lean)*k*(1+(b.warm-.5)*(c===0?.1:c===2?-.12:0))))));
+    lie.push(...way);
+    mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.age*255),rock.scan*51+drilled);
   };
   // Under the ground nobody sees it.
   const buried=(x,y,z)=>y<height(x,z)-plan.drop(x,z)-.7;
@@ -148,14 +154,22 @@ function faces(tile,plan,surface,out) {
     rock=ROCKS[plan.kind(mx,mz)];
     if (!rock) continue;
     drilled=rock!==ROCKS.shale && cuts.some(q=>project(q.points,mx,mz)?.distance<34)?25:0;
-    mass=massAt(rock);
+    mass=massAt(rock,cell);
+    {const l=layAt(rock);way=[l.cs,l.sn,l.cd,l.sd].map(v=>Math.round(v*127));}
+    const first=mesh.index.length;
     contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,(u,v)=>bare(u,v)>.1,mesh,paint,buried);
+    if (mesh.index.length>first) pieces.push([first,mesh.index.length,cell]);
   }
   if (!mesh.index.length) return;
-  const position=Float32Array.from(mesh.position),bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+  // Each piece as fine as how near it may be seen from needs; and all of it again, for FAR metres off and more.
+  const count=mesh.position.length/3,full=Uint32Array.from(mesh.index),look=new Float32Array(count*5),whole={position:Float32Array.from(mesh.position),look};
+  for (let v=0;v<count;v++) {for (let k=0;k<3;k++) look[v*5+k]=color[v*3+k]/255;look[v*5+3]=mark[v*4+1]/255;look[v*5+4]=mark[v*4+2]/255;}
+  const near=pieces.map(([a,b,cell])=>thin(whole,full.slice(a,b),cell*FINE)),close=new Uint32Array(near.reduce((n,q)=>n+q.length,0));
+  near.reduce((at,q)=>{close.set(q,at);return at+q.length;},0);
+  const lists=[[whole.position,3],[Uint8Array.from(color),3],[Uint8Array.from(mark),4],[Int8Array.from(lie),4]].map(([array,size])=>({array,size}));
+  const [index,far]=compact(count,[close,thin(whole,close,COARSE)],lists),[position,...skin]=lists.map(l=>l.array),bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {bounds[a]=Math.min(bounds[a],position[k+a]);bounds[a+3]=Math.max(bounds[a+3],position[k+a]);}
-  out.meshes.push({material:'rock',position,color:Uint8Array.from(color),extra:{aRock:{array:Uint8Array.from(mark),itemSize:4,normalized:true}},
-    index:position.length/3>65535?new Uint32Array(mesh.index):new Uint16Array(mesh.index),castShadow:true,receiveShadow:true,lod:'all',bounds});
+  out.meshes.push({material:'rock',position,color:skin[0],extra:{aRock:{array:skin[1],itemSize:4,normalized:true},aLie:{array:skin[2],itemSize:4,normalized:true}},index,far,castShadow:true,receiveShadow:true,lod:'all',bounds});
   solid(tile,{bare,area:plan.area},height,out);
 }
 

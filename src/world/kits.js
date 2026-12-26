@@ -1,5 +1,6 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
+import {thinReady} from '../gen/rock/thin.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
@@ -29,6 +30,8 @@ export const lidarSource=()=>lidar;
 const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
+  // What thins the faces of rock (gen/rock) is there before a tile is made.
+  {name:'rock',evidence:()=>thinReady()},
   {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
     // A tile made again for want of the survey (world/mend.js) keeps nobody waiting: a slow line is given its time.
