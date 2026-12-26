@@ -27,12 +27,16 @@ test('a narrow straw verge stays dry between pavement and irrigated turf on eith
 test('under crowns that close over a street the ground is grass where somebody mows, and forest floor in a wood',()=>{
   const cols=40,rows=20,make=()=>({cols,rows,step:1,bounds:[0,0,cols,rows],data:new Uint8Array(cols*rows).fill(255)}),none={data:new Uint8Array(cols*rows)},wood={data:new Uint8Array(cols*rows).fill(1)},rest=()=>CLASS.lawn,mid=10*cols+20;
   const lay=(woods,kept,gaps=[0,12,28])=>{const g=make();for (const c of gaps) for (let r=0;r<rows;r++) g.data[r*cols+c]=CLASS.lawn;inherit(g,woods,rest,kept);return g.data[mid];};
-  assert.equal(lay(none,()=>true),CLASS.lawn);
-  assert.equal(lay(none,()=>false),CLASS.forest);
-  assert.equal(lay(wood,()=>true),CLASS.forest);
+  assert.equal(lay(none,()=>2),CLASS.lawn);
+  assert.equal(lay(none,()=>0),CLASS.forest);
+  assert.equal(lay(wood,()=>2),CLASS.forest);
   // A wood that no map shows, behind the gardens: its edge is mown, its inside is not.
-  assert.equal(lay(none,()=>true,[0]),CLASS.forest);
+  assert.equal(lay(none,()=>2,[0]),CLASS.forest);
+  // A park: grass near its lawns, forest floor where there is no open ground.
+  assert.equal(lay(none,()=>1),CLASS.lawn);
+  assert.equal(lay(none,()=>1,[]),CLASS.forest);
+  assert.equal(lay(none,()=>2,[]),CLASS.forest);
   // Bare ground at the rim does not spread under the crowns of what is kept.
-  const g=make();for (let r=0;r<rows;r++) g.data[r*cols]=CLASS.soil;inherit(g,none,rest,()=>true);
+  const g=make();for (let r=0;r<rows;r++) g.data[r*cols]=CLASS.soil;inherit(g,none,rest,()=>2);
   assert.deepEqual([1,5].map(k=>g.data[10*cols+k]),[CLASS.soil,CLASS.lawn]);
 });
