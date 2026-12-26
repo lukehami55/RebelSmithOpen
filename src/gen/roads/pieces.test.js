@@ -6,6 +6,7 @@ import {discoverLandmarks} from '../../data/landmarks.js';
 import {readWays,coveredMouth} from '../../data/roads.js';
 import {OPEN_EDGE,roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
+import {medianBarriers} from './barriers.js';
 import {turnaround} from '../ground/regions.js';
 import {crossingRamps,rampOpenings} from './ramps.js';
 import {rectRegion,intersect,areaOf} from '../ground/clip.js';
@@ -220,6 +221,20 @@ test('a bank a little lower for a bay or two does not break the rail, a short ne
   tile.rawHeight=fall(x=>x>44 && x<54?3:0);assert.equal(roadside(tile).colliders.length,0);
 });
 
+test('in a median that falls away the rail stands at its brink, not at its bottom',()=>{
+  const list=Array.from({length:30},(_,i)=>({x:10+i*2.5,z:50,dx:1,dz:0,o:20,half:7,in:Math.min(i,29-i)*2.5}));
+  const run=base=>medianBarriers({runs:[{kind:'guard',list}]},{bounds:[0,0,256,256]},{base},null);
+  assert.ok(run(()=>0).colliders.length>10);
+  const deep=run((x,z)=>z<40?-3:0);
+  assert.equal(deep.colliders.length+deep.meshes.length,0);
+});
+
+test('a ditch has no rail, a high bank has one however gently it sets out',()=>{
+  assert.equal(roadsideKind(main,1,0,2.4,1,[2.7,1.4]),null);
+  assert.equal(roadsideKind(main,1,0,1.6,1,[3.8,4.2]),'guard');
+  assert.equal(roadsideKind(main,1,0,1.6,1,[2.6,2.9]),null);
+});
+
 test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
   const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000};
   const infrastructure=[{class:'wall'},{source_tags:{barrier:'wall',wall:'noise_barrier'}},
@@ -232,10 +247,12 @@ test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
 
 test('residential land does not imply a noise wall and mapped panels follow their own line',()=>{
   assert.equal(roadsideKind(main,1,.3,0),null);
-  assert.equal(roadsideKind(main,-1,.3,0),'guard');
+  assert.equal(roadsideKind(main,-1,.3,0),null);
+  assert.equal(roadsideKind(main,-1,.3,1),'guard');
   assert.equal(roadsideKind(main,1,0,3),'guard');
   const freeway={...main,rank:9,cls:'motorway',freeway:true,oneway:true};
   assert.equal(roadsideKind(freeway,-1,0,3),null);
+  assert.equal(roadsideKind(freeway,-1,0,1.6,1,[4.9,6.8]),'guard');
   assert.equal(roadsideKind(freeway,1,0,0),null);
   const tile=base();tile.network.edges=[freeway];
   tile.vectors.zones=[{kind:'residential',outer:[[0,65],[100,65],[100,100],[0,100]],holes:[],box:[0,65,100,100]}];

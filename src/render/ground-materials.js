@@ -53,6 +53,14 @@ vec2 gDx,gDy;float gNear;
 float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
+// Blocks of a face of rock as light and shade, 1 on average: at: along it and up, size: of a block, px: of a pixel. Each row breaks where it likes.
+float gBlocks(vec2 at,vec2 size,vec2 px){
+  vec2 q=at/size;
+  at+=size*(vec2(gNoise(q*.8),gNoise(q*.7+31.))-.5)*vec2(1.1,.75)+size*(vec2(gNoise(q*2.7+7.),gNoise(q*2.3+3.))-.5)*.3;
+  float y=at.y/size.y;y+=.9*sin(y*.9)*gNoise(vec2(y*.13,2.));
+  float row=floor(y),wide=size.x*mix(.5,2.4,gHash(vec2(row,7.))),x=at.x/wide+9.*gHash(vec2(row,3.)),g=fract(x),h=gHash(vec2(floor(x),row)),w=gHash(vec2(row,floor(x)+.5));
+  float v=mix(.3,1.45,h*mix(.4,1.,h))*mix(.35,1.,min(smoothstep(-.1,.42,1.-fract(y)+.3*w),smoothstep(-.06,.2,min(g,1.-g)+.2*fract(w*7.))));
+  return mix(1.,v/.72,1.-smoothstep(.3,.95,max(px.x/wide,px.y/size.y)));}
 float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7)*.16;}
 ${LAWN_GLSL}${UNEVEN('gNoise')}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
@@ -138,6 +146,14 @@ const KINDS={
     float macro=gFbm(w*.06),patchy=gNoise(w*.31+5.)*.66+gNoise(w*.71+12.)*.34,broad=gNoise(w*.017+17.);
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
+    // Beside a road (gen/ground/verge.js) grit and grass do not blend: tufts stand in the grit and tongues of it run into the grass.
+    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.;
+    if (gSide>0. && pixel<.7) {
+      float frayed=smoothstep(.36,.64,B.y+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-B.y;
+      frayed=mix(B.y,left>.03?frayed:B.y,gSide*(1.-smoothstep(.25,.7,pixel)));
+      float rest=left>.03?(1.-frayed)/left:1.;
+      A*=rest;B.xzw*=rest;B.y=frayed;
+    }
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
@@ -184,6 +200,8 @@ const KINDS={
     float deposit=smoothstep(.32,.7,.52*macro+.31*broad+.17*patchy);
     cSoil=mix(cSoil*.91,cGravel,.38*deposit);
     cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
+    // What lies beside a road is its own crumbs, sand and earth: greyer and duller than a yard's clean stone.
+    if (gSide>0.) cGravel=mix(cGravel,mix(mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4)*.66,pal[4]*1.15,.08+.34*gNoise(w*.47+41.))*mix(.8,1.14,patchy),gSide);
     ${FIELD_SURFACE}
     // Mowing leaves faint stripes; each lawn its own way.
     if (gLot>=0. && A.x>.1) cLawn*=1.+lawnStripe(n,gLot,normalize(cameraPosition.xz-w+1e-3),pixel)*(1.-.6*gRest);
@@ -216,6 +234,29 @@ const KINDS={
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
+    // as far off as nothing else is built of it (gen/rock/country.js).
+    vec4 gFace=vec4(0.);
+    if (textureSize(cover,0).z>(coverMarks>0.?4:3)) {
+      vec4 gRock=coverAt(w,coverMarks>0.?4.:3.);
+      float bedded=step(.5,gRock.a),much=min(1.,(gRock.a*255.-128.*bedded)/127.);
+      if (much>.01) {
+        vec3 own=gRock.rgb*gRock.rgb,cross_=cross(dFdx(vGround),dFdy(vGround));
+        float face=smoothstep(.72,.94,much),up=vGround.y,along=abs(cross_.x)>abs(cross_.z)?n.y:n.x,py=max(fwidth(up),pixel*.5),px=max(fwidth(along),1e-3);
+        vec3 earth=mix(pal[4],own,.6)*mix(.84,1.12,patchy)*mix(.92,1.08,broad);
+        face=smoothstep(.2,.7,face+(patchy-.5)*1.2*face*(1.-face)*4.);
+        float relief=.8;
+        if (face>.01) {
+          up+=gNoise(vec2(along*.013,3.))*6.;
+          vec2 at=vec2(along,up),px2=vec2(px,py);
+          relief=bedded>.5?gBlocks(at,vec2(3.,1.7),px2)*mix(1.,gBlocks(at,vec2(17.,7.),px2),.65):gBlocks(at,vec2(2.6,7.),px2)*mix(1.,gBlocks(at,vec2(9.,29.),px2),.65);
+          relief=mix(.62,relief*.52,smoothstep(90.,420.,range)); // close by, only what shows between the blocks that stand there
+        }
+        float shown=max(face,much*clamp(B.x+B.y+B.z+.75*A.y+.6*A.z+.35*A.w,0.,1.));
+        gFace=vec4(mix(earth,own*relief,face),shown);
+        flatColor=mix(flatColor,gFace.rgb,shown);
+      }
+    }
     float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
@@ -277,9 +318,15 @@ const KINDS={
       if (A.w+bed+needle>.02) litter=detail(w,1.7,4.);
       if (B.x+B.y+bare>.02) grit=detail(w,1.9,2.);
       if (B.z>.02) grain=detail(w,2.2,3.);
+      if (gSide>0. && B.y>.02) {
+        // Single stones, a few as big as a fist's half.
+        float s=${STONES.size.toFixed(3)}*3.1;mat2 lie=mat2(.788,.616,-.616,.788)/s;
+        float stones=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
+        grit=mix(grit,mix(vec3(1.),grit,.5)*mix(1.,max(.2,stones),.62),gSide);
+      }
       vec3 grown=blades*A.x+worn*(A.y+A.z)+litter*A.w+grit*(B.x+B.y)+grain*B.z+blades*B.w;
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
-      near=flatColor*grown;
+      near=flatColor*mix(grown,gFace.a>.01?detail(w,1.9,2.):grown,gFace.a);
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
       slope.xy*=1.+(.52-.42*deposit)*B.y-.38*B.x-.45*B.z;
     }
@@ -287,7 +334,7 @@ const KINDS={
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
     float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
-    float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+1.6*B.y*(1.-B.y)*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
+    float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+(1.6+2.4*min(1.,A.w+gCrown))*gGrit*(1.-gGrit)*gHeap+gSide*B.y*.34*(.3+min(1.,A.w+gCrown))*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
