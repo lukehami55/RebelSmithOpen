@@ -4,15 +4,15 @@
 //   persist: packs such a crack runs through, layered: laid down in beds, and tilted where the country is folded (core/folds.js), fresh: how
 //   many blocks were bared of late, dip: how far the layers may lie tilted, columns: six-sided columns of this width,
 //   blocky: 0 the face is cut smooth through the blocks .. 1 every block stands or is gone, jut: how unevenly they stand out,
-//   tilt: how far a block's own face turns, wave: how far layers wander from flat, strata: how much layers differ in tone,
+//   taper: how steeply a block falls off from its highest point (rock without layers), tilt: how far a block's own face turns, wave: how far layers wander from flat, strata: how much layers differ in tone,
 //   stand: the steepest slope (degrees) its loose cover lies at; above it the rock shows,
 //   scan: which photographed face (materials.js), foot: stones at its foot per 100 m2, stone: their middling size,
 //   tones: weathered faces, linear. The photograph only chooses among them.
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 const tone=(...hex)=>hex.map(h=>[1,3,5].map(i=>{const c=parseInt(h.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}));
 export const ROCKS={
-  granite:{bed:3.2,unit:2,massive:.8,merge:.3,through:.9,joint:[2,2.6],persist:4,fresh:.05,dip:14,blocky:.62,jut:.5,tilt:.2,wave:.3,strata:.05,stand:42,scan:4,foot:5,stone:.75,
-    tones:tone('#9c968d','#8a8783','#a59b90','#75726e','#b4afa6')},
+  granite:{taper:1.2,bed:3.2,unit:2,massive:.8,merge:.3,through:.9,joint:[2,2.6],persist:4,fresh:.05,dip:14,blocky:.62,jut:.5,tilt:.2,wave:.3,strata:.05,stand:42,scan:4,foot:5,stone:.75,
+    tones:tone('#9b9893','#8a8885','#a59d93','#757370','#b3afa8')},
   gneiss:{bed:1.1,unit:3,massive:.4,merge:.3,through:.5,layered:true,joint:[1.7,2.6],persist:2,fresh:.07,dip:42,blocky:.6,jut:.42,tilt:.2,wave:.35,strata:.16,stand:42,scan:4,foot:6,stone:.55,
     tones:tone('#8d8880','#777572','#9c8f7e','#63625f','#a69e92')},
   quartzite:{bed:.9,unit:3.5,massive:.35,merge:.25,through:.45,layered:true,joint:[1.3,1.6],persist:1,fresh:.08,dip:25,blocky:.7,jut:.4,tilt:.14,wave:.15,strata:.12,stand:43,scan:0,foot:7,stone:.5,

@@ -72,7 +72,7 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
     let m=Math.min(n-1,Math.floor((w-from)/thick*n));
     if (edge(m)*thick>w-from) m--;else if (edge(m+1)*thick<=w-from) m++;
     const k=K*32+m,w0=from+edge(m)*thick,w1=from+edge(m+1)*thick;
-    let i,j,uc,vc;
+    let i,j,uc,vc,hu=1,hv=1;
     if (hex) {
       // Columns: each spot belongs to the nearest of a slightly shaken triangular lattice.
       const row=hex*.866,jj=Math.floor(v/row);
@@ -87,8 +87,8 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
     } else {
       // Some cracks go through a whole pack and those next to it; the rest end within their bed, wide apart in a thick one, close in a thin one.
       const through=h3(k,6,54)<rock.through,own=through?1:Math.max(.55,Math.min(2,Math.sqrt((w1-w0)/rock.bed))),salt=through?Math.floor(K/rock.persist)*2:k*2+1;
-      between(u,ju*own,.25,salt+5200);i=cut[0];uc=(cut[1]+cut[2])/2;
-      between(v,jv*own,.25,salt+9300);j=cut[0];vc=(cut[1]+cut[2])/2;
+      between(u,ju*own,.25,salt+5200);i=cut[0];uc=(cut[1]+cut[2])/2;hu=(cut[2]-cut[1])/2;
+      between(v,jv*own,.25,salt+9300);j=cut[0];vc=(cut[1]+cut[2])/2;hv=(cut[2]-cut[1])/2;
     }
     const key=((i&4095)*4096+(j&4095))*65536+(k&65535);
     let b=blocks.get(key);
@@ -103,6 +103,13 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
         tone:(h3(i,j,salt+66)-.5)*.14+(pack-.5)*1.5*rock.strata+(layer-.5)*rock.strata,warm:h3(i,j,salt+67),pack,
         // 0: broken off of late, pale and clean .. 1: weathered dark long ago
         age:luck<rock.fresh?0:.45+.55*h3(i,j,salt+69)};
+      if (rock.taper) {
+        // Rock without layers ends in a blunt point over the middle of each block, not in whatever corner the slope reaches highest.
+        let most=y;
+        for (const [p,q] of [[-.8,-.8],[.8,-.8],[-.8,.8],[.8,.8]]) {const o=back(uc+p*hu,vc+q*hv,wc-warp);most=Math.max(most,height(o[0],o[2]));}
+        const s=1/Math.hypot(1,gx,gz);
+        b.top=Math.max(y,most-1.5/s)+lift+.35;b.uc=uc+(h3(i,j,salt+70)-.5)*hu;b.vc=vc+(h3(i,j,salt+71)-.5)*hv;b.hu=hu;b.hv=hv;b.fall=rock.taper*Math.min(hu,hv)*(.6+.8*h3(i,j,salt+72));
+      }
       blocks.set(key,b);
     }
     return b;
@@ -114,7 +121,10 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
     // Far from the face nothing can change sides.
     if (d>OUT || d<-OUT) return d;
     const w0=y,u=U*cd+w0*sd,w=w0*cd-U*sd+warp,b=at.block=blockAt(u,V,w);
-    return (1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2])-sunk(at.m,sink);
+    const f=(1-rock.blocky)*d+b.push+b.tx*(x-b.c[0])+b.ty*(y-b.c[1])+b.tz*(z-b.c[2]);
+    if (b.top===undefined) return f-sunk(at.m,sink);
+    const p=(u-b.uc)/b.hu,q=(V-b.vc)/b.hv;
+    return Math.min(f,(b.top-b.fall*Math.sqrt(p*p+q*q)-y)*.7)-sunk(at.m,sink);
   };
   /** The normal of the crack between two blocks: from the first to the second. */
   const crack=(b,c)=>{

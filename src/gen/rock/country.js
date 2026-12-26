@@ -89,13 +89,14 @@ export function rockCountry({height,color,origin},[w,n,e,s],size) {
   }
   return out;
 }
-/** Within a tile the ground that shows between the blocks of its faces is rock too, whatever the wide slopes say. plan: planRock's, or null. */
-export function bareAmong(out,plan,[w,n,e],size) {
+/** Within a tile the ground that shows between the blocks of its faces is rock too, whatever the wide slopes say, and so is
+ * what stands too steep for any earth. plan: planRock's, or null. */
+export function bareAmong(out,plan,height,[w,n,e],size) {
   if (!out || !plan) return out;
   const step=(e-w)/size;
   for (let q=0,o=3;q<size;q++) for (let p=0;p<size;p++,o+=4) {
-    const b=plan.bare(w+(p+.5)*step,n+(q+.5)*step);
-    if (b>.15) out[o]=out[o]&128|Math.max(out[o]&127,Math.round(127*ramp(b,.15,.5)));
+    const x=w+(p+.5)*step,z=n+(q+.5)*step,b=Math.max(ramp(plan.bare(x,z),.15,.5),ramp(Math.hypot(height(x+2,z)-height(x-2,z),height(x,z+2)-height(x,z-2))/4,.85,1.15));
+    if (b>.02) out[o]=out[o]&128|Math.max(out[o]&127,Math.round(127*b));
   }
   return out;
 }

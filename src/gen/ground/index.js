@@ -374,7 +374,7 @@ export function* groundSteps(tile) {
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
   const seen=tile.evidence?.coarseColor;
-  if (seen && tile.imagery) cover.rock=bareAmong(rockCountry({height:tile.rawHeight,color:seen,origin:tile.origin},coverBounds,COVER_SIZE),rock,coverBounds,COVER_SIZE);
+  if (seen && tile.imagery) cover.rock=bareAmong(rockCountry({height:tile.rawHeight,color:seen,origin:tile.origin},coverBounds,COVER_SIZE),rock,tile.rawHeight,coverBounds,COVER_SIZE);
   sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   yield;

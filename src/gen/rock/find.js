@@ -88,6 +88,9 @@ export function findRock(tile,keepOff=()=>1) {
   }
   const wide=around(score.map(v=>v>.25?1:0),side,3);
   for (let o=0;o<score.length;o++) if (score[o]) score[o]*=ramp(wide[o],...LEAST);
+  // A green or gentler spot with rock nearly all round it is a ledge of the face with a bush on it, not a lawn hung between two walls.
+  const about=around(score.map(v=>v>.5?1:0),side,3);
+  for (let o=0;o<score.length;o++) if (slope[o]>GENTLE*.8 && about[o]>9) score[o]=Math.max(score[o],ramp(about[o]*Math.min(1.6,slope[o]),9,22));
   // The nodes beside a face are its rim: it ends in the ground there, not at a node.
   const soft=blur(score,side,.85),bare=new Float32Array(side*side);
   let area=0;

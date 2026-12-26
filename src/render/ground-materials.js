@@ -240,7 +240,7 @@ const KINDS={
           up+=gNoise(vec2(along*.013,3.))*6.;
           vec2 at=vec2(along,up),px2=vec2(px,py);
           relief=bedded>.5?gBlocks(at,vec2(3.,1.7),px2)*mix(1.,gBlocks(at,vec2(17.,7.),px2),.65):gBlocks(at,vec2(2.6,7.),px2)*mix(1.,gBlocks(at,vec2(9.,29.),px2),.65);
-          relief=mix(.62,relief*.52,smoothstep(40.,260.,range)); // close by, only what shows between the blocks that stand there
+          relief=mix(.62,relief*.52,smoothstep(90.,420.,range)); // close by, only what shows between the blocks that stand there
         }
         float shown=max(face,much*clamp(B.x+B.y+B.z+.75*A.y+.6*A.z+.35*A.w,0.,1.));
         gFace=vec4(mix(earth,own*relief,face),shown);
