@@ -4,6 +4,7 @@ import {FEATURES,boxSum} from './hard-read.js';
 import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,dryTurf,makeScores,paveScore} from './hard-model.js';
 import {readHardGround} from './hard.js';
+import {hillsides,dropLots} from './hillside.js';
 import {rectRegion} from './clip.js';
 
 const of=values=>Float32Array.from(FEATURES,k=>values[k] ?? 0);
@@ -109,4 +110,17 @@ test('a band that only runs beside a street is its verge and walk; a yard that o
   for (let z=11;z<=18;z++) for (let x=0;x<14;x++) corner[z*C+x]=1;
   beyondVerge(corner,()=>false,street,reach,sum);
   assert.ok(!corner.slice(0,18*C).includes(1),'a scrap past the verge is no yard, and does not keep the strip before it');
+});
+
+test('a grey hillside is no yard, however grey; a bank within a yard changes nothing, and a lot mapped up a cliff goes',()=>{
+  const {t}=tile(0),read=()=>readHardGround(t,{taken:[rectRegion([0,150,512,158])],paved:[rectRegion([0,150,512,158])]});
+  t.rawHeight=x=>x*.05;
+  assert.ok(read()?.all.length);
+  t.rawHeight=x=>x*.6;
+  assert.equal(read(),null);
+  // A loading bank: a metre and a half in three metres.
+  assert.equal(hillsides(x=>Math.max(0,Math.min(1.5,(x-120)/2)),[0,0,256,256]),null);
+  const rect=(w,n,e,s)=>({outer:[[w,n],[e,n],[e,s],[w,s]],holes:[],box:[w,n,e,s]}),cliff=x=>x<100?0:(x-100)*.7;
+  const low=rect(20,20,110,60),up=rect(110,20,180,60),v=dropLots({parking:[low,up],parkingFar:[low,up]},cliff);
+  assert.deepEqual([v.parking,v.parkingFar],[[low],[low]]);
 });

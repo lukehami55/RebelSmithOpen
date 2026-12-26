@@ -30,6 +30,7 @@ import {waterField} from './water/field.js';
 import {farWater} from './water/far.js';
 import {wetAt} from './water/around.js';
 import {farHard} from './ground/hard-far.js';
+import {dropLots} from './ground/hillside.js';
 import {readBody} from './water/bodies.js';
 import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
 import {createEvidence} from '../world/feature-evidence.js';
@@ -134,6 +135,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
   };
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  dropLots(v,heightAt);
   const taken=createGrid(bounds,STEP[level],Uint8Array),road=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
@@ -164,7 +166,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
