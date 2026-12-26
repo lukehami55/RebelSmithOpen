@@ -1,8 +1,13 @@
 import {SCHED_LIST} from './scheduler.js';
+import {BEAT} from './turns.js';
 
 // A slow survey can take many seconds. Time each request independently so
 // another tile (or a scout stats message) can't hide one stuck request.
 export const SILENCE=120000;
+// A tile that is being built says so through its worker every BEAT (turns.js), also while it waits there for its turn: on a slow machine that can take
+// minutes, and is no silence. A worker that has begun to beat and stops is lost, or in one piece of work longer than any ever seen (8 s at a
+// fifth of the usual speed): it is given QUIET, and then GRACE more, for the page itself may have been the one that did not listen.
+export const QUIET=45000,GRACE=5000;
 const spawn=()=>new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
 
 // Stable handles keep the planner's worker indices and pending counts valid.
@@ -18,17 +23,23 @@ class Slot {
   start() {
     const worker=this.worker=this.pool.spawn();
     this.last=performance.now();
+    this.beat=this.doubt=0;
     worker.onmessage=({data})=>{
       if (worker!==this.worker) return;
       this.last=performance.now();
       this.retries=0;
-      const key=data.type==='detail'?data.key+'|'+data.part:data.type==='sheeted'?'sheet':data.key;
+      if (data.type==='beat') {
+        this.beat=this.last;
+        for (const {key,epoch} of data.building) {const job=this.jobs.get(key);if (job?.message.epoch===epoch) job.at=this.last;}
+        return;
+      }
+      const key=data.type==='detail'?data.key+'|'+data.part:data.type==='sheeted'?'sheet':data.type==='sketch'?'sketch|'+data.key:data.key;
       const job=this.jobs.get(key);
       if (job && job.message.epoch===data.epoch) {
         if (data.type==='stage') job.at=this.last;
         else this.jobs.delete(key);
       }
-      this.pool.receive(data);
+      this.pool.receive(data,this);
     };
     worker.onerror=worker.onmessageerror=event=>{
       if (worker!==this.worker) return;
@@ -51,15 +62,32 @@ class Slot {
     else if (type==='player') this.player=message;
     else if (type==='cancel') this.jobs.delete(key);
     else {
-      const id=type==='detail'?key+'|'+message.part:type==='scout'?`${message.bx},${message.bz}`:type==='sheet'?'sheet':key;
+      const id=type==='detail'?key+'|'+message.part:type==='scout'?`${message.bx},${message.bz}`:type==='sheet'?'sheet':type==='sketch'?'sketch|'+key:key;
       if (id!==undefined) this.jobs.set(id,{message,at:performance.now()});
     }
     this.worker?.postMessage(message);
   }
   stalled(now) {
     if (!this.worker) return now>=(this.retryAt ?? 0);
-    for (const job of this.jobs.values()) if (now-job.at>SILENCE) return true;
+    if (this.beat && now-this.last>QUIET && this.jobs.size) {
+      this.doubt ||= now;
+      if (now-this.doubt>GRACE) return true;
+    } else this.doubt=0;
+    const beats=this.beat && now-this.beat<3*BEAT;
+    for (const job of this.jobs.values()) if (now-job.at>SILENCE) {
+      if (!beats || job.message.type!=='load') return true;
+      this.again(job,now);
+    }
     return false;
+  }
+  /** One tile got stuck in a worker that is well: it alone is begun anew, not all that the worker has in hand. */
+  again(job,now) {
+    const {key,mend}=job.message;
+    console.warn('A tile is asked for again',key);
+    this.worker.postMessage({type:'cancel',key,mend:Boolean(mend)});
+    this.worker.postMessage(job.message);
+    job.at=now;
+    this.pool.repeats++;
   }
   replay(now) {
     if (this.reset) this.worker.postMessage(this.reset);
@@ -84,22 +112,35 @@ export class GenerationPool {
     this.tiles=Array.from({length:tiles},(_,i)=>new Slot(this,'tile'+i));
     this.distance=Array.from({length:distance},(_,i)=>new Slot(this,'distance'+i));
     for (const slot of this.tiles) this.connect(slot);
-    this.restarts=0;
+    this.extra=[];
+    for (const slot of this.distance) this.keeps(slot);
+    this.restarts=this.repeats=0;
+  }
+  /** A line to the one cache writer, for whatever makes something worth keeping; a replacement needs its own. */
+  keeps(slot) {
+    if (!this.writer) return;
+    const line=new MessageChannel();
+    slot.worker.postMessage({type:'writer',port:line.port1},[line.port1]);
+    this.writer.postMessage({port:line.port2},[line.port2]);
   }
   connect(slot) {
-    // A replacement tile worker needs its own port to the same cache writer.
-    if (this.writer) {
-      const line=new MessageChannel();
-      slot.worker.postMessage({type:'writer',port:line.port1},[line.port1]);
-      this.writer.postMessage({port:line.port2},[line.port2]);
-    }
+    this.keeps(slot);
     for (const [type,client] of this.channels) {
       const line=new MessageChannel();
       slot.worker.postMessage({type,port:line.port1},[line.port1]);
-      this.scout.worker.postMessage({type:client,port:line.port2},[line.port2]);
+      this.scout.worker.postMessage({type:client,port:line.port2,extra:this.extra?.includes(slot) ?? false},[line.port2]);
     }
   }
-  get slots() {return [...this.tiles,...this.distance,...this.scouts];}
+  /** More workers for tiles while a player waits to be let in (world.js); dismiss() lets them go, and the memory they hold. */
+  hire(n) {
+    for (const slot of this.extra=Array.from({length:n},(_,i)=>new Slot(this,'extra'+i))) this.connect(slot);
+    return this.extra;
+  }
+  dismiss() {
+    for (const slot of this.extra) slot.terminate();
+    this.extra=[];
+  }
+  get slots() {return [...this.tiles,...this.extra,...this.distance,...this.scouts];}
   /** Every tile worker has been started again and again without a word from it: their file does not arrive. */
   get broken() {return this.tiles.every(s=>s.retries>3);}
   /** The player asks for a place, perhaps again: no more waiting between tries. */
@@ -114,7 +155,7 @@ export class GenerationPool {
     // The scout reports stats every second, even when only serving photos.
     // Its old ports may have outstanding promises inside the tile workers.
     const scout=this.scout.stalled(now) || (this.scout.worker && now-this.scout.last>SILENCE);
-    const tiles=scout?this.tiles:this.tiles.filter(s=>s.stalled(now));
+    const all=[...this.tiles,...this.extra],tiles=scout?all:all.filter(s=>s.stalled(now));
     const restart=[...this.distance.filter(s=>s.stalled(now))];
     // Only the photo scout has serving ports and a periodic heartbeat.
     if (this.scouts[1]?.stalled(now)) restart.push(this.scouts[1]);
@@ -122,6 +163,7 @@ export class GenerationPool {
     if (scout || this.scout.worker) restart.push(...tiles);
     if (!restart.length) return;
     for (const slot of restart) {slot.terminate();slot.start();}
+    for (const slot of this.distance) if (restart.includes(slot)) this.keeps(slot);
     // Install all ports before reset (which establishes the scout's visit).
     if (this.scout.worker) for (const slot of tiles) this.connect(slot);
     for (const slot of restart) slot.replay(now);

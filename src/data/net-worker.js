@@ -57,7 +57,7 @@ function again(job,most=TRIES) {
  */
 function bring(job,lane) {
   return new Promise((resolve,reject)=>{
-    const stops=[],after=slowAfter(job.host);
+    const stops=[],after=job.range?[]:slowAfter(job.host).filter(ms=>ms<job.limit),began=performance.now();
     let open=0,poor=null,timer=null;
     const end=(settle,value)=>{clearTimeout(timer);settle(value);for (const s of stops) s.abort();};
     const run=async cache=>{
@@ -75,10 +75,12 @@ function bring(job,lane) {
       if (!open) return;
       if (!queue.twice(job)) {timer=setTimeout(again,700);return;}
       stats.twice=(stats.twice ?? 0)+1;
-      lane.active++;
-      run('no-store').finally(()=>{lane.active--;queue.pump(lane);});
+      lane.second++;
+      run('no-store').finally(()=>{lane.second--;});
+      next();
     };
-    if (after<job.limit && !job.range) timer=setTimeout(again,after);
+    const next=()=>{if (after.length) timer=setTimeout(again,Math.max(0,began+after.shift()-performance.now()));};
+    next();
     // The browser keeps refusals too: whatever is asked again is asked of the service itself.
     run(job.range?'no-store':job.tries?'reload':job.cache ?? (job.keep?'force-cache':'default'));
   });
@@ -170,6 +172,9 @@ function cancel(port,id) {
   if (i>=0) job.wants.splice(i,1);
   if (job.wants.length) return;
   if (queue.drop(job)) {stats.dropped++;if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
+  // Before the player is in, what they will see first is still being found out: a photograph half way here is kept rather than asked for
+  // anew a moment later.
+  if (job.sent && queue.keeps(job)) {job.whole=true;return;}
   // What cannot change is finished and kept: it is nearly always wanted again on the way back.
   if (job.sent && !job.keep && !job.whole) {if (jobs.get(job.key)===job) jobs.delete(job.key);job.controller.abort();}
 }

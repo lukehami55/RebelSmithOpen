@@ -46,8 +46,11 @@ float vegBlots(vec2 q,float seed) {
   return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
 }
 float vegMelt(vec2 fade,float blot) {return smoothstep(-.12,.12,fade.x*1.24-.12-blot)*smoothstep(-.12,.12,fade.y*1.24-.12-blot);}
+// (glsl.js vegWithin: the top goes first.)
+float vegThinned(float leaf,float up) {return clamp(leaf-4.*leaf*(1.-leaf)*.75*(up-.62),0.,1.);}
 float vegRetained(vec2 quad,float code,float leaf) {
   if (leaf>=.999) return 1.;
+  leaf=vegThinned(leaf,quad.y);
   // Dead leaves hang on by the spray, all over the crown, not in one great patch.
   float n=vegBlots(quad*1.7,fract(code)+.5)*.4+vegBlots(quad*13.,fract(code))*.6;
   return smoothstep(n-.14,n+.14,leaf*1.28-.14);
@@ -112,7 +115,9 @@ diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.
 if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0. || uLeaf<1.)) {
   // Leaves turn; bark does not.
   float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
+  float vegOwn=.5+(vegBlots(vQuad*4.,fract(vSeason.z)*3.)-.5)*1.6*(1.-smoothstep(2.5,7.,vegTexels));
+  vec2 vegStage=vegWithin(vSeason.xy,vSeason.z<7.?vegAhead(vQuad.y,vegPatch*2.,vegOwn):0.);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vec2(vSeason.x,vegStage.y),vegPatch,vegOwn,vegAo),vegGreen);
   float vegTwig=VEG_TWIG_PART*vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
   // The trunk that stood clear below the leaves keeps its bark.
   diffuseColor.rgb=mix(vegMossy(diffuseColor.rgb),diffuseColor.rgb,vegGreen);
@@ -463,23 +468,24 @@ ${CELL}`,
 float vegAz=vFrames.x;
 vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
-float vegWood=0.;
+float vegWood=0.,vegLimb=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
-  float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
-  // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A third of what the twigs hide is cast,
-  // the limbs and the bole whole.
-  vegWood=bare*mix(.32,1.,smoothstep(.8,.96,bare))*(1.-retained);vegCast*=retained;
+  // Red all the wood hides, green what the limbs do (atlas.js).
+  vec2 bare=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w)*(1.-retained);
+  // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A part of what the twigs hide is cast; the
+  // limbs and the bole are, line by line.
+  vegLimb=bare.g;vegWood=max(0.,bare.r-bare.g)*.6;vegCast*=retained;
 }
 #endif
-if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;}
-if (vBough.x<0.) {if (max(vegCast,vegWood)<.4) discard;}
-else if (!vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
+if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;vegLimb*=cut;}
+if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
+else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-7-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-8-${count}`;
   return leanable(material,'leaf');
 }

@@ -347,7 +347,7 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;entry=null;guessed=null;rehearsed=0;anyway=false;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;rehearsed=0;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
@@ -374,13 +374,10 @@ function startPoint(keys=null) {
 /** Where the player will stand, as soon as the ground about the address is certain. */
 let arriveAt=null;
 function findArrival() {
-  const {x,z}=home,near=new Set();
+  const {x,z}=home;
   if (arriveAt || !world.tileAt(x,z)) return arriveAt;
-  for (const key of world.needed(x,z)) {
-    const [tx,tz]=key.split(',').map(Number),gap=Math.hypot(Math.max(tx*256-x,0,x-(tx+1)*256),Math.max(tz*256-z,0,z-(tz+1)*256));
-    if (gap<70 && !world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
-    if (gap<70) near.add(key);
-  }
+  const near=new Set(world.about(x,z));
+  for (const key of near) if (!world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
   const p=[startPoint(near),startPoint()].find(p=>p.y!==undefined);
   if (p) arriveAt={...p,...glide.vantage(p)};
   return arriveAt;
@@ -394,8 +391,9 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
-// A slow evening for a service: after LONG seconds only the tiles within NEAR_BY metres are waited for. The others come as late ones do (reveal.js).
-const LONG=20,NEAR_BY=300;
+// A slow evening for a service, or a slow machine: after LONG seconds, or NONE without a single tile, only the tiles within NEAR_BY metres
+// are waited for. The others come as late ones do (reveal.js).
+const LONG=20,NONE=12,NEAR_BY=300;
 const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
 /**
  * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
@@ -420,23 +418,41 @@ function tilesFrom(start,guess=false) {
 /** Before anything is known of the ground: as if it were flat, with houses on it. */
 const tilesOnFlat=p=>entryTiles(world.needed(home.x,home.z),p,TURNS.flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
 function guess() {
-  if (WHOLE || !game.hud.map.source.works) return;
+  if (WHOLE) return;
   if (guessed) {
     const p=guessed.start;
-    if (!p || guessed.sure || guessed.seen) return;
-    const tiles=tilesFrom(p,true);
-    if (tiles) {guessed.seen=tiles;world.awaited=tiles;}
+    if (!p || guessed.sure) return;
+    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) waitFor(guessed.seen,p);
+    shorten(p);
     return;
   }
-  const pass=guessed={};
-  game.hud.map.source.streets(home.x,home.z,400).then(lines=>{
-    const p=guessed===pass && !arriveAt && guessStart(lines,home);
-    if (!p) return;
-    pass.start=p;
+  const pass=guessed={},{source}=game.hud.map;
+  const take=p=>{
+    pass.start=p;pass.seen=null;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(p);
+    waitFor(tilesOnFlat(p),p);
+  };
+  // The street lines are here first, by a second or two; the lanes of the same map say it as the finished ground will.
+  if (source.works) source.streets(home.x,home.z,400).then(lines=>{
+    const p=guessed===pass && !arriveAt && !pass.start && guessStart(lines,home);
+    if (p) take(p);
+  });
+  world.firstLanes(world.about(home.x,home.z)).then(({lanes,walks})=>{
+    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}),[],walks);
+    if (p?.y!==undefined && !sameStart(p,pass.start)) take(p);
+    if (p?.y!==undefined) pass.lanes={...p,at:Math.round(performance.now())};
   });
 }
+const sameStart=(a,b)=>Boolean(a && b) && Math.hypot(a.x-b.x,a.z-b.z)<15 && Math.cos(a.yaw-b.yaw)>.995;
+const slow=()=>{const s=(performance.now()-startedAt)/1000;return shortened || s>LONG || s>NONE && !world.tiles.size;};
+/** The tiles the player waits for, seen from p: on a slow evening those close by, before the start is certain as after; and those that will tell it. */
+const waitFor=(keys,p)=>{
+  shortened=slow();
+  world.awaited=new Set([...(shortened?closeBy(keys,p):keys),...(arriveAt?[]:world.about(home.x,home.z))]);
+};
+const shorten=p=>{if (!shortened && slow() && world.awaited) waitFor(world.awaited,p);};
+let shortened=false;
+const closeBy=(keys,{x,z})=>new Set([...keys].filter(k=>gapTo(x,z,...k.split(',').map(Number))<NEAR_BY));
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
   if (!arriveAt) {
@@ -444,25 +460,27 @@ function enter() {
     return null;
   }
   if (entry) {
-    if (!entry.cut && performance.now()-startedAt>LONG*1000) {
-      entry.cut=true;
-      entry.tiles=new Set([...entry.tiles].filter(k=>gapTo(arriveAt.x,arriveAt.z,...k.split(',').map(Number))<NEAR_BY));
-    }
+    shorten(arriveAt);
+    if (world.awaited) entry.tiles=world.awaited;
     return entry;
   }
   if (!guessed?.sure) {
     // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
-    guessed={start:guessed?.start ?? null,sure:true};
+    const start=guessed?.start ?? null,same=sameStart(arriveAt,start);
+    guessed={start,lanes:guessed?.lanes ?? null,sure:true,same,seen:same?guessed.seen:null};
     world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(arriveAt);
+    if (!same || !world.awaited) waitFor(tilesOnFlat(arriveAt),arriveAt);
   }
   const tiles=tilesFrom(arriveAt);
   if (!tiles) {
-    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) world.awaited=guessed.seen;
+    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) waitFor(guessed.seen,arriveAt);
+    shorten(arriveAt);
     return null;
   }
-  world.awaited=tiles;
-  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles};
+  // Once the wait has been cut short it does not grow again: a tile more that the true start shows comes in as late ones do.
+  const known=shortened && guessed.same?world.awaited:null;
+  waitFor(known?new Set([...tiles].filter(k=>known.has(k))):tiles,arriveAt);
+  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:world.awaited};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -481,7 +499,7 @@ function play() {
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
-  settling={frames:0,even:0,at:performance.now()};
+  settling={frames:0,even:0,took:[],at:performance.now()};
 }
 let settling=null;
 function settle(dt) {
@@ -496,7 +514,10 @@ function settle(dt) {
     settling.drawn=true;
   }
   settling.even=dt<.085?settling.even+1:0;
-  if (settling.even>5 && shell.arrival.ready || late) {
+  // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
+  settling.took.push(dt);
+  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>2500 && settling.took.length>24 && mean(-10)>mean(-20,-10)*.9;
+  if ((settling.even>5 || steady) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
     else glide.begin(shell.arrival.pose,settings.fov);
     resume();
@@ -558,13 +579,15 @@ canvas.addEventListener('webglcontextrestored',()=>{
 // --- loading -----------------------------------------------------------------
 // Shaders are linked in the background while the place is built, a few at a time, then all that is left when all of it stands.
 let sentAt=0,warmed=null,linking=0;
-const LINKS=Math.max(2,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
+const LINKS=Math.max(3,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
 function warm(now) {
   if (warmed) return;
   // The vehicle tiers are made first (not at boot, which holds up the place's opening): their programs are linked while the place is made.
   game.fleet.prime?.();
   prepareWith(view,scene,camera,calm);
-  if (!prepareLoading(LINKS) && !prepareState().waiting) rehearse(now);
+  // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
+  // hundreds were left when the last tile stood.
+  if (!prepareLoading(LINKS,Math.max(5,frameTime*300)) && !prepareState().waiting) rehearse(now);
   if (now-sentAt>2500) {sentAt=now;view.send();}
 }
 // The first picture took three seconds: each program's first use, the buffers and pictures of all that stands, and the shadow maps, all in
@@ -623,7 +646,8 @@ function updateLoading(now) {
   // On a slow line or a busy machine play may begin before the far tiles stand, never without the street at the player's feet.
   const about=[...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || gapTo(home.x,home.z,...k.split(',').map(Number))>260);
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && (about || elapsed>180);
-  if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
+  // What comes in besides (behind the player, out of sight) goes on doing so: nobody waits for it.
+  if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size) {
     if (!warmed) {game.fleet.prime?.();prepareWith(view,scene,camera,calm);}
     linking=prepareLoading(1e9,warmed?20:1e9);
     if (!warmed) {
@@ -754,7 +778,7 @@ if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon
   geo:(x,z)=>toGeo(x+home.x,z+home.z,origin),
   get state() {return state;},
   settled:()=>state==='play',
-  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null,guessed:guessed?.seen ?? null};},
+  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null,lanes:guessed?.lanes ?? null,guessed:guessed?.seen ?? null};},
   stats:()=>({...world.stats(),latency:world.latency,props:instancer.stats(),patches:horizon.patches.size,patchFails:horizon.failed.size,patchError:horizon.lastError,
     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,ms:Math.round(performance.now()-startedAt),opened}),
 };
