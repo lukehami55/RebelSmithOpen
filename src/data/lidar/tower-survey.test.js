@@ -42,3 +42,13 @@ test('a broad ridge cannot start a tower or reshape a supported peak',()=>{
   const old={x:0,z:0,y:114};
   assert.deepEqual(survey([old]),[{...old,unresolved:true}]);
 });
+
+test('a compact stack of discarded returns marks uncertainty without measuring a tower',()=>{
+  const r={ridgeY:109},hit={x:1,z:0,y:116};
+  for (const noise of [[hit],[hit,{x:7,z:0,y:119}]]) {
+    assert.deepEqual(towerSurvey({n:0},noise,b,r,()=>0,0),[]);
+    assert.equal(r.uncertainTip,undefined);
+  }
+  assert.deepEqual(towerSurvey({n:0},[hit,{x:1,z:0,y:119}],b,r,()=>0,0),[]);
+  assert.deepEqual(r.uncertainTip,{x:1,z:0});
+});

@@ -179,7 +179,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
-        const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.length;
+        const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.some(q=>!q.inferred);
         let hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
@@ -303,7 +303,7 @@ export function buildChurch(sink,p,tile,ctx) {
         pane(sink,F,entrance,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
         const porch=gable && p.worship?.top==='cross' && height>4.3 && entrance-f.spans[0].s0>2 &&
           f.spans.at(-1).s1-entrance>2 && churchPorch(sink,F,entrance,tile,floor,
-            arch!=='pointed' && !hall.pieces.length?s.eave:0,f.spans.at(-1).s1-f.spans[0].s0);
+            arch!=='pointed' && !hall.pieces.some(q=>!q.inferred)?s.eave:0,f.spans.at(-1).s1-f.spans[0].s0);
         const sill=porch?porch+.25:3.3;
         if (height>sill+.75) pane(sink,F,entrance,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
       }

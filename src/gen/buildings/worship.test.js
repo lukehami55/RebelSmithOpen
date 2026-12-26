@@ -391,3 +391,22 @@ test('one named campus selects a sanctuary, leaving its rectory and hall alone',
   assert.deepEqual(plan.buildings.filter(p=>p.kind==='church').map(p=>p.id),[hall.id]);
   assert.equal(plan.byId.get(hall.id).worship.top,'cross');
 });
+
+test('a traditional nave can carry a repeatable small lantern only with inconclusive coverage',()=>{
+  const t=fixture({kind:'church',name:'First Baptist Church'},30,14),p=hydrate(t.buildingPlan.buildings[0]);
+  const pieces=()=>worshipHall(p,{mean:0,hi:0}).pieces;
+  const [q]=pieces();
+  assert.equal(q.form,'lantern');
+  assert.ok(q.inferred && q.r<=1.6);
+  assert.deepEqual(pieces(),[q]);
+  p.obs={density:1.8,good:false};
+  assert.deepEqual(pieces(),[]);
+  p.obs.uncertainTip={x:q.x+10,z:q.z};
+  assert.deepEqual(pieces(),[]);
+  p.obs.uncertainTip={x:q.x,z:q.z};
+  assert.deepEqual(pieces(),[q]);
+  p.obs={density:.25,good:false};
+  assert.deepEqual(pieces(),[q]);
+  p.b.roofShape='flat';
+  assert.deepEqual(pieces(),[]);
+});

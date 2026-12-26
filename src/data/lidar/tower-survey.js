@@ -73,5 +73,22 @@ export function towerSurvey(points,noise,building,roof,at,index) {
     for (const p of noise ?? []) if (dist(q,p)<.7 && p.y>q.y && p.y<tip.y+2.4 && p.y<=base+40) q.y=p.y;
     peaks.push(q);
   }
+  // A few filtered hits over the roof can hide a needle. Preserve only
+  // a compact cluster as a reason to distrust an otherwise clear survey.
+  // This flag alone is never a tower measurement.
+  if (!peaks.length) {
+    const uncertain=[];
+    const check=p=>{
+      if (p.y<base+4 || p.y>base+24 || p.x<w || p.x>e || p.z<n || p.z>s ||
+          !inside(p.x,p.z,building.outer)) return false;
+      if (uncertain.some(q=>dist(p,q)<1.4 && Math.abs(p.y-q.y)>1)) {
+        roof.uncertainTip={x:p.x,z:p.z};
+        return true;
+      }
+      if (uncertain.length<24) uncertain.push(p);
+      return false;
+    };
+    if (!list.some(p=>!p.hard && check(p))) noise?.some(check);
+  }
   return peaks;
 }
