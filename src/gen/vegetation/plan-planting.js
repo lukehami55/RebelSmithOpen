@@ -51,6 +51,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   observedShrubs(tile,observations,put);
   understory(tile,observations,put);
   brushLand(tile,observations,put);
+  steepBanks(tile,observations,put);
   meadow(tile,observations,put);
   wayside(tile,observations,put);
   if (aridity(tile,tile.bounds)!==false || tile.region.biome==='california') desertFloor(tile,observations,put);
@@ -276,6 +277,30 @@ function brushLand(tile,{site,canopy,crowns},put) {
     const piece=weighted(random,dry?[['thornbrush',7],['bunchgrass',1.8],['sagebrush',region.lon<-104?6:1.6],['yucca',.2]]:[['thicket',4],['whips',2.4],['bramble',2.4],['sapling',2],['sumac',.8],['bunchgrass',1]]);
     const h=piece==='thornbrush' || piece==='thicket'?tall/FORM_SIZE[piece][0]*(.62+.6*random()):1;
     put(piece,x,z,{yaw:random()*6.28,sx:size*1.05,sy:h*Math.sqrt(size),sz:size*(.85+.3*random()),shade:.84+.22*random()});
+  },anchorOf(tile.origin));
+}
+
+// A bank in town too steep for a mower grows up: brush where the photograph shows any, weeds and a few shrubs on the rest of it. Steeper
+// than one in two and a half nobody mows, and what stands less than STAND high is a flower bed's edge.
+const STAND=1.4;
+function steepBanks(tile,{site,canopy,crowns},put) {
+  const {region}=tile;
+  if (!canopy || !tile.field || aridity(tile,tile.bounds)===true) return;
+  const ground=tile.field.base,near=new Near(crowns ?? []),dry=thorny(region) || region.biome==='california',high=woodsAt(region.lat,region.lon)?.brush || 1.6;
+  const wall=dry?[['shrub',4],['thornbrush',2],['bunchgrass',3]]:[['thicket',3.4],['bramble',3],['whips',1.8],['shrub',1.4],['sapling',.8],['sumac',.8]],low=dry?[['bunchgrass',4],['seedgrass',2],['shrub',.7]]:[['seedgrass',4],['bunchgrass',2],['bramble',1.4],['shrub',.6],['goldenrod',.7]];
+  lattice(tile.bounds,1.7,107,(x,z,random)=>{
+    const gx=ground(x+1,z)-ground(x-1,z),gz=ground(x,z+1)-ground(x,z-1),g=Math.hypot(gx,gz)/2;
+    if (g<.4 || g>1.6) return;
+    const ux=gx/(2*g),uz=gz/(2*g);
+    if (ground(x+ux*2.5,z+uz*2.5)-ground(x-ux*2.5,z-uz*2.5)<STAND || tile.scrub?.(x,z) || !site.free(x,z,.7,1.2) || site.roofAt(x,z)<1.6 || site.cropAt(x,z) || tile.surfaceAt(x,z)!=='ground') return;
+    const k=canopy.grid.index(x,z);
+    if (k<0 || !canopy.layers.valid[k]) return;
+    const {seg}=canopy,brushy=seg.mask[k]?1:Math.max(0,Math.min(1,(seg.rough[k]-.035)*22))*Math.min(1,seg.vegMean[k]*8),steep=Math.max(0,Math.min(1,(g-.4)/.3));
+    const kept=site.lawnAt?.(x,z) && g<.6?.35:1,bush=(.12+.8*brushy)*(.35+.65*steep)*kept,shade=near.some(x,z,(c,d)=>d<c.radius*.5);
+    const u=random(),piece=u<bush*.62?weighted(random,wall):u<bush*.62+.4*steep*kept?weighted(random,low):null;
+    if (!piece) return;
+    const tall=FORM_SIZE[piece]?.[0]>1.4,size=(.6+.55*random())*(shade?.7:1),h=tall?Math.min(1.1,(.75+.55*brushy)*high/FORM_SIZE[piece][0]*1.15):1;
+    put(piece,x,z,{yaw:random()*6.28,sx:size*(.95+.25*random()),sy:size*(.8+.35*random())*h,sz:size,shade:.84+.22*random(),...(piece==='shrub'?{wild:true}:{})});
   },anchorOf(tile.origin));
 }
 
