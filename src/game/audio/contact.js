@@ -9,6 +9,21 @@ export function footstepKind(w) {
   return kind==='wood'?'step_wood':kind;
 }
 
+// Six independently recorded contacts in each strip. Draw without
+// replacement. The next strip must not begin with the previous last shoe.
+export const stepPeriod=.4;
+export function nextStep(state) {
+  if (!state.left) state.left=63;
+  let choices=state.left & ~(1<<state.last);
+  if (!choices) choices=state.left;
+  let n=0;
+  for (let i=0;i<6;i++) if (choices & (1<<i)) {
+    if (Math.random()*++n<1) state.last=i;
+  }
+  state.left&=~(1<<state.last);
+  return state.last;
+}
+
 // Roll level and centre Hz, tread noise level and cutoff Hz, rubber squeal.
 const hard=[.36,240,0,1500,1],grass=[.13,180,.11,1050,.03];
 const tyres={
@@ -19,14 +34,22 @@ const tyres={
   water:[.08,140,.23,650,0],rubble:[.23,270,.27,1200,.08],
 };
 
+export function treadSound(surface,wet,onDeck) {
+  if (surface==='gravel' || surface==='ballast') return 'gravel';
+  if (surface!=='concrete' && surface!=='asphalt' && !isPaved(surface)) return null;
+  if (wet>.28) return 'spray';
+  return surface==='concrete' || onDeck?'joints':'asphalt';
+}
+
 // Keep the previous surface-only mix for drivers without individual wheel data.
 export function tyreMix(st,out) {
   const wet=clamp(st.wet ?? 0,0,1);
-  let roll=0,hz=0,grit=0,cut=0,squeal=0,n=0;
+  let onDeck=false,roll=0,hz=0,grit=0,cut=0,squeal=0,n=0;
   if (st.mode==='drive' && st.grounded) {
     if (st.wheels) {
       for (const w of st.wheels) {
         if (!w.contact) continue;
+        if (w.last?.onDeck) onDeck=true;
         const t=tyres[w.surface] ?? tyres[surfaceOf(w.surface).step] ?? grass;
         roll+=t[0];hz+=t[1];grit+=t[2];cut+=t[3];
         // Only contacting pavement hisses as it dries. Old asphalt has a coarser tread note.
@@ -41,6 +64,7 @@ export function tyreMix(st,out) {
       squeal=(st.paved?1-.45*wet:.06)*smoothstep(.22,.9,st.slide);n=1;
     }
   }
+  out.takeName=n?treadSound(st.surface,wet,onDeck):null;
   out.roll=n?roll/n*clamp(st.speed/38,0,1):0;
   out.hz=(n?hz/n:240)+st.speed*13;
   out.grit=n?grit/n*clamp(st.speed/16,0,1):0;
@@ -99,7 +123,8 @@ export function passingTraffic(cars,eye,out,dt=0,world=null,wet=0) {
     if (!v) {v=free;v.car=car;v.probe=0;v.air=0;v.charged=false;v.coast=0;}
     if ((v.probe-=dt)<=0) {
       const ground=world?.source ?? world;
-      v.surface=ground?.groundAt?.(car.x,car.z,car.y+.5)?.surface ?? 'road';
+      const hit=ground?.groundAt?.(car.x,car.z,car.y+.5);
+      v.surface=hit?.surface ?? 'road';v.onDeck=hit?.onDeck;
       v.probe=.16;
     }
     const heavy=car.heavy || car.mass>4000,load=clamp(.28+(car.a ?? 0)*.23,0,1);
@@ -107,7 +132,10 @@ export function passingTraffic(cars,eye,out,dt=0,world=null,wet=0) {
     const tread=tyres[v.surface] ?? tyres[surfaceOf(v.surface).step] ?? grass;
     const film=isPaved(v.surface)?clamp(wet,0,1):0;
     v.distance=d;v.pan=panOf(eye,x,z,d);
-    v.pitch=(heavy?.7:1.18)*(.85+speed*.92+.32*load)*343/(343-clamp(closing,-55,55));
+    const shift=343/(343-clamp(closing,-55,55));
+    v.takeName=treadSound(v.surface,wet,v.onDeck);
+    v.treadRate=(.7+.48*speed)*shift;
+    v.pitch=(heavy?.7:1.18)*(.85+speed*.92+.32*load)*shift;
     v.engine=near*(heavy?.12:.075)*(.38+load);
     v.tyre=near*speed*(.21+.5*tread[2]+.17*film);
     v.hz=tread[1]+tread[2]*2600+speed*520+film*1150;
