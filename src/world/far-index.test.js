@@ -11,9 +11,9 @@ test('far off a face draws its coarse index, near by its full one, and does not 
   assert.deepEqual(at(100),[0,60]);
   assert.deepEqual(at(600),[60,12]);
   assert.deepEqual([...g.index.array.subarray(60)],[...packet.far]);
-  assert.deepEqual(at(475),[60,12]);
-  assert.deepEqual(at(440),[0,60]);
-  assert.deepEqual(at(475),[0,60]);
+  assert.deepEqual(at(375),[60,12]);
+  assert.deepEqual(at(340),[0,60]);
+  assert.deepEqual(at(375),[0,60]);
   g.dispose();
   assert.equal(held.held.size,0);
 });

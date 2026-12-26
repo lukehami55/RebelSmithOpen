@@ -272,7 +272,7 @@ export function* groundSteps(tile) {
   const walled=createGrid(area,1,Uint8Array);
   if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
   const wall=cellAt(walled);
-  const rock=tile.rock=planRock(tile,(x,z)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.max(sure,Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();

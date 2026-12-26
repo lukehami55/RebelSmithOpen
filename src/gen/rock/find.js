@@ -60,7 +60,7 @@ function around(data,side,r) {
   }
   return out;
 }
-/** tile: dem, region, origin, imagery. keepOff(x,z): 0 on and by what people built .. 1 clear of it. -> null | {kind(x,z), bare (0..1 per node), side, step, bounds, area} */
+/** tile: dem, region, origin, imagery. keepOff(x,z,sure): 0 on and by what people built .. 1 clear of it; sure 0..1: how certain it is that no road can lie here. -> null | {kind(x,z), bare (0..1 per node), side, step, bounds, area} */
 export function findRock(tile,keepOff=()=>1) {
   const {heights:h,side,step,bounds:[w,n]}=tile.dem,slope=new Float32Array(side*side);
   let steep=0;
@@ -95,9 +95,14 @@ export function findRock(tile,keepOff=()=>1) {
   const soft=blur(score,side,.85),bare=new Float32Array(side*side);
   let area=0;
   for (let o=0;o<bare.length;o++) {
-    let v=ramp(soft[o],.08,.46);
-    if (v) v*=keepOff(w+o%side*step,n+Math.floor(o/side)*step);
-    bare[o]=v;
+    const v=ramp(soft[o],.08,.46);
+    if (v) bare[o]=v*keepOff(w+o%side*step,n+Math.floor(o/side)*step);
+  }
+  // A wall within a face is the face, even where a road's line, as mapped, runs a step too near and over it.
+  const kept=around(bare.map(v=>v>.5?1:0),side,2);
+  for (let o=0;o<bare.length;o++) {
+    let v=bare[o];
+    if (slope[o]>1.1 && kept[o]>4 && soft[o]>.08) bare[o]=v=Math.max(v,ramp(soft[o],.08,.46)*keepOff(w+o%side*step,n+Math.floor(o/side)*step,ramp(slope[o],1.1,1.5)));
     if (v>.5) area+=step*step;
   }
   return area<LEAST[0]*step*step?null:{kind,bare,side,step,bounds:tile.dem.bounds,area};
