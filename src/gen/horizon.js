@@ -11,6 +11,7 @@ import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
 import {agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
+import {selectBuildings} from '../data/building-footprints.js';
 import {RANK} from '../data/net.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
@@ -41,12 +42,8 @@ const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. */
 export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
-  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},allow,rank:level?RANK.far:RANK.near},spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  const n=level===0?65:65,coords=new Float64Array(n*n*2),geo=geoBounds(bounds,origin);
-  for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
-    const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
-    coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
-  }
+  const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
+  const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
   // Fields take the crop their tiles will give them; the far ring only says what the map and the picture do.
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
@@ -59,7 +56,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
-  const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water']}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
+  const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water'],rank}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
   // The state names what its roads are made of (roads/pavement.js).
   if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([housingFor(bounds,origin,signal).catch(spare(null)),
@@ -74,6 +71,29 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   }
   return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image)};
 }
+
+/**
+ * Ground heights and the blocks on it alone, of a near patch: all that says what hides what (world/sight.js), of three small sources and
+ * long before the patch itself. {heights, blocks:[{tx,tz,solid}]}; orders work, and nothing is drawn or decided by it.
+ */
+export async function sketchHorizon({px,pz,origin},source,signal) {
+  const size=PATCH[0],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],context={signal,count(){},rank:RANK.near},geo=geoBounds(bounds,origin);
+  const [heights,built,open]=await Promise.all([terrariumHeights(latticeOf(bounds,65,origin),14,signal),source.map.theme('buildings',geo,context),source.map.theme('open',geo,context)]);
+  return {heights,blocks:blocks(selectBuildings(built.tiles,open.tiles,bounds,origin).buildings,heightsOver(heights,65,bounds),origin).map(({tx,tz,solid})=>({tx,tz,solid}))};
+}
+function latticeOf(bounds,n,origin) {
+  const coords=new Float64Array(n*n*2),size=bounds[2]-bounds[0];
+  for (let r=0;r<n;r++) for (let c=0;c<n;c++) {
+    const [lat,lon]=toGeo(bounds[0]+size*c/(n-1),bounds[1]+size*r/(n-1),origin);
+    coords[(r*n+c)*2]=wrapLongitude(lon);coords[(r*n+c)*2+1]=lat;
+  }
+  return coords;
+}
+/** Height between the points of an n by n lattice over bounds. */
+const heightsOver=(heights,n,[w,north,e])=>(x,z)=>{
+  const size=e-w,u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-north)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
+  return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
+};
 
 // Bridges over the patch, with the heights under the whole of each.
 async function spansOver(vectors,bounds,origin,signal,source=null) {
@@ -128,11 +148,7 @@ const mosaic=color=>{
 };
 
 function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
-  const size=PATCH[level],[w,nz]=bounds;
-  const heightAt=(x,z)=>{
-    const u=Math.min(n-1.001,Math.max(0,(x-w)/size*(n-1))),v=Math.min(n-1.001,Math.max(0,(z-nz)/size*(n-1))),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*n+i;
-    return (heights[o]*(1-a)+heights[o+1]*a)*(1-b)+(heights[o+n]*(1-a)+heights[o+n+1]*a)*b;
-  };
+  const [w,nz]=bounds,heightAt=heightsOver(heights,n,bounds);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   const taken=createGrid(bounds,STEP[level],Uint8Array),road=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
