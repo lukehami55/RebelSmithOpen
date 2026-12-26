@@ -135,7 +135,8 @@ const LOOKS={
   plainbox:(h,r)=>({porch:{kind:r()<.6?'stoop':'shed',post:'box',depth:1.4},over:.36,chimney:{at:r()<.35?'end':'none',w:.46},face:h.clad==='lap' && r()<.4?{of:'brick',to:'floor'}:null,win:{spacing:3,w:1,tall:1.35,upper:'hung',living:'triple'},casing:.09,shutters:r()<.45}),
   // Since about 1980 the front is a composition (newfront.js). front: how far its pieces stand out, how often a gable is set into another and
   // how often the door has a tall piece of its own. grids: panes are divided on the street side only, as the vinyl windows were sold.
-  garagefront:(h,r,s)=>({porch:{kind:pick(r,['gable','portico','stoop','gable']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',front:{out:.5,nest:.25,entry:.55},chimney:{at:r()<.35?'end':'none',w:.62,clad:'wall'},
+  // In stucco its entry is a plastered arch.
+  garagefront:(h,r,s)=>({porch:h.clad==='stucco' && /desert|california|florida/.test(h.group)?{kind:pick(r,['arch','arch','stoop','arch']),depth:1.5,lofty:true}:{kind:pick(r,['gable','portico','stoop','gable']),post:'box',depth:1.5,gable:true},over:.32,gables:'double',front:{out:.5,nest:.25,entry:.55},chimney:{at:r()<.35?'end':'none',w:.62,clad:'wall'},
     face:faced(h,s(),pick(r,['eave','eave','mass','floor'])),brickfront:s()<.62,arch:'window',foyer:true,peak:pick(s,['louver','fan','louver']),grids:true,win:{spacing:2.5,w:1,tall:1.45,upper:'hung',living:'pair'},casing:.09,shutters:s()<.6,muntins:s()<.62,garageDoor:0}),
   newcolonial:(h,r,s)=>({porch:{kind:pick(r,['stoop','portico','stoop','full']),post:'box',depth:1.4,gable:r()<.6},over:.28,gables:r()<.68?'centre':'none',chimney:{at:r()<.4?'end':'none',w:.62,clad:'wall'},
     face:faced(h,s(),pick(r,['eave','eave','floor'])),brickfront:s()<.62,foyer:true,centre:true,peak:pick(s,['none','fan','louver']),grids:true,win:{spacing:1.98,w:.9,tall:1.5,upper:'hung',living:'hung'},casing:.09,shutters:s()<.75,muntins:s()<.75,garageDoor:0}),
@@ -346,9 +347,11 @@ export function wear(style,look,h,district,seed) {
   out.casing=look.casing;out.belt=look.belt;
   // Whole subdivisions of the hot dry west, and many in California, have concrete tile in greys and browns that a picture cannot tell from shingles.
   const tract=h.year>=1986 && look.surround?rng((h.key^0x3d1)>>>0)()<({desert:district.tileRoof>.4?.94:.2,california:.85,florida:.35}[h.group] ?? 0):false;
-  if (look.tile && style.roofCode===ROOF.shingle && (tract || (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12)) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.roof);}
+  if (look.tile && style.roofCode===ROOF.shingle && (tract || (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12)) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.tileTone ?? style.roof);}
   if (!look.white && luminance(style.trim)>.5) {
-    const edge=edges(h.year,{siding,timber:look.timber,wall:out.wall},rng((seed^0x7a11)>>>0));
+    // Under tile the boards and the plaster bands about the windows are painted with the walls, or a shade lighter.
+    const plain=(out.roofCode ?? style.roofCode)===ROOF.tile && h.year>1970 && h.clad==='stucco';
+    const edge=plain?mix(out.wall,style.trim,(seed%4)*.12):edges(h.year,{siding,timber:look.timber,wall:out.wall},rng((seed^0x7a11)>>>0));
     if (edge) {
       out.trim=edge;out.metalGutter=mix(edge,rgb('#d9d6cf'),.08);
       if (!look.dark && luminance(edge)<.2 && r()<.3) out.frame=edge;
