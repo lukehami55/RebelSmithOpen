@@ -39,8 +39,8 @@ const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','be
 
 // ?look=roads: paving made of its stones (stones.js). Without it, what stood before: the asphalt scan's stones and drawn grit.
 const ROADS=look.has('roads'),LEAVES=look.has('leaves');
-// ?look=lawns: concrete as it lies in the street, by five photographs a good deal duller and tanner than fresh from the mould.
-const CEMENT=LAWNS?'flatColor*=vec3(.86,.785,.68);':'';
+// ?look=lawns: concrete as it lies in the street. Against the road beside it, photographs give it 2.1 1.8 1.3 times the light: tan, not grey, and pale.
+const CEMENT=LAWNS?'flatColor*=vec3(1.03,.95,.83);':'';
 const SCANNED=ROADS?'':/* glsl */`/** The stones of the asphalt scan: its brightness over that of the half hand round them. Two turned scales, picked by slow noise, hide the repeat. */
 float stones(vec2 w){
   const vec3 Y=vec3(.3,.59,.11);
@@ -203,7 +203,11 @@ const GROWN=/* glsl */`
         if (dry>.01) {blades+=dry*detail(at,0.,1.);lean+=dry*dTilt;}
         // The tips are the driest, green only down between.
         float y=dot(blades,vec3(.3,.6,.1)),tip=smoothstep(.85,1.6,y);
-        blades=mix(vec3(y),blades,.72)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest))*light;
+        blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest));
+        // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
+        float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
+        float tired=smoothstep(-.07,.07,thin-.74+.12*care+.13*gRest)*turfy*.8;
+        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light;
         lean*=.35*turfy*green;
       }
       if (A.w+needle>.02) {litter=detail(n,0.,4.);lean+=dTilt*min(1.,A.w+needle)*(1.-bed)*.8;}
@@ -381,7 +385,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     // wind heaps and strips them everywhere.
     float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
     float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+1.6*B.y*(1.-B.y)*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
-    ${LEAVES?`if (gLitter>.002 && f<1.) leavesLie(near,n,gLitter*.8);
+    ${LEAVES?`if (gLitter>.002 && f<1.) leavesLie(near,n,gLitter*2.2);
     `:''}if (gLitter>.002) {${LEAVES?'':'leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);'}leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
@@ -534,7 +538,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
       float joint=clamp((.5*width+.007-cut)/width,0.,min(1.,.014/width));
       float pour=gHash(vec2(floor(vUv.x/3.05),13.));
       // Years of road film: a kerb is a good deal duller than the walk behind it.
-      flatColor*=.72;
+      flatColor*=${LAWNS?'.86':'.72'};
       flatColor*=1.+(.17*(pour-.5)+.09*step(.945,pour))*(1.-smoothstep(34.,85.,range));
     #endif
     if (f<1.) {
@@ -549,7 +553,7 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
       #ifdef GROUND_CURB
         gDx=wx;gDy=wy;dTilt=vec2(0.);
       #endif
-      near=flatColor*sand*mix(.86,1.12,gNoise(n*.9+3.)*.5+gNoise(n*2.3+8.)*.3+gNoise(n*6.1)*.2)*(1.-vec3(.2,.19,.2)*smoothstep(.55,.8,gNoise(n*.37+19.)*.6+gNoise(n*1.7+4.)*.4));`
+      near=flatColor*sand*mix(.86,1.12,gNoise(n*.9+3.)*.5+gNoise(n*2.3+8.)*.3+gNoise(n*6.1)*.2)*(1.-vec3(.13,.13,.14)*smoothstep(.55,.8,gNoise(n*.37+19.)*.6+gNoise(n*1.7+4.)*.4));`
 :`      near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);`}
       #ifdef GROUND_CURB
         near*=1.-(toe*(.24-.16*grit)+.45*joint)*(1.-smoothstep(28.,78.,range));
@@ -559,7 +563,7 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
     // Cast on its own and never swept clean: a grey between the road's and the walk's.
-    flatColor=uneven(vec3(1.,.985,.93)*mix(.165,.25,stain),n,max(length(gDx),length(gDy)),.2);${CEMENT}
+    flatColor=uneven(vec3(1.,.985,.93)*mix(${LAWNS?'.2,.29':'.165,.25'},stain),n,max(length(gDx),length(gDy)),.2);${CEMENT}
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
@@ -750,8 +754,8 @@ void leavesLie(inout vec3 albedo,vec2 n,float share){
   if (thick<.99) {vec4 b=textureGrad(leafLie,vec3(q,0.),x,y);float on=smoothstep(-soft,soft,thin-b.b);c=textureGrad(leafScan,vec3(q,0.),x,y)*on;t=(b.rg-.498)*4.*on;}
   if (thick>.01) {vec2 r=q.yx*vec2(1.,-1.)+.31,rx=x.yx*vec2(1.,-1.),ry=y.yx*vec2(1.,-1.),s=(textureGrad(leafLie,vec3(r,1.),rx,ry).rg-.498)*4.;c=mix(c,textureGrad(leafScan,vec3(r,1.),rx,ry),thick);t=mix(t,vec2(-s.y,s.x),thick);}
   // Tan and rust to a grey brown over the winter, as the lawns go.
-  vec3 leaf=c.rgb*.31;leaf=mix(leaf,dot(leaf,vec3(.35,.5,.15))*vec3(1.16,.98,.74),old*.5);
-  albedo=albedo*(1.-c.a)+leaf;leafOver=c.a;leafLean=leafLean*(1.-c.a)+t*m*.8;
+  vec3 leaf=c.rgb*.62;leaf=mix(leaf,dot(leaf,vec3(.35,.5,.15))*vec3(1.2,1.,.68),.3+.35*old);
+  albedo=albedo*(1.-c.a)+leaf;leafOver=c.a;leafLean=leafLean*(1.-c.a)+t*m*.4;
 }
 #else
 void leavesLie(inout vec3 albedo,vec2 n,float share){}
@@ -772,7 +776,7 @@ export function groundProgram(program,kind) {
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
       }`);
   if (LEAVES) program.fragmentShader=program.fragmentShader.replace('#include <lights_pars_begin>','#include <lights_pars_begin>\n'+LITTER)
-    .replace('#include <lights_lambert_fragment>',THREE.ShaderChunk.lights_lambert_fragment.replace(/leafLay\(diffuseColor\.rgb,sAt\.xz,sPx,/g,'leavesLie(diffuseColor.rgb,sAt.xz*uAnchor.xy+uAnchor.zw,.8*')+`
+    .replace('#include <lights_lambert_fragment>',THREE.ShaderChunk.lights_lambert_fragment.replace(/leafLay\(diffuseColor\.rgb,sAt\.xz,sPx,/g,'leavesLie(diffuseColor.rgb,sAt.xz*uAnchor.xy+uAnchor.zw,.5*')+`
       if (leafOver>.01) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(mix(normal,nonPerturbedNormal,leafOver)-tx*leafLean.x-tz*leafLean.y);

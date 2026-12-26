@@ -9,33 +9,15 @@ import {uAnchor} from './anchor.js';
 import {env} from './environment.js';
 import {lookKey,relook} from './surface-look.js';
 import {STONES} from './stones.js';
-import {look} from '../core/look.js';
 
 const VARY=/* glsl */`
 varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
-// ?look=cracks: an old mat breaks into pieces a stride across and two along, and the crew that fills them follows only those that gape: some borders
-// of a net of cells are drawn, so the lines wander, fork and close into loops as real ones do. Metres from the nearest one; which: its lot; way: across it.
-const CRACKS=look.has('cracks'),NET=/* glsl */`
-float crackNet(vec2 p,out float which,out vec2 way){
-  const vec2 S=vec2(1.5,2.9);
-  vec2 q=p/S,i=floor(q),f=q-i,at=vec2(0.),home=vec2(0.);float best=99.;which=0.;way=vec2(1.,0.);
-  for (int b=-1;b<2;b++) for (int a=-1;a<2;a++) {vec2 g=vec2(a,b),r=(g+.12+.76*vec2(lHash(i+g),lHash(i+g+57.))-f)*S;float d=dot(r,r);if (d<best) {best=d;at=r;home=g;}}
-  best=99.;
-  for (int b=-1;b<2;b++) for (int a=-1;a<2;a++) {
-    vec2 g=home+vec2(a,b),r=(g+.12+.76*vec2(lHash(i+g),lHash(i+g+57.))-f)*S,to=r-at;
-    if (dot(to,to)<1e-4) continue;
-    to=normalize(to);float d=dot(.5*(at+r),to);
-    if (d<best) {best=d;way=abs(to);which=lHash(i+i+g+home+vec2(3.,11.));}
-  }
-  return best;
-}
-`;
 const BODY=/* glsl */`
 uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;uniform sampler2D stoneGrain;
 float lHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float lNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(lHash(i),lHash(i+vec2(1,0)),f.x),mix(lHash(i+vec2(0,1)),lHash(i+vec2(1,1)),f.x),f.y);}
-${CRACKS?NET:''}/** The share of a pixel of size px that a line of this width covers, d from its middle. */
+/** The share of a pixel of size px that a line of this width covers, d from its middle. */
 float laid(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,0.,min(1.,width/px));}
 float darkness(){
   float busy=vSheet.r,age=vSheet.g,side=vSheet.a*16.;
@@ -100,15 +82,7 @@ float darkness(){
       float at=u-.95*sign(lHash(vec2(floor(v/90.),4.+lane))-.5)-(lNoise(vec2(v*.085,14.))-.5)*.5-.14*ragged-.04*rough,tar=step(.5,lHash(vec2(floor(v/90.),13.+lane)));
       keep*=1.-worn*smoothstep(.56,.62,run)*mix(.5*laid(at,.014,px),black*laid(at,.045+.04*rough,px),tar);
     }
-${CRACKS?`    float broken=chips?0.:worn*mix(.45,1.,uFrost)*smoothstep(.42,.6,lNoise(vec2(v*.013,91.+lane*5.)));
-    if (broken>.02 && vRange<130.) {
-      float which;vec2 way,lost=vec2(lNoise(n*1.1),lNoise(n*1.1+19.))-.5;
-      float at=crackNet(vec2(u+lane*11.,v)+lost*.7+.12*ragged,which,way),wide=way.x*px+way.y*pz;
-      // Each begins and ends somewhere: it thins out to a hair and is gone.
-      float gape=smoothstep(.3,.5,lNoise(n*.55+which*31.)),filled=step(.3,fract(which*37.));
-      if (which<.62*broken) keep*=1.-gape*(1.-smoothstep(100.,130.,vRange))*mix(.5*laid(at,.012,wide),black*laid(at,(.03+.045*gape+.03*rough)*.5+.02,wide),filled);
-    }
-`:''}    // A square cut out and filled again, black while it is new.
+    // A square cut out and filled again, black while it is new.
     float plot=v/41.+.31*lane,q=floor(plot)+lane*57.;
     if (lHash(vec2(q,23.))<(.10+.24*worn)*(chips?.6:1.)) {
       vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,fract(plot)*41.-10.-20.*lHash(vec2(q,27.)));
