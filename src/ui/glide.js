@@ -44,7 +44,7 @@ export function createGlide({colliders,ground}) {
     update(dt,camera,held,f) {
       if (held) {place(camera,held,f);return;}
       if (t>=1) return;
-      t=Math.min(1,t+Math.min(dt,.05)/TIME);
+      t=Math.min(1,t+Math.min(dt,.1)/TIME);
       const k=t*t*t*(t*(t*6-15)+10);
       camera.position.lerpVectors(from,camera.position,k);
       camera.quaternion.slerpQuaternions(q,camera.quaternion,k);

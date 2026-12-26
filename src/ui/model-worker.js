@@ -8,7 +8,9 @@ const STEP=1000/30-4;
 const tick=now=>{
   if (!model) return;
   if (now-last<STEP) {requestAnimationFrame(tick);return;}
-  const dt=Math.min(.05,Math.max(0,(now-last)/1000));
+  // By the clock also where only a few frames a second are drawn: the way down is waited for (main.js settle), and by twentieths of a
+  // second it took eight seconds there instead of under three.
+  const dt=Math.min(.3,Math.max(0,(now-last)/1000));
   last=now;
   model.draw(dt);
   postMessage({type:'frame',there:model.there});

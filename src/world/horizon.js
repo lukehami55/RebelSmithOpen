@@ -13,7 +13,7 @@ import {STANDIN,sizeInPicture} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: ms
+const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4,BRIEF=1300; // MELT: ms
 /** Has a tile taken the far country's place whole? */
 const stands=t=>Boolean(t?.shown && !t.melting);
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
@@ -203,14 +203,16 @@ export class Horizon {
   sketched({epoch,key,heights,blocks}) {
     if (blocks && epoch===this.world.epoch && this.world.quick) this.sketches.set(key,{heights,solids:new Map(blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}]))});
   }
-  /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about it; of those asked for about x,z (update). */
-  shown(x,z,look) {
+  /** Keys of all that a first view shows (entry.js lookOf), and of what stands in for tiles about it; of those asked for about x,z (update).
+   *  brief: on a slow machine or line, of the near ring no more than BRIEF metres; behind that the far ring has the ground and its blocks. */
+  shown(x,z,look,brief=false) {
     const keys=this.needed(look.x,look.z,STANDIN);
     RINGS.forEach((radius,level)=>{
       const size=PATCH[level];
       for (const key of this.needed(x,z,radius,level)) {
         const [px,pz]=key.slice(2).split(',').map(Number),box=[px*size,pz*size,(px+1)*size,(pz+1)*size];
-        if (!outOfView(box,look,gapToBox(look.x,look.z,box))) keys.add(key);
+        const gap=gapToBox(look.x,look.z,box);
+        if (!outOfView(box,look,gap) && !(brief && !level && gap>BRIEF)) keys.add(key);
       }
     });
     return keys;
@@ -224,7 +226,7 @@ export class Horizon {
     return keys;
   }
   /** vx,vz: travel in metres per second; patches ahead come first. */
-  update(x,z,vx=0,vz=0) {
+  update(x,z,vx=0,vz=0,brief=false) {
     let wanted=[];
     const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look},speed=Math.hypot(vx,vz),ahead=this.world.pressed && speed>3?{x,z,dx:vx/speed,dz:vz/speed,half:1,near:STANDIN}:null;
     for (const [key,at] of this.failedAt) {
@@ -246,7 +248,7 @@ export class Horizon {
         // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery. While the player waits,
         // what lies about them comes first: it says which tiles they will see at all.
         const off=quick && look?gapToBox(look.x,look.z,box):null;
-        (off!==null && (level || off>STANDIN) && outOfView(box,look,off)?behind:wanted).push({key,level,px,pz,order:off!==null && !level && off<=STANDIN?off/STANDIN-99:etaOf(box,player)+(level?25:0)});
+        (off!==null && ((level || off>STANDIN) && outOfView(box,look,off) || brief && !level && off>BRIEF)?behind:wanted).push({key,level,px,pz,order:off!==null && !level && off<=STANDIN?off/STANDIN-99:etaOf(box,player)+(level?25:0)});
       }
     });
     wanted.sort((a,b)=>a.order-b.order);

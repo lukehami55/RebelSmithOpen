@@ -392,8 +392,8 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
 // A slow evening for a service, or a slow machine: after LONG seconds, or NONE without a single tile, only the tiles within NEAR_BY metres
-// are waited for. The others come as late ones do (reveal.js).
-const LONG=20,NONE=12,NEAR_BY=300;
+// are waited for, and of the far country's near ring what lies within BRIEF (horizon.js). The others come as late ones do (reveal.js).
+const LONG=20,NONE=12,NEAR_BY=240;
 const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
 /**
  * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
@@ -460,7 +460,10 @@ function enter() {
     return null;
   }
   if (entry) {
-    shorten(arriveAt);
+    if (!shortened) {
+      shorten(arriveAt);
+      if (shortened) entry.patches=horizon.shown(home.x,home.z,world.look,true);
+    }
     if (world.awaited) entry.tiles=world.awaited;
     return entry;
   }
@@ -480,7 +483,7 @@ function enter() {
   // Once the wait has been cut short it does not grow again: a tile more that the true start shows comes in as late ones do.
   const known=shortened && guessed.same?world.awaited:null;
   waitFor(known?new Set([...tiles].filter(k=>known.has(k))):tiles,arriveAt);
-  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:world.awaited};
+  return entry={patches:horizon.shown(home.x,home.z,world.look,shortened),tiles:world.awaited};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -494,7 +497,7 @@ function play() {
   placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
   setYear(season());
   // They may turn round and set off at once: from here on all that lies close by comes by distance, seen or not.
-  if (world.look) world.look={...world.look,near:NEAR_BY};
+  if (world.look) world.look={...world.look,near:300};
   world.late=new Set([...world.needed(home.x,home.z),...world.needed(p.x,p.z)].filter(k=>!world.tiles.has(k)));
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
@@ -516,7 +519,7 @@ function settle(dt) {
   settling.even=dt<.085?settling.even+1:0;
   // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
   settling.took.push(dt);
-  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>1200 && settling.took.length>14 && mean(-6)>mean(-12,-6)*.9;
+  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>1200 && settling.took.length>9 && mean(-4)>mean(-8,-4)*.9;
   if ((settling.even>5 || steady) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
     else glide.begin(shell.arrival.pose,settings.fov);
@@ -704,7 +707,7 @@ function step(now) {
     world.stream.active=state==='play';
     world.update(at.x,at.z,vx,vz);
     weather.update(dt);
-    horizon.update(at.x,at.z,world.player.vx,world.player.vz);
+    horizon.update(at.x,at.z,world.player.vx,world.player.vz,shortened);
     if (state==='play') tellOutage(now,at.x,at.z);
     instancer.update(camera);
   }
