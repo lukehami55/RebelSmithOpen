@@ -86,6 +86,8 @@ uniform float uBloom;
 vec2 vegSeason(float code,float height) {
   float c=floor(code),r=fract(code);
   if (c<.5) return vec2(1.,0.);
+  // One tree in a dozen, an ash, a sick one, one on a dry spot, is weeks ahead and stands bare beside full ones.
+  r-=.35*(1.-smoothstep(0.,.1,r));
   // Exposed tall crowns turn earlier. Preserve the summer and winter
   // endpoints across the colour, depth and shadow passes.
   float exposure=smoothstep(6.,22.,height)-.5;
@@ -94,7 +96,8 @@ vec2 vegSeason(float code,float height) {
   float turn=clamp(r-exposure*.12+(c==4.?.2:c==5.?.04:c==6.?0.:c==7.?.1:-.05),0.,1.)*.66;
   float turned=smoothstep(turn,turn+.34,uAutumn);
   float shed=clamp(r-exposure*.09+(c==4.?.155:c==6.?-.04:0.),0.,1.)*.66;
-  float leaf=1.-smoothstep(shed,shed+.34,1.-uLeaf);
+  // (The first to drop keep a few until the others go too.)
+  float leaf=max(1.-smoothstep(shed,shed+.34,1.-uLeaf),.2*smoothstep(.3,.7,uLeaf));
   // Young oaks (and beeches) hold some dead leaves all winter, old ones hardly ever; desert leaflets drop only half.
   if (c==4.) leaf=max(leaf,.42*smoothstep(.7,.8,r-.2*smoothstep(7.,15.,height))*smoothstep(.6,1.,uAutumn));
   if (c==7.) leaf=max(leaf,.45);
@@ -104,6 +107,10 @@ vec2 vegSeason(float code,float height) {
   if (c==5. || c==6.) leaf=max(leaf,uBloom*.85);
   return vec2(leaf,turned);
 }
+// No crown turns or drops all at once. ahead: how much further a part of it is than the whole (0 as far; in full leaf or bare all agree).
+vec2 vegWithin(vec2 s,float ahead) {return clamp(s+4.*s*(1.-s)*vec2(-ahead,ahead),0.,1.);}
+// The top has the wind and the first frosts; then it goes by boughs (patchy, -1..1) and by sprays (own, 0..1).
+float vegAhead(float up,float patchy,float own) {return .75*(up-.62)+.2*patchy+.45*(own-.5);}
 // How much of what lies on open ground a crown still has. Wind and sun clear one within a day or two of a fall, the ground takes weeks:
 // most days with snow about the woods stand dark over it, patches left on evergreen boughs and next to none on bare twigs.
 float vegSnowHold(float code,float leaf) {return code<1.?.47:mix(.12,.27,1.-leaf);}
@@ -136,16 +143,19 @@ float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
 export const TURN=`
-vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
+vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
   float c=floor(code),r=fract(code);
   // Not turned, in full leaf, no blossom: every step below gives back the leaf as it is.
   if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0. && uLeaf>=1.) return leafy;
   float flush=clamp(.65*patchy+.95*(ao-.68),-1.,1.);
-  float gold=clamp(r-.28*flush,0.,1.);
-  // Dull, as a whole crown is: beside the bright leaves of a close-up it holds shade, brown edges and leaves still green. Among red
-  // maples as many go orange and yellow as red.
-  vec3 hue=c<1.5?mix(vec3(.76,.42,.13),vec3(.6,.21,.1),r):c<2.5?mix(vec3(.68,.42,.13),vec3(.57,.17,.095),smoothstep(.2,.8,r)):c<3.5?mix(vec3(.7,.48,.14),vec3(.6,.54,.18),gold)
-    :c<4.5?mix(vec3(.44,.26,.115),vec3(.34,.2,.1),r):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r);
+  // Dull, as a whole crown is: beside the bright leaves of a close-up it holds shade, brown edges and leaves still green. Every tree has its
+  // own place between the three tones of its kind, and its sprays lie about it, the sunny ones further on: maple gold to orange to red, red
+  // maple orange to scarlet to wine, the yellow kinds lemon to gold to rust, oak tan to russet to brown.
+  float tone=clamp(fract(r*7.31)*.8+.1+.95*(own-.5)+.2*flush,0.,1.)*2.;
+  vec3 hue=c<1.5?mix(mix(vec3(.74,.55,.15),vec3(.74,.36,.11),min(tone,1.)),vec3(.55,.18,.095),max(tone-1.,0.))
+    :c<2.5?mix(mix(vec3(.7,.43,.13),vec3(.62,.19,.095),min(tone,1.)),vec3(.42,.105,.09),max(tone-1.,0.))
+    :c<3.5?mix(mix(vec3(.62,.57,.17),vec3(.7,.49,.13),min(tone,1.)),vec3(.47,.28,.115),max(tone-1.,0.))
+    :c<4.5?mix(mix(vec3(.48,.34,.14),vec3(.42,.23,.105),min(tone,1.)),vec3(.31,.185,.095),max(tone-1.,0.)):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r);
   if (c<7.5) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
 #ifdef VEG_GROWN
   // The light on them and their shine are added apart (LIGHT): the leaf itself is that much deeper.
