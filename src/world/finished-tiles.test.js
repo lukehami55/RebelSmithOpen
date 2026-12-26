@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import 'fake-indexeddb/auto';
 import {packetKey,completePacket,homeKeys,PacketCache} from './finished-tiles.js';
-import {serveWrites,tiles,WRITE_BUDGET} from './tile-store.js';
+import {patches,serveWrites,tiles,WRITE_BUDGET} from './tile-store.js';
 import {frameOf} from '../data/frame.js';
 
 test('packets are private to a generator, data release, local frame, tile and generator settings',()=>{
@@ -111,7 +111,7 @@ test('writer notifications cannot unblock another sender or grow the key list wi
   port.onmessage({data:{key:'new',done:false}});
   assert.equal(writer.pending,1e6+2);
   assert.deepEqual([...writer.keys],['old','new']);
-  for (let i=0;i<2*tiles.count;i++) port.onmessage({data:{key:String(i)}});
+  for (let i=0;i<2*(tiles.count+patches.count);i++) port.onmessage({data:{key:String(i)}});
   assert.equal(writer.keys,null);
 });
 

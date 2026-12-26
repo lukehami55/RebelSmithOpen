@@ -84,15 +84,18 @@ export class GenerationPool {
     this.tiles=Array.from({length:tiles},(_,i)=>new Slot(this,'tile'+i));
     this.distance=Array.from({length:distance},(_,i)=>new Slot(this,'distance'+i));
     for (const slot of this.tiles) this.connect(slot);
+    for (const slot of this.distance) this.keeps(slot);
     this.restarts=0;
   }
+  /** A line to the one cache writer, for whatever makes something worth keeping; a replacement needs its own. */
+  keeps(slot) {
+    if (!this.writer) return;
+    const line=new MessageChannel();
+    slot.worker.postMessage({type:'writer',port:line.port1},[line.port1]);
+    this.writer.postMessage({port:line.port2},[line.port2]);
+  }
   connect(slot) {
-    // A replacement tile worker needs its own port to the same cache writer.
-    if (this.writer) {
-      const line=new MessageChannel();
-      slot.worker.postMessage({type:'writer',port:line.port1},[line.port1]);
-      this.writer.postMessage({port:line.port2},[line.port2]);
-    }
+    this.keeps(slot);
     for (const [type,client] of this.channels) {
       const line=new MessageChannel();
       slot.worker.postMessage({type,port:line.port1},[line.port1]);
@@ -122,6 +125,7 @@ export class GenerationPool {
     if (scout || this.scout.worker) restart.push(...tiles);
     if (!restart.length) return;
     for (const slot of restart) {slot.terminate();slot.start();}
+    for (const slot of this.distance) if (restart.includes(slot)) this.keeps(slot);
     // Install all ports before reset (which establishes the scout's visit).
     if (this.scout.worker) for (const slot of tiles) this.connect(slot);
     for (const slot of restart) slot.replay(now);
