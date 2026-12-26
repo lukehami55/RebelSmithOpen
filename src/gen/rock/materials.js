@@ -39,7 +39,7 @@ function scans(base) {
 const PARS=/* glsl */`
 varying vec3 vRock;varying vec4 vMark;varying vec2 vTurn;varying vec4 vLie;
 uniform mediump sampler2DArray rockScan;
-vec3 rockN;
+vec3 rockN,rockF; // with its relief; of the plain face
 // Into the frame its layers and cracks lie in, and back.
 vec3 rockIn(vec3 p){float u=p.x*vLie.x+p.z*vLie.y;return vec3(u*vLie.z+p.y*vLie.w,p.y*vLie.z-u*vLie.w,p.z*vLie.x-p.x*vLie.y);}
 vec3 rockOut(vec3 q){float u=q.x*vLie.z-q.y*vLie.w;return vec3(u*vLie.x-q.z*vLie.y,q.y*vLie.z+q.x*vLie.w,u*vLie.y+q.z*vLie.x);}
@@ -55,7 +55,11 @@ vec3 rockTap(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide){
 `;
 const BODY=/* glsl */`
 {
-  vec3 rx=dFdx(vRock),ry=dFdy(vRock),N=normalize(cross(rx,ry)),P=rockIn(vRock),px=rockIn(rx),py=rockIn(ry);
+  // A sliver less than a pixel wide has no slope to be read: such a pixel looks up. (A broken normal is a spark that the glow makes a lamp of.)
+  vec3 rx=dFdx(vRock),ry=dFdy(vRock),N=cross(rx,ry);
+  float flat_=dot(N,N);N=flat_>1e-20 && flat_<1e8?N*inversesqrt(flat_):vec3(0.,1.,0.);
+  rockF=N;
+  vec3 P=rockIn(vRock),px=rockIn(rx),py=rockIn(ry);
   float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?8.:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
   vec3 f=abs(rockIn(N));f*=f;f*=f;f/=f.x+f.y+f.z;
   float light=0.;vec3 bend=vec3(0.);
@@ -92,7 +96,8 @@ const BODY=/* glsl */`
   float lie=N.y+(rNoise(vRock.xz*1.9)-.5)*.35-(light-1.)*.12;
   float grown=vMark.r*smoothstep(.72,.95,lie);
   c=mix(c,mix(vec3(.105,.098,.052),vec3(.075,.1,.038),rNoise(vRock.xz*.7+9.))*mix(.75,1.25,rNoise(vRock.xz*6.)),grown);
-  diffuseColor.rgb=c;
+  diffuseColor.rgb=clamp(c,0.,1.);
+  float whole=dot(rockN,rockN);rockN=whole>1e-6 && whole<1e6?rockN*inversesqrt(whole):vec3(0.,1.,0.);
 }`;
 
 export function createRock(base) {
@@ -108,7 +113,7 @@ export function createRock(base) {
           vRock=transformed*vec3(lx,length(instanceMatrix[1].xyz),length(sz))+fract(instanceMatrix[3].xyz*.37)*40.;
         }`:'vRock=(modelMatrix*vec4(transformed,1.)).xyz;vRock.xz=vRock.xz*uAnchor.xy+uAnchor.zw;vMark=aRock;vLie=aLie;vTurn=vec2(1.,0.);'}`);
       p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}`).replace('#include <color_fragment>',`#include <color_fragment>\n${BODY}`)
-        .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mat3(viewMatrix)*vec3(rockN.x*vTurn.x-rockN.z*vTurn.y,rockN.y,rockN.x*vTurn.y+rockN.z*vTurn.x));');
+        .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mat3(viewMatrix)*vec3(rockN.x*vTurn.x-rockN.z*vTurn.y,rockN.y,rockN.x*vTurn.y+rockN.z*vTurn.x));\nnonPerturbedNormal=normalize(mat3(viewMatrix)*vec3(rockF.x*vTurn.x-rockF.z*vTurn.y,rockF.y,rockF.x*vTurn.y+rockF.z*vTurn.x));');
     };
     m.customProgramCacheKey=()=>stone?'rockStone':'rockFace';
     // The scans are asked for by the first real face or stones drawn, not by the specks that warm the shaders (render/warm.js).
