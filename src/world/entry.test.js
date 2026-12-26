@@ -75,7 +75,9 @@ test('a tile that came late takes its place only where nobody can tell, near onl
   assert.equal(r.unnoticed(tile(0,1),250,1e5),false);
   assert.equal(r.at(tile(0,1),235),true); // six seconds away
   world.player={vx:58,vz:0};
-  assert.equal(r.unnoticed(tile(0,1),250,1e5),true); // in the air
+  assert.equal(r.rushed,false); // on the way down to the start
+  world.stream={active:true};
+  assert.equal(r.rushed,true); // in the air
 });
 
 test('a tile that has to go in in full view has what stood for it melt away; one nobody sees goes in at once',()=>{

@@ -19,10 +19,12 @@ export class Reveal {
   /** Is this tile so near that it is drawn as it comes? */
   at(tile,gap) {return this.world.quick || gap<(this.world.late?.has(tile.key)?Math.min(SOON,Math.max(HOLD,this.speed*REACH)):SOON);}
   get speed() {const p=this.world.player;return Math.hypot(p?.vx ?? 0,p?.vz ?? 0);}
+  /** Too fast to wait for a moment that nobody can tell? Not on the way down to the start (stream.active: in play), which looks fast too. */
+  get rushed() {return this.speed>FAST && Boolean(this.world.stream?.active);}
   /** May it take the far country's place now? Always, unless it came late (world.late): then where nobody can tell. */
   unnoticed(tile,gap,now=performance.now()) {
     const w=this.world;
-    if (!w.late?.has(tile.key) || !w.view || gap>w.radius || this.speed>FAST) return true;
+    if (!w.late?.has(tile.key) || !w.view || gap>w.radius) return true;
     if (now<(tile.askAt ?? 0)) return false;
     tile.askAt=now+ASK;
     if (!tile.lies) {
@@ -71,7 +73,7 @@ export class Reveal {
       const gap=gapTo(x,z,tile.tx,tile.tz);
       // Sent ahead, it shows as it comes near the player, or near the eye where that stands far behind (a ball in flight).
       const eye=this.world.eye,seen=tile.sent1 && eye && gapTo(eye.x,eye.z,tile.tx,tile.tz)<this.world.radius*.9;
-      if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && this.unnoticed(tile,gap)) {this.show(tile);return;}
+      if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && (this.rushed || this.unnoticed(tile,gap))) {this.show(tile);return;}
       // A place asked for besides the player's (world.also: where a ball in flight comes down) is sent whole, nearest the way first.
       const asked=!tile.sent1 && this.world.also?.some(a=>a.send && gapTo(a.x,a.z,tile.tx,tile.tz)<=a.r);
       if (!tile.sent1 && (asked || gap<this.world.radius+SHOW+AHEAD) && (asked?-1e6+gap:gap)<least) {least=asked?-1e6+gap:gap;next=tile;}
@@ -102,7 +104,7 @@ export class Reveal {
   }
   show(tile) {
     // It could not wait to be out of sight: what stands for it melts away (horizon.js) rather than being gone in one frame.
-    if (!this.world.quick && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
+    if (!this.world.quick && !this.rushed && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
     tile.shown=true;
     this.world.late?.delete(tile.key);

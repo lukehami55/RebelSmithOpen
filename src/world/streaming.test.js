@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import {compute,scheduleEvidence} from '../data/evidence-work.js';
 import {sharedRead} from '../data/requests.js';
 import test from 'node:test';
@@ -658,4 +659,11 @@ test('while the player waits a service that draws its answers is asked for twice
   assert.equal(queue.lane(host).waiting.length,1);
   assert.ok(queue.twice(sent[5]),'one wanted sooner than those in line goes before them');
   assert.ok(!queue.twice(job(100)),'nobody waits for this one');
+});
+test('a patch that comes into the picture is there bit by bit, and covers the far ring once it is there whole',()=>{
+  const p={key:'0:3,-2',level:0,px:3,pz:-2,coming:1000},h=Object.assign(Object.create(Horizon.prototype),{patches:new Map([[p.key,p]]),arriving:[p],uniforms:{coming:{value:Array.from({length:4},()=>new THREE.Vector4())}}});
+  h.come(1450);
+  assert.deepEqual(h.uniforms.coming.value[0].toArray(),[3,-2,1024,.5]);
+  h.come(1950);
+  assert.deepEqual([h.arriving.length,p.coming,h.dirty,h.uniforms.coming.value[0].z],[0,0,true,0]);
 });

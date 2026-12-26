@@ -9,22 +9,29 @@ import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox,outOfView} from './arrival.js';
-import {STANDIN} from './entry.js';
+import {STANDIN,sizeInPicture} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900; // MELT: ms
+const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: ms
 /** Has a tile taken the far country's place whole? */
 const stands=t=>Boolean(t?.shown && !t.melting);
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
 const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
 const HIDE=level=>`
   {
+    // One pattern for all that comes and goes by the pixel: what takes a place shows exactly where the other has gone.
+    float grain=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+    // A patch that came while somebody looked (${COMING} at a time): x, z, its size, how far it is there. The far ring gives way beneath a near one.
+    if (coming[0].z>0.) for (int i=0;i<${COMING};i++) if (coming[i].z>0. && all(equal(floor(vFar.xz/coming[i].z),coming[i].xy))) {
+      if (coming[i].z==${PATCH[level]}.) {if (grain>=coming[i].w) discard;}
+      ${level===1?'else if (grain<coming[i].w) discard;':''}
+    }
     vec2 q=(vFar.xz-coverOrigin)/${TILE*CELLS}.;
     if (all(greaterThan(q,vec2(0.))) && all(lessThan(q,vec2(1.)))) {
       vec4 done=texture2D(finished,(floor(q*${CELLS}.)+.5)/${CELLS}.);
       // A tile that had to be put in in full view: what stood for it melts away over it (reveal.js), pixel by pixel.
-      if (done.r>fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))${level===1?' || done.g>.5':''}) discard;
+      if (done.r>grain${level===1?' || done.g>.5':''}) discard;
     }
   }`;
 
@@ -88,7 +95,8 @@ export class Horizon {
     this.cover=new Uint8Array(CELLS*CELLS*4);
     this.coverTexture=new THREE.DataTexture(this.cover,CELLS,CELLS,THREE.RGBAFormat);
     this.coverTexture.magFilter=this.coverTexture.minFilter=THREE.NearestFilter;
-    this.uniforms={finished:{value:this.coverTexture},coverOrigin:{value:new THREE.Vector2()}};
+    this.uniforms={finished:{value:this.coverTexture},coverOrigin:{value:new THREE.Vector2()},coming:{value:Array.from({length:COMING},()=>new THREE.Vector4())}};
+    this.arriving=[]; // patches on their way into the picture
     this.none=new THREE.DataTexture(new Uint8Array(4),1,1,THREE.RGBAFormat);
     this.none.needsUpdate=true;
     this.origin=[0,0];
@@ -106,12 +114,14 @@ export class Horizon {
     this.unseen.clear();
     this.sketches.clear();
     this.queue.length=0;
+    this.arriving.length=0;
+    this.come();
   }
   hide(program,level) {
     Object.assign(program.uniforms,this.uniforms);
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;')
       .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvFar=(modelMatrix*vec4(transformed,1.)).xyz;');
-    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;uniform sampler2D finished;uniform vec2 coverOrigin;')
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vFar;uniform sampler2D finished;uniform vec2 coverOrigin;uniform vec4 coming['+COMING+'];')
       .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>${HIDE(level)}`);
   }
   /** whole: hidden tile by tile by its index alone, never cut at their line, and dark after dark. */
@@ -275,8 +285,18 @@ export class Horizon {
       } else if (p.rest && gap<=RINGS[p.level]) {p.rest=false;p.group.visible=true;this.dirty=true;}
     }
     if (this.queue.length) this.install(this.queue.shift());
+    if (this.arriving?.length) this.come();
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
     if (this.dirty || ox!==this.origin[0] || oz!==this.origin[1]) this.paintCover(ox,oz);
+  }
+  /** How far the patches that are coming into the picture are there. */
+  come(now=performance.now()) {
+    this.arriving=this.arriving.filter(p=>{
+      if (this.patches.get(p.key)===p && now-p.coming<MELT) return true;
+      p.coming=0;this.dirty=true;
+      return false;
+    });
+    this.uniforms.coming.value.forEach((v,i)=>{const p=this.arriving[i];if (p) v.set(p.px,p.pz,PATCH[p.level],(now-p.coming)/MELT);else v.set(0,0,0,0);});
   }
   paintCover(ox,oz) {
     this.dirty=false;
@@ -291,7 +311,7 @@ export class Horizon {
       }
       mark(t.tx-ox,t.tz-oz,0);
     }
-    for (const p of this.patches.values()) if (p.level===0 && !p.rest) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
+    for (const p of this.patches.values()) if (p.level===0 && !p.rest && !p.coming) for (let j=0;j<4;j++) for (let i=0;i<4;i++) mark(p.px*4+i-ox,p.pz*4+j-oz,1);
     this.coverTexture.needsUpdate=true;
     // Far trees stand in for those of a tile that is late, however near it is.
     this.trees?.setLate?.(new Set([...this.patches.values()].filter(p=>{
@@ -300,7 +320,7 @@ export class Horizon {
       return false;
     }).map(p=>p.key)));
     // A near-ring cell hides under a shown tile, a far-ring cell under a near-ring patch (as HIDE draws them).
-    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest);}return stands(this.world.tiles.get(key));};
+    const hidden=key=>{if (key[1]===':') {const q=this.patches.get(key);return Boolean(q && !q.rest && !q.coming);}return stands(this.world.tiles.get(key));};
     for (const p of this.patches.values()) if (!p.rest) for (const part of p.parts) {
       if (part.cells) {
         const open=this.uncelled?part.cells:part.cells.filter(c=>!hidden(c.key)),shown=open.map(c=>c.key).join(' ');
@@ -392,6 +412,13 @@ export class Horizon {
     }
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
     this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
+    const patch=this.patches.get(data.key),view=this.world.quick?null:this.world.view;
+    if (view && this.arriving.length<COMING) {
+      let low=Infinity,high=-Infinity;
+      for (const h of patch.ground.heights) {if (h<low) low=h;if (h>high) high=h;}
+      view.updateMatrixWorld();
+      if (sizeInPicture(view,bounds,low,high+60)>0) {patch.coming=performance.now();this.arriving.push(patch);this.come();}
+    }
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);
     if (this.world.together) for (const mesh of group.children) this.world.together.join(mesh);

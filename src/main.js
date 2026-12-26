@@ -475,6 +475,8 @@ function play() {
   // How high the place lies is known now: so is its winter.
   placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
   setYear(season());
+  // They may turn round and set off at once: from here on all that lies close by comes by distance, seen or not.
+  if (world.look) world.look={...world.look,near:NEAR_BY};
   world.late=new Set([...world.needed(home.x,home.z),...world.needed(p.x,p.z)].filter(k=>!world.tiles.has(k)));
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
