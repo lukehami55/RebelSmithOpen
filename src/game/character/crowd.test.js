@@ -5,7 +5,9 @@ import {Scene,PerspectiveCamera,Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {createPeople} from '../people.js';
-import {clipRow,createCrowd} from './crowd.js';
+import {CLIPS,clipRow,createCrowd} from './crowd.js';
+import {bake} from './motion.js';
+import {readPerson} from './character.js';
 
 /** The shipped skeletons and LODs, without decoding browser textures in Node. */
 async function shipped() {
@@ -61,4 +63,25 @@ test('clips of a mode’s own stand in rows after the game’s, one after the ot
   assert.deepEqual(crowd.own(0,.5),[first[0]+2,first[0]+3,0]);
   assert.equal(crowd.own(0,.9)[1],first[0]);
   assert.equal(second[0],first[0]+4);
+});
+test('whoever stands has both soles on the ground, and they stay where they are',async()=>{
+  const gltf=await shipped();
+  for (const name of ['man3','woman4','boy1','girl1']) {
+    const {meshes,bones}=readPerson(gltf,name),{data}=bake(bones),g=meshes[0].geometry,P=g.attributes.position,I=g.attributes.skinIndex,W=g.attributes.skinWeight,wide=bones.length*12;
+    // The corners of the shoes that are on the ground as the body was modelled.
+    const under=[[],[]];
+    for (let i=0;i<P.count;i++) if (P.getY(i)<.006) under[P.getX(i)>0?0:1].push(i);
+    assert.ok(under.every(u=>u.length>2),name);
+    const at=(i,row,k)=>{let v=0;for (let c=0;c<3;c++) {const o=row*wide+I.getComponent(i,c)*12+k*4;v+=W.getComponent(i,c)*(data[o]*P.getX(i)+data[o+1]*P.getY(i)+data[o+2]*P.getZ(i)+data[o+3]);}return v;};
+    for (const clip of ['idle','rest','chat','talk','flinch','turn']) {
+      const first=clipRow(clip,0)[0];
+      for (let f=0;f<CLIPS[clip][0];f+=5) {
+        const down=under.map(u=>Math.max(...u.map(i=>Math.abs(at(i,first+f,1)))));
+        assert.ok(Math.min(...down)<.007,`${name} ${clip} ${f}: ${down}`);
+        if (clip==='turn') continue; // one foot is lifted
+        assert.ok(Math.max(...down)<.007,`${name} ${clip} ${f}: ${down}`);
+        for (const u of under) for (const k of [0,2]) assert.ok(Math.abs(at(u[0],first+f,k)-at(u[0],first,k))<.004,`${name} ${clip} slides`);
+      }
+    }
+  }
 });

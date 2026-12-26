@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createField,splineSampler} from '../ground/field.js';
-import {planYardWalls,levelWalks} from './plan.js';
+import {planYardWalls} from './plan.js';
+import {levelWalks} from '../ground/level-walks.js';
 import {gradeYardWalls,withYardWalls,wallFootprints} from './field.js';
 import {buildYardWalls} from './build.js';
 

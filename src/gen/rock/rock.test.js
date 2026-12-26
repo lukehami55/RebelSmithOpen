@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {findRock} from './find.js';
 import {bedrockAt,rockAt} from '../../core/bedrock.js';
 import {ROCKS,SCANS} from './kinds.js';
 import {planRock,standUp,buildRock} from './index.js';
@@ -149,4 +150,15 @@ test('a wall mapped as dry stone is laid in stones along its line, open at a roa
   const {position,index}=at(0).meshes[0],[a,b,c]=[...index.slice(6,9)].map(i=>[...position.slice(i*3,i*3+3)]);
   assert.ok((b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])>0,'the top faces up');
   assert.equal(made({...tile(0,0,flat),vectors:{stoneWalls:[]}}).instances.length,0);
+});
+test('between houses a bank a floor or two high behind the walk is no rock, the side of a gorge is',()=>{
+  const S=97,step=2,o=-96,make=(high,houses)=>{
+    const heights=Float32Array.from({length:S*S},(_,k)=>{const x=o+k%S*step;return Math.max(0,Math.min(high,(x+4)*2));});
+    return {dem:{heights,side:S,step,bounds:[o,o,96,96]},region:{},origin:{mPerDegLat:111000,mPerDegLon:80000,centerLat:46.79,centerLon:-92.1},
+      vectors:{nearBuildings:houses?[-60,-30,0,30,60].map(z=>({box:[14,z-6,26,z+6]})):[]}};
+  };
+  const near=find=>find && Array.from(find.bare).filter((v,k)=>v>.5 && Math.abs(o+Math.floor(k/S)*step)<60).length;
+  assert.ok(near(findRock(make(5.5,false)))>20,'the same bank out in the country');
+  assert.ok(!near(findRock(make(5.5,true))));
+  assert.ok(near(findRock(make(16,true)))>20);
 });
