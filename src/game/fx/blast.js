@@ -21,6 +21,8 @@ const MATTERS={
   grass:EARTHY,ground:EARTHY,
   dirt:{...EARTHY,jet:[.17,.12,.075],dust:[.4,.32,.22],piece:[.2,.14,.09]},
   gravel:{...EARTHY,jet:[.3,.275,.24],dust:[.46,.43,.375],piece:[.34,.32,.29]},
+  // Bare rock: pale powder and sharp lumps of it.
+  rock:{...EARTHY,jet:[.33,.31,.28],dust:[.5,.48,.44],piece:[.34,.32,.29],throwing:1.1},
   sand:{...EARTHY,jet:[.44,.365,.255],dust:[.58,.5,.375],piece:[.42,.35,.25],throwing:1.3},
   rubble:{...EARTHY,jet:[.28,.255,.225],dust:[.46,.43,.385],piece:[.34,.32,.29]},
   water:{jet:[.62,.68,.7],dust:[.66,.71,.73],piece:null,fire:.45,throwing:2,soot:.12,climb:.45},

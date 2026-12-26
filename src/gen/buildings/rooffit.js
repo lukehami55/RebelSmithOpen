@@ -3,6 +3,7 @@
 // cross gables and dormers for what is still unexplained.
 import {solid,roofPlanes,heightAt,within,envelope,SIDE} from './roof.js';
 import {roofSamples} from './read.js';
+import {pointGables} from './frontgables.js';
 
 const CAP=1.3;
 const top=(solids,u,v)=>{
@@ -18,7 +19,7 @@ function cost(solids,samples) {
   }
   return n?sum/n:0;
 }
-const snapSlope=t=>Math.max(2/24,Math.min(1.6,Math.round(t*24)/24));
+export const snapSlope=t=>Math.max(2/24,Math.min(1.6,Math.round(t*24)/24));
 function median(list) {
   if (!list.length) return null;
   const k=list.length>>1;
@@ -75,10 +76,11 @@ const moved=(planes,du,dv)=>planes.map(p=>({...p,c:p.c+p.a*du+p.b*dv,poly:p.poly
 
 /**
  * -> {solids, before, after}. `finish(s)` resets overhangs once a piece has been chosen. `showy` is the side of a street front built
- * since 1980: nearly all of them wear small gables there, so weaker signs of one are enough.
+ * since 1980: nearly all of them wear small gables there, so weaker signs of one are enough. On `front`, the side to the street of a house of
+ * any age, single returns tell the gables too small for a plane.
  */
-export function fitRoofs(solids,seen,finish,showy=null) {
-  let obs=seen;
+export function fitRoofs(solids,seen,finish,showy=null,front=showy) {
+  let obs=seen,shift=null;
   const main=solids.find(s=>s.walls && !s.decor),[du,dv]=main && !main.rot?ridgeShift(solids,seen.planes):[0,0];
   if (du || dv) {
     // Taken only where the main roof is plainer for it.
@@ -89,7 +91,7 @@ export function fitRoofs(solids,seen,finish,showy=null) {
     };
     let least=score(0,0)-.03,pick=null;
     for (const [x,y] of du && dv?[[du,0],[0,dv],[du,dv]]:[[du,dv]]) {const c=score(x,y);if (c<least) {least=c;pick=[x,y];}}
-    if (pick) obs={...seen,planes:moved(seen.planes,...pick)};
+    if (pick) shift=pick,obs={...seen,planes:moved(seen.planes,...pick),dots:seen.dots?.map(([u,v,y])=>[u-pick[0],v-pick[1],y])};
   }
   const walled=solids.filter(s=>s.walls),samples=roofSamples(obs,(u,v)=>walled.some(s=>within(s,u,v,-.15)));
   if (samples.length<14) return null;
@@ -267,7 +269,8 @@ export function fitRoofs(solids,seen,finish,showy=null) {
     const trial=[...current,g],k=cost(trial,samples);
     if (k<best*(g.side===showy?.992:.965) && current.length<14) {best=k;current=trial;}
   }
-  return {solids:current,before,after:best};
+  if (front!==null && obs.dots) current=[...current,...pointGables(current,obs.dots,front).slice(0,Math.max(0,14-current.length))];
+  return {solids:current,before,after:best,shift};
 }
 
 // A hip end is a slope that faces out over that end. Where the survey found none there, a hip only stands in for something else

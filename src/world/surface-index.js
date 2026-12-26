@@ -1,6 +1,6 @@
 // Exact ground lookups on the rendered triangles, bucketed on a 4 m grid.
 const CELL=4,SLAB=.95;
-export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','ballast','bedDeep','waterDock','poolShell','recSurface','apron','gravelYard','dirtYard']);
+export const WALKABLE=new Set(['street','deck','gutter','lot','driveAsphalt','driveConcrete','sidewalk','trail','ground','curb','bed','ballast','bedDeep','waterDock','poolShell','recSurface','apron','gravelYard','dirtYard','rock']);
 
 /** Worker side: compressed rows of triangle references per cell. */
 export function buildSurfaceIndex(meshes,bounds) {

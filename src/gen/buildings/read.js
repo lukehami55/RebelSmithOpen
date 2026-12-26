@@ -29,7 +29,14 @@ export function readRoof(roof,frame,footArea) {
   const top=through?Math.max(...own.map(p=>p.hi)):roof.ridge,eave=through?Math.max(2,Math.min(...own.filter(p=>p.area>footArea*.08 || p===own[0]).map(p=>p.lo))):roof.eave;
   const pitched=own.filter(p=>p.pitch>=9),flat=through?pitched.reduce((s,p)=>s+p.area,0)<.45*cover*footArea:roof.flat;
   return {ground:roof.ground,eave,ridge:Math.max(top,eave),p95:roof.p95,flat,pitch:through?(pitched[0] ?? own[0]).pitch:roof.pitch,axis,peaks:roof.peaks,
-    confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,levels:flat && good?readLevels(planes,footArea):null};
+    confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,dots:good && roof.dots?dotsIn(roof.dots,frame):null,levels:flat && good?readLevels(planes,footArea):null};
+}
+
+/** Single returns of a roof in the building's own frame: [[u,v,metres above its ground]...]. */
+function dotsIn(dots,frame) {
+  const out=[];
+  for (let i=0;i<dots.length;i+=3) {const [u,v]=frame.local(dots[i],dots[i+1]);out.push([u,v,dots[i+2]]);}
+  return out;
 }
 
 // Flat roofs at clearly different heights, lowest first.

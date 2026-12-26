@@ -9,20 +9,21 @@ const store=()=>{
     async keys() {return [...held.keys()].map(url=>({url}));},async delete(url) {return held.delete(String(url?.url ?? url));}};
 };
 globalThis.caches={async open(name) {if (!stores.has(name)) stores.set(name,store());return stores.get(name);},async delete(name) {return stores.delete(name);}};
-const {agreedPhoto,agreedMosaic,setVisit}=await import('./imagery-store.js');
+const {UNKNOWN,agreedPhoto,agreedMosaic,setVisit}=await import('./imagery-store.js');
 // Each worker loads its own copy of the module: two copies over the one shared store are two workers.
 const second=await import('./imagery-store.js?second-worker');
 const {FeatureSource}=await import('../world/feature-evidence.js');
 const {COARSE}=await import('./imagery.js');
 
 const signal=new AbortController().signal;
-test('a photograph given up is settled for the whole visit, the same for every later tile',async t=>{
+test('a photograph that did not come is unknown for every tile for a while, then asked for again',async t=>{
   let asked=0;
   const down=async()=>{asked++;throw new Error('NAIP HTTP 502');},up=async()=>{asked++;return new Blob(['jpg'],{type:'image/jpeg'});};
-  assert.equal(await agreedPhoto('pgh,rgb',down,signal,()=>true),null);
+  assert.equal(await agreedPhoto('pgh,rgb',down,signal,()=>true),UNKNOWN);
+  assert.equal(await agreedPhoto('pgh,rgb',up,signal,()=>true),UNKNOWN,'the tiles beside it are made alike');
+  assert.equal(asked,1);
   t.mock.method(Date,'now',()=>Date.prototype.valueOf.call(new Date())+6*3600e3);
-  assert.equal(await agreedPhoto('pgh,rgb',up,signal,()=>true),null,'the service is back, but this block stays on the mosaic');
-  assert.equal(asked,1,'and it is not asked again');
+  assert.ok(await agreedPhoto('pgh,rgb',up,signal,()=>true),'the service is back');
   const other=await agreedPhoto('pgh,other',up,signal,()=>true);
   assert.ok(other,'a block nobody has read yet takes the photograph once it answers');
   await setVisit('next-place');
@@ -73,13 +74,18 @@ test('a worker that hears of the new place late cannot undo what another settled
   assert.ok(keys.every(u=>u.includes('/visit-1/')),keys.join());
   assert.ok(keys.some(u=>u.endsWith('pit,7,-20,rgb')));
 });
-test('the mosaic is settled once a visit: gone without, it stays without; had, a failure is tried again, never taken as an answer',async()=>{
+test('the mosaic is settled for a while: gone without, tiles go without alike, then ask again; had, a failure is never taken as an answer',async t=>{
   await setVisit('visit-2');await second.setVisit('visit-2');
   let asked=0;
   const fail=async()=>{asked++;throw new Error('Basemap HTTP 503');},pixels=async()=>{asked++;return new Uint8ClampedArray(16).fill(9);};
-  assert.equal(await agreedMosaic('patch 0:3,-5',fail,signal),null,'the outage: the far patch is made on its defaults, not left a void');
-  assert.equal(await second.agreedMosaic('patch 0:3,-5',pixels,signal),null,'the service is back: made again, the patch reads as the one that stood');
+  assert.equal(await agreedMosaic('patch 0:3,-5',fail,signal),UNKNOWN,'the outage: the far patch is made on its defaults, not left a void');
+  assert.equal(await second.agreedMosaic('patch 0:3,-5',pixels,signal),UNKNOWN,'another worker, a moment later');
   assert.equal(asked,1);
+  assert.equal(await agreedMosaic('off the coast',async()=>{throw Object.assign(new Error('Basemap HTTP 404'),{none:true});},signal),null,'no picture there is an answer');
+  const later=Date.now()+60000;
+  t.mock.method(Date,'now',()=>later);
+  assert.ok(await second.agreedMosaic('patch 0:3,-5',pixels,signal),'the service is back');
+  assert.equal(await agreedMosaic('off the coast',pixels,signal),null);
   assert.ok(await second.agreedMosaic('patch 0:4,-5',pixels,signal),'a patch not yet made takes the picture');
   await assert.rejects(agreedMosaic('patch 0:4,-5',fail,signal),/503/,'had once, a failure is not an answer');
   assert.ok(await agreedMosaic('patch 0:4,-5',pixels,signal));

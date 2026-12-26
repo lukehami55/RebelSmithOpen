@@ -1,8 +1,10 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
+import {surveyAssets} from '../data/survey-index.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
 import {loadLidar} from '../data/lidar/remote.js';
+import {coarseHeights} from '../data/terrarium.js';
 import {dateAbsences} from '../data/building-dates.js';
 import {planBuildings,generateBuildings} from '../gen/buildings/index.js';
 import {foundPumpRoofs,pumpAsks} from '../gen/buildings/stations.js';
@@ -30,7 +32,12 @@ const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
   {name:'lidar',optional:true,
-    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);},
+    reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);surveyAssets(assetBase);},
+    // Asked for with the first of its sources: the ground's exact heights can take seconds, and so do the points.
+    ahead(bounds,origin,signal) {
+      const wait=patient(signal,45000);
+      return lidar.ahead(bounds,origin,{signal:wait.signal,limit:15000,coarse:()=>coarseHeights(bounds,origin,wait.signal)}).finally(()=>wait.done());
+    },
     // A tile made again for want of the survey (world/mend.js) keeps nobody waiting: a slow line is given its time.
     async early(tile,signal,mend) {
       const wait=patient(signal,mend?180000:45000);
@@ -39,10 +46,10 @@ const list=[
           buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}
     },
-    async evidence(tile,signal,started) {
-      tile.lidar=await (started ?? this.early(tile,signal));
+    async evidence(tile,signal,started,mend) {
+      tile.lidar=await (started ?? this.early(tile,signal,mend));
       foundPumpRoofs(tile);
-      await dateAbsences(tile,signal);
+      if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
@@ -52,8 +59,9 @@ const list=[
   // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
-  {name:'rural',optional:true,early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
-    const {cdl,evergreen,scrub,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
+  {name:'rural',optional:true,early:(tile,signal,mend)=>tile.crops.evidence(tile,signal,mend),async evidence(tile,signal,started,mend) {
+    const {cdl,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
+    if (lost) tile.degraded.push('crop labels');
     Object.assign(tile,{cdl,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},

@@ -54,7 +54,8 @@ function post(sink,F,c,o,foot,head,kind,style,seed) {
     // Four battered faces meet one square cap and the beam above it.
     const tapered=(ds,h,off)=>{const r=.17-.065*(h-foot-.87)/(head-foot-.87);return F(c+ds*r,h,o+off*r);};
     box(buf,tapered,-1,1,foot+.87,head,-1,1,style.trim,paint,'ud');
-  } else if (kind==='pier') pier(wall,F,c,o,.22,foot,head+.02,stone.colour,stone.code,seed);
+  } else if (kind==='stucco') pier(wall,F,c,o,.2,foot,head+.02,style.wall,style.code,seed);
+  else if (kind==='pier') pier(wall,F,c,o,.22,foot,head+.02,stone.colour,stone.code,seed);
   else if (kind==='brick' || kind==='boxstone') {
     const r=kind==='brick'?.17:.21,m=kind==='brick'?stone:style.wainscot?.code===WALL.stone?style.wainscot:own?stone:{code:WALL.stone,colour:style.stone ?? stone.colour};
     pier(wall,F,c,o,r,foot,foot+.92,m.colour,m.code,seed);cap(foot+.92,r+.03);
@@ -118,9 +119,9 @@ export function frontPorch(sink,o) {
     transom(sink,F,s,y+2.195,o.w,style.frame);
   if (q.arch) archPorch(sink,o,{a,b,depth,top,lo});
   else if (q.roofed) {
-    const roof=d.solids.find(r=>r.porch),paint=[FINISH.paint,0],wide={craftsman:.47,pier:.44,boxstone:.42,brick:.34,box:.2,round:.24,iron:.08}[q.style] ?? .13;
+    const roof=d.solids.find(r=>r.porch),paint=[FINISH.paint,0],wide={craftsman:.47,pier:.44,boxstone:.42,stucco:.4,brick:.34,box:.2,round:.24,iron:.08}[q.style] ?? .13;
     const n=Math.max(2,Math.min(5,Math.round((b-a)/(wide>.3?3.4:2.7))+1)),inset=wide/2+(q.style==='craftsman'?.02:.06),oc=depth-inset,spacing=(b-a-2*inset)/(n-1);
-    const cols=[];
+    const cols=[],beamed=q.style==='stucco'?style.wall:style.trim;
     for (let i=0;i<n;i++) {
       let c=a+inset+spacing*i;
       // Retain the stair centre shared with the walkway. An intermediate pier
@@ -136,8 +137,8 @@ export function frontPorch(sink,o) {
     const storey=(foot,beam,style2,gate)=>{
       for (const c of cols) post(sink,F,c,oc,foot,beam-.2,style2,style,p.seed);
       const thick=wide>.3?.3:.19;
-      box(buf,F,a,b,beam-.24,beam+.003,depth-thick,depth-.02,style.trim,paint,'');
-      for (const c of [a+.02,b-.14]) box(sink.near('bldgTrim',FADE.eave),F,c,c+.12,beam-.22,beam-.02,0,depth-.1,style.trim,[FINISH.paint,FADE.eave],'b');
+      box(buf,F,a,b,beam-.24,beam+.003,depth-thick,depth-.02,beamed,paint,'');
+      for (const c of [a+.02,b-.14]) box(sink.near('bldgTrim',FADE.eave),F,c,c+.12,beam-.22,beam-.02,0,depth-.1,beamed,[FINISH.paint,FADE.eave],'b');
       polygon(buf,[F(a,beam-.03,0),F(b,beam-.03,0),F(b,beam-.03,depth),F(a,beam-.03,depth)],mix(style.trim,rgb('#b9c3c2'),.5),null,paint);
       if (!(q.railed || gate===null || y-g>.55)) return;
       const R={colour:q.style==='iron'?mix(style.trim,rgb('#2c2d2e'),.6):style.trim},half=.75;
