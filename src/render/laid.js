@@ -124,10 +124,12 @@ void wornKerb(vec2 n,vec2 uv,float range,inout vec3 by,inout vec3 over,inout flo
   by*=1.-.35*gap-(.12+.12*old)*(1.-smoothstep(.01,.08,abs(ds)))*(1.-smoothstep(.04,.15,px));
   if (gHash(vec2(stick,57.))<.05+.12*old) by*=1.-.55*ruled(ds+.6+.9*q+(gNoise(vec2(y*17.,stick))-.5)*.16,.008,ps);
   // Behind it the cut along the lawn: earth, and grass that leans over. In the gutter: what the rain has left.
-  float wild=gNoise(vec2(s*.9,17.))*.6+gNoise(vec2(s*6.1,19.))*.4,back=smoothstep(-py,py,y-(.3-.13*wild*wild*(.5+old))),toe=1.-smoothstep(-py,py,y-(.004+.05*max(0.,gNoise(vec2(s*.33,23.))*.7+.5*wild-.42)));
+  float wild=gNoise(vec2(s*.9,17.))*.6+gNoise(vec2(s*6.1,19.))*.4,back=smoothstep(-py,py,y-(.3-.13*wild*wild*(.5+old))),toe=1.-smoothstep(-py,py,y-.075*washed(n)*(.35+wild));
   vec3 earth=mix(pal[4],pal[8],.35)*.62,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
   float weed=smoothstep(.6-.14*old,.75-.14*old,gNoise(vec2(floor(cut)*3.7,5.)))*ruled(ds,.03+.05*wild,ps);
   over=mix(earth,grass,max(back*smoothstep(.35,.6,gNoise(n*2.3)),smoothstep(.6,.72,gNoise(vec2(s*1.7,29.)))));
+  // The bed in the gutter leans against its foot (washed(): one and the same on both sides of the joint).
+  over=mix(over,washedTone(n),toe);
   lay=max(max(back,toe*.85),weed*.8)*close;
 #endif
 }
