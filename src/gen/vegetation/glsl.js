@@ -275,7 +275,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
   #ifdef VEG_GROWN
   // Its wax shows the sun.
-  float half_=saturate(dot(vegFace,normalize(directLight.direction+geometryViewDir))),shine=pow(half_,18.);
+  vec3 midway=directLight.direction+geometryViewDir;float half_=saturate(dot(vegFace,midway)*inversesqrt(max(dot(midway,midway),1e-6))),shine=pow(half_,18.);
   float wax=vegGloss*(.15*shine+.4*shine*shine*shine*shine)*found*saturate(held*4.)*vegLeaf;
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.02*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
@@ -309,10 +309,11 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
-  own=pow(own,vec3(1.35)); // (through more than one)
+  own=pow(max(own,0.),vec3(1.35)); // (through more than one)
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
+  // (Two unit vectors can give a hair more than one, a root of less than nothing is no number, and the glow spreads one such pixel to a black square.)
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
-  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(1.-abs(dot(vegFace,geometryViewDir)),5.),.05*vegGlint,vegMany);
+  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.),.05*vegGlint,vegMany);
   reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
   sky*=mix(vec3(1.),own,deep);
 #else
