@@ -276,7 +276,7 @@ ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 ${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
-vec4 vegSurface=texture(uSurface,vegUv);
+vec4 vegSurface=texture(uSurface,vegUv${grove?',-.5':''});
 float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(vegTexel.a,vLeafUv.xy,${SQUARE})`};
 float vegFeet=vegFoot(vLeafUv.xy);
 ${grove?'if (vLeaf.a>.5) vegSurface.a=vSeason.x<.999?texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y):0.;':''}
@@ -304,7 +304,8 @@ ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibil
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
 vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
-vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));`:''}
+vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
+vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,smoothstep(1.5,9.,vegFeet*2.));`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -349,7 +350,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-34'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-36'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
