@@ -142,7 +142,7 @@ test('where it rains brown ground beside a country road is grass as far as the f
     const grid=blank(),road=blank(),kerb=blank(),read={grid,condition:new Uint8Array(48*48).fill(130)};
     grid.data.fill(CLASS.soil);for (let x=0;x<48;x++) {road.data[at(x,10)]=1;for (let z=14;z<18;z++) grid.data[at(x,z)]=CLASS.sand;}
     const maps=weightMaps(read,bounds,48),tile={network:{edges:[]},region:{arid},rawHeight:()=>0,origin:{}};
-    shoulders(maps,bounds,tile,read,distanceTo(road,1),distanceTo(kerb,1),()=>20,{at:(x,z)=>({wide:.3,thin:.3,mow:4,clear:3,keep:6,d:z-10.5})});
+    shoulders(maps,bounds,tile,read,distanceTo(road,1),distanceTo(kerb,1),()=>20,{at:(x,z)=>({wide:.3,thin:.3,mow:4,clear:3,keep:arid?0:6,d:z-10.5})});
     return z=>(maps.b[at(12,z)*4]+maps.b[at(12,z)*4+1]+maps.b[at(12,z)*4+2])/255;
   };
   const rain=lay(false),dry=lay(true);

@@ -589,14 +589,14 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const i=offset+r*cols+k,d=road.data[i];
     let cls=data[i];
     const wide=highway?.data[i];
-    if (d<=0 || d>(wide?14:beside?9:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest && d>(beside?9:6) || cls>=CLASS.sand && !(beside && (cls===CLASS.crop && d<4 || cls===CLASS.sand && !arid))) continue;
+    if (d<=0 || d>(wide?14:beside?9:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest && d>(beside?9:6) || cls>=CLASS.sand && !(beside && (cls===CLASS.crop && d<4 || cls===CLASS.sand && beside.at(w+k+.5,n+r+.5)?.keep>0))) continue;
     const x=w+k+.5,z=n+r+.5;
     // A walk, driveway, lot or other intervening surface ends the shoulder.
     if (clearance(x,z)<=d-1) continue;
     const o=(r*size+k)*4,y=h(x,z),seen=beside?.at(x,z);
     // Nobody ploughs before the fence. Where it rains, what the picture shows there as bare earth or stone is grass that is dry or cut, and a
     // field begins some metres from the paving.
-    if (seen && !arid && d<seen.keep) {
+    if (seen && d<seen.keep) {
       const bare=b[o]+b[o+1],rows=d<3.4?b[o+3]:0,left=Math.round(bare*.07);
       if (bare+rows) {a[o+1]+=bare-left+(rows>>1);a[o]+=rows-(rows>>1);b[o]=left;b[o+1]=0;if (rows) b[o+3]=0;}
       if (cls>CLASS.forest && cls!==CLASS.crop) {const rest=b[o+2];b[o+2]=0;a[o+1]+=rest;cls=CLASS.dry;}
@@ -609,7 +609,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const fall=Math.max((west+east+north+south)*.25-y,made && !wide?(made(x-3,z)+made(x+3,z)+made(x,z-3)+made(x,z+3))*.25-made(x,z):-1);
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
-    const low=ramp(fall,-.06,.18),turf=!arid && cls<=CLASS.forest,grassy=turf && !wide;
+    const low=ramp(fall,-.06,.18),turf=(!arid || seen?.keep>0) && cls<=CLASS.forest,grassy=turf && !wide;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
     const town=grassy && mown?mown.town(x,z):0,yard=grassy && mown?Math.min(1,Math.max(0,mown.home(x,z)/2)):0,soft=(.7-.25*town)*(1-.6*yard);
     // How wide it lies bare there and how thin the grass behind it stands: verge.js.

@@ -5,6 +5,7 @@
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {VERGE as RESERVE} from '../rural/set-back.js';
+import {landOf} from '../farm/land.js';
 
 // Metres between the places a road is asked at, places to either side a stretch is made of, and how far out is looked.
 const STEP=3,REACH=4,OUT=9,IN=2,SPAN=IN+OUT+1;
@@ -58,7 +59,7 @@ export function clearStrip(low,high) {
 
 /**
  * {at(x,z) -> null, or {wide, thin 0..1, clear (metres from the paving to the brush), mow (metres the mower takes, from the paving), keep (metres to
- * the field's edge), d}} beside the unkerbed roads of a tile. read: the ground cover (cover.js) with its greenness
+ * the field's edge, 0 where no closed grass grows), d}} beside the unkerbed roads of a tile. read: the ground cover (cover.js) with its greenness
  * (none without a photograph), road: metres to the paving, by the cell; box: cells asked for. Costs a few thousand look-ups a tile.
  */
 export function readVerge(tile,{grid,green},road) {
@@ -76,7 +77,7 @@ export function readVerge(tile,{grid,green},road) {
       for (;left<l;left+=STEP) if (gone+left>=from && gone+left<=long-to) places.push([ax+dx*left/l,az+dz*left/l,-dz/l,dx/l]);
       left-=l;gone+=l;
     }
-    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,dry=tile.region?.arid?DRY:1,keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0;
+    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,arid=Boolean(tile.region?.arid),keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0;
     for (const side of [1,-1]) {
       const found=places.map(([x,z,nx,nz])=>{
         if (cell(x,z)<0) return null;
@@ -94,6 +95,8 @@ export function readVerge(tile,{grid,green},road) {
       places.forEach(([x,z,nx,nz],i)=>{
         const here=found[i];
         if (!here) return;
+        // On the dry plains, too, grass stands to the paving wherever the land behind is pasture: what runs off the road waters it.
+        const sward=!arid || /^(pasture|hay)$/.test(landOf(tile.land?.(x+nx*(here.edge+25)*side,z+nz*(here.edge+25)*side))),dry=sward?1:DRY;
         const mean=new Float32Array(OUT),low=new Float32Array(OUT),high=new Float32Array(OUT);
         for (let o=0;o<OUT;o++) {
           let s=0,c=0;
@@ -107,7 +110,7 @@ export function readVerge(tile,{grid,green},road) {
         let width=dry*USUAL[e.cls]*pull+(dry>1?0:.85*ramp(slow(X,Z,70,271+side),.62,.8));
         if (loose) width=Math.max(width,Math.min(2.4,.8*(h.shoulderR ?? 1.2)));
         // (From Texas to Dakota the turf is straw by August and tells nothing.)
-        if (seen.wide!=null && !(dry===1 && tile.region?.lon<-94)) width=dry>1?Math.min(4,.5*width+.55*seen.wide):Math.min(1.4,.7*width+.35*seen.wide);
+        if (seen.wide!=null && !(sward && tile.region?.lon<-94)) width=dry>1?Math.min(4,.5*width+.55*seen.wide):Math.min(1.4,.7*width+.35*seen.wide);
         // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
         // has been this year the grass stands from the grit.
         const mow=4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78);
@@ -118,7 +121,7 @@ export function readVerge(tile,{grid,green},road) {
           const k=cell(x+nz*t+nx*(here.edge+o)*side,z-nx*t+nz*(here.edge+o)*side);
           if (k<0 || many[k]>250) continue;
           const v=seen.green[Math.max(0,Math.min(OUT-1,Math.round(o)))],poor=v===v?1-ramp(v,.34,.92):.75*Math.exp(-Math.max(0,o-width)/2.2);
-          wide[k]+=width;thin[k]+=poor;free[k]+=clear;mown[k]+=mow;far[k]+=keep;many[k]++;
+          wide[k]+=width;thin[k]+=poor;free[k]+=clear;mown[k]+=mow;far[k]+=sward?keep:0;many[k]++;
         }
       });
     }
