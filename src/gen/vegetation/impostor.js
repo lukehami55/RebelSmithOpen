@@ -475,16 +475,17 @@ float vegWood=0.,vegLimb=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // The picture of a crown is too coarse for the chinks between its leaves: a seventh of the sun finds a way through a shade tree in leaf, however
 // thick. Its bole and limbs let none by.
-// (Red all the wood hides, green what the limbs do: atlas.js.)
-vec2 bare=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w);
-vegCast=min(vegCast,mix(.86,1.,smoothstep(.4,.9,bare.g)));
+// (Of the wood: red all of it hides, green what the limbs do, atlas.js.)
+vec2 vegHides=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w);
+vegCast=min(vegCast,mix(.86,1.,smoothstep(.3,.8,vegHides.g)));
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
+  vec2 bare=vegHides*(1.-retained);
   // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A part of what the twigs hide is cast; the
   // limbs and the bole are, line by line.
-  vegLimb=bare.g*(1.-retained);vegWood=max(0.,bare.r-bare.g)*.6*(1.-retained);vegCast*=retained;
+  vegLimb=bare.g;vegWood=max(0.,bare.r-bare.g)*.6;vegCast*=retained;
 }
 #endif
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;vegLimb*=cut;}
@@ -492,6 +493,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-8-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-9-${count}`;
   return leanable(material,'leaf');
 }

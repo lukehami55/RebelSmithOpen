@@ -289,7 +289,7 @@ void main() {
   // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 the bare twig.
   vec3 p=uTurn*position+uAt;
   vN=uTurn*normal;vAux=aux;vDeep=p.z/uFrame.x;
-  bool shown=uMode>1.5 && uMode<3.5?aux.w<(uMode>2.5?-.5:.1):aux.w>-.5;
+  bool shown=uMode>2.5 && uMode<3.5?aux.w<-.5:uMode>1.5 && uMode<2.5?aux.w<.1:aux.w>-.5;
   // The foot of the card is the last row.
   gl_Position=shown?vec4(p.x/uFrame.x*2.*uFrame.z,1.-(p.y/uFrame.x*uFrame.z+.012)*2.,-p.z/uFrame.y*.5,1.):vec4(2.,2.,2.,1.);
 }`;
@@ -315,7 +315,7 @@ float barred(float z) {
   return shut/7.;
 }
 void main() {
-  if (uMode>2.5) {float z=clamp(vDeep+.5,0.,1.)*255.;colour=vec4(floor(z)/255.,fract(z),0.,1.);return;}
+  if (uMode>3.5) {float z=clamp(vDeep+.5,0.,1.)*255.;colour=vec4(floor(z)/255.,fract(z),0.,1.);return;}
   if (uMode>1.5) {colour=vec4(1.);return;}
   bool leaf=vAux.w>.5;
   vec3 n=normalize(vN);
@@ -397,14 +397,14 @@ export async function photographSprays(renderer,size) {
       into.viewport.set(i*s,0,s,s);into.scissor.set(i*s,0,s,s);into.scissorTest=true;renderer.setRenderTarget(into);
       renderer.render(scenes[form+leaf],camera);
     });
-    if (mode===3) return null;
+    if (mode===4) return null;
     const pixels=new Uint8Array(s*across*s*4);
     return renderer.readRenderTargetPixelsAsync(into,0,0,s*across,s,pixels).then(()=>pixels);
   };
   renderer.shadowMap.autoUpdate=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=false;
   for (let r=0;r<names.length;r+=across) {
     const row=names.slice(r,r+across);
-    draw(depths,size/2,3,row);
+    draw(depths,size/2,4,row);
     jobs.push([row,draw(large,size,0,row),draw(small,size/2,1,row),draw(small,size/2,2,row)]);
   }
   large.scissorTest=small.scissorTest=false;
