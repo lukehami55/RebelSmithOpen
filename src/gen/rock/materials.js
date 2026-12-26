@@ -123,7 +123,7 @@ export function createRock(base) {
   return {face:make(false),stone:make(true),laid:make(true)};
 }
 
-/** Four stones, each as wide, high and deep as 1. laid: the same material once more, for the plainer stones of a field wall. */
+/** Four stones, each as wide, high and deep as 1. laid: the same material once more, for the plainer stones of a field wall (and of a boulder field). */
 export function createStones(material,laid) {
   const range=420,skin=withDissolve(material,range),kinds={};
   data.stones.forEach((reach,k)=>{
@@ -145,6 +145,7 @@ export function createStones(material,laid) {
     geometry.setIndex(faces);
     geometry.computeVertexNormals();
     kinds[`rock.laid${k}`]={geometry,material:course,range:WALL_RANGE,castShadow:true};
+    kinds[`rock.talus${k}`]={geometry,material:skin,range,castShadow:true}; // hundreds side by side in a boulder field, seen from afar
   }
   return kinds;
 }
