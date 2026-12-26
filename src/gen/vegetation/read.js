@@ -9,6 +9,7 @@ import {paletteFor} from './species.js';
 import {buildSite,ROOF,WATER} from './site.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
 import {readMargins} from './margins.js';
+import {brushCover} from './wood-edge.js';
 
 export const HALO=20;
 
@@ -52,6 +53,7 @@ export function readVegetation(tile) {
   }
   readMargins(tile,site,canopy,crowns);
   judgeKinds(crowns,canopy?.crowns,tile.region?paletteFor(tile.region).conifers:null);
+  if (canopy && !tile.region?.arid) canopy.cover=brushCover(canopy,crowns);
   return {site,canopy,crowns,measured:lidar.length>0};
 }
 

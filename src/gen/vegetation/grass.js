@@ -147,6 +147,8 @@ grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
 grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
+// Tall grass that is still growing is green to the tips; the straw comes with the autumn (below).
+if (grassKind==2) grassBase*=mix(vec3(.8,1.04,.72),vec3(1.),uWild.a);
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
