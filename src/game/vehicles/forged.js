@@ -22,7 +22,8 @@ export function loadForged(base='assets/game/') {
   if (asked || typeof document==='undefined') return asked ?? Promise.resolve();
   return asked=fetch(new URL(base+FORGED_FILE,document.baseURI)).then(r=>{if (!r.ok) throw new Error(r.status);return r.arrayBuffer();}).then(readForged).catch(e=>{console.warn(`forged bodies: ${e.message}`);});
 }
-export const forgedOf=type=>kept?.head[type] ?? null;
+const SAME={police:'cuvl'}; // the same body in service dress
+export const forgedOf=type=>kept?.head[SAME[type] ?? type] ?? null;
 
 /** A forged body as a Shell, both halves, or null. */
 export function forgedBody(type,detail) {

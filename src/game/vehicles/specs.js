@@ -73,13 +73,7 @@ export const SPECS={
     prow:[[.15,.08],[.28,0],[.46,.01],[.7,.0],[.8,.03]],stern:[[.2,.08],[.36,0],[.62,0],[.72,.05],[1.0,.03]],
     lamp:{style:'slim',day:'hook',x:.56,y:[.68,.755],Y:[.67,.785],z:.34,S:[.72,.78]},tails:{x:.5,y:[.81,.95],Y:[.81,.95],z:.1,S:[.84,.93],bars:3},
     mouth:[.5,.54,.56,.75],intake:[.6,.56,.24,.4],gap:[.7,.88,.26,.42],place:[.46,.66]}),
-  police:D({length:5.05,width:2.0,height:1.78,front:2.47,rear:-2.58,axles:[1.51,-1.51],radius:.375,track:1.7,mass:2150,wheel:'steel',clear:.22,sill:.12,livery:'police',lightbar:true,tumble:.79,flank:FLANK,flare:.022,grille:'mesh',wing:.07,
-    top:[[-2.58,1.0],[-2.565,1.2],[-2.52,1.28],[-2.33,1.6],[-2.24,1.69],[-1.6,1.755],[-.5,1.78],[.02,1.77],[.32,1.71],[1.18,1.18],[1.28,1.155],[1.85,1.135],[2.17,1.105],[2.36,1.05],[2.44,.95],[2.47,.8]],
-    belt:[[-2.58,1.0],[-2.32,1.21],[-.8,1.15],[.2,1.12],[1.14,1.08],[2.0,1.02],[2.47,.8]],
-    screen:[1.15,.36],back:[-2.27,-2.49],panes:[[-2.14,-1.42],[-1.32,-.3],[-.19,.9]],rearCut:.14,light:[.83,.96],tail:[.98,1.12],glass:[1.15,.36,-2.2,-2.49],
-    prow:[[.22,.07],[.36,0],[.6,0],[.75,.015],[.98,.05]],stern:[[.25,.07],[.42,0],[.72,0],[.79,.045],[1.25,.06]],
-    lamp:{style:'slim',day:'top',x:.56,y:[.86,.93],Y:[.84,.975],z:.4,S:[.92,.98]},tails:{x:.5,y:[1.0,1.08],Y:[.98,1.12],z:.28,S:[1.03,1.12]},
-    mouth:[.5,.54,.7,.93],intake:[.6,.6,.36,.54],gap:[.7,.9,.38,.6],place:[.62,.86],belly:.36}),
+  police:null, // the large crossover in service dress, below
   ambulance:D({length:6.9,width:2.1,height:2.2,front:2.95,rear:-.2,axles:[2.1,-2.1],radius:.39,track:1.76,mass:5200,wheel:'steel',clear:.3,cargo:[-3.95,.5,2.36,2.78],tumble:.87,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.81,1.0],Y:[.81,1.0],z:.22,S:[.85,.99]},mouth:[.56,.58,.76,1.02],intake:[.4,.42,.48,.56],place:[.55,0],bumper:[.4,.66],livery:'ambulance',lightbar:true,box:'ambulance',fixedPaint:[.8,.8,.79],
     top:[[-.2,2.08],[-.17,2.15],[0,2.19],[.7,2.2],[1.1,2.17],[1.32,2.09],[2.1,1.35],[2.2,1.31],[2.52,1.25],[2.78,1.13],[2.9,1.0],[2.95,.84]],
     belt:[[-.2,1.3],[.8,1.3],[1.7,1.25],[2.3,1.15],[2.95,.84]],
@@ -155,6 +149,7 @@ export const SPECS={
     belt:[[-6.696,1.6],[2.9,1.6],[3.5,1.42],[4.1,1.28],[4.344,.8]],
     screen:[2.96,2.74],back:null,panes:[[-6.2,-4.86],[-4.76,-3.41],[-3.31,-1.96],[-1.9,-.52],[-.45,.94],[1.0,2.3]],rearCut:0,light:[.88,1.02],tail:[1.09,1.4],glass:[2.96,2.7,-6.5,-6.6],place:[.66,.68],arm:[1.263,1.73]}),
 };
+SPECS.police={...SPECS.cuvl,mass:2250,wheel:'steel',wheels:undefined,trim:undefined,roofRails:false,livery:'police',lightbar:true};
 /** What one calls them. */
 export const NAMES={schoolbus:'school bus',suv:'SUV',cuvs:'small crossover',cuvm:'crossover',cuvl:'large crossover',boxy:'off-roader',sedann:'sedan',pickupn:'pickup',hatch:'hatchback',police:'police car',semi:'tractor',rig:'tractor'};
 /** Order is what parked packets count by: append only. */

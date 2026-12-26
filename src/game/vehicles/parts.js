@@ -50,13 +50,14 @@ export function pod(S,[cx,cy,cz],[rx,ry,rz],m,{n=10,rows=5,power=.6,back=1}={}) 
 export function plate(S,y,z,dir,near=true,at=0) {
   const w=.152,h=.076,f=(x,v,d)=>[at+x,v,z+dir*d],tag=S.skinned && dir>0?LIGHT.front:0;
   const quad=(a,b,c,e,d,m)=>S.face(dir>0?[f(a,b,d),f(c,b,d),f(c,e,d),f(a,e,d)]:[f(c,b,d),f(a,b,d),f(a,e,d),f(c,e,d)],m,tag);
-  S.box(at-w-.014,y-h-.012,z-.012,at+w+.014,y+h+.012,z+.012,M.gloss,tag,dir>0?'z':'Z');
-  if (S.skinned) {
+  if (S.skinned) { // no thicker than a finger, or it stands on the body like a box
+    S.box(at-w-.011,y-h-.010,z-(dir>0?.012:.003),at+w+.011,y+h+.010,z+(dir>0?.003:.012),M.gloss,tag,dir>0?'z':'Z');
     const from=S.count;
-    quad(-w,y-h,w,y+h,.014,M.plate);
+    quad(-w,y-h,w,y+h,.005,M.plate);
     for (let v=from;v<S.count;v++) {S.u[v*2]=-2-(w+dir*(S.p[v*3]-at))/(2*w);S.u[v*2+1]=(S.p[v*3+1]-y+h)/(2*h);}
     return;
   }
+  S.box(at-w-.014,y-h-.012,z-.012,at+w+.014,y+h+.012,z+.012,M.gloss,tag,dir>0?'z':'Z');
   quad(-w,y-h,w,y+h,.014,M.plate);
   quad(-w,y+h*.58,w,y+h,.016,[.035,.085,.19,0,.5,0]);
   if (near) {
@@ -91,10 +92,7 @@ export function fittings(S,spec,form,detail) {
     S.box(-.89,y+.044,z-.032,.89,y+.082,z+.032,M.alloy,LIGHT.work);
     for (const x of [-.69,.69]) S.box(x-.04,y-.076,z-.065,x+.04,y+.045,z+.065,M.black,LIGHT.work);
   }
-  if (spec.livery==='police' && !low) { // push bar
-    for (const x of [-.32,.32]) S.box(x-.03,clear+.12,front-.02,x+.03,clear+.62,front+.07,M.black);
-    S.box(-.5,clear+.28,front+.02,.5,clear+.34,front+.08,M.black);S.box(-.5,clear+.5,front+.02,.5,clear+.56,front+.08,M.black);
-  }
+  if (spec.livery==='police' && !low) pushBar(S,spec);
   if (!spec.tractor && !low) { // plates go as far as the middle tier: they are what one sees change otherwise
     // Held by its two edges, clear of whatever the skin does between them.
     const [ahead,behind]=spec.place ?? [clear+.24,0],reach=(f,y)=>[y-.07,y,y+.07].map(v=>f(0,v));
@@ -167,6 +165,7 @@ export function fitForged(S,spec,form,detail,own) {
   const near=detail==='near',[ahead,behind]=spec.place;
   plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
   if (carries(spec)) luggage(S,spec,form,null,near);
+  if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}
   if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
   if (!near || !own.wind) return;
   const [wz,wy,lean,curve,bow]=own.wind,glass=(x,y,lift)=>[x,y+lift*.6,wz-(y-wy)*lean+.1*(y-wy)*(1.62-y)*curve-bow*(x/.72)**2+lift*.8,0,.62,.78];
@@ -179,7 +178,7 @@ export function fitForged(S,spec,form,detail,own) {
   pod(S,[0,y,form.nose(0,y)-.006],[.055,Math.min(.034,(m[3]-m[2])*.36),.014],M.chrome,{n:12,rows:4,power:.9});
   if (spec.back && !spec.bed) {
     const z=spec.back[0]+.2,h=form.top(z)-.006;
-    out(S,[[-.018,h,z-.1],[0,h+.055,z-.1],[0,h,z+.09]],M.gloss,[[.02,h,z]]);out(S,[[.018,h,z-.1],[0,h,z+.09],[0,h+.055,z-.1]],M.gloss,[[-.02,h,z]]);out(S,[[-.018,h,z-.1],[.018,h,z-.1],[0,h+.055,z-.1]],M.gloss,[[0,h,z]]);
+    out(S,[[-.018,h,z-.1],[0,h+.055,z-.1],[0,h,z+.09]],M.paint,[[.02,h,z]]);out(S,[[.018,h,z-.1],[0,h,z+.09],[0,h+.055,z-.1]],M.paint,[[-.02,h,z]]);out(S,[[-.018,h,z-.1],[.018,h,z-.1],[0,h+.055,z-.1]],M.paint,[[0,h,z]]);
   }
 }
 
@@ -232,6 +231,11 @@ function mirrors(S,spec,form,detail) {
       S.face(s>0?lens:lens.reverse(),M.lamp,s>0?LIGHT.left:LIGHT.right);
     }
   }
+}
+
+function pushBar(S,{clear,front}) {
+  for (const x of [-.32,.32]) S.box(x-.03,clear+.12,front-.02,x+.03,clear+.62,front+.07,M.black);
+  S.box(-.5,clear+.28,front+.02,.5,clear+.34,front+.08,M.black);S.box(-.5,clear+.5,front+.02,.5,clear+.56,front+.08,M.black);
 }
 
 function lightbar(S,spec,top,low) {
