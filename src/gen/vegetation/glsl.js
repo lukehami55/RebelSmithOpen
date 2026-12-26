@@ -1,5 +1,6 @@
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
+import {look} from '../../core/look.js';
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
@@ -19,7 +20,7 @@ float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SID
 /** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
 float vegTwigCover(float twigs,float foot) {
   // The finest are drawn fainter than they fill and what bears them as it is: the eye finds lines in a haze, not a fog.
-  float c=min(1.,twigs*TWIG_FILL),far=c*min(1.,.5+.8*c);
+  float c=min(1.,twigs*TWIG_FILL),far=${look.has('crowns')?'c':'c*min(1.,.5+.8*c)'};
   return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),far,smoothstep(.6,1.5,foot));
 }
 `;
@@ -274,7 +275,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #undef RE_Direct
 #undef RE_IndirectDiffuse
 #define RE_Direct RE_Direct_Veg
-#define SHADE_CROWN
+${look.has('deep')?'#define SHADE_CROWN':look.has('shade')?'#define SHADED // (crowns are left as they are)':''}
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Veg
 `;
 

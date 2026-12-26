@@ -5,6 +5,8 @@ import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
+import {SHADE} from '../../../render/chunks.js';
+import {look} from '../../../core/look.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -171,6 +173,7 @@ material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
 reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
+${look.has('shade')?SHADE:''}// (What a room gets of the day is read next: it must know of the hidden sky.)
 ${afterLights}`);
     relook(shader,'bldg.'+name);
   };

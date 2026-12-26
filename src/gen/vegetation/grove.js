@@ -9,6 +9,7 @@ import {FORM_SIZE} from './species.js';
 import {LAYER} from './layers.js';
 import {boughOf,gainOf,growOf} from './calibration.js';
 import {grown} from './grow-worker.js';
+import {look} from '../../core/look.js';
 
 const WIDTH=2048,TAU=Math.PI*2;
 export const KIND_TEXELS=4;
@@ -31,7 +32,7 @@ async function growAll(list) {
 
 /** The grown trees and the bushes: a table of models each, for the same shaders. -> {trees, bushes} */
 export async function createGroves({quality='balanced'}={}) {
-  const trees=roster(quality),bushes=bushRoster(quality),models=await growAll([...trees,...bushes]);
+  const trees=roster(quality),bushes=bushRoster(quality),models=await growAll([...trees,...bushes].map(o=>({...o,crowns:look.has('crowns')})));
   return {trees:groveOf(trees,models.slice(0,trees.length),{quads:QUADS,reference:TREE_REFERENCE}),bushes:groveOf(bushes,models.slice(trees.length),{quads:BUSH_QUADS,reference:2})};
 }
 function groveOf(list,models,{quads:QUADS,reference}) {

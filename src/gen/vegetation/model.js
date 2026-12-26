@@ -63,7 +63,7 @@ const WAYS=(()=>{
 })();
 
 /** One individual: {quads (sorted), height, radius}. */
-export function growModel(form,variant=0) {
+export function growModel(form,variant=0,crowns=false) {
   const kind=KINDS[form],[H,R]=FORM_SIZE[form],tree=growSkeleton(kind,{H,R},variant),{nodes,foot}=tree,random=rng(tree.seed+5),out=new Quads(),shade=new Shade(H,R);
   const sprays=placeSprays(tree,kind,random);
   for (const s of sprays) shade.add(add(s.p,s.dir,s.l*.5),s.l*s.w*.55);
@@ -71,7 +71,7 @@ export function growModel(form,variant=0) {
   wood(out,tree,kind,shade,random);
   leaves(out,sprays,kind,shade,random,R);
   boughs(out,tree,kind,sprays,shade,random);
-  if (kind.make==='broad' && !EVERGREEN.has(form)) winterWood(out,tree,kind,shade);
+  if (kind.make==='broad' && !EVERGREEN.has(form)) (crowns?winterLimbs:winterWood)(out,tree,kind,shade);
   out.list.sort((a,b)=>a.rank-b.rank);
   return {form,variant,quads:out.list,foot,tree};
 }
@@ -290,6 +290,31 @@ function winterWood(out,tree,kind,shade) {
   });
 }
 const WINTER_SHOOTS=290;
+/** ?look=crowns: the same, but as limbs grow: each bends out of the way it started and up to the light, wavers, and forks once on its way; at a
+ *  fork the lesser arm has two thirds of the width. Fewer of them, for as many quads. */
+function winterLimbs(out,tree,kind,shade) {
+  const {nodes,foot,crown,reach,R}=tree,random=rng(tree.seed+977),layer=LAYER[kind.bark],size=kind.trunk/.25,thick=.021*Math.sqrt(size),most=Math.min(135,Math.floor((QUADS-out.list.length)/8));
+  const from=nodes.filter(o=>o.parent>=0 && !o.trunk && !o.dead && !o.hub && o.r<.13*size && o.p[1]>foot*.9).map(o=>[o,random()*(o.r>.02?.45:1)]).sort((a,b)=>a[1]-b[1]).slice(0,most);
+  from.forEach(([o],k)=>{
+    const along=norm(sub(o.p,nodes[o.parent].p)),way=norm([o.p[0],.35*(o.p[1]-foot-crown*.3),o.p[2]]),side=perpendicular(along,random()*6.28),rank=WINTER+.6*(k+.5)/from.length;
+    const grow=(p,d,r,at,step,n,ao)=>{
+      const joints=[],bow=perpendicular(d,random()*6.28),sway=random()*6.28;
+      for (let i=0;i<n;i++) {
+        d=norm(add(add(add(add(d,[0,1,0],.05+.09*i),way,.05),bow,.24*Math.sin(sway+i*1.9)),jitter(random,.17)));
+        const q=add(p,d,step*(1-.08*i)),t=(q[1]-foot)/crown;
+        if (t>1.02 || Math.hypot(q[0],q[2])>reach(q[1],Math.atan2(q[2],q[0]))*1.04) break;
+        const s=r*.78,c=[],w=perpendicular(d,.7);
+        for (const [m,e,x,v] of [[-1,p,r,at],[1,p,r,at],[1,q,s,at+step],[-1,q,s,at+step]]) c.push({p:add(e,w,m*x),n:d,u:m<0?0:1,v:v/kind.tile,ao,root:e});
+        out.put(c,{layer,rank,flex:.3,hold:2+Math.max(0,Math.min(p[1],q[1])),flags:FLAG.ribbon});
+        p=q;r=s;at+=step;joints.push([q,d,s,at]);
+      }
+      return joints;
+    };
+    const d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.15+kind.up*.6)),step=R*(.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
+    const joints=grow(o.p,d,Math.min(o.r*.9+.004,thick*(.8+.6*random())),0,step,5,ao),fork=joints[Math.min(1+Math.floor(random()*2),joints.length-1)];
+    if (fork) {const [p,e,r,at]=fork;grow(p,norm(add(e,perpendicular(e,random()*6.28),.75)),r*.68,at,step*.72,3,ao);}
+  });
+}
 
 /** A length of thin branch as one quad: its middle line and its radius; the shader turns it to the eye. */
 export function ribbon(out,a,b,{layer,tile,along,lit,fine=.0045}) {

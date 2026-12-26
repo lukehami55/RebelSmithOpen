@@ -155,7 +155,8 @@ export const HAZE_FRAGMENT_PARS=/* glsl */`
  * and the open ground keeps what it has. Inside crowns, where leaf hides leaf, it falls further (a third of ours in a sunny wood). It reads nothing: three products and a smoothstep.
  */
 export const SHADE=/* glsl */`
-#if defined( USE_LIGHT_PROBES ) && defined( RE_IndirectDiffuse )
+#if defined( USE_LIGHT_PROBES ) && defined( RE_IndirectDiffuse ) && ! defined( SHADED )
+#define SHADED
 {
   float open = dot( shGetIrradianceAt( vec3( 0.0, 1.0, 0.0 ), lightProbe ), vec3( .2126, .7152, .0722 ) ) * RECIPROCAL_PI;
   float here = dot( reflectedLight.indirectDiffuse, vec3( .2126, .7152, .0722 ) ) / max( dot( material.diffuseColor, vec3( .2126, .7152, .0722 ) ), 1e-3 );
@@ -210,6 +211,7 @@ export function installChunks() {
 `;
 
   if (look.has('shade')) ShaderChunk.aomap_fragment+=SHADE;
+  else if (look.has('deep')) ShaderChunk.aomap_fragment+=`\n#ifdef SHADE_CROWN${SHADE}#endif\n`;
 
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {

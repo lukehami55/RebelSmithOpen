@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {FLOWER,HERBS,LEAVES} from './layers.js';
 import {add,cross,norm} from './shape.js';
+import {look} from '../../core/look.js';
 
 const TAU=Math.PI*2;
 const NEW=['box','whorl','broad','sumac','sage'];
@@ -121,8 +122,34 @@ function winter(m,k,at,l,main) {
   }
 }
 
+/**
+ * ?look=crowns: the end of a real bare branch, a line that forks, and not all that could have borne a leaf. The winter above hides a seventh of its
+ * card, and fourteen hundred cards of it are balls of fuzz with nothing between them and the limbs; this hides a fortieth (some seven metres of twig
+ * on a square metre), each fork about .6 as thick, all bent toward the light. Its own kind (BARE), so that no leafy shoot shows with it.
+ */
+const BARE=-2;
+export function bareTwig(m,k,random) {
+  const S=k.span,thick=Math.sqrt(k.thick ?? 1),J=v=>(random()-.5)*2*v,inside=p=>Math.abs(p[0])<S*.47 && p[1]>=0 && p[1]<S*.965;
+  const grow=(p,d,l,a,b,n,bend,stray)=>{
+    const line=[p];
+    for (let i=0;i<n;i++) {d=turn(d,bend/n+J(stray));const q=add(line[i],d,l/n);if (!inside(q)) break;m.stick(line[i],q,(a+(b-a)*i/n)*thick,(a+(b-a)*(i+1)/n)*thick,BARE);line.push(q);}
+    return line;
+  };
+  const on=(line,t)=>{const f=Math.min(line.length-1.001,t*(line.length-1)),i=Math.floor(f),a=line[i],b=line[i+1],u=f-i;return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,0],d:norm([b[0]-a[0],b[1]-a[1],0])};};
+  const main=grow([0,0,0],[0,1,0],S*.95,.0058,.0018,7,J(.3),.12);
+  for (let i=0;i<7;i++) {
+    const t=.1+.85*(i+.8*random())/7,s=i%2?1:-1,{p,d}=on(main,t),l=S*(.56-.34*t)*(.6+.6*random()),a=s*(.55+.4*random()),line=grow(p,turn(d,a),l,.0032,.0017,4,-a*.55,.22);
+    if (line.length<2) continue;
+    const n=Math.max(1,Math.round(3*l/S/.4));
+    for (let q=0;q<n;q++) {
+      const u=.2+.75*(q+.7*random())/n,e=q%2?1:-1,at=on(line,u),b=e*(.45+.45*random()),fine=grow(at.p,turn(at.d,b),l*(.55-.25*u)*(.6+.8*random()),.0017,.0012,3,-b*.5,.22);
+      if (fine.length>2 && random()<.4) {const f=on(fine,.3+.4*random());grow(f.p,turn(f.d,-e*(.4+.4*random())),l*.2,.0013,.001,2,0,.2);}
+    }
+  }
+}
+
 /** One twig of a kind in metres: from (0,0,0) up the card's middle, z toward whoever looks. */
-export function twig(k,random) {
+export function twig(k,random,bare=look.has('crowns')) {
   const m=new Mesh(),S=k.span,spine=[],J=v=>(random()-.5)*2*v;
   for (let i=0;i<=8;i++) spine.push([Math.sin(i*.9+k.span*7)*.012*S,i/8*S*(k.needles?.8:.76),.06*S*Math.sin(i/8*2.2)]);
   const on=t=>{const f=Math.min(7.999,t*8),i=Math.floor(f),a=spine[i],b=spine[i+1],u=f-i;return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];};
@@ -169,6 +196,7 @@ export function twig(k,random) {
     const end=at(1);
     for (let q=0;q<k.tips;q++) blade(end.p,norm(add(turn(end.d,(q/(k.tips-1 || 1)-.5)*2.5+J(.2)),[0,0,J(.4)])));
   }
+  if (bare && !k.needles) bareTwig(m,k,rng(Math.round(k.span*1e6)+k.shoots*31));
   return m;
 }
 
@@ -287,10 +315,10 @@ in vec3 position;in vec3 normal;in vec4 aux;
 uniform mat3 uTurn;uniform vec3 uAt;uniform vec3 uFrame;uniform float uMode;
 out vec3 vN;out vec4 vAux;out float vDeep;
 void main() {
-  // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 wood seen only bare.
+  // aux.w: 1 leaf, 0 wood, .25 leaf stalks, -1 wood seen only bare, -2 the bare branch by itself (look=crowns).
   vec3 p=uTurn*position+uAt;
   vN=uTurn*normal;vAux=aux;vDeep=p.z/uFrame.x;
-  bool shown=uMode>1.5?aux.w<.1:aux.w>-.5;
+  bool shown=uMode>2.5?aux.w<-1.5:uMode>1.5?aux.w<.1 && aux.w>-1.5:aux.w>-.5;
   // The foot of the card is the last row.
   gl_Position=shown?vec4(p.x/uFrame.x*2.*uFrame.z,1.-(p.y/uFrame.x*uFrame.z+.012)*2.,-p.z/uFrame.y*.5,1.):vec4(2.,2.,2.,1.);
 }`;
@@ -371,9 +399,9 @@ export async function photographSprays(renderer,size) {
   const rgb=(v,c)=>v.set(c[0]/255,c[1]/255,c[2]/255),jobs=[];
   const draw=(into,s,mode,row)=>{
     renderer.setRenderTarget(into);renderer.setClearColor(0,0);into.scissorTest=false;into.viewport.set(0,0,s*across,s);renderer.setRenderTarget(into);renderer.clear();
-    u.uMode.value=mode;
     row.forEach(([form,leaf],i)=>{
       const k=form==='herb_'?HERB[leaf]:KIND[leaf],span=form==='herb_'?1:form==='twig_'?k.span:k.span*BOUGH;
+      u.uMode.value=mode===2 && look.has('crowns') && form!=='herb_' && !k.needles?3:mode;
       rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,.98);
       into.viewport.set(i*s,0,s,s);into.scissor.set(i*s,0,s,s);into.scissorTest=true;renderer.setRenderTarget(into);
       renderer.render(scenes[form+leaf],camera);
