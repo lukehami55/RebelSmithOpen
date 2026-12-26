@@ -18,9 +18,13 @@ export function kindAt(origin,x,z) {
   const lon=origin.centerLon+x/origin.mPerDegLon,kind=rockAt(origin.centerLat-z/origin.mPerDegLat,lon);
   return kind==='basalt' && lon>-104?'trap':kind;
 }
+/** The same, the line between two kinds wandering with the country rather than along the map's cells. a: anchorOf(origin). */
+export function countryRock(origin,a,x,z) {
+  const [u,v]=toAnchor(x,z,a);
+  return kindAt(origin,x+260*Math.sin(v/170)+110*Math.sin(u/61),z+260*Math.sin(u/190)+110*Math.sin(v/67));
+}
 /**
- * The rock of every 32 m square of the world: kind(x,z), a name or null. The line between two kinds wanders with the country rather than
- * along the map's cells, and squares, not tiles, decide, so neighbours agree. Where the picture shows the steep ground red, then of the
+ * The rock of every 32 m square of the world: kind(x,z), a name or null. Squares, not tiles, decide, so neighbours agree. Where the picture shows the steep ground red, then of the
  * layered rocks mapped together it is the sandstone.
  */
 export function kindMap(tile) {
@@ -39,8 +43,8 @@ export function kindMap(tile) {
   return (x,z)=>{
     const i=Math.floor(x/SQUARE),j=Math.floor(z/SQUARE),key=i*65536+j;
     if (held.has(key)) return held.get(key);
-    const cx=(i+.5)*SQUARE,cz=(j+.5)*SQUARE,[u,v]=toAnchor(cx,cz,a);
-    let kind=kindAt(origin,cx+260*Math.sin(v/170)+110*Math.sin(u/61),cz+260*Math.sin(u/190)+110*Math.sin(v/67));
+    const cx=(i+.5)*SQUARE,cz=(j+.5)*SQUARE;
+    let kind=countryRock(origin,a,cx,cz);
     if (kind && LAYERED.test(kind) && red(i,j)) kind='sandstone';
     held.set(key,kind);
     return kind;
@@ -56,7 +60,7 @@ function around(data,side,r) {
   }
   return out;
 }
-/** tile: dem, region, origin, imagery. keepOff(x,z): 0 on and by what people built .. 1 clear of it. -> null | {kind(x,z), bare (0..1 per node), side, step, bounds, area} */
+/** tile: dem, region, origin, imagery. keepOff(x,z,sure): 0 on and by what people built .. 1 clear of it; sure 0..1: how certain it is that no road can lie here. -> null | {kind(x,z), bare (0..1 per node), side, step, bounds, area} */
 export function findRock(tile,keepOff=()=>1) {
   const {heights:h,side,step,bounds:[w,n]}=tile.dem,slope=new Float32Array(side*side);
   let steep=0;
@@ -84,13 +88,21 @@ export function findRock(tile,keepOff=()=>1) {
   }
   const wide=around(score.map(v=>v>.25?1:0),side,3);
   for (let o=0;o<score.length;o++) if (score[o]) score[o]*=ramp(wide[o],...LEAST);
+  // A green or gentler spot with rock nearly all round it is a ledge of the face with a bush on it, not a lawn hung between two walls.
+  const about=around(score.map(v=>v>.5?1:0),side,3);
+  for (let o=0;o<score.length;o++) if (slope[o]>GENTLE*.8 && about[o]>9) score[o]=Math.max(score[o],ramp(about[o]*Math.min(1.6,slope[o]),9,22));
   // The nodes beside a face are its rim: it ends in the ground there, not at a node.
   const soft=blur(score,side,.85),bare=new Float32Array(side*side);
   let area=0;
   for (let o=0;o<bare.length;o++) {
-    let v=ramp(soft[o],.08,.46);
-    if (v) v*=keepOff(w+o%side*step,n+Math.floor(o/side)*step);
-    bare[o]=v;
+    const v=ramp(soft[o],.08,.46);
+    if (v) bare[o]=v*keepOff(w+o%side*step,n+Math.floor(o/side)*step);
+  }
+  // A wall within a face is the face, even where a road's line, as mapped, runs a step too near and over it.
+  const kept=around(bare.map(v=>v>.5?1:0),side,2);
+  for (let o=0;o<bare.length;o++) {
+    let v=bare[o];
+    if (slope[o]>1.1 && kept[o]>4 && soft[o]>.08) bare[o]=v=Math.max(v,ramp(soft[o],.08,.46)*keepOff(w+o%side*step,n+Math.floor(o/side)*step,ramp(slope[o],1.1,1.5)));
     if (v>.5) area+=step*step;
   }
   return area<LEAST[0]*step*step?null:{kind,bare,side,step,bounds:tile.dem.bounds,area};

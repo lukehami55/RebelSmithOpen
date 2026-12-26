@@ -142,6 +142,44 @@ export function meshRegion(region,bounds,cell,{joint=true}={}) {
   return s;
 }
 
+/**
+ * Where part of a triangle's corners go down under a face of rock and part stay (down(x,z)), one flat piece would lean from the top of the
+ * face to its foot, in front of it. Those are cut in sixteen, so that the ground goes down as soon as the rock begins. A side whose two ends
+ * agree stays straight, as whatever lies beyond it has it: y holds the heights of the points on those.
+ */
+export function stepped(surface,down,level) {
+  const p=[...surface.p],index=[],y=new Map(),low=Array.from({length:p.length/2},(_,k)=>down(p[k*2],p[k*2+1])),sides=new Map(),N=4;
+  const point=(x,z)=>{p.push(x,z);return p.length/2-1;};
+  const side=(a,b)=>{
+    const lo=Math.min(a,b),hi=Math.max(a,b),key=lo*67108864+hi;
+    let list=sides.get(key);
+    if (!list) {
+      sides.set(key,list=[]);
+      const straight=low[lo]===low[hi],y0=straight?level(p[lo*2],p[lo*2+1]):0,y1=straight?level(p[hi*2],p[hi*2+1]):0;
+      for (let k=1;k<N;k++) {
+        const t=k/N,id=point(p[lo*2]+(p[hi*2]-p[lo*2])*t,p[lo*2+1]+(p[hi*2+1]-p[lo*2+1])*t);
+        if (straight) y.set(id,y0+(y1-y0)*t);
+        list.push(id);
+      }
+    }
+    return k=>list[a===lo?k-1:N-1-k];
+  };
+  for (let t=0;t<surface.i.length;t+=3) {
+    const a=surface.i[t],b=surface.i[t+1],c=surface.i[t+2];
+    if (low[a]===low[b] && low[b]===low[c]) {index.push(a,b,c);continue;}
+    const ab=side(a,b),ac=side(a,c),bc=side(b,c),grid=[];
+    for (let i=0;i<=N;i++) for (let j=0;j<=N-i;j++) {
+      const k=N-i-j; // shares of b, c and a
+      grid[i*8+j]=i===N?b:j===N?c:k===N?a:j===0?ab(i):i===0?ac(j):k===0?bc(j):point((p[a*2]*k+p[b*2]*i+p[c*2]*j)/N,(p[a*2+1]*k+p[b*2+1]*i+p[c*2+1]*j)/N);
+    }
+    for (let i=0;i<N;i++) for (let j=0;j<N-i;j++) {
+      index.push(grid[i*8+j],grid[i*8+8+j],grid[i*8+j+1]);
+      if (i+j<N-1) index.push(grid[i*8+8+j],grid[i*8+9+j],grid[i*8+j+1]);
+    }
+  }
+  return {p,i:index,y};
+}
+
 /** Packet from a surface: heights, smooth normals, world-metre uv. */
 export function surfacePacket(surface,material,field,{roadway=false,lift=0,lod='all',color=null,heightAt=null}={}) {
   const count=surface.p.length/2;
@@ -149,7 +187,7 @@ export function surfacePacket(surface,material,field,{roadway=false,lift=0,lod='
   const position=new Float32Array(count*3),normal=new Int16Array(count*3),n=[0,1,0];
   const bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (let k=0;k<count;k++) {
-    const x=surface.p[k*2],z=surface.p[k*2+1],y=(heightAt?heightAt(x,z):field.height(x,z,roadway))+lift;
+    const x=surface.p[k*2],z=surface.p[k*2+1],y=(heightAt?heightAt(x,z,k):field.height(x,z,roadway))+lift;
     position[k*3]=x;position[k*3+1]=y;position[k*3+2]=z;
     field.normal(x,z,n);
     for (let a=0;a<3;a++) {
@@ -182,14 +220,14 @@ export function mergePackets(list) {
 }
 
 /** Vertical skirt below a region's outline, hiding sub-centimetre seams. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false}={}) {
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false,step=cell}={}) {
   const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
   for (const ring of region) for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length];
     const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
     const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;
     if (l<.01 || rim && !outer) continue;
-    const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
+    const steps=Math.max(1,Math.ceil(l/(outer?step:cell))),nx=(bz-az)/l,nz=-(bx-ax)/l;
     for (let k=0;k<steps;k++) {
       // Plain numbers, not a pair spread into each call (s4).
       const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;

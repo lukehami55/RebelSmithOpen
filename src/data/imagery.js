@@ -16,7 +16,7 @@ import {decoded} from './decode-log.js';
 // (Plymouth MN: the sharp 2023 flight, the one the node tools and the audit aerials read), The National Map's two an older, softer
 // one (other cars; hatching only a pale box). Raced, a block took whichever answered first, and every reading of the photograph
 // (stalls, hatches, islands, paint) changed with it. So they are asked in this fixed order, never raced: the next only once the one
-// before has really failed (refused again and again, a band left out, twice no answer in 45 s), and colour and infrared always from one
+// before has really failed (refused again and again, a band left out, twice no answer in PATIENCE), and colour and infrared always from one
 // service. A first service that only rests a moment after some refusals (net-queue.js) is waited for: a block that happened to be asked in that
 // moment would else show another year than its neighbours, and than itself on the next visit. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
 // GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
@@ -123,11 +123,11 @@ function blank(data) {
  * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
  * sure: every server asked before it answered, and has no picture here. Else the one given only stands in for a better one.
  */
-async function inOrder(list,rgbQuery,cirQuery,signal,limit,again) {
+async function inOrder(list,rgbQuery,cirQuery,signal,again) {
   let last=new Error('NAIP service went down'),partial=null,sure=true;
   for (const server of list) {
     signal.throwIfAborted();
-    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
+    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again);
     // Without colour the infrared is no use: its wait is cut short.
     const rgb=ask(server,rgbQuery,until,limit,again).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again);
     const [colour,infrared]=await Promise.allSettled([rgb,cir]);
@@ -143,6 +143,10 @@ async function inOrder(list,rgbQuery,cirQuery,signal,limit,again) {
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
 // away: asked anew it takes as long again. (One that does not answer at all is known by net-queue.js Health.)
 const PATIENCE=45000;
+// One that only stands in while the first is down gets less: it has six places, one that hangs in them holds up every tile behind it, and
+// what is made on it is made again anyway (measured with the first one down, driving at 14 m/s: a third fewer tiles stood with 45 s).
+const BACKUP=19000;
+export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:BACKUP;
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
 const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again
@@ -155,7 +159,7 @@ async function request(bounds,origin,size,signal,held=null) {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
     // For a tile made again only the services that should have come before the one held: they have all the time they need.
     const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
-    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,PATIENCE,Boolean(held)));
+    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held)));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});
