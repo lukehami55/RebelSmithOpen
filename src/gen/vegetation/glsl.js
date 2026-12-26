@@ -228,7 +228,7 @@ export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
 // (What comes through a leaf is stronger and yellower than what comes off it: the sunlit shrubs of a photograph with the sun behind them.)
-const vec3 vegFilter=vec3(1.45,1.4,.55);
+const vec3 vegFilter=vec3(1.3,1.27,.57);
 #else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 #endif

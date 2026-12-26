@@ -442,7 +442,7 @@ float vegSoft(vec2 p) {
   return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
 }
 bool vegFleck(vec2 metres,float salt) {
-  float thin=smoothstep(.32,.8,.5*vegSoft(metres*.95+salt*37.)+.5*vegSoft(metres*.33+salt*37.+11.)),level=.74-.07*thin;
+  float thin=smoothstep(.32,.8,.5*vegSoft(metres*.95+salt*37.)+.5*vegSoft(metres*.33+salt*37.+11.)),level=.77-.07*thin;
   for (int k=0;k<2;k++) {
     float a=salt*6.283+float(k)*1.05,s=sin(a),c=cos(a);
     vec2 p=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)*vec2(.333,1.),o=vec2(salt*91.+float(k)*31.,0.);
@@ -529,6 +529,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-15-${count}-${FLECKED}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-16-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

@@ -64,7 +64,7 @@ const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], direction
         // The further up the crown, the wider the sun's picture and the fainter it stands out: does what hangs here hang more than TALL metres up the ray?
         // At the rim of a shadow it is held narrower.
         float tall = 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z - ${(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6)} + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
-        t *= mix( mix( 5.0, 8.0, tall ), 2.6, wideOpen );
+        t *= mix( mix( 5.0, 8.5, tall ), 2.6, wideOpen );
         ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
         s0 = mix( disc / 12.0, sharp, mix( .05, .3, wideOpen ) ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
       }`;
