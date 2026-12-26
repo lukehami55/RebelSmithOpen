@@ -755,7 +755,7 @@ void leavesLie(inout vec3 albedo,vec2 n,float share){
   if (thick>.01) {vec2 r=q.yx*vec2(1.,-1.)+.31,rx=x.yx*vec2(1.,-1.),ry=y.yx*vec2(1.,-1.),s=(textureGrad(leafLie,vec3(r,1.),rx,ry).rg-.498)*4.;c=mix(c,textureGrad(leafScan,vec3(r,1.),rx,ry),thick);t=mix(t,vec2(-s.y,s.x),thick);}
   // Tan and rust to a grey brown over the winter, as the lawns go.
   vec3 leaf=c.rgb*.62;leaf=mix(leaf,dot(leaf,vec3(.35,.5,.15))*vec3(1.2,1.,.68),.3+.35*old);
-  albedo=albedo*(1.-c.a)+leaf;leafOver=c.a;leafLean=leafLean*(1.-c.a)+t*m*.4;
+  albedo=albedo*(1.-c.a)+leaf;leafOver=c.a;leafLean=leafLean*(1.-c.a)+t*m*.25;
 }
 #else
 void leavesLie(inout vec3 albedo,vec2 n,float share){}

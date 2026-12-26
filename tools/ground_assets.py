@@ -63,7 +63,9 @@ def cut_leaves(set_,long,light,own):
         ys,xs=np.nonzero(names[b]==j);tall,wide=np.ptp(ys),np.ptp(xs)
         if len(ys)<900 or min(tall,wide)<18 or max(tall,wide)>4*min(tall,wide): continue
         one=(names[b]==j)*a[b];z=np.maximum(n[b][...,2],.3)
-        out.append((np.dstack([c[b]*one[...,None],one,-n[b][...,0]/z*one,n[b][...,1]/z*one]),long))
+        # A leaf gone black in the scan is a hole in the road at ten metres: every one is brought most of the way to the light of a dry leaf.
+        lit=(.2/max(.02,(g[b][...,0]*one).sum()/one.sum()))**.65
+        out.append((np.dstack([np.minimum(c[b]*lit,.8)*one[...,None],one,-n[b][...,0]/z*one,n[b][...,1]/z*one]),long))
     return out
 def lay(kinds,share,seed,tile=2.4,n=1024):
     """Leaves thrown down one over another until `share` of the ground is hidden, each with the dark line it keeps under it and a rank of its own."""
