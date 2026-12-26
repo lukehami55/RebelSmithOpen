@@ -7,6 +7,7 @@ def grade(im,k,strength=1.,soft=2.):
     for i in np.unique(k):
         a,b,c=RULE.get(int(i),RULE[1]);x,y=np.log(np.array(a)+1e-3),np.log(np.array(b));s0,s1=[np.clip((y[j+1]-y[j])/(x[j+1]-x[j]),.45,1.15) for j in (0,1)]
         t=ly-x[1];v=y[1]+np.where(t<0,t*s0,t*s1);m=k==i;gain[m]=(v-ly)[m];red[m]=np.log(c[0]);blue[m]=np.log(c[1])
+    q=np.where(k==0,np.clip((l[...,2]/np.maximum(l[...,0],1e-3)-1.1)/1.2,0,1),1.);red*=q;blue*=q # white cloud stays white
     # what is bright already stays under white
     gain=np.minimum(gain,np.log(1.02/(Y+1e-3)))
     gain,red,blue=[cv2.GaussianBlur(q,(0,0),.8) for q in (gain,red,blue)]

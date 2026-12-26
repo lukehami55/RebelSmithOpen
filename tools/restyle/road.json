@@ -1,0 +1,1 @@
+[["near=flatColor*(1.+.05*(wear-.5)+.08*(gNoise(n*1.7+4.)-.5)*(1.-smoothstep(.2,.6,px)));", "vec3 big=textureGrad(detailColor,vec3(n/7.3,3.),gDx/7.3,gDy/7.3).rgb;near=flatColor*mix(1.,dot(big*big*4.,vec3(.3,.59,.11)),fade);"]]

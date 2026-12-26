@@ -19,7 +19,7 @@ def take():
                     try: os.kill(int(t[1]),0)
                     except ProcessLookupError: os.remove(B);continue
             except (OSError,ValueError,IndexError): pass
-            time.sleep(5)
+            time.sleep(.5)
 def pause(limit=12*60,rest=40):
     'Between two pieces of work: gives the turn away when it has been held long enough.'
     if time.time()-since>limit: free();time.sleep(rest);take()

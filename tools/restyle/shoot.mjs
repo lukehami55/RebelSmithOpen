@@ -52,6 +52,8 @@ const GRAB=()=>{
 await turn();const T0=Date.now();
 const s=await serve(arg('dist','../dist')),b=await browser(),ua=(await (await b.newBrowserCDPSession()).send('Browser.getVersion')).userAgent.replace('HeadlessChrome','Chrome');
 const c=await b.newContext({viewport:{width:1600,height:900},deviceScaleFactor:1,userAgent:ua});await cache(c);await c.addInitScript(HOOK,PATCH);
+// Other ground pictures in place of the game's, by file name.
+if (arg('swap','')) await c.route('**/assets/ground/*',r=>{const f=arg('swap')+'/'+new URL(r.request().url()).pathname.split('/').pop();return existsSync(f)?r.fulfill({path:f,contentType:'image/webp'}):r.continue();});
 const wait=ms=>new Promise(f=>setTimeout(f,ms));
 for (const [k,p] of Object.entries(POSE)) {
   if (only.length && !only.includes(k)) continue;
