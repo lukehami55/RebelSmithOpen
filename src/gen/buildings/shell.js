@@ -5,7 +5,7 @@ import {clip} from './poly.js';
 import {polygon} from './mesh.js';
 import {WALL,FINISH,mix,scale} from './style.js';
 
-export const FADE={fine:110,trim:190,eave:330};
+export const FADE={tile:42,fine:110,trim:190,eave:330};
 export const NEAR=(sink,fade)=>sink.near('bldgTrim',fade);
 
 /** Building placement: local frame + floor height -> world. */
@@ -72,7 +72,7 @@ export function emitShell(sink,o) {
 }
 
 /** Roof facets (always drawn) plus fascia, soffit and gutters (near). */
-export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,pieces=null}) {
+export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,pieces=null,back=null}) {
   const buf=sink.buf('bldgRoof');
   const {facets,edges,ridges}=weld(pieces ?? envelope(solids),solids,!!pieces);
   const extra=[style.roofCode*256+seed];
@@ -96,7 +96,7 @@ export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,p
     }
   }
   if (style.roofCode<2) ridgeCaps(sink,place,ridges,style,seed);
-  emitEaves(sink,{place,solids,style,edges,gutters,fascia});
+  emitEaves(sink,{place,solids,style,edges,gutters,fascia,back});
   return edges;
 }
 
@@ -110,9 +110,9 @@ function ridgeCaps(sink,place,ridges,style) {
   }
 }
 
-function emitEaves(sink,{place,solids,style,edges,gutters,fascia}) {
+function emitEaves(sink,{place,solids,style,edges,gutters,fascia,back}) {
   const edge=sink.buf('bldgTrim','all',false),near=sink.near('bldgTrim',FADE.eave),fine=sink.near('bldgTrim',FADE.fine);
-  const paint=[FINISH.paint,FADE.eave],metal=[FINISH.metal,FADE.fine],soffit=scale(style.trim,.82);
+  const paint=[FINISH.paint,FADE.eave],metal=[FINISH.metal,FADE.fine],soffit=scale(style.trim,.82),tile=style.roofCode===1;
   for (const e of edges) {
     if (e.side<0) continue;
     const s=solids[e.solid],over=e.side>3?s.over[0]:s.over[e.side];
@@ -123,11 +123,13 @@ function emitEaves(sink,{place,solids,style,edges,gutters,fascia}) {
     const nu=(e.b[2]-e.a[2])/l,nv=-(e.b[0]-e.a[0])/l,a=e.b,b=e.a;
     const P=(p,o,dy)=>place.at(p[0]+nu*o,p[2]+nv*o,p[1]+dy);
     // Fascia or rake board, just outside the roof edge so the shingles read as a thin line above it.
-    polygon(edge,[P(a,.012,-fascia),P(b,.012,-fascia),P(b,.012,-.012),P(a,.012,-.012)],style.trim,null,[FINISH.paint,0]);
-    const level=Math.abs(a[1]-b[1])<.02*Math.hypot(a[0]-b[0],a[2]-b[2])+.004;
+    // Tiles are turned down over a gable's edge: no board shows there.
+    const level=Math.abs(a[1]-b[1])<.02*Math.hypot(a[0]-b[0],a[2]-b[2])+.004,down=tile && !level;
+    polygon(edge,[P(a,.012,-fascia),P(b,.012,-fascia),P(b,.012,-.012),P(a,.012,-.012)],down?scale(style.roof,.86):style.trim,null,[down?FINISH.dark:FINISH.paint,0]);
+    if (tile && e.side!==back) tileEdge(sink.near('bldgTrim',FADE.tile),P,a,b,l,level,style.roof);
     if (level) {
       polygon(near,[P(a,.012,-fascia),P(a,-over-.01,-fascia),P(b,-over-.01,-fascia),P(b,.012,-fascia)],soffit,null,paint);
-      if (gutters) gutter(fine,P,a,b,style.metalGutter ?? style.trim,metal,fascia);
+      if (gutters && !tile) gutter(fine,P,a,b,style.metalGutter ?? style.trim,metal,fascia);
     } else {
       // Soffit parallel to the rake.
       polygon(near,[P(a,.012,-fascia),P(a,-over-.01,-fascia),P(b,-over-.01,-fascia),P(b,.012,-fascia)],soffit,null,paint);
@@ -136,6 +138,25 @@ function emitEaves(sink,{place,solids,style,edges,gutters,fascia}) {
       // Close the little triangle where fascia and rake end.
       polygon(near,sgn<0?[P(p,-over,-fascia),P(p,.012,-fascia),P(p,.012,-.012),P(p,-over,-.012)]:
         [P(p,.012,-fascia),P(p,-over,-fascia),P(p,-over,-.012),P(p,.012,-.012)],style.trim,null,paint);
+    }
+  }
+}
+
+// Barrel tiles at the edge of a roof: their round ends in a row along an eave, lapped one over the next up a gable. Close by
+// only, and not at the back of a house (o.back): there are many of them. From further off the band under the edge says tile.
+function tileEdge(b,P,a,c,len,level,colour) {
+  const x=[FINISH.dark,FADE.tile],at=t=>a.map((v,i)=>v+(c[i]-v)*t),up=a[1]<c[1],n=Math.max(1,Math.round(len/(level?.29:.5)));
+  if (len<.9) return;
+  for (let i=0;i<n;i++) {
+    const tone=scale(colour,.9+.32*((i*7+(a[0]*13|0)&7)/7));
+    if (level) {
+      const l=at((i+.12)/n),r=at((i+.88)/n),m=at((i+.32)/n),o=at((i+.68)/n);
+      polygon(b,[P(l,.05,-.035),P(r,.05,-.035),P(o,.05,.055),P(m,.05,.055)],tone,null,x);
+    } else {
+      // The lower end of each lies over the one below it.
+      const l=at(i/n),r=at((i+1)/n),hl=up?.085:.05,hr=up?.05:.085;
+      polygon(b,[P(l,.035,-.13),P(r,.035,-.13),P(r,.035,hr-.03),P(l,.035,hl-.03)],tone,null,x);
+      polygon(b,[P(l,.035,hl-.03),P(r,.035,hr-.03),P(r,-.14,hr-.01),P(l,-.14,hl-.01)],tone,null,x);
     }
   }
 }
