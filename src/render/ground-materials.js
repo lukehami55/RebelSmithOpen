@@ -108,15 +108,17 @@ const STONY=kind=>/* glsl */`
       // Turned, so that no row of the picture runs with a street.
       float size=${STONES.size.toFixed(3)}${kind==='driveAsphalt'?'':'*(vFinish>6.5?1.8:1.)'};mat2 turn=mat2(.921,.389,-.389,.921)/size;
       vec4 stone=textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy);
-      // Where tyres have polished it or fines have filled it the grain lies low; beside that it stands open, and more so the older it is.
-      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.8':'mix(.92,1.08,age)'}*mix(.62,1.15,open)*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      // Here fines have filled it, there it stands open, and most of all along the edge, where nothing rolls. What the wheels have polished
+      // the lane sheet knows (lane-sheet.js).
+      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.75':'mix(.92,1.08,age)'}*mix(.62,1.12,.6*open+.4*gNoise(n*6.1+3.))*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      ${kind==='street'?'rough*=1.+.3*step(0.,seasonEdge)*exp(-2.2*max(0.,seasonEdge));':''}
       ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;else if (vFinish>6.5) rough*=1.4;'}
       // A glint is the sun's: it goes with it.
       float sunny=0.;
       #if NUM_DIR_LIGHTS > 0
         sunny=min(1.,directionalLights[0].color.g);
       #endif
-      diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.,.92)+(stone.a-.0093)*5.*sunny*mix(.4,1.2,open)*(1.-min(1.,roadFilm))));
+      diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.03,.98)+(stone.a-${STONES.glint})*2.8*sunny*mix(.4,1.2,open)*(1.-min(1.,roadFilm))));
       stoneSlope=(stone.gb-.502)*6.07*.15*rough*turn*size;
     }`;
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
@@ -297,13 +299,13 @@ const KINDS={
       age=vAcross>4.?vAcross-8.:.47;seasonEdge=99.;
     #endif
     // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
-    // give back a tenth more red than blue. Age runs on smoothly from street to street (gen/ground/age.js).
+    // give back a tenth more red than blue, and most green of all: in photographs of nine places no road leans to lilac, and ours did. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
     float tone=.045+.255*pow(age,1.3);
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
-    flatColor=uneven(vec3(1.,.992-.012*age,.985-.075*age)*tone,n,max(length(gDx),length(gDy)),.05);
+    flatColor=uneven(vec3(.98,.996,.955-.07*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -790,7 +792,7 @@ export function createGroundMaterials(textures) {
   seasonal(paint,'paint');
   paint.customProgramCacheKey=()=>'ground:paint'+lookKey();
   paint.name='ground.paint';
-  const wear=roadLook('wear')?createLaneSheet(shared.uFrost):null;
+  const wear=roadLook('wear')?createLaneSheet(shared.uFrost,shared.stoneGrain):null;
   paint.lies={over:wear};
   return {
     paint,wear,uniforms:shared,
