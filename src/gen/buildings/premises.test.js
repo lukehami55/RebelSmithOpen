@@ -66,10 +66,15 @@ test('a place with the whole footprint has a use even without a building tag',()
   ];
   for (const [category,name,type,kind] of sites) {
     const r=record('warehouse',28,20),p=place(category,name);
-    assert.deepEqual(one(r,p),{type,kind,place:p});
+    assert.deepEqual(one(r,p),{type,kind,place:p,...(type==='carwash'?{}:{inferred:true})});
     assert.equal(one(record('house',28,20,{},{kind:'house'}),p),null);
     assert.equal(one(r,{...p,confidence:.48}),null);
   }
+});
+
+test('a small untagged wash can take a nearby named pin',()=>{
+  const p=place('car_wash','Main Car Wash',{x:-1});
+  assert.deepEqual(one(record('house',12,11,{wid:11}),p),{type:'carwash',kind:'pad',place:p,inferred:true});
 });
 
 test('the premises and its occupants must agree',()=>{

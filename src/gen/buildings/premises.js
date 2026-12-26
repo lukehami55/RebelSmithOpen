@@ -121,7 +121,7 @@ export function premisesOf(records,places) {
     if (other && !(other.type==='tyres' && use===DEALER && (sameBusiness(other.place,place) || showroom(r,place)))) continue;
     if (fits(r,use,place,places,least)) {
       const kind=use===CLINIC && (r.f.height>11 || r.f.levels>2)?'office':use.kind;
-      out.set(r,{place,type:use.type,kind});
+      out.set(r,{place,type:use.type,kind,inferred:true});
     }
   }
   return out;

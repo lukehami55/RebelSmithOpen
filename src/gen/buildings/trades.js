@@ -54,7 +54,7 @@ export function tradeTop(p,floor) {
   const seen=wallTop(p,floor,3.2)-floor;
   if (p.trade==='motel') return floor+motelLevels(p,seen)*2.9+.8;
   if (p.trade==='storage') return floor+storeLevels(seen)*3.2+1.1;
-  if (p.trade==='dealer' && p.f.area<300) return floor+Math.max(4.1,Math.min(6,seen));
+  if (p.trade==='dealer' && p.premises==='dealer') return floor+Math.max(4.1,Math.min(8.5,seen));
   const [lo,hi]=HEIGHTS[p.trade] ?? [3.2,30];
   return floor+Math.max(lo,Math.min(hi,seen));
 }
@@ -200,13 +200,11 @@ function dealer(sink,p,tile,o) {
       const n=Math.max(1,Math.round(e.len/3));
       for (let i=0;i<=n;i++) box(T,e.F,e.len*i/n-.05,e.len*i/n+.05,floor+.3,top-1.3,0,.08,dark,METAL,'bu');
       if (e===entry) {
-        // A small sales office on a used-car lot has a door in the glass
-        // and a fascia, without the raised portal of a full showroom.
-        if (p.f.area<300) {
+        // A sales office has a door in the glass and a name on the fascia.
+        if (p.premises==='dealer') {
           const s=e.len/2;
           pane(sink,e.F,s,floor+.02,Math.min(2.1,e.len*.4),2.48,OPEN.entrance,dark,p.seed,.1);
           putSign(sink,new Face(e),{text:name(p),brand:''},[band(.35,e.len-.35,top-1.15,top-.1,{wall:silver,panel:null,s})],{h:.58,seed:p.seed});
-          displayRows(sink,e,tile,{id});
           continue;
         }
         const w=Math.min(8,Math.max(4.5,e.len*.22)),s=Math.max(w/2+1,Math.min(e.len-w/2-1,e.len*(p.seed%2?.35:.65))),f=new Face(e),up=top+2.4;

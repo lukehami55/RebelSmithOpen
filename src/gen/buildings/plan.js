@@ -397,6 +397,12 @@ function trade(records,places) {
       const t=tenant(sole.place);
       r.biz={anchor:t,tenants:[t],centre:'',fuel:Boolean(biz?.fuel) || sole.type==='fuel'};
       r.premises=sole.type;
+      // A pin on the lot can establish who occupies the showroom. It
+      // cannot establish a stock yard, a sign tower or rows of cars.
+      if (sole.type==='dealer' && sole.inferred) {
+        const tenant=biz?.anchor ?? (biz?.tenants.length===1?biz.tenants[0]:null);
+        r.salesOffice=r.f.area<300 || tenant?.place.id!==sole.place.id;
+      }
       if (sole.type==='clinic') r.clinic=true;
       continue;
     }
@@ -552,8 +558,10 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
-  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
-  const seenSide=kind==='house' && r.seenSide || streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  // A low clinic opens across its long side onto the patient lot.
+  const frontageKind=r.clinic && kind==='civic'?'pad':kind;
+  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
+  const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
@@ -574,7 +582,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
   if (r.premises==='library') p.branch='library';
-  if (r.premises==='storage' || r.premises==='dealer') p.premises=r.premises;
+  if (r.premises==='storage' || r.salesOffice) p.premises=r.premises;
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
