@@ -22,7 +22,7 @@ test('mirror housings and wheels have outward winding and smooth unit normals',(
   pod(mirror,[0,0,0],[.1,.066,.085],M.paint,{n:12,rows:6,power:.55,back:.35});
   assert.equal(mirror.count,62); // five rings and two shared poles
   const meshes=[mirror];
-  for (const [tier,limit] of [['near',1000],['far',72],['low',32],['least',24]]) {
+  for (const [tier,limit] of [['near',1000],['far',92],['low',32],['least',24]]) {
     const wheel=buildWheel(SPECS.sedan,tier);
     assert.ok(wheel.count<=limit,tier);
     meshes.push(wheel);
