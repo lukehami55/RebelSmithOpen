@@ -198,7 +198,7 @@ export function createWaterPrototypes(time) {
   for (const name of Object.keys(models)) {
     const range=RANGE[name];
     if (!range) continue; // only for modules that move their own
-    if (!shared.has(range)) shared.set(range,withDissolve(floatMaterial(time),range));
+    if (!shared.has(range)) shared.set(range,withDissolve(floatMaterial(time),range,shared));
     const geometry=boatGeometry(name),castShadow=/runabout|pontoon|fishing|cruiser|sailboat|canopy/.test(name),lid=BOAT.has(name)?boatLid(name):null;
     if (lid && !shared.has('lid'+range)) shared.set('lid'+range,lidMaterial(range));
     out[`${BOAT.has(name)?'boat':'water'}.${name}`]=lid?{parts:[{geometry,material:shared.get(range),castShadow},{geometry:lid,material:shared.get('lid'+range),castShadow:false,renderOrder:.5}],range}:{geometry,material:shared.get(range),range,castShadow};

@@ -1,7 +1,7 @@
 import {archStyle,churchLight,churchLights,churchSteps,pediment} from './sanctuary.js';
 import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
-import {classrooms,isSchool,schoolDoors,schoolRack} from './classrooms.js';
+import {classrooms,isSchool,schoolRows,schoolDoors,schoolRack} from './classrooms.js';
 import {falseFront} from './false-front.js';
 import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
@@ -9,6 +9,7 @@ import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnit
 import {pane,casing,OPEN} from './openings.js';
 import {emitShell,placement,FADE} from './shell.js';
 import {solid} from './roof.js';
+import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
@@ -110,7 +111,7 @@ export function schoolGym(p,random) {
 export function buildCivic(sink,p,tile,ctx,hall=null) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
   const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
-  const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
+  const floors=isSchool(p) && p.obs?.good?schoolRows(h):Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
@@ -130,16 +131,16 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   let entry=null;
   // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
   const school=isSchool(p),church=hall && p.worship?.top==='cross',arch=church && archStyle(p);
-  const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
+  const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || p.branch || p.clinic && A>1000 || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
-    const main=e===front && (n>2 || church && e.len>=8),service=!main && e.role==='rear' && e.len>9;
+    const main=e===front && (n>2 || (church || p.branch || p.clinic) && e.len>=8),service=!main && e.role==='rear' && e.len>9;
     const lobbyBank=main && school && grouped && e.len>12 && fh>=2.5 && !coveredAt(p,e,e.len/2);
-    const centre=main && grouped && (church || lobbyBank);
+    const centre=main && (grouped && (church || lobbyBank) || p.clinic && n%2===1);
     const door=main?centre?e.len/2:w*(mid+.5):service?e.len*.12+.7:null;
     const half=lobbyBank?(e.len>24?3:2):centre?1.24:main?Math.min(w*.45,1.9):.95;
     // Return the projecting water table at each jamb, clear of the doors.
@@ -179,27 +180,32 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
-        const hw=lobbyBank?Math.min(e.len*.38,5.55):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
+        const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.some(q=>!q.inferred);
+        let hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s),depth=covered?.18:tight?1.1:3;
         // A low portico may have less than a metre of rise. Keep its
         // soffit over the lintel and the ridge below the measured eave.
-        const cap=porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
-        const frame=porch || lobbyBank?rgb('#e5e1d6'):trim;
+        const columns=fullPortico && !tight && !covered && porticoFeet(e.F,s,hw,depth,floor,tile);
+        // Without four safe feet this is the original short canopy.
+        if (fullPortico && !columns) hw=Math.min(e.len*.4,3.6);
+        const cap=columns?top-.56:porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
+        const frame=porch || lobbyBank || p.clinic?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
-        if (lobbyBank) {
+        if (lobbyBank || p.clinic) {
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
-          if (!tight && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+          if (!tight && !covered && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
         }
         if (porch && !covered) {
-          pediment(bt,e.F,s,cap+.45,hw,depth,frame,top-cap-.5);
+          pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?1.45:top-cap-.5);
           if (cap-y>.86) churchLight(sink,e.F,s,y+.02,1.64,cap-y-.2,seed,frame,arch);
           churchSteps(bt,e,s,floor,depth,tile);
         }
-        if (!tight && !covered) for (const q of [-1,1]) {
+        if (columns) porticoColumns(bt,e.F,columns,depth,cap,frame);
+        else if (!tight && !covered) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
-          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank?frame:colour,[FINISH.concrete,0],'ud');
+          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
             box(bt,e.F,u-.3,u+.3,floor-.5,floor+.38,2.22,2.83,frame,[FINISH.concrete,0],'d');
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
@@ -224,7 +230,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   falseFront(sink,p,front,floor,pitch,colour);
   // On clear wall over the way in, or standing on the edge of its canopy.
   // A pin for a meeting or tenant does not rename a mapped branch.
-  const branch=b.kind==='library' || b.kind==='post_office';
+  const branch=p.branch==='library' || b.kind==='library' || b.kind==='post_office';
   if (school && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
   const name=church?plain(b.name):entry?((branch || school) && plain(b.name) || ownName(p)):'';
   if (school && entry) {
@@ -232,9 +238,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     schoolWarning(sink,tile,{x,z,dirX:front.nx,dirZ:front.nz});
   }
   if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
-  if (entry?.lobbyBank && name) {
+  if ((entry?.lobbyBank || p.clinic && entry) && name) {
     // Place letters on the fascia itself, below any gable or upper sash.
-    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
+    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,p.clinic?rgb('#194874'):[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
     if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.39,entry.top-.06,entry.depth+.035,0,name);
     else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   } else if (entry?.porch && name) {
@@ -277,39 +283,76 @@ export function buildChurch(sink,p,tile,ctx) {
   const {code,colour}=p.finish.church,solids=hall.pitch.solids,place=placement(reg.frame,floor);
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
+  // A projecting vestibule can own the entire ground floor of the
+  // gable. Find a continuous exposed wall at the end of the walk.
+  let entry=null;
+  for (const f of faces) if (f.side===p.front) for (const run of runs(f)) {
+    const len=run.s1-run.s0,c=(run.s0+run.s1)/2;
+    if (len<3 || Math.min(run.topAt(c-1.1),run.topAt(c+1.1))<2.85) continue;
+    const [x,,z]=place.face(f.line)(c,0),gap=p.door?Math.hypot(x-p.door.x,z-p.door.z):f.solid;
+    if (!entry || gap<entry.gap) entry={f,run,c,len,gap};
+  }
   for (const f of faces) {
     const F=place.face(f.line),s=solids[f.solid];
-    const entrance=f.side===p.front && f.solid===0?(f.spans[0].s0+f.spans.at(-1).s1)/2:null;
-    let entered=false;
+    const door=entry?.f===f?entry:null;
     for (const q of f.spans) {
       if (!q.ground || q.s1-q.s0<3) continue;
-      const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),gable=Math.abs(q.t0-q.t1)>1;
+      const n=Math.max(1,Math.round((q.s1-q.s0)/3.6));
       for (let i=0;i<n;i++) {
         const c=q.s0+(q.s1-q.s0)*(i+.5)/n,h=Math.min(s.eave-1.9,3.4);
-        if (gable && f.side===p.front || entrance!==null && Math.abs(c-entrance)<1.7) continue;
+        if (door && Math.abs(c-door.c)<2.45) continue;
         if (h>.8 && arch) churchLight(sink,F,c,1.1,1.12,h,(seed+i*7)&255,style.trim,arch);
         else if (h>.8) {pane(sink,F,c,1.1,.95,h,OPEN.casement+32,[.12,.1,.09],(seed+i*7)&255,.18);casing(sink,F,c,1.1,.95,h,{kind:'sill',colour:[.5,.48,.43]});}
       }
-      // A gable is split at the ridge. It has one doorway shared by both
-      // halves and a light above it only as tall as the wall can carry.
-      if (!entered && entrance!==null && entrance>=q.s0 && entrance<=q.s1+.1) {
-        entered=true;
-        const slope=(q.t1-q.t0)/(q.s1-q.s0),height=q.t0+(entrance-q.s0)*slope-.75*Math.abs(slope);
-        pane(sink,F,entrance,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
-        const porch=gable && p.worship?.top==='cross' && height>4.3 && entrance-f.spans[0].s0>2 &&
-          f.spans.at(-1).s1-entrance>2 && churchPorch(sink,F,entrance,tile,floor);
-        const sill=porch?4.05:3.3;
-        if (height>sill+.75) pane(sink,F,entrance,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
-      }
+    }
+    if (door) {
+      const {c,run,len}=door,height=Math.min(run.topAt(c-.75),run.topAt(c+.75));
+      const gable=run.parts.some(q=>Math.abs(q.t0-q.t1)>1);
+      pane(sink,F,c,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
+      const porch=gable && p.worship?.top==='cross' && height>4.3 && len>4 &&
+        churchPorch(sink,F,c,tile,floor,arch!=='pointed' && !hall.pieces.some(q=>!q.inferred)?s.eave:0,len);
+      // The main roof's eaves can cross a flush vestibule. Keep the
+      // light in the pediment clear of the fascia and porch below it.
+      const vestibule=gable && f.solid!==0;
+      const sill=Math.max(porch?porch+.25:3.3,vestibule?Math.max(s.eave,solids[0].eave)+.32:0);
+      if (height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(vestibule?1.05:2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
     }
   }
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
 }
 
-// A small pediment shelters the door of a gable-ended nave. Keep both
-// posts off paving for traffic and below the existing gable window.
-function churchPorch(sink,F,s,tile,floor) {
+// Check all four feet at the final setback. F can be in the nave's
+// floor frame or the street wall's world frame.
+function porticoFeet(F,s,w,d,base,tile) {
+  const feet=[];
+  for (const t of [-1,-.36,.36,1]) {
+    const u=s+t*(w-.43),[x,y,z]=F(u,base,d-.42),g=tile.height(x,z);
+    if (Math.abs(g-y)>.65 || /^(water|road|driveway|parking|building)$/.test(tile.surfaceAt?.(x,z))) return;
+    feet.push({u,base:base+g-y});
+  }
+  return feet;
+}
+function porticoColumns(T,F,feet,d,cap,cream) {
+  const stone=[FINISH.concrete,0];
+  for (const {u,base} of feet) {
+    const [x,y,z]=F(u,base,d-.42),top=F(u,cap,d-.42)[1],r=Math.min(.27,(top-y)*.037);
+    box(T,F,u-.32,u+.32,base-.24,base+.34,d-.74,d-.1,cream,stone,'d');
+    post(T,x,z,y+.32,top-.21,r,r*.82,10,cream,stone,false);
+    box(T,F,u-.32,u+.32,cap-.22,cap+.01,d-.74,d-.1,cream,stone,'u');
+  }
+}
+
+function churchPorch(sink,F,s,tile,floor,eave,len) {
   const w=1.77,d=1.65,T=sink.buf('bldgTrim'),cream=rgb('#ede9db'),stone=[FINISH.concrete,0];
+  if (eave>=5.5 && len>=12 && len<=24) {
+    const hw=Math.min(len*.42,7),cols=porticoFeet(F,s,hw,3,0,tile);
+    if (cols) {
+      porticoColumns(T,F,cols,3,eave-.56,cream);
+      box(T,F,s-hw,s+hw,eave-.56,eave-.11,0,3,cream,stone,'b');
+      pediment(T,F,s,eave-.11,hw,3,cream);
+      return eave+1.34;
+    }
+  }
   const at=(u,h,o)=>F(s+u,h,o);
   const feet=[];
   for (const k of [-1,0,1]) {
@@ -327,7 +370,7 @@ function churchPorch(sink,F,s,tile,floor) {
   for (const [a,b,h,j] of [[-w,0,3.04,3.8],[0,w,3.8,3.04]]) {
     polygon(T,[at(a,h,d),at(b,j,d),at(b,j,0),at(a,h,0)],rgb('#686663'),null,[FINISH.metal,0]);
   }
-  return true;
+  return 3.8;
 }
 
 export function buildBarn(sink,p,tile) {

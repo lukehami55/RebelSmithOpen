@@ -76,6 +76,8 @@ export class World {
     this.scene.add(this.root);
     this.openLanes=new Map(); // tile key -> lanes and walks with points there, whose ground has not arrived
     this.joints=new Map(); // junction links by id
+    this.ends=new Map(); // lane id -> the ids of the links that begin or end there
+    this.linked=0;
     this.network={lanes:[],links:[],walks:[],byId:new Map(),version:0};
     // One worker speaks to the services for all the others: src/data/net.js.
     this.netTries=0;
@@ -698,12 +700,13 @@ export class World {
       lane.tile=tile.key;
       lane.gone=false;
       byId.set(lane.id,lane);
-      if (lane.from) this.joints.set(lane.id,lane);
+      if (lane.from) this.hook(lane);
     }
     tile.laneIds=own.map(l=>l.id);
     // Links may arrive before or after the lanes they join.
-    const fresh=new Set(tile.laneIds);
-    for (const link of this.joints.values()) if (fresh.has(link.id) || fresh.has(link.from) || fresh.has(link.to)) {
+    const met=new Set();
+    for (const id of tile.laneIds) {if (this.joints.has(id)) met.add(id);for (const k of this.ends.get(id) ?? []) met.add(k);}
+    for (const link of [...met].map(id=>this.joints.get(id)).sort((a,b)=>a.nth-b.nth)) {
       const from=byId.get(link.from);
       if (from && !from.next.includes(link.id)) from.next.push(link.id);
       link.next=byId.has(link.to)?[link.to]:[];
@@ -729,6 +732,19 @@ export class World {
     open.delete(tile.key);
   }
 
+  /** A link is found by its own id and by the lanes it joins; nth: its turn among all of them. */
+  hook(link) {
+    link.nth=this.joints.get(link.id)?.nth ?? ++this.linked;
+    this.unhook(link.id);
+    this.joints.set(link.id,link);
+    for (const id of [link.from,link.to]) {const set=this.ends.get(id);if (set) set.add(link.id);else this.ends.set(id,new Set([link.id]));}
+  }
+  unhook(link) {
+    const l=this.joints.get(link);
+    if (!l) return;
+    this.joints.delete(link);
+    for (const id of [l.from,l.to]) {const set=this.ends.get(id);if (set?.delete(link) && !set.size) this.ends.delete(id);}
+  }
   /** A line that has gone waits for no ground. */
   forget(line) {
     line.gone=true;
@@ -738,15 +754,19 @@ export class World {
     }
   }
   unmergeLanes(tile) {
-    const {byId}=this.network,gone=new Set(tile.laneIds ?? []);
+    const {byId}=this.network,gone=new Set(tile.laneIds ?? []),led=new Set();
     for (const id of gone) {
       const lane=byId.get(id);
       if (!lane || lane.tile!==tile.key) {gone.delete(id);continue;}
       this.forget(lane);
+      // Who led there: the lane a link began at, and the links that ended at a lane.
+      const link=this.joints.get(id);
+      if (link) led.add(link.from);
+      for (const k of this.ends.get(id) ?? []) led.add(k);
       byId.delete(id);
-      this.joints.delete(id);
+      this.unhook(id);
     }
-    if (gone.size) for (const lane of byId.values()) if (lane.next.length && lane.next.some(id=>gone.has(id))) lane.next=lane.next.filter(id=>!gone.has(id));
+    for (const id of led) {const lane=byId.get(id);if (lane?.next.some(n=>gone.has(n))) lane.next=lane.next.filter(n=>!gone.has(n));}
     const walks=new Set(tile.walks);
     for (const walk of walks) this.forget(walk);
     this.network.walks=this.network.walks.filter(w=>!walks.has(w));
@@ -937,9 +957,9 @@ export class World {
 }
 
 /** Bytes of a tile's arrays. */
-function weightOf({meshes,instances,index,cover}) {
+function weightOf({meshes,instances,index,solid,cover}) {
   const size=a=>a?.byteLength ?? 0;
-  let n=size(index?.starts)+size(index?.data)+size(cover?.data);
+  let n=size(index?.starts)+size(index?.data)+size(solid?.starts)+size(solid?.data)+size(cover?.data);
   for (const m of meshes) {
     n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index);
     for (const a of Object.values(m.extra ?? {})) n+=size(a.array);

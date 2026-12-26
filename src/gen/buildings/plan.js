@@ -16,6 +16,8 @@ import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from '
 import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
 import {readRoof} from './read.js';
+import {roofUnder} from './roofmasses.js';
+import {decompose} from './wings.js';
 import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
@@ -43,7 +45,7 @@ import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
-import {churchEnd} from './sanctuary.js';
+import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
@@ -90,9 +92,11 @@ function features(b,ctx,shape,tile) {
   }
   const roads=ctx.roadsNear(x,z,REACH_ROAD+Math.max(m.len,10)/2);
   const main=roads.filter(r=>r.weight>=.35).sort((a,b2)=>a.d/a.weight-b2.d/b2.weight)[0];
+  let alike=0;
+  if (b.area>560 && b.area<1500) for (const q of ctx.nearBuildings(x,z,90)) if (q!==b && Math.hypot((q.box[0]+q.box[2])/2-x,(q.box[1]+q.box[3])/2-z)<90 && q.id!==b.id && !q.name && Math.abs(q.area-b.area)<b.area*.3) alike++;
   const aisles=ctx.aislesNear(b.box,20),zone=ctx.zoneAt(x,z),medianArea=median(areas);
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
-    round:round(b),zone,near:{count,medianArea,bigger,gap,touching},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
+    round:round(b),zone,near:{count,medianArea,bigger,gap,touching,alike},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
     alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.family ?? b.id))};
   let perimeter=0;
@@ -165,7 +169,7 @@ export function planBuildings(tile) {
     else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile) || arena(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
-  const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs);
+  const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs,false,tile.vectors.zones);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
   const records=[];
@@ -176,12 +180,13 @@ export function planBuildings(tile) {
     // Overture heights can themselves be derived from the old USGS cloud.
     const stale=absent.has(b.id) && !b.parts;
     if (stale) r.f.height=0;
-    r.b=b;r.f.downtown=downtown;
+    r.b=b;r.f.downtown=downtown;r.unseen=stale;
     r.reg=regularize(b.outer);
     if (r.reg.ring.length<3 || Math.abs(ringArea(r.reg.ring))<4) continue;
     if (!r.reg.orthogonal && b.area>70 && b.area<1400) skewed(r);
     r.reg.box=extentOf(r.reg.local);
     r.obs=stale?null:readRoof(tile.lidar?.roofs?.[b.id],r.reg.frame,b.area);
+    if (r.obs?.loose && b.area>60 && !b.parts) r.obs=roofUnder(r.obs,r.reg.orthogonal?decompose(r.reg.local)?.wings.map(w=>w.rect):null) ?? {...r.obs,loose:null};
     // A mast says nothing about the stands: the survey does.
     if (/^(stadium|grandstand)$/.test(b.kind) && b.parts?.length===1 && r.obs?.cells) {
       const ys=[...r.obs.cells.y].filter(v=>v===v).sort((m,n)=>m-n),top=ys[Math.floor(ys.length*.95)]-r.obs.ground;
@@ -196,6 +201,8 @@ export function planBuildings(tile) {
       // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
       if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
       if (!r.parts) r.f.height=attachedHeight(r.f,b);
+      // Crowns alone were seen where it stands: the map knows better how tall it is, and what was read there is no roof.
+      if (!r.parts && !r.obs.good && r.obs.confidence<.25 && b.height>0 && b.height<r.f.height*.7 && b.area<900) {r.f.height=b.height;r.f.seen=undefined;r.obs=null;r.crowns=true;}
     }
     if (r.parts) {
       // The largest masses say how tall it is, not its spire.
@@ -206,6 +213,11 @@ export function planBuildings(tile) {
     records.push(r);
   }
   markMobileHomes(records);
+  // Crowns over a home among homes the survey never saw were the wood that made way for it.
+  for (const r of records) if (r.crowns) {
+    const by=records.filter(q=>q!==r && q.b.area>85 && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<90);
+    if (by.length>2 && by.filter(q=>q.unseen || q.crowns).length>by.length*.6) r.unseen=true;
+  }
   // Some sources report heights far above any house. Trust the pattern, not the number.
   // Only house-sized buildings off the main streets are judged, and only they are corrected: a downtown block or a courthouse keeps its height.
   const homely=r=>!r.obs && r.f.height>0 && !r.f.levels && r.f.area>85 && r.f.area<480 && !r.f.downtown && !r.f.near.touching && !r.f.zone.commercial && !r.f.zone.industrial;
@@ -230,6 +242,16 @@ export function planBuildings(tile) {
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
   }
+  // Of a row nothing was measured in, the rows about it tell the floors.
+  const rows=records.filter(r=>/^(rowhouse|townhouse)$/.test(r.kind)),known=rows.filter(r=>r.obs?.good);
+  for (const r of rows) if (!r.obs) {
+    const by=known.filter(q=>Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<110);
+    if (by.length<3) continue;
+    r.f.rowPitched=by.filter(q=>!q.obs.flat).length>by.length*.7;
+    if (r.f.levels || r.f.height>0) continue;
+    const e=median(by.map(q=>q.obs.eave));
+    r.f.rowStoreys=e<4.4?1:e<7.4?2:3;
+  }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
   markStorage(records,tile.vectors.places ?? []);
@@ -239,7 +261,8 @@ export function planBuildings(tile) {
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
-  trade(records,tile.vectors.places ?? []);
+  // A congregation's own place record must not turn its hall into a shop.
+  trade(sites.size?records.filter(r=>!r.worship):records,tile.vectors.places ?? []);
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -292,6 +315,8 @@ function houseForms(records,tile) {
     // A count of floors says nothing of half floors.
     r.f.form=n>=2 && (form==='ranch' || !form)?'two':n===1 && (form==='two' || !form)?'ranch':form;
     if (r.f.form || n || r.obs || r.f.height>=2.4 && r.f.height<=12.5) return;
+    // Nothing stood there when the survey flew, so a height as tall as a house of two floors comes from a newer source than the survey.
+    if (r.unseen && r.b.height>=7.6 && r.b.height<13) {r.f.form='two';return;}
     const group=tile.housing?.at(r.f.x,r.f.z);
     if (group?.low!==undefined) r.f.form=usualForm(group,r.f.area,rng((r.f.seed^0x2b5f)>>>0)());
     // Of the small low houses of 1932 to 1958 where winters are cold, a good part had rooms under a steep roof.
@@ -396,6 +421,13 @@ function trade(records,places) {
       const t=tenant(sole.place);
       r.biz={anchor:t,tenants:[t],centre:'',fuel:Boolean(biz?.fuel) || sole.type==='fuel'};
       r.premises=sole.type;
+      // A pin on the lot can establish who occupies the showroom. It
+      // cannot establish a stock yard, a sign tower or rows of cars.
+      if (sole.type==='dealer' && sole.inferred) {
+        const tenant=biz?.anchor ?? (biz?.tenants.length===1?biz.tenants[0]:null);
+        r.salesOffice=r.f.area<300 || tenant?.place.id!==sole.place.id;
+      }
+      if (sole.type==='clinic') r.clinic=true;
       continue;
     }
     if (!biz) continue;
@@ -502,6 +534,11 @@ export function datedOf(f,built) {
   if (!built) return {year:f.year};
   return {...built,year:f.year,replaced:false,apart:Math.abs(f.year-built.year)>15};
 }
+/** What stands where the survey still saw a field or a wood was built after it, whatever the census says of the neighbours. */
+export function sinceSurvey(r,tile,built) {
+  const flown=tile.lidar?.year;
+  return r.unseen && !r.f.year && built && flown && built.year<=flown?{...built,year:flown+2,spread:Math.min(built.spread ?? 6,6),replaced:false}:built;
+}
 function eraOf(f,built) {
   if (built) return built.year<1946?'old':built.year<1980?'mid':'new';
   const m=f.near.medianArea || f.area;
@@ -550,12 +587,14 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
-  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(kind));
-  const seenSide=kind==='house' && r.seenSide || streetSide(kind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  // A low clinic opens across its long side onto the patient lot.
+  const frontageKind=r.clinic && kind==='civic'?'pad':kind;
+  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
+  const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
-  const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=datedOf(f,builtOf(f,tile.housing,ctx,shore)),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
+  const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=sinceSurvey(r,tile,datedOf(f,builtOf(f,tile.housing,ctx,shore))),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
   const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
@@ -571,6 +610,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
+  if (r.premises==='library') p.branch='library';
+  if (r.premises==='storage' || r.salesOffice) p.premises=r.premises;
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
@@ -625,7 +666,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     } else if (kind==='rowhouse') {
       const late=built?.year>=1965,[u0,v0,u1,v1]=reg.box,width=side%2?u1-u0:v1-v0;
       // Rows of touching houses share flat roofs and a cornice; free-standing narrow houses have gables.
-      const flat=obs?.good?obs.flat:f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
+      const flat=obs?.good?obs.flat:!f.rowPitched && f.near.touching && random()<(late?.12:district.group==='northeast'?.8:.5);
       if (form?form!=='flat':!flat) {
         const look=rowTypeLook(built?.year ?? 1920,district.group,f.fix,f.seed,{storeys:mass.storeys,width,clad:p.style.main==='brick'?'brick':'lap',seen:p.porchSeen});
         p.type=look.type;p.look=look;
@@ -659,6 +700,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       p.ringDoor={x,z,dirX:e.nx,dirZ:e.nz};
     }
   }
+  if (kind==='church' && !p.parts && p.portalEdge==null && f.area<=2200)
+    p.front=naveEnd(p,r.face.sides);
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
   p.garage=garageOf(p);

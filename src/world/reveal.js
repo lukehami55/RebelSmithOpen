@@ -85,6 +85,7 @@ export class Reveal {
     if (!next) return;
     // Only what will be in the picture: what lies behind is sent if the player ever turns to it.
     for (const mesh of next.group.children) mesh.visible=false;
+    this.world.near?.again(next);
     next.group.visible=true;
     const whole=least<0;
     this.staging={tile:next,wait:next.group.children.filter(m=>!m.userData.packet.fade && (whole || this.ahead(m.geometry.boundingSphere))),sent:[],textured:false,whole};
