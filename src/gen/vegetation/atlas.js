@@ -75,7 +75,8 @@ void main() {
   ${grown?`// Which leaves lie first and which last (sprays.js), as far as a texel still tells: how much of sun and sky finds each (glsl.js LIGHT).
   // And a whole twig is held to the sun or edge-on to it: from afar that is most of the light and dark in a crown (a: each its own).
   if (vTone.y>.5) held=.65+.7*vNeedle.y,first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).b-.2)*1.25,0.,1.);`:''}
-  colour=uMode<.5?vec4(sqrt(t.rgb*uDye*(held*(1.+1.9*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.2*first),0.,1.));
+  vec3 c=t.rgb*uDye;c*=mix(vec3(1.),c/max(max(c.r,max(c.g,c.b)),1e-3),max(0.,-first)*.7); // (what lies deep is lit through leaves)
+  colour=uMode<.5?vec4(sqrt(c*(held*(1.+1.9*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.6*first),0.,1.));
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 // 2x2 resolve weighted by coverage.
