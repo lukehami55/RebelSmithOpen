@@ -1,7 +1,7 @@
 import {archStyle,churchLight,churchLights,churchSteps,pediment} from './sanctuary.js';
 import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
-import {classrooms,isSchool,schoolDoors,schoolRack} from './classrooms.js';
+import {classrooms,isSchool,schoolRows,schoolDoors,schoolRack} from './classrooms.js';
 import {falseFront} from './false-front.js';
 import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
@@ -110,7 +110,7 @@ export function schoolGym(p,random) {
 export function buildCivic(sink,p,tile,ctx,hall=null) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
   const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
-  const floors=Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
+  const floors=isSchool(p) && p.obs?.good?schoolRows(h):Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
