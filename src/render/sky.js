@@ -2,7 +2,7 @@
 // relit by a table of twilight colours, down to stars and a moon. Ambient light, reflections, haze and the sun all come from
 // this one sky, and change with the hour, region and season.
 import * as THREE from 'three';
-import {look} from '../core/look.js';
+import {look,tone} from '../core/look.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
@@ -96,7 +96,7 @@ export function moonAt(hour,lat=40,phase=season(),lon=env.season.lon) {
 const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);return new THREE.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),-Math.cos(e)*Math.cos(a));};
 
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar,over;
+uniform sampler2D map;uniform float turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar,over,brim;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
@@ -141,6 +141,10 @@ vec3 skyColour(vec3 d){
 }`;
 
 const pictureOf=name=>SKIES[name].of ?? name;
+/** Exposure (view.js) times the street film's gain (camera-look.js STREET): what a light of one comes to on the film. */
+const BRIM=.92*1.77;
+/** How far a sky's clouds are too bright to the eye beside the street (1: all of what TONES.cloud takes). */
+const CLOUDED={broken:1,veil:.6,high:.3,fair:.3};
 /** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */
 function photoOf(name) {
   const {milk=0}=SKIES[name],own=PHOTOS[pictureOf(name)];
@@ -184,7 +188,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   let kind=SKIES.fair,photo=PHOTOS.fair,name='fair',turn=0;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(name)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},over:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},over:{value:0},brim:{value:0},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
@@ -192,6 +196,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       c*=1.+over*smoothstep(-.005,.06,d.y);
+      // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
+      if (brim>0.) {float full=dot(c,vec3(.2126,.7152,.0722))*brim-.8;if (full>0.) c*=(.8+full/(1.+full))/(.8+full);}
       if (night>.02) {
         // Stars sit on a fixed lattice of directions; their size never falls under a pixel, so they hold still.
         vec3 q=d*58.,id=floor(q),f=fract(q)-.5;
@@ -350,7 +356,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       u.contrast.value=contrast;
       // What the eye sees of a white sky, not what it lays on the ground: over a real street it is six or seven times as bright as
       // the road, ours was four; a camera set for the street then lets it go white.
-      u.over.value=look.has('sky')?(kind.seen ?? 0)*day:0;
+      u.over.value=look.has('sky')?(kind.seen ?? (kind.of || tone.cloud===1?0:(tone.cloud-1)*(CLOUDED[name] ?? 0)))*day:0;
+      u.brim.value=look.has('sky') && !kind.seen?airState.exposure*BRIM*day:0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);

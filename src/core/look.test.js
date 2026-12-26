@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PARTS,looks} from './look.js';
+import {PARTS,TONES,looks,tones} from './look.js';
 
 test('a look on trial is on only where a tester asks for it',()=>{
   assert.equal(looks('?look=camera').size,0);
@@ -11,7 +11,7 @@ test('a look on trial is on only where a tester asks for it',()=>{
 test('every part of the look can be taken away from the whole',()=>{
   assert.deepEqual([...looks('?qa&look=all')],PARTS);
   for (const part of PARTS) assert.deepEqual([...looks('?qa&look=all,-'+part)],PARTS.filter(p=>p!==part));
-  assert.deepEqual([...looks('?qa&look=all,-camera')],['roads','lawns','leaves','walls','shade','deep']);
+  assert.deepEqual([...looks('?qa&look=all,-camera')],['lawns','leaves','walls','flecks','shade','deep']);
 });
 test('the deeper shade leaves open ground alone and never lights anything up',async()=>{
   const {SHADE}=await import('../render/sky-shade.js'),s=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
@@ -22,4 +22,9 @@ test('the deeper shade leaves open ground alone and never lights anything up',as
     for (let x=0;x<=1.5;x+=.01) {const y=x*(least+(1-least)*s(a,b,x));assert.ok(y>=before-1e-9 && y<=x+1e-9);before=y;}
     assert.ok(least+(1-least)*s(a,b,1.1)>.999);
   }
+});
+test('tones are ones until the look is on, and a tester may try others',()=>{
+  assert.deepEqual(new Set(Object.values(tones('?qa&tone=leaf:.5'))),new Set([1]));
+  assert.deepEqual(tones('?qa&look=all'),TONES);
+  assert.deepEqual(tones('?qa&look=all&tone=leaf:.5,nothing:3'),{...TONES,leaf:.5});
 });

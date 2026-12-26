@@ -10,7 +10,7 @@ const NORMAL=['lawn','rough','soil','soil','rough','asphalt','concrete'];
 const SIZE=512;
 /** ?look=lawns: the scans of tools/ground_assets.py, in the places of the ones above: light over its own mean, a quarter of it, as a picture
  *  stores it. A lawn's layers hold the height of its tufts too. */
-export const LAWNS=look.has('lawns') && look.has('roads');
+export const LAWNS=look.has('lawns');
 const SCANS=['turf','straw','gravel','beach','litter','chips','slab'],TILTS=[null,null,'gravel','gravel','litter','chips','slab'],TALL=.05;
 /** Metres each of them covers. */
 export const SPAN=[1.4,2,2.25,2.2,2,2,2.4];
@@ -67,7 +67,7 @@ async function loadGrounds(renderer,base) {
   }
   const unique=[...new Set(NORMAL)],anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   const [stones,cracks,colors,normals]=await Promise.all([
-    look.has('roads')?stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())):null,
+    stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())),
     crackTexture(anisotropy),
     Promise.all(COLOR.map(n=>pixels(`${base}${n}-color.webp`,SIZE))),
     Promise.all(unique.map(n=>pixels(`${base}${n}-normal.webp`,SIZE))),
@@ -94,7 +94,7 @@ export function shedTexture(texture) {
   texture.onUpdate=()=>{texture.image.data=null;texture.onUpdate=null;};
   return texture;
 }
-/** Cover of one tile (four layers) or distant patch (three): see gen/ground/cover.js and gen/vegetation/ground-marks.js. */
+/** Cover of one tile (four layers) or distant patch (three), and one more where its slopes have the colour of their rock (gen/rock/country.js): see gen/ground/cover.js and gen/vegetation/ground-marks.js. */
 export function coverTexture(data,size) {
   return arrayTexture(data,size,Math.round(data.length/(size*size*4)),{wrap:THREE.ClampToEdgeWrapping,anisotropy:2});
 }

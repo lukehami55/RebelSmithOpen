@@ -26,11 +26,11 @@ const ON=asked();
  */
 const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
 /**
- * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. By day it is half as bright
- * again, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
+ * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. (Its brightness was set once more
+ * when roads, crowns and lawns had changed, by the levels of 156 street photographs.) By day it is brighter, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
  * where the old curve and this one then lie within two steps of 255 of each other.
  */
-export const STREET={...CINEMA,gain:2.33,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.68};
+export const STREET={...CINEMA,gain:1.77,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.895};
 /** Glass and white balance leave a slight cast on every photograph; ours were exactly neutral. About half of what the photographs have. */
 const CAST=ON.cast?[.965,1.015,.985]:[1,1,1];
 export const FILM=ON.set(ON.film?STREET:CINEMA);
@@ -89,7 +89,7 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {key:.134,part:.67,least:.5,most:1.63,street:1}});
+export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {key:.134,part:.67,least:.5,most:3,street:1}});
 /** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
 export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));

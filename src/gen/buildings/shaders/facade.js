@@ -26,7 +26,7 @@ const SURFACE=/* glsl */`
   vec2 fw=max(fwidth(st),vec2(1e-4));
   float px=max(fw.x,fw.y);
   // Wall surface.
-  vec3 wall=vTone;
+  vec3 wall=painted(vTone);
   float large=bNoise(st*.11+seed*57.)*.6+bNoise(st*.5+seed*31.)*.4;
   float tone=1.;
   gRough=.85;

@@ -34,6 +34,17 @@ function dummyOf(g) {
   }
   return d;
 }
+// To look every frame whether any of a thousand meshes' seven buffers was written since costs more than to draw them. So a buffer, and
+// the geometry that gives its buffers out, tells the member that holds it.
+const tell=o=>{if (o.holder) o.holder.sent=false;};
+{
+  const buffer=THREE.BufferAttribute.prototype,{set}=Object.getOwnPropertyDescriptor(buffer,'needsUpdate');
+  Object.defineProperty(buffer,'needsUpdate',{configurable:true,set(v) {set.call(this,v);tell(this);}});
+  for (const name of ['setAttribute','setIndex','deleteAttribute']) {
+    const own=THREE.BufferGeometry.prototype[name];
+    THREE.BufferGeometry.prototype[name]=function(...a) {tell(this);return own.apply(this,a);};
+  }
+}
 const EMPTY=new THREE.BufferGeometry(),PLAIN=new THREE.MeshBasicMaterial();
 
 export class Together {
@@ -57,6 +68,7 @@ export class Together {
     this.shelves.on=SHELVES;
     this.close=0; // from the eye to its near plane
     this.flat=new Float64Array(24); // the six planes of the view asked about
+    this.keys=new Float64Array(256);this.which=new Int32Array(256); // what gather() sorts by, and whom
     this.open=[]; // the shelves of the look being drawn
     this.casters=new Casters();
     this.casters.on=FLAT;
@@ -138,7 +150,7 @@ export class Together {
       if (!look) this.looks.set(k,look=this.look(mesh,own));
     } while (own?.uniforms && !this.follow(look,own.uniforms.cover?.value));
     // The far country's arrays are let go of once sent: what is asked of them is kept.
-    const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,names:[],buffers:[],versions:[],arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
+    const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,buffers:[],dummy:null,arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
     const {members}=look,at=members.length*4,{center:c,radius}=g.boundingSphere;
     if (look.balls.length<at+4) {const b=new Float64Array(at*2+64),s=new Uint8Array(b.length/4);b.set(look.balls);look.balls=b;s.set(look.sent);look.sent=s;}
     look.sent[members.length]=0;
@@ -170,6 +182,7 @@ export class Together {
     const member=this.members.get(geometry);
     if (!member) return;
     geometry.removeEventListener('dispose',this.gone);
+    this.free(member);
     this.members.delete(geometry);
     this.shelves.drop(member);
     const {members,lent,balls,sent}=member.look,i=members.indexOf(member),end=members.length-1,s=lent.indexOf(member);
@@ -226,7 +239,7 @@ export class Together {
       return false;
     }
     if (look.free) {look.free=false;for (const m of members) m.mesh.layers.mask=0;}
-    let w=0;
+    let w=0,n=0,{keys,which}=this;
     for (let i=0;i<lent.length;i++) {const m=lent[i];if (m.alone===frame) lent[w++]=m;else m.mesh.layers.mask=0;}
     lent.length=w;
     for (let k=0;k<6;k++) {const {normal:n,constant}=p[k];flat[k*4]=n.x;flat[k*4+1]=n.y;flat[k*4+2]=n.z;flat[k*4+3]=constant;}
@@ -255,39 +268,55 @@ export class Together {
       if (takes && !takes(m,z)) continue;
       // As three draws them: nearest first, so that what lies behind is not shaded; what is seen through, farthest first; and the
       // tiles' own ground, of which each has its material, tile by tile (two tiles meet at one depth along their edge).
-      const key=blend?-z:m.own?m.material.id ?? m.material[0].id:z;
-      let at=list.length;
-      while (at>0 && list[at-1].z>key) {list[at]=list[at-1];at--;}
-      m.z=key;list[at]=m;
+      if (n===keys.length) {const more=new Float64Array(n*2);more.set(keys);keys=this.keys=more;const turns=new Int32Array(n*2);turns.set(which);which=this.which=turns;}
+      keys[n]=blend?-z:m.own?m.material.id ?? m.material[0].id:z;which[n++]=i;
     }
-    if (!list.length) return false;
-    const first=list[0].mesh;
-    proxy.geometry=dummyOf(first.geometry);
+    if (!n) return false;
+    this.put(n);
+    for (let i=0;i<n;i++) list[i]=members[which[i]];
+    const [{mesh:first}]=list;
+    proxy.geometry=list[0].dummy ??=dummyOf(first.geometry);
     proxy.material=Array.isArray(first.material)?first.material[0]:first.material;
     return true;
+  }
+  /** The first n of which, by their keys; those of one key as they came. In numbers alone: a look may have hundreds in view. */
+  put(n) {
+    const {keys,which}=this;
+    for (let i=1;i<n;i++) {
+      const key=keys[i];
+      if (keys[i-1]<=key) continue;
+      let lo=0,hi=i-1;
+      while (lo<hi) {const mid=lo+hi>>1;if (keys[mid]>key) hi=mid;else lo=mid+1;}
+      const w=which[i];
+      if (i-lo>24) {keys.copyWithin(lo+1,lo,i);which.copyWithin(lo+1,lo,i);} else for (let k=i;k>lo;k--) {keys[k]=keys[k-1];which[k]=which[k-1];}
+      keys[lo]=key;which[lo]=w;
+    }
   }
   /** Is all a mesh holds on the card as it stands? */
   clean(m,g) {
     if (!m.sent || g!==m.geometry || m.mesh.material!==m.material) return false;
-    const {buffers,versions,names}=m;
-    if (g.index!==buffers[0] || g.index.version!==versions[0]) return false;
-    for (let i=0;i<names.length;i++) {const a=g.attributes[names[i]];if (a!==buffers[i+1] || a.version!==versions[i+1]) return false;}
     return !m.own || this.picture(m.own.cover.value);
   }
+  /** Asked of three once a frame: a tile's dozen grounds have one. */
   picture(texture) {
+    if (texture.held===this.frame) return true;
     const p=this.renderer.properties.get(texture);
-    return p.__webglTexture!==undefined && p.__version===texture.version;
+    if (p.__webglTexture===undefined || p.__version!==texture.version) return false;
+    texture.held=this.frame;
+    return true;
   }
   /** three draws it this frame and so sends it: from the next it is as it is now. */
   note(m,g) {
     this.shelves.drop(m);
     m.turn++;m.quiet=0;m.shut=false;
     m.sent=true;m.material=m.mesh.material;
-    m.names=Object.keys(g.attributes);
-    m.buffers=[g.index,...m.names.map(n=>g.attributes[n])];
-    m.versions=m.buffers.map(b=>b.version);
-    m.arrays.length=0;
+    this.free(m);
+    m.buffers=[g,g.index,...Object.values(g.attributes)];
+    // One that another mesh holds too would tell only one of them: this one stays with three.
+    for (const b of m.buffers) if (b.holder && b.holder!==m) m.sent=false;else b.holder=m;
+    m.arrays.length=0;m.dummy=null;
   }
+  free(m) {for (const b of m.buffers) if (b.holder===m) b.holder=null;m.buffers.length=0;}
   draw(part,list,camera,scene,geometry,material) {
     if (!list.length) return;
     const {gl,renderer,stats,open}=this,{proxy}=part,program=renderer.properties.get(material).currentProgram,render=renderer.info.render;

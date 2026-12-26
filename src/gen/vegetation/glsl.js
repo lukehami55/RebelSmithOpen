@@ -1,6 +1,8 @@
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
-import {look} from '../../core/look.js';
+import {look,tone} from '../../core/look.js';
+/** What a leaf gives back under the street camera (core/look.js TONES). */
+const LEAF_TONE=tone.leaf===1?'':`*mix(1.,${tone.leaf.toFixed(3)},vegLeaf)`;
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
@@ -216,6 +218,9 @@ vec3 vegSky(vec3 n) {
 
 // Leaf lighting: wrapped diffuse on a bent normal, light through the leaf toward
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
+/** How light the leaves of trees and bushes are, near and far alike: the one number to set when the camera's exposure changes. It scales all
+ *  they send to the eye, so colour, glints and the depth of a crown stay as they are. */
+export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
@@ -243,6 +248,9 @@ float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
+// (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
+vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
+float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf}),vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -272,14 +280,19 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
   #ifdef VEG_GROWN
   // Its wax shows the sun.
-  float half_=saturate(dot(vegFace,normalize(directLight.direction+geometryViewDir))),shine=pow(half_,18.);
-  float wax=vegGloss*(.15*shine+.4*shine*shine*shine*shine)*found*saturate(held*4.)*vegLeaf;
+  // Little of it when the sun is behind the eye, much where it grazes them.
+  vec3 midway=directLight.direction+geometryViewDir;midway*=inversesqrt(max(dot(midway,midway),1e-6));
+  float half_=saturate(dot(vegFace,midway)),shine=pow(half_,18.);
+  float wax=vegGloss*(.09*shine+.16*shine*shine*shine*shine)*(1.+5.*pow4(1.-saturate(dot(geometryViewDir,midway))))*found*saturate(held*4.)*vegLeaf;
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
-  wax=mix(wax,.02*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
+  wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
   vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
+#endif
+#ifdef VEG_GROWN
+  light=vegPale(light)*vegBright();sheen*=vegBright();
 #endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
@@ -303,11 +316,12 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
-  own=pow(own,vec3(1.35)); // (through more than one)
+  own=vegPale(pow(max(own,0.),vec3(1.35))); // (through more than one)
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
+  // (Two unit vectors can give a hair more than one, a root of less than nothing is no number, and the glow spreads one such pixel to a black square.)
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
-  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(1.-abs(dot(vegFace,geometryViewDir)),5.),.05*vegGlint,vegMany);
-  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin);
+  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.),.05*vegGlint,vegMany);
+  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
   sky*=mix(vec3(1.),own,deep);
 #else
   sky*=mix(1.,1.55-1.1*vegBury,vegLeaf);
@@ -317,16 +331,18 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // Normals in the light loop are in view space. Use world up even when the camera pitches.
   float up=dot(geometryNormal,viewMatrix[1].xyz);
   #ifdef VEG_GROWN
-  // So has what the sun sends on from leaf to leaf, and it too gets less far in.
-  sky+=directionalLights[0].color*mix(vec3(.3),mix(vec3(1.),own,.75)*(1.9-1.3*vegBury),vegLeaf)*(mix(.3,1.,open)*(.03+.14*vegAo)*(.7+.3*up));
+  // So has what the sun sends on from leaf to leaf, and it too gets less far in. A low sun stays in the first trees and houses it meets: along a
+  // street in the evening the crowns stand dark over the paler road.
+  float high=mix(.3,1.,smoothstep(.02,.5,dot(directionalLights[0].direction,viewMatrix[1].xyz)));
+  sky+=directionalLights[0].color*high*mix(vec3(.3),mix(vec3(1.),own,.75)*(1.9-1.3*vegBury),vegLeaf)*(mix(.3,1.,open)*(.03+.14*vegAo)*(.7+.3*up));
   #else
   sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
+  reflectedLight.indirectDiffuse+=sky*vegBright()*BRDF_Lambert(vegPale(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz)))));
 #else
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo))${LEAF_TONE};
 #endif
 }
 #undef RE_Direct

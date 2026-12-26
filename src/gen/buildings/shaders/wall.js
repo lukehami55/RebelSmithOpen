@@ -29,7 +29,7 @@ const SURFACE=/* glsl */`
   float px=max(fw.x,fw.y);
   // Joints are about a centimetre: their bevels vanish before they are thinner than a pixel.
   float joint=1.-smoothstep(.003,.0095,px);
-  vec3 base=vTone;
+  vec3 base=painted(vTone);
   float large=bNoise(p*vec2(.17,.11)+seed*57.)*.6+(px<.5?bNoise(p*.77+seed*31.):.5)*.4;
   float fine=px<.03?bNoise(p*38.):.5;
   float tone=1.;

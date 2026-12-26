@@ -656,6 +656,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     return best;
   }
 
+  /** Is a lane still one of the index's? Asked once of each lane until the lanes change. */
+  const here=lane=>{if (index.byId.get(lane.id)!==lane) return false;lane.hereAt=index.rebuilt;return true;};
   /** own: the player's vehicles near here, walker: {x,z,...}|null, people: [{x,z}] near. */
   function update(dt,time,{own=[],driving,walker,people,hazards=[]}) {
     if (!enabled) return;
@@ -731,7 +733,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       if (car.mode==='fuel') {if (d>SIM+40) drop(car); else sync(car);continue;}
       if (car.mode==='lot') {sync(car);continue;}
       if (car.mode==='towed') continue; // posed with its tractor
-      if (car.lane && car.mode==='drive' && !car.lane.temp && index.byId.get(car.lane.id)!==car.lane) { // its tile left
+      if (car.lane && car.mode==='drive' && !car.lane.temp && car.lane.hereAt!==index.rebuilt && !here(car.lane)) { // its tile left
         if (!seen(car)) {retire(car);continue;}
         car.awaySince=null;sync(car);continue;
       }

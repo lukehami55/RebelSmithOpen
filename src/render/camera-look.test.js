@@ -27,6 +27,6 @@ test('a street camera weighs the street, not the sky',()=>{
 test('after dark the street film gives back the light it takes by day',()=>{
   const curve=(f,g=1)=>x=>{const w=f.white**f.power,a=(x*f.gain*g)**f.power;return a*(1+f.middle**f.power/w)/(a+f.middle**f.power);},screen=v=>255*Math.min(1,v)**(1/2.2);
   for (let x=.01;x<.4;x*=1.3) assert.ok(Math.abs(screen(curve(STREET,STREET.night)(x))-screen(curve(FILM)(x)))<3,`${x}`);
-  assert.ok(curve(STREET)(.12)>1.5*curve(FILM)(.12));
+  assert.ok(curve(STREET)(.12)>1.05*curve(FILM)(.12));
   assert.match(filmGLSL(STREET),/dark = smoothstep/);assert.doesNotMatch(filmGLSL(STREET,[.955,1.02,.98]),/NaN|undefined/);
 });

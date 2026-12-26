@@ -7,6 +7,7 @@ import {coverTexture} from '../render/textures.js';
 import {grassGround,sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
+import {FarIndex} from './far-index.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
 import {Reveal} from './reveal.js';
@@ -76,6 +77,8 @@ export class World {
     this.scene.add(this.root);
     this.openLanes=new Map(); // tile key -> lanes and walks with points there, whose ground has not arrived
     this.joints=new Map(); // junction links by id
+    this.ends=new Map(); // lane id -> the ids of the links that begin or end there
+    this.linked=0;
     this.network={lanes:[],links:[],walks:[],byId:new Map(),version:0};
     // One worker speaks to the services for all the others: src/data/net.js.
     this.netTries=0;
@@ -91,10 +94,6 @@ export class World {
       distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
     this.workers=this.generation.tiles;
     this.distance=this.generation.distance;
-    // A first view needs six to nine tiles. While the player waits there is a worker for each where the machine has the cores and the
-    // memory: the second tile of one worker came as late again as the first (busy PC, Naperville: six at 72 s, the last three at 124).
-    this.extras=cores>11 && !(navigator.deviceMemory<=4)?3:0;
-    this.builders=this.workers;
     this.scoutWorker=this.generation.scout;
     this.scouts=this.generation.scouts;
     this.depth=3; // tiles one worker has in hand: two arriving while one is built
@@ -112,6 +111,7 @@ export class World {
     this.queue=[];
     this.castersDirty=false;
     this.near=new NearDetail(this);
+    this.farIndex=new FarIndex();
     this.stages=new Stages(this);
     this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
@@ -173,8 +173,8 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    this.settings={type:'reset',assetBase,visit,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
-    for (const worker of [...this.builders,...this.distance,...this.scouts]) worker.postMessage(this.settings);
+    const settings={type:'reset',assetBase,visit,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
+    for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage(settings);
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
     this.leaving=[];
@@ -266,16 +266,10 @@ export class World {
       this.net.postMessage({type:'stats'});
     }
     // What to make next hardly changes from one frame to the next: it is thought about again when something came, or after a moment.
-    // Not before the page draws: on a slow machine three more to start would hold up all the others.
-    if (this.quick && this.extras && this.builders===this.workers) {
-      const extra=this.generation.hire(this.extras);
-      for (const worker of extra) worker.postMessage(this.settings);
-      this.builders=[...this.workers,...extra];
-      this.told=null;this.tell(ahead);
-    }
     if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
+    this.farIndex.update(this.eye ?? {x,y:0,z});
     this.stages.update(this.eye ?? {x,y:0,z});
     // During play keep installation and listeners on separate frames.
     const idle=!this.fresh && !this.queue.length;
@@ -347,23 +341,17 @@ export class World {
     // Only what the player waits for is under way now: spread evenly, before its sources are here.
     if (!held) this.moved=null;
     else if ([...only].every(k=>this.tiles.has(k) || this.pending.has(k))) {
-      const next=overfull([...this.pending.values()].filter(p=>only.has(p.key)),this.builders.length,this.moved ??= new Set());
-      if (next) {this.moved.add(next.job.key);this.handOn(next.job,next.worker,now);}
+      const next=overfull([...this.pending.values()].filter(p=>only.has(p.key)),this.workers.length,this.moved ??= new Set());
+      if (next) {this.moved.add(next.race?`race ${next.job.key}`:next.job.key);this.handOn(next.job,next.worker,now,next.race);}
     }
-    // The player is in, and those who came to help have done.
-    if (!this.quick && this.builders!==this.workers && ![...this.pending.values()].some(p=>p.worker>=this.workers.length && p.stage!=='done')) {
-      this.generation.dismiss();
-      this.builders=this.workers;
-      this.leaving=[];
-    }
-    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>now-l.at<OVERLAP || void this.builders[l.worker].postMessage({type:'cancel',key:l.key}));
+    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>l.race || now-l.at<OVERLAP || void this.workers[l.worker].postMessage({type:'cancel',key:l.key}));
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
       const fail=this.failed.get(t.key);
       return !fail || now-fail.at>restAfter(fail.count);
     });
-    const loads=this.builders.map(()=>0),most=held?Math.max(this.depth,Math.ceil(only.size/this.workers.length)):this.depth; // all the awaited may ask at once
+    const loads=this.workers.map(()=>0),most=held?Math.max(this.depth,Math.ceil(only.size/this.workers.length)):this.depth; // all the awaited may ask at once
     const installing=installingKeys(this.queue,this.quick,most*loads.length);
     for (const p of this.pending.values()) if (p.worker>=0 && !installing?.has(p.key) && (!held || only.has(p.key))) loads[p.worker]++;
     // Workers and the picture share one memory and slow each other: while nothing is wanted within four times the work of a tile,
@@ -374,17 +362,16 @@ export class World {
       for (const p of this.pending.values()) if (p.stage!=='done') soonest=Math.min(soonest,etaTo(p.tx,p.tz,player));
       easy=soonest>4+this.making*4;
     }
-    if (easy!==Boolean(this.easy)) {this.easy=easy;for (const worker of this.builders) worker.postMessage({type:'ease',on:easy});}
+    if (easy!==Boolean(this.easy)) {this.easy=easy;for (const worker of this.workers) worker.postMessage({type:'ease',on:easy});}
     // A tile that is wanted sooner takes the place of one under way far off; at speed the last place in each worker is kept for the way.
     // Not more places at speed, and no tile beside the way given up for one on it: on a two-core laptop both only had workers read and
     // decode sources for tiles they then dropped (drone at 58 m/s: 61-64 tiles given up, 8-9 of 20 late within 150 m; without: 2-4, 2-3).
     const fast=sideWait(Math.hypot(player.vx,player.vz))>0,way=fast?open.find(t=>t.way):null;
     const wide=most;
-    if (open.length && loads.every((n,i)=>n>=most || i>=this.workers.length)) {
+    if (open.length && loads.every(n=>n>=most)) {
       const worst=worstJob(this.pending.values(),player,(sched('margin')?open[0]:way ?? open[0]).eta,sched('margin')?8:12,false);
       if (worst && !this.reserved?.has(worst.key)) {this.cancel(worst,'worst',player);loads[worst.worker]--;}
     }
-    const crew=loads.map((n,i)=>i<this.workers.length?n:Infinity);
     for (const next of open) {
       const kept=this.shelf.take(next.key);
       if (kept) {
@@ -392,12 +379,12 @@ export class World {
         this.queue.push(kept);
         continue;
       }
-      const worker=chooseWorker(next.tx,next.tz,held?loads:crew,this.homes,fast && !sched('last')?next.way?wide:most-1:most,this.quick?0:1);
+      const worker=chooseWorker(next.tx,next.tz,loads,this.homes,fast && !sched('last')?next.way?wide:most-1:most,this.quick?0:1);
       if (worker<0) continue;
-      loads[worker]++;crew[worker]++;
+      loads[worker]++;
       rememberRecent(this.homes,blockOf(next.tx,next.tz),worker,256);
       this.pending.set(next.key,{...next,worker,at:now,stage:'sent'});
-      this.builders[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0,arriving:this.quick});
+      this.workers[worker].postMessage({type:'load',key:next.key,tx:next.tx,tz:next.tz,way:next.way,origin:this.origin,epoch:this.epoch,allow:this.resigned(next.key,now),stages:STAGED?2:0,arriving:this.quick});
     }
     // What the first view shows has the line to itself until its sources are here, or while a slow service is all that it waits for.
     const spare=held && this.idles>2;
@@ -473,31 +460,37 @@ export class World {
     return Boolean(fail && now-fail.since>LIMIT);
   }
   /** An awaited tile goes from its worker to another. The first gives it up only a moment later: by then the other
-   *  has asked for the same photographs, or these requests would be broken off and begun again. */
-  handOn(job,worker,now) {
+   *  has asked for the same photographs, or these requests would be broken off and begun again. race: it keeps it until one
+   *  of the two begins to build. */
+  handOn(job,worker,now,race=false) {
     const {key,tx,tz,way}=job;
-    this.leaving.push({key,worker:job.worker,at:now});
+    this.leaving.push({key,worker:job.worker,at:now,race});
     this.pending.set(key,{...job,worker,stage:'sent'});
-    this.builders[worker].postMessage({type:'load',key,tx,tz,way,origin:this.origin,epoch:this.epoch,allow:this.resigned(key,now),stages:STAGED?2:0,arriving:this.quick});
+    this.workers[worker].postMessage({type:'load',key,tx,tz,way,origin:this.origin,epoch:this.epoch,allow:this.resigned(key,now),stages:STAGED?2:0,arriving:this.quick});
   }
   /** Is this word of a tile from the worker it was taken from? Had that one made it meanwhile after all, the other can stop. */
   fromLeft(data,slot) {
-    const i=this.leaving?.findIndex(l=>l.key===data.key && this.builders[l.worker]===slot) ?? -1;
+    const i=this.leaving?.findIndex(l=>l.key===data.key && this.workers[l.worker]===slot) ?? -1;
     if (i<0 || !/^(stage|failed|tile)$/.test(data.type)) return false;
-    if (data.type==='stage') return true;
+    const [left]=this.leaving.slice(i),other=this.pending.get(data.key);
+    if (data.type==='stage' && !(left.race && data.stage==='build' && other?.worker>=0)) return true;
     this.leaving.splice(i,1);
     if (data.type==='failed') return true;
-    const other=this.pending.get(data.key);
-    if (other?.worker>=0) this.builders[other.worker].postMessage({type:'cancel',key:data.key});
+    if (data.type==='stage') { // it had its turn first after all
+      this.workers[other.worker].postMessage({type:'cancel',key:data.key});
+      other.worker=left.worker;
+      return false;
+    }
+    if (other?.worker>=0) this.workers[other.worker].postMessage({type:'cancel',key:data.key});
     return false;
   }
   cancel(job,why='',player=null) {
     this.pending.delete(job.key);
-    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>l.key!==job.key || void this.builders[l.worker].postMessage({type:'cancel',key:l.key}));
+    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>l.key!==job.key || void this.workers[l.worker].postMessage({type:'cancel',key:l.key}));
     if (this.cancels.length<2000) this.cancels.push({key:job.key,stage:job.stage,way:job.way,ms:Math.round(performance.now()-job.at),why,
       gap:player?Math.round(gapTo(player.x,player.z,job.tx,job.tz)):null,eta:player?+etaTo(job.tx,job.tz,player).toFixed(1):null,at:Math.round(performance.now())});
     this.wasted=(this.wasted ?? 0)+1;
-    this.builders[job.worker]?.postMessage({type:'cancel',key:job.key});
+    this.workers[job.worker]?.postMessage({type:'cancel',key:job.key});
   }
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
@@ -507,7 +500,7 @@ export class World {
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.builders,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data,slot=null) {
@@ -525,6 +518,12 @@ export class World {
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (slot && this.fromLeft(data,slot)) return;
+    const left=this.leaving?.findIndex(l=>l.race && l.key===data.key) ?? -1;
+    if (left>=0 && (data.type!=='stage' || data.stage==='build')) { // the second worker has begun, or can not
+      const [{worker}]=this.leaving.splice(left,1),p=this.pending.get(data.key);
+      if (data.type==='failed' && p) {Object.assign(p,{worker,stage:'evidence'});return;}
+      this.workers[worker].postMessage({type:'cancel',key:data.key});
+    }
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
       if ((this.failedLog ??=[]).length<500) this.failedLog.push({key:data.key,at:Math.round(performance.now()),message:String(data.message).slice(0,200)});
@@ -600,7 +599,7 @@ export class World {
     if (packet.uv) g.setAttribute('uv',new THREE.BufferAttribute(packet.uv,2));
     if (packet.color) g.setAttribute('color',new THREE.BufferAttribute(packet.color,packet.colorSize ?? 3,!(packet.color instanceof Float32Array)));
     for (const [name,a] of Object.entries(packet.extra ?? {})) g.setAttribute(name,new THREE.BufferAttribute(a.array,a.itemSize,Boolean(a.normalized)));
-    g.setIndex(new THREE.BufferAttribute(packet.index,1));
+    g.setIndex(new THREE.BufferAttribute(packet.far?FarIndex.of(packet):packet.index,1));
     const [x0,y0,z0,x1,y1,z1]=packet.bounds;
     g.boundingBox=new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
     g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -611,6 +610,7 @@ export class World {
     g.attributes.position.onUpload(()=>{mesh.userData.sent=true;});
     mesh.userData.lod=packet.lod;
     mesh.userData.packet=packet;
+    if (packet.far) this.farIndex.join(mesh,packet);
     mesh.renderOrder=ORDER[packet.material] ?? 0;
     this.together?.join(mesh);
     return mesh;
@@ -716,12 +716,13 @@ export class World {
       lane.tile=tile.key;
       lane.gone=false;
       byId.set(lane.id,lane);
-      if (lane.from) this.joints.set(lane.id,lane);
+      if (lane.from) this.hook(lane);
     }
     tile.laneIds=own.map(l=>l.id);
     // Links may arrive before or after the lanes they join.
-    const fresh=new Set(tile.laneIds);
-    for (const link of this.joints.values()) if (fresh.has(link.id) || fresh.has(link.from) || fresh.has(link.to)) {
+    const met=new Set();
+    for (const id of tile.laneIds) {if (this.joints.has(id)) met.add(id);for (const k of this.ends.get(id) ?? []) met.add(k);}
+    for (const link of [...met].map(id=>this.joints.get(id)).sort((a,b)=>a.nth-b.nth)) {
       const from=byId.get(link.from);
       if (from && !from.next.includes(link.id)) from.next.push(link.id);
       link.next=byId.has(link.to)?[link.to]:[];
@@ -747,6 +748,19 @@ export class World {
     open.delete(tile.key);
   }
 
+  /** A link is found by its own id and by the lanes it joins; nth: its turn among all of them. */
+  hook(link) {
+    link.nth=this.joints.get(link.id)?.nth ?? ++this.linked;
+    this.unhook(link.id);
+    this.joints.set(link.id,link);
+    for (const id of [link.from,link.to]) {const set=this.ends.get(id);if (set) set.add(link.id);else this.ends.set(id,new Set([link.id]));}
+  }
+  unhook(link) {
+    const l=this.joints.get(link);
+    if (!l) return;
+    this.joints.delete(link);
+    for (const id of [l.from,l.to]) {const set=this.ends.get(id);if (set?.delete(link) && !set.size) this.ends.delete(id);}
+  }
   /** A line that has gone waits for no ground. */
   forget(line) {
     line.gone=true;
@@ -756,15 +770,19 @@ export class World {
     }
   }
   unmergeLanes(tile) {
-    const {byId}=this.network,gone=new Set(tile.laneIds ?? []);
+    const {byId}=this.network,gone=new Set(tile.laneIds ?? []),led=new Set();
     for (const id of gone) {
       const lane=byId.get(id);
       if (!lane || lane.tile!==tile.key) {gone.delete(id);continue;}
       this.forget(lane);
+      // Who led there: the lane a link began at, and the links that ended at a lane.
+      const link=this.joints.get(id);
+      if (link) led.add(link.from);
+      for (const k of this.ends.get(id) ?? []) led.add(k);
       byId.delete(id);
-      this.joints.delete(id);
+      this.unhook(id);
     }
-    if (gone.size) for (const lane of byId.values()) if (lane.next.length && lane.next.some(id=>gone.has(id))) lane.next=lane.next.filter(id=>!gone.has(id));
+    for (const id of led) {const lane=byId.get(id);if (lane?.next.some(n=>gone.has(n))) lane.next=lane.next.filter(n=>!gone.has(n));}
     const walks=new Set(tile.walks);
     for (const walk of walks) this.forget(walk);
     this.network.walks=this.network.walks.filter(w=>!walks.has(w));
@@ -955,11 +973,11 @@ export class World {
 }
 
 /** Bytes of a tile's arrays. */
-function weightOf({meshes,instances,index,cover}) {
+function weightOf({meshes,instances,index,solid,cover}) {
   const size=a=>a?.byteLength ?? 0;
-  let n=size(index?.starts)+size(index?.data)+size(cover?.data);
+  let n=size(index?.starts)+size(index?.data)+size(solid?.starts)+size(solid?.data)+size(cover?.data);
   for (const m of meshes) {
-    n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index);
+    n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index)+size(m.far);
     for (const a of Object.values(m.extra ?? {})) n+=size(a.array);
     if (m.folded) n+=foldedBytes(m.folded);
   }

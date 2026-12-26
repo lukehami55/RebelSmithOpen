@@ -12,7 +12,7 @@ const driver=()=>({id:0,lane:null,prev:null,next:null,s:0,v:0,a:0,len:0,spec:nul
   scanAt:undefined,scanVersion:undefined,scannedLane:undefined,stop:undefined,served:undefined,stopsServed:undefined,boarded:undefined,empty:undefined,kept:undefined,gone:undefined,air:undefined,tumble:undefined,deserted:undefined});
 const lane=()=>({id:undefined,points:undefined,speed:undefined,width:undefined,cls:undefined,next:undefined,control:undefined,stopAt:undefined,turn:undefined,level:undefined,junction:undefined,to:undefined,name:undefined,
   left:undefined,right:undefined,signal:undefined,minor:undefined,aadt:undefined,freeway:undefined,link:undefined,oneway:undefined,count:undefined,rank:undefined,edge:undefined,density:undefined,
-  cum:null,length:0,limit:null,raw:null,cars:null,nextLanes:null,prevLanes:null,isLink:false,temp:undefined,entry:undefined,bridged:undefined,over:undefined,
+  cum:null,length:0,limit:null,raw:null,cars:null,nextLanes:null,prevLanes:null,isLink:false,temp:undefined,entry:undefined,bridged:undefined,over:undefined,alone:undefined,hereAt:undefined,
   _at:undefined,_of:undefined,_named:undefined,_base:undefined,_seg:undefined,conflicts:undefined,box:undefined,seen:undefined,controller:undefined,phase:undefined,inner:undefined,demandKey:undefined,signalCapacity:undefined,deadEnd:undefined,
   q0:undefined,q:undefined,want:undefined,share:undefined,qCap:undefined,localUse:undefined,busStops:undefined,useAt:undefined,edgeAt:undefined,atEdge:undefined,far:undefined,shut:undefined,guest:undefined,k:undefined,lookAt:undefined,tangents:undefined,_near:undefined});
 

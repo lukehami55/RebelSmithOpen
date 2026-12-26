@@ -75,9 +75,9 @@ function advance(c,t) {
 }
 const serves=(lane,stage)=>phaseOf(lane)===stage.phase && leftOnly(lane.turns)===stage.left;
 /** Is anybody within reach of the line on the lanes a stage serves? */
-const comes=(c,stage,reach)=>c.lanes.some(l=>l.cars && !l.inner && serves(l,stage) && l.cars.some(q=>l.length-q.s<Math.max(reach,q.v*4)));
+const comes=(c,stage,reach)=>c.lanes.some(l=>l.cars?.length && !l.inner && serves(l,stage) && l.cars.some(q=>l.length-q.s<Math.max(reach,q.v*4)));
 /** Does anybody stand at the line of a stage other than this one? */
-const waits=(c,stage)=>c.lanes.some(l=>l.cars && !l.inner && !serves(l,stage) && l.cars[0] && l.cars[0].v<1 && l.length-l.cars[0].s<22);
+const waits=(c,stage)=>c.lanes.some(l=>l.cars?.[0] && l.cars[0].v<1 && l.length-l.cars[0].s<22 && !l.inner && !serves(l,stage));
 function read(c,phase,left) {
   return c.stage.phase===phase && c.stage.left===left?c.color:'red';
 }

@@ -6,7 +6,7 @@ import {localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
 import {SHADE} from '../../../render/sky-shade.js';
-import {look} from '../../../core/look.js';
+import {look,tone} from '../../../core/look.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -140,6 +140,8 @@ float gRough,gMetal,gAO,gSun,gF0;
 vec3 gEmissive,gT,gB,gN,gNm;
 uniform float uNight;
 uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
+// Pale walls under the street camera (core/look.js TONES); brick and dark paint are as they were.
+vec3 painted(vec3 c) {return c${tone.paint===1?'':`*mix(1.,${tone.paint.toFixed(3)},smoothstep(.1,.4,dot(c,vec3(.2126,.7152,.0722))))`};}
 ${LAMP_HOURS}
 ${NOISE}`)
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>

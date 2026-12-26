@@ -108,7 +108,7 @@ export function portico(sink,e,a,floor,top,stone,tile,far=false) {
   }
 }
 
-export function porticoWall(sink,v,a) {
+export function porticoWall(sink,v,a,stone) {
   const {s,half,bays}=a,{e,y0,y1,seed,fin}=v,y=v.floor+a.rise;
   panel(sink,e,s-half,s+half,y0,y0,y1,y1,{code:STONE,colour:scale(v.wall.colour,.72)},v);
   const bay=(half-.85)*2/bays,head=y1-Math.min(2,(y1-y)*.14);
@@ -118,5 +118,5 @@ export function porticoWall(sink,v,a) {
     if (!j && Math.abs(at-s)<bay*1.4) continue;
     pane(sink,e.F,at,y+j*row+row*.18,Math.min(2.1,bay*.54),row*.65,OPEN.punched,fin.frame,(seed+i*19+j*37)&255,.38);
   }
-  v.sign?.({y:head+.38*(y1-head),o:a.landing-.07,s,w:half*1.7,h:(y1-head)*.46});
+  v.sign?.({backing:stone,y:head+.38*(y1-head),o:a.landing-.07,s,w:half*1.7,h:(y1-head)*.46});
 }
