@@ -429,30 +429,23 @@ bool vegChink(sampler2DArray boughs,vec2 metres,mat2 across,float open) {
 }
 `;
 
-/** ?look=flecks: the chinks between the leaves themselves, a hand wide and less, in groups. They lie in the card, which stands across the sun and keeps its
- *  tree: so what comes through moves with nothing but the sun. Each comes down as a picture of the sun, which is the receiver's to draw (render/chunks.js). */
+/** ?look=flecks: the chinks between the leaves themselves. They lie in the card, which stands across the sun and keeps its tree: so what comes through moves
+ *  with nothing but the sun. In photographs of shaded streets they are no dots but torn, drawn-out pieces from a hand to a car in size, crowded where the
+ *  boughs open, and most are so fine that the sun's disc (render/chunks.js) washes them into a faint lift of the shade. So: where noise of three sizes,
+ *  drawn out along two ways the sprays lie, stands above a level that falls where the crown is thin. Fitted by the spread of light on the road from 5 cm to
+ *  1.6 m, by size, in six photographs (x-look/ladder/tools/dapple.py, dapsim.py). */
 const FLECKED=look.has('flecks');
 const FLECKS=`
+float vegSoft(vec2 p) {
+  vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
+}
 bool vegFleck(vec2 metres,float salt) {
-  // Where the crown is thin they crowd and run together, elsewhere there is hardly one: over a metre, and over three.
-  float thin=0.;
+  float thin=smoothstep(.32,.8,.5*vegSoft(metres*.95+salt*37.)+.5*vegSoft(metres*.33+salt*37.+11.)),level=.79-.12*thin;
   for (int k=0;k<2;k++) {
-    vec2 g=metres*(k==0?.95:.33)+salt*37.+float(k)*11.,gi=floor(g),gf=g-gi;gf=gf*gf*(3.-2.*gf);
-    thin+=.5*mix(mix(vegBlot(gi),vegBlot(gi+vec2(1.,0.)),gf.x),mix(vegBlot(gi+vec2(0.,1.)),vegBlot(gi+1.),gf.x),gf.y);
-  }
-  thin=smoothstep(.32,.8,thin);
-  for (int k=0;k<2;k++) {
-    float a=salt*6.+float(k)*1.1,s=sin(a),c=cos(a);
-    vec2 p=mat2(c,s,-s,c)*metres/(k==0?.19:.37)+float(k)*19.,i=floor(p),f=p-i-.5;
-    float h=vegBlot(i+floor(salt*97.)),r=fract(h*91.7),t=fract(h*53.1)*3.1416;
-    if (h>=.06+.5*thin) continue;
-    // Never less than two texels of the finest map, or it would come down in dots.
-    r=(k==0?.23:.12)+(k==0?.16:.26)*r*r;
-    f-=(.5-r)*(2.*vec2(fract(h*317.3),fract(h*771.9))-1.);
-    // No gap between leaves is round.
-    vec2 along=vec2(cos(t),sin(t));
-    float x=dot(f,along)*.72,y=dot(f,vec2(-along.y,along.x))*1.25;
-    if (x*x+y*y<r*r) return true;
+    float a=salt*6.283+float(k)*1.05,s=sin(a),c=cos(a);
+    vec2 p=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)*vec2(.4,1.),o=vec2(salt*91.+float(k)*31.,0.);
+    if (.5*vegSoft(p/.062+o)+.3*vegSoft(p/.14+o+vec2(17.,23.))+.2*vegSoft(p/.5+o+vec2(34.,46.))>level) return true;
   }
   return false;
 }
@@ -535,6 +528,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-12-${count}-${FLECKED}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-13-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

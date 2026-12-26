@@ -54,13 +54,16 @@ const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], direction
       vec4 wide = vDirectionalShadowCoord[ 1 ];
       wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       vec3 w = wide.xyz / wide.w;
-      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 ) < 1.0 ) {
+      float wideOpen = textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
+      if ( sharp < 1.0 || wideOpen < 1.0 ) {
         vec3 d = high.xyz / high.w;
         d.z += directionalLightShadows[ 0 ].shadowBias;
         vec2 t = 1.0 / directionalLightShadows[ 0 ].shadowMapSize;
-        float ring = 0.0;
-        ${[...Array(12)].map((_,i)=>{const a=(i+.25)*Math.PI/6,r=2.45;return `ring += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
-        s0 = ( sharp * .3 + ring * .058333 ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+        float disc = 0.0;
+        // Beneath a crown the light has come a long way, and its picture of the sun is wide; at the rim of a shadow it is held narrower.
+        t *= mix( 4.4, 2.6, wideOpen );
+        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
+        s0 = mix( disc / 12.0, sharp, mix( .1, .3, wideOpen ) ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
       }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2

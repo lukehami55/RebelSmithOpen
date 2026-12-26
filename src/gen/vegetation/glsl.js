@@ -248,6 +248,8 @@ float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
+// (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
+vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
 float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf}),vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
@@ -290,7 +292,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
 #ifdef VEG_GROWN
-  light*=vegBright();sheen*=vegBright();
+  light=vegPale(light)*vegBright();sheen*=vegBright();
 #endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
@@ -314,7 +316,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
-  own=pow(max(own,0.),vec3(1.35)); // (through more than one)
+  own=vegPale(pow(max(own,0.),vec3(1.35))); // (through more than one)
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
   // (Two unit vectors can give a hair more than one, a root of less than nothing is no number, and the glow spreads one such pixel to a black square.)
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
@@ -338,7 +340,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*vegBright()*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
+  reflectedLight.indirectDiffuse+=sky*vegBright()*BRDF_Lambert(vegPale(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz)))));
 #else
   reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo))${LEAF_TONE};
 #endif
