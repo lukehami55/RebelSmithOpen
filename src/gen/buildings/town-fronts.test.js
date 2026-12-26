@@ -46,6 +46,9 @@ test('the raised volume follows the near and far building and leaves the door op
     dots.push(x,z,z<-10 && Math.abs(x)<2.4?7:3.6);
   t.lidar={roofs:{sample:{ground:0,points:dots.length/3,eave:3.6,ridge:7,p95:7,flat:false,
     pitch:26,confidence:.9,axis:Math.PI/2,dots,planes:[]}}};
+  const other=sample('museum');
+  other.lidar=structuredClone(t.lidar);
+  assert.equal(planBuildings(other).buildings[0].entryTower,undefined);
   t.buildingPlan=planBuildings(t);
   const p=t.buildingPlan.buildings[0];
   assert.ok(p.entryTower);

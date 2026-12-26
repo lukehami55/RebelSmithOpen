@@ -327,6 +327,7 @@ function houseForms(records,tile) {
 }
 
 const vivid=c=>{const m=Math.max(...c);return m>.02 && (m-Math.min(...c))/m>.3;};
+const townHall=p=>/^(townhall|courthouse)$/.test(p.b.kind) || /^(city_hall|town_hall|courthouse|library)$/.test(p.biz?.anchor?.place?.category);
 const PUBLIC=/^(public|government|civic|capitol|courthouse|townhall|museum|library|church|cathedral|university|college|school|stadium)$/;
 const MASSED=new Set(['office','hotel','midrise','tower','school','civic','bigbox','retail','strip','warehouse','apartment']);
 const SHOPS=new Set(['strip','retail','bigbox','pad']);
@@ -727,7 +728,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       old && /\b(grange|town hall|village hall|community hall|lodge)\b/i.test(b.name);
     if (eligible && street && street.d<=22 && street.weight>.5) p.frontScreen=true;
   }
-  if ((kind==='civic' || b.kind==='library') && p.obs?.dots && !p.clinic && !p.trade && !p.parts && !p.frontScreen) {
+  if (p.obs?.good && !p.obs.flat && p.obs.dots && !p.clinic && !p.trade && !p.parts && !p.frontScreen &&
+      (p.branch==='library' || b.kind==='library' || kind==='civic' && townHall(p))) {
     const e=mainFront(ringEdges(reg.ring,p)),tower=raisedEntry(p.obs,reg.frame,e);
     if (tower && tower.cap>p.obs.ground+4.6) p.entryTower=tower;
   }
