@@ -39,12 +39,13 @@ export function markGround(tile,{trees,beds=[],rings=[]},site) {
   const cover=tile.cover;
   if (!cover?.data) return;
   const {size,bounds:[w,n,e]}=cover,cell=(e-w)/size,plane=size*size*4;
-  const data=new Uint8Array(plane*4);
+  const data=new Uint8Array(plane*(cover.rock?5:4));
   data.set(cover.data.subarray(0,plane*3));
   edges(tile,data.subarray(plane*2,plane*3),{size,w,n,cell},site);
   paintBeds(beds,data.subarray(plane*3),{size,w,n,cell});
   paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell},tile.space?.claims);
   verge(tile,data,plane,{size,w,n,cell},site);
+  if (cover.rock) {data.set(cover.rock,plane*4);cover.rock=null;} // the fifth: ground in the rock's colour (gen/rock/country.js)
   cover.data=data;
 }
 

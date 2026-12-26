@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {carveDitches,ditchAt,ditchDepth,ditched} from './ditches.js';
+import {carveDitches,levelBeds,ditchAt,ditchDepth,ditched} from './ditches.js';
 import {splineSampler} from '../ground/field.js';
 
 const road=(extra={})=>({cls:'tertiary',rural:true,curbed:false,half:3.5,box:[0,100,200,100],points:[[0,100],[200,100]],length:200,...extra});
@@ -34,4 +34,25 @@ test('none in town, beside a kerb or where a walk runs; none across a drive; nev
   const {out:deep}=cut(road(),{shape:(h,side)=>{for (let k=0;k<side;k++) h[46*side+k]=7;}});
   for (let k=3;k<98;k++) assert.equal(deep[46*101+k],7);
   assert.ok(out.every(v=>v<=10));
+});
+
+test('no ditch is dug through a wall of rock: it stands as the survey has it, and so does what lies on top',()=>{
+  const {out}=cut(road(),{shape:(h,side)=>{for (let j=54;j<side;j++) for (let k=0;k<side;k++) h[j*side+k]=22;}});
+  for (let k=3;k<98;k++) for (let j=54;j<60;j++) assert.ok(out[j*101+k]>21.9,`${j} ${out[j*101+k]}`);
+  // A bank of soil is still shaped.
+  const bank=(h,side)=>{for (let j=52;j<side;j++) for (let k=0;k<side;k++) h[j*side+k]=10+(j-52);},{out:soil}=cut(road(),{shape:bank}),{out:plain}=lattice();
+  bank(plain,101);
+  assert.ok(Array.from({length:90},(_,k)=>plain[54*101+k+5]-soil[54*101+k+5]).some(v=>v>.5));
+});
+
+test('a road mapped half over the foot of a wall is cut into it; one on a plain slope stays as it lies',()=>{
+  const {out,at}=lattice(),side=at.side;
+  for (let j=51;j<side;j++) for (let k=0;k<side;k++) out[j*side+k]=22;
+  levelBeds(out,at,[road()]);
+  const bed=[48,49,50,51,52].map(j=>out[j*side+50]);
+  assert.ok(Math.max(...bed)-Math.min(...bed)<2 && Math.max(...bed)<13,bed.map(v=>v.toFixed(1)).join());
+  assert.equal(out[55*side+50],22);
+  const slope=lattice().out.map((_,o)=>10+.1*Math.floor(o/side)*2),same=slope.slice();
+  levelBeds(same,at,[road()]);
+  assert.deepEqual(same,slope);
 });

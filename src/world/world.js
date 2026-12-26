@@ -7,6 +7,7 @@ import {coverTexture} from '../render/textures.js';
 import {grassGround,sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
+import {FarIndex} from './far-index.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
 import {Reveal} from './reveal.js';
@@ -110,6 +111,7 @@ export class World {
     this.queue=[];
     this.castersDirty=false;
     this.near=new NearDetail(this);
+    this.farIndex=new FarIndex();
     this.stages=new Stages(this);
     this.mend=new Mender(this);
     this.quick=false; // nobody is looking: tiles are put in as fast as they come
@@ -267,6 +269,7 @@ export class World {
     if (performance.now()-this.planned>PLAN) this.plan(ahead,player);
     for (const tile of this.tiles.values()) if (tile.colliders.length!==tile.known) this.spillOver(tile,true);
     this.near.update(x,z,this.eye ?? {x,y:0,z});
+    this.farIndex.update(this.eye ?? {x,y:0,z});
     this.stages.update(this.eye ?? {x,y:0,z});
     // During play keep installation and listeners on separate frames.
     const idle=!this.fresh && !this.queue.length;
@@ -596,7 +599,7 @@ export class World {
     if (packet.uv) g.setAttribute('uv',new THREE.BufferAttribute(packet.uv,2));
     if (packet.color) g.setAttribute('color',new THREE.BufferAttribute(packet.color,packet.colorSize ?? 3,!(packet.color instanceof Float32Array)));
     for (const [name,a] of Object.entries(packet.extra ?? {})) g.setAttribute(name,new THREE.BufferAttribute(a.array,a.itemSize,Boolean(a.normalized)));
-    g.setIndex(new THREE.BufferAttribute(packet.index,1));
+    g.setIndex(new THREE.BufferAttribute(packet.far?FarIndex.of(packet):packet.index,1));
     const [x0,y0,z0,x1,y1,z1]=packet.bounds;
     g.boundingBox=new THREE.Box3(new THREE.Vector3(x0,y0,z0),new THREE.Vector3(x1,y1,z1));
     g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -607,6 +610,7 @@ export class World {
     g.attributes.position.onUpload(()=>{mesh.userData.sent=true;});
     mesh.userData.lod=packet.lod;
     mesh.userData.packet=packet;
+    if (packet.far) this.farIndex.join(mesh,packet);
     mesh.renderOrder=ORDER[packet.material] ?? 0;
     this.together?.join(mesh);
     return mesh;
@@ -973,7 +977,7 @@ function weightOf({meshes,instances,index,solid,cover}) {
   const size=a=>a?.byteLength ?? 0;
   let n=size(index?.starts)+size(index?.data)+size(solid?.starts)+size(solid?.data)+size(cover?.data);
   for (const m of meshes) {
-    n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index);
+    n+=size(m.position)+size(m.normal)+size(m.uv)+size(m.color)+size(m.index)+size(m.far);
     for (const a of Object.values(m.extra ?? {})) n+=size(a.array);
     if (m.folded) n+=foldedBytes(m.folded);
   }

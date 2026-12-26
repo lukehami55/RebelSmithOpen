@@ -21,10 +21,33 @@ export function splineSampler({bounds:[w,n],side,step,heights}) {
   };
 }
 
+// Beside a wall (a step of two metres and more between two heights) the easing goes along it and not across: else the cliff leans out over
+// the road's edge and the road climbs its foot. Returns the eased height of node o, given what plain easing makes of it.
+function easing(heights,side,step) {
+  const R=5,steepest=new Float32Array(heights.length);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+    const o=j*side+i;
+    steepest[o]=Math.max(i<side-1?Math.abs(heights[o+1]-heights[o]):0,j<side-1?Math.abs(heights[o+side]-heights[o]):0)/step;
+  }
+  return (o,plain)=>{
+    const i=o%side,j=(o-i)/side,i0=Math.max(0,i-R),i1=Math.min(side-1,i+R),j0=Math.max(0,j-R),j1=Math.min(side-1,j+R);
+    let most=0;
+    for (let q=j0;q<=j1;q++) for (let c=i0;c<=i1;c++) if (steepest[q*side+c]>most) most=steepest[q*side+c];
+    const wall=smooth(.8,1.3,most);
+    if (!wall) return plain;
+    let sum=0,all=0;
+    for (let q=j0;q<=j1;q++) for (let c=i0;c<=i1;c++) {
+      const d2=(c-i)**2+(q-j)**2,away=Math.sqrt(d2)*step,rise=heights[q*side+c]-heights[o],k=Math.exp(-d2/8.82)*(1-smooth(.6+.4*away,1.2+.7*away,Math.abs(rise)));
+      sum+=rise*k;all+=k;
+    }
+    return plain+(heights[o]+sum/all-plain)*wall;
+  };
+}
+
 /** dem -> base lattice. roadDistance(x,z) is metres outside pavement (0 inside). */
 export function buildBase(dem,roadDistance,water,pads=[],grade=null) {
   const {bounds:[w,n],side,step,heights}=dem;
-  const fine=blur(heights,side,.6),eased=blur(heights,side,2.1);
+  const fine=blur(heights,side,.6),eased=blur(heights,side,2.1),beside=easing(heights,side,step);
   const out=new Float32Array(heights.length);
   for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
     const o=j*side+i,x=w+i*step,z=n+j*step,d=roadDistance(x,z);
@@ -37,7 +60,7 @@ export function buildBase(dem,roadDistance,water,pads=[],grade=null) {
       const low=Math.max(trough(heights,o,1,side),trough(heights,o,side,1));
       t*=1-.9*smooth(.06,.26,low)*smooth(step*2.15+.5,step*2.15+2,d);
     }
-    let y=fine[o]*(1-t)+eased[o]*t;
+    let y=fine[o]*(1-t)+(t>0?beside(o,eased[o]):eased[o])*t;
     // Banks and beds: gen/water/plan.js.
     if (water) y=water.carve(x,z,y,d);
     out[o]=y;
