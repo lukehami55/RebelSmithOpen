@@ -311,8 +311,11 @@ export function buildChurch(sink,p,tile,ctx) {
       pane(sink,F,c,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
       const porch=gable && p.worship?.top==='cross' && height>4.3 && len>4 &&
         churchPorch(sink,F,c,tile,floor,arch!=='pointed' && !hall.pieces.some(q=>!q.inferred)?s.eave:0,len);
-      const sill=porch?porch+.25:3.3;
-      if (height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
+      // The main roof's eaves can cross a flush vestibule. Keep the
+      // light in the pediment clear of the fascia and porch below it.
+      const vestibule=gable && f.solid!==0;
+      const sill=Math.max(porch?porch+.25:3.3,vestibule?Math.max(s.eave,solids[0].eave)+.32:0);
+      if (height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(vestibule?1.05:2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
     }
   }
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
