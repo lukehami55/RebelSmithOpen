@@ -373,7 +373,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-58'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-59'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

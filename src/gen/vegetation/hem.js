@@ -1,7 +1,8 @@
 // Crowns that stand against each other. A crown's own shade is baked for a tree on its own; in a wood its sides look into its neighbours, and
-// what one sees from the road is round lit crowns with dark clefts between. Which sides are closed is told by eight bits a tree (east first,
-// then towards +z), sent in whole steps of LIMB above the height its crown is pruned to.
-export const SIDES=8;
+// what one sees from the road is round lit crowns with dark clefts between. Which sides are closed is told by four bits a tree (east first,
+// then towards +z), sent in whole steps of LIMB above the height its crown is pruned to. (Four, for then every corner of every leaf card finds
+// its share without working out an angle: the squares of a direction's two parts are one together.)
+export const SIDES=4;
 /** More than any crown is pruned up, in metres. */
 export const LIMB=32;
 const CELL=16,CLOSE=1.15,TALL=.65;
@@ -41,9 +42,9 @@ export const HEM=`
 float vegLimbOf(float w) {return w<0.?w:mod(w,${LIMB}.);}
 float vegHem(float w,vec2 way) {
   if (w<${LIMB}.) return 0.;
-  float a=fract(atan(way.y,way.x)/6.2831853)*${SIDES}.,i=min(floor(a),${SIDES-1}.),f=a-i,bits=floor(w/${LIMB}.);
-  vec2 on=mod(floor(bits/exp2(vec2(i,mod(i+1.,${SIDES}.)))+.001),2.);
-  return mix(on.x,on.y,f*f*(3.-2.*f));
+  vec4 on=mod(floor(w/vec4(${[1,2,4,8].map(k=>k*LIMB+'.').join()})),2.);
+  vec2 q=way*way;
+  return dot(q,vec2(way.x<0.?on.z:on.x,way.y<0.?on.w:on.y))/max(q.x+q.y,1e-6);
 }
 float vegHemmed(float closed,float out_,float up) {return 1.-VEG_CLEFT*closed*smoothstep(.15,.95,out_)*(1.-smoothstep(.5,.95,up));}
 `;

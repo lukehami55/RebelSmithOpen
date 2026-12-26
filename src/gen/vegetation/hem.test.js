@@ -10,7 +10,7 @@ test('two crowns that touch close each other in on the side they touch, no other
   const [a,b]=hemOf([tree(0,0),tree(7,0)]);
   assert.ok(a&1);assert.ok(b>>SIDES/2&1);
   assert.ok(!(a>>SIDES/2&1));assert.ok(!(b&1));
-  assert.ok(count(a)<=3 && count(b)<=3);
+  assert.ok(count(a)===1 && count(b)===1);
 });
 test('a sapling closes nothing of a tall tree, which closes a side of it',()=>{
   const [tall,small]=hemOf([tree(0,0),tree(5,0,{height:4,radius:2})]);
@@ -28,6 +28,6 @@ test('at the border of a tile a wood is taken to go on, a single tree is not',()
   assert.equal(hemOf([tree(1,0)],[0,-100,100,100])[0],0);
 });
 test('the height a crown is pruned to is kept beside the bits, in single precision',()=>{
-  const packed=new Float32Array([3.37+LIMB*255])[0];
-  assert.ok(Math.abs(packed%LIMB-3.37)<.001);assert.equal(Math.floor(packed/LIMB),255);
+  const packed=new Float32Array([3.37+LIMB*15])[0];
+  assert.ok(Math.abs(packed%LIMB-3.37)<.001);assert.equal(Math.floor(packed/LIMB),15);
 });
