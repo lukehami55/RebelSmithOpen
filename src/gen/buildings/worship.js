@@ -56,8 +56,7 @@ const mapped=b=>WORSHIP.test(b.kind) || WORSHIP.test(b.building) || WORSHIP.test
 const generic=b=>!b.kind || /^(yes|building|other|unknown)$/.test(b.kind);
 export const towerPart=p=>/^(tower|minaret|steeple|bell_tower)$/.test(p.kind) ||
   /^(pyramidal|cone|conical|spire)$/.test(p.roofShape) && p.height>10;
-export const spireEvidence=(b,roof)=>!!(roof?.peaks?.length || b.parts?.some(towerPart) ||
-  /^(pyramidal|cone|conical|spire)$/.test(b.roofShape));
+export const spireEvidence=(b,roof)=>!!(roof?.peaks?.length || b.parts?.some(p=>towerPart(p) && p.height>0));
 const venue=p=>categories(p).some(s=>/(^|_)place_of_worship$|^(church|church_cathedral|mosque|synagogue|buddhist_temple|hindu_temple|sikh_temple|gurdwara)$/.test(s));
 
 /** One pin can belong to only one hall. A displaced pin can refine an existing

@@ -1,5 +1,6 @@
 // Roof and silhouette slots shared by the close shell, distant shell and horizon.
 import {edgeDistance,inside} from './poly.js';
+import {WALL} from './style.js';
 import {decompose} from './wings.js';
 import {solid,ridgeOf} from './roof.js';
 import {measuredPitch,roofLevels,wallTop} from './massroof.js';
@@ -32,22 +33,36 @@ function seat(ring,holes,box) {
  * entrance wall used by the hall itself when placing a minaret pair. */
 export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
   if (!top || top==='none' || top==='flat') return [];
-  const ring=b.outer,span=Math.sqrt(b.area),spire=top==='cross' || top==='spire';
+  const ring=b.outer,span=Math.sqrt(b.area),spire=top==='cross' || top==='spire' || top==='onion';
   if (spire && !spireEvidence(b,p?.obs)) return [];
   const slot=seat(ring,b.holes ?? [],b.box);
   if (!slot || slot.room<1.5) return [];
   const {x,z,room}=slot,peak=Math.max(deck,...solids.map(ridgeOf));
-  const parts=(b.parts ?? []).filter(towerPart).map(({box:[w,n,e,s],height})=>({x:(w+e)/2,z:(n+s)/2,y:floor+height}));
+  const parts=(b.parts ?? []).filter(towerPart).map(({box:[w,n,e,s],height})=>({x:(w+e)/2,z:(n+s)/2,y:floor+height,width:Math.min(6,e-w,s-n)}));
   const peaks=p?.obs?.peaks ?? [],towers=peaks.length && (spire || peaks.length>=parts.length)?peaks:parts;
   if (spire) {
-    const r=snap(Math.min(room*.65,span*.075),.75,2,.25);
-    const tower=towers[0],tip=tower?.y-floor-(top==='cross'?1.7:0);
-    // A short surveyed belfry has to fit below the return, including its finial.
-    const known=Number.isFinite(tip);
-    if (known && tip<peak+2) return [];
-    const rise=Math.min(snap(r*5,5,10,.5),known?(tip-peak)*.76:Infinity);
-    return [{kind:top,x:tower?.x ?? x,z:tower?.z ?? z,r,base:tower?-.5:deck-.8,
-      y:known?tip-rise:peak+snap(r*2.2,2,4,.5),rise}];
+    // A pointed roof tag alone says nothing about a separate tower. Each
+    // measured top includes its finial, even for the shorter of two towers.
+    const pieces=[];
+    for (const t of towers) {
+      const tip=t.y-floor-(top==='cross'?1.7:0),height=tip-peak;
+      if (!(height>=2) || !Number.isFinite(t.x+t.z) || pieces.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<a.r*2)) continue;
+      const r=t.width?Math.min(3,Math.max(.5,t.width/2)):snap(Math.min(room*.65,span*.075),.75,2,.25);
+      const band=t.bands ?? [],step=t.shoulder-floor;
+      const masonry=[WALL.brick,WALL.stone].includes(p?.finish?.church?.code);
+      const bulb=top==='onion' && band[2]>band[0]*1.06 && band[3]>band[4];
+      const taper=band[4]!=null && band[4]<r*.7;
+      const form=bulb?'onion':r<1.05 || t.shadow?'spike':
+        height<r*2.2 || band[4]>1.48*r?'cote':
+        r>2.2 || masonry && !taper && r>1.8?'broach':'lantern';
+      const fraction={onion:.5,spike:.88,cote:.26,broach:.58,lantern:.57}[form];
+      const rise=Math.max(.65,Math.min(height*.87,form==='spike' || form==='cote' || !(step>peak)?
+        height*fraction:Math.max(height*.26,tip-step)));
+      const y=tip-rise,base=form==='spike'?Math.max(deck-.7,peak-2):-.5;
+      pieces.push({kind:bulb?'onion':top==='onion'?'spire':top,form,x:t.x,z:t.z,r,base,y,rise});
+      if (pieces.length===2) break;
+    }
+    return pieces;
   }
   const {width,drum,rise:ratio}=crowns[top];
   const r=snap(Math.min(room*.8,span*width),1,10,.5);
@@ -93,7 +108,7 @@ export function worshipHall(p,g) {
   // A raised sanctuary can occupy just one wing. Seat the dome on that
   // measured deck if it overlaps the drum, keeping its full skirt visible.
   const crown=pieces[0];
-  if (!pitch && crown && crowns[top]) {
+  if (!pitch && crown && crowns[top] && !crown.form) {
     const [u,v]=reg.frame.local(crown.x,crown.z);
     const deck=roofLevels(p)?.raised.find(d=>Math.min(d.w,d.d)>crown.r*1.6 &&
       Math.abs(d.u-u)<d.w/2+crown.r && Math.abs(d.v-v)<d.d/2+crown.r && p.obs.ground+d.y>floor+height+.25);

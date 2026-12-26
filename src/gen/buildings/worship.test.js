@@ -118,11 +118,12 @@ for (const [e,top] of [
 ]) test('near, far and horizon tops for '+JSON.stringify(e),()=>{
   const t=fixture(e),p=t.buildingPlan.buildings[0];
   assert.equal(p.worship.top,top);
+  if (['cross','spire','onion'].includes(top)) p.obs={ground:0,peaks:[{x:4,z:0,y:29,width:4,bands:[3,4,5,3,.2]}]};
   const near=checkTip(generateBuildings(t),top==='cross'),far=checkTip(generateFarBuildings(t),top==='cross');
   if (top!=='flat') assert.ok(Math.abs(near-far)<.01);
   const faces=[];
   horizonTops(q=>faces.push(q),p.b,top,0,7,0);
-  assert.equal(faces.length>0,!['none','flat'].includes(top));
+  assert.equal(faces.length>0,!['none','flat','cross','spire','onion'].includes(top));
   if (faces.length) assert.ok(faces.flat(2).every(Number.isFinite));
 });
 
@@ -264,4 +265,17 @@ test('a short sanctuary fits its porch below the flat roof',()=>{
   }
   const peak=Math.max(...heights);
   assert.ok(peak>3.7 && peak<=4.8,peak);
+});
+
+test('measured steps and tapers choose the kit without moving either tip',()=>{
+  const b=rectangle(42,18),a={x:12,z:-5,y:144,width:5.4,shoulder:129,bands:[5.5,4.2,3.8,2,.7]};
+  const t={...a,z:5,width:3.4,y:136,shoulder:124},p={obs:{peaks:[a,t]}};
+  const pair=topPieces('cross',b,14,[],p,100);
+  assert.deepEqual(pair.map(q=>q.form),['broach','lantern']);
+  assert.deepEqual(pair.map(q=>Math.round(q.y+q.rise+101.7)),[144,136]);
+  const form=(q,top='cross')=>topPieces(top,b,14,[],{obs:{peaks:[{...a,...q}]}},100)[0]?.form;
+  assert.equal(form({width:1.4}),'spike');
+  assert.equal(form({y:120}),'cote');
+  assert.equal(form({bands:[3,4,5,3,.2]},'onion'),'onion');
+  assert.deepEqual(topPieces('cross',{...b,roofShape:'pyramidal'},7),[]);
 });

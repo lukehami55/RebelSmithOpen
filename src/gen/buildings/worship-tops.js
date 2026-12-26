@@ -17,34 +17,56 @@ export function cross(sink,F,y,far=false) {
 }
 
 function steeple(sink,p,place,q,far) {
-  const {r,base,y,rise}=q,[u,v]=place.frame.local(q.x,q.z),F=(s,h,o)=>place.at(u+s,v+o,h);
-  const {code,colour}=p.finish.church,light=p.f.area<=900 && ![WALL.stone,WALL.stucco,WALL.lap].includes(code);
+  const {r,base,y,rise,form}=q,[u,v]=place.frame.local(q.x,q.z),F=(s,h,o)=>place.at(u+s,v+o,h);
+  const {code,colour}=p.finish.church,light=form==='lantern' || form==='spike';
   const wall=light?trim:colour,clad=light?WALL.lap:code;
-  const roof=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof');
-  if (far) box(roof,F,-r,r,base,y,-r,r,far.farWall(clad,wall),PLAIN,'du');
+  const roof=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof'),b=far?roof:sink.buf('bldgTrim');
+  const finish=far?PLAIN:stone,c=far?far.farRoof(ROOF.shingle,p.style.roof):p.style.roof;
+  const shoulder=form==='lantern'?y-Math.min(1.9,r*.8,rise*.24):y;
+  const low=shoulder-Math.min(3.6,r*1.7,(shoulder-base)*.35);
+  if (far) box(roof,F,-r,r,base,shoulder,-r,r,far.farWall(clad,wall),PLAIN,'du');
   else {
-    stack(sink,place,u,v,r,r,base,y,wall,clad,p.seed);
-    // Two diminishing hit volumes follow the taper. The nave still supplies
-    // the wall and roof panels for destruction.
+    stack(sink,place,u,v,r,r,base,shoulder,wall,clad,p.seed);
     const split=y+rise*.36;
     for (const [lo,hi,radius] of [[base,split,r],[split,y+rise*.82,r*.46]]) {
       sink.colliders.push({type:'cylinder',x:q.x,z:q.z,r:radius,y0:F(0,lo,0)[1],y1:F(0,hi,0)[1],kind:'building',steeple:true});
     }
-    const b=sink.buf('bldgTrim'),low=y-Math.min(2.55,r*1.8);
-    box(b,F,-r-.11,r+.11,y-.26,y-.08,-r-.11,r+.11,trim,stone,'u');
-    if (low>base+.3) {
+    if (form!=='spike' && shoulder-low>.85) {
       box(b,F,-r-.07,r+.07,low-.12,low+.03,-r-.07,r+.07,trim,stone,'');
       for (let i=0;i<4;i++) {
         const dir=i<2?1:-1;
         const face=(s,h,o)=>i%2?F(dir*o,h,-dir*s):F(dir*s,h,dir*o);
-        pane(sink,face,0,low+.08,r*1.15,y-low-.43,OPEN.louver,slate,p.seed,.1,r+.025);
+        const pair=r>2.3;
+        for (const a of pair?[-.43,.43]:[0]) pane(sink,face,a*r,low+.08,r*(pair?.68:1.15),shoulder-low-.43,OPEN.louver,slate,p.seed,.1,r+.025);
       }
     }
   }
-  const o=r+.18,ring=[[-o,-o],[o,-o],[o,o],[-o,o]],c=far?far.farRoof(ROOF.shingle,p.style.roof):p.style.roof;
-  for (let i=0;i<4;i++) {
-    const [a,b]=ring[i],[d,e]=ring[(i+1)%4];
-    polygon(roof,[F(d,y-.1,e),F(a,y-.1,b),F(0,y+rise,0)],c,(_,k)=>[k*o,k===2?rise:0],far?ROOFED:[ROOF.shingle*256+p.seed]);
+  const h=F(0,shoulder,0)[1];
+  if (form!=='spike') box(b,F,-r-.11,r+.11,shoulder-.26,shoulder,-r-.11,r+.11,trim,finish,'');
+  if (form==='lantern') {
+    post(b,q.x,q.z,h,h+y-shoulder,r*.8,r*.69,8,trim,finish,false);
+    post(b,q.x,q.z,h+y-shoulder-.14,h+y-shoulder,r*.85,r*.85,8,trim,finish);
+  }
+  if (form==='cote') {
+    const o=r+.16,ring=[[-o,-o],[o,-o],[o,o],[-o,o]];
+    for (let i=0;i<4;i++) {
+      const [a,b]=ring[i],[d,e]=ring[(i+1)%4];
+      polygon(roof,[F(d,y-.1,e),F(a,y-.1,b),F(0,y+rise,0)],c,(_,k)=>[k*o,k===2?rise:0],far?ROOFED:[ROOF.shingle*256+p.seed]);
+    }
+  } else {
+    // Fold each square corner into the octagonal spire at the belfry cornice.
+    const broach=form==='broach',radius=broach?r*1.06:form==='spike'?r*1.12:r*.79;
+    if (broach) {
+      const ring=Array.from({length:8},(_,i)=>F(radius*.84*Math.cos(i*Math.PI/4),y+rise*.16,radius*.84*Math.sin(i*Math.PI/4)));
+      const corners=[F(r,y,r),F(-r,y,r),F(-r,y,-r),F(r,y,-r)],apex=F(0,y+rise,0);
+      const tile=far?ROOFED:[ROOF.shingle*256+p.seed];
+      for (let i=0;i<8;i++) {
+        const a=ring[i],b=ring[(i+1)%8],foot=corners[i>>1];
+        polygon(roof,[b,a,apex],c,null,tile);
+        polygon(roof,[a,b,foot],c,null,tile);
+        if (i%2===0) polygon(roof,[foot,corners[((i>>1)+3)%4],a],c,null,tile);
+      }
+    } else post(roof,q.x,q.z,h+y-shoulder,h+y-shoulder+rise,radius,0,8,c,far?ROOFED:[ROOF.shingle*256+p.seed],false);
   }
   if (q.kind==='cross') cross(sink,F,y+rise,far);
 }
