@@ -654,5 +654,8 @@ test('while the player waits a service that draws its answers is asked for twice
   for (const j of sent.slice(0,3)) queue.done(j);
   assert.equal(sent.length,14);
   assert.ok(queue.twice(sent[5]));
+  queue.add(job(5));queue.add(job(5));
+  assert.equal(queue.lane(host).waiting.length,1);
+  assert.ok(queue.twice(sent[5]),'one wanted sooner than those in line goes before them');
   assert.ok(!queue.twice(job(100)),'nobody waits for this one');
 });

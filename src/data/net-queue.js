@@ -228,10 +228,10 @@ export class NetQueue {
   // After a rest a few go first, to see.
   room(lane) {return lane.waiting.length>0 && lane.active<(lane.breaker.wait?Math.min(3,lane.limit):this.most(lane));}
   most(lane) {return this.player.waited && lane.drawn?lane.limit*EAGER:lane.limit;}
-  /** May a request under way be sent a second time? Only what the player waits for, and nothing they wait for goes later for it. */
+  /** May a request under way be sent a second time? Only what the player waits for, and wants sooner than all that is still in line; for that a few more than usual. */
   twice(job) {
-    const lane=this.lane(job.host);
-    return Boolean(this.player.waited) && !lane.breaker.wait && lane.active<this.most(lane) && this.score(job)<0 && !(this.soonest(lane)?.score<0);
+    const lane=this.lane(job.host),score=this.score(job);
+    return Boolean(this.player.waited) && !lane.breaker.wait && lane.active<this.most(lane)+4 && score<0 && !(this.soonest(lane)?.score<=score);
   }
   start(lane,job) {
     lane.active++;
