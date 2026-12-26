@@ -436,7 +436,10 @@ export function inherit(grid,woods,rest,kept=()=>false) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !(depth[j]<SHADED && kept(j)))?CLASS.forest:data[i];
+    const deep=data[j]===CANOPY && depth[j]>3.6;
+    if (data[j]===CANOPY && woods.data[j] && depth[j]>2 || deep && !(depth[j]<SHADED && kept(j))) data[j]=CLASS.forest;
+    // A bare spot at the rim (often only dark road edge) says nothing of what is kept further in.
+    else data[j]=deep && (data[i]===CLASS.soil || data[i]===CLASS.gravel)?rest(j):data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,

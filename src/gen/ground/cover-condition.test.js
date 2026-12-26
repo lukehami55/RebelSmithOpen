@@ -32,4 +32,7 @@ test('under crowns that close over a street the ground is grass where somebody m
   assert.equal(lay(wood,()=>true),CLASS.forest);
   // A wood that no map shows, behind the gardens: its edge is mown, its inside is not.
   assert.equal(lay(none,()=>true,[0]),CLASS.forest);
+  // Bare ground at the rim does not spread under the crowns of what is kept.
+  const g=make();for (let r=0;r<rows;r++) g.data[r*cols]=CLASS.soil;inherit(g,none,rest,()=>true);
+  assert.deepEqual([1,5].map(k=>g.data[10*cols+k]),[CLASS.soil,CLASS.lawn]);
 });
