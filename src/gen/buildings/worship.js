@@ -62,7 +62,7 @@ const venue=p=>categories(p).some(s=>/(^|_)place_of_worship$|^(church|church_cat
 
 /** One pin can belong to only one hall. A displaced pin can refine an existing
  * worship footprint within 8 m, never convert a neighbouring home or shop. */
-export function worshipSites(buildings,places=[],roofs) {
+export function worshipSites(buildings,places=[],roofs,scout=false) {
   const sites=new Map(),pins=new Map();
   for (const b of buildings) {
     if (b.part || b.area<45) continue;
@@ -90,7 +90,7 @@ export function worshipSites(buildings,places=[],roofs) {
     const style=worshipStyle({...b,places:list});
     // A venue can occupy an ordinary house. Keep its normal kit and yard
     // unless the structure also supports the proposed steeple.
-    if (!mapped(b) && (style.top==='cross' || style.top==='spire') && !spireEvidence(b,roofs?.[b.id])) continue;
+    if (!scout && !mapped(b) && (style.top==='cross' || style.top==='spire') && !spireEvidence(b,roofs?.[b.id])) continue;
     sites.set(b,style);
   }
   return sites;
