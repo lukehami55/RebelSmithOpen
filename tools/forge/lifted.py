@@ -126,7 +126,7 @@ def lamps(T,Q,turn,back,axis): # clean lamp fields, cut by straight lines: outsi
         S=T[lens&(z<0)];S=S[(S.mean(1)[:,0]*s>0)];p,q=back;p,q=(-q,-p) if axis==0 and s<0 else (p,q);add(cut(S,-9,p,axis),'red',2);add(cut(S,q,9,axis),'red',2);add(cut(S,p,q,axis),'lamp',5)
     return np.concatenate(outT),np.concatenate(outQ)
 def liner(T,Q,x,y,z): # a dark wall behind the doors: their gaps are open in the pack, daylight fell through
-    P=np.array([t for s in (1,-1) for t in quad([(s*x,y[0],z[0]),(s*x,y[1],z[0]),(s*x,y[1],z[1]),(s*x,y[0],z[1])][::-s])]);return np.concatenate([T,P]),np.r_[Q,np.full(4,M('black'))]
+    P=np.array([t for s in (1,-1) for t in quad([(s*x,y[0],z[0]),(s*x,y[1],z[0]),(s*x,y[1],z[1]),(s*x,y[0],z[1])][::s])]);return np.concatenate([T,P]),np.r_[Q,np.full(4,M('black'))]
 def sedan():
     V,F,T,G,N,C,lo,hi,cnt,c=car('oldsedan',False,None,[(.0325,1.525),(-.0725,-1.26)]);x,y,z=c.T;m=(lo+hi)/2;aw=np.minimum(np.abs(m[:,2]-1.52),np.abs(m[:,2]+1.25))
     wheel=(hi[:,1]<.7)&(aw<.16)&(np.abs(m[:,0])>.45)&(cnt<400);sign=(lo[:,1]>1.40);G[wheel|sign]=-1;G[(cnt<14)&(np.abs(m[:,0])<.2)&(np.abs(m[:,2])>2.2)&(hi[:,0]-lo[:,0]<.12)]=-1 # no maker's badge

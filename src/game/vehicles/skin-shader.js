@@ -17,6 +17,7 @@ vec2 inwards(float deep) {
 #endif
 float skinRise=0.; // how far the sheet stands out here, metres: read by the light alone (relief)
 float skinGlass,skinLamp;vec3 skinGlow;
+bool serviceOf(vec3 p) {return p.b>.4 && p.r<.7 && p.b-p.r>.035;} // the light blues and greys of fleet.js fleetPaint, not a white car
 float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
 float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
   vec3 a=(lo-o)*i,b=(hi-o)*i,t0=min(a,b),t1=max(a,b);
@@ -135,7 +136,13 @@ if (vSkin.x< -1.5) {
   if (vSkin.x> -1.15) { // lacquer, the same as on the painted skins
     bodyRough=mix(.205,.485,age);bodyMetal=mix(.26,.14,age);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
-    if (uSecond.r>=0.) { // a patrol car: its doors and its roof in the other colour, along the seams of the body it is made from
+    if (serviceOf(vPaint) && uSecond.r<0. && abs(vAt.x)>.6) { // a firm's own van or pickup: its stripe where the painted skins have theirs
+      float up=clamp((-1.38-vAt.z)/.7,0.,1.),pale=step(vPaint.r,.45),band=-1.;
+      if (uSecond.r== -2.) band=min(mix(mix(.065,.135,up),.067,pale)-abs(vAt.y-mix(mix(.995,1.415,up),.96,pale)),min(vAt.z+2.78,1.8-vAt.z));
+      else if (uHood.w>.5) band=min(.0575-abs(vAt.y-1.0475),min(vAt.z+uHood.z-.22,1.56-vAt.z));
+      if (uSecond.r> -2. || vPaint.r<.62) diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.025,.115,.185),vec3(.83,.85,.8),pale*step(uSecond.r,-2.)),edgeOf(band,px));
+    }
+    if (uSecond.r>.6) { // a patrol car: its doors and its roof in the other colour, along the seams of the body it is made from
       float doors=min(min(1.085-vAt.z,vAt.z+.97+.26*smoothstep(.58,1.08,vAt.y)),uCrease.x+.17+uCrease.y*vAt.z-vAt.y),roof=vAt.y-1.63;
       diffuseColor.rgb=mix(diffuseColor.rgb,uSecond,max(edgeOf(doors,px)*step(.6,abs(vAt.x)),edgeOf(roof,px)));
     }
@@ -186,7 +193,7 @@ if (vSkin.x< -1.5) {
   else if (uSecond.r== -2.) {
     // Service blue keeps the swept stripe. Teal vans get a straight belt,
     // silver ones blank cargo doors. Private vans can also have a solid rear.
-    bool service=vPaint.b>.4 && vPaint.r<.7;
+    bool service=serviceOf(vPaint);
     if (vSkin.y<.34 && service) {
       if (vPaint.r<.45) {
         float band=min(.067-abs(vAt.y-.96),min(vAt.z+2.78,1.79-vAt.z));
@@ -200,7 +207,7 @@ if (vSkin.x< -1.5) {
     if (vPaint.r>.81 && vPaint.g>.3 && vPaint.b<.04) {
       float tile=mod(floor(vAt.z*16.)+floor(vAt.y*16.),2.);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014),marking*mix(tile,.5,smoothstep(.008,.03,px)));
-    } else if (vPaint.b>.4 && vPaint.r<.7) {
+    } else if (serviceOf(vPaint) && uHood.w>.5) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.115,.185),marking);
     }
   }
