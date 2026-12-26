@@ -69,23 +69,8 @@ export class LidarSource {
     if (!candidates.length) return null;
     const decoding=this.decoding();
     decoding.catch(()=>{});
-    // Try the best projects until one really has points here: the coverage cells are coarse at a survey's edge.
-    let plan=null;
-    for (const project of candidates.slice(0,4)) {
-      const t=performance.now();
-      let next=null;
-      try {next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit);} catch (error) {
-        // Another survey must not stand in because this one was slow: that would be another wood.
-        throw error;
-      }
-      stats.ms.hierarchy=(stats.ms.hierarchy ?? 0)+since(t);
-      if (next) {
-        stats.tried.push(`${project.name}: ${next.density.toFixed(2)} pts/m2, ${(next.coverage*100).toFixed(0)}% of tile`);
-        if (!plan || next.coverage>plan.coverage+.15) plan=next;
-        if (plan.coverage>.85 && plan.density>.5) break;
-      }
-    }
-    if (!plan || !plan.chosen.length || plan.coverage<.1) return null;
+    const plan=await this.choose(candidates,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit);
+    if (!plan) return null;
     const {project}=plan;
     let t=performance.now();
     stats.ms.decode=0;
@@ -95,6 +80,39 @@ export class LidarSource {
     const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{upright,play,pumps},pause));
     stats.ms.total=since(began);
     return result;
+  }
+
+  /** The survey for this ground and which of its nodes to read, or null where there is none. */
+  async choose(candidates,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit) {
+    // Try the best projects until one really has points here: the coverage cells are coarse at a survey's edge.
+    let plan=null;
+    for (const project of candidates.slice(0,4)) {
+      const t=performance.now();
+      // Another survey must not stand in because this one was slow (it throws): that would be another wood.
+      const next=await this.plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit);
+      stats.ms.hierarchy=(stats.ms.hierarchy ?? 0)+Math.round(performance.now()-t);
+      if (next) {
+        stats.tried.push(`${project.name}: ${next.density.toFixed(2)} pts/m2, ${(next.coverage*100).toFixed(0)}% of tile`);
+        if (!plan || next.coverage>plan.coverage+.15) plan=next;
+        if (plan.coverage>.85 && plan.density>.5) break;
+      }
+    }
+    return plan && plan.chosen.length && plan.coverage>=.1?plan:null;
+  }
+
+  /**
+   * Sends for the survey of ground whose exact heights are still on their way, and decodes it. coarse(): a promise of a height function
+   * good to a few metres; it only says which nodes load() will want. What load() reads is chosen by it, from the true heights, as ever.
+   */
+  async ahead(bounds,origin,{signal,coarse,maxBytes=6e6,limit}) {
+    const stats={ms:{decode:0},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,tried:[]};
+    const [index,groundHeight]=await Promise.all([this.index ?? this.ready(),coarse()]);
+    signal.throwIfAborted();
+    const geo=geoBounds(bounds,origin),frame=mercatorFrame(bounds,origin),candidates=projectsAt(index,...frame.center);
+    if (!candidates.length) return stats;
+    const [decode,plan]=await Promise.all([this.decoding(),this.choose(candidates,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit)]);
+    if (plan) await this.fetchNodes(plan.project,plan.chosen,decode,signal,stats,maxBytes,geo,limit);
+    return stats;
   }
 
   async plan(project,bounds,frame,groundHeight,signal,stats,maxBytes,geo,limit) {

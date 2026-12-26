@@ -34,7 +34,7 @@ export function createLaneIndex({full=false}={}) {
   // Incremental state: the prepared lane for each entry of `source` (null where it has too few points), who names each id
   // in its next (refs), heal's bridges since the last refresh (gaps), and the lanes heal has yet to look at (healable).
   let prep=[];
-  const refs=new Map(),gaps=[],healable=new Set(),touched=new Set();
+  const refs=new Map(),gaps=[],across=[],healable=new Set(),touched=new Set();
   const mark=lane=>{if (lane.isLink) touched.add(lane.junction);};
 
   function prepare(raw) {
@@ -89,9 +89,16 @@ export function createLaneIndex({full=false}={}) {
     // Heal's bridges are taken out while the lanes are linked again, and put back after where they still hold.
     const held=gaps.splice(0);
     touched.clear();
+    // The ways across a divided street (heal.js) are all taken out and looked for again.
+    for (const [lane,link,o] of across.splice(0)) {
+      lane.nextLanes=lane.nextLanes.filter(l=>l!==link);o.prevLanes=o.prevLanes.filter(l=>l!==link);
+      const links=junctions.get(link.junction),i=links?.indexOf(link) ?? -1;
+      if (i>=0) links.splice(i,1);
+      if (links && !links.length) junctions.delete(link.junction);
+    }
     for (const [lane,link,o] of held) {
       lane.nextLanes=lane._base ?? lane.nextLanes;mark(lane);
-      const k=o.prevLanes.lastIndexOf(link);
+      const k=o.prevLanes.lastIndexOf(link ?? lane);
       if (k>=0) o.prevLanes.splice(k,1);
     }
     const fresh=full?rebuild(lanes):update(was,lanes);
@@ -113,7 +120,7 @@ export function createLaneIndex({full=false}={}) {
     for (const g of held) {
       const [lane,link,o]=g,here=byId.get(lane.id)===lane;
       if (here && byId.get(o.id)===o && !lane.nextLanes.length && !lane.prevLanes.includes(o)) {
-        lane.nextLanes=[link];o.prevLanes.push(link);gaps.push(g);
+        lane.nextLanes=[link ?? o];o.prevLanes.push(link ?? lane);gaps.push(g);
       } else if (here) {lane.bridged=undefined;healable.add(lane);}
     }
   }
@@ -198,7 +205,8 @@ export function createLaneIndex({full=false}={}) {
       }
       healable.add(lane);
     }
-    for (const id of touched) for (const l of junctions.get(id) ?? []) l.conflicts=null;
+    // Not only the junctions touched: a link also minds those of the junctions about it (conflicts). Worked out again when next asked for.
+    if (touched.size || order.length || gone.length) for (const links of junctions.values()) for (const l of links) l.conflicts=null;
     return fresh;
   }
   /** Out of the prevLanes of the lanes it ran into. */
@@ -257,16 +265,36 @@ export function createLaneIndex({full=false}={}) {
     }
     return s;
   }
-  /** Links of the same junction whose paths cross or merge with this one. */
+  /** Links whose paths cross or merge with this one: those of the same junction, and those of a junction drawn over it (a crossing
+   *  the map keeps as several nodes a few metres apart). till: metres along the other after which it is clear of this path. */
+  const goesTo=(a,b)=>{for (let l=a.nextLanes[0],k=0;l && k<3;l=l.nextLanes?.[0],k++) if (l===b || l.nextLanes?.includes(b)) return true;return false;};
+  const boxOf=l=>{
+    if (l.box) return l.box;
+    const b=[Infinity,-Infinity,Infinity,-Infinity];
+    for (const p of l.points) {b[0]=Math.min(b[0],p[0]);b[1]=Math.max(b[1],p[0]);b[2]=Math.min(b[2],p[2]);b[3]=Math.max(b[3],p[2]);}
+    return l.box=b;
+  };
   function conflicts(link) {
     if (link.conflicts) return link.conflicts;
+    const a=boxOf(link),apart=o=>{const b=boxOf(o);return b[0]>a[1]+2.4 || b[1]<a[0]-2.4 || b[2]>a[3]+2.4 || b[3]<a[2]-2.4;};
+    const clear=o=>{
+      if (apart(o)) return -1;
+      let till=-1;
+      for (let j=0;j<o.points.length;j++) {const q=o.points[j];for (const p of link.points) if ((p[0]-q[0])**2+(p[2]-q[2])**2<2.4*2.4 && !(Math.abs(p[1]-q[1])>2)) {till=o.cum[j]+1.5;break;}}
+      return till;
+    };
     const out=[],from=link.prevLanes[0],to=link.nextLanes[0];
     for (const o of junctions.get(link.junction) ?? []) {
       if (o===link || (from && o.prevLanes[0]===from)) continue;
       if (to && o.nextLanes[0]===to) {out.push({link:o,merge:true});continue;}
-      let near=Infinity;
-      for (const p of link.points) for (const q of o.points) near=Math.min(near,(p[0]-q[0])**2+(p[2]-q[2])**2);
-      if (near<2.4*2.4) out.push({link:o,merge:false});
+      const till=clear(o);
+      if (till>=0) out.push({link:o,merge:false,till});
+    }
+    const mid=link.points[link.points.length>>1];
+    for (const o of link.junction===undefined || link.length<2?[]:nearby(mid[0],mid[2],20)) {
+      if (!o.isLink || o.junction===link.junction || o.junction===undefined) continue;
+      const till=clear(o);
+      if (till>=0 && !goesTo(link,o) && !goesTo(o,link)) out.push({link:o,merge:false,till,beyond:true});
     }
     return link.conflicts=out;
   }
@@ -301,5 +329,5 @@ export function createLaneIndex({full=false}={}) {
     healable.clear();
     return out;
   }
-  return {byId,list,refresh,at,smoothAt,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,toHeal,full,get rebuilt() {return rebuilt;}};
+  return {byId,list,refresh,at,smoothAt,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,across,toHeal,full,get rebuilt() {return rebuilt;}};
 }

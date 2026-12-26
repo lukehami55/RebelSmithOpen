@@ -40,10 +40,19 @@ export class TileSource {
     this.roadFacts=new RoadFacts();
   }
 
+  /** The street map of a tile alone, as firstLanes (gen/roads/first-lanes.js) reads it. */
+  async streets(tx,tz,origin,signal) {
+    const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
+    const [vectors,housing]=await Promise.all([loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),{signal,count(){},forGeo:geoBounds(bounds,origin)}),housingFor(padded,origin,signal).catch(()=>null)]);
+    await this.roadFacts.join(vectors.roads,origin,signal).catch(()=>signal.throwIfAborted());
+    const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
+    return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,vectors,housing,region:regionAt(lat,lon),decisions:{}};
+  }
+
   /** early(partial): called once streets and ground are known, while pictures are still on the way. again: the tile stands already, made without something (world/mend.js). */
   async load(tx,tz,origin,signal,{early=null,allow=false,markets=false,again=false}={}) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
-    const context={signal,count(){},allow,markets},began=performance.now(),took={},geo=geoBounds(bounds,origin);
+    const geo=geoBounds(bounds,origin),context={signal,count(){},allow,markets,forGeo:geo},began=performance.now(),took={};
     // Which source the tile waited for.
     const lap=(name,job)=>job.then(v=>{took[name]=Math.round(performance.now()-began);return v;});
     const side=(TILE+2*HALO)/DEM_STEP+1;

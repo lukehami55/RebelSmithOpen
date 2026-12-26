@@ -2,7 +2,7 @@
 // overhead heads and the pole repeater. No shader-side traffic clock.
 import * as THREE from 'three';
 import {hashString} from '../../core/rng.js';
-import {leftOnly} from './signals.js';
+import {leftOnly,phaseOf} from './signals.js';
 
 const SIZE=64,slots=SIZE*SIZE,probes=12;
 const data=new Float32Array(slots*4);
@@ -17,7 +17,7 @@ export function updateLamps(signals) {
       c.heads=[];
       const approaches=new Map();
       for (const lane of c.lanes) {
-        const key=hashString(c.node+'|'+lane.edge);
+        const key=hashString(lane.signal.node+'|'+lane.edge);
         let h=approaches.get(key);
         if (!h) {
           const low=key&65535,high=(key>>>16)+1;
@@ -26,7 +26,7 @@ export function updateLamps(signals) {
           if (i===probes) continue; // no entry means red, never another junction's light
           const row=4*((low+i)%slots);
           data[row]=low;data[row+1]=high;
-          h={row,phase:lane.signal.phase,allLeft:true};
+          h={row,phase:phaseOf(lane),allLeft:true};
           approaches.set(key,h);c.heads.push(h);
         }
         if (leftOnly(lane.turns)) data[h.row+2]|=1<<lane.index;

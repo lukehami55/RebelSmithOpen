@@ -14,7 +14,7 @@ import {decoded} from './decode-log.js';
 
 export const DEM_BLOCK=512,DEM_PAD=32,DEM_STEP=2;
 export const SHEET=1024;
-const SIDE=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1,WIDE=(SHEET+2*DEM_PAD)/DEM_STEP+1,PER=SHEET/DEM_BLOCK,STORE='rebelsmith-ground-4',KEEP=260,HASTY='rebelsmith-ground-hasty-1';
+const SIDE=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1,WIDE=(SHEET+2*DEM_PAD)/DEM_STEP+1,PER=SHEET/DEM_BLOCK,STORE='rebelsmith-ground-5',KEEP=260,HASTY='rebelsmith-ground-hasty-1';
 
 /** Weight of a block at a point: 1 inside, ramping through the overlap so neighbours sum to 1. */
 export function blockWeight(d,size=DEM_BLOCK,pad=DEM_PAD) {
@@ -50,7 +50,7 @@ export class ElevationBlocks {
     Object.assign(this,{survey,stored});
     this.blocks=new Keep('heights',{bytes:9e6});
     this.sheets=new Keep('height sheets',{count:4});
-    if (stored) globalThis.caches?.delete(HASTY).catch(()=>{});
+    if (stored) for (const old of [HASTY,'rebelsmith-ground-4']) globalThis.caches?.delete(old).catch(()=>{});
     this.pending=new Map();
   }
 
@@ -97,8 +97,8 @@ export class ElevationBlocks {
     const t=performance.now(),read=await this.read(bounds,origin,signal,allow),packed=await compute(signal,()=>packHeights(read.heights));
     decoded('sheet read',`${sx},${sz}`,performance.now()-t);
     if (cache && !read.missing) {
-      // Ground made in a hurry holds for this visit only.
-      await (read.late?hasty ?? cache:cache).put(address,new Response(packed.slice(),{headers:{'x-source':encodeURIComponent(read.source)}})).catch(()=>{});
+      // Ground made in a hurry, or from what stood in for its source, holds for this visit only.
+      await (read.late || read.brief?hasty ?? cache:cache).put(address,new Response(packed.slice(),{headers:{'x-source':encodeURIComponent(read.source)}})).catch(()=>{});
       const keys=await cache.keys().catch(()=>[]);
       for (const old of keys.slice(0,Math.max(0,keys.length-KEEP))) await cache.delete(old).catch(()=>{});
     }
@@ -106,7 +106,7 @@ export class ElevationBlocks {
   }
 
   /**
-   * Heights of a sheet, from the first of these that holds it: the seamless 1 m survey, the national mosaic. Which
+   * Heights of a sheet, from the first of these that holds it: the seamless 1 m survey, the 1 m surveys as flown, the national mosaic. Which
    * one that is follows from what is published, never from which answered first, so a place is the same on every
    * load. A source that does not answer is unknown and the read fails, to be tried again; only at speed, or where
    * allow says the stated limit has passed, does coarser ground stand in, for this visit.
@@ -134,10 +134,17 @@ export class ElevationBlocks {
         }
       }
     };
-    let heights=null,source='';
+    let heights=null,source='',brief=false;
     try {
       heights=this.survey?await again(3,()=>this.survey.seamless(coords,canonicalBoxes(geo),{signal:until,count(){}})):null;
       source='seamless 1 m';
+      if (!heights && this.survey?.surveyed) {
+        // The surveys the mosaic is made of, from files that answer in a second: the mosaic itself is drawn on request, in one to
+        // twenty. It stands in where they leave a gap, and for this visit where they cannot be read, asked three times: it is the same
+        // ground to a few centimetres.
+        heights=await again(3,()=>this.survey.surveyed(coords,canonicalBoxes(geo),{signal:until,count(){}})).catch(()=>{until.throwIfAborted();brief=true;return null;});
+        source='1 m surveys';
+      }
       if (!heights) {
         heights=await again(3,async attempt=>{
           const out=new Float32Array(WIDE*WIDE).fill(NaN),read=await readElevationExport([geo],coords,out,WIDE,{signal:until,geo,whole:true,count(){}},14000+attempt*6000);
@@ -159,7 +166,7 @@ export class ElevationBlocks {
       for (let i=0;i<heights.length;i++) if (!Number.isFinite(heights[i])) heights[i]=coarse[i];
       source=late?'worldwide terrain':`${source} + worldwide terrain`;
     }
-    return {heights,source,missing:0,errors:late?errors:[],late};
+    return {heights,source,missing:0,errors:late?errors:[],late,brief};
   }
 
   /** Blocks under a window of the world. */

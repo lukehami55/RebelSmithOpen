@@ -68,7 +68,7 @@ export function createMapSource(world=null) {
       if (!p) return null;
       return {picture:p,under:v.under,fade:Math.min(1,(now-p.at)/260)};
     },
-    /** The streets within reach of x,z as [{k (0 service .. 4 motorway), flat [x,z,...]}], when their tiles are here. */
+    /** The streets within reach of x,z as [{k (0 service .. 4 motorway), flat [x,z,...], one (way: 1 along it, -1 against, 0 both), ramp, level}], when their tiles are here. */
     streets(x,z,reach) {
       if (!worker || !origin) return Promise.resolve([]);
       const id=++asked;

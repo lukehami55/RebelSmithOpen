@@ -55,14 +55,13 @@ test('arrow, through lamps and WALK share every phase, including all-red clearan
   assert.ok(signals.nodes.get('main').heads.length);
 });
 
-test('queued traffic adds at most six seconds and opposing traffic still clears',()=>{
+test('queued traffic adds at most six seconds to the wait of the cross street, and more while nobody waits there',()=>{
   const {signals,c,index}=junction(),lane=index.byId.get('main');
   const cars=Array.from({length:8},(_,i)=>car(i,lane,94-i*7));
   let maxExtension=0,released=0;
   for (let i=0;i<3600;i++) {
     const t=i/20;
     indexCars(cars);signals.update(t);
-    maxExtension=Math.max(maxExtension,c.green-c.stage.green);
     for (const q of cars) {
       const s=q.s;
       drive(q,.05,index,t,()=>.5);
@@ -70,14 +69,47 @@ test('queued traffic adds at most six seconds and opposing traffic still clears'
     }
   }
   assert.equal(released,8);
-  assert.ok(maxExtension<=6);
-  // A persistent detector just before gap-out must extend the green.
-  lane.cars=[car(1,lane,89,4)];
+  // Somebody stands at the cross street's line. A persistent detector just before gap-out must extend the green.
+  const side=index.byId.get('side');
+  lane.cars=[car(1,lane,89,4)];side.cars=[car(2,side,94)];
   for (let i=3600;i<6200;i++) {
     signals.update(i/20);
     if (c.stage.phase===0 && !c.stage.left) maxExtension=Math.max(maxExtension,c.green-c.stage.green);
   }
   assert.equal(maxExtension,6);
+  side.cars=[];
+  for (let i=6200;i<8800;i++) {
+    signals.update(i/20);
+    if (c.stage.phase===0 && !c.stage.left) maxExtension=Math.max(maxExtension,c.green-c.stage.green);
+  }
+  assert.ok(maxExtension>10 && maxExtension<=42);
+});
+
+test('a turn nobody waits for is left out while somebody waits elsewhere',()=>{
+  const {signals,c,index}=junction(),side=index.byId.get('side');
+  side.cars=[car(2,side,94)];
+  let served=0,other=0;
+  for (let i=0;i<4000;i++) {signals.update(i/20);if (i>1600) {if (c.stage.phase===1) served++; else other++;}}
+  assert.ok(served>other*3,`${served} ${other}`);
+});
+
+test('a crossing drawn as two nodes has one clock, and the piece between them empties',()=>{
+  const index=createLaneIndex(),signals=createSignals(index),light=(node,phase)=>({signal:{node,phase},control:'signal'});
+  index.refresh({lanes:[
+    lane('west',-106,-6,0,['through'],{...light('a',0),stopAt:99}),lane('between',6,24,0,[],{...light('b',1),stopAt:17}), // the second node counts its phases the other way
+    lane('through',-6,6,0,['between'],{turn:'s',junction:'a'}),
+    lane('north',0,0,0,[],{...light('a',1),points:[[0,0,-106],[0,0,-6]]}),lane('north2',0,0,0,[],{...light('b',0),points:[[30,0,-106],[30,0,-6]]})]});
+  signals.update(0);
+  assert.equal(signals.nodes.size,1);
+  const [west,between,,north,north2]=index.list;
+  assert.equal(west.controller,north2.controller);
+  assert.ok(between.inner && !west.inner);
+  for (let i=0;i<1200;i++) {
+    const t=i/10;signals.update(t);
+    assert.equal(approachState(north,t),approachState(north2,t));
+    assert.equal(approachState(between,t),'green');
+    if (approachState(west,t)!=='red') assert.equal(approachState(north2,t),'red');
+  }
 });
 
 test('approaching, waiting and committed walkers stop a driver before a slip-lane crossing, then release it',()=>{

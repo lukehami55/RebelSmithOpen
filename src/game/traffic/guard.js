@@ -22,17 +22,18 @@ export function createGuard(index,world) {
     const keep=car.routeOf ??={lane:null,next:null,s:0,n:0,side:0,at:-1,k:0};
     keep.lane=car.lane;keep.next=car.next;keep.s=car.s;keep.n=n;keep.side=side;keep.at=index.rebuilt;keep.k=k;
   }
-  /** Metres along a's path to where it first meets b's body, or Infinity. */
-  function meets(a,b) {
+  /** Metres along a's path to where it first meets b's body, or Infinity. ease: how much closer than usual they may pass (metres). */
+  function meets(a,b,ease=0) {
     if (Math.abs(a.y-b.y)>2.4) return Infinity; // over or under, on another level
-    const s=Math.sin(b.yaw),c=Math.cos(b.yaw),hl=b.len/2+.4,hw=b.width/2+a.width/2+.15,mz=(b.spec.front+b.spec.end)/2;
+    // (Its own body: the trailer it draws is another in the crowd.)
+    const s=Math.sin(b.yaw),c=Math.cos(b.yaw),hl=(b.spec.front-b.spec.end)/2+.7,hw=b.width/2+a.width/2+.35-ease,mz=(b.spec.front+b.spec.end)/2;
     const bx=b.x+s*mz,bz=b.z+c*mz;
     for (let k=0;k<a.routeN;k++) {
       const dx=a.route[k*2]-bx,dz=a.route[k*2+1]-bz,al=dx*s+dz*c,si=dx*c-dz*s;
       if (Math.abs(al)<hl && Math.abs(si)<hw) return k*3;
       // A two-wheeler can fit between two 3 m route samples. Check the
       // midpoint as well, keeping the correct lateral clearance beside it.
-      if (k && b.spec.motorcycle) {
+      if (k) {
         const x=(dx+a.route[k*2-2]-bx)*.5,z=(dz+a.route[k*2-1]-bz)*.5;
         if (Math.abs(x*s+z*c)<hl && Math.abs(x*c-z*s)<hw) return k*3-1.5;
       }
@@ -57,9 +58,18 @@ export function createGuard(index,world) {
     for (let j=cj-1;j<=cj+1;j++) for (let i=ci-1;i<=ci+1;i++) for (const o of cells.get(key(i,j)) ?? []) {
       if (o===car || o===car.trailer || Math.abs(o.x-car.x)>48 || Math.abs(o.z-car.z)>48 || !o.routeN && o.mode!=='towed') continue;
       // The car in front in the same lane, or just into the next, is followed (driver.js leaderOf), not guarded against.
-      if (o.mode==='drive' && !o.latT && !car.latT && (o.lane===car.lane && o.s>car.s || o.lane===car.next && car.next)) continue;
-      const g=meets(car,o);
+      // So is the trailer it draws: its length counts with the tractor's.
+      const lead=o.tractor ?? o;
+      if (lead.mode==='drive' && !lead.latT && !car.latT && (lead.lane===car.lane && lead.s>car.s || lead.lane===car.next && car.next)) continue;
+      let g=meets(car,o);
       if (g===Infinity) continue;
+      // Beside one another in lanes drawn close together (two ways of a narrow street, a bay and the lane past it): they squeeze by, each
+      // a hand's breadth over (traffic.js passing), and nobody stops for the other's mirror.
+      if (Math.abs(Math.cos(o.yaw-car.yaw))>.95 && !o.latT && !car.latT && (g=meets(car,o,.55))===Infinity) {
+        const s=Math.sin(car.yaw),c=Math.cos(car.yaw),side=-(o.x-car.x)*c+(o.z-car.z)*s; // right of this car: positive
+        if (Math.abs(side)>1) car.yields=-Math.sign(side)*.3;
+        continue;
+      }
       // Whoever reaches the other's body later gives way; a tie goes to the one that came first.
       const h=meets(o,car);
       // ...unless the other is standing still: nobody drives into what does not move.

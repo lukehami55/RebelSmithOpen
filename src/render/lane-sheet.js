@@ -7,11 +7,13 @@
 import * as THREE from 'three';
 import {uAnchor} from './anchor.js';
 import {env} from './environment.js';
+import {lookKey,relook} from './surface-look.js';
+import {STONES} from './stones.js';
 
 const VARY=/* glsl */`
 varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
 const BODY=/* glsl */`
-uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;
+uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;uniform sampler2D stoneGrain;
 float lHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float lNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(lHash(i),lHash(i+vec2(1,0)),f.x),mix(lHash(i+vec2(0,1)),lHash(i+vec2(1,1)),f.x),f.y);}
@@ -36,6 +38,14 @@ float darkness(){
   if (chips) keep*=1.-(.3+.7*busy)*(.12+.34*smoothstep(.45,.8,lNoise(vec2(v*.018,27.+lane))))*exp(-pow((abs(u)-.9)/mix(.2,.36,lNoise(vec2(v*.07,6.))),2.))*(.6+.4*blot);
   // Long, faint streaks the way everything rolls.
   keep*=1.-(.08*lNoise(vec2(u*2.6+lane*9.,v*.12))*(1.-smoothstep(.15,.4,px))+.055*lNoise(vec2(u*7.3+lane*9.,v*.31))*(1.-smoothstep(.05,.14,px)));
+  // Tyres have worn the stones of their paths down to one height and one light, in long streaks; along the crown and the edge they stand as
+  // they were laid. The pavement below has drawn them all (ground-materials.js), so here the light of the ones that stand out is taken back.
+  vec2 lie=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)}*n,lieX=dFdx(lie),lieY=dFdy(lie);
+  if (!slab && vRange<90.) {
+    float calm=paths*mix(.5,.85,busy)*(.55+.45*lNoise(vec2(u*5.3+lane*7.,v*.21)));
+    vec4 stone=textureGrad(stoneGrain,lie,lieX,lieY);
+    if (!chips) keep*=mix(1.,1./max(1.,1.+(stone.r*3.984-1.)+(stone.a-${STONES.glint})*2.8),calm*(1.-smoothstep(60.,90.,vRange)));
+  }
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
   if (slab) {
     // Sawn joints fifteen feet apart, filled and stained; one slab in ten has cracked across.
@@ -96,19 +106,20 @@ float darkness(){
 }`;
 
 /** uFrost: how hard the winters are on a road here, 0..1. */
-export function createLaneSheet(uFrost={value:.7}) {
+export function createLaneSheet(uFrost={value:.7},stoneGrain={value:null}) {
   // No light, no colour, one multiply: framebuffer × (1 − alpha).
   const sheet=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
     blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor}); // the picture's alpha says how wet the road is (street-mirror.js): keep it
   sheet.onBeforeCompile=program=>{
-    Object.assign(program.uniforms,{uAnchor,uFrost,uWet:env.uWet,uSnow:env.uSnow});
+    Object.assign(program.uniforms,{uAnchor,uFrost,stoneGrain,uWet:env.uWet,uSnow:env.uSnow});
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)
       .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;\n#ifdef USE_COLOR_ALPHA\nvSheet=color;\n#else\nvSheet=vec4(0.);\n#endif\nvPlace=(modelMatrix*vec4(transformed,1.)).xz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)
       .replace('#include <color_fragment>','diffuseColor=vec4(0.,0.,0.,darkness());');
+    relook(program,'ground.wear');
   };
-  sheet.customProgramCacheKey=()=>'ground:lane-sheet';
+  sheet.customProgramCacheKey=()=>'ground:lane-sheet'+lookKey();
   sheet.name='ground.wear';
   // Sheets on the ground whose own pieces never cross: all tiles' at once, each before or after the other as it was (render/together.js).
   sheet.lies={over:null};
