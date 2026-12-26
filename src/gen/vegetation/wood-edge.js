@@ -1,5 +1,7 @@
 // Where a wood ends, and what its brush may stand under.
 import {boxBlur,distanceInside,makeGrid} from './raster.js';
+import {viewsOf} from './views.js';
+import {mownOf} from '../ground/mown.js';
 
 const AROUND=[[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]];
 /** Under the outermost crowns of a wood: closed canopy a few metres in, open ground the other way. */
@@ -41,6 +43,36 @@ export function closedOn({grid,seg},x,z,reach=12) {
   for (const [a,b] of AROUND) {const q=grid.index(x+a*reach,z+b*reach);if (q>=0 && seg.mask[q]) on++;}
   return on>=2;
 }
+const DISC=Array.from({length:40},(_,i)=>{const r=Math.sqrt((i+.5)/40)*9,a=i*2.39996;return [Math.cos(a)*r,Math.sin(a)*r];});
+/**
+ * What lies under the crowns behind a rim, over a disc of nine metres centred ten in: {closed: share the photograph itself shows as crowns, lawn:
+ * share of short even grass between or, with the leaves down, beneath them; bare: that grass where the survey measured no crown either}. Trees on grass stand apart on green, smooth ground; a wood does not.
+ */
+export function beneath(photo,x,z,{ox,oz}) {
+  const {grid,seg,cover}=photo;
+  let n=0,closed=0,lawn=0,bare=0;
+  for (const [a,b] of DISC) {
+    const k=grid.index(x-ox*10+a,z-oz*10+b);
+    if (k<0) continue;
+    n++;
+    if (seg.mask[k]) closed++;
+    else if (seg.vegMean && seg.vegMean[k]>.075 && seg.rough[k]<.05) {lawn++;if (!cover?.crowned?.[cover.grid.index(x-ox*10+a,z-oz*10+b)]) bare++;}
+  }
+  return n?{closed:closed/n,lawn:lawn/n,bare:bare/n}:{closed:1,lawn:0,bare:0};
+}
+/**
+ * (x,z,rim) -> whether brush and low limbs may close the edge of a wood there. Never where a house or a crossing is looked at (views.js), nor
+ * where trees stand apart on mown grass; among houses only at a wood that is closed right through. In doubt it stays mown. (In open country a
+ * photograph with thin leaves shows half a wood as smooth green: there the measured crowns have a say too.)
+ */
+export function overgrown(tile,photo) {
+  const looked=viewsOf(tile.vectors,tile.bounds),mown=mownOf(tile.vectors,tile.bounds);
+  return (x,z,rim)=>{
+    if (looked(x,z)) return false;
+    const {closed,lawn,bare}=beneath(photo,x,z,rim),lived=mown?.town(x,z)>.2;
+    return lived?closed>.92 && lawn<.04:bare<.25;
+  };
+}
 const CLOSE=2.5;
 /** What stands under crowns, for the brush: the crowns the photograph shows and those the survey measured, gaps of a few steps closed (there
  *  the ground is grown up as well). The shape of a canopy, at a metre: {grid, seg: {mask}, depth, wood}. */
@@ -58,5 +90,5 @@ export function brushCover({grid:g,seg},crowns) {
   for (let k=0;k<size;k++) {depth[k]=Math.max(0,depth[k]-CLOSE);if (!depth[k] && !open[k]) depth[k]=.5;mask[k]=depth[k]>0?1:0;}
   const wide=boxBlur(boxBlur(mask,width,height,7),width,height,5),wood=new Uint8Array(size);
   for (let k=0;k<size;k++) wood[k]=mask[k] && wide[k]>.6?1:0;
-  return {grid,seg:{mask},depth,wood};
+  return {grid,seg:{mask},depth,wood,crowned:open.map(v=>1-v)};
 }

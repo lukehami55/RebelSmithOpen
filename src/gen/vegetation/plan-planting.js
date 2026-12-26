@@ -12,7 +12,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {anchorOf} from '../../core/anchor.js';
 import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
-import {atWoodEdge,closedOn,rimAt} from './wood-edge.js';
+import {atWoodEdge,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
 import {woodsAt} from './woods.js';
 import {CLASS} from '../ground/cover.js';
@@ -199,7 +199,7 @@ function edgeKinds(region) {
 function woodEdge(tile,{site,canopy:photo},dry,put) {
   const canopy=photo.cover ?? photo;
   // The strip mown beside a road is as wide as the photograph leaves open: only yards and grounds are kept beneath the trees.
-  const mown=mownOf(tile.vectors,tile.bounds),kept=(x,z)=>mown?.home(x,z)>0,kinds=edgeKinds(tile.region),anchor=anchorOf(tile.origin);
+  const mown=mownOf(tile.vectors,tile.bounds),kept=(x,z)=>mown?.home(x,z)>0,kinds=edgeKinds(tile.region),anchor=anchorOf(tile.origin),wild=overgrown(tile,photo);
   const unkept=(x,z)=>!kept(x,z) && !(mown?.town(x,z)>.4) && site.roofAt(x,z)>15 && !site.lawnAt?.(x,z) && !site.cropAt(x,z);
   /** The rim at a point, where brush may stand; null else. */
   const edge=(x,z,within,out)=>{
@@ -215,7 +215,7 @@ function woodEdge(tile,{site,canopy:photo},dry,put) {
     if (!belt && kept(ix,iz) && (site.roofAt(ix,iz)<15 || !atWoodEdge(canopy,ix,iz,within+.5,19))) return null;
     // (The clear strip beside a freeway ends where the photograph shows closed crowns.)
     if (site.lawnAt?.(x,z) || site.cropAt(x,z) || site.roofAt(x,z)<8 || !canopy.seg.mask[canopy.grid.index(x,z)] && site.cutAt?.(x,z) && rim.d<-.8 || dry===null && localRegion(tile,x,z).arid) return null;
-    return rim;
+    return wild(x,z,rim)?rim:null;
   };
   lattice(tile.bounds,3.4,85,(x,z,random)=>{
     const chance=random();
@@ -226,6 +226,7 @@ function woodEdge(tile,{site,canopy:photo},dry,put) {
       const k=photo.grid.index(x,z);
       if (canopy===photo || photo.seg.mask[k] || !canopy.seg.mask[canopy.grid.index(x,z)] || !unkept(x,z) || chance>.6) return;
       rim={d:2.4,ox:0,oz:0};
+      if (!wild(x,z,rim)) return;
     }
     const patch=patches(tile,x,z,11,227),drowned=kinds.kudzu && patches(tile,x,z,46,233)>.68,piece=drowned?'vine':weighted(random,kinds.wall(patch,site.bankAt(x,z))),[H,R]=FORM_SIZE[piece];
     // Up to the lowest crowns: a low kind stands higher here than in the open.
@@ -233,7 +234,7 @@ function woodEdge(tile,{site,canopy:photo},dry,put) {
     const back=Math.min(2.4,R*size)-rim.d,px=x-rim.ox*back,pz=z-rim.oz*back;
     let k=0;
     while (k<3 && !site.free(px,pz,R*size*.95+.2,R*size+.8)) {size*=.72;k++;}
-    if (k===3 || site.lawnAt?.(px,pz) || site.cropAt(px,pz)) return;
+    if (k===3 || site.lawnAt?.(px,pz) || site.cropAt(px,pz) || !wild(px,pz,rim)) return;
     put(piece,px,pz,{yaw:random()*6.28,sx:size*(.9+.25*random()),sy:size*(.8+.42*random()),sz:size*(.9+.25*random()),shade:.8+.24*random(),...(drowned?{tint:[1.04,1.1,.86]}:{})});
   },anchor);
   lattice(tile.bounds,1.8,87,(x,z,random)=>{
