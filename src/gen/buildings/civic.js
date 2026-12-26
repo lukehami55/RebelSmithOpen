@@ -234,8 +234,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s);
         let depth=covered?.18:tight?1.1:3;
-        if (p.clinic && pitch && !covered && h<6.5 && e.len>11)
-          depth=clinicDepth(e,s,hw,tile,floor);
+        const drop=p.clinic && pitch && !covered && h<6.5 && e.len>11 && clinicDepth(e,s,hw,tile,floor);
+        if (drop) depth=drop.depth;
         // A low portico may have less than a metre of rise. Keep its
         // soffit over the lintel and the ridge below the measured eave.
         const columns=fullPortico && !covered && porticoFeet(e.F,s,hw,3,floor,tile);
@@ -251,12 +251,15 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           const flashing=rgb('#49555d');
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,flashing,[FINISH.metal,0],'bu');
           if (clinicGable || !tight && !covered && pitch && e.len>14 && pitch.eave>3.3)
-            pediment(bt,e.F,s,cap+fascia,hw,depth,frame,1.45,clinicGable?flashing:undefined);
+            pediment(bt,e.F,s,cap+fascia,hw,depth,frame,clinicGable?hw*.61:1.45,clinicGable?flashing:undefined);
           // A short porch can still bear on two piers close to the wall.
-          if (clinicGable && depth<2 && hw>half+.9 && tile.surfaceAt) {
-            const feet=[s-hw+.35,s+hw-.35];
-            if (feet.every(u=>!/^(road|building|parking|driveway|water|curb)$/.test(tile.surfaceAt(...e.at(u,.85))))) {
-              for (const u of feet) box(bt,e.F,u-.19,u+.19,tile.height(...e.at(u,.8))-.2,cap,.58,1,frame,[FINISH.concrete,0],'ud');
+          if (clinicGable && !drop.feet && hw>half+.9) {
+            // On a paved forecourt return the canopy to the jambs
+            // with two corbels, leaving the drive free of posts.
+            for (const k of [-1,1]) {
+              const u=s+k*(half+.32);
+              const bracket=(a,y,o)=>e.F(a,y,.02+o*(.18+(y-cap+.85)*(depth-.56)));
+              box(bt,bracket,u-.18,u+.18,cap-.85,cap-.085,0,1,frame,[FINISH.concrete,0],'bu');
             }
           }
         }
@@ -266,7 +269,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           churchSteps(bt,e,s,floor,depth,tile);
         }
         if (columns) porticoColumns(bt,e.F,columns,depth,cap,frame);
-        else if (depth>=2) for (const q of [-1,1]) {
+        else if (depth>=2 && (!drop || drop.feet)) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
           const footing=g.hi-g.lo>.6?Math.min(floor-.6,tile.height(...e.at(u,depth-.44))-.22):floor-.6;
           box(bt,e.F,u-.22,u+.22,footing,cap+.01,depth-.7,depth-.25,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
@@ -415,15 +418,18 @@ export function buildChurch(sink,p,tile,ctx) {
 // Give a low clinic a covered drop-off. Cars may pass under the roof
 // but the two piers must land clear of the parking and approach lanes.
 function clinicDepth(e,s,w,tile,floor) {
+  let overhang=1.1;
   for (const depth of [4.6,3,2.1]) {
+    let feet=true;
     const clear=[-1,0,1].every(k=>[1,depth-.45,depth].every(d=>{
       const pt=e.at(s+k*(w-.4),d),surface=tile.surfaceAt?.(...pt);
-      return !/^(water|road|building|curb)$/.test(surface) &&
-        (!k || d!==depth-.45 || !/^(driveway|parking)$/.test(surface) && Math.abs(tile.height(...pt)-floor)<.65);
+      if (k && d===depth-.45 && (/^(driveway|parking)$/.test(surface) || Math.abs(tile.height(...pt)-floor)>=.65)) feet=false;
+      return !/^(water|road|building|curb)$/.test(surface);
     }));
-    if (clear) return depth;
+    if (clear && feet) return {depth,feet};
+    if (clear && depth<=3) overhang=Math.max(overhang,depth);
   }
-  return 1.1;
+  return {depth:overhang,feet:false};
 }
 
 // A spire also occurs above a columned meeting house. Use the gable
