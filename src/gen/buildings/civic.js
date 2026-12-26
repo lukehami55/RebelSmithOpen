@@ -153,7 +153,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   let entry=null;
   // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
   const school=isSchool(p),church=hall && p.worship?.top==='cross',arch=church && archStyle(p);
-  const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || p.branch || p.clinic && A>1000 || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
+  const date=p.f.year || p.built?.year;
+  const oldCivic=!pitch && (date?date<1940:p.era==='old') && (p.b.kind==='post_office' || p.biz?.anchor?.place?.category==='post_office'?4:
+    p.branch==='library' || p.b.kind==='library'?2:0);
+  const year=date || 1970,look=church || p.kind==='school' || p.branch || p.clinic && A>1000 || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     // On level ground raise the existing plinth to meet the water table.
@@ -163,7 +166,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (skirt) wallQuad(sink,e,0,e.len,g.lo-.6,sill,WALL.stone,p.finish.skirt,seed,{top,floor});
     else plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     if (!grouped) wallQuad(sink,e,0,e.len,sill,top,code,colour,seed,{top,floor});
-    if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
+    const cornice=oldCivic && e===front && h>4.8 && p.f.seed%5<oldCivic;
+    if (cornice) {
+      const light=mix(trim,rgb('#e1d6bc'),.72);
+      copingEdge(sink,e,top,light,{h:.32,o:.41});
+      copingEdge(sink,e,top-.45,light,{h:.16,o:.18});
+    } else if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     // On a slope keep a bay centred on the landing sampled by hallFloor.
     const count=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2)));
     const n=e===front && (g.hi-g.lo>.6 || p.entryTower) && count>=4?count|1:count,w=e.len/n,mid=Math.floor(n/2);
