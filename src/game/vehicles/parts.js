@@ -53,7 +53,7 @@ export function plate(S,y,z,dir,near=true,at=0) {
   if (S.skinned) { // no thicker than a finger, or it stands on the body like a box
     S.box(at-w-.011,y-h-.010,z-(dir>0?.012:.003),at+w+.011,y+h+.010,z+(dir>0?.003:.012),M.gloss,tag,dir>0?'z':'Z');
     const from=S.count;
-    quad(-w,y-h,w,y+h,.005,M.plate);
+    quad(-w,y-h,w,y+h,near?.005:.022,M.plate); // a hundred metres off the depth buffer no longer tells the face from its frame by two millimetres
     for (let v=from;v<S.count;v++) {S.u[v*2]=-2-(w+dir*(S.p[v*3]-at))/(2*w);S.u[v*2+1]=(S.p[v*3+1]-y+h)/(2*h);}
     return;
   }
@@ -168,8 +168,7 @@ export function fitForged(S,spec,form,detail,own) {
     if (spec.lightbar) lightbar(S,spec,form.top,true);
     return;
   }
-  const off=near?.004:.02; // a hundred metres off the depth buffer no longer tells a few millimetres from the grille
-  plate(S,ahead,own.plates[0]+off,1,near);plate(S,behind,own.plates[1]-off,-1,near);
+  plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
   if (carries(spec)) luggage(S,spec,form,null,near);
   if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}
   if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
