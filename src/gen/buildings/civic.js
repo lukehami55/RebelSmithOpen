@@ -235,7 +235,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.39,entry.top-.06,entry.depth+.035,0,name);
     else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   } else if (entry?.porch && name) {
-    lettering(sink,front.F,entry.s,entry.top-.36,.26,name,[.075,.072,.065],2*entry.hw-.35,entry.depth+.035,.14);
+    const h=lettering(sink,front.F,entry.s,entry.top-.36,.26,name,[.075,.072,.065],2*entry.hw-.35,entry.depth+.035,.14);
+    if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.36,entry.top-.10,entry.depth+.035,0,name);
   } else if (entry && name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
     if (!q) nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);

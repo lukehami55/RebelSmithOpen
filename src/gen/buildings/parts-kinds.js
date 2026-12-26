@@ -1,4 +1,5 @@
 // Walls of large buildings cut into masses, by use: schools and civic blocks, malls and big boxes, sheds, terminals.
+import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
 import {isSchool,classrooms,schoolDoors,schoolRack} from './classrooms.js';
 import {pane,OPEN} from './openings.js';
@@ -99,6 +100,10 @@ export function portal(sink,e,d,{p,floor,tile,skin,top,wide=5.4,deep=3.4}) {
     const [x,z]=e.at(d.s+k*w*.6,reach-.35),g=tile.height(x,z);
     post(T,x,z,g-.2,y+h+.2,.17,.17,10,c,metal,false);
     sink.colliders.push({type:'cylinder',x,z,r:.2,y0:g-.2,y1:y+h,kind:'post'});
+  }
+  if (school) {
+    const [x,z]=e.at(d.s);
+    schoolWarning(sink,tile,{x,z,dirX:e.nx,dirZ:e.nz});
   }
   if (clear && school) {
     civicFlag(sink,p,tile,e,d.s,top-floor,reach);

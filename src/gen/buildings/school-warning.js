@@ -7,7 +7,7 @@ const lime=rgb('#e3eb63'),ink=rgb('#252827'),back=rgb('#95989a'),metal=[FINISH.m
 // Existing road markings and crossing geometry belong to the street
 // planner. Only supply the warning board at a mapped school zone.
 export function schoolWarning(sink,tile,door) {
-  if (!door || !tile.network || !tile.surfaceAt || !tile.padded) return;
+  if (!door || !tile.network?.edges || !tile.surfaceAt || !tile.padded) return;
   let e,near;
   for (const road of tile.network.edges) {
     if (road.streetTags?.school_zone!=='yes' || road.length<35 || road.bridge || road.freeway) continue;
