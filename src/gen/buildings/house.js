@@ -27,7 +27,7 @@ export function buildHouse(sink,p,tile,ctx) {
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
   const bricks=style.code===WALL.brick,laid=bareBrick(p);
   const reveal=masonry?.11:stucco?.12:.055;
-  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,wear:wearOf(p),fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
+  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,back:(d.front+2)%4,wear:wearOf(p),fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
     bandsFor:(face,s)=>houseBands(style,{front:d.front,face,solid:s,floorLow:slab?-.06:-.14}),
     cuts:(face,s)=>unitCuts(d,style,face).map(c=>({...c,bands:houseBands({...style,...c.skin},{front:d.front,face,solid:s,floorLow:slab?-.06:-.14})}))});
   const grade=(face,s,o=.3)=>{
