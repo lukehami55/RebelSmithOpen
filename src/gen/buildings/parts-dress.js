@@ -76,7 +76,7 @@ function temple(sink,v,{y0,y1,ent,stone,n,w}) {
     const s=Math.max(s0+r*1.4,Math.min(s1-r*1.4,s0+w*i)),[x,z]=e.at(s,out);
     column(sink,x,z,a,y1,r,stone,14);
   }
-  v.sign?.({y:y1-.05,o:out+r+.14,s:(s0+s1)/2,w:(s1-s0)*.8,h:ent*.42});
+  v.sign?.({backing:stone,y:y1-.05,o:out+r+.14,s:(s0+s1)/2,w:(s1-s0)*.8,h:ent*.42});
   trim(sink,e,s0-.1,s1+.1,y1,y1+ent*.45,0,out+r+.1,stone,{shadow:true});
   trim(sink,e,s0-.4,s1+.4,y1+ent*.45,y1+ent+.05,0,out+r+.5,scale(stone,.98),{shadow:true});
 }

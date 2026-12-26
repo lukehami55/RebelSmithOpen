@@ -352,7 +352,7 @@ export function bigBoxWall(sink,p,e,{floor,top,roofY,pal,random,seed,grade,main,
     const N=sink.near('bldgTrim',FADE.trim);
     if (access(sink,e,c,gap*.5,3)) for (let i=0,m=Math.max(3,Math.round(gap/1.7));i<m;i++) {const [px,pz]=e.at(c-gap*.5+gap*(i+.5)/m,d+1.25);post(N,px,pz,Math.min(foot,grade?.(c) ?? foot)-.2,foot+.95,.1,.1,7,[.72,.53,.06],[FINISH.paint,FADE.trim],true);}
     const plot=!store && gardenEnd(p,e,c);
-    if (plot) garden(sink,p,e,plot,{floor,top,roofY:roofY ?? top-1});
+    if (plot) garden(sink,p,e,plot,{floor,top,pal,hi,roofY:roofY ?? top-1});
     // A coffee counter inside does not name the hall: a chain far too small for it has its sign beside the doors.
     const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p)) || (store?'':soloTrade(p)?.text ?? '');
     if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
