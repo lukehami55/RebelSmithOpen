@@ -9,6 +9,7 @@ import {pixelReader} from '../ground/pixels.js';
 import {findRock,kindAt} from './find.js';
 import {layOf,massOf,contour} from './mass.js';
 import {ROCKS} from './kinds.js';
+import {fieldWalls} from './field-walls.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 // Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
@@ -98,6 +99,7 @@ export function buildRock(tile,plan,height) {
   const out={meshes:[],instances:[],colliders:[]};
   if (plan) faces(tile,plan,plan.height,out);
   stones(tile,plan,height,out);
+  fieldWalls(tile,plan,height,out);
   return out;
 }
 

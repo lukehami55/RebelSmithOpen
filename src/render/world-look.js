@@ -48,7 +48,7 @@ export function worldLook(time,reflects) {
   const rock=createRock(`${import.meta.env?.BASE_URL ?? '/'}assets/rock/`);
   const materials={...createRailMaterials(),rock:rock.face,water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
   const props=createProps(),pieces=pieceFactories();
-  const kinds={...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createStones(rock.stone),...createWaterPrototypes(time)};
+  const kinds={...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createStones(rock.stone,rock.laid),...createWaterPrototypes(time)};
   return {materials,props,kinds};
 }
 

@@ -155,7 +155,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],stoneWalls:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
   const eventArea=(f,tags)=>{
     const kind=marketArea(f,tags);
     if (kind) read(out.marketSites??=[],f,'market',{designation:kind});
@@ -250,6 +250,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.powerPoles=wide.filter(f=>f.point && f.kind==='power_pole').map(f=>f.point);
   out.noiseBarriers=wide.filter(f=>f.kind==='noise_barrier' && f.points);
   out.barriers=wide.filter(f=>f.kind==='fence' && f.points);
+  // Field walls laid of the stones the plough turned up, where the map says so in as many words (gen/rock/field-walls.js).
+  out.stoneWalls=wide.filter(f=>f.kind==='wall' && f.points?.length>1 && /dry_?stone|field_?stone|rubble/i.test(f.wallType));
   // Road barriers mapped as lines: evidence for a freeway's median barrier (gen/roads/medians.js).
   out.guards=wide.filter(f=>/^(guard_rail|jersey_barrier|cable_barrier)$/.test(f.kind) && f.points).map(f=>({kind:f.kind,points:f.points,box:f.box ?? extent(f.points)}));
   out.floodlights=wide.filter(f=>f.kind==='floodlight' && f.point).map(f=>f.point);
