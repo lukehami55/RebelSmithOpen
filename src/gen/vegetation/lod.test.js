@@ -156,7 +156,7 @@ test('in winter a tile draws leaves only of trees that have them and twigs only 
   const rows=g=>{const p=g.attributes.iPlace,t=g.attributes.iTint;return Array.from({length:g.instanceCount},(_,i)=>[p.getX(i),t.getW(i)]);};
   const shown=()=>{mesh.onBeforeRender();const leafy=rows(mesh.geometry),bare=rows(twigs.geometry);mesh.onBeforeShadow();return {leafy,bare,cast:mesh.geometry.instanceCount};};
   const run=leaf=>{lod.prototypes.uniforms.uLeaf.value=leaf;lod.update(camera);const moving=shown();for (let i=0;i<30;i++) lod.update(camera);return [moving,shown()];};
-  const [moving,rest]=run(.5);
+  const [moving,rest]=run(.3);
   assert.deepEqual([moving.leafy.length,moving.bare.length],[40,40],'while the year moves none can be missing');
   assert.equal(rest.cast,40);
   assert.ok(rest.leafy.every(([,c])=>Math.abs(c-1.02)>.01) && rest.bare.every(([,c])=>c>0));
