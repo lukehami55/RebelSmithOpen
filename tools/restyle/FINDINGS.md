@@ -56,3 +56,5 @@ Haven, CC0.
 * The key has habits: 3 times the finest contrast of a photograph, bluish shade, orange autumn. The share of the finest grain is therefore
   too high, and so is part of the road's.
 * CLIP likes crisp pictures; photographs through a windscreen score lower. No person has judged.
+* One frame (oly_2) shows the driver sitting without the car, a fault of this kit's captures. It is in the all-places figures and in the
+  training, not in the 8 places of the shares and the in-game trials.

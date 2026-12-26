@@ -21,4 +21,4 @@ if __name__=='__main__':
     A=nine('grr_2');sheet('sheets/1_parts_whole_grr_2.jpg','Which part makes it real? One part at a time over the same game frame',grid(A,4),800,450,['grr_2'])
     sheet('sheets/2_parts_crop_grr_2.jpg','The same at 1:1',grid(cut(A,440,130,600,420),4),600,420,['grr_2'])
     B=nine('lnk_1');sheet('sheets/3_parts_crop_lnk_1.jpg','Another place at 1:1',grid(cut(B,150,230,600,420),4),600,420,['lnk_1'])
-    I=lambda f:maps.rgb(f);ps=['A07','aus_2','fnl_0','oly_2'];sheet('sheets/4_real_game_answer.jpg','Real | game | answer key, whole views',[[('real '+p,I(f'ref/{p}.png')),('game',I(f'game/main/{p}.png')),('answer key',I(f'oracle/main/{p}_kc.png'))] for p in ps],1000,562,ps)
+    I=lambda f:maps.rgb(f);ps=['A07','aus_2','fnl_0','lnk_0'];sheet('sheets/4_real_game_answer.jpg','Real | game | answer key, whole views',[[('real '+p,I(f'ref/{p}.png')),('game',I(f'game/main/{p}.png')),('answer key',I(f'oracle/main/{p}_kc.png'))] for p in ps],1000,562,ps)
