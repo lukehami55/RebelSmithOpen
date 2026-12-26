@@ -7,6 +7,9 @@ import {Sink} from './mesh.js';
 import {against} from './signs.js';
 import {luminance,WALL} from './style.js';
 import {wallTop} from './massroof.js';
+import {planBuildings,generateBuildings} from './index.js';
+import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
+import {OPEN} from './openings.js';
 
 const ring=[[0,0],[24,0],[24,14],[0,14]],edges=ringEdges(ring);
 edges[0].role='front';
@@ -51,4 +54,36 @@ test('small letters keep their pigment only when it contrasts with the actual si
     const a=value+.05,b=luminance(ink)+.05;
     assert.ok(Math.max(a,b)/Math.min(a,b)>3.9);
   }
+});
+
+function bankOpenings(kind,slope) {
+  const t=site();
+  t.height=t.rawHeight=(x,z)=>40+slope*Math.max(0,z+8);
+  t.vectors.buildings=t.vectors.nearBuildings=[{...rectangle(28,16),kind,height:8,levels:2,minHeight:0}];
+  t.vectors.roads=[road([[-90,-20],[90,-20]])];
+  t.buildingPlan=planBuildings(t);
+  const a=generateBuildings(t),panes=[];
+  assert.deepEqual(a.meta.errors,[]);
+  for (const m of a.meshes) if (m.material==='bldgOpening') {
+    const open=m.extra.aOpen.array;
+    for (let k=0;k<m.index.length;k+=6) {
+      const i=m.index[k],j=i*3,y=m.position[j+1];
+      panes.push({kind:(open[i*4+2]>>8)%32,y,drop:y-t.height(m.position[j],m.position[j+2])});
+    }
+  }
+  return panes;
+}
+
+test('a service door above the entrance walk still clears the uphill bank',()=>{
+  const doors=bankOpenings('library',.09).filter(o=>o.kind===OPEN.service);
+  assert.ok(doors.length);
+  for (const d of doors) assert.ok(Math.abs(d.drop)<.22);
+});
+
+test('the falling garden side of a nave gets daylight below the main windows',()=>{
+  const low=o=>o.y<39.95 && (o.kind===OPEN.slider || o.kind===OPEN.punched);
+  assert.equal(bankOpenings('church',0).filter(low).length,0);
+  const panes=bankOpenings('church',-.14).filter(low);
+  assert.ok(panes.length>1);
+  for (const p of panes) assert.ok(p.drop>.1);
 });

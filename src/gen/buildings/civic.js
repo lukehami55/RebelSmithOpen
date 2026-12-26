@@ -12,6 +12,7 @@ import {solid} from './roof.js';
 import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
+import {sillAt} from './threshold.js';
 import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
@@ -263,7 +264,13 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
       if (e===front) face.block(s-ww/2-.08,s+ww/2+.08,y-.1,y+hh+.05);
       casing(sink,e.F,s,y,ww,hh,{kind:'sill',colour:trim});
     }
-    if (service) pane(sink,e.F,door,floor+.02,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
+    if (service) {
+      // A rear exit on a bank can open at the upper walk. Leave it out
+      // when its lintel would cut through the windows above.
+      const y=g.hi-g.lo>.6?sillAt((s,d)=>tile.height(...e.at(s,d)),door,1.9)+.035:floor+.02;
+      if (y>=floor-.45 && y+2.2<Math.min(top-.15,floor+fh+.65))
+        pane(sink,e.F,door,y,1.9,2.2,OPEN.service,[.1,.1,.11],seed,.06);
+    }
   }
   falseFront(sink,p,front,floor,pitch,colour);
   // On clear wall over the way in, or standing on the edge of its canopy.
@@ -321,7 +328,9 @@ export function buildChurch(sink,p,tile,ctx) {
   const arch=archStyle(p);
   const {code,colour}=p.finish.church,solids=hall.pitch.solids,place=placement(reg.frame,floor);
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
-  const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
+  const daylight=floor-g.lo>1 && g.hi-g.lo>.6;
+  const footing=daylight?{to:-.1,code:WALL.block,colour:mix(colour,rgb('#98948c'),.6)}:{to:-.1,code:WALL.concrete,colour:style.foundation};
+  const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[footing,{code,colour}]});
   // A projecting vestibule can own the entire ground floor of the
   // gable. Find a continuous exposed wall at the end of the walk.
   let entry=null;
@@ -340,6 +349,19 @@ export function buildChurch(sink,p,tile,ctx) {
       for (let i=0;i<n;i++) {
         const c=q.s0+(q.s1-q.s0)*(i+.5)/n,h=Math.min(s.eave-1.9,3.4);
         if (door && Math.abs(c-door.c)<2.45) continue;
+        // The nave uses the house shell. Keep basement lights in the
+        // same bays as the tall windows above and clear of both jambs.
+        if (daylight) {
+          const drop=k=>{
+            const [x,,z]=F(c+k,0,.35);
+            return floor-tile.height(x,z);
+          };
+          const clear=Math.min(drop(0),drop(-.54),drop(.54));
+          if (clear>1) {
+            const h=Math.min(1.12,clear-.65);
+            pane(sink,F,c,-.34-h,.96,h,h>.78?OPEN.punched:OPEN.slider,style.trim,seed,.15);
+          }
+        }
         if (h>.8 && arch) churchLight(sink,F,c,1.1,1.12,h,(seed+i*7)&255,style.trim,arch);
         else if (h>.8) {pane(sink,F,c,1.1,.95,h,OPEN.casement+32,[.12,.1,.09],(seed+i*7)&255,.18);casing(sink,F,c,1.1,.95,h,{kind:'sill',colour:[.5,.48,.43]});}
       }
