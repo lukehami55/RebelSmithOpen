@@ -142,6 +142,15 @@ export function districtStyle(x,z,region,era,size=0,built=null) {
 // Smooth metal gives back the sky as well as its own colour: to look as light as `tone` it has to be darker.
 const underSky=tone=>{const l=luminance(tone),k=Math.max(.35,1.05-.06/Math.max(.02,l));return tone.map(v=>v*k);};
 
+/**
+ * A tile roof from the street, by what the picture shows from above: half of every tile lies in its own shade and the air greys the
+ * rest, so its colour is about twice as strong as the picture has it, and the tiles a good deal lighter than the whole.
+ */
+export const tileTone=seen=>{
+  const s=seen.map(v=>(v*1.3)**(1/2.2)),m=(s[0]+s[1]+s[2])/3,cast=Math.max(0,Math.min(1,((s[0]-s[2])/(3*m)-.012)/.03));
+  return s.map((v,k)=>Math.max(.05,Math.min(.85,m+(v-m)*1.75+[.04,-.014,-.026][k]*cast))**2.2);
+};
+
 /** Finishes of one house. `random` must be its finish stream: nothing else may draw from it. */
 export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=null,roofTone=null,mapped=null,painted=null,shore=false,country=false}={}) {
   const g=district.group,fashion=eraSiding(district.year),warm=roofSeen?warmth(roofSeen):0,own=random(),tint=random();
@@ -179,7 +188,7 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   // Blue and green roofs are painted metal, whatever the model says.
   const roofCode=painted || pale?ROOF.seam:(shown ?? m.tile)?ROOF.tile:seam?ROOF.seam:ROOF.shingle;
   const allowed=roofCode===ROOF.shingle?district.roofs:roofCode===ROOF.tile?district.tiles:null,entries=ROOF_SET[roofCode];
-  const roof=painted?painted:tone?roofCode===ROOF.seam?nearest(ROOFS.seamHome,pale?tone:underSky(tone)):nearest(entries,tone):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
+  const roof=painted?painted:tone?roofCode===ROOF.seam?nearest(ROOFS.seamHome,pale?tone:underSky(tone)):nearest(entries,roofCode===ROOF.tile?tileTone(tone):tone):entries[allowed?allowed[(i+shift)%allowed.length]:(i+shift)%entries.length];
   const trim=m.darkTrim?TRIM_DARK[(i+shift)%TRIM_DARK.length]:TRIM[i%TRIM.length];
   const frame=m.darkTrim && i%2?trim:random()<.12?rgb('#3a3733'):g==='desert' && i%3===0?rgb('#8d7f6d'):TRIM[(i+1)%TRIM.length];
   // Replacements follow the panel design and the local trim palette. Timber
@@ -188,7 +197,7 @@ export function houseStyle(district,model,random,{storeys=1,form=null,roofSeen=n
   const garage=m.garage===3 && tint<.68?stain(warm,lean,false):
     m.garage===4 && (m.darkTrim || tint<.56)?TRIM_DARK[(i+shift)%TRIM_DARK.length]:
     m.garage===2 && tint<.65?WALLS.siding[district.siding[(i+shift)%district.siding.length]]:stock;
-  return {main,code:WALL[main],wall,accent,wainscot,gable,roofCode,roof,trim,frame,door:DOORS[Math.floor(random()*DOORS.length)],garage,
+  return {tileTone:tone && tileTone(tone),main,code:WALL[main],wall,accent,wainscot,gable,roofCode,roof,trim,frame,door:DOORS[Math.floor(random()*DOORS.length)],garage,
     shutters:m.shutters?SHUTTERS[(i+shift)%SHUTTERS.length]:null,foundation:WALLS.foundation[i%3],muntins:m.muntins,
     metalGutter:mix(trim,rgb('#d9d6cf'),.3),stone,model:m};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Soup,buildSolid,closestOnTriangle,floorGrid,gatherGrid,rayGrid,sphereSoup} from './solid.js';
+import {Soup,buildSolid,closestOnTriangle,floorGrid,gatherGrid,packSolid,rayGrid,sphereSoup,unpackSolid} from './solid.js';
 import {createFlight,R} from './flight.js';
 import {rng} from '../../core/rng.js';
 
@@ -22,6 +22,17 @@ test('rays find the nearest face in any direction, across cells',()=>{
   assert.ok(rayGrid(index,60,1,60,50/l,5/l,60/l,300,out));
   assert.ok(!rayGrid(index,10,5,110,-1,0,0,500,out));
   assert.ok(!rayGrid(index,10,5,110,1,0,0,80,out));
+});
+
+test('an index sent with its tile is the one the page would make, and only for the packets it was made of',()=>{
+  const a=boxMesh(100,0,100,120,12,130),b=boxMesh(-30,0,40,20,9,60),ground=boxMesh(0,-1,0,256,0,256,'ground'),near={...boxMesh(99,0,99,100,3,100,'bldgDetail'),fade:[60,90]},packets=[ground,a,near,b];
+  const sent=structuredClone(packSolid(packets,BOUNDS)),here=buildSolid(packets,BOUNDS);
+  assert.deepEqual(unpackSolid(sent,packets),here);
+  assert.equal(unpackSolid(sent,packets).meshes[0],a);
+  assert.deepEqual(unpackSolid(sent,[...packets,{...near}]),here,'close detail that came later is asked for by itself');
+  assert.equal(unpackSolid(sent,[...packets,boxMesh(1,0,1,2,2,2)]),null);
+  assert.equal(unpackSolid(sent,[ground,a,near]),null);
+  assert.equal(unpackSolid(undefined,packets),null);
 });
 
 test('a destroyed triangle no longer hits',()=>{

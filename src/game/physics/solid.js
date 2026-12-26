@@ -8,9 +8,11 @@ export const HOLLOW=new Set(['water','paint','recPaint','bldgSign','bldgFar','gr
 /** Rays that see or shoot pass these; bodies do not. */
 export const SHEER=new Set(['recFabric']);
 
+const bodies=(packets,near=false)=>packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && (near || !m.fade)).slice(0,250);
+
 /** Resumable: step(ms) returns the index when finished, else null. */
 export function solidBuilder(packets,bounds,{near=false}={}) {
-  const meshes=packets.filter(m=>m && m.index && m.position && !HOLLOW.has(m.material) && (near || !m.fade)).slice(0,250),box=[...bounds];
+  const meshes=bodies(packets,near),box=[...bounds];
   for (const {position:p,bounds:b} of meshes) {
     if (b) {box[0]=Math.min(box[0],b[0]);box[1]=Math.min(box[1],b[2]);box[2]=Math.max(box[2],b[3]);box[3]=Math.max(box[3],b[5]);}
     else for (let k=0;k<p.length;k+=3) {box[0]=Math.min(box[0],p[k]);box[1]=Math.min(box[1],p[k+2]);box[2]=Math.max(box[2],p[k]);box[3]=Math.max(box[3],p[k+2]);}
@@ -51,6 +53,18 @@ export function solidBuilder(packets,bounds,{near=false}={}) {
   };
 }
 export const buildSolid=(packets,bounds,options)=>solidBuilder(packets,bounds,options).step();
+/** The index of a tile as its worker sends it along: which meshes it is of is told by their number, for the page has them too. */
+export function packSolid(packets,bounds) {
+  const {meshes,extra,...grid}=buildSolid(packets,bounds);
+  void extra;
+  return {...grid,of:packets.length,bodies:meshes.length};
+}
+/** The same index over the page's own packets, or null where those are not the ones it was made of. */
+export function unpackSolid(solid,packets) {
+  if (!solid) return null;
+  const {of,bodies:n,...grid}=solid,meshes=bodies(packets.slice(0,of));
+  return meshes.length===n && !bodies(packets.slice(of)).length?{...grid,meshes,extra:[]}:null;
+}
 
 /** Ray against one triangle, both faces. Returns t or -1. d need not be unit. */
 export function rayTriangle(ox,oy,oz,dx,dy,dz,ax,ay,az,bx,by,bz,cx,cy,cz) {

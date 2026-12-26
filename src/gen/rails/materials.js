@@ -101,7 +101,7 @@ const buck=y=>[1,-1].flatMap(s=>[box(1.22,.23,.025,'#efeee8',0,y,.07,0,0,s*.785)
 
 /** Kinds for render/instancer.js. +z faces the driver. */
 export function createRailKinds() {
-  const material=range=>seasonal(withDissolve(new THREE.MeshLambertMaterial({vertexColors:true}),range),'thing');
+  const family={},material=range=>seasonal(withDissolve(new THREE.MeshLambertMaterial({vertexColors:true}),range,family),'thing');
   const make=(parts,range,castShadow=true)=>{
     const geometry=mergeGeometries(parts);
     geometry.computeBoundingSphere();

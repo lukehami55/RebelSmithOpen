@@ -35,6 +35,7 @@ import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop,stationShell} from './trades.js';
+import {isSchool,schoolRows} from './classrooms.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
@@ -333,8 +334,9 @@ function farBlock(sink,p,tile,plan) {
         }
       }
       const top=shopRoof?shopRoof.top:hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
+      const rows=isSchool(p) && p.obs?.good?schoolRows(top-floor):Math.max(1,p.massing.storeys);
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
-        (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/Math.max(1,p.massing.storeys),rows:Math.max(1,p.massing.storeys),w:2.1,h:1.6,sill:.95,bare:true}:null;
+        (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/rows,rows,w:2.1,h:1.6,sill:.95,bare:true}:null;
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;
       // The long front of a strip keeps its steps.
       const face=kind==='strip' && !pitch && !shopRoof?.skirt && finish.pal && !p.wharf?mainFront(edges):null,row=face?.len>=15?face:null;

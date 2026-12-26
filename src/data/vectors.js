@@ -200,6 +200,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       else if (f.tags.subtype==='golf') readGolf(out.golf,f,cls,recreationTags(f.tags,tags));
       else if (crop) read(out.farmland,f,crop);
       else if (GREEN.test(cls)) read(out.land,f,cls);
+      else if (tags.amenity==='place_of_worship' || cls==='place_of_worship') read(out.zones,f,cls,{subtype:'religious'});
       else if (ZONES.has(f.tags.subtype)) read(out.zones,f,cls,{subtype:f.tags.subtype});
       // Where games are played: parks, schools, dog parks, stadiums.
       if (/^(pedestrian|plaza)$/.test(cls)) read(out.paved,f,'plaza',{surface:tags.surface});
