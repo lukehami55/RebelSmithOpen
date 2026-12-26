@@ -70,7 +70,7 @@ float darkness(){
     // Lane by lane: a long stretch of one is newer, and one lane in five of an old road has been laid anew from one cut across to the next.
     float coat=v/430.+.29*lane,part=floor(coat),strip=v/140.+.37*lane,piece=floor(strip);
     if (!chips && lHash(vec2(part,47.+lane))<.3) keep*=1.-old*(.05+.2*lHash(vec2(part,48.+lane)))*clamp((.5-abs(coat-part-.5))*430./pz,0.,1.);
-    if (lHash(vec2(piece,41.+lane))<.24*worn*shut) keep*=1.-(.08+.24*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
+    if (lHash(vec2(piece,41.+lane))<.13*worn*shut) keep*=1.-(.08+.24*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
     // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
     if ((what&1)!=0 && !chips) {
       float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=overlaid?1.:smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));

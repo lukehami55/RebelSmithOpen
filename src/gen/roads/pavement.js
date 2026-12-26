@@ -74,7 +74,7 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
   // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
   const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
-  return clamp(level,since!=null && since<.3?.02:.2,.98);
+  return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
 export const asphaltTone=level=>.045+.32*level**1.3;

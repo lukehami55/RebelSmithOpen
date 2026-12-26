@@ -30,7 +30,7 @@ test('asphalt runs from new to bleached, darker where the stone is dark',()=>{
   // A country road is a whole step paler than a town's street.
   assert.ok(mean(names.map(name=>asphaltLevel({state:26,name,light:150,rural:true})))>mean(of(26))+.12);
   const all=of(26);
-  assert.ok(Math.min(...all)<.12 && Math.max(...all)>.88 && all.every(v=>v>=.02 && v<=.98));
+  assert.ok(Math.min(...all)<.12 && Math.max(...all)>.8 && all.every(v=>v>=.02 && v<=.88));
   // From afar a street is as light as close up, within a step no one sees.
   const [far]=farPavement({at:()=>({state:53})},{cls:'residential',name:names[3],points:[[0,0],[9,0]]},150);
   assert.ok(Math.abs(far-asphaltTone(asphaltLevel({state:53,name:names[3],light:150})))<1e-9);
