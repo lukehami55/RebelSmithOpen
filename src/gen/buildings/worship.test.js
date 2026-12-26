@@ -26,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¾Ãƒâ€šÃ‚Â¢s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -118,11 +118,12 @@ for (const [e,top] of [
 ]) test('near, far and horizon tops for '+JSON.stringify(e),()=>{
   const t=fixture(e),p=t.buildingPlan.buildings[0];
   assert.equal(p.worship.top,top);
+  if (['cross','spire','onion'].includes(top)) p.obs={ground:0,peaks:[{x:4,z:0,y:29,width:4,bands:[3,4,5,3,.2]}]};
   const near=checkTip(generateBuildings(t),top==='cross'),far=checkTip(generateFarBuildings(t),top==='cross');
   if (top!=='flat') assert.ok(Math.abs(near-far)<.01);
   const faces=[];
   horizonTops(q=>faces.push(q),p.b,top,0,7,0);
-  assert.equal(faces.length>0,!['none','flat'].includes(top));
+  assert.equal(faces.length>0,!['none','flat','cross','spire','onion'].includes(top));
   if (faces.length) assert.ok(faces.flat(2).every(Number.isFinite));
 });
 
@@ -264,4 +265,86 @@ test('a short sanctuary fits its porch below the flat roof',()=>{
   }
   const peak=Math.max(...heights);
   assert.ok(peak>3.7 && peak<=4.8,peak);
+});
+
+test('measured steps and tapers choose the kit without moving either tip',()=>{
+  const b=rectangle(42,18),a={x:12,z:-5,y:144,width:5.4,shoulder:129,bands:[5.5,4.2,3.8,2,.7]};
+  const t={...a,z:5,width:3.4,y:136,shoulder:124},p={obs:{peaks:[a,t]}};
+  const pair=topPieces('cross',b,14,[],p,100);
+  assert.deepEqual(pair.map(q=>q.form),['broach','lantern']);
+  assert.deepEqual(pair.map(q=>Math.round(q.y+q.rise+101.7)),[144,136]);
+  const form=(q,top='cross')=>topPieces(top,b,14,[],{obs:{peaks:[{...a,...q}]}},100)[0]?.form;
+  assert.equal(form({width:1.4}),'spike');
+  assert.equal(form({y:120}),'cote');
+  assert.equal(form({bands:[3,4,5,3,.2]},'onion'),'onion');
+  assert.deepEqual(topPieces('cross',{...b,roofShape:'pyramidal'},7),[]);
+});
+
+test('a lower flat aisle leaves the opposed slopes of a sanctuary intact',()=>{
+  const t=fixture({kind:'church'},40,34),p=hydrate(t.buildingPlan.buildings[0]);
+  const slope=(b,n,s,c)=>({a:0,b,c,pitch:45,area:190,poly:[[-18,n],[18,n],[18,s],[-18,s]]});
+  p.obs={good:true,ground:0,flat:true,eave:7,ridge:14,pitch:0,planes:[{a:0,b:0,c:7,pitch:0,area:700,poly:[[-20,-4],[20,-4],[20,17],[-20,17]]}]};
+  assert.equal(worshipHall(p,{mean:0,hi:0}).pitch,null);
+  const q=hydrate({...p,obs:{...p.obs,planes:[...p.obs.planes,slope(1,-16,-10,24),slope(-1,-10,-4,4)]}});
+  const {pitch}=worshipHall(q,{mean:0,hi:0}),nave=pitch?.solids.find(r=>r.type==='gable');
+  assert.equal(nave?.axis,'u');
+  assert.ok(nave.slope>.9 && nave.rect[3]<0);
+  assert.ok(pitch.solids.some(r=>r.type==='flat' && r.rect[3]>10));
+});
+
+
+test('a clear public portico fits four columns up to the eave',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22);
+  const out=generateBuildings(t),feet=new Set();
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (Math.abs(v[i+2]+13.58)<.04 && v[i+1]>6 && v[i+1]<7.9)
+      feet.add(Math.round(v[i]/2));
+  }
+  assert.equal(feet.size,4);
+});
+
+test('the civic metal roof can cover a nave and its long wings outside the survey',()=>{
+  const t=fixture({kind:'church'},75,32),p=hydrate(t.buildingPlan.buildings[0]);
+  p.portalEdge=0;
+  p.finish.painted=[.12,.15,.19];
+  const hall=()=>worshipHall(p,{mean:0,hi:0});
+  assert.ok(hall().pitch);
+  assert.deepEqual(hall().pieces,[]);
+  p.b.roofShape='flat';
+  assert.equal(hall().pitch,null);
+});
+
+test('a projecting entrance wing can carry its gable without metal roof paint',()=>{
+  const t=fixture({kind:'church'},80,40),p=hydrate(t.buildingPlan.buildings[0]);
+  p.reg.local=[[-40,-20],[10,-20],[10,-8],[40,-8],[40,8],[10,8],[10,20],[-40,20]];
+  p.reg.ring=p.reg.local.map(q=>p.reg.frame.world(...q));
+  p.portalEdge=3;
+  p.finish.painted=null;
+  const h=worshipHall(p,{mean:0,hi:0});
+  assert.ok(h.pitch?.partial);
+  assert.equal(h.pitch.solids.length,1);
+  assert.equal(h.pitch.solids[0].axis,'u');
+  assert.deepEqual(h.pieces,[]);
+});
+
+test('the shaft under a ridge lantern clears the gable window below',()=>{
+  const b=rectangle(30,12),t={x:13.1,z:0,y:20,width:4.1,shoulder:13,bands:[4,3.7,2,.9,.4]};
+  const [q]=topPieces('cross',b,10,[],{obs:{peaks:[t]}});
+  assert.equal(q.form,'lantern');
+  assert.ok(q.x+q.r<14.9);
+  assert.equal(q.x,t.x);
+});
+
+test('a tight approach leaves no wide unsupported portico',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22);
+  t.surfaceAt=()=> 'road';
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const width=[];
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (v[i+2]<-12 && v[i+1]>2.6 && v[i+1]<6) width.push(Math.abs(v[i]));
+  }
+  assert.ok(width.length && Math.max(...width)<3.7);
 });

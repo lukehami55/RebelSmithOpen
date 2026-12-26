@@ -8,6 +8,19 @@ import {FINISH,rgb} from './style.js';
 export const isSchool=p=>p.kind==='school' && (p.b.kind==='school' ||
   /\b(elementary|middle|high|grade|primary|secondary) school\b/i.test(p.b.name || p.biz?.anchor?.place?.name || ''));
 
+// A high wing along the street or occupying much of the school can be
+// a complete classroom block. Reserve clerestories for a smaller hall.
+export function schoolHall(p,s,body,role,len) {
+  if (!(s.y1>body+2.2 && s.area>240 && s.area<3600 && s.span>13)) return false;
+  return !isSchool(p) || !(s.area>p.b.area*.33 || role==='front' && len>11);
+}
+
+// Compute the count on this wall's own height. A low connector and a
+// classroom wing can share a footprint and have different roof levels.
+export function schoolRows(h) {
+  return Math.max(1,Math.round((h-.45)/3.85));
+}
+
 const sash=rgb('#c2c1b7'),stone=rgb('#d5cdbb'),trim=[FINISH.concrete,0];
 
 export function classrooms(sink,e,a,b,floor,levels,fh,p) {

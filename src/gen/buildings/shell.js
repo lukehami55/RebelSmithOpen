@@ -4,9 +4,8 @@ import {wallFaces} from './faces.js';
 import {clip} from './poly.js';
 import {polygon} from './mesh.js';
 import {WALL,FINISH,mix,scale} from './style.js';
-import {recordDetail} from './house-edges.js';
 
-export const FADE={fine:110,trim:190,eave:330};
+export const FADE={tile:42,fine:110,trim:190,eave:330};
 export const NEAR=(sink,fade)=>sink.near('bldgTrim',fade);
 
 /** Building placement: local frame + floor height -> world. */
@@ -127,7 +126,7 @@ function emitEaves(sink,{place,solids,style,edges,gutters,fascia,back}) {
     // Tiles are turned down over a gable's edge: no board shows there.
     const level=Math.abs(a[1]-b[1])<.02*Math.hypot(a[0]-b[0],a[2]-b[2])+.004,down=tile && !level;
     polygon(edge,[P(a,.012,-fascia),P(b,.012,-fascia),P(b,.012,-.012),P(a,.012,-.012)],down?scale(style.roof,.86):style.trim,null,[down?FINISH.dark:FINISH.paint,0]);
-    if (tile && e.side!==back) tileEdge(sink,fine,P,a,b,l,level,style.roof);
+    if (tile && e.side!==back) tileEdge(sink.near('bldgTrim',FADE.tile),P,a,b,l,level,style.roof);
     if (level) {
       polygon(near,[P(a,.012,-fascia),P(a,-over-.01,-fascia),P(b,-over-.01,-fascia),P(b,.012,-fascia)],soffit,null,paint);
       if (gutters && !tile) gutter(fine,P,a,b,style.metalGutter ?? style.trim,metal,fascia);
@@ -143,10 +142,10 @@ function emitEaves(sink,{place,solids,style,edges,gutters,fascia,back}) {
   }
 }
 
-// Barrel tiles at the edge of a roof: their round ends in a row along an eave, lapped one over the next up a gable. Not at the back
-// of a house (o.back): there are many of them.
-function tileEdge(sink,b,P,a,c,len,level,colour) {
-  const index=b.indices,vertex=b.count,x=[FINISH.dark,FADE.fine],at=t=>a.map((v,i)=>v+(c[i]-v)*t),up=a[1]<c[1],n=Math.max(1,Math.round(len/(level?.29:.5)));
+// Barrel tiles at the edge of a roof: their round ends in a row along an eave, lapped one over the next up a gable. Close by
+// only, and not at the back of a house (o.back): there are many of them. From further off the band under the edge says tile.
+function tileEdge(b,P,a,c,len,level,colour) {
+  const x=[FINISH.dark,FADE.tile],at=t=>a.map((v,i)=>v+(c[i]-v)*t),up=a[1]<c[1],n=Math.max(1,Math.round(len/(level?.29:.5)));
   if (len<.9) return;
   for (let i=0;i<n;i++) {
     const tone=scale(colour,.9+.32*((i*7+(a[0]*13|0)&7)/7));
@@ -160,7 +159,6 @@ function tileEdge(sink,b,P,a,c,len,level,colour) {
       polygon(b,[P(l,.035,hl-.03),P(r,.035,hr-.03),P(r,-.14,hr-.01),P(l,-.14,hl-.01)],tone,null,x);
     }
   }
-  recordDetail(sink,b,index,vertex,(s,y,o)=>P(at(s/len),o,y),len/2);
 }
 
 // K-style gutter: back is the fascia, so only front, ogee and bottom are drawn.
