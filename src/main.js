@@ -415,6 +415,8 @@ function tilesFrom(start,guess=false) {
     (tx,tz)=>horizon.tallest(tx,tz,guess),
     (tx,tz)=>sights.every(s=>!(s.get(`${tx},${tz}`)>least)));
 }
+/** Before anything is known of the ground: as if it were flat, with houses on it. */
+const tilesOnFlat=p=>entryTiles(world.needed(home.x,home.z),p,TURNS.flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
 function guess() {
   if (WHOLE || !game.hud.map.source.works) return;
   if (guessed) {
@@ -430,8 +432,7 @@ function guess() {
     if (!p) return;
     pass.start=p;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    // Before anything is known of the ground: as if it were flat, with houses on it.
-    world.awaited=entryTiles(world.needed(home.x,home.z),p,TURNS.flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
+    world.awaited=tilesOnFlat(p);
   });
 }
 function enter() {
@@ -441,9 +442,17 @@ function enter() {
     return null;
   }
   if (entry) return entry;
-  if (!guessed?.sure) {guessed={...guessed,sure:true};world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);}
+  if (!guessed?.sure) {
+    // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
+    guessed={start:guessed?.start ?? null,sure:true};
+    world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);
+    world.awaited=tilesOnFlat(arriveAt);
+  }
   const tiles=tilesFrom(arriveAt);
-  if (!tiles) return null;
+  if (!tiles) {
+    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) world.awaited=guessed.seen;
+    return null;
+  }
   world.awaited=tiles;
   return entry={patches:horizon.shown(home.x,home.z,world.look),tiles};
 }
