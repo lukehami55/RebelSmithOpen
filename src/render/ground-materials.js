@@ -164,12 +164,12 @@ const STONY=kind=>/* glsl */`
       stoneSlope=(stone.gb-.502)*6.07*.15*rough*turn*size;
     }`;
 // ?look=lawns: what grows and lies on soft ground. A lawn is no carpet: its tufts hide one another, shade one another and are dark between, so
-// it is paler seen from above than along, and changes with the sun. Near by the ray is walked through their height.
+// it is paler seen from above than along, and changes with the sun. Near by (past 25 m nobody can tell) the ray is walked through their height.
 const GROWN=/* glsl */`
       vec3 blades=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);vec2 lean=vec2(0.);
       float green=(1.-bed)*(1.-needle)*(1.-bare),turfy=A.x+A.y+A.z+B.w;
       if (turfy*green>.02) {
-        vec2 at=n;float light=1.,deep=.3,close=1.-smoothstep(30.,55.,range),dry=smoothstep(-.12,.12,gRest*1.05-.02-(gNoise(n*5.3)*.45+gNoise(n*1.9)*.35+gNoise(n*14.)*.2)*.95),layer=step(.5,dry);
+        vec2 at=n;float light=1.,deep=.3,close=1.-smoothstep(12.,25.,range),dry=smoothstep(-.12,.12,gRest*1.05-.02-(gNoise(n*5.3)*.45+gNoise(n*1.9)*.35+gNoise(n*14.)*.2)*.95),layer=step(.5,dry);
         if (close>0.) {
           vec3 eye=normalize(cameraPosition-vGround);
           float tall=mix(.036*lawnCut(gLot),.11,min(1.,A.z*1.3))*mix(.6,1.3,gNoise(n*.9+21.)*.6+gNoise(n*.31+2.)*.4)*close,high;
