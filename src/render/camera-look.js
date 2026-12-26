@@ -71,9 +71,9 @@ ${ON.chroma?'  // Cameras keep colour at half the size of light and dark.\n  c+=
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
   float light=dot(c,vec3(.2126,.7152,.0722));
-  // Grain in the screen's own steps (the picture is still linear here): about one and a half levels of 255, twice that in the dusk.
+  // Grain in the screen's own steps (the picture is still linear here): about one and a half levels of 255, twice that in the dusk (a street photograph has less: .26 against our .39 in a plain sky).
   float grain=lensNoise(gl_FragCoord.xy+lensTurn*vec2(47.,17.))+lensNoise(gl_FragCoord.yx*1.31+lensTurn*vec2(11.,71.))-1.;
-  c+=grain*sqrt(max(light,.002))*.021*(1.-.6*light);
+  c+=grain*sqrt(max(light,.002))*${ON.lens?'.013':'.021'}*(1.-.6*light);
   outputColor=vec4(max(c,vec3(0.)),1.);
 }`;
 export function lens() {
