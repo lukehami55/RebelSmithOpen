@@ -185,17 +185,20 @@ const GROWN=/* glsl */`
       vec3 blades=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);vec2 lean=vec2(0.);
       float green=(1.-bed)*(1.-needle)*(1.-bare),turfy=A.x+A.y+A.z+B.w;
       if (turfy*green>.02) {
-        vec2 at=n;float light=1.,close=1.-smoothstep(30.,55.,range),dry=smoothstep(-.12,.12,gRest*1.05-.02-(gNoise(n*5.3)*.45+gNoise(n*1.9)*.35+gNoise(n*14.)*.2)*.95),layer=step(.5,dry);
+        vec2 at=n;float light=1.,deep=.3,close=1.-smoothstep(30.,55.,range),dry=smoothstep(-.12,.12,gRest*1.05-.02-(gNoise(n*5.3)*.45+gNoise(n*1.9)*.35+gNoise(n*14.)*.2)*.95),layer=step(.5,dry);
         if (close>0.) {
           vec3 eye=normalize(cameraPosition-vGround);
           float tall=mix(.036*lawnCut(gLot),.11,min(1.,A.z*1.3))*mix(.6,1.3,gNoise(n*.9+21.)*.6+gNoise(n*.31+2.)*.4)*close,high;
           at+=tuftStand(n,eye.xz/max(.06,eye.y)*uAnchor.xy,layer,tall,high);
-          light=mix(1.,.42+.94*high,.8*close);
+          // The sky reaches between the tufts, the sun does not: in shade and under cloud a lawn is far more even (darkest over lightest third
+          // of a verge .8 in the photograph of a grey day, ours .5). What the sun alone is kept from is taken off its light (turfSun).
+          light=mix(1.,.66+.55*high,.8*close);turfSun=mix(1.,(.42+.94*high)/(.66+.55*high),.8*close);
+          deep=mix(deep,1.-smoothstep(.1,.6,high),close);
           #if NUM_DIR_LIGHTS > 0
             // The next tuft toward the sun: how far it stands above the line to it.
             vec3 sun=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
             float rise=min(1.-high,.4),block=textureLod(detailColor,vec3(dTurnA*(at+sun.xz*uAnchor.xy/max(.15,sun.y)*tall*rise)/dSpan[int(layer)],layer),1.).a-high-rise;
-            light*=1.-.55*close*smoothstep(0.,.12,block)*min(1.,directionalLights[0].color.g);
+            turfSun*=1.-.55*close*smoothstep(0.,.12,block);
           #endif
         }
         // Straw and green stand side by side, tuft by tuft, not mixed to olive.
@@ -207,8 +210,9 @@ const GROWN=/* glsl */`
         blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest));
         // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
         float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
-        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest)*turfy*.8;
-        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light;
+        // Worn most a stride from the kerb and at the foot of a tree, where it is trodden and dry.
+        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*.8;
+        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light*mix(vec3(1.),vec3(1.16,1.,.74),deep); // down between the blades lies thatch, not green
         lean*=.35*turfy*green;
       }
       if (A.w+needle>.02) {litter=detail(n,0.,4.);lean+=dTilt*min(1.,A.w+needle)*(1.-bed)*.8;}
@@ -722,7 +726,7 @@ const fragment=kind=>/* glsl */`
       trees*=1.-.53*(1.-contact.b)*(A.x+A.y)*(1.-under)*(1.-bed);`:''}
       float shade=.46*(contact.a-contact.b)+.36*(area.a-area.b)+.31*trees;
       float above=area.r*255.-(vGround.y-localBox.y)*area.a;
-      diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*vec3(1.,.92,.79);
+      diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*${LAWNS?'vec3(.94,.92,.92)':'vec3(1.,.92,.79)'};
     }
     ${WETS.has(kind)?'':`
     #ifdef SEASON_LEAN
@@ -777,7 +781,7 @@ export function groundProgram(program,kind) {
   if (pavement) Object.assign(program.uniforms,incident);
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.;`)
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
@@ -804,6 +808,7 @@ export function groundProgram(program,kind) {
       reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
     }
     #endif`);
+  if (LAWNS && kind==='ground') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>','reflectedLight.directDiffuse*=turfSun;\n#include <lights_fragment_end>');
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
   if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
     #if defined(GROUND_CURB) && NUM_DIR_LIGHTS > 0
