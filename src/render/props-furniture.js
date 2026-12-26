@@ -83,8 +83,8 @@ function mailbox() {
  * The brick pier a builder puts up at every drive of a brick suburb: running bond over a mortar core, a rowlock course and a stone cap, the
  * box let into it with its door to the street, a number stone below.
  */
-function brickBox(tones,cap) {
-  const W=.53,H=.071,N=17,JOINT='#aaa294',pieces=[section(W-.016,N*H+.2,W-.016,JOINT,0,N*H/2-.1,0,'rlfb')];
+function brickBox(tones,cap,joint) {
+  const W=.53,H=.071,N=17,pieces=[section(W-.016,N*H+.2,W-.016,joint,0,N*H/2-.1,0,'rlfb')];
   let n=0;
   const tone=()=>tones[(n=(n*7+3)%101)%tones.length];
   for (let k=0;k<N;k++) for (const side of [0,1,2,3]) {
@@ -214,7 +214,7 @@ export function furnitureKinds(make) {
     cafe:make(cafe(),85),
     bikerack:make([tube([[-.35,-.14,0],[-.35,.53,0],[-.31,.74,0],[-.18,.81,0],[.18,.81,0],[.31,.74,0],[.35,.53,0],[.35,-.14,0]],.035,C.steel,12,6),
       ...[-.35,.35].map(x=>cyl(.092,.083,.17,C.galv,x,-.143,0,8))],90),
-    'mailbox.brick':make(brickBox(['#8a4a38','#7c4233','#965342','#6f3b30','#8f5a47'],'#b9b2a4'),110),'mailbox.tan':make(brickBox(['#b39a80','#a68a70','#c0a88e','#99806a','#b08f7c'],'#c6bfb0'),110),
+    'mailbox.brick':make(brickBox(['#8a4a38','#7c4233','#965342','#6f3b30','#8f5a47'],'#b9b2a4','#a39a8c'),110),'mailbox.tan':make(brickBox(['#9c8169','#92775f','#a48a72','#8a705b','#99796a'],'#b9b2a4','#c3bbad'),110),
     'mailbox.iron':make(postBox(false),110),'mailbox.white':make(postBox(true),110),
     'mailbox.cluster':make(cluster(),120),newspaper:make(vending(),95),'bin.cart':make(cart(),105),
     'parking.meter':make(meter(),115),planter:make(planter(),120),'tree.grate':make(grate(),80,false),
