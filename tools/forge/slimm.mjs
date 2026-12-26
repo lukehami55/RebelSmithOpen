@@ -20,7 +20,7 @@ const trace=()=>{corners.clear();for (const c of [1,2,3,4,5]) {
   const E=new Map();for (let i=0;i<m.F.length;i+=3) if (CLASS(m.K[m.F[i]])===c) for (let j=0;j<3;j++) {const a=W[m.F[i+j]],b=W[m.F[i+(j+1)%3]];if (E.get(b)?.has(a)) E.get(b).delete(a);else {if (!E.has(a)) E.set(a,new Set());E.get(a).add(b);}}
   for (const [s,set] of E) while (set.size) {
     const line=[s];let v=s;do {const N=E.get(v),x=N&&[...N][0];if (x===undefined) break;N.delete(x);line.push(x);v=x;} while (v!==s);
-    if (line.length<8) continue;const Q=line.map(P),keep=new Set([0]);let far=0,fd=0;Q.forEach((p,i)=>{const d=Math.hypot(p[0]-Q[0][0],p[1]-Q[0][1],p[2]-Q[0][2]);if (d>fd) {fd=d;far=i;}});if (fd<.12) continue;
+    if (line.length<8) continue;const Q=line.map(P),keep=new Set([0]);let far=0,fd=0;Q.forEach((p,i)=>{const d=Math.hypot(p[0]-Q[0][0],p[1]-Q[0][1],p[2]-Q[0][2]);if (d>fd) {fd=d;far=i;}});if (fd<+(process.env.LEAST||.12)) continue;
     keep.clear();const dp=(a,b)=>{let bi=-1,bd=tol;const A=Q[a],B=Q[b],u=[B[0]-A[0],B[1]-A[1],B[2]-A[2]],l=u[0]**2+u[1]**2+u[2]**2||1e-9;for (let i=a+1;i<b;i++) {const p=Q[i],t=Math.max(0,Math.min(1,((p[0]-A[0])*u[0]+(p[1]-A[1])*u[1]+(p[2]-A[2])*u[2])/l)),d=Math.hypot(p[0]-A[0]-u[0]*t,p[1]-A[1]-u[1]*t,p[2]-A[2]-u[2]*t);if (d>bd) {bd=d;bi=i;}}if (bi>0) {dp(a,bi);keep.add(bi);dp(bi,b);}};
     // from the point farthest from the start, and on to the point farthest from that: both are true corners
     let two=0;fd=0;Q.forEach((p,i)=>{const d=Math.hypot(p[0]-Q[far][0],p[1]-Q[far][1],p[2]-Q[far][2]);if (d>fd) {fd=d;two=i;}});const [a,b]=[Math.min(far,two),Math.max(far,two)];
@@ -28,7 +28,7 @@ const trace=()=>{corners.clear();for (const c of [1,2,3,4,5]) {
   }
 }
 };
-trace();while (process.env.VOTE && corners.size>want*.36 && tol<.3) {tol*=1.25;trace();} // no more corners held than the budget can carry
+trace();while (process.env.VOTE && corners.size>want*.36 && tol<+(process.env.CAP||.3)) {tol*=1.25;trace();} // no more corners held than the budget can carry
 for (let k=0;k<n;k++) if (corners.has(W[k])) lock[k]=1;
 const run=(F,t,wn,wm,err,flags)=>S.simplifyWithAttributes(Uint32Array.from(F),m.V,3,A,X,[wn,wn,wn,wm,wm,wm,wm],lock,Math.min(F.length/3,Math.max(2,t))*3,err,['ErrorAbsolute',...flags]);
 // the wells first, their edge kept
