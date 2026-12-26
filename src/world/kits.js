@@ -1,5 +1,6 @@
 // Worker-side kits in build order. A kit may gather evidence (async), plan
 // before the ground exists, and generate packets after it.
+import {thinReady} from '../gen/rock/thin.js';
 import {surveyAssets} from '../data/survey-index.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
@@ -32,6 +33,8 @@ export const lidarSource=()=>lidar;
 const list=[
   // The street engine (gen/streets2, `?streets=tags`): loaded before any tile plans its streets.
   {name:'streets',reset:streetsMode,evidence:()=>streetsReady()},
+  // What thins the faces of rock (gen/rock) is there before a tile is made.
+  {name:'rock',evidence:()=>thinReady()},
   {name:'lidar',optional:true,
     reset(assetBase) {lidar=new LidarSource({assetBase});housingAssets(assetBase);roadFactsAssets(assetBase);surveyAssets(assetBase);},
     // Asked for with the first of its sources: the ground's exact heights can take seconds, and so do the points.

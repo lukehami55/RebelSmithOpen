@@ -21,6 +21,17 @@ test('a sustained roadside dip survives easing without cutting the crossing, pav
   assert.ok(out[at(14,16)]<prior(14,16)-.07 && out[at(14,16)]>=fine[at(14,16)]);
 });
 
+test('a road at the foot of a wall lies as level as the survey has it, and the wall stands; on plain slopes easing is as it was',()=>{
+  const side=64,step=2,make=h=>{const heights=new Float32Array(side*side);for (let z=0;z<side;z++) for (let x=0;x<side;x++) heights[z*side+x]=h(x*step,z*step);return heights;};
+  // Paved up to 60 m, the wall from 64 m on.
+  const wall=make(x=>x<64?0:12),{heights:out}=buildBase({side,bounds:[0,0,128,128],step,heights:wall},x=>Math.max(0,x-60)),eased=blur(wall,side,2.1),row=32*side;
+  assert.ok(eased[row+30]>1.5,'plain easing lifts the road there');
+  assert.ok(out[row+30]<.15 && out[row+31]<1.2,`${out[row+30]} ${out[row+31]}`);
+  assert.ok(out[row+33]>11.5);
+  const slope=make((x,z)=>.5*x+.2*Math.sin(z)),plain=buildBase({side,bounds:[0,0,128,128],step,heights:slope},()=>0).heights,was=blur(slope,side,2.1);
+  assert.ok(plain.every((v,k)=>v===was[k]));
+});
+
 test('texture separates pale mineral yards and roughens the worn verge without painting across the trail',()=>{
   const grid=createGrid([0,0,40,40],1,Uint8Array),mask=createGrid(grid.bounds,1,Uint8Array);
   const at=(x,z)=>40*z+x,values=v=>new Float32Array(1600).fill(v);

@@ -2,7 +2,7 @@
 // Face frames as elsewhere in the buildings kit: F(s,y,o) -> world, s right, o outward, y absolute.
 import {box,polygon} from '../buildings/mesh.js';
 import {cap} from '../buildings/flat.js';
-import {lettering} from '../buildings/signs.js';
+import {against,lettering} from '../buildings/signs.js';
 import {offset} from '../buildings/poly.js';
 import {emblem,hasMark,marks,printMark} from './emblems.js';
 import {layouts,plateOf} from './fit.js';
@@ -176,7 +176,7 @@ export function blade(sink,e,s,w,floor,up,colour,seed,profile) {
  * (on a sloped skirt). Every sign is recorded in sink.signs: its plate, which way it looks, and how thick it is.
  */
 export function drawSign(sink,F,q,{ink,depth=.16,back=0}) {
-  const {s,y,k,lines,layout,panel,plate}=q,o=q.region?.o ?? .07,colour=hex(ink),face=panel?o+depth:o;
+  const {s,y,k,lines,layout,panel,plate}=q,o=q.region?.o ?? .07,colour=against(panel?hex(panel):q.region?.wall,hex(ink)),face=panel?o+depth:o;
   if (panel) box(sink.buf('bldgTrim','all',false),F,s-plate.hw,s+plate.hw,y-plate.lo,y+plate.hi,o-.06-back,face,hex(panel),[FINISH.sign,0],back?'':'b');
   if (layout.mark) printMark(sink,F,layout.mark,s,y,face+.02,k,layout.wordOnly);
   else lines.forEach((t,i)=>lettering(sink,F,s,y+layout.tall*k/2-k-i*1.42*k,k,t,colour,layout.wide*k+.01,panel?face+.02:o));
@@ -191,7 +191,7 @@ export function recordSign(sink,F,s0,s1,y0,y1,o,thick,text,kind='wall') {
 export function hangingSign(sink,face,at,{ink,panel},text) {
   const l=layouts(text).at(-1),e=face.e,w=1.15,k=Math.min(.26,(w-.16)/l.wide),h=l.tall*k+.3;
   if (k<.12 || at.y+h>at.top || !face.clear(at.s-.1,at.s+.1,at.y,at.y+h)) return false;
-  const T=sink.buf('bldgTrim','all',false),back=hex(panel ?? '#26272a'),ink2=panel?hex(ink):[.86,.85,.81];
+  const T=sink.buf('bldgTrim','all',false),back=hex(panel ?? '#26272a'),ink2=against(back,panel?hex(ink):[.86,.85,.81]);
   box(T,e.F,at.s-.06,at.s+.06,at.y,at.y+h,.16,.16+w,back,[FINISH.sign,0],'');
   box(T,e.F,at.s-.03,at.s+.03,at.y+h-.12,at.y+h-.05,0,.16,[.05,.05,.05],METAL,'fb');
   for (const q of [1,-1]) {
@@ -275,11 +275,11 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
         emblem(sink,q,id,0,y+mainH*.66,.28,Math.min(w*.91,mainH*.66));
         emblem(sink,q,id,0,y+mainH*.17,.28,k*width,k*1.45,true);
       }
-    } else lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,hex(main.ink),w*.86,.28);
+    } else lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,against(hex(main.panel ?? '#e8e6e0'),hex(main.ink)),w*.86,.28);
     rest.forEach((l,i)=>{
       const yy=y-(i+1)*rowH;
       box(b,q,-w/2,w/2,yy+.03,yy+rowH-.02,.2,.25,hex(l.panel ?? '#e2dfd7'),extra,'b');
-      lettering(sink,q,0,yy+.15,.32,l.text,hex(l.ink),w*.88,.27);
+      lettering(sink,q,0,yy+.15,.32,l.text,against(hex(l.panel ?? '#e2dfd7'),hex(l.ink)),w*.88,.27);
     });
     // Stacked labels leave the full cell width for each simulated price,
     // even on a narrow pylon. Grade and amount used to overprint one another.

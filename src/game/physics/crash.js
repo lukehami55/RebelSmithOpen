@@ -14,7 +14,9 @@ const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 export function collideWorld(car,colliders,onHit,broken,world=null) {
   const s=car.state,a=car.axes,low=s.y+(car.spec.low ?? -.36),high=s.y+(car.spec.high ?? .85),discs=car.spec.discs ?? DISCS,foot=s.y-car.spec.cg;
   let worst=0,open=false;
+  const drawnHere=world?.solids?.indexed?.(s.x,s.z) ?? false;
   for (const c of colliders) {
+    if (c.face && drawnHere) {open=true;continue;} // rock: a pillar stands a step before or behind its ledges
     if (c.gone || c.kind==='car' || c.y0>high || c.y1<low || broken?.has(c)) continue;
     if (c.open) {open=true;continue;} // a broken building: what is left of it is met as drawn, below
     if (c.kind==='rubble' && c.y1<foot+.5) continue; // driven over

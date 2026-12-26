@@ -6,6 +6,7 @@ import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence,toneOf} from './evidence.js';
 import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
+import {hillsides} from './hillside.js';
 import {dryPlots} from './mineral.js';
 import {contour,regionOfMask} from './contour.js';
 import {combAt,contrastRaster,readRows} from './lots/texture.js';
@@ -45,10 +46,11 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   if (!evidence) return sure;
   const {imagery}=tile,{cols,rows,step,bounds:[w,n]}=blocked,size=cols*rows;
   const paved=new Uint8Array(size),raw=new Uint8Array(size),soil=new Uint8Array(size);
-  const px=metres(imagery,blocked.bounds),bars=blocked.data;
+  // The grey of a cliff beside a lot is no more of the lot.
+  const px=metres(imagery,blocked.bounds),bars=blocked.data,hill=hillsides(tile.rawHeight,blocked.bounds);
   for (let r=0,i=0;r<rows;r++) for (let k=0;k<cols;k++,i++) {
     const index=px.v[i];
-    if (!px.known[i] || index!==index) continue;
+    if (!px.known[i] || index!==index || hill && !seeds.data[i] && hill(w+(k+.5)*step,n+(r+.5)*step)) continue;
     const s=evidence.stats(w+(k+.5)*step,n+(r+.5)*step),v=(index-s.paved)/(s.green-s.paved);
     if (v>=.17) continue;
     const {chroma,warm,l}=toneOf(px.r[i],px.g[i],px.b[i],s.cast);
