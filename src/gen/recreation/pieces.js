@@ -11,7 +11,7 @@ import {rangePieces} from '../ranges/pieces.js';
 export function pieceFactories() {
   const solid=new Map(),net=new Map();
   const share=(map,range,create)=>{
-    if (!map.has(range)) map.set(range,withDissolve(create(),range));
+    if (!map.has(range)) map.set(range,withDissolve(create(),range,map));
     return map.get(range);
   };
   // Ranges step in twenties: sharing matters more than exactness.

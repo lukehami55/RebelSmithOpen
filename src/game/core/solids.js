@@ -1,6 +1,6 @@
 // Everything solid around a point, as drawn: tile triangles, instanced pieces, trees, wires
-// and the physics colliders. Indexes are built in slices as tiles arrive, nearest first.
-import {CELL,HOLLOW,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder} from '../physics/solid.js';
+// and the physics colliders. Indexes come with the tiles; one that came without is built in slices, nearest first.
+import {CELL,HOLLOW,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder,unpackSolid} from '../physics/solid.js';
 import {boxOf,discOverlap,segmentHit} from '../physics/shapes.js';
 import {standIns} from './standins.js';
 import {FORM_SIZE} from '../../gen/vegetation/species.js';
@@ -38,9 +38,10 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
 
   function add(tile) {
     remove(tile.key);
-    const entry={tile,index:null,builder:solidBuilder(tile.packets ?? [],tile.bounds),bins:null,trees:null,near:new Map(),standing:tile.colliders?.standins?null:0};
+    const packets=tile.packets ?? [],index=unpackSolid(tile.solid,packets);
+    const entry={tile,index,builder:index?null:solidBuilder(packets,tile.bounds),bins:null,trees:null,near:new Map(),standing:tile.colliders?.standins?null:0};
     tiles.set(tile.key,entry);
-    waiting.set(tile.key,entry);
+    if (!index) waiting.set(tile.key,entry);
   }
   function remove(key) {tiles.delete(key);waiting.delete(key);}
   const off=source.onTile?.((kind,tile)=>{if (kind==='add') add(tile); else if (kind==='remove') remove(tile.key);});

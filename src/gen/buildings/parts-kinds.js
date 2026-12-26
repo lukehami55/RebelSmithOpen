@@ -1,7 +1,7 @@
 // Walls of large buildings cut into masses, by use: schools and civic blocks, malls and big boxes, sheds, terminals.
 import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
-import {isSchool,classrooms,schoolDoors,schoolRack} from './classrooms.js';
+import {isSchool,schoolHall,schoolRows,classrooms,schoolDoors,schoolRack} from './classrooms.js';
 import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
@@ -64,7 +64,7 @@ export function kindWall(sink,v,o) {
     if (block) {plain(y0,y1,{code:block.pal.code,colour:v.ground?block.pal.wall:block.pal.upper});coping();return;}
     plain(y0,y1,v.ground?wall:{code:skin.code,colour:p.finish.pal?.upper ?? skin.colour});coping();return;
   }
-  const hall=s.y1>body+2.2 && s.area>240 && s.area<3600 && s.span>13 && use==='school',cap=v.crown?Math.min(.75,H*.2):0,look=lookOf(use,skin,seed);
+  const hall=use==='school' && schoolHall(p,s,body,role,len),cap=v.crown?Math.min(.75,H*.2):0,look=lookOf(use,skin,seed);
   if (H<2.2 || len<1.6) {plain(y0,y1);coping();return;}
   if (hall) {
     plain(y0,y1);coping();
@@ -73,7 +73,7 @@ export function kindWall(sink,v,o) {
     if (v.ground) trim(sink,e,s0,s1,y0+3.1,y0+3.3,0,.05,skin.trim,{skip:'bd'});
     return;
   }
-  const levels=Math.max(1,Math.round((H-cap)/look.floorH)),fh=(H-cap)/levels;
+  const levels=isSchool(p)?schoolRows(H):Math.max(1,Math.round((H-cap)/look.floorH)),fh=(H-cap)/levels;
   if (isSchool(p) && fh>=2.7 && len>=4 && !(levels>1 && look.style%16===11)) {
     plain(y0,y1-cap);
     classrooms(sink,e,s0,s1,y0,levels,fh,p);

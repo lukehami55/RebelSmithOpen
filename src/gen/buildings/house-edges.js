@@ -150,7 +150,7 @@ export function finishHouseTrim(sink) {
     const part=b.parts.at(-1);
     if (part?.id!==sink.owner) continue;
     if (b.lod==='all') all+=part.count/3;
-    else if (b.lod==='near') near+=part.count/3;
+    else if (b.lod==='near' && b.fade!==FADE.tile) near+=part.count/3;
   }
   if (all>480) all-=reduceRoof(sink.buffers.get('bldgRoofalltrue'),sink.owner);
   const fascia=sink.buffers.get('bldgTrimallfalse'),part=fascia?.parts.at(-1);

@@ -10,6 +10,7 @@ import {bar,frontPorch,porchBeam,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {lettering} from './signs.js';
 import {chimney,furnaceVent,planChimney,roofVents,downspouts,yardUnits} from './houseparts.js';
+import {fillBlank} from './blankwalls.js';
 import {cantedBay,fan,gables,jetty,porchWalls,turret,whole} from './fronts.js';
 import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
@@ -26,7 +27,7 @@ export function buildHouse(sink,p,tile,ctx) {
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
   const bricks=style.code===WALL.brick,laid=bareBrick(p);
   const reveal=masonry?.11:stucco?.12:.055;
-  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,wear:wearOf(p),fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
+  const {faces,edges}=emitShell(sink,{place,solids:d.solids,style,base,seed,back:(d.front+2)%4,wear:wearOf(p),fascia:.18,gutters:!['desert'].includes(p.district.group) || random()<.4,
     bandsFor:(face,s)=>houseBands(style,{front:d.front,face,solid:s,floorLow:slab?-.06:-.14}),
     cuts:(face,s)=>unitCuts(d,style,face).map(c=>({...c,bands:houseBands({...style,...c.skin},{front:d.front,face,solid:s,floorLow:slab?-.06:-.14})}))});
   const grade=(face,s,o=.3)=>{
@@ -189,6 +190,9 @@ export function buildHouse(sink,p,tile,ctx) {
     clearOfRoofs(high,d.solids.map(whole));clearOfRoofs(rest,d.solids);
     windows.splice(0,windows.length,...rest,...high);
   } else clearOfRoofs(windows,d.solids);
+  if (look.win?.rooms) fillBlank(windows,{faces:attics.length?faces.filter(f=>!d.solids[f.solid].inset):faces,solids:d.solids,front:d.front,win:look.win,
+    holesOf:f=>anchors.filter(a=>a.side===f.side && Math.abs((a.u-f.line.u)*f.line.nu+(a.v-f.line.v)*f.line.nv)<.12).map(a=>[along(f,a)-a.w/2,along(f,a)+a.w/2,a.floor ?? 0,a.top ?? 2.6]),
+    free:w=>{const one=[w];clearOfRoofs(one,d.solids);return one.length>0;}});
   gables(sink,{place,d,faces:attics.length?[...faces.filter(f=>!d.solids[f.solid].inset),...attics.map(q=>q.face)]:faces,style,look,random});
   if (look.foyer && d.storeys>=2) {
     // The hall behind the door is two floors high, and its window says so.
