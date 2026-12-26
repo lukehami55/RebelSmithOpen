@@ -55,8 +55,13 @@ float vegOwn=vegKindOf(vegTree);
 if (vegSeason(iTint.w,uSize.x*iScale.y).x>=.999) {gl_Position=vec4(2.,2.,2.,1.);return;}
 bool vegWinter=vegOwn>=${WINTER}-.001;if (vegWinter) vegOwn-=${WINTER};
 #endif
-if (vegOwn>vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y))*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
+float vegStays=vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y));
+if (vegOwn>vegStays*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vegPull(vegTree);
+#ifndef VEG_TWIGS
+// So is every single card that vegGrown and vegShare below would close to a point.
+if ((pullFlags&1)!=0 && pullRoot.w>.5 && (pullRank>=vegStays*1.28 || (pullFlags&20)==4 && pullGain.w>=.5 && vegStays>=${BOUGH_IN[1]})) {gl_Position=vec4(2.,2.,2.,1.);return;}
+#endif
 #ifdef VEG_TWIGS
 if (vegWinter) pullRank-=${WINTER};
 #endif
@@ -148,7 +153,7 @@ vegG*=vegMade;
 // Within a few steps a leaf is seen for what it measures: there a card is no larger than its leaves should be, whatever the plant was scaled by.
 if (vegLeafy>0.) {
   vec3 vegAt=vegRoot.xyz*iScale.xyz;vegAt.xz=vegTurn*vegAt.xz;
-  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.6,.9),1.,smoothstep(3.,9.,distance(uEye,vegAt+iPlace.xyz)));
+  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.5,.9),1.,smoothstep(5.,18.,distance(uEye,vegAt+iPlace.xyz)));
 }`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
@@ -296,14 +301,16 @@ float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))
 if (vFieldVisibility<=rowNoise) discard;`:''}
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
 vegLeaf=vLeaf.a*(1.-vegTwig);
-vegAo=vTone.x;
+// (A twig thinner than the pixel is read beside its triangle, where what runs along it runs on past its ends.)
+vec2 vegTone=clamp(vTone.xy,vec2(0.,-1.),vec2(1.));
+vegAo=vegTone.x;
 vegIrradiance=vIrradiance;
-diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vSeason.w,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
+diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vegTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegTone.y,vSeason.w,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
 else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
   // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
-  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vTone.y)${grove?'*vegCrack':''};
+  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vegTone.y)${grove?'*vegCrack':''};
 }
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
@@ -350,7 +357,7 @@ vec3 normal=normalize(vNormal);
     float s=inversesqrt(size);
     vec2 own=(vegSurface.xy*2.-1.)*1.7;
     // The leaf itself, as the card holds it: the crown's round is in how much of the sun comes in, not in how a leaf lies.
-    vec3 flat_=normalize(cross(dx,dy));
+    vec3 flat_=cross(dx,dy);flat_*=inversesqrt(max(dot(flat_,flat_),1e-30));
     vegFace=normalize(flat_*sqrt(max(.04,1.-dot(own,own)))+(along*own.x+down*own.y)*s);
     normal=normalize(normal+(along*tilt.x+down*tilt.y)*s);
   }
@@ -365,7 +372,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-51'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-56'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
