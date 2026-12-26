@@ -202,12 +202,13 @@ const GROWN=/* glsl */`
       if (A.w+needle>.02) {litter=detail(n,0.,4.);lean+=dTilt*min(1.,A.w+needle)*(1.-bed)*.8;}
       if (bed>.02) {litter=mix(litter,detail(n,0.,5.),bed);lean+=dTilt*bed*.8;}
       if (B.x+B.y+bare>.02) {grit=detail(n,0.,2.);lean+=dTilt*min(1.,B.x*.6+B.y+bare*.6)*.9;grit=mix(grit,(1.+(grit-1.)*.55)*(.8+.4*gNoise(n*2.3+7.)),clamp((B.x+bare)/max(.01,B.x+B.y+bare),0.,1.));}
-      if (B.z>.02) {grain=detail(n,0.,3.);lean+=dTilt*B.z*.5;}
       if (gSide>0. && B.y>.02) {
-        // Beside a road: single stones, a few as big as a fist's half.
+        // Single stones, a few as big as a fist's half.
         float s=${STONES.size.toFixed(3)}*3.1;mat2 lie=mat2(.788,.616,-.616,.788)/s;
-        grit=mix(grit,mix(vec3(1.),grit,.5)*mix(1.,max(.2,textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984),.62),gSide);
+        float stones=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
+        grit=mix(grit,mix(vec3(1.),grit,.5)*mix(1.,max(.2,stones),.62),gSide);
       }
+      if (B.z>.02) {grain=detail(n,0.,3.);lean+=dTilt*B.z*.5;}
       vec3 grown=blades*turfy+litter*A.w+grit*(B.x+B.y)+grain*B.z;
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
       // On a face of rock nothing stands up.

@@ -162,8 +162,8 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
     :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.4,.4,.17),vec3(.48,.37,.15),min(tone,1.)),vec3(.36,.24,.13),max(tone-1.,0.));
   if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
 #ifdef VEG_GROWN
-  // The light on them and their shine are added apart (LIGHT): the leaf itself is that much deeper.
-  hue=mix(vec3(dot(hue,vec3(.2126,.7152,.0722))),hue,1.22)*.95;
+  // The light on them and their shine are added apart (LIGHT): the leaf itself is a little deeper.
+  hue*=.95;
 #endif
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
