@@ -25,18 +25,18 @@ const ON=asked();
 const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
 /**
  * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. By day it is half as bright
- * again, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back after dark,
+ * again, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
  * where the old curve and this one then lie within two steps of 255 of each other.
  */
-export const STREET={...CINEMA,gain:2.33,power:1.64,middle:.76,white:2.49,hold:.3,colour:1,night:.68};
-/** Glass and white balance leave a slight cast on every photograph; ours were exactly neutral. Half of what the photographs have. */
-const CAST=ON.cast?[.955,1.02,.98]:[1,1,1];
+export const STREET={...CINEMA,gain:2.33,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.68};
+/** Glass and white balance leave a slight cast on every photograph; ours were exactly neutral. About half of what the photographs have. */
+const CAST=ON.cast?[.965,1.015,.985]:[1,1,1];
 export const FILM=ON.set(ON.film?STREET:CINEMA);
 export const filmGLSL=(f=FILM,cast=CAST)=>{
   const n=v=>v.toFixed(5),w=f.white**f.power,old=f.night?CINEMA:f,by=(day,night)=>day===night?n(day):`mix( ${n(day)}, ${n(night)}, dark )`;
   return /* glsl */`
 vec3 ACESFilmicToneMapping( vec3 color ) {
-  float dark = smoothstep( 1.4, 1.6, toneMappingExposure );
+  float dark = smoothstep( 1.34, 1.5, toneMappingExposure ); // begins with the sun ten degrees up, done when it sets
   color = max( color * toneMappingExposure * ${by(f.gain,f.gain*(f.night ?? 1))}${cast.some(c=>c!==1)?` * mix( vec3( ${cast.map(n).join(', ')} ), vec3( 1.0 ), dark )`:''}, vec3( 0.0 ) );
   // Light of one colour spills a little into the film's other two layers: what is very bright goes white, not neon.
   color = mix( color, vec3( dot( color, vec3( .3333 ) ) ), ${n(f.mix*3)} );
