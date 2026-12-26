@@ -207,7 +207,7 @@ const GROWN=/* glsl */`
         blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest));
         // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
         float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
-        float tired=smoothstep(-.07,.07,thin-.74+.12*care+.13*gRest)*turfy*.8;
+        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest)*turfy*.8;
         blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light;
         lean*=.35*turfy*green;
       }
