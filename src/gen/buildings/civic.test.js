@@ -70,3 +70,23 @@ test('the shelter of a low classroom block still carries the entrance name',()=>
   assert.deepEqual(out.meta.errors,[]);
   assert.deepEqual(out.meta.signs.map(q=>q.text),[b.name]);
 });
+
+import {schoolHall,schoolRows,classroomBay} from './classrooms.js';
+
+test('the two-storey classroom street wall is distinct from a gym and a low connector',()=>{
+  const p={kind:'school',b:{kind:'school',area:6900}},wing={y1:9.3,area:2900,span:50};
+  assert.equal(schoolHall(p,wing,4.1,'side',38),false);
+  assert.equal(schoolHall(p,{...wing,area:960},4.1,'front',24),false);
+  assert.equal(schoolHall(p,{...wing,area:960},4.1,'rear',24),true);
+  assert.deepEqual([4.1,6.9,9.3,12.4].map(schoolRows),[1,2,2,3]);
+});
+
+test('a two-storey brick school accents the centre bay only on the perimeter',()=>{
+  const p={f:{area:3300},finish:{code:WALL.brick},reg:{box:[-39,-21,39,21],frame:{c:1,s:0,local:(x,z)=>[x,z]}}};
+  const bay=(x,z,len,rows=2,year=2000)=>classroomBay(p,{nx:0,nz:1,at:()=>[x,z]},0,len,rows,year);
+  assert.equal(bay(0,18,12),'centre');
+  assert.equal(bay(-22,21,28),'wing');
+  assert.equal(bay(0,0,10),'');
+  assert.equal(bay(0,18,12,1),'');
+  assert.equal(bay(0,18,12,2,1964),'');
+});

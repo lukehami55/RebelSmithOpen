@@ -48,7 +48,7 @@ function tileOf(tx,tz,R) {
 }
 function bare() {
   const w=Object.create(World.prototype);
-  return Object.assign(w,{tiles:new Map(),openLanes:new Map(),joints:new Map(),network:{lanes:[],links:[],walks:[],byId:new Map(),version:0},tileAt:()=>null});
+  return Object.assign(w,{tiles:new Map(),openLanes:new Map(),joints:new Map(),ends:new Map(),linked:0,network:{lanes:[],links:[],walks:[],byId:new Map(),version:0},tileAt:()=>null});
 }
 /** Everything that can steer a car; each lane object is named by its id and which object of that id it is. */
 function snapshot(index,names) {

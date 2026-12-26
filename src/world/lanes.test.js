@@ -4,7 +4,7 @@ import {World} from './world.js';
 
 function bare() {
   const w=Object.create(World.prototype);
-  return Object.assign(w,{tiles:new Map(),openLanes:new Map(),joints:new Map(),network:{lanes:[],links:[],walks:[],byId:new Map(),version:0},tileAt:()=>null});
+  return Object.assign(w,{tiles:new Map(),openLanes:new Map(),joints:new Map(),ends:new Map(),linked:0,network:{lanes:[],links:[],walks:[],byId:new Map(),version:0},tileAt:()=>null});
 }
 const tile=(key,lanes,links=[],walks=[])=>({key,meta:{lanes,links,walks}});
 const lane=id=>({id,points:[[0,0,1],[10,0,1]],speed:10});
@@ -26,6 +26,27 @@ test('links join lanes whichever tile comes first, and let go when one leaves',(
     assert.equal(byId.size,1);
     assert.equal(w.joints.size,0);
   }
+});
+
+test('as tiles come and go every link stands as if all links were gone through',()=>{
+  const w=bare(),here=new Map();
+  let seed=5;
+  const random=n=>Math.floor((seed=seed*16807%2147483647)/2147483647*n),N=12;
+  // Lane k lies in tile k, and links lead from it to lanes of other tiles; some lie in two tiles at once.
+  const links=k=>[1,3,5].map(d=>({id:`${k}>${(k+d)%N}`,from:String(k),to:String((k+d)%N),points:[[0,0,1],[1,0,1]]}));
+  const make=k=>tile('t'+k,[lane(String(k))],[...links(k),...links((k+1)%N).slice(0,1)]);
+  for (let step=0;step<400;step++) {
+    const k=random(N);
+    if (here.has(k)) {w.unmergeLanes(here.get(k));here.delete(k);} else {const t=make(k);w.mergeLanes(t);here.set(k,t);}
+    const {byId}=w.network,joints=[...byId.values()].filter(l=>l.from).map(l=>l.id).sort();
+    assert.deepEqual([...w.joints.keys()].sort(),joints);
+    for (const l of byId.values()) {
+      const want=l.from?byId.has(l.to)?[l.to]:[]:[...w.joints.values()].filter(j=>j.from===l.id).map(j=>j.id);
+      assert.deepEqual([...l.next].sort(),want.sort(),`${l.id} at step ${step}`);
+    }
+  }
+  for (const t of here.values()) w.unmergeLanes(t);
+  assert.equal(w.ends.size,0);
 });
 
 test('walks and unsettled heights leave with their tile',()=>{

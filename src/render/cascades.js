@@ -23,6 +23,24 @@ export function innermost(x,y,z,r) {
   }
   return list.length;
 }
+/** Which map a shadow camera draws, or -1. */
+export function mapOf(shadowCamera) {
+  const {list}=held;
+  let k=0;
+  while (k<list.length && list[k].light.shadow.camera!==shadowCamera) k++; // findIndex without a closure a mesh a map (perf audit B11)
+  return k<list.length?k:-1;
+}
+/** Does any of n spheres (x,y,z,r at every `step` numbers; r below nought: unknown) reach into map k? */
+export function anyIn(k,spheres,n,step) {
+  const {list,right,top,toward}=held,c=list[k];
+  if (!c || !right || !toward) return true;
+  const {half}=c,floor=c.w-c.behind;
+  for (let i=0,o=0;i<n;i++,o+=step) {
+    const x=spheres[o],y=spheres[o+1],z=spheres[o+2],r=spheres[o+3];
+    if (r<0 || !(Math.abs(x*right.x+y*right.y+z*right.z-c.x)>half+r || Math.abs(x*top.x+y*top.y+z*top.z-c.y)>half+r || x*toward.x+y*toward.y+z*toward.z+r<floor)) return true;
+  }
+  return false;
+}
 /** Where the maps' middles are, to see how far they have moved: [x,y] of the widest. */
 export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,NaN];}
 
@@ -42,10 +60,7 @@ export function perCascade(mesh,sorting,inMap=null) {
   let whole=0;
   mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{
     whole=mesh.count;
-    let k=0;
-    while (k<held.list.length && held.list[k].light.shadow.camera!==shadowCamera) k++; // findIndex without a closure a mesh a map (perf audit B11)
-    if (k===held.list.length) k=-1;
-    const s=k<0?null:sorting();
+    const k=mapOf(shadowCamera),s=k<0?null:sorting();
     if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room)) return;
     mesh.count=inMap?(inMap(k)?whole:0):Math.min(whole,s.counts[k]);
   };

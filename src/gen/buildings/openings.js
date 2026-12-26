@@ -239,6 +239,8 @@ export function layoutWindows(o) {
           if (y1>limit) {y0=Math.min(y0,Math.max(fl.y+.45,y0-(y1-limit)));y1=limit;}
           const least=fl.dormer?.14:.32;
           if (y0<bot+least) y0=bot+least;
+          // Over the roof of a garage that stands before the wall there is still a window, set as high as the eave lets it.
+          if (W && !ground && !fl.dormer && y1-y0<1.05) y1=Math.max(y1,Math.min(limit,y0+1.05));
           for (const z of o.zones ?? []) {
             if (z.side!==face.side || Math.abs((z.u-l.u)*l.nu+(z.v-l.v)*l.nv)>.4) continue;
             const zc=(z.u-l.u)*l.ru+(z.v-l.v)*l.rv;
@@ -270,9 +272,15 @@ export function layoutWindows(o) {
   }
   for (const {face,over} of o.attics ?? []) for (const r of runs(face,true)) inPeak(face,r,over,old,'front');
   function inPeak(face,r,under,tall,role) {
-    const peak=peakOf(r),free=peak && peak.y-under;
+    const peak=peakOf(r);
+    // The room up there has its window already.
+    let lit=false;
+    if (peak) for (const w of out) if (w.face===face && w.y+w.h>under && Math.abs(w.s-peak.s)<w.w/2+1.4) {under=w.y+w.h;lit=true;}
+    const free=peak && peak.y-under;
     if (!peak || free<=1.15 || peak.s<=r.s0+.8 || peak.s>=r.s1-.8) return;
-    const want=W?.attic && role==='front' && W.attic!=='louver'?W.attic:tall && free>2.5?'hung':null,slope=(peak.y-r.topAt(peak.s-.8))/.8;
+    // Behind the wide gables since the eighties there are rooms: nobody builds a front of boards three metres high without a window.
+    const rooms=W?.rooms && !lit && free>2.5 && role!=='rear' && !(role==='side' && free<3.2);
+    const want=W?.attic && role==='front' && W.attic!=='louver'?W.attic:rooms?(role==='front' && free>2.9?'pair':'hung'):tall && free>2.5?'hung':null,slope=(peak.y-r.topAt(peak.s-.8))/.8;
     if (want) {
       const h=want==='hung'?1.2:1.12;
       let kind=want,w={hung:.82,pair:1.56,triple:2.1}[want],y=0;

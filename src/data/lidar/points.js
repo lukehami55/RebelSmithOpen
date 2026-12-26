@@ -4,7 +4,7 @@ const NOISE=new Uint8Array(256);
 for (const c of [7,18]) NOISE[c]=1;
 
 /** Points inside `box` from decoded nodes: {n,x,z,y,cls,rn,nr}. y is in file units until `applyDatum`. */
-export function gatherPoints(decoded,frame,box) {
+export function gatherPoints(decoded,frame,box,noise=null) {
   // Only the points of the window: the files hold many times as many.
   let capacity=0;
   for (const node of decoded) {
@@ -21,7 +21,12 @@ export function gatherPoints(decoded,frame,box) {
     const x0=frame.toX(node.x0),z0=frame.toZ(node.y0),ix=1/frame.kx,iz=1/frame.kz;
     for (let i=0;i<node.count;i++) {
       const x=x0+node.dx[i]*ix,z=z0+node.dy[i]*iz;
-      if (x<box[0] || x>=box[2] || z<box[1] || z>=box[3] || NOISE[node.cls[i]]) continue;
+      if (x<box[0] || x>=box[2] || z<box[1] || z>=box[3]) continue;
+      if (NOISE[node.cls[i]]) {
+        // Isolated laser hits never enter the terrain, canopy or roof fit.
+        if (noise && noise.length<8192) noise.push({x,z,y:node.z0+node.dz[i]});
+        continue;
+      }
       out.x[n]=x;
       out.z[n]=z;
       out.y[n]=node.z0+node.dz[i];
@@ -32,6 +37,7 @@ export function gatherPoints(decoded,frame,box) {
     }
   }
   out.n=n;
+  if (noise) out.noise=noise;
   // Older surveys add 16 to a class to mean "overlap", which reads as bridge deck. No tile is mostly bridge.
   let decks=0;
   for (let i=0;i<n;i++) decks+=Number(out.cls[i]===17);
@@ -143,6 +149,9 @@ export function applyDatum(points,box,groundHeight,unitHint,verifiedMetres=false
   // With a mismatched datum, objects keep their height but stand on the caller's ground.
   const base=groundHeight ?? ground;
   if (mode==='lidar') for (let i=0;i<points.n;i++) points.y[i]=points.hag[i]+base(points.x[i],points.z[i]);
+  if (points.noise) for (const q of points.noise) {
+    q.y=q.y*unit+(mode==='dem'?-offset:base(q.x,q.z)-ground(q.x,q.z));
+  }
   return {mode,unit,decisive,offset:mode==='dem'?offset:Number.isFinite(mad)?offset:null,mad:Number.isFinite(mad)?mad:null,classified,base};
 }
 

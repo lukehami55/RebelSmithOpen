@@ -45,6 +45,30 @@ test('detail comes out before it can be seen, unseen, and is put away well after
   at(560);
   assert.equal(made[1].visible,true);
 });
+test('looked at only when the eye may have crossed a bound, each packet stands as if looked at every frame',()=>{
+  const a=setup(),b=setup(),{near}=b;
+  let x=0,looks=0,seed=7;
+  const random=()=>(seed=seed*16807%2147483647)/2147483647,{bounds}=b.packet;
+  Object.defineProperty(b.packet,'bounds',{get() {looks++;return bounds;}});
+  for (let k=0;k<3000;k++) {
+    x+=(random()-.45)*(k%200<4?300:3);
+    if (x>1200) x=0;
+    if (k%500===250) {for (const s of [a,b]) for (const m of s.tile.group.children) m.visible=false;near.again(b.tile);}
+    a.near.again(a.tile);a.at(x);b.at(x);
+    assert.deepEqual([b.made.length,b.tile.group.children.length,b.tile.group.children[0]?.visible,b.tile.out],[a.made.length,a.tile.group.children.length,a.tile.group.children[0]?.visible,a.tile.out],'frame '+k);
+  }
+  assert.ok(looks<700,looks+' looks in 3000 frames');
+});
+test('what a tile still waits for from its worker is left alone',()=>{
+  const {tile,at}=setup(),rest=tile.rest={trim:true,lanes:true};
+  for (const x of [0,400,560,100]) at(x);
+  assert.equal(tile.rest,rest);
+  assert.deepEqual(rest,{trim:true,lanes:true});
+  const {tile:whole,near,at:go}=setup();
+  for (const x of [0,400,560,100]) go(x);
+  near.again(whole);
+  assert.ok(!('rest' in whole),'a tile that came whole waits for nothing');
+});
 test('what was destroyed meanwhile does not come back, and what was changed stays out',()=>{
   const {near,world,packet,at}=setup(),told=[];
   near.hooks.add((t,p)=>told.push(p));
