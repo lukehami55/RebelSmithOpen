@@ -10,7 +10,7 @@ import {ROCKS} from './kinds.js';
 import {kindAt} from './find.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
-const CELL=4,AROUND=[[0,0],[5,0],[-5,0],[0,5],[0,-5],[4,4],[-4,-4],[4,-4],[-4,4]];
+const CELL=4,HOUSE=55,AROUND=[[0,0],[5,0],[-5,0],[0,5],[0,-5],[4,4],[-4,-4],[4,-4],[-4,4]];
 const SOFT=/^shale$/; // falls to chips, not to blocks
 
 /** -> null | (x,z)=>0..1, how surely blocks cover the ground there. */
@@ -32,10 +32,27 @@ export function talusOf(tile,height=tile.rawHeight) {
     const v=seen>6?lies*ramp(bald/seen,.5,.85):0;
     if (v) {held[j*N+i]=v;any=true;}
   }
-  return any?(x,z)=>{
+  // A field is wide, and wild: a bald strip over a street or behind a house is a cut bank.
+  if (!any || !keepFields(held,N,(i,j)=>{const x=x0+i*CELL,z=z0+j*CELL;return (tile.vectors?.nearBuildings ?? []).some(b=>b.box && overlaps(b.box,[x,z,x,z],HOUSE));})) return null;
+  return (x,z)=>{
     const u=(x-x0)/CELL,v=(z-z0)/CELL,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,o=j*N+i;
     return i<0 || j<0 || i>N-2 || j>N-2?0:(held[o]*(1-a)+held[o+1]*a)*(1-b)+(held[o+N]*(1-a)+held[o+N+1]*a)*b;
-  }:null;
+  };
+}
+/** Drops the patches that are too small or have a house beside them; is one left? */
+function keepFields(held,N,housed) {
+  const seen=new Uint8Array(held.length);
+  let left=false;
+  for (let k=0;k<held.length;k++) {
+    if (seen[k] || held[k]<.15) continue;
+    const list=[k];
+    seen[k]=1;
+    for (let q=0;q<list.length;q++) {const i=list[q]%N,j=(list[q]-i)/N;for (const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]) {const c=i+a,d=j+b,o=d*N+c;if (c>=0 && d>=0 && c<N && d<N && !seen[o] && held[o]>=.15) {seen[o]=1;list.push(o);}}}
+    // One that runs on past the tile counts as wide.
+    const edge=list.some(o=>o%N<1 || o%N>N-2 || o<N || o>=N*N-N);
+    if (list.length*CELL*CELL<(edge?160:560) || list.some(o=>housed(o%N,Math.floor(o/N)))) for (const o of list) held[o]=0;else left=true;
+  }
+  return left;
 }
 
 /** The blocks of a field: big ones that touch and, near where people go, smaller ones wedged between. */

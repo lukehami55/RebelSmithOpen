@@ -4,7 +4,7 @@
 // and Manhattan at 279 mapped walls: 94 of 100 places along them show a step of half a metre and more, the ground beside it is almost
 // level (.05 to .17) and the step four to ten times as steep. So a wall is a step the ground beside it does not explain.
 // Pure; every decision is taken from what lies within a few metres of the place and from the house beside it, so two tiles agree.
-import {samples} from '../../core/line.js';
+import {samples,project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
@@ -65,17 +65,21 @@ function placed(known) {
 
 const street=e=>!(e.bridge || e.tunnel || e.freeway || e.link || !(e.half>=2) || !(e.points?.length>1) || /^(driveway|parking_aisle)$/.test(e.service ?? ''));
 /** Along one side of a street, where the ground leaves its level: [{p,ux,uz (outward),edge: from the middle to the back of its walk}|null]. */
-function walkSide(e,list,side,{surface,built,inside,height},least) {
+function walkSide(e,list,side,{surface,built,inside,height,edges},least) {
+  // Paving beyond the street's own width is a turning place or a widening of it, unless another street runs there.
+  const others=edges.filter(b=>b!==e && !b.bridge && !b.tunnel && b.points?.length>1 && overlaps(b.box,e.box,b.half+9)),theirs=(x,z)=>others.some(b=>overlaps(b.box,[x,z,x,z],b.half+1) && project(b.points,x,z).distance<b.half+.8);
   const at=list.map(p=>{
     const ux=-p.dz*side,uz=p.dx*side,x=p.x+ux*(e.half+3.5),z=p.z+uz*(e.half+3.5);
     if (!inside(x,z,5)) return null;
     const y=height(p.x+ux*(e.half-1),p.z+uz*(e.half-1));
-    if (Math.max(Math.abs(height(x,z)-y),Math.abs(height(p.x+ux*(e.half+7),p.z+uz*(e.half+7))-y))<least || surface(p.x+ux*(e.half+2.2),p.z+uz*(e.half+2.2))==='road') return null;
+    if (Math.max(Math.abs(height(x,z)-y),Math.abs(height(p.x+ux*(e.half+7),p.z+uz*(e.half+7))-y))<least) return null;
+    const wide=surface(p.x+ux*(e.half+2.2),p.z+uz*(e.half+2.2))==='road';
+    if (wide && theirs(p.x+ux*(e.half+2.2),p.z+uz*(e.half+2.2))) return null;
     let edge=e.half;
-    for (let d=e.half-.25;d<e.half+REACH;d+=.25) {
+    for (let d=e.half-.25;d<e.half+(wide?REACH+6:REACH);d+=.25) {
       const px=p.x+ux*d,pz=p.z+uz*d,kind=surface(px,pz);
       if (built(px,pz)) break;
-      if (kind==='sidewalk' || kind==='road' && d<Math.min(edge+.6,e.half+3)) edge=d+.125;
+      if (kind==='sidewalk' || kind==='road' && d<Math.min(edge+.6,e.half+(wide?12:3))) edge=d+.125;
     }
     return {p,ux,uz,edge};
   });
@@ -115,7 +119,7 @@ export function levelWalks(out,{bounds:[w,n],side:N,step},o) {
         const x=w+c*step,z=n+j*step,rx=x-p.x,rz=z-p.z,along=Math.abs(rx*p.dx+rz*p.dz),d=rx*ux+rz*uz;
         if (along>STEP*.75 || d<=d0 || d>=far) continue;
         const k=j*N+c,had=moved.get(k);
-        if (had && had.along<=along || d>e.half+.4 && o.surface(x,z)==='road') continue;
+        if (had && had.along<=along || d>edge+.4 && o.surface(x,z)==='road') continue;
         const fall=.05+.06*Math.min(d,last)-.06*d0,t=y+Math.max(-fall,Math.min(fall,out[k]-y)),q=1-smooth(last,far,d);
         moved.set(k,{along,y:out[k]+(t-out[k])*q});
       }

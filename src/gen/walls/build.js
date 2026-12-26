@@ -35,7 +35,9 @@ export function buildYardWalls(walls,tile,field) {
     function bays(from,to,look) {
       const {spec}=look,size=spec.bay || 6,m=Math.max(1,Math.round((to-from)/size)),list=[],fall=spec.bay?FALL:SLOPE;
       const behind=line.filter(q=>q.s>=from-.01 && q.s<=to+.01).concat([at(line,from),at(line,to)]).map(p=>[p.s,Math.max(...[-1,1].map(k=>field.height(p.x+p.nx*k*(THICK/2+.12),p.z+p.nz*k*(THICK/2+.12))))]);
-      const held=s=>behind.reduce((y,[t,h])=>Math.max(y,h-Math.abs(s-t)*fall),-Infinity);
+      // (Along the street's own slope, and no further than a few bays: it follows a hill.)
+      const mt=behind.reduce((q,[t])=>q+t,0)/behind.length,mh=behind.reduce((q,[,h])=>q+h,0)/behind.length,g=behind.reduce((q,[t,h])=>q+(t-mt)*(h-mh),0)/(behind.reduce((q,[t])=>q+(t-mt)**2,0) || 1);
+      const held=s=>behind.reduce((y,[t,h])=>Math.abs(s-t)<8?Math.max(y,h+g*(s-t)-Math.abs(s-t)*fall):y,-Infinity);
       for (let k=0;k<m;k++) {
         const a=lerp(from,to,k/m),b=lerp(from,to,(k+1)/m),inner=line.filter(q=>q.s>a+.2 && q.s<b-.2).map(q=>q.s),points=[a,...inner,b].map(q=>{
           const p=at(line,q);
