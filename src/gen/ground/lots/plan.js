@@ -20,6 +20,7 @@ import {fitCaps,layGrid} from './lay-grid.js';
 import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
 import {flushApproach,rectangle,reserved as overlapsWalk} from './storefront.js';
+import {entranceRows} from './entrance-rows.js';
 import {shopFrontages} from './frontage.js';
 import {bankCaps} from './bank-caps.js';
 import {mappedBend} from './radial.js';
@@ -482,6 +483,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0,q.u1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
   }
   for (const q of driveRows(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds)) lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0-1,q.u1+1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
+  // Recover short painted banks only after the mapped and surveyed rows.
+  const served=(x,z,r)=>placed.some(x,z,r,p=>Math.hypot(p.x-x,p.z-z)<r);
+  for (const bank of entranceRows(tile,anyPaving,served)) placeRows(bank,()=>false,true);
   // A mulch or gravel end stands clear of every stall, whichever grid laid it.
   const clear=islands.filter(i=>(!i.mulch || !placed.near(i.x,i.z,i.width+i.depth).some(q=>collide(i.ring,q.ring))) && !hatches.some(q=>Math.hypot(q.x-i.x,q.z-i.z)<q.long+q.wide+i.width+i.depth && collide(i.ring,q.ring)));
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&

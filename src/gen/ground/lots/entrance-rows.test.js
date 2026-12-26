@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {entranceRows} from './entrance-rows.js';
+import {planParking} from '../parking.js';
+import {site} from '../../../catalogue/existing/sample-site.js';
+
+function scene(angle=0) {
+  const t=site(),c=Math.cos(angle),s=Math.sin(angle);
+  const door={x:0,z:0,dirX:c,dirZ:s};
+  const front={door,kind:'civic',id:'office'};
+  t.buildingPlan={frontage:[front],buildings:[front]};
+  const map=(x,z)=>[z*c-x*s,x*c+z*s];
+  const light=(u,v)=>Math.abs(u)<=12 && Math.abs(v-8)<2.6 &&
+    Math.abs(u-2.75*Math.round(u/2.75))<.18?173:120;
+  t.imagery={blocks:new Map(),ndvi:()=>0,color:(x,z,out)=>out.fill(light(...map(x,z)))};
+  return {t,front,map};
+}
+const no=()=>false,yes=()=>true;
+
+test('an unoutlined public lot needs repeated stripes, room to reverse and no existing bank',()=>{
+  for (const angle of [0,.7,1.3]) {
+    const {t,front,map}=scene(angle);
+    const open=(x,z)=>{const [u,v]=map(x,z);return Math.abs(u)<14 && v>3 && v<18;};
+    const [a]=entranceRows(t,open,no);
+    assert.ok(a);
+    const row=a.rows[0].stalls;
+    assert.equal(row.length,8);
+    for (const p of row) {
+      assert.ok(Math.abs(p.pitch-2.75)<.03);
+      assert.equal(p.frontage,front.door);
+      assert.ok(map(p.x,p.z)[1]>=7 && map(p.x,p.z)[1]<=9);
+    }
+    assert.deepEqual(entranceRows(t,open,yes),[]);
+    assert.deepEqual(entranceRows(t,(x,z)=>Math.abs(map(x,z)[1]-8)<2.7,no),[]);
+    front.engineApron={};
+    assert.deepEqual(entranceRows(t,open,no),[]);
+    delete front.engineApron;
+    front.kind='house';
+    assert.deepEqual(entranceRows(t,open,no),[]);
+  }
+});
+
+test('a bare court, isolated kerb, building shadow or missing imagery supplies no bank',()=>{
+  const {t}=scene();
+  for (const light of [()=>115,(x,z)=>Math.abs(z)<.3?185:115,(x,z)=>z<2?75:135]) {
+    t.imagery.color=(x,z,out)=>out.fill(light(x,z));
+    assert.deepEqual(entranceRows(t,yes,no),[]);
+  }
+  t.imagery=null;
+  assert.deepEqual(entranceRows(t,yes,no),[]);
+});
+
+test('a worn divider can be bridged inside a bank and the existing access kit still serves it',()=>{
+  const {t,front}=scene();
+  const color=t.imagery.color;
+  t.imagery.color=(x,z,out)=>Math.abs(z)<.3?out.fill(120):color(x,z,out);
+  front.b={box:[-20,-15,0,15]};
+  const open=(x,z)=>x>3 && x<20 && Math.abs(z)<14;
+  const lot=planParking(t,{edges:[],nodes:new Map()},no,no,{hard:open,building:no});
+  assert.equal(lot.stalls.length,8);
+  assert.equal(lot.stalls.filter(p=>p.kind==='accessible').length,2);
+  assert.equal(lot.stalls.filter(p=>p.kind==='hatch').length,1);
+  assert.equal(lot.furniture.filter(p=>p.kind==='lot.accessible').length,2);
+  const blocked=planParking(t,{edges:[],nodes:new Map()},(x,z)=>Math.abs(z)<5,no,{hard:open,building:no});
+  assert.equal(blocked.stalls.length,0);
+});
