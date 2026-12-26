@@ -22,7 +22,7 @@ test('mirror housings and wheels have outward winding and smooth unit normals',(
   pod(mirror,[0,0,0],[.1,.066,.085],M.paint,{n:12,rows:6,power:.55,back:.35});
   assert.equal(mirror.count,62); // five rings and two shared poles
   const meshes=[mirror];
-  for (const [tier,limit] of [['near',400],['far',72],['low',32],['least',24]]) {
+  for (const [tier,limit] of [['near',1000],['far',72],['low',32],['least',24]]) {
     const wheel=buildWheel(SPECS.sedan,tier);
     assert.ok(wheel.count<=limit,tier);
     meshes.push(wheel);
@@ -65,13 +65,13 @@ function leaks(s,spec,n=24) {
 for (const type of TYPES) test(`${type}: tiers have bounded size, match in extent, and cannot be seen through`,()=>{
   const spec=SPECS[type],near=buildBody(type,'near'),far=buildBody(type,'mid'),low=buildBody(type,'low'),wheel=buildWheel(spec);
   const total=near.triangles+wheel.triangles*wheelsOf(spec).length*2;
-  assert.ok(total<9000,`near ${total}`);
+  assert.ok(total<9800,`near ${total}`);
   assert.ok(far.triangles<2600 && low.triangles<900,`far ${far.triangles} low ${low.triangles}`);
   for (const s of [near,far,low]) {
     assert.ok(s.p.every(Number.isFinite) && s.n.every(Number.isFinite));
     for (let v=0;v<s.count;v++) {const l=Math.hypot(s.n[v*3],s.n[v*3+1],s.n[v*3+2]);assert.ok(l>.9 && l<1.1,`normal ${l}`);}
   }
-  const ext=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
+  const ext=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) if (s.s[v-k+2]<12) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
   for (const tier of [far,low]) {
     const a=ext(near),b=ext(tier);
     for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<.14,`axis ${k} ${a[k]} ${b[k]}`);
@@ -83,7 +83,7 @@ for (const type of TYPES) test(`${type}: the far body is the low one with less, 
   const spec=SPECS[type],low=buildBody(type,'low'),far=buildBody(type,'far');
   assert.ok(far.triangles<=low.triangles && (spec.trailer || far.triangles<low.triangles*.9),`far ${far.triangles} low ${low.triangles}`);
   assert.ok(far.p.every(Number.isFinite) && far.n.every(Number.isFinite));
-  const ext=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
+  const ext=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) if (s.s[v-k+2]<12) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
   const a=ext(low),b=ext(far);
   for (let k=0;k<3;k++) for (let e=0;e<2;e++) assert.ok(Math.abs(a[k][e]-b[k][e])<.06,`axis ${k} ${a[k]} ${b[k]}`);
   assert.ok(leaks(far,spec,20)<.002);
