@@ -1,5 +1,5 @@
-// What lies behind a country road's verge, and whether it is fenced off from the road, and how. Counted in street photographs of 56 country
-// roads from Maine to Oregon: two pastures in three are fenced, one wood in twenty, planted ground and desert hardly ever. Pure.
+// What lies behind a country road's verge, and whether it is fenced off from the road, and how. Counted in street photographs of 114 country
+// roads from Maine to Oregon: every second pasture is fenced, one wood in twenty-five, planted ground and desert hardly ever. Pure.
 import {SHRUBLAND,cdlCrop} from '../../data/crop-tags.js';
 
 /** A Cropland Data Layer class -> 'pasture' | 'range' | 'hay' | 'crop' | 'grove' | 'woods' | 'built' | 'wet' | null. */
@@ -14,10 +14,10 @@ export function landOf(code) {
 }
 
 /** Share of a road's side that is fenced, by what lies behind it. */
-const FENCED={pasture:.72,range:.3,hay:.42,crop:.07,grove:.05,woods:.07,built:0,wet:0};
+const FENCED={pasture:.55,range:.25,hay:.28,crop:.04,grove:.03,woods:.05,built:0,wet:0};
 /** Where cattle are the farming, the fence runs on past the wood and the wheat; a desert is left open. */
-const LOCAL={texas:{pasture:.9,range:.8,crop:.3,woods:.35,hay:.7},plains:{pasture:.82,crop:.12,range:.7,hay:.5},mountain:{range:.4,hay:.6,crop:.25},highdesert:{range:.25},desert:{range:.08,pasture:.6},
-  california:{range:.15,crop:.05},south:{woods:.12},southeast:{woods:.08,hay:.35},northeast:{hay:.3,pasture:.62},florida:{woods:.2,pasture:.88}};
+const LOCAL={texas:{pasture:.8,range:.7,crop:.2,woods:.2,hay:.5},plains:{pasture:.65,crop:.08,range:.6,hay:.35},mountain:{range:.35,hay:.45,crop:.15},highdesert:{range:.22},desert:{range:.06},
+  california:{range:.12},south:{woods:.07},northeast:{hay:.2,pasture:.5},florida:{woods:.15,pasture:.75}};
 export const fencedShare=(land,biome)=>LOCAL[biome]?.[land] ?? FENCED[land] ?? 0;
 
 /**

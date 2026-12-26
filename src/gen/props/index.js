@@ -351,7 +351,7 @@ export function generateProps(tile) {
         if (spot && clear(spot[0],spot[1],2)) place('sign.delineator',spot,Math.atan2(-p.dx*side,-p.dz*side),{},.05,1.25);
       };
       if (edge.freeway) along(160,.5,p=>posted(p,1));
-      if (!edge.freeway && marked) {let k=0;along(110,.3,p=>posted(p,k++%2?1:-1));}
+      if (!edge.freeway && marked) {let k=0;along(200,.3,p=>posted(p,k++%2?1:-1));}
       else along(38,.5,(p,d)=>{
         const a=pointAt(edge.points,Math.max(0,d-30)),b=pointAt(edge.points,Math.min(edge.length,d+30)),turn=a.dx*b.dz-a.dz*b.dx;
         if (Math.abs(turn)>.16) posted(p,turn>0?-1:1);

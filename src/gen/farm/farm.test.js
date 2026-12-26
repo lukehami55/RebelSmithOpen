@@ -14,7 +14,7 @@ const length=(tile,fences)=>fences.flatMap(f=>f.spans).filter(q=>{const x=(q.a[0
 
 test('pasture is mostly fenced, ploughed ground hardly, a built-up class never',()=>{
   assert.deepEqual([176,1,36,142,122,152,66].map(landOf),['pasture','crop','hay','woods','built','range','grove']);
-  for (const b of ['midwest','texas','south','plains']) assert.ok(fencedShare('pasture',b)>.7 && fencedShare('crop',b)<.45 && fencedShare('built',b)===0,b);
+  for (const b of ['midwest','texas','south','plains']) assert.ok(fencedShare('pasture',b)>.5 && fencedShare('crop',b)<.25 && fencedShare('built',b)===0,b);
   assert.ok(!/board|split|pipe/.test(Array.from({length:50},(_,k)=>kindOf('south',k/50,'woods')).join()),'no paling through a wood');
 });
 test('posts stand at the same places from both ends of a line',()=>{
