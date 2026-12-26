@@ -9,7 +9,7 @@ export const AGES=[1940,1960,1980,2000];
 export const ageOf=year=>{const k=AGES.findIndex(y=>(year ?? 1975)<y);return k<0?4:k;};
 export const ODDS={
   //         -1940 40-59 60-79 80-99 2000-
-  flag:     [.02, .02, .02, .022, .022],
+  flag:     [.036, .036, .036, .038, .038],   // half the fronts have a place for one: about 2 homes in 100
   chairs:   [.42, .26, .16, .15, .2],    // of homes with a porch deep enough to sit on
   swing:    [.1,  .05, .02, .03, .04],   // of homes with a wide porch
   pots:     [.34, .28, .24, .27, .3],
