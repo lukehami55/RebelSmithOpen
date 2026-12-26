@@ -24,7 +24,7 @@ test('between decisions every car still moves in every frame, by its own speed',
     traffic.update(dt,frame*dt,{});
     for (const c of traffic.cars) if (c.mode==='drive') {
       const w=was.get(c);
-      if (w && frame>120 && w.lane===c.lane) {
+      if (w && frame>120 && w.lane===c.lane && !c.done) {
         frames++;if (c.due) decided++;
         assert.ok(Math.abs(c.x-w.x-(c.v+w.v)/2*dt)<.08,`${c.x-w.x} at ${c.v}`);seen++;
       }

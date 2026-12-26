@@ -4,6 +4,8 @@
 import {hashString} from '../../core/rng.js';
 
 export const leftOnly=turns=>!!turns?.length && turns.every(t=>/^(left|sharp_left|reverse)$/.test(t));
+/** Which of its junction's two phases a lane goes on. A crossing drawn as several nodes has one clock and one count of phases. */
+export const phaseOf=lane=>lane.phase ?? lane.signal.phase;
 const offset=node=>hashString(String(node))%1000/1000;
 const mod=(t,n)=>(t%n+n)%n;
 const duration=s=>s.green+s.yellow+s.clear;
@@ -14,7 +16,7 @@ let active=new Map();
 export function stagesOf(lanes) {
   const stages=[];
   for (const phase of [0,1]) {
-    const group=lanes.filter(l=>l.signal.phase===phase);
+    const group=lanes.filter(l=>phaseOf(l)===phase && !l.inner);
     let width=1,speed=9,volume=0;
     for (const l of group) {
       width=Math.max(width,l.count || 1);
@@ -41,9 +43,14 @@ function advance(c,t) {
   let stage=c.stages[c.i];
   while (t>=c.since+c.green+stage.yellow+stage.clear) {
     c.since+=c.green+stage.yellow+stage.clear;
-    if (++c.i===c.stages.length) {
-      c.i=0;
-      if (c.pending) {c.stages=c.pending;c.cycle=cycleOf(c.stages);c.pending=null;}
+    // A turn nobody waits for, on wheels or on foot, is left out while somebody waits elsewhere, as detectors in the road do it.
+    for (let k=0;k<c.stages.length;k++) {
+      if (++c.i===c.stages.length) {
+        c.i=0;
+        if (c.pending) {c.stages=c.pending;c.cycle=cycleOf(c.stages);c.pending=null;}
+      }
+      const s=c.stages[c.i];
+      if (!s.left && c.calls[s.phase]>0 || comes(c,s,s.left?30:48) || !waits(c,s)) break;
     }
     stage=c.stages[c.i];c.green=stage.green;
     if (!stage.left) {
@@ -53,17 +60,24 @@ function advance(c,t) {
   }
   c.stage=stage;
   const age=t-c.since;
-  if (age>=c.green-2 && age<c.green && c.green<stage.green+6) {
+  if (age>=c.green-2 && age<c.green && c.green<stage.green+(waits(c,stage)?6:40)) {
     for (const lane of c.lanes) {
-      if (lane.signal.phase!==stage.phase || leftOnly(lane.turns)!==stage.left) continue;
+      if (phaseOf(lane)!==stage.phase || leftOnly(lane.turns)!==stage.left) continue;
       const car=lane.cars[0];
       if (car && lane.length-car.s<Math.max(18,car.v*2.5) && (car.v>1 || lane.cars.length>1)) {
-        c.green=Math.min(stage.green+6,c.green+2);break;
+        c.green+=2;break;
       }
     }
   }
+  // The street is empty and somebody stands at the cross street's red: give it to them, unless a walker is still on the crossing.
+  else if (age>=(stage.left?4:8) && age<c.green-1 && t>(c.walk ?? 0) && waits(c,stage) && !comes(c,stage,48)) c.green=age;
   c.color=age<c.green?'green':age<c.green+stage.yellow?'yellow':'red';
 }
+const serves=(lane,stage)=>phaseOf(lane)===stage.phase && leftOnly(lane.turns)===stage.left;
+/** Is anybody within reach of the line on the lanes a stage serves? */
+const comes=(c,stage,reach)=>c.lanes.some(l=>l.cars && !l.inner && serves(l,stage) && l.cars.some(q=>l.length-q.s<Math.max(reach,q.v*4)));
+/** Does anybody stand at the line of a stage other than this one? */
+const waits=(c,stage)=>c.lanes.some(l=>l.cars && !l.inner && !serves(l,stage) && l.cars[0] && l.cars[0].v<1 && l.length-l.cars[0].s<22);
 function read(c,phase,left) {
   return c.stage.phase===phase && c.stage.left===left?c.color:'red';
 }
@@ -92,10 +106,45 @@ function query(node,phase,t,left,remaining) {
 }
 export const signalState=(node,phase,t,left=false)=>query(node,phase,t,left,false);
 export const greenLeft=(node,phase,t,left=false)=>query(node,phase,t,left,true);
+/** On the short piece between the two halves of a crossing while its own way has no green: it clears the crossing when it can. */
+export const clears=lane=>!!lane.inner && !!lane.controller?.stage && !(lane.controller.stage.phase===phaseOf(lane) && !lane.controller.stage.left && lane.controller.color!=='red');
 export function approachState(lane,t) {
   const c=lane.controller,left=leftOnly(lane.turns);
-  if (c && c.time===t) return read(c,lane.signal.phase,left);
-  return signalState(lane.signal.node,lane.signal.phase,t,!!c && left);
+  if (lane.inner && c) return 'green';
+  if (c && c.time===t) return read(c,phaseOf(lane),left);
+  return signalState(lane.signal.node,phaseOf(lane),t,!!c && left);
+}
+
+/** Nodes a few car lengths apart are one crossing (a divided road, a jog in a street): one clock for all of them, or the piece
+ *  between fills up and nobody can leave it. Each is turned so that the phases of all run the same way. */
+function join(groups) {
+  const root=new Map([...groups.keys()].map(k=>[k,k])),find=k=>{while (root.get(k)!==k) k=root.get(k);return k;};
+  for (const lanes of groups.values()) for (const lane of lanes) {
+    lane.phase=undefined;lane.inner=undefined;
+    if (lane.length>48) continue;
+    for (const link of lane.prevLanes ?? []) for (const from of link.isLink?link.prevLanes:[link]) if (from.signal && from.control==='signal' && from.signal.node!==lane.signal.node) {
+      lane.inner=true;
+      const a=find(from.signal.node),b=find(lane.signal.node);
+      if (a!==b) {if (a<b) root.set(b,a); else root.set(a,b);}
+    }
+  }
+  const axis=lanes=>{
+    let x=0,z=0;
+    for (const l of lanes) {const a=l.points.at(-2),b=l.points.at(-1),t=2*Math.atan2(b[2]-a[2],b[0]-a[0]),s=l.signal.phase?-1:1;x+=s*Math.cos(t);z+=s*Math.sin(t);}
+    return [x,z];
+  };
+  for (const [node,lanes] of [...groups]) {
+    const to=find(node);
+    if (to===node) continue;
+    const a=axis(groups.get(to)),b=axis(lanes),flip=a[0]*b[0]+a[1]*b[1]<0;
+    for (const l of lanes) l.phase=flip?1-l.signal.phase:l.signal.phase;
+    (groups.get(to).more??=[]).push(...lanes);
+    groups.delete(node);
+  }
+  for (const lanes of groups.values()) if (lanes.more) {
+    lanes.push(...lanes.more);
+    if (lanes.every(l=>l.inner)) for (const l of lanes) l.inner=undefined; // each feeds the next: a ring, none is within
+  }
 }
 
 export function createSignals(index) {
@@ -108,6 +157,7 @@ export function createSignals(index) {
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(lane);
     }
+    join(groups);
     for (const node of nodes.keys()) if (!groups.has(node)) nodes.delete(node);
     for (const [node,lanes] of groups) {
       let c=nodes.get(node);
@@ -119,7 +169,7 @@ export function createSignals(index) {
       c.lanes=lanes;
       for (const lane of lanes) {
         lane.controller=c;
-        const s=stages.find(s=>s.phase===lane.signal.phase && s.left===leftOnly(lane.turns));
+        const s=stages.find(s=>s.phase===phaseOf(lane) && s.left===leftOnly(lane.turns)) ?? stages[0];
         const capacity=1800*Math.max(1,s.green-1)/cycleOf(stages);
         if (lane.signalCapacity!==capacity) lane.demandKey=null;
         lane.signalCapacity=capacity;
@@ -145,9 +195,9 @@ export function createSignals(index) {
       if (dist<best) {best=dist;nearest=lane;}
     }
     if (!nearest) return true;
-    const c=nearest.controller,phase=1-nearest.signal.phase,age=c.time-c.since;
+    const c=nearest.controller,phase=1-phaseOf(nearest),age=c.time-c.since;
     const need=length/Math.max(.75,speed)+1;
-    if (read(c,phase,false)==='green' && age<6 && c.green-age>=need) return true;
+    if (read(c,phase,false)==='green' && age<6 && c.green-age>=need) {c.walk=Math.max(c.walk ?? 0,c.time+need);return true;}
     // A long crossing gets its own clearance budget at the next WALK.
     c.calls[phase]=Math.max(c.calls[phase],Math.min(45,Math.ceil(need)+6));
     return false;
