@@ -1,6 +1,7 @@
 import {archStyle,churchLight,churchLights,churchSteps,pediment} from './sanctuary.js';
+import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
-import {classrooms,isSchool} from './classrooms.js';
+import {classrooms,isSchool,schoolDoors,schoolRack} from './classrooms.js';
 import {falseFront} from './false-front.js';
 import {plain} from '../brands/names.js';
 // Warehouses, schools, civic buildings, churches, barns, canopies, outbuildings, tanks.
@@ -137,9 +138,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
     const main=e===front && (n>2 || church && e.len>=8),service=!main && e.role==='rear' && e.len>9;
-    const centre=main && grouped && church;
+    const lobbyBank=main && school && grouped && e.len>12 && fh>=3 && !coveredAt(p,e,e.len/2);
+    const centre=main && grouped && (church || lobbyBank);
     const door=main?centre?e.len/2:w*(mid+.5):service?e.len*.12+.7:null;
-    const half=centre?1.24:main?Math.min(w*.45,1.9):.95;
+    const half=lobbyBank?(e.len>24?3:2):centre?1.24:main?Math.min(w*.45,1.9):.95;
     // Return the projecting water table at each jamb, clear of the doors.
     if (e.len>1) {
       const bt=sink.buf('bldgTrim','all',false),x=[FINISH.concrete,0];
@@ -150,7 +152,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
       }
     }
     if (grouped) {
-      const blank=centre?[door-2.32,door+2.32]:main?[w*mid,w*(mid+1)]:service?[0,Math.min(e.len,door+half+.5)]:null,rows=floor+floors*fh;
+      const gap=lobbyBank?half+.2:2.32;
+      const blank=centre?[door-gap,door+gap]:main?[w*mid,w*(mid+1)]:service?[0,Math.min(e.len,door+half+.5)]:null,rows=floor+floors*fh;
       for (const [a,c] of blank?[[0,blank[0]],[blank[1],e.len]]:[[0,e.len]]) {
         if (church && fh>=3.4) {
           wallQuad(sink,e,a,c,floor,rows,code,colour,seed,{top,floor});
@@ -172,14 +175,20 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
       const s=centre && i===mid?door:w*(i+.5);
       if (main && i===mid && k===0) {
         const lintel=Math.min(2.9,Math.max(2.05,fh-.5)),y=floor+lintel+.15;
-        pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
-        const porch=centre && h>5,hw=porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2),bt=sink.buf('bldgTrim');
+        if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
+        else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
+        const porch=church && centre && h>5,bt=sink.buf('bldgTrim');
+        const hw=lobbyBank?Math.min(e.len*.38,5.55):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s),depth=covered?.18:tight?1.1:3;
         const cap=porch && !covered?Math.min(top-2.05,y+Math.min(2,h*.18)):y;
-        const frame=porch?rgb('#e5e1d6'):trim;
+        const frame=porch || lobbyBank?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
+        if (lobbyBank) {
+          box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
+          if (!tight && pitch && e.len>14 && pitch.eave>4) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+        }
         if (porch && !covered) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame);
           if (cap-y>.86) churchLight(sink,e.F,s,y+.02,1.64,cap-y-.2,seed,frame,arch);
@@ -187,14 +196,14 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         }
         if (!tight && !covered) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
-          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch?frame:colour,[FINISH.concrete,0],'ud');
+          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
             box(bt,e.F,u-.3,u+.3,floor-.5,floor+.38,2.22,2.83,frame,[FINISH.concrete,0],'d');
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
           }
         }
         face.block(s-hw,s+hw,floor,cap+.5);
-        entry={s,hw,depth,top:cap+.45,porch:porch && !covered};
+        entry={s,hw,depth,top:cap+.45,porch:porch && !covered,lobbyBank};
         continue;
       }
       if (grouped || (p.kind==='school' && i%5===4) || random()<.04) continue;
@@ -215,7 +224,17 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const branch=b.kind==='library' || b.kind==='post_office';
   if (school && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
   const name=church?plain(b.name):entry?((branch || school) && plain(b.name) || ownName(p)):'';
-  if (entry?.porch && name) {
+  if (school && entry) {
+    const [x,z]=front.at(entry.s);
+    schoolWarning(sink,tile,{x,z,dirX:front.nx,dirZ:front.nz});
+  }
+  if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
+  if (entry?.lobbyBank && name) {
+    // Place letters on the fascia itself, below any gable or upper sash.
+    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
+    if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.39,entry.top-.06,entry.depth+.035,0,name);
+    else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
+  } else if (entry?.porch && name) {
     lettering(sink,front.F,entry.s,entry.top-.36,.26,name,[.075,.072,.065],2*entry.hw-.35,entry.depth+.035,.14);
   } else if (entry && name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});

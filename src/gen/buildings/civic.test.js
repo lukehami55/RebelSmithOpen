@@ -26,3 +26,26 @@ test('mapped school has groups of classroom lights and keeps its school name',()
   assert.deepEqual(out.meta.signs.map(q=>q.text),['West High School']);
   assert.ok(out.meshes.some(m=>m.material==='bldgOpening' && m.position.length>12*12));
 });
+
+test('a school warning needs a mapped zone, an exposed verge and an approach',()=>{
+  for (const [marked,clear] of [[false,true],[true,false],[true,true]]) {
+    const t=branch('school','West High School',38,1972);
+    t.network={edges:[{streetTags:marked?{school_zone:'yes'}:{},points:[[-80,-22],[80,-22]],half:4,length:160}]};
+    t.surfaceAt=(x,z)=>!clear && z<-15?'water':'ground';
+    const out=generateBuildings(t);
+    assert.deepEqual(out.meta.errors,[]);
+    assert.equal(out.colliders.some(c=>c.kind==='pole' && c.z<-15),marked && clear);
+  }
+});
+
+test('a paved school entrance fits paired doors without overlaying a mapped rack',()=>{
+  const t=branch('school','Hill Elementary School',36,1972);
+  t.surfaceAt=()=>'hard';
+  const emit=()=>{t.space=null;t.buildingPlan=planBuildings(t);return generateBuildings(t);};
+  const a=emit();
+  t.vectors.landmarks=[{kind:'bicycle_parking',point:[7,-9]}];
+  const b=emit();
+  for (const out of [a,b]) assert.deepEqual(out.meta.errors,[]);
+  const faces=out=>out.meshes.reduce((n,m)=>n+m.index.length,0);
+  assert.ok(faces(a)>faces(b));
+});
