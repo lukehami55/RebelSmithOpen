@@ -43,7 +43,7 @@ export class TileSource {
   /** early(partial): called once streets and ground are known, while pictures are still on the way. again: the tile stands already, made without something (world/mend.js). */
   async load(tx,tz,origin,signal,{early=null,allow=false,markets=false,again=false}={}) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
-    const context={signal,count(){},allow,markets},began=performance.now(),took={},geo=geoBounds(bounds,origin);
+    const geo=geoBounds(bounds,origin),context={signal,count(){},allow,markets,forGeo:geo},began=performance.now(),took={};
     // Which source the tile waited for.
     const lap=(name,job)=>job.then(v=>{took[name]=Math.round(performance.now()-began);return v;});
     const side=(TILE+2*HALO)/DEM_STEP+1;
