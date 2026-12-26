@@ -207,7 +207,12 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
   // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
-  inherit(grid,woods,rest,i=>step<=4 && (!!parks.data[i] || !!mown && mown(w+(i%cols+.5)*step,n+(Math.floor(i/cols)+.5)*step)>0));
+  // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
+  inherit(grid,woods,rest,i=>{
+    if (step>4 || parks.data[i] || !mown) return step<=4 && !!parks.data[i];
+    const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
+    return mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0;
+  });
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
