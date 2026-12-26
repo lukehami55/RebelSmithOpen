@@ -267,7 +267,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
     const list=samples(r.points,14),seen=[];
     // One tone a street, read along it as the near field does.
     if (evidence && r.cls!=='service') for (const p of list) if (evidence.coarseColor(p.x,p.z,q3) && Math.max(...q3)-Math.min(...q3)<Math.max(...q3)*.2) {const l=q3[0]*.3+q3[1]*.59+q3[2]*.11;if (l>55) seen.push(l);}
-    const own=seen.length>5?farPavement(tile.housing,r,middle(seen)):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
+    const own=seen.length>5?farPavement(tile.housing,r,middle(seen),seen[Math.floor(seen.length*.8)]-seen[Math.floor(seen.length*.2)]):null,first=list[0],last=list.at(-1),span=last.s-first.s || 1;
     // A bridge runs from bank to bank, not along what it crosses.
     const deck=r.bridge?(h0=>(h1=>p=>h0+(h1-h0)*(p.s-first.s)/span+.9)(heightAt(last.x,last.z)))(heightAt(first.x,first.z)):null;
     for (let i=1;i<list.length;i++) {

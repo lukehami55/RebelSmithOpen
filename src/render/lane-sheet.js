@@ -9,23 +9,31 @@ import {uAnchor} from './anchor.js';
 import {env} from './environment.js';
 import {lookKey,relook} from './surface-look.js';
 import {STONES} from './stones.js';
+import {CRACKS} from './cracks.js';
 
 const VARY=/* glsl */`
 varying vec2 vLane;varying vec4 vSheet;varying vec2 vPlace;varying float vRange;`;
 const BODY=/* glsl */`
-uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;uniform sampler2D stoneGrain;
+uniform vec4 uAnchor;uniform float uWet,uSnow,uFrost;uniform sampler2D stoneGrain,crackPlan;
 float lHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float lNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(lHash(i),lHash(i+vec2(1,0)),f.x),mix(lHash(i+vec2(0,1)),lHash(i+vec2(1,1)),f.x),f.y);}
 /** The share of a pixel of size px that a line of this width covers, d from its middle. */
 float laid(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,0.,min(1.,width/px));}
+/** How much of a pixel a crack (or its tar) of this width covers, near: the picture's nearness to one, foot: the pixel's size across it. From
+ *  afar the picture's own mean over the pixel says the same, so a crack pales with distance and never crawls. */
+float cracked(float near,float width,float foot,float lip){
+  float d=(1.-near)*${CRACKS.reach}+lip,w=max(foot,.012),sharp=clamp((.5*(width+w)-d)/w,0.,min(1.,width/w));
+  return mix(sharp*step(.004,near),min(1.,near*width/${CRACKS.reach}),smoothstep(.03,.09,foot));
+}
 float darkness(){
   float busy=vSheet.r,age=vSheet.g,side=vSheet.a*16.;
   int what=int(vSheet.b*255.+.5);
-  bool slab=(what&2)!=0,overlaid=(what&64)!=0,chips=(what&128)!=0;
-  float lane=float((what>>3)&7);
+  int make=(what>>1)&3,state=(what>>6)&3;
+  bool slab=make==1,overlaid=make==2,chips=make==3;
+  float lane=float((what>>4)&3);
   // Where a lane ends at a crossing its marks pale out over the last metres, as its traffic does.
-  float whole=(what&4)!=0?1.:smoothstep(0.,.05,busy);
+  float whole=(what&8)!=0?1.:smoothstep(0.,.05,busy);
   vec2 n=vPlace*uAnchor.xy+uAnchor.zw;
   float px=max(.002,fwidth(vLane.x)),pz=max(.002,fwidth(vLane.y)),fine=max(px,pz);
   float u=vLane.x,v=vLane.y,keep=1.;
@@ -33,7 +41,8 @@ float darkness(){
   float slow=lNoise(vec2(v*.045,3.)),swing=(lNoise(vec2(v*.021,9.))-.5)*.3;
   float oil=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
-  keep*=1.-busy*(mix(.26,.40,smoothstep(.6,1.,busy))*oil*(.55+.9*slow)*(.75+.5*blot)*(chips?.5:1.)+.07*(1.-paths));
+  // On most streets the strip is hardly to be seen; it is plain on concrete, where many drive, and where they wait (sections.js).
+  keep*=1.-busy*((slab?.24:mix(.09,.24,smoothstep(.65,1.,busy)))*oil*(.35+1.3*slow)*(.75+.5*blot)*(chips?.6:1.)+.05*(1.-paths));
   // Tar comes up through the chips where the wheels press them in: black, shining ribbons, here thick, there gone.
   if (chips) keep*=1.-(.3+.7*busy)*(.12+.34*smoothstep(.45,.8,lNoise(vec2(v*.018,27.+lane))))*exp(-pow((abs(u)-.9)/mix(.2,.36,lNoise(vec2(v*.07,6.))),2.))*(.6+.4*blot);
   // Long, faint streaks the way everything rolls.
@@ -61,30 +70,52 @@ float darkness(){
     // Lane by lane: a long stretch of one is newer, and one lane in five of an old road has been laid anew from one cut across to the next.
     float coat=v/430.+.29*lane,part=floor(coat),strip=v/140.+.37*lane,piece=floor(strip);
     if (!chips && lHash(vec2(part,47.+lane))<.3) keep*=1.-old*(.05+.2*lHash(vec2(part,48.+lane)))*clamp((.5-abs(coat-part-.5))*430./pz,0.,1.);
-    if (lHash(vec2(piece,41.+lane))<.24*worn*shut) keep*=1.-(.1+.36*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
+    if (lHash(vec2(piece,41.+lane))<.24*worn*shut) keep*=1.-(.08+.24*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
     // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
     if ((what&1)!=0 && !chips) {
       float at=u-side+.17+.05*ragged+.014*rough,tar=smoothstep(.52,.6,lNoise(vec2(v*.031,51.))),gap=overlaid?1.:smoothstep(.3,.42,lNoise(vec2(v*.17,33.)));
       keep*=1.-old*(gap*.5*laid(at,.012,px)*(1.-tar)+tar*black*laid(at,.055+.03*rough,px));
     }
-    // Cracks straight across, where the cold has pulled the mat apart: one every fifteen metres or so of an old road, none in a new one.
-    // Asphalt over a concrete road breaks over every joint of it, twenty feet apart, dead straight but for its ragged lips.
-    float step_=overlaid?6.1:13.,cell=v/step_,id=floor(cell),pick=lHash(vec2(id,5.));
-    if (pick<(overlaid?.55+.45*worn:(.25+.6*worn)*mix(.4,1.05,uFrost)*shut)) {
+    // Cracks straight across, where the cold has pulled the mat apart: one every fifteen metres or so of a street in a bad way, hardly any on a
+    // sound one. Asphalt over a concrete road breaks over every joint of it, twenty feet apart, dead straight but for its ragged lips.
+    float step_=overlaid?6.1:13.,cell=v/step_,id=floor(cell),pick=lHash(vec2(id,5.)),bad=state==0?.03:state==1?.3:.85;
+    if (pick<(overlaid?.45+.55*bad:bad*mix(.35,1.05,uFrost)*shut)) {
       float at=overlaid?(cell-id)*step_-3.+.1*(lNoise(n*.45+id*3.1)-.5)-.09*ragged-.03*rough
         :(cell-id)*step_-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
-      float tar=overlaid?smoothstep(.45,.55,lNoise(vec2(v*.006,57.))):step(mix(.8,.34,uFrost),lHash(vec2(id,12.)));
-      keep*=1.-max(old,overlaid?.45:0.)*mix(.5*laid(at,.012,pz)+(overlaid?.12*laid(at,.16,pz):0.),black*laid(at,.05+.045*rough,pz),tar);
+      float tar=state==3?1.:overlaid?smoothstep(.5,.6,lNoise(vec2(v*.006,57.))):state==2?0.:step(mix(.95,.7,uFrost),lHash(vec2(id,12.)));
+      keep*=1.-max(old,overlaid?.45:.3)*mix(.5*laid(at,.012,pz)+(overlaid?.12*laid(at,.16,pz):0.),black*laid(at,.05+.045*rough,pz),tar);
     }
-    // Cracks along the wheel paths, some of them sealed too.
-    float run=lNoise(vec2(v*.023,71.+lane*3.));
-    if (run>.56 && !chips) {
-      float at=u-.95*sign(lHash(vec2(floor(v/90.),4.+lane))-.5)-(lNoise(vec2(v*.085,14.))-.5)*.5-.14*ragged-.04*rough,tar=step(.5,lHash(vec2(floor(v/90.),13.+lane)));
-      keep*=1.-worn*smoothstep(.56,.62,run)*mix(.5*laid(at,.014,px),black*laid(at,.045+.04*rough,px),tar);
+    // Cracks along the wheels and what links them, from the drawn plan (cracks.js): every stretch of a lane has one of its four strips, one
+    // way round or the other. A strip's own cracks end short of its ends, so nothing is cut off where the next begins.
+    if (state>0 && abs(u)<1.95 && !chips) {
+      float along=v/${CRACKS.long.toFixed(1)}+.37*lane,part2=floor(along),from=min(${(CRACKS.strips-1).toFixed(1)},floor(lHash(vec2(part2,71.+lane))*${CRACKS.strips.toFixed(1)}));
+      vec2 size=vec2((lHash(vec2(part2,72.+lane))<.5?-1.:1.)/${(CRACKS.strips*CRACKS.wide).toFixed(1)},1./${CRACKS.long.toFixed(1)});
+      vec4 plan=textureGrad(crackPlan,vec2((from+.5)/${CRACKS.strips.toFixed(1)}+u*size.x,along),vec2(dFdx(vLane.x),dFdx(vLane.y))*size,vec2(dFdy(vLane.x),dFdy(vLane.y))*size);
+      float foot=max(px,min(pz,px*6.)),lip=(plan.a-.5)*.03,inner=smoothstep(0.,.02,.5-abs(along-part2-.5));
+      // A street with a few cracks has them here and there; one in a bad way nearly everywhere.
+      float here=state==1?smoothstep(.58,.68,lNoise(vec2(v*.035,71.+lane*3.))):smoothstep(.22,.36,lNoise(vec2(v*.05,71.+lane*3.)));
+      float tar=state==3?1.:state==2?0.:step(mix(.93,.7,uFrost),lHash(vec2(part2,13.+lane)));
+      float line=max(plan.r,state==1?0.:plan.g),dark=mix(.55*cracked(line,.014,foot,lip*.4),black*cracked(line,.062,foot,lip),tar);
+      // Where water has got under it the wheels break the mat into slabs a hand wide.
+      if (state==2) {
+        float net=step(.004,plan.b)*(1.-(1.-plan.b)*${(CRACKS.fine/CRACKS.reach).toFixed(4)}),bed=paths*smoothstep(.62,.74,lNoise(vec2(v*.06,91.+lane*5.)));
+        dark=max(dark,bed*mix(.42*cracked(net,.012,foot,0.),.05,smoothstep(.02,.06,foot)));
+      }
+      keep*=1.-here*inner*max(old,.45)*dark;
+    }
+    // Potholes, on a street nobody seals: a foot across, under a wheel, dark with what has gathered in them; every second one stopped with cold mix.
+    if (state==2 && fine<.3) {
+      float site=v/37.+.43*lane,q=floor(site);
+      if (lHash(vec2(q,31.+lane))<.4) {
+        vec2 at=vec2(u-.92*sign(lHash(vec2(q,32.+lane))-.5)-.3*(lHash(vec2(q,33.+lane))-.5),fract(site)*37.-6.-25.*lHash(vec2(q,34.+lane)));
+        float size=.13+.17*lHash(vec2(q,35.+lane)),d=length(at*vec2(1.,.8))-size*(.75+.5*lNoise(n*5.+q))-.04*rough,edge=max(fine,.015);
+        float in_=clamp(.5-d/edge,0.,1.)*(1.-smoothstep(.1,.3,fine));
+        keep*=1.-in_*(lHash(vec2(q,36.+lane))<.5?.5:.3+.25*smoothstep(-.1,0.,d))-.25*(1.-in_)*exp(-max(d,0.)/.05)*(1.-smoothstep(.03,.1,fine));
+      }
     }
     // A square cut out and filled again, black while it is new.
     float plot=v/41.+.31*lane,q=floor(plot)+lane*57.;
-    if (lHash(vec2(q,23.))<(.10+.24*worn)*(chips?.6:1.)) {
+    if (lHash(vec2(q,23.))<(state==0?.03:state==1?.12:.3)*(chips?.6:1.)) {
       vec2 size=vec2(.75+1.1*lHash(vec2(q,24.)),1.2+5.*pow(lHash(vec2(q,25.)),2.)),at=vec2(u-(lHash(vec2(q,26.))-.5)*1.6,fract(plot)*41.-10.-20.*lHash(vec2(q,27.)));
       vec2 d=abs(at)-size,cover=clamp(.5-d/vec2(px,pz),0.,1.);
       float in_=cover.x*cover.y,rim=max(laid(d.x,.04,px)*step(d.y,0.),laid(d.y,.04,pz)*step(d.x,0.)),fresh=lHash(vec2(q,28.));
@@ -106,13 +137,13 @@ float darkness(){
 }`;
 
 /** uFrost: how hard the winters are on a road here, 0..1. */
-export function createLaneSheet(uFrost={value:.7},stoneGrain={value:null}) {
+export function createLaneSheet(uFrost={value:.7},stoneGrain={value:null},crackPlan={value:null}) {
   // No light, no colour, one multiply: framebuffer × (1 − alpha).
   const sheet=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
     blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor}); // the picture's alpha says how wet the road is (street-mirror.js): keep it
   sheet.onBeforeCompile=program=>{
-    Object.assign(program.uniforms,{uAnchor,uFrost,stoneGrain,uWet:env.uWet,uSnow:env.uSnow});
+    Object.assign(program.uniforms,{uAnchor,uFrost,stoneGrain,crackPlan,uWet:env.uWet,uSnow:env.uSnow});
     program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\n'+VARY)
       .replace('#include <project_vertex>','#include <project_vertex>\nvRange=-mvPosition.z;vLane=uv;\n#ifdef USE_COLOR_ALPHA\nvSheet=color;\n#else\nvSheet=vec4(0.);\n#endif\nvPlace=(modelMatrix*vec4(transformed,1.)).xz;');
     program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+VARY+BODY)
