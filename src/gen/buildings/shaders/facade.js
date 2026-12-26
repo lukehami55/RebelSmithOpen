@@ -31,11 +31,13 @@ const SURFACE=/* glsl */`
   float tone=1.;
   gRough=.85;
   if (clad>.5 && clad<1.5) {
+    // The same eight-inch module as the solid wall. Keep the joint readable
+    // between windows, then fade the brick variation by two pixels a course.
     vec2 size=vec2(.213,.0762),q=st/size;
     q.x+=.5*mod(floor(q.y),2.);
-    float keep=1.-smoothstep(.13,.45,max(fw.y/size.y,fw.x/size.x)),m=max(bLine(q.x,.05,fw.x*1.7/size.x),bLine(q.y,.14,fw.y*1.7/size.y));
-    tone*=1.+(bHash(floor(q)+seed)-.5)*.34*keep;
-    wall=mix(wall,vec3(.42,.4,.37),m*.6);
+    float keep=1.-smoothstep(.19,.5,max(fw.y/size.y,fw.x/size.x)),m=max(bLine(q.x,.05,fw.x*1.4/size.x),bLine(q.y,.14,fw.y*1.4/size.y));
+    tone*=1.+(bHash(floor(q)+seed)-.5)*.5*keep;
+    wall=mix(wall,vec3(.46,.435,.39),m*.79);
     gRough=.92;
   } else if (clad>1.5 && clad<2.5) {
     vec2 q=st/vec2(max(1.2,bay),floorH);
