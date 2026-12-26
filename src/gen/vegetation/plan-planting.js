@@ -12,7 +12,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {anchorOf} from '../../core/anchor.js';
 import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
-import {atWoodEdge} from './wood-edge.js';
+import {atWoodEdge,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
 import {woodsAt} from './woods.js';
 import {CLASS} from '../ground/cover.js';
@@ -179,20 +179,71 @@ function understory(tile,{site,canopy},put) {
   woodEdge(tile,{site,canopy},dry,put);
 }
 
-// The edge of a wood is closed to the ground: where light comes in from the side, brush, brambles and young trees fill the space under
-// the outer crowns. One row of it along the whole edge, and only where nobody mows up to the trunks: the woods behind it need none.
-function woodEdge(tile,{site,canopy},dry,put) {
-  const mown=mownOf(tile.vectors,tile.bounds);
-  lattice(tile.bounds,1.75,85,(x,z,random)=>{
-    // Closed here, open a few steps on: what stands along a wood came up in patches, each of its own kind.
-    const patch=patches(tile,x,z,11,227);
-    if (!atWoodEdge(canopy,x,z) || random()>.5+.75*patches(tile,x,z,5,229)) return;
+// Where kudzu climbs over the edges of the woods: the humid South from the Mississippi to the Carolinas.
+const smothered=({lat,lon})=>lat>31 && lat<36.7 && lon>-91.5 && lon<-78.5;
+/** What stands along a wood hereabouts. wall: high as the lowest limbs, thick: how closed; skirt: before it, down to the grass. */
+function edgeKinds(region) {
+  const stand=woodsAt(region.lat,region.lon),high=region.lon<-102 && !rainy(region),pines=(stand?.needles ?? .15)*(1-(stand?.leafy ?? 0)),north=region.lat>44 || region.band==='subalpine' || high,young=[[north?'youngfir':'youngpine',9*pines],['youngpine',north && !high?3*pines:0]];
+  if (thorny(region)) return {thick:.8,wall:()=>[['thornbrush',1]],skirt:()=>[['thornbrush',3],['bunchgrass',3],['yucca',.2]]};
+  if (region.biome==='california') return {thick:.5,wall:()=>[['privet',3],['thicket',1]],skirt:()=>[['privet',2],['sagebrush',2],['bunchgrass',3]]};
+  if (high) return {thick:.5,wall:()=>[...young,['thicket',1.4],['whips',.8]],skirt:()=>[['bunchgrass',4],['sagebrush',region.elevation<2700?1.6:0],['shrub',2],['seedgrass',2]]};
+  if (rainy(region)) return {thick:.92,wall:p=>[['mantle',3],['redshoots',p>.5?2.4:.6],...young.map(([k,w])=>[k,w*.5]),['bramble',p<.45?4:1.2]],skirt:p=>[['bramble',p<.55?7:2.5],['fern',3],['privet',1.6],['shrub',1],['seedgrass',1]]};
+  const saw=sawy(region),warm=region.lat<37,vines=smothered(region);
+  return {thick:.95,kudzu:vines,wall:(p,bank)=>[['mantle',4],['redshoots',p>.5?3.4:1.3],['vine',p>.62?3.4:p<.3?1.6:.3],['whips',.5],['cane',warm && bank?4:0],...young],
+    skirt:p=>[...(saw?[['palmetto',7],['fern',1]]:[['sumac',p>.56?2.6:.15],['bramble',p<.45?4.6:1.6],['goldenrod',p>.4 && p<.62?2.6:.9],['lace',.5]]),['thicket',1.7],['greenbrier',1.1],['shrub',1.3],['seedgrass',2],['bunchgrass',.7],['sapling',.5]]};
+}
+
+// The edge of a wood is one closed face from the crowns to the grass: with the light from the side the outer trees keep their limbs, and
+// shoots, saplings, brambles and vines fill what is beneath them. One row of high growth just inside the line the photograph shows, a broken
+// row of low growth before it; the woods behind need neither. Belts nobody mows round (hedgerows, creeks, fences, rail banks) are edge all through.
+function woodEdge(tile,{site,canopy:photo},dry,put) {
+  const canopy=photo.cover ?? photo;
+  // The strip mown beside a road is as wide as the photograph leaves open: only yards and grounds are kept beneath the trees.
+  const mown=mownOf(tile.vectors,tile.bounds),kept=(x,z)=>mown?.home(x,z)>0,kinds=edgeKinds(tile.region),anchor=anchorOf(tile.origin),wild=overgrown(tile,photo);
+  const unkept=(x,z)=>!kept(x,z) && !(mown?.town(x,z)>.4) && site.roofAt(x,z)>15 && !site.lawnAt?.(x,z) && !site.cropAt(x,z);
+  /** The rim at a point, where brush may stand; null else. */
+  const edge=(x,z,within,out)=>{
+    let rim=rimAt(canopy,x,z,{within,out,mask:canopy.wood}),belt=false;
+    if (!rim) {
+      if (kept(x,z) || mown?.town(x,z)>.4 || site.roofAt(x,z)<15) return null;
+      // A lone tree in a pasture is grazed clean beneath; a row or a clump is not.
+      rim=rimAt(canopy,x,z,{within,out});belt=true;
+      if (!rim || !closedOn(canopy,x-rim.ox*(1.2-Math.min(1.2,rim.d)),z-rim.oz*(1.2-Math.min(1.2,rim.d)))) return null;
+    }
+    const s=Math.max(0,1.2-rim.d),ix=x-rim.ox*s,iz=z-rim.oz*s;
     // On kept ground a clump of yard trees is mown to the trunks; a wood that goes on behind the garden still has its brush.
-    if (mown?.(x,z)>0 && (site.roofAt(x,z)<15 || !atWoodEdge(canopy,x,z,2.2,19))) return;
-    if (site.cutAt?.(x,z) || site.lawnAt?.(x,z) || site.cropAt(x,z) || site.roofAt(x,z)<9 || dry===null && localRegion(tile,x,z).arid || !site.free(x,z,1,1.6)) return;
-    const piece=random()<.035?'deadfall':weighted(random,thorny(tile.region)?[['thornbrush',8],['bunchgrass',1]]:[...(sawy(tile.region)?[['palmetto',5]]:[['sumac',rainy(tile.region)?0:patch>.55?1.8:.2]]),['greenbrier',patch<.5?1.4:.3],['thicket',1.5+4*patch],['bramble',patch<.42?5:.8],['whips',1+(patch>.6?3:0)],['sapling',1.8],['shrub',1.6],['bunchgrass',.8]]),size=grown(random);
-    put(piece,x,z,{yaw:random()*6.28,sx:size*(.85+.3*random()),sy:size*(.75+.5*random()),sz:size,shade:.88+.16*random(),...(piece!=='shrub'?{}:rainy(tile.region)?{green:true}:{wild:true})});
-  },anchorOf(tile.origin));
+    if (!belt && kept(ix,iz) && (site.roofAt(ix,iz)<15 || !atWoodEdge(canopy,ix,iz,within+.5,19))) return null;
+    // (The clear strip beside a freeway ends where the photograph shows closed crowns.)
+    if (site.lawnAt?.(x,z) || site.cropAt(x,z) || site.roofAt(x,z)<8 || !canopy.seg.mask[canopy.grid.index(x,z)] && site.cutAt?.(x,z) && rim.d<-.8 || dry===null && localRegion(tile,x,z).arid) return null;
+    return wild(x,z,rim)?rim:null;
+  };
+  lattice(tile.bounds,3.4,85,(x,z,random)=>{
+    const chance=random();
+    if (chance>kinds.thick) return;
+    let rim=edge(x,z,4.6,0);
+    if (!rim) {
+      // An opening a few steps wide among the crowns is grown up too.
+      const k=photo.grid.index(x,z);
+      if (canopy===photo || photo.seg.mask[k] || !canopy.seg.mask[canopy.grid.index(x,z)] || !unkept(x,z) || chance>.6) return;
+      rim={d:2.4,ox:0,oz:0};
+      if (!wild(x,z,rim)) return;
+    }
+    const patch=patches(tile,x,z,11,227),drowned=kinds.kudzu && patches(tile,x,z,46,233)>.68,piece=drowned?'vine':weighted(random,kinds.wall(patch,site.bankAt(x,z))),[H,R]=FORM_SIZE[piece];
+    // Up to the lowest crowns: a low kind stands higher here than in the open.
+    let size=(.62+.5*random())*(drowned?1.25:H<2?1.9:H<3?1.5:1);
+    const back=Math.min(2.4,R*size)-rim.d,px=x-rim.ox*back,pz=z-rim.oz*back;
+    let k=0;
+    while (k<3 && !site.free(px,pz,R*size*.95+.2,R*size+.8)) {size*=.72;k++;}
+    if (k===3 || site.lawnAt?.(px,pz) || site.cropAt(px,pz) || !wild(px,pz,rim)) return;
+    put(piece,px,pz,{yaw:random()*6.28,sx:size*(.9+.25*random()),sy:size*(.8+.42*random()),sz:size*(.9+.25*random()),shade:.8+.24*random(),...(drowned?{tint:[1.04,1.1,.86]}:{})});
+  },anchor);
+  lattice(tile.bounds,1.8,87,(x,z,random)=>{
+    if (random()>.24+.8*patches(tile,x,z,5,229)) return;
+    const rim=edge(x,z,1.1,1.5);
+    if (!rim || !site.free(x,z,.8,1.5)) return;
+    const piece=random()<.02?'deadfall':weighted(random,kinds.skirt(patches(tile,x,z,11,239))),size=(.6+.6*random())*(piece==='bramble' && rainy(tile.region)?1.45:1);
+    put(piece,x,z,{yaw:random()*6.28,sx:size*(.9+.3*random()),sy:size*(.75+.5*random()),sz:size,shade:.88+.16*random(),...(piece!=='shrub'?{}:rainy(tile.region)?{green:true}:{wild:true})});
+  },anchor);
 }
 
 // Shrubland of the land cover where it is not desert: thorn scrub, young growth on cut-over ground. Low, dense and closed to the ground, as

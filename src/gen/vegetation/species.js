@@ -19,7 +19,7 @@ export const BASE_FORM_SIZE={
 /** Bushes, garden plants and weeds with a form of their own (bushes.js). */
 export const BUSH_SIZE={arborvitae:[2.2,.5],yew:[1,.68],holly:[1,.62],privet:[1.3,.8],hydrangea:[1.1,.72],azalea:[.9,.66],rhododendron:[1.6,1],lilac:[2.4,1.15],forsythia:[1.8,1.25],burningbush:[1.7,1.05],barberry:[.8,.6],
   spirea:[.8,.64],rose:[.95,.55],reedgrass:[1.4,.55],seedgrass:[.95,.42],liriope:[.38,.32],daylily:[.75,.45],hosta:[.45,.48],palmetto:[1.4,1.15],daisies:[.7,.34],salvia:[.55,.34],lace:[1,.36],
-  chicory:[.85,.32],goldenrod:[1.15,.4],sumac:[2.9,1.5],greenbrier:[1.5,1.3],sagebrush:[.95,.68]};
+  chicory:[.85,.32],goldenrod:[1.15,.4],sumac:[2.9,1.5],greenbrier:[1.5,1.3],sagebrush:[.95,.68],mantle:[5.4,2.7],redshoots:[6.2,2.2],vine:[4.4,2.7],youngpine:[4.2,1.5],youngfir:[3.9,1.35],cane:[3.4,1.5]};
 export const FORM_SIZE={...BASE_FORM_SIZE,tallpine:[24,3.5],redoak:[17,6],pinoak:[15,4.6],ash:[14,4.8],locust:[13,5],pear:[9,3.3],crepe:[5.5,2.3],sycamore:[20,6.5],
   redmaple:[14,4.6],silvermaple:[17,6.6],whitepine:[20,4.6],ponderosa:[21,3.3],sweetgum:[16,4.2],joshua:[4.6,1.7],thicket:[2.5,1.6],deadfall:[.8,2.6],whips:[3.6,1.1],bramble:[1.35,1.7],thornbrush:[2.3,1.7],...BUSH_SIZE,...Object.fromEntries(Object.entries(cropBeds).map(([k,v])=>[k,v.size]))};
 // Order is part of the far-tree packet format: append only.
@@ -146,8 +146,15 @@ export const evergreenLeaf=species=>!FALL[species] && !CONIFERS.has(SPECIES[spec
 export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
 // 8: grasses, straw all winter.
 const SHRUB_FALL={shrub:3,sapling:2,thicket:3,fern:3,flowers:3,creosote:0,whips:3,bramble:4,thornbrush:0,hydrangea:3,lilac:3,forsythia:3,burningbush:2,barberry:2,spirea:1,rose:3,bunchgrass:8,reedgrass:8,
-  seedgrass:8,daylily:3,hosta:3,daisies:3,salvia:3,lace:3,chicory:3,goldenrod:3,sumac:2,greenbrier:3};
-export const shrubSeed=(piece,seed)=>(SHRUB_FALL[piece] ?? 0)+Math.min(.999,Math.max(0,seed));
+  seedgrass:8,daylily:3,hosta:3,daisies:3,salvia:3,lace:3,chicory:3,goldenrod:3,sumac:2,greenbrier:3,mantle:3,redshoots:2,vine:3};
+// What grows in the light at the edge of a wood turns first, weeks before the crowns over it: creeper scarlet, wild grape yellow, sumac red.
+const EARLY={vine:.45,redshoots:.6,mantle:.75,sumac:.4,greenbrier:.7,whips:.75};
+export function shrubSeed(piece,seed) {
+  let kind=SHRUB_FALL[piece] ?? 0,s=Math.max(0,seed);
+  // A third of the vines are creeper.
+  if (piece==='vine') {if (s<.34) {kind=2;s/=.34;} else s=(s-.34)/.66;}
+  return kind+Math.min(.999,s*(EARLY[piece] ?? 1));
+}
 
 // Only inferred trees thin out in the last 140 vertical metres.
 export function treeHabitat(tile,x,z,y,source) {
@@ -368,6 +375,13 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
   return species;
 }
 
+/**
+ * How far the twigs of a grown broadleaf reach on the mean side, against the radius its form is grown in: limbs stop where they stop. The
+ * survey and the photo measure the crown itself, so a tree drawn to a measured radius is drawn that much wider.
+ */
+export const REACH=.88;
+export const reachOf=form=>CONIFERS.has(form) || PALMS.has(form) || form==='saguaro'?1:REACH;
+
 /** Full instance sizing from species and measured radius/height. */
 export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span=null}={}) {
   const [form,,[a,b],lo,hi]=SPECIES[species],[H,R]=FORM_SIZE[form];
@@ -397,7 +411,7 @@ export function sizeOf(species,radius,height,random,{ratio=1,limit=Infinity,span
     // A measured crown is not widened past what the picture shows by much.
     if (shape<.62) r=Math.min(h/H*R*.62,radius*1.35);
   }
-  return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R};
+  return {form,height:h,radius:r,scaleY:h/H,scaleXZ:r/R/reachOf(form)};
 }
 
 // Genera the map names, to the nearest form here; a palm only for palms.
