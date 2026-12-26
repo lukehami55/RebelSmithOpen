@@ -75,16 +75,19 @@ float snowLie(vec3 p){
 vec3 seasonWet(){return rectAreaLights[5].color;}
 // How brown the lawns are, 0..1: not the trees' autumn (a mild wet winter keeps turf green, the South's grass browns at frost).
 float seasonDormant(){return rectAreaLights[7].color.z;}
+// How much more of the sun this point of the snow throws at the eye.
+float snGlint=0.;
 // Snow laid over what is there. near: no farther than sparkle can be seen.
 void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){
   if (cover<=0.) return;
   vec3 tone=snowTone(p.xz,dirt);
   float d=distance(p,cameraPosition);
   if (d<22. && dirt<.4) {
-    // Crystals that face the eye just so; which ones changes as the eye moves.
-    vec3 q=p*46.,eye=normalize(cameraPosition-p);
-    float g=snHash(floor(q.xz)+floor(q.y)*17.),turn=fract(g*7.13+dot(eye,vec3(3.1,5.7,4.3))*1.7);
-    tone*=1.+(1.-dirt*2.5)*step(.965,g)*(1.-smoothstep(.0,.35,abs(turn-.5)))*1.1*(1.-smoothstep(9.,22.,d));
+    // Crystals that face the eye just so; which ones changes as the eye moves. One is a point, about a pixel wide wherever it lies, and it
+    // throws back the sun: in shade there are none (chunks.js puts them to the sun's light).
+    float cell=exp2(ceil(log2(max(d,2.)*.0011)));vec3 q=p/cell,eye=normalize(cameraPosition-p);
+    float g=snHash(mod(floor(q.xz)+floor(q.y)*17.,4096.)),turn=fract(g*71.3+dot(eye,vec3(3.1,5.7,4.3))*1.7);
+    snGlint=cover*(1.-dirt*2.5)*step(.99,g)*(1.-smoothstep(.0,.35,abs(turn-.5)))*2.2*(1.-smoothstep(9.,22.,d));
   }
   albedo=mix(albedo,tone,cover);
   rough=mix(rough,.82,cover);
