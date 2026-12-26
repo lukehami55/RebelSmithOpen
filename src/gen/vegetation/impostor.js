@@ -6,6 +6,7 @@ import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 import {leanable} from '../../render/season-variants.js';
+import {look} from '../../core/look.js';
 
 const AZ=AZIMUTHS.toFixed(1),EL=ELEVATIONS.length.toFixed(1),TOP=(ELEVATIONS.length-1).toFixed(1);
 
@@ -417,6 +418,35 @@ bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float c
 }
 `;
 
+/** ?look=flecks: the chinks between the leaves themselves, a hand wide and less, in groups. They lie in the card, which stands across the sun and keeps its
+ *  tree: so what comes through moves with nothing but the sun. Each comes down as a picture of the sun, which is the receiver's to draw (render/chunks.js). */
+const FLECKED=look.has('flecks');
+const FLECKS=`
+bool vegFleck(vec2 metres,float salt) {
+  // Where the crown is thin they crowd and run together, elsewhere there is hardly one: over a metre, and over three.
+  float thin=0.;
+  for (int k=0;k<2;k++) {
+    vec2 g=metres*(k==0?.95:.33)+salt*37.+float(k)*11.,gi=floor(g),gf=g-gi;gf=gf*gf*(3.-2.*gf);
+    thin+=.5*mix(mix(vegBlot(gi),vegBlot(gi+vec2(1.,0.)),gf.x),mix(vegBlot(gi+vec2(0.,1.)),vegBlot(gi+1.),gf.x),gf.y);
+  }
+  thin=smoothstep(.32,.8,thin);
+  for (int k=0;k<2;k++) {
+    float a=salt*6.+float(k)*1.1,s=sin(a),c=cos(a);
+    vec2 p=mat2(c,s,-s,c)*metres/(k==0?.19:.37)+float(k)*19.,i=floor(p),f=p-i-.5;
+    float h=vegBlot(i+floor(salt*97.)),r=fract(h*91.7),t=fract(h*53.1)*3.1416;
+    if (h>=.06+.5*thin) continue;
+    // Never less than two texels of the finest map, or it would come down in dots.
+    r=(k==0?.23:.12)+(k==0?.16:.26)*r*r;
+    f-=(.5-r)*(2.*vec2(fract(h*317.3),fract(h*771.9))-1.);
+    // No gap between leaves is round.
+    vec2 along=vec2(cos(t),sin(t));
+    float x=dot(f,along)*.72,y=dot(f,vec2(-along.y,along.x))*1.25;
+    if (x*x+y*y<r*r) return true;
+  }
+  return false;
+}
+`;
+
 /** Tree shadows: the quad turned to the sun. Two triangles per tree at every range, so no shadow ever changes tier. */
 export function createImpostorShadow({atlas,uniforms,textures}) {
   const material=new THREE.MeshDepthMaterial({side:THREE.DoubleSide}),count=atlas.forms.length;
@@ -466,6 +496,7 @@ varying vec3 vBough;
 varying vec2 vMetres;
 ${BLOTS}
 ${BOUGHS}
+${FLECKED?FLECKS:''}
 ${CELL}`,
       '#include <map_fragment>':`
 float vegAz=vFrames.x;
@@ -477,7 +508,8 @@ mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // thick. Its bole and limbs let none by.
 // (Of the wood: red all of it hides, green what the limbs do, atlas.js.)
 vec2 vegHides=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w);
-vegCast=min(vegCast,mix(.86,1.,smoothstep(.3,.8,vegHides.g)));
+vegCast=min(vegCast,mix(${FLECKED?'.93':'.86'},1.,smoothstep(.3,.8,vegHides.g)));${FLECKED?`
+if (vegHides.g<.5 && vegFleck(vMetres,fract(vBough.z*61.))) vegCast=0.;`:''}
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
@@ -493,6 +525,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-9-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-9-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

@@ -45,6 +45,23 @@ const CASCADES=/* glsl */`
 #endif
 `;
 
+/**
+ * ?look=flecks: a chink in a crown ten to twenty metres up throws a picture of the sun, ten to twenty centimetres wide. So what hangs above is asked of
+ * the finest map over a disc of that width, not of the coarser one, whose every texel is half of it.
+ */
+const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high );
+      // One look at the coarser map, whose texel is as wide as the disc: where neither map has anything overhead there is no edge near, and nothing more to read.
+      vec4 wide = vDirectionalShadowCoord[ 1 ];
+      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      vec3 w = wide.xyz / wide.w;
+      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 ) < 1.0 ) {
+        vec3 d = high.xyz / high.w;
+        d.z += directionalLightShadows[ 0 ].shadowBias;
+        vec2 t = 1.0 / directionalLightShadows[ 0 ].shadowMapSize;
+        float ring = 0.0;
+        ${[...Array(12)].map((_,i)=>{const a=(i+.25)*Math.PI/6,r=2.45;return `ring += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
+        s0 = ( sharp * .3 + ring * .058333 ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+      }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
   // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls. The maps have no mip levels: taps at level 0 read
@@ -82,11 +99,11 @@ const CASCADE_PARS=/* glsl */`
     // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
     // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
     if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
-      vec4 high = vDirectionalShadowCoord[ 0 ], wide = vDirectionalShadowCoord[ 1 ];
+      vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
-      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      ${look.has('flecks')?SUN_DISC:`wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       float close = clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 );
-      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );
+      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );`}
     }
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );
     if ( near > 0.0 && mid > 0.0 && far < 1.0 ) s2 = steadyShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowBias, vDirectionalShadowCoord[ 2 ] );

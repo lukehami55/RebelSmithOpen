@@ -89,7 +89,7 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {key:.134,part:.67,least:.5,most:1.63,street:1}});
+export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {key:.134,part:.67,least:.5,most:3,street:1}});
 /** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
 export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
