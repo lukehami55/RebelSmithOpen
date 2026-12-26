@@ -59,7 +59,10 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
       const rise=Math.max(.65,Math.min(height*.87,form==='spike' || form==='cote' || !(step>peak)?
         height*fraction:Math.max(height*.26,tip-step)));
       const y=tip-rise,base=form==='spike'?Math.max(deck-.7,peak-2):-.5;
-      pieces.push({kind:bulb?'onion':top==='onion'?'spire':top,form,x:t.x,z:t.z,r,base,y,rise});
+      // A lantern on the ridge must not punch through the gable below
+      // it. Cornice returns belong to the survey width, not the shaft.
+      const seat=form==='lantern' && inside(t.x,t.z,ring)?Math.max(r*.65,Math.min(r*.86,edgeDistance(t.x,t.z,ring)-.25)):r;
+      pieces.push({kind:bulb?'onion':top==='onion'?'spire':top,form,x:t.x,z:t.z,r:seat,base,y,rise});
       if (pieces.length===2) break;
     }
     return pieces;

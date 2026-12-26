@@ -26,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -327,4 +327,12 @@ test('a projecting entrance wing can carry its gable without metal roof paint',(
   assert.equal(h.pitch.solids.length,1);
   assert.equal(h.pitch.solids[0].axis,'u');
   assert.deepEqual(h.pieces,[]);
+});
+
+test('the shaft under a ridge lantern clears the gable window below',()=>{
+  const b=rectangle(30,12),t={x:13.1,z:0,y:20,width:4.1,shoulder:13,bands:[4,3.7,2,.9,.4]};
+  const [q]=topPieces('cross',b,10,[],{obs:{peaks:[t]}});
+  assert.equal(q.form,'lantern');
+  assert.ok(q.x+q.r<14.9);
+  assert.equal(q.x,t.x);
 });
