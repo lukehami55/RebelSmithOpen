@@ -18,8 +18,7 @@ export const TWIG_COVER=`
 float vegFoot(vec2 uv) {return max(length(dFdx(uv)),length(dFdy(uv)))*${TWIG_SIDE}.;}
 /** How much of a pixel twigs cover: cut from the mask near by, further off the share of the pixel they fill, for they are thinner than it. */
 float vegTwigCover(float twigs,float foot) {
-  // The finest are drawn fainter than they fill and what bears them as it is: the eye finds lines in a haze, not a fog.
-  float c=min(1.,twigs*TWIG_FILL),far=c*min(1.,.5+.8*c);
+  float c=min(1.,twigs*TWIG_FILL),far=c;
   return mix(clamp((twigs-${TWIG_CUT})/max(.45*foot,.06)+.5,0.,1.),far,smoothstep(.6,1.5,foot));
 }
 `;
@@ -131,7 +130,7 @@ export const TWIG=`
 uniform float uMoss;
 // Moss and lichen on the bark of the rainy Northwest, seen once the leaves are down.
 vec3 vegMossy(vec3 bark) {return mix(bark,vec3(1.02,1.12,.5)*(.02+dot(bark,vec3(.3,.6,.1))),uMoss*.48);}
-vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.086,.075,.061):c==5.||c==6.?vec3(.078,.071,.056):vec3(.083,.079,.066))*(.8+.4*fract(code)));}
+vec3 vegTwigTone(float code) {float c=floor(code);return vegMossy((c==2.?vec3(.053,.0465,.0378):c==5.||c==6.?vec3(.0484,.044,.0347):vec3(.0515,.049,.041))*(.8+.4*fract(code)));}
 float vegBareAo(float ao,float twig) {return mix(ao,.45+.55*ao,twig);}
 `;
 // Autumn colour by class: the leaf's own light, turned to its palette; as they fall the last ones brown. Spring leaves come out pale.
