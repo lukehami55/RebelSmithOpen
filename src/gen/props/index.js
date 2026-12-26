@@ -72,14 +72,14 @@ function fixtureSpot(put,kind,x,z,ox,oz,yaw,y1) {
 }
 
 /**
- * Whose letter box stands at the drive. The brick pier belongs to the brick suburbs since about 1980: in street photographs at every front
+ * Whose letter box stands at the drive. The brick pier belongs to the suburbs of brick and stone since about 1980: in street photographs at every front
  * seen in Texas, on one street in Ohio, nowhere else; where one developer laid a street out the posts are often all of a kind; the rest put up
  * what the hardware store has.
  */
 function postKind(tile,drive,group,random) {
   const {x,z}=drive.mouth,year=group?.year ?? 1975,key=group?.key,habit=(key!==undefined?hashPoint(key>>>16,key&65535,417):hashPoint(...fixedOf(x,z,tile.origin).map(v=>Math.floor(v/240)),417))/4294967296;
   const wall=tile.buildingPlan?.byId?.get(drive.id)?.style,mine=random();
-  if (wall?.main==='brick' && mine<(tile.region.biome==='texas'?year>=1980?.85:.2:year>=1985?.25:.02)) return wall.wall[0]>.27?'mailbox.tan':'mailbox.brick';
+  if ((wall?.main==='brick' || wall?.main==='stone') && mine<(tile.region.biome==='texas'?year>=1980?.85:.2:year>=1985?.25:.02)) return wall.main==='stone' || wall.wall[0]>.27?'mailbox.tan':'mailbox.brick';
   if (year>=1985 && habit<.42) return habit<.3?'mailbox.iron':'mailbox.white';
   return mine>.9?'mailbox.iron':mine>.82?'mailbox.white':'mailbox';
 }
