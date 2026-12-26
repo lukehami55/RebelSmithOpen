@@ -26,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of Jehovahâ€™s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of JehovahÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -248,4 +248,20 @@ test('a bright rural roof can suggest boards but a street corner keeps its wall'
   const bright=[.5,.5,.5];
   assert.equal(wall(bright,[]).code,WALL.lap);
   assert.deepEqual(wall(bright,[1]),wall(null,[1]));
+});
+
+test('a short sanctuary fits its porch below the flat roof',()=>{
+  const t=fixture({kind:'church',height:4.5,roofShape:'flat'},16,22);
+  // The planner infers a taller church without a survey. Exercise the
+  // renderer at a low eave as if it came back from the roof fit.
+  t.buildingPlan.buildings[0].massing.height=4.5;
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const heights=[];
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (v[i+2]<-13.9 && Math.abs(v[i])<.1) heights.push(v[i+1]);
+  }
+  const peak=Math.max(...heights);
+  assert.ok(peak>3.7 && peak<=4.8,peak);
 });

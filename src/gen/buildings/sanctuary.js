@@ -83,8 +83,8 @@ export function churchLights(sink,e,a,b,floor,levels,fh,seed,trim,style,front) {
 }
 
 // A gable on the porch only. The roof of the main hall remains measured.
-export function pediment(T,F,s,y,w,d,light) {
-  const apex=y+Math.min(1.45,w*.44),P=(u,h,o=d)=>F(s+u,h,o);
+export function pediment(T,F,s,y,w,d,light,clearance=1.45) {
+  const apex=y+Math.min(clearance,1.45,w*.44),P=(u,h,o=d)=>F(s+u,h,o);
   polygon(T,[P(-w,y),P(w,y),P(0,apex)],light,null,stone);
   for (const [l,r,a,b] of [[-w,0,y,apex],[0,w,apex,y]]) {
     polygon(T,[P(l,a),P(r,b),P(r,b,.01),P(l,a,.01)],shadow,null,[FINISH.metal,0]);

@@ -178,12 +178,14 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         const lintel=Math.min(2.9,Math.max(2.05,fh-.5)),y=floor+lintel+.15;
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
-        const porch=church && centre && h>5,bt=sink.buf('bldgTrim');
+        const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
         const hw=lobbyBank?Math.min(e.len*.38,5.55):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s),depth=covered?.18:tight?1.1:3;
-        const cap=porch && !covered?Math.min(top-2.05,y+Math.min(2,h*.18)):y;
+        // A low portico may have less than a metre of rise. Keep its
+        // soffit over the lintel and the ridge below the measured eave.
+        const cap=porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
         const frame=porch || lobbyBank?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
         if (lobbyBank) {
@@ -191,7 +193,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           if (!tight && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
         }
         if (porch && !covered) {
-          pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+          pediment(bt,e.F,s,cap+.45,hw,depth,frame,top-cap-.5);
           if (cap-y>.86) churchLight(sink,e.F,s,y+.02,1.64,cap-y-.2,seed,frame,arch);
           churchSteps(bt,e,s,floor,depth,tile);
         }
