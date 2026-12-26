@@ -142,7 +142,7 @@ vec3 skyColour(vec3 d){
 
 const pictureOf=name=>SKIES[name].of ?? name;
 /** Exposure (view.js) times the street film's gain (camera-look.js STREET): what a light of one comes to on the film. */
-const BRIM=.92*2.33;
+const BRIM=.92*1.77;
 /** How far a sky's clouds are too bright to the eye beside the street (1: all of what TONES.cloud takes). */
 const CLOUDED={broken:1,veil:.6,high:.3,fair:.3};
 /** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */

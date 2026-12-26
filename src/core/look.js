@@ -27,7 +27,7 @@ export const look=looks(typeof document==='undefined'?'':globalThis.location?.se
  * How much light a surface gives back under the street camera, against what its colour was drawn for (cloud: how bright a broken sky is to the eye): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
-export const TONES={leaf:.75,lawn:.5,road:.85,concrete:.65,paint:.65,cloud:.5};
+export const TONES={leaf:.7,lawn:.55,road:.68,concrete:.6,paint:.76,cloud:.42};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));

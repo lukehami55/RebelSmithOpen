@@ -26,11 +26,11 @@ const ON=asked();
  */
 const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
 /**
- * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. By day it is half as bright
- * again, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
+ * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. (Its brightness was set once more
+ * when roads, crowns and lawns had changed, by the levels of 156 street photographs.) By day it is brighter, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
  * where the old curve and this one then lie within two steps of 255 of each other.
  */
-export const STREET={...CINEMA,gain:2.33,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.68};
+export const STREET={...CINEMA,gain:1.77,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.895};
 /** Glass and white balance leave a slight cast on every photograph; ours were exactly neutral. About half of what the photographs have. */
 const CAST=ON.cast?[.965,1.015,.985]:[1,1,1];
 export const FILM=ON.set(ON.film?STREET:CINEMA);
