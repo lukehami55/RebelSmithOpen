@@ -35,7 +35,7 @@ test('a driver who does not look for a lane joining from the side is one who wou
       const full=sideZip(car),quick=sideZip(car,index);
       assert.deepEqual(quick && [quick.gap,quick.v,quick.who.id],full && [full.gap,full.v,full.who.id]);
       if (full) found++;
-      if (car.lane.alone===index.rebuilt) spared++;
+      if (car.lane.alone && car.lane.aloneAt===index.rebuilt) spared++;
       looked++;
     }
   }
