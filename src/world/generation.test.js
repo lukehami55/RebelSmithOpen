@@ -227,18 +227,17 @@ test('a far patch and the sketch of it are two jobs, each done with its own answ
   assert.equal(slot.jobs.size,0);
 });
 
-test('workers hired for a while are watched like the others, and gone for good when dismissed',()=>{
-  const {pool}=fixture(),[slot]=pool.hire(1),old=slot.worker;
-  assert.deepEqual(old.sent.map(m=>m.type),['net','sched','photos','lidar','canopy']);
+test('when the scout is replaced, tile workers that are well are not ended: they begin anew what they have in hand, on new lines',()=>{
+  const {pool,slot}=fixture(),old=slot.worker,scout=pool.scout.worker,other=pool.tiles[1].worker;
+  slot.postMessage({type:'reset',visit:'one'});
   slot.postMessage(load('1,2'));
-  old.onerror({preventDefault(){},message:'deliberate crash'});
+  old.reply({type:'beat',building:[]});
+  const sent=old.sent.length;
+  pool.scout.terminate();
   pool.check(performance.now());
-  assert.notEqual(slot.worker,old);
-  assert.deepEqual(slot.worker.sent.at(-1),load('1,2'));
-  const last=slot.worker;
-  pool.dismiss();
-  assert.ok(last.dead);
-  pool.check(performance.now()+SILENCE*2);
-  assert.equal(slot.worker,null);
-  assert.ok(!pool.slots.includes(slot));
+  assert.ok(scout.dead);
+  assert.equal(slot.worker,old);
+  assert.ok(!old.dead);
+  assert.deepEqual(old.sent.slice(sent).map(m=>m.type),['photos','lidar','canopy','reset','load']);
+  assert.ok(other.dead,'one that has never been heard of may hang with the scout');
 });
