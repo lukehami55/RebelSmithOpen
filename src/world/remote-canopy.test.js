@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {serveCanopy} from './remote-canopy.js';
+import {askCanopy,attachCanopy,serveCanopy} from './remote-canopy.js';
+import {Turns} from './turns.js';
 import {buildSite} from '../gen/vegetation/site.js';
 import {canopyFrom} from '../gen/vegetation/read.js';
 import {imagerySampler} from '../data/imagery.js';
+import {makeGrid} from '../gen/vegetation/raster.js';
 
 test('scout transfers repeatable canopy results without detaching photos or site masks',async()=>{
   const bounds=[192,192,224,224],vectors={
@@ -36,4 +38,28 @@ test('scout transfers repeatable canopy results without detaching photos or site
     assert.deepEqual(answer.canopy.layers,layers);
     for (const k of ['seg','depth','crowns']) assert.deepEqual(answer.canopy[k],expected[k]);
   }
+});
+
+test('the scout reads the crowns of the tile wanted soonest first, whoever asked first, and none that was given up',async()=>{
+  const turns=new Turns(),busy={tx:0,tz:0},order=[],port={postMessage:m=>order.push(m.id)};
+  turns.player={x:0,z:0,vx:0,vz:0,deadlines:new Map([['3,0',-30]])};
+  await turns.take(busy);
+  serveCanopy(port,()=>({imagery:{retained:()=>null}}),turns);
+  const ask=(id,tx)=>port.onmessage({data:{id,bounds:[tx*256,0,(tx+1)*256,256],keys:['0,0']}});
+  const all=[ask(1,1),ask(2,9),ask(3,3),ask(4,2)];
+  port.onmessage({data:{cancel:4}});
+  turns.give(busy);
+  await Promise.all(all);
+  assert.deepEqual(order,[3,1,2]);
+});
+
+test('a crown reading that does not come is given up: the worker reads for itself, and a late answer does no harm',async()=>{
+  const sent=[],port={postMessage:m=>sent.push(m)};
+  attachCanopy(port);
+  const site={grid:makeGrid([0,0,8,8],1),kind:new Uint8Array(64),crop:new Uint8Array(64)};
+  const job=askCanopy({bounds:[0,0,256,256],origin:{},imagery:{},imageBlocks:[{key:'0,0'}]},site);
+  job.late();
+  assert.equal(await job,undefined,'as for photographs the scout has let go (read.js)');
+  assert.deepEqual(sent.at(-1),{cancel:sent[0].id});
+  port.onmessage({data:{id:sent[0].id,canopy:null}});
 });

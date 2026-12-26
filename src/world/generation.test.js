@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Worker} from 'node:worker_threads';
-import {GenerationPool,SILENCE} from './generation.js';
+import {GenerationPool,GRACE,QUIET,SILENCE} from './generation.js';
+import {BEAT,Turns} from './turns.js';
 
 const load=(key,epoch=1)=>({type:'load',key,epoch});
 const net={postMessage({port}) {port.close();}};
@@ -154,4 +155,89 @@ test('land prefetch recovers independently and restarted tile workers reconnect 
   pool.check(now);
   assert.equal(connected,5);
   assert.deepEqual(pool.distance[0].worker.sent.map(m=>m.type),['net','sched','writer']);
+});
+
+test('a tile that waits in its worker for longer than the silence allowed, behind others the worker is busy with, does not cost the worker',async()=>{
+  // As on a busy PC: four tiles of forty seconds each share a worker. The last to have its turn was said to be built at the start.
+  const {pool,slot}=fixture(),old=slot.worker,turns=new Turns({clock:()=>now}),done=[],start=performance.now(),keys=['0,0','1,0','2,0','3,0'];
+  let now=start;
+  turns.player={x:0,z:0,vx:0,vz:0};
+  const jobs=new Map(keys.map((key,tx)=>[key,{tx,tz:0}]));
+  for (const key of keys) {
+    slot.postMessage(load(key));
+    turns.take(jobs.get(key)).then(()=>done.push(key));
+    old.reply({type:'stage',key,epoch:1,stage:'build'});
+  }
+  const clock=performance.now;
+  performance.now=()=>now;
+  try {
+    for (let k=1;k<=keys.length;k++) {
+      for (let t=0;t<40000;t+=BEAT) {
+        now+=BEAT;
+        old.reply({type:'beat',building:[...slot.jobs.keys()].map(key=>({key,epoch:1}))});
+        pool.scout.last=now;
+        pool.check(now);
+      }
+      await new Promise(setImmediate);
+      const key=done.at(-1);
+      turns.give(jobs.get(key));
+      old.reply({type:'tile',key,epoch:1});
+    }
+    await new Promise(setImmediate);
+  } finally {performance.now=clock;}
+  assert.deepEqual(done,keys);
+  assert.equal(pool.restarts,0);
+  assert.equal(slot.worker,old);
+});
+
+test('one tile that got stuck in a worker that is well is asked for again there, alone',()=>{
+  const {pool,slot}=fixture(),old=slot.worker;
+  for (const key of ['busy','stuck']) slot.postMessage(load(key));
+  for (const job of slot.jobs.values()) job.at-=SILENCE+1;
+  old.reply({type:'beat',building:[{key:'busy',epoch:1}]});
+  pool.check(performance.now());
+  assert.equal(pool.restarts,0);
+  assert.equal(pool.repeats,1);
+  assert.deepEqual(old.sent.slice(-2),[{type:'cancel',key:'stuck',mend:false},load('stuck')]);
+  pool.check(performance.now());
+  assert.equal(pool.repeats,1);
+});
+
+test('a worker that used to beat and has fallen silent is replaced long before the general silence, though not at the first look',()=>{
+  const {pool,slot}=fixture(),old=slot.worker;
+  slot.postMessage(load('1,2'));
+  old.reply({type:'beat',building:[{key:'1,2',epoch:1}]});
+  let now=performance.now()+QUIET-1000;
+  pool.check(now);
+  pool.check(now+=2000);
+  assert.equal(slot.worker,old,'the page may have been asleep');
+  pool.check(now+=GRACE+1);
+  assert.ok(old.dead);
+  assert.ok(now-performance.now()<SILENCE/2);
+  assert.deepEqual(slot.worker.sent.at(-1),load('1,2'));
+});
+
+test('a far patch and the sketch of it are two jobs, each done with its own answer',()=>{
+  const {pool}=fixture(),slot=pool.distance[0];
+  slot.postMessage({type:'sketch',key:'0:1,1',epoch:1});
+  slot.postMessage({type:'horizon',key:'0:1,1',epoch:1});
+  slot.worker.reply({type:'sketch',key:'0:1,1',epoch:1});
+  assert.deepEqual([...slot.jobs.values()].map(j=>j.message.type),['horizon']);
+  slot.worker.reply({type:'horizon',key:'0:1,1',epoch:1});
+  assert.equal(slot.jobs.size,0);
+});
+
+test('when the scout is replaced, tile workers that are well are not ended: they begin anew what they have in hand, on new lines',()=>{
+  const {pool,slot}=fixture(),old=slot.worker,scout=pool.scout.worker,other=pool.tiles[1].worker;
+  slot.postMessage({type:'reset',visit:'one'});
+  slot.postMessage(load('1,2'));
+  old.reply({type:'beat',building:[]});
+  const sent=old.sent.length;
+  pool.scout.terminate();
+  pool.check(performance.now());
+  assert.ok(scout.dead);
+  assert.equal(slot.worker,old);
+  assert.ok(!old.dead);
+  assert.deepEqual(old.sent.slice(sent).map(m=>m.type),['photos','lidar','canopy','reset','load']);
+  assert.ok(other.dead,'one that has never been heard of may hang with the scout');
 });
