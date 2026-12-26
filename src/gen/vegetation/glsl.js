@@ -216,6 +216,9 @@ vec3 vegSky(vec3 n) {
 
 // Leaf lighting: wrapped diffuse on a bent normal, light through the leaf toward
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
+/** How light the leaves of trees and bushes are, near and far alike: the one number to set when the camera's exposure changes. It scales all
+ *  they send to the eye, so colour, glints and the depth of a crown stay as they are. */
+export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
@@ -243,6 +246,7 @@ float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
+float vegBright() {return mix(1.,float(${LEAF_LIGHT}),vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -281,6 +285,9 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
+#ifdef VEG_GROWN
+  light*=vegBright();sheen*=vegBright();
+#endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
@@ -307,7 +314,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
   float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(1.-abs(dot(vegFace,geometryViewDir)),5.),.05*vegGlint,vegMany);
-  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin);
+  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
   sky*=mix(vec3(1.),own,deep);
 #else
   sky*=mix(1.,1.55-1.1*vegBury,vegLeaf);
@@ -324,7 +331,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
+  reflectedLight.indirectDiffuse+=sky*vegBright()*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
 #else
   reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
 #endif
