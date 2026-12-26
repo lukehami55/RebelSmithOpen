@@ -31,14 +31,28 @@ export const ROCKS={
   shale:{bed:.4,unit:5,massive:.15,merge:.2,through:.2,layered:true,joint:[.8,1.1],persist:1,fresh:.1,dip:12,blocky:.6,jut:.2,tilt:.1,wave:.12,strata:.3,stand:46,scan:3,foot:8,stone:.22,
     tones:tone('#7e776d','#8f8371','#6a6661','#97806a','#a09684')},
 };
+/** Shares of red and blue; air and glare bleach red rock most. */
+const unbleached=(r,g,b)=>{const sum=r+g+b,more=1+.9*ramp(r/sum,.38,.47);return [1/3+(r/sum-1/3)*more,1/3+(b/sum-1/3)*more];};
 /** Which of a kind's own tones comes nearest to a colour seen (linear). The colour itself goes no further. */
 export function toneOf(rock,r,g,b) {
-  const sum=r+g+b,light=sum/3,more=1+.9*ramp(r/sum,.38,.47),pr=1/3+(r/sum-1/3)*more,pb=1/3+(b/sum-1/3)*more; // air and glare bleach red rock most
+  const [pr,pb]=unbleached(r,g,b),light=(r+g+b)/3;
   let least=Infinity,best=rock.tones[0];
   for (const q of rock.tones) {
     const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-pr)*2+Math.abs(q[2]/s-pb)*2+Math.abs(Math.log((s/3)/light))*.12;
     if (d<least) {least=d;best=q;}
   }
   return best;
+}
+/** All of a kind's tones as one, those nearest a colour seen (linear) weighing most: for ground so far off that single blocks are lost in it. */
+export function tonesOf(rock,r,g,b,out=[0,0,0]) {
+  const sum=r+g+b,[pr,pb]=unbleached(r,g,b);
+  let all=0;out[0]=out[1]=out[2]=0;
+  for (const q of rock.tones) {
+    const s=q[0]+q[1]+q[2],k=Math.exp(-(Math.abs(q[0]/s-pr)*2+Math.abs(q[2]/s-pb)*2+Math.abs(Math.log((s/3)/(sum/3)))*.12)*20);
+    for (let c=0;c<3;c++) out[c]+=q[c]*k;
+    all+=k;
+  }
+  for (let c=0;c<3;c++) out[c]/=all;
+  return out;
 }
 export const SCANS=['blocky','bedded','columned','shattered','massive'];

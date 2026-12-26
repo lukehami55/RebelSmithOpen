@@ -50,6 +50,14 @@ vec2 gDx,gDy;float gNear;
 float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
+// Blocks of a face of rock as light and shade, 1 on average: at: along it and up, size: of a block, px: of a pixel. Each row breaks where it likes.
+float gBlocks(vec2 at,vec2 size,vec2 px){
+  vec2 q=at/size;
+  at+=size*(vec2(gNoise(q*.8),gNoise(q*.7+31.))-.5)*vec2(1.5,1.1)+size*(vec2(gNoise(q*2.7+7.),gNoise(q*2.3+3.))-.5)*.55;
+  float y=at.y/size.y;y+=.9*sin(y*.9)*gNoise(vec2(y*.13,2.));
+  float row=floor(y),wide=size.x*mix(.5,2.4,gHash(vec2(row,7.))),x=at.x/wide+9.*gHash(vec2(row,3.)),g=fract(x),h=gHash(vec2(floor(x),row)),w=gHash(vec2(row,floor(x)+.5));
+  float v=mix(.3,1.45,h*mix(.4,1.,h))*mix(.35,1.,min(smoothstep(-.1,.42,1.-fract(y)+.3*w),smoothstep(-.06,.2,min(g,1.-g)+.2*fract(w*7.))));
+  return mix(1.,v/.72,1.-smoothstep(.3,.95,max(px.x/wide,px.y/size.y)));}
 float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7)*.16;}
 ${LAWN_GLSL}${UNEVEN('gNoise')}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
@@ -223,18 +231,15 @@ const KINDS={
       float bedded=step(.5,gRock.a),much=min(1.,(gRock.a*255.-128.*bedded)/127.);
       if (much>.01) {
         vec3 own=gRock.rgb*gRock.rgb,cross_=cross(dFdx(vGround),dFdy(vGround));
-        float face=smoothstep(.72,.96,much),up=vGround.y,along=abs(cross_.x)>abs(cross_.z)?n.y:n.x,py=max(fwidth(up),pixel*.5),px=max(fwidth(along),1e-3);
-        vec3 earth=mix(pal[4],own,.8)*mix(.84,1.12,patchy)*mix(.92,1.08,broad);
+        float face=smoothstep(.72,.94,much),up=vGround.y,along=abs(cross_.x)>abs(cross_.z)?n.y:n.x,py=max(fwidth(up),pixel*.5),px=max(fwidth(along),1e-3);
+        vec3 earth=mix(pal[4],own,.6)*mix(.84,1.12,patchy)*mix(.92,1.08,broad);
+        face=smoothstep(.2,.7,face+(patchy-.5)*1.2*face*(1.-face)*4.);
         float relief=.8;
         if (face>.01) {
-          float bend=gNoise(vec2(along*.013,3.))*5.;
-          if (bedded>.5) {
-            float thick=gNoise(vec2(along*.005,(up+bend)*.085)),fine=mix(.5,gNoise(vec2(along*.03,(up+bend)*.34)),1.-smoothstep(1.2,3.6,py)),crack=mix(.5,gNoise(vec2(along*.14,up*.05)),1.-smoothstep(3.,9.,px));
-            relief=.42+.42*thick+.36*fine+.2*crack;
-          } else {
-            float wall=mix(.5,gNoise(vec2(along*.085+bend*.2,up*.018)),1.-smoothstep(5.,14.,px)),split=mix(.5,gNoise(vec2(along*.31,up*.04+9.)),1.-smoothstep(1.4,4.,px)),ledge=mix(.5,gNoise(vec2(along*.02,up*.12)),1.-smoothstep(3.,9.,py));
-            relief=.36+.5*wall+.34*split+.24*ledge;
-          }
+          up+=gNoise(vec2(along*.013,3.))*6.;
+          vec2 at=vec2(along,up),px2=vec2(px,py);
+          relief=bedded>.5?gBlocks(at,vec2(3.,1.7),px2)*mix(1.,gBlocks(at,vec2(17.,7.),px2),.65):gBlocks(at,vec2(2.6,7.),px2)*mix(1.,gBlocks(at,vec2(9.,29.),px2),.65);
+          relief*=.52;
         }
         float shown=max(face,much*clamp(B.x+B.y+B.z+.75*A.y+.6*A.z+.35*A.w,0.,1.));
         flatColor=mix(flatColor,mix(earth,own*relief,face),shown);

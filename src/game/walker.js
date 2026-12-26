@@ -11,7 +11,7 @@ const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
 export function createWalker(world) {
   const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,pushed:0,lag:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
-  let floorY=0,smoothY=0,lastHalf=0;
+  let floorY=0,smoothY=0,lastHalf=0,rocky=false;
 
   const ground=(x,z,y)=>(world.floorAt ?? world.groundAt)(x,z,y);
   function floorAt(x,z,y,near) {
@@ -77,7 +77,7 @@ export function createWalker(world) {
       if (d<1e-4 || d>3) return;
       const ux=dx/d,uz=dz/d;
       let hitAt=null;
-      for (const h of [.72,1.3]) {
+      for (const h of rocky?[.47,.9,1.5]:[.72,1.3]) {
         const t=world.raycast(x0,Math.max(y0,s.y)+h,z0,ux,0,uz,d+.2,{posts:false,ground:false,sheer:false,only:BODY});
         if (t?.triangle && Math.abs(t.ny)<.7 && (!hitAt || t.t<hitAt.t) && outward(t,ux,uz)) hitAt=t;
       }
@@ -96,7 +96,10 @@ export function createWalker(world) {
     return (ay*bz-az*by)*ux+(ax*by-ay*bx)*uz<0;
   }
   function sub(dt,input,yaw,bodies,first) {
-    const near=world.colliders(s.x,s.z,2.2) ?? [];
+    const all=world.colliders(s.x,s.z,2.2) ?? [];
+    // A face of rock is met as it is drawn, ledge by ledge (drawn(), above), not as the pillars it is known by.
+    rocky=all.some(c=>c.face) && Boolean(world.raycast && world.solids?.indexed(s.x,s.z));
+    const near=rocky?all.filter(c=>!c.face):all;
     let mx=input.moveX || 0,my=input.moveY || 0;
     if (walker.approach) {
       const dx=walker.approach.x-s.x,dz=walker.approach.z-s.z,d=Math.hypot(dx,dz);

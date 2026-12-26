@@ -18,9 +18,13 @@ export function kindAt(origin,x,z) {
   const lon=origin.centerLon+x/origin.mPerDegLon,kind=rockAt(origin.centerLat-z/origin.mPerDegLat,lon);
   return kind==='basalt' && lon>-104?'trap':kind;
 }
+/** The same, the line between two kinds wandering with the country rather than along the map's cells. a: anchorOf(origin). */
+export function countryRock(origin,a,x,z) {
+  const [u,v]=toAnchor(x,z,a);
+  return kindAt(origin,x+260*Math.sin(v/170)+110*Math.sin(u/61),z+260*Math.sin(u/190)+110*Math.sin(v/67));
+}
 /**
- * The rock of every 32 m square of the world: kind(x,z), a name or null. The line between two kinds wanders with the country rather than
- * along the map's cells, and squares, not tiles, decide, so neighbours agree. Where the picture shows the steep ground red, then of the
+ * The rock of every 32 m square of the world: kind(x,z), a name or null. Squares, not tiles, decide, so neighbours agree. Where the picture shows the steep ground red, then of the
  * layered rocks mapped together it is the sandstone.
  */
 export function kindMap(tile) {
@@ -39,8 +43,8 @@ export function kindMap(tile) {
   return (x,z)=>{
     const i=Math.floor(x/SQUARE),j=Math.floor(z/SQUARE),key=i*65536+j;
     if (held.has(key)) return held.get(key);
-    const cx=(i+.5)*SQUARE,cz=(j+.5)*SQUARE,[u,v]=toAnchor(cx,cz,a);
-    let kind=kindAt(origin,cx+260*Math.sin(v/170)+110*Math.sin(u/61),cz+260*Math.sin(u/190)+110*Math.sin(v/67));
+    const cx=(i+.5)*SQUARE,cz=(j+.5)*SQUARE;
+    let kind=countryRock(origin,a,cx,cz);
     if (kind && LAYERED.test(kind) && red(i,j)) kind='sandstone';
     held.set(key,kind);
     return kind;

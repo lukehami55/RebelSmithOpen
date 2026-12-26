@@ -3,13 +3,14 @@
 // coarse picture, slopes taken over sixteen metres, on nodes fixed in the world.
 import {regionAt} from '../../core/region.js';
 import {toGeo} from '../../data/geography.js';
-import {kindAt} from './find.js';
-import {ROCKS,toneOf} from './kinds.js';
+import {anchorOf} from '../../core/anchor.js';
+import {countryRock} from './find.js';
+import {ROCKS,tonesOf} from './kinds.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 const NODE=8,WIDE=64,SLOPE=8,DEG=180/Math.PI,TILE=256,LAYERED=/^(limestone|shale)$/;
 /** How green a spot of the coarse picture is, 0..1; woods are dark in it. */
-const leafy=([r,g,b])=>{const s=r+g+b+1;return Math.max(ramp((2*g-r-b)/s,.015,.09),1-ramp(s,120,210));};
+const green=([r,g,b])=>ramp((2*g-r-b)/(r+g+b+1),.015,.09),leafy=c=>Math.max(green(c),1-ramp(c[0]+c[1]+c[2],120,210));
 
 /**
  * height(x,z), color(x,z,out) (falsy where unknown), origin. size: texels across the box. -> null | Uint8 RGBA: the root of the tone, and
@@ -24,21 +25,39 @@ export function rockCountry({height,color,origin},[w,n,e,s],size) {
     if (!dryAt.has(key)) {const cx=(i+.5)*TILE,cz=(j+.5)*TILE;dryAt.set(key,regionAt(...toGeo(cx,cz,origin),height(cx,cz)).arid);}
     return dryAt.get(key);
   };
-  // Kind and tone of a wide square, from the bare slopes in and about it.
+  const a0=anchorOf(origin),seen=new Map();
+  // What the bare slopes of a wide square look like: sums and their number.
+  const slopes=(i,j)=>{
+    const key=i*65536+j;
+    let q=seen.get(key);
+    if (q) return q;
+    q=[0,0,0,0];
+    const dry=arid(i*WIDE,j*WIDE); // where no wood stands, dark is a wall in its own shade
+    for (let v=-28;v<=28;v+=14) for (let u=-28;u<=28;u+=14) {
+      const x=i*WIDE+u,z=j*WIDE+v;
+      const steep=slopeAt(x,z);
+      if (steep<.2 || !color(x,z,rgb) || (dry?rgb[0]+rgb[1]+rgb[2]<110?1:green(rgb):leafy(rgb))>.4) continue;
+      const k=.04+ramp(steep,.35,.7); // the wall says what the rock is, not the sand before it
+      for (let c=0;c<3;c++) q[c]+=k*(rgb[c]/255)**2.2;
+      q[3]+=k;
+    }
+    seen.set(key,q);
+    return q;
+  };
+  // Kind and tone of a wide square, from those of it and the squares about it: tones pass into one another over some hundred metres.
   const wide=(i,j)=>{
     const key=i*65536+j;
     let q=look.get(key);
     if (q!==undefined) return q;
     const x=i*WIDE,z=j*WIDE;
-    let kind=kindAt(origin,x,z),r=0,g=0,b=0,k=0;
+    const kind=countryRock(origin,a0,x,z),sum=[0,0,0,0];
     if (!kind || !ROCKS[kind]) {look.set(key,null);return null;}
-    for (let v=-56;v<=56;v+=16) for (let u=-56;u<=56;u+=16) {
-      if (!color(x+u,z+v,rgb) || leafy(rgb)>.4 || slopeAt(x+u,z+v)<.2) continue;
-      r+=(rgb[0]/255)**2.2;g+=(rgb[1]/255)**2.2;b+=(rgb[2]/255)**2.2;k++;
-    }
-    if (LAYERED.test(kind) && k && r/(r+g+b)>.44) kind='sandstone'; // as the faces themselves are read (find.js)
-    const rock=ROCKS[kind];
-    q={rock,tone:k>2?toneOf(rock,r/k,g/k,b/k):rock.tones[0]};
+    for (let v=-2;v<=2;v++) for (let u=-2;u<=2;u++) {const s=slopes(i+u,j+v),k=(3-Math.abs(u))*(3-Math.abs(v));for (let c=0;c<4;c++) sum[c]+=s[c]*k;}
+    const [r,g,b]=sum,rock=ROCKS[kind];
+    q={rock,tone:sum[3]>.1?tonesOf(rock,r/sum[3],g/sum[3],b/sum[3]):rock.tones[0]};
+    // Of layered rocks mapped together the red one is the sandstone (find.js), here by degrees.
+    const red=LAYERED.test(kind) && sum[3]>.1?ramp(r/(r+g+b),.41,.47):0;
+    if (red) {const t=tonesOf(ROCKS.sandstone,r/sum[3],g/sum[3],b/sum[3]);q.tone=q.tone.map((v,c)=>v+(t[c]-v)*red);}
     look.set(key,q);
     return q;
   };
@@ -52,9 +71,9 @@ export function rockCountry({height,color,origin},[w,n,e,s],size) {
     node[o+3]=near.rock.layered?1:0;
     const slope=slopeAt(x,z);
     if (slope<.06 || !color(x,z,rgb)) continue;
-    const green=leafy(rgb),deg=Math.atan(slope)*DEG,dry=arid(x,z),from=near.rock.stand-(dry?3:1)+green*(dry?7:11);
+    const leaf=leafy(rgb),deg=Math.atan(slope)*DEG,dry=arid(x,z),from=near.rock.stand-(dry?3:1)+leaf*(dry?7:11);
     // Sixteen metres lay a wall back: what is a face within the tile looks a good deal gentler here.
-    const amount=Math.max(ramp(deg,from-15,from-3),dry?.7*ramp(deg,3.5,15)*(1-green):0);
+    const amount=Math.max(dry?ramp(deg,from-23,from-11):ramp(deg,from-15,from-3),dry?.7*ramp(deg,3.5,15)*(1-leaf):0);
     if (amount>.03) {any=true;node[o+3]+=amount*.996;}
   }
   if (!any) return null;

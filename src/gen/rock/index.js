@@ -85,6 +85,12 @@ function toneReader(tile,{bare,side,step,bounds:[w,n]}) {
     const u=x/SIZE,v=z/SIZE,i=Math.floor(u),j=Math.floor(v),a=ramp(u-i,0,1),b=ramp(v-j,0,1);
     const p=node(i,j,rock),q=node(i+1,j,rock),r=node(i,j+1,rock),s=node(i+1,j+1,rock);
     for (let k=0;k<3;k++) out[k]=(p[k]*(1-a)+q[k]*a)*(1-b)+(r[k]*(1-a)+s[k]*a)*b;
+    // More than half of it is what the country about has (country.js): the far ground knows only that, and turns into this face.
+    const far=tile.cover?.rock;
+    if (far) {
+      const [w0,n0,e0]=tile.cover.bounds,size=Math.sqrt(far.length/4),at=v=>Math.max(0,Math.min(size-1,Math.floor(v/(e0-w0)*size))),o=(at(z-n0)*size+at(x-w0))*4;
+      if (far[o]+far[o+1]+far[o+2]) for (let k=0;k<3;k++) out[k]+=((far[o+k]/255)**2-out[k])*.6;
+    }
     return out;
   };
 }
@@ -167,12 +173,13 @@ function faces(tile,plan,surface,out) {
   solid(tile,{bare,area:plan.area},height,out);
 }
 
-// What a car or a walker runs into: wherever the face climbs faster than a wheel or a leg can, a pillar up to the lower of its two heights.
+// What tells a car or a walker that a face is near: wherever it climbs faster than a wheel or a leg can, a pillar up to the lower of its two
+// heights. Marked as a face, so that both meet the rock as it is drawn (physics/crash.js, walker.js); whatever knows only pillars has these.
 function solid(tile,{bare,area},height,out) {
   const [w,n,e,s]=tile.bounds,D=area>MUCH?4:2;
   for (let z=n;z<s;z+=D) {
     let run=null;
-    const flush=()=>{if (run) out.colliders.push({type:'prism',kind:'wall',material:'stone',y0:run.y0-3,y1:run.y1,ring:[[run.x0,z],[run.x1,z],[run.x1,z+D],[run.x0,z+D]]});run=null;};
+    const flush=()=>{if (run) out.colliders.push({type:'prism',kind:'wall',material:'stone',face:true,y0:run.y0-3,y1:run.y1,ring:[[run.x0,z],[run.x1,z],[run.x1,z+D],[run.x0,z+D]]});run=null;};
     for (let x=w;x<e;x+=D) {
       const cx=x+D/2,cz=z+D/2,y=height(cx,cz),steep=bare(cx,cz)>.5 && Math.hypot(height(cx+1,cz)-height(cx-1,cz),height(cx,cz+1)-height(cx,cz-1))/2>.8;
       if (!steep) {flush();continue;}
