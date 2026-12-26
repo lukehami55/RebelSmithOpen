@@ -2,6 +2,8 @@
 // clover in patches, thin and worn spots, weeds, more of all of them the less a lawn is cared for. n: metres in the frame fixed on the Earth.
 // Whose lawn it is: gen/vegetation/lawn-marks.js gives the ground round every house one of KINDS ways it is kept and one of TURNS ways it
 // is mown, in the bytes of the cover's shore channel that mean "no water near" (LOT and up; 255: nobody's, a park or a verge).
+import {look} from '../core/look.js';
+
 export const LOT=209,KINDS=5,TURNS=9;
 export const lotCode=(kind,turn)=>LOT+kind*TURNS+turn;
 export const LAWN_GLSL=/* glsl */`
@@ -24,7 +26,7 @@ float lawnEdge(float lot){return lot<0.?0.:lot<9.?-.3:lot<18.?0.:lot<27.?.07:lot
 // The lawn's own colour, against its neighbours'. rest: 0 growing, 1 at rest, when straw is straw.
 vec3 lawnTone(float lot,float rest){
   vec3 t=lot<0.?vec3(1.):lot<9.?vec3(.7,.92,.68):lot<18.?vec3(1.02,1.01,.99):lot<27.?vec3(1.36,1.17,1.):lot<36.?vec3(.86,1.02,.76):vec3(1.3,1.1,.98);
-  return mix(t,vec3(1.)+(t-1.)*vec3(.55,.5,.4),rest);
+${look.has('worn')?'  t=mix(vec3(1.),t,.55); // seen from above, neighbours differ by a shade, not by a season\n':''}  return mix(t,vec3(1.)+(t-1.)*vec3(.55,.5,.4),rest);
 }
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.
 // eye: from the point to the eye, flat and of length one; px: metres a pixel covers there.

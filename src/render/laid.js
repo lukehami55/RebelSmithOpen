@@ -13,12 +13,13 @@ export const LAID_VERT=/* glsl */`
 attribute vec2 aRun;attribute vec4 aLaid;varying vec2 vRun;varying vec4 vLaid;
 #endif
 `;
-// Grass on paving is as light as the lawn it leans over from, whatever the camera does to the paving.
+// Grass and earth on paving are as light as those they come from, whatever the camera does to the paving.
 export const LAID_PARS=kind=>/* glsl */`
 #define GRASS_TONE ${(tone.green/(kind==='driveAsphalt'?tone.road:tone.concrete)).toFixed(3)}
 #ifdef GROUND_LAID
 varying vec2 vRun;varying vec4 vLaid;
 #endif
+#define EARTH_TONE ${(.6/(kind==='driveAsphalt'?tone.road:tone.concrete)).toFixed(3)}
 /** The share of a pixel of size px that a line of this width covers, d from its middle. */
 float ruled(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,0.,min(1.,width/px));}
 /** The cement skin wears off and the stones in it stand out, dark and light. much: how far it has gone; big: how coarse they are. */
@@ -59,7 +60,7 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
     by*=1.+close*(.2*(blot-.5)+.13*smoothstep(.56,.7,blot))*(1.-.5*fresh);
     // Leaves have lain here and left their brown.
     float tan_=crown*smoothstep(.45,.75,gNoise(n*1.1+31.)*.6+gNoise(n*7.3+2.)*.4);
-    by*=mix(vec3(1.),vec3(.7,.6,.47),tan_*close*.85);
+    by*=mix(vec3(1.),vec3(.7,.6,.47),tan_*close*.68);
     if (px<.12) {
       // Drops of all sorts and trodden gum: small, dark, more of them where many walk.
       vec2 s=n/.47,c=floor(s);float e=gHash(c+61.),r=.012+.028*gHash(c+17.);
@@ -75,7 +76,8 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
     // The joint: tooled thin; every fifth or so left open for the slabs to grow into, and wider with the years.
     float open=step(.8,gHash(vec2(joint,seed+11.))),gap=mix(.008,.017,open)+.008*old*gHash(vec2(joint,seed+12.)),near=min(dj,long_?dl:9.);
     float line=max(ruled(dj,gap,pv),long_ && col+step(0.,db)>.5 && col+step(0.,db)<lanes-.5?ruled(dl,.008,pu):0.);
-    by*=1.-.66*line;
+    // Where it meets a drive or the town's paving it was cast against a board.
+    by*=1.-.66*max(line,.8*ruled(h-abs(u),.012,pu));
     by*=1.-(.1+.1*old)*(1.-smoothstep(.01,.07,near))*(1.-smoothstep(.03,.12,px));
     // One edge stands proud of the next and throws a shadow on it.
     float step_=smoothstep(.72,1.,gHash(vec2(joint,seed+13.)))*max(old*.55,crown*old*1.3);
@@ -91,7 +93,7 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
     float wild=.35+.65*old,sprout=smoothstep(.62-.22*wild,.74-.1*wild,gNoise(vec2(joint*3.7+seed,u*1.1+3.)))*(.35+.65*open);
     float tuft=sprout*ruled(near,.02+.05*gNoise(n*9.)*sprout,px)*(1.-fresh);
     float creep=.01+.09*wild*pow(gNoise(n*.8+seed),2.)+.06*(gNoise(n*8.)-.4)+.035*(gNoise(n*27.)-.5),rim=(1.-smoothstep(creep-.5*px-.012,creep+.5*px+.012,in_))*(1.-smoothstep(100.,160.,range));
-    vec3 earth=mix(pal[4],pal[8],.35)*.62,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
     over=mix(earth,grass,max(smoothstep(.3,.6,gNoise(n*3.3+5.)*.6+tuft*.4),0.));lay=max(tuft*.85,rim*.9);
   }
 #endif
@@ -124,8 +126,8 @@ void wornKerb(vec2 n,vec2 uv,float range,inout vec3 by,inout vec3 over,inout flo
   by*=1.-.35*gap-(.12+.12*old)*(1.-smoothstep(.01,.08,abs(ds)))*(1.-smoothstep(.04,.15,px));
   if (gHash(vec2(stick,57.))<.05+.12*old) by*=1.-.55*ruled(ds+.6+.9*q+(gNoise(vec2(y*17.,stick))-.5)*.16,.008,ps);
   // Behind it the cut along the lawn: earth, and grass that leans over. In the gutter: what the rain has left.
-  float wild=gNoise(vec2(s*.9,17.))*.6+gNoise(vec2(s*6.1,19.))*.4,back=smoothstep(-py,py,y-(.3-.13*wild*wild*(.5+old))),toe=1.-smoothstep(-py,py,y-.075*washed(n)*(.35+wild));
-  vec3 earth=mix(pal[4],pal[8],.35)*.62,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+  float wild=gNoise(vec2(s*.9,17.))*.6+gNoise(vec2(s*6.1,19.))*.4,back=smoothstep(-py,py,y-(.3-.075*wild*wild*(.5+old))),toe=1.-smoothstep(-py,py,y-.075*washed(n)*(.35+wild));
+  vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
   float weed=smoothstep(.6-.14*old,.75-.14*old,gNoise(vec2(floor(cut)*3.7,5.)))*ruled(ds,.03+.05*wild,ps);
   over=mix(earth,grass,max(back*smoothstep(.35,.6,gNoise(n*2.3)),smoothstep(.6,.72,gNoise(vec2(s*1.7,29.)))));
   // The bed in the gutter leans against its foot (washed(): one and the same on both sides of the joint).
@@ -190,7 +192,7 @@ void wornDrive(vec2 w,vec2 n,float range,bool tar,inout vec3 by,inout vec3 over,
       }
     } else by*=mix(vec3(1.),vec3(.9,.81,.7),(1.-smoothstep(.02,.2+.3*blot,in_))*close*(.5+.5*old));
     float creep=.01+.1*wild*pow(gNoise(n*.7+seed),2.)+.06*(gNoise(n*8.)-.4)+.035*(gNoise(n*27.)-.5),rim=1.-smoothstep(creep-.5*px-.012,creep+.5*px+.012,in_);
-    vec3 earth=mix(pal[4],pal[8],.35)*.62,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
     float ds=tar?9.:abs((s/3.-floor(s/3.+.5))*3.),sprout=smoothstep(.72-.2*wild,.8-.12*wild,gNoise(vec2(floor(s/3.+.5)*2.3+seed,u*.9)))*(1.-apron);
     float tuft=sprout*ruled(ds,.02+.05*gNoise(n*9.),px);
     over=mix(earth,grass,smoothstep(.3,.6,gNoise(n*3.3+5.)));lay=max(tuft*.8,rim*.9)*(1.-smoothstep(100.,160.,range));

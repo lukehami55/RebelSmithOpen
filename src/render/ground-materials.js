@@ -196,12 +196,12 @@ const GROWN=/* glsl */`
         if (dry>.01) {blades+=dry*detail(at,0.,1.);lean+=dry*dTilt;}
         // The tips are the driest, green only down between.
         float y=dot(blades,vec3(.3,.6,.1)),tip=smoothstep(.85,1.6,y);
-        blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest));
+        blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(${WORN?'.15+.85*gRest':'.45+.55*gRest'}));
         // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
         float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
         // Worn most a stride from the kerb and at the foot of a tree, where it is trodden and dry.
-        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*.8;
-        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light*mix(vec3(1.),vec3(1.16,1.,.74),deep); // down between the blades lies thatch, not green
+        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*${WORN?'(.4+.4*gRest)':'.8'};
+        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light*mix(vec3(1.),vec3(1.16,1.,.74),deep*${WORN?'(.45+.55*gRest)':'1.'}); // down between the blades lies thatch, not green
         lean*=.35*turfy*green;
       }
       if (A.w+needle>.02) {litter=detail(n,0.,4.);lean+=dTilt*min(1.,A.w+needle)*(1.-bed)*.8;}
@@ -283,7 +283,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     cLawn=mix(vec3(dot(cLawn,vec3(.3,.6,.1))),cLawn,mix(.78,1.,gRest));
     cLawn*=mix(vec3(1.),vec3(.72,.97,.72),(1.-gRest)*(1.-smoothstep(.2,.55,wet)))*mix(vec3(1.),mix(vec3(.68,.76,.8),vec3(1.36,1.24,1.06),smoothstep(.2,.8,swell)),1.-.5*gRest);
 `:''}${WORN?`    // Dry and green run into one another while the grass grows; there is no line round a dry patch.
-    cDry=mix(cDry,cLawn,.5*(1.-gRest));
+    cDry=mix(cDry,cLawn,.7*(1.-gRest));
 `:''}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),1.-smoothstep(.5,1.6,pixel));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet))*mix(.72,1.2,clump)*mix(.92,1.08,broad);
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
@@ -315,7 +315,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
       gCrown=C.g*smoothstep(.45,.9,(C.b*255.-128.)/32.);
       vec4 mixed=lawnMix(n,gCrown,gLot);
       float shown=1.-smoothstep(130.,260.,range);
-      vec2 heads=lawnBloom(uDay);
+${WORN?'      mixed.y*=mix(.4,1.,gRest); // what is thin fills up while it grows\n':''}      vec2 heads=lawnBloom(uDay);
       // Clover: darker and bluer than the grass, paler while it flowers. Thin turf lets last year's straw and the earth through.
       cLawn=mix(cLawn,cLawn*vec3(.74,.97,.84)+vec3(.02,.021,.016)*heads.x,mixed.x*.85*shown*(1.-gRest));
       vec3 thinned=mix(pal[1]*.95,pal[4],.12+.36*patchy);
@@ -371,7 +371,9 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
         // wider and barer where feet cut the corner or salt has lain, grown shut where the lawn is kept.
         if (edgeD<1.2) {
           float trod=smoothstep(.45,.75,gNoise(w*.37+61.)*.7+gNoise(w*1.3+7.)*.3+lawnEdge(gLot));
-          bare=smoothstep(.22+.5*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);
+          bare=smoothstep(.22+.5*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);${WORN?`
+          // While it grows, grass stands in most of it.
+          bare*=mix(smoothstep(.42,.66,gNoise(w*2.7+13.)*.55+gNoise(w*8.3+3.)*.45),1.,.25+.6*gRest);`:''}
         }
         // Round every trunk: what falls there, what is spread there, and the shade at its foot.
         vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
@@ -414,7 +416,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
 ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);
       float green=(1.-bed)*(1.-needle)*(1.-bare);
       if (A.x+A.y+A.z+B.w>.02) blades=detail(w,1.55,0.);
-      if (A.y+A.z>.02) worn=mix(blades,detail(w,2.4,1.),.6);
+      if (A.y+A.z>.02) worn=mix(blades,detail(w,2.4,1.),${WORN?'mix(.25,.6,gRest)':'.6'});
       if (A.w+bed+needle>.02) litter=detail(w,1.7,4.);
       if (B.x+B.y+bare>.02) grit=detail(w,1.9,2.);
       if (B.z>.02) grain=detail(w,2.2,3.);
@@ -684,10 +686,10 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
 // verge lies in tongues over what holds, most where cars turn in, and single stones have been thrown out on to the paving.
 const RIM=/* glsl */`
       if (!loose && f<1. && wide<.35) {
-        float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),bad=poor*smoothstep(.36,.6,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road
+        float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),where=smoothstep(.3,.5,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),bad=poor*where,reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road. (Nothing holds the rim of a young mat either: that breaks first)
         float net=min(abs(gNoise(n*2.3+gNoise(n*5.1)*.3)-.5)/2.3,abs(gNoise(n*3.7+17.)-.5)/3.7);
         near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,seasonEdge))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
-        float gone=.62*bad*smoothstep(.5,.62,gNoise(n*.9+2.)*.6+gNoise(n*2.7+9.)*.4);
+        float gone=.62*max(.45,poor)*where*smoothstep(.5,.62,gNoise(n*.9+2.)*.6+gNoise(n*2.7+9.)*.4);
         lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,seasonEdge))*step(.02,gone)*away);
         // The broken face of the mat is black for a finger's breadth.
         near*=1.-.45*away*step(.05,gone)*clamp((.5*(wide+.022)-abs(seasonEdge-gone-soft))/wide,0.,min(1.,.022/wide));

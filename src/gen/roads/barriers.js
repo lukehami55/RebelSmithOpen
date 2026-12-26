@@ -1,7 +1,8 @@
 // Builds what roads/medians.js planned: one continuous concrete barrier or raised median per road pair, following
 // the ground and the decks, sloped into the pavement at its ends; or a steel one in a grass median (double-faced W-beam on posts 1.9 m apart,
 // or three high-tension cables on posts 3.2 m apart), turned down into the ground at its ends.
-import {wallEdge} from './retaining.js';
+import {roadLook} from '../../core/roadlook.js';
+import {wallEdge,BARE_TOP} from './retaining.js';
 import {MeshBuilder} from '../../core/packets.js';
 import {rise,TAPER} from './medians.js';
 import {TOP,guardPost,wBeam} from './guard-rail.js';
@@ -39,7 +40,7 @@ export function medianBarriers(medians,tile,field,structures) {
     });
     const height=q=>Number.isNaN(q.y)?q.y=level(q.p,q.x,q.z):q.y;
     // Toward the carriageway is to the right of travel from the middle.
-    const at=(q,[o,h])=>[q.x-q.p.dz*o,q.y+h,q.z+q.p.dx*o,Math.max(0,h)+.4,q.section.at(-1)[1]-h];
+    const at=(q,[o,h])=>[q.x-q.p.dz*o,q.y+h,q.z+q.p.dx*o,Math.max(0,h)+.4,q.section.at(-1)[1]-h+BARE_TOP];
     for (let i=1;i<put.length;i++) {
       const a=put[i-1],b=put[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,l=Math.hypot(b.x-a.x,b.z-a.z);
       if (mx<w || mx>=e || mz<n || mz>=s || l<.05) continue;
@@ -57,7 +58,7 @@ export function medianBarriers(medians,tile,field,structures) {
     }
   }
   const cast=mesh.packet();
-  if (cast) cast.extra={aWallEdge:wallEdge(edges)};
+  if (cast && roadLook('worn')) cast.extra={aWallEdge:wallEdge(edges)};
   return {meshes:[cast,steel.packet()].filter(Boolean),colliders};
 }
 

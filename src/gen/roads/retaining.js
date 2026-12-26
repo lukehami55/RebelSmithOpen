@@ -184,6 +184,8 @@ export function wallStrips(walls) {
 }
 
 /** Metres above a buried foot (40 cm down) and under the cap, a pair for each corner; in centimetres. */
+/** Added to the way under the top where a wall has no cap: barriers, parapets. */
+export const BARE_TOP=200;
 export const wallEdge=list=>({itemSize:2,array:Uint16Array.from(list,v=>Math.max(0,Math.min(65535,Math.round(v*100))))});
 /** Cast concrete (the structures' material: pour joints, stains running down) with a parapet that grows with the wall. {meshes, colliders} */
 export function buildWalls(walls,tile) {
