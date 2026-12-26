@@ -104,7 +104,7 @@ float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
 vSeason=vec4(vegSeason(iTint.w,uSize.x*iScale.y),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
 if (vegLeafy>0. && iTint.w<7. && (vSeason.x<1. || vSeason.y>0.)) vSeason.xy=vegWithin(vSeason.xy,vegAhead(vegRoot.y/uSize.x,sin(dot(vegRoot.xyz,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),vSeason.w));
 float vegFraction=vegKeep(vegD);
-float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+float vegG=vegGrown(vegF,vegFraction,iScale.y,vegLimbOf(iScale.w),vegLeafy);
 // The far ridges retain their full width while sinking into the painted rows.
 if (iScale.w<0. && uDetail.w==1.) vegG=vegF.x;
 // Bare, a plant keeps half of its cards, for their twigs, each reaching back to its limb (atlas.js bakes the same).
@@ -140,12 +140,12 @@ vLeafUv=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);
 const STAND_GROVE=patch(STAND,{
   [`(${BARE_KEEP}+.5*vSeason.x-vSeason.w)/.15`]:`(${BARE_SHARE}+.4*vSeason.x-vSeason.w)/.15`,
   // Bare, twigs and thin wood stay further off: there are no leaves to stand for them (nor whole branches on one card).
-  'float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);':`#ifdef VEG_TWIGS
+  'float vegG=vegGrown(vegF,vegFraction,iScale.y,vegLimbOf(iScale.w),vegLeafy);':`#ifdef VEG_TWIGS
 vegFraction=min(1.,vegFraction*${WOOD_STAYS});
-float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+float vegG=vegGrown(vegF,vegFraction,iScale.y,vegLimbOf(iScale.w),vegLeafy);
 if (vegLeafy<=0.) {vWire*=vegG;vegG=min(1.,vegG*50.);}
 #else
-float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+float vegG=vegGrown(vegF,vegFraction,iScale.y,vegLimbOf(iScale.w),vegLeafy);
 #endif`,
   'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);
 float vegBig=(iScale.x+iScale.y+iScale.z)/3.,vegMade=vegShare(vegFraction,vegBig,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);
@@ -203,7 +203,7 @@ if (vLeaf.a<.5) { // (one and the same all over a card, so the slopes within hol
 /** What a bare tree is drawn of besides its trunk and limbs: a twig card hides the share its twigs fill, a branch the share of a pixel it is wide. */
 const TWIGS_DRAWN=`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-float vegFeet=vegFoot(vLeafUv.xy),vegTwigs=texture(uSurface,vegUv).a;
+float vegFeet=vegFoot(vLeafUv.xy),vegTwigs=texture(uSurface,vegUv,-.6).a;
 bool vegSpray=vLeaf.a>.5;
 diffuseColor.a=vegSpray?vegShed(0.,vegTwigs,vegFeet,vLeafUv.xy,vSeason.x,vSeason.w).y:vWire;
 if (diffuseColor.a<.006) discard;
@@ -258,7 +258,8 @@ objectNormal.xz=vegTurn*objectNormal.xz;
 objectNormal=normalize(objectNormal);`,
       '#include <begin_vertex>':`${grove?STAND_GROVE:STAND}
 vLeaf=vec4(iTint.rgb*vegCropTint,vegData.w/255.);
-vTone=vec3(vegData.y/255.,sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegFraction)/(1.-uDetail.w):uDetail.w);
+${grove?`vec2 vegOut=transformed.xz-iPlace.xz;
+`:''}vTone=vec3(vegData.y/255.${grove?'*vegHemmed(vegHem(iScale.w,vegOut),length(vegOut)/max(pullKind.y*max(iScale.x,iScale.z),.1),(transformed.y-iPlace.y)/(uSize.x*iScale.y))':''},sin(dot(position,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),uDetail.x>0.?(1.-vegFraction)/(1.-uDetail.w):uDetail.w);
 ${grove?`vLeaf.rgb=!vegFlower?vLeaf.rgb*mix(vec3(1.),pullGain.rgb,vTone.z*vTone.z):vegData.x==${LAYER.herb_straps}.?vec3(.85,.95,.75):vegBloomColour(vegTree,fract(iTint.w*7.13));`:''}
 vIrradiance=vegSky(objectNormal);
 ${field?`// Height alone cannot hide a horizontal canopy seen from above.
@@ -372,7 +373,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-56'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-58'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
@@ -421,7 +422,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-14'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-15'+(grove?'-grove':'');
   return material;
 }
 

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {FLOWER,HERBS,LEAVES} from './layers.js';
 import {add,cross,norm} from './shape.js';
+import {linesOn,twigLevels} from './twig-mips.js';
 
 const TAU=Math.PI*2;
 const NEW=['box','whorl','broad','sumac','sage'];
@@ -77,9 +78,9 @@ class Mesh {
   constructor() {this.p=[];this.n=[];this.a=[];this.i=[];}
   /** kind: 1 leaf, 0 wood, -1 wood that shows only when the leaves are down. */
   vertex(p,n,t,w,hue,kind) {this.p.push(...p);this.n.push(...n);this.a.push(t,w,hue,kind);return this.p.length/3-1;}
-  stick(a,b,ra,rb,kind=0) {
+  stick(a,b,ra,rb,kind=0,rank=0) {
     const d=norm([b[0]-a[0],b[1]-a[1],0]),s=[-d[1],d[0],0],n=kind;
-    const q=[[a,ra,-1],[a,ra,1],[b,rb,1],[b,rb,-1]].map(([p,r,k])=>this.vertex(add(p,s,k*r),norm([s[0]*k*.8,s[1]*k*.8,1]),0,k,0,n));
+    const q=[[a,ra,-1],[a,ra,1],[b,rb,1],[b,rb,-1]].map(([p,r,k])=>this.vertex(add(p,s,k*r),norm([s[0]*k*.8,s[1]*k*.8,1]),rank,k,0,n));
     this.i.push(q[0],q[1],q[2],q[0],q[2],q[3]);
   }
   /** A leaf from p along d, its face to n. */
@@ -99,30 +100,37 @@ class Mesh {
 const turn=(d,a)=>[d[0]*Math.cos(a)-d[1]*Math.sin(a),d[0]*Math.sin(a)+d[1]*Math.cos(a),d[2]];
 
 /** Wood that falls with the leaves. */
-const STALK=.25;
+const STALK=.25,INSET=.98;
 /**
- * What is left of a twig in winter: a line that forks, not all that could have borne a leaf. A crown is some fourteen hundred cards deep in six
- * layers: a card that hid a seventh of its square made balls of fuzz with nothing between them and the limbs. This one hides a fourteenth (some
- * twelve metres of twig on a square metre), each fork about .6 as thick, all bent toward the light. Drawn from its own dice: how winter looks never moves a leaf.
+ * What is left of a twig in winter: a shoot that forks six or seven times, one arm going on, one leaving it wide, each thinner than what bears it,
+ * crossing as they come and bent a little toward the light. Some ten metres of wood on a square metre, a twentieth of the card. Drawn from its own dice:
+ * how winter looks never moves a leaf. The last number of a stick is its rank, for the pictures seen from further off (twig-mips.js).
  */
 function winter(m,k,random) {
-  const S=k.span,thick=Math.sqrt(k.thick ?? 1),J=v=>(random()-.5)*2*v,inside=p=>Math.abs(p[0])<S*.47 && p[1]>=0 && p[1]<S*.965;
-  const grow=(p,d,l,a,b,n,bend,stray)=>{
-    const line=[p];
-    for (let i=0;i<n;i++) {d=turn(d,bend/n+J(stray));const q=add(line[i],d,l/n);if (!inside(q)) break;m.stick(line[i],q,(a+(b-a)*i/n)*thick,(a+(b-a)*(i+1)/n)*thick,-1);line.push(q);}
-    return line;
-  };
-  const on=(line,t)=>{const f=Math.min(line.length-1.001,t*(line.length-1)),i=Math.floor(f),a=line[i],b=line[i+1],u=f-i;return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,0],d:norm([b[0]-a[0],b[1]-a[1],0])};};
-  const main=grow([0,0,0],[0,1,0],S*.95,.0105,.0028,7,J(.3),.12);
-  for (let i=0;i<9;i++) {
-    const t=.1+.85*(i+.8*random())/9,s=i%2?1:-1,{p,d}=on(main,t),l=S*(.56-.34*t)*(.6+.6*random()),a=s*(.55+.4*random()),line=grow(p,turn(d,a),l,.0058,.0026,4,-a*.55,.22);
-    if (line.length<2) continue;
-    const n=Math.max(1,Math.round(2.6*l/S/.4));
-    for (let q=0;q<n;q++) {
-      const u=.2+.75*(q+.7*random())/n,e=q%2?1:-1,at=on(line,u),b=e*(.45+.45*random()),fine=grow(at.p,turn(at.d,b),l*(.55-.25*u)*(.6+.8*random()),.0025,.0016,3,-b*.5,.22);
-      if (fine.length>2 && random()<.55) {const f=on(fine,.3+.4*random());grow(f.p,turn(f.d,-e*(.4+.4*random())),l*.2,.0016,.0012,2,0,.2);}
+  const S=k.span,thick=Math.sqrt(k.thick ?? 1),FINE=.0013,J=v=>(random()-.5)*2*v,inside=p=>Math.abs(p[0])<S*.47 && p[1]>=0 && p[1]<S*.965;
+  let lines,length;
+  const stick=(a,b,ra,rb)=>{lines.push([a,b,Math.max(FINE,ra)*thick,Math.max(FINE,rb)*thick,ra]);length+=Math.hypot(b[0]-a[0],b[1]-a[1]);};
+  const grow=(p,d,l,r,level,side)=>{
+    const bend=J(.3);
+    for (let i=0;i<2;i++) {
+      d=turn(d,bend/2+J(.08));const q=add(p,d,l/2);
+      if (!inside(q)) {const e=add(p,d,l*.2);if (inside(e)) stick(p,e,r,0);return;}
+      stick(p,q,r*(1-i*.07),r*(.93-i*.07));p=q;
     }
+    if (level>6) {stick(p,add(p,d,.008),0,0);return;} // (a bud)
+    const s=random()<.8?side:-side,up=-.12*Math.atan2(-d[0],d[1]);
+    grow(p,turn(d,-s*(.05+.3*random())+up),l*(.74+.34*random()),r*(.8+.08*random()),level+1,-s);
+    if (random()<.92) grow(p,turn(d,s*(.55+.65*random())+up),l*(.6+.55*random()),r*(.5+.16*random()),level+1+(random()<.45?1:0),random()<.5?1:-1);
+    if (random()<.12) grow(p,turn(d,-s*(.7+.4*random())),l*(.4+.4*random()),r*.5,level+2,s);
+  };
+  // Of a dozen that the dice give, the one that comes nearest to the wood a square metre of crown has.
+  let best=null,off=Infinity;
+  for (let i=0;i<12;i++) {
+    lines=[];length=0;grow([0,0,0],[0,1,0],S*.14,.0125,0,i%2?1:-1);
+    const left=lines.reduce((n,[,b])=>n+(b[0]<0),0)/lines.length,e=Math.abs(Math.log(length/S/S/10))+Math.abs(left-.5);
+    if (e<off) {off=e;best=lines;}
   }
+  for (const [a,b,ra,rb,rank] of best) m.stick(a,b,ra,rb,-1,rank);
 }
 
 /** One twig of a kind in metres: from (0,0,0) up the card's middle, z toward whoever looks. */
@@ -134,9 +142,10 @@ export function twig(k,random) {
   for (let i=1;i<9;i++) m.stick(spine[i-1],spine[i],.0052*thick*(1-i*.08),.0052*thick*(1-i*.08-.08));
   const shoots=[];
   for (let i=0;i<k.shoots;i++) {
+    if (!k.needles && i%4===2) continue;
     const t=.1+.86*(i+.3*random())/k.shoots,side=i%2?1:-1,a=side*(k.angle*(1.1-.35*t)+J(9))*Math.PI/180;
     let l=S*(.56-.3*t)*(k.needles?.35+1.05*random():.8+.35*random())*(t<.2?.85:1);
-    let d=norm([-Math.sin(a),Math.cos(a),J(.3)]),p=on(t);
+    let d=norm([-Math.sin(a),Math.cos(a),k.needles?J(.3):(i%3-1)*.75+J(.25)]),p=on(t);
     const line=[p],n=4;
     for (let q=0;q<n;q++) {d=norm(add(turn(d,-a*.07+J(.07)),[0,0,-.04]));p=add(p,d,l/n);line.push(p);}
     shoots.push({line,l,side});
@@ -147,7 +156,7 @@ export function twig(k,random) {
     const at=t=>{const f=Math.min(3.999,t*4),i=Math.floor(f),u=f-i,a=line[i],b=line[i+1];return {p:[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u],d:norm([b[0]-a[0],b[1]-a[1],b[2]-a[2]])};};
     if (k.needles) {needles(m,k,at,l,random,main);continue;}
     const blade=(p,d,size=1)=>{
-      const n=norm([J(k.stray),J(k.stray),1]),hue=random(),L=k.leaf*size*(.72+.45*random()),stalk=L*k.stalk*(.7+.6*random()),flat=norm(add(d,n,-(d[0]*n[0]+d[1]*n[1]+d[2]*n[2]))),q=add(p,flat,stalk);
+      const n=norm([J(k.stray*1.35),J(k.stray*1.35)+.25,1]),hue=random(),L=k.leaf*size*(.72+.45*random()),stalk=L*k.stalk*(.7+.6*random()),flat=norm(add(d,n,-(d[0]*n[0]+d[1]*n[1]+d[2]*n[2]))),q=add(p,flat,stalk);
       if (k.stalk>.1) m.stick(p,q,.0011*thick,.0009*thick,STALK);
       const how={fold:k.fold*(.4+.9*random()),curl:k.curl*(.4+1.2*random())};
       if (!k.fronds) {m.leaf(k.shape,q,flat,n,L,hue,how);return;}
@@ -161,7 +170,7 @@ export function twig(k,random) {
       return long;
     };
     for (let q=0;q<k.nodes;q++) {
-      const {p,d}=at(.2+.74*(q+.5*random())/k.nodes);
+      const {p,d}=at(.2+.78*((q+.5*random())/k.nodes)**.5);
       for (const s of k.pair?[-1,1]:[q%2?1:-1]) blade(p,norm(add(turn(d,s*(.75+.5*random())),[0,0,J(.35)])),.8+.2*random());
     }
     const end=at(1);
@@ -324,7 +333,7 @@ void main() {
   if (uMode>.5) {
     // y runs to the card's foot, as v does. Third: how deep a leaf lies among its own, which decides whether the sun finds it (glsl.js LIGHT);
     // half of that is what lies before it, half its own chance. Made even over the card below. Wood 0.
-    colour=vec4(n.x*.433+.5,-n.y*.433+.5,leaf?.3+.7*clamp(.62*barred(vDeep)+.38*fract(vAux.z*7.31),0.,1.):0.,1.);
+    colour=vec4(n.x*.433+.5,-n.y*.433+.5,leaf?.3+.7*clamp(.88*barred(vDeep)+.12*fract(vAux.z*7.31),0.,1.):0.,1.);
     return;
   }
   vec3 c=leaf?(under?uUnder:uColour):uWood;
@@ -351,7 +360,7 @@ export async function photographSprays(renderer,size) {
   const large=target(size),small=target(size/2),depths=new THREE.WebGLRenderTarget(size/2*across,size/2,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertex,fragmentShader:fragment,side:THREE.DoubleSide,uniforms:{uTurn:{value:new THREE.Matrix3()},uAt:{value:new THREE.Vector3()},
     uFrame:{value:new THREE.Vector3()},uMode:{value:0},uColour:{value:new THREE.Vector3()},uUnder:{value:new THREE.Vector3()},uWood:{value:new THREE.Vector3()},uVein:{value:0},uRibs:{value:0},uShade:{value:1},uNeedle:{value:0},uDepths:{value:null},uTile:{value:new THREE.Vector4()}}});
-  const camera=new THREE.Camera(),u=material.uniforms,shapes={},scenes={};
+  const camera=new THREE.Camera(),u=material.uniforms,shapes={},scenes={},lines={};
   // Every copy of a twig is a mesh of its own place, turn and shade.
   const put=(scene,geometry,{turn=new THREE.Matrix3(),at=[0,0,0],shade=1}={})=>{
     const mesh=new THREE.Mesh(geometry,material);
@@ -369,6 +378,8 @@ export async function photographSprays(renderer,size) {
     fit([{at:[0,0,0]}],leafy,k.span,f=>g.getAttribute('position').array.forEach((v,i,a)=>{a[i]=v*f;}));
     shapes[leaf]=g;
     put(scenes['twig_'+leaf]=new THREE.Scene(),g);
+    const wood=(span,{turn,at=[0,0,0]}={},out=[])=>{const e=turn?.elements ?? [1,0,0,0,1,0,0,0,1];return linesOn(g.getAttribute('position').array,g.getAttribute('aux').array,(x,y,z)=>[.5+(e[0]*x+e[3]*y+e[6]*z+at[0])/span*INSET,1-(e[1]*x+e[4]*y+e[7]*z+at[1])/span*INSET-.012],out);};
+    if (!k.needles) lines['twig_'+leaf]=wood(k.span);
     // A branch: twigs left and right of a bough, before it and behind it, closing to its tip.
     const scene=scenes['bough_'+leaf]=new THREE.Scene(),random=rng(seed*131+7),span=k.span*BOUGH,n=k.needles?26:20,places=[],e=new THREE.Euler(),q=new THREE.Matrix4();
     for (let j=0;j<n;j++) {
@@ -383,6 +394,7 @@ export async function photographSprays(renderer,size) {
     for (let i=0;i<6;i++) bough.stick([Math.sin(i*1.1)*.012*span,i*.12*span,-.01],[Math.sin((i+1)*1.1)*.012*span,(i+1)*.12*span,-.01],.013*(1-i*.14),.013*(1-i*.14-.14));
     put(scene,geometryOf(bough));
     for (const p of places) put(scene,g,p);
+    if (!k.needles) {const all=lines['bough_'+leaf]=[];for (const p of places) wood(span,p,all);}
   }
   const saved={target:renderer.getRenderTarget(),clear:renderer.getClearColor(new THREE.Color()).clone(),alpha:renderer.getClearAlpha(),auto:renderer.autoClear,shadows:renderer.shadowMap.autoUpdate,tone:renderer.toneMapping};
   const rgb=(v,c)=>v.set(c[0]/255,c[1]/255,c[2]/255),jobs=[];
@@ -391,7 +403,7 @@ export async function photographSprays(renderer,size) {
     u.uDepths.value=mode===1?depths.texture:null;
     row.forEach(([form,leaf],i)=>{
       const k=form==='herb_'?HERB[leaf]:KIND[leaf],span=form==='herb_'?1:form==='twig_'?k.span:k.span*BOUGH;
-      rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,.98);u.uTile.value.set(i*s,0,s,0);
+      rgb(u.uColour.value,k.colour);rgb(u.uUnder.value,k.under);rgb(u.uWood.value,k.wood ?? k.colour);u.uVein.value=k.vein ?? .1;u.uRibs.value=k.ribs ?? 0;u.uNeedle.value=k.needles?1:0;u.uFrame.value.set(span,span*2,INSET);u.uTile.value.set(i*s,0,s,0);
       // Bare, a twig that sheds its leaves is drawn by itself; needles and herbs show the wood they have.
       u.uMode.value=mode===2 && form!=='herb_' && !k.needles?3:mode;
       into.viewport.set(i*s,0,s,s);into.scissor.set(i*s,0,s,s);into.scissorTest=true;renderer.setRenderTarget(into);
@@ -429,7 +441,7 @@ export async function photographSprays(renderer,size) {
     row.forEach(([form,leaf],i)=>{
       const surface=even(cut(b,size/2,i)),bare=cut(c,size/2,i),mask=new Uint8ClampedArray(size*size/4);
       for (let j=0;j<mask.length;j++) mask[j]=bare[j*4+3];
-      out[form+leaf]={colour:cut(a,size,i),surface,bare:mask};
+      out[form+leaf]={colour:cut(a,size,i),surface,bare:mask,levels:lines[form+leaf] && twigLevels(lines[form+leaf],mask,size/2)};
     });
   }
   large.dispose();small.dispose();depths.dispose();material.dispose();for (const scene of Object.values(scenes)) for (const mesh of scene.children) mesh.geometry.dispose();

@@ -6,6 +6,7 @@ import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
 import {tintOf} from './finishes.js';
+import {LIMB,hemOf} from './hem.js';
 import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markGround,ringOf} from './ground-marks.js';
@@ -45,16 +46,17 @@ function insideRing(ring,x,z) {
 }
 
 /** recipe -> packets. `ground(x,z)` is the finished height. */
-export function assembleVegetation({trees,planting,cover},ground,origin=null) {
+export function assembleVegetation({trees,planting,cover},ground,origin=null,bounds=null) {
   const rows=new Map(),colliders=[];
   const put=(form,row)=>{
     const list=rows.get(form);
     if (list) list.push(row);else rows.set(form,[row]);
   };
-  for (const t of trees) {
+  const hem=hemOf(trees,bounds);
+  for (const [k,t] of trees.entries()) {
     const random=rng(hashPoint(...fixedOf(t.x,t.z,origin),17)),[r,g,b]=tintOf(SPECIES[t.species],t.finish,random),y=ground(t.x,t.z),sunk=y-.05-footDrop(ground,t,y);
     const sx=t.aspect ?? .95+.1*random(),sz=t.aspect?1/t.aspect:.95+.1*random();
-    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*sx,t.scaleY,t.scaleXZ*sz,t.limb ?? 0,r,g,b,seasonSeed(t.species,t.seed)]);
+    put(t.form,[t.x,sunk,t.z,t.yaw,t.scaleXZ*sx,t.scaleY,t.scaleXZ*sz,(t.limb ?? 0)+LIMB*hem[k],r,g,b,seasonSeed(t.species,t.seed)]);
     colliders.push({type:'cylinder',x:t.x,z:t.z,r:trunkRadius(t),y0:y-.5,y1:y+Math.min(t.height*.6,8),kind:'tree',material:'wood',id:treeId(t.x,t.z),species:t.species});
   }
   for (const p of planting) {
@@ -102,7 +104,7 @@ export function generateVegetation(tile) {
     const space=spaceOf(tile),{site}=observations;
     recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && !PINES.has(t.form),(x,z)=>site.free(x,z,.5,.85,'tree'))));
   }
-  const out=assembleVegetation(recipe,ground,tile.origin);
+  const out=assembleVegetation(recipe,ground,tile.origin,tile.bounds);
   if (tile.cover) {
     const shop=commercialAt(tile),{arid}=tile.region;
     const rings=recipe.trees.map(t=>ringOf(t,{managed:t.managed,commercial:shop(t.x,t.z),cramped:t.cramped,wood:t.wooded,arid,conifer:CONIFERS.has(t.form),origin:tile.origin}));

@@ -118,8 +118,8 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
   const stems=canvas();
   LAYERS.forEach((name,layer)=>{
     const opaque=OPAQUE.has(name),spray=sprays[name];
-    let data,sdata,bare;
-    if (spray) ({colour:data,surface:sdata,bare}=spray);
+    let data,sdata,bare,levels;
+    if (spray) ({colour:data,surface:sdata,bare,levels}=spray);
     else {
       const a=canvas(),n=canvas(),w=stems;
       w.clearRect(0,0,size,size);
@@ -147,7 +147,7 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
       for (let k=0;k<s*s;k++) level[k*4+3]=opaque?255:bare[k];
       if (spray) depths=keepDepths(level,l,depths);
       surface.mips[l].data.set(level,layer*s*s*4);
-      if (s>1) {sdata=halve(sdata,s);bare=shrink(bare,s);}
+      if (s>1) {sdata=halve(sdata,s);bare=levels?.[l] ?? shrink(bare,s);}
     }
   });
   albedo.texture.needsUpdate=surface.texture.needsUpdate=true;

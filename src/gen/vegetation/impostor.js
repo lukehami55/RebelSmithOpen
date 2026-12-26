@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
+import {CLEFT,HEM,LIMB} from './hem.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 import {leanable} from '../../render/season-variants.js';
@@ -111,6 +112,9 @@ vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
 vegAo=vegN.a;
+#ifndef VEG_FAR
+{float vegX=vQuad.x*2.-1.;vegAo*=vegHemmed(mix(vHem.y,vegX<0.?vHem.x:vHem.z,min(vegX*vegX*1.1,1.)),1.,vQuad.y);}
+#endif
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
 // the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
@@ -207,6 +211,7 @@ varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
 ${SEASON}
+${CLEFT}${HEM}varying vec3 vHem;
 ${PARALLAX}
 ${HAZE_VERTEX_PARS}`,
       // A quad is small against the air in front of it: the haze per corner is the same picture, and cheaper than per pixel.
@@ -262,10 +267,12 @@ vA=vegFrame(vegQ,vegRay,vFrames.x,vFrames.z,vegForm);
 vB=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z,vegForm);
 vC=vegFrame(vegQ,vegRay,vFrames.x,vFrames.z+1.,vegForm);
 vD=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z+1.,vegForm);
-vTintSeed=iTint;
+// Left, before and right of it: where other crowns close it in (hem.js).
+${far?'':`vHem=vec3(vegHem(iScale.w,-vegRight.xz),vegHem(iScale.w,vegDir.xz),vegHem(iScale.w,vegRight.xz));
+`}vTintSeed=iTint;
 vTurn=vec2(vegC,vegS);
 vCover=vegIn.z;
-vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
+vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'vegLimbOf(iScale.w)*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
 #if defined(USE_SHADOWMAP)
 worldPosition.xyz+=uSun*(vegWide+.35);
@@ -292,7 +299,8 @@ varying vec4 vC;
 varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
-${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
+varying vec3 vHem;
+${CLEFT}${HEM}${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
 vec3 vegCellAt(vec2 uv,float az,float row) {
   vec2 cell=vec2(mod(floor(az+.5),${AZ}),min(floor(row+.5),${TOP}));
   return vec3((cell+clamp(uv,.004,.996))/vec2(${AZ},${EL}),floor(vLayer+.5));
@@ -389,7 +397,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-41-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-42-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
@@ -459,7 +467,7 @@ vBough=vec3(uBough[int(iForm+.5)],iTint.w);
 vMetres=(uv*2.-1.)*vec2(vegWide,vegHigh);
 // The nearest azimuth is constant across the entire card.
 vFrames.x=floor(vFrames.x+vFrames.y+.5);
-vPrune=vec3(transformed.y-iPlace.y,iScale.w*step(vegEl,.8),max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
+vPrune=vec3(transformed.y-iPlace.y,mod(iScale.w,${LIMB}.)*step(vegEl,.8),max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
     });
     shader.fragmentShader=patch(shader.fragmentShader,{
       '#include <common>':`#include <common>
@@ -503,6 +511,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-11-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-12-${count}`;
   return leanable(material,'leaf');
 }

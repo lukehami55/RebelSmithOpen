@@ -7,6 +7,7 @@ import {createFoliageMaterial} from './materials.js';
 import {FORM_SIZE} from './species.js';
 import {gainOf} from './calibration.js';
 import {modelOf,withModel} from './grove.js';
+import {LIMB} from './hem.js';
 import {note,noting} from '../../world/undo.js';
 
 const REACH=.45,STUMPS=96;
@@ -125,6 +126,8 @@ export class Felling {
     const tier=(far && form.tiers.find(t=>t.name==='far')) || form.tiers[0],g=new THREE.InstancedBufferGeometry(),data=row.slice();
     data[0]=data[1]=data[2]=0;
     // A row made up for a form (sim/sandbox/rehearse.js) names no individual of it.
+    // On its way down no other crown closes it in.
+    if (data[7]>=LIMB) data[7]%=LIMB;
     if (form.models && !form.models.includes(modelOf(data[3]))) data[3]=withModel(data[3],form.models[0]);
     const own=Object.keys(tier.geometry.attributes);
     for (const key of own) g.setAttribute(key,tier.geometry.getAttribute(key));

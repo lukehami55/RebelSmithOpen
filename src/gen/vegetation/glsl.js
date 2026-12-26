@@ -1,3 +1,4 @@
+import {CLEFT,HEM} from './hem.js';
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
 
@@ -54,7 +55,7 @@ vec2 vegFade(float d) {
 // (uDetail.z) to keep its leaf mass, and the outline, the light and the sway are those of the near model at every distance. Leaving, a card
 // folds into the point it grows from over its own share of distance, so in no frame does more than a sliver change.
 // uDetail: (distance of full detail, how fast it thins, how much the rest grows, least share kept); x 0: a model of fixed detail.
-export const FOLD=BARE_GROWN+`
+export const FOLD=BARE_GROWN+CLEFT+HEM+`
 attribute vec4 vegRoot;
 attribute float vegRank;
 uniform vec4 uDetail;
@@ -265,7 +266,8 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // it gives back what falls on the side one sees, and lets through what falls on the other. Seen far off, leaves lie every way: the mean of
   // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
   // the way back to the eye).
-  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
+  // (Never more than some seven in ten: even on the sunny side leaves lie behind leaves.)
+  float open=.72*saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
   float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
   float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);
