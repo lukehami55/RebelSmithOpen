@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLaneIndex} from './lanes.js';
-import {drive,indexCars,leaderOf} from './driver.js';
+import {drive,indexCars,leaderOf,mustWait} from './driver.js';
 import {signalState} from './signals.js';
 import {rng} from '../../core/rng.js';
 
@@ -68,4 +68,15 @@ test('the leader is found across lane boundaries',()=>{
   indexCars([me,other]);
   const l=leaderOf(me);
   assert.ok(Math.abs(l.gap-(a.length-100+9-4.7))<.01 && l.v===3);
+});
+
+test('a car without a plan on a short lane that leads nowhere does not break the opposite left',()=>{
+  const mid={length:6,points:[[0,0,0],[0,0,6]],nextLanes:[],prevLanes:[],cars:[]},link={turn:'s',length:9,points:[[0,0,-9],[0,0,0]],nextLanes:[mid],prevLanes:[],cars:[]};
+  const lane={length:60,stopAt:60,nextLanes:[link],prevLanes:[],cars:[]},dead={length:5,points:[[3,0,8],[3,0,3]],nextLanes:[],prevLanes:[],cars:[]};
+  const car={id:1,lane,s:59,v:1,len:4.5,wait:0,stopped:0,plan:{lane:mid,next:{turn:'l'}}},other={id:2,lane:dead,s:2,v:0,len:4.5,x:3,z:6,wait:0,stopped:0,plan:null,next:null};
+  dead.cars.push(other);
+  const index={nearby:()=>[dead],conflicts:()=>[]};
+  assert.equal(mustWait(car,link,index,0),false);
+  other.next={turn:'l'};
+  assert.equal(mustWait(car,link,index,0),true);
 });
