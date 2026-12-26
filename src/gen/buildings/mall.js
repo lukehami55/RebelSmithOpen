@@ -4,7 +4,7 @@
 import {area as ringArea,centroid,edgeDistance,inside} from './poly.js';
 import {simplify} from '../golf/outline.js';
 import {box,polygon} from './mesh.js';
-import {lettering} from './signs.js';
+import {against,lettering} from './signs.js';
 import {FINISH,WALL,deckTone,mix,rgb,scale} from './style.js';
 import {recipeById} from '../brands/catalogue.js';
 import {recipeFor} from '../brands/match.js';
@@ -106,7 +106,7 @@ export function gate(sink,e,s,w,{floor,top,name,colour,far=false}) {
   for (let y=floor+2.4;y<top-1.4;y+=1.9) box(b,G,a+1.1,z-1.1,y-.05,y+.05,1.1,1.22,metal,[FINISH.metal,0],'blr');
   // Doors in the middle bays: brighter frames and a kick rail.
   for (const k of [-1,1]) for (const q of [.95,2.75]) box(b,G,s+k*q-.85,s+k*q+.85,floor+.02,floor+.16,1.12,1.3,[.75,.75,.73],[FINISH.metal,0],'blr');
-  if (name) lettering(sink,G,s,top-.55,1.15,name,[.93,.92,.88],w-3,1.86,.3);
+  if (name) lettering(sink,G,s,top-.55,1.15,name,against(scale(pier,.94),[.93,.92,.88]),w-3,1.86,.3);
   sink.colliders.push({type:'prism',ring:[[a-1.1,0],[a+1.1,0],[a+1.1,2.1],[a-1.1,2.1]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'},{type:'prism',ring:[[z-1.1,0],[z+1.1,0],[z+1.1,2.1],[z-1.1,2.1]].map(([q,o])=>e.at(q,o)),y0:floor-1,y1:up,kind:'building'});
 }
 /** Where a stretch of the hall's wall has its gate: {s,w} or null. One to a wall, none within 60 m of the last. */

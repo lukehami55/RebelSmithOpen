@@ -1,7 +1,7 @@
 // The garden end of a home centre or a big general store: an open steel front hung with mesh, rows of plants behind it, its
 // own sign, and greenhouse roofs over the deck. It takes the end of the front away from the doors, within the outline.
 import {box,polygon} from './mesh.js';
-import {lettering} from './signs.js';
+import {against,lettering} from './signs.js';
 import {FINISH,scale} from './style.js';
 import {FADE} from './shell.js';
 import {hashString} from '../../core/rng.js';
@@ -16,7 +16,7 @@ export function gardenEnd(p,e,door) {
   return s<e.len/2?{s0:e.len-w-.6,s1:e.len-.6}:{s0:.6,s1:w+.6};
 }
 const LEAF=[[.09,.2,.05],[.13,.26,.07],[.07,.15,.05]],BLOOM=[[.55,.08,.1],[.7,.45,.06],[.45,.12,.4],[.75,.7,.62]];
-export function garden(sink,p,e,g,{floor,top,roofY},far=false) {
+export function garden(sink,p,e,g,{floor,top,roofY,pal,hi},far=false) {
   const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=k=>far?[0,0,0,0]:[k,0],head=Math.min(top-1.2,floor+4.3),steel=[.66,.67,.65],w=g.s1-g.s0,h=hashString(`garden ${p.id}`);
   polygon(b,[e.F(g.s0,floor,.22),e.F(g.s1,floor,.22),e.F(g.s1,head,.22),e.F(g.s0,head,.22)],[.055,.075,.05],null,x(FINISH.dark));
   box(b,e.F,g.s0-.3,g.s1+.3,head,head+.55,0,1.7,[.09,.2,.12],x(FINISH.metal),'');
@@ -33,7 +33,8 @@ export function garden(sink,p,e,g,{floor,top,roofY},far=false) {
       if ((k&3)===1) box(N,e.F,s+.05,s+.55,floor+.05,floor+.5,.45,1,LEAF[(k>>1)%3],f,'b');
     }
     // A tall mesh return and the gate post.
-    lettering(sink,e.F,(g.s0+g.s1)/2,Math.min(top-.95,head+.72),.62,'GARDEN CENTER',[.9,.9,.86],w*.7,.12,.2);
+    const y=Math.min(top-.95,head+.72),backing=y+.31>=hi?pal?.upper:pal?.wall;
+    lettering(sink,e.F,(g.s0+g.s1)/2,y,.62,'GARDEN CENTER',against(backing,[.9,.9,.86]),w*.7,.12,.2);
     sink.colliders.push({type:'prism',ring:[[g.s0,0],[g.s1,0],[g.s1,1.5],[g.s0,1.5]].map(q=>e.at(...q)),y0:floor-1,y1:head+.5,kind:'building'});
   }
   // Greenhouse roofs on the deck behind it.

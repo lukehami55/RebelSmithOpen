@@ -9,7 +9,7 @@ import {box,polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {awning,groundAtFront,mainFront} from './retail.js';
-import {lettering,ownName} from './signs.js';
+import {against,lettering,ownName} from './signs.js';
 import {recipeById} from '../brands/catalogue.js';
 import {raised,recordSign} from '../brands/pieces.js';
 import {Face,band as region} from '../brands/fit.js';
@@ -118,7 +118,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   // The number is on the edge of the entrance canopy.
   if (p.number && front && ground && podium && door) {
     const o=door.depth+.02,Q=new Face(front).place(p.number,[region(door.s-door.w,door.s+door.w,door.y0,door.y1,{o,margin:.02})],{h:.2,min:.12});
-    if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,[.85,.84,.8],9,o,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,o,0,p.number);}
+    if (Q) {lettering(sink,front.F,Q.s,Q.y-Q.k/2,Q.k,p.number,against(door.frame,[.85,.84,.8]),9,o,.1);recordSign(sink,front.F,Q.s-Q.plate.hw,Q.s+Q.plate.hw,Q.y-Q.plate.lo,Q.y+Q.plate.hi,o,0,p.number);}
   }
   for (const outline of p.b.holes?.length?courtPrisms(ring,p.b.holes):[ring.map(q=>q.slice())])
     sink.colliders.push({type:'prism',ring:outline,y0:ground?g.lo-1:y0,y1:top,kind:'building'});
@@ -236,8 +236,9 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
       const clear=d=>!tile.surfaceAt || [-1,0,1].every(k=>
         !/road|building|water|driveway|parking/.test(tile.surfaceAt(...e.at(c+k*cw,d))));
       const h=publicEntry?.42:.25,depth=coveredAt(p,e,c) || !clear(1.1)?.18:!clear(1.9)?1.05:publicEntry && clear(2.85)?2.85:1.9;
-      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+h,0,depth,publicEntry?scale(baseColour,.52):[.07,.07,.07],[FINISH.metal,0],'b');
-      out.door={s:c,w:cw,y0:cy,y1:cy+h,depth};
+      const frame=publicEntry?scale(baseColour,.52):[.07,.07,.07];
+      box(sink.buf('bldgTrim'),e.F,c-cw,c+cw,cy,cy+h,0,depth,frame,[FINISH.metal,0],'b');
+      out.door={s:c,w:cw,y0:cy,y1:cy+h,depth,frame};
       out.shut.push([c-cw,c+cw,cy-.05,cy+h+.05]);
       continue;
     }
@@ -337,7 +338,7 @@ export function buildParking(sink,p,tile) {
       }
       if (e===front && e.len>9) {
         pane(sink,e.F,e.len/2,floor+.02,7,2.6,OPEN.dock,[.015,.015,.015],seed,.3);
-        lettering(sink,e.F,e.len/2,floor+2.75,.5,'PARKING',[.85,.84,.8],6,.2);
+        lettering(sink,e.F,e.len/2,floor+2.75,.5,'PARKING',against(colour,[.85,.84,.8]),6,.2);
       }
     }
     // Stair towers.
