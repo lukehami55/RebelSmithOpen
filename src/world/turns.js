@@ -21,6 +21,7 @@ const LONGEST=1000; // ms
 /** How often a worker says what it has under way (worker.js), ms. */
 export const BEAT=2000;
 const LOST=5; // looks
+const rank=job=>job.priority?0:job.begun ?? Infinity;
 export class Turns {
   constructor({order=etaTo,clock=()=>performance.now(),alarm=(f,ms)=>setTimeout(f,ms)}={}) {
     this.order=order;
@@ -32,6 +33,7 @@ export class Turns {
     this.easy=false;
     this.until=0;
     this.began=0;
+    this.count=0;
   }
   /** Half time: after each piece as long a rest as the piece took. Nothing is wanted soon, and all cores share one memory: the picture is
    * drawn a quarter to a half slower while six workers go at it. */
@@ -63,6 +65,11 @@ export class Turns {
   }
   /** Resolves when it is this tile's turn to compute. */
   async take(job) {
+    const mine=this.enter(job);
+    this.next();
+    return mine;
+  }
+  enter(job) {
     job.signal?.throwIfAborted();
     const entry={job};
     entry.mine=new Promise((resolve,reject)=>{
@@ -74,7 +81,6 @@ export class Turns {
       job.signal?.addEventListener('abort',entry.abort,{once:true});
     });
     this.ready.push(entry);
-    this.next();
     return entry.mine;
   }
   priority(job) {
@@ -90,19 +96,21 @@ export class Turns {
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     this.ready.forEach(({job},i)=>{
       // What has been put into a tile counts for it, second for second: on a slow machine three of them, twenty seconds of work each, taken
-      // by turns as the player moves would all be done after sixty, and none before.
-      const due=job.priority?.() ?? this.priority(job),t=due-(job.begun?Math.max(1.5,(job.spent ?? 0)/1000):0);
+      // by turns as the player moves would all be done after sixty, and none before. Short readings go between: others wait for what they bring.
+      const due=job.priority?.() ?? this.priority(job),t=due-(job.begun || job.priority?Math.max(1.5,(job.spent ?? 0)/1000):0);
       // Someone waits to be let in and this tile is none of theirs (arrival.js: theirs are due before nought): it lies where it is, or it
       // takes a core from those on other workers. What is read for more than such tiles (a patch of the far country, a scout) goes on.
       // Likewise where the machine is far behind, for all but the few tiles that come next (scheduler.js atHand).
       if (due>(this.player.owed?-Number.MIN_VALUE:this.player.limit ?? Infinity) && (!job.priority || job.tile?.())) return;
-      if (best<0 || t<least) {least=t;best=i;}
+      // Two that are wanted equally soon are made one after the other: half of each is no use to anyone, and one that
+      // has not begun may still go to a worker with nothing to do (scheduler.js).
+      if (best<0 || t<least || t===least && rank(job)<rank(this.ready[best].job)) {least=t;best=i;}
     });
     if (best<0) return;
     const [entry]=this.ready.splice(best,1);
     entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
-    entry.job.begun=true;
+    entry.job.begun ||= ++this.count;
     this.began=this.clock();
     entry.resolve();
   }
@@ -125,9 +133,12 @@ export class Turns {
   /** Between two pieces of one tile. */
   async pause(job) {
     this.rest();
+    job.signal?.aborted && this.next();
+    // In line at once: a message heard meanwhile may give the turn away, and then to the one it is due to.
+    const mine=this.enter(job);
+    mine.catch(()=>{});
     await breathe();
-    // Cancellation during the yield must still wake work already queued.
-    if (job.signal?.aborted) this.next();
-    await this.take(job);
+    this.next();
+    await mine;
   }
 }

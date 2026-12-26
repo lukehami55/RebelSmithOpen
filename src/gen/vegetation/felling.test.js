@@ -10,7 +10,7 @@ function stub() {
   const geometry=new THREE.InstancedBufferGeometry();
   geometry.setAttribute('iPlace',new THREE.InterleavedBufferAttribute(buffer,4,0));
   const form={name:'oak',group:'tree',height:14,reference:12,tiers:[]};
-  return {about() {return this.cells;},cells:[{tile:'0,0',kind:{form},data,count:2,x:12,z:10,r:12}],tiles:new Map([['0,0',{meshes:[{geometry}]}]]),group:new THREE.Group(),buffer};
+  return {edits:0,changed() {this.edits++;},about() {return this.cells;},cells:[{tile:'0,0',kind:{form},data,count:2,x:12,z:10,r:12}],tiles:new Map([['0,0',{meshes:[{geometry}]}]]),group:new THREE.Group(),buffer};
 }
 
 test('felling takes one tree out of every tier, once, and leaves its neighbour',()=>{
@@ -18,6 +18,7 @@ test('felling takes one tree out of every tier, once, and leaves its neighbour',
   assert.equal(tree.species,'oak');
   assert.ok(Math.abs(tree.height-15.4)<.01);
   assert.ok(Math.abs(tree.matrix.elements[12]-10)<1e-4 && Math.abs(tree.matrix.elements[14]-10)<1e-4);
+  assert.equal(lod.edits,1);
   assert.equal(lod.cells[0].data[5],0);
   assert.equal(lod.buffer.array[5],0);
   assert.ok(lod.cells[0].data[STRIDE+5]>1 && lod.buffer.array[STRIDE+5]>1);
