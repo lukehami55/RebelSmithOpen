@@ -39,8 +39,9 @@ const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','be
 
 // ?look=roads: paving made of its stones (stones.js). Without it, what stood before: the asphalt scan's stones and drawn grit.
 const ROADS=look.has('roads'),LEAVES=look.has('leaves');
-// ?look=lawns: concrete as it lies in the street. Against the road beside it, photographs give it 2.1 1.8 1.3 times the light: tan, not grey, and pale.
-const CEMENT=LAWNS?'flatColor*=vec3(1.03,.95,.83);':'';
+// ?look=lawns: concrete as it lies in the street, held against a white thing in the same photograph (paint, a house number), so that no camera's own
+// tint counts: two places have it grey, three tan, the middle one red 1.06 and blue .87 of its green. So it goes from the one to the other along a street.
+const CEMENT=LAWNS?'flatColor*=mix(vec3(.97,.965,.94),vec3(1.04,.95,.8),gNoise(w*.013+5.));':'';
 const SCANNED=ROADS?'':/* glsl */`/** The stones of the asphalt scan: its brightness over that of the half hand round them. Two turned scales, picked by slow noise, hide the repeat. */
 float stones(vec2 w){
   const vec3 Y=vec3(.3,.59,.11);
@@ -761,6 +762,13 @@ void leavesLie(inout vec3 albedo,vec2 n,float share){
 #else
 void leavesLie(inout vec3 albedo,vec2 n,float share){}
 #endif
+// On paving wheels and wind leave few single ones: they lie thick against the kerb, where it keeps them, and seldom on top of it.
+void leavesDrift(inout vec3 albedo,vec2 n,float share){
+  #ifdef GROUND_CURB
+    share*=.4;
+  #endif
+  leavesLie(albedo,n,min(1.,share*(.12+2.4*share)));
+}
 `;
 /** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
 const KERB_BOUNCE='.11';
@@ -777,7 +785,7 @@ export function groundProgram(program,kind) {
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
       }`);
   if (LEAVES) program.fragmentShader=program.fragmentShader.replace('#include <lights_pars_begin>','#include <lights_pars_begin>\n'+LITTER)
-    .replace('#include <lights_lambert_fragment>',THREE.ShaderChunk.lights_lambert_fragment.replace(/leafLay\(diffuseColor\.rgb,sAt\.xz,sPx,/g,'leavesLie(diffuseColor.rgb,sAt.xz*uAnchor.xy+uAnchor.zw,.5*')+`
+    .replace('#include <lights_lambert_fragment>',THREE.ShaderChunk.lights_lambert_fragment.replace(/leafLay\(diffuseColor\.rgb,sAt\.xz,sPx,/g,'leavesDrift(diffuseColor.rgb,sAt.xz*uAnchor.xy+uAnchor.zw,')+`
       if (leafOver>.01) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(mix(normal,nonPerturbedNormal,leafOver)-tx*leafLean.x-tz*leafLean.y);
