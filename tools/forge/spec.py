@@ -11,6 +11,7 @@ def dp(p,e):
         if h[i]>e: i+=a+1;keep[i]=True;st+=[(a,i),(i,b)]
     return p[keep]
 r3=lambda v:round(float(v),3)
+PLATES=dict(pickup=(.014,0),pickupn=(.014,0),van=(0,.010),sedann=(0,.003)) # how far a plate stands off where the bumper bulges before the drawn line
 def spec(name):
     b=car.make(classes.CLASSES[name]);p=b.p;f=b.shell;Y=np.arange(.2,p.top+.05,.002)
     ny=np.linspace(p.nose[0][0],p.nose[-1][0],200);front=float(curve(*p.nose)(ny).max());ty=np.linspace(p.tail[0][0],p.tail[-1][0],200);rear=float(curve(*p.tail)(ty).min())
@@ -47,7 +48,7 @@ def spec(name):
     out['place']=[r3(pf),r3(py)];out['glass']=[*out['screen'],*(out['back'] or [r3(rear+.1)]*2)]
     # not for the skin, but for what stands on the forged body: plates, high brake lamp, wipers
     zn=max(float(nz(y)) for y in (pf-.07,pf,pf+.07));zt=p.platerear[1] if hasattr(p,'platerear') else float(tz(py))+.024
-    out['forged']=dict(**({'at':p.plateat} if hasattr(p,'plateat') else {}),plates=[r3(zn),r3(zt)],stop=[r3(at((p.spoil[1] if p.spoil else ztop)+.05)-.055),r3((p.spoil[1]+.012) if p.spoil else ztop-.03)],wind=[wz,wy,ws,p.wcurve,wb])
+    out['forged']=dict(**({'at':p.plateat} if hasattr(p,'plateat') else {}),plates=[r3(zn+PLATES.get(name,(0,0))[0]),r3(zt-PLATES.get(name,(0,0))[1])],stop=[r3(at((p.spoil[1] if p.spoil else ztop)+.05)-.055),r3((p.spoil[1]+.012) if p.spoil else ztop-.03)],wind=[wz,wy,ws,p.wcurve,wb])
     json.dump(out,open(f'out/{name}.json','w'));return out
 if __name__=='__main__':
     for n in sys.argv[1:]: print(n,json.dumps(spec(n)))
