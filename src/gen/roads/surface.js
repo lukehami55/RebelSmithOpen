@@ -13,6 +13,8 @@ export function roadFinish(edge) {
   const said=edge.facts?.surface || edge.streetTags?.surface || edge.surface,known=INVENTORY[edge.facts?.pave?.stone];
   let tag=said!=='paved' && said || (said && known==='gravel'?null:known) || edge.likelySurface;
   if (tag==='asphalt' && edge.likelySurface==='chipseal') tag='chipseal';
+  // An overlay the inventory tells of and the picture does not show (pavement.js uncovered).
+  if (tag==='asphalt' && (!said || said==='paved') && edge.facts?.pave?.stone===4 && edge.likelySurface==='concrete') tag='concrete';
   if (/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(tag)) return 1;
   if (/^(dirt|earth|ground|sand|mud|clay)$/.test(tag)) return 2;
   if (/^concrete(:plates|:lanes)?$/.test(tag)) return 3;
