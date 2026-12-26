@@ -131,16 +131,16 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   let entry=null;
   // Classrooms and offices of some size have their glass in groups, floor over floor; a lodge or a small town hall keeps single windows.
   const school=isSchool(p),church=hall && p.worship?.top==='cross',arch=church && archStyle(p);
-  const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
+  const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || p.branch || p.clinic && A>1000 || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
-    const main=e===front && (n>2 || church && e.len>=8),service=!main && e.role==='rear' && e.len>9;
+    const main=e===front && (n>2 || (church || p.branch || p.clinic) && e.len>=8),service=!main && e.role==='rear' && e.len>9;
     const lobbyBank=main && school && grouped && e.len>12 && fh>=2.5 && !coveredAt(p,e,e.len/2);
-    const centre=main && grouped && (church || lobbyBank);
+    const centre=main && (grouped && (church || lobbyBank) || p.clinic && n%2===1);
     const door=main?centre?e.len/2:w*(mid+.5):service?e.len*.12+.7:null;
     const half=lobbyBank?(e.len>24?3:2):centre?1.24:main?Math.min(w*.45,1.9):.95;
     // Return the projecting water table at each jamb, clear of the doors.
@@ -191,11 +191,11 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         // Without four safe feet this is the original short canopy.
         if (fullPortico && !columns) hw=Math.min(e.len*.4,3.6);
         const cap=columns?top-.56:porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
-        const frame=porch || lobbyBank?rgb('#e5e1d6'):trim;
+        const frame=porch || lobbyBank || p.clinic?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
-        if (lobbyBank) {
+        if (lobbyBank || p.clinic) {
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
-          if (!tight && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+          if (!tight && !covered && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
         }
         if (porch && !covered) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?1.45:top-cap-.5);
@@ -205,7 +205,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (columns) porticoColumns(bt,e.F,columns,depth,cap,frame);
         else if (!tight && !covered) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
-          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank?frame:colour,[FINISH.concrete,0],'ud');
+          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
             box(bt,e.F,u-.3,u+.3,floor-.5,floor+.38,2.22,2.83,frame,[FINISH.concrete,0],'d');
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
@@ -230,7 +230,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   falseFront(sink,p,front,floor,pitch,colour);
   // On clear wall over the way in, or standing on the edge of its canopy.
   // A pin for a meeting or tenant does not rename a mapped branch.
-  const branch=b.kind==='library' || b.kind==='post_office';
+  const branch=p.branch==='library' || b.kind==='library' || b.kind==='post_office';
   if (school && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
   const name=church?plain(b.name):entry?((branch || school) && plain(b.name) || ownName(p)):'';
   if (school && entry) {
@@ -238,9 +238,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     schoolWarning(sink,tile,{x,z,dirX:front.nx,dirZ:front.nz});
   }
   if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
-  if (entry?.lobbyBank && name) {
+  if ((entry?.lobbyBank || p.clinic && entry) && name) {
     // Place letters on the fascia itself, below any gable or upper sash.
-    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
+    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,p.clinic?rgb('#194874'):[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
     if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.39,entry.top-.06,entry.depth+.035,0,name);
     else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   } else if (entry?.porch && name) {

@@ -129,6 +129,10 @@ function ridgeLantern(p,solids) {
   if (s.type!=='gable' || s.rot || s.slope<(p.f.year>=1980?.65:.43)) return;
   const k=s.axis==='u'?0:1,j=1-k,a=s.rect,len=a[k+2]-a[k],width=a[j+2]-a[j];
   if (width<7 || width>24 || len<1.12*width) return;
+  // The generic gable is deliberately steep, even on a low meeting
+  // house. Only a surveyed slope can overrule a long, one-storey hall.
+  const wall=obs?.good?obs.eave:b.height;
+  if (wall>0 && wall<3.6 && len>=1.6*width && !(obs?.good && obs.pitch>=32)) return;
   const r=Math.min(1.6,Math.max(.8,width*.095)),c=[(a[0]+a[2])/2,(a[1]+a[3])/2];
   const front=p.front%2===k?p.front:p.score[k]>=p.score[k+2]?k:k+2;
   c[k]+=(front<2?1:-1)*(len/2-r*2.6);
