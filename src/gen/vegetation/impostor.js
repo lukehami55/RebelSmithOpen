@@ -99,10 +99,13 @@ if (diffuseColor.a<=.12) discard;
 // Normalise by the samples before shedding. Dividing by the remaining
 // coverage would brighten a thinning crown and rotate its snow normals.
 vw/=max(vegLeafCover,1e-4);
-vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;
+// Which leaves are in the sun and which behind differs from frame to frame, and a mean of three frames would be an even green: the nearest
+// frame has most of the say.
+vec4 vegSay=vw*vec4(ta.a,tb.a,tc.a,td.a);vegSay*=vegSay*vegSay;vegSay/=max(dot(vegSay,vec4(1.)),1e-9);
+vec3 vegTexel=ta.rgb*ta.rgb*vegSay.x+tb.rgb*tb.rgb*vegSay.y+tc.rgb*tc.rgb*vegSay.z+td.rgb*td.rgb*vegSay.w;
 vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 // Bark is lit and coloured as the model's wood is: its texels are not green.
-float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
+float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
@@ -381,7 +384,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-31-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-36-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
@@ -465,11 +468,14 @@ vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
 float vegWood=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
+// The picture of a crown is too coarse for the chinks between its leaves: a seventh of the sun finds a way through a shade tree in leaf, however
+// thick. Its bole and limbs let none by.
+float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
+vegCast=min(vegCast,mix(.86,1.,smoothstep(.8,.96,bare)));
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
-  float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
   // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A third of what the twigs hide is cast,
   // the limbs and the bole whole.
   vegWood=bare*mix(.32,1.,smoothstep(.8,.96,bare))*(1.-retained);vegCast*=retained;
@@ -480,6 +486,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood)<.4) discard;}
 else if (!vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-7-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-8-${count}`;
   return leanable(material,'leaf');
 }

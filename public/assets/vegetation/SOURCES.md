@@ -9,7 +9,8 @@
 | `bark-plane.jpg`, `bark-plane-normal.jpg` | Poly Haven "Japanese Sycamore", https://polyhaven.com/a/japanese_sycamore | Charlotte Baglioni | CC0 1.0 |
 | `bark-skin.jpg`, `bark-skin-normal.jpg` | Poly Haven "Japanese Camphor Bark", https://polyhaven.com/a/japanese_camphor_bark | Charlotte Baglioni | CC0 1.0 |
 
-The five barks above are cut to 512 px, re-encoded, and their colour evened out; the green of their normals runs with v.
+The five barks above are cut to 512 px, re-encoded, and their colour evened out; the green of their normals runs with v. The blue of their
+normals is the height of the same scan (its displacement map, CC0 1.0), 0 the bottom of a crack; on the two smooth barks it is shallow.
 
 The leaves and needles of trees are modelled and photographed at startup by `src/gen/vegetation/sprays.js`; fronds, flowers, shrubs, crops and the
 other barks are painted by `src/gen/vegetation/paint.js`.

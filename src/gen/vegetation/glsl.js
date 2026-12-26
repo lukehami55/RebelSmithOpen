@@ -216,6 +216,10 @@ float vegLeaf=0.;
 float vegBury=.5;
 vec3 vegFace=vec3(0.,0.,1.);
 float vegFine_=1.;
+// How far one card stands for many twigs, whose leaves lie every way (1: altogether).
+float vegMany=1.;
+// How far the sun gets down to this place of a bark.
+float vegSunny=1.;
 // The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
 float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
@@ -228,7 +232,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // Bare wood under the sun is grey-brown and brighter than a blue sky with the sun behind one, dark against it: round sticks show the side
   // that is lit, or the other.
   float shows=.5+.5*dot(geometryViewDir,directLight.direction);
-  lit=mix(lit,.14+.92*shows*shows+.1*nl,vegSticks);
+  lit=mix(lit*vegSunny,.14+.92*shows*shows+.1*nl,vegSticks);
   // The outer leaves transmit a low sun. Several layers inside the crown
   // absorb it. Keep the waxy grazing reflection broad and in the shadow test.
   float toward=saturate(dot(geometryViewDir,-directLight.direction));
@@ -238,10 +242,11 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // A twig sees the sun as far as its side of the crown is open. That is a share of its leaves, not a shade of them: those that lie first have
   // the sun whole, the others none, and only where leaves are finer than a pixel is it their mean. A leaf is lit by how it is held to the sun;
   // it gives back what falls on the side one sees, and lets through what falls on the other. Seen far off, leaves lie every way: the mean of
-  // that over all of them (a: from the way the light goes on to the way back to the eye).
-  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.16,1.,vegFine_)+.5);
+  // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
+  // the way back to the eye).
+  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
   float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),a=acos(ca),sa=sqrt(1.-ca*ca);
-  float same=mix(saturate(held),.2122*(sa-a*ca),vegFine_),through=mix(saturate(-held),.2122*(sa+(PI-a)*ca),vegFine_);
+  float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);
   back=found*through;
 #endif
@@ -249,7 +254,8 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
   #ifdef VEG_GROWN
   // Its wax shows the sun.
-  float wax=pow(saturate(dot(vegFace,normalize(directLight.direction+geometryViewDir))),22.)*.16*found*saturate(held*4.)*vegLeaf*(1.-vegFine_);
+  float wax=pow(saturate(dot(vegFace,normalize(directLight.direction+geometryViewDir))),22.)*.16*found*saturate(held*4.)*vegLeaf;
+  wax=mix(wax,.013*found*smoothstep(-.2,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
   vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
 #else
@@ -273,6 +279,11 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #endif
   vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
   sky*=mix(1.,1.55-1.1*vegBury,vegLeaf);
+#ifdef VEG_GROWN
+  // The skin of a leaf mirrors a twentieth of the sky, more at a slant: that is what greys a crown seen against its light.
+  float skin=vegLeaf*mix(.035+.2*pow(1.-abs(dot(vegFace,geometryViewDir)),4.),.055,vegMany);
+  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin);
+#endif
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.

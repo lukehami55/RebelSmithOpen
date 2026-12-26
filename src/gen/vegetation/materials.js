@@ -154,6 +154,39 @@ const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribu
 const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
 const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position=vec4(2.,2.,2.,1.);';
 
+/** Bark within some ten metres has depth: the eye goes down into its cracks, the ridge before hides what is behind it, and a low sun leaves the
+ *  cracks dark. The height is the blue of the bark's own scan (paint.js); what has none stays flat. */
+const RELIEF=`
+float vegCrack=1.;
+{
+  vec2 ux=dFdx(vLeafUv.xy),uy=dFdy(vLeafUv.xy);vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),n=normalize(vNormal);
+  float near=vLeaf.a>.5?0.:1.-smoothstep(.8,3.2,max(length(ux),length(uy))*256.);
+  if (near>0. && textureLod(uSurface,vec3(.5,.5,vegUv.z),9.).b>.03) {
+    vec3 py=cross(dy,n),px=cross(n,dx),eye=normalize(vViewPosition);
+    float det=dot(dx,py);det=abs(det)<1e-12?1e-12:det;
+    // How the place on the bark moves with a step in space; cracks are two centimetres deep.
+    mat2x3 on=mat2x3((py*ux.x+px*uy.x)/det,(py*ux.y+px*uy.y)/det);
+    vec2 in_=-(eye*on)*(.02*near/max(dot(eye,n),.35)),at=vegUv.xy;
+    float h=textureGrad(uSurface,vegUv,ux,uy).b,was=1.-h,d=0.;
+    for (int k=1;k<5;k++) {
+      float to=float(k)*.25,q=1.-textureGrad(uSurface,vec3(vegUv.xy+in_*to,vegUv.z),ux,uy).b;
+      if (q<=to) {float a=was-d,b=to-q;at=vegUv.xy+in_*(d+.25*a/max(a+b,1e-3));h=1.-mix(d,to,a/max(a+b,1e-3));break;}
+      was=q;d=to;
+    }
+    vegUv.xy=at;
+    vegCrack=mix(1.,mix(.38,1.1,smoothstep(0.,.7,h)),near);
+#if NUM_DIR_LIGHTS > 0
+    vec3 sun=directionalLights[0].direction;float up=dot(sun,n);
+    if (up>0.) {
+      vec2 out_=(sun*on)*(.02/max(up,.25));
+      float a=textureGrad(uSurface,vec3(at+out_*.3,vegUv.z),ux,uy).b-h-.3,b=textureGrad(uSurface,vec3(at+out_*.65,vegUv.z),ux,uy).b-h-.65;
+      vegSunny=1.-near*saturate(max(a,b)*4.+.5)*smoothstep(1.,.6,h);
+    }
+#endif
+  }
+}
+`;
+
 /** What a bare tree is drawn of besides its trunk and limbs: a twig card hides the share its twigs fill, a branch the share of a pixel it is wide. */
 const TWIGS_DRAWN=`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
@@ -242,7 +275,7 @@ ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
+${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
 vec4 vegSurface=texture(uSurface,vegUv);
 float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(vegTexel.a,vLeafUv.xy,${SQUARE})`};
 float vegFeet=vegFoot(vLeafUv.xy);
@@ -262,7 +295,7 @@ if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.
 else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
   // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
-  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vTone.y);
+  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vTone.y)${grove?'*vegCrack':''};
 }
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
@@ -270,7 +303,8 @@ vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
-vegFine_=mix(1.,smoothstep(3.,40.,vegFeet*2.),vLeaf.a);`:''}
+vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
+vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -315,7 +349,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-30'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-34'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
