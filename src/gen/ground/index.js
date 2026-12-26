@@ -304,7 +304,7 @@ export function* groundSteps(tile) {
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',field,{depth:.4,edge:EDGE}));
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }

@@ -12,7 +12,7 @@ const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 const tone=(...hex)=>hex.map(h=>[1,3,5].map(i=>{const c=parseInt(h.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}));
 export const ROCKS={
   granite:{taper:1.2,bed:3.2,unit:2,massive:.8,merge:.3,through:.9,joint:[2,2.6],persist:4,fresh:.05,dip:14,blocky:.62,jut:.5,tilt:.2,wave:.3,strata:.05,stand:42,scan:4,foot:5,stone:.75,
-    tones:tone('#96979a','#85878a','#a09c96','#717376','#b0b1b1')},
+    tones:tone('#aeafb1','#9b9da0','#b7b3ac','#84868a','#c6c6c4')},
   gneiss:{bed:1.1,unit:3,massive:.4,merge:.3,through:.5,layered:true,joint:[1.7,2.6],persist:2,fresh:.07,dip:42,blocky:.6,jut:.42,tilt:.2,wave:.35,strata:.16,stand:42,scan:4,foot:6,stone:.55,
     tones:tone('#8d8880','#777572','#9c8f7e','#63625f','#a69e92')},
   quartzite:{bed:.9,unit:3.5,massive:.35,merge:.25,through:.45,layered:true,joint:[1.3,1.6],persist:1,fresh:.08,dip:25,blocky:.7,jut:.4,tilt:.14,wave:.15,strata:.12,stand:43,scan:0,foot:7,stone:.5,

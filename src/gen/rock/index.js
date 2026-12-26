@@ -15,6 +15,7 @@ const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 // Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
 const CHUNK=32,CELLS=[[24,.8],[64,1.28],[160,2],[Infinity,32/12]],WIDE=[[24,1.28],[96,2],[Infinity,32/12]],MUCH=14000; // a tile with so many m2 of rock takes the wider ones
 const FINE=.045,COARSE=.55; // metres a face may move for fewer triangles: to a metre of cell, and from FAR on (world/far-index.js)
+const CELL=4; // the ground's mesh (gen/ground/index.js)
 const DROP=1; // metres the ground's own mesh is held under the lowest ground near a face
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
@@ -35,7 +36,7 @@ export function planRock(tile,keepOff) {
 
 /**
  * Two metre heights lean every wall back. Between the lowest and the highest ground within reach a face is stood up again: what lies
- * above the middle goes towards the top, what lies below it towards the foot; a long even slope stays as it is. Sets plan.height and plan.drop.
+ * above the middle goes towards the top, what lies below it towards the foot; a long even slope stays as it is. Sets plan.height, plan.drop and plan.under.
  */
 export function standUp(plan,tile,ground) {
   const {side,step,bounds,bare}=plan,[w,n]=bounds,h=new Float32Array(side*side),R=2;
@@ -59,6 +60,9 @@ export function standUp(plan,tile,ground) {
     const m=ramp(bare(x,z),.35,.7);
     return m && Math.max(0,m*(ground(x,z)-lowest(x,z)+DROP));
   };
+  // As low as its mesh may come here: one corner of a piece let down takes the rest of the piece with it.
+  const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i*CELL,j*CELL)-plan.drop(i*CELL,j*CELL));return y;};
+  plan.under=(x,z)=>{const i=Math.floor(x/CELL),j=Math.floor(z/CELL);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
   return plan;
 }
 
@@ -142,7 +146,7 @@ function faces(tile,plan,surface,out) {
     mark.push(Math.round(255*growth*(1-.4*over)),Math.round(255*(1-.3*over-.25*out1-.28*back)),Math.round(b.age*255),rock.scan*51+drilled);
   };
   // Under the ground nobody sees it.
-  const buried=(x,y,z)=>y<height(x,z)-plan.drop(x,z)-.7;
+  const buried=(x,y,z)=>y<plan.under(x,z)-.7;
   for (let z=n;z<s;z+=CHUNK) for (let x=w;x<e;x+=CHUNK) {
     let any=false;
     for (let j=-2;j<=CHUNK+2 && !any;j+=2) for (let i=-2;i<=CHUNK+2;i+=2) if (bare(x+i,z+j)>0) {any=true;break;}

@@ -69,7 +69,9 @@ const BODY=/* glsl */`
   // Iron in the rock and what water leaves on it: broad, and drawn out down the face.
   float stain=rNoise(vec2(along*.23,vRock.y*.31)+3.),old=vMark.b,run=rNoise(vec2(along*1.3,vRock.y*.11)+17.)*steep;
   vec3 c=diffuseColor.rgb*mix(1.,min(light,2.4),.85);
-  c*=mix(vec3(1.05,1.02,.98),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.32);
+  // (Grey rock has little iron in it to rust.)
+  float iron=mix(.3,1.,smoothstep(.04,.2,1.-diffuseColor.b/max(1e-3,diffuseColor.r)));
+  c*=mix(mix(vec3(1.02),vec3(1.05,1.02,.98),iron),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.32*iron);
   c*=1.-.3*smoothstep(.55,.95,run);
   // Where water comes down again and again it leaves a dark curtain, and here and there a pale one of lime or salt.
   float seep=smoothstep(.5,.8,rNoise(vec2(along*.17,vRock.y*.035)+71.)),drip=smoothstep(.42,.8,rNoise(vec2(along*.85,vRock.y*.05)+43.))*seep*steep*smoothstep(.2,.5,old);
