@@ -302,8 +302,9 @@ const KINDS={
     // give back a tenth more red than blue, and most green of all: in photographs of nine places no road leans to lilac, and ours did. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
-    // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint.
-    float tone=.045+.255*pow(age,1.3);
+    // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint: the middle
+    // one gives back three tenths of what its paint does, a new one an eighth, one in four half of it and more.
+    float tone=.045+.32*pow(age,1.3);
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
     flatColor=uneven(vec3(.98,.996,.955-.07*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
@@ -640,7 +641,8 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
       }`);
-  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon.
+  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon. That is seen
+  // slantwise and far off: before the wheels one looks down between the stones, and no photograph has a sheen there.
   if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
     #if NUM_DIR_LIGHTS > 0
     {
@@ -648,7 +650,9 @@ export function groundProgram(program,kind) {
       vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
       float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
       vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
-      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
+      float slant=(1.-nv)*(1.-nv);slant*=slant;
+      float gloss=.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*slant;gloss/=1.+gloss/(.02+.12*slant);
+      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
     }
     #endif`);
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
@@ -777,6 +781,15 @@ export function createGroundMaterials(textures) {
         stoneSlope=(stone.gb-.502)*6.07*.2*turn*${STONES.size.toFixed(3)};
         // Along some stretches the plough and the tyres have nearly had it all: slow enough to look the same from any distance.
         coverage*=mix(1.,.52,smoothstep(.56,.86,pNoise(n*.017+7.)));
+        // How much of it a street has kept (gen/roads/pavement.js) comes as the light of its colour. What has gone goes stone by stone,
+        // sooner here than there; from afar only the mean of it is seen.
+        float full=max(diffuseColor.r,diffuseColor.g);
+        if (full>.72) {
+          float gone=clamp((1.-full/.865)/.14,0.,1.);
+          diffuseColor.rgb*=.865/full;
+          float bare=.5*pNoise(n*3.1)+.3*pNoise(n*11.)+.2*min(1.,stone.r*2.);
+          coverage*=1.-gone*mix(.95*smoothstep(.62-.3*gone-.1,.62-.3*gone+.1,bare),.75*gone,smoothstep(.02,.12,px));
+        }
         diffuseColor.a*=coverage;
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
         // Filled cracks and patches darken what is under them; they are not paint.
@@ -792,7 +805,7 @@ export function createGroundMaterials(textures) {
   seasonal(paint,'paint');
   paint.customProgramCacheKey=()=>'ground:paint'+lookKey();
   paint.name='ground.paint';
-  const wear=roadLook('wear')?createLaneSheet(shared.uFrost,shared.stoneGrain):null;
+  const wear=roadLook('wear')?createLaneSheet(shared.uFrost,shared.stoneGrain,{value:textures.cracks}):null;
   paint.lies={over:wear};
   return {
     paint,wear,uniforms:shared,

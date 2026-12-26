@@ -15,6 +15,7 @@ import {kerbAt} from '../streetscape/sides.js';
 import {surfaceOf} from './joints.js';
 import {ARROW_SIZE,arrowSize,laneArrow} from './symbols.js';
 import {sharedArrow} from './divided-entry.js';
+import {layEdgeBreaks} from './edge-breaks.js';
 import {dividerBar,mergeGuide,yieldPaint} from './turn-paint.js';
 import {turnOffset} from './slip-turn.js';
 import {approachStations,bayEntry,bayRun,dashRuns,joins,layoutOf,paintLines,sideLeg} from './sections.js';
@@ -38,7 +39,8 @@ export class Paint {
       if (!this.alpha) this.field.normal(x,z,this.n); // the lane sheet takes no light
     }
     this.normal.push(...this.n);
-    this.color.push(...c);
+    // Old paint is told by a little of its light, which the shader takes for what the tyres have left of it (render/ground-materials.js).
+    if (this.kept<1 && c[0]>.8) this.color.push(c[0]*this.kept,c[1]*this.kept,c[2]*this.kept);else this.color.push(...c);
     return this.position.length/3-1;
   }
   /** Ribbon along a line at a lateral offset. Tiles own quads by midpoint. */
@@ -371,6 +373,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     const clear=(a,b)=>{const out=[];let at=a;for (const [c0,c1] of cuts) {if (c1<=at || c0>=b) continue;if (c0>at) out.push([at,c0]);at=Math.max(at,c1);}if (at<b) out.push([at,b]);return out;};
     paint.covered=edge.oneway?neighbours(edge,network.edges):null;
     paint.over=surfaceOf(edge,structures,field);
+    paint.kept=1-.14*(edge.faded ?? 0);
     // Traffic wears a deck as it wears the road before it.
     if (paint.wear) paint.wear.over=edge.bridge?paint.over:null;
     paint.off=edge.bridge?null:off;
@@ -402,6 +405,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     }
     if (B && edge.turnFit) mergeGuide(paint,edge,crossings.get(B),WHITE);
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
+    layEdgeBreaks(paint,edge,A?A.trim+2:0,edge.length-(B?B.trim+2:0),surfaceAt);
     for (const arm of [A,B]) {
       if (!arm || arm.control!=='none' || arm.crosswalk || !sideLeg(edge,arm.end)) continue;
       const reach=inset(arm),start=arm.end==='a';
@@ -498,7 +502,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       }
     }
   }
-  paint.over=paint.covered=null;
+  paint.over=paint.covered=null;paint.kept=1;
   paint.off=off;
   for (const e of network.edges) if (e.accessGuide?.path) {
     const {path,arrows,hub,splitter}=e.accessGuide;

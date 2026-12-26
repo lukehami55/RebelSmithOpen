@@ -140,10 +140,12 @@ export const inStand=(species,height,edge,chance)=>POLES[species] && !(height<9)
 export const FALL={maple:1,bigleaf:3,redmaple:2,crimson:5,ash:3,linden:3,pear:5,sweetgum:2,tulip:3,oak:4,redoak:4,hickory:3,elm:3,locust:3,hackberry:3,birch:3,
   aspen:3,alder:3,cottonwood:3,sycamore:3,crabapple:6,cherry:6,crepe:6,jacaranda:3,pepper:0,sissoo:3,mesquite:7,paloverde:7,ironwood:0,gumbo:3,mango:0,
   pinoak:4,silvermaple:3,beech:4,tupelo:2,blackcherry:3};
+// These turn and drop before the rest.
+const SOONER={ash:.6,blackcherry:.65,birch:.85,cottonwood:.85};
 /** Broad leaves all year: live oaks, eucalyptus, magnolias. */
 export const evergreenLeaf=species=>!FALL[species] && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]);
 /** Instance seed with its autumn class: shaders read floor() as the class and fract() as the random seed. */
-export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed));
+export const seasonSeed=(species,seed)=>(FALL[species] ?? 0)+Math.min(.999,Math.max(0,seed)*(SOONER[species] ?? 1));
 // 8: grasses, straw all winter.
 const SHRUB_FALL={shrub:3,sapling:2,thicket:3,fern:3,flowers:3,creosote:0,whips:3,bramble:4,thornbrush:0,hydrangea:3,lilac:3,forsythia:3,burningbush:2,barberry:2,spirea:1,rose:3,bunchgrass:8,reedgrass:8,
   seedgrass:8,daylily:3,hosta:3,daisies:3,salvia:3,lace:3,chicory:3,goldenrod:3,sumac:2,greenbrier:3,mantle:3,redshoots:2,vine:3};

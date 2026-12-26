@@ -1,5 +1,5 @@
-// Bakes near models into an impostor atlas: one array layer for each individual that stands anywhere near (as many as there is room for,
-// made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
+// Bakes near models into an impostor atlas: one array layer for each individual that stands anywhere near (there is room for all,
+// each is made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
 // frame's camera (so the impostor can correct parallax between frames) and occlusion; and of the tree bare the share of the sky its wood and
 // twigs hide, and in a second channel its limbs alone.
 import {WINTER} from './model.js';

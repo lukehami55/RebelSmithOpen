@@ -267,9 +267,10 @@ function wNoise(x,z) {
   const i=Math.floor(x),j=Math.floor(z),u=x-i,v=z-j,a=u*u*(3-2*u),b=v*v*(3-2*v);
   return (wHash(i,j)*(1-a)+wHash(i+1,j)*a)*(1-b)+(wHash(i,j+1)*(1-a)+wHash(i+1,j+1)*a)*b;
 }
-/** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; slabs of concrete; a shoulder, where nobody
- *  drives; and from `lane` up its number across the road (three bits), so that lanes side by side do not wear alike. */
-export const SHEET={joint:1,slab:2,shoulder:4,lane:8,overlaid:64,chips:128},STEP=4,ROOM=16;
+/** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; what it is made of (`make`: plain asphalt,
+ *  slabs of concrete, asphalt over slabs, chips); a shoulder, where nobody drives; from `lane` up its number across the road (two bits), so
+ *  that lanes side by side do not wear alike; and from `state` up how cracked it is (pavement.js STATE). */
+export const SHEET={joint:1,make:6,slab:2,overlaid:4,chips:6,shoulder:8,lane:16,state:64},STEP=4,ROOM=16;
 /**
  * The lane sheet: one ribbon over every lane between adjacent lines, which darkens the pavement the way years of use do
  * (render/lane-sheet.js draws it: the oil strip, the joints between lanes, sealed cracks, patches, the cuts of a concrete road).
@@ -300,7 +301,7 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
   // No two streets are cracked alike: each has its own stretch of the pattern.
   const phase=edge.phase ?? {at:0,dir:1,scale:1},start=(hashString(String(edge.osm ?? edge.id ?? ''))>>>0)%997*4;
-  let list;
+  let list,lane=0;
   for (let k=1;k<order.length;k++) {
     const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
     if (gap<.9 || gap>11 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
@@ -314,12 +315,12 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     const stop=forward?wear.brakeB:wear.brakeA;
     // On a wide street without lane lines people drive beside its middle and park along the rest.
     const inner=!edge.oneway && gap>5.2?(forward?s=>A(s)+2:s=>B(s)-2):s=>(A(s)+B(s))/2;
-    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:finish===CHIPS?SHEET.chips:isOverlaid(edge)?SHEET.overlaid:0)|(shoulder?SHEET.shoulder:0)|(k&7)*SHEET.lane;
+    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:finish===CHIPS?SHEET.chips:isOverlaid(edge)?SHEET.overlaid:0)|(shoulder?SHEET.shoulder:0)|(lane++&3)*SHEET.lane|(edge.cracked ?? 0)*SHEET.state;
     const put=list.map(v=>{
       const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
       const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
       const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
-      return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,a,b,c,k:shoulder?0:Math.max(0,ends)*busy*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
+      return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
     });
     const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
       wear.uv.push(o-w.c,w.at);

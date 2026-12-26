@@ -156,7 +156,7 @@ test('in winter a tile draws leaves only of trees that have them and twigs only 
   const rows=g=>{const p=g.attributes.iPlace,t=g.attributes.iTint;return Array.from({length:g.instanceCount},(_,i)=>[p.getX(i),t.getW(i)]);};
   const shown=()=>{mesh.onBeforeRender();const leafy=rows(mesh.geometry),bare=rows(twigs.geometry);mesh.onBeforeShadow();return {leafy,bare,cast:mesh.geometry.instanceCount};};
   const run=leaf=>{lod.prototypes.uniforms.uLeaf.value=leaf;lod.update(camera);const moving=shown();for (let i=0;i<30;i++) lod.update(camera);return [moving,shown()];};
-  const [moving,rest]=run(.5);
+  const [moving,rest]=run(.3);
   assert.deepEqual([moving.leafy.length,moving.bare.length],[40,40],'while the year moves none can be missing');
   assert.equal(rest.cast,40);
   assert.ok(rest.leafy.every(([,c])=>Math.abs(c-1.02)>.01) && rest.bare.every(([,c])=>c>0));
@@ -166,4 +166,19 @@ test('in winter a tile draws leaves only of trees that have them and twigs only 
   assert.deepEqual([winter.leafy.length,winter.bare.length],[10,30]);
   assert.equal(run(1)[1].leafy.length,40);
   lod.dispose();
+});
+
+test('which individual stands at a place hangs on the place alone, not on what came before, and the atlas holds them all',async()=>{
+  const {GROWN,roster}=await import('./kinds.js');
+  const list=roster('high'),forms=GROWN.map(name=>({name,group:'tree',models:list.map((o,i)=>o.form===name?i:-1).filter(i=>i>=0)}));
+  const asked=forms.flatMap((form,k)=>Array.from({length:40},(_,i)=>[form,i*13.7+k,i*i*3.1-k]));
+  const visit=order=>{
+    const lod={layers:new Map(),owed:[],prototypes:{impostor:{atlas:{used:7}}}},ask=VegetationLod.prototype.modelFor,seen=new Map();
+    for (const [form,x,z] of order) seen.set(`${form.name} ${x} ${z}`,ask.call(lod,form,x,z));
+    assert.ok(new Set(lod.layers.values()).size===lod.layers.size && lod.layers.size<=list.length);
+    return seen;
+  };
+  const a=visit(asked),b=visit([...asked].reverse());
+  for (const [k,m] of a) assert.equal(b.get(k),m);
+  for (const f of forms) assert.ok(new Set(asked.filter(q=>q[0]===f).map(([,x,z])=>a.get(`${f.name} ${x} ${z}`))).size===f.models.length,f.name);
 });

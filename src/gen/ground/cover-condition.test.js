@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readCover,CLASS} from './cover.js';
+import {readCover,inherit,CLASS} from './cover.js';
 
 test('a narrow straw verge stays dry between pavement and irrigated turf on either side of a tile edge',()=>{
   const vectors={woods:[],farmland:[],wetland:[],sand:[],zones:[]};
@@ -22,4 +22,12 @@ test('a narrow straw verge stays dry between pavement and irrigated turf on eith
     return Array.from({length:20},(_,i)=>condition[at(i)]);
   };
   assert.deepEqual(sample(-24),sample(-56));
+});
+
+test('under crowns that close over a street the ground is grass where somebody mows, and forest floor in a wood',()=>{
+  const cols=40,rows=20,make=()=>({cols,rows,step:1,bounds:[0,0,cols,rows],data:new Uint8Array(cols*rows).fill(255)}),none={data:new Uint8Array(cols*rows)},wood={data:new Uint8Array(cols*rows).fill(1)},rest=()=>CLASS.lawn,mid=10*cols+20;
+  const lay=(woods,kept)=>{const g=make();for (let r=0;r<rows;r++) g.data[r*cols]=CLASS.lawn;inherit(g,woods,rest,kept);return g.data[mid];};
+  assert.equal(lay(none,()=>true),CLASS.lawn);
+  assert.equal(lay(none,()=>false),CLASS.forest);
+  assert.equal(lay(wood,()=>true),CLASS.forest);
 });
