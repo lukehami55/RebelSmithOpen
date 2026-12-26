@@ -222,9 +222,17 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         const frame=porch || lobbyBank || p.clinic?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+fascia,0,depth,frame,[FINISH.concrete,0],'b');
         if (lobbyBank || p.clinic) {
-          box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
+          const flashing=rgb('#49555d');
+          box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,flashing,[FINISH.metal,0],'bu');
           if (clinicGable || !tight && !covered && pitch && e.len>14 && pitch.eave>3.3)
-            pediment(bt,e.F,s,cap+fascia,hw,depth,frame);
+            pediment(bt,e.F,s,cap+fascia,hw,depth,frame,1.45,clinicGable?flashing:undefined);
+          // A short porch can still bear on two piers close to the wall.
+          if (clinicGable && tight && hw>half+.9) {
+            const feet=[s-hw+.35,s+hw-.35];
+            if (feet.every(u=>!/^(road|building|parking|driveway|water|curb)$/.test(tile.surfaceAt(...e.at(u,.85))))) {
+              for (const u of feet) box(bt,e.F,u-.19,u+.19,tile.height(...e.at(u,.8))-.2,cap,.58,1,frame,[FINISH.concrete,0],'ud');
+            }
+          }
         }
         if (porch && !covered) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?1.45:top-cap-.5);
