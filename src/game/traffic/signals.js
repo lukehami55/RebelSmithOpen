@@ -122,7 +122,7 @@ function join(groups) {
   for (const lanes of groups.values()) for (const lane of lanes) {
     lane.phase=undefined;lane.inner=undefined;
     if (lane.length>48) continue;
-    for (const link of lane.prevLanes) for (const from of link.isLink?link.prevLanes:[link]) if (from.signal && from.control==='signal' && from.signal.node!==lane.signal.node) {
+    for (const link of lane.prevLanes ?? []) for (const from of link.isLink?link.prevLanes:[link]) if (from.signal && from.control==='signal' && from.signal.node!==lane.signal.node) {
       lane.inner=true;
       const a=find(from.signal.node),b=find(lane.signal.node);
       if (a!==b) {if (a<b) root.set(b,a); else root.set(a,b);}
