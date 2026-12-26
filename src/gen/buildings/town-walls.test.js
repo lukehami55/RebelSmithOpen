@@ -47,12 +47,14 @@ test('a small detached chapel can have white boards without a pale roof',()=>{
 test('a low sunny clinic needs measured pitch for a stone foot, with an explicit finish taking precedence',()=>{
   const p={...plan('civic','medical_clinic','florida'),clinic:true};
   assert.equal(finishOf(p).finish.skirt,undefined);
-  p.obs={good:true,flat:true};
+  p.obs={good:true,flat:true,eave:4};
   assert.equal(finishOf(p).finish.skirt,undefined);
   p.obs.flat=false;
   const {finish}=finishOf(p);
   assert.equal(finish.code,WALL.stucco);
   assert.ok(finish.skirt);
+  assert.ok(finishOf({...plan('civic','medical_clinic','southeast'),clinic:true,obs:p.obs}).finish.skirt);
+  assert.equal(finishOf({...p,obs:{...p.obs,eave:10}}).finish.skirt,undefined);
   assert.equal(finishOf({...p,b:{...p.b,facadeMaterial:'brick'}}).finish.skirt,undefined);
 });
 
@@ -64,4 +66,14 @@ test('an office keeps its glazing grid and explicit finish, and a named hotel is
   assert.equal(stone.clad,3);
   const hotel=plan('hotel','hotel');
   assert.deepEqual(finishOf(hotel),finishOf({...hotel,brand:'known'}));
+});
+
+test('a high spire by itself does not change the sanctuary masonry',()=>{
+  const p=plan('church','church','northeast');
+  p.f.area=950;
+  p.worship={top:'cross'};
+  const a=finishOf(p).finish.church;
+  p.obs={good:true,ground:10,peaks:[{y:31}]};
+  assert.equal(a.code,WALL.brick);
+  assert.deepEqual(finishOf(p).finish.church,a);
 });

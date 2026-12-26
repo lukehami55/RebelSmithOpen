@@ -24,6 +24,7 @@ const walls={
   office:mix([6,red],[1,buff],[1,render],[1,solid])
 };
 const westernPost=mix([2,boards],[1,painted]),brick=mix([2,red],[1,buff]);
+const churchBrick=mix([6,red],[1,buff]);
 
 function useOf(p,finish) {
   const {kind,b}=p;
@@ -45,13 +46,16 @@ function choice(p,use,random) {
   if (use==='church') {
     const small=p.f.area<650 && !p.obs?.flat && p.b.roofShape!=='flat';
     if (small && p.f.near?.count<8 && !p.apron && !p.corner?.length && !warm) return boards;
-    if (p.obs?.peaks?.some(q=>q.y-p.obs.ground>17) && !small) return stone;
+    // A spire indicates a tall roof. It tells us little about the wall.
     if (warm) return render;
-    if (!small) return pick(random,brick);
+    if (!small) return pick(random,churchBrick);
   }
   // Restrict the light, stone-footed entrance to the low pitched clinic.
   // A flat-roofed medical block follows the ordinary public wall palette.
-  if (use==='clinic') return warm && p.f.area<=1000 && p.obs?.good && !p.obs.flat?render:null;
+  if (use==='clinic') {
+    const sunny=warm || p.f.region.biome==='southeast';
+    return sunny && p.f.area<=1000 && p.obs?.good && !p.obs.flat && p.obs.eave<6.5?render:null;
+  }
   if (use==='post' && west) return pick(random,westernPost);
   if (use==='library' && !warm && !west && p.f.area<1600) return pick(random,brick);
   if (early && (use==='office' || use==='post')) return pick(random,brick);
