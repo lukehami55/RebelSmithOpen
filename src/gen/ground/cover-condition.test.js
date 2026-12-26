@@ -26,8 +26,10 @@ test('a narrow straw verge stays dry between pavement and irrigated turf on eith
 
 test('under crowns that close over a street the ground is grass where somebody mows, and forest floor in a wood',()=>{
   const cols=40,rows=20,make=()=>({cols,rows,step:1,bounds:[0,0,cols,rows],data:new Uint8Array(cols*rows).fill(255)}),none={data:new Uint8Array(cols*rows)},wood={data:new Uint8Array(cols*rows).fill(1)},rest=()=>CLASS.lawn,mid=10*cols+20;
-  const lay=(woods,kept)=>{const g=make();for (let r=0;r<rows;r++) g.data[r*cols]=CLASS.lawn;inherit(g,woods,rest,kept);return g.data[mid];};
+  const lay=(woods,kept,gaps=[0,12,28])=>{const g=make();for (const c of gaps) for (let r=0;r<rows;r++) g.data[r*cols+c]=CLASS.lawn;inherit(g,woods,rest,kept);return g.data[mid];};
   assert.equal(lay(none,()=>true),CLASS.lawn);
   assert.equal(lay(none,()=>false),CLASS.forest);
   assert.equal(lay(wood,()=>true),CLASS.forest);
+  // A wood that no map shows, behind the gardens: its edge is mown, its inside is not.
+  assert.equal(lay(none,()=>true,[0]),CLASS.forest);
 });
