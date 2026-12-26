@@ -5,6 +5,8 @@ import {solid,ridgeOf} from './roof.js';
 import {measuredPitch,roofLevels,wallTop} from './massroof.js';
 import {worshipStyle,spireEvidence,towerPart} from './worship.js';
 import {ringEdges} from './flat.js';
+import {massRoof} from './roofmasses.js';
+import {roofSamples} from './read.js';
 import {mainFront} from './frontage.js';
 
 // Drum height and crown rise in radii. Only the mosque kit has side towers.
@@ -74,12 +76,31 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
   return pieces;
 }
 
+/**
+ * An old nave with flat wings built on to it later is read as flat, for most of its roof is. Where a good part of what was measured is
+ * steep, the masses are fitted one by one: heights over the measured ground, or null.
+ */
+const naves=new WeakMap();
+function naveAmong(p,dec) {
+  if (naves.has(p)) return naves.get(p);
+  const {obs,reg}=p,steep=(obs?.planes ?? []).filter(q=>q.pitch>=22 && q.pitch<62).sort((a,b)=>b.area-a.area),sum=steep.reduce((s,q)=>s+q.area,0);let out=null;
+  if (obs?.good && obs.flat && dec && sum>Math.max(90,p.f.area*.16)) {
+    const slope=q=>+Math.hypot(q.a,q.b).toFixed(2),slopes=[...new Set(steep.slice(0,3).map(slope))],wings=dec.wings.map(({rect})=>solid({rect,eave:Math.max(3,obs.eave),slope:0,axis:'u',type:'flat'}));
+    out=massRoof(wings,wings,roofSamples(obs,(u,v)=>inside(u,v,reg.local),420),slopes,obs.ridge);
+    if (out && !(out.on>.7 && out.some(s=>s.type==='gable'))) out=null;
+  }
+  naves.set(p,out);
+  return out;
+}
+
 export function worshipHall(p,g) {
   const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
+  const whole=!b.holes?.length && reg.orthogonal && p.f.area<=2600 && top!=='flat' && !crowns[top] && p.obs?.flat?decompose(reg.local):null,mixed=naveAmong(p,whole?.coverage>=.9?whole:null);
   const gabled=top!=='flat' && !crowns[top] && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
   const dec=gabled && reg.orthogonal && !b.holes?.length && p.f.area<=2200?decompose(reg.local):null;
-  const nave=dec?.coverage>=.9;
-  let pitch=measuredPitch(p,floor,{over:.4,least:3});
+  const nave=dec?.coverage>=.9 || Boolean(mixed),lift=floor-(p.obs?.ground ?? 0);
+  let pitch=mixed?{solids:mixed.map(s=>solid({...s,eave:Math.max(3,s.eave-lift),over:s.type==='flat'?[.15,.15,.15,.15]:[.35,.4,.35,.4].map((v,k)=>k===s.buried?0:v)}))}:measuredPitch(p,floor,{over:.4,least:3});
+  if (mixed) pitch.eave=Math.min(...pitch.solids.map(s=>s.eave));
   if (nave && !pitch) {
     const eave=Math.max(4.2,Math.min(8,p.massing.height*.62));
     const solids=dec.wings.map(({rect},i)=>{

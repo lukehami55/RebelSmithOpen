@@ -107,7 +107,8 @@ function openPorch(plan,o,door) {
     // Nothing else stands in it or before it.
     if (solids.some((t,j)=>j!==i && t.walls && !t.dormer && reachOf(t.rect,f)>wall+.4 && Math.min(b,lateral(t.rect,f)[1])-Math.max(a,lateral(t.rect,f)[0])>.4)) return;
     const off=Math.max(0,a+.7-at0,at0-b+.7);
-    if (old?off>2.6:off>.1 || w>Math.max(4.6,W*.5)) return;
+    // Since about 1980 a low roof as deep as a chair and a way past it, before the front door, is a porch however wide it is.
+    if (old?off>2.6:o.year>=1978?off>1.3 || depth<1:off>.1 || w>Math.max(4.6,W*.5)) return;
     if (!best || w>best.w) best={i,a,b,w,R,wall,depth,behind,off};
   });
   if (!best) return false;
