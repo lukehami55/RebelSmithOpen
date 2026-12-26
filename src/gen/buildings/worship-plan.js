@@ -138,19 +138,29 @@ export function worshipHall(p,g) {
     });
     pitch={solids,eave};
   }
-  // A coloured metal roof can identify the wings even outside laser
-  // coverage. Use the civic roof plan, with the public nave end gabled.
-  if (!pitch && gabled && top==='cross' && Number.isInteger(p.portalEdge) && !b.holes?.length && p.finish.painted) {
+  // On a campus outside the survey a projecting nave can still have
+  // both long side walls and a street-facing end. Keep the rest level
+  // unless the ordinary civic metal roof plan covers those wings.
+  if (!pitch && gabled && !p.obs?.good && top==='cross' && Number.isInteger(p.portalEdge) &&
+      reg.orthogonal && !b.holes?.length) {
+    const edges=ringEdges(reg.ring,p),i=p.portalEdge,e=edges[i],n=edges.length;
+    const projecting=e.len>=12 && e.len<=24 && [edges[(i+n-1)%n],edges[(i+1)%n]].every(q=>
+      q.len>e.len && Math.abs(q.nx*e.nx+q.nz*e.nz)<.12);
     const metal=tintedPitch(p,Math.max(7,p.massing.height));
-    if (metal) {
-      const e=ringEdges(reg.ring,p)[p.portalEdge],point=reg.frame.local(...e.at(e.len*.5,-.5));
-      const solids=metal.solids.map(s=>{
-        const [u,v,x,z]=s.rect;
+    if (projecting || metal) {
+      const point=reg.frame.local(...e.at(e.len*.5,-.5)),eave=metal?.eave ?? Math.max(6,p.massing.height);
+      const solids=[];
+      for (const s of metal?.solids ?? decompose(reg.local)?.wings ?? []) {
+        const [u,v,x,z]=s.rect,axis=s.axis ?? (x-u>z-v?'u':'v');
         if (point[0]<u || point[0]>x || point[1]<v || point[1]>z ||
-            Math.abs((s.axis==='u'?z-v:x-u)-e.len)>1.5) return s;
-        return solid({...s,hip:[false,false],hipped:false,slope:Math.min(.68,5/(e.len*.5))});
-      });
-      pitch={...metal,solids};
+            Math.abs((axis==='u'?z-v:x-u)-e.len)>1.5) {
+          if (metal) solids.push(s);
+          continue;
+        }
+        solids.push(solid({rect:s.rect.slice(),axis,eave,type:'gable',slope:Math.min(.68,5/(e.len*.5)),
+          over:[.42,.42,.42,.42],storeys:1}));
+      }
+      if (solids.length) pitch={solids,eave,partial:!metal || metal.partial};
     }
   }
   const height=pitch?.eave ?? wallTop(p,floor)-floor;

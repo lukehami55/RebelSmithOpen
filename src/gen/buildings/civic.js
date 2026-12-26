@@ -179,7 +179,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
-        const fullPortico=porch && e.i===p.portalEdge && h>=5.5 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.length;
+        const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.length;
         const hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));

@@ -315,3 +315,16 @@ test('the civic metal roof can cover a nave and its long wings outside the surve
   p.b.roofShape='flat';
   assert.equal(hall().pitch,null);
 });
+
+test('a projecting entrance wing can carry its gable without metal roof paint',()=>{
+  const t=fixture({kind:'church'},80,40),p=hydrate(t.buildingPlan.buildings[0]);
+  p.reg.local=[[-40,-20],[10,-20],[10,-8],[40,-8],[40,8],[10,8],[10,20],[-40,20]];
+  p.reg.ring=p.reg.local.map(q=>p.reg.frame.world(...q));
+  p.portalEdge=3;
+  p.finish.painted=null;
+  const h=worshipHall(p,{mean:0,hi:0});
+  assert.ok(h.pitch?.partial);
+  assert.equal(h.pitch.solids.length,1);
+  assert.equal(h.pitch.solids[0].axis,'u');
+  assert.deepEqual(h.pieces,[]);
+});
