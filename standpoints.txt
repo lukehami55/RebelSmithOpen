@@ -1,0 +1,41 @@
+Standpoints of the Grand Rapids and Lincoln pictures (kit/shoot.mjs, set "main").
+
+Window 1600 x 900, device pixel ratio 1, quality High, HUD and own car hidden.
+Eye 1.5 m above the ground at the standpoint; the standpoint is the "at" of the address, no step aside.
+Bearing: degrees clockwise from true north. Pitch: degrees up. Season: share of the year. Hour: as in the address, 0..24.
+Field of view: the photograph is 4:3 (1600 x 1200) with the vertical angle below; the game shows its rows 179.7 to 1079.7. So set the view offset
+as in the lines below; a plain fov with 1600 x 900 would put the horizon 30 pixels off.
+
+== grr_2  Grand Rapids, Michigan
+latitude 42.943056  longitude -85.624734  bearing 2.81  pitch 0.0  roll 0.0 (clockwise tilt of the photograph; none)
+height 1.5 m  vertical fov 54.88 of the full 1600 x 1200 (horizontal 69.4; the 900 rows shown span 42.5)
+season 0.544  hour 9.99  sky clear  photograph of 2021-07-17, corbiani, Mapillary, CC BY-SA 4.0
+address (after the host):
+/index.html?at=42.943056,-85.624734&qa=1&quality=high&season=0.544&hour=9.99&sky=clear&name=Test
+then, once rebel.settled() is true:
+rebel.begin();rebel.go(0,0,1.5,2.81,0.0);{const c=rebel.camera;c.fov=54.88;c.setViewOffset(1600,1200,0,179.7,1600,900);c.aspect=4/3;c.updateProjectionMatrix();}
+and nine seconds to settle before the picture.
+
+== lnk_1  Lincoln, Nebraska
+latitude 40.794245  longitude -96.668126  bearing 140.02  pitch 2.64  roll 0.57 (clockwise tilt of the photograph; camera.rotation.z = -roll)
+height 1.5 m  vertical fov 54.3 of the full 1600 x 1200 (horizontal 68.7; the 900 rows shown span 42.1)
+season 0.487  hour 14.47  sky fair  photograph of 2025-06-26, quickness805, Mapillary, CC BY-SA 4.0
+address (after the host):
+/index.html?at=40.794245,-96.668126&qa=1&quality=high&season=0.487&hour=14.47&sky=fair&name=Test
+then, once rebel.settled() is true:
+rebel.begin();rebel.go(0,0,1.5,140.02,2.64);{const c=rebel.camera;c.fov=54.3;c.setViewOffset(1600,1200,0,179.7,1600,900);c.aspect=4/3;c.updateProjectionMatrix();}
+and nine seconds to settle before the picture.
+
+The next two are 16:9 frames of 1600 x 900 for photograph and game alike: plain fov, NO view offset. The -game- files are the live game (release 8) there.
+
+== X004-0  Mansfield, Connecticut (country road)
+latitude 41.876997  longitude -72.268488  bearing 106.21  pitch 0.0  roll 0.0
+height 1.5 m  vertical fov 46.69  season 0.667  hour 8.86  sky white  photograph of 2020-08-31, ctphotologrow_1, Mapillary, CC BY-SA 4.0
+/index.html?at=41.876997,-72.268488&qa=1&quality=high&season=0.667&hour=8.86&sky=white&name=Test
+rebel.begin();rebel.go(0,0,1.5,106.21,0.0);{const c=rebel.camera;c.clearViewOffset();c.fov=46.69;c.updateProjectionMatrix();}
+
+== X020-0  near Geneva, New York (country road)
+latitude 42.914859  longitude -76.977906  bearing 346.82  pitch 3.0  roll 0.0
+height 1.5 m  vertical fov 31.99  season 0.515  hour 16.76  sky clear  photograph of 2018-07-07, jbthemilker, Mapillary, CC BY-SA 4.0
+/index.html?at=42.914859,-76.977906&qa=1&quality=high&season=0.515&hour=16.76&sky=clear&name=Test
+rebel.begin();rebel.go(0,0,1.5,346.82,3.0);{const c=rebel.camera;c.clearViewOffset();c.fov=31.99;c.updateProjectionMatrix();}
