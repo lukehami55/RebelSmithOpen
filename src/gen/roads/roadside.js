@@ -94,7 +94,7 @@ function protection(kit,tile,edge,obstacles) {
       const sure=Boolean(roadsideKind(edge,side,turn,fall,1,deep));
       if (!sure && !roadsideKind(edge,side,turn,fall,.6,deep)) return null;
       const [x,z]=at(1.1);
-      if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 || side<0 && middle.some(m=>m.list?.some(q=>Math.hypot(q.x+q.dz*q.o-x,q.z-q.dx*q.o-z)<8)) ||
+      if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 || side<0 && middle.some(m=>m.list?.some(q=>Math.hypot(q.x+q.dz*q.o-x,q.z-q.dx*q.o-z)<3.5)) ||
           nearby.some(g=>project(g.points,x,z)?.distance<4) ||
           tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
       return {x,z,y:tile.height(x,z),f:[side*p.dz,-side*p.dx],sure};

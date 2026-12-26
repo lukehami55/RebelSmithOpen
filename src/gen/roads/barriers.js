@@ -64,7 +64,7 @@ function bar(mesh,a,b,w,h,color) {
   mesh.quad(P[3],P[2],P[1],P[0],null,color);mesh.quad(Q[0],Q[1],Q[2],Q[3],null,color);
 }
 function steelRun(spec,list,[w,n,e,s],field,mesh,colliders) {
-  const pts=list.map(p=>{const x=p.x+p.dz*p.o,z=p.z-p.dx*p.o;return {p,x,z,y:field.base(x,z)};});
+  const pts=list.map(p=>{const x=p.x+p.dz*p.o,z=p.z-p.dx*p.o;return {p,x,z,y:field.base(x,z),sunk:spec.face>0 && field.base(p.x+p.dz*p.half,p.z-p.dx*p.half)-field.base(x,z)>1.6};});
   const own=(x,z)=>x>=w && x<e && z>=n && z<s;
   let along=0,next=spec.every/2;
   for (let i=1;i<pts.length;i++) {
@@ -72,7 +72,8 @@ function steelRun(spec,list,[w,n,e,s],field,mesh,colliders) {
     if (l<.05) continue;
     // Rails turn down into the ground over the last few metres.
     const ka=Math.min(1,a.p.in/TAPER),kb=Math.min(1,b.p.in/TAPER);
-    if (own((a.x+b.x)/2,(a.z+b.z)/2)) {
+    // At the bottom of a deep median nobody is stopped by a rail: it stands at the top of the bank (roadside.js).
+    if (own((a.x+b.x)/2,(a.z+b.z)/2) && !a.sunk && !b.sunk) {
       const ox=-(b.z-a.z)/l,oz=(b.x-a.x)/l;
       if (spec.face) for (const side of [-1,1]) {
         const f=[ox*side,oz*side];
@@ -86,7 +87,7 @@ function steelRun(spec,list,[w,n,e,s],field,mesh,colliders) {
     }
     for (;next<=along+l;next+=spec.every) {
       const t=(next-along)/l,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t,y=a.y+(b.y-a.y)*t,k=Math.min(1,(a.p.in+(b.p.in-a.p.in)*t)/TAPER);
-      if (!own(x,z) || k<.15) continue;
+      if (!own(x,z) || k<.15 || a.sunk || b.sunk) continue;
       if (spec.face) {
         // Steel posts with a block to either side carry the two beams back to back.
         const f=[-(b.z-a.z)/l,(b.x-a.x)/l];

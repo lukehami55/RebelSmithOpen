@@ -6,6 +6,7 @@ import {discoverLandmarks} from '../../data/landmarks.js';
 import {readWays,coveredMouth} from '../../data/roads.js';
 import {OPEN_EDGE,roadFinish,finishMasks,finishPacket} from './finish.js';
 import {roadside,roadsideKind,tunnelEnds} from './roadside.js';
+import {medianBarriers} from './barriers.js';
 import {turnaround} from '../ground/regions.js';
 import {crossingRamps,rampOpenings} from './ramps.js';
 import {rectRegion,intersect,areaOf} from '../ground/clip.js';
@@ -218,6 +219,14 @@ test('a bank a little lower for a bay or two does not break the rail, a short ne
   tile.rawHeight=fall(()=>3);assert.equal(roadside(tile).colliders.length,whole);
   tile.rawHeight=fall(x=>x>44 && x<50?0:3);assert.ok(roadside(tile).colliders.length<whole);
   tile.rawHeight=fall(x=>x>44 && x<54?3:0);assert.equal(roadside(tile).colliders.length,0);
+});
+
+test('in a median that falls away the rail stands at its brink, not at its bottom',()=>{
+  const list=Array.from({length:30},(_,i)=>({x:10+i*2.5,z:50,dx:1,dz:0,o:20,half:7,in:Math.min(i,29-i)*2.5}));
+  const run=base=>medianBarriers({runs:[{kind:'guard',list}]},{bounds:[0,0,256,256]},{base},null);
+  assert.ok(run(()=>0).colliders.length>10);
+  const deep=run((x,z)=>z<40?-3:0);
+  assert.equal(deep.colliders.length+deep.meshes.length,0);
 });
 
 test('a ditch has no rail, a high bank has one however gently it sets out',()=>{
