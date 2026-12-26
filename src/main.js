@@ -371,16 +371,15 @@ function startPoint(keys=null) {
     tiles.flatMap(t=>t.meta?.railOps?.crossings ?? []),tiles.flatMap(t=>t.meta?.crossingAxes ?? []));
 }
 
+/** The tiles whose streets the start is chosen from. */
+const aboutHome=()=>new Set([...world.needed(home.x,home.z)].filter(k=>gapTo(home.x,home.z,...k.split(',').map(Number))<70));
 /** Where the player will stand, as soon as the ground about the address is certain. */
 let arriveAt=null;
 function findArrival() {
-  const {x,z}=home,near=new Set();
+  const {x,z}=home;
   if (arriveAt || !world.tileAt(x,z)) return arriveAt;
-  for (const key of world.needed(x,z)) {
-    const [tx,tz]=key.split(',').map(Number),gap=Math.hypot(Math.max(tx*256-x,0,x-(tx+1)*256),Math.max(tz*256-z,0,z-(tz+1)*256));
-    if (gap<70 && !world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
-    if (gap<70) near.add(key);
-  }
+  const near=aboutHome();
+  for (const key of near) if (!world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
   const p=[startPoint(near),startPoint()].find(p=>p.y!==undefined);
   if (p) arriveAt={...p,...glide.vantage(p)};
   return arriveAt;
@@ -420,23 +419,33 @@ function tilesFrom(start,guess=false) {
 /** Before anything is known of the ground: as if it were flat, with houses on it. */
 const tilesOnFlat=p=>entryTiles(world.needed(home.x,home.z),p,TURNS.flatMap(turn=>firstViews({...p,y:0,yaw:p.yaw+turn})),()=>0,()=>25);
 function guess() {
-  if (WHOLE || !game.hud.map.source.works) return;
+  if (WHOLE) return;
   if (guessed) {
     const p=guessed.start;
-    if (!p || guessed.sure || guessed.seen) return;
-    const tiles=tilesFrom(p,true);
-    if (tiles) {guessed.seen=tiles;world.awaited=tiles;}
+    if (!p || guessed.sure) return;
+    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) world.awaited=guessed.seen;
+    // The slow evening holds before the start is certain as it does after.
+    if (!guessed.cut && world.awaited && performance.now()-startedAt>LONG*1000) {guessed.cut=true;world.awaited=closeBy(world.awaited,p);}
     return;
   }
-  const pass=guessed={};
-  game.hud.map.source.streets(home.x,home.z,400).then(lines=>{
-    const p=guessed===pass && !arriveAt && guessStart(lines,home);
-    if (!p) return;
-    pass.start=p;
+  const pass=guessed={},{source}=game.hud.map;
+  const take=p=>{
+    pass.start=p;pass.seen=null;pass.cut=false;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
     world.awaited=tilesOnFlat(p);
+  };
+  // The street lines are here first, by a second or two; the lanes of the same map say it as the finished ground will.
+  if (source.works) source.streets(home.x,home.z,400).then(lines=>{
+    const p=guessed===pass && !arriveAt && !pass.start && guessStart(lines,home);
+    if (p) take(p);
+  });
+  world.firstLanes([...aboutHome()]).then(lanes=>{
+    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}));
+    if (p?.y!==undefined && !(pass.start && Math.hypot(p.x-pass.start.x,p.z-pass.start.z)<15 && Math.cos(p.yaw-pass.start.yaw)>.995)) take(p);
+    if (p?.y!==undefined) pass.lanes={...p,at:Math.round(performance.now())};
   });
 }
+const closeBy=(keys,{x,z})=>new Set([...keys].filter(k=>gapTo(x,z,...k.split(',').map(Number))<NEAR_BY));
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
   if (!arriveAt) {
@@ -446,13 +455,13 @@ function enter() {
   if (entry) {
     if (!entry.cut && performance.now()-startedAt>LONG*1000) {
       entry.cut=true;
-      entry.tiles=new Set([...entry.tiles].filter(k=>gapTo(arriveAt.x,arriveAt.z,...k.split(',').map(Number))<NEAR_BY));
+      entry.tiles=closeBy(entry.tiles,arriveAt);
     }
     return entry;
   }
   if (!guessed?.sure) {
     // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
-    guessed={start:guessed?.start ?? null,sure:true};
+    guessed={start:guessed?.start ?? null,lanes:guessed?.lanes ?? null,sure:true};
     world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);
     world.awaited=tilesOnFlat(arriveAt);
   }
@@ -755,7 +764,7 @@ if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon
   geo:(x,z)=>toGeo(x+home.x,z+home.z,origin),
   get state() {return state;},
   settled:()=>state==='play',
-  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null,guessed:guessed?.seen ?? null};},
+  get entry() {return entry && {...entry,start:arriveAt,guess:guessed?.start ?? null,lanes:guessed?.lanes ?? null,guessed:guessed?.seen ?? null};},
   stats:()=>({...world.stats(),latency:world.latency,props:instancer.stats(),patches:horizon.patches.size,patchFails:horizon.failed.size,patchError:horizon.lastError,
     calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,ms:Math.round(performance.now()-startedAt),opened}),
 };
