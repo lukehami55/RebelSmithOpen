@@ -101,6 +101,13 @@ export function createField(base,distances) {
   return {
     base:sample,
     curbStep,
+    // Where a kerb comes down for a drive or a ramp the ground beside it bends within a stride: outlines need more corners there (mesh.js).
+    bent:(x,z)=>{
+      const d=distances.curb(x,z);
+      if (d<-.3 || d>.7) return false;
+      const o=distances.open(x,z);
+      return o>-.6 && o<1.6;
+    },
     // The same with nothing lowered.
     kerbStep:(x,z)=>CURB*reachAt(x,z,distances.curb(x,z)),
     // Roadway lies on the base; everything else stands a curb above it nearby.

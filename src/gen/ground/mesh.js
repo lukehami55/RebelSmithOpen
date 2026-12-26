@@ -60,18 +60,25 @@ function untouched(region,w,n,c,cols,rows) {
 
 // Every outline gets a vertex where it crosses the finest lattice any ground piece is cut on, worked out the same way from
 // either side of it: two pieces that meet then share every vertex along the joint, and no crack opens where heights bend.
-const JOINT=2000;
-function densify(region) {
+const JOINT=2000,FINE=500;
+/** bent(x,z): says where heights bend within a stride (field.js); there the lattice is four times as fine. It asks only the place, so both sides agree.
+ * cell, ox, oz: edges along the lines of this grid are left as they are. */
+function densify(region,bent=null,cell=0,ox=0,oz=0) {
   return region.map(ring=>{
     const out=[];
     for (let i=0;i<ring.length;i++) {
       const a=ring[i],b=ring[(i+1)%ring.length];
       out.push(a);
+      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) continue;
       // From the lower end, so a joint walked either way gives one set of points.
       const flip=a.X>b.X || a.X===b.X && a.Y>b.Y,p=flip?b:a,q=flip?a:b,cuts=[];
       for (const [u,v] of [['X','Y'],['Y','X']]) {
         const lo=Math.min(p[u],q[u]),hi=Math.max(p[u],q[u]);
-        for (let k=Math.floor(lo/JOINT)+1;k*JOINT<hi;k++) {const t=(k*JOINT-p[u])/(q[u]-p[u]);cuts.push(t);}
+        const step=bent?FINE:JOINT;
+        for (let k=Math.floor(lo/step)+1;k*step<hi;k++) {
+          const t=(k*step-p[u])/(q[u]-p[u]);
+          if (k*step%JOINT===0 || bent((p.X+(q.X-p.X)*t)/SCALE,(p.Y+(q.Y-p.Y)*t)/SCALE)) cuts.push(t);
+        }
       }
       cuts.sort((m,n)=>m-n);
       const list=cuts.map(t=>({X:Math.round(p.X+(q.X-p.X)*t),Y:Math.round(p.Y+(q.Y-p.Y)*t)}));
@@ -84,12 +91,12 @@ function densify(region) {
 
 /**
  * Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. joint:false for a sheet that
- * meets no other ground piece (far water): its outline is not cut on the joint lattice.
+ * meets no other ground piece (far water): its outline is not cut on the joint lattice. bent: as densify takes it.
  */
-export function meshRegion(region,bounds,cell,{joint=true}={}) {
+export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
   const s=new Surface(cell);
   if (!region.length) return s;
-  if (joint && cell>=JOINT/1000) region=densify(region);
+  if (joint && cell>=JOINT/1000) region=densify(region,bent);
   const c=Math.round(cell*SCALE);
   const [w,n,e,so]=bounds.map(v=>Math.round(v*SCALE));
   const cols=Math.round((e-w)/c),rows=Math.round((so-n)/c);
@@ -97,11 +104,13 @@ export function meshRegion(region,bounds,cell,{joint=true}={}) {
     const x0=w+i*c,z0=n+j*c,a=s.vertex(x0,z0),b=s.vertex(x0+c,z0),d=s.vertex(x0,z0+c),f=s.vertex(x0+c,z0+c);
     s.i.push(a,d,b,b,d,f);
   };
+  const cut=joint && cell>=JOINT/1000;
   const leaf=part=>{
     for (const {outer,holes} of toPolygons(part)) {
-      const flat=[],starts=[],ids=[];
-      for (const ring of [outer,...holes]) {
-        if (ring!==outer) starts.push(flat.length/2);
+      const flat=[],starts=[],ids=[],rings=[outer,...holes];
+      // Cutting drops the corners of a dead straight edge: they are set again, but not along the cells' own lines, where the next cell has none.
+      for (const ring of cut?densify(rings,bent,c,w,n):rings) {
+        if (ids.length) starts.push(flat.length/2);
         for (const p of ring) {flat.push(p.X/SCALE,p.Y/SCALE);ids.push(s.vertex(p.X,p.Y));}
       }
       const tri=earcut(flat,starts);
@@ -181,10 +190,10 @@ export function mergePackets(list) {
   return out;
 }
 
-/** Vertical skirt below a region's outline, hiding sub-centimetre seams. */
+/** Vertical skirt below a region's outline, hiding sub-centimetre seams. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth. */
 export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false}={}) {
   const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
-  for (const ring of region) for (let i=0;i<ring.length;i++) {
+  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length];
     const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
     const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;

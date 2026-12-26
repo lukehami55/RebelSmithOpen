@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateGround} from './index.js';
-import {skirtPacket} from './mesh.js';
+import {meshRegion,skirtPacket} from './mesh.js';
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
@@ -149,8 +149,23 @@ test('a tile is closed deep below its outer edge, and only a little inside',()=>
   const {position}=skirtPacket(rectRegion([0,0,1000,500]),[0,0,1000,1000],1000,'ground',field,{depth:.4,edge:8});
   const drop=[];
   for (let k=0;k<position.length;k+=12) drop.push([position[k+2],position[k+5],Math.round((position[k+1]-position[k+10])*10)/10]);
-  assert.equal(drop.length,4);
+  assert.ok(drop.length>=4);
   for (const [a,b,d] of drop) assert.equal(d,a===500 && b===500?.4:8);
+});
+
+test('where a kerb comes down the ground bends with it, and no wall of earth stands out over it',()=>{
+  // Heights as beside a drive: down over 1.3 m, along an edge at z = 10.3.
+  const dip=(x)=>{const t=Math.max(0,Math.min(1,(Math.abs(x-15.2)-2)/1.3));return .15*t*t*(3-2*t);};
+  const field={height:x=>dip(x),normal:(x,z,o=[])=>{o[0]=o[2]=0;o[1]=1;return o;},bent:x=>Math.abs(x-15.2)<3.7};
+  const bounds=[0,0,32,32],region=rectRegion([0,10.3,32,32]),mesh=meshRegion(region,bounds,4,{bent:field.bent}),{position}=skirtPacket(region,bounds,4,'ground',field,{depth:.4,edge:8});
+  const edge=[];
+  for (let k=0;k<mesh.p.length;k+=2) if (Math.abs(mesh.p[k+1]-10.3)<1e-6) edge.push(mesh.p[k]);
+  edge.sort((a,b)=>a-b);
+  // Between its corners the ground's edge runs straight: nowhere more than two centimetres off the kerb.
+  for (let i=1;i<edge.length;i++) for (let t=0;t<=1;t+=.1) {const x=edge[i-1]+(edge[i]-edge[i-1])*t;assert.ok(Math.abs(dip(edge[i-1])*(1-t)+dip(edge[i])*t-dip(x))<.02,`x ${x}`);}
+  const walls=new Set();
+  for (let k=0;k<position.length;k+=12) if (Math.abs(position[k+2]-10.3)<1e-4 && Math.abs(position[k+5]-10.3)<1e-4) walls.add(position[k].toFixed(3)).add(position[k+3].toFixed(3));
+  assert.deepEqual([...walls].map(Number).sort((a,b)=>a-b),edge.map(x=>+x.toFixed(3)));
 });
 
 // A street along z=128 as an aerial shows it: asphalt, then on the right a pale walk, and `behind` past that.

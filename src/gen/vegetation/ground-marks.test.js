@@ -169,3 +169,14 @@ test('a tree id names its place',()=>{
   assert.ok(Math.hypot(x+123.456,z-78.91)<.04);
   assert.equal(treePlace('b:12'),null);
 });
+
+test('the paving knows its own edge to a hand, however the street lies on the grid',()=>{
+  for (const at of [100,100.2,100.45,100.7,100.95]) for (const turn of [0,.4]) {
+    // Paved where d < 0: a straight edge through (at, 100).
+    const nx=Math.cos(turn),nz=Math.sin(turn),d=(x,z)=>(x-at)*nx+(z-100)*nz,c=cover();
+    for (let r=0;r<c.size;r++) for (let k=0;k<c.size;k++) {const cell=(c.bounds[2]-c.bounds[0])/c.size;c.data[(c.size*c.size*2+r*c.size+k)*4+2]=d(c.bounds[0]+(k+.5)*cell,c.bounds[1]+(r+.5)*cell)<0?0:255;}
+    const tile={cover:c,clearance:(x,z)=>Math.max(0,d(x,z)),openGround:d};
+    markGround(tile,{trees:[],rings:[]});
+    for (const q of [-1.2,-.3,0,.3]) {const {edge}=marksAt(tile.cover,at+nx*q,100+nz*q);assert.ok(Math.abs(edge-q)<.1,`${at} ${turn} ${q} ${edge}`);}
+  }
+});

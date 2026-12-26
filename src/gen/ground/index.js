@@ -298,7 +298,7 @@ export function* groundSteps(tile) {
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
+      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>surfacePacket(meshRegion(piece,bounds,cell,{bent:field.bent}),material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):rock && material==='ground'?(x,z)=>field.height(x,z,level)-rock.drop(x,z):null}),{open:region===regions.road,edges:stony});
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
@@ -312,7 +312,7 @@ export function* groundSteps(tile) {
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
   for (const g of regions.flats) {
     if (g.kind!=='flat') continue;
-    const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
+    const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
