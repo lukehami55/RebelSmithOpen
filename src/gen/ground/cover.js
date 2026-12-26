@@ -206,6 +206,8 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
+  // The ground's own green beside the roads (verge.js); crowns and shade hide it.
+  if (step===1 && tile.surfaceAt) for (let i=0;i<data.length;i++) if (data[i]===CANOPY || data[i]===SHADE) veg[i]=NaN;
   // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
   // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
   inherit(grid,woods,rest,i=>{
@@ -220,7 +222,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
     woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
   const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,fields,woods,beach,marsh,
     warm,lum,veg,span,paved,texture,fresh,cast,condition,surfaceAt:tile.surfaceAt}):null;
-  return {grid,condition,lie,verge,finish};
+  return {grid,condition,lie,verge,finish,green:veg};
 }
 
 // Keep coherent differences that a vote on broad land-cover classes loses.
@@ -550,7 +552,7 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
 // swale. Use the finished road outline so the band follows junctions too.
 // Only the cover weights change. No new geometry or continuous ditch on
 // the height field; the actual survey determines where the low spots are.
-export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
+export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance,beside=null) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
   const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
@@ -564,7 +566,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
     const i=offset+r*cols+k,d=road.data[i],cls=data[i];
     const wide=highway?.data[i];
-    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
+    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest && d>6 || cls>=CLASS.sand) continue;
     const x=w+k+.5,z=n+r+.5;
     // A walk, driveway, lot or other intervening surface ends the shoulder.
     if (clearance(x,z)<=d-1) continue;
@@ -574,28 +576,35 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const fall=Math.max((west+east+north+south)*.25-y,made && !wide?(made(x-3,z)+made(x+3,z)+made(x,z-3)+made(x,z+3))*.25-made(x,z):-1);
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
-    const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
+    const low=ramp(fall,-.06,.18),turf=!arid && cls<=CLASS.forest,grassy=turf && !wide;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
-    const town=grassy && mown?mown.town(x,z):0,soft=.7-.25*town;
-    // Wider where they pull off, a hand where nobody does, the same on both sides of a tile's seam.
-    const [X,Z]=fixedOf(x,z,tile.origin),pull=.85+.45*Math.sin(X*.061+1.3*Math.sin(Z*.043))*Math.sin(Z*.057+.7);
-    const width=grassy?(1-.25*low)*(1-.7*town)*(town<.4?pull:1):1.3+.65*low;
+    const town=grassy && mown?mown.town(x,z):0,yard=grassy && mown?Math.min(1,Math.max(0,mown.home(x,z)/2)):0,soft=(.7-.25*town)*(1-.6*yard);
+    // How wide it lies bare there and how thin the grass behind it stands: verge.js.
+    const seen=beside?.at(x,z),thin=(seen?.thin ?? .5*Math.exp(-d/2.5))*(1-.5*town)*(1-yard);
+    const width=grassy?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      const cut=(1-ramp(d,2.5,3.7))*(1-town),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      // (Along the lesser roads that is once or twice a year: there it stands nearly up to the grit.)
+      const mow=seen && seen.slow?1.1:2.5,cut=(1-ramp(d,mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
       put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
+    }
+    // Salt, grit and the plough: what grows next to the paving is thin and half of it straw, and the earth shows between.
+    if (turf) {
+      const v=Math.round(a[o]*thin*.72);
+      a[o]-=v;a[o+1]+=v;
+      condition[o/4]=Math.round(condition[o/4]*(1-.5*thin));
     }
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town));
+    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
-    const ditch=bank*(1-stone),keep=1-stone-ditch;
+    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*.3*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
-      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:arid && t===0?ditch:0));
+      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:t===0?(arid?ditch:0)+earth:0));
     }
   }
 }

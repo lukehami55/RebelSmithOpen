@@ -73,6 +73,24 @@ export function overgrown(tile,photo) {
     return lived?closed>.92 && lawn<.04:bare<.25;
   };
 }
+const GAP=2;
+/**
+ * What the laser says of brush: (x,z) -> 0 nothing there over ground it reached, up to 1 a thicket, or null where it says nothing (no survey,
+ * or crowns so dense that it hardly saw the ground). Over a square of five metres; bare stems in winter give back one beam in twenty.
+ */
+export function brushSeen(cells) {
+  if (!cells?.brush) return ()=>null;
+  const {bounds:[w,n],cols,rows,bare,brush}=cells;
+  return (x,z)=>{
+    const i=Math.floor(x-w),j=Math.floor(z-n);
+    if (i<GAP || j<GAP || i>=cols-GAP || j>=rows-GAP) return null;
+    let low=0,high=0;
+    for (let b=j-GAP;b<=j+GAP;b++) for (let a=i-GAP,o=b*cols+a;a<=i+GAP;a++,o++) {low+=bare[o];high+=brush[o];}
+    if (low+high<14 || low<6 && high<2) return null;
+    const share=high/(low+high);
+    return Math.max(0,Math.min(1,(share-.025)/.06));
+  };
+}
 const CLOSE=2.5;
 /** What stands under crowns, for the brush: the crowns the photograph shows and those the survey measured, gaps of a few steps closed (there
  *  the ground is grown up as well). The shape of a canopy, at a metre: {grid, seg: {mask}, depth, wood}. */

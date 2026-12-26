@@ -137,3 +137,16 @@ test('two tiles lay the same blocks along their edge',()=>{
   const shared=edge.filter(v=>has.has(v)).length;
   assert.ok(edge.length>=5 && shared===edge.length,`${shared} of ${edge.length}`);
 });
+
+test('a wall mapped as dry stone is laid in stones along its line, open at a road, the same from both tiles',()=>{
+  const flat=()=>100,wall={points:[[60,250],[60,262]]},at=(n,surfaceAt=()=>'ground')=>made({...tile(0,n,flat),surfaceAt,vectors:{stoneWalls:[wall]}});
+  const stones=r=>r.instances.filter(p=>p.kind.startsWith('rock.laid')).flatMap(p=>Array.from({length:p.count},(_,k)=>[...p.data.slice(k*12,k*12+7)]));
+  const all=[...stones(at(0)),...stones(at(256))];
+  assert.ok(all.length>50 && all.every(([x,y])=>Math.abs(x-60)<2.2 && y>99.8 && y<101.2));
+  const longer=made({...tile(0,100,flat),vectors:{stoneWalls:[wall]}});
+  assert.deepEqual(stones(longer).map(String).sort(),all.map(String).sort());
+  assert.ok(at(0).colliders.length && !stones(at(0,(x,z)=>z>252?'road':'ground')).some(p=>p[2]>253));
+  const {position,index}=at(0).meshes[0],[a,b,c]=[...index.slice(6,9)].map(i=>[...position.slice(i*3,i*3+3)]);
+  assert.ok((b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])>0,'the top faces up');
+  assert.equal(made({...tile(0,0,flat),vectors:{stoneWalls:[]}}).instances.length,0);
+});
