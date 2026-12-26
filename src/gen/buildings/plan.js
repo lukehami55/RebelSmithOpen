@@ -45,7 +45,7 @@ import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
-import {churchEnd} from './sanctuary.js';
+import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
@@ -169,7 +169,7 @@ export function planBuildings(tile) {
     else if ((/^(stadium|grandstand)$/.test(b.kind) || bowl(b,tile) || arena(b,tile)) && !b.parts && b.area>700) b.parts=[{...b,part:true,parentId:b.id,height:b.height || (b.levels?b.levels*3.8:13)}];
   const list=[...(tile.vectors.nearBuildings ?? tile.vectors.buildings)],have=new Set(list.map(key));
   for (const b of tile.vectors.buildings) if (!have.has(key(b))) list.push(b);
-  const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs);
+  const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs,false,tile.vectors.zones);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
   const records=[];
@@ -261,7 +261,8 @@ export function planBuildings(tile) {
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
-  trade(records,tile.vectors.places ?? []);
+  // A congregation's own place record must not turn its hall into a shop.
+  trade(sites.size?records.filter(r=>!r.worship):records,tile.vectors.places ?? []);
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -688,6 +689,8 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
       p.ringDoor={x,z,dirX:e.nx,dirZ:e.nz};
     }
   }
+  if (kind==='church' && !p.parts && p.portalEdge==null && f.area<=2200)
+    p.front=naveEnd(p,r.face.sides);
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
   p.garage=garageOf(p);

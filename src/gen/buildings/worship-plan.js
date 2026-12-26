@@ -117,6 +117,29 @@ function naveOf(p,dec) {
   return out;
 }
 
+// A modest ridge lantern on a traditional gabled nave. A well sampled
+// bare roof, an explicit tower or even a low measured peak takes priority.
+function ridgeLantern(p,solids) {
+  // A congregation can predate nearby homes. Only the hall's own
+  // construction year justifies applying the modern pitch threshold.
+  const {b,obs,reg}=p,year=p.f.year || p.built?.year;
+  if (!solids?.length || b.holes?.length || spireEvidence(b,obs) ||
+      !p.worship?.parish && !(year && year<1945) || obs?.density>=.7 && !obs.uncertainTip) return;
+  const s=solids[0];
+  if (s.type!=='gable' || s.rot || s.slope<(p.f.year>=1980?.65:.43)) return;
+  const k=s.axis==='u'?0:1,j=1-k,a=s.rect,len=a[k+2]-a[k],width=a[j+2]-a[j];
+  if (width<7 || width>24 || len<1.12*width) return;
+  const r=Math.min(1.6,Math.max(.8,width*.095)),c=[(a[0]+a[2])/2,(a[1]+a[3])/2];
+  const front=p.front%2===k?p.front:p.score[k]>=p.score[k+2]?k:k+2;
+  c[k]+=(front<2?1:-1)*(len/2-r*2.6);
+  const [x,z]=reg.frame.world(...c);
+  if (!inside(x,z,b.outer) || edgeDistance(x,z,b.outer)<r*1.5) return;
+  if (obs?.density>=.7 && Math.hypot(x-obs.uncertainTip.x,z-obs.uncertainTip.z)>4) return;
+  const peak=ridgeOf(s);
+  if (solids.some(q=>ridgeOf(q)>peak+.5)) return;
+  return {kind:'cross',form:'lantern',x,z,r,base:peak-r*1.65,y:peak+1.65*r,rise:2.9*r,inferred:true};
+}
+
 export function worshipHall(p,g) {
   const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
   const whole=p.obs?.good && !b.holes?.length && p.f.area<=4500 && !crowns[top]?decompose(reg.local):null,mixed=naveOf(p,whole?.coverage>=(reg.orthogonal?.9:.96)?whole:null);
@@ -160,6 +183,10 @@ export function worshipHall(p,g) {
   }
   const height=pitch?.eave ?? wallTop(p,floor)-floor;
   const pieces=topPieces(top,b,height,pitch?.solids,p,floor);
+  if (top==='cross' && !pieces.length) {
+    const q=ridgeLantern(p,pitch?.solids);
+    if (q) pieces.push(q);
+  }
   // A raised sanctuary can occupy just one wing. Seat the dome on that
   // measured deck if it overlaps the drum, keeping its full skirt visible.
   const crown=pieces[0];

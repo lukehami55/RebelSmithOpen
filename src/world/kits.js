@@ -45,7 +45,7 @@ const list=[
       try {
         return await loadLidar(lidar,tile.bounds,tile.origin,{signal:wait.signal,limit:mend?60000:15000,
           buildings:tile.vectors.nearBuildings,
-          worship:[...worshipSites(tile.vectors.nearBuildings ?? [],tile.vectors.places,null,true)]
+          worship:[...worshipSites(tile.vectors.nearBuildings ?? [],tile.vectors.places,null,true,tile.vectors.zones)]
             .filter(([,style])=>['cross','spire','onion'].includes(style.top)).map(([b])=>b.id),
           upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}

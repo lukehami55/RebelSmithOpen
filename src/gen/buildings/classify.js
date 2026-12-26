@@ -74,7 +74,6 @@ export function classify(f) {
   if (shop) return shop;
   if (RETAIL.test(kind)) return retail(f,ratio);
   if (COMMERCIAL.test(kind)) return floors>=3?'office':retail(f,ratio);
-  if (zone.religious && area>240 && homely!==true) return 'church';
   if (zone.education && area>420) return 'school';
   if (zone.medical && area>700) return 'office';
   if (f.downtown && !zone.residential && area>120) return floors>=5?(hashy(f)<.55?'office':'midrise'):'mainstreet';

@@ -7,6 +7,7 @@ import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
 import {finishOf} from './finishes.js';
+import {OPEN} from './openings.js';
 import {WALL} from './style.js';
 import {archStyle} from './sanctuary.js';
 import {horizonTops} from './parts-horizon.js';
@@ -347,4 +348,91 @@ test('a tight approach leaves no wide unsupported portico',()=>{
     for (let i=0;i<v.length;i+=3) if (v[i+2]<-12 && v[i+1]>2.6 && v[i+1]<6) width.push(Math.abs(v[i]));
   }
   assert.ok(width.length && Math.max(...width)<3.7);
+});
+
+test('a named congregation can own an untagged hall without a steeple or a private yard',()=>{
+  const a={...rectangle(12,26),kind:'',height:6};
+  const pin={category:'baptist_place_of_worship',name:'Main Street Baptist Church',confidence:.92,x:0,z:14.5};
+  const t=site();t.vectors.buildings=t.vectors.nearBuildings=[a];t.vectors.places=[pin];
+  const p=planBuildings(t).buildings[0];
+  assert.equal(p.kind,'church');
+  assert.equal(p.worship.top,'cross');
+  assert.equal(p.design,undefined);
+  assert.equal(p.garage,null);
+  const second={...rectangle(12,20,0,26),kind:'',id:'b'};
+  assert.equal(worshipSites([second,a],[pin]).size,0);
+  assert.equal(worshipSites([a,second],[pin]).size,0);
+});
+test('the nave uses the public gable even beside a closer cross street',()=>{
+  const t=site(),b={...rectangle(30,14),kind:'church',height:8,roofShape:'gabled'};
+  t.vectors.buildings=t.vectors.nearBuildings=[b];
+  t.vectors.roads=[road([[-80,-11],[80,-11]]),road([[-32,-70],[-32,70]],{id:'end'})];
+  const p=planBuildings(t).buildings[0];
+  assert.equal(p.front,2);
+  assert.ok(p.door.dirX<-.95);
+  assert.equal(p.garage,null);
+});
+
+test('a business, a tagged house and a rented unit keep their own use',()=>{
+  const a={...rectangle(14,25),kind:''},q={category:'church',name:'Neighborhood Church',x:0,z:0,confidence:.94};
+  for (const kind of ['house','school','fire_station','retail','apartments']) assert.equal(worshipSites([{...a,kind}],[q]).size,0);
+  for (const name of ['Church Street Apartments','Temple Dental','Parish Hall','Chapel Hill School',"Church’s Chicken"]) {
+    assert.equal(worshipSites([{...a,name}],[]).size,0);
+  }
+  assert.equal(worshipSites([a],[q,{x:0,z:3,confidence:.94,category:'grocery_store',name:'Grocer'}]).size,0);
+});
+test('one named campus selects a sanctuary, leaving its rectory and hall alone',()=>{
+  const t=site(),hall={...rectangle(16,24),kind:'',roofShape:'gabled'},annex={...rectangle(18,20,27),kind:'',id:'annex'};
+  const home={...rectangle(14,15,-21),kind:'house',id:'home'};
+  t.vectors.zones=[{...rectangle(100,90),subtype:'religious',name:'Saint Luke Parish'}];
+  t.vectors.places=[{x:0,z:18,name:'Saint Luke Lutheran Church',confidence:.88,category:'church'}];
+  t.vectors.buildings=t.vectors.nearBuildings=[home,annex,hall];
+  const plan=planBuildings(t);
+  assert.deepEqual(plan.buildings.filter(p=>p.kind==='church').map(p=>p.id),[hall.id]);
+  assert.equal(plan.byId.get(hall.id).worship.top,'cross');
+});
+
+test('a traditional nave can carry a repeatable small lantern only with inconclusive coverage',()=>{
+  const t=fixture({kind:'church',name:'First Baptist Church'},30,14),p=hydrate(t.buildingPlan.buildings[0]);
+  const pieces=()=>worshipHall(p,{mean:0,hi:0}).pieces;
+  const [q]=pieces();
+  assert.equal(q.form,'lantern');
+  assert.ok(q.inferred && q.r<=1.6);
+  assert.deepEqual(pieces(),[q]);
+  p.obs={density:1.8,good:false};
+  assert.deepEqual(pieces(),[]);
+  p.obs.uncertainTip={x:q.x+10,z:q.z};
+  assert.deepEqual(pieces(),[]);
+  p.obs.uncertainTip={x:q.x,z:q.z};
+  assert.deepEqual(pieces(),[q]);
+  p.obs={density:.25,good:false};
+  assert.deepEqual(pieces(),[q]);
+  p.b.roofShape='flat';
+  assert.deepEqual(pieces(),[]);
+});
+
+test('the age of neighbouring houses cannot date a broad parish roof',()=>{
+  const t=fixture({kind:'church',name:'First Baptist Church'},38,23),p=hydrate(t.buildingPlan.buildings[0]);
+  const pieces=()=>worshipHall(p,{mean:0,hi:0}).pieces;
+  p.built={year:1990};
+  assert.equal(pieces()[0]?.form,'lantern');
+  p.f.year=2004;
+  assert.deepEqual(pieces(),[]);
+});
+
+test('a vestibule covering the nave end has one visible entrance at the planned walk',()=>{
+  const t=fixture({kind:'church',height:8},16,24);
+  const b=t.vectors.buildings[0];
+  b.outer=[[-8,-12],[8,-12],[8,-5],[6,-5],[6,12],[-6,12],[-6,-5],[-8,-5]];
+  b.area=316;
+  t.buildingPlan=planBuildings(t);
+  const p=t.buildingPlan.buildings[0],out=generateBuildings(t),doors=[];
+  assert.deepEqual(out.meta.errors,[]);
+  for (const m of out.meshes) if (m.material==='bldgOpening') {
+    const a=m.extra.aOpen.array;
+    for (let i=0;i<a.length;i+=16) if (Math.floor(a[i+2]/256)%32===OPEN.entrance)
+      doors.push([(m.position[i*3/4]+m.position[i*3/4+3])/2,m.position[i*3/4+2]]);
+  }
+  assert.equal(doors.length,1);
+  assert.ok(Math.hypot(doors[0][0]-p.door.x,doors[0][1]-p.door.z)<.15);
 });
