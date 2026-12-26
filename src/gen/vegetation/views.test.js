@@ -41,8 +41,8 @@ test('trees that stand apart on mown grass get no brush, a wood does, and among 
   assert.ok(overgrown(tile([house(44,62)]),shut)(32,40,rim));
 });
 
-test('the vines and shoots of a wood edge turn before the crowns, a third of the vines scarlet',()=>{
+test('the vines and shoots of a wood edge turn before the crowns, one vine in eight scarlet',()=>{
   const seeds=Array.from({length:200},(_,i)=>shrubSeed('vine',(i+.5)/200)),red=seeds.filter(s=>Math.floor(s)===2).length;
-  assert.ok(red>60 && red<76 && seeds.every(s=>s%1<.46 && s>=2));
-  assert.ok(shrubSeed('mantle',.99)%1<.8 && Math.floor(shrubSeed('mantle',.99))===3);
+  assert.ok(red>16 && red<32 && seeds.every(s=>s%1<.46 && s>=2));
+  assert.ok(shrubSeed('mantle',.99)%1<.8 && Math.floor(shrubSeed('mantle',.99))===9);
 });
