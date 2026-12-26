@@ -42,7 +42,7 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
 const PLACE='mat2 vegTurn=mat2(cos(iPlace.w),-sin(iPlace.w),sin(iPlace.w),cos(iPlace.w));\n';
 // A grown tree or bush (grove.js): the whole turns in its yaw say which; the eye is taken into its own frame, for bands that face it.
 /** How much more of a tree stays with distance while it is bare: many fine twigs, for few grown large are strokes of a brush. */
-export const WOOD_STAYS='1.6';
+export const WOOD_STAYS='2.6';
 /** In leaf the sprays reach a little further than they grew: a summer crown closes. */
 export const LEAF_FULL='.1';
 const PLACE_GROVE=`float vegYaw=iPlace.w-floor(iPlace.w/6.2831853)*6.2831853;
@@ -142,7 +142,14 @@ if (vegLeafy<=0.) {vWire*=vegG;vegG=min(1.,vegG*50.);}
 #else
 float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 #endif`,
-  'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);\nvegG*=vegShare(vegFraction,(iScale.x+iScale.y+iScale.z)/3.,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);`,
+  'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);
+float vegBig=(iScale.x+iScale.y+iScale.z)/3.,vegMade=vegShare(vegFraction,vegBig,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);
+vegG*=vegMade;
+// Within a few steps a leaf is seen for what it measures: there a card is no larger than its leaves should be, whatever the plant was scaled by.
+if (vegLeafy>0.) {
+  vec3 vegAt=vegRoot.xyz*iScale.xyz;vegAt.xz=vegTurn*vegAt.xz;
+  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.6,.9),1.,smoothstep(3.,9.,distance(uEye,vegAt+iPlace.xyz)));
+}`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
@@ -309,7 +316,10 @@ vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
 vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
 // Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
 float vegPin=vNeedle.x*vLeaf.a;
-vegGloss=1.-.65*vegPin;vegFine_=max(vegFine_,.6*vegPin);
+vegGloss=1.-.65*vegPin;
+// Those one stands beneath or beside show their shaded side: against the crown beyond they are the dark ones, in photographs a third of its light.
+float vegClose=vLeaf.a*(1.-smoothstep(3.,10.,length(vViewPosition)));
+vegGloss*=1.-.6*vegClose;diffuseColor.rgb*=1.-.35*vegClose;vegThrough*=1.-.35*vegClose;vegFine_=max(vegFine_,.6*vegPin);
 diffuseColor.rgb*=mix(vec3(1.),vec3(.76,.84,1.08),vegPin);`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
@@ -355,7 +365,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-41'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-51'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

@@ -18,6 +18,9 @@ export function breathe() {
 }
 
 const LONGEST=1000; // ms
+/** How often a worker says what it has under way (worker.js), ms. */
+export const BEAT=2000;
+const LOST=5; // looks
 export class Turns {
   constructor({order=etaTo,clock=()=>performance.now(),alarm=(f,ms)=>setTimeout(f,ms)}={}) {
     this.order=order;
@@ -38,6 +41,19 @@ export class Turns {
     this.until=0;
     clearTimeout(this.timer);this.timer=null;
     this.next();
+  }
+  /** Where the player is now, and whether they still wait for tiles (player.owed). */
+  told(player) {this.player=player;this.next();}
+  /**
+   * Called every second or two, between messages. A piece is one go of plain work, or the unpacking of one file: whoever still has the turn
+   * after so many looks, though the worker was free to hear each of them, has lost it. It goes on to the next.
+   */
+  look() {
+    if (!this.running || this.seen!==this.began || this.holder!==this.running) {this.holder=this.running;this.seen=this.began;this.looks=0;return false;}
+    if (++this.looks<LOST) return false;
+    this.running=null;
+    this.next();
+    return true;
   }
   /** The piece is done. */
   rest() {
@@ -69,12 +85,16 @@ export class Turns {
     if (this.running || !this.ready.length) return;
     const left=this.easy?this.until-this.clock():0;
     if (left>0) {this.timer ??= this.alarm(()=>{this.timer=null;this.next();},left);return;}
-    let best=0,least=Infinity;
+    let best=-1,least=Infinity;
     // As the world orders them: at speed a tile beside the way waits behind the tiles on it (job.way false).
     this.ready.forEach(({job},i)=>{
-      const t=(job.priority?.() ?? this.priority(job))-(job.begun?1.5:0);
-      if (t<least) {least=t;best=i;}
+      const due=job.priority?.() ?? this.priority(job),t=due-(job.begun?1.5:0);
+      // Someone waits to be let in and this tile is none of theirs (arrival.js: theirs are due before nought): it lies where it is, or it
+      // takes a core from those on other workers. What is read of a survey may be for several, and goes on.
+      if (this.player.owed && !job.priority && due>=0) return;
+      if (best<0 || t<least) {least=t;best=i;}
     });
+    if (best<0) return;
     const [entry]=this.ready.splice(best,1);
     entry.job.signal?.removeEventListener('abort',entry.abort);
     this.running=entry.job;
