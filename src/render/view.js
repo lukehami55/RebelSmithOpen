@@ -45,7 +45,7 @@ export function createView(canvas,settings,tier) {
   // listeners know when a frame used more than just the main camera.
   const drawn={type:'viewdrawn',camera,secondary:false};
   scene.onBeforeRender=(renderer,scene,eye)=>{if (eye!==camera || eye.isArrayCamera) drawn.secondary=true;};
-  let composer=null,ao=null,veil=null,skyState=null;
+  let composer=null,ao=null,light=null,veil=null,skyState=null;
   const sent=new WeakSet();
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
@@ -60,7 +60,7 @@ export function createView(canvas,settings,tier) {
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
     const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68});
     env.uMirror.value=1;
-    const light=meter();
+    light=meter();
     composer.addPass(light.pass);
     composer.addPass(new EffectPass(camera,streetMirror(camera,glow),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
@@ -78,6 +78,8 @@ export function createView(canvas,settings,tier) {
     renderer,scene,camera,
     /** The ambient occlusion pass (high tier), or null: a game may ease it off when the card cannot keep up. */
     get ao() {return ao;},
+    /** For tools: calls back once with (renderer, target) while the next frame is still light, not a picture. High tier only. */
+    tap(back) {if (light) light.pass.tap=back;},
     light(sky) {
       skyState=sky;
       scene.environmentIntensity=.8;
