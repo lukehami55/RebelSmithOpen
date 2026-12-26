@@ -155,8 +155,10 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
   vec3 hue=c<1.5?mix(mix(vec3(.74,.55,.15),vec3(.74,.36,.11),min(tone,1.)),vec3(.55,.18,.095),max(tone-1.,0.))
     :c<2.5?mix(mix(vec3(.7,.43,.13),vec3(.62,.19,.095),min(tone,1.)),vec3(.42,.105,.09),max(tone-1.,0.))
     :c<3.5?mix(mix(vec3(.62,.57,.17),vec3(.7,.49,.13),min(tone,1.)),vec3(.47,.28,.115),max(tone-1.,0.))
-    :c<4.5?mix(mix(vec3(.48,.34,.14),vec3(.42,.23,.105),min(tone,1.)),vec3(.31,.185,.095),max(tone-1.,0.)):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r);
-  if (c<7.5) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
+    :c<4.5?mix(mix(vec3(.48,.34,.14),vec3(.42,.23,.105),min(tone,1.)),vec3(.31,.185,.095),max(tone-1.,0.)):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):c<8.5?mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r)
+    // Brush: olive, dull gold and leather, one in ten a rusty red.
+    :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.4,.4,.17),vec3(.48,.37,.15),min(tone,1.)),vec3(.36,.24,.13),max(tone-1.,0.));
+  if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
