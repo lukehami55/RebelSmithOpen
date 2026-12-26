@@ -78,7 +78,7 @@ export function mainstreetFinish(p,random,width) {
   // three had arched heads. Keep one draw per frontage, without
   // consuming another number from the stream that places the doors.
   const year=p.f.year || p.built?.year;
-  if (p.massing.storeys>=2 && (year?year<1940:p.f.cornice || p.era==='old')) {
+  if (p.massing.storeys>=2 && (year?year<1940:p.f.cornice)) {
     for (const [i,f] of fronts.entries()) {
       if (!BRICKY.test(f.look)) continue;
       const draw=((p.f.seed+i*5)>>>0)%13;
