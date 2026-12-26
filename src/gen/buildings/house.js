@@ -217,7 +217,7 @@ export function buildHouse(sink,p,tile,ctx) {
     }
   }
   const sites=[];
-  if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
+  if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,base,style,seed,reveal,floorLow:-.3,random,trimKind,trimColour,anchors});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
   if (flue) chimney(sink,{flue,place,d,style,base,seed,year:p.built?.year ?? 1975});
@@ -274,7 +274,7 @@ export function settle(p,site) {
   if (!design.measured) return {design:headroom(design),floor};
   const want=p.obs.ground+p.lift;
   floor=Math.max(site.doorGrade+.12,Math.min(site.floor+.45,Math.max(site.floor-.3,want)));
-  const d=Math.max(-1.1,Math.min(1.1,want-floor));
+  const d=Math.max(-1.1,Math.min(site.hi-site.lo>.6?2.65:1.1,want-floor));
   if (Math.abs(d)>.01) design={...design,eave:design.eave+d,solids:design.solids.map(s=>s.porch && !s.found || s.brow?s:s.found?solid({...s,eave:Math.max(2.32,s.eave+d)}):raise(s,d))};
   return {design:headroom(design),floor};
 }
@@ -335,7 +335,7 @@ function entry(o) {
 }
 
 // Doors and windows in an exposed lower storey on sloping sites.
-function walkout(sink,{sites,faces,place,grade,style,seed,reveal,trimKind,trimColour,random,anchors}) {
+function walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,random,anchors}) {
   for (const face of faces) for (const q of face.spans) {
     if (!q.ground || q.s1-q.s0<3) continue;
     const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),F=place.face(face.line),l=face.line;
@@ -353,6 +353,19 @@ function walkout(sink,{sites,faces,place,grade,style,seed,reveal,trimKind,trimCo
       const full=g<-2.15,y=full?Math.max(g+.05,-2.5):Math.max(g+.45,-1.25),top=-.38,h=full?Math.min(2.02,top-y):top-y;
       if (h<.4) continue;
       if (anchors.some(a=>a.side===face.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+.9 && (a.top ?? 0)<1)) continue;
+      // A drive cutting into the hill under the house is stronger evidence
+      // than the garden doors we would otherwise put on a daylight basement.
+      if (g< -2.56 && g> -3.3 && (q.s1-q.s0)/n>3.15 && tile.surfaceAt &&
+          [1,3].every(d=>{
+            const [x,,z]=F(s,0,d);
+            return tile.surfaceAt(x,z)==='driveway';
+          }) && Math.abs(grade(face,s-1.36)-grade(face,s+1.36))<.22) {
+        const sill=Math.max(grade(face,s-1.36),grade(face,s+1.36))+.04;
+        sites.push({side:face.side,u:l.u+l.ru*s,v:l.v+l.rv*s,w:2.72,top:-.25});
+        pane(sink,F,s,sill,2.72,2.1,OPEN.garage,style.trim,seed,.12);
+        apron(sink,F,s,sill,2.72,'garage');
+        continue;
+      }
       const slider=full && i===Math.floor(n/2),w=slider?1.8:full?1:.85,hh=slider?h:Math.min(h,full?1.15:.7),yy=slider?y:y+h-hh;
       sites.push({side:face.side,u:l.u+l.ru*s,v:l.v+l.rv*s,w,top:-.3});
       pane(sink,F,s,yy,w,hh,slider?OPEN.patio:full?OPEN.hung:OPEN.slider,style.frame,seed,reveal);

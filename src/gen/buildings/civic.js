@@ -12,9 +12,10 @@ import {solid} from './roof.js';
 import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
+import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
-import {groundAtFront,mainFront,plinth} from './retail.js';
+import {hallFloor,mainFront,plinth} from './retail.js';
 import {lettering,number,ownName} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
@@ -37,7 +38,7 @@ import {courtPrisms} from './parts-roof.js';
 import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
-  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=Math.max(groundAtFront(tile,edges,g)+.08,g.hi-.8);
+  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hallFloor(p,tile,edges,g);
   const A=Math.abs(area(ring)),top=wallTop(p,floor),h=top-floor,{code,colour,metal,pal,roof}=p.finish;
   const W=reg.box[2]-reg.box[0],D=reg.box[3]-reg.box[1];
   const measured=!b.holes?.length && measuredPitch(p,floor,{over:.15,least:3}),pitchedRoof=measured || metal && !b.holes?.length && !p.f.courts && !p.obs?.good && reg.orthogonal && reg.local.length<=8 && Math.min(W,D)<38;
@@ -107,9 +108,28 @@ export function schoolGym(p,random) {
   return {w:Math.min(30,(r[2]-r[0])*.45),d:Math.min(24,(r[3]-r[1])*.7),u:r[0]+(r[2]-r[0])*(random()<.5?.27:.73),v:(r[1]+r[3])/2};
 }
 
+// Finish a short rise beyond the portico. Stop before a curb, another
+// building or a parking space. The landing and treads belong to the shell.
+function entranceSteps(sink,e,s,half,y,tile) {
+  const start=1.18,from=y-.025,to=d=>tile.height(...e.at(s,d));
+  if (from-to(start)<.23) return;
+  const layout=layFlight(from,to,start);
+  if (!layout.n || layout.n>7 || layout.rise>MAX_RISE) return;
+  half=Math.min(1.4,half+.12);
+  for (const x of [s-half,s,s+half]) for (const d of [.5,start,layout.end+.2]) {
+    const point=e.at(x,d);
+    if (Math.abs(tile.height(...point)-to(d))>.24 ||
+        /^(road|curb|parking|water|building|driveway)$/.test(tile.surfaceAt?.(...point))) return;
+  }
+  const colour=rgb('#b4b0a6'),low=Math.min(to(.35),layout.foot)-.24;
+  box(sink.buf('bldgTrim'),e.F,s-half,s+half,low,from,.01,start,colour,[FINISH.concrete,0],'b');
+  sink.colliders.push({kind:'stairs',type:'prism',y0:low,y1:from,ring:[e.at(s-half),e.at(s+half),e.at(s+half,start),e.at(s-half,start)]});
+  flight(sink,{F:e.F,s,half,from,to,start,layout,colour,rail:layout.n>=2});
+}
+
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
 export function buildCivic(sink,p,tile,ctx,hall=null) {
-  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? Math.max(groundAtFront(tile,edges,g)+.12,g.hi-.8);
+  const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? hallFloor(p,tile,edges,g);
   const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
   const floors=isSchool(p) && p.obs?.good?schoolRows(h):Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
@@ -137,7 +157,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
-    const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
+    // On a slope keep a bay centred on the landing sampled by hallFloor.
+    const count=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2)));
+    const n=e===front && g.hi-g.lo>.6 && count>=4?count|1:count,w=e.len/n,mid=Math.floor(n/2);
     const main=e===front && (n>2 || (church || p.branch || p.clinic) && e.len>=8),service=!main && e.role==='rear' && e.len>9;
     const lobbyBank=main && school && grouped && e.len>12 && fh>=2.5 && !coveredAt(p,e,e.len/2);
     const centre=main && (grouped && (church || lobbyBank) || p.clinic && n%2===1);
@@ -180,6 +202,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
+        if (!porch && g.hi-g.lo>.6) {
+          const sill=sink.lastPane?.F===e.F && sink.lastPane.s===s?sink.lastPane.y:floor+.02;
+          entranceSteps(sink,e,s,half,sill,tile);
+        }
         const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.some(q=>!q.inferred);
         let hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
@@ -205,7 +231,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (columns) porticoColumns(bt,e.F,columns,depth,cap,frame);
         else if (!tight && !covered) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
-          box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
+          const footing=g.hi-g.lo>.6?Math.min(floor-.6,tile.height(...e.at(u,2.56))-.22):floor-.6;
+          box(bt,e.F,u-.22,u+.22,footing,cap+.01,2.3,2.75,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
             box(bt,e.F,u-.3,u+.3,floor-.5,floor+.38,2.22,2.83,frame,[FINISH.concrete,0],'d');
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
@@ -275,7 +302,7 @@ export function nameBoard(sink,e,{s,w,y,o},text,colour,most=.5) {
 }
 
 export function buildChurch(sink,p,tile,ctx) {
-  const {reg,seed}=p,g=gradeAlong(tile,reg.ring),hall=worshipHall(p,g),{floor,height:eave}=hall;
+  const {reg,seed}=p,g=gradeAlong(tile,reg.ring),hall=worshipHall(p,g,hallFloor(p,tile,ringEdges(reg.ring,p),g)),{floor,height:eave}=hall;
   worshipTops(sink,p,hall);
   if (!hall.nave) return buildCivic(sink,{...p,finish:{...p.finish,...p.finish.church}},tile,ctx,hall);
   // The shared roadside monument planner owns detached congregation signs.

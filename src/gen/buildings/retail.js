@@ -182,13 +182,56 @@ function serviceBays(sink,p,e,{floor,top,pal,seed,random,r,grade}) {
 }
 /** Concrete to just above grade, then the wall's own finish up to the floor, or up to a shop's own lower doorstep. */
 export function plinth(sink,e,tile,base,floor,code,colour,seed,top,{s0=0,s1=e.len,to=floor}={}) {
-  let hi=-Infinity;
-  for (let i=0;i<=4;i++) {const [x,z]=e.at(e.len*i/4,.3);hi=Math.max(hi,tile.height(x,z));}
+  let hi=-Infinity,lo=Infinity;
+  for (let i=0;i<=4;i++) {
+    const h=tile.height(...e.at(s0+(s1-s0)*i/4,.3));
+    hi=Math.max(hi,h);lo=Math.min(lo,h);
+  }
+  if (to-lo>.8 && s1-s0>2.6) {
+    // Course the foundation in level runs. The siding steps down with it.
+    const n=Math.max(1,Math.round((s1-s0)/4.2)),w=(s1-s0)/n;
+    const stone=rgb('#97928a'),at=s=>tile.height(...e.at(s,.35));
+    let left=at(s0);
+    for (let i=0;i<n;i++) {
+      const a=s0+w*i,b=a+w,s=(a+b)/2,right=at(b),ground=at(s);
+      const lower=Math.min(left,right,ground);
+      left=right;
+      const cap=Math.min(to,Math.max(base+.05,lower+.57));
+      wallQuad(sink,e,a,b,base,cap,WALL.block,stone,seed,{top,floor});
+      if (cap>=to) continue;
+      wallQuad(sink,e,a,b,cap,to,code,colour,seed,{top,floor});
+      if (w<2.6 || to-ground<1.15 || e.role==='front' && Math.abs(s-e.len/2)<2.2) continue;
+      const grade=Math.max(ground,at(s-.75),at(s+.75)),drop=to-grade;
+      if (drop<1.15) continue;
+      const entry=e.role==='rear' && i===Math.floor(n/2) && drop>2.54 && drop<3.4 &&
+        Math.abs(grade-ground)<.16 && !/building|road|water/.test(tile.surfaceAt?.(...e.at(s,1.2)));
+      const h=entry?2.08:drop>2?1.08:.42;
+      pane(sink,e.F,s,entry?grade+.04:to-.37-h,entry?1.03:1.24,h,
+        entry?OPEN.service:drop>2?OPEN.punched:OPEN.slider,[.135,.137,.13],seed,.13);
+    }
+    return;
+  }
   const y=Math.max(base+.05,Math.min(to,hi+.22));
   wallQuad(sink,e,s0,s1,base,y,WALL.concrete,rgb('#8f8b84'),seed,{top,floor});
   if (to>y) wallQuad(sink,e,s0,s1,y,to,code,colour,seed,{top,floor});
 }
 export {mainFront};
+// A hall on a bank can be entered at one end and open a storey lower
+// at the other. The public door determines which grade the floor follows.
+export function hallFloor(p,tile,edges,g) {
+  const church=p.kind==='church',shed=p.kind==='warehouse',rise=church?.3:shed?.08:.12;
+  const f=edges[p.portalEdge] ?? mainFront(edges);
+  if (!f || g.hi-g.lo<=.6 || p.wharf || p.storage || p.parts || p.trade) {
+    return church?Math.max(g.mean+rise,g.hi-.5):Math.max(groundAtFront(tile,edges,g)+rise,g.hi-.8);
+  }
+  const mid=f.len/2,s=shed && p.door?.s!=null?p.door.s:mid;
+  const jamb=Math.min(.95,s,f.len-s),at=u=>tile.height(...f.at(u,.4)),walk=at(s);
+  const landing=Math.min(walk+.15,Math.max(walk,at(s-jamb),at(s+jamb)));
+  // An unmeasured roof still needs clearance above the uphill wall.
+  const cut=p.obs?.good?Infinity:Math.max(1.5,p.massing.height-1.35);
+  return Math.max(g.hi-cut,landing+rise);
+}
+
 export function groundAtFront(tile,edges,g) {
   const f=mainFront(edges);
   if (!f) return g.mean;
