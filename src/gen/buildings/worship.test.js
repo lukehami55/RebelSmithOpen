@@ -437,3 +437,13 @@ test('a vestibule covering the nave end has one visible entrance at the planned 
   assert.equal(doors.length,1);
   assert.ok(Math.hypot(doors[0][0]-p.door.x,doors[0][1]-p.door.z)<.15);
 });
+
+test('a default steep gable cannot justify a steeple on a low elongated hall',()=>{
+  const tops=(height,length)=>{
+    const t=fixture({kind:'church',height,name:'First Baptist Church'},length,12);
+    return worshipHall(hydrate(t.buildingPlan.buildings[0]),{mean:0,hi:0}).pieces;
+  };
+  assert.deepEqual(tops(3.2,26),[]);
+  assert.equal(tops(5,26)[0]?.form,'lantern');
+  assert.equal(tops(3.2,16)[0]?.form,'lantern');
+});
