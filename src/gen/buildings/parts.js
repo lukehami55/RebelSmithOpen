@@ -17,7 +17,7 @@ import {gradeAlong,groundAt,neighbourClearance} from './site.js';
 import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
 import {FADE} from './shell.js';
-import {lettering,ownName} from './signs.js';
+import {against,lettering,ownName} from './signs.js';
 import {crownSign} from './crown-sign.js';
 import {nameBoard} from './civic.js';
 import {planStation,stationFront} from './trades.js';
@@ -385,7 +385,7 @@ export function buildParts(sink,p,tile,ctx) {
       if (a && list[a.solid]===s && o.e.i===a.edge && o.ground && a.s>o.s0 && a.s<o.s1) {
         if (a.s-a.half>o.s0) classicalWall(to,{...o,s1:a.s-a.half});
         if (a.s+a.half<o.s1) classicalWall(to,{...o,s0:a.s+a.half});
-        porticoWall(to,o,a);
+        porticoWall(to,o,a,stone);
         portico(to,o.e,a,floor,o.y1,stone,tile);
       } else civicWing(to,{...o,formal:Boolean(a)});
     }
@@ -560,7 +560,7 @@ function nameOver(sink,p,list,walls,doors,floor) {
     if (w.sign) {
       // Carved along the frieze, on a smooth run of it.
       const q=w.sign;
-      lettering(sink,w.edge.F,q.s,q.y+q.h*.12,q.h*.75,name,[.13,.12,.11],q.w,q.o,.1);return;
+      lettering(sink,w.edge.F,q.s,q.y+q.h*.12,q.h*.75,name,against(q.backing,[.13,.12,.11]),q.w,q.o,.1);return;
     }
     if (!d || w.edge.len<8 || s.y1-d.y-d.h<1.6) continue;
     nameBoard(sink,w.edge,{s:d.s,w:Math.max(3,d.w*1.8),y:floor+d.y+d.h+.38,o:1.9},name,[.08,.08,.085],.45);

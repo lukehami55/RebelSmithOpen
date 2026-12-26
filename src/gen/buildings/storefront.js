@@ -5,7 +5,7 @@ import {box,polygon} from './mesh.js';
 import {pane,OPEN,shopPane} from './openings.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
-import {lettering} from './signs.js';
+import {against,lettering} from './signs.js';
 import {hashString} from '../../core/rng.js';
 import {layouts} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -26,10 +26,10 @@ export function signColours(t,seed=0) {
   const r=t?.brand?recipeById(t.brand):null;
   if (r) {
     const field=hasMark(r.id)?marks[r.id][1]:r.panel ?? r.panel2 ?? (luminance(rgb(r.ink))>.25?'#2a2a2c':'#f1efe8');
-    return {field:rgb(field),ink:rgb(r.ink),cloth:rgb(r.awning ?? r.trim)};
+    return {field:rgb(field),ink:against(rgb(field),rgb(r.ink)),cloth:rgb(r.awning ?? r.trim)};
   }
   const k=t?.text?hashString(t.trade?`${t.text} ${seed}`:t.text):seed*7919,[a,b]=FIELDS[k%FIELDS.length];
-  return {field:rgb(a),ink:rgb(b),cloth:CLOTH[(k>>>5)%CLOTH.length]};
+  return {field:rgb(a),ink:against(rgb(a),rgb(b)),cloth:CLOTH[(k>>>5)%CLOTH.length]};
 }
 
 /** A face frame along the line from (s,o) a to b, seen from its outer side. */
@@ -173,7 +173,7 @@ export function paintedWall(sink,e,t,{y0,top,seed,at}) {
   if (h<1.1 || w<4) return null;
   const {field,ink}=signColours(t,seed),y=top-.7-h,dull=c=>mix(c,[.42,.33,.27],.22),T=sink.buf('bldgTrim');
   sheet(T,e.F,s-w/2,s+w/2,y,y+h,.012,dull(field),PAINT);
-  const k=name(sink,e.F,t,s,y+.12,y+h-.12,w-.5,dull(ink),.03,{h:.95,min:.24});
+  const k=name(sink,e.F,t,s,y+.12,y+h-.12,w-.5,against(dull(field),dull(ink)),.03,{h:.95,min:.24});
   if (k) recordSign(sink,e.F,s-w/2,s+w/2,y,y+h,.03,0,t.text);
   return [s-w/2-.6,s+w/2+.6,y-.2];
 }
@@ -201,6 +201,7 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
   const S=(s,y,o=0)=>F(s,yy0+y*uy-o*uo,o0+y*uo+o*uy),mid=(s0+s1)/2;
   const field=stripe && Math.min(s1-s0-.6,Math.max(1.6,(s1-s0)*.62));
   if (field) sheet(T,S,mid-field/2,mid+field/2,l*.12,l*.9,.012,cloth,x);
+  ink=against(cloth,ink);
   const k=name(sink,S,t,mid,l*.1,l*.92,field?field-.1:(s1-s0)*.88,ink,.03,{h:.46});
   if (k) recordSign(sink,F,s0,s1,y0-val,y1,depth,depth,t.text,'awning');
   // A plain valance often repeats it small.
@@ -246,7 +247,7 @@ export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,re
   }
   if (!t) return {cover:'',y:b0+bh+.12};
   const letters=painted?ink:luminance(wall)>.2?[[.03,.03,.032],[.36,.02,.025],[.02,.07,.26],[.03,.16,.07]][k%4]:[.88,.85,.77];
-  const size=name(sink,F,t,mid,b0+.02,b0+bh-.02,w*.84,r && !painted && Math.abs(luminance(rgb(r.ink))-luminance(wall))>.12?rgb(r.ink):letters,o+(painted?.02:.06),{h:(mark?.7:.5)*big});
+  const size=name(sink,F,t,mid,b0+.02,b0+bh-.02,w*.84,against(painted?field:wall,r && !painted?rgb(r.ink):letters),o+(painted?.02:.06),{h:(mark?.7:.5)*big});
   if (size) recordSign(sink,F,s0+w*.08,s1-w*.08,b0+.08,b0+bh-.03,o+.02,0,t.text);
   // Goose-neck lamps reach over the letters.
   if (!r && k%2 && room>bh+.45) for (let i=0,n=Math.max(2,Math.round(w/2.1));i<n;i++) {

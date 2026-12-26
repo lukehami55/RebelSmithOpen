@@ -144,8 +144,8 @@ function ridgeLantern(p,solids) {
   return {kind:'cross',form:'lantern',x,z,r,base:peak-r*1.65,y:peak+1.65*r,rise:2.9*r,inferred:true};
 }
 
-export function worshipHall(p,g) {
-  const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top,floor=Math.max(g.mean+.3,g.hi-.5);
+export function worshipHall(p,g,floor=Math.max(g.mean+.3,g.hi-.5)) {
+  const {reg,b}=p,top=(p.worship ?? worshipStyle(b)).top;
   const whole=p.obs?.good && !b.holes?.length && p.f.area<=4500 && !crowns[top]?decompose(reg.local):null,mixed=naveOf(p,whole?.coverage>=(reg.orthogonal?.9:.96)?whole:null);
   const gabled=top!=='flat' && !crowns[top] && !(p.obs?.good && p.obs.flat) && b.roofShape!=='flat';
   const dec=gabled && reg.orthogonal && !b.holes?.length && p.f.area<=2200?decompose(reg.local):null;
