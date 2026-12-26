@@ -1,6 +1,6 @@
 // Only complete worker packets cross visits. Use the exact local frame:
 // meshes, controls and the surface index contain local coordinates.
-import {tiles,WRITE_BUDGET} from './tile-store.js';
+import {patches,tiles,WRITE_BUDGET} from './tile-store.js';
 import {samePhotos} from '../data/imagery.js';
 import {VERSION} from './tile-version.js';
 import {gapToBox} from './arrival.js';
@@ -45,7 +45,7 @@ export class PacketCache {
       if (keys) this.keys=new Set(keys);
       if (key && this.keys) {
         this.keys.add(key);
-        if (this.keys.size>2*tiles.count) this.keys=null; // fall back to normal reads on long trips
+        if (this.keys.size>2*(tiles.count+patches.count)) this.keys=null; // fall back to normal reads on long trips
       }
     };
   }
@@ -62,6 +62,30 @@ export class PacketCache {
       return {db,packet:record.packet};
     }
     return {db};
+  }
+
+  /** A patch of far country as an earlier visit made it, or null. It is kept as a tile is: for one generator, release and frame, a week. */
+  async patch(map,origin,key,options) {
+    if (!VERSION || !globalThis.indexedDB) return null;
+    const [db,release]=await Promise.all([patches.open(),map.knownRelease()]);
+    if (!db || !release) return null;
+    const id=packetKey(VERSION,release,origin,key,options);
+    if (this.keys && !this.keys.has(id)) return null;
+    const record=await patches.get(id);
+    return record && Date.now()-record.saved<WEEK?record.packet:null;
+  }
+  /** Is it likely there? (a hint: nothing waits for the store to say so) */
+  hasPatch(release,origin,key,options) {return Boolean(VERSION && release && this.keys?.has(packetKey(VERSION,release,origin,key,options)));}
+
+  /** The page has it first; what is kept of it is the far country about a place, not along a drive. */
+  deliverPatch(release,origin,options,message,buffers,player) {
+    const {key,patch}=message,size=buffers.reduce((n,b)=>n+b.byteLength,1e5);
+    if (!VERSION || !release || !this.port || !patch.complete || Math.hypot(player.vx,player.vz)>=FAST || this.pending+size>WRITE_BUDGET) {postMessage(message,buffers);return;}
+    postMessage(message);
+    try {
+      this.port.postMessage({key:packetKey(VERSION,release,origin,key,options),size,saved:Date.now(),packet:patch,patch:true},buffers);
+      this.pending+=size;
+    } catch {this.port=null;}
   }
 
   deliver(db,release,origin,options,packet,buffers,player) {

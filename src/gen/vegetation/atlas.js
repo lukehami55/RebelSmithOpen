@@ -1,5 +1,5 @@
-// Bakes near models into an impostor atlas: one array layer for each individual that stands anywhere near (as many as there is room for,
-// made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
+// Bakes near models into an impostor atlas: one array layer for each individual that stands anywhere near (there is room for all,
+// each is made when the first of it is planted), AZIMUTHS x ELEVATIONS frames: colour + cover, and the object-space normal (octahedral), depth toward the
 // frame's camera (so the impostor can correct parallax between frames) and occlusion; and of the tree bare the share of the sky its wood and
 // twigs hide, and in a second channel its limbs alone.
 import {WINTER} from './model.js';
@@ -71,10 +71,11 @@ void main() {
     if (cover<mix(.5,dot4,max(vegFine(vUvw.xy,vNeedle.x),.35))) discard;
   }`:''}
   ${grown?'if (false':'if (t.a<.5+step(.1,vUvw.z-floor(vUvw.z+.5))*.7*smoothstep(.78,.36,turned)'}) discard;
-  float first=0.;
+  float first=0.,held=1.;
   ${grown?`// Which leaves lie first and which last (sprays.js), as far as a texel still tells: how much of sun and sky finds each (glsl.js LIGHT).
-  if (vTone.y>.5) first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).b-.2)*1.25,0.,1.);`:''}
-  colour=uMode<.5?vec4(sqrt(t.rgb*uDye*(1.+first)),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+.6*first),0.,1.));
+  // And a whole twig is held to the sun or edge-on to it: from afar that is most of the light and dark in a crown (a: each its own).
+  if (vTone.y>.5) held=.65+.7*vNeedle.y,first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).b-.2)*1.25,0.,1.);`:''}
+  colour=uMode<.5?vec4(sqrt(t.rgb*uDye*(held*(1.+1.9*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.2*first),0.,1.));
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 // 2x2 resolve weighted by coverage.

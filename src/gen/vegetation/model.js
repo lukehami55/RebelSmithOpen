@@ -63,7 +63,7 @@ const WAYS=(()=>{
 })();
 
 /** One individual: {quads (sorted), height, radius}. */
-export function growModel(form,variant=0,crowns=false) {
+export function growModel(form,variant=0) {
   const kind=KINDS[form],[H,R]=FORM_SIZE[form],tree=growSkeleton(kind,{H,R},variant),{nodes,foot}=tree,random=rng(tree.seed+5),out=new Quads(),shade=new Shade(H,R);
   const sprays=placeSprays(tree,kind,random);
   for (const s of sprays) shade.add(add(s.p,s.dir,s.l*.5),s.l*s.w*.55);
@@ -71,7 +71,7 @@ export function growModel(form,variant=0,crowns=false) {
   wood(out,tree,kind,shade,random);
   leaves(out,sprays,kind,shade,random,R);
   boughs(out,tree,kind,sprays,shade,random);
-  if (kind.make==='broad' && !EVERGREEN.has(form)) (crowns?winterLimbs:winterWood)(out,tree,kind,shade);
+  if (kind.make==='broad' && !EVERGREEN.has(form)) winterWood(out,tree,kind,shade);
   out.list.sort((a,b)=>a.rank-b.rank);
   return {form,variant,quads:out.list,foot,tree};
 }
@@ -160,10 +160,12 @@ export function leaves(out,sprays,kind,shade,random,R) {
 /** A card with its light: which way it is open, tempered by the way it faces (own: how much; needles face every way at once). */
 function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42}) {
   const f=norm(cross(s.right,s.dir)),mid=[(near[1]+tip[1])/2,(near[2]+tip[2])/2,(near[3]+tip[3])/2],up=dot(f,add(mid,[0,1,0],.35))<0?-1:1,c=[];
+  // A slim card shows the middle of its picture, not all of it squeezed: a leaf keeps its shape.
+  const half=.49*Math.min(1,s.w/s.l);
   for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
     const p=add(add(s.p,s.dir,s.l*v),s.right,(u-.5)*s.w),g=v?tip:near,open=norm(add([g[1],g[2]+.12,g[3]],[p[0]/R,0,p[2]/R],.12));
     const n=norm(add(add(open,f,up*own),s.right,(u-.5)*own*1.2));
-    c.push({p,n,u:u?.99:.01,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
+    c.push({p,n,u:.5+(u*2-1)*half,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
   }
   out.put(c,{layer,rank,flex,hold:2+Math.max(0,s.low),flags});
 }
@@ -269,52 +271,42 @@ function wood(out,tree,kind,shade,random) {
 /** From this rank on nothing is drawn of a tree in leaf. */
 export const WINTER=1.3;
 const EVERGREEN=new Set(['liveoak','eucalyptus','pine','tallpine','ponderosa']);
-/** The branches leaves hide, which only a bare tree shows: long shoots, two fingers thick where they start, that leave all smaller limbs by
- *  turns and rise side by side to the crown's edge. Last in the order, so that a tree in leaf never comes to them. */
+/** The branches leaves hide, which only a bare tree shows. They grow as limbs do: each bends out of the way it started and up to the light, wavers,
+ *  and forks on its way; at a fork the lesser arm has two thirds of the width. Last in the order, so that a tree in leaf never comes to them. */
 function winterWood(out,tree,kind,shade) {
-  const {nodes,foot,crown,reach,R}=tree,random=rng(tree.seed+977),layer=LAYER[kind.bark],size=kind.trunk/.25,thick=.021*Math.sqrt(size);
-  const from=nodes.filter(o=>o.parent>=0 && !o.trunk && !o.dead && !o.hub && o.r<.13*size && o.p[1]>foot*.9).map(o=>[o,random()*(o.r>.02?.45:1)]).sort((a,b)=>a[1]-b[1]).slice(0,WINTER_SHOOTS);
-  from.forEach(([o],k)=>{
-    const along=norm(sub(o.p,nodes[o.parent].p)),way=norm([o.p[0],.35*(o.p[1]-foot-crown*.3),o.p[2]]),side=perpendicular(along,random()*6.28);
-    let d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.3+kind.up)),p=o.p,r=Math.min(o.r*.9+.004,thick*(.7+.5*random())),at=0;
-    const step=R*(.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
-    for (let i=0;i<4;i++) {
-      d=norm(add(add(add(d,[0,1,0],.13),way,.06),jitter(random,.13)));
-      const q=add(p,d,step),t=(q[1]-foot)/crown;
+  const {nodes,foot,crown,reach,R}=tree,random=rng(tree.seed+977),layer=LAYER[kind.bark],size=kind.trunk/.25,thick=.021*Math.sqrt(size),room=QUADS-out.list.length;
+  const from=nodes.filter(o=>o.parent>=0 && !o.trunk && !o.dead && !o.hub && o.r<.2*size && o.p[1]>foot*.9).map(o=>[o,random()]);
+  let spent=0;
+  const grow=(o,p,d,r,at,step,n,ao,way,rank,keep)=>{
+    const joints=[],bow=perpendicular(d,random()*6.28),sway=random()*6.28;
+    for (let i=0;i<n && spent<room;i++) {
+      d=norm(add(add(add(add(d,[0,1,0],.05+.09*i),way,.05),bow,.24*Math.sin(sway+i*1.9)),jitter(random,.17)));
+      const q=add(p,d,step*(1-.08*i)),t=(q[1]-foot)/crown;
       if (t>1.02 || Math.hypot(q[0],q[2])>reach(q[1],Math.atan2(q[2],q[0]))*1.04) break;
-      const s=r*.76,c=[],w=perpendicular(d,.7);
+      const s=r*keep,c=[],w=perpendicular(d,.7);
       for (const [m,e,x,v] of [[-1,p,r,at],[1,p,r,at],[1,q,s,at+step],[-1,q,s,at+step]]) c.push({p:add(e,w,m*x),n:d,u:m<0?0:1,v:v/kind.tile,ao,root:e});
-      out.put(c,{layer,rank:WINTER+.6*(k+.5)/from.length,flex:.3,hold:2+Math.max(0,Math.min(p[1],q[1])),flags:FLAG.ribbon});
-      p=q;r=s;at+=step;
+      out.put(c,{layer,rank,flex:.3,hold:2+Math.max(0,Math.min(p[1],q[1])),flags:FLAG.ribbon});spent++;
+      p=q;r=s;at+=step;joints.push([q,d,s,at]);
     }
-  });
+    return joints;
+  };
+  // Arms first, off the thicker limbs, each with three lesser ones; then shoots, each with one, for as long as there is room.
+  const shoot=([o],arm,rank)=>{
+    const along=norm(sub(o.p,nodes[o.parent].p)),way=norm([o.p[0],.35*(o.p[1]-foot-crown*.3),o.p[2]]),side=perpendicular(along,random()*6.28);
+    const d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.15+kind.up*.6)),step=R*(arm?.125+.06*random():.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
+    const r=arm?Math.min(o.r*.8,thick*(1.6+.8*random())):Math.min(o.r*.9+.004,thick*(1.05+.7*random())),joints=grow(o,o.p,d,r,0,step,5,ao,way,rank,arm?.81:.78);
+    for (let k=arm?0:Math.floor(random()*2);k<(arm?4:2);k+=arm?1:9) {
+      const fork=joints[Math.min(k,joints.length-1)];
+      if (!fork || k>=joints.length && k) break;
+      const [p,e,w,at]=fork;grow(o,p,norm(add(e,perpendicular(e,random()*6.28),.75)),w*.68,at,step*.72,arm?4:3,ao,way,rank,.78);
+    }
+  };
+  const arms=from.filter(([o])=>o.r>.028*Math.sqrt(size)).sort((a,b)=>a[1]-b[1]).slice(0,ARMS),taken=new Set(arms.map(a=>a[0])),rest=from.filter(([o])=>!taken.has(o) && o.r<.13*size).map(([o,v])=>[o,v*(o.r>.02?.45:1)]).sort((a,b)=>a[1]-b[1]);
+  arms.forEach((a,k)=>shoot(a,true,WINTER+.2*(k+.5)/arms.length));
+  const most=Math.min(110,rest.length);
+  for (let k=0;k<most && spent<room;k++) shoot(rest[k],false,WINTER+.2+.4*(k+.5)/most);
 }
-const WINTER_SHOOTS=290;
-/** ?look=crowns: the same, but as limbs grow: each bends out of the way it started and up to the light, wavers, and forks once on its way; at a
- *  fork the lesser arm has two thirds of the width. Fewer of them, for as many quads. */
-function winterLimbs(out,tree,kind,shade) {
-  const {nodes,foot,crown,reach,R}=tree,random=rng(tree.seed+977),layer=LAYER[kind.bark],size=kind.trunk/.25,thick=.021*Math.sqrt(size),most=Math.min(135,Math.floor((QUADS-out.list.length)/8));
-  const from=nodes.filter(o=>o.parent>=0 && !o.trunk && !o.dead && !o.hub && o.r<.13*size && o.p[1]>foot*.9).map(o=>[o,random()*(o.r>.02?.45:1)]).sort((a,b)=>a[1]-b[1]).slice(0,most);
-  from.forEach(([o],k)=>{
-    const along=norm(sub(o.p,nodes[o.parent].p)),way=norm([o.p[0],.35*(o.p[1]-foot-crown*.3),o.p[2]]),side=perpendicular(along,random()*6.28),rank=WINTER+.6*(k+.5)/from.length;
-    const grow=(p,d,r,at,step,n,ao)=>{
-      const joints=[],bow=perpendicular(d,random()*6.28),sway=random()*6.28;
-      for (let i=0;i<n;i++) {
-        d=norm(add(add(add(add(d,[0,1,0],.05+.09*i),way,.05),bow,.24*Math.sin(sway+i*1.9)),jitter(random,.17)));
-        const q=add(p,d,step*(1-.08*i)),t=(q[1]-foot)/crown;
-        if (t>1.02 || Math.hypot(q[0],q[2])>reach(q[1],Math.atan2(q[2],q[0]))*1.04) break;
-        const s=r*.78,c=[],w=perpendicular(d,.7);
-        for (const [m,e,x,v] of [[-1,p,r,at],[1,p,r,at],[1,q,s,at+step],[-1,q,s,at+step]]) c.push({p:add(e,w,m*x),n:d,u:m<0?0:1,v:v/kind.tile,ao,root:e});
-        out.put(c,{layer,rank,flex:.3,hold:2+Math.max(0,Math.min(p[1],q[1])),flags:FLAG.ribbon});
-        p=q;r=s;at+=step;joints.push([q,d,s,at]);
-      }
-      return joints;
-    };
-    const d=norm(add(add(add(along,side,.6+.35*random()),way,.55),[0,1,0],.15+kind.up*.6)),step=R*(.085+.075*random()),ao=light(shade.see(add(o.p,d,.6))[0])*.95;
-    const joints=grow(o.p,d,Math.min(o.r*.9+.004,thick*(1.05+.7*random())),0,step,5,ao),fork=joints[Math.min(1+Math.floor(random()*2),joints.length-1)];
-    if (fork) {const [p,e,r,at]=fork;grow(p,norm(add(e,perpendicular(e,random()*6.28),.75)),r*.68,at,step*.72,3,ao);}
-  });
-}
+const ARMS=36;
 
 /** A length of thin branch as one quad: its middle line and its radius; the shader turns it to the eye. */
 export function ribbon(out,a,b,{layer,tile,along,lit,fine=.0045}) {

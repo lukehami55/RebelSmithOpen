@@ -108,7 +108,7 @@ export class Reveal {
   }
   show(tile) {
     // It could not wait to be out of sight: what stands for it melts away (horizon.js) rather than being gone in one frame.
-    if (!this.world.quick && !this.rushed && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
+    if (!this.world.quick && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
     tile.shown=true;
     this.world.late?.delete(tile.key);

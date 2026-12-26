@@ -12,7 +12,7 @@ export function civicFlag(sink,p,tile,e,door,h,canopy=0) {
   for (const delta of offsets) {
     const s=door+delta;
     if (s<-.5 || s>e.len+.5 || p.station && s>start-.6 && s<end+.6) continue;
-    for (const d of [3.9,2.35]) {
+    for (const d of [Math.max(3.9,canopy+.75),2.35]) {
       if (d<canopy+.65) continue;
       const [x,z]=e.at(s,d);
       if (!space.known(x,z) || !/^(ground|hard|grass|lawn)$/.test(tile.surfaceAt(x,z))) continue;

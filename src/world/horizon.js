@@ -284,7 +284,8 @@ export class Horizon {
         else this.drop(key);
       } else if (p.rest && gap<=RINGS[p.level]) {p.rest=false;p.group.visible=true;this.dirty=true;}
     }
-    if (this.queue.length) this.install(this.queue.shift());
+    // Behind the loading screen as much as a frame allows, else one a frame.
+    if (this.queue.length) do this.install(this.queue.shift()); while (quick && this.queue.length && performance.now()-now<6);
     if (this.arriving?.length) this.come();
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
     if (this.dirty || ox!==this.origin[0] || oz!==this.origin[1]) this.paintCover(ox,oz);

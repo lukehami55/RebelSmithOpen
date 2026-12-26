@@ -236,7 +236,11 @@ test('horizon workers can refill during loading without asking again for queued 
   h.update(128,128);
   assert.equal(sent.length,6);
   assert.equal(new Set(sent.map(m=>m.key)).size,6);
-  assert.equal(h.queue.length,1,'installation still takes one patch per frame');
+  assert.equal(h.queue.length,0,'nobody watches yet: as many are put in as the frame allows');
+  h.world.quick=false;
+  h.queue.push(...sent.slice(2,4));
+  h.update(128,128);
+  assert.equal(h.queue.length,1,'in play one a frame');
 });
 
 test('behind the loading screen idle tile workers make distant patches too; busy ones, and any in play, do not',()=>{
@@ -644,21 +648,28 @@ test('the line is idle only when next to nothing is under way and no file waits'
   queue.done(jobs[0]);
   assert.ok(queue.idle);
 });
-test('while the player waits a service that draws its answers is asked for twice as many, and once more for one it owes for long',()=>{
-  const sent=[],queue=new NetQueue(j=>sent.push(j)),host='imagery.geoplatform.gov/NAIP',job=rank=>({host,wants:[{geo:null,rank}]});
-  for (let i=0;i<14;i++) queue.add(job(0));
+test('while the player waits photographs are asked for all at once, heights twice as many, and one owed for long once more',()=>{
+  const sent=[],queue=new NetQueue(j=>sent.push(j)),job=(rank,host='imagery.geoplatform.gov/NAIP')=>({host,wants:[{geo:null,rank}]});
+  for (let i=0;i<38;i++) queue.add(job(0));
   assert.equal(sent.length,6);
-  assert.ok(!queue.twice(sent[0]),'not while playing');
+  assert.ok(!queue.twice(sent[0]) && !queue.keeps(sent[0]),'not while playing');
   queue.tell({x:0,z:0,vx:0,vz:0,waited:true});
-  assert.equal(sent.length,12);
+  assert.equal(sent.length,36);
   assert.ok(!queue.twice(sent[0]),'others are still waiting for their first turn');
-  for (const j of sent.slice(0,3)) queue.done(j);
-  assert.equal(sent.length,14);
+  for (const j of sent.slice(0,2)) queue.done(j);
+  assert.equal(sent.length,38);
   assert.ok(queue.twice(sent[5]));
   queue.add(job(5));queue.add(job(5));
-  assert.equal(queue.lane(host).waiting.length,1);
+  assert.equal(queue.lane(sent[0].host).waiting.length,2);
   assert.ok(queue.twice(sent[5]),'one wanted sooner than those in line goes before them');
   assert.ok(!queue.twice(job(100)),'nobody waits for this one');
+  queue.lane(sent[0].host).second=16;
+  assert.ok(!queue.twice(sent[5]),'so many repeats at a time');
+  assert.ok(queue.keeps(sent[5]),'one under way is seen through');
+  const drawn=sent.length,heights='elevation.nationalmap.gov/3DEP';
+  for (let i=0;i<14;i++) queue.add(job(0,heights));
+  assert.equal(sent.length-drawn,2*queue.lane(heights).limit);
+  assert.ok(!queue.keeps(sent.at(-1)));
 });
 test('a patch that comes into the picture is there bit by bit, and covers the far ring once it is there whole',()=>{
   const p={key:'0:3,-2',level:0,px:3,pz:-2,coming:1000},h=Object.assign(Object.create(Horizon.prototype),{patches:new Map([[p.key,p]]),arriving:[p],uniforms:{coming:{value:Array.from({length:4},()=>new THREE.Vector4())}}});

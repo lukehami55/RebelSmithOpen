@@ -9,7 +9,7 @@ import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,pseudoInfrared} from '../data/imagery.js';
-import {agreedMosaic} from '../data/imagery-store.js';
+import {UNKNOWN,agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
 import {selectBuildings} from '../data/building-footprints.js';
 import {RANK} from '../data/net.js';
@@ -40,9 +40,12 @@ export const PATCH=[1024,4096];
 const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
-/** allow: the stated limit has passed, so a patch may be made without what did not answer. */
+/** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
+ *  be kept for the next visit (world/finished-tiles.js). */
 export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
+  let complete=!allow;
+  const without=()=>{signal.throwIfAborted();complete=false;return null;};
   const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
   // Fields take the crop their tiles will give them; the far ring only says what the map and the picture do.
@@ -50,17 +53,17 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
     // service returns reads as the one that stood.
-    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v ?? null).catch(spare(null)),
+    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water'],rank}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
-  held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source).catch(spare(null)):null;
+  held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source,without).catch(spare(null)):null;
   // The state names what its roads are made of (roads/pavement.js).
   if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([housingFor(bounds,origin,signal).catch(spare(null)),
-    source.roadFacts?.stones(vectors.roads,origin,signal).catch(()=>signal?.throwIfAborted())]);
+    source.roadFacts?.stones(vectors.roads,origin,signal).catch(without)]);
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon,heights[(n*n-1)/2]);
   let fields=null;
@@ -69,7 +72,8 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image)};
+  if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image),complete};
 }
 
 /**
@@ -96,13 +100,13 @@ const heightsOver=(heights,n,[w,north,e])=>(x,z)=>{
 };
 
 // Bridges over the patch, with the heights under the whole of each.
-async function spansOver(vectors,bounds,origin,signal,source=null) {
+async function spansOver(vectors,bounds,origin,signal,source=null,without=()=>signal.throwIfAborted()) {
   const found=bridgeBox(vectors,bounds);
   if (!found) return null;
   // The streets beneath take the widths and lane counts their tiles will give them (road facts), so a bridge's spans and bents are planned
   // alike near and far: without them a freeway reads a lane wider here and its rail bridge turned into a truss until its tile came.
   const under=vectors.roads.filter(r=>overlaps(r.box,found.box));
-  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(()=>signal.throwIfAborted());
+  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(without);
   const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
   for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
   return {found,far:over(await terrariumHeights(coords,14,signal))};

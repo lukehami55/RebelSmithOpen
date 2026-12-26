@@ -9,7 +9,6 @@ import {FORM_SIZE} from './species.js';
 import {LAYER} from './layers.js';
 import {boughOf,gainOf,growOf} from './calibration.js';
 import {grown} from './grow-worker.js';
-import {look} from '../../core/look.js';
 
 const WIDTH=2048,TAU=Math.PI*2;
 export const KIND_TEXELS=4;
@@ -32,7 +31,7 @@ async function growAll(list) {
 
 /** The grown trees and the bushes: a table of models each, for the same shaders. -> {trees, bushes} */
 export async function createGroves({quality='balanced'}={}) {
-  const trees=roster(quality),bushes=bushRoster(quality),models=await growAll([...trees,...bushes].map(o=>({...o,crowns:look.has('crowns')})));
+  const trees=roster(quality),bushes=bushRoster(quality),models=await growAll([...trees,...bushes]);
   return {trees:groveOf(trees,models.slice(0,trees.length),{quads:QUADS,reference:TREE_REFERENCE}),bushes:groveOf(bushes,models.slice(trees.length),{quads:BUSH_QUADS,reference:2})};
 }
 function groveOf(list,models,{quads:QUADS,reference}) {
@@ -160,14 +159,18 @@ void vegTurnTwigs(int model,vec3 eye) {
 // In leaf a card turns about its stem too, but only part of the way, least when it faces the eye or shows its edge: fewer are seen at a slant,
 // where leaves are drawn out into strokes, and none ever jumps as one walks by.
 void vegLean(int model,vec3 eye) {
-  if ((pullFlags&1)==0 || (pullFlags&16)!=0) return;
+  if ((pullFlags&27)!=9) return; // twigs alone: neither flowers, nor stalks and blades, which hang together
   vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,middle=pullRoot.xyz+((pullAt&3)<2?vec3(0.):way),wide=pullPosition-middle;
   vec3 up=normalize(way),to=normalize(eye-pullRoot.xyz),side=cross(up,to);
   float l=length(side),w=length(wide);
-  if (l<.05 || w<1e-4) return;
+  if (l<.01 || w<1e-4) return;
   side/=l;vec3 deep=cross(up,side);
-  float c=dot(wide,side)/w,s=dot(wide,deep)/w,t=-.9*s*c*smoothstep(.05,.35,l);
+  float c=dot(wide,side)/w,s=dot(wide,deep)/w,t=-s*c*smoothstep(.05,.35,l);
   pullPosition=middle+(side*(c*cos(t)-s*sin(t))+deep*(s*cos(t)+c*sin(t)))*w;
+  // And one that points at the eye, or away from it, swings aside on its foot, by the same rule; a whole branch half as far.
+  float k=((pullFlags&4)!=0?-.45:-.9)*l*dot(up,to);
+  vec3 off=pullPosition-pullRoot.xyz;
+  pullPosition=pullRoot.xyz+off*cos(k)+cross(side,off)*sin(k)+side*(dot(side,off)*(1.-cos(k)));
 }
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {
