@@ -117,7 +117,8 @@ function placeSprays(tree,kind,random) {
   }
   // Leaves turn to the light, and at the crown's edge that comes from the side: seen from the street the crown is closed, not a pile of trays.
   const open=p=>{const out=norm([p[0],.5*(p[1]-foot-(H-foot)*.45),p[2]]),far=smooth(.15,.7,Math.hypot(p[0],p[2])/R);return [out[0]*far,out[1]*far,out[2]*far];};
-  const each=kind.leaves/total;
+  // (kind.leaves was counted for cards that stood as they grew; turned to the eye a fifth fewer hide as much, and the sky shows between.)
+  const each=kind.leaves*.8/total;
   let debt=random();
   for (const [i,w] of runs) {
     const o=nodes[i],q=nodes[o.parent],along=norm(sub(o.p,q.p));

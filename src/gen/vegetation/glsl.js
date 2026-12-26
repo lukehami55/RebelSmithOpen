@@ -147,6 +147,10 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   vec3 hue=c<1.5?mix(vec3(.76,.42,.13),vec3(.6,.21,.1),r):c<2.5?mix(vec3(.68,.42,.13),vec3(.57,.17,.095),smoothstep(.2,.8,r)):c<3.5?mix(vec3(.7,.48,.14),vec3(.6,.54,.18),gold)
     :c<4.5?mix(vec3(.44,.26,.115),vec3(.34,.2,.1),r):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r);
   if (c<7.5) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
+#ifdef VEG_GROWN
+  // The light on them and their shine are added apart (LIGHT): the leaf itself is that much deeper.
+  hue=mix(vec3(dot(hue,vec3(.2126,.7152,.0722))),hue,1.22)*.95;
+#endif
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
@@ -247,7 +251,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
   // the way back to the eye).
   float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
-  float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),a=acos(ca),sa=sqrt(1.-ca*ca);
+  float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
   float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);
   back=found*through;
