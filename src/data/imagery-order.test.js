@@ -373,3 +373,10 @@ test('a photograph given up at speed settles nothing: the mosaic stands in once,
   answer=()=>({status:200});
   assert.equal((await source.block(40,0,origin,signal)).survey,'GeoPlatformNAIP');
 });
+
+test('a service that stands in for the first is waited for less long, unless a tile is made again on it',async()=>{
+  const {patienceWith,PREFERRED}=await import('./imagery.js');
+  assert.ok(patienceWith({name:PREFERRED},false)>30000,'slow is not down');
+  assert.ok(patienceWith({name:'USGSNAIPPlus'},false)<20000);
+  assert.equal(patienceWith({name:'USGSNAIPPlus'},true),patienceWith({name:PREFERRED},false));
+});

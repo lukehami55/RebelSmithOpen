@@ -337,9 +337,9 @@ export class World {
     if (!held) this.moved=null;
     else if ([...only].every(k=>this.tiles.has(k) || this.pending.has(k))) {
       const next=overfull([...this.pending.values()].filter(p=>only.has(p.key)),this.workers.length,this.moved ??= new Set());
-      if (next) {this.moved.add(next.job.key);this.handOn(next.job,next.worker,now);}
+      if (next) {this.moved.add(next.race?`race ${next.job.key}`:next.job.key);this.handOn(next.job,next.worker,now,next.race);}
     }
-    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>now-l.at<OVERLAP || void this.workers[l.worker].postMessage({type:'cancel',key:l.key}));
+    if (this.leaving?.length) this.leaving=this.leaving.filter(l=>l.race || now-l.at<OVERLAP || void this.workers[l.worker].postMessage({type:'cancel',key:l.key}));
     const open=list.filter(t=>{
       if (this.tiles.has(t.key) || this.pending.has(t.key) || held && !only.has(t.key)) return false;
       if (!this.wantedAt.has(t.key)) this.wantedAt.set(t.key,now);
@@ -455,10 +455,11 @@ export class World {
     return Boolean(fail && now-fail.since>LIMIT);
   }
   /** An awaited tile goes from its worker to another. The first gives it up only a moment later: by then the other
-   *  has asked for the same photographs, or these requests would be broken off and begun again. */
-  handOn(job,worker,now) {
+   *  has asked for the same photographs, or these requests would be broken off and begun again. race: it keeps it until one
+   *  of the two begins to build. */
+  handOn(job,worker,now,race=false) {
     const {key,tx,tz,way}=job;
-    this.leaving.push({key,worker:job.worker,at:now});
+    this.leaving.push({key,worker:job.worker,at:now,race});
     this.pending.set(key,{...job,worker,stage:'sent'});
     this.workers[worker].postMessage({type:'load',key,tx,tz,way,origin:this.origin,epoch:this.epoch,allow:this.resigned(key,now),stages:STAGED?2:0,arriving:this.quick});
   }
@@ -466,10 +467,15 @@ export class World {
   fromLeft(data,slot) {
     const i=this.leaving?.findIndex(l=>l.key===data.key && this.workers[l.worker]===slot) ?? -1;
     if (i<0 || !/^(stage|failed|tile)$/.test(data.type)) return false;
-    if (data.type==='stage') return true;
+    const [left]=this.leaving.slice(i),other=this.pending.get(data.key);
+    if (data.type==='stage' && !(left.race && data.stage==='build' && other?.worker>=0)) return true;
     this.leaving.splice(i,1);
     if (data.type==='failed') return true;
-    const other=this.pending.get(data.key);
+    if (data.type==='stage') { // it had its turn first after all
+      this.workers[other.worker].postMessage({type:'cancel',key:data.key});
+      other.worker=left.worker;
+      return false;
+    }
     if (other?.worker>=0) this.workers[other.worker].postMessage({type:'cancel',key:data.key});
     return false;
   }
@@ -507,6 +513,12 @@ export class World {
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (slot && this.fromLeft(data,slot)) return;
+    const left=this.leaving?.findIndex(l=>l.race && l.key===data.key) ?? -1;
+    if (left>=0 && (data.type!=='stage' || data.stage==='build')) { // the second worker has begun, or can not
+      const [{worker}]=this.leaving.splice(left,1),p=this.pending.get(data.key);
+      if (data.type==='failed' && p) {Object.assign(p,{worker,stage:'evidence'});return;}
+      this.workers[worker].postMessage({type:'cancel',key:data.key});
+    }
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
       if ((this.failedLog ??=[]).length<500) this.failedLog.push({key:data.key,at:Math.round(performance.now()),message:String(data.message).slice(0,200)});
