@@ -110,3 +110,19 @@ test('the picture draws only the cells in view; shadow maps and other eyes draw 
   assert.equal(mesh.count,6);
   for (let i=0;i<mesh.count;i++) assert.ok(mesh.instanceMatrix.array[i*16+14]>0);
 });
+
+test('a pool none of whose pieces reach a shadow map is not drawn into it',async()=>{
+  const T=await import('three'),{setCascades}=await import('./cascades.js'),geometry=new T.BoxGeometry(),material=new T.MeshBasicMaterial(),eye=new T.PerspectiveCamera(),scene=new T.Scene();
+  const ins=new Instancer(scene,{here:{geometry,material,castShadow:true},there:{geometry,material,castShadow:true},wire:{geometry,material,castShadow:true,wire:true}});
+  const at=x=>new Float32Array([x,0,0,0,1,1,1,0,1,1,1,0]);
+  ins.add('a',[{kind:'here',data:at(3),count:1},{kind:'there',data:at(90),count:1},{kind:'wire',data:at(90),count:1}]);
+  for (let k=0;k<4;k++) ins.update(eye);
+  const maps=[40,150].map(half=>({half,x:0,y:0,w:0,behind:80,light:{shadow:{camera:new T.OrthographicCamera()}}}));
+  setCascades(maps,{x:1,y:0,z:0},{x:0,y:0,z:1},{x:0,y:1,z:0});
+  const into=(kind,k)=>{const mesh=ins.kinds.get(kind).meshes[0],was=mesh.count,cam=maps[k]?.light.shadow.camera ?? {};mesh.onBeforeShadow(null,mesh,eye,cam);const n=mesh.count;mesh.onAfterShadow(null,mesh,eye,cam);assert.equal(mesh.count,was);return n;};
+  assert.deepEqual([into('here',0),into('there',0),into('here',1),into('there',1),into('there',2)],[1,0,1,1,1]);
+  assert.equal(into('wire',0),0);
+  maps[0].x=45;assert.equal(into('there',0),0);
+  maps[0].x=55;assert.equal(into('there',0),1,'as soon as it could reach in');
+  setCascades([],null,null);
+});

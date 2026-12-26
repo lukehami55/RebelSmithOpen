@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.document={};globalThis.location={search:'?qa&look=sky'};
-const THREE=await import('three'),{createSky}=await import('./sky.js'),{SKIES,skyAt}=await import('./sky-kinds.js'),{env}=await import('./environment.js'),{placeSeason,setSeason}=await import('./season.js');
+const THREE=await import('three'),{createSky}=await import('./sky.js'),{SKIES,skyAt}=await import('./sky-kinds.js'),{FILM}=await import('./camera-look.js'),{env}=await import('./environment.js'),{placeSeason,setSeason}=await import('./season.js');
 delete globalThis.document;delete globalThis.location;
 
 test('by day a sky is held at one brightness, and let go toward night and under a storm',async t=>{
@@ -11,7 +11,7 @@ test('by day a sky is held at one brightness, and let go toward night and under 
   placeSeason(40,-90,200);setSeason(.54);
   const sky=await createSky({},new THREE.Scene(),{hour:12.9,lat:40}),u=sky.dome.material.uniforms;
   for (const name in SKIES) {
-    assert.ok(SKIES[name].held>.4 && SKIES[name].held<1.5,name);
+    assert.ok(SKIES[name].held>1 && SKIES[name].held<3.5,name);
     sky.choose({name,mirror:1});
     let last=null;
     for (let h=12.9;h<23.9;h+=.05) {
@@ -21,7 +21,7 @@ test('by day a sky is held at one brightness, and let go toward night and under 
     }
     assert.equal(last,0);
     sky.setHour(12.9,40);
-    assert.ok(u.held.value>.8 && u.level.value===SKIES[name].held);
+    assert.ok(u.held.value>.8 && u.level.value===SKIES[name].held/FILM.gain);
     env.weather.cloud=1;sky.setHour(12.9,40);assert.equal(u.held.value,0);env.weather.cloud=0;
   }
   // What it is evened out by is smooth: no cell of the small copy can be seen in it, not where its ends meet either.

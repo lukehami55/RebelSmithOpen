@@ -3,6 +3,7 @@
 //   lawns   turf that stands up in tufts, and all soft ground, gravel and concrete from scans at their true size (render/textures.js)
 //   leaves  fallen leaves with the shape of leaves (render/season-shade.js)
 //   walls   boards and shingles that throw their shadow only while the sun shines (gen/buildings/shaders)
+//   flecks  the sun finds its way through a crown in many small soft spots (gen/vegetation/impostor.js, render/chunks.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
 //   deep    the same inside crowns, where leaf hides leaf                 (render/chunks.js)
 //   lens    without our blur                                              (render/camera-look.js, this one and the rest)
@@ -12,7 +13,7 @@
 //   cast    a slight tint, as every lens and windscreen has
 //   sky     a white sky is as bright as it is over a real street; under any other its clouds keep their shapes    (render/sky.js)
 //   tone    leaf, paving, concrete and house paint as light as photographs have them once the camera is set for the street (TONES)
-export const PARTS=['lawns','leaves','walls','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
+export const PARTS=['lawns','leaves','walls','flecks','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
 const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky','tone']};
 export function looks(search) {
   const p=new URLSearchParams(search ?? ''),on=new Set();
@@ -27,7 +28,7 @@ export const look=looks(typeof document==='undefined'?'':globalThis.location?.se
  * How much light a surface gives back under the street camera, against what its colour was drawn for (cloud: how bright a broken sky is to the eye): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
-export const TONES={leaf:.75,lawn:.5,road:.85,concrete:.65,paint:.65,cloud:.5};
+export const TONES={leaf:.7,lawn:.55,road:.68,concrete:.6,paint:.76,cloud:.42};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));

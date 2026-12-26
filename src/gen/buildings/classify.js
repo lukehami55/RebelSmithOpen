@@ -74,7 +74,6 @@ export function classify(f) {
   if (shop) return shop;
   if (RETAIL.test(kind)) return retail(f,ratio);
   if (COMMERCIAL.test(kind)) return floors>=3?'office':retail(f,ratio);
-  if (zone.religious && area>240 && homely!==true) return 'church';
   if (zone.education && area>420) return 'school';
   if (zone.medical && area>700) return 'office';
   if (f.downtown && !zone.residential && area>120) return floors>=5?(hashy(f)<.55?'office':'midrise'):'mainstreet';
@@ -97,6 +96,8 @@ export function classify(f) {
     if (near.touching>=1 && area<130 && wid<8.2) return 'rowhouse';
     if (area>400) {
       if (floors>=5) return 'midrise';
+      // Several big ones of a size about one another, low and without a lot of their own, are homes built wall to wall.
+      if (area>560 && near.alike>=3 && area<1500 && lot.parking<=.12 && f.height<11) return 'townhouse';
       if (wid<18.5 && len>27 && ratio>1.75) return f.height>8.6 || lot.parking>.1 || len>75 || wid>15.5?'apartment':'townhouse';
       if (lot.parking>.12 || near.medianArea>430 && area>560) return area>3200 && ratio<2?'school':zone.residential?'apartment':retail(f,ratio);
       if (area>900) return zone.residential?(f.height>6?'apartment':'civic'):area>2600?'warehouse':f.height>7.6?'office':f.dense?'warehouse':'civic';

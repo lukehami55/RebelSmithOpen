@@ -3,6 +3,7 @@
 import {surveyAssets} from '../data/survey-index.js';
 import {patient} from '../data/patience.js';
 import {LidarSource} from '../data/lidar/index.js';
+import {worshipSites} from '../gen/buildings/worship.js';
 import {loadLidar} from '../data/lidar/remote.js';
 import {coarseHeights} from '../data/terrarium.js';
 import {dateAbsences} from '../data/building-dates.js';
@@ -43,7 +44,10 @@ const list=[
       const wait=patient(signal,mend?180000:45000);
       try {
         return await loadLidar(lidar,tile.bounds,tile.origin,{signal:wait.signal,limit:mend?60000:15000,
-          buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
+          buildings:tile.vectors.nearBuildings,
+          worship:[...worshipSites(tile.vectors.nearBuildings ?? [],tile.vectors.places,null,true,tile.vectors.zones)]
+            .filter(([,style])=>['cross','spire','onion'].includes(style.top)).map(([b])=>b.id),
+          upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}
     },
     async evidence(tile,signal,started,mend) {

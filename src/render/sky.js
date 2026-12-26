@@ -3,6 +3,7 @@
 // this one sky, and change with the hour, region and season.
 import * as THREE from 'three';
 import {look} from '../core/look.js';
+import {FILM} from './camera-look.js';
 import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
@@ -143,8 +144,8 @@ vec3 skyColour(vec3 d){
 const TRIAL=look.has('sky');
 const kindOf=name=>TRIAL?{...SKIES[name],...SKIES[name].trial}:SKIES[name];
 const pictureOf=({name,other})=>(SKIES[name].of ?? name)+(TRIAL && other && SKIES[name].two?'2':'');
-/** Exposure (view.js) times the street film's gain (camera-look.js STREET): what a light of one comes to on the film. */
-const BRIM=.92*2.33;
+/** Exposure (view.js) times the film's gain (camera-look.js): what a light of one comes to on the film. Whoever sets the film anew need not touch the sky. */
+const BRIM=.92*FILM.gain;
 /** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */
 function photoOf(next) {
   const {milk=0}=kindOf(next.name),own=PHOTOS[pictureOf(next)];
@@ -214,7 +215,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         float open=texture2D(reading,vec2(.5)).r;
         open=open>.05?open:1.;
         float about=texture2D(wide,vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,0.,1.))*.63661977)).r;
-        c*=pow(level/open*pow(mean/about,.6),held*mix(.3,1.,smoothstep(-.005,.1,d.y)));
+        c*=pow(level/open*pow(mean/about,.6),held*mix(.6,1.,smoothstep(-.005,.1,d.y)));
         // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
         float full=dot(c,vec3(.2126,.7152,.0722))*open*brim-.8;
         if (brim>0. && full>0.) c*=(.8+full/(1.+full))/(.8+full);
@@ -380,7 +381,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held;u.brim.value=TRIAL && kind.held<1?airState.exposure*BRIM*day*(1-cover):0;
+      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);

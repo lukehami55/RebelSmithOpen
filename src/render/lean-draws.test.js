@@ -2,17 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {leanDraws} from './lean-draws.js';
+import {byKin,kin} from './kin.js';
 
 /** three's part and the card's, as far as they are asked. */
 function stage() {
-  const log=[],props=new WeakMap(),program={getUniforms:()=>({setValue:(gl,name)=>log.push(['matrix',name])})},own=new Map();
+  const log=[],props=new WeakMap(),map={range:{cache:[],setValue:(gl,v)=>log.push(['own',v])},skin:{cache:[5]}},program={getUniforms:()=>({map,setValue:(gl,name)=>log.push(['matrix',name])})},own=new Map();
   let bound=null,three=null;
-  const gl={TRIANGLES:4,UNSIGNED_INT:5125,UNSIGNED_SHORT:5123,VERTEX_ARRAY_BINDING:1,getParameter:()=>bound,bindVertexArray(v) {bound=v;},
+  const gl={TRIANGLES:4,TEXTURE0:100,TEXTURE_2D:9,UNSIGNED_INT:5125,UNSIGNED_SHORT:5123,VERTEX_ARRAY_BINDING:1,getParameter:()=>bound,bindVertexArray(v) {bound=v;},
     drawElements:(m,n,t,at)=>log.push(['draw',bound,n,at]),drawElementsInstanced:(m,n,t,at,k)=>log.push(['copies',bound,n,at,k])};
-  const renderer={getContext:()=>gl,info:{render:{frame:1},update() {}},state:{setMaterial:m=>log.push(['side',m.side])},properties:{get(o) {if (!props.has(o)) props.set(o,{});return props.get(o);}},
+  const renderer={getContext:()=>gl,info:{render:{frame:1},update() {}},state:{setMaterial:m=>log.push(['side',m.side]),bindTexture:(type,t,unit)=>log.push(['picture',t,unit])},properties:{get(o) {if (!props.has(o)) props.set(o,{});return props.get(o);}},
     renderBufferDirect(c,s,g,m,o) {
       assert.equal(bound,three,'three finds its own arrays bound');
-      renderer.properties.get(m).currentProgram=program;
+      Object.assign(renderer.properties.get(m),{currentProgram:program,__version:m.version});
       const k=o.isInstancedMesh?o:g;
       if (!own.has(k)) own.set(k,`arrays ${own.size+1}`);
       bound=three=own.get(k);
@@ -70,6 +71,30 @@ test('new buffers, an edited index, another look of a pool: three first',()=>{
   assert.deepEqual(s.ask(pool),['three pool']);
   m.needsUpdate=true;
   assert.deepEqual(s.ask(pool),['three pool']);
+});
+
+test('of a family three sets one; each other is given what is its own, and three finds its own again',()=>{
+  const s=stage(),family={},t=k=>{const x=new THREE.Texture();Object.assign(s.renderer.properties.get(x),{__webglTexture:'skin '+k,__version:x.version});return x;};
+  const [a,b,c]=['a','b','c'].map((n,k)=>named(n,new THREE.InstancedMesh(geometry(),kin(new THREE.MeshBasicMaterial(),family,{range:{value:k},skin:{value:t(n)}}),1)));
+  assert.deepEqual([s.ask(a),s.ask(b),s.ask(c)],[['three a'],['three b'],['three c']],'none is known yet');
+  s.frame();
+  assert.deepEqual(s.ask(a),['three a']);
+  assert.deepEqual(s.ask(b),['own 1','picture skin b 105','copies arrays 2 36 0 1']);
+  assert.deepEqual(s.ask(b),['copies arrays 2 36 0 1'],'put on once');
+  assert.deepEqual(s.ask(a),['own 0','picture skin a 105','copies arrays 1 36 0 1']);
+  s.ask(c);
+  a.receiveShadow=true;
+  assert.deepEqual(s.ask(a),['own 0','picture skin a 105','three a'],'three takes the program to be as it left it');
+  b.receiveShadow=true;b.material.needsUpdate=true;
+  assert.deepEqual(s.ask(b),['three b'],'changed since');
+  c.receiveShadow=true;c.material.kin.own.skin.value.needsUpdate=true;
+  assert.deepEqual(s.ask(c),['own 1','picture skin b 105','three c'].slice(2),'a picture not on the card');
+});
+
+test('a family is drawn together, where its first would be',()=>{
+  const family={},item=(material,z,renderOrder=0)=>({groupOrder:0,renderOrder,material,materialVariant:0,z,id:z});
+  const a=kin(new THREE.Material(),family,{}),x=new THREE.Material(),b=kin(new THREE.Material(),family,{}),y=new THREE.Material();
+  assert.deepEqual([item(y,1),item(b,2),item(x,3),item(a,4),item(b,1),item(y,9,-1)].sort(byKin).map(i=>[i.material,i.z]),[[y,9],[a,4],[b,1],[b,2],[x,3],[y,1]]);
 });
 
 test('switched off, three does all of it',()=>{

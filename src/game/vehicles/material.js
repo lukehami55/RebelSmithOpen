@@ -11,6 +11,7 @@ import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {PLATE_PARS,plateUniforms} from './plates.js';
 import {env} from '../../render/environment.js';
 import {seasonal} from '../../render/season-shade.js';
+import {kin} from '../../render/kin.js';
 import {RIDER_PARS,RIDER_POSE} from './rider-shader.js';
 
 /** A kind of vehicle's skin as two textures and the numbers its shader needs. */
@@ -50,14 +51,16 @@ function reliefOf(spec,layout) {
 const HATCHES=new Set(['hatch','suv','minivan','cuvs','cuvm','cuvl']);
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
 
-/** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. */
-export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false}={}) {
+/** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. family: of those that differ in their skin alone (render/kin.js). */
+export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false,family=null}={}) {
   const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
-  const uBand={value:new THREE.Vector4(...band)};
+  const uBand={value:new THREE.Vector4(...band)},{dispose,...own}=skin ?? {};
+  void dispose;
+  if (family && skin) kin(m,family,own);
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms,plateUniforms,{uBand,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
-    if (skin) {const {dispose,...own}=skin;void dispose;Object.assign(shader.uniforms,own);}
+    Object.assign(shader.uniforms,own);
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 aColor;attribute vec3 aSurf;attribute vec4 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
       uniform vec3 uViewer;uniform float uTime;
