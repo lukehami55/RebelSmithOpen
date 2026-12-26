@@ -110,3 +110,15 @@ test('a planted strip needs a wall behind it and a clear edge to the lane',()=>{
   entranceBeds(t,yes,yes,accept);
   assert.equal(planted.length,1);
 });
+
+test('a detached row across the drive does not sprout access posts in open paving',()=>{
+  const {t,front}=scene();
+  const color=t.imagery.color;
+  t.imagery.color=(x,z,out)=>color(x-20,z,out);
+  front.b={box:[-20,-15,0,15]};
+  const hard=(x,z)=>x>10 && x<34 && Math.abs(z)<14;
+  const lot=planParking(t,{edges:[],nodes:new Map()},no,no,{hard,building:no});
+  assert.equal(lot.stalls.length,8);
+  assert.ok(lot.stalls.every(p=>p.remoteBank && !p.kind));
+  assert.ok(!lot.furniture.some(f=>f.kind==='lot.accessible'));
+});

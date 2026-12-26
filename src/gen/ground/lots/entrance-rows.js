@@ -99,7 +99,8 @@ export function entranceRows(tile,open,occupied) {
         for (let k=0;k<count;k++) {
           const u=fit.u+(k+.5)*pitch,[a,c]=at(u,d);
           if (!open(a,c) || !open(...at(u,d+2*head)) || !open(...at(u,d-5*head))) continue;
-          stalls.push({x:a,z:c,ux,uz,fx:head*nx,fz:head*nz,k,pitch,depth:5.4,support:true,frontage:d<12 && head<0?door:null});
+          stalls.push({x:a,z:c,ux,uz,fx:head*nx,fz:head*nz,k,pitch,depth:5.4,support:true,
+            remoteBank:d>16,frontage:d<12 && head<0?door:null});
         }
         if (stalls.length>=3 && stalls.every((p,i)=>!i || p.k===stalls[i-1].k+1)) candidates.push({head,score,stalls,wall:true});
       }

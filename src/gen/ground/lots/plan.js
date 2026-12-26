@@ -694,7 +694,9 @@ export function planAccessible(plan,doors) {
     while (made+1<want || made===0 && want>0) {
       let best=null;
       for (const p of nearby) {
-        if (p.gone || p.kind || p.angled || held?.has(p)) continue;
+        // Stripes across a second drive do not imply a receiving walk.
+        // Recorded access and signed bays have already been handled.
+        if (p.gone || p.kind || p.angled || p.remoteBank || held?.has(p)) continue;
         const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
         if (l>=d.reach || !a || !b || a.kind || b.kind || held?.has(a) || held?.has(b)) continue;
         let score=l,walk;
