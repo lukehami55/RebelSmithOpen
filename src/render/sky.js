@@ -348,9 +348,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      // What the eye sees of a whole sky of cloud, not what it lays on the ground: over a real street it is six or seven times as bright as
+      // What the eye sees of a white sky, not what it lays on the ground: over a real street it is six or seven times as bright as
       // the road, ours was four; a camera set for the street then lets it go white.
-      u.over.value=look.has('sky')?.5*smooth(.35,.85,kind.veil)*day:0;
+      u.over.value=look.has('sky')?(kind.seen ?? 0)*day:0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);
