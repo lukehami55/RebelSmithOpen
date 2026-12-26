@@ -199,6 +199,14 @@ export class World {
     this.tell(player);
     this.plan(player);
   }
+  /** The lanes of these tiles from the map alone, seconds before the tiles: [{id, points [[x,y,z]]…}], y nought on these tiles and unknown beyond. */
+  firstLanes(keys) {
+    const on=new Set(keys);
+    return new Promise(done=>{
+      this.laned=done;
+      this.workers[0].postMessage({type:'lanes',key:'lanes',keys,origin:this.origin,epoch:this.epoch});
+    }).then(lanes=>lanes.map(l=>({...l,points:l.points.map(([x,z])=>[x,on.has(`${Math.floor(x/TILE)},${Math.floor(z/TILE)}`)?0:NaN,z])})));
+  }
   /** Workers' files are read through the page's own thread: busy, it keeps them all asleep. Resolves once the first survey request is out. */
   async awake(most=900) {
     for (const until=performance.now()+most;performance.now()<until && !this.wire?.asked;) {
@@ -449,6 +457,7 @@ export class World {
     if (this.stages.receive(data)) return;
     if (data.type==='horizon') {this.onHorizon?.(data);return;}
     if (data.type==='sketch') {this.distant?.sketched?.(data);return;}
+    if (data.type==='lanes') {this.laned?.(data.lanes);this.laned=null;return;}
     if (data.type==='scouted') {this.scouting--;return;}
     if (data.type==='sheeted') {this.sheeting--;return;}
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
