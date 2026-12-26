@@ -7,7 +7,7 @@ import {hashPoint} from '../../core/rng.js';
 import {ROCKS} from './kinds.js';
 import {kindAt} from './find.js';
 
-const STEP=.46,CORE=2.3,HIGH=.84;
+const STEP=.54,CORE=2.16,HIGH=.84;
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 
 /** Adds to out {meshes, instances, colliders}. height: the finished ground. */
@@ -27,22 +27,24 @@ export function fieldWalls(tile,plan,height,out) {
       const stands=ramp(Math.sin(X*.047+1.9*Math.sin(Z*.031))+Math.sin(Z*.053+1.3*Math.sin(X*.029)),-1.75,-.45),tall=full*(.5+.5*stands)*(long>4?Math.min(1,.55+end*.3):1),nx=-p.dz,nz=p.dx;
       const rock=ROCKS[plan?.kind?.(p.x,p.z) ?? kindAt(origin,p.x,p.z)] ?? ROCKS.granite,y=height(p.x,p.z);
       const lay=(k,along,off,up,sx,sy,sz)=>{
-        const x=p.x+p.dx*along+nx*off,z=p.z+p.dz*along+nz*off,tone=rock.tones[Math.floor(h(k)*Math.min(3,rock.tones.length))],t=(.5+.42*h(k+1))*(up>.3?1.12:.92);
+        const x=p.x+p.dx*along+nx*off,z=p.z+p.dz*along+nz*off,tone=rock.tones[Math.floor(h(k)*Math.min(3,rock.tones.length))],t=(.34+.36*h(k+1))*(up>.4?1.15:.92);
         // Weathered grey, whatever it is: half its own colour, half its lightness.
         const g=(tone[0]+tone[1]+tone[2])/3;
         rows[h(k+2)<.5?0:1].push(x,height(x,z)+up,z,Math.atan2(-p.dz,p.dx)+(h(k+3)-.5)*.7,sx,sy,sz,0,...tone.map(c=>(c*.5+g*.5)*t),0);
       };
-      const a=(h(1)-.5)*.16,side=i%2?1:-1,foot=.36+.16*h(2);
-      lay(10,a,side*.13,-.05,.5+.32*h(3),foot,.5+.28*h(4));
-      if (h(5)<.55) lay(20,a+.2,-side*.3,-.06,.34+.26*h(6),.24+.16*h(7),.32+.2*h(8));
-      const low=foot*.68;
-      if (tall>.5) lay(30,(h(9)-.5)*.2,-side*.08,low,.42+.3*h(40),Math.max(.2,(tall-low)*.62),.4+.22*h(41));
-      if (tall>.62 && h(42)<.82) lay(50,(h(43)-.5)*.24,(h(44)-.5)*.16,low+Math.max(.2,(tall-low)*.62)*.72,.4+.42*h(45),.17+.12*h(46),.36+.26*h(47));
-      if (h(48)<.05+.16*(1-stands)) lay(60,(h(49)-.5)*.5,side*(.55+.8*h(70)),-.07,.26+.3*h(71),.18+.18*h(72),.26+.24*h(73));
+      // Two faces of big stones, courses that miss each other's joints, flat ones over both.
+      const low=.26+.05*h(1),mid=Math.max(0,Math.min(.26,(tall-low)*.6));
+      for (const side of [-1,1]) {
+        const k=side>0?10:30;
+        lay(k,(h(k+4)-.5)*.16,side*(.2+.05*h(k+5)),-.04,.52+.3*h(k+6),low*(1.2+.5*h(k+7)),.36+.16*h(k+8));
+        if (mid>.1 && h(k+9)<.94) lay(k+10,STEP/2+(h(k+14)-.5)*.16,side*(.13+.05*h(k+15)),low*.92,.46+.3*h(k+16),mid*(1.2+.45*h(k+17)),.32+.14*h(k+18));
+      }
+      if (tall>.6 && h(42)<.9) lay(50,(h(43)-.5)*.2,(h(44)-.5)*.1,low+mid*.95,.5+.4*h(45),.14+.13*h(46),.42+.26*h(47));
+      if (h(48)<.05+.16*(1-stands)) lay(60,(h(49)-.5)*.5,(i%2?1:-1)*(.62+.8*h(70)),-.07,.26+.3*h(71),.18+.18*h(72),.26+.24*h(73));
       // The heart of it: what is seen through the gaps, and all there is of it from far off.
       if (i%Math.round(CORE/STEP)===0 || i===list.length-1 || !core) {
-        const base=ridge.position.length/3,top=Math.max(.22,tall*.78),c=rock.tones[0].map(v=>Math.round(255*Math.min(1,v*.5)));
-        for (const [off,up] of [[-.42,-.25],[-.2,top],[.2,top],[.42,-.25]]) {ridge.position.push(p.x+nx*off,(up<0?height(p.x+nx*off,p.z+nz*off):y)+up,p.z+nz*off);ridge.color.push(...c);ridge.mark.push(90,150,120,204);}
+        const base=ridge.position.length/3,top=Math.max(.16,tall*.7),c=rock.tones[0].map(v=>Math.round(255*Math.min(1,v*.36)));
+        for (const [off,up] of [[-.24,-.25],[-.13,top],[.13,top],[.24,-.25]]) {ridge.position.push(p.x+nx*off,(up<0?height(p.x+nx*off,p.z+nz*off):y)+up,p.z+nz*off);ridge.color.push(...c);ridge.mark.push(0,190,120,204);}
         if (core) {
           for (let k=0;k<3;k++) ridge.index.push(core.base+k,base+k+1,base+k,core.base+k,core.base+k+1,base+k+1);
           const u=core.p,m=Math.max(core.tall,tall);

@@ -7,7 +7,7 @@ import {seasonal} from '../../render/season-shade.js';
 import {uAnchor} from '../../render/anchor.js';
 import {SCANS} from './kinds.js';
 
-const SIZE=1024,WALL_RANGE=170;
+const SIZE=1024,WALL_RANGE=140;
 /** Even grey until a place has rock: then the scans are fetched, once. */
 function scans(base) {
   const blank=new Uint8Array(4*SCANS.length).map((_,i)=>i%4===3?255:128),texture=new THREE.DataArrayTexture(blank,1,1,SCANS.length);
