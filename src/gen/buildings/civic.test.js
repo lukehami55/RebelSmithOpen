@@ -58,3 +58,15 @@ test('mapped walls take priority over regional school and church palettes',()=>{
     assert.equal((kind==='church'?p.finish.church:p.finish).code,WALL[mat]);
   }
 });
+
+test('the shelter of a low classroom block still carries the entrance name',()=>{
+  const t=branch('school','Valley Primary School',30,1975);
+  const b={...t.vectors.buildings[0],height:3.6,roofShape:'flat'};
+  const u=site();
+  u.vectors.buildings=u.vectors.nearBuildings=[b];
+  u.vectors.roads=t.vectors.roads;
+  u.buildingPlan=planBuildings(u);
+  const out=generateBuildings(u);
+  assert.deepEqual(out.meta.errors,[]);
+  assert.deepEqual(out.meta.signs.map(q=>q.text),[b.name]);
+});

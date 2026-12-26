@@ -25,7 +25,8 @@ function civicWall(p,finish,stated) {
   const west=['california','northwest','desert'].includes(g);
   const random=rng((p.f.seed^0x94d1)>>>0);
   if (isSchool(p)) {
-    if (stated || p.district.adobe || random()>(west?.64:mid?.86:.92)) return;
+    // Replacing existing brick with another random shade adds no information.
+    if (stated || finish.code===WALL.brick || p.district.adobe || random()>(west?.64:mid?.86:.92)) return;
     const buff=random()<(north?.5:west || mid?.4:.24);
     finish.code=WALL.brick;
     finish.colour=pick(random,buff?WALLS.brickTan:WALLS.brick);

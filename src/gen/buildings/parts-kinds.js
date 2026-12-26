@@ -74,7 +74,7 @@ export function kindWall(sink,v,o) {
     return;
   }
   const levels=Math.max(1,Math.round((H-cap)/look.floorH)),fh=(H-cap)/levels;
-  if (isSchool(p) && fh>=2.7 && len>=4) {
+  if (isSchool(p) && fh>=2.7 && len>=4 && !(levels>1 && look.style%16===11)) {
     plain(y0,y1-cap);
     classrooms(sink,e,s0,s1,y0,levels,fh,p);
   } else if (use==='terminal' && role!=='front' && v.ground) {

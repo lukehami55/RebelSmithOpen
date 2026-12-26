@@ -133,12 +133,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
-    const grouped=look && e.len>7 && fh>=2.7 && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
+    const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
     if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     const n=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2))),w=e.len/n,mid=Math.floor(n/2);
     const main=e===front && (n>2 || church && e.len>=8),service=!main && e.role==='rear' && e.len>9;
-    const lobbyBank=main && school && grouped && e.len>12 && fh>=3 && !coveredAt(p,e,e.len/2);
+    const lobbyBank=main && school && grouped && e.len>12 && fh>=2.5 && !coveredAt(p,e,e.len/2);
     const centre=main && grouped && (church || lobbyBank);
     const door=main?centre?e.len/2:w*(mid+.5):service?e.len*.12+.7:null;
     const half=lobbyBank?(e.len>24?3:2):centre?1.24:main?Math.min(w*.45,1.9):.95;
@@ -158,7 +158,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (church && fh>=3.4) {
           wallQuad(sink,e,a,c,floor,rows,code,colour,seed,{top,floor});
           if (c-a>=2.5) churchLights(sink,e,a,c,floor,floors,fh,seed,trim,arch,e===front);
-        } else if (school && c-a>=4) {
+        } else if (school && c-a>=4 && !(floors>1 && look.style%16===11)) {
+          // Keep the existing spandrel panels on multi-storey glazed wings.
           wallQuad(sink,e,a,c,floor,rows,code,colour,seed,{top,floor});
           classrooms(sink,e,a,c,floor,floors,fh,p);
         } else facadeQuad(sink,e,a,c,floor,rows,{floorH:fh,bay:look.bay,style:look.style,colour,seed});
@@ -187,7 +188,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
         if (lobbyBank) {
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
-          if (!tight && pitch && e.len>14 && pitch.eave>4) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+          if (!tight && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
         }
         if (porch && !covered) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame);
