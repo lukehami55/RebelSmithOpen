@@ -168,7 +168,8 @@ export function fitForged(S,spec,form,detail,own) {
     if (spec.lightbar) lightbar(S,spec,form.top,true);
     return;
   }
-  plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
+  const off=near?.004:.02; // a hundred metres off the depth buffer no longer tells a few millimetres from the grille
+  plate(S,ahead,own.plates[0]+off,1,near);plate(S,behind,own.plates[1]-off,-1,near);
   if (carries(spec)) luggage(S,spec,form,null,near);
   if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}
   if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);

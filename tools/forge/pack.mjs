@@ -29,9 +29,10 @@ function even(m,panes) {
   const c=m.K.length,T=m.F.length/3,sub=(a,b)=>[0,1,2].map(d=>m.V[a*3+d]-m.V[b*3+d]),face=[],at=new Map(),key=v=>[0,1,2].map(d=>Math.round(m.V[v*3+d]/2e-4)).join()+'/'+m.K[v],unit=a=>{const l=Math.hypot(...a) || 1;return a.map(x=>x/l);};
   for (let i=0;i<T;i++) {const [a,b,d]=m.F.slice(i*3,i*3+3),u=sub(b,a),w=sub(d,a),x=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];face.push(x);for (const v of [a,b,d]) {const k=key(v);if (!at.has(k)) at.set(k,[]);at.get(k).push(i);}}
   const V=[...m.V],N=[...m.N],K=[...m.K],L=[...m.L],F=[...m.F],made=new Map();
-  const up=Int32Array.from({length:T},(_,i)=>i),root=i=>{while (up[i]!==i) i=up[i]=up[up[i]];return i;},pane=new Map();
+  const up=Int32Array.from({length:T},(_,i)=>i),root=i=>{while (up[i]!==i) i=up[i]=up[up[i]];return i;},pane=new Map(),middle=new Set();
   if (panes) {for (const list of at.values()) if (m.K[m.F[list[0]*3]]===1) for (const i of list) if (unit(face[i]).reduce((s,x,d)=>s+x*unit(face[list[0]])[d],0)>.8) up[root(i)]=root(list[0]);
-    for (let i=0;i<T;i++) if (m.K[m.F[i*3]]===1) {const r=root(i);pane.set(r,(pane.get(r) ?? [0,0,0]).map((x,d)=>x+face[i][d]));}}
+    for (let i=0;i<T;i++) if (m.K[m.F[i*3]]===1) {const r=root(i);pane.set(r,(pane.get(r) ?? [0,0,0]).map((x,d)=>x+face[i][d]));if ([0,1,2].some(j=>Math.abs(m.V[m.F[i*3+j]*3])<.01)) middle.add(r);}
+    for (const r of middle) pane.get(r)[0]=0;} // half a windscreen, mirrored later: both halves look straight ahead, or a line stands down its middle
   for (let i=0;i<T;i++) for (let j=0;j<3;j++) {
     const v=m.F[i*3+j],f=unit(face[i]),n=[0,1,2].map(d=>m.N[v*3+d]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];if (m.K[v]===8 || Math.hypot(...face[i])<1e-7) continue;
     let to=n;if (dot(unit(n),f)<.6) to=unit(at.get(key(v)).reduce((s,q)=>dot(unit(face[q]),f)>.6?s.map((x,d)=>x+face[q][d]):s,[0,0,0]));

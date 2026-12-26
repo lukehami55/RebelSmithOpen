@@ -41,7 +41,7 @@ vec3 aroundOf(vec3 w,vec3 sky,vec3 lit,float slide) {
   float crown=.13+near*(.05*sin(a*5.+1.3)+.028*sin(a*13.)+.016*sin(a*31.+.7)),roof=.07+.12*h1,house=mix(.5,step(.45,h2),near);
   float line=mix(crown,roof,house),soft=mix(.03,.008,house);
   vec3 stand=lit*mix(vec3(.085,.105,.062)*(.8+.3*near*sin(a*47.+w.y*60.)),mix(vec3(.3,.2,.16),vec3(.46,.44,.4),h1)*(.85+near*(.4*step(.5,fract(cell*2.7))*step(fract(w.y*17.),.5)-.1)),house);
-  vec3 floor_=lit*mix(vec3(.21,.21,.205),vec3(.26,.26,.25),smoothstep(-.05,-.5,w.y));
+  vec3 floor_=lit*mix(vec3(.1,.102,.098),vec3(.15,.15,.145),smoothstep(-.02,-.4,w.y)); // asphalt; towards the horizon it is what stands and parks there
   return mix(mix(floor_,stand,smoothstep(-.03,.0,w.y)),sky,smoothstep(line-soft,line+soft,w.y));
 }
 float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
@@ -88,6 +88,9 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
   float front=uCabinA.w,seat=uSeat.y-.66,x0=uSeat.x,w=min(.25,uCabinA.x*.4);
   THING(vec3(-uCabinA.x,uCabinA.y,uSeat.z+.52),vec3(uCabinA.x,uCabinB.z-.015,front+1.4),vec3(.022))
   float z0=uSeat.z-.14;
+  // Backs and head rests are cushions: a roll across the top takes the box's corners away.
+  vec3 pad;
+  #define ROLL(A,B,R) h=limb(p,d,A,B,R,pad);if (h<t) {t=h;n=pad;c=cloth*(.5+.42*pad.y+.12*abs(pad.x)+.1*pad.z);e=vec3(0.);}
   vec3 c0=c,e0=e; // seats and people fade in as a car comes near
   for (int r=0;r<3;r++) {
     if (float(r)>=uCabinB.y || vDist>95.) break;
@@ -96,12 +99,15 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
       for (int k=-1;k<2;k+=2) {
         float x=float(k)*x0;
         THING(vec3(x-w,uCabinA.y,z-.05),vec3(x+w,seat,z+.48),cloth)
-        THING(vec3(x-w*.92,seat,z-.16),vec3(x+w*.92,seat+.56,z),cloth)
-        THING(vec3(x-.13,seat+.6,z-.14),vec3(x+.13,seat+.77,z-.05),cloth)
+        THING(vec3(x-w*.92,seat,z-.16),vec3(x+w*.92,seat+.44,z),cloth)
+        ROLL(vec3(x-w*.92+.1,seat+.45,z-.08),vec3(x+w*.92-.1,seat+.45,z-.08),.1)
+        ROLL(vec3(x-.065,seat+.665,z-.09),vec3(x+.065,seat+.665,z-.09),.082)
       }
     } else {
       THING(vec3(-uCabinA.x*.92,uCabinA.y,z-.05),vec3(uCabinA.x*.92,seat,z+.45),cloth)
-      THING(vec3(-uCabinA.x*.9,seat,z-.16),vec3(uCabinA.x*.9,seat+.52,z),cloth)
+      THING(vec3(-uCabinA.x*.9,seat,z-.16),vec3(uCabinA.x*.9,seat+.42,z),cloth)
+      ROLL(vec3(-uCabinA.x*.9+.1,seat+.43,z-.08),vec3(uCabinA.x*.9-.1,seat+.43,z-.08),.1)
+      if (vDist<45.) for (int k=-1;k<2;k+=2) {float x=float(k)*x0;ROLL(vec3(x-.06,seat+.6,z-.09),vec3(x+.06,seat+.6,z-.09),.07)}
     }
   }
   float shown=1.-smoothstep(68.,95.,vDist);c=mix(c0,c,shown);e=mix(e0,e,shown);
