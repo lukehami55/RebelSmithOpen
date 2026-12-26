@@ -9,7 +9,7 @@ import {plain} from '../brands/names.js';
 import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox,cap} from './flat.js';
 import {pane,casing,OPEN} from './openings.js';
 import {emitShell,placement,FADE} from './shell.js';
-import {solid} from './roof.js';
+import {solid,heightAt,within} from './roof.js';
 import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
@@ -267,6 +267,18 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?porchRise(p,hw):top-cap-.5);
           if (cap-y>.86) churchLight(sink,e.F,s,y+.02,1.64,cap-y-.2,seed,frame,arch);
           churchSteps(bt,e,s,floor,depth,tile);
+          if (!columns && formal && pitch && h>=4.8 && e.len>=9.6 && e.len<=24) {
+            // Where a full porch won't stand, finish only the existing
+            // gable end. Sample its own roof, never the adjoining wing.
+            const w=e.len*.42,at=u=>p.reg.frame.local(...e.at(s+u,-.16));
+            for (const q of pitch.solids) {
+              if (!within(q,...at(-w)) || !within(q,...at(w))) continue;
+              const centre=heightAt(q,...at(0)),l=heightAt(q,...at(-w)),r=heightAt(q,...at(w));
+              if (Math.abs(l-r)>.8 || centre-Math.max(l,r)<1.45) continue;
+              gableEnd(bt,e.F,s,floor+Math.min(l,r)-.44,w,centre-Math.max(l,r),frame);
+              break;
+            }
+          }
         }
         if (columns) porticoColumns(bt,e.F,columns.feet,depth,cap,frame);
         else if (depth>=2 && (!drop || drop.feet)) for (const q of [-1,1]) {
@@ -405,11 +417,13 @@ export function buildChurch(sink,p,tile,ctx) {
       pane(sink,F,c,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
       const porch=gable && p.worship?.top==='cross' && height>4.3 && len>4 &&
         churchPorch(sink,F,c,tile,floor,s.eave,len,p,hall,arch);
+      const panel=porch && porch<s.eave && len>=9.6 && len<=24 && height>s.eave+1.8 &&
+        meetingHouse(p,hall) && gableEnd(sink.buf('bldgTrim'),F,c,s.eave-.15,len*.42,(height-s.eave)*.82,style.trim);
       // The main roof's eaves can cross a flush vestibule. Keep the
       // light in the pediment clear of the fascia and porch below it.
       const vestibule=gable && f.solid!==0;
       const sill=Math.max(porch?porch+.25:3.3,vestibule?Math.max(s.eave,solids[0].eave)+.32:0);
-      if (height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(vestibule?1.05:2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
+      if (!panel && height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(vestibule?1.05:2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
     }
   }
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
@@ -439,10 +453,18 @@ function meetingHouse(p,hall) {
   const form=p.b.denomination || [p.b.name,place?.category,place?.name].join(' ');
   if (/anglican|episcopal|lutheran|catholic/i.test(form)) return false;
   if (/baptist|congregational|presbyterian/i.test(form)) return true;
-  if (hall.pitch && hall.pieces.some(q=>q.form==='lantern' || q.inferred)) return true;
+  if (hall.pitch && hall.pieces.length) return true;
   return /^(south|southeast|texas|florida)$/.test(p.f.region?.biome) &&
     (p.obs?.peaks?.length || p.obs?.good && !p.obs.flat && p.obs.ridge-p.obs.eave>2);
 }
+// A shallow boarded tympanum fixed to the gable, with a projecting
+// sill. It needs no feet, and stays under the rafters.
+function gableEnd(T,F,s,y,w,rise,cream) {
+  box(T,F,s-w-.04,s+w+.04,y-.17,y,0,.3,cream,[FINISH.paint,0],'b');
+  pediment(T,F,s,y,w,.21,cream,rise);
+  return true;
+}
+
 function porchRise(p,hw) {
   const rise=p.obs?.good && !p.obs.flat?(p.obs.ridge-p.obs.eave)*.75:hw*.49;
   return Math.max(1.45,Math.min(hw*.74,rise));
