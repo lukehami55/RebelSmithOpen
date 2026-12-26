@@ -49,7 +49,7 @@ test('the scheduler loads a far road once and hides it without evicting it until
   const key='14,0',far={tx:14,tz:0,key,shown:true,degraded:['imagery']};
   const world={reserved:new Map([[key,far]]),anchors:[],radius:100,latency:7,quick:true,
     tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
-    get builders() {return this.workers;},workers:[{postMessage:m=>sent.push(m.key)}],depth:2,queue:[],shelf:{take(){}},scout(){},
+    workers:[{postMessage:m=>sent.push(m.key)}],depth:2,queue:[],shelf:{take(){}},scout(){},
     resigned:()=>false,drop:k=>dropped.push(k),reveal:{hide:t=>hidden.push(t.key)}};
   const plan=()=>World.prototype.plan.call(world,player);
   plan();
