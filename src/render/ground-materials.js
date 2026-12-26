@@ -138,6 +138,14 @@ const KINDS={
     float macro=gFbm(w*.06),patchy=gNoise(w*.31+5.)*.66+gNoise(w*.71+12.)*.34,broad=gNoise(w*.017+17.);
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
+    // Beside a road (gen/ground/verge.js) grit and grass do not blend: tufts stand in the grit and tongues of it run into the grass.
+    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.;
+    if (gSide>0. && pixel<.7) {
+      float frayed=smoothstep(.36,.64,B.y+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-B.y;
+      frayed=mix(B.y,left>.03?frayed:B.y,gSide*(1.-smoothstep(.25,.7,pixel)));
+      float rest=left>.03?(1.-frayed)/left:1.;
+      A*=rest;B.xzw*=rest;B.y=frayed;
+    }
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
@@ -184,6 +192,8 @@ const KINDS={
     float deposit=smoothstep(.32,.7,.52*macro+.31*broad+.17*patchy);
     cSoil=mix(cSoil*.91,cGravel,.38*deposit);
     cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
+    // What lies beside a road is its own crumbs, sand and earth: greyer and duller than a yard's clean stone.
+    if (gSide>0.) cGravel=mix(cGravel,mix(mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4)*.66,pal[4]*1.15,.08+.34*gNoise(w*.47+41.))*mix(.8,1.14,patchy),gSide);
     ${FIELD_SURFACE}
     // Mowing leaves faint stripes; each lawn its own way.
     if (gLot>=0. && A.x>.1) cLawn*=1.+lawnStripe(n,gLot,normalize(cameraPosition.xz-w+1e-3),pixel)*(1.-.6*gRest);
@@ -277,6 +287,12 @@ const KINDS={
       if (A.w+bed+needle>.02) litter=detail(w,1.7,4.);
       if (B.x+B.y+bare>.02) grit=detail(w,1.9,2.);
       if (B.z>.02) grain=detail(w,2.2,3.);
+      if (gSide>0. && B.y>.02) {
+        // Single stones, a few as big as a fist's half.
+        float s=${STONES.size.toFixed(3)}*3.1;mat2 lie=mat2(.788,.616,-.616,.788)/s;
+        float stones=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
+        grit=mix(grit,mix(vec3(1.),grit,.5)*mix(1.,max(.2,stones),.62),gSide);
+      }
       vec3 grown=blades*A.x+worn*(A.y+A.z)+litter*A.w+grit*(B.x+B.y)+grain*B.z+blades*B.w;
       grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
       near=flatColor*grown;
@@ -287,7 +303,7 @@ const KINDS={
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
     float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
-    float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+1.6*B.y*(1.-B.y)*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
+    float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+(1.6+2.4*min(1.,A.w+gCrown))*gGrit*(1.-gGrit)*gHeap+gSide*B.y*.34*(.3+min(1.,A.w+gCrown))*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
     if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
