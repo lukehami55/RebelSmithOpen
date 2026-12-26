@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entranceRows} from './entrance-rows.js';
 import {inventoryRows} from './inventory.js';
+import {occupied} from './read-lot.js';
 import {entranceBeds} from './entrance-beds.js';
 import {parkCars,paintStalls,planParking} from '../parking.js';
 import {site} from '../../../catalogue/existing/sample-site.js';
@@ -121,4 +122,12 @@ test('a detached row across the drive does not sprout access posts in open pavin
   assert.equal(lot.stalls.length,8);
   assert.ok(lot.stalls.every(p=>p.remoteBank && !p.kind));
   assert.ok(!lot.furniture.some(f=>f.kind==='lot.accessible'));
+});
+
+test('blue asphalt along a pale island is not a solid row of parked cars',()=>{
+  const p={x:0,z:0,fx:1,fz:0,ux:0,uz:1,depth:5.4,remoteBank:true};
+  const image={color:(x,z,out)=>x< -4?out.fill(166):[59,77,96]};
+  assert.equal(occupied(p,true,image),0);
+  image.color=(x,z,out)=>out.fill(x< -4?136:Math.abs(x)<1?205:48);
+  assert.equal(occupied(p,true,image),1);
 });

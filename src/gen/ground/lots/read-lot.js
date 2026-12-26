@@ -249,6 +249,10 @@ export function occupied(p,evidence,imagery) {
   const base=around[around.length>>1],mean=inside.reduce((s,v)=>s+v[0],0)/inside.length,colour=inside.reduce((s,v)=>s+v[1],0)/inside.length;
   // Bodies differ from pavement; glass, roof and shade differ from one another.
   const busy=Math.sqrt(inside.reduce((s,v)=>s+(v[0]-mean)**2,0)/inside.length);
+  // A remote bank has no surveyed aisle. Its reference strip can land
+  // on a pale kerb or planted spine, and blue-grey asphalt can be quite
+  // saturated. Require variation across the body itself in these bays.
+  if (p.remoteBank && busy<13) return 0;
   return Math.abs(mean-base)/14+busy/13+Math.max(0,colour-.1)/.12>2?1:0;
 }
 
