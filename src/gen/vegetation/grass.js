@@ -8,7 +8,7 @@ import {env} from '../../render/environment.js';
 import {LAWN_GLSL} from '../../render/lawn-shade.js';
 import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 import {lookKey,relook} from '../../render/surface-look.js';
-import {tone} from '../../core/look.js';
+import {look,tone} from '../../core/look.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -69,7 +69,9 @@ float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=u
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
 int grassKind=grassClass(grassXZ);float grassLot=-1.;
 if (grassKind==0) {gl_Position=vec4(2.,2.,2.,1.);return;}
-// A cover cell is half a metre wide. Its centre may be lawn even when
+${look.has('lawns')?`// A mown lawn stands up by itself (render/ground-materials.js): loose blades are for what is let grow, and for the grass at the eye's own feet.
+if (grassKind==1 || grassKind==6 || grassKind==8) {grassLimit=min(grassLimit,8.*(1.-.6*blade.z));if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}}
+`:''}// A cover cell is half a metre wide. Its centre may be lawn even when
 // the blade is on a curb. Check adjacent cell centres at close range.
 if (grassFar<16.+6.*blade.w) {
   vec2 stepToEdge=sign(fract(grassXZ*${FINE}.)-.5)*.5;

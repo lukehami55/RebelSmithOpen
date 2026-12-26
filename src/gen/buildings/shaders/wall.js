@@ -1,10 +1,10 @@
 // Claddings, all at true scale. Codes match WALL in style.js.
-import {surfaceMaterial,WEATHERING} from './common.js';
+import {LAP,LAPS,surfaceMaterial,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec2 vWallA;
-${WEATHERING}
+${WEATHERING}${LAPS?LAP:''}
 // Masonry cell: x id, returns (mortar coverage, cell id.xy, shade)
 vec4 masonry(vec2 p,vec2 size,float joint,vec2 fw) {
   float row=floor(p.y/size.y);
@@ -38,8 +38,8 @@ const SURFACE=/* glsl */`
     float e=seed<.45?.115:seed<.8?.15:.19;
     float y=p.y/e,f=fract(y),w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
     float row=floor(y);
-    float shadow=bStripe(y,.85,.985,w);
-    tone*=1.-shadow*.56+.095*keep*(.5-f);
+    float shadow=bStripe(y,${LAPS?'.985-.014/e':'.85'},.985,w);${LAPS?'gSun*=1.-lapShade(y,e,.011,w);':''}
+    tone*=1.-shadow*${LAPS?'.42':'.56'}+.095*keep*(.5-f);
     tone*=1.+(bHash(vec2(row,seed*91.))-.5)*.079*keep;
     // Butt joints every few metres, staggered by course.
     float jx=(p.x+bHash(vec2(row,seed*17.))*3.66)/3.66;
@@ -112,7 +112,7 @@ const SURFACE=/* glsl */`
     float x=(p.x+bHash(vec2(row,3.+seed*5.))*.7)/.16,id=floor(x),kx=1.-smoothstep(.16,.5,max(fw.x/.16,w));
     float h=bHash(vec2(id,row)+seed*23.);
     tone*=1.+(h-.5)*.16*kx;
-    tone*=1.-bStripe(y,.84,.98,w)*.5;
+    ${LAPS?'tone*=1.-bStripe(y,.92,.98,w)*.5;gSun*=1.-lapShade(y,e,.014,w);':'tone*=1.-bStripe(y,.84,.98,w)*.5;'}
     tone*=1.-bLine(x,.05,fw.x/.16)*.35*keep;
     gNm.y=.1*keep;
     gRough=.85;

@@ -11,7 +11,7 @@ test('a look on trial is on only where a tester asks for it',()=>{
 test('every part of the look can be taken away from the whole',()=>{
   assert.deepEqual([...looks('?qa&look=all')],PARTS);
   for (const part of PARTS) assert.deepEqual([...looks('?qa&look=all,-'+part)],PARTS.filter(p=>p!==part));
-  assert.deepEqual([...looks('?qa&look=all,-camera')],['shade','deep']);
+  assert.deepEqual([...looks('?qa&look=all,-camera')],['lawns','leaves','walls','shade','deep']);
 });
 test('the deeper shade leaves open ground alone and never lights anything up',async()=>{
   const {SHADE}=await import('../render/sky-shade.js'),s=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};

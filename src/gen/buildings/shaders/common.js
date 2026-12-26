@@ -184,6 +184,19 @@ ${afterLights}`);
   m.customProgramCacheKey=()=>key+lookKey();
   return m;
 }
+/** ?look=walls: where boards and shingles overlap, the edge above throws a shadow as long as the sun is high, and none on a dull day; what is left then is
+ *  the thin dark of the joint. A line as dark in shade as in sun is what makes a drawing of a wall. thick: metres the edge stands out, e: one course. */
+export const LAPS=look.has('walls');
+export const LAP=/* glsl */`
+float lapShade(float y,float e,float thick,float w) {
+#if NUM_DIR_LIGHTS > 0
+  vec3 l=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+  return bStripe(y,.99-clamp(thick*max(0.,dot(l,gB))/max(.08,dot(l,gN))/e,0.,.6),.99,w);
+#else
+  return 0.;
+#endif
+}
+`;
 export const SUN_LOCAL=/* glsl */`
 // Direction to the sun in the wall's frame, or straight out when there is none.
 vec3 sunLocal() {
