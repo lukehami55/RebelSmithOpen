@@ -101,7 +101,8 @@ function sides(S,spec,form) {
     if (low) S.add('side','lamp',rect(front-.13,low[2],front+.1,low[3],.02));
     // Where the bumper's skin ends: from the lamp down to the arch.
     const a=axles[0]+Ra*.66,b=R+Ra*.76,to=Math.max(a+.02,front-z+.03);
-    if (!spec.bed && !spec.cargo) S.add('side','seamA',[[to,e[0]-.002],[a,b],[a+.006,b-.004],[to+.007,e[0]-.002]]);
+    // The edge of the whole bumper, not a sliver of a line: the sheet holds an edge finely, a sliver only in steps.
+    if (!spec.bed && !spec.cargo) S.add('side','seamA',[[front+.3,-.6],[front+.3,e[0]-.002],[to,e[0]-.002],[a,b],[a,-.6]]);
     if (!spec.cargo && !spec.bed) {S.add('side','amber',rect(front-.3,clear+.27,front-.2,clear+.295,.006));S.add('side','lamp',rect(front-.31,clear+.26,front-.19,clear+.305,.008));}
   } else if (!spec.classic) { // conventional tractors carry both lenses on the separate fenders
     S.add('side','lamp',round([[front+.1,l0],[front-.12,l0+.005],[front-long,l1-.05],[front-long-.06,l1+.02],[front+.1,l1+.005]],.015));
@@ -112,11 +113,16 @@ function sides(S,spec,form) {
     S.add('side','lamp',round([[rear-.1,Y[0]],[rear+z*.35,lerp(Y[0],e[0],.25)],[rear+z,e[0]],[rear+z+.015,e[1]],[rear+z*.35,lerp(Y[1],e[1],.3)],[rear-.1,Y[1]]],.014));
     if (column) S.add('side','lamp',round([[rear-.1,column[1]],[rear+.13,column[1]],[rear+.24,column[2]],[rear-.1,column[2]]],.02));
     const a=axles[1]-Ra*.72,b=R+Ra*.7,to=Math.min(a-.02,rear+z*.8); // the rear bumper's own line, from the wheel to the lamp
-    if (!spec.bed && !spec.panel) S.add('side','seamA',[[a,b],[to,Math.min(e[0],Y[0])-.004],[to+.007,Math.min(e[0],Y[0])-.004],[a+.005,b+.005]]);
+    if (!spec.bed && !spec.panel) S.add('side','seamA',[[rear-.3,-.6],[a,-.6],[a,b],[to,Math.min(e[0],Y[0])-.004],[rear-.3,Math.min(e[0],Y[0])-.004]]);
     if (!spec.bed && !spec.panel) {S.add('side','lamp',rect(rear+.16,clear+.27,rear+.27,clear+.3,.008));}
   } else if (!spec.cargo && !spec.tractor && !spec.bus) S.add('side','lamp',rect(rear-.1,t0,rear+.13,t1,.015));
   if (spec.slide) S.add('side','trim',[[rear+.42,belt(rear+.5)-.13],[panes[0][1],belt(panes[0][1])-.13],[panes[0][1],belt(panes[0][1])-.118],[rear+.42,belt(rear+.5)-.118]]);
   if (spec.bed) S.add('side','trim',rect(rear-.1,clear-.1,axles[1]-Ra*.9,spec.place[1]-.1,.02));
+  if (spec.cladding && !spec.bumper && !spec.bed) { // a crossover's bumpers are unpainted low down, from wheel to wheel round both ends
+    const y=clear+.2;
+    S.add('side','trim',[[axles[0]+Ra*.7,clear-.2],[front+.1,clear-.2],[front+.1,y-.02],[axles[0]+Ra*.9,y+.05],[axles[0]+Ra*.7,y+.05]]);
+    if (axles[1]>rear) S.add('side','trim',[[rear-.1,clear-.2],[axles[1]-Ra*.7,clear-.2],[axles[1]-Ra*.7,y+.1],[axles[1]-Ra*.9,y+.1],[rear-.1,y+.06]]);
+  }
   if (spec.lowBumper) for (const [a,b] of [[front-.42,front+.1],[rear-.1,rear+.36]]) S.add('side','trim',rect(a,clear-.1,b,spec.lowBumper-.02,.04));
 }
 
@@ -238,7 +244,11 @@ function face(S,spec,form) {
   if (spec.lowBumper) S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,spec.lowBumper,.04));
   S.add('front','trim',trap(half*1.05,clear-.2,half*1.05,clear+(spec.cladding?.09:.035),.02));
   if (spec.cladding && !spec.bumper) S.add('front','trim',round([[half*.93,clear],[half*1.05,clear],[half*1.05,spec.radius+.3],[half*.985,spec.radius+.26]],.02));
-  if (spec.skid) S.add('front','bright',round([[-half*.44,clear+.02],[half*.44,clear+.02],[half*.5,clear+.085],[-half*.5,clear+.085]],.02));
+  if (spec.cladding && !spec.bumper) { // the dark chin: up to the intake in the middle, a step down under the painted corners
+    const y=intake?intake[3]+.012:clear+.24,x=half*(intake?intake[1]:.6);
+    S.add('front','trim',round([[-half*1.05,clear-.2],[half*1.05,clear-.2],[half*1.05,clear+.18],[half*.8,clear+.17],[x+.03,y],[-x-.03,y],[-half*.8,clear+.17],[-half*1.05,clear+.18]],.02));
+  }
+  if (spec.skid || spec.cladding>.04 && !spec.bumper) S.add('front','bright',round([[-half*.5,clear+.03],[half*.5,clear+.03],[half*.6,clear+.105],[half*.56,clear+.115],[half*.46,clear+.06],[-half*.46,clear+.06],[-half*.56,clear+.115],[-half*.6,clear+.105]],.008));
   void front;
 }
 
@@ -277,7 +287,7 @@ function tail(S,spec,form) {
     S.add('rear','glass',trap(half*.75,1.75,half*.72,2.5,.08));
     return;
   }
-  const py=spec.place[1],hatch=spec.stern.find(p=>p[1]>=.03 && p[0]>.5)?.[0] ?? t0-.1,skirt=spec.lowBumper ?? clear+(spec.belly ? spec.belly-clear : .1);
+  const py=spec.place[1],hatch=spec.stern.find(p=>p[1]>=.03 && p[0]>.5)?.[0] ?? t0-.1,skirt=spec.lowBumper ?? clear+(spec.cladding && !spec.bumper && !spec.bed?.26:spec.belly ? spec.belly-clear : .1);
   if (spec.bed) S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,py-.02,.01)); // nothing painted under its bumper
   if (!spec.bed) S.add('rear','trim',rect(-.21,py-.1,.21,py+.115,.025)); // the plate sits in a dark hollow
   S.add('rear','trim',trap(half*1.05,clear-.2,half*1.05,skirt,.03));

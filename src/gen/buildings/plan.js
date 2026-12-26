@@ -45,6 +45,7 @@ import {project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoor,warehouseOffice,mainFront,pickupWindow} from './frontage.js';
 import {ringEdges} from './flat.js';
+import {churchEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
@@ -660,6 +661,17 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     }
   }
   if (r.parts) p.parts=planParts(p,r.parts,tile,mine);
+  // A large multi-wing sanctuary can have its back facing the nearest
+  // street in the bounding rectangle. Keep its threshold on the actual edge.
+  if (kind==='church' && !p.parts && (f.area>2200 || obs?.good && obs.flat || b.roofShape==='flat' || !reg.orthogonal)) {
+    const e=churchEnd(p,ringEdges(reg.ring,p),r.face.sides);
+    if (e) {
+      const [x,z]=e.at(e.len/2);
+      p.portalEdge=e.i;
+      p.front=e.side;
+      p.ringDoor={x,z,dirX:e.nx,dirZ:e.nz};
+    }
+  }
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
   p.garage=garageOf(p);

@@ -167,6 +167,7 @@ export function installChunks() {
   ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${BOUNCE}${SEASON_PARS}`;
   ShaderChunk.lights_physical_fragment=SEASON_APPLY(true)+ShaderChunk.lights_physical_fragment;
   ShaderChunk.lights_lambert_fragment=SEASON_APPLY(false)+ShaderChunk.lights_lambert_fragment;
+  ShaderChunk.lights_fragment_end='#if defined( SEASON ) && defined( SEASON_LIVE )\nreflectedLight.directDiffuse*=1.+snGlint;\n#endif\n'+ShaderChunk.lights_fragment_end;
   // Those lights are no lights: their loop gives way to the lamps.
   const area=ShaderChunk.lights_fragment_begin.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )'),after=ShaderChunk.lights_fragment_begin.indexOf('#if defined( RE_IndirectDiffuse )');
   ShaderChunk.lights_fragment_begin=ShaderChunk.lights_fragment_begin.slice(0,area)+`
