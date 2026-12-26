@@ -94,6 +94,7 @@ float vegCalm=uAnimate*(1.-smoothstep(uSize.y*3.5,uSize.y*6.,vegD));
 vec2 vegF=vegFade(vegD);
 float vegLeafy=step(.5,vegData.w)*step(.9,vegRoot.w);
 vSeason=vec4(vegSeason(iTint.w,uSize.x*iScale.y),iTint.w,fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453));
+if (vegLeafy>0. && iTint.w<7. && (vSeason.x<1. || vSeason.y>0.)) vSeason.xy=vegWithin(vSeason.xy,vegAhead(vegRoot.y/uSize.x,sin(dot(vegRoot.xyz,vec3(.9,1.3,1.1))/uSize.x*9.+iTint.w*40.),vSeason.w));
 float vegFraction=vegKeep(vegD);
 float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 // The far ridges retain their full width while sinking into the painted rows.
@@ -255,7 +256,7 @@ vegLeaf=vLeaf.a*(1.-vegTwig);
 vegAo=vTone.x;
 vegIrradiance=vIrradiance;
 diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vSeason.w,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
 else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
   // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
