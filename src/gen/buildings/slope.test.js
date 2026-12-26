@@ -4,7 +4,8 @@ import {houseFloor,gradeAlong} from './site.js';
 import {ringEdges} from './flat.js';
 import {hallFloor,plinth} from './retail.js';
 import {Sink} from './mesh.js';
-import {WALL} from './style.js';
+import {against} from './signs.js';
+import {luminance,WALL} from './style.js';
 import {wallTop} from './massroof.js';
 
 const ring=[[0,0],[24,0],[24,14],[0,14]],edges=ringEdges(ring);
@@ -40,4 +41,14 @@ test('a daylight basement can open onto the low garden but not through a shallow
   const m=wall(42.8),open=m.extra.aOpen.array;
   assert.ok(open.some((v,i)=>i%4===2 && (v>>8)===11));
   for (let j=1;j<m.position.length;j+=3) assert.ok(m.position[j]>=40 && m.position[j]<42.8);
+});
+
+test('small letters keep their pigment only when it contrasts with the actual sign backing',()=>{
+  const blue=[.01,.025,.07];
+  assert.equal(against([.74,.68,.65],blue),blue);
+  for (const value of [.01,.12,.19,.25,.68,.92]) {
+    const wall=[value,value,value],ink=against(wall,wall);
+    const a=value+.05,b=luminance(ink)+.05;
+    assert.ok(Math.max(a,b)/Math.min(a,b)>3.9);
+  }
 });

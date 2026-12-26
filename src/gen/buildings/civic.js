@@ -16,7 +16,7 @@ import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {hallFloor,mainFront,plinth} from './retail.js';
-import {lettering,number,ownName} from './signs.js';
+import {against,lettering,number,ownName} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {hasMark,emblem,marks,printMark} from '../brands/emblems.js';
@@ -217,11 +217,14 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         // Without four safe feet this is the original short canopy.
         if (fullPortico && !columns) hw=Math.min(e.len*.4,3.6);
         const cap=columns?top-.56:porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
+        const clinicGable=p.clinic && pitch && !covered && h<6.5 && e.len>11;
+        const fascia=clinicGable?.68:.45;
         const frame=porch || lobbyBank || p.clinic?rgb('#e5e1d6'):trim;
-        box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
+        box(bt,e.F,s-hw,s+hw,cap,cap+fascia,0,depth,frame,[FINISH.concrete,0],'b');
         if (lobbyBank || p.clinic) {
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,rgb('#49555d'),[FINISH.metal,0],'bu');
-          if (!tight && !covered && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
+          if (clinicGable || !tight && !covered && pitch && e.len>14 && pitch.eave>3.3)
+            pediment(bt,e.F,s,cap+fascia,hw,depth,frame);
         }
         if (porch && !covered) {
           pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?1.45:top-cap-.5);
@@ -238,8 +241,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
           }
         }
-        face.block(s-hw,s+hw,floor,cap+.5);
-        entry={s,hw,depth,top:cap+.45,porch:porch && !covered,lobbyBank};
+        face.block(s-hw,s+hw,floor,cap+fascia+.05);
+        entry={s,hw,depth,frame,fascia,top:cap+fascia,porch:porch && !covered,lobbyBank};
         continue;
       }
       if (grouped || (p.kind==='school' && i%5===4) || random()<.04) continue;
@@ -267,11 +270,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
   if ((entry?.lobbyBank || p.clinic && entry) && name) {
     // Place letters on the fascia itself, below any gable or upper sash.
-    const h=lettering(sink,front.F,entry.s,entry.top-.39,.33,name,p.clinic?rgb('#194874'):[.05,.06,.07],entry.hw*2-.42,entry.depth+.035,.14);
-    if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.39,entry.top-.06,entry.depth+.035,0,name);
+    const ink=against(entry.frame,p.clinic?rgb('#102c48'):[.05,.06,.07]),y=entry.top-entry.fascia+.06;
+    const h=lettering(sink,front.F,entry.s,y,entry.fascia-.12,name,ink,entry.hw*2-.42,entry.depth+.035,.14);
+    if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,y,entry.top-.06,entry.depth+.035,0,name);
     else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
   } else if (entry?.porch && name) {
-    const h=lettering(sink,front.F,entry.s,entry.top-.36,.26,name,[.075,.072,.065],2*entry.hw-.35,entry.depth+.035,.14);
+    const h=lettering(sink,front.F,entry.s,entry.top-.36,.26,name,against(entry.frame,[.075,.072,.065]),2*entry.hw-.35,entry.depth+.035,.14);
     if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,entry.top-.36,entry.top-.10,entry.depth+.035,0,name);
   } else if (entry && name) {
     const o={wall:colour,panel:null},q=putSign(sink,face,{text:name,brand:''},[region(entry.s-entry.hw,entry.s+entry.hw,entry.top+.05,top-.35,{...o,s:entry.s,at:.1}),region(.4,front.len-.4,entry.top+.05,top-.35,{...o,s:entry.s,at:.1,maxW:Math.min(front.len*.7,16)})],{h:.55,min:.34,seed});
@@ -294,7 +298,7 @@ export function nameBoard(sink,e,{s,w,y,o},text,colour,most=.5) {
   const f=new Face(e),h=Math.min(.95,most*1.7);
   const q=f.place(text,[{poly:[[s-w/2,y],[s+w/2,y],[s+w/2,y+h],[s-w/2,y+h]],o:o+.02,margin:.1}],{h:most,min:.16});
   if (!q) return null;
-  const top=Math.max(y+.4,q.y+q.plate.hi+.14),x=[FINISH.paint,0],ink=luminance(colour)>.25?[.06,.06,.065]:[.8,.79,.74];
+  const top=Math.max(y+.4,q.y+q.plate.hi+.14),x=[FINISH.paint,0],ink=against(colour,[.06,.06,.065]);
   box(sink.buf('bldgTrim'),e.F,s-w/2,s+w/2,y-.02,top,o-.14,o,colour,x,'');
   q.lines.forEach((t,i)=>lettering(sink,e.F,q.s,q.y+q.layout.tall*q.k/2-q.k-i*1.42*q.k,q.k,t,ink,99,o+.02,.1));
   recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,o+.02,0,text);
@@ -469,7 +473,7 @@ export function buildCanopy(sink,p,tile,plan) {
       recordSign(sink,e.F,s-span*.5,s+span*.5,y-h/2,y+h/2,.13,.19,look.text);
       continue;
     }
-    const q=new Face(e).place(look.text,[region(.3,e.len-.3,y0+(look.second?.48:.34),y1-.02,{o:.05,margin:.05,maxW:e.len*.4})],{h:.4,min:.16}),ink=hex(contrastOn(look.fascia,look));
+    const q=new Face(e).place(look.text,[region(.3,e.len-.3,y0+(look.second?.48:.34),y1-.02,{o:.05,margin:.05,maxW:e.len*.4})],{h:.4,min:.16}),ink=against(hex(look.fascia),hex(contrastOn(look.fascia,look)));
     if (q) {lettering(sink,e.F,q.s,q.y-q.k/2,q.k,q.lines.join(' '),ink,99,.05);recordSign(sink,e.F,q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi,.05,0,look.text);}
   }
   // Islands and dispensers, each dispenser a thing of its own; then what stands about a forecourt.
