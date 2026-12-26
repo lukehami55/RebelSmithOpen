@@ -347,7 +347,7 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;entry=null;guessed=null;rehearsed=0;anyway=false;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;rehearsed=0;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
@@ -371,14 +371,12 @@ function startPoint(keys=null) {
     tiles.flatMap(t=>t.meta?.railOps?.crossings ?? []),tiles.flatMap(t=>t.meta?.crossingAxes ?? []));
 }
 
-/** The tiles whose streets the start is chosen from. */
-const aboutHome=()=>new Set([...world.needed(home.x,home.z)].filter(k=>gapTo(home.x,home.z,...k.split(',').map(Number))<70));
 /** Where the player will stand, as soon as the ground about the address is certain. */
 let arriveAt=null;
 function findArrival() {
   const {x,z}=home;
   if (arriveAt || !world.tileAt(x,z)) return arriveAt;
-  const near=aboutHome();
+  const near=new Set(world.about(x,z));
   for (const key of near) if (!world.tiles.has(key) && !((world.failed.get(key)?.count ?? 0)>1)) return null;
   const p=[startPoint(near),startPoint()].find(p=>p.y!==undefined);
   if (p) arriveAt={...p,...glide.vantage(p)};
@@ -393,8 +391,9 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
-// A slow evening for a service: after LONG seconds only the tiles within NEAR_BY metres are waited for. The others come as late ones do (reveal.js).
-const LONG=20,NEAR_BY=300;
+// A slow evening for a service, or a slow machine: after LONG seconds, or NONE without a single tile, only the tiles within NEAR_BY metres
+// are waited for. The others come as late ones do (reveal.js).
+const LONG=20,NONE=12,NEAR_BY=300;
 const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
 /**
  * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
@@ -423,28 +422,36 @@ function guess() {
   if (guessed) {
     const p=guessed.start;
     if (!p || guessed.sure) return;
-    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) world.awaited=guessed.seen;
-    // The slow evening holds before the start is certain as it does after.
-    if (!guessed.cut && world.awaited && performance.now()-startedAt>LONG*1000) {guessed.cut=true;world.awaited=closeBy(world.awaited,p);}
+    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) waitFor(guessed.seen,p);
+    shorten(p);
     return;
   }
   const pass=guessed={},{source}=game.hud.map;
   const take=p=>{
-    pass.start=p;pass.seen=null;pass.cut=false;
+    pass.start=p;pass.seen=null;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(p);
+    waitFor(tilesOnFlat(p),p);
   };
   // The street lines are here first, by a second or two; the lanes of the same map say it as the finished ground will.
   if (source.works) source.streets(home.x,home.z,400).then(lines=>{
     const p=guessed===pass && !arriveAt && !pass.start && guessStart(lines,home);
     if (p) take(p);
   });
-  world.firstLanes([...aboutHome()]).then(lanes=>{
-    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}));
-    if (p?.y!==undefined && !(pass.start && Math.hypot(p.x-pass.start.x,p.z-pass.start.z)<15 && Math.cos(p.yaw-pass.start.yaw)>.995)) take(p);
+  world.firstLanes(world.about(home.x,home.z)).then(({lanes,walks})=>{
+    const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}),[],walks);
+    if (p?.y!==undefined && !sameStart(p,pass.start)) take(p);
     if (p?.y!==undefined) pass.lanes={...p,at:Math.round(performance.now())};
   });
 }
+const sameStart=(a,b)=>Boolean(a && b) && Math.hypot(a.x-b.x,a.z-b.z)<15 && Math.cos(a.yaw-b.yaw)>.995;
+const slow=()=>{const s=(performance.now()-startedAt)/1000;return shortened || s>LONG || s>NONE && !world.tiles.size;};
+/** The tiles the player waits for, seen from p: on a slow evening those close by, before the start is certain as after; and those that will tell it. */
+const waitFor=(keys,p)=>{
+  shortened=slow();
+  world.awaited=new Set([...(shortened?closeBy(keys,p):keys),...(arriveAt?[]:world.about(home.x,home.z))]);
+};
+const shorten=p=>{if (!shortened && slow() && world.awaited) waitFor(world.awaited,p);};
+let shortened=false;
 const closeBy=(keys,{x,z})=>new Set([...keys].filter(k=>gapTo(x,z,...k.split(',').map(Number))<NEAR_BY));
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
@@ -453,25 +460,27 @@ function enter() {
     return null;
   }
   if (entry) {
-    if (!entry.cut && performance.now()-startedAt>LONG*1000) {
-      entry.cut=true;
-      entry.tiles=closeBy(entry.tiles,arriveAt);
-    }
+    shorten(arriveAt);
+    if (world.awaited) entry.tiles=world.awaited;
     return entry;
   }
   if (!guessed?.sure) {
     // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
-    guessed={start:guessed?.start ?? null,lanes:guessed?.lanes ?? null,sure:true};
+    const start=guessed?.start ?? null,same=sameStart(arriveAt,start);
+    guessed={start,lanes:guessed?.lanes ?? null,sure:true,same,seen:same?guessed.seen:null};
     world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(arriveAt);
+    if (!same || !world.awaited) waitFor(tilesOnFlat(arriveAt),arriveAt);
   }
   const tiles=tilesFrom(arriveAt);
   if (!tiles) {
-    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) world.awaited=guessed.seen;
+    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) waitFor(guessed.seen,arriveAt);
+    shorten(arriveAt);
     return null;
   }
-  world.awaited=tiles;
-  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles};
+  // Once the wait has been cut short it does not grow again: a tile more that the true start shows comes in as late ones do.
+  const known=shortened && guessed.same?world.awaited:null;
+  waitFor(known?new Set([...tiles].filter(k=>known.has(k))):tiles,arriveAt);
+  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:world.awaited};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -490,7 +499,7 @@ function play() {
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
-  settling={frames:0,even:0,at:performance.now()};
+  settling={frames:0,even:0,took:[],at:performance.now()};
 }
 let settling=null;
 function settle(dt) {
@@ -505,7 +514,10 @@ function settle(dt) {
     settling.drawn=true;
   }
   settling.even=dt<.085?settling.even+1:0;
-  if (settling.even>5 && shell.arrival.ready || late) {
+  // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
+  settling.took.push(dt);
+  const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>2500 && settling.took.length>24 && mean(-10)>mean(-20,-10)*.9;
+  if ((settling.even>5 || steady) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
     else glide.begin(shell.arrival.pose,settings.fov);
     resume();
@@ -567,13 +579,15 @@ canvas.addEventListener('webglcontextrestored',()=>{
 // --- loading -----------------------------------------------------------------
 // Shaders are linked in the background while the place is built, a few at a time, then all that is left when all of it stands.
 let sentAt=0,warmed=null,linking=0;
-const LINKS=Math.max(2,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
+const LINKS=Math.max(3,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
 function warm(now) {
   if (warmed) return;
   // The vehicle tiers are made first (not at boot, which holds up the place's opening): their programs are linked while the place is made.
   game.fleet.prime?.();
   prepareWith(view,scene,camera,calm);
-  if (!prepareLoading(LINKS) && !prepareState().waiting) rehearse(now);
+  // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
+  // hundreds were left when the last tile stood.
+  if (!prepareLoading(LINKS,Math.max(5,frameTime*300)) && !prepareState().waiting) rehearse(now);
   if (now-sentAt>2500) {sentAt=now;view.send();}
 }
 // The first picture took three seconds: each program's first use, the buffers and pictures of all that stands, and the shadow maps, all in

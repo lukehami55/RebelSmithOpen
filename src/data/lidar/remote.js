@@ -18,10 +18,10 @@ export function attachLidar(port) {
   };
 }
 /** Scout: answers a tile worker's line from its own LidarSource (lidar() gives the current one). */
-export function serveLidar(port,lidar,turns) {
+export function serveLidar(port,lidar,turns,{extra=false}={}) {
   const jobs=new Map();
   // It keeps the decoded nodes the tile workers no longer keep: every line adds one worker's budget.
-  served++;
+  if (!extra) served++;
   port.onmessage=async ({data})=>{
     if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
     const controller=new AbortController();

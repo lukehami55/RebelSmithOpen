@@ -52,7 +52,7 @@ export class Mender {
       this.hand.delete(key);
       if (!w.tiles.has(key) && !w.pending.has(key) && !h.data.degraded.length) w.keep(h.data);
     }
-    for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.pending.size>w.workers.length) this.cancel(key,j);
+    for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.owed || w.pending.size>w.workers.length) this.cancel(key,j);
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
       if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {
@@ -63,7 +63,7 @@ export class Mender {
       }
     }
     // The last few of a first round may take a minute each; the workers that are done need not wait for them.
-    if (now<this.rest || w.pending.size>(w.workers.length>>2) || w.queue.length || this.hand.size+this.jobs.size>=HELD) return;
+    if (w.owed || now<this.rest || w.pending.size>(w.workers.length>>2) || w.queue.length || this.hand.size+this.jobs.size>=HELD) return;
     if (this.jobs.size>=(this.wide?Math.max(1,Math.min(3,w.workers.length-2)):1)) return;
     const next=this.next(now);
     if (next) this.ask(next,now);
