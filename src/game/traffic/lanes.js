@@ -34,7 +34,7 @@ export function createLaneIndex({full=false}={}) {
   // Incremental state: the prepared lane for each entry of `source` (null where it has too few points), who names each id
   // in its next (refs), heal's bridges since the last refresh (gaps), and the lanes heal has yet to look at (healable).
   let prep=[];
-  const refs=new Map(),gaps=[],healable=new Set(),touched=new Set();
+  const refs=new Map(),gaps=[],across=[],healable=new Set(),touched=new Set();
   const mark=lane=>{if (lane.isLink) touched.add(lane.junction);};
 
   function prepare(raw) {
@@ -89,6 +89,13 @@ export function createLaneIndex({full=false}={}) {
     // Heal's bridges are taken out while the lanes are linked again, and put back after where they still hold.
     const held=gaps.splice(0);
     touched.clear();
+    // The ways across a divided street (heal.js) are all taken out and looked for again.
+    for (const [lane,link,o] of across.splice(0)) {
+      lane.nextLanes=lane.nextLanes.filter(l=>l!==link);o.prevLanes=o.prevLanes.filter(l=>l!==link);
+      const links=junctions.get(link.junction),i=links?.indexOf(link) ?? -1;
+      if (i>=0) links.splice(i,1);
+      if (links && !links.length) junctions.delete(link.junction);
+    }
     for (const [lane,link,o] of held) {
       lane.nextLanes=lane._base ?? lane.nextLanes;mark(lane);
       const k=o.prevLanes.lastIndexOf(link ?? lane);
@@ -322,5 +329,5 @@ export function createLaneIndex({full=false}={}) {
     healable.clear();
     return out;
   }
-  return {byId,list,refresh,at,smoothAt,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,toHeal,full,get rebuilt() {return rebuilt;}};
+  return {byId,list,refresh,at,smoothAt,limitAt,conflicts,nearby,nearest,junctions,prepare,project,gaps,across,toHeal,full,get rebuilt() {return rebuilt;}};
 }

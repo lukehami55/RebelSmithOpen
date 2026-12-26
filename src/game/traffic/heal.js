@@ -72,5 +72,38 @@ export function heal(index) {
     index.gaps?.push([lane,link,o]);
     made++;
   }
+  crossOver(index);
   return made;
+}
+/** Where two divided streets meet, the map has four crossings joined by pieces of lane a metre or two long, and the inner
+ *  lane of such a piece turns left only: right for who came along that street, but who has just turned left onto it could
+ *  only turn left again, and again, round and round in the box until it was shut. They get the way straight on, beside the
+ *  lane next to theirs. */
+function crossOver(index) {
+  if (!index.across) return;
+  const left=l=>l.turn==='l' || l.turn==='u';
+  for (const lane of index.list) {
+    if (lane.length>26 || lane.isLink || lane.temp || !lane.right || !lane.nextLanes.length || !lane.nextLanes.every(left) || !lane.prevLanes.some(left)) continue;
+    let sib=null;
+    for (let r=index.byId.get(lane.right),k=0;r && !sib && k<4;r=index.byId.get(r.right),k++) sib=r.nextLanes.find(l=>l.isLink && l.turn==='s' && l.nextLanes.length);
+    if (!sib) continue;
+    const to=sib.nextLanes[0],o=index.byId.get(to.left) ?? to;
+    if (o.isLink || o===lane) continue;
+    if (lane.over?.nextLanes[0]!==o || lane.over.junction!==sib.junction) {
+      const e=lane.points.at(-1),q=lane.points.at(-2),s=o.points[0],n=o.points[1],l=Math.hypot(e[0]-q[0],e[2]-q[2]) || 1,m=Math.hypot(n[0]-s[0],n[2]-s[2]) || 1,g=Math.hypot(s[0]-e[0],s[2]-e[2]),k=g*.4,pts=[];
+      if (g>70) continue;
+      const c1=[e[0]+(e[0]-q[0])/l*k,e[2]+(e[2]-q[2])/l*k],c2=[s[0]-(n[0]-s[0])/m*k,s[2]-(n[2]-s[2])/m*k];
+      for (let i=0,steps=Math.max(2,Math.ceil(g/3));i<=steps;i++) {
+        const t=i/steps,u=1-t;
+        pts.push([e[0]*u*u*u+3*c1[0]*u*u*t+3*c2[0]*u*t*t+s[0]*t*t*t,e[1]*u+s[1]*t,e[2]*u*u*u+3*c1[1]*u*u*t+3*c2[1]*u*t*t+s[2]*t*t*t]);
+      }
+      lane.over=index.prepare({id:`across:${lane.id}`,points:pts,speed:Math.min(lane.speed,9),width:lane.width,next:[o.id],junction:sib.junction});
+      Object.assign(lane.over,{temp:true,turn:'s',nextLanes:[o],prevLanes:[lane],cars:[]});
+    }
+    const link=lane.over;
+    lane.nextLanes=[...lane.nextLanes,link];o.prevLanes=[...o.prevLanes,link];
+    index.junctions.get(link.junction)?.push(link);
+    index.across.push([lane,link,o]);
+  }
+  if (index.across.length) for (const links of index.junctions.values()) for (const l of links) l.conflicts=null;
 }

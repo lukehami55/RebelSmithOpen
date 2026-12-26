@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createLaneIndex} from './lanes.js';
+import {heal} from './heal.js';
 import {drive,indexCars,chooseNext,mustWait,gently} from './driver.js';
 import {planTurn} from './turnround.js';
 import {createTraffic} from '../traffic.js';
@@ -99,4 +100,24 @@ test('a road shut in front of them: drivers wait a little, then turn round and g
   assert.ok(passed>=1,`${passed} went by a van`);
   assert.ok(longest<120,`somebody stood ${longest} s`);
   traffic.dispose();
+});
+
+test('who turns left between two carriageways goes on across them, not left again and round in the box',()=>{
+  const at=(id,a,b,more)=>({id,points:line(a,b,2),speed:12,width:3.4,next:[],control:'none',...more});
+  const lanes=[at('from',[0,30],[0,6],{next:['turn']}),at('turn',[0,6],[8,0],{next:['mid/f0'],junction:'one',turn:'l'}),
+    at('along',[-60,0],[-8,0],{next:['in']}),at('in',[-8,0],[8,0],{next:['mid/f0'],junction:'one',turn:'s'}),
+    at('mid/f0',[8,0],[10,0],{next:['left'],right:'mid/f1'}),at('mid/f1',[8,3.4],[10,3.4],{next:['on'],left:'mid/f0'}),
+    at('left',[10,0],[18,-8],{next:['up'],junction:'two',turn:'l'}),at('on',[10,3.4],[26,3.4],{next:['out'],junction:'two',turn:'s'}),
+    at('up',[18,-8],[18,-90]),at('out',[26,3.4],[120,3.4])],index=createLaneIndex(),R=rng(5),net={lanes,version:1};
+  index.refresh(net);heal(index);
+  const L=id=>index.byId.get(id),mid=L('mid/f0'),over=mid.nextLanes.find(l=>l.turn==='s');
+  assert.equal(over.nextLanes[0],L('out'));
+  assert.ok(index.conflicts(over).some(c=>c.link===L('on') && c.merge),'minds the lane beside');
+  for (let k=0;k<60;k++) {
+    assert.equal(chooseNext({lane:mid,prev:L('turn')},R),over);
+    assert.equal(chooseNext({lane:mid,prev:L('in')},R),L('left'),'the street\'s own left lane turns left');
+  }
+  // Found again after the lanes changed, once, and the same one.
+  net.version++;index.refresh(net);assert.equal(mid.nextLanes.length,1);heal(index);
+  assert.deepEqual(mid.nextLanes,[L('left'),over]);assert.equal(L('out').prevLanes.filter(l=>l===over).length,1);
 });

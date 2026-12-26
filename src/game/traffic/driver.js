@@ -24,12 +24,18 @@ const p={x:0,y:0,z:0,dx:0,dz:0,i:0};
 /** Does a street lead only into turns whose own street is not there, or is a stub that does? Then it ends at its line, where there is room to turn. */
 export const noWay=(lane,deep=0)=>!lane.isLink && lane.nextLanes.every(o=>o.isLink && (!o.nextLanes?.length || deep<3 && o.nextLanes[0].length<20 && noWay(o.nextLanes[0],deep+1)));
 
-export function chooseNext(car,random) {
+export function chooseNext(car,random,via=car.prev) {
   let options=car.lane.nextLanes;
   if (!options?.length || noWay(car.lane)) return null;
   // Not into a turn that leads nowhere (its street is not made), while another way is open.
   const shut=o=>o.isLink?!o.nextLanes?.length || o.nextLanes[0].shut:o.shut;
   if (options.length>1 && options.some(shut)) {const open=options.filter(o=>!shut(o));if (open.length) options=open;}
+  // Between the two carriageways of a divided street the map has a short piece of lane. Who has just turned left onto it
+  // goes on across: a second left there is a way back nobody meant, and two who do it from both sides ring the box shut.
+  // (heal.js makes the way across where the map has none; it is for them alone.)
+  const over=car.lane.over,turned=via?.isLink && via.turn==='l';
+  if (over && !turned && options.length>1) options=options.filter(o=>o!==over);
+  if (options.length>1 && turned && !car.lane.isLink && car.lane.length<26) {const on=options.filter(o=>o.turn!=='l' && o.turn!=='u' && !shut(o));if (on.length) options=on;}
   // With no route feed, keep a bus on its corridor and beside the curb.
   if (car.type==='bus' && options.length>1) {
     const through=options.find(o=>o.turn==='s' && o.nextLanes.length && !o.nextLanes[0].right) ??
@@ -86,6 +92,21 @@ const earlier=(o,car,time)=>{const a=o.came ?? time-o.stopped,b=car.came ?? time
 /** Why the last car told to wait waits, and for whom. */
 export const held={why:'',by:null};
 const hold=(why,by=null)=>{held.why=why;held.by=by;return true;};
+/** Is this driver let through a knot past this one (traffic.js unknot)? */
+const past=(car,o)=>!!o && (o===car.force || !!car.force && car.forceAll && o.mode==='drive' && o.v<.3 && o.stuck>4);
+/** Two who turn left from opposite sides of a divided street cross each other's way in the middle. Where the piece between
+ *  the carriageways is too short to stand on, the second waits at its line until the first is through. */
+function leftOpposite(car,link,index) {
+  const mid=link.nextLanes[0];
+  if (!mid || mid.isLink || mid.length>8 || car.plan?.lane!==mid || car.plan.next?.turn!=='l') return null;
+  const c=mid.points[0],a=link.points[0],dx=c[0]-a[0],dz=c[2]-a[2];
+  for (const l of index.nearby(c[0],c[2],12)) for (const o of l.cars) {
+    if (o===car || o.lane!==l || !(l.isLink || l.length<8) || !((o.plan?.lane===l.nextLanes?.[0]?o.plan.next:o.next)?.turn==='l' || l.turn==='l' || o.next?.turn==='l')) continue;
+    const p=l.points[0],q=l.points.at(-1);
+    if (l.isLink && l.turn==='s'?(q[0]-p[0])*dx+(q[2]-p[2])*dz<0:Math.hypot(o.x-c[0],o.z-c[2])<7) return o;
+  }
+  return null;
+}
 const lineOf=lane=>Math.min(lane.stopAt || lane.length,lane.length);
 const ruled=lane=>lane && (lane.control==='stop' || lane.control==='signal' || lane.control==='yield');
 export function mustWait(car,link,index,time) {
@@ -104,6 +125,8 @@ export function mustWait(car,link,index,time) {
   // Don't block the box: in only when there is room for the whole car beyond it.
   const exit=link.nextLanes[0],full=exit && roomBeyond(car,link,exit);
   if (full) return hold('exit',full);
+  const crossing=link.turn==='s' && leftOpposite(car,link,index);
+  if (crossing && !(car.wait>25)) return hold('inside',crossing);
   // A clear patch of pavement ahead does not give priority over approaching
   // traffic. Patience breaks ties between stationary drivers only.
   const patience=car.wait>14;
@@ -267,7 +290,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   const beyond=car.next?.isLink?car.next.nextLanes[0]:null;
   if (beyond && beyond.length<60 && beyond.nextLanes.length>1 && left<120 &&
       (car.plan?.lane!==beyond || !beyond.nextLanes.includes(car.plan.next))) {
-    car.plan={lane:beyond,next:chooseNext({lane:beyond,type:car.type},random)};
+    car.plan={lane:beyond,next:chooseNext({lane:beyond,type:car.type},random,car.next)};
   }
   let stop=Infinity,turnBrake=0;
   for (let at=car.next,d=Math.max(0,left),k=0,entry=lane.entry ?? 0;at && k<12 && d<120;k++) {
@@ -284,6 +307,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   }
   v0*=car.pace ?? 1;
   let lead=leaderOf(car);
+  if (lead.who && lead.who===car.force) lead={gap:Infinity,v:0,who:null}; // let round it (traffic.js unknot)
   // Going round one that stands at the kerb (traffic.js passing): what matters is who is ahead of that.
   if (car.pass && car.past && lead.who===car.past && car.past.lane===lane) {const o=car.past,far=leaderOf(car,lane,o.s+.02);lead={gap:far.gap+o.s-car.s,v:far.v,who:far.who};}
   // Home is just ahead: slow enough to turn in.
@@ -291,7 +315,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
   let a=gently(idm(car.v,v0,lead.gap,lead.v,DRIVER),car.v,lead),why=lead.gap<60?'lead':'',by=lead.who;
   // Let through a knot (traffic.js unknot): who it was held by does not hold it for a while.
   if (car.force && !((car.forceT-=dt)>0)) car.force=null;
-  const least=(b,w,o=null)=>{if (b<a && !(o && o===car.force)) {a=b;why=w;by=o;}};
+  const least=(b,w,o=null)=>{if (b<a && !past(car,o)) {a=b;why=w;by=o;}};
   if (turnBrake<0) least(turnBrake,'turn');
   if (obstacle) least(idm(car.v,v0,obstacle.gap,obstacle.v,{...DRIVER,s0:2.6}),'obstacle',obstacle.what);
   const zip=zipLeader(car,index);
@@ -318,7 +342,7 @@ export function drive(car,dt,index,time,random,obstacle,haste=1,moveDt=dt) {
     // Waiting for a gap at a stop sign, a driver noses out past the line to see.
     const line=lineOf(lane)+(lane.control==='stop' && car.wait>.8 && car.id%3?Math.min(.4,(car.wait-.8)*.2):0),d=line-car.s;
     if (d>-.6 && d<Math.max(26,car.v*car.v/3.4+8)) {
-      if (mustWait(car,car.next,index,time) && !(held.by && held.by===car.force && held.why!=='red')) {
+      if (mustWait(car,car.next,index,time) && !(held.why!=='red' && past(car,held.by))) {
         least(idm(car.v,v0,Math.max(.05,d+1.4),0,{...DRIVER,s0:1.5}),held.why,held.by);
         car.waiting=true;
         if (ruled(lane)) barrier=Math.min(barrier,Math.max(car.s,line));

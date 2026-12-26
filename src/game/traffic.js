@@ -554,7 +554,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         if (car.held>.8+car.id%4*.6 && van.stop.hold-van.stop.dwell>2.5) {
           car.held=0;
           const opp=oncoming(index,car,5.5)[0];
-          if (opp && car.lane.length-car.s>reach+6 && nobodyComes(car,opp.across,reach) && roomBeside(car,-opp.across,reach,true,van)) Object.assign(car,{pass:-Math.min(opp.across,(car.width+van.width)/2+1.1),passed:0,passFor:reach,past:van,force:van,forceT:14});
+          if (opp && car.lane.length-car.s>reach+6 && nobodyComes(car,opp.across,reach) && roomBeside(car,-opp.across,reach,true,van)) Object.assign(car,{pass:-Math.min(opp.across,(car.width+van.width)/2+1.1),passed:0,passFor:reach,past:van,force:van,forceAll:false,forceT:14});
         }
       } else car.held=0;
     }
@@ -785,12 +785,12 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     void driving;
   }
   /** Gridlock: drivers who each wait for the next in a ring never move. One of them goes where nobody sees; if all are
-   * in view and it has lasted, the one held by something across its path (never by the car in front) is let through. */
+   * in view and it has lasted, the one held by something across its path (never by a car in front that stands the same way) is let through. */
   let knots=0;
   const head=car=>car.by?.tractor ?? car.by; // who holds a car: of a trailer, the one that draws it
   function unknot() {
     // Held by the corner of one that stands and will not move for it: with half a metre's care it gets by.
-    for (const car of cars) if (car.mode==='drive' && car.stuck>7 && car.why==='obstacle' && !car.force && car.by?.mode==='drive' && car.by.stuck>4 && guard.meets(car,car.by,.9)===Infinity) {car.force=car.by;car.forceT=5;}
+    for (const car of cars) if (car.mode==='drive' && car.stuck>7 && car.why==='obstacle' && !car.force && car.by?.mode==='drive' && car.by.stuck>4 && guard.meets(car,car.by,.9)===Infinity) {car.force=car.by;car.forceAll=false;car.forceT=5;}
     // Behind one that is shut in, or behind a knot nothing undoes: some do not wait for the end of it.
     // The last in the queue has the room to and goes first; between two bumpers nobody can.
     const followed=new Set();
@@ -812,8 +812,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       knots++;
       const hidden=ring.filter(c=>!seen(c)).sort((a,b)=>Math.hypot(b.x-camera.position.x,b.z-camera.position.z)-Math.hypot(a.x-camera.position.x,a.z-camera.position.z));
       if (hidden.length) {drop(hidden[0]);continue;}
-      const free=ring.filter(c=>c.why!=='lead' && c.why!=='red' && c.stuck>12).sort((a,b)=>b.stuck-a.stuck)[0];
-      if (free) {free.force=free.by;free.forceT=6;}
+      const free=ring.filter(c=>(c.why!=='lead' || c.by && Math.cos(c.yaw-c.by.yaw)<.64) && c.why!=='red' && c.stuck>12).sort((a,b)=>b.stuck-a.stuck)[0];
+      if (free) {free.force=free.by;free.forceAll=true;free.forceT=6;} // past all who stand in the knot
     }
   }
   /** Does nothing go on beyond this lane's end (the edge of what is made, not a dead end in the street)? */
