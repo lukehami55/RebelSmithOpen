@@ -158,9 +158,9 @@ const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position
  *  cracks dark. The height is the blue of the bark's own scan (paint.js); what has none stays flat. */
 const RELIEF=`
 float vegCrack=1.;
-{
+if (vLeaf.a<.5) { // (one and the same all over a card, so the slopes within hold)
   vec2 ux=dFdx(vLeafUv.xy),uy=dFdy(vLeafUv.xy);vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),n=normalize(vNormal);
-  float near=vLeaf.a>.5?0.:1.-smoothstep(.8,3.2,max(length(ux),length(uy))*256.);
+  float near=1.-smoothstep(.8,3.2,max(length(ux),length(uy))*256.);
   if (near>0. && textureLod(uSurface,vec3(.5,.5,vegUv.z),9.).b>.03) {
     vec3 py=cross(dy,n),px=cross(n,dx),eye=normalize(vViewPosition);
     float det=dot(dx,py);det=abs(det)<1e-12?1e-12:det;
@@ -350,7 +350,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-36'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-38'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
