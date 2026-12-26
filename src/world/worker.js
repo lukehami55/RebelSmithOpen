@@ -317,7 +317,7 @@ self.onmessage=({data})=>{
   else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source,turns);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
-  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns,data);
+  else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
   else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };
