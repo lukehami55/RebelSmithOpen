@@ -59,7 +59,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
 
 /**
  * How worn and pale asphalt looks, 0 (laid this year) to 1 (bleached). Of all that is known of a street the country over, one thing told most
- * in 157 street photographs, in the half it was found in and as well in the other (rank correlation .42 and .47): whether it runs through a
+ * in 185 street photographs, in the half it was found in and as well in the other (rank correlation .42 and .46): whether it runs through a
  * town or through open country, where it lies in the sun and is laid anew half as often. That is a whole step of five. The stone of the region
  * is worth a fifth of a step, an aerial, held against the brightest things in the same picture, a tenth: it is older than the coat. The year
  * of the last works moves it where the inventory has one; the rest is each street's own. How great the road is does not come in here: the
