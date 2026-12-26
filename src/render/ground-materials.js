@@ -109,7 +109,7 @@ const STONY=kind=>/* glsl */`
       float size=${STONES.size.toFixed(3)}${kind==='driveAsphalt'?'':'*(vFinish>6.5?1.8:1.)'};mat2 turn=mat2(.921,.389,-.389,.921)/size;
       vec4 stone=textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy);
       // Where tyres have polished it or fines have filled it the grain lies low; beside that it stands open, and more so the older it is.
-      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.8':'mix(.86,1.4,age)'}*mix(.62,1.15,open)*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.8':'mix(.92,1.08,age)'}*mix(.62,1.15,open)*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
       ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;else if (vFinish>6.5) rough*=1.4;'}
       // A glint is the sun's: it goes with it.
       float sunny=0.;
@@ -117,7 +117,7 @@ const STONY=kind=>/* glsl */`
         sunny=min(1.,directionalLights[0].color.g);
       #endif
       diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.,.92)+(stone.a-.0093)*5.*sunny*mix(.4,1.2,open)*(1.-min(1.,roadFilm))));
-      stoneSlope=(stone.gb-.502)*6.07*.2*rough*turn*size;
+      stoneSlope=(stone.gb-.502)*6.07*.15*rough*turn*size;
     }`;
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
 const KINDS={
