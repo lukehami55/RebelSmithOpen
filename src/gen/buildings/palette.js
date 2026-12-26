@@ -39,9 +39,9 @@ export const ROOFS={
     '#5c6369 #6a7177 #6b716d #7a8187 #7c827e #8a9299 #9ba3ab '+
     // Greys of no colour, and the browns and tans between the darkest and the palest.
     '#4b4b4b #545352 #5c5b5a #646361 #6b6a68 #737270 #7b7a78 #838280 #8b8a87 #9b9a97 #ababa7 #5a473b #6f5a49 #7a6452 #85715e #8f7f6c'),
-  tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f #c9a994 #c2a08a #d0b8a4 #b99a86 #b3a394 #5f4638 #6f5140 #cbc3b7 #dad3c8 #b0a59a #a3907c #bfae9c #84705f '+
+  tile:list('#a2674a #9a6b50 #8c5a44 #ab7a5c #95705a #8f8274 #9b8069 #8a7a6c #a58a70 #7e776f #c9a994 #c2a08a #d0b8a4 #b99a86 #b3a394 #5f4638 #6f5140 #cbc3b7 #dad3c8 #b0a59a #a68b7c #bfae9c #84705f '+
     // The blends of red, peach and orange that most of the tracts of the south-west were given.
-    '#c08a72 #b87a60 #cc9a80 #c79a88 #b5806a #a87a68 #c9875f #d2a68c #a98376 #9c766a #ba9688'),
+    '#c08a72 #b87a60 #cc9a80 #c79a88 #b5806a #a87a68 #c9875f #d2a68c #a98376 #9c766a #ba9688 #c4a498 #b69a8e'),
   // Painted metal: greys first, then the reds, greens and blues that stand out from above.
   seam:list('#8f9391 #6c7072 #4a4f50 #a5a59d #7a3f34 #3f5a4c #55626b #b5b2a6 #34599c #8c3a34 #4a6f9c #2f6b4a #6d4a38 #b0a48a #c7c8c4 #d8d9d5'),
   // Metal of homes: also charcoal, black and bronze. No blue: blue paint that is sure is matched elsewhere, the rest is grey.
