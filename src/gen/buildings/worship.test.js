@@ -304,3 +304,14 @@ test('a clear public portico fits four columns up to the eave',()=>{
   }
   assert.equal(feet.size,4);
 });
+
+test('the civic metal roof can cover a nave and its long wings outside the survey',()=>{
+  const t=fixture({kind:'church'},75,32),p=hydrate(t.buildingPlan.buildings[0]);
+  p.portalEdge=0;
+  p.finish.painted=[.12,.15,.19];
+  const hall=()=>worshipHall(p,{mean:0,hi:0});
+  assert.ok(hall().pitch);
+  assert.deepEqual(hall().pieces,[]);
+  p.b.roofShape='flat';
+  assert.equal(hall().pitch,null);
+});

@@ -3,7 +3,7 @@ import {edgeDistance,inside} from './poly.js';
 import {WALL} from './style.js';
 import {decompose} from './wings.js';
 import {solid,ridgeOf} from './roof.js';
-import {measuredPitch,roofLevels,wallTop} from './massroof.js';
+import {measuredPitch,tintedPitch,roofLevels,wallTop} from './massroof.js';
 import {worshipStyle,spireEvidence,towerPart} from './worship.js';
 import {ringEdges} from './flat.js';
 import {mainFront} from './frontage.js';
@@ -137,6 +137,21 @@ export function worshipHall(p,g) {
       return solid({rect:rect.slice(),eave:i?Math.max(3,eave*.66):eave,slope,axis:u>=v?'u':'v',type:'gable',over:[.35,.45,.35,.45],storeys:i?1:2});
     });
     pitch={solids,eave};
+  }
+  // A coloured metal roof can identify the wings even outside laser
+  // coverage. Use the civic roof plan, with the public nave end gabled.
+  if (!pitch && gabled && top==='cross' && Number.isInteger(p.portalEdge) && !b.holes?.length && p.finish.painted) {
+    const metal=tintedPitch(p,Math.max(7,p.massing.height));
+    if (metal) {
+      const e=ringEdges(reg.ring,p)[p.portalEdge],point=reg.frame.local(...e.at(e.len*.5,-.5));
+      const solids=metal.solids.map(s=>{
+        const [u,v,x,z]=s.rect;
+        if (point[0]<u || point[0]>x || point[1]<v || point[1]>z ||
+            Math.abs((s.axis==='u'?z-v:x-u)-e.len)>1.5) return s;
+        return solid({...s,hip:[false,false],hipped:false,slope:Math.min(.68,5/(e.len*.5))});
+      });
+      pitch={...metal,solids};
+    }
   }
   const height=pitch?.eave ?? wallTop(p,floor)-floor;
   const pieces=topPieces(top,b,height,pitch?.solids,p,floor);
