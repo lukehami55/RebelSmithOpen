@@ -59,7 +59,7 @@ export class Stages {
   }
   ask(tile,part,gap,speed,now) {
     this.asked.set(tile.key+'|'+part,{at:now,gap,speed});
-    const w=this.world,worker=w.builders[tile.worker];
+    const w=this.world,worker=w.workers[tile.worker];
     if (worker) worker.postMessage({type:'detail',key:tile.key,epoch:w.epoch,part});
     else this.refill(tile);
   }
