@@ -9,12 +9,6 @@ published sizes of several makes, averaged, and lines drawn for the class. `car.
 `slim.mjs` and `slimm.mjs` take away triangles; the middle one keeps the outlines of glass, lamps and grille.
 The two farthest (`low.sh`) come from a closed skin that `wrap.py` lays round the middle one, a ray out every way from the car's axis: no wells and no
 inside, so a few hundred triangles keep the true outline; mirrors and rails go on as boxes.
-The two farthest (`low.sh`) come from a closed skin that `wrap.py` lays round the middle one, a ray out every way from the car's axis: no wells and no
-inside, so a few hundred triangles keep the true outline; mirrors and rails go on as boxes.
-The two farthest (`low.sh`) come from a closed skin that `wrap.py` lays round the middle one, a ray out every way from the car's axis: no wells and no
-inside, so a few hundred triangles keep the true outline; mirrors and rails go on as boxes.
-The two farthest (`low.sh`) come from a closed skin that `wrap.py` lays round the middle one, a ray out every way from the car's axis: no wells and no
-inside, so a few hundred triangles keep the true outline; mirrors and rails go on as boxes.
 
 **Three lifted from packs under CC BY 4.0** (older sedan, older SUV, school bus; see `public/assets/game/SOURCES.md`). `lift.py` takes one vehicle
 out of the pack in Blender, `lifted.py` brings it to real size, reads its colours into our materials, leaves out lettering, badges and wheels,
