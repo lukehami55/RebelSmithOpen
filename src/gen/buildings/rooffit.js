@@ -4,6 +4,7 @@
 import {solid,roofPlanes,heightAt,within,envelope,SIDE} from './roof.js';
 import {roofSamples} from './read.js';
 import {pointGables} from './frontgables.js';
+import {massRoof} from './roofmasses.js';
 
 const CAP=1.3;
 const top=(solids,u,v)=>{
@@ -220,6 +221,12 @@ export function fitRoofs(solids,seen,finish,showy=null,front=showy) {
     merged.add(pick.i);
   }
   if (merged.size) {refine(1,merged);best=cost(current,samples);}
+  // Where the masses of the house do not follow the corners of its outline, the returns themselves say what they are.
+  if (obs.dots) {
+    const pitched=obs.planes.filter(p=>p.pitch>=8).sort((a,b)=>b.area-a.area),slopes=[...new Set([...pitched.slice(0,3).map(p=>snapSlope(Math.hypot(p.a,p.b))),current[0].slope])];
+    const own=massRoof(current,solids,obs.dots,slopes,Math.max(...pitched.map(p=>Math.max(...p.poly.map(q=>p.a*q[0]+p.b*q[1]+p.c)))));
+    if (own) {current=own;best=cost(current,samples);}
+  }
   // A single slope rising into its parent, or a ridge running at it, goes on until it meets the parent's roof (a long slope over a bump,
   // a cross gable joining the main roof at its valleys), not into a step or a gable wall at the outline.
   current.forEach((s,i)=>{

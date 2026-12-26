@@ -121,8 +121,45 @@ export function chooseDoor(list,garage,{old,symmetric,random,year=1975,tall=fals
   }
   return best;
 }
+/**
+ * An opening chosen on the outline, moved onto the wall that stands there now: the survey may have set the front back from the line that
+ * was drawn round a porch or an eave. point: {run, s}; half: half its width. false where no wall within reach has room.
+ */
+function hang(walls,point,half) {
+  const {run,s}=point,u=run.u0+run.ru*s,v=run.v0+run.rv*s;
+  let best=null;
+  for (const r of walls) {
+    const {l}=r;
+    if (l.nu*run.nu+l.nv*run.nv<.9 || r.s1-r.s0<half*2+.2) continue;
+    const out=(u-l.u)*l.nu+(v-l.v)*l.nv,at=(u-l.u)*l.ru+(v-l.v)*l.rv,c=Math.max(r.s0+half+.1,Math.min(r.s1-half-.1,at)),off=Math.abs(out)+Math.abs(c-at)*1.3;
+    if (off<3.4 && (!best || off<best.off)) best={off,c,r,l,solid:r.solid};
+  }
+  if (!best) return false;
+  const {l,r,c,solid:i}=best,len=r.s1-r.s0,u0=l.u+l.ru*r.s0,v0=l.v+l.rv*r.s0,[fu,fv]=SIDE[run.side];
+  point.run={...run,solid:i,u0,v0,ru:l.ru,rv:l.rv,nu:l.nu,nv:l.nv,len,reach:(u0+l.ru*len/2)*fu+(v0+l.rv*len/2)*fv};point.s=c-r.s0;
+  if (point.free) point.free=[.3,len-.3];
+  return true;
+}
 export const anchor=(run,s)=>({side:run.side,u:run.u0+run.ru*s,v:run.v0+run.rv*s,nu:run.nu,nv:run.nv});
 
+/** Stretches of wall down to the ground that lie in one plane, whichever roofs they carry: [{l (line), s0, s1, solid}]. */
+function stretches(faces) {
+  const out=[];
+  for (const f of faces) {
+    const l=f.line,own=out.find(w=>w[0].l.nu*l.nu+w[0].l.nv*l.nv>.99 && Math.abs((l.u-w[0].l.u)*l.nu+(l.v-w[0].l.v)*l.nv)<.03),t=own?(l.u-own[0].l.u)*l.ru+(l.v-own[0].l.v)*l.rv:0,list=runs(f).map(r=>({l:own?own[0].l:l,s0:r.s0+t,s1:r.s1+t,solid:f.solid,most:r.s1-r.s0}));
+    if (own) own.push(...list);else if (list.length) out.push(list);
+  }
+  return out.flatMap(w=>w.sort((a,b)=>a.s0-b.s0).reduce((o,r)=>{
+    const last=o.at(-1);
+    if (last && r.s0-last.s1<.06) {last.s1=Math.max(last.s1,r.s1);if (r.most>last.most) {last.most=r.most;last.solid=r.solid;}} else o.push(r);
+    return o;
+  },[]));
+}
+/** Whether a wall stands at an anchor, as wide as the opening. */
+const standing=(walls,a,half)=>walls.some(({l,s0,s1})=>{
+  const s=(a.u-l.u)*l.ru+(a.v-l.v)*l.rv;
+  return l.nu*a.nu+l.nv*a.nv>.9 && Math.abs((a.u-l.u)*l.nu+(a.v-l.v)*l.nv)<.1 && s-half>s0-.05 && s+half<s1+.05;
+});
 /** The run of a front nearest to a spot of the plan, and where on it that is. */
 function doorNear(list,[u,v]) {
   let best=null;
@@ -167,7 +204,7 @@ export function designHouse(o) {
   const runsOn=flatRuns(wings),list=runsOn(front);
   if (!list.length) return null;
   // garage: in the front. aside: in another wall, where the front is composed as if there were none.
-  const {garage,aside,door,symmetric}=chooseEntry(list,o,runsOn);
+  const entry=chooseEntry(list,o,runsOn),{symmetric}=entry;
   // Heights over the floor rather than over the ground.
   const seen=obs?.good?{...obs,eave:obs.eave-o.lift,ridge:obs.ridge-o.lift,planes:obs.planes.map(p=>({...p,c:p.c-o.lift})),dots:obs.dots?.map(([u,v,y])=>[u,v,y-o.lift])}:null;
   let {storeys}=massing;
@@ -229,7 +266,7 @@ export function designHouse(o) {
     if (s.type==='shed' && s.buried!==undefined && s.buried!==null) for (const q of [(s.buried+1)%4,(s.buried+3)%4]) over[q]=Math.min(.25,ov);
     return solid({...s,over});
   }
-  const gWing=(garage ?? aside)?.run.solid ?? -1;
+  const gWing=(entry.garage ?? entry.aside)?.run.solid ?? -1;
   wings.slice(1).forEach((w,i)=>{
     const k=i+1,p=w.parent>=0?solids[w.parent]:null;
     if (form==='flat') {
@@ -309,13 +346,27 @@ export function designHouse(o) {
   // Keep the surveyed driveway and walk positions, but attach their roofs
   // to the new wall that actually carries each opening.
   const main=pieces[0];
+  let {door,garage,aside}=entry;
   if (fit) {
+    const walls=stretches(wallFaces(pieces));
     for (const point of [door,garage,aside]) if (point) {
       const run=point.run,at=anchor(run,point.s);
       const index=pieces.findIndex(s=>s.walls && !s.decor &&
         within(s,at.u-at.nu*.09,at.v-at.nv*.09,.035) &&
         !within(s,at.u+at.nu*.12,at.v+at.nv*.12));
       if (index>=0) point.run={...run,solid:index};
+      const half=point===door?.6:point.w/2;
+      if (index>=0 && standing(walls,at,half) || hang(walls,point,half)) continue;
+      // Too narrow for two cars: for one.
+      if (point!==door && point.w>3) {point.w=2.74;point.doors=[2.74];if (hang(walls,point,1.37)) continue;}
+      point.lost=true;
+    }
+    if (garage?.lost) garage=null;
+    if (aside?.lost) aside=null;
+    // The door keeps clear of the garage it now shares a wall with.
+    if (door && garage && door.run.solid===garage.run.solid && Math.abs(door.run.u0-garage.run.u0)+Math.abs(door.run.v0-garage.run.v0)<.05) {
+      const m=garage.w/2+.55,left=[.3,garage.s-m],right=[garage.s+m,door.run.len-.3],side=door.s<garage.s?left[1]-left[0]>1.3?left:right:right[1]-right[0]>1.3?right:left;
+      if (side[1]-side[0]>1.3) {door.free=side;door.s=Math.max(side[0]+.65,Math.min(side[1]-.65,door.s));}
     }
   }
   const plan={solids:pieces,eave,slope,front,storeys,form:massing.form,axis:main.axis,hipped:main.hipped,symmetric,ov,measured:Boolean(fit),fit:fit && {before:fit.before,after:fit.after,shift:fit.shift},dotted:(seen?.dots?.length ?? 0)>area*.8};

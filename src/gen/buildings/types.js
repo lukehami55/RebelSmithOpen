@@ -152,7 +152,7 @@ const ROOF_OF={foursquare:[.85,null,.6],queenanne:[.35,null,.9],gablefront:[0,1,
   newranch:[.3,0,.55],brickhouse:[.55,0,.72],mediterranean:[.7,null,.36]};
 export function lookOf(type,h,{seed,fix=[0,0]}) {
   const look=LOOKS[type](h,rng((seed^0x10c4)>>>0),rng(hashPoint(Math.floor(fix[0]/140),Math.floor(fix[1]/140),0x9d)));
-  if (look.win) look.win.attic=look.attic;
+  if (look.win) {look.win.attic=look.attic;look.win.rooms=look.grids;}
   const odds=ROOF_OF[type],r=rng((seed^0x5e07)>>>0);
   if (odds) {
     const across=odds[1]===null?null:r()<odds[1];

@@ -229,6 +229,12 @@ export function planBuildings(tile) {
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
   }
+  // Of a row nothing was measured in, the rows about it tell the floors.
+  const rows=records.filter(r=>/^(rowhouse|townhouse)$/.test(r.kind)),known=rows.filter(r=>r.obs?.good);
+  for (const r of rows) if (!r.obs && !r.f.levels && !(r.f.height>0)) {
+    const by=known.filter(q=>Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<110).map(q=>q.obs.eave);
+    if (by.length>2) {const e=median(by);r.f.rowStoreys=e<4.4?1:e<7.4?2:3;}
+  }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
   markStorage(records,tile.vectors.places ?? []);
