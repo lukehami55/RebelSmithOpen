@@ -10,6 +10,7 @@ import {COVER} from './sky-cover.js';
 // held: how much light its middle may lay on the film, meter and gain together, however far the meter opens (on trial). A camera in dark woods opens up twofold and
 // more; ours then burnt every cloud to blank white, where a phone holds the sky at nearly one brightness and shows the grey undersides. The
 // numbers put the middle of each sky where street photographs of its kind have it (a white one stays blank there too).
+// neutral: how far the colour of the light its picture was taken in is drawn out of its cloud (on trial): rain cloud is never yellow at noon.
 // two: there is a second picture of it, and on what share of its days that one stands over a place.
 export const SKIES={
   fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:1.63,trial:{milk:.2}},
@@ -20,7 +21,7 @@ export const SKIES={
   haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
   veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3}},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},
-  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5,held:1.26},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,relief:1.5,held:1.1,trial:{relief:1.2,neutral:.85}},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.

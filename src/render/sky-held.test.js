@@ -31,6 +31,9 @@ test('by day a sky is held at one brightness, and let go toward night and under 
   const reading={value:null};
   sky.follow(reading);
   assert.equal(sky.dome.material.uniforms.reading,reading);
+  // A name the shading language keeps for itself builds here and draws no sky at all on a card.
+  const kept=/^(active|asm|cast|class|common|enum|extern|external|filter|fixed|goto|half|input|interface|long|namespace|noinline|output|packed|partition|public|resource|sampler|short|sizeof|static|superp|template|this|typedef|union|unsigned|using|volatile)$/;
+  for (const name in u) assert.ok(!kept.test(name),name);
 });
 
 test('a kind with two pictures shows one or the other, each with its own light, and its day decides which',async t=>{
