@@ -264,7 +264,7 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7)),full=packed(edge.density);
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
-      const [n,drives,old]=around(p.x,p.z),rate=(old?.16+dense*.38:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3)+(old || drives*2<n?.34*full:0);
+      const [n,drives,old]=around(p.x,p.z),rate=(old?.12+dense*.26:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3)+(old || drives*2<n?.5*full:0);
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);

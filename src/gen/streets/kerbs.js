@@ -154,7 +154,9 @@ function fitWalls(network,tile,built) {
     // Pavement seen from wall to wall is a street and its walks.
     if (edge.curbed && !edge.divided && shares[0]+shares[1]>=.75 && shares.gap<FAR) {
       const walk=shares.gap<6?1.9:shares.gap<9?2.5:3.2;
-      edge.half=Math.min(edge.half,Math.max(edge.oneway?2.45:3,Math.round((shares.gap-walk)*4)/4));
+      // Homes shoulder to shoulder keep their cars in the street: both kerbs have room for them, and the walks give what that takes (to 1.6 m).
+      const cars=edge.cls==='residential' && !edge.oneway && packed(edge.density)>.5?Math.min(4.25,Math.floor((shares.gap-1.6)*4)/4):0;
+      edge.half=Math.min(edge.half,Math.max(edge.oneway?2.45:3,cars,Math.round((shares.gap-walk)*4)/4));
       fitLanes(edge);
     }
     const plan=kerbPlan(edge,shares);

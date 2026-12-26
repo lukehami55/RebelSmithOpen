@@ -8,8 +8,9 @@ export function demandRoll(roll,x,z,span,salt) {
 }
 
 /**
- * How far a street of homes is one whose cars all live at the kerb, 0..1: many homes to a hundred metres of it. In street photographs of
- * 18 states, all by day, eight of nine such streets had a car before three homes in four or more; of the others few had one before five.
+ * How far a street of homes is one whose cars all live at the kerb, 0..1: many homes to a hundred metres of it. In street photographs
+ * by day (18 states) the seven streets of 33 homes and more to the hundred metres had a car at the kerb for every home or nearly; of those
+ * with fewer one did, and the others had one for every three homes or less.
  */
 export const packed=density=>Math.max(0,Math.min(1,((density ?? 0)-PACKED[0])/(PACKED[1]-PACKED[0])));
-const PACKED=[16,26];
+const PACKED=[31,36];
