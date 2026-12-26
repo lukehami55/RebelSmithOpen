@@ -46,8 +46,11 @@ float vegBlots(vec2 q,float seed) {
   return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
 }
 float vegMelt(vec2 fade,float blot) {return smoothstep(-.12,.12,fade.x*1.24-.12-blot)*smoothstep(-.12,.12,fade.y*1.24-.12-blot);}
+// (glsl.js vegWithin: the top goes first.)
+float vegThinned(float leaf,float up) {return clamp(leaf-4.*leaf*(1.-leaf)*.75*(up-.62),0.,1.);}
 float vegRetained(vec2 quad,float code,float leaf) {
   if (leaf>=.999) return 1.;
+  leaf=vegThinned(leaf,quad.y);
   // Dead leaves hang on by the spray, all over the crown, not in one great patch.
   float n=vegBlots(quad*1.7,fract(code)+.5)*.4+vegBlots(quad*13.,fract(code))*.6;
   return smoothstep(n-.14,n+.14,leaf*1.28-.14);
@@ -112,7 +115,9 @@ diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.
 if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0. || uLeaf<1.)) {
   // Leaves turn; bark does not.
   float vegPatch=(vegBlots(vQuad*1.5,fract(vSeason.z))-.5)*(1.-smoothstep(1.8,5.,vegTexels));
-  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegPatch,vegAo),vegGreen);
+  float vegOwn=.5+(vegBlots(vQuad*4.,fract(vSeason.z)*3.)-.5)*1.6*(1.-smoothstep(2.5,7.,vegTexels));
+  vec2 vegStage=vegWithin(vSeason.xy,vSeason.z<7.?vegAhead(vQuad.y,vegPatch*2.,vegOwn):0.);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vegTurn(diffuseColor.rgb,vSeason.z,vec2(vSeason.x,vegStage.y),vegPatch,vegOwn,vegAo),vegGreen);
   float vegTwig=VEG_TWIG_PART*vegTwigs/(vegLeafCover*vegKept+vegTwigs+1e-4);
   // The trunk that stood clear below the leaves keeps its bark.
   diffuseColor.rgb=mix(vegMossy(diffuseColor.rgb),diffuseColor.rgb,vegGreen);

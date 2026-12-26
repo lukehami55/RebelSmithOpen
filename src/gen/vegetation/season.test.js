@@ -64,3 +64,12 @@ test('in midwinter only trees with leaves on are drawn with them',()=>{
   assert.equal(leafOn(1.5,14,{...now,leaf:1}),1);
   assert.ok(leafOn(5.5,8,{...now,bloom:1})>.8);
 });
+
+test('early in October a tree in a dozen has lost most of its leaves beside full ones; summer and midwinter are as they were',()=>{
+  const row=(leaf,autumn)=>Array.from({length:200},(_,i)=>leafOn(3+(i+.5)/200,14,{autumn,leaf,bloom:0})),october=row(.72,.5),few=october.filter(v=>v<.35).length/200;
+  assert.ok(few>.05 && few<.2,`${few}`);
+  assert.ok(october.filter(v=>v>.98).length>100 && october.every(v=>v>.15));
+  assert.ok(row(1,0).every(v=>v===1) && row(0,1).every(v=>v===0));
+  // No part of a crown is ahead of the rest in full leaf or bare: 4s(1-s) is nought there.
+  assert.match(SEASON,/s\+4\.\*s\*\(1\.-s\)/);
+});
