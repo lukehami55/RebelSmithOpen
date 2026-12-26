@@ -1,6 +1,7 @@
 // Detail scans packed into two texture arrays. Colour layers are divided by
 // their own mean, so a kit material multiplies them onto its palette colour.
 import * as THREE from 'three';
+import {crackTexture} from './cracks.js';
 import {stoneTexture} from './stones.js';
 import {look} from '../core/look.js';
 
@@ -61,12 +62,13 @@ export async function loadGroundTextures(renderer,base) {
 }
 async function loadGrounds(renderer,base) {
   if (LAWNS) {
-    const most=Math.min(16,renderer.capabilities.getMaxAnisotropy()),[stones,scans]=await Promise.all([stoneTexture(most),loadScans(base,most)]);
-    return {stones,...scans};
+    const most=Math.min(16,renderer.capabilities.getMaxAnisotropy()),[stones,cracks,scans]=await Promise.all([stoneTexture(most),crackTexture(Math.min(8,most)),loadScans(base,most)]);
+    return {stones,cracks,...scans};
   }
   const unique=[...new Set(NORMAL)],anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-  const [stones,colors,normals]=await Promise.all([
+  const [stones,cracks,colors,normals]=await Promise.all([
     look.has('roads')?stoneTexture(Math.min(16,renderer.capabilities.getMaxAnisotropy())):null,
+    crackTexture(anisotropy),
     Promise.all(COLOR.map(n=>pixels(`${base}${n}-color.webp`,SIZE))),
     Promise.all(unique.map(n=>pixels(`${base}${n}-normal.webp`,SIZE))),
   ]);
@@ -84,7 +86,7 @@ async function loadGrounds(renderer,base) {
   });
   const normal=new Uint8Array(SIZE*SIZE*4*NORMAL.length);
   NORMAL.forEach((name,layer)=>normal.set(normals[unique.indexOf(name)],layer*SIZE*SIZE*4));
-  return {stones,color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
+  return {stones,cracks,color:arrayTexture(color,SIZE,COLOR.length,{anisotropy}),normal:arrayTexture(normal,SIZE,NORMAL.length,{anisotropy})};
 }
 
 /** What the card holds need not be held here too: the texture lets go of its picture once it has been sent. */

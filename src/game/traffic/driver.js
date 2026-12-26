@@ -101,7 +101,7 @@ function leftOpposite(car,link,index) {
   if (!mid || mid.isLink || mid.length>8 || car.plan?.lane!==mid || car.plan.next?.turn!=='l') return null;
   const c=mid.points[0],a=link.points[0],dx=c[0]-a[0],dz=c[2]-a[2];
   for (const l of index.nearby(c[0],c[2],12)) for (const o of l.cars) {
-    if (o===car || o.lane!==l || !(l.isLink || l.length<8) || !((o.plan?.lane===l.nextLanes?.[0]?o.plan.next:o.next)?.turn==='l' || l.turn==='l' || o.next?.turn==='l')) continue;
+    if (o===car || o.lane!==l || !(l.isLink || l.length<8) || !((o.plan && o.plan.lane===l.nextLanes?.[0]?o.plan.next:o.next)?.turn==='l' || l.turn==='l' || o.next?.turn==='l')) continue;
     const p=l.points[0],q=l.points.at(-1);
     if (l.isLink && l.turn==='s'?(q[0]-p[0])*dx+(q[2]-p[2])*dz<0:Math.hypot(o.x-c[0],o.z-c[2])<7) return o;
   }
