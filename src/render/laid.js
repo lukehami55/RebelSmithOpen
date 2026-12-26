@@ -46,7 +46,7 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
   // Each pour takes its own colour; where a slab was broken up the new one is pale and smooth beside the old brown ones, for thirty years.
   vec2 id=vec2(row,col+seed*7.);
   float q=gHash(id),pour=gHash(vec2(floor((row+seed)*.5),seed+3.)),fresh=step(1.-(.05+.13*old),pour)*step(.12,gHash(vec2(floor((row+seed)*.5),9.)));
-  vec3 aged=mix(vec3(1.06,1.05,1.03),vec3(.86,.805,.73),old*(.8+.4*(gHash(vec2(seed,5.))-.5)));
+  vec3 aged=mix(vec3(1.09,1.075,1.04),vec3(.98,.9,.775),old*(.8+.4*(gHash(vec2(seed,5.))-.5)));
   vec3 slab=mix(aged*(1.+(.1+.2*old)*(q-.5)),vec3(1.16,1.155,1.14)*(.94+.1*q),fresh*.9);
   by*=mix(mix(aged,vec3(1.14),.12*old),slab,far);
   // Rain runs from the middle to the lawn: pale and scoured along the crown, tan along both margins, blotched between.
@@ -77,7 +77,7 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
     float open=step(.8,gHash(vec2(joint,seed+11.))),gap=mix(.008,.017,open)+.008*old*gHash(vec2(joint,seed+12.)),near=min(dj,long_?dl:9.);
     float line=max(ruled(dj,gap,pv),long_ && col+step(0.,db)>.5 && col+step(0.,db)<lanes-.5?ruled(dl,.008,pu):0.);
     // Where it meets a drive or the town's paving it was cast against a board.
-    by*=1.-.66*max(line,.8*ruled(h-abs(u),.012,pu));
+    by*=1.-.66*max(line,.8*(1.-smoothstep(.014,.03+pu,h-abs(u)))*min(1.,.03/pu));
     by*=1.-(.1+.1*old)*(1.-smoothstep(.01,.07,near))*(1.-smoothstep(.03,.12,px));
     // One edge stands proud of the next and throws a shadow on it.
     float step_=smoothstep(.72,1.,gHash(vec2(joint,seed+13.)))*max(old*.55,crown*old*1.3);
@@ -150,12 +150,12 @@ void wornDrive(vec2 w,vec2 n,float range,bool tar,inout vec3 by,inout vec3 over,
   // The apron was poured by the town, in another year.
   float apron=smoothstep(-.5*pv,.5*pv,v);
   if (!tar) {
-    vec3 aged=mix(vec3(1.05,1.045,1.03),vec3(.85,.8,.725),old);
+    vec3 aged=mix(vec3(1.08,1.07,1.04),vec3(.97,.895,.775),old);
     float row=floor(s/3.),col=two?step(0.,u):0.,q=gHash(vec2(row,col+seed*5.)),far=1.-smoothstep(.4,1.2,pv/3.);
     float fresh=step(.93-.05*old,gHash(vec2(row+col*9.,seed+7.)));
     vec3 panel=mix(aged*(1.+(.08+.15*old)*(q-.5)),vec3(1.13),fresh*.85);
     if (range<60.) by*=bared(n,(.06+.3*old)*(1.-smoothstep(40.,60.,range)),.75);
-    float town=gHash(vec2(seed,21.));vec3 poured=mix(vec3(1.12,1.115,1.1),vec3(.74,.69,.62),town);
+    float town=gHash(vec2(seed,21.));vec3 poured=mix(vec3(1.14,1.125,1.09),vec3(.82,.75,.65),town);
     by*=mix(mix(aged,panel,far),poured,apron);
     tilt+=(vec2(gHash(vec2(row,col+31.)),gHash(vec2(row,col+37.)))-.5)*(.02+.05*old)*far;
     float ds=(s/3.-floor(s/3.+.5))*3.;
