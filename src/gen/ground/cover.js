@@ -19,6 +19,7 @@ import {mownOf} from './mown.js';
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
 const UNKNOWN=0,SHADE=254,CANOPY=255;
+const GARDEN=15;
 
 // Far off there is no window to share figures in: these hold for the cached mosaic everywhere.
 const FAR={paved:-.02,turf:.2,light:122,cast:0,fresh:0};
@@ -206,7 +207,10 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
-  inherit(grid,woods,rest);
+  // Round a house the grass is cut under the trees too: no forest floor within GARDEN metres of its walls, whatever crowns meet over it.
+  const garden=yard && mown?i=>{const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;return yard(x,z)<GARDEN && mown.home(x,z)>0;}:()=>false;
+  if (yard && mown) for (let i=0;i<data.length;i++) if (woods.data[i] && data[i]===CANOPY && garden(i)) woods.data[i]=0;
+  inherit(grid,woods,rest,garden);
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
@@ -418,7 +422,7 @@ function mapped(tile,grid,base,condition,lie) {
 }
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor.
-function inherit(grid,woods,rest) {
+function inherit(grid,woods,rest,garden) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -428,7 +432,7 @@ function inherit(grid,woods,rest) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6)?CLASS.forest:data[i];
+    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !garden(j))?CLASS.forest:data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,
@@ -439,7 +443,7 @@ function inherit(grid,woods,rest) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && !garden(i)?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.

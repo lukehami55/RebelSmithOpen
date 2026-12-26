@@ -166,7 +166,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
   }
-  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<4.4) lanes=oneway?[1,0]:[1,1];
+  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<(cls==='residential'?5.6:4.4)) lanes=oneway?[1,0]:[1,1];
   let width=laneWidth;
   if (surveyed) {
     lanes=surveyed.lanes.slice();

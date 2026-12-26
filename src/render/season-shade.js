@@ -92,6 +92,9 @@ void snowLay(inout vec3 albedo,inout float rough,float cover,vec3 p,float dirt){
   albedo=mix(albedo,tone,cover);
   rough=mix(rough,.82,cover);
 }
+// Where wind and rain leave them on a street: a drift against the kerb, a hand to a stride wide, in long stretches with bare ones between
+// (in 8 of 15 street photographs of the cold months; the open carriageway had next to none in any).
+float leafDrift(vec2 w){return smoothstep(.3,.6,snNoise(w*.06+31.));}
 // Leaves lying loose: specks of three colours near, their mean far off; where they lie thick (woods, under big crowns), a carpet of them hides
 // the ground. They go from tan and rust to a grey brown over the winter, as the lawns do.
 void leafLay(inout vec3 albedo,vec2 w,float px,float share){
@@ -158,7 +161,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       #endif
       sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
-      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.)))*(1.-sCover));
+      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.012+leafDrift(sAt.xz)*(.2*(1.-smoothstep(.0,1.4,seasonEdge))+1.3*(1.-smoothstep(.05,.3+.75*snNoise(sAt.xz*1.3+5.),seasonEdge))))*(1.-sCover));
     #elif SEASON == 3
       // Shovelled, by some more than others.
       float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
@@ -170,7 +173,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       // Curb and gutter: the bank the plow leaves.
       sCover=snowCover(sLie,.5+(sField-.5)*.7,sN.y,-.2)*smoothstep(.16,.42,sField+sLie*.3);
       sDirt=(.12+.5*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
-      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))*(1.-sCover)*smoothstep(.6,.9,sN.y));
+      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.1+1.1*leafDrift(sAt.xz)*smoothstep(.1,.5,snNoise(sAt.xz*1.3+5.)))*(1.-sCover)*smoothstep(.6,.9,sN.y));
     #elif SEASON == 4
       // South-facing pitches shed first during thaw. Keep level roofs and the shaded pitch cooler.
       float sMelt=sWet.x*max(0.,sN.z);

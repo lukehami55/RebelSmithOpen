@@ -11,6 +11,7 @@ import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
 import {atWoodEdge,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
+import {RESIDENTIAL} from '../buildings/plan.js';
 import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
@@ -174,10 +175,17 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
     // Two trees of one form side by side are not seen from the same side: they would be twins.
     if (!(tree.aspect>1)) for (let k=0;k<3 && index.some(tree.x,tree.z,(t,d)=>d<18 && t.form===tree.form && Math.cos(t.yaw-tree.yaw)>.6);k++) tree.yaw=(tree.yaw+2.1)%(Math.PI*2);
-    if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
+    if (pit) {tree.pit=Math.atan2(pit.ux,pit.uz);if (lived(...at)) tree.earth=true;}
     trees.push(tree);
     index.add(tree);
   };
+  // Does a home stand nearest to a spot in the walk?
+  const homes=(tile.buildingPlan?.buildings ?? []).filter(b=>b.b?.box);
+  function lived(x,z) {
+    let best=24,home=false;
+    for (const {kind,b:{box:[w,n,e,s]}} of homes) {const d=Math.max(w-x,0,x-e)+Math.max(n-z,0,z-s);if (d<best) {best=d;home=RESIDENTIAL.has(kind);}}
+    return home;
+  }
   const marsh=tile.vectors.wetland ?? [],tall=(tile.vectors.nearBuildings ?? tile.vectors.buildings ?? []).filter(b=>b.box && !(b.minHeight>3)),bins=new Map();
   for (const b of tall) for (let j=Math.floor((b.box[1]-9)/32);j<=Math.floor((b.box[3]+9)/32);j++) for (let i=Math.floor((b.box[0]-9)/32);i<=Math.floor((b.box[2]+9)/32);i++) {const k=i*4099+j;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(b);}
   /** Height of the tallest building within reach of a crown. */

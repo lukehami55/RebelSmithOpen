@@ -79,6 +79,39 @@ function mailbox() {
     materialSlot(box(.012,.08,.018,'#ad4033',.119,1.151,.133),-10),
     materialSlot(box(.014,.034,.068,'#bf4132',.120,1.18,.155),-10)];
 }
+/**
+ * The brick pier a builder puts up at every drive of a brick suburb: running bond over a mortar core, a rowlock course and a stone cap, the
+ * box let into it with its door to the street, a number stone below.
+ */
+function brickBox(tones,cap) {
+  const W=.53,H=.071,N=17,JOINT='#aaa294',pieces=[section(W-.016,N*H+.2,W-.016,JOINT,0,N*H/2-.1,0,'rlfb')];
+  let n=0;
+  const tone=()=>tones[(n=(n*7+3)%101)%tones.length];
+  for (let k=0;k<N;k++) for (const side of [0,1,2,3]) {
+    // Whole bricks and the half ones that turn the corner, course by course.
+    const cuts=(k+side)&1?[[-.198,.115],[0,.24],[.198,.115]]:[[-.131,.24],[.131,.24]];
+    for (const [c,w] of cuts) {
+      // The door of the box is in the way on the street side.
+      if (side===0 && k>11 && k<15 && Math.abs(c)<.19) continue;
+      const y=(k+.5)*H,o=W/2;
+      pieces.push(inset(w,H-.012,tone(),[c,o,-c,-o][side],y,[o,-c,-o,c][side],side*Math.PI/2));
+    }
+  }
+  pieces.push(section(W+.05,.075,W+.05,tones[0],0,N*H+.037,0,'rlfbd'),section(W+.1,.06,W+.1,cap,0,N*H+.105,0,'rlufbd'),
+    section(.25,.235,.03,C.dark,0,13.5*H,W/2-.002,'rludf'),inset(.215,.2,'#5b6467',0,13.5*H,W/2+.016),section(.05,.02,.02,C.edge,0,14.55*H,W/2+.02,'rludf'),
+    section(.3,.13,.02,cap,0,9.5*H,W/2,'rludf'));
+  return pieces;
+}
+/** The post a developer sets the length of a street: cast metal with a scroll under the box, or a white sleeve with a ball on top. */
+function postBox(white) {
+  const POST=white?'#e4e4de':'#23272a',BOX=white?'#e2e2dc':'#1d2123',outline=[[-.105,0],[.105,0],[.105,.13],[.09,.18],[.055,.21],[0,.222],[-.055,.21],[-.09,.18],[-.105,.13]];
+  const w=white?.1:.075,pieces=[section(w,1.42,w,POST,0,.53,-.2,'rlufb'),section(w+.05,.13,w+.05,POST,0,.1,-.2,'rlufb'),section(w*.8,w*.8,.52,POST,0,.985,.03,'rludf'),
+    slab(outline,.47,BOX,0,1.02,.06),slab(outline.map(([x,y])=>[x*.93,y*.95]),.012,white?'#cfd0cb':'#2f3538',0,1.025,.3),box(.06,.018,.024,C.edge,0,1.19,.312),
+    box(.012,.08,.018,'#ad4033',.112,1.14,.13)];
+  if (white) pieces.push(turned([[.03,1.24],[.055,1.27],[.05,1.31],[.012,1.335]],POST,8),rod([0,.78,-.19],[0,.96,.1],.03,POST,4));
+  else pieces.push(turned([[.028,1.24],[.05,1.265],[.028,1.29],[.008,1.36]],POST,6),tube([[0,.62,-.17],[0,.68,-.03],[0,.79,.02],[0,.84,-.05],[0,.79,-.09],[0,.75,-.05]],.013,POST,9,4),tube([[0,.8,.0],[0,.88,.11],[0,.95,.17]],.013,POST,4,4));
+  return pieces;
+}
 function shelter() {
   const pieces=[];
   for(const x of [-1.6,1.6]) for(const z of [-.60,.60])
@@ -181,6 +214,8 @@ export function furnitureKinds(make) {
     cafe:make(cafe(),85),
     bikerack:make([tube([[-.35,-.14,0],[-.35,.53,0],[-.31,.74,0],[-.18,.81,0],[.18,.81,0],[.31,.74,0],[.35,.53,0],[.35,-.14,0]],.035,C.steel,12,6),
       ...[-.35,.35].map(x=>cyl(.092,.083,.17,C.galv,x,-.143,0,8))],90),
+    'mailbox.brick':make(brickBox(['#8a4a38','#7c4233','#965342','#6f3b30','#8f5a47'],'#b9b2a4'),110),'mailbox.tan':make(brickBox(['#b39a80','#a68a70','#c0a88e','#99806a','#b08f7c'],'#c6bfb0'),110),
+    'mailbox.iron':make(postBox(false),110),'mailbox.white':make(postBox(true),110),
     'mailbox.cluster':make(cluster(),120),newspaper:make(vending(),95),'bin.cart':make(cart(),105),
     'parking.meter':make(meter(),115),planter:make(planter(),120),'tree.grate':make(grate(),80,false),
     'utility.cabinet':make(cabinet(.73,1.23,.46,'#a7ada7',true),140),'utility.transformer':make([...cabinet(1.32,.97,1.04,'#647563'),

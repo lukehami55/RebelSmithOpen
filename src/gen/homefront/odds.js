@@ -1,6 +1,7 @@
 // How often a home shows each thing on its street side, by the years it was built in and the part of the country. Set by
 // eye from about 45 fronts that could be read in open street photographs of streets drawn at random over the country (never in the game
-// themselves): flags on 4, dishes on 4, awnings on 3. That few give the order of things and not the second figure; the rest is judgement.
+// themselves): dishes on 4, awnings on 3. That few give the order of things and not the second figure; the rest is judgement. Flags were
+// counted again on 146 more homes in 18 states: 6 on 191 fronts in all.
 // Rows: before 1940, 1940 to 59, 1960 to 79, 1980 to 99, 2000 on.
 import {hashPoint,rng} from '../../core/rng.js';
 
@@ -8,7 +9,7 @@ export const AGES=[1940,1960,1980,2000];
 export const ageOf=year=>{const k=AGES.findIndex(y=>(year ?? 1975)<y);return k<0?4:k;};
 export const ODDS={
   //         -1940 40-59 60-79 80-99 2000-
-  flag:     [.13, .12, .11, .11, .09],
+  flag:     [.03, .03, .03, .035, .035],
   chairs:   [.42, .26, .16, .15, .2],    // of homes with a porch deep enough to sit on
   swing:    [.1,  .05, .02, .03, .04],   // of homes with a wide porch
   pots:     [.34, .28, .24, .27, .3],
