@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {WALL} from './style.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
 
-function branch(kind,name,width,year) {
-  const t=site(),b={...rectangle(width,14),kind,height:4.5,levels:1,minHeight:0,year_built:year,name};
+function branch(kind,name,width,year,facadeMaterial) {
+  const t=site(),b={...rectangle(width,14),kind,height:4.5,levels:1,minHeight:0,year_built:year,facadeMaterial,name};
   t.vectors.buildings=t.vectors.nearBuildings=[b];
   t.vectors.roads=[road([[-90,-20],[90,-20]])];
   t.vectors.places=[{id:'meeting',name:'Chess Club',category:'community_center',confidence:.96,x:0,z:0}];
@@ -48,4 +49,12 @@ test('a paved school entrance fits paired doors without overlaying a mapped rack
   for (const out of [a,b]) assert.deepEqual(out.meta.errors,[]);
   const faces=out=>out.meshes.reduce((n,m)=>n+m.index.length,0);
   assert.ok(faces(a)>faces(b));
+});
+
+test('mapped walls take priority over regional school and church palettes',()=>{
+  for (const kind of ['school','church']) for (const mat of ['stone','brick','stucco','block']) {
+    const t=branch(kind,kind==='church'?'Union Church':'Union High School',30,1910,mat);
+    const p=planBuildings(t).buildings[0];
+    assert.equal((kind==='church'?p.finish.church:p.finish).code,WALL[mat]);
+  }
 });

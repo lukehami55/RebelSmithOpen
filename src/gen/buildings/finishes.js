@@ -1,6 +1,7 @@
 // Wall and roof finishes of every class, from the palettes. Draws only from the
 // building's own finish stream, so near and far shells always agree.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
+import {isSchool} from './classrooms.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
 import {wallOdds,wallShares} from './tract.js';
@@ -15,6 +16,40 @@ export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 // a house's form by what it was read from, as counted against the records of homes in many counties.
 const FORM_ODDS={count:.8,roof:.8};
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
+
+// Broad priors from 119 legible school and church exteriors in four
+// regions. Roof colour is weak evidence for a wall. Use it only in
+// combination with size, neighbours and survey shape, never over a tag.
+function civicWall(p,finish,stated) {
+  const g=p.district.group,north=g==='northeast',mid=g==='midwest';
+  const west=['california','northwest','desert'].includes(g);
+  const random=rng((p.f.seed^0x94d1)>>>0);
+  if (isSchool(p)) {
+    if (stated || p.district.adobe || random()>(west?.64:mid?.86:.92)) return;
+    const buff=random()<(north?.5:west || mid?.4:.24);
+    finish.code=WALL.brick;
+    finish.colour=pick(random,buff?WALLS.brickTan:WALLS.brick);
+    return;
+  }
+  if (p.worship?.top!=='cross') return;
+  if (stated?.clad) {
+    const entries={stone:WALLS.ashlar,brick:WALLS.brick,lap:WALLS.siding,stucco:WALLS.stucco,block:WALLS.concrete}[stated.clad];
+    finish.church={code:WALL[stated.clad],colour:stated.colour?nearest(entries,stated.colour):pick(random,entries)};
+    return;
+  }
+  if (stated || p.district.adobe || /cathedral|basilica/.test(p.b.kind)) return;
+  const small=p.f.area<700 && !(p.obs?.good && p.obs.flat);
+  const tower=p.obs?.peaks?.some(q=>q.y-p.obs.ground>17);
+  const open=p.f.near?.count<8,bright=p.seen && luminance(p.seen)>.19;
+  const boards=north?.68:mid?.36:west?.44:.27;
+  if (tower && (north || mid) && (!small || !open)) {
+    finish.church=mid && random()<.4?{code:WALL.brick,colour:rgb('#c9b48b')}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)};
+  } else if (small && random()<boards+(open?.16:0)+(bright || p.tint?.cool?.15:0)) {
+    finish.church={code:WALL.lap,colour:WALLS.siding[0]};
+  } else if (!west && !north && !mid && !small && random()<.78) {
+    finish.church={code:WALL.brick,colour:pick(random,random()<.32?WALLS.brickTan:WALLS.brick)};
+  }
+}
 
 function flatRoof(p,random) {
   // A flat roof with a strong colour all over it is painted metal.
@@ -258,8 +293,9 @@ export function finishOf(p) {
       const painted=p.tint?.share>(p.tint?.cool?.22:.4)?paintOf(p.tint):null;
       finish={painted,code,colour:code===WALL.brick?brickColour(random):p.district.adobe?adobeColour(random):south && code===WALL.stucco?stuccoColour(random):commercialWall(random),trim:mix(stoneColour(random),[.6,.58,.53],.5),roof:flatRoof(p,random),
         church:/cathedral|basilica/.test(`${p.b.kind} ${p.b.name ?? ''}`.toLowerCase())?{code:WALL.stone,colour:pick(random,WALLS.ashlar)}:p.district.adobe?{code:WALL.stucco,colour:adobeColour(random)}:south && white<.7?{code:WALL.stucco,colour:stuccoColour(random)}:white<(p.f.area>650?.72:.45)?{code:WALL.brick,colour:brickColour(random)}:white<.86 && p.f.area<700?{code:WALL.lap,colour:WALLS.siding[0]}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)}};
+      civicWall(p,finish,stated);
       // A wall colour the map states: the nearest of its material's entries, for the church as for the hall.
-      if (stated?.colour && kind==='church') {
+      if (stated?.colour && kind==='church' && !(p.worship?.top==='cross' && stated.clad)) {
         const code=stated.clad==='stone'?WALL.stone:stated.clad==='lap'?WALL.lap:stated.clad==='brick'?WALL.brick:null;
         const entries=code===WALL.stone?WALLS.ashlar:code===WALL.lap?WALLS.siding:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:[...WALLS.brick,...WALLS.brickTan,...WALLS.ashlar,WALLS.siding[0]];
         const colour=nearest(entries,stated.colour);
