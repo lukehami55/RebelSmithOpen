@@ -10,7 +10,9 @@ test('by day a sky is held at one brightness, and let go toward night and under 
   t.after(()=>{env.weather.cloud=0;});
   placeSeason(40,-90,200);setSeason(.54);
   const sky=await createSky({},new THREE.Scene(),{hour:12.9,lat:40}),u=sky.dome.material.uniforms;
+  assert.equal(SKIES.grey.held,undefined);
   for (const name in SKIES) {
+    if (!SKIES[name].held) {sky.choose({name,mirror:1});sky.setHour(12.9,40);assert.equal(u.held.value,0);continue;}
     assert.ok(SKIES[name].held>1 && SKIES[name].held<3.5,name);
     sky.choose({name,mirror:1});
     let last=null;

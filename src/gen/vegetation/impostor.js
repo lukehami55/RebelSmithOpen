@@ -529,6 +529,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-14-${count}-${FLECKED}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-16-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

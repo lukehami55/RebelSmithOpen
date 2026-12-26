@@ -159,7 +159,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
     :c<3.5?mix(mix(vec3(.62,.57,.17),vec3(.7,.49,.13),min(tone,1.)),vec3(.47,.28,.115),max(tone-1.,0.))
     :c<4.5?mix(mix(vec3(.48,.34,.14),vec3(.42,.23,.105),min(tone,1.)),vec3(.31,.185,.095),max(tone-1.,0.)):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):c<8.5?mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r)
     // Brush: olive, dull gold and leather, one in ten a rusty red.
-    :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.4,.4,.17),vec3(.48,.37,.15),min(tone,1.)),vec3(.36,.24,.13),max(tone-1.,0.));
+    :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.42,.42,.16),vec3(.58,.44,.14),min(tone,1.)),vec3(.46,.31,.12),max(tone-1.,0.));
   if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
 #ifdef VEG_GROWN
   // The light on them and their shine are added apart (LIGHT): the leaf itself is a little deeper.
@@ -227,7 +227,8 @@ export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
-const vec3 vegFilter=vec3(1.06,1.05,.6);
+// (What comes through a leaf is stronger and yellower than what comes off it: the sunlit shrubs of a photograph with the sun behind them.)
+const vec3 vegFilter=vec3(1.3,1.27,.57);
 #else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 #endif
@@ -293,12 +294,12 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
-  vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
+  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegThrough*back;
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
 #ifdef VEG_GROWN
-  light=vegPale(light)*vegBright();sheen*=vegBright();
+  light*=vegBright();sheen*=vegBright();
 #endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
