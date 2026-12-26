@@ -135,7 +135,7 @@ test('land prefetch recovers independently and restarted tile workers reconnect 
   let connected=0;
   const writer={postMessage({port}) {connected++;port.close();}};
   const {pool,slot}=fixture({split:true,writer}),[photos,land]=pool.scouts;
-  assert.equal(connected,2);
+  assert.equal(connected,3,'two that make tiles, one that makes far country');
   const job={type:'scout',part:'land',bx:1,bz:2,epoch:1};
   land.postMessage(job);
   const now=performance.now()+SILENCE+1;
@@ -143,11 +143,15 @@ test('land prefetch recovers independently and restarted tile workers reconnect 
   pool.check(now);
   assert.equal(pool.restarts,1);
   assert.equal(land.worker.sent.at(-1),job);
-  assert.equal(connected,2);
+  assert.equal(connected,3,'two that make tiles, one that makes far country');
   land.worker.reply({type:'scouted',key:'1,2',epoch:1});
   slot.postMessage(load('busy'));
   slot.terminate();
   pool.check(now);
-  assert.equal(connected,3);
+  assert.equal(connected,4);
   assert.deepEqual(slot.worker.sent.map(m=>m.type),['net','sched','writer','photos','lidar','canopy','load']);
+  pool.distance[0].terminate();
+  pool.check(now);
+  assert.equal(connected,5);
+  assert.deepEqual(pool.distance[0].worker.sent.map(m=>m.type),['net','sched','writer']);
 });

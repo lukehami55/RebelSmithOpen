@@ -210,8 +210,11 @@ async function horizon(job) {
   const controller=new AbortController(),id=`horizon ${job.key}`;
   jobs.set(id,controller);
   try {
+    const kept=await cache.patch(source.map,job.origin,job.key,options).catch(()=>null);
+    controller.signal.throwIfAborted();
+    if (kept) {postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));return;}
     const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
-    postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch));
+    cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});
   } finally {jobs.delete(id);}
@@ -220,6 +223,8 @@ async function sketch(job) {
   const controller=new AbortController(),id=`sketch ${job.key}`;
   jobs.set(id,controller);
   try {
+    // The patch itself is at hand, and says it better.
+    if (cache.hasPatch(await source.map.knownRelease(),job.origin,job.key,options)) return;
     postMessage({type:'sketch',epoch:job.epoch,key:job.key,...await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))});
   } catch {} finally {jobs.delete(id);} // it only orders work
 }

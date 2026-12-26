@@ -623,7 +623,8 @@ function updateLoading(now) {
   // On a slow line or a busy machine play may begin before the far tiles stand, never without the street at the player's feet.
   const about=[...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || gapTo(home.x,home.z,...k.split(',').map(Number))>260);
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && (about || elapsed>180);
-  if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough) && stuck<need.size*.6 && !world.queue.length && !world.near.wanted && !horizon.queue.length && !instancer.dirty.size) {
+  // What comes in besides (behind the player, out of sight) goes on doing so: nobody waits for it.
+  if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size) {
     if (!warmed) {game.fleet.prime?.();prepareWith(view,scene,camera,calm);}
     linking=prepareLoading(1e9,warmed?20:1e9);
     if (!warmed) {
