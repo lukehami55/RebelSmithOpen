@@ -539,10 +539,11 @@ export function* regionSteps(tile,network,frontage,site) {
   // A drive or a lot stopped at such a strip runs on to the kerb: left as ground it was an open slit along the lowered kerb.
   const spare=front.length?clip.open(subtract(intersect(front,union(drives0,paved0)),walk,paved,beds,buffer),.01):[];
   if (spare.length) {
-    const own=intersect(spare,drives0),rest=subtract(spare,drives0);
+    // A crumb given to a lot would only put a jog in its kerb.
+    const own=intersect(spare,drives0),rest=dropSmall(clip.open(subtract(spare,drives0),.1),1);
     if (own.length) drives=union(drives,own);
     if (rest.length) lots=union(lots,rest);
-    paved=clip.joined(paved,spare);
+    paved=clip.joined(paved,own,rest);
   }
   // These masks can include every street and walk in the halo. Only
   // build one when there is actually a surface to cut against it.

@@ -472,8 +472,8 @@ const KINDS={
       near=mix(near,washedTone(n)*mix(vec3(1.),detail(n,1.27,2.),.7),bed*away);
       near*=1.-.42*(1.-smoothstep(.012,.05+px,d))*(.4+.6*gNoise(n*.9+7.))*min(1.,.05/max(px,.05))*away;
       float tuft=smoothstep(.44,.6,gNoise(n*.13+29.)*.55+.45*lay)*smoothstep(.48,.72,gNoise(n*3.1+5.)),far=.04+.13*gNoise(n*8.3+2.);
-      float weed=tuft*max(1.-smoothstep(far-.5*px,far+.02+.5*px,d),.7*(1.-smoothstep(.02,.05+.5*px,abs(d-.47)))*step(.5,gNoise(n*1.1+47.)));
-      near=mix(near,mix(pal[1]*.9,pal[0]*.8,smoothstep(.35,.6,gNoise(n*.6+19.)))*(.7+.6*gNoise(n*31.)*(1.-smoothstep(.02,.06,px))+.18*smoothstep(.02,.06,px)),weed*away);
+      float weed=tuft*mix(smoothstep(.34,.6,gNoise(n*19.)*.6+gNoise(n*41.)*.4),.5,smoothstep(.02,.07,px))*max(1.-smoothstep(far-.5*px,far+.02+.5*px,d),.7*(1.-smoothstep(.02,.05+.5*px,abs(d-.47)))*step(.5,gNoise(n*1.1+47.)));
+      near=mix(near,mix(pal[1]*.95,mix(pal[1],pal[0],.6)*.8,smoothstep(.4,.65,gNoise(n*.6+19.)))*(.7+.6*gNoise(n*31.)*(1.-smoothstep(.02,.06,px))+.18*smoothstep(.02,.06,px)),weed*away);
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
   ballast:{range:[60,220],body:/* glsl */`

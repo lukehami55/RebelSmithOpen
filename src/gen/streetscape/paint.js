@@ -44,7 +44,8 @@ export function paintBands(paint,e,a,b) {
     if (kind==='shoulder' && !band.symbol) continue;
     const lane=kind==='sharrow'?sharrowAt(e,side):o;
     if (lane===null) continue;
-    for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=42) {
+    // Every 250 ft (MUTCD 9C.07): at 18 streets with a mapped bicycle lane or shared lane the photographs show a sign at 3.
+    for (let s=a+Math.min(9,(b-a)/2);s<b-2;s+=76) {
       const q=pointAt(e.points,s),offset=lane;
       const p={x:q.x-q.dz*offset,z:q.z+q.dx*offset,dx:q.dx*(band.direction ?? side),dz:q.dz*(band.direction ?? side)};
       // The whole legend on the band's own pavement, tail to tip and side to side.
