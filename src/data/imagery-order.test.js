@@ -190,6 +190,26 @@ test('scout failure is retryable, a tile settles mosaic for its visit, a new vis
   assert.equal((await source.block(8,0,origin,signal)).source,'naip');
 });
 
+test('a tile made again gets the photograph that should have come first, and so does everyone after it',async t=>{
+  await setVisit('standin');
+  answer=who=>({status:who==='geo'?503:200});
+  const first=await (await worker()).block(19,0,origin,signal);
+  assert.equal(first.survey,'USGSNAIPImagery');
+  assert.equal(first.standin,true,'the tile says what it stands on');
+  answer=()=>({status:200});asked=[];
+  assert.equal((await (await worker()).block(19,0,origin,signal)).survey,'USGSNAIPImagery','another new tile agrees with its neighbour');
+  assert.equal((await (await worker()).block(19,0,origin,signal,{again:true})).survey,'USGSNAIPImagery','it has only just been asked');
+  assert.deepEqual(asked,[]);
+  const later=Date.now()+60000;
+  t.mock.method(Date,'now',()=>later);
+  const second=await (await worker()).block(19,0,origin,signal,{again:true});
+  assert.equal(second.survey,'GeoPlatformNAIP');assert.equal(second.standin,false);
+  assert.deepEqual(asked,['geo rgb','geo cir'],'nothing else is asked');
+  assert.equal((await (await worker()).block(19,0,origin,signal)).survey,'GeoPlatformNAIP');
+  await setVisit('standin 2');
+  assert.deepEqual(await held(19,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
+});
+
 test('separate legacy bands, even with conflicting provenance, cannot complete an atomic pair',async ()=>{
   const old=await caches.open('rebelsmith-photo-1'),current=await caches.open('rebelsmith-photo-2');
   const prefix=`https://photo.invalid/${surveyKey(origin,9,0,512)},`;

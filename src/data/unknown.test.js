@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MapSource,UnknownSource} from './sources.js';
 import {loadVectors} from './vectors.js';
-import {agreedPhoto} from './imagery-store.js';
+import {UNKNOWN,agreedPhoto} from './imagery-store.js';
 import {ElevationBlocks} from './elevation-blocks.js';
 import {computeWorldOrigin,geoBounds} from './geography.js';
 
@@ -59,7 +59,8 @@ test('no tile is made without its streets',async()=>{
 test('a photograph that fails is unknown until it is given up',async()=>{
   const signal=new AbortController().signal,fail=async()=>{throw new Error('HTTP 500');};
   await assert.rejects(agreedPhoto('x',fail,signal),/500/);
-  assert.equal(await agreedPhoto('x',fail,signal,()=>true),null);
+  assert.equal(await agreedPhoto('x',fail,signal,()=>true),UNKNOWN);
+  assert.equal(await agreedPhoto('empty',async()=>null,signal,()=>true),null,'nothing there is an answer');
 });
 test('ground comes from what is published, not from what answers first',async()=>{
   const origin=computeWorldOrigin(45,-93),calls=[];

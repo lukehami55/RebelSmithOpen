@@ -39,10 +39,10 @@ const list=[
           buildings:tile.vectors.nearBuildings,upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}
     },
-    async evidence(tile,signal,started) {
-      tile.lidar=await (started ?? this.early(tile,signal));
+    async evidence(tile,signal,started,mend) {
+      tile.lidar=await (started ?? this.early(tile,signal,mend));
       foundPumpRoofs(tile);
-      await dateAbsences(tile,signal);
+      if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
@@ -52,8 +52,9 @@ const list=[
   // plan() runs before the ground stage, so a kit can ask it for flats (tile.flats), pads and blocked land.
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
-  {name:'rural',optional:true,early:(tile,signal)=>tile.crops.evidence(tile,signal),async evidence(tile,signal,started) {
-    const {cdl,evergreen,scrub,boundaries,whole,coarse}=await (started ?? this.early(tile,signal));
+  {name:'rural',optional:true,early:(tile,signal,mend)=>tile.crops.evidence(tile,signal,mend),async evidence(tile,signal,started,mend) {
+    const {cdl,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
+    if (lost) tile.degraded.push('crop labels');
     Object.assign(tile,{cdl,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},

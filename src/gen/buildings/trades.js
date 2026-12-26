@@ -1,19 +1,23 @@
+import {civicFlag} from './civic-flag.js';
+import {falseFront} from './false-front.js';
 // Buildings known by their trade: what a place record says goes on inside chooses the front, and the footprint sizes it.
 // Car washes, car dealers, repair shops, fire stations, motels and banks with drive-up lanes.
 import {ringEdges,wallQuad,flatRoof,copingEdge,rooftopUnits,facadeQuad} from './flat.js';
-import {pane,shopPane,OPEN} from './openings.js';
+import {pane,shopPane,OPEN,MUNTIN} from './openings.js';
 import {box,post,polygon} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {groundAtFront,mainFront,backWall,plinth} from './retail.js';
-import {ownName} from './signs.js';
+import {plain} from '../brands/names.js';
+import {ownName,lettering} from './signs.js';
 import {putSign} from './shopfront.js';
 import {Face,band} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
 import {raised} from '../brands/pieces.js';
 import {strut} from '../landmarks/shapes.js';
 import {FADE} from './shell.js';
-import {wallTop} from './massroof.js';
+import {wallTop,measuredPitch,emitPitch} from './massroof.js';
+import {apron} from './threshold.js';
 import {payLanes,vacuums,displayRows,dealerFront,washArch} from './trades-site.js';
 
 const TRADES=[['carwash',/car_wash/],['dealer',/car_dealer|auto_dealer|automotive_dealer|vehicle_dealer|motorcycle_dealer|truck_dealer|used_car/],['autoshop',/auto(motive)?_repair|auto_body|tire|oil_change|brake|transmission|auto_glass|car_repair|smog/],
@@ -257,39 +261,126 @@ function autoshop(sink,p,tile,o) {
 }
 
 /** Fire station: tall apparatus doors in brick, a flag, the station's name. */
-function fire(sink,p,tile,o) {
-  const {edges,floor,front}=o,brick=rgb('#7a3f32'),trim=rgb('#d8d2c4'),top=tradeTop(p,floor),n=Math.min(5,Math.floor((front.len-4)/5));
-  if (n<1) return false;
-  shell(sink,p,tile,o,top,{code:WALL.brick,colour:brick,coping:trim,parapet:.8});
+const bayCount=span=>Math.max(1,Math.min(5,Math.floor((span-3.1)/5.1)));
+// Raw map names still carry station numbers and "Volunteer", fields
+// which can disappear from the short tenant label used in a strip mall.
+export function stationName(p) {
+  const who=p.biz?.anchor ?? (p.biz?.tenants?.length===1?p.biz.tenants[0]:null);
+  const building=plain(p.b.name),place=plain(who?.place?.name || who?.text);
+  if (!building) return place;
+  if (!/\b(?:volunteer|vol\.?|vfd)\b/i.test(place) || /\d/.test(building)) return building;
+  const stem=s=>s.toLowerCase().replace(/\b(?:volunteer|vol\.?|vfd|fire|station|department|dept|company|co)\b|[^a-z0-9]/g,'');
+  return stem(place)===stem(building)?place:building;
+}
+
+/** The public door and the bays must share a single clear wall. A return
+ * on the corner may be nearer the road but is too short for the engines. */
+export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
+  const [u0,v0,u1,v1]=p.reg.box,target=bayCount(Math.min(u1-u0,v1-v0));
+  let front=null,best=-1;
   for (const e of edges) {
-    const grade=grader(tile,e);
-    wallQuad(sink,e,0,e.len,floor,top,WALL.brick,brick,p.seed,{top,floor});
-    copingEdge(sink,e,top,trim,{h:.32,o:.06});
-    box(sink.buf('bldgTrim','all',false),e.F,0,e.len,top-1.2,top-1.05,0,.05,trim,CONC,'bd');
-    const through=e.role==='rear' && e.len>5.5+n*5;
-    if (through) for (let i=0;i<n;i++) {const s=e.len/2+(i-(n-1)/2)*5;pane(sink,e.F,s,Math.min(floor,grade(s))+.03,3.8,4.3,OPEN.garageLite,[.78,.06,.05],p.seed,.2);}
-    if (e!==front) {
-      if (e.len>6) for (let i=0;i<Math.floor(e.len/4);i++) {
-        const s=2+i*4;
-        if (!through || Math.abs(s-e.len/2)>n*2.5+.55) pane(sink,e.F,s,floor+1,1.1,1.4,OPEN.hung,[.9,.9,.88],p.seed+i&255,.12);
+    if (e.len<7.8 || e.facing<.86) continue;
+    const side=sides?.[e.side],street=side?.street;
+    if (side && side.party>side.len*.35 || e.side!==p.front && !(street?.weight>.7 && street.d<48)) continue;
+    // A jog or wing can split the street wall. Prefer a clear run for
+    // the bays that fit across the narrow dimension of the hall, then
+    // the planned street. Extra length beyond that adds no capacity.
+    const score=2*Math.min(target,bayCount(e.len))+(e.side===p.front?1:0)+e.len/(1+e.len);
+    if (score>best) {front=e;best=score;}
+  }
+  if (!front) return null;
+  const e=front,span=e.len,room=span-3.1;
+  const count=bayCount(span),step=Math.min(5.5,room/count);
+  const left=p.seed%2===0,width=count*step,start=left?span-width-.35:.35;
+  const office=left?start/2:(start+width+span)/2,[x,z]=e.at(office);
+  const [cx,cz]=e.at(start+width/2);
+  const apron={x:cx,z:cz,dirX:e.nx,dirZ:e.nz,width:width-.45};
+  return {edge:e.i,side:e.side,...e.part,count,step,start,office,apron,door:{x,z,dirX:e.nx,dirZ:e.nz}};
+}
+
+/** The bottom of the roof, shared by both shells. Only the clearance
+ * needed under a door limits the wall height on a surveyed station. */
+export function stationShell(p,floor) {
+  // A hall with a mapped gable but no pitch is a shallow long span.
+  // Do not raise the ridge above a mapped height to fit a house pitch.
+  const width=Math.min(p.reg.box[2]-p.reg.box[0],p.reg.box[3]-p.reg.box[1]);
+  const slope=p.b.height?Math.min(.22,Math.max(0,p.b.height-4.05)*2/width):.22;
+  const pitch=measuredPitch({...p,trade:'',district:{pitch:slope}},floor,{least:4.05,over:.32});
+  const top=pitch?floor+pitch.eave:p.obs?.good || p.b.height?wallTop(p,floor,4.05):tradeTop(p,floor);
+  const mapped=p.b.facadeColor || p.b.facadeMaterial;
+  const code=mapped?p.finish.pal?.code ?? p.finish.code ?? WALL.brick:WALL.brick;
+  const colour=mapped?p.finish.pal?.wall ?? p.finish.colour ?? p.style.wall:rgb('#884f40');
+  return {pitch,top,code,colour};
+}
+
+function fire(sink,p,tile,o) {
+  const station=p.station ?? planStation(p);
+  if (!station) return false;
+  const {edges,floor,g,ring}=o,{edge}=station;
+  const {pitch,top,code,colour}=stationShell(p,floor),trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
+  if (pitch) {
+    emitPitch(sink,p,floor,pitch,{style:p.style,code,colour,seed:p.seed});
+    for (const e of edges) plinth(sink,e,tile,g.lo-.6,floor,code,colour,p.seed,top);
+    sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+  } else shell(sink,p,tile,o,top,{code,colour,coping:trim});
+  for (const e of edges) {
+    wallQuad(sink,e,0,e.len,floor,top,code,colour,p.seed,{top,floor});
+    if (!pitch) copingEdge(sink,e,top,trim,{h:.18,o:.06});
+    if (e.i!==edge) {
+      // Keep the apparatus room clear. Group the watch room windows.
+      if (e.len>7) {
+        const n=Math.min(3,Math.floor((e.len-3)/2.4));
+        for (let i=0;i<n;i++) pane(sink,e.F,e.len/2+(i-(n-1)/2)*2.35,floor+1.05,2.05,1.42,OPEN.pair,frame,p.seed+i&255,.14);
       }
       continue;
     }
-    const bays=n*5,b0=(e.len-bays)*(p.seed%2?.2:.8),f=new Face(e);
-    for (let i=0;i<n;i++) {const s=b0+5*(i+.5);pane(sink,e.F,s,Math.min(floor,grade(s))+.03,3.8,4.3,OPEN.garageLite,[.78,.06,.05],p.seed,.2);box(sink.buf('bldgTrim'),e.F,s-2.1,s+2.1,floor+4.35,floor+4.6,0,.12,trim,CONC,'b');}
-    f.block(b0,b0+bays,floor,floor+4.7);
-    const office=b0>(e.len-bays)/2?b0/2:(b0+bays+e.len)/2;
-    pane(sink,e.F,office,floor+.02,1,2.2,OPEN.doorLite,[.1,.1,.1],p.seed,.15);
-    f.block(office-.8,office+.8,floor,floor+2.4);
-    putSign(sink,f,{text:name(p) || 'FIRE STATION',brand:''},[band(b0,b0+bays,floor+4.7,top-1.25,{wall:brick,panel:null,s:b0+bays/2}),band(.4,e.len-.4,floor+2.6,top-1.25,{wall:brick,panel:null})],{h:.7,seed:p.seed});
-    // The flag on its pole by the door.
-    const [fx,fz]=e.at(office+2.2,6),gy=tile.height(fx,fz);
-    if (tile.surfaceAt?.(fx,fz)!=='building' && !/road/.test(tile.surfaceAt?.(fx,fz) ?? '')) {
-      post(sink.buf('bldgTrim'),fx,fz,gy-.2,gy+9,.06,.04,8,rgb('#c9cac6'),METAL);
-      sink.colliders.push({type:'cylinder',x:fx,z:fz,r:.08,y0:gy,y1:gy+9,kind:'post'});
-    }
+    const screen=falseFront(sink,p,e,floor,pitch,colour);
+    stationFront(sink,p,tile,e,floor,top,colour,station,screen);
   }
   return true;
+}
+
+/** Fit the same apparatus doors to a whole wall or an exposed section of a wing. */
+export function stationFront(sink,p,tile,e,floor,top,colour,station,screen=null) {
+  const {start,step,count,office}=station,trim=rgb('#d8d2c4'),frame=rgb('#423f3c');
+  const T=sink.buf('bldgTrim'),shutter=rgb('#d4d3cc'),steel=rgb('#686763');
+  const grade=grader(tile,e),f=new Face(e),end=start+step*count;
+  const drive=tile.drivePlan?.drives.find(d=>d.kind==='fire' && d.id===p.id);
+  if (drive) {
+    civicFlag(sink,p,tile,e,office,top-floor);
+    // Only mark a mapped parking prohibition. Lay the lettering across
+    // the concrete on the station side, well clear of the pavement.
+    if (drive.keepClear && drive.at?.run>6 && drive.width>=8) {
+      const d=drive.at.run-2.5;
+      const paint=(s,h)=>{
+        const [x,z]=e.at(s,d-h);
+        return [x,tile.height(x,z)+.035,z];
+      };
+      lettering(sink,paint,(start+end)/2,0,.77,'KEEP CLEAR',rgb('#f5f0df'),7);
+    }
+  }
+  const head=Math.min(floor+4.35,top-.87),width=Math.min(4.15,step-.78);
+  for (let i=0;i<count;i++) {
+    const s=start+step*(i+.5),y=Math.max(floor-.45,Math.min(head-3,grade(s)+.025));
+    const l=s-width/2,r=s+width/2;
+    pane(sink,e.F,s,y,width,head-y,OPEN.garageLite+2*MUNTIN,shutter,p.seed,.24);
+    if (!drive) apron(sink,e.F,s,y,width,'dock');
+    for (const a of [l-.13,r]) box(T,e.F,a,a+.13,y-.12,head,0,.105,steel,METAL,'bud');
+  }
+  const inset=(step-width)/2-.19;
+  box(T,e.F,start+inset,end-inset,head,head+.15,0,.16,trim,CONC,'b');
+  f.block(start,end,floor,head+.17);
+  pane(sink,e.F,office,floor+.02,1.22,2.28,OPEN.doorLite,frame,p.seed,.16);
+  const hw=Math.min(1.12,office-.15,e.len-office-.15);
+  box(T,e.F,office-hw,office+hw,floor+2.45,floor+2.61,0,.83,steel,METAL,'b');
+  f.block(office-hw,office+hw,floor,floor+2.65);
+  const field={wall:colour,panel:null,margin:.06};
+  const label=stationName(p);
+  const regions=screen?[band(.55,e.len-.55,screen.bottom,screen.top,{...field,o:screen.o})]:
+    [band(start,end,head+.18,top-.22,field),
+    band(office<start?.25:end,office<start?start:e.len-.25,floor+2.7,top-.22,field)];
+  const write=text=>putSign(sink,f,{text,brand:''},regions,{h:.56,seed:p.seed});
+  if (label && !write(label) && /\bdepartment\b/i.test(label)) write(label.replace(/\bdepartment\b/i,'Dept.'));
 }
 
 // A landing, then a continuous flight. The sloping soffit and the two

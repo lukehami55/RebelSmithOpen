@@ -71,7 +71,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
     }
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
-    const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,early(partial) {
+    const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,again:Boolean(mend),early(partial) {
       for (const kit of kits) if (kit.early) {
         const job=Promise.resolve().then(()=>kit.early(partial,controller.signal,Boolean(mend)));
         job.catch(()=>{});
@@ -79,6 +79,9 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
       }
     }});
     mark('fetch');
+    // Whatever the kits find now, it is no better than what stands.
+    const still=()=>{if (mend && !better(mend,tile.degraded)) throw new Error(`still without ${tile.degraded.join(', ')}: ${Object.entries(timing).filter(([k])=>/Error$/.test(k)).map(([,v])=>v).join(', ')}`);};
+    still();
     timing.lag=Math.round((lagSum-lag0[0])/Math.max(1,lagN-lag0[1]));
     for (const [name,ms] of Object.entries(tile.took ?? {})) timing[`by ${name}`]=ms;
     // How the photographs were read here: the slowest block's waits for its lock, the shared store and the decoding.
@@ -96,7 +99,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
     };
     if (canopyLine() && options.canopyCheck) tile.canopyCheck=(remote,local,late)=>{timing['canopy check']=canopyDiff(remote,local,tile.earlySite,late);};
     for (const kit of kits) if (kit.evidence) {
-      try {await kit.evidence(tile,controller.signal,started.get(kit));} catch (error) {
+      try {await kit.evidence(tile,controller.signal,started.get(kit),Boolean(mend));} catch (error) {
         controller.signal.throwIfAborted();
         // Evidence a tile can stand without (laser survey, crop labels) never fails it: made without, it is made again out of sight.
         if (!allow && !kit.optional) throw new Error(`${kit.name}: ${error.message ?? error}`);
@@ -105,7 +108,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
       }
       mark(`${kit.name}.evidence`);
     }
-    if (mend && !better(mend,tile.degraded)) throw new Error(`still without ${tile.degraded.join(', ')}: ${Object.entries(timing).filter(([k])=>/Error$/.test(k)).map(([,v])=>v).join(', ')}`);
+    still();
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
     await turns.take(job);

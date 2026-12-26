@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MapWatch,mapless} from './map-outage.js';
+import {MapWatch,better,mapless} from './map-outage.js';
 
 const bare={degraded:['transportation: transportation: HTTP 503','buildings: buildings: no answer']},whole={degraded:[]};
 const place=n=>new Set(Array.from({length:n},(_,i)=>`${i},0`));
@@ -15,6 +15,12 @@ test('only the lost street map makes a tile bare',()=>{
   assert.ok(!mapless({degraded:['photographs','lidar','places: HTTP 500','road facts']}));
 });
 
+test('a tile made again is better with less missing, or with another photograph where there was none',()=>{
+  assert.ok(better(['photographs: none'],['photographs: stand-in']));
+  assert.ok(!better(['photographs: stand-in'],['photographs: stand-in']));
+  assert.ok(better(['photographs: stand-in','lidar'],['photographs: stand-in']));
+  assert.ok(!better(['photographs: stand-in','lidar'],['road facts']));
+});
 test('an address is not entered on bare ground; one tile tries the map, and all are made again once it answers',()=>{
   const keys=place(20),w=world([...keys].map(k=>[k,bare])),watch=new MapWatch();
   const first=watch.update(w,keys,'3,0',1000);

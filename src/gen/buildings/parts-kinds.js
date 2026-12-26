@@ -1,4 +1,5 @@
 // Walls of large buildings cut into masses, by use: schools and civic blocks, malls and big boxes, sheds, terminals.
+import {isSchool,classrooms} from './classrooms.js';
 import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
 import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
@@ -71,7 +72,10 @@ export function kindWall(sink,v,o) {
     return;
   }
   const levels=Math.max(1,Math.round((H-cap)/look.floorH)),fh=(H-cap)/levels;
-  if (use==='terminal' && role!=='front' && v.ground) {
+  if (isSchool(p) && fh>=2.7 && len>=4) {
+    plain(y0,y1-cap);
+    classrooms(sink,e,s0,s1,y0,levels,fh,p);
+  } else if (use==='terminal' && role!=='front' && v.ground) {
     plain(y0,y0+fh);
     if (levels>1) grid(sink,e,s0,s1,y0+fh,y1-cap,{floorH:fh,bay:look.bay,style:look.style,colour:look.colour,seed});
   } else grid(sink,e,s0,s1,y0,y1-cap,{floorH:fh,bay:look.bay,style:look.style,colour:look.colour,seed});

@@ -1,11 +1,13 @@
 import {BLOCK,flightYear} from './imagery.js';
+import {UNKNOWN} from './imagery-store.js';
 import {openGround} from '../gen/buildings/absence.js';
 
 // Ask once per relevant photograph. Attach dates to this tile's sampler,
 // leaving shared blocks immutable even when the catalogue is unavailable.
-export async function dateAbsences(tile,signal) {
+/** -> false where a year it asked for did not come. */
+export async function dateAbsences(tile,signal,again=false) {
   const {imagery,lidar,origin}=tile;
-  if (!imagery?.blockAt || !lidar?.year || !lidar.stats?.absentBuildings?.length) return;
+  if (!imagery?.blockAt || !lidar?.year || !lidar.stats?.absentBuildings?.length) return true;
   const absent=new Set(lidar.stats.absentBuildings),blocks=new Set(),years=new Map();
   const over=([w,n,e,s])=>{
     const list=[];
@@ -22,10 +24,11 @@ export async function dateAbsences(tile,signal) {
     for (const block of over(b.box)) if (block?.stamp && block.source.startsWith('naip')) blocks.add(block);
   }
   await Promise.all([...blocks].map(async block=>{
-    years.set(block,await flightYear(block,origin,signal));
+    years.set(block,await flightYear(block,origin,signal,{again}));
   }));
   imagery.yearOf=box=>{
     const list=over(box),year=years.get(list[0]);
     return year && list.every(block=>years.get(block)===year)?year:null;
   };
+  return ![...years.values()].includes(UNKNOWN);
 }

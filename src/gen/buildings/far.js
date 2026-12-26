@@ -1,3 +1,4 @@
+import {falseFront} from './false-front.js';
 // Far shells: the recipe's own massing and finishes with nothing that is under a pixel
 // beyond 600 m. Same roofs, eaves, walls and colours as the near shell.
 import {Sink,polygon} from './mesh.js';
@@ -33,7 +34,7 @@ import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
 import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
-import {tradeTop} from './trades.js';
+import {tradeTop,stationShell} from './trades.js';
 import {worshipHall} from './worship-plan.js';
 import {worshipTops} from './worship-tops.js';
 import {headroom} from './covers.js';
@@ -104,13 +105,13 @@ function farHouse(sink,p,tile) {
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
-  const lower=role=>role!=='front' && !style.wainscot?.round || !wains?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
+  const lower=(role,s)=>role!=='front' && !style.wainscot?.round || !wains || style.wainscot.mass && !s.pop?walls:skirt?mix(walls,skirt,Math.min(1,style.wainscot.height/2.7)):wains;
   // Under a porch the wall lies in shade.
   const shaded=(role,s)=>role==='front' && (s.inset===null || porchRoof && !s.porch);
   shell(sink,{place,solids,code:style.code,gabled:Boolean(style.gable),units:d.units && (face=>unitCuts(d,style,face)),base:site.lo-floor-.4,fh:2.74,floors:s=>s.dormer?0:Math.max(1,Math.floor(s.storeys)),
     role:side=>side===d.front?'front':side===(d.front+2)%4?'rear':'side',
     colour:(role,s)=>{
-      const c=lower(role);
+      const c=lower(role,s);
       return shaded(role,s)?scale(c,.62):c;
     },
     split:(role,s)=>{
@@ -223,7 +224,14 @@ function pitched(sink,p,floor,pitch,style,c,covering=null) {
 function farBlock(sink,p,tile,plan) {
   const {kind,finish,style,reg}=p,g=gradeAlong(tile,reg.ring),edges=ringEdges(reg.ring,p),base=g.lo-.4;
   const roof=finish.roof?farRoof(finish.roof.code,finish.roof.colour):[.2,.2,.2],front=groundAtFront(tile,edges,g);
-  // A trade's building is a flat-roofed shell of its own height (trades.js), whatever kind it was planned as.
+  if (p.station) {
+    const floor=front+.06,{pitch,top,code,colour}=stationShell(p,floor),c=farWall(code,colour);
+    block(sink,p,{base,floor,top,roofY:pitch?undefined:top-.7,roof,colour:()=>c,eps:0});
+    if (pitch) pitched(sink,p,floor,pitch,style,c);
+    falseFront(sink,p,edges[p.station.edge],floor,pitch,c,true);
+    return;
+  }
+  // Other trades use a flat shell of their own height.
   switch (p.trade?'retail':kind) {
     case 'tower': case 'midrise': case 'office': case 'hotel': {
       const s=finish,parent=p.b.part?plan.byId.get(p.b.parentId):null,gg=parent?gradeAlong(tile,parent.reg.ring):g,floor=Math.max(p.b.part?Math.max(front,gg.hi-1.5):front+.05,gg.hi-1.5);
@@ -335,6 +343,7 @@ function farBlock(sink,p,tile,plan) {
       if (p.mall && !pitch) mallRoof(sink,p,{y:top-parapet,top,colour:finish.roof.colour,seed:p.seed,tone:q=>farRoof(finish.roof.code,q)},true);
       if (p.mall && !pitch) skylit(sink,p,(x,z)=>inside(x,z,reg.ring) && !(p.b.holes ?? []).some(h=>inside(x,z,h))?top-parapet:null,true);
       if (pitch) {
+        if (p.frontScreen) falseFront(sink,p,mainFront(edges),floor,pitch,c,true);
         const seam=kind==='barn' || kind==='warehouse';
         pitched(sink,p,floor,pitch,shopRoof && finish.tint?{roofCode:ROOF.seam,roof:finish.tint}:seam?{roofCode:ROOF.seam,roof:finish.seam}:style,c,hall && finish.painted?covering:null);
       } else decks(sink,p,{y0:top-parapet,colour:c,roof:covering});

@@ -1,11 +1,12 @@
 // What grows in a field: the USDA Cropland Data Layer (16 m classes) and its crop sequence boundaries (whole fields).
-// Both are extras: the first worker to ask settles the answer for every tile and the whole visit, the horizon too, and a
-// service that has not answered within a few seconds (PATIENCE) is settled as unknown. Unknown means ground without rows, never another crop.
+// Both are extras: the first worker to ask settles the answer for every tile, the horizon too, and a service that has not answered
+// within a few seconds (PATIENCE) is settled as unknown for the moment. Unknown means ground without rows, never another crop; the tile
+// says so (lost) and is made again out of sight (world/mend.js), and that waits longer (SLOW).
 import {fillPolygon,makeGrid} from '../gen/vegetation/raster.js';
 import * as clip from '../gen/ground/clip.js';
 import {fieldOutline} from '../gen/rural/field-outline.js';
 import {coarseBlocks} from '../world/feature-evidence.js';
-import {agreedPhoto,locked} from './imagery-store.js';
+import {UNKNOWN,agreedPhoto,locked} from './imagery-store.js';
 import {compute} from './evidence-work.js';
 import {sharedRead} from './requests.js';
 import {decodeMvtTile,latLonToTileXY} from './upstream-geo.js';
@@ -16,7 +17,7 @@ import {netFetch,RANK,tileGeo} from './net.js';
 
 const CDL='https://pdi.scinet.usda.gov/image/rest/services/CDL_WM/ImageServer/exportImage';
 const SEQUENCES='https://data.source.coop/fiboa/us-usda-cropland/us_usda_cropland.pmtiles',LAYER='us_usda_cropland',Z=10;
-const BLOCK=2048,STEP=16,PATIENCE=2500,REST=60000,LONGEST=4096,REACH=140;
+const BLOCK=2048,STEP=16,PATIENCE=2500,SLOW=6,REST=60000,LONGEST=4096,REACH=140;
 /** Labels over a whole field: {crop, share of the field that is crop, known}. codes: one block's class at (x,z), or -1. */
 export function majority(shape,code) {
   const [w,n,e,s]=shape.box,grid=makeGrid([Math.floor(w/STEP)*STEP,Math.floor(n/STEP)*STEP,Math.ceil(e/STEP)*STEP,Math.ceil(s/STEP)*STEP],STEP);
@@ -46,8 +47,8 @@ export function majority(shape,code) {
 
 /** A deadline that counts from when a request was really sent: standing in line is not the service's fault. After one that failed the service is not waited for again for a while. */
 const failed=new Map();
-async function patient(service,limit,signal,work) {
-  if (performance.now()-(failed.get(service) ?? -REST)<REST) throw new Error(`${service} is resting`);
+async function patient(service,limit,signal,work,again=false) {
+  if (!again && performance.now()-(failed.get(service) ?? -REST)<REST) throw new Error(`${service} is resting`);
   const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
   let timer=null;
   const late=()=>controller.abort(new DOMException('No answer in time','TimeoutError')),sent=()=>{timer??=setTimeout(late,limit);},end=setTimeout(late,limit+400);
@@ -67,37 +68,39 @@ export class CropSource {
     this.labels=new Keep('crop labels',{bytes:1e6});
     this.sequences=new Keep('crop sequences',{bytes:3e6,of:t=>t?.bytes ?? 16});
   }
-  /** Class bytes of one 2048 m block, or null where they were settled as unknown. */
-  labelBlock(i,j,origin,signal) {
+  /** Class bytes of one 2048 m block, null where there are none, or UNKNOWN while the service does not answer. */
+  labelBlock(i,j,origin,signal,again=false) {
     const key=nameOf(origin,i,j);
     if (this.labels.has(key)) return this.labels.get(key);
     return sharedRead(this.pending,key,signal,shared=>locked(`cdl:${key}`,shared,async()=>{
       const w=i*BLOCK-BLOCK/2,n=j*BLOCK-BLOCK/2,geo=geoBounds([w,n,w+BLOCK,n+BLOCK],origin),size=BLOCK/STEP;
       const query=new URLSearchParams({bbox:geo.join(','),bboxSR:'4326',imageSR:'4326',size:`${size},${size}`,adjustAspectRatio:'false',format:'tiff',pixelType:'U8',interpolation:'RSP_NearestNeighbor',f:'image'});
       // Kept between visits, so the name changes with the rule of readSurvey: labels stored under an older one are never read again.
-      const blob=await agreedPhoto(`cdl-cells-2,${key}`,()=>patient('cdl',PATIENCE,shared,async(until,sent)=>{
+      const blob=await agreedPhoto(`cdl-cells-2,${key}`,()=>patient('cdl',PATIENCE*(again?SLOW:1),shared,async(until,sent)=>{
         const load=async suffix=>{
-          const r=await netFetch(`${CDL}?${query}${suffix}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE,keep:true,elsewhere:true,sent});
+          const r=await netFetch(`${CDL}?${query}${suffix}`,{signal:until,geo,rank:RANK.points,limit:PATIENCE*(again?SLOW:1),keep:true,elsewhere:true,sent});
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return readLabels(await r.arrayBuffer(),size);
         };
         const labels=await readSurvey(load);
         return labels?new Blob([labels]):null;
-      }),shared,()=>true);
+      },again),shared,()=>true);
+      if (blob===UNKNOWN) return UNKNOWN;
       const data=blob?new Uint8Array(await blob.arrayBuffer()):null;
       this.labels.set(key,data);
       return data;
     }));
   }
-  /** The sequence fields of one map tile, or null where they were settled as unknown. */
-  sequenceTile(x,y,signal) {
+  /** The sequence fields of one map tile, or UNKNOWN while the service does not answer. */
+  sequenceTile(x,y,signal,again=false) {
     const key=`${Z},${x},${y}`;
     if (this.sequences.has(key)) return this.sequences.get(key);
     return sharedRead(this.pending,key,signal,shared=>locked(`csb:${key}`,shared,async()=>{
-      const blob=await agreedPhoto(`csb,${key}`,()=>patient('csb',PATIENCE*1.3,shared,async(until,sent)=>{
+      const blob=await agreedPhoto(`csb,${key}`,()=>patient('csb',PATIENCE*(again?SLOW:1.3),shared,async(until,sent)=>{
         const t=await this.map.range(SEQUENCES,Z,x,y,{signal:until,rank:RANK.points,sent});
         return new Blob(t?[t.data]:[]);
-      }),shared,()=>true);
+      },again),shared,()=>true);
+      if (blob===UNKNOWN) return UNKNOWN;
       const bytes=blob?await blob.arrayBuffer():null;
       const tile=bytes && {bytes:bytes.byteLength,features:bytes.byteLength?await compute(shared,()=>decodeMvtTile(bytes,Z,x,y,new Set([LAYER]))[LAYER] ?? []):[]};
       this.sequences.set(key,tile);
@@ -114,20 +117,21 @@ export class CropSource {
     wooded:tiles.some(t=>(t.land_cover ?? []).some(f=>(f.tags.subtype==='forest' || f.tags.subtype==='shrub') && meets(f)))};
   }
   /**
-   * {cdl, boundaries, coarse}: labels, whole sequence fields over bounds, and the mosaic blocks the fields are read from.
+   * {cdl, boundaries, coarse, lost}: labels, whole sequence fields over bounds, and the mosaic blocks the fields are read from.
    * cdl.of(field) -> {crop,share} or null where any of it is unknown. evergreen(x,z) -> the share of evergreens in the wood there, or
    * null; asked where woods or brush stand, farmed or not. scrub(x,z): is it shrubland? tile: {bounds,origin,vectors}.
    */
-  async evidence(tile,signal) {
+  async evidence(tile,signal,again=false) {
     const {bounds,origin,vectors:v}=tile,{farmed,wooded}=await this.cover(bounds,origin,signal);
     const none={cdl:null,evergreen:null,scrub:null,boundaries:[],whole:new Map(),coarse:new Map()};
     if (!farmed && !wooded && !v.woods?.length) return none;
     const near=bounds.map((q,k)=>q+(k<2?-64:64)),blocks=new Map(),jobs=new Map();
+    let lost=false;
     const want=box=>{
       for (let j=index(box[1]);j<=index(box[3]-.01);j++) for (let i=index(box[0]);i<=index(box[2]-.01);i++) {
         const key=`${i},${j}`;
         if (jobs.has(key)) continue;
-        const job=Promise.resolve(this.labelBlock(i,j,origin,signal)).then(data=>{if (data) blocks.set(key,data);});
+        const job=Promise.resolve(this.labelBlock(i,j,origin,signal,again)).then(data=>{if (data) blocks.set(key,data);else if (data===UNKNOWN) lost=true;});
         // Field discovery can abort before the join below. Keep the original job so a live tile still sees failures.
         job.catch(()=>{});
         jobs.set(key,job);
@@ -144,17 +148,17 @@ export class CropSource {
       return shares.get(key);
     });
     const scrub=(x,z)=>code(x,z)===SHRUBLAND;
-    if (!farmed) {await Promise.all(jobs.values());return {...none,evergreen,scrub};}
+    if (!farmed) {await Promise.all(jobs.values());return {...none,evergreen,scrub,lost};}
     const mapped=[...(v.farmland ?? []),...(v.sites ?? []).filter(s=>/^(farm|vineyard|orchard)$/.test(s.kind) && s.outer)].filter(p=>overlaps(p.box,near,20));
-    const [boundaries,whole]=await Promise.all([this.boundaries(near,origin,signal),this.wholeFields(mapped,near,origin,signal)]);
+    const [{fields:boundaries,lost:unread},whole]=await Promise.all([this.boundaries(near,origin,signal,again),this.wholeFields(mapped,near,origin,signal)]);
     // Every block under a whole field, so that its majority is the same wherever it is asked.
     const fields=[...boundaries,...mapped,...whole.values()].filter(p=>overlaps(p.box,bounds) && p.box[2]-p.box[0]<=LONGEST && p.box[3]-p.box[1]<=LONGEST);
     for (const p of fields) want(p.box);
     const mosaic=new Map();
     for (const p of fields) for (const b of coarseBlocks(p.box)) mosaic.set(b.join(','),b);
-    const [coarse]=await Promise.all([Promise.all([...mosaic.values()].map(([i,j])=>this.imagery.coarse(i,j,origin,signal))),...jobs.values()]);
+    const [coarse]=await Promise.all([Promise.all([...mosaic.values()].map(([i,j])=>this.imagery.coarse(i,j,origin,signal).catch(()=>{signal.throwIfAborted();lost=true;return null;}))),...jobs.values()]);
     const cdl={code,of:p=>p.outer && p.box[2]-p.box[0]<=LONGEST && p.box[3]-p.box[1]<=LONGEST?majority(p,code):null};
-    return {cdl,evergreen,scrub,boundaries,whole,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
+    return {cdl,evergreen,scrub,boundaries,whole,lost:lost || unread,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
   }
   /** Mapped fields that map tiles cut, whole: Map(id -> {outer,holes,box}). A broad zone stays as it is: its fields are read one by one. */
   async wholeFields(mapped,near,origin,signal) {
@@ -166,11 +170,11 @@ export class CropSource {
     }
     return out;
   }
-  async boundaries(near,origin,signal) {
+  async boundaries(near,origin,signal,again=false) {
     const [w,s,e,n]=geoBounds(near,origin),[i0,j0]=latLonToTileXY(n,w,Z),[i1,j1]=latLonToTileXY(s,e,Z),jobs=[];
-    for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) jobs.push(this.sequenceTile(i,j,signal));
-    const out=[],seen=new Set();
-    for (const tile of await Promise.all(jobs)) for (const f of tile?.features ?? []) {
+    for (let j=j0;j<=j1;j++) for (let i=i0;i<=i1;i++) jobs.push(this.sequenceTile(i,j,signal,again));
+    const out=[],seen=new Set(),tiles=await Promise.all(jobs);
+    for (const tile of tiles) for (const f of tile?.features ?? []) {
       if (f.geo[0]>n || f.geo[2]<s || f.geo[1]>e || f.geo[3]<w) continue;
       const crop=cdlCrop(Number(f.tags['crop:code'])),id=String(f.tags.id);
       if (!crop || seen.has(id)) continue;
@@ -181,7 +185,7 @@ export class CropSource {
         if (shape) {out.push({...shape,surveyRing:outer});break;}
       }
     }
-    return out.sort((a,b)=>a.id<b.id?-1:1);
+    return {fields:out.sort((a,b)=>a.id<b.id?-1:1),lost:tiles.includes(UNKNOWN)};
   }
 }
 /**

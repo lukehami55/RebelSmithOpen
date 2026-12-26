@@ -16,7 +16,7 @@ export function stillLevel(heights) {
   return at(.75)-at(.15)<EVEN?at(.3):null;
 }
 
-/** Map(key -> level) for the still bodies that touch a window. shapes: Map(id -> {parts,box,whole}) of those cut at map tiles. */
+/** Map(key -> level) for the still bodies that touch a window; lost: true where the terrain did not answer. shapes: Map(id -> {parts,box,whole}) of those cut at map tiles. */
 export async function loadStill(vectors,shapes,padded,origin,signal) {
   const bodies=new Map();
   for (const f of vectors.water) {
@@ -35,7 +35,7 @@ export async function loadStill(vectors,shapes,padded,origin,signal) {
     }
   }
   const heights=coords.length?await terrariumHeights(Float64Array.from(coords),ZOOM,signal).catch(()=>{signal?.throwIfAborted();return null;}):null,out=new Map();
-  if (!heights) return out;
+  if (!heights) return Object.assign(out,{lost:coords.length>0});
   for (const key of bodies.keys()) {
     const level=stillLevel(Array.from(heights).filter((h,i)=>owner[i]===key));
     if (level!==null) out.set(key,level);

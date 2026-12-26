@@ -41,10 +41,13 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
   const peaks=p?.obs?.peaks ?? [],towers=peaks.length && (spire || peaks.length>=parts.length)?peaks:parts;
   if (spire) {
     const r=snap(Math.min(room*.65,span*.075),.75,2,.25);
-    const tower=towers[0],rise=snap(r*5,5,10,.5);
-    const tip=tower?.y-floor-(top==='cross'?1.7:0);
+    const tower=towers[0],tip=tower?.y-floor-(top==='cross'?1.7:0);
+    // A short surveyed belfry has to fit below the return, including its finial.
+    const known=Number.isFinite(tip);
+    if (known && tip<peak+2) return [];
+    const rise=Math.min(snap(r*5,5,10,.5),known?(tip-peak)*.76:Infinity);
     return [{kind:top,x:tower?.x ?? x,z:tower?.z ?? z,r,base:tower?-.5:deck-.8,
-      y:Number.isFinite(tip)?Math.max(peak+1,tip-rise):peak+snap(r*2.2,2,4,.5),rise}];
+      y:known?tip-rise:peak+snap(r*2.2,2,4,.5),rise}];
   }
   const {width,drum,rise:ratio}=crowns[top];
   const r=snap(Math.min(room*.8,span*width),1,10,.5);

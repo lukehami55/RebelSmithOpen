@@ -77,6 +77,7 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
     return evidence?brightness(points,evidence):null;
   });
   for (const [i,d] of drives.entries()) {
+    if (d.kind==='fire') {d.finish='concrete';concrete.push(d.region);claimed.push(d.region);continue;}
     if (d.edge && isLoose(d.edge)) {d.finish='gravel';stone.push(d.region);claimed.push(d.region);continue;}
     // One paver did most of a block: a drive is judged with those about it, and one that does not show goes with them.
     const about=drives.flatMap((o,k)=>k!==i && seen[k]!=null && Math.hypot(o.x-d.x,o.z-d.z)<45?[seen[k]]:[]).sort((a,b)=>a-b),block=about.length>2?about[about.length>>1]:null;

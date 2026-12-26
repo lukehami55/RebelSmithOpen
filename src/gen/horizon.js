@@ -53,7 +53,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
     // service returns reads as the one that stood.
-    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).catch(spare(null)),
+    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v ?? null).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
     level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(()=>{signal.throwIfAborted();return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.

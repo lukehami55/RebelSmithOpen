@@ -10,6 +10,7 @@ const table={
   path:{grip:.86,drag:.02,rough:.12,step:'hard',dust:.1},
   deck:{grip:.9,drag:0,rough:.1,step:'wood',dust:0},
   gravel:{grip:.66,drag:.12,rough:.4,step:'gravel',dust:1},
+  rock:{grip:.82,drag:.1,rough:.6,step:'hard',dust:.3},
   sand:{grip:.5,drag:.2,rough:.25,step:'gravel',dust:.8},
   dirt:{grip:.64,drag:.14,rough:.35,step:'gravel',dust:.9},
   ground:{grip:.6,drag:.28,rough:.35,step:'grass',dust:.35},

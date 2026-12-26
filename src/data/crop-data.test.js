@@ -32,7 +32,7 @@ test('an early label error still reaches a tile that finishes field discovery',a
   const crops=new CropSource(),failure=new Error('label read failed');
   crops.cover=async()=>({farmed:true});
   crops.labelBlock=async()=>{throw failure;};
-  crops.boundaries=async()=>{await new Promise(setImmediate);return [];};
+  crops.boundaries=async()=>{await new Promise(setImmediate);return {fields:[],lost:false};};
   const tile={bounds:[0,0,256,256],vectors:{}};
   await assert.rejects(crops.evidence(tile,new AbortController().signal),error=>error===failure);
 });

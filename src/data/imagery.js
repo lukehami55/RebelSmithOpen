@@ -7,7 +7,7 @@ import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
-import {agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
+import {UNKNOWN,agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
 
@@ -38,7 +38,8 @@ export const BLOCK=512, BLOCK_PAD=16;
 
 // JPEG export has no acquisition date. A mixed mosaic, overview, or incomplete
 // catalogue answer cannot reliably date the picture.
-export async function flightYear(block,origin,signal) {
+/** -> the year; null where it cannot be told; undefined while the catalogue does not answer. */
+export async function flightYear(block,origin,signal,{again=false}={}) {
   const server=SERVERS.find(s=>s.name===block.survey);
   if (!server) return null;
   const name='flight,'+block.survey+','+block.stamp;
@@ -47,14 +48,15 @@ export async function flightYear(block,origin,signal) {
     const geometry=JSON.stringify({xmin,ymin,xmax,ymax,spatialReference:{wkid:4326}});
     const query=new URLSearchParams({f:'json',where:'Category=1',geometry,geometryType:'esriGeometryEnvelope',
       inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'Year',returnGeometry:false});
-    const response=await netFetch(server.url.replace(/exportImage$/,'query?')+query,{signal,geo,rank:RANK.photo,limit:3500,elsewhere:true});
-    if (!response.ok) return null;
+    const response=await netFetch(server.url.replace(/exportImage$/,'query?')+query,{signal,geo,rank:RANK.photo,limit:again?15000:3500,elsewhere:!again});
+    if (!response.ok) throw new Error(`NAIP catalogue HTTP ${response.status}`);
     const data=await response.json(),rows=data.features;
+    if (data.error) throw new Error('NAIP catalogue refused');
     if (!rows?.length || data.exceededTransferLimit) return null;
     const dates=rows.map(({attributes:a})=>Number(a.year ?? a.Year));
     return dates.every(y=>y===dates[0] && y>=1990 && y<2100)?new Blob([String(dates[0])]):null;
   },signal,()=>true));
-  return blob?Number(await blob.text()):null;
+  return blob?Number(await blob.text()):blob;
 }
 
 // The network worker keeps the services' queues; this only bounds what one worker holds at once (pairs: colour and infrared).
@@ -80,15 +82,15 @@ async function turn(signal,bounds,work) {
 }
 
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
-async function ask(server,query,signal,limit) {
-  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:server===SERVERS[0]?REST:true});
+async function ask(server,query,signal,limit,again) {
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
   try {
     const sample=readPixels(bitmap,256);
     if (bandMissing(sample)) throw new Error('NAIP band missing');
-    if (blank(sample)) throw new Error('NAIP blank image');
+    if (blank(sample)) throw Object.assign(new Error('NAIP blank image'),{none:true});
     validated.set(blob,bitmap);
   } catch (error) {bitmap.close();throw error;}
   blob.from=server.name;
@@ -119,34 +121,38 @@ function blank(data) {
 /**
  * Colour and infrared of one block, both from the first server in the fixed order that gives both: {rgb, cir}. Where none gives
  * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
+ * sure: every server asked before it answered, and has no picture here. Else the one given only stands in for a better one.
  */
-async function inOrder(list,rgbQuery,cirQuery,signal,limit) {
-  let last=new Error('NAIP service went down'),partial=null;
+async function inOrder(list,rgbQuery,cirQuery,signal,limit,again) {
+  let last=new Error('NAIP service went down'),partial=null,sure=true;
   for (const server of list) {
     signal.throwIfAborted();
     const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
     // Without colour the infrared is no use: its wait is cut short.
-    const rgb=ask(server,rgbQuery,until,limit).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit);
+    const rgb=ask(server,rgbQuery,until,limit,again).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again);
     const [colour,infrared]=await Promise.allSettled([rgb,cir]);
     signal.throwIfAborted();
-    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value};
+    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value,sure};
     last=colour.reason ?? infrared.reason;
+    sure&&=Boolean(colour.reason?.none);
     if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
   }
   if (partial) return partial;
-  throw last;
+  throw Object.assign(last,{none:sure});
 }
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
 const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again
-async function request(bounds,origin,size,signal) {
+async function request(bounds,origin,size,signal,held=null) {
   const key=`${currentVisit()}/${bounds.join()}`,now=performance.now(),began=now-(waited.get(key) ?? -Infinity)<30000?waited.get(key):now;
   if (waited.size>200) waited.clear();
   waited.set(key,began);
   const until=hurried(signal,bounds,{began});
   try {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
-    return await turn(until.signal,bounds,()=>inOrder(SERVERS,rgb,cir,until.signal,19000));
+    // For a tile made again only the services that should have come before the one held: they have all the time they need.
+    const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
+    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,held?30000:19000,Boolean(held)));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});
@@ -230,7 +236,7 @@ async function mapTile(z,x,y,signal) {
   if (tileCache.has(key)) return tileCache.get(key);
   return sharedRead(tilePending,key,signal,async shared=>{
     const response=await netFetch(`${TILES}/${key}`,{signal:shared,limit:12000,geo:tileGeo(z,x,y),rank:z<15?RANK.far:RANK.near,keep:true});
-    if (!response.ok) throw new Error(`Basemap HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`Basemap HTTP ${response.status}`),{none:response.status===404});
     const bitmap=await createImageBitmap(await response.blob());
     tileCache.set(key,bitmap);
     return bitmap;
@@ -283,7 +289,7 @@ export function servePhotos(port,source) {
     jobs.set(data.id,controller);
     imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
     try {
-      const block=await imagery.block(data.bx,data.bz,data.origin,controller.signal);
+      const block=await imagery.block(data.bx,data.bz,data.origin,controller.signal,{again:data.again});
       if (!block) {port.postMessage({id:data.id,block});return;}
       // The scout still owns the bands for crowns and other clients. Give
       // each receiving worker one private copy and transfer ownership of it.
@@ -294,11 +300,11 @@ export function servePhotos(port,source) {
     finally {jobs.delete(data.id);}
   };
 }
-const fromReader=(bx,bz,origin,signal)=>new Promise((resolve,reject)=>{
+const fromReader=(bx,bz,origin,signal,again)=>new Promise((resolve,reject)=>{
   const id=++asked;
   answers.set(id,{resolve,reject});
   signal.addEventListener('abort',()=>{if (answers.delete(id)) {reader.postMessage({cancel:id});reject(signal.reason);}},{once:true});
-  reader.postMessage({id,bx,bz,origin,visit:currentVisit()});
+  reader.postMessage({id,bx,bz,origin,again,visit:currentVisit()});
 });
 
 export class ImagerySource {
@@ -311,22 +317,24 @@ export class ImagerySource {
   /**
    * One aligned 512 m block: {bounds,size,rgb (RGBA bytes),cir (RGBA bytes: nir,red,green)}, or null where this visit has neither
    * photograph nor mosaic. What a block shows is
-   * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place.
+   * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place. standin: a service that should
+   * have been read before this one did not answer. again (a tile made again): such a block is asked for once more.
    */
-  async block(bx,bz,origin,signal,{size=1024}={}) {
+  async block(bx,bz,origin,signal,{size=1024,again=false}={}) {
     const key=`${bx},${bz}`,name=pairName(bx,bz,origin,size),memo=`${currentVisit()}/${name}`;
-    if (this.blocks.has(memo)) return this.blocks.get(memo);
-    if (reader && size===1024) return sharedRead(this.pending,memo,signal,async shared=>{
-      const t0=performance.now(),result=await fromReader(bx,bz,origin,shared);
+    if (this.blocks.has(memo) && !(again && this.blocks.get(memo).standin)) return this.blocks.get(memo);
+    const read=again?`${memo} again`:memo;
+    if (reader && size===1024) return sharedRead(this.pending,read,signal,async shared=>{
+      const t0=performance.now(),result=await fromReader(bx,bz,origin,shared,again);
       if (!result) return null;
       result.took={...result.took,asked:Math.round(performance.now()-t0)};
       if (!result.late) this.blocks.set(memo,result);
       return result;
     });
-    return sharedRead(this.pending,memo,signal,async shared=>{
+    return sharedRead(this.pending,read,signal,async shared=>{
       const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
       let late=false;
-      const {rgb,cir,stamp}=await agreedPair(name,PREFERRED,()=>request(bounds,origin,size,shared),shared,error=>!error.late)
+      const {rgb,cir,stamp,sure=false}=await agreedPair(name,PREFERRED,held=>request(bounds,origin,size,shared,held),shared,error=>!error.late,{again})
         .catch(error=>{if (!error.late) throw error;late=true;return {rgb:null,cir:null};});
       shared.throwIfAborted();
       const t1=performance.now();
@@ -334,8 +342,9 @@ export class ImagerySource {
       decoded('photo',key,performance.now()-t1);
       const source=colour?infrared?'naip':'naip without infrared':'basemap';
       if (!colour) {
-        // Without either, the block is nothing for the whole visit (null): the tile is made on the defaults.
+        // Without either the tile is made on the defaults: for good where there is no picture (null), else until one comes.
         colour=await agreedMosaic(`${name},mosaic,${size}`,()=>basemap(bounds,origin,size,16,shared),shared);
+        if (colour===UNKNOWN || !colour && !sure) throw new Error('neither photograph nor mosaic answered');
         if (!colour) return null;
         infrared=null;
       }
@@ -343,7 +352,7 @@ export class ImagerySource {
       infrared??=pseudoInfrared(colour);
       // survey: which photograph this block is (a server's survey, or the mosaic). Whatever is read from it is keyed by it.
       const survey=source==='basemap'?'basemap':rgb.from;
-      const result={key,bounds,size,rgb:colour,cir:infrared,masked,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,late,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
+      const result={key,bounds,size,rgb:colour,cir:infrared,masked,source,survey,stamp,from:[rgb?.from,cir?.from].join('+'),degraded:!rgb || !cir,standin:!sure,late,took:{got:Math.round(t1-t0),decoded:Math.round(performance.now()-t1)}};
       if (!late) this.blocks.set(memo,result);
       return result;
     });
@@ -370,6 +379,7 @@ export class ImagerySource {
     return sharedRead(this.pending,`coarse ${memo}`,signal,async shared=>{
       const bounds=[bx*COARSE,bz*COARSE,(bx+1)*COARSE,(bz+1)*COARSE],size=COARSE/COARSE_STEP;
       const rgb=await agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},coarse,${key}`,()=>basemap(bounds,origin,size,15,shared),shared);
+      if (rgb===UNKNOWN) throw new Error('the mosaic did not answer');
       if (!rgb) return null;
       const result={key,bounds,size,rgb};
       this.far.set(memo,result);

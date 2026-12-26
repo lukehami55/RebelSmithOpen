@@ -87,7 +87,14 @@ export function limbOver(t,surfaceAt) {
 export function generateVegetation(tile) {
   const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
   if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=Math.max(t.limb ?? 0,limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z)));
-  const ground=drawnGround(tile),decks=decksBy(tile);
+  const decks=decksBy(tile),{rock}=tile;
+  let ground=drawnGround(tile);
+  if (rock?.height) {
+    // A face of rock holds only a small tree here and there, rooted in a crack; what the laser took for a tall one there is mostly the face.
+    recipe.trees=recipe.trees.filter(t=>rock.bare(t.x,t.z)<.5 || t.height<9 && hashPoint(...fixedOf(t.x,t.z,tile.origin),23)%5===0);
+    const soil=ground;
+    ground=(x,z)=>rock.bare(x,z)>.4?rock.height(x,z)-.25:soil(x,z);
+  }
   if (decks) recipe.trees=recipe.trees.filter(t=>{t.radius=Math.max(t.radius,drawn(t).radius);return fitToDecks(t,ground(t.x,t.z),decks(t.x,t.z,t.radius+1));});
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
   if (tile.surfaceAt) {
