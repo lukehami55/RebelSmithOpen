@@ -9,7 +9,7 @@ import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {createAtlas} from './atlas.js';
 import {createGroves} from './grove.js';
 import {BUSHES,LOW} from './bushes.js';
-import {KINDS} from './kinds.js';
+import {GROWN,KINDS,roster} from './kinds.js';
 import {LAYER} from './layers.js';
 import {FORM_TINT,buildForm} from './forms.js';
 import {FORM_SIZE,SHRUBS,TREES} from './species.js';
@@ -26,8 +26,6 @@ export const TIERS={
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
 // Bushes thin as the shrubs that are not grown do, down to their branch cards.
 const THIN={tree:1.4,shrub:1.6,bush:1.5},LEAST={tree:.05,shrub:.16,bush:.1};
-/** Impostor layers: every individual of a plain mixed town has its own; where more kinds meet, some stand for others (lod.js modelFor). */
-const ROOM={high:56,balanced:40,low:32};
 /** How a model thins: distance of full detail, how fast, least share kept. */
 const thinOf=(group,t)=>({full:t.full,thin:THIN[group],least:LEAST[group]});
 const keepAt=(d,{full,thin,least})=>Math.min(1,Math.max(least,(full/Math.max(d,full))**thin));
@@ -138,7 +136,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
       baked[name]={height:h,radius:r*1.04+.25,geometry:list[0].geometry,keep:handover,dye:FORM_TINT[name]};
     }
   }
-  const built=performance.now(),atlas=createAtlas(renderer,{room:Math.max(ROOM[quality] ?? ROOM.balanced,TREES.length),textures,grove}),fade=name=>[...t.impostor,coverOf(name)];
+  const built=performance.now(),atlas=createAtlas(renderer,{room:TREES.length-GROWN.length+roster(quality).length,textures,grove}),fade=name=>[...t.impostor,coverOf(name)];
   const spec=(name,{height,radius,...rest})=>({name,height,radius,reference:reference*height/FORM_SIZE[name][0],gain:gainOf(name,'impostor'),fade:fade(name),grow:growOf(name),...rest});
   // The trees that are not grown have a layer each from the start.
   const others=Object.keys(baked),index=Object.fromEntries(atlas.add(others.map(n=>spec(n,baked[n]))).map((layer,i)=>[others[i],layer]));

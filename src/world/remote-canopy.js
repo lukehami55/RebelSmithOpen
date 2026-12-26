@@ -25,11 +25,15 @@ export function askCanopy(tile,site,signal) {
   const keys=(tile.imageBlocks ?? []).map(b=>b?.key ?? null);
   if (!line || !tile.imagery || keys.some(k=>!k)) return null;
   const id=++asked,{grid}=site;
+  let late;
   const job=new Promise((resolve,reject)=>{
     answers.set(id,{resolve,reject});
+    late=()=>{if (answers.delete(id)) {line.postMessage({cancel:id});resolve();}};
     signal?.addEventListener('abort',()=>{if (answers.delete(id)) {line.postMessage({cancel:id});reject(signal.reason);}},{once:true});
   });
   job.catch(()=>{});
+  // It has been waited for long enough: the worker reads the same photographs itself, as where the scout has let them go.
+  job.late=late;
   const [w,n,e,s]=tile.bounds;
   const nearby=keys.filter(key=>{
     const [x,z]=key.split(',').map(Number);
@@ -39,10 +43,14 @@ export function askCanopy(tile,site,signal) {
   return job;
 }
 
-/** Scout: answers from its own photographs (source() gives the current TileSource). */
-export function serveCanopy(port,source) {
-  port.onmessage=({data})=>{
-    if (data.cancel) return;
+/** Scout: answers from its own photographs (source() gives the current TileSource). The tile wanted soonest first (turns), not who asked first. */
+export function serveCanopy(port,source,turns=null) {
+  const jobs=new Map();
+  port.onmessage=async ({data})=>{
+    if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
+    const controller=new AbortController(),job={tx:data.bounds[0]/256,tz:data.bounds[1]/256,signal:controller.signal};
+    jobs.set(data.id,controller);
+    try {await turns?.take(job);} catch {return;}
     try {
       const {bounds,origin,keys,box,step,kind,crop}=data,imagery=source().imagery;
       const blocks=keys.map(k=>imagery.retained(...k.split(',').map(Number),origin));
@@ -59,6 +67,7 @@ export function serveCanopy(port,source) {
       }
       port.postMessage({id:data.id,canopy:flat(canopy)},transfer);
     } catch (error) {port.postMessage({id:data.id,error:String(error.message ?? error)});}
+    finally {jobs.delete(data.id);turns?.give(job);}
   };
 }
 

@@ -468,23 +468,24 @@ ${CELL}`,
 float vegAz=vFrames.x;
 vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
-float vegWood=0.;
+float vegWood=0.,vegLimb=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
-  float bare=mix(texture(uAtlasBare,vegP).r,texture(uAtlasBare,vegQ).r,vFrames.w);
-  // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A third of what the twigs hide is cast,
-  // the limbs and the bole whole.
-  vegWood=bare*mix(.32,1.,smoothstep(.8,.96,bare))*(1.-retained);vegCast*=retained;
+  // Red all the wood hides, green what the limbs do (atlas.js).
+  vec2 bare=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w)*(1.-retained);
+  // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A part of what the twigs hide is cast; the
+  // limbs and the bole are, line by line.
+  vegLimb=bare.g;vegWood=max(0.,bare.r-bare.g)*.6;vegCast*=retained;
 }
 #endif
-if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;}
-if (vBough.x<0.) {if (max(vegCast,vegWood)<.4) discard;}
-else if (!vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
+if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) {float cut=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vLeafOn.y)-.5)*.8);vegCast*=cut;vegWood*=cut;vegLimb*=cut;}
+if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
+else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-7-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-8-${count}`;
   return leanable(material,'leaf');
 }
