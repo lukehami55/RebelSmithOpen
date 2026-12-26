@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {footstepKind,passingTraffic,tyreMix} from './contact.js';
+import {footstepKind,nextStep,passingTraffic,tyreMix,treadSound} from './contact.js';
 import {dieselLoop} from './exterior.js';
 
 test('heavy vehicle release follows a stop and trailer noise follows the articulated axle',()=>{
@@ -27,6 +27,28 @@ test('heavy vehicle release follows a stop and trailer noise follows the articul
     assert.ok(Math.abs(d.reduce((a,b)=>a+b)/d.length)<.0001);
   }
 });
+test('the road and range rate set the tyre sound, independent of engine load',()=>{
+  assert.equal(treadSound('road',0),'asphalt');
+  assert.equal(treadSound('road',0,true),'joints');
+  assert.equal(treadSound('concrete',.8),'spray');
+  assert.equal(treadSound('gravel',1),'gravel');
+  assert.equal(treadSound('grass',0),null);
+  const car={mode:'drive',v:14,x:0,z:16,y:1},eye={x:0,y:1,z:0,fx:0,fz:1},out={};
+  const step=()=>passingTraffic([car],eye,out,.1).voices.find(v=>v.car===car).treadRate;
+  const base=step();car.z-=1.4;assert.ok(step()>base);
+  car.z+=1.4;assert.ok(step()<base);
+  eye.z=car.z;car.z+=16;assert.equal(step(),base);
+});
+
+test('each surface exhausts its six soles without repeating at the join',()=>{
+  const deck={last:-1};
+  for (let pass=0;pass<20;pass++) {
+    const last=deck.last,takes=Array.from({length:6},()=>nextStep(deck));
+    assert.notEqual(takes[0],last);
+    assert.deepEqual(takes.sort(),[0,1,2,3,4,5]);
+  }
+});
+
 import {oneShot} from './synth.js';
 
 test('foot contact uses the floor until wading, with renderable grain and ice sounds',()=>{

@@ -147,10 +147,20 @@ const SHOTS={
   gasp:[.8,(t,n,l,h)=>h*.5*Math.sin(Math.PI*Math.min(1,t/.42))*(t<.42?1:0)+h*.16*Math.sin(Math.PI*Math.min(1,Math.max(0,t-.46)/.34))],
   reload:[2,(t,n,l,h)=>{const c=(a,k,g)=>t>a?E(-(t-a)*k)*g:0;return h*(c(.18,60,.6)+c(.22,90,.4)+c(1.05,50,.9)+c(1.08,120,.5)+c(1.55,45,.7)+c(1.66,60,.9))+S(1900,t)*(c(.18,50,.1)+c(1.05,45,.16)+c(1.66,50,.16))+l*(c(1.05,30,1.2)+c(.3,12,.2));}],
   rocket:[1.4,(t,n,l,h)=>n*.6*E(-t*14)+l*4*E(-t*2.6)+h*.25*E(-t*3.2)+S(70,t)*.5*E(-t*9)],
-  boom:[3.2,(t,n,l,h,p)=>S(64*p-12*Math.min(1,t),t)*.55*E(-t*4.2)+(l*7+n*.35)*E(-t*2.1)+n*.7*E(-t*22)+l*2*E(-t*.9)*.5,t=>330+4200*E(-t*7)],
+  boom:[3.2,(t,n,l,h,p)=>{
+    // A short pressure pulse drops from the high fifties into rumble.
+    const body=S(58*p-9*Math.min(1,t),t)*1.54*(1-E(-t*85))*E(-t*3.9);
+    return body+(l*5.6+n*.29)*E(-t*1.85)+n*.34*E(-t*22)+l*1.2*E(-t*.9);
+  },t=>330+3100*E(-t*6)],
   // A blast in parts: the front of the wave, sharp only near by; the long roll that is all one hears from far; what comes back off walls; what falls after.
   crack:[.55,(t,n,l,h,p)=>(t<.02?2.6*(1-t/.006)*E(-t*190):0)+n*1.5*E(-t*60)+l*3*E(-t*30)+h*.4*E(-t*15)+S(120*p,t)*.4*E(-t*24),t=>2200+11000*E(-t*24)],
-  roll:[8,(t,n,l,h,p)=>{const g=(1-E(-t*7))*E(-t*.48),w=.55+.25*Math.sin(t*3.1*p+1)*Math.sin(t*1.27)+.2*Math.sin(t*7.7*p);return l*7*g*w+S(38*p+4*Math.sin(t*1.7),t)*.08*g*w+n*.25*g*w;},t=>520+900*E(-t*.8)],
+  roll:[8.6,(t,n,l,h,p)=>{
+    // Overlapping low returns, with different travel times for each take.
+    const swell=(at,width)=>{const x=(t-at*p)/width;return 1/(1+x*x);};
+    const g=(1-E(-t*10))*(.19+.79*swell(.53,.48)+.65*swell(2.16,.54)+.72*swell(3.86,.61)+.6*swell(5.84,.75));
+    const fade=Math.min(1,(8.6-t)/1.9);
+    return (l*6.5+n*.09+S(42*p+1.3*Math.sin(t*1.4),t)*.16)*g*fade*fade;
+  },t=>175+590*E(-t*1.1)],
   patter:[4.5,(t,n,l,h,p)=>{const g=Math.min(1,t*1.6)*E(-Math.max(0,t-.9)*.95),q=Math.sin(t*311*p)*Math.sin(t*177.3)*Math.sin(t*83.1*p)*Math.sin(t*29.7);return (h*1.1*(q>.34?1:0)+S(900*p,t)*.12*(q>.5?1:0)+l*2.2*(Math.sin(t*41)*Math.sin(t*17.3)*Math.sin(t*9.1)>.6?1:0))*g+h*.03*g;},()=>3600],
   // Car alarms, one maker's or another's: horn in beats, a siren that climbs, two notes in turn.
   alarm:[4,(t,n,l,h,p)=>{const beat=(t%.5)<.27,sq=(f,k=5)=>{let v=0;for (let i=1;i<=k;i+=2) v+=S(f*i,t)/i;return v;};if (p<.98) {let v=0;for (const f of [420,520]) for (let i=1;i<6;i++) v+=S(f*i,t)/i;return v*.28*(beat?1:0);}if (p>1.02) return sq((t%.5)<.25?1450:1050)*.4;const u=(t%.8)/.8;return Math.sin(TAU*(900*.8*(u+.72*u*u)+Math.floor(t/.8)*1238))*.6;}],
@@ -184,10 +194,20 @@ const SHOTS={
   chirp3:[.7,(t,n,l,h,p)=>t<.3?Math.sin(TAU*(4200*p*t-2400*t*t))*.35*Math.sin(Math.PI*t/.3):t>.4 && t<.62?Math.sin(TAU*3000*p*t)*.3*Math.sin(Math.PI*(t-.4)/.22):0],
 };
 export const KINDS=Object.keys(SHOTS);
+export const stepKind=kind=>/^(hard|grass|water|gravel|step_.*)$/.test(kind);
+
 export function oneShot(kind,rate,variant=0) {
   const [seconds,f,cut]=SHOTS[kind],n=Math.round(rate*seconds),d=new Float32Array(n),r=noiseSource(kind.length*7919+variant*104729+11),p=1+(variant-1)*.07;
   let low=0;
   for (let i=0;i<n;i++) {const w=r();low+=(w-low)*.07;d[i]=Math.tanh(f(i/rate,w,low,w-low,p));}
+  // Keep offline shoes in the same band as the recorded soles.
+  if (stepKind(kind)) {
+    const k=1-E(-TAU*2250/rate);
+    let a=0,b=0,c=0;
+    for (let i=0;i<n;i++) {
+      a+=(d[i]-a)*k;b+=(a-b)*k;c+=(b-c)*k;d[i]=c;
+    }
+  }
   if (cut) { // two poles that close as it goes
     let a=0,b=0,k=0;
     for (let i=0;i<n;i++) {if (!(i&31)) k=1-E(-TAU*cut(i/rate)/rate);a+=(d[i]-a)*k;b+=(a-b)*k;d[i]=b;}
