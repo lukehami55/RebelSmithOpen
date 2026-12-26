@@ -47,7 +47,7 @@ function steeple(sink,p,place,q,far) {
     post(b,q.x,q.z,h,h+y-shoulder,r*.8,r*.69,8,trim,finish,false);
     post(b,q.x,q.z,h+y-shoulder-.14,h+y-shoulder,r*.85,r*.85,8,trim,finish);
   }
-  if (form==='cote') {
+  if (form==='cote' || form==='pyramid') {
     const o=r+.16,ring=[[-o,-o],[o,-o],[o,o],[-o,o]];
     for (let i=0;i<4;i++) {
       const [a,b]=ring[i],[d,e]=ring[(i+1)%4];

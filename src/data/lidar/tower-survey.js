@@ -57,10 +57,18 @@ export function towerSurvey(points,noise,building,roof,at,index) {
   const tried=[],peaks=[];
   for (const tip of list) {
     if (tip.y<base+4 || tried.length>=32 || peaks.length>=2) break;
-    if (tried.some(q=>dist(q,tip)<1.7) || peaks.some(q=>dist(q,tip)<Math.max(5,q.width+1))) continue;
+    if (tried.some(q=>dist(q,tip)<1.7) || peaks.some(q=>dist(q,tip)<Math.max(5,(q.width ?? 0)+1))) continue;
     tried.push(tip);
     const q=column(tip,list,base,building);
     if (!q) continue;
+    // A broad shoulder all the way to the highest band may just be
+    // the peak of the nave. It cannot support a new tower or a change
+    // of profile. Keep the old supported hard peak when there is one.
+    if (q.width>=tip.y-base || q.bands[4]>=q.width*.5 && tip.y-q.shoulder<q.width*.5) {
+      const old=roof.peaks?.find(p=>dist(p,q)<q.width*.5);
+      if (old && !peaks.some(p=>dist(p,old)<5)) peaks.push({...old,unresolved:true});
+      continue;
+    }
     // A discarded return can extend a confirmed needle by a short distance.
     for (const p of noise ?? []) if (dist(q,p)<.7 && p.y>q.y && p.y<tip.y+2.4 && p.y<=base+40) q.y=p.y;
     peaks.push(q);

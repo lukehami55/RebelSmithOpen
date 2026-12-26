@@ -31,3 +31,14 @@ test('the outer strip can complete a tower but cannot borrow a neighbour or tree
   assert.deepEqual(scan([[10.3]],[],()=>1),[]);
   assert.deepEqual(scan([[2,5,true]]),[]);
 });
+
+test('a broad ridge cannot start a tower or reshape a supported peak',()=>{
+  const p={n:0,x:[],z:[],y:[],nr:[],cls:[]};
+  for (let h=1;h<=5;h++) for (const x of [-2.5,-1,0,1,2.5]) {
+    p.n++;p.x.push(x);p.z.push(0);p.y.push(109+h);p.nr.push(1);p.cls.push(6);
+  }
+  const survey=peaks=>towerSurvey(p,[],b,{ridgeY:109,peaks},()=>0,0);
+  assert.deepEqual(survey([]),[]);
+  const old={x:0,z:0,y:114};
+  assert.deepEqual(survey([old]),[{...old,unresolved:true}]);
+});

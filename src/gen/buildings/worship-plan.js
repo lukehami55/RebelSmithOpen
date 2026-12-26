@@ -48,11 +48,16 @@ export function topPieces(top,b,deck,solids=[],p=null,floor=0) {
       const tip=t.y-floor-(top==='cross'?1.7:0),height=tip-peak;
       if (!(height>=2) || !Number.isFinite(t.x+t.z) || pieces.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<a.r*2)) continue;
       const r=t.width?Math.min(3,Math.max(.5,t.width/2)):snap(Math.min(room*.65,span*.075),.75,2,.25);
+      if (t.unresolved) {
+        const rise=Math.min(snap(r*5,5,10,.5),height*.76);
+        pieces.push({kind:top==='onion'?'spire':top,form:'pyramid',x:t.x,z:t.z,r,base:-.5,y:tip-rise,rise});
+        continue;
+      }
       const band=t.bands ?? [],step=t.shoulder-floor;
       const masonry=[WALL.brick,WALL.stone].includes(p?.finish?.church?.code);
       const bulb=top==='onion' && band[2]>band[0]*1.06 && band[3]>band[4];
       const taper=band[4]!=null && band[4]<r*.7;
-      const form=bulb?'onion':r<1.05 || t.shadow?'spike':
+      const form=bulb?'onion':r<1.05?'spike':
         height<r*2.2 || band[4]>1.48*r?'cote':
         r>2.2 || masonry && !taper && r>1.8?'broach':'lantern';
       const fraction={onion:.5,spike:.88,cote:.26,broach:.58,lantern:.57}[form];
