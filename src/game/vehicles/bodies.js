@@ -4,16 +4,18 @@ import {Shell,M,LIGHT} from './shell.js';
 import {buildWheel} from './wheel.js';
 import {SPECS,TYPES,DRIVEN,formOf,line} from './specs.js';
 import {layoutOf,skinUv} from './skin.js';
-import {fittings,frames,boxBody,trailerBody} from './parts.js';
+import {fitForged,fittings,frames,boxBody,trailerBody} from './parts.js';
+import {forgedBody,forgedOf} from './forged.js';
 
 export {SPECS,TYPES,DRIVEN};
 const seq=(a,b,n)=>Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
 
 /** One body type. detail: 'near' | 'mid' | 'low' | 'far' (low, with only what a pixel or two can show). Returns Shell (wheels included except when near). */
 export function buildBody(type,detail='near') {
-  const spec=SPECS[type],near=detail==='near',far=detail==='far',low=detail==='low' || far,S=new Shell();
+  const spec=SPECS[type],near=detail==='near',far=detail==='far',low=detail==='low' || far,forged=low?null:forgedBody(type,detail),S=forged ?? new Shell();
   if (far) detail='low';
-  if (spec.trailer) trailerBody(S,spec,detail);
+  if (forged) fitForged(S,spec,formOf(spec),detail,forgedOf(type));
+  else if (spec.trailer) trailerBody(S,spec,detail);
   else {
     S.skinned=true;
     shellOf(S,spec,near,low,far);

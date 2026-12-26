@@ -76,6 +76,7 @@ export function fittings(S,spec,form,detail) {
   };
   mirrors(S,spec,form,detail);
   if (spec.lightbar) lightbar(S,spec,top,low);
+  if (spec.school) {schoolParts(S,spec,near);return;}
   if (spec.bus) {busParts(S,spec,near);return;}
   // Crossover chest and roof bars on a subset of working vehicles. Kept
   // through the middle tier so they don't pop off at the first transition.
@@ -157,6 +158,28 @@ export function fittings(S,spec,form,detail) {
     S.box(-.21,y-.1,rear-.05,.21,y+.075,rear+.06,M.black);
     S.box(-half*.9,y+.075,rear-.08,half*.9,y+.083,rear+.02,M.black);
     S.box(-.13,spec.tail[1]-.09,rear-.004,.13,spec.tail[1]-.045,rear+.02,M.black);
+  }
+}
+
+/** What stands on a body forged beforehand (forged.js), which brings its own mirrors, handles, rails and lamps: plates, the high brake
+ *  lamp, a badge, wipers, the aerial, and what a few carry. own: where they go, measured on the forged shape. */
+export function fitForged(S,spec,form,detail,own) {
+  const near=detail==='near',[ahead,behind]=spec.place;
+  plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
+  if (carries(spec)) luggage(S,spec,form,null,near);
+  if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
+  if (!near || !own.wind) return;
+  const [wz,wy,lean,curve,bow]=own.wind,glass=(x,y,lift)=>[x,y+lift*.6,wz-(y-wy)*lean+.1*(y-wy)*(1.62-y)*curve-bow*(x/.72)**2+lift*.8,0,.62,.78];
+  const half=spec.width/2;
+  for (const [pivot,tip,far] of [[half*.12,half*.6,half*.06],[-half*.52,-half*.02,-half*.56]]) {
+    bar(S,[glass(pivot,wy+.012,.012),glass((pivot+tip)/2,wy+.055,.026),glass(tip*.75+pivot*.25,wy+.075,.03)],.016,.01,M.black);
+    bar(S,[0,.25,.5,.75,1].map(t=>glass(far+(tip-far)*t,wy+.06+.045*t,.010)),.014,.014,M.black);
+  }
+  const m=spec.mouth,y=m[2]+(m[3]-m[2])*.62;
+  pod(S,[0,y,form.nose(0,y)-.006],[.055,Math.min(.034,(m[3]-m[2])*.36),.014],M.chrome,{n:12,rows:4,power:.9});
+  if (spec.back && !spec.bed) {
+    const z=spec.back[0]+.2,h=form.top(z)-.006;
+    out(S,[[-.018,h,z-.1],[0,h+.055,z-.1],[0,h,z+.09]],M.gloss,[[.02,h,z]]);out(S,[[.018,h,z-.1],[0,h,z+.09],[0,h+.055,z-.1]],M.gloss,[[-.02,h,z]]);out(S,[[-.018,h,z-.1],[.018,h,z-.1],[0,h+.055,z-.1]],M.gloss,[[0,h,z]]);
   }
 }
 
@@ -454,6 +477,17 @@ export function trailerBody(S,spec,detail) {
   rearLamps(S,x,1.02,rear,detail);
 }
 
+/** What stands on a school bus as it is seen from afar: bumpers, the mirrors before the hood, the lamps over the glass. */
+function schoolParts(S,spec,near) {
+  const {front,rear,width}=spec,x=width/2,brow=spec.screen[0]-.04,h=spec.height-.32;
+  S.box(-x*.92,.55,front-.12,x*.92,.8,front+.02,M.black);
+  S.box(-x*.96,.55,rear-.02,x*.96,.82,rear+.12,M.black);
+  for (const s of [1,-1]) {
+    S.box(s>0?x-.1:-x-.08,1.75,spec.screen[0]-.12,s>0?x+.08:-x+.1,2.3,spec.screen[0]-.04,M.black);
+    for (const [z0,z1] of [[brow-.1,brow],[rear-.01,rear+.1]]) S.box(s*.95-.1,h-.1,z0,s*.95+.1,h+.1,z1,M.red,s>0?LIGHT.schoolA:LIGHT.schoolB);
+    if (near) S.box(s*.72-.1,h-.1,brow-.1,s*.72+.1,h+.1,brow,M.amber);
+  }
+}
 function busParts(S,spec,near) {
   const {front,rear,height:h,width}=spec,x=width/2;
   S.box(-x*.6,h-.02,-4.2,x*.6,h+.16,-1.4,M.boxWhite); // roof units

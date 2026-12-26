@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {forgedBody,forgedOf,readForged} from './forged.js';
+import {buildBody,SPECS} from './bodies.js';
+import {LIGHT} from './shell.js';
+import {splitDoor} from './doors.js';
+
+const file=readFileSync(new URL('../../../public/assets/game/cars-r9.bin',import.meta.url)),head=readForged(file.buffer.slice(file.byteOffset,file.byteOffset+file.length)).head;
+const TYPES=Object.keys(head);
+const extent=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) if (s.s[v-k+2]<12) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
+
+test('the file holds twelve bodies and stays small',()=>{
+  assert.deepEqual(TYPES.toSorted(),['cuvl','cuvm','cuvs','hatch','minivan','pickup','pickupn','schoolbus','sedan','sedann','suv','van']);
+  assert.ok(file.length<1.45e6,`${file.length} bytes`);
+  assert.equal(forgedBody('truck','near'),null);
+});
+
+for (const type of TYPES) test(`${type}: the forged body fits its numbers, its tiers fit each other, and its door comes off`,()=>{
+  const spec=SPECS[type],near=buildBody(type,'near'),mid=buildBody(type,'mid'),low=buildBody(type,'low');
+  assert.ok(near.triangles<9800 && near.count<12500,`near ${near.triangles} ${near.count}`);
+  assert.ok(mid.triangles<(spec.bus?5300:2700),`mid ${mid.triangles}`);
+  for (const s of [near,mid]) {
+    assert.ok(s.p.every(Number.isFinite) && s.i.every(v=>v>=0 && v<s.count));
+    for (let v=0;v<s.count;v++) {const l=Math.hypot(s.n[v*3],s.n[v*3+1],s.n[v*3+2]);assert.ok(l>.9 && l<1.1,`normal ${l}`);}
+  }
+  const a=extent(near);
+  // A pickup's step bumper and a bus's stop arm are only on the forged one.
+  assert.ok(Math.abs(a[2][1]-spec.front)<.06 && Math.abs(a[2][0]-spec.rear)<(spec.bed?.17:.06),`length ${a[2]} for ${spec.rear} ${spec.front}`);
+  assert.ok(Math.abs(a[1][1]-spec.height)<.05,`height ${a[1][1]} for ${spec.height}`);
+  // What swaps at 36 m and at 110 m keeps its outline.
+  for (const [s,most] of [[mid,.07],[low,.18]]) {const b=extent(s);for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<most,`axis ${k} ${a[k]} ${b[k]}`);}
+  const {door,body}=splitDoor(type);
+  if (!spec.bus) assert.ok(door.triangles>200 && body.triangles<near.triangles+900,`door ${door.triangles}`);
+});
+
+test('lamps, plates and glass of a forged body are told apart for the shader, and turn signals keep their sides',()=>{
+  for (const type of TYPES) {
+    const s=buildBody(type,'near'),seen=new Set(),sides={3:0,4:0};
+    for (let v=0;v<s.count;v++) {
+      seen.add(Math.round(s.u[v*2]*100));
+      const l=s.s[v*3+2];
+      if (l===LIGHT.left || l===LIGHT.right) {assert.ok(l===LIGHT.left?s.p[v*3]>0:s.p[v*3]<0,`${type}: a turn signal on the other side`);sides[l]++;}
+    }
+    for (const code of [-110,-120,-136]) assert.ok(seen.has(code),`${type} has no ${code}`);
+    assert.ok([...seen].some(c=>c<-150),`${type} has no plate`);
+    assert.ok(sides[3]>0 && sides[4]>0,`${type} has no turn signals`);
+  }
+});
+
+test('the school bus: red lamps by turns front and back, and a stop arm hinged at its line',()=>{
+  const s=buildBody('schoolbus','near'),at={},[x,z]=SPECS.schoolbus.arm;
+  for (let v=0;v<s.count;v++) (at[s.s[v*3+2]]??=[]).push(s.p.slice(v*3,v*3+3));
+  for (const k of [LIGHT.schoolA,LIGHT.schoolB]) {assert.ok(at[k].some(p=>p[2]>2) && at[k].some(p=>p[2]<-6));assert.ok(at[k].every(p=>k===LIGHT.schoolA?p[0]>0:p[0]<0));}
+  for (const k of [LIGHT.arm,LIGHT.armA,LIGHT.armB]) for (const p of at[k]) assert.ok(Math.abs(p[0]-x)<.05 && p[2]<=z+.001 && p[2]>z-.7,`${p}`);
+  assert.ok(forgedOf('schoolbus').whole);
+});

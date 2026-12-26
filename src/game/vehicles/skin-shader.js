@@ -130,6 +130,41 @@ export const SKIN_FRAGMENT=/* glsl */`
 skinGlass=0.;skinLamp=0.;skinGlow=vec3(0.);
 if (vSkin.x< -1.5) {
   diffuseColor.rgb=plateFace(vec2(-2.-vSkin.x,vSkin.y),floor(vPlateSeed+.5)/4096.,fwidth(vSkin.x));bodyRough=.45;bodyMetal=0.;
+} else if (vSkin.x< -1.05) { // a forged body (forged.js): its panels, lamps and glass are shapes, here is only what they are made of
+  float px=clamp(length(fwidth(vAt))*.55,.0011,.05);
+  if (vSkin.x> -1.15) { // lacquer, the same as on the painted skins
+    bodyRough=mix(.205,.485,age);bodyMetal=mix(.26,.14,age);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
+    if (vPaint.r>.81 && vPaint.g>.3 && vPaint.b<.04 && uSecond.b<.3 && abs(vAt.x)>.6) { // a taxi's checks along the doors
+      float band=edgeOf(min(.0625-abs(vAt.y-floor(uCrease.x*8.-1.)/8.),min(uSeat.z+.75-vAt.z,vAt.z-uSeat.z+1.3)),px),tile=mod(floor(vAt.z*16.)+floor(vAt.y*16.),2.);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014),band*mix(tile,.5,smoothstep(.008,.03,px)));
+    }
+  } else if (vSkin.x> -1.24) {
+    skinGlass=1.;
+    diffuseColor.rgb=mix(vec3(.098,.104,.108),vec3(.094,.1,.098),age);bodyRough=.055+age*age*.11;bodyMetal=.86-.1*age;
+  } else if (vSkin.x> -1.32) { // a grille: a mesh, or thin slats
+    float k;
+    if (vSkin.y<.5) {vec2 m=vAt.xy/vec2(.046,.034);m=abs(fract(vec2(m.x+m.y,m.x-m.y))-.5)*2.;k=mix(smoothstep(.60-px*25.,.60+px*25.,max(m.x,m.y)),.36,clamp(px/.02,0.,1.));}
+    else k=mix(smoothstep(.45-px*40.,.45+px*40.,abs(fract(vAt.y/.038)-.5)*2.),.5,clamp(px/.014,0.,1.));
+    diffuseColor.rgb=mix(vec3(.003),vec3(.030,.031,.033),k);bodyRough=mix(.85,.3,k);
+    skinRise+=.005*k*clamp(1.5-px/.0016,0.,1.);
+  } else if (vSkin.x> -1.4) { // head lamps: a dark case with stepped fins, lenses in it, a strip that burns by day
+    skinLamp=1.;bodyRough=.09;bodyMetal=0.;
+    float crisp=1.-smoothstep(.002,.008,px),fin=mix(.4,smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),crisp);
+    if (vSkin.y<.25) diffuseColor.rgb=mix(vec3(.012),vec3(.075,.077,.082),fin);
+    else if (vSkin.y<.75) {
+      diffuseColor.rgb=vec3(.30,.33,.36);bodyMetal=.35;bodyRough=.06;
+      skinGlow+=vec3(1.,.93,.82)*5.*vLamp.x*smoothstep(.4,.85,vLamp.x);
+    } else {
+      diffuseColor.rgb=vec3(.52,.53,.54);
+      skinGlow+=vec3(.95,.98,1.)*7.*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x));
+    }
+  } else { // tail lamps: a bright guide round the edge, a darker fluted field in it
+    skinLamp=1.;bodyRough=.1;bodyMetal=.04;
+    float crisp=1.-smoothstep(.002,.009,px),rib=mix(.38,smoothstep(.55,.95,abs(fract(vAt.y*38.)-.5)*2.),crisp),cell=mix(1.,.55+.45*smoothstep(.1,.35,abs(fract((abs(vAt.x)-vAt.z)*38.)-.5)*2.),crisp);
+    diffuseColor.rgb=vec3(.15,.005,.006)*(vSkin.y>.5?1.15:.35+.7*rib*cell);
+    skinGlow+=vec3(1.,.008,.006)*(vTail.x+vTail.y)*(vSkin.y>.5?1.2:.07+.62*rib*cell);
+  }
 } else if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.

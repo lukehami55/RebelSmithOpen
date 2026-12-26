@@ -3,7 +3,8 @@
 //
 // Every vertex carries colour + paint mask (how much the instance paint replaces it)
 // and roughness, metalness, light kind.
-export const LIGHT={none:0,head:1,tail:2,left:3,right:4,reverse:5,marker:6,beaconA:7,beaconB:8,work:9,stop:10,front:11,box:12,bike:13};
+export const LIGHT={none:0,head:1,tail:2,left:3,right:4,reverse:5,marker:6,beaconA:7,beaconB:8,work:9,stop:10,front:11,box:12,bike:13,
+  schoolA:16,schoolB:17,arm:18,armA:19,armB:20}; // a school bus's red lamps, by turns; its stop arm and the two on that
 export const M={ // [r,g,b, paint, roughness, metalness]  linear colour
   paint:[1,1,1,1,.36,.22],
   glass:[.012,.016,.02,0,.07,.1],

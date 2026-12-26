@@ -35,7 +35,7 @@ export const cabsOf=dense=>.07*smoothstep(.5,.9,dense);
 const chanceOf=(who,k)=>who*k-Math.floor(who*k);
 /** What a driver shows ahead: 0 nothing, .35 day lamps (the newer cars), 1 low beams with the tail lamps. Each has a dusk and a
  *  rain of their own; a few forget, and drive into the dark on day lamps alone. */
-const SCHOOL=[.83,.4,.006]; // the yellow every school bus is painted
+
 export function headOf(spec,f,night,rain) {
   if (spec.motorcycle) return 1;
   const who=f.who,forgets=chanceOf(who,37.7)<.05,late=chanceOf(who,13.1);
@@ -137,8 +137,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.onBump=(speed,by)=>bump(car,speed,by);
     car.brave=2.3+R()*1.9; // how hard they would rather brake than run an amber
     if (type==='van' && onRound(lane) && roundShare(hour())) car.round=lane;
-    if (type==='bus' && !lane.busStops && onRound(lane) && schoolShare(hour())) {car.school=true;car.round=lane;schools.push(car);}
-    car.fleet=fleet.add({type,cabs:cabShare(),paint:(car.school?SCHOOL:spec.fixedPaint) ?? (car.round?[.76,.77,.78]:null) ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
+    if (type==='schoolbus') {car.school=true;car.arm=0;schools.push(car);if (onRound(lane) && schoolShare(hour())) car.round=lane;}
+    car.fleet=fleet.add({type,cabs:cabShare(),paint:spec.fixedPaint ?? (car.round?[.76,.77,.78]:null) ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
     cars.push(car);
     if (SPECS[type].tractor) hitch(car);
@@ -759,6 +759,10 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         const f=car.fleet;
         car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
         f.lights.brake=car.brakeTime>0?1:0;f.lights.turn=car.turn;
+        if (car.school) { // its stop arm swings out with the red lamps while children cross (2.5 shut to 3 open, vehicles/material.js)
+          const s=car.stop,out=s && s.dwell>.8 && s.hold-s.dwell>1.6;
+          car.arm=Math.min(1,Math.max(0,car.arm+(out?step:-step)/1.3));if (car.arm>0) f.lights.turn=2.5+car.arm/2;
+        }
         place(car,dt+(car.unposed || 0));car.unposed=0;
         // Someone is in the way: sound the horn now and then.
         car.blocked=obstacle && car.v<.6 && obstacle.gap<6?car.blocked+dt:Math.max(0,car.blocked-dt);
