@@ -24,6 +24,20 @@ export function farLevel(cells,kind,lon) {
   }};
 }
 
+// The loops over every cell stand by themselves: inside the function below each of them had the compiler go through all of it.
+function layFlat(mask,wet,levels,y) {for (let i=0;i<mask.length;i++) if (mask[i]) {wet[i]=1;levels[i]=y;}}
+/** One cell further ashore, from the left, the right, above or below, whichever is wet first. Did any cell come to be known? */
+function carried(levels,known,cols,rows) {
+  const src=known.slice(),from=levels.slice();
+  let grew=false;
+  for (let r=0,o=0;r<rows;r++) for (let c=0;c<cols;c++,o++) {
+    if (src[o]) continue;
+    const k=c && src[o-1]?o-1:c<cols-1 && src[o+1]?o+1:r && src[o-cols]?o-cols:r<rows-1 && src[o+cols]?o+cols:-1;
+    if (k>=0) {levels[o]=from[k];known[o]=1;grew=true;}
+  }
+  return grew;
+}
+
 /**
  * list: water polygons; heightAt: the far terrain; tone(p,x,z,out[3]) -> hue, pale, mats of a body at a point.
  * Returns {sheet:{position,index,tone}, sink(x,z,y) -> ground height, near(x,z) -> water lies there}.
@@ -42,7 +56,7 @@ export function farWater(list,bounds,heightAt,{lon,step,tone}) {
     const y=(x,z)=>level.flat ?? level.at(x,z);
     const mask=createGrid(bounds,step,Uint8Array);
     fillPolygon(mask,[p.outer,...p.holes],1);
-    if (level.flat!==undefined) {for (let i=0;i<mask.data.length;i++) if (mask.data[i]) {wet.data[i]=1;levels.data[i]=level.flat;}}
+    if (level.flat!==undefined) layFlat(mask.data,wet.data,levels.data,level.flat);
     else {
       // A falling river: its level on a coarse lattice, laid into the cells.
       const C=48,memo=new Map(),key=(i,j)=>{const k=i*4096+j;if (!memo.has(k)) memo.set(k,level.at(w+(i+.5)*C,n+(j+.5)*C));return memo.get(k);};
@@ -70,18 +84,8 @@ export function farWater(list,bounds,heightAt,{lon,step,tone}) {
   if (!index.length) return out;
   const far=distanceTo(wet,v=>v===1),{cols,rows}=wet;
   // The level of the water nearest each dry cell, carried ashore.
-  let lv=levels.data;
-  const known=wet.data.slice();
-  for (let pass=0;pass<Math.ceil(80/step);pass++) {
-    const src=known.slice(),from=lv.slice();
-    let grew=false;
-    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) {
-      const o=r*cols+c;
-      if (src[o]) continue;
-      for (const k of [c?o-1:-1,c<cols-1?o+1:-1,r?o-cols:-1,r<rows-1?o+cols:-1]) if (k>=0 && src[k]) {lv[o]=from[k];known[o]=1;grew=true;break;}
-    }
-    if (!grew) break;
-  }
+  const lv=levels.data,known=wet.data.slice();
+  for (let pass=0;pass<Math.ceil(80/step);pass++) if (!carried(lv,known,cols,rows)) break;
   const index_=(x,z)=>Math.max(0,Math.min(rows-1,Math.floor((z-n)/step)))*cols+Math.max(0,Math.min(cols-1,Math.floor((x-w)/step)));
   out.near=(x,z)=>wet.data[index_(x,z)]===1;
   out.sink=(x,z,y,reach)=>{

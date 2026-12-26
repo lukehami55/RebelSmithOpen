@@ -1,6 +1,7 @@
 // Working places the map names but no older kit builds: farms, yards, airfields, utilities, resting grounds, platforms, launches.
 // Reads and classifies only. `tags` keeps the source's own words for the kits.
 import {extent,overlaps,toWorld} from './geography.js';
+import {nearby} from './nearby.js';
 
 const parse=value=>{
   if (!value) return {};
@@ -41,7 +42,7 @@ function kindOf(tags,raw) {
 /** [{id,kind,cls,type:'point'|'line'|'area',point?,points?,outer?,holes?,box,name,tags,raw}] over `bounds` grown by REACH. */
 export function readSites(tiles,bounds,origin) {
   const out=[],seen=new Set(),near=bounds.map((v,i)=>i<2?v-REACH:v+REACH),world=ring=>ring.map(([lat,lon])=>toWorld(lat,lon,origin));
-  for (const tile of tiles) for (const layer of ['infrastructure','land_use','land','water']) for (const f of tile[layer] ?? []) {
+  for (const tile of tiles) for (const layer of ['infrastructure','land_use','land','water']) for (const f of nearby(tile[layer],near,origin)) {
     const raw=parse(f.tags.source_tags),kind=kindOf(f.tags,raw);
     if (!kind || /^(underground|indoor)$/.test(raw.location ?? '')) continue;
     const base={id:String(f.tags.id ?? f.id),kind,cls:f.tags.class ?? '',subtype:f.tags.subtype ?? '',layer,name:f.tags['@name'] ?? '',tags:f.tags,raw};

@@ -6,6 +6,7 @@ import {extent,overlaps,toWorld} from './geography.js';
 import {dist,lengthOf,pointAt,project,slice} from '../core/line.js';
 import {hashString} from '../core/rng.js';
 import {bears,crossings} from '../gen/roads/structures.js';
+import {byName,marked,nearby} from './nearby.js';
 
 const DRIVE=new Set(['motorway','trunk','primary','secondary','tertiary','residential','unclassified','living_street','service','unknown','track']);
 const REBUILT=/^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$/;
@@ -71,41 +72,45 @@ function joinParts(parts) {
   return chains.filter(c=>c.points.length>1);
 }
 
-// What a map tile holds, in world metres: worked out once per tile and place.
+const spansOf=t=>t.spans??=/is_bridge/.test(`${t.road_flags ?? ''}${t.rail_flags ?? ''}`)?flagged(t,'is_bridge'):[];
+const isBridge=f=>f.type===2 && spansOf(f.tags).length>0;
+// What a map tile holds of one way, in world metres: worked out once per tile and place.
 const prepared=new WeakMap();
-function partsOf(tile,origin) {
-  const held=prepared.get(tile);
-  if (held?.origin===origin.centerLat+','+origin.centerLon) return held.parts;
+function partsOf(f,tile,origin) {
+  const held=prepared.get(f),place=origin.centerLat+','+origin.centerLon;
+  if (held?.place===place && held.tile===tile) return held.parts;
   const box=tileBox(tile.address),parts=[];
-  for (const f of tile.segment ?? []) {
-    if (f.type!==2) continue;
-    f.tags.spans??=/is_bridge/.test(`${f.tags.road_flags ?? ''}${f.tags.rail_flags ?? ''}`)?flagged(f.tags,'is_bridge'):[];
+  if (f.type===2) {
+    spansOf(f.tags);
     for (const line of f.geom) for (const piece of clipLine(line,box)) {
       const points=piece.map(([lat,lon])=>toWorld(lat,lon,origin));
       parts.push({id:f.tags.id,tags:f.tags,points,box:extent(points),head:edgeOf(piece[0],box),tail:edgeOf(piece.at(-1),box),headTile:tile.address,tailTile:tile.address});
     }
   }
-  prepared.set(tile,{origin:origin.centerLat+','+origin.centerLon,parts});
+  prepared.set(f,{tile,place,parts});
   return parts;
 }
 
 /** Segments of the given map tiles that come near a window, or are bridges: id -> {tags, chains, whole, open:[tile addresses that continue it]}. */
 function gather(tiles,origin,near) {
-  const merged=new Map(),held=new Set(tiles.map(t=>t.address.join('/'))),all=tiles.flatMap(t=>partsOf(t,origin));
-  for (const part of all) if (!merged.has(part.id) && (part.tags.spans.length || overlaps(part.box,near))) merged.set(part.id,{id:part.id,tags:part.tags,parts:[]});
-  for (const part of all) merged.get(part.id)?.parts.push(part);
-  for (const entry of merged.values()) {
-    entry.chains=joinParts(entry.parts);
-    entry.open=[];
-    for (const c of entry.chains) for (const [edge,[z,x,y]] of [[c.head,c.headTile],[c.tail,c.tailTile]]) {
-      if (!edge) continue;
-      const next=[z,x+edge[0],y+edge[1]];
-      if (!held.has(next.join('/'))) entry.open.push(next);
-    }
-    entry.whole=entry.chains.length===1 && !entry.open.length;
-    entry.box=entry.parts.reduce((b,p)=>[Math.min(b[0],p.box[0]),Math.min(b[1],p.box[1]),Math.max(b[2],p.box[2]),Math.max(b[3],p.box[3])],[Infinity,Infinity,-Infinity,-Infinity]);
-  }
+  const merged=new Map(),held=new Set(tiles.map(t=>t.address.join('/')));
+  for (const t of tiles) for (const f of nearby(t.segment,near,origin,0,t.segment && marked(t.segment,'bridge',isBridge))) for (const part of partsOf(f,t,origin))
+    if (!merged.has(part.id) && (part.tags.spans.length || overlaps(part.box,near))) merged.set(part.id,{id:part.id,tags:part.tags,parts:[]});
+  // Every piece of those, wherever it lies.
+  for (const t of tiles) if (t.segment) for (const entry of merged.values()) for (const f of byName(t.segment).get(String(entry.id)) ?? []) entry.parts.push(...partsOf(f,t,origin));
+  for (const entry of merged.values()) join(entry,held);
   return merged;
+}
+function join(entry,held) {
+  entry.chains=joinParts(entry.parts);
+  entry.open=[];
+  for (const c of entry.chains) for (const [edge,[z,x,y]] of [[c.head,c.headTile],[c.tail,c.tailTile]]) {
+    if (!edge) continue;
+    const next=[z,x+edge[0],y+edge[1]];
+    if (!held.has(next.join('/'))) entry.open.push(next);
+  }
+  entry.whole=entry.chains.length===1 && !entry.open.length;
+  entry.box=entry.parts.reduce((b,p)=>[Math.min(b[0],p.box[0]),Math.min(b[1],p.box[1]),Math.max(b[2],p.box[2]),Math.max(b[3],p.box[3])],[Infinity,Infinity,-Infinity,-Infinity]);
 }
 
 const flagged=(tags,name)=>[...list(tags.road_flags),...list(tags.rail_flags)].filter(r=>r.values?.includes(name)).map(r=>r.between ?? [0,1]);
@@ -163,31 +168,37 @@ function connectorPlaces(merged) {
 }
 const connectorsOf=tags=>{let c=joints.get(tags);if (!c) joints.set(tags,c=list(tags.connectors).map(c=>({id:c.connector_id,at:Number(c.at)})));return c;};
 
+/** Marks the segments a window needs (kept). Returns the map tiles that hold the rest of those still cut: name -> address. */
+function beyond(merged,padded,reach) {
+  const wanted=new Map(),need=new Set(),queue=[],at=new Map();
+  const spans=new Set([...merged.values()].filter(e=>e.tags.spans.length));
+  for (const e of spans) for (const c of connectorsOf(e.tags)) {
+    if (!at.has(c.id)) at.set(c.id,[]);
+    at.get(c.id).push({e,at:c.at});
+  }
+  const add=e=>{e.kept=true;if (!need.has(e.id)) {need.add(e.id);queue.push(e);}};
+  for (const e of merged.values()) if (overlaps(e.box,padded,40)) add(e);
+  const follow=e=>{
+    for (const address of e.open) wanted.set(address.join('/'),address);
+    // Follow a structure to its abutments: a deck is graded end to end.
+    for (const [a,b] of e.tags.spans) for (const c of connectorsOf(e.tags)) {
+      if (c.at<a-1e-6 || c.at>b+1e-6) continue;
+      for (const o of at.get(c.id) ?? []) if (o.e!==e && overlaps(o.e.box,reach) &&
+        o.e.tags.spans.some(([p,q])=>o.at>=p-1e-6 && o.at<=q+1e-6)) add(o.e);
+    }
+    if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && spanLines(e).some(a=>spanLines(o).some(b=>overlaps(a.box,b.box,12) && bearsOnce(a,b)))) add(o);
+  };
+  while (queue.length) follow(queue.pop());
+  return wanted;
+}
+
 /** Map tiles of ways, with every segment that matters to the window complete. */
 export async function loadSegments(source,padded,origin,geoBox,context,{whole=true}={}) {
   const first=await source.theme('transportation',geoBox,context),tiles=new Map(first.tiles.map(t=>[t.address.join('/'),t])),errors=[...first.errors];
   const grown=d=>padded.map((v,i)=>i<2?v-d:v+d),reach=grown(STRUCTURE_REACH),near=grown(ROAD_REACH);
   let merged=gather([...tiles.values()],origin,near);
   for (let round=0;whole;round++) {
-    const wanted=new Map(),need=new Set(),queue=[],at=new Map();
-    const spans=new Set([...merged.values()].filter(e=>e.tags.spans.length));
-    for (const e of spans) for (const c of connectorsOf(e.tags)) {
-      if (!at.has(c.id)) at.set(c.id,[]);
-      at.get(c.id).push({e,at:c.at});
-    }
-    const add=e=>{e.kept=true;if (!need.has(e.id)) {need.add(e.id);queue.push(e);}};
-    for (const e of merged.values()) if (overlaps(e.box,padded,40)) add(e);
-    while (queue.length) {
-      const e=queue.pop();
-      for (const address of e.open) wanted.set(address.join('/'),address);
-      // Follow a structure to its abutments: a deck is graded end to end.
-      for (const [a,b] of e.tags.spans) for (const c of connectorsOf(e.tags)) {
-        if (c.at<a-1e-6 || c.at>b+1e-6) continue;
-        for (const o of at.get(c.id) ?? []) if (o.e!==e && overlaps(o.e.box,reach) &&
-          o.e.tags.spans.some(([p,q])=>o.at>=p-1e-6 && o.at<=q+1e-6)) add(o.e);
-      }
-      if (spans.has(e)) for (const o of spans) if (!need.has(o.id) && overlaps(o.box,e.box,12) && overlaps(o.box,reach) && spanLines(e).some(a=>spanLines(o).some(b=>overlaps(a.box,b.box,12) && bearsOnce(a,b)))) add(o);
-    }
+    const wanted=beyond(merged,padded,reach);
     // Marks stand on the last gathering: past the last round a way still cut is read where it is known.
     if (!wanted.size || round>=ROUNDS) break;
     let grew=false;

@@ -129,7 +129,7 @@ class Feature {
   }
   /** [south, west, north, east] degrees, without working out the outline. */
   get geo() {
-    if (this.reach === undefined) this.reach = reachOf(this.steps, this.place);
+    if (this.reach === undefined) this.reach = typeof this.cmds === 'number' ? reachIn(this.layer.buf, this.cmds, this.end, this.place) : reachOf(this.cmds, this.place);
     return this.reach;
   }
   /** Tags the source carried inside a tag, read once. */
@@ -157,7 +157,34 @@ function reachOf(cmds, {z, tx, ty, extent}) {
       if (cy > y1) y1 = cy;
     }
   }
-  if (x0 > x1) return null;
+  return x0 > x1 ? null : degreesOf(x0, y0, x1, y1, {z, tx, ty, extent});
+}
+/** The same, from the bytes: asked of every feature of a tile, most of which nothing else is ever asked of. */
+function reachIn(buf, from, to, place) {
+  let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, left = 0, across = true;
+  for (let p = from; p < to;) {
+    let b = buf[p++], v = b & 127;
+    for (let s = 128; b > 127 && p < buf.length; s *= 128) {b = buf[p++];v += (b & 127) * s;}
+    if (left === 0) {
+      const cmd = v & 7;
+      left = cmd === 1 || cmd === 2 ? (v >>> 3) * 2 : 0;
+      across = true;
+      continue;
+    }
+    left--;
+    if (across) cx += decodeZigZag(v);
+    else {
+      cy += decodeZigZag(v);
+      if (cx < x0) x0 = cx;
+      if (cx > x1) x1 = cx;
+      if (cy < y0) y0 = cy;
+      if (cy > y1) y1 = cy;
+    }
+    across = !across;
+  }
+  return x0 > x1 ? null : degreesOf(x0, y0, x1, y1, place);
+}
+function degreesOf(x0, y0, x1, y1, {z, tx, ty, extent}) {
   const lat = latitudeOf(z, ty, extent), [, west] = tileLocalToLatLon(z, tx, ty, x0, 0, extent), [, east] = tileLocalToLatLon(z, tx, ty, x1, 0, extent);
   return [lat(y1), west, lat(y0), east];
 }
