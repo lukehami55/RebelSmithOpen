@@ -22,6 +22,7 @@ import {createIndustryPrototypes} from '../gen/industry/pieces.js';
 import {createRuralPrototypes} from '../gen/rural/pieces.js';
 import {createStreetscapePrototypes} from '../gen/streetscape/pieces.js';
 import {createRailKinds,createRailMaterials} from '../gen/rails/materials.js';
+import {createRock,createStones} from '../gen/rock/materials.js';
 
 // Worker modules parse while the three independent texture sets load. No
 // survey requests or tile installation until the caller opens the world; begun(world): the place is known already, and may be opened now.
@@ -44,9 +45,10 @@ export async function loadWorld({scene,renderer,base,quality,radius,crew,begun=n
 }
 
 export function worldLook(time,reflects) {
-  const materials={...createRailMaterials(),water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
+  const rock=createRock(`${import.meta.env?.BASE_URL ?? '/'}assets/rock/`);
+  const materials={...createRailMaterials(),rock:rock.face,water:createWaterMaterial(time,{mirror:reflects}),...createWaterMaterials(time,{mirror:reflects}),...createBuildingMaterials({uniforms:{uNight:env.uNight}}),...createRecreationMaterials({uniforms:{uTime:time,uNight:env.uNight}})};
   const props=createProps(),pieces=pieceFactories();
-  const kinds={...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createWaterPrototypes(time)};
+  const kinds={...props.kinds,...createBuildingKinds(materials),...createRecreationPrototypes(pieces),...createYardPrototypes(pieces),...createRooftopPrototypes(pieces),...createIndustryPrototypes(pieces),...createRuralPrototypes(pieces),...createStreetscapePrototypes(pieces),...createRailKinds(),...createStones(rock.stone),...createWaterPrototypes(time)};
   return {materials,props,kinds};
 }
 
