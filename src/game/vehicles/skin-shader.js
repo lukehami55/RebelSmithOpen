@@ -175,7 +175,11 @@ if (vSkin.x< -1.5) {
   } else if (vSkin.x> -1.4) { // head lamps: a dark case with stepped fins, lenses in it, a strip that burns by day
     skinLamp=1.;bodyRough=.09;bodyMetal=0.;
     float crisp=1.-smoothstep(.002,.008,px),fin=mix(.4,smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),crisp);
-    if (vSkin.y<.25) diffuseColor.rgb=mix(vec3(.012),vec3(.075,.077,.082),fin);
+    if (vSkin.y<.25) {
+      diffuseColor.rgb=mix(vec3(.012),vec3(.075,.077,.082),fin);
+      // The far bodies have no strip and no lenses cut into the case: there all of it burns, as bright as those are together.
+      skinGlow+=smoothstep(106.,130.,vDist)*(vec3(.95,.98,1.)*.7*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x))+vec3(1.,.93,.82)*.8*vLamp.x*smoothstep(.4,.85,vLamp.x));
+    }
     else if (vSkin.y<.75) { // a lens: .3 at its rim, .7 in its middle; a ball of dark glass in a bright cup
       float r=clamp((.7-vSkin.y)/.4,0.,1.),w=max(fwidth(r),.02),cup=smoothstep(.66-w,.66+w,r);
       diffuseColor.rgb=mix(vec3(.05,.058,.07)+vec3(.12,.14,.17)*smoothstep(.1,.6,r),vec3(.42,.44,.46)*(1.-.45*smoothstep(.9,1.,r)),cup);bodyMetal=mix(.45,.8,cup);bodyRough=mix(.05,.16,cup);

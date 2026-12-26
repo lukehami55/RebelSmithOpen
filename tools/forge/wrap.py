@@ -1,10 +1,10 @@
 # wrap.py class [whole]: a closed skin round the baked body, for what is seen from 110 m on. From an axis through the car a ray goes out every way, and the
 # farthest it meets is the outside: no wells, no gaps, no inside, so that a few hundred triangles keep the true outline. -> <class>w0.msh (dense) + mirrors and rails as boxes in <class>w0.json
-import sys,json,numpy as np,msh
+import sys,os,json,numpy as np,msh
 from numba import njit,prange
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-G_=float(__import__('os').environ.get('GRID',.014));D='out/';M=lambda k:msh.MATS.index(k)
+G_=float(os.environ.get('GRID',.014));D='out/';M=lambda k:msh.MATS.index(k)
 @njit(parallel=True,cache=True)
 def cast(O,R,A,E1,E2):
     n=len(O);T=np.full(n,-1.);I=np.full(n,-1);UV=np.zeros((n,2))
@@ -22,7 +22,8 @@ def cast(O,R,A,E1,E2):
     return T,I,UV
 NAMES=['paint','glass','black','lampDark','red','chrome','under','boxWhite'];KIND=np.array([NAMES.index(q) for q in ['paint','glass','black','black','black','chrome','chrome','black','under','lampDark','lampDark','red','lampDark','boxWhite','boxWhite','black','boxWhite','black','black']])
 def wrap(name,whole):
-    V,N,K,L,F=msh.load(D+name+('f' if whole else 'm')+'.msh');V=V.astype(float)
+    lifted=os.path.exists(D+name+'f.json') # one from a pack: its sheet is whole, the skin round it may still be half a car
+    V,N,K,L,F=msh.load(D+name+('f' if lifted else 'm')+'.msh');V=V.astype(float)
     _,w=np.unique(np.round(V/2e-4).astype(int),axis=0,return_inverse=True);W=w.ravel()[F];m=W.max()+1
     l=connected_components(coo_matrix((np.ones(len(W)*2),(np.r_[W[:,0],W[:,1]],np.r_[W[:,1],W[:,2]])),shape=(m,m)),directed=False)[1][W[:,0]];l=np.unique(l,return_inverse=True)[1]
     n=l.max()+1;lo=np.full((n,3),9.);hi=np.full((n,3),-9.);t=V[F]
@@ -38,7 +39,7 @@ def wrap(name,whole):
         if q.any(): box(q)
     use=~(mir|rail)[l]&(np.abs(t[...,0]).min(1)<side+.03);G=K[F[:,0]];use&=G!=M('under');T,Kt,Fu=t[use],G[use],F[use]
     # a dark disc stands in every arch, just behind the wheel's face: the gap round the tyre, and nothing to simplify behind it
-    if whole: J=json.load(open(D+name+'f.json'));axles,Rw_,xf,Ra=J['axles'],J['R'],J['track']/2+J['R']*.31,J['R']*1.13+.02
+    if lifted: J=json.load(open(D+name+'f.json'));axles,Rw_,xf,Ra=J['axles'],J['R'],J['track']/2+J['R']*.31,J['R']*1.13+.02
     else:
         import classes;p=classes.CLASSES[name];axles,Rw_,xf,Ra=p['axles'],p['R'],p['hw']+p['flare']*.8-.006,p['RA']+.012
     c=T.mean(1);T_=[];a=np.radians(np.arange(0,361,20));well=np.zeros(len(T),bool)
@@ -53,7 +54,7 @@ def wrap(name,whole):
     def rays(u,v): # places on the skin's own sheet (row, column, fractions too) as rays
         i=np.clip(np.floor(u).astype(int),0,nr-2);g=(u-i)[:,None];q=Rw[i]*(1-g)+Rw[i+1]*g;l=np.hypot(q[:,1],q[:,2]);c_,s_=q[:,1]/l,q[:,2]/l;a_=th[0]+v*(th[1]-th[0]);d=np.c_[np.cos(a_)*s_,np.sin(a_)*s_,c_];d[np.abs(d)<1e-9]=0;return np.c_[0*u,0*u+ya,q[:,0]],d
     def shoot(u,v):
-        O,R=rays(u,v);t_,i_,uv=cast(O,R,T[:,0],T[:,1]-T[:,0],T[:,2]-T[:,0]);y=O[:,1]+R[:,1]*t_;m_=Kt[np.maximum(i_,0)];ok=(t_>.12)&~(np.isin(m_,[M('under'),M('rubber')])&(y>sill+.06)&(R[:,1]<.2));return O,R,t_,i_,uv,ok,np.where(ok,KIND[m_],0)
+        O,R=rays(u,v);t_,i_,uv=cast(O,R,T[:,0],T[:,1]-T[:,0],T[:,2]-T[:,0]);y=O[:,1]+R[:,1]*t_;m_=Kt[np.maximum(i_,0)];ok=(t_>.12)&~(np.isin(m_,[M('under'),M('rubber')])&(y>sill+.06)&(R[:,1]<.2));kd=KIND[m_];kd=np.where(np.isin(kd,[3,7])&(O[:,2]+R[:,2]*t_<0)&lifted,5,kd);return O,R,t_,i_,uv,ok,np.where(ok,kd,0) # the clear stripes of an old tail lamp are part of it
     U_,V_=[q.ravel().astype(float) for q in np.meshgrid(np.arange(nr),np.arange(nc),indexing='ij')];kind=shoot(U_,V_)[-1].reshape(nr,nc)
     # what is narrower than a hand is not there from so far: every place takes the kind most of its neighbours have
     w_=int(round(.035/G_));cnt=np.zeros((len(NAMES),nr,nc))
@@ -63,6 +64,7 @@ def wrap(name,whole):
         ac2=np.zeros_like(f)
         for du in range(-w_,w_+1): ac2+=acc[np.clip(np.arange(nr)+du,0,nr-1)]
         cnt[c]=ac2
+    if lifted: cnt[NAMES.index('red')]*=2.2;cnt[NAMES.index('lampDark')]*=1.6 # their lamps are cut up by bright bars
     raw=kind;kind=cnt.argmax(0)
     # places next to another kind move onto the line between, so that the line is a line and no stair
     best=np.full((nr,nc),.62);du,dv=np.zeros((nr,nc)),np.zeros((nr,nc));on=np.zeros((nr,nc),bool)

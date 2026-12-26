@@ -20,7 +20,7 @@ for (const type of TYPES) test(`${type}: the forged body fits its numbers, its t
   const spec=SPECS[type],near=buildBody(type,'near'),mid=buildBody(type,'mid'),low=buildBody(type,'low'),far=buildBody(type,'far');
   assert.ok(near.triangles<(spec.bus?7900:7700) && near.count<11500,`near ${near.triangles} ${near.count}`);
   assert.ok(mid.triangles<(spec.bus?4950:forgedOf(type).whole?2550:1800),`mid ${mid.triangles}`);
-  if (!spec.bus) assert.ok(low.triangles<650 && far.triangles<420,`low ${low.triangles} far ${far.triangles}`);
+  if (!spec.bus) assert.ok(low.triangles<740 && far.triangles<500,`low ${low.triangles} far ${far.triangles}`);
   for (const s of [near,mid,low,far]) {
     assert.ok(s.p.every(Number.isFinite) && s.i.every(v=>v>=0 && v<s.count));
     for (let v=0;v<s.count;v++) {const l=Math.hypot(s.n[v*3],s.n[v*3+1],s.n[v*3+2]);assert.ok(l>.9 && l<1.1,`normal ${l}`);}

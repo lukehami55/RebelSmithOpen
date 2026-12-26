@@ -191,6 +191,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         bodyRough=mix(bodyRough,.19,film*closeUp*.34);
       }
       if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,pane,diffuseColor.rgb,bodyRough,bodyMetal);
+      // Far off a whole mirror housing is one spot on the screen: there it spreads the sun instead of flashing as it passes its image.
+      bodyRough=max(bodyRough,(pane?.17:bodyMetal>.5?.5:.2)*smoothstep(35.,110.,vDist));
       #endif`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       #ifdef INTERIOR
@@ -202,6 +204,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         normal=normalize(normal-lean*(1.-smoothstep(.9,2.2,steep)));
       }
       #endif`)
+      // A flank seen edge on throws the sun back hundreds of times as bright as anything about it; within a pixel, from afar, that would flash for a frame.
+      .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nreflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(mix(80.,2.5,smoothstep(20.,90.,vDist))));')
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
       .replace('#include <emissivemap_fragment>',`totalEmissiveRadiance=vGlow;
@@ -214,6 +218,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-23'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-24'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
