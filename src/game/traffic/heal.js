@@ -73,7 +73,15 @@ export function heal(index) {
     made++;
   }
   crossOver(index);
+  besides(index);
   return made;
+}
+/** Marks every lane that nobody is let into from the side, nor either of the two after it (driver.js sideZip): that is nearly all of them,
+ *  and their drivers need not look for it. The mark holds until the lanes change. */
+function besides(index) {
+  const joint=l=>l.temp && l.entry!==undefined && l.prevLanes.length>0,none=!!index.gaps && !index.gaps.some(([,link])=>link && joint(link));
+  const joined=(l,on)=>!l.isLink && l.prevLanes.some(joint) || on>0 && l.nextLanes.some(o=>joined(o,on-1));
+  for (const lane of index.list) lane.alone=none || !joined(lane,2)?index.rebuilt:undefined;
 }
 /** Where two divided streets meet, the map has four crossings joined by pieces of lane a metre or two long, and the inner
  *  lane of such a piece turns left only: right for who came along that street, but who has just turned left onto it could

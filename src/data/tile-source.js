@@ -17,6 +17,7 @@ import {applyTunnelFacts} from './roads.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
+import {dropLots} from '../gen/ground/hillside.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
@@ -106,6 +107,7 @@ export class TileSource {
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
     const far=blockSampler([...new Set((await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat())]);
+    dropLots(vectors,far);
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};

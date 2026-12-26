@@ -126,7 +126,7 @@ export function createVehicle({world,effects,events,burner,spec=CAR,model,name='
     const drive=wrecked?{brake:.4}:active?drowned?{...input,throttle:0,boost:false}:input:{brake:1};
     nearby=world.colliders(s.x,s.z,spec.length/2+4.8+s.speed*.12).slice();
     tops.length=0;
-    for (const c of nearby) if (!c.gone && !c.open && c.kind!=='car' && (c.type==='prism' || c.r>1) && c.y1<s.y+1.2 && (c.kind==='rubble' || c.y1>(lastGround ?? -1e9)+1.2)) tops.push(c);
+    for (const c of nearby) if (!c.gone && !c.open && !c.face && c.kind!=='car' && (c.type==='prism' || c.r>1) && c.y1<s.y+1.2 && (c.kind==='rubble' || c.y1>(lastGround ?? -1e9)+1.2)) tops.push(c);
     const x0=s.x,y0=s.y,z0=s.z;
     accumulator=Math.min(accumulator+dt,.1);
     while (accumulator>=STEP) {
