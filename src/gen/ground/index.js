@@ -1,5 +1,6 @@
 // Ground stage: street network, regions, height field, surface meshes, curbs,
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
+import {seenParking} from './lots/seen-parking.js';
 import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planner} from '../streets2/block.js';
@@ -330,11 +331,20 @@ export function* groundSteps(tile) {
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
-  paintStalls(paint,parking,tile);
   const atKerb=curbAccess(vectors,(ox,oz,x,z)=>{
     const behind=code(ox,oz);
     return code(x,z)!==CODE.road || behind===CODE.driveway || behind===CODE.parking || behind===CODE.road;
   });
+  const onDrive=(x,z)=>code(x,z)===CODE.driveway;
+  const local=network.edges.filter(e=>!e.kerb),homes=homesOf(tile);
+  const bays=kerbStalls(network.edges,tile.readCars?padded:bounds,atKerb,tile.origin);
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+    ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin)];
+  const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
+  // A photograph can occupy a legal bay even when the demand draw left it empty.
+  const observed=tile.readCars?seenParking(tile,stalls,[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,true)]):
+    {stalls,seen:[],rows:[]};
+  paintStalls(paint,parking,tile,observed.wrong);
   const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE,vectors.places);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
@@ -358,10 +368,8 @@ export function* groundSteps(tile) {
   barriers.colliders.push(...sides.colliders);
   meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes,...sides.meshes);
   yield;
-  const onDrive=(x,z)=>code(x,z)===CODE.driveway;
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
-    ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,atKerb,homesOf(tile),tile.origin)];
-  const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
+  const cars=parkCars(observed.stalls,bounds,tile.height,.46,tile.origin,observed.seen);
+  parking.stalls.push(...observed.rows);
   // Lanes are for traffic and walkers near the player: a tile built in stages makes them with its close detail (world/worker.js).
   const {lanes,links}=tile.stage===2?{lanes:[],links:[]}:laneSet(tile);
   yield;
