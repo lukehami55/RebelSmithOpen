@@ -29,7 +29,7 @@ float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
 float paneOf(float z,float who) {
   float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
   if (uCabinB.w<.5) return .5;
-  float front=film<.14?.24:.6,rear=uCabinB.w>1.5?.09:film<.42?.17:.42;
+  float front=film<.14?.3:.74,rear=uCabinB.w>1.5?.17:film<.3?.24:.62;
   return mix(front,rear,behind);
 }
 float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
@@ -120,7 +120,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 ground) {
   }
   // A cabin is a cave with holes: by the windscreen some of the day, behind the front seats little of it.
   vec3 hitAt=p+d*t;
-  float day=mix(uCabinB.w>1.5?.035:.09,.2,smoothstep(uSeat.z-.55,uSeat.z+.1,hitAt.z))+.3*smoothstep(uSeat.z+.5,uSeat.z+.8,hitAt.z);
+  float day=mix(uCabinB.w>1.5?.09:.19,.36,smoothstep(uSeat.z-.55,uSeat.z+.1,hitAt.z))+.3*smoothstep(uSeat.z+.5,uSeat.z+.8,hitAt.z);
   vec3 light=(sky*.78+ground*.35)*day;
   return mix(c*light,c,e)*paneOf(p.z,who);
 }
