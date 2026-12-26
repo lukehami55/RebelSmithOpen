@@ -30,7 +30,14 @@ export function buildWheel(spec,detail='near',deep=1) {
       S.quad(a,a+1,b+1,b);
       if (!low) S.quad(a+1,a+2,b+2,b+1);
     }
-    out(S,ring(w*(low?1.02:.96),rim),mean);
+    const face=FACE[spec.wheel] ?? FACE.cast,[spokes]=STYLES[spec.wheel] ?? STYLES.five;
+    if (!low && spec.wheel!=='steel' && spec.wheel!=='freight') { // light spokes with dark between, by turns: as many triangles as the plain disc, and no grey plate where a wheel stood
+      const x=w*.96,ink=[M.dark,face],mid=ink.map(c=>S.vertex(x,0,0,c,0,[1,0,0])),step=Math.PI/spokes;
+      for (let k=0;k<spokes*2;k++) {
+        const a=k*step,b=a+step,c=ink[k%2];
+        S.tri(mid[k%2],S.vertex(x,Math.sin(b)*rim,Math.cos(b)*rim,c,0,[1,0,0]),S.vertex(x,Math.sin(a)*rim,Math.cos(a)*rim,c,0,[1,0,0]));
+      }
+    } else out(S,ring(w*(low?1.02:.96),rim),mean);
     return S;
   }
   // Revolve the section from the inner bead across the tread and back into
