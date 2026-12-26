@@ -293,3 +293,14 @@ test('a lower flat aisle leaves the opposed slopes of a sanctuary intact',()=>{
   assert.ok(pitch.solids[0].slope>.9 && pitch.solids[0].rect[3]<0);
 });
 
+
+test('a clear public portico fits four columns up to the eave',()=>{
+  const t=fixture({kind:'church',height:8,roofShape:'flat'},16,22);
+  const out=generateBuildings(t),feet=new Set();
+  for (const m of out.meshes) if (m.material==='bldgTrim') {
+    const v=m.position;
+    for (let i=0;i<v.length;i+=3) if (Math.abs(v[i+2]+13.58)<.04 && v[i+1]>6 && v[i+1]<7.9)
+      feet.add(Math.round(v[i]/2));
+  }
+  assert.equal(feet.size,4);
+});

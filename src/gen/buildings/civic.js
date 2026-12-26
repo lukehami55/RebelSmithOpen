@@ -179,13 +179,15 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (lobbyBank) schoolDoors(sink,e,s,floor+.02,half*2,lintel,seed);
         else pane(sink,e.F,s,floor+.02,half*2,lintel,OPEN.entrance,[.06,.06,.06],seed,.2);
         const porch=church && centre && h>=4.15,bt=sink.buf('bldgTrim');
-        const hw=lobbyBank?Math.min(e.len*.38,5.55):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
+        const fullPortico=porch && e.i===p.portalEdge && h>=5.5 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.length;
+        const hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
         const tight=tile.surfaceAt && [-1,0,1].some(q=>[1.5,2.8].some(d=>
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s),depth=covered?.18:tight?1.1:3;
         // A low portico may have less than a metre of rise. Keep its
         // soffit over the lintel and the ridge below the measured eave.
-        const cap=porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
+        const columns=fullPortico && !tight && !covered && porticoFeet(e.F,s,hw,depth,floor,tile);
+        const cap=columns?top-.56:porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
         const frame=porch || lobbyBank?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+.45,0,depth,frame,[FINISH.concrete,0],'b');
         if (lobbyBank) {
@@ -193,11 +195,12 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           if (!tight && pitch && e.len>14 && pitch.eave>3.3) pediment(bt,e.F,s,cap+.45,hw,depth,frame);
         }
         if (porch && !covered) {
-          pediment(bt,e.F,s,cap+.45,hw,depth,frame,top-cap-.5);
+          pediment(bt,e.F,s,cap+.45,hw,depth,frame,columns?1.45:top-cap-.5);
           if (cap-y>.86) churchLight(sink,e.F,s,y+.02,1.64,cap-y-.2,seed,frame,arch);
           churchSteps(bt,e,s,floor,depth,tile);
         }
-        if (!tight && !covered) for (const q of [-1,1]) {
+        if (columns) porticoColumns(bt,e.F,columns,depth,cap,frame);
+        else if (!tight && !covered) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
           box(bt,e.F,u-.22,u+.22,floor-.6,cap+.01,2.3,2.75,porch || lobbyBank?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
@@ -297,8 +300,9 @@ export function buildChurch(sink,p,tile,ctx) {
         const slope=(q.t1-q.t0)/(q.s1-q.s0),height=q.t0+(entrance-q.s0)*slope-.75*Math.abs(slope);
         pane(sink,F,entrance,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
         const porch=gable && p.worship?.top==='cross' && height>4.3 && entrance-f.spans[0].s0>2 &&
-          f.spans.at(-1).s1-entrance>2 && churchPorch(sink,F,entrance,tile,floor);
-        const sill=porch?4.05:3.3;
+          f.spans.at(-1).s1-entrance>2 && churchPorch(sink,F,entrance,tile,floor,
+            arch!=='pointed' && !hall.pieces.length?s.eave:0,f.spans.at(-1).s1-f.spans[0].s0);
+        const sill=porch?porch+.25:3.3;
         if (height>sill+.75) pane(sink,F,entrance,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
       }
     }
@@ -306,10 +310,38 @@ export function buildChurch(sink,p,tile,ctx) {
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});
 }
 
-// A small pediment shelters the door of a gable-ended nave. Keep both
-// posts off paving for traffic and below the existing gable window.
-function churchPorch(sink,F,s,tile,floor) {
+// Check all four feet at the final setback. F can be in the nave's
+// floor frame or the street wall's world frame.
+function porticoFeet(F,s,w,d,base,tile) {
+  const feet=[];
+  for (const t of [-1,-.36,.36,1]) {
+    const u=s+t*(w-.43),[x,y,z]=F(u,base,d-.42),g=tile.height(x,z);
+    if (Math.abs(g-y)>.65 || /^(water|road|driveway|parking|building)$/.test(tile.surfaceAt?.(x,z))) return;
+    feet.push({u,base:base+g-y});
+  }
+  return feet;
+}
+function porticoColumns(T,F,feet,d,cap,cream) {
+  const stone=[FINISH.concrete,0];
+  for (const {u,base} of feet) {
+    const [x,y,z]=F(u,base,d-.42),top=F(u,cap,d-.42)[1],r=Math.min(.27,(top-y)*.037);
+    box(T,F,u-.32,u+.32,base-.24,base+.34,d-.74,d-.1,cream,stone,'d');
+    post(T,x,z,y+.32,top-.21,r,r*.82,10,cream,stone,false);
+    box(T,F,u-.32,u+.32,cap-.22,cap+.01,d-.74,d-.1,cream,stone,'u');
+  }
+}
+
+function churchPorch(sink,F,s,tile,floor,eave,len) {
   const w=1.77,d=1.65,T=sink.buf('bldgTrim'),cream=rgb('#ede9db'),stone=[FINISH.concrete,0];
+  if (eave>=5.5 && len>=12 && len<=24) {
+    const hw=Math.min(len*.42,7),cols=porticoFeet(F,s,hw,3,0,tile);
+    if (cols) {
+      porticoColumns(T,F,cols,3,eave-.56,cream);
+      box(T,F,s-hw,s+hw,eave-.56,eave-.11,0,3,cream,stone,'b');
+      pediment(T,F,s,eave-.11,hw,3,cream);
+      return eave+1.34;
+    }
+  }
   const at=(u,h,o)=>F(s+u,h,o);
   const feet=[];
   for (const k of [-1,0,1]) {
@@ -327,7 +359,7 @@ function churchPorch(sink,F,s,tile,floor) {
   for (const [a,b,h,j] of [[-w,0,3.04,3.8],[0,w,3.8,3.04]]) {
     polygon(T,[at(a,h,d),at(b,j,d),at(b,j,0),at(a,h,0)],rgb('#686663'),null,[FINISH.metal,0]);
   }
-  return true;
+  return 3.8;
 }
 
 export function buildBarn(sink,p,tile) {
