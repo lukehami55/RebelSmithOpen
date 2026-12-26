@@ -1,6 +1,6 @@
 // Faces of rock have two indices over the same corners (gen/rock/thin.js): all of a face near by, half of it far off, where what is left
 // out is less than a pixel. Which of the two is drawn is a matter of the drawn range alone; nothing is sent to the card for it.
-const FAR=480,BAND=30;
+const FAR=380,BAND=30;
 
 export class FarIndex {
   constructor() {this.held=new Set();}

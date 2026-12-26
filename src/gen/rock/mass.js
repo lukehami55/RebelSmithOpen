@@ -105,10 +105,9 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
         age:luck<rock.fresh?0:.45+.55*h3(i,j,salt+69)};
       if (rock.taper) {
         // Rock without layers ends in a blunt point over the middle of each block, not in whatever corner the slope reaches highest.
-        let most=y;
-        for (const [p,q] of [[-.8,-.8],[.8,-.8],[-.8,.8],[.8,.8]]) {const o=back(uc+p*hu,vc+q*hv,wc-warp);most=Math.max(most,height(o[0],o[2]));}
-        const s=1/Math.hypot(1,gx,gz);
-        b.top=Math.max(y,most-1.5/s)+lift+.35;b.uc=uc+(h3(i,j,salt+70)-.5)*hu;b.vc=vc+(h3(i,j,salt+71)-.5)*hv;b.hu=hu;b.hv=hv;b.fall=rock.taper*Math.min(hu,hv)*(.6+.8*h3(i,j,salt+72));
+        let most=y,least=y;
+        for (const [p,q] of [[-.8,-.8],[.8,-.8],[-.8,.8],[.8,.8]]) {const o=back(uc+p*hu,vc+q*hv,wc-warp);const at=height(o[0],o[2]);most=Math.max(most,at);least=Math.min(least,at);}
+        b.top=most+lift+.2;b.uc=uc+(h3(i,j,salt+70)-.5)*hu;b.vc=vc+(h3(i,j,salt+71)-.5)*hv;b.hu=hu;b.hv=hv;b.fall=Math.min(rock.taper*Math.min(hu,hv)*(.6+.8*h3(i,j,salt+72)),.2+.3*(most-least));
       }
       blocks.set(key,b);
     }
