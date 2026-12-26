@@ -220,6 +220,12 @@ test('a bank a little lower for a bay or two does not break the rail, a short ne
   tile.rawHeight=fall(x=>x>44 && x<54?3:0);assert.equal(roadside(tile).colliders.length,0);
 });
 
+test('a ditch has no rail, a high bank has one however gently it sets out',()=>{
+  assert.equal(roadsideKind(main,1,0,2.4,1,[2.7,1.4]),null);
+  assert.equal(roadsideKind(main,1,0,1.6,1,[3.8,4.2]),'guard');
+  assert.equal(roadsideKind(main,1,0,1.6,1,[2.6,2.9]),null);
+});
+
 test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
   const origin={centerLat:40,centerLon:-90,mPerDegLat:111000,mPerDegLon:85000};
   const infrastructure=[{class:'wall'},{source_tags:{barrier:'wall',wall:'noise_barrier'}},
@@ -232,10 +238,12 @@ test('only explicit noise tags and barrier classes supply acoustic panels',()=>{
 
 test('residential land does not imply a noise wall and mapped panels follow their own line',()=>{
   assert.equal(roadsideKind(main,1,.3,0),null);
-  assert.equal(roadsideKind(main,-1,.3,0),'guard');
+  assert.equal(roadsideKind(main,-1,.3,0),null);
+  assert.equal(roadsideKind(main,-1,.3,1),'guard');
   assert.equal(roadsideKind(main,1,0,3),'guard');
   const freeway={...main,rank:9,cls:'motorway',freeway:true,oneway:true};
   assert.equal(roadsideKind(freeway,-1,0,3),null);
+  assert.equal(roadsideKind(freeway,-1,0,1.6,1,[4.9,6.8]),'guard');
   assert.equal(roadsideKind(freeway,1,0,0),null);
   const tile=base();tile.network.edges=[freeway];
   tile.vectors.zones=[{kind:'residential',outer:[[0,65],[100,65],[100,100],[0,100]],holes:[],box:[0,65,100,100]}];

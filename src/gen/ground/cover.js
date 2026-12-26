@@ -565,10 +565,10 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // shoulder. Keep exposed mineral cuts and access aprons intact.
     const low=ramp(fall,-.06,.18),turf=!arid && cls<=CLASS.forest,grassy=turf && !wide;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
-    const town=grassy && mown?mown.town(x,z):0,soft=.7-.25*town;
+    const town=grassy && mown?mown.town(x,z):0,yard=grassy && mown?Math.min(1,Math.max(0,mown.home(x,z)/2)):0,soft=(.7-.25*town)*(1-.6*yard);
     // How wide it lies bare there and how thin the grass behind it stands: verge.js.
-    const seen=beside?.at(x,z),thin=(seen?.thin ?? .5*Math.exp(-d/2.5))*(1-.5*town);
-    const width=grassy?(1-.25*low)*(1-.6*town)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
+    const seen=beside?.at(x,z),thin=(seen?.thin ?? .5*Math.exp(-d/2.5))*(1-.5*town)*(1-yard);
+    const width=grassy?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
       // (Along the lesser roads that is once or twice a year: there it stands nearly up to the grit.)
@@ -585,7 +585,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town));
+    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
     const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*.3*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));

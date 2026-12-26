@@ -56,12 +56,14 @@ export function readVerge(tile,{grid,green},road) {
   let any=false;
   for (const e of tile.network?.edges ?? []) {
     if (e.curbed || e.bridge || e.tunnel || e.foot || !(USUAL[e.cls]>0) || !(e.points?.length>1)) continue;
-    const places=[];
-    let left=STEP/2;
+    const places=[],long=e.points.reduce((s,p,i)=>i?s+Math.hypot(p[0]-e.points[i-1][0],p[1]-e.points[i-1][1]):0,0);
+    // Where it runs into a street with a kerb the kerb goes round the corner.
+    const [from,to]=[e.a,e.b].map(node=>node?.edges?.some(q=>q.edge?.curbed)?e.half+OUT+3:0);
+    let left=STEP/2,gone=0;
     for (let i=1;i<e.points.length;i++) {
       const [ax,az]=e.points[i-1],[bx,bz]=e.points[i],dx=bx-ax,dz=bz-az,l=Math.hypot(dx,dz);
-      for (;left<l;left+=STEP) places.push([ax+dx*left/l,az+dz*left/l,-dz/l,dx/l]);
-      left-=l;
+      for (;left<l;left+=STEP) if (gone+left>=from && gone+left<=long-to) places.push([ax+dx*left/l,az+dz*left/l,-dz/l,dx/l]);
+      left-=l;gone+=l;
     }
     const slow=/^(secondary|tertiary|unclassified|residential)$/.test(e.cls),h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5;
     for (const side of [1,-1]) {

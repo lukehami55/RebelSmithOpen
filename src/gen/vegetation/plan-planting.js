@@ -314,7 +314,7 @@ function wayside(tile,{site},put) {
     const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),past=p.d-p.wide,thick=Math.max(0,Math.min(1,(drift-.44)/.2));
     // Thickest where grit and grass meet; a turf that shows green to the paving is kept, and nobody's weeds stand in it.
     const odds=(.1+.85*thick)*Math.min(1,.15+1.5*p.thin)*Math.exp(-Math.max(0,past-1.5)/2.6)*(past<0?.4:1)*(1-.9*town);
-    if (random()>odds || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
+    if (random()>odds || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
     const k=(.36+.42*random()**1.4+.15*thick)*(past<.4?.65:1)*Math.min(1.3,.8+.14*Math.max(0,past)),straw=random()<.3+.6*p.thin;
     // One kind of flower leads along a stretch.
     const piece=east && random()<.26?flowers[Math.max(0,Math.min(2,Math.floor((patches(tile,x,z,170,263)-.2)*5)))]:weighted(random,kinds);

@@ -36,3 +36,8 @@ test('without a photograph the kind of road decides, and what the state counted 
   assert.equal(strip(null,{curbed:true}),null);
   assert.equal(strip(null,{bridge:true}),null);
 });
+
+test('at the mouth of a kerbed street there is none',()=>{
+  const mouth={edges:[{edge:{curbed:true}}]},v=strip(null,{b:mouth});
+  assert.ok(v.at(36.5,20) && !v.at(36.5,58));
+});

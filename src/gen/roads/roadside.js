@@ -58,15 +58,21 @@ function bore(kit,tile,way) {
   }
 }
 
-export function roadsideKind(edge,side,turn,drop,ease=1) {
+/**
+ * drop: metres the ground falls from the edge of the road to 7 m out, deep: to 13 and to 17 m. Rails stand over banks, not beside ditches:
+ * where photographs show one the ground is three metres and more down by 13 m, however gently it sets out; where it is two down at seven
+ * and up again behind that, none stands. A bend alone has arrows, not a rail.
+ */
+export function roadsideKind(edge,side,turn,drop,ease=1,deep=[drop,drop]) {
   if (edge.bridge || edge.tunnel || edge.curbed || edge.rank<4 || edge.roundabout) return null;
-  // The left of a divided highway is already owned by the median planner.
-  if (edge.oneway && side<0 && edge.freeway) return null;
+  const high=drop>=1.4*ease && deep[0]>=(edge.rank>=6?3.3:4.2)*ease;
+  // The left of a divided highway is owned by the median planner, but for a median that falls away.
+  if (edge.oneway && side<0 && edge.freeway) return high?'guard':null;
   // The tag describes earthworks, not a rail. Only relax the drop threshold
   // on major routes, on the falling side. A panel needs both adjacent probes.
   const bank=edge.streetTags?.embankment==='yes' || edge.facts?.tags?.embankment==='yes';
-  if (drop>2.2*ease || bank && edge.rank>=7 && drop>=1.5*ease ||
-      (edge.rank>=5 || edge.rural) && turn*side<-.16*ease) return 'guard';
+  if (high || drop>2.2*ease && deep[1]>=.8*drop || bank && edge.rank>=7 && drop>=1.5*ease ||
+      (edge.rank>=5 || edge.rural) && turn*side<-.16*ease && drop>.8*ease && deep[0]>.8*ease) return 'guard';
   return null;
 }
 
@@ -78,16 +84,17 @@ function protection(kit,tile,edge,obstacles) {
   const room=node=>node.edges.some(q=>q.edge.bridge)?16:node.edges.length>2?12:2;
   const start=room(edge.a),end=length-room(edge.b);
   const nearby=obstacles.filter(q=>overlaps(q.box,edge.box,edge.half+14));
-  for (const side of edge.freeway && edge.oneway?[1]:[-1,1]) {
+  const divided=edge.freeway && edge.oneway,middle=divided?(tile.medians?.runs ?? []).filter(r=>r.kind!=='raised'):[];
+  for (const side of [-1,1]) {
     const states=path.map((p,i)=>{
       if (p.s<start || p.s>end || !overlaps([p.x,p.z,p.x,p.z],tile.bounds,edge.half+28)) return null;
       const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)];
       const a=path[Math.max(0,i-2)],b=path[Math.min(path.length-1,i+2)];
-      const fall=tile.rawHeight(...at(.5))-tile.rawHeight(...at(7)),turn=a.dx*b.dz-a.dz*b.dx;
-      const sure=Boolean(roadsideKind(edge,side,turn,fall));
-      if (!sure && !roadsideKind(edge,side,turn,fall,.6)) return null;
+      const brink=tile.rawHeight(...at(.5)),fall=brink-tile.rawHeight(...at(7)),deep=fall>.4?[brink-tile.rawHeight(...at(13)),brink-tile.rawHeight(...at(17))]:[0,0],turn=a.dx*b.dz-a.dz*b.dx;
+      const sure=Boolean(roadsideKind(edge,side,turn,fall,1,deep));
+      if (!sure && !roadsideKind(edge,side,turn,fall,.6,deep)) return null;
       const [x,z]=at(1.1);
-      if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 ||
+      if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.45 || side<0 && middle.some(m=>m.list?.some(q=>Math.hypot(q.x+q.dz*q.o-x,q.z-q.dx*q.o-z)<8)) ||
           nearby.some(g=>project(g.points,x,z)?.distance<4) ||
           tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
       return {x,z,y:tile.height(x,z),f:[side*p.dz,-side*p.dx],sure};
