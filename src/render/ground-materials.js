@@ -216,6 +216,30 @@ const KINDS={
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
     flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
+    // as far off as nothing else is built of it (gen/rock/country.js).
+    if (textureSize(cover,0).z>(coverMarks>0.?4:3)) {
+      vec4 gRock=coverAt(w,coverMarks>0.?4.:3.);
+      float bedded=step(.5,gRock.a),much=min(1.,(gRock.a*255.-128.*bedded)/127.);
+      if (much>.01) {
+        vec3 own=gRock.rgb*gRock.rgb,cross_=cross(dFdx(vGround),dFdy(vGround));
+        float face=smoothstep(.72,.96,much),up=vGround.y,along=abs(cross_.x)>abs(cross_.z)?n.y:n.x,py=max(fwidth(up),pixel*.5),px=max(fwidth(along),1e-3);
+        vec3 earth=mix(pal[4],own,.8)*mix(.84,1.12,patchy)*mix(.92,1.08,broad);
+        float relief=.8;
+        if (face>.01) {
+          float bend=gNoise(vec2(along*.013,3.))*5.;
+          if (bedded>.5) {
+            float thick=gNoise(vec2(along*.005,(up+bend)*.085)),fine=mix(.5,gNoise(vec2(along*.03,(up+bend)*.34)),1.-smoothstep(1.2,3.6,py)),crack=mix(.5,gNoise(vec2(along*.14,up*.05)),1.-smoothstep(3.,9.,px));
+            relief=.42+.42*thick+.36*fine+.2*crack;
+          } else {
+            float wall=mix(.5,gNoise(vec2(along*.085+bend*.2,up*.018)),1.-smoothstep(5.,14.,px)),split=mix(.5,gNoise(vec2(along*.31,up*.04+9.)),1.-smoothstep(1.4,4.,px)),ledge=mix(.5,gNoise(vec2(along*.02,up*.12)),1.-smoothstep(3.,9.,py));
+            relief=.36+.5*wall+.34*split+.24*ledge;
+          }
+        }
+        float shown=max(face,much*clamp(B.x+B.y+B.z+.75*A.y+.6*A.z+.35*A.w,0.,1.));
+        flatColor=mix(flatColor,mix(earth,own*relief,face),shown);
+      }
+    }
     float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;

@@ -8,7 +8,7 @@ import {splineSampler} from '../ground/field.js';
 import {pixelReader} from '../ground/pixels.js';
 import {findRock,kindAt} from './find.js';
 import {layOf,massOf,contour} from './mass.js';
-import {ROCKS} from './kinds.js';
+import {ROCKS,toneOf} from './kinds.js';
 import {thin,compact} from './thin.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
@@ -76,14 +76,8 @@ function toneReader(tile,{bare,side,step,bounds:[w,n]}) {
     const c0=Math.max(0,Math.ceil(((i-1)*SIZE-w)/step)),c1=Math.min(side-1,((i+1)*SIZE-w)/step),r0=Math.max(0,Math.ceil(((j-1)*SIZE-n)/step)),r1=Math.min(side-1,((j+1)*SIZE-n)/step);
     if (px) for (let q=r0;q<=r1;q++) for (let c=c0;c<=c1;c++) if (bare[q*side+c]>.5 && px.at(w+c*step,n+q*step) && !(px.v>.2) && px.r+px.g+px.b>150) {r+=lin(px.r);g+=lin(px.g);b+=lin(px.b);k++;}
     t=rock.tones[0];
-    if (k>3) {
-      const sum=r+g+b,light=sum/k/3,more=1+.9*ramp(r/sum,.38,.47),pr=1/3+(r/sum-1/3)*more,pb=1/3+(b/sum-1/3)*more; // air and glare bleach red rock most
-      let least=Infinity;
-      for (const q of rock.tones) {
-        const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-pr)*2+Math.abs(q[2]/s-pb)*2+Math.abs(Math.log((s/3)/light))*.12;
-        if (d<least) {least=d;t=q;}
-      }
-    } else if (k===0 || !px) {const h=hashPoint(i,j,71)%rock.tones.length;t=rock.tones[Math.min(h,1)];}
+    if (k>3) t=toneOf(rock,r/k,g/k,b/k);
+    else if (k===0 || !px) {const h=hashPoint(i,j,71)%rock.tones.length;t=rock.tones[Math.min(h,1)];}
     nodes.set(key,t);
     return t;
   };

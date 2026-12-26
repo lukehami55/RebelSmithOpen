@@ -49,6 +49,7 @@ import {pavementAge} from './age.js';
 import {repairStrips,sheetAge} from './road-wear.js';
 import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
+import {rockCountry} from '../rock/country.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
 import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
@@ -372,6 +373,8 @@ export function* groundSteps(tile) {
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance);
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
   const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const seen=tile.evidence?.coarseColor;
+  if (seen && tile.imagery) cover.rock=rockCountry({height:tile.rawHeight,color:seen,origin:tile.origin},coverBounds,COVER_SIZE);
   sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   yield;

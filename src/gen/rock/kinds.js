@@ -8,6 +8,7 @@
 //   stand: the steepest slope (degrees) its loose cover lies at; above it the rock shows,
 //   scan: which photographed face (materials.js), foot: stones at its foot per 100 m2, stone: their middling size,
 //   tones: weathered faces, linear. The photograph only chooses among them.
+const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 const tone=(...hex)=>hex.map(h=>[1,3,5].map(i=>{const c=parseInt(h.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}));
 export const ROCKS={
   granite:{bed:3.2,unit:2,massive:.8,merge:.3,through:.9,joint:[2,2.6],persist:4,fresh:.05,dip:14,blocky:.62,jut:.5,tilt:.2,wave:.3,strata:.05,stand:42,scan:4,foot:5,stone:.75,
@@ -30,4 +31,14 @@ export const ROCKS={
   shale:{bed:.4,unit:5,massive:.15,merge:.2,through:.2,layered:true,joint:[.8,1.1],persist:1,fresh:.1,dip:12,blocky:.6,jut:.2,tilt:.1,wave:.12,strata:.3,stand:46,scan:3,foot:8,stone:.22,
     tones:tone('#7e776d','#8f8371','#6a6661','#97806a','#a09684')},
 };
+/** Which of a kind's own tones comes nearest to a colour seen (linear). The colour itself goes no further. */
+export function toneOf(rock,r,g,b) {
+  const sum=r+g+b,light=sum/3,more=1+.9*ramp(r/sum,.38,.47),pr=1/3+(r/sum-1/3)*more,pb=1/3+(b/sum-1/3)*more; // air and glare bleach red rock most
+  let least=Infinity,best=rock.tones[0];
+  for (const q of rock.tones) {
+    const s=q[0]+q[1]+q[2],d=Math.abs(q[0]/s-pr)*2+Math.abs(q[2]/s-pb)*2+Math.abs(Math.log((s/3)/light))*.12;
+    if (d<least) {least=d;best=q;}
+  }
+  return best;
+}
 export const SCANS=['blocky','bedded','columned','shattered','massive'];

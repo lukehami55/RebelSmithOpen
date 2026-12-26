@@ -31,6 +31,7 @@ import {farWater} from './water/far.js';
 import {wetAt} from './water/around.js';
 import {farHard} from './ground/hard-far.js';
 import {dropLots} from './ground/hillside.js';
+import {rockCountry} from './rock/country.js';
 import {readBody} from './water/bodies.js';
 import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
 import {createEvidence} from '../world/feature-evidence.js';
@@ -171,7 +172,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
     water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
@@ -207,6 +208,14 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   out.set(a,0);out.set(b,size*size*4);
   for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
+}
+
+/** One more layer, where the patch has any ground in its rock's colour. */
+function withRock(cover,rock) {
+  if (!rock) return cover;
+  const data=new Uint8Array(cover.data.length+rock.length);
+  data.set(cover.data);data.set(rock,cover.data.length);
+  return {...cover,data};
 }
 
 export function terrain(level,bounds,heightAt,relief,sink) {
