@@ -15,7 +15,7 @@ import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
-import {look,tone} from '../core/look.js';
+import {TURF_TONE,look,tone} from '../core/look.js';
 import {STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
 
@@ -84,7 +84,7 @@ uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 uniform sampler2D stoneGrain;
 vec2 gDx,gDy;float gNear;
-float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+${TURF_TONE}float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
 // Blocks of a face of rock as light and shade, 1 on average: at: along it and up, size: of a block, px: of a pixel. Each row breaks where it likes.
@@ -320,8 +320,8 @@ const KINDS={
       #endif
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
-    ${tone.lawn===1?'':`cLawn*=${tone.lawn.toFixed(3)};cDry*=${tone.lawn.toFixed(3)};cRough*=${tone.lawn.toFixed(3)};cForest*=${tone.lawn.toFixed(3)};cCrop*=${tone.lawn.toFixed(3)};
-    `}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    ${TURF_TONE?`cLawn=turfTone(cLawn);cDry=turfTone(cDry);cRough=turfTone(cRough);cForest=turfTone(cForest);cCrop=turfTone(cCrop);
+    `:''}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
     // as far off as nothing else is built of it (gen/rock/country.js).
     vec4 gFace=vec4(0.);

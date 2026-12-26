@@ -158,7 +158,7 @@ if (vegLeafy>0.) {
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
-if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w);
+if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w+2.);
 float vegFraction=`,
   'if (vegCalm>0.)':`if (vegFlower) transformed=mix(vegRoot.xyz,transformed,vegBloomed(vegTree,uDay));
 if (vegCalm>0.)`});
@@ -301,6 +301,7 @@ float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))
 if (vFieldVisibility<=rowNoise) discard;`:''}
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
 vegLeaf=vLeaf.a*(1.-vegTwig);
+vegLight=vSeason.w>1.5?1.:vegKind(vSeason.z); // (a flower is as light as its colour)
 // (A twig thinner than the pixel is read beside its triangle, where what runs along it runs on past its ends.)
 vec2 vegTone=clamp(vTone.xy,vec2(0.,-1.),vec2(1.));
 vegAo=vegTone.x;

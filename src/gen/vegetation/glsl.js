@@ -163,7 +163,8 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
   if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
 #ifdef VEG_GROWN
   // The light on them and their shine are added apart (LIGHT): the leaf itself is a little deeper.
-  hue*=.95;
+  // Photographs of autumn, tone by tone: gold and olive as strong as they come, orange and red duller than one takes them for.
+  hue=mix(vec3(dot(hue,vec3(.2126,.7152,.0722))),hue,mix(1.22,.98,smoothstep(1.4,2.6,hue.r/max(hue.g,.01))))*.95;
 #endif
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
@@ -252,7 +253,10 @@ uniform vec3 uMinAmbient;
 uniform float uNight;
 // (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
 vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
-float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf}),vegLeaf);}
+// Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
+float vegLight=1.;
+float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
+float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);

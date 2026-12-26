@@ -81,6 +81,7 @@ export function createView(canvas,settings,tier) {
     /** For tools: calls back once with (renderer, target) while the next frame is still light, not a picture. High tier only. */
     tap(back) {if (light) light.pass.tap=back;},
     light(sky) {
+      if (light && skyState!==sky) sky.follow?.(light.pass.reading);
       skyState=sky;
       scene.environmentIntensity=.8;
       sky.probe.intensity=sky.ambient;
