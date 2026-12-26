@@ -12,6 +12,9 @@ const render=[WALL.stucco,WALLS.stuccoLight],stone=[WALL.stone,WALLS.ashlar];
 const block=[WALL.block,WALLS.concrete],solid=[WALL.concrete,WALLS.concrete];
 const pale=['#ece6da','#ddd9d0','#e9e8e1','#dbceb7'].map(rgb);
 
+/** Every colour drawn here, for the test that no wall has a colour of its own making. */
+export const TOWN_COLOURS=[...red[1],...buff[1],...white];
+
 // Recurring finishes in the estimation half of 492 Commons exteriors, grouped
 // by material and colour. Pool isolated colours within a material. Preserve
 // the specialist kits where resampling did no better (notably schools and shops).
