@@ -44,10 +44,11 @@ async function retryElevation(signal,read) {
   }
 }
 
+/** context.fresh: what is kept of an earlier answer was no good. */
 export async function elevationBytes(url,context,budget) {
   const {signal}=context;
   return retryElevation(signal,async cache=>{
-    const response=await netFetch(url,{signal,cache,limit:budget,geo:context.geo ?? null,rank:RANK.ground,keep:context.keep ?? false,whole:context.whole ?? false});
+    const response=await netFetch(url,{signal,cache:context.fresh?'reload':cache,limit:budget,geo:context.geo ?? null,rank:RANK.ground,keep:context.keep ?? false,whole:context.whole ?? false});
     if (!response.ok) {
       await response.body?.cancel();
       throw new ElevationReadError(`HTTP ${response.status}`,retryStatuses.has(response.status) ?

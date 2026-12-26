@@ -19,6 +19,12 @@ export function byName(url) {
 }
 const POINTS='https://s3-us-west-2.amazonaws.com/usgs-lidar-public/',NAMES=[POINTS,'https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'];
 export const laneLimit=host=>LANES.find(([test])=>test.test(host))[1];
+// While someone waits to be let in: twice as many. On a busy evening one picture takes these from two to forty seconds, however many or
+// large they are, and six at a time meant three quarters of a minute before the first tile. Nothing more is asked for, only sooner.
+const DRAWN=/^(imagery|elevation)\./,EAGER=2;
+// How long an answer the player waits for may take before the same is asked once more, ms: which of the two is served first is chance.
+const SLOW=[[DRAWN,6000],[/^tnmaccess/,2500]];
+export const slowAfter=host=>SLOW.find(([test])=>test.test(host))?.[1] ?? Infinity;
 
 // Longest a request waits for a resting service, ms.
 const HELD=40000;
@@ -110,7 +116,7 @@ export class NetQueue {
     if (this.hints.size>500) this.hints.delete(this.hints.keys().next().value);
   }
   lane(host) {
-    if (!this.lanes.has(host)) this.lanes.set(host,{shelved:SHELVED.test(host),waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
+    if (!this.lanes.has(host)) this.lanes.set(host,{shelved:SHELVED.test(host),drawn:DRAWN.test(host),waiting:[],active:0,limit:laneLimit(host),breaker:new Breaker(),health:new Health()});
     return this.lanes.get(host);
   }
   // A pump may compare the same block hundreds of times between player updates.
@@ -198,7 +204,7 @@ export class NetQueue {
   tell(player) {
     const was=this.player.waited;
     this.player=player;
-    if (was && !player.waited) for (const lane of this.lanes.values()) this.pump(lane);
+    if (Boolean(was)!==Boolean(player.waited)) for (const lane of this.lanes.values()) this.pump(lane);
   }
   pump(lane) {
     const now=this.now();
@@ -220,7 +226,13 @@ export class NetQueue {
     while (this.room(lane)) this.start(lane,this.best(lane));
   }
   // After a rest a few go first, to see.
-  room(lane) {return lane.waiting.length>0 && lane.active<(lane.breaker.wait?Math.min(3,lane.limit):lane.limit);}
+  room(lane) {return lane.waiting.length>0 && lane.active<(lane.breaker.wait?Math.min(3,lane.limit):this.most(lane));}
+  most(lane) {return this.player.waited && lane.drawn?lane.limit*EAGER:lane.limit;}
+  /** May a request under way be sent a second time? Only what the player waits for, and nothing they wait for goes later for it. */
+  twice(job) {
+    const lane=this.lane(job.host);
+    return Boolean(this.player.waited) && !lane.breaker.wait && lane.active<this.most(lane) && this.score(job)<0 && !(this.soonest(lane)?.score<0);
+  }
   start(lane,job) {
     lane.active++;
     if (lane.shelved) {

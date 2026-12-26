@@ -394,6 +394,8 @@ const firstViews=p=>[cameraAt(poseOf(p),settings.fov,camera.aspect),cameraAt({x:
  */
 let entry=null,guessed=null;
 const WHOLE=params.get('entry')==='whole'; // for A/B
+// A slow evening for a service: after LONG seconds only the tiles within NEAR_BY metres are waited for. The others come as late ones do (reveal.js).
+const LONG=20,NEAR_BY=300;
 const TURNS=[-.1,0,.1]; // a little to either side of a guess: a tile too many costs less than one too few
 /**
  * The tiles the first views show from a start, once the far country about it stands (null before): its heights say how large a tile is in
@@ -441,7 +443,13 @@ function enter() {
     guess();
     return null;
   }
-  if (entry) return entry;
+  if (entry) {
+    if (!entry.cut && performance.now()-startedAt>LONG*1000) {
+      entry.cut=true;
+      entry.tiles=new Set([...entry.tiles].filter(k=>gapTo(arriveAt.x,arriveAt.z,...k.split(',').map(Number))<NEAR_BY));
+    }
+    return entry;
+  }
   if (!guessed?.sure) {
     // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
     guessed={start:guessed?.start ?? null,sure:true};

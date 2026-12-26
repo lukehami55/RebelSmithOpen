@@ -643,3 +643,16 @@ test('the line is idle only when next to nothing is under way and no file waits'
   queue.done(jobs[0]);
   assert.ok(queue.idle);
 });
+test('while the player waits a service that draws its answers is asked for twice as many, and once more for one it owes for long',()=>{
+  const sent=[],queue=new NetQueue(j=>sent.push(j)),host='imagery.geoplatform.gov/NAIP',job=rank=>({host,wants:[{geo:null,rank}]});
+  for (let i=0;i<14;i++) queue.add(job(0));
+  assert.equal(sent.length,6);
+  assert.ok(!queue.twice(sent[0]),'not while playing');
+  queue.tell({x:0,z:0,vx:0,vz:0,waited:true});
+  assert.equal(sent.length,12);
+  assert.ok(!queue.twice(sent[0]),'others are still waiting for their first turn');
+  for (const j of sent.slice(0,3)) queue.done(j);
+  assert.equal(sent.length,14);
+  assert.ok(queue.twice(sent[5]));
+  assert.ok(!queue.twice(job(100)),'nobody waits for this one');
+});

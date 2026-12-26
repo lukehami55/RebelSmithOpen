@@ -108,3 +108,13 @@ test('surveys are read newest first, whatever order they are listed in',async()=
     assert.equal(urls.length,1);
   } finally {globalThis.fetch=real;}
 });
+test('an error that comes as an answer is not kept as the list of surveys: it is asked for afresh',async()=>{
+  const real=globalThis.fetch,asked=[];
+  globalThis.fetch=async (url,options)=>{asked.push(options?.cache);return new Response(asked.length<2?'{"error":"Expecting value: line 1 column 1 (char 0)"}':'{"items":[]}');};
+  try {
+    const s=new ElevationSource(()=>{}),context={signal:new AbortController().signal},box=[-88.16,41.76,-88.15,41.77];
+    await assert.rejects(s.surveyFiles(box,context));
+    assert.deepEqual(await s.surveyFiles(box,context),[]);
+    assert.equal(asked.at(-1),'reload');
+  } finally {globalThis.fetch=real;}
+});

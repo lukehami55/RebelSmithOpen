@@ -50,6 +50,7 @@ export class ElevationSource {
     this.rangePending = new Map();
     this.surveys = new Map();
     this.surveyPending = new Map();
+    this.surveyRefused = new Set();
     this.heads = new Map();
     // Which read goes first is for the network worker to say, which knows where the player is: wide enough here that they all get there.
     // The fallback has its own, so that surveys which do not come cannot keep it waiting.
@@ -269,8 +270,9 @@ ${from}`;
       const held=this.surveys.get(cell);
       if (held) return held;
       const query=new URLSearchParams({bbox:cell,datasets:'Digital Elevation Model (DEM) 1 meter',max:'60',outputFormat:'JSON'});
-      const {items,error}=JSON.parse(new TextDecoder().decode(await elevationBytes(`${NATIONAL_MAP}?${query}`,{signal,count:this.count,keep:true},5000)));
-      if (error || !items) throw new Error(String(error ?? 'no inventory'));
+      // Under load it answers "error" with status 200, at once, or the truth after ten seconds. The error is not to be kept for an answer.
+      const fresh=this.surveyRefused.has(cell),{items,error}=JSON.parse(new TextDecoder().decode(await elevationBytes(`${NATIONAL_MAP}?${query}`,{signal,count:this.count,keep:true,fresh},12000)));
+      if (error || !items) {this.surveyRefused.add(cell);throw new Error(String(error ?? 'no inventory'));}
       if (this.surveys.size>=24) this.surveys.delete(this.surveys.keys().next().value);
       this.surveys.set(cell,items);
       return items;
