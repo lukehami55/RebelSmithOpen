@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entranceRows} from './entrance-rows.js';
-import {inventoryRows} from './inventory.js';
 import {occupied} from './read-lot.js';
 import {entranceBeds} from './entrance-beds.js';
-import {parkCars,paintStalls,planParking} from '../parking.js';
+import {planParking} from '../parking.js';
 import {site} from '../../../catalogue/existing/sample-site.js';
 
 function scene(angle=0) {
@@ -53,21 +52,6 @@ test('a bare court, isolated kerb, building shadow or missing imagery supplies n
   assert.deepEqual(entranceRows(t,yes,no),[]);
 });
 
-test('a dealer pin alone supplies neither cars nor paint',()=>{
-  const {t,front}=scene();
-  front.trade=front.premises='dealer';
-  t.imagery.color=(x,z,out)=>out.fill(145);
-  assert.deepEqual(inventoryRows(t,yes),[]);
-  const p={kind:'stock',x:0,z:0,fx:1,fz:0,ux:0,uz:1,pitch:2.8,depth:5.4,occupancy:1};
-  const cars=parkCars([p],t.bounds,t.height,0);
-  assert.equal(cars.instances[0].kind,'car.parked');
-  assert.equal(cars.colliders.length,1);
-  assert.equal(cars.instances[0].count,1);
-  let marks=0;
-  paintStalls({bounds:t.bounds,polygon(){marks++;}},{stalls:[p]});
-  assert.equal(marks,0);
-});
-
 test('a worn divider can be bridged inside a bank and the existing access kit still serves it',()=>{
   const {t,front}=scene();
   const color=t.imagery.color;
@@ -81,19 +65,6 @@ test('a worn divider can be bridged inside a bank and the existing access kit st
   assert.equal(lot.furniture.filter(p=>p.kind==='lot.accessible').length,2);
   const blocked=planParking(t,{edges:[],nodes:new Map()},(x,z)=>Math.abs(z)<5,no,{hard:open,building:no});
   assert.equal(blocked.stalls.length,0);
-});
-
-test('stock needs car bodies facing an open aisle and only the small showroom may claim it',()=>{
-  const {t,front}=scene();
-  front.trade=front.premises='dealer';
-  t.imagery.color=(x,z,out)=>out.fill(Math.abs(x-11)<2.2 && Math.abs(z)<12 &&
-    Math.abs(z-Math.round(z/2.8)*2.8)<.9?45:154);
-  const [bank]=inventoryRows(t,yes);
-  assert.ok(bank.rows[0].stalls.length>=7);
-  assert.ok(bank.rows[0].stalls.every(p=>p.kind==='stock' && p.occupancy>.9));
-  assert.deepEqual(inventoryRows(t,(x,z)=>x>=9 && x<=13),[]);
-  delete front.premises;
-  assert.deepEqual(inventoryRows(t,yes),[]);
 });
 
 test('a planted strip needs a wall behind it and a clear edge to the lane',()=>{
@@ -133,23 +104,17 @@ test('blue asphalt along a pale island is not a solid row of parked cars',()=>{
 });
 
 test('both tiles recover the same bank when the entrance is across the seam',()=>{
-  for (const dealer of [false,true]) {
-    const {t,front}=scene();
-    const color=t.imagery.color;
-    if (dealer) {
-      front.trade=front.premises='dealer';
-      t.imagery.color=(x,z,out)=>out.fill(Math.abs(x-25)<2.2 && Math.abs(z)<12 &&
-        Math.abs(z-Math.round(z/2.8)*2.8)<.9?45:154);
-    } else t.imagery.color=(x,z,out)=>color(x-20,z,out);
-    const edge=dealer?25:28;
-    const bank=(west)=>{
-      t.bounds=[west,-128,west+256,128];
-      t.padded=[west-64,-192,west+320,192];
-      return dealer?inventoryRows(t,yes):entranceRows(t,yes,no);
-    };
-    const left=bank(edge-256);
-    assert.ok(left.length);
-    assert.deepEqual(bank(edge),left);
-    assert.deepEqual(bank(edge+256),[]);
-  }
+  const {t}=scene();
+  const color=t.imagery.color;
+  t.imagery.color=(x,z,out)=>color(x-20,z,out);
+  const edge=28;
+  const bank=(west)=>{
+    t.bounds=[west,-128,west+256,128];
+    t.padded=[west-64,-192,west+320,192];
+    return entranceRows(t,yes,no);
+  };
+  const left=bank(edge-256);
+  assert.ok(left.length);
+  assert.deepEqual(bank(edge),left);
+  assert.deepEqual(bank(edge+256),[]);
 });

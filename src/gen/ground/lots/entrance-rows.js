@@ -63,9 +63,9 @@ function repeat(peaks) {
 }
 
 // A row can cross a seam with its door well into the other tile. Test
-// a box enclosing both searches (including turns), centred 16 m out.
+// a box enclosing the search (including turns), centred 16 m out.
 // Its furthest edge stays within the 64 m halo from the door.
-export function reachesTile(tile,door) {
+function reachesTile(tile,door) {
   const [w,n,e,s]=tile.bounds;
   const x=door.x+16*door.dirX,z=door.z+16*door.dirZ;
   return x>=w-40 && x<=e+40 && z>=n-40 && z<=s+40;

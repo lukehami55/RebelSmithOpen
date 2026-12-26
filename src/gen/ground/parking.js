@@ -101,7 +101,6 @@ export function parkingCatchments(buildings,stalls) {
 function lotFurniture(plan) {
   const out=[];
   for (const p of plan.stalls) {
-    if (p.kind==='stock') continue;
     const yaw=Math.atan2(-p.fx,-p.fz),head=f=>[p.x+p.fx*f,p.z+p.fz*f];
     // No post stands in the stall that meets this one nose to nose.
     if (p.kind==='accessible') {const [x,z]=head(p.depth/2+.35);if (plan.set.free([[x-.2,z-.2],[x+.2,z-.2],[x+.2,z+.2],[x-.2,z+.2]],x,z)) out.push({kind:'lot.accessible',x,z,yaw,solid:true});}
@@ -127,7 +126,7 @@ export function paintStalls(paint,parking,tile) {
   paintWear(paint,plan,paint.bounds,inCourt);
   if (tile) paintJoints(paint,tile.drivePlan?.drives ?? [],courts,(x,z)=>tile.surfaceAt(x,z)==='driveway',plan?.open ?? (()=>false));
   if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open);
-  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot && p.kind!=='stock'),tile?lineStyle(tile):undefined);
+  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined);
   paintMarks(paint,plan?.marks);
   if (tile) paintNumbers(paint,parking.stalls,tile.origin);
 }
