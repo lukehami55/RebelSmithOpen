@@ -34,8 +34,8 @@ export function buildWheel(spec,detail='near',deep=1) {
     if (!low && spec.wheel!=='steel' && spec.wheel!=='freight') { // light spokes with dark between, by turns: as many triangles as the plain disc, and no grey plate where a wheel stood
       const x=w*.96,ink=[M.dark,face],mid=ink.map(c=>S.vertex(x,0,0,c,0,[1,0,0])),step=Math.PI/spokes;
       for (let k=0;k<spokes*2;k++) {
-        const a=k*step,b=a+step,c=ink[k%2];
-        S.tri(mid[k%2],S.vertex(x,Math.sin(b)*rim,Math.cos(b)*rim,c,0,[1,0,0]),S.vertex(x,Math.sin(a)*rim,Math.cos(a)*rim,c,0,[1,0,0]));
+        const dark=k%2,wide=dark?.57:.43,a=(k-wide)*step,b=(k+wide)*step,c=ink[1-dark]; // each spoke where the near wheel has it
+        S.tri(mid[1-dark],S.vertex(x,Math.sin(b)*rim,Math.cos(b)*rim,c,0,[1,0,0]),S.vertex(x,Math.sin(a)*rim,Math.cos(a)*rim,c,0,[1,0,0]));
       }
     } else out(S,ring(w*(low?1.02:.96),rim),mean);
     return S;

@@ -163,6 +163,11 @@ export function fittings(S,spec,form,detail) {
  *  lamp, a badge, wipers, the aerial, and what a few carry. own: where they go, measured on the forged shape. */
 export function fitForged(S,spec,form,detail,own) {
   const near=detail==='near',[ahead,behind]=spec.place;
+  if (detail==='low') { // from 110 m on: a plate is a pale spot, the light bar a bar
+    for (const [y,z,dir] of [[ahead,own.plates[0]+.03,1],[behind,own.plates[1]-.03,-1]]) S.face([[-.152*dir,y-.076,z],[.152*dir,y-.076,z],[.152*dir,y+.076,z],[-.152*dir,y+.076,z]],M.plate,dir>0?LIGHT.front:0);
+    if (spec.lightbar) lightbar(S,spec,form.top,true);
+    return;
+  }
   plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
   if (carries(spec)) luggage(S,spec,form,null,near);
   if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}

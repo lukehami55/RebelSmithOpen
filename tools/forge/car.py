@@ -82,6 +82,7 @@ def make(p,mid=False):  # mid: without the lines too thin to be seen from 36 m
     # ---- the face ----
     z1=(0,0,1);bars={}
     def mouth(q,r_,view,deep,mat,kind,pitch,bar,y0,rim=None):
+        if mid and kind=='bigbars': kind,bar='slats',.03 # from 36 m on a sheet of slats: open bars would not live through the thinning
         g=on(outline(q,r_),view,ahead)
         if rim: add(lambda P,C:g(P,C)-.014,rim,.004)
         add(g,{'mesh':'mesh','slats':'slats'}.get(kind,'under'),-deep if kind not in('mesh','slats') else -bar,dir=z1)

@@ -17,10 +17,11 @@ test('the file holds twelve bodies and stays small',()=>{
 });
 
 for (const type of TYPES) test(`${type}: the forged body fits its numbers, its tiers fit each other, and its door comes off`,()=>{
-  const spec=SPECS[type],near=buildBody(type,'near'),mid=buildBody(type,'mid'),low=buildBody(type,'low');
-  assert.ok(near.triangles<9800 && near.count<12500,`near ${near.triangles} ${near.count}`);
-  assert.ok(mid.triangles<(spec.bus?5300:2700),`mid ${mid.triangles}`);
-  for (const s of [near,mid]) {
+  const spec=SPECS[type],near=buildBody(type,'near'),mid=buildBody(type,'mid'),low=buildBody(type,'low'),far=buildBody(type,'far');
+  assert.ok(near.triangles<(spec.bus?7900:7700) && near.count<11500,`near ${near.triangles} ${near.count}`);
+  assert.ok(mid.triangles<(spec.bus?4950:forgedOf(type).whole?2550:1800),`mid ${mid.triangles}`);
+  if (!spec.bus) assert.ok(low.triangles<650 && far.triangles<420,`low ${low.triangles} far ${far.triangles}`);
+  for (const s of [near,mid,low,far]) {
     assert.ok(s.p.every(Number.isFinite) && s.i.every(v=>v>=0 && v<s.count));
     for (let v=0;v<s.count;v++) {const l=Math.hypot(s.n[v*3],s.n[v*3+1],s.n[v*3+2]);assert.ok(l>.9 && l<1.1,`normal ${l}`);}
   }
@@ -28,8 +29,8 @@ for (const type of TYPES) test(`${type}: the forged body fits its numbers, its t
   // A pickup's step bumper and a bus's stop arm are only on the forged one.
   assert.ok(Math.abs(a[2][1]-spec.front)<.06 && Math.abs(a[2][0]-spec.rear)<(spec.bed?.17:.06),`length ${a[2]} for ${spec.rear} ${spec.front}`);
   assert.ok(Math.abs(a[1][1]-spec.height)<.05,`height ${a[1][1]} for ${spec.height}`);
-  // What swaps at 36 m and at 110 m keeps its outline.
-  for (const [s,most] of [[mid,.07],[low,.18]]) {const b=extent(s);for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<most,`axis ${k} ${a[k]} ${b[k]}`);}
+  // What swaps at 36 m, at 110 m and at 190 m keeps its outline.
+  for (const [s,most] of [[mid,.07],[low,.12],[far,.22]]) {const b=extent(s);for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<most,`axis ${k} ${a[k]} ${b[k]}`);}
   const {door,body}=splitDoor(type);
   if (!spec.bus) assert.ok(door.triangles>200 && body.triangles<near.triangles+900,`door ${door.triangles}`);
 });

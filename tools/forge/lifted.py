@@ -55,9 +55,9 @@ def front_at(T,s): # the outermost surface looking along -s*z: z at (x,y)
         u=((B[:,1]-C[:,1])*(x-C[:,0])+(C[:,0]-B[:,0])*(y-C[:,1]))/d;v=((C[:,1]-A[:,1])*(x-C[:,0])+(A[:,0]-C[:,0])*(y-C[:,1]))/d;k=ok&(u>=-1e-4)&(v>=-1e-4)&(u+v<=1.0001)
         q=(u*A[:,2]+v*B[:,2]+(1-u-v)*C[:,2])[k];return float((q*s).max()*s) if len(q) else float('nan')
     return z
-def wells(T,Q,axles,R,half,sill): # dark liners over the wheels, so that no light falls through the arches
+def wells(T,Q,axles,R,half,sill,reach=1.42): # dark liners over the wheels, so that no light falls through the arches
     c=T.mean(1);n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None] # what of the panels looks down on a wheel is the well, not the outside
-    for z in axles: d=np.c_[c[:,1]-R*.8,c[:,2]-z];l=np.linalg.norm(d,axis=1);Q=np.where((l<R*1.42)&((n[:,1:]*d).sum(1)/np.maximum(l,1e-9)<-.45)&(c[:,1]>.3)&(np.abs(n[:,0])<.8),M('black'),Q)
+    for z in axles: d=np.c_[c[:,1]-R*.8,c[:,2]-z];l=np.linalg.norm(d,axis=1);Q=np.where((l<R*reach)&((n[:,1:]*d).sum(1)/np.maximum(l,1e-9)<-.45)&(c[:,1]>.3)&(np.abs(n[:,0])<.8),M('black'),Q)
     out=[]
     for z in axles:
         for s in (1,-1):
@@ -66,6 +66,17 @@ def wells(T,Q,axles,R,half,sill): # dark liners over the wheels, so that no ligh
             for i in range(1,9): t=np.array([(x1,p[0][1],p[0][0]),(x1,p[i][1],p[i][0]),(x1,p[i+1][1],p[i+1][0])]);out.append(t[::-1] if s<0 else t)
     out=np.array(out);c=out.mean(1);n=np.cross(out[:,1]-out[:,0],out[:,2]-out[:,0]);zc=np.array([min(axles,key=lambda q:abs(q-v)) for v in c[:,2]]);want=np.where((np.abs(n[:,0])>np.linalg.norm(n[:,1:],axis=1))[:,None],np.c_[np.sign(c[:,0]),0*zc,0*zc],np.c_[0*zc,R*.86-c[:,1],zc-c[:,2]]);b=(n*want).sum(1)<0;out[b]=out[b][:,::-1]
     return np.concatenate([T,out]),np.r_[Q,np.full(len(out),M('under'))]
+def flares(T,Q,axles,R,yc,r0,r1): # a dark moulding round every arch: the pack's own edge is a row of odd triangles
+    S=T[np.isin(Q%32,[M('paint'),M('chrome'),M('dark')])];out=[]
+    for s in (1,-1):
+        W=S[(S.mean(1)[:,0]*s>.45)][:,:,[2,1,0]].copy();f=front_at(W,s) # x at (z,y)
+        for z in axles:
+            a=np.radians(np.linspace(-8,188,23));rows=[]
+            q=[f(z+r1*np.cos(t),yc+r1*np.sin(t)) for t in a];q=np.array(q)*s;ok=~np.isnan(q)&(q>.6);q=np.interp(np.arange(len(q)),np.flatnonzero(ok),q[ok]);q=np.maximum(q,np.convolve(np.pad(q,2,'edge'),np.ones(5)/5,'valid'))
+            for t,x in zip(a,q): c,n_=np.cos(t),np.sin(t);rows.append([(s*(x+.002),yc+(r1+.004)*n_,z+(r1+.004)*c),(s*(x+.016),yc+(r1-.008)*n_,z+(r1-.008)*c),(s*(x+.016),yc+(r0+.006)*n_,z+(r0+.006)*c),(s*(x-.07),yc+r0*n_,z+r0*c)])
+            for A,B in zip(rows,rows[1:]):
+                for i in range(3): out+=[u if s>0 else u[::-1] for u in quad([A[i],A[i+1],B[i+1],B[i]])]
+    out=np.array(out);m=out.mean(1);n=np.cross(out[:,1]-out[:,0],out[:,2]-out[:,0]);bad=(n[:,0]*np.sign(m[:,0])<0)&(np.abs(n[:,0])>.3*np.linalg.norm(n,axis=1));out[bad]=out[bad][:,::-1];return np.concatenate([T,out]),np.r_[Q,np.full(len(out),M('black'))]
 def quad(p): p=np.array(p,float);return [p[[0,1,2]],p[[0,2,3]]]
 def bus():
     V,F,C,N,l=load('schoolbus',True);lo,hi,cnt=boxes(V,F,l);G=paint_of(C,N,0);T=V[F];c=T.mean(1);n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);area=np.linalg.norm(n,axis=1)/2;main=cnt==cnt.max()
@@ -138,12 +149,12 @@ def suv():
     V,F,T,G,N,C,lo,hi,cnt,c=car('oldsuv',True,None,[(0,1.43),(0,-1.295)]);x,y,z=c.T;r,g,b=C.T;lum=C.mean(1)
     body=(cnt==cnt.max())&(G==M('black'))|(cnt==cnt.max())&(G==M('dark'))&(lum<.3);G[body]=M('paint');G[cnt==8]=M('gloss');G=lenses(G,N,C,z,T)
     L=np.zeros(len(F),int);f=z>0;L[f&(G==M('lamp'))]=1;L[~f&(G==M('red'))]=2;L[G==M('amber')]=np.where(x>0,3,4)[G==M('amber')];L[~f&(G==M('lamp'))]=5;q=f&(G==M('red'));G[q]=M('amber');L[q]=np.where(x>0,3,4)[q]
-    k=G>=0;S=np.array([1.055,1.06,1.06]);T=T[k]*S;T[...,1]+=.225;zm=(T[...,2].min()+T[...,2].max())/2;T[...,2]-=zm;ax=[1.43*S[2]-zm,-1.295*S[2]-zm];T,Q=wells(T,(G+32*L)[k],ax,.47,.86,0);T,Q=lamps(T,Q,.765,(.90,.965),1);return T,Q,dict(axles=ax,R=.38,track=1.62)
+    k=G>=0;S=np.array([1.055,1.06,1.06]);T=T[k]*S;T[...,1]+=.225;zm=(T[...,2].min()+T[...,2].max())/2;T[...,2]-=zm;ax=[1.43*S[2]-zm,-1.295*S[2]-zm];T,Q=wells(T,(G+32*L)[k],ax,.47,.86,0,1.02);T,Q=lamps(T,Q,.765,(.90,.965),1);T,Q=flares(T,Q,ax,.38,.40,.425,.485);return T,Q,dict(axles=ax,R=.38,track=1.62)
 if __name__=='__main__':
     n=sys.argv[1];T,Q,info=dict(schoolbus=bus,oldsedan=sedan,oldsuv=suv)[n]();zc=sum(info['axles'])/2;T[...,2]-=zc;info['axles']=[a-zc for a in info['axles']] # the ground's middle between the axles
     if 'arm' in info: info['arm'][1]-=zc
     V=T.reshape(-1,3);_,i,j=np.unique(np.round(V/1e-4).astype(int),axis=0,return_index=True,return_inverse=True);F=j.ravel().reshape(-1,3);V=V[i];k=(F[:,0]!=F[:,1])&(F[:,1]!=F[:,2])&(F[:,0]!=F[:,2]);F,Q,T=F[k],Q[k],T[k]
-    V2,N,KK,F2=msh.creased(V,F,Q,34);msh.save(f'out/{n}f.msh',V2,N,KK%32,KK//32,F2);info=dict(info,length=float(np.ptp(V[:,2])),lo=V.min(0).round(3).tolist(),hi=V.max(0).round(3).tolist(),triangles=len(F2));print(json.dumps(info,default=float));json.dump(info,open(f'out/{n}f.json','w'),default=float)
+    V2,N,KK,F2=msh.creased(V,F,Q,55 if n=='oldsuv' else 34);msh.save(f'out/{n}f.msh',V2,N,KK%32,KK//32,F2);info=dict(info,length=float(np.ptp(V[:,2])),lo=V.min(0).round(3).tolist(),hi=V.max(0).round(3).tolist(),triangles=len(F2));print(json.dumps(info,default=float));json.dump(info,open(f'out/{n}f.json','w'),default=float)
     solid=T[np.isin(Q%32,[M(q) for q in ('paint','chrome','black','dark')])];py=dict(schoolbus=(.66,.68),oldsedan=(.45,.70),oldsuv=(.62,.95))[n];z=[]
     for e,y in zip((1,-1),py): f=front_at(solid,e);z.append(max((f(x,y+d) for x in (0.,.08,-.08,.15,-.15) for d in (-.07,0,.07)),key=lambda v:-9 if v!=v else v*e))
     json.dump(dict(forged=dict(whole=1,plates=[round(z[0]+.012,3),round(z[1]-.012,3)],**({'arm':[round(v,3) for v in info['arm']]} if 'arm' in info else {}))),open(f'out/{n}.json','w'));print('plates',z)
