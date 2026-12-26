@@ -1,6 +1,6 @@
 // Loads sources and runs every generator for one tile at a time.
 import {setRoadLook} from '../core/roadlook.js';
-import {TileSource} from '../data/tile-source.js';
+import {TileSource,tileBounds} from '../data/tile-source.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
@@ -17,7 +17,7 @@ import {foldNear} from '../core/fold.js';
 import {groundSteps,laneSet} from '../gen/ground/index.js';
 import {generateBuildings} from '../gen/buildings/index.js';
 import {buildSurfaceIndex} from './surface-index.js';
-import {loadHorizon} from '../gen/horizon.js';
+import {loadHorizon,sketchHorizon} from '../gen/horizon.js';
 import {kits,lidarSource} from './kits.js';
 import {attachLidar,serveLidar} from '../data/lidar/remote.js';
 import {askCanopy,attachCanopy,canopyLine,serveCanopy} from './remote-canopy.js';
@@ -49,7 +49,7 @@ function reset() {
 reset();
 
 // mend: what the tile that stands lacked, when it is made again (mend.js). It gives way to every other, and is not built if that is still missing.
-async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null}) {
+async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,arriving=false}) {
   const controller=new AbortController(),job={tx,tz,way,later:Boolean(mend),signal:controller.signal},timing={},at={},id=mend?`mend ${key}`:key;
   scheduleEvidence(job.signal,turns,job);
   jobs.set(id,controller);
@@ -69,6 +69,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null})
       postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.cover]));
       return;
     }
+    // Someone waits for this place: what would be asked for only once the ground is known is asked for now.
+    if (arriving) for (const kit of kits) kit.ahead?.(tileBounds(tx,tz),origin,controller.signal).then(s=>{timing['ahead nodes']=s.nodes;},()=>{});
     // Evidence that needs only streets and ground starts while pictures are still arriving.
     const started=new Map();
     const tile=await source.load(tx,tz,origin,controller.signal,{allow,markets:options.markets,again:Boolean(mend),early(partial) {
@@ -214,6 +216,13 @@ async function horizon(job) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});
   } finally {jobs.delete(id);}
 }
+async function sketch(job) {
+  const controller=new AbortController(),id=`sketch ${job.key}`;
+  jobs.set(id,controller);
+  try {
+    postMessage({type:'sketch',epoch:job.epoch,key:job.key,...await sketchHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]))});
+  } catch {} finally {jobs.delete(id);} // it only orders work
+}
 // Looks ahead of the tiles: raw sources for a 512 m square, so that they are at hand when its tiles are made.
 async function scout({bx,bz,origin,epoch,part}) {
   const controller=new AbortController(),id=`scout ${bx},${bz}`,{signal}=controller,box=[bx*512,bz*512,(bx+1)*512,(bz+1)*512],geo=geoBounds(box,origin);
@@ -259,6 +268,7 @@ function canopyDiff(a,b,early,late) {
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
   else if (data.type==='horizon') horizon(data);
+  else if (data.type==='sketch') sketch(data);
   else if (data.type==='scout') scout(data);
   else if (data.type==='sheet') sheet(data);
   else if (data.type==='ease') turns.ease(data.on);
