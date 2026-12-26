@@ -1,6 +1,5 @@
 // The new look, on trial (?qa&look=all, or its parts by name; look=all,-lens is all of it but the lens): nothing here is on unless a tester's
 // address asks for it.
-//   roads   paving made of single stones, sun gloss, paler to the horizon (render/stones.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
 //   deep    the same inside crowns, where leaf hides leaf                 (render/chunks.js)
 //   lens    without our blur                                              (render/camera-look.js, this one and the rest)
@@ -10,7 +9,7 @@
 //   cast    a slight tint, as every lens and windscreen has
 //   sky     a white sky is as bright as it is over a real street; under any other its clouds keep their shapes    (render/sky.js)
 //   tone    leaf, paving, concrete and house paint as light as photographs have them once the camera is set for the street (TONES)
-export const PARTS=['roads','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
+export const PARTS=['shade','deep','lens','meter','film','chroma','cast','sky','tone'];
 const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky','tone']};
 export function looks(search) {
   const p=new URLSearchParams(search ?? ''),on=new Set();

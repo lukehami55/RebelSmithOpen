@@ -22,8 +22,9 @@ const bell=(text,salt)=>2*(luck(text,salt)+luck(text,salt+'b')+luck(text,salt+'c
 
 const read=new WeakMap();
 const grey=(r,g,b)=>{const max=Math.max(r,g,b);return (max-Math.min(r,g,b))/Math.max(30,max)<.2;};
-/** The middle brightness (0..255) of a road's own readings along `stretch`, null where trees or shade hide it, undefined where this tile holds no photograph. */
-function brightness(imagery,stretch) {
+/** A road's own readings along `stretch`: {light: their middle brightness (0..255), spread: between the fifth from below and the fifth from
+ *  above}, null where trees or shade hide it, undefined where this tile holds no photograph. */
+function reading(imagery,stretch) {
   let held=read.get(imagery);
   if (!held) read.set(imagery,held=new Map());
   const a=stretch[0],b=stretch[stretch.length-1],key=`${a[0].toFixed(1)},${a[1].toFixed(1)},${b[0].toFixed(1)},${b[1].toFixed(1)},${stretch.length}`;
@@ -36,43 +37,65 @@ function brightness(imagery,stretch) {
     const v=c[0]*.3+c[1]*.59+c[2]*.11;
     if (v>55 && grey(c[0],c[1],c[2])) {counts[Math.min(255,v|0)]++;n++;}
   }
+  const at=share=>{let v=0;for (let k=Math.floor(n*share);k>=counts[v];v++) k-=counts[v];return v;};
   if (bare>all*.25) l=undefined;
-  else if (n>8) {l=0;for (let k=n>>1;k>=counts[l];l++) k-=counts[l];}
+  else if (n>8) l={light:at(.5),spread:at(.8)-at(.2)};
   held.set(key,l);
   return l;
 }
 
+const EVEN=170; // brighter than this an aerial shows concrete, bleached stone or glare
 /**
  * Bare concrete? The survey's share for such a street is the opening bet, and its log-odds carry just the weight they were found
  * to have in 280 street photographs (1.02). An aerial 25 shades lighter than 150 nearly doubles the odds, on local streets a quarter
  * more: the photographs would bear half as much again, but then one street in ten changed its stone at a crossing for a shade.
- * Streets of one name were poured together: they share their luck.
+ * Streets of one name were poured together: they share their luck, a little. A poured road is even from end to end: of 39 bright and even
+ * ones in photographs (spread) ten were concrete, of 15 bright ones that go from light to dark along them one.
  */
-export function concreteOdds({state=0,rural=false,cls,name='',light=null}) {
+export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=null}) {
   const row=CONCRETE_SHARE[state] ?? CONCRETE_SHARE[0],share=clamp(row[(CLASS[cls] ?? 5)+(rural?6:0)]/100,.004,.97);
-  return .6+1.02*Math.log(share/(1-share))+((CLASS[cls] ?? 5)<5?.6:.25)*(clamp(light ?? 160,70,215)-150)/25+(name?.55*bell(name,'pour'):0);
+  return .6+1.02*Math.log(share/(1-share))+((CLASS[cls] ?? 5)<5?.6:.25)*(clamp(light ?? 160,70,215)-150)/25+(name?.35*bell(name,'pour'):0)+(spread==null || !(light>EVEN)?0:spread<15?.5:spread>50?-.6:0);
 }
 
 /**
- * How worn and pale asphalt looks, 0 (laid this year) to 1 (bleached). Of 248 asphalt streets seen from the ground the stone of the region
- * tells most (rank correlation .55 in one half of them, .58 in the other). An aerial tells next to nothing more, held against the paint, the
- * grass or the brightest things in the same picture (.06 at best): it is older than the coat. The year of the last works moves it where the
- * inventory has one; the rest is each street's own. How great the road is does not come in here: the shader says that, and a way may
- * change its class where its pavement runs on.
+ * How worn and pale asphalt looks, 0 (laid this year) to 1 (bleached). Of all that is known of a street the country over, one thing told most
+ * in 185 street photographs, in the half it was found in and as well in the other (rank correlation .42 and .46): whether it runs through a
+ * town or through open country, where it lies in the sun and is laid anew half as often. That is a whole step of five. The stone of the region
+ * is worth a fifth of a step, an aerial, held against the brightest things in the same picture, a tenth: it is older than the coat. The year
+ * of the last works moves it where the inventory has one; the rest is each street's own. How great the road is does not come in here: the
+ * shader says that, and a way may change its class where its pavement runs on.
  */
-export function asphaltLevel({state=0,name='',light=null,pave=null}) {
-  const stone=DARK.has(state)?-.14:DUSKY.has(state)?-.07:PALE.has(state)?.12:SUN.has(state)?.1:0;
-  if (name && !pave?.year && luck(name,'seal')<.06) return .03+.1*luck(name,'sealed');
+export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false}) {
+  const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
+  if (name && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
   // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
   const since=pave?.year?clamp((2025-pave.year)/14,0,1):null,known=since==null?0:.5*(Math.sqrt(since)-.72)+(pave.worn?.06:0);
   // Of the streets an aerial shows pale one in four is dark from the ground, of the middling ones three in five; more it does not tell.
   const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
   // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
-  const level=.47+stone+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
-  return clamp(level,since!=null && since<.3?.02:.2,.98);
+  const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
+  return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.045+.255*level**1.3;
+export const asphaltTone=level=>.045+.32*level**1.3;
+
+/** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
+ *  left open, everywhere and filled with tar. */
+export const STATE={sound:0,few:1,broken:2,sealed:3};
+// Where the ground freezes deep enough every winter that road crews seal cracks as a matter of course.
+const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49,50,55,56]);
+/**
+ * Seen in 187 street photographs: no crack to speak of on two streets of three, plain ones everywhere on one in ten, tar on one in fourteen.
+ * Of dark streets none had any, of the palest every second; and every one of the nine the inventory calls rough or cracked was.
+ * {cracked: STATE, faded: how much of its paint is gone, 0..1, worn: its level}. The same from every tile: no picture is asked.
+ */
+export function pavementState({state=0,cls,name='',pave=null,rural=false}) {
+  const level=asphaltLevel({state,name,pave,rural}),any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.4:.24;
+  const at=name?luck(name,'cracks'):.5,cracked=at>=any?0:at>=any*worst?1:at<any*worst*(COLD.has(state)?.6:.3)?3:2;
+  // The great roads are painted anew every year or two.
+  const faded=clamp(1.1*(level-.42)+(cracked>1?.3:0)+.5*(name?luck(name,'paint'):.4)-.1,0,1)*(CLASS[cls]<2?.4:1);
+  return {cracked,faded,worn:level};
+}
 
 /** Is this street of the country chip sealed? known: {state, name, aadt}. */
 export const chipped=({state,name='',way='',cls,aadt=0,pave=null})=>CLASS[cls]>0 && !(aadt>6000) && pave?.stone!==4 &&
@@ -88,18 +111,19 @@ export function choosePavement(tile,edges) {
   // A bridge has no cover of its own to hold how worn it is (ground/age.js): below it lies ground. An aerial is not asked, so all tiles agree.
   // Nor does each tile count the same houses along a street: whether it runs through open country (ditches.js) is told by its people.
   for (const edge of edges) edge.open=country(tile.housing,middle(edge.reading ?? edge.points),edge.rural);
+  for (const edge of edges) if (CLASS[edge.cls]!==undefined) Object.assign(edge,pavementState(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points))));
   for (const edge of edges) if (edge.bridge) edge.deckAge=asphaltLevel(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
   if (!imagery?.color) return;
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface) continue;
     const stretch=edge.reading,known=knownOf(tile.housing,edge,middle(stretch));
     if (known.rural && !edge.curbed && !edge.freeway && !edge.link && mayBeChips(edge) && chipped(known)) {edge.likelySurface='chipseal';decide(tile,'pavement',edge.id,CHIPS);continue;}
-    if (!unnamed(edge)) continue;
-    const light=brightness(imagery,stretch);
+    if (!unnamed(edge) && !uncovered(edge)) continue;
+    const seen=reading(imagery,stretch);
     // A street beyond this tile's photographs is not laid here either: the tiles that lay it hold them.
-    if (light===undefined) continue;
+    if (seen===undefined) continue;
     // Under a roof of trees the photograph says nothing, and the odds speak alone.
-    if (concreteOdds({...known,light})>0) edge.likelySurface='concrete';
+    if (poured(edge,{...known,...seen})) edge.likelySurface='concrete';
     decide(tile,'pavement',edge.id,edge.likelySurface==='concrete'?1:0);
   }
 }
@@ -107,21 +131,25 @@ const knownOf=(housing,road,p)=>({state:place(housing,p),rural:country(housing,p
 const says=(road,may)=>[road.facts?.surface,road.streetTags?.surface,road.surface].every(tag=>!tag || may.test(tag));
 /** Nobody has said what it is made of: neither the map nor the inventory. */
 const unnamed=road=>!road.facts?.pave?.stone && says(road,/^paved$/);
+// Asphalt over concrete, says the inventory: of thirteen such roads in photographs three were bare concrete still, all pale and even in the
+// aerial. Works of the last years are taken at their word.
+const uncovered=road=>road.facts?.pave?.stone===4 && !(road.facts.pave.year>2020) && says(road,/^paved$/);
+const poured=(road,known)=>(unnamed(road) || uncovered(road) && known.light>EVEN && known.spread<15) && concreteOdds(known)>0;
 // Whoever maps or counts roads calls chip seal asphalt.
 const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
-  const stretch=readingStretch(road.read ?? road.points),light=brightness(tile.imagery,stretch);
+  const stretch=readingStretch(road.read ?? road.points),light=reading(tile.imagery,stretch)?.light;
   if (light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    asphaltLevel({state:place(tile.housing,middle(stretch)),name:road.name,light,pave:road.facts?.pave}));
+    asphaltLevel({...knownOf(tile.housing,road,middle(stretch)),light}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
-export function farPavement(housing,road,light) {
-  const p=middle(road.points),known={...knownOf(housing,road,p),light},finish=roadFinish(road);
-  const slab=CLASS[road.cls]!==undefined && (finish===3 || unnamed(road) && !finish && concreteOdds(known)>0);
+export function farPavement(housing,road,light,spread=null) {
+  const p=middle(road.points),known={...knownOf(housing,road,p),light,spread},finish=roadFinish(road);
+  const slab=CLASS[road.cls]!==undefined && (finish===3 || !finish && poured(road,known));
   const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
   return slab?[tone,tone*.965,tone*.89]:[tone,tone*(.992-.012*level),tone*(.985-.075*level)];
 }

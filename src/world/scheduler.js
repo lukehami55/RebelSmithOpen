@@ -88,12 +88,30 @@ export function installingKeys(queue,quick,capacity) {
  * The worker for a tile: the least busy one, and among near equals the one that lately made its
  * neighbours, whose sources it still holds. loads: jobs in hand per worker; homes: block -> worker.
  */
-export function chooseWorker(tx,tz,loads,homes,limit) {
+export function chooseWorker(tx,tz,loads,homes,limit,slack=1) {
   const home=homes.get(blockOf(tx,tz));
   let best=-1;
   for (let i=0;i<loads.length;i++) if (loads[i]<limit && (best<0 || loads[i]<loads[best])) best=i;
   if (best<0) return -1;
-  return home!==undefined && loads[home]<limit && loads[home]<=loads[best]+1?home:best;
+  return home!==undefined && loads[home]<limit && loads[home]<=loads[best]+slack?home:best;
+}
+/**
+ * While the player waits: {job, worker}, a tile to be handed to another worker, or null. A tile is many seconds of work on a busy machine, and
+ * the second one of a worker holds the player up while others have done. So the nearest tiles, as many as there are workers, get one each;
+ * those further off, which may turn out not to be needed, wait behind them. Only a tile whose sources are still on their way is handed on
+ * (later, a survey would be read anew, which takes as long as the wait), and not twice. jobs: those waited for; moved: keys handed on before.
+ */
+export function overfull(jobs,workers,moved) {
+  const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done').sort((a,b)=>a.gap-b.gap),first=new Set();
+  for (const j of mine) loads[j.worker]++;
+  let job=null;
+  for (const j of mine.slice(0,workers)) {
+    if (!first.has(j.worker)) first.add(j.worker);
+    else if (!job && /sent|fetch/.test(j.stage) && !moved.has(j.key)) job=j;
+  }
+  let worker=-1;
+  if (job) for (let i=0;i<workers;i++) if (!first.has(i) && (worker<0 || loads[i]<loads[worker])) worker=i;
+  return worker<0?null:{job,worker};
 }
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 
