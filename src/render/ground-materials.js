@@ -16,7 +16,7 @@ import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
 import {STONES} from './stones.js';
-import {look} from '../core/look.js';
+import {look,tone} from '../core/look.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
@@ -241,7 +241,8 @@ const KINDS={
       #endif
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
-    flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    ${tone.lawn===1?'':`cLawn*=${tone.lawn.toFixed(3)};cDry*=${tone.lawn.toFixed(3)};cRough*=${tone.lawn.toFixed(3)};cForest*=${tone.lawn.toFixed(3)};cCrop*=${tone.lawn.toFixed(3)};
+    `}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     float bed=0.,bare=0.,feet=0.,needle=0.,under=0.;
     if (coverMarks>0.) {
       float px=max(length(gDx),length(gDy)),edgeD=(C.b*255.-128.)/32.;
@@ -610,6 +611,8 @@ const ROAD_FINISH=/* glsl */`
 const STONED=new Set(ROADS?['street','lot','driveAsphalt']:[]);
 // Paving that says for itself how wet it is.
 const WETS=new Set(['street']);
+// Paving under the street camera (core/look.js TONES).
+const toned=kind=>{const t=/^(street|lot|driveAsphalt)$/.test(kind)?tone.road:/^(concrete|driveConcrete|gutter|apron)$/.test(kind)?tone.concrete:1;return t===1?'':t.toFixed(3)+'*';};
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
@@ -618,7 +621,7 @@ const fragment=kind=>/* glsl */`
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
     ${kind==='street' || kind==='lot'?ROAD_FINISH.replaceAll('LANED',String(kind==='street')):''}
-    diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
+    diffuseColor.rgb*=${toned(kind)}(f<1.?mix(near,flatColor,f):flatColor);
     ${STONED.has(kind)?STONY(kind):''}
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}

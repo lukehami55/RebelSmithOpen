@@ -8,9 +8,10 @@
 //   film    by day half as bright again, and a white that is soon reached
 //   chroma  colour at half the size of light and dark
 //   cast    a slight tint, as every lens and windscreen has
-//   sky     a white sky is as bright as it is over a real street           (render/sky.js)
-export const PARTS=['roads','shade','deep','lens','meter','film','chroma','cast','sky'];
-const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky']};
+//   sky     a white sky is as bright as it is over a real street; under any other its clouds keep their shapes    (render/sky.js)
+//   tone    leaf, paving, concrete and house paint as light as photographs have them once the camera is set for the street (TONES)
+export const PARTS=['roads','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
+const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky','tone']};
 export function looks(search) {
   const p=new URLSearchParams(search ?? ''),on=new Set();
   if (p.has('qa')) for (const name of (p.get('look') ?? '').split(',').filter(Boolean)) {
@@ -20,3 +21,13 @@ export function looks(search) {
   return on;
 }
 export const look=looks(typeof document==='undefined'?'':globalThis.location?.search);
+/**
+ * How much light a surface gives back under the street camera, against what its colour was drawn for (cloud: how bright a broken sky is to the eye): fitted to photographs once, for all of them
+ * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
+ */
+export const TONES={leaf:.75,lawn:.5,road:.85,concrete:.65,paint:.65,cloud:.5};
+export function tones(search,on=looks(search)) {
+  const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
+  return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));
+}
+export const tone=tones(typeof document==='undefined'?'':globalThis.location?.search);

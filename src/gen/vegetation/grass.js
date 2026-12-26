@@ -8,6 +8,7 @@ import {env} from '../../render/environment.js';
 import {LAWN_GLSL} from '../../render/lawn-shade.js';
 import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 import {lookKey,relook} from '../../render/surface-look.js';
+import {tone} from '../../core/look.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -383,7 +384,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\nvarying vec3 vGrass;')
-      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass;')
+      .replace('#include <map_fragment>',`diffuseColor.rgb=vGrass${tone.lawn===1?'':'*'+tone.lawn.toFixed(3)};`)
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');

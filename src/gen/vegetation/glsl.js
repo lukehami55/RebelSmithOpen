@@ -1,6 +1,8 @@
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
-import {look} from '../../core/look.js';
+import {look,tone} from '../../core/look.js';
+/** What a leaf gives back under the street camera (core/look.js TONES). */
+const LEAF_TONE=tone.leaf===1?'':`*mix(1.,${tone.leaf.toFixed(3)},vegLeaf)`;
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
@@ -281,7 +283,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
-  reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
+  reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen)${LEAF_TONE};
 }
 void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
@@ -307,7 +309,7 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
   float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(1.-abs(dot(vegFace,geometryViewDir)),5.),.05*vegGlint,vegMany);
-  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin);
+  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin)${LEAF_TONE};
   sky*=mix(vec3(1.),own,deep);
 #else
   sky*=mix(1.,1.55-1.1*vegBury,vegLeaf);
@@ -324,9 +326,9 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))))${LEAF_TONE};
 #else
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo))${LEAF_TONE};
 #endif
 }
 #undef RE_Direct
