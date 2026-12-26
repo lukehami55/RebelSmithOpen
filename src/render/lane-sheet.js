@@ -45,7 +45,7 @@ float darkness(){
   keep*=1.-busy*((slab?.24:mix(.09,.24,smoothstep(.65,1.,busy)))*oil*(.35+1.3*slow)*(.75+.5*blot)*(chips?.6:1.)+.05*(1.-paths));
   // Each wheel path has its own years: one runs darker for fifty metres, then the other, and the crown between them has its own.
   float lengths=v*.026+lane*5.3;
-  keep*=1.-(.4+.6*busy)*(.13*smoothstep(.42,.8,lNoise(vec2(lengths,u<0.?131.:137.)))*exp(-pow((abs(u)-.88)/.3,2.))+.07*smoothstep(.5,.8,lNoise(vec2(lengths*1.7,141.)))*step(abs(u),1.9));
+  keep*=1.-(.4+.6*busy)*(.2*smoothstep(.4,.75,lNoise(vec2(lengths,u<0.?131.:137.)))*exp(-pow((abs(u)-.88)/.3,2.))+.11*smoothstep(.45,.75,lNoise(vec2(lengths*1.7,141.)))*step(abs(u),1.9));
   // What drips from engines: spots of a coin's to a plate's size, in a line down the middle of the lane, close together where cars wait.
   if (vRange<60. && fine<.12) {
     float drop_=v/1.15+.37*lane,q=floor(drop_),pick=lHash(vec2(q,151.+lane));
@@ -55,6 +55,13 @@ float darkness(){
       float d=length(at*vec2(1.,.75))-size*(.65+.7*lNoise(n*9.+q)),soft=max(fine,size*.35);
       keep*=1.-mix(.1,.42,lHash(vec2(q,156.+lane)))*clamp(.5-d/soft,0.,1.)*min(1.,size*2./max(fine,.001))*(1.-smoothstep(40.,60.,vRange));
     }
+  }
+  // Stains drawn out the way everything rolls, most of them where the wheels carry the dirt. Most of a road has next to none, some stretches
+  // have many: spread evenly they look like a printed pattern.
+  if (vRange<120. && pz<1.2) {
+    float many=smoothstep(.5,.85,lNoise(vec2(v*.043+lane*3.1,171.))),wide_=lNoise(vec2(u*3.1+lane*11.,v*.31+3.)),small=lNoise(vec2(u*7.9+lane*17.,v*1.3+9.));
+    float spot=smoothstep(.55,.95,.7*wide_+.3*small)+.45*smoothstep(.8,.95,small)*(1.-smoothstep(.1,.25,fine));
+    keep*=1.-(.035+.17*many)*(.35+.65*max(paths,.8*oil))*(.5+.5*age)*spot*(1.-smoothstep(.5,1.2,pz))*(1.-smoothstep(80.,120.,vRange));
   }
   // Tar comes up through the chips where the wheels press them in: black, shining ribbons, here thick, there gone.
   if (chips) keep*=1.-(.3+.7*busy)*(.12+.34*smoothstep(.45,.8,lNoise(vec2(v*.018,27.+lane))))*exp(-pow((abs(u)-.9)/mix(.2,.36,lNoise(vec2(v*.07,6.))),2.))*(.6+.4*blot);
@@ -119,7 +126,9 @@ float darkness(){
       // A street with a few cracks has them here and there; one in a bad way nearly everywhere.
       float here=state==1?smoothstep(.58,.68,lNoise(vec2(v*.035,71.+lane*3.))):smoothstep(.22,.36,lNoise(vec2(v*.05,71.+lane*3.)));
       float tar=state==3?1.:state==2?0.:step(mix(.93,.7,uFrost),lHash(vec2(part2,13.+lane)));
-      float line=max(plan.r,state==1?0.:plan.g),dark=mix(.55*cracked(line,.014,foot,lip*.4),black*cracked(line,.062,foot,lip),tar);
+      // No crack is alike from end to end: it gapes for a stride, closes to a hair, is gone, and comes back.
+      float gape=lNoise(n*.55+lane*7.)*.6+lNoise(n*1.7+lane*3.)*.4,force=mix(.12,1.25,smoothstep(.25,.72,gape));
+      float line=max(plan.r,state==1?0.:plan.g),dark=mix(.6*min(1.,force)*cracked(line,mix(.006,.019,min(1.,force)),foot,lip*.4),black*cracked(line,.062,foot,lip),tar);
       // Where water has got under it the wheels break the mat into slabs a hand wide.
       if (state==2) {
         float net=step(.004,plan.b)*(1.-(1.-plan.b)*${(CRACKS.fine/CRACKS.reach).toFixed(4)}),bed=paths*smoothstep(.62,.74,lNoise(vec2(v*.06,91.+lane*5.)));
@@ -172,6 +181,14 @@ float darkness(){
   }
   // Lines that were ground off and laid a stride over leave a scar.
   if ((what&1)!=0 && lNoise(vec2(v*.009,83.))>.7) keep*=1.-.16*laid(u-side+.62,.13,px)*smoothstep(.3,.6,lNoise(vec2(v*.4,85.)));
+  // Toward the gutter or the open edge wear pales out: the sheet has no rim of its own there. A lane's right side is known; its left side
+  // counts for the first lane only and lies as far off (sections.js laneSheet).
+  if ((what&8)==0) {
+    float hem=.55+.35*(lNoise(vec2(v*.23,181.+lane))-.5),rim=1.;
+    if ((what&1)==0) rim=min(rim,smoothstep(0.,hem,side-u));
+    if (lane<.5) rim=min(rim,smoothstep(0.,hem,u+max(side,1.8)));
+    whole*=rim;
+  }
   float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));
   return (1.-mix(1.,clamp(keep,0.,1.),whole))*seen;
 }`;
