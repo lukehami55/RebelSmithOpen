@@ -1,7 +1,7 @@
 import {regionAt} from '../core/region.js';
 // Streams tiles around the player, installs their packets and answers physics
 // and navigation queries. Tiles arrive complete, beyond the visible limit.
-import {roadLookParam} from '../core/roadlook.js';
+import {roadLookParam} from '../core/look.js';
 import * as THREE from 'three';
 import {coverTexture} from '../render/textures.js';
 import {grassGround,sampleSurface} from './surface-index.js';

@@ -37,3 +37,5 @@ export function tones(search,on=looks(search)) {
 export const tone=tones(typeof document==='undefined'?'':globalThis.location?.search);
 /** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest. '' or a function of GLSL. */
 export const TURF_TONE=tone.lawn===1 && tone.green===1?'':`vec3 turfTone(vec3 c) {return c*mix(${tone.lawn.toFixed(3)},${tone.green.toFixed(3)},smoothstep(0.,.14,(c.g-c.r)/max(c.g,1e-4)));}\n`;
+// What the tile workers are told of the road's look (core/roadlook.js); they never load this file. worn: the joints and slabs that render/laid.js draws are not painted as well.
+export const roadLookParam=()=>{const v=typeof document!=='undefined'?new URLSearchParams(globalThis.location?.search ?? '').get('roadlook') ?? '':'';return look.has('worn')?(v || 'islands,wear')+',worn':v;};

@@ -4,8 +4,7 @@
 // is mown, in the bytes of the cover's shore channel that mean "no water near" (LOT and up; 255: nobody's, a park or a verge).
 import {look} from '../core/look.js';
 
-export const LOT=209,KINDS=5,TURNS=9;
-export const lotCode=(kind,turn)=>LOT+kind*TURNS+turn;
+export {LOT,KINDS,TURNS} from '../core/lawn-code.js';
 export const LAWN_GLSL=/* glsl */`
 float lwHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float lwNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
