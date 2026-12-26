@@ -9,6 +9,7 @@ import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnit
 import {pane,casing,OPEN} from './openings.js';
 import {emitShell,placement,FADE} from './shell.js';
 import {solid} from './roof.js';
+import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {box,polygon,post} from './mesh.js';
@@ -282,31 +283,36 @@ export function buildChurch(sink,p,tile,ctx) {
   const {code,colour}=p.finish.church,solids=hall.pitch.solids,place=placement(reg.frame,floor);
   const style={...p.style,wall:colour,code,trim:rgb('#e6e2d8')};
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style,fascia:.24,bandsFor:()=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{code,colour}]});
+  // A projecting vestibule can own the entire ground floor of the
+  // gable. Find a continuous exposed wall at the end of the walk.
+  let entry=null;
+  for (const f of faces) if (f.side===p.front) for (const run of runs(f)) {
+    const len=run.s1-run.s0,c=(run.s0+run.s1)/2;
+    if (len<3 || Math.min(run.topAt(c-1.1),run.topAt(c+1.1))<2.85) continue;
+    const [x,,z]=place.face(f.line)(c,0),gap=p.door?Math.hypot(x-p.door.x,z-p.door.z):f.solid;
+    if (!entry || gap<entry.gap) entry={f,run,c,len,gap};
+  }
   for (const f of faces) {
     const F=place.face(f.line),s=solids[f.solid];
-    const entrance=f.side===p.front && f.solid===0?(f.spans[0].s0+f.spans.at(-1).s1)/2:null;
-    let entered=false;
+    const door=entry?.f===f?entry:null;
     for (const q of f.spans) {
       if (!q.ground || q.s1-q.s0<3) continue;
-      const n=Math.max(1,Math.round((q.s1-q.s0)/3.6)),gable=Math.abs(q.t0-q.t1)>1;
+      const n=Math.max(1,Math.round((q.s1-q.s0)/3.6));
       for (let i=0;i<n;i++) {
         const c=q.s0+(q.s1-q.s0)*(i+.5)/n,h=Math.min(s.eave-1.9,3.4);
-        if (gable && f.side===p.front || entrance!==null && Math.abs(c-entrance)<1.7) continue;
+        if (door && Math.abs(c-door.c)<2.45) continue;
         if (h>.8 && arch) churchLight(sink,F,c,1.1,1.12,h,(seed+i*7)&255,style.trim,arch);
         else if (h>.8) {pane(sink,F,c,1.1,.95,h,OPEN.casement+32,[.12,.1,.09],(seed+i*7)&255,.18);casing(sink,F,c,1.1,.95,h,{kind:'sill',colour:[.5,.48,.43]});}
       }
-      // A gable is split at the ridge. It has one doorway shared by both
-      // halves and a light above it only as tall as the wall can carry.
-      if (!entered && entrance!==null && entrance>=q.s0 && entrance<=q.s1+.1) {
-        entered=true;
-        const slope=(q.t1-q.t0)/(q.s1-q.s0),height=q.t0+(entrance-q.s0)*slope-.75*Math.abs(slope);
-        pane(sink,F,entrance,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
-        const porch=gable && p.worship?.top==='cross' && height>4.3 && entrance-f.spans[0].s0>2 &&
-          f.spans.at(-1).s1-entrance>2 && churchPorch(sink,F,entrance,tile,floor,
-            arch!=='pointed' && !hall.pieces.some(q=>!q.inferred)?s.eave:0,f.spans.at(-1).s1-f.spans[0].s0);
-        const sill=porch?porch+.25:3.3;
-        if (height>sill+.75) pane(sink,F,entrance,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
-      }
+    }
+    if (door) {
+      const {c,run,len}=door,height=Math.min(run.topAt(c-.75),run.topAt(c+.75));
+      const gable=run.parts.some(q=>Math.abs(q.t0-q.t1)>1);
+      pane(sink,F,c,.02,2.1,2.7,OPEN.entrance,rgb('#4a2d20'),seed,.25);
+      const porch=gable && p.worship?.top==='cross' && height>4.3 && len>4 &&
+        churchPorch(sink,F,c,tile,floor,arch!=='pointed' && !hall.pieces.some(q=>!q.inferred)?s.eave:0,len);
+      const sill=porch?porch+.25:3.3;
+      if (height>sill+.75) pane(sink,F,c,sill,1.5,Math.min(2.4,height-sill-.25),OPEN.casement+32,[.12,.1,.09],seed+3&255,.2);
     }
   }
   sink.colliders.push({type:'prism',ring:reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave,kind:'building'});

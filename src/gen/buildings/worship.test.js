@@ -7,6 +7,7 @@ import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
 import {finishOf} from './finishes.js';
+import {OPEN} from './openings.js';
 import {WALL} from './style.js';
 import {archStyle} from './sanctuary.js';
 import {horizonTops} from './parts-horizon.js';
@@ -418,4 +419,21 @@ test('the age of neighbouring houses cannot date a broad parish roof',()=>{
   assert.equal(pieces()[0]?.form,'lantern');
   p.f.year=2004;
   assert.deepEqual(pieces(),[]);
+});
+
+test('a vestibule covering the nave end has one visible entrance at the planned walk',()=>{
+  const t=fixture({kind:'church',height:8},16,24);
+  const b=t.vectors.buildings[0];
+  b.outer=[[-8,-12],[8,-12],[8,-5],[6,-5],[6,12],[-6,12],[-6,-5],[-8,-5]];
+  b.area=316;
+  t.buildingPlan=planBuildings(t);
+  const p=t.buildingPlan.buildings[0],out=generateBuildings(t),doors=[];
+  assert.deepEqual(out.meta.errors,[]);
+  for (const m of out.meshes) if (m.material==='bldgOpening') {
+    const a=m.extra.aOpen.array;
+    for (let i=0;i<a.length;i+=16) if (Math.floor(a[i+2]/256)%32===OPEN.entrance)
+      doors.push([(m.position[i*3/4]+m.position[i*3/4+3])/2,m.position[i*3/4+2]]);
+  }
+  assert.equal(doors.length,1);
+  assert.ok(Math.hypot(doors[0][0]-p.door.x,doors[0][1]-p.door.z)<.15);
 });
