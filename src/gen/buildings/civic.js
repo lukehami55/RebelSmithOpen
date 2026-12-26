@@ -1,3 +1,4 @@
+import {publicRows,entryTower} from './town-fronts.js';
 import {archStyle,churchLight,churchLights,churchSteps,pediment} from './sanctuary.js';
 import {schoolWarning} from './school-warning.js';
 import {civicFlag} from './civic-flag.js';
@@ -132,7 +133,7 @@ function entranceSteps(sink,e,s,half,y,tile) {
 export function buildCivic(sink,p,tile,ctx,hall=null) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hall?.floor ?? hallFloor(p,tile,edges,g);
   const full=wallTop(p,floor),pitch=hall?hall.pitch:measuredPitch(p,floor) ?? tintedPitch(p,full-floor),top=pitch?floor+pitch.eave:full,h=top-floor,A=Math.abs(area(ring)),{code,colour,trim,painted}=p.finish,roof=painted?{colour:painted,code:p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam}:p.finish.roof;
-  const floors=isSchool(p) && p.obs?.good?schoolRows(h):Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2))),fh=(h-(pitch?.3:1))/floors;
+  const floors=isSchool(p) && p.obs?.good?schoolRows(h):publicRows(p,h,Math.max(1,Math.min(p.massing.storeys,Math.round(h/3.2)))),fh=(h-(pitch?.3:1))/floors;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
@@ -165,10 +166,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     // On a slope keep a bay centred on the landing sampled by hallFloor.
     const count=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2)));
-    const n=e===front && g.hi-g.lo>.6 && count>=4?count|1:count,w=e.len/n,mid=Math.floor(n/2);
+    const n=e===front && (g.hi-g.lo>.6 || p.entryTower) && count>=4?count|1:count,w=e.len/n,mid=Math.floor(n/2);
     const main=e===front && (n>2 || (church || p.branch || p.clinic) && e.len>=8),service=!main && e.role==='rear' && e.len>9;
     const lobbyBank=main && school && grouped && e.len>12 && fh>=2.5 && !coveredAt(p,e,e.len/2);
-    const centre=main && (grouped && (church || lobbyBank) || p.clinic && n%2===1);
+    const centre=main && (p.entryTower || grouped && (church || lobbyBank) || p.clinic && n%2===1);
     const door=main?centre?e.len/2:w*(mid+.5):service?e.len*.12+.7:null;
     const half=lobbyBank?(e.len>24?3:2):centre?1.24:main?Math.min(w*.45,1.9):.95;
     // Return the projecting water table at each jamb, clear of the doors.
@@ -211,6 +212,10 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         if (!porch && g.hi-g.lo>.6) {
           const sill=sink.lastPane?.F===e.F && sink.lastPane.s===s?sink.lastPane.y:floor+.02;
           entranceSteps(sink,e,s,half,sill,tile);
+        }
+        if (p.entryTower) {
+          entry=entryTower(sink,e,p.entryTower,g.lo-.4,y,colour);
+          continue;
         }
         const fullPortico=porch && e.i===p.portalEdge && h>=4.9 && e.len>=12 && e.len<=24 && arch!=='pointed' && !hall.pieces.some(q=>!q.inferred);
         let hw=lobbyBank?Math.min(e.len*.38,5.55):fullPortico?Math.min(e.len*.42,7):porch?Math.min(e.len*.4,3.6):Math.min(w*.95,4.2);
@@ -259,7 +264,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         entry={s,hw,depth,frame,fascia,top:cap+fascia,porch:porch && !covered,lobbyBank};
         continue;
       }
-      if (grouped || (p.kind==='school' && i%5===4) || random()<.04) continue;
+      if (grouped || main && p.entryTower && Math.abs(s-door)<2.42+w*.39 || (p.kind==='school' && i%5===4) || random()<.04) continue;
       const lobby=p.clinic && main && k===0 && Math.abs(i-mid)===1;
       const sill=lobby?.86:p.clinic?1.25:.95;
       const ww=ribbon?w*.78:Math.min(1.7,w*.6),y=floor+k*fh+sill,hh=Math.min(lobby?2.05:1.75,fh-sill-.45);
@@ -288,7 +293,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     schoolWarning(sink,tile,{x,z,dirX:front.nx,dirZ:front.nz});
   }
   if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
-  if ((entry?.lobbyBank || p.clinic && entry) && name) {
+  if ((entry?.lobbyBank || entry?.tower || p.clinic && entry) && name) {
     // Place letters on the fascia itself, below any gable or upper sash.
     const ink=against(entry.frame,p.clinic?rgb('#102c48'):[.05,.06,.07]),y=entry.top-entry.fascia+.06;
     const h=lettering(sink,front.F,entry.s,y,entry.fascia-.12,name,ink,entry.hw*2-.42,entry.depth+.035,.14);
@@ -307,6 +312,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
 const CLADS={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** How a school's or an office wing's glass is grouped, by its years: tall pairs, walls of windows over coloured panels, bands, groups. */
 function groupLook(p,year,code) {
+  if (p.branch==='library' || p.b.kind==='library') return {style:1+(CLADS[code] ?? 0),bay:4.2};
   const k=p.seed%5,school=p.kind==='school',style=year<1948?1:year<1986?(school?k<3?11:2:k<3?2:11):k<2?2:1;
   return {style:style+(CLADS[code] ?? 0),bay:style===11?5.6:style===2?3.6:year<1948?3.1:4.2};
 }

@@ -1,3 +1,4 @@
+import {raisedEntry} from './town-fronts.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
@@ -725,6 +726,10 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
     const eligible=p.station?old || /\b(volunteer|vol|vfd)\b/i.test(stationName(p)):
       old && /\b(grange|town hall|village hall|community hall|lodge)\b/i.test(b.name);
     if (eligible && street && street.d<=22 && street.weight>.5) p.frontScreen=true;
+  }
+  if ((kind==='civic' || b.kind==='library') && p.obs?.dots && !p.clinic && !p.trade && !p.parts && !p.frontScreen) {
+    const e=mainFront(ringEdges(reg.ring,p)),tower=raisedEntry(p.obs,reg.frame,e);
+    if (tower && tower.cap>p.obs.ground+4.6) p.entryTower=tower;
   }
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];
