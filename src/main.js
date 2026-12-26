@@ -347,7 +347,7 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;entry=null;guessed=null;rehearsed=0;anyway=false;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;rehearsed=0;anyway=false;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov});
@@ -421,16 +421,15 @@ function guess() {
   if (guessed) {
     const p=guessed.start;
     if (!p || guessed.sure) return;
-    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) world.awaited=guessed.seen;
-    // The slow evening holds before the start is certain as it does after.
-    if (!guessed.cut && world.awaited && performance.now()-startedAt>LONG*1000) {guessed.cut=true;world.awaited=closeBy(world.awaited,p);}
+    if (!guessed.seen && (guessed.seen=tilesFrom(p,true))) waitFor(guessed.seen,p);
+    shorten(p);
     return;
   }
   const pass=guessed={},{source}=game.hud.map;
   const take=p=>{
-    pass.start=p;pass.seen=null;pass.cut=false;
+    pass.start=p;pass.seen=null;
     world.look=lookOf(poseOf({...p,y:0}),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(p);
+    waitFor(tilesOnFlat(p),p);
   };
   // The street lines are here first, by a second or two; the lanes of the same map say it as the finished ground will.
   if (source.works) source.streets(home.x,home.z,400).then(lines=>{
@@ -439,10 +438,19 @@ function guess() {
   });
   world.firstLanes(world.about(home.x,home.z)).then(({lanes,walks})=>{
     const p=guessed===pass && !arriveAt && roadStart(lanes,home,()=>({y:0,surface:'road'}),[],walks);
-    if (p?.y!==undefined && !(pass.start && Math.hypot(p.x-pass.start.x,p.z-pass.start.z)<15 && Math.cos(p.yaw-pass.start.yaw)>.995)) take(p);
+    if (p?.y!==undefined && !sameStart(p,pass.start)) take(p);
     if (p?.y!==undefined) pass.lanes={...p,at:Math.round(performance.now())};
   });
 }
+const sameStart=(a,b)=>Boolean(a && b) && Math.hypot(a.x-b.x,a.z-b.z)<15 && Math.cos(a.yaw-b.yaw)>.995;
+const slow=()=>performance.now()-startedAt>LONG*1000;
+/** The tiles the player waits for, seen from p: on a slow evening those close by, before the start is certain as after; and those that will tell it. */
+const waitFor=(keys,p)=>{
+  shortened=slow();
+  world.awaited=new Set([...(shortened?closeBy(keys,p):keys),...(arriveAt?[]:world.about(home.x,home.z))]);
+};
+const shorten=p=>{if (!shortened && slow() && world.awaited) waitFor(world.awaited,p);};
+let shortened=false;
 const closeBy=(keys,{x,z})=>new Set([...keys].filter(k=>gapTo(x,z,...k.split(',').map(Number))<NEAR_BY));
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
@@ -451,25 +459,27 @@ function enter() {
     return null;
   }
   if (entry) {
-    if (!entry.cut && performance.now()-startedAt>LONG*1000) {
-      entry.cut=true;
-      entry.tiles=closeBy(entry.tiles,arriveAt);
-    }
+    shorten(arriveAt);
+    if (world.awaited) entry.tiles=world.awaited;
     return entry;
   }
   if (!guessed?.sure) {
     // Known before it was guessed (a place seen before), or guessed wrong: the order of work follows it at once.
-    guessed={start:guessed?.start ?? null,lanes:guessed?.lanes ?? null,sure:true};
+    const start=guessed?.start ?? null,same=sameStart(arriveAt,start);
+    guessed={start,lanes:guessed?.lanes ?? null,sure:true,same,seen:same?guessed.seen:null};
     world.look=lookOf(poseOf(arriveAt),settings.fov,camera.aspect);
-    world.awaited=tilesOnFlat(arriveAt);
+    if (!same || !world.awaited) waitFor(tilesOnFlat(arriveAt),arriveAt);
   }
   const tiles=tilesFrom(arriveAt);
   if (!tiles) {
-    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) world.awaited=guessed.seen;
+    if (!guessed.seen && (guessed.seen=tilesFrom(arriveAt,true))) waitFor(guessed.seen,arriveAt);
+    shorten(arriveAt);
     return null;
   }
-  world.awaited=tiles;
-  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles};
+  // Once the wait has been cut short it does not grow again: a tile more that the true start shows comes in as late ones do.
+  const known=shortened && guessed.same?world.awaited:null;
+  waitFor(known?new Set([...tiles].filter(k=>known.has(k))):tiles,arriveAt);
+  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:world.awaited};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -568,13 +578,15 @@ canvas.addEventListener('webglcontextrestored',()=>{
 // --- loading -----------------------------------------------------------------
 // Shaders are linked in the background while the place is built, a few at a time, then all that is left when all of it stands.
 let sentAt=0,warmed=null,linking=0;
-const LINKS=Math.max(2,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
+const LINKS=Math.max(3,Math.min(4,Math.floor((navigator.hardwareConcurrency || 4)/4)));
 function warm(now) {
   if (warmed) return;
   // The vehicle tiers are made first (not at boot, which holds up the place's opening): their programs are linked while the place is made.
   game.fleet.prime?.();
   prepareWith(view,scene,camera,calm);
-  if (!prepareLoading(LINKS) && !prepareState().waiting) rehearse(now);
+  // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
+  // hundreds were left when the last tile stood.
+  if (!prepareLoading(LINKS,Math.max(5,frameTime*300)) && !prepareState().waiting) rehearse(now);
   if (now-sentAt>2500) {sentAt=now;view.send();}
 }
 // The first picture took three seconds: each program's first use, the buffers and pictures of all that stands, and the shadow maps, all in

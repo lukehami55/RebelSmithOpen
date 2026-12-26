@@ -98,15 +98,17 @@ export function chooseWorker(tx,tz,loads,homes,limit,slack=1) {
 /**
  * While the player waits: the tile to be handed to another worker, or null. Neighbours go to one worker, who holds their sources; but a
  * tile is many seconds of work on a busy machine, and the last of three on one worker holds the player up while the others have done.
- * Only one whose sources are still on their way, and not twice. jobs: all under way; moved: keys handed on before.
+ * Only one lately asked for, whose sources are still on their way (later, all it has read already is read anew, which takes as long as the
+ * wait), and not twice. jobs: all under way; moved: keys handed on before.
  */
-export function overfull(jobs,workers,moved) {
+const LATELY=15000; // ms
+export function overfull(jobs,workers,moved,now) {
   const loads=Array(workers).fill(0),mine=jobs.filter(j=>j.worker>=0 && j.stage!=='done');
   for (const j of mine) loads[j.worker]++;
   const most=Math.max(...loads);
   if (most-Math.min(...loads)<2) return null;
   let last=null;
-  for (const j of mine) if (loads[j.worker]===most && /sent|fetch/.test(j.stage) && !moved.has(j.key) && !(last?.gap>=j.gap)) last=j;
+  for (const j of mine) if (loads[j.worker]===most && /sent|fetch/.test(j.stage) && now-j.at<LATELY && !moved.has(j.key) && !(last?.gap>=j.gap)) last=j;
   return last;
 }
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;

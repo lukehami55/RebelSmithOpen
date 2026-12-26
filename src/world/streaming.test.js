@@ -164,14 +164,15 @@ test('work goes to the least busy worker, and home when that costs nothing',()=>
 });
 
 test('while the player waits a worker with two tiles more than another hands its furthest on, once, and only before its sources are here',()=>{
-  const job=(key,worker,gap,stage='fetch')=>({key,worker,gap,stage}),moved=new Set();
+  const job=(key,worker,gap,stage='fetch')=>({key,worker,gap,stage,at:0}),moved=new Set();
   const jobs=[job('a',0,0),job('b',0,40),job('c',0,300),job('d',1,90),job('e',2,120)];
-  assert.equal(overfull(jobs,3,moved).key,'c');
+  assert.equal(overfull(jobs,3,moved,5000).key,'c');
   moved.add('c');
-  assert.equal(overfull(jobs,3,moved).key,'b');
+  assert.equal(overfull(jobs,3,moved,5000).key,'b');
   jobs[1].stage='evidence';
-  assert.equal(overfull(jobs,3,moved).key,'a');
-  assert.equal(overfull(jobs.slice(1),3,moved),null,'two and one are even enough');
+  assert.equal(overfull(jobs,3,moved,5000).key,'a');
+  assert.equal(overfull(jobs,3,moved,20000),null,'not one that has had its time to read');
+  assert.equal(overfull(jobs.slice(1),3,moved,5000),null,'two and one are even enough');
   assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3),1);
   assert.equal(chooseWorker(4,4,[0,1,2],new Map([[blockOf(4,4),1]]),3,0),0,'then neighbours need not go to one worker');
 });
@@ -200,7 +201,7 @@ test('during loading a worker can start the next batch while finished tiles awai
   assert.ok(sent.every(m=>!m.allow));
 });
 
-test('while the player waits, the tiles they wait for have the line to themselves until their sources are here',()=>{
+test('while the player waits, the tiles they wait for have the line and the workers to themselves until they are made',()=>{
   const sent=[],w=Object.assign(Object.create(World.prototype),{
     radius:640,latency:7,anchors:[],tiles:new Map(),pending:new Map(),failed:new Map(),wantedAt:new Map(),homes:new Map(),
     workers:[{postMessage:m=>m.type==='load' && sent.push(m)},{postMessage:m=>m.type==='load' && sent.push(m)}],depth:3,queue:[],shelf:{take(){}},scout(){},
@@ -214,7 +215,10 @@ test('while the player waits, the tiles they wait for have the line to themselve
   assert.deepEqual([...w.pending.keys()].sort(),[kept.key,'2,1'].sort());
   for (const p of w.pending.values()) p.stage='evidence';
   w.plan(still);
-  assert.equal(w.pending.size,6,'their sources are here: the others may ask');
+  assert.equal(w.pending.size,2,'they are being made: every core is theirs');
+  for (const p of w.pending.values()) p.stage='done';
+  w.plan(still);
+  assert.equal(w.pending.size,6,'they are made: the others may ask');
   w.pending.clear();
   w.failed.set(kept.key,{count:2,at:performance.now()});w.failed.set('2,1',{count:2,at:performance.now()});
   w.plan(still);

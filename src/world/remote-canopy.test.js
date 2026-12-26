@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {serveCanopy} from './remote-canopy.js';
+import {Turns} from './turns.js';
 import {buildSite} from '../gen/vegetation/site.js';
 import {canopyFrom} from '../gen/vegetation/read.js';
 import {imagerySampler} from '../data/imagery.js';
@@ -36,4 +37,17 @@ test('scout transfers repeatable canopy results without detaching photos or site
     assert.deepEqual(answer.canopy.layers,layers);
     for (const k of ['seg','depth','crowns']) assert.deepEqual(answer.canopy[k],expected[k]);
   }
+});
+
+test('the scout reads the crowns of the tile wanted soonest first, whoever asked first, and none that was given up',async()=>{
+  const turns=new Turns(),busy={tx:0,tz:0},order=[],port={postMessage:m=>order.push(m.id)};
+  turns.player={x:0,z:0,vx:0,vz:0,deadlines:new Map([['3,0',-30]])};
+  await turns.take(busy);
+  serveCanopy(port,()=>({imagery:{retained:()=>null}}),turns);
+  const ask=(id,tx)=>port.onmessage({data:{id,bounds:[tx*256,0,(tx+1)*256,256],keys:['0,0']}});
+  const all=[ask(1,1),ask(2,9),ask(3,3),ask(4,2)];
+  port.onmessage({data:{cancel:4}});
+  turns.give(busy);
+  await Promise.all(all);
+  assert.deepEqual(order,[3,1,2]);
 });

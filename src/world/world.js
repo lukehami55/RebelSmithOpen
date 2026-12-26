@@ -270,6 +270,13 @@ export class World {
     this.reveal.update(x,z,idle);
     this.stream.frame(start,performance.now(),this.renderer);
   }
+  /** Is any tile the player waits for still to be made? Until then nothing is made that they do not wait for: on a busy machine twenty
+   *  such tiles took the cores, the memory and the scout's time from the last three. */
+  get owed() {
+    if (!this.quick || !this.awaited) return false;
+    for (const k of this.awaited) if (!this.tiles.has(k) && this.pending.get(k)?.stage!=='done' && !((this.failed.get(k)?.count ?? 0)>1)) return true;
+    return false;
+  }
   /** Deadlines (arrival.js) that put the awaited tiles before all others, nearest first. */
   first(x,z) {
     if (this.firstOf!==this.awaited) {
@@ -317,15 +324,15 @@ export class World {
     this.beyond=beyond;
     for (const key of this.wantedAt.keys()) if (!listed.has(key) && !this.pending.has(key)) this.wantedAt.delete(key);
     for (const [key,f] of this.failed) if (!listed.has(key) && now-f.at>LIMIT) this.failed.delete(key);
-    const only=this.quick && this.awaited,early=p=>/sent|fetch/.test(p.stage);
-    // All that the line and the workers can do is done for the tiles the player waits for, until the last of these has its sources
+    const only=this.quick && this.awaited;
+    // All that the line and the workers can do is done for the tiles the player waits for, until the last of these is made
     // and the far country of the first view stands.
-    const held=only && (this.patching || [...only].some(k=>!this.tiles.has(k) && !((this.failed.get(k)?.count ?? 0)>1) && (!this.pending.has(k) || early(this.pending.get(k)))));
+    const held=only && (this.patching || this.owed);
     if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && !/build|done/.test(p.stage)) this.cancel(p,'not awaited',player);
     // Only what the player waits for is under way now: spread evenly, before its sources are here.
     if (!held) this.moved=null;
     else if ([...only].every(k=>this.tiles.has(k) || this.pending.has(k))) {
-      const job=overfull([...this.pending.values()],this.workers.length,this.moved ??= new Set());
+      const job=overfull([...this.pending.values()],this.workers.length,this.moved ??= new Set(),now);
       if (job) {this.moved.add(job.key);this.cancel(job,'handed on',player);}
     }
     const open=list.filter(t=>{
@@ -371,7 +378,7 @@ export class World {
     }
     // What the first view shows has the line to itself until its sources are here, or while a slow service is all that it waits for.
     const spare=held && this.idles>2;
-    if (spare || !this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage))) this.scout(player,now,spare?4:20);
+    if (spare || !held && (!this.quick && !this.look || !list.some(t=>t.eta<UNSHOWN && !this.tiles.has(t.key) && !/evidence|build|done/.test(this.pending.get(t.key)?.stage)))) this.scout(player,now,spare?4:20);
     // Letting go costs a little too: one tile a frame, unless they pile up.
     const away=(tx,tz)=>Math.min(gapTo(x,z,tx,tz),gapTo(here.x,here.z,tx,tz));
     const stale=[],resting=[];

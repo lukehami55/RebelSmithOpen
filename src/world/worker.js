@@ -302,7 +302,7 @@ self.onmessage=({data})=>{
   else if (data.type==='photoClient') {photoScout=true;servePhotos(served('photos',data.port),()=>source);}
   else if (data.type==='lidar') attachLidar(data.port);
   else if (data.type==='canopy') attachCanopy(data.port);
-  else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source);
+  else if (data.type==='canopyClient') serveCanopy(served('crowns',data.port),()=>source,turns);
   else if (data.type==='detail') detail(data);
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
