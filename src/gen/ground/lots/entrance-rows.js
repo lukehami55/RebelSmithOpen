@@ -62,14 +62,22 @@ function repeat(peaks) {
   return best;
 }
 
+// A row can cross a seam with its door well into the other tile. Test
+// a box enclosing both searches (including turns), centred 16 m out.
+// Its furthest edge stays within the 64 m halo from the door.
+export function reachesTile(tile,door) {
+  const [w,n,e,s]=tile.bounds;
+  const x=door.x+16*door.dirX,z=door.z+16*door.dirZ;
+  return x>=w-40 && x<=e+40 && z>=n-40 && z<=s+40;
+}
+
 export function entranceRows(tile,open,occupied) {
   const out=[],image=tile.imagery;
   if (!image?.blocks || !tile.buildingPlan?.frontage?.length) return out;
   for (const {door,id,kind,engineApron} of tile.buildingPlan.frontage) {
     if (!door || engineApron || !/^(civic|church|school|mainstreet|office|hotel|pad|retail|strip)$/.test(kind)) continue;
     const {x,z,dirX,dirZ}=door;
-    const [w,n,e,s]=tile.padded;
-    if (x<w+45 || x>e-45 || z<n+45 || z>s-45 || occupied(x+dirX*12,z+dirZ*12,16)) continue;
+    if (!reachesTile(tile,door) || occupied(x+dirX*12,z+dirZ*12,16)) continue;
     const candidates=[];
     // A short wall need not be exactly parallel to the paint.
     for (const turn of [0,-.12,.12]) {

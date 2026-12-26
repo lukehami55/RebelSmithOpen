@@ -1,3 +1,4 @@
+import {reachesTile} from './entrance-rows.js';
 import {occupied} from './read-lot.js';
 import {fitRows,rowRead} from './row-fit.js';
 
@@ -12,8 +13,7 @@ export function inventoryRows(tile,open) {
     // identified only from a nearby pin needs independent evidence.
     if (p.premises!=='dealer' || p.trade!=='dealer' || !p.door) continue;
     const {x,z,dirX,dirZ}=p.door;
-    const [w,n,e,s]=tile.padded;
-    if (x<w+42 || x>e-42 || z<n+42 || z>s-42) continue;
+    if (!reachesTile(tile,p.door)) continue;
     const rows=[],rgb=[0,0,0];
     // The road can turn away from the glass at either end.
     for (const turn of [0,-.22,.22]) {

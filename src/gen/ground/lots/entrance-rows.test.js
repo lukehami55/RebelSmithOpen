@@ -131,3 +131,25 @@ test('blue asphalt along a pale island is not a solid row of parked cars',()=>{
   image.color=(x,z,out)=>out.fill(x< -4?136:Math.abs(x)<1?205:48);
   assert.equal(occupied(p,true,image),1);
 });
+
+test('both tiles recover the same bank when the entrance is across the seam',()=>{
+  for (const dealer of [false,true]) {
+    const {t,front}=scene();
+    const color=t.imagery.color;
+    if (dealer) {
+      front.trade=front.premises='dealer';
+      t.imagery.color=(x,z,out)=>out.fill(Math.abs(x-25)<2.2 && Math.abs(z)<12 &&
+        Math.abs(z-Math.round(z/2.8)*2.8)<.9?45:154);
+    } else t.imagery.color=(x,z,out)=>color(x-20,z,out);
+    const edge=dealer?25:28;
+    const bank=(west)=>{
+      t.bounds=[west,-128,west+256,128];
+      t.padded=[west-64,-192,west+320,192];
+      return dealer?inventoryRows(t,yes):entranceRows(t,yes,no);
+    };
+    const left=bank(edge-256);
+    assert.ok(left.length);
+    assert.deepEqual(bank(edge),left);
+    assert.deepEqual(bank(edge+256),[]);
+  }
+});
