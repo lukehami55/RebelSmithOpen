@@ -4,6 +4,7 @@
 // the roof above go white together and nothing swims. One comparison a pixel while there is no snow anywhere in sight.
 import {env} from './environment.js';
 import {leanable} from './season-variants.js';
+import {look} from '../core/look.js';
 
 export const KINDS={road:1,lot:2,walk:3,roof:4,thing:5,land:6,wall:7,car:8,bank:9,paint:10,deck:11,marks:12};
 /** Lets a Lambert or Standard material take the season. Call before its first use. */
@@ -13,6 +14,8 @@ export function seasonal(material,kind) {
   return leanable(material);
 }
 
+// ?look=leaves: drawn as leaves (ground-materials.js) they lie as drifts; the flat specks do not bear being that thick.
+const DRIFTS=look.has('leaves');
 const FIELD=/* glsl */`
 float snHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float snNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -161,7 +164,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       #endif
       sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
-      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.012+leafDrift(sAt.xz)*(.2*(1.-smoothstep(.0,1.4,seasonEdge))+1.2*(1.-smoothstep(.05,.25+.6*snNoise(sAt.xz*1.3+5.),seasonEdge))))*(1.-sCover));
+      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.012+leafDrift(sAt.xz)*(.2*(1.-smoothstep(.0,1.4,seasonEdge))+1.2*(1.-smoothstep(.05,.25+.6*snNoise(sAt.xz*1.3+5.),seasonEdge)))':'.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover));
     #elif SEASON == 3
       // Shovelled, by some more than others.
       float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
@@ -173,7 +176,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       // Curb and gutter: the bank the plow leaves.
       sCover=snowCover(sLie,.5+(sField-.5)*.7,sN.y,-.2)*smoothstep(.16,.42,sField+sLie*.3);
       sDirt=(.12+.5*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
-      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(.1+1.1*leafDrift(sAt.xz)*smoothstep(.1,.5,snNoise(sAt.xz*1.3+5.)))*(1.-sCover)*smoothstep(.6,.9,sN.y));
+      if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.1+1.1*leafDrift(sAt.xz)*smoothstep(.1,.5,snNoise(sAt.xz*1.3+5.))':'.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover)*smoothstep(.6,.9,sN.y));
     #elif SEASON == 4
       // South-facing pitches shed first during thaw. Keep level roofs and the shaded pitch cooler.
       float sMelt=sWet.x*max(0.,sN.z);
