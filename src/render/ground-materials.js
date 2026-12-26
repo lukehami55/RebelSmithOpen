@@ -640,7 +640,8 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
       }`);
-  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon.
+  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon. That is seen
+  // slantwise and far off: before the wheels one looks down between the stones, and no photograph has a sheen there.
   if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
     #if NUM_DIR_LIGHTS > 0
     {
@@ -648,7 +649,9 @@ export function groundProgram(program,kind) {
       vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
       float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
       vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
-      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
+      float slant=(1.-nv)*(1.-nv);slant*=slant;
+      float gloss=.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*slant;gloss/=1.+gloss/(.02+.12*slant);
+      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
     }
     #endif`);
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
