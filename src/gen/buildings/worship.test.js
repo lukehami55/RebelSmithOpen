@@ -6,6 +6,8 @@ import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
+import {finishOf} from './finishes.js';
+import {WALL} from './style.js';
 import {archStyle} from './sanctuary.js';
 import {horizonTops} from './parts-horizon.js';
 
@@ -24,7 +26,7 @@ for (const [e,tradition,top] of [
   [{kind:'church',places:[{category:'christian_place_of_worship',name:'LDS Ward'}]},'lds','spire'],
   [{denomination:'jehovahs_witnesses',kind:'church'},'witness','flat'],
   [{denomination:'jehovahs_witness',religion:'christian'},'witness','flat'],
-  [{kind:'church',name:"Kingdom Hall of Jehovah’s Witnesses"},'witness','flat'],
+  [{kind:'church',name:"Kingdom Hall of Jehovahâ€™s Witnesses"},'witness','flat'],
   [{religion:'christian'},'christian','cross'],
   [{category:'church_cathedral'},'christian','cross'],
   [{building:'chapel'},'christian','cross'],
@@ -238,4 +240,12 @@ test('a compact, flat-roofed hall has a centred door on the public wall',()=>{
   assert.ok(Math.abs(p.door.x)<.01 && Math.abs(p.door.z+11)<.01);
   assert.deepEqual(generateBuildings(t).meta.errors,[]);
   assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
+});
+
+test('a bright rural roof can suggest boards but a street corner keeps its wall',()=>{
+  const t=fixture({kind:'church',height:8},14,22),p=t.buildingPlan.buildings[0];
+  const wall=(seen,corner)=>finishOf({...p,seen,corner,apron:null,f:{...p.f,near:{...p.f.near,count:2}}}).finish.church;
+  const bright=[.5,.5,.5];
+  assert.equal(wall(bright,[]).code,WALL.lap);
+  assert.deepEqual(wall(bright,[1]),wall(null,[1]));
 });

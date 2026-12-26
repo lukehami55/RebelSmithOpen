@@ -41,10 +41,13 @@ function civicWall(p,finish,stated) {
   const small=p.f.area<700 && !(p.obs?.good && p.obs.flat);
   const tower=p.obs?.peaks?.some(q=>q.y-p.obs.ground>17);
   const open=p.f.near?.count<8,bright=p.seen && luminance(p.seen)>.19;
+  // A pale roof alone cannot turn an urban brick wall into white boards.
+  // Reserve that inference for a detached chapel in its own grounds.
+  const grounds=small && open && !p.corner?.length && !p.apron && !tower;
   const boards=north?.68:mid?.36:west?.44:.27;
   if (tower && (north || mid) && (!small || !open)) {
     finish.church=mid && random()<.4?{code:WALL.brick,colour:rgb('#c9b48b')}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)};
-  } else if (small && random()<boards+(open?.16:0)+(bright || p.tint?.cool?.15:0)) {
+  } else if (grounds && (bright || p.tint?.cool && random()<boards)) {
     finish.church={code:WALL.lap,colour:WALLS.siding[0]};
   } else if (!west && !north && !mid && !small && random()<.78) {
     finish.church={code:WALL.brick,colour:pick(random,random()<.32?WALLS.brickTan:WALLS.brick)};
