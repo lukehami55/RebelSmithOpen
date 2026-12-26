@@ -73,13 +73,14 @@ class Slot {
       this.doubt ||= now;
       if (now-this.doubt>GRACE) return true;
     } else this.doubt=0;
-    const beats=this.beat && now-this.beat<3*BEAT;
+    const beats=this.beats(now);
     for (const job of this.jobs.values()) if (now-job.at>SILENCE) {
       if (!beats || job.message.type!=='load') return true;
       this.again(job,now);
     }
     return false;
   }
+  beats(now) {return Boolean(this.beat) && now-this.beat<3*BEAT;}
   /** One tile got stuck in a worker that is well: it alone is begun anew, not all that the worker has in hand. */
   again(job,now) {
     const {key,mend}=job.message;
@@ -112,7 +113,6 @@ export class GenerationPool {
     this.tiles=Array.from({length:tiles},(_,i)=>new Slot(this,'tile'+i));
     this.distance=Array.from({length:distance},(_,i)=>new Slot(this,'distance'+i));
     for (const slot of this.tiles) this.connect(slot);
-    this.extra=[];
     for (const slot of this.distance) this.keeps(slot);
     this.restarts=this.repeats=0;
   }
@@ -128,19 +128,10 @@ export class GenerationPool {
     for (const [type,client] of this.channels) {
       const line=new MessageChannel();
       slot.worker.postMessage({type,port:line.port1},[line.port1]);
-      this.scout.worker.postMessage({type:client,port:line.port2,extra:this.extra?.includes(slot) ?? false},[line.port2]);
+      this.scout.worker.postMessage({type:client,port:line.port2},[line.port2]);
     }
   }
-  /** More workers for tiles while a player waits to be let in (world.js); dismiss() lets them go, and the memory they hold. */
-  hire(n) {
-    for (const slot of this.extra=Array.from({length:n},(_,i)=>new Slot(this,'extra'+i))) this.connect(slot);
-    return this.extra;
-  }
-  dismiss() {
-    for (const slot of this.extra) slot.terminate();
-    this.extra=[];
-  }
-  get slots() {return [...this.tiles,...this.extra,...this.distance,...this.scouts];}
+  get slots() {return [...this.tiles,...this.distance,...this.scouts];}
   /** Every tile worker has been started again and again without a word from it: their file does not arrive. */
   get broken() {return this.tiles.every(s=>s.retries>3);}
   /** The player asks for a place, perhaps again: no more waiting between tries. */
@@ -152,21 +143,23 @@ export class GenerationPool {
     this.retry();
   }
   check(now) {
+    // Tile workers that are well are not ended when it is the scout that has to be replaced: they drop what they had asked of it.
     // The scout reports stats every second, even when only serving photos.
     // Its old ports may have outstanding promises inside the tile workers.
     const scout=this.scout.stalled(now) || (this.scout.worker && now-this.scout.last>SILENCE);
-    const all=[...this.tiles,...this.extra],tiles=scout?all:all.filter(s=>s.stalled(now));
+    const tiles=scout?this.tiles:this.tiles.filter(s=>s.stalled(now));
     const restart=[...this.distance.filter(s=>s.stalled(now))];
     // Only the photo scout has serving ports and a periodic heartbeat.
     if (this.scouts[1]?.stalled(now)) restart.push(this.scouts[1]);
     if (scout) restart.push(this.scout);
     if (scout || this.scout.worker) restart.push(...tiles);
     if (!restart.length) return;
-    for (const slot of restart) {slot.terminate();slot.start();}
+    const well=new Set(scout?tiles.filter(s=>s.worker && !s.stalled(now) && s.beats(now)):[]);
+    for (const slot of restart) if (!well.has(slot)) {slot.terminate();slot.start();}
     for (const slot of this.distance) if (restart.includes(slot)) this.keeps(slot);
     // Install all ports before reset (which establishes the scout's visit).
     if (this.scout.worker) for (const slot of tiles) this.connect(slot);
     for (const slot of restart) slot.replay(now);
-    this.restarts+=restart.length;
+    this.restarts+=restart.length-well.size;
   }
 }
