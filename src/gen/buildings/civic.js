@@ -154,9 +154,14 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   const school=isSchool(p),church=hall && p.worship?.top==='cross',arch=church && archStyle(p);
   const year=p.f.year || p.built?.year || 1970,look=church || p.kind==='school' || p.branch || p.clinic && A>1000 || A>620 && !p.clinic && seed%3?groupLook(p,year,code):null;
   for (const e of edges) {
-    plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     const grouped=look && e.len>7 && fh>=(school?2.5:2.7) && [.1,.35,.65,.9].every(k=>tile.height(...e.at(e.len*k,.4))<floor+.5);
-    if (!grouped) wallQuad(sink,e,0,e.len,floor,top,code,colour,seed,{top,floor});
+    // On level ground raise the existing plinth to meet the water table.
+    // Keep the stepped foundation on slopes and the full grouped window grid.
+    const skirt=!grouped && p.finish.skirt && floor-g.lo<.65;
+    const sill=skirt?floor+.63:floor;
+    if (skirt) wallQuad(sink,e,0,e.len,g.lo-.6,sill,WALL.stone,p.finish.skirt,seed,{top,floor});
+    else plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
+    if (!grouped) wallQuad(sink,e,0,e.len,sill,top,code,colour,seed,{top,floor});
     if (!pitch) copingEdge(sink,e,top,scale(trim,.8),{h:.3,o:.05});
     // On a slope keep a bay centred on the landing sampled by hallFloor.
     const count=Math.max(1,Math.round(e.len/(ribbon?4.2:3.2)));
