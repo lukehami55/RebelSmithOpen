@@ -138,7 +138,7 @@ export const TURN=`
 vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   float c=floor(code),r=fract(code);
   // Not turned, in full leaf, no blossom: every step below gives back the leaf as it is.
-  if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0.) return leafy;
+  if (c<.5 || s.y<=0. && s.x>=.9 && uBloom<=0. && uLeaf>=1.) return leafy;
   float flush=clamp(.65*patchy+.95*(ao-.68),-1.,1.);
   float gold=clamp(r-.28*flush,0.,1.);
   // Dull, as a whole crown is: beside the bright leaves of a close-up it holds shade, brown edges and leaves still green. Among red
@@ -151,7 +151,9 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float ao) {
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
   // What an oak or a beech still holds by midwinter the weather has bleached to straw and buff.
   if (c==4.) turned=mix(turned,vec3(.45,.27,.15)*light*1.15,(1.-uLeaf)*(1.-s.x)*.9);
-  turned=mix(turned*mix(vec3(1.22,1.16,.72),vec3(1.),smoothstep(.2,.9,s.x)),turned,step(.05,uAutumn));
+  // Young leaves are thin and yellow-green, on every tree of the place until weeks after it is full, on the early ones first.
+  float young=(1.-step(.05,uAutumn))*max(1.-smoothstep(.2,.9,s.x),smoothstep(1.,.955,uLeaf)*(.6+.4*r));
+  turned*=mix(vec3(1.),vec3(1.05,1.04,.73),young);
   if ((c==5. || c==6.) && uBloom>0.) turned=mix(turned,(c==6.?vec3(.78,.46,.56):vec3(.8,.8,.74))*(.72+.27*flush),uBloom*smoothstep(-.2,.5,flush+.3));
   return turned;
 }

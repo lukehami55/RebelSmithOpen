@@ -16,6 +16,7 @@ const MADE=new WeakMap();
 /**
  * (x,z) -> metres inside mown ground (negative outside), or null where the map cannot say. tile.vectors as read by data/vectors.js.
  * .town(x,z): 0..1, whether people live or work here.
+ * .home(x,z): the same metres where only yards and kept grounds count, not the strip beside a road: what grows there the photograph says.
  * dry: country where grass needs a hose. A yard is kept a few steps from the house, and the brush beyond comes down to the road.
  */
 export function mownOf(vectors,bounds,dry=false) {
@@ -44,6 +45,7 @@ function lattice(vectors,[w,n,e,s],dry) {
   for (const p of vectors.pitches ?? []) if (p.box) stamp(p.box,KEPT+far,(x,z)=>KEPT-gap(p.box,x,z));
   for (const p of vectors.golf ?? []) if (p.box && /green|tee|fairway/.test(p.kind)) stamp(p.box,KEPT+far,(x,z)=>KEPT-gap(p.box,x,z));
   for (const b of homes) if (b.box && !(b.minHeight>1) && !(b.area<30)) stamp(b.box,ZONED+far,(x,z,k)=>{const off=gap(b.box,x,z);if (off<ZONED) town[k]=1;return (dry?WATERED:lived[k]?ZONED:HOME)-off;});
+  const home=data.map(v=>Math.max(-far,Math.min(KEPT,v)));
   for (const r of vectors.roads ?? []) {
     const half=HALF[r.cls];
     if (!half || r.bridge || r.tunnel) continue;
@@ -61,7 +63,7 @@ function lattice(vectors,[w,n,e,s],dry) {
     const u=x/STEP-i0,v=z/STEP-j0,i=Math.max(0,Math.min(cols-2,Math.floor(u))),j=Math.max(0,Math.min(rows-2,Math.floor(v))),a=Math.max(0,Math.min(1,u-i)),b=Math.max(0,Math.min(1,v-j)),k=j*cols+i;
     return (data[k]*(1-a)+data[k+1]*a)*(1-b)+(data[k+cols]*(1-a)+data[k+cols+1]*a)*b;
   };
-  return Object.assign(read(data),{town:read(town)});
+  return Object.assign(read(data),{town:read(town),home:read(home)});
 }
 
 const gap=([a,b,c,d],x,z)=>Math.hypot(Math.max(a-x,0,x-c),Math.max(b-z,0,z-d));
