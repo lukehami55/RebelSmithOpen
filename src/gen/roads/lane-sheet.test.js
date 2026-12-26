@@ -22,7 +22,7 @@ test('every lane carries a ribbon measured from the middle of its own traffic',(
   for (const q of row.filter(q=>q.k>0)) assert.ok(q.side>1.2 && q.side<2.6,`side ${q.side}`);
   assert.ok(row.some(q=>q.what&SHEET.joint) && row.some(q=>!(q.what&SHEET.joint)));
   // Four lanes, four numbers: no two side by side are patched alike.
-  assert.equal(new Set(row.filter(q=>q.k>0 && !(q.what&SHEET.shoulder)).map(q=>Math.floor(q.what/SHEET.lane))).size,4);
+  assert.equal(new Set(row.filter(q=>q.k>0 && !(q.what&SHEET.shoulder)).map(q=>Math.floor(q.what/SHEET.lane)&3)).size,4);
 });
 
 test('two tiles that share a street lay the same pattern on it',()=>{
@@ -35,10 +35,15 @@ test('two tiles that share a street lay the same pattern on it',()=>{
   for (const x of [75,80.5,87]) assert.ok(Math.abs(at(west,x)-at(east,x))<1e-3);
 });
 
+test('how cracked a street is goes with every corner of it, and lanes and stone stay readable beside it',()=>{
+  const edge=road({lanes:4});edge.cracked=3;
+  for (const q of corners(sheet(edge))) assert.ok(Math.floor(q.what/SHEET.state)===3 && !(q.what&SHEET.make) && q.what<256);
+});
+
 test('a concrete street is told apart from asphalt, and the pavement\'s age is filled in afterwards',()=>{
   const slab=sheet(road({lanes:2,surface:'concrete'})),plain=sheet(road({lanes:2}));
-  assert.ok(corners(slab).every(q=>q.what&SHEET.slab));
-  assert.ok(corners(plain).every(q=>!(q.what&SHEET.slab)));
+  assert.ok(corners(slab).every(q=>(q.what&SHEET.make)===SHEET.slab));
+  assert.ok(corners(plain).every(q=>!(q.what&SHEET.make)));
   const before=[...plain.color];
   sheetAge(plain,cover(.8));
   const n=plain.color.length/4;
