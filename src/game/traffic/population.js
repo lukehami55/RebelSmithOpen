@@ -3,6 +3,7 @@
 // and only ever where nobody can see a car appear or go.
 import {capacityOf,densityOf,flowOf,pickType,weekendNow,laneContext} from './demand.js';
 import {onRound,roundShare,schoolShare} from './rounds.js';
+import {SPECS} from '../vehicles/specs.js';
 import {discOverlap} from '../physics/shapes.js';
 
 const CHECK=1.2; // seconds between looks at a lane
@@ -19,7 +20,7 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       lane.useAt=index.rebuilt;
     }
     if (onRound(lane)) {
-      const h=hour(),r=R(),school=lane.busStops?0:schoolShare(h,weekend);
+      const h=hour(),r=R(),school=!SPECS.schoolbus || lane.busStops?0:schoolShare(h,weekend); // none until they have a body of their own
       if (r<school) return 'bus';
       if (r<school+roundShare(h,weekend)) return 'van';
     }
