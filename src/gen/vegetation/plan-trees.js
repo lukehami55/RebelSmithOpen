@@ -1,6 +1,6 @@
 // Plan: observations -> tree pieces. Priority: LiDAR crowns, mapped trees and rows,
 // crowns found in the photo, then the region's ordinary habit where nothing is known.
-import {hashPoint,rng} from '../../core/rng.js';
+import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {anchorOf,toAnchor,fromAnchor} from '../../core/anchor.js';
 import {lengthOf,samples} from '../../core/line.js';
@@ -9,8 +9,9 @@ import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
-import {atWoodEdge} from './wood-edge.js';
-import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,PALMS,PINES,SPECIES} from './species.js';
+import {atWoodEdge,closedOn,overgrown,rimAt} from './wood-edge.js';
+import {mownOf} from '../ground/mown.js';
+import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
 const hash01=(x,z,salt)=>hashPoint(x,z,salt)/4294967296;
@@ -33,6 +34,11 @@ function rowEnds(tile) {
   return index;
 }
 
+/** Forms that rise on a few steep limbs and arch over: broad at the top only. Few old crowns that are wide all the way down are of these. */
+const VASE=new Set(['elm','silvermaple']);
+/** Radius over height of a kind as it is modelled. */
+const spread=species=>{const [h,r]=FORM_SIZE[SPECIES[species][0]];return r/h;};
+
 function atRowEnd(ends,site,x,z,radius) {
   const bed=ends.nearest(x,z,5)?.bed;
   if (!bed) return null;
@@ -48,7 +54,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   // Thorn woods are brush grown tall: leaves from the ground up, no clean stems.
   const thorny=palette.stand?.thorn>.4;
-  const ends=measured && rowEnds(tile);
+  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
   const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
@@ -100,6 +106,11 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     // In the open too, what grew by itself is of the wild kinds of the place: no crape myrtle on a road bank, and in thorn country mesquite.
     const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
     species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    // Much wider than its kind grows, the survey says: it stood in the open for a hundred years, and is of a kind that spreads there.
+    if (!named && source==='lidar' && height>=8 && !cramped && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]) && radius/height>(VASE.has(SPECIES[species][0])?.95:1.18)*spread(species)) {
+      const wide=local.broad.filter(([s])=>spread(s)>Math.max(.39,spread(species)) && SPECIES[s][4]>=height*.8).map(([s,w])=>[s,VASE.has(SPECIES[s][0])?w*.25:w]);
+      if (wide.length) species=weighted(random,wide);
+    }
     if (native) species=inStand(species,height,!canopy || atWoodEdge(canopy,x,z,2.5,7),hash01(...fixedOf(x,z,tile.origin),225));
     // Purple foliage was bred: it stands where someone planted it. Anywhere else the crown was dry or in shade.
     if (finish==='purple' && !(managed && PURPLE.has(species))) finish=wooded?'mid':'drought';
@@ -133,7 +144,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       if (!height) {size.scaleY*=(1+k)/2;size.height*=(1+k)/2;}
     }
     // The outer trees of a wood have the light from the side: they keep their limbs down to the brush.
-    const outer=wooded && canopy && atWoodEdge(canopy,x,z,size.radius+1.5,size.radius+6);
+    const cover=canopy?.cover ?? canopy,rim=canopy && rimAt(cover,x,z,{within:size.radius+1.5,reach:size.radius+6}),outer=canopy && (wooded && atWoodEdge(cover,x,z,size.radius+1.5,size.radius+6) ||
+      !managed && !cramped && !(kept?.home(x,z)>0) && rim && closedOn(cover,x,z,size.radius+9)) && wild(x,z,rim || {ox:0,oz:0});
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
     // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
     // beams come through a closed crown). In competition the lower limbs die back in shade.

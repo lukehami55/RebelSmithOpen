@@ -108,11 +108,14 @@ export function yearOf(lat,lon,height=0) {
     at(phase) {
       const d=ring(phase*DAYS),t=warmth(here,d),swe=sample(own.swe,d),cover=sample(own.cover,d);
       const late=d>=MID,grow=(a,b)=>ramp(green+a,green+b,late?d-DAYS:d),since=(late?d:d+DAYS)-fall;
-      const leaf=1-ramp(-47,47,since)*(1-grow(-38,38))*(1-keep);
+      // In one place the leaves come out within weeks, the early kinds first (the records' 76 days hold many places and years); the last
+      // hundredths are the weeks they still are fresh and pale (gen/vegetation/glsl.js vegTurn).
+      const leaf=1-ramp(-47,47,since)*(1-.96*grow(-36,18)-.04*grow(12,46))*(1-keep);
       const autumn=ramp(-54,19,since)*(1-grow(-66,-34))*(1-keep*.8)*(1-arid*.4);
-      const bloom=grow(-50,-20)*(1-grow(-14,24))*(1-keep*.85)*(1-arid*.5);
+      // Pears and cherries flower before their leaves and have dropped it all while most trees are still opening.
+      const bloom=grow(-54,-28)*(1-grow(-24,6))*(1-keep*.85)*(1-arid*.5);
       // Lying leaves: raked, blown and mown away through the winter.
-      const litter=ramp(-32,34,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
+      const litter=ramp(-42,22,since)*(1-.45*ramp(34,130,since))*(1-grow(-75,-25))*(1-keep)*(1-arid*.6);
       // The height at which half the ground is white, and how fast that changes with height.
       const s=k=>sample(snows[k],d);
       let line=height+LOW+(LEVELS-1)*STEP;
@@ -126,7 +129,8 @@ export function yearOf(lat,lon,height=0) {
       const wet=clamp(ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t))+.75*runoff*ramp(-2,4,t));
       // What resting grass looks like: a northern lawn is olive going to dull straw, bermuda and its kin pale straw; tall grass is tan, redder
       // in the humid South (broomsedge), and greyer the longer it has stood.
-      const old=ramp(330,440,d<MID?d+DAYS:d),moist=ramp(-97,-92,lon)*ramp(38.5,34,lat),tan=sample(cured,d),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
+      // The new growth comes up through last year's stems while they still stand.
+      const old=ramp(330,440,d<MID?d+DAYS:d),moist=ramp(-97,-92,lon)*ramp(38.5,34,lat),tan=sample(cured,d)*(1-.7*grow(-58,-26)),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
       const mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),rest=mix3(mix3([.172,.16,.1],[.202,.176,.113],ramp(.6,1,dormant)),[.276,.239,.152],south);
       const wild=flush>0?[.11,.135,.074]:mix3(mix3([.25,.205,.136],[.252,.181,.117],moist),[.22,.193,.14],old*.7);
       return {phase,day:d,since:ring(d-green+150)-150,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
