@@ -78,14 +78,17 @@ ${WORN?`      // Rain takes the dirt of the top down with it, in streaks a finge
         // Cast or set in lengths, each its own grey, clouded by the damp.
         marks*=(1.+.16*(bHash(vec2(floor(w.x/3.8),29.))-.5))*mix(.84,1.14,bNoise(w*vec2(.8,1.9)+31.)*.6+bNoise(w*vec2(3.1,4.3)+7.)*.4);
         // Thin black runs from the top, one every stride or so, that stop where they dried.
-        float cell=w.x/1.3,drip=(fract(cell)-.2-.6*bHash(vec2(floor(cell),37.)))*1.3+.02*bNoise(vec2(w.x*2.,d*9.)),wide=.012+.02*bHash(vec2(floor(cell),41.));
-        marks*=1.-.5*clamp((.5*(wide+px)-abs(drip))/px,0.,min(1.,wide/px))*step(d,.15+.75*bHash(vec2(floor(cell),43.)));
+        float cell=w.x/1.3,drip=(fract(cell)-.2-.6*bHash(vec2(floor(cell),37.)))*1.3+.03*bNoise(vec2(floor(cell),d*7.))+.008*bNoise(vec2(w.x*9.,d*60.));
+        float ran=clamp(d/(.2+.8*bHash(vec2(floor(cell),43.))),0.,1.),wide=(.01+.016*bHash(vec2(floor(cell),41.)))*(1.-.7*ran);
+        marks*=1.-.62*(1.-ran)*clamp((.5*(wide+px)-abs(drip))/px,0.,min(1.,wide/px))*mix(.35,1.,bNoise(vec2(floor(cell)+3.,d*31.)));
+        // Under a barrier's thin top the sun has bleached what a wall keeps dark, and the sand in it shows.
+        if (vWallEdge.y>100.) marks*=vec3(1.36,1.37,1.4)*mix(.9,1.1,mix(.5,bNoise(w*61.)*.6+bNoise(w*23.)*.4,1.-smoothstep(.01,.05,px)));
         if (vWallEdge.x>.1) {
           // Spray and salt thrown up from the road, thickest at the foot.
           float up=vWallEdge.x-.4,high=up+under;
-          marks*=mix(vec3(1.),vec3(.62,.57,.5),(1.-smoothstep(.02,.22+.5*bNoise(vec2(w.x*.7,17.)),up))*(.55+.45*bNoise(w*vec2(5.,9.))));
+          marks*=mix(vec3(1.),vec3(.66,.61,.54),(1.-smoothstep(.0,.1+.55*bNoise(vec2(w.x*.7,17.))*bNoise(vec2(w.x*2.9,19.))+.1*bNoise(w*vec2(9.,17.)),up))*(.4+.6*bNoise(w*vec2(5.,9.))));
           // Smudges a hand to a stride long, where things have struck it or lain against it.
-          marks*=1.-.42*smoothstep(.6,.78,bNoise(w*vec2(1.7,5.3)+53.)*.7+bNoise(w*vec2(7.,13.))*.3)*(1.-smoothstep(.35,.7,up));
+          marks*=1.-.4*smoothstep(.54,.8,bNoise(w*vec2(1.7,5.3)+53.)*.5+bNoise(w*vec2(7.,13.))*.3+bNoise(w*vec2(23.,31.))*.2)*(1.-smoothstep(.35,.7,up));
           // On a barrier: rubber, where somebody has leant on it.
           if (high<1.4) {float run=w.x/7.3,id=floor(run),e=bHash(vec2(id,3.)),at=.18+.4*bHash(vec2(id,5.))+.05*sin(fract(run)*5.);marks*=1.-.5*step(.6,e)*smoothstep(.1,.2,fract(run))*(1.-smoothstep(.3,.75,fract(run)))*(1.-smoothstep(.02,.07+px,abs(up-at)))*smoothstep(.25,.6,bNoise(vec2(w.x*9.,up*40.)));}
         }
