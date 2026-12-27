@@ -9,6 +9,7 @@ import {trackWidth} from './read-diamond.js';
 import {planField} from './plan-field.js';
 import {sportPieces} from './pieces-sport.js';
 import {assemble} from './assemble.js';
+import {turfPad} from './grade.js';
 import {yardLines,readFields} from './read-field.js';
 
 const frame=makeFrame(0,0,1,0,16,8);
@@ -112,4 +113,27 @@ test('a covered pool keeps its outline when a tiny blue patch is the only wet ar
   const [group]=fitPools(cover,[pool],{isPublic:()=>true});
   assert.equal(group.seen,false);
   assert.deepEqual(group.pools[0].ring,pool.outer);
+});
+
+test('paving beyond a fence is off limits for pool furniture',()=>{
+  const f=makeFrame(-20,10,.8,.6,16,8);
+  const deck={outer:f.rect(-20,-16,20,16),holes:[]};
+  const r=planPool({id:'shared',ring:f.rect(-16,-8,16,8),isPublic:true,deck,barriers:[[f.at(-20,10.4),f.at(20,10.4)]]});
+  const seats=r.pieces.filter(p=>/umbrella|lounger|guardChair/.test(p.kind));
+  assert.ok(seats.length>2);
+  assert.ok(seats.every(p=>f.local(p.x,p.z)[1]<9.4));
+});
+
+test('a marked artificial pitch uses the same plane on both sides of a tile seam',()=>{
+  const f=makeFrame(110,30,.1,Math.sqrt(.99),53,34);
+  const r=planField({id:1,sport:'soccer',turf:true,seen:true,frame:f});
+  assert.equal(r.level,true);
+  const pad=(n,slope)=>turfPad({bounds:[0,n,256,n+256],padded:[-64,n-64,320,n+320],
+    rawHeight(x,z) {assert.ok(z>=n-64 && z<=n+320);return 6+x*.003+z*slope+Math.sin(x*.3)*.02;}
+  },r.regions[0]);
+  const north=pad(-256,.005);
+  assert.equal(north.length,1);
+  assert.deepEqual(pad(0,.005),north);
+  assert.deepEqual(pad(0,.08),[]);
+  assert.ok(!planField({id:2,sport:'soccer',turf:false,seen:true,frame:f}).level);
 });
