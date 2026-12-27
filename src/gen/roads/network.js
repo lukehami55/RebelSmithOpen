@@ -422,7 +422,10 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
     if (piece.routes) Object.assign(edge,{routes:piece.routes,leads:piece.leads});
     Object.assign(edge,piece.section);
     edge.phase={at:piece.phase.at+(flip?piece.phase.mapped:0),dir:flip?-1:1,scale:piece.phase.mapped/(edge.length || 1),total:piece.phase.total};
-    const limit=piece.speed ?? piece.facts?.hpms?.speed;
+    // The survey's own file first: it is whole or not there, while the map's tiles say the limit only where they hold the whole street.
+    const limit=piece.facts?.speed ?? piece.speed ?? piece.facts?.hpms?.speed;
+    // No sign gives a limit that is only guessed from the class while the survey has not come (props).
+    edge.posted=Boolean(limit) || Boolean(piece.facts?.known);
     if (limit) edge.speed=Math.max(2.5,Math.min(34,limit));
     edges.push(edge);
     named.add(`${a.key}>${b.key}`);

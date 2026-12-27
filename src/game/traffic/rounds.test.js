@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {halted,houseStop,onRound,roundShare,schoolShare} from './rounds.js';
+import {binShare,halted,houseStop,onRound,roundShare,schoolShare} from './rounds.js';
 
 const spec={front:5.8,end:-5.8},bus={x:0,z:0,y:0,yaw:0,spec,stop:{dwell:2,school:true}},at=(x,z,yaw)=>({x,z,y:0,yaw,spec:{front:2.4,end:-2.4}});
 
@@ -32,4 +32,20 @@ test('a round stops, waits, and goes on to the next house, never at a corner',()
     if (car.stop) {car.stop.gap=car.stop.s-car.s;if (car.stop.gap<.65) car.v=0;}
   }
   assert.ok(stops>=4,`${stops}`);
+});
+
+test('a garbage truck works a street carts apart on weekday mornings, and longer than a van',()=>{
+  assert.ok(binShare(8)>binShare(14) && binShare(14)>0 && binShare(20)===0 && binShare(8,true)===0);
+  const run=bins=>{
+    const lane={id:'a',cls:'residential',speed:11,length:600,stopAt:0,cars:[]},car={lane,s:20,v:0,len:bins?9.5:6,x:0,z:0,bins};
+    let stops=0,was=null;
+    for (let k=0;k<20000 && car.s<570;k++) {
+      houseStop(car,null,.1,()=>.5);
+      if (car.stop && car.stop!==was) {was=car.stop;stops++;}
+      if (!car.stop || car.stop.gap>.4) {car.v=6;car.s+=.6;} else car.v=0;
+      if (car.stop) {car.stop.gap=car.stop.s-car.s;if (car.stop.gap<.65) car.v=0;}
+    }
+    return stops;
+  };
+  assert.ok(run(true)>run(false)*1.4,`${run(true)} ${run(false)}`);
 });

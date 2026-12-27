@@ -89,7 +89,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
   if (region.arid) for (const p of vectors.zones ?? []) if (YARD.test(p.kind) && overlaps(p.box,grid.bounds))
     fillPolygon(masks.work,[p.outer,...(p.holes ?? [])],2);
   put(vectors.zones?.filter(z=>z.kind==='residential'),'home');
-  put(vectors.farmland,'field');put(tile.cropBoundaries,'field');put(tile.ruralFarmland,'field');
+  // The survey's fields may come late or not at all; the land cover of the map itself keeps their bare soil from passing for a yard.
+  put(vectors.cropland,'field');put(vectors.farmland,'field');put(tile.cropBoundaries,'field');put(tile.ruralFarmland,'field');
   put(vectors.woods,'wood');put(vectors.land,'park');
   // Crop boundaries usually stop at the ditch, several metres short of the
   // road. A strip of bare stubble there looks very much like a gravel lot.

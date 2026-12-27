@@ -1,5 +1,6 @@
 // Assemble: recipes to packets. Shared by the recreation and yard kits.
 import {stripeCoordinates} from '../golf/mowing.js';
+import {asphaltTone} from '../roads/pavement.js';
 import {FINISHES} from './palette.js';
 import {Build,Fabric,Paint} from './builder.js';
 import {buildFence} from './build-fence.js';
@@ -93,10 +94,12 @@ export function surfaceAttributes(finish,count,seed=0,position=null) {
   // 'fairway@45' is a fairway mown along 45 degrees.
   const [name,turn,...profile]=String(finish).split('@'),{rgb,code}=FINISHES[name] ?? FINISHES.concrete;
   if (turn!==undefined) seed=Number(turn)*Math.PI/180;
+  const tone=name==='recess'?asphaltTone(Number(turn)/100):0;
+  const albedo=tone?[tone,tone*.963,tone*.873]:rgb;
   const color=new Uint8Array(count*3),uv=new Float32Array(count*2);
   for (let i=0;i<count;i++) {
-    for (let k=0;k<3;k++) color[i*3+k]=Math.round(Math.sqrt(rgb[k])*255);
-    uv[i*2]=code;uv[i*2+1]=seed;
+    for (let k=0;k<3;k++) color[i*3+k]=Math.round(Math.sqrt(albedo[k])*255);
+    uv[i*2]=tone?20:code;uv[i*2+1]=seed;
   }
   if (name==='fairway' && position && profile.length>=8) stripeCoordinates([turn,...profile],position,uv,color,FINISHES['golf-rough'].rgb);
   return {color,uv};

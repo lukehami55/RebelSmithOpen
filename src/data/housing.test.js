@@ -42,3 +42,19 @@ test('a street in a town is known by the people around it, a farm road by their 
   assert.equal(inTown(ring(2,2500),0,0),false);
   assert.equal(inTown(ring(9,5000),0,0),false);
 });
+test('a tile given up on the way does not take the homes of the others with it',async t=>{
+  const real=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=real;});
+  globalThis.fetch=async(url,init)=>{
+    await new Promise((done,fail)=>{setTimeout(done,20);init.signal?.addEventListener('abort',()=>fail(init.signal.reason));});
+    const [a,b]=init.headers.range.slice(6).split('-').map(Number);
+    return new Response(table.subarray(a,b+1),{status:206});
+  };
+  housingAssets('http://local.test/again/');
+  const {origin,home}=frameOf(39.0997,-94.5786),box=[home.x-128,home.z-128,home.x+128,home.z+128],gone=new AbortController();
+  const first=housingFor(box,origin,gone.signal),second=housingFor(box,origin,new AbortController().signal);
+  first.catch(()=>{});
+  setTimeout(()=>gone.abort(),5);
+  await assert.rejects(first);
+  assert.ok((await second)?.year(home.x,home.z)>1800);
+});

@@ -1,10 +1,14 @@
 # Building assets
 
-No files are shipped for buildings. Claddings, roofs, windows, doors, rooms and facades are computed in metres in the
+Claddings, roofs, windows, doors, rooms and facades are computed in metres in the
 shaders under `src/gen/buildings/shaders/`, and the lettering atlas is drawn at start-up from the system's Arial or Helvetica.
 
 Interior mapping and the per-wall fitted window grid follow https://github.com/jeantimex/tokyo (MIT, see
 `public/Tokyo-LICENSE.txt`). Shop names are invented and generic; a name present in the map data is shown as plain text.
+
+`panes.webp`: what windows mirror (`src/render/panes.js`), made by `tools/panes.py` from two Poly Haven panoramas, both CC0 1.0: the upper half, trees in
+leaf, from "Pine Picnic", https://polyhaven.com/a/pine_picnic; the lower half, bare trees, from "Forest Grove", https://polyhaven.com/a/forest_grove.
+Only the light in them is kept, as shares of the sky's.
 
 `homes.bin`: census block groups of the lower 48: centre, state, median year built, spread of years built, and the shares of brick,
 stucco, one-storey and split-level homes to expect there. Age and place are from the US Census Bureau's ACS 2022 5-year tables

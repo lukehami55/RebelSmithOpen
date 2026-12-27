@@ -42,7 +42,7 @@ function even(m,panes) {
   }
   return {V:new Float32Array(V),N:new Float32Array(N),K:new Uint8Array(K),L:new Uint8Array(L),F:new Uint32Array(F)};
 }
-const BOWL={sedan:[.5,.662,.17,.068],suv:[.685,.955,.12,.105],truck:[.78,1.02,.14,.085],ambulance:[.78,1.02,.14,.085]}; // older head lamps: the reflector's middle, half its width, half the housing's height (skin-shader.js)
+const BOWL={sedan:[.5,.662,.17,.068],suv:[.685,.955,.12,.105],truck:[.78,1.02,.14,.085],ambulance:[.78,1.02,.14,.085],garbage:[.89,.94,.13,.11]}; // older head lamps: the reflector's middle, half its width, half the housing's height (skin-shader.js)
 const SIDES=existsSync(D+'sides.json')?JSON.parse(readFileSync(D+'sides.json')):{}; // side.py
 for (const type of names) {const n=FILE[type] ?? type;
   const tiers={};

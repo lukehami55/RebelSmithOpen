@@ -251,6 +251,19 @@ export function surfaceMaterial() {
           vec2 radial=vec2(g.x*dy.y-g.y*dx.y,g.y*dx.x-g.x*dy.x)*sign(det)/max(abs(det),1e-10);
           gBump=vec3(radial.x,0.,radial.y)*(.7*fade*(base-top)/max(r,.001));
           gRough=.73-.22*top*fade;
+        } else if (code==20.) {                            // old recess blacktop
+          float foot=max(length(dFdx(w)),length(dFdy(w)));
+          float patchy=smoothstep(.43,.58,rNoise(w*.17+seed));
+          float grit=rFine(w*27.,foot*27.)-.5;
+          c*=(.82+.17*broad+.1*mid+.09*patchy)*(1.+.37*grit+.16*(rFine(w*7.,foot*7.)-.5));
+          gBump=vec3(grit,0.,rFine(w.yx*31.,foot*31.)-.5)*.17;
+          // Match street hairlines (6 to 19 mm). Estimate distance in
+          // metres rather than widening cracks on shallow noise slopes.
+          float trace=rFbm(w*.79+9.)-.5,aa=max(.001,fwidth(trace));
+          float gap=mix(.006,.019,smoothstep(.3,.7,mid));
+          float width=min(gap*aa/max(.002,foot),.012);
+          float line=(1.-smoothstep(0.,aa+width,abs(trace)))*width/(width+aa);
+          c*=1.-.4*line*smoothstep(.41,.67,broad)*(1.-smoothstep(.016,.085,foot));
         } else if (code==19.) {                           // playground pea gravel
           float stone=rFine(w*33.,px*33.)-.5,cluster=rFine(w*8.,px*8.)-.5;
           c*=.98+.16*(broad-.5)+.7*stone+.32*cluster;
@@ -297,18 +310,18 @@ export function surfaceMaterial() {
           c*=.88+.2*broad;c*=.9+.2*mid;c*=.86+.28*rFine(w*42.,px*42.);c*=.93+.14*rFine(w*8.,px*8.);
           gRough=.97;
         } else if (code<7.5) {                            // wood chips
+          // At a grazing angle a pixel can cover ten times as much bed
+          // in depth as across it. Use the larger projected footprint for
+          // every octave, including clumps, tint and the normal.
+          float foot=max(length(dFdx(w)),length(dFdy(w)));
           mat2 m=mat2(.82,-.57,.57,.82);
-          float a=rFine(w*vec2(44.,15.),px*40.),b=rFine(m*w*vec2(14.,41.),px*38.),d=rFine(m*m*w*vec2(36.,17.)+7.,px*34.),e=rFine(w*6.3,px*7.);
-          float top=max(a,max(b,d));
-          c*=.42+.78*top+.22*e;c*=.84+.3*mid;
-          // Coarser splinters and clusters remain legible after the fine
-          // grain filters away. Both axes fade to the same median tint.
-          float sliver=rFine(m*w*vec2(3.,13.),px*13.)-.5;
-          float split=rFine(m*m*w*vec2(10.,2.7)+17.,px*10.)-.5;
-          float warmth=rFine(w*2.5+13.,px*2.5)-.5;
-          c*=1.+.43*sliver+.36*split+vec3(.25,.025,-.32)*(warmth+sliver);
-          gRough=1.;gBump=vec3(a-b,0.,b-d)*.55*(1.-smoothstep(.008,.05,px))
-            +vec3(sliver,0.,split)*.34;
+          float chip=rFine(m*w*vec2(19.,32.),foot*32.)-.5;
+          float fleck=rFine(m*m*w*vec2(31.,17.)+7.,foot*31.)-.5;
+          float cluster=rFine(w*9.,foot*9.)-.5;
+          float varied=rFine(m*w*3.1+13.,foot*3.1)-.5;
+          c*=.91+.34*chip+.33*fleck+.16*cluster+.038*varied+.05*(broad-.5);
+          c*=1.+vec3(.07,.02,-.08)*(chip+cluster+.4*varied);
+          gRough=1.;gBump=vec3(chip,0.,fleck)*.42;
         } else if (code<8.5) {                            // poured rubber
           float s=rFine(w*95.,px*95.);
           c*=.9+.12*broad;c*=.84+.32*s;c*=.94+.1*rFine(w*7.,px*7.);

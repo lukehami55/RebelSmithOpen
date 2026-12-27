@@ -1,4 +1,7 @@
 // Read: a playground's safety surface, its secondary zones and the blobs that hint at equipment.
+import {pavement} from './recess-apron.js';
+import {recessPaint} from './read-games.js';
+import {playBeds,schoolSite} from './school-yard.js';
 import {depthInside,insideShape,meet,rectFrame,makeFrame,areaOf,lineDistance} from './geometry.js';
 import {PLAY_SCHEMES,playSlots,playColour,colourClass} from './palette.js';
 import {samples} from '../../core/line.js';
@@ -101,6 +104,10 @@ export function readPlayground(tile,p) {
   // The tile that holds its middle builds everything on it: only that one has the survey of the whole ground.
   base.home=[frame.x,frame.z];
   base.survey=readSurvey(tile.lidar?.grounds?.[base.id],{nearEdge:(x,z)=>depthInside(x,z,shape)<1,tint:look?tintOver(look,frame):undefined});
+  const school=area>600 && schoolSite(tile,frame.x,frame.z);
+  const marked=/^(asphalt|paved|concrete)$/.test(p.surface);
+  if (area>600 && !p.surface) base.finish=school?'asphalt':'turf-green';
+  if (marked) base.finish='asphalt';
   if (!look) return base;
   const {cols,rows,n}=look,inside=new Uint8Array(n),fam=new Array(n);
   let total=0;
@@ -148,9 +155,20 @@ export function readPlayground(tile,p) {
     if (surface.l<140 && surface.rgb[0]>surface.rgb[2]+5) base.finish='woodchips-aged';
   }
   base.seen=true;
+  if (marked || area>600 && !p.surface && /chips|gravel|playsand|rubber-black/.test(base.finish)) {
+    const yard=playBeds(look,inside,shape);
+    if (marked || yard && (school || yard.paved>.6) && (yard.pads.length || school && yard.paved>.68)) {
+      base.finish='asphalt';
+      base.beds=yard?.pads ?? [];
+      base.paved=pavement(tile,frame.x,frame.z,look.tone((u,v,i)=>inside[i] && look.ndvi[i]<.16 && Math.abs(look.rgb[3*i]-look.rgb[3*i+2])<26)?.l);
+      if (school) {base.school=true;base.games=recessPaint(tile,base,look);}
+      for (const pad of base.beds) base.zones.push({shape:pad,finish:'woodchips-blond',name:'loose'});
+    }
+  }
   // Pick a rectangular inset or a straight walk from the component's
   // principal axes. A canopy is not a hole in the mapped surface.
   for (const name of ['pale','green','blue','red','grey']) {
+    if (base.beds) break;
     const walk=name==='pale',min=walk?16:Math.max(72,Math.ceil(total*.06));
     if (fill && name==='blue' || name===mainName || !(count[name]>=min)) continue;
     const mask=Uint8Array.from(fam,(f,o)=>inside[o] && f===name?1:0);
@@ -176,7 +194,9 @@ export function readPlayground(tile,p) {
     if (!inside[o] || fam[o]==='plant') continue;
     const [x,z]=frame.at(look.u(o%cols),look.v(Math.floor(o/cols)));
     if (base.accessZones.some(q=>insideShape(x,z,q.shape))) continue;
-    const zone=base.zones.find(q=>insideShape(x,z,q.shape)),t=zone?toneOf(zone.name):ground;
+    const zone=base.zones.find(q=>insideShape(x,z,q.shape));
+    if (base.beds && !zone) continue;
+    const t=zone && count[zone.name]?toneOf(zone.name):ground;
     const d=Math.hypot(look.rgb[o*3]-t.rgb[0],look.rgb[o*3+1]-t.rgb[1],look.rgb[o*3+2]-t.rgb[2]);
     if (d<34 || depthInside(x,z,shape)<.7) continue;
     mask[o]=1;
@@ -194,7 +214,7 @@ export function readPlayground(tile,p) {
   });
   // Recover mats after reading the equipment. Their extent must not
   // erase the very clusters they support.
-  if (fill && !base.finish.startsWith('rubber')) base.zones.push(...blueMats(look,inside,ground,shape));
+  if (fill && !base.beds && !base.finish.startsWith('rubber')) base.zones.push(...blueMats(look,inside,ground,shape));
   return base;
 }
 
