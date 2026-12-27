@@ -120,7 +120,7 @@ export function packStalls(stalls,[w,n,e,s]) {
 }
 
 /** Stall lines, accessible marks, hatching. */
-export function paintStalls(paint,parking,tile,wrong) {
+export function paintStalls(paint,parking,tile,wrong,crosses) {
   if (wrong?.size) {
     parking.stalls=parking.stalls.filter(p=>!wrong.has(p));
     parking.plan.rows=parking.plan.rows.flatMap(r=>splitRuns(r,r.stalls.filter(p=>!wrong.has(p))));
@@ -129,8 +129,8 @@ export function paintStalls(paint,parking,tile,wrong) {
   const inCourt=(x,z)=>box.some(([ring])=>insidePolygon(x,z,{outer:ring,holes:[]}));
   paintWear(paint,plan,paint.bounds,inCourt);
   if (tile) paintJoints(paint,tile.drivePlan?.drives ?? [],courts,(x,z)=>tile.surfaceAt(x,z)==='driveway',plan?.open ?? (()=>false));
-  if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open);
-  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined);
+  if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open,crosses);
+  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined,crosses);
   paintMarks(paint,plan?.marks);
   if (tile) paintNumbers(paint,parking.stalls,tile.origin);
 }

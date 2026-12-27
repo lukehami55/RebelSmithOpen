@@ -1,13 +1,13 @@
 // Trained offline on public-domain NAIP. The bundled file holds the byte length
 // of the parameters, CAR1 parameters (int8 filters, per-output float scale and
-// bias), then WebAssembly SIMD kernels. The JS path uses the same parameters.
+// bias), then WebAssembly SIMD kernels.
 export function carReader(buffer,wasm=globalThis.WebAssembly) {
   const header=new DataView(buffer),size=header.getUint32(0,true);
   if(header.getUint32(4)!==0x43415231 || size>=buffer.byteLength-4)throw Error('Invalid parked-car model');
   const code=new Uint8Array(buffer,4+size);
-  const simd=wasm?.validate(code)?code:null;
-  const read=makeReader(buffer.slice(4,4+size),simd);
-  return (tile,kerbs)=>!simd&&!tile.vectors.parking?.length?[]:read(tile,.60,kerbs);
+  if(!wasm?.validate(code))return null; // Without SIMD the usual demand draw stands.
+  const read=makeReader(buffer.slice(4,4+size),code);
+  return (tile,kerbs)=>read(tile,.60,kerbs);
 }
 
 // One synchronous reader per worker. Never share a scratch plane across workers,
@@ -31,6 +31,10 @@ export const parkedEvidence={
 
 // Fixed world grid in metres. Every 2.4 m cell has 4 x 4 output samples.
 const W=144,H=W*2,I=W*4,N=W*W;
+// Eight metres reaches across the longest pair of touching parked bodies.
+// Both readers use only aerial votes in this strip. Local paving and prop
+// decisions belong to the tile containing the measured centre.
+const seam=(x,z,width=8)=>Math.min(Math.abs(x-256*Math.round(x/256)),Math.abs(z-256*Math.round(z/256)))<=width;
 const valid=k=>k==='parking'||k==='driveway'||k==='hard';
 function makeReader(file,simd){
   const c=new DataView(file).getUint32(4,true),d=c*2;
@@ -58,9 +62,9 @@ function makeReader(file,simd){
   if(pos!==file.byteLength)throw Error('Wrong vehicle model size '+pos);
   // The input, second scratch plane and output never need storage at the same time.
   const spans=alloc(N*4),a=alloc(H*H*c),b=alloc(H*H*c),rgb=b,skip=alloc(H*H*c),temp=alloc(H*3*c);
-  const memory=simd?new WebAssembly.Memory({initial:Math.ceil(top/16384)}):{buffer:new ArrayBuffer(top*4)};
+  const memory=new WebAssembly.Memory({initial:Math.ceil(top/16384)});
   const M=new Float32Array(memory.buffer),R=new Int32Array(memory.buffer);
-  const ops=simd?new WebAssembly.Instance(new WebAssembly.Module(simd),{env:{memory}}).exports:null;
+  const ops=new WebAssembly.Instance(new WebAssembly.Module(simd),{env:{memory}}).exports;
   for(const op of layers){
     const [,i,o,k]=op,w=op.params,bias=new Float32Array(file,op.pos,o),scale=new Float32Array(file,op.pos+o*4,o),weights=new Int8Array(file,op.pos+o*8,k*k*o*(k===3?1:i));
     M.set(bias,w);
@@ -72,27 +76,8 @@ function makeReader(file,simd){
     for(let i=W+1;i<N-W-1;i++)mask[i]=Math.min(mask[i],1+Math.min(mask[i-1],mask[i-W-1],mask[i-W],mask[i-W+1]));
     for(let i=N-W-2;i>=W+1;i--)mask[i]=Math.min(mask[i],1+Math.min(mask[i+1],mask[i+W-1],mask[i+W],mask[i+W+1]));
   }
-  function plain(op,p,q,n){
-    const [name,ci,co,k,step,width]=op,w=op.params;
-    for(let t=0;t<n;t++,p+=step*ci,q+=co){
-      for(let j=0;j<co;j++)M[q+j]=M[w+j];
-      let f=w+co;
-      if(k===3){
-        for(let v=0;v<3;v++)for(let u=0;u<3;u++){
-          const h=p+(v*width+u)*ci;
-          for(let j=0;j<co;j++)M[q+j]+=Math.fround(M[h+j]*M[f++]);
-        }
-      }else{
-        for(let v=0;v<k;v++)for(let u=0;u<k*ci;u++){
-          const x=M[p+v*width*ci+u];
-          for(let j=0;j<co;j++)M[q+j]+=Math.fround(x*M[f++]);
-        }
-      }
-      if(name!=='head')for(let j=0;j<co;j++)if(M[q+j]<0)M[q+j]*=.125;
-    }
-  }
   const origin=[0,0];let groups=[];
-  function plan(tile,bounds,kerbs){
+  function plan(tile,bounds,kerbs,dealers){
     const [x0,z0,x1,z1]=bounds;
     const X=Math.floor(x0/2.4)-18,Y=Math.floor(z0/2.4)-18;
     origin[0]=X;origin[1]=Y;
@@ -111,7 +96,14 @@ function makeReader(file,simd){
       for(let y=Math.max(10,j-2);y<=Math.min(W-11,j+2);y++)
         for(let x=Math.max(10,i-2);x<=Math.min(W-11,i+2);x++){mask[y*W+x]=0;found++}
     }
-    if(!found)return false;
+    if(!found&&!dealers.length)return false;
+    // A peak compares the next two pixels, so read two metres beyond the
+    // common strip. A dealer may have an unpaved display beside its lot.
+    for(let j=10;j<W-10;j++)for(let i=10;i<W-10;i++){
+      const x=(X+i+.5)*2.4,z=(Y+j+.5)*2.4;
+      if(seam(x,z,11)||
+         dealers.length&&dealers.some(p=>(p.x-x)**2+(p.z-z)**2<96*96))mask[j*W+i]=0;
+    }
     expand();
     groups=[];
     for(let level=0;level<=9;level++){
@@ -127,16 +119,15 @@ function makeReader(file,simd){
   }
   // Runs are in 2.4 m cells. Kernels take spans of pixels in their own resolution.
   function conv(n,src,dst){
-    const op=layers[n],[name,ci,co,k,step,width,r]=op,side=width/step,scale=side/W;
+    const op=layers[n],[name,,,k,step,width,r]=op,side=width/step,scale=side/W;
     const runs=groups[r+1],offset=k>1?width+1:0;
     let t=spans;
     for(let h=0;h<runs.length;h+=3)for(let y=0;y<scale;y++){
       const x=runs[h]*scale,j=runs[h+1]*scale+y,len=runs[h+2]*scale;
       const p=(j*width+x)*step-offset,q=j*side+x;
-      if(ops){R[t++]=p;R[t++]=q;R[t++]=len}
-      else plain(op,src+p*ci,dst+q*co,len);
+      R[t++]=p;R[t++]=q;R[t++]=len;
     }
-    if(ops)ops[name](4*spans,4*t,4*src,4*dst,4*op.params);
+    ops[name](4*spans,4*t,4*src,4*dst,4*op.params);
   }
   const xi=new Int32Array(I),xf=new Float32Array(I);
   // Read the same padded NAIP blocks on either side of the tile boundary.
@@ -196,14 +187,14 @@ function makeReader(file,simd){
         for(let l=0;l<d;l++)M[q+c+l]=M[k+l];
       }
       const x=join[h]*2,len=join[h+2]*2,p=j*H+x;
-      if(ops){R[spans]=x;R[spans+1]=p;R[spans+2]=len;ops.join(spans*4,spans*4+12,temp*4,a*4,layers[13].params*4)}
-      else plain(layers[13],temp+x*c*3,a+p*c,len);
+      R[spans]=x;R[spans+1]=p;R[spans+2]=len;
+      ops.join(spans*4,spans*4+12,temp*4,a*4,layers[13].params*4);
     }
     conv(14,a,b);conv(15,b,a);conv(16,a,rgb);
   }
   const posOf=(x,y)=>rgb+((y>>1)*H+(x>>1))*12+(x&1)+2*(y&1);
   const prob=t=>1/(1+Math.exp(-t));
-  function detect(tile,cut){
+  function detect(tile,cut,dealers){
     const runs=groups[0],out=[],[X,Y]=origin,minimum=Math.log(.28/.72);
     for(let h=0;h<runs.length;h+=3)for(let y=runs[h+1]*4;y<runs[h+1]*4+4;y++){
       search:for(let x=runs[h]*4;x<(runs[h]+runs[h+2])*4;x++){
@@ -215,9 +206,11 @@ function makeReader(file,simd){
         }
         const u=(X*4+x+.5+dx/w)*.6,v=(Y*4+y+.5+dy/w)*.6;
         const ground=tile.surfaceAt(u,v);
-        if(!valid(ground)&&ground!=='road')continue;
+        const edge=seam(u,v);
+        const display=!edge&&dealers.some(q=>(q.x-u)**2+(q.z-v)**2<92*92);
+        if(!edge&&!valid(ground)&&ground!=='road'&&!(display&&ground==='ground'))continue;
         const a=Math.atan2(M[p+8],M[p+4])*.5;
-        out.push({x:u,z:v,a,s:prob(raw),cell:(Y*4+y)+','+(X*4+x)});
+        out.push({x:u,z:v,a,edge,display,s:prob(raw),cell:(Y*4+y)+','+(X*4+x)});
       }
     }
     // Average doubled angles so votes across the 180 degree wrap reinforce each other.
@@ -225,24 +218,36 @@ function makeReader(file,simd){
     out.sort((a,b)=>a.z-b.z||a.x-b.x);
     let start=0;
     for(const car of out){
-      if(car.s+.216*(1-car.s)<cut)continue;
+      if(car.s+.216*(1-car.s)<cut&&(!car.display||car.s<.35))continue;
       const {x,z,a,s}=car,ux=Math.cos(a),uz=Math.sin(a);
-      let w=0,cx=s*Math.cos(a*2),cz=s*Math.sin(a*2);
+      let support=0,oblique=0,w=0,cx=s*Math.cos(a*2),cz=s*Math.sin(a*2);
       while(out[start].z<z-11.3)start++;
       for(let i=start;i<out.length&&out[i].z<=z+11.3;i++){
-        const q=out[i];if(Math.abs(q.x-x)>11.3)continue;
+        const q=out[i];if(Math.abs(q.x-x)>11.3||car.edge&&!q.edge)continue;
         const r=Math.abs((q.x-x)*ux+(q.z-z)*uz),t=Math.abs((q.x-x)*uz-(q.z-z)*ux);
+        // A diagonal display line can advance along the car axis as
+        // quickly as across it. Count well-separated parallel neighbours
+        // without pulling the predicted heading toward a different aisle.
+        if(car.display&&s>=.50&&q.s>=.4&&t>2.1&&r<2*t&&r*r+t*t<121&&
+          Math.abs(Math.cos(a-q.a))>.819152)oblique++;
         if(r>2.3||t<=2.1||t>=11||Math.abs(Math.cos(a-q.a))<.8571673)continue;
+        if(q.s>=.34&&r<1.85)support++;
         const k=q.s*Math.exp(-.22*r*r-.065*t);w+=k;cx+=k*Math.cos(q.a*2);cz+=k*Math.sin(q.a*2);
       }
       const score=w?s+.135*(1-s)*Math.min(w,1.6):s*.936;
-      if(score>=cut)cars.push({x,z,angle:Math.atan2(cz,cx)*.5,score,cell:car.cell});
+      // Resolve weak peaks only in a repeated line of dealer stock. One
+      // isolated patch of glare or a stripe is never enough for this draw.
+      const display=car.display&&(support>=2||oblique>=2);
+      if(score>=cut||display&&score>=.46)cars.push({x,z,display,angle:Math.atan2(cz,cx)*.5,score,cell:car.cell});
     }
     return cars;
   }
   return (tile,cut,kerbs)=>{
-    if(tile.noParking||!tile.imagery||!plan(tile,tile.bounds,kerbs))return [];
+    if(tile.noParking||!tile.imagery)return [];
+    const dealers=(tile.vectors?.places??[]).filter(p=>p.confidence>=.8&&
+      /^(?:used_)?(?:auto|car|automotive|vehicle|truck)_dealer$/.test(p.category));
+    if(!plan(tile,tile.bounds,kerbs,dealers))return [];
     forward(tile);
-    return detect(tile,cut);
+    return detect(tile,cut,dealers);
   };
 }

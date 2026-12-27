@@ -347,7 +347,7 @@ export function* groundSteps(tile) {
   // A photograph can occupy a legal bay even when the demand draw left it empty.
   const observed=tile.readCars?seenParking(tile,stalls,[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,true)]):
     {stalls,seen:[],rows:[]};
-  paintStalls(paint,parking,tile,observed.wrong);
+  paintStalls(paint,parking,tile,observed.wrong,observed.crosses);
   const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE,vectors.places);
   (paint.symbols ??=[]).push([k0,paint.index.length]);

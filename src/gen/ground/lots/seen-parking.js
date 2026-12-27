@@ -50,13 +50,13 @@ function finish(photo,x,z,fx,fz,random) {
   return {paint,body};
 }
 
-function clear(tile,p,ground) {
+function clear(tile,p,ground,display) {
   const {x,z,fx,fz,h,w}=p;
   for(let i=-Math.ceil(h);i<=Math.ceil(h);i++){
     const f=i*h/Math.ceil(h);
     for(const r of [-w,0,w]){
       const X=x+fx*f-fz*r,Z=z+fz*f+fx*r,k=tile.surfaceAt(X,Z);
-      if(ground==='road'?k!=='road':ground==='driveway'?k!=='driveway':!paved(k))return false;
+      if(ground==='road'?k!=='road':ground==='driveway'?k!=='driveway':!paved(k)&&!(display&&k==='ground'))return false;
       if(tile.buildingDistance?.(X,Z)<.6)return false;
     }
   }
@@ -65,7 +65,7 @@ function clear(tile,p,ground) {
 
 function candidate(tile,q,kerbs,obstacles) {
   const {x,z,angle,score}=q,ground=tile.surfaceAt(x,z);
-  if(ground!=='road'&&!paved(ground))return null;
+  if(ground!=='road'&&!paved(ground)&&!(q.display&&ground==='ground'))return null;
   const photo=tile.imagery,block=photo.blockAt(Math.floor(x/512),Math.floor(z/512));
   if(!block?.source?.startsWith('naip')||photo.ndvi(x,z)>.23)return null;
   const random=rng(hashPoint(...fixedOf(x,z,tile.origin),315));
@@ -90,7 +90,7 @@ function candidate(tile,q,kerbs,obstacles) {
   const p={x,z,fx,fz,score,ground,...look};
   for(const body of [look.body,1]){
     p.body=body;p.h=HALF[body];p.w=WIDTH[body];
-    if(!clear(tile,p,ground))continue;
+    if(!clear(tile,p,ground,q.display))continue;
     if(obstacles.some(x,z,17,k=>overlaps(p,k)))continue;
     return p;
   }
@@ -109,13 +109,25 @@ export function seenParking(tile,stalls,kerbBays) {
   for(const c of tile.buildingPlan?.covers??[])for(const [x,z] of c.posts??[])
     obstacles.add({x,z,fx:1,fz:0,h:.23,w:.23});
   for(const p of tile.parking.lamps??[])obstacles.add({x:p.x,z:p.z,fx:1,fz:0,h:.25,w:.25});
-  const candidates=[];
+  // Half-open ownership comes from the common, subpixel centre, before
+  // the road snap, body fit and truck's offset from its axle midpoint.
+  // Keep a conservative reservation across the boundary even when this
+  // tile has drawn a different lamp or island there. Only the owner fits.
+  const candidates=[],reservations=new Bins(),bounds=tile.bounds;
+  const wins=(q,p)=>q.score>p.score||q.score===p.score&&(q.x<p.x||q.x===p.x&&q.z<p.z);
   for(const q of calls){
+    const {x,z,score,angle}=q;
+    if(bounds&&(x<bounds[0]||z<bounds[1]||x>=bounds[2]||z>=bounds[3])){
+      // Longest half length plus the maximum turn onto a legal kerb.
+      if(x>=bounds[0]-8&&z>=bounds[1]-8&&x<bounds[2]+8&&z<bounds[3]+8)
+        reservations.add({x,z,score,fx:Math.cos(angle),fz:Math.sin(angle),h:4,w:2.48});
+      continue;
+    }
     const p=candidate(tile,q,kerbs,obstacles);
     if(p){all.add(p);candidates.push(p);}
   }
-  const seen=candidates.filter(p=>!all.some(p.x,p.z,9,q=>
-    (q.score>p.score||q.score===p.score&&(q.x<p.x||q.x===p.x&&q.z<p.z))&&overlaps(p,q)));
+  const seen=candidates.filter(p=>!all.some(p.x,p.z,9,q=>wins(q,p)&&overlaps(p,q))&&
+    !reservations.some(p.x,p.z,9,q=>wins(q,p)&&overlaps(p,q)));
   for(const p of seen)winners.add(p);
   // A repeated crosswise row is stronger evidence than a guessed comb of
   // white lines. Leave reserved markings and isolated bad parking alone.
@@ -133,14 +145,15 @@ export function seenParking(tile,stalls,kerbBays) {
     if(wrong.has(p))return false;
     if(p.kind==='rig'||p.kind==='tow')return true;
     const envelope={...p,h:p.curb?3.3:3.5,w:p.curb?1.18:1.4};
-    return !winners.some(p.x,p.z,9,q=>overlaps(envelope,q));
+    return !winners.some(p.x,p.z,9,q=>overlaps(envelope,q))&&
+      !reservations.some(p.x,p.z,9,q=>overlaps(envelope,q));
   });
   // Two neighbours at a plausible bay interval establish a row without
   // paint. Record the occupied bays only. Never draw invented stripes.
   const rows=[],mapped=new Bins();
   for(const p of tile.parking.stalls)if(!wrong.has(p))mapped.add(p);
   for(const p of seen){
-    if(p.ground==='driveway'||p.ground==='road')continue;
+    if(p.ground==='driveway'||p.ground==='road'||p.ground==='ground')continue;
     if(mapped.some(p.x,p.z,3,q=>Math.hypot(q.x-p.x,q.z-p.z)<2.25))continue;
     const pitches=[];
     for(const q of winners.near(p.x,p.z,8)){
@@ -151,5 +164,12 @@ export function seenParking(tile,stalls,kerbBays) {
     if(pitches.length>=2)rows.push({x:p.x,z:p.z,fx:p.fx,fz:p.fz,ux:-p.fz,uz:p.fx,
       pitch:Math.max(2.35,Math.min(3.65,Math.min(...pitches))),depth:Math.max(5.4,p.h*2+.25)});
   }
-  return {stalls:kept,rows,seen,wrong};
+  // Test the actual dividers, including a shared end stripe. A single car
+  // parked across two bays removes the offending line, not the whole row.
+  const crosses=(x,z,fx,fz,h,w)=>{
+    const line={x,z,fx,fz,h,w};
+    return reservations.some(x,z,h+5,p=>overlaps(line,p))||winners.some(x,z,h+5,p=>p.ground!=='road'&&p.ground!=='driveway'&&
+      overlaps(line,{...p,h:p.h-.42,w:p.w-.25}));
+  };
+  return {stalls:kept,rows,seen,wrong,crosses};
 }

@@ -54,7 +54,7 @@ test('no detection leaves the original sparse demand draws alone',()=>{
   assert.equal(seenParking(site([]),stalls,[]).stalls,stalls);
 });
 
-test('the shipped reader skips missing evidence and restricts scalar execution to mapped lots',()=>{
+test('the shipped reader leaves demand in charge without imagery or SIMD',()=>{
   const bytes=readFileSync('public/assets/ground/parked-naip-1.bin');
   assert.ok(bytes.length<60000);
   const model=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length);
@@ -62,12 +62,12 @@ test('the shipped reader skips missing evidence and restricts scalar execution t
   const read=carReader(model),scalar=carReader(model,null);
   assert.deepEqual(read({noParking:true},[]),[]);
   assert.deepEqual(read({},[]),[]);
-  assert.deepEqual(scalar({vectors:{parking:[]},get imagery(){throw Error('unexpected read');}},[]),[]);
+  assert.equal(scalar,null);
+  assert.equal(carReader(model,{validate:()=>false}),null);
   const tile={vectors:{parking:[{}]},bounds:[0,0,256,256],
     surfaceAt:(x,z)=>Math.abs(x-50)<3&&Math.abs(z-50)<3?'parking':'ground',
     imagery:{blockAt:()=>null}};
   assert.deepEqual(read(tile,[]),[]);
-  assert.deepEqual(scalar(tile,[]),[]);
 });
 
 test('a repeated crosswise row displaces inferred stripes, while a lone car does not',()=>{
@@ -78,4 +78,39 @@ test('a repeated crosswise row displaces inferred stripes, while a lone car does
   assert.ok(seenParking(tile,[bay],[]).wrong.has(bay));
   bay.kind='accessible';
   assert.equal(seenParking(tile,[bay],[]).wrong.size,0);
+});
+
+test('only the owner fits a boundary car, even with a different lamp across the edge',()=>{
+  const q=detection(-.45,0),guess=stall(2,0);
+  const a=site([q]),b=site([q]);
+  a.bounds=[-256,-128,0,128];b.bounds=[0,-128,256,128];
+  b.parking.lamps=[{x:-.7,z:0}];
+  const left=seenParking(a,[guess],[]),right=seenParking(b,[guess],[]);
+  assert.equal(left.seen.length,1);
+  assert.equal(right.seen.length,0);
+  assert.equal(right.stalls.length,0);
+  assert.equal(right.crosses(1,0,0,1,3,.05),true);
+});
+
+test('conflicting observations across the boundary leave the stronger car',()=>{
+  const calls=[detection(-.4,0,.77),detection(1.2,0,.83)];
+  const a=site(calls),b=site(calls.toReversed());
+  a.bounds=[-256,-128,0,128];b.bounds=[0,-128,256,128];
+  assert.equal(seenParking(a,[],[]).seen.length,0);
+  const [winner]=seenParking(b,[],[]).seen;
+  assert.equal(winner.x,1.2);
+});
+
+test('an inferred divider under one car gives way, the adjacent stripe stays',()=>{
+  const tile=site([detection(0,0)]);
+  const {crosses}=seenParking(tile,[],[]);
+  assert.ok(crosses(1,0,0,1,2.8,.05));
+  assert.ok(!crosses(0,1.33,1,0,2.8,.05));
+});
+
+test('an evidenced display row can stand at the edge of a pad, never across a sidewalk',()=>{
+  const q=detection(0,0),count=(p,k)=>seenParking(site([p],x=>x>0?k:'parking'),[],[]).seen.length;
+  assert.equal(count(q,'ground'),0);
+  assert.equal(count({...q,display:true},'ground'),1);
+  for(const k of ['sidewalk','building','road','water'])assert.equal(count({...q,display:true},k),0);
 });
