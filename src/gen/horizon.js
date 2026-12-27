@@ -23,6 +23,7 @@ import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farPavement} from './roads/pavement.js';
+import {concrete} from './ground/lots/finish.js';
 import {homesIn,housingFor} from '../data/housing.js';
 import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
@@ -183,10 +184,13 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
     // As far from a roof as the near trees count as planted (plan-trees.js managed).
     about(15,2);
+    for (const b of v.nearBuildings) if (b.outer) fillPolygon(homes,[b.outer,...(b.holes ?? [])],3);
   }
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
   const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
+  // How high whatever stands there reaches, a quarter of a metre a step: the page has the sun cast its shade on the far ground (world/horizon.js).
+  const tall=level===0?standing(bounds,v.buildings,crowns):null;
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
@@ -198,7 +202,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps,null,null,tall ?? new Uint8Array(COVER[level]**2)),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
     water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
@@ -234,6 +238,20 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   out.set(a,0);out.set(b,size*size*4);
   for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
+}
+
+/** Trees and houses from above, COVER[0] cells a side: heights in quarters of a metre. */
+export function standing(bounds,buildings,crowns) {
+  const n=COVER[0],[w,z0,e]=bounds,cell=(e-w)/n,grid=createGrid(bounds,cell,Uint8Array),{data}=grid;
+  for (const b of buildings) fillPolygon(grid,[b.outer,...(b.holes ?? [])],Math.min(255,Math.max(12,(b.height || 5)*4)));
+  for (const p of [...(crowns ?? []),...(crowns?.close ?? [])]) {
+    const top=Math.min(100,(p.radius*2.2+2)*4),r=p.radius+.6,x=(p.x-w)/cell-.5,z=(p.z-z0)/cell-.5,R=r/cell;
+    for (let j=Math.max(0,Math.ceil(z-R));j<=Math.min(n-1,z+R);j++) for (let i=Math.max(0,Math.ceil(x-R));i<=Math.min(n-1,x+R);i++) {
+      const q=((i-x)**2+(j-z)**2)/(R*R);
+      if (q<1 && data[j*n+i]<top) data[j*n+i]=Math.max(data[j*n+i],top*Math.sqrt(1-q*.6));
+    }
+  }
+  return data;
 }
 
 /** One more layer, where the patch has any ground in its rock's colour. */
@@ -275,6 +293,8 @@ export function terrain(level,bounds,heightAt,relief,sink) {
   return {position:new Float32Array(position),index:new Uint32Array(index),normal:new Int8Array(normal)};
 }
 
+// Kinds of ground in the distant strips, told apart by how red they are (render/ground-materials.js farToned).
+const PALE=[.31,.305,.29],GRAVEL=[.22,.205,.18],EARTH=[.2,.15,.1];
 // Streets, lots and courts as flat strips in the colours the near field gives them.
 function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const position=[],shade=[],index=[],{evidence,groundTone}=tile,q={},q3=[0,0,0],middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
@@ -308,7 +328,9 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   }
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
-    const list=(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]);
+    // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
+    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:evidence && concrete(p,evidence,tile)?PALE:null;
+    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
   for (const p of v.pitches ?? []) {
@@ -432,7 +454,13 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
     const sure=photo?crown(px,pz,green,l):0,open=photo?sure<.5:green<.1 || l>bright*.86;
     const closed=wood?photo?sure>.25:green>-.02:(photo?!open:green>.12 && l>bright*.5 && l<bright*1.3) && !homes(px,pz) && rough(px,pz,l)>.085;
-    if (closed?(h>>>17)%100>44:open) continue;
+    // On a roof lie its own dirt and shade, not trees.
+    if (homes(px,pz)===3) continue;
+    if (closed?(h>>>17)%100>44:open) {
+      // The crowns that a wood is drawn without still shade its floor.
+      if (closed) (out.close ??= []).push({x:px,z:pz,radius:4.6});
+      continue;
+    }
     // Evergreens are as common in a far wood as in the near one that takes its place: what the land cover says, else the region's share.
     // This picture is too coarse to tell one crown's kind, and a guess of "hardly" would count as evidence against every conifer.
     const stand=wood===LEAF.needleleaved?1:wood===LEAF.broadleaved?0:homes(px,pz)===2?null:tile.evergreen?.(px,pz) ?? null;
