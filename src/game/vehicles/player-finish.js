@@ -38,6 +38,12 @@ export const LACQUER=/* glsl */`
     #endif
     radiance=mirrorOf(deep,radiance/envMapIntensity,dome,sunny,sun,slide,1.)*envMapIntensity;
   }
+  // Low down a level look meets the kerb, the next car and the road in this one's shade, not the houses behind them.
+  float foot=1.-smoothstep(.14,.52,vWearAt.y);
+  #ifdef USE_CLEARCOAT
+  clearcoatRadiance*=1.-.8*foot*(1.-smoothstep(.05,.45,to.y));
+  #endif
+  radiance*=1.-.8*foot*(1.-smoothstep(.05,.45,deep.y));
   float up=inverseTransformDirection(geometryNormal,viewMatrix).y;
   irradiance*=1.-.6*(1.-smoothstep(-.1,.75,up))*(1.-smoothstep(.10,.80,vWearAt.y));
 }
