@@ -24,14 +24,14 @@ export const SKIES={
   broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.5,milk:.25,low:.09,held:1},days:[{share:1,from:'broken2',even:1.8}]},
   grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,of:'grey1',relief:1.9,held:1.91,days:[
     {share:.3,relief:2.4,held:1.6,even:0,low:.05}, // heavy, in ribs and rolls
-    {share:.3,from:'grey2',direct:.14,relief:2.1,held:.94,even:.5,low:.05,air:1.25,wet:0}, // torn, with bright gaps
+    {share:.3,from:'grey2',direct:.14,relief:2.1,held:1.13,even:1.5,low:.14,air:1.25,wet:0}, // torn, with bright gaps
     {share:.2,more:3.3,relief:1.6,held:2.9,even:.1,low:.05}, // thin and pale
     {share:.2,more:2.9,relief:1.6,held:.7,even:.1,low:.05}, // low, dull and dark
   ]},
   haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
   veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3},days:[{share:.5,held:1.6,relief:1,even:.25},{share:.5,held:2.95,relief:1,even:.25,milk:.6}]},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},
-  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,of:'grey2',relief:1.5,held:1.1,days:[{share:.5,relief:2.1,held:.94,even:.5,low:.05},{share:.5,from:'grey1',relief:1.6,held:2.9,even:.1,low:.05}]},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,of:'grey2',relief:1.5,held:1.1,days:[{share:.5,relief:2.1,held:1.13,even:1.5,low:.14},{share:.5,from:'grey1',relief:1.6,held:2.9,even:.1,low:.05}]},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.
