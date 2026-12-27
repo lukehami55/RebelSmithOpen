@@ -8,6 +8,7 @@ import {samples,project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {overlaps} from '../../data/geography.js';
 import {street,streetSides} from '../ground/level-walks.js';
+import {kindAt} from '../rock/find.js';
 
 export const THICK=.3;
 // What tells a wall from a bank: the 1 m survey (data/survey-fine.js) shows a wall as a step whose steepest metre holds four tenths of the whole
@@ -269,6 +270,9 @@ function axisOf(home) {
  */
 export const isWall=([steep,share,hold,behind,before],use)=>steep>=(use==='yard'?.75:STEEP) && share>=(use==='yard'?SHARP+.02:SHARP) && hold>=.35 && behind<=.28 && before<=.32;
 
+/** A main road's cut taller than a storey, where the country's own rock lies under it: blasted, not built. */
+const hewn=(lot,use,rise,origin)=>{const q=lot.list[0];return use==='street' && rise>3.5 && HEAVY.test(q.e?.cls ?? '') && Boolean(kindAt(origin,q.x,q.z));};
+
 /** A run of steps, lot by lot: which of them hold their ground with a wall, and the line it stands on. */
 function settle({use,list,tags},o) {
   const {tile}=o,origin=tile.origin,lots=[];
@@ -283,7 +287,7 @@ function settle({use,list,tags},o) {
     const [fx,fz]=h?fixedOf(h.x,h.z,origin):fixedOf(Math.round(lot.list[0].x/40)*40,Math.round(lot.list[0].z/40)*40,origin);
     const year=(h && tile.housing?.at?.(h.x,h.z)?.year) || (tile.region?.age==='old'?1925:1965);
     lot.sharp=[0,1,2,3,4].map(k=>median(free.map(q=>q.sharp?.[k] ?? (k>2?9:0))));
-    lot.on=free.length>1 && (use==='mapped' || isWall(lot.sharp,use) && free.filter(q=>q.front).length*2<free.length && (h || rise>=1 && lot.list.some(q=>q.e?.cls!=='track')));
+    lot.on=free.length>1 && (use==='mapped' || isWall(lot.sharp,use) && free.filter(q=>q.front).length*2<free.length && !hewn(lot,use,rise,origin) && (h || rise>=1 && lot.list.some(q=>q.e?.cls!=='track')));
     lot.year=year;lot.seed=[fx,fz];lot.rise=rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
     for (const q of lot.list) {
       at.push({...q,lot});
