@@ -209,6 +209,8 @@ test('school pavement surrounds separate play beds, including across a tile boun
   assert.equal(a.finish,'asphalt');
   assert.deepEqual(a.beds,b.beds);
   assert.equal(a.beds.length,2);
+  const tint=planPlayground({...a,hues:{brown:18,black:11}});
+  assert.ok(![1,7,20,21,23].includes(tint.scheme));
   assert.ok(a.beds.every(t=>Math.abs(areaOf(t)-168)<2));
   const g=planPlayground(a);
   assert.ok(g.placed.filter(t=>t.structure).every(t=>a.beds.some(q=>wholeBoxInside(t,q))));

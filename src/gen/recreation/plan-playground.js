@@ -64,7 +64,7 @@ export function planPlayground(obs) {
   const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),observed=schemeFor(obs.hues,random());
   // A patch of tan chips beside a shadow is not a brown play roof.
   // Keep a muted school set only with a positive apparatus observation.
-  const vivid=obs.school && (observed===1 || observed===7) &&
+  const vivid=obs.school && [1,7,20,21,23].includes(observed) &&
     !obs.survey?.wishes?.some(q=>q.equipment && /brown|tan|green/.test(q.hue));
   const scheme=vivid?[0,2,3,4,5,6][(site>>>0)%6]:observed;
   // Pick one activity insert per pad to keep the existing number of instance batches.
@@ -145,7 +145,8 @@ export function planPlayground(obs) {
   function place(slot,wish=null,reach=Infinity) {
     const [kind,n=1,toddler=false]=slot,axes=axesOf(wish);
     const hue=kind==='structure' && !wish?.equipment && obs.hues[wish?.hue]<8?null:wish?.hue;
-    const localScheme=vivid && !wish?.equipment?scheme:schemeSlot(hue,kind==='swing'?0:2,scheme);
+    const localScheme=obs.school && !wish?.equipment && /brown|black|green/.test(hue)?
+      scheme:schemeSlot(hue,kind==='swing'?0:2,scheme);
     if (kind==='structure' && wish?.kind) {
       // As long, as wide and as high as the survey measured it; where that finds no room between its neighbours, smaller.
       for (const part of [1,.8,.62]) {
