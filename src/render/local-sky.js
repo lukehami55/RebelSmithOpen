@@ -121,7 +121,7 @@ vec2 localBlock(vec3 p,vec3 ray){
   for (int i=0;i<9;i++){
     vec2 q=uv+ray.xz*(localBox.w*travel);
     vec4 t=textureLod(localHeights,q,max(0.,float(i)*.32-.7));
-    vec3 h=t.rgb/max(.002,t.a);
+    vec3 h=t.rgb*vec3(255.,255.,1.)/max(.002,t.a); // the picture holds whole metres, the card reads bytes as 0 to 1
     float y=p.y-localBox.y+ray.y*travel;
     float span=min(h.r-y,y-h.g);
     float weight=smoothstep(-.8,.9,span)*smoothstep(.06,.74,t.a)*localFade(q);
