@@ -27,6 +27,8 @@ const SOIL={tan:'infield-tan',white:'infield-tan',grey:'infield-tan',yellow:'inf
 
 /** obs from read-diamond; pitch {id, outer}. */
 export function planDiamond(obs,pitch,tile=null) {
+  if (obs.worn) return {kind:'diamond',id:String(pitch.id),home:obs.home,base:obs.base,grass:true,soft:true,
+    regions:[],paint:obs.worn.map(worn=>({worn})),pieces:[],fences:[]};
   const {home,bx,bz,base,foul,grass}=obs,f=makeFrame(home[0],home[1],bx,bz),random=rng(hashPoint(...fixedOf(home[0],home[1],obs.origin),11));
   const radius=Math.max(obs.arc,base*Math.SQRT2*.5*.75),half=base*Math.SQRT2/2,rubber=rubberOf(base),mid=obs.disc ?? rubber,angle=Math.atan2(bz,bx);
   const field={outer:pitch.outer,holes:[]},wide=grow(field,3.2);
@@ -102,6 +104,7 @@ export function planDiamond(obs,pitch,tile=null) {
         candidate.roof=roof;centre=along;extent=roof.width/2+.3;
       }
     }
+    if (obs.shared && !wall && !candidate.roof && !obs.lanes?.[s<0?0:1]) continue;
     const gap=[centre-extent,centre+extent];
     if (gap[0]>4.4) fences.push(runFence({points:[at(s,3.2,lane),at(s,gap[0],lane)],style:'chain',height:2.4}));
     fences.push(runFence({points:[at(s,gap[1],lane),meet?meet.x:at(s,end,lane)],style:'chain',height:meet?(base>26?2.4:1.8):2.4,gate:meet?{at:.5,width:3}:null}));
@@ -127,7 +130,7 @@ export function planDiamond(obs,pitch,tile=null) {
     const [x,z]=at(s,along,laneOf(s)+6),l=Math.hypot(home[0]+bx*base-x,home[1]+bz*base-z);
     pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ((home[0]+bx*base-x)/l,(home[1]+bz*base-z)/l),box:[.3,.3],h:18,loose:true});
   }
-  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true,big};
+  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true,big:big && !obs.shared};
 }
 const pitchScheme=p=>[0,4,5,6][hashPoint(...fixedOf(p.outer[0][0],p.outer[0][1],p.origin),2)%4];
 
