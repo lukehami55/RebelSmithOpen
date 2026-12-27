@@ -62,6 +62,7 @@ import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
 import {planRock,standUp,buildRock} from '../rock/index.js';
+import {endAtRim} from './cliff-walks.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 // How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
@@ -262,6 +263,15 @@ export function* groundSteps(tile) {
     levelWalks(out,lattice,{edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:cellAt(footprintMask),ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area});
   });
   const field=withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls);
+  // A walk ends where the ground falls away steeper than anybody climbs.
+  const cliffs=endAtRim(tile,field,area);
+  if (cliffs) {
+    const outline=clip.polygonRegion(cliffs),off=clip.union(clip.intersect(regions.walk,outline),clip.intersect(regions.trail,outline)),bare=createGrid(area,RASTER,Uint8Array);
+    regions.walk=clip.subtract(regions.walk,outline);regions.trail=clip.subtract(regions.trail,outline);
+    regions.ground=clip.union(regions.ground,off);
+    fill(off,bare,1);
+    for (let i=0;i<bare.data.length;i++) if (bare.data[i] && (codes.data[i]===CODE.sidewalk || codes.data[i]===CODE.path)) codes.data[i]=0;
+  }
 
   yield;
   const paved=createGrid(area,RASTER,Uint8Array);
