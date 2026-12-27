@@ -82,8 +82,9 @@ Skies (upper halves only, re-encoded): Kloofendal 48d Partly Cloudy (Pure Sky) a
 (Pure Sky), Greg Zaal and Jarod Guest; Kloofendal 43d Clear (Pure Sky), Greg Zaal; Sunflowers (Pure Sky) and
 Overcast Soil (Pure Sky), Sergej Majboroda and Jarod Guest; Mud Road (Pure Sky), Sergey Rudavin and
 Jarod Guest; Kloofendal 28d Misty (Pure Sky), Jenelle van Heerden and Greg Zaal; Kloppenheim 03 (Pure Sky), Greg Zaal and
-Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal; Farm Field (Pure Sky),
-Dimitrios Savva and Jarod Guest; Aristea Wreck (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0. https://polyhaven.com/license
+Jarod Guest; Farm Field (Pure Sky),
+Dimitrios Savva and Jarod Guest; Aristea Wreck (Pure Sky), Greg Zaal and Jarod Guest;
+Citrus Orchard Road (Pure Sky), Dimitrios Savva and Jarod Guest / Poly Haven, CC0. https://polyhaven.com/license
 How often each sky comes: NOAA hourly climate normals 1991-2020, public domain.
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
