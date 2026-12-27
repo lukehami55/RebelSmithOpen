@@ -2,6 +2,20 @@
 import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
 import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {env} from './environment.js';
+import {looks} from '../core/look.js';
+
+/**
+ * Trial of a street camera, off unless a tool asks for it in the address: ?qa=1&camera=street for all of it, or some of its parts by
+ * name (lens, meter, film, chroma, cast), so that each can be judged alone (?look=, core/look.js, asks for the same parts); a number of FILM or METER may be set too (camera=street,white:2).
+ */
+const PARTS=['lens','meter','film','chroma','cast'];
+export function asked(search=globalThis.location?.search ?? '') {
+  const params=new URLSearchParams(search),names=params.has('qa')?(params.get('camera') ?? '').split(','):[];
+  const set=Object.fromEntries(names.filter(n=>n.includes(':')).map(n=>n.split(':')).map(([k,v])=>[k,+v]).filter(([,v])=>Number.isFinite(v)));
+  const on=looks(search);
+  return {...Object.fromEntries(PARTS.map(p=>[p,on.has(p) || names.includes(p) || names.includes('street')])),set:o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,set[k] ?? v]))};
+}
+const ON=asked();
 
 /**
  * The film curve, in place of three's ACES (chunks.js). ACES is a cinema print: heavy blacks, colours pushed apart. A phone or a dash
@@ -10,21 +24,31 @@ import {env} from './environment.js';
  * picture is curved by its strongest colour, all three together. The numbers are fitted to street
  * photographs (tools/film-fit.py says how), so that ours spread over dark and light as they do.
  */
-export const FILM={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
-export const filmGLSL=(f=FILM)=>{
-  const n=v=>v.toFixed(5),w=f.white**f.power;
+const CINEMA={gain:1.24,power:1.68,middle:.52,white:8.5,mix:.02,hold:.62,colour:1.1};
+/**
+ * Fitted to pairs of photograph and game at thirty places all over the country, same hour and same kind of sky. (Its brightness was set once more
+ * when roads, crowns and lawns had changed, by the levels of 156 street photographs.) By day it is brighter, and white comes soon: a street camera exposes for the street and lets a white sky go. `night` takes that light back as the sun goes down,
+ * where the old curve and this one then lie within two steps of 255 of each other.
+ */
+export const STREET={...CINEMA,gain:2.02,power:1.64,middle:.76,white:2.49,hold:.55,colour:1,night:.784};
+/** Glass and white balance leave a slight cast on every photograph; ours were exactly neutral. About half of what the photographs have. */
+const CAST=ON.cast?[.965,1.015,.985]:[1,1,1];
+export const FILM=ON.set(ON.film?STREET:CINEMA);
+export const filmGLSL=(f=FILM,cast=CAST)=>{
+  const n=v=>v.toFixed(5),w=f.white**f.power,old=f.night?CINEMA:f,by=(day,night)=>day===night?n(day):`mix( ${n(day)}, ${n(night)}, dark )`;
   return /* glsl */`
 vec3 ACESFilmicToneMapping( vec3 color ) {
-  color = max( color * toneMappingExposure * ${n(f.gain)}, vec3( 0.0 ) );
+  float dark = smoothstep( 1.34, 1.5, toneMappingExposure ); // begins with the sun ten degrees up, done when it sets
+  color = max( color * toneMappingExposure * ${by(f.gain,f.gain*(f.night ?? 1))}${cast.some(c=>c!==1)?` * mix( vec3( ${cast.map(n).join(', ')} ), vec3( 1.0 ), dark )`:''}, vec3( 0.0 ) );
   // Light of one colour spills a little into the film's other two layers: what is very bright goes white, not neon.
   color = mix( color, vec3( dot( color, vec3( .3333 ) ) ), ${n(f.mix*3)} );
   float strong = max( color.r, max( color.g, max( color.b, 1e-5 ) ) );
   vec4 p = pow( vec4( color, strong ), vec4( ${n(f.power)} ) );
   p = p * ${n(1+f.middle**f.power/w)} / ( p + ${n(f.middle**f.power)} );
   // The hue is let go again toward white, where a sensor's colours fill one after another.
-  color = mix( p.rgb, color * ( p.a / strong ), ${n(f.hold)} * ( 1.0 - smoothstep( .8, 1.05, p.a ) ) );
+  color = mix( p.rgb, color * ( p.a / strong ), ${by(f.hold,old.hold)} * ( 1.0 - smoothstep( .8, 1.05, p.a ) ) );
   float light = dot( color, vec3( .2126, .7152, .0722 ) );
-  color = max( mix( vec3( light ), color, ${n(f.colour*(1+3*f.mix))} ), vec3( 0.0 ) );
+  color = max( mix( vec3( light ), color, ${by(f.colour*(1+3*f.mix),old.colour*(1+3*old.mix))} ), vec3( 0.0 ) );
   // An eye wide open sees little colour in the dark, and that blue.
   float most = max( color.r, max( color.g, color.b ) );
   color = mix( color, dot( color, vec3( .2126, .7152, .0722 ) ) * vec3( .76, .95, 1.62 ), .42 * smoothstep( 1.48, 1.74, toneMappingExposure ) * ( 1.0 - smoothstep( .02, .17, most ) ) * ( 1.0 - smoothstep( .15, .6, ( color.r - color.b ) / max( most, 1e-3 ) ) ) );
@@ -44,14 +68,14 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
   vec3 c=inputColor.rgb;
   vec3 soft=texture2D(inputBuffer,uv+vec2(o.x,o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x,-o.y*.4)).rgb+texture2D(inputBuffer,uv+vec2(-o.x*.4,o.y)).rgb+texture2D(inputBuffer,uv+vec2(o.x*.4,-o.y)).rgb;
   soft=soft*.25;
-  c=mix(c,soft,.36+.4*r);
-  c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
+  c=mix(c,soft,${ON.lens?'.3*r':'.36+.4*r'});
+${ON.chroma?'  // Cameras keep colour at half the size of light and dark.\n  c+=(soft-dot(soft,vec3(.2126,.7152,.0722)))-(c-dot(c,vec3(.2126,.7152,.0722)));\n':''}  c.r+=texture2D(inputBuffer,uv+part).r-inputColor.r;
   c.b+=texture2D(inputBuffer,uv-part).b-inputColor.b;
   c*=1.-.13*r*r;
   float light=dot(c,vec3(.2126,.7152,.0722));
-  // Grain in the screen's own steps (the picture is still linear here): about one and a half levels of 255, twice that in the dusk.
+  // Grain in the screen's own steps (the picture is still linear here): about one and a half levels of 255, twice that in the dusk (a street photograph has less: .26 against our .39 in a plain sky).
   float grain=lensNoise(gl_FragCoord.xy+lensTurn*vec2(47.,17.))+lensNoise(gl_FragCoord.yx*1.31+lensTurn*vec2(11.,71.))-1.;
-  c+=grain*sqrt(max(light,.002))*.021*(1.-.6*light);
+  c+=grain*sqrt(max(light,.002))*${ON.lens?'.013':'.021'}*(1.-.6*light);
   outputColor=vec4(max(c,vec3(0.)),1.);
 }`;
 export function lens() {
@@ -65,7 +89,9 @@ export function lens() {
  * leaves the first murky and the second chalky. A hundred and forty-four points of the frame, the lower half counting double, become one
  * number on the card (nothing is read back). It makes up only part of the difference, within bounds, takes about a second, and does only a third as much at night.
  */
-export const METER={key:.18,part:.6,least:.8,most:1.75,seconds:.8,rate:.5};
+export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.8,rate:.5,...ON.meter && {key:.134,part:.67,least:.5,most:3,street:1}});
+/** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
+export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
 class MeterPass extends Pass {
   constructor() {
@@ -77,10 +103,10 @@ class MeterPass extends Pass {
       vertexShader:'void main(){gl_Position=vec4(position.xy,1.,1.);}',
       fragmentShader:/* glsl */`uniform sampler2D frame,before;uniform float gone,exposure;
 void main(){
-  float sum=0.,all=0.;
+  float sum=0.,all=0.,row[9]=float[9](${Array.from({length:9},(_,j)=>weigh((j+.5)/9).toFixed(4)).join(',')});
   for (int j=0;j<9;j++) for (int i=0;i<16;i++) {
     vec3 c=texture2D(frame,(vec2(float(i),float(j))+.5)/vec2(16.,9.)).rgb*exposure;
-    float w=j<5?1.:.5,l=dot(c,vec3(.2126,.7152,.0722));
+    float w=row[j],l=dot(c,vec3(.2126,.7152,.0722));
     // One point in the sun's own glare, or one that went wrong, must not set the picture.
     sum+=w*log(l>.01?min(l,3.):.01);all+=w;
   }
@@ -95,6 +121,8 @@ void main(){
   }
   render(renderer,input) {
     const u=this.fullscreenMaterial.uniforms,now=performance.now(),clock=env.uTime.value,[a,b]=this.targets;
+    // Tools may read the frame as light, before the film curve (view.tap, qa).
+    if (this.tap) {const tap=this.tap;this.tap=null;tap(renderer,input);}
     u.frame.value=input.texture;u.before.value=a.texture;u.exposure.value=renderer.toneMappingExposure;
     // The game's own time where it runs, so that a slow frame is not a long one. After a cut or a pause it starts right.
     u.gone.value=clock>this.clock?clock-this.clock:(now-this.last)/1000;this.last=now;this.clock=clock;

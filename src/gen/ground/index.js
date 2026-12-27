@@ -11,6 +11,7 @@ import {isLoose} from '../roads/surface.js';
 import {choosePavement} from '../roads/pavement.js';
 import {edgeReader} from '../roads/edge.js';
 import {unmappedWalks} from '../streetscape/unmapped-walks.js';
+import {LAID,crownOver,laidLines,layOut} from './laid.js';
 import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,LIFT,WHITE,YELLOW} from '../roads/markings.js';
@@ -106,6 +107,8 @@ function bareOf(coverBounds,code,built,{condition,lie},aggregate) {
 function rockCodes({bounds:[w,n],step,cols,rows,data},rock) {
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) if (!data[o] && rock.bare(w+(i+.5)*step,n+(j+.5)*step)>.4) data[o]=CODE.rock;
 }
+// Whose slabs lie along a line.
+const LAID_ON={sidewalk:'walk',driveConcrete:'drive',driveAsphalt:'drive'};
 /** Round a face the soil is thin: stony ground, wherever the picture saw grass between the blocks. */
 function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code,talus) {
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
@@ -267,7 +270,7 @@ export function* groundSteps(tile) {
     // Walls that hold a yard or a street on a slope (gen/walls): planned on the ground as graded so far, then it is levelled up to them.
     const about={edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:atFootprint,ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area,sides:new Map()};
     levelWalks(out,lattice,about);
-    yardWalls=tile.yardWalls=planYardWalls(tile,{...about,held:atDeck,known:walls,lines:[...(tile.doorLines ?? []),...(tile.walkPlan?.lines ?? [])]});
+    yardWalls=tile.yardWalls=planYardWalls(tile,{...about,held:atDeck,known:walls,lines:[...(tile.frontLines ?? []),...(tile.walkPlan?.lines ?? [])]});
     gradeYardWalls(yardWalls,out,lattice);
   });
   const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint}),walls),yardWalls,base);
@@ -309,11 +312,11 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
-  // Bare rock stands clear of what people have built: a steep step there is a wall.
+  // Bare rock stands clear of what people have built: a steep step there is a wall. (Nor does a face stand up beside a kerb: the strip behind one is made ground.)
   const walled=createGrid(area,1,Uint8Array);
   if (walls.length || spanned.length || yardWalls.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned,clip.polygonRegion(wallFootprints(yardWalls).wall)),4),walled,1);
   const wall=cellAt(walled);
-  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.max(sure,Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-(sure?2:1.6))/(sure?2:1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();
@@ -419,6 +422,9 @@ export function* groundSteps(tile) {
   // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
   if (tile.imagery) yield* evidenceSteps(tile);
   const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road});
+  // The crowns are known now: which line each slab lies along, and what hangs over it.
+  const laid=laidLines(tile,tile.frontLines),crowned=crownOver(tile);
+  for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);
   tile.talus=talusOf(tile);
   if (rock || tile.talus) stonyCover(read,rock,code,tile.talus);
   shoreCover(read,water,tile.origin);

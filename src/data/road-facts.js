@@ -3,7 +3,7 @@
 // Read from our own static files (assets/roads/<osm date>/, built by tools/roads): one file per z7 shard, read by byte ranges,
 // one z12 bucket (about 7 km) at a time. The files never change, so every visit and every worker reads the same facts: nothing arrives late.
 // A street takes its facts from one bucket only, its home: the bucket under the middle of the stretch it is read from.
-import {sharedRead} from './requests.js';
+import {abortableDelay,sharedRead} from './requests.js';
 import {latLonToTileXY} from './upstream-geo.js';
 import {toGeo,toWorld} from './geography.js';
 import {Keep} from './keep.js';
@@ -164,6 +164,19 @@ async function gunzip(buffer) {
 }
 const EMPTY={ways:new Map(),nodes:[],islands:[],weight:64};
 
+// These files are the page's own, and a street without them is guessed at: one that does not come is asked for twice more, of the server
+// itself (a browser keeps refusals too), while the tile's other sources are on their way. Not after so long: then the tile is made again later.
+const WAITS=[700,2500],PATIENCE=9000;
+async function insist(read,signal=null) {
+  const began=performance.now();
+  for (let n=0;;n++) try {return await read(n?'reload':undefined);}
+  catch (error) {
+    signal?.throwIfAborted();
+    if (n>=WAITS.length || performance.now()-began>PATIENCE) throw error;
+    await (signal?abortableDelay(WAITS[n],signal):new Promise(done=>{setTimeout(done,WAITS[n]);}));
+  }
+}
+
 const NO_PAVE={rows:[],lines:[],cells:new Map(),weight:64};
 export class RoadFacts {
   /** pave: the files of the pavement inventory (pave-facts.js) in place of the street facts; a RoadFacts holds one of those itself. */
@@ -176,22 +189,27 @@ export class RoadFacts {
     this.rows=new Keep('road index rows',{count:128,of:()=>SIDE*8});
     this.list=null;
   }
-  async range(url,from,length,signal,geo) {
+  range(url,from,length,signal,geo) {return insist(()=>this.part(url,from,length,signal,geo),signal);}
+  async part(url,from,length,signal,geo) {
     const r=await netFetch(url,{signal,geo,rank:RANK.streets,limit:20000,keep:true,whole:true,headers:{range:`bytes=${from}-${from+length-1}`}});
     if (r.status!==206 && r.status!==200) throw new Error(`road facts HTTP ${r.status}`);
     const b=await r.arrayBuffer();
     // A server that ignores ranges sends the whole file.
     return r.status===200 && b.byteLength>length?b.slice(from,from+length):b;
   }
-  shards(signal) {
-    return this.list ??= netFetch(base(this.version)+'manifest.json',{signal,rank:RANK.streets,limit:20000,keep:true,whole:true}).then(async r=>{
+  // The list of shards, the wired ways and the rows of an index serve every tile: they are read without the signal of the one that asked
+  // first, or a tile given up on the way would take the lanes of all that wait with it.
+  shards() {
+    return this.list ??= insist(async cache=>{
+      const r=await netFetch(base(this.version)+'manifest.json',{rank:RANK.streets,limit:20000,keep:true,whole:true,cache});
       if (!r.ok) throw new Error(`road facts manifest HTTP ${r.status}`);
       return new Set((await r.json()).shards);
     }).catch(error=>{this.list=null;throw error;});
   }
   /** OSM ways under trolleybus wires, the country over (assets/roads/trolley-*.json, OSM, built with Overpass): a Set of way ids. */
-  trolleys(signal) {
-    return this.wires ??= netFetch(new URL(`../${TROLLEY}`,base()).href,{signal,rank:RANK.streets,limit:20000,keep:true,whole:true}).then(async r=>{
+  trolleys() {
+    return this.wires ??= insist(async cache=>{
+      const r=await netFetch(new URL(`../${TROLLEY}`,base()).href,{rank:RANK.streets,limit:20000,keep:true,whole:true,cache});
       if (!r.ok) throw new Error(`trolley ways HTTP ${r.status}`);
       return new Set((await r.json()).ways);
     }).catch(error=>{this.wires=null;throw error;});
@@ -203,11 +221,11 @@ export class RoadFacts {
     return sharedRead(this.pending,key,signal,async shared=>{
       const sx=x>>(Z-SZ),sy=y>>(Z-SZ),name=`${sx}-${sy}`,url=`${base(this.version)}${SZ}-${name}.rfx`,geo=tileGeo(Z,x,y);
       let out=this.empty;
-      if ((await this.shards(shared)).has(name)) {
+      if ((await this.shards()).has(name)) {
         const rowKey=`${name}:${y%SIDE}`;
         let row=this.rows.get(rowKey);
         if (!row) {
-          row=this.range(url,8+(y%SIDE)*SIDE*8,SIDE*8,shared,geo).then(b=>new Uint32Array(b));
+          row=this.range(url,8+(y%SIDE)*SIDE*8,SIDE*8,null,geo).then(b=>new Uint32Array(b));
           this.rows.set(rowKey,row);
           row.catch(()=>{if (this.rows.get(rowKey)===row) this.rows.delete(rowKey);});
         }
@@ -249,7 +267,11 @@ export class RoadFacts {
       if (pave) r.facts={...r.facts,pave};
     }));
   }
-  /** Gives every road piece `facts` (see osmFacts, plus tags, hpms, known) or null; asked of each piece's home bucket. Throws when unknown. */
+  /**
+   * Gives every road piece `facts` (see osmFacts, plus tags, hpms, known) or null; asked of each piece's home bucket. The three files are
+   * read on their own, so the loss of one does not lose the others: returns the names of those that did not come ('road facts', the lanes;
+   * 'pavement facts'; 'trolley wires').
+   */
   async join(roads,origin,signal) {
     const homes=new Map();
     for (const r of roads) {
@@ -258,20 +280,26 @@ export class RoadFacts {
       if (!homes.has(key)) homes.set(key,{x,y,roads:[]});
       homes.get(key).roads.push({r,lat,lon,p});
     }
-    const wired=await this.trolleys(signal);
+    const lost=new Set(),or=async(name,job)=>{try {return await job;} catch {signal.throwIfAborted();lost.add(name);return null;}};
+    const wires=or('trolley wires',this.trolleys());
     await Promise.all([...homes.values()].map(async ({x,y,roads:list})=>{
-      const [b,stones]=await Promise.all([this.bucket(x,y,signal),this.pave.bucket(x,y,signal)]);
+      const [b,stones,wired]=await Promise.all([or('road facts',this.bucket(x,y,signal)),or('pavement facts',this.pave.bucket(x,y,signal)),wires]);
       for (const {r,lat,lon,p} of list) {
+        if (!b) {
+          const pave=stones && r.cls!=='service' && !r.bridge?paveOf(stones,r,p,origin):null;
+          if (pave) r.facts={...r.facts,pave};
+          continue;
+        }
         const way=r.osm?b.ways.get(r.osm):null,h=Array.isArray(way?.hpms)?runAt(way.hpms,lat,lon):way?.hpms ?? null;
         r.facts={...(way?osmFacts(way.tags,r):{}),tags:way?.tags ?? {},known:{osm:true,hpms:true},hpms:h,...(Array.isArray(way?.hpms) && wayTurnOf(way.hpms)?{wayTurn:'centre'}:{})};
-        const pave=r.cls==='service' || r.bridge?null:paveOf(stones,r,p,origin);
+        const pave=!stones || r.cls==='service' || r.bridge?null:paveOf(stones,r,p,origin);
         if (pave) r.facts.pave=pave;
-        if (r.osm && wired.has(r.osm)) r.facts.trolley=true;
+        if (r.osm && wired?.has(r.osm)) r.facts.trolley=true;
         // A roundabout's ways run one way round it (OSM: junction=roundabout implies oneway=yes) though the map may not say so.
         if (way?.tags?.junction==='roundabout' && !r.oneway && way.tags.oneway!=='no' && r.cls!=='service') r.oneway=way.tags.oneway==='-1'?-1:1;
         if (h) r.aadt=aadtOf(r,h);
       }
     }));
-    return roads;
+    return [...lost];
   }
 }

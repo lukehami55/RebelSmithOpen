@@ -23,11 +23,14 @@ SKIES={
  'veil':('kloppenheim_03',1.12,(.78,1.0,1.15),(1.0,1.0,1.02),1),
  'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
  'rained':('kloofendal_overcast',.5,(1.03,1.0,.95),(1.07,1.0,.86),1),
+ # a second day of the same kind (sky-kinds.js takes one or the other)
+ 'broken2':('farm_field',.42,(.85,1.03,1.05),(.97,1.0,1.0),1),
+ 'high2':('aristea_wreck',.48,(1.5,1.3,1.0),(.97,1.0,1.0),1),
 }
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
 # with cloud about, the air between is damp and paler
-PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08))
+PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 

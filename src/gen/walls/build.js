@@ -177,7 +177,7 @@ function walkSteps(tile,walls,field,sink,mine,count) {
   const kind=tile.surfaceAt,trim=sink.buf('bldgTrim'),grey=[.40,.385,.35],x=[FINISH.concrete,0],D=.3;
   // (A walk beside a street climbs as the street does, without steps.)
   const paths=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && !l.beside && !l.path?.bridge);
-  for (const {points,half} of [...(tile.doorLines ?? []),...paths]) for (let k=1;k<points.length;k++) {
+  for (const {points,half} of [...(tile.frontLines ?? []),...paths]) for (let k=1;k<points.length;k++) {
     const [ax,az]=points[k-1],[bx,bz]=points[k],l=Math.hypot(bx-ax,bz-az),dx=(bx-ax)/l,dz=(bz-az)/l,m=Math.floor(l/D);
     if (m<3 || !mine((ax+bx)/2,(az+bz)/2)) continue;
     // (Where it meets a wall the ground jumps: that is no flight of its own.)

@@ -6,6 +6,7 @@ import {LAYER} from './layers.js';
 import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
+import {tone} from '../../core/look.js';
 
 export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
@@ -55,8 +56,13 @@ float vegOwn=vegKindOf(vegTree);
 if (vegSeason(iTint.w,uSize.x*iScale.y).x>=.999) {gl_Position=vec4(2.,2.,2.,1.);return;}
 bool vegWinter=vegOwn>=${WINTER}-.001;if (vegWinter) vegOwn-=${WINTER};
 #endif
-if (vegOwn>vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y))*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
+float vegStays=vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y));
+if (vegOwn>vegStays*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vegPull(vegTree);
+#ifndef VEG_TWIGS
+// So is every single card that vegGrown and vegShare below would close to a point.
+if ((pullFlags&1)!=0 && pullRoot.w>.5 && (pullRank>=vegStays*1.28 || (pullFlags&20)==4 && pullGain.w>=.5 && vegStays>=${BOUGH_IN[1]})) {gl_Position=vec4(2.,2.,2.,1.);return;}
+#endif
 #ifdef VEG_TWIGS
 if (vegWinter) pullRank-=${WINTER};
 #endif
@@ -68,6 +74,9 @@ vegTurnTwigs(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
 if ((pullFlags&3)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 #else
 if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
+#endif
+#ifndef VEG_TWIGS
+vegLean(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
 #endif
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
 #ifdef VEG_TWIGS
@@ -139,11 +148,18 @@ if (vegLeafy<=0.) {vWire*=vegG;vegG=min(1.,vegG*50.);}
 #else
 float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 #endif`,
-  'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);\nvegG*=vegShare(vegFraction,(iScale.x+iScale.y+iScale.z)/3.,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);`,
+  'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);
+float vegBig=(iScale.x+iScale.y+iScale.z)/3.,vegMade=vegShare(vegFraction,vegBig,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);
+vegG*=vegMade;
+// Within a few steps a leaf is seen for what it measures: there a card is no larger than its leaves should be, whatever the plant was scaled by.
+if (vegLeafy>0.) {
+  vec3 vegAt=vegRoot.xyz*iScale.xyz;vegAt.xz=vegTurn*vegAt.xz;
+  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.5,.9),1.,smoothstep(5.,18.,distance(uEye,vegAt+iPlace.xyz)));
+}`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
-if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w);
+if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w+2.);
 float vegFraction=`,
   'if (vegCalm>0.)':`if (vegFlower) transformed=mix(vegRoot.xyz,transformed,vegBloomed(vegTree,uDay));
 if (vegCalm>0.)`});
@@ -151,6 +167,39 @@ const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribu
 // Whether a card thins out as it turns edge-on; and how much finer than usual the leaves of trees are read: their edges are coverage.
 const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
 const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position=vec4(2.,2.,2.,1.);';
+
+/** Bark within some ten metres has depth: the eye goes down into its cracks, the ridge before hides what is behind it, and a low sun leaves the
+ *  cracks dark. The height is the blue of the bark's own scan (paint.js); what has none stays flat. */
+const RELIEF=`
+float vegCrack=1.;
+if (vLeaf.a<.5) { // (one and the same all over a card, so the slopes within hold)
+  vec2 ux=dFdx(vLeafUv.xy),uy=dFdy(vLeafUv.xy);vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),n=normalize(vNormal);
+  float near=1.-smoothstep(.8,3.2,max(length(ux),length(uy))*256.);
+  if (near>0. && textureLod(uSurface,vec3(.5,.5,vegUv.z),9.).b>.03) {
+    vec3 py=cross(dy,n),px=cross(n,dx),eye=normalize(vViewPosition);
+    float det=dot(dx,py);det=abs(det)<1e-12?1e-12:det;
+    // How the place on the bark moves with a step in space; cracks are two centimetres deep.
+    mat2x3 on=mat2x3((py*ux.x+px*uy.x)/det,(py*ux.y+px*uy.y)/det);
+    vec2 in_=-(eye*on)*(.02*near/max(dot(eye,n),.35)),at=vegUv.xy;
+    float h=textureGrad(uSurface,vegUv,ux,uy).b,was=1.-h,d=0.;
+    for (int k=1;k<5;k++) {
+      float to=float(k)*.25,q=1.-textureGrad(uSurface,vec3(vegUv.xy+in_*to,vegUv.z),ux,uy).b;
+      if (q<=to) {float a=was-d,b=to-q;at=vegUv.xy+in_*(d+.25*a/max(a+b,1e-3));h=1.-mix(d,to,a/max(a+b,1e-3));break;}
+      was=q;d=to;
+    }
+    vegUv.xy=at;
+    vegCrack=mix(1.,mix(.38,1.1,smoothstep(0.,.7,h)),near);
+#if NUM_DIR_LIGHTS > 0
+    vec3 sun=directionalLights[0].direction;float up=dot(sun,n);
+    if (up>0.) {
+      vec2 out_=(sun*on)*(.02/max(up,.25));
+      float a=textureGrad(uSurface,vec3(at+out_*.3,vegUv.z),ux,uy).b-h-.3,b=textureGrad(uSurface,vec3(at+out_*.65,vegUv.z),ux,uy).b-h-.65;
+      vegSunny=1.-near*saturate(max(a,b)*4.+.5)*smoothstep(1.,.6,h);
+    }
+#endif
+  }
+}
+`;
 
 /** What a bare tree is drawn of besides its trunk and limbs: a twig card hides the share its twigs fill, a branch the share of a pixel it is wide. */
 const TWIGS_DRAWN=`
@@ -240,8 +289,8 @@ ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
-vec4 vegSurface=texture(uSurface,vegUv);
+${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
+vec4 vegSurface=texture(uSurface,vegUv${grove?',-.5':''});
 float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(vegTexel.a,vLeafUv.xy,${SQUARE})`};
 float vegFeet=vegFoot(vLeafUv.xy);
 ${grove?'if (vLeaf.a>.5) vegSurface.a=vSeason.x<.999?texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y):0.;':''}
@@ -253,20 +302,38 @@ float rowNoise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))
 if (vFieldVisibility<=rowNoise) discard;`:''}
 float vegTwig=vegOn.y/(vegOn.x+vegOn.y+1e-4);
 vegLeaf=vLeaf.a*(1.-vegTwig);
-vegAo=vTone.x;
+vegLight=vSeason.w>1.5?1.:vegKind(vSeason.z); // (a flower is as light as its colour)
+// (A twig thinner than the pixel is read beside its triangle, where what runs along it runs on past its ends.)
+vec2 vegTone=clamp(vTone.xy,vec2(0.,-1.),vec2(1.));
+vegAo=vegTone.x;
 vegIrradiance=vIrradiance;
-diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
-if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vTone.y,vSeason.w,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
+diffuseColor.rgb=vegColour(vegTexel.rgb,vLeaf.rgb,vLeaf.a,vegAo,vegTone.y)${grove?'':'*mix(vec3(1.),uGain,vLeaf.a*vTone.z)'};
+if (vLeaf.a>.5) diffuseColor.rgb=mix(vegTurn(diffuseColor.rgb,vSeason.z,vSeason.xy,vegTone.y,vSeason.w,vegAo),vegTwigTone(vSeason.z)*(.9+.2*vSeason.w),vegTwig);
 else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
   // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
-  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vTone.y);
-}
+  diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vegTone.y)${grove?'*vegCrack':''};
+${grove && tone.bark<1?`  // Hands wide, darker and lighter: damp, algae and lichen. The scan itself read coarse, and by the height over the ground: the stem's own count starts anew at every length of it.
+  float vegMean=dot(textureLod(uAlbedo,vegUv,9.).rgb,vec3(.2126,.7152,.0722))+1e-3,vegStain=dot(textureLod(uAlbedo,vec3(vegUv.x+.37,dot((vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,vec3(.07,.27,.05)),vegUv.z),4.2).rgb,vec3(.2126,.7152,.0722))/vegMean-1.;
+  vegStain=clamp(vegStain*2.,-.32,.3);
+  diffuseColor.rgb*=(1.+vegStain)*mix(vec3(1.),vec3(.96,1.03,.88),saturate(-vegStain*2.4));
+`:''}}
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
-vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*vegSurface.b);
+vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
+${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
+vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
+vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
+vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
+// Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
+float vegPin=vNeedle.x*vLeaf.a;
+vegGloss=1.-.65*vegPin;
+// Those one stands beneath or beside show their shaded side: against the crown beyond they are the dark ones, in photographs a third of its light.
+float vegClose=vLeaf.a*(1.-smoothstep(3.,10.,length(vViewPosition)));
+vegGloss*=1.-.6*vegClose;diffuseColor.rgb*=1.-.35*vegClose;vegThrough*=1.-.35*vegClose;vegFine_=max(vegFine_,.6*vegPin);
+diffuseColor.rgb*=mix(vec3(1.),vec3(.76,.84,1.08),vegPin);`:''}
 #ifdef SEASON_LIVE
 // Snow anywhere in sight (season-shade.js): the same for every pixel, so most of the year all of it is passed by.
 if (rectAreaLights[6].color.x>=.5) {
@@ -292,7 +359,14 @@ vec3 normal=normalize(vNormal);
   vec3 along=py*sx.x+px*sy.x,down=py*sx.y+px*sy.y;
   float size=max(dot(along,along),dot(down,down));
   vec2 tilt=(vegSurface.xy*2.-1.)*mix(1.25,.85-.4*vTone.z,vegLeaf);
-  if (size>0.) normal=normalize(normal+(along*tilt.x+down*tilt.y)*inversesqrt(size));
+  if (size>0.) {
+    float s=inversesqrt(size);
+    vec2 own=(vegSurface.xy*2.-1.)*1.7;
+    // The leaf itself, as the card holds it: the crown's round is in how much of the sun comes in, not in how a leaf lies.
+    vec3 flat_=cross(dx,dy);flat_*=inversesqrt(max(dot(flat_,flat_),1e-30));
+    vegFace=normalize(flat_*sqrt(max(.04,1.-dot(own,own)))+(along*own.x+down*own.y)*s);
+    normal=normalize(normal+(along*tilt.x+down*tilt.y)*s);
+  }
 }
 vec3 nonPerturbedNormal=normal;`:`
 // Keep the painted tilt fixed in the world as the view turns. Let the
@@ -304,7 +378,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-28'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-57'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

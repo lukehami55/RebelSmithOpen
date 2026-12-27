@@ -336,9 +336,12 @@ export function turnByGarage(b,d,g,half) {
   return [b[0]+d.dirX*reach,b[1]+d.dirZ*reach];
 }
 
-/** Front walks: door to the drive beside it, else to the street. Their middle lines stay on tile.doorLines. */
+/** Front walks: door to the drive beside it, else to the street. Their middle lines stay on tile.frontLines. */
 export function planWalks(tile,edges) {
-  const out=[],mine=new Map(),lines=tile.doorLines=[],lay=(points,half)=>{lines.push({points,half});out.push(corridor(points,half,{cap:'round'}));};
+  const out=[],mine=new Map();
+  // Their own lines too: the joints of a walk run across it (laid.js).
+  const lay=(points,half)=>{out.push(corridor(points,half,{cap:'round'}));(tile.frontLines ??=[]).push({points,half});};
+  tile.frontLines=[];
   for (const d of tile.drivePlan?.drives ?? []) if (!mine.has(d.id)) mine.set(d.id,d);
   // Asked for every door of the neighbourhood: the streets are picked out once, and by a door only their boxes are read.
   const streets=edges.filter(e=>!isMinor(e) && !e.freeway),boxes=new Float64Array(streets.length*4);

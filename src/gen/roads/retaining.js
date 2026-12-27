@@ -187,6 +187,10 @@ export function wallStrips(walls) {
   return out;
 }
 
+/** Metres above a buried foot (40 cm down) and under the cap, a pair for each corner; in centimetres. */
+/** Added to the way under the top where a wall has no cap: barriers, parapets. */
+export const BARE_TOP=200;
+export const wallEdge=list=>({itemSize:2,array:Uint16Array.from(list,v=>Math.max(0,Math.min(65535,Math.round(v*100))))});
 /** Cast concrete (the structures' material: pour joints, stains running down) with a parapet that grows with the wall. {meshes, colliders} */
 export function buildWalls(walls,tile) {
   const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[],edges=[];
@@ -211,6 +215,6 @@ export function buildWalls(walls,tile) {
     if (Math.max(ta-a.yLow,tb-b.yLow)>.25) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.yLow,b.yLow)-.4,y1:Math.max(ta,tb),ring:[P(a,-h,0),P(b,-h,0),P(b,h,0),P(a,h,0)].map(p=>[p[0],p[2]])});
   }
   const packet=mesh.packet();
-  if (packet) packet.extra={aWallEdge:{itemSize:2,array:Uint16Array.from(edges,v=>Math.max(0,Math.min(65535,Math.round(v*100))))}};
+  if (packet) packet.extra={aWallEdge:wallEdge(edges)};
   return {meshes:packet?[packet]:[],colliders};
 }

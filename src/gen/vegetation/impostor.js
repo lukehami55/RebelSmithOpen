@@ -6,6 +6,7 @@ import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 import {leanable} from '../../render/season-variants.js';
+import {look} from '../../core/look.js';
 
 const AZ=AZIMUTHS.toFixed(1),EL=ELEVATIONS.length.toFixed(1),TOP=(ELEVATIONS.length-1).toFixed(1);
 
@@ -102,11 +103,15 @@ if (diffuseColor.a<=.12) discard;
 // Normalise by the samples before shedding. Dividing by the remaining
 // coverage would brighten a thinning crown and rotate its snow normals.
 vw/=max(vegLeafCover,1e-4);
-vec3 vegTexel=ta.rgb*ta.rgb*vw.x+tb.rgb*tb.rgb*vw.y+tc.rgb*tc.rgb*vw.z+td.rgb*td.rgb*vw.w;
+// Which leaves are in the sun and which behind differs from frame to frame, and a mean of three frames would be an even green: the nearest
+// frame has most of the say.
+vec4 vegSay=vw*vec4(ta.a,tb.a,tc.a,td.a);vegSay*=vegSay*vegSay;vegSay/=max(dot(vegSay,vec4(1.)),1e-9);
+vec3 vegTexel=ta.rgb*ta.rgb*vegSay.x+tb.rgb*tb.rgb*vegSay.y+tc.rgb*tc.rgb*vegSay.z+td.rgb*td.rgb*vegSay.w;
 vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 // Bark is lit and coloured as the model's wood is: its texels are not green.
-float vegGreen=smoothstep(-.004,.02,vegTexel.g-vegTexel.r);
+float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
+vegLight=vegKind(vSeason.z);
 vegAo=vegN.a;
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
@@ -386,7 +391,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-28-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-41-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
@@ -398,7 +403,7 @@ bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float c
   if (cover<.02 || cover>.9) return cover>.9;
   float cell=max(vBough.y,length(across[0])*fine),salt=fract(vBough.z*61.),fill=max(textureLod(boughs,vec3(.5,.5,vBough.x),12.).a,.04);
   // The share of the places taken; when all are, the branches grow together.
-  float share=(1.-pow(1.-cover,.3333))/fill,edge=cut*(1.-.9*clamp((share-1.)*.7,0.,1.));
+  float share=(1.-pow(max(1.-cover,0.),.3333))/fill,edge=cut*(1.-.9*clamp((share-1.)*.7,0.,1.));
   for (int k=0;k<3;k++) {
     float a=float(k)*2.1+salt*6.2832,s=sin(a),c=cos(a);
     mat2 to=mat2(c,s,-s,c)/cell;
@@ -409,6 +414,39 @@ bool vegBoughs(sampler2DArray boughs,vec2 metres,mat2 across,float cover,float c
     if (turn>.5) f.x=1.-f.x;
     if (fract(turn*2.)>.5) f=1.-f.yx;
     if (textureGrad(boughs,vec3(f,vBough.x),to*across[0],to*across[1]).a>edge) return true;
+  }
+  return false;
+}
+// The chinks of a crown too thick for its picture to show any: here and there a spray that is not there. Most of a crown is passed by without a
+// look at any picture.
+bool vegChink(sampler2DArray boughs,vec2 metres,mat2 across,float open) {
+  float cell=max(vBough.y*.8,length(across[0])*24.),a=vBough.z*383.;
+  mat2 to=mat2(cos(a),sin(a),-sin(a),cos(a))/cell;
+  vec2 p=to*metres,i=floor(p),f=p-i;
+  float h=vegBlot(i+floor(vBough.z*61.));
+  if (h*max(textureLod(boughs,vec3(.5,.5,vBough.x),12.).a,.25)>=open) return false;
+  if (fract(h*57.3)>.5) f.x=1.-f.x;
+  return textureGrad(boughs,vec3(f,vBough.x),to*across[0],to*across[1]).a>.5;
+}
+`;
+
+/** ?look=flecks: the chinks between the leaves themselves. They lie in the card, which stands across the sun and keeps its tree: so what comes through moves
+ *  with nothing but the sun. In photographs of shaded streets they are no dots but torn, drawn-out pieces from a hand to a car in size, crowded where the
+ *  boughs open, and most are so fine that the sun's disc (render/chunks.js) washes them into a faint lift of the shade. So: where noise of three sizes,
+ *  drawn out along two ways the sprays lie, stands above a level that falls where the crown is thin. Fitted by the spread of light on the road from 5 cm to
+ *  1.6 m, by size, in six photographs (x-look/ladder/tools/dapple.py, dapsim.py). */
+const FLECKED=look.has('flecks');
+const FLECKS=`
+float vegSoft(vec2 p) {
+  vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
+}
+bool vegFleck(vec2 metres,float salt) {
+  float thin=smoothstep(.32,.8,.5*vegSoft(metres*.95+salt*37.)+.5*vegSoft(metres*.33+salt*37.+11.)),level=.77-.07*thin;
+  for (int k=0;k<2;k++) {
+    float a=salt*6.283+float(k)*1.05,s=sin(a),c=cos(a);
+    vec2 p=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)*vec2(.333,1.),o=vec2(salt*91.+float(k)*31.,0.);
+    if (.6*vegSoft(p/.055+o)+.25*vegSoft(p/.14+o+vec2(17.,23.))+.15*vegSoft(p/.5+o+vec2(34.,46.))>level) return true;
   }
   return false;
 }
@@ -463,6 +501,7 @@ varying vec3 vBough;
 varying vec2 vMetres;
 ${BLOTS}
 ${BOUGHS}
+${FLECKED?FLECKS:''}
 ${CELL}`,
       '#include <map_fragment>':`
 float vegAz=vFrames.x;
@@ -470,11 +509,15 @@ vec3 vegP=vegCell(vegAz,vFrames.z),vegQ=vegCell(vegAz,vFrames.z+1.);
 float vegCast=mix(texture(uAtlas,vegP).a,texture(uAtlas,vegQ).a,vFrames.w);
 float vegWood=0.,vegLimb=0.;
 mat2 vegAcross=mat2(dFdx(vMetres),dFdy(vMetres));
+// The picture of a crown is too coarse for the chinks between its leaves: a seventh of the sun finds a way through a shade tree in leaf, however
+// thick. Its bole and limbs let none by.
+${FLECKED?`if (vegCast>.4 && vegFleck(vMetres,fract(vBough.z*61.)) && textureLod(uAtlasBare,vFrames.w>.5?vegQ:vegP,1.).g<.5) vegCast=0.;`
+  :'if (vBough.x>=0. && vegCast>.86 && vegChink(uLeaves,vMetres,vegAcross,.3) && textureLod(uAtlasBare,vFrames.w>.5?vegQ:vegP,1.).g<.5) vegCast=0.;'}
 // A bare tree throws the thin shadow of its wood.
 #ifndef SEASON_LEAN
 if (vLeafOn.x<.999) {
   float retained=vegRetained(vQuad,vLeafOn.y,vLeafOn.x);
-  // Red all the wood hides, green what the limbs do (atlas.js).
+  // (Red all of the wood hides, green what the limbs do, atlas.js.)
   vec2 bare=mix(texture(uAtlasBare,vegP).rg,texture(uAtlasBare,vegQ).rg,vFrames.w)*(1.-retained);
   // A twig is thinner than the sun is wide: over some metres its shadow washes out to a faint grey. A part of what the twigs hide is cast; the
   // limbs and the bole are, line by line.
@@ -486,6 +529,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-8-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-16-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

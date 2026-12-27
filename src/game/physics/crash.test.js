@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCar,STEP} from './car.js';
-import {collideWorld,collideVehicle} from './crash.js';
+import {carries,collideWorld,collideVehicle} from './crash.js';
 import {segmentHit,discOverlap,groundHit} from './shapes.js';
 
 const flat=()=>({y:0,nx:0,ny:1,nz:0,surface:'road'});
@@ -71,4 +71,10 @@ test('segment queries find walls, roofs and trunks',()=>{
   const o={};
   assert.ok(discOverlap(wall,0,29.5,1,o) && Math.abs(o.depth-.5)<1e-6 && o.nz===-1);
   assert.ok(discOverlap(wall,0,31,.4,o) && o.nz<0 && Math.abs(o.depth-1.4)<1e-6);
+});
+
+test('wheels stand on a low roof and on rubble, never on the top of a fence',()=>{
+  const c=kind=>({type:'prism',kind,y0:0,y1:1.3,ring:[[0,0],[4,0],[4,.1],[0,.1]]});
+  assert.ok(carries(c('building'),2,0) && carries({...c('rubble'),y1:.4},2,0));
+  assert.ok(!carries(c('fence'),2,0) && !carries(c('building'),1,0) && !carries({...c('building'),gone:true},2,0));
 });

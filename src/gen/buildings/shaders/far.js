@@ -14,6 +14,7 @@ const SURFACE=/* glsl */`
 {
   float kind=floor(vFar.w*255.+.5);
   gRough=kind>1.5 && kind<2.5?.93:.8;
+  if (kind<1.5 || kind>2.5) diffuseColor.rgb=painted(vTone);
   if (kind>.5 && kind<1.5 || kind>3.5) {
     vec2 w=max(fwidth(vUV2),vec2(1e-4)),f=fract(vUV2);
     vec2 size=vFar.xy,lo=vec2((1.-size.x)*.5,vFar.z);

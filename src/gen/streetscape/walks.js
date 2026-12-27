@@ -208,6 +208,9 @@ function fitKitWidth(outline,item) {
   }
 }
 
+// Homes that stand by themselves, and what stands in their yards.
+const ALONE=new Set(['house','mobilehome','tripledecker','garage','shed']);
+
 /**
  * -> {lines:[{path,points,half,kind:'walk'|'path'|'track',beside:boolean}], bands:[{edge,side,width,s0,s1}] (cycleways inside the kerbs)}
  * Each line depends on its own path, the walks mapped beside the same streets and what the photograph shows within a bounded reach,
@@ -294,8 +297,9 @@ export function planWalks(tile,network) {
     let inner=[],outer=[];
     let paved=false;
     // The verge is paved to the kerb (tree pits, furniture zone) only where the frontage stands at the walk: shopfronts and other
-    // buildings within a few metres behind it on a dense street. Elsewhere, homes set back behind lawns included, it is turf.
-    const fronts=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,path.box,FAR+10));
+    // buildings within a few metres behind it on a dense street. Elsewhere it is turf, before every home that stands by itself too: of the
+    // old streets in the photographs whose porches come to within a few steps of the walk not one had a paved verge.
+    const fronts=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,path.box,FAR+10) && !ALONE.has(tile.buildingPlan?.byId?.get(f.id)?.kind));
     const frontage=(q,side,d)=>fronts.some(f=>[.6,2,3.5].some(k=>{const x=q.x-q.dz*side*(d+k),z=q.z+q.dx*side*(d+k);return x>f.box[0] && x<f.box[2] && z>f.box[1] && z<f.box[3] && insidePolygon(x,z,{outer:f.outer,holes:[]});}));
     const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
     list.forEach((p,i)=>{
