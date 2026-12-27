@@ -82,9 +82,9 @@ test('a row of returns with things standing close on either side is no swing',()
 });
 
 test('swings alone get a structure where one could hide from the survey, or where the ground is large',()=>{
-  const small=[[-16,2],[6,2],[6,14],[-16,14]],decks=(q,outer)=>planPlayground(readPlayground(pad(q),{id:1,outer,holes:[]})).pieces.filter(a=>a.kind==='play.deck').length;
+  const small=[[-16,2],[6,2],[6,14],[-16,14]],structures=(q,outer)=>planPlayground(readPlayground(pad(q),{id:1,outer,holes:[]})).pieces.filter(a=>a.kind==='play.deck' || a.kind==='play.steelSlide').length;
   const p=playProfile(survey(beam(-15,8,9)),small,2);
-  assert.equal(decks(p,small),0);
-  assert.ok(decks({...p,shade:.3},small)>0);
-  assert.ok(decks(playProfile(survey(beam(-15,8,9)),ring,2),ring)>0);
+  assert.equal(structures(p,small),0);
+  assert.ok(structures({...p,shade:.3},small)>0);
+  assert.ok(structures(playProfile(survey(beam(-15,8,9)),ring,2),ring)>0);
 });
