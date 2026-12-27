@@ -50,7 +50,7 @@ vec4 grassTint(vec2 p) {
     mix(texelFetch(uTint,ivec2(a.x,b.y),0),texelFetch(uTint,b,0),f.x),f.y);
 }
 ${SEASON_GLSL}
-uniform vec3 uRest;uniform vec4 uWild;uniform float uDay;
+uniform vec4 uRest,uWild;uniform float uDay;
 ${ANCHOR_PARS}${LAWN_GLSL}
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
@@ -147,19 +147,26 @@ if (grassOther>0) {
 // Use the same tufts for colour and growth. As individual blades shrink
 // below a pixel, retain the tuft colour and lose their lighting contrast.
 float grassDetail=1.-smoothstep(uReach.y*.22,uReach.y*.77,grassFar);
-float grassRest=lawnRest(grassLot,uDormant);
+float grassRest=lawnRest(grassLot,uDormant),grassWilt=1.;
 float grassDrift=mix(grassClump,grassPatchy,.57);
 if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,grassRest)*(1.+lawnStripe(grassXZ*uAnchor.xy+uAnchor.zw,grassLot,normalize(uEye.xz-grassXZ+1e-3),.01)*(1.-.6*grassRest));
+// What nobody waters is green or straw by the month and the country, as the ground under it (render/ground-materials.js).
+bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
+if (grassMown && (grassLot<0. || grassLot>=27.)) {
+  float dry=clamp(uRest.w*1.1-.04+(grassPatchy-.5)*.4*(1.-uRest.w)*smoothstep(0.,.2,uRest.w),0.,1.),kept=smoothstep(1.07,1.12,grassTone.g/max(grassTone.r,.001))*smoothstep(.3,.6,uRest.w);
+  grassTone.rgb=mix(grassTone.rgb,mix(vec3(.121,.135,.082),vec3(.24,.21,.134),dry),(grassLot<0.?.7:.35)*(1.-kept));
+  grassWilt=mix(1.,smoothstep(.05,.6,dry),grassLot<0.?.95:.5);
+}
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
 grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
 grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
-// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe; the rest of the
+// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe, less where all round it is green; the rest of the
 // straw comes with the autumn (below).
 if (grassKind==2) {
   grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
-  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed)));
+  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed))*mix(.4,1.,smoothstep(.02,.4,uRest.w)));
 }
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
@@ -167,10 +174,9 @@ if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
 // At rest through winter, the dry and thin first (as ground-materials.js does to the turf), the tips before the roots; tall grass dead and tan.
 float grassTip=mix(.62,t,grassDetail);
 if (uDormant>0. || uWild.a>0.) {
-  bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
   float grassRich=clamp(.35+(grassPatchy-.5)*.7,0.,1.),grassGone=grassRest*(1.+(grassTip-.62)*.4);
-  float grassDry=grassMown?smoothstep(0.,.3+.27*grassRich,grassGone)*(1.-.25*grassRich):uWild.a*mix(.92,.6,grassRich*(1.-t));
-  grassBase=mix(grassBase,(grassMown?uRest:uWild.rgb)*mix(.8,1.18,grassRand),clamp(grassDry,0.,1.));
+  float grassDry=grassMown?smoothstep(0.,.3+.27*grassRich,grassGone)*(1.-.25*grassRich)*grassWilt:uWild.a*mix(.92,.6,grassRich*(1.-t));
+  grassBase=mix(grassBase,(grassMown?uRest.rgb:uWild.rgb)*mix(.8,1.18,grassRand),clamp(grassDry,0.,1.));
 }
 // Sheltered roots and straw-coloured tips. Interpolate the finished tint
 // across the blade, and tilt the lighting gently with its resting lean.
@@ -274,7 +280,9 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         else {at=Math.abs(r[0]+.5-ex)<=Math.abs(r[1]-.5-ex)?r[0]:r[1]-1;const dz=ez<r[2]?r[2]-ez:ez>r[3]?ez-r[3]:0,dx=at+.5-ex;d=dx*dx+dz*dz;}
         if (d<d2) {d2=d;best=r;line=at;}
       }
-      if (!best || d2>=L2 && n>=quota && performance.now()>=end || performance.now()>=stop) break;
+      if (!best || d2>=L2 && n>=quota && performance.now()>=end || (n || d2>=L2) && performance.now()>=stop) break;
+      // (Of what is owed a line is read however late it is: on a machine so busy that the time is gone before the first one the ground would stay bare,
+      // and a frame that read nothing owed means that nothing is.)
       let m;
       if (best[1]-best[0]>=best[3]-best[2]) {for (let i=best[0];i<best[1];i++) l.fill(i,line);m=best[1]-best[0];if (line===best[2]) best[2]++;else best[3]--;}
       else {for (let j=best[2];j<best[3];j++) l.fill(line,j);m=best[3]-best[2];if (line===best[0]) best[0]++;else best[1]--;}
@@ -400,7 +408,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-14'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-15'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();

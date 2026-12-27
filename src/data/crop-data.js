@@ -17,7 +17,10 @@ import {netFetch,RANK,tileGeo} from './net.js';
 
 const CDL='https://pdi.scinet.usda.gov/image/rest/services/CDL_WM/ImageServer/exportImage';
 const SEQUENCES='https://data.source.coop/fiboa/us-usda-cropland/us_usda_cropland.pmtiles',LAYER='us_usda_cropland',Z=10;
-const BLOCK=2048,STEP=16,PATIENCE=2500,SLOW=6,REST=60000,LONGEST=4096,REACH=140;
+// The fields lie in an archive that is read in three or four steps one after the other, a third of a second to two seconds each (December 2026):
+// with 3 s for all of them every third farm tile was made without its fields, and looked another way the next time. The laser survey of a tile takes
+// longer than this limit anyway.
+const BLOCK=2048,STEP=16,PATIENCE=2500,ARCHIVE=3,SLOW=6,TICK=100,REST=60000,LONGEST=4096,REACH=140;
 /** Labels over a whole field: {crop, share of the field that is crop, known}. codes: one block's class at (x,z), or -1. */
 export function majority(shape,code) {
   const [w,n,e,s]=shape.box,grid=makeGrid([Math.floor(w/STEP)*STEP,Math.floor(n/STEP)*STEP,Math.ceil(e/STEP)*STEP,Math.ceil(s/STEP)*STEP],STEP);
@@ -45,19 +48,33 @@ export function majority(shape,code) {
   return result;
 }
 
+/**
+ * A clock for how long another one keeps us waiting. Time in which this very thread was at work and could not have heard an answer hardly counts:
+ * on a busy machine a deadline by the wall alone ran out over answers that had long come, and the place was made without its fields.
+ */
+export function waitFor(ms,ring) {
+  let left=ms,last=performance.now(),timer=null;
+  const tick=()=>{
+    const now=performance.now();
+    left-=Math.min(now-last,2*TICK);last=now;
+    if (left<=0) ring();else timer=setTimeout(tick,Math.min(TICK,left));
+  };
+  timer=setTimeout(tick,Math.min(TICK,left));
+  return ()=>clearTimeout(timer);
+}
 /** A deadline that counts from when a request was really sent: standing in line is not the service's fault. After one that failed the service is not waited for again for a while. */
 const failed=new Map();
 async function patient(service,limit,signal,work,again=false) {
   if (!again && performance.now()-(failed.get(service) ?? -REST)<REST) throw new Error(`${service} is resting`);
   const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]);
-  let timer=null;
-  const late=()=>controller.abort(new DOMException('No answer in time','TimeoutError')),sent=()=>{timer??=setTimeout(late,limit);},end=setTimeout(late,limit+400);
+  let stop=null;
+  const late=()=>controller.abort(new DOMException('No answer in time','TimeoutError')),sent=()=>{stop??=waitFor(limit,late);},end=waitFor(limit+400,late);
   // The archive reader does not always pass the signal on.
   const cut=new Promise((_,reject)=>until.addEventListener('abort',()=>reject(until.reason),{once:true}));
   try {return await Promise.race([work(until,sent),cut]);} catch (error) {
     if (!signal.aborted) failed.set(service,performance.now());
     throw error;
-  } finally {clearTimeout(timer);clearTimeout(end);}
+  } finally {stop?.();end();}
 }
 const index=v=>Math.floor(v/BLOCK+.5);
 const nameOf=(origin,...rest)=>[origin.centerLat.toFixed(6),origin.centerLon.toFixed(6),...rest].join(',');
@@ -96,7 +113,7 @@ export class CropSource {
     const key=`${Z},${x},${y}`;
     if (this.sequences.has(key)) return this.sequences.get(key);
     return sharedRead(this.pending,key,signal,shared=>locked(`csb:${key}`,shared,async()=>{
-      const blob=await agreedPhoto(`csb,${key}`,()=>patient('csb',PATIENCE*(again?SLOW:1.3),shared,async(until,sent)=>{
+      const blob=await agreedPhoto(`csb,${key}`,()=>patient('csb',PATIENCE*(again?SLOW:ARCHIVE),shared,async(until,sent)=>{
         const t=await this.map.range(SEQUENCES,Z,x,y,{signal:until,rank:RANK.points,sent});
         return new Blob(t?[t.data]:[]);
       },again),shared,()=>true);

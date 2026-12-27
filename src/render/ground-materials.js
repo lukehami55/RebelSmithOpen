@@ -80,7 +80,7 @@ uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
 uniform float roadFilm,roadRain,roadMirror,roadNight;
-uniform vec3 uRest,uCrop;uniform vec4 uWild;uniform float uDay; // the season's grass and fields (environment.js)
+uniform vec3 uCrop;uniform vec4 uRest,uWild;uniform float uDay; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 uniform sampler2D stoneGrain;
@@ -247,13 +247,19 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     // Beside a road (gen/ground/verge.js) grit and grass do not blend: tufts stand in the grit and tongues of it run into the grass.
     float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.;
     if (gSide>0. && pixel<.7) {
-      float frayed=smoothstep(.36,.64,B.y+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-B.y;
+      float grit=B.y*(1.+.65*(1.-B.y)*(1.-2.*smoothstep(.2,.9,(C.b*255.-128.)/32.)));
+      // As much of the ground is grit as the cover says: a tenth of it is a patch here and there, not nothing.
+      float frayed=smoothstep(.36,.64,.5+.105*log((grit+.012)/(1.012-grit))+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-B.y;
       frayed=mix(B.y,left>.03?frayed:B.y,gSide*(1.-smoothstep(.25,.7,pixel)));
       float rest=left>.03?(1.-frayed)/left:1.;
       A*=rest;B.xzw*=rest;B.y=frayed;
     }
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
+    // What nobody waters is green or straw by the month and the country (uRest.w, grass-year.js), not by the day the picture was taken from the air:
+    // that says only which patch is the better one. Where it is lush while all round it is burnt somebody does water it.
+    float gStraw=clamp(uRest.w*1.1-.04+(patchy-.5)*.4*(1.-uRest.w)*smoothstep(0.,.2,uRest.w),0.,1.),gWild=(gLot<0.?.7:gLot>=27.?.35:0.)*(1.-smoothstep(.72,.88,C.r)*smoothstep(.3,.6,uRest.w));
+    wet=mix(wet,clamp(.98-gStraw+(patchy-.5)*.3+(macro-.5)*.2,0.,1.),gWild);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
     float gRest=0.;
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
@@ -262,13 +268,14 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     float gRich=clamp(wet*1.15-.2+(patchy-.5)*.7,0.,1.);
     gRest=seasonDormant()>0.?smoothstep(0.,.3+.27*gRich,seasonDormant())*(1.-.25*gRich):0.;
     gRest=lawnRest(gLot,gRest);
-    turf=mix(turf,uRest*mix(.84,1.14,patchy),gRest);
+    gRest*=mix(1.,smoothstep(.05,.6,gStraw),gWild*1.4);
+    turf=mix(turf,uRest.rgb*mix(.84,1.14,patchy),gRest);
     #endif
     // Dormant turf: straw with living tufts through it, down to the grain of the tufts where that can be seen.
     vec3 dryTurf=mix(pal[1],turf,.5);
     if (A.y>.02) {
       float fine=1.-smoothstep(45.,130.,range),tuft=gNoise(w*.23+4.)*.55+mix(.5,gNoise(w*1.15+8.)*.6+gNoise(w*3.3)*.4,fine)*.45;
-      dryTurf=mix(pal[1]*vec3(.94,.95,.97),turf,.24+.52*smoothstep(.3,.72,tuft));
+      dryTurf=mix(pal[1]*vec3(.94,.95,.97),turf,mix(.24+.52*smoothstep(.3,.72,tuft),1.,gWild*1.2*(1.-smoothstep(.1,.6,gStraw))));
     }
     // Finer grain only where something uses it.
     float clump=.5,strawy=0.;

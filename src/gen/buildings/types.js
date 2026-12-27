@@ -346,7 +346,9 @@ export function wear(style,look,h,district,seed) {
   const clad=look.gableClad;
   out.gable=look.timber?{code:WALL.stucco,colour:rgb('#d8cdb8')}:masonry?(r()<.5 || clad==='lap'?{code:clad && clad!=='lap'?WALL[clad]:WALL.lap,colour:other()}:null):clad && siding?{code:WALL[clad],colour:r()<.55?out.wall:other()}:null;
   out.shutters=look.shutters && !masonry?SHUTTERS[Math.floor(r()*SHUTTERS.length)]:look.shutters && masonry?(r()<.5?WHITE:SHUTTERS[Math.floor(r()*SHUTTERS.length)]):null;
-  out.muntins=look.muntins ?? style.muntins;out.grids=look.grids;
+  // Barred sashes are given as homes were built, but most old windows have been changed since, and seldom for barred ones. Of sixteen homes whose
+  // windows can be told in street photographs four had bars: the colonial ones, and two of eleven others from before the war.
+  out.muntins=(look.muntins ?? style.muntins) && rng((seed^0x51b7)>>>0)()<(look.centre?.75:h.year<1980?.4:.6);out.grids=look.grids;
   if (look.dark) out.frame=BLACK;
   else if (h.year<1946 && luminance(style.frame)<.2 && r()<.7) out.frame=WHITE;
   out.casing=look.casing;out.belt=look.belt;

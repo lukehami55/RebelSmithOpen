@@ -3,6 +3,7 @@
 // painted (paint.js), barks from CC0 photographs. Main thread only.
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
+import {look} from '../../core/look.js';
 import {PAINTERS} from './paint.js';
 import {photographSprays} from './sprays.js';
 import {LAYER,LAYERS,OPAQUE} from './layers.js';
@@ -105,11 +106,26 @@ async function photo(url) {
   } catch {return null;}
 }
 
+/** ?look=flecks: where the chinks between the leaves lie (tools/flecks.mjs), as it was stored. Without the file there are none. */
+async function fleckTexture(url) {
+  let data=new Uint8Array(1),n=1;
+  try {
+    const answer=await fetch(url);
+    if (!answer.ok) throw new Error(String(answer.status));
+    const image=await createImageBitmap(await answer.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'}),c=new OffscreenCanvas(image.width,image.height).getContext('2d',{willReadFrequently:true});
+    c.drawImage(image,0,0);n=image.width;data=c.getImageData(0,0,n,n).data.filter((_,k)=>k%4===0);data=new Uint8Array(data.buffer);
+  } catch {/* no chinks */}
+  const texture=new THREE.DataTexture(data,n,n,THREE.RedFormat);
+  Object.assign(texture,{wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,unpackAlignment:1,needsUpdate:true});
+  return texture;
+}
+
 /** Photographed barks: bark-<name>.jpg and its normals (green toward the root, as v runs). */
 const BARKS=['furrow','ridge','plate','plane','skin'];
 /** Returns {albedo, surface, means} texture arrays shared by every vegetation material. */
 export async function createVegetationTextures({renderer,size=512,base='assets/vegetation/'}) {
   const surfaceSize=size/2,depth=LAYERS.length,albedo=arrayTexture(size,depth,true),surface=arrayTexture(surfaceSize,depth,false);
+  const flecks=look.has('flecks')?fleckTexture(base+'flecks.png'):null;
   const canvas=()=>{const c=new OffscreenCanvas(size,size);return c.getContext('2d',{willReadFrequently:true});};
   const small=new OffscreenCanvas(surfaceSize,surfaceSize).getContext('2d',{willReadFrequently:true});
   const sprays=await photographSprays(renderer,size),photos=Object.fromEntries(await Promise.all(BARKS.map(async n=>[n,await Promise.all([photo(`${base}bark-${n}.jpg`),photo(`${base}bark-${n}-normal.jpg`)])])));
@@ -151,5 +167,5 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
     }
   });
   albedo.texture.needsUpdate=surface.texture.needsUpdate=true;
-  return {albedo:albedo.texture,surface:surface.texture,means};
+  return {albedo:albedo.texture,surface:surface.texture,means,flecks:await flecks};
 }

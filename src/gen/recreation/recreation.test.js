@@ -151,7 +151,13 @@ test('playgrounds stay inside their border with clear use zones, at any size and
     const shape={outer,holes:[]};
     for (const p of r.placed) assert.ok(boxInside(p,shape,.05));
     r.placed.forEach((p,i)=>r.placed.forEach((q,k)=>{if (k>i) assert.ok(!boxesOverlap(p,q,0),'bodies apart');}));
-    if (area>70 && hv>4.6) assert.ok(r.pieces.some(p=>p.kind==='play.deck'),`structure at ${area.toFixed(0)} m2`);
+    if (area>70 && hv>4.6) {
+      // A freestanding slide has its own landing instead of a modular deck.
+      const chute=r.pieces.find(p=>p.kind==='play.steelSlide');
+      if (chute) {
+        for (const d of [-1.59,4.18]) assert.ok(depthInside(chute.x+d*Math.sin(chute.yaw),chute.z+d*Math.cos(chute.yaw),shape)>.3);
+      } else assert.ok(r.pieces.some(p=>p.kind==='play.deck'),`structure at ${area.toFixed(0)} m2`);
+    }
     assert.ok(r.pieces.length<200);
     for (const p of r.pieces) if (p.kind==='play.posts') assert.ok(depthInside(p.x,p.z,shape)>.3);
   }

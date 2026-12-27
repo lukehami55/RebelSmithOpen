@@ -13,6 +13,13 @@ The course database is available under ODbL 1.0. Rebuild with tools/disc-survey.
 https://www.openstreetmap.org/copyright   https://opendatacommons.org/licenses/odbl/1-0/
 State boundaries from the U.S. Census Bureau 2010 cartographic boundary files.
 
+SCHOOL LOCATIONS (assets/buildings/schools-2324.bin)
+National Center for Education Statistics, EDGE 2023-24 public and private school locations
+(public domain), with grade levels from the Common Core of Data and Private School Universe Survey.
+https://nces.ed.gov/programs/edge/geographic/schoollocations
+https://nces.ed.gov/ccd/files.asp   https://nces.ed.gov/surveys/pss/pssdata.asp
+Locations rounded to roughly two metres. No school names or identifiers retained.
+
 NUMBER PLATES BY STATE (src/game/vehicles/plates.js)
 U.S. Census Bureau state outlines (public domain), reduced to a grid of a fifth of a degree.
 
@@ -47,7 +54,8 @@ The dates on which leaves come out, turn and fall (src/render/season-climate.js)
 Network's Plant and Animal Phenology Data, Status and Intensity records of 2019-2023, by its volunteers and staff (CC BY 4.0).
 https://www.usanpn.org/data/observational
 How lawns fade in winter there is fitted to the MODIS vegetation index MOD13Q1 (NASA LP DAAC, through ORNL DAAC's web service), 2023,
-public domain.
+public domain. Which months grass beside roads and in pastures is green or straw (src/render/grass-year.js) is read from the same
+images of 2019, 2021 and 2023, through Microsoft's Planetary Computer.
 
 The kinds and heights of trees and brush that grow by themselves at a place (assets/woods.json, made by tools/woods.py): USDA Forest
 Service BIGMAP 2018 tree species aboveground biomass, and LANDFIRE 2025 existing vegetation height (U.S. Department of the

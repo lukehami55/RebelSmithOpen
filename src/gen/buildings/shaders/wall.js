@@ -36,11 +36,15 @@ const SURFACE=/* glsl */`
   gRough=.82;
   if (code<.5) {                                   // lap siding
     float e=seed<.45?.115:seed<.8?.15:.19;
-    float y=p.y/e,f=fract(y),w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
-    float row=floor(y);
-    float shadow=bStripe(y,${LAPS?'.985-.014/e':'.85'},.985,w);${LAPS?'gSun*=1.-lapShade(y,e,.011,w);':''}
-    tone*=1.-shadow*${LAPS?'.42':'.56'}+.095*keep*(.5-f);
-    tone*=1.+(bHash(vec2(row,seed*91.))-.5)*.079*keep;
+    float y=p.y/e,w=fw.y/e,keep=1.-smoothstep(.14,.45,w);
+${LAPS?`    // No lap is ruled: boards lie a little high or low, gap here and are tight there, so the dark line under one swells, thins out and ends.
+    // Drawn all alike, they are the first thing that gives a wall away.
+    float r0=floor(y),pen=.1+1.2*smoothstep(.2,.85,bNoise(vec2(p.x*.55+r0*5.3,r0*1.7+seed*3.))*.65+bNoise(vec2(p.x*3.7,r0*2.3))*.35);
+    y+=(bNoise(vec2(p.x*.6+r0*3.1,r0*.7+seed*9.))-.5)*.09*smoothstep(0.,.2,fract(y));
+`:''}    float f=fract(y),row=floor(y);
+    float shadow=${LAPS?'pen*':''}bStripe(y,${LAPS?'.985-.014/e':'.85'},.985,w);${LAPS?'gSun*=1.-lapShade(y,e,.011,w)*mix(1.,pen,.5);':''}
+    tone*=1.-shadow*${LAPS?'.36':'.56'}+.095*keep*(.5-f);
+    tone*=1.+${LAPS?'((bHash(vec2(row,seed*91.))-.5)*.06+(bNoise(vec2(p.x*.7+row*7.7,row*3.1+seed*5.))-.5)*.1)':'(bHash(vec2(row,seed*91.))-.5)*.079'}*keep;
     // Butt joints every few metres, staggered by course.
     float jx=(p.x+bHash(vec2(row,seed*17.))*3.66)/3.66;
     tone*=1.-bLine(jx,.0009,fw.x/3.66)*.22*keep*(1.-smoothstep(.004,.02,fw.x));
@@ -192,7 +196,8 @@ const SURFACE=/* glsl */`
   // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
   float head=max(0.,vWallA.x);
-  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),.8+.7*worn);
+  ${LAPS?'// Render is one skin, floated in a day: what clouds it is years, not the trowel.\n  float skin=code>1.5 && code<2.5 || code>5.5 && code<6.5?.3:1.;':''}
+  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),${LAPS?'mix(.35,.8,step(.9,skin))':'.8'}+.7*worn);
   float under=exp(-head*2.05);
   float toe=1.-smoothstep(0.,.44,p.y);
   gAO=1.-.62*under-.26*toe;
@@ -202,7 +207,7 @@ const SURFACE=/* glsl */`
   gNm.xy+=(vec2(large,streak)-.5)*vec2(.07,.05);
   // Where the sun never dries it a wall is grown over from the foot up.
   float damp=smoothstep(.2,.9,-gN.z)*(1.-smoothstep(.1,1.6+1.2*streak,p.y));
-  diffuseColor.rgb=uneven(base*tone,p+seed*37.,px,.2)*mix(vec3(1.),vec3(.82,.9,.78),damp*.7);
+  diffuseColor.rgb=uneven(base*tone,p+seed*37.,px,.2${LAPS?'*skin':''})*mix(vec3(1.),vec3(.82,.9,.78),damp*.7);
   gNm=normalize(gNm);
 }
 `;

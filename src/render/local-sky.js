@@ -11,7 +11,7 @@ const overlaps=(tile,x,z)=>{
 };
 const blank=new THREE.DataTexture(new Uint8Array(4),1,1);
 blank.needsUpdate=true;
-export const localUniforms={localHeights:{value:blank},localBox:{value:new THREE.Vector4()},localLeaves:env.uLeaf};
+export const localUniforms={localHeights:{value:blank},localBox:{value:new THREE.Vector4()},localLeaves:env.uLeaf,localTrees:{value:.5}};
 
 export function drawHeights(data,tiles,x,y,z) {
   data.fill(0);
@@ -78,10 +78,12 @@ export function createLocalSky(world,enabled=true) {
   localUniforms.localHeights.value=map;
   let dirty=true,changes=-1,visible=0;
   const stats={updates:0,ms:0,worst:0};
+  let trees=-1; // the share of the ground about that lies under trees; what panes mirror goes by it
   const off=world.onTile((kind,tile)=>{if (!tile || overlaps(tile,box.x,box.z)) dirty=true;});
   return {
     stats,
     update(p) {
+      const T=localUniforms.localTrees;if (trees>=0) T.value+=(trees-T.value)*.01;
       const x=12*Math.round(p.x/12)-SPAN/2,z=12*Math.round(p.z/12)-SPAN/2,y=24*Math.round(p.y/24)-72;
       let count=0;
       for (const tile of world.tiles.values()) if (tile.shown && overlaps(tile,x,z)) count++;
@@ -91,6 +93,8 @@ export function createLocalSky(world,enabled=true) {
       dirty=false;changes=world.destroyed?.size;
       drawHeights(data,world.tiles.values(),x,y,z);
       box.set(x,y,z,1/SPAN);
+      let under=0;for (let i=2;i<data.length;i+=4*7) under+=data[i];
+      const first=trees<0;trees=under/255/(data.length/28);if (first) localUniforms.localTrees.value=trees;
       map.needsUpdate=true;
       stats.updates++;stats.ms=performance.now()-start;stats.worst=Math.max(stats.worst,stats.ms);
     },

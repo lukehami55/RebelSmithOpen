@@ -2,7 +2,7 @@
 // address asks for it.
 //   lawns   turf that stands up in tufts, and all soft ground, gravel and concrete from scans at their true size (render/textures.js)
 //   leaves  fallen leaves with the shape of leaves (render/season-shade.js)
-//   walls   boards and shingles that throw their shadow only while the sun shines (gen/buildings/shaders)
+//   walls   boards and shingles that throw their shadow only while the sun shines, none of them ruled; panes that mirror the street (gen/buildings/shaders, render/panes.js)
 //   worn    walks, drives and kerbs as years leave them: joints, slabs of another year, stains, cracks, earth in the edges (render/laid.js)
 //   flecks  the sun finds its way through a crown in many small soft spots (gen/vegetation/impostor.js, render/chunks.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
@@ -30,9 +30,11 @@ export const look=looks(typeof document==='undefined'?'':globalThis.location?.se
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
 export const TONES={bark:.8,leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:.8,thin:.95,road:.68,concrete:.6,paint:.76,cloud:.42};
+/** The crowns' own light was fitted for that camera (gen/vegetation/calibration.js), so without it trees would shine; the rest keeps its colour. */
+export const PLAIN={leaf:.69,leafhue:.68,needle:1.24,brush:1.22};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
-  return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));
+  return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:PLAIN[k] ?? 1]));
 }
 export const tone=tones(typeof document==='undefined'?'':globalThis.location?.search);
 /** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest (rest, 0..1: a worn patch in a summer

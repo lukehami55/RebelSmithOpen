@@ -149,7 +149,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   stats.ms={paint:painted-started,geometry:built-painted,bake:performance.now()-built};
   return {forms,grove,bushes,impostor,uniforms,textures,stats,renderer,
     dispose() {
-      textures.albedo.dispose();textures.surface.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.twigMaterial.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
+      textures.albedo.dispose();textures.surface.dispose();textures.flecks?.dispose();atlas.dispose();grove.dispose();bushes.dispose();impostor.material.dispose();impostor.twigMaterial.dispose();impostor.farMaterial.dispose();impostor.shadow.dispose();
       for (const f of Object.values(forms)) {f.shadow?.depth.dispose();for (const t of f.tiers) {t.geometry.dispose();t.material.dispose();t.prepass?.dispose();for (const part of [t.twigs,t.bark]) {part?.geometry.dispose();part?.material.dispose();}}}
     }};
 }

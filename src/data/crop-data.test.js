@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {computeWorldOrigin} from './geography.js';
-import {CropSource,majority,readSurvey} from './crop-data.js';
+import {CropSource,majority,readSurvey,waitFor} from './crop-data.js';
 import {abortableDelay} from './requests.js';
 
 const field={outer:[[0,0],[640,0],[640,320],[0,320]],holes:[],box:[0,0,640,320]};
@@ -81,4 +81,15 @@ test('woods ask for the land cover where nothing is farmed, and only for that',a
   assert.ok(mixed.scrub(100+16*16,100) && !mixed.scrub(100+38*16,100),'and brush is told from the rest');
   crops.cover=async()=>({farmed:false,wooded:false});
   assert.equal((await crops.evidence({bounds:[700,0,956,256],vectors:{}},new AbortController().signal)).evergreen,null);
+});
+
+test('a thread at work does not take its own time for the silence of a service, and real silence still ends the wait',async()=>{
+  const busy=ms=>{for (const t=performance.now();performance.now()-t<ms;);};
+  let rang=false;
+  const stop=waitFor(600,()=>{rang=true;}),answer=new Promise(done=>setTimeout(done,20));
+  busy(900);await answer;await new Promise(done=>setTimeout(done,5));
+  assert.equal(rang,false);stop();
+  const began=performance.now();
+  await new Promise(done=>waitFor(300,done));
+  assert.ok(performance.now()-began>=280);
 });

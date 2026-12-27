@@ -7,6 +7,7 @@ import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
 import {SHADE} from '../../../render/sky-shade.js';
 import {look,tone} from '../../../core/look.js';
+import {paneUniforms} from '../../../render/panes.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -127,7 +128,7 @@ export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surfac
   const m=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,...options});
   m.name=name;
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,localUniforms,{uBldgNoise:{value:noiseTable()}});
+    Object.assign(shader.uniforms,uniforms,localUniforms,paneUniforms,{uBldgNoise:{value:noiseTable()}});
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+VERT_PARS+vertexPars)
       .replace('#include <color_vertex>','')
