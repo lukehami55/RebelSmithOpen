@@ -322,12 +322,12 @@ export function createPlayerCar(scene,assets) {
         if (n==='License') {out.map=registration();owned.push(out.map);out.roughness=.42;}
         if (/^Paint/i.test(n)) {
           const red=n.startsWith('Paint 1');
-          // A deep solid red with a little flake, and carbon below. All that shines is the clear coat over them: with much metal in the paint
-          // itself the whole sky lay on it as a pink haze.
-          out.color.setHex(red?0xb30a12:0x111214);
-          out.metalness=red?.14:.1;out.roughness=red?.36:.4;out.envMapIntensity=1.1;
+          // A deep solid red, and carbon below. All that shines is the clear coat over them: pigment lies in lacquer and has no
+          // face of its own toward the air. With one, the whole sky lay on the car as a pink haze.
+          out.color.setHex(red?0x9a060c:0x111214);
+          out.metalness=0;out.roughness=red?.36:.4;out.envMapIntensity=1.2;
           out.normalScale.multiplyScalar(.52);out.aoMapIntensity=.62;
-          if (out.isMeshPhysicalMaterial) {out.clearcoat=1;out.clearcoatRoughness=.03;}
+          if (out.isMeshPhysicalMaterial) {out.specularIntensity=0;out.clearcoat=1;out.clearcoatRoughness=.03;}
         }
         if (/^Rim1/i.test(n)) {out.color.setHex(0x82878c);out.roughness=.3;out.metalness=.82;}
         if (/^Rim2/i.test(n)) {out.color.setHex(0xb7bec4);out.roughness=.23;out.metalness=.9;}
