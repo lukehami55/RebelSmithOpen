@@ -99,8 +99,7 @@ function candidate(tile,q,kerbs,obstacles) {
 
 // A local winner, independent of which tile owns its neighbours. Do not
 // greedily cascade rejections down a row beyond the shared picture margin.
-export function seenParking(tile,stalls,kerbBays) {
-  const calls=tile.readCars(tile,kerbBays);
+export function seenParking(tile,stalls,kerbBays,calls=tile.readCars(tile,kerbBays)) {
   if(!calls.length)return {stalls,rows:[],seen:[]};
   const kerbs=new Bins(),obstacles=new Bins(),all=new Bins(),winners=new Bins();
   for(const p of kerbBays)kerbs.add(p);

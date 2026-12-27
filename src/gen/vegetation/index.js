@@ -5,6 +5,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {readVegetation} from './read.js';
 import {planTrees} from './plan-trees.js';
 import {planCover,planPlanting} from './plan-planting.js';
+import {planFrontYards} from './front-yard.js';
 import {tintOf} from './finishes.js';
 import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
@@ -23,7 +24,8 @@ export const PREFIX='veg:';
 
 /** observations -> recipe: plain data, {trees:[piece], planting:[piece], beds:[outline], cover} */
 export function planVegetation(tile,observations) {
-  const trees=planTrees(tile,observations),beds=[],planting=planPlanting(tile,observations,trees,beds);
+  const yards=planFrontYards(tile,observations),{beds}=yards;
+  const trees=planTrees(tile,{...observations,crowns:[...observations.crowns,...yards.crowns]}),planting=planPlanting(tile,observations,trees,beds,yards.pieces);
   // The ground kit already knows the cover where it has run.
   return {trees,planting,beds,cover:tile.cover?null:planCover(tile,observations)};
 }

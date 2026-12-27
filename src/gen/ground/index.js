@@ -1,6 +1,8 @@
 // Ground stage: street network, regions, height field, surface meshes, curbs,
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
 import {seenParking} from './lots/seen-parking.js';
+import {sureCars} from './lots/car-reader.js';
+import {DOUBTFUL,kerbFill} from './lots/street-cars.js';
 import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planner} from '../streets2/block.js';
@@ -358,11 +360,14 @@ export function* groundSteps(tile) {
   const onDrive=(x,z)=>code(x,z)===CODE.driveway;
   const local=network.edges.filter(e=>!e.kerb),homes=homesOf(tile);
   const bays=kerbStalls(network.edges,tile.readCars?padded:bounds,atKerb,tile.origin);
+  // One reading of the photograph: the doubtful cars in it say how full the kerbs stand, the sure ones are set down where they are.
+  const legal=tile.readCars?[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,{all:true})]:null,calls=legal && tile.readCars(tile,legal,DOUBTFUL);
+  const stood=calls && kerbFill(tile,legal,calls);
   const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
-    ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin)];
+    ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin,{fill:stood})];
   const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
   // A photograph can occupy a legal bay even when the demand draw left it empty.
-  const observed=tile.readCars?seenParking(tile,stalls,[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,true)]):
+  const observed=calls?seenParking(tile,stalls,legal,sureCars(calls)):
     {stalls,seen:[],rows:[]};
   paintStalls(paint,parking,tile,observed.wrong,observed.crosses);
   const k0=paint.index.length;

@@ -22,7 +22,7 @@ import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farPavement} from './roads/pavement.js';
-import {housingFor} from '../data/housing.js';
+import {homesIn,housingFor} from '../data/housing.js';
 import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
 import {kindOf} from './water/kinds.js';
@@ -64,7 +64,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const held=level===0 && vectors?await source.features.gather({vectors,padded:bounds,origin,started:coarse,signal,kinds:['water'],rank}).catch(spare({coarse,shapes:new Map()})):{coarse,shapes:new Map()};
   held.spans=level===0?await spansOver(vectors,bounds,origin,signal,source,without).catch(spare(null)):null;
   // The state names what its roads are made of (roads/pavement.js).
-  if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([housingFor(bounds,origin,signal).catch(spare(null)),
+  if (level===0 && vectors?.roads.length) [held.housing]=await Promise.all([homesIn(housingFor(bounds,origin,signal),signal,{again:true}).catch(spare(null)),
     source.roadFacts?.stones(vectors.roads,origin,signal).catch(without)]);
   const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
   const region=regionAt(lat,lon,heights[(n*n-1)/2]);
