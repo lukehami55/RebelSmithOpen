@@ -12,14 +12,21 @@ export function gutterRegion({street,pavement,road},ramps) {
   return subtract(street,offset(pavement,-.48),...(breaks.length?[union(...breaks)]:[]));
 }
 
+/** For each corner of a gutter how far it lies from the kerb (curb: signed distance, below nothing on the paving): dirt gathers by it. */
+export function fromKerb(position,curb) {
+  const uv=new Float32Array(position.length/3*2);
+  for (let k=0;k<uv.length/2;k++) uv[k*2+1]=Math.max(0,-curb(position[k*3],position[k*3+2]));
+  return uv;
+}
+
 // [outward metres, fraction of curb height, extra metres]
-const LIP=.018,FLUSH=.003;
+const LIP=.018,FLUSH=.003,BACK=.4; // BACK: how deep the back reaches: where a bank falls away behind it, a shallow one left an open slit
 // A poured kerb is a block: a face a few degrees off plumb, an edge tooled round by a couple of centimetres and a flat top.
-const UPRIGHT=[[-.07,0,-.08],[-.04,.84,0],[-.012,1,.002],[.14,1,.006],[.17,1,-.12]];
+const UPRIGHT=[[-.07,0,-.08],[-.04,.84,0],[-.012,1,.002],[.14,1,.006],[.17,1,-BACK]];
 // Keep the back edge over the ground skirt. Beside a grass verge the face leans
 // a little more, and a rolled parking kerb meets the same gutter at grade.
-const VERGE=[[-.09,0,-.06],[-.045,.82,0],[-.01,1,.002],[.13,1,.004],[.17,1,-.12]];
-const ROLLED=[[-.24,0,-.045],[-.16,.37,0],[.015,1,.002],[.12,1,.004],[.17,1,-.12]];
+const VERGE=[[-.09,0,-.06],[-.045,.82,0],[-.01,1,.002],[.13,1,.004],[.17,1,-BACK]];
+const ROLLED=[[-.24,0,-.045],[-.16,.37,0],[.015,1,.002],[.12,1,.004],[.17,1,-BACK]];
 // How far each point's normal turns up. The two points of the face share the face's own normal and the two of the top look
 // straight up, so that light falls on two flat planes with a narrow rounded edge between them, not round a pipe.
 const UP=new Map([[UPRIGHT,[.2,.26,.98,1,.05]],[VERGE,[.3,.36,.98,1,.05]],[ROLLED,[.5,.8,.97,1,.05]]]);
