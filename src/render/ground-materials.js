@@ -692,19 +692,21 @@ const anchored=t=>t.replace(/\b(gNoise|gFbm|detail|detailSlope)\(w\b/g,'$1(n').r
 // verge lies in tongues over what holds, most where cars turn in, and single stones have been thrown out on to the paving.
 const RIM=/* glsl */`
       if (!loose && f<1. && wide<.35) {
+        // (The map of edges is half a metre to a cell and says a fifth of a metre at the very edge.)
+        float rim=seasonEdge-.18;
         float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),where=smoothstep(.3,.5,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),bad=max(.35,poor)*where,reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road. (Nothing holds the rim of a young mat either: that breaks first)
         float net=min(abs(gNoise(n*2.3+gNoise(n*5.1)*.3)-.5)/2.3,abs(gNoise(n*3.7+17.)-.5)/3.7);
-        near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,seasonEdge))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
-        float gone=max(.5,poor)*where*(.6*smoothstep(.45,.7,gNoise(n*.55+2.)*.65+gNoise(n*1.9+9.)*.35)+.2*(gNoise(n*6.1+3.)-.5)+.11*(gNoise(n*17.+5.)-.5));
-        lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,seasonEdge))*step(.02,gone)*away);
+        near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,rim))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
+        float gone=max(.5,poor)*where*(.6*smoothstep(.38,.66,gNoise(n*.55+2.)*.65+gNoise(n*1.9+9.)*.35)+.2*(gNoise(n*6.1+3.)-.5)+.11*(gNoise(n*17.+5.)-.5));
+        lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,rim))*step(.02,gone)*away);
         // The broken face of the mat is black, two fingers high and in its own shade.
-        near*=1.-.5*gNoise(n*2.9+31.)*away*smoothstep(.05,.12,gone)*clamp((.5*(wide+.05)-abs(seasonEdge-gone-soft-.02))/wide,0.,min(1.,.05/wide));
-        float tongue=(.3+1.5*smoothstep(.42,.75,gNoise(n*.12+37.)))*(.35+.95*gNoise(n*.7+13.)),sand=(1.-smoothstep(tongue*.25,tongue,seasonEdge))*(.35+.65*gNoise(n*3.3+1.));
+        near*=1.-.5*gNoise(n*2.9+31.)*away*smoothstep(.05,.12,gone)*clamp((.5*(wide+.05)-abs(rim-gone-soft-.02))/wide,0.,min(1.,.05/wide));
+        float tongue=(.3+1.5*smoothstep(.42,.75,gNoise(n*.12+37.)))*(.35+.95*gNoise(n*.7+13.)),sand=(1.-smoothstep(tongue*.25,tongue,rim))*(.35+.65*gNoise(n*3.3+1.));
         lay=max(lay,.72*sand*away);
         // Stones the size of a thumb: fewer the further in.
         float s=${STONES.size.toFixed(3)}*3.4;mat2 lie=mat2(.788,.616,-.616,.788)/s;
         float big=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
-        lay=max(lay,smoothstep(1.35,1.75,big)*step(gNoise(n*7.1+3.),.75-.5*seasonEdge)*(1.-smoothstep(.5,1.3,seasonEdge))*(1.-smoothstep(.02,.07,wide))*.9);
+        lay=max(lay,smoothstep(1.35,1.75,big)*step(gNoise(n*7.1+3.),.75-.5*rim)*(1.-smoothstep(.5,1.3,rim))*(1.-smoothstep(.02,.07,wide))*.9);
       }`;
 const ROAD_FINISH=/* glsl */`
     if (vFinish>6.5) {
