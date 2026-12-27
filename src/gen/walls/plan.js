@@ -307,10 +307,18 @@ function measure(wall) {
   let s=0;
   line.forEach((q,i)=>{if (i) s+=Math.hypot(q.x-line[i-1].x,q.z-line[i-1].z);q.s=s;});
   wall.length=s;
-  const end=q=>Math.max(1,Math.min(s*.35,3,(q.yHigh-q.yLow)*1.1)),e0=wall.joined?.[0]?0:end(line[0]),e1=wall.joined?.[1]?0:end(line.at(-1));
+  const end=q=>Math.max(1,Math.min(s*.35,5.5,(q.yHigh-q.yLow)*1.1)),e0=wall.joined?.[0]?0:end(line[0]),e1=wall.joined?.[1]?0:end(line.at(-1));
   for (const q of line) q.taper=(e0?smooth(-.15*e0,e0,q.s):1)*(e1?smooth(-.15*e1,e1,s-q.s):1);
+  wall.ends=[e0,e1];
   wall.parts=[];
   for (const q of line) {const last=wall.parts.at(-1);if (last?.lot===q.lot) last.to=q.s;else {if (last) last.to=q.s;wall.parts.push({from:q.s,to:q.s,lot:q.lot});}}
+  // A scrap of the next lot's wall is built with this one's.
+  for (let i=0;i<wall.parts.length && wall.parts.length>1;) {
+    const p=wall.parts[i];
+    if (p.to-p.from>=LONG) {i++;continue;}
+    if (i) wall.parts[i-1].to=p.to;else wall.parts[1].from=p.from;
+    wall.parts.splice(i,1);
+  }
   return wall;
 }
 /** Two walls that end within a few metres of one another at a street's corner are one that turns it. */

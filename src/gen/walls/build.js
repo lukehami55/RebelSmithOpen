@@ -33,7 +33,7 @@ export function buildYardWalls(walls,tile,field) {
       }
     }
     function bays(from,to,look) {
-      const {spec}=look,size=spec.bay || 6,tall=Math.max(...line.map(q=>q.yHigh-q.yLow))>.9,cut=cutsOf(from,to,size,tall && !wall.joined?.[0] && from<=line[0].s+.1,tall && !wall.joined?.[1] && to>=line.at(-1).s-.1);
+      const {spec}=look,size=spec.bay || 6,tall=Math.max(...line.map(q=>q.yHigh-q.yLow))>.9,short=k=>tall && !wall.joined?.[k] && (k?to>=line.at(-1).s-.1:from<=line[0].s+.1)?Math.max(3,Math.round(wall.ends[k]/1.1)):0,cut=cutsOf(from,to,size,short(0),short(1));
       // The next tile counts its bays from another end: both meet on the border itself, and close their bays there.
       const border=crossings(line,tile.bounds).filter(q=>q>from+.05 && q<to-.05),edge=q=>border.some(v=>Math.abs(v-q)<1e-6);
       for (const q of border) {for (let k=cut.length-2;k>0;k--) if (Math.abs(cut[k]-q)<.5 && !edge(cut[k])) cut.splice(k,1);cut.push(q);}
@@ -138,11 +138,11 @@ function crossings(line,[w,n,e,s]) {
 }
 /** Where the bays of a stretch meet: of one length, but for short ones toward an end that comes down. */
 function cutsOf(from,to,size,first,last) {
-  const L=to-from,short=1.1,a=first && L>5?3:0,b=last && L>8?3:0,out=[];
-  if (a) for (let k=0;k<3;k++) out.push(from+k*short);
-  const x0=from+(a?3*short:0),x1=to-(b?3*short:0),m=Math.max(1,Math.round((x1-x0)/size));
+  const L=to-from,short=1.1,a=L>first*short+1.7?first:0,b=L>(a+last)*short+1.4?last:0,out=[];
+  for (let k=0;k<a;k++) out.push(from+k*short);
+  const x0=from+a*short,x1=to-b*short,m=Math.max(1,Math.round((x1-x0)/size));
   for (let k=0;k<=m;k++) out.push(lerp(x0,x1,k/m));
-  if (b) for (let k=2;k>=0;k--) out.push(to-k*short);
+  for (let k=b-1;k>=0;k--) out.push(to-k*short);
   return out;
 }
 
@@ -180,7 +180,9 @@ function walkSteps(tile,walls,field,sink,mine,count) {
   for (const {points,half} of [...(tile.doorLines ?? []),...paths]) for (let k=1;k<points.length;k++) {
     const [ax,az]=points[k-1],[bx,bz]=points[k],l=Math.hypot(bx-ax,bz-az),dx=(bx-ax)/l,dz=(bz-az)/l,m=Math.floor(l/D);
     if (m<3 || !mine((ax+bx)/2,(az+bz)/2)) continue;
-    const at=i=>{const px=ax+dx*i*D,pz=az+dz*i*D,s=kind(px,pz);return s!=='sidewalk' && s!=='path' || walls.some(w=>w.stairs.some(q=>Math.hypot(px-q.x-q.dx*q.long/2,pz-q.z-q.dz*q.long/2)<q.long/2+q.half))?null:field.height(px,pz);};
+    // (Where it meets a wall the ground jumps: that is no flight of its own.)
+    const by=walls.filter(w=>w.line.some(q=>Math.hypot(q.x-(ax+bx)/2,q.z-(az+bz)/2)<l/2+2.5));
+    const at=i=>{const px=ax+dx*i*D,pz=az+dz*i*D,s=kind(px,pz);return by.some(w=>onLine(w.line,px,pz)) || s!=='sidewalk' && s!=='path' || walls.some(w=>w.stairs.some(q=>Math.hypot(px-q.x-q.dx*q.long/2,pz-q.z-q.dz*q.long/2)<q.long/2+q.half))?null:field.height(px,pz);};
     const y=Array.from({length:m+1},(_,i)=>at(i)),steep=i=>y[i-2]!=null && y[i+2]!=null && y[i]!=null?(y[i+2]-y[i-2])/(4*D):0;
     for (let i=2;i<m-1;i++) {
       const g=steep(i);
@@ -206,6 +208,11 @@ function walkSteps(tile,walls,field,sink,mine,count) {
     }
   }
 }
+const onLine=(line,x,z)=>line.some((b,i)=>{
+  if (!i) return false;
+  const a=line[i-1],ex=b.x-a.x,ez=b.z-a.z,t=Math.max(0,Math.min(1,((x-a.x)*ex+(z-a.z)*ez)/(ex*ex+ez*ez || 1)));
+  return Math.hypot(x-a.x-ex*t,z-a.z-ez*t)<.9;
+});
 function flat(b,pts,dir,colour,extra) {turn(pts,dir);polygon(b,pts,colour,null,extra);}
 /** Points in the order that makes them look the way of dir. */
 function turn(pts,dir) {

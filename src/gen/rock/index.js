@@ -71,7 +71,8 @@ export function standUp(plan,tile,ground) {
   };
   // As low as its mesh may come here, by the metre: so fine is it where it goes down (ground/mesh.js stepped).
   const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i,j)-plan.drop(i,j));return y;};
-  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
+  // (Where none of the piece is rock it goes nowhere: a step there is a wall's.)
+  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);if (!plan.drop(x,z) && !plan.drop(i,j) && !plan.drop(i+1,j) && !plan.drop(i,j+1) && !plan.drop(i+1,j+1)) return ground(x,z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
   return plan;
 }
 
