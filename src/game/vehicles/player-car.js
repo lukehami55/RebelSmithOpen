@@ -7,9 +7,12 @@ import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
 import {surfaceOf} from '../physics/surfaces.js';
 import {env} from '../../render/environment.js';
-import {LOCAL_SKY,localUniforms} from '../../render/local-sky.js';
+import {localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
+import {STREET_MIRROR} from './skin-shader.js';
+import {DROPS,DROPS_ON,LACQUER,MIRROR_PARS,NAP,PANE_MIRROR,TWILL,hideOf,seamAt} from './player-finish.js';
+import {dashTrim,wheelKeys} from './cockpit-trim.js';
 import {DENT_FRAGMENT,DENT_NORMAL,DENT_VERTEX,SOIL_FRAGMENT} from './player-wear.js';
 import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
@@ -206,8 +209,10 @@ function trimColours(g,name) {
   const seat=name.startsWith('InteriorSeatsFrame');
   const base=seat?0x53555a:name==='InteriorCage'?0x42464b:name.startsWith('Interior')?0x2a2b2e:0x0a0a0a;
   tint.setHex(base);
-  const bolster=new THREE.Color(0x922d32);
+  const bolster=new THREE.Color(0x922d32),METAL=new THREE.Color(0x74777b);
   for (let i=0;i<p.count;i++) {
+    // The arms of the wheel are bare satin metal, its boss is covered.
+    if (/^InteriorSteering(Base|Cylinder|Wheel|Handle)/.test(name)) tint.setHex(base).lerp(METAL,smoothstep(.056,.064,Math.abs(p.getX(i))));
     if (seat) {
       const edge=Math.abs(Math.abs(p.getX(i))-.45);
       tint.setHex(base).lerp(bolster,smoothstep(.105,.155,edge)*smoothstep(-.12,.08,p.getY(i)));
@@ -250,15 +255,16 @@ export function createPlayerCar(scene,assets) {
   const highStop={value:0},uSoil={value:.12};
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
-  let gloves=null,hands=true,glass=null,frontPlate=null;
+  let gloves=null,trim=[],hands=true,glass=null,frontPlate=null;
   const uGlow={value:0},uDay={value:0};
   function showCabin() {
     if (gloves) gloves.visible=inside && hands;
+    for (const o of trim) o.visible=inside;
     if (glass) {
-      glass.opacity=inside?.065:.22;
+      glass.opacity=inside?.065:.4;
       const side=inside?THREE.BackSide:THREE.FrontSide;
       if (glass.side!==side) {glass.side=side;glass.needsUpdate=true;}
-      glass.envMapIntensity=inside?.48:1.28;
+      glass.envMapIntensity=inside?.48:1.1;
     }
   }
   // The body stands a finger lower on its springs than the model has it.
@@ -299,7 +305,7 @@ export function createPlayerCar(scene,assets) {
       if (mats.has(m)) return mats.get(m);
       let out=m;
       const n=m.name;
-      if (/^Glass/i.test(n)) glass=out=new THREE.MeshStandardMaterial({name:'Glass',color:0x263c43,roughness:.07,transparent:true,depthWrite:false});
+      if (/^Glass/i.test(n)) glass=out=new THREE.MeshStandardMaterial({name:'Glass',color:0x10191b,roughness:.05,transparent:true,depthWrite:false});
       else {
         out=m.clone();
         out.transmission=0;out.iridescence=0;
@@ -316,13 +322,14 @@ export function createPlayerCar(scene,assets) {
         if (n==='License') {out.map=registration();owned.push(out.map);out.roughness=.42;}
         if (/^Paint/i.test(n)) {
           const red=n.startsWith('Paint 1');
-          out.color.setHex(red?0xb81221:0x252932);
-          // Broad pigmented base lobe underneath a much smoother dielectric coat.
-          out.metalness=red?.48:.36;out.roughness=red?.32:.29;out.envMapIntensity=1.22;
+          // A deep solid red with a little flake, and carbon below. All that shines is the clear coat over them: with much metal in the paint
+          // itself the whole sky lay on it as a pink haze.
+          out.color.setHex(red?0xb30a12:0x111214);
+          out.metalness=red?.14:.1;out.roughness=red?.36:.4;out.envMapIntensity=1.1;
           out.normalScale.multiplyScalar(.52);out.aoMapIntensity=.62;
-          if (out.isMeshPhysicalMaterial) {out.clearcoat=1;out.clearcoatRoughness=.085;}
+          if (out.isMeshPhysicalMaterial) {out.clearcoat=1;out.clearcoatRoughness=.03;}
         }
-        if (/^Rim1/i.test(n)) {out.color.setHex(0x535960);out.roughness=.28;out.metalness=.76;}
+        if (/^Rim1/i.test(n)) {out.color.setHex(0x82878c);out.roughness=.3;out.metalness=.82;}
         if (/^Rim2/i.test(n)) {out.color.setHex(0xb7bec4);out.roughness=.23;out.metalness=.9;}
         // Rubber that has seen a road is a dark grey, not black, and the wall is matt between its mouldings.
         if (/^Tire/i.test(n)) {out.color.setHex(/side/i.test(n)?0x27272a:0x2b2a2a);if (/side/i.test(n)) out.normalScale.multiplyScalar(1.35);tyres.push(out);}
@@ -342,24 +349,20 @@ export function createPlayerCar(scene,assets) {
       return out;
     };
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
+      const hide=/^(Interior [12]|Cloth)$/.test(m.name)?1:m.name==='Interior 3 Carmine'?2:0;
       const reflect=glass || /^Paint/i.test(m.name),soiled=reflect && !glass || m===inserts?.material;
       m.onBeforeCompile=s=>{
         s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDay=uDay;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
-          s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n#define LOCAL_METRES 255.\n'+LOCAL_SKY)
-            .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-              #ifndef FLIP_SIDED
-                vec3 panelAt=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-                vec3 panelRay=(vec4(reflect(-geometryViewDir,normal),0.)*viewMatrix).xyz;
-                vec3 panelTint=streetLit()?vec3(1.):localTint(localBlock(panelAt,panelRay));
-                if (panelRay.y<0.) panelTint*=mix(.12,1.,smoothstep(.1,1.5,max(.03,vWearAt.y)/max(.04,-panelRay.y)));
-                reflectedLight.indirectSpecular*=panelTint;
-                #ifdef USE_CLEARCOAT
-                  clearcoatSpecularIndirect*=panelTint;
-                #endif
-              #endif`);
+          s.uniforms.uRain=env.uRain;
+          s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying mat3 vFacing;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFacing=mat3(modelMatrix);');
+          s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${MIRROR_PARS}${STREET_MIRROR}${DROPS}`)
+            .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>\n${glass?PANE_MIRROR:LACQUER}`)
+            .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${DROPS_ON}`);
+          if (/^Paint 2/i.test(m.name)) s.fragmentShader=s.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\n${TWILL}`);
         }
+        if (hide) s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${NAP}`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>\n${hideOf(hide)}`).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,napOn));');
         if (lamps.brake.includes(m)) {
           // Split the high stop pair from the bumper running lights in
           // body space. Both use the same material and draw submission.
@@ -387,7 +390,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
           .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-soilFilm;\n#endif')
           .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),vec4(uWear.xyz*${glass?'1.':'.42'},uWear.w),${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
       };
-      m.customProgramCacheKey=()=>'player-car-8'+(glass?'g':reflect?'p':soiled?'i':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-9'+(glass?'g':hide?`h${hide}`:reflect?/^Paint 2/i.test(m.name)?'c':'p':soiled?'i':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -453,9 +456,12 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       gather(o=>steerSet.has(o),new THREE.Matrix4().makeTranslation(-p.x,-p.y,-p.z).multiply(base),holder,'steering',false);
       const grips=new Shell();
       addGrips(grips,.149);
-      gloves=colouredMesh(grips,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.68}));
+      gloves=colouredMesh(grips,new THREE.MeshStandardMaterial({name:'Cloth',color:0xb0b0b4,vertexColors:true,roughness:.68}));worn(gloves.material,false);
       gloves.name='Driving gloves';gloves.rotation.x=.33;holder.add(gloves);
       owned.push(gloves.geometry,gloves.material);
+      const fitted=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.38,envMapIntensity:.8}),vents=colouredMesh(dashTrim(seamAt),fitted),keys=colouredMesh(wheelKeys(),fitted);
+      worn(fitted,false);vents.name='Dash vents';keys.name='Wheel keys';trim=[vents,keys];body.add(vents);holder.add(keys);
+      owned.push(vents.geometry,keys.geometry,fitted);
       body.add(holder);
       steeringWheel=holder;wheelAxis=new THREE.Vector3(0,0,1).applyQuaternion(gloves.quaternion);
     }
@@ -504,7 +510,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       const wet=Math.max(env.uWet.value,env.uRain.value*.7);
       uSoil.value=soilAfter(uSoil.value,s,dt,wet);
       for (const m of tyres) m.roughness=.86-.42*wet;
-      if (glass) glass.roughness=.07+.09*env.uRain.value;
+      if (glass) glass.roughness=.05+.06*env.uRain.value;
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
       s.wheels.forEach((w,i)=>{
