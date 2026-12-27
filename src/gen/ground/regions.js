@@ -51,7 +51,7 @@ const {union,subtract,intersect,corridor,polygonRegion,fillet,circle,clean,dropS
 // how big: it is built at the ordinary local-street turnaround (about 42 ft to the kerb), whatever the photograph's sharpness.
 const BULB=13;
 const BEHIND=.9;   // metres of verge kept between a street's kerb and paved ground no map outlines
-function bulb(node,edge,imagery,buildings=[]) {
+function bulb(node,edge,imagery,buildings=[],height=null) {
   if (!imagery || edge.cls!=='residential' || edge.length<14) return null;
   const [dx,dz]=heading(edge,edge.a===node?'a':'b');
   for (const r of [13,11,9.5]) {
@@ -67,12 +67,23 @@ function bulb(node,edge,imagery,buildings=[]) {
       }
       if (total>20 && paved/total>.74) {
         // Smaller only where a mapped building stands closer: kerb, walk and a step of yard before its wall.
-        const [cx,cz]=at(BULB),R=Math.max(9.5,Math.min(BULB,wallGap(buildings,cx,cz,BULB+6)-4.5));
-        return circle(...at(R),R,40);
+        const [cx,cz]=at(BULB),R=Math.max(9.5,Math.min(BULB,wallGap(buildings,cx,cz,BULB+6)-4.5)),fits=Math.min(R,levelRoom(height,...at(R),R));
+        return fits<edge.half+1.2?null:circle(...at(fits),fits,40);
       }
     }
   }
   return null;
+}
+
+/** How far round a place the ground is a street's: up to the first drop or bank steeper than one (.55 over two metres), at most R. */
+function levelRoom(height,x,z,R) {
+  if (!height) return R;
+  let room=R;
+  for (let k=0;k<24;k++) {
+    const u=Math.cos(k/12*Math.PI),v=Math.sin(k/12*Math.PI);
+    for (let r=2;r<room;r+=.5) if (Math.abs(height(x+u*(r+1),z+v*(r+1))-height(x+u*(r-1),z+v*(r-1)))>1.1) {room=r;break;}
+  }
+  return room;
 }
 
 /** Metres from a point to the nearest mapped wall within reach (reach where none). */
@@ -110,7 +121,7 @@ export function roundReturn(streets) {
 
 // The pin locates a standard bulb. A loop retains a central island and a 5.5 m circulating lane.
 // An explicitly drawn loop already has its own corridor.
-export function turnaround(node,edge,pins,buildings) {
+export function turnaround(node,edge,pins,buildings,height=null) {
   if (edge.bridge || edge.link || edge.service==='driveway' || edge.service==='parking_aisle' ||
       !/^(residential|living_street|service|unclassified|tertiary|track)$/.test(edge.cls)) return null;
   let pin=null,near=5;
@@ -122,13 +133,13 @@ export function turnaround(node,edge,pins,buildings) {
   const {x,z,tags}=pin,loop=tags.highway==='turning_loop';
   const normal=isMinor(edge)?8:edge.cls==='living_street'?9.5:edge.cls==='tertiary'?15:12.8;
   const wanted=metres(tags.diameter)/2 || (loop?Math.max(11,normal):normal);
-  const radius=Math.min(19,wanted,wallGap(buildings,x,z,22)-1.5);
+  const most=Math.min(19,wanted,wallGap(buildings,x,z,22)-1.5),radius=levelRoom(height,x,z,most);
   if (radius<Math.max(edge.half+1.2,5)) return null;
   // A very short stub cannot fit a lane approach to an island.
   return {x,z,radius,island:loop && radius>=7.5 && edge.length>radius+near+3?radius-5.5:0};
 }
 
-function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
+function streetCorridors(edges,nodes,imagery,box,buildings,through,survey,height) {
   const pins=(survey?.nodes ?? []).filter(p=>/^turning_(circle|loop)$/.test(p.tags.highway)),centres=[];
   const curbed=[],open=[],lots=[],drives=[];
   for (const edge of edges) {
@@ -148,7 +159,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
     const here=node.edges.filter(({edge})=>!edge.bridge);
     if (node.edges.length===1 && here.length===1) {
-      const edge=here[0].edge,end=turnaround(node,edge,pins,buildings);
+      const edge=here[0].edge,end=turnaround(node,edge,pins,buildings,height);
       if (end) {
         node.bulb=end;
         const {x,z,radius,island}=end,reach=Math.min(edge.length,radius+12);
@@ -161,7 +172,7 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey) {
         }
         continue;
       }
-      const shape=bulb(node,edge,imagery,buildings);
+      const shape=bulb(node,edge,imagery,buildings,height);
       if (shape) (here[0].edge.curbed?curbed:open).push(fillet(union(shape,corridor(here[0].edge.points,here[0].edge.half)),6));
       continue;
     }
@@ -262,7 +273,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const window=rectRegion(padded);
   const plan=planWalks(tile,network);
   const through=union(...plan.lines.filter(l=>l.beside || l.crossing).map(l=>corridor(l.points,l.half,{cap:'round'})));
-  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? [],through,vectors.surveyed);
+  const streets=streetCorridors(edges,nodes,imagery,padded,vectors.nearBuildings ?? [],through,vectors.surveyed,tile.rawHeight);
   // The street engine's junction outlines (gen/streets2, when it plans the streets) close what lies between the arms' corners.
   const held=engineJunctions(tile,edges,padded);
   if (held.length) for (const curbed of [true,false]) {

@@ -23,7 +23,7 @@ import {bayOf} from './sides.js';
 import {roadLook} from '../../core/roadlook.js';
 
 const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11];
-const LIFT=.013;
+export const LIFT=.013;
 
 export class Paint {
   constructor(bounds,field) {
