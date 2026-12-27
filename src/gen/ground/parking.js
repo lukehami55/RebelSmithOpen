@@ -237,6 +237,8 @@ export function curbAccess(vectors,blocked) {
   };
 }
 
+// Metres a car may stand off its place to fit in between two drives.
+const STAY=[0],SLIPS=[0,-1.6,1.6,-3,3];
 /**
  * Cars at the curb on residential and city streets. Where homes have drives the street is nearly empty, though in a
  * built-up place one or two still stand on every other block (counted in aerials of a hundred streets);
@@ -267,15 +269,21 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null,{all=false,
     });
     if (!sides.length) continue;
     const dense=Math.max(0,Math.min(1,(edge.density-4.5)/7)),full=packed(edge.density);
+    const last={1:-99,'-1':-99};
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
       const [n,drives,old]=around(p.x,p.z),rate=(old?.12+dense*.26:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3)+(old || drives*2<n?.5*full:0);
       // Where the photograph shows more cars along here than the rule expects, so many; that it shows few says little under trees.
       const seen=fill?.(p.x,p.z),most=seen?rate+seen.weight*Math.max(0,seen.share-rate):rate;
       for (const side of sides) {
-        const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
+        let x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);
-        if (!all && demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>most || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
+        if (!all && demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>most) continue;
+        // On a street parked full people find the gap between two drives, wherever it lies. (Not by the edge of the tile: the next one counts
+        // its own cars.)
+        const slip=(!all && most>rate && most>.4 && x>bounds[0]+9 && x<bounds[2]-9 && z>bounds[1]+9 && z<bounds[3]-9?SLIPS:STAY).find(d=>p.s+d-last[side]>=5.5 && p.s+d>edge.trimA+9 && p.s+d<edge.length-edge.trimB-9 && !blocked(x+p.dx*d-p.dz*side*2.6,z+p.dz*d+p.dx*side*2.6,x+p.dx*d,z+p.dz*d));
+        if (slip==null) continue;
+        last[side]=p.s+slip;x+=p.dx*slip;z+=p.dz*slip;
         const way=edge.oneway?1:side;
         out.push({x,z,ox:x-p.dz*side*2.6,oz:z+p.dx*side*2.6,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true,full});
       }
