@@ -754,7 +754,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     get spawned() {return spawned;},
     /** Called with {x,y,z,hit} for every shot. Returns an unsubscribe function. */
     onShot:f=>events.on('shot',f),
-    ready:Promise.all([garage.hero.model.loading,character.loading]),
+    ready:Promise.all([garage.hero.model.loading,character.loading,fleet.loading]),
     dispose() {
       endZombies();
       offTile?.();input.dispose();hud?.dispose();fade.remove();audio.dispose();combat.dispose();firstPerson.dispose();people.dispose();trains.dispose();traffic.dispose();beams.dispose();fleet.dispose();boats.dispose();
