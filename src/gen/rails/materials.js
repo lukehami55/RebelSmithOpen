@@ -1,4 +1,5 @@
 // Main thread. Materials for structures and track, and the instanced track pieces.
+import {WORN} from '../../render/laid.js';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {withDissolve} from '../../render/instancer.js';
@@ -58,7 +59,8 @@ export function createRailMaterials() {
       if (vWallEdge.x+vWallEdge.y>.1) {
         // Continuous cap, recessed drip line and damp base. Group pours
         // on the world grid, so a new tile never resets a wall's joints.
-        float px=clamp(fwidth(w.x),.008,.35),d=vWallEdge.y;
+        bool bareTop=vWallEdge.y>100.;
+        float px=clamp(fwidth(w.x),.008,.35),d=bareTop?9.:vWallEdge.y;
         vec2 seam=abs(fract(w.x/vec2(3.,12.)+.5)-.5)*vec2(3.,12.);
         vec2 joint=(1.-smoothstep(vec2(.008),vec2(.025+px),seam))*(1.-smoothstep(.025,.2,px));
         float cap=1.-smoothstep(.15,.22,d);
@@ -66,7 +68,33 @@ export function createRailMaterials() {
         float foot=1.-smoothstep(.58,.96,vWallEdge.x);
         shelter*=max(.42,1.+.23*cap-.36*lip-.32*foot-(1.-cap)*dot(joint,vec2(.22,.27)));
       } else grain=.5*(grain+bNoise(w*9.));
-      diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
+${WORN?`      // Rain takes the dirt of the top down with it, in streaks a finger to a hand wide that thin out as they go; iron in it here and there.
+      vec3 marks=vec3(1.);
+      if (f.y<.8) {
+        float px=max(fwidth(w.x),.002),under=vWallEdge.y>100.?vWallEdge.y-200.:vWallEdge.y,d=under>.0?under:1.2*bNoise(vec2(w.x*.9,w.y*.31));
+        float band=bNoise(vec2(w.x*3.1,2.)),line=mix(bNoise(vec2(w.x*13.,5.))*.6+bNoise(vec2(w.x*37.,7.))*.4,.5,smoothstep(.03,.16,px));
+        float streak=smoothstep(.36,.66,band*.55+line*.5)*exp(-d/(.12+1.3*bNoise(vec2(w.x*1.9,11.))));
+        marks*=mix(vec3(1.),bNoise(vec2(w.x*.23,13.))>.72?vec3(.72,.55,.4):vec3(.55,.54,.52),streak*.8);
+        // Cast or set in lengths, each its own grey, clouded by the damp.
+        marks*=(1.+.16*(bHash(vec2(floor(w.x/3.8),29.))-.5))*mix(.84,1.14,bNoise(w*vec2(.8,1.9)+31.)*.6+bNoise(w*vec2(3.1,4.3)+7.)*.4);
+        // Thin black runs from the top, one every stride or so, that stop where they dried.
+        float cell=w.x/1.3,drip=(fract(cell)-.2-.6*bHash(vec2(floor(cell),37.)))*1.3+.03*bNoise(vec2(floor(cell),d*7.))+.008*bNoise(vec2(w.x*9.,d*60.));
+        float ran=clamp(d/(.2+.8*bHash(vec2(floor(cell),43.))),0.,1.),wide=(.01+.016*bHash(vec2(floor(cell),41.)))*(1.-.7*ran);
+        marks*=1.-.62*(1.-ran)*clamp((.5*(wide+px)-abs(drip))/px,0.,min(1.,wide/px))*mix(.35,1.,bNoise(vec2(floor(cell)+3.,d*31.)));
+        // Under a barrier's thin top the sun has bleached what a wall keeps dark, and the sand in it shows.
+        if (vWallEdge.y>100.) marks*=vec3(1.36,1.37,1.4)*mix(.9,1.1,mix(.5,bNoise(w*61.)*.6+bNoise(w*23.)*.4,1.-smoothstep(.01,.05,px)));
+        if (vWallEdge.x>.1) {
+          // Spray and salt thrown up from the road, thickest at the foot.
+          float up=vWallEdge.x-.4,high=up+under;
+          marks*=mix(vec3(1.),vec3(.66,.61,.54),(1.-smoothstep(.0,.1+.55*bNoise(vec2(w.x*.7,17.))*bNoise(vec2(w.x*2.9,19.))+.1*bNoise(w*vec2(9.,17.)),up))*(.4+.6*bNoise(w*vec2(5.,9.))));
+          // Smudges a hand to a stride long, where things have struck it or lain against it.
+          marks*=1.-.4*smoothstep(.54,.8,bNoise(w*vec2(1.7,5.3)+53.)*.5+bNoise(w*vec2(7.,13.))*.3+bNoise(w*vec2(23.,31.))*.2)*(1.-smoothstep(.35,.7,up));
+          // On a barrier: rubber, where somebody has leant on it.
+          if (high<1.4) {float run=w.x/7.3,id=floor(run),e=bHash(vec2(id,3.)),at=.18+.4*bHash(vec2(id,5.))+.05*sin(fract(run)*5.);marks*=1.-.5*step(.6,e)*smoothstep(.1,.2,fract(run))*(1.-smoothstep(.3,.75,fract(run)))*(1.-smoothstep(.02,.07+px,abs(up-at)))*smoothstep(.25,.6,bNoise(vec2(w.x*9.,up*40.)));}
+        }
+      }
+      diffuseColor.rgb*=mix(marks,vec3(.93),far);
+`:''}      diffuseColor.rgb*=shelter*mix(mix(.9,1.06,grain)*mix(.9,1.04,broad)*mix(1.,.86,run*run),.93,far);`),
     railSteel:railSteel(),
     // Painted or weathered members of bridges: colour per member.
     bridgeSteel:worldly(new THREE.MeshLambertMaterial({vertexColors:true}),'bridgeSteel',/* glsl */`

@@ -9,4 +9,3 @@ function read() {
 }
 export const roadLook=key=>{const s=read();return s.has(key) || s.has('all');};
 export function setRoadLook(value) {globalThis.__roadlook=value ?? '';set=null;}
-export const roadLookParam=()=>typeof document!=='undefined'?new URLSearchParams(globalThis.location?.search ?? '').get('roadlook') ?? '':'';

@@ -117,7 +117,8 @@ function placeSprays(tree,kind,random) {
   }
   // Leaves turn to the light, and at the crown's edge that comes from the side: seen from the street the crown is closed, not a pile of trays.
   const open=p=>{const out=norm([p[0],.5*(p[1]-foot-(H-foot)*.45),p[2]]),far=smooth(.15,.7,Math.hypot(p[0],p[2])/R);return [out[0]*far,out[1]*far,out[2]*far];};
-  const each=kind.leaves/total;
+  // (kind.leaves was counted for cards that stood as they grew; turned to the eye a fifth fewer hide as much, and the sky shows between.)
+  const each=kind.leaves*.8/total;
   let debt=random();
   for (const [i,w] of runs) {
     const o=nodes[i],q=nodes[o.parent],along=norm(sub(o.p,q.p));
@@ -160,10 +161,12 @@ export function leaves(out,sprays,kind,shade,random,R) {
 /** A card with its light: which way it is open, tempered by the way it faces (own: how much; needles face every way at once). */
 function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42}) {
   const f=norm(cross(s.right,s.dir)),mid=[(near[1]+tip[1])/2,(near[2]+tip[2])/2,(near[3]+tip[3])/2],up=dot(f,add(mid,[0,1,0],.35))<0?-1:1,c=[];
+  // A slim card shows the middle of its picture, not all of it squeezed: a leaf keeps its shape.
+  const half=.49*Math.min(1,s.w/s.l);
   for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
     const p=add(add(s.p,s.dir,s.l*v),s.right,(u-.5)*s.w),g=v?tip:near,open=norm(add([g[1],g[2]+.12,g[3]],[p[0]/R,0,p[2]/R],.12));
     const n=norm(add(add(open,f,up*own),s.right,(u-.5)*own*1.2));
-    c.push({p,n,u:u?.99:.01,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
+    c.push({p,n,u:.5+(u*2-1)*half,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
   }
   out.put(c,{layer,rank,flex,hold:2+Math.max(0,s.low),flags});
 }

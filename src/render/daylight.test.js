@@ -14,7 +14,7 @@ const card=(sky,n=UP)=>sky.probe.sh.getIrradianceAt(n,new THREE.Vector3()).multi
 const sunlight=sky=>sky.light.colour.toArray().map(v=>v*sky.light.intensity*Math.max(0,sky.light.direction.y));
 
 test('each sky has its picture, its small copy and no sun left in either',()=>{
-  const own=NAMES.filter(n=>!SKIES[n].of);
+  const own=NAMES.filter(n=>!SKIES[n].of).flatMap(n=>SKIES[n].two?[n,n+'2']:[n]);
   assert.deepEqual(Object.keys(PHOTOS).sort(),[...own].sort());
   assert.ok(NAMES.every(n=>PHOTOS[SKIES[n].of ?? n]));
   for (const name of own) {

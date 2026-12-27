@@ -224,7 +224,7 @@ const laneOf=(edge,freeway)=>{
   return freeway?3.65:edge.link?3.7:RANK[edge.cls]>=5?3.4:3.2;
 };
 
-function densityAlong(points,buildings) {
+export function densityAlong(points,buildings) {
   let near=0;
   const box=boxOf(points);
   for (const {area,box:b} of buildings) {
@@ -234,6 +234,20 @@ function densityAlong(points,buildings) {
     if (points.some((p,i)=>i && segmentDistance(x,z,points[i-1],p)<60)) near+=Math.min(5,Math.max(1,area/260));
   }
   return near/Math.max(.6,lengthOf(points)/100);
+}
+
+/**
+ * The lanes of streets whose survey did not come (data/road-facts.js), from their class and how built up it is about them, as the survey
+ * has them over twelve towns: a two-way primary among houses has four in nine cases of ten, a secondary three or four, a tertiary two; a
+ * carriageway of one direction has two at the least. Told as a count, so that all who read lanes agree. Country roads are left to
+ * the photograph, and the count goes when the tile is made again with its survey.
+ */
+export function assumeLanes(roads,buildings) {
+  for (const r of roads) {
+    if (r.facts?.known || r.facts?.hpms || r.link || !(RANK[r.cls]>=6)) continue;
+    const built=densityAlong(readingStretch(r.read ?? r.points),buildings),lanes=r.oneway?2:built>=(r.cls==='secondary'?3:.6)?4:0;
+    if (lanes) r.facts={...r.facts,hpms:{lanes,ft:r.oneway?1:2,assumed:true}};
+  }
 }
 
 /** The middle stretch of a mapped segment: the only part its cross-section is read from. */
