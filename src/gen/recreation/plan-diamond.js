@@ -104,7 +104,30 @@ export function planDiamond(obs,pitch,tile=null) {
         candidate.roof=roof;centre=along;extent=roof.width/2+.3;
       }
     }
-    if (obs.shared && !wall && !candidate.roof && !obs.lanes?.[s<0?0:1]) continue;
+    if (obs.shared && !wall && !candidate.roof) {
+      if (!obs.lanes?.[s<0?0:1]) continue;
+      // On little diamonds a sidewalk or a worn baseline can be the
+      // strongest stripe. Require some raised returns along the stripe
+      // where a metre survey resolves the ground beside it.
+      const grid=tile?.lidar?.vehicles;
+      if (base<20 && grid?.step===1 && grid.bare) {
+        let seen=0,posts=0;
+        for (let d=4;d<=base;d++) {
+          let up=false,ground=false;
+          for (let off=-1;off<=1;off++) {
+            const [x,z]=at(s,d,lane+off);
+            const i=Math.floor(x-grid.bounds[0]),j=Math.floor(z-grid.bounds[1]);
+            if (i<0 || j<0 || i>=grid.cols || j>=grid.rows) continue;
+            const k=i+j*grid.cols;
+            up ||= grid.tall[k] || grid.car[k];
+            ground ||= grid.bare[k];
+          }
+          if (ground) seen++;
+          if (up) posts++;
+        }
+        if (seen>=8 && posts<3) continue;
+      }
+    }
     const gap=[centre-extent,centre+extent];
     if (gap[0]>4.4) fences.push(runFence({points:[at(s,3.2,lane),at(s,gap[0],lane)],style:'chain',height:2.4}));
     fences.push(runFence({points:[at(s,gap[1],lane),meet?meet.x:at(s,end,lane)],style:'chain',height:meet?(base>26?2.4:1.8):2.4,gate:meet?{at:.5,width:3}:null}));
