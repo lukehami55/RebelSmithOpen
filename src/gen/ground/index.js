@@ -116,6 +116,15 @@ function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code,talus) {
     if ((!c || c===CODE.rock) && (rock?.bare(x,z)>.06 || talus?.(x,z)>.3)) data[o]=CLASS.scree;
   }
 }
+/** No mower goes up a slope of one in two: what looked like a lawn there is let grow, and so is the bank behind a walk that no wall holds. */
+function bankCover({grid:{bounds:[w,n],step,cols,rows,data}},{bounds:[W,N],side,step:S,heights:y},banks=[]) {
+  const steep=(x,z)=>{const i=Math.floor((x-W)/S),j=Math.floor((z-N)/S),o=j*side+i;return i<0 || j<0 || i>=side-1 || j>=side-1?0:Math.hypot(y[o+1]+y[o+side+1]-y[o]-y[o+side],y[o+side]+y[o+side+1]-y[o]-y[o+1])/(2*S);};
+  for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) if (data[o]===CLASS.lawn && steep(w+(i+.5)*step,n+(j+.5)*step)>.52) data[o]=CLASS.rough;
+  for (const q of banks) for (const d of [.4,1.2,2]) {
+    const i=Math.floor((q.x+q.nx*d-w)/step),j=Math.floor((q.z+q.nz*d-n)/step),o=j*cols+i;
+    if (i>=0 && j>=0 && i<cols && j<rows && data[o]===CLASS.lawn && steep(q.x+q.nx*d,q.z+q.nz*d)>.3) data[o]=CLASS.rough;
+  }
+}
 /** The drivable lanes of a tile whose ground stage has run. */
 export const laneSet=tile=>buildLanes(tile.network,tile.controls,tile.bounds,{field:tile.field,padded:tile.padded,structures:tile.structures});
 export function generateGround(tile) {
@@ -427,6 +436,7 @@ export function* groundSteps(tile) {
   for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);
   tile.talus=talusOf(tile);
   if (rock || tile.talus) stonyCover(read,rock,code,tile.talus);
+  bankCover(read,base,tile.yardBanks);
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const aggregate=network.edges.some(e=>e.freeway || e.cls==='trunk')?createGrid(coverBounds,1,Uint8Array):null;
@@ -445,6 +455,6 @@ export function* groundSteps(tile) {
   const crag=buildRock(tile,rock,field.base);
   meshes.push(...crag.meshes);
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders];
-  return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],
+  return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances,...held.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],
     meta:{...(yardWalls.length?{ledges:bladeless(yardWalls,bounds)}:{}),crossingAxes:tile.crossingAxes,railOps:track.railOps,arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

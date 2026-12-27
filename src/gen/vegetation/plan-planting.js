@@ -290,28 +290,48 @@ function brushLand(tile,{site,canopy,crowns},put) {
 // A bank in town too steep for a mower grows up: brush where the photograph shows any, weeds and a few shrubs on the rest of it. Steeper
 // than one in two and a half nobody mows, and what stands less than STAND high is a flower bed's edge.
 const STAND=1.4;
+// What people plant on a bank before a house so as never to mow it: low and spreading, by climate.
+const BANK={cold:[['juniper',4],['spirea',1.4],['liriope',2],['daylily',2],['yew',.8],['bunchgrass',1.2],['shrub',.8]],warm:[['liriope',4],['azalea',2],['juniper',3],['privet',1],['bunchgrass',1]],
+  west:[['juniper',2.4],['privet',2],['bunchgrass',2],['agave',.7],['rose',.8]],wet:[['fern',3.4],['azalea',1.6],['rhododendron',1],['juniper',1.6],['liriope',1.6],['bramble',.8]]};
+const bankOf=r=>{const y=yardOf(r);return y===YARD.wet?BANK.wet:y===YARD.west?BANK.west:y===YARD.warm?BANK.warm:BANK.cold;};
 function steepBanks(tile,{site,canopy,crowns},put) {
   const {region}=tile;
   if (!canopy || !tile.field || aridity(tile,tile.bounds)===true) return;
   const ground=tile.field.base,near=new Near(crowns ?? []),dry=thorny(region) || region.biome==='california',high=woodsAt(region.lat,region.lon)?.brush || 1.6;
   const wall=dry?[['shrub',4],['thornbrush',2],['bunchgrass',3]]:[['thicket',3.4],['bramble',3],['whips',1.8],['shrub',1.4],['sapling',.8],['sumac',.8]],low=dry?[['bunchgrass',4],['seedgrass',2],['shrub',.7]]:[['seedgrass',4],['bunchgrass',2],['bramble',1.4],['shrub',.6],['goldenrod',.7]];
+  // The banks no wall holds (gen/walls): places by the four-metre cell they are in.
+  const cells=new Set(),held=(x,z)=>cells.has(Math.floor(x/2)*65536+Math.floor(z/2)),tended=bankOf(region);
+  for (const q of tile.yardBanks ?? []) for (const d of [.5,2,3.2]) cells.add(Math.floor((q.x+q.nx*d)/2)*65536+Math.floor((q.z+q.nz*d)/2));
   lattice(tile.bounds,1.7,107,(x,z,random)=>{
     const gx=ground(x+1,z)-ground(x-1,z),gz=ground(x,z+1)-ground(x,z-1),g=Math.hypot(gx,gz)/2;
-    if (g<.4 || g>1.6) return;
+    const kept0=held(x,z);
+    if (g<(kept0?.3:.4) || g>1.6) return;
     const ux=gx/(2*g),uz=gz/(2*g);
-    if (ground(x+ux*2.5,z+uz*2.5)-ground(x-ux*2.5,z-uz*2.5)<STAND || tile.scrub?.(x,z) || !site.free(x,z,.7,1.2) || site.roofAt(x,z)<1.6 || site.cropAt(x,z) || tile.surfaceAt(x,z)!=='ground') return;
+    if (ground(x+ux*2.5,z+uz*2.5)-ground(x-ux*2.5,z-uz*2.5)<(kept0?.6:STAND) || tile.scrub?.(x,z) || !site.free(x,z,.7,1.2) || site.roofAt(x,z)<1.6 || site.cropAt(x,z) || tile.surfaceAt(x,z)!=='ground') return;
     const k=canopy.grid.index(x,z);
     if (k<0 || !canopy.layers.valid[k]) return;
     const {seg}=canopy,brushy=seg.mask[k]?1:Math.max(0,Math.min(1,(seg.rough[k]-.035)*22))*Math.min(1,seg.vegMean[k]*8),steep=Math.max(0,Math.min(1,(g-.4)/.3));
     const kept=site.lawnAt?.(x,z) && g<.6?.35:1,bush=(.12+.8*brushy)*(.35+.65*steep)*kept,shade=near.some(x,z,(c,d)=>d<c.radius*.5);
+    // Before a house: a bed of ground cover where the photograph shows no brush.
+    if (kept0 && !(random()<brushy*.8)) {
+      if (random()>.35+.6*steep) return;
+      const piece=weighted(random,tended),size=(.75+.5*random())*(shade?.8:1);
+      put(piece,x,z,{yaw:random()*6.28,sx:size*1.15,sy:size*(.7+.25*random()),sz:size,shade:.84+.22*random()});
+      return;
+    }
     const u=random(),piece=u<bush*.62?weighted(random,wall):u<bush*.62+.4*steep*kept?weighted(random,low):null;
     if (!piece) return;
     const tall=FORM_SIZE[piece]?.[0]>1.4,size=(.6+.55*random())*(shade?.7:1),h=tall?Math.min(1.1,(.75+.55*brushy)*high/FORM_SIZE[piece][0]*1.15):1;
     put(piece,x,z,{yaw:random()*6.28,sx:size*(.95+.25*random()),sy:size*(.8+.35*random())*h,sz:size,shade:.84+.22*random(),...(piece==='shrub'?{wild:true}:{})});
   },anchorOf(tile.origin));
   // Behind the top of a tall wall nobody mows either: where the photograph has brush there, it hangs over the edge.
-  for (const {line} of tile.yardWalls ?? []) for (const q of line) {
+  for (const {line,berm,parts} of tile.yardWalls ?? []) for (const q of line) {
     const [w,n,e,s]=tile.bounds,tall=q.yHigh-q.yLow;
+    // The bed between two walls, and the top of a rockery, are planted.
+    if ((berm || parts[0]?.look?.spec.boulders) && q.taper>.4 && !q.kind && q.x>=w && q.x<e && q.z>=n && q.z<s) {
+      const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),111)),d=berm?-.7+.2*random():.45+.4*random(),x=q.x+q.nx*d,z=q.z+q.nz*d;
+      if (random()<.8 && !tile.surfaceAt(x,z).match(/road|walk|path|drive|building/)) {const size=.6+.4*random();put(weighted(random,tended),x,z,{yaw:random()*6.28,sx:size,sy:size*.8,sz:size,shade:.84+.22*random()});}
+    }
     if (tall<1.7 || q.taper<.6 || q.x<w || q.x>=e || q.z<n || q.z>=s) continue;
     const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),109)),d=1.15+1.5*random(),x=q.x+q.nx*d,z=q.z+q.nz*d,k=canopy.grid.index(x,z);
     if (k<0 || !canopy.layers.valid[k] || !(canopy.seg.mask[k] || canopy.seg.rough[k]>.05 && canopy.seg.vegMean[k]>.05) || random()>.7 || tile.surfaceAt(x,z)!=='ground' || !site.free(x,z,.5,1)) continue;

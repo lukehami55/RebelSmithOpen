@@ -5,6 +5,9 @@ import {Sink,polygon,box} from '../buildings/mesh.js';
 import {FINISH} from '../buildings/style.js';
 import {THICK} from './plan.js';
 import {wallOf} from './kit.js';
+import {ROCKS} from '../rock/kinds.js';
+import {kindAt} from '../rock/find.js';
+import {hashPoint} from '../../core/rng.js';
 
 const FOOT=.35,WORN=.45,RAIL=1.07,PIPE=.024,FALL=.2,SLOPE=.09;
 const OPEN=2.4; // no eave shades the top of a wall that stands in the open (shaders/wall.js darkens what is close below one)
@@ -19,10 +22,10 @@ function at(line,s) {
 
 /** -> {meshes, colliders, count:{metres, steps}} of the walls whose middles lie in the tile. */
 export function buildYardWalls(walls,tile,field) {
-  const sink=new Sink(),[w,n,e,s]=tile.bounds,mine=(x,z)=>x>=w && x<e && z>=n && z<s,count={metres:0,steps:0,kinds:{}};
+  const stones=[[],[]],sink=new Sink(),[w,n,e,s]=tile.bounds,mine=(x,z)=>x>=w && x<e && z>=n && z<s,count={metres:0,steps:0,kinds:{}};
   for (const wall of walls) {
     const {line}=wall,ends=[];
-    const cuts=wall.stairs.map(q=>[q.s-q.half-.05,q.s+q.half+.05]).sort((a,b)=>a[0]-b[0]);
+    const cuts=[...wall.stairs,...(wall.cuts ?? [])].map(q=>[q.s-q.half-.05,q.s+q.half+.05]).sort((a,b)=>a[0]-b[0]);
     for (const part of wall.parts) {
       const look=part.look=wallOf({lot:part.lot,rise:Math.max(...line.filter(q=>q.s>=part.from-.1 && q.s<=part.to+.1).map(q=>q.yHigh-q.yLow)),use:wall.use,biome:tile.region?.biome,tags:wall.tags});
       // Between the steps cut through it, whole bays of about the same length.
@@ -75,6 +78,7 @@ export function buildYardWalls(walls,tile,field) {
         if (!mine(mid.x,mid.z)) return;
         const before=edge(cut[k])?null:list[k-1]?.at(-1).top ?? null,after=edge(cut[k+1])?null:list[k+1]?.[0].top ?? null;
         bay(points,look,before,after);
+        if (look.spec.boulders) boulders(points,tile,stones);
         count.metres+=points.at(-1).s-points[0].s;count.kinds[look.kind]=(count.kinds[look.kind] ?? 0)+points.at(-1).s-points[0].s;
       });
       ends.push([from,list[0]?.[0]],[to,list.at(-1)?.at(-1)]);
@@ -124,7 +128,25 @@ export function buildYardWalls(walls,tile,field) {
   }
   walkSteps(tile,walls,field,sink,mine,count);
   const out=sink.output();
-  return {meshes:out.meshes,colliders:sink.colliders,count};
+  return {meshes:out.meshes,colliders:sink.colliders,count,instances:stones.flatMap((data,k)=>data.length?[{kind:`rock.laid${k}`,count:data.length/12,data:Float32Array.from(data)}]:[])};
+}
+
+/** The boulders of a rockery: big ones at its foot, each course laid back on the one below, none of them alike. */
+function boulders(points,tile,out) {
+  const kind=ROCKS[kindAt(tile.origin,points[0].x,points[0].z)] ?? ROCKS.granite,rock=kind.stone<.4?ROCKS.trap:kind,h=(x,z,k)=>hashPoint(Math.round(x*20),Math.round(z*20),7200+k)/4294967296;
+  for (let i=1;i<points.length;i++) {
+    const p=points[i-1],q=points[i],L=q.s-p.s,tall=Math.max(p.top-p.low,q.top-q.low);
+    if (L<.1 || tall<.15) continue;
+    const courses=Math.max(1,Math.round(tall/.52));
+    for (let c=0;c<courses;c++) for (let s=.12+.37*(c%2);s<L;) {
+      const t=s/L,x0=lerp(p.x,q.x,t),z0=lerp(p.z,q.z,t),r=k=>h(x0,z0,c*12+k),low=lerp(p.low,q.low,t),rise=lerp(p.top,q.top,t)-low;
+      if (rise<.12) {s+=.5;continue;}
+      const step=rise/courses,wide=(.62+.5*r(0))*(1.12-.14*c),high=Math.min(1,step*(1.25+.35*r(1))+.08),back=-THICK/2-.3*Math.max(0,rise-(c+.5)*step)+.04+.12*(r(2)-.5),y=low+c*step-.12;
+      const x=x0+p.nx*back,z=z0+p.nz*back,tone=rock.tones[Math.floor(r(3)*rock.tones.length)],k=.62+.34*r(4);
+      out[r(5)<.5?0:1].push(x,y,z,Math.atan2(p.nx,p.nz)+(r(6)-.5)*.7+(r(7)<.5?Math.PI:0),wide*1.08,high,.55+.3*r(8),0,tone[0]*k,tone[1]*k,tone[2]*k,0);
+      s+=wide*.9;
+    }
+  }
 }
 
 /** Where a line passes from one tile to the next, metres along it. */

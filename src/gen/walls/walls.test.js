@@ -7,6 +7,12 @@ import {gradeYardWalls,withYardWalls,wallFootprints} from './field.js';
 import {buildYardWalls} from './build.js';
 
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
+/** The 1 m survey of the same ground. */
+function fineOf(profile,[w,n,e,s]) {
+  const box=[w-30,n-30,e+30,s+30],side=box[2]-box[0]+1,heights=new Float32Array(side*side);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=profile(box[1]+j,box[0]+i);
+  return {bounds:box,side,step:1,heights};
+}
 /** A street along x, eight metres wide with a walk to z=6.5, old houses on 20 m lots behind it, and the ground given by profile(z,x). */
 function town(profile,{bounds=[0,-64,128,64],drive=false,year=1920}={}) {
   const [w,n,e,s]=[bounds[0]-64,bounds[1]-64,bounds[2]+64,bounds[3]+64],step=2,side=(e-w)/step+1,heights=new Float32Array(side*side);
@@ -20,7 +26,7 @@ function town(profile,{bounds=[0,-64,128,64],drive=false,year=1920}={}) {
   const built=(x,z)=>houses.some(h=>x>h.box[0] && x<h.box[2] && z>h.box[1] && z<h.box[3]),edge={id:'e',cls:'residential',half:4,points:[[-60,0],[190,0]],box:[-60,0,190,0]};
   const surface=(x,z)=>built(x,z)?'building':Math.abs(z)<4?'road':z>4.8 && z<6.5?'sidewalk':z>6 && z<16 && Math.abs(((x+50)%20+20)%20-0)<.6?'sidewalk':drive && z>4 && z<16 && Math.abs((x+50)%20-8)<1.6?'driveway':'';
   const lines=houses.map(h=>({half:.6,points:[[(h.box[0]+h.box[2])/2,16],[(h.box[0]+h.box[2])/2,0]]}));
-  const tile={bounds,origin:{tile0:[0,0],x:0,z:0,lat:47,lon:-122},rawHeight,dem:{bounds:[w,n],side,step,heights},region:{biome:'northwest'},vectors:{nearBuildings:houses,landmarks:[]},housing:{at:()=>({year})}};
+  const tile={bounds,origin:{tile0:[0,0],x:0,z:0,lat:47,lon:-122},rawHeight,dem:{bounds:[w,n],side,step,heights,fine:fineOf(profile,bounds)},region:{biome:'northwest'},vectors:{nearBuildings:houses,landmarks:[]},housing:{at:()=>({year})}};
   const area=bounds.map((v,i)=>i<2?v-24:v+24),out=Float32Array.from(heights),lattice={bounds:[w,n],side,step};
   const about={edges:[edge],surface,built,ground:splineSampler({...lattice,heights:out}),height:rawHeight,area,lines};
   return {tile,out,lattice,about};
@@ -33,7 +39,7 @@ function stand(t) {
   return {walls,plain,field:withYardWalls(plain,walls,base)};
 }
 // The survey smears a wall 1.4 m high at the back of the walk over three metres.
-const held=z=>1.4*ramp(z,5.2,8.4);
+const held=z=>1.4*ramp(z,5.7,7.9);
 
 test('a yard held above the walk gets a wall and the ground a true step there',()=>{
   const {walls,plain,field}=stand(town(held)),street=walls.filter(w=>w.use==='street');

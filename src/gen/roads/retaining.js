@@ -9,7 +9,7 @@ import {overlaps} from '../../data/geography.js';
 import {layoutOf} from './sections.js';
 import {sidesAt} from './gores.js';
 
-const HOLD=12,STEP=3,RISE=1.8,LOW=.5,GAP=16,PARAPET=.9,THICK=.4,FADE=6,END=3,LEAST=4,CLEAR=.6,BEYOND=24;
+const HOLD=12,STEP=3,RISE=1.8,LOW=.5,GAP=16,PARAPET=.9,THICK=.4,FADE=6,END=3,FULL=.95,LEAST=4,CLEAR=.6,BEYOND=24;
 const within=(p,x,z)=>{
   let c=false;
   for (const ring of [p.outer,...(p.holes ?? [])]) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const [ax,az]=ring[j],[bx,bz]=ring[i];if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) c=!c;}
@@ -194,13 +194,10 @@ export const wallEdge=list=>({itemSize:2,array:Uint16Array.from(list,v=>Math.max
 /** Cast concrete (the structures' material: pour joints, stains running down) with a parapet that grows with the wall. {meshes, colliders} */
 export function buildWalls(walls,tile) {
   const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[],edges=[];
-  for (const {line} of walls) for (let i=1;i<line.length;i++) {
-    const a=line[i-1],b=line[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
-    if (mx<w || mx>=e || mz<n || mz>=s || a.taper<=0 && b.taper<=0) continue;
-    const top=q=>{const rise=q.yHigh-q.yLow;return q.yLow+(rise+PARAPET*smooth(LOW,2,rise))*q.taper;},h=THICK/2;
-    const ta=top(a),tb=top(b);
+  // A wall ends square: over its last bays the top comes down in level steps, each as high as the ground behind it needs, never in a slope.
+  const h=THICK/2,top=(q,t=q.taper)=>{const rise=q.yHigh-q.yLow;return q.yLow+(rise+PARAPET*smooth(LOW,2,rise))*t;};
+  const piece=(a,b,ta,tb)=>{
     // Distances from the buried foot and from the cap, in centimetres.
-    // Interpolate along the actual slope, including at a tapered end.
     const P=(q,o,y)=>[q.x+q.nx*o,y,q.z+q.nz*o,y-q.yLow+.4,(q===a?ta:tb)-y];
     // Each face turned the way it looks (MeshBuilder takes its normal from the corners' order).
     const quad=(pts,dir)=>{const [p0,p1,,p3]=pts,u=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]],v=[p3[0]-p0[0],p3[1]-p0[1],p3[2]-p0[2]],nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];
@@ -208,11 +205,23 @@ export function buildWalls(walls,tile) {
       mesh.quad(...pts);
       for (const p of pts) edges.push(p[3],p[4]);
     };
-    const out=[-(a.nx+b.nx)/2,0,-(a.nz+b.nz)/2],back=[-out[0],0,-out[2]];
+    const out=[-(a.nx+b.nx)/2,0,-(a.nz+b.nz)/2],back=[-out[0],0,-out[2]],stepped=a.taper<FULL || b.taper<FULL,behind=q=>stepped?q.yLow-.4:Math.min(q===a?ta:tb,q.yHigh)-.3;
     quad([P(a,-h,a.yLow-.4),P(b,-h,b.yLow-.4),P(b,-h,tb),P(a,-h,ta)],out);
     quad([P(a,-h,ta),P(b,-h,tb),P(b,h,tb),P(a,h,ta)],[0,1,0]);
-    quad([P(a,h,Math.min(ta,a.yHigh)-.3),P(b,h,Math.min(tb,b.yHigh)-.3),P(b,h,tb),P(a,h,ta)],back);
+    quad([P(a,h,behind(a)),P(b,h,behind(b)),P(b,h,tb),P(a,h,ta)],back);
     if (Math.max(ta-a.yLow,tb-b.yLow)>.25) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.yLow,b.yLow)-.4,y1:Math.max(ta,tb),ring:[P(a,-h,0),P(b,-h,0),P(b,h,0),P(a,h,0)].map(p=>[p[0],p[2]])});
+    // The cheek of a wall's end or of a step in its top.
+    return (q,y0,dir)=>quad([P(q,-h,y0),P(q,h,y0),P(q,h,q===a?ta:tb),P(q,-h,q===a?ta:tb)],dir);
+  };
+  for (const {line} of walls) for (let i=1;i<line.length;i++) {
+    const a=line[i-1],b=line[i],mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+    if (mx<w || mx>=e || mz<n || mz>=s || a.taper<=0 && b.taper<=0) continue;
+    if (a.taper>=FULL && b.taper>=FULL) {piece(a,b,top(a),top(b));continue;}
+    const up=b.taper>a.taper,along=up?[a.x-b.x,0,a.z-b.z]:[b.x-a.x,0,b.z-a.z],c={...at(line,i-.5)},m={...c,x:(a.x+b.x)/2,z:(a.z+b.z)/2};
+    // The inner bay as high as its upper end, the outer one as its own upper end.
+    const inner=up?b:a,outer=up?a:b,t1=top(inner,inner.taper>=FULL?1:inner.taper),t2=Math.max(top(m),m.yLow+Math.min(.6,t1-m.yLow));
+    piece(inner,m,t1,t1)(m,t2,along);
+    if (t2-m.yLow>.12) piece(m,outer,t2,t2)(outer,outer.yLow-.4,along);
   }
   const packet=mesh.packet();
   if (packet) packet.extra={aWallEdge:wallEdge(edges)};
