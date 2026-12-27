@@ -14,6 +14,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,LIFT,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
+import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
@@ -138,6 +139,8 @@ export function* groundSteps(tile) {
   const rails=tile.railPlan=planRails(tile,network),joints=tile.joints=planJoints(structures);
   structures.joints=joints;
   tile.railBridges=rails?.bridges ?? [];
+  const buried=tile.dem?planUnderpasses(network.edges,[...tile.railBridges.map(b=>b.line),...network.edges.filter(e=>e.bridge && !e.foot).map(e=>e.points)],tile.rawHeight):[];
+  if (buried.length) digUnderpasses(buried,tile.dem);
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
@@ -245,6 +248,8 @@ export function* groundSteps(tile) {
   const coarse=createGrid(padded,1,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
   const roadDistance=sampler(distanceTo(coarse,1)),code=cellAt(codes),atFootprint=cellAt(footprintMask);
+  // Near the end of a deck the ground is held to it (gen/roads/joints.js): what stands there belongs to the bridge.
+  const joint=jointGround(structures,joints,network.edges,padded),atDeck=(x,z)=>Boolean(joint) && Math.abs(joint(x,z,-9e3)+9e3)>.01;
   let yardWalls=[];
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     levelBeds(out,lattice,network.edges);
@@ -261,13 +266,15 @@ export function* groundSteps(tile) {
     // Walls that hold a yard or a street on a slope (gen/walls): planned on the ground as graded so far, then it is levelled up to them.
     const about={edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:atFootprint,ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area};
     levelWalks(out,lattice,about);
-    yardWalls=tile.yardWalls=planYardWalls(tile,{...about,known:walls,lines:[...(tile.doorLines ?? []),...(tile.walkPlan?.lines ?? [])]});
+    yardWalls=tile.yardWalls=planYardWalls(tile,{...about,held:atDeck,known:walls,lines:[...(tile.doorLines ?? []),...(tile.walkPlan?.lines ?? [])]});
     gradeYardWalls(yardWalls,out,lattice);
   });
-  const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls),yardWalls,base);
+  const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint}),walls),yardWalls,base);
   if (yardWalls.length) {
     const feet=wallFootprints(yardWalls),stood=clip.polygonRegion(feet.wall),steps=clip.polygonRegion(feet.stairs);
     regions.ground=clip.subtract(regions.ground,stood);
+    // (Nor does a walk run through one: its two sides are on two levels.)
+    regions.walk=clip.subtract(regions.walk,stood);regions.trail=clip.subtract(regions.trail,stood);
     if (steps.length) {regions.walk=clip.subtract(regions.walk,steps);regions.trail=clip.subtract(regions.trail,steps);}
     // Nothing is planted, parked or put down on a wall.
     const laid=codes.data.slice();
