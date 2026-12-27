@@ -26,6 +26,9 @@ function aboveLine(tile,x,z) {
 
 export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
 
+// What the mower takes with the grass.
+const CUT=new Set(['bunchgrass','seedgrass','yucca','sagebrush','fern','goldenrod','lace','chicory','daisies','thornbrush','bramble','palmetto']);
+
 /** -> [{piece,x,z,yaw,sx,sy,sz,shade}]; bed outlines are added to `beds`. */
 export function planPlanting(tile,observations,trees=[],beds=[]) {
   const pieces=[],{site,canopy}=observations;
@@ -38,6 +41,9 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
         if (![14,24,81].includes(r.epa) || r.band!=='lowland') piece=piece==='creosote'?r.lon<-102?'sagebrush':'shrub':'bunchgrass';
       }
     }
+    // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js).
+    const strip=CUT.has(piece)?tile.verge?.at(x,z):null;
+    if (strip?.keep>0 && strip.d<strip.mow-.2) return;
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
@@ -144,9 +150,6 @@ function trunkFeet(tile,{site,canopy},trees,put) {
     for (let k=0;k<n;k++) {
       const a=random()*6.28,r=foot+.15+random()*.55,x=t.x+Math.cos(a)*r,z=t.z+Math.sin(a)*r;
       if (!site.free(x,z,.5,.8)) continue;
-      // (By a country road the mower goes round it; in grass that stands, a tuft at the trunk is only more of it.)
-      const strip=tile.verge?.at(x,z);
-      if (strip && strip.d<strip.mow+.4) continue;
       const deep=canopy && canopy.grid.index(x,z)>=0 && canopy.depth[canopy.grid.index(x,z)]>5;
       const piece=!wild?'flowers':deep?(random()<.7 && ferns?'fern':'bunchgrass'):weighted(random,kept?[['bunchgrass',4],['seedgrass',2],['daisies',.3]]:[['bunchgrass',5],['seedgrass',2],[ferns?'fern':'bunchgrass',2],['daisies',.5]]),s=(.34+.34*random())*(kept && !deep?.62:1);
       put(piece,x,z,{yaw:random()*6.28,sx:s*1.1,sy:s*(.8+.5*random()),sz:s*1.1,shade:piece==='bunchgrass'?.5:.95});

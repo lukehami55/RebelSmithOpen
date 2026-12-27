@@ -632,7 +632,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
     // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself (render/ground-materials.js).
-    const strewn=seen && turf?Math.max(0,Math.min(1,width-.15-(d-.5))):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
+    const strewn=seen && turf?Math.max(0,Math.min(1,width-.05-(d-.5))):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
     const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
