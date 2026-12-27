@@ -1,5 +1,12 @@
 # Building assets
 
+School points in `schools-2324.bin` come from the National Center for Education Statistics [EDGE school locations](https://nces.ed.gov/programs/edge/geographic/schoollocations), 2023–24.
+Both the [public](https://nces.ed.gov/opengis/rest/services/K12_School_Locations/EDGE_GEOCODE_PUBLICSCH_2324/MapServer/0) and [private](https://nces.ed.gov/opengis/rest/services/K12_School_Locations/EDGE_GEOCODE_PRIVATESCH_2324/MapServer/0) metadata state that the locations are public domain.
+The primary flag uses public-use [CCD](https://nces.ed.gov/ccd/files.asp) grades 1–3 or [PSS](https://nces.ed.gov/surveys/pss/pssdata.asp) grades 1–2.
+Run `python tools/school-points.py <directory>` with the four ZIP files named in that script.
+Each record holds two 16-bit offsets in 1/50000 degrees and a school type byte. The ten-byte index entries hold signed whole degrees, byte offset and count. Only cells around requested tiles are read.
+
+
 Claddings, roofs, windows, doors, rooms and facades are computed in metres in the
 shaders under `src/gen/buildings/shaders/`, and the lettering atlas is drawn at start-up from the system's Arial or Helvetica.
 
