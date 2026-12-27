@@ -23,10 +23,11 @@ varying vec2 vRun;varying vec4 vLaid;
 /** The share of a pixel of size px that a line of this width covers, d from its middle. */
 float ruled(float d,float width,float px){return clamp((.5*(width+px)-abs(d))/px,0.,min(1.,width/px));}
 /** The cement skin wears off and the stones in it stand out, dark and light. much: how far it has gone; big: how coarse they are. */
-float bared(vec2 n,float much,float big){
+float bared(vec2 n,vec2 dx,vec2 dy,float much,float big){
   mat2 turn=mat2(.921,.389,-.389,.921)/big;
-  return clamp(1.+(textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy).r*3.984-1.)*much,.3,1.8);
+  return clamp(1.+(textureGrad(stoneGrain,turn*n,turn*dx,turn*dy).r*3.984-1.)*much,.3,1.8);
 }
+float bared(vec2 n,float much,float big){return bared(n,gDx,gDy,much,big);}
 /** A crack over a slab: wanders by hand and by finger. at: metres on the slab from its middle; lean: how much askew. */
 float cracked(vec2 at,vec2 n,float lean,float px){
   float d=(at.y-lean*at.x-(gNoise(n*1.3)-.5)*.5-(gNoise(n*5.3+7.)-.5)*.11-(gNoise(n*23.)-.5)*.018*(1.-smoothstep(.01,.05,px)))/sqrt(1.+lean*lean);
@@ -109,7 +110,9 @@ void wornKerb(vec2 n,vec2 uv,float range,inout vec3 by,inout vec3 over,inout flo
   by*=mix(mix(vec3(1.32,1.27,1.17),vec3(1.2,1.06,.86),old)*(1.+(.12+.14*old)*(q-.5)),vec3(1.45,1.43,1.38),fresh*.85);
   float blot=gNoise(n*3.1)*.5+gNoise(vec2(s*1.3,y*9.))*.3+gNoise(n*11.)*.2;
   by*=1.+close*.3*(blot-.5);
-  by*=bared(n,mix(.35,1.,top)*(.3+.45*old)*(1.-fresh)*close,1.1);
+  // (Up its face the ground's own two directions do not count.)
+  bool up=y<.2;
+  by*=bared(up?vec2(s,y*1.3):n,up?vec2(dFdx(s),dFdx(y)*1.3):gDx,up?vec2(dFdy(s),dFdy(y)*1.3):gDy,mix(.35,1.,top)*(.3+.45*old)*(1.-fresh)*close,1.1);
   if (px<.25) {
     // Tyres have rubbed along the face where cars are parked: black, long, at the height of a rim.
     float run=s/2.3,id=floor(run),e=gHash(vec2(id,41.));

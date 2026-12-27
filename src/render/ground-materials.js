@@ -234,7 +234,13 @@ const KINDS={
       float side=1./coverBox.z;vec2 cells=vec2(textureSize(cover,0).xy);
       gLot=floor(texelFetch(cover,ivec3(ivec2(clamp(floor((w+(vec2(gNoise(w*1.3),gNoise(w*1.3+17.))-.5)*1.1-coverBox.xy)*coverBox.zw*cells),vec2(0.),cells-1.)),2),0).a*255.+.5)-209.;
       if (gLot<0. || gLot>44.) gLot=-1.;
-    }
+${WORN?`      // Along paving the cells say how near that is, not whose the grass is: ask a stride away on all sides.
+      if (gLot<0. && C.b*255.<200.) for (int i=0;i<4 && gLot<0.;i++) {
+        vec2 off=i<2?vec2(i<1?1.5:-1.5,0.):vec2(0.,i<3?1.5:-1.5);
+        gLot=floor(texelFetch(cover,ivec3(ivec2(clamp(floor((w+off-coverBox.xy)*coverBox.zw*cells),vec2(0.),cells-1.)),2),0).a*255.+.5)-209.;
+        if (gLot<0. || gLot>44.) gLot=-1.;
+      }
+`:''}    }
     float macro=gFbm(w*.06),patchy=gNoise(w*.31+5.)*.66+gNoise(w*.71+12.)*.34,broad=gNoise(w*.017+17.);
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
@@ -689,10 +695,10 @@ const RIM=/* glsl */`
         float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),where=smoothstep(.3,.5,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),bad=max(.35,poor)*where,reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road. (Nothing holds the rim of a young mat either: that breaks first)
         float net=min(abs(gNoise(n*2.3+gNoise(n*5.1)*.3)-.5)/2.3,abs(gNoise(n*3.7+17.)-.5)/3.7);
         near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,seasonEdge))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
-        float gone=.7*max(.5,poor)*where*smoothstep(.5,.62,gNoise(n*.9+2.)*.6+gNoise(n*2.7+9.)*.4);
+        float gone=max(.5,poor)*where*(.6*smoothstep(.45,.7,gNoise(n*.55+2.)*.65+gNoise(n*1.9+9.)*.35)+.2*(gNoise(n*6.1+3.)-.5)+.11*(gNoise(n*17.+5.)-.5));
         lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,seasonEdge))*step(.02,gone)*away);
         // The broken face of the mat is black, two fingers high and in its own shade.
-        near*=1.-.62*away*step(.05,gone)*clamp((.5*(wide+.05)-abs(seasonEdge-gone-soft-.02))/wide,0.,min(1.,.05/wide));
+        near*=1.-.5*gNoise(n*2.9+31.)*away*smoothstep(.05,.12,gone)*clamp((.5*(wide+.05)-abs(seasonEdge-gone-soft-.02))/wide,0.,min(1.,.05/wide));
         float tongue=(.3+1.5*smoothstep(.42,.75,gNoise(n*.12+37.)))*(.35+.95*gNoise(n*.7+13.)),sand=(1.-smoothstep(tongue*.25,tongue,seasonEdge))*(.35+.65*gNoise(n*3.3+1.));
         lay=max(lay,.72*sand*away);
         // Stones the size of a thumb: fewer the further in.
