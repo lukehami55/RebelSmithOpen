@@ -19,6 +19,7 @@ import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
 import {dropLots} from '../gen/ground/hillside.js';
+import {FINE_REACH,readFine,steps} from './survey-fine.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
@@ -92,6 +93,12 @@ export class TileSource {
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler(lattice),lattice});
+    // Whether a step is a wall or a bank (gen/walls): an extra, its wait overlaps the photographs'. Without it nothing is walled, and the tile is made again.
+    let fineLost=false;
+    const reach=bounds.map((v,i)=>i<2?v-FINE_REACH:v+FINE_REACH),fine=steps(lattice,vectors,reach)?readFine(this.elevation.survey,terrain.source,reach,origin,signal).catch(()=>{signal.throwIfAborted();fineLost=true;return null;}):Promise.resolve(null);
+    fine.catch(()=>{});
+    // Nobody waits long for it once the photographs are here: on a slow line the tile stands first and gets its walls when it is made again.
+    const fineOf=()=>{let timer;return lap('fine',Promise.race([fine,new Promise(done=>{timer=setTimeout(()=>{fineLost=true;done(null);},2500);})])).finally(()=>clearTimeout(timer));};
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
     // Static files (assets/roads): the same every visit. Unread, the tile is made on what its streets' class says and made again later.
     const factsLost=new Set();
@@ -111,13 +118,13 @@ export class TileSource {
     dropLots(vectors,far);
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
-    const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
+    const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing,fine:await fineOf()};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,exposure]);
     const housing=await homesIn(homes,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
-    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
+    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(fineLost?['1 m survey']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,

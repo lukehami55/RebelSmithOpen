@@ -100,6 +100,9 @@ export function grassGround(tile,x,z) {
   const {index,packets,bounds:[w,n]}=tile,{cols,rows,starts,data}=index;
   const c=Math.floor((x-w)/CELL),r=Math.floor((z-n)/CELL);
   if (c<0 || r<0 || c>=cols || r>=rows) return false;
+  // Beside a retaining wall no blade stands (gen/walls/field.js bladeless).
+  const ledges=tile.meta?.ledges;
+  if (ledges) {const o=Math.floor((z-n)*2)*512+Math.floor((x-w)*2);if (ledges[o>>3]>>(o&7)&1) return false;}
   const cell=r*cols+c,lo=starts[cell],hi=starts[cell+1];
   if (lo===hi) return false;
   const m=data[lo]>>>22;

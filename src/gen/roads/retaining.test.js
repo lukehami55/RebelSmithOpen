@@ -37,7 +37,7 @@ test('the field steps at the wall: level road below, upper ground above', () => 
 
 test('retaining wall finishes follow the local cap and foot continuously across tiles',()=>{
   for (const nz of [-1,1]) {
-    const line=[-3,0,3].map((x,i)=>({x,z:0,nx:0,nz,yLow:10+.1*x,yHigh:15+.2*x,taper:i===0?.5:1}));
+    const line=[-3,0,3].map(x=>({x,z:0,nx:0,nz,yLow:10+.1*x,yHigh:15+.2*x,taper:1}));
     const emit=(w,e)=>buildWalls([{line}],{bounds:[w,-5,e,5]});
     const profiles=[];
     for (const {meshes,colliders} of [emit(-4,0),emit(0,4)]) {
@@ -50,11 +50,22 @@ test('retaining wall finishes follow the local cap and foot continuously across 
       for (let i=0;i<a.length/2;i++) {
         const [x,y]=p.position.subarray(i*3,i*3+2),q=line.find(v=>v.x===x);
         assert.ok(Math.abs(a[2*i]/100-(y-q.yLow+.4))<.0051);
-        assert.ok(Math.abs(a[2*i+1]/100-(q.yLow+(q.yHigh-q.yLow+.9)*q.taper-y))<.0051);
+        assert.ok(Math.abs(a[2*i+1]/100-(q.yLow+(q.yHigh-q.yLow+.9)-y))<.0051);
         if (!x) seam.push([a[2*i],a[2*i+1]]);
       }
       profiles.push(seam.sort());
     }
     assert.deepEqual(profiles[0],profiles[1]);
   }
+});
+
+test('a wall ends square: its top comes down in level steps, and a cheek closes every one',()=>{
+  const line=[0,3,6].map((x,i)=>({x,z:0,nx:0,nz:1,yLow:10,yHigh:13,s:x,taper:i?1:0})),{meshes:[p],colliders}=buildWalls([{line}],{bounds:[-5,-5,10,5]});
+  const y=[...p.position].filter((v,i)=>i%3===1),x=[...p.position].filter((v,i)=>i%3===0);
+  assert.equal(Math.max(...y),Math.fround(13.9));
+  // Upright where it ends, and no triangle of the top leans.
+  assert.ok(Math.max(...y.filter((v,i)=>x[i]===0))>11.5);
+  for (let i=0;i<p.normal.length;i+=3) assert.ok(Math.abs(p.normal[i+1])<.01 || p.normal[i+1]>.99);
+  assert.ok(x.some((v,i)=>v===0 && p.normal[i*3]<-.99) && x.some((v,i)=>v===1.5 && p.normal[i*3]<-.99));
+  assert.equal(colliders.length,3);
 });

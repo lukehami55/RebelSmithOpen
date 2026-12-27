@@ -24,7 +24,7 @@ import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
-import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
+import {buildWalls,gradeWalls,planWalls,wallSlits,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
 import {generateRails,paintCrossings,paintRailLeadIns,planRails,railLayers,railWarnings} from '../rails/index.js';
@@ -63,7 +63,11 @@ import {recreationPads,recreationRegions,recreationSteps} from '../recreation/in
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
+import {planYardWalls} from '../walls/plan.js';
+import {gradeYardWalls,withYardWalls,wallFootprints,bladeless} from '../walls/field.js';
+import {buildYardWalls} from '../walls/build.js';
 import {planRock,standUp,buildRock} from '../rock/index.js';
+import {talusOf} from '../rock/talus.js';
 import {endAtRim} from './cliff-walks.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
@@ -108,10 +112,19 @@ function rockCodes({bounds:[w,n],step,cols,rows,data},rock) {
 // Whose slabs lie along a line.
 const LAID_ON={sidewalk:'walk',driveConcrete:'drive',driveAsphalt:'drive'};
 /** Round a face the soil is thin: stony ground, wherever the picture saw grass between the blocks. */
-function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code) {
+function stonyCover({grid:{bounds:[w,n],step,cols,rows,data}},rock,code,talus) {
   for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) {
     const x=w+(i+.5)*step,z=n+(j+.5)*step,c=code(x,z);
-    if ((!c || c===CODE.rock) && rock.bare(x,z)>.06) data[o]=CLASS.scree;
+    if ((!c || c===CODE.rock) && (rock?.bare(x,z)>.06 || talus?.(x,z)>.3)) data[o]=CLASS.scree;
+  }
+}
+/** No mower goes up a slope of one in two: what looked like a lawn there is let grow, and so is the bank behind a walk that no wall holds. */
+function bankCover({grid:{bounds:[w,n],step,cols,rows,data}},{bounds:[W,N],side,step:S,heights:y},banks=[]) {
+  const steep=(x,z)=>{const i=Math.floor((x-W)/S),j=Math.floor((z-N)/S),o=j*side+i;return i<0 || j<0 || i>=side-1 || j>=side-1?0:Math.hypot(y[o+1]+y[o+side+1]-y[o]-y[o+side],y[o+side]+y[o+side+1]-y[o]-y[o+1])/(2*S);};
+  for (let j=0,o=0;j<rows;j++) for (let i=0;i<cols;i++,o++) if (data[o]===CLASS.lawn && steep(w+(i+.5)*step,n+(j+.5)*step)>.52) data[o]=CLASS.rough;
+  for (const q of banks) for (const d of [.4,1.2,2]) {
+    const i=Math.floor((q.x+q.nx*d-w)/step),j=Math.floor((q.z+q.nz*d-n)/step),o=j*cols+i;
+    if (i>=0 && j>=0 && i<cols && j<rows && data[o]===CLASS.lawn && steep(q.x+q.nx*d,q.z+q.nz*d)>.3) data[o]=CLASS.rough;
   }
 }
 /** The drivable lanes of a tile whose ground stage has run. */
@@ -249,7 +262,10 @@ export function* groundSteps(tile) {
   const opening=signedDistance(regions.openings,area,2.5,(x,z)=>{const o=open(x,z);return o>.6?o-.5:-.2;});
   const coarse=createGrid(padded,1,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
-  const roadDistance=sampler(distanceTo(coarse,1)),code=cellAt(codes);
+  const roadDistance=sampler(distanceTo(coarse,1)),code=cellAt(codes),atFootprint=cellAt(footprintMask);
+  // Near the end of a deck the ground is held to it (gen/roads/joints.js): what stands there belongs to the bridge.
+  const joint=jointGround(structures,joints,network.edges,padded),atDeck=(x,z)=>Boolean(joint) && Math.abs(joint(x,z,-9e3)+9e3)>.01;
+  let yardWalls=[];
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     levelBeds(out,lattice,network.edges);
     if (network.edges.some(ditched)) {
@@ -262,9 +278,24 @@ export function* groundSteps(tile) {
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
     gradeWalls(walls,out,lattice);
-    levelWalks(out,lattice,{edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:cellAt(footprintMask),ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area});
+    // Walls that hold a yard or a street on a slope (gen/walls): planned on the ground as graded so far, then it is levelled up to them.
+    const about={edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:atFootprint,ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area,sides:new Map()};
+    levelWalks(out,lattice,about);
+    yardWalls=tile.yardWalls=planYardWalls(tile,{...about,held:atDeck,known:walls,lines:[...(tile.frontLines ?? []),...(tile.walkPlan?.lines ?? [])]});
+    gradeYardWalls(yardWalls,out,lattice);
   });
-  const field=withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls);
+  const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint}),walls),yardWalls,base);
+  if (yardWalls.length) {
+    const feet=wallFootprints(yardWalls),stood=clip.polygonRegion(feet.wall),steps=clip.polygonRegion(feet.stairs);
+    regions.ground=clip.subtract(regions.ground,stood);
+    // (Nor does a walk run through one: its two sides are on two levels.)
+    regions.walk=clip.subtract(regions.walk,stood);regions.trail=clip.subtract(regions.trail,stood);
+    if (steps.length) {regions.walk=clip.subtract(regions.walk,steps);regions.trail=clip.subtract(regions.trail,steps);}
+    // Nothing is planted, parked or put down on a wall.
+    const laid=codes.data.slice();
+    fill(stood,codes,CODE.curb);
+    for (let i=0;i<laid.length;i++) if (laid[i]) codes.data[i]=laid[i];
+  }
   // A walk ends where the ground falls away steeper than anybody climbs.
   const cliffs=endAtRim(tile,field,area);
   if (cliffs) {
@@ -294,7 +325,7 @@ export function* groundSteps(tile) {
     buildingDistance:sampler(distanceTo(footprint,1))});
   // Bare rock stands clear of what people have built: a steep step there is a wall. (Nor does a face stand up beside a kerb: the strip behind one is made ground.)
   const walled=createGrid(area,1,Uint8Array);
-  if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
+  if (walls.length || spanned.length || yardWalls.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned,clip.polygonRegion(wallFootprints(yardWalls).wall)),4),walled,1);
   const wall=cellAt(walled);
   const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-(sure?2:1.6))/(sure?2:1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
@@ -306,7 +337,7 @@ export function* groundSteps(tile) {
   const push=packet=>{if (packet) meshes.push(packet);};
   const within=region=>clip.intersect(region,clip.rectRegion(bounds));
   // [region, material, cell, on roadway level]
-  const gutter=gutterRegion(regions,ramps);
+  const gutter=gutterRegion(regions,ramps),slits=walls.length?clip.polygonRegion(wallSlits(walls)):[];
   const layers=[
     [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
@@ -318,7 +349,7 @@ export function* groundSteps(tile) {
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
   for (const [region,material,cell,level] of layers) {
-    const local=within(region);
+    const local=slits.length && (material==='street' || material==='gutter')?clip.subtract(within(region),slits):within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
@@ -389,7 +420,8 @@ export function* groundSteps(tile) {
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
   const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
-  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile);
+  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),held=buildYardWalls(yardWalls,tile,field);
+  retaining.meshes.push(...held.meshes);retaining.colliders.push(...held.colliders);tile.yardWallCount=held.count;
   const sides=roadside(tile);
   barriers.colliders.push(...sides.colliders);
   meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes,...sides.meshes);
@@ -407,7 +439,9 @@ export function* groundSteps(tile) {
   // The crowns are known now: which line each slab lies along, and what hangs over it.
   const laid=laidLines(tile,tile.frontLines),crowned=crownOver(tile);
   for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);
-  if (rock) stonyCover(read,rock,code);
+  tile.talus=talusOf(tile);
+  if (rock || tile.talus) stonyCover(read,rock,code,tile.talus);
+  bankCover(read,base,tile.yardBanks);
   shoreCover(read,water,tile.origin);
   tile.coverAt=cellAt(read.grid);
   const aggregate=network.edges.some(e=>e.freeway || e.cls==='trunk')?createGrid(coverBounds,1,Uint8Array):null;
@@ -426,6 +460,6 @@ export function* groundSteps(tile) {
   const crag=buildRock(tile,rock,field.base);
   meshes.push(...crag.meshes);
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders];
-  return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],
-    meta:{crossingAxes:tile.crossingAxes,railOps:track.railOps,arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
+  return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances,...held.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],
+    meta:{...(yardWalls.length?{ledges:bladeless(yardWalls,bounds)}:{}),crossingAxes:tile.crossingAxes,railOps:track.railOps,arrows:paint.placed ?? [],lanes,links,walks:openWalks(ownedWalks(vectors.paths,bounds,tile.walkPlan),surfaceAt),triangles,streets:{...(tile.streetPlan2?{ms:tile.streetPlan2.ms,error:tile.streetPlan2.error}:{}),edges:streetEdges(network.edges,bounds)},waterBodies:waterMeta(tile,water),stalls:parking.stalls.length,lotStalls:packStalls(parking.stalls,bounds),decisions:tile.decisions ??={}}};
 }

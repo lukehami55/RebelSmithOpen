@@ -11,6 +11,7 @@ import {layOf,massOf,contour} from './mass.js';
 import {ROCKS,toneOf} from './kinds.js';
 import {thin,compact} from './thin.js';
 import {fieldWalls} from './field-walls.js';
+import {layTalus} from './talus.js';
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 // Cells by how far a face is from where people drive or walk: [metres, cell]. A cell goes into a chunk whole times.
@@ -70,7 +71,8 @@ export function standUp(plan,tile,ground) {
   };
   // As low as its mesh may come here, by the metre: so fine is it where it goes down (ground/mesh.js stepped).
   const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i,j)-plan.drop(i,j));return y;};
-  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
+  // (Where none of the piece is rock it goes nowhere: a step there is a wall's.)
+  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);if (!plan.drop(x,z) && !plan.drop(i,j) && !plan.drop(i+1,j) && !plan.drop(i,j+1) && !plan.drop(i+1,j+1)) return ground(x,z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
   return plan;
 }
 
@@ -112,6 +114,7 @@ export function buildRock(tile,plan,height) {
   const out={meshes:[],instances:[],colliders:[]};
   if (plan) faces(tile,plan,plan.height,out);
   stones(tile,plan,height,out);
+  if (tile.talus) layTalus(tile,plan,tile.talus,height,out);
   fieldWalls(tile,plan,height,out);
   return out;
 }

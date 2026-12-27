@@ -336,7 +336,7 @@ export function turnByGarage(b,d,g,half) {
   return [b[0]+d.dirX*reach,b[1]+d.dirZ*reach];
 }
 
-/** Front walks: door to the drive beside it, else to the street. */
+/** Front walks: door to the drive beside it, else to the street. Their middle lines stay on tile.frontLines. */
 export function planWalks(tile,edges) {
   const out=[],mine=new Map();
   // Their own lines too: the joints of a walk run across it (laid.js).
