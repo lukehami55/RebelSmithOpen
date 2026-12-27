@@ -377,8 +377,10 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   group.matrixAutoUpdate=false;
   scene.add(group);
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
-  const scaled=table=>Object.fromEntries(Object.entries(table).map(([k,b])=>[k,b.map((v,i)=>k==='far' && i>1?v:v<0?v:v*scale)]));
-  const bands=scaled(PARKED_BANDS),driving=scaled(BANDS);
+  const scaled=(table,factor)=>Object.fromEntries(Object.entries(table).map(([k,b])=>[k,b.map((v,i)=>k==='far' && i>1?v:v<0?v:v*factor)]));
+  // The high-quality traffic multiplier would keep full-detail parked
+  // bodies to 39 m and the middle bodies past the entire 90–110 m fade.
+  const bands=scaled(PARKED_BANDS,Math.min(1,scale)),driving=scaled(BANDS,scale);
   // The distances where what a parked car draws changes: band starts and ends (bodies, wheels), the far end, the contact shadow's reach.
   const EDGES=[bands.near[3],bands.mid[0],bands.mid[3],bands.low[0],bands.low[3],bands.far[0],bands.far[3],CONTACT];
   const skins=Object.fromEntries(TYPES.filter(t=>!SPECS[t].trailer).map(t=>[t,skinUniforms(t)]));

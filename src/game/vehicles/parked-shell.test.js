@@ -71,3 +71,20 @@ test('a horizontal water reflection retains a car below the eye but excludes a c
   assert.deepEqual(shown(),[-45,45]);
   f.dispose();
 });
+
+test('high quality extends traffic visibility without raising parked detail distances',()=>{
+  const f=createFleet(new THREE.Scene(),{scale:1.35});
+  const [parked]=f.addPacket({count:1,data:new Float32Array([0,0,0,0,1,1,1,0,.7,.1,.05,0])});
+  parked.hidden=false;
+  const cam=new THREE.PerspectiveCamera(55,1,.1,900);
+  cam.position.z=111;
+  f.update(cam,0,0);
+  const t=f.tiers[parked.type];
+  assert.equal(t.mid.count,0);
+  assert.equal(t.low.count,1);
+  f.add({type:parked.type});
+  f.update(cam,0,0);
+  assert.equal(t.mid.count,1);
+  assert.equal(f.traffic[parked.type].low.count,0);
+  f.dispose();
+});
