@@ -215,7 +215,13 @@ export const wornBody=kind=>CALLS[kind]?`
     {
       vec3 by=vec3(1.),over=vec3(0.);float lay=0.;vec2 tilt=vec2(0.);
       ${CALLS[kind]}
-      if (lay>.01 && range<40.) over*=mix(detail(n,0.,0.),vec3(1.),smoothstep(25.,40.,range));
+      // (Not on a kerb's upright: the scan lies flat and would run down it in streaks.)
+      #ifdef GROUND_CURB
+        bool flat_=vUv.y>.2;
+      #else
+        const bool flat_=true;
+      #endif
+      if (lay>.01 && range<40. && flat_) over*=mix(detail(n,0.,0.),vec3(1.),smoothstep(25.,40.,range));
       near=mix(near*by,over,lay);flatColor=mix(flatColor*by,over,lay);slope.xy=slope.xy*(1.-lay)+tilt;
     }
     #endif`:'';
