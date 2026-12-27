@@ -31,7 +31,7 @@ export const look=looks(typeof document==='undefined'?'':globalThis.location?.se
  */
 export const TONES={bark:.8,leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:.8,thin:.95,road:.68,concrete:.6,paint:.76,cloud:.42};
 /** The crowns' own light was fitted for that camera (gen/vegetation/calibration.js), so without it trees would shine; the rest keeps its colour. */
-export const PLAIN={leaf:.78,leafhue:.88,needle:1.12,brush:1.12};
+export const PLAIN={leaf:.69,leafhue:.68,needle:1.24,brush:1.22};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:PLAIN[k] ?? 1]));
