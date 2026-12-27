@@ -77,7 +77,7 @@ export class Mender {
   }
   /** Does the eye stand in or right beside this tile? */
   close(tile) {const f=this.world.focus;return Boolean(f) && gapTo(f[0],f[1],tile.tx,tile.tz)<20;}
-  /** The tile to try: the least often tried, then one that is out of the picture, then the nearest. */
+  /** The tile to try: one whose homes are other than they will be, then the least often tried, then one that is out of the picture, then the nearest. */
   next(now) {
     const w=this.world,[x,z]=w.focus ?? [0,0];
     let best=null,least=Infinity,near=0;
@@ -88,7 +88,7 @@ export class Mender {
       if (!k) this.known.set(tile,k={since:now,tries:0});
       // Behind the loading screen the street map is asked for by the one who watches it (map-outage.js).
       if (now-k.since<FIRST || k.tries>=TRIES || w.quick && mapless(tile) || tile.rest || broken(tile) || near>=CLOSE && this.close(tile)) continue;
-      const score=k.tries*1e5+(w.view && this.hidden(tile)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
+      const score=(tile.degraded.includes('homes table') && k.tries<3?0:1e7)+k.tries*1e5+(w.view && this.hidden(tile)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
       if (score<least) {least=score;best=tile;}
     }
     return best;

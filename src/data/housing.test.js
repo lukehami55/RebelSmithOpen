@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {housingAssets,housingFor,inTown} from './housing.js';
+import {EDITION,homesIn,housingAssets,housingFor,inTown} from './housing.js';
+// Each worker loads its own copy of the module.
+import * as second from './housing.js?second-worker';
 import {frameOf} from './frame.js';
 
 const table=readFileSync(new URL('../../public/assets/buildings/homes.bin',import.meta.url));
 const at=async (lat,lon,dx=0)=>{
   const real=globalThis.fetch;
   globalThis.fetch=async (url,{headers})=>{
-    assert.match(url,/buildings\/homes\.bin$/);
+    assert.match(url,/buildings\/homes\.bin\?\w+$/);
     const [a,b]=headers.range.slice(6).split('-').map(Number);
     return new Response(table.subarray(a,b+1),{status:206});
   };
@@ -57,4 +60,85 @@ test('a tile given up on the way does not take the homes of the others with it',
   setTimeout(()=>gone.abort(),5);
   await assert.rejects(first);
   assert.ok((await second)?.year(home.x,home.z)>1800);
+});
+
+test('the table goes by a name of its contents: what is kept of an older one is not read as this one',()=>{
+  assert.equal(EDITION,createHash('sha256').update(table).digest('hex').slice(0,8));
+});
+
+const chicago=frameOf(41.8,-87.7),box=[chicago.home.x-128,chicago.home.z-128,chicago.home.x+128,chicago.home.z+128],signal=new AbortController().signal;
+/** The page's own server: `fails` answers that are none, then the table. */
+function server(t,fails=0) {
+  const real=globalThis.fetch,asked=[];
+  t.after(()=>{globalThis.fetch=real;});
+  globalThis.fetch=async(url,{headers})=>{
+    asked.push(url);
+    if (fails-->0) {if (fails%2) throw new TypeError('Failed to fetch');return new Response('',{status:503});}
+    const [a,b]=headers.range.slice(6).split('-').map(Number);
+    return new Response(table.subarray(a,b+1),{status:206});
+  };
+  return asked;
+}
+/** Time that passes as fast as the work allows: the clock and the timers together. */
+function hurry(t) {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  return async ms=>{for (let left=ms;left>0;left-=250) {now+=250;t.mock.timers.tick(250);for (let i=0;i<12;i++) await null;await new Promise(done=>{setImmediate(done);});}};
+}
+const state=job=>{const s={};job.then(homes=>{s.homes=homes;},error=>{s.error=error.message;});return s;};
+
+test('a table that fails at first is asked for again, and the tile gets the homes it would have had',async t=>{
+  const pass=hurry(t),asked=server(t,3);
+  housingAssets('http://local.test/late/');
+  const tile=state(homesIn(housingFor(box,chicago.origin,signal),signal));
+  await pass(3000);
+  assert.equal(tile.homes,undefined);
+  await pass(6000);
+  assert.ok(tile.homes.year(chicago.home.x,chicago.home.z)>1850);
+  assert.equal(asked.length,3+3,'the head, its index and one cell');
+});
+
+test('a table that does not come: the far tile waits, the near one is made without, and so is the one beside it in another worker',async t=>{
+  const pass=hurry(t);
+  server(t,Infinity);
+  for (const m of [housingAssets,second.housingAssets]) m('http://local.test/none/');
+  let gap=2000;
+  const far=state(homesIn(housingFor(box,chicago.origin,signal),signal,{near:()=>gap<400})),near=state(homesIn(housingFor(box,chicago.origin,signal),signal));
+  await pass(15000);
+  assert.deepEqual([near,far],[{},{}],'both wait at first');
+  await pass(8000);
+  assert.match(near.error,/homes table/);
+  assert.deepEqual(far,{});
+  // The table is back, and has come to the other worker: its near tile, the neighbour of the one made without, is made like it.
+  server(t);
+  await new Promise(done=>{setImmediate(done);});
+  const beside=()=>second.homesIn(second.housingFor(box,chicago.origin,signal),signal);
+  const alike=state(beside());
+  await pass(1500);
+  assert.match(alike.error,/homes table/);
+  const again=state(second.homesIn(second.housingFor(box,chicago.origin,signal),signal,{again:true}));
+  await pass(13000);
+  assert.ok(again.homes,'made again out of sight, it has its homes');
+  assert.ok(far.homes,'and so has the one that waited');
+  await pass(8000);
+  const later=state(beside());
+  await pass(500);
+  assert.ok(later.homes);
+});
+
+test('a far tile that comes near waits no longer, and none waits for ever',async t=>{
+  const pass=hurry(t);
+  server(t,Infinity);
+  housingAssets('http://local.test/never/');
+  let gap=2000;
+  const comes=state(homesIn(housingFor(box,chicago.origin,signal),signal,{near:()=>gap<400})),stays=state(homesIn(housingFor(box,chicago.origin,signal),signal,{near:()=>false}));
+  await pass(40000);
+  assert.deepEqual(comes,{});
+  gap=300;
+  await pass(2000);
+  assert.match(comes.error,/homes table/);
+  assert.deepEqual(stays,{});
+  await pass(52000);
+  assert.match(stays.error,/homes table/);
 });

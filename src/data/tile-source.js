@@ -5,7 +5,8 @@ import {ImagerySource,imagerySampler,BLOCK} from './imagery.js';
 import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
 import {netHint} from './net.js';
-import {housingFor} from './housing.js';
+import {homesIn,housingFor} from './housing.js';
+import {wantedSoon} from './hurry.js';
 import {assumeLanes,readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
@@ -44,7 +45,7 @@ export class TileSource {
   /** The street map of a tile alone, as firstLanes (gen/roads/first-lanes.js) reads it. */
   async streets(tx,tz,origin,signal) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
-    const [vectors,housing]=await Promise.all([loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),{signal,count(){},forGeo:geoBounds(bounds,origin)}),housingFor(padded,origin,signal).catch(()=>null)]);
+    const [vectors,housing]=await Promise.all([loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),{signal,count(){},forGeo:geoBounds(bounds,origin)}),homesIn(housingFor(padded,origin,signal),signal).catch(()=>null)]);
     if ((await this.roadFacts.join(vectors.roads,origin,signal)).includes('road facts')) assumeLanes(vectors.roads,vectors.nearBuildings);
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,vectors,housing,region:regionAt(lat,lon),decisions:{}};
@@ -70,8 +71,8 @@ export class TileSource {
     for (let bz=Math.floor(padded[1]/BLOCK);bz<=Math.floor((padded[3]-.01)/BLOCK);bz++)
       for (let bx=Math.floor(padded[0]/BLOCK);bx<=Math.floor((padded[2]-.01)/BLOCK);bx++) want(bx,bz);
     let homesLost=false,exposureLost=false;
-    const housing=housingFor(padded,origin,signal).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
-    housing.catch(()=>{});
+    const homes=housingFor(padded,origin,signal);
+    homes.catch(()=>{});
     // The facts of the streets here are asked for at once: which map tile each street reads is known only once the map is.
     this.roadFacts.ahead(geo,signal).catch(()=>{});
     const started=this.features.start(padded,origin,signal);
@@ -114,12 +115,13 @@ export class TileSource {
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
-    const [water]=await Promise.all([still,housing,exposure]);
+    const [water]=await Promise.all([still,exposure]);
+    const housing=await lap('homes',homesIn(homes,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again})).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
     const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
-      imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:water,housing:await housing};
+      imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:water,housing};
   }
 }
 

@@ -56,6 +56,12 @@ test('while the service is silent it is asked ever more rarely, another tile eac
   assert.deepEqual(w.put,[]);
 });
 
+test('houses that are other than they will be come before every other loss',()=>{
+  const w=world([tile(0,0),tile(3,0,['homes table'])]),m=new Mender(w,{unseenBy:()=>true});
+  m.update(0);m.update(7000);
+  assert.equal(w.sent[0].key,'3,0');
+});
+
 test('a tile the player changed is left alone, and one left behind goes to the shelf',()=>{
   const hurt=tile(0,0),t=tile(1,0);
   hurt.colliders=[{gone:true}];
