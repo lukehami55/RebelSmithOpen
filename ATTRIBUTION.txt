@@ -90,7 +90,12 @@ https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
 Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
 (compressed, rescaled, rotor blur added; changed: the name and mark on the hull are painted over).
 https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
-Both models: https://creativecommons.org/licenses/by/4.0/
+Older sedan, older SUV and school bus (in cars-r9.bin): made from "Generic passenger car pack" and "Generic civil service vehicles
+pack" by comrade1280, CC BY 4.0 (changed: single vehicles taken out, pictures dropped and read into plain materials, all lettering,
+signs and badges removed, straightened, rescaled, the bus lengthened by three windows with its own stop arm and lettering, thinned).
+https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465
+All these models: https://creativecommons.org/licenses/by/4.0/
 Carbine and arms: M4A1 by nisu / 3DModelsCC0 and FPS arms by para (MakeHuman), CC0.
 People: built from MakeHuman CC0 assets, with garments from the MakeHuman community asset packs (refitted, simplified, recoloured):
 hooded jacket and shorts by Elvaerwyn, jumpers, dresses, knitted hat and oxford shoes by Mindfront, jeans by punkduck, CC BY 4.0;
@@ -106,3 +111,7 @@ KikeVilaplana, timsc, kvgarlic, soundstack, seth-m, Fission9, FOSSarts and Chris
 Sunset Editorial and Red Library effects via the USC archive, CC0 1.0.
 Individual credits, source links and licences in assets/game/field/SOURCES.md.
 Full game asset notes and licence texts: assets/game/SOURCES.md.
+
+Parked vehicles (ground/parked-naip-1.bin)
+Original model and SIMD code by RebelSmith Open. Trained from public-domain
+USDA National Agriculture Imagery Program (NAIP) aerial photographs.
