@@ -79,8 +79,9 @@ export function roadsideKind(edge,side,turn,drop,ease=1,deep=[drop,drop]) {
 }
 
 function protection(kit,tile,edge,obstacles) {
-  if (edge.bridge || edge.curbed || edge.rank<4 || edge.roundabout || edge.length<15 ||
-      !overlaps(edge.box,tile.bounds,edge.half+14)) return;
+  if (edge.bridge || edge.roundabout || !overlaps(edge.box,tile.bounds,edge.half+14)) return;
+  brink(kit,tile,edge,obstacles);
+  if (edge.curbed || edge.rank<4 || edge.length<15) return;
   const path=samples(edge.points,BAY),length=edge.length;
   // A bridge terminal already extends up to 15.2 m along its approach.
   const room=node=>node.edges.some(q=>q.edge.bridge)?16:node.edges.length>2?12:2;
@@ -107,8 +108,34 @@ function protection(kit,tile,edge,obstacles) {
   }
 }
 
+// A drop no car and nobody on foot survives has a rail whatever the street: 3 m down within 4 m of the kerb or the walk, 5 within nine.
+const SHEER=3,PIT=5,CLOSE=2;
+/** Along town streets at the rim of a gorge or over a tall bank, on the ground as finished. A wall that carries the street brings its own rail. */
+function brink(kit,tile,edge,obstacles) {
+  if (edge.freeway || edge.rank<1 || edge.service==='driveway' || edge.service==='parking_aisle' || edge.tunnel) return;
+  const path=samples(edge.points,BAY),nearby=obstacles.filter(q=>overlaps(q.box,edge.box,edge.half+14));
+  for (const side of [-1,1]) {
+    const states=path.map(p=>{
+      if (!overlaps([p.x,p.z,p.x,p.z],tile.bounds,edge.half+16)) return null;
+      const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)],here=tile.height(...at(-.4));
+      // Quick no: most streets lie on level ground.
+      if (here-tile.height(...at(9))<PIT-1) return null;
+      for (const o of [.75,1.1,1.6,2.2,2.8,3.4]) {
+        const [x,z]=at(o);
+        if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.35) continue;
+        const y=tile.height(x,z),d3=y-Math.min(tile.height(...at(o+3)),tile.height(...at(o+4))),d9=y-Math.min(tile.height(...at(o+7)),tile.height(...at(o+9)));
+        if (here-y>1 || d3<SHEER*.7 || d9<PIT*.8) return null;
+        if ([2,4,6].some(k=>tile.surfaceAt(...at(o+k))==='building') || nearby.some(g=>project(g.points,x,z)?.distance<4) || tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
+        return {x,z,y,f:[side*p.dz,-side*p.dx],sure:d3>=SHEER && d9>=PIT};
+      }
+      return null;
+    });
+    guardRuns(kit,tile,states,edge,side<0 && !edge.oneway,CLOSE);
+  }
+}
+
 /** Stations of a rail, null where none can stand -> its bays and ends. back: the traffic beside it comes from the last station's end. */
-function guardRuns(kit,tile,states,road,back) {
+function guardRuns(kit,tile,states,road,back,least=LEAST) {
   const joined=(a,b)=>{const l=Math.hypot(b.x-a.x,b.z-a.z);return Math.abs(a.y-b.y)<=1.25 && l>=2 && l<=6;};
   // Stretches where the need is only nearly there: short ones between two sure ones are carried through, the rest is let go.
   for (let i=0;i<states.length;i++) {
@@ -122,7 +149,7 @@ function guardRuns(kit,tile,states,road,back) {
     if (!states[i]) continue;
     let j=i;
     while (states[j+1] && joined(states[j],states[j+1])) j++;
-    if (j-i>=LEAST) guardRun(kit,tile,states.slice(i,j+1),road,back);
+    if (j-i>=least) guardRun(kit,tile,states.slice(i,j+1),road,back);
     i=j;
   }
 }
