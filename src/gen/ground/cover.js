@@ -568,8 +568,8 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
   return {a,b,condition:v,lie:turn,size};
 }
 
-/** Metres the line of the mown grass wanders, in reaches of a few steps. */
-const wander=(x,z)=>1.1*Math.sin(x*.41+1.7*Math.sin(z*.29))*Math.sin(z*.37+1.3*Math.sin(x*.23+2.))+.5*Math.sin(x*1.13+z*.71)*Math.sin(z*1.31-x*.4);
+/** Metres the line of the mown grass wanders, in reaches of a few steps; x, z: fixed on the Earth. */
+export const wander=(x,z)=>1.1*Math.sin(x*.41+1.7*Math.sin(z*.29))*Math.sin(z*.37+1.3*Math.sin(x*.23+2.))+.5*Math.sin(x*1.13+z*.71)*Math.sin(z*1.31-x*.4);
 // Spread crushed stone outside an unkerbed carriageway, then a darker
 // swale. Use the finished road outline so the band follows junctions too.
 // Only the cover weights change. No new geometry or continuous ditch on

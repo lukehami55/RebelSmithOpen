@@ -15,7 +15,7 @@ import {scrubRows} from './scrub.js';
 import {atWoodEdge,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
 import {woodsAt} from './woods.js';
-import {CLASS} from '../ground/cover.js';
+import {CLASS,wander} from '../ground/cover.js';
 
 function aboveLine(tile,x,z) {
   const h=tile.rawHeight?.(x,z) ?? tile.region.elevation;
@@ -41,9 +41,9 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
         if (![14,24,81].includes(r.epa) || r.band!=='lowland') piece=piece==='creosote'?r.lon<-102?'sagebrush':'shrub':'bunchgrass';
       }
     }
-    // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js).
+    // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js); its line wanders as cover.js draws it.
     const strip=CUT.has(piece)?tile.verge?.at(x,z):null;
-    if (strip?.keep>0 && strip.d<strip.mow-.2) return;
+    if (strip?.keep>0 && strip.d+wander(...fixedOf(x,z,tile.origin))<strip.mow+.4) return;
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
