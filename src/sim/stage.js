@@ -76,7 +76,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   // patch brings is linked as it is installed (render/prepare.js), never at its first draw in flight.
   warmWorld(scene,materials,ground);
   scene.add(horizon.standIns());
-  fleet.prime?.();
+  fleet.loading.then(()=>fleet.prime());
   let revision=0,compiled=-1;
   world.onTile((kind,tile)=>{if (kind==='add') {revision++;prepare(tile.group.children);}});
   world.onNear(()=>revision++);

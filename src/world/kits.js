@@ -67,9 +67,9 @@ const list=[
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
   {name:'rural',optional:true,early:(tile,signal,mend)=>tile.crops.evidence(tile,signal,mend),async evidence(tile,signal,started,mend) {
-    const {cdl,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
+    const {cdl,land,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
     if (lost) tile.degraded.push('crop labels');
-    Object.assign(tile,{cdl,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
+    Object.assign(tile,{cdl,land,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},

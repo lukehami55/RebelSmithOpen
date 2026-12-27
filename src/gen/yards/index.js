@@ -19,6 +19,8 @@ import {planFrontFences} from './front-fences.js';
 import {collection,planKerbDay} from './kerb-day.js';
 import {planYard,stepsWithPools} from './plan.js';
 import {assembleYards} from './assemble.js';
+import {farmFences} from '../farm/plan.js';
+import {buildFarmFence} from '../farm/build.js';
 import {spaceOf} from '../../world/clearance.js';
 
 const PAVED=new Set(['road','parking','driveway','sidewalk','path','water','court','pool']),cache=new WeakMap();
@@ -97,6 +99,9 @@ export function yardPads(tile) {
   return yardPlan(tile).recipes.filter(r=>r.pools.length && r.outline).map(r=>({outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,0),ease:2.5}));
 }
 
+const farmRecipe=(tile,farm)=>({kind:'farm',id:tile.key,regions:[],paint:[],pieces:[],fences:[],
+  build(kit) {farm.forEach((f,index)=>buildFarmFence(f,kit,{owner:`r:farm:${tile.key}`,index}));}});
+
 export function generateYards(tile) {
   const plan=yardPlan(tile),fences=plan.fences(),front=plan.front();
   if (tile.surfaceAt) {
@@ -139,7 +144,9 @@ export function generateYards(tile) {
   tile.frontHedges=front.hedges;
   const day=tile.surfaceAt?planKerbDay(plan.houses,tile,spot=>spaceOf(tile).standing('furniture',spot,{gap:.08,y1:1})):[];
   for (const r of plan.recipes) if (day.length && r.house && collection(r.house)) r.pieces=r.pieces.filter(p=>p.kind!=='yard.cart');
-  const out=assembleYards([...plan.recipes,...day.map(({home,pieces},i)=>({kind:'kerb',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces,fences:[]})),...front.runs.map(({home,run},i)=>({kind:'front',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces:[],fences:[run]})),{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
+  // Last of all lines, those between the country roads and the land: they stop at whatever stands there.
+  const farm=tile.farmFences=farmFences(tile);
+  const out=assembleYards([...plan.recipes,...(farm.length?[farmRecipe(tile,farm)]:[]),...day.map(({home,pieces},i)=>({kind:'kerb',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces,fences:[]})),...front.runs.map(({home,run},i)=>({kind:'front',id:`${tile.key}:${i}`,home,regions:[],paint:[],pieces:[],fences:[run]})),{kind:'fences',id:tile.key,regions:[],paint:[],pieces:[],fences}],tile);
   out.meta={...out.meta,...plan.summary,fenced:plan.houses.filter(h=>h.fenced).length};
   return out;
 }

@@ -1,3 +1,4 @@
+import {publicRows,entryTower} from './town-fronts.js';
 import {falseFront} from './false-front.js';
 // Far shells: the recipe's own massing and finishes with nothing that is under a pixel
 // beyond 600 m. Same roofs, eaves, walls and colours as the near shell.
@@ -335,7 +336,8 @@ function farBlock(sink,p,tile,plan) {
         }
       }
       const top=shopRoof?shopRoof.top:hall?floor+hall.height:p.trade?tradeTop(p,floor):pitch?floor+pitch.eave:wallTop(p,floor,kind==='warehouse'?3:3.2),shop=['strip','retail','pad'].includes(kind),parapet=kind==='bigbox'?1:kind==='warehouse'?.6:.7;
-      const rows=isSchool(p) && p.obs?.good?schoolRows(top-floor):Math.max(1,p.massing.storeys);
+      if (p.entryTower) entryTower(sink,edges[p.entryTower.edge],p.entryTower,base,0,c,true);
+      const rows=isSchool(p) && p.obs?.good?schoolRows(top-floor):publicRows(p,top-floor,Math.max(1,p.massing.storeys));
       const windows=e=>shop && e.role==='front' && e.len>4?{bay:kind==='strip'?8.5:7.2,fh:Math.max(3.6,top-floor),rows:1,w:kind==='strip'?7:6,h:2.6,sill:.15,bare:true}:
         (kind==='school' || kind==='civic') && e.len>5?{bay:3.6,fh:(top-floor-.8)/rows,rows,w:2.1,h:1.6,sill:.95,bare:true}:null;
       const covering=hall && finish.painted?farRoof(p.obs?.good && p.obs.flat?ROOF.membrane:ROOF.seam,finish.painted):roof;

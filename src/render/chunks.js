@@ -120,6 +120,18 @@ const CASCADE_PARS=/* glsl */`
 `;
 
 /**
+ * The area lights carry values in their colour and are no lights (light-field.js). three would also turn the place and the two half sides
+ * of all ten into the eye's own space, anew with every turn of the head, and send them to each program: two thousand calls a frame for
+ * numbers nothing reads. What is not declared is not sent.
+ */
+const CARRIER='struct RectAreaLight { vec3 color; };';
+/** three's own words changed; a new three whose words are others is told at once, not by a black picture. */
+function reword(chunk,from,to) {
+  if (!from.test(ShaderChunk[chunk])) throw new Error(`three's ${chunk} is not as expected`);
+  ShaderChunk[chunk]=ShaderChunk[chunk].replace(from,()=>to);
+}
+
+/**
  * The haze below (hazeOver) worked out per vertex, for a material whose faces are small against the air between them and the eye
  * (tree impostor quads): it is all but linear across one, so the picture is the same to a level or two and a pixel pays one multiply-add.
  * HAZE_VERTEX_PARS after the vertex shader's declarations, HAZE_VERTEX after <fog_vertex>, HAZE_FRAGMENT_PARS in place of <fog_pars_fragment>.
@@ -132,7 +144,7 @@ export const HAZE_VERTEX_PARS=/* glsl */`
   varying vec3 vHazeAdd;
   #if NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
     uniform vec3 ambientLightColor;
-    struct RectAreaLight { vec3 color; vec3 position; vec3 halfWidth; vec3 halfHeight; };
+    ${CARRIER}
     uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];
   #endif
 #endif
@@ -177,6 +189,10 @@ export function installChunks() {
   const close=lights.indexOf('#endif',end)+6;
   ShaderChunk.lights_fragment_begin=lights.slice(0,start)+CASCADES+lights.slice(close);
   ShaderChunk.shadowmap_pars_fragment+=CASCADE_PARS;
+
+  reword('lights_pars_begin',/struct RectAreaLight \{[^}]*\};/,CARRIER);
+  // The one function that reads the rest of such a light; its caller goes below.
+  reword('lights_physical_pars_fragment',/#if NUM_RECT_AREA_LIGHTS > 0(?=\s+void RE_Direct_RectArea_Physical)/,'#if 0');
 
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.

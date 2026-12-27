@@ -311,14 +311,15 @@ function wayside(tile,{site},put) {
   lattice(tile.bounds,.85,103,(x,z,random)=>{
     const p=verge.at(x,z);
     if (!p || p.d>6.5 || p.d<p.wide*.55) return;
-    const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),past=p.d-p.wide,thick=Math.max(0,Math.min(1,(drift-.44)/.2));
+    const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),past=p.d-p.wide,thick=Math.max(0,Math.min(1,(drift-.47)/.15));
     // Thickest where grit and grass meet; a turf that shows green to the paving is kept, and nobody's weeds stand in it.
-    const odds=(.1+.85*thick)*Math.min(1,.15+1.5*p.thin)*Math.exp(-Math.max(0,past-1.5)/2.6)*(past<0?.4:1)*(1-.9*town);
+    const odds=(.045+.95*thick)*Math.min(1,.15+1.5*p.thin)*Math.exp(-Math.max(0,past-1.5)/2.6)*(past<0?.4:1)*(1-.9*town);
     if (random()>odds || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
-    const k=(.36+.42*random()**1.4+.15*thick)*(past<.4?.65:1)*Math.min(1.3,.8+.14*Math.max(0,past)),straw=random()<.3+.6*p.thin;
+    // A clump is tallest in its middle and dies away to its rim; in salt and dust none of it is a garden's green.
+    const k=(.24+.5*random()**1.8+.3*thick*thick)*(past<.4?.65:1)*Math.min(1.3,.8+.14*Math.max(0,past)),pale=Math.min(1,random()*.75+.4*p.thin),dead=random()<.07+.08*p.thin;
     // One kind of flower leads along a stretch.
     const piece=east && random()<.26?flowers[Math.max(0,Math.min(2,Math.floor((patches(tile,x,z,170,263)-.2)*5)))]:weighted(random,kinds);
-    put(piece,x,z,{yaw:random()*6.28,sx:k*1.25,sy:k*(.75+.5*random()),sz:k*1.25,shade:.92+.16*random(),...(straw?{tint:[1,.9,.72]}:{})});
+    put(piece,x,z,{yaw:random()*6.28,sx:k*1.25,sy:k*(.75+.5*random()),sz:k*1.25,shade:.8+.3*random(),tint:dead?[.86,.66,.46]:[.97+.11*pale,.93-.03*pale,.82-.24*pale]});
   },anchorOf(tile.origin));
 }
 

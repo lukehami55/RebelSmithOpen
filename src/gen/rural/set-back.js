@@ -6,7 +6,7 @@ import {areaOf,corridor,fillet,fromRing,offset,open,polygonRegion,subtract,toPol
 import {area,touches} from './layout.js';
 
 /** Metres from a road's centre line to the edge of the field: half the usual 20 m right of way, more for highways. */
-const VERGE={motorway:20,trunk:15,primary:13,secondary:11,tertiary:10,unclassified:9.5,residential:9.5,living_street:8};
+export const VERGE={motorway:20,trunk:15,primary:13,secondary:11,tertiary:10,unclassified:9.5,residential:9.5,living_street:8};
 const FARM=/barn|farm|stable|sty|cowshed|greenhouse|silo|shed|garage|carport|industrial|warehouse|roof|service|hangar|storage/;
 /** How far a yard reaches beyond the walls, metres. In orchards and vineyards the rows stand closer to the house. */
 const YARD=26,GROVE=13,STEADING=11,HUT=4;

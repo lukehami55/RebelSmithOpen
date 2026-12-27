@@ -119,11 +119,11 @@ export class CropSource {
   /**
    * {cdl, boundaries, coarse, lost}: labels, whole sequence fields over bounds, and the mosaic blocks the fields are read from.
    * cdl.of(field) -> {crop,share} or null where any of it is unknown. evergreen(x,z) -> the share of evergreens in the wood there, or
-   * null; asked where woods or brush stand, farmed or not. scrub(x,z): is it shrubland? tile: {bounds,origin,vectors}.
+   * null; asked where woods or brush stand, farmed or not. scrub(x,z): is it shrubland? land(x,z): the class itself, -1 unknown. tile: {bounds,origin,vectors}.
    */
   async evidence(tile,signal,again=false) {
     const {bounds,origin,vectors:v}=tile,{farmed,wooded}=await this.cover(bounds,origin,signal);
-    const none={cdl:null,evergreen:null,scrub:null,boundaries:[],whole:new Map(),coarse:new Map()};
+    const none={cdl:null,land:null,evergreen:null,scrub:null,boundaries:[],whole:new Map(),coarse:new Map()};
     if (!farmed && !wooded && !v.woods?.length) return none;
     const near=bounds.map((q,k)=>q+(k<2?-64:64)),blocks=new Map(),jobs=new Map();
     let lost=false;
@@ -148,7 +148,7 @@ export class CropSource {
       return shares.get(key);
     });
     const scrub=(x,z)=>code(x,z)===SHRUBLAND;
-    if (!farmed) {await Promise.all(jobs.values());return {...none,evergreen,scrub,lost};}
+    if (!farmed) {await Promise.all(jobs.values());return {...none,land:code,evergreen,scrub,lost};}
     const mapped=[...(v.farmland ?? []),...(v.sites ?? []).filter(s=>/^(farm|vineyard|orchard)$/.test(s.kind) && s.outer)].filter(p=>overlaps(p.box,near,20));
     const [{fields:boundaries,lost:unread},whole]=await Promise.all([this.boundaries(near,origin,signal,again),this.wholeFields(mapped,near,origin,signal)]);
     // Every block under a whole field, so that its majority is the same wherever it is asked.
@@ -158,7 +158,7 @@ export class CropSource {
     for (const p of fields) for (const b of coarseBlocks(p.box)) mosaic.set(b.join(','),b);
     const [coarse]=await Promise.all([Promise.all([...mosaic.values()].map(([i,j])=>this.imagery.coarse(i,j,origin,signal).catch(()=>{signal.throwIfAborted();lost=true;return null;}))),...jobs.values()]);
     const cdl={code,of:p=>p.outer && p.box[2]-p.box[0]<=LONGEST && p.box[3]-p.box[1]<=LONGEST?majority(p,code):null};
-    return {cdl,evergreen,scrub,boundaries,whole,lost:lost || unread,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
+    return {cdl,land:code,evergreen,scrub,boundaries,whole,lost:lost || unread,coarse:new Map(coarse.filter(Boolean).map(b=>[b.key,b]))};
   }
   /** Mapped fields that map tiles cut, whole: Map(id -> {outer,holes,box}). A broad zone stays as it is: its fields are read one by one. */
   async wholeFields(mapped,near,origin,signal) {

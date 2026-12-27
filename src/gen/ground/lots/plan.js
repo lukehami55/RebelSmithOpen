@@ -20,6 +20,8 @@ import {fitCaps,layGrid} from './lay-grid.js';
 import {pocketBorders} from './pockets.js';
 import {lotInterfaces} from './row-ends.js';
 import {flushApproach,rectangle,reserved as overlapsWalk} from './storefront.js';
+import {entranceBeds} from './entrance-beds.js';
+import {entranceRows} from './entrance-rows.js';
 import {shopFrontages} from './frontage.js';
 import {bankCaps} from './bank-caps.js';
 import {mappedBend} from './radial.js';
@@ -482,6 +484,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0,q.u1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
   }
   for (const q of driveRows(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds)) lay(span(q.key,q.grid,q.u0,q.u1),q.grid,(x,z)=>within(q.grid,q.u0-1,q.u1+1)(x,z) && !inMapped(x,z) && !inFitted(x,z),shown(q),anyPaving);
+  // Recover short painted banks only after the mapped and surveyed rows.
+  const served=(x,z,r)=>placed.some(x,z,r,p=>Math.hypot(p.x-x,p.z-z)<r);
+  for (const bank of entranceRows(tile,anyPaving,served)) placeRows(bank,()=>false,true);
   // A mulch or gravel end stands clear of every stall, whichever grid laid it.
   const clear=islands.filter(i=>(!i.mulch || !placed.near(i.x,i.z,i.width+i.depth).some(q=>collide(i.ring,q.ring))) && !hatches.some(q=>Math.hypot(q.x-i.x,q.z-i.z)<q.long+q.wide+i.width+i.depth && collide(i.ring,q.ring)));
   const clearBed=(x,z)=>!blocked(x,z) && !roofed(x,z) &&
@@ -494,6 +499,16 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
     plan.hatches=plan.hatches.filter(h=>!inQueue(h.x,h.z,h.ring));
     if (plan.walks) plan.walks=plan.walks.filter(w=>!inQueue(w.x,w.z,w.ring));
   }
+  entranceBeds(tile,anyPaving,building,bed=>{
+    if (inTurn(bed) || inQueue(bed.x,bed.z,bed.ring)) return false;
+    if ([...plan.islands,...plan.hatches,...(plan.walks ?? []),...aprons].some(p=>collide(bed.ring,p.ring))) return false;
+    if (placed.some(bed.x,bed.z,14,p=>collide(bed.ring,p.ring))) return false;
+    for (let d=-bed.depth/2;d<=bed.depth/2;d+=.5) for (const w of [-.9,0,.9]) {
+      if (!clearBed(bed.x+d*bed.fx-w*bed.fz,bed.z+d*bed.fz+w*bed.fx)) return false;
+    }
+    plan.islands.push(bed);
+    return true;
+  });
   plan.borders=pocketBorders(plan.rows,planter,clearBed);
   plan.aprons=aprons;
   if (aprons.length) {
@@ -677,7 +692,9 @@ export function planAccessible(plan,doors) {
     while (made+1<want || made===0 && want>0) {
       let best=null;
       for (const p of nearby) {
-        if (p.gone || p.kind || p.angled || held?.has(p)) continue;
+        // Stripes across a second drive do not imply a receiving walk.
+        // Recorded access and signed bays have already been handled.
+        if (p.gone || p.kind || p.angled || p.remoteBank || held?.has(p)) continue;
         const l=Math.hypot(p.x-d.x,p.z-d.z),a=set.beside(p,1),b=set.beside(p,-1);
         if (l>=d.reach || !a || !b || a.kind || b.kind || held?.has(a) || held?.has(b)) continue;
         let score=l,walk;
@@ -732,7 +749,7 @@ export function planLamps(plan) {
   const dark=(x,z)=>unlit.some(l=>insideAny(l.polys,x,z));
   const list=[],bins=new Bins(24),add=(x,z,yaw,rank)=>{const l={x,z,yaw,key:rank+(hashPoint(...fixedOf(x,z,plan.origin),83)%1000)/1000};list.push(l);bins.add(l);};
   // An island kept for a standing tree (the lot kit's tree caps and wells) gives the trunk its room: no lamp.
-  for (const i of plan.islands) if (i.planted && !i.tree && !i.queue && !dark(i.x,i.z)) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
+  for (const i of plan.islands) if (i.planted && !i.wall && !i.tree && !i.queue && !dark(i.x,i.z)) add(i.x,i.z,Math.atan2(i.fx,i.fz),i.depth>8?3:2);
   for (const p of plan.stalls) {
     if (hashPoint(...fixedOf(p.x,p.z,plan.origin),84)%3 || dark(p.x,p.z)) continue;
     // On the line between two stalls, past their noses.
