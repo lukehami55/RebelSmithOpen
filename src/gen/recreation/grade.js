@@ -1,6 +1,6 @@
 // Built surfaces are flat. Each pad is an outline and the plane it should lie on; the ground
 // stage may blend its height field toward them with applyPads.
-import {boundsOf,insideShape,ringDistance} from './geometry.js';
+import {boundsOf,insideShape,meet,ringDistance} from './geometry.js';
 
 /** Least-squares plane of a height function over a ring, slope-limited: {x,z,y,sx,sz}. */
 export function planeOf(height,ring,maxSlope=.02) {
@@ -37,4 +37,23 @@ export function applyPads(height,pads) {
     }
     return weight?base+(sum/weight-base)*best:base;
   };
+}
+
+// A synthetic field can extend beyond the elevation halo of the tile
+// containing one goal. Fit the same patch on both sides of every seam.
+// Reject steep ground and irregular cuts rather than levelling a hillside.
+export function turfPad(tile,outline) {
+  const [w,n,e,s]=tile.bounds,[left,top]=tile.padded,box=boundsOf(outline.outer);
+  const span=(lo,hi,origin,step,halo)=>{
+    const last=origin+step*Math.floor((hi+10-origin)/step);
+    const first=origin+step*Math.floor((lo-10-origin)/step);
+    return [Math.max(lo,last-halo+2),Math.min(hi,first+step+halo-2)];
+  };
+  const [x0,x1]=span(box[0],box[2],w,e-w,w-left),[z0,z1]=span(box[1],box[3],n,s-n,n-top);
+  if (x1-x0<12 || z1-z0<12) return [];
+  const sample=meet(outline,{outer:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],holes:[]});
+  if (sample.length!==1) return [];
+  const ring=sample[0].outer,plane=planeOf(tile.rawHeight,ring,.013);
+  if (!Number.isFinite(plane.y) || ring.some(([x,z])=>Math.abs(planeAt(plane,x,z)-tile.rawHeight(x,z))>.45)) return [];
+  return [{outline,plane,ease:5}];
 }

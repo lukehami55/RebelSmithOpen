@@ -14,7 +14,7 @@ import {mergePackets} from '../ground/mesh.js';
 import {assemble} from './assemble.js';
 import {rinkSheet} from './rink-build.js';
 import {mastsOf} from './aim.js';
-import {planeOf} from './grade.js';
+import {planeOf,turfPad} from './grade.js';
 export {playAsks} from './read-play-survey.js';
 
 const cache=new WeakMap();
@@ -38,6 +38,7 @@ export function recreationRegions(tile) {
 export function recreationPads(tile) {
   const own=recreationPlan(tile).recipes.flatMap(r=>(r.pads ?? []).map(p=>{const plane=planeOf(tile.rawHeight,p.outline.outer,p.maxSlope);return {outline:p.outline,plane:{...plane,y:plane.y+p.lift},ease:p.ease};}));
   return own.concat(recreationPlan(tile).recipes.filter(r=>r.level).flatMap(r=>{
+    if (r.kind==='field') return r.regions.length===1?turfPad(tile,r.regions[0]):[];
     if (r.kind==='pool') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,0),ease:3.5}];
     if (r.kind==='playground') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,.03),ease:4}];
     // A pad's regions share one outline: the largest.
