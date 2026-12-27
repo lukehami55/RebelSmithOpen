@@ -43,7 +43,7 @@ export function planRecreation(input,tile) {
   }
   const grounds=obs.playgrounds.map(p=>planPlayground(p,tile));
   recipes.push(...grounds,...(obs.blacktops ?? []));
-  for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
+  for (const p of obs.pools) recipes.push(planPool({...p,neighbours:p.group?obs.pools.filter(q=>q!==p && q.group===p.group).map(q=>({outer:q.ring,holes:[]})):[],avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
   const decks=new Map();
   for (const p of obs.pools) if (p.deck && !decks.has(p.group)) decks.set(p.group,p);
   for (const [id,p] of decks) {
