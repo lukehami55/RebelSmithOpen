@@ -132,6 +132,22 @@ test('from high up only the ground a blade can be seen on is owed at once, a hil
   }
 });
 
+test('on a machine so busy that the time is always gone the ground is still read, and none forced means none is owed',()=>{
+  const real=performance.now;
+  let clock=0;
+  performance.now=()=>clock+=50;
+  try {
+    const read=new Set(),grass=createGrass({quality:'balanced',world:{heightAt:()=>0,tintAt:()=>[.1,.15,.05],grassClass:(x,z)=>{read.add(`${x},${z}`);return 1;},clearanceAt:()=>1}});
+    const camera=new THREE.PerspectiveCamera(60,1.6,.1,1000);
+    camera.position.set(.3,30,.4);camera.updateMatrixWorld();
+    let frames=0;
+    do grass.update(camera,0,true,0); while (grass.stats.forced && ++frames<5000);
+    assert.ok(frames>1 && frames<5000,`${frames}`);
+    for (let z=-45;z<45;z++) for (let x=-45;x<45;x++) if (Math.hypot(x+.05,30,z-.15)<reach) assert.ok(read.has(`${x+.25},${z+.25}`),`${x},${z}`);
+    grass.dispose();
+  } finally {performance.now=real;}
+});
+
 test('ground that comes within reach far below is read over a few frames, near the ground in one',()=>{
   const real=performance.now;
   let clock=0;
