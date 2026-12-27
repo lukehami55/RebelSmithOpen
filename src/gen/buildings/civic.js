@@ -320,7 +320,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   // On clear wall over the way in, or standing on the edge of its canopy.
   // A pin for a meeting or tenant does not rename a mapped branch.
   const branch=p.branch==='library' || b.kind==='library' || b.kind==='post_office';
-  if (school && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
+  const publicOffice=/^(post_office|townhall|courthouse)$/.test(b.kind) ||
+    /^(post_office|city_hall|town_hall|courthouse)$/.test(p.biz?.anchor?.place?.category);
+  if ((school || publicOffice) && entry && !coveredAt(p,front,entry.s)) civicFlag(sink,p,tile,front,entry.s,h,entry.depth);
   const name=church?plain(b.name):entry?((branch || school) && plain(b.name) || ownName(p)):'';
   if (school && entry) {
     const [x,z]=front.at(entry.s);
