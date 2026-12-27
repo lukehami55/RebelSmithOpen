@@ -13,7 +13,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
-import {prepare,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
@@ -270,11 +270,14 @@ const grass=createGrass({quality:settings.quality,world:{
 }});
 scene.add(grass.object);
 // What a tile brings is linked as it arrives, out of sight, not at its first draw (render/prepare.js).
-world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
+world.onTile((kind,tile)=>{if (kind==='add') {prepare(tile.group.children);tileReady(tile);}});
+// And it is shown when all of that is ready (world/reveal.js): its programs, and the pictures its things fetch for themselves.
+const tileReady=tile=>{const own=prepared(tile.group.children),things=instancer.ready(tile.instances,renderer);return own && things;};
+world.fitted=tile=>state!=='play' || tileReady(tile);
 world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 // The grass reads again what it holds of a tile that came or went (it keeps only its own field, wherever its eye stands).
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
-game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
+game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>free.on || state==='play' && !glide.on ? (reflects?'mirror':true) : false,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.setKidsMode(settings.kidsMode==='on');
 game.showHands(settings.hands!=='off');

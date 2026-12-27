@@ -169,7 +169,11 @@ export function fitForged(S,spec,form,detail,own) {
     return;
   }
   plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
-  if (carries(spec)) luggage(S,spec,form,null,near);
+  if (carries(spec)) { // the roof these bodies have, not the one their numbers give
+    let roof=0;
+    for (let v=0;v<S.count;v++) {const x=Math.abs(S.p[v*3]),z=S.p[v*3+2];if (x>.12 && x<.6 && z>spec.back[0] && z<spec.screen[1]) roof=Math.max(roof,S.p[v*3+1]);}
+    luggage(S,spec,form,null,near,roof || undefined);
+  }
   if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}
   if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
   if (!near || !own.wind) return;
@@ -189,14 +193,16 @@ export function fitForged(S,spec,form,detail,own) {
 
 /** What a family car may carry on its roof or behind (material.js lets a few show it). */
 export const carries=spec=>!!spec.back && !spec.bed && !spec.panel && !spec.cargo && !spec.livery && !spec.spare && !spec.bus && spec.height>1.44;
-function luggage(S,spec,form,onTop,near) {
-  // A box: a wedge of a lid, blunt behind and drawn down to the front, on two bars.
-  const a=spec.back[0]+.12,b=Math.min(spec.screen[1]-.12,a+1.75),y=spec.height+(spec.roofRails?.075:.06),n=near?[-1,-.86,-.5,0,.5,.86,1]:[-1,-.7,.7,1];
-  for (const z of [a+.35,b-.45]) S.box(-spec.width*.36,y-.05,z-.03,spec.width*.36,y-.012,z+.03,M.black,LIGHT.box);
-  const rows=(near?[[0,.12],[.03,.72],[.12,.96],[.35,1],[.62,.96],[.82,.74],[.94,.42],[1,.08]]:[[0,.4],[.08,.95],[.6,.96],[.9,.5],[1,.1]]).map(([t,h])=>n.map(u=>{const c=Math.min(1,h*1.6);return [u*.4*(.82+.18*c),y+.05+(.29*h)*(1-.35*Math.abs(u)**4)*(Math.abs(u)>.99?.12:1),a+(b-a)*t];}));
-  const start=S.grid(rows,[.022,.023,.025,0,.34,.05],{light:LIGHT.box});
-  S.smooth(start,S.count,.8);
-  S.box(-.385,y-.012,a+.02,.385,y+.075,b-.08,[.03,.031,.033,0,.5,.03],LIGHT.box);
+function luggage(S,spec,form,onTop,near,roof=spec.height+(spec.roofRails?.04:.025)) {
+  // A box: a wedge of a lid, blunt behind and drawn down to the front, on two bars. Families with a tall car have one; a sedan with a box is a rare sight.
+  if (spec.height>1.56) {
+    const a=spec.back[0]+.12,b=Math.min(spec.screen[1]-.12,a+1.75),y=roof+.035,n=near?[-1,-.86,-.5,0,.5,.86,1]:[-1,-.7,.7,1];
+    for (const z of [a+.35,b-.45]) S.box(-spec.width*.36,y-.05,z-.03,spec.width*.36,y-.012,z+.03,M.black,LIGHT.box);
+    const rows=(near?[[0,.12],[.03,.72],[.12,.96],[.35,1],[.62,.96],[.82,.74],[.94,.42],[1,.08]]:[[0,.4],[.08,.95],[.6,.96],[.9,.5],[1,.1]]).map(([t,h])=>n.map(u=>{const c=Math.min(1,h*1.6);return [u*.4*(.82+.18*c),y+.05+(.29*h)*(1-.35*Math.abs(u)**4)*(Math.abs(u)>.99?.12:1),a+(b-a)*t];}));
+    const start=S.grid(rows,[.022,.023,.025,0,.34,.05],{light:LIGHT.box});
+    S.smooth(start,S.count,.8);
+    S.box(-.385,y-.012,a+.02,.385,y+.075,b-.08,[.03,.031,.033,0,.5,.03],LIGHT.box);
+  }
 
   // A bicycle across the tail on a hitch rack.
   const tail=spec.rear-.17,py=spec.clear+.42,W=.335,ink=[[.42,.03,.025],[.03,.12,.3],[.05,.05,.055]][spec.length>4.7?1:spec.height>1.65?0:2],frame=[...ink,0,.3,.2];

@@ -597,7 +597,7 @@ function grow(parts,m) {
   });
 }
 /** Runs left of a row once some stalls have gone: whole runs of three or more. */
-function splitRuns(row,keep) {
+export function splitRuns(row,keep) {
   if (keep.length===row.stalls.length) return [row];
   const out=[];
   let part=null;
