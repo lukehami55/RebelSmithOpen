@@ -88,11 +88,9 @@ function brickBox(tones,cap,joint) {
   let n=0;
   const tone=()=>tones[(n=(n*7+3)%101)%tones.length];
   for (let k=0;k<N;k++) for (const side of [0,1,2,3]) {
-    // Whole bricks and the half ones that turn the corner, course by course.
-    const cuts=(k+side)&1?[[-.198,.115],[0,.24],[.198,.115]]:[[-.131,.24],[.131,.24]];
+    // Whole bricks and the half ones that turn the corner, course by course; beside the door of the box, on the street side, half ones only.
+    const door=side===0 && k>11 && k<15,cuts=door?[[-.198,.115],[.198,.115]]:(k+side)&1?[[-.198,.115],[0,.24],[.198,.115]]:[[-.131,.24],[.131,.24]];
     for (const [c,w] of cuts) {
-      // The door of the box is in the way on the street side.
-      if (side===0 && k>11 && k<15 && Math.abs(c)<.19) continue;
       const y=(k+.5)*H,o=W/2;
       pieces.push(inset(w,H-.012,tone(),[c,o,-c,-o][side],y,[o,-c,-o,c][side],side*Math.PI/2));
     }
