@@ -54,9 +54,13 @@ const SURFACE=/* glsl */`
     tone*=1.-tab*.1*k;
     // Shadow line where the course above ends, deeper under the laminated tabs.
     float lap=bStripe(y,${LAPS?'.93':'.86'},.99,w);
-    ${LAPS?'tone*=1.-lap*.45;gSun*=1.-lapShade(y,e,.004+.005*tab*k+.0025*(1.-k),w);':'tone*=1.-lap*mix(.36,.26+.2*tab,k);'}
-    tone*=1.-bLine(x,.035,fw.x/.17)*.12*k;
-    float grit=px<.006?bHash(floor(p*260.)):.5;
+    ${LAPS?'tone*=1.-lap*.55;gSun*=1.-lapShade(y,e,.004+.005*tab*k+.0025*(1.-k),w);':'tone*=1.-lap*mix(.36,.26+.2*tab,k);'}
+    ${LAPS?`// The plain kind, three tabs to a sheet, on one roof in three: tabs a foot wide of one shade, a dark slot between them, and over that
+    // slot the middle of a tab of the next course. Seen from the street it is a net of short dark strokes.
+    float plain=step(fract(seed*17.3),.35),xt=(p.x+.1525*mod(row,2.))/.305,wt=fw.x/.305;
+    tone=mix(tone,(1.+(large-.5)*.23)*(.86+(bHash(vec2(floor(xt),row)+seed*11.)-.5)*.13*k+(pack-.5)*.1*blend)*(1.-lap*.55),plain);
+    tone*=1.-mix(bLine(x,.035,fw.x/.17)*.12*k,bLine(xt,.035,wt)*.62*(1.-smoothstep(.3,.7,max(w,wt))),plain);
+`:'tone*=1.-bLine(x,.035,fw.x/.17)*.12*k;\n'}    float grit=px<.006?bHash(floor(p*260.)):.5;
     tone*=1.+(grit-.5)*.3*(1.-smoothstep(.0015,.006,px));
     gNm.y=(.055-.29*lap)*keep;
     // Sheathing sags between the rafters and packs lie unevenly; a low sun finds both.

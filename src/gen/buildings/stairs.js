@@ -53,7 +53,10 @@ function poured(sink,{n,rise,run,foot},{F,s,half,from,to,start,colour,finish=FIN
   if (n) bulk(sink,F,s,half-.004,start,from-rise-.004,end,foot-.004,low,colour,[finish,0]);
   for (let i=1;i<=n;i++) {
     const top=from-i*rise,o=start+(i-1)*run;
-    box(b,F,s-half,s+half,low,top,o,o+run,colour,x,'bd');
+    box(b,F,s-half,s+half,low,top,o,o+run,colour,x,'bdu');
+    // Nobody treads or rains the corner clean where a step meets the one above it: a dark line lies there, broad at the back of the tread.
+    const flat=(o0,o1,k)=>polygon(b,[F(s-half,top,o1),F(s+half,top,o1),F(s+half,top,o0),F(s-half,top,o0)],k===1?colour:scale(colour,k),null,x);
+    flat(o,o+.022,.5);flat(o+.022,o+.07,.8);flat(o+.07,o+run,1);
     // Bullnose shadow line under the tread edge.
     box(sink.near('bldgTrim',FADE.fine),F,s-half-.006,s+half+.006,top-.022,top,o+run,o+run+.018,scale(colour,.92),[FINISH.concrete,FADE.fine],'bd');
   }
