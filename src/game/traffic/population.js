@@ -2,7 +2,7 @@
 // (demand.js), filled when it comes within reach, fed where the network begins, nudged back toward its share now and then,
 // and only ever where nobody can see a car appear or go.
 import {capacityOf,densityOf,flowOf,pickType,weekendNow,laneContext} from './demand.js';
-import {onRound,roundShare,schoolShare} from './rounds.js';
+import {binShare,onRound,roundShare,schoolShare} from './rounds.js';
 import {SPECS} from '../vehicles/specs.js';
 import {discOverlap} from '../physics/shapes.js';
 
@@ -11,7 +11,7 @@ const CHECK=1.2; // seconds between looks at a lane
 // a slow frame, one slow frame would make the next. A lane looked at late is told how late (at most LATE seconds), so its flow stays right.
 const SHARE=1/15,WORK=1.5,LATE=5;
 
-export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN,riding=()=>true}) {
+export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop,visible,SIM,SEEN,riding=()=>true,here}) {
   let pool=[],poolAt=-99,turn=0,clock=0,half=null,demandKey='',weekend=weekendNow();
   function typeFor(lane) {
     if (lane.useAt!==index.rebuilt) {
@@ -23,8 +23,9 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       const h=hour(),r=R(),school=lane.busStops?0:schoolShare(h,weekend);
       if (r<school) return 'schoolbus';
       if (r<school+roundShare(h,weekend)) return 'van';
+      if (r>1-binShare(h,weekend)) return 'garbage';
     }
-    return pickType(lane,hour(),R,weekend,riding());
+    return pickType(lane,hour(),R,weekend,riding(),here?.());
   }
   const p={x:0,y:0,z:0,dx:0,dz:0,i:0},gauss=()=>(R()+R()+R()-1.5)*1.15;
   /** Room on the lane at s for a car arriving at speed v. */

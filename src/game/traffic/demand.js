@@ -2,6 +2,7 @@
 // it in each hour (FHWA-style profiles), the speed that flow allows, and so the density. Pure.
 
 import {memberOf} from '../vehicles/specs.js';
+import {placeMix,stateMix} from './shares.js';
 
 // Per cent of the day's vehicles in each hour, 0..23.
 const PROFILE={
@@ -82,9 +83,9 @@ export function truckShare(lane,h) {
   return .012;
 }
 
-// Light vehicles by share: suburbs and towns; pickups gain in the country.
+// Light vehicles by share in the nation; shares.js says what a state and a setting have more or fewer of.
 // (After Experian's vehicles in operation: SUVs and crossovers over two in five, pickups one in five.)
-const LIGHT=[['sedan',20],['suv',40],['pickup',18],['hatch',5],['minivan',5],['coupe',3],['van',5]];
+const LIGHT=[['sedan',20],['suv',40],['pickup',18],['hatch',5],['minivan',5],['coupe',3],['van',5]],GROUP=[0,1,2,0,3,0,3]; // which of its four columns each belongs to
 const LOCAL={
   warehouse:[11,21,34,3,2,1,28],office:[31,38,10,8,5,5,3],
   arrivals:[36,31,5,3,17,1,7],service:[27,34,10,6,6,3,14],
@@ -148,14 +149,23 @@ export function laneContext(lane,tiles,index) {
   }
   return {kind,stops:last-first>=45?2:last>=first?1:0};
 }
-/** A kind of vehicle for a lane: heavy, bus, police, or the light mix. */
-export function pickType(lane,h,random,weekend=false,riding=true) {
+/** One of the light mix by u in 0..1: base weights, made to fit the state and, where the base does not know it, the setting. */
+function lightOf(base,u,here,place) {
+  const w=i=>(base?base[i]:LIGHT[i][1])*here[GROUP[i]]*(place?place[GROUP[i]]:1);
+  let left=0;
+  for (let i=0;i<LIGHT.length;i++) left+=w(i);
+  left*=u;
+  for (let i=0;i<LIGHT.length;i++) if ((left-=w(i))<=0) return memberOf(LIGHT[i][0],u*7919%1);
+  return 'sedan';
+}
+/** A kind of vehicle for a lane: heavy, bus, police, or the light mix of a state (here: shares.js stateMix). */
+export function pickType(lane,h,random,weekend=false,riding=true,here=stateMix('')) {
   const r=random();
   if (r<truckShare(lane,h)) {
     const free=lane.freeway || lane.cls==='motorway' || lane.cls==='trunk',q=random();
     if (lane.minor || /residential|living/.test(lane.cls)) return q<.6?'van':'truck';
     const tractor=random()<.3?'rig':'semi'; // classic long hoods are about a third of the tractors on the road
-    return free?(q<.72?tractor:'truck'):q<.3?tractor:q<.75?'truck':'van';
+    return free?(q<.72?tractor:'truck'):q<.3?tractor:q<.69?'truck':q<.75?'garbage':'van'; // about one heavy vehicle in seventeen on a town's roads hauls refuse
   }
   const s=settingOf(lane),q=random();
   if (!lane.freeway && !lane.right && !lane.minor && /^(primary|secondary|tertiary)$/.test(lane.cls) && h>5.5 && h<23) {
@@ -176,13 +186,7 @@ export function pickType(lane,h,random,weekend=false,riding=true) {
     if (hotel && (h>=7 && h<11 || h>=15 && h<22) || office && (h>=7 && h<9.5 || h>=16 && h<19)) mix=LOCAL.arrivals;
     else if ((hotel || office) && h>=9 && h<15) mix=LOCAL.service;
   }
-  if (mix) {
-    let w=body*100;
-    for (let i=0;i<mix.length;i++) if ((w-=mix[i])<=0) return memberOf(LIGHT[i][0],body*7919%1);
-  }
-  let w=body*LIGHT.reduce((t,[,v],i)=>t+v*(i===2 && s===0?2:1),0);
-  for (const [i,[k,v]] of LIGHT.entries()) if ((w-=v*(i===2 && s===0?2:1))<=0) return memberOf(k,body*7919%1);
-  return 'sedan';
+  return lightOf(mix,body,here,mix?null:placeMix(s,lane.freeway || lane.cls==='motorway'));
 }
 
 /** Weekend by the player's own calendar: Saturday, Sunday. */
