@@ -11,7 +11,8 @@ import {COVER} from './sky-cover.js';
 // more; ours then burnt every cloud to blank white, where a phone holds the sky at nearly one brightness and shows the grey undersides. The
 // numbers put the middle of each sky where street photographs of its kind have it (a white one stays blank there too).
 // neutral: how far the colour of the light its picture was taken in is drawn out of its cloud (on trial): rain cloud is never yellow at noon.
-// even: how much of the difference between the sky's bright side and its dark one is taken out (on trial).
+// even: how much of the difference between the sky's bright side and its dark one is taken out (on trial). More relief needs more of it, or the side
+// toward the sun burns to blank white: relief lays the wide difference on once more along with the ribs.
 // low: how high above the horizon the air still hides the sky, as a sine (on trial). Under cloud that is little: its ribs run down to the trees, and
 // a street shows no more of the sky than its lowest fifteen degrees.
 // days: the kind as it was on single days, each held to photographs of that day and not to the middle of many, which is a day nobody has seen
@@ -20,17 +21,17 @@ export const SKIES={
   fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:1.63,trial:{milk:.2}},
   clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:2.45,trial:{milk:.15}},
   high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:1.68,trial:{milk:.2},days:[{share:.5},{share:.5,from:'high2'}]},
-  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.35,milk:.25},days:[{share:.4},{share:.6,from:'broken2'}]},
+  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.5,milk:.25,low:.09,held:1},days:[{share:.4,relief:1.35,even:1.1},{share:.6,from:'broken2',even:1.8}]},
   grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,of:'grey1',relief:1.9,held:1.91,days:[
     {share:.3,relief:2.4,held:1.6,even:0,low:.05}, // heavy, in ribs and rolls
-    {share:.3,from:'grey2',direct:.14,relief:1.5,held:.9,even:.95,low:.05,air:1.25,wet:0}, // torn, with bright gaps
+    {share:.3,from:'grey2',direct:.14,relief:2.1,held:.94,even:.5,low:.05,air:1.25,wet:0}, // torn, with bright gaps
     {share:.2,more:3.3,relief:1.6,held:2.9,even:.1,low:.05}, // thin and pale
     {share:.2,more:2.9,relief:1.6,held:.7,even:.1,low:.05}, // low, dull and dark
   ]},
   haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
   veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3},days:[{share:.5,held:1.6,relief:1,even:.25},{share:.5,held:2.95,relief:1,even:.25,milk:.6}]},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},
-  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,of:'grey2',relief:1.5,held:1.1,days:[{share:.5,relief:1.5,held:.9,even:.95,low:.05},{share:.5,from:'grey1',relief:1.6,held:2.9,even:.1,low:.05}]},
+  rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,of:'grey2',relief:1.5,held:1.1,days:[{share:.5,relief:2.1,held:.94,even:.5,low:.05},{share:.5,from:'grey1',relief:1.6,held:2.9,even:.1,low:.05}]},
 };
 // What each class of the stations' records looks like from the ground. Their instruments see no cloud above 3.7 km, so some of what
 // they call clear has high cloud in it; and in damp warm air a cloudless sky is as often white as blue.
