@@ -108,7 +108,7 @@ async function spansOver(vectors,bounds,origin,signal,source=null,without=()=>si
   // The streets beneath take the widths and lane counts their tiles will give them (road facts), so a bridge's spans and bents are planned
   // alike near and far: without them a freeway reads a lane wider here and its rail bridge turned into a truss until its tile came.
   const under=vectors.roads.filter(r=>overlaps(r.box,found.box));
-  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(without);
+  if (source?.roadFacts && under.length) if ((await source.roadFacts.join(under,origin,signal)).includes('road facts')) without();
   const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
   for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
   return {found,far:over(await terrariumHeights(coords,14,signal))};

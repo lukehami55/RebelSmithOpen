@@ -159,7 +159,7 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
     :c<3.5?mix(mix(vec3(.62,.57,.17),vec3(.7,.49,.13),min(tone,1.)),vec3(.47,.28,.115),max(tone-1.,0.))
     :c<4.5?mix(mix(vec3(.48,.34,.14),vec3(.42,.23,.105),min(tone,1.)),vec3(.31,.185,.095),max(tone-1.,0.)):c<5.5?mix(vec3(.5,.15,.11),vec3(.36,.12,.14),r):c<6.5?vec3(.7,.45,.13):c<7.5?vec3(.5,.5,.18):c<8.5?mix(vec3(.66,.5,.27),vec3(.56,.38,.19),r)
     // Brush: olive, dull gold and leather, one in ten a rusty red.
-    :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.4,.4,.17),vec3(.48,.37,.15),min(tone,1.)),vec3(.36,.24,.13),max(tone-1.,0.));
+    :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.42,.42,.16),vec3(.58,.44,.14),min(tone,1.)),vec3(.46,.31,.12),max(tone-1.,0.));
   if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
 #ifdef VEG_GROWN
   // The light on them and their shine are added apart (LIGHT): the leaf itself is a little deeper.
@@ -227,7 +227,8 @@ export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
-const vec3 vegFilter=vec3(1.06,1.05,.6);
+// (What comes through a leaf is stronger and yellower than what comes off it: the sunlit shrubs of a photograph with the sun behind them.)
+const vec3 vegFilter=vec3(1.3,1.27,.57);
 #else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 #endif
@@ -256,7 +257,7 @@ vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
-float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
+float vegBright() {return mix(mix(${tone.bark.toFixed(2)},1.,step(.01,vegSticks)),float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -293,12 +294,12 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
-  vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
+  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegThrough*back;
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
 #ifdef VEG_GROWN
-  light=vegPale(light)*vegBright();sheen*=vegBright();
+  light*=vegBright();sheen*=vegBright();
 #endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
@@ -318,7 +319,9 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #endif
   vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
 #ifdef VEG_GROWN
-  // The leaves before take the sky from those behind, down to a tenth of it; and what gets there has been through leaves or off them, so it has
+${look.has('deep')?`  // A trunk stands before one half of the sky; the crown's own was laid on it beside the probe's.
+  sky*=mix(.65,1.,max(vegLeaf,step(.01,vegSticks)));
+`:''}  // The leaves before take the sky from those behind, down to a tenth of it; and what gets there has been through leaves or off them, so it has
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
@@ -378,7 +381,7 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
 #endif
   // Bark is grey with a little brown in it, never the red-brown of its scans.
   vec3 bark=texel*mix(vec3(1.),tint,.15);
-  bark=mix(vec3(dot(bark,vec3(.2126,.7152,.0722))),bark,.5)*vec3(.66,.63,.6);
+  bark=mix(vec3(dot(bark,vec3(.2126,.7152,.0722))),bark,.5)*${tone.bark<1?'vec3(.68,.63,.575)':'vec3(.66,.63,.6)'};
   return mix(bark,leafy,leaf);
 }
 `;

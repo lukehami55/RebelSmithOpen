@@ -3,6 +3,11 @@
 // world never shows through the far shell; what leaves by a far window shows that side's sky.
 export const SKIN_PARS=/* glsl */`
 uniform sampler2D uSkin0,uSkin1;
+#ifndef INTERIOR
+uniform sampler2D uSide;uniform vec4 uSideAt;
+#endif
+vec3 sideLean=vec3(0.);float sideOn=0.; // which way the surface faces, in the car's own axes, where that is not the mesh's to say
+uniform vec4 uBowl;
 uniform float uReach;
 uniform vec4 uGrille,uLow,uCabinA,uCabinB;
 uniform vec3 uSecond,uSeat;
@@ -157,6 +162,40 @@ if (vSkin.x< -1.5) {
   if (vSkin.x> -1.15) { // lacquer, the same as on the painted skins
     bodyRough=mix(.205,.485,age);bodyMetal=mix(.26,.14,age);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
+    #ifndef INTERIOR
+    // Fewer triangles than the shape has: how the flank leans, its shut lines, mouldings and the edge of the arches come from a picture of the near body.
+    if (uSideAt.y>0. && abs(vAt.x)<uSideAt.w+.03) {
+      vec3 flat_=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix)*vFacing);float up=vAt.y/2.048;
+      float on=smoothstep(.5,.75,flat_.x*sign(vAt.x))*smoothstep(1.,.96,up)*(1.-smoothstep(.0,.05,max(max(vWear.x,vWear.y),vWear.z)));
+      if (on>0.) {
+        vec3 seen=texture2D(uSide,vec2((vAt.z-uSideAt.z)/6.144+.5,(uSideAt.x+1.-clamp(up,.008,.992))/uSideAt.y)).rgb;
+        sideLean=vec3(0.,seen.rg*2.-1.);sideLean.x=sign(vAt.x)*sqrt(max(.04,1.-dot(sideLean.yz,sideLean.yz)));sideOn=on;
+        seen.b=mix(1.,seen.b,on);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.014),mix(vPaint,vec3(.32,.314,.29),age*age*.09),seen.b),on);bodyRough=mix(.85,bodyRough,seen.b);bodyMetal*=seen.b;
+      }
+    } else if (uSideAt.y<0. && abs(vAt.x)<uSideAt.w+.05) {
+      // A box-shaped vehicle: all that is on it comes from pictures of the near body, each side of it from its own; its roof takes the colour of the edge it meets.
+      vec3 lean=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix)*vFacing),gx=dFdx(vAt),gy=dFdy(vAt);
+      bool roof=lean.y>.93,flank=roof || abs(lean.x)>abs(lean.z);float ahead=step(0.,vAt.z);
+      vec2 along=flank?vec2(vAt.z-uSideAt.z,vAt.y-(roof?.07:0.)):vAt.xy,size=vec2(1280.,-uSideAt.y*288.);
+      along=clamp(along/.024+vec2(flank?264.:56.,0.),vec2(1.5),vec2(flank?526.5:110.5,142.5));
+      vec2 at=vec2(along.x+(flank?528.*step(vAt.x,0.):1168.-112.*ahead),uSideAt.x*288.+144.-along.y)/size;
+      vec2 ga=(flank?vec2(gx.z,-gx.y):vec2(gx.x,-gx.y))/.024/size,gb=(flank?vec2(gy.z,-gy.y):vec2(gy.x,-gy.y))/.024/size;
+      vec4 coat=textureGrad(uSide,at,ga,gb),more=textureGrad(uSide,at+vec2(0.,144./size.y),ga,gb);
+      vec3 dusty=mix(vec3(1.),vec3(.8,.79,.75),age*age*.3);
+      diffuseColor.rgb=pow(coat.rgb,vec3(2.2))*dusty+mix(vPaint,vec3(.32,.314,.29),age*age*.09)*coat.a;
+      bodyRough=mix(.55,bodyRough,coat.a);bodyMetal*=coat.a;
+      if (!roof) {
+        sideOn=1.;vec2 n=more.rg*2.-1.;float rest=sqrt(max(.04,1.-dot(n,n)));sideLean=flank?vec3(sign(vAt.x)*rest,n.g,n.r):vec3(n.r,n.g,(ahead*2.-1.)*rest);
+        if (more.b>.5 && more.a<.3) {skinGlass=1.;diffuseColor.rgb=vec3(.085);bodyRough=.055+age*age*.05;bodyMetal=1.;}
+        else if (more.a>.3) { // a lamp: its colour rides in the glass channel (0 red, .4 amber, .9 white), and what burns is told by that and by where it is
+          float kind=more.b/more.a,low=smoothstep(.4,.85,vLamp.x);skinLamp=1.;bodyRough=.12;
+          skinGlow+=more.a*(kind>.65?(vAt.z>0.?vec3(1.,.95,.88)*(2.6*vLamp.x*low+.5*smoothstep(.06,.3,vLamp.x)):vec3(1.,.97,.92)*2.2*vReverse)
+            :vAt.y>1.9 || flank?vec3(1.,.3*step(.2,kind),.01)*.8*low
+            :kind>.2?vec3(1.,.3,.01)*1.7*(vAt.x>0.?vLamp.z:vLamp.w):vec3(1.,.008,.006)*(vTail.x+vTail.y));
+        }
+      }
+    }
+    #endif
     if (serviceOf(vPaint) && uSecond.r<0. && abs(vAt.x)>.6) { // a firm's own van or pickup: its stripe where the painted skins have theirs
       float up=clamp((-1.38-vAt.z)/.7,0.,1.),pale=step(vPaint.r,.45),band=-1.;
       if (uSecond.r== -2.) band=min(mix(mix(.065,.135,up),.067,pale)-abs(vAt.y-mix(mix(.995,1.415,up),.96,pale)),min(vAt.z+2.78,1.8-vAt.z));
@@ -183,7 +222,27 @@ if (vSkin.x< -1.5) {
   } else if (vSkin.x> -1.4) { // head lamps: a dark case with stepped fins, lenses in it, a strip that burns by day
     skinLamp=1.;bodyRough=.09;bodyMetal=0.;
     float crisp=1.-smoothstep(.002,.008,px),fin=mix(.4,smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),crisp);
-    if (vSkin.y<.25) {
+    if (vSkin.y>1.5) {
+      // Before about 2010: a clear cover with a silvered bowl behind it (uBowl: its middle, how wide it is, half the housing's height), found along the
+      // line of sight, so that it turns as one walks by; and an amber corner of cut plastic. Both throw the light about in flutes.
+      vec3 lean=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix)*vFacing),into=normalize(vAt-vEye);float fine=1.-smoothstep(.0012,.005,px);
+      if (vSkin.y>2.5) {
+        vec2 cut=vec2(sin(vAt.x*330.+vAt.z*330.),sin(vAt.y*330.));
+        sideLean=normalize(lean+vec3(cut.x*.28,cut.y*.24,0.)*fine);sideOn=1.;
+        diffuseColor.rgb=vec3(.46,.135,.010)*(.72+.28*mix(0.,cut.x*cut.y,fine)+.3*max(0.,lean.y));bodyMetal=.3;bodyRough=.13;
+      } else {
+        const float DEEP=.075;vec2 mid=vec2(uBowl.x*sign(vAt.x),uBowl.y),q=vAt.xy;float r2=0.;
+        for (int k=0;k<3;k++) {r2=min(1.,dot(q-mid,q-mid)/(uBowl.z*uBowl.z));q=vAt.xy+into.xy*min(DEEP*(1.-r2)/max(-into.z,.2),.16);}
+        vec2 g=(q-mid)/uBowl.z;float r=length(g),wall=smoothstep(uBowl.w*.92,uBowl.w*1.02,abs(q.y-mid.y)),lip=smoothstep(.93,1.,r);
+        sideLean=normalize(vec3(-2.*DEEP/uBowl.z*g*(1.-lip),1.)+vec3(sin(vAt.x*420.)*.2*fine,wall*(q.y>mid.y?-1.2:1.2),0.));sideOn=1.;
+        float bulb=smoothstep(.2+px*4.,.2-px*4.,r),ring=smoothstep(.3,.24,r)*(1.-bulb);
+        diffuseColor.rgb=mix(mix(vec3(.62,.63,.65),vec3(.16,.165,.17),max(wall,lip*.8)),mix(vec3(.05),vec3(.7,.72,.74),bulb),max(bulb,ring));
+        bodyMetal=mix(.85,.1,max(bulb,ring));bodyRough=mix(.13,.3,wall);
+        float low=vLamp.x*smoothstep(.4,.85,vLamp.x);
+        skinGlow+=vec3(1.,.93,.82)*low*(1.-.75*wall)*(.7+1.1*(1.-r2)+7.*exp(-r*r*16.));
+      }
+    }
+    else if (vSkin.y<.25) {
       // The far bodies have no strip and no lenses cut into the case: there all of it shines and burns, as bright as those are together.
       float whole=smoothstep(106.,130.,vDist);
       diffuseColor.rgb=mix(mix(vec3(.012),vec3(.075,.077,.082),fin),vec3(.24,.25,.265),whole);bodyMetal=.4*whole;bodyRough=mix(.09,.24,whole);
@@ -337,7 +396,7 @@ if (vSkin.x< -1.5) {
   float bulb=lit*lamp,ring=smoothstep(.0,.022,lampB),turnOn=vAt.x>0.?vLamp.z:vLamp.w;
   // Today: small lenses in a dark case and a strip that burns by day. Before about 2010: clear glass over silvered bowls.
   float older=step(uLow.w,-.5),strip=ahead && uLow.w>.5?edgeOf(dayG,px)*lamp:0.,bowl=older*(.7+.16*sin(vAt.x*430.)*(1.-smoothstep(.001,.004,px))+.5*(vAt.y-uGrille.y+.04));
-  vec3 lens=ahead?mix(mix(vec3(.028,.029,.032),vec3(.24,.25,.265)*bowl,older),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
+  vec3 lens=ahead?mix(mix(vec3(.028,.029,.032),vec3(.16,.167,.177)*bowl,older),vec3(.5,.52,.55),bulb*(.35+.65*ring)):vec3(.15,.005,.006);
   #ifdef INTERIOR
   if (ahead && lamp>0. && rel>0.) {
     // Modern: a black case with stepped fins, a chromed ring about each round lens. Older: silvered bowls, fluted, brightest where they turn to the sky.

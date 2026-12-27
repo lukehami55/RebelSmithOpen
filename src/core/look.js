@@ -3,6 +3,7 @@
 //   lawns   turf that stands up in tufts, and all soft ground, gravel and concrete from scans at their true size (render/textures.js)
 //   leaves  fallen leaves with the shape of leaves (render/season-shade.js)
 //   walls   boards and shingles that throw their shadow only while the sun shines (gen/buildings/shaders)
+//   worn    walks, drives and kerbs as years leave them: joints, slabs of another year, stains, cracks, earth in the edges (render/laid.js)
 //   flecks  the sun finds its way through a crown in many small soft spots (gen/vegetation/impostor.js, render/chunks.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
 //   deep    the same inside crowns, where leaf hides leaf                 (render/chunks.js)
@@ -13,7 +14,7 @@
 //   cast    a slight tint, as every lens and windscreen has
 //   sky     a white sky is as bright as it is over a real street; under any other its clouds keep their shapes    (render/sky.js)
 //   tone    leaf, paving, concrete and house paint as light as photographs have them once the camera is set for the street (TONES)
-export const PARTS=['lawns','leaves','walls','flecks','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
+export const PARTS=['lawns','leaves','walls','worn','flecks','shade','deep','lens','meter','film','chroma','cast','sky','tone'];
 const GROUPS={all:PARTS,camera:['lens','meter','film','chroma','cast','sky','tone']};
 export function looks(search) {
   const p=new URLSearchParams(search ?? ''),on=new Set();
@@ -25,14 +26,17 @@ export function looks(search) {
 }
 export const look=looks(typeof document==='undefined'?'':globalThis.location?.search);
 /**
- * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, lawn: a house's turf at rest and the floor of woods, straw: grass nobody waters, beside roads and in fields, which in photographs is about as light as the road before it; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
+ * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, thin: its dry and worn places and the grass nobody waters, beside roads and in fields, which in photographs is about as light as the road before it, lawn: turf at rest and the floor of woods; bark: wood in leaf time; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
-export const TONES={leaf:.85,leafhue:.8,needle:1.4,brush:1.2,lawn:.55,straw:.95,green:1,road:.68,concrete:.6,paint:.76,cloud:.42};
+export const TONES={bark:.8,leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:1.25,thin:.95,road:.68,concrete:.6,paint:.76,cloud:.42};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));
 }
 export const tone=tones(typeof document==='undefined'?'':globalThis.location?.search);
-/** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest. wild: 1 grass nobody waters. '' or a function of GLSL. */
-export const TURF_TONE=tone.lawn===1 && tone.straw===1 && tone.green===1?'':`vec3 turfTone(vec3 c,float wild) {return c*mix(mix(${tone.lawn.toFixed(3)},${tone.straw.toFixed(3)},wild),${tone.green.toFixed(3)},smoothstep(0.,.14,(c.g-c.r)/max(c.g,1e-4)));}\n`;
+/** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest (rest, 0..1: a worn patch in a summer
+ *  lawn is no winter lawn). '' or a function of GLSL. */
+export const TURF_TONE=tone.lawn===1 && tone.green===1?'':`vec3 turfTone(vec3 c,float rest) {return c*mix(mix(${tone.thin.toFixed(3)},${tone.lawn.toFixed(3)},rest),${tone.green.toFixed(3)},smoothstep(0.,.14,(c.g-c.r)/max(c.g,1e-4)));}\n`;
+// What the tile workers are told of the road's look (core/roadlook.js); they never load this file. worn: the joints and slabs that render/laid.js draws are not painted as well.
+export const roadLookParam=()=>{const v=typeof document!=='undefined'?new URLSearchParams(globalThis.location?.search ?? '').get('roadlook') ?? '':'';return look.has('worn')?(v || 'islands,wear')+',worn':v;};

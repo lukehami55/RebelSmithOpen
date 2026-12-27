@@ -382,7 +382,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.neutral.value=kind.neutral ?? 0;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
+      u.thick.value=TRIAL && kind.held?.2:.13;u.held.value=TRIAL && kind.held?.85*day*(1-cover):0;u.level.value=(kind.held ?? 1)/FILM.gain;u.neutral.value=kind.neutral ?? 0;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);

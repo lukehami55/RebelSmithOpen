@@ -5,6 +5,7 @@ import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffec
 import {N8AOPostPass} from 'n8ao';
 import {lens,meter} from './camera-look.js';
 import {env} from './environment.js';
+import {guardBloom} from './bloom-guard.js';
 import {streetMirror} from './street-mirror.js';
 import {sunScatter} from './sun-scatter.js';
 import {createVeil} from './veil.js';
@@ -60,7 +61,7 @@ export function createView(canvas,settings,tier) {
       composer.addPass(ao);
     }
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
-    const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68});
+    const glow=guardBloom(new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68}));
     env.uMirror.value=1;
     light=meter();
     composer.addPass(light.pass);
