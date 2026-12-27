@@ -149,9 +149,13 @@ export function gradeWalls(walls,out,{bounds:[w,n],side,step}) {
       const x=w+i*step,z=n+j*step,hit=nearest(line,x,z,segs);
       if (!hit) continue;
       const {d,q}=hit,k=d<0?(1-smooth(q.low,q.low+FADE,-d))*q.hold:(1-smooth(q.high+4,q.high+4+FADE,d))*q.taper;
-      if (k<=0) continue;
       const target=d<0?q.yLow:q.yHigh-stepOf(q,d),o=j*side+i;
-      out[o]+=(target-out[o])*k;
+      if (k>0) out[o]+=(target-out[o])*k;
+      // Where the wall runs out the bank it held comes down, and its foot stays off the pavement: it climbs from a metre behind the line.
+      if (d>=0 && q.taper<1 && q.hold>0) {
+        const bank=q.yLow+(q.yHigh-q.yLow)*Math.min(1,Math.max(0,d-1.2)/Math.max(.8,q.high-2.2));
+        if (out[o]>bank) out[o]+=(bank-out[o])*(1-q.taper)*q.hold;
+      }
     }
   }
 }
@@ -183,6 +187,10 @@ export function wallStrips(walls) {
   return out;
 }
 
+/** Metres above a buried foot (40 cm down) and under the cap, a pair for each corner; in centimetres. */
+/** Added to the way under the top where a wall has no cap: barriers, parapets. */
+export const BARE_TOP=200;
+export const wallEdge=list=>({itemSize:2,array:Uint16Array.from(list,v=>Math.max(0,Math.min(65535,Math.round(v*100))))});
 /** Cast concrete (the structures' material: pour joints, stains running down) with a parapet that grows with the wall. {meshes, colliders} */
 export function buildWalls(walls,tile) {
   const [w,n,e,s]=tile.bounds,mesh=new MeshBuilder('bridge',{castShadow:true}),colliders=[],edges=[];
@@ -207,6 +215,6 @@ export function buildWalls(walls,tile) {
     if (Math.max(ta-a.yLow,tb-b.yLow)>.25) colliders.push({type:'prism',kind:'wall',material:'concrete',y0:Math.min(a.yLow,b.yLow)-.4,y1:Math.max(ta,tb),ring:[P(a,-h,0),P(b,-h,0),P(b,h,0),P(a,h,0)].map(p=>[p[0],p[2]])});
   }
   const packet=mesh.packet();
-  if (packet) packet.extra={aWallEdge:{itemSize:2,array:Uint16Array.from(edges,v=>Math.max(0,Math.min(65535,Math.round(v*100))))}};
+  if (packet) packet.extra={aWallEdge:wallEdge(edges)};
   return {meshes:packet?[packet]:[],colliders};
 }

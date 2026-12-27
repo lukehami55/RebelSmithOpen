@@ -4,6 +4,7 @@
 // or goes with what a picture shows.
 import {centreLine,isDivided} from '../roads/marking-rules.js';
 import {isLoose} from '../roads/surface.js';
+import {packed} from '../ground/parking-demand.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1};
 // Kerb-out depth of a bay: parallel 2.4 m (2.1 at the least); angled stalls 5.0-5.8 m at 45-60 degrees, perpendicular 5.5 m (US practice).
@@ -74,6 +75,13 @@ export function plannedSection(road,base,lanes) {
       Object.assign(dir>0?mine.at(-1):mine[0],{kind:'parking',stand:'parallel'});
     }
   }
+  let row=0;
+  // Two lanes nobody surveyed on a one-way street where homes stand shoulder to shoulder are the lane and a row of parked cars.
+  if (!told && road.oneway && road.cls==='residential' && base.curbed && !base.gap && packed(base.density)>.5 && list.filter(l=>l.kind==='lane').length===2
+    && !((road.facts?.width ?? road.width ?? 0)>=10.4)) {
+    const right=base.survey?.parking?.[1]!=='no',l=right?list.findLast(l=>l.kind==='lane'):list.find(l=>l.kind==='lane');
+    if ((right || base.survey?.parking?.[0]!=='no') && l===(right?list.at(-1):list[0])) {Object.assign(l,{kind:'parking',stand:'parallel'});row=right?1:-1;}
+  }
   for (const l of list) {
     if (l.kind==='lane') l.width=W;
     else if (l.kind==='centre') l.width=Math.min(4.2,Math.max(3,W+.25));
@@ -123,6 +131,9 @@ export function plannedSection(road,base,lanes) {
     else if (!sure) want=Math.max(want ?? 0,Math.min(total,cap));
     total=sum(list);
   }
+  // Nor on a street packed with homes, whose cars stand at both kerbs all day: it is wide enough for them, as far as walls and walks allow.
+  if (want!=null && !(surveyed>0) && !road.oneway && road.cls==='residential' && curbed && packed(base.density)>.5 && parks(1) && parks(-1))
+    want=Math.max(want,Math.min(total+4.4,Number.isFinite(base.room)?(base.room-2.4)*2:Infinity));
   if (want!=null && want>total+.05) {
     // What the lanes leave of a width read off the photograph is bounded: up to two rows of parked cars on a local street or where the
     // survey says cars stand, else a little shoulder (the photograph also sees islands, turn bays and slip lanes). A carriageway beside a
@@ -133,7 +144,7 @@ export function plannedSection(road,base,lanes) {
     // A street with a centre line keeps it on its middle: room for one row it shares out evenly unless the survey names the side.
     const named=base.survey?.parking?.some(v=>v && v!=='no'),lanesW=list.filter(l=>l.kind==='lane').reduce((n,l)=>n+l.width,0);
     const marked=!road.oneway && !named && centreLine({...road,...base,oneway:false},lanesW,Math.max(1,list.filter(l=>l.kind==='lane' && l.dir>0).length));
-    const one=two && !marked && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
+    const one=row && parks(-row)?-row:two && !marked && extra>=2.2 && extra<4.4 && parks(1)+parks(-1)>=1?(!parks(1) || base.survey?.parking?.[0] && base.survey.parking[0]!=='no' && !base.survey.parking[1]?-1:1):0;
     // A two-way street's room goes first to the side with less, so its centre line stays near the middle of the street.
     const sideSum=k=>list.filter(l=>(k>0?l.dir>0:l.dir<0) && l.kind!=='shoulder').reduce((n,l)=>n+l.width,0),lean=road.oneway?0:sideSum(1)-sideSum(-1);
     const toLeft=Math.max(0,Math.min(extra,(extra+lean)/2));

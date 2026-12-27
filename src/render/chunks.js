@@ -4,10 +4,12 @@
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
 import {filmGLSL} from './camera-look.js';
+import {look} from '../core/look.js';
 import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
-import {HANGS} from './sun.js';
+import {HANG,HANGS,OVERLAP} from './sun.js';
+import {SHADE} from './sky-shade.js';
 
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
 // the extra optical depth bounded at long range, and share the expression
@@ -43,6 +45,30 @@ const CASCADES=/* glsl */`
 #endif
 `;
 
+/**
+ * ?look=flecks: a chink in a crown ten to twenty metres up throws a picture of the sun, ten to twenty centimetres wide. So what hangs above is asked of
+ * the coarser map over a disc of that width, wider the higher it hangs, and of the finest one only where an edge is crisp.
+ */
+const TALL=7,TALLER=(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6);
+const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high );
+      // One look at the coarser map first: where neither map has anything overhead there is no edge near, and nothing more to read.
+      vec4 wide = vDirectionalShadowCoord[ 1 ];
+      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      vec3 w = wide.xyz / wide.w;
+      w.z += directionalLightShadows[ 1 ].shadowBias;
+      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], w, 0.0 ) < 1.0 ) {
+        vec2 t = 1.0 / directionalLightShadows[ 1 ].shadowMapSize;
+        // Does more than TALL metres up the ray hang something hereabouts? Asked a step and a half away on three sides, or every chink would say no.
+        float tall = 0.0;
+        ${[0,1,2].map(i=>`tall += 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(i*2.0944+.4)*17).toFixed(1)}, ${(Math.sin(i*2.0944+.4)*17).toFixed(1)} ), w.z - ${TALLER} ), 0.0 );`).join('\n        ')}
+        tall = min( 1.0, tall * .6 );
+        // The light from up there has come a long way: every chink throws a round and fainter picture of the sun. The coarser map's own filter closes the
+        // gaps between the looks; between those of the finer one the smallest chinks stood as dots.
+        t *= mix( .8, 2.15, tall );
+        float disc = 0.0;
+        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), w.z ), 0.0 );`;}).join('\n        ')}
+        s0 = mix( disc / 12.0, sharp, .3 - .28 * tall ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+      }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
   // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls. The maps have no mip levels: taps at level 0 read
@@ -80,11 +106,11 @@ const CASCADE_PARS=/* glsl */`
     // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
     // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
     if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
-      vec4 high = vDirectionalShadowCoord[ 0 ], wide = vDirectionalShadowCoord[ 1 ];
+      vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
-      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      ${look.has('flecks')?SUN_DISC:`wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       float close = clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 );
-      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );
+      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );`}
     }
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );
     if ( near > 0.0 && mid > 0.0 && far < 1.0 ) s2 = steadyShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowBias, vDirectionalShadowCoord[ 2 ] );
@@ -155,11 +181,6 @@ export const HAZE_FRAGMENT_PARS=/* glsl */`
 #endif
 `;
 
-/**
- * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, the ambient light uniform, which
- * lights nothing here, carries the horizon toward it, and two strengthless lights carry the sky a little above both. The sun's
- * own bearing rides along: after sunset the light in the scene is the moon's, and the glow must stay in the west.
- */
 export function installChunks() {
   if (ShaderChunk.userInstalled) return;
   ShaderChunk.userInstalled=true;
@@ -206,6 +227,9 @@ export function installChunks() {
 #endif
 `;
 
+  if (look.has('shade')) ShaderChunk.aomap_fragment+=SHADE;
+  else if (look.has('deep')) ShaderChunk.aomap_fragment+=`\n#ifdef SHADE_CROWN${SHADE}#endif\n`;
+
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {
     const from=ShaderChunk.tonemapping_pars_fragment.indexOf('vec3 ACESFilmicToneMapping('),to=ShaderChunk.tonemapping_pars_fragment.indexOf('\n}',from)+2;
@@ -237,6 +261,8 @@ export function installChunks() {
 #endif
 `;
   ShaderChunk.fog_fragment='';
+  // One pixel that is no number (the root of something a hair below nothing) the glow would spread over half the screen, black.
+  ShaderChunk.opaque_fragment=ShaderChunk.opaque_fragment.replace('vec4( outgoingLight,','vec4( clamp( outgoingLight, 0.0, 6e4 ),');
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
   #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3

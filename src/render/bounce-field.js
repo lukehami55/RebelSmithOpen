@@ -4,7 +4,10 @@
 // nothing trails, and its texels are fixed to the world, so nothing swims. It lies in an unused corner of the light field's map (light-field.js).
 import * as THREE from 'three';
 import {FIELD,SHELTER} from './light-field.js';
+import {look} from '../core/look.js';
 
+// ?look=deep: what is under crowns stands in their light too.
+const CROWNS=look.has('deep');
 export const CELLS=384,STEP=2,SPAN=CELLS*STEP;
 const HOP=16,ROUGH=48,BANDS=4,ROWS=FIELD+SHELTER;
 /** Where it lies in the map, in texels. */
@@ -70,7 +73,7 @@ layout(location=0) out vec4 outA;layout(location=1) out vec4 outB;
 void main() {
   vec2 uv=gl_FragCoord.xy/${CELLS}.;
   vec4 self=textureLod(high,uv,0.);
-  vec3 bounce=vec3(0.);vec2 lean=vec2(0.);float open=0.,tall=0.,much=1e-3;
+  vec3 bounce=vec3(0.);${CROWNS?'vec3 green=vec3(0.),crown=vec3(.077,.108,.05)*leaf*(sunlight*(.3+.4*max(0.,sun.y))+skylight*.6);':''}vec2 lean=vec2(0.);float open=0.,tall=0.,much=1e-3;
   vec2 west=normalize(sun.xz+1e-5);
   const float N=14.;
   for (float i=0.;i<N;i++) {
@@ -97,7 +100,9 @@ void main() {
       }
       float hid=h.b*sinT*mix(.12,.32,leaf);
       tall+=h.g*hid;much+=hid;
-      crowns*=1.-hid;
+${CROWNS?`      // What a crown hides of the sky it gives back in its own colour: the sun off its lit side and through its leaves, and the sky.
+      green+=crown*(hid*before*crowns*(.35+.65*sunny));
+`:''}      crowns*=1.-hid;
       float w=before/(1.+d*.11);
       seen+=l.rgb*w;weight+=w;
       sunny=l.a;
@@ -110,7 +115,20 @@ void main() {
   // Under a crown the sky is hid overhead too.
   float over=self.b*mix(.1,.24,leaf);
   open*=(1.-over)/N;lean*=2.*(1.-over)/N;tall+=self.g*over;much+=over;
-  outA=vec4(bounce/N,open);
+${CROWNS?`  // (Every lit thing takes the mean of all that hides the sky for the hidden share of it: so what crowns give is put by their share.)
+  // And the sun itself: the many chinks finer than its picture melt into an even light, a tenth of the open one, that no shadow map holds
+  // (lawn in the shade against lawn in the sun: a quarter in photographs of streets under trees, an eighth with the sky's light alone).
+  float clear=1.,house=1.,rise=max(.09,sun.y)/max(.05,length(sun.xz)),far=.8;
+  for (int i=0;i<14;i++) {
+    vec4 h=textureLod(high,uv+west*(far/${SPAN}.),0.);
+    float y=far*rise;
+    house*=1.-smoothstep(-.6,1.2,h.r-y);
+    clear*=1.-h.b*.42*smoothstep(-.5,1.5,h.g-y)*smoothstep(h.g*.2,h.g*.45,y+.6);
+    far*=1.33;
+  }
+  vec3 chinks=vec3(1.,.98,.88)*sunlight*(max(0.,sun.y)*.1*leaf*house*(1.-clear));
+  bounce+=(green*(1.-over)+(crown*over*1.3+chinks)*N)/max(.25,1.-open);
+`:''}  outA=vec4(bounce/N,open);
   outB=vec4(lean,tall/much,textureLod(rough,uv,0.).r);
 }`;
 

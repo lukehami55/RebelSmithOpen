@@ -74,10 +74,13 @@ Skies (upper halves only, re-encoded): Kloofendal 48d Partly Cloudy (Pure Sky) a
 (Pure Sky), Greg Zaal and Jarod Guest; Kloofendal 43d Clear (Pure Sky), Greg Zaal; Sunflowers (Pure Sky) and
 Overcast Soil (Pure Sky), Sergej Majboroda and Jarod Guest; Mud Road (Pure Sky), Sergey Rudavin and
 Jarod Guest; Kloofendal 28d Misty (Pure Sky), Jenelle van Heerden and Greg Zaal; Kloppenheim 03 (Pure Sky), Greg Zaal and
-Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal / Poly Haven, CC0. https://polyhaven.com/license
+Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal; Farm Field (Pure Sky),
+Dimitrios Savva and Jarod Guest; Aristea Wreck (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0. https://polyhaven.com/license
 How often each sky comes: NOAA hourly climate normals 1991-2020, public domain.
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
+Lawn, straw, gravel, litter, chips and slab scans: Poly Haven (withered_grass, gravel_floor, winter_leaves, wood_chips,
+granular_concrete) and ambientCG (Grass004); fallen leaves: ambientCG (LeafSet008, 011, 012, 028 and 030), CC0.
 Rock faces and boulders: Poly Haven (marble_cliff_01, 02, 05 and 06, cliff_side, boulder_01 and
 namaqualand_boulder_03, 04 and 05), CC0 (re-encoded, simplified).
 Tree bark: Poly Haven (tree_small_02 by Rico Cilliers; bark_willow_02, japanese_sycamore and japanese_camphor_bark by

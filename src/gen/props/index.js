@@ -73,6 +73,19 @@ function fixtureSpot(put,kind,x,z,ox,oz,yaw,y1) {
   return at && put.own(...at)?at:null;
 }
 
+/**
+ * Whose letter box stands at the drive. The brick pier belongs to the suburbs of brick and stone since about 1980: in street photographs at every front
+ * seen in Texas, on one street in Ohio, nowhere else; where one developer laid a street out the posts are often all of a kind; the rest put up
+ * what the hardware store has.
+ */
+function postKind(tile,drive,group,random) {
+  const {x,z}=drive.mouth,year=group?.year ?? 1975,key=group?.key,habit=(key!==undefined?hashPoint(key>>>16,key&65535,417):hashPoint(...fixedOf(x,z,tile.origin).map(v=>Math.floor(v/240)),417))/4294967296;
+  const wall=tile.buildingPlan?.byId?.get(drive.id)?.style,mine=random();
+  if ((wall?.main==='brick' || wall?.main==='stone') && mine<(tile.region.biome==='texas'?year>=1980?.85:.2:year>=1985?.25:.02)) return wall.main==='stone' || wall.wall[0]>.27?'mailbox.tan':'mailbox.brick';
+  if (year>=1985 && habit<.42) return habit<.3?'mailbox.iron':'mailbox.white';
+  return mine>.9?'mailbox.iron':mine>.82?'mailbox.white':'mailbox';
+}
+
 // The same road boxes are consulted for every crossing, lamp, stop
 // and utility pole. Only build an index where there is enough work
 // to repay it. Ties retain the network's original traversal order.
@@ -402,13 +415,14 @@ export function generateProps(tile) {
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
   // Mailboxes at the mouths of drives: of every home in a street, and of nearly every one along a country road.
   const posted=new Set(),boxed=[];
-  const letterBox=(m,edge,plain)=>{
+  const letterBox=(m,edge,plain,drive)=>{
     const random=rng(hashPoint(...fixedOf(m.x,m.z,tile.origin),9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
     // Just behind the curb: the mouth looks down the drive to the street.
     // In streets from before the war the post is brought to the door (homefront/odds.js letters).
-    if (!(edge.curbed && tile.housing?.at(m.x,m.z)?.year<1950)) for (const k of [side,-side]) {
-      const s=Math.abs(shift)*k,spot=put.settle('mailbox',m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});
-      if (spot && clear(spot[0],spot[1],.8)) {place('mailbox',spot,Math.atan2(m.dirX,m.dirZ),{variant:plain?random()*4|0?0:1:Math.floor(random()*3)},.08,1.2);break;}
+    const group=tile.housing?.at(m.x,m.z);
+    if (!(edge.curbed && group?.year<1950)) for (const k of [side,-side]) {
+      const box=plain?'mailbox':postKind(tile,drive,group,random),s=Math.abs(shift)*k,spot=put.settle(box,m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});
+      if (spot && clear(spot[0],spot[1],.8)) {place(box,spot,Math.atan2(m.dirX,m.dirZ),plain?{variant:random()*4|0?0:1}:box==='mailbox'?{variant:Math.floor(random()*3)}:{},box==='mailbox.brick' || box==='mailbox.tan'?.32:.08,1.2);break;}
     }
     return side;
   };
@@ -416,7 +430,7 @@ export function generateProps(tile) {
     const country=d.edge && d.edge.cls!=='residential' && ditched(d.edge);
     if (!d.home || posted.has(d.id) || d.edge?.cls!=='residential' && !country) continue;
     posted.add(d.id);boxed.push(d.mouth);
-    const m=d.mouth,side=letterBox(m,d.edge,country);
+    const m=d.mouth,side=letterBox(m,d.edge,country,d);
     if (d.edge.curbed && !d.edge.rural && hashPoint(...fixedOf(m.x,m.z,tile.origin),61)%6===0) transformer(put,d,side);
   }
   for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}

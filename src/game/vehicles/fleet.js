@@ -352,10 +352,12 @@ function footprint(car) {
   return M4.multiply(W).elements;
 }
 
-// Of the cars that park at each kind of place, how many are there at an hour (weekday): home, curb by homes, work, shop, curb by shops and offices.
+// Of the cars that park at each kind of place, how many are there at an hour (weekday): home, curb by homes, work, shop, curb by shops and offices, curb
+// of a street packed with homes.
 const HERE={2:[.95,.95,.95,.95,.95,.92,.85,.7,.58,.55,.55,.55,.55,.55,.55,.58,.65,.75,.85,.9,.92,.94,.95,.95],3:[.92,.92,.92,.92,.92,.9,.85,.75,.65,.62,.62,.62,.62,.62,.62,.65,.7,.78,.85,.88,.9,.91,.92,.92],
   4:[.05,.05,.05,.05,.05,.08,.25,.6,.88,.92,.92,.9,.85,.88,.9,.88,.75,.45,.22,.14,.1,.08,.06,.05],5:[.05,.04,.04,.04,.04,.05,.1,.2,.35,.5,.65,.75,.82,.8,.75,.75,.78,.82,.78,.65,.48,.3,.15,.08],
-  6:[.3,.28,.26,.25,.25,.27,.35,.55,.78,.9,.94,.96,.97,.96,.95,.93,.9,.86,.84,.8,.72,.6,.46,.36]};
+  6:[.3,.28,.26,.25,.25,.27,.35,.55,.78,.9,.94,.96,.97,.96,.95,.93,.9,.86,.84,.8,.72,.6,.46,.36],
+  7:[.98,.98,.98,.98,.98,.97,.95,.92,.89,.87,.86,.86,.86,.86,.86,.87,.89,.92,.94,.96,.97,.98,.98,.98]};
 /** Is a parked car there at hour h? Each car keeps its own chance, so the same ones come and go. */
 export const presentAt=(car,h)=>{const t=HERE[car.park];if (!t) return true;const a=((Math.floor(h)%24)+24)%24,f=h-Math.floor(h);return car.chance<t[a]*(1-f)+t[(a+1)%24]*f;};
 let hourNow=12;

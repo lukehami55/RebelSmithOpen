@@ -111,7 +111,7 @@ function field(p,height,colour) {
   for (let y=0;y<S;y++) for (let x=0;x<S;x++) {
     const k=y*S+x,o=k*4,v=h[k],dx=(h[y*S+(x+1)%S]-h[y*S+(x+S-1)%S])*S/90,dy=(h[((y+1)%S)*S+x]-h[((y+S-1)%S)*S+x])*S/90,c=colour(v,x/S,y/S);
     ia.data.set([c[0],c[1],c[2],255],o);
-    im.data.set([128-Math.max(-1,Math.min(1,dx))*100,128-Math.max(-1,Math.min(1,dy))*100,0,255],o);
+    im.data.set([128-Math.max(-1,Math.min(1,dx))*100,128-Math.max(-1,Math.min(1,dy))*100,Math.max(0,Math.min(1,v))*255,255],o);
   }
   a.putImageData(ia,0,0);n.putImageData(im,0,0);
 }
@@ -122,8 +122,8 @@ const photographed=name=>p=>{
   if (bark && barkNormal) {
     a.drawImage(bark,0,0,S,S);
     n.drawImage(barkNormal,0,0,S,S);
-    // Keep the photo's normal, clear its transmission.
-    n.globalCompositeOperation='multiply';n.fillStyle='rgb(255,255,0)';n.fillRect(0,0,S,S);n.globalCompositeOperation='source-over';
+    // (Its blue is how high the bark stands there, 0 the bottom of a crack: materials.js RELIEF. The one of branches has none.)
+    if (name==='rough') {n.globalCompositeOperation='multiply';n.fillStyle='rgb(255,255,0)';n.fillRect(0,0,S,S);n.globalCompositeOperation='source-over';}
     return;
   }
   const f=noise(random,16),g=noise(random,64);
