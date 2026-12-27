@@ -2,7 +2,7 @@
 // distance with a fixed screen pattern, so nothing pops.
 import * as THREE from 'three';
 import {STRIDE} from '../core/packets.js';
-import {anyIn,cascadeAt,cascadeVersion,cascadesNow,innermost,mapOf,perCascade} from './cascades.js';
+import {anyIn,cascadeAt,cascadeVersion,cascadesNow,innermost,mapOf,perCascade,skipEmpty} from './cascades.js';
 import {joinChanges} from './caster-change.js';
 import {kin} from './kin.js';
 
@@ -300,6 +300,7 @@ export class Instancer {
         Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,renderOrder:part.renderOrder ?? 0});
         if (part.castShadow) perCascade(mesh,()=>this.kinds.get(kind));
         this.wholeFor(mesh,()=>this.kinds.get(kind));
+        if (part.castShadow) skipEmpty(mesh);
         this.scene.add(mesh);
         return mesh;
       })};
