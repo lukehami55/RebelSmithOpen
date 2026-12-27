@@ -663,6 +663,9 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
 // (Drives as they wear must know where their edge is: that is in the cover.)
 const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail',...(WORN?[]:['driveAsphalt','driveConcrete'])]);
 const LAID=new Set(['sidewalk','driveConcrete','driveAsphalt']);
+// How far off these still ask their tile's cover, and a little more: how near the lawn is (laid.js, 160 m), what stands on it (CONTACT, 90 m).
+// Beyond that the tiles need not be drawn apart (together.js).
+const REACH=WORN?180:110;
 
 // Ground-marks stores exact centres and reserved support codes. Never
 // interpolate these bytes across texels or apply them to a bridge above.
@@ -1005,7 +1008,7 @@ export function createGroundMaterials(textures) {
     material.customProgramCacheKey=()=>`ground:${shader}${lookKey()}`;
     material.name=`ground.${kind}`;
     // All that sets one tile's ground apart from another's (render/together.js).
-    if (source) material.own={look:material.name,uniforms};
+    if (source) material.own={look:material.name,uniforms,reach:LAID.has(kind)?REACH:undefined};
     return material;
   }
   const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,

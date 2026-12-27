@@ -45,6 +45,13 @@ const tell=o=>{if (o.holder) o.holder.sent=false;};
     THREE.BufferGeometry.prototype[name]=function(...a) {tell(this);return own.apply(this,a);};
   }
 }
+/** Does all of a tile's ground lie so far off that its shader no longer reads the tile's cover (material.own.reach, metres from the eye)? */
+export function beyond(own,x,z) {
+  const {reach}=own;
+  if (reach===undefined) return false;
+  const b=own.coverBox.value,dx=Math.max(b.x-x,x-b.x-1/b.z,0),dz=Math.max(b.y-z,z-b.y-1/b.w,0);
+  return dx*dx+dz*dz>reach*reach;
+}
 const EMPTY=new THREE.BufferGeometry(),PLAIN=new THREE.MeshBasicMaterial();
 
 export class Together {
@@ -150,7 +157,7 @@ export class Together {
       if (!look) this.looks.set(k,look=this.look(mesh,own));
     } while (own?.uniforms && !this.follow(look,own.uniforms.cover?.value));
     // The far country's arrays are let go of once sent: what is asked of them is kept.
-    const member={mesh,geometry:g,look,own:own?.uniforms ?? null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,buffers:[],dummy:null,arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
+    const member={mesh,geometry:g,look,own:own?{...own.uniforms,reach:own.reach}:null,material:mesh.material,size:g.index.array.BYTES_PER_ELEMENT,buffers:[],dummy:null,arrays:[],alone:0,looked:0,sent:false,z:0,turn:0,quiet:0,shelf:null,start:0,bytes:0,waits:false,shut:false,releasing:false,layout:null};
     const {members}=look,at=members.length*4,{center:c,radius}=g.boundingSphere;
     if (look.balls.length<at+4) {const b=new Float64Array(at*2+64),s=new Uint8Array(b.length/4);b.set(look.balls);look.balls=b;s.set(look.sent);look.sent=s;}
     look.sent[members.length]=0;
@@ -322,18 +329,18 @@ export class Together {
     const {gl,renderer,stats,open}=this,{proxy}=part,program=renderer.properties.get(material).currentProgram,render=renderer.info.render;
     const map=list[0].own && program?program.getUniforms().map:null,cover=map?.cover && map.coverBox?map:null,unit=cover?gl.TEXTURE0+cover.cover.cache[0]:0;
     // See-through sheets and the tiles' own grounds keep their turn (two may lie at one depth); the rest go shelf by shelf, the nearest one's first.
-    const turns=part.blend || Boolean(list[0].own);
+    const turns=part.blend || Boolean(list[0].own),at=cover?camera.matrixWorld.elements:null;
     stats.groups++;
     for (let i=0;i<list.length;i++) {
       const m=list[i],g=m.geometry,{arrays,shelf}=m;
       if (shelf && this.shelves.use) {
-        if (turns && open.length && open[0]!==shelf) this.unload(open,cover,unit,program);
+        if (turns && open.length && open[0]!==shelf) this.unload(open,cover,unit,program,at);
         if (!shelf.list.length) open.push(shelf);
         shelf.list.push(m);
         continue;
       }
-      if (open.length && turns) this.unload(open,cover,unit,program);
-      if (cover) this.dress(cover,m.own,unit);
+      if (open.length && turns) this.unload(open,cover,unit,program,at);
+      if (cover && !beyond(m.own,at[12],at[14])) this.dress(cover,m.own,unit);
       let k=0;
       while (k<arrays.length && arrays[k]!==program) k+=2;
       if (k<arrays.length) gl.bindVertexArray(arrays[k+1]);
@@ -354,15 +361,15 @@ export class Together {
         if (b>a) {gl.drawElements(gl.TRIANGLES,b-a,type,a*m.size);render.calls++;render.triangles+=(b-a)/3;stats.drawn++;}
       }
     }
-    if (open.length) this.unload(open,cover,unit,program);
+    if (open.length) this.unload(open,cover,unit,program,at);
     // As three left it; its own arrays are bound again before it draws (render/lean-draws.js).
     if (cover) this.dress(cover,list[0].own,unit);
     this.lean.away();
     list.length=0;
     if (scene) {proxy.geometry=EMPTY;proxy.material=PLAIN;}
   }
-  /** What lies on the shelves met so far. */
-  unload(open,cover,unit,program) {
+  /** What lies on the shelves met so far. Grounds with a cover each are drawn one by one; those too far off for it to be read go together, in their turn. */
+  unload(open,cover,unit,program,at) {
     const {gl,stats,shelves}=this,{render}=this.renderer.info;
     for (const shelf of open) {
       const {list}=shelf;
@@ -370,10 +377,11 @@ export class Together {
       for (let i=0;i<list.length;i++) {
         const m=list[i],{index,drawRange:{start,count}}=m.geometry,n=Math.min(start+count,index.count)-start;
         if (!(n>0)) continue;
-        if (cover) this.dress(cover,m.own,unit);
+        const near=cover && !beyond(m.own,at[12],at[14]);
+        if (near) {render.calls+=shelves.draw(shelf);this.dress(cover,m.own,unit);}
         shelves.put(shelf,m.start+start,n);
         render.triangles+=n/3;stats.drawn++;
-        if (cover) render.calls+=shelves.draw(shelf);
+        if (near) render.calls+=shelves.draw(shelf);
       }
       render.calls+=shelves.draw(shelf);
       list.length=0;
