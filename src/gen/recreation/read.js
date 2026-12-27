@@ -119,8 +119,10 @@ export function* readSteps(tile) {
     const obs=readPlayground(tile,p);
     if (obs) (/splash/.test(p.equipment ?? '')?out.splash:out.playgrounds).push(obs);
   }
-  out.playgrounds.push(...findPlay(tile,[...grounds,...every]));
-  out.blacktops=findBlacktops(tile,grounds,every);
+  const measured=findPlay(tile,[...grounds,...every]);
+  out.playgrounds.push(...measured);
+  const beds=measured.map(({shape})=>({...shape,box:boundsOf(shape.outer)}));
+  out.blacktops=findBlacktops(tile,grounds.concat(beds),every);
   yield;
   const pools=joinParts(v.pools.filter(near)).filter(p=>{
     const area=areaOf(p),[cx,cz]=centroid(p.outer);

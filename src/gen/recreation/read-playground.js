@@ -1,4 +1,5 @@
 // Read: a playground's safety surface, its secondary zones and the blobs that hint at equipment.
+import {pavement} from './recess-apron.js';
 import {recessPaint} from './read-games.js';
 import {playBeds,schoolSite} from './school-yard.js';
 import {depthInside,insideShape,meet,rectFrame,makeFrame,areaOf,lineDistance} from './geometry.js';
@@ -159,7 +160,8 @@ export function readPlayground(tile,p) {
     if (marked || yard && (school || yard.paved>.6) && (yard.pads.length || school && yard.paved>.68)) {
       base.finish='asphalt';
       base.beds=yard?.pads ?? [];
-      if (school) base.games=recessPaint(tile,base,look);
+      base.paved=pavement(tile,frame.x,frame.z,look.tone((u,v,i)=>inside[i] && look.ndvi[i]<.16 && Math.abs(look.rgb[3*i]-look.rgb[3*i+2])<26)?.l);
+      if (school) {base.school=true;base.games=recessPaint(tile,base,look);}
       for (const pad of base.beds) base.zones.push({shape:pad,finish:'woodchips-blond',name:'loose'});
     }
   }

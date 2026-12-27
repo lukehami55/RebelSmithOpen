@@ -1,7 +1,8 @@
 // Small playground games. A four-square has six bright runs, at the
 // same spacing on both axes. Parking bays and paths lack the middle cross.
+import {apron,pavement} from './recess-apron.js';
 import {patch} from './evidence.js';
-import {makeFrame,rectFrame,areaOf,insideShape,wholeBoxInside,depthInside,lineDistance,boxesOverlap,join} from './geometry.js';
+import {boundsOf,makeFrame,rectFrame,areaOf,insideShape,wholeBoxInside,depthInside,lineDistance,boxesOverlap,join} from './geometry.js';
 
 import {gamePaint} from './play-paint.js';
 import {oncePerPicture} from '../ground/pixels.js';
@@ -73,8 +74,9 @@ export function recessPaint(tile,obs,p) {
   const {frame:f,shape,beds,accessZones}=obs;
   const taken=[...beds,...accessZones.map(a=>a.shape)].map(a=>rectFrame(a.outer));
   const free=b=>wholeBoxInside(b,shape,.5) && !taken.some(q=>boxesOverlap(q,b,.65));
-  const games=[];
-  for (const mark of squareMarks(tile,f,p,true)) {
+  const games=obs.marks?.slice() ?? [];
+  taken.push(...games.map(g=>g.frame));
+  for (const mark of obs.marks?[]:squareMarks(tile,f,p,true)) {
     if (mark.score<13 || !free(mark.frame)) continue;
     games.push(mark);taken.push(mark.frame);
     if (games.length>=6) break;
@@ -82,7 +84,7 @@ export function recessPaint(tile,obs,p) {
   // Search open parts of the yard for bright arcs and stripes. Hold a
   // single small fallback game for a mapped but badly faded school apron.
   let faded=null;
-  const best=new Map();
+  const best=new Map(),rings=[];
   for (let u=-f.hu+3;u<f.hu-3;u+=2) for (let v=-f.hv+3;v<f.hv-3;v+=2) {
     const b=f.shift(u,v,2.5,2.5);
     if (!free(b)) continue;
@@ -94,21 +96,37 @@ export function recessPaint(tile,obs,p) {
       seen++;sum+=p.lum[k];
       if (Math.abs(d)>48) colour++;
       const diff=p.lum[k]-(p.lum[k-2]+p.lum[k+2]+p.lum[k-2*p.cols]+p.lum[k+2*p.cols])*.25;
-      if (diff>11) {bright++;if (Math.abs(Math.hypot(i,j)-4)<.7) edge++;}
+      if (diff>(obs.marks?6:11)) {bright++;if (Math.abs(Math.hypot(i,j)-4)<.7) edge++;}
     }
     if (seen<110 || sum/seen>223) continue;
     if (bright>=5 && bright<38 && !faded) faded={kind:'hopscotch',frame:b,wear:.55};
     if (bright<11) continue;
     const kind=colour>25?'map':edge>=9?'tetherball':edge>=6?'circle':'hopscotch';
+    if (obs.marks && edge>=6 && bright<36) rings.push({kind,frame:b,score:edge+.12*bright});
     const score=kind==='map'?colour:kind==='hopscotch'?bright:edge;
     if (score>(best.get(kind)?.score ?? 0)) best.set(kind,{kind,frame:b,score});
+  }
+  // A painted school court often has a row of tetherball rings. Let
+  // separate strong outlines survive, keeping only one per footprint.
+  let left=6;
+  for (const g of rings.sort((a,b)=>b.score-a.score)) {
+    if (!free(g.frame)) continue;
+    games.push(g);taken.push(g.frame);
+    if (!--left) break;
   }
   for (const g of best.values()) {
     if (!free(g.frame)) continue;
     games.push(g);taken.push(g.frame);
   }
-  const race=lanes(p,f,free);
+  const race=lanes(p,f,free,Boolean(obs.marks));
   if (race) games.push(race);
+  if (games.length>=3 && best.size>=2) {
+    // A long faded number line on open blacktop with smaller games.
+    for (const g of games) {
+      const space=g.frame.shift(0,g.frame.hv+2.1,5.7,1.1);
+      if (free(space)) {games.push({kind:'numbers',frame:space,wear:.54});break;}
+    }
+  }
   if (!games.length && faded) games.push(faded);
   return games;
 }
@@ -175,32 +193,51 @@ export function findBlacktops(tile,grounds,pitches) {
     const games=row(marks.filter(q=>clear(tile,s,q,blocked)));
     if (!games.length) continue;
     const patches=games.map(q=>{const r=q.d+1.5;return {outer:q.frame.rect(-r,-r,r,r),holes:[]};});
-    const regions=join(patches).map(p=>({...p,kind:'playground',finish:'asphalt'}));
-    out.push({kind:'pad',id:'games '+s.id,regions,paint:gamePaint(games),pieces:[],fences:[]});
+    let regions=apron(tile,s,games,blocked);
+    const paint=games.slice();
+    if (!regions.length) {
+      const finish=pavement(tile,games[0].x,games[0].z,null);
+      regions=join(patches).map(p=>({...p,kind:'playground',finish}));
+    }
+    for (const shape of regions) {
+      if (areaOf(shape)<300) continue;
+      const marks=games.filter(g=>insideShape(g.x,g.z,shape));
+      if (!marks.length) continue;
+      const a=marks[0].frame;
+      const [x,z,e,b]=boundsOf(shape.outer);
+      const [u,v]=a.local((x+e)/2,(z+b)/2);
+      const frame=a.shift(Math.round(u),Math.round(v),53,53),look=patch(tile,frame,53,53,STEP);
+      if (look) paint.push(...recessPaint(tile,{frame,shape,beds:[],accessZones:[],marks},look).slice(marks.length));
+    }
+    out.push({kind:'pad',id:'games '+s.id,regions,paint:gamePaint(paint),pieces:[],fences:[]});
   }
   return out;
 }
 
 // Parallel strokes a metre apart on a long clear strip. Require at least
 // three long responses, so a lone path edge cannot become running lanes.
-function lanes(p,f,free) {
+function lanes(p,f,free,marked) {
   let best=null;
-  for (let j=6;j<p.rows-6;j+=2) for (let i=14;i<p.cols-14;i+=6) {
-    const k=j*p.cols+i;
-    let good=0,sum=0;
-    for (let a=-4;a<=4;a+=2) {
-      const o=k+a*p.cols;
-      let line=0;
-      for (let t=-12;t<=12;t++) {
-        const r=o+t;
-        line+=Math.min(16,p.lum[r]-.5*(p.lum[r+p.cols]+p.lum[r-p.cols]));
+  for (const turn of marked?[0,1]:[0]) {
+    const along=turn?p.cols:1,across=turn?1:p.cols;
+    const w=turn?6:14,h=turn?14:6;
+    for (let j=h;j<p.rows-h;j+=turn?5:2) for (let i=w;i<p.cols-w;i+=turn?2:5) {
+      const k=j*p.cols+i;
+      let good=0,sum=0;
+      for (let a=-4;a<=4;a+=2) {
+        const o=k+a*across;
+        let line=0;
+        for (let t=-12;t<=12;t++) {
+          const r=o+t*along;
+          line+=Math.min(16,p.lum[r]-.5*(p.lum[r+across]+p.lum[r-across]));
+        }
+        if (line>(marked?28:52)) good++;
+        sum+=line;
       }
-      if (line>52) good++;
-      sum+=line;
+      if (good<4 || sum<(marked?176:290) || sum<=(best?.score ?? 0)) continue;
+      const frame=f.shift(p.u(i),p.v(j)).turn(turn).shift(0,0,6,2);
+      if (free(frame)) best={frame,kind:'lanes',score:sum};
     }
-    if (good<4 || sum<290 || sum<=(best?.score ?? 0)) continue;
-    const frame=f.shift(p.u(i),p.v(j),6,2);
-    if (free(frame)) best={frame,kind:'lanes',score:sum};
   }
   return best;
 }
