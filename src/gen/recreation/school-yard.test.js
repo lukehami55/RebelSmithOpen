@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeFrame,boundsOf} from './geometry.js';
+import {makeFrame,boundsOf,insideShape} from './geometry.js';
+import {apron} from './recess-apron.js';
 import {findBlacktops} from './read-games.js';
 import {assemble} from './assemble.js';
 import {planPlayground} from './plan-playground.js';
@@ -92,4 +93,27 @@ test('diagonal four-square neighbours survive partial imagery at a school bounda
   assert.equal(left.length,1);
   assert.equal(left[0].paint.length,14);
   assert.deepEqual(read(-1),left);
+});
+
+test('the painted apron reaches grass but stops at a measured bed and a building',()=>{
+  const tile=campus(x=>x<17?[135,135,135]:[75,122,76]);
+  const bed=item('playground',-2,9,9,18);
+  const [patch]=apron(tile,tile.vectors.grounds[0],[{x:0,z:0}],tile.vectors.nearBuildings.concat(bed));
+  assert.ok(insideShape(14,30,patch));
+  assert.ok(!insideShape(22,0,patch));
+  assert.ok(!insideShape(0,13,patch));
+  assert.ok(!insideShape(-25,5,patch));
+  assert.match(patch.finish,/^recess@/);
+});
+
+test('a roomy measured bed gets linked platforms in the same packet',()=>{
+  const tile=campus(()=>[95,112,144]);
+  tile.height=()=>1;
+  const shape=item('playground',-7,-6.5,7,6.5);
+  const deck=planPlayground({id:'deck',measured:true,frame:f.shift(0,0,7,6.5),shape,finish:'rubber-teal',home:[0,0],canopy:true});
+  const {meshes,colliders}=assemble([deck],tile);
+  assert.equal(meshes.length,1);
+  assert.ok(meshes[0].index.length/3>900);
+  assert.ok(meshes[0].position.every(Number.isFinite));
+  assert.equal(boundsOf(colliders[0].ring)[3],2.65);
 });
