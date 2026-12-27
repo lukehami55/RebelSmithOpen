@@ -31,7 +31,7 @@ const BIG={
 };
 const bigOf=r=>r.arid?BIG.dry:r.biome==='northwest'?BIG.wet:BIG[bookOf(r).name];
 const TALL=8; // metres: a tree with room for shrubs beneath
-const EAVES=2.4,UNDER=15,SILL=.95; // metres from a wall within which the edge of its roof is met, decimetres to which what is met there is a plant, and a window's sill
+const EAVES=2.6,UNDER=15,SILL=.95; // metres from a wall within which the edge of its roof is met, decimetres to which what is met there is a plant, and a window's sill
 const SIGHT=13; // metres from a street or its walk: beyond lies a back garden
 const SEEN=1.5; // returns to the square metre from which on the laser finds most shrubs
 
