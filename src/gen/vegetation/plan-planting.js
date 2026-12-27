@@ -324,7 +324,8 @@ function wayside(tile,{site},put) {
     if (!p || p.d>8.5 || p.d<Math.max(.3,p.wide*.8)) return;
     const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),open=dry && !(p.keep>0),past=p.d-(open?p.wide:Math.min(p.mow,p.keep-1.5)),thick=Math.max(0,Math.min(1,(drift-.42)/.2)),tall=Math.max(0,Math.min(1,past/1.4+.4));
     const odds=open?(.05+.5*thick)*Math.exp(-Math.max(0,p.d-p.wide-1.5)/2.6):(past<-.4?0:tall*(.03+.62*thick))*(1-.9*town);
-    if (random()>odds || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
+    // Past the strip the mower of the road takes, stalks stand in tall grass, never in somebody's short one.
+    if (random()>odds || p.d>5.5 && tile.coverAt?.(x,z)===CLASS.lawn || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
     // A clump is tallest in its middle and dies away to its rim; in salt and dust none of it is a garden's green.
     const k=(.26+.34*random()**1.6+.34*thick)*(tall?Math.min(1.25,.62+.16*Math.max(0,past)):.6),pale=Math.min(1,random()*.75+.4*p.thin),dead=random()<.07+.08*p.thin;
     // One kind of flower leads along a stretch.
