@@ -19,7 +19,7 @@ test('the file holds twelve bodies and stays small',()=>{
 for (const type of TYPES) test(`${type}: the forged body fits its numbers, its tiers fit each other, and its door comes off`,()=>{
   const spec=SPECS[type],near=buildBody(type,'near'),mid=buildBody(type,'mid'),low=buildBody(type,'low'),far=buildBody(type,'far');
   assert.ok(near.triangles<(spec.bus?7900:7700) && near.count<11500,`near ${near.triangles} ${near.count}`);
-  assert.ok(mid.triangles<(spec.bus?4950:forgedOf(type).whole?2550:1800),`mid ${mid.triangles}`);
+  assert.ok(mid.triangles<(spec.bus?4950:1800),`mid ${mid.triangles}`);
   if (!spec.bus) assert.ok(low.triangles<740 && far.triangles<500,`low ${low.triangles} far ${far.triangles}`);
   for (const s of [near,mid,low,far]) {
     assert.ok(s.p.every(Number.isFinite) && s.i.every(v=>v>=0 && v<s.count));

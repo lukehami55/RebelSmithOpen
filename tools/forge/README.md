@@ -21,6 +21,7 @@ bash one.sh cuvm                                   # a class of our own: all bod
 python spec.py cuvm && python respec.py ../../src/game/vehicles/specs.js cuvm   # its numbers into the game's table
 blender -b --factory-startup -P lift.py -- civil.glb out/schoolbus.npz '^school_bus'   # civil.glb '^taxi': oldsedan; passenger.glb '^SUV.Body': oldsuv
 python lifted.py schoolbus && bash tiers.sh schoolbus 7800 3000 # LEAST=.12 bash tiers.sh oldsedan 6900 1250 290 128, and oldsuv the same way with 400
+for n in oldsedan oldsuv; do PERM=Permissive WM=.1 WN=.04 node slimm.mjs out/${n}f.msh out/${n}hm.msh 1160; done # their middle bodies, at the weight of ours
 CAP=.3 WM=1 bash low.sh pickup "" 270 122          # both pickups: the light bumper stays whole; sedann: TOL=.045 LEAST=.12 CAP=.3 WM=.5 and 250 120
 python faras.py oldsuv cuvl                        # past 190 m the older SUV is the large crossover's skin, brought to its size
 node pack.mjs ../../public/assets/game/cars-r9.bin cuvm cuvs cuvl sedann hatch pickupn pickup minivan van sedan suv schoolbus
