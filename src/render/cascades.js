@@ -66,3 +66,23 @@ export function perCascade(mesh,sorting,inMap=null) {
   };
   mesh.onAfterShadow=()=>{mesh.count=whole;};
 }
+/**
+ * A list with nothing for a map is not drawn into it at all: three would bind its material and its buffers first and find no instance
+ * after. It asks whether a mesh is in a map's frustum before it sets anything up; the answer is the count the mesh's own
+ * onBeforeShadow leaves it, so what is drawn stays the same. Every other camera is told yes. Call it after the last change to that hook.
+ */
+export function skipEmpty(mesh) {
+  mesh.frustumCulled=true;
+  mesh.intersectsFrustum=frustum=>{
+    const {list}=held;
+    for (let k=0;k<list.length;k++) {
+      const shadow=list[k].light.shadow;
+      if (shadow.getFrustum?.()!==frustum) continue;
+      mesh.onBeforeShadow(null,mesh,null,shadow.camera);
+      const some=mesh.count>0;
+      mesh.onAfterShadow(null,mesh,null,shadow.camera);
+      return some;
+    }
+    return true;
+  };
+}

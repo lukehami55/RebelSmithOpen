@@ -26,7 +26,7 @@ import {splitDoor} from './doors.js';
 import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,hypot2,hypot3,smoothstep} from '../core/math.js';
-import {cascadeVersion,cascadesNow,innermost,perCascade,sunward} from '../../render/cascades.js';
+import {cascadeVersion,cascadesNow,innermost,perCascade,skipEmpty,sunward} from '../../render/cascades.js';
 
 // Traffic-only two-wheelers have no cabin, doors or four-wheel player
 // suspension. Keep parked packet indices and the garage list unchanged.
@@ -142,7 +142,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.count=0;mesh.visible=false;
     mesh.name='fleet';
-    if (castShadow) perCascade(mesh,()=>sorting,inMap);
+    if (castShadow) {perCascade(mesh,()=>sorting,inMap);skipEmpty(mesh);}
     // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
     if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};mesh.blank=()=>true;}
     cap=n;
