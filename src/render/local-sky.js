@@ -180,7 +180,7 @@ float porchShare(vec3 p,vec3 n,vec4 box) {
   float wall=max(0.,(e+sin(e)*cos(e))*.6366-.26)/.74,flat2=.6*sin(e)*sin(e);
   // The boards overhead have the lit lawn and the floor below them instead.
   // So has the wall, and the more the shallower the porch: a hood over a door is no cave.
-  float least=.07+.4*exp(-deep*.8),share=mix(mix(mix(least,1.,wall),.1+.9*flat2,clamp(n.y,0.,1.)),.3+.27*exp(-deep*.5),clamp(-n.y,0.,1.));
+  float least=.07+.4*exp(-deep*.8),share=mix(mix(mix(least,1.,wall),.1+.9*flat2,clamp(n.y,0.,1.)),.3+.65*exp(-deep*1.6),clamp(-n.y,0.,1.));
   // As high as the ceiling, .21 over the beam's foot. The roof itself lies in the open, and so does the face of the beam.
   return mix(1.,share,fade*t.a*smoothstep(-.32,-.23,rise-1.5*smoothstep(.2,.5,n.y)-.4*(1.-smoothstep(.2,.6,deep))));
 }
