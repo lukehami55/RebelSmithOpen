@@ -20,6 +20,7 @@ import {insideRing} from '../../world/clearance.js';
 import {isLoose,likelySurfaces} from './surface.js';
 import {pavementHalf} from './pavement-width.js';
 import {streetKerbs} from './street-kerbs.js';
+import {packed} from '../ground/parking-demand.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -153,6 +154,8 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const seen=pavementHalf(edge.points,imagery,measured,beside?.blocked),least=lanesHalf ?? 3.7,wide=seen==null?0:Math.min(Math.round(seen*2)/2,least+(least>6?1:3.8));   // two lanes each way are cut to fit already
     if (wide>=least+.5) {half=lanesHalf==null?wide:Math.max(half,wide);wideRead=true;max=Math.max(max,half);}
   }
+  // Where cars stand along both kerbs all day the photograph shows only the strip between them: such a street has room for its cars.
+  if (cls==='residential' && !oneway && !link && !isLoose(edge) && packed(density)>.5) half=Math.max(half,4.25);
   // A carriageway never reaches past the middle of its median.
   if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
   // Nor into the walls along it.
@@ -173,7 +176,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
   }
-  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<4.4) lanes=oneway?[1,0]:[1,1];
+  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<(cls==='residential'?5.6:4.4)) lanes=oneway?[1,0]:[1,1];
   let width=laneWidth;
   if (surveyed) {
     lanes=surveyed.lanes.slice();
@@ -181,8 +184,12 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
     const gap=(middle?.width ?? 0)/2;
     // A freeway's shoulders give way (to 1 m) before a surveyed lane does.
-    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
-    else {
+    if (oneway) {
+      lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
+      // Two lanes counted on a one-way street where homes stand shoulder to shoulder are the lane and its row of parked cars, unless there is
+      // room for two and for cars at both kerbs.
+      if (cls==='residential' && lanes[0]===2 && half<5.2 && !surveyed.turns && packed(density)>.5) lanes[0]=1;
+    } else {
       const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
     }
