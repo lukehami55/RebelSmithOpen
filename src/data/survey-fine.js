@@ -2,7 +2,7 @@ import {compute} from './evidence-work.js';
 // The 1 m survey itself, where a town stands on steps. The ground's lattice is two metres wide, and a garden wall and a mown bank look the
 // same in it; at one metre they part. Read only for tiles with such a step beside a street or a house, while the photographs are on the way.
 import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
-import {projectionOf} from './elevation.js';
+import {projectionOf,readsFor} from './elevation.js';
 import {abortableDelay} from './requests.js';
 import {hurried} from './hurry.js';
 
@@ -25,15 +25,18 @@ export function steps({bounds:[w,n],side,step,heights:y},vectors,[bw,bn,be,bs]) 
 /** {bounds, side, step:1, heights (NaN where the survey has none)} over a box, or null where no 1 m survey made the ground there. Throws where it does not answer. */
 export async function readFine(survey,source,bounds,origin,signal) {
   if (!survey?.filesOf || !/1 m/.test(source)) return null;
-  const haste=hurried(signal,bounds,{patience:7000,before:13}),until=haste.signal,context={signal:until,count(){}},side=bounds[2]-bounds[0]+1;
+  const haste=hurried(signal,bounds,{patience:7000,before:13}),until=haste.signal,context={signal:until,count(){}},side=bounds[2]-bounds[0]+1,geo=geoBounds(bounds,origin);
+  readsFor(until,geo);
   try {
     for (let attempt=0;;attempt++) try {
-      const urls=await survey.filesOf(source,canonicalBoxes(geoBounds(bounds,origin)),context);
+      const urls=await survey.filesOf(source,canonicalBoxes(geo),context);
       if (!urls.length) return null;
-      const heights=new Float32Array(side*side).fill(NaN);
-      for (const url of urls) {
-        const {reference}=await survey.image(url,until);
-        if (await fill(reference,bounds,side,heights,origin,until) && !heights.includes(NaN)) break;
+      const heights=new Float32Array(side*side).fill(NaN),part=async url=>fill((await survey.image(url,until)).reference,bounds,side,heights,origin,until);
+      // The seamless survey's files lie side by side: all at once. Those as flown lie over one another: the newest that holds the ground is enough.
+      if (/seamless/.test(source)) await Promise.all(urls.map(part));
+      else {
+        for (const url of urls.slice(0,3)) survey.image(url,until).catch(()=>{});
+        for (const url of urls) if (await part(url) && !heights.includes(NaN)) break;
       }
       return {bounds,side,step:1,heights};
     } catch (error) {

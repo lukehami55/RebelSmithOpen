@@ -26,6 +26,8 @@ function elevationOptions(bbox) {
 
 // Which ground a file read is for; the file reader passes only a signal along.
 const places=new WeakMap();
+/** Says which ground (degrees) the reads under this signal are for, so that the network worker puts the nearest first. */
+export const readsFor=(signal,geo)=>{places.set(signal,geo);};
 function boxOf(coordinates) {
   let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
   for (let i=0;i<coordinates.length;i+=2) {w=Math.min(w,coordinates[i]);e=Math.max(e,coordinates[i]);s=Math.min(s,coordinates[i+1]);n=Math.max(n,coordinates[i+1]);}
