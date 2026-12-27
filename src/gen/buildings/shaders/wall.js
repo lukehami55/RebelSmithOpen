@@ -196,7 +196,8 @@ ${LAPS?`    // No lap is ruled: boards lie a little high or low, gap here and ar
   // Weather: rain streaks, splash above the foundation, soft shade tucked under the roof.
   float streak=bNoise(vec2(p.x*1.9,p.y*.11+seed*43.));
   float head=max(0.,vWallA.x);
-  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),.8+.7*worn);
+  ${LAPS?'// Render is one skin, floated in a day: what clouds it is years, not the trowel.\n  float skin=code>1.5 && code<2.5 || code>5.5 && code<6.5?.3:1.;':''}
+  tone*=mix(1.,wallWeather(large,streak,p.y,head,px),${LAPS?'mix(.35,.8,step(.9,skin))':'.8'}+.7*worn);
   float under=exp(-head*2.05);
   float toe=1.-smoothstep(0.,.44,p.y);
   gAO=1.-.62*under-.26*toe;
@@ -206,7 +207,7 @@ ${LAPS?`    // No lap is ruled: boards lie a little high or low, gap here and ar
   gNm.xy+=(vec2(large,streak)-.5)*vec2(.07,.05);
   // Where the sun never dries it a wall is grown over from the foot up.
   float damp=smoothstep(.2,.9,-gN.z)*(1.-smoothstep(.1,1.6+1.2*streak,p.y));
-  diffuseColor.rgb=uneven(base*tone,p+seed*37.,px,.2)*mix(vec3(1.),vec3(.82,.9,.78),damp*.7);
+  diffuseColor.rgb=uneven(base*tone,p+seed*37.,px,.2${LAPS?'*skin':''})*mix(vec3(1.),vec3(.82,.9,.78),damp*.7);
   gNm=normalize(gNm);
 }
 `;
