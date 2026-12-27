@@ -69,5 +69,5 @@ export function planDeck({frame:f,shape,home,finish,id,canopy}) {
   }
   return {kind:'playground',id,measured:true,scheme,level:true,outline:shape,home,
     counts:{structure:1},regions:[{kind:'playground',...shape,finish}],pieces:[],paint:[],fences:[],
-    borders:finish.startsWith('woodchips')?[{ring:shape.outer,style:'timber'}]:[],build:make};
+    borders:finish.startsWith('woodchips')?[{ring:shape.outer,style:'timber',chips:true}]:[],build:make};
 }

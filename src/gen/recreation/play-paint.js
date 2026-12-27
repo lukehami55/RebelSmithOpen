@@ -1,8 +1,15 @@
 // Flat markings share the court paint packet, including its wear and tile cuts.
-export function gamePaint(games) {
+import {fixedOf} from '../../core/fixed.js';
+import {hashPoint} from '../../core/rng.js';
+
+export function gamePaint(games,origin) {
+  if (!games.length) return [];
+  const {x,z}=games[0].frame;
+  const wearAtSite=.1+.56*((hashPoint(...fixedOf(x,z,origin),170)%101)/100);
   const out=[];
-  for (const {kind,frame:f,wear=.26} of games) {
-    const line=(points,color='white',width=.139)=>out.push({points:points.map(([x,z])=>f.at(x,z)),width,color,wear});
+  for (const {kind,frame:f,wear=wearAtSite} of games) {
+    const recess=[f.x,f.z,Math.max(1,f.hu,f.hv)];
+    const line=(points,color='white',width=.139)=>out.push({points:points.map(([x,z])=>f.at(x,z)),width,color,wear,recess});
     const ring=(x,z,r,color)=>line(Array.from({length:33},(_,i)=>[x+r*Math.cos(i*Math.PI/16),z+r*Math.sin(i*Math.PI/16)]),color);
     const h=f.hu,v=f.hv;
     if (kind==='squares') {
