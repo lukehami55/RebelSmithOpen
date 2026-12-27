@@ -6,14 +6,14 @@
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
 // 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
-import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
+import {BRICK,LAPS,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec4 vFac;
 ${SUN_LOCAL}
 ${REVEAL}
-${WEATHERING}
+${WEATHERING}${LAPS?BRICK:''}
 ${WINDOW_LIGHT}
 `;
 const SURFACE=/* glsl */`
@@ -33,12 +33,14 @@ const SURFACE=/* glsl */`
   if (clad>.5 && clad<1.5) {
     // The same eight-inch module as the solid wall. Keep the joint readable
     // between windows, then fade the brick variation by two pixels a course.
-    vec2 size=vec2(.213,.0762),q=st/size;
+${LAPS?`    float mj,sunk;
+    wall=brickwork(st,fw,wall,seed,mj,sunk);gSun*=1.-.85*sunk;
+`:`    vec2 size=vec2(.213,.0762),q=st/size;
     q.x+=.5*mod(floor(q.y),2.);
     float keep=1.-smoothstep(.19,.5,max(fw.y/size.y,fw.x/size.x)),m=max(bLine(q.x,.05,fw.x*1.4/size.x),bLine(q.y,.14,fw.y*1.4/size.y));
     tone*=1.+(bHash(floor(q)+seed)-.5)*.5*keep;
     wall=mix(wall,vec3(.46,.435,.39),m*.79);
-    gRough=.92;
+`}    gRough=.92;
   } else if (clad>1.5 && clad<2.5) {
     vec2 q=st/vec2(max(1.2,bay),floorH);
     float m=max(bLine(q.x,.014,fw.x/max(1.2,bay)),bLine(q.y,.012,fw.y/floorH));
@@ -238,7 +240,7 @@ const SURFACE=/* glsl */`
       float f0=style>1.5 && style<4.5?mix(.16,.34,fract(seed*9.1)):.085;
       // One plane of coated glass catches the sky, even across suites.
       gF0=mix(.04,f0*(.92+.17*smoothstep(-.15,.7,V.y)),glass);
-      gSun=mix(1.,gsun,inside);
+      gSun=mix(gSun,gsun,inside);
       float lintel=glassSpandrel?0.:1.-smoothstep(.03,.20+reveal,hi.y-p.y);
       float jambEdge=ribbon?0.:1.-smoothstep(.035,.12+reveal,min(p.x-lo.x,hi.x-p.x));
       float recess=1.-step(.01,reveal)*max(.32*lintel,.22*jambEdge);
