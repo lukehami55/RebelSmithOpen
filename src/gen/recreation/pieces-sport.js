@@ -20,7 +20,7 @@ const pieces={
     backboard(m);
   },
   soccerGoal(m) {
-    const w=3.66,h=2.44,r=.06;
+    const w=3.66,h=2.44,r=.047;
     for (const s of [-1,1]) {m.post(s*w,0,0,h+r,r,WHITE,9);m.bar([s*w,h,0],[s*w,h,-.9],.03,WHITE,6);m.bar([s*w,h,-.9],[s*w,.03,-2],.03,WHITE,6);m.bar([s*w,.03,0],[s*w,.03,-2],.03,WHITE,6);}
     m.bar([-w,h,0],[w,h,0],r,WHITE,9);m.bar([-w,.03,-2],[w,.03,-2],.03,WHITE,6);
   },
@@ -216,8 +216,17 @@ const nets={
   net(add) {add([[-.5,0,0],[.5,0,0],[.5,1,0],[-.5,1,0]],[[0,0],[1,0],[1,1],[0,1]]);},
   soccerNet(add) {
     const w=3.66,h=2.44;
-    add([[-w,.02,-2],[w,.02,-2],[w,h,-.9],[-w,h,-.9]],[[0,0],[7.3,0],[7.3,2.7],[0,2.7]]);
-    add([[-w,h,-.9],[w,h,-.9],[w,h,0],[-w,h,0]],[[0,0],[7.3,0],[7.3,.9],[0,.9]]);
+    // The roof stays tied to the crossbar. The hanging back bows behind
+    // the side struts and gathers slightly along the ground.
+    const point=(t,j)=>{
+      const sag=4*t*(1-t),x=(2*t-1)*w;
+      return [[x,.02,-2],[x,1.06-.13*sag,-1.525-.31*sag],[x,h-.20*sag,-.9-.12*sag],[x,h,0]][j];
+    };
+    const v=[0,1.25,2.7,3.6];
+    for (let i=0;i<6;i++) for (let j=0;j<3;j++) {
+      const a=i/6,b=(i+1)/6;
+      add([point(a,j),point(b,j),point(b,j+1),point(a,j+1)],[[a*7.32,v[j]],[b*7.32,v[j]],[b*7.32,v[j+1]],[a*7.32,v[j+1]]]);
+    }
     for (const s of [-1,1]) {add([[s*w,0,0],[s*w,0,-2],[s*w,h,-.9],[s*w,h,0]],[[0,0],[2,0],[.9,2.44],[0,2.44]]);}
   },
   hockeyNet(add) {
