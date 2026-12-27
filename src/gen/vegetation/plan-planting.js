@@ -15,7 +15,7 @@ import {scrubRows} from './scrub.js';
 import {atWoodEdge,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
 import {woodsAt} from './woods.js';
-import {CLASS} from '../ground/cover.js';
+import {CLASS,wander} from '../ground/cover.js';
 
 function aboveLine(tile,x,z) {
   const h=tile.rawHeight?.(x,z) ?? tile.region.elevation;
@@ -25,6 +25,9 @@ function aboveLine(tile,x,z) {
 }
 
 export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
+
+// What the mower takes with the grass.
+const CUT=new Set(['bunchgrass','seedgrass','yucca','sagebrush','fern','goldenrod','lace','chicory','daisies','thornbrush','bramble','palmetto']);
 
 /** -> [{piece,x,z,yaw,sx,sy,sz,shade}]; bed outlines are added to `beds`. */
 export function planPlanting(tile,observations,trees=[],beds=[]) {
@@ -38,6 +41,9 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
         if (![14,24,81].includes(r.epa) || r.band!=='lowland') piece=piece==='creosote'?r.lon<-102?'sagebrush':'shrub':'bunchgrass';
       }
     }
+    // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js); its line wanders as cover.js draws it.
+    const strip=CUT.has(piece)?tile.verge?.at(x,z):null;
+    if (strip?.keep>0 && strip.d+wander(...fixedOf(x,z,tile.origin))<strip.mow+.4) return;
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
@@ -53,6 +59,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   brushLand(tile,observations,put);
   meadow(tile,observations,put);
   wayside(tile,observations,put);
+  fenceRow(tile,observations,put);
   if (aridity(tile,tile.bounds)!==false || tile.region.biome==='california') desertFloor(tile,observations,put);
   return pieces;
 }
@@ -290,9 +297,12 @@ function meadow(tile,{site,canopy},put) {
   const lead=t=>{let u=Math.min(.999,Math.max(0,(t-.22)/.56))*total;for (const [kind,share] of kinds) if ((u-=share)<=0) return kind;return 'seedgrass';};
   lattice(tile.bounds,1.45,101,(x,z,random)=>{
     const m=mown(x,z),margin=m>-7,drift=patches(tile,x,z,7,241),thick=Math.max(0,Math.min(1,(drift-.46)/.16));
-    if (m>1.2 || random()>(margin?.07+.7*thick:.012+.26*thick*thick)) return;
+    if (m>1.2 || random()>(margin?.012+.76*thick:.004+.27*thick*thick)) return;
     const cover=tile.coverAt(x,z);
-    if (cover!==CLASS.rough && cover!==CLASS.dry) return;
+    // On short straw a lone stalk stands like a potted plant: there only drifts.
+    if (cover!==CLASS.rough && !(cover===CLASS.dry && thick>.35)) return;
+    const strip=tile.verge?.at(x,z);
+    if (strip && strip.d<strip.mow+.4) return;
     if (site.cropAt(x,z) || site.lawnAt?.(x,z) || site.cutAt?.(x,z) || tile.scrub?.(x,z) || canopy?.seg.mask[canopy.grid.index(x,z)] || !site.free(x,z,.5,1.2) || localRegion(tile,x,z).arid) return;
     let piece=random()<.62?lead(patches(tile,x,z,15,251)):weighted(random,kinds);
     if (random()<(margin?.012:.02)) piece='shrub';
@@ -301,8 +311,9 @@ function meadow(tile,{site,canopy},put) {
   },anchorOf(tile.origin));
 }
 
-// Beside a road without a kerb: weeds that stand salt, grit and the mower's first pass, in clumps where the strip is thin, ragged into the
-// gravel. Low at its edge, higher where the grass behind it is let go.
+// Beside a road without a kerb. The grass there is one closed cover (ground/verge.js) and its blades are grass.js; here stand the stalks and
+// weeds over it: where the mower does not come, in drifts a few steps long that run together and rise away from the road, and else only
+// here and there one.
 function wayside(tile,{site},put) {
   const {verge,region}=tile;
   if (!verge) return;
@@ -310,17 +321,44 @@ function wayside(tile,{site},put) {
   const kinds=dry?[['bunchgrass',5],['sagebrush',2.4],['seedgrass',1]]:[['bunchgrass',1.7],['seedgrass',6],...(west?[['sagebrush',.8]]:[])],flowers=['chicory','lace','goldenrod'];
   lattice(tile.bounds,.85,103,(x,z,random)=>{
     const p=verge.at(x,z);
-    if (!p || p.d>6.5 || p.d<p.wide*.55) return;
-    const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),past=p.d-p.wide,thick=Math.max(0,Math.min(1,(drift-.47)/.15));
-    // Thickest where grit and grass meet; a turf that shows green to the paving is kept, and nobody's weeds stand in it.
-    const odds=(.045+.95*thick)*Math.min(1,.15+1.5*p.thin)*Math.exp(-Math.max(0,past-1.5)/2.6)*(past<0?.4:1)*(1-.9*town);
-    if (random()>odds || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
+    if (!p || p.d>8.5 || p.d<Math.max(.3,p.wide*.8)) return;
+    const town=mown?.town(x,z) ?? 0,drift=patches(tile,x,z,4.5,257),open=dry && !(p.keep>0),past=p.d-(open?p.wide:Math.min(p.mow,p.keep-1.5)),thick=Math.max(0,Math.min(1,(drift-.42)/.2)),tall=Math.max(0,Math.min(1,past/1.4+.4));
+    const odds=open?(.05+.5*thick)*Math.exp(-Math.max(0,p.d-p.wide-1.5)/2.6):(past<-.4?0:tall*(.03+.62*thick))*(1-.9*town);
+    // Past the strip the mower of the road takes, stalks stand in tall grass, never in somebody's short one.
+    if (random()>odds || p.d>5.5 && tile.coverAt?.(x,z)===CLASS.lawn || mown?.home(x,z)>0 || site.cropAt(x,z) || site.lawnAt?.(x,z) || !site.free(x,z,.3,1.2)) return;
     // A clump is tallest in its middle and dies away to its rim; in salt and dust none of it is a garden's green.
-    const k=(.24+.5*random()**1.8+.3*thick*thick)*(past<.4?.65:1)*Math.min(1.3,.8+.14*Math.max(0,past)),pale=Math.min(1,random()*.75+.4*p.thin),dead=random()<.07+.08*p.thin;
+    const k=(.26+.34*random()**1.6+.34*thick)*(tall?Math.min(1.25,.62+.16*Math.max(0,past)):.6),pale=Math.min(1,random()*.75+.4*p.thin),dead=random()<.07+.08*p.thin;
     // One kind of flower leads along a stretch.
     const piece=east && random()<.26?flowers[Math.max(0,Math.min(2,Math.floor((patches(tile,x,z,170,263)-.2)*5)))]:weighted(random,kinds);
     put(piece,x,z,{yaw:random()*6.28,sx:k*1.25,sy:k*(.75+.5*random()),sz:k*1.25,shade:.8+.3*random(),tint:dead?[.86,.66,.46]:[.97+.11*pale,.93-.03*pale,.82-.24*pale]});
   },anchorOf(tile.origin));
+}
+
+// Along the foot of a farm fence nobody mows: the grass of the year before stands between the wires, and at every third holding where it rains
+// birds have sown a hedge there, in stretches: brush of a man's height and more, closed to the ground, a young tree here and there.
+// (Boards stand about horses and houses, and are kept.)
+const HEDGED={arid:0,thorn:.4,high:.12,plains:.2,rain:.36};
+function fenceRow(tile,{site},put) {
+  const {region}=tile,mown=mownOf(tile.vectors,tile.bounds),thorn=thorny(region),high=region.lon<-104 && !rainy(region),arid=aridity(tile,tile.bounds)===true;
+  const share=HEDGED[arid?'arid':thorn?'thorn':high?'high':region.lon<-98?'plains':'rain'],[w,n,e,s]=tile.bounds;
+  const foot=arid || high?[['bunchgrass',4],['seedgrass',2],['sagebrush',1]]:[['seedgrass',7],['bunchgrass',1.6],...(region.lon>-100?[['goldenrod',1.3],['lace',.7]]:[])];
+  const brush=thorn?[['thornbrush',7],['sapling',1],['bunchgrass',1]]:high?[['shrub',3],['sagebrush',3],['whips',1]]:rainy(region)?[['bramble',7],['privet',2],['sapling',1]]:
+    [['thicket',4],['shrub',2.6],['bramble',2.2],[region.warm?'privet':'sumac',2.2],['whips',1.6],['greenbrier',1.2],['sapling',1.1],['vine',.8]];
+  for (const fence of tile.farmFences ?? []) {
+    const kept=/^(board|pipe)$/.test(fence.kind),hedged=!kept && (hashPoint(fence.seed,9,77)%4096)/4096<share;
+    for (const {a,b,gate} of fence.spans) {
+      if (gate) continue;
+      const l=Math.hypot(b[0]-a[0],b[1]-a[1]),ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l;
+      for (let t=.4;t<l;t+=.8) {
+        const px=a[0]+ux*t,pz=a[1]+uz*t;
+        if (px<w || px>=e || pz<n || pz>=s) continue;
+        const random=rng(hashPoint(...fixedOf(px,pz,tile.origin).map(v=>Math.round(v*4)),283)),drift=patches(tile,px,pz,9,281);
+        const set=(piece,side,o)=>{const x=px-uz*side,z=pz+ux*side;if (mown?.home(x,z)>0 || site.lawnAt?.(x,z) || !site.free(x,z,.35,2)) return;put(piece,x,z,{yaw:random()*6.28,...o});};
+        if (random()<(kept?.14:arid?.12:.34+.5*drift)) {const k=.42+.4*random()+.25*drift,pale=random();set(weighted(random,foot),(random()-.5)*.6,{sx:k*1.2,sy:k*(.85+.45*random()),sz:k*1.2,shade:.8+.25*random(),tint:[.98+.1*pale,.93,.82-.2*pale]});}
+        if (hedged && drift>.4 && random()<.42+1.2*(drift-.4)) {const piece=weighted(random,brush),k=(FORM_SIZE[piece][0]<1.4?1.25:.72)*(.75+.5*random())*(.8+.7*Math.min(1,(drift-.4)/.25)),v=.74+.18*random();set(piece,(random()-.5)*1.7,{sx:k*(.95+.2*random()),sy:k*(.8+.4*random()),sz:k,shade:.82+.22*random(),tint:[v*1.03,v*.98,v*.9],...(piece==='shrub'?{wild:true}:{})});}
+      }
+    }
+  }
 }
 
 export function desertPlant({epa,paletteCode=epa,elevation}) {

@@ -338,7 +338,7 @@ ${WORN?'      mixed.y*=mix(.4,1.,gRest); // what is thin fills up while it grows
       #endif
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
-    ${TURF_TONE?`cLawn=turfTone(cLawn,gRest);cDry=turfTone(cDry,gRest);cRough=turfTone(cRough,max(gRest,uWild.a));cForest=turfTone(cForest,1.);cCrop=turfTone(cCrop,1.);
+    ${TURF_TONE?`cLawn=turfTone(cLawn,gRest*step(-.5,gLot));cDry=turfTone(cDry,0.);cRough=turfTone(cRough,0.);cForest=turfTone(cForest,1.);cCrop=turfTone(cCrop,1.);
     `:''}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
     // as far off as nothing else is built of it (gen/rock/country.js).
@@ -1091,6 +1091,8 @@ export function createGroundMaterials(textures) {
         else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
       }
       if (cls===1 && edge<.3) cls=8;
+      // Grass that is let grow rises from the paving: lowest where salt and the wind of the traffic keep it down.
+      if (cls===2 && edge<2.6) cls=edge<1.1?9:10;
       if (classOnly) {
         // Whose lawn it is goes along with the class (gen/vegetation/grass.js): 16 and up, 48 to a class.
         const lot=data[c+3]-LOT;

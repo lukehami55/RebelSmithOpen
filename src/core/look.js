@@ -26,7 +26,7 @@ export function looks(search) {
 }
 export const look=looks(typeof document==='undefined'?'':globalThis.location?.search);
 /**
- * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, thin: its dry and worn places, lawn: turf at rest and the floor of woods; bark: wood in leaf time; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
+ * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, thin: its dry and worn places and the grass nobody waters, beside roads and in fields, which in photographs is about as light as the road before it, lawn: turf at rest and the floor of woods; bark: wood in leaf time; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
 export const TONES={bark:.8,leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:.8,thin:.95,road:.68,concrete:.6,paint:.76,cloud:.42};

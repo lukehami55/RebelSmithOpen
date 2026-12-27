@@ -134,6 +134,13 @@ export function createStreetscapePrototypes({make}) {
     for (const s of [-1,1]) {m.box(.42,.022,.035,s*.44,.011,-.14,IRON);m.box(.42,.022,.035,s*.44,.011,.14,IRON);m.box(.42,.022,.035,s*.44,.011,0,IRON);}
     m.torus(0,.012,0,.24,.025,IRON,{n:4,m:16});
   },140);
+  // Open earth in the walk before homes, inside a flush stone edge, heaped a little to the trunk.
+  put('street.treepit',m=>{
+    for (const s of [-1,1]) {m.box(1.3,.03,.09,0,.008,s*.8,CONCRETE);m.box(.09,.03,1.51,s*.605,.008,0,CONCRETE);}
+    const EARTH={c:'#4a3b2d'},rim=[[-.56,-.755],[.56,-.755],[.56,.755],[-.56,.755]],top=[[-.2,-.22],[.2,-.22],[.2,.22],[-.2,.22]];
+    for (let k=0;k<4;k++) {const n=(k+1)%4,[a,b]=[rim[k],rim[n]],[c,d]=[top[k],top[n]];m.sheet([[[a[0],.008,a[1]],[b[0],.008,b[1]]],[[c[0],.05,c[1]],[d[0],.05,d[1]]]],.004,EARTH);}
+    m.box(.4,.02,.44,0,.042,0,EARTH);
+  },140);
   put('street.shrub',shrub,200);
   put('aquatic.block',m=>{m.box(.44,.48,.43,0,.24,0,STEEL);m.box(.67,.08,.72,0,.53,0,{s:3,m:PLASTIC},{rx:.1});m.bar([-.2,.38,.28],[.2,.38,.28],.024,DARK);});
   for (const closed of [true,false]) put(closed?'aquatic.tube':'aquatic.flume',m=>flume(m,closed));
