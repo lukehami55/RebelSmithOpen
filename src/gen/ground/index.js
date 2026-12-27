@@ -22,7 +22,7 @@ import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
-import {buildWalls,gradeWalls,planWalls,wallStrips,withWalls} from '../roads/retaining.js';
+import {buildWalls,gradeWalls,planWalls,wallSlits,wallStrips,withWalls} from '../roads/retaining.js';
 import {jointGround,planJoints,reachOf} from '../roads/joints.js';
 import {planSpans} from '../roads/spans.js';
 import {generateRails,paintCrossings,paintRailLeadIns,planRails,railLayers,railWarnings} from '../rails/index.js';
@@ -335,7 +335,7 @@ export function* groundSteps(tile) {
   const push=packet=>{if (packet) meshes.push(packet);};
   const within=region=>clip.intersect(region,clip.rectRegion(bounds));
   // [region, material, cell, on roadway level]
-  const gutter=gutterRegion(regions,ramps);
+  const gutter=gutterRegion(regions,ramps),slits=walls.length?clip.polygonRegion(wallSlits(walls)):[];
   const layers=[
     [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
@@ -347,7 +347,7 @@ export function* groundSteps(tile) {
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
   for (const [region,material,cell,level] of layers) {
-    const local=within(region);
+    const local=slits.length && (material==='street' || material==='gutter')?clip.subtract(within(region),slits):within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {

@@ -104,7 +104,10 @@ export function curbPacket(region,bounds,field,material,skip=()=>false,surfaceAt
       if (span[0]>0) flush();
       for (let k=chain.length?1:0;k<=steps;k++) {
         const t=span[0]+(span[1]-span[0])*k/steps;
-        chain.push({...section(t),s:run+l*t});
+        const q={...section(t),s:run+l*t};
+        // Where a retaining wall crosses the outline the kerb goes on at the other level; it does not climb the wall.
+        if (chain.length && Math.abs(chain.at(-1).y-q.y)>.35) flush();
+        chain.push(q);
       }
       if (span[1]<1) flush();
       run+=l;

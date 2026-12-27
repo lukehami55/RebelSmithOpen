@@ -175,17 +175,21 @@ export function withWalls(field,walls) {
   return {...field,base:(x,z)=>field.base(x,z)+step(x,z),height:(x,z,roadway=false)=>field.height(x,z,roadway)+step(x,z)};
 }
 
-/** Strips the ground is cut along, so no triangle of it spans the step: the wall stands on them. */
-export function wallStrips(walls) {
+/** Strips along both faces that the ground is cut along, a slit between them: no triangle of theirs spans the step, and what does is inside the wall. */
+const SLIT=.02;
+const alongLine=(walls,from,to)=>{
   const out=[];
   for (const {line} of walls) for (let i=1;i<line.length;i++) {
     const a=line[i-1],b=line[i];
     if (a.taper<=0 && b.taper<=0) continue;
-    const h=THICK/2+.06,c=[[a.x-a.nx*h,a.z-a.nz*h],[b.x-b.nx*h,b.z-b.nz*h],[b.x+b.nx*h,b.z+b.nz*h],[a.x+a.nx*h,a.z+a.nz*h]];
+    const c=[[a.x+a.nx*from,a.z+a.nz*from],[b.x+b.nx*from,b.z+b.nz*from],[b.x+b.nx*to,b.z+b.nz*to],[a.x+a.nx*to,a.z+a.nz*to]];
     out.push({outer:c,holes:[],kind:'flat',finish:'concrete',box:c.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])});
   }
   return out;
-}
+};
+export const wallStrips=walls=>[...alongLine(walls,-THICK/2-.06,-SLIT),...alongLine(walls,SLIT,THICK/2+.06)];
+/** The slit itself: paving that a wall stands on (two pavements pinched together are drawn as one) is parted by it. */
+export const wallSlits=walls=>alongLine(walls,-SLIT,SLIT);
 
 /** Metres above a buried foot (40 cm down) and under the cap, a pair for each corner; in centimetres. */
 /** Added to the way under the top where a wall has no cap: barriers, parapets. */
