@@ -180,7 +180,7 @@ function parkedPaint(p,a,b,random) {
 // Order is the fleet's: sedan, hatch, suv, pickup, van, truck.
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
-const ENDS=[[2.37,-2.49],[2.1,-2.05],[2.47,-2.68],[2.78,-3.1],[2.62,-2.93]];
+const ENDS=[[2.36,-2.61],[2.17,-2.15],[2.47,-2.71],[2.79,-3.1],[2.62,-2.93]];
 const CURB_PLAY=[.11,.14,.078,.06,.06];
 /** An angled stall `long` m along the car: a body whose rear keeps inside the paint with its front bumper over the kerb (.3 m), drawn from those that fit. */
 // Mix by the destination the stall serves. Keep the same draw count and
