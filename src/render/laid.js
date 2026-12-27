@@ -94,7 +94,7 @@ void wornWalk(vec2 w,vec2 n,float range,inout vec3 by,inout vec3 over,inout floa
     float wild=.35+.65*old,sprout=smoothstep(.62-.22*wild,.74-.1*wild,gNoise(vec2(joint*3.7+seed,u*1.1+3.)))*(.35+.65*open);
     float tuft=sprout*ruled(near,.02+.05*gNoise(n*9.)*sprout,px)*(1.-fresh);
     float creep=.01+.09*wild*pow(gNoise(n*.8+seed),2.)+.06*(gNoise(n*8.)-.4)+.035*(gNoise(n*27.)-.5),rim=(1.-smoothstep(creep-.5*px-.012,creep+.5*px+.012,in_))*(1.-smoothstep(100.,160.,range));
-    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest.rgb,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
     over=mix(earth,grass,max(smoothstep(.3,.6,gNoise(n*3.3+5.)*.6+tuft*.4),0.));lay=max(tuft*.85,rim*.9);
   }
 #endif
@@ -130,7 +130,7 @@ void wornKerb(vec2 n,vec2 uv,float range,inout vec3 by,inout vec3 over,inout flo
   if (gHash(vec2(stick,57.))<.05+.12*old) by*=1.-.55*ruled(ds+.6+.9*q+(gNoise(vec2(y*17.,stick))-.5)*.16,.008,ps);
   // Behind it the cut along the lawn: earth, and grass that leans over. In the gutter: what the rain has left.
   float wild=gNoise(vec2(s*.9,17.))*.6+gNoise(vec2(s*6.1,19.))*.4,back=smoothstep(-py,py,y-(.3-.075*wild*wild*(.5+old))),toe=1.-smoothstep(-py,py,y-.075*washed(n)*(.35+wild));
-  vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+  vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest.rgb,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
   float weed=smoothstep(.6-.14*old,.75-.14*old,gNoise(vec2(floor(cut)*3.7,5.)))*ruled(ds,.03+.05*wild,ps);
   over=mix(earth,grass,max(back*smoothstep(.35,.6,gNoise(n*2.3)),smoothstep(.6,.72,gNoise(vec2(s*1.7,29.)))));
   // The bed in the gutter leans against its foot (washed(): one and the same on both sides of the joint).
@@ -195,7 +195,7 @@ void wornDrive(vec2 w,vec2 n,float range,bool tar,inout vec3 by,inout vec3 over,
       }
     } else by*=mix(vec3(1.),vec3(.9,.81,.7),(1.-smoothstep(.02,.2+.3*blot,in_))*close*(.5+.5*old));
     float creep=.01+.1*wild*pow(gNoise(n*.7+seed),2.)+.06*(gNoise(n*8.)-.4)+.035*(gNoise(n*27.)-.5),rim=1.-smoothstep(creep-.5*px-.012,creep+.5*px+.012,in_);
-    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
+    vec3 earth=mix(pal[4],pal[8],.3)*EARTH_TONE,grass=mix(pal[0],uRest.rgb,.45)*mix(.7,1.05,gNoise(n*13.))*GRASS_TONE;
     float ds=tar?9.:abs((s/3.-floor(s/3.+.5))*3.),sprout=smoothstep(.72-.2*wild,.8-.12*wild,gNoise(vec2(floor(s/3.+.5)*2.3+seed,u*.9)))*(1.-apron);
     float tuft=sprout*ruled(ds,.02+.05*gNoise(n*9.),px);
     over=mix(earth,grass,smoothstep(.3,.6,gNoise(n*3.3+5.)));lay=max(tuft*.8,rim*.9)*(1.-smoothstep(100.,160.,range));
