@@ -53,4 +53,6 @@ test('eaves differ from house to house within what was measured, and moulded hea
   const share=(year,k)=>of('homestead',{year}).filter(q=>q[k]).length/300;
   assert.ok(share(1900,'hood')>.2 && share(1900,'hood')<.4);
   assert.equal(share(1925,'hood'),0);
+  // The year the census table gives a street from before 1940.
+  assert.ok(share(1938,'hood')>.2);
 });

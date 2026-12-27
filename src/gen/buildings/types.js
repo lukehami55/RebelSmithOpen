@@ -180,8 +180,10 @@ function carpentry(type,look,h,seed,fix) {
   const C=CARPENTRY[type];
   if (!C) return;
   const has=k=>own()<(C[k] ?? 0),[hood,portal,recess,bow,vault,canted]=['hood','portal','recess','bow','vault','canted'].map(has),grand=own()<.45;
-  if (hood && h.year<1916) look.hood=grand?'pediment':'shelf';
-  if (canted && h.year<1916 && !look.bay) look.bay={storeys:1,at:'end',w:2.3};
+  // The census counts everything before 1940 as one and such a street reads 1938. What is of these types there is as old as they are.
+  const early=h.year<1916 || h.year>1935 && h.year<1940;
+  if (hood && early) look.hood=grand?'pediment':'shelf';
+  if (canted && early && !look.bay) look.bay={storeys:1,at:'end',w:2.3};
   if (portal) look.portal=grand?'pediment':'shelf';
   if (recess) look.recess=.55+own()*.35;
   if (vault) look.vault=grand?'round':'gable';
