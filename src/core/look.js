@@ -25,14 +25,15 @@ export function looks(search) {
 }
 export const look=looks(typeof document==='undefined'?'':globalThis.location?.search);
 /**
- * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, lawn: turf at rest and the floor of woods; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
+ * How much light a surface gives back under the street camera, against what its colour was drawn for (leafhue: how much of its colour a leaf keeps; needle: what evergreens have above other trees, brush: what shrubs have; green: turf that grows, thin: its dry and worn places, lawn: turf at rest and the floor of woods; bark: wood in leaf time; cloud is no longer used, the sky holds its own level): fitted to photographs once, for all of them
  * together (camera=street). Until the new look is on for everybody they stand here, not in the colours themselves. A tester may try others: &tone=leaf:.5,paint:.7
  */
-export const TONES={leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:1.25,road:.68,concrete:.6,paint:.76,cloud:.42};
+export const TONES={bark:.8,leaf:.74,leafhue:.8,needle:1.2,brush:1.2,lawn:.55,green:1.25,thin:.95,road:.68,concrete:.6,paint:.76,cloud:.42};
 export function tones(search,on=looks(search)) {
   const p=new URLSearchParams(search ?? ''),own=p.has('qa')?Object.fromEntries((p.get('tone') ?? '').split(',').map(t=>t.split(':')).filter(([k,v])=>k in TONES && Number.isFinite(parseFloat(v))).map(([k,v])=>[k,parseFloat(v)])):{};
   return Object.fromEntries(Object.entries(TONES).map(([k,v])=>[k,on.has('tone')?own[k] ?? v:1]));
 }
 export const tone=tones(typeof document==='undefined'?'':globalThis.location?.search);
-/** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest. '' or a function of GLSL. */
-export const TURF_TONE=tone.lawn===1 && tone.green===1?'':`vec3 turfTone(vec3 c) {return c*mix(${tone.lawn.toFixed(3)},${tone.green.toFixed(3)},smoothstep(0.,.14,(c.g-c.r)/max(c.g,1e-4)));}\n`;
+/** Turf, blades and ground alike: how light it is under that camera; what grows is lighter than what is at rest (rest, 0..1: a worn patch in a summer
+ *  lawn is no winter lawn). '' or a function of GLSL. */
+export const TURF_TONE=tone.lawn===1 && tone.green===1?'':`vec3 turfTone(vec3 c,float rest) {return c*mix(mix(${tone.thin.toFixed(3)},${tone.lawn.toFixed(3)},rest),${tone.green.toFixed(3)},smoothstep(0.,.14,(c.g-c.r)/max(c.g,1e-4)));}\n`;
