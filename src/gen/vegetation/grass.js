@@ -162,11 +162,11 @@ grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
 grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
-// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe; the rest of the
+// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe, less where all round it is green; the rest of the
 // straw comes with the autumn (below).
 if (grassKind==2) {
   grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
-  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed)));
+  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed))*mix(.4,1.,smoothstep(.02,.4,uRest.w)));
 }
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
@@ -280,7 +280,9 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
         else {at=Math.abs(r[0]+.5-ex)<=Math.abs(r[1]-.5-ex)?r[0]:r[1]-1;const dz=ez<r[2]?r[2]-ez:ez>r[3]?ez-r[3]:0,dx=at+.5-ex;d=dx*dx+dz*dz;}
         if (d<d2) {d2=d;best=r;line=at;}
       }
-      if (!best || d2>=L2 && n>=quota && performance.now()>=end || performance.now()>=stop) break;
+      if (!best || d2>=L2 && n>=quota && performance.now()>=end || (n || d2>=L2) && performance.now()>=stop) break;
+      // (Of what is owed a line is read however late it is: on a machine so busy that the time is gone before the first one the ground would stay bare,
+      // and a frame that read nothing owed means that nothing is.)
       let m;
       if (best[1]-best[0]>=best[3]-best[2]) {for (let i=best[0];i<best[1];i++) l.fill(i,line);m=best[1]-best[0];if (line===best[2]) best[2]++;else best[3]--;}
       else {for (let j=best[2];j<best[3];j++) l.fill(line,j);m=best[3]-best[2];if (line===best[0]) best[0]++;else best[1]--;}
