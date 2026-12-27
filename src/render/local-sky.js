@@ -105,7 +105,12 @@ export function createLocalSky(world,enabled=true) {
   };
 }
 
+// The picture holds whole metres, but the card reads its bytes as 0 to 1: with LOCAL_METRES 255 the heights are true, and walls and
+// crowns are met. Ground and panes were tuned with 1 (next to nothing is met); only the player's car asks for true ones so far.
 export const LOCAL_SKY=/* glsl */`
+#ifndef LOCAL_METRES
+#define LOCAL_METRES 1.
+#endif
 uniform sampler2D localHeights;
 uniform vec4 localBox;
 uniform float localLeaves;
@@ -125,7 +130,7 @@ vec2 localBlock(vec3 p,vec3 ray){
   for (int i=0;i<9;i++){
     vec2 q=uv+ray.xz*(localBox.w*travel);
     vec4 t=textureLod(localHeights,q,max(0.,float(i)*.32-.7));
-    vec3 h=t.rgb*vec3(255.,255.,1.)/max(.002,t.a); // the picture holds whole metres, the card reads bytes as 0 to 1
+    vec3 h=t.rgb*vec3(vec2(LOCAL_METRES),1.)/max(.002,t.a);
     float y=p.y-localBox.y+ray.y*travel;
     float span=min(h.r-y,y-h.g);
     float weight=smoothstep(-.8,.9,span)*smoothstep(.06,.74,t.a)*localFade(q);

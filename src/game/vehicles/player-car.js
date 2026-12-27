@@ -347,7 +347,7 @@ export function createPlayerCar(scene,assets) {
         s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDay=uDay;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
-          s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+LOCAL_SKY)
+          s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n#define LOCAL_METRES 255.\n'+LOCAL_SKY)
             .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
               #ifndef FLIP_SIDED
                 vec3 panelAt=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
