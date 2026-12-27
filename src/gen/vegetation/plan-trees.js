@@ -57,7 +57,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const thorny=palette.stand?.thorn>.4;
   const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy),seen=brushSeen(tile.lidar?.vehicles);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
-  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
+  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,most=Infinity,unmet=false,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -75,6 +75,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (!at && source==='lidar' && height>=6 && confidence>=.5 && inside(bounds,x,z)) orphans.push({x,z,radius,height});
     if (!at || !inside(bounds,at[0],at[1])) return;
     if (!surveyed && source!=='lidar' && site.cutAt?.(...at)) return;
+    // Where the mower goes no tree has come up since the survey.
+    const strip=unmet && tile.verge?.at(...at);
+    if (strip && strip.d<strip.mow+.5) return;
     const habitat=treeHabitat(tile,...at,undefined,source);
     if (!habitat) return;
     const local=habitat===tile.region?palette:paletteFor(habitat);
@@ -118,7 +121,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     if (finish==='blue' && !managed) finish='mid';
     if (species==='crimson') finish='mid';
     if (finish==='blue' && habitat.band!=='alpine' && habitat.band!=='subalpine' && SPECIES[species][0]==='spruce') {species='bluespruce';finish='mid';}
-    const limit=height?Infinity:ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome,leader:PINES.has(SPECIES[species][0]),pine:species==='ponderosa' && (habitat.paletteCode ?? habitat.epa)===9});
+    const limit=height?Infinity:Math.min(most,ceiling({radius,wooded,cramped,young,roof,biome:habitat.biome,leader:PINES.has(SPECIES[species][0]),pine:species==='ponderosa' && (habitat.paletteCode ?? habitat.epa)===9}));
     // Mesquite nobody planted stays brush: closed, low and wide.
     const brush=(native || sown) && !height && SPECIES[species][0]==='mesquite';
     // Woods are of all ages; a stand of one height reads as a plantation.

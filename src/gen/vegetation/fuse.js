@@ -3,8 +3,17 @@
 // which trees the survey never saw.
 import {Near} from './near.js';
 import {homesNear,likelyCrown} from './yard-crowns.js';
+import {SHRUB} from './shrub-size.js';
+import {beamsAt} from './wood-edge.js';
 
 const RECENT=2018;
+// What a tree can have become since the survey: planted as a sapling of nearly a metre's radius it is wider by a hand and higher by an ell a year. The
+// photographs are of 2022 to 2024: the last year counts, and a survey without a date for fifteen years old, so that in doubt the tree stays.
+const PHOTO=2024,UNDATED=2009,TALLER=.45,PLANTED=.9,WIDER=.18;
+// So many years let a cleared or planted ground stand as a young wood, and brush as trees.
+const REGROWN=6;
+// After so many the survey only speaks against what the photograph shows as grass too.
+const STALE=9;
 
 /** Share of a disc that reads as vegetation, ignoring cells in shade; null where nothing can be told. */
 export function support({grid,seg,layers},x,z,r) {
@@ -70,8 +79,9 @@ export function registration({grid,seg},crowns) {
 export function fuseCrowns(tile,canopy,lidar) {
   const read=lidar.filter(c=>c.height>=1.8);
   if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,hang:c.hang,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
-  const [sx,sz]=registration(canopy,read),crowns=[];
+  const [sx,sz]=registration(canopy,read),crowns=[],beams=beamsAt(tile.lidar?.vehicles),lines=wiresIn(read,beams);
   for (const c of read) {
+    if (lines.wires.has(c)) continue;
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
     // Bare branches over concrete contribute little to the aerial green
     // fraction. Keep convincing 3D crowns over a walk for the placement
@@ -94,6 +104,8 @@ export function fuseCrowns(tile,canopy,lidar) {
   // What the survey missed: planted since, or leafless and sparse when it flew.
   const ratio=heightRatio(crowns),trusted=seen>.55 && (tile.lidar?.year ?? 0)>=RECENT;
   const index=new Near(crowns),yard=(tile.lidar?.stats?.density ?? 0)>=1?homesNear(tile.vectors?.nearBuildings):()=>false;
+  const since=Math.max(1,PHOTO-(tile.lidar?.year || UNDATED));
+  const empty=since<REGROWN?[]:canopy.crowns.filter(c=>treeless(beams(c.x-sx,c.z-sz,reachOf(c))));
   for (const c of canopy.crowns) {
     if (split.has(c)) continue;
     const x=c.x-sx,z=c.z-sz;
@@ -104,10 +116,62 @@ export function fuseCrowns(tile,canopy,lidar) {
     if (yard(x,z) && !likelyCrown(canopy,c,c.x,c.z,index.some(x,z,(t,d)=>t.source==='lidar' && d<t.radius+1))) continue;
     const crown={x,z,radius:c.radius,aspect:c.aspect,yaw:c.yaw,height:null,conifer:c.conifer,look:c.look,finish:c.finish,solitary:c.solitary,source:'photo',
       confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
+    // Where the survey reached the ground and met nothing as high as a tree none stood then. A young wood may have come up since, no higher than its
+    // years allow; else it is the brush the survey met, or a small tree planted since. What is left is weeds, lawn or the shadow of a tree beside it.
+    const met=beams(x,z,reachOf(c));
+    if (met && (met.bare>.62 && lines.near.some(x,z,(t,d)=>d<t.radius+c.radius+1) || treeless(met,lit(canopy,c)))) {
+      const most=3.2+TALLER*since,brush=met.brush>=.035;
+      if (since>=STALE?!lawnLike(canopy,c):since>=REGROWN && sunlit(canopy,c) && (brush || youngWood(c,empty))) {crown.most=Math.max(most,brush?met.top+TALLER*since:0);crown.radius=Math.min(c.radius,crown.most*.6);}
+      else if (brush) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
+      else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) continue;
+      else {crown.most=most;crown.unmet=true;}
+    }
     crowns.push(crown);
     index.add(crown);
   }
   return crowns.map(shape).filter(Boolean);
+}
+
+const reachOf=c=>Math.max(2,Math.min(4,c.radius));
+/** Whether the survey met nothing tree-high in a square: at most one beam, or a few over many below (a wire, a branch from beside it). Fewer are
+ *  enough for a tree where the photograph shows leaves in the sun: a thin crown lets most beams through, and one that leans in the picture stands beside. */
+const treeless=(met,leaves=false)=>!!met && (met.high*met.n<=1 || met.n>=50 && met.high<(leaves?.04:.1));
+
+/** Mean roughness of the photograph within a crown. */
+function roughness({grid,seg},c) {
+  let sum=0,n=0;
+  for (let a=0;a<25;a++) {
+    const r=c.radius*.8*Math.sqrt((a+.5)/25),k=grid.index(c.x+Math.cos(a*2.4)*r,c.z+Math.sin(a*2.4)*r);
+    if (k>=0) {sum+=seg.rough[k];n++;}
+  }
+  return n?sum/n:0;
+}
+/** Smooth, or as light as the mown grass here and nearly so. (Within a closed stand a soft photograph shows crowns as smooth: there it has to be light.) */
+function lawnLike(canopy,c) {
+  const rough=roughness(canopy,c),light=c.luma/canopy.seg.lawn;
+  return light>.8 && rough<.13 && !(light<.86 && c.solitary<.45) || rough<.075 && c.solitary>=.45;
+}
+/** In the sun and no lighter than leaves: shade is dark in infrared. */
+const lit=(canopy,c)=>c.nir>canopy.seg.bright*.8 && c.luma<canopy.seg.lawn*.93;
+/** The same and grained like leaves, which a lawn is not; within a closed stand a soft photograph shows less of the grain. */
+const sunlit=(canopy,c)=>lit(canopy,c) && roughness(canopy,c)>=(c.solitary<.45?.045:.075);
+/** One of a closed stand of crowns the survey did not meet either: a patch of weeds or shade lies alone. */
+function youngWood(c,empty) {
+  if (!(c.solitary<.72)) return false;
+  let area=0;
+  for (const o of empty) if (Math.hypot(o.x-c.x,o.z-c.z)<15) area+=o.area;
+  return area>177;
+}
+
+/** The "crowns" that are the wires of a pole line: thin, hung high over open ground, four or more of them in one straight line. A tree with a clean stem
+ *  looks the same to the laser, but does not stand so. */
+function wiresIn(crowns,beams) {
+  const open=crowns.filter(c=>{if (!(c.height<16)) return false;const b=beams(c.x,c.z,reachOf(c));return b && b.bare>.62 && b.brush<.045;}),hung=open.filter(c=>c.hang>c.height*.66),wires=new Set();
+  for (const c of open) if (hung.some(a=>{
+    const dx=a.x-c.x,dz=a.z-c.z,d=Math.hypot(dx,dz);
+    return d>5 && d<45 && hung.filter(b=>b!==c && Math.abs((b.x-c.x)*dz-(b.z-c.z)*dx)<d*1.1 && Math.hypot(b.x-c.x,b.z-c.z)<45).length>=3;
+  })) wires.add(c);
+  return {wires,near:new Near([...wires])};
 }
 
 // Slim measured crowns lean conifer, wide low ones broadleaf.
