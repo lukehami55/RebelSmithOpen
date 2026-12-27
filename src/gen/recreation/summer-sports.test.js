@@ -135,5 +135,10 @@ test('a marked artificial pitch uses the same plane on both sides of a tile seam
   assert.equal(north.length,1);
   assert.deepEqual(pad(0,.005),north);
   assert.deepEqual(pad(0,.08),[]);
+  const bank=rise=>turfPad({bounds:[0,0,256,256],padded:[-64,-64,320,320],
+    rawHeight:(x,z)=>6+rise*Math.max(0,(Math.abs(f.local(x,z)[1])-27)/11)
+  },r.regions[0]);
+  assert.equal(bank(1.6).length,1);
+  assert.deepEqual(bank(3),[]);
   assert.ok(!planField({id:2,sport:'soccer',turf:false,seen:true,frame:f}).level);
 });
