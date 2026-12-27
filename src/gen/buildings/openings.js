@@ -74,7 +74,7 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=nul
       b.y[i*2+1]=-1-suite.id-512*(suite.layout ?? 0);
     }
   }
-  if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite);
+  if (type===OPEN.door || type===OPEN.doorLite || type===OPEN.sidelite) entryFittings(sink,F,s,y,w,type===OPEN.sidelite,depth>.3);
   // Where glass can break: a few positions per building are enough.
   if (sink.panes && sink.panes.length<48*3 && w*h>.5 && style%32<15) sink.panes.push(...F(s,y+h/2,0));
 }
@@ -113,8 +113,29 @@ export function dripTrim(b,F,l,r,low,high,depth,drop,colour,finish) {
   polygon(b,[a,c,g,f],scale(colour,.56),null,finish);
 }
 
+/** How high the moulded head of a window stands over its opening. */
+export const HEAD={shelf:.22,pediment:.24};
+// The head carpenters gave a window or a door before the first war: a flat frieze, a moulded shelf over it and, on the better
+// fronts, a low gable on the shelf. l, r: the outer edges of the casing.
+function cornice(b,F,l,r,y,kind,colour,x) {
+  const m=(l+r)/2,top=y+.13,up=.03+.075*(r-l),d=.07;
+  polygon(b,[F(l,y,.05),F(r,y,.05),F(r,top,.05),F(l,top,.05)],colour,null,x);
+  polygon(b,[F(l,y,0),F(l,y,.05),F(l,top,.05),F(l,top,0)],colour,null,x);
+  polygon(b,[F(r,y,.05),F(r,y,0),F(r,top,0),F(r,top,.05)],colour,null,x);
+  dripTrim(b,F,l-.07,r+.07,top,top+.07,.12,.01,colour,x);
+  if (kind!=='pediment') return;
+  const y0=top+.06,a=l-.05,c=r+.05;
+  polygon(b,[F(a,y0,d),F(c,y0,d),F(m,y0+up,d)],colour,null,x);
+  for (const [p,q] of [[a,m],[m,c]]) {
+    const yp=p===a?y0:y0+up,yq=q===c?y0:y0+up;
+    polygon(b,[F(p,yp-.012,d+.045),F(q,yq-.012,d+.045),F(q,yq+.034,d+.045),F(p,yp+.034,d+.045)],colour,null,x);
+    polygon(b,[F(p,yp+.034,d+.045),F(q,yq+.034,d+.045),F(q,yq+.034,0),F(p,yp+.034,0)],colour,null,x);
+    polygon(b,[F(p,yp-.012,d),F(q,yq-.012,d),F(q,yq-.012,d+.045),F(p,yp-.012,d+.045)],scale(colour,.6),null,x);
+  }
+}
+
 /** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
-export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false}) {
+export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false,head=null}) {
   const rowlock=kind==='rowlock',pane=sink.lastPane;   // rowlock: a masonry sill laid of bricks on edge
   if (rowlock) kind='sill';
   const address=sink.numberDoor;
@@ -126,6 +147,8 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
   if (kind==='none') return;
   const painted=(kind==='board' || !door) && paintCasing(sink,F,s,y,w,h,{kind,colour,width,door});
   const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.paint,FADE.trim],l=s-w/2,r=s+w/2;
+  // A moulded head is never saved on: with one window of a row going without, the front looks broken.
+  if (kind==='board' && head) cornice(b,F,l-width,r+width,y+h,head,colour,x);
   const index=b.indices,vertex=b.count;
   if (kind==='board') {
     const foot=door?y:y-.013;
@@ -138,7 +161,7 @@ export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034
     }
     polygon(b,[F(l-width,foot,0),F(l-width,foot,skin),F(l-width,y+h,skin),F(l-width,y+h,0)],colour,null,x);
     polygon(b,[F(r+width,foot,skin),F(r+width,foot,0),F(r+width,y+h,0),F(r+width,y+h,skin)],colour,null,x);
-    dripTrim(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,proud+.049,.006,colour,x);
+    if (!head) dripTrim(b,F,l-width-.015,r+width+.015,y+h,y+h+width+.015,proud+.049,.006,colour,x);
     if (!door) {
       dripTrim(b,F,l-width-.045,r+width+.045,y-.085,y-.002,proud+.095,.015,colour,x);
     }
@@ -190,9 +213,9 @@ export function layoutWindows(o) {
   const {faces,solids,front,random,old,floorsOf,anchors}=o,out=[];
   const wide=[.92,1.02,1.12][Math.floor(random()*3)],upperKind=random()<.55?OPEN.hung:random()<.5?OPEN.slider:OPEN.casement;
   const livingKind=random()<.5?OPEN.triple:OPEN.pair,W=o.win;
-  // The windows of a type: their kind says how wide, the type how tall.
+  // The windows of a type: their kind says how wide, the type how tall. drop: upper ones hang lower, for the heads over them.
   const sized=(name,k,fl)=>{
-    const h=Math.min(W.tall,k?1.55:1.9),head=fl.y+fl.head+(h>1.6 && !k?.12:0),one=W.w;
+    const h=Math.min(W.tall,k?1.55:1.9),head=fl.y+fl.head+(h>1.6 && !k?.12:0)-(k && !fl.dormer?W.drop ?? 0:0),one=W.w;
     const [style,w,tall]={hung:[OPEN.hung,one,h],pair:[OPEN.pair,one*1.82,h],triple:[OPEN.triple,Math.min(2.5,one*2.45),h],casement:[OPEN.casement,Math.max(1.15,one),h],slider:[OPEN.slider,1.5,Math.min(h,1.15)],picture:[OPEN.triple,2.55,1.5]}[name];
     return {style,w,y0:head-tall,y1:head};
   };

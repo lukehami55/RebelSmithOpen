@@ -83,6 +83,19 @@ function post(sink,F,c,o,foot,head,kind,style,seed) {
     box(t,capital,-1,1,head-.1,head,-1,1,style.trim,x,'u');
   }
 }
+/** The bent roof of a round portico: its skin, the moulded rim that follows the arc, and what shows of it from below. */
+function roundRoof(sink,F,a,b,depth,roof,style) {
+  const buf=sink.buf('bldgTrim'),paint=[FINISH.paint,0],m=(a+b)/2,H=(b-a)/2+LIP,crown=crownOf(a,b,roof),d=depth+LIP,n=10,at=i=>{const t=-H*Math.cos(Math.PI*i/n);return [m+t,roof.eave+crown(t)];};
+  for (let i=0;i<n;i++) {
+    const [s0,y0]=at(i),[s1,y1]=at(i+1);
+    polygon(buf,[F(s0,y0,d),F(s1,y1,d),F(s1,y1,0),F(s0,y0,0)],style.roof,null,[FINISH.metal,0]);
+    polygon(buf,[F(s0,y0-.15,d),F(s1,y1-.15,d),F(s1,y1,d),F(s0,y0,d)],style.trim,null,paint);
+    polygon(buf,[F(s0,y0-.15,0),F(s1,y1-.15,0),F(s1,y1-.15,d),F(s0,y0-.15,d)],scale(style.trim,.82),null,paint);
+  }
+  const [l,y]=at(0),[r]=at(n);
+  polygon(buf,[F(l,y-.15,0),F(l,y-.15,d),F(l,y,d),F(l,y,0)],style.trim,null,paint);
+  polygon(buf,[F(r,y-.15,d),F(r,y-.15,0),F(r,y,0),F(r,y,d)],style.trim,null,paint);
+}
 /** The walls a roof on posts still has over its beam: gable triangles and the ends of a shed. But not on the house's own wall. */
 function closeRoof(sink,place,roof,beam,style,seed,own) {
   const band=style.gable ?? {code:style.code,colour:style.wall};
@@ -96,6 +109,19 @@ function closeRoof(sink,place,roof,beam,style,seed,own) {
   }
 }
 
+const ROUND=.44,LIP=.14; // the rise of a round portico over half its width, and how far its roof stands out, m
+/** Height of a portico's roof over its eave, t from its middle: a gable, or the flat arc of a round one. */
+function crownOf(a,b,roof) {
+  const half=(b-a)/2;
+  if (!roof.round) return t=>roof.slope*Math.max(0,half-Math.abs(t));
+  const H=half+LIP,rise=H*ROUND,R=(H*H+rise*rise)/(2*rise);
+  return t=>Math.sqrt(Math.max(0,R*R-t*t))-R+rise;
+}
+/** The round ceiling of an arched portico between its beams: how wide it is, and its points from 0 to 1. */
+function vaultOf(a,b,beam,roof) {
+  const m=(a+b)/2,r=(b-a)/2-.34,y=beam-.24,rise=Math.min(r,roof.eave+crownOf(a,b,roof)(0)-.2-y);
+  return {m,r,at:t=>{const g=Math.PI*(1-t);return [m+Math.cos(g)*r,y+Math.sin(g)*rise];}};
+}
 export function frontPorch(sink,o) {
   const {p,place,face,F,s,y,style,grade,g,random=p.random}=o,d=p.design,q=d.porch,l=face.line;
   const [u0,v0,u1,v1]=q.rect,f=q.side;
@@ -137,9 +163,17 @@ export function frontPorch(sink,o) {
     const storey=(foot,beam,style2,gate)=>{
       for (const c of cols) post(sink,F,c,oc,foot,beam-.2,style2,style,p.seed);
       const thick=wide>.3?.3:.19;
-      box(buf,F,a,b,beam-.24,beam+.003,depth-thick,depth-.02,beamed,paint,'');
+      // An arched portico: the beam stops either side of the door and a round ceiling springs from it.
+      const vault=p.look?.vault && q.gable && roof && !q.deck && b-a>1.9?vaultOf(a,b,beam,roof):null;
+      if (vault) {
+        for (const [c0,c1] of [[a,vault.m-vault.r],[vault.m+vault.r,b]]) box(buf,F,c0,c1,beam-.24,beam+.003,depth-thick,depth-.02,beamed,paint,'');
+      } else box(buf,F,a,b,beam-.24,beam+.003,depth-thick,depth-.02,beamed,paint,'');
       for (const c of [a+.02,b-.14]) box(sink.near('bldgTrim',FADE.eave),F,c,c+.12,beam-.22,beam-.02,0,depth-.1,beamed,[FINISH.paint,FADE.eave],'b');
-      polygon(buf,[F(a,beam-.03,0),F(b,beam-.03,0),F(b,beam-.03,depth),F(a,beam-.03,depth)],mix(style.trim,rgb('#b9c3c2'),.5),null,paint);
+      const ceiling=mix(style.trim,rgb('#b9c3c2'),.5);
+      if (vault) for (let i=0;i<8;i++) {
+        const [s0,y0]=vault.at(i/8),[s1,y1]=vault.at((i+1)/8);
+        polygon(buf,[F(s0,y0,0),F(s1,y1,0),F(s1,y1,depth-.02),F(s0,y0,depth-.02)],ceiling,null,paint);
+      } else polygon(buf,[F(a,beam-.03,0),F(b,beam-.03,0),F(b,beam-.03,depth),F(a,beam-.03,depth)],ceiling,null,paint);
       if (!(q.railed || gate===null || y-g>.55)) return;
       const R={colour:q.style==='iron'?mix(style.trim,rgb('#2c2d2e'),.6):style.trim},half=.75;
       if (gate===null) railing(sink,F,a+inset,oc,b-inset,oc,foot,R);
@@ -164,7 +198,13 @@ export function frontPorch(sink,o) {
       else if (q.gable) {
         // The little pediment above the beam.
         const m=(a+b)/2,rise=roof.slope*(b-a)/2;
-        polygon(sink.buf('bldgWall'),[F(a,roof.eave-.03,depth),F(b,roof.eave-.03,depth),F(m,roof.eave+rise-.03,depth)],style.gable?.colour ?? style.wall,
+        if (p.look?.vault && b-a>1.9) {
+          // The gable or the round field over the arch, in slices from the arch up to the roof.
+          const v=vaultOf(a,b,under,roof),y0=roof.eave-.03,crown=crownOf(a,b,roof),top=t=>y0+crown(t-m);
+          if (roof.round) roundRoof(sink,F,a,b,depth,roof,style);
+          for (const k of [0,1]) {const c0=k?m+v.r:a,c1=k?b:m-v.r;polygon(buf,roof.round?[F(c0,y0,depth),F(c1,y0,depth),F(c1,top(c1),depth),F(c0,top(c0),depth)]:k?[F(c0,y0,depth),F(c1,y0,depth),F(c0,top(c0),depth)]:[F(c0,y0,depth),F(c1,y0,depth),F(c1,top(c1),depth)],style.trim,null,paint);}
+          for (let i=0;i<8;i++) {const [s0,h0]=v.at(i/8),[s1,h1]=v.at((i+1)/8);polygon(buf,[F(s0,h0,depth),F(s1,h1,depth),F(s1,top(s1),depth),F(s0,top(s0),depth)],style.trim,null,paint);}
+        } else polygon(sink.buf('bldgWall'),[F(a,roof.eave-.03,depth),F(b,roof.eave-.03,depth),F(m,roof.eave+rise-.03,depth)],style.gable?.colour ?? style.wall,
           (_,i)=>[[a,0],[b,0],[m,rise]][i],[.3,(style.gable?.code ?? style.code)*256+p.seed]);
       } else if (!roof.hipEnds) {
         // Close the ends of the shed.
