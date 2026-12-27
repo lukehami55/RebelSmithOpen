@@ -4,7 +4,7 @@ const CELL=4,STEEP=.17,LOW=.5,OFF=2.6;
 
 /** {bounds, x, z, y (Float32Array)} of last returns from bare ground within a few metres of a steep place in `bounds`; null where the heights could not be tied to the ground's. */
 export function stepPoints(points,ground,footprintAt,datum,bounds) {
-  if (datum.mode!=='dem' || !ground) return null;
+  if (!datum.level || !ground) return null;
   const [w,n,e,s]=bounds,cols=Math.ceil((e-w)/CELL),rows=Math.ceil((s-n)/CELL),steep=new Uint8Array(cols*rows),lift=new Float32Array((cols*2+1)*(rows*2+1)),wide=cols*2+1;
   for (let j=0;j<=rows*2;j++) for (let i=0;i<wide;i++) lift[j*wide+i]=ground(w+i*CELL/2,n+j*CELL/2);
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
@@ -19,5 +19,5 @@ export function stepPoints(points,ground,footprintAt,datum,bounds) {
     if (steep[Math.floor((z-n)/CELL)*cols+Math.floor((x-w)/CELL)] && footprintAt(x,z)<0) keep.push(i);
   }
   const pick=from=>Float32Array.from(keep,i=>from[i]);
-  return {bounds,x:pick(points.x),z:pick(points.z),y:pick(points.y)};
+  return {bounds,x:pick(points.x),z:pick(points.z),y:pick(datum.level)};
 }

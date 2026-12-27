@@ -84,5 +84,8 @@ function misfit({level,rise,wide,shift,before,behind},N) {
   return s/N;
 }
 
-/** How upright a step is: metres up per metre across, 0 where the ground says nothing plain. */
-export const upright=q=>!q || q.rise<.4 || Math.abs(q.before)>.35 || q.behind>.45 || q.behind<-.35 || q.err>.1+.05*q.rise?0:q.rise/Math.max(.3,q.wide);
+/**
+ * How upright a step is: metres up per metre across, 0 where the ground says nothing plain. The returns do not know a ramp narrower than a foot; a low
+ * wall is one all the same where they lie close to it.
+ */
+export const upright=q=>!q || q.rise<.4 || Math.abs(q.before)>.35 || q.behind>.45 || q.behind<-.35 || q.err>.1+.05*q.rise?0:Math.max(q.rise/Math.max(.3,q.wide),q.wide<.2 && q.rise>=.55 && q.err<.07?3.4:0);
