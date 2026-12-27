@@ -320,7 +320,12 @@ export function surfaceMaterial() {
           gBump=vec3(stone,0.,cluster)*.28;gRough=1.;
         } else if (code<.5) {                             // acrylic court
           c*=.92+.14*broad;c*=.95+.1*rFine(w*46.,px*46.);
-          c*=1.-.1*smoothstep(.62,.8,mid)*broad;
+          // Sun-bleached patches and occasional fine breaks in the coat.
+          float worn=smoothstep(.42,.69,broad);
+          c=mix(c,vec3(.28,.26,.23),.13*worn);
+          float seam=rFbm(w*.64+9.)-.5,aa=max(.001,fwidth(seam));
+          float width=min(.012,.008*aa/max(.002,px));
+          c*=1.-.52*worn*(1.-smoothstep(0.,aa+width,abs(seam)))*width/(width+aa)*(1.-smoothstep(.02,.09,px));
           gRough=.82;
         } else if (code<1.5) {                            // asphalt
           c*=.84+.26*broad;c*=.8+.4*rFine(w*55.,px*55.);
