@@ -21,7 +21,7 @@ function returns(g,i,j) {
 }
 
 function surface(tile,q) {
-  let total=0,paint=0,teal=0,rich=0,buff=0,shade=0;
+  let total=0,paint=0,highBlue=0,teal=0,rich=0,buff=0,shade=0;
   const c=[0,0,0];
   for (let j=-6;j<=6;j++) for (let i=-6;i<=6;i++) {
     const x=q.x+i,z=q.z+j;
@@ -30,6 +30,7 @@ function surface(tile,q) {
     if (v==null || v>.18) continue;
     if (b>r+42 && g>r+33) rich++;
     if (i*i+j*j<21 && (b-r>27 && b-g>8 && b>80 || r-g>32 && r-b>44 && r>122)) paint++;
+    if (i*i+j*j<21 && b-r>32 && b-g>13 && b>80) highBlue++;
     if (g<70) {shade++;continue;}
     if (b-r>16 && g-r>14 && b>=g-13) teal++;
     if (r-b>=12 && r>=g && g>b && g>=100) buff++;
@@ -37,6 +38,9 @@ function surface(tile,q) {
   }
   const rubber=teal>=42 && teal>total*.5 && (rich>=6 || paint>=3),wood=buff>=76 && q.score>=31 && q.park;
   if (shade>40 || !(rubber || total>=83 && (wood || paint>=5 && (buff>=35 || teal>=28)))) return null;
+  // Colour confined to the raised cluster (rather than a whole teal
+  // carpet) supports an overhead canopy.
+  q.canopy=paint>=28 && highBlue>=24 && teal<total*.65 && q.high>=8;
   return teal>buff?'rubber-teal':buff>38?'woodchips-blond':'rubber-black';
 }
 
@@ -82,7 +86,7 @@ export function findPlay(tile,known) {
     const frame=makeFrame(x,z,f.ux,f.uz,Math.min(8,f.hu+3.5),Math.min(7,f.hv+3.5));
     const {hu,hv}=frame,outer=frame.rect(-hu,-hv,hu,hv);
     out.push({id:'survey '+x+','+z,frame,home:[x,z],shape:{outer,holes:[]},area:4*hu*hv,region:tile.region,finish,
-      seen:true,measured:true});
+      seen:true,measured:true,canopy:q.canopy});
   }
   return out;
 }
