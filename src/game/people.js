@@ -147,7 +147,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       if (!on[i]) {if (from<0) from=i;i++;continue;}
       let j=i;while (j<=n && on[j]) j++;
       // A crossing: road between walk on both sides, no longer than 22 m.
-      if (from>=0 && j<=n && (j-i)*w.length/n<=22) {i=j;continue;}
+      // Over the lanes there, that is, and not along one.
+      if (from>=0 && j<=n && (j-i)*w.length/n<=22) {
+        const m=at[(i+j-1)>>1],lane=traffic.index.nearest(m[0],m[2],6,l=>!l.isLink),dx=at[j][0]-at[i-1][0],dz=at[j][2]-at[i-1][2];
+        if (!lane || Math.abs(dx*lane.dx+dz*lane.dz)<.75*hypot2(dx,dz)) {i=j;continue;}
+      }
       close(i-1);i=j;
     }
     close(n);
