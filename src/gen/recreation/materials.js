@@ -371,13 +371,31 @@ export function surfaceMaterial() {
           c*=.91+.34*chip+.33*fleck+.16*cluster+.038*varied+.05*(broad-.5);
           c*=1.+vec3(.07,.02,-.08)*(chip+cluster+.4*varied);
           gRough=1.;gBump=vec3(chip,0.,fleck)*.42;
+          // Overlapping, randomly turned splinters. A bevel on each long
+          // edge catches the sun. Fade on distance and projected footprint.
+          float detail=(1.-smoothstep(6.,12.,distance(vAt,cameraPosition)))*(1.-smoothstep(.009,.042,foot));
+          if (detail>0.) {
+            for (int layer=0;layer<2;layer++) {
+              vec2 grid=(layer==0?m*w:m*m*w)*vec2(13.,18.)+float(layer)*13.;
+              vec2 cell=floor(grid),local=fract(grid)-.5;
+              float r=rHash(cell),s=rHash(cell+17.);
+              vec2 axis=normalize(vec2(r-.5,.501-s));
+              vec2 q=mat2(axis.x,-axis.y,axis.y,axis.x)*local;
+              float edge=max(abs(q.x)-.29-.15*s,abs(q.y)-.09-.095*r+.07*q.x);
+              float mask=(1.-smoothstep(-.055,.02+foot*4.,edge))*detail;
+              c*=1.+mask*(.72*(s-.5)+.21*sign(q.y));
+              vec2 ridge=vec2(-axis.y,axis.x)*clamp(q.y*8.,-1.,1.);
+              gBump.xz+=ridge*mask*.32;
+            }
+          }
         } else if (code<8.5) {                            // poured rubber
           float s=rFine(w*95.,px*95.);
           c*=.9+.12*broad;c*=.84+.32*s;c*=.94+.1*rFine(w*7.,px*7.);
           gRough=.92;
         } else if (code<9.5) {                            // sand
-          c*=.9+.16*broad;c*=.9+.2*rFine(w*52.,px*52.);c*=.92+.14*rFine(w*9.,px*9.);
-          gBump=vec3(rFbm(w*4.)-.5,0.,rFbm(w*4.+31.)-.5)*.35*smoothstep(.12,.02,px);
+          float grain=(rFine(w*84.,px*84.)-.5)*(1.-smoothstep(5.,12.,distance(vAt,cameraPosition)));
+          c*=.9+.16*broad;c*=.9+.2*rFine(w*52.,px*52.)+.58*grain;c*=.92+.14*rFine(w*9.,px*9.);
+          gBump=vec3(rFbm(w*4.)-.5,0.,rFbm(w*4.+31.)-.5)*.35*(1.-smoothstep(.02,.12,px))+vec3(grain,0.,-grain)*.36;
           gRough=1.;
         } else if (code<10.5) {                           // synthetic turf
           c*=.9+.16*mid;c*=.7+.6*rFine(w*70.,px*70.);c*=.9+.2*rFine(w*13.,px*13.);
@@ -444,6 +462,14 @@ export function paintMaterial() {
         float keep=vWear<=0.?1.:mix(smoothstep(vWear-.25,vWear+.1,n),1.-vWear*.35,smoothstep(.1,.5,px));
         if (vWear>0. && keep<.3) discard;
         diffuseColor=vec4(vTone*(.94+.1*n),vCover);
+        if (vWear<0.) {
+          float wear=-vWear;
+          float close=1.-smoothstep(.075,.42,px);
+          float edge=smoothstep(wear-.18,wear+.06,n);
+          // Thin, warm white, with aggregate visible through the whole film.
+          float film=mix(max(.035,1.-1.37*wear),edge*(.98-.65*wear),close);
+          diffuseColor*=vec4(.91,.88,.81,film);
+        }
         // Trodden patches thin out raggedly toward their rim.
         if (vSoft>.001) {float m=rFbm(vAt.xz*2.3);diffuseColor=vec4(vTone*(.8+.4*rFine(vAt.xz*23.,px*23.)),clamp((1.-vSoft)*(.55+.9*m),0.,1.)*(1.-smoothstep(300.,480.,distance(vAt,cameraPosition))));}
         gRough=.85;

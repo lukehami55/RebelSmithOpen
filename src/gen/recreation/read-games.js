@@ -209,7 +209,7 @@ export function findBlacktops(tile,grounds,pitches) {
       const frame=a.shift(Math.round(u),Math.round(v),53,53),look=patch(tile,frame,53,53,STEP);
       if (look) paint.push(...recessPaint(tile,{frame,shape,beds:[],accessZones:[],marks},look).slice(marks.length));
     }
-    out.push({kind:'pad',id:'games '+s.id,regions,paint:gamePaint(paint),pieces:[],fences:[]});
+    out.push({kind:'pad',id:'games '+s.id,regions,paint:gamePaint(paint,tile.origin),pieces:[],fences:[]});
   }
   return out;
 }

@@ -1,4 +1,5 @@
 // Assemble: borders, pool coping and water, docks. Geometry that follows an outline.
+import {rng} from '../../core/rng.js';
 import earcut from 'earcut';
 import {samples} from '../../core/line.js';
 import {COLOURS,PATTERN,boundsOf} from './builder.js';
@@ -8,14 +9,31 @@ const owner=tile=>{const [w,n,e,s]=tile.bounds;return (x,z)=>x>=w && x<e && z>=n
 const clockwise=ring=>ringArea(ring)<0?ring:ring.slice().reverse();
 
 /** Timber or concrete edge round a play surface. */
-export function buildBorder({ring,style,access=[]},{build,tile}) {
+export function buildBorder({ring,style,access=[],chips=false},{build,tile}) {
   const own=owner(tile),timber=style==='timber',w=timber?.09:.075,top=timber?.16:.045;
+  // A few pockets of loose fill either side of the border. These quads
+  // share the timber draw and dissolve with the last of the chip relief.
+  const random=chips?rng(ring.length*71):null;
+  let spills=0;
   for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if (l<.05) continue;
     const n=Math.max(1,Math.round(l/2.4));
     for (let k=0;k<n;k++) {
       const p=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],q=[a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n],mx=(p[0]+q[0])/2,mz=(p[1]+q[1])/2;
+      if (random && spills<6 && l/n>1 && random()<.38) {
+        spills++;
+        for (let j=0;j<8;j++) {
+          const u=random()*.36-.18,v=(random()<.5?-1:1)*(.125+.22*random()**2);
+          const x=mx+((b[0]-a[0])*u-(b[1]-a[1])*v)/l,z=mz+((b[1]-a[1])*u+(b[0]-a[0])*v)/l;
+          const t=random()*Math.PI,dx=Math.cos(t),dz=Math.sin(t),r=.022+.031*random(),c=.6+.65*random();
+          if (!own(x,z) || access.some(w=>lineDistance(x,z,w.points)<w.half+.06)) continue;
+          const y=tile.height(x,z)+.011;
+          const at=(a,b)=>[x+dx*a-dz*b,y+.3*b,z+dz*a+dx*b];
+          build.quad(at(-r,.009),at(r,.013),at(r*.72,-.011),at(-r,-.008),
+            [[0,0],[1,0],[1,1],[0,1]],[.31*c,.19*c,.095*c],0,12);
+        }
+      }
       if (!own(mx,mz) || access.some(w=>lineDistance(mx,mz,w.points)<w.half+l/n*.5)) continue;
       const g=Math.max(tile.height(...p),tile.height(...q)),lo=Math.min(tile.height(...p),tile.height(...q));
       build.box(mx,mz,(b[0]-a[0])/l,(b[1]-a[1])/l,l/n/2+(timber?.04:0),w,lo-.25,g+top,timber?COLOURS.timber:COLOURS.concrete,timber?PATTERN.timber:PATTERN.stone,{fade:260});

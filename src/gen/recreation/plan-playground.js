@@ -404,6 +404,8 @@ function playSurface(obs,surfaces,access,scheme) {
   }
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.paved ?? obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
+  const borders=obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access,
+    chips:surfaces.some(z=>z.shape===b && /^woodchips/.test(z.finish))})):[{ring,style,access,chips:/^woodchips/.test(obs.finish)}];
+  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? [],obs.origin),borders,
     scheme,level:true,outline:shape,home:obs.home};
 }

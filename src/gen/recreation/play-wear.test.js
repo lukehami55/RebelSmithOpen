@@ -2,12 +2,69 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeFrame} from './geometry.js';
 import {planPlayground} from './plan-playground.js';
+import {gamePaint} from './play-paint.js';
+import {Paint} from './builder.js';
+import {buildBorder} from './build-edges.js';
+import {playWear} from './play-wear.js';
 import {playPieces} from './pieces-play.js';
 import {triangles} from './model.js';
 
 const f=makeFrame(0,0,1,0,16,12);
 const pad={frame:f,shape:{outer:f.rect(-16,-12,16,12),holes:[]},area:768,
   finish:'woodchips',zones:[],hues:{},blobs:[],mapped:[],region:{}};
+
+test('foot drag follows the rotated seats and stops at hard surfaces or a hole',()=>{
+  const points=[],paint={worn:q=>points.push(q)};
+  const bed={...pad.shape,finish:'woodchips'};
+  const fixture={pieces:[{kind:'play.swingBay',x:0,z:1,sx:1.25,yaw:Math.PI/2}],wear:.7,regions:[bed]};
+  playWear(fixture,paint);
+  assert.equal(points.length,2);
+  assert.ok(points.every(p=>Math.abs(p.x-.09)<1e-6 && p.strength>0 && p.strength<1));
+  assert.ok(Math.abs(points[0].z-2)<1e-6 && Math.abs(points[1].z)<1e-6);
+  bed.finish='rubber-black';playWear(fixture,paint);
+  assert.equal(points.length,2);
+  bed.finish='playsand';bed.holes=[f.rect(-.5,-.4,.5,.4)];
+  playWear(fixture,paint);
+  assert.equal(points.length,3);
+  assert.ok(Math.abs(points[2].z-2)<1e-6);
+});
+
+test('loose chips stay out of access strips and have only one owner across a tile edge',()=>{
+  const ring=pad.shape.outer,options={ring,style:'timber',chips:true};
+  const count=(bounds,extra={})=>{
+    const chips=[];
+    buildBorder({...options,...extra},{tile:{bounds,height:()=>0},build:{box(){},quad(...q){chips.push(q);}}});
+    return chips;
+  };
+  const all=[-20,-20,20,20],chips=count(all);
+  assert.ok(chips.length>0 && chips.length<=48);
+  assert.ok(chips.every(q=>q.at(-1)===12));
+  assert.equal(chips.length,count([-20,-20,0,20]).length+count([0,-20,20,20]).length);
+  assert.equal(count(all,{chips:false}).length,0);
+  assert.equal(count(all,{access:[{points:[...ring,ring[0]],half:.45}]}).length,0);
+});
+
+test('the faint approach to a ladder ends before a cut across the bed',()=>{
+  const points=[],paint={worn:q=>points.push(q)};
+  const bed={outer:pad.shape.outer,holes:[f.rect(-3,-6,3,-5)],finish:'woodchips'};
+  playWear({pieces:[{kind:'play.steelSlide',x:0,z:0,yaw:0}],wear:.7,regions:[bed]},paint);
+  const path=points.filter(q=>q.z<0);
+  assert.ok(path.length>1 && path.every(q=>q.z>-4));
+  assert.ok(points.at(-1).z>4 && points.at(-1).strength>path[0].strength);
+});
+
+test('school paint wears through at the middle and leaves ordinary sport lines alone',()=>{
+  const paint=new Paint({bounds:[-40,-40,40,40],height:()=>0});
+  const games=[{kind:'squares',frame:f.shift(0,0,2.5,2.5)}];
+  const lines=gamePaint(games);
+  assert.deepEqual(lines,gamePaint(games));
+  assert.notEqual(lines[0].wear,gamePaint([{kind:'squares',frame:f.shift(20,0,2.5,2.5)}])[0].wear);
+  for (const q of lines) paint.add(q);
+  const uv=paint.packet().uv.filter((x,i)=>i%2===0);
+  assert.ok(Math.max(...uv)<0 && Math.max(...uv)-Math.min(...uv)>.07);
+  paint.line({points:[[0,0],[0,2]],wear:.2});
+  assert.ok(Math.abs(paint.packet().uv.at(-2)-.2)<1e-5);
+});
 
 test('the galvanized row follows a measured beam, keeping four or six seat centres',()=>{
   for (const bays of [2,3]) {
