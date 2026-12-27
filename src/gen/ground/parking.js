@@ -242,8 +242,9 @@ export function curbAccess(vectors,blocked) {
  * built-up place one or two still stand on every other block (counted in aerials of a hundred streets);
  * where blocks are dense and have none it fills. Streets from before 1960, with a narrow drive or none to a house, are seldom without cars
  * (26 of 30 in open street photographs), and where the homes stand shoulder to shoulder both kerbs are full (see packed). What stands here is the night's: by day three in eight are out (fleet.js HERE). homes: [{x,z,drive}] near the tile.
+ * all: every legal bay, whoever stands there. fill: what the photograph shows of it (lots/street-cars.js).
  */
-export function curbStalls(edges,bounds,blocked,homes=[],origin=null,all=false) {
+export function curbStalls(edges,bounds,blocked,homes=[],origin=null,{all=false,fill=null}={}) {
   const out=[],CELL=40,bins=new Map();
   for (const h of homes) {const k=`${Math.floor(h.x/CELL)},${Math.floor(h.z/CELL)}`;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(h);}
   const around=(x,z)=>{
@@ -269,10 +270,12 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null,all=false) 
     for (const p of samples(edge.points,6.4)) {
       if (p.s<edge.trimA+9 || p.s>edge.length-edge.trimB-9) continue;
       const [n,drives,old]=around(p.x,p.z),rate=(old?.12+dense*.26:.015+dense*.045)+dense*.5*(1-(n?drives/n:0))**2*(n || edge.density>7?1:.3)+(old || drives*2<n?.5*full:0);
+      // Where the photograph shows more cars along here than the rule expects, so many; that it shows few says little under trees.
+      const seen=fill?.(p.x,p.z),most=seen?rate+seen.weight*Math.max(0,seen.share-rate):rate;
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);
-        if (!all && demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
+        if (!all && demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>most || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
         const way=edge.oneway?1:side;
         out.push({x,z,ox:x-p.dz*side*2.6,oz:z+p.dx*side*2.6,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true,full});
       }

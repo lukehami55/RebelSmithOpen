@@ -249,7 +249,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
   }
   if (!measured) for (const c of crowns) {
-    if (c.radius<SHRUB || !halo(c.x,c.z,4)) continue;
+    if (c.radius<SHRUB && c.source!=='yard' || !halo(c.x,c.z,4)) continue;
     if (index.some(c.x,c.z,(t,d)=>d<(t.radius+c.radius)*.45)) continue;
     push(c.x,c.z,{...c,radius:Math.min(c.radius*(c.solitary>.5?.96:1.1),8.5),wooded:c.solitary<.22,
       reach:Math.max(1.2,Math.min(6,c.radius*.95))});
