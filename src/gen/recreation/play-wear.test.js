@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {rng} from '../../core/rng.js';
 import {makeFrame} from './geometry.js';
 import {planPlayground} from './plan-playground.js';
+import {planStructure} from './plan-structure.js';
 import {gamePaint} from './play-paint.js';
 import {Paint} from './builder.js';
 import {buildBorder} from './build-edges.js';
@@ -86,6 +88,16 @@ test('metal chute preserves a measured slide axis and a coloured chute keeps the
   assert.ok(Math.abs(p.yaw-Math.PI/2)<1e-6);
   assert.ok(Math.abs(p.x+p.sz*4.18/2)<1e-6);
   assert.ok(planPlayground({...pad,mapped:[{...slide,hue:'red'}]}).pieces.some(q=>q.kind==='play.slideWave'));
+});
+
+test('generous sites connect high decks without adding a roof beneath shade',()=>{
+  for (let i=1;i<25;i++) {
+    const plan=planStructure({decks:5,linked:true,random:rng(i)});
+    assert.ok(plan.bridges.length);
+    assert.ok(plan.decks.filter(d=>d.roof).length>=2);
+    const shade=planStructure({decks:5,linked:true,shaded:true,random:rng(i)});
+    assert.ok(shade.decks.every(d=>!d.roof));
+  }
 });
 
 test('open chain ribbons, steel rows and metal slide fit existing visibility and geometry budgets',()=>{
