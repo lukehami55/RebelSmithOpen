@@ -35,7 +35,7 @@ export const SPECS={...BODY_SPECS,motorcycle};
 const MOVING_TYPES=[...TYPES,'motorcycle'];
 // in start, in end, out start, out end (metres from the camera)
 export const BANDS={near:[-2,-1,36,46],mid:[36,46,110,135],low:[110,135,190,220],far:[190,220,520,600]};
-export const PARKED_BANDS={near:[-2,-1,21,29],mid:[21,29,90,110],low:[90,110,190,220],far:BANDS.far};
+export const PARKED_BANDS={near:[-2,-1,24,26],mid:[24,26,90,110],low:[90,110,190,220],far:BANDS.far};
 const PARK_AS={sedan:'sedan',sedann:'sedan',coupe:'sedan',hatch:'hatch',cuvs:'cuvm',cuvm:'cuvm',cuvl:'cuvm',
   suv:'suv',boxy:'suv',minivan:'suv',pickup:'pickup',pickupn:'pickup',van:'van',truck:'truck'};
 const TIER_NAMES=Object.keys(BANDS);
@@ -754,6 +754,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   /** Wheels for one vehicle near the camera. */
   function pushWheels(car,into=null) {
     const {spec}=car,list=wheels[car.rim],m=car.matrix;
+    // Standing wheels disappear into the middle body's baked wheels.
+    // Carry the body origin in their unused spin channels so all four
+    // use the body's dither distance, even when seen end on.
+    if(car.fixed){spins[0]=m[12];spins[1]=m[13];spins[2]=m[14];}
+    else spins[1]=spins[2]=0;
     spins[3]=car.wear[3];
     let all=axlesOf.get(spec);
     if (!all) axlesOf.set(spec,all=wheelsOf(spec));
@@ -763,7 +768,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (car.lost>>index&1) continue;
       const w=all[k>>1],x=w[0],r=w[1],a=w[2],twin=w[3],side=k%2?-1:1;
       const angle=pose?.angle ?? car.wheelAngle,steer=pose?.steer ?? (k<2 && !spec.trailer?car.steer:0);
-      spins[0]=smoothstep(16,42,Math.abs(pose?.spin ?? car.spin));
+      if(!car.fixed)spins[0]=smoothstep(16,42,Math.abs(pose?.spin ?? car.spin));
       // Axle along x; the right-hand wheel is turned to face out, so it spins the other way.
       Q.setFromEuler(E.set(side>0?angle:-angle,steer+(side>0?0:Math.PI),0,'YXZ'));
       for (let d=0;d<(twin?2:1);d++) {

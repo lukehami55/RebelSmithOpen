@@ -30,7 +30,9 @@ test('a parked car and traffic share the close bodies and separate beyond them',
     return [t.near,t.mid,t.low,t.far].map(l=>l.count);
   };
   assert.deepEqual(at(18),[1,0,0,0]);
+  assert.deepEqual(at(23.9),[1,0,0,0]);
   assert.deepEqual(at(25),[1,1,0,0]);
+  assert.deepEqual(at(26.1),[0,1,0,0]);
   assert.deepEqual(at(38),[0,1,0,0]);
   assert.deepEqual(at(100),[0,1,1,0]);
   assert.deepEqual(at(120),[0,0,1,0]);
@@ -86,5 +88,27 @@ test('high quality extends traffic visibility without raising parked detail dist
   f.update(cam,0,0);
   assert.equal(t.mid.count,1);
   assert.equal(f.traffic[parked.type].low.count,0);
+  f.dispose();
+});
+
+test('all four parked wheels fade at the body origin in live and cached draws',()=>{
+  const scene=new THREE.Scene(),f=createFleet(scene),cam=new THREE.PerspectiveCamera(55,1,.1,900);
+  const [car]=f.addPacket({count:1,data:new Float32Array([12,2,-15,.4,1,1,1,0,.7,.1,.05,0])});
+  car.hidden=false;
+  for(const d of [25,13,12]){
+    cam.position.set(12,2,-15+d);
+    f.update(cam,0,0);
+    let count=0;
+    scene.traverse(m=>{
+      if(!m.material?.defines?.WHEEL)return;
+      const a=m.geometry.attributes.aWear.array;
+      for(let i=0;i<m.count;i++){
+        if(m.instanceMatrix.array[i*16+13]<-1e4)continue;
+        assert.deepEqual(Array.from(a.subarray(i*4,i*4+3)),Array.from(car.matrix.subarray(12,15)));
+        count++;
+      }
+    });
+    assert.equal(count,4);
+  }
   f.dispose();
 });
