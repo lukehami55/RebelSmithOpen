@@ -217,3 +217,17 @@ test('school pavement surrounds separate play beds, including across a tile boun
   assert.ok(Math.abs(g.regions.reduce((n,q)=>n+areaOf(q),0)-areaOf(p))<.1);
   assert.ok(planPlayground({...a,beds:[],zones:[]}).pieces.every(q=>!q.kind.startsWith('play.')));
 });
+
+test('adjacent tiles share the border and reserve only one playground layout',()=>{
+  const obs=readPlayground({region:{},vectors:{landmarks:[],grounds:[]}},pad());
+  const a=planPlayground(obs,{bounds:[-128,-256,128,0]});
+  const b=planPlayground(obs,{bounds:[-128,0,128,256]});
+  assert.deepEqual(a.regions,b.regions);
+  assert.deepEqual(a.borders,b.borders);
+  assert.deepEqual(a.paint,b.paint);
+  assert.deepEqual(a.pieces,[]);
+  assert.deepEqual(a.fences,[]);
+  assert.deepEqual(a.placed,[]);
+  assert.ok(b.pieces.length);
+  assert.deepEqual(b,planPlayground(obs));
+});

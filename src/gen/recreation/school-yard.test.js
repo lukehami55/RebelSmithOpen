@@ -117,3 +117,73 @@ test('a roomy measured bed gets linked platforms in the same packet',()=>{
   assert.ok(meshes[0].position.every(Number.isFinite));
   assert.equal(boundsOf(colliders[0].ring)[3],2.65);
 });
+
+function surveyBed() {
+  const tile=campus((x,z)=>Math.hypot(x,z)<8?[185,159,130]:[86,119,76]);
+  const n=96*96,g={bounds:tile.bounds,cols:96,rows:96,step:1,tall:new Uint8Array(n),car:new Uint8Array(n),bare:new Uint8Array(n)};
+  tile.lidar={vehicles:g};
+  tile.imagery.ndvi=(x,z)=>Math.hypot(x,z)<8?.04:.42;
+  g.bare.fill(1);
+  for (let x=45;x<=50;x++) for (let z=46;z<=49;z++) {
+    g.car[x+96*z]=1;
+    if (x%2===0 && z!==49) g.tall[x+96*z]=1;
+  }
+  return tile;
+}
+
+test('surveyed school grounds stop at road, fence and nearby homes, and need a roof',()=>{
+  const tile=surveyBed(),v=tile.vectors;
+  v.grounds=[];
+  assert.deepEqual(findPlay(tile,[]),[]);
+  tile.schools=[{x:-26,z:0}];
+  assert.equal(findPlay(tile,[]).length,1);
+  const line={points:[[-13,-40],[-13,40]],box:[-13,-40,-13,40]};
+  v.roads=[line];
+  assert.deepEqual(findPlay(tile,[]),[]);
+  v.roads=[];v.barriers=[line];
+  assert.deepEqual(findPlay(tile,[]),[]);
+  v.barriers=[];v.nearBuildings.push(item('house',11,-8,23,8));
+  assert.deepEqual(findPlay(tile,[]),[]);
+  v.nearBuildings=[];
+  assert.deepEqual(findPlay(tile,[]),[]);
+});
+
+test('a park point needs a measured surface and two height bands, even beside a path',()=>{
+  const tile=surveyBed(),v=tile.vectors,g=tile.lidar.vehicles;
+  v.grounds=[];
+  v.places=[{x:20,z:10,category:'park',confidence:.9}];
+  assert.equal(findPlay(tile,[]).length,1);
+  const flat=surveyBed();
+  flat.imagery.ndvi=()=>.04;
+  flat.imagery.color=(x,z,c)=>{c[0]=185;c[1]=159;c[2]=130;return c;};
+  assert.deepEqual(findPlay(flat,[]),[]);
+  g.tall.fill(0);
+  for (let x=46;x<50;x++) g.tall[x+96*45]=1;
+  g.car.fill(0);
+  for (let i=0;i<11;i++) g.car[46+i%4+96*(47+Math.floor(i/4))]=1;
+  assert.deepEqual(findPlay(tile,[]),[]);
+  const bare=surveyBed();
+  bare.imagery.ndvi=()=>.46;
+  assert.deepEqual(findPlay(bare,[]),[]);
+});
+
+test('a walk trims a safety apron without taking away a measured deck',()=>{
+  const tile=surveyBed();
+  tile.vectors.paths=[{points:[[-20,5],[20,5]]}];
+  const [bed]=findPlay(tile,[]);
+  assert.ok(bed.shape.outer.every(([x,z])=>z<=4.2));
+  assert.equal(planPlayground(bed).counts.structure,1);
+  tile.vectors.paths=[{points:[[-20,3],[20,3]]}];
+  assert.deepEqual(findPlay(tile,[]),[]);
+});
+
+test('near a boundary the measured pad fits fully inside or is left out',()=>{
+  const tile=surveyBed(),v=tile.vectors;
+  v.grounds=[item('schoolyard',-40,-40,40,4.5)];
+  const a=findPlay(tile,[]);
+  assert.equal(a.length,1);
+  assert.ok(a[0].shape.outer.every(([x,z])=>z<4.5));
+  assert.deepEqual(findPlay({...tile,bounds:[0,-256,256,0]},[]).map(q=>q.shape),a.map(q=>q.shape));
+  v.grounds=[item('schoolyard',-40,-40,40,1)];
+  assert.deepEqual(findPlay(tile,[]),[]);
+});
