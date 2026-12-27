@@ -257,7 +257,7 @@ vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
-float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
+float vegBright() {return mix(mix(${tone.bark.toFixed(2)},1.,step(.01,vegSticks)),float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -319,7 +319,9 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 #endif
   vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
 #ifdef VEG_GROWN
-  // The leaves before take the sky from those behind, down to a tenth of it; and what gets there has been through leaves or off them, so it has
+${look.has('deep')?`  // A trunk stands before one half of the sky; the crown's own was laid on it beside the probe's.
+  sky*=mix(.65,1.,max(vegLeaf,step(.01,vegSticks)));
+`:''}  // The leaves before take the sky from those behind, down to a tenth of it; and what gets there has been through leaves or off them, so it has
   // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
   float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
   vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
@@ -379,7 +381,7 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
 #endif
   // Bark is grey with a little brown in it, never the red-brown of its scans.
   vec3 bark=texel*mix(vec3(1.),tint,.15);
-  bark=mix(vec3(dot(bark,vec3(.2126,.7152,.0722))),bark,.5)*vec3(.66,.63,.6);
+  bark=mix(vec3(dot(bark,vec3(.2126,.7152,.0722))),bark,.5)*${tone.bark<1?'vec3(.68,.63,.575)':'vec3(.66,.63,.6)'};
   return mix(bark,leafy,leaf);
 }
 `;

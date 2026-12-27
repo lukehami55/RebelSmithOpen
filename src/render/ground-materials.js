@@ -338,7 +338,7 @@ ${WORN?'      mixed.y*=mix(.4,1.,gRest); // what is thin fills up while it grows
       #endif
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
-    ${TURF_TONE?`cLawn=turfTone(cLawn);cDry=turfTone(cDry);cRough=turfTone(cRough);cForest=turfTone(cForest);cCrop=turfTone(cCrop);
+    ${TURF_TONE?`cLawn=turfTone(cLawn,gRest);cDry=turfTone(cDry,gRest);cRough=turfTone(cRough,max(gRest,uWild.a));cForest=turfTone(cForest,1.);cCrop=turfTone(cCrop,1.);
     `:''}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
     // as far off as nothing else is built of it (gen/rock/country.js).

@@ -6,6 +6,7 @@ import {LAYER} from './layers.js';
 import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
+import {tone} from '../../core/look.js';
 
 export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
@@ -312,7 +313,11 @@ else {
   if (vSeason.z>=1.) diffuseColor.rgb=vegMossy(diffuseColor.rgb);
   // Bare trunks stand a little darker against the winter sky; no bole is one tone from root to fork.
   diffuseColor.rgb*=mix(.9,1.,vSeason.x)*(1.+.13*vegTone.y)${grove?'*vegCrack':''};
-}
+${grove && tone.bark<1?`  // Hands wide, darker and lighter: damp, algae and lichen. The scan itself read coarse, and by the height over the ground: the stem's own count starts anew at every length of it.
+  float vegMean=dot(textureLod(uAlbedo,vegUv,9.).rgb,vec3(.2126,.7152,.0722))+1e-3,vegStain=dot(textureLod(uAlbedo,vec3(vegUv.x+.37,dot((vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,vec3(.07,.27,.05)),vegUv.z),4.2).rgb,vec3(.2126,.7152,.0722))/vegMean-1.;
+  vegStain=clamp(vegStain*2.,-.32,.3);
+  diffuseColor.rgb*=(1.+vegStain)*mix(vec3(1.),vec3(.96,1.03,.88),saturate(-vegStain*2.4));
+`:''}}
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
@@ -373,7 +378,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-56'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-57'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
