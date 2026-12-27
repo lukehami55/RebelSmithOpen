@@ -24,6 +24,14 @@ export function clearSide(p,world,pt,side) {
   return side;
 }
 
+// Over a carriageway people step out, about 1.6 m/s.
+export const BRISK=1.6;
+function turnBack(p) {
+  p.speed=0;
+  if (p.joint) {p.path=p.joint.from;p.s=p.joint.s;p.dir=p.joint.dir;p.joint=null;}
+  p.dir=-p.dir;
+}
+
 // Resolve the real step as well. A path may go completely through a building,
 // so limit the lead of the path target and turn around at a closed end.
 export function clearStep(p,world,x,z,dt) {
@@ -35,13 +43,7 @@ export function clearStep(p,world,x,z,dt) {
     if (hit.nx*Math.sin(p.yaw)+hit.nz*Math.cos(p.yaw)<-.65) blocked=true;
   }
   p.blockTime=blocked?(p.blockTime ?? 0)+dt:0;
-  if (p.blockTime>.35) {
-    p.blockTime=0;p.speed=0;
-    if (p.joint) {
-      p.path=p.joint.from;p.s=p.joint.s;p.dir=p.joint.dir;p.joint=null;
-    }
-    p.dir=-p.dir;
-  }
+  if (p.blockTime>.35) {p.blockTime=0;turnBack(p);}
   // Never catch up to a changed route by teleporting sideways.
   const dx=p.x-x,dz=p.z-z,limit=(p.pace+.9)*dt;
   if (dx*dx+dz*dz>limit*limit) {
@@ -53,12 +55,12 @@ export function clearStep(p,world,x,z,dt) {
 
 // Sweep the next steps through each car's moving footprint. Include its tail
 // after the centre has passed and slow turns across the mouth of a slip lane.
-export function unsafeCrossing(p,vehicles,dx=Math.sin(p.yaw),dz=Math.cos(p.yaw)) {
+export function unsafeCrossing(p,vehicles,dx=Math.sin(p.yaw),dz=Math.cos(p.yaw),ahead=2) {
   for (const v of vehicles) {
     const x=p.x-v.x,z=p.z-v.z;
     if (Math.abs(p.y-v.y)>2 || x*x+z*z>45*45) continue;
     const c=Math.cos(v.yaw),s=Math.sin(v.yaw),vx=dx*p.pace-v.vx,vz=dz*p.pace-v.vz;
-    let enter=0,leave=2;
+    let enter=0,leave=ahead;
     for (let axis=0;axis<2;axis++) {
       const a=axis?x*s+z*c:x*c-z*s,b=axis?vx*s+vz*c:vx*c-vz*s,r=(axis?v.length:v.width)*.5+.48;
       if (Math.abs(b)<.001) {if (Math.abs(a)>r) leave=-1;}
@@ -87,7 +89,10 @@ export function waitAtCurb(p,world,traffic,vehicles,dt,dx,dz) {
       while (length<24 && world.groundAt(p.x+dx*(length+.65),p.z+dz*(length+.65),p.y+1)?.surface==='road') length+=.65;
       const intent=p.intent ??= {};
       intent.dx=dx;intent.dz=dz;intent.length=length+.65;
-      intent.permitted=traffic.canCross?.(p.x,p.z,dx,dz,intent.length,p.pace) ?? true;
+      const may=traffic.canCross?traffic.canCross(p.x,p.z,dx,dz,intent.length,p.pace,!p.joint):true;
+      intent.permitted=may===true;
+      // A road nobody walks over: back the way they came.
+      if (may===null) {turnBack(p);p.curb=false;p.crossing=p.intent=null;p.clearIn=0;p.curbAt=p.t+1.5;return false;}
     } else p.intent=null;
     p.curbAt=p.t+.15;
   }
@@ -96,7 +101,8 @@ export function waitAtCurb(p,world,traffic,vehicles,dt,dx,dz) {
   const permitted=intent.permitted;
   p.crossing=permitted?intent:null;
   p.watch=null;
-  const unsafe=unsafeCrossing(p,vehicles,dx,dz) || traffic.cars && unsafeCrossing(p,traffic.cars,dx,dz);
+  // Nobody steps out with a car this side of three seconds off.
+  const unsafe=unsafeCrossing(p,vehicles,dx,dz,3) || traffic.cars && unsafeCrossing(p,traffic.cars,dx,dz,3);
   if (!permitted || unsafe) p.clearIn=.32;
   else p.clearIn=Math.max(0,(p.clearIn ?? 0)-dt);
   return p.clearIn>0;
