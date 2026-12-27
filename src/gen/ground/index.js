@@ -16,6 +16,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,LIFT,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
+import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
@@ -61,6 +62,7 @@ import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
 import {planRock,standUp,buildRock} from '../rock/index.js';
+import {endAtRim} from './cliff-walks.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 // How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
@@ -137,6 +139,8 @@ export function* groundSteps(tile) {
   const rails=tile.railPlan=planRails(tile,network),joints=tile.joints=planJoints(structures);
   structures.joints=joints;
   tile.railBridges=rails?.bridges ?? [];
+  const buried=tile.dem?planUnderpasses(network.edges,[...tile.railBridges.map(b=>b.line),...network.edges.filter(e=>e.bridge && !e.foot).map(e=>e.points)],tile.rawHeight):[];
+  if (buried.length) digUnderpasses(buried,tile.dem);
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
@@ -259,6 +263,15 @@ export function* groundSteps(tile) {
     levelWalks(out,lattice,{edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:cellAt(footprintMask),ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area});
   });
   const field=withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls);
+  // A walk ends where the ground falls away steeper than anybody climbs.
+  const cliffs=endAtRim(tile,field,area);
+  if (cliffs) {
+    const outline=clip.polygonRegion(cliffs),off=clip.union(clip.intersect(regions.walk,outline),clip.intersect(regions.trail,outline)),bare=createGrid(area,RASTER,Uint8Array);
+    regions.walk=clip.subtract(regions.walk,outline);regions.trail=clip.subtract(regions.trail,outline);
+    regions.ground=clip.union(regions.ground,off);
+    fill(off,bare,1);
+    for (let i=0;i<bare.data.length;i++) if (bare.data[i] && (codes.data[i]===CODE.sidewalk || codes.data[i]===CODE.path)) codes.data[i]=0;
+  }
 
   yield;
   const paved=createGrid(area,RASTER,Uint8Array);
@@ -277,11 +290,11 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
-  // Bare rock stands clear of what people have built: a steep step there is a wall.
+  // Bare rock stands clear of what people have built: a steep step there is a wall. (Nor does a face stand up beside a kerb: the strip behind one is made ground.)
   const walled=createGrid(area,1,Uint8Array);
   if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
   const wall=cellAt(walled);
-  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.max(sure,Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-(sure?2:1.6))/(sure?2:1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();
