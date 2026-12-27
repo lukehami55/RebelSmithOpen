@@ -24,25 +24,30 @@ SKIES={
  'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
  # a second day of the same kind (sky-kinds.js takes one or the other)
  'broken2':('farm_field',.42,(.85,1.03,1.05),(.97,1.0,1.0),1),
+ 'broken1':('sunflowers',1.04,(.80,.98,1.22),(.98,.98,1.09),1),
  'high2':('aristea_wreck',.48,(1.5,1.3,1.0),(.97,1.0,1.0),1),
  'grey2':('citrus_orchard_road',.55,(1.0,1.0,1.0),(1.0,1.0,1.0),1),
 }
 # low cloud at sunset and with holes in it, made a grey day's: how much of its colour is drawn out
 DRAIN=dict(grey2=.85)
 # cloud that is made to tell dark from light more than its picture does (relief, sky-kinds.js) shows the blocks of a coarse file
-FINE=dict(grey1=96,grey2=93)
+FINE=dict(grey1=96,grey2=93,broken1=92,broken2=92)
 # a sun just over the horizon leaves a smear on the cloud before it: the same rows from so many degrees beside it are laid over that
 BESIDE=dict(grey2=-32)
 # how much of the wide difference between its bright side and its dark one is taken out before the highlights are rolled off: else the cloud
 # about a hidden sun comes out as one blank white field, while the panorama has it all
 LEVEL=dict(grey2=.8)
-# a hole as wide as a street's whole view would leave it a blank sky: cloud from elsewhere at the same height is laid over it, with a wide soft edge
-# (middle: degrees round from the sun, degrees up; half its width and height; how far round the cloud is taken from)
-HOLE=dict(grey2=(30,21,36,12,-115))
+# a hole as wide as a street's whole view would leave it a blank sky, and toward the sun a broken sky has only small dark clouds before a pale one:
+# cloud from elsewhere is laid over it, with a wide soft edge (middle: degrees round from the sun, degrees up; half its width and height; how far
+# round the cloud is taken from; seen from how much further off, and turned about: else the same clouds stand there twice)
+HOLE=dict(grey2=(30,21,36,12,-115,1,0),broken1=(0,10,48,30,72,1.2,0),broken2=(0,12,46,28,62,1.5,1))
+# the same field of cloud seen from further off, by so much: a street shows the lowest fifteen degrees of the sky, and there the panorama has only
+# single small clouds; the great joined ones with their torn bright rims hang far above it. Cloud lies on a level, so nothing is bent by it
+FIELD=dict(broken1=2.4,broken2=2.4)
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
 # with cloud about, the air between is damp and paler
-PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
+PALE=dict(broken1=(.7,.92,1.08),fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 
@@ -53,8 +58,16 @@ def read(path):
  y,x=np.unravel_index(cv2.GaussianBlur(u.sum(-1),(0,0),2).argmax(),u.shape[:2])
  return np.roll(u,u.shape[1]//2-x,1),(.5-(y+.5)/(2*n))*180
 
-def make(src,gain,air,cloud,white,deepest=DEEP,drain=0,beside=0,level=0,hole=None):
+def further(u,s):
+ "the cloud of a sky as it stands s times as far off, on its level"
+ n,w=u.shape[:2];e=np.pi/2*(1-(np.arange(3*n)+.5)/(3*n));y=((1-np.arctan2(s*np.sin(e),np.cos(e))/(np.pi/2))*n-.5).astype(np.float32);q=w//4
+ return np.concatenate([cv2.resize(cv2.remap(u,np.tile(np.arange(k,k+q,dtype=np.float32),(3*n,1)),np.repeat(y[:,None],q,1),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE),(q,n),interpolation=cv2.INTER_AREA) for k in range(0,w,q)],1)
+
+def make(src,gain,air,cloud,white,deepest=DEEP,drain=0,beside=0,level=0,hole=None,field=1):
  u,sun=read(src);n,w=u.shape[:2]
+ if field!=1:
+  u=further(u,field)
+  sun=float(np.degrees(np.arctan(np.tan(np.radians(sun))/field)))
  if level:
   low=cv2.resize(np.minimum(u*gain@LUM,8),(512,128),interpolation=cv2.INTER_AREA);low=np.log(np.pad(np.pad(low,((60,60),(0,0)),'edge'),((0,0),(100,100)),'wrap')+1e-3)
   low=cv2.GaussianBlur(low,(0,0),11)[60:-60,100:-100];u=u*cv2.resize(np.exp((low.mean()-low)*level),(w,n),interpolation=cv2.INTER_CUBIC)[...,None]
@@ -71,8 +84,8 @@ def make(src,gain,air,cloud,white,deepest=DEEP,drain=0,beside=0,level=0,hole=Non
   over=((1-step(np.radians(9),np.radians(17),np.abs(A)))*(1-step(np.radians(sun+3),np.radians(sun+9),E)))[...,None]
   u=u+(np.roll(u,-round(beside/360*w),1)-u)*over
  if hole:
-  a,e,rx,ry,far=np.radians(hole);over=1-step(.45,1,np.hypot((A-a)/rx,(E-e)/ry))[...,None]
-  u=u+(np.roll(u,-round(far/(2*np.pi)*w),1)-u)*over
+  a,e,rx,ry,far=np.radians(hole[:5]);over=1-step(.45,1,np.hypot((A-a)/rx,(E-e)/ry))[...,None]
+  k=round(far/(2*np.pi)*w);v=further(u,hole[5]) if hole[5]!=1 else u;u=u+((np.roll(v[:,::-1],k,1) if hole[6] else np.roll(v,-k,1))-u)*over
  blue=step(*((1.15,2.2) if white else (1,1.6)),u[...,2]/np.maximum(u[...,0],.01))[...,None]
  u=u*(np.array(cloud,np.float32)*(1-blue)+np.array(air,np.float32)*blue)
  u=u+((u@LUM)[...,None]*np.array((.97,1,1.06),np.float32)-u)*drain
@@ -100,7 +113,7 @@ def main():
  only=sys.argv[2].split(',') if len(sys.argv)>2 else None;src=Path(sys.argv[1]);out=ROOT/'public/assets/sky';out.mkdir(parents=True,exist_ok=True);rows=[]
  for name,(file,gain,air,cloud,white) in SKIES.items():
   if only and name not in only: continue
-  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white,PALE.get(name,DEEP),DRAIN.get(name,0),BESIDE.get(name,0),LEVEL.get(name,0),HOLE.get(name))
+  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white,PALE.get(name,DEEP),DRAIN.get(name,0),BESIDE.get(name,0),LEVEL.get(name,0),HOLE.get(name),FIELD.get(name,1))
   v=u/REACH;s=np.where(v<=.0031308,v*12.92,1.055*np.power(np.maximum(v,1e-9),1/2.4)-.055)*255
   rnd=np.random.default_rng(1);img=np.clip(s+rnd.uniform(-.5,.5,s.shape),0,255).round().astype(np.uint8)
   cv2.imwrite(str(out/f'{name}.webp'),img[...,::-1],[cv2.IMWRITE_WEBP_QUALITY,FINE.get(name,86)])

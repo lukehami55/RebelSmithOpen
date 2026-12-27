@@ -21,7 +21,7 @@ export const SKIES={
   fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:1.63,trial:{milk:.2}},
   clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:2.45,trial:{milk:.15}},
   high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:1.68,trial:{milk:.2},days:[{share:.5},{share:.5,from:'high2'}]},
-  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.5,milk:.25,low:.09,held:1},days:[{share:.4,relief:1.35,even:1.1},{share:.6,from:'broken2',even:1.8}]},
+  broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.5,milk:.25,low:.09,held:1},days:[{share:.4,from:'broken1',relief:1.35,even:1.1},{share:.6,from:'broken2',even:1.8}]},
   grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,of:'grey1',relief:1.9,held:1.91,days:[
     {share:.3,relief:2.4,held:1.6,even:0,low:.05}, // heavy, in ribs and rolls
     {share:.3,from:'grey2',direct:.14,relief:2.1,held:.94,even:.5,low:.05,air:1.25,wet:0}, // torn, with bright gaps
