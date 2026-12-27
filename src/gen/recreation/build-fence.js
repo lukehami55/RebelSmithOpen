@@ -26,10 +26,17 @@ export function buildFence(asked,{build,fabric,tile,whole=false,collide=()=>{},h
   const paint=COLOURS[colour] ?? COLOURS.galv,y=(x,z)=>heightAt(x,z);
   const chain=style==='chain' || style==='backstop' || style==='cage';
   const spanAt=(x,z)=>{const k=run.spans.findIndex(q=>Math.hypot(q.a[0]-x,q.a[1]-z)<.03);const q=k<0?run.spans.findIndex(s=>Math.hypot(s.b[0]-x,s.b[1]-z)<.03):k;return run.spans[q]?.k ?? q;};
+  // A hood angled toward home plate catches high fouls. The inward
+  // projection is identical at shared posts, even across a tile edge.
+  const hood=style==='backstop' && run.home?([x,h,z])=>{
+    const dx=run.home[0]-x,dz=run.home[1]-z,k=1.25/Math.max(2,Math.hypot(dx,dz));
+    return [x+dx*k,h+.92,z+dz*k];
+  }:null;
   for (const [x,z,terminal] of run.posts) {
     if (!own(x,z)) continue;
     if (id) build.mark(`${id}:${spanAt(x,z)}`);
     const g=y(x,z);
+    if (hood) build.bar([x,g+H,z],hood([x,g+H,z]),.035,paint,PATTERN.metal,fade);
     if (chain) post(build,x,z,g-.2,g+H+.06,terminal?.042:.03,paint,fade);
     else if (style==='wood') {if (terminal) build.box(x,z,1,0,.06,.06,g-.2,g+H+.03,COLOURS.brown,PATTERN.timber,{fade});}
     else if (style==='vinyl') {build.box(x,z,1,0,.065,.065,g-.2,g+H+.08,COLOURS.white,PATTERN.plain,{fade});build.box(x,z,1,0,.08,.08,g+H+.08,g+H+.11,COLOURS.white,PATTERN.plain,{fade});}
@@ -45,6 +52,11 @@ export function buildFence(asked,{build,fabric,tile,whole=false,collide=()=>{},h
     if (id) {build.mark(`${id}:${index}`);fabric.mark(`${id}:${index}`);}
     const l=Math.hypot(b[0]-a[0],b[1]-a[1]),ux=(b[0]-a[0])/l,uz=(b[1]-a[1])/l,ya=y(...a),yb=y(...b),A=h=>[a[0],ya+h,a[1]],B=h=>[b[0],yb+h,b[1]];
     if (chain) {
+      if (hood) {
+        const a=hood(A(H)),b=hood(B(H));
+        build.bar(a,b,.026,paint,PATTERN.metal,fade);
+        fabric.quad(A(H),B(H),b,a,[[along,H],[along+l,H],[along+l,H+1.55],[along,H+1.55]],0);
+      }
       build.bar(A(H),B(H),.024,paint,PATTERN.metal,fade);
       if (H>2.8) build.bar(A(H*.5),B(H*.5),.02,paint,PATTERN.metal,fade*.8);
       if (H>2) build.bar(A(.08),B(.08),.018,paint,PATTERN.metal,fade*.6);

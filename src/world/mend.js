@@ -9,6 +9,8 @@ const FIRST=6000,MOST=120000,TRIES=9; // ms before the first try, and between tr
 const BOUNDLESS=3000; // the ground's buffers claim every height (gen/ground/mesh.js)
 const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the ones that stand where the eye is and may wait long
 
+/** Made without the table of homes: its houses are of other kinds than they will be, and the player may be on the way to them. */
+const homeless=tile=>tile.degraded.includes('homes table');
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
 /** Is nothing of these buffers, nor of the shadows they throw, in the picture? light: the way to the sun. */
 export function unseen(camera,bounds,packets,light=STILL) {
@@ -52,7 +54,7 @@ export class Mender {
       this.hand.delete(key);
       if (!w.tiles.has(key) && !w.pending.has(key) && !h.data.degraded.length) w.keep(h.data);
     }
-    for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.owed || w.pending.size>w.workers.length) this.cancel(key,j);
+    for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.owed || w.pending.size>w.workers.length && !homeless(j.tile)) this.cancel(key,j);
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
       if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {
@@ -63,9 +65,10 @@ export class Mender {
       }
     }
     // The last few of a first round may take a minute each; the workers that are done need not wait for them.
-    if (w.owed || now<this.rest || w.pending.size>(w.workers.length>>2) || w.queue.length || this.hand.size+this.jobs.size>=HELD) return;
+    if (w.owed || now<this.rest || this.hand.size+this.jobs.size>=HELD) return;
+    const busy=w.pending.size>(w.workers.length>>2) || w.queue.length>0;
     if (this.jobs.size>=(this.wide?Math.max(1,Math.min(3,w.workers.length-2)):1)) return;
-    const next=this.next(now);
+    const next=this.next(now,busy);
     if (next) this.ask(next,now);
   }
   /** Out of the picture, with its shadow? */
@@ -77,18 +80,18 @@ export class Mender {
   }
   /** Does the eye stand in or right beside this tile? */
   close(tile) {const f=this.world.focus;return Boolean(f) && gapTo(f[0],f[1],tile.tx,tile.tz)<20;}
-  /** The tile to try: the least often tried, then one that is out of the picture, then the nearest. */
-  next(now) {
+  /** The tile to try: one whose homes are other than they will be, then the least often tried, then one that is out of the picture, then the nearest. busy: only one of the first kind, which waits for no quiet moment. */
+  next(now,busy=false) {
     const w=this.world,[x,z]=w.focus ?? [0,0];
     let best=null,least=Infinity,near=0;
     for (const {tile} of [...this.hand.values(),...this.jobs.values()]) near+=this.close(tile);
     for (const tile of w.tiles.values()) {
-      if (!tile.degraded.length || this.jobs.has(tile.key) || this.hand.has(tile.key)) continue;
+      if (!tile.degraded.length || busy && !homeless(tile) || this.jobs.has(tile.key) || this.hand.has(tile.key)) continue;
       let k=this.known.get(tile);
       if (!k) this.known.set(tile,k={since:now,tries:0});
       // Behind the loading screen the street map is asked for by the one who watches it (map-outage.js).
       if (now-k.since<FIRST || k.tries>=TRIES || w.quick && mapless(tile) || tile.rest || broken(tile) || near>=CLOSE && this.close(tile)) continue;
-      const score=k.tries*1e5+(w.view && this.hidden(tile)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
+      const score=(homeless(tile) && k.tries<3?0:1e7)+k.tries*1e5+(w.view && this.hidden(tile)?0:1e4)+gapTo(x,z,tile.tx,tile.tz);
       if (score<least) {least=score;best=tile;}
     }
     return best;

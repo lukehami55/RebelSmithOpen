@@ -79,6 +79,16 @@ export function planParks(tile,{open,taken,playgrounds}) {
     else {
       pieces.push({kind:'site.shelter',x:r.x,z:r.z,yaw,sx:r.long/8.4,sz:r.short/6.4,variant,box:[r.long/2,r.short/2],h:2.6,open:true});
       if (r.long>5.5) for (const u of [-.22,.22]) {const p=makeFrame(r.x,r.z,r.ux,r.uz).at(u*r.long,0);pieces.push({kind:'site.picnicTable',x:p[0],z:p[1],yaw:yaw+Math.PI/2,dy:.07,variant:9,box:[.9,.75],h:.75});}
+      // A grill stands outside a picnic shelter, with room to work on
+      // every side. Keep it off paths, clear of other kit and inside the park.
+      const park=inPark(r.x,r.z);
+      if (park && r.long>5.5 && !near(pieces.filter(p=>p.kind==='site.grill'),r.x,r.z,14)) {
+        const f=makeFrame(r.x,r.z,r.ux,r.uz);
+        for (const s of [-1,1]) {
+          const [x,z]=f.at(r.long*.27,s*(r.short*.5+3.4));
+          if (depthInside(x,z,park)>2 && open(x,z,1.25) && stand('site.grill',x,z,yaw+(s<0?Math.PI:0),.46,.46,{h:1})) break;
+        }
+      }
     }
   }
   return {kind:'park',id:`park ${tile.key}`,regions:[],paint:[],pieces,fences:[]};

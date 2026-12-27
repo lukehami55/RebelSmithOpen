@@ -19,7 +19,10 @@ export function backboard(m,home=false) {
   const n=home?8:10;
   const point=(i,y,r)=>{
     const a=i*Math.PI*2/n;
-    return [Math.cos(a)*r,y,.38+Math.sin(a)*r];
+    // Worn park cord gathers on one side below the knots. The rim and
+    // every attachment point stay fixed, as do the shorter driveway nets.
+    const slack=home?0:Math.max(0,3.04-y);
+    return [Math.cos(a)*r+slack*.078,y+slack*.068*Math.sin(3*a+.5),.38+Math.sin(a)*r-slack*.043];
   };
   for (let k=0;k<n;k++) {
     const knot=point(k+.5,2.83,.147);

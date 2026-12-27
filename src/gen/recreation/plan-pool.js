@@ -1,7 +1,7 @@
 // Plan: swimming pools, public and private. Also used by the yard kit for pools found in imagery.
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
-import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,yawZ} from './geometry.js';
+import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,segmentMeetsBox,yawZ} from './geometry.js';
 import {runFence} from './fence.js';
 import {thin} from './read-playground.js';
 
@@ -43,7 +43,7 @@ export function readApron(tile,ring,limit=7) {
 }
 
 /** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
-export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},deck=null,seen=false,origin=null}) {
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},neighbours=[],barriers=[],deck=null,seen=false,origin=null}) {
   // A basin read from the picture is already its own shape; a mapped one is rounded or squared as pools are built.
   const {ring,frame:f,box}=seen?{ring:source,frame:rectFrame(source),box:areaOf({outer:source,holes:[]})/(rectFrame(source).hu*rectFrame(source).hv*4)>.97}:poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(...fixedOf(f.x,f.z,origin),71)),pieces=[],paint=[],fences=[];
   const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
@@ -53,7 +53,8 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   // A deck shared by several basins is its own recipe (planPoolDeck); here it only says where things may stand.
   const decks=deck?[deck]:cut(deckShape,shape,...avoid).filter(s=>areaOf(s)>1.5);
   const regions=[{kind:'pool',outer:ring,holes:[],finish:'pool'},...(deck?[]:decks.map(s=>({kind:'poolDeck',...s,finish})))];
-  const onDeck=(x,z,m=.3)=>decks.some(s=>depthInside(x,z,s)>m);
+  const onDeck=(x,z,m=.3)=>decks.some(s=>depthInside(x,z,s)>m) && (!deck ||
+    depthInside(x,z,shape)<-m && !neighbours.some(p=>depthInside(x,z,p)>-m) && !avoid.some(p=>depthInside(x,z,p)>-m));
   const edgeAt=(u,v)=>{
     // Walk outward from inside the pool to its edge.
     let last=0;
@@ -70,8 +71,12 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   // Lap lanes: tiles on the floor, floats on top.
   const observed=swim.lanes,g=observed?makeFrame(observed.x,observed.z,observed.ux,observed.uz,observed.hu,observed.hv):f;
   const lanes=observed?.count ?? (isPublic && box && f.hu>10.5 && f.hv>4.5?Math.floor(f.hv*2/2.2):0);
+  const stripes=observed ?? (lanes?{x:f.x,z:f.z,ux:f.ux,uz:f.uz,hu:f.hu,pitch:2*f.hv/lanes,first:-f.hv+f.hv/lanes,count:lanes,width:.22}:null);
+  // The black tile stripes are permanent. Float ropes are often stored
+  // between sessions, so choose one stable state for each basin.
+  const ropes=lanes && (hashPoint(...fixedOf(f.x,f.z,origin),73)&1);
   const lap=[];
-  for (let k=0;k<lanes;k++) {
+  for (let k=0;ropes && k<lanes;k++) {
     const v=observed?observed.first+k*observed.pitch:-g.hv+(k+.5)*g.hv*2/lanes;
     lap.push({points:[g.at(-g.hu+1.6,v),g.at(g.hu-1.6,v)],width:observed?.width ?? .25,color:observed?'black':'blue'});
   }
@@ -84,11 +89,54 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   }
   const freeRim=!swim.slides?.length && !swim.boards?.length;
   if (freeRim && !isPublic && box && f.hu>5 && random()<.22) {const [x,z]=f.at(-f.hu-1.1,0);if (onDeck(x,z,.1)) pieces.push({kind:'site.diveBoard',x,z,yaw:yawZ(f.ux,f.uz),r:.3,h:.7});}
-  else if (freeRim && f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
-  if (furnish) {
+  else if (freeRim && (!isPublic || !seen) && f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
+  if (furnish && isPublic) {
+    // Leave a walk along the coping, and an unobstructed way out from every ladder.
+    // A mapped fence sometimes divides the apron from a path of the
+    // same colour. Check the whole approach from the chair to the water.
+    const panels=barriers.flatMap(line=>{
+      const local=line.map(p=>f.local(...p));
+      return local.slice(1).map(([u,v],i)=>{
+        const [a,b]=local[i];
+        return [a,b,u-a,v-b];
+      });
+    });
+    const clear=(x,z,r)=>{
+      if (!onDeck(x,z,r)) return false;
+      const [a,b]=f.local(x,z),edge=Math.sign(b)*f.hv;
+      if (panels.some(p=>segmentMeetsBox(...p,a-r,Math.min(edge,b)-r,a+r,Math.max(edge,b)+r))) return false;
+      return pieces.every(p=>{
+        if (p.kind==='site.poolLadder') {
+          const [u,v]=f.local(p.x,p.z);
+          if (b*v>0 && Math.abs(u-a)<1.45) return false;
+        }
+        return Math.hypot(p.x-x,p.z-z)>r+(p.r ?? .65);
+      });
+    };
+    const watch=swim.well?(swim.well[0]+swim.well[2])/2:swim.boards?.length?f.local(swim.boards[0].x,swim.boards[0].z)[0]*.7:0;
+    guard: for (const du of f.hu>8?[0,1.8,-1.8,3.6,-3.6]:[]) for (const s of [-1,1]) {
+      const u=watch+du,[x,z]=f.at(u,s*(f.hv+1.4));
+      if (Math.abs(u)<f.hu && clear(x,z,.92)) {
+        pieces.push({kind:'site.guardChair',x,z,yaw:toward(x,z,...f.at(watch,0)),r:.65,h:2});
+        break guard;
+      }
+    }
+    const want=Math.min(14,Math.round(area/20));
+    let count=0;
+    for (const s of [1,-1]) for (let u=-f.hu*.85;u<=f.hu*.85 && count<want;u+=1.45) {
+      for (let d=deck?6:width-1.2;d>=2;d-=.5) {
+        const [x,z]=f.at(u,s*(f.hv+d));
+        if (!clear(x,z,1.18)) continue;
+        const variant=pickScheme(f,origin),yaw=toward(x,z,...f.at(u,0));
+        if (++count%5===3) pieces.push({kind:'site.umbrella',x,z,yaw,variant,r:.12,h:2.4});
+        else pieces.push({kind:'site.lounger',x,z,yaw,variant,box:[.35,.95],h:.5,open:true});
+        break;
+      }
+    }
+  } else if (furnish) {
     // Loungers along the deck look at the water; an umbrella and a table break the row.
-    const spots=[],placed=[],want=isPublic?Math.min(18,Math.round(area/14)):2+Math.floor(random()*2);
-    for (const s of [1,-1]) for (let u=-f.hu*.85;u<=f.hu*.85;u+=isPublic?1.25:1.1) spots.push([u,s]);
+    const spots=[],placed=[],want=2+Math.floor(random()*2);
+    for (const s of [1,-1]) for (let u=-f.hu*.85;u<=f.hu*.85;u+=1.1) spots.push([u,s]);
     for (const [u,s] of spots) {
       if (placed.length>=want) break;
       const back=Math.min(width-1,2.4),[x,z]=f.at(u,s*(f.hv+back));
@@ -98,16 +146,14 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
       placed.push(body);
       const k=placed.length;
       if (k%5===3) pieces.push({kind:'site.umbrella',x,z,yaw:random()*6,variant:pickScheme(f,origin),r:.1,h:2.4});
-      else if (k%5===0 && isPublic) pieces.push({kind:'site.table',x,z,yaw:random()*6,variant:pickScheme(f,origin),r:.6,h:.75});
       else pieces.push({kind:'site.lounger',x,z,yaw:toward(x,z,...f.at(u,0))+Math.PI+Math.PI,variant:pickScheme(f,origin),box:[.35,.95],h:.5,open:true});
     }
-    if (isPublic && f.hu>8) for (const s of [-1,1]) {const [x,z]=f.at(0,s*(f.hv+1.2));if (onDeck(x,z,.2)) {pieces.push({kind:'site.guardChair',x,z,yaw:toward(x,z,...f.at(0,0)),r:.5,h:2});break;}}
   }
   if (isPublic && fence && !deck) {
     const g=makeFrame(f.x,f.z,f.ux,f.uz,f.hu+width+.2,f.hv+width+.2),r=g.rect(-g.hu,-g.hv,g.hu,g.hv),skips=avoid.flatMap(a=>grow(a,.3));
     for (let k=0;k<4;k++) fences.push(runFence({points:[r[k],r[(k+1)%4]],style:'iron',height:1.5,colour:'black',gate:k===0?{at:.5,width:1.2}:null,skip:(x,z)=>skips.some(a=>insideShape(x,z,a))}));
   }
-  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed}],level:!deck,outline:deck?shape:deckShape,deckFinish:finish};
+  return {kind:'pool',id:String(id),regions,paint,pieces,fences:fences.filter(Boolean),pools:[{ring,depth:swim.boards?.length?3.6:observed?2:isPublic?1.7:1.5,lap,observed,stripes,well:swim.well,rail:isPublic && fence?(deck?deck.outer:deckShape.outer):null}],level:!deck,outline:deck?shape:deckShape,deckFinish:finish};
 }
 const pickScheme=(f,origin)=>[0,2,6,7][hashPoint(...fixedOf(f.x,f.z,origin),9)%4];
 

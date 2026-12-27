@@ -45,6 +45,29 @@ function stripes(tile,f,inset=.4) {
   return {x:f.x,z:f.z,ux:f.ux,uz:f.uz,hu:f.hu,hv:f.hv,first:best.first,pitch:best.pitch,count:best.count,width:.25,confidence:Math.min(1,best.score/100)};
 }
 
+// A broad, darker block of water can indicate a diving well. Reject thin
+// lane stripes, shadows on the deck, and scattered dark samples.
+function divingWell(tile,f) {
+  const wet=[],cols=Math.floor(f.hu*2)-2,rows=Math.floor(f.hv*2)-2;
+  if (cols<8 || rows<5) return null;
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const u=i-(cols-1)/2,v=j-(rows-1)/2,c=tile.imagery.color(...f.at(u,v));
+    if (c && c[2]-c[0]>26 && c[1]-c[0]>14) wet.push({i,j,l:lightness(c)});
+  }
+  if (wet.length<cols*rows*.55) return null;
+  const cutoff=median(wet.map(p=>p.l))-10,mask=new Uint8Array(cols*rows);
+  for (const p of wet) if (p.l<cutoff) mask[p.i+p.j*cols]=1;
+  const wells=components(mask,cols,rows,1,{min:15,diagonal:false,origin:[-cols/2,-rows/2]});
+  for (const q of wells.sort((a,b)=>b.area-a.area)) {
+    if (q.short<3 || q.fill<.64 || q.area<wet.length*.07 || q.area>wet.length*.48) continue;
+    const xs=q.cells.map(o=>o%cols),ys=q.cells.map(o=>Math.floor(o/cols));
+    const u=Math.min(...xs)-cols/2,v=Math.min(...ys)-rows/2;
+    const end=Math.max(...xs)+1-cols/2,side=Math.max(...ys)+1-rows/2;
+    if (q.area>(end-u)*(side-v)*.6) return [u,v,end,side];
+  }
+  return null;
+}
+
 export function readSwimming(tile,p) {
   if (!tile.imagery || areaOf(p)<75) return {};
   const f=rectFrame(p.outer),rect=areaOf(p)/(4*f.hu*f.hv)>.89;
@@ -94,5 +117,5 @@ export function readSwimming(tile,p) {
     });
     if (seen) boards.push({x:q[0],z:q[1],yaw:Math.atan2(-s*g.ux,-s*g.uz)});
   }
-  return {lanes,blocks,slides,boards};
+  return {lanes,blocks,slides,boards,well:rect?divingWell(tile,f):null};
 }

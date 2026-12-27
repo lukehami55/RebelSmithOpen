@@ -47,10 +47,30 @@ export function planDiamond(obs,pitch,tile=null) {
   } else for (const q of skin) regions.push({kind:'infield',...q,finish:soil});
 
   const paint=[],pieces=[],fences=[],side=s=>[(bx-bz*s)/Math.SQRT2,(bz+bx*s)/Math.SQRT2];
+  // One stable level of use per diamond. Never spend a layout random
+  // number on wear, as that could move a scoreboard or change its side.
+  const practice=hashPoint(...fixedOf(...home,obs.origin),179)%3!==0;
   // The plate, sliding pits and rubber interrupt an otherwise uniform skin.
   if (obs.sure) for (const [u,v,ru,rv] of [[0,0,2.2,2.45],[half,-half,1.65,1.55],[half,half,1.65,1.55],[2*half,0,1.95,1.65],[rubber,0,1.9,1.3]]) {
     const [x,z]=f.at(u,v);
-    if (regions.some(q=>insideShape(x,z,q))) paint.push({worn:{x,z,ux:bx,uz:bz,ru,rv,strength:pale?.45:.28}});
+    if (regions.some(q=>insideShape(x,z,q))) paint.push({worn:{x,z,ux:bx,uz:bz,ru,rv,strength:pale?.57:.41,compact:true}});
+  }
+  if (obs.sure) {
+    const scuff=(u,v,ru,rv,strength,[ux,uz]=[bx,bz])=>{
+      const [x,z]=f.at(u,v);
+      if (regions.some(q=>insideShape(x,z,q))) paint.push({worn:{x,z,ux,uz,ru,rv,strength,compact:true,color:[.115,.065,.035]}});
+    };
+    for (const s of [-1,1]) {
+      // The batter plants one foot, pivots on the other, then breaks
+      // toward first. The dirt by each bag is scuffed along the slide.
+      scuff(-.34,s*.91,.42,.29,practice?.72:.42);
+      scuff(.43,s*.96,.51,.26,practice?.63:.36);
+      scuff(half-1.2,s*(half-1.2),2.2,.67,practice?.54:.36,side(s));
+      scuff(half*.5,s*half*.5,base*.38,.71,.24,side(s));
+      scuff(half*1.5,s*half*.5,base*.39,.74,.21,side(-s));
+    }
+    scuff(-1.64,0,.69,.82,.4);
+    if (!grass && base<=26) scuff(rubber+.66,.02,1.05,.46,.56);
   }
   const line=(points,width=.08,wear=.28)=>paint.push({points,width,color:pale?'white':'chalk',wear});
   if (/softball/.test(pitch.sport)) {
@@ -62,14 +82,14 @@ export function planDiamond(obs,pitch,tile=null) {
     const [dx,dz]=side(s);
     let far=base;
     for (let r=base;r<130;r+=1) {if (!insideRing(home[0]+dx*r+bx*.6,home[1]+dz*r+bz*.6,pitch.outer)) break;far=r;}
-    line([[home[0]+dx*1.4,home[1]+dz*1.4],[home[0]+dx*Math.max(base+6,far-1),home[1]+dz*Math.max(base+6,far-1)]],.09,.22);
+    line([[home[0]+dx*1.4,home[1]+dz*1.4],[home[0]+dx*Math.max(base+6,far-1),home[1]+dz*Math.max(base+6,far-1)]],.09,practice?-.39:-.18);
   }
   for (const s of [-1,1]) {
     // Batter's boxes, 1.2 x 1.8 m beside the plate.
     const a=.15+.22,b=a+1.22,c=-.9,d=.92;
-    line([f.at(c,s*a),f.at(d,s*a),f.at(d,s*b),f.at(c,s*b),f.at(c,s*a)],.07,.12);
+    line([f.at(c,s*a),f.at(d,s*a),f.at(d,s*b),f.at(c,s*b),f.at(c,s*a)],.07,practice?-.49:-.22);
   }
-  line([f.at(-.9,-.55),f.at(-2.4,-.55),f.at(-2.4,.55),f.at(-.9,.55)],.07,.12);
+  line([f.at(-.9,-.55),f.at(-2.4,-.55),f.at(-2.4,.55),f.at(-.9,.55)],.07,practice?-.53:-.22);
   paint.push({shape:[f.at(.0,0),f.at(.215,.215),f.at(.43,.215),f.at(.43,-.215),f.at(.215,-.215)],color:'white'});
   for (const [u,v] of [[half,-half],[2*half,0],[half,half]]) {const [x,z]=f.at(u,v);pieces.push({kind:'sport.base',x,z,yaw:yawX(bx,bz)+Math.PI/4});}
   const [rx,rz]=f.at(rubber,0);
@@ -83,10 +103,20 @@ export function planDiamond(obs,pitch,tile=null) {
   const S=base>26?9:base>20?7.5:6,tall=base>26?7:5.5,laneOf=s=>Math.max(foul+2.2,Math.min(14,obs.lanes?.[s<0?0:1] ?? (base>26?9:6.2)));
   const at=(s,along,out)=>{const [dx,dz]=side(s);return [home[0]+dx*along-dz*s*out,home[1]+dz*along+dx*s*out];};
   const stop=[at(-1,3.2,laneOf(-1)),f.at(-S*.92,-S*.62),f.at(-S*.92,S*.62),at(1,3.2,laneOf(1))];
-  fences.push(runFence({points:stop,style:'backstop',height:tall,colour:'galv'}));
+  const screen=runFence({points:stop,style:'backstop',height:tall,colour:'galv'});
+  if (screen) fences.push({...screen,home});
+  const clearance={outer:[...stop,f.at(2.4,3.6),f.at(2.4,-3.6)],holes:[]};
   const dug=base*.5+1.5,end=base+(base>26?9:5),out=obs.outfield;
   // The outfield fence and each side fence meet where the side fence's own line reaches the outfield's.
   const wall=out?.fence?out.points.slice():null,meets=[null,null];
+  if (wall && out.track) {
+    const inner=wall.map(([x,z])=>{
+      const dx=home[0]-x,dz=home[1]-z,k=out.track/Math.max(1,Math.hypot(dx,dz));
+      return [x+dx*k,z+dz*k];
+    });
+    const band={outer:[...wall,...inner.reverse()],holes:[]};
+    for (const q of meet(band,field)) regions.push({kind:'infield',...q,finish:soil});
+  }
   if (wall) for (const s of [-1,1]) {
     const k=s<0?0:wall.length-1,j=s<0?1:wall.length-2,e=wall[k],o=wall[j],l=Math.hypot(e[0]-o[0],e[1]-o[1]) || 1,ext=[e[0]+(e[0]-o[0])/l*30,e[1]+(e[1]-o[1])/l*30];
     const poly=s<0?[ext,...wall]:[...wall,ext],p0=at(s,base,laneOf(s)),p1=at(s,170,laneOf(s));
@@ -153,7 +183,7 @@ export function planDiamond(obs,pitch,tile=null) {
     const [x,z]=at(s,along,laneOf(s)+6),l=Math.hypot(home[0]+bx*base-x,home[1]+bz*base-z);
     pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ((home[0]+bx*base-x)/l,(home[1]+bz*base-z)/l),box:[.3,.3],h:18,loose:true});
   }
-  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,sure:obs.sure,soft:true,big:big && !obs.shared};
+  return {kind:'diamond',id:String(pitch.id),sport:'baseball',regions,paint,pieces,fences:fences.filter(Boolean),home,base,grass,clearance,sure:obs.sure,soft:true,big:big && !obs.shared};
 }
 const pitchScheme=p=>[0,4,5,6][hashPoint(...fixedOf(p.outer[0][0],p.outer[0][1],p.origin),2)%4];
 

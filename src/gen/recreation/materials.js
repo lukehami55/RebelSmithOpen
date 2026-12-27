@@ -320,7 +320,12 @@ export function surfaceMaterial() {
           gBump=vec3(stone,0.,cluster)*.28;gRough=1.;
         } else if (code<.5) {                             // acrylic court
           c*=.92+.14*broad;c*=.95+.1*rFine(w*46.,px*46.);
-          c*=1.-.1*smoothstep(.62,.8,mid)*broad;
+          // Sun-bleached patches and occasional fine breaks in the coat.
+          float worn=smoothstep(.42,.69,broad);
+          c=mix(c,vec3(.28,.26,.23),.13*worn);
+          float seam=rFbm(w*.64+9.)-.5,aa=max(.001,fwidth(seam));
+          float width=min(.012,.008*aa/max(.002,px));
+          c*=1.-.52*worn*(1.-smoothstep(0.,aa+width,abs(seam)))*width/(width+aa)*(1.-smoothstep(.02,.09,px));
           gRough=.82;
         } else if (code<1.5) {                            // asphalt
           c*=.84+.26*broad;c*=.8+.4*rFine(w*55.,px*55.);
@@ -478,20 +483,43 @@ export function paintMaterial() {
 
 /** uv=(distance from the edge, depth). Opaque: the floor is found by following the refracted view ray. */
 export function poolMaterial(uniforms={}) {
-  const u={uTime:uniforms.uTime ?? uniforms.time ?? {value:0}};
+  const u={uTime:uniforms.uTime ?? uniforms.time ?? env.uTime};
+  const vary='varying vec4 vBasin,vWell,vRail,vLane,vLaneSize;varying vec3 vAt;varying vec2 vPool;';
   return inject(new THREE.MeshStandardMaterial({roughness:.06,metalness:0}),'pool',{uniforms:u,
-    vertexPars:'attribute vec4 aLaneFrame;attribute vec4 aLaneSize;varying vec4 vLane;varying vec4 vLaneSize;varying vec3 vAt;varying vec2 vPool;',
-    vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;vLane=aLaneFrame;vLaneSize=aLaneSize;',
-    pars:'varying vec3 vAt;varying vec2 vPool;varying vec4 vLane;varying vec4 vLaneSize;uniform float uTime;',
+    vertexPars:vary+'attribute vec4 aLaneFrame,aLaneSize,aBasin,aWell,aRail;',
+    vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;vLane=aLaneFrame;vLaneSize=aLaneSize;vBasin=aBasin;vWell=aWell;vRail=aRail;',
+    pars:vary+/* glsl */`
+      uniform float uTime;
+      // Distance to a shared cell edge and to a three-way junction.
+      vec2 poolCells(vec2 p){
+        vec2 base=floor(p),local=fract(p);
+        vec3 nearest=vec3(9.);
+        for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){
+          vec2 d=vec2(float(x),float(y)),q=base+d;
+          vec2 v=d+.14+.72*vec2(rHash(q),rHash(q+51.3))-local;
+          float t=dot(v,v);
+          nearest.z=min(nearest.z,max(nearest.y,t));
+          nearest.y=min(nearest.y,max(nearest.x,t));
+          nearest.x=min(nearest.x,t);
+        }
+        nearest=sqrt(nearest);
+        return nearest.yz-nearest.xx;
+      }`,
     color:/* glsl */`
       {
         vec2 w=vAt.xz;
         float t=uTime*.35,px=length(fwidth(w));
         vec2 s=vec2(rNoise(w*1.9+t)+rNoise(w*4.3-t*1.3)*.5,rNoise(w*1.9+37.-t)+rNoise(w*4.3+11.+t*1.2)*.5)-.75;
-        s*=smoothstep(.5,.04,px);
+        s*=1.-smoothstep(.04,.5,px);
         vec3 eye=normalize(vAt-cameraPosition);
-        vec3 down=refract(eye,normalize(vec3(s.x*.05,1.,s.y*.05)),.75);
-        float depth=mix(.5,vPool.y,smoothstep(0.,3.2,vPool.x));
+        vec3 surface=normalize(vec3(s.x*.115,1.,s.y*.115));
+        vec3 down=refract(eye,surface,.75);
+        // vPool.x reaches only the first interior ring, roughly a metre
+        // from the edge. The whole floor beyond that ring is submerged.
+        vec2 inset=min(vBasin.xy-vWell.xy,vWell.zw-vBasin.xy);
+        float well=step(.5,vWell.z-vWell.x)*smoothstep(-.75,.85,min(inset.x,inset.y));
+        float shelf=smoothstep(.0,1.05,vPool.x);
+        float depth=mix(.48,vPool.y+.95*well,shelf);
         vec2 f=w+down.xz/max(.18,-down.y)*depth;
         vec2 q=f/.3,g=fwidth(q);
         float grout=max(rLine(q.x,.05,g.x),rLine(q.y,.05,g.y));
@@ -505,19 +533,40 @@ export function poolMaterial(uniforms={}) {
           float aa=max(.012,fwidth(lane.y)*.55);
           float stripe=1.-smoothstep(vLane.z*.5-aa,vLane.z*.5+aa,across);
           float tee=(1.-smoothstep(.085,.165,abs(end-1.8)))*(1.-smoothstep(.44,.55,across*vLaneSize.y));
-          tile=mix(tile,vec3(.080,.18,.24),.78*max(stripe*smoothstep(1.7,1.9,end),tee));
+          tile=mix(tile,vec3(.008,.018,.028),.91*max(stripe*smoothstep(1.7,1.9,end),tee));
         }
         float path=depth/max(.2,-down.y)+depth;
-        vec3 c=tile*exp(-vec3(.62,.115,.055)*path*1.25);
-        // Sun through ripples
-        vec2 bend=vec2(rNoise(f*1.3+3.),rNoise(f*1.3+21.))*1.4;
-        float k1=abs(rNoise(f*3.1+bend+t)-.5),k2=abs(rNoise(f*3.7-bend-t*1.1+9.)-.5);
-        float web=smoothstep(.16,.0,k1)*.6+smoothstep(.13,.0,k2)*.5;
-        c*=.96+.17*web*smoothstep(.25,.03,px);
-        c*=mix(.62,1.,smoothstep(0.,.35,vPool.x));
-        diffuseColor.rgb=c*.95;
-        gRough=.07;
-        gBump=vec3(s.x,0.,s.y)*.045;
+        vec3 c=tile*exp(-vec3(.80,.30,.19)*path*1.24)+vec3(.006,.027,.034);
+        // Small drifting caustic cells share a rim. The light spreads
+        // out and loses contrast as the floor falls away.
+        if (px<.13) {
+          vec2 warp=vec2(rNoise(f*1.55+t*.37),rNoise(f.yx*1.7-t*.44))-.5;
+          vec2 a=poolCells((f+.11*warp)*vec2(2.52,1.86)+t*vec2(.31,-.18));
+          vec2 b=poolCells((f.yx-.085*warp)*vec2(2.15,2.83)+t*vec2(.18,.34)+37.);
+          vec2 edge=min(a,b*1.4);
+          float wide=.061+.04*well+px*1.65;
+          float light=1.-smoothstep(0.,wide,edge.x);
+          float knot=1.-smoothstep(0.,wide*1.6,edge.y);
+          float strength=(1.-smoothstep(.018,.13,px))*(1.-.62*well);
+          c*=1.+strength*((.43*light+.62*knot)*.074/wide-.07);
+        }
+        c*=mix(.64,1.,smoothstep(0.,.24,vPool.x));
+        // At grazing angles project the reflected ray onto a four-sided
+        // approximation of the deck fence. No scene copy or extra pass.
+        vec3 ray=reflect(eye,surface);
+        vec2 dir=vec2(dot(ray.xz,vBasin.zw),dot(ray.xz,vec2(-vBasin.w,vBasin.z)));
+        vec2 side=mix(vRail.xy,vRail.zw,step(vec2(0.),dir));
+        vec2 hit=(side-sign(dir)*vBasin.xy)/max(abs(dir),vec2(.001));
+        float reach=min(hit.x,hit.y),h=reach*ray.y;
+        float along=hit.x<hit.y?vBasin.y+reach*dir.y:vBasin.x+reach*dir.x;
+        float posts=rLine(along/2.6,.043,.025+px);
+        float bars=1.-smoothstep(.03,.105,abs(h-1.88));
+        float metal=step(.01,reach)*(1.-smoothstep(1.83,2.,h))*max(.15,max(posts,bars));
+        vec3 sky=mix(vec3(.31,.43,.54),vec3(.09,.21,.38),smoothstep(.0,.68,ray.y));
+        float fresnel=.022+.84*pow(1.-clamp(dot(-eye,surface),0.,1.),5.);
+        diffuseColor.rgb=mix(c,sky*(1.-.81*metal),fresnel);
+        gRough=.12;
+        gBump=surface-vec3(0.,1.,0.);
         #if NUM_RECT_AREA_LIGHTS > 7
         {
           // Closed for the season: a cover pulled over, and whatever has fallen on it.

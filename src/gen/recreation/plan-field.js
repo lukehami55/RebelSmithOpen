@@ -134,7 +134,17 @@ export function planField(obs,{inTrack=false}={}) {
   const {frame:f,sport,turf}=obs,paint=[],pieces=[],regions=[],random=rng(hashPoint(...fixedOf(f.x,f.z,obs.origin),21));
   obs={wear:{a:0,b:0,mid:0},...obs,scheme:[0,4,5,6][hashPoint(...fixedOf(f.x,f.z,obs.origin),23)%4]};
   const o={width:.11,color:'chalk',wear:turf?0:obs.over?.42:.3};
-  if (sport==='soccer') soccer(f,obs,paint,pieces,o);
+  if (sport==='soccer') {
+    // Where the picture does not resolve paint on grass, leave traces of chalk.
+    if (!turf && !obs.seen) o.wear=obs.found?-.68:-.56;
+    if (obs.yards && f.hu>=47 && f.hv>=23) {
+      const grid={width:.1,color:'white',wear:.24};
+      paint.push(rect(obs.yards,-45.72,-24.385,45.72,24.385,grid));
+      for (let k=-9;k<=9;k++) paint.push(seg(obs.yards,k*4.572,-24.385,k*4.572,24.385,grid));
+      o.color='gold';
+    }
+    soccer(f,obs,paint,pieces,o);
+  }
   else if (sport==='football') football(f,obs,paint,pieces,o);
   else if (sport==='hockey') hockey(f,obs,paint,pieces,o);
   else if (sport==='rugby') rugby(f,obs,paint,pieces,o);
@@ -157,5 +167,5 @@ export function planField(obs,{inTrack=false}={}) {
     const [x,z]=f.at(u*f.hu,s*(f.hv+(inTrack?24:7)));
     pieces.push({kind:'sport.lightPole',x,z,yaw:yawZ(f.uz*s,-f.ux*s),box:[.3,.3],h:18,loose:true});
   }
-  return {kind:'field',id:obs.id,sport,homeSide:-side,scheme:obs.scheme,regions,paint,pieces,fences:[],seen:obs.seen,soft:!turf,outline:{outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]}};
+  return {kind:'field',id:obs.id,sport,homeSide:-side,level:Boolean(sport==='soccer' && turf && obs.seen && !inTrack && !obs.over),scheme:obs.scheme,regions,paint,pieces,fences:[],seen:obs.seen,soft:!turf,outline:{outer:f.rect(-f.hu,-f.hv,f.hu,f.hv),holes:[]}};
 }

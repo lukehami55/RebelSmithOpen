@@ -19,7 +19,7 @@ import {coverOf,gainOf,growOf} from './calibration.js';
 // then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
 // `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:13,cuts:[21,36,66],out:[180,245]}},
+  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:11.5,cuts:[18.5,32,58],out:[180,245]}},
   balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:10,cuts:[17,30,52],out:[140,195]}},
   low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:8,cuts:[14,26],out:[95,135]}},
 };
