@@ -53,6 +53,10 @@ test('a bare crop survey and its verge do not become a gravel yard beside a road
   assert.equal(read(),null);
   t.ruralFarmland=t.cropBoundaries;t.cropBoundaries=[];
   assert.equal(read(),null);
+  // The survey did not answer in time: the land cover that comes with the map says the same.
+  t.ruralFarmland=[];assert.ok(read()?.all.length);
+  t.vectors.cropland=t.cropBoundaries.concat({box:[0,0,512,200],outer:[[0,0],[512,0],[512,200],[0,200]]});
+  assert.equal(read(),null);
 });
 test('a yard nobody mapped is found, and the tiles it crosses agree on it',()=>{
   const read=tx=>{const {t,hall}=tile(tx);return readHardGround(t,{taken:[rectRegion([0,150,512,158]),rectRegion([220,60,290,88])],paved:[rectRegion([0,150,512,158])],built:[rectRegion(hall.box)]});};

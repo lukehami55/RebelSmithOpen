@@ -155,7 +155,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   const segments=fetched[1].status==='fulfilled'?fetched[1].value.segments:new Map();
   const read=polygonReader(origin,padded),grow=d=>padded.map((v,i)=>i<2?v-d:v+d),readSite=polygonReader(origin,grow(SITE_REACH)),readGolf=polygonReader(origin,grow(GOLF_REACH));
   const out={...readWays(segments,origin,padded),paved:[],airways:[],works:[],water:[],streams:[],woods:[],land:[],zones:[],parking:[],pitches:[],pools:[],
-    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],stoneWalls:[],farmland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
+    playgrounds:[],grounds:[],parkingFar:[],garages:[],barriers:[],stoneWalls:[],farmland:[],cropland:[],wetland:[],sand:[],golf:[],crossings:[],stops:[],signals:[],kitPoints:{crossings:[],stops:[],signals:[]},treeRows:[],bridges:[],errors};
   const eventArea=(f,tags)=>{
     const kind=marketArea(f,tags);
     if (kind) read(out.marketSites??=[],f,'market',{designation:kind});
@@ -207,6 +207,8 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
       if (context.markets) eventArea(f,tags);
       if (GROUNDS.test(cls)) readSite(out.grounds,f,cls,recreationTags(f.tags,tags));
     }
+    // Tilled ground as the satellites saw it. It comes with the map, so it is there whenever the map is (the crop labels may be late).
+    for (const f of tile.land_cover ?? []) if (f.type===3 && f.tags.subtype==='crop') read(out.cropland,f,'crop');
     for (const f of tile.infrastructure ?? []) {
       const tags=(f.raw ?? parse(f.tags.source_tags));
       if (context.markets) eventArea(f,tags);
