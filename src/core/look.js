@@ -2,7 +2,7 @@
 // address asks for it.
 //   lawns   turf that stands up in tufts, and all soft ground, gravel and concrete from scans at their true size (render/textures.js)
 //   leaves  fallen leaves with the shape of leaves (render/season-shade.js)
-//   walls   boards and shingles that throw their shadow only while the sun shines (gen/buildings/shaders)
+//   walls   boards and shingles that throw their shadow only while the sun shines, none of them ruled; panes that mirror the street (gen/buildings/shaders, render/panes.js)
 //   worn    walks, drives and kerbs as years leave them: joints, slabs of another year, stains, cracks, earth in the edges (render/laid.js)
 //   flecks  the sun finds its way through a crown in many small soft spots (gen/vegetation/impostor.js, render/chunks.js)
 //   shade   the light falls off faster where much of the sky is hidden (render/chunks.js)
