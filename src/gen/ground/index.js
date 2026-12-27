@@ -290,11 +290,11 @@ export function* groundSteps(tile) {
   Object.assign(tile,{network,controls,regions,field,surfaceAt,parking,structures,openGround,
     height:(x,z)=>field.height(x,z,roadway(x,z)),clearance:(x,z)=>{const c=Math.min(12,clearance(x,z));return c<2.5?Math.max(0,openGround(x,z)):c;},
     buildingDistance:sampler(distanceTo(footprint,1))});
-  // Bare rock stands clear of what people have built: a steep step there is a wall.
+  // Bare rock stands clear of what people have built: a steep step there is a wall. (Nor does a face stand up beside a kerb: the strip behind one is made ground.)
   const walled=createGrid(area,1,Uint8Array);
   if (walls.length || spanned.length) fill(clip.offset(clip.union(clip.polygonRegion(wallStrips(walls)),spanned),4),walled,1);
   const wall=cellAt(walled);
-  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.max(sure,Math.min(1,Math.max(0,(clearance(x,z)-.5)/1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
+  const rock=tile.rock=planRock(tile,(x,z,sure=0)=>wall(x,z)?0:Math.min(1,Math.max(0,(clearance(x,z)-(sure?2:1.6))/(sure?2:1.3)))*Math.min(1,Math.max(0,(tile.buildingDistance(x,z)-3)/3)));
   if (rock) {rockCodes(codes,rock);standUp(rock,tile,field.base);}
   // The crown reading may begin elsewhere now (world/remote-canopy.js): what it reads against is settled.
   tile.canopyAsk?.();
