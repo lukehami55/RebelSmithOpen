@@ -41,18 +41,18 @@ export function shelteredAt(world,{x,y,z}) {
   }
   return false;
 }
-export function createShelter(world,renderer) {
+export function createShelter(world) {
   const geometry=new THREE.BufferGeometry(),uniforms={corner:{value:new THREE.Vector3()}};
   const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:VERTEX,fragmentShader:FRAGMENT,uniforms,depthTest:false,depthWrite:false,side:THREE.DoubleSide,
     blending:THREE.CustomBlending,blendEquation:THREE.MaxEquation,blendEquationAlpha:THREE.MaxEquation,transparent:true});
   const mesh=new THREE.Mesh(geometry,material),own=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   mesh.frustumCulled=false;
   own.add(mesh);
-  renderer?.compile(own,camera);
   let dirty=true,last='',any=false,buffer=new Float32Array(0);
   world.onTile(()=>{dirty=true;});
   const saved=new THREE.Color();
   return {
+    link(link) {link(own,camera);},
     /** Into the shelter strip (viewport already set): the corner of the square and the reference height. Returns whether anything shelters there. */
     draw(renderer,target,x,z,y) {
       const key=`${x},${z},${y}`;

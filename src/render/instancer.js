@@ -164,6 +164,15 @@ export class Instancer {
     if (!tall || this.prototypes[kind].wire || !s.every(Number.isFinite)) this.fresh.add(kind);
     else this.fresh.at(kind,...s);
   }
+  /** Have the looks of these packets all that they fetch for themselves (material.needs)? */
+  ready(packets,renderer) {
+    let ready=true;
+    for (const {kind} of packets ?? []) {
+      const proto=this.prototypes[kind];
+      for (const p of proto?.parts ?? [proto]) for (const m of [p?.material].flat()) if (m?.needs && !m.needs(renderer)) ready=false;
+    }
+    return ready;
+  }
   remove(key) {
     for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.packetChanged(p);}
     this.tiles.delete(key);this.byKind.delete(key);
