@@ -16,7 +16,7 @@ test('a passing front reaches the roof first, dries slowly, and leaves spring me
   placeSeason(45,-93.4,280);setSeason(SUMMER);
   camera.position.set(-1,1.7,5);
   advance(1);
-  assert.deepEqual([queries,changes.length,scene.children.length,env.uWet.value],[0,0,0,0]);
+  assert.deepEqual([queries,changes.length,scene.children.map(m=>m.visible),env.uWet.value],[0,0,[false],0],'its drops are there to be linked, and hidden');
   weather.set('storm');
   advance(.5);
   assert.ok(env.weather.cloud>0 && !env.uRain.value);
