@@ -14,7 +14,8 @@ import * as THREE from 'three';
 import {buildBody,SPECS as BODY_SPECS,TYPES,wheelsOf} from './bodies.js';
 import {parkingAtlas,parkedShell} from './parked-shell.js';
 import {parkedBody} from './specs.js';
-import {letters,platesOf} from './plates.js';
+import {letters,platesOf,stateAt} from './plates.js';
+import {stateMix} from '../traffic/shares.js';
 import {loadForged} from './forged.js';
 import {buildMotorcycle,motorcycle} from './motorcycle.js';
 import {contactTexture} from './contact.js';
@@ -56,8 +57,9 @@ export function randomType(random) {
 // Assign finishes without consuming traffic RNG or creating more draw lists.
 // Service blue and cab yellow carry the matching marks in the shared skin.
 const freight=[[.65,.68,.7],[.085,.19,.29],[.47,.5,.51],[.34,.044,.028],[.77,.75,.68],[.055,.18,.16],[.23,.27,.31]];
-const service=[[.57,.68,.75],[.32,.57,.66],[.66,.69,.71]],taxi=[.92,.46,.014];
+const service=[[.57,.68,.75],[.32,.57,.66],[.66,.69,.71]],taxi=[.92,.46,.014],haulers=[[.02,.15,.055],[.72,.73,.72],[.02,.075,.24],[.035,.21,.05],[.5,.13,.012],[.3,.32,.33]];
 export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (traffic.js cabsOf)
+  if (type==='garbage') return haulers[Math.floor(seed*haulers.length)];
   if (type==='trailer') return freight[Math.floor(seed*freight.length)];
   if ((type==='sedan' || type==='sedann' || type==='minivan') && seed<cabs) return taxi;
   if (type==='van' || type==='pickup' || type==='pickupn' || type==='truck') {
@@ -70,7 +72,7 @@ export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (tr
 // Keep age with the vehicle when drivers change or a parked car is claimed.
 // A few nearly new examples in every class, more road film on working stock.
 export function finishOf(type,seed) {
-  const work=['pickup','pickupn','van','truck','semi','rig','trailer','bus','schoolbus'].includes(type);
+  const work=['pickup','pickupn','van','truck','semi','rig','trailer','bus','schoolbus','garbage'].includes(type);
   const service=type==='ambulance' || type==='police';
   const age=(seed*17+.31)%1;
   return Math.floor(255*(work?Math.sqrt(age):service?age*.48:age*age));
@@ -325,7 +327,7 @@ function drawOf(list,garages) {
 // A car and how far a shadow map may move before it is drawn.
 // Past 190 m kinds of one family are the same dozen pixels and share one far body; in the wide shadow maps (15 cm a texel and up) they
 // share the smallest one's stand-in, which lies inside each of them. Fewer lists sent to the card as cells and cars come and go.
-const REACH=26,FAR_AS={cuvs:'cuvm',cuvl:'cuvm',boxy:'suv',sedann:'sedan',pickupn:'pickup'},SHADE_AS={cuvm:'cuvs',cuvl:'cuvs',boxy:'suv',sedann:'sedan',pickupn:'pickup'};
+const REACH=26,FAR_AS={cuvs:'cuvm',cuvl:'cuvm',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'},SHADE_AS={cuvm:'cuvs',cuvl:'cuvs',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'};
 /** Matrices of the cars of a cell, end to end, by type, less those out(car) leaves out. */
 function blocksOf(list,out=null) {
   const by={};
@@ -1234,11 +1236,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     return ahead;
   }
   function addPacket(packet) {
-    const list=[];
+    const list=[],pickups=stateMix(stateAt(env.place.lat,env.place.lon))[2];
     for (let k=0;k<packet.count;k++) {
       const o=k*STRIDE,d=packet.data;
       if (taken.has(spot(d[o],d[o+2]))) continue;
-      const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,kind=parkedBody(TYPES[Math.round(d[o+7])] ?? 'sedan',h);
+      const h=Math.abs(Math.sin(d[o]*91.7+d[o+2]*47.3))*1e4%1,kind=parkedBody(TYPES[Math.round(d[o+7])] ?? 'sedan',h,pickups);
       // `extra` is grade in radians. Garage rows face across their ramp,
       // while other stalls sample height along the length of the vehicle.
       const deck=d[o+4]>1.5,grade=d[o+11];

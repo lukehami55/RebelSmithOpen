@@ -10,7 +10,7 @@ import {buildWheel} from './wheel.js';
 test('the instanced heavy wheel cannot alias an earlier pickup or van mesh',()=>{
   const styles=new Map();
   for (const spec of Object.values(SPECS)) {
-    const heavy=!!(spec.tractor || spec.trailer || spec.bus);
+    const heavy=!!(spec.tractor || spec.tandem || spec.trailer || spec.bus);
     if (!styles.has(spec.wheel)) styles.set(spec.wheel,heavy);
     assert.equal(styles.get(spec.wheel),heavy);
     if (heavy) assert.equal(buildWheel({...spec,radius:1}).triangles,buildWheel({...SPECS.bus,radius:1}).triangles);

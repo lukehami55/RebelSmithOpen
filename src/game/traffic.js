@@ -7,6 +7,8 @@ import {aheadAt,axleAt} from './traffic/path.js';
 import {trafficPace,drive,indexCars,lateral,lateralAt,chooseNext,noWay,leaderOf,elsewhere} from './traffic/driver.js';
 import {randomPaint,SPECS} from './vehicles/fleet.js';
 import {pickType} from './traffic/demand.js';
+import {stateMix} from './traffic/shares.js';
+import {stateAt} from './vehicles/plates.js';
 import {createPopulation} from './traffic/population.js';
 import {createFuel} from './traffic/fuel.js';
 import {createGuard} from './traffic/guard.js';
@@ -27,6 +29,8 @@ import {discOverlap} from './physics/shapes.js';
 import {clearFraction} from './camera.js';
 import {env} from '../render/environment.js';
 
+/** What the state at hand drives (traffic/shares.js). */
+const mixHere=()=>stateMix(stateAt(env.place.lat,env.place.lon));
 const p={x:0,y:0,z:0,dx:0,dz:0,i:0},b={x:0,y:0,z:0,dx:0,dz:0,i:0},hit={depth:0,nx:0,nz:0,px:0,pz:0};
 const FAR=610,NEAR_POSE=170,SIM=740,SEEN=604,CHECK=1.2; // metres: where cars are kept, where they can be seen; seconds between looks at a lane
 
@@ -120,7 +124,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     }
     return cabs;
   }
-  function make(lane,s,type=pickType(lane,hour(),R)) {
+  function make(lane,s,type=pickType(lane,hour(),R,false,true,mixHere())) {
     const spec=SPECS[type],len=spec.front-spec.end,heavy=spec.mass>4000;
     // Desired speed: most drive a little over the limit on fast roads, under it on small ones.
     const fast=lane.speed>20,style=heavy?Math.min(1,27/lane.speed)*(.94+R()*.06):fast?1.0+gauss()*.06:lane.speed>13?.97+gauss()*.07:.9+gauss()*.07;
@@ -137,6 +141,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     car.onBump=(speed,by)=>bump(car,speed,by);
     car.brave=2.3+R()*1.9; // how hard they would rather brake than run an amber
     if (type==='van' && onRound(lane) && roundShare(hour())) car.round=lane;
+    if (type==='garbage') {car.bins=true;if (onRound(lane)) car.round=lane;}
     if (type==='schoolbus') {car.school=true;car.arm=0;schools.push(car);if (onRound(lane) && schoolShare(hour())) car.round=lane;}
     car.fleet=fleet.add({type,cabs:cabShare(),paint:spec.fixedPaint ?? (car.round?[.76,.77,.78]:null) ?? (type==='police'?R()<.6?[.012,.012,.014]:[.74,.75,.76]:randomPaint(R))});
     car.fleet.who=.05+R()*.95;
@@ -205,7 +210,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     },
   });
   const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop:retire,visible,SIM,SEEN,
-    riding:()=>env.uSnow.value<.05 && env.uRain.value<.2 && env.uWet.value<.6});
+    riding:()=>env.uSnow.value<.05 && env.uRain.value<.2 && env.uWet.value<.6,here:mixHere});
   const {clearAt}=people_;
 
   /** The point `dist` behind the front bumper along the way the car came: back over as many lanes and links as it takes (a link
@@ -457,7 +462,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
   const fuel=createFuel({world,events,R,hooks:{
     visible,
     stand(pump,y) {
-      let type=pickType({cls:'secondary',speed:15},hour(),R);
+      let type=pickType({cls:'secondary',speed:15},hour(),R,false,true,mixHere());
       if (SPECS[type].mass>4000 || type==='police' || type==='ambulance' || SPECS[type].bus) type='suv';
       const spec=SPECS[type],len=spec.front-spec.end,[dx,dz]=pump.dir,yaw=pump.yaw,full=.3-(spec.axles[1]-.1);
       // Clear of the island's kerb, the dispenser, posts, bollards and the store, nose to tail.
