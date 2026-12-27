@@ -74,10 +74,13 @@ Skies (upper halves only, re-encoded): Kloofendal 48d Partly Cloudy (Pure Sky) a
 (Pure Sky), Greg Zaal and Jarod Guest; Kloofendal 43d Clear (Pure Sky), Greg Zaal; Sunflowers (Pure Sky) and
 Overcast Soil (Pure Sky), Sergej Majboroda and Jarod Guest; Mud Road (Pure Sky), Sergey Rudavin and
 Jarod Guest; Kloofendal 28d Misty (Pure Sky), Jenelle van Heerden and Greg Zaal; Kloppenheim 03 (Pure Sky), Greg Zaal and
-Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal / Poly Haven, CC0. https://polyhaven.com/license
+Jarod Guest; Kloofendal Overcast (Pure Sky), Greg Zaal; Farm Field (Pure Sky),
+Dimitrios Savva and Jarod Guest; Aristea Wreck (Pure Sky), Greg Zaal and Jarod Guest / Poly Haven, CC0. https://polyhaven.com/license
 How often each sky comes: NOAA hourly climate normals 1991-2020, public domain.
 Ground scans: Poly Haven (grass_ground, clean_asphalt, sand_01 and others) and ambientCG (Grass004,
 Concrete034 and others), CC0.
+Lawn, straw, gravel, litter, chips and slab scans: Poly Haven (withered_grass, gravel_floor, winter_leaves, wood_chips,
+granular_concrete) and ambientCG (Grass004); fallen leaves: ambientCG (LeafSet008, 011, 012, 028 and 030), CC0.
 Rock faces and boulders: Poly Haven (marble_cliff_01, 02, 05 and 06, cliff_side, boulder_01 and
 namaqualand_boulder_03, 04 and 05), CC0 (re-encoded, simplified).
 Tree bark: Poly Haven (tree_small_02 by Rico Cilliers; bark_willow_02, japanese_sycamore and japanese_camphor_bark by
@@ -90,9 +93,9 @@ https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
 Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
 (compressed, rescaled, rotor blur added; changed: the name and mark on the hull are painted over).
 https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
-Older sedan, older SUV and school bus (in cars-r9.bin): made from "Generic passenger car pack" and "Generic civil service vehicles
+Older sedan, older SUV, school bus, city bus, ambulance and box truck (cars-r9.bin, cars-r9-coats.webp): made from "Generic passenger car pack" and "Generic civil service vehicles
 pack" by comrade1280, CC BY 4.0 (changed: single vehicles taken out, pictures dropped and read into plain materials, all lettering,
-signs and badges removed, straightened, rescaled, the bus lengthened by three windows with its own stop arm and lettering, thinned).
+signs and badges removed, straightened, rescaled, the school bus lengthened by three windows with its own stop arm and lettering, the truck's box and frame new, thinned).
 https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
 https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465
 All these models: https://creativecommons.org/licenses/by/4.0/
