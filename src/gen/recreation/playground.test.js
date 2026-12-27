@@ -195,3 +195,25 @@ test('broad panels need a cool and a warm population, with low vegetation respon
   assert.equal(green.finish,'rubber-tan');
   assert.equal(green.zones[0].finish,'rubber-green');
 });
+
+test('school pavement surrounds separate play beds, including across a tile boundary',()=>{
+  const p=pad(64,28),grounds=[{kind:'school',...pad(120,100)}];
+  const imagery={ndvi:()=>0,color(x,z,c) {
+    const tan=Math.abs(Math.abs(x)-15)<7 && Math.abs(z)<6;
+    const rgb=tan?[188,152,116]:[148,141,129];
+    for (let i=0;i<3;i++) c[i]=rgb[i];
+    return c;
+  }};
+  const sample=bounds=>readPlayground({region:{},bounds,vectors:{landmarks:[],grounds},imagery},p);
+  const a=sample([-256,-256,0,0]),b=sample([0,0,256,256]);
+  assert.equal(a.finish,'asphalt');
+  assert.deepEqual(a.beds,b.beds);
+  assert.equal(a.beds.length,2);
+  const tint=planPlayground({...a,hues:{brown:18,black:11}});
+  assert.ok(![1,7,20,21,23].includes(tint.scheme));
+  assert.ok(a.beds.every(t=>Math.abs(areaOf(t)-168)<2));
+  const g=planPlayground(a);
+  assert.ok(g.placed.filter(t=>t.structure).every(t=>a.beds.some(q=>wholeBoxInside(t,q))));
+  assert.ok(Math.abs(g.regions.reduce((n,q)=>n+areaOf(q),0)-areaOf(p))<.1);
+  assert.ok(planPlayground({...a,beds:[],zones:[]}).pieces.every(q=>!q.kind.startsWith('play.')));
+});

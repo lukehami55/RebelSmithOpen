@@ -1,5 +1,7 @@
 // Plan: a playground as puzzle pieces. Blobs become slots where they exist; the rest is an
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
+import {planDeck} from './build-play.js';
+import {gamePaint} from './play-paint.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {boundsOf,wholeBoxInside,boxesOverlap,cut,depthInside,grow,insideShape,lineDistance,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
@@ -58,12 +60,19 @@ const MAPPED={climbingframe:'dome',seesaw:'seesaw',springy:'springRider',spring_
   climbing_net:'netTower',climbing_dome:'dome',boulder:'boulder',musical_instrument:'music'};
 
 export function planPlayground(obs) {
-  const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),scheme=schemeFor(obs.hues,random());
+  if (obs.measured) return planDeck(obs);
+  const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),observed=schemeFor(obs.hues,random());
+  // A patch of tan chips beside a shadow is not a brown play roof.
+  // Keep a muted school set only with a positive apparatus observation.
+  const vivid=obs.school && [1,7,20,21,23].includes(observed) &&
+    !obs.survey?.wishes?.some(q=>q.equipment && /brown|tan|green/.test(q.hue));
+  const scheme=vivid?[0,2,3,4,5,6][(site>>>0)%6]:observed;
   // Pick one activity insert per pad to keep the existing number of instance batches.
   const activity=site&1?'panelTicTacToe':'beadPanel';
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
   const slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape);
-  const safe=(slabs.length?cut(shape,...slabs):[shape]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
+  const beds=obs.beds?.length?obs.beds:[shape];
+  const safe=beds.flatMap(b=>slabs.length?cut(b,...slabs):[b]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0);
   // Dry uplands need not be hot. Reserve the shade draw for warm climates
   // so an aridity change alone cannot reshuffle a cool site's equipment.
@@ -136,7 +145,8 @@ export function planPlayground(obs) {
   function place(slot,wish=null,reach=Infinity) {
     const [kind,n=1,toddler=false]=slot,axes=axesOf(wish);
     const hue=kind==='structure' && !wish?.equipment && obs.hues[wish?.hue]<8?null:wish?.hue;
-    const localScheme=schemeSlot(hue,kind==='swing'?0:2,scheme);
+    const localScheme=obs.school && !wish?.equipment && /brown|black|green/.test(hue)?
+      scheme:schemeSlot(hue,kind==='swing'?0:2,scheme);
     if (kind==='structure' && wish?.kind) {
       // As long, as wide and as high as the survey measured it; where that finds no room between its neighbours, smaller.
       for (const part of [1,.8,.62]) {
@@ -211,7 +221,7 @@ export function planPlayground(obs) {
   const survey=obs.survey,before=placed.length;
   for (const w of survey?.wishes ?? []) {
     if (obs.mapped.some(m=>Math.hypot(m.x-w.x,m.z-w.z)<Math.max(2.4,w.long*.55))) continue;
-    if (place([w.kind,w.bays ?? 1],w,w.kind==='swing'?3:2.2)) note(w.kind);
+    if (place([w.kind,w.bays ?? 1],w,obs.beds?5:w.kind==='swing'?3:2.2)) note(w.kind);
   }
   const told=placed.length>before;
   for (const c of survey?.canopies ?? []) {
@@ -224,10 +234,28 @@ export function planPlayground(obs) {
   }
   // A coloured run on its own may be part of a composite. Only a mapped
   // chute gets a standalone platform. Place explicit evidence before any inference.
-  const {groups:usual,decks,bays}=program(used),groups=told?0:usual;
+  const {groups:usual,decks,bays}=program(used),groups=told || obs.beds && !obs.beds.length?0:usual;
   const hints=obs.blobs.filter(b=>b.area<=area*.4 && !(b.dark>.75 && b.area>20) &&
     (b.confidence==null || b.confidence>=.3) && !obs.mapped.some(m=>Math.hypot(m.x-b.x,m.z-b.z)<Math.max(2.4,b.long*.55)));
   const beam=hints.find(b=>b.long>=5 && b.short<=3 && b.long/b.short>2.2);
+  // The equipment itself can hide the edge of a safety bed. If the
+  // measured footprint did not fit, try a smaller set on that same bed.
+  for (const bed of obs.beds ?? []) {
+    if (placed.some(p=>insideShape(p.x,p.z,bed))) continue;
+    const signals=obs.blobs.filter(b=>b.area>5 && b.short>1.4 && b.dark<.86 && insideShape(b.x,b.z,bed));
+    const weight=b=>b.area*Math.min(1,depthInside(b.x,b.z,bed)/3);
+    const signal=signals.sort((a,b)=>weight(b)-weight(a))[0];
+    if (!signal) continue;
+    const row=signal.long>5 && signal.short<3 && signal.long>2.5*signal.short;
+    if (!row && areaOf(bed)>125 && signals.some(b=>b.area>=12)) {
+      // The picture may show only a roof and a chute. A full bed
+      // accommodates several linked decks in the measured cluster.
+      const decks=Math.min(6,Math.max(4,Math.round(Math.sqrt(areaOf(bed))/3)));
+      if (place(['structure',decks],signal,6.5)) {note('structure');continue;}
+    }
+    const target={...signal,kind:row?'swing':'structure',long:Math.min(row?11:7,signal.long),short:Math.min(5,signal.short),top:3.1};
+    if (place([target.kind,row?Math.round(target.long/3.4):2],target,4)) note(target.kind);
+  }
   // An observed beam has a location and direction that the composite can
   // accommodate on a large pad. On small pads the composite has first claim.
   const observedRow=()=>beam && place(['swing',Math.max(1,Math.min(4,Math.round(beam.long/3.4)))],beam,1);
@@ -235,7 +263,7 @@ export function planPlayground(obs) {
   const main=hints.find(b=>b!==beam && b.area>=10 && b.short>=2.5);
   // Swings alone are rare. The set may stand under the trees, where the survey could not see it, or have come after the survey;
   // and on a large ground with swings a lone climber is not the whole of it.
-  const hidden=told && counts.swing && !survey.canopies.length && (main || survey.shade>.12 || used>=LARGE);
+  const hidden=!obs.beds && told && counts.swing && !survey.canopies.length && (main || survey.shade>.12 || used>=LARGE);
   if (!placed.some(p=>p.structure && (!hidden || used<LARGE || p.hu*p.hv*4>=SET)) && (placed.length<groups || hidden)) {
     const n=main?Math.min(decks+1,Math.max(2,Math.round(main.area/8)),7):decks;
     if (main && place(['structure',n],main,3) || place(['structure',decks])) note('structure');
@@ -342,8 +370,8 @@ export function planPlayground(obs) {
       regions.push({kind:'playground',...q,finish:z.finish});zones.push(q);
     }
   }
-  for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.finish});
+  for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.paved ?? obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:[{ring,style,access}],
+  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
     scheme,placed,counts,level:true,outline:shape,home:obs.home};
 }
