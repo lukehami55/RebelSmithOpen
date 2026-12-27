@@ -17,14 +17,14 @@ const YEW=['yew',.62,.95,.16],BOX=['boxwood',.45,.68,.14],HOLLY=['holly',.55,.9,
   BURNINGBUSH=['burningbush',.85,1.4,.2],ROSE=['rose',.48,.85,.2],PALMETTO=['palmetto',.8,1,.2];
 const HOSTA=['hosta',.42,.4,.2],FERN=['fern',.45,.55,.2],BLOOM=['flowers',.34,.4,.25],DAISIES=['daisies',.32,.62,.2],SALVIA=['salvia',.32,.5,.2],DAYLILY=['daylily',.42,.66,.2],GRASS=['bunchgrass',.45,.7,.25],TALLGRASS=['reedgrass',.55,1.3,.18],LIRIOPE=['liriope',.32,.36,.2];
 const BOOK={
-  cold:{back:[[YEW,3],[BOX,3],[SPIREA,2.2],[BARBERRY,1.6],[HYDRANGEA,3],[ROSE,1.2]],low:[[HOSTA,4],[BLOOM,2.2],[DAYLILY,2.2],[DAISIES,1.2],[SALVIA,.8],[TALLGRASS,.8],[GRASS,.6],[JUNIPER,1.6]],old:[[YEW,5],[RHODODENDRON,1.6],[LILAC,1],[FORSYTHIA,1],[BURNINGBUSH,1.2]],row:[[YEW,4],[BOX,4],[HOLLY,1]],corner:'arborvitae',hedge:[1,1,.92]},
-  warm:{back:[[HOLLY,4],[AZALEA,3.4],[LOROPETALUM,2],[NANDINA,1.8],[BOX,2],[ROSE,1]],low:[[LIRIOPE,4],[BLOOM,2],[DAYLILY,1.6],[SALVIA,.6],[TALLGRASS,1],[JUNIPER,1]],old:[[AZALEA,4],[HOLLY,4],[HYDRANGEA,1]],row:[[HOLLY,5],[BOX,3],[AZALEA,2]],corner:'arborvitae',hedge:[.92,.98,.86]},
-  tropic:{back:[[CROTON,3],[PITTOSPORUM,3],[HOLLY,2],[LOROPETALUM,1],[PALMETTO,.8]],low:[[LIRIOPE,3],[BLOOM,3],[FERN,2],[GRASS,1]],old:[[PITTOSPORUM,3],[CROTON,2],[HOLLY,2],[PALMETTO,.8]],row:[[PITTOSPORUM,4],[HOLLY,3]],corner:'yucca',hedge:[1.02,1.06,.86]},
-  west:{back:[[PITTOSPORUM,4],[HOLLY,2],[NANDINA,1.6],[LOROPETALUM,1],[ROSE,1.6]],low:[[TALLGRASS,1.6],[GRASS,1.4],[BLOOM,2],[SALVIA,1.8],[LIRIOPE,2],[JUNIPER,1.4]],old:[[PITTOSPORUM,3],[HOLLY,2],[JUNIPER,2],[ROSE,.8]],row:[[BOX,4],[PITTOSPORUM,3]],corner:'arborvitae',hedge:[1,1.04,.86]},
+  cold:{name:'cold',back:[[YEW,3],[BOX,3],[SPIREA,2.2],[BARBERRY,1.6],[HYDRANGEA,3],[ROSE,1.2]],low:[[HOSTA,4],[BLOOM,2.2],[DAYLILY,2.2],[DAISIES,1.2],[SALVIA,.8],[TALLGRASS,.8],[GRASS,.6],[JUNIPER,1.6]],old:[[YEW,5],[RHODODENDRON,1.6],[LILAC,1],[FORSYTHIA,1],[BURNINGBUSH,1.2]],row:[[YEW,4],[BOX,4],[HOLLY,1]],corner:'arborvitae',hedge:[1,1,.92]},
+  warm:{name:'warm',back:[[HOLLY,4],[AZALEA,3.4],[LOROPETALUM,2],[NANDINA,1.8],[BOX,2],[ROSE,1]],low:[[LIRIOPE,4],[BLOOM,2],[DAYLILY,1.6],[SALVIA,.6],[TALLGRASS,1],[JUNIPER,1]],old:[[AZALEA,4],[HOLLY,4],[HYDRANGEA,1]],row:[[HOLLY,5],[BOX,3],[AZALEA,2]],corner:'arborvitae',hedge:[.92,.98,.86]},
+  tropic:{name:'tropic',back:[[CROTON,3],[PITTOSPORUM,3],[HOLLY,2],[LOROPETALUM,1],[PALMETTO,.8]],low:[[LIRIOPE,3],[BLOOM,3],[FERN,2],[GRASS,1]],old:[[PITTOSPORUM,3],[CROTON,2],[HOLLY,2],[PALMETTO,.8]],row:[[PITTOSPORUM,4],[HOLLY,3]],corner:'yucca',hedge:[1.02,1.06,.86]},
+  west:{name:'west',back:[[PITTOSPORUM,4],[HOLLY,2],[NANDINA,1.6],[LOROPETALUM,1],[ROSE,1.6]],low:[[TALLGRASS,1.6],[GRASS,1.4],[BLOOM,2],[SALVIA,1.8],[LIRIOPE,2],[JUNIPER,1.4]],old:[[PITTOSPORUM,3],[HOLLY,2],[JUNIPER,2],[ROSE,.8]],row:[[BOX,4],[PITTOSPORUM,3]],corner:'arborvitae',hedge:[1,1.04,.86]},
 };
 /** Where camellias, hollies and azaleas are the common hedge: the frost-free south, and the Southeast up to the hills of Virginia. */
 export const mild=r=>r.warm || r.biome==='southeast' && !(r.elevation>700);
-const bookOf=r=>r.biome==='florida' || r.biome==='hawaii'?BOOK.tropic:r.biome==='california'?BOOK.west:mild(r)?BOOK.warm:BOOK.cold;
+export const bookOf=r=>r.biome==='florida' || r.biome==='hawaii'?BOOK.tropic:r.biome==='california'?BOOK.west:mild(r)?BOOK.warm:BOOK.cold;
 const DRY=[[['agave',.55,.55,.25],3],[['yucca',.6,1.2,.25],2],[['barrel',.3,.5,.25],1.6],[['bunchgrass',.45,.7,.25],2.4],[['creosote',.8,1.1,.25],1.2],[['sagebrush',.6,.85,.2],1.4],[['rock',.45,.4,.4],3]];
 const area2=ring=>ring.reduce((n,p,i)=>{const q=ring[(i+1)%ring.length];return n+p[0]*q[1]-q[0]*p[1];},0);
 
@@ -36,12 +36,15 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
   const hand=region.arid?'dry':weighted(random,Object.entries(HANDS).map(([k,v])=>[k,v[age]])),book=bookOf(region);
   if (hand==='bare') return;
   const ring=tile.buildingPlan?.byId?.get?.(b.id)?.reg?.ring ?? b.outer,sign=area2(ring)>0?1:-1,space=tile.surfaceAt?spaceOf(tile):null;
+  // One gardener shears to the knee, the next lets them grow to the sill; and where nobody shears no two are of a height.
+  // Planted knee high, they stand to the sill after twenty years and past it after forty.
+  const lush=[1.22,1.24,1.28,1.1,.88][age]*(.8+.5*random()**1.3),loose=hand==='grown' || hand==='few'?.62:hand==='clipped'?.1:.24;
   let left=hand==='layered' || hand==='cottage'?46:26;
   const set=([form,r,h,vary,tint],x,z,k=1,more={})=>{
     if (left<=0 || !site.free(x,z,Math.min(.5,r*k*.7),.3)) return false;
     left--;
-    const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1));
-    put(form,x,z,{yaw:random()*6.28,sx:r*a/R,sz:r*a/R,sy:h*c/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
+    const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1))*(h>.6?lush*(1+loose*(random()-.42)):1),wide=h>.6?Math.sqrt(lush):1,most=hand==='clipped'?.95:hand==='layered'?1.15:9; // shorn under the sill
+    put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:Math.min(h*c,Math.max(most,h))/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
     return true;
   };
   // Planting often turns the corner: a shrub or three along the side wall, from its street end.
@@ -55,7 +58,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
   const gaps=[];
   for (const d of frontage.doors?.length?frontage.doors:[frontage.door]) if (d) gaps.push([d,(d.walk?.width ?? 1.1)/2+.55]);
   for (const g of frontage.garages?.length?frontage.garages:[frontage.garage]) if (g) gaps.push([g,(g.width ?? 3)/2+.5]);
-  const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),tall=random()<.42;
+  const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),mixed=weighted(random,random()<.5?book.old:book.back),tall=random()<.24;
   const deep=hand==='layered'?1.7+.9*random():hand==='cottage'?1.5+.4*random():hand==='grown'?1.5:1.15,curved=hand==='layered' && random()<.7;
   for (let i=0;i<ring.length;i++) {
     const [ax,az]=ring[i],[bx,bz]=ring[(i+1)%ring.length],l=Math.hypot(bx-ax,bz-az);
@@ -103,7 +106,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
         for (let j=0;j<n;j++) {
           if (random()<(hand==='grown'?.16:.05)) continue;
           const [x,z]=at(d0+long*(j+.5)/n,base+kind[1]*k+.22);
-          set(kind,x,z,k*(hand==='grown'?.85+.35*random():1));
+          set(hand==='grown' && random()<.3?mixed:kind,x,z,k*(hand==='grown'?.85+.35*random():1));
         }
         if (hand==='clipped' && random()<.4) edging(low,.62);
         continue;

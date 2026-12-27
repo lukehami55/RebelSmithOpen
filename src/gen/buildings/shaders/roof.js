@@ -31,7 +31,16 @@ vec4 roofWear(vec2 p,float seed,float px,float wet,float mend) {
   return r*shown;
 }
 `;
-const SURFACE=/* glsl */`
+// The same sheet seen from below: an eave, a gable's overhang, a porch without a ceiling. Boards painted with the trim, some left brown.
+const UNDER=/* glsl */`
+if (!gl_FrontFacing) {
+  float pk=floor(vRoofA+.5),seed=(pk-floor(pk/256.)*256.)/255.,e=seed<.5?.14:.092,y=vUV2.y/e,w=max(fwidth(vUV2.y),1e-4)/e,id=floor(y),keep=1.-smoothstep(.2,.6,w);
+  diffuseColor.rgb=mix(painted(vec3(.60,.585,.55)),vec3(.17,.105,.06),step(.8,fract(seed*7.31)));
+  diffuseColor.rgb*=(1.-bLine(y,.09,w)*.6)*(1.+(bHash(vec2(id,seed*31.+floor(vUV2.x/3.66+id*.37)))-.5)*.1*keep);
+  gRough=.6;
+} else
+`;
+const SURFACE=/* glsl */`${LAPS?UNDER:''}
 {
   float pk=floor(vRoofA+.5),code=floor(pk/256.),seed=(pk-code*256.)/255.;
   vec2 p=vUV2;

@@ -67,7 +67,7 @@ function basin(c,cells,shade,field) {
 }
 
 /** Basins and their deck about a group of mapped pools: {pools:[{ring,rect,area}], deck:{outer,holes}|null} or null when the picture is silent. */
-export function lookAt(tile,box,blocked) {
+export function lookAt(tile,box,blocked,publicPools=[]) {
   const [w,n,e,s]=box,cols=Math.round((e-w)/STEP),rows=Math.round((s-n)/STEP),px=pixelReader(tile.imagery),dead=lifeless(tile,(w+e)/2,(n+s)/2);
   const water=new Uint8Array(cols*rows),shade=new Uint8Array(cols*rows),paved=new Uint8Array(cols*rows);
   let seen=0;
@@ -77,7 +77,10 @@ export function lookAt(tile,box,blocked) {
     seen++;
     const {r,g,b}=px,v=tile.imagery.ndvi(x,z),nir=tile.imagery.nir(x,z);
     if (blocked(x,z)) continue;
-    if (poolPixel(r,g,b,nir)) water[o]=1;
+    // Some deep ends are nearly black in infrared *and* green. Only relax the
+    // ratio over mapped public water, never over the adjoining deck or roofs.
+    if (poolPixel(r,g,b,nir) || (nir!=null && nir<78 && nir<g*.94 && g<=95 && b>=55 &&
+      b-r>=32 && g-r>=17 && g>=b*.55 && publicPools.some(p=>insideShape(x,z,p)))) water[o]=1;
     else if (shadePixel(r,g,b,v)) shade[o]=1;
     else if (v!=null && v<dead+.05 && r*.21+g*.72+b*.07>105) paved[o]=1;
   }
@@ -131,10 +134,13 @@ export function fitPools(tile,mapped,{isPublic}) {
     const indoor=members.every(p=>buildings.some(b=>insideShape(...p.outer[0],{outer:b.outer,holes:[]}) && areaOf({outer:b.outer,holes:[]})>areaOf(p)));
     const blocked=(x,z)=>buildings.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3] && insideShape(x,z,{outer:b.outer,holes:[]})) ||
       parking.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideShape(x,z,q)) || roads.some(r=>!r.bridge && x>r.box[0]-5 && x<r.box[2]+5 && z>r.box[1]-5 && z<r.box[3]+5 && lineDistance(x,z,r.points)<3);
-    const look=!indoor && tile.imagery?oncePerPicture(tile.imagery,`pools ${id} ${box}`,box,()=>lookAt(tile,box,blocked)):null;
+    const publicPools=members.filter(p=>isPublic(p)),publicGroup=publicPools.length>0;
+    const look=!indoor && tile.imagery?oncePerPicture(tile.imagery,`pools ${id} ${box}`,box,()=>lookAt(tile,box,blocked,publicPools)):null;
     const mappedPools=members.map(p=>({ring:p.outer,rect:false,area:areaOf(p),seen:false,id:p.id}));
-    const publicGroup=members.some(p=>isPublic(p));
-    if (!look || !look.pools.length) {
+    // A few scattered blue pixels beside a covered pool cannot replace its
+    // outline. A clearly wet replacement still wins, even if it moved.
+    const scant=publicGroup && look && look.pools.reduce((a,p)=>a+p.area,0)<Math.min(20,mappedPools.reduce((a,p)=>a+p.area,0)*.04);
+    if (!look || !look.pools.length || scant) {
       // Silent picture: the map stands. Grass where the map says water is a pool filled in.
       const gone=look && members.every(p=>grassUnder(tile,p));
       if (!gone) out.push({id,pools:mappedPools,deck:null,isPublic:publicGroup,seen:false});

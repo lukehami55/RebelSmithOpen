@@ -5,24 +5,46 @@
 // The file is read by the one-degree cell, with byte ranges; the answer at a point is the nearest group's.
 import {toGeo,toWorld} from './geography.js';
 import {hashPoint} from '../core/rng.js';
+import {netFetch,RANK} from './net.js';
+import {currentVisit} from './imagery-store.js';
+import {inTime} from './late.js';
 
 const RECORD=10;
 let head=null,whole=null;
 const cells=new Map();
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world.js); else the site root's. */
-export const housingAssets=base=>{if (base!==assets) {assets=base;head=null;whole=null;cells.clear();}};
-const url=()=>new URL('buildings/homes.bin',assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
+export const housingAssets=base=>{parted=-Infinity;if (base!==assets) {assets=base;head=null;whole=null;since=null;cells.clear();}};
+// Named by its contents (housing.test.js holds it to them), so that what a visit has read of it can be kept for the next.
+export const EDITION='df62de30';
+const url=()=>new URL(`buildings/homes.bin?${EDITION}`,assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
 
+// Every house takes its kind, walls and front from this table, so a street made without it is another street. It is asked for until it
+// comes, a little more rarely each time; how long a tile waits for it is the tile's matter (homesIn).
+const RESTS=[600,1500,3000,6000,12000,30000],LIMIT=15000;
+let since=null; // when it was asked for something that nothing has answered yet
 async function bytes(from,to) {
-  if (whole) return whole.subarray(from,to);
-  const r=await fetch(url(),{headers:{range:`bytes=${from}-${to-1}`},signal:AbortSignal.timeout(20000)});
-  if (!r.ok) throw new Error(`homes table ${r.status}`);
-  const b=new Uint8Array(await r.arrayBuffer());
-  // A server that ignores ranges sends the whole table: keep it.
-  if (r.status===200 && b.length>to-from) {whole=b;return b.subarray(from,to);}
-  return b;
+  for (let n=0,own=assets;;n++) {
+    if (whole) return whole.subarray(from,to);
+    since ??= performance.now();
+    try {
+      // Through the network worker: it is never at work on a tile, asks once for all the others and keeps the answer.
+      const r=await netFetch(url(),{headers:{range:`bytes=${from}-${to-1}`},rank:RANK.streets,limit:LIMIT*2**Math.min(n,2),keep:true,whole:true});
+      if (!r.ok) throw new Error(`homes table ${r.status}`);
+      const b=new Uint8Array(await r.arrayBuffer());
+      if (b.length<to-from) throw new Error('homes table cut short');
+      since=null;
+      // A server that ignores ranges sends the whole table: keep it.
+      if (r.status===200 && b.length>to-from) {whole=b;return b.subarray(from,to);}
+      return b;
+    } catch (error) {
+      if (own!==assets) throw error;
+      await rest(RESTS[Math.min(n,RESTS.length-1)]);
+      if (own!==assets) throw error;
+    }
+  }
 }
+const rest=ms=>new Promise(done=>{setTimeout(done,ms);});
 // Head and cells serve every tile: read without the signal of the one that asked first, or a tile given up on the way would take the
 // homes of all that wait with it.
 function readHead() {
@@ -66,7 +88,7 @@ export function inTown(groups,x,z) {
   return false;
 }
 
-/** -> {year(x,z), spread(x,z), state(x,z), town(x,z), at(x,z)} for a box of the world, or null where the table says nothing. */
+/** -> {year(x,z), spread(x,z), state(x,z), town(x,z), at(x,z)} for a box of the world, or null where the table says nothing. It comes when the table does. */
 export async function housingFor([w,n,e,s],origin,signal) {
   const h=await readHead();
   signal?.throwIfAborted();
@@ -81,4 +103,33 @@ export async function housingFor([w,n,e,s],origin,signal) {
     if ([[w,n],[e,n],[e,s],[w,s]].every(c=>near(...c))) return {at,town:(x,z)=>inTown(groups,x,z),year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
   }
   return null;
+}
+
+// How long the table may be silent before ground is made without it, ms: where someone is about to be, and far off, where the tile can wait
+// (not for ever: a country that ends at four hundred metres is worse than one of other houses).
+const NEAR=20000,FAR=90000;
+// Once a tile near the player has been made without, those beside it are too for so long, in every worker: one street, one answer. All of
+// them say so (tile.degraded) and are made again out of sight.
+const ALIKE=20000;
+let parted=-Infinity;
+const line=globalThis.BroadcastChannel?new BroadcastChannel('rebelsmith-homes'):null;
+line?.unref?.();
+line?.addEventListener('message',({data})=>{if (data===currentVisit()) parted=performance.now();});
+/**
+ * The homes a tile is made with: what `job` (housingFor) brings, or an error once they are worth no more waiting. To be asked when all
+ * else the tile needs is there. near(): must the ground stand soon? again: the tile stands already, made without
+ * (or it is far country, and no street goes by it).
+ */
+export async function homesIn(job,signal,{near=()=>true,again=false}={}) {
+  const alone=()=>!again && performance.now()-parted<ALIKE && near();
+  let over=0;
+  return inTime(job,signal,{name:'homes table',enough(beats,came) {
+    if (alone()) return true;
+    if (came) return false;
+    // Three beats running.
+    over=since!==null && performance.now()-since>(again || near()?NEAR:FAR)?over+1:0;
+    if (over<3) return false;
+    if (!again && near()) {parted=performance.now();line?.postMessage(currentVisit());}
+    return true;
+  }});
 }

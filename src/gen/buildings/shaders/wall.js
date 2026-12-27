@@ -1,10 +1,10 @@
 // Claddings, all at true scale. Codes match WALL in style.js.
-import {LAP,LAPS,surfaceMaterial,WEATHERING} from './common.js';
+import {BRICK,LAP,LAPS,surfaceMaterial,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec2 vWallA;
-${WEATHERING}${LAPS?LAP:''}
+${WEATHERING}${LAPS?LAP+BRICK:''}
 // Masonry cell: x id, returns (mortar coverage, cell id.xy, shade)
 vec4 masonry(vec2 p,vec2 size,float joint,vec2 fw) {
   float row=floor(p.y/size.y);
@@ -55,7 +55,13 @@ ${LAPS?`    // No lap is ruled: boards lie a little high or low, gap here and ar
     gRough=.62;
   } else if (code<1.5) {                           // brick
     vec2 size=vec2(.213,.0762);
-    vec4 m=masonry(p,size,.0105,fw);
+${LAPS?`    p=brickLie(p,px,seed);
+    float mj,sunk,keep=1.-smoothstep(.16,.5,fw.y/size.y);
+    base=brickwork(p,fw,base,seed,mj,sunk);
+    diffuseColor.rgb=base*(1.+((fine-.5)*.26+(px<.012?bNoise(p*vec2(19.,140.))-.5:0.)*.14)*(1.-.5*mj))*(1.-.12*mj);
+    gSun*=1.-.85*sunk;
+    gNm.xy=masonryBevel(p+vec2((bHash(vec2(floor(p.y/size.y),seed*7.))-.5)*.09*size.x,0.),size,.0105)*.5*joint+vec2(0.,(fine-.5)*.12*keep);
+`:`    vec4 m=masonry(p,size,.0105,fw);
     float keep=1.-smoothstep(.16,.5,fw.y/size.y),kx=1.-smoothstep(.19,.5,max(fw.x/size.x,fw.y/size.y));
     float h=bHash(m.yz+seed*13.),h2=bHash(m.yz*1.7+4.+seed*9.);
     vec3 brick=base*(1.+(h-.5)*.5*kx)*mix(vec3(1.),vec3(1.08,.95,.88),(h2-.5)*kx);
@@ -69,7 +75,7 @@ ${LAPS?`    // No lap is ruled: boards lie a little high or low, gap here and ar
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
     tone*=1.-m.x*.1*keep;
-    tone*=.93+.14*large;
+`}    tone*=.93+.14*large;
     // Corbelled courses catch a line of sun below masonry parapet caps.
     // Fade the relief before a course becomes narrower than a pixel.
     float drop=vWallA.x;

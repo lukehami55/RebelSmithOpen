@@ -6,12 +6,26 @@ import {Model,METAL,PLASTIC,WOOD,CLOTH,STONE,MATTE,LAMP,FLAG} from './model.js';
 const FRAME={s:1,m:METAL},GALV={c:'#a5abae',m:METAL},DARK={c:'#25282b',m:METAL},WHITE={c:'#e8e8e4',m:PLASTIC},ORANGE={c:'#d2541c',m:METAL},ALU={c:'#b9bec1',m:METAL};
 const GREEN={c:'#1f3a2c',m:METAL},CONC={c:'#a29d93',m:STONE},SOIL={c:'#a98a64',m:STONE},YELLOW={c:'#e0b01c',m:METAL},WOODEN={c:'#7d6146',m:WOOD};
 
+// Regulation tennis tape stands 1.07 m at the posts, .914 m at the
+// strap. Both cloth and mesh follow the same shallow cable curve.
+const tape=x=>.914+.156*(2*x)**2;
 const pieces={
   // Post at x=0, unit tall; scaled for tennis, pickleball and volleyball.
   netPost(m) {m.post(0,0,0,1.07,.045,GREEN,9);m.ball(0,1.07,0,.047,GREEN,8,5);m.box(.09,.14,.07,.0,.62,.05,DARK);},
   netPostTall(m) {m.post(0,0,0,2.5,.05,FRAME,9);m.ball(0,2.5,0,.052,FRAME,8,5);m.post(0,0,0,1.7,.09,{c:'#26456b',m:CLOTH},10);},
   // White band across a net, one metre long along x.
-  netBand(m) {m.box(1,.065,.012,0,0,0,WHITE);},
+  flatBand(m) {m.box(1,.065,.012,0,0,0,WHITE);},
+  netBand(m) {
+    const faces=[];
+    for (let i=0;i<8;i++) {
+      const a=i/8-.5,b=a+.125;
+      for (const s of [-1,1]) {
+        const z=s*.009,q=[[a,tape(a)-.062,z],[b,tape(b)-.062,z],[b,tape(b),z],[a,tape(a),z]];
+        faces.push(s>0?q:q.reverse());
+      }
+    }
+    m.faces(faces,WHITE);
+  },
   centreStrap(m) {m.box(.05,.9,.014,0,.45,0,WHITE);},
   hoop(m) {
     m.tube([[0,0,-1.25],[0,2.1,-1.25],[0,2.9,-1.1],[0,3.2,-.5],[0,3.2,-.025]],.07,FRAME,{n:9,steps:14});
@@ -20,7 +34,7 @@ const pieces={
     backboard(m);
   },
   soccerGoal(m) {
-    const w=3.66,h=2.44,r=.06;
+    const w=3.66,h=2.44,r=.047;
     for (const s of [-1,1]) {m.post(s*w,0,0,h+r,r,WHITE,9);m.bar([s*w,h,0],[s*w,h,-.9],.03,WHITE,6);m.bar([s*w,h,-.9],[s*w,.03,-2],.03,WHITE,6);m.bar([s*w,.03,0],[s*w,.03,-2],.03,WHITE,6);}
     m.bar([-w,h,0],[w,h,0],r,WHITE,9);m.bar([-w,.03,-2],[w,.03,-2],.03,WHITE,6);
   },
@@ -206,18 +220,34 @@ const pieces={
   skateRail(m) {m.bar([-1.6,.42,0],[1.6,.42,0],.03,GALV,8,true);for (const x of [-1.3,1.3]) {m.bar([x,0,0],[x,.42,0],.025,GALV,6);m.box(.2,.01,.2,x,.006,0,GALV);}},
 };
 
-const RANGE={netPost:150,netPostTall:180,netBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,hockeyGoal:230,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
+const RANGE={netPost:150,netPostTall:180,netBand:260,flatBand:170,centreStrap:90,hoop:230,soccerGoal:280,footballGoal:420,lacrosseGoal:200,hockeyGoal:230,teamBench:170,dugout:320,bleacher:280,base:110,mound:160,
   foulPole:320,scoreboard:420,pressBox:600,gridBoard:600,umpireChair:150,gate:110,flag:220,cornerFlag:140,pylon:120,rugbyGoal:420,wicket:100,pitchScreen:140,stake:80,archeryTarget:170,tableTennis:150,lightPole:700,courtLight:340,skateQuarter:240,skateBox:170,skateRail:130};
-const NOSHADOW=new Set(['netBand','centreStrap','base','mound','pylon','stake','gate']);
+const NOSHADOW=new Set(['netBand','flatBand','centreStrap','base','mound','pylon','stake','gate']);
 
 /** Netting, drawn with the fabric material. uv in metres before instance scale; the third axis is unused. */
 const nets={
   // One metre square standing in the xy plane, base at y=0. Scale x and y to size.
-  net(add) {add([[-.5,0,0],[.5,0,0],[.5,1,0],[-.5,1,0]],[[0,0],[1,0],[1,1],[0,1]]);},
+  net(add) {
+    for (let i=0;i<8;i++) {
+      const a=i/8-.5,b=a+.125;
+      add([[a,.035,0],[b,.035,0],[b,tape(b)-.035,0],[a,tape(a)-.035,0]],
+        [[a,0],[b,0],[b,tape(b)-.07],[a,tape(a)-.07]]);
+    }
+  },
+  flatNet(add) {add([[-.5,0,0],[.5,0,0],[.5,1,0],[-.5,1,0]],[[0,0],[1,0],[1,1],[0,1]]);},
   soccerNet(add) {
     const w=3.66,h=2.44;
-    add([[-w,.02,-2],[w,.02,-2],[w,h,-.9],[-w,h,-.9]],[[0,0],[7.3,0],[7.3,2.7],[0,2.7]]);
-    add([[-w,h,-.9],[w,h,-.9],[w,h,0],[-w,h,0]],[[0,0],[7.3,0],[7.3,.9],[0,.9]]);
+    // The roof stays tied to the crossbar. The hanging back bows behind
+    // the side struts and gathers slightly along the ground.
+    const point=(t,j)=>{
+      const sag=4*t*(1-t),x=(2*t-1)*w;
+      return [[x,.02,-2],[x,1.06-.13*sag,-1.525-.31*sag],[x,h-.20*sag,-.9-.12*sag],[x,h,0]][j];
+    };
+    const v=[0,1.25,2.7,3.6];
+    for (let i=0;i<6;i++) for (let j=0;j<3;j++) {
+      const a=i/6,b=(i+1)/6;
+      add([point(a,j),point(b,j),point(b,j+1),point(a,j+1)],[[a*7.32,v[j]],[b*7.32,v[j]],[b*7.32,v[j+1]],[a*7.32,v[j+1]]]);
+    }
     for (const s of [-1,1]) {add([[s*w,0,0],[s*w,0,-2],[s*w,h,-.9],[s*w,h,0]],[[0,0],[2,0],[.9,2.44],[0,2.44]]);}
   },
   hockeyNet(add) {
@@ -239,7 +269,7 @@ const nets={
   },
   gateNet(add) {add([[.02,.1,0],[1.1,.1,0],[1.1,1.9,0],[.02,1.9,0]],[[0,0],[1.08,0],[1.08,1.8],[0,1.8]]);},
 };
-const NET_RANGE={net:260,soccerNet:230,lacrosseNet:150,hockeyNet:180,dugoutNet:220,gateNet:100};
+const NET_RANGE={net:260,flatNet:260,soccerNet:230,lacrosseNet:150,hockeyNet:180,dugoutNet:220,gateNet:100};
 
 function sheetGeometry(build) {
   const p=[],n=[],uv=[],idx=[];

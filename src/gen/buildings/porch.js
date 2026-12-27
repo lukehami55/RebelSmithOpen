@@ -176,7 +176,7 @@ export function frontPorch(sink,o) {
   }
   steps(sink,{F,s:stair,matAt:s,half:Math.min(.85,(b-a)/2),from:top,to:t=>grade(face,stair,t),start:depth,colour:wooden?rgb('#9a958c'):slab,rail:y-g>.7,
     finish:wooden?FINISH.wood:FINISH.concrete});
-  sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,depth],[a,depth]].map(([c,t])=>{const w=F(c,0,t);return [w[0],w[2]];}),y0:place.floorY+lo,y1:place.floorY+top,kind:'porch'});
+  sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,depth],[a,depth]].map(([c,t])=>{const w=F(c,0,t);return [w[0],w[2]];}),y0:place.floorY+lo,y1:place.floorY+top,kind:'porch',...(q.roofed && {under:place.floorY+under-.24})});
   return {a,b,depth,top,stair,arch:Boolean(q.arch),beam:q.roofed?under-(q.arch?.28:.22):null};
 }
 // A ventilated timber skirt. The existing backing reads as shade behind the slats.

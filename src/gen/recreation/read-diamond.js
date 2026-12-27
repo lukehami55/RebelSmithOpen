@@ -188,5 +188,27 @@ function readOutfield(tile,pitch,home,{bx,bz},nearest) {
   for (let r=Math.max(45,Math.ceil(nearest));r<Math.min(128,mid+4);r+=1) consider('arc',r,()=>r);
   if (!best) return null;
   const line=best.kind==='arc'?outfieldArc(home,base,best.value):outfieldLine(home,base,pitch.outer,-best.value);
-  return line && {...best,kind:line.kind,points:line.points,fence:best.strength>3 && best.steady>.6};
+  const fence=best.strength>3 && best.steady>.6;
+  return line && {...best,kind:line.kind,points:line.points,fence,track:fence?trackWidth(tile.imagery,home,line.points):0};
+}
+
+// A warning track is a continuous strip of bare ground inside a fence,
+// with live grass farther in. Reject the narrow shadow of the fence itself.
+export function trackWidth(image,home,points) {
+  const widths=[];
+  for (let k=1;k<=15;k++) {
+    const [x,z]=points[Math.round((points.length-1)*k/16)];
+    const dx=home[0]-x,dz=home[1]-z,length=Math.hypot(dx,dz);
+    if (length<32) continue;
+    const green=image.ndvi(x+dx*9/length,z+dz*9/length);
+    if (green==null || green<.23) continue;
+    let width=0;
+    for (let d=1;d<=7;d++) {
+      const a=x+dx*d/length,b=z+dz*d/length,v=image.ndvi(a,b),rgb=image.color(a,b);
+      if (v==null || v>Math.min(.17,green-.14) || !rgb || rgb[0]<rgb[2]+10 || rgb[0]<rgb[1] || rgb[0]<82) break;
+      width=d;
+    }
+    if (width>=3 && width<=6) widths.push(width);
+  }
+  return widths.length>=11?widths.sort((a,b)=>a-b)[widths.length>>1]+.5:0;
 }

@@ -5,6 +5,7 @@ import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
 import {projectionOf,readsFor} from './elevation.js';
 import {abortableDelay} from './requests.js';
 import {hurried} from './hurry.js';
+import {BEAT,inTime} from './late.js';
 
 export const FINE_REACH=34,STEEP=.27;
 const COARSE=16;
@@ -46,6 +47,11 @@ export async function readFine(survey,source,bounds,origin,signal) {
     }
   } finally {haste.done();}
 }
+
+// How long a tile that has all else waits for the survey, ms: where someone is about to be the ground stands first and gets its walls when it is
+// made again; far off it can wait, though not for long (many do on a hill); one that stands already is made again for little else.
+const NEAR=2500,FAR=15000,AGAIN=60000;
+export const fineIn=(job,signal,{near=()=>true,again=false}={})=>inTime(job,signal,{name:'1 m survey',enough:(beats,came)=>!came && (beats+1)*BEAT>=(again?AGAIN:near()?NEAR:FAR)});
 
 async function fill(image,[w,n],side,heights,origin,signal) {
   const [originX,originY]=image.getOrigin(),[dx,dy]=image.getResolution(),keys=image.getGeoKeys(),half=keys?.GTRasterTypeGeoKey===2?0:.5,cols=image.getWidth(),rows=image.getHeight();
