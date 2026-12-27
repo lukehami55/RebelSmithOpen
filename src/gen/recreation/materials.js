@@ -303,10 +303,13 @@ export function surfaceMaterial() {
           c*=.42+.78*top+.22*e;c*=.84+.3*mid;
           // Coarser splinters and clusters remain legible after the fine
           // grain filters away. Both axes fade to the same median tint.
-          float sliver=rFine(m*w*vec2(3.,13.),px*13.)-.5;
-          float split=rFine(m*m*w*vec2(10.,2.7)+17.,px*10.)-.5;
-          float warmth=rFine(w*2.5+13.,px*2.5)-.5;
-          c*=1.+.43*sliver+.36*split+vec3(.25,.025,-.32)*(warmth+sliver);
+          // Tilted views cover much more ground along the viewing ray than
+          // across it. Filter each rotated grain along its own longest axis.
+          vec2 grain=m*w*vec2(9.,17.),crossGrain=m*m*w*vec2(16.,8.);
+          float sliver=rFine(grain,length(fwidth(grain))*.74)-.5;
+          float split=rFine(crossGrain+17.,length(fwidth(crossGrain))*.74)-.5;
+          float warmth=rFine(w*4.5+13.,px*4.5)-.5;
+          c*=1.+.36*sliver+.32*split+vec3(.14,.025,-.19)*(warmth+sliver);
           gRough=1.;gBump=vec3(a-b,0.,b-d)*.55*(1.-smoothstep(.008,.05,px))
             +vec3(sliver,0.,split)*.34;
         } else if (code<8.5) {                            // poured rubber
