@@ -14,12 +14,15 @@ export function planGarages(tile) {
 }
 
 export function generateGarages(tile) {
-  const out={meshes:[],instances:[],colliders:[],meta:{garages:0}};
+  const out={meshes:[],instances:[],colliders:[],meta:{garages:0,bears:[]}};
   for (const recipe of tile.buildingPlan?.buildings ?? []) {
     if (recipe.kind!=='parking' || recipe.b?.part || !overlaps(recipe.b.box,tile.bounds,2)) continue;
     const p=hydrate(recipe),lay=layoutOf(p,tile);
     if (!lay) continue;
-    const part=floorsOf(lay,p,tile,tile.bounds,`b:${recipe.id}`);
+    // The shell comes with the tile that owns the building; decks, paint and cars wait for it (world/borne.js).
+    const id=`b:${recipe.id}`,part=floorsOf(lay,p,tile,tile.bounds,id);
+    for (const packet of [...part.meshes,...part.instances]) packet.on=id;
+    if (recipe.owned) out.meta.bears.push(id);
     out.meshes.push(...part.meshes);out.instances.push(...part.instances);out.colliders.push(...part.colliders);
     out.meta.garages++;
   }

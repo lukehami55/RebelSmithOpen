@@ -16,6 +16,7 @@ import {createGrass} from '../gen/vegetation/grass.js';
 import {env} from '../render/environment.js';
 import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
+import {parkedPackets} from '../game/vehicles/parked.js';
 import {BROKEN,TILE} from '../world/world.js';
 import {prepare,prepared,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
@@ -50,12 +51,9 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   const lightWorld=worldClock({scene,sky,sun,view,plants});
   lightWorld(settings.hour ?? DEFAULT_HOUR,origin);
 
-  const fleet=createFleet(scene),parked=new Map();
+  const fleet=createFleet(scene);
   const instancer=new Instancer(scene,kinds,{
-    'car.parked':{
-      add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(fleet.addPacket(packet));},
-      remove(key) {for (const group of parked.get(key) ?? []) fleet.removePacket(group);parked.delete(key);},
-    },
+    'car.parked':parkedPackets(()=>fleet),
     'veg:':plants.external(),
   });
   Object.assign(world,{ground,materials,instancer});
