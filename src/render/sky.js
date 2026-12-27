@@ -221,14 +221,14 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       // What the eye sees of the sky, not what it lays on the ground: it is held at one brightness while the light meter opens and closes
-      // on the street, less so at the horizon, where the far country has to end in it. Its bright side is taken down and its dark side up,
-      // as a telephone does: over a street neither the sun's side is blank nor the other one deep blue.
+      // on the street, not at the horizon: the haze over the far country is not held, and against a held sky it stood out as a pale rim.
+      // Its bright side is taken down and its dark side up, as a telephone does: over a street neither the sun's side is blank nor the other one deep blue.
       if (held>0.) {
         float open=texture2D(reading,vec2(.5)).r;
         open=open>.05?open:1.;
         float about=texture2D(wide,vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,0.,1.))*.63661977)).r;
         c=mix(c,dot(c,vec3(.2126,.7152,.0722))*vec3(.97,1.,1.06),neutral*held*smoothstep(-.005,.1,d.y));
-        c*=pow(level/open*pow(mean/about,even),held*mix(.6,1.,smoothstep(-.005,.1,d.y)));
+        c*=pow(level/open*pow(mean/about,even),held*smoothstep(-.005,.1,d.y));
         // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
         float full=dot(c,vec3(.2126,.7152,.0722))*open*brim-.8;
         if (brim>0. && full>0.) c*=(.8+full/(1.+full))/(.8+full);
