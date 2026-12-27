@@ -77,3 +77,19 @@ test('an entirely green shared field cannot support a skinned infield',()=>{
   tile.imagery.ndvi=()=>.47;
   assert.equal(readDiamond(tile,{...item('pitch',-32,-32,32,32),sport:'baseball'}),null);
 });
+
+test('diagonal four-square neighbours survive partial imagery at a school boundary',()=>{
+  const tile=campus((x,z)=>{
+    const u=Math.abs(Math.abs(x-.25)-4),v=Math.abs(Math.abs(z-.25)-4);
+    const ink=(x-.25)*(z-.25)>0 && u<=2.6 && v<=2.6 &&
+      (Math.abs(u-Math.round(u/2.5)*2.5)<.12 || Math.abs(v-Math.round(v/2.5)*2.5)<.12);
+    return ink?[151,151,151]:[128,128,128];
+  });
+  const sample=tile.imagery.color;
+  const read=side=>findBlacktops({...tile,imagery:{...tile.imagery,
+    color:(x,z,c)=>x*side>80?null:sample(x,z,c)},bounds:side>0?[-256,-128,0,128]:[0,-128,256,128]},[],[]);
+  const left=read(1);
+  assert.equal(left.length,1);
+  assert.equal(left[0].paint.length,14);
+  assert.deepEqual(read(-1),left);
+});
