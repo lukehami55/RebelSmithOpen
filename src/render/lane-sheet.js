@@ -43,6 +43,26 @@ float darkness(){
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
   // On most streets the strip is hardly to be seen; it is plain on concrete, where many drive, and where they wait (sections.js).
   keep*=1.-busy*((slab?.24:mix(.09,.24,smoothstep(.65,1.,busy)))*oil*(.35+1.3*slow)*(.75+.5*blot)*(chips?.6:1.)+.05*(1.-paths));
+  // Each wheel path has its own years: one runs darker for fifty metres, then the other, and the crown between them has its own.
+  float lengths=v*.026+lane*5.3;
+  keep*=1.-(.4+.6*busy)*(.2*smoothstep(.4,.75,lNoise(vec2(lengths,u<0.?131.:137.)))*exp(-pow((abs(u)-.88)/.3,2.))+.11*smoothstep(.45,.75,lNoise(vec2(lengths*1.7,141.)))*step(abs(u),1.9));
+  // What drips from engines: spots of a coin's to a plate's size, in a line down the middle of the lane, close together where cars wait.
+  if (vRange<60. && fine<.12) {
+    float drop_=v/1.15+.37*lane,q=floor(drop_),pick=lHash(vec2(q,151.+lane));
+    if (pick<.12+.5*busy) {
+      float size=mix(.03,.2,pow(lHash(vec2(q,152.+lane)),3.));
+      vec2 at=vec2(u-(lHash(vec2(q,153.+lane))+lHash(vec2(q,154.+lane))-1.)*.62,(drop_-q-.5)*1.15-(lHash(vec2(q,155.+lane))-.5)*.6);
+      float d=length(at*vec2(1.,.75))-size*(.65+.7*lNoise(n*9.+q)),soft=max(fine,size*.35);
+      keep*=1.-mix(.1,.42,lHash(vec2(q,156.+lane)))*clamp(.5-d/soft,0.,1.)*min(1.,size*2./max(fine,.001))*(1.-smoothstep(40.,60.,vRange));
+    }
+  }
+  // Stains drawn out the way everything rolls, most of them where the wheels carry the dirt. Most of a road has next to none, some stretches
+  // have many: spread evenly they look like a printed pattern.
+  if (vRange<120. && pz<1.2) {
+    float many=smoothstep(.5,.85,lNoise(vec2(v*.043+lane*3.1,171.))),wide_=lNoise(vec2(u*3.1+lane*11.,v*.31+3.)),small=lNoise(vec2(u*7.9+lane*17.,v*1.3+9.));
+    float spot=smoothstep(.55,.95,.7*wide_+.3*small)+.45*smoothstep(.8,.95,small)*(1.-smoothstep(.1,.25,fine));
+    keep*=1.-(.035+.17*many)*(.35+.65*max(paths,.8*oil))*(.5+.5*age)*spot*(1.-smoothstep(.5,1.2,pz))*(1.-smoothstep(80.,120.,vRange));
+  }
   // Tar comes up through the chips where the wheels press them in: black, shining ribbons, here thick, there gone.
   if (chips) keep*=1.-(.3+.7*busy)*(.12+.34*smoothstep(.45,.8,lNoise(vec2(v*.018,27.+lane))))*exp(-pow((abs(u)-.9)/mix(.2,.36,lNoise(vec2(v*.07,6.))),2.))*(.6+.4*blot);
   // Long, faint streaks the way everything rolls.
@@ -83,7 +103,18 @@ float darkness(){
       float at=overlaid?(cell-id)*step_-3.+.1*(lNoise(n*.45+id*3.1)-.5)-.09*ragged-.03*rough
         :(cell-id)*step_-2.5-8.*lHash(vec2(id,8.))-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
       float tar=state==3?1.:overlaid?smoothstep(.5,.6,lNoise(vec2(v*.006,57.))):state==2?0.:step(mix(.95,.7,uFrost),lHash(vec2(id,12.)));
-      keep*=1.-max(old,overlaid?.45:.3)*mix(.5*laid(at,.012,pz)+(overlaid?.12*laid(at,.16,pz):0.),black*laid(at,.05+.045*rough,pz),tar);
+      // No two are alike: one gapes from side to side, the next is a hair that comes and goes and ends at a lane's seam.
+      float force=lHash(vec2(id,14.)),there=tar>.5 || overlaid?1.:mix(.3,1.,force)*smoothstep(.55-.5*force,.75-.45*force,lNoise(n*.7+id*5.3))*step(lHash(vec2(id,15.+lane)),.45+.6*force);
+      keep*=1.-there*max(old,overlaid?.45:.3)*mix(.5*laid(at,mix(.005,.016,force),pz)+(overlaid?.12*laid(at,.16,pz):0.),black*laid(at,.05+.045*rough,pz),tar);
+    }
+    // Between them many short ones, thin as a pencil line, from the lane's rim or a wheel path inwards.
+    if (state>0 && !chips && vRange<75.) {
+      float room=3.1,few=v/room+.43*lane,q=floor(few);
+      if (lHash(vec2(q,161.+lane))<(state==1?.28:.62)) {
+        float side_=sign(lHash(vec2(q,162.+lane))-.5),from=mix(-.3,1.35,lHash(vec2(q,163.+lane))),into=u*side_-from;
+        float at=(few-q-.5)*room-(lHash(vec2(q,164.+lane))-.5)*1.7-(lNoise(n*.9+q)-.5)*.5-.12*ragged-.03*rough+into*(lHash(vec2(q,165.+lane))-.5)*.5;
+        keep*=1.-max(old,.35)*mix(.22,.5,lHash(vec2(q,166.+lane)))*laid(at,.007,pz)*smoothstep(0.,.35,into)*(1.-smoothstep(50.,75.,vRange));
+      }
     }
     // Cracks along the wheels and what links them, from the drawn plan (cracks.js): every stretch of a lane has one of its four strips, one
     // way round or the other. A strip's own cracks end short of its ends, so nothing is cut off where the next begins.
@@ -95,7 +126,9 @@ float darkness(){
       // A street with a few cracks has them here and there; one in a bad way nearly everywhere.
       float here=state==1?smoothstep(.58,.68,lNoise(vec2(v*.035,71.+lane*3.))):smoothstep(.22,.36,lNoise(vec2(v*.05,71.+lane*3.)));
       float tar=state==3?1.:state==2?0.:step(mix(.93,.7,uFrost),lHash(vec2(part2,13.+lane)));
-      float line=max(plan.r,state==1?0.:plan.g),dark=mix(.55*cracked(line,.014,foot,lip*.4),black*cracked(line,.062,foot,lip),tar);
+      // No crack is alike from end to end: it gapes for a stride, closes to a hair, is gone, and comes back.
+      float gape=lNoise(n*.55+lane*7.)*.6+lNoise(n*1.7+lane*3.)*.4,force=mix(.12,1.25,smoothstep(.25,.72,gape));
+      float line=max(plan.r,state==1?0.:plan.g),dark=mix(.6*min(1.,force)*cracked(line,mix(.006,.019,min(1.,force)),foot,lip*.4),black*cracked(line,.062,foot,lip),tar);
       // Where water has got under it the wheels break the mat into slabs a hand wide.
       if (state==2) {
         float net=step(.004,plan.b)*(1.-(1.-plan.b)*${(CRACKS.fine/CRACKS.reach).toFixed(4)}),bed=paths*smoothstep(.62,.74,lNoise(vec2(v*.06,91.+lane*5.)));
@@ -130,8 +163,32 @@ float darkness(){
       keep*=1.-(.12+.2*lHash(vec2(q,64.)))*smoothstep(.1,.4,age)*clamp(.5-d/pz,0.,1.)-.42*laid(d,.035,pz);
     }
   }
+  // Rubber where somebody braked hard: two streaks a car's track apart, each printed by the ribs of its tread. They fade in and end where the
+  // car stood (or begin black where it leapt off), bend a little, and lie mostly where people stop: in photographs one in some eight hundred metres of lane.
+  if (vRange<170. && pz<3.) {
+    float bit=v/96.+.41*lane,q=floor(bit),pick=lHash(vec2(q,101.+lane*7.));
+    if (pick<.3) {
+      float at=fract(bit)*96.,len=7.+17.*lHash(vec2(q,102.+lane)),from=8.+60.*lHash(vec2(q,103.+lane)),t=(at-from)/len;
+      if (t>-.1 && t<1.1) {
+        float way=lHash(vec2(q,104.+lane))<.72?t:1.-t,bend=(lHash(vec2(q,105.+lane))-.5)*1.1,end=.5*pz/len+.012;
+        float du=u-(lHash(vec2(q,106.+lane))-.5)*.5-bend*way*way,wheel=abs(abs(du)-.77);
+        // One wheel bites sooner than the other.
+        float start=du<0.?0.:.22*lHash(vec2(q,107.+lane)),strength=smoothstep(start,start+.55,way)*(1.-smoothstep(1.-end,1.+end,way));
+        float print=clamp((.1-wheel)/px+.5,0.,1.)*min(1.,.2/px),rib=mix(.5+.5*cos(wheel*6.2832/.052),.5,smoothstep(.014,.034,px));
+        keep*=1.-strength*print*(.55+.45*rib)*(.6+.4*lNoise(n*2.9))*mix(.3,.52,age)*mix(.45,1.,lHash(vec2(q,108.+lane)))*smoothstep(0.,.05,.05+.25*busy*busy-pick);
+      }
+    }
+  }
   // Lines that were ground off and laid a stride over leave a scar.
   if ((what&1)!=0 && lNoise(vec2(v*.009,83.))>.7) keep*=1.-.16*laid(u-side+.62,.13,px)*smoothstep(.3,.6,lNoise(vec2(v*.4,85.)));
+  // Toward the gutter or the open edge wear pales out: the sheet has no rim of its own there. A lane's right side is known; its left side
+  // counts for the first lane only and lies as far off (sections.js laneSheet).
+  if ((what&8)==0) {
+    float hem=.55+.35*(lNoise(vec2(v*.23,181.+lane))-.5),rim=1.;
+    if ((what&1)==0) rim=min(rim,smoothstep(0.,hem,side-u));
+    if (lane<.5) rim=min(rim,smoothstep(0.,hem,u+max(side,1.8)));
+    whole*=rim;
+  }
   float seen=(1.-smoothstep(150.,260.,vRange))*(1.-.4*uWet)*(1.-smoothstep(.02,.3,uSnow));
   return (1.-mix(1.,clamp(keep,0.,1.),whole))*seen;
 }`;

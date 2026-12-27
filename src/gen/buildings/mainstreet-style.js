@@ -74,6 +74,21 @@ export function mainstreetFinish(p,random,width) {
     if (BRICKY.test(f.look) || f.look==='stonefront' || random()<.3) continue;
     fronts[i]=front(weighted(random,[['bracket',4],['pier',3],['plain',2]]),random,r,0);
   }
+  // Eight of thirteen traditional shop fronts had a heavy cornice,
+  // three had arched heads. Keep one draw per frontage, without
+  // consuming another number from the stream that places the doors.
+  const year=p.f.year || p.built?.year;
+  if (p.massing.storeys>=2 && (year?year<1940:p.f.cornice)) {
+    for (const [i,f] of fronts.entries()) {
+      if (!BRICKY.test(f.look)) continue;
+      const draw=((p.f.seed+i*5)>>>0)%13;
+      if (draw<8) {
+        f.look='bracket';
+        f.lintel=draw<3?'arch':f.lintel==='stone'?'stone':'flat';
+        f.corbelled=true;
+      } else if (f.look==='bracket') f.look='pier';
+    }
+  }
   const f0=fronts[0],side=BRICKY.test(f0.look)?{code:WALL.brick,colour:random()<.6?pick(random,WALLS.brick):scale(f0.colour,.92)}:f0.look==='front'?{code:f0.code,colour:f0.colour}:f0.look==='stonefront'?{code:WALL.stone,colour:f0.colour}:
     f0.look==='modern'?{code:WALL.block,colour:pick(random,WALLS.commercial)}:{code:WALL.stucco,colour:f0.colour};
   return {fronts,side};

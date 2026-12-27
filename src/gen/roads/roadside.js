@@ -62,10 +62,12 @@ function bore(kit,tile,way) {
  * drop: metres the ground falls from the edge of the road to 7 m out, deep: to 13 and to 17 m. Rails stand over banks, not beside ditches:
  * where photographs show one the ground is three metres and more down by 13 m, however gently it sets out; where it is two down at seven
  * and up again behind that, none stands. A bend alone has arrows, not a rail.
+ * A freeway's bank often begins only behind a broad level shoulder, and how wide the paving is read hangs on the photograph: there `drop` is
+ * the greatest fall over seven metres that begins within reach of a car leaving the road.
  */
 export function roadsideKind(edge,side,turn,drop,ease=1,deep=[drop,drop]) {
   if (edge.bridge || edge.tunnel || edge.curbed || edge.rank<4 || edge.roundabout) return null;
-  const high=drop>=1.4*ease && deep[0]>=(edge.rank>=6?3.3:4.2)*ease;
+  const high=drop>=1.4*ease && (deep[0]>=(edge.rank>=6?3.3:4.2)*ease || edge.freeway && deep[1]>=4.4*ease);
   // The left of a divided highway is owned by the median planner, but for a median that falls away.
   if (edge.oneway && side<0 && edge.freeway) return high?'guard':null;
   // The tag describes earthworks, not a rail. Only relax the drop threshold
@@ -91,7 +93,8 @@ function protection(kit,tile,edge,obstacles) {
       if (p.s<start || p.s>end || !overlaps([p.x,p.z,p.x,p.z],tile.bounds,edge.half+28)) return null;
       const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)];
       const a=path[Math.max(0,i-2)],b=path[Math.min(path.length-1,i+2)];
-      const brink=tile.rawHeight(...at(.5)),fall=brink-tile.rawHeight(...at(7)),deep=fall>.4?[brink-tile.rawHeight(...at(13)),brink-tile.rawHeight(...at(17))]:[0,0],turn=a.dx*b.dz-a.dz*b.dx;
+      const brink=tile.rawHeight(...at(.5)),first=brink-tile.rawHeight(...at(7)),deep=first>.4 || edge.freeway?[brink-tile.rawHeight(...at(13)),brink-tile.rawHeight(...at(17))]:[0,0],
+        fall=edge.freeway?Math.max(first,deep[0]-(brink-tile.rawHeight(...at(6.5)))):first,turn=a.dx*b.dz-a.dz*b.dx;
       const sure=Boolean(roadsideKind(edge,side,turn,fall,1,deep));
       if (!sure && !roadsideKind(edge,side,turn,fall,.6,deep)) return null;
       const [x,z]=at(1.1);

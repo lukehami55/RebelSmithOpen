@@ -278,8 +278,8 @@ export const SHEET={joint:1,make:6,slab:2,overlaid:4,chips:6,shoulder:8,lane:16,
  * colour: how much traffic (red), the pavement's age (green, filled in by gen/ground/index.js), what it is (blue: SHEET), and how far its
  * right-hand side lies from the middle of the traffic (alpha, in sixteenths of its range).
  */
-function laneSheet(wear,edge,lines,j,s0,s1) {
-  if (s1-s0<8) return;
+function laneSheet(wear,edge,lines,j,s0,s1,on) {
+  if (s1-s0<(on.a && on.b?1:8)) return;
   const finish=roadFinish(edge);
   if (finish && finish!==3 && finish!==CHIPS || /^(unpaved|gravel|ground|dirt|sand|compacted|fine_gravel)$/.test(edge.surface)) return;
   const offs=lines.map((q,i)=>{const a=j.a?.match?.[i] ?? null,b=j.b?.match?.[i] ?? null;return s=>blend(q.off,a,b,j,s,edge.length);});
@@ -319,8 +319,10 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
     const put=list.map(v=>{
       const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
       const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
-      const ends=Math.min(1,(s-s0)/(forward?10:10-7*braking),(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
-      return {x:v.x,z:v.z,dx:v.dx,dz:v.dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
+      const ends=Math.min(1,on.a?1:(s-s0)/(forward?10:10-7*braking),on.b?1:(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
+      // Two pieces that run on into each other end along one line across the street.
+      const [dx,dz]=on.a && s<.02 && j.a?j.a.tangent:on.b && s>edge.length-.02 && j.b?j.b.tangent:[v.dx,v.dz];
+      return {x:v.x,z:v.z,dx,dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
     });
     const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
       wear.uv.push(o-w.c,w.at);
@@ -333,6 +335,30 @@ function laneSheet(wear,edge,lines,j,s0,s1) {
       for (let q=0;q<2;q++) wear.index.push(p[q],p[q+1],r[q],p[q+1],r[q+1],r[q]);
     }
   }
+}
+
+/** Lays an edge's lane sheet between two distances. on: {a,b} true where the street runs on through that end and its wear with it: no fade there. */
+export function layWear(paint,edge,s0,s1,on={}) {
+  if (paint.wear && (!edge.bridge || paint.wear.over) && !edge.tunnel) laneSheet(paint.wear,edge,layoutOf(edge),joins(edge),s0,Math.min(s1,edge.length),on);
+}
+/**
+ * The piece on which traffic drives straight on past an end where nobody has to stop: {edge,out} or null. A side street or a drive that comes in
+ * there changes nothing of the pavement: its wear, its cracks and its joints go through. Both pieces give the same answer.
+ * free(edge,end): nothing stops traffic there.
+ */
+export function runsOn(edge,end,free) {
+  const past=(e,at)=>{
+    const legs=e[at].edges.filter(q=>q.edge!==e && !isMinor(q.edge) && !q.edge.link && q.edge.oneway===e.oneway && (!e.oneway || q.out===(at==='b')));
+    const u=heading(e,at),bend=q=>{const v=heading(q.edge,q.out?'a':'b');return u[0]*v[0]+u[1]*v[1];};
+    const only=e[at].edges.filter(q=>!isMinor(q.edge)).length===2;
+    const list=legs.filter(q=>only?bend(q)<-.8:q.edge.name===e.name && q.edge.cls===e.cls && bend(q)<-.95);
+    return list.length===1?list[0]:null;
+  };
+  // A stub too short for a sheet of its own carries one only if that goes through at its far end too.
+  const carries=(e,at)=>!isMinor(e) && !e.link && !e.turnFit && !e.roundabout && !e.tunnel && !e[at==='a'?'flareA':'flareB'] && free(e,at) && (e.length>30 || free(e,at==='a'?'b':'a'));
+  if (!carries(edge,end)) return null;
+  const on=past(edge,end),back=on?.out?'a':'b';
+  return on && on.edge!==edge && past(on.edge,back)?.edge===edge && carries(on.edge,back)?on:null;
 }
 
 /**
@@ -517,6 +543,7 @@ function fitSplitter(put,nose,target,p,length) {
 export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
   const nose=!guide && splitterJoin(edge);
+  if (!guide && !paint.wear?.apart) layWear(paint,edge,s0,end);
   if (edge.turnFit && !guide) turnGuide(paint,edge,s0,end,WHITE);
   lines.forEach((q,i)=>{
     // The end of a lane beside a kerb carries no paint, except where the stripe was read off the photograph at an entrance (access.js).
@@ -620,7 +647,6 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
     else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
-  if (!guide && paint.wear && (!edge.bridge || paint.wear.over) && !edge.tunnel) laneSheet(paint.wear,edge,lines,j,s0,end);
   function strip(p,r,off,q) {
     const line=r-p>.05?slice(edge.points,p,r):[];
     if (line.length<2) return;

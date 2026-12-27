@@ -22,9 +22,9 @@ const BUSY=/^(trunk|primary|secondary|tertiary)$/,CALLS=/\b(mobile|detail(ing|er
 
 /** The trade a record belongs to, or null: {type, least, most, kind, storeys}. */
 export function premisesTrade(place) {
-  if (unfit(place) || !(place.confidence>=.75)) return null;
+  if (!(place.confidence>=.75)) return null;
   const q=TRADES.find(t=>t[1].test(place.category ?? ''));
-  return q && !(CALLS.test(fold(place.name)) && !recipeFor(place)?.match)?{type:q[0],least:q[2],most:q[3],kind:q[4],storeys:q[5]}:null;
+  return q && !unfit(place) && !(CALLS.test(fold(place.name)) && !recipeFor(place)?.match)?{type:q[0],least:q[2],most:q[3],kind:q[4],storeys:q[5]}:null;
 }
 /** What speaks for customers driving up: parking, a paved apron, a main road before it. */
 const NAMED={carwash:/\b(car ?wash|auto ?wash|carwash)\b/,storage:/\bstorage\b/,motel:/\b(motel|motor (inn|lodge|court))\b/};
@@ -60,7 +60,7 @@ export function schoolHouse(r,places) {
   if (b.part || !/^(warehouse|bigbox|strip|retail|office|mainstreet|civic)$/.test(kind) || !/^(|yes|building|unknown)$/.test(b.kind ?? '') || f.area<1500 || f.area>40000 || f.near.touching || f.downtown || f.levels>4) return false;
   let found=false,counters=0;
   for (const p of places) {
-    if (!(p.confidence>=.75) || !inside(p.x,p.z,r.reg.ring)) continue;
+    if (!(p.confidence>=.75) || p.x<b.box[0] || p.x>b.box[2] || p.z<b.box[1] || p.z>b.box[3] || !inside(p.x,p.z,r.reg.ring)) continue;
     const cat=p.category ?? '';
     if (COUNTERS.test(cat)) counters++;
     if (LESSONS.test(cat) && p.confidence>=.85 && /\b(school|academy|elementary)\b/.test(fold(p.name)) && !/\b(driving|dance|music|bus|beauty|district|martial|swim|sunday)\b/.test(fold(p.name))) found=true;

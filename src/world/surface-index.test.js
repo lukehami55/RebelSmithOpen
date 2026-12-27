@@ -73,3 +73,20 @@ test('grass clearance respects tile presence, distant terrain and destruction',(
   world.distant.heightAt=()=>null;
   check(false);
 });
+
+test('a cell asked again answers from its kept sides as from its corners, also when ground goes and comes back',()=>{
+  let seed=7;const random=()=>(seed=seed*16807%2147483647)/2147483647;
+  const mesh=(material,many)=>{const position=new Float32Array(many*9),index=new Uint32Array(many*3).map((_,i)=>i);
+    for (let t=0;t<many;t++) {const x=random()*30-1,z=random()*30-1,y=random()*9;for (let c=0;c<3;c++) position.set([x+random()*7,y+random(),z+random()*7],t*9+c*3);}
+    return {material,position,index};};
+  const packets=[mesh('ground',90),mesh('deck',30),{...mesh('street',90),onDeck:true},mesh('curb',40)],bounds=[0,0,28,28],index=buildSurfaceIndex(packets,bounds),tile={bounds,packets,index};
+  // A copy of the index has another number: asked once in each cell, it never has kept sides.
+  const fresh=(...q)=>sampleSurface({bounds,packets,index:{...index,id:undefined}},...q);
+  const spots=Array.from({length:400},()=>[random()*28,random()*28,random()<.3?Infinity:random()*10,.6,random()<.3?'deck':null]);
+  const same=()=>{let hits=0;for (let k=0;k<3;k++) for (const q of spots) {const a=sampleSurface(tile,...q);assert.deepEqual(a,fresh(...q));if (a) hits++;}return hits;};
+  const all=same(),whole=packets.map(p=>p.index.slice());
+  for (const p of packets) for (let t=0;t<p.index.length;t+=6) p.index.fill(p.index[t],t,t+3);
+  assert.ok(same()<all);
+  packets.forEach((p,i)=>p.index.set(whole[i]));
+  assert.equal(same(),all);
+});
