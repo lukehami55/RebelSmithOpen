@@ -60,7 +60,8 @@ test('streets break up as those of the photographs: most are sound, dark ones al
   assert.ok(Math.abs(share(all,s=>s.cracked>STATE.few)-.09)<.05);
   assert.equal(share(of(27,{stone:2,year:0,worn:1}),s=>s.cracked===STATE.sound),0);
   assert.ok(share(of(27,{stone:2,year:2024,worn:0}),s=>s.cracked===STATE.sound)>.95);
-  assert.ok(all.every(s=>s.faded>=0 && s.faded<=1) && share(all,s=>s.faded>.5)>.05);
+  // Paint is half gone only where the inventory calls the road worn.
+  assert.ok(all.every(s=>s.faded>=0 && s.faded<=.5) && share(of(27,{stone:2,year:0,worn:1}),s=>s.faded>.5)>.3);
 });
 
 test('asphalt over concrete is taken for bare only where the aerial shows it pale and even, and never against the map or fresh works',()=>{

@@ -53,14 +53,16 @@ const HATCHES=new Set(['hatch','suv','minivan','cuvs','cuvm','cuvl']);
 const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
 
 /** Vehicle surface material. `uniforms` {uViewer, uTime} are shared by every tier. family: of those that differ in their skin alone (render/kin.js). */
-export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false,family=null}={}) {
+export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false,family=null,parked=band,atlas=null}={}) {
   const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
+  if (atlas) {m.map=atlas;m.defines.PARK_ATLAS=1;}
+  const uStanding={value:new THREE.Vector4(...parked)};
   const uBand={value:new THREE.Vector4(...band)},{dispose,...own}=skin ?? {};
   void dispose;
   if (family && skin) kin(m,family,own);
   m.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,plateUniforms,{uBand,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
+    Object.assign(shader.uniforms,uniforms,plateUniforms,{uBand,uStanding,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
     Object.assign(shader.uniforms,own);
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 aColor;attribute vec3 aSurf;attribute vec4 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
@@ -77,7 +79,11 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #ifndef WHEEL
       transformed=wearCrush(transformed,aEdge,aWear);
       #endif
-      vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);
+      vec3 centre=instanceMatrix[3].xyz;
+      #ifdef WHEEL
+      if (aPaint.w<0.) {centre=aWear.xyz;vWear.xyz=vec3(0.);}
+      #endif
+      vDist=distance((modelMatrix*vec4(centre,1.)).xyz,uViewer);
       vStand=aPaint.w<0.?aPaint.w:floor(aPaint.w)/256.;
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
       // Optional work fittings share the lamp tag channel and body draw.
@@ -122,7 +128,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n'+RIDER_POSE)
       .replace('transformed=wearCrush(transformed,aEdge,aWear);','transformed=bikePoint;vWear.xyz=vec3(0.);');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec4 uBand;uniform float uNight,uFilm,uShower,uSalt;
+      uniform vec4 uBand,uStanding;uniform float uNight,uFilm,uShower,uSalt;
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;float seasonCar=0.;
       #ifdef SKIN
       varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
@@ -132,9 +138,16 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       ${WEAR_FRAGMENT}`)
       .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
       float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-      if (dither>=clamp((vDist-uBand.x)/(uBand.y-uBand.x),0.,1.) || dither<clamp((vDist-uBand.z)/(uBand.w-uBand.z),0.,1.)) discard;`)
+      vec4 lodBand=vStand<0.?uStanding:uBand;
+      if (dither>=clamp((vDist-lodBand.x)/(lodBand.y-lodBand.x),0.,1.) || dither<clamp((vDist-lodBand.z)/(lodBand.w-lodBand.z),0.,1.)) discard;`)
       .replace('#include <color_fragment>',`vec3 base=vBody.rgb*vBody.rgb;
+      #ifdef PARK_ATLAS
+      // The map chunk has read the atlas. Its alpha carries the paint weight.
+      if (vMapUv.y>.5 && vMapUv.x>.25 && vMapUv.x<.5 && length(vMapUv*vec2(4.,2.)-vec2(1.5,1.5))>.465) discard;
+      diffuseColor=vec4(diffuseColor.rgb+vPaint*diffuseColor.a,1.);
+      #else
       diffuseColor.rgb=mix(base,vPaint*base,vBody.a);
+      #endif
       float bodyRough=vSurf.x,bodyMetal=vSurf.y;
       float age=floor((vStand<0.?-vStand-1.:vStand)*256.+.5)/256.,film=max(uFilm,uShower*.7);
       #ifdef WHEEL
@@ -218,6 +231,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-25'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-26'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

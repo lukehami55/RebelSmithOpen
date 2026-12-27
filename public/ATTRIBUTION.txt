@@ -114,3 +114,7 @@ KikeVilaplana, timsc, kvgarlic, soundstack, seth-m, Fission9, FOSSarts and Chris
 Sunset Editorial and Red Library effects via the USC archive, CC0 1.0.
 Individual credits, source links and licences in assets/game/field/SOURCES.md.
 Full game asset notes and licence texts: assets/game/SOURCES.md.
+
+Parked vehicles (ground/parked-naip-1.bin)
+Original model and SIMD code by RebelSmith Open. Trained from public-domain
+USDA National Agriculture Imagery Program (NAIP) aerial photographs.

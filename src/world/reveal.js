@@ -10,6 +10,9 @@ const SHOW=70,AHEAD=220,LOAD=1.6e6;
 // A tile that comes late (world.late: still being made when the player came in, or when it came near) waits until it can take its place
 // unnoticed, but not nearer than HOLD metres or REACH seconds, nor for someone faster than FAST (m/s).
 const HOLD=210,REACH=6,FAST=45,ASK=120; // ASK: ms between two looks at one tile
+// The far country stands for a tile until all it draws with is ready (world.fitted: render/prepare.js), but for at most LINK ms (near, far
+// off), and not where the player is about to stand on it.
+const LINK=[3000,8000],STAND=40;
 
 export class Reveal {
   constructor(world) {
@@ -18,6 +21,13 @@ export class Reveal {
   }
   /** Is this tile so near that it is drawn as it comes? */
   at(tile,gap) {return this.world.quick || gap<(this.world.late?.has(tile.key)?Math.min(SOON,Math.max(HOLD,this.speed*REACH)):SOON);}
+  /** Can it be drawn, or sent to the card, without a first use of anything holding the frame? */
+  ready(tile,gap,now=performance.now()) {
+    const w=this.world;
+    if (tile.ready || !w.fitted || w.quick || gap<STAND) return true;
+    tile.metAt ??= now;
+    return tile.ready=now-tile.metAt>LINK[gap<SOON?0:1] || w.fitted(tile);
+  }
   get speed() {const p=this.world.player;return Math.hypot(p?.vx ?? 0,p?.vz ?? 0);}
   /** Too fast to wait for a moment that nobody can tell? Not on the way down to the start (stream.active: in play), which looks fast too. */
   get rushed() {return this.speed>FAST && Boolean(this.world.stream?.active);}
@@ -75,6 +85,7 @@ export class Reveal {
       // A tile built in stages may wait for its close detail (stages.js).
       if (tile.shown || tile.waiting) continue;
       const gap=gapTo(x,z,tile.tx,tile.tz);
+      if (gap<this.world.radius+SHOW+AHEAD && !this.ready(tile,gap)) continue;
       // Sent ahead, it shows as it comes near the player, or near the eye where that stands far behind (a ball in flight).
       const eye=this.world.eye,seen=tile.sent1 && eye && gapTo(eye.x,eye.z,tile.tx,tile.tz)<this.world.radius*.9;
       if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && (this.rushed || this.unnoticed(tile,gap))) {this.show(tile);return;}

@@ -89,7 +89,7 @@ export function displayLights(tile) {
 /** sky: given on the high tier alone, whose shade is lit by the street about it (bounce-field.js). */
 export function createLamps({scene,instancer,world,renderer,sky=null}) {
   const field=createLightField({renderer,scene,world}),bounce=sky?field.bounce(createBounceField):null;
-  field.shelter=createShelter(world,renderer);
+  field.shelter=createShelter(world);
   const geometry=new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
   // Filter the luminous core in screen pixels. The physical housing and the
   // softer halo can still grow as the camera gets closer.

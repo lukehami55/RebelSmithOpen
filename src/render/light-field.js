@@ -156,6 +156,9 @@ export function createLightField({renderer,scene,world}) {
   mesh.frustumCulled=false;
   own.add(mesh);
   const stride=20;
+  // What is drawn into the map is linked while the place is made, not at the first dusk or shower. (The target counts: three picks a
+  // program by what it draws into.)
+  const link=(root,eye)=>{renderer.setRenderTarget(target);renderer.compile?.(root,eye);renderer.setRenderTarget(null);};
   let bounce=null;
   let capacity=0,data=null,buffer=null,count=0,fixed=0,clear=true,shelter=null,uploadFixed=true;
   function room(n) {
@@ -173,6 +176,7 @@ export function createLightField({renderer,scene,world}) {
     ['place','tone','aim','stopsA','stopsB'].forEach((name,i)=>geometry.setAttribute(name,new THREE.InterleavedBufferAttribute(buffer,4,i*4)));
   }
   room(1);
+  link(own,camera);
   const put=(x,y,z,r,rgb,k,high,ux,uz,beam,throw_=0)=>{
     room(count+1);
     data.set([x,y,z,r,rgb[0]*k,rgb[1]*k,rgb[2]*k,high,ux,uz,beam,throw_],count*stride);
@@ -196,7 +200,7 @@ export function createLightField({renderer,scene,world}) {
       uploadFixed=true;
     },
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */
-    set shelter(s) {shelter=s;},
+    set shelter(s) {shelter=s;s?.link?.(link);},
     /** What draws the light of ground and walls by day into its corner of the map: make({renderer,world,target,place}). */
     bounce(make) {bounce=make({renderer,world,target,place:carried[8]});return bounce;},
     /** Once a frame, before the scene is drawn. */
