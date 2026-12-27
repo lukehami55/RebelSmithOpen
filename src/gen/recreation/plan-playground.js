@@ -1,5 +1,6 @@
 // Plan: a playground as puzzle pieces. Blobs become slots where they exist; the rest is an
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
+import {planDeck} from './build-play.js';
 import {gamePaint} from './play-paint.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
@@ -59,6 +60,7 @@ const MAPPED={climbingframe:'dome',seesaw:'seesaw',springy:'springRider',spring_
   climbing_net:'netTower',climbing_dome:'dome',boulder:'boulder',musical_instrument:'music'};
 
 export function planPlayground(obs) {
+  if (obs.measured) return planDeck(obs);
   const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),scheme=schemeFor(obs.hues,random());
   // Pick one activity insert per pad to keep the existing number of instance batches.
   const activity=site&1?'panelTicTacToe':'beadPanel';

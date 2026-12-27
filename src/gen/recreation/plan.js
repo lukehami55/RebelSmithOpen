@@ -183,5 +183,5 @@ export function planFurniture(tile,plan) {
     if (tile.clearance && tile.clearance(x,z)<.3) return false;
     return !hit(solid,x,z,0) && !hit(buildings,x,z,0) && !hit(pitches,x,z,0) && !hit(tile.vectors.water,x,z,0) && !hit(tile.vectors.parking,x,z,0);
   };
-  return planParks(tile,{open,taken,playgrounds:plan.grounds.map(g=>({frame:rectFrame(g.outline.outer),scheme:g.scheme}))});
+  return planParks(tile,{open,taken,playgrounds:plan.grounds.filter(g=>!g.measured).map(g=>({frame:rectFrame(g.outline.outer),scheme:g.scheme}))});
 }

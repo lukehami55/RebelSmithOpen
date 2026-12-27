@@ -8,6 +8,7 @@ import {readDiamond} from './read-diamond.js';
 import {FIELD,distinctFields,readCombined,readFields,readTrack} from './read-field.js';
 import {findFields} from './find-fields.js';
 import {findByGoals,goalPairs} from './find-goals.js';
+import {findPlay} from './find-play.js';
 import {findBlacktops} from './read-games.js';
 import {findCourts} from './find-courts.js';
 import {findDiamonds} from './find-diamonds.js';
@@ -118,6 +119,7 @@ export function* readSteps(tile) {
     const obs=readPlayground(tile,p);
     if (obs) (/splash/.test(p.equipment ?? '')?out.splash:out.playgrounds).push(obs);
   }
+  out.playgrounds.push(...findPlay(tile,[...grounds,...every]));
   out.blacktops=findBlacktops(tile,grounds,every);
   yield;
   const pools=joinParts(v.pools.filter(near)).filter(p=>{
