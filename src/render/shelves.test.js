@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {Shelves,layoutOf} from './shelves.js';
+import {Shelves,lay,layoutOf} from './shelves.js';
 
 /** A card that keeps what it is sent. */
 function card() {
@@ -90,4 +90,17 @@ test('few are left as they are, and what cannot be copied is not asked again',()
   shelves.offer(odd);
   assert.ok(odd.shut && !odd.waits);
   assert.equal(layoutOf(m.geometry),layoutOf(mesh('b',3,4).geometry));
+});
+
+test('corners laid down in words are those laid down one number at a time',()=>{
+  const n=50,at=2,stride=9;
+  for (const Kind of [Float32Array,Int16Array,Uint16Array,Int8Array,Uint8Array,Uint8ClampedArray]) for (const size of [1,2,3,4]) for (const off of [0,1]) {
+    const wide=Kind.BYTES_PER_ELEMENT,all=new Kind((n+1)*size),from=all.subarray(off*size,(n+off)*size),fourth=size===3 && Kind!==Float32Array?Kind===Int16Array?32767:Kind===Int8Array?127:1:null;
+    for (let i=0;i<all.length;i++) all[i]=(i*37%251-(Kind===Float32Array || Kind===Int16Array || Kind===Int8Array?125:0))*(wide===1?.5:1.5);
+    const words=new Uint32Array(n*stride+8),plain=new Uint32Array(n*stride+8),to=new Kind(plain.buffer);
+    const could=lay({size,Kind,fourth},from,words,at,stride,n);
+    for (let v=0;v<n;v++) {const o=(at+v*stride)*4/wide;for (let c=0;c<size;c++) to[o+c]=from[v*size+c];if (fourth!==null) to[o+3]=fourth;}
+    assert.equal(could || size*wide%4>0 || from.byteOffset%4>0,true);
+    assert.deepEqual(words,could?plain:new Uint32Array(n*stride+8),`${Kind.name} ${size} ${off}`);
+  }
 });

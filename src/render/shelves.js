@@ -33,6 +33,32 @@ export function layoutOf(g) {
   return l;
 }
 
+/**
+ * n corners of one attribute into their places on a shelf, a word of four bytes at a time: into[o] is the first of them, step words lie
+ * between two. Whatever the numbers are, only words are moved: one loop that knows its arrays is many times faster than one for all kinds.
+ * False: this one cannot be read in words.
+ */
+export function lay({size,Kind,fourth},from,into,o,step,n) {
+  const wide=Kind.BYTES_PER_ELEMENT,words=size*wide/4;
+  if (fourth!==null && size===3) {
+    if (wide===2) {
+      const a=new Uint16Array(from.buffer,from.byteOffset,n*3),last=(fourth&65535)<<16;
+      for (let v=0,k=0;v<n;v++,k+=3,o+=step) {into[o]=a[k]|a[k+1]<<16;into[o+1]=a[k+2]|last;}
+      return true;
+    }
+    const a=new Uint8Array(from.buffer,from.byteOffset,n*3),last=(fourth&255)<<24;
+    for (let v=0,k=0;v<n;v++,k+=3,o+=step) into[o]=a[k]|a[k+1]<<8|a[k+2]<<16|last;
+    return true;
+  }
+  if (words%1 || from.byteOffset%4) return false;
+  const a=new Uint32Array(from.buffer,from.byteOffset,n*words);
+  if (words===1) for (let v=0;v<n;v++,o+=step) into[o]=a[v];
+  else if (words===2) for (let v=0,k=0;v<n;v++,k+=2,o+=step) {into[o]=a[k];into[o+1]=a[k+1];}
+  else if (words===3) for (let v=0,k=0;v<n;v++,k+=3,o+=step) {into[o]=a[k];into[o+1]=a[k+1];into[o+2]=a[k+2];}
+  else for (let v=0,k=0;v<n;v++,o+=step) for (let c=0;c<words;c++) into[o+c]=a[k++];
+  return true;
+}
+
 export class Shelves {
   /** clean(member): is all it holds on the card as it stands? A member: {mesh, geometry, look, turn: raised at each change}.
    *  moved(): other vertex arrays than three's are bound now. */
@@ -108,7 +134,7 @@ export class Shelves {
     let corners=0,indices=0;
     for (const m of members) {corners+=m.geometry.attributes.position.count;indices+=m.geometry.index.count;}
     const data=new ArrayBuffer(corners*layout.stride);
-    this.making={layout,members,next:0,corner:0,at:0,data,views:layout.parts.map(p=>new p.Kind(data)),index:new Uint32Array(indices),starts:new Map(),shelf:null,sent:0};
+    this.making={layout,members,next:0,corner:0,at:0,data,words:new Uint32Array(data),index:new Uint32Array(indices),starts:new Map(),shelf:null,sent:0};
   }
   make(job) {
     const {gl}=this;
@@ -156,8 +182,10 @@ export class Shelves {
   copy(job,m) {
     if (!m.waits || !m.geometry.index.array) return;
     const g=m.geometry,{parts,stride}=job.layout,n=g.attributes.position.count,ix=g.index.array,base=job.corner;
-    parts.forEach((p,i)=>{
-      const from=g.attributes[p.name].array,to=job.views[i],w=to.BYTES_PER_ELEMENT,step=stride/w,{size,fourth}=p;
+    parts.forEach(p=>{
+      const from=g.attributes[p.name].array;
+      if (lay(p,from,job.words,(base*stride+p.at)/4,stride/4,n)) return;
+      const to=new p.Kind(job.data),w=to.BYTES_PER_ELEMENT,step=stride/w,{size,fourth}=p;
       let o=(base*stride+p.at)/w;
       for (let v=0,k=0;v<n;v++,o+=step) {for (let c=0;c<size;c++) to[o+c]=from[k++];if (fourth!==null) to[o+3]=fourth;}
     });
