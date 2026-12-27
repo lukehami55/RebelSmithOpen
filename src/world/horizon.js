@@ -5,6 +5,7 @@ import {PATCH} from '../gen/horizon.js';
 import {coverTexture,shedTexture} from '../render/textures.js';
 import {seasonal} from '../render/season-shade.js';
 import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
+import {look} from '../core/look.js';
 import {env} from '../render/environment.js';
 import {groundProgram} from '../render/ground-materials.js';
 import {TILE} from './world.js';
@@ -37,19 +38,21 @@ const HIDE=level=>`
 
 // After dark: windows on the distant blocks and lamplight along the distant streets. Both settle to their mean before a cell
 // falls under a pixel, so nothing sparkles.
+// ?look=walls: homes have theirs by day too. A house a street off was a plain block, and got its windows when its tile took over.
+const DAY=look.has('walls');
 const FAR_WINDOWS=/* glsl */`
-  if (uNight>.02) {
+  if (uNight>.02${DAY?' || diffuseColor.a<.75':''}) {
     vec3 gx=dFdx(vFar),gy=dFdy(vFar),n=normalize(cross(gx,gy));
     if (abs(n.y)<.3) {
       vec2 at=vec2(dot(vFar.xz,normalize(vec2(-n.z,n.x))),vFar.y)/vec2(3.4,3.1),id=floor(at),f=fract(at),px=fwidth(at);
       bool home=diffuseColor.a<.75;
       vec2 room=floor(id*vec2(.33,1.))+floor(vFar.xz*.05);
       float shift=tenantLight(bHash(room),home);
-      vec2 size=home?vec2(.4,.46):vec2(.7,.56);
+      vec2 size=home?${DAY?'mix(vec2(.34,.39),vec2(.4,.46),smoothstep(0.,.1,uNight))':'vec2(.4,.46)'}:vec2(.7,.56);
       vec2 coverage=clamp((size*.5-abs(f-.5))/max(px,vec2(.0001))+.5,0.,1.);
       coverage=mix(coverage,size,smoothstep(vec2(.35),vec2(.9),px));
       float pane=coverage.x*coverage.y;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.085,.11),pane*uNight);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.085,.11),pane*${DAY?'(home?1.:uNight)':'uNight'});
       float lit=step(mix(home?.95:.92,home?.48:.62,shift),bHash(id));
       float mean=mix(.05,.45,tenantLight(.5,home));
       vec3 lamp=home?vec3(1.,.68,.415):vec3(1.,.795,.60);
