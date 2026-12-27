@@ -7,6 +7,7 @@ import {Model,METAL,PLASTIC,WOOD,CLOTH,DARK,MATTE,STONE} from './model.js';
 
 const POST={s:1,m:METAL},DECK={s:2,m:MATTE},SLIDE={s:3,m:PLASTIC},ROOF={s:4,m:PLASTIC},PANEL={s:5,m:PLASTIC},ACCENT={s:6,m:PLASTIC},PIPE={s:6,m:METAL};
 const STEEL={c:'#a9afb3',m:METAL},CHAIN={c:'#878d91',m:METAL},BLACK={c:'#1b1c1e',m:CLOTH},ROPE={c:'#1f3a5c',m:CLOTH},SAND={c:'#c9b58f',m:MATTE},TIMBER={c:'#8a6b48',m:WOOD},CONC={c:'#a8a298',m:STONE};
+const ZINC={c:'#d6d5ce',m:1.3},BRIGHT={c:'#e3e1db',m:1.35},TUBE={c:'#d6d5ce',m:1.31},GRIP={s:6,m:1.2};
 const H=1.2,HALF=.6,TAU=Math.PI*2;
 
 const round=(w,h,r,n=3)=>{
@@ -175,7 +176,7 @@ const pieces={...observedPlayPieces,
     for (let k=0;k<5;k++) {m.plate(round(.94,.29,.03,1),.05,0,H-.2-k*.2,.15+k*.26,DECK,{rx:-Math.PI/2});m.box(.9,.15,.012,0,H-.29-k*.2,.03+k*.26,{c:'#26292c',m:DARK});}
     for (const s of [-1,1]) {
       m.beam([s*.48,H-.12,.02],[s*.48,.1,1.4],.035,.2,POST);
-      m.tube([[s*.5,H+.9,0],[s*.5,H+.78,.14],[s*.5,1.02,1.26],[s*.5,.74,1.44],[s*.5,0,1.46]],.03,PIPE,{n:7,steps:16});
+      m.tube([[s*.5,H+.9,0],[s*.5,H+.78,.14],[s*.5,1.02,1.26],[s*.5,.74,1.44],[s*.5,0,1.46]],.03,GRIP,{n:7,steps:16});
       for (const z of [.42,.9]) m.bar([s*.5,H+.05-z*.82,z],[s*.5,H+.86-z*.82,z],.02,PIPE,6);
       m.bar([s*.5,H+.42,.05],[s*.5,.48,1.44],.022,PIPE,6);
     }
@@ -234,11 +235,14 @@ const pieces={...observedPlayPieces,
   },
   monkeyBars(m) {
     for (const z of [-1.5,1.5]) for (const s of [-1,1]) {m.post(s*.5,0,z,2.28,.0635,POST,10);m.add(m.place(dome(.07),s*.5,2.28,z),ACCENT);}
-    for (const z of [-1.5,1.5]) for (const y of [.35,.75,1.15]) m.bar([-.5,y,z],[.5,y,z],.026,PIPE,7);
+    for (const z of [-1.5,1.5]) for (const y of [.35,.75,1.15]) m.bar([-.5,y,z],[.5,y,z],.026,GRIP,7);
     for (const s of [-1,1]) m.tube([[s*.5,2.12,-1.56],[s*.5,2.22,-.75],[s*.5,2.25,0],[s*.5,2.22,.75],[s*.5,2.12,1.56]],.036,PIPE,{n:8,steps:16});
     for (let k=-4;k<=4;k++) m.bar([-.5,2.25-.008*k*k,k*.3],[.5,2.25-.008*k*k,k*.3],.022,STEEL,7);
   },
   // Two belt seats under a 3.4 m beam along x; neighbouring bays share the end frame position.
+  swingPipe(m) {pipeSwings(m,false);},
+  swingPipeEnd(m) {pipeSwings(m,true);},
+  steelSlide,
   swingBay(m) {swing(m,false);},
   swingToddler(m) {swing(m,true);},
   // Basket swing on an arch.
@@ -412,41 +416,97 @@ const pieces={...observedPlayPieces,
   },
 };
 
+// Two crossed ribbons per chain. uv.x is signed distance from the centre,
+// in metres. The two orientations show alternate links to the piece shader.
+function chain(m,x,top,bottom,sway) {
+  for (const front of [true,false]) {
+    const point=(t,d)=>[x+(front?d:0),t?bottom:top,sway*t+(front?0:d)];
+    const q=[point(0,-.013),point(1,-.013),point(1,.013),point(0,.013)];
+    m.faces([q,q.slice().reverse()],{c:'#737a7d',m:front?1.4:1.45});
+    const uv=m.parts.at(-1).attributes.uv;
+    for (let i=0;i<8;i++) uv.setX(i,i<2 || i>5?-.013:.013);
+  }
+}
+
+function seat(m,x,sway,toddler,T) {
+  const w=toddler?.21:.25,h=toddler?.77:.65;
+  for (const s of [-1,1]) {
+    const X=x+s*w;
+    m.post(X,T-.14,0,.1,.03,STEEL,7);
+    chain(m,X,T-.13,h+.105,sway);
+    const turn=[[.009,.092],[.017,.112],[0,.127],[-.019,.115],[-.014,.088],[.016,.046],[.018,.018],[0,.004],[-.017,.021],[-.011,.044]];
+    m.tube(turn.map(([dx,dy])=>[X+s*dx,h+dy,sway]),.006,STEEL,{n:3,steps:12});
+    m.bar([X,h+.02,sway-.036],[X,h+.02,sway+.036],.013,CHAIN,6,true);
+  }
+  if (toddler) {
+    // A rolled top, wraparound back and a centre strap leave two open leg holes.
+    const arc=(y,r,n,start=0,turn=TAU)=>Array.from({length:n+1},(_,k)=>{
+      const a=start-k/n*turn;
+      return [x+Math.cos(a)*r,y,sway+Math.sin(a)*r*.86];
+    });
+    m.sheet([arc(.83,.21,16),arc(.81,.225,16),arc(.71,.217,16)],.018,BLACK);
+    m.sheet([arc(.72,.217,12,.45,Math.PI+.9),arc(.55,.198,12,.45,Math.PI+.9),arc(.48,.175,12,.45,Math.PI+.9)],.018,BLACK);
+    m.plate(round(.36,.30,.13,3),.035,x,.485,sway,BLACK,{rx:-Math.PI/2});
+    m.beam([x,.48,sway+.13],[x,.74,sway+.18],.06,.024,BLACK);
+    for (const s of [-1,1]) m.bar([x+s*.21,.76,sway],[x+s*.23,.76,sway],.024,STEEL,7,true);
+  } else {
+    // The rolled belt curls up under the pin. Its sunward side is polished by use.
+    const rows=[];
+    for (let i=-5;i<=5;i++) {
+      const a=i*Math.PI/10,u=x+.25*Math.sin(a),y=h+.021-.193*Math.cos(a);
+      rows.push([[u,y,sway-.079],[u,y-.008,sway],[u,y,sway+.079]]);
+    }
+    m.sheet(rows,.014,BLACK,{inner:{c:'#41474a',m:4.3},ends:true});
+  }
+}
+
 function swing(m,toddler) {
   const L=1.7,T=2.45;
   m.bar([-L,T,0],[L,T,0],.06,POST,11,true);
   for (const s of [-1,1]) {
     for (const z of [-1,1]) {m.bar([s*L,T,0],[s*(L+.02),0,z*1.08],.052,POST,9);m.post(s*(L+.02),0,z*1.08,.05,.11,CONC,9);}
     m.ball(s*L,T,0,.1,ACCENT,10,7);
+    seat(m,s*.8,s===1?-.06:.1,toddler,T);
   }
-  for (const [x,sway] of [[-.8,.1],[.8,-.06]]) {
-    const w=toddler?.2:.25;
+}
+
+// Bent galvanized tubing, one pair of stays between bays. Both lengths use
+// the same 3.4 m bay centres and clearances as the coloured A frames.
+function pipeSwings(m,last) {
+  const T=2.51,L=1.7;
+  m.bar([-L,T,0],[L,T,0],.031,TUBE,8,true);
+  for (let i=0;i<=(last?1:0);i++) {
+    const x=i*3.4-L;
     for (const s of [-1,1]) {
-      m.post(x+s*w,T-.14,0,.1,.03,STEEL,7);
-      // Links: alternate flat bars read as chain up close and stay a line far away.
-      const n=13;
-      for (let k=0;k<n;k++) {
-        const a=k/n,b=(k+1.04)/n,at=t=>[x+s*(w+(toddler?.02:-.01)*t),T-.13-(T-.13-.66)*t,sway*t];
-        m.bar(at(a),at(b),k%2?.015:.011,CHAIN,4);
-      }
-      m.bar([x+s*w,.7,sway],[x+s*w,.6,sway],.02,{c:'#17181a',m:PLASTIC},6);
+      const foot=x+(i===0?-.047:.047);
+      m.tube([[x,T,0],[x,T-.12,s*.16],[x,T-.32,s*.27],[foot,.04,s*1.04]],.03,TUBE,{n:6,steps:7});
+      m.post(foot,0,s*1.04,.07,.063,CONC,6);
     }
-    if (toddler) {
-      // A rolled top, wraparound back and a centre strap leave two open leg holes.
-      const arc=(y,r,n,start=0,turn=TAU)=>Array.from({length:n+1},(_,k)=>{
-        const a=start-k/n*turn;
-        return [x+Math.cos(a)*r,y,sway+Math.sin(a)*r*.86];
-      });
-      m.sheet([arc(.83,.21,16),arc(.81,.225,16),arc(.71,.217,16)],.018,BLACK);
-      m.sheet([arc(.72,.217,12,.45,Math.PI+.9),arc(.55,.198,12,.45,Math.PI+.9),arc(.48,.175,12,.45,Math.PI+.9)],.018,BLACK);
-      m.plate(round(.36,.30,.13,3),.035,x,.485,sway,BLACK,{rx:-Math.PI/2});
-      m.beam([x,.48,sway+.13],[x,.74,sway+.18],.06,.024,BLACK);
-      for (const s of [-1,1]) m.bar([x+s*.21,.76,sway],[x+s*.23,.76,sway],.024,STEEL,7,true);
-    } else {
-      const rows=[];
-      for (let i=0;i<=6;i++) {const t=i/6*2-1;rows.push([[x+t*.25,.61-.11*(1-t*t),sway-.085],[x+t*.25,.6-.11*(1-t*t),sway],[x+t*.25,.61-.11*(1-t*t),sway+.085]]);}
-      m.sheet(rows,.026,BLACK);
-    }
+    m.bar([x-.056,T,0],[x+.056,T,0],.047,CHAIN,6,true);
+    if (!i) for (const s of [-1,1]) seat(m,s*.8,.076*Math.sin((last?2.1:0)+s),false,T);
+  }
+}
+
+// A folded sheet chute with a level runout, rolled edges, joint strips,
+// a landing reached by an open rung ladder and two splayed pairs of stays.
+function steelSlide(m) {
+  const path=[[0,2.16],[.35,2.16],[.63,2.07],[2.89,.59],[3.34,.36],[3.76,.28],[4.18,.27]];
+  const rows=path.map(([z,y])=>[[.325,y+.117,z],[.3,y+.02,z],[.27,y,z],[-.27,y,z],[-.3,y+.02,z],[-.325,y+.117,z]]);
+  m.sheet(rows,.012,ZINC,{inner:BRIGHT,ends:true});
+  m.box(.65,.045,.61,0,2.135,-.3,ZINC);
+  for (const k of [1,5]) m.bar(rows[k][2],rows[k][3],.007,CHAIN,5);
+  for (const s of [-1,1]) {
+    const x=s*.315;
+    m.tube(rows.map(r=>r[s===1?0:5]),.016,BRIGHT,{n:5,steps:12});
+    m.tube([[x,0,-1.59],[x,2.16,-.6],[x,2.77,-.29],[x,2.86,.03],[x,2.66,.28],[x,2.24,.32]],.026,TUBE,{n:6,steps:16});
+    m.bar([x,0,-.13],[x,2.16,-.13],.032,TUBE,7);
+    m.bar([x,0,.83],[x,1.95,-.13],.019,TUBE,6);
+    m.bar([x,.12,-.13],[x,1.57,1.35],.018,TUBE,5);
+    m.bar([x,0,3.54],[x,.32,3.54],.024,TUBE,6);
+  }
+  for (let k=1;k<9;k++) {
+    const z=-1.59+.99*k/9;
+    m.bar([-.32,k*.24,z],[.32,k*.24,z],.022,TUBE,6);
   }
 }
 function slide(m,x,path=[[0,H],[.22,H-.01],[.38,H-.1],[.8,.94],[1.3,.62],[1.8,.34],[2.06,.265],[2.45,.24]]) {
@@ -461,11 +521,11 @@ function slide(m,x,path=[[0,H],[.22,H-.01],[.38,H-.1],[.8,.94],[1.3,.62],[1.8,.3
 function hood(m,x,w) {
   const out=round(w+.34,1.0,.16),inner=move(round(w-.02,.74,.2),0,-.13);
   m.plate(move(out,x,H+.52),.05,0,0,.02,PANEL,{holes:[move(inner,x,H+.52)]});
-  m.tube([[x-w/2-.06,H+.78,.1],[x-w/2+.02,H+.86,.16],[x+w/2-.02,H+.86,.16],[x+w/2+.06,H+.78,.1]],.026,PIPE,{n:6,steps:10});
+  m.tube([[x-w/2-.06,H+.78,.1],[x-w/2+.02,H+.86,.16],[x+w/2-.02,H+.86,.16],[x+w/2+.06,H+.78,.1]],.026,GRIP,{n:6,steps:10});
 }
 function dome(r) {return new THREE.SphereGeometry(r,10,3,0,TAU,0,Math.PI/2);}
 
-const RANGE={slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,panelTicTacToe:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
+const RANGE={swingPipe:220,swingPipeEnd:220,steelSlide:220,slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,panelTicTacToe:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
   climbWall:190,climbNet:140,climbArch:150,podSteps:140,firePole:130,bridge:180,tunnel:200,monkeyBars:190,swingBay:220,swingToddler:220,basketSwing:200,dome:200,netTower:240,spinner:160,springRider:120,seesaw:140,
   balanceBeam:120,boulder:200,sandbox:160,playHouse:200,music:140,shadeSail:340,ruleSign:140,ramp:120,sprayArch:200,sprayPost:160,sprayFlower:200,sprayBucket:240};
 const NOSHADOW=new Set(['arch','ruleSign','ramp']);
