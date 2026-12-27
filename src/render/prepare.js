@@ -3,12 +3,17 @@
 // The links run on the driver's threads (KHR_parallel_shader_compile); nothing here waits for one. A caster's shadow pass is
 // linked with it, as three's shadow map will draw it; and a program's first question (its uniforms), which waits for every frame
 // the card still has to draw, is asked at the start of a frame once a fence says the card has caught up (then it costs nothing).
+// Whoever is about to show something asks prepared() first: a draw that met a program before its first question asked it then and there.
 import * as THREE from 'three';
 
 const done=new Set(),shaded=new Set(),queue=[],slow=[],met=new WeakMap(),unread=[];
+// What prepared() goes by: the objects still in line, what each draws with, and the programs those looks are waiting for.
+const inLine=new Set(),looksOf=new WeakMap(),waits=new Map();
+const known=new WeakSet(); // programs that have been asked or are in line to be, whoever made them
+const LATE=1000; // ms a linked program waits for an idle card; then it is asked all the same, one a frame
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
-let link=null,looked=0,fence=null,target=null,linking=null,rest=0;
+let link=null,looked=0,counted=-1,fence=null,target=null,linking=null,rest=0;
 const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0};
 // (perf audit) ?read=0: first questions asked in the frame that first draws, as before; ?shade=0: shadow passes not linked here.
 const flag=k=>typeof location==='undefined' || new URLSearchParams(location.search).get(k)!=='0',READ=flag('read'),SHADE=flag('shade');
@@ -50,15 +55,28 @@ function shadeAll(list) {
 
 // --- first questions ---------------------------------------------------------------------------------------------------------
 // The fence is set after the frame's last drawing (the scene's onAfterRender) and looked at before the next frame's first.
-function ask() {
+function ask(now) {
   if (!unread.length || !fence) return;
   const gl=link.view.renderer.getContext(),idle=gl.getSyncParameter(fence,gl.SYNC_STATUS)===gl.SIGNALED;
   gl.deleteSync(fence);fence=null;
-  if (!idle) return;
   const t0=performance.now(),left=[];
-  for (const p of unread.splice(0)) if (!p.program) continue; else if (p.isReady()) {p.getUniforms();p.getAttributes();stats.asked++;} else left.push(p);
+  // A card that is never idle at the start of a frame would never be asked.
+  let late=!idle;
+  for (const [p,at] of unread.splice(0)) {
+    if (!p.program) continue;
+    if (idle && performance.now()-t0<2 || late && now-at>LATE) if (p.isReady()) {p.getUniforms();p.getAttributes();stats.asked++;late=false;continue;}
+    left.push([p,at]);
+  }
   unread.push(...left);
   stats.askMs+=performance.now()-t0;
+}
+
+/** Programs made elsewhere (a weapon's, the lamp map's) or left over from loading: linked, but nobody has asked them yet. */
+function newcomers(now) {
+  const {programs}=link.view.renderer.info;
+  if (!READ || programs.length===counted) return;
+  counted=programs.length;
+  for (const p of programs) if (!known.has(p)) {known.add(p);unread.push([p,now]);}
 }
 
 /** Once the world is shown: view (createView's), its scene and camera; calm(): may the slow lane go on now (main.js: not moving fast, nothing waiting to go in). */
@@ -77,8 +95,27 @@ export function prepareWith(view,scene,camera,calm=null) {
  *  later: what may be needed some time (destruction's looks): a slow lane, one program at a time, resting half as long as each took. */
 export function prepare(objects,fresh=true,later=false) {
   for (const root of objects) root.traverse?.(o=>{
-    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);(later?slow:queue).push(o);stats.queued++;}
+    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);if (later) slow.push(o); else {queue.push(o);inLine.add(o);}stats.queued++;}
   });
+}
+/** Would these be drawn with nothing left to wait for? Every program linked and asked its first question, every picture their materials
+ *  fetch for themselves (material.needs) on the card. What was never handed to prepare() counts as not ready; close detail (packet.fade)
+ *  does not count until it has been. */
+export function prepared(objects) {
+  if (!link) return true;
+  let ready=true;
+  for (const o of objects) {
+    for (const m of [o.material].flat()) if (m?.needs && !m.needs(link.view.renderer)) ready=false;
+    const looks=looksOf.get(o);
+    if (inLine.has(o)) ready=false;
+    else if (!looks) {if (!o.userData.packet?.fade) ready=false;}
+    else for (const k of looks) {
+      const list=waits.get(k);
+      if (!list) continue;
+      if (list.some(p=>p.program && unread.some(u=>u[0]===p))) ready=false; else waits.delete(k);
+    }
+  }
+  return ready;
 }
 /** The slow lane at once (a weapon is out). */
 prepare.hurry=()=>{queue.push(...slow.splice(0));};
@@ -113,6 +150,7 @@ export function prepareLoading(most,ms=5,now=performance.now()) {
   if (queue.length && room()) view.compileOnly({traverse(f) {
     while (queue.length && room()) {
       const o=queue.pop(),n=programs.length;
+      inLine.delete(o);looksOf.set(o,[]); // (play waits for all that is made here)
       if (!o.parent || !o.geometry?.attributes?.position) continue;
       let fresh=false;
       for (const m of [o.material].flat()) {
@@ -132,7 +170,8 @@ export function prepareLoading(most,ms=5,now=performance.now()) {
 /** Each frame: a couple of milliseconds of script at most; the program is linked with the frame's own target bound. */
 export function prepareTick(now=performance.now()) {
   if (!link) return;
-  ask();
+  newcomers(now);
+  ask(now);
   look(now);
   // The slow lane: only while the quick one is empty, the last of its programs linked, and the rest after it over.
   let from=queue,one=false;
@@ -142,22 +181,29 @@ export function prepareTick(now=performance.now()) {
     if (now<rest) return;
     from=slow;one=true;
   }
-  const t0=performance.now(),list=[],casts=[];
+  const t0=performance.now(),list=[],casts=[],fresh=[];
   while (from.length && performance.now()-t0<1.5 && !(one && (list.length || casts.length))) {
-    const o=one?from.shift():from.pop();
+    const o=one?from.shift():from.pop(),looks=[];
+    inLine.delete(o);looksOf.set(o,looks);
     if (!o.parent || !o.geometry?.attributes?.position) continue;
     for (const m of [o.material].flat()) {
       if (!m) continue;
       const key=signature(o,m);
+      looks.push(key);
       if (done.has(key)) stats.skipped++;
-      else {done.add(key);list.push(o);stats.compiled++;}
-      if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);if (!shaded.has(k)) {shaded.add(k);casts.push([o,m]);}}
+      else {done.add(key);fresh.push(key);list.push(o);stats.compiled++;}
+      if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);looks.push('shade '+k);if (!shaded.has(k)) {shaded.add(k);fresh.push('shade '+k);casts.push([o,m]);}}
     }
   }
   const programs=link.view.renderer.info.programs,n=programs.length;
   if (list.length) link.view.compileOnly({traverse(f) {list.forEach(f);},traverseVisible() {}},link.camera,link.scene);
   if (casts.length) shadeAll(casts);
-  if (READ && programs.length>n) unread.push(...programs.slice(n));
+  if (READ && programs.length>n) {
+    const made=programs.slice(n);
+    for (const p of made) if (!known.has(p)) {known.add(p);unread.push([p,now]);}
+    // Which look made which is not told: each waits for all that were made in this frame.
+    for (const k of fresh) waits.set(k,made);
+  }
   if (one && programs.length>n) linking={p:programs[programs.length-1],t0:now};
   stats.ms+=performance.now()-t0;
 }
