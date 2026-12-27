@@ -130,18 +130,26 @@ function diamondIn(tile,pitch) {
     return worn.length>=3?{home,bx,bz,base,arc:t.arc,grass:true,worn}:null;
   }
   return {shared,home,bx,bz,base,arc:t.arc,disc:t.disc,foul:t.foul,grass:Boolean(t.grass),score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,t.disc+t.arc+9)),
-    lanes:[-1,1].map(s=>readLane(tile,home,bx,bz,s,base))};
+    lanes:[-1,1].map(s=>readLane(tile,home,bx,bz,s,base,shared))};
 }
 
 /** How far out from a foul line its fence runs: a thin line parallel to it between the plate and first or third base, or null. */
-function readLane(tile,home,bx,bz,s,base) {
+function readLane(tile,home,bx,bz,s,base,shared) {
   if (!tile.imagery) return null;
   const dx=(bx-bz*s)/Math.SQRT2,dz=(bz+bx*s)/Math.SQRT2,nx=-dz*s,nz=dx*s;
   let best=null;
   for (let d=3;d<=15;d+=.5) {
     const a=[home[0]+dx*base*.35+nx*d,home[1]+dz*base*.35+nz*d],b=[home[0]+dx*(base+2)+nx*d,home[1]+dz*(base+2)+nz*d];
     const v=Math.abs(ridge(tile,a,b,{side:.8,step:.6}));
-    if (!best || v>best.v) best={d,v};
+    if (v<=2.6 || best && v<=best.v) continue;
+    // A path crossing the foul side can give one strong response.
+    // A line of mesh should keep the same sign all along the lane.
+    if (shared) {
+      const at=t=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+      const thirds=[0,1,2].map(k=>ridge(tile,at(k/3),at((k+1)/3),{side:.8,step:.6}));
+      if (!thirds.every(q=>q>1.6) && !thirds.every(q=>q< -1.6)) continue;
+    }
+    best={d,v};
   }
   return best && best.v>2.6?best.d:null;
 }
