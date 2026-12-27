@@ -525,17 +525,42 @@ function hood(m,x,w) {
 }
 function dome(r) {return new THREE.SphereGeometry(r,10,3,0,TAU,0,Math.PI/2);}
 
-const RANGE={swingPipe:220,swingPipeEnd:220,steelSlide:220,slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,panelTicTacToe:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
+const RANGE={measuredTower:240,measuredTwin:240,swingPipe:220,swingPipeEnd:220,steelSlide:220,slideBanked:220,climbRungs:180,posts:240,deck:240,rail:140,panel:180,beadPanel:170,panelTicTacToe:170,arch:130,roofPeak:260,roofBarrel:260,roofLeaf:260,slideStraight:220,slideDouble:220,slideWave:220,slideSpiral:220,slideTube:220,stairs:180,
   climbWall:190,climbNet:140,climbArch:150,podSteps:140,firePole:130,bridge:180,tunnel:200,monkeyBars:190,swingBay:220,swingToddler:220,basketSwing:200,dome:200,netTower:240,spinner:160,springRider:120,seesaw:140,
   balanceBeam:120,boulder:200,sandbox:160,playHouse:200,music:140,shadeSail:340,ruleSign:140,ramp:120,sprayArch:200,sprayPost:160,sprayFlower:200,sprayBucket:240};
 const NOSHADOW=new Set(['arch','ruleSign','ramp']);
 
+// Assemble the standard moulded modules once. A measured pad is a single
+// instance, including its bridge, so all the parts fade and fall together.
+// Local +x follows the measured chute direction, +z runs along the bridge.
+function measuredDeck(parts,pair) {
+  const m=new Model(),h=1.25,eave=2.65,side=pair?1.85:0;
+  const fit=(name,x,y,z,yaw,sx,sy,sz)=>{
+    m.parts.push(parts[name].clone().scale(sx,sy,sz).rotateY(yaw).translate(x,y,z));
+  };
+  for (const z of pair?[-side,side]:[0]) {
+    fit('posts',0,0,z,0,.8/HALF,eave,.74/HALF);
+    fit('deck',0,h,z,0,.85/.61,1,.8/.61);
+    fit('roofPeak',0,eave,z,0,1.04/.9,(3.22-eave)/.93,1/.9);
+    fit('slideStraight',.8,0,z,Math.PI/2,1.44,h/H,2.3/2.45);
+    fit('stairs',-.8,0,z,-Math.PI/2,1.36,h/H,1.64/1.46);
+  }
+  // Open landings face one another. Only the outside edges need guards.
+  fit('panel',0,h,side+.74,0,.8/HALF,1,1);
+  fit('rail',0,h,-side-.74,Math.PI,.8/HALF,1,1);
+  if (pair) fit('bridge',0,h,0,0,1.6,1,(side-.74)/HALF);
+  return m.build();
+}
+
 export function playPieces(make) {
-  const out={};
+  const parts={},out={};
   for (const [name,build] of Object.entries(pieces)) {
     const m=new Model();
     build(m);
-    out['play.'+name]=make(m.build(),RANGE[name],!NOSHADOW.has(name));
+    parts[name]=m.build();
   }
+  parts.measuredTower=measuredDeck(parts,false);
+  parts.measuredTwin=measuredDeck(parts,true);
+  for (const [name,g] of Object.entries(parts)) out['play.'+name]=make(g,RANGE[name],!NOSHADOW.has(name));
   return out;
 }
