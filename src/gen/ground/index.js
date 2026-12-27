@@ -16,6 +16,7 @@ import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
 import {buildMarkings,railLetters,LIFT,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
+import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
@@ -137,6 +138,8 @@ export function* groundSteps(tile) {
   const rails=tile.railPlan=planRails(tile,network),joints=tile.joints=planJoints(structures);
   structures.joints=joints;
   tile.railBridges=rails?.bridges ?? [];
+  const buried=tile.dem?planUnderpasses(network.edges,[...tile.railBridges.map(b=>b.line),...network.edges.filter(e=>e.bridge && !e.foot).map(e=>e.points)],tile.rawHeight):[];
+  if (buried.length) digUnderpasses(buried,tile.dem);
   tile.spanPlan=planSpans(structures,vectors.bridges);
   const spans=tile.deckRegions=deckRegions(structures,padded,medianDecks(tile.medians,(edge,end)=>{const j=joints.get(edge)?.[end];return 1.4+(j?Math.abs(j.k)*reachOf(edge)*1.3:0);}),joints);
   // Retaining walls where two roads side by side differ more than a bank can take (roads/retaining.js).
