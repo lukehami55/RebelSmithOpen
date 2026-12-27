@@ -1,5 +1,8 @@
 // Shader pieces shared by every vegetation material, so all tiers are lit, tinted
 // and faded by exactly the same code.
+import {look,tone} from '../../core/look.js';
+/** What a leaf gives back under the street camera (core/look.js TONES). */
+const LEAF_TONE=tone.leaf===1?'':`*mix(1.,${tone.leaf.toFixed(3)},vegLeaf)`;
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
@@ -158,6 +161,11 @@ vec3 vegTurn(vec3 leafy,float code,vec2 s,float patchy,float own,float ao) {
     // Brush: olive, dull gold and leather, one in ten a rusty red.
     :r>.9?vec3(.4,.19,.12):mix(mix(vec3(.4,.4,.17),vec3(.48,.37,.15),min(tone,1.)),vec3(.36,.24,.13),max(tone-1.,0.));
   if (c!=8.) hue=mix(hue,vec3(.3,.19,.095),(1.-s.x)*.45);
+#ifdef VEG_GROWN
+  // The light on them and their shine are added apart (LIGHT): the leaf itself is a little deeper.
+  // Photographs of autumn, tone by tone: gold and olive as strong as they come, orange and red duller than one takes them for.
+  hue=mix(vec3(dot(hue,vec3(.2126,.7152,.0722))),hue,mix(1.22,.98,smoothstep(1.4,2.6,hue.r/max(hue.g,.01))))*.95;
+#endif
   float light=dot(leafy,vec3(.2126,.7152,.0722))*3.05*(1.+flush*.15);
   // Not all at once inside one crown: the outer, sunnier leaves first.
   vec3 turned=mix(leafy,hue*light,smoothstep(.18,.82,s.y+flush*.17));
@@ -193,7 +201,7 @@ float vegFine(vec2 uv,float needles) {
 // Seen all but edge-on a card is a streak: it goes, all of it at once, or a ghost of it would stand against the sky.
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
-  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.31-.17*salt)*50.+.5,0.,1.);
+  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.55-.25*salt)*30.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
@@ -213,16 +221,42 @@ vec3 vegSky(vec3 n) {
 
 // Leaf lighting: wrapped diffuse on a bent normal, light through the leaf toward
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
+/** How light the leaves of trees and bushes are, near and far alike: the one number to set when the camera's exposure changes. It scales all
+ *  they send to the eye, so colour, glints and the depth of a crown stay as they are. */
+export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
+#ifdef VEG_GROWN
+const vec3 vegFilter=vec3(1.06,1.05,.6);
+#else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
+#endif
 float vegAo=1.;
 float vegLeaf=0.;
+// Of grown trees: how deep a leaf lies among those about it (0 the first the light comes to, 1 the last), how it lies to the eye, and how far
+// leaves are finer than the pixel (1: nothing to be told apart).
+float vegBury=.5;
+vec3 vegFace=vec3(0.,0.,1.);
+float vegFine_=1.;
+// How far one card stands for many twigs, whose leaves lie every way (1: altogether).
+float vegMany=1.;
+// Which leaves of it catch the light: nine or none, one in the mean.
+float vegGlint=1.;
+// How far its skin shines: a leaf 1, a needle less, for it is round and thin.
+float vegGloss=1.;
+// How far the sun gets down to this place of a bark.
+float vegSunny=1.;
 // The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
 float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
+// (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
+vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
+// Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
+float vegLight=1.;
+float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
+float vegBright() {return mix(1.,float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);
@@ -230,26 +264,41 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // Bare wood under the sun is grey-brown and brighter than a blue sky with the sun behind one, dark against it: round sticks show the side
   // that is lit, or the other.
   float shows=.5+.5*dot(geometryViewDir,directLight.direction);
-  lit=mix(lit,.14+.92*shows*shows+.1*nl,vegSticks);
+  lit=mix(lit*vegSunny,.14+.92*shows*shows+.1*nl,vegSticks);
   // The outer leaves transmit a low sun. Several layers inside the crown
   // absorb it. Keep the waxy grazing reflection broad and in the shadow test.
   float toward=saturate(dot(geometryViewDir,-directLight.direction));
   float thin=vegAo*vegAo;
   float back=thin*saturate(.5-.65*nl)*(.17+.83*pow3(toward));
 #ifdef VEG_GROWN
-  // Crowns whose shade is worked out leaf by leaf (model.js): a twig sees the sun as far as its side of the crown is open. Leaves lie every
-  // way and shade each other, so even the lit side gives back well under what one leaf held to the sun would. What goes on through a leaf
-  // is seen by whoever looks towards the sun: the rim glows, the rest of the crown is not coloured by it.
-  float open=saturate(vegAo*1.15*(.6+.52*nl));
-  lit=mix(lit,open*(.12+.68*pow2(saturate((nl+.35)/1.35))),vegLeaf);
-  back=open*saturate(.6-.6*nl)*(.15+.9*pow3(toward)*toward);
+  // A twig sees the sun as far as its side of the crown is open. That is a share of its leaves, not a shade of them: those that lie first have
+  // the sun whole, the others none, and only where leaves are finer than a pixel is it their mean. A leaf is lit by how it is held to the sun;
+  // it gives back what falls on the side one sees, and lets through what falls on the other. Seen far off, leaves lie every way: the mean of
+  // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
+  // the way back to the eye).
+  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
+  float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
+  float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
+  lit=mix(lit,found*same,vegLeaf);
+  back=found*through;
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
   #ifdef VEG_GROWN
+  // Its wax shows the sun.
+  // Little of it when the sun is behind the eye, much where it grazes them.
+  vec3 midway=directLight.direction+geometryViewDir;midway*=inversesqrt(max(dot(midway,midway),1e-6));
+  float half_=saturate(dot(vegFace,midway)),shine=pow(half_,18.);
+  float wax=vegGloss*(.09*shine+.16*shine*shine*shine*shine)*(1.+5.*pow4(1.-saturate(dot(geometryViewDir,midway))))*found*saturate(held*4.)*vegLeaf;
+  // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
+  wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
+  sheen=mix(sheen,wax,vegLeaf);
   vec3 light=material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back;
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
+#endif
+#ifdef VEG_GROWN
+  light=vegPale(light)*vegBright();sheen*=vegBright();
 #endif
   reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*(light+sheen);
 }
@@ -268,25 +317,44 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
   open=skyOpen;
 #endif
   vec3 sky=max(mix((irradiance+vegIrradiance*open)*twice,vegIrradiance*open*1.05,uNight),uMinAmbient*(.3+.6*open))*(.3+.7*vegAo);
+#ifdef VEG_GROWN
+  // The leaves before take the sky from those behind, down to a tenth of it; and what gets there has been through leaves or off them, so it has
+  // their colour: in photographs the shaded half of a crown is the greenest of it, not the bluest.
+  float deep=vegLeaf*saturate(.75*vegBury+.6*(1.-vegAo));
+  vec3 own=material.diffuseColor/max(max(material.diffuseColor.r,max(material.diffuseColor.g,material.diffuseColor.b)),1e-3);
+  own=vegPale(pow(max(own,0.),vec3(1.35))); // (through more than one)
+  sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
+  // (Two unit vectors can give a hair more than one, a root of less than nothing is no number, and the glow spreads one such pixel to a black square.)
+  // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
+  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.),.05*vegGlint,vegMany);
+  reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
+  sky*=mix(vec3(1.),own,deep);
+#else
+  sky*=mix(1.,1.55-1.1*vegBury,vegLeaf);
+#endif
   // Sunlight scattered from leaf to leaf reaches shaded crowns too: a shadow map alone makes them black.
 #if NUM_DIR_LIGHTS > 0
   // Normals in the light loop are in view space. Use world up even when the camera pitches.
   float up=dot(geometryNormal,viewMatrix[1].xyz);
   #ifdef VEG_GROWN
-  sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,.5,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
+  // So has what the sun sends on from leaf to leaf, and it too gets less far in. A low sun stays in the first trees and houses it meets: along a
+  // street in the evening the crowns stand dark over the paler road.
+  float high=mix(.3,1.,smoothstep(.02,.5,dot(directionalLights[0].direction,viewMatrix[1].xyz)));
+  sky+=directionalLights[0].color*high*mix(vec3(.3),mix(vec3(1.),own,.75)*(1.9-1.3*vegBury),vegLeaf)*(mix(.3,1.,open)*(.03+.14*vegAo)*(.7+.3*up));
   #else
   sky+=directionalLights[0].color*mix(.3,1.,open)*mix(.3,1.,vegLeaf)*(.03+.14*vegAo)*(.7+.3*up);
   #endif
 #endif
 #ifdef VEG_GROWN
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz))));
+  reflectedLight.indirectDiffuse+=sky*vegBright()*BRDF_Lambert(vegPale(material.diffuseColor+vegThrough*(.1*vegAo+.2*vegLeaf*saturate(-dot(geometryViewDir,viewMatrix[1].xyz)))));
 #else
-  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo));
+  reflectedLight.indirectDiffuse+=sky*BRDF_Lambert(material.diffuseColor+vegThrough*(.21*vegAo))${LEAF_TONE};
 #endif
 }
 #undef RE_Direct
 #undef RE_IndirectDiffuse
 #define RE_Direct RE_Direct_Veg
+${look.has('deep')?'#define SHADE_CROWN':look.has('shade')?'#define SHADED // (crowns are left as they are)':''}
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Veg
 `;
 
@@ -294,13 +362,17 @@ void RE_IndirectDiffuse_Veg(const in vec3 irradiance,const in vec3 geometryPosit
 export const LEAF_COLOUR=`
 vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   // Cooler sheltered clusters and warmer growing tips, on the same scale in the atlas.
+#ifdef VEG_GROWN
+  vec3 leafy=texel*tint*mix(vec3(.86,.96,.86),vec3(1.1,1.04,.92),ao)*(1.+patchy*vec3(.13,.045,-.065));
+#else
   vec3 leafy=texel*tint*mix(vec3(.77,.89,1.12),vec3(1.12,1.045,.89),ao)*(1.+patchy*vec3(.13,.045,-.065));
+#endif
   // Summer leaves in full sun read darker and greyer than their scans, the green ones most: photographs of real streets show two
   // thirds of the scans' colour. Red and purple leaves and blossom keep theirs.
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
 #ifdef VEG_GROWN
-  // Leaves photographed one by one (sprays.js): in a crown they give back about .05 red, .09 green, .04 blue, their wax some of the sky.
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.9,.68,green))*mix(vec3(.68,.67,.72),vec3(.575,.59,.635),green);
+  // Leaves photographed one by one (sprays.js): one gives back about .08 red, .108 green, .047 blue as cameras see whole streets of them; what a crown gives back less than one leaf is its shade (LIGHT).
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.92,.66,green))*mix(vec3(.78,.77,.78),vec3(.83,.745,.86),green);
 #else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
 #endif

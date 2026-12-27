@@ -5,6 +5,8 @@ import {seasonal} from '../../../render/season-shade.js';
 import {localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
+import {SHADE} from '../../../render/sky-shade.js';
+import {look,tone} from '../../../core/look.js';
 import {LAMP_HOURS} from '../../../render/lamp-hours.js';
 
 export const BUILDING_HASH=/* glsl */`
@@ -138,6 +140,8 @@ float gRough,gMetal,gAO,gSun,gF0;
 vec3 gEmissive,gT,gB,gN,gNm;
 uniform float uNight;
 uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
+// Pale walls under the street camera (core/look.js TONES); brick and dark paint are as they were.
+vec3 painted(vec3 c) {return c${tone.paint===1?'':`*mix(1.,${tone.paint.toFixed(3)},smoothstep(.1,.4,dot(c,vec3(.2126,.7152,.0722))))`};}
 ${LAMP_HOURS}
 ${NOISE}`)
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
@@ -171,6 +175,7 @@ material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
 reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
+${look.has('shade')?SHADE:''}// (What a room gets of the day is read next: it must know of the hidden sky.)
 ${afterLights}`);
     relook(shader,'bldg.'+name);
   };
@@ -179,6 +184,19 @@ ${afterLights}`);
   m.customProgramCacheKey=()=>key+lookKey();
   return m;
 }
+/** ?look=walls: where boards and shingles overlap, the edge above throws a shadow as long as the sun is high, and none on a dull day; what is left then is
+ *  the thin dark of the joint. A line as dark in shade as in sun is what makes a drawing of a wall. thick: metres the edge stands out, e: one course. */
+export const LAPS=look.has('walls');
+export const LAP=/* glsl */`
+float lapShade(float y,float e,float thick,float w) {
+#if NUM_DIR_LIGHTS > 0
+  vec3 l=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+  return bStripe(y,.99-clamp(thick*max(0.,dot(l,gB))/max(.08,dot(l,gN))/e,0.,.6),.99,w);
+#else
+  return 0.;
+#endif
+}
+`;
 export const SUN_LOCAL=/* glsl */`
 // Direction to the sun in the wall's frame, or straight out when there is none.
 vec3 sunLocal() {

@@ -156,6 +156,25 @@ void vegTurnTwigs(int model,vec3 eye) {
   float l=length(side);
   if (l>.02*length(way)) pullPosition=middle+side/l*length(half_)*((pullAt+1&3)<2?-1.:1.);
 }
+// In leaf a card turns about its stem too, but only part of the way, least when it faces the eye or shows its edge: fewer are seen at a slant,
+// where leaves are drawn out into strokes, and none ever jumps as one walks by.
+void vegLean(int model,vec3 eye) {
+  if ((pullFlags&27)!=9) return; // twigs alone: neither flowers, nor stalks and blades, which hang together
+  vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,middle=pullRoot.xyz+((pullAt&3)<2?vec3(0.):way),wide=pullPosition-middle;
+  vec3 up=normalize(way),to=normalize(eye-pullRoot.xyz),side=cross(up,to);
+  float l=length(side),w=length(wide);
+  if (l<.01 || w<1e-4) return;
+  side/=l;vec3 deep=cross(up,side);
+  float c=dot(wide,side)/w,s=dot(wide,deep)/w,t=-s*c*smoothstep(.05,.35,l);
+  // (None turns by more than half a radian: two terms of sine and cosine do.)
+  float q=t*(1.-t*t*.1667),p=1.-t*t*(.5-t*t*.0417);
+  pullPosition=middle+(side*(c*p-s*q)+deep*(s*p+c*q))*w;
+  // And one that points at the eye, or away from it, swings aside on its foot, by the same rule; a whole branch half as far.
+  float k=((pullFlags&4)!=0?-.45:-.9)*l*dot(up,to);
+  vec3 off=pullPosition-pullRoot.xyz;
+  q=k*(1.-k*k*.1667);p=1.-k*k*(.5-k*k*.0417);
+  pullPosition=pullRoot.xyz+off*p+cross(side,off)*q+side*(dot(side,off)*(1.-p));
+}
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {
   if ((pullFlags&2)==0) return;

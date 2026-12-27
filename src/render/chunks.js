@@ -4,10 +4,12 @@
 //  - lamps after dark, read from one map (light-field.js)
 import {ShaderChunk} from 'three';
 import {filmGLSL} from './camera-look.js';
+import {look} from '../core/look.js';
 import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
-import {HANGS} from './sun.js';
+import {HANG,HANGS,OVERLAP} from './sun.js';
+import {SHADE} from './sky-shade.js';
 
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
 // the extra optical depth bounded at long range, and share the expression
@@ -43,6 +45,29 @@ const CASCADES=/* glsl */`
 #endif
 `;
 
+/**
+ * ?look=flecks: a chink in a crown ten to twenty metres up throws a picture of the sun, ten to twenty centimetres wide. So what hangs above is asked of
+ * the finest map over a disc of that width, not of the coarser one, whose every texel is half of it.
+ */
+const TALL=12;
+const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high );
+      // One look at the coarser map, whose texel is as wide as the disc: where neither map has anything overhead there is no edge near, and nothing more to read.
+      vec4 wide = vDirectionalShadowCoord[ 1 ];
+      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      vec3 w = wide.xyz / wide.w;
+      float wideOpen = textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
+      if ( sharp < 1.0 || wideOpen < 1.0 ) {
+        vec3 d = high.xyz / high.w;
+        d.z += directionalLightShadows[ 0 ].shadowBias;
+        vec2 t = 1.0 / directionalLightShadows[ 0 ].shadowMapSize;
+        float disc = 0.0;
+        // The further up the crown, the wider the sun's picture and the fainter it stands out: does what hangs here hang more than TALL metres up the ray?
+        // At the rim of a shadow it is held narrower.
+        float tall = 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z - ${(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6)} + directionalLightShadows[ 1 ].shadowBias ), 0.0 );
+        t *= mix( mix( 4.2, 7.0, tall ), 2.6, wideOpen );
+        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
+        s0 = mix( disc / 12.0, sharp, mix( .05, .3, wideOpen ) ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+      }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
   // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls. The maps have no mip levels: taps at level 0 read
@@ -80,11 +105,11 @@ const CASCADE_PARS=/* glsl */`
     // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
     // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
     if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
-      vec4 high = vDirectionalShadowCoord[ 0 ], wide = vDirectionalShadowCoord[ 1 ];
+      vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
-      wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
+      ${look.has('flecks')?SUN_DISC:`wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       float close = clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 );
-      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );
+      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );`}
     }
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );
     if ( near > 0.0 && mid > 0.0 && far < 1.0 ) s2 = steadyShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowBias, vDirectionalShadowCoord[ 2 ] );
@@ -155,11 +180,6 @@ export const HAZE_FRAGMENT_PARS=/* glsl */`
 #endif
 `;
 
-/**
- * Haze colours are per frame, not compiled in: fogColor is the horizon away from the sun, the ambient light uniform, which
- * lights nothing here, carries the horizon toward it, and two strengthless lights carry the sky a little above both. The sun's
- * own bearing rides along: after sunset the light in the scene is the moon's, and the glow must stay in the west.
- */
 export function installChunks() {
   if (ShaderChunk.userInstalled) return;
   ShaderChunk.userInstalled=true;
@@ -206,6 +226,9 @@ export function installChunks() {
 #endif
 `;
 
+  if (look.has('shade')) ShaderChunk.aomap_fragment+=SHADE;
+  else if (look.has('deep')) ShaderChunk.aomap_fragment+=`\n#ifdef SHADE_CROWN${SHADE}#endif\n`;
+
   // The camera's own curve in place of ACES, in every tier alike (camera-look.js).
   {
     const from=ShaderChunk.tonemapping_pars_fragment.indexOf('vec3 ACESFilmicToneMapping('),to=ShaderChunk.tonemapping_pars_fragment.indexOf('\n}',from)+2;
@@ -237,6 +260,8 @@ export function installChunks() {
 #endif
 `;
   ShaderChunk.fog_fragment='';
+  // One pixel that is no number (the root of something a hair below nothing) the glow would spread over half the screen, black.
+  ShaderChunk.opaque_fragment=ShaderChunk.opaque_fragment.replace('vec4( outgoingLight,','vec4( clamp( outgoingLight, 0.0, 6e4 ),');
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
   #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3

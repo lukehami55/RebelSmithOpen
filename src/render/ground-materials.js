@@ -15,7 +15,9 @@ import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
+import {TURF_TONE,look,tone} from '../core/look.js';
 import {STONES} from './stones.js';
+import {LAWNS,SPAN} from './textures.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
@@ -35,6 +37,38 @@ PALETTES.highdesert=PALETTES.desert;PALETTES.hawaii=PALETTES.florida;PALETTES.pl
 export const paletteFor=biome=>PALETTES[biome] ?? PALETTES.default;
 const NAMES=['lush','parched','rough','forest','soil','gravel','sand','crop','bed'];
 
+const LEAVES=look.has('leaves');
+// ?look=lawns: concrete as it lies in the street, held against a white thing in the same photograph (paint, a house number), so that no camera's own
+// tint counts: two places have it grey, three tan, the middle one red 1.06 and blue .87 of its green. So it goes from the one to the other along a street.
+const CEMENT=LAWNS?'flatColor*=mix(vec3(.97,.965,.94),vec3(1.04,.95,.8),gNoise(w*.013+5.));':'';
+// ?look=lawns: the scans of textures.js. One beside itself, turned, in patches with ragged edges: never two at once but on the edge between
+// them, or each would grey the other out. What it says of the way the ground leans lies in dTilt until the next is read.
+const SCANS=/* glsl */`vec2 dTilt=vec2(0.);
+const mat2 dTurnA=mat2(.921,.389,-.389,.921),dTurnB=mat2(-.53,.848,-.848,-.53);
+const float dSpan[${SPAN.length}]=float[${SPAN.length}](${SPAN.map(v=>v.toFixed(3)).join()});
+void scanOne(mat2 turn,vec2 n,float layer,float share,inout vec3 c){
+  mat2 m=turn/dSpan[int(layer)];vec3 at=vec3(m*n+(turn[0].x<0.?.37:0.),layer);vec2 x=m*gDx,y=m*gDy;
+  c+=share*textureGrad(detailColor,at,x,y).rgb*4.;
+  if (gNear>0.) {vec3 t=textureGrad(detailNormal,at,x,y).xyz*2.-1.;dTilt+=share*(vec2(-t.x,t.y)/max(.3,t.z)*turn);}
+}
+vec3 detail(vec2 n,float scale,float layer){
+  float k=smoothstep(.45,.55,gNoise(n*.41+layer*9.)*.8+.2*gNoise(n*3.1+layer));
+  vec3 c=vec3(0.);dTilt=vec2(0.);
+  if (k<.99) scanOne(dTurnA,n,layer,1.-k,c);
+  if (k>.01) scanOne(dTurnB,n,layer,k,c);
+  // Concrete is a smooth thing: its scan is of one washed out to the stones.
+  return layer>5.5?1.+(c-1.)*.45:c;
+}
+/** Where the ray to n first meets the tufts, how far toward the eye; high: the height there, 0 to 1. e: metres it runs over the ground for each it falls. */
+vec2 tuftStand(vec2 n,vec2 e,float layer,float tall,out float high){
+  mat2 m=dTurnA/dSpan[int(layer)];vec2 u=m*n,d=m*e*tall;float a=length(m*gDx),b=length(m*gDy),lod=log2(max(min(a,b),max(a,b)*.12)*512.);
+  float q=1.,was=1.,h=0.,before=0.;
+  for (int i=0;i<10;i++) {h=textureLod(detailColor,vec3(u+d*q,layer),lod).a;if (h>=q) break;was=q;before=h;q-=.1;}
+  // Between the last step above them and the first within: where the two lines cross.
+  float over=was-before,under=h-q;q=max(0.,mix(was,q,over+under>1e-4?over/(over+under):0.));
+  high=q;return e*tall*q;
+}
+`;
 const PARS=/* glsl */`
 varying vec3 vGround;
 ${LOCAL_SKY}
@@ -50,7 +84,7 @@ uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 uniform sampler2D stoneGrain;
 vec2 gDx,gDy;float gNear;
-float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+${TURF_TONE}float gHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
 // Blocks of a face of rock as light and shade, 1 on average: at: along it and up, size: of a block, px: of a pixel. Each row breaks where it likes.
@@ -68,7 +102,7 @@ float washed(vec2 n){return smoothstep(.47,.72,gNoise(n*.052+61.)*.72+gNoise(n*.
 /** Its colour: sand and road grit, browner where earth and rotten leaves are in it. */
 vec3 washedTone(vec2 n){return mix(mix(pal[5],pal[6],.3),pal[4],.08+.42*gNoise(n*.23+83.))*(.8+.28*gNoise(n*2.7+4.));}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
-// Two rotated scales of a layer, mixed by slow noise, hide the repeat. Gradients
+${LAWNS?SCANS:`// Two rotated scales of a layer, mixed by slow noise, hide the repeat. Gradients
 // are explicit so a layer can be skipped where it does not show.
 vec3 detail(vec2 w,float scale,float layer){
   float k=smoothstep(.36,.64,gNoise(w*.23+layer*9.));
@@ -82,7 +116,7 @@ vec3 detail(vec2 w,float scale,float layer){
   c*=c*4.;
   return mix(vec3(dot(c,vec3(.3,.59,.11))),c,.4);
 }
-/** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
+`}/** A drive's years: hairline cracks that wander, and the drips under where a car stands. aged 0..1; both gone before they are thinner than a pixel. */
 float driveWear(vec2 n,vec2 w,float px,float aged,float range){
   float k=1.,show=1.-smoothstep(22.,55.,range);
   if (show<=0.) return k;
@@ -99,7 +133,7 @@ float driveWear(vec2 n,vec2 w,float px,float aged,float range){
   }
   return mix(1.,k,show);
 }
-vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}
+${LAWNS?`vec3 detailSlope(vec2 w,float scale,float layer){return vec3(-dTilt.x,dTilt.y,1.);}`:`vec3 detailSlope(vec2 w,float scale,float layer){return gNear>0.?textureGrad(detailNormal,vec3(w/scale,layer),gDx/scale,gDy/scale).xyz*2.-1.:vec3(0.,0.,1.);}`}
 `;
 
 // Slow, faint changes of tone; what the eye takes for asphalt is its single stones (STONY below). All that has a direction (oil, joints,
@@ -133,6 +167,59 @@ const STONY=kind=>/* glsl */`
       diffuseColor.rgb*=max(vec3(.12),1.+rough*((stone.r*3.984-1.)*vec3(1.05,1.03,.98)+(stone.a-${STONES.glint})*2.8*sunny*mix(.4,1.2,open)*(1.-min(1.,roadFilm))));
       stoneSlope=(stone.gb-.502)*6.07*.15*rough*turn*size;
     }`;
+// ?look=lawns: what grows and lies on soft ground. A lawn is no carpet: its tufts hide one another, shade one another and are dark between, so
+// it is paler seen from above than along, and changes with the sun. Near by (past 25 m nobody can tell) the ray is walked through their height.
+const GROWN=/* glsl */`
+      vec3 blades=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);vec2 lean=vec2(0.);
+      float green=(1.-bed)*(1.-needle)*(1.-bare),turfy=A.x+A.y+A.z+B.w;
+      if (turfy*green>.02) {
+        vec2 at=n;float light=1.,deep=.3,close=1.-smoothstep(12.,25.,range),dry=smoothstep(-.12,.12,gRest*1.05-.02-(gNoise(n*5.3)*.45+gNoise(n*1.9)*.35+gNoise(n*14.)*.2)*.95),layer=step(.5,dry);
+        if (close>0.) {
+          vec3 eye=normalize(cameraPosition-vGround);
+          float tall=mix(.036*lawnCut(gLot),.11,min(1.,A.z*1.3))*mix(.6,1.3,gNoise(n*.9+21.)*.6+gNoise(n*.31+2.)*.4)*close,high;
+          at+=tuftStand(n,eye.xz/max(.06,eye.y)*uAnchor.xy,layer,tall,high);
+          // The sky reaches between the tufts, the sun does not: in shade and under cloud a lawn is far more even (darkest over lightest third
+          // of a verge .8 in the photograph of a grey day, ours .5). What the sun alone is kept from is taken off its light (turfSun).
+          light=mix(1.,.66+.55*high,.8*close);turfSun=mix(1.,(.42+.94*high)/(.66+.55*high),.8*close);
+          deep=mix(deep,1.-smoothstep(.1,.6,high),close);
+          #if NUM_DIR_LIGHTS > 0
+            // The next tuft toward the sun: how far it stands above the line to it.
+            vec3 sun=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+            float rise=min(1.-high,.4),block=textureLod(detailColor,vec3(dTurnA*(at+sun.xz*uAnchor.xy/max(.15,sun.y)*tall*rise)/dSpan[int(layer)],layer),1.).a-high-rise;
+            turfSun*=1.-.55*close*smoothstep(0.,.12,block);
+          #endif
+        }
+        // Straw and green stand side by side, tuft by tuft, not mixed to olive.
+        blades=vec3(0.);
+        if (dry<.99) {blades+=(1.-dry)*detail(at,0.,0.);lean+=(1.-dry)*dTilt;}
+        if (dry>.01) {blades+=dry*detail(at,0.,1.);lean+=dry*dTilt;}
+        // The tips are the driest, green only down between.
+        float y=dot(blades,vec3(.3,.6,.1)),tip=smoothstep(.85,1.6,y);
+        blades=mix(vec3(y),blades,.5)*mix(vec3(1.),vec3(1.1,.95,.8),tip*(.45+.55*gRest));
+        // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
+        float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
+        // Worn most a stride from the kerb and at the foot of a tree, where it is trodden and dry.
+        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*.8;
+        blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light*mix(vec3(1.),vec3(1.16,1.,.74),deep); // down between the blades lies thatch, not green
+        lean*=.35*turfy*green;
+      }
+      if (A.w+needle>.02) {litter=detail(n,0.,4.);lean+=dTilt*min(1.,A.w+needle)*(1.-bed)*.8;}
+      if (bed>.02) {litter=mix(litter,detail(n,0.,5.),bed);lean+=dTilt*bed*.8;}
+      if (B.x+B.y+bare>.02) {grit=detail(n,0.,2.);lean+=dTilt*min(1.,B.x*.6+B.y+bare*.6)*.9;grit=mix(grit,(1.+(grit-1.)*.55)*(.8+.4*gNoise(n*2.3+7.)),clamp((B.x+bare)/max(.01,B.x+B.y+bare),0.,1.));}
+      if (gSide>0. && B.y>.02) {
+        // Single stones, a few as big as a fist's half.
+        float s=${STONES.size.toFixed(3)}*3.1;mat2 lie=mat2(.788,.616,-.616,.788)/s;
+        float stones=textureGrad(stoneGrain,lie*n,lie*gDx,lie*gDy).r*3.984;
+        grit=mix(grit,mix(vec3(1.),grit,.5)*mix(1.,max(.2,stones),.62),gSide);
+      }
+      if (B.z>.02) {grain=detail(n,0.,3.);lean+=dTilt*B.z*.5;}
+      vec3 grown=blades*turfy+litter*A.w+grit*(B.x+B.y)+grain*B.z;
+      grown=mix(mix(mix(grown,grit,bare),litter,needle),litter,bed);
+      // On a face of rock nothing stands up.
+      if (gFace.a>.01) {grown=mix(grown,detail(n,0.,2.),gFace.a);lean*=1.-gFace.a;turfSun=mix(turfSun,1.,gFace.a);}
+      near=flatColor*grown;
+      slope=vec3(-lean.x,lean.y,.55)/.55;
+`;
 // near: full kit finish. flatColor: the same finish averaged, used beyond its range.
 const KINDS={
   ground:{range:[70,240],body:/* glsl */`
@@ -237,7 +324,8 @@ const KINDS={
       #endif
       cForest=mix(cForest,gCrowns*mix(.78,1.2,macro),smoothstep(1700.,2600.,range));
     }
-    flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
+    ${TURF_TONE?`cLawn=turfTone(cLawn,step(gLot,-.5));cDry=turfTone(cDry,1.);cRough=turfTone(cRough,1.);cForest=turfTone(cForest,0.);cCrop=turfTone(cCrop,0.);
+    `:''}flatColor=cLawn*A.x+cDry*A.y+cRough*A.z+cForest*A.w+cSoil*B.x+cGravel*B.y+cSand*B.z+cCrop*B.w;
     // Ground in the colour of the rock under it, and, where it is too steep for earth, the rock itself: its beds or its upright joints,
     // as far off as nothing else is built of it (gen/rock/country.js).
     vec4 gFace=vec4(0.);
@@ -315,7 +403,7 @@ const KINDS={
       flatColor*=1.-.3*smoothstep(.12,.0,abs(bd))*(1.-smoothstep(20.,60.,range));
     }
     if (f<1.) {
-      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);
+${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);
       float green=(1.-bed)*(1.-needle)*(1.-bare);
       if (A.x+A.y+A.z+B.w>.02) blades=detail(w,1.55,0.);
       if (A.y+A.z>.02) worn=mix(blades,detail(w,2.4,1.),.6);
@@ -333,13 +421,14 @@ const KINDS={
       near=flatColor*mix(grown,gFace.a>.01?detail(w,1.9,2.):grown,gFace.a);
       slope=detailSlope(w,1.55,0.)*(A.x+A.y+A.z+B.w)*green+detailSlope(w,1.9,2.)*(A.w+B.x+B.y+B.z+1.-green);
       slope.xy*=1.+(.52-.42*deposit)*B.y-.38*B.x-.45*B.z;
-    }
+`}    }
     #if defined( SEASON_LIVE ) || defined( SEASON_LEAN )
     // Fallen leaves: thick under crowns and in woods, a few blown across open lawn. A lawn is raked, the better it is kept the cleaner; and
     // wind heaps and strips them everywhere.
     float gRaked=lawnLeaves(gLot),gHeap=smoothstep(.25,.75,patchy);
     float gLitter=seasonWet().z*clamp((gLot<0.?.11:.13)*gRaked*mix(.4,1.6,gHeap)+.5*under*min(1.,gRaked+.25)+.66*gCrown*gRaked*mix(.45,1.4,gHeap)+A.w*mix(.68,1.,gHeap)+A.z*mix(.35,.75,gHeap)+(1.6+2.4*min(1.,A.w+gCrown))*gGrit*(1.-gGrit)*gHeap+gSide*B.y*.34*(.3+min(1.,A.w+gCrown))*gHeap,0.,1.); // (against the grass of a verge the wind leaves them in drifts)
-    if (gLitter>.002) {leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);leafLay(flatColor,w,1.,gLitter);}
+    ${LEAVES?`if (gLitter>.002 && f<1.) leavesLie(near,n,gLitter*2.2);
+    `:''}if (gLitter>.002) {${LEAVES?'':'leafLay(near,w,max(length(gDx),length(gDy))*.7+1e-4,gLitter);'}leafLay(flatColor,w,1.,gLitter);}
     #endif`},
   street:{range:[90,300],body:/* glsl */`
     vec4 C=coverAt(w,2.);
@@ -445,12 +534,12 @@ const KINDS={
     // One drive is new, the next thirty years old; cars drip where they stand, and what runs off leaves its grey.
     float px=max(length(gDx),length(gDy));
     flatColor=uneven(flatColor,n,px,.3);
-    flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);
+    flatColor*=1.-.16*smoothstep(.62,.8,gNoise(w*.27+41.)*.7+gNoise(w*1.9)*.3);${CEMENT}
     if (f<1.) {near=flatColor*detail(w,2.4,6.)*driveWear(n,w,px,.55*gNoise(w*.09+3.)+.2,range);slope=detailSlope(w,2.4,6.)*vec3(.67,.67,1.);}`},
   // Slabs of a paved yard or apron: joints every few metres, stained along the ways things are driven.
   apron:{range:[90,300],body:/* glsl */`
     float stain=gFbm(w*.021+9.);
-    flatColor=vec3(1.,.982,.92)*mix(.25,.36,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));
+    flatColor=vec3(1.,.982,.92)*mix(.25,.36,gFbm(w*.05+2.))*mix(.8,1.04,smoothstep(.3,.62,stain))*mix(.95,1.04,gFbm(w*.5));${CEMENT}
     if (f<1.) {
       float grit=gNoise(n*1.9);
       near=flatColor*detail(n,2.4,6.)*mix(.94,1.05,grit);
@@ -481,7 +570,7 @@ const KINDS={
   concrete:{range:[70,240],body:/* glsl */`
     // Weathered concrete, not fresh: a third of the light, a little warm.
     float tone=mix(.3,.39,gFbm(w*.05));
-    flatColor=uneven(vec3(1.,.982,.915)*tone,n,max(length(gDx),length(gDy)),.24);
+    flatColor=uneven(vec3(1.,.982,.915)*tone,n,max(length(gDx),length(gDy)),.24);${CEMENT}
     #ifdef GROUND_CURB
       // Curb UVs measure distance along the sweep and up its profile.
       // Use the actual arc length even around a rolled corner.
@@ -491,12 +580,23 @@ const KINDS={
       float joint=clamp((.5*width+.007-cut)/width,0.,min(1.,.014/width));
       float pour=gHash(vec2(floor(vUv.x/3.05),13.));
       // Years of road film: a kerb is a good deal duller than the walk behind it.
-      flatColor*=.72;
+      flatColor*=${LAWNS?'.86':'.72'};
       flatColor*=1.+(.17*(pour-.5)+.09*step(.945,pour))*(1.-smoothstep(34.,85.,range));
     #endif
     if (f<1.) {
       float grit=mix(gNoise(n*1.7),gNoise(n*6.4+9.),.32*gNear);
-      near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);
+${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The kerb's own coordinates run
+      // along its sweep, so its grain does not smear down the face.)
+      vec2 at=n;
+      #ifdef GROUND_CURB
+        vec2 wx=gDx,wy=gDy;at=vUv;gDx=dFdx(vUv);gDy=dFdy(vUv);
+      #endif
+      vec3 sand=detail(at,0.,6.);
+      #ifdef GROUND_CURB
+        gDx=wx;gDy=wy;dTilt=vec2(0.);
+      #endif
+      near=flatColor*sand*mix(.86,1.12,gNoise(n*.9+3.)*.5+gNoise(n*2.3+8.)*.3+gNoise(n*6.1)*.2)*(1.-vec3(.13,.13,.14)*smoothstep(.55,.8,gNoise(n*.37+19.)*.6+gNoise(n*1.7+4.)*.4));`
+:`      near=flatColor*mix(.91,1.08,grit)*detail(n,2.2,6.);`}
       #ifdef GROUND_CURB
         near*=1.-(toe*(.24-.16*grit)+.45*joint)*(1.-smoothstep(28.,78.,range));
       #endif
@@ -505,7 +605,7 @@ const KINDS={
   gutter:{range:[60,200],body:/* glsl */`
     float stain=gFbm(w*.2);
     // Cast on its own and never swept clean: a grey between the road's and the walk's.
-    flatColor=uneven(vec3(1.,.985,.93)*mix(.165,.25,stain),n,max(length(gDx),length(gDy)),.2);
+    flatColor=uneven(vec3(1.,.985,.93)*mix(${LAWNS?'.2,.29':'.165,.25'},stain),n,max(length(gDx),length(gDy)),.2);${CEMENT}
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
@@ -528,7 +628,7 @@ const KINDS={
     if (f<1.) {near=flatColor*detail(w,.95,2.)*mix(.85,1.1,gNoise(w*6.));slope=detailSlope(w,.95,2.);}`},
   trail:{range:[60,200],body:/* glsl */`
     flatColor=vec3(1.,.985,.96)*mix(.075,.115,gFbm(w*.1+4.));
-    if (f<1.) {near=flatColor*detail(w,1.1,5.);slope=detailSlope(w,1.1,5.)*vec3(.6,.6,1.);}`},
+    if (f<1.) {near=flatColor*${LAWNS?'mix(vec3(1.),detail(w,1.1,2.),.4)':'detail(w,1.1,5.)'};slope=detailSlope(w,1.1,5.)*vec3(.6,.6,1.);}`},
   bed:{range:[60,200],body:/* glsl */`
     vec4 A=coverAt(w,0.),B=coverAt(w,1.);
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.))),patchy=gFbm(w*.31+5.);
@@ -643,6 +743,8 @@ const ROAD_FINISH=/* glsl */`
 const STONED=new Set(['street','lot','driveAsphalt']);
 // Paving that says for itself how wet it is.
 const WETS=new Set(['street']);
+// Paving under the street camera (core/look.js TONES).
+const toned=kind=>{const t=/^(street|lot|driveAsphalt)$/.test(kind)?tone.road:/^(concrete|driveConcrete|gutter|apron)$/.test(kind)?tone.concrete:1;return t===1?'':t.toFixed(3)+'*';};
 const fragment=kind=>/* glsl */`
   {
     vec2 w=vGround.xz,n=w*uAnchor.xy+uAnchor.zw;
@@ -651,7 +753,7 @@ const fragment=kind=>/* glsl */`
     vec3 near=vec3(.2),flatColor=vec3(.2),slope=vec3(0.,0.,1.);
     ${anchored(KINDS[kind].body)}
     ${kind==='street' || kind==='lot'?ROAD_FINISH.replaceAll('LANED',String(kind==='street')):''}
-    diffuseColor.rgb*=f<1.?mix(near,flatColor,f):flatColor;
+    diffuseColor.rgb*=${toned(kind)}(f<1.?mix(near,flatColor,f):flatColor);
     ${STONED.has(kind)?STONY(kind):''}
     ${kind==='concrete' || kind==='lot' || kind==='apron'?CONTACT:''}
     ${kind==='ground' || kind==='bed'?anchored(WET):''}
@@ -670,7 +772,7 @@ const fragment=kind=>/* glsl */`
       trees*=1.-.53*(1.-contact.b)*(A.x+A.y)*(1.-under)*(1.-bed);`:''}
       float shade=.46*(contact.a-contact.b)+.36*(area.a-area.b)+.31*trees;
       float above=area.r*255.-(vGround.y-localBox.y)*area.a;
-      diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*vec3(1.,.92,.79);
+      diffuseColor.rgb*=1.-shade*fade*smoothstep(-.2,.8,above)*${LAWNS?'vec3(.94,.92,.92)':'vec3(1.,.92,.79)'};
     }
     ${WETS.has(kind)?'':`
     #ifdef SEASON_LEAN
@@ -687,6 +789,37 @@ const fragment=kind=>/* glsl */`
   }
 `;
 
+// ?look=leaves: leaves with the shape, the lights and the shadow of leaves, off scans. share: how much of the ground they hide. Each has a rank of
+// its own, so more of them come where the wind has left more; where they lie thick they lie on one another.
+const LITTER=/* glsl */`
+vec2 leafLean=vec2(0.);float leafOver=0.;
+#ifdef SEASON_LIVE
+uniform mediump sampler2DArray leafScan,leafLie;
+void leavesLie(inout vec3 albedo,vec2 n,float share){
+  share*=1.-smoothstep(.05,.35,snowOpen(vec3(vGround.x,cameraPosition.y,vGround.z)));
+  if (share<.004) return;
+  const mat2 m=mat2(.921,.389,-.389,.921)/2.4;
+  vec2 q=m*n,x=m*gDx,y=m*gDy;
+  float px=max(length(gDx),length(gDy)),drift=gNoise(n*.8+5.)*.6+gNoise(n*2.9+3.)*.4;
+  float thick=smoothstep(.3,.62,share+.5*(drift-.5)),thin=clamp(share*(.25+1.5*drift)*5.,0.,1.4),soft=mix(.02,.5,smoothstep(.02,.12,px)),old=smoothstep(.08,.5,seasonDormant());
+  vec4 c=vec4(0.);vec2 t=vec2(0.);
+  if (thick<.99) {vec4 b=textureGrad(leafLie,vec3(q,0.),x,y);float on=smoothstep(-soft,soft,thin-b.b);c=textureGrad(leafScan,vec3(q,0.),x,y)*on;t=(b.rg-.498)*4.*on;}
+  if (thick>.01) {vec2 r=q.yx*vec2(1.,-1.)+.31,rx=x.yx*vec2(1.,-1.),ry=y.yx*vec2(1.,-1.),s=(textureGrad(leafLie,vec3(r,1.),rx,ry).rg-.498)*4.;c=mix(c,textureGrad(leafScan,vec3(r,1.),rx,ry),thick);t=mix(t,vec2(-s.y,s.x),thick);}
+  // Tan and rust to a grey brown over the winter, as the lawns go.
+  vec3 leaf=c.rgb*.62;leaf=mix(leaf,dot(leaf,vec3(.35,.5,.15))*vec3(1.2,1.,.68),.3+.35*old);
+  albedo=albedo*(1.-c.a)+leaf;leafOver=c.a;leafLean=leafLean*(1.-c.a)+t*m*.25;
+}
+#else
+void leavesLie(inout vec3 albedo,vec2 n,float share){}
+#endif
+// On paving wheels and wind leave few single ones: they lie thick against the kerb, where it keeps them, and seldom on top of it.
+void leavesDrift(inout vec3 albedo,vec2 n,float share){
+  #ifdef GROUND_CURB
+    share*=.4;
+  #endif
+  leavesLie(albedo,n,min(1.,share*(.12+2.4*share)));
+}
+`;
 /** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
 const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {
@@ -694,12 +827,18 @@ export function groundProgram(program,kind) {
   if (pavement) Object.assign(program.uniforms,incident);
   program.vertexShader=program.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGround;')
     .replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;');
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.;`)
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${PARS}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(normal+(tx*groundSlope.x-tz*groundSlope.y)*.55${STONED.has(kind)?'-tx*stoneSlope.x-tz*stoneSlope.y':''});
+      }`);
+  if (LEAVES) program.fragmentShader=program.fragmentShader.replace('#include <lights_pars_begin>','#include <lights_pars_begin>\n'+LITTER)
+    .replace('#include <lights_lambert_fragment>',THREE.ShaderChunk.lights_lambert_fragment.replace(/leafLay\(diffuseColor\.rgb,sAt\.xz,sPx,/g,'leavesDrift(diffuseColor.rgb,sAt.xz*uAnchor.xy+uAnchor.zw,')+`
+      if (leafOver>.01) {
+        vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
+        normal=normalize(mix(normal,nonPerturbedNormal,leafOver)-tx*leafLean.x-tz*leafLean.y);
       }`);
   // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon. That is seen
   // slantwise and far off: before the wheels one looks down between the stones, and no photograph has a sheen there.
@@ -715,6 +854,7 @@ export function groundProgram(program,kind) {
       reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
     }
     #endif`);
+  if (LAWNS && kind==='ground') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>','reflectedLight.directDiffuse*=turfSun;\n#include <lights_fragment_end>');
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
   if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
     #if defined(GROUND_CURB) && NUM_DIR_LIGHTS > 0
@@ -799,7 +939,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map();
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())}};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
@@ -909,6 +1049,8 @@ export function createGroundMaterials(textures) {
         else if ((cls===1 || cls===6) && trunk.d<bare+.42 && trunk.kind!==5) cls=7;
       }
       if (cls===1 && edge<.3) cls=8;
+      // Grass that is let grow rises from the paving: lowest where salt and the wind of the traffic keep it down.
+      if (cls===2 && edge<2.6) cls=edge<1.1?9:10;
       if (classOnly) {
         // Whose lawn it is goes along with the class (gen/vegetation/grass.js): 16 and up, 48 to a class.
         const lot=data[c+3]-LOT;

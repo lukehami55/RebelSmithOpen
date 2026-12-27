@@ -8,6 +8,7 @@ import {env} from '../../render/environment.js';
 import {LAWN_GLSL} from '../../render/lawn-shade.js';
 import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 import {lookKey,relook} from '../../render/surface-look.js';
+import {TURF_TONE,look} from '../../core/look.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -68,7 +69,9 @@ float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=u
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
 int grassKind=grassClass(grassXZ);float grassLot=-1.;
 if (grassKind==0) {gl_Position=vec4(2.,2.,2.,1.);return;}
-// A cover cell is half a metre wide. Its centre may be lawn even when
+${look.has('lawns')?`// A mown lawn stands up by itself (render/ground-materials.js): loose blades are for what is let grow, and for the grass at the eye's own feet.
+if (grassKind==1 || grassKind==6 || grassKind==8) {grassLimit=min(grassLimit,8.*(1.-.6*blade.z));if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}}
+`:''}// A cover cell is half a metre wide. Its centre may be lawn even when
 // the blade is on a curb. Check adjacent cell centres at close range.
 if (grassFar<16.+6.*blade.w) {
   vec2 stepToEdge=sign(fract(grassXZ*${FINE}.)-.5)*.5;
@@ -85,9 +88,14 @@ if (grassKind>0) {
   if (grassNear>0) grassKind=grassNear;
 }
 float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassNoise(grassXZ*.8)*.65+grassNoise(grassXZ*2.1+7.)*.35,grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
-float grassTall=0.,grassThick=1.;
+float grassTall=0.,grassThick=1.,grassRise=grassKind==9?.42:grassKind==10?.7:1.;
+if (grassKind==9 || grassKind==10) grassKind=2;
 if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
-else if (grassKind==2) {grassTall=mix(.16,.52,grassRand*grassRand)*mix(.6,1.2,grassPatchy);grassThick=1.5;}
+else if (grassKind==2) {
+  // Drifts of a few steps that run together, taller and lower; the patches of a stride only ruffle them.
+  float grassDune=grassNoise(grassXZ*.23+31.);
+  grassTall=mix(.16,.5,grassRand*grassRand)*mix(.72,1.12,grassPatchy)*mix(.6,1.35,smoothstep(.2,.75,grassDune))*grassRise;grassThick=1.5;
+}
 else if (grassKind==3) {grassTall=mix(.1,.3,grassRand)*smoothstep(.36,.56,grassPatchy+(grassRand-.5)*.2);grassThick=1.5;}
 else if (grassKind==4) {grassTall=grassRand>.35?mix(.12,.32,grassRand)*smoothstep(.66,.8,grassPatchy+(grassRand-.5)*.12):0.;grassThick=1.3;}
 else if (grassKind==6) {grassTall=grassRand>mix(.66,.14,grassPatchy)?mix(.023,.067,grassRand)*mix(.7,1.2,grassClump):0.;grassThick=.72;}
@@ -147,8 +155,12 @@ grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
 grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
-// Tall grass that is still growing is green to the tips; the straw comes with the autumn (below).
-if (grassKind==2) grassBase*=mix(vec3(.8,1.04,.72),vec3(1.),uWild.a);
+// Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe; the rest of the
+// straw comes with the autumn (below).
+if (grassKind==2) {
+  grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
+  grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed)));
+}
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));
 if (grassKind==3) grassBase=mix(grassBase,vec3(.081,.114,.046),.6);
@@ -166,7 +178,7 @@ vGrass=grassBase*mix(vec3(.59,.65,.6),vec3(1.29,1.22,1.09),grassTip);
 if (grassOther==1) vGrass=vec3(.42,.41,.35);
 else if (grassOther==2) vGrass=vec3(.62,.43,.03);
 else if (grassOther==3) vGrass=(grassSeed<.4?vec3(.25,.13,.045):grassSeed<.75?vec3(.29,.2,.07):vec3(.135,.083,.042))*mix(.75,1.15,grassRand);
-vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
+${TURF_TONE?'vGrass=turfTone(vGrass,grassKind==2 || grassKind<9 && grassKind!=3 && grassKind!=4 && grassLot<0.?1.:0.);\n':''}vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
 vec3 objectNormal=vec3(grassTilt.x,1.,grassTilt.y);
 `;
 
@@ -378,7 +390,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
   material.name='grass';
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,shared,own);
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+vertexHead)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+TURF_TONE+vertexHead)
       .replace('#include <beginnormal_vertex>',vertexBody)
       .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
@@ -388,7 +400,7 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-10'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-14'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();
