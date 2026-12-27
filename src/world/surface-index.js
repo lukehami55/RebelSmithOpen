@@ -28,6 +28,31 @@ export function buildSurfaceIndex(meshes,bounds) {
   return {cols,rows,starts:counts,data,refs};
 }
 
+// The cells that cars, people and the eye stand in are asked again and again, thirty or more triangles each time, whose corners lie all over
+// the tile's memory. Of the cells asked last the sides of each triangle are kept in a row, as they come out of the corners, so that the
+// answer is the same to the last bit. What passes the test is held against the corners themselves: ground that was razed since is noticed there.
+const PLACES=2048,SIDES=7,kept=Array.from({length:PLACES},()=>({id:0,cell:-1,state:0,sides:null}));
+let ids=0; // a number for each tile's index: to keep the index itself would keep a tile that is gone
+function sidesOf(index,packets,cell) {
+  const id=index.id??=++ids,k=kept[cell*31+id*977&PLACES-1];
+  // The first question only leaves its name: the far ring reads whole tiles, and would push the streets out.
+  if (k.id!==id || k.cell!==cell) {k.id=id;k.cell=cell;k.state=0;return null;}
+  if (k.state===1) return k.sides;
+  if (k.state===2) return null;
+  const {starts,data}=index,lo=starts[cell],n=starts[cell+1]-lo;
+  if (!(k.sides?.length>=n*SIDES)) k.sides=new Float64Array(Math.max(32,n)*SIDES);
+  const {sides}=k;
+  k.state=2;
+  for (let i=0,o=0;i<n;i++,o+=SIDES) {
+    const ref=data[lo+i],t=(ref&0x3fffff)*3,{position:p,index:ix}=packets[ref>>>22],a=ix[t]*3,b=ix[t+1]*3,d=ix[t+2]*3;
+    const ax=p[a],az=p[a+2],ux=p[b]-ax,uz=p[b+2]-az,vx=p[d]-ax,vz=p[d+2]-az,den=ux*vz-uz*vx;
+    if (!(Math.abs(den)>1e-9)) return null; // razed, and may be put back: such a cell is read from its corners
+    sides[o]=ax;sides[o+1]=az;sides[o+2]=ux;sides[o+3]=uz;sides[o+4]=vx;sides[o+5]=vz;sides[o+6]=den;
+  }
+  k.state=1;
+  return sides;
+}
+
 /** Main side: highest surface at or below yHint + step (or the highest of all). */
 export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   const {index,packets,bounds:[w,n]}=tile,{cols,rows,starts,data}=index;
@@ -36,7 +61,15 @@ export function sampleSurface(tile,x,z,yHint=Infinity,step=.6,skip=null) {
   const cell=r*cols+c;
   // Only the winner's corners are read again below: most triangles of a cell miss, and making a record of each that does not cost more than the test.
   let best=-1,top=-Infinity,lowest=-1,low=Infinity;
-  for (let k=starts[cell];k<starts[cell+1];k++) {
+  const lo=starts[cell],hi=starts[cell+1],sides=hi-lo>3?sidesOf(index,packets,cell):null;
+  for (let k=lo,o=0;k<hi;k++,o+=SIDES) {
+    if (sides) {
+      const qx=x-sides[o],qz=z-sides[o+1],den=sides[o+6],s=(qx*sides[o+5]-qz*sides[o+4])/den;
+      if (s<-1e-4) continue;
+      const q=(sides[o+2]*qz-sides[o+3]*qx)/den;
+      if (q<-1e-4 || s+q>1.0002) continue;
+    }
+    // Few come this far; without the row all do.
     const ref=data[k],mesh=packets[ref>>>22];
     if (mesh.material===skip || mesh.onDeck && skip==='deck') continue;
     const t=(ref&0x3fffff)*3,{position:p,index:ix}=mesh;
