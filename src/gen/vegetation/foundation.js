@@ -58,7 +58,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
   const gaps=[];
   for (const d of frontage.doors?.length?frontage.doors:[frontage.door]) if (d) gaps.push([d,(d.walk?.width ?? 1.1)/2+.55]);
   for (const g of frontage.garages?.length?frontage.garages:[frontage.garage]) if (g) gaps.push([g,(g.width ?? 3)/2+.5]);
-  const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),mixed=weighted(random,random()<.5?book.old:book.back),tall=random()<.42;
+  const backKind=weighted(random,book.back),second=weighted(random,book.back),low=weighted(random,book.low),lower=weighted(random,book.low),row=weighted(random,book.row),old=weighted(random,book.old),mixed=weighted(random,random()<.5?book.old:book.back),tall=random()<.24;
   const deep=hand==='layered'?1.7+.9*random():hand==='cottage'?1.5+.4*random():hand==='grown'?1.5:1.15,curved=hand==='layered' && random()<.7;
   for (let i=0;i<ring.length;i++) {
     const [ax,az]=ring[i],[bx,bz]=ring[(i+1)%ring.length],l=Math.hypot(bx-ax,bz-az);

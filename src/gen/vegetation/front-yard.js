@@ -62,7 +62,10 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
   for (const p of cells?measured():[]) {
     const x=p.x ?? p.a[0],z=p.z ?? p.a[1],random=rng(hashPoint(...fixedOf(x,z,tile.origin),173)),region=localRegion(tile,x,z);
     if (p.hedge) hedge(p,bookOf(region).hedge);
-    else if (p.height>=2.5 && p.radius<Math.min(1,p.height*.3) && !region.arid) column(random,region,x,z,p.height);
+    else if (p.height>=2.5 && p.radius<Math.min(1,p.height*.3)) {
+      // Dark columns are planted by the wall; as narrow a thing out on the lawn is a young trunk, a lamp or a pole.
+      if (!region.arid && site.roofAt(x,z)<3) column(random,region,x,z,p.height);
+    }
     else if (!(p.height>=2.7 && p.radius>.9 && random()<.8 && tree(random,region,x,z,p.height+.3,p.radius))) shrub(random,weighted(random,bigOf(region)),x,z,p);
   }
   for (const f of tile.buildingPlan.frontage) {
@@ -130,12 +133,13 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
   function measured() {
     const {bounds:[x0,z0],cols,rows,brush,car,rise}=cells,found=[],mark=new Set(),mown=mownOf(tile.vectors,tile.bounds),street=streetBy(tile);
     if (!mown) return found;
-    // Green, and nobody's crown. Under a tall tree what ends below three metres with nothing over it before the boughs begin is a shrub.
+    // Green, and nobody's crown. Under a tall tree what ends below two and a half metres with nothing over it before the boughs begin is a
+    // shrub; what is narrow and higher there is a trunk or the tip of a bough.
     const grows=k=>{
       if (rise[k]<7 || mark.has(k)) return false;
       const x=x0+k%cols+.5,z=z0+Math.floor(k/cols)+.5;
       return inTile(x,z) && street(x,z) && mown.home(x,z)>0 && site.open(x,z) && site.roofAt(x,z)>=1.2 && site.roofAt(x,z)<15 &&
-        !stand.some(x,z,(c,d)=>c.height>TALL && rise[k]<=30?d<1:d<c.radius+(c.height>5?1:.4));
+        !stand.some(x,z,(c,d)=>c.height>TALL && rise[k]<=24?d<1:d<c.radius+(c.height>5?1:.4));
     };
     for (let k0=0;k0<rise.length;k0++) {
       if (rise[k0]<7 || !grows(k0)) continue;
@@ -152,7 +156,7 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
       for (let left=pts,m=0;left.length && m<9;m++) {
         const top=left.reduce((p,q)=>q[2]>p[2]?q:p),r=Math.min(1.7,.35+.42*top[2]),near=left.filter(p=>Math.hypot(p[0]-top[0],p[1]-top[1])<=r+.35);
         left=left.filter(p=>!near.includes(p));
-        if (near.length<2 && m) continue;
+        if (near.length<2 && (m || top[2]>2 && stand.some(top[0],top[1],(c,d)=>c.height>TALL && d<c.radius))) continue;
         found.push({x:near.reduce((t,p)=>t+p[0],0)/near.length,z:near.reduce((t,p)=>t+p[1],0)/near.length,height:top[2],radius:Math.max(.4,Math.min(r,Math.sqrt(near.length/Math.PI)-.12))});
       }
     }
