@@ -115,7 +115,7 @@ test('a porch is dark at the wall, light at its open side, and says nothing of t
   const t={bounds:[0,0,64,64],shown:true,colliders:[porch,{kind:'porch',ring:[[40,20],[46,20],[46,23],[40,23]]}]};
   drawPorches(data,[t],0,0,0);
   const wall=at(26,20.5),edge=at(26,25.6);
-  assert.equal(wall[3],255);assert.ok(Math.abs(wall[0]/4+48-74.4)<.2);
+  assert.equal(wall[3],255);assert.ok(Math.abs(wall[0]/4+wall[2]/1020+48-74.4)<.01);
   assert.ok(wall[1]/42>4.8 && edge[1]/42<1);
   assert.equal(at(26,28)[3],0);assert.equal(at(43,21.5)[3],0);
   // The wall itself asks a step into the house as well: the porch reaches there.

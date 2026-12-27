@@ -68,7 +68,7 @@ export function drawHeights(data,tiles,x,y,z) {
   }
 }
 
-/** ?look=walls: the porches about, seen from above. r: how high the beam hangs, g: how far it is to where the porch is open, both as COVER below reads them, a: porch or none.
+/** ?look=walls: the porches about, seen from above. r and b: how high the beam hangs, in quarters of a metre and what is left, g: how far it is to where the porch is open, as COVER below reads them, a: porch or none.
  *  No light in the scene knows of a porch roof: the wall behind one was as bright as the wall above it, where photographs have it at a tenth. */
 export const COVERS=look.has('walls');
 export function drawPorches(data,tiles,x,y,z) {
@@ -80,12 +80,14 @@ export function drawPorches(data,tiles,x,y,z) {
       // Along the house, then out from it to the open side.
       const [a,b,,d]=c.ring,L=Math.hypot(b[0]-a[0],b[1]-a[1]),D=Math.hypot(d[0]-a[0],d[1]-a[1]);
       if (!(L>0 && D>0)) continue;
-      const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,vx=(d[0]-a[0])/D,vz=(d[1]-a[1])/D,xs=c.ring.map(p=>p[0]),zs=c.ring.map(p=>p[1]),high=Math.max(0,Math.min(255,Math.round((c.under-y-48)*4)));
+      const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,vx=(d[0]-a[0])/D,vz=(d[1]-a[1])/D,xs=c.ring.map(p=>p[0]),zs=c.ring.map(p=>p[1]),high=Math.max(0,Math.min(255,(c.under-y-48)*4));
       for (let j=Math.max(0,Math.floor((Math.min(...zs)-1-z)/CELL));j<=Math.min(SIZE-1,(Math.max(...zs)+1-z)/CELL);j++) for (let i=Math.max(0,Math.floor((Math.min(...xs)-1-x)/CELL));i<=Math.min(SIZE-1,(Math.max(...xs)+1-x)/CELL);i++) {
         const px=x+(i+.5)*CELL-a[0],pz=z+(j+.5)*CELL-a[1],s=px*ux+pz*uz,t=px*vx+pz*vz;
-        if (s<-.2 || s>L+.2 || t<-1 || t>D+.2) continue; // (a step into the house: the wall behind asks here too)
+        if (s<0 || s>L || t<-1 || t>D) continue; // (a step into the house: the wall behind asks here too)
         const k=(j*SIZE+i)*4;
-        data[k]=high;data[k+1]=Math.round(Math.max(.1,Math.min(6,D-t,1.6*Math.min(s,L-s)))*42);data[k+3]=255;
+        data[k]=Math.floor(high);data[k+2]=Math.round(high%1*255);data[k+3]=255;
+        // Light comes in at the ends as well, and reaches the farther in the deeper the porch.
+        data[k+1]=Math.round(Math.max(.1,Math.min(6,D-t,.45*(D-t+Math.min(s,L-s))))*42);
       }
     }
   }
@@ -174,10 +176,12 @@ float porchShare(vec3 p,vec3 n,vec4 box) {
   if (box.w==0. || fade<=0.) return 1.;
   vec4 t=textureLod(localPorches,uv,0.);
   if (t.a<.02) return 1.;
-  float rise=t.r/t.a*63.75+48.+box.y-p.y,e=atan(max(0.,rise),t.g/t.a*6.07);
+  float rise=(t.r*63.75+t.b*.25)/t.a+48.+box.y-p.y,deep=t.g/t.a*6.07,e=atan(max(0.,rise),deep);
   float wall=max(0.,(e+sin(e)*cos(e))*.6366-.26)/.74,flat2=.6*sin(e)*sin(e);
   // The boards overhead have the lit lawn and the floor below them instead.
-  float share=.1+.9*mix(mix(wall,flat2,clamp(n.y,0.,1.)),.22+.3*exp(-t.g/t.a*3.),clamp(-n.y,0.,1.));
-  return mix(1.,share,fade*t.a*smoothstep(-.3,-.1,rise));
+  // So has the wall, and the more the shallower the porch: a hood over a door is no cave.
+  float least=.07+.4*exp(-deep*.8),share=mix(mix(mix(least,1.,wall),.1+.9*flat2,clamp(n.y,0.,1.)),.3+.27*exp(-deep*.5),clamp(-n.y,0.,1.));
+  // As high as the ceiling, .21 over the beam's foot. The roof itself lies in the open, and so does the face of the beam.
+  return mix(1.,share,fade*t.a*smoothstep(-.32,-.23,rise-1.5*smoothstep(.2,.5,n.y)-.4*(1.-smoothstep(.2,.6,deep))));
 }
 `;
