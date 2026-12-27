@@ -408,6 +408,7 @@ export function createWaterMaterial(time,{far=false,deep=false,mirror=false}={})
       .replace('#include <lights_physical_fragment>','')
       .replace('#include <lights_fragment_begin>',LIGHT)
       .replace('#include <lights_fragment_maps>','')
+      .replace('#include <aomap_fragment>','')
       .replace('#include <lights_fragment_end>',`vec3 totalWater;\n${FINISH}`)
       .replace('#include <opaque_fragment>','outgoingLight=totalWater;\n#include <opaque_fragment>');
   };

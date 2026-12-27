@@ -8,6 +8,7 @@ import {env} from '../../render/environment.js';
 import {LAWN_GLSL} from '../../render/lawn-shade.js';
 import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 import {lookKey,relook} from '../../render/surface-look.js';
+import {TURF_TONE,look} from '../../core/look.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -68,7 +69,9 @@ float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=u
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
 int grassKind=grassClass(grassXZ);float grassLot=-1.;
 if (grassKind==0) {gl_Position=vec4(2.,2.,2.,1.);return;}
-// A cover cell is half a metre wide. Its centre may be lawn even when
+${look.has('lawns')?`// A mown lawn stands up by itself (render/ground-materials.js): loose blades are for what is let grow, and for the grass at the eye's own feet.
+if (grassKind==1 || grassKind==6 || grassKind==8) {grassLimit=min(grassLimit,8.*(1.-.6*blade.z));if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}}
+`:''}// A cover cell is half a metre wide. Its centre may be lawn even when
 // the blade is on a curb. Check adjacent cell centres at close range.
 if (grassFar<16.+6.*blade.w) {
   vec2 stepToEdge=sign(fract(grassXZ*${FINE}.)-.5)*.5;
@@ -166,7 +169,7 @@ vGrass=grassBase*mix(vec3(.59,.65,.6),vec3(1.29,1.22,1.09),grassTip);
 if (grassOther==1) vGrass=vec3(.42,.41,.35);
 else if (grassOther==2) vGrass=vec3(.62,.43,.03);
 else if (grassOther==3) vGrass=(grassSeed<.4?vec3(.25,.13,.045):grassSeed<.75?vec3(.29,.2,.07):vec3(.135,.083,.042))*mix(.75,1.15,grassRand);
-vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
+${TURF_TONE?'vGrass=turfTone(vGrass,grassOther>0?1.:grassKind==1 || grassKind==6 || grassKind==8?grassRest:uWild.a);\n':''}vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
 vec3 objectNormal=vec3(grassTilt.x,1.,grassTilt.y);
 `;
 
@@ -378,11 +381,11 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
   material.name='grass';
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,shared,own);
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+vertexHead)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+TURF_TONE+vertexHead)
       .replace('#include <beginnormal_vertex>',vertexBody)
       .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;\n')
       .replace('#include <map_fragment>','diffuseColor.rgb=vGrass;')
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
