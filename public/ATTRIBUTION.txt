@@ -102,7 +102,7 @@ https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
 Drone: CesiumDrone, (c) 2017, 2018 Analytical Graphics, Inc., mesh and textures by Ed Mackey, CC BY 4.0
 (compressed, rescaled, rotor blur added; changed: the name and mark on the hull are painted over).
 https://github.com/CesiumGS/cesium/blob/main/Apps/SampleData/models/CesiumDrone/CesiumDrone.glb
-Older sedan, older SUV, school bus, city bus, ambulance and box truck (cars-r9.bin, cars-r9-coats.webp): made from "Generic passenger car pack" and "Generic civil service vehicles
+Older sedan, older SUV, school bus, city bus, ambulance and box truck (cars-r13.bin, cars-r13-coats.webp): made from "Generic passenger car pack" and "Generic civil service vehicles
 pack" by comrade1280, CC BY 4.0 (changed: single vehicles taken out, pictures dropped and read into plain materials, all lettering,
 signs and badges removed, straightened, rescaled, the school bus lengthened by three windows with its own stop arm and lettering, the truck's box and frame new, thinned).
 https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5

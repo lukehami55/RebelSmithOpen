@@ -61,6 +61,23 @@ export function rockCountry({height,color,origin},[w,n,e,s],size) {
     look.set(key,q);
     return q;
   };
+  // Blocks thrown down under a cliff (talus.js) lie at 23 to 43 degrees with nothing green on them, and wide: most places about it are the same.
+  const thrown=new Map(),blocks=(i,j)=>{
+    const key=i*65536+j;
+    let q=thrown.get(key);
+    if (q===undefined) {
+      const g=slopeAt(i*NODE,j*NODE);
+      q=g>.4 && g<1.05 && color(i*NODE,j*NODE,rgb) && leafy(rgb)<.3 && (rgb[0]-rgb[2])/(rgb[0]+rgb[1]+rgb[2])<.12?1:0;
+      thrown.set(key,q);
+    }
+    return q;
+  };
+  const field=(i,j)=>{
+    if (!blocks(i,j)) return 0;
+    let n=0;
+    for (let v=-1;v<=1;v++) for (let u=-1;u<=1;u++) n+=blocks(i+u,j+v);
+    return ramp(n,3,7);
+  };
   const node=new Float32Array(cols*rows*4);
   let any=false;
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
@@ -74,7 +91,8 @@ export function rockCountry({height,color,origin},[w,n,e,s],size) {
     const leaf=leafy(rgb),deg=Math.atan(slope)*DEG,dry=arid(x,z),from=near.rock.stand-(dry?3:1)+leaf*(dry?7:11);
     // Sixteen metres lay a wall back: what is a face within the tile looks a good deal gentler here.
     const amount=Math.max(dry?ramp(deg,from-23,from-11):ramp(deg,from-15,from-3),dry?.7*ramp(deg,3.5,15)*(1-leaf):0);
-    if (amount>.03) {any=true;node[o+3]+=amount*.996;}
+    const shown=dry || near.rock===ROCKS.shale?amount:Math.max(amount,.97*field(c0+i,r0+j));
+    if (shown>.03) {any=true;node[o+3]+=shown*.996;}
   }
   if (!any) return null;
   const out=new Uint8Array(size*size*4),step=(e-w)/size;

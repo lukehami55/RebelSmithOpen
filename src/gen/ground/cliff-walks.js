@@ -3,7 +3,7 @@
 import {samples} from '../../core/line.js';
 
 // Steeper than the steepest flight of steps (.17 up, .23 along), over REACH metres; a scrap of walk left between two such places goes too.
-const STEEP=.74,STEP=.75,REACH=3,SCRAP=7,STUB=4.5,LEAST=2.2;
+const STEEP=.74,STEP=.75,REACH=3,SCRAP=7,STUB=12,LEAST=2.2;
 
 /** Stretches of a line too steep to walk, [[from, to]] in metres along it. height(x,z) may be null where the ground is not known. */
 export function tooSteep(points,height) {

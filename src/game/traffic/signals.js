@@ -182,11 +182,27 @@ export function createSignals(index) {
     active=nodes;
     for (const c of nodes.values()) advance(c,t);
   }
+  /** Does a way on foot from (x,z) lead over this lane, not along it? */
+  function cuts(lane,x,z,dx,dz,length) {
+    const p=lane.points;
+    for (let i=1;i<p.length;i++) {
+      const ux=p[i][0]-p[i-1][0],uz=p[i][2]-p[i-1][2],det=dx*uz-dz*ux;
+      if (Math.abs(det)<.6*Math.hypot(ux,uz)) continue;
+      const ax=p[i-1][0]-x,az=p[i-1][2]-z,t=(ax*uz-az*ux)/det,s=(ax*dz-az*dx)/det;
+      if (t>-.5 && t<length+.5 && s>=0 && s<=1) return true;
+    }
+    return false;
+  }
   // Match the stop bar being crossed, not the nearest node centre. The
   // opposing carriageway of a divided road can have a different node.
-  function canCross(x,z,dx,dz,length,speed=1.2) {
-    let nearest=null,best=12;
+  // null: nobody walks over this road here at all, whatever the light says or however long they wait.
+  function canCross(x,z,dx,dz,length,speed=1.2,marked=false) {
+    let nearest=null,best=12,fast=0,over=false;
     for (const lane of index.nearby(x+dx*length/2,z+dz*length/2,25)) {
+      if (cuts(lane,x,z,dx,dz,length)) {
+        if (lane.freeway || lane.cls==='motorway' || lane.cls==='trunk') return null;
+        fast=Math.max(fast,lane.speed);over ||=lane.cls==='primary';
+      }
       if (!lane.controller) continue;
       index.at(lane,lane.stopAt || lane.length,point);
       if (Math.abs(point.dx*dx+point.dz*dz)>.65) continue;
@@ -194,7 +210,8 @@ export function createSignals(index) {
       const dist=Math.hypot(point.x-x-dx*u,point.z-z-dz*u);
       if (dist<best) {best=dist;nearest=lane;}
     }
-    if (!nearest) return true;
+    // Without a light: a street of 30 mph at its corner, or a mapped crossing of up to 40.
+    if (!nearest) return fast>(marked?18:13.9) || over && !marked?null:true;
     const c=nearest.controller,phase=1-phaseOf(nearest),age=c.time-c.since;
     const need=length/Math.max(.75,speed)+1;
     if (read(c,phase,false)==='green' && age<6 && c.green-age>=need) {c.walk=Math.max(c.walk ?? 0,c.time+need);return true;}
