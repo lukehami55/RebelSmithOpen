@@ -6,6 +6,10 @@ import {etaOf} from '../world/arrival.js';
 let player={x:0,z:0,vx:0,vz:0};
 export const setTraveller=p=>{player=p;};
 
+// Ground that will be reached (or stood beside: 400 m) within so many seconds has to stand; what lies farther off can wait for its sources.
+const SOON=20;
+export const wantedSoon=(key,bounds,who=player)=>(who.deadlines?.get(key) ?? etaOf(bounds,who))<SOON;
+
 /** Has a source waited for since `began` run out of time for this box of ground? */
 export function tooLate(bounds,began,{patience=6000,before=12,now=performance.now(),who=player}={}) {
   return Math.hypot(who.vx,who.vz)>26 && now-began>patience && etaOf(bounds,who)<before;

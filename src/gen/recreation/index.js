@@ -14,7 +14,7 @@ import {mergePackets} from '../ground/mesh.js';
 import {assemble} from './assemble.js';
 import {rinkSheet} from './rink-build.js';
 import {mastsOf} from './aim.js';
-import {planeOf} from './grade.js';
+import {planeOf,turfPad} from './grade.js';
 export {playAsks} from './read-play-survey.js';
 
 const cache=new WeakMap();
@@ -38,6 +38,7 @@ export function recreationRegions(tile) {
 export function recreationPads(tile) {
   const own=recreationPlan(tile).recipes.flatMap(r=>(r.pads ?? []).map(p=>{const plane=planeOf(tile.rawHeight,p.outline.outer,p.maxSlope);return {outline:p.outline,plane:{...plane,y:plane.y+p.lift},ease:p.ease};}));
   return own.concat(recreationPlan(tile).recipes.filter(r=>r.level).flatMap(r=>{
+    if (r.kind==='field') return r.regions.length===1?turfPad(tile,r.regions[0]):[];
     if (r.kind==='pool') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,0),ease:3.5}];
     if (r.kind==='playground') return [{outline:r.outline,plane:planeOf(tile.rawHeight,r.outline.outer,.03),ease:4}];
     // A pad's regions share one outline: the largest.
@@ -50,7 +51,7 @@ const size=g=>{const b=boundsOf(g.outer);return (b[2]-b[0])*(b[3]-b[1]);};
 export function generateRecreation(tile) {
   const plan=recreationPlan(tile),furniture=planFurniture(tile,plan),near=plan.recipes.filter(r=>touches(r,tile.bounds)).map(r=>offPavement(r,tile));
   // Where later kits must not plant: playing surfaces, mapped or found.
-  tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track|rink/.test(r.kind)).flatMap(r=>[...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
+  tile.playOutlines=plan.recipes.filter(r=>/field|golf|diamond|track|rink|court|pool/.test(r.kind)).flatMap(r=>[...(r.clearance?[r.clearance]:[]),...(r.kind==='field' && r.outline?[r.outline]:[]),...r.regions.map(g=>({outer:g.outer,holes:g.holes ?? []}))])
     .concat(plan.recipes.filter(r=>r.kind==='disc').flatMap(r=>r.pieces.map(p=>({outer:circleRing(p.x,p.z,p.kind==='golf.discTee'?4.4:3.8,14),holes:[]})))).map(p=>({...p,box:boundsOf(p.outer)})).concat(tile.kitOutlines ?? []);
   const recipes=[...near,furniture];
   if (tile.vectors.marketSites?.length) recipes.push(...marketRecipes(tile,furniture));

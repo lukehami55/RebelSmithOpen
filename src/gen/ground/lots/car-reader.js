@@ -1,13 +1,17 @@
 // Trained offline on public-domain NAIP. The bundled file holds the byte length
 // of the parameters, CAR1 parameters (int8 filters, per-output float scale and
 // bias), then WebAssembly SIMD kernels.
+export const SURE=.6;
+/** The cars of a reading at a lower cut that a reading at SURE would have given. */
+export const sureCars=calls=>calls.filter(q=>q.score>=SURE||q.display&&q.score>=.46);
 export function carReader(buffer,wasm=globalThis.WebAssembly) {
   const header=new DataView(buffer),size=header.getUint32(0,true);
   if(header.getUint32(4)!==0x43415231 || size>=buffer.byteLength-4)throw Error('Invalid parked-car model');
   const code=new Uint8Array(buffer,4+size);
   if(!wasm?.validate(code))return null; // Without SIMD the usual demand draw stands.
   const read=makeReader(buffer.slice(4,4+size),code);
-  return (tile,kerbs)=>read(tile,.60,kerbs);
+  // A lower cut lists the doubtful ones too: a street full of those is a street with cars (street-cars.js).
+  return (tile,kerbs,cut=SURE)=>read(tile,cut,kerbs);
 }
 
 // One synchronous reader per worker. Never share a scratch plane across workers,
@@ -237,7 +241,7 @@ function makeReader(file,simd){
       const score=w?s+.135*(1-s)*Math.min(w,1.6):s*.936;
       // Resolve weak peaks only in a repeated line of dealer stock. One
       // isolated patch of glare or a stripe is never enough for this draw.
-      const display=car.display&&(support>=2||oblique>=2);
+      const display=car.display&&s>=.35&&(support>=2||oblique>=2);
       if(score>=cut||display&&score>=.46)cars.push({x,z,display,angle:Math.atan2(cz,cx)*.5,score,cell:car.cell});
     }
     return cars;

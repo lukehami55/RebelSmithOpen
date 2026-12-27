@@ -3,7 +3,7 @@ import {rng} from '../../core/rng.js';
 import earcut from 'earcut';
 import {samples} from '../../core/line.js';
 import {COLOURS,PATTERN,boundsOf} from './builder.js';
-import {insideShape,lineDistance,ringArea,ringDistance} from './geometry.js';
+import {insideShape,lineDistance,rectFrame,ringArea,ringDistance} from './geometry.js';
 
 const owner=tile=>{const [w,n,e,s]=tile.bounds;return (x,z)=>x>=w && x<e && z>=n && z<s;};
 const clockwise=ring=>ringArea(ring)<0?ring:ring.slice().reverse();
@@ -42,7 +42,7 @@ export function buildBorder({ring,style,access=[],chips=false},{build,tile}) {
 }
 
 /** Coping, tiled walls and water of one pool. Owned by the tile holding its centre. */
-export function buildPool({ring:source,depth,lap=[],observed},{build,tile,level}) {
+export function buildPool({ring:source,depth,lap=[],observed,stripes=observed,well,rail},{build,tile,level}) {
   const ring=clockwise(source),n=ring.length,own=owner(tile),cx=ring.reduce((s,p)=>s+p[0],0)/n,cz=ring.reduce((s,p)=>s+p[1],0)/n;
   if (!own(cx,cz)) return null;
   const top=level+.035,water=level-.11,out=.32,normal=i=>{
@@ -56,7 +56,13 @@ export function buildPool({ring:source,depth,lap=[],observed},{build,tile,level}
   let s=0;
   for (let i=0;i<n;i++) {
     const l=Math.hypot(ring[(i+1)%n][0]-ring[i][0],ring[(i+1)%n][1]-ring[i][1]),uv=(a,b)=>[[s,a],[s+l,a],[s+l,b],[s,b]];
-    const face=(p,q,r,t,w,colour,pattern,fade)=>facing(build,p,q,r,t,w,colour,pattern,fade);
+    const face=(p,q,r,t,w,colour,pattern,fade)=>{
+      // At mitred corners the outer edge can be longer than the inner
+      // one. Project both onto the same axis so the 60 cm joints stay straight.
+      const [x,z]=ring[i],[a,b]=ring[(i+1)%n],ux=(a-x)/(l || 1),uz=(b-z)/(l || 1);
+      for (const [k,v] of [p,q,r,t].entries()) w[k][0]=s+(v[0]-x)*ux+(v[2]-z)*uz;
+      facing(build,p,q,r,t,w,colour,pattern,fade);
+    };
     // Coping: bullnose over the water, flat top, small outer drop.
     face(at(i,out,top),at(i+1,out,top),at(i+1,-.04,top),at(i,-.04,top),uv(0,out),COLOURS.coping,PATTERN.stone,320);
     face(at(i,-.04,top),at(i+1,-.04,top),at(i+1,-.04,top-.07),at(i,-.04,top-.07),uv(0,.07),COLOURS.coping,PATTERN.stone,200);
@@ -67,7 +73,7 @@ export function buildPool({ring:source,depth,lap=[],observed},{build,tile,level}
   // Water: the outline plus an inner ring so the shelf-to-deep shading has somewhere to live.
   const inner=ring.map((p,i)=>at(i,-Math.min(1.1,Math.sqrt(Math.abs(ringArea(ring)))*.16),water)),position=[],uv=[],index=[];
   const usable=inner.every(p=>insideShape(p[0],p[2],{outer:ring,holes:[]})),vertex=(x,z,d)=>{position.push(x,water,z);uv.push(d,depth);return position.length/3-1;};
-  const rim=ring.map(p=>vertex(p[0],p[1],0));
+  const rim=ring.map(p=>vertex(p[0],p[1],usable?0:.85));
   let core=rim,coreRing=ring;
   if (usable) {
     core=inner.map(p=>vertex(p[0],p[2],ringDistance(p[0],p[2],ring)));
@@ -94,13 +100,29 @@ export function buildPool({ring:source,depth,lap=[],observed},{build,tile,level}
     const l=1.5;
     build.bar([q.x-q.dx*l/2,water+.02,q.z-q.dz*l/2],[q.x+q.dx*l/2,water+.02,q.z+q.dz*l/2],.04,i%2?[.5,.05,.04]:[.75,.75,.72],PATTERN.plain,180);
   }
-  const laneFrame=new Float32Array(P.length/3*4),laneSize=new Float32Array(P.length/3*4);
-  if (observed) for (let i=0;i<P.length/3;i++) {
-    const dx=P[i*3]-observed.x,dz=P[i*3+2]-observed.z;
-    laneFrame.set([dx*observed.ux+dz*observed.uz,(dz*observed.ux-dx*observed.uz-observed.first)/observed.pitch,observed.width/observed.pitch,observed.count],i*4);
-    laneSize.set([observed.hu,observed.pitch,observed.ux,observed.uz],i*4);
+  const laneFrame=new Float32Array(P.length/3*4),laneSize=new Float32Array(laneFrame.length);
+  // All basins use the same material. Keep measurements in metres in the
+  // local frame, including pools where the lanes run across the short axis.
+  const basin=new Float32Array(laneFrame.length),deep=new Float32Array(laneFrame.length),fence=new Float32Array(laneFrame.length);
+  const f=rectFrame(source),g=stripes ?? f;
+  const reach=(du,dv)=>{
+    if (!rail) return 0;
+    for (let d=du?f.hu:f.hv;d<Math.max(f.hu,f.hv)+30;d+=.5) {
+      if (!insideShape(...f.at(du*d,dv*d),{outer:rail,holes:[]})) return d;
+    }
+    return 0;
+  };
+  const sides=[reach(-1,0),reach(0,-1),reach(1,0),reach(0,1)];
+  for (let i=0;i<P.length/3;i++) {
+    const x=P[i*3],z=P[i*3+2],dx=x-g.x,dz=z-g.z;
+    if (stripes) laneFrame.set([dx*g.ux+dz*g.uz,(dz*g.ux-dx*g.uz-g.first)/g.pitch,g.width/g.pitch,g.count],i*4);
+    laneSize.set([g.hu,g.pitch ?? 1,g.ux,g.uz],i*4);
+    basin.set([...f.local(x,z),f.ux,f.uz],i*4);
+    if (well) deep.set(well,i*4);
+    fence.set(sides,i*4);
   }
-  return {extra:{aLaneFrame:{array:laneFrame,itemSize:4},aLaneSize:{array:laneSize,itemSize:4}},material:'recPool',position:P,normal:N,uv:new Float32Array(uv),color:null,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:boundsOf(P)};
+  return {extra:{aLaneFrame:{array:laneFrame,itemSize:4},aLaneSize:{array:laneSize,itemSize:4},
+    aBasin:{array:basin,itemSize:4},aWell:{array:deep,itemSize:4},aRail:{array:fence,itemSize:4}},material:'recPool',position:P,normal:N,uv:new Float32Array(uv),color:null,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:boundsOf(P)};
 }
 // Quad turned to face up or away from the pool as needed: both candidates tested against the wanted side.
 function facing(build,a,b,c,d,uv,colour,pattern,fade) {

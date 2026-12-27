@@ -56,6 +56,13 @@ test('while the service is silent it is asked ever more rarely, another tile eac
   assert.deepEqual(w.put,[]);
 });
 
+test('houses that are other than they will be come before every other loss',()=>{
+  const w=world([tile(0,0),tile(3,0,['homes table'])]),m=new Mender(w,{unseenBy:()=>true});
+  for (let i=0;i<8;i++) w.pending.set(`5,${i}`,{});
+  m.update(0);m.update(7000);m.update(7001);
+  assert.deepEqual(w.sent.map(s=>[s.type,s.key]),[['load','3,0']],'and wait for no quiet moment');
+});
+
 test('a tile the player changed is left alone, and one left behind goes to the shelf',()=>{
   const hurt=tile(0,0),t=tile(1,0);
   hurt.colliders=[{gone:true}];

@@ -29,8 +29,8 @@ export const COVER={none:0,lawn:1,rough:2,woodland:3,arid:4,crop:5,dry:6};
 // What the mower takes with the grass.
 const CUT=new Set(['bunchgrass','seedgrass','yucca','sagebrush','fern','goldenrod','lace','chicory','daisies','thornbrush','bramble','palmetto']);
 
-/** -> [{piece,x,z,yaw,sx,sy,sz,shade}]; bed outlines are added to `beds`. */
-export function planPlanting(tile,observations,trees=[],beds=[]) {
+/** -> [{piece,x,z,yaw,sx,sy,sz,shade}]; bed outlines are added to `beds`. yards: the pieces that stand free in front yards (front-yard.js). */
+export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
   const pieces=[],{site,canopy}=observations;
   const put=(piece,x,z,o={})=>{
     if (piece!=='rock' && tile.region.epa!=null) {
@@ -50,6 +50,7 @@ export function planPlanting(tile,observations,trees=[],beds=[]) {
   const fronts=new Map((tile.buildingPlan?.frontage ?? []).map(f=>[f.id,f]));
   for (const b of tile.vectors.buildings ?? []) if (!covers.has(b.id) && !(b.minHeight>1)) planBuilding(tile,site,canopy,b,put,beds,fronts.get(b.id) ?? null);
   plantHedges(tile,site,put);
+  for (const p of yards) put(...p);
   planIslands(tile,site,observations,put,beds);
   planMedianBeds(tile,observations,put,beds);
   planWallFeet(tile,observations,put);

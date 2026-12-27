@@ -9,9 +9,9 @@ import {REVEAL,WEATHERING,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 import {porchLit,trimMaterial,detailMaterial} from './trim.js';
 
 test('the photograph in the panes belongs to the look on trial: without it no window reads or fetches it',()=>{
-  for (const make of [openingMaterial,trimMaterial,wallMaterial,roofMaterial]) {
+  for (const make of [openingMaterial,trimMaterial,wallMaterial,roofMaterial,facadeMaterial]) {
     const shader=assemble(make({}));
-    assert.doesNotMatch(shader.fragmentShader,/uPanes|paneStreet|\bpen\b/);assert.equal(shader.uniforms.uPanes,undefined);
+    assert.doesNotMatch(shader.fragmentShader,/uPanes|paneStreet|\bpen\b|brickFace|floor\(pk\/256\.\)\*256\.\)\/255\.,e=/);assert.equal(shader.uniforms.uPanes,undefined);
   }
 });
 
