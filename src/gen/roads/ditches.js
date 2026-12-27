@@ -58,27 +58,52 @@ export function carveDitches(out,{bounds:[w,n],side,step},edges,{roadDistance,aw
 }
 
 /**
+ * Where a road's own line, a few metres off as mapped, runs down over the rim of a gorge and up again within NOTCH metres, steeper than any
+ * street is, the road is on the rim: from one lip to the other it keeps their height. -> null | s => height or null
+ */
+const NOTCH=56,CLIFF=.42;
+function overRim(edge,was,inside) {
+  const y=[],at=[];
+  let s=0;
+  for (let i=1;i<edge.points.length;i++) {
+    const [ax,az]=edge.points[i-1],[bx,bz]=edge.points[i],l=Math.hypot(bx-ax,bz-az);
+    for (;at.length*2<=s+l;) {const t=(at.length*2-s)/(l || 1),x=ax+(bx-ax)*t,z=az+(bz-az)*t;at.push(at.length*2);y.push(inside(x,z)?was(x,z):NaN);}
+    s+=l;
+  }
+  const spans=[];
+  for (let i=0;i+2<y.length;i++) {
+    if (!(y[i]-y[i+2]>4*CLIFF)) continue;
+    let low=y[i],end=0;
+    for (let j=i+2;j<Math.min(y.length,i+NOTCH/2);j++) {if (y[j]<low) low=y[j];if (y[j]-y[j-2]>4*CLIFF) end=j;}
+    // Out on the far side as high, or nearly, as it went in.
+    if (end && Math.min(y[i],y[end])-low>2.5 && Math.abs(y[i]-y[end])<.15*(end-i)*2) {spans.push([at[i],at[end],y[i],y[end]]);i=end;}
+  }
+  return spans.length?s=>{for (const [a,b,p,q] of spans) if (s>=a && s<=b) return p+(q-p)*(s-a)/(b-a);return null;}:null;
+}
+/**
  * A road as mapped may run with one side over the foot of a cliff or out over a drop: no road leans like that, it was cut in or banked up.
  * Where its bed departs too far from the height of its own middle it takes that. Changes `out` in place; ordinary cross slopes stay.
  */
 export function levelBeds(out,{bounds:[w,n],side,step},edges) {
   const box=[w,n,w+(side-1)*step,n+(side-1)*step],roads=edges.filter(e=>!e.bridge && !e.tunnel && e.points?.length>1 && overlaps(e.box,box,e.half+3));
   if (!roads.length) return;
-  const was=splineSampler({bounds:[w,n],side,step,heights:out.slice()}),near=new Map();
+  const was=splineSampler({bounds:[w,n],side,step,heights:out.slice()}),near=new Map(),inside=(x,z)=>x>box[0]+4 && x<box[2]-4 && z>box[1]+4 && z<box[3]-4;
   for (const edge of roads) {
-    const reach=edge.half+3;
+    const reach=edge.half+3,rim=overRim(edge,was,inside);
+    let run=0;
     for (let i=1;i<edge.points.length;i++) {
-      const [ax,az]=edge.points[i-1],[bx,bz]=edge.points[i],ux=bx-ax,uz=bz-az,l=ux*ux+uz*uz || 1;
+      const [ax,az]=edge.points[i-1],[bx,bz]=edge.points[i],ux=bx-ax,uz=bz-az,l=ux*ux+uz*uz || 1,from=run;
+      run+=Math.sqrt(ux*ux+uz*uz);
       for (let j=Math.max(2,Math.ceil((Math.min(az,bz)-reach-n)/step));j<=Math.min(side-3,(Math.max(az,bz)+reach-n)/step);j++)
         for (let k=Math.max(2,Math.ceil((Math.min(ax,bx)-reach-w)/step));k<=Math.min(side-3,(Math.max(ax,bx)+reach-w)/step);k++) {
           const x=w+k*step,z=n+j*step,c=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/l)),px=ax+ux*c,pz=az+uz*c,off=Math.hypot(x-px,z-pz),o=j*side+k,held=near.get(o);
           // The nearest road has it.
-          if (off<reach && !(held && held[0]<=off-edge.half)) near.set(o,[off-edge.half,off,px,pz]);
+          if (off<reach && !(held && held[0]<=off-edge.half)) near.set(o,[off-edge.half,off,rim?.(from+(run-from)*c) ?? was(px,pz)]);
         }
     }
   }
-  for (const [o,[beyond,off,px,pz]] of near) {
-    const lean=out[o]-was(px,pz),k=smooth(.35,.9,Math.abs(lean)-.12*off)*(1-smooth(1.2,3,beyond));
+  for (const [o,[beyond,off,middle]] of near) {
+    const lean=out[o]-middle,k=smooth(.35,.9,Math.abs(lean)-.12*off)*(1-smooth(1.2,3,beyond));
     if (k) out[o]-=(lean-Math.sign(lean)*.05*off)*k;
   }
 }
