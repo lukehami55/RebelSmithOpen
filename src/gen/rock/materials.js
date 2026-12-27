@@ -8,32 +8,38 @@ import {uAnchor} from '../../render/anchor.js';
 import {SCANS} from './kinds.js';
 
 const SIZE=1024,WALL_RANGE=140;
-/** Even grey until a place has rock: then the scans are fetched, once. */
+/** Even grey until a place has rock: then the scans are fetched, once. load(renderer): true once they are on the card (or cannot be had
+ *  just now: nobody waits for those). */
 function scans(base) {
   const blank=new Uint8Array(4*SCANS.length).map((_,i)=>i%4===3?255:128),texture=new THREE.DataArrayTexture(blank,1,1,SCANS.length);
   const dress=t=>Object.assign(t,{format:THREE.RGBAFormat,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,anisotropy:4,colorSpace:THREE.NoColorSpace,needsUpdate:true});
   const uniform={value:dress(texture)};
-  let asked=false;
-  const load=async ()=>{
+  let asked=false,there=typeof OffscreenCanvas==='undefined';
+  const frame=()=>new Promise(done=>requestAnimationFrame(done)),fetchAll=async renderer=>{
     if (asked || typeof fetch==='undefined' || typeof OffscreenCanvas==='undefined') return;
     asked=true;
     try {
-      const all=new Uint8Array(SIZE*SIZE*4*SCANS.length);
       const pictures=await Promise.all(SCANS.map(async n=>createImageBitmap(await (await fetch(`${base}${n}.webp`)).blob(),{colorSpaceConversion:'none'})));
+      const full=dress(new THREE.DataArrayTexture(new Uint8Array(SIZE*SIZE*4*SCANS.length),SIZE,SIZE,SCANS.length)),all=full.image.data;
+      // One at a time to the card: all twenty megabytes with the first rock in view held that frame for fifty milliseconds.
       for (const [k,picture] of pictures.entries()) {
         const ctx=new OffscreenCanvas(SIZE,SIZE).getContext('2d',{willReadFrequently:true});
         ctx.drawImage(picture,0,0,SIZE,SIZE);
         all.set(ctx.getImageData(0,0,SIZE,SIZE).data,k*SIZE*SIZE*4);
         picture.close();
-        await new Promise(done=>setTimeout(done)); // a frame may be drawn between two of them
+        await frame();
+        full.addLayerUpdate(k);
+        full.needsUpdate=true;
+        renderer.initTexture(full);
+        await frame();
       }
-      const full=dress(new THREE.DataArrayTexture(all,SIZE,SIZE,SCANS.length));
-      full.onUpdate=()=>{full.image.data=null;full.onUpdate=null;};
+      full.image.data=null;
       uniform.value=full;
       texture.dispose();
-    } catch (error) {console.warn('Rock scans did not arrive',error.message);asked=false;}
+      there=true;
+    } catch (error) {console.warn('Rock scans did not arrive',error.message);there=true;setTimeout(()=>{asked=false;},15000);}
   };
-  return {uniform,load};
+  return {uniform,load:renderer=>{fetchAll(renderer);return there;}};
 }
 
 const PARS=/* glsl */`
@@ -116,8 +122,10 @@ export function createRock(base) {
         .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mat3(viewMatrix)*vec3(rockN.x*vTurn.x-rockN.z*vTurn.y,rockN.y,rockN.x*vTurn.y+rockN.z*vTurn.x));\nnonPerturbedNormal=normalize(mat3(viewMatrix)*vec3(rockF.x*vTurn.x-rockF.z*vTurn.y,rockF.y,rockF.x*vTurn.y+rockF.z*vTurn.x));');
     };
     m.customProgramCacheKey=()=>stone?'rockStone':'rockFace';
-    // The scans are asked for by the first real face or stones drawn, not by the specks that warm the shaders (render/warm.js).
-    m.onBeforeRender=(renderer,scene,camera,geometry,object)=>{if (geometry.attributes.aRock || object.count>1) load();};
+    // The scans are asked for as a tile with rock arrives, seconds before it is shown (render/prepare.js), at the latest by the first
+    // real face or stones drawn; not by the specks that warm the shaders (render/warm.js).
+    m.needs=load;
+    m.onBeforeRender=(renderer,scene,camera,geometry,object)=>{if (geometry.attributes.aRock || object.count>1) load(renderer);};
     return m;
   };
   return {face:make(false),stone:make(true),laid:make(true)};
