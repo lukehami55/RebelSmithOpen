@@ -1,5 +1,6 @@
 // Plan: a playground as puzzle pieces. Blobs become slots where they exist; the rest is an
 // ordinary arrangement for the area. Use zones never overlap and stay inside the border.
+import {gamePaint} from './play-paint.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {boundsOf,wholeBoxInside,boxesOverlap,cut,depthInside,grow,insideShape,lineDistance,makeFrame,yawX,yawZ,areaOf} from './geometry.js';
@@ -355,6 +356,6 @@ export function planPlayground(obs) {
   }
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
+  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
     scheme,placed,counts,level:true,outline:shape,home:obs.home};
 }

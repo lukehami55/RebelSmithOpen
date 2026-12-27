@@ -42,7 +42,7 @@ export function planRecreation(input,tile) {
     if (round) recipes.push(round);
   }
   const grounds=obs.playgrounds.map(planPlayground);
-  recipes.push(...grounds);
+  recipes.push(...grounds,...(obs.blacktops ?? []));
   for (const p of obs.pools) recipes.push(planPool({...p,avoid:around(boundsOf(p.ring).map((v,i)=>i<2?v-9:v+9)),region:tile.region}));
   const decks=new Map();
   for (const p of obs.pools) if (p.deck && !decks.has(p.group)) decks.set(p.group,p);
