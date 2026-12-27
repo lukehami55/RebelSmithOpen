@@ -153,11 +153,11 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
       if (hits<3 || list.length<2 && hits<5 || leaf<list.length*.5) continue;
       const pts=list.map(k=>[x0+k%cols+.5,z0+Math.floor(k/cols)+.5,rise[k]/10]),row=rowOf(pts);
       if (row) {if (!row.thin) found.push(row);continue;}
-      for (let left=pts,m=0;left.length && m<9;m++) {
-        const top=left.reduce((p,q)=>q[2]>p[2]?q:p),r=Math.min(1.7,.35+.42*top[2]),near=left.filter(p=>Math.hypot(p[0]-top[0],p[1]-top[1])<=r+.35);
+      for (let left=pts,m=0;left.length && m<6;m++) {
+        const top=left.reduce((p,q)=>q[2]>p[2]?q:p),r=Math.min(1.7,.35+.42*top[2]),near=left.filter(p=>Math.hypot(p[0]-top[0],p[1]-top[1])<=r+.7);
         left=left.filter(p=>!near.includes(p));
         if (near.length<2 && (m || top[2]>2 && stand.some(top[0],top[1],(c,d)=>c.height>TALL && d<c.radius))) continue;
-        found.push({x:near.reduce((t,p)=>t+p[0],0)/near.length,z:near.reduce((t,p)=>t+p[1],0)/near.length,height:top[2],radius:Math.max(.4,Math.min(r,Math.sqrt(near.length/Math.PI)-.12))});
+        found.push({x:near.reduce((t,p)=>t+p[0],0)/near.length,z:near.reduce((t,p)=>t+p[1],0)/near.length,height:top[2],radius:Math.max(.4,Math.min(r+.2,Math.sqrt(near.length/Math.PI)-.05))});
       }
     }
     return found;

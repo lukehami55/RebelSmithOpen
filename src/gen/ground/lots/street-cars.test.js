@@ -29,6 +29,6 @@ test('on a full street cars stand between the drives, clear of them and of each 
   assert.ok(many.length>24 && few.length<many.length/2);
   for (const side of [-1,1]) {
     const row=many.filter(p=>Math.sign(p.z-128)===side).map(p=>p.x).sort((a,b)=>a-b);
-    row.forEach((x,k)=>{assert.ok(!blocked(0,0,x));if (k) assert.ok(x-row[k-1]>=5.4);});
+    row.forEach((x,k)=>{assert.ok(!blocked(0,0,x));if (k) assert.ok(x-row[k-1]>=6.1);});
   }
 });
