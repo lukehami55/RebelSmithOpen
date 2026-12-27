@@ -6,7 +6,7 @@ import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
 import {netHint} from './net.js';
 import {homesIn,housingFor} from './housing.js';
-import {wantedSoon} from './hurry.js';
+import {awaited,wantedSoon} from './hurry.js';
 import {assumeLanes,readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
@@ -117,7 +117,7 @@ export class TileSource {
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing,
-      fine:await lap('fine',fineIn(fine,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again})).catch(()=>{signal.throwIfAborted();fineLost=true;return null;})};
+      fine:await lap('fine',fineIn(fine,signal,{near:()=>awaited() || wantedSoon(`${tx},${tz}`,bounds),again})).catch(()=>{signal.throwIfAborted();fineLost=true;return null;})};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).

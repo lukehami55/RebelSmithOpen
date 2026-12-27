@@ -333,6 +333,13 @@ function steepBanks(tile,{site,canopy,crowns},put) {
       const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),111)),d=berm?-.7+.2*random():.45+.4*random(),x=q.x+q.nx*d,z=q.z+q.nz*d;
       if (random()<.8 && !tile.surfaceAt(x,z).match(/road|walk|path|drive|building/)) {const size=.6+.4*random();put(weighted(random,tended),x,z,{yaw:random()*6.28,sx:size,sy:size*.8,sz:size,shade:.84+.22*random()});}
     }
+    // Ivy lies over the top of some walls and climbs others from the foot, in stretches.
+    const ivy=parts?.find(p=>p.look?.ivy && q.s>=p.from && q.s<=p.to);
+    if (ivy && tall>.5 && !q.kind && q.x>=w && q.x<e && q.z>=n && q.z<s && patches(tile,q.x,q.z,5,261)>.44) {
+      const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),113)),yaw=Math.atan2(q.nx,q.nz),size=.42+.2*random(),climbs=ivy.look.chance<.6;
+      put('greenbrier',q.x+q.nx*.12,q.z+q.nz*.12,{yaw:yaw+(random()-.5)*.5,sx:size*1.15,sy:size*.62,sz:size*.6,shade:.74+.2*random()});
+      if (climbs && random()<.8) put('greenbrier',q.x-q.nx*.3,q.z-q.nz*.3,{yaw,sx:size*1.2,sy:Math.min(2.4,tall*(.75+.4*random()))/FORM_SIZE.greenbrier[0],sz:.16,shade:.7+.2*random()});
+    }
     if (tall<1.7 || q.taper<.6 || q.x<w || q.x>=e || q.z<n || q.z>=s) continue;
     const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),109)),d=1.15+1.5*random(),x=q.x+q.nx*d,z=q.z+q.nz*d,k=canopy.grid.index(x,z);
     if (k<0 || !canopy.layers.valid[k] || !(canopy.seg.mask[k] || canopy.seg.rough[k]>.05 && canopy.seg.vegMean[k]>.05) || random()>.7 || tile.surfaceAt(x,z)!=='ground' || !site.free(x,z,.5,1)) continue;

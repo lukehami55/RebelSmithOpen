@@ -48,10 +48,14 @@ export async function readFine(survey,source,bounds,origin,signal) {
   } finally {haste.done();}
 }
 
-// How long a tile that has all else waits for the survey, ms: where someone is about to be the ground stands first and gets its walls when it is
+// How long a tile that has all else waits for the survey, ms: where someone is about to be, or waits for the first tiles, the ground stands first and gets its walls when it is
 // made again; far off it can wait, though not for long (many do on a hill); one that stands already is made again for little else.
 const NEAR=2500,FAR=15000,AGAIN=60000;
-export const fineIn=(job,signal,{near=()=>true,again=false}={})=>inTime(job,signal,{name:'1 m survey',enough:(beats,came)=>!came && (beats+1)*BEAT>=(again?AGAIN:near()?NEAR:FAR)});
+export const fineIn=(job,signal,{near=()=>true,again=false}={})=>inTime(job,signal,{name:'1 m survey',enough(beats,came,ms) {
+  // (On a busy worker a beat may last seconds; three of them are asked for, so that an answer that lies waiting is heard.)
+  const most=again?AGAIN:near()?NEAR:FAR;
+  return !came && ((beats+1)*BEAT>=most || beats>1 && ms>=most);
+}});
 
 async function fill(image,[w,n],side,heights,origin,signal) {
   const [originX,originY]=image.getOrigin(),[dx,dy]=image.getResolution(),keys=image.getGeoKeys(),half=keys?.GTRasterTypeGeoKey===2?0:.5,cols=image.getWidth(),rows=image.getHeight();

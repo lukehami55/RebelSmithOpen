@@ -2,7 +2,7 @@
 // rail where people walk above, and the steps a door's walk climbs through them, between cheek walls, with a handrail. All of it in the
 // building kit's own wall and trim materials.
 import {Sink,polygon,box} from '../buildings/mesh.js';
-import {FINISH} from '../buildings/style.js';
+import {FINISH,WALL} from '../buildings/style.js';
 import {THICK} from './plan.js';
 import {wallOf} from './kit.js';
 import {ROCKS} from '../rock/kinds.js';
@@ -27,7 +27,7 @@ export function buildYardWalls(walls,tile,field) {
     const {line}=wall,ends=[];
     const cuts=[...wall.stairs,...(wall.cuts ?? [])].map(q=>[q.s-q.half-.05,q.s+q.half+.05]).sort((a,b)=>a[0]-b[0]);
     for (const part of wall.parts) {
-      const look=part.look=wallOf({lot:part.lot,rise:Math.max(...line.filter(q=>q.s>=part.from-.1 && q.s<=part.to+.1).map(q=>q.yHigh-q.yLow)),use:wall.use,biome:tile.region?.biome,tags:wall.tags});
+      const look=part.look=wallOf({lot:part.lot,rise:part.lot.rise,use:wall.use,biome:tile.region?.biome,tags:wall.tags});
       // Between the steps cut through it, whole bays of about the same length.
       let from=part.from;
       for (const [c0,c1] of [...cuts.filter(c=>c[1]>part.from && c[0]<part.to),[part.to,part.to]]) {
@@ -72,28 +72,37 @@ export function buildYardWalls(walls,tile,field) {
         const top=Math.min(q[0].top,Math.max(p[0].top,r[0].top,...q.map(v=>v.high+.04)));
         for (const v of q) v.top=top;
       }
+      // Stones run on from bay to bay: they are counted from one level.
+      const foot=Math.min(...line.map(p=>p.yLow));
       list.forEach((points,k)=>{
         if (!points) return;
         const mid=at(line,(points[0].s+points.at(-1).s)/2);
         if (!mine(mid.x,mid.z)) return;
         const before=edge(cut[k])?null:list[k-1]?.at(-1).top ?? null,after=edge(cut[k+1])?null:list[k+1]?.[0].top ?? null;
-        bay(points,look,before,after);
+        bay(points,look,before,after,foot);
         if (look.spec.boulders) boulders(points,tile,stones);
         count.metres+=points.at(-1).s-points[0].s;count.kinds[look.kind]=(count.kinds[look.kind] ?? 0)+points.at(-1).s-points[0].s;
       });
       ends.push([from,list[0]?.[0]],[to,list.at(-1)?.at(-1)]);
       if (wall.use==='under' || wall.use==='mapped' && look.chance<.35) rails(list.filter(Boolean),look);
     }
-    function bay(points,{spec,tone,seed,wear},before,after) {
-      const b=sink.buf('bldgWall'),trim=sink.buf('bldgTrim'),code=spec.code*256+seed+WORN*wear,base=Math.min(...points.map(p=>p.low)),h=THICK/2,y0=p=>p.low-FOOT;
+    function bay(points,{spec,tone,seed,wear},before,after,floor) {
+      const b=sink.buf('bldgWall'),trim=sink.buf('bldgTrim'),code=spec.code*256+seed+WORN*wear,base=spec.code===WALL.field?floor:Math.min(...points.map(p=>p.low)),h=THICK/2,y0=p=>p.low-FOOT;
       const front=(p,y)=>-h-spec.lean*Math.max(0,p.top-y),P=(p,o,y)=>[p.x+p.nx*o,y,p.z+p.nz*o];
-      const face=(pts,dir,u)=>{turn(pts,dir);polygon(b,pts,tone,p=>[u?u(p):p[3],p[1]-base],p=>[OPEN+Math.max(0,p[4]-p[1]),code]);};
+      // A cast wall's joints lie where its bays meet: three metres of the surface to every bay (shaders/wall.js).
+      const s0=points[0].s,s1=points.at(-1).s,pour=Math.round(s0/3.05)*3.05,along=spec.code===WALL.cast?s=>pour+(s-s0)*(s1-s0>2?3.05/(s1-s0):1):s=>s;
+      const face=(pts,dir,u)=>{turn(pts,dir);polygon(b,pts,tone,p=>[u?u(p):along(p[3]),p[1]-base],p=>[OPEN+Math.max(0,p[4]-p[1]),code]);};
       const F=(p,o,y)=>[...P(p,o,y),p.s,p.top];
       for (let i=1;i<points.length;i++) {
-        const p=points[i-1],q=points[i],out=[-(p.nx+q.nx),0,-(p.nz+q.nz)],back=[-out[0],0,-out[2]];
+        const p=points[i-1],q=points[i];
+        if (Math.max(p.top-p.low,q.top-q.low)>.25) sink.colliders.push({type:'prism',kind:'wall',material:spec.solid,y0:Math.min(p.low,q.low)-FOOT,y1:Math.max(p.top,q.top)+(spec.cap?.high ?? 0),ring:[P(p,-h,0),P(q,-h,0),P(q,h,0),P(p,h,0)].map(v=>[v[0],v[2]])});
+      }
+      const crest=spec.rough?uneven(points,seed):points;
+      for (let i=1;i<crest.length;i++) {
+        const p=crest[i-1],q=crest[i],out=[-(p.nx+q.nx),0,-(p.nz+q.nz)],back=[-out[0],0,-out[2]];
         face([F(p,front(p,y0(p)),y0(p)),F(q,front(q,y0(q)),y0(q)),F(q,-h,q.top),F(p,-h,p.top)],out);
         face([F(p,h,Math.min(p.top-.05,p.high)-.3),F(q,h,Math.min(q.top-.05,q.high)-.3),F(q,h,q.top),F(p,h,p.top)],back);
-        const cap=spec.cap,o=h+(cap?.proud ?? 0),up=cap?.high ?? 0,tint=cap?(spec.code===4?tone.map(v=>v*1.15):spec.code===9?tone.map(v=>v*1.06):[.36,.345,.31]):tone.map(v=>v*1.08),x=[FINISH.concrete,0];
+        const cap=spec.cap,o=h+(cap?.proud ?? 0),up=cap?.high ?? 0,tint=cap?(spec.code===WALL.field?tone.map(v=>v*1.15):spec.code===9?tone.map(v=>v*1.06):[.36,.345,.31]):tone.map(v=>v*1.08),x=[FINISH.concrete,0];
         const slab=[P(p,-o,p.top+up),P(q,-o,q.top+up),P(q,o,q.top+up),P(p,o,p.top+up)];
         flat(trim,slab,[0,1,0],tint,x);
         if (cap) {
@@ -101,7 +110,6 @@ export function buildYardWalls(walls,tile,field) {
           flat(trim,[P(p,o,p.top),P(q,o,q.top),P(q,o,q.top+up),P(p,o,p.top+up)],back,tint,x);
           if (cap.proud>.03) flat(trim,[P(p,-o,p.top),P(q,-o,q.top),P(q,-h,q.top),P(p,-h,p.top)],[0,-1,0],tint,x);
         }
-        if (Math.max(p.top-p.low,q.top-q.low)>.25) sink.colliders.push({type:'prism',kind:'wall',material:spec.solid,y0:Math.min(p.low,q.low)-FOOT,y1:Math.max(p.top,q.top)+up,ring:[P(p,-h,0),P(q,-h,0),P(q,h,0),P(p,h,0)].map(v=>[v[0],v[2]])});
       }
       // Its two ends, as far as the next bay does not hide them.
       const p=points[0],q=points.at(-1),l=Math.hypot(q.x-p.x,q.z-p.z) || 1,dx=(q.x-p.x)/l,dz=(q.z-p.z)/l;
@@ -109,7 +117,7 @@ export function buildYardWalls(walls,tile,field) {
         const from=other===null?y0(r):other;
         if (from>r.top-.02) continue;
         face([F(r,front(r,from),from),F(r,h,from),F(r,h,r.top),F(r,-h,r.top)],[dx*sign,0,dz*sign],v=>(v[0]-r.x)*r.nx+(v[2]-r.z)*r.nz);
-        if (spec.cap) {const o=h+spec.cap.proud;flat(trim,[P(r,-o,r.top),P(r,o,r.top),P(r,o,r.top+spec.cap.high),P(r,-o,r.top+spec.cap.high)],[dx*sign,0,dz*sign],spec.code===4?tone:[.36,.345,.31],[FINISH.concrete,0]);}
+        if (spec.cap) {const o=h+spec.cap.proud;flat(trim,[P(r,-o,r.top),P(r,o,r.top),P(r,o,r.top+spec.cap.high),P(r,-o,r.top+spec.cap.high)],[dx*sign,0,dz*sign],spec.code===WALL.field?tone:[.36,.345,.31],[FINISH.concrete,0]);}
       }
     }
     /** Two pipes on posts along the top of a wall with a walk or a street above it. */
@@ -147,6 +155,22 @@ function boulders(points,tile,out) {
       s+=wide*.9;
     }
   }
+}
+
+/** The top of a wall without a coping: the last course lies as its stones do. Its ends stay where the next stretch meets them. */
+function uneven(points,seed) {
+  const out=[points[0]];
+  for (let i=1;i<points.length;i++) {
+    const p=points[i-1],q=points[i],m=Math.max(1,Math.round((q.s-p.s)/.6));
+    for (let k=1;k<=m;k++) {
+      if (k===m) {out.push(q);break;}
+      const t=(k+.35*(hashPoint(Math.round(p.s*50)+k,seed,91)/4294967296-.5))/m,v={};
+      for (const c of ['x','z','nx','nz','low','high','top','s']) v[c]=lerp(p[c],q[c],t);
+      v.top+=.13*(hashPoint(Math.round(p.s*50)+k,seed,92)/4294967296-.5);
+      out.push(v);
+    }
+  }
+  return out;
 }
 
 /** Where a line passes from one tile to the next, metres along it. */

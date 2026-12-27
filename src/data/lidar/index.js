@@ -21,6 +21,7 @@ import {uprightProfile} from './profile.js';
 import {playProfile} from './play.js';
 import {smallRoofs} from './sheds.js';
 import {pumpRoofs} from './pumps.js';
+import {stepPoints} from './step-points.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
 
@@ -255,7 +256,8 @@ export class LidarSource {
     const canopy=pumpRoofs(points,footprints.at,pumps,roofBox,density,buildings);
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,pumps:canopy,wires,vehicles,stats,...(debug?{model,points}:{})};
+    const steps=stepPoints(points,groundHeight,footprints.at,datum,bounds);
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,pumps:canopy,wires,vehicles,steps,stats,...(debug?{model,points}:{})};
   }
 }
 
