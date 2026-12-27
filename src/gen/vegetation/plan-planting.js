@@ -297,7 +297,7 @@ function meadow(tile,{site,canopy},put) {
   const lead=t=>{let u=Math.min(.999,Math.max(0,(t-.22)/.56))*total;for (const [kind,share] of kinds) if ((u-=share)<=0) return kind;return 'seedgrass';};
   lattice(tile.bounds,1.45,101,(x,z,random)=>{
     const m=mown(x,z),margin=m>-7,drift=patches(tile,x,z,7,241),thick=Math.max(0,Math.min(1,(drift-.46)/.16));
-    if (m>1.2 || random()>(margin?.07+.7*thick:.012+.26*thick*thick)) return;
+    if (m>1.2 || random()>(margin?.012+.76*thick:.004+.27*thick*thick)) return;
     const cover=tile.coverAt(x,z);
     // On short straw a lone stalk stands like a potted plant: there only drifts.
     if (cover!==CLASS.rough && !(cover===CLASS.dry && thick>.35)) return;

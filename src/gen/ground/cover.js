@@ -576,7 +576,7 @@ const wander=(x,z)=>1.1*Math.sin(x*.41+1.7*Math.sin(z*.29))*Math.sin(z*.37+1.3*M
 // the height field; the actual survey determines where the low spots are.
 export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance,beside=null) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
-  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
+  const arid=tile.region.arid,straw=tile.region.lon<-94,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
   // finished pavement, including the extra width of a ramp or merge.
   let highway=null;
@@ -600,6 +600,9 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
       const bare=b[o]+b[o+1],rows=d<3.4?b[o+3]:0,left=Math.round(bare*.07);
       if (bare+rows) {a[o+1]+=bare-left+(rows>>1);a[o]+=rows-(rows>>1);b[o]=left;b[o+1]=0;if (rows) b[o+3]=0;}
       if (cls>CLASS.forest && cls!==CLASS.crop) {const rest=b[o+2];b[o+2]=0;a[o+1]+=rest;cls=CLASS.dry;}
+      // What runs off the road waters it, and the photograph from the air has the season of its own day: on photographs from the street the strip is
+      // green while anything grows, straw from Texas to Dakota and west of it.
+      if (!arid) {const [X,Z]=fixedOf(x,z,tile.origin);condition[o/4]=Math.max(condition[o/4],Math.round(((straw?92:148)+20*wander(X*.31,Z*.31))*(1-ramp(d,seen.keep-2.5,seen.keep))));}
     }
     // As far as the light of the road reaches in, the floor of a wood is grass and weeds.
     if (seen && !arid && a[o+3]) {const v=Math.round(a[o+3]*.9*(1-ramp(d,7.5,9.8)));a[o+3]-=v;a[o+2]+=v;}
@@ -619,7 +622,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     if (grassy && mown && town<.4) {
       // (verge.js says how far; the line it leaves wanders, and what stands behind it runs together in drifts.)
       const mow=seen?.mow ?? 2.5,cut=(1-ramp(d+(seen?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
-      put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
+      put(2,0,cut);put(3,0,cut);put(1,0,cut*(straw?.35:.8));put(0,2,tall);put(1,2,tall*.6);
     }
     // Salt, grit and the plough: what grows next to the paving is thin and pale, half of it straw.
     if (turf) {

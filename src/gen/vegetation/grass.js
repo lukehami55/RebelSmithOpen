@@ -178,7 +178,7 @@ vGrass=grassBase*mix(vec3(.59,.65,.6),vec3(1.29,1.22,1.09),grassTip);
 if (grassOther==1) vGrass=vec3(.42,.41,.35);
 else if (grassOther==2) vGrass=vec3(.62,.43,.03);
 else if (grassOther==3) vGrass=(grassSeed<.4?vec3(.25,.13,.045):grassSeed<.75?vec3(.29,.2,.07):vec3(.135,.083,.042))*mix(.75,1.15,grassRand);
-vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
+${TURF_TONE?'vGrass=turfTone(vGrass,grassKind==2 || grassKind==6?1.:0.);\n':''}vec2 grassTilt=grassLean*grassDetail*(.09+.18*grassTall);
 vec3 objectNormal=vec3(grassTilt.x,1.,grassTilt.y);
 `;
 
@@ -390,17 +390,17 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
   material.name='grass';
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,shared,own);
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+vertexHead)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+TURF_TONE+vertexHead)
       .replace('#include <beginnormal_vertex>',vertexBody)
       .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;\n'+TURF_TONE)
-      .replace('#include <map_fragment>',`diffuseColor.rgb=${TURF_TONE?'turfTone(vGrass)':'vGrass'};`)
+      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <map_fragment>','diffuseColor.rgb=vGrass;')
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-12'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-13'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();
