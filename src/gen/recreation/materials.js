@@ -488,7 +488,23 @@ export function poolMaterial(uniforms={}) {
   return inject(new THREE.MeshStandardMaterial({roughness:.06,metalness:0}),'pool',{uniforms:u,
     vertexPars:vary+'attribute vec4 aLaneFrame,aLaneSize,aBasin,aWell,aRail;',
     vertex:'vAt=(modelMatrix*vec4(position,1.)).xyz;vPool=uv;vLane=aLaneFrame;vLaneSize=aLaneSize;vBasin=aBasin;vWell=aWell;vRail=aRail;',
-    pars:vary+'uniform float uTime;',
+    pars:vary+/* glsl */`
+      uniform float uTime;
+      // Distance to a shared cell edge and to a three-way junction.
+      vec2 poolCells(vec2 p){
+        vec2 base=floor(p),local=fract(p);
+        vec3 nearest=vec3(9.);
+        for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){
+          vec2 d=vec2(float(x),float(y)),q=base+d;
+          vec2 v=d+.14+.72*vec2(rHash(q),rHash(q+51.3))-local;
+          float t=dot(v,v);
+          nearest.z=min(nearest.z,max(nearest.y,t));
+          nearest.y=min(nearest.y,max(nearest.x,t));
+          nearest.x=min(nearest.x,t);
+        }
+        nearest=sqrt(nearest);
+        return nearest.yz-nearest.xx;
+      }`,
     color:/* glsl */`
       {
         vec2 w=vAt.xz;
@@ -521,11 +537,19 @@ export function poolMaterial(uniforms={}) {
         }
         float path=depth/max(.2,-down.y)+depth;
         vec3 c=tile*exp(-vec3(.80,.30,.19)*path*1.24)+vec3(.006,.027,.034);
-        // Sun through ripples
-        vec2 bend=vec2(rNoise(f*1.3+3.),rNoise(f*1.3+21.))*1.4;
-        float k1=abs(rNoise(f*3.1+bend+t)-.5),k2=abs(rNoise(f*3.7-bend-t*1.1+9.)-.5);
-        float web=1.-smoothstep(.01,.094,min(k1,k2));
-        c*=.90+.44*web*(1.-smoothstep(.03,.27,px));
+        // Small drifting caustic cells share a rim. The light spreads
+        // out and loses contrast as the floor falls away.
+        if (px<.13) {
+          vec2 warp=vec2(rNoise(f*1.55+t*.37),rNoise(f.yx*1.7-t*.44))-.5;
+          vec2 a=poolCells((f+.11*warp)*vec2(2.52,1.86)+t*vec2(.31,-.18));
+          vec2 b=poolCells((f.yx-.085*warp)*vec2(2.15,2.83)+t*vec2(.18,.34)+37.);
+          vec2 edge=min(a,b*1.4);
+          float wide=.061+.04*well+px*1.65;
+          float light=1.-smoothstep(0.,wide,edge.x);
+          float knot=1.-smoothstep(0.,wide*1.6,edge.y);
+          float strength=(1.-smoothstep(.018,.13,px))*(1.-.62*well);
+          c*=1.+strength*((.43*light+.62*knot)*.074/wide-.07);
+        }
         c*=mix(.64,1.,smoothstep(0.,.24,vPool.x));
         // At grazing angles project the reflected ray onto a four-sided
         // approximation of the deck fence. No scene copy or extra pass.

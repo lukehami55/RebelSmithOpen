@@ -56,7 +56,13 @@ export function buildPool({ring:source,depth,lap=[],observed,stripes=observed,we
   let s=0;
   for (let i=0;i<n;i++) {
     const l=Math.hypot(ring[(i+1)%n][0]-ring[i][0],ring[(i+1)%n][1]-ring[i][1]),uv=(a,b)=>[[s,a],[s+l,a],[s+l,b],[s,b]];
-    const face=(p,q,r,t,w,colour,pattern,fade)=>facing(build,p,q,r,t,w,colour,pattern,fade);
+    const face=(p,q,r,t,w,colour,pattern,fade)=>{
+      // At mitred corners the outer edge can be longer than the inner
+      // one. Project both onto the same axis so the 60 cm joints stay straight.
+      const [x,z]=ring[i],[a,b]=ring[(i+1)%n],ux=(a-x)/(l || 1),uz=(b-z)/(l || 1);
+      for (const [k,v] of [p,q,r,t].entries()) w[k][0]=s+(v[0]-x)*ux+(v[2]-z)*uz;
+      facing(build,p,q,r,t,w,colour,pattern,fade);
+    };
     // Coping: bullnose over the water, flat top, small outer drop.
     face(at(i,out,top),at(i+1,out,top),at(i+1,-.04,top),at(i,-.04,top),uv(0,out),COLOURS.coping,PATTERN.stone,320);
     face(at(i,-.04,top),at(i+1,-.04,top),at(i+1,-.04,top-.07),at(i,-.04,top-.07),uv(0,.07),COLOURS.coping,PATTERN.stone,200);

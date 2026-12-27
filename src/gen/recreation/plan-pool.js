@@ -1,7 +1,7 @@
 // Plan: swimming pools, public and private. Also used by the yard kit for pools found in imagery.
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
-import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,yawZ} from './geometry.js';
+import {areaOf,boxCorners,boxesOverlap,cut,depthInside,grow,insideShape,makeFrame,rectFrame,ringArea,segmentMeetsBox,yawZ} from './geometry.js';
 import {runFence} from './fence.js';
 import {thin} from './read-playground.js';
 
@@ -43,7 +43,7 @@ export function readApron(tile,ring,limit=7) {
 }
 
 /** input: {id, ring, public, apron:{width,l}, avoid:[shapes], region, cage} */
-export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},neighbours=[],deck=null,seen=false,origin=null}) {
+export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=true,furnish=true,swim={},neighbours=[],barriers=[],deck=null,seen=false,origin=null}) {
   // A basin read from the picture is already its own shape; a mapped one is rounded or squared as pools are built.
   const {ring,frame:f,box}=seen?{ring:source,frame:rectFrame(source),box:areaOf({outer:source,holes:[]})/(rectFrame(source).hu*rectFrame(source).hv*4)>.97}:poolOutline(source),shape={outer:ring,holes:[]},area=areaOf(shape),random=rng(hashPoint(...fixedOf(f.x,f.z,origin),71)),pieces=[],paint=[],fences=[];
   const width=Math.max(isPublic?2.4:1.1,Math.min(isPublic?7:2.6,apron?.width ?? (isPublic?3.5:1.8)));
@@ -72,8 +72,11 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   const observed=swim.lanes,g=observed?makeFrame(observed.x,observed.z,observed.ux,observed.uz,observed.hu,observed.hv):f;
   const lanes=observed?.count ?? (isPublic && box && f.hu>10.5 && f.hv>4.5?Math.floor(f.hv*2/2.2):0);
   const stripes=observed ?? (lanes?{x:f.x,z:f.z,ux:f.ux,uz:f.uz,hu:f.hu,pitch:2*f.hv/lanes,first:-f.hv+f.hv/lanes,count:lanes,width:.22}:null);
+  // The black tile stripes are permanent. Float ropes are often stored
+  // between sessions, so choose one stable state for each basin.
+  const ropes=lanes && (hashPoint(...fixedOf(f.x,f.z,origin),73)&1);
   const lap=[];
-  for (let k=0;k<lanes;k++) {
+  for (let k=0;ropes && k<lanes;k++) {
     const v=observed?observed.first+k*observed.pitch:-g.hv+(k+.5)*g.hv*2/lanes;
     lap.push({points:[g.at(-g.hu+1.6,v),g.at(g.hu-1.6,v)],width:observed?.width ?? .25,color:observed?'black':'blue'});
   }
@@ -89,11 +92,27 @@ export function planPool({id,ring:source,isPublic,apron,avoid=[],region,fence=tr
   else if (freeRim && (!isPublic || !seen) && f.hu>4.5 && random()<(isPublic?.45:.1)) {const [x,z]=f.at(f.hu*.2,-f.hv-.9);if (onDeck(x,z,.1)) pieces.push({kind:'site.poolSlide',x,z,yaw:toward(x,z,...f.at(f.hu*.2,0)),r:.5,h:2});}
   if (furnish && isPublic) {
     // Leave a walk along the coping, and an unobstructed way out from every ladder.
-    const clear=(x,z,r)=>onDeck(x,z,r) && pieces.every(p=>{
-      const [u,v]=f.local(p.x,p.z),[a,b]=f.local(x,z);
-      if (p.kind==='site.poolLadder' && b*v>0 && Math.abs(u-a)<1.45) return false;
-      return Math.hypot(p.x-x,p.z-z)>r+(p.r ?? .65);
+    // A mapped fence sometimes divides the apron from a path of the
+    // same colour. Check the whole approach from the chair to the water.
+    const panels=barriers.flatMap(line=>{
+      const local=line.map(p=>f.local(...p));
+      return local.slice(1).map(([u,v],i)=>{
+        const [a,b]=local[i];
+        return [a,b,u-a,v-b];
+      });
     });
+    const clear=(x,z,r)=>{
+      if (!onDeck(x,z,r)) return false;
+      const [a,b]=f.local(x,z),edge=Math.sign(b)*f.hv;
+      if (panels.some(p=>segmentMeetsBox(...p,a-r,Math.min(edge,b)-r,a+r,Math.max(edge,b)+r))) return false;
+      return pieces.every(p=>{
+        if (p.kind==='site.poolLadder') {
+          const [u,v]=f.local(p.x,p.z);
+          if (b*v>0 && Math.abs(u-a)<1.45) return false;
+        }
+        return Math.hypot(p.x-x,p.z-z)>r+(p.r ?? .65);
+      });
+    };
     const watch=swim.well?(swim.well[0]+swim.well[2])/2:swim.boards?.length?f.local(swim.boards[0].x,swim.boards[0].z)[0]*.7:0;
     guard: for (const du of f.hu>8?[0,1.8,-1.8,3.6,-3.6]:[]) for (const s of [-1,1]) {
       const u=watch+du,[x,z]=f.at(u,s*(f.hv+1.4));
