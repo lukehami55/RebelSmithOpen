@@ -56,9 +56,9 @@ export function warmWorld(scene,materials,ground) {
   addSpecks(scene,[...new Set([...Object.entries(materials).filter(([name])=>!/^bldgProp/.test(name)).map(([,m])=>m),...GROUND_KINDS.map(k=>ground.get(k,null)),ground.paint,ground.wear])].filter(m=>m?.isMaterial).map(material=>({material,rgba:material===ground.wear})));
 }
 
-const ASKED=(typeof location==='undefined'?null:new URLSearchParams(location.search).get('sky'))?.match(/^([a-z]+)(2?)$/);
-/** The sky a place has at a time of year. ?sky=grey (sky-kinds.js) asks for one by name, ?sky=broken2 for its second picture, for comparing with a photograph. */
-export const skyOver=(origin,phase=season())=>{const sky=skyAt(origin.centerLat,origin.centerLon,phase);return SKIES[ASKED?.[1]]?{...sky,name:ASKED[1],other:!!ASKED[2]}:sky;};
+const ASKED=(typeof location==='undefined'?null:new URLSearchParams(location.search).get('sky'))?.match(/^([a-z]+)(\d?)$/);
+/** The sky a place has at a time of year. ?sky=grey (sky-kinds.js) asks for one by name, ?sky=grey3 for the third of its days, for comparing with a photograph. */
+export const skyOver=(origin,phase=season())=>{const sky=skyAt(origin.centerLat,origin.centerLon,phase);return SKIES[ASKED?.[1]]?{...sky,name:ASKED[1],other:Math.max(0,Math.min((SKIES[ASKED[1]].days?.length ?? 1)-1,(ASKED[2] || 1)-1))}:sky;};
 
 export function worldClock({scene,sky,sun,view,plants}) {
   plants.measureSky=function() {

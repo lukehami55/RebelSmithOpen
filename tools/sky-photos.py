@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Turns Poly Haven sky panoramas (CC0) into the game's skies: python tools/sky-photos.py <folder with the 4k .hdr files> [preview folder]
+"""Turns Poly Haven sky panoramas (CC0) into the game's skies: python tools/sky-photos.py <folder with the 4k .hdr files> [name,name: only these, the others stay]
 
 Writes public/assets/sky/<name>.webp (the upper half of the sky, its sun in the middle column and taken out, so that the only sun
 is the clock's) and src/render/sky-photos.js (the same skies very small, for the light they give, and the air at their horizon).
 Needs numpy and OpenCV. The game reads the pictures as ordinary 8 bit images, REACH times brighter."""
-import sys
+import re,sys
 from pathlib import Path
 import numpy as np, cv2
 
@@ -19,18 +19,24 @@ SKIES={
  'clear':('kloofendal_43d_clear',.98,(.80,1.03,1.03),(.95,1.0,1.04),0),
  'high':('kloofendal_38d_partly_cloudy',1.22,(.72,1.02,1.18),(1.0,1.0,1.0),.8),
  'broken':('sunflowers',1.04,(.80,.98,1.22),(.98,.98,1.09),1),
- 'grey':('overcast_soil',.57,(1.0,1.0,1.03),(.97,1.0,1.05),1),
+ 'grey1':('overcast_soil',.57,(1.0,1.0,1.03),(.97,1.0,1.05),1),
  'veil':('kloppenheim_03',1.12,(.78,1.0,1.15),(1.0,1.0,1.02),1),
  'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
- 'rained':('kloofendal_overcast',.5,(1.03,1.0,.95),(1.07,1.0,.86),1),
  # a second day of the same kind (sky-kinds.js takes one or the other)
  'broken2':('farm_field',.42,(.85,1.03,1.05),(.97,1.0,1.0),1),
  'high2':('aristea_wreck',.48,(1.5,1.3,1.0),(.97,1.0,1.0),1),
+ 'grey2':('citrus_orchard_road',.55,(1.0,1.0,1.0),(1.0,1.0,1.0),1),
 }
+# low cloud at sunset and with holes in it, made a grey day's: how much of its colour is drawn out
+DRAIN=dict(grey2=.85)
+# cloud that is made to tell dark from light more than its picture does (relief, sky-kinds.js) shows the blocks of a coarse file
+FINE=dict(grey1=96,grey2=93)
+# a sun just over the horizon leaves a smear on the cloud before it: the same rows from so many degrees beside it are laid over that
+BESIDE=dict(grey2=-32)
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
 # with cloud about, the air between is damp and paler
-PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1))
+PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 
@@ -41,7 +47,7 @@ def read(path):
  y,x=np.unravel_index(cv2.GaussianBlur(u.sum(-1),(0,0),2).argmax(),u.shape[:2])
  return np.roll(u,u.shape[1]//2-x,1),(.5-(y+.5)/(2*n))*180
 
-def make(src,gain,air,cloud,white,deepest=DEEP):
+def make(src,gain,air,cloud,white,deepest=DEEP,drain=0,beside=0):
  u,sun=read(src);n,w=u.shape[:2]
  # The sun and the glare close about it are rolled off to the brightness of a lit cloud, colour kept.
  u=u*gain;top=u.max(-1,keepdims=True);knee=.9
@@ -52,8 +58,12 @@ def make(src,gain,air,cloud,white,deepest=DEEP):
  glare=1-step(np.radians(2),np.radians(9),near)[...,None];keep=(near>np.radians(5)).astype(np.float32)[...,None]
  q=lambda m:cv2.resize(cv2.GaussianBlur(cv2.resize(m,(w//8,n//8),interpolation=cv2.INTER_AREA),(0,0),w/8/70),(w,n)).reshape(n,w,-1)
  soft=q(u*keep)/np.maximum(q(keep),1e-3);u=u+(soft-u)*glare
+ if beside:
+  over=((1-step(np.radians(9),np.radians(17),np.abs(A)))*(1-step(np.radians(sun+3),np.radians(sun+9),E)))[...,None]
+  u=u+(np.roll(u,-round(beside/360*w),1)-u)*over
  blue=step(*((1.15,2.2) if white else (1,1.6)),u[...,2]/np.maximum(u[...,0],.01))[...,None]
  u=u*(np.array(cloud,np.float32)*(1-blue)+np.array(air,np.float32)*blue)
+ u=u+((u@LUM)[...,None]*np.array((.97,1,1.06),np.float32)-u)*drain
  # Cloud and ice burnt out about the sun leave pink behind.
  u[...,0]=np.minimum(u[...,0],u[...,1]*1.01)
  if not white:
@@ -75,17 +85,22 @@ def band(u,centre,spread,e0,e1):
  return v[o[int(len(o)*.08):int(np.ceil(len(o)*.6))]].mean(0)
 
 def main():
- src=Path(sys.argv[1]);out=ROOT/'public/assets/sky';out.mkdir(parents=True,exist_ok=True);rows=[]
+ only=sys.argv[2].split(',') if len(sys.argv)>2 else None;src=Path(sys.argv[1]);out=ROOT/'public/assets/sky';out.mkdir(parents=True,exist_ok=True);rows=[]
  for name,(file,gain,air,cloud,white) in SKIES.items():
-  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white,PALE.get(name,DEEP))
+  if only and name not in only: continue
+  u,sun=make(src/f'{file}_puresky_4k.hdr',gain,air,cloud,white,PALE.get(name,DEEP),DRAIN.get(name,0),BESIDE.get(name,0))
   v=u/REACH;s=np.where(v<=.0031308,v*12.92,1.055*np.power(np.maximum(v,1e-9),1/2.4)-.055)*255
   rnd=np.random.default_rng(1);img=np.clip(s+rnd.uniform(-.5,.5,s.shape),0,255).round().astype(np.uint8)
-  cv2.imwrite(str(out/f'{name}.webp'),img[...,::-1],[cv2.IMWRITE_WEBP_QUALITY,86])
+  cv2.imwrite(str(out/f'{name}.webp'),img[...,::-1],[cv2.IMWRITE_WEBP_QUALITY,FINE.get(name,86)])
   cw,ch=CELLS;small=cv2.resize(u,(cw,ch),interpolation=cv2.INTER_AREA)
   el=np.radians(90*(1-(np.arange(H)+.5)/H));k=np.sin(el)*np.cos(el);E=(u*k[:,None,None]).sum((0,1))/W/k.sum()*np.pi
   f=lambda a:'['+','.join(f'{x:.3f}'.lstrip('0').rstrip('0').rstrip('.') or '0' for x in np.asarray(a).ravel())+']'
   rows.append(f"  {name}:{{white:{white},away:{f(band(u,'far',1.4,.4,4))},toward:{f(band(u,'sun',.8,.4,4))},highAway:{f(band(u,'far',1.4,7,12))},highToward:{f(band(u,'sun',.8,7,12))},\n    cells:{f(small)}}},")
   print(name,'sun was',round(sun,1),'light',E.round(3),'lum %.2f'%(E@LUM),(out/f'{name}.webp').stat().st_size//1024,'KB')
+ if only:
+  p=ROOT/'src/render/sky-photos.js';js=p.read_text();end='\n};\n'
+  for n,row in zip([n for n in SKIES if n in only],rows): js=re.sub(rf'\n  {n}:.*?\n.*?(?=\n)','',js).replace(end,'\n'+row+end)
+  p.write_text(js,newline='\n');return
  js=f"""// Made by tools/sky-photos.py from Poly Haven panoramas (CC0). Do not edit by hand.
 // white: how much of the picture's white is cloud; away and toward: clear air at the horizon, from the sun's side and the other;
 // cells: the sky {CELLS[0]} round by {CELLS[1]} high (top row first, the sun in the middle), for the light it gives.

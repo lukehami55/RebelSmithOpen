@@ -96,16 +96,20 @@ export function moonAt(hour,lat=40,phase=season(),lon=env.season.lon) {
 }
 const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);return new THREE.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),-Math.cos(e)*Math.cos(a));};
 
+const TRIAL=look.has('sky');
 const SKY=/* glsl */`
-uniform sampler2D map;uniform float thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar;
+uniform sampler2D map,before;uniform float come,thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar,seen;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 vec3 skyColour(vec3 d){
   float a=(atan(d.z,d.x)-turn)*mirror,up=max(d.y,.004);
   // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
   // astronomical sun should produce a hot spot, including when it sits below the clouds.
-  vec3 p=textureLod(map,vec2(a*.15915494+.5,asin(min(up,1.))*.63661977),0.).rgb*${REACH.toFixed(1)};
-  if (relief>1.) p*=clamp(pow(max(dot(p,vec3(.2126,.7152,.0722)),.01)/mean,relief-1.),.45,1.35);
+  vec2 at=vec2(a*.15915494+.5,asin(min(up,1.))*.63661977);
+  vec3 p=textureLod(map,at,0.).rgb;
+  if (come<1.) p=mix(textureLod(before,at,0.).rgb,p,come); // a picture that came late
+  p*=${REACH.toFixed(1)};
+  if (relief>1.) p*=clamp(pow(max(dot(p,vec3(.2126,.7152,.0722)),.01)/mean,relief-1.),${TRIAL?'.25,2.6':'.45,1.35'});
   // Bare sky goes deeper upward than the pictures, as street photographs have it; cloud keeps its white.
   p*=mix(vec3(1.),vec3(.7,.82,.82),smoothstep(1.4,2.6,p.b/max(p.r,.01))*smoothstep(.04,.42,up));
   float t=clamp(.5+.5*dot(normalize(d.xz+1e-5),normalize(sun.xz+1e-5)),0.,1.);
@@ -135,20 +139,19 @@ vec3 skyColour(vec3 d){
   // Scattering falls off with angular separation. The small core belongs
   // only to the visible sky, leaving the sun light to supply speculars.
   float halo=1./(1.+370.*(1.-disc));
-  c+=toward*(halo*1.68+aureole*.21)*smoothstep(-.045,.065,sun.y)*(1.-cover);
+  c+=toward*(halo*1.68+aureole*.21)*smoothstep(-.045,.065,sun.y)*(1.-cover)*seen;
   // Keep the moon halo in the reflection probe as well. Its sharp highlight
   // comes from the same directional light that casts shadows.
   return c+vec3(.25,.32,.45)*pow(max(0.,dot(d,moon)),900.)*.25*night*lunar;
 }`;
 
-const TRIAL=look.has('sky');
-const kindOf=name=>TRIAL?{...SKIES[name],...SKIES[name].trial}:SKIES[name];
-const pictureOf=({name,other})=>(SKIES[name].of ?? name)+(TRIAL && other && SKIES[name].two?'2':'');
+const kindOf=({name,other=0})=>TRIAL?{...SKIES[name],...SKIES[name].trial,...SKIES[name].days?.[other]}:SKIES[name];
+const pictureOf=next=>{const {from,of}=kindOf(next);return from ?? of ?? next.name;};
 /** Exposure (view.js) times the film's gain (camera-look.js): what a light of one comes to on the film. Whoever sets the film anew need not touch the sky. */
 const BRIM=.92*FILM.gain;
 /** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */
 function photoOf(next) {
-  const {milk=0}=kindOf(next.name),own=PHOTOS[pictureOf(next)];
+  const {milk=0}=kindOf(next),own=PHOTOS[pictureOf(next)];
   if (!milk) return own;
   const pale=c=>c.map(v=>v+(1.18*LUMA(c)+.06-v)*milk);
   return {...own,away:pale(own.away),toward:pale(own.toward),highAway:pale(own.highAway),highToward:pale(own.highToward)};
@@ -182,12 +185,9 @@ function dress(texture) {
   texture.needsUpdate=true;
   return texture;
 }
-/** The picture itself, decoded away from the page's own thread. */
-async function picture(url,again=true) {
-  // The arrival waits for it: a line gone dead leaves the small copy up. A slow machine may be so busy arriving that the time is over
-  // before it gets to read an answer that has long come: hence once more.
-  const answer=await fetch(url,{signal:AbortSignal.timeout(12000)}).catch(error=>{if (again && error.name==='TimeoutError') return null;throw error;});
-  if (!answer) return picture(url,false);
+/** The picture itself, decoded away from the page's own thread. A line gone dead is given up after a minute and a half. */
+async function picture(url) {
+  const answer=await fetch(url,{signal:AbortSignal.timeout(90000)});
   if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
   const texture=dress(new THREE.Texture(await createImageBitmap(await answer.blob(),{imageOrientation:'flipY',colorSpaceConversion:'none'})));
   texture.flipY=false;
@@ -195,17 +195,29 @@ async function picture(url,again=true) {
   return texture;
 }
 
+const pause=ms=>new Promise(done=>{setTimeout(done,ms)?.unref?.();});
+/** The picture, however long the line takes: asked for again, less and less often, while it is still wanted. Null when it no longer is. */
+async function sooner(url,wanted) {
+  for (let rest=4000;;rest=Math.min(60000,rest*2)) {
+    try {return await picture(url);} catch (error) {if (rest===4000) console.warn('sky',error.message);}
+    await pause(rest);
+    if (!wanted()) return null;
+  }
+}
+/** How long the arrival waits for a sky. After that the small copy stands, and the clouds come in over it when they are here. */
+const PATIENCE=12000,FADE=5000;
+
 /** base: the folder of the pictures (none: the small copies alone). Returns the dome, the sun direction, the ambient probe,
  *  choose({name,mirror}) and setHour(hour,lat). */
 export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=40}={}) {
-  let kind=kindOf('fair'),photo=photoOf({name:'fair'}),name='fair',shown='fair',turn=0;
+  let kind=kindOf({name:'fair'}),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0;
   installChunks();
-  const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},held:{value:0},level:{value:1},neutral:{value:0},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+  const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},before:{value:null},come:{value:1},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
+    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
-    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,neutral,brim;
+    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,neutral,even,brim;
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       // What the eye sees of the sky, not what it lays on the ground: it is held at one brightness while the light meter opens and closes
@@ -216,7 +228,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         open=open>.05?open:1.;
         float about=texture2D(wide,vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,0.,1.))*.63661977)).r;
         c=mix(c,dot(c,vec3(.2126,.7152,.0722))*vec3(.97,1.,1.06),neutral*held*smoothstep(-.005,.1,d.y));
-        c*=pow(level/open*pow(mean/about,.6),held*mix(.6,1.,smoothstep(-.005,.1,d.y)));
+        c*=pow(level/open*pow(mean/about,even),held*mix(.6,1.,smoothstep(-.005,.1,d.y)));
         // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
         float full=dot(c,vec3(.2126,.7152,.0722))*open*brim-.8;
         if (brim>0. && full>0.) c*=(.8+full/(1.+full))/(.8+full);
@@ -238,7 +250,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         c=mix(c,mix(vec3(.007,.009,.014),rock,sunlit),face*night*(1.-cover)*smoothstep(0.,.04,d.y));
       }
       float glow=dot(d,sun),rim=max(fwidth(glow),1e-6);
-      c+=toward*15.*smoothstep(.999963-rim,.999963+rim,glow)*smoothstep(-.015,.012,sun.y)*(1.-cover);
+      c+=toward*15.*smoothstep(.999963-rim,.999963+rim,glow)*smoothstep(-.015,.012,sun.y)*(1.-cover)*seen;
       // Half a level of grain, or a bare sky shows the steps of an 8 bit screen.
       c*=1.+.014*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
       gl_FragColor=vec4(c,1.);
@@ -272,7 +284,12 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     }`));
   studioDome.frustumCulled=false;
   studio.add(studioDome);
-  const fetched=new Map(),pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
+  // Pictures on their way, by name; a late one fades in over the small copy.
+  const fetched=new Map(),load=mine=>{if (!fetched.has(mine)) fetched.set(mine,sooner(`${base}${mine}.webp`,()=>mine===shown).then(texture=>{if (!texture) fetched.delete(mine);return texture;}));return fetched.get(mine);},soon=here=>Promise.race([here,pause(PATIENCE)]);
+  let came=0;
+  const settle=()=>{u.before.value?.dispose();u.before.value=null;u.come.value=1;};
+  dome.onBeforeRender=()=>{if (u.come.value<1) {const t=(performance.now()-came)/FADE;if (t>=1) settle();else u.come.value=smooth(0,1,t);}};
+  const pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
   probe.intensity=1;
   // Haze needs two colours in every material; the second rides in the unused ambient term (see chunks.js).
   scene.add(probe,carrier);
@@ -333,30 +350,32 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     choose(next) {
       u.mirror.value=next.mirror ?? 1;
       const mine=pictureOf(next);
-      if (next.name===name && mine===shown && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
-      name=next.name;shown=mine;
-      kind=kindOf(name);photo=photoOf(next);
+      if (next.name===name && mine===shown && (next.other ?? 0)===which && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
+      name=next.name;shown=mine;which=next.other ?? 0;
+      kind=kindOf(next);photo=photoOf(next);
       env.weather.damp=kind.wet;
       updateWetness();
-      u.map.value.dispose();
-      u.map.value=stand(shown);u.cloudy.value=photo.white;u.relief.value=kind.relief ?? 1;u.mean.value=meanOf(photo);
+      settle();u.map.value.dispose();
+      u.map.value=stand(shown);u.cloudy.value=photo.white;u.relief.value=kind.relief ?? 1;u.mean.value=meanOf(photo);if (TRIAL) {u.thick.value=kind.low ?? .2;u.seen.value=smooth(.12,.7,kind.direct);} // no disc of the sun, nor a glow about it, through whole cloud
       if (TRIAL) {u.wide.value.dispose();u.wide.value=wideOf(photo);}
       if (base===null) return Promise.resolve();
       sky.ready=false;
-      const done=()=>{fetched.delete(mine);if (mine===shown) {sky.ready=true;sky.coming=null;}};
-      return sky.coming=(fetched.get(mine) ?? picture(`${base}${mine}.webp`)).then(texture=>{
-        if (mine!==shown || sky.ready) {texture.dispose();return;}
-        u.map.value.dispose();
-        u.map.value=texture;
+      const here=load(mine).then(texture=>{
+        fetched.delete(mine);
+        if (!texture || u.map.value===texture) return;
+        if (mine!==shown) {texture.dispose();return;}
         renderer.initTexture?.(texture);
-      }).catch(error=>console.warn('sky',error)).then(done);
+        settle();
+        // Too late for the arrival: the light was this sky's all along (it is the small copy's), so only the clouds come in, slowly.
+        if (sky.ready) {u.before.value=u.map.value;u.come.value=0;came=performance.now();} else u.map.value.dispose();
+        u.map.value=texture;
+      });
+      return sky.coming=soon(here).then(()=>{if (mine===shown) {sky.ready=true;sky.coming=null;}});
     },
     /** Fetches a sky's picture ahead of choose(), so that light and picture change in one step. */
     fetch(next) {
       const mine=pictureOf(next);
-      if (base===null || mine===shown) return Promise.resolve();
-      if (!fetched.has(mine)) fetched.set(mine,picture(`${base}${mine}.webp`));
-      return fetched.get(mine).catch(()=>{});
+      return base===null || mine===shown?Promise.resolve():soon(load(mine));
     },
     /** The light meter's reading (a Uniform holding a picture of one point), by which the sky is held. */
     follow(reading) {u.reading=dome.material.uniforms.reading=reading;},
@@ -382,7 +401,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.neutral.value=kind.neutral ?? 0;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
+      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.neutral.value=kind.neutral ?? 0;u.even.value=kind.even ?? .6;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);
