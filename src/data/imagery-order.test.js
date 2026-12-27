@@ -380,3 +380,25 @@ test('a service that stands in for the first is waited for less long, unless a t
   assert.ok(patienceWith({name:'USGSNAIPPlus'},false)<20000);
   assert.equal(patienceWith({name:'USGSNAIPPlus'},true),patienceWith({name:PREFERRED},false));
 });
+
+test('a far patch reads the photograph of its tiles: two pictures of one service, kept, and nothing of another year',async ()=>{
+  const {widePhoto}=await import('./imagery.js'),box=[2048,1024,3072,2048];
+  await setVisit('wide');asked=[];answer=()=>({status:200,ms:0});
+  const four=await widePhoto(box,origin,signal);
+  assert.deepEqual(asked.slice().sort(),['geo cir','geo rgb']);
+  assert.deepEqual(four.map(b=>b.key),['4,2','5,2','4,3','5,3'],'the squares its tiles stand on');
+  const {imagerySampler}=await import('./imagery.js'),im=imagerySampler(four);
+  for (const x of [2048,2048.2,3071.9]) for (const z of [1024,2047.9]) assert.ok(im.color(x,z).every(Number.isFinite) && Number.isFinite(im.ndvi(x,z)),'read to its very edge');
+  assert.ok(four.every(b=>b.source==='naip' && b.size===512 && !b.masked));
+  await setVisit('wide again');asked=[];
+  assert.ok(await widePhoto(box,origin,signal));
+  assert.deepEqual(asked,[],'the next visit reads the same');
+  asked=[];answer=who=>({status:who==='geo'?403:200,ms:0});
+  await assert.rejects(widePhoto([4096,1024,5120,2048],origin,signal));
+  assert.ok(asked.length && asked.every(a=>a.startsWith('geo')),'no other service is asked');
+  const n=asked.length;
+  await assert.rejects(widePhoto([4096,1024,5120,2048],origin,signal));
+  assert.equal(asked.length,n,'settled for this visit');
+  await setVisit('wide after');answer=()=>({status:200,ms:0});
+  assert.ok(await widePhoto([4096,1024,5120,2048],origin,signal));
+});

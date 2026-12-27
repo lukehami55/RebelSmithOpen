@@ -49,7 +49,7 @@ function castOf(tile,box) {
 // How light the picture of a tile and its surroundings is: {roofs, paved, cold}, linear. roofs: the middle roof, or null where too few
 // are seen. cold: gains that take a cold cast out of the picture. The middle roof of a town is never blue; a town of brown ones is
 // real, so a warm middle is left as it is. paved: ordinary pavement over all the blocks at hand. One figure for the tile, much the same as its neighbour's, so that
-// two roofs alike in the picture stay alike.
+// two roofs alike in the picture stay alike. (tile.about(box): the tile a building will stand in, for who plans a square kilometre at once: stand-in.js.)
 const levels=new WeakMap();
 function levelOf(tile) {
   if (levels.has(tile)) return levels.get(tile);
@@ -86,6 +86,7 @@ function levelOf(tile) {
  * lighter ones are chosen the hotter the summers, south of about the 37th parallel. pale: far lighter than the roofs around it, as only metal, tile or a white coat is.
  */
 export function homeTone(tile,box,seen,lat=40) {
+  tile=tile.about?.(box) ?? tile;
   const evidence=tile.imagery.ndvi?readEvidence(tile):null,figures=evidence?.stats((box[0]+box[2])/2,(box[1]+box[3])/2);
   const gain=roofGain(figures),level=levelOf(tile),light=.3*seen[0]+.59*seen[1]+.11*seen[2];
   if (level.roofs===null) return {tone:seen,pale:light>.45};
@@ -110,6 +111,7 @@ function lessBlue(tone) {
  * light grey shingles look blue in many pictures: blue paint is both strong and as bright as the pavement near by.
  */
 export function roofTint(tile,ring,box,checkRim=false) {
+  tile=tile.about?.(box) ?? tile;
   const im=tile.imagery;
   if (!im) return null;
   // A picture's own cast is on every roof in it: pavement near by says how much.

@@ -6,9 +6,10 @@ import {groundOf,readFields} from './rural/read-field.js';
 import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
+import {standIns} from './buildings/stand-in.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
-import {basemap,pseudoInfrared} from '../data/imagery.js';
+import {basemap,imagerySampler,pseudoInfrared,widePhoto} from '../data/imagery.js';
 import {UNKNOWN,agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
 import {selectBuildings} from '../data/building-footprints.js';
@@ -54,8 +55,8 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
-    // service returns reads as the one that stood.
-    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v).catch(spare(null)),
+    // service returns reads as the one that stood. The near ring reads the photograph its tiles read, and the mosaic only without it.
+    (level===0?widePhoto(bounds,origin,signal).catch(without):Promise.resolve(null)).then(photo=>photo ?? agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v)).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
     level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
@@ -161,7 +162,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:Array.isArray(image)?imagerySampler(image):sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
   tile.housing=held.housing ?? null;
   if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
@@ -188,12 +189,15 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
+  let looks=null;
+  if (level===0 && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
   return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
-    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
+    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 const TILE=256;
@@ -343,11 +347,11 @@ function bodyTone(evidence,around) {
 }
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
-// One part per 256 m tile, flat shaded, so whole tiles can be skipped.
-function blocks(buildings,heightAt,origin=null,places=[]) {
+// One part per 256 m tile, flat shaded, so whole tiles can be skipped. looks: building id -> its walls and roof (buildings/stand-in.js).
+export function blocks(buildings,heightAt,origin=null,places=[],looks=null) {
   const parts=new Map(),sites=worshipSites(buildings,places);
   for (const building of buildings) for (const b of massesOf(building)) {
-    const worship=b.at?null:sites.get(building);
+    const worship=b.at?null:sites.get(building),look=looks?.get(building.id),top=b.at?undefined:look?.top;
     if (b.area<45 || b.minHeight>2) continue;
     let best=0,ax=1,az=0;
     b.outer.forEach(([x,z],i)=>{const [p,q]=b.outer[(i+1)%b.outer.length],l=Math.hypot(p-x,q-z);if (l>best) {best=l;ax=(p-x)/l;az=(q-z)/l;}});
@@ -357,9 +361,9 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
-    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
+    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=!worship && look && top!==undefined?Boolean(top):worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
       b.area<420 && (b.height || 5)<10 && !b.foot;
-    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
+    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:!worship && top?top.eave+.2:(b.height || 5.4)-(house?1.6:0)))),wall=look?.wall ?? WALLS[seed%WALLS.length],roof=look?.roof ?? (house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length]);
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
@@ -375,11 +379,11 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
     ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
     if (house) {
-      const ridge=h+(worship?Math.min(7,Math.min(hu,hv)*.95):Math.min(hu,hv)*.62),long=hu>=hv;
-      if (long) {face([at(-1,-1,h),at(-1,0,ridge),at(1,0,ridge),at(1,-1,h)],roof);face([at(1,1,h),at(1,0,ridge),at(-1,0,ridge),at(-1,1,h)],roof);
-        face([at(-1,1,h),at(-1,0,ridge),at(-1,-1,h)],wall);face([at(1,-1,h),at(1,0,ridge),at(1,1,h)],wall);}
-      else {face([at(1,-1,h),at(0,-1,ridge),at(0,1,ridge),at(1,1,h)],roof);face([at(-1,1,h),at(0,1,ridge),at(0,-1,ridge),at(-1,-1,h)],roof);
-        face([at(-1,-1,h),at(0,-1,ridge),at(1,-1,h)],wall);face([at(1,1,h),at(0,1,ridge),at(-1,1,h)],wall);}
+      // The ridge runs as the plan has it, else along the house; a hipped roof draws it in at both ends.
+      const long=top?Math.abs(top.ridge[0]*ax+top.ridge[1]*az)>.707:hu>=hv,half=long?hv:hu,run=long?hu:hv,ridge=h+(worship?Math.min(7,half*.95):top?Math.min(8,half*top.slope):Math.min(hu,hv)*.62);
+      const end=top?.hip?Math.max(.03,1-half/run):1,on=(p,q,up)=>long?at(p,q,up):at(-q,p,up),gable=top?.hip?roof:wall;
+      face([on(-1,-1,h),on(-end,0,ridge),on(end,0,ridge),on(1,-1,h)],roof);face([on(1,1,h),on(end,0,ridge),on(-end,0,ridge),on(-1,1,h)],roof);
+      face([on(-1,1,h),on(-end,0,ridge),on(-1,-1,h)],gable);face([on(1,-1,h),on(end,0,ridge),on(1,1,h)],gable);
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
     if (worship) horizonTops(face,building,worship.top,y,h,house?Math.min(7,Math.min(hu,hv)*.95):0);
   }

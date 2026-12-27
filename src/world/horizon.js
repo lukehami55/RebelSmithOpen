@@ -7,7 +7,7 @@ import {seasonal} from '../render/season-shade.js';
 import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
 import {look} from '../core/look.js';
 import {env} from '../render/environment.js';
-import {groundProgram} from '../render/ground-materials.js';
+import {farToned,groundProgram,stoneGloss,stonePale} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox,outOfView} from './arrival.js';
 import {STANDIN,sizeInPicture} from './entry.js';
@@ -138,7 +138,8 @@ export class Horizon {
       p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>',`diffuseColor.rgb=vShade;${farToned}`)
+        .replace('#include <lights_fragment_end>',stoneGloss('')).replace('#include <opaque_fragment>',`\n#if NUM_RECT_AREA_LIGHTS > 6\n${stonePale('')}\n#endif\n#include <opaque_fragment>`);
     };
     seasonal(material,attribute==='shade'?'road':whole?'thing':'roof');
     material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
