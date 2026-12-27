@@ -580,7 +580,7 @@ export class World {
     this.fresh=tile;
     const gap=this.focus?gapTo(this.focus[0],this.focus[1],tile.tx,tile.tz):0;
     if (!this.quick && gap<this.radius) this.late?.add(tile.key);
-    if (!tile.waiting && (this.quick || this.reveal.at(tile,gap))) this.reveal.show(tile);
+    if (!tile.waiting && (this.quick || this.reveal.at(tile,gap) && this.reveal.ready(tile,gap))) this.reveal.show(tile);
     // Where this tile's time went: in the worker (epoch ms) and here (ms: meshes, lanes, listeners).
     tile.trace.here.push(...lap.map((t,i)=>+(t-(i?lap[i-1]:began)).toFixed(1)));
     if (this.stream.firstControlMs!==null && this.stream.active) this.stream.installs.add(performance.now()-began);

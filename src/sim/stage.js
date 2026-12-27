@@ -17,7 +17,7 @@ import {env} from '../render/environment.js';
 import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
 import {BROKEN,TILE} from '../world/world.js';
-import {prepare,prepareTick,prepareWith} from '../render/prepare.js';
+import {prepare,prepared,prepareTick,prepareWith} from '../render/prepare.js';
 import {Horizon} from '../world/horizon.js';
 import {placeSeason,setSeason,SUMMER} from '../render/season.js';
 
@@ -79,6 +79,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   fleet.loading.then(()=>fleet.prime());
   let revision=0,compiled=-1;
   world.onTile((kind,tile)=>{if (kind==='add') {revision++;prepare(tile.group.children);}});
+  world.fitted=tile=>{const own=prepared(tile.group.children),things=instancer.ready(tile.instances,renderer);return own && things;};
   world.onNear(()=>revision++);
   world.prepares=true; // world/reveal.js leaves the linking to prepare.js
   horizon.onInstall=group=>{revision++;prepare([group]);};

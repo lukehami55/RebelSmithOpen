@@ -106,7 +106,7 @@ test('a shared threshold lights once, and fixed and moving lights use the same d
 });
 
 test('runoff still uses the shelter strip in daylight after snow recedes',()=>{
-  const field=createLightField({scene:new THREE.Scene(),renderer:{}});
+  const field=createLightField({scene:new THREE.Scene(),renderer:{setRenderTarget(){},compile(){}}});
   let draws=0;
   field.shelter={draw(renderer,target,x,z,y){
     draws++;
@@ -163,4 +163,13 @@ test('opposing cars aim their headlight and brake pools in opposite directions a
   beams.update([car],camera);
   assert.equal(env.beams.length,0);
   beams.dispose();
+});
+
+test('what is drawn into the lamp map is linked for that map while the place is made',()=>{
+  const linked=[];
+  let target=null;
+  const renderer={shadowMap:{},setRenderTarget(t){target=t;},compile(root){linked.push([target?.textures.length,root.children[0].material.type]);}};
+  createLamps({scene:new THREE.Scene(),instancer:{tiles:[]},world:{tiles:[],onTile(){}},renderer});
+  assert.deepEqual(linked,[[2,'RawShaderMaterial'],[2,'RawShaderMaterial']],'the lamps and the shelter strip');
+  assert.equal(target,null);
 });

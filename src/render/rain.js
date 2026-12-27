@@ -1,4 +1,4 @@
-// One local storm for the sky, ground, vehicles and listener. Clear is free of particle buffers and roof queries.
+// One local storm for the sky, ground, vehicles and listener. In clear weather its drops are hidden and no roof is asked about.
 import * as THREE from 'three';
 import {rng} from '../core/rng.js';
 import {env} from './environment.js';
@@ -63,7 +63,9 @@ function drops(scene) {
 
 export function createWeather({scene,world,camera,relight}) {
   const state=env.weather;
-  let mesh=null,lastCloud=state.cloud,lastTown=env.town.value;
+  // Made with the place and hidden, so that its program is linked with all others and not by the first drop.
+  let mesh=drops(scene),lastCloud=state.cloud,lastTown=env.town.value;
+  mesh.visible=false;
   function update(dt,instant=false) {
     const storm=state.mode==='storm';
     // Into a town at night, or out of it: its glow on the cloud changes.

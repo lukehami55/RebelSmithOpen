@@ -14,6 +14,7 @@ import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
 import {generateGarages,planGarages} from '../gen/garages/index.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
+import {parkedEvidence} from '../gen/ground/lots/car-reader.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
 import {generateProps} from '../gen/props/index.js';
 import {generateRecreation,playAsks} from '../gen/recreation/index.js';
@@ -58,6 +59,7 @@ const list=[
       foundPumpRoofs(tile);
       if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
+  parkedEvidence,
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
   {name:'buildings',early:landmarkEarly,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},

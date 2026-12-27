@@ -53,7 +53,7 @@ function clipBox(poly,a,b) {
  * along the heads of a module wherever they stand on open lot (two rows nose to nose share it). Hairpin lots double every
  * line and close it at the aisle. open(x,z): lot pavement.
  */
-export function paintRows(paint,rows,grids,open=()=>true) {
+export function paintRows(paint,rows,grids,open=()=>true,crosses) {
   const spine=new Set();
   for (const row of rows) {
     const grid=row.grid ?? grids?.get(row.lot);
@@ -63,6 +63,7 @@ export function paintRows(paint,rows,grids,open=()=>true) {
     const at=u=>[u*c-vh*s,u*s+vh*c];
     for (let k=row.k0;k<=row.k1+1;k++) {
       const [hx,hz]=at(phase+k*pitch),mid=[hx-fx*depth/2,hz-fz*depth/2],d=depth/2;
+      if (crosses?.(mid[0],mid[1],fx,fz,d,pin?.3:.05)) continue;
       if (!pin) {paint.polygon(mid,fx,fz,bar(-d,d,-.05,.05),WHITE);continue;}
       paint.polygon(mid,fx,fz,bar(-d+.1,d,-.3,-.2),WHITE);
       paint.polygon(mid,fx,fz,bar(-d+.1,d,.2,.3),WHITE);
@@ -73,6 +74,7 @@ export function paintRows(paint,rows,grids,open=()=>true) {
       if (spine.has(key)) continue;
       const [ax,az]=at(phase+(p.k+.5)*pitch);
       if (!open(ax+fx*.45,az+fz*.45)) continue;
+      if (crosses?.(ax,az,c,s,pitch/2,.05)) continue;
       spine.add(key);
       paint.polygon([ax,az],c,s,bar(-pitch/2-.05,pitch/2+.05,-.05,.05),WHITE);
     }
@@ -86,7 +88,7 @@ export function paintRows(paint,rows,grids,open=()=>true) {
 /**
  * Stall lines of loose stalls (rigs): each stall's own side lines; rows that meet nose to nose share a stripe along their heads.
  */
-export function paintLot(paint,stalls,style=()=>'single') {
+export function paintLot(paint,stalls,style=()=>'single',crosses) {
   const seen=new Set(),bins=new Map(),key=(x,z)=>`${Math.floor(x/4)},${Math.floor(z/4)}`;
   for (const p of stalls) {const k=key(p.x,p.z);if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(p);}
   for (const p of stalls) {
@@ -97,6 +99,7 @@ export function paintLot(paint,stalls,style=()=>'single') {
         if (seen.has(k)) return;
         seen.add(k);
         const l=Math.hypot(u-x,v-z);
+        if (!l || crosses?.((x+u)/2,(z+v)/2,(u-x)/l,(v-z)/l,l/2,.05)) return;
         paint.polygon([x,z],(u-x)/l,(v-z)/l,bar(0,l,-.05,.05),WHITE);
       };
       stripe(a,d);stripe(b,c);
@@ -122,6 +125,8 @@ export function paintLot(paint,stalls,style=()=>'single') {
       const x=p.x+p.ux*p.pitch/2*side,z=p.z+p.uz*p.pitch/2*side,k=`${Math.round(x*1.6)},${Math.round(z*1.6)}`;
       if (seen.has(k)) continue;
       seen.add(k);
+      const offset=(reach-h)/2;
+      if (crosses?.(x+offset*p.fx,z+offset*p.fz,p.fx,p.fz,(h+reach)/2,pin?.3:.05)) continue;
       if (!pin) {paint.polygon([x,z],p.fx,p.fz,bar(-h,reach,-.05,.05),WHITE);continue;}
       paint.polygon([x,z],p.fx,p.fz,bar(-h+.1,reach,-.3,-.2),WHITE);
       paint.polygon([x,z],p.fx,p.fz,bar(-h+.1,reach,.2,.3),WHITE);
@@ -130,7 +135,7 @@ export function paintLot(paint,stalls,style=()=>'single') {
     // The stripe between them, drawn once.
     if (mate && (p.x<mate.q.x || p.x===mate.q.x && p.z<mate.q.z)) {
       const sx=hx+p.fx*mate.gap/2,sz=hz+p.fz*mate.gap/2;
-      paint.polygon([sx,sz],p.ux,p.uz,bar(-p.pitch/2-.05,p.pitch/2+.05,-.05,.05),WHITE);
+      if (!crosses?.(sx,sz,p.ux,p.uz,p.pitch/2,.05)) paint.polygon([sx,sz],p.ux,p.uz,bar(-p.pitch/2-.05,p.pitch/2+.05,-.05,.05),WHITE);
     }
     if (p.kind==='hatch') hatch(paint,p);
     else if (p.kind==='accessible') access(paint,p);
