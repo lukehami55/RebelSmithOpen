@@ -164,7 +164,9 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
   const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:Array.isArray(image)?imagerySampler(image):sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
   tile.housing=held.housing ?? null;
-  if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
+  // The tiles' own photograph is judged by its own figures, as the tiles judge it; the coarse mosaic, which has no infrared, by its.
+  const photo=Array.isArray(image) && tile.imagery;
+  if (photo || evidence) tile.groundTone=photo?createGroundTone(photo,{stride:4}):createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
   // What lies under a sheet of water is never lawn.
@@ -188,7 +190,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
   // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
   let looks=null;
   if (level===0 && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
@@ -393,7 +395,7 @@ export function blocks(buildings,heightAt,origin=null,places=[],looks=null) {
 const LEAF={broadleaved:2,needleleaved:3};
 // Tree positions where the picture shows crowns.
 export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
-  const out=[],im=tile.imagery;
+  const out=[],im=tile.imagery,photo=im?.blocks && tile.groundTone,f={};
   if (!im) return out;
   const crops=tile.ruralCrops?.length?createGrid([w,n,e,s],8,Uint8Array):null;
   const freeways=tile.vectors?.roads?.filter(r=>/^(motorway|trunk)$/.test(r.cls) && !r.bridge && !r.tunnel) ?? [];
@@ -405,6 +407,13 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   for (let z=n+6;z<s;z+=24) for (let x=w+6;x<e;x+=24) {im.color(x,z,c);lum.push(c[0]*.3+c[1]*.59+c[2]*.11);}
   lum.sort((a,b)=>a-b);
   const bright=lum[Math.floor(lum.length*.6)] || 120;
+  // On the tiles' photograph: does a crown of the finished tile stand here (0..1)? Leafier, darker than the lawns round it and rougher, but bright
+  // in infrared, which shade is not. Fitted to 8 500 points of four towns; each town told by the other three is right for 75 to 91 of 100.
+  const crown=(x,z,v,l)=>{
+    photo(x,z,f);
+    const t=l/f.lawn,s=2.41*v/f.full-5.7*t+3.35*Math.min(.8,t)+3.66*(im.nir(x,z) ?? 0)/f.bright+2.64*Math.min(.4,rough(x,z,l))+.86*Math.max(-.2,Math.min(.4,v-f.floor))-2.85;
+    return 1/(1+Math.exp(-s));
+  };
   const a=anchorOf(tile.origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a);
   for (let v=Math.floor(v0/spacing)*spacing;v<v1;v+=spacing) for (let u=Math.floor(u0/spacing)*spacing;u<u1;u+=spacing) {
     const h=hashPoint(u,v,11),[px,pz]=fromAnchor(u+(h%100)/100*spacing,v+((h>>>8)%100)/100*spacing,a);
@@ -421,12 +430,14 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
         l>bright*.71 && rough(px,pz,l)<.14) continue;
     if (!wood && tile.region?.arid && green<.16 && l>bright*.6) continue;
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
-    const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
-    if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;
+    const sure=photo?crown(px,pz,green,l):0,open=photo?sure<.5:green<.1 || l>bright*.86;
+    const closed=wood?photo?sure>.25:green>-.02:(photo?!open:green>.12 && l>bright*.5 && l<bright*1.3) && !homes(px,pz) && rough(px,pz,l)>.085;
+    if (closed?(h>>>17)%100>44:open) continue;
     // Evergreens are as common in a far wood as in the near one that takes its place: what the land cover says, else the region's share.
     // This picture is too coarse to tell one crown's kind, and a guess of "hardly" would count as evidence against every conifer.
     const stand=wood===LEAF.needleleaved?1:wood===LEAF.broadleaved?0:homes(px,pz)===2?null:tile.evergreen?.(px,pz) ?? null;
-    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || green>.2 || stand!=null,stand});
+    // Crowns as wide as the tiles' own: half of 1 300 between 3.3 and 5.8 m, one in ten over 7.
+    out.push({x:px,y:heightAt(px,pz),z:pz,radius:photo?(closed?3.4:2.6)+(((h>>>5)%100)/100)**1.45*4.6:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || (photo?sure>.8:green>.2) || stand!=null,stand});
   }
   return out;
 }

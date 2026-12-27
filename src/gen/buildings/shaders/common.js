@@ -173,9 +173,9 @@ material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
 #include <lights_fragment_maps>
 }`)
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-${COVERS?'gAO*=porchShare(vWPos,gN,localBox);':''}
+${COVERS?'float porchSees=porchShare(vWPos,gN,localBox);gAO*=porchSees;':''}
 reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
-reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
+reflectedLight.indirectDiffuse*=gAO${COVERS?'*porchGlow(porchSees,diffuseColor.rgb)':''};reflectedLight.indirectSpecular*=gAO;
 ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
 ${look.has('shade')?SHADE:''}// (What a room gets of the day is read next: it must know of the hidden sky.)
 ${afterLights}`);
@@ -238,7 +238,7 @@ float brickJoint(vec2 p,vec2 w,float seed) {
 vec3 brickwork(vec2 p,vec2 fw,vec3 wall,float seed,out float joint,out float sunk) {
   vec2 w=fw/BRICKS;
   float load=bHash(vec2(seed*151.,2.)),mason=bHash(vec2(seed*83.,6.)),lime=smoothstep(.36,.55,dot(wall,vec3(.333)));   // lime: painted over, joints and all
-  float apart=mix(.26,.66,load)*(1.-.85*lime),burnt=max(0.,bHash(vec2(seed*47.,8.))-.45)*.25*(1.-lime);
+  float apart=mix(.22,.5,load)*(1.-.85*lime),burnt=max(0.,bHash(vec2(seed*47.,8.))-.45)*.2*(1.-lime);
   vec3 mortar=mix(mason<.88?vec3(.46,.42,.36):vec3(.15,.145,.14),wall*1.25,lime>.5?.9:mason<.5?.12:mason<.88?.55:.1);
   vec3 base=max(wall*.3,(wall-.13*mortar)/.87)*(1.+.38*burnt);
   // Bricks are told apart as long as a pixel is no taller than one; where it takes in part of the next course it has that much of its light.

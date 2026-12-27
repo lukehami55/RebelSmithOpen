@@ -184,4 +184,11 @@ float porchShare(vec3 p,vec3 n,vec4 box) {
   // As high as the ceiling, .21 over the beam's foot. The roof itself lies in the open, and so does the face of the beam.
   return mix(1.,share,fade*t.a*smoothstep(-.32,-.23,rise-1.5*smoothstep(.2,.5,n.y)-.4*(1.-smoothstep(.2,.6,deep))));
 }
+// Pale walls, floor and ceiling throw light at one another, and it takes their colour: what comes back again and again in a corner of this paint (Jimenez 2016),
+// half of it, for a porch is open in front. White boards behind a deep porch keep .17 of the light and brick .1, not .08 both.
+vec3 porchGlow(float share,vec3 paint) {
+  if (share>.995) return vec3(1.);
+  vec3 c=min(paint,vec3(.85)),all=((share*(2.0404*c-.3324)-(4.7951*c-.6417))*share+2.7552*c+.6903)*share;
+  return mix(vec3(1.),max(vec3(1.),all/max(share,.01)),.5);
+}
 `;
