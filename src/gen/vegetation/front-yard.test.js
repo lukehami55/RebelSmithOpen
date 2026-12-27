@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {regionAt} from '../../core/region.js';
 import {planFrontYards,rowOf} from './front-yard.js';
+import {FORM_SIZE} from './species.js';
 
 // A street with its walk along z=100..112, homes fourteen metres back from it, their drives beside them.
 const homes=Array.from({length:12},(_,k)=>({cx:20+k*18,cz:77,ring:[[13+k*18,72],[27+k*18,72],[27+k*18,82],[13+k*18,82]]}));
@@ -34,4 +35,10 @@ test('hedge, fence and clump are told apart',()=>{
   assert.ok(rowOf(line(12,2)).hedge);
   assert.ok(rowOf(line(12,1)).thin);
   assert.equal(rowOf(line(4,4)),null);
+});
+test('the gutter along a wall is no hedge, and a hedge before windows stays under the sill',()=>{
+  const row=h=>{const cells={bounds:[0,0,256,256],cols:256,rows:256,brush:new Uint8Array(65536),car:new Uint8Array(65536),rise:new Uint8Array(65536)};for (let x=32;x<44;x++) for (const z of [83,84]) {cells.rise[z*256+x]=h;cells.brush[z*256+x]=3;}return plan(cells).pieces.filter(p=>p[0]==='hedge');};
+  assert.equal(row(23).length,0);
+  const low=row(13);
+  assert.ok(low.length>5 && low.every(p=>p[3].sy*FORM_SIZE.hedge[0]<1.05));
 });

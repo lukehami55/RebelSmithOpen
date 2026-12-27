@@ -31,6 +31,7 @@ const BIG={
 };
 const bigOf=r=>r.arid?BIG.dry:r.biome==='northwest'?BIG.wet:BIG[bookOf(r).name];
 const TALL=8; // metres: a tree with room for shrubs beneath
+const EAVES=2.4,UNDER=15,SILL=.95; // metres from a wall within which the edge of its roof is met, decimetres to which what is met there is a plant, and a window's sill
 const SIGHT=13; // metres from a street or its walk: beyond lies a back garden
 const SEEN=1.5; // returns to the square metre from which on the laser finds most shrubs
 
@@ -61,12 +62,13 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
   const cells=tile.lidar?.vehicles?.rise?tile.lidar.vehicles:null,seen=cells && tile.lidar.stats?.density>=SEEN;
   for (const p of cells?measured():[]) {
     const x=p.x ?? p.a[0],z=p.z ?? p.a[1],random=rng(hashPoint(...fixedOf(x,z,tile.origin),173)),region=localRegion(tile,x,z);
-    if (p.hedge) hedge(p,bookOf(region).hedge);
+    // Before windows a hedge is kept under the sill.
+    if (p.hedge) hedge(site.roofAt((p.a[0]+p.b[0])/2,(p.a[1]+p.b[1])/2)<4?{...p,height:Math.min(p.height,SILL)}:p,bookOf(region).hedge);
     else if (p.height>=2.5 && p.radius<Math.min(1,p.height*.3)) {
       // Dark columns are planted by the wall; as narrow a thing out on the lawn is a young trunk, a lamp or a pole.
-      if (!region.arid && site.roofAt(x,z)<3) column(random,region,x,z,p.height);
+      if (!region.arid && site.roofAt(x,z)<4) column(random,region,x,z,p.height);
     }
-    else if (!(p.height>=2.7 && p.radius>.9 && random()<.8 && tree(random,region,x,z,p.height+.3,p.radius))) shrub(random,weighted(random,bigOf(region)),x,z,p);
+    else if (!(p.height>=2.7 && p.radius>.9 && random()<.8 && tree(random,region,x,z,p.height+.3,p.radius))) shrub(random,weighted(random,bigOf(region)),x,z,site.roofAt(x,z)<EAVES+.6?{...p,height:Math.min(p.height,1.2)}:p);
   }
   for (const f of tile.buildingPlan.frontage) {
     const b=tile.buildingPlan.byId?.get(f.id),door=f.door ?? f.doors?.[0] ?? f.garage;
@@ -134,11 +136,12 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
     const {bounds:[x0,z0],cols,rows,brush,car,rise}=cells,found=[],mark=new Set(),mown=mownOf(tile.vectors,tile.bounds),street=streetBy(tile);
     if (!mown) return found;
     // Green, and nobody's crown. Under a tall tree what ends below two and a half metres with nothing over it before the boughs begin is a
-    // shrub; what is narrow and higher there is a trunk or the tip of a bough.
+    // shrub; what is narrow and higher there is a trunk or the tip of a bough. By a wall the laser meets the gutter some 2.3 m up, a little
+    // outside the mapped outline and as long and even as a hedge: there only what ends well below it is a plant.
     const grows=k=>{
       if (rise[k]<7 || mark.has(k)) return false;
-      const x=x0+k%cols+.5,z=z0+Math.floor(k/cols)+.5;
-      return inTile(x,z) && street(x,z) && mown.home(x,z)>0 && site.open(x,z) && site.roofAt(x,z)>=1.2 && site.roofAt(x,z)<15 &&
+      const x=x0+k%cols+.5,z=z0+Math.floor(k/cols)+.5,wall=site.roofAt(x,z);
+      return inTile(x,z) && street(x,z) && mown.home(x,z)>0 && site.open(x,z) && wall>=1.2 && wall<15 && !(wall<EAVES && rise[k]>UNDER) &&
         !stand.some(x,z,(c,d)=>c.height>TALL && rise[k]<=24?d<1:d<c.radius+(c.height>5?1:.4));
     };
     for (let k0=0;k0<rise.length;k0++) {

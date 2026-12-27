@@ -43,8 +43,8 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
   const set=([form,r,h,vary,tint],x,z,k=1,more={})=>{
     if (left<=0 || !site.free(x,z,Math.min(.5,r*k*.7),.3)) return false;
     left--;
-    const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1))*(h>.6?lush*(1+loose*(random()-.42)):1),wide=h>.6?Math.sqrt(lush):1;
-    put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:h*c/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
+    const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1))*(h>.6?lush*(1+loose*(random()-.42)):1),wide=h>.6?Math.sqrt(lush):1,most=hand==='clipped'?.95:hand==='layered'?1.15:9; // shorn under the sill
+    put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:Math.min(h*c,Math.max(most,h))/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
     return true;
   };
   // Planting often turns the corner: a shrub or three along the side wall, from its street end.
