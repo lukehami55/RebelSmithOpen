@@ -24,14 +24,13 @@ SKIES={
  'white':('mud_road',1.4,(1.0,1.0,1.0),(1.02,1.0,.9),1),
  # a second day of the same kind (sky-kinds.js takes one or the other)
  'broken2':('farm_field',.42,(.85,1.03,1.05),(.97,1.0,1.0),1),
- 'broken1':('sunflowers',1.04,(.80,.98,1.22),(.98,.98,1.09),1),
  'high2':('aristea_wreck',.48,(1.5,1.3,1.0),(.97,1.0,1.0),1),
  'grey2':('citrus_orchard_road',.55,(1.0,1.0,1.0),(1.0,1.0,1.0),1),
 }
 # low cloud at sunset and with holes in it, made a grey day's: how much of its colour is drawn out
-DRAIN=dict(grey2=.85,broken1=.6)
+DRAIN=dict(grey2=.85)
 # cloud that is made to tell dark from light more than its picture does (relief, sky-kinds.js) shows the blocks of a coarse file
-FINE=dict(grey1=96,grey2=93,broken1=92,broken2=92)
+FINE=dict(grey1=96,grey2=93,broken2=92)
 # a sun just over the horizon leaves a smear on the cloud before it: the same rows from so many degrees beside it are laid over that
 BESIDE=dict(grey2=-32)
 # how much of the wide difference between its bright side and its dark one is taken out before the highlights are rolled off: else the cloud
@@ -40,14 +39,14 @@ LEVEL=dict(grey2=.8)
 # a hole as wide as a street's whole view would leave it a blank sky, and toward the sun a broken sky has only small dark clouds before a pale one:
 # cloud from elsewhere is laid over it, with a wide soft edge (middle: degrees round from the sun, degrees up; half its width and height; how far
 # round the cloud is taken from; seen from how much further off, and turned about: else the same clouds stand there twice)
-HOLE=dict(grey2=(30,21,36,12,-115,1,0),broken1=(0,10,48,30,72,1.2,0),broken2=(0,12,46,28,62,1.5,1))
+HOLE=dict(grey2=(30,21,36,12,-115,1,0),broken2=(0,12,46,28,62,1.5,1))
 # the same field of cloud seen from further off, by so much: a street shows the lowest fifteen degrees of the sky, and there the panorama has only
 # single small clouds; the great joined ones with their torn bright rims hang far above it. Cloud lies on a level, so nothing is bent by it
-FIELD=dict(broken1=2.4,broken2=2.4)
+FIELD=dict(broken2=2.4)
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
 # with cloud about, the air between is damp and paler
-PALE=dict(broken1=(.84,.92,.95),fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
+PALE=dict(fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 
