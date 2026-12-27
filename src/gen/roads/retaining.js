@@ -149,9 +149,13 @@ export function gradeWalls(walls,out,{bounds:[w,n],side,step}) {
       const x=w+i*step,z=n+j*step,hit=nearest(line,x,z,segs);
       if (!hit) continue;
       const {d,q}=hit,k=d<0?(1-smooth(q.low,q.low+FADE,-d))*q.hold:(1-smooth(q.high+4,q.high+4+FADE,d))*q.taper;
-      if (k<=0) continue;
       const target=d<0?q.yLow:q.yHigh-stepOf(q,d),o=j*side+i;
-      out[o]+=(target-out[o])*k;
+      if (k>0) out[o]+=(target-out[o])*k;
+      // Where the wall runs out the bank it held comes down, and its foot stays off the pavement: it climbs from a metre behind the line.
+      if (d>=0 && q.taper<1 && q.hold>0) {
+        const bank=q.yLow+(q.yHigh-q.yLow)*Math.min(1,Math.max(0,d-1.2)/Math.max(.8,q.high-2.2));
+        if (out[o]>bank) out[o]+=(bank-out[o])*(1-q.taper)*q.hold;
+      }
     }
   }
 }
