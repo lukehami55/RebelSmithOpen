@@ -29,7 +29,7 @@ SKIES={
  'grey2':('citrus_orchard_road',.55,(1.0,1.0,1.0),(1.0,1.0,1.0),1),
 }
 # low cloud at sunset and with holes in it, made a grey day's: how much of its colour is drawn out
-DRAIN=dict(grey2=.85)
+DRAIN=dict(grey2=.85,broken1=.6)
 # cloud that is made to tell dark from light more than its picture does (relief, sky-kinds.js) shows the blocks of a coarse file
 FINE=dict(grey1=96,grey2=93,broken1=92,broken2=92)
 # a sun just over the horizon leaves a smear on the cloud before it: the same rows from so many degrees beside it are laid over that
@@ -47,7 +47,7 @@ FIELD=dict(broken1=2.4,broken2=2.4)
 # what a camera makes of blue sky, beside the panorama
 DEEP=(.56,.86,1.14)
 # with cloud about, the air between is damp and paler
-PALE=dict(broken1=(.7,.92,1.08),fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
+PALE=dict(broken1=(.84,.92,.95),fair=(.78,.94,1.06),high=(.66,.9,1.1),broken=(.7,.92,1.08),veil=(.68,.9,1.08),broken2=(.7,.92,1.08),high2=(.66,.9,1.1),grey2=(1,1,1))
 LUM=np.array([.2126,.7152,.0722],np.float32)
 step=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
 
