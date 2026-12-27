@@ -93,7 +93,8 @@ export function pavementState({state=0,cls,name='',pave=null,rural=false}) {
   const level=asphaltLevel({state,name,pave,rural}),any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.4:.24;
   const at=name?luck(name,'cracks'):.5,cracked=at>=any?0:at>=any*worst?1:at<any*worst*(COLD.has(state)?.6:.3)?3:2;
   // The great roads are painted anew every year or two.
-  const faded=clamp(1.1*(level-.42)+(cracked>1?.3:0)+.5*(name?luck(name,'paint'):.4)-.1,0,1)*(CLASS[cls]<2?.4:1);
+  // Nor is paint taken for old where only luck says so: most lines in photographs are sharp. Whole wear is for a road the inventory calls worn.
+  const old=pave?.worn || pave?.year && pave.year<2012,faded=clamp(1.1*(level-.42)+(old && cracked>1?.3:0)+.5*(name?luck(name,'paint'):.4)-.1,0,1)*(CLASS[cls]<2?.4:1)*(old?1:.45);
   return {cracked,faded,worn:level};
 }
 

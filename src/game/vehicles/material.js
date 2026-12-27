@@ -79,7 +79,11 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #ifndef WHEEL
       transformed=wearCrush(transformed,aEdge,aWear);
       #endif
-      vDist=distance((modelMatrix*instanceMatrix)[3].xyz,uViewer);
+      vec3 centre=instanceMatrix[3].xyz;
+      #ifdef WHEEL
+      if (aPaint.w<0.) {centre=aWear.xyz;vWear.xyz=vec3(0.);}
+      #endif
+      vDist=distance((modelMatrix*vec4(centre,1.)).xyz,uViewer);
       vStand=aPaint.w<0.?aPaint.w:floor(aPaint.w)/256.;
       float kind=aSurf.z,blink=smoothstep(-.25,.25,sin(uTime*8.6));
       // Optional work fittings share the lamp tag channel and body draw.
