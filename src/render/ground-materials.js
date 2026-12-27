@@ -694,9 +694,9 @@ const RIM=/* glsl */`
       if (!loose && f<1. && wide<.35) {
         // (The map of edges is half a metre to a cell and says a fifth of a metre at the very edge.)
         float rim=seasonEdge-.18;
-        float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),where=smoothstep(.3,.5,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),bad=max(.35,poor)*where,reach=.2+.5*bad; // it ends before the painted line; beyond that the lane sheet cracks the road. (Nothing holds the rim of a young mat either: that breaks first)
+        float away=(1.-smoothstep(.12,.35,wide))*(1.-smoothstep(70.,130.,range)),where=smoothstep(.3,.5,gNoise(n*.083+61.)*.7+gNoise(n*.31+4.)*.3),bad=max(.35,poor)*where,reach=.3+.6*bad; // it ends before the painted line; beyond that the lane sheet cracks the road. (Nothing holds the rim of a young mat either: that breaks first)
         float net=min(abs(gNoise(n*2.3+gNoise(n*5.1)*.3)-.5)/2.3,abs(gNoise(n*3.7+17.)-.5)/3.7);
-        near*=1.-.6*away*bad*(1.-smoothstep(reach*.6,reach,rim))*(1.-smoothstep(.0022,.0045+wide*.55,net))*min(1.,.02/max(wide,.004));
+        near*=1.-.78*away*where*mix(.6,1.,poor)*(1.-smoothstep(reach*.6,reach,rim+.3*(gNoise(n*1.3+7.)-.5)))*(1.-smoothstep(.003,.006+.009*gNoise(n*1.7+23.)+wide*.55,net))*min(1.,.03/max(wide,.004));
         float gone=max(.5,poor)*where*(.6*smoothstep(.38,.66,gNoise(n*.55+2.)*.65+gNoise(n*1.9+9.)*.35)+.2*(gNoise(n*6.1+3.)-.5)+.11*(gNoise(n*17.+5.)-.5));
         lay=max(lay,(1.-smoothstep(gone-soft,gone+soft,rim))*step(.02,gone)*away);
         // The broken face of the mat is black, two fingers high and in its own shade.
