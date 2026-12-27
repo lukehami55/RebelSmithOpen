@@ -165,7 +165,7 @@ export function fitForged(S,spec,form,detail,own) {
   const near=detail==='near',[ahead,behind]=spec.place;
   if (detail==='low') { // from 110 m on: a plate is a pale spot, the light bar a bar
     for (const [y,z,dir] of [[ahead,own.plates[0]+.03,1],[behind,own.plates[1]-.03,-1]]) S.face([[-.152*dir,y-.076,z],[.152*dir,y-.076,z],[.152*dir,y+.076,z],[-.152*dir,y+.076,z]],M.plate,dir>0?LIGHT.front:0);
-    if (spec.lightbar) lightbar(S,spec,form.top,true);
+    if (spec.livery==='police') lightbar(S,spec,form.top,true);
     return;
   }
   plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
@@ -174,7 +174,7 @@ export function fitForged(S,spec,form,detail,own) {
     for (let v=0;v<S.count;v++) {const x=Math.abs(S.p[v*3]),z=S.p[v*3+2];if (x>.12 && x<.6 && z>spec.back[0] && z<spec.screen[1]) roof=Math.max(roof,S.p[v*3+1]);}
     luggage(S,spec,form,null,near,roof || undefined);
   }
-  if (spec.lightbar) {lightbar(S,spec,form.top,false);pushBar(S,spec);}
+  if (spec.livery==='police') {lightbar(S,spec,form.top,false);pushBar(S,spec);}
   if (own.stop) S.box(-.15,own.stop[0]-.012,own.stop[1]-.02,.15,own.stop[0]+.012,own.stop[1]+.03,[.1,.004,.005,0,.2,.05],LIGHT.stop);
   if (!near || !own.wind) return;
   const [wz,wy,lean,curve,bow]=own.wind,glass=(x,y,lift)=>[x,y+lift*.6,wz-(y-wy)*lean+.1*(y-wy)*(1.62-y)*curve-bow*(x/.72)**2+lift*.8,0,.62,.78];

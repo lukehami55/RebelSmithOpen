@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {forgedBody,forgedOf,readForged} from './forged.js';
+import {COAT_FILE,SIDE_FILE,forgedBody,forgedOf,readForged} from './forged.js';
 import {buildBody,SPECS} from './bodies.js';
 import {LIGHT} from './shell.js';
 import {splitDoor} from './doors.js';
@@ -10,10 +10,10 @@ const file=readFileSync(new URL('../../../public/assets/game/cars-r9.bin',import
 const TYPES=Object.keys(head);
 const extent=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) if (s.s[v-k+2]<12) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
 
-test('the file holds twelve bodies and stays small',()=>{
-  assert.deepEqual(TYPES.toSorted(),['cuvl','cuvm','cuvs','hatch','minivan','pickup','pickupn','schoolbus','sedan','sedann','suv','van']);
-  assert.ok(file.length<1.45e6,`${file.length} bytes`);
-  assert.equal(forgedBody('truck','near'),null);
+test('the file holds fifteen bodies and stays small',()=>{
+  assert.deepEqual(TYPES.toSorted(),['ambulance','bus','cuvl','cuvm','cuvs','hatch','minivan','pickup','pickupn','schoolbus','sedan','sedann','suv','truck','van']);
+  assert.ok(file.length<1.7e6,`${file.length} bytes`);
+  assert.equal(forgedBody('coupe','near'),null);
 });
 
 for (const type of TYPES) test(`${type}: the forged body fits its numbers, its tiers fit each other, and its door comes off`,()=>{
@@ -27,8 +27,8 @@ for (const type of TYPES) test(`${type}: the forged body fits its numbers, its t
   }
   const a=extent(near);
   // A pickup's step bumper and a bus's stop arm are only on the forged one.
-  assert.ok(Math.abs(a[2][1]-spec.front)<.06 && Math.abs(a[2][0]-spec.rear)<(spec.bed?.17:.06),`length ${a[2]} for ${spec.rear} ${spec.front}`);
-  assert.ok(Math.abs(a[1][1]-spec.height)<.05,`height ${a[1][1]} for ${spec.height}`);
+  assert.ok(Math.abs(a[2][1]-spec.front)<.06 && Math.abs(a[2][0]-spec.front+spec.length)<(spec.bed?.17:.06),`length ${a[2]} for ${spec.length} ${spec.front}`);
+  assert.ok(Math.abs(a[1][1]-spec.tall)<.05,`height ${a[1][1]} for ${spec.tall}`);
   // What swaps at 36 m, at 110 m and at 190 m keeps its outline.
   for (const [s,most] of [[mid,.07],[low,.12],[far,.22]]) {const b=extent(s);for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<most,`axis ${k} ${a[k]} ${b[k]}`);}
   const {door,body}=splitDoor(type);
@@ -66,4 +66,14 @@ test('a roof box stands on the roof there is, and only on tall cars',()=>{
     }
     if (spec.height<1.56) assert.equal(foot,Infinity,type);else assert.ok(Math.abs(foot-roof)<.03,`${type} ${tier}: box at ${foot}, roof at ${roof}`);
   }
+});
+
+test('the pictures have a row for each body that asks for one',()=>{
+  // Both are lossless WebP: 14 bits each of width and height less one, after the signature byte.
+  const size=name=>{const b=readFileSync(new URL('../../../public/assets/game/'+name,import.meta.url));assert.equal(b.toString('latin1',12,16),'VP8L');const v=b.readUInt32LE(21);return [(v&16383)+1,(v>>>14&16383)+1];};
+  for (const [name,part,wide,row] of [[SIDE_FILE,'side',384,128],[COAT_FILE,'coat',1280,288]]) {
+    const [w,h]=size(name),rows=TYPES.filter(t=>forgedOf(t)[part]).map(t=>forgedOf(t)[part][0]);
+    assert.equal(w,wide);assert.deepEqual(rows.toSorted((a,b)=>a-b),Array.from({length:h/row},(_,k)=>k));
+  }
+  for (const type of ['schoolbus','bus','truck','ambulance']) assert.ok(forgedOf(type).coat);
 });

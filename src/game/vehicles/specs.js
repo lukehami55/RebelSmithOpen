@@ -5,6 +5,7 @@
 //   screen windscreen foot and head (z); back: rear glass head and foot (z), or null
 //   end    rearmost point, boxes and frames included; tall: its highest
 //   panes  side windows [z rear, z front]; their shape follows the belt and the roof
+//   glow   where a long way off its lamps shine: head [metres out, up], tail [out, up]; without it, at .36 of the width
 //   arm    a school bus's stop arm: the line it swings about [x, z]
 //   flank  the side below the shoulder: [share of the way up from the sill, metres in from the widest]
 //   prow, stern  how far the nose and the tail stand back at each height [y, metres]: bumpers forward, grille and hatch behind them
@@ -55,9 +56,9 @@ export const SPECS={
     top:[[-2.933,1.099],[-2.923,1.392],[-2.883,1.8],[-2.863,2.392],[-1.821,2.448],[.159,2.428],[.379,2.412],[.559,2.38],[.689,2.342],[.899,2.248],[1.149,2.046],[2.049,1.188],[2.431,1.06],[2.547,.994],[2.62,.925]],
     belt:[[-2.933,1.099],[-2.633,1.227],[-1.783,1.231],[0,1.231],[1.995,1.183],[2.2,1.079],[2.62,.925]],
     screen:[1.995,.615],back:null,panes:[[.585,1.77]],rearCut:0,light:[.772,1.055],tail:[.97,1.478],glass:[1.995,.615,-2.833,-2.833],bow:.265}),
-  truck:D({length:7.5,width:2.1,height:2.32,front:3.02,rear:-.1,axles:[2.2,-2.3],radius:.41,track:1.78,mass:4600,wheel:'steel',clear:.36,cargo:[-4.45,.5,2.42,3.28],tumble:.88,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.86,1.06],Y:[.86,1.06],z:.22,S:[.9,1.05]},mouth:[.56,.58,.8,1.08],intake:[.4,.42,.5,.58],place:[.55,0],bumper:[.42,.7],
-    top:[[-.1,2.2],[-.07,2.27],[.1,2.31],[.8,2.32],[1.2,2.29],[1.42,2.2],[2.2,1.42],[2.3,1.38],[2.62,1.32],[2.86,1.2],[2.97,1.07],[3.02,.9]],
-    belt:[[-.1,1.36],[.8,1.36],[1.7,1.32],[2.4,1.22],[3.02,.9]],
+  truck:D({glow:[.78,.95,1.05,.91],length:7.573,width:2.1,height:2.32,front:3.143,rear:-.1,axles:[2.25,-2.25],radius:.41,track:1.9,mass:4600,wheel:'steel',clear:.36,cargo:[-4.4,.47,2.43,3.27],tumble:.88,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.86,1.06],Y:[.86,1.06],z:.22,S:[.9,1.05]},mouth:[.56,.58,.8,1.08],intake:[.4,.42,.5,.58],place:[.62,.92],bumper:[.42,.7],
+    top:[[-.1,2.2],[-.07,2.27],[.1,2.31],[.8,2.32],[1.2,2.29],[1.42,2.2],[2.2,1.42],[2.3,1.38],[2.62,1.32],[2.86,1.2],[3.08,1.07],[3.143,.9]],
+    belt:[[-.1,1.36],[.8,1.36],[1.7,1.32],[2.4,1.22],[3.143,.9]],
     screen:[2.16,1.46],back:null,panes:[[.72,1.92]],rearCut:0,light:[.88,1.06],tail:[.6,.8],glass:[2.18,1.5,.2,.1]}),
   minivan:D({length:5.16,width:1.956,height:1.756,front:2.45,rear:-2.71,axles:[1.51,-1.51],radius:.36,track:1.724,mass:2030,wheel:'multi',wheels:['multi','split','cap'],clear:.19,tumble:.621,taper:[.17,.85,.08,.5],grille:'mesh',seats:3,flank:SLAB,trim:'bright',slide:true,
     top:[[-2.71,1.006],[-2.696,1.212],[-2.53,1.568],[-2.518,1.67],[-2.108,1.714],[-1.488,1.75],[-.558,1.756],[.002,1.74],[.402,1.7],[.662,1.636],[.892,1.51],[1.732,.98],[1.924,.938],[2.348,.884],[2.438,.826],[2.45,.738]],
@@ -74,13 +75,13 @@ export const SPECS={
     lamp:{style:'slim',day:'hook',x:.56,y:[.68,.755],Y:[.67,.785],z:.34,S:[.72,.78]},tails:{x:.5,y:[.81,.95],Y:[.81,.95],z:.1,S:[.84,.93],bars:3},
     mouth:[.5,.54,.56,.75],intake:[.6,.56,.24,.4],gap:[.7,.88,.26,.42],place:[.46,.66]}),
   police:null, // the large crossover in service dress, below
-  ambulance:D({length:6.9,width:2.1,height:2.2,front:2.95,rear:-.2,axles:[2.1,-2.1],radius:.39,track:1.76,mass:5200,wheel:'steel',clear:.3,cargo:[-3.95,.5,2.36,2.78],tumble:.87,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.81,1.0],Y:[.81,1.0],z:.22,S:[.85,.99]},mouth:[.56,.58,.76,1.02],intake:[.4,.42,.48,.56],place:[.55,0],bumper:[.4,.66],livery:'ambulance',lightbar:true,box:'ambulance',fixedPaint:[.8,.8,.79],
-    top:[[-.2,2.08],[-.17,2.15],[0,2.19],[.7,2.2],[1.1,2.17],[1.32,2.09],[2.1,1.35],[2.2,1.31],[2.52,1.25],[2.78,1.13],[2.9,1.0],[2.95,.84]],
-    belt:[[-.2,1.3],[.8,1.3],[1.7,1.25],[2.3,1.15],[2.95,.84]],
+  ambulance:D({glow:[.78,.95,1.05,.52],length:6.896,width:2.1,height:2.2,front:2.893,rear:-.2,axles:[2,-2],radius:.39,track:1.9,mass:5200,wheel:'steel',clear:.3,cargo:[-3.72,.5,2.4,2.633],tumble:.87,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.81,1.0],Y:[.81,1.0],z:.22,S:[.85,.99]},mouth:[.56,.58,.76,1.02],intake:[.4,.42,.48,.56],place:[.57,.74],bumper:[.4,.66],livery:'ambulance',lightbar:true,box:'ambulance',fixedPaint:[.8,.8,.79],
+    top:[[-.2,2.08],[-.17,2.15],[0,2.19],[.7,2.2],[1.1,2.17],[1.32,2.09],[2.1,1.35],[2.2,1.31],[2.52,1.25],[2.78,1.13],[2.86,1.0],[2.893,.84]],
+    belt:[[-.2,1.3],[.8,1.3],[1.7,1.25],[2.3,1.15],[2.893,.84]],
     screen:[2.06,1.36],back:null,panes:[[.62,1.82]],rearCut:0,light:[.83,1.0],tail:[.6,.8],glass:[2.08,1.4,.1,0]}),
-  bus:D({length:11.6,width:2.55,height:3.05,front:5.75,rear:-5.85,axles:[2.95,-2.95],radius:.48,track:2.1,mass:12500,wheel:'freight',clear:.34,tumble:.965,beltIn:.995,taper:[.06,.35,.05,.35],bow:.14,edge:.14,crown:.05,grille:'none',doors:0,livery:'bus',fixedPaint:[.72,.73,.74],bus:true,
-    top:[[-5.85,2.7],[-5.82,2.88],[-5.7,3.0],[-5.3,3.05],[5.2,3.05],[5.5,3.02],[5.62,2.94],[5.72,1.45],[5.75,.8]],
-    belt:[[-5.85,1.35],[5.7,1.35],[5.75,.8]],
+  bus:D({glow:[.9,1.09,1.055,1.18],length:11.642,width:2.55,height:3,front:5.78,rear:-5.862,axles:[3.533,-3.533],radius:.5,track:2.12,place:[.6,.95],mass:12500,wheel:'freight',clear:.34,tumble:.965,beltIn:.995,taper:[.06,.35,.05,.35],bow:.14,edge:.14,crown:.05,grille:'none',doors:0,livery:'bus',fixedPaint:[.72,.73,.74],bus:true,
+    top:[[-5.862,2.66],[-5.83,2.84],[-5.7,2.95],[-5.3,3],[5.2,3],[5.5,2.97],[5.62,2.94],[5.75,1.45],[5.78,.8]],
+    belt:[[-5.862,1.35],[5.7,1.35],[5.78,.8]],
     screen:[5.72,5.6],back:null,panes:[[-5.3,-4.02],[-3.92,-2.64],[-2.54,-1.26],[-1.16,-.66],[.3,1.5],[1.6,2.88],[4.95,5.5]],rearDoor:[-.56,.2],rearCut:0,light:[.72,.9],tail:[1.0,1.5],glass:[5.7,5.4,-5.4,-5.6]}),
   // A modern aero tractor: sloped hood with the fenders in it, raked glass, a roof fairing over the sleeper.
   semi:D({length:7.0,width:2.5,height:3.78,front:3.85,rear:-.15,axles:[2.55,-2.2],radius:.51,track:2.05,mass:8600,wheel:'freight',clear:.42,tractor:true,sleeper:[-.05,.75],tumble:.9,beltIn:.985,taper:[.15,1.9,0,.08],edge:.16,crown:.07,bow:.22,grille:'chrome',doors:1,hitch:-2.0,
@@ -144,7 +145,7 @@ export const SPECS={
     lamp:{style:'square',day:'hook',x:.692,y:[.8,1.172],Y:[.8,1.172],z:.132,S:[.8,1.165]},tails:{x:.852,y:[.958,1.368],Y:[.958,1.368],z:.12,S:[.958,1.368]},
     mouth:[.664,.664,.8,1.18],intake:[.514,.553,.405,.5],bumper:[.44,.73],place:[.61,.655],crown:.03}),
   // The school bus, a bonnet before a ribbed box. In yellow the shader draws its rails; near by it is a whole body of its own (forged.js).
-  schoolbus:D({length:11.04,width:2.5,height:3.02,front:4.344,rear:-6.696,axles:[3.304,-3.304],radius:.497,track:2.087,mass:11200,wheel:'freight',clear:.42,tumble:.965,beltIn:.995,taper:[.12,1.3,.05,.35],bow:.14,edge:.2,crown:.07,grille:'none',doors:0,livery:'bus',fixedPaint:[.83,.4,.006],bus:true,school:true,
+  schoolbus:D({glow:[.76,.95,.78,1.33],length:11.04,width:2.5,height:3.02,front:4.344,rear:-6.696,axles:[3.304,-3.304],radius:.497,track:2.087,mass:11200,wheel:'freight',clear:.42,tumble:.965,beltIn:.995,taper:[.12,1.3,.05,.35],bow:.14,edge:.2,crown:.07,grille:'none',doors:0,livery:'bus',fixedPaint:[.83,.4,.006],bus:true,school:true,
     top:[[-6.696,2.6],[-6.66,2.86],[-6.5,2.98],[-6.1,3.02],[2.45,3.02],[2.68,2.97],[2.8,2.8],[2.92,2.4],[3,1.76],[3.35,1.73],[3.84,1.6],[4.12,1.5],[4.26,1.36],[4.344,.95]],
     belt:[[-6.696,1.6],[2.9,1.6],[3.5,1.42],[4.1,1.28],[4.344,.8]],
     screen:[2.96,2.74],back:null,panes:[[-6.2,-4.86],[-4.76,-3.41],[-3.31,-1.96],[-1.9,-.52],[-.45,.94],[1.0,2.3]],rearCut:0,light:[.88,1.02],tail:[1.09,1.4],glass:[2.96,2.7,-6.5,-6.6],place:[.66,.68],arm:[1.263,1.73]}),
