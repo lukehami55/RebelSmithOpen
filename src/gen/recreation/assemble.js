@@ -2,6 +2,7 @@
 import {stripeCoordinates} from '../golf/mowing.js';
 import {asphaltTone} from '../roads/pavement.js';
 import {FINISHES} from './palette.js';
+import {playWear} from './play-wear.js';
 import {Build,Fabric,Paint} from './builder.js';
 import {buildFence} from './build-fence.js';
 import {buildBorder,buildDock,buildPool} from './build-edges.js';
@@ -64,6 +65,7 @@ export function assemble(recipes,tile) {
     // A thing planned from what one tile alone has read is built by that tile alone, wherever its pieces lie.
     home=recipe.home?own(...recipe.home):null;
     for (const item of recipe.paint) paint.add(item);
+    if (recipe.kind==='playground') playWear(recipe,paint);
     for (const run of home===false?[]:recipe.fences) {
       const runId=`f:${recipe.kind}:${recipe.id}:${recipe.fences.indexOf(run)}`;
       buildFence(run,{build,fabric,tile,whole:home,id:runId,collide:(ring,y0,y1,id)=>colliders.push({type:'prism',kind:'fence',id,material:FENCE_STUFF[run.style] ?? 'metal',ring,y0,y1})});

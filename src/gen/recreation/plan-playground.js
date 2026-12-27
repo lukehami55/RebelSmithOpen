@@ -59,7 +59,7 @@ const MAPPED={climbingframe:'dome',seesaw:'seesaw',springy:'springRider',spring_
   balance_beam:'balanceBeam',roundabout:'spinner',spinner:'spinner',playhouse:'playHouse',monkey_bars:'monkeyBars',
   climbing_net:'netTower',climbing_dome:'dome',boulder:'boulder',musical_instrument:'music'};
 
-export function planPlayground(obs) {
+export function planPlayground(obs,tile) {
   if (obs.measured) return planDeck(obs);
   const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),observed=schemeFor(obs.hues,random());
   // A patch of tan chips beside a shadow is not a brown play roof.
@@ -70,6 +70,18 @@ export function planPlayground(obs) {
   // Pick one activity insert per pad to keep the existing number of instance batches.
   const activity=site&1?'panelTicTacToe':'beadPanel';
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
+  // The surface crosses tiles, but only the tile containing the centre
+  // assembles the set. Its neighbours may have different laser returns.
+  // A second layout there would reserve space for pieces never built.
+  const ground=playSurface(obs,surfaces,access,scheme);
+  // A stable mix of finishes across sites. The seed describes variation,
+  // not the year a particular school bought its equipment.
+  ground.wear=.16+.81*((site>>>7)%101)/100;
+  const metal=hue=>hue?/^(silver|grey|gray|white|metal)$/.test(hue):(site>>>18)%5===0;
+  if (tile?.bounds && obs.home) {
+    const [w,n,e,s]=tile.bounds,[x,z]=obs.home;
+    if (x<w || x>=e || z<n || z>=s) return {...ground,pieces:[],fences:[],placed:[],counts:{}};
+  }
   const slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape);
   const beds=obs.beds?.length?obs.beds:[shape];
   const safe=beds.flatMap(b=>slabs.length?cut(b,...slabs):[b]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
@@ -156,10 +168,15 @@ export function planPlayground(obs) {
       }
       return false;
     }
+    if (kind==='structure' && !wish && !toddler && used<300 && metal(hue)) {
+      // A separate ladder sits 1.59 m behind the top of the chute.
+      if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:2.94,hv:.47,structure:true},zone:[1.2,1],
+        pieces:()=>[{kind:'play.steelSlide',x:x-ux*1.3,z:z-uz*1.3,yaw:yawZ(ux,uz),box:[.36,.62],h:2.16}]}),wish,axes,reach)) return true;
+    }
     if (kind==='structure') {
       for (let size=n,tries=0;size>=2;tries++,size-=tries%3?0:1) {
         const seed=Math.floor(random()*1e9);
-        const s=planStructure({activity,observed:Boolean(wish?.hue),decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
+        const s=planStructure({activity,linked:used>=400 && size>=4,observed:Boolean(wish?.hue),decks:size,aspect:wish?.long?Math.max(1,Math.min(3,wish.long/wish.short)):1.7,toddler,shaded:shade,random:rng(seed),limit:wish?.long && n>3?[Math.max(2.6,wish.long*.6),Math.max(2.6,wish.short*.7)]:null});
         const cu=(s.box.u0+s.box.u1)/2,cv=(s.box.v0+s.box.v1)/2,hu=(s.box.u1-s.box.u0)/2,hv=(s.box.v1-s.box.v0)/2;
         const ok=attempt((x,z,ux,uz)=>{
           return {body:{x,z,ux,uz,hu,hv,structure:true},zone:[1.1,1.1],pieces:()=>structurePieces(s,makeFrame(x,z,ux,uz).shift(-cu,-cv),localScheme)};
@@ -172,10 +189,14 @@ export function planPlayground(obs) {
       for (let bays=n;bays>=(wish?.edge?n:1);bays--) {
         const spec=wish?.kind?{...PLAY.swing,zone:MEASURED}:PLAY.swing,sx=wish?.long?Math.max(.82,Math.min(1.3,wish.long/(3.4*bays))):1;
         const sz=wish?.short?Math.max(.8,Math.min(1.3,wish.short/2.2)):1,hu=spec.hu*bays*sx+.05;
-        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv*sz},travel:wish?.equipment==='swing' || wish?.kind==='swing'?null:{x,z,ux,uz,hu,hv:spec.hv*sz+spec.zone[1]},zone:spec.zone,pieces:()=>Array.from({length:bays},(_,k)=>{
-          const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4*sx,0);
-          return {kind:bays>1 && k===bays-1?'play.swingToddler':'play.swingBay',x:px,z:pz,yaw:yawX(ux,uz),variant:localScheme,sx,sz,box:[1.7*sx,.2*sz],h:2.4,open:true};
-        })}),wish,axes,reach)) return true;
+        if (attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu,hv:spec.hv*sz},travel:wish?.equipment==='swing' || wish?.kind==='swing'?null:{x,z,ux,uz,hu,hv:spec.hv*sz+spec.zone[1]},zone:spec.zone,
+          pieces:()=>Array.from({length:bays},(_,k)=>{
+            const [px,pz]=makeFrame(x,z,ux,uz).at((k-(bays-1)/2)*3.4*sx,0);
+            const pipe=bays>=2 && bays<=3 && (!wish?.seats || hue) && metal(hue);
+            const last=k===bays-1;
+            const kind=pipe?(last?'play.swingPipeEnd':'play.swingPipe'):(bays>1 && last?'play.swingToddler':'play.swingBay');
+            return {kind,x:px,z:pz,yaw:yawX(ux,uz),variant:localScheme,sx,sz,box:[1.7*sx,.2*sz],h:pipe?2.51:2.4,open:true};
+          })}),wish,axes,reach)) return true;
       }
       return false;
     }
@@ -183,7 +204,7 @@ export function planPlayground(obs) {
     const longZ=spec.hv>spec.hu,sx=observed && (!longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.short:wish.long)/(spec.hu*2))):1;
     const sz=observed && (longZ || wish.short)?Math.max(.78,Math.min(1.35,(longZ?wish.long:wish.short)/(spec.hv*2))):1;
     if (observed && longZ) axes.reverse();
-    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu*sx,hv:spec.hv*sz},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),variant:localScheme,sx:k*sx,sz:k*sz,box:[spec.hu*.8*sx,spec.hv*.8*sz],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
+    return attempt((x,z,ux,uz)=>({body:{x,z,ux,uz,hu:spec.hu*sx,hv:spec.hv*sz},zone:spec.zone,pieces:()=>[{kind:'play.'+kind,x,z,yaw:yawX(ux,uz),extra:kind==='dome' && metal(hue)?-2:undefined,variant:localScheme,sx:k*sx,sz:k*sz,box:[spec.hu*.8*sx,spec.hv*.8*sz],h:kind==='boulder'?1.1:1.4,open:!/spinner|boulder|playHouse/.test(kind),r:/springRider|seesaw/.test(kind)?.35:0}]}),wish,axes,reach);
   }
 
   const counts={};
@@ -210,6 +231,11 @@ export function planPlayground(obs) {
     if (!fits(body,[1.2,1])) continue;
     placed.push({...body,zone:[1.2,1]});
     const x=slide.x-ux*(length/2+.6),z=slide.z-uz*(length/2+.6),yaw=yawZ(ux,uz),variant=schemeSlot(hue,2,scheme),id='slide'+placed.length;
+    if (width<=1 && length>=3.6 && length<=5.2 && metal(hue)) {
+      pieces.push({kind:'play.steelSlide',x:x+ux*.6,z:z+uz*.6,yaw,sx:width/.72,sz:length/4.18,sy:height/2.16,id,box:[width/2,.61],h:height});
+      note('structure');
+      continue;
+    }
     const chute=width>1.05?'slideDouble':length>4.7?'slideBanked':length>3.6?'slideWave':'slideStraight';
     pieces.push({kind:'play.posts',x,z,yaw,sy:height+1,variant,id},{kind:'play.deck',x,z,yaw,dy:height,box:[.6,.6],h:height,id,variant},
       {kind:'play.'+chute,x:x+ux*.6,z:z+uz*.6,yaw,sx:width/(chute==='slideDouble'?1.3:chute==='slideBanked'?.94:.72),sz:length/2.5,sy:height/1.2,variant,id},
@@ -361,6 +387,12 @@ export function planPlayground(obs) {
       if (run) fences.push(run);
     }
   }
+  for (const p of pieces) if (p.kind.startsWith('play.')) p.extra ??= -ground.wear;
+  return {...ground,pieces,fences,placed,counts};
+}
+
+function playSurface(obs,surfaces,access,scheme) {
+  const {shape}=obs,ring=shape.outer;
   // Zones in order, each minus those before it, so the surfaces are a partition.
   const regions=[],zones=[];
   for (const z of surfaces) {
@@ -372,6 +404,8 @@ export function planPlayground(obs) {
   }
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.paved ?? obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
-    scheme,placed,counts,level:true,outline:shape,home:obs.home};
+  const borders=obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access,
+    chips:surfaces.some(z=>z.shape===b && /^woodchips/.test(z.finish))})):[{ring,style,access,chips:/^woodchips/.test(obs.finish)}];
+  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? [],obs.origin),borders,
+    scheme,level:true,outline:shape,home:obs.home};
 }

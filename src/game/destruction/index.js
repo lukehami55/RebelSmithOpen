@@ -215,7 +215,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         move(c,k) {
           // Standing things go over about their foot; what is thrown goes as far as the blow was hard.
           const h=c.c[1]-base,q=near(c.c),go=h*(net?.75:.55)*(push>1.5?1:.35)+push*q*.16*(.4+k());
-          return {x:c.c[0]+dx*go+(k()-.5)*(.25+push*.05),z:c.c[2]+dz*go+(k()-.5)*(.25+push*.05),start:how.delay ?? k()*.05+(1-q)*.05,vy:push*q*.22*k(),spin:net?0:push>6?.8*q:.1,lean:.7,sink:.05,bulk:.6};
+          return {x:c.c[0]+dx*go+(k()-.5)*(.25+push*.05),z:c.c[2]+dz*go+(k()-.5)*(.25+push*.05),start:how.delay ?? k()*.05+(1-q)*.05,vy:push*q*.22*k(),spin:net?0:push>6?.8*q:.1,lean:.7,sink:.05,
+            // A net that lies down is no thicker than its wire: counted by its box it made a mound of half a metre, and the car that broke the fence flew off it.
+            bulk:net?.02:.6};
         }}),hold)));
       thudLater(byMatter,cx,base,cz,clamp(3+top-base,3,8),.25);
     }

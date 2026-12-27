@@ -1,6 +1,7 @@
 // Loads sources and runs every generator for one tile at a time.
 import {setRoadLook} from '../core/roadlook.js';
 import {TileSource,tileBounds} from '../data/tile-source.js';
+import {schoolKeys,schoolPoints,visitSchools} from '../data/school-points.js';
 import {geoBounds} from '../data/geography.js';
 import {attachPhotos,servePhotos,setImageryFocus} from '../data/imagery.js';
 import {attachNet} from '../data/net.js';
@@ -29,6 +30,7 @@ import {createScoutStats,startScoutStats} from './scout-stats.js';
 
 // Set by the page: workers cannot know where the app is served from.
 let assetBase=new URL('assets/',self.location.origin).href,options={};
+let schools=null;
 let source,jobs=new Map(),photoScout=false;
 // The scout's load for tools (scout-stats.js): its serving ports are counted, and a reading goes to the page every second.
 let scoutStats=null;
@@ -68,9 +70,15 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     let t=performance.now();
     const lag0=[lagSum,lagN];
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
+    const visit=schools,keys=visit?schoolKeys(tileBounds(tx,tz),origin):[];
+    visit?.warm(keys);
     const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options).catch(()=>({}));
     controller.signal.throwIfAborted();
-    if (packet) {
+    // A cached neighbour supplies its version's cells. If a cell was
+    // already unavailable this visit, rebuild without it everywhere.
+    if (packet && (!visit || (await visit.take(keys,packet.schoolCells)).every(([,data])=>data))) {
+      controller.signal.throwIfAborted();
+      delete packet.schoolCells;
       mark('cache');
       at.done=Math.round(performance.timeOrigin+performance.now());
       Object.assign(packet,{epoch,trace:at,work:work(),mend:Boolean(mend)});
@@ -98,6 +106,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     // How the photographs were read here: the slowest block's waits for its lock, the shared store and the decoding.
     for (const b of tile.imageBlocks ?? []) for (const [k,v] of Object.entries(b?.took ?? {})) timing[`photo ${k}`]=Math.max(timing[`photo ${k}`] ?? 0,v);
     stage('evidence');
+    const settled=visit?.take(keys);
     tile.lidar=null;
     tile.buildingPlan=null;
     tile.stage=stages;
@@ -121,6 +130,9 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     }
     still();
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
+    const schoolCells=settled?await settled:[];
+    controller.signal.throwIfAborted();
+    if (tile.lidar?.vehicles) tile.schools=schoolPoints(schoolCells,tile.bounds,origin);
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
     building.set(controller,{key,epoch});
     await turns.take(job);
@@ -190,7 +202,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
       message.staged=true;
     }
     const buffers=transferables([out.meshes,out.instances,index,solid,out.cover]);
-    cache.deliver(db,source.map.releaseName,origin,options,message,buffers,turns.player);
+    cache.deliver(schoolCells.every(([,data])=>data)?db:null,source.map.releaseName,origin,options,message,buffers,turns.player,schoolCells);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'failed',mend:Boolean(mend),epoch,key,message:String(error.stack ?? error),work:work()});
   } finally {
@@ -320,5 +332,7 @@ self.onmessage=({data})=>{
   else if (data.type==='release') {const n=held.size;held.clear();postMessage({type:'released',tiles:n});}
   else if (data.type==='lidarClient') serveLidar(served('lidar',data.port),lidarSource,turns);
   else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
-  else if (data.type==='reset') {assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+  else if (data.type==='reset') {
+    schools=data.schoolEpoch==null?null:visitSchools(data.schoolEpoch);
+    assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

@@ -111,7 +111,7 @@ export class Paint {
     this.p.push(x,h+lift,z);this.n.push(nx/l,2*e/l,nz/l);this.c.push(root(c[0]),root(c[1]),root(c[2]));this.t.push(wear,thin);
     return this.p.length/3-1;
   }
-  line({points,width=.05,color='white',wear=0,coarse=false,fine=false}) {
+  line({points,width=.05,color='white',wear=0,coarse=false,fine=false,recess=null}) {
     const c=PAINT[color] ?? color,list=points.length>2 && !coarse?points.map((p,i)=>direction(points,i)):samples(points,coarse?6:fine?8:3).map(s=>[s.x,s.z,s.dx,s.dz]);
     const dense=[];
     // Long straight runs need vertices to follow the ground.
@@ -131,7 +131,11 @@ export class Paint {
       const a=dense[i-1],b=dense[i];
       if (!this.inside((a[0]+b[0])/2,(a[1]+b[1])/2)) continue;
       const h=width/2,v=[];
-      for (const [x,z,dx,dz,m=1] of [a,b]) for (const o of [-h,h]) v.push(this.vertex(x-dz*o*m,z+dx*o*m,c,wear,-dz,dx,o));
+      for (const [x,z,dx,dz,m=1] of [a,b]) {
+        // Only playground paint uses negative wear. Feet concentrate at the centre.
+        const coat=recess?-(wear+.11*Math.max(0,1-Math.hypot(x-recess[0],z-recess[1])/recess[2])):wear;
+        for (const o of [-h,h]) v.push(this.vertex(x-dz*o*m,z+dx*o*m,c,coat,-dz,dx,o));
+      }
       this.i.push(v[0],v[1],v[2],v[1],v[3],v[2]);
     }
   }
@@ -145,9 +149,11 @@ export class Paint {
     }
   }
   /** A soft-edged patch of trodden ground. */
-  worn({x,z,ux,uz,ru,rv,strength,color='soil'}) {
+  worn({x,z,ux,uz,ru,rv,strength,color='soil',compact=false}) {
     if (!this.inside(x,z)) return;
-    const n=18,c=PAINT[color] ?? color,rings=[.35,.7,1],ids=[[this.vertex(x,z,c,0,0,0,0,1-strength)]];
+    // Shoe marks are under a metre wide. A soft edge needs only ten
+    // sides there, and only one ring in a faint trail.
+    const n=compact?10:18,c=PAINT[color] ?? color,rings=compact?(strength<.25?[1]:[.4,1]):[.35,.7,1],ids=[[this.vertex(x,z,c,0,0,0,0,1-strength)]];
     for (const r of rings) ids.push(Array.from({length:n},(_,k)=>{
       const a=k/n*Math.PI*2,wob=1+.13*Math.sin(a*3+x)+.09*Math.sin(a*5+z),u=Math.cos(a)*ru*r*wob,v=Math.sin(a)*rv*r*wob;
       return this.vertex(x+ux*u-uz*v,z+uz*u+ux*v,c,0,0,0,0,1-strength*(r<.5?.95:r<.9?.55:0));
@@ -155,7 +161,7 @@ export class Paint {
     for (let k=0;k<n;k++) {
       const q=(k+1)%n;
       this.i.push(ids[0][0],ids[1][q],ids[1][k]);
-      for (let r=1;r<3;r++) this.i.push(ids[r][k],ids[r][q],ids[r+1][k],ids[r][q],ids[r+1][q],ids[r+1][k]);
+      for (let r=1;r<rings.length;r++) this.i.push(ids[r][k],ids[r][q],ids[r+1][k],ids[r][q],ids[r+1][q],ids[r+1][k]);
     }
   }
   add(item) {if (item.worn) this.worn(item.worn);else if (item.shape) this.shape(item.shape,item.color,item.wear ?? 0);else this.line(item);}
