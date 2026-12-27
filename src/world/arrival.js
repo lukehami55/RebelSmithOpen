@@ -1,3 +1,4 @@
+import {CLEAR} from './leash.js';
 // When the player will want a piece of the world. Pure: the tile scheduler, the network queue and
 // the workers all order their work by it.
 
@@ -95,11 +96,14 @@ const VIEW=710,HALF=.9,UNSEEN=14,NEAR=.004,OUTSIDE=1/15,REACH=.25;
  * into the picture, which looks the way of travel; what stays out of the picture (beside, behind) waits longer the faster
  * the player goes, and what never comes within the distance by how far it stays outside. Nearer breaks ties.
  * Standing still it is distance alone. etaOf is the time to reach a box; this is the time to need it.
+ * player.tight: the machine is far behind (scheduler.js SLOW). Then what the way comes near to is all that counts, in the order it does: for
+ * that the player is held back (leash.js), not for what is only seen.
  */
 export function needOf(box,player) {
   const {x,z,vx=0,vz=0}=player,gap=gapToBox(x,z,box),speed=Math.hypot(vx,vz);
   if (speed<3) return atRest(box,player,gap);
   if (gap<1) return 0;
+  if (player.tight) for (const [t,px,pz] of pathOf(player)) if (gapToBox(px,pz,box)<CLEAR+10) return t+gap*.001;
   const view=player.view ?? VIEW,unseen=Math.min(1,Math.max(0,(speed-8)/20))*UNSEEN,path=pathOf(player),[w,n,e,s]=box,cx=(w+e)/2,cz=(n+s)/2,half=Math.hypot(e-w,s-n)/2;
   let best=6+gap*BEHIND,heading=Math.atan2(vz,vx);
   for (let i=0;i<path.length;i++) {
@@ -111,7 +115,7 @@ export function needOf(box,player) {
     best=Math.min(best,t+Math.max(0,g-view)*OUTSIDE+(seen?0:unseen)+Math.min(g,view)*NEAR);
   }
   // Of two in sight, the one the way goes through (ground to drive on, seen close) before the one beside it.
-  return Math.min(best+REACH*Math.min(30,etaOf(box,player)),gap*STILL*6);
+  return Math.min(best+REACH*Math.min(30,etaOf(box,player)),gap*STILL*6)+(player.tight?20:0);
 }
 
 // The published band (narrowing from 30 m/s) unless the scheduler says otherwise (scheduler.js, ?sched=p4).

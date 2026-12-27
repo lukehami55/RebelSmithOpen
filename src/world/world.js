@@ -14,7 +14,7 @@ import {Reveal} from './reveal.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
 import {UNSHOWN} from './arrival.js';
-import {atHand,blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
+import {SLOW,atHand,blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
 import {roadAhead} from './road-ahead.js';
@@ -251,7 +251,7 @@ export class World {
     if (this.wish && start-this.wish.at<1000 && Math.hypot(vx,vz)<Math.hypot(this.wish.vx,this.wish.vz)) ({vx,vz}=this.wish);
     // The player is in, and off, or all of it has come: from here on the way they go orders the work.
     if (this.look && !this.quick && (Math.hypot(vx,vz)>3 || !this.late.size)) this.look=null;
-    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,look:this.look,waited:this.quick,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
+    const player=this.player={x,z,vx,vz,turn:this.turning(vx,vz),view:this.radius+70,tight:!this.quick && this.toil>=SLOW,look:this.look,waited:this.quick,road:road ?? this.ahead(x,z,vx,vz)},s=this.summoned;
     // Where the player is about to be is where work is ordered from; what stands here stays until they have gone.
     const ahead=s?{x:s.x,z:s.z,vx:0,vz:0,turn:0}:player;
     // Keep the same deadlines when a job moves from the page to a worker,
@@ -463,11 +463,15 @@ export class World {
       for (let tz=n(z-reach);tz<=n(z+reach);tz++) for (let tx=n(x-reach);tx<=n(x+reach);tx++) {
         const key=`${tx},${tz}`;
         // What a service does not give may never come, and what is being put in is as good as there.
-        if (!this.tiles.has(key) && !this.failed.has(key) && gapTo(x,z,tx,tz)<reach) list.push([tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE]);
+        if (this.tiles.has(key) || this.failed.has(key) || gapTo(x,z,tx,tz)>=reach) continue;
+        const p=this.pending.get(key);
+        if (p?.stage==='done') continue;
+        const left=p?.stage==='build' && p.build?Math.max(1,this.making-(now-p.build)/1000):undefined;
+        list.push([tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE,left]);
       }
       this.missing={at:now,x,z,list};
     }
-    const most=this.missing.list.length?paceTowards(x,z,dx,dz,this.missing.list):Infinity;
+    const most=this.missing.list.length?paceTowards(x,z,dx,dz,this.missing.list,{every:this.making/this.workers.length,want}):Infinity;
     if (most<want) this.wish={at:now,vx:dx*want,vz:dz*want};
     return most;
   }
@@ -536,7 +540,7 @@ export class World {
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,limit:player.limit,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,tight:player.tight,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,limit:player.limit,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data,slot=null) {

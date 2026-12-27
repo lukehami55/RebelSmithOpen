@@ -228,7 +228,7 @@ export class Horizon {
   /** vx,vz: travel in metres per second; patches ahead come first. */
   update(x,z,vx=0,vz=0,brief=false) {
     let wanted=[];
-    const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look},speed=Math.hypot(vx,vz),ahead=this.world.pressed && speed>3?{x,z,dx:vx/speed,dz:vz/speed,half:1,near:STANDIN}:null;
+    const behind=[],now=performance.now(),{look,quick}=this.world,player={x,z,vx,vz,look},speed=Math.hypot(vx,vz),held=now-(this.world.wish?.at ?? -Infinity)<1000,ahead=this.world.pressed && speed>3?{x,z,dx:vx/speed,dz:vz/speed,half:1,near:STANDIN}:null;
     for (const [key,at] of this.failedAt) {
       if (now-at<45000 || this.pending.has(key)) continue;
       const [level,coords]=key.split(':'),[px,pz]=coords.split(',').map(Number),size=PATCH[level];
@@ -243,6 +243,8 @@ export class Horizon {
         if (gap>radius || this.patches.has(key) || this.pending.has(key)) continue;
         // The tiles on the way are behindhand: what is not on it either makes do with the far ring for now.
         if (ahead && !level && gap>STANDIN && outOfView(box,ahead,gap)) continue;
+        // And while the player is held back for them (leash.js), all but what stands in for tiles close by.
+        if (held && (level || gap>STANDIN)) continue;
         const fails=this.failed.get(key) ?? 0;
         if (fails && now-(this.failedAt.get(key) ?? 0)<restAfter(fails)) continue;
         // The near ring is the ground under a fast flight until its tiles are made; the far ring is scenery. While the player waits,

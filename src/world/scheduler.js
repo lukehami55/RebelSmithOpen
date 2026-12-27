@@ -123,13 +123,14 @@ export function overfull(jobs,workers,moved) {
  * soon. Then only the first few that have what they need to be worked on are, and the others lie (turns.js): the seconds until the last of
  * these is due, else Infinity. toil: seconds of work in a tile, here and now.
  */
+export const SLOW=5;
 export function atHand(jobs,player,toil) {
   if (toil<SLOW) return Infinity;
   const due=[];
   for (const job of jobs) if (/evidence|build/.test(job.stage)) due.push(etaTo(job.tx,job.tz,player));
   return due.length>FEW?due.sort((a,b)=>a-b)[FEW-1]+.01:Infinity;
 }
-const SLOW=5,FEW=3;
+const FEW=3;
 export const blockOf=(tx,tz)=>`${Math.floor(tx/2)},${Math.floor(tz/2)}`;
 
 /**
