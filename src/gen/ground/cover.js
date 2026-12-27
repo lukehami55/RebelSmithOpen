@@ -576,7 +576,7 @@ export const wander=(x,z)=>1.1*Math.sin(x*.41+1.7*Math.sin(z*.29))*Math.sin(z*.3
 // the height field; the actual survey determines where the low spots are.
 export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance,beside=null) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
-  const arid=tile.region.arid,straw=tile.region.lon<-94,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
+  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
   // finished pavement, including the extra width of a ramp or merge.
   let highway=null;
@@ -601,8 +601,8 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
       if (bare+rows) {a[o+1]+=bare-left+(rows>>1);a[o]+=rows-(rows>>1);b[o]=left;b[o+1]=0;if (rows) b[o+3]=0;}
       if (cls>CLASS.forest && cls!==CLASS.crop) {const rest=b[o+2];b[o+2]=0;a[o+1]+=rest;cls=CLASS.dry;}
       // What runs off the road waters it, and the photograph from the air has the season of its own day: on photographs from the street the strip is
-      // green while anything grows, straw from Texas to Dakota and west of it.
-      if (!arid) {const [X,Z]=fixedOf(x,z,tile.origin);condition[o/4]=Math.max(condition[o/4],Math.round(((straw?92:148)+20*wander(X*.31,Z*.31))*(1-ramp(d,seen.keep-2.5,seen.keep))));}
+      // green while anything grows. Where and when it is straw the season says (render/grass-year.js).
+      if (!arid) {const [X,Z]=fixedOf(x,z,tile.origin);condition[o/4]=Math.max(condition[o/4],Math.round((148+20*wander(X*.31,Z*.31))*(1-ramp(d,seen.keep-2.5,seen.keep))));}
     }
     // As far as the light of the road reaches in, the floor of a wood is grass and weeds.
     if (seen && !arid && a[o+3]) {const v=Math.round(a[o+3]*.9*(1-ramp(d,7.5,9.8)));a[o+3]-=v;a[o+2]+=v;}
@@ -622,7 +622,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     if (grassy && mown && town<.4) {
       // (verge.js says how far; the line it leaves wanders, and what stands behind it runs together in drifts.)
       const mow=seen?.mow ?? 2.5,cut=(1-ramp(d+(seen?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
-      put(2,0,cut);put(3,0,cut);put(1,0,cut*(straw?.35:.8));put(0,2,tall);put(1,2,tall*.6);
+      put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
     }
     // Salt, grit and the plough: what grows next to the paving is thin and pale, half of it straw.
     if (turf) {
@@ -634,8 +634,8 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself (render/ground-materials.js).
-    const strewn=seen && turf?Math.max(0,Math.min(1,width-.05-(d-.5))):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
+    // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself and heaps the rest against the paving (render/ground-materials.js).
+    const strewn=seen && turf?Math.max(0,Math.min(1,width+1-d)):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
     const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
