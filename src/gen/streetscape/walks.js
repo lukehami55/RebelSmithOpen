@@ -230,7 +230,12 @@ export function planWalks(tile,network) {
     const path=points===source.points?source:{...source,points};
     const half=path.crosswalk?halfOf(path):branchHalf(path,neighbours,tile.imagery,halfOf(path)),kind=path.cls==='cycleway' && path.oneway?'track':concreteOf(path)?'walk':'path';
     if (path.crosswalk) {items.push({path,half,kind:'walk',crossing:true});continue;}
-    if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk || path.cls==='steps') {items.push({path,half,kind,fixed:true});continue;}
+    if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk || path.cls==='steps') {
+      // Steps far from any roof are laid of the hill's own stone and earth, not poured.
+      const wild=path.cls==='steps' && !path.surface && !sides.roofs.some(f=>overlaps(f.box,path.box,70));
+      items.push({path,half,kind:wild?'path':kind,fixed:true});
+      continue;
+    }
     const list=samples(path.points,STEP),near=edges.filter(e=>overlaps(e.box,path.box,e.half+FAR+half));
     const at=list.map(p=>near.length?besideOf(p,half,near):null);
     // Runs along one street, on one side.

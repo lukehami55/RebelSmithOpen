@@ -71,22 +71,22 @@ function* streetRuns(tile,o) {
     if (!street(e) || !overlaps(e.box,area,e.half+8)) continue;
     const list=samples(e.points,STEP);
     for (const side of [-1,1]) {
-      const at=walkSide(e,list,side,o,LEAST);
+      const at=walkSide(e,list,side,o,LEAST),wide=evened(at);
       let run=[];
       for (let i=0;i<at.length;i++) {
         const a=at[i];
         let q=null;
         if (a) {
-          const d=a.edge+BACK,{p,ux,uz}=a,g=k=>[p.x+ux*k,p.z+uz*k],x=p.x+ux*d,z=p.z+uz*d;
+          const d=wide[i]+BACK,{p,ux,uz}=a,g=k=>[p.x+ux*k,p.z+uz*k],x=p.x+ux*d,z=p.z+uz*d;
           const street=ground(...g(d-SIDE)),y1=height(...g(d+2.7)),y2=height(...g(d+6.4)),slope=(y2-y1)/3.7,near=height(...g(d-1)),first=y1-Math.max(-.35,Math.min(.35,slope))*1.4-street,sign=Math.sign(first) || 1;
           // Steeper than earth lies as far as the profile goes, and people on both sides of it: a tall wall, smeared.
           const sheer=(y2-street)*sign>5.4 && Math.abs(y1-street)>1.6,rise=sheer?sign*Math.min(5.5,.92*Math.abs(height(...g(d+4.5))-street)):first;
           // What a plain slope of the yard's own steepness would make of the same reach is no step.
-          const over=Math.abs(y1-street)-Math.max(0,slope*sign)*3.4,peak=Math.max(Math.abs(y1-height(...g(d+.7))),Math.abs(height(...g(d+1.7))-height(...g(d-.3))),Math.abs(height(...g(d+.7))-near))/2;
+          const over=Math.abs(y1-street)-Math.max(0,slope*sign)*3.4,peak=Math.max(Math.abs(y1-height(...g(d+.7))),Math.abs(height(...g(d+1.7))-height(...g(d-.3))),Math.abs(height(...g(d+.7))-near))/2,moved=(near-street)*sign;
           const last=run.at(-1);
           // Where as much again follows behind it, it is a bank that goes on.
           if (Math.abs(rise)>=LEAST && (sheer || over>=Math.max(.3,.45*Math.abs(y1-street))) && !(last && (last.x-x)**2+(last.z-z)**2<.25)) {
-            q={x,z,ux,uz,sign,rise:Math.abs(rise),peak:sheer?1:peak,street,yard:street+rise,home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
+            q={x,z,ux,uz,sign,rise:Math.min(5.5,Math.abs(rise)),peak:moved>1 && e.curbed?Math.max(peak,moved/2+.2*moved):peak,street,yard:street+sign*Math.min(5.5,Math.abs(rise)),home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
             if (taken.near(x,z,4)) q.kind='stop';
           }
         }
@@ -98,8 +98,19 @@ function* streetRuns(tile,o) {
     }
   }
 }
+/** How far out a wall stands along a side: never nearer than the walk's back, and no jogs where that wanders or a corner is rounded. */
+function evened(at) {
+  const near=(i,k)=>{const q=at[i+k];return q && Math.abs(q.edge-at[i].edge)<2.5?q.edge:at[i].edge;},far=at.map((a,i)=>a?Math.max(...[-3,-2,-1,0,1,2,3].map(k=>near(i,k))):null);
+  return far.map((v,i)=>{
+    if (v===null) return null;
+    let s=0,n=0;
+    for (let k=-3;k<=3;k++) if (far[i+k]!=null && Math.abs(far[i+k]-v)<2.5) {s+=far[i+k];n++;}
+    return Math.max(at[i].edge,s/n);
+  });
+}
 /** What the line of a wall meets at a place: nothing, a walk or a drive to pass through it, or something no wall can stand on. */
-function kindOf({surface,built},x,z,ux,uz) {
+function kindOf({surface,built,held},x,z,ux,uz) {
+  if (held && [-2.5,0,2.5].some(d=>held(x+ux*d,z+uz*d))) return 'stop';
   for (const d of [-1.1,-.4,.4,1.1]) if (built(x+ux*d,z+uz*d)) return 'stop';
   let kind='';
   // A walk is narrower than the way from one place to the next: a little to both sides as well.
@@ -219,9 +230,13 @@ function axisOf(home) {
   return home.axis;
 }
 
-/** How surely a lot's step is a wall. A grass bank stands up to one in two; two metres and more only as steep as that when it is held. */
+/**
+ * How surely a lot's step is a wall. The survey smears a wall over some four metres whatever its height, so its steepest two metres rise by
+ * a share of the whole: at nine of ten mapped walls (453 places, 1.8 to 9 m high) more than .22 of it a metre, .29 in the middle. An earth bank as
+ * high is laid back and stays below that, and one of two metres stands up to one in two.
+ */
 function chance(rise,peak,year) {
-  if (rise>=TALL) return peak>=.58?1:peak>=.5?.35:0;
+  if (rise>=TALL) return peak<.5?0:peak>=.21*rise?1:peak>=.175*rise?.35:0;
   const old=year<1946?.78:year<1965?.6:.42;
   return rise>=1.1?Math.max(old,peak>=.5?.85:0):old;
 }
@@ -242,7 +257,7 @@ function settle({use,list,tags},o) {
     let sure=use==='mapped'?1:h || rise>=1 && lot.list.some(q=>q.e?.cls!=='track')?chance(rise,peak,year):0;
     if (use==='under' && rise<TALL) sure*=h?.35:.6;
     if (use==='yard') sure=h?rise<1.1?.35:rise<TALL?Math.min(sure,peak>=.42?.75:.45):sure:peak>=.66?1:0;
-    lot.on=free.length>1 && own<sure*(.72+.56*street);
+    lot.on=free.length>1 && (sure===1 || own<sure*(.72+.56*street));
     lot.year=year;lot.seed=[fx,fz];lot.rise=rise;
     for (const q of lot.list) at.push({...q,lot});
   }
@@ -265,6 +280,8 @@ function settle({use,list,tags},o) {
   for (const w of out) w.tags=tags;
   return out;
 }
+/** Which way along its own normals a line runs. */
+const lie=list=>{let t=0;for (let i=1;i<list.length;i++) t+=(list[i].x-list[i-1].x)*-list[i].nz+(list[i].z-list[i-1].z)*list[i].nx;return Math.sign(t) || 1;};
 function lineOf(run,use,o) {
   const mean=(i,k,r)=>{let s=0,n=0;for (let j=Math.max(0,i-r);j<=Math.min(run.length-1,i+r);j++) if (run[j].lot===run[i].lot || Math.abs(j-i)<3) {s+=run[j][k];n++;}return s/n;};
   // From left to right as seen from below, so every face knows its front.
@@ -272,9 +289,17 @@ function lineOf(run,use,o) {
     const street=mean(i,'street',2),yard=mean(i,'yard',3),nx=q.ux*q.sign,nz=q.uz*q.sign;
     return {x:q.x,z:q.z,nx,nz,yLow:Math.min(street,yard),yHigh:Math.max(street,yard),lot:q.lot,kind:q.kind};
   });
+  // At an inner bend the places run back on themselves, at an outer one they fan out.
+  const way=lie(list);
+  for (let i=1;i<list.length-1 && use!=='yard';) {const p=list[i-1],q=list[i];if (((q.x-p.x)*-p.nz+(q.z-p.z)*p.nx)*way<.4) list.splice(i,1);else i++;}
+  if (use!=='yard') for (let pass=0;pass<2;pass++) {
+    const was=list.map(q=>[q.x,q.z,q.nx,q.nz]);
+    for (let i=1;i<list.length-1;i++) for (const [c,k] of [[0,'x'],[1,'z'],[2,'nx'],[3,'nz']]) list[i][k]=(was[i-1][c]+2*was[i][c]+was[i+1][c])/4;
+    for (const q of list) {const l=Math.hypot(q.nx,q.nz) || 1;q.nx/=l;q.nz/=l;}
+  }
   const a=list[0],b=list.at(-1),m=list[list.length>>1];
   if ((b.x-a.x)*-m.nz+(b.z-a.z)*m.nx<0) list.reverse();
-  return measure({line:list,use});
+  return measure({line:list,use,edge:run[0].e?.id});
 }
 /** Lengths, tapers and the lots' pieces of a line. */
 function measure(wall) {
@@ -294,7 +319,18 @@ function corners(walls,{surface,built}) {
   for (const a of ends) for (const b of ends) {
     if (a===b || a.k!==1 || b.k!==0 || a.w===b.w || a.done || b.done || Math.hypot(a.q.x-b.q.x,a.q.z-b.q.z)>7) continue;
     const cross=a.dx*b.dz-a.dz*b.dx;
-    if (Math.abs(cross)<.35) continue;
+    // Two pieces of one street: the wall runs on from the one to the other.
+    if (Math.abs(cross)<.35) {
+      const gap=Math.hypot(a.q.x-b.q.x,a.q.z-b.q.z),x=(a.q.x+b.q.x)/2,z=(a.q.z+b.q.z)/2;
+      if (a.w.edge===b.w.edge || gap>5 || a.q.nx*b.q.nx+a.q.nz*b.q.nz<.8 || a.dx*b.dx+a.dz*b.dz>0 || Math.abs(a.q.yHigh-b.q.yHigh)+Math.abs(a.q.yLow-b.q.yLow)>1.6 || surface(x,z) || built(x,z)) continue;
+      const nx=a.q.nx+b.q.nx,nz=a.q.nz+b.q.nz,n=Math.hypot(nx,nz) || 1,p={x,z,nx:nx/n,nz:nz/n,yLow:(a.q.yLow+b.q.yLow)/2,yHigh:(a.q.yHigh+b.q.yHigh)/2,kind:''};
+      if ((x-a.q.x)*a.dx+(z-a.q.z)*a.dz<.1) {a.w.line.pop();b.w.line.shift();}
+      a.w.line.push({...p,lot:a.q.lot});b.w.line.unshift({...p,lot:b.q.lot});
+      (a.w.joined??=[])[1]=true;(b.w.joined??=[])[0]=true;
+      a.done=b.done=true;
+      measure(a.w);measure(b.w);
+      continue;
+    }
     const ex=b.q.x-a.q.x,ez=b.q.z-a.q.z,t=(ex*b.dz-ez*b.dx)/cross,u=(ex*a.dz-ez*a.dx)/cross;
     if (t<-.8 || u<-.8 || t>5.5 || u>5.5) continue;
     const x=a.q.x+a.dx*t,z=a.q.z+a.dz*t;

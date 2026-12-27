@@ -93,3 +93,24 @@ test('the walls are built in the building kit’s materials, with colliders, and
   const feet=wallFootprints(walls);
   assert.ok(feet.wall.length && feet.stairs.length===walls.reduce((s,w)=>s+w.stairs.length,0));
 });
+// High and steep enough that every lot holds it with a wall.
+const tall=z=>2.8*ramp(z,6.4,8.6);
+test('at the border of two tiles the bays of both meet, wherever each began to count',()=>{
+  const ends=[0,128].map(x0=>{
+    const t=town(tall,{bounds:[x0,-64,x0+128,64]});
+    t.about.edges[0].points=[[-60,0],[310,0]];t.about.edges[0].box=[-60,0,310,0];
+    const {walls,field}=stand(t),{colliders}=buildYardWalls(walls,t.tile,field),xs=colliders.flatMap(c=>c.ring?.map(p=>p[0]) ?? []);
+    return x0?Math.min(...xs):Math.max(...xs);
+  });
+  assert.ok(Math.abs(ends[0]-128)<.02 && Math.abs(ends[1]-128)<.02,`${ends}`);
+});
+test('a wall runs on where its street is drawn in two pieces, and none stands at the end of a deck',()=>{
+  const t=town(tall),e=t.about.edges[0];
+  t.about.edges=[{...e,id:'a',points:[[-60,0],[60.4,0]],box:[-60,0,60.4,0]},{...e,id:'b',points:[[60.4,0],[190,0]],box:[60.4,0,190,0]}];
+  const {walls}=stand(t),over=x=>walls.some(w=>w.line.some((q,i)=>i && (q.x-x)*(w.line[i-1].x-x)<=0 && q.taper>.9));
+  assert.ok(walls.length>1);
+  for (let x=57;x<64;x+=.25) assert.ok(over(x),`a gap in the wall at ${x}`);
+  const d=town(tall);
+  d.about.held=x=>x>40 && x<80;
+  for (const w of stand(d).walls) for (const q of w.line) assert.ok(q.x<=41 || q.x>=79,`a wall at the deck's end: ${q.x}`);
+});

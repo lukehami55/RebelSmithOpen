@@ -60,18 +60,18 @@ export function layTalus(tile,plan,talus,height,out) {
   const {bounds:[w,n,e,s],origin}=tile,a=anchorOf(origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a),tone=[0,0,0],rows=new Map(),kind=plan?.kind ?? ((x,z)=>kindAt(origin,x,z));
   const ways=[...(tile.network?.edges ?? []),...(tile.vectors?.paths ?? [])].filter(q=>q.points?.length>1 && !q.tunnel),near=(x,z)=>ways.some(q=>(!q.box || overlaps(q.box,[x-28,z-28,x+28,z+28])) && project(q.points,x,z)?.distance<28);
   const put=(name,...data)=>{const r=rows.get(name);if (r) r.push(...data);else rows.set(name,data);};
-  for (const [step,least,most,salt] of [[2.4,1.3,1.7,1500],[1.5,.6,.8,1520]]) for (let j=Math.floor(v0/step);j<=v1/step;j++) for (let i=Math.floor(u0/step);i<=u1/step;i++) {
+  for (const [step,least,most,salt] of [[1.85,1.25,1.7,1500],[1.35,.6,.8,1520]]) for (let j=Math.floor(v0/step);j<=v1/step;j++) for (let i=Math.floor(u0/step);i<=u1/step;i++) {
     const h=k=>hashPoint(i,j,salt+k)/4294967296,[x,z]=fromAnchor((i+.15+.7*h(0))*step,(j+.15+.7*h(1))*step,a);
     if (x<w || x>=e || z<n || z>=s) continue;
     const p=talus(x,z);
     if (p<.12 || h(2)>p*1.25 || tile.surfaceAt(x,z)!=='ground' && tile.surfaceAt(x,z)!=='rock' || plan?.bare(x,z)>.5 || tile.openGround?.(x,z)<1.6 || tile.buildingDistance?.(x,z)<3) continue;
     const rock=ROCKS[kind(x,z)];
     if (!rock || SOFT.test(kind(x,z))) continue;
-    const big=step>2;
+    const big=step>1.6;
     if (!big && !near(x,z)) continue;
     const size=(least+most*h(3)**2.2)*Math.min(1.25,.6+rock.stone*.8),sx=size*(.85+.5*h(4)),sy=size*(.6+.4*h(5)),sz=size*(.85+.4*h(6)),y=height(x,z)-sy*.3;
     if (plan) plan.tone(x,z,rock,tone);else for (let k=0;k<3;k++) tone[k]=rock.tones[1][k];
-    const t=.88+.3*h(7);
+    const t=.78+.42*h(7);
     put(`rock.${big?'talus':'laid'}${h(8)<.5?0:1}`,x,y,z,h(9)*Math.PI*2,sx,sy,sz,0,tone[0]*t,tone[1]*t,tone[2]*t,0);
     if (big && size>1.1) out.colliders.push({type:'cylinder',kind:'rock',material:'stone',x,z,r:Math.min(sx,sz)*.45,y0:y,y1:y+sy*.75});
   }

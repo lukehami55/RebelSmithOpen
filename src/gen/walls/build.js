@@ -33,13 +33,21 @@ export function buildYardWalls(walls,tile,field) {
       }
     }
     function bays(from,to,look) {
-      const {spec}=look,size=spec.bay || 6,m=Math.max(1,Math.round((to-from)/size)),list=[],fall=spec.bay?FALL:SLOPE;
-      const behind=line.filter(q=>q.s>=from-.01 && q.s<=to+.01).concat([at(line,from),at(line,to)]).map(p=>[p.s,Math.max(...[-1,1].map(k=>field.height(p.x+p.nx*k*(THICK/2+.12),p.z+p.nz*k*(THICK/2+.12))))]);
+      const {spec}=look,size=spec.bay || 6,tall=Math.max(...line.map(q=>q.yHigh-q.yLow))>.9,cut=cutsOf(from,to,size,tall && !wall.joined?.[0] && from<=line[0].s+.1,tall && !wall.joined?.[1] && to>=line.at(-1).s-.1);
+      // The next tile counts its bays from another end: both meet on the border itself, and close their bays there.
+      const border=crossings(line,tile.bounds).filter(q=>q>from+.05 && q<to-.05),edge=q=>border.some(v=>Math.abs(v-q)<1e-6);
+      for (const q of border) {for (let k=cut.length-2;k>0;k--) if (Math.abs(cut[k]-q)<.5 && !edge(cut[k])) cut.splice(k,1);cut.push(q);}
+      cut.sort((a,b)=>a-b);
+      const m=cut.length-1,list=[],fall=spec.bay?FALL:SLOPE;
+      const behind=line.filter(q=>q.s>=from-.01 && q.s<=to+.01).concat([at(line,from),at(line,to)]).sort((p,q)=>p.s-q.s).map(p=>[p.s,Math.max(...[-1,1].map(k=>field.height(p.x+p.nx*k*(THICK/2+.12),p.z+p.nz*k*(THICK/2+.12))))]);
       // (Along the street's own slope, and no further than a few bays: it follows a hill.)
       const mt=behind.reduce((q,[t])=>q+t,0)/behind.length,mh=behind.reduce((q,[,h])=>q+h,0)/behind.length,g=behind.reduce((q,[t,h])=>q+(t-mt)*(h-mh),0)/(behind.reduce((q,[t])=>q+(t-mt)**2,0) || 1);
-      const held=s=>behind.reduce((y,[t,h])=>Math.abs(s-t)<8?Math.max(y,h+g*(s-t)-Math.abs(s-t)*fall):y,-Infinity);
+      // Toward an end of its own a wall comes down with the bank it holds, in short steps, and does not stand on over a lawn.
+      const free=[wall.joined?.[0]?-1e3:line[0].s,wall.joined?.[1]?1e3:line.at(-1).s],near=s=>Math.min(s-free[0],free[1]-s);
+      const local=s=>{let i=1;const l=behind;while (i<l.length-1 && l[i][0]<s) i++;const [a,b]=[l[i-1],l[i]],t=Math.max(0,Math.min(1,(s-a[0])/(b[0]-a[0] || 1)));return lerp(a[1],b[1],t);};
+      const held=s=>Math.min(local(s)+.25+.3*Math.max(0,near(s)-1.2)**1.5,behind.reduce((y,[t,h])=>Math.abs(s-t)<8?Math.max(y,h+g*(s-t)-Math.abs(s-t)*fall):y,-Infinity));
       for (let k=0;k<m;k++) {
-        const a=lerp(from,to,k/m),b=lerp(from,to,(k+1)/m),inner=line.filter(q=>q.s>a+.2 && q.s<b-.2).map(q=>q.s),points=[a,...inner,b].map(q=>{
+        const a=cut[k],b=cut[k+1],inner=line.filter(q=>q.s>a+.2 && q.s<b-.2).map(q=>q.s),points=[a,...inner,b].map(q=>{
           const p=at(line,q);
           return {...p,low:field.height(p.x-p.nx*(THICK/2+.12),p.z-p.nz*(THICK/2+.12)),high:field.height(p.x+p.nx*(THICK/2+.12),p.z+p.nz*(THICK/2+.12))};
         });
@@ -54,11 +62,18 @@ export function buildYardWalls(walls,tile,field) {
         else for (const p of points) p.top=held(p.s)+over;
         if (Math.max(...points.map(p=>p.top-p.low))>.24) list.push(points);else list.push(null);
       }
+      // No bay stands up alone between two lower ones, but for the ground it holds.
+      if (spec.bay) for (let k=1;k<m-1;k++) {
+        const [p,q,r]=[list[k-1],list[k],list[k+1]];
+        if (!p || !q || !r || q[0].top<=Math.max(p[0].top,r[0].top)) continue;
+        const top=Math.min(q[0].top,Math.max(p[0].top,r[0].top,...q.map(v=>v.high+.04)));
+        for (const v of q) v.top=top;
+      }
       list.forEach((points,k)=>{
         if (!points) return;
         const mid=at(line,(points[0].s+points.at(-1).s)/2);
         if (!mine(mid.x,mid.z)) return;
-        const before=list[k-1]?.at(-1).top ?? null,after=list[k+1]?.[0].top ?? null;
+        const before=edge(cut[k])?null:list[k-1]?.at(-1).top ?? null,after=edge(cut[k+1])?null:list[k+1]?.[0].top ?? null;
         bay(points,look,before,after);
         count.metres+=points.at(-1).s-points[0].s;count.kinds[look.kind]=(count.kinds[look.kind] ?? 0)+points.at(-1).s-points[0].s;
       });
@@ -110,6 +125,25 @@ export function buildYardWalls(walls,tile,field) {
   walkSteps(tile,walls,field,sink,mine,count);
   const out=sink.output();
   return {meshes:out.meshes,colliders:sink.colliders,count};
+}
+
+/** Where a line passes from one tile to the next, metres along it. */
+function crossings(line,[w,n,e,s]) {
+  const out=[];
+  for (let i=1;i<line.length;i++) for (const [k,v] of [['x',w],['x',e],['z',n],['z',s]]) {
+    const a=line[i-1],b=line[i];
+    if ((a[k]<v)!==(b[k]<v)) out.push(lerp(a.s,b.s,(v-a[k])/(b[k]-a[k])));
+  }
+  return out;
+}
+/** Where the bays of a stretch meet: of one length, but for short ones toward an end that comes down. */
+function cutsOf(from,to,size,first,last) {
+  const L=to-from,short=1.1,a=first && L>5?3:0,b=last && L>8?3:0,out=[];
+  if (a) for (let k=0;k<3;k++) out.push(from+k*short);
+  const x0=from+(a?3*short:0),x1=to-(b?3*short:0),m=Math.max(1,Math.round((x1-x0)/size));
+  for (let k=0;k<=m;k++) out.push(lerp(x0,x1,k/m));
+  if (b) for (let k=2;k>=0;k--) out.push(to-k*short);
+  return out;
 }
 
 /** Steps up through a wall: risers of .17 m between two cheek walls that carry the wall round into the bank. */

@@ -3,7 +3,7 @@
 import {samples} from '../../core/line.js';
 
 // Steeper than the steepest flight of steps (.17 up, .23 along), over REACH metres; a scrap of walk left between two such places goes too.
-const STEEP=.74,STEP=.75,REACH=3,SCRAP=7,LEAST=2.2;
+const STEEP=.74,STEP=.75,REACH=3,SCRAP=7,STUB=4.5,LEAST=2.2;
 
 /** Stretches of a line too steep to walk, [[from, to]] in metres along it. height(x,z) may be null where the ground is not known. */
 export function tooSteep(points,height) {
@@ -14,6 +14,9 @@ export function tooSteep(points,height) {
     const from=list[i-k].s,to=list[i+k].s,last=cuts.at(-1);
     if (last && from-last[1]<SCRAP) last[1]=to;else cuts.push([from,to]);
   }
+  // Nobody lays a few metres of walk to the edge of nothing.
+  const end=list.at(-1).s;
+  for (const c of cuts) {if (c[0]<STUB) c[0]=0;if (end-c[1]<STUB) c[1]=end;}
   const at=s=>y[Math.min(list.length-1,Math.round(s/STEP))];
   // One tall step is a wall's, and has its own flight.
   return cuts.filter(([a,b])=>b-a>=REACH && Math.abs(at(b)-at(a))>LEAST);

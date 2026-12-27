@@ -302,6 +302,15 @@ function steepBanks(tile,{site,canopy,crowns},put) {
     const tall=FORM_SIZE[piece]?.[0]>1.4,size=(.6+.55*random())*(shade?.7:1),h=tall?Math.min(1.1,(.75+.55*brushy)*high/FORM_SIZE[piece][0]*1.15):1;
     put(piece,x,z,{yaw:random()*6.28,sx:size*(.95+.25*random()),sy:size*(.8+.35*random())*h,sz:size,shade:.84+.22*random(),...(piece==='shrub'?{wild:true}:{})});
   },anchorOf(tile.origin));
+  // Behind the top of a tall wall nobody mows either: where the photograph has brush there, it hangs over the edge.
+  for (const {line} of tile.yardWalls ?? []) for (const q of line) {
+    const [w,n,e,s]=tile.bounds,tall=q.yHigh-q.yLow;
+    if (tall<1.7 || q.taper<.6 || q.x<w || q.x>=e || q.z<n || q.z>=s) continue;
+    const random=rng(hashPoint(Math.round(q.x*2),Math.round(q.z*2),109)),d=1.15+1.5*random(),x=q.x+q.nx*d,z=q.z+q.nz*d,k=canopy.grid.index(x,z);
+    if (k<0 || !canopy.layers.valid[k] || !(canopy.seg.mask[k] || canopy.seg.rough[k]>.05 && canopy.seg.vegMean[k]>.05) || random()>.7 || tile.surfaceAt(x,z)!=='ground' || !site.free(x,z,.5,1)) continue;
+    const piece=weighted(random,wall),size=.6+.5*random();
+    put(piece,x,z,{yaw:random()*6.28,sx:size*1.1,sy:size*Math.min(1,high/(FORM_SIZE[piece]?.[0] ?? 1)*1.2),sz:size,shade:.84+.22*random(),...(piece==='shrub'?{wild:true}:{})});
+  }
 }
 
 // Ground nobody mows: drifts of grass in seed and of the weeds of the wayside, one kind leading in each, every kind in its own weeks (bushes.js).
