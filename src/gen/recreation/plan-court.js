@@ -98,24 +98,25 @@ export const PAINTERS={
 };
 
 /** Net across a court at its centre line: posts, mesh, band. */
-function net(pieces,f,half,height,{tall=false,drop=.15,bottom=.05,scheme=9}={}) {
+function net(pieces,f,half,height,{tall=false,tennis=false,drop=0,bottom=.05,scheme=9}={}) {
   const yaw=yawX(-f.uz,f.ux);
   for (const s of [-1,1]) {
     const [x,z]=f.at(0,s*half);
     pieces.push({kind:tall?'sport.netPostTall':'sport.netPost',x,z,yaw,sy:tall?1:height/1.07,variant:scheme,r:.12,h:height});
   }
-  // A net sags to its centre: two straight halves.
-  for (const s of [-1,1]) {
-    const [x,z]=f.at(0,s*half/2);
-    pieces.push({kind:'sport.net',x,z,yaw,dy:bottom,sx:half,sy:height-drop*.5-bottom,variant:1});
-    pieces.push({kind:'sport.netBand',x,z,yaw,dy:height-drop*.5,sx:half});
+  const [x,z]=f.at(0,0),sx=half*2;
+  if (tennis) {
+    pieces.push({kind:'sport.net',x,z,yaw,sx,variant:1},{kind:'sport.netBand',x,z,yaw,sx});
+  } else {
+    pieces.push({kind:'sport.flatNet',x,z,yaw,dy:bottom,sx,sy:height-drop*.5-bottom,variant:1});
+    pieces.push({kind:'sport.flatBand',x,z,yaw,dy:height-drop*.5,sx});
   }
-  if (!tall) {const [x,z]=f.at(0,0);pieces.push({kind:'sport.centreStrap',x,z,yaw,sy:(height-drop*.5)/.9});}
+  if (!tall) pieces.push({kind:'sport.centreStrap',x,z,yaw,sy:(tennis?.914:height-drop*.5)/.9});
 }
 
 /** Equipment of one court. */
 export function equip(pieces,sport,f,{scheme=8}={}) {
-  if (sport==='tennis') net(pieces,f,6.4,1.07,{scheme});
+  if (sport==='tennis') net(pieces,f,6.4,1.07,{tennis:true,scheme});
   else if (sport==='pickleball') net(pieces,f,3.35,.91,{drop:.05,scheme});
   else if (sport==='volleyball' || sport==='beachvolleyball') net(pieces,f,f.hv+.6,2.4,{tall:true,drop:0,bottom:1.4,scheme:sport==='beachvolleyball'?10:scheme});
   else if (sport==='badminton') net(pieces,f,f.hv,1.5,{drop:0,bottom:.75,scheme});
@@ -165,6 +166,10 @@ export function planCourt(pad) {
     paint.push(...(PAINTERS[c.sport] ?? PAINTERS.tennis)(Object.assign(c.frame,{half:c.half})));
     equip(pieces,c.sport,c.frame,{scheme:c.sport==='basketball'?11:scheme});
     if (pad.overlay==='pickleball' && c.sport==='tennis') for (const u of [-6.4,6.4]) paint.push(...PAINTERS.pickleball(c.frame.shift(u,0),'lime'));
+  }
+  if (!sand && (sport==='basketball' || sport==='tennis')) {
+    const wear=pad.plain || /asphalt|concrete/.test(pad.surface ?? '')?.34:.16;
+    for (const stroke of paint) if (!stroke.wear) stroke.wear=-wear;
   }
   if (pad.fenced && spec.fence) {
     const f=frame,inset=.35,ring=f.rect(-f.hu+inset,-f.hv+inset,f.hu-inset,f.hv-inset);

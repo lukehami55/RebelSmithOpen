@@ -28,21 +28,36 @@ export function guessField(tile,p,f) {
   return 'soccer';
 }
 /** A gridiron shows a line every 4.57 m across its length. */
-export function yardLines(tile,f) {
+export const yardLines=(tile,f)=>yardGrid(tile,f)!=null;
+function yardGrid(tile,f) {
   const p=patch(tile,f.shift(0,0,50,16),50,16,.5);
-  if (!p) return false;
+  if (!p) return null;
   const {cols,rows,lum}=p,row=new Float32Array(cols);
   for (let i=2;i<cols-2;i++) for (let j=0;j<rows;j++) {
     const o=j*cols+i,v=lum[o]-(lum[o-2]+lum[o+2])/2;
     row[i]+=v===v?Math.max(-8,Math.min(8,v))/rows:0;
   }
+  let phase;
   const power=step=>{
     let a=0,b=0;
     for (let i=0;i<cols;i++) {const t=i*.5/step*Math.PI*2;a+=row[i]*Math.cos(t);b+=row[i]*Math.sin(t);}
+    if (step===4.572) phase=Math.atan2(b,a)*step/Math.PI;
     return Math.hypot(a,b)/cols;
   };
   const own=power(4.572);
-  return own>.16 && own>Math.max(...[3.4,3.9,5.3,6.1].map(power))*1.5;
+  if (own<=.16 || own<=Math.max(...[3.4,3.9,5.3,6.1].map(power))*1.5) return null;
+  // A soccer box and halfway stripe can also peak at this frequency.
+  // At the measured phase, require actual paint at ten different yard lines.
+  const period=4.572*2;
+  let hits=0;
+  const centre=(cols-1)/2,middle=phase+period*Math.round((centre-phase)/period);
+  for (let i=-10;i<=10;i++) {
+    const x=middle+i*period;
+    if (x<2 || x>=cols-2) continue;
+    const k=Math.round(x);
+    if (Math.max(row[k-1],row[k],row[k+1])>1.5 && ++hits>=10) return f.shift((middle-centre)*.5,0,45.72,24.385);
+  }
+  return null;
 }
 
 /** Synthetic carpet stays green but reflects little infrared. */
@@ -79,12 +94,12 @@ export function makeField(tile,pitch,sport,frame,seen,extra={}) {
 export function readFields(tile,pitch) {
   const tags=sportsOf(pitch.sport),named=tags.map(t=>FIELD[t]).filter(Boolean),f=rectFrame(pitch.outer);
   const vague=!pitch.hoops && (!tags.length || tags.includes('multi') || tags.includes('team_sports'));
-  let sport=named[0] ?? (vague && f.hu>12 && f.hv>7.5?guessField(tile,pitch,f):null);
+  const sport=named[0] ?? (vague && f.hu>12 && f.hv>7.5?guessField(tile,pitch,f):null);
   if (!sport || f.hu<8 || f.hv<5) return [];
-  // A stadium mapped for soccer whose turf shows yard lines is a gridiron that soccer is also played on.
-  // (Its outline may hold the track round it too.)
-  if (sport==='soccer' && !named.includes('football') && f.hu*2>=95 && f.hu*2<=185 && f.hv*2>=45 && tile.imagery && yardLines(tile,f)) sport='football';
-  const second=named.find(s=>s!==sport) ?? (sport==='football' && named[0]==='soccer'?'soccer':null);
+  // Preserve the mapped game. Only overlay yard lines if real stripes
+  // support them, including when both games are listed on the map.
+  const yards=sport==='soccer' && named.length && f.hu*2>=95 && f.hu*2<=185 && f.hv*2>=45 && tile.imagery?yardGrid(tile,f):null;
+  const second=yards?'football':named.find(s=>s!==sport && s!=='football') ?? null;
   if (sport==='cricket') return [makeField(tile,pitch,sport,f,false)];
   if (sport==='football') {
     const k=Math.min(1,(f.hu*2+3)/109.73,(f.hv*2+3)/48.77);
@@ -94,14 +109,14 @@ export function readFields(tile,pitch) {
   const seen=paintedRectangles(tile,f,{most:roomy?4:1,across:roomy,least:roomy?[26,16]:null});
   if (seen.length) return seen.map((q,k)=>{
     const g=f.shift((q.u0+q.u1)/2,(q.v0+q.v1)/2,(q.u1-q.u0)/2,(q.v1-q.v0)/2);
-    return makeField(tile,pitch,sport,g.hv>g.hu?g.turn(1):g,true,{second,...(k?{id:`${pitch.id}/${k}`}:{})});
+    return makeField(tile,pitch,sport,g.hv>g.hu?g.turn(1):g,true,{second,yards:k?null:yards,...(k?{id:`${pitch.id}/${k}`}:{})});
   });
   // Nothing visible: one field of the size the outline allows, or a row of ordinary ones where it holds several.
   const out=[],several=f.hu*2>l*1.35 && f.hv*2>50,n=several?Math.max(1,Math.round(f.hu*2/Math.min(w,f.hv*1.25))):1;
   for (let k=0;k<n;k++) {
     const cell=f.shift((k-(n-1)/2)*f.hu*2/n,0,f.hu/n,f.hv),g=n>1?cell.turn(1):cell;
     const frame=makeFrame(g.x,g.z,g.ux,g.uz,Math.max(6,Math.min(l/2,g.hu-(g.hu<20?.6:m))),Math.max(4,Math.min(w/2,g.hv-(g.hv<14?.6:m))));
-    out.push(makeField(tile,pitch,sport,frame,false,{second,...(k?{id:`${pitch.id}/${k}`}:{})}));
+    out.push(makeField(tile,pitch,sport,frame,false,{second,yards:k?null:yards,...(k?{id:`${pitch.id}/${k}`}:{})}));
   }
   return out;
 }
