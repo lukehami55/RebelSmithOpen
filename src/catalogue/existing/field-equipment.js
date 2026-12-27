@@ -7,7 +7,8 @@ import {FINISHES} from '../../gen/recreation/palette.js';
 const rows=[
   ['sport.netPost','0.09 × 1.12 × 0.13','gen/recreation/pieces-sport.js:10','gen/recreation/plan-court.js:89','0'],
   ['sport.netPostTall','0.17 × 2.55 × 0.18','gen/recreation/pieces-sport.js:11','gen/recreation/plan-court.js:89','01'],
-  ['sport.netBand','1 × 0.06 × 0.01','gen/recreation/pieces-sport.js:13','gen/recreation/plan-court.js:95','0'],
+  ['sport.netBand','1 × 0.06 × 0.01','gen/recreation/pieces-sport.js:13','gen/recreation/plan-court.js:109','0'],
+  ['sport.flatBand','1 × 0.06 × 0.01','gen/recreation/pieces-sport.js:17','gen/recreation/plan-court.js:112','0'],
   ['sport.centreStrap','0.05 × 0.9 × 0.01','gen/recreation/pieces-sport.js:14','gen/recreation/plan-court.js:97','0'],
   ['sport.hoop','1.83 × 3.96 × 1.96','gen/recreation/pieces-sport.js:15','gen/recreation/plan-court.js:108','01'],
   ['sport.soccerGoal','7.44 × 2.5 × 2.09','gen/recreation/pieces-sport.js:30','gen/recreation/plan-field.js:41','0'],
@@ -37,7 +38,8 @@ const rows=[
   ['sport.skateQuarter','3.65 × 2.25 × 2.75','gen/recreation/pieces-sport.js:147','gen/recreation/plan-ground.js:44','0'],
   ['sport.skateBox','3.2 × 0.44 × 1.16','gen/recreation/pieces-sport.js:157','gen/recreation/plan-ground.js:47','0'],
   ['sport.skateRail','3.2 × 0.45 × 0.2','gen/recreation/pieces-sport.js:158','gen/recreation/plan-ground.js:48','0'],
-  ['sport.net','1 × 1 × 0','gen/recreation/pieces-sport.js:214','gen/recreation/plan-court.js:94','net'],
+  ['sport.net','1 × 1 × 0','gen/recreation/pieces-sport.js:214','gen/recreation/plan-court.js:109','net'],
+  ['sport.flatNet','1 × 1 × 0','gen/recreation/pieces-sport.js:237','gen/recreation/plan-court.js:111','net'],
   ['sport.soccerNet','7.32 × 2.44 × 2','gen/recreation/pieces-sport.js:214','gen/recreation/plan-field.js:41','net'],
   ['sport.lacrosseNet','1.83 × 1.83 × 2.1','gen/recreation/pieces-sport.js:214','gen/recreation/plan-field.js:81','net'],
   ['sport.hockeyNet','1.83 × 1.2 × 1.08','gen/recreation/pieces-sport.js:181','gen/recreation/rink.js:1','net'],
@@ -135,13 +137,13 @@ const palettes={netPost:[8,9],netPostTall:[8,9,10],hoop:[11],dugout:[0,4,5,6],sc
   teeMarker:[0,3,5],yardPost:[5,3,0],puttFlag:[0,5,3],discSign:[0,3,5],shed:[7,3,5,1],trampoline:[0,2,6],roundPool:[11,0,6],
   playset:[0,4,6],lawnChair:[1,4,6,7],driveHoop:[0],patioSet:[8,10,11,7]};
 const netPatterns=['Galvanised chain link','Fine sports net','Wide goal net','Fine screen','Black chain link','Windscreen','Iron pickets'];
-const netDefault={net:1,soccerNet:2,lacrosseNet:2,hockeyNet:2,dugoutNet:0,gateNet:4,trampolineNet:3};
+const netDefault={net:1,flatNet:1,soccerNet:2,lacrosseNet:2,hockeyNet:2,dugoutNet:0,gateNet:4,trampolineNet:3};
 const pairs=[['soccerGoal','soccerNet'],['lacrosseGoal','lacrosseNet'],['hockeyGoal','hockeyNet'],['dugout','dugoutNet'],['gate','gateNet'],['trampoline','trampolineNet']];
-const netSports={net:['tennis','pickleball','volleyball','beachvolleyball','badminton'],netBand:['tennis','pickleball','volleyball','beachvolleyball','badminton'],
+const netSports={net:['tennis'],netBand:['tennis'],flatNet:['pickleball','volleyball','beachvolleyball','badminton'],flatBand:['pickleball','volleyball','beachvolleyball','badminton'],
   centreStrap:['tennis','pickleball','badminton'],netPost:['tennis','pickleball','badminton'],netPostTall:['volleyball','beachvolleyball']};
 const soil=['infield-tan','infield-pale','infield-red','infield-brown'];
 const shed={7:[1,1,1],3:[.75,.75,.78],5:[.62,.6,.56],1:[.8,.75,.65]};
-const names={netBand:'Net top tape',centreStrap:'Net centre strap',netPostTall:'Volleyball net post',netPost:'Low net post',pile:'Dock pile',base:'Base bag',mound:'Pitching mound',stake:'Horseshoe stake',flag:'Golf flag',yardPost:'Golf distance post',cart:'Golf cart',acUnit:'Air conditioner'};
+const names={net:'Tennis net',flatNet:'Court net',netBand:'Tennis net tape',flatBand:'Net top tape',centreStrap:'Net centre strap',netPostTall:'Volleyball net post',netPost:'Low net post',pile:'Dock pile',base:'Base bag',mound:'Pitching mound',stake:'Horseshoe stake',flag:'Golf flag',yardPost:'Golf distance post',cart:'Golf cart',acUnit:'Air conditioner'};
 const HOME={flag:['House flag',[]],rocker:['Rocking chair',[18,8,1,20,9]],swing:['Porch swing',[18,20,1]],pot:['Flower pot',[7,1,12,8,14,5,0]],basket:['Hanging basket',[5,3,0,14]],letters:['Wall letter box',[8,18,11,10]],
   aircon:['Window air conditioner',[]],dish:['Satellite dish',[]],hose:['Hose reel',[9,4,8]],bike:['Bicycle',[0,5,6,8,2,3,9]],trike:['Tricycle',[0,6,2,3,13]],lamp:['Yard lamp',[]]};
 export const equipment=rows.map(([id,size,model,plan,slots])=>{
@@ -168,7 +170,7 @@ export const equipment=rows.map(([id,size,model,plan,slots])=>{
     source:['src/'+model,...(plan?['src/'+plan]:[]),'src/gen/recreation/assemble.js:10','src/gen/recreation/materials.js:'+(net?87:49),'src/gen/recreation/palette.js:4'],
     evidence:[{sport:'Mapped sport, playing dimensions, paint and site boundaries.',site:'Paths, park or pool outlines and room around other equipment.',yard:'House frontage, yard depth, infrared and aerial shapes.',golf:'Mapped course features and measured mowing outlines.',range:'Mapped ranges, golf venues by place, the outfield read from the picture.',mini:'A mini golf place and its artificial turf in the picture.',home:'Years of building and region of the home, its porch, windows and door.'}[prefix]],
     options,fixed,colour:!net,yawSet:plan?'context':'manual',
-    axes:['sport.net','sport.netBand','sport.centreStrap','sport.gateNet'].includes(id)&&size.endsWith(' × 0')?'xy':'xyz',
+    axes:['sport.net','sport.flatNet','sport.netBand','sport.centreStrap','sport.gateNet'].includes(id)&&size.endsWith(' × 0')?'xy':'xyz',
     build:o=>{
       if(id==='site.shelter')return [{kind:id,variant:o.variant},...[-1.9,1.9].map(x=>({kind:'site.picnicTable',x,y:.07,yaw:Math.PI/2,variant:9}))];
       if(o.sport) {
