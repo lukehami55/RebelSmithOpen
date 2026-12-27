@@ -33,7 +33,7 @@ test('asphalt runs from new to bleached, darker where the stone is dark',()=>{
   assert.ok(Math.min(...all)<.12 && Math.max(...all)>.8 && all.every(v=>v>=.02 && v<=.88));
   // From afar a street is as light as close up, within a step no one sees.
   const [far]=farPavement({at:()=>({state:53})},{cls:'residential',name:names[3],points:[[0,0],[9,0]]},150);
-  assert.ok(Math.abs(far-asphaltTone(asphaltLevel({state:53,name:names[3],light:150})))<1e-9);
+  assert.ok(Math.abs(far-.967*asphaltTone(asphaltLevel({state:53,name:names[3],light:150})))<1e-9);
 });
 
 test('the inventory speaks where the map is silent: its concrete and its gravel, but "paved" denies gravel',()=>{
@@ -57,11 +57,19 @@ test('streets break up as those of the photographs: most are sound, dark ones al
   const names=Array.from({length:900},(_,i)=>`Street ${i}`),of=(state,pave)=>names.map(name=>pavementState({state,name,cls:'secondary',pave}));
   const share=(list,test)=>list.filter(test).length/list.length,all=[25,39,48,6,29].flatMap(state=>of(state));
   assert.ok(Math.abs(share(all,s=>s.cracked===STATE.sound)-.66)<.08);
-  assert.ok(Math.abs(share(all,s=>s.cracked>STATE.few)-.09)<.05);
+  const torn=share(all,s=>s.cracked===STATE.broken);assert.ok(torn>.01 && torn<.05,`${torn}`);
   assert.equal(share(of(27,{stone:2,year:0,worn:1}),s=>s.cracked===STATE.sound),0);
   assert.ok(share(of(27,{stone:2,year:2024,worn:0}),s=>s.cracked===STATE.sound)>.95);
+  const numbered=Array.from({length:12},(_,i)=>asphaltLevel({state:27,name:`${i+4}th Street`}));
+  assert.ok(Math.max(...numbered)-Math.min(...numbered)>.2);
+  // Loop after loop of tar: on four of 185 streets, on none of the great roads. Neighbouring streets differ, and only towns cut theirs to pieces.
+  const loops=share(all,s=>s.cracked===STATE.sealed);assert.ok(loops>.008 && loops<.04,`${loops}`);
+  assert.ok(share(all,s=>s.patched)>.02 && share(all,s=>s.patched)<.12);
+  const trunk=names.map(name=>pavementState({state:42,name,cls:'motorway',rural:true}));
+  assert.ok(trunk.every(s=>s.cracked!==STATE.sealed && !s.patched) && share(trunk,s=>s.cracked===STATE.broken)<.05);
+  assert.equal(new Set(Array.from({length:600},(_,i)=>pavementState({state:27,way:i,cls:'tertiary',rural:true}).cracked)).size,4);
   // Paint is half gone only where the inventory calls the road worn.
-  assert.ok(all.every(s=>s.faded>=0 && s.faded<=.5) && share(of(27,{stone:2,year:0,worn:1}),s=>s.faded>.5)>.3);
+  assert.ok(all.every(s=>s.faded>=0 && s.faded<=.5) && share(of(27,{stone:2,year:0,worn:1}),s=>s.faded>.5)>.15);
 });
 
 test('asphalt over concrete is taken for bare only where the aerial shows it pale and even, and never against the map or fresh works',()=>{

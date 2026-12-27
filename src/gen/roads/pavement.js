@@ -16,7 +16,8 @@ const DARK=new Set([11,15,24,34,42,51,53]),DUSKY=new Set([9,10,16,25,41,44]),PAL
 // mountains and Texas, one or two in New England and the corn belt's concrete states, four elsewhere. Practice as highway people tell it, not a count.
 const CHIPPED=new Set([4,8,16,20,30,31,32,35,38,40,41,46,48,49,53,56]),SELDOM=new Set([9,10,11,12,15,19,23,24,25,33,34,44,50]),QUIET={trunk:.3,primary:.45,secondary:.75};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const luck=(text,salt)=>(hashString(`${salt}|${text}`)>>>0)/4294967296;
+// Stirred once more: 1st, 2nd and 3rd Street, or ways mapped one after the other, else all draw the same.
+const luck=(text,salt)=>{let h=hashString(`${salt}|${text}`);h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return ((h^h>>>16)>>>0)/4294967296;};
 /** Of a bell curve with spread 1: the sum of three draws. */
 const bell=(text,salt)=>2*(luck(text,salt)+luck(text,salt+'b')+luck(text,salt+'c')-1.5);
 
@@ -67,7 +68,8 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
  */
 export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false}) {
   const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
-  if (name && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
+  // Not in open country: a road there is laid anew half as often, and black between pale fields it is the first thing one sees when luck is wrong.
+  if (name && !rural && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
   // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
   const since=pave?.year?clamp((2025-pave.year)/14,0,1):null,known=since==null?0:.5*(Math.sqrt(since)-.72)+(pave.worn?.06:0);
   // Of the streets an aerial shows pale one in four is dark from the ground, of the middling ones three in five; more it does not tell.
@@ -85,17 +87,29 @@ export const STATE={sound:0,few:1,broken:2,sealed:3};
 // Where the ground freezes deep enough every winter that road crews seal cracks as a matter of course.
 const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49,50,55,56]);
 /**
- * Seen in 187 street photographs: no crack to speak of on two streets of three, plain ones everywhere on one in ten, tar on one in fourteen.
- * Of dark streets none had any, of the palest every second; and every one of the nine the inventory calls rough or cracked was.
- * {cracked: STATE, faded: how much of its paint is gone, 0..1, worn: its level}. The same from every tile: no picture is asked.
+ * The condition of a street, one job from end to end: new (black, whole), fair (a crack here and there), worn (cracks everywhere, stones coming
+ * out), sealed (the same, filled with tar) or patched (cut open for mains and services and closed again many times over). Seen in 187 street
+ * photographs: no crack to speak of on two streets of three, plain ones everywhere on one in ten (but on 7 of the 162 that no inventory calls worn), tar on one in fourteen. Of dark streets none had
+ * any, of the palest every second; and every one of the nine the inventory calls rough or cracked was. Who looks after a road tells what is
+ * done about it: a state seals its freeways and trunk roads (hardly ever an open crack there), and most of all where water freezes in them; a
+ * town cuts up its streets for pipes, the more the busier they are. Sealed is not sealed all over: of the thirteen with tar nine had a seam or
+ * a line or two of it, none of the fourteen great roads more, and only four of 185 streets wore loop after loop. So most sealed streets
+ * count as those with a few cracks, and only the four are drawn as sealed: a net of tar on a smooth road is the first thing one sees.
+ * {cracked: STATE, patched, faded: how much of its paint is gone, 0..1, worn: its level}. The same from every tile: no picture is asked.
  */
-export function pavementState({state=0,cls,name='',pave=null,rural=false}) {
-  const level=asphaltLevel({state,name,pave,rural}),any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.4:.24;
-  const at=name?luck(name,'cracks'):.5,cracked=at>=any?0:at>=any*worst?1:at<any*worst*(COLD.has(state)?.6:.3)?3:2;
-  // The great roads are painted anew every year or two.
-  // Nor is paint taken for old where only luck says so: most lines in photographs are sharp. Whole wear is for a road the inventory calls worn.
-  const old=pave?.worn || pave?.year && pave.year<2012,faded=clamp(1.1*(level-.42)+(old && cracked>1?.3:0)+.5*(name?luck(name,'paint'):.4)-.1,0,1)*(CLASS[cls]<2?.4:1)*(old?1:.45);
-  return {cracked,faded,worn:level};
+export function pavementState({state=0,cls,name='',way='',pave=null,rural=false,aadt=0}) {
+  const level=asphaltLevel({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
+  const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.1; // half as many as counted where nobody says so: cracks on a smooth road strike the eye, missing ones do not
+  const at=job?luck(job,'cracks'):.5,bad=at<any*worst;
+  // What has become of the cracks of a street in a bad way.
+  const cold=COLD.has(state),seal=great?(cold?.9:.7):cold?.5:.22,cut=great?0:rural?.12:aadt>4000?.34:.26,fate=job?luck(job,'fate'):.5;
+  const cracked=at>=any?STATE.sound:!bad?STATE.few:fate<(great?0:.35)?STATE.sealed:fate<seal?STATE.few:STATE.broken;
+  // A town's street that is merely old may have its share of cuts too.
+  const patched=cracked===STATE.broken?fate>1-cut:cracked===STATE.few && !great && !rural && fate>.9;
+  // The great roads are painted anew every year or two. Nor is paint taken for old where only luck says so: most lines in photographs are
+  // sharp. Whole wear is for a road the inventory calls worn.
+  const old=pave?.worn || pave?.year && pave.year<2012,faded=clamp(1.1*(level-.42)+(old && cracked===STATE.broken?.3:0)+.5*(name?luck(name,'paint'):.4)-.1,0,1)*(great?.4:1)*(old?1:.45);
+  return {cracked,patched,faded,worn:level};
 }
 
 /** Is this street of the country chip sealed? known: {state, name, aadt}. */
@@ -152,5 +166,5 @@ export function farPavement(housing,road,light,spread=null) {
   const p=middle(road.points),known={...knownOf(housing,road,p),light,spread},finish=roadFinish(road);
   const slab=CLASS[road.cls]!==undefined && (finish===3 || !finish && poured(road,known));
   const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
-  return slab?[tone,tone*.965,tone*.89]:[tone,tone*(.992-.012*level),tone*(.985-.075*level)];
+  return slab?[tone,tone*.965,tone*.89]:[tone*.967,tone*.992,tone*(.968-.06*level)];
 }

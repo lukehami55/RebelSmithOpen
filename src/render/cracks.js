@@ -21,7 +21,7 @@ export function crackLines(strip) {
       line.push([u,v]);
       const step=bend(.12,.5);
       // It turns by as much as a third of a right angle, and comes back to where the wheels press.
-      lean=.35*lean+bend(-.62,.62)-(u-home)*.5;
+      lean=.35*lean+bend(-.5,.5)-(u-home)*.5;
       u+=step*Math.sin(lean);v+=step*Math.cos(lean);
     }
     line.push([u,Math.min(v,to+.3)]);
@@ -29,7 +29,7 @@ export function crackLines(strip) {
   };
   for (const home of paths) {
     let v=bend(.5,3);
-    while (v<long-2) {const end=Math.min(long-.8,v+bend(5,15));main.push(runner(home,v,end));v=end+bend(.6,5);}
+    while (v<long-2) {const end=Math.min(long-.8,v+bend(8,21));main.push(runner(home,v,end));v=end+bend(.6,5);}
   }
   // From a running crack across to the joint, to the other wheel, or out and back again a stride or two on.
   const ladder=[8,10,14,20][strip];
@@ -37,9 +37,9 @@ export function crackLines(strip) {
     const host=main[Math.floor(R()*main.length)],at=host[Math.floor(R()*host.length)],side=at[0]>0?1:-1,kind=R();
     const line=[at];
     let [u,v]=at;
-    if (kind<.45) {
-      // A loop: out by a foot or two, along, and back.
-      const out=(R()<.5?-1:1)*bend(.3,.75),run=bend(.7,2.6),knots=Math.max(4,Math.round(run/.28)),back=host.reduce((b,p)=>Math.abs(p[1]-v-run)<Math.abs(b[1]-v-run)?p:b,at);
+    if (kind<.3) {
+      // A loop: out by a hand or two, a good way along, and back. Short and round it would look like a worm.
+      const out=(R()<.5?-1:1)*bend(.18,.5),run=bend(1.8,5.5),knots=Math.max(4,Math.round(run/.45)),back=host.reduce((b,p)=>Math.abs(p[1]-v-run)<Math.abs(b[1]-v-run)?p:b,at);
       for (let i=1;i<knots;i++) {const t=i/knots,h=Math.min(1,3.2*Math.min(t,1-t));line.push([u+(back[0]-u)*t+out*h+bend(-.07,.07),v+(back[1]-v)*t+bend(-.06,.06)]);}
       line.push(back);
     } else {
@@ -54,7 +54,7 @@ export function crackLines(strip) {
   const crook=line=>line.flatMap((p,i)=>{
     const q=line[i+1];
     if (!q) return [p];
-    const du=q[0]-p[0],dv=q[1]-p[1],t=.3+.4*R(),off=(R()-.5)*.5;
+    const du=q[0]-p[0],dv=q[1]-p[1],t=.3+.4*R(),off=(R()-.5)*.32;
     return [p,[p[0]+du*t-dv*off,p[1]+dv*t+du*off]];
   });
   return {main:main.map(crook),links:links.map(crook)};

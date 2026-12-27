@@ -19,7 +19,9 @@ export function drapeSheet(sheet,ground,{w,n,cell=2,lift,skip=()=>false}) {
   };
   const corner=k=>[P[k*3],P[k*3+2],T[k*2],T[k*2+1],C[k*4],C[k*4+1],C[k*4+2],C[k*4+3],P[k*3+1]];
   const put=q=>{
-    const key=`${Math.round(q[0]*1000)},${Math.round(q[1]*1000)},${Math.round(q[2]*200)},${q[6]}`;
+    // The metres along the way too: two ways that meet count on their own, and one corner for both would draw all that lies between the
+    // counts into the next piece.
+    const key=`${Math.round(q[0]*1000)},${Math.round(q[1]*1000)},${Math.round(q[2]*200)},${Math.round(q[3]*50)},${q[6]}`;
     let id=made.get(key);
     if (id===undefined) {
       made.set(key,id=P.length/3);
