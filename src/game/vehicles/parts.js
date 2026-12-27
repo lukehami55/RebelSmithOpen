@@ -159,6 +159,19 @@ export function fittings(S,spec,form,detail) {
   }
 }
 
+/** How far out the sheet stands where a plate goes. */
+function outermost(S,y,dir) {
+  let far=-Infinity;
+  for (let k=0;k<S.i.length;k+=3) {
+    const [a,b,c]=[S.i[k]*3,S.i[k+1]*3,S.i[k+2]*3],p=S.p;
+    if (Math.max(dir*p[a+2],dir*p[b+2],dir*p[c+2])<1 || Math.min(p[a+1],p[b+1],p[c+1])>y+.09 || Math.max(p[a+1],p[b+1],p[c+1])<y-.09) continue;
+    for (let i=0;i<=12;i++) for (let j=0;i+j<=12;j++) {
+      const u=i/12,v=j/12,w=1-u-v,x=p[a]*u+p[b]*v+p[c]*w,h=p[a+1]*u+p[b+1]*v+p[c+1]*w;
+      if (Math.abs(x)<.165 && Math.abs(h-y)<.088) far=Math.max(far,dir*(p[a+2]*u+p[b+2]*v+p[c+2]*w));
+    }
+  }
+  return far;
+}
 /** What stands on a body forged beforehand (forged.js), which brings its own mirrors, handles, rails and lamps: plates, the high brake
  *  lamp, a badge, wipers, the aerial, and what a few carry. own: where they go, measured on the forged shape. */
 export function fitForged(S,spec,form,detail,own) {
@@ -168,7 +181,9 @@ export function fitForged(S,spec,form,detail,own) {
     if (spec.livery==='police') lightbar(S,spec,form.top,true);
     return;
   }
-  plate(S,ahead,own.plates[0]+.004,1,near);plate(S,behind,own.plates[1]-.004,-1,near);
+  // Measured on the near body. The one with fewer triangles stands up to a hand further out there, and would swallow all but a corner of it.
+  const out=(y,z,dir)=>near?z:dir*Math.max(dir*z,Math.min(dir*z+.09,outermost(S,y,dir)));
+  plate(S,ahead,out(ahead,own.plates[0],1)+.004,1,near);plate(S,behind,out(behind,own.plates[1],-1)-.004,-1,near);
   if (carries(spec)) { // the roof these bodies have, not the one their numbers give
     let roof=0;
     for (let v=0;v<S.count;v++) {const x=Math.abs(S.p[v*3]),z=S.p[v*3+2];if (x>.12 && x<.6 && z>spec.back[0] && z<spec.screen[1]) roof=Math.max(roof,S.p[v*3+1]);}

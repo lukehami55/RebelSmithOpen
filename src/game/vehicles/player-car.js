@@ -353,6 +353,7 @@ export function createPlayerCar(scene,assets) {
                 vec3 panelAt=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
                 vec3 panelRay=(vec4(reflect(-geometryViewDir,normal),0.)*viewMatrix).xyz;
                 vec3 panelTint=streetLit()?vec3(1.):localTint(localBlock(panelAt,panelRay));
+                if (panelRay.y<0.) panelTint*=mix(.12,1.,smoothstep(.1,1.5,max(.03,vWearAt.y)/max(.04,-panelRay.y)));
                 reflectedLight.indirectSpecular*=panelTint;
                 #ifdef USE_CLEARCOAT
                   clearcoatSpecularIndirect*=panelTint;
