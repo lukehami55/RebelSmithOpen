@@ -416,6 +416,8 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     if (car.deserted || car.kept || !car.lane) return;
     car.deserted=true;
     if (car.spec.motorcycle) car.fleet.vacant=true;
+    // Beside a road of 45 mph and more nobody gets out.
+    if (car.lane.freeway || car.lane.speed>19.5) return;
     events.emit('driver',{car,x:car.x+Math.cos(car.yaw)*(car.width/2+.5),y:car.y,z:car.z-Math.sin(car.yaw)*(car.width/2+.5),yaw:car.yaw+Math.PI/2,fromX:x,fromZ:z});
   }
   /** From parked or driving to a free body. A parked car leaves its packet. */
@@ -755,7 +757,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         const near=d<150,obstacle=car.route?obstacleFor(car,near):null;
         car.wary=!!obstacle && obstacle.gap<14;
         car.pace=pace;
-        let haste=car.haste ?? 1;
+        // One ambulance in three is on a call, and a patrol car in twenty: beacons lit, and it does not dawdle.
+        const called=car.type==='ambulance'?car.id%3===0:car.type==='police' && car.id%20===0;
+        let haste=car.haste ?? (called?1.25:1);
         if (alarm>0 && Math.hypot(car.x-alarmX,car.z-alarmZ)<70) haste=1.5;
         if (!car.next && (!car.lane.nextLanes.length || noWay(car.lane))) {const e=car.lane.points.at(-1);car.sink=Math.hypot(e[0]-cx,e[2]-cz)>SEEN-30 || edgeOf(car.lane) && (frame+car.id)%8===0 && !visible(e[0],e[1],e[2]) || car.sink && car.lane===car.sinkLane;car.sinkLane=car.lane;}
         if (backing(car,obstacle,dt)) continue;
@@ -765,7 +769,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
         drive(car,step,index,time,R,obstacle,car.pass?Math.min(haste,4.5/Math.max(4.5,car.lane.speed)):haste,dt);
         const f=car.fleet;
         car.brakeTime=car.a<-.7 || car.v<.25?.28:Math.max(0,(car.brakeTime ?? 0)-step);
-        f.lights.brake=car.brakeTime>0?1:0;f.lights.turn=car.turn;
+        f.lights.brake=car.brakeTime>0?1:0;f.lights.turn=called?3:car.turn;
         if (car.school) { // its stop arm swings out with the red lamps while children cross (2.5 shut to 3 open, vehicles/material.js)
           const s=car.stop,out=s && s.dwell>.8 && s.hold-s.dwell>1.6;
           car.arm=Math.min(1,Math.max(0,car.arm+(out?step:-step)/1.3));if (car.arm>0) f.lights.turn=2.5+car.arm/2;
@@ -897,8 +901,9 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     },
     /** Blasts must be able to throw parked cars. */
     free(car) {if (car.mode==='parked') loosen(car);},
-    /** Hand a car over to be driven: it leaves traffic. Returns {entry,...state}. */
-    claim(car) {
+    /** Hand a car over to be driven: it leaves traffic. Returns {entry,...state}. quiet: taken off the road for a picture, driver and all. */
+    claim(car,quiet=false) {
+      if (quiet) car.deserted=true;
       loosen(car);flee(car,car.x-Math.cos(car.yaw)*4,car.z+Math.sin(car.yaw)*4);
       const i=cars.indexOf(car);
       if (i>=0) cars.splice(i,1);
