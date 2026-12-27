@@ -8,9 +8,10 @@ import {overlaps} from '../../data/geography.js';
 import {ditched} from '../roads/ditches.js';
 import {VERGE,isHome} from '../rural/set-back.js';
 import {spaceOf} from '../../world/clearance.js';
+import {canopyOf} from '../vegetation/read.js';
 import {KINDS,fencedShare,kindOf,landOf} from './land.js';
 
-const STEP=2,SEEN=58,NEAR=13,YARD=27,LEAST=22,HOLDING=290,RANCH=820,LEG=56;
+const STEP=2,SEEN=58,NEAR=13,YARD=36,LEAST=22,HOLDING=290,RANCH=820,LEG=56;
 const unit=(seed,salt)=>(hashPoint(seed,salt,77)%4096)/4096;
 /** A country road land is fenced off from: one without kerbs or walks, or a freeway in open country. */
 export const country=e=>ditched(e) || e.freeway && e.rural && !e.link && !e.bridge && !e.tunnel;
@@ -50,12 +51,14 @@ export function joined(lines) {
   return list.filter(Boolean);
 }
 
-/** What lies behind a point of the line, looked at past the strip the survey's coarse cells still count to the road. */
-function behind(land,x,z,nx,nz,arid) {
+/** What lies behind a point of the line, looked at past the strip the survey's coarse cells still count to the road. The survey calls a wooded
+ *  bank or an overgrown lot pasture as soon as its cell is half open: the crowns the photograph shows there have the last word. */
+function behind(land,x,z,nx,nz,arid,crowned) {
   const votes=new Map();
   for (const d of [14,26,40]) {const k=land?landOf(land(x+nx*d,z+nz*d)):arid?'range':null;if (k) votes.set(k,(votes.get(k) ?? 0)+(d===26?1.5:1));}
   let best=null,most=0;
   for (const [k,n] of votes) if (n>most) {best=k;most=n;}
+  if (best==='pasture' || best==='hay' || best==='range') {let trees=0;for (const d of [3,8,13,18,24]) if (crowned(x+nx*d,z+nz*d)) trees++;if (trees>2) return 'woods';}
   return best;
 }
 
@@ -70,6 +73,7 @@ export function farmFences(tile) {
   const homes=(tile.vectors.nearBuildings ?? []).filter(b=>b.box && b.outer?.length>2 && (b.minHeight ?? 0)<2).map(b=>({box:b.box,keep:isHome(b)?YARD:9}));
   const ways=[...small.map(q=>({box:q.box,points:q.points,reach:q.half+1.3,home:q.service==='driveway'})),
     ...(tile.drivePlan?.drives ?? []).map(d=>{const xs=d.points.map(p=>p[0]),zs=d.points.map(p=>p[1]);return {box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)],points:d.points,reach:(d.street ?? 3)/2+1.2,home:true};})];
+  const canopy=tile.imagery?canopyOf(tile):null,crowned=(x,z)=>{const k=canopy?canopy.grid.index(x,z):-1;return k>=0 && Boolean(canopy.seg.mask[k]);};
   const inTile=(x,z,m)=>x>w-m && x<e+m && z>n-m && z<s+m;
   const taken=(x,z)=>homes.some(({box:b,keep})=>x>b[0]-keep && x<b[2]+keep && z>b[1]-keep && z<b[3]+keep);
   const crossing=(x,z)=>ways.find(q=>x>q.box[0]-q.reach && x<q.box[2]+q.reach && z>q.box[1]-q.reach && z<q.box[3]+q.reach && project(q.points,x,z).distance<q.reach);
@@ -91,7 +95,7 @@ export function farmFences(tile) {
         if (!inTile(x,z,SEEN)) {end(null);continue;}
         // Inside a bend, at a crossing, between two carriageways: nearer to a road than its own strip is wide.
         if (project(edge.points,x,z).distance<off-.3 || near(rivals,x,z)) {end('road');continue;}
-        const seed=holding(x,z,nx,nz),kind=taken(x,z)?'built':behind(land,x,z,nx,nz,arid),fenced=kind && unit(seed,1)<fencedShare(kind,biome);
+        const seed=holding(x,z,nx,nz),kind=taken(x,z)?'built':behind(land,x,z,nx,nz,arid,crowned),fenced=kind && unit(seed,1)<fencedShare(kind,biome);
         if (!fenced) {
           // A cell or two of something else amid a pasture (a pond, a copse) does not end its fence.
           if (run && kind && kind!=='built' && (run.lapse=(run.lapse ?? 0)+STEP)<34) run.points.push([x,z]);
