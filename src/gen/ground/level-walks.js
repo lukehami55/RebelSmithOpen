@@ -6,8 +6,18 @@ const STEP=1.5,REACH=6.5;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 export const street=e=>!(e.bridge || e.tunnel || e.freeway || e.link || !(e.half>=2) || !(e.points?.length>1) || /^(driveway|parking_aisle)$/.test(e.service ?? ''));
+/** The places along a street and what lies at both its sides: read once, for the levelling and for the walls (o.sides keeps them). -> {list, sides:{-1,1}} */
+export function streetSides(e,o) {
+  let had=o.sides?.get(e);
+  if (!had) {
+    const list=samples(e.points,STEP);
+    had={list,sides:{'-1':walkSide(e,list,-1,o,.4),1:walkSide(e,list,1,o,.4)}};
+    o.sides?.set(e,had);
+  }
+  return had;
+}
 /** Along one side of a street, where the ground leaves its level: [{p,ux,uz (outward),edge: from the middle to the back of its walk}|null]. */
-export function walkSide(e,list,side,{surface,built,inside,height,edges},least) {
+function walkSide(e,list,side,{surface,built,inside,height,edges},least) {
   // Paving beyond the street's own width is a turning place or a widening of it, unless another street runs there.
   const others=edges.filter(b=>b!==e && !b.bridge && !b.tunnel && b.points?.length>1 && overlaps(b.box,e.box,b.half+9)),theirs=(x,z)=>others.some(b=>overlaps(b.box,[x,z,x,z],b.half+1) && project(b.points,x,z).distance<b.half+.8);
   const at=list.map(p=>{
@@ -53,12 +63,12 @@ export function levelWalks(out,{bounds:[w,n],side:N,step},o) {
   const read=o.ground;
   for (const e of o.edges) {
     if (!street(e) || !overlaps(e.box,area,e.half+8)) continue;
-    const list=samples(e.points,STEP),d0=Math.max(e.half-1.8,e.half*.5),level=list.map(p=>[read(p.x-p.dz*d0,p.z+p.dx*d0),read(p.x+p.dz*d0,p.z-p.dx*d0)]);
+    const {list,sides}=streetSides(e,give),d0=Math.max(e.half-1.8,e.half*.5),level=list.map(p=>[read(p.x-p.dz*d0,p.z+p.dx*d0),read(p.x+p.dz*d0,p.z-p.dx*d0)]);
     for (const side of [-1,1]) {
       // A node takes what the two places along the street on either side of it say, each by its nearness: where a tile begins to count them
       // makes no difference.
       const here=new Map();
-      walkSide(e,list,side,give,.4).forEach((a,i)=>{
+      sides[side].forEach((a,i)=>{
         if (!a) return;
         let y=0,m=0;
         for (let k=Math.max(0,i-4);k<=Math.min(list.length-1,i+4);k++) {const c=1-Math.abs(k-i)/5;y+=(level[k][side>0?0:1]-level[i][side>0?0:1])*c;m+=c;}

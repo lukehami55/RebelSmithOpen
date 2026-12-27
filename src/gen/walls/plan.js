@@ -8,7 +8,7 @@ import {samples,project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
-import {street,walkSide} from '../ground/level-walks.js';
+import {street,streetSides} from '../ground/level-walks.js';
 
 export const THICK=.3;
 const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,TALL=1.8,LONG=4.5,HOME=26,SIDE=1.5;
@@ -69,9 +69,9 @@ function* streetRuns(tile,o) {
   const {area,height,ground,homes,taken}=o;
   for (const e of o.edges) {
     if (!street(e) || !overlaps(e.box,area,e.half+8)) continue;
-    const list=samples(e.points,STEP);
+    const {sides}=streetSides(e,o);
     for (const side of [-1,1]) {
-      const at=walkSide(e,list,side,o,LEAST),wide=evened(at);
+      const at=sides[side],wide=evened(at);
       let run=[];
       for (let i=0;i<at.length;i++) {
         const a=at[i];

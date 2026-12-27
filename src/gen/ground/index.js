@@ -264,7 +264,7 @@ export function* groundSteps(tile) {
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
     gradeWalls(walls,out,lattice);
     // Walls that hold a yard or a street on a slope (gen/walls): planned on the ground as graded so far, then it is levelled up to them.
-    const about={edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:atFootprint,ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area};
+    const about={edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:atFootprint,ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area,sides:new Map()};
     levelWalks(out,lattice,about);
     yardWalls=tile.yardWalls=planYardWalls(tile,{...about,held:atDeck,known:walls,lines:[...(tile.doorLines ?? []),...(tile.walkPlan?.lines ?? [])]});
     gradeYardWalls(yardWalls,out,lattice);
