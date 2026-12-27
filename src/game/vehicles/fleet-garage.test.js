@@ -128,15 +128,16 @@ test('parked cars stay on the card: a second frame from the same eye, or a step 
   for (const c of cars) c.hidden=false;
   const camera=new THREE.PerspectiveCamera(60,16/9,1,4000),at=z=>{camera.position.set(24,2,z);camera.lookAt(24,0,40);camera.updateMatrixWorld();f.update(camera,0,0);};
   const versions=()=>Object.values(f.tiers).flatMap(t=>['near','mid','low','far'].map(k=>t[k].mesh.instanceMatrix.version));
-  at(-60);
+  // Keep both groups inside the parked middle band throughout the step.
+  at(-37);
   const a=versions();
-  at(-60);at(-57);
+  at(-37);at(-34);
   assert.deepEqual(versions(),a,'nothing written while the eye stays near where the cells were worked out');
   // Mid bodies drawn: the rows not parked (a block that leaves its place parks its rows until they are filled or closed up).
   const drawn=()=>Object.values(f.tiers).reduce((n,t)=>{const a=t.mid.mesh.instanceMatrix.array;for (let i=0;i<t.mid.count;i++) if (a[i*16+13]>-1e4) n++;return n;},0);
   const far=drawn();
   assert.ok(far>0);
-  f.remove(cars[45]);at(-57);
+  f.remove(cars[45]);at(-34);
   assert.equal(drawn(),far-1);
 });
 
@@ -145,7 +146,7 @@ test('kept decisions for cars under a deck are the ones made frame by frame, at 
     const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
-    const seen=()=>{const s=new Set();for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) s.add(k+a.slice(i*16+12,i*16+15).join());}return [...s].sort().join('|');};
+    const seen=()=>{const s=new Set();for (const k of ['low','far']) for (const l of listsAt(f,k)) {const a=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) s.add(k+a.slice(i*16+12,i*16+15).join());}return [...s].sort().join('|');};
     for (let x=-20;x<=60;x+=.5) {
       camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
       f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
@@ -227,7 +228,7 @@ test('a kept sight-test answer is the one asked afresh, at every step of eyes pa
     const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
-    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    const seen=()=>{const s=[];for (const k of ['low','far']) for (const l of listsAt(f,k)) {const a=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
     f.rule.keep=false;
     for (let x=-60;x<=120;x+=.25) {
       camera.position.set(x,y+Math.sin(x/7)*.6,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
@@ -246,7 +247,7 @@ test('a far cell kept with its covered cars decided each frame draws what the ca
     const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());f.rule.sight=true;
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
-    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    const seen=()=>{const s=[];for (const k of ['low','far']) for (const l of listsAt(f,k)) {const a=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
     for (let x=-60;x<=120;x+=.5) {
       camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
       f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
@@ -264,7 +265,7 @@ test('without the sight test every covered car within the low and far bodies is 
     const f=createFleet(new THREE.Scene()),cars=f.addPacket(garage());
     for (const c of cars) c.hidden=false;
     const camera=new THREE.PerspectiveCamera(60,16/9,1,4000);
-    const seen=()=>{const s=[];for (const t of Object.values(f.tiers)) for (const k of ['low','far']) {const a=t[k].mesh.instanceMatrix.array;for (let i=0;i<t[k].count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
+    const seen=()=>{const s=[];for (const k of ['low','far']) for (const l of listsAt(f,k)) {const a=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) s.push(k+a.slice(i*16+12,i*16+15).join());}return s.sort().join('|');};
     for (let x=-40;x<=100;x+=1) {
       camera.position.set(x,y,z);camera.lookAt(30,0,17);camera.updateMatrixWorld();
       f.rule.keep=false;for (let i=0;i<3;i++) f.update(camera,0,0);
@@ -295,7 +296,7 @@ test('near cells cast as one block: every shadow map gets the same casters withi
   const R=26,inReach=(m,p)=>Math.abs(p[0]-m.x)<=m.half+R && Math.abs(p[2]-m.y)<=m.half+R;
   const casters=(f,k,mp)=>{
     const s=new Set(),lists=[[f=>f.shadow,k===0],...[0,1,2].map(q=>[f=>f.shades[q],k>=1 && k>=q])];
-    for (const t of Object.values(f.tiers)) for (const [get,on] of lists) {if (!on) continue;const l=get(t),a=l.mesh.instanceMatrix.array;
+    for (const t of [...Object.values(f.tiers),...Object.values(f.traffic)]) for (const [get,on] of lists) {if (!on) continue;const l=get(t),a=l.mesh.instanceMatrix.array;
       for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) {const p=[a[i*16+12],a[i*16+13],a[i*16+14]];if (inReach(mp[k],p)) s.add((l===t.shadow?'low':'far')+p.join());}}
     return [...s].sort().join('|');
   };

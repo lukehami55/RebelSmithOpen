@@ -14,6 +14,7 @@ import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
 import {generateGarages,planGarages} from '../gen/garages/index.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
+import {parkedEvidence} from '../gen/ground/lots/car-reader.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
 import {generateProps} from '../gen/props/index.js';
 import {generateRecreation,playAsks} from '../gen/recreation/index.js';
@@ -58,6 +59,7 @@ const list=[
       foundPumpRoofs(tile);
       if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
+  parkedEvidence,
   // Where drives arrive, read from the picture before any garage is planned.
   {name:'drives',plan(tile) {tile.driveHints=driveHints(tile);}},
   {name:'buildings',early:landmarkEarly,evidence:landmarkEvidence,plan(tile) {tile.buildingPlan=planBuildings(tile);},generate:generateBuildings},
@@ -67,9 +69,9 @@ const list=[
   {name:'rooftop',plan:planRooftop,generate:generateRooftop},
   {name:'industry',plan:planIndustry,generate:generateIndustry},
   {name:'rural',optional:true,early:(tile,signal,mend)=>tile.crops.evidence(tile,signal,mend),async evidence(tile,signal,started,mend) {
-    const {cdl,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
+    const {cdl,land,evergreen,scrub,boundaries,whole,coarse,lost}=await (started ?? this.early(tile,signal,mend));
     if (lost) tile.degraded.push('crop labels');
-    Object.assign(tile,{cdl,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
+    Object.assign(tile,{cdl,land,evergreen,scrub,cropBoundaries:boundaries,wholeFields:whole});
     tile.evidence.hold(coarse);
   },plan:planRural,generate:generateRural},
   {name:'streetscape',plan:planStreetscape,generate:generateStreetscape},

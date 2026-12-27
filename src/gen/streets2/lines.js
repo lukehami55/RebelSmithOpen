@@ -77,10 +77,12 @@ export function specLines(edge,spec=edge.laneSpec) {
       // White edge lines on a marked street out of town (no kerb) or on a tertiary or greater; a kerbed lesser street's kerb is its edge.
       else if (!edge.curbed || edge.rank>=5) {
         line(side>0?'right':'left',at-side*.1,WHITE,'solid');
-        // Beside a kerb the paint is there only to part the lane from a parking lane: elsewhere the lane still ends here, bare (nothing is
-        // painted, sections.js paintLines), and what fits itself to that edge still finds it.
-        if (edge.curbed && !/parking/.test(a.kind+b.kind)) out.at(-1).bare=true;
-        if (/parking/.test(a.kind+b.kind)) out.at(-1).parking=true;   // the parking lane's edge line: the road kit keeps it with the stall marks
+        // Beside a kerb paint may part the lane from a parking lane, but on 11 such streets in photographs only 4 had it, and both of those
+        // whose centre line the aerial shows: it is painted there. Elsewhere the lane still ends here, bare (nothing is painted, sections.js
+        // paintLines), and what fits itself to that edge still finds it.
+        const parked=/parking/.test(a.kind+b.kind);
+        if (edge.curbed && !(parked && edge.edging?.line)) out.at(-1).bare=true;
+        else if (parked) out.at(-1).parking=true;   // the parking lane's edge line: the road kit keeps it with the stall marks
       }
     }
   }

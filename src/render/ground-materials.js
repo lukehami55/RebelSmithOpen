@@ -63,6 +63,10 @@ float gBlocks(vec2 at,vec2 size,vec2 px){
   return mix(1.,v/.72,1.-smoothstep(.3,.95,max(px.x/wide,px.y/size.y)));}
 float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7)*.16;}
 ${LAWN_GLSL}${UNEVEN('gNoise')}
+/** What rain and wheels have washed to a kerb, 0..1 along it: a bed for ten strides, then swept clean. Its width and its ragged rim go by it. */
+float washed(vec2 n){return smoothstep(.47,.72,gNoise(n*.052+61.)*.72+gNoise(n*.31+11.)*.28);}
+/** Its colour: sand and road grit, browner where earth and rotten leaves are in it. */
+vec3 washedTone(vec2 n){return mix(mix(pal[5],pal[6],.3),pal[4],.08+.42*gNoise(n*.23+83.))*(.8+.28*gNoise(n*2.7+4.));}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
 // Two rotated scales of a layer, mixed by slow noise, hide the repeat. Gradients
 // are explicit so a layer can be skipped where it does not show.
@@ -505,9 +509,18 @@ const KINDS={
     if (f<1.) {
       float grit=gNoise(w*2.1);
       near=flatColor*mix(.89,1.07,grit)*detail(w,2.,6.);
-      // Interrupted silt beds, distinct from wet darkening.
+      // Thin silt on the pan, here and there, distinct from wet darkening.
       float sediment=1.-smoothstep(.28,.53,stain*.78+grit*.22);
-      near*=1.-vec3(.32,.35,.39)*sediment;
+      near*=1.-vec3(.16,.18,.21)*sediment;
+      // The bed against the kerb, widest where most has come down, thin at its rim. In the joint a dark, damp line, and tufts that have found soil.
+      float px=max(length(gDx),length(gDy)),lay=washed(n),d=vAcross,away=1.-f,ragged=(gNoise(n*1.9+3.)-.5)*.2+(gNoise(n*7.3)-.5)*.07*(1.-smoothstep(.04,.14,px));
+      float reach=.02+.5*lay+ragged*min(1.,lay*3.+.25),soft=.05+.09*lay+.5*px;
+      float bed=(1.-smoothstep(reach-soft,reach+soft,d))*(.45+.5*lay);
+      near=mix(near,washedTone(n)*mix(vec3(1.),detail(n,1.27,2.),.7),bed*away);
+      near*=1.-.42*(1.-smoothstep(.012,.05+px,d))*(.4+.6*gNoise(n*.9+7.))*min(1.,.05/max(px,.05))*away;
+      float tuft=smoothstep(.44,.6,gNoise(n*.13+29.)*.55+.45*lay)*smoothstep(.48,.72,gNoise(n*3.1+5.)),far=.04+.13*gNoise(n*8.3+2.);
+      float weed=tuft*mix(smoothstep(.34,.6,gNoise(n*19.)*.6+gNoise(n*41.)*.4),.5,smoothstep(.02,.07,px))*max(1.-smoothstep(far-.5*px,far+.02+.5*px,d),.7*(1.-smoothstep(.02,.05+.5*px,abs(d-.47)))*step(.5,gNoise(n*1.1+47.)));
+      near=mix(near,mix(pal[1]*.95,mix(pal[1],pal[0],.6)*.8,smoothstep(.4,.65,gNoise(n*.6+19.)))*(.7+.6*gNoise(n*31.)*(1.-smoothstep(.02,.06,px))+.18*smoothstep(.02,.06,px)),weed*away);
       slope=detailSlope(w,2.,6.)*vec3(.4,.4,1.);
     }`},
   ballast:{range:[60,220],body:/* glsl */`
@@ -602,9 +615,9 @@ const ROAD_FINISH=/* glsl */`
       }
     }
     if (LANED && vFinish<.5 && seasonEdge<1.5 && range<140. && f<1.) {
-      // Along a gutter: sand and grit washed to it, thickest in the low places.
-      float drifted=smoothstep(.36,.72,gNoise(n*.19+11.))*(.55+.45*gNoise(n*2.7+4.)),away=1.-smoothstep(80.,140.,range);
-      near=mix(near,mix(pal[5],pal[4],.4)*.82,.62*drifted*(1.-smoothstep(.5,.72+.7*drifted,seasonEdge))*away);
+      // Where the bed in the gutter is widest it runs out over the joint onto the asphalt, thinner by the stride.
+      float drifted=washed(n),away=1.-smoothstep(80.,140.,range),out_=.5+.75*drifted*(.45+.9*gNoise(n*1.9+3.));
+      near=mix(near,washedTone(n),.72*smoothstep(.15,.7,drifted)*(1.-smoothstep(.45,.5+out_,seasonEdge))*(.6+.4*gNoise(n*5.3+9.))*away);
     }
     if ((vFinish>5.5 || vFinish>.5 && vFinish<2.5) && seasonEdge<1.3 && range<160.) {
       // No kerb holds this edge. It crumbles in bites a hand to a stride long, and grit from the verge lies over what is left.
@@ -708,6 +721,10 @@ export function groundProgram(program,kind) {
       irradiance+=directionalLights[0].color*max(0.,(vec4(directionalLights[0].direction,0.)*viewMatrix).y)*BOUNCE*(1.-smoothstep(.04,.2,vUv.y));
     #endif
     #include <lights_fragment_end>`.replace('BOUNCE',KERB_BOUNCE));
+  if (kind==='gutter') {
+    program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vAcross;').replace('vGround=(modelMatrix','vAcross=uv.y; vGround=(modelMatrix');
+    program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\nvarying float vAcross;');
+  }
   if (kind==='street' || kind==='lot') {
     program.vertexShader=program.vertexShader.replace('varying vec3 vGround;','varying vec3 vGround; varying float vFinish,vAcross;')
       .replace('vGround=(modelMatrix','vFinish=uv.x; vAcross=uv.y; vGround=(modelMatrix');

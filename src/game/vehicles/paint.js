@@ -21,7 +21,10 @@ function opening(spec,form,z0,z1,{low=.03,high=.085,slant0=0,slant1=0}={}) {
 function sides(S,spec,form) {
   const {panes,axles,radius:R,clear,front,rear}=spec,Ra=R+.062,{belt}=form;
   const sill=(spec.cabFoot?line(spec.cabFoot,panes.at(-1)?.[0] ?? 0,0):clear)+.13,last=panes.length-1;
-  if (spec.bus) {
+  if (spec.school) { // a row of panes; the rails are the shader's
+    for (const [a,b] of panes) {S.add('side','glass',rect(a,1.8,b,2.4,.03));S.add('side','seamA',rect((a+b)/2-.03,1.8,(a+b)/2+.03,2.4,.01));}
+    S.add('side','trim',rect(rear+.1,.46,axles[1]-Ra,.62,.02));S.add('side','trim',rect(axles[1]+Ra,.42,axles[0]-Ra-.3,.55,.02));
+  } else if (spec.bus) {
     for (const [a,b] of panes) S.add('side','glass',rect(a,1.42,b,2.5,.05));
     S.add('side','trim',rect(panes[0][0]-.06,1.37,panes[5][1]+.06,2.56,.06));
     S.add('side','glass',rect(4.2,.62,4.86,2.5,.04));
@@ -155,6 +158,12 @@ function above(S,spec,form) {
 function face(S,spec,form) {
   const half=spec.width/2,{clear,front}=spec,[l0,l1]=spec.light,[sf,sh]=spec.screen,w=z=>form.wide(z,form.top(z))-form.edge;
   const trap=(x0,y0,x1,y1,r=.03)=>round([[-x0,y0],[x0,y0],[x1,y1],[-x1,y1]],r);
+  if (spec.school) {
+    S.add('front','glass',trap(half*.92,1.8,half*.88,2.4,.05));
+    S.add('front','trim',trap(half*.34,.9,half*.36,1.36,.04));S.add('front','bright',trap(half*.31,.95,half*.33,1.31,.03));
+    S.add('front','lamp',rect(half*.5,l0,half*.76,l1,.02));S.add('front','bright',rect(half*.52,l0+.02,half*.74,l1-.02,.02));
+    return;
+  }
   if (spec.bus) {
     S.add('front','trim',trap(half*.93,1.22,half*.9,2.62,.1));
     S.add('front','glass',trap(half*.89,1.28,half*.86,2.42,.08));
@@ -281,6 +290,11 @@ function tail(S,spec,form) {
     S.add('rear','lamp',round([[x0,t0],[half*1.03,t0],[half*1.03,t1],[x0+(tall?.02:.05),t1]],.02));
     S.add('rear','amber',rect(Math.max(x0+.03,half*.8),lerp(t0,t1,.12),half*.95,lerp(t0,t1,.32),.01));
     S.add('rear','bright',rect(x0+.03,lerp(t0,t1,tall?.42:.14),tall?half*.94:half*.72,lerp(t0,t1,tall?.6:.42),.01));
+  }
+  if (spec.school) {
+    S.add('rear','glass',trap(half*.3,1.78,half*.29,2.36,.04));
+    for (const s of [1,-1]) {void s;S.add('rear','glass',rect(half*.42,1.78,half*.74,2.3,.04));}
+    return;
   }
   if (spec.bus) {
     S.add('rear','trim',trap(half*.8,.55,half*.8,1.3,.04));

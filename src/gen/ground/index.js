@@ -1,5 +1,6 @@
 // Ground stage: street network, regions, height field, surface meshes, curbs,
 // markings, lots and decks. Adds height/surfaceAt/clearance/network to the tile.
+import {seenParking} from './lots/seen-parking.js';
 import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planner} from '../streets2/block.js';
@@ -33,7 +34,7 @@ import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
-import {curbPacket,gutterRegion} from './curbs.js';
+import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
 import {buildBase,createField,splineSampler} from './field.js';
 import {levelWalks} from './level-walks.js';
 import {drapeSheet} from '../roads/sheet-drape.js';
@@ -305,16 +306,17 @@ export function* groundSteps(tile) {
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
       const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
-        const sheet=meshRegion(piece,bounds,cell);
+        const sheet=meshRegion(piece,bounds,cell,{bent:field.bent});
         if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
         const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
         return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
       },{open:region===regions.road,edges:stony});
+      if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }
@@ -323,7 +325,7 @@ export function* groundSteps(tile) {
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
   for (const g of regions.flats) {
     if (g.kind!=='flat') continue;
-    const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
+    const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
@@ -333,11 +335,20 @@ export function* groundSteps(tile) {
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
-  paintStalls(paint,parking,tile);
   const atKerb=curbAccess(vectors,(ox,oz,x,z)=>{
     const behind=code(ox,oz);
     return code(x,z)!==CODE.road || behind===CODE.driveway || behind===CODE.parking || behind===CODE.road;
   });
+  const onDrive=(x,z)=>code(x,z)===CODE.driveway;
+  const local=network.edges.filter(e=>!e.kerb),homes=homesOf(tile);
+  const bays=kerbStalls(network.edges,tile.readCars?padded:bounds,atKerb,tile.origin);
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+    ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin)];
+  const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
+  // A photograph can occupy a legal bay even when the demand draw left it empty.
+  const observed=tile.readCars?seenParking(tile,stalls,[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,true)]):
+    {stalls,seen:[],rows:[]};
+  paintStalls(paint,parking,tile,observed.wrong,observed.crosses);
   const k0=paint.index.length;
   paintKerbs(paint,network.edges,bounds,atKerb,WHITE,vectors.places);
   (paint.symbols ??=[]).push([k0,paint.index.length]);
@@ -362,10 +373,8 @@ export function* groundSteps(tile) {
   barriers.colliders.push(...sides.colliders);
   meshes.push(...track.meshes,...barriers.meshes,...retaining.meshes,...sides.meshes);
   yield;
-  const onDrive=(x,z)=>code(x,z)===CODE.driveway;
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
-    ...kerbStalls(network.edges,bounds,atKerb,tile.origin),...curbStalls(network.edges.filter(e=>!e.kerb),bounds,atKerb,homesOf(tile),tile.origin)];
-  const cars=parkCars([...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)],bounds,tile.height,.46,tile.origin);
+  const cars=parkCars(observed.stalls,bounds,tile.height,.46,tile.origin,observed.seen);
+  parking.stalls.push(...observed.rows);
   // Lanes are for traffic and walkers near the player: a tile built in stages makes them with its close detail (world/worker.js).
   const {lanes,links}=tile.stage===2?{lanes:[],links:[]}:laneSet(tile);
   yield;

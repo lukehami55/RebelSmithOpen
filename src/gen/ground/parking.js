@@ -3,7 +3,7 @@ import {pointAt,project,samples} from '../../core/line.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {hashPoint,hashString,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
-import {planAccessible,planCorrals,planLamps,planLots} from './lots/plan.js';
+import {planAccessible,planCorrals,planLamps,planLots,splitRuns} from './lots/plan.js';
 import {paintLot,paintMarks,paintRows} from './lots/paint.js';
 import {paintWords} from './lots/lettering.js';
 import {paintJoints,paintWear} from './lots/wear.js';
@@ -120,13 +120,17 @@ export function packStalls(stalls,[w,n,e,s]) {
 }
 
 /** Stall lines, accessible marks, hatching. */
-export function paintStalls(paint,parking,tile) {
+export function paintStalls(paint,parking,tile,wrong,crosses) {
+  if (wrong?.size) {
+    parking.stalls=parking.stalls.filter(p=>!wrong.has(p));
+    parking.plan.rows=parking.plan.rows.flatMap(r=>splitRuns(r,r.stalls.filter(p=>!wrong.has(p))));
+  }
   const plan=parking.plan,courts=plan?.service?.forecourts ?? [],box=courts.map(c=>[c.outer,c]);
   const inCourt=(x,z)=>box.some(([ring])=>insidePolygon(x,z,{outer:ring,holes:[]}));
   paintWear(paint,plan,paint.bounds,inCourt);
   if (tile) paintJoints(paint,tile.drivePlan?.drives ?? [],courts,(x,z)=>tile.surfaceAt(x,z)==='driveway',plan?.open ?? (()=>false));
-  if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open);
-  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined);
+  if (plan?.rows) paintRows(paint,plan.rows,plan.grids,plan.open,crosses);
+  paintLot(paint,parking.stalls.filter(p=>!p.row?.lot),tile?lineStyle(tile):undefined,crosses);
   paintMarks(paint,plan?.marks);
   if (tile) paintNumbers(paint,parking.stalls,tile.origin);
 }
@@ -176,7 +180,7 @@ function parkedPaint(p,a,b,random) {
 // Order is the fleet's: sedan, hatch, suv, pickup, van, truck.
 const BODIES=[[0,30],[1,12],[2,36],[3,17],[4,5]];
 // Front and rear of each parked body from its origin (game/vehicles/specs.js: sedan/coupe, hatch, suv/minivan, pickup, van).
-const ENDS=[[2.37,-2.49],[2.1,-2.05],[2.47,-2.68],[2.78,-3.1],[2.62,-2.93]];
+const ENDS=[[2.36,-2.61],[2.17,-2.15],[2.47,-2.71],[2.79,-3.1],[2.62,-2.93]];
 const CURB_PLAY=[.11,.14,.078,.06,.06];
 /** An angled stall `long` m along the car: a body whose rear keeps inside the paint with its front bumper over the kerb (.3 m), drawn from those that fit. */
 // Mix by the destination the stall serves. Keep the same draw count and
@@ -239,7 +243,7 @@ export function curbAccess(vectors,blocked) {
  * where blocks are dense and have none it fills. Streets from before 1960, with a narrow drive or none to a house, are seldom without cars
  * (26 of 30 in open street photographs). What stands here is the night's: by day three in eight are out (fleet.js HERE). homes: [{x,z,drive}] near the tile.
  */
-export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
+export function curbStalls(edges,bounds,blocked,homes=[],origin=null,all=false) {
   const out=[],CELL=40,bins=new Map();
   for (const h of homes) {const k=`${Math.floor(h.x/CELL)},${Math.floor(h.z/CELL)}`;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(h);}
   const around=(x,z)=>{
@@ -268,7 +272,7 @@ export function curbStalls(edges,bounds,blocked,homes=[],origin=null) {
       for (const side of sides) {
         const x=p.x-p.dz*side*(edge.half-1.15),z=p.z+p.dx*side*(edge.half-1.15);
         const [a,b]=fixedOf(x,z,origin);
-        if (demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
+        if (!all && demandRoll(hashPoint(a,b,44)/4294967296,a,b,29,64+side)>rate || blocked(x-p.dz*side*2.6,z+p.dx*side*2.6,x,z)) continue;
         const way=edge.oneway?1:side;
         out.push({x,z,ox:x-p.dz*side*2.6,oz:z+p.dx*side*2.6,fx:p.dx*way,fz:p.dz*way,occupancy:1,curb:true});
       }
@@ -305,7 +309,7 @@ export function kerbsideClass(stalls,tile) {
 }
 
 /** Parked cars as instance rows: x,y,z,yaw,sx,sy,sz,variant,r,g,b,extra. */
-export function parkCars(stalls,bounds,height,occupancy,origin=null) {
+export function parkCars(stalls,bounds,height,occupancy,origin=null,seen=[]) {
   const data=[],colliders=[];
   for (const p of stalls) {
     if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
@@ -339,6 +343,17 @@ export function parkCars(stalls,bounds,height,occupancy,origin=null) {
     // Whose car (fleet.js HERE): the hour decides which of them are there.
     data.push(x,y,z,Math.atan2(p.fx*nose,p.fz*nose)+angle,1,p.park ?? ('curb' in p?3:p.occupancy!=null?2:1),1,body,...parkedPaint(p,a,b,random),-slope);
     colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+1.5,ring:[[-2.2,-.88],[2.2,-.88],[2.2,.88],[-2.2,.88]].map(([a,b])=>[x+p.fx*a-p.fz*b,z+p.fz*a+p.fx*b])});
+  }
+  // Same instance and collider paths as the existing fleet. A car already
+  // present in the daytime survey does not take another hourly demand draw.
+  for (const p of seen) {
+    if (p.x<bounds[0] || p.x>=bounds[2] || p.z<bounds[1] || p.z>=bounds[3]) continue;
+    const {fx,fz,h,w,body}=p,offset=body===5?.72:0;
+    const x=p.x+fx*offset,z=p.z+fz*offset,y=height(x,z);
+    const slope=Math.atan2(height(x+fx*1.35,z+fz*1.35)-height(x-fx*1.35,z-fz*1.35),2.7);
+    data.push(x,y,z,Math.atan2(fx,fz),1,1,1,body,...PAINTS[p.paint][0],-slope);
+    colliders.push({type:'prism',kind:'car',y0:y-.2,y1:y+(body===5?3.28:1.5),
+      ring:[[-h,-w],[h,-w],[h,w],[-h,w]].map(([a,b])=>[p.x+fx*a-fz*b,p.z+fz*a+fx*b])});
   }
   const rigs=parkRigs(stalls,bounds,height,origin);
   data.push(...rigs.data);colliders.push(...rigs.colliders);
