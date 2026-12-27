@@ -88,7 +88,7 @@ export class PacketCache {
     } catch {this.port=null;}
   }
 
-  deliver(db,release,origin,options,packet,buffers,player) {
+  deliver(db,release,origin,options,packet,buffers,player,schoolCells=[]) {
     // At speed, keep the beginning of a journey for the return trip only
     // while the sender is idle and the store has room. Never churn the LRU.
     const spare=Math.hypot(player.vx,player.vz)>=FAST;
@@ -107,7 +107,7 @@ export class PacketCache {
       const {home}=options;
       if (home && this.home!==home) {this.port.postMessage({about:homeKeys(VERSION,release,origin,home,options)});this.home=home;}
       const key=packetKey(VERSION,release,origin,packet.key,options);
-      this.port.postMessage({key,size,saved:Date.now(),packet,spare},buffers);
+      this.port.postMessage({key,size,saved:Date.now(),packet:{...packet,schoolCells},spare},buffers);
       this.pending+=size;
     } catch {
       // The tile is already delivered. Losing the cache must not fail it.

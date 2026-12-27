@@ -8,9 +8,13 @@ import {overlaps} from '../../data/geography.js';
 import {splineSampler} from '../ground/field.js';
 
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
-// Metres from the pavement's edge: where the slope begins, the floor, and how far a back slope is followed up a bank.
-export const LIP=1.5,FLOOR=[4.4,5.1],BACK=.42,FAR=10;
-const MIDDLE=(FLOOR[0]+FLOOR[1])/2;
+// Metres from the pavement's edge: where the slope begins, the floor, and how far a back slope is followed up a bank. As road builders shape them:
+// one in four or five down, one in three and a half up, and every edge rounded by the mower and the years, so that a car that leaves the road
+// goes through it and is not thrown.
+export const LIP=1.1,FLOOR=[5.1,5.5],BACK=.29,FAR=12;
+const MIDDLE=(FLOOR[0]+FLOOR[1])/2,ROUND=1.3,CREST=.12;
+/** Metres the ditch lies under the road's edge, far from it, where its floor lies depth under it; negative once the back slope is higher. */
+export const ditchFall=(far,depth)=>far<FLOOR[0]?depth*smooth(LIP,FLOOR[0],far):depth-BACK*(Math.hypot(Math.max(0,far-FLOOR[1]),ROUND)-ROUND);
 
 export const ditched=edge=>(edge.open ?? edge.rural) && !edge.curbed && !edge.bridge && !edge.tunnel && !edge.freeway && !edge.link && !edge.roundabout && !edge.roundApproach &&
   /^(trunk|primary|secondary|tertiary|unclassified|residential)$/.test(edge.cls) && !(edge.edging?.walks ?? []).some(w=>w.share>.3 || w.tag);
@@ -20,7 +24,7 @@ function noise(x,z) {
   return (hash(i,j)*(1-a)+hash(i+1,j)*a)*(1-b)+(hash(i,j+1)*(1-a)+hash(i+1,j+1)*a)*b;
 }
 /** Metres from the road's edge down to the floor at a place; shallow in dry country, now and then none at all. */
-export const ditchDepth=(edge,x,z,arid=false)=>(edge.cls==='residential'?.42:.7)*(arid?.55:1)*(.75+.6*noise(x/90+7,z/90))*smooth(.16,.34,noise(x/140,z/140+3));
+export const ditchDepth=(edge,x,z,arid=false)=>(edge.cls==='residential'?.42:.62)*(arid?.55:1)*(.75+.6*noise(x/90+7,z/90))*smooth(.16,.34,noise(x/140,z/140+3));
 
 /**
  * Lowers the height lattice `out` ({bounds,side,step}) beside the ditched ones of `edges`.
@@ -47,7 +51,7 @@ export function carveDitches(out,{bounds:[w,n],side,step},edges,{roadDistance,aw
           const free=smooth(1.1,3,away(x,z));
           if (!free) continue;
           const f=edge.half/off,rim=before(px+(x-px)*f,pz+(z-pz)*f);
-          const y=rim-(far<FLOOR[0]?depth*smooth(LIP,FLOOR[0],far):depth-Math.max(0,far-FLOOR[1])*BACK),o=j*side+k;
+          const o=j*side+k,line=rim-ditchFall(far,depth),lift=line-out[o],y=far<FLOOR[0]?line:out[o]+(lift-Math.sqrt(lift*lift+CREST*CREST))/2;
           // It is dug in soil. A wall beside the road, steeper than soil lies, and whatever stands on top of one stay as they are.
           const cut=out[o]-y,stays=Math.max(smooth(.8,1.2,slope(o))*smooth(.5,1.3,cut),smooth(4,6,cut));
           if (cut>0) low.set(o,Math.min(low.get(o) ?? Infinity,out[o]-cut*free*(1-stays)));

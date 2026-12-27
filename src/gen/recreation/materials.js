@@ -55,10 +55,26 @@ export function pieceMaterial() {
 ${WAVE_GLSL}`,
     vertex:/* glsl */`
       vTone=color;vClass=uv.y;vLocal=position;
+      // Play kit subclasses in uv.y: 1.2 grip, 1.3 zinc, 1.31 tube, 1.35 polished sheet,
+      // 1.4 and 1.45 crossed links, 4.3 belt top. The second variant carries
+      // negative wear, with -2 reserved for an unpainted climbing dome.
+      if (uv.y>1.38 && uv.y<1.5) vLocal.x=uv.x;
+      if (aVariant.y<0.) {
+        float age=min(1.,-aVariant.y);
+        if (uv.y==2. && uv.x>.5) vClass-=age*.3;
+        if (abs(uv.y-1.2)<.01) vClass=1.-age*.3;
+      }
       #ifdef USE_INSTANCING
+      // Give thin stays a continuous coverage margin as they approach
+      // a pixel at street distance, without a geometry swap.
+      if (abs(uv.y-1.31)<.004) {
+        float d=length((modelViewMatrix*instanceMatrix*vec4(position,1.)).xyz);
+        transformed+=normal*.016*smoothstep(12.,29.,d);
+      }
       if (uv.y>7.5) transformed=flagWave(transformed,atan(-instanceMatrix[0].z,instanceMatrix[0].x),uTime);
       #endif
       if (uv.x>.5) vTone=uScheme[int(clamp(aVariant.x,0.,${SCHEMES.length-1}.)+.5)*6+int(uv.x-.5)];
+      if (aVariant.y< -1. && uv.y==1.) {vTone=vec3(.64,.64,.61);vClass=1.3;}
       #ifdef USE_INSTANCING_COLOR
       vTone*=instanceColor;
       #endif`,
@@ -69,14 +85,47 @@ ${WAVE_GLSL}`,
         float broad=rNoise(vLocal.xz*2.1+vLocal.y*1.7);
         vec3 c=mix(vTone,vec3(dot(vTone,vec3(.3,.6,.1))),.12)*(.93+.14*broad)*.74;
         if (vClass<.5) {gRough=.62;}
-        else if (vClass<1.5) {gRough=.42;gMetal=.35;}
-        else if (vClass<2.5) {gRough=.36;c*=.97+.06*broad;}
+        else if (vClass<1.5) {
+          gRough=.42;gMetal=.35;
+          if (vClass>1.38) {
+            // Crossing ribbons, one row of open links and one row turned
+            // edge-on. When a link is subpixel retain just its narrow spine.
+            float t=mod(vLocal.y+(vClass>1.425?.024:0.),.048)-.024;
+            float ring=abs(length(vec2(vLocal.x,max(0.,abs(t)-.006)))-.009)-.0037;
+            float join=max(abs(vLocal.x)-.0035,.012-abs(t));
+            float detail=1.-smoothstep(.005,.018,fwidth(vLocal.y)+fwidth(vLocal.x));
+            if (mix(abs(vLocal.x)-.007,min(ring,join),detail)>0.) discard;
+            c*=1.+.44*detail*cos(t*235.);
+          } else if (vClass>1.28) {
+            // Rolled zinc and the burnished sliding surface share the
+            // world lighting and reflection pass with the other metals.
+            float polished=step(1.33,vClass);
+            gRough=.62-.19*polished;gMetal=.24+.17*polished;
+            c*=.95+.1*rFine(vLocal.xz*54.+vLocal.y*43.,px*45.);
+          } else if (vClass<.999) {
+            float patchiness=rFine((vLocal.xz+vec2(vLocal.y,-vLocal.y))*15.,px*13.);
+            float rub=(1.-vClass)*smoothstep(.52,.72,.55*patchiness+.45*broad);
+            c=mix(c,vec3(.43,.42,.39),rub*2.5);
+            gRough-=rub*.55;
+          }
+        }
+        else if (vClass<2.5) {
+          gRough=.36;c*=.97+.06*broad;
+          if (vClass<1.999) {
+            float age=(2.-vClass)*3.33;
+            float stripe=rFine(vec2(vLocal.x*89.,vLocal.z*6.+vLocal.y*9.),px*52.);
+            float scuff=smoothstep(.66,.89,stripe)*smoothstep(.22,.6,broad);
+            float light=dot(c,vec3(.3,.6,.1));
+            c=mix(c,vec3(.18+.9*light),age*(.085+.11*broad+.095*scuff));
+            gRough+=age*(.18-.3*scuff);
+          }
+        }
         else if (vClass<3.5) {
           float g=rFine(vec2((vLocal.x+vLocal.z)*3.,vLocal.y*70.+vLocal.x*40.*step(abs(vLocal.y),-1.)),px*40.);
           float b=rFine(vec2(vLocal.x*55.,vLocal.z*55.+vLocal.y*3.),px*40.);
           c*=.84+.18*g+.14*b;gRough=.86;
         }
-        else if (vClass<4.5) {gRough=.9;}
+        else if (vClass<4.5) {gRough=vClass>4.2?.44:.9;}
         else if (vClass<5.5) {c*=.86+.28*rFine(vLocal.xz*31.+vLocal.y*23.,px*22.);gRough=.94;}
         else if (vClass<6.5) {gRough=.8;}
         else if (vClass<7.5) {gRough=.25;gGlow=vTone*uNight*vec3(3.4,3.2,2.8);}  // lamp glass
@@ -251,6 +300,19 @@ export function surfaceMaterial() {
           vec2 radial=vec2(g.x*dy.y-g.y*dx.y,g.y*dx.x-g.x*dy.x)*sign(det)/max(abs(det),1e-10);
           gBump=vec3(radial.x,0.,radial.y)*(.7*fade*(base-top)/max(r,.001));
           gRough=.73-.22*top*fade;
+        } else if (code==20.) {                            // old recess blacktop
+          float foot=max(length(dFdx(w)),length(dFdy(w)));
+          float patchy=smoothstep(.43,.58,rNoise(w*.17+seed));
+          float grit=rFine(w*27.,foot*27.)-.5;
+          c*=(.82+.17*broad+.1*mid+.09*patchy)*(1.+.37*grit+.16*(rFine(w*7.,foot*7.)-.5));
+          gBump=vec3(grit,0.,rFine(w.yx*31.,foot*31.)-.5)*.17;
+          // Match street hairlines (6 to 19 mm). Estimate distance in
+          // metres rather than widening cracks on shallow noise slopes.
+          float trace=rFbm(w*.79+9.)-.5,aa=max(.001,fwidth(trace));
+          float gap=mix(.006,.019,smoothstep(.3,.7,mid));
+          float width=min(gap*aa/max(.002,foot),.012);
+          float line=(1.-smoothstep(0.,aa+width,abs(trace)))*width/(width+aa);
+          c*=1.-.4*line*smoothstep(.41,.67,broad)*(1.-smoothstep(.016,.085,foot));
         } else if (code==19.) {                           // playground pea gravel
           float stone=rFine(w*33.,px*33.)-.5,cluster=rFine(w*8.,px*8.)-.5;
           c*=.98+.16*(broad-.5)+.7*stone+.32*cluster;
@@ -297,25 +359,43 @@ export function surfaceMaterial() {
           c*=.88+.2*broad;c*=.9+.2*mid;c*=.86+.28*rFine(w*42.,px*42.);c*=.93+.14*rFine(w*8.,px*8.);
           gRough=.97;
         } else if (code<7.5) {                            // wood chips
+          // At a grazing angle a pixel can cover ten times as much bed
+          // in depth as across it. Use the larger projected footprint for
+          // every octave, including clumps, tint and the normal.
+          float foot=max(length(dFdx(w)),length(dFdy(w)));
           mat2 m=mat2(.82,-.57,.57,.82);
-          float a=rFine(w*vec2(44.,15.),px*40.),b=rFine(m*w*vec2(14.,41.),px*38.),d=rFine(m*m*w*vec2(36.,17.)+7.,px*34.),e=rFine(w*6.3,px*7.);
-          float top=max(a,max(b,d));
-          c*=.42+.78*top+.22*e;c*=.84+.3*mid;
-          // Coarser splinters and clusters remain legible after the fine
-          // grain filters away. Both axes fade to the same median tint.
-          float sliver=rFine(m*w*vec2(3.,13.),px*13.)-.5;
-          float split=rFine(m*m*w*vec2(10.,2.7)+17.,px*10.)-.5;
-          float warmth=rFine(w*2.5+13.,px*2.5)-.5;
-          c*=1.+.43*sliver+.36*split+vec3(.25,.025,-.32)*(warmth+sliver);
-          gRough=1.;gBump=vec3(a-b,0.,b-d)*.55*(1.-smoothstep(.008,.05,px))
-            +vec3(sliver,0.,split)*.34;
+          float chip=rFine(m*w*vec2(19.,32.),foot*32.)-.5;
+          float fleck=rFine(m*m*w*vec2(31.,17.)+7.,foot*31.)-.5;
+          float cluster=rFine(w*9.,foot*9.)-.5;
+          float varied=rFine(m*w*3.1+13.,foot*3.1)-.5;
+          c*=.91+.34*chip+.33*fleck+.16*cluster+.038*varied+.05*(broad-.5);
+          c*=1.+vec3(.07,.02,-.08)*(chip+cluster+.4*varied);
+          gRough=1.;gBump=vec3(chip,0.,fleck)*.42;
+          // Overlapping, randomly turned splinters. A bevel on each long
+          // edge catches the sun. Fade on distance and projected footprint.
+          float detail=(1.-smoothstep(6.,12.,distance(vAt,cameraPosition)))*(1.-smoothstep(.009,.042,foot));
+          if (detail>0.) {
+            for (int layer=0;layer<2;layer++) {
+              vec2 grid=(layer==0?m*w:m*m*w)*vec2(13.,18.)+float(layer)*13.;
+              vec2 cell=floor(grid),local=fract(grid)-.5;
+              float r=rHash(cell),s=rHash(cell+17.);
+              vec2 axis=normalize(vec2(r-.5,.501-s));
+              vec2 q=mat2(axis.x,-axis.y,axis.y,axis.x)*local;
+              float edge=max(abs(q.x)-.29-.15*s,abs(q.y)-.09-.095*r+.07*q.x);
+              float mask=(1.-smoothstep(-.055,.02+foot*4.,edge))*detail;
+              c*=1.+mask*(.72*(s-.5)+.21*sign(q.y));
+              vec2 ridge=vec2(-axis.y,axis.x)*clamp(q.y*8.,-1.,1.);
+              gBump.xz+=ridge*mask*.32;
+            }
+          }
         } else if (code<8.5) {                            // poured rubber
           float s=rFine(w*95.,px*95.);
           c*=.9+.12*broad;c*=.84+.32*s;c*=.94+.1*rFine(w*7.,px*7.);
           gRough=.92;
         } else if (code<9.5) {                            // sand
-          c*=.9+.16*broad;c*=.9+.2*rFine(w*52.,px*52.);c*=.92+.14*rFine(w*9.,px*9.);
-          gBump=vec3(rFbm(w*4.)-.5,0.,rFbm(w*4.+31.)-.5)*.35*smoothstep(.12,.02,px);
+          float grain=(rFine(w*84.,px*84.)-.5)*(1.-smoothstep(5.,12.,distance(vAt,cameraPosition)));
+          c*=.9+.16*broad;c*=.9+.2*rFine(w*52.,px*52.)+.58*grain;c*=.92+.14*rFine(w*9.,px*9.);
+          gBump=vec3(rFbm(w*4.)-.5,0.,rFbm(w*4.+31.)-.5)*.35*(1.-smoothstep(.02,.12,px))+vec3(grain,0.,-grain)*.36;
           gRough=1.;
         } else if (code<10.5) {                           // synthetic turf
           c*=.9+.16*mid;c*=.7+.6*rFine(w*70.,px*70.);c*=.9+.2*rFine(w*13.,px*13.);
@@ -382,6 +462,14 @@ export function paintMaterial() {
         float keep=vWear<=0.?1.:mix(smoothstep(vWear-.25,vWear+.1,n),1.-vWear*.35,smoothstep(.1,.5,px));
         if (vWear>0. && keep<.3) discard;
         diffuseColor=vec4(vTone*(.94+.1*n),vCover);
+        if (vWear<0.) {
+          float wear=-vWear;
+          float close=1.-smoothstep(.075,.42,px);
+          float edge=smoothstep(wear-.18,wear+.06,n);
+          // Thin, warm white, with aggregate visible through the whole film.
+          float film=mix(max(.035,1.-1.37*wear),edge*(.98-.65*wear),close);
+          diffuseColor*=vec4(.91,.88,.81,film);
+        }
         // Trodden patches thin out raggedly toward their rim.
         if (vSoft>.001) {float m=rFbm(vAt.xz*2.3);diffuseColor=vec4(vTone*(.8+.4*rFine(vAt.xz*23.,px*23.)),clamp((1.-vSoft)*(.55+.9*m),0.,1.)*(1.-smoothstep(300.,480.,distance(vAt,cameraPosition))));}
         gRough=.85;

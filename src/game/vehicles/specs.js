@@ -5,6 +5,7 @@
 //   screen windscreen foot and head (z); back: rear glass head and foot (z), or null
 //   end    rearmost point, boxes and frames included; tall: its highest
 //   panes  side windows [z rear, z front]; their shape follows the belt and the roof
+//   glow   where a long way off its lamps shine: head [metres out, up], tail [out, up]; without it, at .36 of the width
 //   arm    a school bus's stop arm: the line it swings about [x, z]
 //   flank  the side below the shoulder: [share of the way up from the sill, metres in from the widest]
 //   prow, stern  how far the nose and the tail stand back at each height [y, metres]: bumpers forward, grille and hatch behind them
@@ -55,9 +56,9 @@ export const SPECS={
     top:[[-2.933,1.099],[-2.923,1.392],[-2.883,1.8],[-2.863,2.392],[-1.821,2.448],[.159,2.428],[.379,2.412],[.559,2.38],[.689,2.342],[.899,2.248],[1.149,2.046],[2.049,1.188],[2.431,1.06],[2.547,.994],[2.62,.925]],
     belt:[[-2.933,1.099],[-2.633,1.227],[-1.783,1.231],[0,1.231],[1.995,1.183],[2.2,1.079],[2.62,.925]],
     screen:[1.995,.615],back:null,panes:[[.585,1.77]],rearCut:0,light:[.772,1.055],tail:[.97,1.478],glass:[1.995,.615,-2.833,-2.833],bow:.265}),
-  truck:D({length:7.5,width:2.1,height:2.32,front:3.02,rear:-.1,axles:[2.2,-2.3],radius:.41,track:1.78,mass:4600,wheel:'steel',clear:.36,cargo:[-4.45,.5,2.42,3.28],tumble:.88,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.86,1.06],Y:[.86,1.06],z:.22,S:[.9,1.05]},mouth:[.56,.58,.8,1.08],intake:[.4,.42,.5,.58],place:[.55,0],bumper:[.42,.7],
-    top:[[-.1,2.2],[-.07,2.27],[.1,2.31],[.8,2.32],[1.2,2.29],[1.42,2.2],[2.2,1.42],[2.3,1.38],[2.62,1.32],[2.86,1.2],[2.97,1.07],[3.02,.9]],
-    belt:[[-.1,1.36],[.8,1.36],[1.7,1.32],[2.4,1.22],[3.02,.9]],
+  truck:D({glow:[.78,.95,1.05,.91],length:7.573,width:2.1,height:2.32,front:3.143,rear:-.1,axles:[2.25,-2.25],radius:.41,track:1.9,mass:4600,wheel:'steel',clear:.36,cargo:[-4.4,.47,2.43,3.27],tumble:.88,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.86,1.06],Y:[.86,1.06],z:.22,S:[.9,1.05]},mouth:[.56,.58,.8,1.08],intake:[.4,.42,.5,.58],place:[.62,.92],bumper:[.42,.7],
+    top:[[-.1,2.2],[-.07,2.27],[.1,2.31],[.8,2.32],[1.2,2.29],[1.42,2.2],[2.2,1.42],[2.3,1.38],[2.62,1.32],[2.86,1.2],[3.08,1.07],[3.143,.9]],
+    belt:[[-.1,1.36],[.8,1.36],[1.7,1.32],[2.4,1.22],[3.143,.9]],
     screen:[2.16,1.46],back:null,panes:[[.72,1.92]],rearCut:0,light:[.88,1.06],tail:[.6,.8],glass:[2.18,1.5,.2,.1]}),
   minivan:D({length:5.16,width:1.956,height:1.756,front:2.45,rear:-2.71,axles:[1.51,-1.51],radius:.36,track:1.724,mass:2030,wheel:'multi',wheels:['multi','split','cap'],clear:.19,tumble:.621,taper:[.17,.85,.08,.5],grille:'mesh',seats:3,flank:SLAB,trim:'bright',slide:true,
     top:[[-2.71,1.006],[-2.696,1.212],[-2.53,1.568],[-2.518,1.67],[-2.108,1.714],[-1.488,1.75],[-.558,1.756],[.002,1.74],[.402,1.7],[.662,1.636],[.892,1.51],[1.732,.98],[1.924,.938],[2.348,.884],[2.438,.826],[2.45,.738]],
@@ -66,21 +67,21 @@ export const SPECS={
     prow:[[.22,.104],[.36,.006],[.55,.006],[.72,.05],[.92,.212]],stern:[[.24,.152],[.42,.012],[.66,.04],[.76,.067],[1.2,.059]],
     lamp:{style:'slim',day:'top',x:.552,y:[.672,.778],Y:[.672,.828],z:.45,S:[.83,.87]},tails:{x:.45,y:[1.018,1.092],Y:[.918,1.165],z:.196,S:[.918,1.165]},
     mouth:[.429,.511,.6,.732],intake:[.634,.593,.28,.512],gap:[.72,.9,.3,.42],place:[.55,.87],bow:.335,crown:.03}),
-  coupe:D({length:4.76,width:1.91,height:1.375,front:2.27,rear:-2.49,axles:[1.36,-1.36],radius:.35,track:1.63,mass:1660,wheel:'split',wheels:['split','five','multi'],clear:.15,tumble:.67,doors:1,grille:'mesh',taper:[.13,.6,.09,.6],flank:FLANK,flare:.034,dome:.022,
-    top:[[-2.49,.84],[-2.465,1.03],[-2.4,1.085],[-2.2,1.085],[-1.95,1.08],[-1.0,1.285],[-.62,1.345],[-.25,1.375],[0,1.36],[.22,1.31],[.98,1.0],[1.08,.985],[1.6,.955],[1.98,.905],[2.16,.835],[2.24,.74],[2.27,.62]],
-    belt:[[-2.49,.84],[-1.95,1.025],[-1.3,1.01],[-.6,.965],[.2,.94],[1.0,.925],[1.9,.84],[2.27,.62]],
-    screen:[.95,.24],back:[-.96,-1.92],panes:[[-1.0,-.6],[-.52,.75]],rearCut:.22,light:[.66,.78],tail:[.8,.97],glass:[.95,.24,-.9,-1.92],
-    prow:[[.15,.08],[.28,0],[.46,.01],[.7,.0],[.8,.03]],stern:[[.2,.08],[.36,0],[.62,0],[.72,.05],[1.0,.03]],
-    lamp:{style:'slim',day:'hook',x:.56,y:[.68,.755],Y:[.67,.785],z:.34,S:[.72,.78]},tails:{x:.5,y:[.81,.95],Y:[.81,.95],z:.1,S:[.84,.93],bars:3},
-    mouth:[.5,.54,.56,.75],intake:[.6,.56,.24,.4],gap:[.7,.88,.26,.42],place:[.46,.66]}),
+  coupe:D({length:4.759,width:1.862,height:1.378,front:2.3,rear:-2.459,axles:[1.38,-1.38],radius:.35,track:1.644,mass:1660,wheel:'split',wheels:['split','five','multi'],clear:.165,tumble:.601,doors:1,grille:'mesh',taper:[.13,.6,.09,.6],flank:FLANK,flare:.034,dome:.022,
+    top:[[-2.459,.88],[-2.451,1.034],[-2.431,1.042],[-2.167,1.05],[-1.877,1.036],[-1.297,1.234],[-.977,1.322],[-.587,1.374],[-.277,1.378],[.023,1.348],[.343,1.274],[.503,1.206],[1.003,.938],[1.483,.894],[2.189,.806],[2.273,.758],[2.3,.686]],
+    belt:[[-2.459,.88],[-2.159,.988],[-1.309,.979],[0,.925],[.945,.914],[1.88,.785],[2.3,.686]],
+    screen:[.945,.3],back:[-2.409,-1.89],panes:[[-1.18,-.55],[-.48,.67]],rearCut:.22,light:[.602,.738],tail:[.792,.915],glass:[.945,.3,-2.409,-1.89],
+    prow:[[.22,.088],[.36,.009],[.55,.004],[.72,.049],[.92,.209]],stern:[[.24,.12],[.42,.008],[.66,.034],[.76,.049],[1.2,.057]],
+    lamp:{style:'slim',day:'hook',x:.607,y:[.602,.7],Y:[.602,.722],z:.387,S:[.7,.738]},tails:{x:.365,y:[.8,.905],Y:[.792,.915],z:.302,S:[.8,.915],bars:3},
+    mouth:[.569,.548,.545,.69],intake:[.73,.644,.235,.415],gap:[.7,.88,.26,.42],place:[.47,.532],bow:.295,crown:.03}),
   police:null, // the large crossover in service dress, below
-  ambulance:D({length:6.9,width:2.1,height:2.2,front:2.95,rear:-.2,axles:[2.1,-2.1],radius:.39,track:1.76,mass:5200,wheel:'steel',clear:.3,cargo:[-3.95,.5,2.36,2.78],tumble:.87,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.81,1.0],Y:[.81,1.0],z:.22,S:[.85,.99]},mouth:[.56,.58,.76,1.02],intake:[.4,.42,.48,.56],place:[.55,0],bumper:[.4,.66],livery:'ambulance',lightbar:true,box:'ambulance',fixedPaint:[.8,.8,.79],
-    top:[[-.2,2.08],[-.17,2.15],[0,2.19],[.7,2.2],[1.1,2.17],[1.32,2.09],[2.1,1.35],[2.2,1.31],[2.52,1.25],[2.78,1.13],[2.9,1.0],[2.95,.84]],
-    belt:[[-.2,1.3],[.8,1.3],[1.7,1.25],[2.3,1.15],[2.95,.84]],
+  ambulance:D({glow:[.78,.95,1.05,.52],length:6.896,width:2.1,height:2.2,front:2.893,rear:-.2,axles:[2,-2],radius:.39,track:1.9,mass:5200,wheel:'steel',clear:.3,cargo:[-3.72,.5,2.4,2.633],tumble:.87,beltIn:.97,taper:[.12,.6,0,.1],edge:.1,grille:'bars',doors:1,flare:.01,prow:[[.3,.04],[.42,-.03],[.62,-.03],[.7,.02],[1.1,.04]],lamp:{style:'square',x:.64,y:[.81,1.0],Y:[.81,1.0],z:.22,S:[.85,.99]},mouth:[.56,.58,.76,1.02],intake:[.4,.42,.48,.56],place:[.57,.74],bumper:[.4,.66],livery:'ambulance',lightbar:true,box:'ambulance',fixedPaint:[.8,.8,.79],
+    top:[[-.2,2.08],[-.17,2.15],[0,2.19],[.7,2.2],[1.1,2.17],[1.32,2.09],[2.1,1.35],[2.2,1.31],[2.52,1.25],[2.78,1.13],[2.86,1.0],[2.893,.84]],
+    belt:[[-.2,1.3],[.8,1.3],[1.7,1.25],[2.3,1.15],[2.893,.84]],
     screen:[2.06,1.36],back:null,panes:[[.62,1.82]],rearCut:0,light:[.83,1.0],tail:[.6,.8],glass:[2.08,1.4,.1,0]}),
-  bus:D({length:11.6,width:2.55,height:3.05,front:5.75,rear:-5.85,axles:[2.95,-2.95],radius:.48,track:2.1,mass:12500,wheel:'freight',clear:.34,tumble:.965,beltIn:.995,taper:[.06,.35,.05,.35],bow:.14,edge:.14,crown:.05,grille:'none',doors:0,livery:'bus',fixedPaint:[.72,.73,.74],bus:true,
-    top:[[-5.85,2.7],[-5.82,2.88],[-5.7,3.0],[-5.3,3.05],[5.2,3.05],[5.5,3.02],[5.62,2.94],[5.72,1.45],[5.75,.8]],
-    belt:[[-5.85,1.35],[5.7,1.35],[5.75,.8]],
+  bus:D({glow:[.9,1.09,1.055,1.18],length:11.642,width:2.55,height:3,front:5.78,rear:-5.862,axles:[3.533,-3.533],radius:.5,track:2.12,place:[.6,.95],mass:12500,wheel:'freight',clear:.34,tumble:.965,beltIn:.995,taper:[.06,.35,.05,.35],bow:.14,edge:.14,crown:.05,grille:'none',doors:0,livery:'bus',fixedPaint:[.72,.73,.74],bus:true,
+    top:[[-5.862,2.66],[-5.83,2.84],[-5.7,2.95],[-5.3,3],[5.2,3],[5.5,2.97],[5.62,2.94],[5.75,1.45],[5.78,.8]],
+    belt:[[-5.862,1.35],[5.7,1.35],[5.78,.8]],
     screen:[5.72,5.6],back:null,panes:[[-5.3,-4.02],[-3.92,-2.64],[-2.54,-1.26],[-1.16,-.66],[.3,1.5],[1.6,2.88],[4.95,5.5]],rearDoor:[-.56,.2],rearCut:0,light:[.72,.9],tail:[1.0,1.5],glass:[5.7,5.4,-5.4,-5.6]}),
   // A modern aero tractor: sloped hood with the fenders in it, raked glass, a roof fairing over the sleeper.
   semi:D({length:7.0,width:2.5,height:3.78,front:3.85,rear:-.15,axles:[2.55,-2.2],radius:.51,track:2.05,mass:8600,wheel:'freight',clear:.42,tractor:true,sleeper:[-.05,.75],tumble:.9,beltIn:.985,taper:[.15,1.9,0,.08],edge:.16,crown:.07,bow:.22,grille:'chrome',doors:1,hitch:-2.0,
@@ -120,13 +121,13 @@ export const SPECS={
     lamp:{style:'square',day:'hook',x:.654,y:[.772,.968],Y:[.772,.968],z:.296,S:[.8,.985]},tails:{x:.769,y:[.795,1.33],Y:[.795,1.33],z:.12,S:[.795,1.33]},
     mouth:[.511,.598,.6,.962],intake:[.562,.613,.33,.47],gap:[.72,.9,.36,.6],place:[.5,.893],belly:.4,skid:true,bow:.205,crown:.03}),
   // The square off-roader: flat panels, upright glass, round lamps at the ends of a plain dark band, a spare on the tailgate.
-  boxy:D({length:4.6,width:1.9,height:1.85,front:2.18,rear:-2.28,axles:[1.4,-1.4],radius:.405,track:1.62,mass:2020,wheel:'six',wheels:['six','steel','five'],clear:.28,cladding:.085,sill:.06,grille:'mesh',flank:[[0,.03],[.08,.006],[.3,0],[.6,0],[.76,.0],[.86,.004],[.95,.012]],flare:.03,tumble:.93,beltIn:.97,edge:.07,crown:.02,bow:.05,taper:[.05,.35,.02,.2],spare:true,dome:.0,
-    top:[[-2.28,1.2],[-2.27,1.66],[-2.24,1.8],[-2.16,1.835],[-1.4,1.85],[0,1.85],[.5,1.84],[.66,1.8],[1.02,1.27],[1.1,1.235],[1.6,1.215],[1.98,1.19],[2.1,1.15],[2.155,1.08],[2.18,.94]],
-    belt:[[-2.28,1.18],[-2.1,1.2],[0,1.19],[1.05,1.17],[1.9,1.1],[2.18,.94]],
-    screen:[.99,.68],back:[-2.255,-2.275],panes:[[-2.1,-1.2],[-1.08,-.24],[-.12,.8]],rearCut:0,light:[.92,1.1],tail:[.95,1.16],glass:[.99,.68,-2.2,-2.27],
-    prow:[[.3,-.06],[.62,-.06],[.66,.03],[1.1,.03]],stern:[[.3,-.05],[.6,-.05],[.64,0],[1.8,0]],
-    lamp:{style:'round',day:'ring',x:.66,y:[.92,1.1],Y:[.92,1.1],z:0,S:[.92,1.1]},tails:{x:.84,y:[.95,1.17],Y:[.95,1.17],z:.1,S:[.95,1.17]},
-    mouth:[.6,.6,.88,1.09],bumper:[.4,.62],place:[.52,.76],rearPane:[.72,1.27,.7,1.68]}),
+  boxy:D({length:4.412,width:1.805,height:1.846,front:2.164,rear:-2.248,axles:[1.42,-1.42],radius:.405,track:1.565,mass:2020,wheel:'six',wheels:['six','steel','five'],clear:.36,cladding:.085,sill:.06,grille:'mesh',flank:[[0,.03],[.08,.006],[.3,0],[.6,0],[.76,.0],[.86,.004],[.95,.012]],flare:.03,tumble:.817,beltIn:.97,edge:.07,crown:.03,bow:.062,taper:[.05,.35,.02,.2],spare:true,dome:.0,
+    top:[[-2.248,1.143],[-2.232,1.194],[-2.21,1.206],[-2.188,1.706],[-2.166,1.816],[-2.154,1.82],[-1.496,1.844],[-.116,1.846],[.264,1.826],[.644,1.762],[.674,1.736],[.764,1.602],[1.004,1.22],[2.04,1.164],[2.096,1.142],[2.164,1.074]],
+    belt:[[-2.248,1.143],[-1.948,1.214],[-1.098,1.212],[0,1.208],[.975,1.207],[1.744,1.131],[2.164,1.074]],
+    screen:[.975,.615],back:[-2.113,-2.135],panes:[[-1.98,-1.123],[-.998,-.152],[-.048,.705]],rearCut:0,light:[.835,1.01],tail:[.9,1.15],glass:[.975,.615,-2.113,-2.135],
+    prow:[[.22,.41],[.36,.156],[.55,.003],[.72,.097],[.92,.075]],stern:[[.24,.237],[.42,.048],[.66,.079],[.76,.146],[1.2,.064]],
+    lamp:{style:'round',day:'ring',x:.615,y:[.835,1.01],Y:[.835,1.01],z:.12,S:[.835,1.01]},tails:{x:.814,y:[.9,1.15],Y:[.9,1.15],z:.12,S:[.9,1.15]},
+    mouth:[.554,.554,.8,1.005],bumper:[.4,.62],place:[.555,.527],rearPane:[.72,1.27,.7,1.68],intake:[.576,.576,.47,.585]}),
   // Today's sedan: long hood, low nose, a roof that runs on into the deck.
   sedann:D({length:4.859,width:1.824,height:1.446,front:2.36,rear:-2.498,axles:[1.415,-1.415],radius:.336,track:1.61,mass:1540,wheel:'multi',wheels:['multi','split','five'],grille:'mesh',flank:FLANK,flare:.026,tumble:.614,trim:'bright',taper:[.15,.75,.12,.75],
     top:[[-2.498,.925],[-2.48,1.082],[-1.946,1.12],[-1.406,1.308],[-1.096,1.39],[-.926,1.42],[-.626,1.446],[-.026,1.44],[.274,1.408],[.594,1.33],[1.454,.906],[2.274,.788],[2.33,.746],[2.354,.706],[2.36,.654]],
@@ -144,14 +145,19 @@ export const SPECS={
     lamp:{style:'square',day:'hook',x:.692,y:[.8,1.172],Y:[.8,1.172],z:.132,S:[.8,1.165]},tails:{x:.852,y:[.958,1.368],Y:[.958,1.368],z:.12,S:[.958,1.368]},
     mouth:[.664,.664,.8,1.18],intake:[.514,.553,.405,.5],bumper:[.44,.73],place:[.61,.655],crown:.03}),
   // The school bus, a bonnet before a ribbed box. In yellow the shader draws its rails; near by it is a whole body of its own (forged.js).
-  schoolbus:D({length:11.04,width:2.5,height:3.02,front:4.344,rear:-6.696,axles:[3.304,-3.304],radius:.497,track:2.087,mass:11200,wheel:'freight',clear:.42,tumble:.965,beltIn:.995,taper:[.12,1.3,.05,.35],bow:.14,edge:.2,crown:.07,grille:'none',doors:0,livery:'bus',fixedPaint:[.83,.4,.006],bus:true,school:true,
+  schoolbus:D({glow:[.76,.95,.78,1.33],length:11.04,width:2.5,height:3.02,front:4.344,rear:-6.696,axles:[3.304,-3.304],radius:.497,track:2.087,mass:11200,wheel:'freight',clear:.42,tumble:.965,beltIn:.995,taper:[.12,1.3,.05,.35],bow:.14,edge:.2,crown:.07,grille:'none',doors:0,livery:'bus',fixedPaint:[.83,.4,.006],bus:true,school:true,
     top:[[-6.696,2.6],[-6.66,2.86],[-6.5,2.98],[-6.1,3.02],[2.45,3.02],[2.68,2.97],[2.8,2.8],[2.92,2.4],[3,1.76],[3.35,1.73],[3.84,1.6],[4.12,1.5],[4.26,1.36],[4.344,.95]],
     belt:[[-6.696,1.6],[2.9,1.6],[3.5,1.42],[4.1,1.28],[4.344,.8]],
     screen:[2.96,2.74],back:null,panes:[[-6.2,-4.86],[-4.76,-3.41],[-3.31,-1.96],[-1.9,-.52],[-.45,.94],[1.0,2.3]],rearCut:0,light:[.88,1.02],tail:[1.09,1.4],glass:[2.96,2.7,-6.5,-6.6],place:[.66,.68],arm:[1.263,1.73]}),
+  // The garbage truck, loaded from behind: a low cab before its front axle, a ribbed body, a hopper; three axles.
+  garbage:D({glow:[.88,.94,1.17,1.67],length:9.482,width:2.4,height:2.95,front:3.985,rear:1.74,axles:[2.45,-2.45],tandem:true,radius:.52,track:2.08,mass:14500,wheel:'freight',clear:.5,cargo:[-5.497,1.52,2.48,3.4],tumble:.94,beltIn:.99,taper:[.03,.2,0,.05],edge:.1,bow:.05,grille:'bars',doors:1,flare:.01,
+    top:[[1.74,2.7],[1.8,2.83],[2.0,2.93],[3.25,2.95],[3.45,2.89],[3.6,2.8],[3.72,2.62],[3.92,1.55],[3.95,1.1],[3.985,.7]],
+    belt:[[1.74,1.5],[3.7,1.5],[3.92,1.3],[3.985,.7]],
+    screen:[3.9,3.72],back:null,panes:[[2.02,2.42],[2.65,3.52]],rearCut:0,light:[.83,1.05],tail:[1.28,1.74],glass:[3.9,3.72,1.8,1.76],place:[.57,.73]}),
 };
 SPECS.police={...SPECS.cuvl,mass:2250,wheel:'steel',wheels:undefined,trim:undefined,roofRails:false,livery:'police',lightbar:true};
 /** What one calls them. */
-export const NAMES={schoolbus:'school bus',suv:'SUV',cuvs:'small crossover',cuvm:'crossover',cuvl:'large crossover',boxy:'off-roader',sedann:'sedan',pickupn:'pickup',hatch:'hatchback',police:'police car',semi:'tractor',rig:'tractor'};
+export const NAMES={schoolbus:'school bus',garbage:'garbage truck',suv:'SUV',cuvs:'small crossover',cuvm:'crossover',cuvl:'large crossover',boxy:'off-roader',sedann:'sedan',pickupn:'pickup',hatch:'hatchback',police:'police car',semi:'tractor',rig:'tractor'};
 /** Order is what parked packets count by: append only. */
 export const TYPES=Object.keys(SPECS);
 // Which body of its family a car has, as shares: Experian's registrations by segment, a third of all in the shapes of the
@@ -168,8 +174,10 @@ export function memberOf(family,u) {
   for (const [type,share] of list) if ((u-=share)<0) return type;
   return list[0][0];
 }
-/** The body of a parked car of a family, by its place's own number. */
-export function parkedBody(family,u) {
+/** The body of a parked car of a family, by its place's own number; pickups: their share here against the nation's (traffic/shares.js). Where they are fewer
+ *  another car stands in the stall; where they are more it stays as it is, since a car's stall may be too short for one. */
+export function parkedBody(family,u,pickups=1) {
+  if (family==='pickup' && u*41.3%1>=pickups) return parkedBody(u*17.9%1<.55?'suv':'sedan',u);
   if (family==='sedan') return u<.1?'coupe':u<.34?'cuvs':memberOf(family,(u-.34)/.66);
   if (family==='suv') return u<.16?'minivan':memberOf(family,(u-.16)/.84);
   return memberOf(family,u);

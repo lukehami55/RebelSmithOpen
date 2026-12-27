@@ -39,7 +39,7 @@ export function buildBody(type,detail='near') {
 /** Where wheels stand: [x, radius, z, twinned]. The first two are the axles that steer and carry. */
 export function wheelsOf(spec) {
   const R=spec.radius,x=spec.track/2,out=[[x,R,spec.axles[0],Boolean(spec.trailer)],[x,R,spec.axles[1],Boolean(spec.tractor || spec.trailer || spec.bus || spec.cargo)]];
-  if (spec.tractor) out[1][2]=spec.axles[1]+.65,out.push([x,R,spec.axles[1]-.65,true]);
+  if (spec.tractor || spec.tandem) out[1][2]=spec.axles[1]+.65,out.push([x,R,spec.axles[1]-.65,true]);
   return out;
 }
 

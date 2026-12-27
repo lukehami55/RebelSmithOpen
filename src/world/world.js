@@ -1,3 +1,4 @@
+import {SchoolCells} from '../data/school-cells.js';
 import {regionAt} from '../core/region.js';
 // Streams tiles around the player, installs their packets and answers physics
 // and navigation queries. Tiles arrive complete, beyond the visible limit.
@@ -173,7 +174,8 @@ export class World {
     const assetBase=new URL(`${import.meta.env.BASE_URL}assets/`,document.baseURI).href;
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-    const settings={type:'reset',assetBase,visit,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
+    this.schoolCells=new SchoolCells(assetBase);
+    const settings={type:'reset',assetBase,visit,schoolEpoch:this.epoch,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
     for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage(settings);
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
@@ -504,6 +506,15 @@ export class World {
   }
 
   receive(data,slot=null) {
+    if (data.type==='schoolWarm') {
+      if (data.epoch===this.epoch) this.schoolCells.warm(data.keys);
+      return;
+    }
+    if (data.type==='schoolCell') {
+      data.port.postMessage(data.epoch===this.epoch?this.schoolCells.take(data.cell,data.cached):null);
+      data.port.close();
+      return;
+    }
     // For the tools: the scout's load (scout-stats.js), read as world.scoutLoad (world.stats() is the QA method).
     if (data.type==='scoutStats') {this.scoutLoad=data.stats;return;}
     // For the tools: what each worker decoded ([worker, kind, key, ms]).

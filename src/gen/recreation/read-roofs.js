@@ -50,6 +50,25 @@ function roofsIn(tile,ci,cj) {
   return out;
 }
 
+// A painted slab can have the same colour and crisp edges as a shelter.
+// Ground returns across the interior contradict a solid roof. A sparse
+// or absent survey is inconclusive.
+export function groundVisible(g,r) {
+  if (!g?.bare || g.step!==1) return false;
+  const f=makeFrame(r.x,r.z,r.ux,r.uz);
+  let n=0,ground=0,objects=0;
+  for (let a=1;a<r.long-1;a++) for (let b=1;b<r.short-1;b++) {
+    const [x,z]=f.at(a-r.long*.5,b-r.short*.5);
+    const i=Math.floor(x-g.bounds[0]),j=Math.floor(z-g.bounds[1]);
+    if (i<0 || i>=g.cols || j<0 || j>=g.rows) return false;
+    const k=i+g.cols*j;
+    if (g.bare[k]) ground++;
+    if (g.tall[k] || g.car[k]) objects++;
+    n++;
+  }
+  return n>=14 && ground>=n*.55 && objects<n*.07;
+}
+
 /** Roofs on grounds whose middle lies near the tile: [{x,z,ux,uz,long,short,cls,l,cloth}]. */
 export function findRoofs(tile,reach=8) {
   const v=tile.vectors,grounds=[...(v.grounds ?? []),...v.land.filter(p=>/^(park|recreation_ground|village_green)$/.test(p.kind))].filter(q=>GROUND.test(q.kind) && areaOf(q)>1500);
@@ -63,7 +82,7 @@ export function findRoofs(tile,reach=8) {
     if (!grounds.some(q=>overlaps(q.box,cell) && ringMayTouchBox(q.outer,cell))) continue;
     const box=[i*CELL-EDGE,j*CELL-EDGE,(i+1)*CELL+EDGE,(j+1)*CELL+EDGE];
     for (const r of oncePerPicture(tile.imagery,`roofs ${i},${j}`,box,()=>roofsIn(tile,i,j))) {
-      if (!grounds.some(q=>insideShape(r.x,r.z,q)) || blocked(r.x,r.z)) continue;
+      if (!grounds.some(q=>insideShape(r.x,r.z,q)) || blocked(r.x,r.z) || !r.cloth && groundVisible(tile.lidar?.vehicles,r)) continue;
       out.push(r);
     }
   }

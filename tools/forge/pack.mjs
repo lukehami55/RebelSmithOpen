@@ -2,7 +2,7 @@
 import {readFileSync,writeFileSync,existsSync} from 'node:fs';import {gzipSync} from 'node:zlib';import {load} from './msh.mjs';
 const [,,out,...names]=process.argv,D='out/',head={},parts=[];let at=0;
 const put=a=>{const b=Buffer.from(a.buffer,a.byteOffset,a.byteLength),o=at;parts.push(b);at+=b.length;const pad=(4-at%4)%4;if (pad) {parts.push(Buffer.alloc(pad));at+=pad;}return o;};
-const FILE={sedan:'oldsedan',suv:'oldsuv'}; // whole vehicles from the packs (lifted.py)
+const FILE={sedan:'oldsedan',suv:'oldsuv',truck:'boxtruck',bus:'citybus'},COATS=existsSync(D+'coats.json')?JSON.parse(readFileSync(D+'coats.json')):{}; // whole vehicles from the packs (lifted.py)
 /** Every small lens of a head lamp made a round ball in a cup: where it was cut out of the body, a rim, a ring and a middle that stands out. */
 function lenses(m) {
   const own=new Map(),up=[],root=i=>{while (up[i]!==i) i=up[i]=up[up[i]];return i;},id=v=>{const s=[0,1,2].map(d=>Math.round(m.V[v*3+d]/1e-4)).join();if (!own.has(s)) {own.set(s,up.length);up.push(up.length);}return own.get(s);};
@@ -42,11 +42,12 @@ function even(m,panes) {
   }
   return {V:new Float32Array(V),N:new Float32Array(N),K:new Uint8Array(K),L:new Uint8Array(L),F:new Uint32Array(F)};
 }
+const BOWL={sedan:[.5,.662,.17,.068],suv:[.685,.955,.12,.105],truck:[.78,1.02,.14,.085],ambulance:[.78,1.02,.14,.085],garbage:[.89,.94,.13,.11]}; // older head lamps: the reflector's middle, half its width, half the housing's height (skin-shader.js)
+const SIDES=existsSync(D+'sides.json')?JSON.parse(readFileSync(D+'sides.json')):{}; // side.py
 for (const type of names) {const n=FILE[type] ?? type;
   const tiers={};
   for (const [tier,f] of [['near','hn'],['mid','hm'],['low','hl'],['far','hf']]) {
-    if (type==='schoolbus' && (tier==='low' || tier==='far')) {if (tier==='low') tiers.low=tiers.mid;continue;} // few and long: one body from 36 m to 190 m, then the plain one worked out from its numbers
-    let m=load(D+n+f+'.msh');if (tier==='near' && !FILE[type] && type!=='schoolbus') m=lenses(m);if (tier!=='near' && type!=='schoolbus') m=even(m,tier!=='mid');for (let v=0;v<m.K.length;v++) if (Math.hypot(m.N[v*3],m.N[v*3+1],m.N[v*3+2])<.5) m.N.set([0,0,Math.sign(m.V[v*3+2])],v*3); // the pole of a wrapped skin has none
+    let m=load(D+n+(COATS[type] && tier!=='near'?{mid:'c420',low:'c200',far:'c100'}[tier]:f)+'.msh');if (tier==='near' && !FILE[type] && !COATS[type]) m=lenses(m);if (tier!=='near' && !COATS[type]) m=even(m,tier!=='mid');for (let v=0;v<m.K.length;v++) if (Math.hypot(m.N[v*3],m.N[v*3+1],m.N[v*3+2])<.5) m.N.set([0,0,Math.sign(m.V[v*3+2])],v*3); // the pole of a wrapped skin has none
     let reach=0;for (const v of m.V) reach=Math.max(reach,Math.abs(v));
     // Triangles in the order they come, vertices in the order the triangles ask for them, each number less the one before: small numbers pack well.
     const to=new Int32Array(m.K.length).fill(-1),order=[];const F=Uint16Array.from(m.F,v=>{if (to[v]<0) {to[v]=order.length;order.push(v);}return to[v];});
@@ -55,7 +56,7 @@ for (const type of names) {const n=FILE[type] ?? type;
     order.forEach((v,i)=>{K[i]=m.K[v];L[i]=m.L[v];});
     tiers[tier]={v:c,t:F.length/3,q,p:put(P),n:put(N),k:put(K),l:put(L),i:put(F)};
   }
-  head[type]={...tiers,...JSON.parse(readFileSync(D+n+'.json')).forged};
+  head[type]={...tiers,...JSON.parse(readFileSync(D+n+'.json')).forged,...(SIDES[type]?{side:SIDES[type]}:{}),...(COATS[type]?{coat:COATS[type]}:{}),...(BOWL[type]?{bowl:BOWL[type]}:{})};
 }
 const text=Buffer.from(JSON.stringify(head)),pad=Buffer.alloc((4-(text.length+8)%4)%4,32),h=Buffer.alloc(8);h.write('RSB1',0,'latin1');h.writeUInt32LE(text.length+pad.length,4);
 const all=Buffer.concat([h,text,pad,...parts]);writeFileSync(out,all);console.log(out,all.length,'bytes,',gzipSync(all).length,'gzipped',names.map(n=>`${n} ${head[n].near.t*(head[n].whole?1:2)}/${head[n].mid.t*(head[n].whole?1:2)}`).join(', '));

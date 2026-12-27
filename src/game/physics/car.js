@@ -191,8 +191,9 @@ export function createCar(spec=CAR) {
       const w=s.wheels[i];
       if (!w.contact) continue;
       const mate=s.wheels[i^1],roll=mate.contact?w.comp-mate.comp:w.comp*.5;
+      // The rubber at the end of the travel takes a blow and keeps most of it: it does not throw the car back up.
       const over=Math.max(0,staticLen-spec.travel-w.len);
-      w.load=clamp(spec.spring*w.comp+w.rate*(w.rate>0?spec.bump:spec.rebound)+spec.antiRoll*roll+spec.stop*over,0,spec.maxLoad);
+      w.load=clamp(spec.spring*w.comp+w.rate*(w.rate>0?spec.bump:spec.rebound)+spec.antiRoll*roll+spec.stop*over*(w.rate>0?1:.18),0,spec.maxLoad);
     }
     const wasAir=s.airTime>0;
     s.airTime=grounded?0:s.airTime+dt;

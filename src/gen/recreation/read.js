@@ -8,6 +8,8 @@ import {readDiamond} from './read-diamond.js';
 import {FIELD,distinctFields,readCombined,readFields,readTrack} from './read-field.js';
 import {findFields} from './find-fields.js';
 import {findByGoals,goalPairs} from './find-goals.js';
+import {findPlay} from './find-play.js';
+import {findBlacktops} from './read-games.js';
 import {findCourts} from './find-courts.js';
 import {findDiamonds} from './find-diamonds.js';
 import {readGolf} from '../golf/read.js';
@@ -117,6 +119,11 @@ export function* readSteps(tile) {
     const obs=readPlayground(tile,p);
     if (obs) (/splash/.test(p.equipment ?? '')?out.splash:out.playgrounds).push(obs);
   }
+  const measured=findPlay(tile,[...grounds,...every]);
+  out.playgrounds.push(...measured);
+  const beds=measured.map(({shape})=>({...shape,box:boundsOf(shape.outer)}));
+  out.blacktops=findBlacktops(tile,grounds.concat(beds),every);
+  yield;
   const pools=joinParts(v.pools.filter(near)).filter(p=>{
     const area=areaOf(p),[cx,cz]=centroid(p.outer);
     // A blue court seen from above is sometimes mapped as water; a pool inside a building is indoors.

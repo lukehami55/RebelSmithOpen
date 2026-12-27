@@ -8,6 +8,13 @@ import {roofMaterial} from './roof.js';
 import {REVEAL,WEATHERING,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 import {porchLit,trimMaterial,detailMaterial} from './trim.js';
 
+test('the photograph in the panes belongs to the look on trial: without it no window reads or fetches it',()=>{
+  for (const make of [openingMaterial,trimMaterial,wallMaterial,roofMaterial]) {
+    const shader=assemble(make({}));
+    assert.doesNotMatch(shader.fragmentShader,/uPanes|paneStreet|\bpen\b/);assert.equal(shader.uniforms.uPanes,undefined);
+  }
+});
+
 function assemble(material) {
   const {vertexShader,fragmentShader}=ShaderLib.standard;
   const shader={vertexShader,fragmentShader,uniforms:{}};

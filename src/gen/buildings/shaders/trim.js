@@ -2,6 +2,8 @@
 // piece has dithered away). The shell's trim never discards, so it keeps early depth;
 // detail trim is the same surface with the dither.
 import {GLASS_OUTSIDE} from './opening.js';
+import {PANES} from '../../../render/panes.js';
+import {tone} from '../../../core/look.js';
 import {surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 
 const FADE=/* glsl */`
@@ -42,7 +44,8 @@ const surface=dithered=>/* glsl */`
   else if (code<1.5) {gRough=.40+.09*wear;}
   else if (code<2.5) {gRough=.34+.14*wear;gMetal=.75;}
   else if (code<3.5) {
-    tone*=1.+(bNoise(st*2.3)-.5)*.14+((px<.02?bNoise(st*31.):.5)-.5)*.14;
+    ${tone.concrete===1?'':`tone*=${(1-.55*(1-tone.concrete)).toFixed(3)}; // steps and sills are of the same years as the walk that leads to them
+    `}tone*=1.+(bNoise(st*2.3)-.5)*${PANES?'.24':'.14'}+((px<.02?bNoise(st*31.):.5)-.5)*.14;
     gRough=.93;
   } else if (code<4.5) {                           // boards
     float x=abs(gN.y)>.9?dot(vWPos,vec3(.6,0.,.8)):st.y,w=fwidth(x),b=x/.14;
@@ -61,8 +64,8 @@ const surface=dithered=>/* glsl */`
   }
   else if (code<6.5) {
     vec3 viewRay=normalize(vWPos-cameraPosition);
-    float fresnel=.082+.85*pow(1.-clamp(-dot(viewRay,gN),0.,1.),5.);
-    gEmissive=glassOutside(reflect(viewRay,gN),vec2(0.),0.)*fresnel+vTone*.06*(1.-uNight);
+    float fresnel=${PANES?'.12':'.082'}+.85*pow(1.-clamp(-dot(viewRay,gN),0.,1.),5.);
+    gEmissive=glassOutside(reflect(viewRay,gN),vec2(0.),0.)*fresnel+vTone*${PANES?'.03':'.06'}*(1.-uNight);
     tone=0.;gF0=0.;gRough=.82;
   }
   else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
@@ -78,7 +81,7 @@ const surface=dithered=>/* glsl */`
   }
   else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
-  diffuseColor.rgb=min((code>9.5?diffuseColor.rgb:vTone)*tone*mix(1.,2.18,smoothstep(.35,.95,-gN.y)),vec3(.95));
+  diffuseColor.rgb=min((code>9.5?diffuseColor.rgb:${PANES?'code>-.5 && code<1.5?painted(vTone):vTone':'vTone'})*tone*mix(1.,2.18,smoothstep(.35,.95,-gN.y)),vec3(.95));
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},

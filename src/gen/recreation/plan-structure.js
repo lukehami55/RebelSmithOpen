@@ -26,7 +26,7 @@ export function planMeasured({long,short,top,decks,random,rng,...options}) {
   let best=null;
   const toddler=top<2.4;
   for (let k=0;k<10;k++) {
-    const seed=Math.floor(random()*1e9),s=planStructure({...options,toddler,shaded:top<2.9,decks:Math.max(2,Math.min(7,decks+k%3-1)),aspect:Math.max(1,Math.min(3,long/Math.max(1,short))),random:rng(seed),limit:[Math.max(2.4,long*.5),Math.max(1.3,short*.5)]});
+    const seed=Math.floor(random()*1e9),s=planStructure({...options,linked:long>=8 && short>=4 && top>=3.1,toddler,shaded:top<2.9,decks:Math.max(2,Math.min(7,decks+k%3-1)),aspect:Math.max(1,Math.min(3,long/Math.max(1,short))),random:rng(seed),limit:[Math.max(2.4,long*.5),Math.max(1.3,short*.5)]});
     const w=s.box.u1-s.box.u0,d=s.box.v1-s.box.v0,off=Math.abs(Math.log(w/Math.max(2.4,long)))+Math.abs(Math.log(d/Math.max(2.4,short)));
     if (!best || off<best.off) best={off,s};
   }
@@ -36,14 +36,14 @@ export function planMeasured({long,short,top,decks,random,rng,...options}) {
 }
 
 /** -> {decks:[{i,j,h,roof}], bridges:[{i,j,dir,h}], edges:[{i,j,dir,piece,h}], box:{u0,v0,u1,v1}} in lattice-local metres. */
-function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false,activity='beadPanel'}) {
+function draw({decks:count,linked=false,aspect=1.6,toddler=false,shaded=false,random,limit=null,slideLength=null,slideWidth=null,slideScheme=null,observed=false,activity='beadPanel'}) {
   const heights=toddler?[.6,.9]:[1.2,1.5],decks=[{i:0,j:0,h:heights[random()<.5?0:1]}],bridges=[],at=new Map([[key(0,0),decks[0]]]),taken=new Set();
   const span=()=>[Math.max(...decks.map(d=>d.i))-Math.min(...decks.map(d=>d.i))+1,Math.max(...decks.map(d=>d.j))-Math.min(...decks.map(d=>d.j))+1];
   for (let guard=0;decks.length<count && guard<60;guard++) {
     const from=decks[Math.floor(random()*decks.length)],[sx,sz]=span();
     // Lean toward the wanted proportions: i is the long axis.
     const wantLong=sx<sz*aspect,choices=random()<.8?DIRS.filter(([a])=>wantLong===Boolean(a)):DIRS,[di,dj]=choices[Math.floor(random()*choices.length)];
-    const hop=!toddler && random()<.45?2:1,i=from.i+di*hop,j=from.j+dj*hop;
+    const hop=!toddler && (random()<.45 || linked && decks.length===1)?2:1,i=from.i+di*hop,j=from.j+dj*hop;
     if (at.has(key(i,j)) || taken.has(key(i,j))) continue;
     if (hop===2 && (at.has(key(from.i+di,from.j+dj)) || taken.has(key(from.i+di,from.j+dj)))) continue;
     if (limit && (Math.abs(i)*PITCH>limit[0] || Math.abs(j)*PITCH>limit[1])) continue;
@@ -99,6 +99,16 @@ function draw({decks:count,aspect=1.6,toddler=false,shaded=false,random,limit=nu
   // One set carries one kind of roof.
   const roof=['roofPeak','roofPeak','roofBarrel','roofLeaf'][Math.floor(random()*4)];
   if (!shaded) decks.forEach((d,k)=>{d.roof=random()<(k===0?.85:.4)?roof:null;});
+  // Keep the linked towers legible from across the street. Prefer existing
+  // roofs, moving one to the far end before adding another.
+  if (linked && !shaded && bridges.length && !toddler) {
+    const a=decks[0],b=decks[1],spare=decks.slice(2).filter(d=>d.roof);
+    for (const d of [a,b]) if (!d.roof) {
+      const other=spare.pop();
+      if (other) other.roof=null;
+      d.roof=roof;
+    }
+  }
   const box={u0:Infinity,v0:Infinity,u1:-Infinity,v1:-Infinity};
   const extend=(x0,y0,x1,y1)=>{box.u0=Math.min(box.u0,x0);box.v0=Math.min(box.v0,y0);box.u1=Math.max(box.u1,x1);box.v1=Math.max(box.v1,y1);};
   for (const [i,j] of cells) extend(i*PITCH-.66,j*PITCH-.66,i*PITCH+.66,j*PITCH+.66);

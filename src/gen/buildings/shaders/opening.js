@@ -3,12 +3,18 @@
 // into a room box behind it. Interior mapping after jeantimex/tokyo (MIT).
 import {surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,SHOP_LIGHT,REVEAL} from './common.js';
 import {LOCAL_SKY} from '../../../render/local-sky.js';
+import {PANES,PANE_STREET} from '../../../render/panes.js';
 
 // Directional daylight is shared by sash glass, canted returns and transoms.
 export const GLASS_OUTSIDE=/* glsl */`
-${LOCAL_SKY}
+${LOCAL_SKY}${PANES?PANE_STREET:''}
 vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
-  vec2 horizon=normalize(ray.xz+lateral+vec2(.00001));
+${PANES?`  vec4 street0=paneStreet(ray,elevation);
+  vec3 radiance=vec3(.12,.18,.23)*(1.-.98*uNight),farTint=street0.rgb;
+  #ifdef ENVMAP_TYPE_CUBE_UV
+  radiance=textureCubeUV(envMap,envMapRotation*normalize(vec3(ray.x,mix(max(ray.y,.08),ray.y,street0.a),ray.z)),.10).rgb*envMapIntensity;
+  #endif
+`:`  vec2 horizon=normalize(ray.xz+lateral+vec2(.00001));
   float mass=bNoise(horizon*12.),leaf=bNoise(horizon*57.);
   float crown=.012+.155*mass+.041*(leaf-.5);
   float y=ray.y+elevation;
@@ -20,9 +26,9 @@ vec3 glassOutside(vec3 ray,vec2 lateral,float elevation) {
   radiance=textureCubeUV(envMap,envMapRotation*ray,.10).rgb*envMapIntensity;
   #endif
   vec3 farTint=mix(vec3(1.),vec3(.27,.32,.32)*(.65+.7*leaf),canopy);
-  float closePane=1.-smoothstep(27.,63.,distance(cameraPosition,vWPos));
+`}  float closePane=1.-smoothstep(27.,63.,distance(cameraPosition,vWPos));
   if (closePane>.001 && localBox.w>0.) {
-    vec2 hit=localBlock(vWPos+gN*.6,ray);
+    vec2 hit=localBlock(vWPos+gN*.6,ray)${PANES?'*vec2(1.,.5)':''};
     vec3 street=radiance*min(farTint,localTint(hit));
     #if NUM_RECT_AREA_LIGHTS > 9
     // The house across the way as it is lit now, not a darker sky (render/bounce-field.js).
@@ -86,7 +92,7 @@ const SURFACE=/* glsl */`
     vec3 cc=vec3(floor(pc/65536.),floor(mod(pc,65536.)/256.),mod(pc,256.))/255.;
     float underHead=bBand(p0.y,h-.007,h+.014,px);
     float leg=min(abs(p0.x),abs(p0.x-w));
-    diffuseColor.rgb=cc*cc*(.95+.08*bNoise(p0*2.))*(1.-.35*underHead-.23*bBand(leg,0.,.014,px));
+    diffuseColor.rgb=${PANES?'painted(cc*cc)':'cc*cc'}*(.95+.08*bNoise(p0*2.))*(1.-.35*underHead-.23*bBand(leg,0.,.014,px));
     float lip=bBand(p0.y,-.022,0.,px),drip=bBand(p0.y,-.085,-.062,px);
     diffuseColor.rgb*=1.+.12*lip-.25*drip;
     gNm.y=.36*lip-.18*drip;
@@ -100,7 +106,7 @@ const SURFACE=/* glsl */`
   vec3 V=normalize(vWPos-cameraPosition);
   vec3 rd=vec3(dot(V,gT),dot(V,gB),dot(V,gN));
   rd.z=min(rd.z,-.04);
-  vec3 frameTone=vTone;
+  vec3 frameTone=${PANES?'painted(vTone)':'vTone'};
   // Follow the ray into the reveal.
   float near=1.-smoothstep(.02,.12,px);
   float d=(depth+(windowStyle?.035:0.)*closeUp)*near;
@@ -630,13 +636,13 @@ const SURFACE=/* glsl */`
       if (glass>.999) gRough=.8;
       vec2 tilt=vec2(bHash(paneIndex+id),bHash(paneIndex+id+37.))-.5;
       vec2 bow=deep?vec2(bNoise(p*1.2+id),bNoise(p*.9+id+31.))-.5:vec2(0.);
-      vec2 slopeGlass=tilt*.023+bow*.02*(1.-smoothstep(.03,.07,px));
+      vec2 slopeGlass=tilt*${PANES?'.02+bow*.035':'.023+bow*.02'}*(1.-smoothstep(.03,.07,px));
       vec3 paneNormal=normalize(gN+gT*slopeGlass.x+gB*slopeGlass.y);
-      float fresnel=(shop?.115:.085)+.84*pow(1.-clamp(-dot(V,paneNormal),0.,1.),5.);
+      float fresnel=(shop?.115:${PANES?'.13':'.085'})+.84*pow(1.-clamp(-dot(V,paneNormal),0.,1.),5.);
       vec3 radiance=glassOutside(reflect(V,paneNormal),gT.xz*(p.x-w*.5)/18.,(p.y-h*.50)/18.);
       vec3 inside;
       if (!commercial) {
-        vec3 daylight=room*.58+vec3(.009,.013,.016)*(.65+.7*r2b);
+        vec3 daylight=${PANES?'room*.3+vec3(.003,.0035,.0035)':'room*.58+vec3(.009,.013,.016)*(.65+.7*r2b)'};
         roomDay=mix(daylight,cloth*.30,cover)*(1.-.98*uNight);inside=vec3(0.);
         float shift=tenantLight(r3,true);
         float occupied=dark ? 1.-step(1.,mod(seedI,8.)) : mix(step(.95,r2b),step(.48,r2b),shift);
