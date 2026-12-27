@@ -31,7 +31,7 @@ test('prototype detail stays within the previous geometry budgets',()=>{
   const make=g=>g;
   for (const [prefix,models,limits] of [
     ['play',playPieces(make),{posts:520,deck:468,rail:300,panel:902,beadPanel:948,panelTicTacToe:948,slideStraight:1060,
-      slideDouble:1876,slideWave:1088,slideSpiral:2374,slideTube:2284,swingToddler:1820}],
+      measuredTower:5900,measuredTwin:11000,slideDouble:1876,slideWave:1088,slideSpiral:2374,slideTube:2284,swingToddler:1820}],
     ['sport',sportPieces(make,make),{hoop:798,scoreboard:1068}],
     ['site',sitePieces(make),{lounger:272,umbrella:240}],
     ['yard',createYardPrototypes({make,makeNet:make}),{shed:360,roundPool:560,playset:616,driveHoop:434,acUnit:640}],
@@ -41,6 +41,22 @@ test('prototype detail stays within the previous geometry budgets',()=>{
       for (const a of Object.values(g.attributes)) assert.ok(a.array.every(Number.isFinite),kind);
       assert.ok(g.index.array.every(i=>i<g.attributes.position.count),kind);
       assert.ok(triangles(g)>0 && triangles(g)<=limit,kind);
+      if (name==='measuredTower' || name==='measuredTwin') {
+        g.computeBoundingBox();
+        const {min,max}=g.boundingBox,positions=g.attributes.position;
+        assert.ok(Math.abs(max.y-3.22)<.02 && Math.abs(max.x-3.1)<.05 && min.x< -2.42);
+        // Both the landing and lip of each slide face the measured +x axis.
+        for (const z of name==='measuredTwin'?[-1.85,1.85]:[0]) {
+          let start=false,lip=false;
+          for (let i=0;i<positions.count;i++) {
+            if (Math.abs(positions.getZ(i)-z)>.32 || g.attributes.uv.getX(i)!==3) continue;
+            const x=positions.getX(i),y=positions.getY(i);
+            if (Math.abs(x-.8)<.01 && Math.abs(y-1.25)<.01) start=true;
+            if (Math.abs(x-3.1)<.01 && Math.abs(y-.25)<.01) lip=true;
+          }
+          assert.ok(start && lip,name+' slide at '+z);
+        }
+      }
     }
   }
 });
