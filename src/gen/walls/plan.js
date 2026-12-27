@@ -322,10 +322,12 @@ function measure(wall) {
   return wall;
 }
 /** Two walls that end within a few metres of one another at a street's corner are one that turns it. */
-function corners(walls,{surface,built}) {
+function corners(walls,{tile,surface,built}) {
+  // Only this tile knows its yards' walls: near a border none of them may change a street's, which the neighbour has too.
+  const B=tile.bounds,home=q=>q.x>B[0]+14 && q.x<B[2]-14 && q.z>B[1]+14 && q.z<B[3]-14;
   const ends=walls.flatMap(w=>[0,1].map(k=>{const l=w.line,q=k?l.at(-1):l[0],p=k?l[Math.max(0,l.length-3)]:l[Math.min(l.length-1,2)],d=Math.hypot(q.x-p.x,q.z-p.z) || 1;return {w,k,q,dx:(q.x-p.x)/d,dz:(q.z-p.z)/d};}));
   for (const a of ends) for (const b of ends) {
-    if (a===b || a.k!==1 || b.k!==0 || a.w===b.w || a.done || b.done || Math.hypot(a.q.x-b.q.x,a.q.z-b.q.z)>7) continue;
+    if (a===b || a.k!==1 || b.k!==0 || a.w===b.w || a.done || b.done || Math.hypot(a.q.x-b.q.x,a.q.z-b.q.z)>7 || (a.w.use==='yard')!==(b.w.use==='yard') && !(home(a.q) && home(b.q))) continue;
     const cross=a.dx*b.dz-a.dz*b.dx;
     // Two pieces of one street: the wall runs on from the one to the other.
     if (Math.abs(cross)<.35) {
