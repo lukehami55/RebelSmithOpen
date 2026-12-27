@@ -434,19 +434,17 @@ bool vegChink(sampler2DArray boughs,vec2 metres,mat2 across,float open) {
  *  with nothing but the sun. In photographs of shaded streets they are no dots but torn, drawn-out pieces from a hand to a car in size, crowded where the
  *  boughs open, and most are so fine that the sun's disc (render/chunks.js) washes them into a faint lift of the shade. So: where noise of three sizes,
  *  drawn out along two ways the sprays lie, stands above a level that falls where the crown is thin. Fitted by the spread of light on the road from 5 cm to
- *  1.6 m, by size, in six photographs (x-look/ladder/tools/dapple.py, dapsim.py). */
+ *  1.6 m, by size, in six photographs (x-look/ladder/tools/dapple.py, dapsim.py). Worked out once (tools/flecks.mjs) and read as a picture: in the
+ *  shader it was a quarter to a third of a frame that draws all three maps. */
 const FLECKED=look.has('flecks');
 const FLECKS=`
-float vegSoft(vec2 p) {
-  vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
-  return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
-}
+uniform sampler2D uFlecks;
 bool vegFleck(vec2 metres,float salt) {
-  float thin=smoothstep(.32,.8,.5*vegSoft(metres*.95+salt*37.)+.5*vegSoft(metres*.33+salt*37.+11.)),level=.77-.07*thin;
   for (int k=0;k<2;k++) {
+    // The second time at another turn and size: nothing repeats where both are met.
     float a=salt*6.283+float(k)*1.05,s=sin(a),c=cos(a);
-    vec2 p=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)*vec2(.333,1.),o=vec2(salt*91.+float(k)*31.,0.);
-    if (.6*vegSoft(p/.055+o)+.25*vegSoft(p/.14+o+vec2(17.,23.))+.15*vegSoft(p/.5+o+vec2(34.,46.))>level) return true;
+    vec2 at=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)/vec2(24.,8.)*(1.+.13*float(k))+vec2(salt*7.31+float(k)*.37,salt*3.17+float(k)*.59);
+    if (textureLod(uFlecks,at,0.).r>.505) return true;
   }
   return false;
 }
@@ -457,7 +455,7 @@ export function createImpostorShadow({atlas,uniforms,textures}) {
   const material=new THREE.MeshDepthMaterial({side:THREE.DoubleSide}),count=atlas.forms.length;
   material.name='vegetation-impostor-shadow';
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms,{uAtlas:{value:atlas.albedo},uAtlasBare:{value:atlas.bare},uForm:{value:atlas.forms},uBough:{value:atlas.boughs},uLeaves:{value:textures.albedo},uTwigs:{value:textures.surface}});
+    Object.assign(shader.uniforms,uniforms,{uAtlas:{value:atlas.albedo},uAtlasBare:{value:atlas.bare},uForm:{value:atlas.forms},uBough:{value:atlas.boughs},uLeaves:{value:textures.albedo},uTwigs:{value:textures.surface},...(FLECKED?{uFlecks:{value:textures.flecks}}:{})});
     shader.vertexShader=patch(shader.vertexShader,{
       '#include <common>':`#include <common>
 ${INSTANCE}
@@ -529,6 +527,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-16-${count}-${FLECKED}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-17-${count}-${FLECKED}`;
   return leanable(material,'leaf');
 }

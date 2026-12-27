@@ -98,7 +98,7 @@ export function warningsOf(edges) {
       }
       // Coming onto this street from a greater one: its limit, once the corner is behind. Half the lesser streets go without.
       const from=Math.max(...cross.map(q=>q.edge.rank),0),s=trim+(speed>15?60:28);
-      if (from>=Math.max(5,edge.rank) && edge.length>s+30 && (!edge.oneway || way>0) &&
+      if (from>=Math.max(5,edge.rank) && edge.posted!==false && edge.length>s+30 && (!edge.oneway || way>0) &&
           (edge.rank>=5 || hashString(`${edge.osm ?? edge.id}/${end}`)%2)) plate('sign.speed',edge,way>0?s:edge.length-s,way,{variant:mph});
     }
   }

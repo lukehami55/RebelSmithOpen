@@ -19,6 +19,7 @@ const CLASS={
   truck:{kw:200,grip:.84,brake:.8,lock:.62,cg:1.08,front:0,top:34,voice:'diesel'},
   bus:{kw:230,grip:.82,brake:.78,lock:.68,cg:1.12,front:0,top:30,voice:'diesel'},
   schoolbus:{kw:180,grip:.8,brake:.76,lock:.7,cg:1.1,front:0,top:29,voice:'diesel'},
+  garbage:{kw:250,grip:.8,brake:.76,lock:.66,cg:1.15,front:0,top:29,voice:'diesel'},
   minivan:{kw:210,grip:.98,brake:.98,lock:.6,cg:.62,front:1,top:52,voice:'six'},
   coupe:{kw:195,grip:1.1,brake:1.06,lock:.58,cg:.5,front:0,top:68,voice:'eight'},
   police:{kw:240,grip:1.0,brake:1.0,lock:.58,cg:.64,front:.3,top:62,voice:'six'},

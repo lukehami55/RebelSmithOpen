@@ -401,7 +401,7 @@ export function generateProps(tile) {
         place(kind,[x,z],yaw,{},kind==='bikerack'?.2:.3,1);
       });
     }
-    if (major && urban && edge.length>160) {
+    if (major && urban && edge.length>160 && edge.posted!==false) {
       const d=edge.length*.42;
       for (const side of edge.oneway?[1]:[1,-1]) {
         const p=pointAt(edge.points,d),rx=-p.dz*side,rz=p.dx*side,spot=put.settle('sign.speed',p.x+rx*(edge.half+1),p.z+rz*(edge.half+1),rx,rz,{max:2});

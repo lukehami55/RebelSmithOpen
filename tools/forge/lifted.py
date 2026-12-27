@@ -3,6 +3,7 @@
 import sys,json,numpy as np,msh
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from garbage import garbage
 M=lambda k:msh.MATS.index(k)
 def load(n,flip):
     d=np.load(f'out/{n}.npz');V,F,K,C,ok,names=[d[k] for k in('V','F','K','C','ok','names')];V=V.copy()
@@ -163,6 +164,8 @@ def ambulance(dress=True):
     for s in (1,-1): # three round lamps on either side behind: brake, turn, reverse
         for k,(a,g_,q) in enumerate(((1.035,'red',2),(.905,'amber',3 if s>0 else 4),(.78,'lamp',5))): u=(cnt==84)&(z<-3)&(np.abs(m[:,0]-s*a)<.05)&opt;G[u]=M(g_);L[u]=q
     top=(y>1.8)&(opt|(cnt==20)&(lo[:,1]>2.1));G[top]=M('red');L[top]=np.where(x>0,8,8)[top];w=top&(np.abs(m[:,0])<.42)&(z>0);G[w]=M('white');L[w]=0
+    s=big&~glass&~opt&(y<.66)&(T[...,2].min(1)<2.9)&(T[...,2].max(1)>2.9)&np.isin(G,[M('chrome'),M('paint')]);e=[slab(T[s],G[s],a,b)[0] for a,b in ((2.9,9),(-9,2.9))];add=[len(q) for q in e] # the bumper ends in one upright line, not in the teeth of the pack's triangles
+    T=np.concatenate([T[~s],*e]);G=np.r_[G[~s],np.repeat([M('chrome'),M('paint')],add)];L=np.r_[L[~s],np.zeros(sum(add),int)];n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None]
     k=G>=0;S=np.array([1.02,1.07,1.0]);T=T[k]*S;Q=(G+32*L)[k];n=n[k];ax=[2.555,-1.445]
     if not dress: return (*wells(T,Q,ax,.47,1.09,0),None)
     flank=(Q==M('paint'))&(np.abs(n[:,0])>.6)&(np.abs(T.mean(1)[:,0])>.8);T,Q=band(T,Q,flank,1.03,1.22,'red');n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);back=(Q==M('paint'))&(np.abs(n[:,2])>.8*np.linalg.norm(n,axis=1))&(T.mean(1)[:,2]<-3);T,Q=band(T,Q,back,1.03,1.22,'red')
@@ -220,11 +223,11 @@ def suv():
     L=np.zeros(len(F),int);f=z>0;L[f&(G==M('lamp'))]=1;L[~f&(G==M('red'))]=2;L[G==M('amber')]=np.where(x>0,3,4)[G==M('amber')];L[~f&(G==M('lamp'))]=5;q=f&(G==M('red'));G[q]=M('amber');L[q]=np.where(x>0,3,4)[q]
     k=G>=0;S=np.array([1.055,1.06,1.06]);T=T[k]*S;T[...,1]+=.225;zm=(T[...,2].min()+T[...,2].max())/2;T[...,2]-=zm;ax=[1.43*S[2]-zm,-1.295*S[2]-zm];T,Q=wells(T,(G+32*L)[k],ax,.47,.86,0,1.02);T,Q=lamps(T,Q,.765,(.90,.965),1);T,Q=flares(T,Q,ax,.38,.40,.425,.485);return T,Q,dict(axles=ax,R=.38,track=1.62)
 if __name__=='__main__':
-    n=sys.argv[1];T,Q,info=dict(schoolbus=bus,oldsedan=sedan,oldsuv=suv,ambulance=ambulance,citybus=city,boxtruck=truck)[n]();zc=sum(info['axles'])/2;T[...,2]-=zc;info['axles']=[a-zc for a in info['axles']] # the ground's middle between the axles
+    n=sys.argv[1];T,Q,info=dict(schoolbus=bus,oldsedan=sedan,oldsuv=suv,ambulance=ambulance,citybus=city,boxtruck=truck,garbage=garbage)[n]();zc=sum(info['axles'])/2;T[...,2]-=zc;info['axles']=[a-zc for a in info['axles']] # the ground's middle between the axles
     if 'arm' in info: info['arm'][1]-=zc
     V=T.reshape(-1,3);_,i,j=np.unique(np.round(V/1e-4).astype(int),axis=0,return_index=True,return_inverse=True);F=j.ravel().reshape(-1,3);V=V[i];k=(F[:,0]!=F[:,1])&(F[:,1]!=F[:,2])&(F[:,0]!=F[:,2]);F,Q,T=F[k],Q[k],T[k]
     V2,N,KK,F2=msh.creased(V,F,Q,55 if n=='oldsuv' else 34);msh.save(f'out/{n}f.msh',V2,N,KK%32,KK//32,F2);info=dict(info,length=float(np.ptp(V[:,2])),lo=V.min(0).round(3).tolist(),hi=V.max(0).round(3).tolist(),triangles=len(F2));print(json.dumps(info,default=float));json.dump(info,open(f'out/{n}f.json','w'),default=float)
-    solid=T[np.isin(Q%32,[M(q) for q in ('paint','chrome','black','dark','boxWhite')])];py=dict(schoolbus=(.66,.68),oldsedan=(.45,.70),oldsuv=(.62,.95),ambulance=(.52,.62),citybus=(.60,.95),boxtruck=(.52,.90))[n];z=[]
+    solid=T[np.isin(Q%32,[M(q) for q in ('paint','chrome','black','dark','boxWhite')])];py=dict(schoolbus=(.66,.68),oldsedan=(.45,.70),oldsuv=(.62,.95),ambulance=(.52,.62),citybus=(.60,.95),boxtruck=(.52,.90),garbage=(.57,.73))[n];z=[]
     for e,y in zip((1,-1),py): f=front_at(solid,e);z.append(max((f(x,y+d) for x in (0.,.08,-.08,.15,-.15) for d in (-.07,0,.07)),key=lambda v:-9 if v!=v else v*e))
     json.dump(dict(forged=dict(whole=1,**({'livery':[.03,.12,.32,0,.36,.2]} if n=='citybus' else {}),plates=[round(z[0]+.012,3),round(z[1]-.012,3)],**({'arm':[round(v,3) for v in info['arm']]} if 'arm' in info else {}))),open(f'out/{n}.json','w'));print('plates',z)
     import subprocess;subprocess.run([sys.executable,'wheels.py','out/w.msh',f'out/{n}w.msh',str(info['axles'][0]),str(info['axles'][1]),str(info['R']),str(info['track']/2+.12)],check=True)
