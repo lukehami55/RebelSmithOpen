@@ -30,6 +30,8 @@ def wrap(name,whole):
     for a in range(3): np.minimum.at(lo[:,a],l,t[...,a].min(1));np.maximum.at(hi[:,a],l,t[...,a].max(1))
     body=np.bincount(l).argmax();half=np.abs(V[:,0]).max();side=np.percentile(np.abs(t[l==body][...,0]),99.5);top=hi[body,1];ax=np.minimum(np.abs(lo[:,0]),np.abs(hi[:,0]))*(lo[:,0]*hi[:,0]>0)
     mir=(ax>.6*side)&(np.maximum(np.abs(lo[:,0]),np.abs(hi[:,0]))>side+.05)&(lo[:,1]>.6);rail=(hi[:,1]>top+.01)&(hi[:,2]-lo[:,2]>.8)&(ax>.2);boxes=[]
+    if os.environ.get('PLAIN'): # a box on wheels made of many pieces: only small things that stand off its sides are left out
+        side=float(np.percentile(np.abs(t[np.isin(K[F[:,0]],[M('paint'),M('boxWhite')])][...,0]),99.8));top=float(hi[:,1].max());rail[:]=False;mir=(np.maximum(np.abs(lo[:,0]),np.abs(hi[:,0]))>side+.05)&(hi[:,2]-lo[:,2]<.45)&(hi[:,1]-lo[:,1]<1)
     def box(q,pad=0.):
         p=V[F[q]].reshape(-1,3);k=np.bincount(K[F[q]].ravel(),minlength=19);boxes.append([*p.min(0).round(3).tolist(),*p.max(0).round(3).tolist(),int(k.argmax())])
     for s in ((1,-1) if whole else (1,)): 

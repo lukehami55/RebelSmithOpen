@@ -9,10 +9,21 @@ import {SIZE} from './skin.js';
 import {SKIN_EMISSIVE,SKIN_FRAGMENT,SKIN_PARS} from './skin-shader.js';
 import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {PLATE_PARS,plateUniforms} from './plates.js';
+import {coatSheet,forgedOf,loadForged,sideSheet} from './forged.js';
 import {env} from '../../render/environment.js';
 import {seasonal} from '../../render/season-shade.js';
 import {kin} from '../../render/kin.js';
 import {RIDER_PARS,RIDER_POSE} from './rider-shader.js';
+
+// The near bodies' flanks in one picture (forged.js), shared by all kinds. A strip is 384 x 128 places of 16 mm. And the box-shaped vehicles' coats.
+const sheets=new Map();
+const none=new THREE.DataTexture(new Uint8Array([128,128,255,255]),1,1);none.needsUpdate=true;
+function textureOf(image) {
+  if (!sheets.has(image)) {
+    const t=new THREE.Texture(image);t.flipY=false;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=4;t.needsUpdate=true;sheets.set(image,t);
+  }
+  return sheets.get(image);
+}
 
 /** A kind of vehicle's skin as two textures and the numbers its shader needs. */
 export function skinUniforms(type) {
@@ -28,7 +39,12 @@ export function skinUniforms(type) {
   const hatch=HATCHES.has(type),{mouth,intake,tails,lamp}=spec;
   const garnish=tails && tails.y[1]-tails.y[0]<.2?(tails.y[0]+tails.y[1])/2+.067:spec.tail[1];
   const second=SECOND[spec.livery] ?? (spec.panel?[-2,0,0]:hatch?[-3,garnish,spec.back[1]]:[-1,0,0]);
-  return {uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...second)},
+  // Which strip is this kind's: its number and how many there are, the middle of the car along it, how far out the flank stands. None: 0 strips.
+  // A coat instead of a strip: its row, and how many there are, below nought.
+  // uBowl: the reflector of an older head lamp, [out, up, how wide, half the housing's height].
+  const uSide={value:none},uSideAt={value:new THREE.Vector4()},uBowl={value:new THREE.Vector4(0,0,1,1)};
+  void loadForged().then(()=>{const own=forgedOf(type);if (own?.bowl) uBowl.value.fromArray(own.bowl);const coat=own?.coat && coatSheet(),at=coat?own.coat:own?.side,image=coat || sideSheet();if (!at || !image) return;uSide.value=textureOf(image);uSideAt.value.set(at[0],coat?-coat.height/288:image.height/128,at[1],at[2]);});
+  return {uSide,uSideAt,uBowl,uSkin0:{value:sheet(0)},uSkin1:{value:sheet(1)},uReach:{value:layout.reach},uSecond:{value:new THREE.Vector3(...second)},
     uGrille:{value:new THREE.Vector4(mouth?mouth[2]:l0-(deep?.16:.1),mouth?mouth[3]:l1-.01,half,spec.bus?0:style)},
     // What the light runs along near by (skin-shader.js): the arches, the hood's two ridges, the shoulder's line, the cups behind the handles.
     ...reliefOf(spec,layout),
@@ -216,6 +232,12 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         float steep=length(lean);
         normal=normalize(normal-lean*(1.-smoothstep(.9,2.2,steep)));
       }
+      #endif
+      #ifdef SKIN
+      if (sideOn>0.) { // two that look away from each other have no middle: there the mesh's own stays, or one pixel of NaN would black out the bloom
+        vec3 turned=mix(normal,normalize((viewMatrix*vec4(vFacing*sideLean,0.)).xyz),sideOn);
+        if (dot(turned,turned)>.01) normal=normalize(turned);
+      }
       #endif`)
       // A flank seen edge on throws the sun back hundreds of times as bright as anything about it; within a pixel, from afar, that would flash for a frame.
       .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nreflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(mix(80.,2.5,smoothstep(20.,90.,vDist))));')
@@ -231,6 +253,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-26'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-30'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

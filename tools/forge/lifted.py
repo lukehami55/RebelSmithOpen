@@ -41,7 +41,8 @@ def slab(V3,G,a,b): # triangles (n,3,3) cut to a<z<b
     return np.array(out).reshape(-1,3,3),np.array(og,int)
 # letters of straight strokes, a cell 1 wide and 1.6 high
 STROKES=dict(S=[(1,1.6,0,1.6),(0,1.6,0,.8),(0,.8,1,.8),(1,.8,1,0),(1,0,0,0)],C=[(1,1.6,0,1.6),(0,1.6,0,0),(0,0,1,0)],H=[(0,0,0,1.6),(1,0,1,1.6),(0,.8,1,.8)],O=[(0,0,0,1.6),(0,1.6,1,1.6),(1,1.6,1,0),(1,0,0,0)],L=[(0,1.6,0,0),(0,0,1,0)],
- B=[(0,0,0,1.6),(0,1.6,.86,1.6),(.86,1.6,.86,.8),(0,.8,1,.8),(1,.8,1,0),(1,0,0,0)],U=[(0,1.6,0,0),(0,0,1,0),(1,0,1,1.6)],T=[(0,1.6,1,1.6),(.5,1.6,.5,0)],P=[(0,0,0,1.6),(0,1.6,1,1.6),(1,1.6,1,.75),(1,.75,0,.75)])
+ B=[(0,0,0,1.6),(0,1.6,.86,1.6),(.86,1.6,.86,.8),(0,.8,1,.8),(1,.8,1,0),(1,0,0,0)],U=[(0,1.6,0,0),(0,0,1,0),(1,0,1,1.6)],T=[(0,1.6,1,1.6),(.5,1.6,.5,0)],P=[(0,0,0,1.6),(0,1.6,1,1.6),(1,1.6,1,.75),(1,.75,0,.75)],
+ A=[(0,0,0,1.6),(0,1.6,1,1.6),(1,0,1,1.6),(0,.7,1,.7)],M=[(0,0,0,1.6),(0,1.6,1,1.6),(1,0,1,1.6),(.5,.5,.5,1.6)],N=[(0,0,0,1.6),(0,1.6,1,1.6),(1,0,1,1.6)],E=[(0,0,0,1.6),(0,1.6,1,1.6),(0,.8,.85,.8),(0,0,1,0)])
 def write(text,h,t):  # -> quads (n,4,2), centred
     out=[];s=h/1.6;adv=s*1.55;x0=-(len(text)-1)*adv/2-s/2
     for i,c in enumerate(text):
@@ -138,6 +139,74 @@ def lamps(T,Q,turn,back,axis): # clean lamp fields, cut by straight lines: outsi
     return np.concatenate(outT),np.concatenate(outQ)
 def liner(T,Q,x,y,z): # a dark wall behind the doors: their gaps are open in the pack, daylight fell through
     P=np.array([t for s in (1,-1) for t in quad([(s*x,y[0],z[0]),(s*x,y[1],z[0]),(s*x,y[1],z[1]),(s*x,y[0],z[1])][::s])]);return np.concatenate([T,P]),np.r_[Q,np.full(4,M('black'))]
+def band(T,Q,want,y0,y1,k): # a stripe along the flanks: the panels it crosses are cut at its edges
+    a=T[want];g=Q[want];o=[0,2,1];out,q=[T[~want]],[Q[~want]]
+    for lo,hi,m in ((-9,y0,None),(y0,y1,k),(y1,9,None)):
+        P,G=slab(a[:,:,o],g,lo,hi);out.append(P[:,:,o]);q.append(G if m is None else np.full(len(G),M(m)))
+    return np.concatenate(out),np.concatenate(q)
+def spell(T,Q,text,h,t,at,mat): # letters laid on the panels: at = (axis they look along, side, middle along the panel, height)
+    ax,s,m,yc=at;solid=T[np.isin(Q%32,[M('paint'),M('chrome'),M('white'),M('red'),M('black'),M('gloss')])];solid=solid if ax==2 else solid[:,:,[2,1,0]];f=front_at(solid,s);out=[]
+    for q in write(text,h,t):
+        p=[(m+a*s*(1 if ax==2 else -1),yc+b) for a,b in q];z=[f(a,b) for a,b in p]
+        if any(v!=v for v in z): z=[np.nanmax(np.array(z)*s)*s if any(v==v for v in z) else 0]*4
+        w=[(a,b,c+.006*s) if ax==2 else (c+.006*s,b,a) for (a,b),c in zip(p,z)];out+=quad(w)
+    A=np.array(out);n=np.cross(A[:,1]-A[:,0],A[:,2]-A[:,0]);bad=n[:,ax]*s<0;A[bad]=A[bad][:,::-1];return np.concatenate([T,A]),np.r_[Q,np.full(len(A),M(mat))]
+def ambulance(dress=True):
+    V,F,C,N,l=load('ambulance',True);lo,hi,cnt=boxes(V,F,l);G=paint_of(C,N,0);T=V[F];x,y,z=T.mean(1).T;m=(lo+hi)/2;n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None];lum=C.mean(1);glass=G==M('glass')
+    big=np.isin(cnt,[1834,887]);opt=np.char.find(N,'optic')>=0
+    G[(lo[:,1]<.02)&(hi[:,1]<.8)]=-1 # wheels: ours
+    G[~glass&~opt&big&(lum>.16)]=M('paint') # box and cab are white, whatever was stuck on them
+    G[~glass&~opt&big&(z>2.9)&(y<.66)]=M('chrome');G[(cnt==232)|(cnt==50)]=M('dark')
+    G[big&~glass&~opt&(np.abs(n[:,0])>.6)&(y>.70)&(y<1.5)]=M('paint');G[cnt==138]=M('dark') # the dark ends of its stickers; the grille
+    G[(cnt==84)&(z>0)|(cnt==80)]=M('white') # mirrors
+    L=np.zeros(len(F),int);f=opt&(z>2.9);amber=(C[:,0]>.45)&(C[:,1]<.75*C[:,0]);G[f]=np.where(amber,M('amber'),M('lamp'))[f];L[f]=np.where(amber,np.where(x>0,3,4),1)[f]
+    for s in (1,-1): # three round lamps on either side behind: brake, turn, reverse
+        for k,(a,g_,q) in enumerate(((1.035,'red',2),(.905,'amber',3 if s>0 else 4),(.78,'lamp',5))): u=(cnt==84)&(z<-3)&(np.abs(m[:,0]-s*a)<.05)&opt;G[u]=M(g_);L[u]=q
+    top=(y>1.8)&(opt|(cnt==20)&(lo[:,1]>2.1));G[top]=M('red');L[top]=np.where(x>0,8,8)[top];w=top&(np.abs(m[:,0])<.42)&(z>0);G[w]=M('white');L[w]=0
+    k=G>=0;S=np.array([1.02,1.07,1.0]);T=T[k]*S;Q=(G+32*L)[k];n=n[k];ax=[2.555,-1.445]
+    if not dress: return (*wells(T,Q,ax,.47,1.09,0),None)
+    flank=(Q==M('paint'))&(np.abs(n[:,0])>.6)&(np.abs(T.mean(1)[:,0])>.8);T,Q=band(T,Q,flank,1.03,1.22,'red');n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);back=(Q==M('paint'))&(np.abs(n[:,2])>.8*np.linalg.norm(n,axis=1))&(T.mean(1)[:,2]<-3);T,Q=band(T,Q,back,1.03,1.22,'red')
+    for s in (1,-1): T,Q=spell(T,Q,'AMBULANCE',.17,.034,(0,s,-.95,1.40),'red')
+    T,Q=wells(T,Q,ax,.45,1.17,0);return T,Q,dict(axles=ax,R=.39,track=1.90)
+def cuboid(a,b,m,l=0): # a box between two corners, its faces outward
+    x0,y0,z0,x1,y1,z1=*a,*b;P=[[(x1,y0,z0),(x1,y1,z0),(x1,y1,z1),(x1,y0,z1)],[(x0,y0,z1),(x0,y1,z1),(x0,y1,z0),(x0,y0,z0)],[(x0,y1,z0),(x0,y1,z1),(x1,y1,z1),(x1,y1,z0)],[(x0,y0,z0),(x1,y0,z0),(x1,y0,z1),(x0,y0,z1)],[(x0,y0,z1),(x1,y0,z1),(x1,y1,z1),(x0,y1,z1)],[(x1,y0,z0),(x0,y0,z0),(x0,y1,z0),(x1,y1,z0)]]
+    return [(t,M(m)+32*l) for p in P for t in quad(p)]
+def truck(): # the cab of the pack's van chassis before a cargo box of our own
+    T,Q,_=ambulance(False);c=T.mean(1);k=c[:,2]>.86;T,Q=T[k]-[0,0,.355],Q[k];k=~((T.mean(1)[:,1]>2.12)|(T.mean(1)[:,1]>1.96)&(np.abs(T.mean(1)[:,0])>.40)&(T.mean(1)[:,2]<1.12));T,Q=T[k],Q[k];ax=[2.2,-2.3];A=[]
+    X,Y0,Y1,Z0,Z1=1.215,1.00,3.26,-4.45,.42;add=lambda *a:A.extend(cuboid(*a))
+    add((-X,Y0,Z0),(X,Y1,Z1),'boxWhite')
+    e=.012
+    for sx in (1,-1):
+        for z in (Z0,Z1): x0,x1=sorted((sx*(X-.05),sx*(X+e)));z0,z1=(z-e,z+.055) if z==Z0 else (z-.055,z+e);add((x0,Y0-.02,z0),(x1,Y1+e,z1),'alloy') # corner posts
+        x0,x1=sorted((sx*(X-.03),sx*(X+e)));add((x0,Y1-.09,Z0),(x1,Y1+e,Z1),'alloy');add((x0,Y0-.03,Z0),(x1,Y0+.10,Z1),'alloy') # rails above and below
+        for i in range(1,8): z=Z0+(Z1-Z0)*i/8;q0,q1=sorted((sx*X,sx*(X+.003)));add((q0,Y0+.10,z-.006),(q1,Y1-.09,z+.006),'dark') # joints of the panels
+        for z,m,l in ((Z0+.14,'red',6),((Z0+Z1)/2,'amber',6),(Z1-.14,'amber',6)): q0,q1=sorted((sx*X,sx*(X+.026)));add((q0,Y0+.02,z-.05),(q1,Y0+.07,z+.05),m,l);add((q0,Y1-.07,z-.04),(q1,Y1-.03,z+.04),m,l)
+        x0,x1=sorted((sx*.36,sx*.44));add((x0,.62,Z0+.05),(x1,.86,.9),'under') # the frame
+        x0,x1=sorted((sx*.80,sx*1.10));add((x0,.30,-3.02),(x1,.95,-3.00),'black') # flaps behind the wheels
+        x0,x1=sorted((sx*.72,sx*1.05));add((x0,.50,-1.35),(x1,.92,-.55),'dark') # tank and tool box
+        for a,b,m,l in ((1.10,1.00,'red',2),(.985,.885,'amber',3 if sx>0 else 4),(.87,.78,'lamp',5)): x0,x1=sorted((sx*a,sx*b));add((x0,.86,Z0-.03),(x1,.955,Z0+.01),m,l)
+        x0,x1=sorted((sx*.66,sx*.72));add((x0,.46,Z0+.02),(x1,.86,Z0+.09),'black')
+    add((-X,Y1-.11,Z0-e),(X,Y1+e,Z0+.05),'alloy');add((-X,Y1-.09,Z1-.05),(X,Y1+e,Z1+e),'alloy');add((-X,.84,Z0-.014),(X,Y0+.03,Z0+.06),'black');add((-1.05,.42,Z0-.02),(1.05,.52,Z0+.09),'black') # sill and the bar under it
+    for i in range(1,9): y=Y0+.05+(Y1-Y0-.18)*i/9;add((-X+.06,y-.008,Z0-.004),(X-.06,y+.008,Z0+.01),'dark') # the slats of the roller door
+    add((-.07,Y0+.12,Z0-.03),(.07,Y0+.17,Z0),'dark');add((-.95,.95,Z0+.06),(.95,Y0,Z1),'under')
+    for x in (-.16,0,.16): add((x-.04,Y1-.075,Z0-.03),(x+.04,Y1-.035,Z0),'red',6);add((x-.04,Y1-.075,Z1),(x+.04,Y1-.035,Z1+.03),'amber',6)
+    T=np.concatenate([T,np.array([a for a,_ in A])]);Q=np.r_[Q,np.array([m for _,m in A])];return T,Q,dict(axles=ax,R=.41,track=1.90)
+def city():
+    V,F,C,N,l=load('citybus',True);lo,hi,cnt=boxes(V,F,l);G=paint_of(C,N,0);t=np.arctan2(.030-.165,3.055+2.985);R=np.array([[np.cos(t),0,np.sin(t)],[0,1,0],[-np.sin(t),0,np.cos(t)]]);V=(V-[.098,0,0])@R;lo,hi,cnt=boxes(V,F,l) # it stands a little askew in the pack
+    T=V[F];x,y,z=T.mean(1).T;m=(lo+hi)/2;n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);n/=np.maximum(np.linalg.norm(n,axis=1),1e-12)[:,None];lum=C.mean(1);opt=np.char.find(N,'optic')>=0;main=cnt==cnt.max()
+    G[(lo[:,1]<.02)&(hi[:,1]<.9)|(cnt==24)|(cnt==22)]=-1
+    G[main&(G!=M('glass'))&~opt&(lum>.24)]=M('paint');G[main&~opt&(lum<=.24)&(C.max(1)-C.min(1)<.12)&(G!=M('glass'))]=M('gloss');G[main&~opt&(C.max(1)-C.min(1)>=.12)&(G!=M('glass'))]=M('paint')
+    L=np.zeros(len(F),int);amber=(C[:,0]>.4)&(C[:,1]<.75*C[:,0])&(C[:,1]>.12);red=(C[:,0]>.25)&(C[:,1]<=.12);f=opt&(z>4)&(y<1.4);G[f]=np.where(amber,M('amber'),M('lamp'))[f];L[f]=np.where(amber,np.where(x>0,3,4),1)[f];b=opt&(z<-4)&(y<1.6);G[b]=np.where(amber,M('amber'),np.where(red,M('red'),M('lamp')))[b];L[b]=np.where(amber,np.where(x>0,3,4),np.where(red,2,5))[b]
+    u=opt&(y>2.2);G[u]=M('amber');L[u]=6
+    k=G>=0;T,Q=T[k],(G+32*L)[k];S=np.array([1.11,1.19,1.17]);T=T*S;zm=(T[...,2].min()+T[...,2].max())/2;T[...,2]-=zm;ax=[3.055*S[2]-zm,-2.985*S[2]-zm]
+    n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]);T,Q=band(T,Q,(Q==M('paint'))&(np.abs(n[:,0])>.6*np.linalg.norm(n,axis=1)),1.14,1.40,'bed') # the operator's band; 'bed' takes its colour in the game (forged.js, livery)
+    T,Q=spell(T,Q,'LOCAL',.17,.030,(2,1,0,2.70),'amber');Q[-len(write('LOCAL',.17,.030))*2:]+=32*6 # what the sign over the windscreen says
+    Q=np.where((Q%32==M('amber'))&(Q//32!=6),M('lamp')+32*np.where(T.mean(1)[:,2]>0,1,5),Q);A=[] # the pack has a turn signal on one side only: one at every corner
+    for s in (1,-1):
+        for e,x0,x1,y0,y1 in ((1,1.0,1.13,1.055,1.155),(-1,1.0,1.11,1.12,1.25)):
+            g=front_at(T,e);z=np.nanmax([g(s*a,b)*e for a in (x0,x1) for b in (y0,y1)])*e+.008*e;q=[(s*x0,y0,z),(s*x1,y0,z),(s*x1,y1,z),(s*x0,y1,z)];A+=[(p,M('amber')+32*(3 if s>0 else 4)) for p in quad(q if s*e>0 else q[::-1])]
+    T=np.concatenate([T,np.array([p for p,_ in A])]);Q=np.r_[Q,[m for _,m in A]]
+    T,Q=wells(T,Q,ax,.60,1.22,0);return T,Q,dict(axles=ax,R=.50,track=2.12)
 def sedan():
     V,F,T,G,N,C,lo,hi,cnt,c=car('oldsedan',False,None,[(.0325,1.525),(-.0725,-1.26)]);x,y,z=c.T;m=(lo+hi)/2;aw=np.minimum(np.abs(m[:,2]-1.52),np.abs(m[:,2]+1.25))
     wheel=(hi[:,1]<.7)&(aw<.16)&(np.abs(m[:,0])>.45)&(cnt<400);sign=(lo[:,1]>1.40);G[wheel|sign]=-1;G[(cnt<14)&(np.abs(m[:,0])<.2)&(np.abs(m[:,2])>2.2)&(hi[:,0]-lo[:,0]<.12)]=-1 # no maker's badge
@@ -151,11 +220,11 @@ def suv():
     L=np.zeros(len(F),int);f=z>0;L[f&(G==M('lamp'))]=1;L[~f&(G==M('red'))]=2;L[G==M('amber')]=np.where(x>0,3,4)[G==M('amber')];L[~f&(G==M('lamp'))]=5;q=f&(G==M('red'));G[q]=M('amber');L[q]=np.where(x>0,3,4)[q]
     k=G>=0;S=np.array([1.055,1.06,1.06]);T=T[k]*S;T[...,1]+=.225;zm=(T[...,2].min()+T[...,2].max())/2;T[...,2]-=zm;ax=[1.43*S[2]-zm,-1.295*S[2]-zm];T,Q=wells(T,(G+32*L)[k],ax,.47,.86,0,1.02);T,Q=lamps(T,Q,.765,(.90,.965),1);T,Q=flares(T,Q,ax,.38,.40,.425,.485);return T,Q,dict(axles=ax,R=.38,track=1.62)
 if __name__=='__main__':
-    n=sys.argv[1];T,Q,info=dict(schoolbus=bus,oldsedan=sedan,oldsuv=suv)[n]();zc=sum(info['axles'])/2;T[...,2]-=zc;info['axles']=[a-zc for a in info['axles']] # the ground's middle between the axles
+    n=sys.argv[1];T,Q,info=dict(schoolbus=bus,oldsedan=sedan,oldsuv=suv,ambulance=ambulance,citybus=city,boxtruck=truck)[n]();zc=sum(info['axles'])/2;T[...,2]-=zc;info['axles']=[a-zc for a in info['axles']] # the ground's middle between the axles
     if 'arm' in info: info['arm'][1]-=zc
     V=T.reshape(-1,3);_,i,j=np.unique(np.round(V/1e-4).astype(int),axis=0,return_index=True,return_inverse=True);F=j.ravel().reshape(-1,3);V=V[i];k=(F[:,0]!=F[:,1])&(F[:,1]!=F[:,2])&(F[:,0]!=F[:,2]);F,Q,T=F[k],Q[k],T[k]
     V2,N,KK,F2=msh.creased(V,F,Q,55 if n=='oldsuv' else 34);msh.save(f'out/{n}f.msh',V2,N,KK%32,KK//32,F2);info=dict(info,length=float(np.ptp(V[:,2])),lo=V.min(0).round(3).tolist(),hi=V.max(0).round(3).tolist(),triangles=len(F2));print(json.dumps(info,default=float));json.dump(info,open(f'out/{n}f.json','w'),default=float)
-    solid=T[np.isin(Q%32,[M(q) for q in ('paint','chrome','black','dark')])];py=dict(schoolbus=(.66,.68),oldsedan=(.45,.70),oldsuv=(.62,.95))[n];z=[]
+    solid=T[np.isin(Q%32,[M(q) for q in ('paint','chrome','black','dark','boxWhite')])];py=dict(schoolbus=(.66,.68),oldsedan=(.45,.70),oldsuv=(.62,.95),ambulance=(.52,.62),citybus=(.60,.95),boxtruck=(.52,.90))[n];z=[]
     for e,y in zip((1,-1),py): f=front_at(solid,e);z.append(max((f(x,y+d) for x in (0.,.08,-.08,.15,-.15) for d in (-.07,0,.07)),key=lambda v:-9 if v!=v else v*e))
-    json.dump(dict(forged=dict(whole=1,plates=[round(z[0]+.012,3),round(z[1]-.012,3)],**({'arm':[round(v,3) for v in info['arm']]} if 'arm' in info else {}))),open(f'out/{n}.json','w'));print('plates',z)
+    json.dump(dict(forged=dict(whole=1,**({'livery':[.03,.12,.32,0,.36,.2]} if n=='citybus' else {}),plates=[round(z[0]+.012,3),round(z[1]-.012,3)],**({'arm':[round(v,3) for v in info['arm']]} if 'arm' in info else {}))),open(f'out/{n}.json','w'));print('plates',z)
     import subprocess;subprocess.run([sys.executable,'wheels.py','out/w.msh',f'out/{n}w.msh',str(info['axles'][0]),str(info['axles'][1]),str(info['R']),str(info['track']/2+.12)],check=True)
