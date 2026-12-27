@@ -7,6 +7,10 @@ import {Soup,sphereSoup} from './solid.js';
 export const DISCS=[[0,1.25,.9],[0,0,.9],[0,-1.25,.9],[.7,1.96,.24],[-.7,1.96,.24],[.7,-1.96,.24],[-.7,-1.96,.24],[0,1.98,.26],[0,-1.98,.26]];
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
+/** Whether wheels can stand on a collider: roofs lower than `under` and rubble, not what is too low to be a roof. A fence is no floor: from the
+ *  bank of a ditch its top is within a wheel's reach, and a car that ran along it was thrown three metres up. */
+export const carries=(c,under,ground)=>!c.gone && !c.open && !c.face && c.kind!=='car' && c.kind!=='fence' && c.kind!=='net' && (c.type==='prism' || c.r>1) && c.y1<under && (c.kind==='rubble' || c.y1>ground+1.2);
+
 /**
  * Push the car out of colliders and bounce it. `onHit({speed,x,y,z,nx,nz,collider})` may return true
  * when the collider breaks, which lets the car through with a speed loss.
