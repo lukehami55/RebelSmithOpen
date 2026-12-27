@@ -5,13 +5,16 @@
 // of its look, onto a shelf: one buffer of corners and one of indices, made at one go and never written again. Its own buffers are
 // let go of. When it changes it leaves its shelf and three sends it anew; a shelf half empty is copied together with what waits.
 //
+// A kind of which there is little never fills a large shelf: after a longer wait it gets a small one, and the next of its layout takes
+// that one's meshes along, so that there is never more than one small shelf or two of a layout.
+//
 // Three short numbers or three bytes are laid down as four: no card here reads three, and the browser keeps a second, widened copy of the
 // whole buffer for them.
 //
 // Copying is done a little each frame, and a shelf is drawn from only when all of it is on the card.
 const KINDS=new Map([[Float32Array,5126],[Int16Array,5122],[Uint16Array,5123],[Int8Array,5120],[Uint8Array,5121],[Uint8ClampedArray,5121]]);
 const ONE=new Map([[Int16Array,32767],[Uint16Array,65535],[Int8Array,127],[Uint8Array,255],[Uint8ClampedArray,255]]);
-const FULL=6e6,LEAST=1.2e6,PATIENCE=90,WORK=.5,SEND=5e5,FREE=6; // bytes of a shelf, of the least worth making; frames to wait for more; ms of copying, bytes sent and meshes let go of a frame
+const FULL=6e6,LEAST=1.2e6,PATIENCE=90,LONG=600,WORK=.5,SEND=5e5,FREE=6; // bytes of a shelf, below which it is a small one; frames to wait for more, and for a small one; ms of copying, bytes sent and meshes let go of a frame
 
 /** How a geometry's corners lie on a shelf, or null where it cannot go on one. The same object for the same set of attributes. */
 const layouts=new Map();
@@ -72,8 +75,9 @@ export class Shelves {
     this.shelves=new Set();
     this.making=null;
     this.shed=[];
-    this.waited=0;
-    this.least=LEAST;
+    this.ticks=0;this.more=false; // more: one was just done, so look at once whether another is due
+    this.since=new Map(); // layout -> the tick from which its meshes wait
+    this.least=LEAST;this.long=LONG;
     this.stats={shelved:0,made:0,bytes:0,left:0};
   }
   /** A mesh that has stood still for a while. */
@@ -106,31 +110,40 @@ export class Shelves {
     for (let k=0;k<FREE && this.shed.length;k++) {const m=this.shed.pop();if (m.shelf) this.release(m);}
     if (!this.on) return;
     if (this.making) {this.make(this.making);return;}
-    this.waited++;
-    if (this.waited%15) return;
-    const by=new Map();
+    if (++this.ticks%15 && !this.more) return;
+    this.more=false;
+    const by=new Map(),{since,ticks}=this;
     for (const [look,list] of this.waiting) {
       const kept=list.filter(m=>m.waits);
       if (!kept.length) {this.waiting.delete(look);continue;}
       this.waiting.set(look,kept);
+      const met=new Set();
       for (const m of kept) {
         let q=by.get(m.layout);
-        if (!q) by.set(m.layout,q={bytes:0,looks:new Map()});
-        const b=bytesOf(m);
-        q.bytes+=b;q.looks.set(look,(q.looks.get(look) ?? 0)+b);
+        if (!q) by.set(m.layout,q={bytes:0,two:false});
+        q.bytes+=bytesOf(m);q.two||=met.has(m.layout);met.add(m.layout); // two of one look: they will be one draw
       }
     }
-    let best=null,layout=null;
-    for (const [l,q] of by) if (!best || q.bytes>best.bytes) {best=q;layout=l;}
-    if (!best || best.bytes<this.least || best.bytes<FULL && this.waited<PATIENCE) return;
-    this.waited=0;
-    // The looks with most waiting, each whole: the fewer shelves a look lies on, the fewer changes it takes to draw.
-    const members=[];
-    let size=0;
-    for (const [look] of [...best.looks].sort((a,b)=>b[1]-a[1])) for (const m of this.waiting.get(look)) {
-      if (m.layout!==layout || size>=FULL) continue;
-      members.push(m);size+=bytesOf(m);
+    for (const l of since.keys()) if (!by.has(l)) since.delete(l);
+    let layout=null,most=0;
+    for (const [l,{bytes,two}] of by) {
+      if (!since.has(l)) since.set(l,ticks);
+      const waited=ticks-since.get(l);
+      if (bytes>most && (bytes>=FULL || bytes>=this.least && waited>=PATIENCE || two && waited>=this.long)) {layout=l;most=bytes;}
     }
+    if (layout) {since.delete(layout);this.begin(layout);}
+  }
+  /** The next shelf: what waits of a layout, and what lies on small shelves of it. */
+  begin(layout) {
+    for (const s of this.shelves) if (s.layout===layout && s.size<this.least) for (const m of s.members) this.offer(m);
+    // The looks with most waiting, each whole: the fewer shelves a look lies on, the fewer changes it takes to draw.
+    const looks=[],members=[];
+    for (const list of this.waiting.values()) {
+      const those=list.filter(m=>m.waits && m.layout===layout);
+      if (those.length) looks.push([those.reduce((n,m)=>n+bytesOf(m),0),those]);
+    }
+    let size=0;
+    for (const [,those] of looks.sort((a,b)=>b[0]-a[0])) for (const m of those) if (size<FULL) {members.push(m);size+=bytesOf(m);}
     let corners=0,indices=0;
     for (const m of members) {corners+=m.geometry.attributes.position.count;indices+=m.geometry.index.count;}
     const data=new ArrayBuffer(corners*layout.stride);
@@ -164,7 +177,7 @@ export class Shelves {
       return;
     }
     // All there: from this frame on they are drawn from here, those that have not changed meanwhile.
-    this.making=null;
+    this.making=null;this.more=true;
     const {shelf}=job;
     for (const [m,s] of job.starts) {
       if (!m.waits || m.turn!==s.turn || !this.clean(m,m.geometry)) {if (m.waits) {m.waits=false;m.quiet=0;}continue;}
