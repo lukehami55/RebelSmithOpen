@@ -274,7 +274,7 @@ world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
 world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 // The grass reads again what it holds of a tile that came or went (it keeps only its own field, wherever its eye stands).
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
-game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>state==='play' && !glide.on && !reflects,assetBase:`${base}assets/game/`,fov:settings.fov,
+game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>free.on || state==='play' && !glide.on ? (reflects?'mirror':true) : false,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.setKidsMode(settings.kidsMode==='on');
 game.showHands(settings.hands!=='off');
