@@ -206,7 +206,7 @@ export function ringMayTouchBox(ring,box) {
   return insideRing((w+e)/2,(n+s)/2,ring);
 }
 /** Liang-Barsky: does the segment a + t d, t in [0,1], meet the box. */
-function segmentMeetsBox(ax,az,dx,dz,w,n,e,s) {
+export function segmentMeetsBox(ax,az,dx,dz,w,n,e,s) {
   let t0=0,t1=1;
   const p=[-dx,dx,-dz,dz],q=[ax-w,e-ax,az-n,s-az];
   for (let k=0;k<4;k++) {

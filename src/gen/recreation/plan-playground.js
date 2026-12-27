@@ -59,7 +59,7 @@ const MAPPED={climbingframe:'dome',seesaw:'seesaw',springy:'springRider',spring_
   balance_beam:'balanceBeam',roundabout:'spinner',spinner:'spinner',playhouse:'playHouse',monkey_bars:'monkeyBars',
   climbing_net:'netTower',climbing_dome:'dome',boulder:'boulder',musical_instrument:'music'};
 
-export function planPlayground(obs) {
+export function planPlayground(obs,tile) {
   if (obs.measured) return planDeck(obs);
   const {shape,frame,area}=obs,site=hashPoint(...fixedOf(frame.x,frame.z,obs.origin),61),random=rng(site),observed=schemeFor(obs.hues,random());
   // A patch of tan chips beside a shadow is not a brown play roof.
@@ -70,6 +70,14 @@ export function planPlayground(obs) {
   // Pick one activity insert per pad to keep the existing number of instance batches.
   const activity=site&1?'panelTicTacToe':'beadPanel';
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
+  // The surface crosses tiles, but only the tile containing the centre
+  // assembles the set. Its neighbours may have different laser returns.
+  // A second layout there would reserve space for pieces never built.
+  const ground=playSurface(obs,surfaces,access,scheme);
+  if (tile?.bounds && obs.home) {
+    const [w,n,e,s]=tile.bounds,[x,z]=obs.home;
+    if (x<w || x>=e || z<n || z>=s) return {...ground,pieces:[],fences:[],placed:[],counts:{}};
+  }
   const slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape);
   const beds=obs.beds?.length?obs.beds:[shape];
   const safe=beds.flatMap(b=>slabs.length?cut(b,...slabs):[b]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
@@ -361,6 +369,11 @@ export function planPlayground(obs) {
       if (run) fences.push(run);
     }
   }
+  return {...ground,pieces,fences,placed,counts};
+}
+
+function playSurface(obs,surfaces,access,scheme) {
+  const {shape}=obs,ring=shape.outer;
   // Zones in order, each minus those before it, so the surfaces are a partition.
   const regions=[],zones=[];
   for (const z of surfaces) {
@@ -372,6 +385,6 @@ export function planPlayground(obs) {
   }
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.paved ?? obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
-    scheme,placed,counts,level:true,outline:shape,home:obs.home};
+  return {kind:'playground',id:obs.id,regions,paint:gamePaint(obs.games ?? []),borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
+    scheme,level:true,outline:shape,home:obs.home};
 }
