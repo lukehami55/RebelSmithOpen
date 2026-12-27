@@ -12,7 +12,7 @@ import {edgeReader} from '../roads/edge.js';
 import {unmappedWalks} from '../streetscape/unmapped-walks.js';
 import {frontReader,frontWalks} from '../streetscape/fronts.js';
 import {buildLanes} from '../roads/lanes.js';
-import {buildMarkings,railLetters,WHITE,YELLOW} from '../roads/markings.js';
+import {buildMarkings,railLetters,LIFT,WHITE,YELLOW} from '../roads/markings.js';
 import {gradeApproaches,planStructures} from '../roads/structures.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
@@ -33,8 +33,10 @@ import {markDeckWalks} from '../roads/deck-walks.js';
 import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
-import {curbPacket,gutterRegion} from './curbs.js';
-import {buildBase,createField} from './field.js';
+import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
+import {buildBase,createField,splineSampler} from './field.js';
+import {levelWalks} from './level-walks.js';
+import {drapeSheet} from '../roads/sheet-drape.js';
 import {meshRegion,mergePackets,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
@@ -237,7 +239,7 @@ export function* groundSteps(tile) {
   const opening=signedDistance(regions.openings,area,2.5,(x,z)=>{const o=open(x,z);return o>.6?o-.5:-.2;});
   const coarse=createGrid(padded,1,Uint8Array);
   for (const region of [regions.street,regions.road,regions.lots,regions.hard]) fill(region,coarse,1);
-  const roadDistance=sampler(distanceTo(coarse,1));
+  const roadDistance=sampler(distanceTo(coarse,1)),code=cellAt(codes);
   const base=buildBase(tile.dem,roadDistance,water,[...recreationPads(tile),...yardPads(tile),...(tile.kitPads ?? [])],(out,lattice)=>{
     levelBeds(out,lattice,network.edges);
     if (network.edges.some(ditched)) {
@@ -250,6 +252,7 @@ export function* groundSteps(tile) {
     rails?.grade(out,lattice);
     gradeApproaches(out,lattice,structures.approaches,padded,network.edges);
     gradeWalls(walls,out,lattice);
+    levelWalks(out,lattice,{edges:network.edges,surface:(x,z)=>{const c=code(x,z);return c?SURFACES[c]:'';},built:cellAt(footprintMask),ground:splineSampler({...lattice,heights:out}),height:tile.rawHeight,area});
   });
   const field=withWalls(createField(base,{curb:signed,open:opening,kerb,joint:jointGround(structures,joints,network.edges,padded)}),walls);
 
@@ -259,7 +262,7 @@ export function* groundSteps(tile) {
   const clearance=sampler(distanceTo(paved,1));
   const footprint=createGrid(area,RASTER,Uint8Array);
   fill(regions.footprints,footprint,1);
-  const code=cellAt(codes),built=cellAt(footprint);
+  const built=cellAt(footprint);
   const surfaceAt=(x,z)=>built(x,z)?'building':SURFACES[code(x,z)];
   const roadway=(x,z)=>{const c=code(x,z);return c===CODE.road || c===CODE.parking || c>=CODE.hard && c!==CODE.rock;};
   // Exact near an edge (signed distance to the outline of open ground, less the curb's top where there is one); the raster beyond.
@@ -302,16 +305,17 @@ export function* groundSteps(tile) {
     for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
       if (!part.length) continue;
       const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
-        const sheet=meshRegion(piece,bounds,cell);
+        const sheet=meshRegion(piece,bounds,cell,{bent:field.bent});
         if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
         const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
         return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
       },{open:region===regions.road,edges:stony});
+      if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z)}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
   }
@@ -320,7 +324,7 @@ export function* groundSteps(tile) {
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
   for (const g of regions.flats) {
     if (g.kind!=='flat') continue;
-    const packet=surfacePacket(meshRegion(within(g.region),bounds,4),'recSurface',field);
+    const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
@@ -346,6 +350,7 @@ export function* groundSteps(tile) {
   paintCrossings(paint,rails,WHITE,warnings);
   railLetters(paint,warnings);
   push(paint.packet());
+  if (paint.wear) drapeSheet(paint.wear,(x,z)=>field.height(x,z,true),{w:bounds[0],n:bounds[1],lift:LIFT,skip:k=>{const p=paint.wear.position;return Math.abs(p[k*3+1]-LIFT-field.base(p[k*3],p[k*3+2]))>.004;}});
   const sheet=paint.wear?.packet('wear');
   push(sheet);
   const decks=buildDecks(tile,structures,field,{roads:network.edges.filter(e=>!e.bridge && overlaps(e.box,padded,e.half)),rails:(vectors.rails ?? []).filter(r=>!r.bridge),water:water?(x,z)=>water.distance(x,z):null});

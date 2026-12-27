@@ -20,8 +20,8 @@ export function createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats
       lane.useAt=index.rebuilt;
     }
     if (onRound(lane)) {
-      const h=hour(),r=R(),school=!SPECS.schoolbus || lane.busStops?0:schoolShare(h,weekend); // none until they have a body of their own
-      if (r<school) return 'bus';
+      const h=hour(),r=R(),school=lane.busStops?0:schoolShare(h,weekend);
+      if (r<school) return 'schoolbus';
       if (r<school+roundShare(h,weekend)) return 'van';
     }
     return pickType(lane,hour(),R,weekend,riding());

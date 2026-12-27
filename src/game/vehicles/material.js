@@ -37,6 +37,7 @@ export function skinUniforms(type) {
     uSeat:{value:new THREE.Vector3(seat.x,seat.y,seat.z)},
     uCabinA:{value:new THREE.Vector4(half*.89,Math.max(spec.clear+.08,seat.y-1.1),seat.high+.04,seat.foot)},
     uCabinB:{value:new THREE.Vector4(spec.back?(spec.back[0]*.4+spec.back[1]*.6):spec.rear+.075,spec.bus || spec.cargo || spec.panel || spec.tractor?1:spec.seats,seat.belt,spec.bus?0:spec.bed || spec.panel || spec.livery || spec.tall>1.6?2:1)},
+    uArm:{value:new THREE.Vector2(...(spec.arm ?? [0,0]))},
     dispose() {this.uSkin0.value.dispose();this.uSkin1.value.dispose();}};
 }
 function reliefOf(spec,layout) {
@@ -67,7 +68,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       varying vec4 vBody;varying vec3 vPaint;varying vec2 vSurf;varying vec3 vGlow;varying float vDist;varying vec4 vWear;varying vec3 vAt;varying vec2 vEdge;varying float vStand;
       #ifdef SKIN
       attribute vec2 aSkin;varying vec2 vSkin;varying vec3 vEye;varying float vWho;varying vec4 vLamp;varying float vReverse;varying mat3 vFacing;varying vec2 vTail;
-      uniform vec4 uPlateGround;varying float vPlateSeed; // whole steps, the same at every corner: 'flat' would cost a geometry shader for every car on Direct3D
+      uniform vec2 uArm;uniform vec4 uPlateGround;varying float vPlateSeed; // whole steps, the same at every corner: 'flat' would cost a geometry shader for every car on Direct3D
       #endif
       uniform float uNight;
       ${WEAR_VERTEX}`)
@@ -85,13 +86,13 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         kind=0.;
       }
       // A box on the roof, a bicycle behind: on the few whose number comes up.
-      if (kind>11.5) {
+      if (kind>11.5 && kind<14.5) {
         float own=floor(fract(abs(vStand))*256.+.5);
         if (kind<12.5?mod(own,17.)!=5.:mod(own,41.)!=9.) transformed=vec3(0.);
         kind=0.;
       }
       #ifdef SKIN
-      if (kind>10.5) { // the front plate, where the state has one
+      if (kind>10.5 && kind<11.5) { // the front plate, where the state has one
         if (uPlateGround.w<.5) transformed=vec3(0.);
         kind=0.;
       }
@@ -99,6 +100,10 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       vPlateSeed=floor(4096.*fract(sin(dot(aPaint.rgb,vec3(127.1,311.7,74.7))+(aPaint.w<0.?floor((-aPaint.w-1.)*256.+.5):floor(aPaint.w))*1.713)*43758.547));
       #endif
       float left=step(aLights.z,-.5)*step(-2.5,aLights.z)+step(1.5,aLights.z)*step(aLights.z,2.5),right=step(.5,aLights.z)*step(aLights.z,2.5);
+      #ifdef SKIN
+      float out_=clamp(aLights.z*2.-5.,0.,1.); // a school bus that stands: its arm swings out as this goes from 0 to 1
+      if (kind>17.5) {vec2 rel=transformed.xz-uArm;float a=out_*1.5708;transformed.xz=uArm+vec2(rel.x*cos(a)-rel.y*sin(a),rel.x*sin(a)+rel.y*cos(a));}
+      #endif
       float flash=step(2.5,aLights.z),beat=step(.0,sin(uTime*11.)*sin(uTime*37.));
       // Tail lamps burn with the low beams, not with day lamps. By day a brake lamp has the sun to beat.
       vec2 rear=vec2(smoothstep(.45,.9,aLights.x)*(.3+.35*(1.-uNight)),aLights.y*(1.15+.75*(1.-uNight)));
@@ -106,11 +111,12 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         kind<3.5?vec3(1.,.3,.01)*1.7*blink*left:kind<4.5?vec3(1.,.3,.01)*1.7*blink*right:kind<5.5?vec3(1.,.97,.92)*2.2*aLights.w:
         kind<6.5?aColor.rgb*vec3(1.,.5,.3)*.9*aLights.x:kind<7.5?vec3(.02,.1,1.)*6.*flash*beat:kind<8.5?vec3(1.,.01,.02)*5.*flash*(1.-beat):vec3(1.,.008,.006)*1.25*rear.y;
       #ifdef SKIN
+      if (kind>14.5) vGlow=kind>17.5 && kind<18.5?vec3(0.):vec3(1.,.012,.006)*(3.+3.*(1.-uNight))*step(.02,out_)*smoothstep(-.15,.15,sin(uTime*6.6)*(mod(kind,2.)<.5 && kind<17.5 || kind>18.5 && kind<19.5?1.:-1.));
       vSkin=aSkin;vWho=aPaint.w<0.?aPaint.w:fract(aPaint.w)*2.;vLamp=vec4(aLights.x,aLights.y,blink*left,blink*right);vReverse=aLights.w;vTail=rear;
-      #ifdef INTERIOR
       vFacing=mat3(modelMatrix)*mat3(instanceMatrix);vEye=(uViewer-(modelMatrix*instanceMatrix)[3].xyz)*vFacing;
-      #endif
       #endif`);
+    if (skin) shader.vertexShader=shader.vertexShader.replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+      if (aSurf.z>17.5) {float a=clamp(aLights.z*2.-5.,0.,1.)*1.5708;objectNormal.xz=vec2(objectNormal.x*cos(a)-objectNormal.z*sin(a),objectNormal.x*sin(a)+objectNormal.z*cos(a));}`);
     if (motorcycle) shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+RIDER_PARS)
       .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n'+RIDER_POSE)
@@ -185,6 +191,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         bodyRough=mix(bodyRough,.19,film*closeUp*.34);
       }
       if (dot(vWear,vWear)>1e-6) wearSurface(vAt,vEdge,vWear,pane,diffuseColor.rgb,bodyRough,bodyMetal);
+      // Far off a whole mirror housing is one spot on the screen: there it spreads the sun instead of flashing as it passes its image.
+      bodyRough=max(bodyRough,(pane?.17:bodyMetal>.5?.5:.2)*smoothstep(35.,110.,vDist));
       #endif`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       #ifdef INTERIOR
@@ -196,6 +204,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         normal=normalize(normal-lean*(1.-smoothstep(.9,2.2,steep)));
       }
       #endif`)
+      // A flank seen edge on throws the sun back hundreds of times as bright as anything about it; within a pixel, from afar, that would flash for a frame.
+      .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nreflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(mix(80.,2.5,smoothstep(20.,90.,vDist))));')
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
       .replace('#include <emissivemap_fragment>',`totalEmissiveRadiance=vGlow;
@@ -208,6 +218,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-17'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-25'+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

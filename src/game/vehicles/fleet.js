@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import {buildBody,SPECS as BODY_SPECS,TYPES,wheelsOf} from './bodies.js';
 import {parkedBody} from './specs.js';
 import {letters,platesOf} from './plates.js';
+import {loadForged} from './forged.js';
 import {buildMotorcycle,motorcycle} from './motorcycle.js';
 import {contactTexture} from './contact.js';
 import {createFarLamps} from './far-lamps.js';
@@ -65,7 +66,7 @@ export function fleetPaint(type,paint,cabs,seed) { // cabs: their share here (tr
 // Keep age with the vehicle when drivers change or a parked car is claimed.
 // A few nearly new examples in every class, more road film on working stock.
 export function finishOf(type,seed) {
-  const work=['pickup','pickupn','van','truck','semi','rig','trailer','bus'].includes(type);
+  const work=['pickup','pickupn','van','truck','semi','rig','trailer','bus','schoolbus'].includes(type);
   const service=type==='ambulance' || type==='police';
   const age=(seed*17+.31)%1;
   return Math.floor(255*(work?Math.sqrt(age):service?age*.48:age*age));
@@ -392,7 +393,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // The same, as arrays made once (update() walks them every frame): the tiers in TYPES order, each tier's lists (listsOf), the wheel
   // lists, the open-door parts. castN, blockN: how many of a tier's cast[k] and blocks[k] are this frame's (the arrays are not emptied).
   const tierAll=[],listsAll=[],wheelAll=[],openedAll=[];
-  let built=false;
+  let built=false,settled=typeof document==='undefined';
+  const loading=loadForged().then(()=>{settled=true;});
   const PRIME=typeof location==='undefined' || new URLSearchParams(location.search).get('prime')!=='0'; // (perf audit) ?prime=0: made at the first update, as before
   function build() {
     built=true;
@@ -1096,7 +1098,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       }
       return;
     }
-    if (!built) build();
+    if (!built) {if (!settled) return;build();}
     camera.updateMatrixWorld();
     const vx=camera.matrixWorld.elements[12],vy=camera.matrixWorld.elements[13],vz=camera.matrixWorld.elements[14];
     uniforms.uViewer.value.set(vx,vy,vz);
@@ -1210,7 +1212,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   }
   return {group,tiers,rule,stats,garages,atGarage,add,remove,update,addPacket,
     /** The tiers made now, while the place is being made, so that their programs are linked with it in the background (main.js). */
-    prime() {if (!built && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,putBack,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
+    /** Settles once the bodies kept in a file are here, or are known not to come: nothing is drawn, or built, before. */
+    loading,prime() {if (!built && settled && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,take,putBack,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
     removePacket(list) {list.forEach(remove);},
     counts() {return Object.fromEntries(Object.entries(tiers).map(([k,t])=>[k,[t.near.count,t.mid.count,t.low.count,t.far.count]]));},
     /** Its paint changed where it stands, not its shape: the shadows stay as they are. */

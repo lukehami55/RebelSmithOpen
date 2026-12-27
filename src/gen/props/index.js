@@ -5,6 +5,8 @@ import {Placer,footOf} from './place.js';
 import {sidewalkGroups,rackGroup,hydrantOnWalk} from './sidewalk.js';
 import {gutterDrain} from './drain.js';
 import {culverts} from './culverts.js';
+import {countryMouths} from './post-boxes.js';
+import {ditched} from '../roads/ditches.js';
 import {roadNames} from './names.js';
 import {hashPoint,hashString,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
@@ -356,11 +358,13 @@ export function generateProps(tile) {
     });
     // Reflector posts: every tenth of a mile of a country freeway, and closer round the outside of a bend of any numbered country road.
     if (!urban && !edge.curbed && (edge.freeway || edge.rank>=5)) {
+      const marked=tile.region?.arid || tile.region?.snow;
       const posted=(p,side)=>{
         const rx=-p.dz*side,rz=p.dx*side,off=edge.half+(edge.freeway?.75:1.3),spot=put.settle('sign.delineator',p.x+rx*off,p.z+rz*off,rx,rz,{max:1.5});
         if (spot && clear(spot[0],spot[1],2)) place('sign.delineator',spot,Math.atan2(-p.dx*side,-p.dz*side),{},.05,1.25);
       };
       if (edge.freeway) along(160,.5,p=>posted(p,1));
+      if (!edge.freeway && marked) {let k=0;along(200,.3,p=>posted(p,k++%2?1:-1));}
       else along(38,.5,(p,d)=>{
         const a=pointAt(edge.points,Math.max(0,d-30)),b=pointAt(edge.points,Math.min(edge.length,d+30)),turn=a.dx*b.dz-a.dz*b.dx;
         if (Math.abs(turn)>.16) posted(p,turn>0?-1:1);
@@ -409,21 +413,27 @@ export function generateProps(tile) {
   culverts(tile,put,edges);
   warningSigns(put,edges.filter(e=>overlaps(e.box,tile.bounds,20)));
   for (const crossing of tile.railPlan?.crossings ?? []) relayCabinet(put,crossing);
-  // Mailboxes at the mouth of residential drives.
-  const posted=new Set();
-  for (const d of tile.drivePlan?.drives ?? []) {
-    if (!d.home || posted.has(d.id) || d.edge?.cls!=='residential') continue;
-    posted.add(d.id);
-    const m=d.mouth,random=rng(hashPoint(...fixedOf(m.x,m.z,tile.origin),9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
+  // Mailboxes at the mouths of drives: of every home in a street, and of nearly every one along a country road.
+  const posted=new Set(),boxed=[];
+  const letterBox=(m,edge,plain,drive)=>{
+    const random=rng(hashPoint(...fixedOf(m.x,m.z,tile.origin),9)),side=random()<.5?1:-1,shift=(m.width/2+.9)*side;
     // Just behind the curb: the mouth looks down the drive to the street.
     // In streets from before the war the post is brought to the door (homefront/odds.js letters).
     const group=tile.housing?.at(m.x,m.z);
-    if (!(d.edge.curbed && group?.year<1950)) for (const k of [side,-side]) {
-      const box=postKind(tile,d,group,random),s=Math.abs(shift)*k,spot=put.settle(box,m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});
-      if (spot && clear(spot[0],spot[1],.8)) {place(box,spot,Math.atan2(m.dirX,m.dirZ),box==='mailbox'?{variant:Math.floor(random()*3)}:{},box==='mailbox.brick' || box==='mailbox.tan'?.32:.08,1.2);break;}
+    if (!(edge.curbed && group?.year<1950)) for (const k of [side,-side]) {
+      const box=plain?'mailbox':postKind(tile,drive,group,random),s=Math.abs(shift)*k,spot=put.settle(box,m.x+m.dirX*.45-m.dirZ*s,m.z+m.dirZ*.45+m.dirX*s,-m.dirX,-m.dirZ,{max:1.6});
+      if (spot && clear(spot[0],spot[1],.8)) {place(box,spot,Math.atan2(m.dirX,m.dirZ),plain?{variant:random()*4|0?0:1}:box==='mailbox'?{variant:Math.floor(random()*3)}:{},box==='mailbox.brick' || box==='mailbox.tan'?.32:.08,1.2);break;}
     }
+    return side;
+  };
+  for (const d of tile.drivePlan?.drives ?? []) {
+    const country=d.edge && d.edge.cls!=='residential' && ditched(d.edge);
+    if (!d.home || posted.has(d.id) || d.edge?.cls!=='residential' && !country) continue;
+    posted.add(d.id);boxed.push(d.mouth);
+    const m=d.mouth,side=letterBox(m,d.edge,country,d);
     if (d.edge.curbed && !d.edge.rural && hashPoint(...fixedOf(m.x,m.z,tile.origin),61)%6===0) transformer(put,d,side);
   }
+  for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}
   sidewalkGroups(put);
   flatsYard(put);
   // An aisle mapped through a lot takes the lamp that stood in it.

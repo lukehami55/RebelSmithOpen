@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildNetwork} from './network.js';
-import {paintLines,SHEET} from './sections.js';
+import {layWear,paintLines,runsOn,SHEET} from './sections.js';
 import {Paint} from './markings.js';
 import {sheetAge} from '../ground/road-wear.js';
 
@@ -58,3 +58,20 @@ function cover(age) {
   for (let i=0;i<size*size;i++) data[(2*size*size+i)*4+1]=Math.round(age*255);
   return {data,size,bounds:[-20,-20,180,180]};
 }
+
+test('wear goes through where a side street comes in and nobody on the street stops, and pales out where they do',()=>{
+  const roads=[{id:'w',osm:7,name:'Main',points:[[0,0],[80,0]],cls:'residential',oneway:0,level:0,facts:{},box:[0,0,80,0]},
+    {id:'e',osm:8,name:'Main',points:[[80,0],[160,0]],cls:'residential',oneway:0,level:0,facts:{},box:[80,0,160,0]},
+    {id:'s',osm:9,name:'Side',points:[[80,0],[80,90]],cls:'residential',oneway:0,level:0,facts:{},box:[80,0,80,90]}];
+  const {edges}=buildNetwork(roads),[w,e,s]=['Main','Main','Side'].map((n,i)=>edges.filter(q=>q.name===n)[i===1?1:0]);
+  const end=w.b===e.a?['b','a']:['a','b'],free=()=>true;
+  assert.equal(runsOn(w,end[0],free)?.edge,e);
+  assert.equal(runsOn(e,end[1],free)?.edge,w);
+  for (const at of ['a','b']) assert.equal(runsOn(s,at,free),null);
+  assert.equal(runsOn(w,end[0],q=>q!==e),null);
+  const paint=new Paint([-10,-20,170,20],{base:()=>0,normal:()=>{}});
+  paint.wear=Object.assign(new Paint(paint.bounds,paint.field),{uv:[]});
+  layWear(paint,w,0,w.length,{[end[0]]:true});
+  const list=corners(paint.wear.packet('wear')).filter(q=>q.u===0),at=x=>Math.max(...list.filter(q=>Math.abs(q.x-x)<.6).map(q=>q.k));
+  assert.ok(at(80)>.05 && at(0)===0);
+});

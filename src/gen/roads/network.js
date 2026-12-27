@@ -91,6 +91,10 @@ const DEFAULTS={
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
 
+// What lies beside the counted lanes of a local street, metres a side. Of 349 such streets the photograph makes nearly all 9 m wide; with
+// room for parked cars on top (2.2) one whose photograph had not come was laid 11.5 m wide and shrank when it did.
+const LOCAL_ASIDE=.9;
+
 function crossSection(edge,imagery,density,beside,room=Infinity) {
   const {cls,service,link,oneway}=edge;
   let [half,min,max,speed]=DEFAULTS[cls] ?? DEFAULTS.service;
@@ -99,6 +103,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   else if (service==='parking_aisle') {half=3.3;min=2.8;max=3.9;}
   else if (service==='alley') {half=2.4;min=1.9;max=3.4;}
   if (oneway && cls==='residential') half=3.4;
+  // The photograph has not come. Out of town a collector is two lanes and little else (AASHTO table 6-5: 24 to 26 ft in all).
+  const unseen=!imagery || edge.points.every(p=>imagery.ndvi(p[0],p[1])==null);
+  if (unseen && cls==='tertiary' && !link && !oneway && density<.6) half=4;
   let measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
   // A one-way carriageway's outer kerb, read on its own (toward its median the photograph may see a painted median and its twin).
   const sides2=oneway && service!=='parking_aisle'?measureSides(edge.points,imagery,min,max+3,beside?.blocked):null;
@@ -131,7 +138,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const local=RANK[cls]<=4,st=h?.shoulderType,open=st>=2 && st<=6 || density<(cls==='residential' || cls==='living_street'?.35:.6);
     const shoulders=open?Math.max(.6,Math.min(3,h?.shoulderR ?? 1.8)):0;
     const aside=oneway?(parked?2.4:Math.max(.3,shoulders)):parked || local && !sides.parking.every(v=>v==='no')?2.2:Math.max(.5,shoulders);
-    half=read!=null?Math.max(need,Math.min(read,need+aside)):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
+    half=read!=null?Math.max(need,Math.min(read,need+aside)):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential' && !unseen?2.2:LOCAL_ASIDE);
     // A one-way street (no twin beside it) is as wide as it reads kerb to kerb: its lanes and whatever lies beside them (parking, bike
     // lanes, room to turn), up to 3.2 m more than the lanes (W 12th in Kansas City: two lanes between two rows of cars, int2 audit).
     // A divided street's carriageway keeps the width its lanes and shoulder give it (as deployed): the wider reading moved slip gores and

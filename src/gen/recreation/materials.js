@@ -88,7 +88,7 @@ ${WAVE_GLSL}`,
 }
 
 /**
- * Netting. uv is in metres; pattern in aPattern/aVariant: 0 chain link, 1 sport net, 2 goal net, 3 screen, 4 black link, 5 windscreen, 6 iron pickets, 7 range netting.
+ * Netting. uv is in metres; pattern in aPattern/aVariant: 0 chain link, 1 sport net, 2 goal net, 3 screen, 4 black link, 5 windscreen, 6 iron pickets, 7 range netting, 8 barbed wire, 9 woven field wire.
  * Blended, so threads melt to an even veil with distance instead of shimmering.
  */
 export function fabricMaterial({instanced=false}={}) {
@@ -101,7 +101,7 @@ export function fabricMaterial({instanced=false}={}) {
       vNet=vec3(uv,aPattern);vNetAt=(modelMatrix*vec4(position,1.)).xyz;vNetN=normalize(mat3(modelMatrix)*objectNormal);
       float far=distance(vNetAt,cameraPosition);
       // Range netting stands forty metres tall and is seen from as far as the tiles go.
-      vFar=aPattern>6.5?1.-smoothstep(1900.,2600.,far):1.-smoothstep(255.,355.,far);`,
+      vFar=aPattern>7.5?1.-smoothstep(95.,150.,far):aPattern>6.5?1.-smoothstep(1900.,2600.,far):1.-smoothstep(255.,355.,far);`,
     pars:'varying vec3 vNet;'+(instanced?'':'varying vec3 vNetAt,vNetN;varying float vFar;'),
     color:/* glsl */`
       {
@@ -113,7 +113,14 @@ export function fabricMaterial({instanced=false}={}) {
         vec2 w=fwidth(q);
         float a=1.-(1.-rLine(q.x,wire,w.x))*(1.-rLine(q.y,wire,w.y));
         vec3 tone=kind<.5?vec3(.42,.44,.45):kind<1.5?vec3(.02):kind<2.5?vec3(.85):kind<3.5?vec3(.025):kind<4.5?vec3(.03):kind<5.5?vec3(.02,.07,.045):kind<6.5?vec3(.012):vec3(.055,.058,.055);
-        if (kind>6.5) {
+        if (kind>7.5) {
+          // Farm wire: strands a hand's breadth apart with a barb every span, or square mesh with two strands over it. Weathered zinc.
+          float y=(p.y-.2)/.22,wy=fwidth(y),knot=rLine(p.x/.125,.09,fwidth(p.x/.125));
+          float strand=max(rLine(y,.02,wy),rLine(y,.075,wy)*knot);
+          vec2 m=p/.155,mw=fwidth(m);
+          a=kind>8.5?(p.y<.97?1.-(1.-rLine(m.x,.021,mw.x))*(1.-rLine(m.y,.024,mw.y)):strand):p.y>.33?strand:0.;
+          tone=mix(vec3(.2,.19,.17),vec3(.115,.075,.05),smoothstep(.35,.75,rNoise(vec2(p.x*.21,floor(y+.5)*3.))));
+        } else if (kind>6.5) {
           // Range netting: inch-square knotted mesh of dark twine, a heavier rope every 6 m up it. Seen along its length the
           // strands close up (a pane seen at a slant covers more), so a net reads as dark mesh near and as a haze far off.
           vec2 r=p/vec2(30.,6.1),rw=fwidth(r);
@@ -122,7 +129,7 @@ export function fabricMaterial({instanced=false}={}) {
           a=min(a,.48);
         }
         else if (kind>5.5) a=rLine(q.x,wire,w.x); else if (kind>4.5) a=.9;
-        gRough=kind>6.5?.95:.55;gMetal=kind<.5?.4:0.;
+        gRough=kind>6.5?kind>7.5?.7:.95:.55;gMetal=kind<.5?.4:0.;
         diffuseColor=vec4(tone,a${instanced?'':'*vFar'});
       }`});
 }
