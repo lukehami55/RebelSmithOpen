@@ -59,13 +59,17 @@ export function assembleVegetation({trees,planting,cover},ground,origin=null) {
   }
   for (const p of planting) {
     const random=rng(hashPoint(...fixedOf(p.x,p.z,origin),19)),[H]=FORM_SIZE[p.piece],v=p.shade*(.84+.3*random()),warm=(random()-.5)*.14,[r,g,b]=p.tint ?? [1,1,1],y=ground(p.x,p.z);
-    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),p.green?Math.min(.999,random()):p.wild?3+Math.min(.999,random()):shrubSeed(p.piece,random())]);
+    put(p.piece,[p.x,y-.03,p.z,p.yaw,p.sx,p.sy,p.sz,0,r*v*(1+warm),g*v,b*v*(1-warm),p.green?Math.min(.999,random()):p.wild?9+Math.min(.999,random()):shrubSeed(p.piece,random())]);
     if (p.piece==='saguaro' || p.piece==='joshua' || (p.piece==='rock' && p.sx>.9)) {
       colliders.push({type:'cylinder',x:p.x,z:p.z,r:p.piece==='rock'?.4*p.sx:.25,y0:y-.3,y1:y+H*p.sy*.8,kind:p.piece==='joshua'?'tree':p.piece});
     }
   }
-  const instances=[],pits=trees.filter(t=>t.pit!=null).flatMap(t=>[t.x,ground(t.x,t.z)+.004,t.z,t.pit,1,1,1,0,1,1,1,0]);
-  if (pits.length) instances.push({kind:'street.treegrate',count:pits.length/12,data:new Float32Array(pits)});
+  const instances=[];
+  // An iron grate before shops and offices; open earth in the walk before a row of homes.
+  for (const kind of ['street.treegrate','street.treepit']) {
+    const pits=trees.filter(t=>t.pit!=null && Boolean(t.earth)===(kind==='street.treepit')).flatMap(t=>[t.x,ground(t.x,t.z)+.004,t.z,t.pit,1,1,1,0,1,1,1,0]);
+    if (pits.length) instances.push({kind,count:pits.length/12,data:new Float32Array(pits)});
+  }
   for (const [form,list] of [...rows].sort(([a],[b])=>a<b?-1:1)) {
     const data=new Float32Array(list.length*STRIDE);
     list.forEach((row,i)=>data.set(row,i*STRIDE));

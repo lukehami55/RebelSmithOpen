@@ -8,7 +8,7 @@ import {look} from '../core/look.js';
 import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
-import {HANGS} from './sun.js';
+import {HANG,HANGS,OVERLAP} from './sun.js';
 import {SHADE} from './sky-shade.js';
 
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
@@ -47,20 +47,27 @@ const CASCADES=/* glsl */`
 
 /**
  * ?look=flecks: a chink in a crown ten to twenty metres up throws a picture of the sun, ten to twenty centimetres wide. So what hangs above is asked of
- * the finest map over a disc of that width, not of the coarser one, whose every texel is half of it.
+ * the coarser map over a disc of that width, wider the higher it hangs, and of the finest one only where an edge is crisp.
  */
+const TALL=7,TALLER=(HANGS[1]*TALL/(HANG-OVERLAP)).toFixed(6);
 const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high );
-      // One look at the coarser map, whose texel is as wide as the disc: where neither map has anything overhead there is no edge near, and nothing more to read.
+      // One look at the coarser map first: where neither map has anything overhead there is no edge near, and nothing more to read.
       vec4 wide = vDirectionalShadowCoord[ 1 ];
       wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       vec3 w = wide.xyz / wide.w;
-      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], vec3( w.xy, w.z + directionalLightShadows[ 1 ].shadowBias ), 0.0 ) < 1.0 ) {
-        vec3 d = high.xyz / high.w;
-        d.z += directionalLightShadows[ 0 ].shadowBias;
-        vec2 t = 1.0 / directionalLightShadows[ 0 ].shadowMapSize;
-        float ring = 0.0;
-        ${[...Array(12)].map((_,i)=>{const a=(i+.25)*Math.PI/6,r=2.45;return `ring += textureLod( directionalShadowMap[ 0 ], vec3( d.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), d.z ), 0.0 );`;}).join('\n        ')}
-        s0 = ( sharp * .3 + ring * .058333 ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
+      w.z += directionalLightShadows[ 1 ].shadowBias;
+      if ( sharp < 1.0 || textureLod( directionalShadowMap[ 1 ], w, 0.0 ) < 1.0 ) {
+        vec2 t = 1.0 / directionalLightShadows[ 1 ].shadowMapSize;
+        // Does more than TALL metres up the ray hang something hereabouts? Asked a step and a half away on three sides, or every chink would say no.
+        float tall = 0.0;
+        ${[0,1,2].map(i=>`tall += 1.0 - textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(i*2.0944+.4)*17).toFixed(1)}, ${(Math.sin(i*2.0944+.4)*17).toFixed(1)} ), w.z - ${TALLER} ), 0.0 );`).join('\n        ')}
+        tall = min( 1.0, tall * .6 );
+        // The light from up there has come a long way: every chink throws a round and fainter picture of the sun. The coarser map's own filter closes the
+        // gaps between the looks; between those of the finer one the smallest chinks stood as dots.
+        t *= mix( .8, 2.15, tall );
+        float disc = 0.0;
+        ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), w.z ), 0.0 );`;}).join('\n        ')}
+        s0 = mix( disc / 12.0, sharp, .3 - .28 * tall ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
       }`;
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
@@ -113,6 +120,18 @@ const CASCADE_PARS=/* glsl */`
 `;
 
 /**
+ * The area lights carry values in their colour and are no lights (light-field.js). three would also turn the place and the two half sides
+ * of all ten into the eye's own space, anew with every turn of the head, and send them to each program: two thousand calls a frame for
+ * numbers nothing reads. What is not declared is not sent.
+ */
+const CARRIER='struct RectAreaLight { vec3 color; };';
+/** three's own words changed; a new three whose words are others is told at once, not by a black picture. */
+function reword(chunk,from,to) {
+  if (!from.test(ShaderChunk[chunk])) throw new Error(`three's ${chunk} is not as expected`);
+  ShaderChunk[chunk]=ShaderChunk[chunk].replace(from,()=>to);
+}
+
+/**
  * The haze below (hazeOver) worked out per vertex, for a material whose faces are small against the air between them and the eye
  * (tree impostor quads): it is all but linear across one, so the picture is the same to a level or two and a pixel pays one multiply-add.
  * HAZE_VERTEX_PARS after the vertex shader's declarations, HAZE_VERTEX after <fog_vertex>, HAZE_FRAGMENT_PARS in place of <fog_pars_fragment>.
@@ -125,7 +144,7 @@ export const HAZE_VERTEX_PARS=/* glsl */`
   varying vec3 vHazeAdd;
   #if NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
     uniform vec3 ambientLightColor;
-    struct RectAreaLight { vec3 color; vec3 position; vec3 halfWidth; vec3 halfHeight; };
+    ${CARRIER}
     uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];
   #endif
 #endif
@@ -170,6 +189,10 @@ export function installChunks() {
   const close=lights.indexOf('#endif',end)+6;
   ShaderChunk.lights_fragment_begin=lights.slice(0,start)+CASCADES+lights.slice(close);
   ShaderChunk.shadowmap_pars_fragment+=CASCADE_PARS;
+
+  reword('lights_pars_begin',/struct RectAreaLight \{[^}]*\};/,CARRIER);
+  // The one function that reads the rest of such a light; its caller goes below.
+  reword('lights_physical_pars_fragment',/#if NUM_RECT_AREA_LIGHTS > 0(?=\s+void RE_Direct_RectArea_Physical)/,'#if 0');
 
   // Ambient diffuse comes from one spherical-harmonics probe; the environment map
   // is only for reflections. Cheaper, smooth, and identical for every material.
@@ -238,6 +261,8 @@ export function installChunks() {
 #endif
 `;
   ShaderChunk.fog_fragment='';
+  // One pixel that is no number (the root of something a hair below nothing) the glow would spread over half the screen, black.
+  ShaderChunk.opaque_fragment=ShaderChunk.opaque_fragment.replace('vec4( outgoingLight,','vec4( clamp( outgoingLight, 0.0, 6e4 ),');
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
   #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3

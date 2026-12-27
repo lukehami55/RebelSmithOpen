@@ -6,6 +6,7 @@ import {GAITS,gaitFor} from './gait.js';
 import {FALLS,RISES,tumble} from './tumble.js';
 import {ARMS,busyArm} from './arms.js';
 import {seatPose} from './seated.js';
+import {legTo} from './feet.js';
 
 // clip: frames, seconds of natural loop (walks and runs are driven by distance instead)
 export const CLIPS={idle:[32,4.6],walk:[32,1],run:[24,1],cower:[12,1.4],fall:[22,1],talk:[32,5],sit:[18,5],shamble:[32,1],lunge:[24,1],rush:[24,1],stagger:[12,1],limp:[32,1],heave:[32,1]};
@@ -87,7 +88,7 @@ export function bake(bones) {
     for (let f=0;f<n;f++) {
       const u=f/n;
       if (gait) gait.pose(u);
-      else if (clip==='idle') poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});
+      else if (clip==='idle') {poser.locomotion({speed:0,sway:u*Math.PI*2/1.7});plant(poser,{L:[0,0,.12],R:[0,0,.12]});}
       else if (clip==='rest' || clip==='chat' || clip==='talk') stand(poser,clip,u);
       else if (clip==='flinch') flinch(poser,f/(n-1));
       else if (clip==='turn') turning(poser,u);
@@ -116,6 +117,30 @@ export function bakeOwn(bones,clips) {
   for (const c of clips) for (let f=0;f<c.frames;f++) {c.pose(poser,f/c.frames);keep(at++);}
   return data;
 }
+const ankle={L:new THREE.Vector3(),R:new THREE.Vector3()},pole=new THREE.Vector3();
+/**
+ * Both soles flat on the ground at places of their own, whatever the body above them does, and the hips as high as the straighter leg lets them.
+ * at: a side's [out, forward, turned out, lifted] from where a foot rests, metres and radians; give: how far the knees let the hips down.
+ */
+function plant(poser,at,give=0) {
+  const p=poser,i=k=>p.index.get(k);
+  p.root.y=0;p.solve();
+  let high=Infinity;
+  for (const s of 'LR') {
+    const rest=p.at[i('foot'+s)],hip=p.wp[i('thigh'+s)],k=s==='L'?1:-1,[out,ahead,,lift=0]=at[s];
+    // Feet stand under the hip joints, closer than the bodies were modelled.
+    const a=ankle[s].set(p.at[i('thigh'+s)].x+k*(.012+out),rest.y+lift,p.at[i('thigh'+s)].z-.012+ahead);
+    const L=(p.offset[i('shin'+s)].length()+p.offset[i('foot'+s)].length())*.9975;
+    high=Math.min(high,a.y+Math.sqrt(L*L-(a.x-hip.x)**2-(a.z-hip.z)**2)-hip.y);
+  }
+  p.root.y=high-give;p.solve();
+  for (const s of 'LR') {
+    const k=s==='L'?1:-1;
+    p.wq[i('foot'+s)].setFromAxisAngle(Y,k*at[s][2]);p.q[i('toe'+s)].identity();
+    legTo(p,s,ankle[s],pole.set(k*(.05+at[s][2]*.8),0,1));
+  }
+  p.solve();
+}
 /** Standing about: the weight on one hip and then the other; or in talk, the hands going with the words. */
 function stand(poser,clip,u) {
   const wave=u*Math.PI*2;
@@ -124,8 +149,7 @@ function stand(poser,clip,u) {
   const side=clip==='talk'?-1:1,k=clip==='talk'?.7:1+.12*Math.sin(wave),slack=side>0?'R':'L';
   poser.rot('hips',Z,-side*.075*k);poser.rot('spine',Z,side*.09*k);poser.rot('chest',Z,side*.03*k);poser.rot('hips',Y,side*.08);
   for (const s of 'LR') poser.get('thigh'+s).premultiply(new THREE.Quaternion().setFromAxisAngle(Z,side*.075*k));
-  poser.rot('thigh'+slack,X,-.24*k);poser.rot('shin'+slack,X,.42*k);poser.rot('foot'+slack,X,-.17*k);
-  poser.root.x+=side*.022*k;
+  poser.root.x+=side*.034*k;
   if (clip!=='rest') {
     const beat=Math.sin(wave*2),other=Math.sin(wave*3+1),both=.5+.5*Math.sin(wave);
     const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -134,7 +158,8 @@ function stand(poser,clip,u) {
     poser.curl('L',.35);poser.curl('R',.35);
     poser.rot('head',X,.05*beat);poser.rot('head',Y,.06*other);
   }
-  poser.ground();
+  // The slack leg's foot is on the ground too, a little ahead and turned out; its knee gives by what the hip has dropped.
+  plant(poser,{[slack]:[.03,.075,.3],[slack==='L'?'R':'L']:[0,0,.1]});
 }
 /** A start at a bang or a near miss: shoulders up, head down, arms in, knees give. u 0..1 */
 function flinch(poser,u) {
@@ -146,9 +171,8 @@ function flinch(poser,u) {
     poser.arm(side,new THREE.Vector3(s*.3,-.72,.55),new THREE.Vector3(-s*.35,.62,.62));
     poser.get('upperarm'+side).slerpQuaternions(u0,poser.get('upperarm'+side).clone(),k);poser.get('forearm'+side).slerpQuaternions(f0,poser.get('forearm'+side).clone(),k);poser.get('hand'+side).slerpQuaternions(h0,poser.get('hand'+side).clone(),k);
     poser.get('clavicle'+side).setFromAxisAngle(Z,s*.22*k);
-    poser.rot('thigh'+side,X,-.34*k);poser.rot('shin'+side,X,.62*k);poser.rot('foot'+side,X,-.28*k);
   }
-  poser.ground();
+  plant(poser,{L:[0,0,.12],R:[0,0,.12]},.045*k);
 }
 /** Turning where one stands: one foot lifted and set down, then the other. u 0..1 is both; the turn itself is the body's yaw (people.js). */
 function turning(poser,u) {
@@ -156,8 +180,7 @@ function turning(poser,u) {
   poser.locomotion({speed:0,sway:0});
   // The weight goes over the foot that stays.
   poser.root.x+=.022*(right-left);
-  for (const [side,k] of [['L',left],['R',right]]) {poser.rot('thigh'+side,X,-.3*k);poser.rot('shin'+side,X,.56*k);poser.rot('foot'+side,X,-.1*k);}
-  poser.ground();
+  plant(poser,{L:[0,.03*left,.12,.055*left],R:[0,.03*right,.12,.055*right]});
 }
 function infected(poser,clip,u) {
   const limp=clip==='limp',heavy=clip==='heave';

@@ -2,6 +2,7 @@
 // building's own finish stream, so near and far shells always agree.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {isSchool} from './classrooms.js';
+import {townFinish} from './town-walls.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
 import {wallOdds,wallShares} from './tract.js';
@@ -17,9 +18,8 @@ export const finishStream=p=>rng((p.f.seed^0xF1A5)>>>0);
 const FORM_ODDS={count:.8,roof:.8};
 const FLAT=[...ROOFS.membrane,...ROOFS.gravel];
 
-// Broad priors from 119 legible school and church exteriors in four
-// regions. Roof colour is weak evidence for a wall. Use it only in
-// combination with size, neighbours and survey shape, never over a tag.
+// Keep the established school mix and mapped chapel surfaces. Inferred
+// public and commercial finishes share the independent draw in town-walls.
 function civicWall(p,finish,stated) {
   const g=p.district.group,north=g==='northeast',mid=g==='midwest';
   const west=['california','northwest','desert'].includes(g);
@@ -37,21 +37,6 @@ function civicWall(p,finish,stated) {
     const entries={stone:WALLS.ashlar,brick:WALLS.brick,lap:WALLS.siding,stucco:WALLS.stucco,block:WALLS.concrete}[stated.clad];
     finish.church={code:WALL[stated.clad],colour:stated.colour?nearest(entries,stated.colour):pick(random,entries)};
     return;
-  }
-  if (stated || p.district.adobe || /cathedral|basilica/.test(p.b.kind)) return;
-  const small=p.f.area<700 && !(p.obs?.good && p.obs.flat);
-  const tower=p.obs?.peaks?.some(q=>q.y-p.obs.ground>17);
-  const open=p.f.near?.count<8,bright=p.seen && luminance(p.seen)>.19;
-  // A pale roof alone cannot turn an urban brick wall into white boards.
-  // Reserve that inference for a detached chapel in its own grounds.
-  const grounds=small && open && !p.corner?.length && !p.apron && !tower;
-  const boards=north?.68:mid?.36:west?.44:.27;
-  if (tower && (north || mid) && (!small || !open)) {
-    finish.church=mid && random()<.4?{code:WALL.brick,colour:rgb('#c9b48b')}:{code:WALL.stone,colour:pick(random,WALLS.ashlar)};
-  } else if (grounds && (bright || p.tint?.cool && random()<boards)) {
-    finish.church={code:WALL.lap,colour:WALLS.siding[0]};
-  } else if (!west && !north && !mid && !small && random()<.78) {
-    finish.church={code:WALL.brick,colour:pick(random,random()<.32?WALLS.brickTan:WALLS.brick)};
   }
 }
 
@@ -317,9 +302,10 @@ export function finishOf(p) {
     default: {
       // Rows are built together: one brick, one cornice.
       const row=kind==='rowhouse',together=rng(hashPoint(Math.floor(p.f.fix[0]/60),Math.floor(p.f.fix[1]/60),17)),rowMade=brickColour(together),rowTrim=together()<.5,rowChance=together(),rowBrick=row && !(p.built?.year>=1946) && !['california','desert','florida'].includes(g) && together()<.72?pick(together,ROW_BRICK):rowMade;
+      // Of 28 fronts of old rows in street photographs of the northeast and the south 26 were brick, bare or painted.
       // Since the sixties a row is walled like the houses of its place and years, with rather more brick.
       const late=row && p.built?.year>=1965,own=late?wallShares(p.built)?.brick ?? .3:0;
-      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.75);
+      const flatHouse=p.flat && !row && kind!=='tripledecker',flats=flatHouse && p.built?.year<1946 && ['midwest','northeast'].includes(g),brick=flats?random()<.86:late?rowChance<Math.min(.8,own*1.5+.06):row && rowChance<(p.f.region?.lat>37.5 && p.f.region.lat<41 && p.f.region.biome==='northeast'?.95:['florida','desert','california','northwest'].includes(g)?.15:.9);
       const shared=row && !late?rowOf(p):null;
       const sunny=['desert','california','florida'].includes(g),code=(flatHouse || row && p.district.adobe) && sunny?WALL.stucco:brick?WALL.brick:style.code;
       if (brick && shared?.brownstone) {finish={code:WALL.eifs,colour:BROWNSTONE,rowTrim:true,smooth:true,roof:flatRoof(p,random)};break;}
@@ -328,6 +314,7 @@ export function finishOf(p) {
       finish={code,colour,rowTrim,roof:flatRoof(p,random)};
     }
   }
+  if (kind==='civic' || kind==='church' || kind==='office' || kind==='hotel') townFinish(p,finish,stated);
   mappedFinishes(p,style,finish,stated);
   const fallback=p.b.facadeColorSource==='OpenFreeMap' || p.b.source==='OpenFreeMap';
   const odds=kind==='house' && !stated?.colour?wallOdds(p.built,style.main):null;

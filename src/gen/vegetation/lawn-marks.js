@@ -3,7 +3,7 @@
 import {hashPoint} from '../../core/rng.js';
 import {gapTo} from '../../world/clearance.js';
 import {rectFrame} from '../recreation/geometry.js';
-import {LOT,TURNS,lotCode} from '../../render/lawn-shade.js';
+import {LOT,TURNS,lotCode} from '../../core/lawn-code.js';
 
 export function markLawns(tile,canopy,evergreens=[]) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;

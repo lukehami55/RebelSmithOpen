@@ -9,8 +9,9 @@ import {extentOf} from './raster.js';
 import {vegetated} from './read.js';
 import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
-import {atWoodEdge,closedOn,overgrown,rimAt} from './wood-edge.js';
+import {atWoodEdge,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
+import {RESIDENTIAL} from '../buildings/plan.js';
 import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES} from './species.js';
 
 const inside=([w,n,e,s],x,z)=>x>=w && x<e && z>=n && z<s;
@@ -54,7 +55,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   // Thorn woods are brush grown tall: leaves from the ground up, no clean stems.
   const thorny=palette.stand?.thorn>.4;
-  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy);
+  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy),seen=brushSeen(tile.lidar?.vehicles);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
   const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
@@ -155,7 +156,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       const usual=size.height*(outer?.02+.05*tree.seed:wooded?.12+.16*tree.seed:managed?.07+.12*tree.seed:.035+.085*tree.seed),base=hang>3.2?Math.min(hang,Math.max(usual,size.height*.2)):hang!=null?usual:crownBase ?? usual;
       tree.limb=Math.min(size.height*.36,base);
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
-      const usual=outer?size.height*(.01+.08*tree.seed):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
+      // (Where the survey looked beneath such a crown and met nothing lower than a man's reach, its limbs hang above that; so do those over a verge.)
+      const side=outer && tile.verge?.at(...at),above=outer && (side && side.d-size.radius*.7<side.clear || seen(at[0]+(rim?.ox ?? 0)*size.radius*.6,at[1]+(rim?.oz ?? 0)*size.radius*.6)===0);
+      const usual=outer?Math.max(above?1.8+1.5*tree.seed:0,size.height*(.01+.08*tree.seed)):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
         thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.16+.16*tree.seed):0,
         base=hang!=null?Math.min(Math.max(1.4,hang-.3),Math.max(usual,outer?0:size.height*.19)):outer?Math.min(crownBase ?? Infinity,usual):crownBase ?? usual;
       tree.limb=Math.min(size.height*.43,base);
@@ -174,10 +177,17 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
     // Two trees of one form side by side are not seen from the same side: they would be twins.
     if (!(tree.aspect>1)) for (let k=0;k<3 && index.some(tree.x,tree.z,(t,d)=>d<18 && t.form===tree.form && Math.cos(t.yaw-tree.yaw)>.6);k++) tree.yaw=(tree.yaw+2.1)%(Math.PI*2);
-    if (pit) tree.pit=Math.atan2(pit.ux,pit.uz);
+    if (pit) {tree.pit=Math.atan2(pit.ux,pit.uz);if (lived(...at)) tree.earth=true;}
     trees.push(tree);
     index.add(tree);
   };
+  // Does a home stand nearest to a spot in the walk?
+  const homes=(tile.buildingPlan?.buildings ?? []).filter(b=>b.b?.box);
+  function lived(x,z) {
+    let best=24,home=false;
+    for (const {kind,b:{box:[w,n,e,s]}} of homes) {const d=Math.max(w-x,0,x-e)+Math.max(n-z,0,z-s);if (d<best) {best=d;home=RESIDENTIAL.has(kind);}}
+    return home;
+  }
   const marsh=tile.vectors.wetland ?? [],tall=(tile.vectors.nearBuildings ?? tile.vectors.buildings ?? []).filter(b=>b.box && !(b.minHeight>3)),bins=new Map();
   for (const b of tall) for (let j=Math.floor((b.box[1]-9)/32);j<=Math.floor((b.box[3]+9)/32);j++) for (let i=Math.floor((b.box[0]-9)/32);i<=Math.floor((b.box[2]+9)/32);i++) {const k=i*4099+j;if (!bins.has(k)) bins.set(k,[]);bins.get(k).push(b);}
   /** Height of the tallest building within reach of a crown. */

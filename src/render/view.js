@@ -5,6 +5,7 @@ import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffec
 import {N8AOPostPass} from 'n8ao';
 import {lens,meter} from './camera-look.js';
 import {env} from './environment.js';
+import {guardBloom} from './bloom-guard.js';
 import {streetMirror} from './street-mirror.js';
 import {sunScatter} from './sun-scatter.js';
 import {createVeil} from './veil.js';
@@ -52,13 +53,15 @@ export function createView(canvas,settings,tier) {
     composer.addPass(new RenderPass(scene,camera));
     if (tier.ao!==false) {
       ao=new N8AOPostPass(scene,camera,1,1);
-      Object.assign(ao.configuration,{aoRadius:2.7,distanceFalloff:.6,intensity:2.6,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
+      // Near things only: what stands on the ground darkens it a hand's breadth round its foot, also under cloud, where no shadow does it. Its
+      // sixteen looks spread over 2.7 m mostly missed a bin or a shoe, and those stood as if pasted on. (Reach: radius x falloff x .2 = .32 m deep.)
+      Object.assign(ao.configuration,{aoRadius:.8,distanceFalloff:2,intensity:2.6,halfRes:true,depthAwareUpsampling:true,gammaCorrection:false,screenSpaceRadius:false});
       ao.setQualityMode(tier.ao ?? 'Medium');
       veil=createVeil(ao,camera);
       composer.addPass(ao);
     }
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
-    const glow=new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68});
+    const glow=guardBloom(new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68}));
     env.uMirror.value=1;
     light=meter();
     composer.addPass(light.pass);

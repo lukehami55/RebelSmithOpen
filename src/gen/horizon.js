@@ -31,6 +31,8 @@ import {waterField} from './water/field.js';
 import {farWater} from './water/far.js';
 import {wetAt} from './water/around.js';
 import {farHard} from './ground/hard-far.js';
+import {dropLots} from './ground/hillside.js';
+import {rockCountry} from './rock/country.js';
 import {readBody} from './water/bodies.js';
 import {FINISHES,colourClass,courtFinish} from './recreation/palette.js';
 import {createEvidence} from '../world/feature-evidence.js';
@@ -106,7 +108,7 @@ async function spansOver(vectors,bounds,origin,signal,source=null,without=()=>si
   // The streets beneath take the widths and lane counts their tiles will give them (road facts), so a bridge's spans and bents are planned
   // alike near and far: without them a freeway reads a lane wider here and its rail bridge turned into a truss until its tile came.
   const under=vectors.roads.filter(r=>overlaps(r.box,found.box));
-  if (source?.roadFacts && under.length) await source.roadFacts.join(under,origin,signal).catch(without);
+  if (source?.roadFacts && under.length) if ((await source.roadFacts.join(under,origin,signal)).includes('road facts')) without();
   const {points,over}=bridgeLattice(found),coords=new Float64Array(points.length);
   for (let k=0;k<points.length;k+=2) {const [lat,lon]=toGeo(points[k],points[k+1],origin);coords[k]=wrapLongitude(lon);coords[k+1]=lat;}
   return {found,far:over(await terrariumHeights(coords,14,signal))};
@@ -154,6 +156,7 @@ const mosaic=color=>{
 function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
   const [w,nz]=bounds,heightAt=heightsOver(heights,n,bounds);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  dropLots(v,heightAt);
   const taken=createGrid(bounds,STEP[level],Uint8Array),road=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
@@ -184,12 +187,12 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:packCover(maps),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
     water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
@@ -225,6 +228,14 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   out.set(a,0);out.set(b,size*size*4);
   for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
+}
+
+/** One more layer, where the patch has any ground in its rock's colour. */
+function withRock(cover,rock) {
+  if (!rock) return cover;
+  const data=new Uint8Array(cover.data.length+rock.length);
+  data.set(cover.data);data.set(rock,cover.data.length);
+  return {...cover,data};
 }
 
 export function terrain(level,bounds,heightAt,relief,sink) {

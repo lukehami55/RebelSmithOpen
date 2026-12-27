@@ -7,6 +7,7 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {insidePolygon,overlaps} from '../../data/geography.js';
 import {asPlanned} from '../streets2/section.js';
+import {packed} from '../ground/parking-demand.js';
 import {APPROACH,addParking,fitWalks,slantParking,specKerb} from '../streets2/kerbside.js';
 import {planTapers} from '../roads/gores.js';
 import {alignSplits,pairCarriageways} from '../roads/splits.js';
@@ -153,7 +154,9 @@ function fitWalls(network,tile,built) {
     // Pavement seen from wall to wall is a street and its walks.
     if (edge.curbed && !edge.divided && shares[0]+shares[1]>=.75 && shares.gap<FAR) {
       const walk=shares.gap<6?1.9:shares.gap<9?2.5:3.2;
-      edge.half=Math.min(edge.half,Math.max(edge.oneway?2.45:3,Math.round((shares.gap-walk)*4)/4));
+      // Homes shoulder to shoulder keep their cars in the street: both kerbs have room for them, and the walks give what that takes (to 1.6 m).
+      const cars=edge.cls==='residential' && !edge.oneway && packed(edge.density)>.5?Math.min(4.25,Math.floor((shares.gap-1.6)*4)/4):0;
+      edge.half=Math.min(edge.half,Math.max(edge.oneway?2.45:3,cars,Math.round((shares.gap-walk)*4)/4));
       fitLanes(edge);
     }
     const plan=kerbPlan(edge,shares);
@@ -218,7 +221,7 @@ export function kerbStalls(edges,bounds,blocked,origin=null,crosswalks=[]) {
   for (const edge of edges) if (edge.kerb && overlaps(edge.box,bounds,4)) for (const q of bays(edge)) {
     if (q.x<bounds[0]-3 || q.x>=bounds[2]+3 || q.z<bounds[1]-3 || q.z>=bounds[3]+3 || blocked(q.ox,q.oz,q.x,q.z) || near(q.x,q.z)) continue;
     const roll=rng(hashPoint(...fixedOf(q.x,q.z,origin),47))();
-    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,ox:q.ox,oz:q.oz,occupancy:1,curb:q.kind==='along',roll,slant:q.kind==='slant',...(q.long?{long:q.long}:{})});
+    out.push({x:q.x,z:q.z,fx:q.fx,fz:q.fz,ox:q.ox,oz:q.oz,occupancy:1,curb:q.kind==='along',roll,full:edge.rank<=4?packed(edge.density):0,slant:q.kind==='slant',...(q.long?{long:q.long}:{})});
   }
   return out;
 }
@@ -228,8 +231,8 @@ const junction=node=>!node?.edges || node.edges.filter(q=>q.edge.service!=='driv
 const clear=(edge,end,turn)=>!junction(edge[end])?.5:Math.max((end==='a'?edge.trimA:edge.trimB)+(turn?APPROACH:8.5),9);
 const runOf=(edge,k)=>{const end=edge.kerb.approach?.[k];return [clear(edge,'a',end==='a'),edge.length-clear(edge,'b',end==='b')];};
 /** After ground/parking.js kerbsideClass: a bay by shops and offices (park 6) is taken nine times in ten before the hour's presence, one by homes
- *  about two in three (fewer angled). */
-export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68);
+ *  about two in three (fewer angled), on a packed street four in five. */
+export const kerbKept=p=>!('roll' in p) || p.roll<=(p.park===6?.9:p.slant?.6:.68+.12*(p.full ?? 0));
 /** How deep a side's angled bays are: the planned parking lane's width at that kerb (5.0-5.2 m, section.js), else the kit's. */
 export function slantDepth(edge,side) {
   const s=edge.laneSpec,l=s?.length?side>0?s.at(-1):s[0]:null;

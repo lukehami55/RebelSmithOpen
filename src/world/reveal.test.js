@@ -70,3 +70,34 @@ test('one that is suddenly near is shown whole at once, however far it had come'
   b.r.update(at(b.tile,250),0,true);
   assert.equal(b.tile.shown,true);
 });
+
+test('the far country stands for a tile until all it draws with is ready, but not for ever nor under the player',()=>{
+  const {tile,world,r}=setup(10);
+  let ready=false;
+  world.fitted=()=>ready;
+  for (let k=0;k<4;k++) r.update(at(tile,850),0,true);
+  assert.equal(r.staging,null,'sending it would draw it');
+  r.update(at(tile,250),0,true);
+  assert.equal(tile.shown,false);
+  ready=true;
+  r.update(at(tile,250),0,true);
+  assert.equal(tile.shown,true);
+  const b=setup(10);
+  b.world.fitted=()=>false;
+  b.r.update(at(b.tile,250),0,true);
+  assert.equal(b.tile.shown,false);
+  b.tile.metAt-=4000;
+  b.r.update(at(b.tile,250),0,true);
+  assert.equal(b.tile.shown,true,'a driver that never answers');
+  const d=setup(10);
+  d.world.fitted=()=>false;
+  d.r.update(at(d.tile,650),0,true);d.tile.metAt-=4000;
+  d.r.update(at(d.tile,650),0,true);
+  assert.equal(Boolean(d.tile.ready),false,'far off there is more time');
+  d.tile.metAt-=5000;d.r.update(at(d.tile,650),0,true);
+  assert.equal(d.tile.ready,true);
+  const c=setup(10);
+  c.world.fitted=()=>false;
+  c.r.update(at(c.tile,20),0,true);
+  assert.equal(c.tile.shown,true,'the player is about to stand on it');
+});

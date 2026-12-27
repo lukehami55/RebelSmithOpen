@@ -344,8 +344,8 @@ export function parkCar(sink,W,f,c,park,random) {
   // room for a possible minivan in the SUV class, away from the central rail.
   const du=(random()-.5)*.25,jitter=random()-.5,nose=random()<.75?1:-1,r=random();
   const t=c.spine?(r<.61?0:1):r<.37?0:r<.54?1:2;
-  const centre=t===0?.06:t===1?-.025:.105;
-  const dv=nose*centre+(c.spine?-.11:0)+jitter*(t===1?.58:t===2?.09:c.spine?.13:.33);
+  const centre=t===0?.125:t===1?-.01:.12; // half of how much longer the rears are (specs.js)
+  const dv=nose*centre+(c.spine?-.11:0)+jitter*(t===1?.58:t===2?.09:c.spine?.1:.31);
   const [x,y,z]=W(c.u+du,c.v+c.fv*dv,c.y+du*c.lean),[dx,dz]=f.dir(0,c.fv*nose);
   const paintColour=PAINTS[Math.floor(random()*PAINTS.length)];
   // Cars face across a ramp, so its grade is lateral in the vehicle frame.

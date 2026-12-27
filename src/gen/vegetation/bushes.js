@@ -14,7 +14,7 @@ export const BUSH_QUADS=640;
  * make: 'shell' (leaves fill an outline), 'canes' (leaves along stems that stand or bow), 'tuft' (blades from one foot), 'leaves' (whole leaves
  * or fronds from one foot), 'stalks' (flower stems over a few blades).
  * Outline: square (2 round, 6 a box), belly (height of the widest place, share), taper (how much narrower its foot is), lump and jut (how uneven;
- * how far single shoots stand out), holes, clip (shorn: twigs end at the outline), deep (depth of a hedge beside its length).
+ * how far single shoots stand out), leaves: each individual's own in place of `leaf`, holes, clip (shorn: twigs end at the outline), deep (depth of a hedge beside its length).
  * sprays, spray (metres), out (how far twigs point outward rather than along the outline), up, inner (share of them inside).
  * stems, arch (0 upright .. 1 bowed to the ground), low (where along a stem its leaves begin), side (length of side shoots), wood (stem
  * radius), twigs (share of the twigs drawn). leaf: textures of sprays.js; tint over them; far: branch cards of the thinned bush.
@@ -70,7 +70,7 @@ export const BUSHES={
   creosote:{...base,make:'canes',stems:22,arch:.28,low:.34,side:.24,sprays:240,spray:.26,leaf:'pinnate',wood:.007,crook:.08,tint:[.92,.95,.72]},
   sagebrush:{...base,make:'canes',stems:20,arch:.36,low:.3,side:.22,sprays:270,spray:.24,leaf:'sage',wood:.011,crook:.09,up:.7},
   // The face of a wood where it has the light: low limbs, shoots and saplings grown into one, in leaf from the ground up; vines over it.
-  mantle:{...base,square:2.3,belly:.4,taper:.06,lump:.3,jut:.75,holes:.1,sprays:330,spray:1.08,inner:.16,out:.6,up:.34,stems:15,leaf:'elm',wood:.03,twigs:.1,far:20,crook:.08},
+  mantle:{...base,square:2.3,belly:.4,taper:.06,lump:.42,jut:.95,holes:.2,sprays:325,spray:1,inner:.2,out:.62,up:.34,stems:15,leaf:'birch',leaves:['birch','pinnate','birch'],wood:.03,twigs:.15,far:20,crook:.08},
   redshoots:{...base,square:2.1,belly:.46,taper:.16,lump:.28,jut:.8,holes:.12,sprays:320,spray:1.06,inner:.16,out:.6,up:.5,stems:9,leaf:'redmaple',wood:.035,twigs:.12,far:18,crook:.06,tint:[1.02,1.03,.92]},
   vine:{...base,square:2.5,belly:.34,taper:-.04,lump:.4,jut:.35,holes:.05,sprays:360,spray:.9,inner:.1,out:.34,up:-.55,face:.8,stems:12,leaf:'heart',wood:.02,twigs:.03,far:18,crook:.1,tint:[.84,.86,.68]},
   youngpine:{...base,square:1.35,belly:.16,taper:.1,lump:.2,jut:.5,holes:.06,sprays:330,spray:.62,inner:.24,out:.75,up:.55,face:.5,stems:1,leaf:'softpine',bark:'barkSkin',wood:.045,twigs:.2,far:16,tint:[1,1.06,1.02]},
@@ -84,7 +84,7 @@ export const bushRoster=quality=>BUSH_NAMES.flatMap(form=>Array.from({length:qua
 
 /** One individual: {quads (in order of leaving), foot}. */
 export function growBush(form,variant=0) {
-  const kind=BUSHES[form],[H,R]=FORM_SIZE[form],seed=BUSH_NAMES.indexOf(form)*977+variant*131+5,random=rng(seed),out=new Quads();
+  const own=BUSHES[form],kind={...own,leaf:own.leaves?.[variant%own.leaves.length] ?? own.leaf},[H,R]=FORM_SIZE[form],seed=BUSH_NAMES.indexOf(form)*977+variant*131+5,random=rng(seed),out=new Quads();
   if (kind.make==='tuft' || kind.make==='leaves' || kind.make==='stalks') herb(out,kind,H,R,random);
   else {
     const nodes=[],sprays=kind.make==='shell'?shell(nodes,kind,H,R,random):canes(nodes,kind,H,R,random),tree={nodes,foot:0,H,R,seed};

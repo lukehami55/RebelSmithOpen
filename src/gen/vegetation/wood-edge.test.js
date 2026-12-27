@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeGrid} from './raster.js';
-import {atWoodEdge,brushCover,closedOn,rimAt} from './wood-edge.js';
+import {atWoodEdge,brushCover,brushSeen,closedOn,rimAt} from './wood-edge.js';
 import {planPlanting} from './plan-planting.js';
 
 const canopy=mask=>{
@@ -64,4 +64,25 @@ test('a wood along a road is closed to the verge; mown yards beneath trees stay 
   assert.ok(at.length>25 && at.every((z,i)=>!i || z-at[i-1]<14),`${at.length}`);
   assert.ok(wall.length>high.length);
   assert.equal(plan(true).filter(p=>/mantle|redshoots|vine/.test(p.piece)).length,0);
+});
+
+test('brush is where the laser met something over bare ground, unknown where no beam got down',()=>{
+  const n=20,cells=(low,high)=>({bounds:[0,0,n,n],cols:n,rows:n,bare:new Uint8Array(n*n).fill(low),brush:new Uint8Array(n*n).fill(high)});
+  assert.equal(brushSeen(cells(3,0))(10,10),0);
+  assert.equal(brushSeen(cells(3,1))(10,10),1);
+  assert.equal(brushSeen(cells(0,0))(10,10),null);
+  assert.equal(brushSeen(null)(10,10),null);
+});
+
+test('nothing stands alone in the mown strip of a country road; the foot of a farm fence grows over, at some holdings into a hedge',()=>{
+  const none=()=>false,site={cutAt:none,lawnAt:none,cropAt:none,bankAt:none,kindAt:()=>0,roofAt:()=>99,free:()=>true},vectors={buildings:[],nearBuildings:[],zones:[],land:[],roads:[],pitches:[],water:[],streams:[]};
+  const plan=seed=>planPlanting({bounds:[0,0,256,256],origin:{},region:{lat:40,lon:-83,biome:'midwest'},vectors,verge:{at:(x,z)=>z>=100 && z<109?{wide:.2,thin:.2,mow:4,clear:3,keep:6,d:z-100}:null},
+    farmFences:[{kind:'steel',seed,posts:[],spans:Array.from({length:50},(_,k)=>({a:[k*4+10,108],b:[k*4+14,108]}))}]},{site,crowns:[]});
+  let hedges=0;
+  for (let seed=1;seed<24;seed++) {
+    const all=plan(seed*7919),foot=all.filter(p=>Math.abs(p.z-108)<1);
+    assert.ok(foot.length>60 && !all.some(p=>p.z>100 && p.z<103.7),'mown is mown');
+    if (all.filter(p=>/thicket|bramble|whips|sapling/.test(p.piece)).length>15) hedges++;
+  }
+  assert.ok(hedges>2 && hedges<16,`${hedges} of 23`);
 });

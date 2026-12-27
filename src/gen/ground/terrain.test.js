@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGrid,distanceTo} from './raster.js';
 import {areaOf,rectRegion} from './clip.js';
-import {openFinish,weightMaps,shoulders,CLASS} from './cover.js';
+import {openFinish,weightMaps,shoulders,grownOver,CLASS} from './cover.js';
 import {enclosedPads} from './pads.js';
 import {workApron} from './work-apron.js';
 import {repairStrips,roadWearAt} from './road-wear.js';
@@ -135,6 +135,25 @@ test('a freeway ditch follows measured lows past six metres, ending at a competi
   shoulders(cut,bounds,tile,read,distanceTo(road,1),distanceTo(kerb,1),()=>20);
   assert.ok(cut.b[at(12,19)*4+1]>155);
   assert.equal(cut.b[at(12,26)*4+1],0);
+});
+
+test('where it rains brown ground beside a country road is grass as far as the fence, in the desert it stays earth',()=>{
+  const lay=arid=>{
+    const grid=blank(),road=blank(),kerb=blank(),read={grid,condition:new Uint8Array(48*48).fill(130)};
+    grid.data.fill(CLASS.soil);for (let x=0;x<48;x++) {road.data[at(x,10)]=1;for (let z=14;z<18;z++) grid.data[at(x,z)]=CLASS.sand;}
+    const maps=weightMaps(read,bounds,48),tile={network:{edges:[]},region:{arid},rawHeight:()=>0,origin:{}};
+    shoulders(maps,bounds,tile,read,distanceTo(road,1),distanceTo(kerb,1),()=>20,{at:(x,z)=>({wide:.3,thin:.3,mow:4,clear:3,keep:arid?0:6,d:z-10.5})});
+    return z=>(maps.b[at(12,z)*4]+maps.b[at(12,z)*4+1]+maps.b[at(12,z)*4+2])/255;
+  };
+  const rain=lay(false),dry=lay(true);
+  for (const z of [12,13,15]) {assert.ok(rain(z)<.2,`${z}: ${rain(z)}`);assert.ok(dry(z)>.6);}
+  assert.ok(rain(24)>.9,'the field behind is the field');
+});
+test('brown pasture and marsh in a winter picture are grass, a ploughed field is not',()=>{
+  const ohio={lon:-83,lat:41},oklahoma={lon:-98,lat:35};
+  assert.deepEqual([176,190,141,1,0].map(c=>grownOver(c,ohio)),[CLASS.rough,CLASS.rough,CLASS.forest,0,0]);
+  assert.equal(grownOver(176,oklahoma),CLASS.dry);
+  assert.equal(grownOver(1,ohio,true),CLASS.rough,'the margin of the corn is weeds');
 });
 
 test('a short garage approach can end on a mapped drive, never through a blocked cell or on a parking aisle',()=>{

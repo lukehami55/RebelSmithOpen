@@ -20,6 +20,7 @@ import {insideRing} from '../../world/clearance.js';
 import {isLoose,likelySurfaces} from './surface.js';
 import {pavementHalf} from './pavement-width.js';
 import {streetKerbs} from './street-kerbs.js';
+import {packed} from '../ground/parking-demand.js';
 
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // Names of junctions are read on the Earth (core/fixed.js): one street has one name, and one order, from any start.
@@ -90,6 +91,10 @@ const DEFAULTS={
   service:[3,2,5.5,6],track:[1.7,1.3,3,6],
 };
 
+// What lies beside the counted lanes of a local street, metres a side. Of 349 such streets the photograph makes nearly all 9 m wide; with
+// room for parked cars on top (2.2) one whose photograph had not come was laid 11.5 m wide and shrank when it did.
+const LOCAL_ASIDE=.9;
+
 function crossSection(edge,imagery,density,beside,room=Infinity) {
   const {cls,service,link,oneway}=edge;
   let [half,min,max,speed]=DEFAULTS[cls] ?? DEFAULTS.service;
@@ -98,6 +103,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   else if (service==='parking_aisle') {half=3.3;min=2.8;max=3.9;}
   else if (service==='alley') {half=2.4;min=1.9;max=3.4;}
   if (oneway && cls==='residential') half=3.4;
+  // The photograph has not come. Out of town a collector is two lanes and little else (AASHTO table 6-5: 24 to 26 ft in all).
+  const unseen=!imagery || edge.points.every(p=>imagery.ndvi(p[0],p[1])==null);
+  if (unseen && cls==='tertiary' && !link && !oneway && density<.6) half=4;
   let measured=service==='parking_aisle'?null:measureHalfWidth(edge.points,imagery,min,max,beside?.blocked);
   // A one-way carriageway's outer kerb, read on its own (toward its median the photograph may see a painted median and its twin).
   const sides2=oneway && service!=='parking_aisle'?measureSides(edge.points,imagery,min,max+3,beside?.blocked):null;
@@ -130,7 +138,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const local=RANK[cls]<=4,st=h?.shoulderType,open=st>=2 && st<=6 || density<(cls==='residential' || cls==='living_street'?.35:.6);
     const shoulders=open?Math.max(.6,Math.min(3,h?.shoulderR ?? 1.8)):0;
     const aside=oneway?(parked?2.4:Math.max(.3,shoulders)):parked || local && !sides.parking.every(v=>v==='no')?2.2:Math.max(.5,shoulders);
-    half=read!=null?Math.max(need,Math.min(read,need+aside)):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential'?2.2:.9);
+    half=read!=null?Math.max(need,Math.min(read,need+aside)):need+(oneway?0:parked?2.4:sides.parking.every(v=>v==='no')?.6:RANK[cls]>=5?.6:cls==='residential' && !unseen?2.2:LOCAL_ASIDE);
     // A one-way street (no twin beside it) is as wide as it reads kerb to kerb: its lanes and whatever lies beside them (parking, bike
     // lanes, room to turn), up to 3.2 m more than the lanes (W 12th in Kansas City: two lanes between two rows of cars, int2 audit).
     // A divided street's carriageway keeps the width its lanes and shoulder give it (as deployed): the wider reading moved slip gores and
@@ -146,6 +154,8 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const seen=pavementHalf(edge.points,imagery,measured,beside?.blocked),least=lanesHalf ?? 3.7,wide=seen==null?0:Math.min(Math.round(seen*2)/2,least+(least>6?1:3.8));   // two lanes each way are cut to fit already
     if (wide>=least+.5) {half=lanesHalf==null?wide:Math.max(half,wide);wideRead=true;max=Math.max(max,half);}
   }
+  // Where cars stand along both kerbs all day the photograph shows only the strip between them: such a street has room for its cars.
+  if (cls==='residential' && !oneway && !link && !isLoose(edge) && packed(density)>.5) half=Math.max(half,4.25);
   // A carriageway never reaches past the middle of its median.
   if (beside?.gap) half=Math.max(min*.8,Math.min(half,beside.gap/2-.6));
   // Nor into the walls along it.
@@ -166,7 +176,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     const each=major?Math.max(1,fit>>1):1;
     lanes=[each,each];
   }
-  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<4.4) lanes=oneway?[1,0]:[1,1];
+  if (isMinor(edge) || cls==='living_street' || oneway && RANK[cls]<=4 && half<(cls==='residential'?5.6:4.4)) lanes=oneway?[1,0]:[1,1];
   let width=laneWidth;
   if (surveyed) {
     lanes=surveyed.lanes.slice();
@@ -174,8 +184,12 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // Where walls or a median leave less room than the count needs, as many lanes as a car fits in (2.75 m) are kept.
     const gap=(middle?.width ?? 0)/2;
     // A freeway's shoulders give way (to 1 m) before a surveyed lane does.
-    if (oneway) lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
-    else {
+    if (oneway) {
+      lanes[0]=Math.min(lanes[0],Math.max(1,Math.floor((half*2-(freeway?1:1.1))/2.9)));
+      // Two lanes counted on a one-way street where homes stand shoulder to shoulder are the lane and its row of parked cars, unless there is
+      // room for two and for cars at both kerbs.
+      if (cls==='residential' && lanes[0]===2 && half<5.2 && !surveyed.turns && packed(density)>.5) lanes[0]=1;
+    } else {
       const fit=Math.max(1,Math.floor((half-.35-gap-(surveyed.centre?1.4:0))/3.05));
       lanes=lanes.map(n=>Math.min(n,fit));
     }
@@ -210,7 +224,7 @@ const laneOf=(edge,freeway)=>{
   return freeway?3.65:edge.link?3.7:RANK[edge.cls]>=5?3.4:3.2;
 };
 
-function densityAlong(points,buildings) {
+export function densityAlong(points,buildings) {
   let near=0;
   const box=boxOf(points);
   for (const {area,box:b} of buildings) {
@@ -220,6 +234,20 @@ function densityAlong(points,buildings) {
     if (points.some((p,i)=>i && segmentDistance(x,z,points[i-1],p)<60)) near+=Math.min(5,Math.max(1,area/260));
   }
   return near/Math.max(.6,lengthOf(points)/100);
+}
+
+/**
+ * The lanes of streets whose survey did not come (data/road-facts.js), from their class and how built up it is about them, as the survey
+ * has them over twelve towns: a two-way primary among houses has four in nine cases of ten, a secondary three or four, a tertiary two; a
+ * carriageway of one direction has two at the least. Told as a count, so that all who read lanes agree. Country roads are left to
+ * the photograph, and the count goes when the tile is made again with its survey.
+ */
+export function assumeLanes(roads,buildings) {
+  for (const r of roads) {
+    if (r.facts?.known || r.facts?.hpms || r.link || !(RANK[r.cls]>=6)) continue;
+    const built=densityAlong(readingStretch(r.read ?? r.points),buildings),lanes=r.oneway?2:built>=(r.cls==='secondary'?3:.6)?4:0;
+    if (lanes) r.facts={...r.facts,hpms:{lanes,ft:r.oneway?1:2,assumed:true}};
+  }
 }
 
 /** The middle stretch of a mapped segment: the only part its cross-section is read from. */

@@ -82,11 +82,13 @@ export function flatsYard(put) {
       put.colliders.push({type:'prism',kind:PEN,y0:y-.3,y1:y+1.8,ring:[[-1.9,-1.6],[1.9,-1.6],[1.9,1.5],[-1.9,1.5]].map(([a,q])=>[px+a*c+q*s,pz-a*s+q*c]),instance:{kind:PEN}});
     }
   }
-  // Letters come to one place for a few houses.
+  // Letters come to one place for a few houses, in the complexes with lots and lawns of the last sixty years; a city house of flats has its
+  // boxes in the hall.
   const posts=[];
   for (const f of tile.buildingPlan.frontage ?? []) {
     if (f.kind!=='apartment' || !f.door) continue;
-    const h=hashString(String(f.id)),{x,z,dirX,dirZ}=f.door;
+    const h=hashString(String(f.id)),{x,z,dirX,dirZ}=f.door,own=tile.buildingPlan.byId?.get(f.id);
+    if ((own?.built?.year ?? 1980)<1962 || own && plan.filter(b=>Math.hypot(b.center[0]-own.center[0],b.center[1]-own.center[1])<130).length<3) continue;
     if (h%4<3 && !posts.some(q=>Math.hypot(q[0]-x,q[1]-z)<48)) {
       const spot=put.settle(MAIL,x+dirX*3-dirZ*2.6,z+dirZ*3+dirX*2.6,-dirZ,dirX,{yaw:Math.atan2(dirX,dirZ),max:4});
       if (spot && put.clear(...spot,6)) {

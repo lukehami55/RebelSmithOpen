@@ -60,18 +60,25 @@ function untouched(region,w,n,c,cols,rows) {
 
 // Every outline gets a vertex where it crosses the finest lattice any ground piece is cut on, worked out the same way from
 // either side of it: two pieces that meet then share every vertex along the joint, and no crack opens where heights bend.
-const JOINT=2000;
-function densify(region) {
+const JOINT=2000,FINE=500;
+/** bent(x,z): says where heights bend within a stride (field.js); there the lattice is four times as fine. It asks only the place, so both sides agree.
+ * cell, ox, oz: edges along the lines of this grid are left as they are. */
+function densify(region,bent=null,cell=0,ox=0,oz=0) {
   return region.map(ring=>{
     const out=[];
     for (let i=0;i<ring.length;i++) {
       const a=ring[i],b=ring[(i+1)%ring.length];
       out.push(a);
+      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) continue;
       // From the lower end, so a joint walked either way gives one set of points.
       const flip=a.X>b.X || a.X===b.X && a.Y>b.Y,p=flip?b:a,q=flip?a:b,cuts=[];
       for (const [u,v] of [['X','Y'],['Y','X']]) {
         const lo=Math.min(p[u],q[u]),hi=Math.max(p[u],q[u]);
-        for (let k=Math.floor(lo/JOINT)+1;k*JOINT<hi;k++) {const t=(k*JOINT-p[u])/(q[u]-p[u]);cuts.push(t);}
+        const step=bent?FINE:JOINT;
+        for (let k=Math.floor(lo/step)+1;k*step<hi;k++) {
+          const t=(k*step-p[u])/(q[u]-p[u]);
+          if (k*step%JOINT===0 || bent((p.X+(q.X-p.X)*t)/SCALE,(p.Y+(q.Y-p.Y)*t)/SCALE)) cuts.push(t);
+        }
       }
       cuts.sort((m,n)=>m-n);
       const list=cuts.map(t=>({X:Math.round(p.X+(q.X-p.X)*t),Y:Math.round(p.Y+(q.Y-p.Y)*t)}));
@@ -84,12 +91,12 @@ function densify(region) {
 
 /**
  * Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. joint:false for a sheet that
- * meets no other ground piece (far water): its outline is not cut on the joint lattice.
+ * meets no other ground piece (far water): its outline is not cut on the joint lattice. bent: as densify takes it.
  */
-export function meshRegion(region,bounds,cell,{joint=true}={}) {
+export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
   const s=new Surface(cell);
   if (!region.length) return s;
-  if (joint && cell>=JOINT/1000) region=densify(region);
+  if (joint && cell>=JOINT/1000) region=densify(region,bent);
   const c=Math.round(cell*SCALE);
   const [w,n,e,so]=bounds.map(v=>Math.round(v*SCALE));
   const cols=Math.round((e-w)/c),rows=Math.round((so-n)/c);
@@ -97,11 +104,13 @@ export function meshRegion(region,bounds,cell,{joint=true}={}) {
     const x0=w+i*c,z0=n+j*c,a=s.vertex(x0,z0),b=s.vertex(x0+c,z0),d=s.vertex(x0,z0+c),f=s.vertex(x0+c,z0+c);
     s.i.push(a,d,b,b,d,f);
   };
+  const cut=joint && cell>=JOINT/1000;
   const leaf=part=>{
     for (const {outer,holes} of toPolygons(part)) {
-      const flat=[],starts=[],ids=[];
-      for (const ring of [outer,...holes]) {
-        if (ring!==outer) starts.push(flat.length/2);
+      const flat=[],starts=[],ids=[],rings=[outer,...holes];
+      // Cutting drops the corners of a dead straight edge: they are set again, but not along the cells' own lines, where the next cell has none.
+      for (const ring of cut?densify(rings,bent,c,w,n):rings) {
+        if (ids.length) starts.push(flat.length/2);
         for (const p of ring) {flat.push(p.X/SCALE,p.Y/SCALE);ids.push(s.vertex(p.X,p.Y));}
       }
       const tri=earcut(flat,starts);
@@ -142,6 +151,44 @@ export function meshRegion(region,bounds,cell,{joint=true}={}) {
   return s;
 }
 
+/**
+ * Where part of a triangle's corners go down under a face of rock and part stay (down(x,z)), one flat piece would lean from the top of the
+ * face to its foot, in front of it. Those are cut in sixteen, so that the ground goes down as soon as the rock begins. A side whose two ends
+ * agree stays straight, as whatever lies beyond it has it: y holds the heights of the points on those.
+ */
+export function stepped(surface,down,level) {
+  const p=[...surface.p],index=[],y=new Map(),low=Array.from({length:p.length/2},(_,k)=>down(p[k*2],p[k*2+1])),sides=new Map(),N=4;
+  const point=(x,z)=>{p.push(x,z);return p.length/2-1;};
+  const side=(a,b)=>{
+    const lo=Math.min(a,b),hi=Math.max(a,b),key=lo*67108864+hi;
+    let list=sides.get(key);
+    if (!list) {
+      sides.set(key,list=[]);
+      const straight=low[lo]===low[hi],y0=straight?level(p[lo*2],p[lo*2+1]):0,y1=straight?level(p[hi*2],p[hi*2+1]):0;
+      for (let k=1;k<N;k++) {
+        const t=k/N,id=point(p[lo*2]+(p[hi*2]-p[lo*2])*t,p[lo*2+1]+(p[hi*2+1]-p[lo*2+1])*t);
+        if (straight) y.set(id,y0+(y1-y0)*t);
+        list.push(id);
+      }
+    }
+    return k=>list[a===lo?k-1:N-1-k];
+  };
+  for (let t=0;t<surface.i.length;t+=3) {
+    const a=surface.i[t],b=surface.i[t+1],c=surface.i[t+2];
+    if (low[a]===low[b] && low[b]===low[c]) {index.push(a,b,c);continue;}
+    const ab=side(a,b),ac=side(a,c),bc=side(b,c),grid=[];
+    for (let i=0;i<=N;i++) for (let j=0;j<=N-i;j++) {
+      const k=N-i-j; // shares of b, c and a
+      grid[i*8+j]=i===N?b:j===N?c:k===N?a:j===0?ab(i):i===0?ac(j):k===0?bc(j):point((p[a*2]*k+p[b*2]*i+p[c*2]*j)/N,(p[a*2+1]*k+p[b*2+1]*i+p[c*2+1]*j)/N);
+    }
+    for (let i=0;i<N;i++) for (let j=0;j<N-i;j++) {
+      index.push(grid[i*8+j],grid[i*8+8+j],grid[i*8+j+1]);
+      if (i+j<N-1) index.push(grid[i*8+8+j],grid[i*8+9+j],grid[i*8+j+1]);
+    }
+  }
+  return {p,i:index,y};
+}
+
 /** Packet from a surface: heights, smooth normals, world-metre uv. */
 export function surfacePacket(surface,material,field,{roadway=false,lift=0,lod='all',color=null,heightAt=null}={}) {
   const count=surface.p.length/2;
@@ -149,7 +196,7 @@ export function surfacePacket(surface,material,field,{roadway=false,lift=0,lod='
   const position=new Float32Array(count*3),normal=new Int16Array(count*3),n=[0,1,0];
   const bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (let k=0;k<count;k++) {
-    const x=surface.p[k*2],z=surface.p[k*2+1],y=(heightAt?heightAt(x,z):field.height(x,z,roadway))+lift;
+    const x=surface.p[k*2],z=surface.p[k*2+1],y=(heightAt?heightAt(x,z,k):field.height(x,z,roadway))+lift;
     position[k*3]=x;position[k*3+1]=y;position[k*3+2]=z;
     field.normal(x,z,n);
     for (let a=0;a<3;a++) {
@@ -181,15 +228,15 @@ export function mergePackets(list) {
   return out;
 }
 
-/** Vertical skirt below a region's outline, hiding sub-centimetre seams. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false}={}) {
+/** Vertical skirt below a region's outline, hiding sub-centimetre seams. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth. */
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false,step=cell}={}) {
   const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
-  for (const ring of region) for (let i=0;i<ring.length;i++) {
+  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
     const a=ring[i],b=ring[(i+1)%ring.length];
     const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
     const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;
     if (l<.01 || rim && !outer) continue;
-    const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
+    const steps=Math.max(1,Math.ceil(l/(outer?step:cell))),nx=(bz-az)/l,nz=-(bx-ax)/l;
     for (let k=0;k<steps;k++) {
       // Plain numbers, not a pair spread into each call (s4).
       const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;

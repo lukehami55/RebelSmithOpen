@@ -1,4 +1,5 @@
 // Age on pavement: patches and sealed cracks on lots, joints in poured drives and forecourts.
+import {roadLook} from '../../../core/roadlook.js';
 import {hashPoint,rng} from '../../../core/rng.js';
 import {anchorOf,toAnchor,fromAnchor} from '../../../core/anchor.js';
 import {samples} from '../../../core/line.js';
@@ -33,7 +34,7 @@ export function paintWear(paint,plan,bounds,concrete=()=>false) {
 /** Joints across concrete drives and over forecourts. */
 export function paintJoints(paint,drives,courts,onDrive,open) {
   paint.level='walk';
-  for (const d of drives) {
+  if (!roadLook('worn')) for (const d of drives) {
     if (d.apron && d.street>=4.4 && d.edge?.curbed && d.at?.depth) {
       const {x,z,ux,uz,tx,tz,depth}=d.at,cross=Math.abs(tx*uz-tz*ux);
       // Saw cuts parallel to the actual curb, clipped to driveway surface.

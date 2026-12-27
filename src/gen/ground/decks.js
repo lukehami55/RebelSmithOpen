@@ -10,6 +10,8 @@ import {medianDecks,medianHalves} from '../roads/medians.js';
 import {insideRing} from '../../world/clearance.js';
 import {isMinor} from '../roads/network.js';
 import {roadFinish} from '../roads/surface.js';
+import {wallEdge,BARE_TOP} from '../roads/retaining.js';
+import {roadLook} from '../../core/roadlook.js';
 import {SpanKit} from '../roads/span-kit.js';
 import {terminal} from '../roads/terminals.js';
 import {deckWalks,walkStrips} from '../roads/deck-walks.js';
@@ -51,7 +53,10 @@ export function deckRegions(structures,box,middles=new Map(),joints=planJoints(s
 /** standing: {roads:[edge], rails:[{points}], water(x,z)} for placing columns. */
 export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   const {bounds}=tile,[w,n,e,s]=bounds,inside=(x,z)=>x>=w && x<e && z>=n && z<s;
-  const concrete=new MeshBuilder('bridge',{castShadow:true}),meshes=[],colliders=[];
+  const concrete=new MeshBuilder('bridge',{castShadow:true}),meshes=[],colliders=[],edges=[];
+  // A parapet says how high above the deck and how far under its top each corner is, as walls and barriers do (render: gen/rails/materials.js).
+  const cast=(...pts)=>{const n=concrete.count;concrete.quad(...pts);pts.forEach((p,i)=>{edges[(n+i)*2]=p[3];edges[(n+i)*2+1]=p[4];});};
+  const poured=()=>{const p=concrete.packet();if (p && edges.length && roadLook('worn')) p.extra={aWallEdge:wallEdge(Array.from({length:concrete.count*2},(_,i)=>edges[i] ?? 0))};return p;};
   const rooms_=new Map(),halves=medianHalves(tile.medians).filter(m=>!m.edge.bridge || structures.has(m.edge)),joints=tile.joints ?? planJoints(structures),regions=tile.deckRegions ?? deckRegions(structures,tile.padded,medianDecks(tile.medians),joints),rect=clip.rectRegion(bounds);
   const kit=new SpanKit(inside,(x,z)=>field.base(x,z),{...standing,built:(x,z)=>tile.surfaceAt?.(x,z)==='building'});
   const ending={own:inside,base:(x,z)=>field.base(x,z),concrete,kit,solid,guards:tile.vectors?.guards,state:(x,z)=>tile.housing?.at(x,z)?.state,blocked:(x,z)=>/road|parking|driveway|sidewalk|path|water|building|hard|ballast/.test(tile.surfaceAt?.(x,z) ?? '')};
@@ -66,7 +71,7 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
   }
   for (const {path,plan} of tile.spanPlan?.list ?? []) if (overlaps(path.box,bounds,30) && !(path.foot && path.edges.some(({edge})=>low(edge)))) kit.build(path,plan,path.foot?.45:DEPTH);
   for (const c of kit.colliders) c.ring?solid(c):colliders.push(c);
-  return {meshes:[...meshes,concrete.packet(),...kit.packets(),...deckWalks(structures,joints,past,inside)].filter(Boolean),colliders};
+  return {meshes:[...meshes,poured(),...kit.packets(),...deckWalks(structures,joints,past,inside)].filter(Boolean),colliders};
 
   // Flush with the pavement at its joints, a hair above it elsewhere.
   function liftOf(edge) {
@@ -163,16 +168,16 @@ export function buildDecks(tile,structures,field,standing={roads:[],rails:[]}) {
       ring:[[p[0],p[1]],[r[0],r[1]],[r[0]+nx*LIP,r[1]+nz*LIP],[p[0]+nx*LIP,p[1]+nz*LIP]]});
     if (!inside(mx,mz)) return;
     // Inner face stands a little inside the edge, so the pavement always meets it.
-    const at=(u,d,h)=>[u[0]+nx*d,(u===p?yp:yr)+h,u[1]+nz*d];
-    concrete.quad(at(p,-.02,-.02),at(r,-.02,-.02),at(r,.04,RAIL),at(p,.04,RAIL));
-    concrete.quad(at(p,.04,RAIL),at(r,.04,RAIL),at(r,LIP,RAIL),at(p,LIP,RAIL));
-    concrete.quad(at(p,LIP,RAIL),at(r,LIP,RAIL),at(r,LIP,-DEPTH),at(p,LIP,-DEPTH));
-    concrete.quad(at(p,LIP,-DEPTH),at(r,LIP,-DEPTH),at(r,-.3,-DEPTH),at(p,-.3,-DEPTH));
-    concrete.quad(at(p,-.3,-DEPTH),at(r,-.3,-DEPTH),at(r,-.3,-SLAB),at(p,-.3,-SLAB));
+    const at=(u,d,h)=>[u[0]+nx*d,(u===p?yp:yr)+h,u[1]+nz*d,d<.1 && h>-.1?Math.max(0,h)+.4:0,RAIL-h+BARE_TOP];
+    cast(at(p,-.02,-.02),at(r,-.02,-.02),at(r,.04,RAIL),at(p,.04,RAIL));
+    cast(at(p,.04,RAIL),at(r,.04,RAIL),at(r,LIP,RAIL),at(p,LIP,RAIL));
+    cast(at(p,LIP,RAIL),at(r,LIP,RAIL),at(r,LIP,-DEPTH),at(p,LIP,-DEPTH));
+    cast(at(p,LIP,-DEPTH),at(r,LIP,-DEPTH),at(r,-.3,-DEPTH),at(p,-.3,-DEPTH));
+    cast(at(p,-.3,-DEPTH),at(r,-.3,-DEPTH),at(r,-.3,-SLAB),at(p,-.3,-SLAB));
     if (detailed(edge)) parapetFinish(kit.steel,at,p,r,l,station,before.open,after.open);
     // Both ends are closed, and filled at the corners of the outline.
-    if (before.open) concrete.quad(at(p,-.02,-.02),at(p,.04,RAIL),at(p,LIP,RAIL),at(p,LIP,-DEPTH));
-    if (after.open) concrete.quad(at(r,LIP,-DEPTH),at(r,LIP,RAIL),at(r,.04,RAIL),at(r,-.02,-.02));
+    if (before.open) cast(at(p,-.02,-.02),at(p,.04,RAIL),at(p,LIP,RAIL),at(p,LIP,-DEPTH));
+    if (after.open) cast(at(r,LIP,-DEPTH),at(r,LIP,RAIL),at(r,.04,RAIL),at(r,-.02,-.02));
     else if (nx*after.nz-nz*after.nx>.04 || nx*after.nz-nz*after.nx<-.04) {
       const u=[r[0]+after.nx*LIP,yr,r[1]+after.nz*LIP],v=at(r,LIP,0),c=[r[0]+nx*.04,yr+RAIL,r[1]+nz*.04];
       const turn=nx*after.nz-nz*after.nx>0,top=[[v[0],yr+RAIL,v[2]],[u[0],yr+RAIL,u[2]]],low=[[v[0],yr-DEPTH,v[2]],[u[0],yr-DEPTH,u[2]]];
@@ -369,7 +374,7 @@ function parapetFinish(mesh,at,p,r,l,station,start,end) {
     return a.map((v,k)=>v+(b[k]-v)*s/l);
   };
   const strip=(a,b,d,h,e,k,c)=>mesh.quad(P(a,d,h),P(b,d,h),P(b,e,k),P(a,e,k),null,c);
-  strip(0,l,-.028,.022,-.021,.123,NOSE);
+  if (!roadLook('worn')) strip(0,l,-.028,.022,-.021,.123,NOSE); // (worn: its foot is as dirty as the road there has made it)
   strip(0,l,LIP+.009,-.23,LIP+.009,-.34,NOSE);
   for (let n=Math.ceil((station-4.5)/9);n*9+4.5<station+l;n++) {
     const s=n*9+4.5-station,a=s-.027,b=s+.027;

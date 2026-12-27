@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {prepareLoading,prepareWith} from './prepare.js';
+import {prepare,prepared,prepareLoading,prepareTick,prepareWith} from './prepare.js';
 
 test('while loading, no more programs are linked at a time than asked for, each is questioned once it is linked, and all get made',()=>{
   const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
@@ -33,5 +33,57 @@ test('while loading, no more programs are linked at a time than asked for, each 
   // What comes later is found, and at the end everything that is left goes at once.
   for (let i=0;i<5;i++) scene.add(new THREE.Mesh(geometry,new THREE.MeshLambertMaterial()));
   assert.equal(prepareLoading(1e9,1e9,7000),5);
+  geometry.dispose();
+});
+
+test('what is about to be shown is ready when its programs are linked and answered and its materials have what they fetch',()=>{
+  const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
+  const compile=root=>root.traverse(o=>{
+    if (made.has(o.material)) return;
+    made.add(o.material);
+    programs.push({program:{},linked:false,asked:0,isReady() {return this.linked;},getUniforms() {assert.ok(this.linked);this.asked++;},getAttributes() {}});
+  });
+  let idle=false,now=1e5;
+  const gl={SIGNALED:1,SYNC_STATUS:2,SYNC_GPU_COMMANDS_COMPLETE:3,fenceSync:()=>({}),deleteSync() {},flush() {},getSyncParameter:()=>idle?1:0};
+  const renderer={info:{programs},getContext:()=>gl,getRenderTarget:()=>null,setRenderTarget() {},compile};
+  prepareWith({renderer,compileOnly:compile},scene,camera);
+  const frame=()=>{prepareTick(now+=16);scene.onAfterRender();};
+  const geometry=new THREE.BoxGeometry(),mesh=(material,packet={})=>{const m=new THREE.Mesh(geometry,material);m.userData.packet=packet;scene.add(m);return m;};
+  const first=mesh(new THREE.MeshPhongMaterial({flatShading:true})),later=mesh(new THREE.MeshPhongMaterial({flatShading:true}));
+  assert.equal(prepared([first]),false,'nobody has looked at it yet');
+  prepare([first]);
+  assert.equal(prepared([first]),false,'still in line');
+  frame();
+  assert.equal(programs.length,1);
+  assert.equal(prepared([first]),false,'not linked');
+  programs[0].linked=true;
+  frame();
+  assert.equal(programs[0].asked,0,'the card is busy');
+  assert.equal(prepared([first]),false);
+  idle=true;frame();
+  assert.equal(programs[0].asked,1);
+  assert.equal(prepared([first]),true);
+  // The same look again has nothing to wait for, once it has been in line.
+  prepare([later]);frame();
+  assert.equal(prepared([first,later]),true);
+  // Close detail that is not out yet keeps nobody waiting.
+  assert.equal(prepared([first,mesh(new THREE.MeshToonMaterial(),{fade:[1,2]})]),true);
+  // A card that is never idle is asked all the same after a second.
+  idle=false;
+  const other=mesh(new THREE.MeshStandardMaterial());
+  prepare([other]);frame();programs[1].linked=true;frame();
+  assert.equal(prepared([other]),false);
+  now+=1100;frame();
+  assert.equal(programs[1].asked,1);
+  assert.equal(prepared([other]),true);
+  // One that somebody else had made is asked as well, before its first draw.
+  const elsewhere=new THREE.Mesh(geometry,new THREE.MeshNormalMaterial());
+  compile(elsewhere);programs[2].linked=true;
+  frame();idle=true;frame();
+  assert.equal(programs[2].asked,1);
+  // What a material fetches for itself is asked for with the first question.
+  let asks=0;
+  first.material.needs=r=>{assert.equal(r,renderer);return asks++>1;};
+  assert.deepEqual([prepared([first]),prepared([first]),prepared([first])],[false,false,true]);
   geometry.dispose();
 });

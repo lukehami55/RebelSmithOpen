@@ -6,7 +6,7 @@ import {ElevationBlocks,blockSampler} from './elevation-blocks.js';
 import {loadVectors} from './vectors.js';
 import {netHint} from './net.js';
 import {housingFor} from './housing.js';
-import {readRoads,readingStretch} from '../gen/roads/network.js';
+import {assumeLanes,readRoads,readingStretch} from '../gen/roads/network.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
@@ -17,6 +17,7 @@ import {applyTunnelFacts} from './roads.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {loadStill} from '../gen/water/still.js';
+import {dropLots} from '../gen/ground/hillside.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
@@ -44,7 +45,7 @@ export class TileSource {
   async streets(tx,tz,origin,signal) {
     const bounds=tileBounds(tx,tz),padded=[bounds[0]-HALO,bounds[1]-HALO,bounds[2]+HALO,bounds[3]+HALO];
     const [vectors,housing]=await Promise.all([loadVectors(this.map,bounds,padded,origin,geoBounds(padded,origin),{signal,count(){},forGeo:geoBounds(bounds,origin)}),housingFor(padded,origin,signal).catch(()=>null)]);
-    await this.roadFacts.join(vectors.roads,origin,signal).catch(()=>signal.throwIfAborted());
+    if ((await this.roadFacts.join(vectors.roads,origin,signal)).includes('road facts')) assumeLanes(vectors.roads,vectors.nearBuildings);
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
     return {key:`${tx},${tz}`,tx,tz,bounds,padded,origin,vectors,housing,region:regionAt(lat,lon),decisions:{}};
   }
@@ -91,10 +92,10 @@ export class TileSource {
     const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler(lattice),lattice});
     // Lanes, widths and traffic: an extra, settled once per map tile; its wait overlaps the photographs'.
-    // Static files (assets/roads): the same every visit. Unread, the tile is made without them and made again later.
-    let factsLost=false;
-    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal).then(()=>applyTunnelFacts(vectors,latticeSampler(lattice))),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
-      .catch(error=>{signal.throwIfAborted();factsLost=true;return null;});
+    // Static files (assets/roads): the same every visit. Unread, the tile is made on what its streets' class says and made again later.
+    const factsLost=new Set();
+    const facts=Promise.all([this.roadFacts.join(vectors.roads,origin,signal).then(lost=>{for (const n of lost) factsLost.add(n);if (lost.includes('road facts')) assumeLanes(vectors.roads,vectors.nearBuildings);applyTunnelFacts(vectors,latticeSampler(lattice));}),this.roadFacts.points(geoBounds(padded.map((v,i)=>i<2?v-64:v+64),origin),origin,signal).then(p=>{vectors.surveyed=p;addSurveyed(vectors,p.nodes);})])
+      .catch(error=>{signal.throwIfAborted();factsLost.add('road facts');return null;});
     facts.catch(()=>{}); // cancelled while the spans are read, nobody awaits it
     const exposure=loadExposure(vectors,bounds,origin,signal).catch(error=>{signal.throwIfAborted();if (!allow) throw error;exposureLost=true;return null;});
     exposure.catch(()=>{});
@@ -106,6 +107,7 @@ export class TileSource {
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
     const far=blockSampler([...new Set((await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat())]);
+    dropLots(vectors,far);
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing};
@@ -113,7 +115,7 @@ export class TileSource {
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,housing,exposure]);
-    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...(factsLost?['road facts']:[]),...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
+    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
       vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,

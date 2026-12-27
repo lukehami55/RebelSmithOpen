@@ -39,12 +39,13 @@ export function markGround(tile,{trees,beds=[],rings=[]},site) {
   const cover=tile.cover;
   if (!cover?.data) return;
   const {size,bounds:[w,n,e]}=cover,cell=(e-w)/size,plane=size*size*4;
-  const data=new Uint8Array(plane*4);
+  const data=new Uint8Array(plane*(cover.rock?5:4));
   data.set(cover.data.subarray(0,plane*3));
   edges(tile,data.subarray(plane*2,plane*3),{size,w,n,cell},site);
   paintBeds(beds,data.subarray(plane*3),{size,w,n,cell});
   paintRings(trees,rings,data.subarray(plane*3),{size,w,n,cell},tile.space?.claims);
   verge(tile,data,plane,{size,w,n,cell},site);
+  if (cover.rock) {data.set(cover.rock,plane*4);cover.rock=null;} // the fifth: ground in the rock's colour (gen/rock/country.js)
   cover.data=data;
 }
 
@@ -54,8 +55,12 @@ function edges(tile,layer,{size,w,n,cell},site) {
   const inside=paved(layer,size,cell),open=new Float32Array(size*size);
   for (let r=0,o=0,q=0;r<size;r++) for (let k=0;k<size;k++,o+=4,q++) {
     const x=w+(k+.5)*cell,z=n+(r+.5)*cell;
-    // On paving: how far in, for what the plow leaves along its edge (render/season-shade.js).
-    if (layer[o+2]<128) {layer[o+2]=Math.max(4,Math.round(128-inside[q]*32));open[q]=-1;continue;}
+    // On paving: how far in, for what the plow leaves along its edge (render/season-shade.js) and where an edge without a kerb crumbles.
+    // Counted in cells alone it was up to half a metre wrong, as the street happened to lie on them: one kept its bites, the next hid them.
+    if (layer[o+2]<128) {
+      const near=-(tile.openGround?.(x,z) ?? 0);
+      layer[o+2]=Math.max(4,Math.min(127,Math.round(128-(near>0 && near<2.4?near:inside[q])*32)));open[q]=-1;continue;
+    }
     open[q]=Math.min(clearance(x,z),site?site.roofAt(x,z)-.1:9);
   }
   // Whatever any kit stood on the ground grows no grass and drops no litter: decks, stoops, mats, pads, posts, benches, play pieces.

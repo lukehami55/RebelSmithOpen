@@ -15,6 +15,7 @@ import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
 import {plantedVerges} from './planted-verges.js';
 import {mownOf} from './mown.js';
+import {landOf} from '../farm/land.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
@@ -111,6 +112,21 @@ function exposeRock({rawHeight:h,origin:o,region,imagery},read) {
   }
 }
 
+/**
+ * Where it rains no meadow lies bare. A picture taken in winter or in a drought shows pasture, marsh and the floor of a leafless wood as brown as
+ * a ploughed field; the survey of what grows there (one class to 30 m) says which it is. -> the ground's class, or 0 where nothing speaks against
+ * bare earth. built: the coarse cells the survey counts to the road, in open country. straw: the picture shows no earth, only dry grass; beside
+ * a crop that is the weeds of its margin.
+ */
+export function grownOver(code,{lon,lat},straw=false) {
+  const land=landOf(code);
+  if (land==='crop') return straw && lon>-97?CLASS.rough:0;
+  if (land==='woods') return CLASS.forest;
+  if (land==='wet') return CLASS.rough;
+  // From Texas to Nebraska the pastures are straw by August.
+  return land==='pasture' || land==='hay' || land==='range' || land==='built'?lon<-97 || lon<-94 && lat<34?CLASS.dry:CLASS.rough:0;
+}
+
 function classify(tile,bounds,step,{taken,isRoad},region) {
   const {imagery,vectors}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
@@ -193,9 +209,13 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
       const earth=warm[i]>.165 && fresh[i]+cast[i]<-.036 && texture[i]<.12;
       data[i]=v>.17 && !(earth && v<.32)?CLASS.dry:
         l>glow*1.25 && warm[i]>.2?CLASS.sand:earth || warm[i]>.3?CLASS.soil:CLASS.gravel;
-      } else if (v>.08) data[i]=CLASS.dry;
-    // Bare: soil is warm, stone is pale, and a dull patch is turf in poor light.
-    else data[i]=warm[i]>.2 && l>70?CLASS.soil:l>glow*1.3?CLASS.gravel:CLASS.dry;
+    } else {
+      // Bare: soil is warm, stone is pale, and a dull patch is turf in poor light.
+      data[i]=v>.08?CLASS.dry:warm[i]>.2 && l>70?CLASS.soil:l>glow*1.3?CLASS.gravel:CLASS.dry;
+      // (Tracks, pits and yards are paler than the land about them, and people live by them.)
+      const grown=tile.land && mown && l<glow*1.3 && !homes.data[i] && !parks.data[i] && mown.town(x,z)<.2 && !(yard && yard(x,z)<16)?grownOver(tile.land(x,z),region,data[i]===CLASS.dry):0;
+      if (grown && (data[i]!==CLASS.dry || grown===CLASS.rough && mown(x,z)<=0)) {data[i]=grown;condition[i]=Math.max(condition[i],grown===CLASS.dry?70:120);}
+    }
   }
   // Behind a beach bare ground is dune, whatever the region's soil.
   if (vectors.sand.some(p=>overlaps(p.box,bounds))) {
@@ -206,12 +226,15 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   if (!region.arid) patches(grid,homes);
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
+  // The ground's own green beside the roads (verge.js); crowns and shade hide it.
+  if (step===1 && tile.surfaceAt) for (let i=0;i<data.length;i++) if (data[i]===CANOPY || data[i]===SHADE) veg[i]=NaN;
   // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
   // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
   inherit(grid,woods,rest,i=>{
-    if (step>4 || parks.data[i] || !mown) return step<=4 && !!parks.data[i];
+    if (step>4 || !mown) return step>4?0:+!!parks.data[i];
+    if (parks.data[i]) return 1;
     const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
-    return mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0;
+    return mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0?2:0;
   });
   majority(grid);
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
@@ -219,7 +242,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
     woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
   const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,fields,woods,beach,marsh,
     warm,lum,veg,span,paved,texture,fresh,cast,condition,surfaceAt:tile.surfaceAt}):null;
-  return {grid,condition,lie,verge,finish};
+  return {grid,condition,lie,verge,finish,green:veg};
 }
 
 // Keep coherent differences that a vote on broad land-cover classes loses.
@@ -425,8 +448,9 @@ function mapped(tile,grid,base,condition,lie) {
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor. But where somebody mows, and in parks, crowns are
 // a street's or a garden's though they close over it: grass, unless the map says wood or they run on unbroken: nobody mows deep in there.
+// kept(i): 2 where somebody mows, 1 where only the map says park. Where no open ground is near, a park's crowns are its wood.
 const SHADED=9;
-export function inherit(grid,woods,rest,kept=()=>false) {
+export function inherit(grid,woods,rest,kept=()=>0) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
@@ -436,7 +460,10 @@ export function inherit(grid,woods,rest,kept=()=>false) {
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
-    data[j]=data[j]===CANOPY && (woods.data[j] && depth[j]>2 || depth[j]>3.6 && !(depth[j]<SHADED && kept(j)))?CLASS.forest:data[i];
+    const deep=data[j]===CANOPY && depth[j]>3.6;
+    if (data[j]===CANOPY && woods.data[j] && depth[j]>2 || deep && !(depth[j]<SHADED && kept(j))) data[j]=CLASS.forest;
+    // A bare spot at the rim (often only dark road edge) says nothing of what is kept further in.
+    else data[j]=deep && (data[i]===CLASS.soil || data[i]===CLASS.gravel)?rest(j):data[i];
     queue[to++]=j;
   };
   // Multi-source flood in distance order (cells are unit steps). Not far: what lies deeper in shade is ordinary ground,
@@ -447,7 +474,7 @@ export function inherit(grid,woods,rest,kept=()=>false) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || depth[i]>=SHADED || !kept(i))?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || depth[i]>=SHADED || kept(i)<2)?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.
@@ -541,13 +568,15 @@ export function weightMaps({grid,condition,lie,verge,finish,grit},bounds,size,wa
   return {a,b,condition:v,lie:turn,size};
 }
 
+/** Metres the line of the mown grass wanders, in reaches of a few steps; x, z: fixed on the Earth. */
+export const wander=(x,z)=>1.1*Math.sin(x*.41+1.7*Math.sin(z*.29))*Math.sin(z*.37+1.3*Math.sin(x*.23+2.))+.5*Math.sin(x*1.13+z*.71)*Math.sin(z*1.31-x*.4);
 // Spread crushed stone outside an unkerbed carriageway, then a darker
 // swale. Use the finished road outline so the band follows junctions too.
 // Only the cover weights change. No new geometry or continuous ditch on
 // the height field; the actual survey determines where the low spots are.
-export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance) {
+export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curbed,clearance,beside=null) {
   const {cols,bounds,data}=grid,offset=(n-bounds[1])*cols+w-bounds[0];
-  const arid=tile.region.arid,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
+  const arid=tile.region.arid,straw=tile.region.lon<-94,h=tile.rawHeight,made=tile.field?.base,mown=arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   // The mask selects the type of road. Distances still start at the
   // finished pavement, including the extra width of a ramp or merge.
   let highway=null;
@@ -557,40 +586,62 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     fillRegion(highway,corridor(edge.points,edge.half+15,{cap:'round'}),1);
   }
   for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
-    const i=offset+r*cols+k,d=road.data[i],cls=data[i];
+    const i=offset+r*cols+k,d=road.data[i];
+    let cls=data[i];
     const wide=highway?.data[i];
-    if (d<=0 || d>(wide?14:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest || cls>=CLASS.sand) continue;
+    if (d<=0 || d>(wide?14:beside?9:6) || d>=curbed.data[i] || !cls || verge?.[i] || cls===CLASS.forest && d>(beside?9:6) || cls>=CLASS.sand && !(beside && (cls===CLASS.crop && d<4 || cls===CLASS.sand && beside.at(w+k+.5,n+r+.5)?.keep>0))) continue;
     const x=w+k+.5,z=n+r+.5;
     // A walk, driveway, lot or other intervening surface ends the shoulder.
     if (clearance(x,z)<=d-1) continue;
-    const o=(r*size+k)*4,y=h(x,z);
+    const o=(r*size+k)*4,y=h(x,z),seen=beside?.at(x,z);
+    // Nobody ploughs before the fence. Where it rains, what the picture shows there as bare earth or stone is grass that is dry or cut, and a
+    // field begins some metres from the paving.
+    if (seen && d<seen.keep) {
+      const bare=b[o]+b[o+1],rows=d<3.4?b[o+3]:0,left=Math.round(bare*.07);
+      if (bare+rows) {a[o+1]+=bare-left+(rows>>1);a[o]+=rows-(rows>>1);b[o]=left;b[o+1]=0;if (rows) b[o+3]=0;}
+      if (cls>CLASS.forest && cls!==CLASS.crop) {const rest=b[o+2];b[o+2]=0;a[o+1]+=rest;cls=CLASS.dry;}
+      // What runs off the road waters it, and the photograph from the air has the season of its own day: on photographs from the street the strip is
+      // green while anything grows, straw from Texas to Dakota and west of it.
+      if (!arid) {const [X,Z]=fixedOf(x,z,tile.origin);condition[o/4]=Math.max(condition[o/4],Math.round(((straw?92:148)+20*wander(X*.31,Z*.31))*(1-ramp(d,seen.keep-2.5,seen.keep))));}
+    }
+    // As far as the light of the road reaches in, the floor of a wood is grass and weeds.
+    if (seen && !arid && a[o+3]) {const v=Math.round(a[o+3]*.9*(1-ramp(d,7.5,9.8)));a[o+3]-=v;a[o+2]+=v;}
+    if (d>6 && !wide || cls===CLASS.crop) continue;
     const west=h(x-3,z),east=h(x+3,z),north=h(x,z-3),south=h(x,z+3);
     // The survey's own low places, and the ditches cut beside a country road (roads/ditches.js).
     const fall=Math.max((west+east+north+south)*.25-y,made && !wide?(made(x-3,z)+made(x+3,z)+made(x,z-3)+made(x,z+3))*.25-made(x,z):-1);
     // A low, green field margin is a swale, not a wider gravel
     // shoulder. Keep exposed mineral cuts and access aprons intact.
-    const low=ramp(fall,-.06,.18),grassy=!wide && !arid && cls<=CLASS.rough;
+    const low=ramp(fall,-.06,.18),turf=(!arid || seen?.keep>0) && cls<=CLASS.forest,grassy=turf && !wide;
     // Where people live the turf runs up to the pavement: a hand's breadth is worn. Along a country road wheels keep a strip bare.
-    const town=grassy && mown?mown.town(x,z):0,soft=.7-.25*town;
-    // Wider where they pull off, a hand where nobody does, the same on both sides of a tile's seam.
-    const [X,Z]=fixedOf(x,z,tile.origin),pull=.85+.45*Math.sin(X*.061+1.3*Math.sin(Z*.043))*Math.sin(Z*.057+.7);
-    const width=grassy?(1-.25*low)*(1-.7*town)*(town<.4?pull:1):1.3+.65*low;
+    const town=grassy && mown?mown.town(x,z):0,yard=grassy && mown?Math.min(1,Math.max(0,mown.home(x,z)/2)):0,soft=(.7-.25*town)*(1-.6*yard);
+    // How wide it lies bare there and how thin the grass behind it stands: verge.js.
+    const thin=(seen?.thin ?? .5*Math.exp(-d/2.5))*(1-.5*town)*(1-yard);
+    const width=grassy || turf && seen?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      const cut=(1-ramp(d,2.5,3.7))*(1-town),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
-      put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
+      // (verge.js says how far; the line it leaves wanders, and what stands behind it runs together in drifts.)
+      const mow=seen?.mow ?? 2.5,cut=(1-ramp(d+(seen?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      put(2,0,cut);put(3,0,cut);put(1,0,cut*(straw?.35:.8));put(0,2,tall);put(1,2,tall*.6);
+    }
+    // Salt, grit and the plough: what grows next to the paving is thin and pale, half of it straw.
+    if (turf) {
+      const v=Math.round(a[o]*Math.min(.85,thin*(seen?.36:.6)+(seen?.34*Math.exp(-Math.max(0,d-.5)/.6)*(1-yard):0)));
+      a[o]-=v;a[o+1]+=v;
+      condition[o/4]=Math.round(condition[o/4]*(1-.5*thin));
     }
     const grade=Math.hypot(west-east,north-south)/6,strip=ramp(d,1,3)*(1-ramp(d,wide?10:3,wide?14:6));
     // Expose a stony cut only on a steep mineral bank. A grassy slope
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
-    const stone=Math.max(cut,(1-ramp(d-.5,width-soft,width+soft))*(.92-.4*town));
+    // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself (render/ground-materials.js).
+    const strewn=seen && turf?Math.max(0,Math.min(1,width-.05-(d-.5))):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
-    const ditch=bank*(1-stone),keep=1-stone-ditch;
+    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
-      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:arid && t===0?ditch:0));
+      b[o+t]=Math.round(b[o+t]*keep+255*(t===1?stone:t===0?(arid?ditch:0)+earth:0));
     }
   }
 }

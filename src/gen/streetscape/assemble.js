@@ -1,3 +1,4 @@
+import {roadLook} from '../../core/roadlook.js';
 import {spaceOf} from '../../world/clearance.js';
 import {grow,cut,rectFrame,insideShape,makeFrame,circleRing} from '../recreation/geometry.js';
 import {assemble} from '../recreation/assemble.js';
@@ -229,7 +230,7 @@ export function assembleStreet(tile,plan) {
   const roadOff=paint.off;
   paint.level='walk';
   paint.off=null;
-  for (const {points,half,kind,crossing,path} of tile.walkPlan?.lines ?? []) {
+  if (!roadLook('worn')) for (const {points,half,kind,crossing,path} of tile.walkPlan?.lines ?? []) {
     if (kind!=='walk' || crossing || path?.cls==='steps') continue;
     const l=lengthOf(points),along=walker(points),pitch=Math.max(1.5,Math.min(3,2*half));
     for (let s=pitch*.5;s<l;s+=pitch) {
