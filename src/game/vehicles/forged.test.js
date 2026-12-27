@@ -56,3 +56,14 @@ test('the school bus: red lamps by turns front and back, and a stop arm hinged a
   for (const k of [LIGHT.arm,LIGHT.armA,LIGHT.armB]) for (const p of at[k]) assert.ok(Math.abs(p[0]-x)<.05 && p[2]<=z+.001 && p[2]>z-.7,`${p}`);
   assert.ok(forgedOf('schoolbus').whole);
 });
+
+test('a roof box stands on the roof there is, and only on tall cars',()=>{
+  for (const type of ['suv','cuvs','cuvm','cuvl','minivan','sedan','sedann','hatch']) for (const tier of ['near','mid']) {
+    const s=buildBody(type,tier),spec=SPECS[type];let foot=Infinity,roof=0;
+    for (let v=0;v<s.count;v++) {
+      const [x,y,z]=s.p.slice(v*3,v*3+3);
+      if (s.s[v*3+2]===LIGHT.box) foot=Math.min(foot,y);else if (Math.abs(x)>.12 && Math.abs(x)<.6 && z>spec.back[0] && z<spec.screen[1]) roof=Math.max(roof,y);
+    }
+    if (spec.height<1.56) assert.equal(foot,Infinity,type);else assert.ok(Math.abs(foot-roof)<.03,`${type} ${tier}: box at ${foot}, roof at ${roof}`);
+  }
+});

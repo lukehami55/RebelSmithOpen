@@ -65,7 +65,8 @@ float limb(vec3 p,vec3 d,vec3 a,vec3 b,float r,out vec3 m) {
 }
 // What lies behind a pane: position and direction in the vehicle's frame, a seed, and the light there is.
 vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
-  vec3 i=1./(d+vec3(1e-5)),lo=vec3(-uCabinA.x,uCabinA.y,uCabinB.x),hi=vec3(uCabinA.x,uCabinA.z,uCabinA.w),n=vec3(0.),q;
+  bool works=uCabinB.y<1.5 && uCabinB.w>.5; // a delivery van or a truck: a wall close behind the seats, no panes past the doors
+  vec3 i=1./(d+vec3(1e-5)),lo=vec3(-uCabinA.x,uCabinA.y,works?max(uCabinB.x,uSeat.z-.55):uCabinB.x),hi=vec3(uCabinA.x,uCabinA.z,uCabinA.w),n=vec3(0.),q;
   vec3 b1=(lo-p)*i,b2=(hi-p)*i,bm=max(b1,b2);
   float far=max(0.,min(min(bm.x,bm.y),bm.z)),seed=fract(abs(who)*7.13),t=far;
   vec3 at=p+d*far,e=vec3(0.);
@@ -77,6 +78,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
   bool side=far>=bm.x-1e-4,top=far>=bm.y-1e-4;
   if (top && d.y>0.) c=vec3(.09,.088,.083);
   else if (top) c=vec3(.016);
+  else if (works && !side && d.z<0.) c=vec3(.11,.11,.108);
   else if (at.y>belt+.03 && at.y<uCabinA.z-.06) {
     float post=side?smoothstep(.03,.05,abs(fract((at.z-uCabinB.x)/1.05)-.5)*1.05):1.;
     c=aroundOf(vFacing*d,sky,lit,slide)*post*paneOf(at.z,who);
@@ -182,9 +184,10 @@ if (vSkin.x< -1.5) {
     skinLamp=1.;bodyRough=.09;bodyMetal=0.;
     float crisp=1.-smoothstep(.002,.008,px),fin=mix(.4,smoothstep(.25,.75,abs(fract(vAt.y*62.+vAt.z*20.)-.5)*2.),crisp);
     if (vSkin.y<.25) {
-      diffuseColor.rgb=mix(vec3(.012),vec3(.075,.077,.082),fin);
-      // The far bodies have no strip and no lenses cut into the case: there all of it burns, as bright as those are together.
-      skinGlow+=smoothstep(106.,130.,vDist)*(vec3(.95,.98,1.)*.7*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x))+vec3(1.,.93,.82)*.8*vLamp.x*smoothstep(.4,.85,vLamp.x));
+      // The far bodies have no strip and no lenses cut into the case: there all of it shines and burns, as bright as those are together.
+      float whole=smoothstep(106.,130.,vDist);
+      diffuseColor.rgb=mix(mix(vec3(.012),vec3(.075,.077,.082),fin),vec3(.24,.25,.265),whole);bodyMetal=.4*whole;bodyRough=mix(.09,.24,whole);
+      skinGlow+=whole*(vec3(.95,.98,1.)*.7*smoothstep(.06,.3,vLamp.x)*mix(1.,.3,smoothstep(.5,.9,vLamp.x))+vec3(1.,.93,.82)*.8*vLamp.x*smoothstep(.4,.85,vLamp.x));
     }
     else if (vSkin.y<.75) { // a lens: .3 at its rim, .7 in its middle; a ball of dark glass in a bright cup
       float r=clamp((.7-vSkin.y)/.4,0.,1.),w=max(fwidth(r),.02),cup=smoothstep(.66-w,.66+w,r);
