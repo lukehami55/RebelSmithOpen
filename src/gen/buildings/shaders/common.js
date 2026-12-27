@@ -2,7 +2,7 @@
 // is computed in metres, so lights, shadows, fog and environment stay three's own.
 import * as THREE from 'three';
 import {seasonal} from '../../../render/season-shade.js';
-import {localUniforms} from '../../../render/local-sky.js';
+import {COVER,COVERS,localUniforms} from '../../../render/local-sky.js';
 import {UNEVEN} from '../../../render/uneven.js';
 import {lookKey,relook} from '../../../render/surface-look.js';
 import {SHADE} from '../../../render/sky-shade.js';
@@ -144,7 +144,7 @@ uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
 // Pale walls under the street camera (core/look.js TONES); brick and dark paint are as they were.
 vec3 painted(vec3 c) {return c${tone.paint===1?'':`*mix(1.,${tone.paint.toFixed(3)},smoothstep(.1,.4,dot(c,vec3(.2126,.7152,.0722))))`};}
 ${LAMP_HOURS}
-${NOISE}`)
+${NOISE}${COVERS?COVER+(pars.includes('uniform vec4 localBox')?'':'uniform vec4 localBox;\n'):''}`)
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
 ${pars}`)
       .replace('#include <color_fragment>',`
@@ -173,6 +173,7 @@ material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
 #include <lights_fragment_maps>
 }`)
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+${COVERS?'gAO*=porchShare(vWPos,gN,localBox);':''}
 reflectedLight.directDiffuse*=gSun;reflectedLight.directSpecular*=gSun;
 reflectedLight.indirectDiffuse*=gAO;reflectedLight.indirectSpecular*=gAO;
 ${name==='wall' || name==='facade'?WALL_BOUNCE:''}
@@ -207,5 +208,56 @@ vec3 sunLocal() {
 #else
   return vec3(0.,0.,1.);
 #endif
+}
+`;
+/** ?look=walls: brickwork as ten photographs of brick houses have it (each wall's own bricks 7 to 25 % apart in light, the dark ones toward plum, the light ones
+ *  toward orange; joints 1.2 to 3 times as light as the brick, never ruled). Returns the wall's colour; joint: how much of the point is joint; sunk: how much of
+ *  the sun the brick above keeps from it. What a wall's colour says is the whole wall's, so the brick itself is deeper than that by what its joints are paler. */
+export const BRICK=/* glsl */`
+const vec2 BRICKS=vec2(.213,.0762),JOINT=vec2(.0493,.1378);   // one brick with its joints in metres; what a joint takes of it
+vec2 brickLie(vec2 p,float px,float seed) {
+  p.y+=(bNoise(vec2(p.x*.42,p.y*.9)+seed*5.)-.5)*.014;
+  if (px<.012) p+=(vec2(bNoise(p*vec2(41.,23.)),bNoise(p*vec2(17.,53.)+7.))-.5)*.007*(1.-smoothstep(.006,.012,px));
+  return p;
+}
+vec3 brickFace(vec2 id,float seed,float apart,float burnt) {
+  float a=bHash(id+seed*13.),b=bHash(id*1.7+4.+seed*9.),g=a+b-1.,r=fract(a*37.)-.5;
+  return max(vec3(.25),1.+g*apart*vec3(1.12,.95,.75))*mix(vec3(1.),vec3(1.02,.9,.82),r*2.*min(1.,apart*3.))*(fract(b*53.)<burnt?mix(vec3(.42,.48,.58),vec3(.8,.83,.88),fract(a*91.)):vec3(1.));
+}
+// One course: brick and head joints, and brick again.
+vec3 brickCourse(float x,float row,float w,float seed,float apart,float burnt,vec3 base,vec3 mortar) {
+  float q=x/BRICKS.x+.5*mod(row,2.)+(bHash(vec2(row,seed*7.))-.5)*.09,id=floor(q),f=q-id,over=max(0.,.5-min(f,1.-f)/max(w,1e-3));
+  vec3 c=brickFace(vec2(id,row),seed,apart,burnt);
+  if (over>0.) c=mix(c,brickFace(vec2(f>.5?id+1.:id-1.,row),seed,apart,burnt),over);
+  return mix(base*c,mortar,bLine(q,JOINT.x*(.8+.5*bHash(vec2(id+floor(f+.5),row+seed*3.))),w));
+}
+float brickJoint(vec2 p,vec2 w,float seed) {
+  float y=p.y/BRICKS.y,row=floor(y);
+  return 1.-(1.-bLine(p.x/BRICKS.x+.5*mod(row,2.)+(bHash(vec2(row,seed*7.))-.5)*.09,JOINT.x,w.x))*(1.-bLine(y,JOINT.y,w.y));
+}
+vec3 brickwork(vec2 p,vec2 fw,vec3 wall,float seed,out float joint,out float sunk) {
+  vec2 w=fw/BRICKS;
+  float load=bHash(vec2(seed*151.,2.)),mason=bHash(vec2(seed*83.,6.)),lime=smoothstep(.36,.55,dot(wall,vec3(.333)));   // lime: painted over, joints and all
+  float apart=mix(.26,.66,load)*(1.-.85*lime),burnt=max(0.,bHash(vec2(seed*47.,8.))-.45)*.25*(1.-lime);
+  vec3 mortar=mix(mason<.88?vec3(.46,.42,.36):vec3(.15,.145,.14),wall*1.25,lime>.5?.9:mason<.5?.12:mason<.88?.55:.1);
+  vec3 base=max(wall*.3,(wall-.13*mortar)/.87)*(1.+.38*burnt);
+  // Bricks are told apart as long as a pixel is no taller than one; where it takes in part of the next course it has that much of its light.
+  float y=p.y/BRICKS.y,row=floor(y),f=y-row,over=max(0.,.5-min(f,1.-f)/max(w.y,1e-3)),k=1.-smoothstep(.6,1.4,max(w.x*1.2,w.y));
+  vec3 c=mix(base*(1.-.38*burnt),mortar,JOINT.x);
+  if (k>0.) {
+    vec3 n=brickCourse(p.x,row,w.x,seed,apart,burnt,base,mortar);
+    if (over>0.) n=mix(n,brickCourse(p.x,f>.5?row+1.:row-1.,w.x,seed,apart,burnt,base,mortar),over);
+    c=mix(c,n,k);
+  }
+  float bed=bLine(y,JOINT.y,w.y);
+  c=mix(c,mortar,bed);
+  joint=brickJoint(p,w,seed);sunk=0.;
+#if NUM_DIR_LIGHTS > 0
+  // The joint lies some 6 mm back: from the sun's side the brick throws its edge over it.
+  vec3 l=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+  vec2 s=clamp(vec2(dot(l,gT),dot(l,gB))/max(.15,dot(l,gN))*.006,vec2(-.02),vec2(.02));
+  sunk=mix(joint*(1.-brickJoint(p+s,w,seed)),JOINT.y*min(1.,abs(s.y)/.0105),smoothstep(.25,.7,w.y));
+#endif
+  return c;
 }
 `;

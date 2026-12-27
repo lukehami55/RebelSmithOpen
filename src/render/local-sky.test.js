@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawHeights,createLocalSky,localUniforms} from './local-sky.js';
+import {drawHeights,drawPorches,createLocalSky,localUniforms} from './local-sky.js';
 import {displayLights} from './lamps.js';
 import {Sink} from '../gen/buildings/mesh.js';
 import {OPEN,shopPane,pane} from '../gen/buildings/openings.js';
@@ -108,4 +108,18 @@ test('display spill follows the real facade and shares the food tenant schedule'
   assert.ok(lobby.lobby && lobby.suite===29 && lobby.x<0 && lobby.z===6);
   packet.index.fill(0);
   assert.deepEqual(displayLights({packets:[packet]}),[]);
+});
+
+test('a porch is dark at the wall, light at its open side, and says nothing of the lawn before it or of a porch without a roof',()=>{
+  const data=new Uint8Array(256*256*4),porch={kind:'porch',under:74.4,ring:[[20,20],[32,20],[32,26],[20,26]]},at=(x,z)=>[...data.slice((Math.floor(z/.75)*256+Math.floor(x/.75))*4).slice(0,4)];
+  const t={bounds:[0,0,64,64],shown:true,colliders:[porch,{kind:'porch',ring:[[40,20],[46,20],[46,23],[40,23]]}]};
+  drawPorches(data,[t],0,0,0);
+  const wall=at(26,20.5),edge=at(26,25.6);
+  assert.equal(wall[3],255);assert.ok(Math.abs(wall[0]/4+48-74.4)<.2);
+  assert.ok(wall[1]/42>4.8 && edge[1]/42<1);
+  assert.equal(at(26,28)[3],0);assert.equal(at(43,21.5)[3],0);
+  // The wall itself asks a step into the house as well: the porch reaches there.
+  assert.equal(at(26,19.6)[3],255);
+  porch.gone=true;drawPorches(data,[t],0,0,0);
+  assert.ok(data.every(v=>v===0));
 });

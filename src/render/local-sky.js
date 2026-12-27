@@ -3,6 +3,7 @@
 // are zero, so dividing by occupancy also works on filtered silhouettes.
 import * as THREE from 'three';
 import {env} from './environment.js';
+import {look} from '../core/look.js';
 
 const SIZE=256,CELL=.75,SPAN=SIZE*CELL;
 const overlaps=(tile,x,z)=>{
@@ -11,7 +12,7 @@ const overlaps=(tile,x,z)=>{
 };
 const blank=new THREE.DataTexture(new Uint8Array(4),1,1);
 blank.needsUpdate=true;
-export const localUniforms={localHeights:{value:blank},localBox:{value:new THREE.Vector4()},localLeaves:env.uLeaf,localTrees:{value:.5}};
+export const localUniforms={localHeights:{value:blank},localBox:{value:new THREE.Vector4()},localLeaves:env.uLeaf,localTrees:{value:.5},localPorches:{value:blank}};
 
 export function drawHeights(data,tiles,x,y,z) {
   data.fill(0);
@@ -67,6 +68,29 @@ export function drawHeights(data,tiles,x,y,z) {
   }
 }
 
+/** ?look=walls: the porches about, seen from above. r: how high the beam hangs, g: how far it is to where the porch is open, both as COVER below reads them, a: porch or none.
+ *  No light in the scene knows of a porch roof: the wall behind one was as bright as the wall above it, where photographs have it at a tenth. */
+export const COVERS=look.has('walls');
+export function drawPorches(data,tiles,x,y,z) {
+  data.fill(0);
+  for (const tile of tiles) {
+    if (!tile.shown || !overlaps(tile,x,z)) continue;
+    for (const c of tile.colliders ?? []) {
+      if (c.under===undefined || c.gone) continue;
+      // Along the house, then out from it to the open side.
+      const [a,b,,d]=c.ring,L=Math.hypot(b[0]-a[0],b[1]-a[1]),D=Math.hypot(d[0]-a[0],d[1]-a[1]);
+      if (!(L>0 && D>0)) continue;
+      const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,vx=(d[0]-a[0])/D,vz=(d[1]-a[1])/D,xs=c.ring.map(p=>p[0]),zs=c.ring.map(p=>p[1]),high=Math.max(0,Math.min(255,Math.round((c.under-y-48)*4)));
+      for (let j=Math.max(0,Math.floor((Math.min(...zs)-1-z)/CELL));j<=Math.min(SIZE-1,(Math.max(...zs)+1-z)/CELL);j++) for (let i=Math.max(0,Math.floor((Math.min(...xs)-1-x)/CELL));i<=Math.min(SIZE-1,(Math.max(...xs)+1-x)/CELL);i++) {
+        const px=x+(i+.5)*CELL-a[0],pz=z+(j+.5)*CELL-a[1],s=px*ux+pz*uz,t=px*vx+pz*vz;
+        if (s<-.2 || s>L+.2 || t<-1 || t>D+.2) continue; // (a step into the house: the wall behind asks here too)
+        const k=(j*SIZE+i)*4;
+        data[k]=high;data[k+1]=Math.round(Math.max(.1,Math.min(6,D-t,1.6*Math.min(s,L-s)))*42);data[k+3]=255;
+      }
+    }
+  }
+}
+
 // Snap to whole mip blocks, so a moving eye does not slide the shade
 // around. No data uploads while the local neighborhood is unchanged.
 export function createLocalSky(world,enabled=true) {
@@ -76,6 +100,8 @@ export function createLocalSky(world,enabled=true) {
   const data=new Uint8Array(SIZE*SIZE*4),map=new THREE.DataTexture(data,SIZE,SIZE);
   map.generateMipmaps=true;map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;
   localUniforms.localHeights.value=map;
+  const porches=COVERS?new Uint8Array(SIZE*SIZE*4):null,sheet=porches && new THREE.DataTexture(porches,SIZE,SIZE);
+  if (sheet) {sheet.magFilter=sheet.minFilter=THREE.LinearFilter;localUniforms.localPorches.value=sheet;}
   let dirty=true,changes=-1,visible=0;
   const stats={updates:0,ms:0,worst:0};
   let trees=-1; // the share of the ground about that lies under trees; what panes mirror goes by it
@@ -92,6 +118,7 @@ export function createLocalSky(world,enabled=true) {
       const start=performance.now();
       dirty=false;changes=world.destroyed?.size;
       drawHeights(data,world.tiles.values(),x,y,z);
+      if (sheet) {drawPorches(porches,world.tiles.values(),x,y,z);sheet.needsUpdate=true;}
       box.set(x,y,z,1/SPAN);
       let under=0;for (let i=2;i<data.length;i+=4*7) under+=data[i];
       const first=trees<0;trees=under/255/(data.length/28);if (first) localUniforms.localTrees.value=trees;
@@ -99,7 +126,7 @@ export function createLocalSky(world,enabled=true) {
       stats.updates++;stats.ms=performance.now()-start;stats.worst=Math.max(stats.worst,stats.ms);
     },
     dispose() {
-      off?.();map.dispose();
+      off?.();map.dispose();sheet?.dispose();if (localUniforms.localPorches.value===sheet) localUniforms.localPorches.value=blank;
       if (localUniforms.localHeights.value===map) {localUniforms.localHeights.value=blank;box.w=0;}
     }
   };
@@ -136,5 +163,21 @@ vec2 localBlock(vec3 p,vec3 ray){
 }
 vec3 localTint(vec2 hit){
   return mix(mix(vec3(1.),vec3(.105,.19,.105),hit.y*(.29+.71*localLeaves)),vec3(.22,.21,.20),hit.x);
+}
+`;
+/** How much of the light from the sky and the street reaches a point under a porch: what it sees between the beam and the houses across the way; a floor sees less of it. */
+export const COVER=/* glsl */`
+uniform sampler2D localPorches;
+float porchShare(vec3 p,vec3 n,vec4 box) {
+  vec2 uv=(p.xz+n.xz*.3-box.xz)*box.w,edge=abs(uv-.5);
+  float fade=1.-smoothstep(.35,.485,max(edge.x,edge.y));
+  if (box.w==0. || fade<=0.) return 1.;
+  vec4 t=textureLod(localPorches,uv,0.);
+  if (t.a<.02) return 1.;
+  float rise=t.r/t.a*63.75+48.+box.y-p.y,e=atan(max(0.,rise),t.g/t.a*6.07);
+  float wall=max(0.,(e+sin(e)*cos(e))*.6366-.26)/.74,flat2=.6*sin(e)*sin(e);
+  // The boards overhead have the lit lawn and the floor below them instead.
+  float share=.1+.9*mix(mix(wall,flat2,clamp(n.y,0.,1.)),.22+.3*exp(-t.g/t.a*3.),clamp(-n.y,0.,1.));
+  return mix(1.,share,fade*t.a*smoothstep(-.3,-.1,rise));
 }
 `;
