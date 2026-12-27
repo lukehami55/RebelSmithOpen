@@ -63,7 +63,8 @@ export function planPlayground(obs) {
   const activity=site&1?'panelTicTacToe':'beadPanel';
   const access=obs.access ?? [],surfaces=[...(obs.accessZones ?? []),...obs.zones];
   const slabs=surfaces.filter(z=>z.access || z.finish==='concrete').map(z=>z.shape);
-  const safe=(slabs.length?cut(shape,...slabs):[shape]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
+  const beds=obs.beds?.length?obs.beds:[shape];
+  const safe=beds.flatMap(b=>slabs.length?cut(b,...slabs):[b]).flatMap(s=>grow(s,-.55)).filter(s=>areaOf(s)>12);
   const pieces=[],placed=[],used=safe.reduce((s,q)=>s+areaOf(q),0);
   // Dry uplands need not be hot. Reserve the shade draw for warm climates
   // so an aridity change alone cannot reshuffle a cool site's equipment.
@@ -211,7 +212,7 @@ export function planPlayground(obs) {
   const survey=obs.survey,before=placed.length;
   for (const w of survey?.wishes ?? []) {
     if (obs.mapped.some(m=>Math.hypot(m.x-w.x,m.z-w.z)<Math.max(2.4,w.long*.55))) continue;
-    if (place([w.kind,w.bays ?? 1],w,w.kind==='swing'?3:2.2)) note(w.kind);
+    if (place([w.kind,w.bays ?? 1],w,obs.beds?5:w.kind==='swing'?3:2.2)) note(w.kind);
   }
   const told=placed.length>before;
   for (const c of survey?.canopies ?? []) {
@@ -224,10 +225,20 @@ export function planPlayground(obs) {
   }
   // A coloured run on its own may be part of a composite. Only a mapped
   // chute gets a standalone platform. Place explicit evidence before any inference.
-  const {groups:usual,decks,bays}=program(used),groups=told?0:usual;
+  const {groups:usual,decks,bays}=program(used),groups=told || obs.beds && !obs.beds.length?0:usual;
   const hints=obs.blobs.filter(b=>b.area<=area*.4 && !(b.dark>.75 && b.area>20) &&
     (b.confidence==null || b.confidence>=.3) && !obs.mapped.some(m=>Math.hypot(m.x-b.x,m.z-b.z)<Math.max(2.4,b.long*.55)));
   const beam=hints.find(b=>b.long>=5 && b.short<=3 && b.long/b.short>2.2);
+  // The equipment itself can hide the edge of a safety bed. If the
+  // measured footprint did not fit, try a smaller set on that same bed.
+  for (const bed of obs.beds ?? []) {
+    if (placed.some(p=>insideShape(p.x,p.z,bed))) continue;
+    const signal=obs.blobs.find(b=>b.area>5 && b.short>1.4 && b.dark<.86 && insideShape(b.x,b.z,bed));
+    if (!signal) continue;
+    const row=signal.long>5 && signal.short<3 && signal.long>2.5*signal.short;
+    const target={...signal,kind:row?'swing':'structure',long:Math.min(row?11:7,signal.long),short:Math.min(5,signal.short),top:3.1};
+    if (place([target.kind,row?Math.round(target.long/3.4):2],target,4)) note(target.kind);
+  }
   // An observed beam has a location and direction that the composite can
   // accommodate on a large pad. On small pads the composite has first claim.
   const observedRow=()=>beam && place(['swing',Math.max(1,Math.min(4,Math.round(beam.long/3.4)))],beam,1);
@@ -235,7 +246,7 @@ export function planPlayground(obs) {
   const main=hints.find(b=>b!==beam && b.area>=10 && b.short>=2.5);
   // Swings alone are rare. The set may stand under the trees, where the survey could not see it, or have come after the survey;
   // and on a large ground with swings a lone climber is not the whole of it.
-  const hidden=told && counts.swing && !survey.canopies.length && (main || survey.shade>.12 || used>=LARGE);
+  const hidden=!obs.beds && told && counts.swing && !survey.canopies.length && (main || survey.shade>.12 || used>=LARGE);
   if (!placed.some(p=>p.structure && (!hidden || used<LARGE || p.hu*p.hv*4>=SET)) && (placed.length<groups || hidden)) {
     const n=main?Math.min(decks+1,Math.max(2,Math.round(main.area/8)),7):decks;
     if (main && place(['structure',n],main,3) || place(['structure',decks])) note('structure');
@@ -344,6 +355,6 @@ export function planPlayground(obs) {
   }
   for (const q of zones.length?cut(shape,...zones):[shape]) regions.push({kind:'playground',...q,finish:obs.finish});
   const style=looseFill(obs.finish)?'timber':'curb';
-  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:[{ring,style,access}],
+  return {kind:'playground',id:obs.id,regions,paint:[],pieces,fences,borders:obs.beds?obs.beds.map(b=>({ring:b.outer,style:'timber',access})):[{ring,style,access}],
     scheme,placed,counts,level:true,outline:shape,home:obs.home};
 }
