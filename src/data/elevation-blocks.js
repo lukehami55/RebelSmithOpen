@@ -176,6 +176,14 @@ export class ElevationBlocks {
     return Promise.all(jobs);
   }
 
+  /** Blocks under places [x,z], each with what blends into it there: {all, done}, all filled as they arrive, done once none is to come. */
+  under(places,origin,signal,allow=false) {
+    const keys=new Map(),span=v=>Math.floor(v/DEM_BLOCK);
+    for (const [x,z] of places) for (let bz=span(z-DEM_PAD);bz<=span(z+DEM_PAD);bz++) for (let bx=span(x-DEM_PAD);bx<=span(x+DEM_PAD);bx++) keys.set(`${bx},${bz}`,[bx,bz]);
+    const all=[];
+    return {all,done:Promise.all([...keys.values()].map(([bx,bz])=>this.block(bx,bz,origin,signal,allow).then(b=>{all.push(b);},()=>{})))};
+  }
+
   /** {heights, source, errors, missing} on the shared lattice over a window. */
   async window(bounds,origin,side,signal,allow=false) {
     const blocks=await this.cover(bounds,origin,signal,allow);

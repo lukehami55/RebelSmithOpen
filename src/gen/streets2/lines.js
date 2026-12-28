@@ -54,7 +54,8 @@ export function specLines(edge,spec=edge.laneSpec) {
     const a=spec[i-1],b=spec[i],at=a.to;
     if (a.kind==='lane' && b.kind==='lane') {
       if (a.dir===b.dir) line('lane',at,WHITE,only(a)!==only(b)?'solid':'dash',false);
-      else if (centre==='dash') line('centre',at,YELLOW,'dash');
+      // Where one direction may not pass its side is solid, both where neither may (roads/passing.js; painted by sections.js paintLines).
+      else if (centre==='dash') {line('centre',at,YELLOW,'dash');if (edge.passing) out.at(-1).passing=edge.passing;}
       else for (const o of [-NARROW,NARROW]) line('middle',at+o,YELLOW,'solid');
     } else if (a.kind==='lane' && b.bay || a.bay && b.kind==='lane') {
       // A left-turn bay used one way (roads/sides.js bayOf): a solid white line keeps it from the through lanes it serves (its first

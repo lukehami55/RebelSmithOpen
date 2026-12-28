@@ -352,7 +352,7 @@ export function createPlayerCar(scene,assets) {
       return out;
     };
     const front0=CAR.half[2]+.12,worn=(m,glass)=>{
-      const hide=/^(Interior [12]|Cloth)$/.test(m.name)?1:m.name==='Interior 3 Carmine'?2:0;
+      const hide=/^(Interior 1|Cloth)$/.test(m.name)?1:m.name==='Interior 3 Carmine'?2:m.name==='Interior 2'?3:0;
       const reflect=glass || /^Paint/i.test(m.name),soiled=reflect && !glass || m===inserts?.material;
       m.onBeforeCompile=s=>{
         s.uniforms.uWear=uWear;s.uniforms.uSoil=uSoil;s.uniforms.uDamp=env.uWet;s.uniforms.uGlow=uGlow;s.uniforms.uDay=uDay;s.uniforms.uDash={value:new THREE.Vector3(eye.x,eye.y-.1+CAR.cg,eye.z+.62)};
@@ -365,7 +365,7 @@ export function createPlayerCar(scene,assets) {
             .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${DROPS_ON}`);
           if (/^Paint 2/i.test(m.name)) s.fragmentShader=s.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\n${TWILL}`);
         }
-        if (hide) s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${NAP}`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>\n${hideOf(hide)}`).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nonPerturbedNormal,napOn));');
+        if (hide) s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${NAP}`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>\n${hideOf(hide)}`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>\n${hide===3?'':'normal=normalize(mix(normal,nonPerturbedNormal,napOn));'}`);
         if (lamps.brake.includes(m)) {
           // Split the high stop pair from the bumper running lights in
           // body space. Both use the same material and draw submission.
