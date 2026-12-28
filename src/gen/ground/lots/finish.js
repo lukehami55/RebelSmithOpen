@@ -24,12 +24,12 @@ export function chooseLots(lots,tile,loose=looseLots(tile)) {
   const gravel=loose.gravel.length?intersect(lots,subtract(loose.gravel,dirt)):[];
   if (gravel.length || dirt.length) lots=subtract(lots,gravel,dirt);
   if (!lots.length) return {asphalt:lots,concrete:[],gravel,dirt};
-  const mapped=[...tile.vectors.parking,...(tile.lotRead?.pads ?? [])].filter(lot=>overlaps(lot.box,tile.bounds,8)),kept=paleCourts(tile,mapped),poured=new Set(kept.lots);
-  const pale=[polygonRegion(planService(tile).forecourts),...paleWays(tile),kept.courts],ev=evidenceOf(tile);
+  const mapped=[...tile.vectors.parking,...(tile.lotRead?.pads ?? [])].filter(lot=>overlaps(lot.box,tile.bounds,8)),kept=paleCourts(tile,mapped),poured=new Set(kept.lots),ways=paleWays(tile);
+  const pale=[polygonRegion(planService(tile).forecourts),...ways,kept.courts],ev=evidenceOf(tile);
   for (const lot of mapped) if (concrete(lot,ev,tile,poured.has(lot))) pale.push(polygonRegion([lot]));
   // A yard and the way into it are poured in one: no strip a car's width across stays black between them.
   let all=union(...pale.filter(r=>r.length));
-  if (kept.courts.length) all=offset(offset(all,2.2),-2.2);
+  if (kept.courts.length || ways.length) all=offset(offset(all,2.2),-2.2);
   const found=all.length?intersect(intersect(all,lots),rectRegion(tile.bounds)):[];
   return {asphalt:found.length?subtract(lots,found):lots,concrete:found,gravel,dirt};
 }

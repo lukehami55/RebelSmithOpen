@@ -93,3 +93,8 @@ test('a walk nobody tagged is laid like the walks about it where one make clearl
   const pale=(x,z,out)=>{for (let i=0;i<3;i++) out[i]=PALE[i];return out;};
   assert.ok(laidAt([...three,at(undefined,4,90)],90,{color:pale,ndvi:()=>-.1})<1);
 });
+
+test('a campus with a lot and no unmapped paving keeps its walks as they are',()=>{
+  const {tile,given}=site(()=>PALE);
+  for (const hard of [null,{asphalt:[],concrete:[],all:[]}]) assert.equal(area(footPaving(tile,{...given,hard}).walk),area(given.walk));
+});

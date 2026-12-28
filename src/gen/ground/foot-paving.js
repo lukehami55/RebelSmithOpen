@@ -114,7 +114,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
   if (!imagery) return {walk,laid:[]};
   const read=reader(tile),bricked=brickField(tile,read),walks=laidWalks(tile,read,bricked,webs),floors={brick:[],pavers:[]};
   let whole=walk;
-  const open=hard && clip.joined(hard.asphalt ?? [],hard.concrete ?? []),place=open?.length || cars[0]?.length?placesOf(v,padded):null;
+  const open=hard?clip.joined(hard.asphalt ?? [],hard.concrete ?? []):[],place=open.length || cars[0]?.length?placesOf(v,padded):null;
   if (place) {
     const {cols:C,rows:R,bounds:[w,n]}=place,size=C*R,fill=list=>{const g=createGrid(padded,STEP,Uint8Array);for (const r of list) if (r?.length) fillRegion(g,r,1);return g;};
     const area=fill([open]),road=fill(streets),foot=fill([walk]),drive=fill(cars),lot=fill([cars[0]]),sums=()=>new Float32Array(size),lit=sums(),L=sums(),W=sums(),D=sums(),yn=sums(),yl=sums(),rl=sums(),rn=sums(),wl=sums(),wn=sums();
