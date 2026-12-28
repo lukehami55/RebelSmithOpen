@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,useOfName,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd} from './campus.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
 import {heightOf} from '../../data/building-footprints.js';
@@ -129,6 +129,11 @@ test('a height a model guessed gives way to counted floors, and is raised where 
   assert.equal(unseenHeight('class',{height:11,levels:3,area:1900}),11);
   assert.equal(unseenHeight('class',{height:40,levels:4,area:1900}),0);
   assert.equal(unseenHeight('class',{levels:4}),0);
+});
+test('old narrow halls nobody surveyed mostly have steep roofs, broad, tall and later ones flat',()=>{
+  const share=(use,age,wid,n)=>Array.from({length:70},(_,roll)=>unseenRoof(use,age,{wid,roll},n)).filter(Boolean).length/70;
+  assert.ok(share('hall','old',15,3)>.6 && share('class','old',18,3)>.4);
+  assert.equal(share('hall','mid',15,3)+share('class','old',30,3)+share('hall','old',15,7)+share('union','old',15,2),0);
 });
 test('ten metres a floor is a height nobody measured',()=>{
   assert.equal(heightOf(40,4),0);assert.equal(heightOf(10,1),10);assert.equal(heightOf(13.2,4),13.2);

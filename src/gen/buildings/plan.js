@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -638,7 +638,11 @@ function readCampus(r,tile) {
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   const height=obs?.good?obs.flat?f.height:obs.eave:guess;
   Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels));
-  if (!obs?.good) f.height=c.h;
+  if (!obs?.good) {
+    f.height=c.h;
+    const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);
+    if (form) {r.b={...r.b,roofShape:form,height:0};c.slope=.62;}
+  }
   // A walk that ends at a wall marks the door, and with it the front.
   const way=walkEnd(r.reg.ring,tile.vectors.paths);
   if (way) {
