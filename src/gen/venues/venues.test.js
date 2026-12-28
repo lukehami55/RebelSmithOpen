@@ -6,7 +6,7 @@ import {venueClaims,venuesOf} from './find.js';
 import {readVenue} from './read.js';
 import {buildVenues} from './build.js';
 import {planRecreation} from '../recreation/plan.js';
-import {makeFrame} from '../recreation/geometry.js';
+import {insideShape,makeFrame} from '../recreation/geometry.js';
 
 const rect=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],box=r=>[Math.min(...r.map(q=>q[0])),Math.min(...r.map(q=>q[1])),Math.max(...r.map(q=>q[0])),Math.max(...r.map(q=>q[1]))];
 const size=r=>Math.abs(r.reduce((s,[x,z],i)=>{const [a,b]=r[(i+1)%r.length];return s+x*b-a*z;},0)/2);
@@ -89,4 +89,11 @@ test('a field with stands of its own gives up the small bleachers and masts; the
     return planRecreation({...none,fields:[f]},tile).recipes.flatMap(r=>r.pieces ?? []).filter(p=>/bleacher|lightPole|grandstand/.test(p.kind)).length;
   };
   for (const sport of ['football','soccer']) {assert.equal(plan([stand('n',rect(80,70,180,94))],sport),0,sport);assert.ok(plan([],sport)>0,sport);}
+});
+test('a ballpark has its warning track between lawn and seats, on neither, and only where there are seats',()=>{
+  const lawn=rect(75,75,185,185),north=stand('n',rect(70,40,190,69)),stands=[north],tile={...world(stands),origin:{x:0,z:0},padded:[-8,-8,264,264]},pitch={id:'p',sport:'baseball',outer:lawn,box:box(lawn)};
+  Object.assign(tile.vectors,{pitches:[pitch],nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],playgrounds:[],pools:[],buildings:[],courts:[],decks:[],floodlights:[],land:[]});tile.rawHeight=tile.height;
+  const obs={home:[80,80],bx:Math.SQRT1_2,bz:Math.SQRT1_2,base:27.4,arc:29,foul:2,grass:true,sure:true},plan=planRecreation({pads:[],diamonds:[{obs,pitch}],tracks:[],fields:[],playgrounds:[],pools:[],rinks:[],skates:[]},tile),soil=plan.recipes.find(r=>r.kind==='diamond').regions;
+  const on=(x,z)=>soil.filter(g=>insideShape(x,z,g)).length;
+  assert.equal(on(130,72),1);assert.equal(on(130,180),0);assert.equal(on(130,188),0);
 });
