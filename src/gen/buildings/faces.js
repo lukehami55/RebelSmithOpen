@@ -78,6 +78,22 @@ const straight=(a,b)=>{
   return on(a.t0,b.t1,a.t1,b.t0) && (a.ground || on(a.b0,b.b1,a.b1,b.b0));
 };
 
+/** The stretch [s0,s1] of a face that is wall from y0 up to y1 all along, about s or nearest to it; null where there is none. */
+export function stretch(face,s,y0,y1) {
+  const out=[];
+  for (const q of face.spans) {
+    if (!q.ground && Math.max(q.b0,q.b1)>y0+.02) continue;
+    let {s0,s1}=q;
+    // Under a slope only the part that is high enough.
+    if (Math.max(q.t0,q.t1)<y1) continue;
+    if (q.t0<y1) s0+=(s1-s0)*(y1-q.t0)/(q.t1-q.t0);else if (q.t1<y1) s1=s0+(s1-s0)*(q.t0-y1)/(q.t0-q.t1);
+    const last=out.at(-1);
+    if (last && Math.abs(last[1]-s0)<1e-3) last[1]=s1;else out.push([s0,s1]);
+  }
+  const off=([a,b])=>Math.max(a-s,0,s-b);
+  return out.sort((a,b)=>off(a)-off(b))[0] ?? null;
+}
+
 /** Contiguous ground runs of a face, for laying out openings: {s0,s1,topAt(s),botAt(s)}. */
 export function runs(face,wantGround=true) {
   const out=[];

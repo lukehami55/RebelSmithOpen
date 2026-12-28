@@ -332,12 +332,21 @@ function wildOf(palette,height,random) {
   const species=weighted(random,palette.wild);
   return species==='juniperus' && height>15?palette.wild.find(([s])=>/pine|loblolly|shortleaf|douglas|ponderosa/.test(s))?.[0] ?? species:species;
 }
-/** Species for a crown. context: {needles: the crown's own evidence as log odds (kind.js), else conifer 0..1 likelihood, stand: known share of conifers in this wood, wooded, radius, slim (measured height over radius), height (measured, or null), street (planted by a street), noPalm (the map names it otherwise), town (houses about: a grove in it is planted as much as grown), grown (nobody planted it, though it stands in the open: a fencerow, a road bank), random} */
-export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wooded=false,wet=false,radius=3,slim=0,height=null,street=false,noPalm=false,town=false,grown=false,leafType,random}) {
+const CONES=new Set(['spruce','fir']),COLUMNS=new Set(['cypress']);
+/** A list of conifers weighed by what the survey says of the crown: its form (cone: kind.js coneOf) and a height that not all of them reach. */
+function shaped(list,cone,height,radius) {
+  if (!cone && !(height>0)) return list;
+  return list.map(([s,w])=>{
+    const [form,,,,most]=SPECIES[s],tilt=PINES.has(form)?-1:CONES.has(form)?1:0;
+    return [s,w*Math.exp(cone*tilt)*(height>most*.85?.06:1)*(COLUMNS.has(form) && radius>1.9?.15:1)];
+  });
+}
+/** Species for a crown. context: {cone: odds of a cone over a round head among conifers (kind.js), needles: the crown's own evidence as log odds (kind.js), else conifer 0..1 likelihood, stand: known share of conifers in this wood, wooded, radius, slim (measured height over radius), height (measured, or null), street (planted by a street), noPalm (the map names it otherwise), town (houses about: a grove in it is planted as much as grown), grown (nobody planted it, though it stands in the open: a fencerow, a road bank), random} */
+export function chooseSpecies(palette,{cone=0,conifer=null,needles=null,stand=null,wooded=false,wet=false,radius=3,slim=0,height=null,street=false,noPalm=false,town=false,grown=false,leafType,random}) {
   // A recorded leaf class outranks spectral colour. A dark broadleaf
   // street tree should not become a conifer in the shade of an office.
   if (leafType==='palm' && !palette.excludePalms) return palette.palms?.length?palmOf(palette.palms,height,random):speciesOfTaxon('palm',palette);
-  if (leafType==='needleleaved') return (wooded || grown) && palette.wild?wildOf(palette,height,random):weighted(random,palette.conifer);
+  if (leafType==='needleleaved') return (wooded || grown) && palette.wild?wildOf(palette,height,random):weighted(random,shaped(palette.conifer,cone,height,radius));
   if (leafType==='broadleaved') {
     if (!wooded && !grown && radius<2.2) {
       const small=weighted(random,palette.small);
@@ -360,16 +369,16 @@ export function chooseSpecies(palette,{conifer=null,needles=null,stand=null,wood
     const evergreen=random()<(needles!=null?coniferChance(stand,needles):stand+(conifer==null?0:(conifer-.5)*3*stand*(1-stand)));
     // A wood the map calls needleleaved (stand 1) has no oaks among its evergreens.
     if (evergreen && palette.leafy && stand<1 && random()<palette.leafy) return weighted(random,palette.woods.filter(([s])=>evergreenLeaf(s)));
-    return evergreen && wooded && palette.wild?wildOf(palette,height,random):weighted(random,evergreen?palette.conifer:wooded?palette.woods:palette.broad);
+    return evergreen && wooded && palette.wild?wildOf(palette,height,random):weighted(random,evergreen?shaped(palette.conifer,cone,height,radius):wooded?palette.woods:palette.broad);
   }
   // Imagery decides between leaf types, with the region's usual share as prior.
   const prior=wooded && !town?palette.natural ?? palette.conifers:palette.conifers;
   // A crown must read clearly coniferous: shade and wet leaves darken broadleaf crowns too.
   const lean=conifer==null?0:conifer>.64?conifer-.64:Math.min(0,conifer-.5);
-  const p=needles!=null?coniferChance(prior,needles-(wooded?0:UNSURE)):conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
+  const p=needles!=null?coniferChance(prior,needles-(wooded || cone>0?0:UNSURE)):conifer==null?prior:Math.max(0,Math.min(.97,prior+lean*1.8*Math.sqrt(prior*4+.06)-(radius>4.6 && lean<=.1?.35:0)));
   // What people plant (blue spruce, arborvitae) stays out of the woods.
   // A broad crown is seldom a conifer, unless the evidence says so plainly (old pines are broad).
-  if ((needles!=null || radius<4.9 || lean>.1) && random()<p) return (wooded || grown) && palette.wild?wildOf(palette,height,random):weighted(random,palette.conifer);
+  if ((needles!=null || radius<4.9 || lean>.1) && random()<p) return (wooded || grown) && palette.wild?wildOf(palette,height,random):weighted(random,shaped(palette.conifer,cone,height,radius));
   if (wooded || grown) return weighted(random,palette.woods);
   if (radius<2.2 && random()<.75) return weighted(random,palette.small);
   const species=weighted(random,palette.broad);

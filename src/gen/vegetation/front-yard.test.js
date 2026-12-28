@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {regionAt} from '../../core/region.js';
 import {planFrontYards,rowOf} from './front-yard.js';
 import {FORM_SIZE} from './species.js';
+import {planHomeFront} from './foundation.js';
 
 // A street with its walk along z=100..112, homes fourteen metres back from it, their drives beside them.
 const homes=Array.from({length:12},(_,k)=>({cx:20+k*18,cz:77,ring:[[13+k*18,72],[27+k*18,72],[27+k*18,82],[13+k*18,82]]}));
@@ -41,4 +42,19 @@ test('the gutter along a wall is no hedge, and a hedge before windows stays unde
   assert.equal(row(23).length,0);
   const low=row(13);
   assert.ok(low.length>5 && low.every(p=>p[3].sy*FORM_SIZE.hedge[0]<1.05));
+});
+test('shrubs before low windows end at the sill or stay away, however low it is',()=>{
+  const places=[regionAt(40,-83),regionAt(33,-84),regionAt(28,-81),regionAt(37,-122)],top=(q,sill)=>q[3].sy*(FORM_SIZE[q[0]]?.[0] ?? 0)>Math.max(.45,sill)*1.6;
+  const planted=(sill,region,dx,year)=>{
+    const out=[],home={cx:60+dx,cz:77},ring=[[53+dx,72],[67+dx,72],[67+dx,82],[53+dx,82]],b={id:'a',box:[53+dx,72,67+dx,82],area:140,outer:ring};
+    const t={bounds:[0,0,256,256],region,surfaceAt:null,origin:null,housing:{at:()=>({year})},buildingPlan:{byId:new Map([['a',{id:'a',kind:'house',reg:{ring,...home}}]])}};
+    planHomeFront(t,{free:()=>true,open:()=>true,roofAt:()=>9,sill:()=>sill},b,(form,x,z,o)=>out.push([form,x,z,o]),[],{id:'a',door:{x:60+dx,z:82,dirX:0,dirZ:1}},()=>null);
+    return out;
+  };
+  let bare=0,low=0;
+  for (const region of places) for (let k=0;k<40;k++) for (const year of [1925,1965,2005]) {
+    bare+=planted(Infinity,region,k*3.7,year).length;
+    for (const sill of [.27,.4,.6,.9]) {const list=planted(sill,region,k*3.7,year);low+=list.length;assert.ok(!list.some(q=>top(q,sill)),`a shrub far above a sill of ${sill}`);}
+  }
+  assert.ok(bare>200 && low>200);
 });
