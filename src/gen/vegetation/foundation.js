@@ -44,7 +44,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
     if (left<=0 || !site.free(x,z,Math.min(.5,r*k*.7),.3)) return false;
     // Before a window it is kept to the sill; what cannot be kept so low gives way to something that grows low.
     const sill=site.sill?.(x,z,r*k*.8) ?? Infinity;
-    if (sill<h*.55) {if (h>.6 && sill>.25) return set(low,x,z,Math.min(1,sill/low[2]),more);if (sill<h*.4) return false;}
+    if (sill<h*.55) {if (form!==low[0] && h>.6 && sill>.25) return set(low,x,z,Math.min(1,sill/low[2]),more);if (sill<h*.4) return false;}
     left--;
     const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1))*(h>.6?lush*(1+loose*(random()-.42)):1),wide=h>.6?Math.sqrt(lush):1,most=hand==='clipped'?.95:hand==='layered'?1.15:9; // shorn under the sill
     put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:Math.min(h*c,Math.max(most,h),Math.max(.25,sill))/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
