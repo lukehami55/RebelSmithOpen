@@ -8,7 +8,7 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26,STREAK='16.';
+export const STEPS=26,STREAK='12.';
 /** How far the stones tip the film, in radians (the spread of their slopes), and how many ways of it are read. */
 export const TIP=.095,WAYS=10;
 const SHADER=/* glsl */`
@@ -124,11 +124,13 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   // down far more than sideways. So the light is gathered from the mirrored point down past the
   // horizon: headlamps burn lower than the eye.
   if (smNight>.01) {
-    float low=smSee(p+level*4000.).y-.055,span=clamp(at.y-low,.02,.6),add=0.;
+    // (Mirrored as if it were far off, whatever the ray met: a streak that asked would break wherever two neighbours met different things.)
+    vec2 from=smSee(p+r*4000.);
+    float low=smSee(p+level*4000.).y-.055,span=clamp(from.y-low,.02,.6);
     vec3 streak=vec3(0.);
-    for (int i=0;i<18;i++) {
-      float f=(float(i)+jitter)/18.,o=(f*f*1.12-.12*(1.-f)*(1.-f))*span;
-      vec2 q=vec2(at.x,at.y-o);
+    for (int i=0;i<24;i++) {
+      float f=(float(i)+jitter)/24.,o=(f*f*1.12-.12*(1.-f)*(1.-f))*span;
+      vec2 q=vec2(from.x,from.y-o);
       if (q.y<1.) streak+=texture2D(smGlow,q).rgb*exp(-4.*max(0.,o))*(f+.1)*span;
     }
     thrown+=min(streak*smNight*${STREAK},vec3(6.))*max(shine,part);
