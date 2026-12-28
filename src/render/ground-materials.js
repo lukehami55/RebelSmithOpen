@@ -901,8 +901,8 @@ export const stonePale=(dry,close='')=>`{
 /** Distant paving under the street camera, as light as `toned` makes it here. A strip has only its colour to say what it is: grey is tar or, paler,
  *  concrete; gravel is warmer, earth more so (both in the region's colours, as the tiles' yards), and a painted court has a colour. pal: that palette. */
 export const farToned=`{float k=diffuseColor.b/max(1e-3,diffuseColor.r);
-  if (k>.45 && k<.86 && diffuseColor.g<diffuseColor.r) diffuseColor.rgb=mix(diffuseColor.rgb,k>.7?mix(pal[5]*.89,pal[4]*1.1,.2)*.97:mix(pal[4],pal[5]*.8,.12)*.98,smoothstep(.45,.5,k)*(1.-smoothstep(.82,.86,k)));
-  diffuseColor.rgb*=mix(1.,mix(${tone.road.toFixed(3)},${tone.concrete.toFixed(3)},smoothstep(.2,.29,diffuseColor.r)),smoothstep(.82,.88,k)*(1.-smoothstep(1.,1.1,k)));}`;
+  if (k>.45 && k<.86 && diffuseColor.r<.25 && diffuseColor.g<diffuseColor.r) diffuseColor.rgb=mix(diffuseColor.rgb,k>.7?mix(pal[5]*.89,pal[4]*1.1,.2)*.97:mix(pal[4],pal[5]*.8,.12)*.98,smoothstep(.45,.5,k)*(1.-smoothstep(.82,.86,k)));
+  diffuseColor.rgb*=mix(1.,mix(${tone.road.toFixed(3)},${tone.concrete.toFixed(3)},smoothstep(.2,.27,diffuseColor.r)),smoothstep(.82,.88,k+(diffuseColor.r>.25?.1:0.))*(1.-smoothstep(1.,1.1,k)));}`;
 /** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
 const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {

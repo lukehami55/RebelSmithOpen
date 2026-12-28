@@ -11,7 +11,9 @@ import {hillsides} from './hillside.js';
 import {believable,beyondVerge} from './hard-shape.js';
 
 // REACH: cells round about whose ground decides the make of one, as far as the near tiles look (hard.js), whose other limits stand here too, in metres.
-const REACH=11,STEP=2,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,AREA=8,LEAST=500,TONE=[null,[.31,.305,.29],[.22,.205,.18],[.2,.15,.1]],LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
+/** The tiles' yard concrete, stains and cement on the whole (render/ground-materials.js apron). */
+export const YARD_CONCRETE=[.278,.26,.222];
+const REACH=11,STEP=2,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,AREA=8,LEAST=500,TONE=[null,YARD_CONCRETE,[.22,.205,.18],[.2,.15,.1]],LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /** tile: {imagery (photograph or mosaic), rawHeight, groundTone, vectors, region, evidence}; taken(x,z): 1 what is no yard, 2 streets and lots, 3 streets. shade(x,z) -> asphalt rgb. Judged and
  *  cleaned by the rules of the near tiles, so that a yard keeps its outline when its tile comes; only their finest scraps are left out. */

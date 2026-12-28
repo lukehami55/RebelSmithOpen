@@ -32,7 +32,7 @@ import {FALLBACK} from './water/tone.js';
 import {waterField} from './water/field.js';
 import {farWater} from './water/far.js';
 import {wetAt} from './water/around.js';
-import {farHard} from './ground/hard-far.js';
+import {YARD_CONCRETE,farHard} from './ground/hard-far.js';
 import {dropLots} from './ground/hillside.js';
 import {rockCountry} from './rock/country.js';
 import {readBody} from './water/bodies.js';
@@ -294,7 +294,7 @@ export function terrain(level,bounds,heightAt,relief,sink) {
 }
 
 // Kinds of ground in the distant strips, told apart by how red they are (render/ground-materials.js farToned).
-const PALE=[.31,.305,.29],GRAVEL=[.22,.205,.18],EARTH=[.2,.15,.1];
+const GRAVEL=[.22,.205,.18],EARTH=[.2,.15,.1];
 // Streets, lots and courts as flat strips in the colours the near field gives them.
 function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const position=[],shade=[],index=[],{evidence,groundTone}=tile,q={},q3=[0,0,0],middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
@@ -329,7 +329,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
     // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
-    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:evidence && concrete(p,evidence,tile)?PALE:null;
+    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
     const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
