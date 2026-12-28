@@ -106,17 +106,18 @@ const SEAM=[.095,.46,.46]; // height at the inner end, where that is, rise per m
 export const seamAt=x=>SEAM[0]+(Math.abs(x)-SEAM[1])*SEAM[2];
 
 /** Suede over the dash and the seats, smooth hide under a seam with a coloured piping and two rows of stitches: near to, the nap of
- *  suede lies in clouds a hand across and it is brighter at a glancing look. Only from inside. kind: 1 all suede, 2 the seam decides. */
+ *  suede lies in clouds a hand across and it is brighter at a glancing look. The clouds stay faint: strong ones are stains.
+ *  Only from inside. kind: 1 all suede, 2 the seam decides, 3 suede that keeps the ribs sewn into it (the middle of the seats). */
 export const hideOf=kind=>/* glsl */`
 float napOn=0.;
 if (uGlow>0.) {
   float over=vWearAt.y-${CAR.cg}-(${SEAM[0]}+(abs(vWearAt.x)-${SEAM[1]})*${SEAM[2]}),wing=step(.88,vWearAt.z)*step(.40,abs(vWearAt.x)),px=length(fwidth(vWearAt))*.6;
-  napOn=${kind===1?'1.':'wing*smoothstep(-px,px,over)'};
-  float cloud=nap(vWearAt*19.)*.5+nap(vWearAt*47.+9.)*.32+nap(vWearAt*vec3(420.,420.,420.))*.18*(1.-smoothstep(.0008,.003,px));
+  napOn=${kind!==2?'1.':'wing*smoothstep(-px,px,over)'};
+  float cloud=(nap(vWearAt*19.)-.5)*.2+(nap(vWearAt*47.+9.)-.5)*.13+(nap(vWearAt*420.)-.5)*.4*(1.-smoothstep(.0008,.003,px));
   float glance=1.-abs(dot(normalize(vNormal),normalize(vViewPosition)));
-  diffuseColor.rgb*=mix(1.,(.80+1.65*cloud)*(1.+1.1*glance*glance),napOn);
+  diffuseColor.rgb*=mix(1.,(1.6+cloud)*(1.+1.1*glance*glance),napOn);
   roughnessFactor=mix(roughnessFactor,.97,napOn);
-  ${kind===1?'':`if (wing>0.) {
+  ${kind!==2?'':`if (wing>0.) {
     diffuseColor.rgb*=mix(.62,1.,napOn);
     roughnessFactor=mix(.40,roughnessFactor,napOn);
     float w=max(px,.0004),line=smoothstep(.0015+w,.0015-w,abs(over)),fold=smoothstep(.0052,.0015,abs(over))*(1.-line);
