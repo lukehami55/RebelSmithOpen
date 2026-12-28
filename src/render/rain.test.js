@@ -82,12 +82,13 @@ test('what falls follows the warmth of the day and turns without a jump; the gro
   advance(60,watch);
   const white=w.lying;
   assert.ok(white>.6,`it lies after a minute (${white})`);
+  assert.ok(env.air[1].b>.4,'on the road too, while it comes down');
   day(12);weather.stir();
   advance(8,watch);
   assert.ok(env.uFlakes.value===0 && env.uRain.value>.5,'warm: rain only');
   assert.ok(env.uWet.value>.5);
   advance(30,watch);
-  assert.equal(w.lying,0,'the thaw takes it all');
+  assert.deepEqual([w.lying,env.air[1].b],[0,0],'the thaw takes it all');
   assert.ok(jump<.02,`no step of more than two hundredths a frame (${jump})`);
   weather.set('',true);weather.dispose();setSeason(SUMMER);
 });

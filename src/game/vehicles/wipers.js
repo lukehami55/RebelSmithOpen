@@ -64,14 +64,18 @@ export function createWipers(glass,{rubber,black}) {
   const poses=[],HOLD=6; // seconds between strokes in the lightest rain
   let u=0,rest=0,count=0,parked=true;
   return {arms,draw,
-    /** Seen by the glass: where in its stroke (0..2: there and back; above: at rest), and how long the whole round is, both in strokes. */
-    state:{at:0,round:2,on:0},
+    /** Seen by the glass: where in its stroke (0..2: there and back; above: at rest), and how long the whole round is, both in strokes; how fast
+     *  new drops cover what was wiped; how wet the glass is that no blade reaches: it dries in half a minute. */
+    state:{at:0,round:2,on:0,wet:0},
     /** The trim they are first in: `count` corners from its start are theirs. */
     bind(shell) {count=shell.count;},
-    /** fall: how hard it comes down on the glass, 0..1. geometry: the batch. */
-    update(dt,fall,geometry) {
-      const going=fall>.03;
-      this.state.on=going?Math.min(1,this.state.on+dt*2):Math.max(0,this.state.on-dt/8);
+    /** fall: how hard it comes down on the glass, 0..1. geometry: the batch. driven: somebody is at the wheel. */
+    update(dt,fall,geometry,driven=true) {
+      const raining=fall>.03,going=raining && driven;
+      const s=this.state;
+      s.on=raining?Math.min(1,s.on+dt*2):Math.max(0,s.on-dt/2);s.wet=raining?Math.min(1,s.wet+dt*(.15+fall)):Math.max(0,s.wet-dt/30);
+      // Left in the rain, the glass is covered over.
+      if (raining && !driven && parked) {s.at+=dt/STROKE;s.round=1e4;}
       if (!going && parked) return;
       if (poses.length<POSES) {poses.push(draw(new Shell(),poses.length/(POSES-1)));return;} // one a frame
       // Drizzle: a stroke now and then. A downpour: without rest, and quicker.

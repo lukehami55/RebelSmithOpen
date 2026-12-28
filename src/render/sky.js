@@ -455,7 +455,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       sky.hour=env.uHour.value=((next%24)+24)%24;
       lat=latitude;
       const s=sunAt(sky.hour,lat),e=s.elevation,day=smooth(4,17,e),dusk=smooth(-9,-1,e)*(1-smooth(14,30,e));
-      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud),front=env.weather.cloud,{night,contrast,thin}=airState,cover=Math.max(airState.cover,smooth(.6,.8,kind.veil)*night);
+      const snowing=env.weather.snow*Math.min(1,env.weather.fall*1.7); // under falling snow there is no cloud to be seen: one pale grey
+      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud*(1-.45*snowing)),front=env.weather.cloud*(1-.92*snowing),{night,contrast,thin}=airState,cover=Math.max(airState.cover,smooth(.6,.8,kind.veil)*night,.98*snowing);
       // view.air sets the base extinction on entering a biome. Never compound it on repeated time changes.
       if (scene.fog?.isFogExp2) {
         if (scene.fog.density!==appliedDensity) baseDensity=scene.fog.density;
@@ -468,7 +469,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       state.toward=mix(state.toward,EVEN.map(w=>w*.6*LUMA(state.toward)),kind.veil*.85*(1-day));
       // At night low cloud is lit from below, by the town: that is why a wet night in a street is never black.
       const town=env.town.value*night*cover;
-      state.ceiling=EVEN.map((w,k)=>w*.92*LUMA(state.away)+TOWN[k]*town*.028);
+      state.ceiling=EVEN.map((w,k)=>w*(.92+.45*snowing*day)*LUMA(state.away)+TOWN[k]*town*.028);
       turn=Math.atan2(sun.z,sun.x);
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.front.value=front*front;u.lunar.value=luna.strength*(1-cover);

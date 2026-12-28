@@ -16,7 +16,7 @@ const move=(x,target,d)=>x<target?Math.min(target,x+d):Math.max(target,x-d);
 /** Fog a metre at its foot: one sees some two hundred metres. */
 const MIST=.0165;
 /** What rain and flakes take from the view, a metre: a shower little, a snowstorm all but the next houses. */
-export const hazeOf=(rain,flakes)=>.0005*rain+.0034*flakes+.0075*Math.max(0,flakes-.6)/.4;
+export const hazeOf=(rain,flakes)=>.0005*rain+.0048*flakes+.0075*Math.max(0,flakes-.6)/.4;
 /** The sun, the sky's own light and the haze are laid on every frame while the weather turns; the picture surfaces mirror is dear and goes in steps, seconds apart. */
 const MIRROR=.42;
 
@@ -78,6 +78,9 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     else state.lying=move(state.lying,target,dt*(.004+.05*thaw+.07*rain));
     const melting=state.lying<last && thaw>.3?Math.min(1,last*2):0;
     if (state.lying!==last || instant) lie(state.lying);
+    // On the roads too while it comes down; then the plows have them again.
+    const fresh=flakes>0?state.lying*Math.min(1,.45+flakes*.6):0;
+    env.air[1].b=instant?fresh:move(env.air[1].b,fresh,dt*(flakes>0?.05:.015+.08*thaw+.07*rain));
     const wet=Math.max(Math.min(1,rain*1.7),.75*Math.min(1,flakes*1.7)*thaw,melting);
     state.film=move(state.film,wet,step/(wet>state.film?6:35));
     updateWetness();
@@ -107,7 +110,7 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     } else if (owed) {owed=false;since=0;relight(true);}
     lastCloud=state.cloud;
     if (flash || base) shine(flash);
-    awake=changed || owed || !!sky?.turning || !!state.fall || !!state.mist || !!state.shade || !!state.lying || !!state.film || state.cloud!==goal.cloud || state.wind!==goal.wind || thunders(state.mode,tempC) || !!base || goal.fall>0;
+    awake=changed || owed || !!sky?.turning || !!state.fall || !!state.mist || !!state.shade || !!state.lying || !!env.air[1].b || !!state.film || state.cloud!==goal.cloud || state.wind!==goal.wind || thunders(state.mode,tempC) || !!base || goal.fall>0;
   }
   return {
     fall,lightning,

@@ -73,9 +73,8 @@ vec3 beads(vec2 p,float size,float fill,float px) {
 `;
 /** How long ago a blade went over a point of the glass, as the share of the drops that lie there again (wipers.js). */
 export const WIPED=/* glsl */`
-uniform float uFlakes;uniform vec3 uWipe;uniform vec4 uArms[4];
+uniform vec4 uWipe;uniform vec4 uArms[4];
 float wiped(vec3 p) {
-  if (uWipe.z<=0.) return 1.;
   float ago=1e3;
   for (int i=0;i<2;i++) {
     vec4 arm=uArms[i*2],to=uArms[i*2+1];if (to.x<=0.) continue; // hinge x, z, first angle, sweep; foreshortening
@@ -84,19 +83,19 @@ float wiped(vec3 p) {
     float u=acos(1.-2.*a)/3.14159; // the crank is slow at both ends
     ago=min(ago,min(mod(uWipe.x-u,uWipe.y),mod(uWipe.x-2.+u,uWipe.y)));
   }
-  return mix(1.,smoothstep(.02,4.5,ago),uWipe.z);
+  return ago>=1e3?1.:smoothstep(.02,4.5,ago*uWipe.z);
 }
 `;
 export const dropsOn=glass=>/* glsl */`
 {
-  float wet=smoothstep(.12,.6,max(uRain,uDamp))${glass?'*wiped(vWearAt)':''},px=length(fwidth(vWearAt))*.6;
+  float wet=${glass?'uWipe.w*wiped(vWearAt)':'smoothstep(.12,.6,max(uRain,uDamp))'},px=length(fwidth(vWearAt))*.6;
   if (wet>0. && px<.02) {
     vec3 n=normalize(inverseTransformDirection(normal,viewMatrix)*vFacing),a,b;vec2 p;
-    if (n.y>.5) {p=vWearAt.xz;a=vec3(1.,0.,0.);b=vec3(0.,0.,1.);}
+    if (${glass?'abs(n.y)>.3':'n.y>.5'}) {p=vWearAt.xz;a=vec3(1.,0.,0.);b=vec3(0.,0.,1.);}
     else if (abs(n.x)>abs(n.z)) {p=vWearAt.zy*vec2(1.,.72);a=vec3(0.,0.,1.);b=vec3(0.,1.,0.);}
     else {p=vWearAt.xy*vec2(1.,.72);a=vec3(1.,0.,0.);b=vec3(0.,1.,0.);}
     float top=smoothstep(-.1,.5,n.y),fill=wet*mix(.42,.8,top);
-    vec3 d=beads(p,.011,fill,px),e=beads(p+7.3,.026,fill*.55,px),c=beads(p+3.1,.052,fill*.22*top,px);
+    vec3 d=beads(p,${glass?'.0075':'.011'},fill,px),e=beads(p+7.3,${glass?'.015':'.026'},fill*.55,px),c=beads(p+3.1,${glass?'.026':'.052'},fill*.22*top,px);
     vec2 lean=d.xy*(1.-e.z)*(1.-c.z)+e.xy*(1.-c.z)+c.xy*.7;float on=max(d.z,max(e.z,c.z));
     vec3 view=(viewMatrix*vec4(vFacing*(a*lean.x+b*lean.y),0.)).xyz;
     #ifdef USE_CLEARCOAT
@@ -107,7 +106,7 @@ export const dropsOn=glass=>/* glsl */`
     diffuseColor.rgb*=1.-.22*on; // under a drop the paint is a shade deeper
     ${glass?`#ifdef USE_FOG
     // From the seat a drop is a small lens: it shows the street upside down, the sky at its foot.
-    if (uGlow>0.) {totalEmissiveRadiance+=fogColor*on*mix(.12,1.15,smoothstep(.45,-.75,lean.y));diffuseColor.a=mix(diffuseColor.a,.62,on);}
+    if (uGlow>0.) {totalEmissiveRadiance+=fogColor*on*mix(.12,1.15,smoothstep(.45,-.75,lean.y));diffuseColor.a=mix(diffuseColor.a,.5,on);}
     #endif`:''}
   }
 }`;

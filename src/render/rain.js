@@ -6,7 +6,7 @@ import {env} from './environment.js';
 import {KEEP_WET} from './add-light.js';
 import {carried,FIELD,ROWS,SHELTER_GLSL,shelterMap} from './light-field.js';
 
-const DROPS=26000,FLAKES=9500,PUFFS=9,CARS=26;
+const DROPS=26000,FLAKES=26000,PUFFS=9,CARS=26;
 // What is wet under a drop stays wet (add-light.js).
 const OVER={transparent:true,depthWrite:false,fog:false,side:THREE.DoubleSide,forceSinglePass:true,blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneMinusSrcAlphaFactor,...KEEP_WET};
 /** Shared by what falls: drift, how far the wind has carried it (x, z); gust, the wind now, m/s; rush, the eye's own speed: at forty miles an hour rain comes at one. */
@@ -64,7 +64,7 @@ const rain=scene=>cards(scene,'rain',DROPS,/* glsl */`
     opacity*=mix(.35,.8,fract(seed.y*37.))*min(1.,.0058/wide);
     v.xy+=side*position.x*wide*2.;
     streak=uv*2.-1.;
-    tone=about*1.12+lampsAt(p)*.95;
+    tone=about*1.12+lampsAt(p)*.7;
     gl_Position=projectionMatrix*vec4(v,1.);
   }`,/* glsl */`
   varying float opacity;varying vec2 streak;varying vec3 tone;
@@ -81,7 +81,7 @@ const snow=scene=>cards(scene,'snow',FLAKES,/* glsl */`
   ${LIT}
   void main(){
     float close=step(seed.w,.3),fall=mix(.95,1.5,fract(seed.w*13.));
-    vec3 box=mix(vec3(46.,26.,46.),vec3(15.,11.,15.),close);
+    vec3 box=mix(vec3(58.,28.,58.),vec3(18.,12.,18.),close);
     vec3 way=vec3(drift.x,-fall*uTime,drift.y)*vec3(.8,1.,.8);
     float turn=uTime*(.7+seed.x*.9)+seed.z*40.;
     vec3 rel=mod(seed.xyz*box+way+vec3(sin(turn),0.,cos(turn*.83))*.26-cameraPosition,box)-box*.5;
@@ -91,11 +91,11 @@ const snow=scene=>cards(scene,'snow',FLAKES,/* glsl */`
     if(opacity>0.) opacity*=openAt(p);
     if(opacity<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 along=mat3(viewMatrix)*(vec3(gust.x*.8,-fall,gust.y*.8)-rush);
-    // Flakes in clumps, 4 to 11 mm across; far off no thinner than a pixel, and so much fainter.
-    float r=mix(.0021,.0056,pow(fract(seed.x*91.),2.)),least=d*.00105,own=max(r,least);
+    // Flakes in clumps, 6 to 16 mm across; far off no thinner than a pixel, and so much fainter.
+    float r=mix(.003,.008,pow(fract(seed.x*91.),2.)),least=d*.0012,own=max(r,least);
     opacity*=min(1.,r/own*1.25);
     vec2 lead=length(along.xy)>.05?normalize(along.xy):vec2(0.,1.);
-    float smear=length(along.xy)*.0085;
+    float smear=length(along.xy)*.0045;
     vec3 v=mat3(viewMatrix)*rel;
     v.xy+=lead*position.y*2.*(own+smear*.5)+vec2(-lead.y,lead.x)*position.x*2.*own;
     oval=own/(own+smear*.5);

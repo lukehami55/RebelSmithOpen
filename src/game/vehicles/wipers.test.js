@@ -39,7 +39,9 @@ test('the blades sweep the glass, lie on it all the way, and come to rest where 
   const version=pos.version;
   for (let i=0;i<60;i++) wipers.update(1/60,0,geometry);
   assert.equal(pos.version,version);
-  assert.equal(wipers.state.on,0);
+  assert.deepEqual([wipers.state.on,wipers.state.wet>0 && wipers.state.wet<1],[0,true],'the arc stays clear while the rest dries');
+  for (let i=0;i<1800;i++) wipers.update(1/60,0,geometry);
+  assert.equal(wipers.state.wet,0);
 });
 
 test('light rain leaves them at rest between strokes',()=>{

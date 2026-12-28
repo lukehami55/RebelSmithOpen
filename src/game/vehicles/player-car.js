@@ -230,7 +230,7 @@ export function createPlayerCar(scene,assets) {
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,trim=[],hands=true,glass=null,frontPlate=null;
-  const uGlow={value:0},uDay={value:0},uWipe={value:new THREE.Vector3()},uArms={value:[0,1,2,3].map(()=>new THREE.Vector4())};
+  const uGlow={value:0},uDay={value:0},uWipe={value:new THREE.Vector4()},uArms={value:[0,1,2,3].map(()=>new THREE.Vector4())};
   let wipers=null,trims=null;
   function showCabin() {
     if (gloves) gloves.visible=inside && hands;
@@ -332,7 +332,7 @@ export function createPlayerCar(scene,assets) {
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
           s.uniforms.uRain=env.uRain;
-          if (glass) {s.uniforms.uFlakes=env.uFlakes;s.uniforms.uWipe=uWipe;s.uniforms.uArms=uArms;}
+          if (glass) {s.uniforms.uWipe=uWipe;s.uniforms.uArms=uArms;}
           s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying mat3 vFacing;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFacing=mat3(modelMatrix);');
           s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${MIRROR_PARS}${STREET_MIRROR}${DROPS}${glass?WIPED:''}`)
             .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>\n${glass?PANE_MIRROR:LACQUER}`)
@@ -493,8 +493,9 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       for (const m of tyres) m.roughness=.86-.42*wet;
       if (glass) glass.roughness=.05+.06*env.uRain.value;
       if (wipers) {
-        wipers.update(dt,occupied?Math.max(env.weather.localRain,env.weather.localSnow*.7):0,trims.geometry);
-        uWipe.value.set(wipers.state.at,wipers.state.round,wipers.state.on);
+        wipers.update(dt,Math.max(env.weather.localRain,env.weather.localSnow*.7),trims.geometry,occupied);
+        const {at,round,on,wet:drops}=wipers.state;
+        uWipe.value.set(at,round,on,drops);
       }
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
