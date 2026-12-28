@@ -306,7 +306,17 @@ function moving() {
   movers.length=n;
   return movers;
 }
-weather=createWeather({scene,camera,world,sky,plants,movers:moving,calm:reduced(),relight:mirrored=>setHour(sky.hour,mirrored),onThunder:strike=>game.audio.thunder?.(strike)});
+// Cars about the eye that rain can be seen to strike.
+const struck=[];
+function under() {
+  const e=camera.position,own=game.vehicle,s=own.state;
+  struck.length=0;
+  const add=(x,y,z,yaw,{height,length,width})=>{if (struck.length<3 && height && (x-e.x)**2+(z-e.z)**2<196) struck.push({x,y,z,yaw,high:height,long:length,wide:width});};
+  if (own.spec && s) add(s.x,s.y-own.spec.cg,s.z,own.heading(),{height:own.spec.height ?? 1.24,length:own.spec.length ?? 4.6,width:own.spec.width ?? 1.9});
+  for (const c of game.traffic.cars) add(c.x,c.y,c.z,c.yaw,c.spec);
+  return struck;
+}
+weather=createWeather({scene,camera,world,sky,plants,movers:moving,cars:under,calm:reduced(),relight:mirrored=>setHour(sky.hour,mirrored),onThunder:strike=>game.audio.thunder?.(strike)});
 weather.set(settings.weather,true);
 const wildlife=createWildlife({scene,world,env,quality:settings.quality});
 world.plants=plants;

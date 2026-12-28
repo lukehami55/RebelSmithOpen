@@ -65,6 +65,7 @@ export function updateWetness() {
   // What a shower left behind freezes, or lies under the snow, where there is any.
   const film=Math.max(env.weather.film,env.weather.damp*Math.max(0,1-2*env.uSnow.value));
   carried[5].r=env.uWet.value=env.season.thaw+(1-env.season.thaw)*film;
+  env.uPools.value=Math.min(film>0 || env.season.thaw>0?1:0,Math.max(env.weather.pools,.5*Math.min(film,env.weather.damp),.4*env.season.thaw));
 }
 /** Can this phase be drawn with the materials as they are (summer's lean build, or full)? */
 export const seasonReady=next=>canShow(year.at(((next%1)+1)%1));
