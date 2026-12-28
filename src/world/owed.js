@@ -7,7 +7,7 @@ const PAY=20000,LOOK=500,TRIES=3; // ms between tries, and between looks while o
 /** free(): does nothing else want this worker or the services? make(job,signal): the patch, or null while it still lacks something.
  *  keep(job,patch). alone(work): runs it unless another worker is at it. */
 export class Owed {
-  constructor({free,make,keep,alone=alonePaying,later=setTimeout,forget=clearTimeout}) {
+  constructor({free,make,keep,alone=alonePaying,later=(f,ms)=>setTimeout(f,ms),forget=id=>clearTimeout(id)}) {
     Object.assign(this,{free,make,keep,alone,later,forget});
     this.jobs=new Map(); // key -> {job, tries}
     this.timer=null;this.under=null;
