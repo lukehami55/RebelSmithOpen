@@ -28,6 +28,7 @@ import {env} from '../../render/environment.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,hypot2,hypot3,smoothstep} from '../core/math.js';
 import {cascadeVersion,cascadesNow,innermost,perCascade,skipEmpty,sunward} from '../../render/cascades.js';
+import {lays,moves} from '../../render/moving.js';
 
 // Traffic-only two-wheelers have no cabin, doors or four-wheel player
 // suspension. Keep parked packet indices and the garage list unchanged.
@@ -380,6 +381,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   group.name='Vehicles';
   group.matrixAutoUpdate=false;
   scene.add(group);
+  const running=new THREE.Group(); // the shadows of those that move
+  running.matrixAutoUpdate=false;
+  group.add(running);
   const uniforms={uViewer:{value:new THREE.Vector3()},uTime:{value:0}};
   const scaled=(table,factor)=>Object.fromEntries(Object.entries(table).map(([k,b])=>[k,b.map((v,i)=>k==='far' && i>1?v:v<0?v:v*factor)]));
   // The high-quality traffic multiplier would keep full-detail parked
@@ -423,8 +427,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
         shades:!stock&&SHADE_AS[type]?null:[0,1,2].map(s=>instanced(group,proxy(far),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
         shadowOld:instanced(group,proxy(low),proxyMaterial,8,{...stand,persist:false}),
         shadeOld:instanced(group,proxy(far),proxyMaterial,8,{...stand,persist:false}),
+        // Cars that move, for whichever map: near the player the low body, else the far one (render/moving.js).
+        run:stock?null:instanced(running,proxy(low),proxyMaterial,16,{...stand,persist:false,inMap:k=>k<2}),
+        runs:stock?null:SHADE_AS[type]?null:instanced(running,proxy(far),proxyMaterial,32,{...stand,persist:false,inMap:k=>k>0}),
         cast:[[],[],[]],blocks:[[],[],[]],castN:[0,0,0],blockN:[0,0,0]};
-      tierAll.push(t);listsAll.push([t.low,t.far,t.shadow,...t.shades ?? [],t.shadowOld,t.shadeOld].filter(Boolean));
+      tierAll.push(t);listsAll.push([t.low,t.far,t.shadow,...t.shades ?? [],t.run,t.runs,t.shadowOld,t.shadeOld].filter(Boolean));
       return t;
     }
     const stock={};
@@ -445,7 +452,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
     for (const type in traffic) {
       const t=traffic[type];
-      t.far??=traffic[FAR_AS[type]].far;t.shades??=traffic[SHADE_AS[type]].shades;
+      t.far??=traffic[FAR_AS[type]].far;t.shades??=traffic[SHADE_AS[type]].shades;t.runs??=traffic[SHADE_AS[type]].runs;
     }
     const styleOf={};
     letters();
@@ -739,11 +746,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (cell) for (const f of cell.list) if (f.fixed && f.hidden===away && (f.x-x)**2+(f.z-z)**2<r*r) visit(f);
     }
   }
+  /** A car that stood is gone, or stands again: the shadow maps of what stands are told where. Set by the game. */
+  const stood=car=>{const b=car.spec;api.stood?.(car.x,car.y+(b.tall ?? b.height)/2,car.z,Math.hypot(b.front-b.end,b.width)/2+1);};
   const taken=new Set(),spot=(x,z)=>`${Math.round(x*4)},${Math.round(z*4)}`;
   /** Make a parked car its own: it leaves its packet for good and does not come back with its tile. */
   function take(car) {
     if (!car.parked) return car;
     taken.add(spot(car.x,car.z));
+    stood(car);
     const own=add({...car,fixed:false});
     own.wear.set(car.wear);own.home=[car.x,car.z];own.steer=car.steer;
     remove(car);
@@ -751,7 +761,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   }
 
   /** A parked car that was taken stands in its place again. */
-  function putBack(car) {taken.delete(spot(car.x,car.z));cars.add(car);settle(car);}
+  function putBack(car) {stood(car);taken.delete(spot(car.x,car.z));cars.add(car);settle(car);}
 
   // wheelsOf by spec, made once (a spec never changes; pushWheels asked it per near car per frame).
   const axlesOf=new Map();
@@ -966,6 +976,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   const END=bands.far[3],FULL=bands.mid[3];
   /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
   function cast(car,d,map) {
+    if (!car.fixed && rule.shadeKept && live) {goes[goesN++]=car;car.inMap=map;car.away=d;return;}
     const t=car.fixed&&d>=bands.near[3]?tiers[car.type]:traffic[car.type];
     t.cast[map][t.castN[map]++]=car;
   }
@@ -973,6 +984,28 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (map<3 && !shaded(car) && !(car.spec.motorcycle && car.riderPose[2]<0)) cast(car,d,map);
     if (seen) bodies(car,d);
   }
+  /** The cars that move, and throw a shadow: at most MOVERS of them, the nearest. */
+  function castMoving() {
+    if (goesN>MOVERS) {
+      goes.length=goesN;goes.sort((a,b)=>a.away-b.away);goesN=MOVERS;
+    }
+    for (let i=0;i<goesN;i++) {
+      const car=goes[i],t=traffic[car.type],list=car.inMap?t.runs:t.run;
+      list.push(car.matrix,car);
+      cascadesNow(list.sorting.at);
+    }
+  }
+  const MOVERS=320,goes=[];
+  let goesN=0,live=false;
+  // Round the body as drawn, whatever its pitch and roll.
+  const awaying=moves(running,(push,map)=>{
+    for (let i=0;i<goesN;i++) {
+      const car=goes[i],b=car.spec;
+      if (map===2 && !car.inMap) continue;
+      const tall=(b.tall ?? b.height)/2,off=(b.front+b.end)/2,m=car.matrix;
+      push(m[12]+m[4]*tall+m[8]*off,m[13]+m[5]*tall+m[9]*off,m[14]+m[6]*tall+m[10]*off,Math.hypot(b.front-b.end,b.width,tall*2)/2+.35);
+    }
+  },{wide:true});
   /** What one car in the picture draws at distance d from the eye. */
   function bodies(car,d) {
     const t=car.fixed?tiers[car.type]:traffic[car.type],range=car.fixed?bands:driving;
@@ -1164,9 +1197,11 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     budget[0]=budget[1]=20000;
     rebuildSpent=0;
     garages.forEach(atOne);
+    goesN=0;live=lays.on;
     moving.forEach(moveOne);
     // Parked cars by the cell: most are far, behind, or outside every shadow map, and asked of once.
     cells.forEach(cellOne);
+    castMoving();
     for (let i=0;i<tierAll.length;i++) {
       const t=tierAll[i];
       // The nearest map takes the low body; all three take the far one, the nearest only when its sorting is out of date. Whole cells'
@@ -1277,7 +1312,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const cell=cells.get(`${Math.floor(x/SIZE)},${Math.floor(z/SIZE)}`);
     return cell?.list.find(f=>(f.x-x)**2+(f.z-z)**2<.8) ?? null;
   }
-  return {group,tiers,rule,stats,garages,atGarage,add,remove,update,addPacket,
+  const api={group,tiers,rule,stood:null,stats,garages,atGarage,add,remove,update,addPacket,
     /** The tiers made now, while the place is being made, so that their programs are linked with it in the background (main.js). */
     /** Settles once the bodies kept in a file are here, or are known not to come: nothing is drawn, or built, before. */
     loading,prime() {if (!built && settled && PRIME) build();},hourly,parkedAt,parkedNear,get changes() {return changes;},pose,cars,bands,traffic,take,putBack,taken:(x,z)=>taken.has(spot(x,z)),forget:()=>taken.clear(),
@@ -1295,6 +1330,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       contact.dispose();contactMaterial.map.dispose();contactMaterial.dispose();lamps.dispose();scene.remove(group);
       for (const m of [...Object.values(plain),...Object.values(dressed)]) m.dispose();
       for (const k of Object.values(skins)) k.dispose();
-      proxyMaterial.dispose();
+      proxyMaterial.dispose();awaying();
     }};
+  return api;
 }

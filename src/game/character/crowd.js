@@ -10,6 +10,7 @@ import {BODIES,PEOPLE,onto,packed,plainDress,shown} from './wardrobe.js';
 import {ARM_ROWS,EXTRA,bake,bakeOwn} from './motion.js';
 import {LEDGER,Many,createLedger,createRuns} from './many.js';
 import {hypot3} from '../core/math.js';
+import {moves} from '../../render/moving.js';
 import {workHelmet,breathingMask,tornCollar,salvageRig,INFECTED_PARS,INFECTED_SKIN} from './infected.js';
 
 export {PEOPLE};
@@ -87,6 +88,10 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
   const group=new THREE.Group();
   group.name='People';
   scene.add(group);
+  // Whose shadow is drawn this frame: x, y, z, r of each (render/moving.js).
+  const shades=new Float32Array(1024*4);
+  let shaded=0;
+  const standing=moves(group,push=>{for (let i=0;i<shaded;i+=4) push(shades[i],shades[i+1],shades[i+2],shades[i+3]);});
   const uViewer={value:new THREE.Vector3()},sets=new Map();
   const owned=[],strides={};
   let disposed=false;
@@ -361,7 +366,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
       if (!ready) return;
       uViewer.value.copy(camera.position);
       for(const mesh of accessories) mesh.count=0;
-      ledger.begin();for (const t of TIERS) t.begin();cast.begin();carried.begin();
+      ledger.begin();for (const t of TIERS) t.begin();cast.begin();carried.begin();shaded=0;
       for (let i=0;i<people.length;i++) {
         const p=people[i],d=hypot3(p.x-camera.position.x,p.y-camera.position.y,p.z-camera.position.z);
         if (d>BANDS[2][3]) continue;
@@ -393,6 +398,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
         const y=p.y+.9*p.scale,r=2.2*p.scale*(p.brute?1.3:1);
         for (let k=0;k<3;k++) if (d>BANDS[k][0] && d<BANDS[k][3]) TIERS[k].add(who,p.x,y,p.z,r,dress.runs[k]);
         if (p.vanish>.5) continue;
+        if (shaded<shades.length) {shades[shaded++]=p.x;shades[shaded++]=y;shades[shaded++]=p.z;shades[shaded++]=r;}
         if (d<SHADE) {cast.add(who,p.x,y,p.z,r,dress.runs[1]);continue;}
         // As tall as they are, on the figure's own bones.
         const f=sets.get(dress.figure),k=dress.tall;
@@ -407,6 +413,6 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
       for (const mesh of group.children) if (mesh.isBatchedMesh) mesh.visible=mesh.runs.n>0 || mesh.shade?.n>0;
       ledger.done();
     },
-    dispose() {disposed=true;motion?.end();scene.remove(group);owned.forEach(o=>o.dispose());},
+    dispose() {disposed=true;motion?.end();standing();scene.remove(group);owned.forEach(o=>o.dispose());},
   };
 }

@@ -78,6 +78,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const audio=createAudio({enabled:options.audio!==false,world,hour:options.hour});
   const input=createInput(dom,{onGesture:()=>audio.unlock(),onUnlock:()=>askPause(),onLost:()=>askPause('Controller disconnected')});
   const fleet=createFleet(scene,{scale:tier.fleet,cull:options.cull}),beams=createBeams(scene);
+  // A parked car driven off, or one that stands again: only the shadow maps that show it are drawn anew.
+  fleet.stood=(x,y,z,r)=>source.castersNear?.(x,y,z,r);
   const rig=createCameraRig(camera,world);
   if (options.fov) rig.fov=options.fov;
   const burner=createBurner({effects,events});
