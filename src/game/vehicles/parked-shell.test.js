@@ -42,7 +42,7 @@ test('a parked car and traffic share the close bodies and separate beyond them',
   assert.equal(t.mid,road.mid);
   assert.notEqual(t.low,road.low);
   assert.equal(t.low.mesh.material.map,t.far.mesh.material.map);
-  assert.ok(t.shadow.mesh.geometry.index.count<=120);
+  assert.ok(t.shadow.mesh.geometry.index.count<=144); // the plain hull's forty triangles, and up to eight for its roof and dark panes (glass-shadow.js)
   f.remove(car);
   f.add({type:car.type});
   assert.deepEqual(at(31),[1,0,0,0]);

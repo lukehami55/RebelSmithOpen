@@ -29,6 +29,8 @@ import {STRIDE} from '../../core/packets.js';
 import {clamp,damp,hypot2,hypot3,smoothstep} from '../core/math.js';
 import {cascadeVersion,cascadesNow,innermost,perCascade,skipEmpty,sunward} from '../../render/cascades.js';
 import {lays,moves} from '../../render/moving.js';
+import {cabinOf} from './cabin.js';
+import {castingBody,paneDepth} from './glass-shadow.js';
 
 // Traffic-only two-wheelers have no cabin, doors or four-wheel player
 // suspension. Keep parked packet indices and the garage list unchanged.
@@ -145,7 +147,7 @@ function instanced(parent,geometry,material,capacity,{paint=true,castShadow=fals
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.count=0;mesh.visible=false;
     mesh.name='fleet';
-    if (castShadow) {perCascade(mesh,()=>sorting,inMap);skipEmpty(mesh);}
+    if (castShadow) {mesh.customDepthMaterial=paneDepth();perCascade(mesh,()=>sorting,inMap);skipEmpty(mesh);}
     // A stand-in only casts: in the picture itself it would be drawn for nothing (colour and depth are off).
     if (castShadow && !paint) {let held=0;mesh.onBeforeRender=()=>{held=mesh.count;mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=held;};mesh.blank=()=>true;}
     cap=n;
@@ -418,18 +420,18 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   function build() {
     built=true;
     const stand={paint:false,castShadow:true,receiveShadow:false,persist:true},kept={persist:true};
-    const proxy=b=>b.clone().scale(.95,.965,.975).translate(0,.02,0);
+    const proxy=(b,type)=>{const spec=SPECS[type],own=castingBody(b,spec,spec.panes?.length?cabinOf(spec).z-.19:-99);return own.scale(.95,.965,.975).translate(0,.02,0);};
     function tier(type,low,far,stock) {
       const t={
         low:instanced(group,low,stock?painted.low:materialOf(type,'low'),64,kept),
         far:!stock&&FAR_AS[type]?null:instanced(group,far,stock?painted.far:materialOf(type,'far'),128,kept),
-        shadow:instanced(group,proxy(low),proxyMaterial,32,{...stand,inMap:k=>k===0}),
-        shades:!stock&&SHADE_AS[type]?null:[0,1,2].map(s=>instanced(group,proxy(far),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
-        shadowOld:instanced(group,proxy(low),proxyMaterial,8,{...stand,persist:false}),
-        shadeOld:instanced(group,proxy(far),proxyMaterial,8,{...stand,persist:false}),
+        shadow:instanced(group,proxy(low,type),proxyMaterial,32,{...stand,inMap:k=>k===0}),
+        shades:!stock&&SHADE_AS[type]?null:[0,1,2].map(s=>instanced(group,proxy(far,type),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
+        shadowOld:instanced(group,proxy(low,type),proxyMaterial,8,{...stand,persist:false}),
+        shadeOld:instanced(group,proxy(far,type),proxyMaterial,8,{...stand,persist:false}),
         // Cars that move, for whichever map: near the player the low body, else the far one (render/moving.js).
-        run:stock?null:instanced(running,proxy(low),proxyMaterial,16,{...stand,persist:false,inMap:k=>k<2}),
-        runs:stock?null:SHADE_AS[type]?null:instanced(running,proxy(far),proxyMaterial,32,{...stand,persist:false,inMap:k=>k>0}),
+        run:stock?null:instanced(running,proxy(low,type),proxyMaterial,16,{...stand,persist:false,inMap:k=>k<2}),
+        runs:stock?null:SHADE_AS[type]?null:instanced(running,proxy(far,type),proxyMaterial,32,{...stand,persist:false,inMap:k=>k>0}),
         cast:[[],[],[]],blocks:[[],[],[]],castN:[0,0,0],blockN:[0,0,0]};
       tierAll.push(t);listsAll.push([t.low,t.far,t.shadow,...t.shades ?? [],t.run,t.runs,t.shadowOld,t.shadeOld].filter(Boolean));
       return t;

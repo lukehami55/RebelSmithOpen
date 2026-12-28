@@ -16,6 +16,7 @@ import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
 import {bar,pod} from './parts.js';
 import {plateUniforms} from './plates.js';
+import {asPane,paneDepth} from './glass-shadow.js';
 import {Shell,M} from './shell.js';
 import {addGrips,handTurn} from './grips.js';
 
@@ -417,8 +418,8 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
         list.forEach(l=>{if (l!==g) l.dispose();});
         const mesh=new THREE.Mesh(g,m);
         mesh.name=`${name} ${m.name}`;
-        mesh.castShadow=shadow && !/^Glass/.test(m.name);mesh.receiveShadow=true;
-        if (/^Glass/.test(m.name)) mesh.renderOrder=5;
+        mesh.castShadow=shadow;mesh.receiveShadow=true;
+        if (/^Glass/.test(m.name)) {mesh.renderOrder=5;asPane(g);m.shadowSide=THREE.DoubleSide;mesh.customDepthMaterial=paneDepth();}
         owned.push(g);
         if (into===body && lamps.head.includes(m)) bindLenses(g,'head');
         into.add(mesh);
