@@ -106,14 +106,18 @@ export function shareCorners(regions) {
 // either side of it: two pieces that meet then share every vertex along the joint, and no crack opens where heights bend.
 const JOINT=2000,FINE=500;
 /** bent(x,z): says where heights bend within a stride (field.js); there the lattice is four times as fine. It asks only the place, so both sides agree.
- * cell, ox, oz: edges along the lines of this grid are left as they are. */
-function densify(region,bent=null,cell=0,ox=0,oz=0) {
+ * cell, ox, oz, pins: edges along the lines of this grid get the corners of the outline that lie on them (pinsOf), and no others. */
+function densify(region,bent=null,cell=0,ox=0,oz=0,pins=null) {
   return region.map(ring=>{
     const out=[];
     for (let i=0;i<ring.length;i++) {
       const a=ring[i],b=ring[(i+1)%ring.length];
       out.push(a);
-      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) continue;
+      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) {
+        const up=a.X===b.X,[g,h]=up?[a.Y,b.Y]:[a.X,b.X],on=pins.get(pin(up,(a.X+b.X)/2-ox,(a.Y+b.Y)/2-oz,cell))?.filter(v=>(v-g)*(v-h)<0).sort((m,n)=>(m-n)*(h-g));
+        for (const v of on ?? []) if (v!==(up?out.at(-1).Y:out.at(-1).X)) out.push(up?{X:a.X,Y:v}:{X:v,Y:a.Y});
+        continue;
+      }
       // From the lower end, so a joint walked either way gives one set of points.
       const flip=a.X>b.X || a.X===b.X && a.Y>b.Y,p=flip?b:a,q=flip?a:b,cuts=[];
       for (const [u,v] of [['X','Y'],['Y','X']]) {
@@ -131,6 +135,20 @@ function densify(region,bent=null,cell=0,ox=0,oz=0) {
     }
     return out;
   });
+}
+
+const pin=(up,x,y,c)=>(Math.floor(y/c)*65536+Math.floor(x/c))*2+(up?1:0);
+/** Corners of an outline that lie on the lines cells are cut along, inside the tile, by cell side: an outline may run along such a line, and the cell across it must bend there as well. */
+function pinsOf(region,w,n,c,cols,rows) {
+  const pins=new Map(),cells=new Set();
+  for (const ring of region) for (const p of ring) {
+    const x=p.X-w,y=p.Y-n,up=x%c===0;
+    if (up===(y%c===0) || x<=0 || y<=0 || x>=cols*c || y>=rows*c) continue;
+    const key=pin(up,x,y,c),i=Math.floor(x/c),j=Math.floor(y/c),list=pins.get(key);
+    if (list) list.push(up?p.Y:p.X);else pins.set(key,[up?p.Y:p.X]);
+    cells.add(j*cols+i).add(up?j*cols+i-1:(j-1)*cols+i);
+  }
+  return {pins,cells};
 }
 
 /**
@@ -177,13 +195,14 @@ export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
     const x0=w+i*c,z0=n+j*c,a=s.vertex(x0,z0),b=s.vertex(x0+c,z0),d=s.vertex(x0,z0+c),f=s.vertex(x0+c,z0+c);
     s.i.push(a,d,b,b,d,f);
   };
-  const cut=joint && cell>=JOINT/1000;
+  const cut=joint && cell>=JOINT/1000,{pins,cells}=cut?pinsOf(region,w,n,c,cols,rows):{cells:new Set()};
+  const pinned=(i0,j0,i1,j1)=>{if (cells.size) for (let j=j0;j<j1;j++) for (let i=i0;i<i1;i++) if (cells.has(j*cols+i)) return true;return false;};
   const leaf=part=>{
     for (const {outer,holes} of toPolygons(part)) {
       // In whole millimetres from the first corner: what lies on one line does so exactly.
       const flat=[],starts=[],ids=[],rings=[outer,...holes],{X:x0,Y:y0}=outer[0];
-      // Cutting drops the corners of a dead straight edge: they are set again, but not along the cells' own lines, where the next cell has none.
-      for (const ring of cut?densify(rings,bent,c,w,n):rings) {
+      // Cutting drops the corners of a dead straight edge: they are set again, but along the cells' own lines only where the next cell has them too.
+      for (const ring of cut?densify(rings,bent,c,w,n,pins):rings) {
         if (ids.length) starts.push(flat.length/2);
         for (const p of ring) {flat.push(p.X-x0,p.Y-y0);ids.push(s.vertex(p.X,p.Y));}
       }
@@ -210,7 +229,7 @@ export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
     const inside=intersect(part,clip);
     if (!inside.length) return;
     const full=(i1-i0)*(j1-j0)*cell*cell;
-    if (Math.abs(areaOf(inside)-full)<full*1e-6 && inside.length===1 && inside[0].length===4) {
+    if (Math.abs(areaOf(inside)-full)<full*1e-6 && inside.length===1 && inside[0].length===4 && !pinned(i0,j0,i1,j1)) {
       for (let j=j0;j<j1;j++) for (let i=i0;i<i1;i++) quad(i,j);
       return;
     }

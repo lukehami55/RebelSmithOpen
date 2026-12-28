@@ -351,26 +351,28 @@ export function* groundSteps(tile) {
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],[regions.core ?? [],'ground',4,false],
-    [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
+    [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false],
+    // Courts, play surfaces, pool decks, patios and laid walks: one mesh, a finish per region.
+    ...[...regions.flats.filter(g=>g.kind==='flat'),...(regions.laid ?? []).map(l=>({...l,region:clip.intersect(l.region,regions.walk)}))].map(g=>[g.region,'recSurface',4,false,g.finish])];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
   // Every piece of ground is cut out before the first is meshed, so that each edge gets the corners of whatever meets it there.
   const pieces=[];
-  for (const [region,material,cell,level] of layers) {
+  for (const [region,material,cell,level,finish] of layers) {
     const local=slits.length && (material==='street' || material==='gutter')?clip.subtract(within(region),slits):within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
     const parts=(spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).map(part=>finishParts(part,region===hard?.asphalt?null:finishes[material],region===regions.road));
-    pieces.push({region,material,cell,level,rim:{region:local},parts});
+    pieces.push({region,material,cell,level,finish,rim:{region:local},parts});
   }
-  const flatPieces=[...regions.flats.filter(g=>g.kind==='flat'),...(regions.laid ?? []).map(l=>({...l,region:clip.intersect(l.region,regions.walk)}))].map(g=>({region:within(g.region),finish:g.finish}));
-  const all=[...pieces.flatMap(q=>[q.rim,...q.parts.flat()]),...flatPieces],shared=shareCorners(all.map(q=>q.region));
+  const all=pieces.flatMap(q=>[q.rim,...q.parts.flat()]),shared=shareCorners(all.map(q=>q.region));
   all.forEach((q,k)=>{q.region=shared[k];});
   yield;
   const outlines=spanned.map(clip.fromRing),drop={over:(x,z)=>outlines.reduce((v,ring)=>insideRing(ring,x,z)?!v:v,false),to:(x,z,y)=>structures.below(x,z,y)-.03};
   // The faces that close the ground from below: one packet for each material.
   const hems=new Map(),hem=packet=>{if (packet) hems.set(packet.material,[...(hems.get(packet.material) ?? []),packet]);};
-  for (const {region,material,cell,level,rim:{region:local},parts} of pieces) {
-    const laid=[];
+  const flats=[],trackBeds=rails?.reserved?.length?[]:null;
+  for (const {region,material,cell,level,finish,rim:{region:local},parts} of pieces) {
+    const laid=[],face=finish?'ground':material;
     for (const [k,part] of parts.entries()) {
       if (!part.length) continue;
       const packet=partsPacket(part,piece=>{
@@ -381,25 +383,22 @@ export function* groundSteps(tile) {
       },stony);
       if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
-      push(packet);
       if (packet) laid.push(packet);
+      if (!finish) push(packet);
+      else if (packet) {
+        if (trackBeds && (finish==='concrete' || finish==='turf-green')) trackBeds.push(packet);
+        flats.push(Object.assign(packet,surfaceAttributes(finish,packet.position.length/3,.4,packet.position)));
+        continue;
+      }
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
     // Beside and before a deck the ground falls away beneath it: that step has a face of its own.
-    if (parts.length>1) for (const {region:piece} of parts[0]) hem(skirtPacket(piece,bounds,cell,material,field,{roadway:level,fall:drop}));
+    if (parts.length>1) for (const {region:piece} of parts[0]) hem(skirtPacket(piece,bounds,cell,face,field,{roadway:level,fall:drop}));
     if (material==='ground' && region!==regions.core) hem(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
-    hem(rimPacket(laid,bounds,EDGE));
+    hem(rimPacket(laid,bounds,EDGE,face));
   }
   yield;
-  // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
-  const flats=[],trackBeds=rails?.reserved?.length?[]:null;
-  for (const g of flatPieces) {
-    const packet=surfacePacket(meshRegion(g.region,bounds,4,{bent:field.bent}),'recSurface',field);
-    if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
-    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
-  }
-  hem(rimPacket(flats,bounds,EDGE,'ground'));
   for (const list of hems.values()) push(mergePackets(list));
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings,tile.origin);
   if (panel) flats.push(panel);

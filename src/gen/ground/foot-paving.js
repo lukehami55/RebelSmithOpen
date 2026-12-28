@@ -130,6 +130,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[]}) {
       hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],left),slab);
       hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],left),slab);
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
+      // The seam and the cleaned outline reach a finger's breadth over what lies beside: two sheets, each with corners of its own.
+      if (feet.length) whole=clip.subtract(whole,hard.all,...cars,...streets);
     }
   }
   const laid=[];

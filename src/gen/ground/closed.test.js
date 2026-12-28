@@ -86,3 +86,23 @@ test('a corner where three pieces meet is known to all three, and each keeps its
   });
   assert.deepEqual([slits(meshes,bounds).metres],[0]);
 });
+
+test('an outline that runs along a line of the grid bends the ground on both sides of it',()=>{
+  // A floor whose edge lies on x=20, a line the ground is cut on, and ends between two rows of it.
+  const all=rectRegion([0,0,40,40]),floor=rectRegion([8,9.3,20,22.7]),parts=shareCorners([floor,subtract(all,floor)]),bounds=[0,0,40,40],bend=(x,z)=>Math.sin(x*.9)+Math.cos(z*.8);
+  const meshes=parts.map(r=>{
+    const s=meshRegion(r,bounds,4),position=new Float32Array(s.p.length/2*3);
+    for (let v=0;v<s.p.length/2;v++) position.set([s.p[v*2],bend(s.p[v*2],s.p[v*2+1]),s.p[v*2+1]],v*3);
+    return {material:'ground',position,index:s.i};
+  });
+  assert.equal(slits(meshes,bounds).metres,0);
+  // Within the ground itself every side is shared by two triangles, or it lies on the floor's outline or the tile's.
+  const {position:p,index:q}=meshes[1],sides=new Set(),name=v=>`${p[v*3].toFixed(3)},${p[v*3+2].toFixed(3)}`;
+  for (let t=0;t<q.length;t++) sides.add(name(q[t])+' '+name(q[t%3===2?t-2:t+1]));
+  for (const side of sides) {
+    const [a,b]=side.split(' ');
+    if (sides.has(b+' '+a)) continue;
+    const [[ax,az],[bx,bz]]=[a,b].map(v=>v.split(',').map(Number)),x=(ax+bx)/2,z=(az+bz)/2;
+    assert.ok(x%40===0 || z%40===0 || x>=8 && x<=20 && z>=9.3 && z<=22.7,side);
+  }
+});
