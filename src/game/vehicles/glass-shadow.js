@@ -68,7 +68,7 @@ if (vPane>.5) {
 }
 /**
  * All that casts and lies straight in a group, as one body: a car of many materials is one thing to a shadow map, and there are three of them.
- * The parts themselves cast no more. The body is instanced, as the fleet's are, so both use one program, and stays out of the picture.
+ * The parts themselves cast no more. The body is instanced, as the fleet's are, so both use one program, and is neither seen nor met by a ray.
  */
 export function oneCaster(group) {
   const p=[],pane=[],at=[],v=new THREE.Vector3(),parts=group.children.filter(o=>o.isMesh && !o.isInstancedMesh && o.castShadow);
@@ -93,7 +93,7 @@ export function oneCaster(group) {
   const mesh=new THREE.InstancedMesh(g,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}),1);
   mesh.setMatrixAt(0,new THREE.Matrix4());
   mesh.name='caster';mesh.castShadow=true;mesh.frustumCulled=false;mesh.customDepthMaterial=paneDepth();
-  mesh.onBeforeRender=()=>{mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=1;};mesh.blank=()=>true;
+  mesh.onBeforeRender=()=>{mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=1;};mesh.blank=()=>true;mesh.raycast=()=>{};
   group.add(mesh);
   return mesh;
 }
