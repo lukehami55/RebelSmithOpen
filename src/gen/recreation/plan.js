@@ -6,7 +6,7 @@ import {planCourt} from './plan-court.js';
 import {fitDiamondFixtures} from './fixtures.js';
 import {planDiamond} from './plan-diamond.js';
 import {planField} from './plan-field.js';
-import {schoolGround} from './school-ground.js';
+import {paintZones,schoolGround} from './school-ground.js';
 import {readBowls,readPump} from './read-skate.js';
 import {readPlaza} from './plaza.js';
 import {withBowls,withPump} from './skate.js';
@@ -41,7 +41,8 @@ export function planRecreation(input,tile) {
   for (const f of obs.fields) {
     const track=obs.tracks.find(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25),r=planField(f,{inTrack:Boolean(track)});
     recipes.push(r);
-    const round=f.sport==='football' && !watched(r) && schoolGround(r,tile,{obs:f,track,clear:off});
+    if (f.sport==='football' && watched(r)) {paintZones(r,tile,f.frame);continue;}
+    const round=f.sport==='football' && schoolGround(r,tile,{obs:f,track,clear:off});
     if (round) recipes.push(round);
   }
   const grounds=obs.playgrounds.map(p=>planPlayground(p,tile));

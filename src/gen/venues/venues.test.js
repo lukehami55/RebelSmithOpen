@@ -47,6 +47,9 @@ test('every tile that sees a stand gives it to the same venue, and one tile alon
 test('a stand beside a race track looks at the track',()=>{
   const v=venuesOf(world([stand('s',rect(60,20,180,45))],{pitches:[],places:[{category:'race_track',x:120,z:150,confidence:.9}]}))[0];
   assert.ok(v.open && v.mid[1]>45);
+  // Another stand in front of it is a stand of its own, not an old outline on the field.
+  const two=venuesOf(world([stand('s',rect(60,20,180,45)),stand('t',rect(60,55,180,70))],{pitches:[],places:[{category:'race_track',x:120,z:190,confidence:.9}]}));
+  assert.deepEqual(two.map(q=>q.stands[0].id).sort(),['s','t']);assert.ok(two.every(q=>!q.stale.size));
 });
 test('the survey gives a bank its rows, two decks stay two, a roof hides seats',()=>{
   const one=world([stand('n',rect(80,70,180,94))]),rise=(d,a,k)=>a+d*k;

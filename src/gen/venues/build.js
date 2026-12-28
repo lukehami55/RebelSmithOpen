@@ -25,7 +25,8 @@ export function buildVenues(sink,tile) {
     const s=venue(sink,v,tile);
     sink.own('');
     const q=s && structureOf({reg:{ring:s.ring},kind:'stadium',parts:{body:s.top,finish:{}},finish:{colour:s.skin}},id,'concrete',sink.colliders.slice(first),[]);
-    if (q) out.push(q);
+    // It gives way deck by deck, not as one block.
+    if (q) out.push({...q,floors:Math.max(2,Math.min(8,Math.round(s.top/5)))});
   }
   return out;
 }
@@ -115,7 +116,10 @@ function bank(w,k,q,before,behind) {
   const f0=a.p[0].y,f1=b.p[0].y,g=t=>w.ground(...w.at(k+t,(t?b:a).d0))-.4,rail=.95,pad=w.look.main;
   if (first) {
     for (const [t0,t1] of tunnel?[[aisle*1.4,.32],[.68,1-aisle*1.4]]:[[aisle*1.4,1-aisle*1.4]]) {
-      wallIn(w,k,a.d0,b.d0,g(0),g(1),f0+rail,f1+rail,w.small?scale(STEEL,1.1):pad,w.small?M:P,true,t0,t1);
+      // A low front is padded in the house colour; a high one is a plain wall with a painted band at the rail.
+      const high=Math.min(f0-g(0),f1-g(1))>2.6,m0=high?f0-.35:g(0),m1=high?f1-.35:g(1);
+      wallIn(w,k,a.d0,b.d0,m0,m1,f0+rail,f1+rail,w.small?scale(STEEL,1.1):pad,w.small?M:P,true,t0,t1);
+      if (high) wallIn(w,k,a.d0,b.d0,g(0),g(1),m0,m1,w.skin.code===WALL.brick?w.skin.colour:CONCRETE,C,true,t0,t1);
       wallIn(w,k,a.d0+.18,b.d0+.18,f0-.1,f1-.1,f0+rail,f1+rail,w.small?scale(STEEL,1.1):scale(pad,.8),w.small?M:P,false,t0,t1);
       const A=on(t0,0),B=on(t1,0),A1=on(t0,.18),B1=on(t1,.18);
       for (const r of [A,B,A1,B1]) r[1]+=rail;

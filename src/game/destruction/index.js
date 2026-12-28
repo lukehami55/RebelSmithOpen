@@ -30,7 +30,8 @@ import {createBridges,deckAt} from './bridges.js';
 
 const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
 // The deck of a bridge, which no house owns, takes blows as a wall does.
-const kindOf=c=>c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
+// A row of a stand is part of its building.
+const kindOf=c=>c.kind==='step'?'building':c.kind==='deck' && !c.id && /concrete|metal/.test(c.material ?? '')?'span':c.kind ?? 'building';
 const FUEL=/^(pump|dispenser|propane)/;
 // How near a blast of a given reach its heart is, in which it breaks more than it shoves (breakup.js blowAt).
 const heartOf=radius=>.6+radius*.13;
