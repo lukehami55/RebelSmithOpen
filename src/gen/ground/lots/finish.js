@@ -1,6 +1,6 @@
 // One pavement to a lot. Asphalt, unless the map says concrete or the whole of a mapped lot is as pale and even as poured
 // concrete: a car, a worn lane or the sun on one corner never changes what the rest is made of.
-import {intersect,polygonRegion,rectRegion,subtract,union} from '../clip.js';
+import {intersect,offset,polygonRegion,rectRegion,subtract,union} from '../clip.js';
 import {overlaps} from '../../../data/geography.js';
 import {decide,evidenceOf} from '../../../world/feature-evidence.js';
 import {paleCourts,paleWays} from '../foot-paving.js';
@@ -27,7 +27,10 @@ export function chooseLots(lots,tile,loose=looseLots(tile)) {
   const mapped=[...tile.vectors.parking,...(tile.lotRead?.pads ?? [])].filter(lot=>overlaps(lot.box,tile.bounds,8)),kept=paleCourts(tile,mapped),poured=new Set(kept.lots);
   const pale=[polygonRegion(planService(tile).forecourts),...paleWays(tile),kept.courts],ev=evidenceOf(tile);
   for (const lot of mapped) if (concrete(lot,ev,tile,poured.has(lot))) pale.push(polygonRegion([lot]));
-  const all=union(...pale.filter(r=>r.length)),found=all.length?intersect(intersect(all,lots),rectRegion(tile.bounds)):[];
+  // A yard and the way into it are poured in one: no strip a car's width across stays black between them.
+  let all=union(...pale.filter(r=>r.length));
+  if (kept.courts.length) all=offset(offset(all,2.2),-2.2);
+  const found=all.length?intersect(intersect(all,lots),rectRegion(tile.bounds)):[];
   return {asphalt:found.length?subtract(lots,found):lots,concrete:found,gravel,dirt};
 }
 

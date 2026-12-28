@@ -17,7 +17,7 @@ import {createGrid,distanceTo,fillPolygon,fillRegion} from './raster.js';
 
 const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LEAD=90;
 const PUBLIC=/^(university|college|hospital|townhall|town_hall|city_hall|courthouse|library|museum|theatre|theater|arts_centre|civic|government|public|capitol)$/;
-const LAID=/brick|sett|paving_stones|pavers|cobble/,RED={red:.052,warm:.15},SURE={red:.075,warm:.17};
+const LAID=/brick|sett|paving_stones|pavers|cobble/,RED={red:.052,warm:.15},SURE={red:.075,warm:.17},TAN=2.7;
 
 /** What the picture says of a metre of paving, against the paving and turf of its neighbourhood: false in shade and on green. */
 export function reader(tile) {
@@ -59,25 +59,26 @@ export function walkMake(surface,seen,brick=true) {
 const mostly=(list,k)=>{let all=0,own=0;for (const s of list) {all+=s.long;if (s.make===k) own+=s.long;}return all>=LEAD && own>all*.6;};
 /** Regions of walk that are laid, not poured: {brick,pavers}. */
 function laidWalks(tile,read,bricked,webs) {
-  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[];
+  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[],here=(tile.walkPlan?.lines ?? []).some(l=>l.kind==='walk' && !l.crossing && LAID.test(l.path.surface ?? '') && overlaps(l.path.box,tile.bounds,EDGE+ABOUT)),wide=here?EDGE+ABOUT:EDGE;
   for (const l of tile.walkPlan?.lines ?? []) {
-    if (l.kind!=='walk' || l.crossing || !overlaps(l.path.box,tile.bounds,EDGE+ABOUT)) continue;
-    const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH)),surface=l.path.surface ?? '',laid=LAID.test(surface),parts=[];
+    if (l.kind!=='walk' || l.crossing || !overlaps(l.path.box,tile.bounds,wide)) continue;
+    const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH)),surface=l.path.surface ?? '',laid=LAID.test(surface),told=laid || /concrete|asphalt/.test(surface),parts=[];
     for (let i=0;i<n;i++) {
       const part=n>1?slice(l.points,length*i/n,length*(i+1)/n):l.points,box=boxOf(part);
-      if (!overlaps(box,tile.bounds,EDGE+ABOUT)) {parts.push(null);continue;}
+      const mine=overlaps(box,tile.bounds,EDGE);
+      // Only what the map says of a walk speaks for others: that is the same for the tile next door.
+      if (!mine && !(told && overlaps(box,tile.bounds,wide))) {parts.push(null);continue;}
       const m=pointAt(part,lengthOf(part)/2),red=[],warm=[];
       let asked=0;
-      if (!laid && !/concrete|asphalt/.test(surface)) for (const p of samples(part,1.5)) for (const d of [-.4,0,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
+      if (!told) for (const p of samples(part,2)) for (const d of [-.4,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
       const seen=red.length>=Math.max(10,asked*.25)?{red:mid(red),warm:mid(warm)}:null,make=walkMake(surface,seen,laid?bricked?.(m.x,m.z):true);
       // A walk whose make neither the map nor the picture tells is left open.
-      const s={part,at:m,long:length/n,make,open:!make && !/concrete|asphalt/.test(surface) && !(seen && seen.red<RED.red*.75),mine:overlaps(box,tile.bounds,EDGE)};
+      const s={part,at:m,long:length/n,make,open:!make && !told && !(seen && seen.red<RED.red*.75),mine};
       parts.push(s);
-      if (!s.open) known.push(s);
+      if (told) known.push(s);
     }
     all.push({l,length,n,parts});
   }
-  const some=known.some(s=>s.make);
   for (const {l,length,n,parts} of all) {
     // Stretches of one make are one strip; what lies out in the halo is not laid.
     let from=0,last=null;
@@ -90,7 +91,7 @@ function laidWalks(tile,read,bricked,webs) {
       const s=parts[i];
       let make=s?.mine?s.make:null;
       // The grounds of one place are laid alike: it goes with the walks about it, where one make clearly leads.
-      if (some && s?.mine && s.open) {const about=known.filter(q=>Math.abs(q.at.x-s.at.x)<ABOUT && Math.abs(q.at.z-s.at.z)<ABOUT);make=mostly(about,'brick')?'brick':mostly(about,'pavers')?'pavers':null;}
+      if (here && s?.mine && s.open) {const about=known.filter(q=>Math.abs(q.at.x-s.at.x)<ABOUT && Math.abs(q.at.z-s.at.z)<ABOUT);make=mostly(about,'brick')?'brick':mostly(about,'pavers')?'pavers':null;}
       if (make!==last) {lay(i);from=i;last=make;}
     }
     lay(n);
@@ -147,7 +148,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const [i0,i1]=[bw-w-AWAY,be-w+AWAY].map(v=>v/STEP),[j0,j1]=[bn-n-AWAY,bs-n+AWAY].map(v=>v/STEP);
     for (let o=0;o<size;o++) {
       if (!area.data[o] || !place.data[o] || o%C<i0 || o%C>=i1 || o<j0*C || o>=j1*C) continue;
-      const kind=place.data[o],here=bricked && (kind===3 || kind===1)?bricked(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP):false,seen=n4[o]>3,light=l4[o]/n4[o],red=seen && d4[o]/n4[o]>RED.red && w4[o]/n4[o]>RED.warm;
+      const kind=place.data[o],here=bricked && (kind===3 || kind===1)?bricked(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP):false,seen=n4[o]>3,light=l4[o]/n4[o],rose=d4[o]/n4[o],red=seen && rose>RED.red && w4[o]/n4[o]>RED.warm && w4[o]/n4[o]<rose*TAN;
+      // (Tan stone and sand are as warm, but yellow: far warmer than they are red.)
       const dark=RN[o]>30?RL[o]/RN[o]:.85,pale=WN[o]>30?WL[o]/WN[o]:dark*1.25,between=dark+Math.max(.05,pale-dark)*.42;
       if (kind===3) make[o]=here?1:2;
       else if (red) make[o]=1;
@@ -181,12 +183,14 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
     }
   }
+
+  // Floors and strips of one make run a hand's breadth into one another, so that no line of concrete is left between them.
   const laid=[],inner=floors.brick.length || walks.brick.length || floors.pavers.length || walks.pavers.length?clip.intersect(whole,clip.rectRegion([tile.bounds[0]-2,tile.bounds[1]-2,tile.bounds[2]+2,tile.bounds[3]+2])):[];
   let used=[];
   for (const finish of ['brick','pavers']) {
     const parts=[...walks[finish],...floors[finish]].filter(r=>r.length);
     if (!parts.length) continue;
-    const region=clip.dropSmall(clip.subtract(clip.intersect(inner,clip.union(...parts)),used),.4);
+    const region=clip.dropSmall(clip.subtract(clip.intersect(inner,clip.offset(clip.union(...parts),.12)),used),.4);
     if (region.length) {laid.push({finish:finish==='pavers'?'pavers-grey':finish,region});used=clip.union(used,region);}
   }
   return {walk:whole,laid};

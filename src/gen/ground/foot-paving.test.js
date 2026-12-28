@@ -37,6 +37,8 @@ test('red paving is brick, a plaza mapped as laid stones is pavers where it is g
   const a=site(()=>BRICK),out=footPaving(a.tile,a.given);
   assert.equal(out.laid[0].finish,'brick');
   assert.ok(area(out.laid[0].region)>5000);
+  // Tan stone is as warm as brick, but not red.
+  const tan=site(()=>[209,196,168]);assert.equal(footPaving(tan.tile,tan.given).laid.length,0);
   const b=site(()=>PALE,{vectors:{paved:[{...rect(60,0,100,120),kind:'plaza',surface:'paving_stones',id:'p'}]}}),grey=footPaving(b.tile,b.given).laid;
   assert.deepEqual(grey.map(l=>l.finish),['pavers-grey']);
 });
