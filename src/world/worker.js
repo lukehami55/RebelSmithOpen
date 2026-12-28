@@ -11,6 +11,7 @@ import {scheduleEvidence} from '../data/evidence-work.js';
 import {BEAT,Turns} from './turns.js';
 import {better} from './map-outage.js';
 import {PacketCache} from './finished-tiles.js';
+import {Owed} from './owed.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
@@ -40,7 +41,15 @@ const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns(),cache=new PacketCache();
-const owed=new Map(); // patches kept without their crops: key -> {job, tries}
+// Far patches kept without their crops (owed.js). busy: the page has tiles under way.
+const owed=new Owed({
+  free:()=>!jobs.size && !turns.player.busy && !turns.player.owed && Math.hypot(turns.player.vx ?? 0,turns.player.vz ?? 0)<6,
+  async make(job,signal) {
+    const patch=await loadHorizon({...job,allow:false,again:true},source,AbortSignal.any([signal,AbortSignal.timeout(40000)]));
+    return patch.complete?patch:null;
+  },
+  keep:(job,patch)=>cache.keepPatch(source.map.releaseName,job.origin,options,job.key,patch,transferables(patch)),
+});
 const LATE=20000; // ms the scout may take over a crown reading once it is waited for (remote-canopy.js)
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
@@ -55,7 +64,7 @@ function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
   held?.clear();
-  owed?.clear();
+  owed.clear();
   source=new TileSource();
   for (const kit of kits) kit.reset?.(assetBase,options);
 }
@@ -239,39 +248,16 @@ async function horizon(job) {
     const kept=await cache.patch(source.map,job.origin,job.key,options).catch(()=>null);
     controller.signal.throwIfAborted();
     if (kept) {
-      if (kept.nearly) owe(job);
+      if (kept.nearly) owed.add(job);
       postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));
       return;
     }
     const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
-    if (patch.nearly) owe(job);
+    if (patch.nearly) owed.add(job);
     cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});
   } finally {jobs.delete(id);}
-}
-// Far country that lacks only the crops of its fields is shown and kept so. When nobody waits for anything here and the player is calm it is
-// made once more, for the store alone: what they look at does not change, and the next visit finds it whole.
-const PAY=20000,CALM=6,TRIES=3; // ms between looks, m/s, tries for one patch
-let paying=0;
-function owe(job) {
-  if (!owed.has(job.key)) owed.set(job.key,{job,tries:0});
-  paying||=setTimeout(pay,PAY);
-}
-async function pay() {
-  const [next]=owed.values(),{vx=0,vz=0}=turns.player ?? {};
-  if (next && !jobs.size && Math.hypot(vx,vz)<CALM) {
-    const {job}=next,controller=new AbortController(),id=`owed ${job.key}`,from=source;
-    owed.delete(job.key);
-    jobs.set(id,controller);
-    try {
-      const patch=await loadHorizon({...job,allow:false,again:true},from,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
-      if (patch.complete && !controller.signal.aborted) cache.keepPatch(from.map.releaseName,job.origin,options,job.key,patch,transferables(patch));
-      else throw new Error('still without');
-    } catch {if (!controller.signal.aborted && ++next.tries<TRIES) owed.set(job.key,next);}
-    if (jobs.get(id)===controller) jobs.delete(id);
-  }
-  paying=owed.size?setTimeout(pay,PAY):0;
 }
 async function sketch(job) {
   const controller=new AbortController(),id=`sketch ${job.key}`;
