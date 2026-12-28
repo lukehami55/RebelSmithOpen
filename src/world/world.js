@@ -511,8 +511,8 @@ export class World {
       return;
     }
     if (data.type==='schoolCell') {
-      data.port.postMessage(data.epoch===this.epoch?this.schoolCells.take(data.cell,data.cached):null);
-      data.port.close();
+      if (data.epoch===this.epoch) this.schoolCells.answer(data.port,data.cell,data.cached);
+      else {data.port.postMessage(null);data.port.close();}
       return;
     }
     // For the tools: the scout's load (scout-stats.js), read as world.scoutLoad (world.stats() is the QA method).
