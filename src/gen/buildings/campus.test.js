@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,useOfName} from './campus.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,useOfName,vaultOf,walkEnd} from './campus.js';
+import {oneMass} from './masses.js';
+import {frame,inside} from './poly.js';
+import {heightOf} from '../../data/building-footprints.js';
 import {campusRows,campusWall} from './campus-kit.js';
 import {WALL} from './style.js';
 
@@ -14,13 +17,18 @@ test('the words of a name say what a building is for',()=>{
 });
 
 test('buildings that other kits know are left to them',()=>{
-  const none=[['Roosevelt High School','school'],['Lincoln Elementary School',''],['St. Paul Chapel',''],['East Parking Deck','parking'],['Dykhouse Stadium',''],['Delta Tau Delta',''],
-    ['Alpha Gamma Rho',''],['Mercy Hospital','hospital'],['Hampton Inn','hotel'],['Campus Garage','']];
+  const none=[['Roosevelt High School','school'],['Lincoln Elementary School',''],['St. Paul Chapel',''],['East Parking Deck','parking'],['Dykhouse Stadium',''],['Delta Dental Clinic','office'],
+    ['The House','house'],['Mercy Hospital','hospital'],['Hampton Inn','hotel'],['Campus Garage','']];
   for (const [name,kind] of none) assert.equal(campusUse(f(),{name,kind}),null,name);
   // The same names off a campus: an office is an office, a school a school.
   for (const [name,kind] of [['Baldwin Building','office'],['Opus Center','office'],['Central High School','school'],['','school'],['Science Museum Shops','retail'],['Clinic Building','medical']])
     assert.equal(campusUse(f({zone:{campus:false}}),{name,kind}),null,name || kind);
   assert.equal(campusUse(f({zone:{campus:false}}),{name:'Olmsted County Courthouse',kind:'courthouse'}).use,'main');
+});
+
+test('Greek letters name a house with a porch, on a campus or off it',()=>{
+  for (const name of ['Delta Tau Delta','Alpha Omega House','Sigma Nu Fraternity House']) for (const campus of [true,false]) assert.ok(campusUse(f({area:480,zone:{campus}}),{name,kind:'house'})?.greek,name);
+  assert.equal(campusUse(f({area:480}),{name:'Sigma Chi',kind:'retail'}),null);
 });
 
 test('a tag alone tells a hall of residence, and a bare outline on a campus holds classes',()=>{
@@ -64,4 +72,42 @@ test('floors line up over masses of different heights',()=>{
   const look=looks.find(l=>l.use==='class' && l.age==='mid'),R=campusRows(look,13);
   for (const y1 of [9,13,21]) for (const q of campusWall(look,{len:28,y0:0,y1,body:13,role:'front',ground:true,crown:true,main:false,door:null,long:60,glassAt:null}).fields)
     if (q.style!=null && q.o===0) assert.ok(Math.abs(q.lo/R.fh-Math.round(q.lo/R.fh))<1e-6);
+});
+
+test('a walk that ends at a wall marks the door; one that passes by does not',()=>{
+  const ring=[[0,0],[0,20],[40,20],[40,0]].reverse(),signed=ring.reduce((t,p,i)=>{const q=ring[(i+1)%4];return t+p[0]*q[1]-q[0]*p[1];},0),r=signed>0?ring:ring.slice().reverse();
+  const way=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[26,45],[26,21]]},{points:[[-5,24],[60,24]]}])).find(Boolean);
+  assert.ok(way && Math.abs(way.x-26)<.01 && Math.abs(way.z-20)<.01 && way.nz>.99);
+  for (const q of [r,r.slice().reverse()]) assert.equal(walkEnd(q,[{points:[[-5,24],[60,24]]}]),null);
+});
+
+const survey=(w,d,roof,step=1.5)=>{
+  const cols=Math.ceil(w/step),rows=Math.ceil(d/step),y=[];
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) y.push(100+roof((i+.5)*step,(j+.5)*step));
+  const ring=[[0,0],[w,0],[w,d],[0,d]],f=frame(0,0,0),local=ring.map(p=>f.local(...p)),us=local.map(p=>p[0]),vs=local.map(p=>p[1]);
+  return {obs:{good:true,ground:100,ridge:12,tree:0,cells:{x0:0,z0:0,step,cols,rows,y}},reg:{ring,local,frame:f,box:[Math.min(...us),Math.min(...vs),Math.max(...us),Math.max(...vs)]},b:{area:w*d}};
+};
+test('an arched roof is told from a gable and a flat one, alone and with low wings about it',()=>{
+  const arch=(t,h,r)=>h+r*Math.max(0,1-t*t);
+  const whole=survey(60,30,(x,z)=>arch((z-15)/15,5,7)),v=vaultOf(whole.obs,whole.reg);
+  assert.ok(v && v.rest===null && Math.abs(v.top-12)<.8 && Math.abs(v.eave-5)<1.5);
+  const winged=survey(70,50,(x,z)=>x>8 && x<62 && z>10 && z<40?arch((z-25)/15,6,7):4),q=vaultOf(winged.obs,winged.reg);
+  assert.ok(q && Math.abs(q.rest-4)<.3 && Math.abs((q.rect[2]-q.rect[0])-54)<5 && Math.abs((q.rect[3]-q.rect[1])-30)<5,JSON.stringify(q));
+  const m=oneMass(winged.b,winged.reg,winged.obs,13,q);
+  assert.ok(m.solids[0].shape==='round' && m.solids.length>1 && Math.abs(m.solids.reduce((s,p)=>s+p.area,0)-3500)<25);
+  for (const roof of [(x,z)=>5+7*(1-Math.abs(z-15)/15),()=>9,(x,z)=>z>15?12:8]) {const s=survey(60,30,roof);assert.equal(vaultOf(s.obs,s.reg),null);}
+});
+test('a tower over a pitched roof is found, a chimney-sized or tree-covered one is not made up',()=>{
+  const s=survey(50,16,(x,z)=>x>22 && x<28 && z>5 && z<11?24:12-Math.abs(z-8)*.6),t=towerOver(s.obs,(x,z)=>inside(x,z,s.reg.ring));
+  assert.ok(t && Math.abs(t.x-25)<1.6 && t.top===24 && t.w>4 && t.w<8);
+  assert.equal(towerOver({...s.obs,tree:.5},()=>true),null);
+});
+test('ten metres a floor is a height nobody measured',()=>{
+  assert.equal(heightOf(40,4),0);assert.equal(heightOf(10,1),10);assert.equal(heightOf(13.2,4),13.2);
+});
+test('stacks over a boiler house are found, tall roofs and trees are not',()=>{
+  const s=survey(40,26,(x,z)=>Math.hypot(x-10,z-12)<1.2 || Math.hypot(x-19,z-12)<1.2?31:x>25?12:8),on=()=>true;
+  assert.equal(stacksIn(s.obs,on).length,2);
+  assert.equal(stacksIn({...s.obs,tree:.4},on).length,0);
+  assert.equal(stacksIn(survey(40,26,(x,z)=>x<12?26:9).obs,on).length,0);
 });

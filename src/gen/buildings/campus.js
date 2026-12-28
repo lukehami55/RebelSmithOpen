@@ -1,13 +1,16 @@
 // What a university's building is for and when it was built, told from its name, its tags, its outline and its roof. Pure.
 // Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
+import {inside} from './poly.js';
+
 const fold=s=>String(s ?? '').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const LESSONS=/\b(elementary|middle|high|junior|primary|intermediate|grammar|preschool|kindergarten|montessori|charter|day care|daycare|childcare|child care) ?(school|academy|center|centre|campus)?\b/;
 // Not this kit's: worship, sport grounds, car parks, shops and homes have kits that know them.
 const OTHERS=/\b(chapel|church|cathedral|synagogue|mosque|temple|stadium|arena|coliseum|ball ?park|grandstand|bleachers|press box|parking|garage|ramp|deck|hotel|inn|motel|fire station|hospital|clinic|post office|bus (stop|shelter)|carport|canopy|pavilion|gazebo|restroom|shelter|concessions?|dugout)\b/;
 const TAGGED=/^(house|detached|garage|garages|shed|church|chapel|cathedral|parking|roof|canopy|carport|stadium|grandstand|hospital|hotel|fire_station|post_office|supermarket|retail|farm|bungalow|semidetached_house|terrace|kiosk|toilets|hut|silo|storage_tank|bridge|guardhouse|train_station|transportation|hangar)$/;
 
-// The letters of a fraternity or sorority: a house, whatever ground it stands on.
-const GREEK=/^((the|house|fraternity|sorority|chapter|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|fiji|acacia|triangle|adelante) ?){2,}$/;
+// The letters of a fraternity or sorority: a large house with a porch of columns, whatever ground it stands on.
+const LETTERS=/^(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)$/,ABOUT=/^(the|house|fraternity|sorority|chapter|frat|of|at|society|foundation|lodge|hall)$/;
+const greek=name=>{const w=name.split(' ');return w.filter(q=>LETTERS.test(q)).length>1 && w.every(q=>LETTERS.test(q) || ABOUT.test(q));};
 
 // The first that fits decides. Words that say what is done inside come before those that only say it is a building.
 const USES=[
@@ -40,7 +43,8 @@ export function useOfName(name) {
  */
 export function campusUse(f,b) {
   const kind=String(b.kind ?? ''),name=fold(b.name),on=Boolean(f.zone?.campus) || LEARNED.test(kind) || kind==='dormitory';
-  if (b.part || f.area<130 && !(f.area>8 && useOfName(name)==='bell') || TAGGED.test(kind) || OTHERS.test(name) || GREEK.test(name) || f.mobile) return null;
+  if (greek(name)) return b.part || f.area<170 || f.area>2600 || /^(retail|commercial|office|parking|garage|shed)$/.test(kind)?null:{use:'hall',on,greek:true};
+  if (b.part || f.area<130 && !(f.area>8 && useOfName(name)==='bell') || TAGGED.test(kind) || OTHERS.test(name) || f.mobile) return null;
   if (LESSONS.test(name) || !on && /^(school|kindergarten|education)$/.test(kind)) return null;
   let use=useOfName(name);
   if (!on) {
@@ -77,9 +81,11 @@ export function campusUse(f,b) {
  * A mapped year settles it. Else by what each time built: narrow plans under steep roofs and many short wings; long flat slabs and towers of
  * rooms; deep plans, tall storeys and halls for sport, health and research.
  */
-export function campusAge(f,b,use,{obs=null,built=0,roll=.5}={}) {
+export function campusAge(f,b,use,{obs=null,built=0,roll=.5,corners=0,vault=null}={}) {
   if (f.year) return {age:f.year<1946?'old':f.year<1986?'mid':'new',sure:1};
-  const name=fold(b.name),levels=f.levels || (f.height?f.height/4:0),deep=f.wid>36,slab=f.wid<21 && f.len/Math.max(1,f.wid)>2.6,s={old:0,mid:0,new:0};
+  const name=fold(b.name);
+  if (greek(name)) return {age:'old',sure:.6};
+  const levels=f.levels || (f.height?f.height/4:0),deep=f.wid>36,slab=f.wid<21 && f.len/Math.max(1,f.wid)>2.6,s={old:0,mid:0,new:0};
   const steep=Boolean(obs?.good && !obs.flat && obs.pitch>21),flat=Boolean(obs?.good && obs.flat);
   if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
   if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
@@ -90,6 +96,8 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5}={}) {
     if (levels>=6.5) s.mid+=2.4;
     else if (slab) s.mid+=.9;
     if (levels>=3.5 && levels<6 && !slab && f.area>2200) s.new+=1.1;
+    // Halls of suites since the nineties step in and out with every room or two; the slabs of the sixties have a corner where a wing starts.
+    if (corners>=26 && corners>f.area*.018 && !steep) s.new+=levels>=2.4 || !levels?1.9:.8;
   } else {
     if (slab && levels>=2.5) s.mid+=.8;
     if (deep && levels>=3.5) s.new+=1.1;
@@ -98,6 +106,8 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5}={}) {
     if (use==='main') s.old+=1.1;
     if (use==='class' && f.area<1700 && f.wid<27 && levels>=2.5) s.old+=.9;
     if (use==='rec' || use==='union') s.new+=.5;
+    // Drill halls and field houses under an arch: from the armouries of the tens to the hangars of the forties.
+    if (vault && f.area<5200) s.old+=2.2;
     if (use==='arts' && f.area>5000) s.new+=.9;
   }
   if (f.fill<.8 && !deep && f.area<4000 && !flat) s.old+=.4;
@@ -155,33 +165,71 @@ export function walkEnd(ring,paths) {
 }
 
 /**
- * An arched roof over the whole of a plain outline, read from the survey's cells: {eave, top (over the ground)} or null. Told by the
- * shape of its cross-section: highest along the middle, alike on both sides, and rounder than the two straight slopes of a gable.
+ * An arched roof over an outline or over the hall in the middle of it, read from the survey's cells: {rect (frame of reg), along (0 | 1),
+ * eave, top, rest (height of the low roofs about it, or null)}, heights over the ground, or null. Told by the shape of its cross-section:
+ * highest along the middle, alike on both sides, and rounder than the two straight slopes of a gable.
  */
-export function vaultOf(obs,reg,area) {
-  const c=obs?.cells,[u0,v0,u1,v1]=reg.box,U=u1-u0,V=v1-v0,W=Math.min(U,V),L=Math.max(U,V);
-  if (!c || W<13 || W>75 || L/W<1.05 || area<U*V*.86) return null;
-  const N=11,bins=Array.from({length:N},()=>[]),thirds=[[],[],[]],along=U>=V;
+export function vaultOf(obs,reg) {
+  const c=obs?.cells,box=reg.box;
+  if (!c || Math.min(box[2]-box[0],box[3]-box[1])<13) return null;
+  const pts=[];
   for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
     const y=c.y[j*c.cols+i];
     if (!Number.isFinite(y)) continue;
-    const [u,v]=reg.frame.local(c.x0+(i+.5)*c.step,c.z0+(j+.5)*c.step),t=along?(v-v0)/V:(u-u0)/U,q=along?(u-u0)/U:(v-v0)/V;
-    if (t<.02 || t>.98 || q<.06 || q>.94) continue;
-    bins[Math.min(N-1,Math.floor(t*N))].push(y-obs.ground);
-    if (Math.abs(t-.5)<.12) thirds[Math.min(2,Math.floor(q*3))].push(y-obs.ground);
+    const p=reg.frame.local(c.x0+(i+.5)*c.step,c.z0+(j+.5)*c.step);
+    if (inside(p[0],p[1],reg.local)) pts.push([p[0],p[1],y-obs.ground]);
   }
-  if (bins.some(b=>b.length<4) || thirds.some(b=>b.length<3)) return null;
-  const mid=list=>list.sort((a,b)=>a-b)[list.length>>1],y=bins.map(mid),ends=thirds.map(mid),x=y.map((_,i)=>(i+.5)/N*2-1),rise=y[N>>1]-(y[0]+y[N-1])/2;
-  if (rise<Math.max(1.5,W*.055) || Math.max(...ends)-Math.min(...ends)>Math.max(1,rise*.3)) return null;
-  for (let i=0;i<N>>1;i++) if (Math.abs(y[i]-y[N-1-i])>rise*.22+.35) return null;
+  if (pts.length<60) return null;
+  const found=[0,1].map(a=>archAcross(pts,box,a,c.step)).filter(Boolean).sort((p,q)=>p.miss-q.miss)[0];
+  if (!found) return null;
+  const {rect,along,eave,top}=found,low=pts.filter(([u,v])=>u<rect[0]-.5 || u>rect[2]+.5 || v<rect[1]-.5 || v>rect[3]+.5).map(p=>p[2]);
+  const rest=low.length>pts.length*.06?at(low,.5):null;
+  if (rest!==null && rest>top-1.5) return null;
+  return {rect,along,eave:Math.max(rest===null?2.6:rest+.6,eave),top,rest};
+}
+const at=(list,k)=>list.sort((a,b)=>a-b)[Math.floor(list.length*k)];
+/** Heights in N bins of one axis: the k-th part of each, NaN where too few were seen. */
+function profile(pts,axis,lo,hi,N,k,least=3) {
+  const bins=Array.from({length:N},()=>[]);
+  for (const p of pts) {const t=(p[axis]-lo)/(hi-lo);if (t>=0 && t<1) bins[Math.floor(t*N)].push(p[2]);}
+  return bins.map(b=>b.length<least?NaN:at(b,k));
+}
+function archAcross(pts,box,a,step) {
+  const b=1-a,lo=box[a],hi=box[a+2],N=Math.max(8,Math.min(48,Math.round((hi-lo)/Math.max(1.6,step)))),B=(hi-lo)/N,all=profile(pts,a,lo,hi,N,.8);
+  let m=-1;
+  for (let i=0;i<N;i++) if (all[i]>(all[m] ?? -Infinity)) m=i;
+  if (m<0) return null;
+  // How far the crown runs.
+  const crown=pts.filter(p=>Math.abs(p[a]-lo-(m+.5)*B)<B*1.6),M=Math.max(4,Math.round((box[b+2]-box[b])/Math.max(2.5,step*1.5))),line=profile(crown,b,box[b],box[b+2],M,.5,1),D=(box[b+2]-box[b])/M,peak=all[m];
+  let best=[0,-1],from=0;
+  for (let i=0;i<=M;i++) if (!(line[i]>peak-1.5)) {if (i-from>best[1]-best[0]+1) best=[from,i-1];from=i+1;}
+  let q0=box[b]+best[0]*D,q1=box[b]+(best[1]+1)*D;
+  if (q1-q0<11) return null;
+  // Down both sides to where the roof ends, at a wall or on a lower flat one.
+  const h=profile(pts.filter(p=>p[b]>q0+D*.6 && p[b]<q1-D*.6),a,lo,hi,N,.5),side=d=>{
+    let i=m;
+    while (h[i+d]<=h[i]+.3) {
+      const drop=h[i]-h[i+d],next=h[i+d]-h[i+2*d];
+      if (peak-h[i]>1.2 && (drop>B*1.5 || Math.abs(drop)<B*.05 && !(next>B*.12))) break;
+      i+=d;
+    }
+    return i;
+  };
+  let t0=lo+side(-1)*B,t1=lo+(side(1)+1)*B;
+  const snap=(v,w)=>Math.abs(v-w)<2.6?w:v;
+  t0=snap(t0,lo);t1=snap(t1,hi);q0=snap(q0,box[b]);q1=snap(q1,box[b+2]);
+  const W=t1-t0,n=11;
+  if (W<13 || W>90) return null;
+  const y=profile(pts.filter(p=>p[b]>q0+D*.5 && p[b]<q1-D*.5),a,t0,t1,n,.5),x=y.map((_,i)=>(i+.5)/n*2-1),rise=y[n>>1]-(y[0]+y[n-1])/2;
+  if (!y.every(Number.isFinite) || rise<Math.max(1.5,W*.055)) return null;
+  for (let i=0;i<n>>1;i++) if (Math.abs(y[i]-y[n-1-i])>rise*.24+.35) return null;
   // Least squares of height on a curve: miss of an arch against the miss of a gable.
   const fit=f=>{
-    const g=x.map(f),mg=g.reduce((s,v)=>s+v,0)/N,my=y.reduce((s,v)=>s+v,0)/N,k=g.reduce((s,v,i)=>s+(v-mg)*(y[i]-my),0)/g.reduce((s,v)=>s+(v-mg)**2,0);
-    return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-y[i])**2,0)/N)};
-  };
-  const arch=fit(t=>1-t*t),gable=fit(t=>1-Math.abs(t));
+    const g=x.map(f),mg=g.reduce((s,v)=>s+v,0)/n,my=y.reduce((s,v)=>s+v,0)/n,k=g.reduce((s,v,i)=>s+(v-mg)*(y[i]-my),0)/g.reduce((s,v)=>s+(v-mg)**2,0);
+    return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-y[i])**2,0)/n)};
+  },arch=[fit(t=>1-t*t),fit(t=>Math.sqrt(1-t*t))].sort((p,q)=>p.miss-q.miss)[0],gable=fit(t=>1-Math.abs(t));
   if (arch.miss>gable.miss*.72 || arch.miss>rise*.12+.2) return null;
-  return {eave:Math.max(2.6,arch.b),top:arch.b+arch.k};
+  return {rect:a?[q0,t0,q1,t1]:[t0,q0,t1,q1],along:b,eave:arch.b,top:arch.b+arch.k,miss:arch.miss/rise};
 }
 
 /** A tower that stands over a pitched roof, from the cells well above its ridge: {x, z, w, top (over the ground)} or null. */
@@ -197,4 +245,22 @@ export function towerOver(obs,inRing) {
   const x=high.reduce((s,q)=>s+q[0],0)/high.length,z=high.reduce((s,q)=>s+q[1],0)/high.length,r=Math.max(...high.map(q=>Math.hypot(q[0]-x,q[1]-z)));
   if (r>7.5) return null;
   return {x,z,w:Math.max(3.4,Math.min(8.5,Math.sqrt(high.length)*c.step+.6)),top:Math.max(...high.map(q=>q[2]))};
+}
+
+/** Tall thin things on a roof, from the cells alone: the stacks of a boiler house, [{x, z, top (over the ground)}]. A tree is wider, a mast is not caught twice. */
+export function stacksIn(obs,inRing) {
+  const c=obs?.cells;
+  if (!c || obs.tree>.12) return [];
+  const list=[];
+  for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
+    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step;
+    if (y===y && inRing(x,z)) list.push({x,z,y});
+  }
+  if (list.length<25) return [];
+  const ys=list.map(q=>q.y).sort((a,b)=>a-b),roof=ys[Math.floor(ys.length*.9)],out=[];
+  for (const q of list.filter(q=>q.y>roof+6 && q.y>roof*1.45).sort((a,b)=>b.y-a.y)) {
+    const near=out.find(o=>Math.hypot(o.x-q.x,o.z-q.z)<5);
+    if (near) near.n++;else out.push({x:q.x,z:q.z,top:q.y,n:1});
+  }
+  return out.every(q=>q.n*c.step*c.step<26)?out.slice(0,4).map(({x,z,top})=>({x,z,top})):[];
 }

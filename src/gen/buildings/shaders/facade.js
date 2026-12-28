@@ -79,7 +79,7 @@ ${LAPS?`    float mj,sunk;
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
   else if (style>12.5) {r=vec4(bay*.5-.86,bay*.5+.86,.8,min(2.4,floorH-.42));mullions=2.;reveal=.16;}
-  else if (style>11.5) {float n=max(1.,floor((bay-.85)/1.12+.5));r=vec4(bay*.5-n*.56,bay*.5+n*.56,.82,floorH-.6);mullions=n;reveal=.2;}
+  else if (style>11.5) {float n=max(1.,floor((bay-1.05)/1.12+.25));r=vec4(bay*.5-n*.56,bay*.5+n*.56,.82,floorH-.6);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}

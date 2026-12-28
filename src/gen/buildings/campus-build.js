@@ -95,26 +95,42 @@ export function buildBellTower(sink,p,tile,far=null) {
   const g=gradeAlong(tile,p.reg.ring),[u0,v0,u1,v1]=p.reg.box,cu=(u0+u1)/2,cv=(v0+v1)/2,foot=Math.min(u1-u0,v1-v0),half=Math.min(foot/2,4.4)*(foot>9?.8:.92);
   const seen=p.obs?.ridge ?? 0,H=Math.max(14,Math.min(62,p.b.height>10?p.b.height:seen>12?seen:half*2*6.2)),floor=g.hi+.05,wall=p.seed%5<3?{code:WALL.brick,colour:WALLS.brick[p.seed%WALLS.brick.length]}:{code:WALL.stone,colour:WALLS.ashlar[p.seed%WALLS.ashlar.length]};
   const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),stone=mix(WALLS.ashlar[1],[.7,.67,.6],.3),X=c=>far?[0,0,0,0]:[c,0],body=far?far(wall.code,wall.colour):wall.colour,shaft=X(wall.code===WALL.brick?FINISH.brick:FINISH.concrete);
-  const point=p.seed%4<3,crown=point?Math.min(8,half*2.2):1.2,top=H-crown,bell=top-Math.min(8,H*.2);
-  const F=(s,y,o)=>{const [x,z]=p.reg.frame.world(cu+s,cv+o);return [x,floor+y,z];},B=(a,b,lo,hi,c,x,skip='')=>box(T,F,-a,a,lo,hi,-b,b,c,x,skip);
-  B(half+.5,half+.5,g.lo-floor-.4,1.5,stone,X(FINISH.concrete),'d');
-  B(half,half,1.5,bell,body,shaft,'ud');
-  B(half+.18,half+.18,bell-.5,bell,stone,X(FINISH.concrete),'');
-  // The belfry: four corner piers about a dark chamber.
-  B(half-.55,half-.55,bell,top,[.05,.05,.055],X(FINISH.dark),'ud');
-  for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*(half-.42)-.42,a*(half-.42)+.42,bell,top,b*(half-.42)-.42,b*(half-.42)+.42,body,shaft,'ud');
-  B(half+.3,half+.3,top,top+.7,stone,X(FINISH.concrete),'');
-  if (point) {
-    const roof=[rgb('#8a5844'),rgb('#7aa08c'),rgb('#4f4b47')][p.seed%3],c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>F(a*(half+.2),top+.7,b*(half+.2))),apex=F(0,H,0);
-    for (let i=0;i<4;i++) polygon(T,[c[(i+1)%4],c[i],apex],roof,null,far?[0,0,0,2]:[FINISH.metal,0]);
-  } else for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*half*.8-.3,a*half*.8+.3,top+.7,H,b*half*.8-.3,b*half*.8+.3,stone,X(FINISH.concrete),'d');
+  // Three ways to end one: a pyramid, a lantern of eight sides under a small dome, a flat crown between pinnacles.
+  const end=p.seed%5<2?0:p.seed%5<4?1:2,base=Math.min(7,H*.14),crown=end?end===1?Math.min(9,H*.17):1.4:Math.min(8,half*2.2),top=H-crown,bell=top-Math.min(8,H*.17),slim=half*(H>half*8?.84:.94);
+  const F=(s,y,o)=>{const [x,z]=p.reg.frame.world(cu+s,cv+o);return [x,floor+y,z];},B=(a,lo,hi,c,x,skip='')=>box(T,F,-a,a,lo,hi,-a,a,c,x,skip),S=X(FINISH.concrete);
+  // Four or eight sides that lean in.
+  const sides=(n,r0,r1,lo,hi,c,x,turn=0)=>{for (let i=0;i<n;i++) {
+    const at=(k,r)=>{const t=(k-.5)/n*Math.PI*2+turn;return [Math.sin(t)*r,-Math.cos(t)*r];},[a,b]=at(i,r0),[d,e]=at(i+1,r0),[f,g]=at(i+1,r1),[h,j]=at(i,r1);
+    polygon(T,r1>.02?[F(d,lo,e),F(a,lo,b),F(h,hi,j),F(f,hi,g)]:[F(d,lo,e),F(a,lo,b),F(0,hi,0)],c,null,x);
+  }},Q=Math.SQRT2;
+  B(half+.95,g.lo-floor-.4,.7,scale(stone,.9),S,'d');
+  sides(4,(half+.6)*Q,(half+.35)*Q,.7,base,stone,S);
+  B(half+.6,base-.5,base,stone,S);
+  sides(4,half*Q,slim*Q,base,bell,body,shaft);
+  B(slim+.32,bell-.55,bell,stone,S);
+  // The belfry: corner piers about a dark chamber, a tall opening between them on every side.
+  B(slim-.6,bell,top,[.05,.05,.055],X(FINISH.dark),'ud');
+  for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*(slim-.5)-.5,a*(slim-.5)+.5,bell,top,b*(slim-.5)-.5,b*(slim-.5)+.5,end?stone:body,end?S:shaft,'ud');
+  B(slim,top-1.1,top,end?stone:body,end?S:shaft,'');
+  B(slim+.34,top,top+.6,stone,S,'');
+  if (!end) sides(4,(slim+.25)*Q,0,top+.6,H,[rgb('#8a5844'),rgb('#7aa08c'),rgb('#4f4b47')][p.seed%3],far?[0,0,0,2]:[FINISH.metal,0]);
+  else if (end===1) {
+    const h=crown-.6,y=top+.6,r=slim*.86;
+    sides(8,r*.72,r*.72,y,y+h*.55,[.06,.06,.065],X(FINISH.dark));
+    if (!far) for (let i=0;i<8;i++) {const t=(i+.5)/8*Math.PI*2,q=F(Math.sin(t)*r*.82,y,Math.cos(t)*r*.82);post(T,q[0],q[2],q[1],q[1]+h*.55,.24,.2,6,stone,S,false);}
+    sides(8,r*1.02,r*1.02,y+h*.55,y+h*.64,stone,S);
+    sides(8,r*.94,r*.6,y+h*.64,y+h*.84,scale(stone,.94),S);sides(8,r*.6,0,y+h*.84,y+h,scale(stone,.94),S);
+  } else for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*slim*.86-.32,a*slim*.86+.32,top+.6,H,b*slim*.86-.32,b*slim*.86+.32,stone,S,'d');
   if (!far) {
-    // Slits of light up the shaft, a door at its foot.
-    for (let y=5;y<bell-3;y+=5.2) for (const o of [-1,1]) pane(sink,(s,h,d)=>F(s*o,h,(half+d)*o),0,floor*0+y,.5,1.7,OPEN.punched,[.1,.1,.1],p.seed,.12);
-    pane(sink,(s,h,d)=>F(s,h,half+.5+d),0,.05,1.2,2.2,OPEN.service,[.12,.1,.08],p.seed,.06);
+    // Slits of light up the shaft, a door in a stone frame at its foot.
+    const wallAt=y=>half+(slim-half)*(y-base)/(bell-base)+.02;
+    for (let y=base+3;y<bell-3;y+=Math.max(5.2,H*.13)) for (const o of [-1,1]) for (const turn of [0,1]) pane(sink,(s,h,d)=>turn?F((wallAt(y)+d)*o,h,-s*o):F(s*o,h,(wallAt(y)+d)*o),0,y,.55,1.8,OPEN.punched,[.1,.1,.1],p.seed,.12);
+    const k=half+.6;
+    for (const s of [-1,1]) box(T,(u,h,d)=>F(u,h,k-.2+d),s*.95-.28,s*.95+.28,0,3.1,0,.4,scale(stone,1.05),S,'d');
+    box(T,(u,h,d)=>F(u,h,k-.2+d),-1.4,1.4,3.1,3.7,0,.5,scale(stone,1.05),S,'');
+    pane(sink,(s,h,d)=>F(s,h,k+d),0,.05,1.35,2.6,OPEN.service,[.12,.1,.08],p.seed,.06);
   }
   const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
   sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
-  void post;void scale;
 }
 export {farCampusWall};
