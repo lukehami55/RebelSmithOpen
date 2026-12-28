@@ -8,7 +8,7 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26,STREAK='8.';
+export const STEPS=26,STREAK='16.';
 /** How far the stones tip the film, in radians (the spread of their slopes), and how many ways of it are read. */
 export const TIP=.095,WAYS=10;
 const SHADER=/* glsl */`
@@ -67,7 +67,7 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
       for (int m=0;m<5;m++) {float c=(lo+hi)*.5;vec3 o=a+way*c;if (smDist(o.xy)<1./o.z*.997-.03) hi=c;else lo=c;}
       vec3 o=a+way*hi;
       // A road that climbs meets the ray too, and is no thing that stands on it: it says itself that it is wet.
-      if (texture2D(inputBuffer,o.xy).a>.985) {
+      if (texture2D(inputBuffer,o.xy).a>.93) {
         if (1./o.z-smDist(o.xy)<.4+.035/o.z) {hitAt=hi;break;}
         if (behind<0.) behind=hi;
       }
@@ -86,12 +86,10 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   if (r.z>=0. && hitAt<0.) out_=1.;
   vec3 air=mix(smAway,smToward,side*side),image=vec3(0.);
   if (pool>.003) {
-    // Standing water is never quite still, least of all in rain.
+    // Standing water is never quite still, least of all in rain. No noise in it: between two pixels of a puddle nothing may differ.
     float smear=.0025+.02*far/(far+14.)*(.35+.65*smRain);
-    for (int i=0;i<5;i++) {
-      vec2 o=vec2((fract(jitter*7.3+float(i)*.618)-.5)*.16,(float(i)+jitter-2.5)*.5)*smear;
-      image+=min(texture2D(inputBuffer,clamp(at+o,texelSize,1.-texelSize)).rgb,vec3(12.))*.2;
-    }
+    for (int i=0;i<5;i++) image+=min(texture2D(inputBuffer,clamp(at+vec2(0.,(float(i)-2.)*min(smear*.5,2.*texelSize.y)),texelSize,1.-texelSize)).rgb,vec3(mix(12.,3.,smNight)))*.2;
+    image=mix(image,texture2D(smSoft,clamp(at,vec2(.003),vec2(.997))).rgb,clamp((smear-.003)*90.,0.,.85));
     image=mix(image,air,out_);
   }
   // The film: what it shows stands upright where the ray came to it, and is read up and down from its foot.
@@ -103,7 +101,7 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
     float x=(float(i)+.5)/${WAYS}.*2.-1.,tip=(1.35*x+.9*x*x*x)*${TIP},to=low_+tip,e=low_+2.*tip;
     if (to<.003 || e<.003) continue;
     float w=sin(to),f=w*min(.8,.02+.98*pow(1.-w,5.));
-    vec3 to_=level+across*(fract(float(i)*.618+.31)-.5)*${(TIP*3).toFixed(3)}*face+smUp*tan(min(e,1.35)),q=p+to_*stands,got=vec3(0.);
+    vec3 to_=level+across*(fract(float(i)*.618+.31)-.5)*${(TIP*5).toFixed(3)}*face+smUp*tan(min(e,1.35)),q=p+to_*stands,got=vec3(0.);
     float gone=met<0.?1.:0.;
     if (gone<1.) {
       // As high as this it may stand no more (a kerb, a car): then what is seen is what lies far behind it.
@@ -120,8 +118,8 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
     all_+=w;part+=f;
   }
   if (all_>0.) {thrown/=all_;part/=all_;}
-  // Behind an edge nobody knows what a mirror would show: the film's soft picture stands in.
-  if (pool>.003 && hitAt<0. && behind>=0.) image=thrown/max(part,.01);
+  // Behind an edge close by nobody knows what a mirror would show: the film's soft picture stands in. Far off it is a gap in a crown, and what stands about it will do.
+  if (pool>.003 && hitAt<0. && behind>=0.) image=mix(thrown/max(part,.01),image,smoothstep(3.,16.,abs(1./(a+way*behind).z-d)));
   // By night every lamp, sign and tail light draws a long streak over wet stone toward the eye: the stones tip the mirror up and
   // down far more than sideways. So the light is gathered from the mirrored point down past the
   // horizon: headlamps burn lower than the eye.
@@ -145,14 +143,16 @@ class SoftStreet extends Pass {
     const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:LinearFilter,magFilter:LinearFilter,depthBuffer:false});
     this.small=make();this.drawn=make();
     const material=(uniforms,main)=>new ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,uniforms:{frame:{value:null},cell:{value:new Vector2()},...uniforms},
-      vertexShader:'varying vec2 at;void main(){at=position.xy*.5+.5;gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:'uniform sampler2D frame;uniform vec2 cell;varying vec2 at;void main(){vec3 c=vec3(0.);'+main+'gl_FragColor=vec4(c,1.);}'});
-    // A point without a number is left out (bloom-guard.js).
-    this.shrink=material({},'for (int y=0;y<4;y++) for (int x=0;x<2;x++) {vec3 q=texture2D(frame,at+(vec2(float(x),float(y))-vec2(.5,1.5))*2.*cell).rgb;c+=mix(vec3(0.),min(q,vec3(24.)),lessThan(abs(q),vec3(65504.)))*.125;}');
+      vertexShader:'varying vec2 at;void main(){at=position.xy*.5+.5;gl_Position=vec4(position.xy,1.,1.);}',fragmentShader:'uniform sampler2D frame;uniform vec2 cell;uniform float most;varying vec2 at;void main(){vec3 c=vec3(0.);'+main+'gl_FragColor=vec4(c,1.);}'});
+    // A point without a number is left out (bloom-guard.js). By night a lamp counts for no more than a lit wall (most): its own light is laid on
+    // as one smooth streak, and here every pixel that just misses it would stand black beside one that does not.
+    this.shrink=material({most:{value:24}},'for (int y=0;y<4;y++) for (int x=0;x<2;x++) {vec3 q=texture2D(frame,at+(vec2(float(x),float(y))-vec2(.5,1.5))*2.*cell).rgb;c+=mix(vec3(0.),min(q,vec3(most)),lessThan(abs(q),vec3(65504.)))*.125;}');
     this.draw=material({},'float n=0.;for (int i=-4;i<=4;i++) {float w=exp(-float(i*i)*.11);c+=texture2D(frame,at+vec2(0.,float(i)*cell.y)).rgb*w;n+=w;}c/=n;');
   }
   setSize(w,h) {for (const t of [this.small,this.drawn]) t.setSize(Math.max(1,w>>2),Math.max(1,h>>3));this.shrink.uniforms.cell.value.set(1/w,1/h);this.draw.uniforms.cell.value.set(1/this.small.width,1/this.small.height);}
   render(renderer,input) {
     if (env.uWet.value<=.004) return;
+    this.shrink.uniforms.most.value=24*(1.5/24)**env.uNight.value;
     for (const [m,from,to] of [[this.shrink,input,this.small],[this.draw,this.small,this.drawn]]) {
       m.uniforms.frame.value=from.texture;this.fullscreenMaterial=m;
       renderer.setRenderTarget(to);renderer.render(this.scene,this.camera);

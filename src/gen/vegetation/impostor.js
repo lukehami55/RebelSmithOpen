@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
+import {neverWet} from '../../render/add-light.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 import {HANG} from '../../render/sun.js';
 import {leanable} from '../../render/season-variants.js';
@@ -177,6 +178,7 @@ vegThrough=vec3(0.);`;
 export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
   const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,forceSinglePass:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
   material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
+  if (material.alphaToCoverage) neverWet(material);
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
   // Every tile counts as shown until told which are (lod.setShown).
   if (far) Object.assign(own,{uShown:{value:allShown()},uShownAt:{value:new THREE.Vector2()},uShownSpan:{value:1}});

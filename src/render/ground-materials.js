@@ -533,7 +533,8 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
       // Water between the stones takes the light in: old pale asphalt darkens most.
       float shade=1.-.08*film-.05*pool;
       #ifdef SEASON_LEAN
-        shade*=1.-film*mix(.36,.56,smoothstep(.1,.7,age));
+        // By night the light comes from lamps and goes on past the eye: wet asphalt is all but black between its streaks.
+        shade*=1.-film*mix(.36,.56,smoothstep(.1,.7,age))*(1.+.36*roadNight);
       #endif
       near*=shade;
       flatColor*=shade;

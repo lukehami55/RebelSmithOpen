@@ -64,7 +64,7 @@ const rain=scene=>cards(scene,'rain',DROPS,/* glsl */`
     opacity*=mix(.3,.75,fract(seed.y*37.))*min(1.,mix(.0034,.0036,uNight)/wide);
     v.xy+=side*position.x*wide*2.;
     streak=uv*2.-1.;
-    tone=about*1.06+lampsAt(p)*.6;
+    tone=about*1.06+lampsAt(p)*.4;
     gl_Position=projectionMatrix*vec4(v,1.);
   }`,/* glsl */`
   varying float opacity;varying vec2 streak;varying vec3 tone;
@@ -118,7 +118,7 @@ const snow=scene=>cards(scene,'snow',FLAKES,/* glsl */`
 function hits(scene) {
   const mesh=cards(scene,'splashes',HITS,/* glsl */`
     attribute vec4 seed,spot;${HEAD}
-    varying float opacity,age;varying vec2 at;varying vec3 tone;
+    varying float opacity,age;varying vec2 at;varying vec3 tone,pick;
     ${LIT}
     float h(float n){return fract(sin(n*12.9898)*43758.5453);}
     void main(){
@@ -136,14 +136,20 @@ function hits(scene) {
       v.xyz+=vec3(position.x*2.*size*least,0.,0.)+up*(position.y+.45)*size*least*1.5;
       v.xyz*=.996;
       at=vec2(position.x*2.,position.y+.5);
+      pick=vec3(a,b,h(n*.913+seed.x*29.));
       tone=about*1.02+lampsAt(p)*.9;
       gl_Position=projectionMatrix*v;
     }`,/* glsl */`
-    varying float opacity,age;varying vec2 at;varying vec3 tone;
+    varying float opacity,age;varying vec2 at;varying vec3 tone,pick;
+    // One droplet that flies off to its own side, up and down again.
+    float fleck(float way,float high,float size){
+      vec2 to=at-vec2((way-.5)*1.5*sqrt(age),.14+high*3.*age*(1.05-age));
+      return max(0.,1.-dot(to,to)/(size*size));
+    }
     void main(){
-      // A puff of fine water, broad at the foot, that goes up and is gone: nobody sees more of it than that.
-      float foot=max(0.,1.-length(vec2(at.x,(at.y-.16)*3.4))),up=max(0.,1.-length(vec2(at.x*2.6,(at.y-.5*age-.2)*2.)));
-      gl_FragColor=vec4(tone,opacity*(.55*foot+.5*up));
+      // A smear of fine water at the foot and three droplets out of it, no two splashes alike.
+      float foot=max(0.,1.-length(vec2(at.x*1.1,(at.y-.12)*4.6)));
+      gl_FragColor=vec4(tone,opacity*min(.75,.5*foot*(1.-.6*age)+.6*(fleck(pick.x,.35+.5*pick.y,.2)+fleck(pick.y,.25+.6*pick.z,.15)+fleck(1.-pick.x*pick.z,.2+.4*pick.x,.13))));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`);

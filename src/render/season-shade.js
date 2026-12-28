@@ -177,7 +177,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
         // Tires draw it out along the way: bands of slush beside bands that still lie, told by how far in from the kerb they are. Farther in, that
         // distance bends with every corner, and bands would curl like marble: there it only lies thicker and thinner.
         float sBand=mix(.5,snNoise(vec2(seasonEdge*4.3,dot(sAt.xz,vec2(.07,.09))))*.6+snNoise(vec2(seasonEdge*11.,dot(sAt.xz,vec2(.21,-.17))+7.))*.4,(1.-smoothstep(1.5,2.9,seasonEdge))*(1.-smoothstep(.12,.5,sPx)));
-        sCover=max(sCover,sFresh*mix(clamp(.5+.36*sField+.8*(sBand-.5)+.5*(snNoise(sAt.xz*.31+3.)-.5),0.,1.),.97,sSide));
+        sCover=max(sCover,sFresh*mix(clamp(.5+.36*sField+.4*(sBand-.5)+.5*(snNoise(sAt.xz*.31+3.)-.5),0.,1.),.97,sSide));
         // In a snowstorm it runs over the road in low snakes, the way the wind goes.
         float sBlown=smoothstep(.86,1.,snowFresh())*(1.-smoothstep(.1,.5,sPx));
         if (sBlown>0.) {
@@ -191,8 +191,8 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
         // (4 m), at junction centres and once the tracks fall under a pixel.
         float lateral=abs(seasonEdge-1.83+(sField-.5)*.14);
         float tracks=(1.-smoothstep(.115,.29,abs(lateral-.78)))*(1.-smoothstep(.1,.38,sPx));
-        sCover*=1.-mix(.83,.1,sFresh)*tracks;
-        diffuseColor.rgb*=1.-.24*tracks*sLie*(1.-sFresh);
+        sCover*=1.-.83*(1.-snowFresh())*tracks;
+        diffuseColor.rgb*=1.-.24*tracks*sLie*(1.-snowFresh());
       #endif
       sDirt=mix(mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField),.06+.16*(1.-sField),sFresh);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
