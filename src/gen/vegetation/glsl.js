@@ -131,7 +131,9 @@ float vegShedHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);ret
 float vegShedNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(vegShedHash(i),vegShedHash(i+vec2(1.,0.)),f.x),mix(vegShedHash(i+vec2(0.,1.)),vegShedHash(i+1.),f.x),f.y);}
 ${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float on,float card) {
   if (on>=.999) return vec2(leafCover,0.);
-  float n=vegShedNoise(uv*4.+card*37.),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
+  // From the tip inwards (v: 1 at the foot): what is left hangs by the bough. A patch at the tip of a bare one, whose twigs are finer than a
+  // pixel, hung free in the sky.
+  float n=mix(vegShedNoise(uv*4.+card*37.),1.-uv.y,.7),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
   return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
 }
 `;
