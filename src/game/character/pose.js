@@ -1,37 +1,13 @@
 // Procedural human motion on the game skeleton. Every bone rests with an identity
 // rotation (world axes: +z forward, +y up, +x left), so joint angles are direct.
-// Leg curves follow published normal gait kinematics (hip, knee, ankle over one cycle).
+// Walking and running are recorded people's (gait.js); standing, falling, jumping and the rest are posed here.
 import {Quaternion,Vector3,Euler,Matrix4} from 'three';
 import {clamp,lerp,smoothstep} from '../core/math.js';
+import {legTo} from './feet.js';
 import {strokes} from './strokes.js';
+import {LEG,cadenceOf,paceAt,strider,strideOf} from './gait.js';
 
-const DEG=Math.PI/180;
-const spline=keys=>{ // periodic Catmull-Rom through [phase, degrees]
-  const n=keys.length;
-  return t=>{
-    t-=Math.floor(t);
-    let i=0;
-    while (i<n-1 && keys[i+1][0]<=t) i++;
-    const at=k=>{const w=Math.floor(k/n),q=keys[(k%n+n)%n];return [q[0]+w,q[1]];};
-    const [p0,p1,p2,p3]=[at(i-1),at(i),at(i+1),at(i+2)],u=(t-p1[0])/(p2[0]-p1[0]);
-    const m1=(p2[1]-p0[1])/(p2[0]-p0[0])*(p2[0]-p1[0]),m2=(p3[1]-p1[1])/(p3[0]-p1[0])*(p2[0]-p1[0]),u2=u*u,u3=u2*u;
-    return (p1[1]*(2*u3-3*u2+1)+m1*(u3-2*u2+u)+p2[1]*(-2*u3+3*u2)+m2*(u3-u2))*DEG;
-  };
-};
-const WALK={
-  hip:spline([[0,27],[.1,24],[.2,15],[.3,5],[.4,-5],[.5,-12],[.6,-5],[.7,14],[.8,28],[.9,31]]),
-  knee:spline([[0,4],[.12,16],[.25,10],[.4,4],[.5,9],[.6,33],[.72,61],[.82,40],[.92,9]]),
-  ankle:spline([[0,0],[.07,-6],[.2,3],[.4,9],[.48,6],[.6,-17],[.7,-6],[.82,1]]),
-};
-const RUN={
-  hip:spline([[0,38],[.1,32],[.2,14],[.35,-14],[.46,-10],[.62,22],[.78,52],[.9,48]]),
-  knee:spline([[0,18],[.12,40],[.24,27],[.36,17],[.5,62],[.64,108],[.78,76],[.9,30]]),
-  ankle:spline([[0,4],[.15,20],[.28,-4],[.38,-24],[.5,-9],[.7,0]]),
-};
-
-/** Stride length (two steps) and cycles per second at a speed. */
-export const strideOf=v=>.86+.43*v;
-export const cadenceOf=v=>v<.05?0:v/strideOf(v);
+export {cadenceOf,strideOf};
 
 const X=new Vector3(1,0,0),Y=new Vector3(0,1,0),Z=new Vector3(0,0,1);
 const q0=new Quaternion(),q1=new Quaternion(),v0=new Vector3(),v1=new Vector3(),v2=new Vector3(),v3=new Vector3(),eu=new Euler(0,0,0,'YXZ');
@@ -61,6 +37,9 @@ export class Poser {
         lu:d('upperarm','forearm').length(),lf:d('forearm','hand').length(),spread:Math.atan2(Math.abs(d('thigh','foot').x),-d('thigh','foot').y),
         knee:Math.atan2(d('thigh','shin').z,-d('thigh','shin').y),shin:Math.atan2(d('shin','foot').z,-d('shin','foot').y)};
     }
+    this.legs=strider(this);
+    this.held={at:{L:new Vector3(),R:new Vector3()},turn:{L:new Quaternion(),R:new Quaternion()}};
+    this.stood={L:new Vector3(),R:new Vector3()};
     this.heel=.09;
     this.foot=this.index.get('footL');
   }
@@ -77,14 +56,14 @@ export class Poser {
     }
   }
 
-  /** Aim an arm by world-ish directions relative to the chest. */
-  arm(side,upper,fore) {
+  /** Aim an arm by directions relative to the chest; palm: how far the forearm, and as much again the wrist, turn the palm in. */
+  arm(side,upper,fore,palm=.5) {
     const r=this.rest[side],u=this.get('upperarm'+side),f=this.get('forearm'+side);
     u.setFromUnitVectors(r.upper,v0.copy(upper).normalize());
     q1.copy(u).invert();
     f.setFromUnitVectors(r.fore,v0.copy(fore).normalize().applyQuaternion(q1));
     // Turn the palm toward the body, shared between forearm and wrist.
-    const twist=side==='L'?.5:-.5;
+    const twist=(side==='L'?1:-1)*palm;
     f.multiply(q0.setFromAxisAngle(r.fore,twist));
     this.get('hand'+side).setFromAxisAngle(r.fore,twist);
   }
@@ -98,64 +77,87 @@ export class Poser {
     return out.multiply(q0.invert());
   }
 
-  /**
-   * Full-body locomotion. speed m/s, phase 0..1 (left heel strike at 0), crouch/lean optional.
-   * `sway` is time in seconds for breathing; `turn` leans into corners; `dir` move direction relative to facing.
-   */
-  locomotion({speed=0,phase=0,sway=0,lean=0,dir=0,back=false,armsFree=1}) {
+  /** Standing at ease, breathing. sway: seconds. */
+  stand(sway=0,armsFree=true,ease=0) {
     this.reset();
-    const move=smoothstep(.05,.7,speed),run=smoothstep(2.1,3.6,speed),sprint=smoothstep(4.6,6.6,speed),amp=move*lerp(clamp(.62+speed*.28,.55,1.08),clamp(.72+speed*.055,.8,1.1),run);
-    const ph=back?1-phase:phase;
-    const breath=Math.sin(sway*1.7)*(1-move)*.012;
-    const H=this.get('hips');
-    // Pelvis: turn with the swing leg, drop on the swing side, lean forward with speed.
-    const c=Math.cos(ph*Math.PI*2),s=Math.sin(ph*Math.PI*2);
-    eu.set((lerp(.03,.14,run)*move+Math.min(.05,speed*.006)),dir-c*.085*amp+lean*.1,-s*.045*amp*(1-run*.4)-lean*.35);
-    H.setFromEuler(eu);
+    const breath=Math.sin(sway*1.7)*.012;
     for (const side of 'LR') {
-      const p=ph+(side==='L'?0:.5),sg=side==='L'?1:-1,r=this.rest[side];
-      const hip=lerp(WALK.hip(p),RUN.hip(p),run)*amp,knee=lerp(WALK.knee(p),RUN.knee(p),run)*amp,ankle=lerp(WALK.ankle(p),RUN.ankle(p),run)*amp;
-      const stand=(1-move),straight=r.knee; // undo the bend and spread of the rest pose
-      eu.set(-hip+straight*.8-lerp(.03,.14,run)*move,sg*.07*stand,-sg*(r.spread-.035-.03*stand),'YXZ');
-      this.get('thigh'+side).setFromEuler(eu);
-      this.get('shin'+side).setFromAxisAngle(X,knee+.05+(r.shin-r.knee)*.5);
-      eu.set(-ankle+hip-knee-straight*.5+(hip<0?hip*0:0),sg*.04,sg*(r.spread-.05),'YXZ');
-      // Keep the sole near level, then roll through it.
-      const flat=-ankle*1.15+(knee+.05)*-1+hip;
-      eu.x=lerp(-.04,flat,move);
-      this.get('foot'+side).setFromEuler(eu);
-      const push=smoothstep(.42,.58,p-Math.floor(p))*(1-smoothstep(.62,.72,p-Math.floor(p)))*amp*(1-run*.5);
-      this.get('toe'+side).setFromAxisAngle(X,-push*.42);
-      // Arms swing against the leg on their own side: back as its leg reaches forward. The elbow bends more in front;
-      // a jog carries it near a right angle, a sprint drives the hand to the chin and opens the elbow behind.
-      if (armsFree>0) {
-        const u=2*Math.PI*(p-lerp(.95,.84,run)),fwd=.5-.5*Math.cos(u),k=move*lerp(Math.min(1,.55+speed*.25),1,run);
-        const mid=lerp(-.03,lerp(-.24,-.17,sprint),run),A=lerp(.2+.07*speed,lerp(.46,.8,sprint),run);
-        const swing=(mid-A*Math.cos(u))*k-.04*(1-move);
-        const bend=lerp(.2+.28*fwd*k,lerp(1.3+.55*fwd,1.05+1.05*fwd,sprint),run*move)+.05;
-        const out=sg*(lerp(.12,.18,run)+.04*(1-move));
-        v1.set(out,-Math.cos(swing),Math.sin(swing)).normalize();
-        const a=swing+bend;
-        v2.set(out*.35-sg*lerp(.03,.22,run)*fwd*Math.sin(a),-Math.cos(a),Math.sin(a)).normalize();
-        this.arm(side,v1,v2);
+      const sg=side==='L'?1:-1,r=this.rest[side];
+      this.get('thigh'+side).setFromEuler(eu.set(r.knee*.8,sg*.07,-sg*(r.spread-.045),'YXZ'));
+      this.get('shin'+side).setFromAxisAngle(X,.05+(r.shin-r.knee)*.5);
+      this.get('foot'+side).setFromEuler(eu.set(-.04,sg*.13,sg*(r.spread-.05),'YXZ'));
+      if (armsFree) {
+        const out=sg*.16,swing=-.04,a=swing+.25;
+        this.arm(side,v1.set(out,-Math.cos(swing),Math.sin(swing)).normalize(),v2.set(out*.35,-Math.cos(a),Math.sin(a)).normalize(),.25);
       }
-      this.curl(side,lerp(.45,lerp(.75,1.05,sprint),run*move));
-      this.get('clavicle'+side).setFromAxisAngle(Y,-sg*c*.05*amp);
+      this.curl(side,.6);
     }
-    // Torso counter-turns, stays over the feet, breathes.
-    eu.set(-.02+breath-lerp(0,.04,run)*move,-dir*.5+c*lerp(.07,.1,run)*amp,s*.02*amp+lean*.12,'YXZ');
-    this.get('spine').setFromEuler(eu);
-    eu.set(.02+breath*1.4+lerp(0,.05,run)*move,-dir*.5+c*lerp(.07,.12,run)*amp,lean*.14,'YXZ');
-    this.get('chest').setFromEuler(eu);
-    eu.set(-lerp(0,.1,run)*move+.02,-c*.03*amp,lean*.05,'YXZ');
-    this.get('neck').setFromEuler(eu);
-    eu.set(-.03+Math.sin(sway*.43)*.02*(1-move),Math.sin(sway*.31)*.12*(1-move)-c*.02*amp,0,'YXZ');
-    this.get('head').setFromEuler(eu);
-    this.root.x=s*.018*amp*(1-run)+Math.sin(sway*.9)*.006*(1-move);
-    this.ground(run*move,ph);
+    this.get('spine').setFromEuler(eu.set(-.02+breath,0,0,'YXZ'));this.get('chest').setFromEuler(eu.set(.02+breath*1.4,0,0,'YXZ'));
+    this.get('neck').setFromAxisAngle(X,.02);this.get('head').setFromEuler(eu.set(-.03+Math.sin(sway*.43)*.02,Math.sin(sway*.31)*.12,0,'YXZ'));
+    this.root.x=Math.sin(sway*.9)*.006;
+    this.ground();
+    if (!ease) return;
+    // Left standing, the weight goes onto one leg and after a while onto the other: that hip out and up, the other knee slack, the shoulders
+    // level again above it. The feet are held where they are by whoever poses them (feet.js, or here).
+    const n=Math.floor(sway/7.3),u=sway/7.3-n,side=i=>Math.sin(i*2.4+.7)>0?1:-1,k=ease*lerp(side(n-1),side(n),smoothstep(0,.17,u))*(.82+.18*Math.sin(n*5.1)),slow=Math.sin(sway*.52)*ease;
+    for (const s of 'LR') this.stood[s].copy(this.wp[this.index.get('foot'+s)]);
+    const turn=this.held.turn;
+    for (const s of 'LR') turn[s].copy(this.wq[this.index.get('foot'+s)]);
+    this.root.x+=.062*k;this.root.y-=.014*Math.abs(k);this.root.z-=.008*ease;
+    this.get('hips').premultiply(q0.setFromEuler(eu.set(.02*ease,-.08*k,.1*k,'YXZ')));
+    this.get('spine').premultiply(q0.setFromEuler(eu.set(.03*ease,.04*k,-.12*k,'YXZ')));this.get('chest').premultiply(q0.setFromEuler(eu.set(.02*ease+.008*slow,.05*k,-.035*k,'YXZ')));
+    this.get('head').premultiply(q0.setFromEuler(eu.set(-.03*ease+.03*slow,.1*Math.sin(n*3.3)*ease,.045*k,'YXZ')));
+    if (armsFree) for (const s of 'LR') {const sg=s==='L'?1:-1;this.get('upperarm'+s).premultiply(q0.setFromEuler(eu.set(-.03*slow*sg-.04*ease,0,-.03*k,'YXZ')));this.get('forearm'+s).premultiply(q0.setFromAxisAngle(X,-.1*ease*(1+sg*k*.7)));}
+    this.solve();
+    for (const s of 'LR') {const f=this.index.get('foot'+s);this.wq[f].copy(turn[s]);legTo(this,s,this.stood[s],v3.set(s==='L'?.12:-.12,0,1));}
+    this.solve();
   }
-  /** Set the hips height so the lower foot touches the ground; running leaves it between steps. */
-  ground(run=0,phase=0) {
+  /** Look aside (left positive) and down: head, neck and a little of the shoulders. */
+  turnHead(yaw,pitch) {
+    for (const [b,k] of [['chest',.18],['neck',.32],['head',.5]]) this.get(b).premultiply(q0.setFromEuler(eu.set(pitch*(b==='chest'?0:k),yaw*k,0,'YXZ')));
+    this.solve();
+  }
+  /**
+   * Standing, walking, running at `speed` m/s; phase 0..1 (left heel lands at 0). `sway` is time in seconds for breathing; ease: how far the weight has settled
+   * on one leg when standing; `lean` into a corner; `dir` the way of travel from the way faced; back: walking backwards, which is walking forwards in reverse; own: steps as long as this body's legs make them; short: of how much of their length.
+   */
+  locomotion({speed=0,phase=0,sway=0,lean=0,dir=0,back=false,ease=0,armsFree=1,own=false,short=1}) {
+    const move=smoothstep(.04,.75,speed);
+    if (!move) {this.stand(sway,armsFree>0,ease);return this.lean(0,lean);}
+    const ph=back?1-phase:phase,m=paceAt(speed),stride=speed*m.time*short*(own?this.legs.leg/LEG:1);
+    if (move<1) {
+      this.stand(sway,armsFree>0,ease);
+      const still=this.still ??= this.q.map(()=>new Quaternion()),feet=this.stood,x=this.root.x,y=this.root.y;
+      this.q.forEach((q,i)=>still[i].copy(q));
+      for (const s of 'LR') feet[s].copy(this.wp[this.index.get('foot'+s)]);
+      this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,clamp(dir*.62,-.7,.7));
+      this.q.forEach((q,i)=>q.slerp(still[i],1-move));
+      this.root.set(this.root.x*move+x*(1-move),this.root.y*move+y*(1-move),this.root.z*move);this.solve();
+      // A short step is a low one: the feet between where they stand and where they stride.
+      for (const s of 'LR') {const at=this.legs.at[s];feet[s].set(lerp(feet[s].x,at.x,move),lerp(feet[s].y,at.y,move),at.z);
+        legTo(this,s,feet[s],v3.set(s==='L'?.12:-.12,0,1));}
+      this.solve();
+    } else this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,clamp(dir*.62,-.7,.7));
+    this.lean(0,lean);
+  }
+  /** Tip the whole body over its feet, forward and to a side (left up is positive); the feet stay where they are and the head stays level. */
+  lean(fore,side) {
+    if (Math.abs(fore)+Math.abs(side)<1e-4) return;
+    const h=this.wp[0].y,{at,turn}=this.held;
+    for (const s of 'LR') {const f=this.index.get('foot'+s);at[s].copy(this.wp[f]);turn[s].copy(this.wq[f]);}
+    const tip=q1.setFromEuler(eu.set(fore,0,-side,'YXZ'));
+    this.root.x+=Math.sin(side)*h;this.root.z+=Math.sin(fore)*h*.75;this.root.y-=h*(2-Math.cos(side)-Math.cos(fore));
+    this.q[0].premultiply(tip);
+    this.get('head').premultiply(q0.setFromEuler(eu.set(-fore*.6,0,side*.7,'YXZ')));
+    this.solve();
+    for (const s of 'LR') {
+      const f=this.index.get('foot'+s);this.wq[f].copy(turn[s]);
+      legTo(this,s,at[s],v3.set(s==='L'?.08:-.08,0,1).applyQuaternion(this.wq[0]));
+    }
+    this.solve();
+  }
+  /** Set the hips height so the lower foot touches the ground. */
+  ground() {
     this.root.y=0;
     this.solve();
     let low=Infinity;
@@ -166,23 +168,28 @@ export class Poser {
       v2.set(0,-this.at[t].y,0).applyQuaternion(this.wq[f]).add(this.wp[t]);
       low=Math.min(low,v0.y,v1.y,v2.y);
     }
-    const step=(phase*2)%1,flight=run*Math.max(0,Math.sin((step-.72)/.28*Math.PI))*(step>.72?.055:0);
-    this.root.y=-low+flight;
+    this.root.y=-low;
     this.solve();
   }
-  jump(k,rise) {
-    // k 0..1 in the air; rise > 0 while going up.
+  /** In the air. rise 1 going up .. -1 coming down; go: 0 from standing, 1 at a run; lead: the side whose leg goes ahead (1 left). */
+  jump(k,rise,go=0,lead=1) {
     this.reset();
-    const tuck=.35+.35*(1-Math.abs(rise));
+    const up=smoothstep(-.1,.9,rise),land=smoothstep(.1,-.9,rise),top=1-Math.max(up,land);
     for (const side of 'LR') {
-      const sg=side==='L'?1:-1,r=this.rest[side],lead=side==='L'?1:.45;
-      eu.set(-.75*tuck*lead-.05,0,-sg*(r.spread-.05),'YXZ');
-      this.get('thigh'+side).setFromEuler(eu);
-      this.get('shin'+side).setFromAxisAngle(X,1.15*tuck*(lead*.6+.4));
-      this.get('foot'+side).setFromAxisAngle(X,.35);
-      this.arm(side,v1.set(sg*.55,-.75,.15+.3*lead),v2.set(sg*.25,-.35,.75));
+      const sg=side==='L'?1:-1,r=this.rest[side],first=sg===lead;
+      // From a stand: legs trail, fold a little, reach for the ground. At a run: one knee driven ahead, the other leg left behind, then they pass.
+      const still=[.12*up+.5*top+.42*land,.3*up+.95*top+.55*land],ran=first?[.95*up+.85*top+.55*land,1.25*up+.95*top+.4*land]:[-.42*up-.3*top+.12*land,.35*up+.95*top+.75*land];
+      const hip=lerp(still[0],ran[0],go),knee=lerp(still[1],ran[1],go);
+      this.get('thigh'+side).setFromEuler(eu.set(-hip,0,-sg*(r.spread-.05),'YXZ'));
+      this.get('shin'+side).setFromAxisAngle(X,knee);
+      this.get('foot'+side).setFromAxisAngle(X,.65*up+.4*top-.05*land+(hip-knee)*.25*land);
+      // Arms go up with a standing jump and out to land; at a run they work against the legs.
+      const fore=lerp(.75*up+.45*top+.3*land,first?-.55*up-.35*top+.05*land:.95*up+.7*top+.45*land,go),out=lerp(.2+.3*land,.2+.25*land,go),bend=lerp(.9*up+.7*top+.6*land,1.35*up+1.2*top+.9*land,go);
+      this.arm(side,v1.set(sg*out,-Math.cos(fore),Math.sin(fore)),v2.set(sg*out*.5,-Math.cos(fore+bend),Math.sin(fore+bend)));this.curl(side,.8);
     }
-    this.get('spine').setFromAxisAngle(X,.12);this.get('chest').setFromAxisAngle(X,.06);this.get('head').setFromAxisAngle(X,-.1);
+    const twist=.14*go*lead*(1-land);
+    this.get('hips').setFromEuler(eu.set(.05+.1*land,-twist,0));
+    this.get('spine').setFromEuler(eu.set(.04+.12*top+.1*land,twist,0));this.get('chest').setFromEuler(eu.set(.03+.05*top,twist*.8,0));this.get('head').setFromEuler(eu.set(-.08-.1*top+.05*land,-twist*.6,0));
     this.root.y=-.02*k;
     this.solve();
   }
