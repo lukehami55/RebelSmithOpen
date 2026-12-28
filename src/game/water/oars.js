@@ -1,5 +1,6 @@
 // The oars of a rowed boat: one geometry, posed in its lock by the phase of the stroke.
 import * as THREE from 'three';
+import {moves} from '../../render/moving.js';
 import {SEATS} from './seats.js';
 
 const IN=.6,OUT=1.5,LOCKS=SEATS.rowboat.locks;
@@ -47,6 +48,7 @@ export function createGear(scene,paddleOf) {
   for (const mesh of pair) {mesh.matrixAutoUpdate=false;mesh.castShadow=true;group.add(mesh);}
   for (const [k,[long,both]] of Object.entries(PADDLES)) {paddles[k]=new THREE.Mesh(paddleGeometry(long,both),material);paddles[k].castShadow=true;group.add(paddles[k]);}
   group.visible=false;group.name='Paddles';scene.add(group);
+  const held=moves(group,push=>push(group.position.x,group.position.y+.6,group.position.z,3));
   const inner=new THREE.Quaternion(),at={};
   return {
     update(boat,phase) {
@@ -64,6 +66,6 @@ export function createGear(scene,paddleOf) {
         mesh.quaternion.copy(inner.setFromEuler(e.set(at.pitch,at.yaw,at.roll,'YXZ')));
       }
     },
-    dispose() {scene.remove(group);oar.dispose();material.dispose();for (const m of Object.values(paddles)) m.geometry.dispose();},
+    dispose() {held();scene.remove(group);oar.dispose();material.dispose();for (const m of Object.values(paddles)) m.geometry.dispose();},
   };
 }

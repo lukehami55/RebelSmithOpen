@@ -15,6 +15,8 @@ const LEVELS={
 const FAINT=.005;
 // Frames between two redraws of a map for changes it alone shows (the widest map draws a kilometre of town).
 const EVERY=[1,1,3],HELD=64;
+// And of the middle map for what changed beside the player, where it says only what hangs high (below): a felled crown's shadow is gone within a fifth of a second.
+const HUNG=12;
 
 /** High level: what throws a shadow from more than HANG metres above has a soft edge (chunks.js), here as a share of the first two maps' depth.
  * The coarser map starts OVERLAP lower: its depths are out by a texel and its bias, and a roof just HANG above a wall, which neither
@@ -49,8 +51,10 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
   setCascades(cascades,right,top,direction);
   const p=new THREE.Vector3(),light={right,top,direction};
   let frame=0,resting=false;
+  // High level: beside the player what hangs HANG metres up the ray is asked of the middle map (chunks.js), so the first answers there only for what is lower.
+  const high=s=>cascades[0].size>4000 && 2*s[3]>(HANG-OVERLAP)*direction.y;
   const redraw=(c,x,y,w)=>{
-    Object.assign(c,{x,y,w,drawn:frame,owed:false});
+    Object.assign(c,{x,y,w,drawn:frame,owed:false,hung:false});
     c.stale.length=0;
     c.light.target.position.set(0,0,0).addScaledVector(right,x).addScaledVector(top,y).addScaledVector(direction,w);
     c.light.position.copy(c.light.target.position).addScaledVector(direction,c.half+450);
@@ -120,10 +124,11 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         if (list) for (let k=0;k<list.length;k+=4) {
           const s=list.slice(k,k+4);
           if (!within(c,s,light)) continue;
-          if (inner.some(q=>servedBy(q,s,light,c.texel))) c.stale.push(s); else c.owed=true;
+          if (!inner.some(q=>servedBy(q,s,light,c.texel))) c.owed=true;
+          else {c.stale.push(s);if (i===1 && high(s)) c.hung=true;}
         }
         if (!c.owed && c.stale.some(s=>!inner.some(q=>servedBy(q,s,light,c.texel)))) c.owed=true;
-        if (c.owed && frame-c.drawn>=EVERY[i] || c.stale.length>HELD) redraw(c,x,y,w);
+        if (c.owed && frame-c.drawn>=EVERY[i] || c.hung && frame-c.drawn>=HUNG || c.stale.length>HELD) redraw(c,x,y,w);
       });
     },
     dispose() {for (const {light} of cascades) {scene.remove(light,light.target);light.dispose();}},

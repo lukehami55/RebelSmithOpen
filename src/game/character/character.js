@@ -8,6 +8,7 @@ import {dryPart,waterline,wetPart} from './submerged.js';
 import {createFeet} from './feet.js';
 import {createFieldKit} from './field-kit.js';
 import {bakedGeometry} from '../assets.js';
+import {moves} from '../../render/moving.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
 /** Bones of one person in people-2.glb as [{name,parent,at}], plus its meshes by LOD. */
@@ -53,6 +54,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const group=new THREE.Group();
   group.name='Player character';
   scene.add(group);
+  const standing=moves(group,push=>push(fx,fy+.95,fz,2.2));
   let disposed=false,ghost=false,poser=null,nodes=null,rifle=null,height=1.8;
   let outfit=null,slot=-1;
   const wet=waterline(),feet=createFeet();
@@ -276,7 +278,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     height:()=>height,
     smoothstep,
     dispose() {
-      disposed=true;outfit?.dispose();cells.dispose();scene.remove(group);
+      disposed=true;standing();outfit?.dispose();cells.dispose();scene.remove(group);
       group.traverse(o=>{
         if (!o.isMesh) return;
         if (o.isSkinnedMesh) o.skeleton.dispose();

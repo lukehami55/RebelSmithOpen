@@ -18,7 +18,7 @@ const THEME_LAYERS = {
   addresses:new Set(['address']),
   divisions:new Set(['division_area']),
 };
-const OPEN_LAYERS = new Set(['building','transportation','water','waterway','park','landuse','landcover','place']);
+const OPEN_LAYERS = new Set(['building','transportation','water','waterway','park','landuse','landcover','place','poi']);
 
 export async function getBytes(url, context, kind, limit=11000) {
   const response = await netFetch(url, {signal:context.signal,limit,geo:context.geo ?? null,rank:context.rank ?? RANK.streets,keep:context.keep ?? false});

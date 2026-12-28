@@ -7,7 +7,7 @@ import {passagesOf} from '../gen/garages/passage.js';
 import {discoverLandmarks} from './landmarks.js';
 import {cropTag} from './crop-tags.js';
 import {airwayOf,wholeAirways} from './airways.js';
-import {readAddresses,readPlaces} from './places.js';
+import {readAddresses,readPlaces,readShopPoints} from './places.js';
 import {loadSegments,readWays} from './roads.js';
 import {ashore} from './piers.js';
 import {openPitches,recreationTags} from './recreation-data.js';
@@ -268,6 +268,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   bindWaterTowerFootprints(features,out.buildings,owned);
   // Business and address points, shared by every kit that needs a name or a frontage.
   out.places=readPlaces(layers[4],padded,origin);
+  if (out.places.length) out.shopPoints=readShopPoints(layers[3],padded,origin);
   out.addresses=readAddresses(layers[5],padded,origin);
   // A disc golf course is one named point; its park reaches far past a tile.
   out.discGolf=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/disc_golf_course/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`)).filter(p=>p.category==='disc_golf_course');

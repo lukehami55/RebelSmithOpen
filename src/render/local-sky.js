@@ -135,7 +135,7 @@ export function createLocalSky(world,enabled=true) {
 }
 
 // The picture holds whole metres, but the card reads its bytes as 0 to 1: with LOCAL_METRES 255 the heights are true, and walls and
-// crowns are met. Ground and panes were tuned with 1 (next to nothing is met); only the player's car asks for true ones so far.
+// crowns are met. Ground and panes were tuned with 1 (next to nothing is met); nobody asks for true ones: cars mirror the street their own way (vehicles/skin-shader.js).
 export const LOCAL_SKY=/* glsl */`
 #ifndef LOCAL_METRES
 #define LOCAL_METRES 1.

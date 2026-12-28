@@ -75,7 +75,9 @@ ${ON.chroma?'  // Cameras keep colour at half the size of light and dark.\n  c+=
   float light=dot(c,vec3(.2126,.7152,.0722));
   // Grain in the screen's own steps (the picture is still linear here): about one and a half levels of 255, twice that in the dusk (a street photograph has less: .26 against our .39 in a plain sky).
   float grain=lensNoise(gl_FragCoord.xy+lensTurn*vec2(47.,17.))+lensNoise(gl_FragCoord.yx*1.31+lensTurn*vec2(11.,71.))-1.;
-  c+=grain*sqrt(max(light,.002))*${ON.lens?'.013':'.021'}*(1.-.6*light);
+  // In the light's own colour: the same amount on all three stood on a deep red car as a pattern of dots, from the green and blue it hardly has.
+  // At most half as much again: a pure blue is a fourteenth as light as it is strong.
+  c+=min(c/max(light,.002),vec3(1.5))*grain*sqrt(max(light,.002))*${ON.lens?'.013':'.021'}*(1.-.6*light);
   outputColor=vec4(max(c,vec3(0.)),1.);
 }`;
 export function lens() {

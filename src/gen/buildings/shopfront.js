@@ -14,9 +14,9 @@ import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
 import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
-import {shopOpening,shopGlass,shopSign} from './storefront.js';
+import {shopOpening,shopGlass,shopSign,storeAnchor} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
-import {fillShops,soloTrade} from './shop-trades.js';
+import {fillShops,measuredShops,soloTrade} from './shop-trades.js';
 import {glassRoom,roomFor} from './glassroom.js';
 import {stationGlass} from './stationfront.js';
 
@@ -75,20 +75,33 @@ export function shopBays(p,e,edges,primary) {
     const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
     n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
   }
-  const strip=primary && p.kind==='strip' && n>=3;
   // Reserve a wide end unit nearest the mapped large tenant. The seed
   // chooses an end only where no anchor is mapped.
   const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand));
   const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
+  // On a single frontage include recovered names in the minimum. Where a
+  // measured majority fits, prefer their count to a speculative extra bay.
+  // Close to a rounding boundary, allow 35 cm of give in the usual width.
+  if (primary && !pin && !p.brand && !single && p.confirmed?.some(t=>t.edge===e.i) &&
+      !edges.some(q=>q.i!==e.i && q.role==='front' && q.len>4.2)) {
+    const known=shown+p.confirmed.length;
+    if (known>n) n=Math.max(n,Math.min(known,Math.floor(e.len/5)));
+    else if (known>=3 && known<n && known*2>n) {
+      if (e.len/known<=unit*1.25) n=known;
+      else if (e.len/(n-1)-unit<=unit-e.len/n+.35) n--;
+    }
+  }
+  const strip=primary && p.kind==='strip' && n>=3;
+  const row=primary && !pin && !p.brand && measuredShops(p,e,n);
   const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
   const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);
   const module=e.len/weights.reduce((a,b)=>a+b,0);
   let start=0;
   return weights.map((weight,i)=>{
-    const s0=start,s1=i===n-1?e.len:start+weight*module;
+    const s0=start,s1=row?row[i].end:i===n-1?e.len:start+weight*module;
     start=s1;
     const pier=single?.9:.55,width=Math.min(1.9,(s1-s0-2*pier)*.4),doorLeft=((p.seed>>2)+i)%2===0;
-    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end};
+    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end,...(row?{tenant:row[i].t}:{})};
   });
 }
 
@@ -96,7 +109,9 @@ export function stripDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
   if (!(e?.len>4.2)) return null;
   const bays=shopBays(p,e,edges,true);
-  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length,bays)) {
+  const names=bays[0]?.tenant?bays.map((b,i)=>({i,item:b.tenant})):
+    p.biz?.tenants?.some(t=>t.food)?tenantsOn(p,e,edges,bays.length,bays):[];
+  for (const {i,item} of names) {
     const d=bays[i];
     diningBay(p,e,item,d.s,d.width,d.s0+d.pier,d.s1-d.pier);
   }
@@ -220,7 +235,8 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     }
     const r=t?.brand?recipeById(t.brand):null,awned=!continuous && (r?Boolean(r.awning) && (!hasMark(r.id) || up-head>2.27):random()<.4 && up-head>1.75),signY=head+(awned?.95:.28);
     const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,tenant:t,food:t?.food});
-    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
+    const cap=storeAnchor(t,w)?Math.min(1.8,w*.1):.62;
+    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(cap,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (!walk && primary && up-signY>.9) {
       // A painted sign field under a folded, sloping metal cap.
       const T=sink.buf('bldgTrim','all',false),l=s0+w*.18,r=s1-w*.18,y=signY+Math.min(.7,(up-signY)*.5);

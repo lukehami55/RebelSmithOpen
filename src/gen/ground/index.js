@@ -7,6 +7,7 @@ import {fitStreetLanes} from '../streetscape/read-road.js';
 import {buildNetwork} from '../roads/network.js';
 import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
+import {planPassing} from '../roads/passing.js';
 import {fitToBuildings} from '../roads/indoors.js';
 import {finishMasks,finishPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
@@ -383,6 +384,8 @@ export function* groundSteps(tile) {
   if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
+  const height=tile.sight && (yield tile.sight()) || tile.far || tile.rawHeight;
+  planPassing(network,{height,rails:vectors.rails,box:bounds.map((v,i)=>i<2?v-30:v+30)});
   const paint=buildMarkings(network,controls,vectors,bounds,field,surfaceAt,structures,imagery,tile.landings);
   const atKerb=curbAccess(vectors,(ox,oz,x,z)=>{
     const behind=code(ox,oz);

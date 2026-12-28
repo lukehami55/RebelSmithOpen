@@ -130,7 +130,7 @@ export class Instancer {
   add(key,packets,tile) {
     const kept=[];
     for (const packet of packets) {
-      const owner=Object.entries(this.external).find(([prefix])=>packet.kind.startsWith(prefix))?.[1];
+      const owner=this.outside(packet);
       if (owner) {owner.add(key,packet,tile);continue;}
       if (!this.prototypes[packet.kind]) {
         if (!this.missing.has(packet.kind)) {this.missing.add(packet.kind);console.warn('No prototype for',packet.kind);}
@@ -173,6 +173,10 @@ export class Instancer {
     }
     return ready;
   }
+  /** One packet of a tile that stands, later than the rest or before it: what it stands on came or went (world/borne.js). */
+  join(key,packet,tile) {this.outside(packet)?.add(key,packet,tile);}
+  part(key,packet) {this.outside(packet)?.part?.(key,packet);}
+  outside(packet) {return Object.entries(this.external).find(([prefix])=>packet.kind.startsWith(prefix))?.[1];}
   remove(key) {
     for (const p of this.tiles.get(key) ?? []) {this.dirty.add(p.kind);this.packetChanged(p);}
     this.tiles.delete(key);this.byKind.delete(key);

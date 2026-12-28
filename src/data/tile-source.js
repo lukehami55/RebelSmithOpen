@@ -7,7 +7,8 @@ import {loadVectors} from './vectors.js';
 import {netHint} from './net.js';
 import {homesIn,housingFor} from './housing.js';
 import {awaited,wantedSoon} from './hurry.js';
-import {assumeLanes,readRoads,readingStretch} from '../gen/roads/network.js';
+import {assumeLanes,densityAlong,readRoads,readingStretch} from '../gen/roads/network.js';
+import {sightPlaces} from '../gen/roads/passing.js';
 import {structureBoxes} from '../gen/roads/structures.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
@@ -22,6 +23,7 @@ import {dropLots} from '../gen/ground/hillside.js';
 import {FINE_REACH,fineIn,readFine,steps} from './survey-fine.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
+const PATIENCE=1000; // ms the lines of an open road wait for ground past the window
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
 
 /** Bilinear lattice sampler. The lattice is globally aligned, so neighbours agree on shared edges. */
@@ -110,15 +112,20 @@ export class TileSource {
     const still=gathering.then(f=>loadStill(vectors,f.shapes,padded,origin,signal));
     still.catch(()=>{});
     // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
+    // How far a driver sees along an open road says where it may be passed on (gen/roads/passing.js), which takes ground from past the
+    // window. Nothing waits for it here: the lines are painted late, and take the ground that is known by then (sight, below).
+    const places=sightPlaces(vectors.roads,padded,road=>densityAlong(readingStretch(road.read ?? road.points),vectors.built)<.6);
+    const seen=places.length?this.elevation.under(places,origin,signal,allow):null;
     const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
-    const far=blockSampler([...new Set((await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat())]);
+    const under=(await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat(),far=blockSampler([...new Set(under)]);
     dropLots(vectors,far);
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing,
       fine:await lap('fine',fineIn(fine,signal,{near:()=>awaited() || wantedSoon(`${tx},${tz}`,bounds),again})).catch(()=>{signal.throwIfAborted();fineLost=true;return null;})};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
+    const sight=seen && (()=>Promise.race([seen.done,new Promise(done=>setTimeout(done,PATIENCE))]).then(()=>blockSampler([...new Set([...under,...seen.all])])));
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,exposure]);
@@ -126,7 +133,7 @@ export class TileSource {
     const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(fineLost?['1 m survey']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     return {key:`${tx},${tz}`,tx,tz,took,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
-      vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
+      vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,sight,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:water,housing};
   }
 }

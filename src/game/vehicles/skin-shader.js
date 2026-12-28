@@ -1,45 +1,9 @@
 // GLSL that reads a vehicle's painted skin (skin.js): shut lines, trim, lamps, and windows one can look into. The
 // cabin behind the glass is worked out per pixel from a few boxes, so the glass is solid from every side and the
 // world never shows through the far shell; what leaves by a far window shows that side's sky.
-export const SKIN_PARS=/* glsl */`
-uniform sampler2D uSkin0,uSkin1;
-#ifndef INTERIOR
-uniform sampler2D uSide;uniform vec4 uSideAt;
-#endif
-vec3 sideLean=vec3(0.);float sideOn=0.; // which way the surface faces, in the car's own axes, where that is not the mesh's to say
-uniform vec4 uBowl;
-uniform float uReach;
-uniform vec4 uGrille,uLow,uCabinA,uCabinB;
-uniform vec3 uSecond,uSeat;
-uniform vec4 uArch,uHood,uCrease,uGrip,uPerM;uniform vec3 uRidge;uniform vec2 uFlank;
-varying vec2 vSkin;varying vec3 vEye;varying float vWho;
-#ifdef INTERIOR
-/** How far the skin's picture shifts for what lies so many metres behind the sheet. */
-vec2 inwards(float deep) {
-  vec3 d=normalize(vAt-vEye);
-  return deep*(vSkin.y<.34?vec2(d.z,d.y)/max(.4,abs(d.x))*uPerM.zw:vec2(d.x*sign(vAt.x),d.y)/max(.4,abs(d.z))*uPerM.xy);
-}
-#endif
-float skinRise=0.; // how far the sheet stands out here, metres: read by the light alone (relief)
-float skinGlass,skinLamp;vec3 skinGlow;
-vec3 paintDome=vec3(-1.),paintSunny,paintSun;float paintSlide,paneOwn=0.;
-bool serviceOf(vec3 p) {return p.b>.4 && p.r<.7 && p.b-p.r>.035;} // the light blues and greys of fleet.js fleetPaint, not a white car
-float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
-float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
-  vec3 a=(lo-o)*i,b=(hi-o)*i,t0=min(a,b),t1=max(a,b);
-  float n0=max(max(t0.x,t0.y),t0.z),f=min(min(t1.x,t1.y),t1.z);
-  if (f<n0 || n0<.0) return 1e3;
-  n=step(vec3(n0),t0)*-sign(i);
-  return n0;
-}
-// How much light a pane lets by: clear at the front seats, privacy glass behind them on tall bodies, film on some others.
-float paneOf(float z,float who) {
-  float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
-  if (uCabinB.w<.5) return .62;
-  float front=film<.1?.36:.74,rear=uCabinB.w>1.5?.2:film<.2?.26:.6;
-  return mix(front,rear,behind);
-}
-uniform sampler2D localHeights;uniform vec4 localBox; // what stands about the eye, as heights on a grid (render/local-sky.js)
+/** What stands about a car, as its panes and its lacquer mirror it. Wants vDist (metres to the eye), vAt (the point in the car's own axes, up from the road), vFacing
+ *  (car to world), uCabinA.x (half its width) and local-sky.js's uniforms. Traffic and the player's own car (player-car.js) read the same street. */
+export const STREET_MIRROR=/* glsl */`uniform sampler2D localHeights;uniform vec4 localBox; // what stands about the eye, as heights on a grid (render/local-sky.js)
 vec2 skyline=vec2(-1.); // how high it stands that way (rise over run), and whether that is leaves; below nought: not known, aroundOf makes it up
 /** The real street that way: three looks at the grid, near, middling and far. */
 vec2 skylineOf(vec3 p,vec3 w) {
@@ -111,7 +75,46 @@ vec3 nightOf(vec3 w,vec3 about,float slide) {
   return about*.3183*near*(lamp*70.*vec3(1.,.86,.66)+pane*(2.+5.*fract(g*17.))*vec3(1.,.9,.74));
 }
 #endif
-float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
+`;
+export const SKIN_PARS=/* glsl */`
+uniform sampler2D uSkin0,uSkin1;
+#ifndef INTERIOR
+uniform sampler2D uSide;uniform vec4 uSideAt;
+#endif
+vec3 sideLean=vec3(0.);float sideOn=0.; // which way the surface faces, in the car's own axes, where that is not the mesh's to say
+uniform vec4 uBowl;
+uniform float uReach;
+uniform vec4 uGrille,uLow,uCabinA,uCabinB;
+uniform vec3 uSecond,uSeat;
+uniform vec4 uArch,uHood,uCrease,uGrip,uPerM;uniform vec3 uRidge;uniform vec2 uFlank;
+varying vec2 vSkin;varying vec3 vEye;varying float vWho;
+#ifdef INTERIOR
+/** How far the skin's picture shifts for what lies so many metres behind the sheet. */
+vec2 inwards(float deep) {
+  vec3 d=normalize(vAt-vEye);
+  return deep*(vSkin.y<.34?vec2(d.z,d.y)/max(.4,abs(d.x))*uPerM.zw:vec2(d.x*sign(vAt.x),d.y)/max(.4,abs(d.z))*uPerM.xy);
+}
+#endif
+float skinRise=0.; // how far the sheet stands out here, metres: read by the light alone (relief)
+float skinGlass,skinLamp;vec3 skinGlow;
+vec3 paintDome=vec3(-1.),paintSunny,paintSun;float paintSlide,paneOwn=0.;
+bool serviceOf(vec3 p) {return p.b>.4 && p.r<.7 && p.b-p.r>.035;} // the light blues and greys of fleet.js fleetPaint, not a white car
+float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
+float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
+  vec3 a=(lo-o)*i,b=(hi-o)*i,t0=min(a,b),t1=max(a,b);
+  float n0=max(max(t0.x,t0.y),t0.z),f=min(min(t1.x,t1.y),t1.z);
+  if (f<n0 || n0<.0) return 1e3;
+  n=step(vec3(n0),t0)*-sign(i);
+  return n0;
+}
+// How much light a pane lets by: clear at the front seats, privacy glass behind them on tall bodies, film on some others.
+float paneOf(float z,float who) {
+  float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
+  if (uCabinB.w<.5) return .62;
+  float front=film<.1?.36:.74,rear=uCabinB.w>1.5?.2:film<.2?.26:.6;
+  return mix(front,rear,behind);
+}
+${STREET_MIRROR}float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
   vec3 o=(p-at)*s,e=d*s;float A=dot(e,e),B=dot(o,e),D=B*B-A*(dot(o,o)-1.);
   if (D<0.) return 1e3;
   float g=(-B-sqrt(D))/A;

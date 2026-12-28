@@ -59,3 +59,11 @@ test('the four blocks of a sheet lie on its own lattice',()=>{
     for (const [p,q] of [[0,0],[288,0],[0,288],[288,288],[33,150]]) assert.equal(b.heights[q*side+p],at(b.bounds[0]+p*DEM_STEP,b.bounds[1]+q*DEM_STEP));
   }
 });
+
+test('ground under far places comes block by block, and one that cannot be read holds nothing up',async()=>{
+  const source=new ElevationBlocks({},{stored:false}),asked=[];
+  source.block=async(x,z)=>{asked.push(`${x},${z}`);if (x===3) throw new Error('no answer');return {x,z};};
+  const {all,done}=source.under([[100,100],[140,100],[510,100],[1700,100]],null,null);
+  await done;
+  assert.deepEqual(asked.sort(),['0,0','1,0','3,0']);assert.deepEqual(all.map(b=>b.x).sort(),[0,1]);
+});

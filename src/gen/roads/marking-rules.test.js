@@ -19,9 +19,12 @@ test('centre lines follow the survey, then traffic and function (MUTCD 3B.01)', 
   assert.equal(centreLine(street({facts:{tags:{lane_markings:'yes'}}}),6.2),'double');
   assert.equal(centreLine(street({cls:'primary',rank:7,facts:{tags:{lane_markings:'no'},unmarked:true}}),7),null);
   assert.equal(centreLine(street({facts:{tags:{divider:'dashed_line'}}}),6.2),'dash');
-  // A local street with town traffic is marked; a collector the inventory counts light is not; an arterial always.
+  // A local street with town traffic is marked, one of few cars is not; the map's collectors are however few, but for a slow local street.
   assert.equal(centreLine(street({aadt:5200}),6.2),'double');
   assert.equal(centreLine(street({facts:{tags:{},hpms:{fsys:6,aadt:370}}}),6.2),null);
+  assert.equal(centreLine(street({cls:'tertiary',rank:5,facts:{tags:{},hpms:{fsys:6,aadt:370}}}),6.2),'double');
+  assert.equal(centreLine(street({cls:'tertiary',rank:5,facts:{speed:20,tags:{},hpms:{fsys:7,aadt:370}}}),6.2),'double');
+  assert.equal(centreLine(street({cls:'tertiary',rank:5,facts:{speed:11.2,tags:{},hpms:{fsys:7,aadt:370}}}),6.2),null);
   assert.equal(centreLine(street({facts:{tags:{},hpms:{fsys:5,aadt:3700}}}),6.6),'double');
   assert.equal(centreLine(street({cls:'secondary',rank:6}),6.8),'double');
   // However few cars: paint the aerial shows, and the numbered highways.
