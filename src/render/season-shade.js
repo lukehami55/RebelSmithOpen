@@ -53,6 +53,14 @@ float snowFresh(){
     return 0.;
   #endif
 }
+// How far the wind has gone, as the shadows of clouds do.
+vec2 snowWay(){
+  #if NUM_DIR_LIGHTS > 2
+    return directionalLights[2].color.xy;
+  #else
+    return vec2(0.);
+  #endif
+}
 #if NUM_RECT_AREA_LIGHTS > 6
 // Even the summer build needs dry patches in a downpour.
 float snowShelter(vec3 p){
@@ -165,13 +173,22 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       sCover=max(max(sSide,sNew),sPacked*sHeld*smoothstep(.32,.62,sField+.06));
       // Fresh: driven to a thin grey sheet in the lanes, whole toward the edge.
       float sFresh=snowFresh()*sHeld;
-      if (sFresh>0.) sCover=max(sCover,sFresh*mix(.62+.3*sField,.97,sSide));
+      if (sFresh>0.) {
+        sCover=max(sCover,sFresh*mix(.62+.3*sField,.97,sSide));
+        // In a snowstorm it runs over the road in low snakes, the way the wind goes.
+        float sBlown=smoothstep(.86,1.,snowFresh())*(1.-smoothstep(.1,.5,sPx));
+        if (sBlown>0.) {
+          vec2 q=vec2(dot(sAt.xz,vec2(.871,.491))+dot(snowWay(),vec2(.871,.491))*300.,dot(sAt.xz,vec2(-.491,.871)));
+          q.y+=1.3*snNoise(q*vec2(.16,.3));
+          sCover=max(sCover*(1.-.35*sBlown),sBlown*sFresh*smoothstep(.5,.8,snNoise(q*vec2(.22,1.5))*.65+snNoise(q*vec2(.7,4.3)+9.)*.35));
+        }
+      }
       #if SEASON == 1
         // Paired tire paths relative to the curb. Drop out where the distance channel saturates
         // (4 m), at junction centres and once the tracks fall under a pixel.
         float lateral=abs(seasonEdge-1.83+(sField-.5)*.14);
         float tracks=(1.-smoothstep(.115,.29,abs(lateral-.78)))*(1.-smoothstep(.1,.38,sPx));
-        sCover*=1.-.83*tracks;
+        sCover*=1.-mix(.83,.3+.35*sField,sFresh)*tracks;
         diffuseColor.rgb*=1.-.24*tracks*sLie;
       #endif
       sDirt=mix(mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField),.1+.12*sField,sFresh);

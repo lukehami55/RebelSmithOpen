@@ -91,7 +91,7 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     plants?.prototypes?.uniforms.uWind.value.set(.8,.45).multiplyScalar(state.wind);
     state.shade=move(state.shade,goal.shade,step/6);
     env.air[0].r=state.shade;
-    if (state.shade) {env.air[1].r-=.0021*9.6*dt;env.air[1].g-=.0021*5.4*dt;}
+    if (state.shade || flakes>0) {env.air[1].r-=.0021*9.6*dt;env.air[1].g-=.0021*5.4*dt;}
     mist(dt,instant);
     const p=camera.position,submerged=state.fall>0 && world.waterAt?.(p.x,p.z)?.y>p.y;
     state.shelter=state.fall>0 && (submerged || shelteredAt(world,p))?1:0;

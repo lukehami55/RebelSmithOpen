@@ -91,7 +91,7 @@ export const dropsOn=glass=>/* glsl */`
   float wet=${glass?'uWipe.w*wiped(vWearAt)':'smoothstep(.12,.6,max(uRain,uDamp))'},px=length(fwidth(vWearAt))*.6;
   if (wet>0. && px<.02) {
     vec3 n=normalize(inverseTransformDirection(normal,viewMatrix)*vFacing),a,b;vec2 p;
-    if (${glass?'abs(n.y)>.3':'n.y>.5'}) {p=vWearAt.xz;a=vec3(1.,0.,0.);b=vec3(0.,0.,1.);}
+    if (${glass?'abs(n.y)>.3':'n.y>.5'}) {p=vWearAt.xz${glass?'*vec2(1.,.5)':''};a=vec3(1.,0.,0.);b=vec3(0.,0.,1.);}
     else if (abs(n.x)>abs(n.z)) {p=vWearAt.zy*vec2(1.,.72);a=vec3(0.,0.,1.);b=vec3(0.,1.,0.);}
     else {p=vWearAt.xy*vec2(1.,.72);a=vec3(1.,0.,0.);b=vec3(0.,1.,0.);}
     float top=smoothstep(-.1,.5,n.y),fill=wet*mix(.42,.8,top);
