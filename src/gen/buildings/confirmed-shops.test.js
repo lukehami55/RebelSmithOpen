@@ -14,15 +14,50 @@ const q={id:'a',name:'Indigo Ink',category:'book_store',confidence:.9,x:8,z:-12}
 const point={name:'Indigo Ink',x:6,z:3};
 const bays=[{s0:0,s1:20},{s0:20,s1:40}];
 
-test('a corroborated misplaced shop uses only its vacant opening, without changing the business plan',()=>{
+test('a corroborated misplaced shop takes a vacancy without evicting an ordinary assignment',()=>{
   const p=plan(),original=structuredClone(p.biz);
   confirmShops([p],[q],[point,point]);
   const e=ringEdges(p.reg.ring,p)[0],known={text:'Other',place:{id:'b'}};
   assert.deepEqual(p.biz,original);
   assert.equal(p.confirmed.length,1);
   assert.equal(fillShops(p,e,bays,new Map()).get(1).place.id,q.id);
-  assert.equal(fillShops(p,e,bays,new Map([[1,known]])).get(1),known);
+  const fallback=fillShops(p,e,bays,new Map([[1,known]]));
+  assert.equal(fallback.get(1),known);
+  assert.equal(fallback.get(0).place.id,q.id);
+  const other=fillShops(p,{...e,i:e.i+1},bays,new Map());
+  assert.ok([...other.values()].every(t=>t.place?.id!==q.id));
   assert.equal(q.z,-12);
+});
+
+test('a small outline change keeps the same bays and all names on a corroborated row',()=>{
+  for (const len of [44.71,45.01]) {
+    const p=plan();
+    p.seed=10;
+    p.reg.ring=[[0,0],[len,0],[len,20],[0,20]];
+    const edges=ringEdges(p.reg.ring,p),e=edges[0];
+    const named=(id,s)=>({text:id,place:{id,confidence:.96,category:'book_store'},x:len-s,z:4});
+    p.biz.tenants=[named('C',8),named('B',16),named('E',41)];
+    p.shopOrder=[{id:'C',x:len-24,z:4,edge:e.i},{id:'E',x:len-41,z:4,edge:e.i}];
+    p.confirmed=[{...named('A',6),edge:e.i}];
+    const bays=shopBays(p,e,edges,true);
+    assert.equal(bays.length,5);
+    const held=new Map([[0,p.biz.tenants[0]],[1,p.biz.tenants[1]],[4,p.biz.tenants[2]]]);
+    const filled=fillShops(p,e,bays,held);
+    assert.deepEqual([0,1,2,4].map(i=>filled.get(i).text),['A','B','C','E']);
+    p.confirmed.push({...named('D',32),edge:e.i});
+    const measured=shopBays(p,e,edges,true);
+    assert.deepEqual(measured.map(b=>b.tenant?.text),['A','B','C','D','E']);
+  }
+});
+
+test('a confirmed shop gets a bay in a full row when every shop can still fit',()=>{
+  const p=plan(),edges=ringEdges(p.reg.ring,p),e=edges[0];
+  p.seed=30;
+  p.biz.tenants=Array.from({length:4},(_,i)=>({text:String(i)}));
+  p.confirmed=[{edge:e.i,text:'Last',x:3,z:4}];
+  assert.equal(shopBays(p,e,edges,true).length,5);
+  const split=[...edges,{...e,i:8}];
+  assert.equal(shopBays(p,e,split,true).length,4);
 });
 
 test('another assignment, ambiguous shop names and competing roofs prevent recovery',()=>{

@@ -148,14 +148,19 @@ export function fillShops(p,e,bays,held) {
     bays.forEach((b,i)=>{const q=Math.abs((b.s0+b.s1)/2-s);if (free(i) && q<near) {near=q;to=i;}});
     if (to>=0) {out.set(to,t);shown.add(t.text);}
   }
-  // A named entrance agreed on by both maps can replace a guessed
-  // trade, never a tenant assigned by the ordinary projection.
+  // Keep every ordinary assignment. If its bay is already occupied,
+  // put a corroborated name in the closest vacancy on this wall before
+  // ordering the occupied slots and filling the rest with trades.
   for (const t of p.confirmed ?? []) {
     if (t.edge!==e.i || shown.has(t.text)) continue;
-    const s=(t.x-e.b[0])*e.rx+(t.z-e.b[1])*e.rz;
-    const i=bays.findIndex(b=>s>=b.s0 && s<b.s1);
-    if (i<0 || !free(i)) continue;
-    out.set(i,t);
+    const s=along(p,e,t);
+    let to=-1,near=Infinity;
+    bays.forEach(({s0,s1},i)=>{
+      const d=Math.max(0,s0-s,s-s1);
+      if (free(i) && d<near) {near=d;to=i;}
+    });
+    if (to<0) continue;
+    out.set(to,t);
     shown.add(t.text);
   }
   if (!inRow(p) || p.biz?.fuel) return out;

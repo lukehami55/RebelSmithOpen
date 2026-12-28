@@ -75,11 +75,23 @@ export function shopBays(p,e,edges,primary) {
     const front=edges.filter(q=>q.role==='front' && q.len>4.2).reduce((s,q)=>s+q.len,0);
     n=Math.max(n,Math.min(Math.floor(e.len/5),Math.ceil(shown*e.len/Math.max(1,front))));
   }
-  const strip=primary && p.kind==='strip' && n>=3;
   // Reserve a wide end unit nearest the mapped large tenant. The seed
   // chooses an end only where no anchor is mapped.
   const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand));
   const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
+  // On a single frontage include recovered names in the minimum. Where a
+  // measured majority fits, prefer their count to a speculative extra bay.
+  // Close to a rounding boundary, allow 35 cm of give in the usual width.
+  if (primary && !pin && !p.brand && !single && p.confirmed?.some(t=>t.edge===e.i) &&
+      !edges.some(q=>q.i!==e.i && q.role==='front' && q.len>4.2)) {
+    const known=shown+p.confirmed.length;
+    if (known>n) n=Math.max(n,Math.min(known,Math.floor(e.len/5)));
+    else if (known>=3 && known<n && known*2>n) {
+      if (e.len/known<=unit*1.25) n=known;
+      else if (e.len/(n-1)-unit<=unit-e.len/n+.35) n--;
+    }
+  }
+  const strip=primary && p.kind==='strip' && n>=3;
   const row=primary && !pin && !p.brand && measuredShops(p,e,n);
   const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
   const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);
