@@ -1,4 +1,6 @@
 import {raisedEntry} from './town-fronts.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
+import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
@@ -39,7 +41,7 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts} from './masses.js';
+import {massParts,oneMass} from './masses.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -239,6 +241,7 @@ export function planBuildings(tile) {
     if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
+    else readCampus(r,tile);
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -261,12 +264,13 @@ export function planBuildings(tile) {
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
-  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>700 && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
+  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || !(r.obs?.good && !r.obs.flat)) && (r.campus.vault || r.obs?.good || !/gabled|hipped|gambrel|mansard/.test(r.b.roofShape ?? ''))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
   // A congregation's own place record must not turn its hall into a shop.
-  const rowsOfShops=trade(sites.size?records.filter(r=>!r.worship):records,tile.vectors.places ?? []);
+  const rowsOfShops=trade(records.filter(r=>!r.worship && !r.campus),tile.vectors.places ?? []);
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -610,6 +614,45 @@ export function eligibleWaterTank(p) {
     !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
 }
 
+/** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
+function readCampus(r,tile) {
+  if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
+  const c=campusUse(r.f,r.b);
+  if (!c) return;
+  if (c.use==='farm') {r.kind=/\b(barns?|livestock|dairy|sheep|beef|horses?|swine|equine)\b/i.test(r.b.name) && r.f.area<1800?'barn':'warehouse';return;}
+  if (c.use==='glass') {r.kind='greenhouse';return;}
+  r.kind='school';
+  r.campus=c;
+  if (c.use==='bell') return;
+  const {f,obs}=r,on=(x,z)=>inside(x,z,r.reg.ring);
+  // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
+  if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {
+    c.stacks=stacksIn(obs,on);
+    if (c.stacks.length) c.use='plant';
+  }
+  if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
+  const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
+  if (guess) f.height=guess;
+  // One pitched roof wider than any classroom block needs: a hall to play in.
+  if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
+  const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
+  const height=obs?.good?obs.flat?f.height:obs.eave:guess;
+  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels));
+  if (!obs?.good) {
+    f.height=c.h;
+    const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);
+    if (form) {r.b={...r.b,roofShape:form,height:0};c.slope=.62;}
+  }
+  // A walk that ends at a wall marks the door, and with it the front.
+  const way=walkEnd(r.reg.ring,tile.vectors.paths);
+  if (way) {
+    const [du,dv]=r.reg.frame.localDir(way.nx,way.nz);
+    c.way=way;
+    r.front=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
+  }
+  if (!obs || r.b.parts?.length) return;
+  if (!obs.flat) c.tower=towerOver(obs,r.reg);
+}
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
@@ -667,6 +710,14 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   p.shore=shore;
   if (kind==='apartment') p.flats=flatLook(p);
   Object.assign(p,finishOf(p));
+  if (r.campus) {
+    p.campus=r.campus.age?campusLook(p,r.campus):r.campus;
+    if (p.campus.wall) Object.assign(p.finish,{painted:null,...p.campus.wall,trim:p.campus.stone});
+    const roof=!r.parts && campusRoofing(p.tint);
+    if (roof) p.style={...p.style,roofCode:roof.code,roof:roof.colour};
+    p.massing.storeys=r.campus.n ?? p.massing.storeys;
+    if (!p.massing.seen && r.campus.h) p.massing.height=r.campus.h;
+  }
   if (p.brand) brandFinish(p);
   if (kind==='bigbox' && b.area>14000) p.mall=mallPlan(p,tile.vectors.places ?? [],ring=>{
     const r=ring ?? reg.ring,xs=r.map(q=>q[0]),zs=r.map(q=>q[1]);
@@ -731,6 +782,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     p.front=naveEnd(p,r.face.sides);
   p.door=doorOf(p);
   if (p.parts?.approach) p.door=p.parts.approach.door;
+  if (p.campus?.way) {const {x,z,nx,nz}=p.campus.way;p.door={x,z,dirX:nx,dirZ:nz};}
   p.garage=garageOf(p);
   p.number=addressOf(p,tile);
   p.driveThrough=['pad','retail'].includes(kind) && f.area<=2300?pickupWindow(p,tile.vectors.roads,p.brand && brand?.drive):null;

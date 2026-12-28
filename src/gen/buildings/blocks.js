@@ -17,6 +17,7 @@ import {buildTrade} from './trades.js';
 import {buildSlips,carport} from './special.js';
 import {buildWarehouse,buildCivic,buildChurch,buildBarn,buildCanopy,buildOutbuilding} from './civic.js';
 import {buildTank} from './tanks.js';
+import {buildBellTower,buildGlasshouse,buildPitchedCampus} from './campus-build.js';
 
 export function buildBlock(sink,recipe,tile,ctx,plan) {
   const p=hydrate(recipe);
@@ -31,7 +32,9 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     }
     return;
   }
+  if (p.campus?.use==='bell' && !p.parts) return buildBellTower(sink,p,tile);
   if (p.kind==='greenhouse') {
+    if (p.f.area>45 && buildGlasshouse(sink,p,tile)) return;
     const shed={...p,kind:'shed'};
     return buildOutbuilding(sink,shed,tile)===false?buildRingHouse(sink,shed,tile,ctx,'poly'):undefined;
   }
@@ -73,7 +76,8 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
     case 'mainstreet': return buildMainstreet(sink,p,tile,ctx);
     case 'strip': case 'retail': case 'bigbox': case 'pad': return buildRetail(sink,p,tile,ctx);
     case 'warehouse': return buildWarehouse(sink,p,tile);
-    case 'school': case 'civic': return buildCivic(sink,p,tile,ctx);
+    case 'school': case 'civic': if (p.campus && buildPitchedCampus(sink,p,tile)) return;
+      return buildCivic(sink,p,tile,ctx);
     case 'church': return buildChurch(sink,p,tile,ctx);
     case 'barn': return buildBarn(sink,p,tile);
     case 'canopy': return p.slips?buildSlips(sink,p,tile):buildCanopy(sink,p,tile,plan);
