@@ -91,9 +91,10 @@ vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
 float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=vegLeafCover*vegKept*vCover;
-// The outline is coverage: cut where a texel is larger than a pixel, the share of each pixel it covers where it is smaller, as the
-// leaves of the model it was baked from are drawn.
-diffuseColor.a=mix(clamp((vegAlpha-.46)/max(fwidth(vegAlpha),.18)+.5,0.,1.),clamp(vegAlpha*1.35-.17,0.,1.),smoothstep(.35,.9,vegTexels));
+// The outline is coverage: cut at the same level at every distance, so that a crown hides as much sky far off as it does close by, and the
+// cut a little wider where a texel is smaller than a pixel. The mean of the texels itself is not that share: the kinds whose frames hold
+// little (pines, cottonwoods), and a crown half shed, stood as a pale veil with the sky showing through them.
+diffuseColor.a=clamp((vegAlpha-.46)/mix(max(fwidth(vegAlpha),.18),.42,smoothstep(.35,2.,vegTexels))+.5,0.,1.);
 #if !defined( SEASON_LEAN ) && defined( VEG_FAR )
 // The twigs of a bare crown count by the share of the sky they hide.
 diffuseColor.a=max(diffuseColor.a,vegTwigs);
@@ -391,7 +392,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-41-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-42-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
