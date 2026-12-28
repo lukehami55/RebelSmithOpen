@@ -6,7 +6,7 @@ import {buildBody,SPECS} from './bodies.js';
 import {LIGHT} from './shell.js';
 import {splitDoor} from './doors.js';
 
-const file=readFileSync(new URL('../../../public/assets/game/cars-r9.bin',import.meta.url)),head=readForged(file.buffer.slice(file.byteOffset,file.byteOffset+file.length)).head;
+const file=readFileSync(new URL('../../../public/assets/game/cars-r13.bin',import.meta.url)),head=readForged(file.buffer.slice(file.byteOffset,file.byteOffset+file.length)).head;
 const TYPES=Object.keys(head);
 const extent=s=>[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for (let v=k;v<s.p.length;v+=3) if (s.s[v-k+2]<12) {a=Math.min(a,s.p[v]);b=Math.max(b,s.p[v]);}return [a,b];});
 

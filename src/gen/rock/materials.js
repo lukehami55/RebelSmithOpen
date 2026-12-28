@@ -58,6 +58,11 @@ vec3 rockTap(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide){
   if (wide>0.) {float s=size*3.7;t=mix(t,textureGrad(rockScan,vec3(uv.yx/s*vec2(1.,-1.)+.31,layer),dx.yx/s*vec2(1.,-1.),dy.yx/s*vec2(1.,-1.)).yyy*vec3(0.,1.,0.)+vec3(.5,0.,.5),wide*.55);}
   return vec3(4.*t.y*t.y,(t.x-.5)*2.,(t.z-.5)*2.);
 }
+// Thin beds show where weather has picked them out. All over a big block they looked like the grain of a plank: between such places the rock is plain.
+vec3 rockLay(vec2 uv,vec2 dx,vec2 dy,float size,float layer,float wide,float plain){
+  vec3 t=plain<.98?rockTap(uv,dx,dy,size,layer,wide):vec3(0.);
+  return plain>.02?mix(t,rockTap(uv,dx,dy,6.,4.,wide),plain):t;
+}
 `;
 const BODY=/* glsl */`
 {
@@ -68,10 +73,11 @@ const BODY=/* glsl */`
   vec3 P=rockIn(vRock),px=rockIn(rx),py=rockIn(ry);
   float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?8.:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
   vec3 f=abs(rockIn(N));f*=f;f*=f;f/=f.x+f.y+f.z;
+  float plain=layer>.5 && layer<1.5?.2+.8*smoothstep(.34,.6,rNoise(vec2(P.x*.21+P.z*.17,P.y*.34)+5.)):0.;
   float light=0.;vec3 bend=vec3(0.);
-  if (f.x>.04) {vec3 t=rockTap(P.zy,px.zy,py.zy,size,layer,wide);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
-  if (f.z>.04) {vec3 t=rockTap(P.xy,px.xy,py.xy,size,layer,wide);light+=f.z*t.x;bend+=f.z*vec3(t.y,t.z,0.);}
-  if (f.y>.04) {vec3 t=rockTap(P.xz,px.xz,py.xz,size,layer,wide);light+=f.y*t.x;bend+=f.y*vec3(t.y,0.,t.z);}
+  if (f.x>.04) {vec3 t=rockLay(P.zy,px.zy,py.zy,size,layer,wide,plain);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
+  if (f.z>.04) {vec3 t=rockLay(P.xy,px.xy,py.xy,size,layer,wide,plain);light+=f.z*t.x;bend+=f.z*vec3(t.y,t.z,0.);}
+  if (f.y>.04) {vec3 t=rockLay(P.xz,px.xz,py.xz,size,layer,wide,plain);light+=f.y*t.x;bend+=f.y*vec3(t.y,0.,t.z);}
   light/=max(.3,step(.04,f.x)*f.x+step(.04,f.y)*f.y+step(.04,f.z)*f.z);
   rockN=normalize(N+rockOut(bend)*1.15);
   bool east=abs(N.x)>abs(N.z);
@@ -92,7 +98,7 @@ const BODY=/* glsl */`
   // A cut for a big road was split off along a row of drill holes: half of each is left in the face, here and there.
   float tiny=fwidth(along);
   if (drilled*steep>.5 && tiny<.12) {
-    float hole=along/.92,u=(fract(hole)-.5)*.92,left=smoothstep(.5,.54,rNoise(vec2(floor(hole)*.31,vRock.y*.2)+31.))*smoothstep(.12,.04,tiny);
+    float hole=along/.92,u=(fract(hole)-.5)*.92,left=smoothstep(.64,.68,rNoise(vec2(floor(hole)*7.31,vRock.y*.2)+31.))*smoothstep(.12,.04,tiny);
     float groove=(1.-smoothstep(.04,.05+tiny,abs(u)))*left;
     c*=1.+groove*.3-.34*left*smoothstep(.03+tiny,0.,abs(abs(u)-.055));
     rockN=normalize(rockN+(east?vec3(0.,0.,1.):vec3(1.,0.,0.))*clamp(u/.05,-1.,1.)*groove*.8);
@@ -131,7 +137,7 @@ export function createRock(base) {
   return {face:make(false),stone:make(true),laid:make(true)};
 }
 
-/** Four stones, each as wide, high and deep as 1. laid: the same material once more, for the plainer stones of a field wall. */
+/** Four stones, each as wide, high and deep as 1. laid: the same material once more, for the plainer stones of a field wall (and of a boulder field). */
 export function createStones(material,laid) {
   const range=420,skin=withDissolve(material,range),kinds={};
   data.stones.forEach((reach,k)=>{
@@ -153,6 +159,7 @@ export function createStones(material,laid) {
     geometry.setIndex(faces);
     geometry.computeVertexNormals();
     kinds[`rock.laid${k}`]={geometry,material:course,range:WALL_RANGE,castShadow:true};
+    kinds[`rock.talus${k}`]={geometry,material:skin,range,castShadow:true}; // hundreds side by side in a boulder field, seen from afar
   }
   return kinds;
 }

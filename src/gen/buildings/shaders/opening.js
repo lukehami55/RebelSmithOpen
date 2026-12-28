@@ -121,6 +121,12 @@ const SURFACE=/* glsl */`
   bool deepRoom=false,dark=false;
   if (jamb) {
     gRough=.7;
+    if (entry && depth>.3 && vCase.y>0.) {
+      // The sides of a recessed door are panelled and painted like its frame, not like its leaf.
+      float pc=floor(vCase.x+.5);
+      vec3 cc=vec3(floor(pc/65536.),floor(mod(pc,65536.)/256.),mod(pc,256.))/255.;
+      diffuseColor.rgb=${PANES?'painted(cc*cc)':'cc*cc'};
+    }
     shadeReveal(diffuseColor.rgb,p0,p,vec2(0.),vec2(w,h));
   } else {
     p=clamp(p,vec2(0.),vec2(w,h));

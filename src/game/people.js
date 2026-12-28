@@ -4,7 +4,7 @@ import {createCrowd,clipRow,CLIPS,STEPS,STRIDE} from './character/crowd.js';
 import {accompany,appear,behave,company} from './character/manner.js';
 import {BODIES} from './character/wardrobe.js';
 import {landing} from './character/tumble.js';
-import {clearSide,clearStep,waitAtCurb} from './character/sidewalk.js';
+import {BRISK,clearSide,clearStep,waitAtCurb} from './character/sidewalk.js';
 import {createVisits,visitStep} from './character/visits.js';
 import {discOverlap} from './physics/shapes.js';
 import {rng} from '../core/rng.js';
@@ -147,7 +147,11 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       if (!on[i]) {if (from<0) from=i;i++;continue;}
       let j=i;while (j<=n && on[j]) j++;
       // A crossing: road between walk on both sides, no longer than 22 m.
-      if (from>=0 && j<=n && (j-i)*w.length/n<=22) {i=j;continue;}
+      // Over the lanes there, that is, and not along one.
+      if (from>=0 && j<=n && (j-i)*w.length/n<=22) {
+        const m=at[(i+j-1)>>1],lane=traffic.index.nearest(m[0],m[2],6,l=>!l.isLink),dx=at[j][0]-at[i-1][0],dz=at[j][2]-at[i-1][2];
+        if (!lane || Math.abs(dx*lane.dx+dz*lane.dz)<.75*hypot2(dx,dz)) {i=j;continue;}
+      }
       close(i-1);i=j;
     }
     close(n);
@@ -273,7 +277,7 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       dress:U,wide:U,gait:U,stance:U,word:U,busy:U,carry:U,phone:U,fold:U,pack:U,reading:U,gaze:U,arms:U,hold:U,arm0:U,arm1:U,transition:U,vanish:U,
       brute:U,lead:U,with:U,friend:U,beside:U,roomAt:U,abreast:U,gapX:U,gapZ:U,off:U,toward:U,watch:U,waiting:U,intent:U,crossing:U,curb:U,curbAt:U,
       onRoad:U,gy:U,visit:U,nextVisit:U,seated:U,talking:U,clipPhase:U,gaitSpeed:U,delay:U,scan:U,turn:U,bend:U,fromX:U,fromZ:U,dodgeYaw:U,startle:U,
-      faced:U,turned:U,hurt:U,rising:U,riseT:U,fallYaw:U,fallClip:U,bumped:U,tx:U,tz:U,boardLift:U,clearIn:U,blockTime:U,wallX:U,wallZ:U,wallUntil:U,walls:U,face:U,pump:U,hose:U,hand:U,
+      faced:U,turned:U,hurt:U,rising:U,riseT:U,fallYaw:U,fallClip:U,bumped:U,tx:U,tz:U,boardLift:U,clearIn:U,blockTime:U,wallX:U,verge:U,driver:U,away:U,wallZ:U,wallUntil:U,walls:U,face:U,pump:U,hose:U,hand:U,
       // What others hang on them: traffic (stops for whoever walks), and the body everything else bumps into.
       walks:true,body:U};
     along(path,s,pt);
@@ -314,12 +318,12 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       p.friend ??= o;
     }
   }
-  /** A driver leaves a car at (x,z) and runs from (fromX,fromZ). */
+  /** A driver leaves a car at (x,z), makes for the verge and stands there looking at (fromX,fromZ). */
   function eject(x,y,z,yaw,fromX,fromZ) {
     const g=world.groundAt(x,z,y+1),p=make({points:[[x,y,z],[x+Math.sin(yaw)*4,y,z+Math.cos(yaw)*4]],cum:[0,4],length:4,lane:null,brief:true},0);
     Object.assign(p,{x,z,y:g?g.y:y,yaw,speed:.4,hp:2});
     flee(p,fromX,fromZ,14);
-    p.state='flee';p.delay=.45;
+    p.state='flee';p.delay=.45;p.onRoad=g?.surface==='road';p.driver=true;p.startle=1;
     return p;
   }
   function nextPath(p) {
@@ -357,8 +361,8 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.state==='down') return;
     p.fear=Math.max(p.fear,t);p.fromX=x;p.fromZ=z;
     // A start first: shoulders up, head down. Then they run. Who is on the run already runs on: blow after blow would bring everybody to their knees.
-    if (p.state!=='cower' && p.state!=='flee') {p.startle=0;p.state=R()<.14?'cower':'flee';}
-    p.delay=.16+R()*.4;
+    if (p.state!=='cower' && p.state!=='flee') {p.startle=0;p.state=R()<.14 && !p.onRoad?'cower':'flee';}
+    p.verge=undefined;p.delay=.16+R()*.4;
   }
   /** The last blast, for as long as people keep away from it and look: {x,y,z,left}. A person who looks has it as p.watch (state 'watch'). */
   let site=null;
@@ -367,7 +371,35 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     const x=p.x+Math.sin(yaw)*ahead,z=p.z+Math.cos(yaw)*ahead,w=world.waterAt?.(x,z);
     if (w && w.depth>.45 && Math.abs(w.y-p.y)<3) return true;
     const g=world.groundAt(x,z,p.y+.8);
+    // Who is off the carriageway stays off it, however frightened.
+    if (g?.surface==='road' && !p.onRoad) return true;
     return Boolean(g && !g.provisional && g.y<p.y-1.3);
+  }
+  /** The heading of the nearest ground off the carriageway, rather away from (x,z) than toward it; null: none within 24 m. */
+  function verge(p,x,z) {
+    const ax=p.x-x,az=p.z-z,n=hypot2(ax,az) || 1;
+    let best=null,cost=Infinity;
+    for (let k=0;k<16;k++) {
+      const yaw=k*Math.PI/8,s=Math.sin(yaw),c=Math.cos(yaw),lean=-3*(s*ax+c*az)/n;
+      for (let d=.8;d<24 && d+lean<cost;d+=.8) {
+        const g=world.groundAt(p.x+s*d,p.z+c*d,p.y+.8);
+        if (!g || Math.abs(g.y-p.y)>2) break;
+        if (g.surface==='road') continue;
+        cost=d+lean;best=yaw;break;
+      }
+    }
+    return best;
+  }
+  /** Can they walk straight there without a carriageway between? */
+  function dry(p,x,z) {
+    const dx=x-p.x,dz=z-p.z,n=Math.ceil(hypot2(dx,dz)/1.2);
+    let off=!p.onRoad;
+    for (let i=1;i<=n;i++) {
+      const road=world.groundAt(p.x+dx*i/n,p.z+dz*i/n,p.y+1)?.surface==='road';
+      if (road && off) return false;
+      off ||=!road;
+    }
+    return true;
   }
   /** The nearest heading with footing, the way one was already turning first. */
   function aside(p) {
@@ -438,7 +470,14 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
       else if (p.state==='flee') {
         p.fear-=dt;
         if (p.delay>0) p.delay-=dt;
-        else moveFree(p,dt,p.hurt?p.pace*.75:4.55+(p.id%5)*.16,Math.atan2(p.x-p.fromX,p.z-p.fromZ)+Math.sin(p.t*.7+p.id)*.3);
+        else {
+          // Off the carriageway first, by the shortest way.
+          if (p.onRoad && p.verge===undefined) p.verge=verge(p,p.fromX,p.fromZ);
+          else if (!p.onRoad) p.verge=undefined;
+          moveFree(p,dt,p.hurt?p.pace*.75:p.driver?2.4:4.55+(p.id%5)*.16,p.onRoad && p.verge!=null?p.verge:Math.atan2(p.x-p.fromX,p.z-p.fromZ)+Math.sin(p.t*.7+p.id)*.3);
+          // A driver goes no further than that, and looks back at the car.
+          if (p.driver && !p.onRoad && (p.away=(p.away ?? 0)+dt)>.7) {p.driver=false;p.away=0;p.state='watch';p.watch={x:p.fromX,z:p.fromZ};p.timer=25+R()*30;p.fear=0;}
+        }
         const seen=site && (p.fromX-site.x)**2+(p.fromZ-site.z)**2<36?hypot2(p.x-site.x,p.z-site.z):0;
         if (seen>28+p.id%7*3 && p.fear<8.5 && site.left>8) gaze(p,Math.min(site.left,7+p.id%9*1.6));
         else if (p.fear<=0) {p.hurt=false;settle(p);}
@@ -503,12 +542,26 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.path.brief) { // no walk of their own: join the nearest one
       let best=null,d=90;
       for (const w of mapped() ?? []) {const q=w.part;if (!q) continue;const m=q.points[q.points.length>>1],e=hypot2(m[0]-p.x,m[2]-p.z);if (e<d) {d=e;best=q;}}
-      if (best) p.path=best; else {p.fear=6;p.fromX=p.x-Math.sin(p.yaw);p.fromZ=p.z-Math.cos(p.yaw);return;}
+      if (best) p.path=best;
     }
-    p.state='return';p.timer=9;p.fear=0;nearestOnPath(p);}
+    if (!p.path.brief) nearestOnPath(p);
+    // Their walk is over a road from here: the nearest one on this side; with none, they stay where they are.
+    if (p.path.brief || !dry(p,along(p.path,p.s,pt).x,pt.z)) {
+      const was=p.path;
+      let best=null,d=70,s=0;
+      for (const [q] of weighted) {
+        if (q===was) continue;
+        p.path=q;const e=nearestOnPath(p);
+        if (e<d && dry(p,along(q,p.s,pt).x,pt.z)) {d=e;best=q;s=p.s;}
+      }
+      p.path=best ?? was;p.s=best?s:0;
+      if (!best) {if (p.state!=='watch') p.watch={x:p.x+Math.sin(p.yaw)*9,z:p.z+Math.cos(p.yaw)*9};p.state='watch';p.timer=12+R()*12;p.fear=0;return;}
+    }
+    p.state='return';p.timer=9;p.fear=0;}
   function nearestOnPath(p) {
     let best=Infinity;
     for (let k=0;k<=16;k++) {const s=p.path.length*k/16;along(p.path,s,pt);const d=hypot2(pt.x-p.x,pt.z-p.z);if (d<best) {best=d;p.s=s;}}
+    return best;
   }
   function threats(p,vehicles,dt) {
     if (p.state==='down') return;
@@ -583,13 +636,13 @@ export function createPeople({scene,world,assets,effects,events,camera,traffic,d
     if (p.joint) {
       const dx=p.joint.x-p.x,dz=p.joint.z-p.z,d=hypot2(dx,dz);
       p.yaw=dampAngle(p.yaw,Math.atan2(dx,dz),5,dt);
-      p.speed=damp(p.speed,wait?0:p.pace*.9,wait?10:4,dt);
+      p.speed=damp(p.speed,wait?0:p.onRoad || p.crossing?Math.max(BRISK,p.pace):p.pace*.9,wait?10:4,dt);
       p.x+=dx/n*p.speed*dt;p.z+=dz/n*p.speed*dt;
       if (d<.9) p.joint=null;
       return;
     }
     let want=p.pace;
-    if (p.onRoad || p.curb) p.pause=0;
+    if (p.onRoad || p.curb) {p.pause=0;if (p.onRoad || p.crossing) want=Math.max(BRISK,p.pace);}
     else if (p.pause>0) {p.pause-=dt;want=0;} else if (R()<dt*.004) p.pause=2+R()*5;
     // Give way to the player and to each other.
     giveSide=p.side;giveWant=want;

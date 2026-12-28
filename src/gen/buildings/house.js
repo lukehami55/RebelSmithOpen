@@ -1,7 +1,7 @@
 // Builds one designed house on its ground.
 import {placement,emitShell,cornerBoards,houseBands,FADE} from './shell.js';
 import {floorsFor,SIDE} from './houseplan.js';
-import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN} from './openings.js';
+import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN,HEAD} from './openings.js';
 import {houseFloor,neighbourClearance,roomBefore} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb} from './style.js';
 import {polygon,box} from './mesh.js';
@@ -11,7 +11,7 @@ import {isSlab} from './plan.js';
 import {against,lettering} from './signs.js';
 import {chimney,furnaceVent,planChimney,roofVents,downspouts,yardUnits} from './houseparts.js';
 import {fillBlank} from './blankwalls.js';
-import {cantedBay,fan,gables,jetty,porchWalls,turret,whole} from './fronts.js';
+import {bowWindow,cantedBay,fan,gables,jetty,porchWalls,turret,whole} from './fronts.js';
 import {sillAt,apron} from './threshold.js';
 import {rng} from '../../core/rng.js';
 import {trailerDeck} from './special.js';
@@ -92,10 +92,13 @@ export function buildHouse(sink,p,tile,ctx) {
       const y=d.doors?.length>1?Math.min(limit,Math.max(local+.14,Math.min(0,local+.72))):
         halfUp(f)?Math.max(0,Math.min(.75,local+.35,limit-.17)):0;
       const side=random(),lite=side<(look.type && !look.centre && p.built?.year<1980?.06:.28) && D.runLen>3?OPEN.sidelite:random()<(p.built?.year<1990?.78:.5)?OPEN.doorLite:OPEN.door,w=lite===OPEN.sidelite?1.55:.96;
-      pane(sink,F,s,y,w,h,lite+32*stormDoor(p,di),style.door,seed,.1);
+      // Behind no porch the door may stand back in the wall, in a surround of its own.
+      const bare=!(d.porch?.roofed && di===0) && d.solids[f.solid].walls,deep=bare && look.recess && lite!==OPEN.sidelite?look.recess:0;
+      pane(sink,F,s,y,w,h,lite+32*(deep?0:stormDoor(p,di)),style.door,seed,deep || .1);
       // Room for the number over the head: under the soffit, and never under a porch roof.
       if (sink.numberDoor?.owner===sink.owner && di===0) sink.numberDoor.room=d.porch?.roofed || look.arch==='door'?0:topOf(f,s)-.32;
-      casing(sink,F,s,y,w,h,{kind:trimKind==='sill' || brickFront && masonry?'none':'board',colour:style.trim,width:look.centre?.17:.11,door:true});
+      const portal=bare && look.portal && topOf(f,s)-y-h>HEAD[look.portal]+.45?look.portal:null;
+      casing(sink,F,s,y,w,h,{kind:!portal && (trimKind==='sill' || brickFront && masonry)?'none':'board',colour:style.trim,width:portal?.2:look.centre?.17:.11,door:true,head:portal});
       // A round head over the door, where nothing covers it.
       if ((look.arch==='door' || d.entry) && !d.porch?.roofed && topOf(f,s)-y-h>.95) fan(sink,F,s,y+h+.02,Math.min(w,1.1),{colour:style.trim,frame:style.frame,masonry,wall:style.wall,ring:.16});
       anchors.push({...D,w:w+.5,top:y+h+.3});
@@ -182,7 +185,7 @@ export function buildHouse(sink,p,tile,ctx) {
     const f=faceFor(d.garage),t=sink.near('bldgTrim',FADE.trim);
     if (f) for (const k of [-1,1]) box(t,place.face(f.line),along(f,d.garage)+k*(d.garage.w/2+.3)-.05,along(f,d.garage)+k*(d.garage.w/2+.3)+.05,2.1,2.6,0,.45,style.trim,[FINISH.paint,FADE.trim],'b');
   }
-  const windows=layoutWindows({zones,faces,solids:d.solids,front:d.front,random,old:p.era==='old',floorsOf,anchors,groundAt:grade,win:look.win,attics,
+  const windows=layoutWindows({zones,faces,solids:d.solids,front:d.front,random,old:p.era==='old',floorsOf,anchors,groundAt:grade,win:look.hood?{...look.win,drop:.1}:look.win,attics,
     centred:(f,mid)=>look.centre && d.door && faceFor(d.door)===f && Math.abs(along(f,d.door)-mid)<.7,clearance:neighbourClear});
   roomRhythm(windows,{random:rng(seed*31+7),rear,old:p.era==='old',view:p.shore});
   if (attics.length) {
@@ -201,14 +204,31 @@ export function buildHouse(sink,p,tile,ctx) {
     if (w && w.y-low>.12 && w.w<2.2) {w.s=Math.max(w.face.spans[0].s0+w.w/2+.3,e.s);w.y=Math.max(low,top-2.35);w.h=top-w.y;w.shutterRoom=-1;}
   }
   const round=look.arch==='window' && archOver(windows);
+  // The bow is the living room's: the widest window of the ground floor, where no porch stands before it.
+  const bowed=look.bow && !(d.porch?.roofed && d.porch.full)?windows.filter(w=>w.role==='front' && w.floor===0 && !w.gable && w.w>1.45 && topOf(w.face,w.s)-w.y-w.h>.42).sort((a,b)=>b.w-a.w)[0]:null;
+  // Moulded heads go over all the windows of a floor or over none: a wall where the eave or a porch roof leaves one of them no room does without.
+  const hooded=new Set();
+  if (look.hood) {
+    const rows=new Map();
+    for (const w of windows) {
+      if (w.role==='rear' || w.gable || w.style===OPEN.louver || d.solids[w.face.solid].dormer) continue;
+      const S=d.solids[w.face.solid],key=w.face.side+' '+w.floor,free=topOf(w.face,w.s)-w.y-w.h-(S.over[w.face.local]*S.slope+.2);
+      if (!rows.has(key)) rows.set(key,[]);
+      rows.get(key).push({w,free});
+    }
+    for (const row of rows.values()) if (row.every(q=>q.free>HEAD[look.hood])) for (const q of row) hooded.add(q.w);
+  }
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
     if (w.style===OPEN.louver && w.role==='front' && look.peak && look.peak!=='louver') {peakMark(sink,frontOf(w.face)(w,w.floor),w,look.peak,style);continue;}
     const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,S=d.solids[w.face.solid],sided=masonry && style.accent && S.eave>3.6 && w.y+w.h/2>(S.storeys===1.5?1.22:2.64) && ![WALL.brick,WALL.stone].includes(style.accent.code),brickHere=masonry && !sided || (brickFront || !masonry && style.wainscot?.mass && S.pop) && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
+    if (w===bowed) {bowWindow(sink,F,w,{style,seed:seed+i,muntin});planter(sink,{p,place,F,face:w.face,w,grade,style,entries,faces});continue;}
     pane(sink,F,w.s,w.y,w.w,w.h,louver?OPEN.louver:w.style+(w.style===OPEN.patio || style.grids && w.role!=='front'?0:muntin),louver?style.trim:style.frame,(seed*7+i*37)&255,louver?.02:reveal);
+    const head=hooded.has(w)?look.hood:null;
     if (look.surround) casing(sink,F,w.s,w.y,w.w,w.h,{kind:'board',colour:trimColour===style.wall?mix(style.wall,[1,1,1],.4):trimColour,width:.13});
-    else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?(laid && (bricks || !masonry && style.wainscot.code===WALL.brick)?'rowlock':'sill'):sided || trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:sided?style.trim:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW});
+    else casing(sink,F,w.s,w.y,w.w,w.h,{kind:brickHere && !w.gable?(laid && (bricks || !masonry && style.wainscot.code===WALL.brick)?'rowlock':'sill'):sided || trimKind==='sill' && w.gable && style.gable?'board':trimKind,colour:sided?style.trim:brickHere && !masonry?scale(style.wainscot.colour,1.05):w.gable && masonry?style.trim:trimColour,width:casingW,head});
     if (w===round) fan(sink,F,w.s,w.y+w.h+.02,w.w,{colour:style.trim,frame:style.frame,masonry,wall:style.wall});
+    else if (brickHere && head) stoneHead(sink,F,w.s,w.y+w.h,w.w,masonry?style.trim:style.wainscot.colour);
     else if (brickHere && !louver && !w.gable) lintel(sink,F,w.s,w.y+w.h,w.w,{wall:masonry?style.wall:style.wainscot.colour,soldier:laid && (bricks || !masonry && style.wainscot.code===WALL.brick)});
     if (w.role==='front' && w.floor===0 && !w.gable) planter(sink,{p,place,F,face:w.face,w,grade,style,entries,faces});
     if (style.shutters && w.role==='front' && (w.style===OPEN.hung || w.style===OPEN.pair || w.style===OPEN.triple && w.floor===0) && !w.gable && w!==round) {
@@ -291,6 +311,14 @@ function lintel(sink,F,s,y,w,style) {
   // Since brick became a face on a frame, the head is a course of the same bricks stood on end.
   if (style.soldier) {box(sink.near('bldgTrim',FADE.fine),F,s-w/2-.11,s+w/2+.11,y,y+.213,-.01,.012,scale(style.wall,.9),[FINISH.soldier,FADE.fine],'b');return;}
   box(sink.near('bldgTrim',FADE.fine),F,s-w/2-.16,s+w/2+.16,y,y+.2,-.01,.016,scale(style.wall,.86),[FINISH.concrete,FADE.fine],'b');
+}
+/** The cut stone over a window of an old brick house: a slab proud of the wall, its top a very low gable. */
+function stoneHead(sink,F,s,y,w,colour) {
+  const b=sink.near('bldgTrim',FADE.trim),x=[FINISH.concrete,FADE.trim],l=s-w/2-.17,r=s+w/2+.17,d=.06,top=y+.2,peak=top+.09,c=mix(colour,[.62,.59,.53],.5);
+  polygon(b,[F(l,y,d),F(r,y,d),F(r,top,d),F(s,peak,d),F(l,top,d)],c,null,x);
+  polygon(b,[F(l,top,d),F(s,peak,d),F(s,peak,0),F(l,top,0)],c,null,x);polygon(b,[F(s,peak,d),F(r,top,d),F(r,top,0),F(s,peak,0)],c,null,x);
+  polygon(b,[F(l,y,0),F(r,y,0),F(r,y,d),F(l,y,d)],scale(c,.55),null,x);
+  polygon(b,[F(l,y,0),F(l,y,d),F(l,top,d),F(l,top,0)],c,null,x);polygon(b,[F(r,y,d),F(r,y,0),F(r,top,0),F(r,top,d)],c,null,x);
 }
 export function lamp(sink,place,face,s,y) {
   const l=face.line,[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.02,l.v+l.rv*s+l.nv*.02),[dx,dz]=place.frame.dir(l.nu,l.nv);

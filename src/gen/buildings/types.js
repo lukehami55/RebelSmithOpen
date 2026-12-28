@@ -160,6 +160,35 @@ const LOOKS={
 const ROOF_OF={foursquare:[.85,null,.6],queenanne:[.35,null,.9],gablefront:[0,1,.85],double:[.1,1,.7],homestead:[.05,0,.75],colonial:[.15,0,.68],tudor:[.1,0,.95],bungalow:[.12,.5,.48],brickbungalow:[.9,1,.5],shotgun:[.25,1,.6],raisedcottage:[.4,0,.65],
   worker:[0,1,.8],cottage:[.25,null,.68],spanish:[.1,null,.36],cape:[0,0,.86],minimal:[.12,0,.6],ranch:[.25,0,.36],blockranch:[.5,0,.33],split:[.12,0,.36],garrison:[.08,0,.5],plainbox:[.15,0,.5],garagefront:[.2,0,.6],newcolonial:[.12,0,.62],multigable:[.25,0,.7],modernfarm:[0,0,.78],
   newranch:[.3,0,.55],brickhouse:[.55,0,.72],mediterranean:[.7,null,.36]};
+// How far the eaves of each type stand out, m: [the least, the usual, the most, how much of it the rakes of a gable have]. Read off open
+// photographs of American houses against their doors. No type has one depth: a cape of 1948 is all but flush, one ranch in five as well
+// while the next shades its windows by 85 cm. The builder of a street settled it, each house strays a little.
+const EAVES={foursquare:[.5,.74,.9,1],queenanne:[.3,.43,.6,.85],gablefront:[.3,.42,.6,.95],double:[.4,.55,.75,.8],homestead:[.22,.35,.65,.85],colonial:[.18,.32,.6,.6],tudor:[.06,.18,.4,.7],bungalow:[.5,.64,.85,.9],brickbungalow:[.45,.6,.75,1],
+  shotgun:[.25,.4,.6,.8],raisedcottage:[.25,.38,.6,.7],worker:[.22,.36,.6,.9],cottage:[.25,.42,.65,.8],spanish:[.06,.15,.35,.5],cape:[.08,.17,.35,.5],minimal:[.1,.26,.5,.6],ranch:[.1,.5,.88,.8],blockranch:[.35,.6,.85,.8],split:[.2,.45,.65,.95],
+  garrison:[.2,.4,.6,.8],plainbox:[.15,.35,.55,.8]};
+// How often a front has: a moulded head over its windows (houses up to 1915), a surround of pilasters and shelf or gable at a door
+// without a porch, that door set back into the wall, a bow window in the living room, an arched portico (under a gable, or round on top as well), a canted
+// bay of one floor beside the porch (small houses up to 1915 have it as often as the grand ones have two floors of it).
+const CARPENTRY={queenanne:{hood:.12},gablefront:{hood:.3,canted:.15},homestead:{hood:.3},double:{hood:.1},cottage:{hood:.12,canted:.35},worker:{hood:.15,canted:.2},shotgun:{hood:.3},raisedcottage:{hood:.3},
+  colonial:{portal:.6,recess:.25,bow:.1,vault:.4},cape:{portal:.3,recess:.12,bow:.3,vault:.3},tudor:{recess:.5},minimal:{recess:.12,bow:.2},ranch:{recess:.34,bow:.28},split:{recess:.18,bow:.2},
+  garrison:{portal:.4,recess:.25,bow:.25,vault:.25},newcolonial:{portal:.4,recess:.12,vault:.25}};
+/** Eaves and the small carpentry of a front, each from its own stream so that nothing else of the house changes. */
+function carpentry(type,look,h,seed,fix) {
+  const own=rng((seed^0x6ea5)>>>0),street=rng(hashPoint(Math.floor(fix[0]/140),Math.floor(fix[1]/140),0x6e)),E=EAVES[type];
+  const t=.6*street()+.4*own();
+  if (E) {look.over=t<.5?E[0]+(E[1]-E[0])*t*2:E[1]+(E[2]-E[1])*(t*2-1);look.rake=look.over*E[3];}
+  const C=CARPENTRY[type];
+  if (!C) return;
+  const has=k=>own()<(C[k] ?? 0),[hood,portal,recess,bow,vault,canted]=['hood','portal','recess','bow','vault','canted'].map(has),grand=own()<.45;
+  // The census counts everything before 1940 as one and such a street reads 1938. What is of these types there is as old as they are.
+  const early=h.year<1916 || h.year>1935 && h.year<1940;
+  if (hood && early) look.hood=grand?'pediment':'shelf';
+  if (canted && early && !look.bay) look.bay={storeys:1,at:'end',w:2.3};
+  if (portal) look.portal=grand?'pediment':'shelf';
+  if (recess) look.recess=.55+own()*.35;
+  if (vault) look.vault=grand?'round':'gable';
+  if (bow) {look.bow=true;if (/^(hung|pair)$/.test(look.win.living)) look.win.living='pair';}
+}
 export function lookOf(type,h,{seed,fix=[0,0]}) {
   const look=LOOKS[type](h,rng((seed^0x10c4)>>>0),rng(hashPoint(Math.floor(fix[0]/140),Math.floor(fix[1]/140),0x9d)));
   if (look.win) {look.win.attic=look.attic;look.win.rooms=look.grids;}
@@ -168,6 +197,7 @@ export function lookOf(type,h,{seed,fix=[0,0]}) {
     const across=odds[1]===null?null:r()<odds[1];
     look.roof={hip:r()<odds[0],slope:odds[2],across:across===null || (across?h.wide>h.deep*1.3:h.deep>h.wide*1.45)?null:across};
   }
+  carpentry(type,look,h,seed,fix);
   return {type,...look};
 }
 
@@ -355,7 +385,8 @@ export function wear(style,look,h,district,seed) {
   // Whole subdivisions of the hot dry west, and many in California, have concrete tile in greys and browns that a picture cannot tell from shingles.
   const tract=h.year>=1986 && look.surround?rng((h.key^0x3d1)>>>0)()<({desert:district.tileRoof>.4?.94:.2,california:.85,florida:.35}[h.group] ?? 0):false;
   if (look.tile && style.roofCode===ROOF.shingle && (tract || (style.roof[0]-style.roof[2])/(style.roof[0]+style.roof[1]+style.roof[2])>.12)) {out.roofCode=ROOF.tile;out.roof=nearest(ROOFS.tile,style.tileTone ?? style.roof);}
-  if (!look.white && luminance(style.trim)>.5) {
+  // Moulded heads and the surround of a door are painted light, whatever the street does with its edges.
+  if (!look.white && !look.hood && !look.portal && luminance(style.trim)>.5) {
     // Under tile the boards and the plaster bands about the windows are painted with the walls, or a shade lighter.
     const plain=(out.roofCode ?? style.roofCode)===ROOF.tile && h.year>1970 && h.clad==='stucco';
     const edge=plain?mix(out.wall,style.trim,(seed%4)*.12):edges(h.year,{siding,timber:look.timber,wall:out.wall},rng((seed^0x7a11)>>>0));

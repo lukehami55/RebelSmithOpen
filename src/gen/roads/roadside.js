@@ -113,19 +113,34 @@ const SHEER=3,PIT=5,CLOSE=2;
 /** Along town streets at the rim of a gorge or over a tall bank, on the ground as finished. A wall that carries the street brings its own rail. */
 function brink(kit,tile,edge,obstacles) {
   if (edge.freeway || edge.rank<1 || edge.service==='driveway' || edge.service==='parking_aisle' || edge.tunnel) return;
-  const path=samples(edge.points,BAY),nearby=obstacles.filter(q=>overlaps(q.box,edge.box,edge.half+14));
+  const fine=samples(edge.points,BAY/3),nearby=obstacles.filter(q=>overlaps(q.box,edge.box,edge.half+14));
   for (const side of [-1,1]) {
+    // The posts are set out along the rim itself: round a tight bend it is half as long again as the street's middle.
+    let last=null;
+    const path=fine.filter(p=>{
+      const x=p.x-side*p.dz*(edge.half+1),z=p.z+side*p.dx*(edge.half+1);
+      if (last && Math.hypot(x-last[0],z-last[1])<BAY-.4) return false;
+      last=[x,z];
+      return true;
+    });
     const states=path.map(p=>{
       if (!overlaps([p.x,p.z,p.x,p.z],tile.bounds,edge.half+16)) return null;
       const at=o=>[p.x-side*p.dz*(edge.half+o),p.z+side*p.dx*(edge.half+o)],here=tile.height(...at(-.4));
       // Quick no: most streets lie on level ground.
       if (here-tile.height(...at(9))<PIT-1) return null;
-      for (const o of [.75,1.1,1.6,2.2,2.8,3.4]) {
-        const [x,z]=at(o);
-        if (tile.surfaceAt(x,z)!=='ground' || tile.clearance(x,z)<.35) continue;
-        const y=tile.height(x,z),d3=y-Math.min(tile.height(...at(o+3)),tile.height(...at(o+4))),d9=y-Math.min(tile.height(...at(o+7)),tile.height(...at(o+9)));
+      let lip=null;
+      for (const place of [.15,.45,.75,1.1,1.6,2.2,2.8,3.4]) {
+        let o=place,[x,z]=at(o);
+        if (tile.surfaceAt(x,z)!=='ground') continue;
+        lip??=o;
+        if (o<.7 || tile.clearance(x,z)<.35) continue;
+        let y=tile.height(x,z);
+        // Where the ground falls away from the kerb itself the posts stand on the kerb's back.
+        if (here-y>.6 && lip!==null && o-lip<1.2) {[x,z]=at(lip+.12);y=here+.1;o=lip+.12;}
+        const d3=y-Math.min(tile.height(...at(o+3)),tile.height(...at(o+4))),d9=y-Math.min(tile.height(...at(o+7)),tile.height(...at(o+9)));
         if (here-y>1 || d3<SHEER*.7 || d9<PIT*.8) return null;
-        if ([2,4,6].some(k=>tile.surfaceAt(...at(o+k))==='building') || nearby.some(g=>project(g.points,x,z)?.distance<4) || tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2)) return null;
+        if ([2,4,6].some(k=>tile.surfaceAt(...at(o+k))==='building') || nearby.some(g=>project(g.points,x,z)?.distance<4) || tile.structures?.at(x,z)?.some(q=>q.d<q.edge.half+2) ||
+            (tile.yardWalls ?? []).some(w=>w.line.some(q=>(q.x-x)**2+(q.z-z)**2<4))) return null;
         return {x,z,y,f:[side*p.dz,-side*p.dx],sure:d3>=SHEER && d9>=PIT};
       }
       return null;

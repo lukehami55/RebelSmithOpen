@@ -4,7 +4,7 @@
 // from its numbers (bodies.js). Pure; no three.
 import {M,LIGHT,Shell} from './shell.js';
 
-export const FORGED_FILE='cars-r9.bin',SIDE_FILE='cars-r9-sides.webp',COAT_FILE='cars-r9-coats.webp';
+export const FORGED_FILE='cars-r13.bin',SIDE_FILE='cars-r13-sides.webp',COAT_FILE='cars-r13-coats.webp';
 const MATERIALS=Object.keys(M),MESH=MATERIALS.length,SLATS=MESH+1,DAY=14,DIM=15,LENS=21; // two grilles and two kinds of lamp only a forged body has
 // What the shader is told by a vertex that has no place in a painted skin (skin-shader.js, FORGED): x says what it is, y which.
 const LOOK={paint:[-1.1,0],black:[-1.1,1],glass:[-1.2,.2],mesh:[-1.28,0],slats:[-1.28,1],lampDark:[-1.36,0],lamp:[-1.36,0],red:[-1.44,1]};

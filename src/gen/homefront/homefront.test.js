@@ -49,10 +49,10 @@ test('old streets close some front yards, new ones hardly any, and no fence cros
   const room=points=>{const [a,b]=points,l=Math.hypot(b[0]-a[0],b[1]-a[1]),out=[];let from=null;for (let s=0;s<=l;s+=.25) {const ok=surfaceAt(a[0]+(b[0]-a[0])*s/l,a[1]+(b[1]-a[1])*s/l)==='ground';if (ok) from??=s;else if (from!==null) {if (s-from>1.6) out.push([from,s-.25]);from=null;}}if (from!==null) out.push([from,l]);return out;};
   const list=homes(400),old=planFrontFences(list,tile(1920),{room,year:()=>1920}),young=planFrontFences(list,tile(2005),{room,year:()=>2005}),count=p=>new Set(p.runs.map(r=>r.run)).size+p.hedges.length;
   assert.ok(count(old)>5*count(young) && old.hedges.length>5);
-  // A lawn .7 m over the sidewalk is mostly held by a wall, a gentle one is not.
-  const banked=planFrontFences(list,{...tile(1920),height:(x,z)=>z>16.4?0:.7},{room,year:()=>1920}),walls=p=>p.runs.filter(r=>r.run.style==='block').length;
-  assert.ok(walls(banked)>walls(old)+100,`${walls(banked)} ${walls(old)}`);
-  for (const {run} of [...old.runs,...banked.runs]) for (const {a,b} of run.spans) for (const t of [.1,.5,.9]) assert.equal(surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),'ground');
+  // Where a retaining wall holds the yard (gen/walls) no free-standing one is put behind it.
+  const held=planFrontFences(list,{...tile(1920),yardWalls:[{line:Array.from({length:41},(_,k)=>({x:k-20,z:17}))}]},{room,year:()=>1920}),walls=p=>p.runs.filter(r=>r.run.style==='block').length;
+  assert.ok(walls(old)>0 && walls(held)===0,`${walls(old)} ${walls(held)}`);
+  for (const {run} of [...old.runs,...held.runs]) for (const {a,b} of run.spans) for (const t of [.1,.5,.9]) assert.equal(surfaceAt(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),'ground');
 });
 
 test('carts stand at the kerb on collection streets only, on the verge',()=>{

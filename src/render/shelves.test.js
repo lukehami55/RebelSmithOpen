@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {Shelves,layoutOf} from './shelves.js';
+import {Shelves,lay,layoutOf} from './shelves.js';
 
 /** A card that keeps what it is sent. */
 function card() {
@@ -90,4 +90,43 @@ test('few are left as they are, and what cannot be copied is not asked again',()
   shelves.offer(odd);
   assert.ok(odd.shut && !odd.waits);
   assert.equal(layoutOf(m.geometry),layoutOf(mesh('b',3,4).geometry));
+});
+
+test('a kind of which there is little gets a small shelf in time, and the next of its layout takes its meshes along',()=>{
+  const gl=card(),shelves=new Shelves({getContext:()=>gl},()=>true),all=[];
+  for (let round=0;round<5;round++) {
+    const more=[0,1,2].map(k=>mesh('ab'[k%2],60,round*3+k));
+    for (const m of more) shelves.offer(m);
+    run(shelves,300);
+    assert.ok(more.every(m=>!m.shelf),'not at once: more may come');
+    run(shelves,700);
+    all.push(...more);
+    assert.equal(shelves.shelves.size,1);
+    assert.equal(shelves.stats.bytes,[...shelves.shelves][0].size);
+    for (const m of all) {assert.ok(m.shelf && !m.waits);check(gl,m);}
+  }
+  // One of a look alone gains nothing there.
+  const one=mesh('c',60,99);
+  shelves.offer(one);run(shelves);
+  assert.equal(one.shelf,null);
+});
+
+test('a layout with much waiting does not keep another from its turn',()=>{
+  const gl=card(),shelves=new Shelves({getContext:()=>gl},()=>true),few=[1,2].map(k=>{const m=mesh('f',60,k);m.geometry.deleteAttribute('color');return m;});
+  for (const m of few) shelves.offer(m);
+  for (let k=0;k<200;k++) {for (let i=0;i<4;i++) shelves.offer(mesh('a',600,k*4+i));run(shelves,20);}
+  assert.ok(few.every(m=>m.shelf));
+});
+
+test('corners laid down in words are those laid down one number at a time',()=>{
+  const n=50,at=2,stride=9;
+  for (const Kind of [Float32Array,Int16Array,Uint16Array,Int8Array,Uint8Array,Uint8ClampedArray]) for (const size of [1,2,3,4]) for (const off of [0,1]) {
+    const wide=Kind.BYTES_PER_ELEMENT,all=new Kind((n+1)*size),from=all.subarray(off*size,(n+off)*size),fourth=size===3 && Kind!==Float32Array?Kind===Int16Array?32767:Kind===Int8Array?127:1:null;
+    for (let i=0;i<all.length;i++) all[i]=(i*37%251-(Kind===Float32Array || Kind===Int16Array || Kind===Int8Array?125:0))*(wide===1?.5:1.5);
+    const words=new Uint32Array(n*stride+8),plain=new Uint32Array(n*stride+8),to=new Kind(plain.buffer);
+    const could=lay({size,Kind,fourth},from,words,at,stride,n);
+    for (let v=0;v<n;v++) {const o=(at+v*stride)*4/wide;for (let c=0;c<size;c++) to[o+c]=from[v*size+c];if (fourth!==null) to[o+3]=fourth;}
+    assert.equal(could || size*wide%4>0 || from.byteOffset%4>0,true);
+    assert.deepEqual(words,could?plain:new Uint32Array(n*stride+8),`${Kind.name} ${size} ${off}`);
+  }
 });

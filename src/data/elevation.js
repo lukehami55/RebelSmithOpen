@@ -26,6 +26,8 @@ function elevationOptions(bbox) {
 
 // Which ground a file read is for; the file reader passes only a signal along.
 const places=new WeakMap();
+/** Says which ground (degrees) the reads under this signal are for, so that the network worker puts the nearest first. */
+export const readsFor=(signal,geo)=>{places.set(signal,geo);};
 function boxOf(coordinates) {
   let w=Infinity,s=Infinity,e=-Infinity,n=-Infinity;
   for (let i=0;i<coordinates.length;i+=2) {w=Math.min(w,coordinates[i]);e=Math.max(e,coordinates[i]);s=Math.min(s,coordinates[i+1]);n=Math.max(n,coordinates[i+1]);}
@@ -37,6 +39,17 @@ export const surveyOrder=urls=>{
   const year=u=>{const y=+(/_[A-Z]?(\d{2}|\d{4})\.tif$/.exec(u)?.[1] ?? 0);return y && y<100?2000+y:y;},name=u=>u.slice(u.lastIndexOf('/')+1);
   return [...urls].sort((a,b)=>year(b)-year(a) || (name(a)<name(b)?-1:1));
 };
+
+/** proj4 from degrees to a survey file's own metres, undefined where the file is in degrees. */
+export function projectionOf(keys) {
+  const code = keys?.ProjectedCSTypeGeoKey ?? 4326;
+  if (code === 4326) return undefined;
+  const alaskaAlbers='+proj=aea +lat_0=50 +lon_0=-154 +lat_1=55 +lat_2=65 +datum=NAD83 +units=m +no_defs';
+  const datum = code >= 26901 && code <= 26923 ? 'NAD83' : code >= 32601 && code <= 32660 ? 'WGS84' : null;
+  if (code!==3338 && code!==6350 && !datum) throw new Error(`Unsupported DEM CRS EPSG:${code}`);
+  return proj4('EPSG:4326',code===3338 ? alaskaAlbers :
+    code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`);
+}
 
 const HEAD=65536;
 export class ElevationSource {
@@ -176,16 +189,7 @@ ${from}`;
 
   async rasterWindow(image,reference,coordinates,heights,signal) {
     const region=await compute(signal,()=>{
-      const keys = reference.getGeoKeys();
-      const code = keys?.ProjectedCSTypeGeoKey ?? 4326;
-      let projection;
-      if (code !== 4326) {
-        const alaskaAlbers='+proj=aea +lat_0=50 +lon_0=-154 +lat_1=55 +lat_2=65 +datum=NAD83 +units=m +no_defs';
-        const datum = code >= 26901 && code <= 26923 ? 'NAD83' : code >= 32601 && code <= 32660 ? 'WGS84' : null;
-        if (code!==3338 && code!==6350 && !datum) throw new Error(`Unsupported DEM CRS EPSG:${code}`);
-        projection=proj4('EPSG:4326',code===3338 ? alaskaAlbers :
-          code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`);
-      }
+      const keys = reference.getGeoKeys(), projection=projectionOf(keys);
       const [originX,originY] = reference.getOrigin(), [dx,dy] = image.getResolution(reference);
       const pixelOffset = keys?.GTRasterTypeGeoKey === 2 ? 0 : 0.5;
       const projected = new Float64Array(coordinates.length);
@@ -276,6 +280,12 @@ ${from}`;
       if (!heights.includes(NaN)) return heights;
     }
     return null;
+  }
+
+  /** The files a stretch of ground was read from, in the order they are read. source: what elevation-blocks.js says it used. */
+  async filesOf(source,boxes,context) {
+    if (/seamless/.test(source)) return [...new Set((await Promise.all(boxes.flatMap(seamlessPrefixes).map(name=>this.seamlessProduct(name,context)))).filter(Boolean))].sort();
+    return /1 m surveys/.test(source)?surveyOrder([...new Set((await Promise.all(boxes.map(box=>this.surveyFiles(box,context)))).flat())]).slice(0,12):[];
   }
 
   async load(bounds,origin,context,SIDE=129) {

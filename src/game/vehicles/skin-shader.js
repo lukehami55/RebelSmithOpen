@@ -22,6 +22,7 @@ vec2 inwards(float deep) {
 #endif
 float skinRise=0.; // how far the sheet stands out here, metres: read by the light alone (relief)
 float skinGlass,skinLamp;vec3 skinGlow;
+vec3 paintDome=vec3(-1.),paintSunny,paintSun;float paintSlide,paneOwn=0.;
 bool serviceOf(vec3 p) {return p.b>.4 && p.r<.7 && p.b-p.r>.035;} // the light blues and greys of fleet.js fleetPaint, not a white car
 float edgeOf(float d,float px) {return smoothstep(-px,px,d);}
 float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
@@ -35,8 +36,23 @@ float slab(vec3 o,vec3 i,vec3 lo,vec3 hi,inout vec3 n) {
 float paneOf(float z,float who) {
   float film=fract(abs(who)*23.7),behind=1.-smoothstep(uSeat.z-.22,uSeat.z-.16,z);
   if (uCabinB.w<.5) return .62;
-  float front=film<.1?.42:.8,rear=uCabinB.w>1.5?.34:film<.2?.36:.74;
+  float front=film<.1?.36:.74,rear=uCabinB.w>1.5?.2:film<.2?.26:.6;
   return mix(front,rear,behind);
+}
+uniform sampler2D localHeights;uniform vec4 localBox; // what stands about the eye, as heights on a grid (render/local-sky.js)
+vec2 skyline=vec2(-1.); // how high it stands that way (rise over run), and whether that is leaves; below nought: not known, aroundOf makes it up
+/** The real street that way: three looks at the grid, near, middling and far. */
+vec2 skylineOf(vec3 p,vec3 w) {
+  vec2 uv=(p.xz-localBox.xz)*localBox.w,edge=abs(uv-.5);
+  if (localBox.w==0. || vDist>48. || max(edge.x,edge.y)>.36) return vec2(-1.);
+  vec2 on=w.xz/max(.05,length(w.xz)),top=vec2(.05,.6);float run=5.;
+  for (int i=0;i<3;i++) {
+    vec4 t=textureLod(localHeights,uv+on*(run*localBox.w),1.+float(i)*1.1);
+    float rise=(t.r*255./max(.002,t.a)+localBox.y-p.y)/run*smoothstep(.12,.6,t.a);
+    if (rise>top.x) top=vec2(rise,t.b/max(.002,t.a));
+    run*=2.1;
+  }
+  return top;
 }
 /** What stands about a car, seen from it: sky over a line of trees and roofs, the lit street below the eye. slide: moves it on as the car drives. */
 vec3 aroundOf(vec3 w,vec3 sky,vec3 lit,float slide) {
@@ -44,11 +60,57 @@ vec3 aroundOf(vec3 w,vec3 sky,vec3 lit,float slide) {
   // A pane far off shows one spot of it: a house now and a tree the next moment would flicker as the car drives. From there it is the mean of both.
   float near=1.-smoothstep(16.,48.,vDist);h1=mix(.5,h1,near);
   float crown=.13+near*(.05*sin(a*5.+1.3)+.028*sin(a*13.)+.016*sin(a*31.+.7)),roof=.07+.12*h1,house=mix(.5,step(.45,h2),near);
+  if (skyline.x>=0.) {
+    // Where the street is known its own roofs and crowns stand here, with the made-up twigs and gables on their edge.
+    float up=skyline.x/sqrt(1.+skyline.x*skyline.x),real=1.-smoothstep(34.,48.,vDist);house=mix(house,1.-smoothstep(.3,.7,skyline.y),real);
+    crown=mix(crown,up*(1.+.16*sin(a*13.)+.09*sin(a*31.+.7)),real);roof=mix(roof,up,real);
+  }
   float line=mix(crown,roof,house),soft=mix(.03,.008,house);
-  vec3 stand=lit*mix(vec3(.085,.105,.062)*(.8+.3*near*sin(a*47.+w.y*60.)),mix(vec3(.3,.2,.16),vec3(.46,.44,.4),h1)*(.85+near*(.4*step(.5,fract(cell*2.7))*step(fract(w.y*17.),.5)-.1)),house);
-  vec3 floor_=lit*mix(vec3(.1,.102,.098),vec3(.15,.15,.145),smoothstep(-.02,-.4,w.y)); // asphalt; towards the horizon it is what stands and parks there
-  return mix(mix(floor_,stand,smoothstep(-.03,.0,w.y)),sky,smoothstep(line-soft,line+soft,w.y));
+  vec3 stand=lit*mix(vec3(.034,.043,.025)*(.8+.3*near*sin(a*47.+w.y*60.)),mix(vec3(.13,.085,.066),vec3(.25,.24,.215),h1)*(.85+near*(.4*step(.5,fract(cell*2.7))*step(fract(w.y*17.),.5)-.1)),house);
+  {
+    float fine=near*(1.-smoothstep(9.,34.,vDist)*.6),up=w.y/max(.2,sqrt(1.-w.y*w.y)),wide=smoothstep(.30,.36,abs(fract(a*4.3)-.5)),high=smoothstep(.24,.30,abs(fract(up*6.5+.2)-.5));
+    vec3 panes=mix(lit*.022,sky*.34,step(.62,fract(sin(floor(a*4.3)*12.7+floor(up*6.5+.2)*37.1)*91.7)))*.8;
+    float clump=.5+.5*sin(a*17.+3.*sin(up*9.+a*5.))*sin(up*23.+2.6*sin(a*11.));
+    stand=mix(stand,mix(stand*(.45+1.5*clump*clump),mix(panes,stand,max(wide,high)),house),fine);
+  }
+  vec3 floor_=lit*mix(.5,1.,smoothstep(-.12,-.45,w.y))*(1.-.45*near*smoothstep(.1,.5,sin(a*9.+2.*sin(w.y*21.))))*mix(vec3(.1,.102,.098),vec3(.15,.15,.145),smoothstep(-.02,-.4,w.y)); // asphalt; towards the horizon it is what stands and parks there
+  // Sky shows through the tops of the trees, in flecks.
+  float fleck=near*(1.-house)*smoothstep(.55,.75,.5+.5*sin(a*61.+4.*sin(w.y*37.))*sin(w.y*83.+3.*sin(a*29.)))*smoothstep(line*.4,line*.95,w.y);
+  return mix(mix(floor_,stand,smoothstep(-.03,.0,w.y)),sky,max(fleck,smoothstep(line-soft,line+soft,w.y)));
 }
+/** How much metal is in a paint: silver and the greys are full of flake, most colours have some, plain white and black hardly any. */
+float flakeOf(vec3 c) {
+  float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
+  // The painted shells of parked cars far off have one mixture for all (parked-shell.js): by then they are alike.
+  return mix(mix(.24,mix(.10,.62,smoothstep(.012,.05,hi)*(1.-smoothstep(.6,.72,lo))),1.-smoothstep(.12,.4,(hi-lo)/max(hi,.02))),.2,smoothstep(60.,105.,vDist));
+}
+/** What a painted panel mirrors: the street about the car as aroundOf has it, the car's own shadow lying on the ground beside it. soft: 0 the lacquer, 1 the paint under it. */
+vec3 mirrorOf(vec3 to,vec3 sky,vec3 dome,vec3 sunny,vec3 sun,float slide,float soft) {
+  float shade=0.;
+  if (to.y<-.01 && sun.y>.02) { // where the look meets the ground, and whether the car stands between that and the sun
+    vec3 l=to*vFacing,s=sun*vFacing;float t=min(9.,max(.05,vAt.y+.02)/-to.y),reach=uCabinA.x*1.12;vec2 g=vAt.xz+l.xz*t,h=s.xz/max(.12,s.y);
+    float side=sign(h.x)*g.x,back=clamp((-reach-side)/max(.05,abs(h.x)),0.,3.);
+    shade=(side<-reach?1.-smoothstep(1.1,1.6,back):side<reach?1.:0.)*(1.-smoothstep(2.2,3.4,abs(g.y+h.y*back)));
+    shade=max(shade,.75*(1.-smoothstep(0.,.55,abs(g.x)-reach)));
+  }
+  vec3 lit=dome+sunny,at=aroundOf(to,sky,lit,slide);
+  if (to.y<0.) at=mix(at,dome*.055,shade*smoothstep(0.,-.05,to.y));
+  if (soft<=0.) return at;
+  float line=skyline.x<0.?.16:skyline.x/sqrt(1.+skyline.x*skyline.x);
+  vec3 low=mix(lit*mix(vec3(.12,.122,.118),vec3(.17),smoothstep(-.02,-.5,to.y)),dome*.06,shade*.8),mid=lit*vec3(.075,.075,.062);
+  return mix(at,mix(mix(low,mid,smoothstep(-.16,.03,to.y)),sky,smoothstep(max(0.,line-.2),line+.2,to.y)),soft);
+}
+#if NUM_RECT_AREA_LIGHTS > 9
+/** The same by night: a row of street lamps, lit panes under them, as bright as the light there is about here says. */
+vec3 nightOf(vec3 w,vec3 about,float slide) {
+  float near=1.-smoothstep(16.,48.,vDist);
+  if (near<=0. || w.y<-.04) return vec3(0.);
+  float a=atan(w.x,w.z)+slide,cell=a*2.2,k=floor(cell),h=fract(sin(k*12.99)*437.58),b=a*7.,j=floor(b),g=fract(sin(j*39.35)*217.41);
+  vec2 off=vec2((fract(cell)-.5)/2.2*sqrt(max(.05,1.-w.y*w.y)),w.y-.2-.3*h);
+  float lamp=exp(-dot(off,off)*2200.)+.05*exp(-dot(off,off)*160.),pane=step(.6,g)*smoothstep(.40,.34,abs(fract(b)-.5))*smoothstep(-.04,0.,w.y)*smoothstep(.15,.13,w.y);
+  return about*.3183*near*(lamp*70.*vec3(1.,.86,.66)+pane*(2.+5.*fract(g*17.))*vec3(1.,.9,.74));
+}
+#endif
 float egg(vec3 p,vec3 d,vec3 at,vec3 s,out vec3 m) {
   vec3 o=(p-at)*s,e=d*s;float A=dot(e,e),B=dot(o,e),D=B*B-A*(dot(o,o)-1.);
   if (D<0.) return 1e3;
@@ -76,7 +138,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
   float far=max(0.,min(min(bm.x,bm.y),bm.z)),seed=fract(abs(who)*7.13),t=far;
   vec3 at=p+d*far,e=vec3(0.);
   // The far wall: door cards and floor are dark, above the shoulder there is a window again.
-  float fabric=seed<.55?.058:seed<.8?.105:.17;
+  float fabric=seed<.62?.04:seed<.82?.09:.16;
   vec3 cloth=vec3(fabric)*(seed>.8?vec3(1.15,1.,.82):vec3(1.));
   float belt=uCabinB.z;
   vec3 c=cloth*.6;
@@ -148,7 +210,7 @@ vec3 cabinOf(vec3 p,vec3 d,float who,vec3 sky,vec3 lit,float slide) {
   // A cabin is a cave with holes: by the windscreen some of the day, behind the front seats little of it.
   vec3 hitAt=p+d*t;
   float day=mix(uCabinB.w>1.5?.09:.19,.36,smoothstep(uSeat.z-.55,uSeat.z+.1,hitAt.z))+.3*smoothstep(uSeat.z+.5,uSeat.z+.8,hitAt.z);
-  vec3 light=(sky*.6+lit*.45)*day*1.5;
+  vec3 light=(sky*.6+lit*.45)*day*.62;
   return mix(c*light,c,e)*paneOf(p.z,who);
 }
 `;
@@ -160,8 +222,9 @@ if (vSkin.x< -1.5) {
 } else if (vSkin.x< -1.05) { // a forged body (forged.js): its panels, lamps and glass are shapes, here is only what they are made of
   float px=clamp(length(fwidth(vAt))*.55,.0011,.05);
   if (vSkin.x> -1.15) { // lacquer, the same as on the painted skins
-    bodyRough=mix(.205,.485,age);bodyMetal=mix(.26,.14,age);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
+    bodyRough=mix(.19,.35,age*age);bodyMetal=flakeOf(vPaint)*mix(1.,.7,age);
+    vec3 bx=dFdx(vNormal),by=dFdy(vNormal);float bend=sqrt(max(dot(bx,bx),dot(by,by)))/max(length(vec2(length(dFdx(vAt)),length(dFdy(vAt)))),1e-4),fold=smoothstep(70.,190.,bend);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09)*(1.-.88*fold);bodyRough=mix(bodyRough,.9,fold);bodyMetal*=1.-fold;
     #ifndef INTERIOR
     // Fewer triangles than the shape has: how the flank leans, its shut lines, mouldings and the edge of the arches come from a picture of the near body.
     if (uSideAt.y>0. && abs(vAt.x)<uSideAt.w+.03) {
@@ -175,8 +238,10 @@ if (vSkin.x< -1.5) {
     } else if (uSideAt.y<0. && abs(vAt.x)<uSideAt.w+.05) {
       // A box-shaped vehicle: all that is on it comes from pictures of the near body, each side of it from its own; its roof takes the colour of the edge it meets.
       vec3 lean=normalize(inverseTransformDirection(normalize(vNormal),viewMatrix)*vFacing),gx=dFdx(vAt),gy=dFdy(vAt);
-      bool roof=lean.y>.93,flank=roof || abs(lean.x)>abs(lean.z);float ahead=step(0.,vAt.z);
-      vec2 along=flank?vec2(vAt.z-uSideAt.z,vAt.y-(roof?.07:0.)):vAt.xy,size=vec2(1280.,-uSideAt.y*288.);
+      // The hood is one sheet falling forward: by its few triangles it would be part roof, part front, with a star of creases between.
+      bool hood=lean.y>.5 && vAt.z>uHood.x+.04,roof=hood || lean.y>.93,flank=roof || abs(lean.x)>abs(lean.z);float ahead=step(0.,vAt.z);
+      if (hood) {sideOn=1.;sideLean=normalize(vec3(vAt.x*.22,1.,.2));}
+      vec2 along=flank?vec2(vAt.z-uSideAt.z,vAt.y-(hood?.12:roof?.07:0.)):vAt.xy,size=vec2(1280.,-uSideAt.y*288.);
       along=clamp(along/.024+vec2(flank?264.:56.,0.),vec2(1.5),vec2(flank?526.5:110.5,142.5));
       vec2 at=vec2(along.x+(flank?528.*step(vAt.x,0.):1168.-112.*ahead),uSideAt.x*288.+144.-along.y)/size;
       vec2 ga=(flank?vec2(gx.z,-gx.y):vec2(gx.x,-gx.y))/.024/size,gb=(flank?vec2(gy.z,-gy.y):vec2(gy.x,-gy.y))/.024/size;
@@ -268,8 +333,8 @@ if (vSkin.x< -1.5) {
 } else if (vSkin.x>=0.) {
   // Stable per instance across all four tiers. Older paint scatters the
   // highlight and loses saturation, with a matching haze on the glass.
-  bodyRough=mix(.205,.485,age);
-  bodyMetal=mix(.26,.14,age);
+  bodyRough=mix(.19,.35,age*age); // lacquer keeps its gloss for ten years and more: cars that matt look like clay
+  bodyMetal=flakeOf(vPaint)*mix(1.,.7,age);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.314,.29),age*age*.09);
   vec4 s0=(texture2D(uSkin0,vSkin)*255.-128.)/127.*uReach,s1=(texture2D(uSkin1,vSkin)*255.-128.)/127.*uReach;
   float px=clamp(length(fwidth(vAt))*.55,.0011,uReach*.45);
@@ -448,17 +513,24 @@ export const SKIN_EMISSIVE=/* glsl */`
 #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
 { // The clear lacquer over the paint: a sharp, thin mirror of the sky, strongest where one looks along the panel. Dirt, dents and snow dull it.
   float coat=vBody.a*(1.-skinGlass)*(1.-skinLamp)*(1.-smoothstep(.37,.58,roughnessFactor))*(1.-smoothstep(45.,80.,vDist));
-  if (coat>.01) {
-    vec3 v=normalize(vViewPosition);float f=1.-clamp(dot(normal,v),0.,1.);f=(.04+.6*f*f*f*f*f)*coat;
+  if (coat>.01 || vBody.a*(1.-skinGlass)*(1.-skinLamp)>.01 && vDist<150.) {
+    vec3 v=normalize(vViewPosition);float f=1.-clamp(dot(normal,v),0.,1.);f=(.045+.85*f*f*f*f*f)*coat;
     vec3 to=inverseTransformDirection(reflect(-v,normal),viewMatrix);
     diffuseColor.rgb*=1.-f;
     // Low down a panel does not see the bright rim of the sky but what stands along the street.
     vec3 seen=textureCubeUV(envMap,envMapRotation*to,.09).rgb*envMapIntensity;
     #if NUM_RECT_AREA_LIGHTS > 9
-    if (streetLit()) {streetLight(vec3(0.),-vViewPosition,normal);seen=streetSeen(seen,reflect(-v,normal),.05);}
+    if (streetLit()) {streetLight(vec3(0.),-vViewPosition,normal);vec3 here=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;seen=streetSeen(seen,reflect(-v,normal),.05)+nightOf(to,streetAbout.rgb,(here.x+here.z)*.031);}
     else
     #endif
-    seen*=mix(.3,1.,smoothstep(.02,.34,to.y));
+    {
+      vec3 dome=textureCubeUV(envMap,envMapRotation*vec3(0.,1.,0.),1.).rgb*envMapIntensity,sunny=vec3(0.),sun=vec3(0.),here=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+      #if NUM_DIR_LIGHTS > 0
+      sun=inverseTransformDirection(directionalLights[0].direction,viewMatrix);sunny=directionalLights[0].color*max(0.,sun.y)*.318;
+      #endif
+      float slide=(here.x+here.z)*.031;skyline=skylineOf(here,to);seen=mirrorOf(to,seen,dome,sunny,sun,slide,0.);
+      paintDome=dome;paintSunny=sunny;paintSun=sun;paintSlide=slide;
+    }
     totalEmissiveRadiance+=seen*f;
   }
 }
@@ -473,15 +545,18 @@ if (skinGlass>.001) {
   #if NUM_DIR_LIGHTS > 0
   lit+=directionalLights[0].color*max(0.,inverseTransformDirection(directionalLights[0].direction,viewMatrix).y)*.318;
   #endif
-  vec3 clear=textureCubeUV(envMap,envMapRotation*to,.05).rgb*envMapIntensity,seen=aroundOf(to,clear,lit,slide);
+  vec3 clear=textureCubeUV(envMap,envMapRotation*to,.05).rgb*envMapIntensity;skyline=skylineOf(here,to);vec3 seen=aroundOf(to,clear,lit,slide);skyline.x=-1.;
   #if NUM_RECT_AREA_LIGHTS > 9
-  if (streetLit()) {streetLight(vec3(0.),-vViewPosition,normal);clear=seen=vec3(0.);}
+  bool night=streetLit();if (night) {streetLight(vec3(0.),-vViewPosition,normal);seen=nightOf(to,streetAbout.rgb,slide);}
   #endif
   vec3 share=EnvironmentBRDF(normal,v,vec3(.085),1.,.055);
   vec3 through=textureCubeUV(envMap,envMapRotation*normalize(w+vec3(0.,.2,0.)),.4).rgb*envMapIntensity;
   vec3 room=cabinOf(vAt+d*.01,d,vWho,through,lit,slide+1.7);
-  // The standard light has put the open sky into the pane: take out what stands before it.
-  totalEmissiveRadiance+=((seen-clear)*share+room*(1.-share))*whole;
+  #if NUM_RECT_AREA_LIGHTS > 9
+  if (!night)
+  #endif
+  paneOwn=whole; // the standard light would lay the open sky over the pane: it is kept out (material.js), what stands there is in here
+  totalEmissiveRadiance+=(seen*share+room*(1.-share))*whole;
 }
 #endif
 `;

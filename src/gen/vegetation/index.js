@@ -134,7 +134,12 @@ const CELL=4; // open ground is meshed on this grid: see ground/index.js
 export function drawnGround(tile) {
   const height=tile.height ?? tile.rawHeight,surface=tile.surfaceAt;
   if (!surface || !tile.bounds) return height;
-  const [w,n]=tile.bounds,known=new Map();
+  const [w,n]=tile.bounds,known=new Map(),walled=new Set();
+  // A retaining wall parts the piece it goes through (gen/walls).
+  for (const {line} of tile.yardWalls ?? []) for (let k=1;k<line.length;k++) for (const t of [0,.5,1]) {
+    const x=line[k-1].x+(line[k].x-line[k-1].x)*t,z=line[k-1].z+(line[k].z-line[k-1].z)*t;
+    for (const a of [-.4,.4]) for (const b of [-.4,.4]) walled.add(Math.floor((x+a-w)/CELL)*4096+Math.floor((z+b-n)/CELL));
+  }
   const corner=(i,j)=>{
     const k=i*4096+j;
     let v=known.get(k);
@@ -143,6 +148,7 @@ export function drawnGround(tile) {
   };
   return (x,z)=>{
     const u=(x-w)/CELL,v=(z-n)/CELL,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+    if (walled.size && walled.has(i*4096+j)) return height(x,z);
     const p=corner(i,j),q=corner(i+1,j),r=corner(i,j+1),s=corner(i+1,j+1),whole=p+q+r+s;
     // Cells the outline crosses are cut finer and follow the field.
     if (!(whole===whole)) return height(x,z);

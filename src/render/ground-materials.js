@@ -16,7 +16,7 @@ import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
 import {TURF_TONE,look,tone} from '../core/look.js';
-import {STONES} from './stones.js';
+import {BREADTH,STANDS,STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
 import {LAID_PARS,LAID_VERT,WORN,wornBody} from './laid.js';
 
@@ -149,17 +149,21 @@ const ASPHALT=/* glsl */`
 
 // Beside photographs of real roads ours had their contrast upside down: at seven metres a real one varies by 14 % from one pixel to the next,
 // 11 at two, 6 at four and 3 at eight, ours by 3 at every size, a carpet with clouds. So each stone is there with its light and its slope
-// (stones.js), read once, and nothing but the size of the pixel takes it away: 16-fold filtering averages what lies in it, no more.
+// (stones.js), read once, over two pixels' breadth (BREADTH, stones.js): a street photograph holds no more than that. At half the contrast, read
+// pixel by pixel, the road turned to a sheet; at two pixels only the finest speckle goes. What lies open is a trifle
+// darker than what fines have filled: any more, and clouds lie on the road.
 const STONY=kind=>/* glsl */`
     if (range<300.${kind==='driveAsphalt'?'':' && (vFinish<.5 || vFinish>5.5 || vFinish>2.5 && vFinish<3.5)'}) {
       // Turned, so that no row of the picture runs with a street.
-      float size=${STONES.size.toFixed(3)}${kind==='driveAsphalt'?'':'*(vFinish>6.5?1.8:1.)'};mat2 turn=mat2(.921,.389,-.389,.921)/size;
-      vec4 stone=textureGrad(stoneGrain,turn*n,turn*gDx,turn*gDy);
+      float size=${STONES.size.toFixed(3)}${kind==='driveAsphalt'?'':'*(vFinish>6.5?1.15:1.)'};mat2 turn=mat2(.921,.389,-.389,.921)/size;
+      vec4 stone=textureGrad(stoneGrain,turn*n,${BREADTH}*turn*gDx,${BREADTH}*turn*gDy);
       // Here fines have filled it, there it stands open, and most of all along the edge, where nothing rolls. What the wheels have polished
       // the lane sheet knows (lane-sheet.js).
-      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.75':'mix(.92,1.08,age)'}*mix(.62,1.12,.6*open+.4*gNoise(n*6.1+3.))*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.62':STANDS('age')}*mix(.62,1.12,.6*open+.4*gNoise(n*6.1+3.))*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
       ${kind==='street'?'rough*=1.+.3*step(0.,seasonEdge)*exp(-2.2*max(0.,seasonEdge));':''}
-      ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.22;else if (vFinish>6.5) rough*=1.4;'}
+      ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.27;else if (vFinish>6.5) rough*=.9;'}
+      float wide=max(length(gDx),length(gDy));
+      ${kind==='driveAsphalt'?'':'diffuseColor.rgb*=1.+.05*(.5-open)*(1.-smoothstep(.2,.6,wide));'}
       // A glint is the sun's: it goes with it.
       float sunny=0.;
       #if NUM_DIR_LIGHTS > 0
@@ -461,15 +465,16 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     #ifdef GROUND_DECK
       age=vAcross>4.?vAcross-8.:.47;seasonEdge=99.;
     #endif
-    // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and the older the warmer: stone and dust
-    // give back a tenth more red than blue, and most green of all: in photographs of nine places no road leans to lilac, and ours did. Age runs on smoothly from street to street (gen/ground/age.js).
+    // Asphalt reflects about .05 new and .15 to .2 when its binder has worn off the stone, and is a plain grey: a little less blue as dust
+    // gathers on it. With a tenth less blue it was olive in the picture, with as much blue as red and no more green it leaned to lilac; both
+    // were seen at once beside photographs of 16 places. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint: the middle
     // one gives back three tenths of what its paint does, a new one an eighth, one in four half of it and more.
     float tone=.045+.32*pow(age,1.3);
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
-    flatColor=uneven(vec3(.98,.996,.955-.07*age)*tone,n,max(length(gDx),length(gDy)),.05);
+    flatColor=uneven(vec3(.967,.992,.968-.06*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
     // against 17 % on lesser streets. Half of that difference is taken, for the two overlap widely.
     #ifndef GROUND_DECK
@@ -663,6 +668,9 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
 // (Drives as they wear must know where their edge is: that is in the cover.)
 const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail',...(WORN?[]:['driveAsphalt','driveConcrete'])]);
 const LAID=new Set(['sidewalk','driveConcrete','driveAsphalt']);
+// How far off these still ask their tile's cover, and a little more: how near the lawn is (laid.js, 160 m), what stands on it (CONTACT, 90 m).
+// Beyond that the tiles need not be drawn apart (together.js).
+const REACH=WORN?180:110;
 
 // Ground-marks stores exact centres and reserved support codes. Never
 // interpolate these bytes across texels or apply them to a bridge above.
@@ -719,8 +727,9 @@ const ROAD_FINISH=/* glsl */`
     if (vFinish>6.5) {
       // Chips the size of a fingernail, rolled into sprayed tar: the region's own stone, coarse and open, dark between (STONY).
       float px=max(length(gDx),length(gDy));
-      vec3 chip=mix(vec3(1.,.975,.92),pal[5]/max(.02,dot(pal[5],vec3(.3,.59,.11))),.4);
-      flatColor=uneven(chip*mix(.1,.265,age),n,px,.2);
+      vec3 chip=mix(vec3(.975,.99,.955),pal[5]/max(.02,dot(pal[5],vec3(.3,.59,.11))),.2);
+      // New ones are no blacker than their stone, which hides the tar; old ones are as pale as any country road beside them.
+      flatColor=uneven(chip*mix(.13,.235,age),n,px,.2);
       near=flatColor;
     }
     if (vFinish>.5 && vFinish<2.5) {
@@ -1012,7 +1021,7 @@ export function createGroundMaterials(textures) {
     material.customProgramCacheKey=()=>`ground:${shader}${lookKey()}`;
     material.name=`ground.${kind}`;
     // All that sets one tile's ground apart from another's (render/together.js).
-    if (source) material.own={look:material.name,uniforms};
+    if (source) material.own={look:material.name,uniforms,reach:LAID.has(kind)?REACH:undefined};
     return material;
   }
   const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,

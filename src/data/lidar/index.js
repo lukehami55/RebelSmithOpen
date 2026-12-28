@@ -266,25 +266,30 @@ const nodeUrl=(project,key)=>`${project.url}ept-data/${key}.laz`;
  * returns (2.8-4.6 m) and returns from the ground itself, counted per cell outside buildings and, where the survey classifies
  * vegetation, outside it. Lots read parked rows from it (gen/ground/lots). brush: whatever stands 1 to 3.4 m high (over a guard rail), plants too: where that
  * is nothing over bare ground no thicket grows (gen/vegetation/wood-edge.js). rise: the highest return .4 to 4.6 m up, in decimetres, plants
- * too: the shrubs and small trees of a front yard (gen/vegetation/front-yard.js). {bounds, step, cols, rows, car, tall, bare, brush, rise}
+ * too: the shrubs and small trees of a front yard (gen/vegetation/front-yard.js). high: what stands 3.4 to 30 m high, wires left out as far as the
+ * survey names them: where that is nothing stands no tree (gen/vegetation/fuse.js); top: the highest return from brush and small trees (1 to 9 m),
+ * in decimetres. {bounds, step, cols, rows, car, tall, bare, brush, rise, high, top}
  */
 // Reuse one footprint lookup per point for roof membership, the exterior
 // survey and parking evidence. Only the vehicle layers leave this worker.
 export function surveyCells(points,box,footprints,profile,buildings,bounds) {
   const [w,n,e,s]=box,cols=Math.ceil(e-w),rows=Math.ceil(s-n);
-  const car=new Uint8Array(cols*rows),tall=new Uint8Array(cols*rows),bare=new Uint8Array(cols*rows),brush=new Uint8Array(cols*rows),rise=new Uint8Array(cols*rows);
+  const layer=()=>new Uint8Array(cols*rows),car=layer(),tall=layer(),bare=layer(),brush=layer(),rise=layer(),high=layer(),top=layer();
   const members=buildings.map(()=>[]),ledges=ledgeGrid(buildings,box);
-  const [left,top,right,bottom]=bounds;
+  const [left,north,right,south]=bounds;
   let inside=0;
   for (let i=0;i<points.n;i++) {
     const x=points.x[i],z=points.z[i],at=footprints.at(x,z);
-    if (x>=left && x<right && z>=top && z<bottom) inside++;
+    if (x>=left && x<right && z>=north && z<south) inside++;
     if (at>=0) {members[at].push(i);continue;}
     const h=points.hag[i],c=points.cls[i];
-    if (!(h<4.6 || ledges && h<=6)) continue;
+    if (!(h<30)) continue;
     const k=Math.floor(x-w),j=Math.floor(z-n);
     if (k<0 || j<0 || k>=cols || j>=rows) continue;
     const o=j*cols+k;
+    if (h>=3.4 && !(c>=13 && c<=16) && high[o]<255) high[o]++;
+    if (h>=1 && h<9 && !(c>=13 && c<=16)) top[o]=Math.max(top[o],Math.round(h*10));
+    if (!(h<4.6 || ledges && h<=6)) continue;
     if (h>=1 && h<3.4 && brush[o]<255) brush[o]++;
     if (h>=.4 && h<4.6) rise[o]=Math.max(rise[o],Math.round(h*10));
     if (profile.vegetation && c>=3 && c<=5) continue;
@@ -293,5 +298,5 @@ export function surveyCells(points,box,footprints,profile,buildings,bounds) {
     else if (h>=.8 && h<=2.4) {if (car[o]<255) car[o]++;}
     else if (h>=2.8 && h<4.6) {if (tall[o]<255) tall[o]++;}
   }
-  return {vehicles:{bounds:box,step:1,cols,rows,car,tall,bare,brush,rise},members,ledges,inside};
+  return {vehicles:{bounds:box,step:1,cols,rows,car,tall,bare,brush,rise,high,top},members,ledges,inside};
 }

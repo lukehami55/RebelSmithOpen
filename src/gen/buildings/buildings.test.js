@@ -5,6 +5,8 @@ import {regularize,LIMIT} from './regularize.js';
 import {decompose} from './wings.js';
 import {solid,envelope,weld,planeAt,heightAt,topAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
+import {Sink} from './mesh.js';
+import {emitRoof,placement} from './shell.js';
 import {classify,massing} from './classify.js';
 import {generateBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
@@ -239,4 +241,13 @@ test('frontage sits on the wall it names',()=>{
 test('oriented box is never larger than the axis box',()=>{
   const o=orientedBox(turn([[0,0],[10,0],[10,4],[0,4]],.4));
   assert.ok(Math.abs(o.w-10)<1e-6 && Math.abs(o.d-4)<1e-6);
+});
+test('a round portico leaves the ordinary roofs, and the eaves of the others stay on their own house',()=>{
+  const main=solid({rect:[0,0,10,8],eave:5.4,slope:.6,axis:'u',type:'gable',walls:true,over:[.3,.3,.3,.3],side:0,joins:[]});
+  const porch=o=>({...solid({rect:[4,7.98,6.4,9.4],eave:2.55,slope:.5,axis:'v',type:'gable',walls:false,porch:true,over:[.25,.25,.25,0],side:1,joins:[]}),...o}),wing=solid({rect:[10,1,14,6],eave:2.7,slope:.5,axis:'u',type:'gable',walls:true,over:[.3,.3,.3,.3],side:0,joins:[]});
+  const run=solids=>{const sink=new Sink(),place=placement({world:(u,v)=>[u,v],dir:(u,v)=>[u,v]},0);return {edges:emitRoof(sink,{place,solids,style:{roof:[.2,.2,.2],roofCode:2,trim:[1,1,1],metalGutter:[1,1,1]},seed:3,gutters:false}),tris:sink.output().meshes.filter(m=>m.material==='bldgRoof').reduce((t,m)=>t+m.index.length/3,0)};};
+  const plain=run([main,porch({}),wing]),round=run([main,porch({round:true}),wing]);
+  assert.ok(plain.edges.some(e=>e.solid===1) && !round.edges.some(e=>e.solid===1));
+  assert.equal(round.edges.filter(e=>e.solid===2).length,plain.edges.filter(e=>e.solid===2).length);
+  assert.ok(round.tris>0 && round.tris<plain.tris);
 });

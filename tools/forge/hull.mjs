@@ -12,11 +12,23 @@ const bow=name==='schoolbus' && [[1.212,.62],[1.212,2.6],[1.17,2.71],[1.09,2.81]
 const tail={garbage:[[-3.44,3.38],[-3.95,3.33],[-4.42,3.02],[-4.80,2.45],[-4.98,1.95],[-5.38,1.12],[-5.26,.76],[-4.86,.60],[-4.30,.62],[-3.80,.82],[-3.44,1.02]]}[name];
 for (let i=0;i<m.F.length;i+=3) {const q=[0,1,2].map(j=>to[m.F[i+j]]),c=[1,2].map(d=>(V[q[0]*3+d]+V[q[1]*3+d]+V[q[2]*3+d])/3);if (box && (c[1]<box[4]+.05 || c[0]>box[7])) continue;F.push(...q);}
 if (box) for (const v of new Set(F)) if (V[v*3+2]<box[4]+.12) {V[v*3+2]=box[4]-.02;if (!bow) V[v*3+1]=Math.min(V[v*3+1],2.05);}
-const [G,e]=S.simplifyWithAttributes(new Uint32Array(F),V,3,A,3,[.12,.12,.12],null,want*3,+err,['ErrorAbsolute']);
+let [G,e]=S.simplifyWithAttributes(new Uint32Array(F),V,3,A,3,[.12,.12,.12],null,want*3,+err,['ErrorAbsolute']);
+// The box truck's cab: thinned, its hood fell into a star of creases. So it is drawn from its outline as measured: half of it from the sill up to the middle [x, y], at six places
+// from the back wall over the head of the screen, its foot, the hood's front and the bumper; between them it runs straight. The arch is cut out of the lowest two.
+const cab={boxtruck:[[.45,[1.03,.36],[1.08,.7],[1.08,.95],[1.08,1.12],[1.02,1.3],[.94,1.5],[.79,1.88],[.66,2],[.3,2.05],[0,2.05]],[1.42,[1.04,.36],[1.08,.7],[1.09,.95],[1.08,1.12],[1.02,1.3],[.94,1.5],[.79,1.9],[.72,1.96],[.3,2.02],[0,2.03]],
+  [2.12,[1.05,.4],[1.05,.7],[1.07,.95],[1.05,1.12],[1,1.3],[.93,1.38],[.82,1.44],[.55,1.5],[.2,1.53],[0,1.53]],[2.72,[1.02,.42],[1.03,.7],[1.03,.85],[1.02,1.05],[.98,1.2],[.9,1.28],[.75,1.35],[.5,1.43],[.2,1.47],[0,1.48]],
+  [2.88,[1,.36],[1,.55],[1,.7],[.99,.95],[.98,1.1],[.93,1.2],[.72,1.31],[.45,1.38],[.2,1.41],[0,1.42]],[3.06,[.93,.36],[.94,.55],[.93,.7],[.92,.95],[.91,1.1],[.87,1.17],[.66,1.27],[.4,1.35],[.2,1.38],[0,1.38]]]}[name];
+let sheet=V;
+if (cab) {const keep=+want>300?[0,1,2,3,4,5,6,7,8,9]:+want>180?[0,2,3,4,6,7,9]:[0,2,4,6,9],zs=+want>300?[.45,1.42,1.8,1.92,2.12,2.25,2.4,2.58,2.72,2.88,3.06]:+want>180?[.45,1.42,1.8,2.12,2.4,2.72,2.88,3.06]:[.45,1.42,1.8,2.12,2.4,2.72,3.06],own=[],tri=[],arch=z=>{const d=.47*.47-(z-2.25)**2;return d>0?.41+Math.sqrt(d):0;};
+  for (const z of zs) {const k=Math.max(1,cab.findIndex(c=>c[0]>=z-1e-6)),[a,b]=[cab[k-1],cab[k]],t=(z-a[0])/(b[0]-a[0]);for (const s of [1,-1]) for (const i of keep) {const [p,q]=[a[i+1],b[i+1]];const y=p[1]+(q[1]-p[1])*t,least=arch(z)+i*.012;own.push(s*(y<least?1.06:p[0]+(q[0]-p[0])*t),Math.max(y,least),z);}}
+  const m=keep.length,at=(j,s,i)=>(j*2+(s<0))*m+i,quad=(s,a,b,c,d)=>tri.push(...(s>0?[a,b,c,a,c,d]:[a,c,b,a,d,c]));
+  for (let j=1;j<zs.length;j++) for (const s of [1,-1]) for (let i=1;i<m;i++) quad(s,at(j-1,s,i-1),at(j-1,s,i),at(j,s,i),at(j,s,i-1));
+  for (let i=1,j=zs.length-1;i<m;i++) quad(1,at(j,1,i-1),at(j,1,i),at(j,-1,i),at(j,-1,i-1));
+  sheet=own;G=tri;e=0;}
 // Each corner leans as the faces round it that lean about as its own: flat sides stay flat, edges sharp.
-const fn=[],round=new Map();for (let i=0;i<G.length;i+=3) {const q=[0,1,2].map(j=>[0,1,2].map(d=>V[G[i+j]*3+d])),u=q[1].map((x,d)=>x-q[0][d]),w=q[2].map((x,d)=>x-q[0][d]);fn.push([u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]]);for (let j=0;j<3;j++) {const v=G[i+j];if (!round.has(v)) round.set(v,[]);round.get(v).push(i/3);}}
+const fn=[],round=new Map();for (let i=0;i<G.length;i+=3) {const q=[0,1,2].map(j=>[0,1,2].map(d=>sheet[G[i+j]*3+d])),u=q[1].map((x,d)=>x-q[0][d]),w=q[2].map((x,d)=>x-q[0][d]);fn.push([u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]]);for (let j=0;j<3;j++) {const v=G[i+j];if (!round.has(v)) round.set(v,[]);round.get(v).push(i/3);}}
 const unit=a=>{const l=Math.hypot(...a) || 1;return a.map(x=>x/l);},dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],V2=[],N2=[],K2=[],L2=[],F2=[],made=new Map();
-for (let i=0;i<G.length;i++) {const v=G[i],f=unit(fn[i/3|0]),n=unit(round.get(v).reduce((s,q)=>dot(unit(fn[q]),f)>.8?s.map((x,d)=>x+fn[q][d]):s,[0,0,0])),k=v+':'+n.map(x=>Math.round(x*50));if (!made.has(k)) {made.set(k,K2.length);V2.push(V[v*3],V[v*3+1],V[v*3+2]);N2.push(...n);K2.push(0);L2.push(0);}F2.push(made.get(k));}
+for (let i=0;i<G.length;i++) {const v=G[i],f=unit(fn[i/3|0]),n=unit(round.get(v).reduce((s,q)=>dot(unit(fn[q]),f)>.8?s.map((x,d)=>x+fn[q][d]):s,[0,0,0])),k=v+':'+n.map(x=>Math.round(x*50));if (!made.has(k)) {made.set(k,K2.length);V2.push(sheet[v*3],sheet[v*3+1],sheet[v*3+2]);N2.push(...n);K2.push(0);L2.push(0);}F2.push(made.get(k));}
 // The mirrors, and a bus's or an ambulance's flashing lamps and stop arm, which the game moves and lights by their kind: from the near body, each lamp one flat piece.
 const f=load(D+name+'f.msh'),q=new Map(),W=[],up=[],root=i=>{while (up[i]!==i) i=up[i]=up[up[i]];return i;};for (let v=0;v<f.K.length;v++) {const k=[0,1,2].map(d=>Math.round(f.V[v*3+d]/2e-4)).join();if (!q.has(k)) {q.set(k,up.length);up.push(up.length);}W.push(q.get(k));}
 for (let i=0;i<f.F.length;i+=3) for (const v of [f.F[i+1],f.F[i+2]]) up[root(W[v])]=root(W[f.F[i]]);
@@ -62,6 +74,7 @@ if (box) {
   const least=+want>300?.03:+want>180?.06:.2;
   for (const p of parts.values()) {const z=p.hi.map((x,d)=>x-p.lo[d]),o=[...z].sort((a,b)=>b-a);if (p.hi[2]<z1+.2 && p.hi[1]<Math.max(y0,.98)+.08 && p.lo[1]<y0 && !f.L[p.f[0]] && o[0]*o[1]>least && z[0]>.03) {blocks.push([...p.lo,...p.hi,f.K[p.f[0]]]);}}
 }
+if (cab) boxes.push([-.9,.5,1.76,.9,.93,2.74,8]); // what one sees in the arches
 for (const [a,b,c,d,f,g,kind] of boxes) for (const [ax,s] of [[0,1],[1,1],[2,1],[2,-1],[0,-1]]) {
   const lo=[a,b,c],hi=[d,f,g],u=(ax+1)%3,w=(ax+2)%3,o=K2.length,nn=[0,0,0];nn[ax]=s;
   for (const [p,q] of [[0,0],[1,0],[1,1],[0,1]]) {const x=[0,0,0];x[ax]=s>0?hi[ax]:lo[ax];x[u]=p?hi[u]:lo[u];x[w]=q?hi[w]:lo[w];V2.push(...x);N2.push(...nn);K2.push(kind);L2.push(0);}

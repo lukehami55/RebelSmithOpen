@@ -46,7 +46,8 @@ export function contactTexture(specs) {
         const patch=1-smoothstep(.06,.64,d);
         shade+=(1-shade)*(.7*patch+.28*(1-smoothstep(.12,1.68,d)));
       }
-      data[((row*h+j)*w+k)*4+3]=Math.round(shade*255);
+      // Hardly any sky gets in under a car: in photographs the ground there is all but black, and it is black up to the tyres.
+      data[((row*h+j)*w+k)*4+3]=Math.round((1-(1-shade)**1.75)*255);
     }
   });
   const t=new THREE.DataTexture(data,w,h*specs.length);

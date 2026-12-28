@@ -63,6 +63,29 @@ test('wait at the curb for a fast car, then remain visible to traffic throughout
   crowd.dispose();
 });
 
+test('a driver who gets out makes for the verge and stands there; the frightened never run onto the road',()=>{
+  const road=(x,z)=>Math.abs(z)<6?{...flat,surface:'road'}:flat;
+  const world={colliders:()=>[],groundAt:road},crowd=createPeople({scene:new Scene(),camera:{position:{x:1,y:2,z:1}},assets:{load:async()=>null},density:0,
+    world,traffic:{index:{nearby:()=>[],list:[]},visible:()=>true}});
+  const p=crowd.eject(0,0,1,Math.PI/2,-4,1);
+  let on=0;
+  for (let i=0;i<600;i++) {crowd.update(1/30,{vehicles:[]});if (Math.abs(p.z)<6) on++;}
+  assert.ok(on/30<5,`${on/30} s on the road`);
+  assert.ok(Math.abs(p.z)>6 && Math.abs(p.z)<9 && p.state==='watch' && p.speed<.1,JSON.stringify([p.z,p.state]));
+  // Something behind them that drives them toward the road.
+  crowd.scare(p.x,p.z+Math.sign(p.z)*5,30);
+  for (let i=0;i<600;i++) {crowd.update(1/30,{vehicles:[]});assert.ok(Math.abs(p.z)>=5.6,`${p.z}`);}
+  crowd.dispose();
+});
+
+test('a road nobody walks over turns them round at the curb',()=>{
+  const {crowd,p}=walkAt(0,[],x=>x<5 || x>9?flat:{...flat,surface:'road'},()=>null);
+  p.x=p.s=2;
+  for (let i=0;i<60;i++) {crowd.update(1/30,{vehicles:[]});assert.ok(p.x<5);}
+  assert.equal(p.dir,-1);
+  crowd.dispose();
+});
+
 test('followers wait behind a closed crossing without stepping around the queue',()=>{
   let green=false;
   const {crowd,p}=walkAt(0,[],x=>x<5 || x>9?flat:{...flat,surface:'road'},()=>green);

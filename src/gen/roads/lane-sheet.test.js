@@ -40,6 +40,13 @@ test('how cracked a street is goes with every corner of it, and lanes and stone 
   for (const q of corners(sheet(edge))) assert.ok(Math.floor(q.what/SHEET.state)===3 && !(q.what&SHEET.make) && q.what<256);
 });
 
+test('a street patched many times over is told from slabs by its state, and slabs never carry one',()=>{
+  const patched=road({lanes:2}),slab=road({lanes:2,surface:'concrete'});
+  Object.assign(patched,{cracked:2,patched:true});Object.assign(slab,{cracked:2,patched:true});
+  assert.ok(corners(sheet(patched)).every(q=>(q.what&SHEET.make)===SHEET.slab && Math.floor(q.what/SHEET.state)===2));
+  assert.ok(corners(sheet(slab)).every(q=>(q.what&SHEET.make)===SHEET.slab && !Math.floor(q.what/SHEET.state)));
+});
+
 test('a concrete street is told apart from asphalt, and the pavement\'s age is filled in afterwards',()=>{
   const slab=sheet(road({lanes:2,surface:'concrete'})),plain=sheet(road({lanes:2}));
   assert.ok(corners(slab).every(q=>(q.what&SHEET.make)===SHEET.slab));
@@ -74,4 +81,17 @@ test('wear goes through where a side street comes in and nobody on the street st
   layWear(paint,w,0,w.length,{[end[0]]:true});
   const list=corners(paint.wear.packet('wear')).filter(q=>q.u===0),at=x=>Math.max(...list.filter(q=>Math.abs(q.x-x)<.6).map(q=>q.k));
   assert.ok(at(80)>.05 && at(0)===0);
+  // Another way begins there and with it another count: single marks pale out on the way to it (age none), and nothing else does.
+  const green=(next)=>{
+    const p=new Paint([-10,-20,170,20],{base:()=>0,normal:()=>{}});
+    p.wear=Object.assign(new Paint(p.bounds,p.field),{uv:[]});
+    layWear(p,w,0,w.length,{[end[0]]:next});
+    const q=p.wear.packet('wear');
+    sheetAge(q,cover(.8));
+    return x=>q.color[4*corners(q).findIndex(c=>Math.abs(c.x-x)<.6)+1];
+  };
+  const other=runsOn(w,end[0],free),same={edge:{...e,osm:w.osm,phase:{...w.phase,at:80,dir:1}},out:true};
+  assert.equal(green(other)(80),1);
+  assert.ok(green(other)(40)>200);
+  assert.ok(green(same)(80)>200);
 });

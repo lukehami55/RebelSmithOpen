@@ -45,3 +45,14 @@ test('a row the census calls 1938 was built before 1931, a late or a western one
   }
   for (const b of [{state:36,year:1975},{state:6,year:1938}]) assert.equal(rowYear(b,[5e6,2e6]),b);
 });
+test('eaves differ from house to house within what was measured, and moulded heads end with the first war',()=>{
+  const of=(type,o)=>Array.from({length:300},(_,i)=>lookOf(type,house(o),{seed:i*7919+3,fix:[i*151,i*97]})),span=l=>{const s=l.map(q=>q.over).sort((a,b)=>a-b);return [s[0],s[15],s[284],s.at(-1)];};
+  const ranch=span(of('ranch',{form:'ranch',storeys:1,year:1958})),cape=span(of('cape',{year:1948}));
+  assert.ok(ranch[0]>=.1 && ranch[3]<=.88 && ranch[2]-ranch[1]>.4,ranch.join());
+  assert.ok(cape[3]<=.35,cape.join());
+  const share=(year,k)=>of('homestead',{year}).filter(q=>q[k]).length/300;
+  assert.ok(share(1900,'hood')>.2 && share(1900,'hood')<.4);
+  assert.equal(share(1925,'hood'),0);
+  // The year the census table gives a street from before 1940.
+  assert.ok(share(1938,'hood')>.2);
+});

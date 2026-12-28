@@ -144,6 +144,23 @@ test('a tile ground is drawn under its own cover, and three finds its first one 
   assert.deepEqual(log.filter(l=>l[0]==='box').map(l=>l[1]),['box a','box b','box a']);
 });
 
+test('grounds too far off to read their cover go in one draw, in their turn, and near ones each under its own',()=>{
+  const s=stage(),ground=(name,z)=>{
+    const m=material(),texture={version:1};
+    m.own={look:'ground.drive',reach:50,uniforms:{cover:{value:texture},coverBox:{value:{x:0,y:z,z:1/10,w:1/10,name}}}};
+    s.properties.get(texture).__webglTexture=`cover ${name}`;s.properties.get(texture).__version=1;
+    return m;
+  };
+  for (const [name,z] of [['a',-20],['b',-100],['c',-200],['d',-30],['e',-300]]) tile(s,name,z,ground(name,z));
+  s.together.shelves.least=0;
+  for (let i=0;i<400;i++) s.render();
+  const log=s.render(),covers=log.filter(l=>l[0]==='cover').map(l=>l[1]),draws=log.filter(l=>l[0]==='multi' || l[0]==='draw');
+  assert.deepEqual(covers,['cover a','cover d','cover a'],'only the near ones; three finds its first again');
+  assert.deepEqual(draws.map(l=>l[0]==='multi'?l[2].length:1),[1,2,1,1],'a, then b and c, d, e');
+  s.camera.position.z=-95;s.camera.updateMatrixWorld();
+  assert.ok(s.render().some(l=>l[0]==='cover' && l[1]==='cover b'),'who comes near one draws it under its own cover');
+});
+
 test('cells of a far patch: only the open ranges are drawn',()=>{
   const s=stage(),m=material(),a=tile(s,'a',-10,m);
   a.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(12),1));

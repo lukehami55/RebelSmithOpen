@@ -14,7 +14,7 @@ const card=(sky,n=UP)=>sky.probe.sh.getIrradianceAt(n,new THREE.Vector3()).multi
 const sunlight=sky=>sky.light.colour.toArray().map(v=>v*sky.light.intensity*Math.max(0,sky.light.direction.y));
 
 test('each sky has its picture, its small copy and no sun left in either',()=>{
-  const own=NAMES.filter(n=>!SKIES[n].of).flatMap(n=>SKIES[n].two?[n,n+'2']:[n]);
+  const own=[...new Set(NAMES.map(n=>[n,SKIES[n].of ?? n]).flatMap(([n,own])=>[own,...(SKIES[n].days ?? []).map(d=>d.from ?? own)]))];
   assert.deepEqual(Object.keys(PHOTOS).sort(),[...own].sort());
   assert.ok(NAMES.every(n=>PHOTOS[SKIES[n].of ?? n]));
   for (const name of own) {
@@ -114,9 +114,10 @@ test('the sky takes up a picture only for the place that asked last',async t=>{
   assert.ok(sky.ready && map()==='/s/clear.webp');
   waits['/s/fair.webp'].ok();await first;
   assert.equal(map(),'/s/clear.webp');
-  // Fetched ahead: the picture is up at the next turn of the page. One that never comes leaves the small copy and holds nothing up.
+  // Fetched ahead: the picture is up at the next turn of the page. One that never comes leaves the small copy and holds nothing up for long.
   const ahead=sky.fetch({name:'high'});waits['/s/high.webp'].ok();await ahead;
   await sky.choose({name:'high'});assert.equal(map(),'/s/high.webp');
-  const lost=sky.choose({name:'grey'});waits['/s/grey.webp'].no(new Error('offline'));await lost;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const lost=sky.choose({name:'grey'});waits['/s/grey1.webp'].no(new Error('offline'));t.mock.timers.tick(12000);await lost;
   assert.ok(sky.ready && map()===undefined && sky.name==='grey');
 });

@@ -91,6 +91,22 @@ export function brushSeen(cells) {
     return Math.max(0,Math.min(1,(share-.025)/.06));
   };
 }
+/** What the laser met over a square of a few metres: (x,z,reach) -> {n beams, bare, brush, high: shares of them off the ground, off what stands 1 to 3.4 m
+ *  high and off what is higher, top: metres most of the growth below nine reaches}, or null where it says too little. */
+export function beamsAt(cells) {
+  if (!cells?.high) return ()=>null;
+  const {bounds:[w,n],cols,rows,bare,brush,high,top}=cells;
+  return (x,z,reach=2)=>{
+    const i=Math.floor(x-w),j=Math.floor(z-n),g=Math.round(reach);
+    if (i<g || j<g || i>=cols-g || j>=rows-g) return null;
+    let a=0,b=0,c=0;const tops=[];
+    for (let q=j-g;q<=j+g;q++) for (let p=i-g,o=q*cols+p;p<=i+g;p++,o++) {a+=bare[o];b+=brush[o];c+=high[o];if (top[o]) tops.push(top[o]);}
+    const all=a+b+c;
+    if (all<8) return null;
+    tops.sort((p,q)=>p-q);
+    return {n:all,bare:a/all,brush:b/all,high:c/all,top:tops.length?tops[Math.floor(tops.length*.75)]/10:0};
+  };
+}
 const CLOSE=2.5;
 /** What stands under crowns, for the brush: the crowns the photograph shows and those the survey measured, gaps of a few steps closed (there
  *  the ground is grown up as well). The shape of a canopy, at a metre: {grid, seg: {mask}, depth, wood}. */
