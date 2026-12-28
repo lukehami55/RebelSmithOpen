@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import {Casters} from './casters.js';
 import {leanDraws} from './lean-draws.js';
+import {Moving,lays} from './moving.js';
 import {Shelves} from './shelves.js';
 
 // (perf audit) ?together=0: every mesh drawn by three, as before.
@@ -19,6 +20,7 @@ const ON=typeof location==='undefined' || new URLSearchParams(location.search).g
 const leads=(a,b,met=new Set())=>{if (a.then.has(b)) return true;met.add(a);for (const o of a.then) if (!met.has(o) && leads(o,b,met)) return true;return false;};
 const SHELVES=typeof location==='undefined' || new URLSearchParams(location.search).get('shelves')!=='0'; // ?shelves=0: each from its own buffers
 const FLAT=typeof location==='undefined' || new URLSearchParams(location.search).get('flat')!=='0'; // ?flat=0: every shadow map walks the whole scene
+const MOVING=typeof location==='undefined' || new URLSearchParams(location.search).get('moving')!=='0'; // ?moving=0: what moves is drawn into the outer shadow maps with the town
 const QUIET=40; // pictures a mesh is drawn unchanged before it goes on a shelf
 /** A stand-in's corners: three of them, with the attributes of the mesh it stands for, by which three picks the program. None is drawn. */
 const dummies=new Map();
@@ -79,6 +81,8 @@ export class Together {
     this.open=[]; // the shelves of the look being drawn
     this.casters=new Casters();
     this.casters.on=FLAT;
+    this.moving=new Moving(renderer,this.lean);
+    lays.on=this.moving.on=MOVING && FLAT;
     this.hook(scene);
   }
   /** The stand-ins are in the scene only while it is drawn: whoever looks through it meets the meshes alone. They come first,
@@ -105,7 +109,11 @@ export class Together {
       shadows.render=(lights,scene,camera)=>{
         this.casting=true;
         const {casters}=this;
-        try {render.call(shadows,lights,casters.on?casters.of(scene,camera,root.parent===scene?root:null):scene,camera);} finally {this.casting=false;casters.done();}
+        try {
+          const all=casters.on?casters.of(scene,camera,root.parent===scene?root:null):scene;
+          if (casters.on && this.moving.on) this.moving.draw((lights,scene)=>render.call(shadows,lights,scene,camera),lights,casters,scene);
+          else render.call(shadows,lights,all,camera);
+        } finally {this.casting=false;casters.done();}
         if (casters.on) this.trim(scene,camera);
       };
     }

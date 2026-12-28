@@ -7,6 +7,7 @@ import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
 import {surfaceOf} from '../physics/surfaces.js';
 import {env} from '../../render/environment.js';
+import {moves} from '../../render/moving.js';
 import {LOCAL_SKY,localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
@@ -267,6 +268,7 @@ export function createPlayerCar(scene,assets) {
   const stand=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.3).translate(0,.1,0),new THREE.MeshStandardMaterial({color:0x6b1016,roughness:.4}));
   body.add(stand);
   scene.add(group);
+  const standing=moves(group,push=>push(group.position.x,group.position.y,group.position.z,Math.hypot(CAR.length,CAR.width,CAR.height ?? 1.3)/2+.5),{wide:true});
   // Soft contact shadow, separate so it stays on the ground when the body leans or jumps.
   // The visible hubs sit outboard of the physics contacts. Fit the shadow to
   // the art's track and leave less occlusion behind the short rear overhang.
@@ -541,6 +543,6 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       } else contact.visible=false;
     },
     setVisible(v) {group.visible=v;contact.visible=v;},
-    dispose() {scene.remove(group,contact);owned.forEach(o=>o.dispose());tex.dispose();contact.geometry.dispose();contact.material.dispose();stand.geometry.dispose();stand.material.dispose();},
+    dispose() {standing();scene.remove(group,contact);owned.forEach(o=>o.dispose());tex.dispose();contact.geometry.dispose();contact.material.dispose();stand.geometry.dispose();stand.material.dispose();},
   };
 }
