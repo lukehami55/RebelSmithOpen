@@ -112,5 +112,6 @@ body[data-screen=pause] #hud{opacity:0;transition:opacity .15s}
   .chips button{padding-block:.22rem;font-size:.84rem}
   .time{gap:.35rem}
 }
+@media (max-width:359px){.chips button{font-size:.8rem}}
 @media (max-height:480px){.hints{display:none}}
 @media (prefers-reduced-motion:reduce){.pause{animation:none}}
