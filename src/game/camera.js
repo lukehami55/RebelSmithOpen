@@ -247,7 +247,8 @@ export function createCameraRig(camera,world) {
   function walk(dt,walker,bodies) {
     const w=walker.state;
     aim=damp(aim,w.aiming?1:0,14,dt);
-    const wy=w.y+(w.lag || 0)-1.16*(w.downed || 0);
+    // On a stair the eyes rise evenly with the hips, not riser by riser.
+    const y=w.y+(w.lag || 0),wy=(w.grounded && w.ride!=null?clamp(w.ride,y-.3,y+.3):y)-1.16*(w.downed || 0);
     ySmooth=ySmooth===null?wy:damp(ySmooth,wy,14,dt);
     if (Math.abs(ySmooth-wy)>.6) ySmooth=wy;
     const sw=w.swimming && w.swim?w.swim:null;

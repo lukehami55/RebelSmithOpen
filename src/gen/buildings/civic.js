@@ -113,7 +113,7 @@ export function schoolGym(p,random) {
 
 // Finish a short rise beyond the portico. Stop before a curb, another
 // building or a parking space. The landing and treads belong to the shell.
-function entranceSteps(sink,e,s,half,y,tile) {
+export function entranceSteps(sink,e,s,half,y,tile) {
   const start=1.18,from=y-.025,to=d=>tile.height(...e.at(s,d));
   if (from-to(start)<.23) return;
   const layout=layFlight(from,to,start);

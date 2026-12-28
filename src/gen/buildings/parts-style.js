@@ -42,11 +42,14 @@ export function partFinish(p,read,style,seen=null) {
   const base=most?masonry(rgb(most)):brick?pick(random,random()<.7?WALLS.brick:WALLS.brickTan):style==='stadium'?pick(random,WALLS.concrete):style==='classical' || style==='church'?pick(random,STONES):pick(random,WALLS.commercial);
   const trim=brick?pick(random,STONES):mix(base,[.72,.7,.65],.35);
   const metalRoof=/copper/.test(`${b.roofMaterial ?? ''} ${read.solids.map(s=>s.roofMat).join(' ')}`);
+  // A light roof without colour is painted metal or weathered grey, not old copper.
+  const pale=seen && !metalRoof && style!=='church' && Math.min(...seen)>.17 && spread(seen)<.25 && !/tile|clay/.test(read.solids.map(s=>s.roofMat).join(' '))?nearest([PALE,DOMES.silver,GREY],seen):null;
   return {style,brick,wall:{colour:base,code:brick?WALL.brick:style==='plain'?WALL.stucco:WALL.concrete},trim,
     flat:seen?nearest([...FLATS],seen):FLATS[Math.floor(random()*FLATS.length)],
-    pitched:{colour:metalRoof && style!=='church'?DOMES.copper:/tile|clay/.test(read.solids.map(s=>s.roofMat).join(' '))?pick(random,CLAY):seen && style!=='church'?nearest([...SLATES,...CLAY,DOMES.copper],seen):pick(random,SLATES),code:ROOF.shingle},
+    pitched:pale?{colour:pale,code:pale===GREY?ROOF.shingle:ROOF.seam}:{colour:metalRoof && style!=='church'?DOMES.copper:/tile|clay/.test(read.solids.map(s=>s.roofMat).join(' '))?pick(random,CLAY):seen && style!=='church'?nearest([...SLATES,...CLAY,...seen[1]>seen[0]*1.12 && seen[1]>seen[2]?[DOMES.copper]:[]],seen):pick(random,SLATES),code:ROOF.shingle},
     door:random()<.5?rgb('#4a3426'):rgb('#3a3d3c'),frame:random()<.6?[.05,.048,.045]:[.2,.17,.13]};
 }
+const PALE=rgb('#cfcfca'),GREY=rgb('#7f8283');
 const FLATS=['#b3aea4','#9d978d','#878279','#c6c2b9'].map(rgb);
 
 /** Covering of one solid's shaped roof. sample: linear colour the picture shows of it, or null. */

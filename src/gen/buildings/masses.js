@@ -174,3 +174,23 @@ export function massParts(b,reg,obs,isInside) {
   for (const s of byHeight) {body=s.y1;if ((left-=s.area)<=0) break;}
   return {solids,body,top:Math.max(...solids.map(s=>s.y1)),angle:frame.angle,masses:true,ground:obs.ground,form:{relief:byHeight.at(-1).y1-byHeight[0].y1,raised:false,formed:0,crown:false,tower:0}};
 }
+
+const whole=(ring,holes,y1,o={})=>{
+  const b=orientedBox(ring),A=Math.abs(area(ring))-holes.reduce((sum,h)=>sum+Math.abs(area(h)),0);
+  return {id:'m0',ring,holes,y0:0,y1,stated:true,shape:'flat',rh:0,dir:null,across:false,flatSaid:!o.rh,wall:'',roof:'',wallMat:'',roofMat:'',name:'',kind:'',round:null,area:A,span:b.d,length:b.w,
+    box:ring.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),...o};
+};
+/** A building of one height as the one mass it is, so that all of a kind are drawn by the kit of masses. vault: an arched hall with what stands low about it. */
+export function oneMass(b,reg,obs,y1,vault=null) {
+  const holes=(b.holes ?? []).map(h=>cleanRing(h,.12)).filter(h=>h.length>2),ground=obs?.good || vault?obs.ground:null,form={relief:0,raised:false,formed:0,crown:false,tower:0},out={angle:reg.frame.angle,masses:true,ground,form};
+  if (!vault) return {solids:[whole(reg.ring,holes,y1)],body:y1,top:y1,...out};
+  const [u0,v0,u1,v1]=vault.rect,ring=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(p=>reg.frame.world(...p)),all=polygonRegion([{outer:reg.ring,holes}]),hall=polygonRegion([{outer:ring,holes:[]}]);
+  const L=vault.along?v1-v0:u1-u0,W=vault.along?u1-u0:v1-v0,arch={shape:'round',rh:vault.top-vault.eave,across:L<W},solids=[];
+  const add=(region,y,o,least)=>{for (const p of toPolygons(region)) {
+    const r=cleanRing(fromRing(p.outer),.12),s=r.length>2 && whole(r,p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2),y,o);
+    if (s && s.area>least) solids.push({...s,id:`m${solids.length}`});
+  }};
+  add(vault.rest===null?all:intersect(all,hall),vault.top,arch,60);
+  if (vault.rest!==null) add(subtract(all,offset(hall,.02)),Math.max(3,vault.rest+.5),{},14);
+  return {solids,body:vault.eave,top:vault.top,...out};
+}
