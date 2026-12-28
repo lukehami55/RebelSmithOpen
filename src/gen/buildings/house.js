@@ -18,6 +18,7 @@ import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 import {hang} from './claims.js';
+import {stretch} from './faces.js';
 import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
 
 
@@ -132,11 +133,13 @@ export function buildHouse(sink,p,tile,ctx) {
     if (s===null) s=sink.claims.free('patio',F,want,py,w=1.8,2.04,q.s0+.08,q.s1-.08);
     const g=s===null?9:grade(rearFace,s,1);
     if (Math.min(q.t0,q.t1)>head+.15 && g<py+.25) {
-      pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
-      casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
-      anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
-      deck={face:rearFace,s,y:py,g,w};
-      rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx});
+      // A door that can have neither deck, slab nor stair is a window like the others (layoutWindows).
+      if (rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx})) {
+        pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
+        casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
+        anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
+        deck={face:rearFace,s,y:py,g,w};
+      }
     }
   }
   const attic=d.form==='cape',floors=floorsFor(d.storeys,attic),low=floorsFor(1,attic);
@@ -223,7 +226,11 @@ export function buildHouse(sink,p,tile,ctx) {
   }
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
-    if (w.style!==OPEN.louver) {
+    if (w.style!==OPEN.louver && !d.solids[w.face.solid].dormer) {
+      // Within its wall, a jamb's breadth from the corner: moved in, narrowed, or left out.
+      const wall=stretch(w.face,w.s,w.y,w.y+w.h-.02),jamb=.12;
+      if (!wall || wall[1]-wall[0]<w.w+jamb*2) {if (!wall || wall[1]-wall[0]<.55+jamb*2) {windows.splice(i--,1);continue;}w.w=wall[1]-wall[0]-jamb*2;if (w.w<1.1 && w.style!==OPEN.small) w.style=OPEN.hung;}
+      w.s=Math.max(wall[0]+w.w/2+jamb,Math.min(wall[1]-w.w/2-jamb,w.s));
       // Laid out wall by wall: where two walls lie in one plane, or a window moved, the later one takes what is left.
       const fits=sink.claims.fit(frontOf(w.face)(w,w.floor),w.s,w.y,w.w,w.h);
       if (fits<w.w) {

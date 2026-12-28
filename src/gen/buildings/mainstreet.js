@@ -183,6 +183,7 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
     if (k===0) {
       if (i%3!==1) continue;
       const y=Math.max(floor-2.4,Math.min(floor+.26,grade(s)+.03));
+      if (grade(s)>y+.35) continue;
       pane(sink,e.F,s,y,1,2.1,OPEN.service,scale(side.colour,.5),seed,.06);
       const [x,z]=e.at(s,.02);
       sink.instance('bldgWallPack',x,y+2.6,z,Math.atan2(e.nx,e.nz));
