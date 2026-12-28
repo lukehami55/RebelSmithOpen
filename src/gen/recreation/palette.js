@@ -85,7 +85,7 @@ export const FINISHES={
   'acrylic-teal':F('#3f7f80','acrylic'),'acrylic-grey':F('#80837f','acrylic'),'acrylic-tan':F('#a58e6b','acrylic'),
   asphalt:F('#56575a','asphalt'),concrete:F('#a9a59b','concrete'),
   // (roads-y3 islands) Street islands and medians poured like the walks beside them (ground-materials.js concrete, tone ~.41).
-  'kerb-concrete':F('#e6e2d8','concrete'),cooldeck:F('#c2b59c','concrete'),pavers:F('#9a8570','pavers'),
+  'kerb-concrete':F('#e6e2d8','concrete'),cooldeck:F('#c2b59c','concrete'),pavers:F('#9a8570','pavers'),'pavers-grey':F('#b5aea2','pavers'),
   brick:F('#8b5443','brick'),flagstone:F('#9c9080','flagstone'),gravel:F('#9a9080','gravel'),woodDeck:F('#8a6a4a','wood'),
   'clay-green':F('#5c7263','soil'),'clay-red':F('#a2573a','soil'),
   'infield-tan':F('#c3ad88','soil'),'infield-pale':F('#e0d2b6','soil'),'infield-red':F('#a4694a','soil'),'infield-brown':F('#8c6b4f','soil'),
