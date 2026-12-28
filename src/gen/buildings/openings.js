@@ -60,16 +60,26 @@ export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=nul
     if (type===OPEN.service && sink.grade && buried(sink,F,s,y,w)>.35) return;
     apron(sink,F,s,y+.01,w,'walk',suite);
     portal(sink,F,s,y,w,h,type===OPEN.entrance,colour,suite);
-  } else if (!CLAIM[type] && type!==OPEN.store && type!==OPEN.lobby) {
+  } else if (!CLAIM[type]) {
     // A window stands clear of the soil: its sill goes up with the bank, and where too little is left of it there is wall.
     const up=buried(sink,F,s,y,w)+.1;
-    if (up>.1) {
+    if (up>(type===OPEN.store || type===OPEN.lobby?.35:.1)) {
       const from=y,left=h-up;
       if (left<Math.max(.45,h*.4)) {sink.moved={s,y:from,h:0};return;}
       y+=up;h=left;sink.moved={s,y:from,to:y,h};
     }
   }
-  sink.claims?.take(CLAIM[type] ?? 'window',F,s,y,w,h);
+  if (sink.claims) {
+    // One door stands in a place; a window beside one keeps to what wall is left.
+    const kind=CLAIM[type] ?? 'window',over=sink.claims.doors(F,s,y,w,h);
+    if (kind==='door' && over>w*.5) return;
+    if (kind==='window' && over>.04) {
+      const fits=sink.claims.fit(F,s,y,w,h);
+      if (fits<Math.min(.5,w*.8)) {sink.moved={s,y,h:0};return;}
+      w=fits;
+    }
+    sink.claims.take(kind,F,s,y,w,h);
+  }
   if (type===OPEN.dock && w>2 && sink.grade) {
     const [x,base,z]=F(s,0,.25);
     apron(sink,F,s,sink.grade(x,z)-base,w,'dock');
