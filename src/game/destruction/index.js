@@ -58,7 +58,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
   world.rubble=createRubble(world,heap);
-  const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});
+  const ruin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.95,side:THREE.DoubleSide});ruin.userData.inner=true;
   // What a placed thing was made of had no plaster on it: its pieces are scuffed, and what stands is near as clean as it was.
   const stands=ruin.clone(),flung=ruin.clone();stands.userData.grime=.1;flung.userData.grime=.4;
   world.eye=camera.position;

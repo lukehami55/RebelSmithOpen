@@ -11,18 +11,21 @@ import {note,noting} from '../../world/undo.js';
 // among them: its pivot and when it starts, its axis, what draws it, how it is pushed. Keep the first page warm, add more on demand.
 export const EACH=6;
 const COLS=384,ROWS=128,PER=COLS/EACH;
+// The outer face of a wall, a roof, a pane keeps the look it had while it stood: dust settles on it once it lies (over SETTLE s).
+// What was hidden in the wall (backs, broken edges, studs: the ruin's own material) is dusty from the start.
+const SETTLE=1.8,dustAt=over=>{const t=Math.min(1,Math.max(0,over/SETTLE));return t*t*(3-2*t);};
 const MOVE=/* glsl */`
 attribute float aPiece;uniform float uClock;uniform highp sampler2D uPieces;
 vec4 pieceData(int i,int k) {return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
 vec4 pieceAxis(vec3 a,float t) {float s=sin(t*.5);return vec4(a*s,cos(t*.5));}
 vec4 pieceMul(vec4 a,vec4 b) {return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
 vec3 pieceTurn(vec4 q,vec3 v) {return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;float pieceDust;bool pieceOn;
+varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;float pieceDust,pieceWorn;bool pieceOn;
 void piecePose() {
   int i=int(aPiece+.5);
   vec4 a=pieceData(i,0),e=pieceData(i,4);
   float t=uClock-a.w,since=t;
-  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceDust=e.w<0.?1.:0.; // e.w<0: it had fallen once and lay there
+  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceWorn=e.w<0.?1.:0.;pieceDust=floor(abs(e.w))/16.; // it had fallen once, lay there and had gathered so much dust
   if (e.x>=0.) { // still part of a wall, a roof, a floor: carried by it until it breaks off
     int j=int(e.x+.5);
     vec4 p=pieceData(j,0),x=pieceData(j,1),g=pieceData(j,2),w=pieceData(j,3);
@@ -35,11 +38,12 @@ void piecePose() {
     }
   }
   if (!pieceOn) return;
-  pieceDust=max(pieceDust,smoothstep(0.,.7,since));
+  pieceWorn=max(pieceWorn,smoothstep(0.,.7,since));
   if (t<=0.) return;
   vec4 b=pieceData(i,1),r=pieceData(i,2),s=pieceData(i,3),h=pieceData(i,5);
   // Through the air at an even speed and an even turn; an edge strikes first, it claps down over that edge and rubs to a stop.
-  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(abs(e.w),.01));
+  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),rub=fract(abs(e.w)),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(rub,.01));
+  pieceDust=max(pieceDust,smoothstep(0.,${SETTLE.toFixed(1)},over));
   float flop=h.y*(k<1.?1.-k*k:k<1.7?.5*(k-1.)*(1.7-k):0.),turns=length(s.xyz);
   vec3 axis=vec3(cos(h.x),0.,sin(h.x)),land=vec3(b.x-e.y,b.y+h.z*sin(abs(h.y))+h.w,b.z-e.z);
   vec4 hit=pieceMul(pieceAxis(axis,h.y),r);
@@ -70,7 +74,7 @@ if (vPieceDust>0.) {float dust=vPieceDust*uGrime; // plaster dust in drifts, soi
 const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceDust;{int i=int(aPiece+.5);vec4 e=pieceData(i,1),q=pieceData(i,2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
 
 // The looks' own: a resting piece (uStill) is drawn where its geometry already lies, dust all over, as before.
-const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'}\n';
+const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'if (uInner>.5) vPieceDust=pieceWorn;}\n';
 
 const clampTo=(v,m)=>v<-m?-m:v>m?m:v;
 /** What pieces are made of, straight into typed arrays that grow: a house runs to fifty thousand corners. */
@@ -133,19 +137,20 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
 
   // Moving and resting pieces share one program (one link before play, not two): uStill skips the pose and lays the dust where the piece lies.
   // grime: how much of the building's dust lies on them (a material's userData.grime, 1 for what came out of a building).
-  const lookOf=(still,uPieces,grime)=>(shader,r)=>{
+  const lookOf=(still,uPieces,grime,inner)=>(shader,r)=>{
+    shader.uniforms.uInner={value:inner};
     shader.uniforms.uGrime={value:grime};
     shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;shader.uniforms.uStill={value:still};
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
     // The pose is wanted by whichever comes first, the normal or the position.
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE+'uniform float uStill;').replace('void main() {','void main() {'+LOOK_START)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE+'uniform float uStill,uInner;').replace('void main() {','void main() {'+LOOK_START)
       .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif (pieceOn) objectNormal=pieceTurn(pieceQ,objectNormal);')
       .replace('#include <begin_vertex>','#include <begin_vertex>'+LOOK_PLACE);
   };
   function look(base,still,page=first) {
     const held=still?stills:page.variants;
     if (held.has(base)) return held.get(base);
-    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces,base.userData.grime ?? 1);
+    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces,base.userData.grime ?? 1,base.userData.inner?1:0);
     m.onBeforeCompile=(shader,r)=>{base.onBeforeCompile?.(shader,r);own(shader,r);};
     m.customProgramCacheKey=()=>key()+'|pieces';
     m.side=THREE.DoubleSide;m.polygonOffset=false;
@@ -237,7 +242,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     E.set(random()-.5,(random()-.5)*.5,random()-.5).normalize().multiplyScalar(turns);
     // A heap higher than where it started: it only slides and lies down.
     const ry=low?from[1]:y;
-    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,go.again?-slide:slide, random()*6.2832,flop,lever,step],o);
+    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,go.again===undefined?slide:-slide-Math.floor(go.again*16), random()*6.2832,flop,lever,step],o);
     record.end=Math.max(record.end,go.start+T+Math.max(slide,Math.sqrt(Math.abs(flop)*lever*.3)*1.7));
     record.box.expandByPoint(E.set(x,ry,z)); // where it comes to rest, as drawn
     if (held) record.box.expandByPoint(E.fromArray(from));
@@ -270,6 +275,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
+    const keys=core?new Set(clusters.map(c=>c.key)):null;
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
@@ -280,7 +286,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         if (!b) byMaterial.set(key,b={piece,list:[],id:[]});
         b.list.push(tri);b.id.push(k);
       }
-      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random);
+      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random,keys);
     }
     const shape=g=>{g.boundingBox=record.box.clone().expandByScalar(3);g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());};
     for (const {piece,list,id} of byMaterial.values()) {
@@ -360,7 +366,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (const a of h.aloft) {
       const o=a.i*EACH*4,x=data[o+4],y=data[o+5],z=data[o+6],floor=floorAt(x,z,y+.3);
       if (floor>y-a.half[0]*2-1.2) {stay.push(a);continue;}
-      const down=data[o+3]+data[o+7]+Math.max(Math.abs(data[o+19]),.35);
+      const down=data[o+3]+data[o+7]+Math.max(Math.abs(data[o+19])%1,.35);
       if (down>now) {stay.push(a);later=Math.max(later,down);} else go.push([a,floor]);
     }
     if (later) waiting.push({h,at:later+.01,f:()=>drop(h,ground,floorAt,random)});
@@ -391,7 +397,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       Q2.set(m[8],m[9],m[10],m[11]);
       heap.take(m[4],m[6],hl*hw*Math.max(ht,.05)*8*a.bulk);
       plan(data,a.i,{c:[m[4],m[5],m[6]],axes:a.axes.map(v=>V2.fromArray(v).applyQuaternion(Q2).toArray()),half:a.half},
-        {x:m[4]+(random()-.5)*2.4,z:m[6]+(random()-.5)*2.4,start:now+random()*.22,vy:0,spin:.3,lean:.8,sink:.32,bulk:a.bulk,again:true,...floor>-Infinity?{floor}:{}},ground,random,record);
+        {x:m[4]+(random()-.5)*2.4,z:m[6]+(random()-.5)*2.4,start:now+random()*.22,vy:0,spin:.3,lean:.8,sink:.32,bulk:a.bulk,again:Math.max(Math.floor(Math.abs(m[19]))/16,dustAt(now-m[3]-m[7])),...floor>-Infinity?{floor}:{}},ground,random,record);
     }
     texture.needsUpdate=true;
     h.aloft=stay;h.until=Math.max(h.until,record.end+.8);h.done=false;
@@ -432,14 +438,14 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (const [a,b,d,hl,hw,ht,col] of c.loose.boxes) box(o,c.c[0]+l[0]*a+w[0]*b+t[0]*d,c.c[1]+l[1]*a+w[1]*b+t[1]*d,c.c[2]+l[2]*a+w[2]*b+t[2]*d,l,w,t,hl,hw,ht,col,k);
   }
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
-  function back(c,k,core,o,random) {
+  function back(c,k,core,o,random,keys) {
     const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map();
     // Corners met to 1/30 m name an edge whichever way round it was drawn: by number about the panel's middle (it is far under 2 km across).
     const ids=new Map(),x0=Math.round(c.c[0]*30),y0=Math.round(c.c[1]*30),z0=Math.round(c.c[2]*30),near=Math.hypot(...c.half)<2000;
     const q=near?v=>{const k=((Math.round(v[0]*30)-x0+65536)*131072+Math.round(v[1]*30)-y0+65536)*131072+Math.round(v[2]*30)-z0+65536;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;}
       :v=>{const k=`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;};
     const shade=.8+random()*.35,rim=spec.rim.map(v=>v*shade),inner=spec.back.map(v=>v*shade);
-    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,FACE=/Wall|Roof|Facade/;let last=null,wall=false;
+    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,FACE=/Wall|Roof|Facade/,lean=Math.min(.05,h*.4);let last=null,wall=false;
     for (const [piece,tri] of c.tris) {
       if (piece!==last) {last=piece;wall=FACE.test(piece.material);}
       if (!wall) continue;
@@ -459,9 +465,11 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       let sx=uy*n[2]-uz*n[1],sy=uz*n[0]-ux*n[2],sz=ux*n[1]-uy*n[0];
       const l=Math.hypot(sx,sy,sz) || 1,tone=.8+random()*.4,R=rim[0]*tone,G=rim[1]*tone,B=rim[2]*tone;
       sx/=l;sy/=l;sz/=l;
+      // It leans in a little: square to the panel it would lie in the very plane of the wall round the corner, and show there.
+      const lx=ox+sx*lean,ly=oy+sy*lean,lz=oz+sz*lean;
       o.room(4,6);
       const i=o.put(p[0],p[1],p[2],sx,sy,sz,R,G,B,k);
-      o.put(p[0]-ox,p[1]-oy,p[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0]-ox,r[1]-oy,r[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
+      o.put(p[0]-lx,p[1]-ly,p[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0]-lx,r[1]-ly,r[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
       const X=o.X,x=o.x;X[x]=X[x+3]=i;X[x+1]=i+1;X[x+2]=X[x+4]=i+2;X[x+5]=i+3;o.x+=6;
     }
     // The panel's own size, without what is fixed to it.
@@ -470,11 +478,17 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2,mv=(lim[2]+lim[3])/2;
     if (spec.ribs && hv>.2) for (let s=-hu+random()*spec.ribs;s<hu;s+=spec.ribs) {
       if (random()<.5) continue;
-      const len=hv*(.45+random()*.45),shift=(random()*2-1)*(hv-len)*.9,q=mu+s,w=mv+shift,e=h+spec.rib[1]*.5;
+      // Clear of the panel's ends by its own depth and more: at a ridge or a corner it would show through the other face while all still stands.
+      const free=(h+spec.rib[1])*1.6,len=Math.min(hv*(.45+random()*.45),hv-free),shift=(random()*2-1)*Math.min((hv-len)*.9,hv-free-len),q=mu+s,w=mv+shift,e=h+spec.rib[1]*.5;
+      if (len<.08 || Math.abs(s)>hu-free) continue;
       box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
     }
-    if (spec.bars) for (let j=0;j<3;j++) {
-      const s=(random()-.5)*2*hu,side=random()<.5?1:-1,q=mu+s,w=mv+hv*side,e=h*.5;
+    // Bars reach on into the next panel of the same wall. Where there is none (its top, a corner, the end of a floor) they would stick out of it as it stands.
+    const [,face,col,row]=spec.bars && /^(.*):(-?\d+):(-?\d+)$/.exec(c.key) || [],goes=side=>[0,-1,1].some(i=>keys.has(`${face}:${+col+i}:${+row+side}`));
+    if (spec.bars && row!==undefined && hu>.12) for (let j=0;j<3;j++) {
+      const s=(random()-.5)*2*(hu-.03),up=random()<.5?1:-1,side=goes(up)?up:-up;
+      if (!goes(side)) break;
+      const q=mu+s,w=mv+hv*side,e=h*.5;
       box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,.12+random()*.28,.008,[.2,.1,.065],k);
     }
   }
@@ -520,7 +534,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       heap.update(uClock.value);
       for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);if (!h.aloft.length) baking.push(h);} // over a floor it stays as it is: it may fall again
       for (let k=waiting.length-1;k>=0;k--) if (uClock.value>waiting[k].at) waiting.splice(k,1)[0].f();
-      if (baking.length) {
+      if (baking.length && uClock.value>baking[0].until+SETTLE-.7) { // at rest it has all its dust
         job??=bake(baking[0]);
         const end=performance.now()+3;
         while (performance.now()<end) if (baking[0].gone || job.next().done) {baking.shift();job=null;break;}
