@@ -1,7 +1,7 @@
 // The grounds somebody is paid to keep: those of a school, a college, a hospital, a church, a cemetery, and a park in as far as it is laid out.
 // There the mower goes under the trees and up to the walls. Such places have wild corners too, and a big park its woods: what counts is
 // ground a few steps from a paved walk or a building.
-import {overlaps} from '../../data/geography.js';
+import {insidePolygon,overlaps} from '../../data/geography.js';
 import {createGrid,distanceTo,fillPolygon,fillRegion} from './raster.js';
 import {corridor} from './clip.js';
 
@@ -27,4 +27,13 @@ export function tendedAt(tile,grid) {
   const off=distanceTo(near,1).data;
   for (let i=0;i<out.data.length;i++) if (off[i]>TENDED) out.data[i]=0;
   return out.data;
+}
+/** The ground a point belongs to: {kind:'college'|'school'|'medical'|'park',id}, or null. */
+export function groundsOf(vectors) {
+  const list=[...(vectors.zones ?? []).filter(p=>/^(education|medical)$/.test(p.subtype)).map(p=>({p,kind:p.subtype==='medical'?'medical':/^(university|college)$/.test(p.kind)?'college':'school'})),
+    ...(vectors.land ?? []).filter(p=>p.kind==='park').map(p=>({p,kind:'park'}))];
+  return (x,z)=>{
+    for (const {p,kind} of list) if (x>=p.box[0] && x<=p.box[2] && z>=p.box[1] && z<=p.box[3] && insidePolygon(x,z,p)) return {kind,id:String(p.id)};
+    return null;
+  };
 }

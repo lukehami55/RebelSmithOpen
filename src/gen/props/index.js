@@ -21,6 +21,8 @@ import {distributionPoles,relayCabinet,transformer} from './distribution.js';
 import {contactLines} from './contact.js';
 import {warningSigns} from './warnings.js';
 import {flatsYard} from './flats-yard.js';
+import {campusFurniture,walkLamp} from './campus.js';
+import {groundsOf} from '../ground/tended.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
 // Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
@@ -262,6 +264,7 @@ export function generateProps(tile) {
     const yaw=at?.yaw ?? (road?Math.atan2(road.dz*(side ?? road.side),-road.dx*(side ?? road.side)):0);
     place('sign.bus',[sign.x,sign.z],yaw,{},.1,1.2);
   }
+  const groundsAt=groundsOf(vectors);
   for (const f of vectors.landmarks) {
     if (!f.point) continue;
     const [x,z]=f.point;
@@ -285,6 +288,11 @@ export function generateProps(tile) {
     if (kind==='lamp.street' && f.height>=3.5 && f.height<=15) {
       if (f.height<6.7) kind='lamp.residential';
       else if (f.height>10.5) kind='lamp.highway';
+    }
+    // On a walk away from any street or lot stands a lamp for people.
+    if (kind==='lamp.street' && !(road && road.distance<road.edge.half+6) && !(f.height>6)) {
+      const on=groundsAt(x,z);
+      if (on && tile.surfaceAt(x,z)!=='parking') kind=walkLamp(on);
     }
     let throw_=0;
     // A floodlight looks at the middle of the nearest pitch, not at the road.
@@ -436,6 +444,7 @@ export function generateProps(tile) {
   for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}
   sidewalkGroups(put);
   flatsYard(put);
+  campusFurniture(put,names);
   // An aisle mapped through a lot takes the lamp that stood in it.
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z) && tile.surfaceAt(lamp.x,lamp.z)!=='road') {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);
