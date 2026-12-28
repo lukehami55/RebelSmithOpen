@@ -11,6 +11,7 @@ import {runs} from './faces.js';
 export const OPEN={hung:0,pair:1,triple:2,slider:3,small:4,patio:5,door:6,doorLite:7,garage:8,garageLite:9,store:10,service:11,dock:12,
   punched:13,entrance:14,louver:15,sidelite:16,casement:17,lobby:18};
 export const MUNTIN=32;
+const CLAIM={[OPEN.garage]:'garage',[OPEN.garageLite]:'garage',[OPEN.dock]:'garage',[OPEN.door]:'door',[OPEN.doorLite]:'door',[OPEN.sidelite]:'door',[OPEN.entrance]:'door',[OPEN.service]:'door',[OPEN.patio]:'patio',[OPEN.louver]:'shutter'};
 
 // Narrow extrusions inside the opening's own limits. Keep the entire floor
 // clear, including the return of a shop next to its window or a loading bay.
@@ -42,6 +43,7 @@ export function shopPane(sink,F,floor,unit,food=false,tenant=null) {
 
 export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=null) {
   const type=style%32;
+  sink.claims?.take(CLAIM[type] ?? 'window',F,s,y,w,h);
   if ((type===OPEN.entrance || type===OPEN.service) && w>.75 && h>1.85) {
     // Follow modest grade changes at street doors without moving the lintel
     // or pulling raised landings down to the street.
@@ -275,6 +277,8 @@ export function layoutWindows(o) {
               else {y0=Math.max(y0,top);if (y1-y0<1.05) y1=Math.max(y1,Math.min(limit,y0+1.05));}
             }
           }
+          // Not into the head of a garage door under it, which hangs as its drive has it.
+          for (const b of blocked) if (c+w/2+.1>b[0] && c-w/2-.1<b[1] && y0<b[2] && y1>b[3]+1) y0=b[2];
           if (y1-y0<(fl.short || fl.dormer || style===OPEN.small?.5:.78)) return;
           // Stock shutters need both pockets, including the head/sill returns.
           // Anchors already include casing. Reserve extra room for the lantern
@@ -285,6 +289,8 @@ export function layoutWindows(o) {
             if (bottom>y1+.08 || top<y0-.08) continue;
             shutterRoom=Math.min(shutterRoom,Math.max(a-c,c-b)-w/2-.38);
           }
+          // Over a low roof two floors can come to the same strip of wall: the first has it.
+          if (out.some(q=>q.face===face && Math.abs(q.s-c)<(q.w+w)/2+.1 && y0<q.y+q.h+.1 && q.y<y1+.1)) return;
           out.push({face,s:c,y:y0,w,h:y1-y0,style,role,floor:k,shutterRoom});
         });
       });

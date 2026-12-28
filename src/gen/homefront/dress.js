@@ -5,6 +5,7 @@ import {polygon} from '../buildings/mesh.js';
 import {FADE} from '../buildings/shell.js';
 import {FINISH,scale,rgb} from '../buildings/style.js';
 import {drawHome} from './odds.js';
+import {hang} from '../buildings/claims.js';
 
 // Colour schemes of recreation/palette.js: white, black, natural brown, green, timber, ...
 const SEAT=[18,18,8,1,20,20,9,1],POT=[7,7,1,12,8,14,5,0],BLOOM={cool:[5,3,3,0,14],hot:[5,4,12,14,0]},TOY=[0,6,2,3,13],BIKE=[0,5,6,8,2,3,9],BOX=[8,8,8,18,11,10];
@@ -24,7 +25,10 @@ export function dressFront(o) {
   const heading=f=>{const a=f(0,0,0),b=f(0,0,1);return Math.atan2(b[0]-a[0],b[2]-a[2]);};
   const seat=pick(random,SEAT),bloom=pick(random,group==='desert' || group==='florida'?BLOOM.hot:BLOOM.cool);
   if (porch) onPorch();else atStoop();
-  if (has.letters && !(porch && porch.arch)) put('letters',F(s-(w/2+.42),y+1.35,.02),0,pick(random,BOX));
+  if (has.letters && !(porch && porch.arch)) {
+    const tone=pick(random,BOX),at=hang(sink,'letters',F,[[s-w/2-.42,y+1.35],[s+w/2+.42,y+1.2],[s-w/2-.36,y+1.35],[s-w/2-.42,y+1.2]],t=>walls.some(q=>q.F===F && t>q.s0-.1 && t<q.s1+.1));
+    if (at) put('letters',F(...at,.02),0,tone);
+  }
   if (has.flag) flag();
   if (has.wreath) put('wreath',F(s,y+1.5,.055),0,bloom);
   if (has.awning) awnings();
@@ -35,11 +39,11 @@ export function dressFront(o) {
   }
   if (has.dish) {
     const q=pick(random,walls.filter(q=>q.top-q.ground(q.s1)>2.6));
-    if (q) {const end=random()<.5?q.s0+.35:q.s1-.35;put('dish',q.F(end,q.top-.62,.01),(random()-.5)*.9,0,1,heading(q.F));}
+    if (q) {const y=q.top-.62,left=random()<.5,turn=(random()-.5)*.9,at=hang(sink,'dish',q.F,left?[[q.s0+.35,y],[q.s1-.35,y]]:[[q.s1-.35,y],[q.s0+.35,y]]);if (at) put('dish',q.F(...at,.01),turn,0,1,heading(q.F));}
   }
   if (has.hose) {
     const q=walls.filter(q=>q.s1-q.s0>1.6).at(-1),at=q && [q.s1-.5,q.s0+.5].find(t=>!windows.some(v=>v.F===q.F && Math.abs(v.s-t)<v.w/2+.3 && v.y<q.ground(t)+1.1) && (q.F!==F || Math.abs(t-s)>w/2+.8 && !(porch && t>porch.a-.3 && t<porch.b+.3)));
-    if (at!==undefined) put('hose',q.F(at,q.ground(at)+.86,.01),0,pick(random,[9,9,4,8]),1,heading(q.F));
+    if (at!==undefined) {const tone=pick(random,[9,9,4,8]);if (hang(sink,'hose',q.F,[[at,q.ground(at)+.86]])) put('hose',q.F(at,q.ground(at)+.86,.01),0,tone,1,heading(q.F));}
   }
   onLawn();
   return count;
@@ -83,7 +87,8 @@ export function dressFront(o) {
     // On a porch post where there is one, else on the wall between the door and the next window.
     if (porch?.beam && !porch.arch) {const k=random()<.5?1:-1;put('flag',F(k>0?porch.b-.14:porch.a+.14,porch.top+1.62,porch.depth-.02),0);return;}
     const spots=[s+w/2+.62,s-w/2-.62,s+w/2+1,s-w/2-1].filter(t=>walls.some(q=>q.F===F && t>q.s0+.2 && t<q.s1-.2) && !windows.some(v=>v.F===F && v.floor===0 && Math.abs(v.s-t)<v.w/2+.16));
-    if (spots.length) put('flag',F(spots[0],Math.max(y,g)+1.72,.015),0);
+    const at=hang(sink,'flag',F,spots.map(t=>[t,Math.max(y,g)+1.72]));
+    if (at) put('flag',F(...at,.015),0);
   }
   /** Sheet metal or canvas over the windows: one colour for the house, striped as often as not. */
   function awnings() {
