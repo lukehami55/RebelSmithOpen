@@ -600,12 +600,14 @@ function warm(now) {
 // The first picture took one to three seconds, in one frame: each program's first use, the buffers and pictures of all that stands, its vertex
 // arrays, the shadow maps. So it is made in pieces, out of sight, from where it will first be seen (render/first-picture.js): now and then
 // while the place is being made, and in every frame once it stands.
-const first=createFirstPicture(world.together);
-let piecedAt=0,oncedAt=0,toLink=0;
+const first=createFirstPicture(world.together,renderer.getContext());
+let piecedAt=0,oncedAt=0,toLink=0,heldBack=0;
 function rehearse(now) {
-  if (!arriveAt || now-piecedAt<120 || !world.together.unsent) return;
+  if (!arriveAt || now-piecedAt<120 || first.busy) return;
+  const once=now-oncedAt>3000;
+  if (!once && !world.together.unsent) return;
   piecedAt=now;
-  piece(now-oncedAt>3000);
+  piece(once);
 }
 /** All stands where the first picture will find it. */
 function aim() {
@@ -618,15 +620,17 @@ function aim() {
   lamps.update(camera,frameTime);
   plants.update(camera,time.value);
 }
-/** One piece of it. once: one of everything the scene holds, seen or not, as well (render/warm.js). False where something new (the far trees'
- *  cards) has just been set up for it, whose programs come first. */
+/** One piece of it. once: a few of the kinds of things the scene holds, seen or not, that have not been drawn yet (render/warm.js); true when
+ *  there are none. False too where something new (the far trees' cards) has just been set up, whose programs come first. */
 function piece(once) {
   aim();
-  if (once) {prepare([scene]);if (prepareState().waiting) return false;}
-  first.piece(()=>{if (once) drawOnce(scene,()=>view.render());else view.render();},frameTime*1000);
-  if (once) oncedAt=performance.now();
+  // (Not for ever: something whose look changes in every frame would always be new.)
+  if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
+  let all=true;
+  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most));if (all) oncedAt=performance.now();}
+  else first.piece(()=>view.render(),frameTime*1000);
   world.castersDirty=true;
-  return true;
+  return all;
 }
 /**
  * The place stands: what is left before the world itself can be drawn is done a little in each frame, so that neither the loading picture nor
@@ -645,7 +649,8 @@ function finish(now) {
   if (left && !late) return false;
   if (!warmed.sent && !(warmed.sent=view.send(8))) return false;
   if (!arriveAt) return true;
-  if (!warmed.once || world.together.unsent && !late) {warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  if (first.busy && !late) return false;
+  if ((!warmed.once || world.together.unsent) && !late) {warmed.once=piece(!warmed.once) || warmed.once;return false;}
   lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);
   return warmed.done=!grass.stats.fresh || late;
@@ -687,7 +692,7 @@ function updateLoading(now) {
   // What comes in besides (behind the player, out of sight) goes on doing so: nobody waits for it.
   const stands=modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size;
   const linked=!stands || !warmed?0:toLink?1-(linking+prepareState().waiting)/toLink:1;
-  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:stands && linked===1?first.done:0},nearly:stands,
+  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:stands && linked===1?(oncedAt>startedAt?.4:0)+first.done*.6:0},nearly:stands,
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,anyway:short && world.tiles.size>need.size*.6,

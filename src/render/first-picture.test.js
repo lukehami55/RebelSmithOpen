@@ -10,6 +10,19 @@ test('pieces go on until nothing is left, and leave the drawing as it was, also 
   assert.equal(first.done,1);assert.deepEqual({...t},{share:Infinity,whole:false,only:false,unsent:0});
   assert.throws(()=>first.piece(()=>{throw new Error('lost');},16));assert.equal(t.share,Infinity);assert.equal(t.only,false);
 });
+test('nothing more is asked of the card until it is through with the last piece, and slow ones make the next smaller',()=>{
+  let state=0,made=0,asked=[];
+  const gl={SYNC_GPU_COMMANDS_COMPLETE:1,SYNC_STATUS:2,SIGNALED:3,fenceSync:()=>{made++;state=0;return {};},flush() {},deleteSync() {},getSyncParameter:()=>state};
+  const first=createFirstPicture(card(0),gl);
+  assert.equal(first.busy,false);
+  let left=9;
+  const draw=(met,most)=>{asked.push(most);const n=Math.min(most,left);left-=n;return n;};
+  assert.equal(first.kinds(draw),false);assert.equal(first.busy,true);assert.equal(first.busy,true);
+  state=3;assert.equal(first.busy,false);
+  assert.equal(first.kinds(draw),false);assert.ok(asked[1]>asked[0]);
+  state=3;assert.equal(first.busy,false);
+  assert.equal(first.kinds(draw),true);assert.equal(first.busy,false,'nothing was drawn');assert.equal(made,2);
+});
 test('a piece is smaller after a long frame and larger after a short one, within bounds',()=>{
   const first=createFirstPicture(card(5)),a=first.share;
   first.piece(()=>{},80);assert.ok(first.share<a);
