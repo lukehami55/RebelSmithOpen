@@ -38,7 +38,11 @@ export function readVenue(v,cells) {
   const hid=spans.map((s,k)=>{
     if (!s || AT(s[0])>13) return false;
     const a=h[k].findIndex((y,j)=>j>=s[0] && y>6.5);
-    return a>=0 && AT(a)<13 && !(a>s[0] && h[k][a-1]>1.4 && h[k][a]-h[k][a-1]<1.8);
+    if (a<0 || AT(a)>=13) return false;
+    // Rows that begin high, over a passage or another stand, climb on step by step; a roof does not.
+    const up=h[k].slice(a,s[1]+1).filter(y=>y===y),m=Math.min(up.length-1,16);
+    if (m>6 && up[m]-up[0]>m*BIN*.25 && up.slice(1,m+1).filter((y,j)=>y-up[j]>-.4 && y-up[j]<1.9).length>=m*.85) return false;
+    return !(a>s[0] && h[k][a-1]>1.4 && h[k][a]-h[k][a-1]<1.8);
   });
   const covered=hid.map((q,k)=>[hid[(k+n-1)%n],q,hid[(k+1)%n]].filter(Boolean).length>1 && Boolean(spans[k])),list=[];
   for (let k=0;k<n;k++) if (spans[k]) list.push(...covered[k]?roofed(h[k],...spans[k],k):seats(h[k],...spans[k],k));

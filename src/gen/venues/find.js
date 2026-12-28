@@ -89,7 +89,8 @@ function find(tile) {
     out.push({id:f.p.id,sport:f.p.sport ?? '',name:f.ground?.name || f.p.name || '',open:Boolean(f.open),field:f.p.outer,mid:f.mid,ground:f.ground?.outer ?? null,
       box:box.map((q,i)=>i<2?Math.max(Math.min(q-room,lim[i]-ROOM),lim[i]-OUT):Math.min(Math.max(q+room,lim[i]+ROOM),lim[i]+OUT)),stands:list,others:all.filter(b=>!stands.includes(b) && !stands.some(q=>q.id===b.id) && meet(b.box,box,room)),
       stale:new Set([...stands.filter(b=>!list.includes(b)).map(b=>b.id),...(f.open?[]:v.stands ?? []).filter(b=>meet(b.box,lim,0) && size(b.outer)<f.size*1.15 && share(b.outer,f.p.outer)>.5).map(b=>b.id)]),
-      own:f.mid[0]>=w && f.mid[0]<e && f.mid[1]>=n && f.mid[1]<s});
+      // What a stand beside a track looks at is found from what a tile sees, so the tile that has the building builds it.
+      own:f.open && v.buildings?v.buildings.some(b=>b.id===stands[0].id):f.mid[0]>=w && f.mid[0]<e && f.mid[1]>=n && f.mid[1]<s});
   }
   return out;
 }
