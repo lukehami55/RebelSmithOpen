@@ -51,3 +51,22 @@ test('a service that stays away is given up after three tries, others have their
   owed.clear();
   assert.equal(timers.length+owed.jobs.size+kept.length,0);
 });
+
+test('the timers of the browser itself are called as it wants them, on no other object',async t=>{
+  // Node lets any object call them. A browser throws "Illegal invocation", and no worker got past its first place.
+  const own={setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout},timers=new Map(),kept=[];
+  t.after(()=>Object.assign(globalThis,own));
+  const strict=work=>function(...args) {if (this!==undefined && this!==globalThis) throw new TypeError('Illegal invocation');return work(...args);};
+  let id=0;
+  globalThis.setTimeout=strict((f,ms)=>{timers.set(++id,{f,ms});return id;});
+  globalThis.clearTimeout=strict(n=>{timers.delete(n);});
+  const owed=new Owed({free:()=>true,make:async()=>'whole',keep:job=>kept.push(job.key),alone:work=>work()});
+  owed.clear();
+  owed.add({key:'a'});
+  const [[first,timer]]=timers;
+  timers.delete(first);
+  await timer.f();
+  assert.deepEqual(kept,['a']);
+  owed.add({key:'b'});owed.clear();
+  assert.equal(timers.size,0);
+});
