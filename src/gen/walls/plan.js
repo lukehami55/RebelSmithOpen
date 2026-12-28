@@ -359,7 +359,7 @@ function settle({use,list,tags},o) {
     const open=lot.list.filter(q=>!q.kind || use==='mapped' && q.kind==='walk'),free=open.some(q=>!q.step)?open.filter(q=>!q.step):open,seen=free.length?free:lot.list,mean=k=>seen.reduce((t,q)=>t+q[k],0)/seen.length,rise=mean('was'),h=lot.home;
     // A lot belongs to its house, a wall without one to the town.
     const [fx,fz]=h?fixedOf(h.x,h.z,origin):fixedOf(Math.round(lot.list[0].x/40)*40,Math.round(lot.list[0].z/40)*40,origin);
-    const year=(h && tile.housing?.at?.(h.x,h.z)?.year) || (tile.region?.age==='old'?1925:1965);
+    const year=tile.housing?.at?.(h?.x ?? lot.list[0].x,h?.z ?? lot.list[0].z)?.year || (tile.region?.age==='old'?1925:1965);
     lot.sharp=[0,1,2,3,4].map(k=>median(free.map(q=>q.sharp?.[k] ?? (k>2?9:0))));
     // Could a wall stand here at all? Not at a house's own foot, nor by a track.
     lot.may=use==='mapped' || seen.filter(q=>q.front).length*2<seen.length && !hewn(lot,use,rise,origin) && (Boolean(h) || lot.list.some(q=>q.e?.cls!=='track'));
