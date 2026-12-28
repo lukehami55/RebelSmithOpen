@@ -136,8 +136,10 @@ export function buildSite(tile,{masksOnly=false}={}) {
         const q=grid.index(x+Math.cos(a*Math.PI/4)*margin,z+Math.sin(a*Math.PI/4)*margin);
         if (q>=0 && (surface?kind[q]>=PLAY && kind[q]!==ROOF:kind[q]!==FREE && kind[q]!==ROOF)) return false;
       }
-      return !space || !space.standing(what,{x,z,r:what==='tree'?.3:.28},{gap:what==='tree'?.45:.12,y1:what==='tree'?4:1});
+      return !space || !space.standing(what,{x,z,r:what==='tree'?.3:.28},{gap:what==='tree'?.45:.12,y1:what==='tree'?4:1,ignore:what==='tree'?null:['view']});
     },
+    /** How high a shrub of radius r may stand here: to the sill of the window behind it (clearance.js). */
+    sill:(x,z,r)=>space?.sill(x,z,r) ?? Infinity,
     /** Share of a disc that is open ground: small on traffic islands and planting strips. */
     openness(x,z,r) {
       let yes=0,all=0;

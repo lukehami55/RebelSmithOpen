@@ -297,7 +297,7 @@ export function pier(b,F,s,o,half,y0,y1,colour,code,seed) {
   polygon(b,[F(s-half,y1,o+half),F(s+half,y1,o+half),F(s+half,y1,o-half),F(s-half,y1,o-half)],[.45,.43,.4],(_,i)=>[i,i],[1,WALL.concrete*256+seed]);
 }
 
-/** Deck where the floor stands above the yard, patio slab where it does not. */
+/** Deck where the floor stands above the yard, patio slab where it does not. False where neither has room and a stair would be too long. */
 export function rearDeck(sink,{place,tile,face,s,y,floor,grade,style,random,region,q,id,ctx}) {
   const F=place.face(face.line),l=face.line,w=3+random()*2.2;
   let a=Math.max(q.s0+.1,s-w*(.35+random()*.3)),b=Math.min(q.s1-.05,a+w);
@@ -308,15 +308,16 @@ export function rearDeck(sink,{place,tile,face,s,y,floor,grade,style,random,regi
   while (b>s+1 && sink.claims?.way(F,s,b,depth,y,s)) b-=.1;
   const g=Math.min(grade(face,a,depth),grade(face,b,depth)),gn=grade(face,s,.6);
   const [wx,wz]=place.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=place.frame.dir(l.nu,l.nv);
-  if (neighbourClearance(ctx,id,wx,wz,dx,dz,depth+1)<depth+.6) return;
-  const drop=y-Math.max(gn,g);
+  const drop=y-Math.max(gn,g),room=neighbourClearance(ctx,id,wx,wz,dx,dz,depth+1);
+  if (room<depth+.6) return drop<.25 || room>1.5 && drop<1.7;
   if (drop<.38 && y<.5) {
     const top=Math.max(gn,grade(face,a,depth),grade(face,b,depth),y-.12)+.03;
-    if (top>y+.05) return;
+    if (top>y+.05) return gn<y+.1;
     box(sink.buf('bldgTrim'),F,a,b,g-.4,Math.min(top,y-.02),0,depth,rgb('#a39e95'),[FINISH.concrete,0],'bd');
-    return;
+    sink.claims?.stand(F,a,b,depth,Math.min(top,y-.02));
+    return true;
   }
-  if (drop<.25) return;
+  if (drop<.25) return true;
   const tone=[rgb('#8c7a64'),rgb('#9b8f7f'),rgb('#7a6a58'),rgb('#8b8580')][Math.floor(random()*4)],buf=sink.buf('bldgTrim'),top=y-.06;
   box(buf,F,a,b,top-.05,top,.02,depth,tone,[FINISH.wood,0],'b');
   const joists=sink.near('bldgTrim',FADE.eave),wood=[FINISH.wood,FADE.eave];
@@ -339,4 +340,5 @@ export function rearDeck(sink,{place,tile,face,s,y,floor,grade,style,random,regi
   } else railing(sink,F,a+.05,depth-.06,b-.05,depth-.06,top,R);
   railing(sink,F,a+.06,.1,a+.06,depth-.06,top,R);railing(sink,F,b-.06,depth-.06,b-.06,.1,top,R);
   sink.colliders.push({type:'prism',ring:[[a,0],[b,0],[b,depth],[a,depth]].map(([c,t])=>{const w2=F(c,0,t);return [w2[0],w2[2]];}),y0:floor+g-.5,y1:floor+top,kind:'deck'});
+  return true;
 }
