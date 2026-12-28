@@ -1,6 +1,7 @@
 // Where somebody mows. Green ground is lawn only round buildings, on kept grounds and along the road's edge; the rest of the open country is
 // tall grass and weeds, whatever its colour from the air. Read from the map alone on a lattice fixed to the world, so near tiles, their
 // neighbours and the distant country agree.
+import {tendedAt} from './tended.js';
 const STEP=4,KEPT=8,NEVER=-99;
 // Metres of mown ground round a building, and more of it where the map says people live or work; none past what a tile's own halo shows.
 const HOME=24,ZONED=38,WATERED=13;
@@ -42,6 +43,9 @@ function lattice(vectors,[w,n,e,s],dry) {
     else if (WHOLE.test(p.subtype)) within(p,()=>KEPT);
   }
   for (const p of vectors.land ?? []) if (GROUNDS.test(p.kind)) within(p,()=>KEPT);
+  // A park is mown where it is laid out for people. (Cells are read at their corners here, at their middles there.)
+  const o=STEP/2,kept=tendedAt({vectors},{bounds:[i0*STEP-o,j0*STEP-o,(i0+cols)*STEP-o,(j0+rows)*STEP-o],step:STEP});
+  if (kept) for (let k=0;k<data.length;k++) if (kept[k]) data[k]=KEPT;
   for (const p of vectors.pitches ?? []) if (p.box) stamp(p.box,KEPT+far,(x,z)=>KEPT-gap(p.box,x,z));
   for (const p of vectors.golf ?? []) if (p.box && /green|tee|fairway/.test(p.kind)) stamp(p.box,KEPT+far,(x,z)=>KEPT-gap(p.box,x,z));
   for (const b of homes) if (b.box && !(b.minHeight>1) && !(b.area<30)) stamp(b.box,ZONED+far,(x,z,k)=>{const off=gap(b.box,x,z);if (off<ZONED) town[k]=1;return (dry?WATERED:lived[k]?ZONED:HOME)-off;});

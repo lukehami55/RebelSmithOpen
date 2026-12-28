@@ -7,14 +7,14 @@ import {measureAmbient} from './ambient.js';
 import {FAR_KIND} from './far-trees.js';
 import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
-import {TREE_REFERENCE} from './glsl.js';
+import {SHRUB_SHADOW,TREE_REFERENCE} from './glsl.js';
 import {withModel} from './grove.js';
 import {leafOn} from './season.js';
 import {hashPoint} from '../../core/rng.js';
+import {innermost,mapOf,nearestAt} from '../../render/cascades.js';
 
 const CELL=32,squareOf=(i,j)=>i*1000003+j;
 const BUCKETS=24;
-const SHRUB_SHADOW=70;
 /** Bare twigs are laid over everything solid, water and marks on the ground too, before smoke, light and fire. */
 const TWIGS_LAST=3.7;
 /** With more of its leaves than this a tree hides its twigs: none are sent. On a far quad they are hidden sooner. */
@@ -50,7 +50,9 @@ class Pool {
     if (shadow) {
       // Present only in shadow maps: the main pass draws no instances of it.
       this.mesh.customDepthMaterial=shadow;
-      this.mesh.onBeforeShadow=()=>{this.mesh.geometry.instanceCount=this.count;};
+      // The rows in the finest map come first (castFrom): it is drawn every frame, and reaches forty metres.
+      this.inner=0;
+      this.mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{this.mesh.geometry.instanceCount=mapOf(shadowCamera)===0?this.inner:this.count;};
       this.mesh.onBeforeRender=()=>{this.mesh.geometry.instanceCount=0;};
       this.mesh.blank=()=>true; // render/together.js
     }
@@ -135,7 +137,7 @@ export class VegetationLod {
     // The numbers of those that can come into reach before the eye has gone CELL metres from where they were picked out: see near().
     this.close=[];this.closeAt=new THREE.Vector3(Infinity);
     // Counts what is done to the plants (changed()), and what the rows in the pools were last chosen for.
-    this.edits=0;this.chosen={edits:-1,numbers:new Float64Array(37)};
+    this.edits=0;this.chosen={edits:-1,numbers:new Float64Array(39)};
     // The same cells by the 32 m square they stand in, each with its number in the order they came: see about().
     this.squares=new Map();
     this.serial=0;
@@ -477,17 +479,20 @@ export class VegetationLod {
     let instances=0,seen=0;
     const now=bare && {autumn:uniforms.uAutumn.value,leaf:uniforms.uLeaf.value,bloom:uniforms.uBloom.value};
     const {x:ex,y:ey,z:ez}=eye,{cells}=this,places=this.place();
+    const outer=this.outer ??=[];outer.length=0;
     for (const i of this.near(places,eye)) {
       const o=i*4,dx=places[o]-ex,dy=places[o+1]-ey,dz=places[o+2]-ez,d2=dx*dx+dy*dy+dz*dz;
       if (d2>places[o+3]) continue;
       const c=cells[i],far=Math.sqrt(d2)-c.r;
-      if (c.kind.shadow && far<SHRUB_SHADOW) this.castFrom(c,eye);
+      if (c.kind.shadow && far<SHRUB_SHADOW) {if (innermost(c.x,c.y,c.z,c.r)===0) this.castFrom(c,eye);else outer.push(c);}
       if (far>c.reach) continue;
       sphere.center.set(c.x,c.y,c.z);
       sphere.radius=c.r;
       if (!frustum.intersectsSphere(sphere)) continue;
       buckets[Math.min(BUCKETS-1,Math.max(0,far/14|0))].push(c);
     }
+    for (const p of this.casters) p.inner=p.count;
+    for (const c of outer) this.castFrom(c,eye);
     // Nearest cells first: their leaves hide what would otherwise be shaded behind.
     for (const bucket of buckets) for (const c of bucket) {
       const {data,count,kind:{form,pools}}=c,tiers=form.tiers;
@@ -527,6 +532,8 @@ export class VegetationLod {
     for (let i=0;i<16;i++) {is(i,view[i]);is(16+i,lens[i]);}
     is(32,camera.coordinateSystem);is(33,camera.reversedDepth?1:0);
     is(34,uAutumn?.value ?? 0);is(35,uLeaf?.value ?? 1);is(36,uBloom?.value ?? 0);
+    // The finest shadow map can move while the eye rests.
+    if (this.shadows) {const [u,v]=nearestAt();is(37,u);is(38,v);}
     return !same;
   }
   /** The cells worth looking at from here, in their order: those that can come into reach within CELL metres of where the list was made. */

@@ -10,6 +10,7 @@ import {signKinds} from './props-signs.js';
 import {poleKinds} from './props-poles.js';
 import {furnitureKinds} from './props-furniture.js';
 import {lotKinds} from './props-lot.js';
+import {campusKinds} from './props-campus.js';
 import {SPANS} from '../gen/props/spans.js';
 import {lampTable,lensShader} from '../game/traffic/lamps.js';
 
@@ -127,7 +128,7 @@ export function createProps() {
     }
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};
   }
-  return {kinds:{...signKinds(make),...poleKinds(make),...furnitureKinds(make),...lotKinds(make),
+  return {kinds:{...signKinds(make),...poleKinds(make),...furnitureKinds(make),...lotKinds(make),...campusKinds(make),
     ...Object.fromEntries(Object.entries(SPANS).map(([kind,{at,sag}])=>[kind,make(wireGeometry(at,sag),300,false,{wire:true})])),
     // Overhead contact lines (gen/props/contact.js): tram and trolleybus wires, the span wires that hold them, steel poles.
     // Every sag chord stays within the conductor radius of its parabola.
