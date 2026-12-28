@@ -46,6 +46,10 @@ export function anyIn(k,spheres,n,step) {
 /** Where the maps' middles are, to see how far they have moved: [x,y] of the widest. */
 export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,NaN];}
 
+const at0=[0,0];
+/** The middle of the finest. */
+export function nearestAt() {const c=held.list[0];at0[0]=c?.x ?? 0;at0[1]=c?.y ?? 0;return at0;}
+
 /** Where every map lies now: to be kept with a sorting, and handed back to perCascade. */
 export function cascadesNow(out=[]) {
   const list=held.list;

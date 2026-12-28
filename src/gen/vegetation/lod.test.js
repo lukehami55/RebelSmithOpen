@@ -4,6 +4,8 @@ import * as T from 'three';
 import {STRIDE} from '../../core/packets.js';
 import {openJournal} from '../../world/undo.js';
 import {VegetationLod} from './lod.js';
+import {createSun} from '../../render/sun.js';
+import {setCascades} from '../../render/cascades.js';
 
 test('a dense orchard tile keeps one batch with every tree and its sun-facing card, including across negative coordinates',()=>{
   const {lod}=garden(),form=lod.kinds.test.form;
@@ -128,6 +130,20 @@ test('tiny camera motion keeps rows on the GPU, edits upload only their span',()
   lod.removeTile('tile');lod.update(camera);
   assert.ok(!p.mesh.visible && !p.first.visible && !shadow.mesh.visible);
   lod.dispose();
+});
+
+test('of the bushes the finest shadow map, drawn every frame, is sent only those that stand in it',()=>{
+  const {lod,camera,shadow}=garden(),sun=createSun(lod.scene,new T.Vector3(.3,.9,.2).normalize(),'high'),row=lod.cells[0].data.slice(0,STRIDE);
+  // One beside the eye, one eighty metres off, one out of reach.
+  const data=new Float32Array(3*STRIDE);
+  [[0,-80],[3,-4],[0,-300]].forEach(([x,z],i)=>{data.set(row,i*STRIDE);data[i*STRIDE]=x;data[i*STRIDE+2]=z;});
+  lod.addTile('tile',[{kind:'test',count:3,data}]);
+  sun.update(camera.position,new T.Vector3(0,0,-1));
+  lod.update(camera);
+  const sent=sun.cascades.map(c=>{shadow.mesh.onBeforeShadow(null,shadow.mesh,camera,c.light.shadow.camera);return shadow.mesh.geometry.instanceCount;});
+  assert.deepEqual(sent,[1,2,2]);
+  assert.deepEqual([shadow.data[0],shadow.data[2]],[3,-4]);
+  sun.dispose();setCascades([],null,null);lod.dispose();
 });
 
 test('vegetation pool growth keeps shared prototype attributes and moves both passes',()=>{
