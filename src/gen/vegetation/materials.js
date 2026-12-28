@@ -56,7 +56,7 @@ float vegOwn=vegKindOf(vegTree);
 if (vegSeason(iTint.w,uSize.x*iScale.y).x>=.999) {gl_Position=vec4(2.,2.,2.,1.);return;}
 bool vegWinter=vegOwn>=${WINTER}-.001;if (vegWinter) vegOwn-=${WINTER};
 #endif
-float vegStays=vegKeep(distance(uEye,iPlace.xyz)/vegStretch(iScale.y));
+float vegStays=vegKeep(distance(uEye,iPlace.xyz)/vegReach(iScale.y));
 if (vegOwn>vegStays*WOOD_LAST) {gl_Position=vec4(2.,2.,2.,1.);return;}
 vegPull(vegTree);
 #ifndef VEG_TWIGS
@@ -76,7 +76,7 @@ if ((pullFlags&3)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
 #endif
 #ifndef VEG_TWIGS
-vegLean(vegTree,vegLook/max(iScale.xyz,vec3(.01)));
+vegBend(vegTree);
 #endif
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
 #ifdef VEG_TWIGS
@@ -150,14 +150,10 @@ float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 #endif`,
   'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);
 float vegBig=(iScale.x+iScale.y+iScale.z)/3.,vegMade=vegShare(vegFraction,vegBig,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);
-vegG*=vegMade;
-// Within a few steps a leaf is seen for what it measures: there a card is no larger than its leaves should be, whatever the plant was scaled by.
-if (vegLeafy>0.) {
-  vec3 vegAt=vegRoot.xyz*iScale.xyz;vegAt.xz=vegTurn*vegAt.xz;
-  vegG*=mix(clamp(1./max(vegBig*vegMade,.1),.5,.9),1.,smoothstep(5.,18.,distance(uEye,vegAt+iPlace.xyz)));
-}`,
+vegG*=vegMade;`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
+  'vegFraction=vegKeep(vegD);':'vegFraction=vegKeep(distance(uEye,iPlace.xyz)/vegReach(iScale.y));',
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;
 if (vegFlower) vSeason=vec4(1.,0.,fract(iTint.w),vSeason.w+2.);
 float vegFraction=`,
@@ -378,7 +374,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-57'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-60'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
@@ -427,7 +423,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-14'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-17'+(grove?'-grove':'');
   return material;
 }
 
