@@ -39,12 +39,12 @@ export function legTo(p,side,target,pole) {
 }
 
 export function createFeet() {
-  const leg=()=>({lock:null,heel:false,w:0,ox:0,oz:0,gx:0,gz:0,step:0,target:new Vector3(),lift:0});
+  const leg=()=>({lock:null,heel:false,w:0,ox:0,oz:0,gx:0,gz:0,step:0,target:new Vector3(),lift:0,up:0});
   const legs={L:leg(),R:leg()},at=new Vector3(),pole=new Vector3(),sole=new Vector3();
   let ready=false,resting=false,pivot=null;
   return {
     legs,
-    reset() {for (const l of Object.values(legs)) {l.lock=null;l.w=l.lift=l.ox=l.oz=l.gx=l.gz=l.step=0;}ready=resting=false;pivot=null;},
+    reset() {for (const l of Object.values(legs)) {l.lock=null;l.w=l.lift=l.ox=l.oz=l.gx=l.gz=l.step=l.up=0;}ready=resting=false;pivot=null;},
     /** After locomotion and FK. duty: share of a cycle a foot is down; back: the cycle runs backwards. world/model are rigid transforms in place. */
     update(p,{phase,duty=.6,speed,dt,world,model,ground,still=false,back=false}) {
       const end=duty,base=world(at.set(0,0,0)).y;
@@ -69,7 +69,11 @@ export function createFeet() {
         // Left too far behind by a turn or a stop, it is lifted and set down where it should be.
         if (l.lock && !l.step && (still?!pivot && drift>.08**2:drift>.3**2 || l.far)) {l.step=1e-3;if (still) pivot=l;}
         const air=stance?0:back?(1-u)/(1-end):(u-end)/(1-end),left=1-smoothstep(0,.6,air);
-        if (stance && !l.lock && speed<=9 && (!ready || (back?u>end-.12:u<.12) || still || resting)) {l.lock={x:b.x+l.ox,z:b.z+l.oz};l.heel=onHeel;}
+        if (stance && !l.lock && speed<=9) {
+          l.lock={x:b.x+l.ox,z:b.z+l.oz};l.heel=onHeel;
+          // Slowing from a run the foot in the air is wanted on the ground midway through a step: it is set down, not dragged there.
+          if (ready && !(back?u>end-.12:u<.12) && !still && !resting) l.step=1e-3;
+        }
         if (l.lock && l.heel!==onHeel) {
           // From heel to ball: it is held where it has come to lie.
           b=spot(onHeel);l.heel=onHeel;l.lock.x=b.x+l.ox;l.lock.z=b.z+l.oz;
@@ -95,7 +99,9 @@ export function createFeet() {
           // The ankle rises with the roll of the sole, even on a stationary step.
           target.y+=(lift-Math.min(heelY,toeY,ballY)-target.y)*l.w;
         }
-        target.y+=rise;
+        // The last step of a stop, or the first of a start, is short; it is lifted all the same.
+        l.up+=((stance?0:.05*Math.sin(Math.PI*air)*smoothstep(1.4,.6,speed))-l.up)*Math.min(1,dt*16);
+        target.y+=rise+l.up;
         // Lower only as far as needed to reach either target at its actual
         // horizontal extension. This avoids dropping the body a full step.
         const hip=p.wp[t],reach=(p.offset[s].length()+p.offset[f].length())*.999;

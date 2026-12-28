@@ -52,7 +52,7 @@ test('a foot on the ground does not slide: starting, running, turning, stopping,
     slid[name]=[sums.reduce((a,b)=>a+b,0)/sums.length*100,Math.max(...sums)*100,sums.length];
   }
   t.diagnostic('cm a step, mean and worst: '+Object.entries(slid).map(([k,[m,w,n]])=>`${k} ${m.toFixed(1)} ${w.toFixed(1)} (${n})`).join(', '));
-  for (const [k,[m]] of Object.entries(slid)) assert.ok(m<(k==='about'?8:2.2),`${k} ${m}`);
+  for (const [k,[m]] of Object.entries(slid)) assert.ok(m<(k==='about'?3:1.2),`${k} ${m}`);
 });
 
 test('stance remains planted up a curb, diagonally on a slope, turning and standing',t=>{
