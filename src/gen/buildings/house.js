@@ -18,13 +18,15 @@ import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 import {hang} from './claims.js';
+import {driven} from './underfoot.js';
 import {stretch} from './faces.js';
 import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
   const {style,random,reg,seed}=p,slab=isSlab(tile.region),site=houseFloor(tile,reg.ring,p.door,slab,p.raise);
-  const {floor,design:d}=settle(p,site);
+  // A garage that no car can come to is a room like the others.
+  const {floor,design}=settle(p,site),d=design.garage && !design.garages?.length && !driven(tile,p)?{...design,garage:null}:design;
   const place=placement(reg.frame,floor),base=site.lo-floor-.5;
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
   const bricks=style.code===WALL.brick,laid=bareBrick(p);

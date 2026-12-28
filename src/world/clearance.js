@@ -158,7 +158,7 @@ export class Space {
   /** Colliders another kit made, recorded as what they are. */
   solids(colliders) {
     for (const c of colliders ?? []) {
-      const kind=SOLID[c.kind] ?? (c.kind==='deck' && !c.material && c.y0-(this.tile.height?.(c.ring[0][0],c.ring[0][1]) ?? 0)<1.2?'building':/^(tree|car|deck|boat|rubble)/.test(c.kind)?null:/^sign|^lamp|^pole/.test(c.kind)?'sign':/^(play|sport)\./.test(c.kind)?'play':'furniture');
+      const kind=SOLID[c.kind] ?? (c.kind==='deck' && String(c.id).startsWith('b:') && c.y0-(this.tile.height?.(c.ring[0][0],c.ring[0][1]) ?? 0)<1.2?'building':/^(tree|car|deck|boat|rubble)/.test(c.kind)?null:/^sign|^lamp|^pole/.test(c.kind)?'sign':/^(play|sport)\./.test(c.kind)?'play':'furniture');
       if (!kind || !(c.r>0 || c.ring?.length>2)) continue;
       const shape=c.r!==undefined?{x:c.x,z:c.z,r:c.r}:{ring:c.ring},[x,z]=c.ring?[c.ring.reduce((n,p)=>n+p[0],0)/c.ring.length,c.ring.reduce((n,p)=>n+p[1],0)/c.ring.length]:[c.x,c.z];
       if (!this.known(x,z)) continue;

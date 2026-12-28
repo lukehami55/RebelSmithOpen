@@ -14,6 +14,7 @@ import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {sillAt} from './threshold.js';
+import {driven} from './underfoot.js';
 import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
@@ -649,11 +650,6 @@ function storeOf(p,plan) {
 const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
 
 /** Detached garages, sheds, long garage rows. */
-/** Whether a car can come to a garage: a drive of its own, or paving before its door. Known once the ground is laid. */
-function driven(tile,{id,garage:g}) {
-  if (!tile.drivePlan || !tile.surfaceAt || tile.drivePlan.drives.some(d=>d.id===id)) return true;
-  return [1.5,3].some(o=>/driveway|parking|road|hard|gravel|court/.test(tile.surfaceAt(g.x+g.dirX*o,g.z+g.dirZ*o) ?? ''));
-}
 export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
   const dec=reg.orthogonal?decompose(reg.local):null,g=gradeAlong(tile,reg.ring),A=p.f.area;
