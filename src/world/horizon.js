@@ -14,12 +14,12 @@ import {STANDIN,sizeInPicture} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 
-const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4,CALM=60000; // MELT, CALM: ms
+const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: ms
 /** Has a tile taken the far country's place whole? */
 const stands=t=>Boolean(t?.shown && !t.melting);
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
-// ?plain=0: the far patches of a first view are made finely at once, for whoever compares.
-const REFINED=typeof location==='undefined' || new URLSearchParams(location.search).get('plain')!=='0';
+// While somebody waits for the picture its far patches are made plain (gen/horizon.js), as cheap as they can be. ?plain=0: finely, for whoever compares.
+const PLAIN=typeof location==='undefined' || new URLSearchParams(location.search).get('plain')!=='0';
 const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
 const HIDE=level=>`
   {
@@ -295,9 +295,8 @@ export class Horizon {
       const next=wanted.shift();
       loads[worker]++;
       this.pending.set(next.key,worker);
-      crew[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3),plain:quick && !next.level && REFINED});
+      crew[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3),plain:quick && !next.level && PLAIN});
     }
-    if (!quick) this.refine(x,z,now,player);else this.calm=0;
     // About a place the player left behind (world.anchors) the far country stays, undrawn, until they come back.
     for (const [key,p] of this.patches) {
       const size=PATCH[p.level],box=[p.px*size,p.pz*size,(p.px+1)*size,(p.pz+1)*size],gap=gapToBox(x,z,box);
@@ -311,29 +310,6 @@ export class Horizon {
     if (this.arriving?.length) this.come();
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
     if (this.dirty || ox!==this.origin[0] || oz!==this.origin[1]) this.paintCover(ox,oz);
-  }
-  /**
-   * What the player waited for came plain (gen/horizon.js). Once the tiles about them stand, the distance workers make each such patch again as the tiles will judge
-   * its houses, yards and trees, one at a time and after all else; it takes the plain one's place only while that is out of the picture or under its tiles, so nobody sees a roof change.
-   */
-  refine(x,z,now,player) {
-    if (now-(this.looked ?? 0)<400) return;
-    this.looked=now;
-    this.calm||=now;
-    const view=this.world.view,plain=view?[...this.patches.values()].filter(p=>p.plain && !p.rest):[];
-    if (!plain.length) return;
-    view.updateMatrixWorld();
-    const covered=p=>{for (let j=0;j<4;j++) for (let i=0;i<4;i++) if (!stands(this.world.tiles.get(`${p.px*4+i},${p.pz*4+j}`))) return false;return true;};
-    const hidden=plain.filter(p=>sizeInPicture(view,p.bounds,p.low,p.high+60)<=0 || covered(p));
-    // One a turn: putting a patch in costs a frame some of its time.
-    const ready=hidden.find(p=>p.better);
-    if (ready) {const {better}=ready;this.drop(ready.key);this.install(better);return;}
-    if (this.pending.size || this.world.late?.size && now-this.calm<CALM) return;
-    const eta=p=>etaOf(p.bounds,player),next=hidden.filter(p=>!p.better && !p.asked && gapToBox(x,z,p.bounds)<=RINGS[0]).sort((a,b)=>eta(a)-eta(b))[0];
-    if (!next) return;
-    next.asked=true;
-    this.pending.set(next.key,0);
-    this.world.distance[0].postMessage({type:'horizon',key:next.key,level:0,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:false});
   }
   /** How far the patches that are coming into the picture are there. */
   come(now=performance.now()) {
@@ -394,9 +370,6 @@ export class Horizon {
   install(data) {
     if (data.epoch!==this.world.epoch) return;
     this.pending.delete(data.key);
-    // Made again finely: it waits until nobody looks (refine), and if it could not be made the plain one stays.
-    const before=this.patches.get(data.key);
-    if (before) {if (!data.error) before.better=data;return;}
     if (data.error) {this.lastError=data.error;this.failed.set(data.key,(this.failed.get(data.key) ?? 0)+1);this.failedAt.set(data.key,performance.now());return;}
     this.failed.delete(data.key);
     this.failedAt.delete(data.key);
@@ -460,13 +433,13 @@ export class Horizon {
       parts.push({mesh,cells,mixed:part.mixed,shown:null});
     }
     const [px,pz]=data.key.split(':')[1].split(',').map(Number);
-    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]},plain:data.patch.plain});
+    this.patches.set(data.key,{key:data.key,level,px,pz,group,texture,own,bounds,parts,solids:new Map(level?[]:blocks.map(b=>[`${b.tx},${b.tz}`,{solid:b.solid}])),ground:{heights:heightsOf(terrain.position,[73,65][level]),side:[73,65][level]}});
     const patch=this.patches.get(data.key),view=this.world.quick?null:this.world.view;
-    patch.low=Infinity;patch.high=-Infinity;
-    for (const h of patch.ground.heights) {if (h<patch.low) patch.low=h;if (h>patch.high) patch.high=h;}
     if (view && this.arriving.length<COMING) {
+      let low=Infinity,high=-Infinity;
+      for (const h of patch.ground.heights) {if (h<low) low=h;if (h>high) high=h;}
       view.updateMatrixWorld();
-      if (sizeInPicture(view,bounds,patch.low,patch.high+60)>0) {patch.coming=performance.now();this.arriving.push(patch);this.come();}
+      if (sizeInPicture(view,bounds,low,high+60)>0) {patch.coming=performance.now();this.arriving.push(patch);this.come();}
     }
     if (trees?.length) this.trees?.addTile(data.key,trees);
     this.root.add(group);

@@ -46,10 +46,10 @@ const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
  *  be kept for the next visit (world/finished-tiles.js). plain: somebody waits for it: made of the mosaic, without the photograph and the tiles' own
- *  judgement of houses and yards, which follow when it is not looked at (world/horizon.js refine); never kept. */
+ *  judgement of houses and yards, which would hold the first picture up. Kept like any other, so a place looks the same at every visit. */
 export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  let complete=!allow && !plain;
+  let complete=!allow;
   const without=()=>{signal.throwIfAborted();complete=false;return null;};
   const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
@@ -78,7 +78,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},s
     fields=groundOf(readFields(survey));
   }
   if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),plain,pictured:Boolean(image),complete};
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),pictured:Boolean(image),complete};
 }
 
 /**
