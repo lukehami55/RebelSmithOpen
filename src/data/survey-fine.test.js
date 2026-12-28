@@ -32,6 +32,12 @@ test('the survey’s own metres come through where they lie; what it does not co
   assert.ok(none<f.side*f.side);
 });
 
+test('behind the loading screen nobody waits for the survey, but what has come is used',async()=>{
+  const signal=new AbortController().signal,now=()=>true,t0=performance.now();
+  await assert.rejects(fineIn(new Promise(()=>{}),signal,{now}),/no answer/);
+  assert.ok(performance.now()-t0<300);
+  assert.equal(await fineIn(Promise.resolve('steps'),signal,{now}),'steps');
+});
 test('a late survey: the near tile soon stands without it, the far one waits a while, the one made again longest',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const pass=async ms=>{for (;ms>0;ms-=250) {t.mock.timers.tick(250);for (let i=0;i<8;i++) await null;}},signal=new AbortController().signal,said=[];

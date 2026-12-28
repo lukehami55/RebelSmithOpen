@@ -5,6 +5,7 @@ import {planYardWalls} from './plan.js';
 import {levelWalks} from '../ground/level-walks.js';
 import {gradeYardWalls,withYardWalls,wallFootprints} from './field.js';
 import {buildYardWalls} from './build.js';
+import {wallOf} from './kit.js';
 import {laserGround,laserStep,upright} from './laser.js';
 
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
@@ -99,6 +100,22 @@ test('the walls are built in the building kit’s materials, with colliders, and
   assert.ok(tris/count.metres<30,`${tris/count.metres} triangles a metre`);
   const feet=wallFootprints(walls);
   assert.ok(feet.wall.length && feet.stairs.length===walls.reduce((s,w)=>s+w.stairs.length,0));
+});
+test('the walls along one side of a street are of one kind, whatever lot and tile, and none is of timber',()=>{
+  const kinds=[0,128].flatMap(x0=>{
+    const t=town(held,{bounds:[x0,-64,x0+128,64],year:1975});
+    Object.assign(t.about.edges[0],{osm:71,points:[[-60,0],[310,0]],box:[-60,0,310,0]});
+    const {walls,field}=stand(t);
+    buildYardWalls(walls,t.tile,field);
+    return walls.flatMap(w=>w.parts.map(p=>p.look.kind));
+  });
+  assert.ok(kinds.length>4);
+  assert.equal(new Set(kinds).size,1,`${kinds}`);
+  for (const biome of ['northeast','midwest','southeast','california','northwest','desert']) for (let i=0;i<400;i++) {
+    const lot={seed:[i*37,i*91],year:1975,home:{}};
+    for (const use of ['street','under','mapped']) assert.notEqual(wallOf({lot:{...lot,face:i*7919,back:false},rise:1,use,biome}).kind,'timber');
+  }
+  assert.ok(Array.from({length:400},(_,i)=>wallOf({lot:{seed:[i*37,i*91],year:1975,home:{},back:true},rise:1,use:'yard',biome:'midwest'}).kind).includes('timber'),'behind the house it is');
 });
 /** Laser returns of ground z -> height, a few to the square metre, a hand's breadth of noise. */
 function returnsOf(height,[w,n,e,s],a=3) {

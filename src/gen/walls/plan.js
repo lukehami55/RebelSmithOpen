@@ -6,6 +6,7 @@
 // Pure; every decision is taken from what lies within a few metres of the place and from the house beside it, so two tiles agree.
 import {samples,project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
+import {hashString} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {street,streetSides} from '../ground/level-walks.js';
 import {kindAt} from '../rock/find.js';
@@ -18,6 +19,7 @@ const SHARP=.4,STEEP=.6,SHEER=1.5; // (no earth lies at 56 degrees: whatever its
 const UPRIGHT=3.3,LEANS=1.8,EDGE=4.5,TALL=3,ASIDE=3,ENOUGH=1.65; // (see probe)
 const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,SHORT=2.8,HOME=26,SIDE=1.5;
 export const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+const SEEN=10; // metres from a street's edge to a wall that still counts as standing along it
 const HEAVY=/^(motorway|trunk|primary)/;
 
 /**
@@ -337,6 +339,12 @@ function stand(at) {
   return on;
 }
 
+/** Who sees a wall: {face: the side of the street it stands along, the same number in every tile, or undefined; back: no street}. */
+function sideOf(use,list,{edges}) {
+  const e=list[0].e;
+  if (e) return {face:hashString(`wall ${e.osm || e.name || `${e.cls} ${e.id}`} ${list[0].side}`),back:false};
+  return {back:use==='yard' && !list.some(q=>edges.some(e=>street(e) && overlaps(e.box,[q.x,q.z,q.x,q.z],e.half+SEEN) && project(e.points,q.x,q.z).distance<e.half+SEEN))};
+}
 /** A run of steps, lot by lot: which of them hold their ground with a wall, and the line it stands on. */
 function settle({use,list,tags},o) {
   const {tile}=o,origin=tile.origin,lots=[];
@@ -357,7 +365,7 @@ function settle({use,list,tags},o) {
     lot.may=use==='mapped' || seen.filter(q=>q.front).length*2<seen.length && !hewn(lot,use,rise,origin) && (Boolean(h) || lot.list.some(q=>q.e?.cls!=='track'));
     const sheer=use!=='yard' && lot.sharp[0]>=SHEER && lot.sharp[2]>=.35 && lot.sharp[2]<9 && !kindAt(origin,lot.list[0].x,lot.list[0].z);
     lot.on=free.length>1 && !free[0].step && (use==='mapped' || (isWall(lot.sharp,use) || sheer) && lot.may && Boolean(h || rise>=1));
-    lot.year=year;lot.seed=[fx,fz];lot.rise=lot.list.every(q=>inward(tile.bounds,q)>=EDGE)?mean('rise'):rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
+    lot.year=year;lot.seed=[fx,fz];Object.assign(lot,sideOf(use,lot.list,o));lot.rise=lot.list.every(q=>inward(tile.bounds,q)>=EDGE)?mean('rise'):rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
     for (const q of lot.list) {
       at.push({...q,lot});
     }
