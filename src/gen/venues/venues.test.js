@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Sink} from '../buildings/mesh.js';
+import {along,curveOf} from './curve.js';
+import {venueClaims,venuesOf} from './find.js';
+import {readVenue} from './read.js';
+import {buildVenues} from './build.js';
+
+const rect=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],box=r=>[Math.min(...r.map(q=>q[0])),Math.min(...r.map(q=>q[1])),Math.max(...r.map(q=>q[0])),Math.max(...r.map(q=>q[1]))];
+const size=r=>Math.abs(r.reduce((s,[x,z],i)=>{const [a,b]=r[(i+1)%r.length];return s+x*b-a*z;},0)/2);
+const FIELD=rect(75,100,185,150);
+const stand=(id,outer,o={})=>({id,outer,holes:[],box:box(outer),area:size(outer),kind:'grandstand',name:'',height:0,stand:true,plain:false,...o});
+const world=(stands,o={})=>({bounds:[0,0,256,256],vectors:{stands,grounds:[],places:[],pitches:[{id:'p',sport:'american_football',outer:FIELD,box:box(FIELD)}],...o},height:()=>100,imagery:null});
+/** A survey: seats rise from 1.5 m at .5 m a metre behind the long sides, `y(x,z)` else. */
+const survey=(tile,y)=>{
+  const v=venuesOf(tile)[0],[x0,z0,x1,z1]=v.box,step=1.5,cols=Math.ceil((x1-x0)/step),rows=Math.ceil((z1-z0)/step),top=new Float32Array(cols*rows);
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) top[j*cols+i]=100+y(x0+(i+.5)*step,z0+(j+.5)*step);
+  return {x0,z0,step,cols,rows,top,low:top};
+};
+
+test('sections go round the field without crossing, and any place finds its section',()=>{
+  const c=curveOf(FIELD);
+  assert.ok(c.n>20);
+  for (let k=0;k<c.n;k++) {
+    const a=along(c,k,40),b=along(c,k+1,40),near=along(c,k,0),next=along(c,k+1,0);
+    assert.ok((b[0]-a[0])*(next[0]-near[0])+(b[1]-a[1])*(next[1]-near[1])>0);
+    const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    assert.equal(c.locate(...m).k,k);
+  }
+});
+test('stands one by one, a U and a bowl all find the field; an old outline on the pitch is gone; a house beside it stays',()=>{
+  const north=stand('n',rect(80,70,180,94)),tile=world([north,stand('old',rect(100,110,140,140),{stand:false,kind:'',plain:true}),stand('home',rect(60,160,72,170),{stand:false,kind:'house'})]);
+  const [v]=venuesOf(tile);
+  assert.deepEqual(v.stands.map(b=>b.id),['n']);
+  assert.deepEqual([...venueClaims(tile)].sort(),['n','old']);
+  assert.ok(v.own);
+  const bowl=stand('b',rect(40,60,220,190),{stand:false,kind:'',plain:true});
+  assert.deepEqual(venuesOf(world([bowl]))[0].stands.map(b=>b.id),['b']);
+  assert.equal(venuesOf(world([stand('far',rect(80,10,180,30))])).length,0);
+});
+test('every tile that sees a stand gives it to the same venue, and one tile alone builds it',()=>{
+  const a=world([stand('n',rect(80,70,180,94))]),b={...a,vectors:{...a.vectors},bounds:[256,0,512,256]};
+  assert.deepEqual([...venueClaims(a)],[...venueClaims(b)]);
+  assert.equal(venuesOf(a)[0].own,true);assert.equal(venuesOf(b)[0].own,false);
+  assert.equal(buildVenues(new Sink(),b).length,0);
+});
+test('a stand beside a race track looks at the track',()=>{
+  const v=venuesOf(world([stand('s',rect(60,20,180,45))],{pitches:[],places:[{category:'race_track',x:120,z:150,confidence:.9}]}))[0];
+  assert.ok(v.open && v.mid[1]>45);
+});
+test('the survey gives a bank its rows, two decks stay two, a roof hides seats',()=>{
+  const one=world([stand('n',rect(80,70,180,94))]),rise=(d,a,k)=>a+d*k;
+  let r=readVenue(venuesOf(one)[0],survey(one,(x,z)=>z<94 && z>70 && x>80 && x<180?rise(94-z,1.5,.5):0));
+  const seat=r.strips.filter(s=>s.kind==='seat');
+  assert.equal(seat.length,1);
+  const m=seat[0].list[seat[0].list.length>>1];
+  assert.ok(Math.abs(m.y1-13.5)<1.5 && Math.abs(m.d0-6)<2.5,JSON.stringify(m));
+  const deep=world([stand('n',rect(80,40,180,94))]);
+  r=readVenue(venuesOf(deep)[0],survey(deep,(x,z)=>{const d=94-z;return d>0 && d<54 && x>80 && x<180?d<24?rise(d,1.5,.4):rise(d-24,18,.6):0;}));
+  assert.equal(r.strips.filter(s=>s.kind==='seat').length,2);
+  r=readVenue(venuesOf(one)[0],survey(one,(x,z)=>z<94 && z>70 && x>80 && x<180?16:0));
+  assert.ok(r.strips.some(s=>s.kind==='roof') && r.strips.some(s=>s.kind==='seat' && s.under));
+});
+test('what is built can be walked: steps no higher than a foot lifts, from the field to the back row; nothing is NaN',()=>{
+  for (const seen of [true,false]) {
+    const tile=world([stand('n',rect(80,64,180,94))]),v=venuesOf(tile)[0];
+    if (seen) tile.lidar={venues:{[v.id]:survey(tile,(x,z)=>z<94 && z>64 && x>80 && x<180?1.5+(94-z)*.55:0)}};
+    const sink=new Sink(),out=buildVenues(sink,tile),steps=sink.colliders.filter(c=>c.kind==='step');
+    assert.equal(out.length,1);
+    assert.ok(sink.colliders.every(c=>c.id==='b:n'));
+    for (const m of sink.output().meshes) assert.ok(m.position.every(q=>q===q) && m.index.every(i=>i<m.position.length/3));
+    // Climb: from the ground to every step that touches one already reached and is at most a foot's lift above it.
+    const on=steps.map(c=>({y:c.y1,b:box(c.ring)})),touch=(p,q)=>p[0]<q[2]+.1 && p[2]>q[0]-.1 && p[1]<q[3]+.1 && p[3]>q[1]-.1,got=new Set(on.filter(c=>c.y<=100.42)),todo=[...got];
+    assert.ok(todo.length);
+    while (todo.length) {const c=todo.pop();for (const q of on) if (!got.has(q) && q.y<=c.y+.42 && touch(c.b,q.b)) {got.add(q);todo.push(q);}}
+    assert.ok(got.size>on.length*.97,`${seen}: ${got.size} of ${on.length} steps, up to ${Math.max(...[...got].map(c=>c.y))} of ${Math.max(...on.map(c=>c.y))}`);
+  }
+});

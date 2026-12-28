@@ -25,11 +25,14 @@ import {halfOf} from '../streetscape/walks.js';
 import {planPromenade} from './promenade.js';
 import {planDocks,planParks} from './plan-park.js';
 import {runFence} from './fence.js';
+import {venuesOf} from '../venues/find.js';
 
 export function planRecreation(input,tile) {
   const obs={golf:null,splash:[],minor:[],dogParks:[],disc:[],...input};
   // Seeds are read on the Earth (core/fixed.js), so each kit needs to know where the world's metres start.
   for (const list of Object.values(obs)) if (Array.isArray(list)) for (const o of list) if (o && typeof o==='object') for (const q of [o,o.obs,o.pitch]) if (q && typeof q==='object') q.origin=tile.origin;
+  // Where the venue kit builds the stands, the field brings none of its own.
+  const venues=venuesOf(tile),watched=r=>venues.some(v=>{const [a,b,c,d]=boundsOf(v.field),[w,n,e,s]=boundsOf(r.outline ?? v.field);return !v.open && (w+e)/2>a && (w+e)/2<c && (n+s)/2>b && (n+s)/2<d;}) && Boolean(r.pieces=r.pieces.filter(p=>!/^sport\.(bleacher|lightPole)$/.test(p.kind)));
   const recipes=[],off=site(tile,tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2)),buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
@@ -38,7 +41,7 @@ export function planRecreation(input,tile) {
   for (const f of obs.fields) {
     const track=obs.tracks.find(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25),r=planField(f,{inTrack:Boolean(track)});
     recipes.push(r);
-    const round=f.sport==='football' && schoolGround(r,tile,{obs:f,track,clear:off});
+    const round=f.sport==='football' && !watched(r) && schoolGround(r,tile,{obs:f,track,clear:off});
     if (round) recipes.push(round);
   }
   const grounds=obs.playgrounds.map(p=>planPlayground(p,tile));

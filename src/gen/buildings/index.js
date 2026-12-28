@@ -11,6 +11,7 @@ import {buildLandmarks} from '../landmarks/index.js';
 import {placeSiteSigns} from '../brands/site-sign.js';
 import {buildSkyways,skywayJoins} from './skyways.js';
 import {pierTop} from '../water/docks.js';
+import {buildVenues} from '../venues/build.js';
 import {claimedByRanges} from '../ranges/read.js';
 
 export {planBuildings,generateFarBuildings};
@@ -44,6 +45,7 @@ function generate(tile) {
     const after=sink.counts(),c=classes[p.kind] ??= {count:0,all:0,near:0};
     c.count++;c.all+=after.all-before.all;c.near+=after.near-before.near;
   }
+  try {structures.push(...buildVenues(sink,tile));} catch (error) {errors.push(`venue: ${error.stack ?? error}`);}
   try {placeSiteSigns(sink,plan,tile,ctx);} catch (error) {errors.push(`signs: ${error.stack ?? error}`);}
   try {structures.push(...buildSkyways(sink,tile,plan));} catch (error) {errors.push(`skyways: ${error.stack ?? error}`);}
   let landmarks=[];
