@@ -26,6 +26,7 @@ import {createWildlife} from './game/wildlife/index.js';
 import {BROKEN} from './world/world.js';
 import {Horizon} from './world/horizon.js';
 import {createGame} from './game/index.js';
+import {parkedPackets} from './game/vehicles/parked.js';
 import {createShell} from './ui/shell.js';
 import {getPresets,getSeasons,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
@@ -246,12 +247,8 @@ function turnHour(dt,now) {
 addEventListener('keydown',event=>{if (event.code==='KeyT' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextHour();});
 addEventListener('keydown',event=>{if (event.code==='KeyY' && state==='play' && !event.repeat && !game.hud.mapOpen && !event.ctrlKey && !event.altKey && !event.metaKey && !/INPUT|SELECT/.test(event.target.tagName)) nextSeason();});
 const glide=createGlide({colliders:(x,z,r)=>world.colliders(x,z,r),ground:(x,z)=>world.groundAt(x,z)?.y});
-const parked=new Map();
 const instancer=new Instancer(scene,kinds,{
-  'car.parked':{
-    add(key,packet) {if (!parked.has(key)) parked.set(key,[]);parked.get(key).push(game.fleet.addPacket(packet));},
-    remove(key) {for (const group of parked.get(key) ?? []) game.fleet.removePacket(group);parked.delete(key);},
-  },
+  'car.parked':parkedPackets(()=>game.fleet),
   'veg:':plants.external(),
 });
 Object.assign(world,{ground,materials,instancer});

@@ -12,6 +12,7 @@ import {FarIndex} from './far-index.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
 import {Reveal} from './reveal.js';
+import {Borne} from './borne.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
 import {UNSHOWN} from './arrival.js';
@@ -123,6 +124,7 @@ export class World {
     this.leaving=[]; // [{key, worker, at}]: the workers they were taken from, who hold on to their requests for a moment
     this.late=new Set(); // tiles that were not standing when the player came in, or came near: they are put in unnoticed (reveal.js)
     this.reveal=new Reveal(this);
+    this.borne=new Borne(this); // decks and the cars on them, whose garage a neighbour makes
     this.water=createWaterQuery(this);
     this.destroyed=new Set(); // ids of things the player has brought down
     this.told=null;
@@ -631,6 +633,7 @@ export class World {
     const tile=this.tiles.get(key);
     if (!tile) return;
     this.tiles.delete(key);
+    if (tile.shown) this.borne?.went(tile);
     this.late?.delete(key);
     this.spillOver(tile,false);
     this.root.remove(tile.group);

@@ -214,7 +214,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         float dust=(.28+.72*age)*(1.-smoothstep(line-.34,line+.28,vAt.y));
         if (dust>.001) {
           float band=sin(vAt.z*6.+age*33.+vAt.x*4.)*.12;
-          dust*=closeUp*(.42+band+.13*uSalt)*mix(1.4,.8,smoothstep(.2,.5,vAt.y));
+          dust=min(.85,dust*closeUp*(.42+band+.13*uSalt)*mix(1.4,.8,smoothstep(.2,.5,vAt.y))*(1.+.7*smoothstep(.12,.5,dot(diffuseColor.rgb,vec3(.333))))); // it shows most on a light car
           vec3 soil=mix(vec3(.15,.125,.1),vec3(.34,.32,.28),uSalt)*(1.-.5*film);
           diffuseColor.rgb=mix(diffuseColor.rgb,soil,dust);
           bodyRough=mix(bodyRough,.82,dust);
@@ -249,9 +249,15 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         float up=inverseTransformDirection(normal,viewMatrix).y;
         #ifdef WHEEL
         // Behind the spokes it is a cave, and what looks up of a tyre has the arch over it.
-        float hid=1.-(1.-.68*rim*(1.-smoothstep(-.04,.19,vAt.x)))*(1.-.6*rubber*smoothstep(0.,.7,up));iblIrradiance*=1.-hid;radiance*=1.-hid;
+        float hid=1.-(1.-.68*rim*(1.-smoothstep(-.04,.19,vAt.x)))*(1.-.6*rubber*smoothstep(0.,.7,up));irradiance*=1.-hid;radiance*=1.-hid;
         #else
-        iblIrradiance*=1.-.62*(1.-smoothstep(-.1,.75,up))*(1.-smoothstep(.12,.85,vAt.y));
+        // Upright sheet metal looks half at the ground, and the ground beside a car is dark: under a grey sky the shoulder is bright, the
+        // door half of it, the sill a fifth. In sunshine the ground throws light back up. The light of the sky comes by the probe: irradiance.
+        float low=1.-smoothstep(.15,1.,vAt.y),dull=1.;
+        #if NUM_DIR_LIGHTS > 0
+        dull=1.-.45*smoothstep(.2,1.5,dot(directionalLights[0].color,vec3(.333)));
+        #endif
+        irradiance*=mix(1.,mix(.58,.31,low),(1.-smoothstep(-.05,.62,up))*dull);
         #endif
       }
       #if defined(SKIN) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
@@ -273,6 +279,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-31'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-32'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }
