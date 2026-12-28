@@ -75,11 +75,14 @@ export function createProps() {
           float hole=.0048*(1.-smoothstep(.006,.016,fwidth(vSheet.y)));
           if (length(punch)<hole) discard;
         }
+        if (vSheet.x<-.5 && vSheet.x>-1.5 && vSheet.y>11.5) seasonFlush=1.;
         if (vSheet.x>=0.) {
           vec4 ink=texture2D(atlas,vSheet);
           if (vSheet.x>.75 && vSheet.y>.875 && ink.a<.38) discard;
           diffuseColor.rgb=ink.rgb;
         }`)
+      // Worn, dusty iron underfoot does not flash white in a low sun.
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nif (seasonFlush>.5) roughnessFactor=.92;')
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         if (vSheet.x > -1.5 && vSheet.x < -.5 && vSheet.y>.5 && vSheet.y<4.) {
           // Only stand-alone catalogue heads carry a preview clock.

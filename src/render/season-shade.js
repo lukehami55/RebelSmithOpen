@@ -44,6 +44,7 @@ export const SEASON_GLSL=`uniform float uSnow,uAutumn,uLeaf,uIce,uBloom,uWet,uLi
 /** Appended to lights_pars_begin: the season arrives in lights that shine on nothing (light-field.js, slots 4 to 6). */
 export const SEASON_PARS=/* glsl */`
 float seasonEdge=99.; // metres in from the edge of the paving, where a material knows it
+float seasonFlush=0.; // 1: let into the road, and cleared with it
 #if NUM_RECT_AREA_LIGHTS > 6
 // Even the summer build needs dry patches in a downpour.
 float snowShelter(vec3 p){
@@ -146,7 +147,7 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
   }
   if (sLie>0. || sWet.x>.004 || sWet.z>.004)
   {
-    float sField=snowField(sAt.xz,sPx),sCover=0.,sDirt=0.,sRough=${standard?'roughnessFactor':'1.'};
+    float sField=snowField(sAt.xz,sPx),sCover=0.,sNear=1.-smoothstep(.02,.1,sPx),sDirt=0.,sRough=${standard?'roughnessFactor':'1.'};
     #if SEASON == 1 || SEASON == 2
       // Plowed: bare wheel ways with a film of salt, what the blade left along the edge, and thin packed snow on some stretches.
       float sEdge=seasonEdge+(sField-.5)*(SEASON == 2?1.5:.9)+(snNoise(sAt.xz*.13+2.)-.5)*.6;
@@ -170,12 +171,19 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
       float sHeld=snowCover(sLie,sField,sN.y,.4);
       sCover=sHeld*mix(smoothstep(.5,.72,sField)*.75,.94,sCare*smoothstep(.1,.5,sLie));
+      // What a shovel leaves ends in an edge a hand wide at most, ragged with crumbs, not in a mist.
+      if (sNear>0. && sCover>0.) sCover=mix(sCover,.95*smoothstep(.32,.56,sCover+(snNoise(sAt.xz*11.)*.6+snNoise(sAt.xz*31.)*.4-.5)*.34),sNear);
       sDirt=.1+.16*sField;
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*.16*smoothstep(.35,.7,snNoise(sAt.xz*.06+31.))*(1.-sCover));
     #elif SEASON == 9
       // Curb and gutter: the bank the plow leaves.
       sCover=snowCover(sLie,.5+(sField-.5)*.7,sN.y,-.2)*smoothstep(.16,.42,sField+sLie*.3);
-      sDirt=(.12+.5*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
+      // The blade and the salt bare the curb in stretches, fewer when the winter is deep, and what stays is grey with the road.
+      if (sCover>0.) {
+        float sLeft=mix(snNoise(sAt.xz*.8+19.),.5,smoothstep(.35,1.1,sPx))*.65+mix(snNoise(sAt.xz*4.3+23.),.5,smoothstep(.05,.2,sPx))*.35,sSoft=mix(.2,.05,sNear);
+        sCover*=smoothstep(.5-sSoft,.5+sSoft,sLeft+.2*smoothstep(.45,1.,sLie)-.05);
+      }
+      sDirt=(.4+.45*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.1+1.1*leafDrift(sAt.xz)*smoothstep(.1,.5,snNoise(sAt.xz*1.3+5.))':'.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover)*smoothstep(.6,.9,sN.y));
     #elif SEASON == 4
       // South-facing pitches shed first during thaw. Keep level roofs and the shaded pitch cooler.
@@ -207,6 +215,8 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       diffuseColor.a*=1.-.22*sLie;
     #else
       sCover=snowCover(sLie,.5+(sField-.5)*.5,sN.y,.62);
+      // A manhole cover is plowed and driven over like the road round it.
+      if (seasonFlush>.5) {sCover=snowCover(sLie,sField,sN.y,.4)*max((1.-smoothstep(.15,.6,sLie))*.5,smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*.38*smoothstep(.32,.62,sField+.06));sDirt=.3;}
     #endif
     #if SEASON != 10 && SEASON != 12
     if (sWet.x>.004) {
