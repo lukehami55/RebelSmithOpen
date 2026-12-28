@@ -66,3 +66,34 @@ if (vPane>.5) {
   depth.customProgramCacheKey=()=>'panes';
   return depth;
 }
+/**
+ * All that casts and lies straight in a group, as one body: a car of many materials is one thing to a shadow map, and there are three of them.
+ * The parts themselves cast no more. The body is instanced, as the fleet's are, so both use one program, and stays out of the picture.
+ */
+export function oneCaster(group) {
+  const p=[],pane=[],at=[],v=new THREE.Vector3(),parts=group.children.filter(o=>o.isMesh && !o.isInstancedMesh && o.castShadow);
+  if (!parts.length) return null;
+  for (const o of parts) {
+    const from=o.geometry.attributes.position,mark=o.geometry.attributes.aPane,ix=o.geometry.index,first=p.length/3,both=(o.material.shadowSide ?? o.material.side)===THREE.DoubleSide;
+    o.updateMatrix();
+    for (let k=0;k<from.count;k++) {v.fromBufferAttribute(from,k).applyMatrix4(o.matrix);p.push(v.x,v.y,v.z);pane.push(mark?mark.getX(k):0);}
+    const n=ix?ix.count:from.count,corner=k=>first+(ix?ix.getX(k):k);
+    for (let k=0;k<n;k+=3) {
+      const a=corner(k),b=corner(k+1),c=corner(k+2);
+      at.push(a,b,c);
+      // three draws the far sides alone: what casts from both is there turned round as well.
+      if (both) at.push(a,c,b);
+    }
+    o.castShadow=false;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('aPane',new THREE.Float32BufferAttribute(pane,1));
+  g.setIndex(at);
+  const mesh=new THREE.InstancedMesh(g,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}),1);
+  mesh.setMatrixAt(0,new THREE.Matrix4());
+  mesh.name='caster';mesh.castShadow=true;mesh.frustumCulled=false;mesh.customDepthMaterial=paneDepth();
+  mesh.onBeforeRender=()=>{mesh.count=0;};mesh.onAfterRender=()=>{mesh.count=1;};mesh.blank=()=>true;
+  group.add(mesh);
+  return mesh;
+}

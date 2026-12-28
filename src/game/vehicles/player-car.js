@@ -19,7 +19,7 @@ import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
 import {bar,pod} from './parts.js';
 import {plateUniforms} from './plates.js';
-import {asPane,paneDepth} from './glass-shadow.js';
+import {asPane,oneCaster,paneDepth} from './glass-shadow.js';
 import {Shell,M} from './shell.js';
 import {addGrips,handTurn} from './grips.js';
 
@@ -490,6 +490,8 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       disc.rotation.y=p.x>0?Math.PI/2:-Math.PI/2;disc.position.x=Math.sign(p.x)*.139;disc.visible=false;disc.renderOrder=4;
       wheels[i].pivot.add(disc);discs.push(disc);owned.push(disc.geometry,disc.material);
     });
+    // Fifty parts, and every one was drawn into every shadow map.
+    for (const g of [body,door,...wheels.flatMap(w=>[w.spin,w.pivot])]) {const one=g && oneCaster(g);if (one) owned.push(one,one.geometry,one.material);}
     showCabin();ready=true;
     return true;
   });

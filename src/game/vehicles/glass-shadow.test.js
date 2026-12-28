@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
-import {asPane,castingBody,stops} from './glass-shadow.js';
+import {asPane,castingBody,oneCaster,stops} from './glass-shadow.js';
 import {buildBody,SPECS} from './bodies.js';
 import {parkedShell} from './parked-shell.js';
 import {readForged} from './forged.js';
@@ -53,4 +53,14 @@ test('a body without panes stands whole, and a sheet can be all pane',()=>{
   const g=castingBody(bodyOf('truck','far'),SPECS.truck,-99);
   assert.equal(g.index.count,bodyOf('truck','far').index.count);
   assert.ok(asPane(new THREE.PlaneGeometry()).attributes.aPane.array.every(v=>v===1));
+});
+test('the parts of a car cast as one body, each where it stands and from the sides it did',()=>{
+  const group=new THREE.Group(),part=(side,x,pane)=>{const g=new THREE.PlaneGeometry(1,1);if (pane) asPane(g);const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side}));m.position.x=x;m.castShadow=true;group.add(m);return m;};
+  const paint=part(THREE.FrontSide,0),glass=part(THREE.DoubleSide,3,true),trim=part(THREE.FrontSide,6);trim.castShadow=false;
+  const one=oneCaster(group),{position:p,aPane}=one.geometry.attributes;
+  assert.equal(one.parent,group);assert.equal(one.castShadow,true);
+  assert.ok(!paint.castShadow && !glass.castShadow,'none casts twice');
+  assert.equal(p.count,8);assert.equal(one.geometry.index.count,6+12,'the pane is there from both sides');
+  assert.deepEqual([p.getX(0),p.getX(4)],[-.5,2.5]);assert.deepEqual([aPane.getX(0),aPane.getX(4)],[0,1]);
+  assert.equal(oneCaster(new THREE.Group()),null);
 });
