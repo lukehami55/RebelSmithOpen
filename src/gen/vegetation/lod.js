@@ -495,7 +495,11 @@ export class VegetationLod {
       for (let i=0,o=0;i<count;i++,o+=STRIDE) {
         const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
         const on=now && pools[0].bark?leafOn(data[o+11],form.height*data[o+5],now):1;
-        const s=form.height*data[o+5]/form.reference,d=Math.sqrt(dx*dx+dy*dy+dz*dz)/(s<.5?.5:s>1.3?1.3:s);
+        const s=form.height*data[o+5]/form.reference,away=Math.sqrt(dx*dx+dy*dy+dz*dz),near=away/(s<.5?.5:s>1.3?1.3:s);
+        // How much of a grown one is drawn goes by the metres to it, a tall one's a little stretched (glsl.js vegReach); where its impostor stands
+        // alone, by its size.
+        const d=form.models?away/(s<1?1:s>1.3?1.3:s):near;
+        if (near>=tiers[tiers.length-1].range.w) continue;
         for (let t=0;t<tiers.length;t++) {
           const r=tiers[t].range;
           // Stretches of one model meet end to end (r.x===r.y); two models overlap and cross-fade.

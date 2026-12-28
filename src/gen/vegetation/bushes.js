@@ -4,7 +4,7 @@
 import {FORM_SIZE} from './species.js';
 import {rng} from '../../core/rng.js';
 import {FLOWER,LAYER} from './layers.js';
-import {FLAG,Quads,Shade,SPRAY_LAST,boughs,chainsOf,leaves,light,ribbon} from './model.js';
+import {FLAG,Quads,Shade,SPRAY_LAST,boughs,chainsOf,facing,leaves,light,ribbon} from './model.js';
 import {add,bezier,clamp,cross,dot,jitter,len,lerp,norm,perpendicular,smooth,stratum,sub} from './shape.js';
 
 /** Quads kept of every bush: enough for the fullest of them. */
@@ -141,7 +141,7 @@ function shell(nodes,kind,H,R,random) {
   return list;
 }
 function sprayAt(p,dir,face,l,kind,random) {
-  let right=cross(dir,face);right=len(right)<.2?perpendicular(dir,random()*6.28):norm(right);
+  const right=facing(dir,face,p,.5) ?? perpendicular(dir,random()*6.28);
   return {p,dir,right,l,w:l*kind.wideness,low:Math.max(0,Math.min(p[1],p[1]+dir[1]*l)),at:0};
 }
 /** Hangs a point on the wood: by the shortest way that does not run back down. */
