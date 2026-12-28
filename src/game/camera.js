@@ -27,17 +27,26 @@ export function clearFraction(world,a,b,radius=.3,minimum=.06) {
 
 // Clip the boom against a traffic body's oriented bounds, expanded by the lens radius.
 // Fleet origins are between axles, sometimes several metres from the box centre.
-export function trafficFraction(a,b,bodies,radius) {
+// eased: from someone who may lean against the body, nearer to it than the lens is wide: then that is the gap to
+// keep, not a reason to pull the lens into their head. A body they are inside of (its box is not its shape) does not count.
+export function trafficFraction(a,b,bodies,lens,eased=false) {
   let free=1;
   if (!bodies) return free;
   for (const o of bodies) {
     if (o.fleet?.hidden || !o.width || !o.length) continue;
     const c=Math.cos(o.yaw),s=Math.sin(o.yaw),dx=a.x-o.x,dz=a.z-o.z,vx=b.x-a.x,vz=b.z-a.z;
     const end=o.spec?.end ?? -o.length/2,front=o.spec?.front ?? o.length/2;
-    const x=c*dx-s*dz,z=s*dx+c*dz,w=o.width/2+radius;
+    const x=c*dx-s*dz,z=s*dx+c*dz,tall=o.spec?.tall ?? o.height ?? 1.6;
+    let radius=lens;
+    if (eased) {
+      const gap=Math.max(Math.abs(x)-o.width/2,end-z,z-front,o.y-a.y,a.y-o.y-tall)-.005;
+      if (gap<=0) continue;
+      radius=Math.min(lens,gap);
+    }
+    const w=o.width/2+radius;
     const ix=1/(c*vx-s*vz || 1e-10),iz=1/(s*vx+c*vz || 1e-10),iy=1/(b.y-a.y || 1e-10);
     const x0=(-w-x)*ix,x1=(w-x)*ix,z0=(end-radius-z)*iz,z1=(front+radius-z)*iz;
-    const y0=(o.y-a.y-radius)*iy,y1=(o.y-a.y+(o.spec?.tall ?? o.height ?? 1.6)+radius)*iy;
+    const y0=(o.y-a.y-radius)*iy,y1=(o.y-a.y+tall+radius)*iy;
     const enter=Math.max(Math.min(x0,x1),Math.min(z0,z1),Math.min(y0,y1),0);
     if (enter<free && enter<=Math.min(Math.max(x0,x1),Math.max(z0,z1),Math.max(y0,y1))) free=enter;
   }
@@ -201,7 +210,9 @@ export function createCameraRig(camera,world) {
     const narrow=1-smoothstep(.55,1.3,camera.aspect);
     fov=damp(fov,clamp(baseFov+cabinZoom+(cock?10:6)+narrow*(cock?12:6)+7*smoothstep(10,62,s.speed),54,96),4,dt);
   }
-  function walk(dt,walker) {
+  // On foot and in the air vehicles stop the lens as walls do: inside one there is nothing but the edges of its pillars and trim,
+  // since a body is only drawn from outside.
+  function walk(dt,walker,bodies) {
     const w=walker.state;
     aim=damp(aim,w.aiming?1:0,14,dt);
     const wy=w.y+(w.lag || 0)-1.16*(w.downed || 0);
@@ -217,10 +228,10 @@ export function createCameraRig(camera,world) {
       const side=lerp(lerp(.42,.6,aim),.12,swimK),height=lerp(lerp(1.56,1.54,aim),sw?.sub?1.25:1.75,swimK),reach=lerp(lerp(2.9,1.75,aim),3.7,swimK)*zoom;
       pivot.set(w.x,ySmooth+height,w.z);
       want.set(pivot.x-cy*side,pivot.y,pivot.z+sy*side);
-      const sideFree=clearFraction(world,pivot,want,.2);
+      const sideFree=Math.min(clearFraction(world,pivot,want,.2),trafficFraction(pivot,want,bodies,.28,true));
       pivot.lerp(want,sideFree);
       want.set(pivot.x-sy*cp*reach,pivot.y+sp*reach,pivot.z-cy*cp*reach);
-      const free=clearFraction(world,pivot,want,.24);
+      const free=Math.min(clearFraction(world,pivot,want,.24),trafficFraction(pivot,want,bodies,.27,true));
       boom=free<boom?free:damp(boom,free,5,dt); // in at once, out slowly
       pos.lerpVectors(pivot,want,boom);
       if (sw && !sw.sub && pos.y<w.waterY+.28) pos.y=w.waterY+.28;
@@ -237,20 +248,21 @@ export function createCameraRig(camera,world) {
     orient(look.yaw,look.pitch-recoil);
     fov=damp(fov,lerp(first?baseFov+6:baseFov+2,first?44:46,aim)+(w.sprinting?4:0),12,dt);
   }
-  function fly(dt,drone) {
+  function fly(dt,drone,bodies) {
     const d=drone.state;
     const p=look.pitch,cp=Math.cos(p),goal=(4.2+Math.min(2.2,Math.hypot(d.vx,d.vz)*.04))*droneZoom;
     const reach=flyReach=damp(flyReach ?? goal,goal,5,dt);
     pivot.set(d.x,d.y+.25,d.z);
     want.set(d.x-Math.sin(look.yaw)*cp*reach,d.y+.5+Math.sin(p)*reach,d.z-Math.cos(look.yaw)*cp*reach);
-    const free=clearFraction(world,pivot,want,.3);
+    const free=Math.min(clearFraction(world,pivot,want,.3),trafficFraction(pivot,want,bodies,.3,true));
     boom=free<boom?free:damp(boom,free,3,dt);
     pos.lerpVectors(pivot,want,boom);
     orient(look.yaw,p*.92-.02);
     fov=damp(fov,baseFov+4+9*smoothstep(15,65,Math.hypot(d.vx,d.vy,d.vz)),3,dt);
   }
 
-  function update(dt,{vehicle,walker,drone,input,shake=0}) {
+  /** bodies: the vehicles near the walker or the drone; a driven car brings its own (cameraBodies). */
+  function update(dt,{vehicle,walker,drone,input,bodies,shake=0}) {
     for (let i=waves.length-1;i>=0;i--) if ((waves[i][1]-=dt)<=0) {kick=Math.min(1.4,Math.max(kick,waves[i][0]));waves.splice(i,1);}
     shakeT+=dt;
     recoil=damp(recoil,0,9,dt);
@@ -262,8 +274,8 @@ export function createCameraRig(camera,world) {
       lookingBack=!!input?.lookBack;
       if (driveView==='chase' || lookingBack) chase(dt,vehicle); else inCar(dt,vehicle,input?.glance);
     }
-    else if (mode==='walk') walk(dt,walker);
-    else fly(dt,drone);
+    else if (mode==='walk') walk(dt,walker,bodies);
+    else fly(dt,drone,bodies);
     // Never in the ground, however the ray there was stepped.
     const under=world.groundAt(pos.x,pos.z,pos.y+.3);
     if (under && pos.y<under.y+.22 && under.y-pos.y<1.6) pos.y=under.y+.22;
@@ -293,6 +305,8 @@ export function createCameraRig(camera,world) {
   return {
     look,update,setMode,toggleView,turn,
     get mode() {return mode;},
+    /** The longest the boom gets on foot or behind the drone, as far as it is zoomed. */
+    get reach() {return mode==='fly'?6.4*droneZoom:3.7*zoom;},
     get driveView() {return driveView;},
     get walkView() {return walkView;},
     setView(v) {if (DRIVE_VIEWS.includes(v)) {driveView=v;look.orbit=0;look.pitch=v==='chase'?.2:0;} else if (v==='first' || v==='third') walkView=v;},
