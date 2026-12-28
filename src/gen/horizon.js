@@ -194,7 +194,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
   // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
   let looks=null;
   if (level===0 && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
