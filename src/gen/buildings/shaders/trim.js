@@ -69,6 +69,11 @@ const surface=dithered=>/* glsl */`
     tone=0.;gF0=0.;gRough=.82;
   }
   else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
+  else if (code>11.5) {                            // a line of chairs, half a metre each
+    float x=st.x/.5,w=fwidth(x),k=1.-smoothstep(.25,.6,w);
+    diffuseColor.rgb=vTone*(1.-bLine(x,.13,w)*.75*k)*(1.+(bHash(vec2(floor(x),floor(vWPos.y*2.3)))-.5)*.13*k);
+    gNm.x=(fract(x)-.5)*.3*k;gRough=.52;
+  }
   else if (code>9.5) {                             // brickwork: flat courses, or one course on end (heads and sills)
     bool flatTop=abs(gN.y)>.9,onEnd=code>10.5;
     vec2 size=onEnd?vec2(.0762,.24):vec2(.213,.0762),q=vec2(st.x+(onEnd?0.:size.x*.5*mod(floor(st.y/size.y),2.)),st.y)/size,fw=fwidth(st)/size;

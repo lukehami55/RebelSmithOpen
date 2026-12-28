@@ -16,13 +16,14 @@ const move=(x,target,d)=>x<target?Math.min(target,x+d):Math.max(target,x-d);
 /** Fog a metre at its foot: one sees some two hundred metres. */
 const MIST=.0165;
 /** What rain and flakes take from the view, a metre: a shower little, a snowstorm all but the next houses. */
-export const hazeOf=(rain,flakes)=>.0005*rain+.0048*flakes+.0075*Math.max(0,flakes-.6)/.4;
+export const hazeOf=(rain,flakes)=>.0013*rain+.0048*flakes+.0075*Math.max(0,flakes-.6)/.4;
 /** The sun, the sky's own light and the haze are laid on every frame while the weather turns; the picture surfaces mirror is dear and goes in steps, seconds apart. */
 const MIRROR=.42;
 
 /** relight(mirrored): the hour laid on again. sky: turned by the caller; its fog, its lightning. movers(): cars about, for their spray. onThunder({x,z,far}). calm: less motion asked for. */
-export function createWeather({scene,world,camera,relight,sky=null,view=null,plants=null,movers=null,onThunder=null,calm=false}) {
+export function createWeather({scene,world,camera,relight,sky=null,view=null,plants=null,movers=null,cars=null,onThunder=null,calm=false}) {
   const state=env.weather,fall=createFall(scene),lightning=createLightning(scene);
+  const hitsAt=world.groundAt?(x,z)=>world.groundAt(x,z):null;
   let lastCloud=state.cloud,lastTown=env.town.value,since=9,owed=false,foot=null,base=null,awake=false,roll=0;
   const goalOf=()=>GOALS[state.mode] ?? GOALS.clear;
   const ambient=()=>scene.children.find(o=>o.isAmbientLight);
@@ -83,6 +84,9 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     env.air[1].b=instant?fresh:move(env.air[1].b,fresh,dt*(flakes>0?.05:.015+.08*thaw+.07*rain));
     const wet=Math.max(Math.min(1,rain*1.7),.75*Math.min(1,flakes*1.7)*thaw,melting);
     state.film=move(state.film,wet,step/(wet>state.film?6:35));
+    // Hollows fill while it rains, in a minute or two, and stand long after.
+    const stands=Math.min(1,.15+rain*.95)*(rain>0?1:0);
+    state.pools=instant?.8*stands:move(state.pools,stands,dt*(stands>state.pools?rain/75:state.film>.5?.002:.012));
     updateWetness();
     state.haze=hazeOf(rain,flakes);
     state.mist=move(state.mist,goal.mist,step/8);
@@ -91,12 +95,12 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     plants?.prototypes?.uniforms.uWind.value.set(.8,.45).multiplyScalar(state.wind);
     state.shade=move(state.shade,goal.shade,step/6);
     env.air[0].r=state.shade;
-    if (state.shade || flakes>0) {env.air[1].r-=.0021*9.6*dt;env.air[1].g-=.0021*5.4*dt;}
+    if (state.shade || flakes>0) {env.air[1].r-=.0021*4.3*dt;env.air[1].g-=.0021*2.4*dt;}
     mist(dt,instant);
     const p=camera.position,submerged=state.fall>0 && world.waterAt?.(p.x,p.z)?.y>p.y;
     state.shelter=state.fall>0 && (submerged || shelteredAt(world,p))?1:0;
     state.localRain=rain*(1-state.shelter);state.localSnow=flakes*(1-state.shelter);
-    fall.update(dt,camera,{dry:!!submerged,force:state.wind,movers});
+    fall.update(dt,camera,{dry:!!submerged,force:state.wind,movers,groundAt:hitsAt,cars});
     const flash=lightning.update(dt,{on:!instant && thunders(state.mode,tempC) && state.cloud>.9,camera,groundAt:world.groundAt?.bind(world),calm,air:scene.fog?.density ?? 0,onStrike:s=>onThunder?.(s)});
     // The light goes along every frame; the reflection probe is dear: its steps are bounded, and it always ends at the exact endpoint.
     const changed=turning || Math.abs(state.cloud+state.mist*3+state.haze*900+env.uSnow.value*.3-was)>1e-6;
@@ -110,7 +114,7 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
     } else if (owed) {owed=false;since=0;relight(true);}
     lastCloud=state.cloud;
     if (flash || base) shine(flash);
-    awake=changed || owed || !!sky?.turning || !!state.fall || !!state.mist || !!state.shade || !!state.lying || !!env.air[1].b || !!state.film || state.cloud!==goal.cloud || state.wind!==goal.wind || thunders(state.mode,tempC) || !!base || goal.fall>0;
+    awake=changed || owed || !!sky?.turning || !!state.fall || !!state.mist || !!state.shade || !!state.lying || !!env.air[1].b || !!state.film || !!state.pools || state.cloud!==goal.cloud || state.wind!==goal.wind || thunders(state.mode,tempC) || !!base || goal.fall>0;
   }
   return {
     fall,lightning,

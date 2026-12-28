@@ -60,7 +60,8 @@ export function createBuildings(ctx) {
   /** Its bays: made the first time it matters. Drums and wrecks have none. */
   function cellsOf(b) {
     if (b.S!==undefined) return b.S;
-    const bodies=b.colliders.filter(c=>(c.kind ?? 'building')==='building');
+    // Rows of seats hold as high as they lie: what is under them carries them.
+    const bodies=b.colliders.flatMap(c=>(c.kind ?? 'building')==='building'?[c]:c.kind==='step'?[{...c,y0:Math.min(c.y0,b.base-1)}]:[]);
     b.S=b.round || !bodies.length?null:makeCells({ring:b.ring,base:b.base,roof:b.roof,floors:b.floors,material:b.material,bodies,seed:hashPoint(b.x,b.z,3)});
     return b.S;
   }

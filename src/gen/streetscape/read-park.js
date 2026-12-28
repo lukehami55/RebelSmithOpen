@@ -1,5 +1,6 @@
 import {sitesOf} from '../../data/sites.js';
 import {overlaps} from '../../data/geography.js';
+import {venuesOf} from '../venues/find.js';
 import {components} from '../recreation/evidence.js';
 import {colourClass,lightness} from '../recreation/palette.js';
 import {areaOf,boxCorners,insideShape,rectFrame,makeFrame} from '../recreation/geometry.js';
@@ -72,7 +73,9 @@ export function readStands(tile) {
     if (f.hu>2.5 && f.hv>1 && !covered(tile,f)) add(f,fields.slice().sort((a,b)=>Math.hypot(rectFrame(a.outer).x-f.x,rectFrame(a.outer).z-f.z)-Math.hypot(rectFrame(b.outer).x-f.x,rectFrame(b.outer).z-f.z))[0],1);
   }
   if (!tile.imagery) return out;
+  const watched=venuesOf(tile);
   for (const field of fields) {
+    if (watched.some(v=>v.id===field.id)) continue;
     if (!overlaps(field.box,tile.bounds,45) || /baseball|softball/.test(field.sport)) continue;
     const f=rectFrame(field.outer);
     for (const side of [-1,1]) {

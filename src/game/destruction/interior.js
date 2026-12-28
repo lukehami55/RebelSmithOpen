@@ -226,6 +226,8 @@ export function* interiorOf(b,S,shell,ground) {
   }
   if (b.floors>=6) { // lifts and stairs
     const u=(F.box[0]+F.box[2])/2,v=(F.box[1]+F.box[3])/2,hu=Math.min(6,(F.box[2]-F.box[0])*.16),hv=Math.min(4.5,(F.box[3]-F.box[1])*.16),P=(a,c,y)=>[(u+a)*S.ux-(v+c)*S.uz,y,(u+a)*S.uz+(v+c)*S.ux],tone=[.2,.195,.19];
+    // Only in a middle that is built: the middle of a stadium is its field, that of a block round a court its court.
+    if (![[0,0],[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].every(([a,c])=>inside(...P(a,c,b.base+1)))) return out;
     for (let k=0;k<S.nk;k++) for (const [a0,c0,a1,c1] of [[-hu,-hv,hu,-hv],[hu,-hv,hu,hv],[hu,hv,-hu,hv],[-hu,hv,-hu,-hv]]) out.quad(P(a0,c0,levels[k]),P(a0,c0,levels[k]+S.h),P(a1,c1,levels[k]+S.h),P(a1,c1,levels[k]),tone,0,.25);
   }
   return out;
