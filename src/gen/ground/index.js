@@ -9,7 +9,7 @@ import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {planPassing} from '../roads/passing.js';
 import {fitToBuildings} from '../roads/indoors.js';
-import {finishMasks,finishPacket} from '../roads/finish.js';
+import {finishMasks,finishParts,partsPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
 import {choosePavement} from '../roads/pavement.js';
 import {edgeReader} from '../roads/edge.js';
@@ -43,7 +43,7 @@ import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
 import {buildBase,createField,splineSampler} from './field.js';
 import {levelWalks} from './level-walks.js';
 import {drapeSheet} from '../roads/sheet-drape.js';
-import {meshRegion,mergePackets,skirtPacket,stepped,surfacePacket} from './mesh.js';
+import {meshRegion,mergePackets,shareCorners,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
@@ -349,18 +349,28 @@ export function* groundSteps(tile) {
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
+  // Every piece of ground is cut out before the first is meshed, so that each edge gets the corners of whatever meets it there.
+  const pieces=[];
   for (const [region,material,cell,level] of layers) {
     const local=slits.length && (material==='street' || material==='gutter')?clip.subtract(within(region),slits):within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
-    for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
+    const parts=(spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).map(part=>finishParts(part,region===hard?.asphalt?null:finishes[material],region===regions.road));
+    pieces.push({region,material,cell,level,rim:{region:local},parts});
+  }
+  const flatPieces=regions.flats.filter(g=>g.kind==='flat').map(g=>({region:within(g.region),finish:g.finish}));
+  const all=[...pieces.flatMap(q=>[q.rim,...q.parts.flat()]),...flatPieces],shared=shareCorners(all.map(q=>q.region));
+  all.forEach((q,k)=>{q.region=shared[k];});
+  yield;
+  for (const {region,material,cell,level,rim:{region:local},parts} of pieces) {
+    for (const [k,part] of parts.entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
+      const packet=partsPacket(part,piece=>{
         const sheet=meshRegion(piece,bounds,cell,{bent:field.bent});
         if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
         const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
         return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
-      },{open:region===regions.road,edges:stony});
+      },stony);
       if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
@@ -373,9 +383,8 @@ export function* groundSteps(tile) {
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
-  for (const g of regions.flats) {
-    if (g.kind!=='flat') continue;
-    const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
+  for (const g of flatPieces) {
+    const packet=surfacePacket(meshRegion(g.region,bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
