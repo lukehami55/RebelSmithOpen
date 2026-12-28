@@ -4,7 +4,7 @@ import {ShaderLib,Vector2,Vector4} from 'three';
 import {createVegetationUniforms,createFoliageMaterial,createFoliagePrepass} from './materials.js';
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {FORM_SIZE,TREES} from './species.js';
-import {LIGHT,SEASON,TREE_REFERENCE,TURN} from './glsl.js';
+import {LIGHT,SEASON,SHED,TREE_REFERENCE,TURN} from './glsl.js';
 import {yearOf} from '../../render/season-climate.js';
 import {leafOn} from './season.js';
 
@@ -44,6 +44,15 @@ test('foliage, prepass, both impostors and shadow share the same seasonal state 
     const nominal=FORM_SIZE[kind][0],extent=nominal*1.16,ref=TREE_REFERENCE*extent/nominal;
     for (const scale of [.5,1,1.6]) assert.ok(Math.abs(nominal*scale-TREE_REFERENCE*extent*scale/ref)<1e-6);
   }
+});
+
+test('a card sheds from its tip inwards, so the last leaves hang by the bough',()=>{
+  const [,noise,tip,share]=SHED.match(/float n=mix\((vegShedNoise\([^;]*?\)),(1\.-uv\.y),([.\d]+)\)/);
+  assert.ok(noise && tip && +share>.5 && +share<1);
+  // Whatever the patches (0..1) say, at a third in leaf nothing is left at the tip (uv.y 0) and something at the foot (1).
+  const kept=(patch,v,on)=>on*1.16-.08>patch*(1-share)+(1-v)*share;
+  for (const patch of [0,.5,1]) assert.equal(kept(patch,0,.33),false);
+  assert.equal(kept(.5,1,.33),true);
 });
 
 test('field rows keep their distance fade before the shared leaf lighting',()=>{

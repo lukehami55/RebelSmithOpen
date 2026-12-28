@@ -18,6 +18,7 @@ import {lookKey,relook} from './surface-look.js';
 import {TURF_TONE,look,tone} from '../core/look.js';
 import {BREADTH,STANDS,STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
+import {EdgeMap} from './edge-map.js';
 import {LAID_PARS,LAID_VERT,WORN,wornBody} from './laid.js';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
@@ -665,9 +666,9 @@ ${LAWNS?`      // Each pour its own, darker where water stands and feet go. (The
     if (f<1.) near=flatColor*detail(w,2.,B.z>.5?3.:2.);`},
 };
 // Kinds whose finish does not depend on a tile's cover map share one material.
-// (Drives as they wear must know where their edge is: that is in the cover.)
-const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail',...(WORN?[]:['driveAsphalt','driveConcrete'])]);
-const LAID=new Set(['sidewalk','driveConcrete','driveAsphalt']);
+// (Drives as they wear must know where their edge is: that stands for all tiles together in edge-map.js.)
+const FIXED=new Set(['gravelYard','dirtYard','ballast','concrete','gutter','trail','driveAsphalt','driveConcrete']);
+const DRIVES=new Set(['driveConcrete','driveAsphalt']);
 // How far off these still ask their tile's cover, and a little more: how near the lawn is (laid.js, 160 m), what stands on it (CONTACT, 90 m).
 // Beyond that the tiles need not be drawn apart (together.js).
 const REACH=WORN?180:110;
@@ -1000,16 +1001,16 @@ export function groundProgram(program,kind) {
 
 /** source: {key, cover: texture|null, bounds} of the tile; null for fixed kinds. */
 export function createGroundMaterials(textures) {
-  const cache=new Map();
+  const cache=new Map(),edges=WORN?new EdgeMap():null;
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())}};
+  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())},...(edges?{edges:{value:edges.texture}}:{})};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
     const material=new THREE.MeshLambertMaterial();
     if (kind==='deck') material.defines={GROUND_DECK:1};
-    if (WORN && LAID.has(kind)) material.defines={GROUND_LAID:1};
+    if (WORN && (kind==='sidewalk' || DRIVES.has(kind))) material.defines={GROUND_LAID:1};
     if (kind==='curb') {
       material.defines={USE_UV:1,GROUND_CURB:1};
       material.polygonOffset=true;material.polygonOffsetFactor=-1;material.polygonOffsetUnits=-2;
@@ -1021,7 +1022,7 @@ export function createGroundMaterials(textures) {
     material.customProgramCacheKey=()=>`ground:${shader}${lookKey()}`;
     material.name=`ground.${kind}`;
     // All that sets one tile's ground apart from another's (render/together.js).
-    if (source) material.own={look:material.name,uniforms,reach:LAID.has(kind)?REACH:undefined};
+    if (source) material.own={look:material.name,uniforms,reach:kind==='sidewalk'?REACH:undefined};
     return material;
   }
   const paint=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-6,
@@ -1133,12 +1134,16 @@ export function createGroundMaterials(textures) {
         for (const [name,w] of Object.entries(weights)) v.addScaledVector(new THREE.Vector3(...paletteFor(name)[n]),w);
       });
     },
+    /** Before each picture: from where it is seen. */
+    follow(x,z) {edges?.follow(x,z);},
     get(kind,source) {
+      if (edges && source && DRIVES.has(kind)) edges.add(source);
       const fixed=FIXED.has(kind) || kind==='curb',key=`${kind}|${fixed?'':source?.key ?? 'none'}`;
       if (!cache.has(key)) cache.set(key,build(kind,fixed?null:source));
       return cache.get(key);
     },
     release(source) {
+      edges?.drop(source);
       for (const [key,material] of cache) if (key.endsWith(`|${source.key}`)) {material.dispose();cache.delete(key);}
     },
   };

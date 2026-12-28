@@ -23,6 +23,8 @@ import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
+import {rowShell,provesRow,keepAnchor,withoutCounters} from './row-evidence.js';
+import {confirmShops} from './confirmed-shops.js';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
 import {fold,sameBusiness,signText,unfit} from '../brands/names.js';
 import {stationRoofs} from './stations.js';
@@ -263,7 +265,7 @@ export function planBuildings(tile) {
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
   // A congregation's own place record must not turn its hall into a shop.
-  trade(sites.size?records.filter(r=>!r.worship):records,tile.vectors.places ?? []);
+  const rowsOfShops=trade(sites.size?records.filter(r=>!r.worship):records,tile.vectors.places ?? []);
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -276,15 +278,29 @@ export function planBuildings(tile) {
   roadPads(records);
   for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
+  // A row must not change the use of its neighbour. Resolve it after
+  // block-wide decisions, before designing doors or house forms.
+  for (const [r,biz] of rowsOfShops) {
+    if (!rowShell(r) || r.biz?.fuel || r.biz?.storefront) continue;
+    if (keepAnchor(r,biz.tenants,tile.vectors.shopPoints)) {
+      r.biz=withoutCounters(r.biz);
+      continue;
+    }
+    r.kind='strip';
+    r.biz=biz;
+  }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
-  const notes=[],made=new Map(),seenRoof=r=>r.kind==='house' && Boolean(r.obs?.good);
+  const notes=[],rowDoors=[],made=new Map(),seenRoof=r=>r.kind==='house' && Boolean(r.obs?.good);
   for (const r of records) if (seenRoof(r)) {
-    const p=planOne(r,tile,ctx,records,owned),note=roofNote(p);
+    const p=planOne(r,tile,ctx,records,owned,rowDoors),note=roofNote(p);
     made.set(r,p);
     if (note) notes.push(note);
   }
-  const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,notes)).filter(Boolean);
+  const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,rowDoors,notes)).filter(Boolean);
+  confirmShops(plans,tile.vectors.places,tile.vectors.shopPoints);
+  // Resolve party walls once both sets of tenant positions are available.
+  for (const p of rowDoors) p.door=stripDoor(p,tile.vectors.paths ?? []) ?? p.door;
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
   for (const p of plans) strip(p);
@@ -409,14 +425,21 @@ const INN=/\b(inn|hotel|motel|lodge|suites|resort|hostel)\b/;
 const FIRM=/attorney|lawyer|legal|law|account|tax|insurance|financ|mortgage|consult|staffing|employment|software|information_technology|marketing|advertis|real_estate|property_management|counsel|psycho|therap|doctor|physician|dent|clinic|health|professional_service|business|corporate|engineer|architect|bank|invest|non_profit|organization|government/;
 /** Business records settle what a building is where its outline cannot: one restaurant is no row of shops. */
 function trade(records,places) {
-  if (!places.length) return;
+  const rows=new Map();
+  if (!places.length) return rows;
   for (const r of records) if (namedBranch(r,places)) r.kind='pad';
   const own=premisesOf(records,places);
   for (const [r,q] of own) if (q.kind!==r.kind) {r.kind=q.kind;r.parts=null;}
   const desks=new Set(records.filter(r=>!own.has(r) && fullOfDesks(r,places)));
   for (const r of desks) {r.kind='office';r.parts=null;}
   for (const r of records) if (!own.has(r) && r.kind!=='school' && schoolHouse(r,places)) {r.kind='school';r.parts=null;}
-  const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>({id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? '',height:r.b.height})),places);
+  const given=assignPlaces(records.filter(r=>!r.b.part).map(r=>{
+    const b={id:r.b.id,ring:r.reg.ring,box:r.b.box,area:r.f.area,kind:r.kind,name:r.b.name ?? '',height:r.b.height};
+    if (!own.has(r) && !desks.has(r) && rowShell(r)) b.readTenants=(tenants,centre)=>{
+      if (provesRow(r,tenants)) rows.set(r,{tenants,centre,anchor:null,fuel:false});
+    };
+    return b;
+  }),places);
   for (const r of records) {
     const biz=r.b.part?null:given.get(r.b.id),sole=own.get(r);
     if (sole) {
@@ -468,6 +491,7 @@ function trade(records,places) {
     else if (r.kind==='warehouse' && biz.tenants.length>2 && biz.tenants.filter(t=>COUNTER.test([t.place.category,...(t.place.kinds ?? [])].join(' '))).length>1) r.kind='strip';
     else if (r.kind==='civic' && biz.anchor && isFuel(biz.anchor.place)) r.kind='pad';
   }
+  return rows;
 }
 /** Street number mapped on the building, or ''. */
 function addressOf(p,tile) {
@@ -585,7 +609,7 @@ export function eligibleWaterTank(p) {
     !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
 }
 
-function planOne(r,tile,ctx,records,owned,notes=[]) {
+function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
@@ -736,7 +760,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];
     if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;
-    else if (kind==='strip' || kind==='retail') p.door=stripDoor(p,paths) ?? p.door;
+    else if (kind==='strip' || kind==='retail') rowDoors.push(p);
     else if (kind==='mainstreet') {
       readPublicWalls(p,r.face,paths);
       if (!p.auditorium) p.door=mainstreetDoor(p,paths);

@@ -8,7 +8,7 @@ import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {against,lettering} from './signs.js';
 import {hashString} from '../../core/rng.js';
 import {layouts} from '../brands/fit.js';
-import {recipeById} from '../brands/catalogue.js';
+import {commercialType,recipeById} from '../brands/catalogue.js';
 import {hasMark,markLayout,marks,printMark} from '../brands/emblems.js';
 import {recordSign} from '../brands/pieces.js';
 import {glassWords} from './shop-trades.js';
@@ -208,15 +208,25 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
   return k || name(sink,F,t,mid,y0-val,y0,(s1-s0)*.9,ink,depth+.02,{h:.17,min:.09});
 }
 
+// A wide shop selling goods uses the wall above the display for its
+// name. Do not promote an invented trade in a randomly widened end bay.
+export function storeAnchor(t,width) {
+  return width>=9 && Boolean(t?.text && !t.trade) &&
+    /^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand);
+}
+
 /**
  * The name of the shop and its shade. mix: how many in a hundred have a board, up to an awning, up to a cabinet; the rest
  * letters. size: larger signs on a high wall, hung higher. bare: no empty board where no name is known. room: the wall free above the head, up to y1. Returns what it hangs out over the walk:
  * {cover, y} so that the caller keeps other covers off.
  */
-export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false,size:big=1}) {
+export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false,size:scaleBy=1}) {
   const w=s1-s0,mid=(s0+s1)/2,room=y1-head,{field,ink,cloth}=signColours(t,k),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
   const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.trade?`${t.text}${k}`:t.text)%100:(k*37)%100;
   let kind=r?r.awning && !hasMark(r.id)?'awning':r.panel || hasMark(r.id)?'cabinet':'letters':u<share[0]?'board':u<share[1]?'awning':u<share[2]?'cabinet':'letters';
+  const anchor=room>=1.45 && storeAnchor(t,w);
+  const big=anchor?Math.max(scaleBy,Math.min(3,w/5,room/1.1)):scaleBy;
+  if (anchor && kind==='awning') kind=r?.panel?'cabinet':'letters';
   // Under a high wall the name goes up on the wall.
   if (kind==='awning' && t && !r && bare && room>1.8) kind=k%2 || share[2]>=100?'cabinet':'letters';
   if (kind==='awning' && (reach<.6 || canopy || head-y0<2.3)) kind=share[2]>=100?'cabinet':bare?'letters':'board';

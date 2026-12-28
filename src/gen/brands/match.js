@@ -98,7 +98,7 @@ export function assignPlaces(buildings,places) {
       if (cost<least) {next=least;least=cost;best=b;}
       else next=Math.min(next,cost);
     }
-    if (!best || HOMES.has(best.kind)) continue;
+    if (!best || HOMES.has(best.kind) && !best.readTenants) continue;
     // A parking-lot pin or a pin between two shops does not identify
     // the wall. A matching building label is independent support.
     if (!isFuel(place) && (least>4.5 || next-least<.75) && !(best.name && sameBusiness(best,place))) continue;
@@ -130,7 +130,10 @@ export function assignPlaces(buildings,places) {
       if (d>=4.6 && w>=7 && (d>=7 || w/d<4 || slim())) fuel.set(b,found.place);
     }
   }
-  for (const b of shops) {
+  // A provisional home still blocks lending a pin to the neighbour. Let
+  // the planner see its listings without assigning the home a business.
+  const homes=buildings.filter(b=>b.readTenants && HOMES.has(b.kind) && given.has(b));
+  for (const b of homes.length?shops.concat(homes):shops) {
     const list=(given.get(b) ?? []).slice(),mapped=fold(b.name);
     const score=({place,d})=>{
       const name=fold(place.name),match=mapped && (name===mapped || (' '+name+' ').includes(` ${mapped} `) || (' '+mapped+' ').includes(` ${name} `))?.7:0;
@@ -160,7 +163,8 @@ export function assignPlaces(buildings,places) {
       orientedBox(b.ring).w>30;
     const shared=pair || SHARED.has(b.kind) || b.kind==='retail' && kept.length>1 && b.area>380;
     const tenants=kept.map(c=>tenant(c.place)).filter(t=>t.text);
-    if (!tenants.length && !centre) continue;
+    if (b.readTenants && tenants.length>1) b.readTenants(tenants,centre);
+    if (HOMES.has(b.kind) || !tenants.length && !centre) continue;
     let anchor=null;
     if (!shared) anchor=tenants[0] ?? null;
     else if (kept.length===1 && score(kept[0])>1.25) anchor=tenants[0];
