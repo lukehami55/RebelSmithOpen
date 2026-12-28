@@ -64,7 +64,7 @@ const SPECIAL=[
   [/^home\.lamp/,{hp:45,car:3.5,act:'hinge',dark:true}],
   [/^sign\.|^yard\.sign|\.sign\b|Sign$/,{hp:30,car:3,act:'fly'}],[/mailbox/,{hp:25,car:2.5,act:'fly'}],[/hydrant/,{hp:70,car:6.5,act:'fly',jet:true}],
   [/^bin|\.bin$|trash|cone|flexPost|separator|chevron/,{hp:20,car:1.6,act:'fly'}],[/(^|\.)pump$|dispenser|propane|gasTank/,{hp:80,car:8,act:'break',fuel:true}],
-  [/lamp\.residential/,{hp:80,car:7,act:'hinge',dark:true}],[/^(lamp|light)|lightPole|courtLight|\.lamp/,{hp:150,car:10.5,act:'hinge',dark:true}],
+  [/lamp\.(residential|walk|acorn)/,{hp:80,car:7,act:'hinge',dark:true}],[/^(lamp|light)|lightPole|courtLight|\.lamp/,{hp:150,car:10.5,act:'hinge',dark:true}],
   [/^signal\.mast/,{hp:190,car:12,act:'hinge',dark:true}],[/^signal/,{hp:60,car:12,act:'fly',dark:true}],
   [/^pole/,{hp:170,car:13,act:'hinge',wires:true}],[/^pylon/,{hp:900,car:60,act:'break',wires:true}],[/utility\.transformer|cabinet/,{hp:120,car:9,act:'fly',spark:true}],
   [/goal|hoop|netPost|foulPole|flagPole|windsock|mast/i,{act:'hinge'}],[/boat\./,{hp:130,car:7,act:'break'}],[/^wire(\.(one|low))?$/,{hp:1e9,car:1e9,act:'none'}],
