@@ -39,10 +39,10 @@ test('a crown only the photograph shows is no tree where the survey met nothing 
   assert.ok(out.every(c=>c.z<40 || !(c.radius>2) && c.most<6.5));
 });
 
-test('the wires of a pole line are not a row of trees, a tree that looks like them is one',()=>{
-  const crowns=[10,20,30,40,60].map(x=>({x,z:40,radius:3})),tile={lidar:{year:2020,vehicles:survey((x,z)=>z>36 && z<44?x<50?[3,0,1,0]:[1,1,3,60]:z<20?[3,0,1,0]:[4,0,0,0])}};
-  const wire=(x,z=40)=>({x,z,height:9,hang:6.3,radius:2.6}),out=fuseCrowns(tile,photo([...crowns,{x:20,z:10,radius:3}]),[...[10,20,30,40].map(x=>wire(x)),wire(20,10),{x:60,z:40,height:9,hang:2,radius:2.6}]);
-  assert.deepEqual(out.map(c=>[c.x,c.z]).sort(),[[20,10],[60,40]]);
+test('the wires of a pole line are not a row of trees, a tree that looks like them or stands beneath them is one',()=>{
+  const crowns=[10,20,30,40,47,60].map(x=>({x,z:40,radius:3})),tile={lidar:{year:2020,vehicles:survey((x,z)=>z>36 && z<44?x<50?[3,0,1,0]:[1,1,3,60]:z<20?[3,0,1,0]:[4,0,0,0])}};
+  const wire=(x,z=40)=>({x,z,height:9,hang:6.3,radius:2.6}),out=fuseCrowns(tile,photo([...crowns,{x:20,z:10,radius:3}]),[...[10,20,30,40].map(x=>wire(x)),wire(20,10),{x:47,z:40,height:9,hang:2,radius:2.6},{x:60,z:40,height:9,hang:2,radius:2.6}]);
+  assert.deepEqual(out.map(c=>[c.x,c.z]).sort(),[[20,10],[47,40],[60,40]]);
 });
 
 test('a wood that has come up since an old survey stands, no higher than its years; a shadow does not',()=>{
