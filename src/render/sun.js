@@ -3,7 +3,7 @@
 // maps are redrawn only when their box steps, with identical texels, or when
 // casters change where they are read (caster-change.js).
 import * as THREE from 'three';
-import {setCascades,turned} from './cascades.js';
+import {figure,setCascades,turned} from './cascades.js';
 import {joinChanges,servedBy,within} from './caster-change.js';
 
 const LEVELS={
@@ -22,6 +22,12 @@ const HUNG=12;
  * The coarser map starts OVERLAP lower: its depths are out by a texel and its bias, and a roof just HANG above a wall, which neither
  * map then took for its own, let a line of sun through onto the wall under porches and eaves. */
 export const HANG=2.2,OVERLAP=.6,HANGS=LEVELS.high.slice(0,2).map(([half],i)=>(HANG-OVERLAP*i)/(Math.min(half*2+900,half*3+450)-1));
+/** The coarser map's filter is as wide as a head: past noon a man's shadow lost its head, later on it was a smear from the hips up. So where the
+ * player's own body throws its shadow, the finest map answers for all that hangs no higher than he is, however far up the ray; the leaves above
+ * him are the other map's as before. The window lies in the map, round the middle of him: half as wide and half as long as here, in metres. */
+const FIGURE={middle:.95,wide:.75,long:1.2};
+/** For chunks.js: the window's size as shares of the finest map. */
+export const WINDOW=[FIGURE.wide,FIGURE.long].map(q=>LEVELS.high[0][0]*2/q);
 /** rests: the maps are left as they are while the light is too faint to show them. */
 export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],intensity=3.4,{rests=false}={}) {
   const levels=LEVELS[quality] ?? LEVELS.balanced;
@@ -51,6 +57,16 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
   setCascades(cascades,right,top,direction);
   const p=new THREE.Vector3(),light={right,top,direction};
   let frame=0,resting=false;
+  // The player's window goes to the shader by three numbers of these lights that no shader of ours reads: its middle, and the depth of the top of him.
+  const look=()=>{
+    const [c,b,a]=cascades;
+    if (!(c.size>4000) || !a) return;
+    const deep=c.far-c.light.shadow.camera.near;
+    p.set(figure.x,figure.y+FIGURE.middle,figure.z);
+    c.light.shadow.radius=figure.on?(p.dot(right)-c.x)/(c.half*2)+.5:-9;
+    b.light.shadow.intensity=(p.dot(top)-c.y)/(c.half*2)+.5;
+    a.light.shadow.intensity=(c.w+c.half+450-p.dot(direction)-c.light.shadow.camera.near-FIGURE.long)/deep;
+  };
   // High level: beside the player what hangs HANG metres up the ray is asked of the middle map (chunks.js), so the first answers there only for what is lower.
   const high=s=>cascades[0].size>4000 && 2*s[3]>(HANG-OVERLAP)*direction.y;
   const redraw=(c,x,y,w)=>{
@@ -130,6 +146,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
         if (!c.owed && c.stale.some(s=>!inner.some(q=>servedBy(q,s,light,c.texel)))) c.owed=true;
         if (c.owed && frame-c.drawn>=EVERY[i] || c.hung && frame-c.drawn>=HUNG || c.stale.length>HELD) redraw(c,x,y,w);
       });
+      look();
     },
     dispose() {for (const {light} of cascades) {scene.remove(light,light.target);light.dispose();}},
   };

@@ -8,7 +8,7 @@ import {look} from '../core/look.js';
 import {BOUNCE} from './bounce-field.js';
 import {LAMP_LIGHT} from './light-field.js';
 import {SEASON_APPLY,SEASON_PARS} from './season-shade.js';
-import {HANG,HANGS,OVERLAP} from './sun.js';
+import {HANG,HANGS,OVERLAP,WINDOW} from './sun.js';
 import {SHADE} from './sky-shade.js';
 
 // Near-ground aerosols pick out successive blocks and tree lines. Keep
@@ -108,6 +108,9 @@ const CASCADE_PARS=/* glsl */`
     if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
       vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
+      // Where the player's own shadow falls the finer map answers for all of him (sun.js, which sends his place and the depth of the top of him).
+      vec2 figure = ( high.xy / high.w - vec2( directionalLightShadows[ 0 ].shadowRadius, directionalLightShadows[ 1 ].shadowIntensity ) ) * vec2( ${WINDOW.map(q=>q.toFixed(1)).join(', ')} );
+      if ( dot( figure, figure ) < 1.0 ) high.z = min( high.z, directionalLightShadows[ 2 ].shadowIntensity * high.w );
       ${look.has('flecks')?SUN_DISC:`wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
       // Where nothing at all is in the way nothing is above HANG either: in full sun the finer map is not asked a second time.
       float close = s0 < 1.0 ? clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 ) : 0.0;

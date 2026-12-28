@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {HANGS,createSun} from './sun.js';
+import {HANGS,WINDOW,createSun} from './sun.js';
+import {figure} from './cascades.js';
 
 test('coincident outer steps keep the wide map and its transform together for at most one frame',()=>{
   const sun=createSun(new T.Scene(),new T.Vector3(0,1,0)),forward=new T.Vector3(0,0,-1);
@@ -66,4 +67,21 @@ test('a caster just HANG above is claimed by one of the two maps, whatever their
   const out=c=>c.light.shadow.normalBias-c.light.shadow.bias*deep(c)+c.texel;
   assert.ok(HANGS[0]*deep(fine)-HANGS[1]*deep(wide)>out(fine)+out(wide));
   sun.dispose();
+});
+
+test('all of the player lies in the window the finest map answers for, and no leaf above him',()=>{
+  for (const up of [12,30,48,65]) {
+    const e=up*Math.PI/180,sun=createSun(new T.Scene(),new T.Vector3(Math.cos(e)*.6,Math.sin(e),Math.cos(e)*.8),'high'),[c,b,a]=sun.cascades,{shadow}=c.light;
+    Object.assign(figure,{on:true,x:40,y:7,z:-12});
+    sun.update(new T.Vector3(43,9,-9),new T.Vector3(0,0,-1));
+    shadow.camera.updateProjectionMatrix();shadow.updateMatrices(c.light);
+    const at=(x,y,z)=>{const q=new T.Vector3(40+x,7+y,-12+z).applyMatrix4(shadow.matrix),u=(q.x-shadow.radius)*WINDOW[0],v=(q.y-b.light.shadow.intensity)*WINDOW[1];return {inside:u*u+v*v<1,below:q.z>a.light.shadow.intensity};};
+    // Head, hair, soles, elbows and a hand thrown up, leaning into a sprint.
+    for (const p of [[0,1.7,0],[.2,1.8,.2],[0,.1,0],[.5,1.2,0],[-.5,1.2,0],[.2,1.75,-.2]]) assert.deepEqual(at(...p),{inside:true,below:true},`${up} ${p}`);
+    const t=2.6;assert.equal(at(sun.direction.x*t,1.7+sun.direction.y*t,sun.direction.z*t).below,false);
+    figure.on=false;
+    sun.update(new T.Vector3(43,9,-9),new T.Vector3(0,0,-1));
+    assert.equal(at(0,1.7,0).inside,false);
+    sun.dispose();
+  }
 });

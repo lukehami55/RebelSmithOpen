@@ -9,6 +9,7 @@ import {createFeet} from './feet.js';
 import {createFieldKit} from './field-kit.js';
 import {bakedGeometry} from '../assets.js';
 import {moves} from '../../render/moving.js';
+import {figure} from '../../render/cascades.js';
 import {clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../core/math.js';
 
 /** Bones of one person in people-2.glb as [{name,parent,at}], plus its meshes by LOD. */
@@ -221,6 +222,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     group.position.set(w.x,w.y+(w.lag ?? 0),w.z);group.scale.setScalar(1);
     group.rotation.set(0,st.face,0);
     group.updateMatrixWorld(true);
+    Object.assign(figure,{on:true,x:group.position.x,y:group.position.y,z:group.position.z});
   }
   function apply() {
     for (let i=0;i<nodes.length;i++) {
@@ -242,7 +244,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     group.position.set(v.x,v.y,v.z).add(hip).sub(origin.copy(poser.offset[0]).multiplyScalar(size).applyQuaternion(seatQ));
     group.scale.setScalar(size);
     group.updateMatrixWorld(true);
-    rifleHolder.visible=false;st.swim=0;
+    rifleHolder.visible=false;st.swim=0;figure.on=false;
   }
   const carSeat={hip:[0,0,0],yaw:0,pose:'drive',hands:[[0,0,0],[0,0,0]],feet:0},carPose={x:0,y:0,z:0,qx:0,qy:0,qz:0,qw:1};
   /** At the wheel of a car whose model has a cabin: the seat from its eye point (the wheel .4 m ahead, .235 below). */
@@ -261,7 +263,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     feet,
     get facing() {return st.face;},
     set facing(v) {st.face=st.lastYaw=v;},
-    setVisible(v) {group.visible=v;},
+    setVisible(v) {group.visible=v;if (!v) figure.on=false;},
     setKit(value) {slot=value;outfit?.set(slot);},
     /** Seen from inside: keep the shadow, draw nothing. */
     setGhost(v) {
