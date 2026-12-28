@@ -52,7 +52,7 @@ export function campusLook(p,c) {
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.4:3.4}:age==='mid'?{style:scheme<.72?SLOTS:PAIR,bay:scheme<.72?3.3:3.6}:scheme<.74?{style:TWIN,bay:3.7}:{style:SASH,bay:3.1};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
-  else if (age==='old') win={style:SASH,bay:scheme<(p.f.area<700?.8:.34)?2.4:scheme<.8 || use==='main'?3.2:4.2};
+  else if (age==='old') win={style:SASH,bay:use==='main'?2.95:scheme<(p.f.area<700?.8:.34)?2.4:scheme<.8?3.2:4.2};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
@@ -95,7 +95,11 @@ export function campusWall(look,w) {
   const {len,y0,y1,role}=w,{use,age,wall,stone,metal}=look,R=campusRows(look,w.body,w.pitched),fields=[],trims=[],H=y1-y0;
   const alt={code:WALL.panel,colour:metal},base={code:WALL.stone,colour:stone};
   const flat=(a,b,lo,hi,skin=wall,o=0)=>{if (b-a>.02 && hi-lo>.02) fields.push({a,b,lo,hi,o,...skin});};
-  const win=(a,b,lo,hi,{style,bay}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) fields.push({a,b,lo,hi,o,...skin,style,bay,fh:R.fh});};
+  const win=(a,b,lo,hi,{style,bay}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) {
+    // A wall a hand short of its last floor still shows that floor's windows.
+    const n=Math.max(1,Math.round((hi-lo)/R.fh)),own=(hi-lo)/n;
+    fields.push({a,b,lo,hi,o,...skin,style,bay,fh:Math.abs(own-R.fh)<.35?own:R.fh});
+  }};
   const glass=(a,b,lo,hi,o=0)=>win(a,b,lo,hi,{style:CURTAIN,bay:1.5},{code:WALL.panel,colour:look.glass},o);
   const band=(lo,hi,o,colour=stone,a=0,b=len,m=false)=>trims.push({a,b,lo,hi,o,colour,metal:m});
   const cap=w.crown?Math.min(R.cap,H*.4):0,top=y1-cap;
@@ -169,9 +173,9 @@ export function campusWall(look,w) {
     // The middle of the front stands forward and rises over the cornice.
     const pw=L && len>26 && rows>1 && !w.pitched?Math.max(9.6,Math.min(16,len*.27)):0,pa=D-pw/2,pb=D+pw/2,mid=pw>0 && pa>m+3 && pb<len-m-3;
     // A public hall of one floor, or under a long pitched roof: a gabled bay of brick with a round arch about the doors.
-    const aw=3.1,at_=Math.min(5,H-(w.pitched?.55:1.35)),arch=!mid && L && rows<(w.pitched?3:2) && !look.portico && !look.greek && /^(main|library|museum)$/.test(use) && len>11 && at_>3.9 && D>aw+.6 && D<len-aw-.6;
+    const aw=3.1,at_=w.pitched?Math.max(4.3,Math.min(5,H-.55)):Math.min(5,H-1.35),arch=!mid && L && rows<(w.pitched?3:2) && !look.portico && !look.greek && /^(main|library|museum)$/.test(use) && len>11 && at_>3.9 && D>aw+.6 && D<len-aw-.6;
     if (arch) {
-      out.forward={a:D-aw,b:D+aw,o:.9,hi:y0+at_,skin:wall,gable:1.9,back:w.pitched?4.6:2.5,arch:{s:D,r:1.45,spring:2.2,stone}};
+      out.forward={a:D-aw,b:D+aw,o:.9,hi:y0+at_,skin:wall,gable:1.9,back:w.pitched?Math.min(8,4.2+Math.max(0,at_-H)*2.4):2.5,arch:{s:D,r:1.45,spring:2.2,stone}};
       for (const k of [-1,1]) flat(...(k<0?[D-aw,D-1.45]:[D+1.45,D+aw]),y0-.5,y0+2.2,wall,.9);
       flat(D-aw,D+aw,lo,hi);tall(m,D-aw);tall(D+aw,len-m);
     } else if (mid) {

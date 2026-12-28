@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
@@ -192,4 +192,18 @@ test('the fields of a wall cover it once, whatever its age and use',()=>{
     assert.ok(Math.abs(area-len*H)<len*H*.002+.05,`${age} ${use} ${scheme} ${len} ${n}: ${area.toFixed(1)} of ${(len*H).toFixed(1)}`);
     for (const f of w.fields) assert.ok(f.a>=-.01 && f.b<=len+.01 && f.hi>f.lo,'inside');
   }
+});
+
+test('a museum opens on its street, a hall of classes has a second door there',()=>{
+  const reg={ring:[[0,0],[40,0],[40,15],[0,15]]},side=(nx,nz,street)=>({nx,nz,len:20,party:0,street:street?{weight:1,d:18}:null});
+  const r=use=>({reg,front:1,campus:{use,way:{i:0,s:20,x:20,z:15,nx:0,nz:1,more:[]}},face:{sides:[side(1,0),side(0,1),side(-1,0),side(0,-1,true)]}}),m=r('museum'),c=r('class');
+  streetDoor(m);streetDoor(c);
+  assert.equal(m.front,3);assert.equal(m.campus.way.nz,-1);assert.equal(m.campus.way.z,0);assert.equal(m.campus.way.more[0].z,15);
+  assert.equal(c.front,1);assert.deepEqual(c.campus.way.more.map(q=>q.z),[0]);
+});
+
+test('a small old public hall opens through an arch in a gabled bay',()=>{
+  const brick={code:WALL.brick,colour:[.4,.2,.15]},look={use:'museum',age:'old',scheme:.5,seed:3,floors:1,fh:4.6,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:12,bay:3.2}},w=o=>campusWall(look,{len:40,y0:0,y1:5,body:5,role:'front',ground:true,crown:true,pitched:true,main:true,door:20,long:40,glassAt:null,...o});
+  assert.ok(w().forward?.arch && w().forward.gable>1);
+  assert.ok(!w({door:null}).forward && !w({len:9,door:4.5}).forward);
 });

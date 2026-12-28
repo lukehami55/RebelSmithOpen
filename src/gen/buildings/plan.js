@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,streetDoor,vaultOf,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -261,6 +261,7 @@ export function planBuildings(tile) {
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
+  for (const r of records) if (r.campus?.age && owned.has(key(r.b))) streetDoor(r);
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.

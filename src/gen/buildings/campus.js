@@ -263,6 +263,24 @@ export function walkSide(reg,paths) {
   const order=[0,1,2,3].sort((a,b)=>sum[b]-sum[a]);
   return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
 }
+/**
+ * A street along one side: museums and theatres open on it whatever walks reach them from the lawns; other halls have a second door there.
+ * r: a campus record whose sides have been read.
+ */
+export function streetDoor(r) {
+  const {campus:c,reg}=r,ring=reg.ring,own=/^(museum|arts)$/.test(c.use),sides=(r.face?.sides ?? []).map((s,i)=>({s,i})).filter(({s})=>s.street?.weight>.5 && s.street.d<(own?45:28) && s.party<s.len*.3);
+  if (!sides.length || sides.some(q=>q.i===r.front) || !own && !c.way) return;
+  const {s,i}=sides.sort((p,q)=>q.s.street.weight-p.s.street.weight || p.s.street.d-q.s.street.d)[0];
+  let best=null;
+  for (let k=0;k<ring.length;k++) {
+    const a=ring[k],b=ring[(k+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len;
+    if (len>9 && nx*s.nx+nz*s.nz>.9 && len>(best?.len ?? 0)) best={i:k,s:len/2,x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,nx,nz,len};
+  }
+  if (!best) return;
+  const {more=[],...way}=c.way ?? {};
+  if (own) {r.front=i;c.way={...best,more:c.way?[way,...more]:[]};}
+  else if ([way,...more].every(m=>Math.hypot(m.x-best.x,m.z-best.z)>9)) more.push(best);
+}
 const at=(list,k)=>list.sort((a,b)=>a-b)[Math.floor(list.length*k)];
 /** Heights in N bins of one axis: the k-th part of each, NaN where too few were seen. */
 function profile(pts,axis,lo,hi,N,k,least=3) {
