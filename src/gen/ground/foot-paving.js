@@ -163,7 +163,9 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const maskOf=k=>{const c0=Math.max(0,Math.floor(i0)-3),r0=Math.max(0,Math.floor(j0)-3),K=Math.min(C,Math.ceil(i1)+3)-c0,H=Math.min(R,Math.ceil(j1)+3)-r0,m=new Uint8Array(K*H);let any=false;
       for (let r=0;r<H;r++) for (let c=0;c<K;c++) if (make[(r+r0)*C+c+c0]===k) {m[r*K+c]=1;any=true;}
       return any?clip.offset(regionOfMask(contour(m,K,H,w+c0*STEP,n+r0*STEP,STEP)),1.1):[];};
-    let left=open;
+    // Paving out in the halo is left as it was read, and not cut at all.
+    const all=clip.rectRegion([bw-AWAY-1,bn-AWAY-1,be+AWAY+1,bs+AWAY+1]),rest=clip.subtract(open,all);
+    let left=clip.intersect(open,all);
     const beds=maskOf(5);
     if (beds.length) left=clip.dropSmall(clip.open(clip.subtract(left,beds),.8),12);
     const take=k=>{const m=maskOf(k),got=m.length?clip.dropSmall(clip.intersect(left,m),1):[];if (got.length) left=clip.subtract(left,got);return got;};
@@ -172,18 +174,17 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     let floor=clip.union(take(3),stray);
     const slab=take(4);
     // What is left over in crumbs, and in strips along the edge of a walk drawn a little narrow, goes with the floor it lies in.
-    const strips=clip.subtract(left,clip.open(left,1.4)),crumbs=clip.toPolygons(clip.subtract(left,strips)).filter(p=>Math.abs(clip.areaOf([p.outer]))<SCRAP).concat(clip.toPolygons(strips)).filter(p=> !p.outer.some(q=>driven(drive,q.X/clip.SCALE,q.Y/clip.SCALE)) && placed(place,p.outer));
+    const broad=clip.open(left,1.4),strips=clip.subtract(left,broad),crumbs=clip.toPolygons(broad).filter(p=>Math.abs(clip.areaOf([p.outer]))<SCRAP).concat(clip.toPolygons(strips)).filter(p=> !p.outer.some(q=>driven(drive,q.X/clip.SCALE,q.Y/clip.SCALE)) && placed(place,p.outer));
     if (crumbs.length) {const c=clip.polygonRegion(crumbs.map(p=>({outer:clip.fromRing(p.outer),holes:p.holes.map(clip.fromRing)})));floor=clip.union(floor,c);left=clip.subtract(left,c);}
     const feet=clip.joined(floor,...floors.brick,...floors.pavers);
     if (feet.length || slab.length || beds.length) {
       // Walks and floor meet without a crack between them.
       if (feet.length) {const skirt=clip.subtract(clip.offset(feet,.12),...cars,...streets,left,slab);whole=cutLawns(clip.dropSmall(clip.clean(clip.union(walk,feet,skirt),.01),.3),(x,z)=>soft(make,place,x,z),tile.bounds);}
-      hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],left),slab);
-      hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],left),slab);
+      hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],[...left,...rest]),slab);
+      hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],[...left,...rest]),slab);
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
     }
   }
-
   // Floors and strips of one make run a hand's breadth into one another, so that no line of concrete is left between them.
   const laid=[],inner=floors.brick.length || walks.brick.length || floors.pavers.length || walks.pavers.length?clip.intersect(whole,clip.rectRegion([tile.bounds[0]-2,tile.bounds[1]-2,tile.bounds[2]+2,tile.bounds[3]+2])):[];
   let used=[];
@@ -191,7 +192,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const parts=[...walks[finish],...floors[finish]].filter(r=>r.length);
     if (!parts.length) continue;
     const region=clip.dropSmall(clip.subtract(clip.intersect(inner,clip.offset(clip.union(...parts),.12)),used),.4);
-    if (region.length) {laid.push({finish:finish==='pavers'?'pavers-grey':finish,region});used=clip.union(used,region);}
+    if (region.length) {laid.push({finish:finish==='pavers'?'pavers-grey':finish,region});used=region;}
   }
   return {walk:whole,laid};
 }
