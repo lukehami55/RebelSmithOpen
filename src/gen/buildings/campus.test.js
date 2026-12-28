@@ -1,3 +1,4 @@
+import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd} from './campus.js';
@@ -143,4 +144,12 @@ test('stacks over a boiler house are found, tall roofs and trees are not',()=>{
   assert.equal(stacksIn(s.obs,on).length,2);
   assert.equal(stacksIn({...s.obs,tree:.4},on).length,0);
   assert.equal(stacksIn(survey(40,26,(x,z)=>x<12?26:9).obs,on).length,0);
+});
+
+test('a pale roof stays pale, and only a green one is copper',()=>{
+  const p={b:{id:'r1',kind:'university',name:'Hall'},f:{seed:3}},read={solids:[{area:900,wallMat:'',roofMat:'',wall:''}]};
+  const colour=seen=>partFinish(p,read,'plain',seen).pitched.colour,green=c=>c[1]>c[0]*1.3;
+  for (const seen of [[.7,.7,.68],[.45,.46,.47],[.25,.26,.27],[.1,.1,.1]]) assert.ok(!green(colour(seen)),`${seen} -> ${colour(seen)}`);
+  assert.ok(Math.min(...colour([.7,.7,.68]))>.5);
+  assert.ok(green(colour([.2,.36,.27])));
 });
