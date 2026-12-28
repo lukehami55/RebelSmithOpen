@@ -21,10 +21,10 @@ export const KINDS={
 // Along a street of houses: what people laid up in front of their own yard, or had laid. The shares lean on some fifty walls counted in open street
 // photographs of fifteen towns: rough stone nearly everywhere in Appalachia, the South and the Midwest's hills; stone and concrete in the Northeast; concrete,
 // painted stucco and block in California; concrete and boulders in the Northwest; brick seldom anywhere, a coping on one in seven.
-const OLD={northeast:[['stone',5.8],['concrete',2.8],['block',.8],['brick',.6]],midwest:[['stone',6.5],['concrete',1.6],['block',1.4],['brick',.5]],south:[['stone',8.4],['concrete',.8],['block',.7],['brick',.6]],
+const OLD={northeast:[['stone',5.8],['concrete',2.8],['block',.8],['brick',.4]],midwest:[['stone',6.8],['concrete',1.6],['block',1.2],['brick',.3]],south:[['stone',8.7],['concrete',.8],['block',.6],['brick',.25]],
   california:[['concrete',4],['stucco',2.6],['block',1.6],['brick',.9],['stone',.9]],northwest:[['rockery',4],['concrete',3.6],['stone',1.4],['block',1]],desert:[['block',3],['stone',3],['concrete',2],['stucco',1]]};
-const NEW={northeast:[['block',4.2],['stone',3.6],['timber',1.2],['rockery',1]],midwest:[['block',5],['stone',2.4],['timber',1.8],['rockery',.8]],south:[['block',4],['stone',3.4],['timber',1.6],['brick',.6]],
-  california:[['block',4.2],['stucco',2.4],['concrete',2],['stone',1],['timber',.6]],northwest:[['rockery',6],['block',3.4],['concrete',1],['timber',1]],desert:[['block',6],['stone',2.4],['stucco',1]]};
+const NEW={northeast:[['block',4.2],['stone',4],['concrete',.8],['timber',.5],['rockery',.6]],midwest:[['block',5],['stone',3.2],['timber',.9],['rockery',.6]],south:[['block',3.6],['stone',5],['timber',.6],['brick',.25]],
+  california:[['block',4.2],['stucco',2.4],['concrete',2.2],['stone',1],['timber',.3]],northwest:[['rockery',6],['block',3.4],['concrete',1.4],['timber',.4]],desert:[['block',6],['stone',2.4],['stucco',1]]};
 // Where the town or a road builder had it made.
 const TOWN={northeast:[['concrete',5],['stone',4.4]],midwest:[['concrete',5],['stone',4.4],['block',.6]],south:[['stone',5.5],['concrete',4]],california:[['concrete',8],['stucco',1],['block',1]],northwest:[['concrete',7.6],['stone',1.4],['block',1]],
   desert:[['concrete',6],['block',2.6],['stone',1.4]]};
