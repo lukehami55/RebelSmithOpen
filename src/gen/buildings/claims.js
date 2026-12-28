@@ -19,7 +19,9 @@ export const HUNG={lamp:[.12,.26,.12],letters:[.19,.16,.12],hose:[.2,.25,.2],dis
 const rule=kind=>RULES[kind] ?? RULES.window,NEAR=.4;
 
 export class Claims {
-  constructor() {this.wall=[];this.ground=[];}
+  constructor() {this.wall=[];this.ground=[];this.floors=[];}
+  /** Something to stand on that has no collider of its own: a slab, a ramp; from s0 to s1, o1 out from the wall, its top at y. */
+  stand(F,s0,s1,o1,y) {this.floors.push({ring:[[s0,0],[s1,0],[s1,o1],[s0,o1]].map(([s,o])=>{const q=F(s,y,o);return [q[0],q[2]];}),y1:F(s0,y,0)[1]});}
   /** Takes a rectangle of wall: s its middle, y its foot, in the frame F(s,y,out) of that wall. */
   take(kind,F,s,y,w,h) {
     const c=spot(kind,F,s,y,w,h),{before}=rule(kind);
