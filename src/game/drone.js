@@ -1,5 +1,6 @@
 // The drone's model and rotors. Flight, landing and collision: physics/flight.js.
 import * as THREE from 'three';
+import {moves} from '../render/moving.js';
 import {damp,smoothstep} from './core/math.js';
 import {createFlight} from './physics/flight.js';
 
@@ -29,6 +30,7 @@ export function createDrone({scene,world,assets}) {
   const flight=createFlight(world),s=flight.state,group=new THREE.Group(),tilt=new THREE.Group();
   group.name='Drone';group.rotation.order='YXZ';
   group.add(tilt);scene.add(group);
+  const standing=moves(group,push=>push(s.x,s.y,s.z,1.4));
   let mixer=null,rise=0,sunk=0,foot=.17,blur=null,blade=null,lamp=null,clock=0;
   const props=[],discs=[];
   assets.load('drone-cesium.glb').then(gltf=>{
@@ -103,6 +105,6 @@ export function createDrone({scene,world,assets}) {
       if (lamp) {clock=(clock+dt)%1.1;lamp.material.color.setRGB(1,.05,.03).multiplyScalar(clock<.13?9:.12);}
     },
     setVisible(v) {group.visible=v;},
-    dispose() {scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});blur?.map.dispose();},
+    dispose() {standing();scene.remove(group);group.traverse(o=>{if (o.isMesh) {o.geometry.dispose();o.material.dispose();}});blur?.map.dispose();},
   };
 }

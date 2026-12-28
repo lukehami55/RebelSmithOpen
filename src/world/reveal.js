@@ -122,11 +122,13 @@ export class Reveal {
     // It could not wait to be out of sight: what stands for it melts away (horizon.js) rather than being gone in one frame.
     if (!this.world.quick && this.world.late?.has(tile.key) && !this.unnoticed(Object.assign(tile,{askAt:0}))) tile.melting=performance.now();
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
+    const {borne}=this.world;
+    borne?.came(tile);
     tile.shown=true;
     this.world.late?.delete(tile.key);
     tile.group.visible=true;
-    for (const mesh of tile.group.children) if (!mesh.userData.packet.fade) mesh.visible=true;
-    this.world.instancer?.add(tile.key,tile.instances,tile);
+    for (const mesh of tile.group.children) if (!mesh.userData.packet.fade) mesh.visible=borne?.stands(mesh.userData.packet) ?? true;
+    this.world.instancer?.add(tile.key,borne?.of(tile) ?? tile.instances,tile);
     this.cast(tile);
     this.world.stream?.show(this.world,tile);
     if (this.world.distant) this.world.distant.dirty=true; // the far ground gives way in the same frame
@@ -136,6 +138,7 @@ export class Reveal {
     if (this.staging?.tile===tile) {this.restore(this.staging);this.staging=null;}
     tile.shown=false;tile.melting=0;
     tile.group.visible=false;
+    this.world.borne?.went(tile);
     this.world.instancer?.remove(tile.key);
     this.cast(tile);
     if (this.world.distant) this.world.distant.dirty=true;

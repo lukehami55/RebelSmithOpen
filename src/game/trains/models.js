@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {moves} from '../../render/moving.js';
 import {Model} from '../../gen/recreation/model.js';
 import {freightModels} from '../../gen/rails/freight-models.js';
 import {specs} from '../../gen/industry/spec.js';
@@ -10,6 +11,7 @@ import {cars} from './routes.js';
 export function trainModels(scene) {
   const root=new THREE.Group(),stock=new THREE.Group(),gates=new Map(),geometries=new Map();
   scene.add(root);root.add(stock);
+  const standing=moves(stock,push=>{if (fleet) for (const {body:{position:p},l} of fleet) push(p.x,p.y+2,p.z,l/2+2.5);},{wide:true});
   const metal=new THREE.MeshLambertMaterial({vertexColors:true});
   const red=new THREE.MeshBasicMaterial({color:0xff2010,toneMapped:false});
   const glass=new THREE.CircleGeometry(.106,14);
@@ -76,7 +78,7 @@ export function trainModels(scene) {
       lamp.position.set(Math.floor(time*2)%2?.42:-.42,2.35,.166);
     }
   },dispose() {
-    scene.remove(root);
+    standing();scene.remove(root);
     for (const g of [stripe,glass,metal,rolling,red,...geometries.values()]) g.dispose();
   }};
 }

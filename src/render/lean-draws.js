@@ -11,7 +11,7 @@ const ON=typeof location==='undefined' || new URLSearchParams(location.search).g
 /** Wraps renderer.renderBufferDirect. renderer.lean: {on, empty, quick, full: counts; direct, away: for render/together.js}. */
 export function leanDraws(renderer) {
   if (renderer.lean) return renderer.lean;
-  const direct=renderer.renderBufferDirect,gl=renderer.getContext(),{properties,info}=renderer,state=renderer.lean={on:ON,empty:0,quick:0,full:0,direct:full,away:()=>{away=true;}};
+  const direct=renderer.renderBufferDirect,gl=renderer.getContext(),{properties,info}=renderer,state=renderer.lean={on:ON,empty:0,quick:0,full:0,direct:full,away:()=>{away=true;},forget:letGo};
   // The vertex arrays three made for an object (a pool) or a geometry, by program, and what they were made of.
   const kept=new WeakMap();
   // worn: whose own uniforms the program holds, where kin of the material three set for it was drawn since.
@@ -91,6 +91,8 @@ export function leanDraws(renderer) {
     }
     full(camera,scene,geometry,material,object,group);
   };
+  /** Someone uses the card past three: the next draw is set up in full. Its material must be as three left it before that. */
+  function letGo() {if (last.material?.kin && last.frame===info.render.frame) wear(last.material);last.material=null;}
   /** By three. Returns the arrays it bound. */
   function full(camera,scene,geometry,material,object,group) {
     if (away) {gl.bindVertexArray(bound);away=false;}

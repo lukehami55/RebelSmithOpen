@@ -30,6 +30,9 @@ export async function loadWorld({scene,renderer,base,quality,radius,crew,begun=n
   const world=new World({scene,renderer,radius,crew});
   if (begun?.(world)) await world.awake();
   world.together=new Together({renderer,scene});
+  // What the ground keeps of the tiles about the eye is right before anything of a picture is drawn, wherever that is seen from.
+  const before=scene.onBeforeRender;
+  scene.onBeforeRender=(...a)=>{before.apply(scene,a);const at=a[2].matrixWorld.elements;world.ground?.follow?.(at[12],at[14]);};
   try {
     const [sky,textures,prototypes]=await Promise.all([
       createSky(renderer,scene,{base:base+'assets/sky/'}),

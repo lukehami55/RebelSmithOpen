@@ -3,6 +3,7 @@
 // lines hold it if it was tied, and it stays where it is left. Seen by the rest of the game as one more vehicle.
 import * as THREE from 'three';
 import {boatGeometry} from '../gen/water/prototypes.js';
+import {moves} from '../render/moving.js';
 import {bindMoorings,frozenAt,syncMoorings} from '../render/water-occupancy.js';
 import {seatOf} from './water/seats.js';
 import {hullOverlap} from './water/hulls.js';
@@ -23,6 +24,10 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
   let active=null,serial=0,life=null;
   const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),p=new THREE.Vector3(),s=new THREE.Vector3(),color=new THREE.Color(),none=new THREE.Matrix4().makeScale(0,0,0);
 
+  // Their shadows go with them in the far maps too.
+  const float=new THREE.Group();
+  float.name='Boats';scene.add(float);
+  const afloat=moves(float,push=>{for (const b of boats) push(b.state.x,b.state.y+b.look.box.max.y*.5,b.state.z,b.spec.length*.75+b.look.box.max.y*.5);},{wide:true});
   // One instanced mesh per kind, so a boat costs a slot and not a draw.
   function pool(kind) {
     if (pools.has(kind)) return pools.get(kind);
@@ -36,7 +41,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(CAP*3).fill(1),3);
       for (let k=0;k<CAP;k++) mesh.setMatrixAt(k,none);
       Object.assign(mesh,{frustumCulled:false,castShadow:part.castShadow!==false,receiveShadow:true,count:0,name:kind,renderOrder:part.renderOrder ?? 0});
-      scene.add(mesh);
+      float.add(mesh);
       return mesh;
     });
     const box=new THREE.Box3();
@@ -270,7 +275,7 @@ export function createBoats({scene,world,effects,events,kit=NO_KIT,actors,camera
       for (const b of boats) if (b.state.x>w && b.state.x<es && b.state.z>n && b.state.z<so) b.settle();
     },
     reset() {active=null;for (const b of [...boats]) free(b);},
-    dispose() {unbind();for (const entry of pools.values()) for (const mesh of entry.meshes) {scene.remove(mesh);mesh.geometry.dispose();mesh.dispose();}},
+    dispose() {unbind();afloat();scene.remove(float);for (const entry of pools.values()) for (const mesh of entry.meshes) {mesh.geometry.dispose();mesh.dispose();}},
   };
   /** Hand what a collision did to a body back to whatever it stands for. */
   function give(o,dx,dz,dvx,dvz,dw) {

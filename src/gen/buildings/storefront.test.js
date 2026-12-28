@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {shopOpening,letteredAwning} from './storefront.js';
+import {shopOpening,letteredAwning,shopSign,storeAnchor} from './storefront.js';
 import {Sink} from './mesh.js';
 import {stripForm,walkRing,DEPTH} from './stripfront.js';
 import {ringEdges} from './flat.js';
@@ -64,4 +64,19 @@ test('a name on an awning lies on the cloth, whatever the awning is shaped like'
       if (u>=0 && v>=0 && u+v<=1) assert.ok(o>a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]),`shape ${shape}: a letter under the cloth`);
     }
   }
+});
+
+test('a recorded wide discount anchor carries a large wall name above the glass',()=>{
+  const t={brand:'dollartree',text:'Discount',place:{category:'discount_store'}};
+  const sink=new Sink(),F=(s,y,o=0)=>[s,y,o];
+  const sign=shopSign(sink,F,{s0:0,s1:24,head:3,y1:7.4,y0:0,t,seed:6,trim:[.5,.5,.5],wall:[.6,.6,.6]});
+  assert.equal(sign.cover,'');
+  assert.equal(sink.signs.length,1);
+  const {kind,c}=sink.signs[0];
+  assert.equal(kind,'wall');
+  assert.ok(c[0][1]>3 && c[2][1]<7.4 && c[2][1]-c[0][1]>2.5);
+  assert.ok(c[0][0]>0 && c[1][0]<24);
+  assert.ok(!storeAnchor(t,6));
+  assert.ok(!storeAnchor({...t,trade:true},24));
+  assert.ok(!storeAnchor({text:'Bites',place:{category:'cafe'}},24));
 });
