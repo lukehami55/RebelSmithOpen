@@ -15,7 +15,7 @@ import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
 import {createGrid,distanceTo,fillPolygon,fillRegion} from './raster.js';
 
-const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LEAD=90;
+const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LONE=400,LEAD=90;
 const PUBLIC=/^(university|college|hospital|townhall|town_hall|city_hall|courthouse|library|museum|theatre|theater|arts_centre|civic|government|public|capitol)$/;
 const LAID=/brick|sett|paving_stones|pavers|cobble/,RED={red:.052,warm:.15},SURE={red:.075,warm:.17},TAN=2.7;
 
@@ -169,7 +169,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const beds=maskOf(5);
     if (beds.length) left=clip.dropSmall(clip.open(clip.subtract(left,beds),.8),12);
     const take=k=>{const m=maskOf(k),got=m.length?clip.dropSmall(clip.intersect(left,m),1):[];if (got.length) left=clip.subtract(left,got);return got;};
-    const brick=take(1),patch=clip.dropSmall(clip.open(brick,1.5),40),stray=clip.subtract(brick,patch);
+    // Where no walk is of brick a square of it is large (as read, with the window about it); a small red patch is fallen leaves, a bed or sand in the picture.
+    const brick=take(1),patch=clip.dropSmall(clip.open(brick,1.5),bricked || walks.brick.length?40:LONE),stray=clip.subtract(brick,patch);
     floors.brick.push(patch);floors.pavers.push(take(2));
     let floor=clip.union(take(3),stray);
     const slab=take(4);

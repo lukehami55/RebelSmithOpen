@@ -98,3 +98,9 @@ test('a campus with a lot and no unmapped paving keeps its walks as they are',()
   const {tile,given}=site(()=>PALE);
   for (const hard of [null,{asphalt:[],concrete:[],all:[]}]) assert.equal(area(footPaving(tile,{...given,hard}).walk),area(given.walk));
 });
+
+test('a small red patch alone in a pale square is leaves, not brick',()=>{
+  const {tile,given}=site((x,z)=>x>62 && x<72 && z>40 && z<50?BRICK:PALE),out=footPaving(tile,given);
+  assert.equal(out.laid.length,0);
+  assert.ok(area(clip.intersect(out.walk,region(62,40,72,50)))>95);
+});
