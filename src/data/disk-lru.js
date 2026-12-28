@@ -26,26 +26,34 @@ export class DiskLRU {
     });
   }
 
+  // Any number of readers at once, in every worker: a read asks for nothing but the entry itself. That it was used is
+  // written down beside it, in the index alone, which no reader waits for. (In one transaction with the read it had the
+  // fifty tiles of a second visit come off the disk one after another.)
   async get(key) {
     const db=await this.open();
     if (!db) return;
     return new Promise(resolve=>{
-      const tx=db.transaction(['data','usage'],'readwrite');
-      const usage=tx.objectStore('usage'),entry=usage.get(key);
-      let value;
-      tx.oncomplete=()=>resolve(value);
+      const tx=db.transaction('data'),data=tx.objectStore('data').get(key);
+      tx.oncomplete=()=>{
+        if (data.result!==undefined) this.touch(db,key);
+        resolve(data.result);
+      };
       tx.onabort=()=>resolve();
+    }).catch(()=>undefined);
+  }
+  touch(db,key) {
+    try {
+      const usage=db.transaction('usage','readwrite').objectStore('usage'),entry=usage.get(key);
       entry.onsuccess=()=>{
-        if (!entry.result) return;
-        const totals=usage.get(''),data=tx.objectStore('data').get(key);
+        if (!entry.result) return; // let go of since
+        const totals=usage.get('');
         totals.onsuccess=()=>{
           const state=totals.result;
           usage.put({...entry.result,at:++state.clock},key);
           usage.put(state,'');
         };
-        data.onsuccess=()=>{value=data.result;};
       };
-    }).catch(()=>undefined);
+    } catch {/* closed: a read without a trace */}
   }
 
   // Synchronous snapshot: the caller can transfer its buffers immediately
