@@ -23,7 +23,7 @@ export function createRetention(wreck,effects) {
   // so use the actual geometry bounds, retained even after upload.
   function distant(f,n) {
     const h=f.handle;
-    if (!h.done || !h.baked || !h.meshes.length) return false;
+    if (!h.done || !h.baked && !h.aloft?.length || !h.meshes.length) return false;
     if (!f.box) {
       const box=new Box3();
       for (const m of h.meshes) {

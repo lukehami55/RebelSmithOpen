@@ -102,7 +102,7 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
 }
 
 export function createShells(world) {
-  const patches=new Map(),byPacket=new WeakMap(); // `${tile}|${id}|${source material}`
+  const patches=new Map(),byPacket=new WeakMap(),stubs=new WeakMap(); // `${tile}|${id}|${source material}`
   const of=(tile,id)=>{const out=[];for (const p of patches.values()) if (p.key===tile.key && p.id===id) out.push(p);return out;};
   function patchFor(tile,id,source,piece,options={}) {
     const name=`${tile.key}|${id}|${options.name ?? source.userData.packet.material}${source?.uuid ?? ''}`;
@@ -158,7 +158,12 @@ export function createShells(world) {
       const all=lift(packet,list);
       if (small) { // whole fittings, by their middle
         const gone=list.filter((t,k)=>{const S=all.stride,d=all.data,o=k*3*S;return inside(solids,(d[o]+d[o+S]+d[o+S*2])/3,(d[o+1]+d[o+S+1]+d[o+S*2+1])/3,(d[o+2]+d[o+S+2]+d[o+S*2+2])/3);});
-        if (gone.length) {fallen.push(lift(packet,gone));jobs.push({mesh,packet,gone,kept:null});}
+        // What runs on past the blow (a gutter, a rail, a cornice) is cut at it: taken or left by its middle it hung in the air. Close
+        // detail comes and goes (world/near.js) and is cut again each time; what is left of its runs stays in the patch, laid there once.
+        const D=all.data,S=all.stride,far=(k,a,b)=>(D[(k*3+a)*S]-D[(k*3+b)*S])**2+(D[(k*3+a)*S+1]-D[(k*3+b)*S+1])**2+(D[(k*3+a)*S+2]-D[(k*3+b)*S+2])**2>1.7;
+        const long=list.filter((t,k)=>far(k,0,1) || far(k,1,2) || far(k,2,0)),runs=new Set(long),short=gone.filter(t=>!runs.has(t));
+        if (short.length) {fallen.push(lift(packet,short));jobs.push({mesh,packet,gone:short,kept:null});}
+        if (long.length) {const r=yield* carving(lift(packet,long),solids,{rims:false,every:250});if (r.inside.count) {fallen.push(r.inside);jobs.push({mesh,packet,gone:long,kept:r.outside,once:Boolean(packet.fade)});}}
         yield;
         continue;
       }
@@ -187,6 +192,7 @@ export function createShells(world) {
           onGone?.(j.packet,live);
           const range=collapse(j.packet,live);
           if (range) {const index=j.mesh.geometry.index;index.addUpdateRange(range[0],range[1]-range[0]);index.needsUpdate=true;}
+          if (j.once) {let laid=stubs.get(solids);if (!laid) stubs.set(solids,laid=new WeakSet());if (laid.has(j.packet)) continue;laid.add(j.packet);}
           if (j.kept?.count) patchFor(tile,id ?? 'loose',j.mesh,j.kept).append(j.kept);
         }
       }};
@@ -258,17 +264,17 @@ export function createShells(world) {
   return {
     of,patchFor,ownTriangles,openings,facadePanes,cutting,remove,
     cut:(tile,id,solids,options)=>now(cutting(tile,id,solids,options)),
-    /** All that is left of a thing in its patches, as loose pieces; they go. */
-    strip(tile,id) {
+    /** All that is left of a thing in its patches, as loose pieces; the patches stay in the picture until drop(). */
+    left(tile,id) {
       const out=[];
-      for (const [name,p] of patches) {
-        if (p.key!==tile.key || p.id!==id) continue;
-        const list=ownTriangles(p.packet,id);
-        if (list.length) out.push(lift(p.packet,list));
-        p.dispose();patches.delete(name);
-      }
+      for (const p of patches.values()) if (p.key===tile.key && p.id===id) {const list=ownTriangles(p.packet,id);if (list.length) out.push(lift(p.packet,list));}
       return out;
     },
+    drop(tile,id) {for (const [name,p] of patches) if (p.key===tile.key && p.id===id) {p.dispose();patches.delete(name);}},
+    /** Not solid while the ground beneath is read, as if it were gone; still in the picture. */
+    hush(tile,id,on) {for (const p of patches.values()) if (p.key===tile.key && p.id===id) p.body.count=on?0:p.packet.parts[0].count;},
+    /** Both at once. */
+    strip(tile,id) {const out=this.left(tile,id);this.drop(tile,id);return out;},
     forget(key) {for (const [k,p] of patches) if (p.key===key) {p.body.count=0;patches.delete(k);}},
     reset() {for (const p of patches.values()) p.dispose();patches.clear();},
     get list() {return patches;},

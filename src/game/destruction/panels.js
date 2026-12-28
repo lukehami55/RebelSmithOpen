@@ -8,16 +8,19 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=a=>{const l=Math.hypot(...a) || 1;return [a[0]/l,a[1]/l,a[2]/l];};
 
+const D=new Float64Array(64);
 /** Keep the part of a polygon where f(v)<=0. */
 function clip(poly,f) {
-  const d=poly.map(f);
-  if (d.every(v=>v<=1e-5)) return poly;
-  if (d.every(v=>v>=-1e-5)) return null;
+  const n=poly.length;
+  let above=false,under=false;
+  for (let k=0;k<n;k++) {const v=D[k]=f(poly[k]);if (v>1e-5) above=true;if (v<-1e-5) under=true;}
+  if (!above) return poly;
+  if (!under) return null;
   const out=[];
-  for (let k=0;k<poly.length;k++) {
-    const a=poly[k],b=poly[(k+1)%poly.length],u=d[k],v=d[(k+1)%poly.length];
+  for (let k=0;k<n;k++) {
+    const e=k+1<n?k+1:0,a=poly[k],u=D[k],v=D[e];
     if (u<=0) out.push(a);
-    if ((u<=0)!==(v<=0)) {const s=u/(u-v),m=new Float32Array(a.length);for (let i=0;i<m.length;i++) m[i]=a[i]+(b[i]-a[i])*s;out.push(m);}
+    if ((u<=0)!==(v<=0)) {const b=poly[e],s=u/(u-v),m=new Float32Array(a.length);for (let i=0;i<m.length;i++) m[i]=a[i]+(b[i]-a[i])*s;out.push(m);}
   }
   return out.length>2?out:null;
 }
@@ -44,10 +47,10 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
   };
   const edge=(k,salt)=>(k+(hash(k,salt,seed)-.5)*.5)*cell,tilt=(k,salt)=>(hash(k,salt+5,seed)-.5)*.5;
   for (const piece of pieces) {
-    const S=piece.stride,D=piece.data;
+    const S=piece.stride,data=piece.data;
     for (let t=0;t<piece.count && count<limit;t+=3) {
       if (t%600===0) yield;
-      const tri=[0,1,2].map(k=>D.subarray((t+k)*S,(t+k+1)*S)),[a,b,c]=tri,n=cross([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[c[0]-a[0],c[1]-a[1],c[2]-a[2]]),area=Math.hypot(...n)/2;
+      const a=data.subarray(t*S,(t+1)*S),b=data.subarray((t+1)*S,(t+2)*S),c=data.subarray((t+2)*S,(t+3)*S),tri=[a,b,c],n=cross([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[c[0]-a[0],c[1]-a[1],c[2]-a[2]]),area=Math.hypot(...n)/2;
       if (area<1e-6) continue;
       const long=Math.max(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),Math.hypot(b[0]-c[0],b[1]-c[1],b[2]-c[2]),Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2])),mid=[(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3];
       // A thin strip is trim whatever its length: cut it across, not into the wall's panels.

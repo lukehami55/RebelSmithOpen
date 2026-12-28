@@ -58,8 +58,8 @@ test('overlapping falls keep distinct poses and shadows until baked, even beyond
     m.onBeforeCompile(shader);
     return shader.uniforms.uPieces.value;
   };
-  const a=add(16384,8),b=add(17000,19),c=add(1,27);
-  assert.deepEqual([a.count,b.count,c.count],[16384,17000,1]);
+  const a=add(8192,8),b=add(17000,19),c=add(1,27);
+  assert.deepEqual([a.count,b.count,c.count],[8192,17000,1]);
   const texture=h=>map(h.meshes[0].material),overflow=texture(b);
   assert.notEqual(texture(a),overflow);
   assert.equal(texture(c),overflow);
@@ -67,7 +67,7 @@ test('overlapping falls keep distinct poses and shadows until baked, even beyond
   overflow.addEventListener('dispose',()=>disposed++);
   for (const [h,x] of [[a,8],[b,19],[c,27]]) {
     assert.equal(map(h.meshes[0].customDepthMaterial),texture(h));
-    assert.equal(texture(h).image.data[h.at*16+4],x);
+    assert.equal(texture(h).image.data[h.at*24+4],x);
     assert.equal(h.meshes[0].geometry.attributes.aPiece.array.at(-1),h.at+h.count-1);
   }
   c.remove();c.remove();
