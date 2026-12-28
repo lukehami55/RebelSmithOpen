@@ -30,6 +30,8 @@ const NEW={northeast:[['block',4.2],['stone',4],['concrete',.8],['timber',.5],['
 const TOWN={northeast:[['concrete',5],['stone',4.4]],midwest:[['stone',6],['concrete',4],['block',.4]],south:[['stone',8],['concrete',2]],california:[['concrete',8],['stucco',1],['block',1]],northwest:[['concrete',7.6],['stone',1.4],['block',1]],
   desert:[['concrete',6],['block',2.6],['stone',1.4]]};
 const GROUP={florida:'south',texas:'south',southeast:'south',plains:'midwest',mountain:'northwest',highdesert:'desert',alaska:'northwest',hawaii:'california'};
+// The counts are of streets, whatever year their houses are of: only a recent street has another mixture.
+const RECENT=1975;
 // Ivy or another climber over it, and where none grows by itself.
 const IVY=.12,DRY=new Set(['desert']);
 const TOP={timber:1.5,brick:2.2,block:2.6,stucco:3,concrete:1.5,rockery:2.4};
@@ -39,7 +41,7 @@ const TOP={timber:1.5,brick:2.2,block:2.6,stucco:3,concrete:1.5,rockery:2.4};
  * stands on, whose walls are of one kind and colour; lot.back: no street sees it.
  */
 export function wallOf({lot,rise,use,biome,tags}) {
-  const [a,b]=lot.seed,random=rng((Math.round(a)*73856093 ^ Math.round(b)*19349663 ^ 0x5bd1)>>>0),own=lot.face===undefined?random:rng(lot.face),group=GROUP[biome] ?? biome,town=lot.road && (use==='under' || !lot.home),by=town?TOWN:lot.year<1955?OLD:NEW,table=(by[group] ?? by.midwest).filter(([k])=>k!=='timber' || lot.back);
+  const [a,b]=lot.seed,random=rng((Math.round(a)*73856093 ^ Math.round(b)*19349663 ^ 0x5bd1)>>>0),own=lot.face===undefined?random:rng(lot.face),group=GROUP[biome] ?? biome,town=lot.road && (use==='under' || !lot.home),by=town?TOWN:lot.year<(lot.face===undefined?1955:RECENT)?OLD:NEW,table=(by[group] ?? by.midwest).filter(([k])=>k!=='timber' || lot.back);
   const said=/brick/.test(tags?.material ?? '')?'brick':/stone|rock|gabion/.test(tags?.material ?? tags?.wall ?? '')?'stone':/block/.test(tags?.material ?? '')?'block':/wood|timber/.test(tags?.material ?? '')?'timber':/concrete/.test(tags?.material ?? '')?'concrete':null;
   let kind=said ?? weighted(own,table);
   // Too high for its kind: what holds more, as the region has it. (Concrete holds any height along a street.)
