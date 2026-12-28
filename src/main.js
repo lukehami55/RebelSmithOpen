@@ -634,7 +634,8 @@ const first=createFirstPicture(world.together,renderer.getContext());
 let piecedAt=0,oncedAt=0,toLink=0,heldBack=0;
 const way={link:0,send:0,card:0,piece:0,grass:0,programs:0}; // for tools: frames each part took once the place stood, and the programs there were then
 function rehearse(now) {
-  if (!arriveAt || now-piecedAt<120 || first.busy) return;
+  // (Asked in every frame: how long the card took says how much it gets next.)
+  if (first.busy || !arriveAt || now-piecedAt<120) return;
   const once=now-oncedAt>3000;
   if (!once && !world.together.unsent) return;
   piecedAt=now;

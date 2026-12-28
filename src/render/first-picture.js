@@ -8,8 +8,9 @@ const STUCK=3000,ASKED=30; // a card that has said nothing after so many ms and 
 
 /** How much to do at a time: half as much after a slow turn, twice as much after a quick one. Where half as much hardly took less, the machine
  *  is busy with something else, and small pieces only make it many slow ones: then four times as much. A first start, for which the driver makes
- *  every shader, comes down to one or two kinds a turn; a busy evening goes up to dozens. */
-export function createPace(start,least,most) {
+ *  every shader, comes down to one or two kinds a turn; a busy evening goes up to dozens. easy: how far quick turns alone lead: after some cheap
+ *  kinds may come dear ones. */
+export function createPace(start,least,most,easy=most) {
   let n=start,before=0;
   return {
     get n() {return n;},
@@ -19,7 +20,7 @@ export function createPace(start,least,most) {
         const vain=before && cost>before*GAIN;
         before=vain || n<=least?0:cost;
         n=vain?n*4:n/2;
-      } else {before=0;if (quick) n*=2;}
+      } else {before=0;if (quick) n=Math.min(easy,n*2);}
       n=Math.max(least,Math.min(most,n));
     },
   };
@@ -30,7 +31,7 @@ export function createPace(start,least,most) {
  *  frame, which on a slow machine is long whatever the piece. */
 export function createFirstPicture(together,gl=null) {
   let most=0,same=0,fence=null,since=0,polls=0,script=0,kind=false;
-  const share=createPace(8e6,LEAST,MOST),few=createPace(4,1,64);
+  const share=createPace(8e6,LEAST,MOST),few=createPace(4,1,64,16);
   const mark=()=>{if (!gl) {measure(0);return;} fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();since=performance.now();polls=0;};
   function measure(card) {
     first.stats.slowest=Math.max(first.stats.slowest,Math.round(card));

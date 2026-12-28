@@ -48,6 +48,11 @@ test('a driver that takes long over every kind gets one or two at a time',()=>{
   for (let left=290;left>0;turns++) {const n=Math.min(left,Math.round(pace.n)),ms=8+55*n;worst=Math.max(worst,ms);left-=n;pace.after(ms/90,ms<50);}
   assert.ok(worst<300,`${worst}`);assert.ok(turns<=290);
 });
+test('quick turns alone do not lead to a turn that would be long for dear kinds',()=>{
+  const pace=createPace(4,1,64,16);
+  for (let k=0;k<9;k++) pace.after(.1,true);
+  assert.equal(pace.n,16);
+});
 test('a busy machine, slow whatever it is given, gets more at a time',()=>{
   const pace=createPace(4,1,64);let turns=0;
   for (let left=290;left>0;turns++) {const n=Math.min(left,Math.round(pace.n));left-=n;pace.after((280+n)/90,false);}
