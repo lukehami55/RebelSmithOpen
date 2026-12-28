@@ -671,11 +671,14 @@ function piece(once) {
 function finish(now) {
   if (!warmed) {
     game.fleet.prime?.();prepareWith(view,scene,camera,calm);
-    warmed={at:now,spent:0,sent:false,once:false,done:false,pieces:0};
+    warmed={at:now,spent:0,all:0,made:'',sent:false,once:false,done:false};
     for (const k in way) way[k]=0;
   }
-  // A driver that never reports must not keep the player waiting. (Time in which the page was out of sight does not count.)
-  const gone=Math.min(1000,now-warmed.at),late=(warmed.spent+=gone)>25000;
+  // A driver that never reports must not keep the player waiting; one that is slow, but gets on, may take its time: all at once it would
+  // take as long and stop the picture. (Time in which the page was out of sight does not count.)
+  const gone=Math.min(1000,now-warmed.at),made=[linking,first.stats.slices,first.stats.pieces,grass.stats.fresh].join();
+  if (made!==warmed.made) {warmed.made=made;warmed.spent=0;}
+  const late=(warmed.spent+=gone)>15000 || (warmed.all+=gone)>90000;
   warmed.at=now;
   linking=prepareLoading(LINKS*4,12);
   const left=linking+prepareState().waiting;
@@ -684,7 +687,6 @@ function finish(now) {
   if (!warmed.sent && !(warmed.sent=view.send(14))) {way.send++;return false;}
   if (!arriveAt) return true;
   way.programs=renderer.info.programs.length;
-  first.hurried=(warmed.pieces+=gone)>first.LIMIT;
   // While the card is at it the ground about the first view is read for its grass: that is the page's own work.
   if (first.busy && !late) {way.card++;grass.update(camera,time.value,false,6);return false;}
   if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
