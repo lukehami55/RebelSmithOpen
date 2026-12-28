@@ -55,6 +55,7 @@ import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 import {confirmedGone} from './absence.js';
+import {beside} from './claims.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
@@ -750,7 +751,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     } else if (!p.flat) p.design=designHouse(o);
     if (kind==='house' && !p.design) {
       const e=p.flat && entryOf(o);
-      if (e) {p.ringDoor=worldAnchor(p,e.door);if (e.garage) p.ringGarage={...worldAnchor(p,e.garage),width:e.garage.w};}
+      if (e) {p.ringDoor=worldAnchor(p,e.door);if (e.garage) p.ringGarage={...worldAnchor(p,e.garage),width:Math.min(4.88,e.garage.w)};settleRing(p);}
       else ringEntry(p,rng((f.seed^0x3c6e)>>>0),hint);
     }
     else if ((kind==='rowhouse' || kind==='tripledecker') && !p.design) {
@@ -889,6 +890,27 @@ export function sideAnchor(p,side) {
   const [x,z]=f.world(...best.m),[dx,dz]=f.dir(...best.n);
   return {x,z,dirX:dx,dirZ:dz,run:best.l};
 }
+/** Door and garage chosen on the wings of a house that is built from its outline: each onto the stretch of outline it belongs to. */
+function settleRing(p) {
+  const edges=ringEdges(p.reg.ring,p),place=(o,w)=>{
+    let best=null;
+    for (const e of edges) {
+      if (e.nx*o.dirX+e.nz*o.dirZ<.9 || e.len<w+.4) continue;
+      const s=Math.max(w/2+.2,Math.min(e.len-w/2-.2,(o.x-e.b[0])*e.rx+(o.z-e.b[1])*e.rz)),[x,z]=e.at(s),d=Math.hypot(x-o.x,z-o.z);
+      if (!best || d<best.d) best={e,s,d};
+    }
+    return best;
+  },on=(e,s)=>{const [x,z]=e.at(s);return {x,z,dirX:e.nx,dirZ:e.nz};};
+  let G=p.ringGarage,g=G && place(G,G.width),width=G?.width;
+  if (G && (!g || g.d>2) && width>2.74) {const one=place(G,2.74);if (one && (!g || one.d<g.d-1)) {g=one;width=2.74;}}
+  if (g?.d>5) g=null;
+  const d=place(p.ringDoor,.96);
+  if (d) {
+    if (g && g.e===d.e) {const q=beside(0,d.e.len,{s:g.s,w:width},d.s);d.s=q.s;if (q.garage) {g.s=q.garage.s;width=q.garage.w;} else g=null;}
+    p.ringDoor=on(d.e,d.s);
+  }
+  p.ringGarage=g?{...on(g.e,g.s),width}:undefined;
+}
 /** Door and garage of a house without wings: both on its main street wall. */
 function ringEntry(p,random,hint) {
   const a=sideAnchor(p,p.front),rx=a.dirZ,rz=-a.dirX,flip=random()<.5?1:-1;
@@ -898,13 +920,16 @@ function ringEntry(p,random,hint) {
     if (h) {
       const width=singleLane(hint)?2.74:4.88;
       const s=bayCentre(a.run,width,h.s+a.run/2,true)-a.run/2;
-      p.ringGarage={...at(s),width};
-      p.ringDoor=at(s-Math.sign(s || 1)*Math.min(width/2+2,a.run/2+Math.abs(s)-1.2));
+      pair(s,width,s-Math.sign(s || 1)*Math.min(width/2+2,a.run/2+Math.abs(s)-1.2));
       return;
     }
-    p.ringGarage={...at(flip*(a.run/2-3.15)),width:4.88};
-    p.ringDoor=at(-flip*Math.min(a.run*.14,2.2)+flip*(a.run<10?-.6:0));
+    pair(flip*(a.run/2-3.15),4.88,-flip*Math.min(a.run*.14,2.2)+flip*(a.run<10?-.6:0));
   } else p.ringDoor=at(flip*a.run*.12);
+  function pair(g,w,door) {
+    const e=beside(-a.run/2,a.run/2,{s:g,w},door);
+    p.ringDoor=at(e.s);
+    if (e.garage) p.ringGarage={...at(e.garage.s),width:e.garage.w};
+  }
 }
 function doorOf(p) {
   if (p.ringDoor) return p.ringDoor;

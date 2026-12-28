@@ -302,7 +302,11 @@ export function rearDeck(sink,{place,tile,face,s,y,floor,grade,style,random,regi
   const F=place.face(face.line),l=face.line,w=3+random()*2.2;
   let a=Math.max(q.s0+.1,s-w*(.35+random()*.3)),b=Math.min(q.s1-.05,a+w);
   a=Math.max(q.s0+.1,Math.min(a,b-2));
-  const depth=2.6+random()*1.1,g=Math.min(grade(face,a,depth),grade(face,b,depth)),gn=grade(face,s,.6);
+  const depth=2.6+random()*1.1;
+  // Off the way of a garage beside it.
+  while (a<s-1 && sink.claims?.way(F,a,s,depth,y,s)) a+=.1;
+  while (b>s+1 && sink.claims?.way(F,s,b,depth,y,s)) b-=.1;
+  const g=Math.min(grade(face,a,depth),grade(face,b,depth)),gn=grade(face,s,.6);
   const [wx,wz]=place.frame.world(l.u+l.ru*s,l.v+l.rv*s),[dx,dz]=place.frame.dir(l.nu,l.nv);
   if (neighbourClearance(ctx,id,wx,wz,dx,dz,depth+1)<depth+.6) return;
   const drop=y-Math.max(gn,g);
