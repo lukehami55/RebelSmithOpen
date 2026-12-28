@@ -99,12 +99,15 @@ export class PacketCache {
     // At speed, keep the beginning of a journey for the return trip only
     // while the sender is idle and the store has room. Never churn the LRU.
     const spare=Math.hypot(player.vx,player.vz)>=FAST;
-    if (!db || !release || !this.port || (spare && (this.pending || this.full)) || !completePacket(packet)) {
+    const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
+    // For the tools: why it is not kept, or nothing.
+    const why=!db?'no store or no school cell':!release?'no release':!this.port?'no writer':spare && (this.pending || this.full)?'at speed':!completePacket(packet)?'lacks something':
+      this.pending+size>WRITE_BUDGET?'writer behind':'';
+    if (packet.work) packet.work.unkept=why;
+    if (why) {
       postMessage(packet,buffers);
       return;
     }
-    const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
-    if (this.pending+size>WRITE_BUDGET) {postMessage(packet,buffers);return;}
 
     // Only a cache candidate needs two owners. Give the page an independent
     // copy first (it can restore destroyed objects), then transfer the original
