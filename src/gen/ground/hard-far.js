@@ -19,7 +19,7 @@ const REACH=11,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,LEAST=500,TO
  *  cleaned by the rules of the near tiles, so that a yard keeps its outline when its tile comes; only their finest scraps are left out. */
 export function farHard(tile,bounds,{taken,shade,fine=true}) {
   // The coarse mosaic says nothing finer than four metres.
-  const STEP=fine?2:4,AREA=fine?8:4,area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),street=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
+  const STEP=fine?2:4,AREA=8,area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),street=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
   for (const b of tile.vectors.nearBuildings) {fillPolygon(grid,[b.outer],1);fillPolygon(pave,[b.outer],1);}
   // The patch's own marks are 4 m wide: asked once for two cells by two.
   for (let r=0,q=fine?2:1;r<rows;r+=q) for (let c=0;c<cols;c+=q) {const o=r*cols+c,t=taken(w+(c+q/2)*STEP,n+(r+q/2)*STEP);if (t) for (const k of fine?[o,o+1,o+cols,o+cols+1]:[o]) {grid.data[k]=1;if (t>1) pave.data[k]=1;if (t===3) street.data[k]=1;}}
@@ -44,28 +44,39 @@ export function farHard(tile,bounds,{taken,shade,fine=true}) {
     if (f[0]>.4) green[i]=1;
     if (score[i]>SOME) {const m=makeScores(f);for (let k=0;k<m.length;k++) makes[k][i]=m[k];}
   }
-  const s1=boxSum(score,cols,rows,1),n1=boxSum(seen,cols,rows,1),s3=boxSum(score,cols,rows,AREA/2),n3=boxSum(seen,cols,rows,AREA/2),p=new Float32Array(size);
-  for (let o=0;o<size;o++) p[o]=!fine && seen[o]?(score[o]+s1[o]/n1[o])/2:n1[o]>2?s1[o]/n1[o]:n3[o]>6?s3[o]/n3[o]:0;
-  const open=new Uint8Array(size),sure=new Uint8Array(size),mask=new Uint8Array(size),work=new Uint8Array(size),kept=new Uint8Array(size);
-  let any=false;
-  for (let o=0;o<size;o++) if (!grid.data[o] && !never.data[o]) {open[o]=1;if (p[o]>SURE) {sure[o]=1;any=true;}}
-  if (!any) return null;
-  // Grown through the doubtful, the narrow let go, gaps shut in by it and by lots closed (hard.js).
-  const near=far(sure,1);
-  for (let o=0;o<size;o++) {if (open[o] && (sure[o] || p[o]>SOME && near[o]<7)) mask[o]=1;work[o]=mask[o] | pave.data[o];}
-  const inside=far(work,0);
-  for (let o=0;o<size;o++) work[o]=inside[o]>NARROW?1:0;
-  const spread=far(work,1);
-  for (let o=0;o<size;o++) {if (mask[o] && spread[o]<NARROW+2) kept[o]=1;work[o]=kept[o] || pave.data[o] && !street.data[o]?1:0;}
-  const beyond=far(work,1);
-  for (let o=0;o<size;o++) work[o]=beyond[o]<GAP?1:0;
-  const back=far(work,0);
-  for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && back[o]>=GAP && (p[o]>.08 || !seen[o])) kept[o]=1;
-  const toKept=far(kept,1);
-  for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && toKept[o]+toPave[o]<SLIVER) kept[o]=1;
-  if (street.data.includes(1)) beyondVerge(kept,o=>sureAt[o]>0,far(street.data,1),m=>far(m,1),m=>boxSum(Float32Array.from(m),cols,rows,AREA));
-  believable(kept,o=>sureAt[o]>0,toPave,p,cols,rows);
-  let region=clip.dropSmall(clip.union(contour(kept,cols,rows,w,n,STEP)),LEAST);
+  const work=new Uint8Array(size);
+  const kept=new Uint8Array(size);
+  if (!fine) {
+    // For somebody who waits, only what is broad and beyond doubt.
+    for (let i=0;i<size;i++) work[i]=score[i]>=.66 || pave.data[i]?1:0;
+    const inside=far(work,0);
+    for (let i=0;i<size;i++) work[i]=inside[i]>6?1:0;
+    const near=far(work,1);
+    for (let i=0;i<size;i++) if (score[i]>=.66 && near[i]<8) kept[i]=1;
+  } else {
+    const s1=boxSum(score,cols,rows,1),n1=boxSum(seen,cols,rows,1),s3=boxSum(score,cols,rows,4),n3=boxSum(seen,cols,rows,4),p=new Float32Array(size);
+    for (let o=0;o<size;o++) p[o]=n1[o]>2?s1[o]/n1[o]:n3[o]>6?s3[o]/n3[o]:0;
+    const open=new Uint8Array(size),sure=new Uint8Array(size),mask=new Uint8Array(size);
+    let any=false;
+    for (let o=0;o<size;o++) if (!grid.data[o] && !never.data[o]) {open[o]=1;if (p[o]>SURE) {sure[o]=1;any=true;}}
+    if (!any) return null;
+    // Grown through the doubtful, the narrow let go, gaps shut in by it and by lots closed (hard.js).
+    const near=far(sure,1);
+    for (let o=0;o<size;o++) {if (open[o] && (sure[o] || p[o]>SOME && near[o]<7)) mask[o]=1;work[o]=mask[o] | pave.data[o];}
+    const inside=far(work,0);
+    for (let o=0;o<size;o++) work[o]=inside[o]>NARROW?1:0;
+    const spread=far(work,1);
+    for (let o=0;o<size;o++) {if (mask[o] && spread[o]<NARROW+2) kept[o]=1;work[o]=kept[o] || pave.data[o] && !street.data[o]?1:0;}
+    const beyond=far(work,1);
+    for (let o=0;o<size;o++) work[o]=beyond[o]<GAP?1:0;
+    const back=far(work,0);
+    for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && back[o]>=GAP && (p[o]>.08 || !seen[o])) kept[o]=1;
+    const toKept=far(kept,1);
+    for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && toKept[o]+toPave[o]<SLIVER) kept[o]=1;
+    if (street.data.includes(1)) beyondVerge(kept,o=>sureAt[o]>0,far(street.data,1),m=>far(m,1),m=>boxSum(Float32Array.from(m),cols,rows,AREA));
+    believable(kept,o=>sureAt[o]>0,toPave,p,cols,rows);
+  }
+  let region=clip.dropSmall(clip.union(contour(kept,cols,rows,w,n,STEP)),fine?LEAST:1100);
   region=clip.intersect(clip.union(region,mapped),clip.rectRegion(bounds));
   if (!region.length) return null;
   const mesh=meshRegion(region,bounds,16),rgb=[],finish=finishOf(kept,makes,{cols,rows,reach:fine?REACH:5,lots:o=>pave.data[o] && !sureAt[o],at:i=>shade(w+(i%cols+.5)*STEP,n+((i/cols|0)+.5)*STEP)});

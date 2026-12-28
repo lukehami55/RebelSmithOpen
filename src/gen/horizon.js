@@ -164,7 +164,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:Array.isArray(image)?imagerySampler(image):sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={plain,rawHeight:heightAt,imagery:Array.isArray(image)?imagerySampler(image):sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
   tile.housing=held.housing ?? null;
   // The tiles' own photograph is judged by its own figures, as the tiles judge it; the coarse mosaic, which has no infrared, by its.
   const photo=Array.isArray(image) && tile.imagery;
@@ -330,7 +330,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
     // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
-    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
+    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:!tile.plain && evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
     const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
