@@ -5,26 +5,55 @@ import * as THREE from 'three';
 import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
 
-// A piece occupies four texels on one page. Keep the first page warm and add pages on demand.
-const COLS=256,ROWS=256,EACH=4,PER=COLS/EACH;
+// A piece occupies six texels on one page: where it stood and when it sets off, where it lies and how long it flies, how it
+// lies, how it turns and rises, its section with how far it slides, and how it strikes. A section (sections.js) takes a place
+// among them: its pivot and when it starts, its axis, what draws it, how it is pushed. Keep the first page warm, add more on demand.
+export const EACH=6;
+const COLS=384,ROWS=128,PER=COLS/EACH;
 const MOVE=/* glsl */`
 attribute float aPiece;uniform float uClock;uniform highp sampler2D uPieces;
-vec4 pieceData(int k) {int i=int(aPiece+.5);return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
+vec4 pieceData(int i,int k) {return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
 vec4 pieceAxis(vec3 a,float t) {float s=sin(t*.5);return vec4(a*s,cos(t*.5));}
 vec4 pieceMul(vec4 a,vec4 b) {return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
 vec3 pieceTurn(vec4 q,vec3 v) {return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;bool pieceOn;
+varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;float pieceDust;bool pieceOn;
 void piecePose() {
-  vec4 a=pieceData(0),b=pieceData(1),r=pieceData(2),s=pieceData(3);
-  float t=uClock-a.w;
-  pieceOn=t>0.;piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);
+  int i=int(aPiece+.5);
+  vec4 a=pieceData(i,0),e=pieceData(i,4);
+  float t=uClock-a.w,since=t;
+  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceDust=0.;
+  if (e.x>=0.) { // still part of a wall, a roof, a floor: carried by it until it breaks off
+    int j=int(e.x+.5);
+    vec4 p=pieceData(j,0),x=pieceData(j,1),g=pieceData(j,2),w=pieceData(j,3);
+    float s=min(uClock,a.w)-p.w;
+    since=uClock-p.w;
+    if (s>0.) {
+      pieceOn=true;
+      pieceQ=pieceAxis(x.xyz,g.w*(cosh(x.w*s)-1.)+w.x/x.w*sinh(x.w*s));
+      pieceAt=p.xyz+pieceTurn(pieceQ,a.xyz-p.xyz)+g.xyz*s*s*.5;
+    }
+  }
   if (!pieceOn) return;
-  float T=max(b.w,.01),f=min(t,T),u=f/T,over=max(0.,t-T);
-  pieceAt=vec3(mix(a.x,b.x,u),a.y+s.w*f-4.905*f*f,mix(a.z,b.z,u));
-  if (u>=1.) {float hop=min(.16,T*.12);pieceAt.y=b.y+hop*abs(sin(min(over*(4.2/max(T,.5)+3.),3.1416)))*exp(-over*2.);}
-  float turns=length(s.xyz),e=u*u*(3.-2.*u),w=clamp(r.w,-1.,1.),ang=2.*acos(w),sn=sqrt(max(1e-6,1.-w*w));
-  pieceQ=pieceAxis(r.xyz/sn,ang*e);
-  if (turns>.01) pieceQ=pieceMul(pieceAxis(s.xyz/turns,6.2832*floor(turns+.5)*u),pieceQ);
+  pieceDust=smoothstep(0.,.7,since);
+  if (t<=0.) return;
+  vec4 b=pieceData(i,1),r=pieceData(i,2),s=pieceData(i,3),h=pieceData(i,5);
+  // Through the air at an even speed and an even turn; an edge strikes first, it claps down over that edge and rubs to a stop.
+  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(e.w,.01));
+  float flop=h.y*(k<1.?1.-k*k:k<1.7?.5*(k-1.)*(1.7-k):0.),turns=length(s.xyz);
+  vec3 axis=vec3(cos(h.x),0.,sin(h.x)),land=vec3(b.x-e.y,b.y+h.z*sin(abs(h.y))+h.w,b.z-e.z);
+  vec4 hit=pieceMul(pieceAxis(axis,h.y),r);
+  if (u<1.) {
+    vec4 d=pieceMul(hit,vec4(-pieceQ.xyz,pieceQ.w));
+    if (d.w<0.) d=-d;
+    float sn=length(d.xyz);
+    if (sn>1e-4) pieceQ=pieceMul(pieceAxis(d.xyz/sn,2.*atan(sn,d.w)*u),pieceQ);
+    if (turns>.01) pieceQ=pieceMul(pieceAxis(s.xyz/turns,6.2832*floor(turns+.5)*u),pieceQ);
+    pieceAt=vec3(mix(pieceAt.x,land.x,u),pieceAt.y+s.w*f-4.905*f*f,mix(pieceAt.z,land.z,u));
+  } else {
+    pieceQ=pieceMul(pieceAxis(axis,flop),r);
+    pieceAt=b.xyz+vec3(-e.y,h.w,-e.z)*slid*slid;
+    pieceAt.y+=h.z*sin(abs(flop));
+  }
 }
 `;
 const GRIME=/* glsl */`
@@ -37,10 +66,20 @@ if (vPieceDust>0.) {float dust=vPieceDust*uGrime; // plaster dust in drifts, soi
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.155,.135)*(.45+1.*g2.g),dust*smoothstep(.4,.66,g1.r*.6+g2.r*.4)*.85);
 }
 #include <alphatest_fragment>`;
-const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceOn?1.:0.;{vec4 e=pieceData(1),q=pieceData(2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
+const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceDust;{int i=int(aPiece+.5);vec4 e=pieceData(i,1),q=pieceData(i,2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
 
 // The looks' own: a resting piece (uStill) is drawn where its geometry already lies, dust all over, as before.
 const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'}\n';
+
+const clampTo=(v,m)=>v<-m?-m:v>m?m:v;
+/** What pieces are made of, straight into typed arrays that grow: a house runs to fifty thousand corners. */
+function createSolid() {
+  const o={n:0,x:0,P:new Float32Array(30000),N:new Int8Array(30000),C:new Float32Array(30000),I:new Float32Array(10000),X:new Uint32Array(20000)};
+  const more=(a,n)=>{const b=new a.constructor(Math.max(n,a.length*2));b.set(a);return b;};
+  o.room=(n,x)=>{const v=o.n+n;if (v>o.I.length) {o.P=more(o.P,v*3);o.N=more(o.N,v*3);o.C=more(o.C,v*3);o.I=more(o.I,v);}if (o.x+x>o.X.length) o.X=more(o.X,o.x+x);};
+  o.put=(x,y,z,nx,ny,nz,r,g,b,k)=>{const i=o.n++,j=i*3;o.P[j]=x;o.P[j+1]=y;o.P[j+2]=z;o.N[j]=nx*127;o.N[j+1]=ny*127;o.N[j+2]=nz*127;o.C[j]=r;o.C[j+1]=g;o.C[j+2]=b;o.I[i]=k;return i;};
+  return o;
+}
 
 export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{}}) {
   const uDustMap=noise ?? {value:null},stills=new Map();
@@ -150,14 +189,16 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   // --- coming to rest --------------------------------------------------------------
   const X=new THREE.Vector3(),Y=new THREE.Vector3(),Z=new THREE.Vector3(),M0=new THREE.Matrix4(),M1=new THREE.Matrix4(),Q=new THREE.Quaternion(),N=new THREE.Vector3(),E=new THREE.Vector3();
   /**
-   * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}. Writes its texels.
+   * A cluster's way down. go: {x,z where it is thrown to, start, vy, spin, lean 0..1, sink}; one that breaks off a section adds
+   * {sec its place on the page, from [x,y,z,vx,vy,vz], axis and turn of the section there}. Writes its texels.
    */
   function plan(data,i,c,go,ground,random,record) {
+    const o=i*EACH*4;
     if (go.stay) { // it was not moved: it stands where it stood (what a burst leaves, burst.js)
-      data.set([c.c[0],c.c[1],c.c[2],go.start, c.c[0],c.c[1],c.c[2],0, 0,0,0,1, 0,0,0,0],i*EACH*4);
+      data.set([c.c[0],c.c[1],c.c[2],go.start, c.c[0],c.c[1],c.c[2],0, 0,0,0,1, 0,0,0,0, -1,0,0,0, 0,0,0,0],o);
       return 0;
     }
-    const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground;
+    const [hl,hw,ht]=c.half,floor=go.floor ?? -Infinity,h=floor>-Infinity?(x,z)=>Math.max(ground(x,z),floor):ground,from=go.from ?? c.c,held=Boolean(go.from);
     let [x,z]=heap.roll(go.x,go.z,h);
     const gy=h(x,z),d=heap.depth(x,z),n=heap.normal(x,z,h);
     N.set(n[0],n[1],n[2]);
@@ -167,14 +208,13 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     N.applyQuaternion(Q.setFromAxisAngle(E,tilt)).normalize();
     // A broad one is not stood up by the slope of the heap it lands on either: 12 degrees from level at most.
     if (Math.max(hl,hw)>broad && N.y<.978) {const s=.2079/Math.max(1e-6,Math.hypot(N.x,N.z));N.set(N.x*s,.978,N.z*s);}
-    // Long way round: near where it pointed, turned a little.
+    // Long way round: near where it pointed when it came loose, turned a little.
     X.fromArray(c.axes[0]);Y.fromArray(c.axes[2]);
-    const flip=Y.dot(N)<0?-1:1;
-    Y.multiplyScalar(random()<.22?-flip:flip);
-    Z.crossVectors(X,Y);
-    M0.makeBasis(X,Y,Z);
+    if (held) {Q.setFromAxisAngle(E.fromArray(go.axis),go.turn);X.applyQuaternion(Q);Y.applyQuaternion(Q);}
+    const side=(Y.dot(N)<0?-1:1)*(random()<(held?.05:.22)?-1:1);
+    M0.makeBasis(V.fromArray(c.axes[0]),Y.fromArray(c.axes[2]).multiplyScalar(side),Z.crossVectors(V,Y));
     if (Math.abs(X.y)>.75) X.set(go.x-c.c[0]+random()-.5,0,go.z-c.c[2]+random()-.5);
-    X.applyAxisAngle(E.set(0,1,0),(random()-.5)*1.6);
+    X.applyAxisAngle(E.set(0,1,0),(random()-.5)*(held?.5:1.6));
     X.addScaledVector(N,-X.dot(N)).normalize();
     if (!X.lengthSq()) X.set(1,0,0).addScaledVector(N,-N.x).normalize();
     Z.crossVectors(X,N);
@@ -182,35 +222,43 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     Q.setFromRotationMatrix(M1.multiply(M0.transpose()));
     if (Q.w<0) Q.set(-Q.x,-Q.y,-Q.z,-Q.w);
     const stand=hl*Math.abs(X.y)+ht*Math.abs(N.y)+hw*Math.abs(Z.y),y=gy+d+stand*(1-(go.sink ?? .3)*Math.min(1,d*1.6)*(stand>.1?1:.3))+.008;
-    // Time of flight: up with vy, down to y.
-    const vy=go.vy,drop=c.c[1]-y,T=Math.max(.12,(vy+Math.sqrt(Math.max(.01,vy*vy+19.62*drop)))/9.81),o=i*EACH*4;
+    // Time of flight: up with vy, down to where an edge of it strikes; it rubs on from there as far as its speed and the roughness take it.
+    const vy=go.vy,small=Math.hypot(hl,hw),low=from[1]-y<=-.3,lever=Math.min(hw,hl)*.9+ht*.5,fly=drop=>Math.max(.12,(vy+Math.sqrt(Math.max(.01,vy*vy+19.62*drop)))/9.81);
+    let flop=low || small<.12?0:(random()<.5?-1:1)*(held?.05+.2*random():.12+.42*random())*Math.min(1,.5+small),drop=from[1]-y;
+    if (vy*vy+19.62*(drop-lever*Math.sin(Math.abs(flop)))<0) flop=0;
+    drop-=lever*Math.sin(Math.abs(flop));
+    const far=Math.hypot(x-from[0],z-from[2]),pace=far/fly(drop);
+    let rub=Math.min(1.1,far*.4,pace*pace/15);
+    if (rub<.08) rub=0;
+    const sx=rub?(x-from[0])/far*rub:0,sz=rub?(z-from[2])/far*rub:0,step=rub && !low?clampTo(h(x-sx,z-sz)+heap.depth(x-sx,z-sz)-gy-d,.5):0,T=fly(drop-step);
     heap.add(x,z,hl*hw*Math.max(ht,.05)*8*(go.bulk ?? .8),null,go.start+T,gy);
-    const turns=go.spin>0 && T>.35?Math.round(go.spin*T*random()):0;
+    const turns=go.spin>0 && T>.35?Math.round(go.spin*T*random()):0,speed=Math.max(.6,(far-rub)/T),slide=rub?Math.min(.7,2*rub/speed):.01;
     E.set(random()-.5,(random()-.5)*.5,random()-.5).normalize().multiplyScalar(turns);
-    data.set([c.c[0],c.c[1],c.c[2],go.start, x,drop>-.3?y:c.c[1],z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,vy],o);
     // A heap higher than where it started: it only slides and lies down.
-    if (drop<=-.3) data[o+15]=4.905*T;
-    record.end=Math.max(record.end,go.start+T);
-    record.box.expandByPoint(E.set(x,drop>-.3?y:c.c[1],z)); // where it comes to rest, as drawn
+    const ry=low?from[1]:y;
+    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,slide, random()*6.2832,flop,lever,step],o);
+    record.end=Math.max(record.end,go.start+T+Math.max(slide,Math.sqrt(Math.abs(flop)*lever*.3)*1.7));
+    record.box.expandByPoint(E.set(x,ry,z)); // where it comes to rest, as drawn
+    if (held) record.box.expandByPoint(E.fromArray(from));
     return T;
   }
-
   /**
    * clusters: from panels.js. move(cluster,random) -> go. extra: number of loose pieces of the building's own stuff,
    * scattered from `where(random)` -> [x,y,z]. core: {material, spec: CORE entry} for thickness.
    */
   function add(clusters,options) {const g=addIn(clusters,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
   /** The same a little at a time. Nothing shows before it is complete; its clock starts then. */
-  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0,hold=null}) {
-    const dark=255*(tones.dark ?? 1),total=clusters.length+extra,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
-    const record={end:0,box:new THREE.Box3()},meshes=[],solid={P:[],N:[],C:[],I:[],X:[]},byMaterial=new Map();
+  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0,hold=null,sections=[]}) {
+    const dark=255*(tones.dark ?? 1),count=clusters.length+extra,total=count+sections.length,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
+    const record={end:0,box:new THREE.Box3()},meshes=[],solid=createSolid(),byMaterial=new Map();
     const all=clusters.map(c=>({c,go:null}));
     for (let k=0;k<extra;k++) {
       const p=loosePiece(stuff,random,tones),[x,y,z]=where(random),yaw=random()*6.2832,cs=Math.cos(yaw),sn=Math.sin(yaw);
       all.push({c:{tris:null,loose:p,c:[x,y,z],axes:[[cs,0,sn],[-sn,0,cs],[0,1,0]],half:p.half},go:null});
     }
     // The lowest land first: each lies on those before it.
-    all.forEach((o,k)=>{o.k=at+k;o.go=move(o.c,random);o.go.start+=uClock.value+start;});
+    all.forEach((o,k)=>{o.k=at+k;const g=o.go=move(o.c,random);g.start+=planned+start;if (g.sec>=0) g.sec+=at+count;});
+    sections.forEach((s,k)=>data.set([...s.p,s.start+planned+start, ...s.axis,s.k, ...s.acc,s.th0, s.w,0,0,0, -1,0,0,0, 0,0,0,0],(at+count+k)*EACH*4));
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
@@ -252,15 +300,10 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       meshes.push(mesh);
     }
     yield;
-    if (solid.I.length) {
-      // The backs of a house run to hundreds of thousands of numbers: copied a share a frame (the same values the typed arrays took whole).
-      const P=new Float32Array(solid.P.length),N=new Int8Array(solid.N.length),C=new Uint8Array(solid.C.length),I=new Float32Array(solid.I.length),X=solid.I.length>65535?new Uint32Array(solid.X.length):new Uint16Array(solid.X.length);
-      for (let i=0;i<P.length;i++) {if (i%120000===119999) yield;P[i]=solid.P[i];}
-      for (let i=0;i<N.length;i++) {if (i%120000===119999) yield;N[i]=solid.N[i]*127;}
-      for (let i=0;i<C.length;i++) {if (i%120000===119999) yield;const v=solid.C[i]*dark;C[i]=v<0?0:v>255?255:v;}
+    if (solid.n) {
+      const n=solid.n*3,P=solid.P.slice(0,n),N=solid.N.slice(0,n),C=new Uint8Array(n),I=solid.I.slice(0,solid.n),X=solid.n>65535?solid.X.slice(0,solid.x):Uint16Array.from(solid.X.subarray(0,solid.x));
       yield;
-      for (let i=0;i<I.length;i++) I[i]=solid.I[i];
-      for (let i=0;i<X.length;i++) {if (i%120000===119999) yield;X[i]=solid.X[i];}
+      for (let i=0;i<n;i++) {if (i%240000===239999) yield;const v=solid.C[i]*dark;C[i]=v<0?0:v>255?255:v;}
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(P,3));
       g.setAttribute('normal',new THREE.BufferAttribute(N,3,true));
@@ -295,26 +338,28 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   /** A piece of a placed thing (breakup.js), stood where its row stands. */
   function placed({q,row,colours},k,o) {
     const [X,Y,Z,yaw,sx,sy,sz]=row,c=Math.cos(yaw),s=Math.sin(yaw),{p,n,count}=q;
+    o.room(count,count);
     for (let i=0,j=0;i<count;i++,j+=3) {
       const x=p[j]*sx,z=p[j+2]*sz,a=n[j]/(sx || 1),b=n[j+1]/(sy || 1),d=n[j+2]/(sz || 1),l=Math.hypot(a,b,d) || 1;
-      o.P.push(X+x*c+z*s,Y+p[j+1]*sy,Z-x*s+z*c);o.N.push((a*c+d*s)/l,b/l,(d*c-a*s)/l);o.C.push(colours[j],colours[j+1],colours[j+2]);
-      o.X.push(o.I.length);o.I.push(k);
+      o.X[o.x++]=o.put(X+x*c+z*s,Y+p[j+1]*sy,Z-x*s+z*c,(a*c+d*s)/l,b/l,(d*c-a*s)/l,colours[j],colours[j+1],colours[j+2],k);
     }
   }
-  function quad(o,a,b,c,d,n,col,k) {
-    const i=o.I.length;
-    for (const p of [a,b,c,d]) {o.P.push(p[0],p[1],p[2]);o.N.push(n[0],n[1],n[2]);o.C.push(col[0],col[1],col[2]);o.I.push(k);}
-    o.X.push(i,i+1,i+2,i,i+2,i+3);
-  }
-  function box(o,m,u,v,n,hu,hv,hn,col,k) { // six faces of a turned box
-    const at=(a,b,c)=>[0,1,2].map(i=>m[i]+u[i]*hu*a+v[i]*hv*b+n[i]*hn*c),neg=q=>q.map(x=>-x),dim=col.map(x=>x*.82);
-    quad(o,at(-1,-1,1),at(1,-1,1),at(1,1,1),at(-1,1,1),n,col,k);quad(o,at(1,-1,-1),at(-1,-1,-1),at(-1,1,-1),at(1,1,-1),neg(n),dim,k);
-    quad(o,at(-1,1,1),at(1,1,1),at(1,1,-1),at(-1,1,-1),v,col,k);quad(o,at(-1,-1,-1),at(1,-1,-1),at(1,-1,1),at(-1,-1,1),neg(v),dim,k);
-    quad(o,at(1,-1,1),at(1,-1,-1),at(1,1,-1),at(1,1,1),u,dim,k);quad(o,at(-1,-1,-1),at(-1,-1,1),at(-1,1,1),at(-1,1,-1),neg(u),col,k);
+  const corner=new Float64Array(24),SIDES=[[0,1,2,3],[5,4,7,6],[3,2,6,7],[4,5,1,0],[1,5,6,2],[4,0,3,7]]; // front, back, top, foot, right, left
+  function box(o,mx,my,mz,u,v,n,hu,hv,hn,col,k) { // six faces of a turned box
+    for (let i=0;i<8;i++) {
+      const a=i%4===1 || i%4===2?hu:-hu,b=i%4>1?hv:-hv,c=i<4?hn:-hn;
+      corner[i*3]=mx+u[0]*a+v[0]*b+n[0]*c;corner[i*3+1]=my+u[1]*a+v[1]*b+n[1]*c;corner[i*3+2]=mz+u[2]*a+v[2]*b+n[2]*c;
+    }
+    o.room(24,36);
+    for (let f=0;f<6;f++) {
+      const w=f<2?n:f<4?v:u,s=f===1 || f===3 || f===5?-1:1,t=f===0 || f===2 || f===5?1:.82,q=SIDES[f],i=o.n;
+      for (let c=0;c<4;c++) {const j=q[c]*3;o.put(corner[j],corner[j+1],corner[j+2],w[0]*s,w[1]*s,w[2]*s,col[0]*t,col[1]*t,col[2]*t,k);}
+      const X=o.X,x=o.x;X[x]=X[x+3]=i;X[x+1]=i+1;X[x+2]=X[x+4]=i+2;X[x+5]=i+3;o.x+=6;
+    }
   }
   function boxes(c,k,o) {
     const [l,w,t]=c.axes;
-    for (const [a,b,d,hl,hw,ht,col] of c.loose.boxes) box(o,[0,1,2].map(i=>c.c[i]+l[i]*a+w[i]*b+t[i]*d),l,w,t,hl,hw,ht,col,k);
+    for (const [a,b,d,hl,hw,ht,col] of c.loose.boxes) box(o,c.c[0]+l[0]*a+w[0]*b+t[0]*d,c.c[1]+l[1]*a+w[1]*b+t[1]*d,c.c[2]+l[2]*a+w[2]*b+t[2]*d,l,w,t,hl,hw,ht,col,k);
   }
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
   function back(c,k,core,o,random) {
@@ -324,34 +369,43 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const q=near?v=>{const k=((Math.round(v[0]*30)-x0+65536)*131072+Math.round(v[1]*30)-y0+65536)*131072+Math.round(v[2]*30)-z0+65536;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;}
       :v=>{const k=`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;};
     const shade=.8+random()*.35,rim=spec.rim.map(v=>v*shade),inner=spec.back.map(v=>v*shade);
-    const off=v=>[v[0]-n[0]*h,v[1]-n[1]*h,v[2]-n[2]*h],flip=[-n[0],-n[1],-n[2]];
+    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,FACE=/Wall|Roof|Facade/;let last=null,wall=false;
     for (const [piece,tri] of c.tris) {
-      if (!/Wall|Roof|Facade/.test(piece.material)) continue;
+      if (piece!==last) {last=piece;wall=FACE.test(piece.material);}
+      if (!wall) continue;
       const [a,b,d]=tri,nx=(b[1]-a[1])*(d[2]-a[2])-(b[2]-a[2])*(d[1]-a[1]),ny=(b[2]-a[2])*(d[0]-a[0])-(b[0]-a[0])*(d[2]-a[2]),nz=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);
       if (nx*n[0]+ny*n[1]+nz*n[2]<=0) continue;
-      for (const p of [a,d,b]) {const s=off(p);o.P.push(s[0],s[1],s[2]);o.N.push(...flip);o.C.push(...inner);o.X.push(o.I.length);o.I.push(k);}
+      o.room(3,3);
+      o.X[o.x++]=o.put(a[0]-ox,a[1]-oy,a[2]-oz,-n[0],-n[1],-n[2],inner[0],inner[1],inner[2],k);
+      o.X[o.x++]=o.put(d[0]-ox,d[1]-oy,d[2]-oz,-n[0],-n[1],-n[2],inner[0],inner[1],inner[2],k);
+      o.X[o.x++]=o.put(b[0]-ox,b[1]-oy,b[2]-oz,-n[0],-n[1],-n[2],inner[0],inner[1],inner[2],k);
       const qa=q(a),qb=q(b),qd=q(d);
       for (const [p,r,x,y] of [[a,b,qa,qb],[b,d,qb,qd],[d,a,qd,qa]]) {const key=x<y?x*33554432+y:y*33554432+x;if (edges.has(key)) edges.set(key,null); else edges.set(key,[p,r]);}
     }
     for (const e of edges.values()) {
       if (!e) continue;
-      const [p,r]=e,u=[r[0]-p[0],r[1]-p[1],r[2]-p[2]];
-      if (u[0]*u[0]+u[1]*u[1]+u[2]*u[2]<.006) continue;
-      const s=[u[1]*n[2]-u[2]*n[1],u[2]*n[0]-u[0]*n[2],u[0]*n[1]-u[1]*n[0]],l=Math.hypot(...s) || 1,tone=.8+random()*.4;
-      quad(o,[p[0],p[1],p[2]],off(p),off(r),[r[0],r[1],r[2]],s.map(v=>v/l),rim.map(v=>v*tone),k);
+      const [p,r]=e,ux=r[0]-p[0],uy=r[1]-p[1],uz=r[2]-p[2];
+      if (ux*ux+uy*uy+uz*uz<.006) continue;
+      let sx=uy*n[2]-uz*n[1],sy=uz*n[0]-ux*n[2],sz=ux*n[1]-uy*n[0];
+      const l=Math.hypot(sx,sy,sz) || 1,tone=.8+random()*.4,R=rim[0]*tone,G=rim[1]*tone,B=rim[2]*tone;
+      sx/=l;sy/=l;sz/=l;
+      o.room(4,6);
+      const i=o.put(p[0],p[1],p[2],sx,sy,sz,R,G,B,k);
+      o.put(p[0]-ox,p[1]-oy,p[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0]-ox,r[1]-oy,r[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
+      const X=o.X,x=o.x;X[x]=X[x+3]=i;X[x+1]=i+1;X[x+2]=X[x+4]=i+2;X[x+5]=i+3;o.x+=6;
     }
     // The panel's own size, without what is fixed to it.
     const U=c.face.u,V=c.face.v,lim=[Infinity,-Infinity,Infinity,-Infinity];
-    for (const [piece,tri] of c.tris) if (/Wall|Roof|Facade/.test(piece.material)) for (const p of tri) {const a=(p[0]-c.c[0])*U[0]+(p[1]-c.c[1])*U[1]+(p[2]-c.c[2])*U[2],b=(p[0]-c.c[0])*V[0]+(p[1]-c.c[1])*V[1]+(p[2]-c.c[2])*V[2];lim[0]=Math.min(lim[0],a);lim[1]=Math.max(lim[1],a);lim[2]=Math.min(lim[2],b);lim[3]=Math.max(lim[3],b);}
+    for (const [piece,tri] of c.tris) if (piece===last?wall:FACE.test(piece.material)) for (const p of tri) {const a=(p[0]-c.c[0])*U[0]+(p[1]-c.c[1])*U[1]+(p[2]-c.c[2])*U[2],b=(p[0]-c.c[0])*V[0]+(p[1]-c.c[1])*V[1]+(p[2]-c.c[2])*V[2];lim[0]=Math.min(lim[0],a);lim[1]=Math.max(lim[1],a);lim[2]=Math.min(lim[2],b);lim[3]=Math.max(lim[3],b);}
     const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2,mv=(lim[2]+lim[3])/2;
     if (spec.ribs && hv>.2) for (let s=-hu+random()*spec.ribs;s<hu;s+=spec.ribs) {
       if (random()<.5) continue;
-      const len=hv*(.45+random()*.45),shift=(random()*2-1)*(hv-len)*.9,m=[0,1,2].map(i=>c.c[i]+U[i]*(mu+s)+V[i]*(mv+shift)-n[i]*(h+spec.rib[1]*.5));
-      box(o,m,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
+      const len=hv*(.45+random()*.45),shift=(random()*2-1)*(hv-len)*.9,q=mu+s,w=mv+shift,e=h+spec.rib[1]*.5;
+      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
     }
     if (spec.bars) for (let j=0;j<3;j++) {
-      const s=(random()-.5)*2*hu,side=random()<.5?1:-1,m=[0,1,2].map(i=>c.c[i]+U[i]*(mu+s)+V[i]*(mv+hv*side)-n[i]*h*.5);
-      box(o,m,U,V,n,.008,.12+random()*.28,.008,[.2,.1,.065],k);
+      const s=(random()-.5)*2*hu,side=random()<.5?1:-1,q=mu+s,w=mv+hv*side,e=h*.5;
+      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,.12+random()*.28,.008,[.2,.1,.065],k);
     }
   }
 

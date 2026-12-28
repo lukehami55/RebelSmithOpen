@@ -2,8 +2,9 @@
 // posts; a leg of a tower, and the tower over when the rest cannot hold it.
 import {belongings,boxSolid,findTriangles,inRing,lift,ringGap,partTriangles} from '../../world/destruction.js';
 import {buildMound} from './walls.js';
-import {panels,panelsIn} from './panels.js';
+import {panelsIn} from './panels.js';
 import {bulkOf,CORE as BACKS} from './stuff.js';
+import {fallingBays,fallingHouse,fallingTower,leaves} from './sections.js';
 import {at,blocks,floorUnder,gridOf,index as cellAt,solidsOf,standing} from './cells.js';
 import {rimsOf} from './interior.js';
 import {createTopple} from './topple.js';
@@ -95,6 +96,16 @@ export function createFall(ctx) {
     timers.push({t:0,f(t) {const u=clamp((t-when*.4)/(when*.9+.3),0,1);m.mesh.position.y=sunk*(1-u*u*(3-2*u));m.mesh.updateMatrix();if (u>=1) {dirty(b);return true;}return false;}});
   }
 
+  const nearestOf=(sections,[x,y,z])=>{let best=Infinity,at=-1;sections.forEach((s,i)=>{if (s.hinge) return;const d=(s.p[0]-x)**2+(s.p[2]-z)**2+(s.p[1]-y)**2*.6;if (d<best) {best=d;at=i;}});return at;};
+  /** A piece goes with its section until that strikes or breaks, and flies on from there with the speed it had. lay: how deep the heap will be. */
+  function ride(s,c,k,ground,lay,wood,floorAt=null) {
+    const [px,,pz]=c.c,floor=floorAt?floorAt(px,pz):-Infinity,under=Math.max(ground(px,pz)+heap.depth(px,pz)*.7+(lay?lay(px,pz)*.55:0),floor),q=leaves(s,c,under),[x,y,z,vx,vy,vz]=q.at;
+    // It keeps some of what it had: the rest goes into the breaking. What was high up strikes hard and sprays.
+    const drop=Math.max(0,y-under),T=(vy*.8+Math.sqrt(Math.max(.01,vy*vy*.64+19.62*drop)))/9.81,hard=Math.min(1,Math.hypot(vx,vy,vz)/14),a=k()*6.2832,spray=(.15+hard*(wood?1.5:1.2)*k())*(c.loose?1.25:1);
+    const tx=x+vx*Math.min(.5,T+.12)*.8+Math.cos(a)*spray,tz=z+vz*Math.min(.5,T+.12)*.8+Math.sin(a)*spray;
+    return {x:tx,z:tz,start:s.start+q.t,vy:vy*.8+(drop<.4?hard*2.2*k():0),spin:c.loose?.5:0,lean:.8,sink:.32,sec:c.sec,from:q.at.slice(0,3),axis:s.axis,turn:q.turn,...floorAt?{floor:floorAt(tx,tz)}:{}};
+  }
+
   // --- some bays ------------------------------------------------------------------------
   function bays(b,waves,how) {
     if (!standing(b.S)) {whole(b,how.x,how.y,how.z,how.weapon,how.push,Math.max(.15,waves.flat().length/b.S.total));return;}
@@ -121,17 +132,26 @@ export function createFall(ctx) {
     const clusters=[...yield* panelsIn(byMaterial(cut.fallen),{cell,seed:all.length,limit:12000}),...yield* panelsIn(byMaterial(cut.inner),{cell:1.1/Math.sqrt(fine),seed:3,limit:3000})];
     const cellOf=(px,py,pz)=>{const [u,v]=gridOf(S,px,pz),i=clamp(Math.floor(u),0,S.nu-1),j=clamp(Math.floor(v),0,S.nv-1),k=clamp(Math.floor((py-S.base)/S.h),0,S.nk-1);return cellAt(S,i,j,k);};
     const waveAt=(px,py,pz)=>{let c=cellOf(px,py,pz);for (let k=0;k<S.nk && !wave.has(c);k++) c-=S.nu*S.nv;return wave.get(c) ?? 0;};
-    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
+    // What lost its footing comes down in one, a section for each block of bays and each wave; what the blow itself reached is thrown.
+    const blockAt=c=>{const [u,v]=gridOf(S,c.c[0],c.c[2]),i=clamp(Math.floor(u),0,S.nu-1),j=clamp(Math.floor(v),0,S.nv-1),q=list.findIndex(q=>i>=q.i0 && i<=q.i1 && j>=q.j0 && j<=q.j1);return q;};
+    // A high front does not go over in one: it parts every few storeys, the lowest first.
+    const storeys=c=>S.nk<6?0:Math.min(63,Math.max(0,Math.floor((c.c[1]-S.base)/(S.h*4)+(hashPoint(Math.round(c.c[0]/3),Math.round(c.c[2]/3),4)%100/100-.5)*.5)));
+    const thrown=c=>weapon==='fire' || weapon==='car'?0:clamp(1-Math.hypot(c.c[0]-x,c.c[1]-y,c.c[2]-z)/9,0,1);
+    const sections=push?[]:fallingBays(clusters,c=>thrown(c)>.45?null:waveAt(...c.c)*65536+Math.max(0,blockAt(c))*64+storeys(c),([mx,,mz])=>{const ox=mx-b.x,oz=mz-b.z,l=Math.hypot(ox,oz);return l>.5?[ox/l,oz/l]:[1,0];},random);
+    for (const s of sections) s.start=.03+Math.floor(s.group/65536)*.3+s.group%64*.11+random()*.08;
+    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,sections,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
       extra:Math.round(clamp(all.length*(wood?20:30),20,500)*Math.min(1.25,detail)*fine),
       where(k) {const c=all[k()*all.length|0],r=c%(S.nu*S.nv),q=Math.floor(c/(S.nu*S.nv)),[px,pz]=at(S,r%S.nu+k(),Math.floor(r/S.nu)+k());return [px,S.base+(q+k())*S.h,pz];},
       move(c,k) {
+        if (c.loose && sections.length && thrown(c)<.45) c.sec=nearestOf(sections,c.c);
+        if (c.sec>=0) return ride(sections[c.sec],c,k,ground,null,wood,(tx,tz)=>restAt(b,tx,tz,c.c[1]));
         const [px,py,pz]=c.c,w=waveAt(px,py,pz),n=c.face?.n,wall=n && Math.abs(n[1])<.5,dx=px-x,dz=pz-z,d=Math.hypot(dx,py-y,dz) || 1,near=weapon==='fire' || weapon==='car'?0:clamp(1-d/9,0,1);
         let tx=px+(k()-.5)*1.2,tz=pz+(k()-.5)*1.2;
         if (wall) {const out=k()<.6?1:-1,len=Math.min(6,(py-S.base)*(.15+.4*k()))+.2;tx+=n[0]*len*out;tz+=n[2]*len*out;}
-        const kick=near*near*(wood?4:3)*(.4+.8*k());
+        const kick=near*near*(wood?5.5:4)*(.4+.8*k());
         tx+=dx/d*kick;tz+=dz/d*kick;
         if (push) {tx+=push.dx*Math.min(6,push.speed*.2)*k();tz+=push.dz*Math.min(6,push.speed*.2)*k();}
-        return {x:tx,z:tz,start:w*.34+k()*.14,vy:near*near*(2+3*k()),spin:(wall?.35:.2)+near,lean:wall?1:.8,sink:.3,floor:restAt(b,tx,tz,py)};
+        return {x:tx,z:tz,start:w*.34+k()*(near>.3?.04:.14),vy:near*near*(.4+2.2*k()),spin:(wall?.35:.2)+near,lean:wall?1:.8,sink:.3,floor:restAt(b,tx,tz,py)};
       }});
     cut.apply();
     // What was on the walls that went goes with them.
@@ -221,11 +241,19 @@ export function createFall(ctx) {
     // What stood inside the ground (a wall cut into a slope) stays there, out of sight: it does not lie down in the hill to show through it.
     const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));
     const clusters=[...yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})].filter(c=>!sunk(c));
-    const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),last=tall?Math.sqrt(2*Math.max(2,hitY-b.base)/5.4)+.6:1.1+span*.03;
+    // It lets go in sections (sections.js): each piece goes the way of its wall, its floor, its side of the roof until that strikes.
+    const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),beside=others(b),calm=weapon==='car' || weapon==='fire',nearness=c=>calm?0:clamp(1-Math.hypot(c.c[0]-x,c.c[1]-y,c.c[2]-z)/(span*.45+4),0,1),lean=push?.lean?{dx:push.dx,dz:push.dz,by:push.lean}:null;
+    const extra=Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine);
+    // A vehicle or a giant that goes through it throws what stands in its way (below); sections are for what comes down by itself.
+    const sections=push && !lean?[]:tall?fallingTower(clusters,b,{x,y:hitY,z},span,random,{lean}):fallingHouse(clusters,b,{x,y,z},nearness,(px,pz)=>beside.some(r=>ringGap(r,px,pz)<.5),random);
+    const last=tall?Math.sqrt(2*b.height/5.4)+.5:1.1+span*.03;
     const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,hold:push?.hold,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
-      extra:Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine),
+      extra,sections,
       where(k) {let px=b.x,pz=b.z;for (let n=0;n<12;n++) {px=b.box[0]+k()*(b.box[3]-b.box[0]);pz=b.box[2]+k()*(b.box[5]-b.box[2]);if (inRing(b.ring,px,pz)) break;}const x=b.x+(px-b.x)*.8,z=b.z+(pz-b.z)*.8;return [x,Math.max(b.base+.3+Math.pow(k(),.8)*b.height*.6,ground(x,z)+.3),z];},
       move(c,k) {
+        // The stuff inside goes down with what it lies on; under the blow, in a tall one, it is crushed as the front reaches it.
+        if (c.loose && sections.length && (!tall || c.c[1]>=hitY)) c.sec=nearestOf(sections,c.c);
+        if (sections.length && c.sec>=0) return ride(sections[c.sec],c,k,ground,lay,wood);
         const [px,py,pz]=c.c,ox=px-b.x,oz=pz-b.z,h01=clamp((py-b.base)/b.height,0,1.4),dx=px-x,dy=py-y,dz=pz-z,d=Math.hypot(dx,dy,dz) || 1,near=weapon==='car' || weapon==='fire'?0:clamp(1-d/(span*.45+4),0,1),n=c.face?.n,wall=n && Math.abs(n[1])<.5;
         let tx=px,tz=pz;
         if (wall) { // a wall goes over: out, or in on top of the floors
@@ -277,8 +305,8 @@ export function createFall(ctx) {
   }
 
   // --- wings, posts, legs, drums -------------------------------------------------------------
-  /** Whole triangles of a building in a test, from its tile and its patches: lifted and gone. */
-  function take(b,box,test) {
+  /** Whole triangles of a building in a test, from its tile and its patches: lifted and gone (`show`: from the picture, when what stands in for them is there). */
+  function* take(b,box,test,show) {
     const pieces=[];
     for (const mesh of b.tile.group.children) {
       const packet=mesh.userData.packet;
@@ -286,7 +314,9 @@ export function createFall(ctx) {
       const mine=shells.ownTriangles(packet,b.id),list=mine?.length?findTriangles(packet,box,test,mine):[];
       if (!list.length) continue;
       pieces.push(lift(packet,list));
-      shells.remove(mesh,packet,list,packet.patch?null:(p,l)=>ledger.triangles(b.tile,p,l));
+      if (packet.patch) shells.remove(mesh,packet,list);
+      else {ledger.triangles(b.tile,packet,list);ctx.erase(b.tile,packet,list,show);}
+      yield;
     }
     return pieces;
   }
@@ -303,28 +333,53 @@ export function createFall(ctx) {
         return 1;
       }
     }
-    const walls=b.colliders.filter(q=>!q.gone && q.kind==='building' && q.ring && q!==c),posts=b.colliders.filter(q=>!q.gone && q.kind==='post' && q!==c);
-    const cx=c.type==='cylinder'?c.x:c.ring.reduce((s,p)=>s+p[0],0)/c.ring.length,cz=c.type==='cylinder'?c.z:c.ring.reduce((s,p)=>s+p[1],0)/c.ring.length;
-    const middle=q=>q.type==='cylinder'?[q.x,q.z]:q.ring.reduce((s,p)=>[s[0]+p[0]/q.ring.length,s[1]+p[1]/q.ring.length],[0,0]),spots=posts.map(middle),reach=c.kind==='post'?7:0;
-    const outside=(x,z)=>walls.every(w=>ringGap(w.ring,x,z)>.06);
-    const test=(x,y,z)=>{
-      const own=c.type==='cylinder'?Math.hypot(x-c.x,z-c.z)<c.r+.35:ringGap(c.ring,x,z)<(y>c.y1+.6?.75:.3);
-      if (own && y>c.y0-.2) return outside(x,z) || c.kind==='post' && y<c.y1;
-      if (!reach || y<c.y1-.9) return false;
-      const d=Math.hypot(x-cx,z-cz);
-      return d<reach && spots.every(([px,pz])=>Math.hypot(x-px,z-pz)>d) && outside(x,z);
-    };
-    const R0=Math.max(reach,c.type==='cylinder'?c.r+1:Math.max(...c.ring.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))+1),box=[cx-R0,c.y0-.6,cz-R0,cx+R0,Math.max(c.y1,b.roof)+5,cz+R0],around=ctx.before(cx,cz,R0);
-    const pieces=take(b,box,test);
+    if (c.gone) return 0;
     c.gone=true;ledger.collider(tile,c);
-    if (pieces.length) {
-      wreck.add(panels(byMaterial(pieces),{cell:1.1/Math.sqrt(fine),seed:Math.round(cx*7),limit:6000}),{materialFor,ruin,ground:groundCache(c.y0+.6),random:R,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.wood,stuff:b.material,
-        move:(q,k)=>({x:q.c[0]+dx*speed*.12*(.4+k())+(k()-.5)*.9,z:q.c[2]+dz*speed*.12*(.4+k())+(k()-.5)*.9,start:.02+k()*.16+(q.c[1]>c.y1-.5?.12:0),vy:k()*speed*.12,spin:.4,lean:.7,sink:.15})});
-      effects.dust(cx,c.y0+.8,cz,1.6,b.material,7);
+    effects.dust(c.x ?? b.x,c.y0+.8,c.z ?? b.z,1.2,b.material,4);
+    // What one blow takes off goes in one job, however many porches a street has: it was worked out porch by porch in the frame of the blow.
+    if (!off || !jobs.includes(off.job)) {const list=off=[];jobs.push(list.job=ctx.named?.('wings',wings(list)) ?? wings(list));}
+    off.push({b,c,dx,dz,speed,fine});
+    return 1;
+  }
+  let off=null;
+  function* wings(list) {
+    off=null;
+    const middle=q=>q.type==='cylinder'?[q.x,q.z]:q.ring.reduce((s,p)=>[s[0]+p[0]/q.ring.length,s[1]+p[1]/q.ring.length],[0,0]),box=[Infinity,Infinity,-Infinity,-Infinity],byHouse=new Map();
+    for (const q of list) {
+      const {b,c}=q,[cx,cz]=middle(c);
+      q.cx=cx;q.cz=cz;q.reach=c.kind==='post'?7:0;q.R=Math.max(q.reach,c.type==='cylinder'?c.r+1:Math.max(...c.ring.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))+1);
+      box[0]=Math.min(box[0],cx-q.R);box[1]=Math.min(box[1],cz-q.R);box[2]=Math.max(box[2],cx+q.R);box[3]=Math.max(box[3],cz+q.R);
+      if (!byHouse.has(b)) byHouse.set(b,[]);
+      byHouse.get(b).push(q);
     }
-    ctx.after(around,cx,cz,R0,{dx,dz,speed,weapon:'fall'});
-    dirty(b);
-    return pieces.length;
+    const x=(box[0]+box[2])/2,z=(box[1]+box[3])/2,reach=Math.hypot(box[2]-box[0],box[3]-box[1])/2,around=yield* ctx.beforeIn(x,z,reach),show=[];
+    for (const [b,mine] of byHouse) {
+      yield;
+      if (b.gone) continue;
+      const tile=b.tile,walls=b.colliders.filter(q=>!q.gone && q.kind==='building' && q.ring),spots=b.colliders.filter(q=>!q.gone && q.kind==='post').map(middle),clusters=[],fine=mine[0].fine;
+      const outside=(x,z)=>walls.every(w=>ringGap(w.ring,x,z)>.06);
+      for (const q of mine) {
+        const {c,cx,cz,reach,R}=q,test=(x,y,z)=>{
+          const own=c.type==='cylinder'?Math.hypot(x-c.x,z-c.z)<c.r+.35:ringGap(c.ring,x,z)<(y>c.y1+.6?.75:.3);
+          if (own && y>c.y0-.2) return outside(x,z) || c.kind==='post' && y<c.y1;
+          if (!reach || y<c.y1-.9) return false;
+          const d=Math.hypot(x-cx,z-cz);
+          return d<reach && spots.every(([px,pz])=>Math.hypot(x-px,z-pz)>d) && outside(x,z);
+        };
+        const pieces=yield* take(b,[cx-R,c.y0-.6,cz-R,cx+R,Math.max(c.y1,b.roof)+5,cz+R],test,show);
+        if (pieces.length) for (const k of yield* panelsIn(byMaterial(pieces),{cell:1.1/Math.sqrt(fine),seed:Math.round(cx*7),limit:6000})) {k.of=q;clusters.push(k);}
+      }
+      if (!clusters.length) continue;
+      const low=Math.min(...mine.map(q=>q.c.y0));
+      yield* wreck.addIn(clusters,{materialFor,ruin,ground:groundCache(low+.6),random:R,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.wood,stuff:b.material,
+        move:(q,k)=>{const {c,dx,dz,speed}=q.of;return {x:q.c[0]+dx*speed*.12*(.4+k())+(k()-.5)*.9,z:q.c[2]+dz*speed*.12*(.4+k())+(k()-.5)*.9,start:.02+k()*.16+(q.c[1]>c.y1-.5?.12:0),vy:k()*speed*.12,spin:.4,lean:.7,sink:.15};}});
+      for (const f of show.splice(0)) f();
+      effects.dust(mine[0].cx,mine[0].c.y0+.8,mine[0].cz,1.6,b.material,7);
+      dirty(b);
+    }
+    for (const f of show) f();
+    const {dx,dz,speed}=list[0];
+    ctx.after(around,x,z,reach,{dx,dz,speed,weapon:'fall'});
   }
   /** One post of several: only its own shaft goes. */
   function column(b,c,dx,dz,speed,fine=1) {
