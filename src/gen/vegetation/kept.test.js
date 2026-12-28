@@ -22,9 +22,12 @@ test('school ground, a cemetery and a mown park are kept beneath their trees; a 
   // The laser met brush in the eastern half.
   for (let j=0;j<256;j++) for (let i=0;i<256;i++) {vehicles.bare[j*256+i]=4;if (i>128) vehicles.brush[j*256+i]=5;}
   const tile={bounds,lidar:{year:2020,vehicles},vectors:{zones:[{subtype:'education',outer:rect(0,0,100,100)}],land:[{kind:'cemetery',outer:rect(150,0,250,100)}],grounds:[{kind:'park',outer:rect(0,150,256,250)}],buildings:[],nearBuildings:[],roads:[]}};
-  const lawns=keptOf(tile,{site:site({woodAt:(x,z)=>x<20 && z<20}),canopy:null});
-  assert.ok(lawns.grounds(50,50) && lawns.grounds(200,50) && !lawns.grounds(10,10) && !lawns.at(120,120));
-  assert.equal(keptOf(tile,{site:site(),canopy:null}).grounds(10,10),true,'another site is read anew');
+  const lawns=keptOf(tile,{site:site({woodAt:(x,z)=>x>220 && z<30}),canopy:null});
+  assert.ok(lawns.grounds(50,50) && lawns.grounds(200,50) && !lawns.grounds(235,15) && !lawns.at(120,120));
+  assert.equal(keptOf(tile,{site:site(),canopy:null}).grounds(235,15),true,'another site is read anew');
+  // A grove the map calls a wood: mown where the laser met nothing beneath it, wild where it met brush; and a wood in no park stays one.
+  const groves=keptOf(tile,{site:site({woodAt:()=>true}),canopy:null});
+  assert.ok(groves.grounds(60,200) && !groves.grounds(200,200) && !groves.at(120,120));
   const small={source:'photo',x:50,z:50,radius:1};
   assert.ok(lawns.young(small) && !lawns.young({...small,x:120,z:120}) && !lawns.young({...small,source:'lidar'}) && !lawns.young({...small,radius:4}));
 });

@@ -4,11 +4,13 @@
 import {mownOf} from '../ground/mown.js';
 import {boxBlur} from './raster.js';
 import {SHRUB} from './shrub-size.js';
-import {brushSeen} from './wood-edge.js';
+import {beamsAt,brushSeen} from './wood-edge.js';
 
 const GROUNDS=/^(education|medical|religious|cemetery)$/,PARK=/^(park|recreation_ground|dog_park|school|schoolyard|college|university|kindergarten|village_green)$/;
 /** Half the side of the window a wood is told by, metres, and the share of it crowns must close: a clump on a lawn never fills it. */
 const WIDE=26,WOOD=.8;
+/** Half the side of the square a grove is told by, metres, the beams that must reach its ground, and of what they met below a tree's crown the share brush may have. */
+const GROVE=8,REACHED=60,CLEAN=.025;
 
 const MADE=new WeakMap();
 /** -> {at(x,z): kept beneath the trees; grounds(x,z): the same on kept grounds alone, not in a yard}. tile, and what read.js made of it. */
@@ -21,7 +23,7 @@ export function keptOf(tile,{site,canopy}) {
 }
 
 function read(tile,site,canopy) {
-  const {vectors}=tile,mown=mownOf(vectors,tile.bounds),brush=brushSeen(tile.lidar?.vehicles);
+  const {vectors}=tile,mown=mownOf(vectors,tile.bounds),brush=brushSeen(tile.lidar?.vehicles),beams=beamsAt(tile.lidar?.vehicles);
   if (!mown) return {at:()=>false,grounds:()=>false,young:()=>false};
   const whole=(vectors.zones ?? []).filter(p=>p.outer && GROUNDS.test(p.subtype)),parks=(vectors.grounds ?? []).filter(p=>p.outer && PARK.test(p.kind)),
     greens=(vectors.land ?? []).filter(p=>p.outer && /^(village_green|cemetery|garden)$/.test(p.kind));
@@ -35,6 +37,7 @@ function read(tile,site,canopy) {
   }
   /** Closed crowns as far as one sees, and no grass between them: a wood, whoever owns it. */
   const wood=(x,z)=>closed!==null && closed(x,z)>WOOD && turf(x,z)<.06;
+  const grove=(x,z)=>{const m=beams(x,z,GROVE);return m!==null && m.bare*m.n>=REACHED && m.brush<CLEAN*(m.bare+m.brush);};
   const known=new Map();
   // 0 wild, 1 a yard, 2 kept grounds: asked for many plants of one place, so answered by the two metres.
   const rank=(x,z)=>{
@@ -44,10 +47,13 @@ function read(tile,site,canopy) {
     return v;
   };
   const judge=(x,z)=>{
-    if (site.woodAt?.(x,z) || site.cropAt?.(x,z) || wood(x,z)) return 0;
-    if (whole.some(p=>within(p,x,z)) || greens.some(p=>within(p,x,z)) || site.lawnAt?.(x,z)) return 2;
+    if (site.cropAt?.(x,z)) return 0;
+    const own=whole.some(p=>within(p,x,z)) || greens.some(p=>within(p,x,z)) || site.lawnAt?.(x,z),park=!own && parks.some(p=>within(p,x,z));
+    // The map calls many a grove on a lawn a wood. The laser tells them apart: under the one it met the ground and nothing over it.
+    if (site.woodAt?.(x,z) || wood(x,z)) return (own || park) && grove(x,z)?2:0;
+    if (own) return 2;
     // A park is mown in part: where grass goes on between the crowns, or the laser met nothing over the ground beneath them.
-    if (parks.some(p=>within(p,x,z)) && (turf===null || turf(x,z)>.12 || brush(x,z)===0)) return 2;
+    if (park && (turf===null || turf(x,z)>.12 || brush(x,z)===0)) return 2;
     return mown.home(x,z)>0 && (site.roofAt(x,z)<15 || !(brush(x,z)>.3) && !(closed?.(x,z)>.62))?1:0;
   };
   const grounds=(x,z)=>rank(x,z)>1;
