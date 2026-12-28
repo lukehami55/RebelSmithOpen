@@ -14,7 +14,7 @@ import {Face,band,gable} from '../brands/fit.js';
 import {hashString} from '../../core/rng.js';
 import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
-import {shopOpening,shopGlass,shopSign} from './storefront.js';
+import {shopOpening,shopGlass,shopSign,storeAnchor} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
 import {fillShops,measuredShops,soloTrade} from './shop-trades.js';
 import {glassRoom,roomFor} from './glassroom.js';
@@ -223,7 +223,8 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
     }
     const r=t?.brand?recipeById(t.brand):null,awned=!continuous && (r?Boolean(r.awning) && (!hasMark(r.id) || up-head>2.27):random()<.4 && up-head>1.75),signY=head+(awned?.95:.28);
     const shaded=glazing(sink,e,pal,seed,{s0,s1,floor:base,head:lintel,...bays[i],sill:random()<.35?.55:.04,primary,i,walk,tenant:t,food:t?.food});
-    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(.62,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
+    const cap=storeAnchor(t,w)?Math.min(1.8,w*.1):.62;
+    if (t) putSign(sink,face,t,[band(s0+.12,s1-.12,signY,up-(raisedBay?.3:.26),{wall:colour,at:.4,margin:.1})],{h:Math.min(cap,(up-signY)*(hasMark(t.brand)?.55:.42)),hang:{s:s0+.45,y:floor+2.75,top:up-.3}});
     else if (!walk && primary && up-signY>.9) {
       // A painted sign field under a folded, sloping metal cap.
       const T=sink.buf('bldgTrim','all',false),l=s0+w*.18,r=s1-w*.18,y=signY+Math.min(.7,(up-signY)*.5);
