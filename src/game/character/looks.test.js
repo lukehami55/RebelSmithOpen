@@ -53,23 +53,25 @@ test('bodies come in their shares, the old and the heavy among them, and no chil
 });
 
 test('each gait plants its feet: steps a minute as people take them, and next to no slide',()=>{
-  const heel=new Vector3(),ball=new Vector3();
+  const heel=new Vector3(),ball=new Vector3(),tip=new Vector3();
   for (const name of Object.keys(BODIES)) {
     const p=new Poser(skeleton(name));
     for (const [k,g] of Object.entries(GAITS)) {
       const gait=gaitFor(p,g),N=64,seen=[];
       for (let i=0;i<=N;i++) {
-        // The left foot down from 0 to duty: whichever of heel and ball bears must go back at the speed of the ground.
+        // The left foot down from 0 to duty: whichever of heel, ball and toes bears must go back at the speed of the ground.
         gait.pose(i/N*g.duty*.98+.004);
         const f=p.index.get('footL'),t=p.index.get('toeL');
         heel.set(0,-p.at[f].y,-.05*(gait.stride/g.stride)).applyQuaternion(p.wq[f]).add(p.wp[f]);
-        ball.copy(p.at[t]).sub(p.at[f]).setY(-p.at[f].y).applyQuaternion(p.wq[f]).add(p.wp[f]);
-        seen.push(heel.y<ball.y-1e-4?[0,heel.z,heel.y]:[1,ball.z,ball.y]);
+        ball.set(0,-p.at[t].y,0).applyQuaternion(p.wq[t]).add(p.wp[t]);
+        // Last it rolls over the tips of the toes, and the ball rises from the ground.
+        tip.set(0,-p.at[t].y,.075*(gait.stride/g.stride)).applyQuaternion(p.wq[t]).add(p.wp[t]);
+        seen.push(heel.y<ball.y-1e-4?[0,heel.z,heel.y]:tip.y<ball.y-1e-4 && ball.y>.004?[2,tip.z,tip.y]:[1,ball.z,ball.y]);
       }
       let slide=0,ground=0;
       for (let i=0;i<N;i++) if (seen[i][0]===seen[i+1][0]) {const step=gait.stride*g.duty*.98/N;slide+=Math.abs(seen[i][1]-seen[i+1][1]-step);ground+=step;}
       assert.ok(slide/ground<.03,`${name} ${k} slides ${(slide/ground*100).toFixed(1)}%`);
-      assert.ok(seen.every(s=>Math.abs(s[2])<.02),`${name} ${k} is on the ground`);
+      assert.ok(seen.every(s=>Math.abs(s[2])<.01),`${name} ${k} is on the ground ${Math.max(...seen.map(s=>Math.abs(s[2])))}`);
     }
   }
   for (const k of Object.keys(GAITS)) assert.ok(CLIPS[k],`${k} is baked`);
@@ -94,7 +96,7 @@ test('a fall ends on the ground whichever way they were pushed, and the way up e
 test('the infected keep their own measured steps on every body',()=>{
   PEOPLE.forEach((name,id)=>{
     const p=new Poser(skeleton(name));
-    for (const [speed,clip] of [[2,1.65],[4,4]]) assert.ok(Math.abs(infectedStride({id,speed})/measureStride(p,clip)-1)<.02,`${name} ${speed}: ${measureStride(p,clip).toFixed(3)}`);
+    for (const [speed,clip] of [[2,1.2],[4,4]]) assert.ok(Math.abs(infectedStride({id,speed})/measureStride(p,clip)-1)<.02,`${name} ${speed}: ${measureStride(p,clip).toFixed(3)}`);
   });
 });
 

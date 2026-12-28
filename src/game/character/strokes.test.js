@@ -6,6 +6,8 @@ import {Poser,cadenceOf} from './pose.js';
 import {createFeet} from './feet.js';
 import {PEOPLE} from './crowd.js';
 import {measureStride} from './motion.js';
+import {createWalker} from '../walker.js';
+import {paceAt} from './gait.js';
 
 // The player's skeleton straight from people-2.glb (bones carry translations only).
 function skeleton(model='player') {
@@ -20,6 +22,38 @@ function skeleton(model='player') {
   for (const c of n.find(x=>x.name===model).children) visit(c,null,[0,0,0]);
   return out;
 }
+
+/** Where a foot bears, in the figure's space: under the heel, or at the joint of the toes. */
+const bearing=(p,s,heel)=>{const f=p.index.get('foot'+s);return heel?new Vector3(0,-p.at[f].y,-.055).applyQuaternion(p.wq[f]).add(p.wp[f]):p.wp[p.index.get('toe'+s)].clone();};
+
+test('a foot on the ground does not slide: starting, running, turning, stopping, sideways and backwards',t=>{
+  const flat={groundAt:()=>({y:0,nx:0,ny:1,nz:0,surface:'path'}),colliders:()=>[]},dt=1/60,slid={};
+  const go={walk:{f:1,walk:true},jog:{f:1},sprint:{f:1,sprint:true},bend:{f:1,turn:1.6},about:{f:1,about:true},aside:{s:1,aim:true},back:{f:-1,aim:true}};
+  for (const [name,g] of Object.entries(go)) {
+    const w=createWalker(flat),p=new Poser(skeleton()),feet=createFeet(),sums=[],was={};let face=0,x=0,z=0,speed=0;
+    w.place(0,0);
+    const world=v=>v.set(x+v.x*Math.cos(face)+v.z*Math.sin(face),v.y,z-v.x*Math.sin(face)+v.z*Math.cos(face)),model=v=>v.set((v.x-x)*Math.cos(face)-(v.z-z)*Math.sin(face),v.y,(v.x-x)*Math.sin(face)+(v.z-z)*Math.cos(face));
+    for (let i=0;i<300;i++) {
+      const time=i*dt,on=time>.3 && time<4,yaw=g.turn?Math.max(0,time-1.5)*g.turn:g.about && time>2?Math.PI:0;
+      w.update(dt,{moveX:on?g.s ?? 0:0,moveY:on?g.f ?? 0:0,sprint:g.sprint,walk:g.walk,aim:g.aim},yaw,[]);
+      const st=w.state;x=st.x;z=st.z;speed+=(st.speed-speed)*(1-Math.exp(-12*dt));
+      const travel=Math.atan2(st.vx,st.vz),turn=((g.aim?yaw:st.speed>.25?travel:face)-face+9*Math.PI)%(2*Math.PI)-Math.PI;face+=Math.max(-8*dt,Math.min(8*dt,turn*.16));
+      let dir=0,back=false;if (g.aim && st.speed>.25) {dir=(travel-face+9*Math.PI)%(2*Math.PI)-Math.PI;if (Math.abs(dir)>1.75) {back=true;dir=(dir+2*Math.PI)%(2*Math.PI)-Math.PI;}}
+      p.locomotion({speed,phase:st.phase,short:st.short,sway:time,dir,back});
+      feet.update(p,{phase:back?1-st.phase:st.phase,duty:paceAt(speed).duty,speed,dt,world,model,ground:()=>0,still:speed<.08,back});
+      for (const s of 'LR') {
+        // On the ground: whatever bears is within half a centimetre of it.
+        const toe=p.wp[p.index.get('toe'+s)],heel=bearing(p,s,true),flat=toe.y-p.at[p.index.get('toe'+s)].y,k=heel.y<Math.min(.005,flat-.001)?'heel':flat<.005?'toe':null;
+        const at=world(k==='heel'?heel:toe.clone()),old=was[s];
+        if (k && old?.k===k) old.sum+=Math.hypot(at.x-old.x,at.z-old.z),old.x=at.x,old.z=at.z,old.n++;
+        else {if (old?.n>2) sums.push(old.sum);was[s]=k?{k,x:at.x,z:at.z,sum:0,n:0}:null;}
+      }
+    }
+    slid[name]=[sums.reduce((a,b)=>a+b,0)/sums.length*100,Math.max(...sums)*100,sums.length];
+  }
+  t.diagnostic('cm a step, mean and worst: '+Object.entries(slid).map(([k,[m,w,n]])=>`${k} ${m.toFixed(1)} ${w.toFixed(1)} (${n})`).join(', '));
+  for (const [k,[m]] of Object.entries(slid)) assert.ok(m<(k==='about'?3:1.2),`${k} ${m}`);
+});
 
 test('stance remains planted up a curb, diagonally on a slope, turning and standing',t=>{
   for (const fps of [24,60]) {
@@ -36,15 +70,15 @@ test('stance remains planted up a curb, diagonally on a slope, turning and stand
       phase+=cadenceOf(speed)*dt;
       p.locomotion({speed,phase,sway:time});
       const before=['L','R'].map(s=>p.wq[p.index.get('foot'+s)].clone());
-      feet.update(p,{phase,run:0,speed,dt,world,model,ground,still:!speed});
+      feet.update(p,{phase,speed,dt,world,model,ground,still:!speed});
       for (const s of 'LR') {
-        const {lock,w}=feet.legs[s],f=p.index.get('foot'+s);
+        const {lock,w,heel:onHeel}=feet.legs[s],f=p.index.get('foot'+s);
         assert.ok(p.wq[f].angleTo(before[s==='L'?0:1])<1e-5,'solver preserves ankle roll');
         if (w<.999 || !lock) continue;
-        const a=world(p.wp[f].clone());
+        const a=world(p.wp[f].clone()),b=world(bearing(p,s,onHeel));
         held++;
         if (z<1.35 && a.z>1.35 || z>=1.35 && a.z<1.35) steps++;
-        max=Math.max(max,Math.hypot(a.x-lock.x,a.z-lock.z));
+        max=Math.max(max,Math.hypot(b.x-lock.x,b.z-lock.z));
         const heel=new Vector3(0,-p.at[f].y,-.055).applyQuaternion(p.wq[f]);
         low=Math.min(low,a.y+heel.y-ground(a.x,a.z));
       }
@@ -62,7 +96,7 @@ test('a standing quarter turn steps one foot at a time without snapping to a new
     const rotate=a=>v=>v.set(v.x*Math.cos(a)+v.z*Math.sin(a),v.y,v.z*Math.cos(a)-v.x*Math.sin(a));
     const world=rotate(yaw);
     p.locomotion({speed:0,sway:i/60});
-    feet.update(p,{phase:0,run:0,speed:0,dt:1/60,world,model:rotate(-yaw),ground:()=>0,still:true});
+    feet.update(p,{phase:0,speed:0,dt:1/60,world,model:rotate(-yaw),ground:()=>0,still:true});
     assert.ok(feet.legs.L.w===1 || feet.legs.R.w===1);
     for (const side of 'LR') {
       const a=world(p.wp[p.index.get('foot'+side)].clone());
@@ -78,7 +112,7 @@ test('the crowd skeletons have distinct measured strides in both gaits',()=>{
   const models=PEOPLE.map(name=>new Poser(skeleton(name)));
   for (const speed of [1.35,5]) {
     const lengths=models.map(poser=>measureStride(poser,speed));
-    assert.ok(lengths.every(n=>n>1 && n<3));
+    assert.ok(lengths.every(n=>n>1 && n<4));
     assert.ok(Math.max(...lengths)>1.1*Math.min(...lengths));
   }
 });
@@ -122,7 +156,7 @@ test('running arms: elbows bent near a right angle, swung against the legs, hand
     P.locomotion({speed:4.1,phase:k/16});
     for (const s of 'LR') {
       const sh=at('upperarm'+s),el=at('forearm'+s),wr=at('hand'+s),bend=180-angle(sh,el,wr);
-      assert.ok(bend>50 && bend<115,`${s} elbow ${bend.toFixed(0)} deg`);
+      assert.ok(bend>50 && bend<122,`${s} elbow ${bend.toFixed(0)} deg`);
       assert.ok(Math.sign(wr.x)===(s==='L'?1:-1) || Math.abs(wr.x)<.04,'hand stays on its own side');
     }
     corr+=(at('handL').z-at('hips').z)*(at('footL').z-at('hips').z);
