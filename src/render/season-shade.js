@@ -45,6 +45,22 @@ export const SEASON_GLSL=`uniform float uSnow,uAutumn,uLeaf,uIce,uBloom,uWet,uLi
 export const SEASON_PARS=/* glsl */`
 float seasonEdge=99.; // metres in from the edge of the paving, where a material knows it
 float seasonFlush=0.; // 1: let into the road, and cleared with it
+// Snow of this very hour (weather.js), before a plow has been by: it lies on the road and the walk as on the lawn. Sent with the lights no shader reads as lights.
+float snowFresh(){
+  #if NUM_DIR_LIGHTS > 2
+    return directionalLights[2].color.z;
+  #else
+    return 0.;
+  #endif
+}
+// How far the wind has gone, as the shadows of clouds do.
+vec2 snowWay(){
+  #if NUM_DIR_LIGHTS > 2
+    return directionalLights[2].color.xy;
+  #else
+    return vec2(0.);
+  #endif
+}
 #if NUM_RECT_AREA_LIGHTS > 6
 // Even the summer build needs dry patches in a downpour.
 float snowShelter(vec3 p){
@@ -155,22 +171,34 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       float sPacked=smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*(SEASON == 2?.55:.38);
       float sNew=sHeld*(1.-smoothstep(.15,.6,sLie))*.5;
       sCover=max(max(sSide,sNew),sPacked*sHeld*smoothstep(.32,.62,sField+.06));
+      // Fresh: driven to a thin grey sheet in the lanes, whole toward the edge.
+      float sFresh=snowFresh()*sHeld;
+      if (sFresh>0.) {
+        sCover=max(sCover,sFresh*mix(.62+.3*sField,.97,sSide));
+        // In a snowstorm it runs over the road in low snakes, the way the wind goes.
+        float sBlown=smoothstep(.86,1.,snowFresh())*(1.-smoothstep(.1,.5,sPx));
+        if (sBlown>0.) {
+          vec2 q=vec2(dot(sAt.xz,vec2(.871,.491))+dot(snowWay(),vec2(.871,.491))*300.,dot(sAt.xz,vec2(-.491,.871)));
+          q.y+=1.3*snNoise(q*vec2(.16,.3));
+          sCover=max(sCover*(1.-.35*sBlown),sBlown*sFresh*smoothstep(.5,.8,snNoise(q*vec2(.22,1.5))*.65+snNoise(q*vec2(.7,4.3)+9.)*.35));
+        }
+      }
       #if SEASON == 1
         // Paired tire paths relative to the curb. Drop out where the distance channel saturates
         // (4 m), at junction centres and once the tracks fall under a pixel.
         float lateral=abs(seasonEdge-1.83+(sField-.5)*.14);
         float tracks=(1.-smoothstep(.115,.29,abs(lateral-.78)))*(1.-smoothstep(.1,.38,sPx));
-        sCover*=1.-.83*tracks;
+        sCover*=1.-mix(.83,.3+.35*sField,sFresh)*tracks;
         diffuseColor.rgb*=1.-.24*tracks*sLie;
       #endif
-      sDirt=mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField);
+      sDirt=mix(mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField),.1+.12*sField,sFresh);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.012+leafDrift(sAt.xz)*(.2*(1.-smoothstep(.0,1.4,seasonEdge))+1.2*(1.-smoothstep(.05,.25+.6*snNoise(sAt.xz*1.3+5.),seasonEdge)))':'.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover));
     #elif SEASON == 3
       // Shovelled, by some more than others.
       float sCare=smoothstep(.4,.6,snNoise(sAt.xz*.043+71.));
       float sHeld=snowCover(sLie,sField,sN.y,.4);
-      sCover=sHeld*mix(smoothstep(.5,.72,sField)*.75,.94,sCare*smoothstep(.1,.5,sLie));
+      sCover=sHeld*mix(mix(smoothstep(.5,.72,sField)*.75,.94,sCare*smoothstep(.1,.5,sLie)),.95,snowFresh());
       // What a shovel leaves ends in an edge a hand wide at most, ragged with crumbs, not in a mist.
       if (sNear>0. && sCover>0.) sCover=mix(sCover,.95*smoothstep(.32,.56,sCover+(snNoise(sAt.xz*11.)*.6+snNoise(sAt.xz*31.)*.4-.5)*.34),sNear);
       sDirt=.1+.16*sField;
@@ -212,11 +240,11 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
     #elif SEASON == 10
       // Paint goes under with the road it is on.
       diffuseColor.a*=1.-.8*max(snowCover(sLie,sField,1.,.4)*(1.-smoothstep(.15,.6,sLie))*.5,smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*.38*snowCover(sLie,sField,1.,.4)*smoothstep(.32,.62,sField+.06));
-      diffuseColor.a*=1.-.22*sLie;
+      diffuseColor.a*=1.-max(.22*sLie,.86*snowFresh()*snowCover(sLie,sField,1.,.4));
     #else
       sCover=snowCover(sLie,.5+(sField-.5)*.5,sN.y,.62);
       // A manhole cover is plowed and driven over like the road round it.
-      if (seasonFlush>.5) {sCover=snowCover(sLie,sField,sN.y,.4)*max((1.-smoothstep(.15,.6,sLie))*.5,smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*.38*smoothstep(.32,.62,sField+.06));sDirt=.3;}
+      if (seasonFlush>.5) {sCover=snowCover(sLie,sField,sN.y,.4)*max((1.-smoothstep(.15,.6,sLie))*.5,smoothstep(.5,.78,snNoise(sAt.xz*.019+5.)*.75+sField*.25)*.38*smoothstep(.32,.62,sField+.06));sCover=max(sCover,.8*snowFresh()*snowCover(sLie,sField,sN.y,.4));sDirt=.3;}
     #endif
     #if SEASON != 10 && SEASON != 12
     if (sWet.x>.004) {
