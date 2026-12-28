@@ -135,3 +135,26 @@ test('what a wall was built on stays behind it and under its slope while it stan
     assert.ok(out<.035,kind+' reaches out by '+out);
   }
 });
+test('a roof with an underside of its own has no rafters standing out of either face',()=>{
+  const slab=[[0,0],[8,0],[8,6],[0,0],[8,6],[0,6]],data=[];
+  for (const [x,z] of [...slab].reverse()) data.push(x,5,z);
+  for (const [x,z] of slab) data.push(x,4.9,z);
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial(),ruin=new THREE.MeshStandardMaterial();
+  const h=wreck.add(panels([{material:'bldgRoof',stride:3,layout:[{name:'position',size:3,type:Float32Array}],count:12,data:new Float32Array(data)}],{cell:1.5,seed:4}),{materialFor:()=>base,ruin,ground:()=>0,random:rng(9),core:wreck.core.wood,move:c=>({x:c.c[0],z:c.c[2],start:9,vy:0,spin:0})});
+  const p=h.meshes.find(m=>m.name==='fallen stuff').geometry.attributes.position;
+  let top=-9,low=9;
+  for (let i=0;i<p.count;i++) {top=Math.max(top,p.getY(i));low=Math.min(low,p.getY(i));}
+  assert.ok(top<5.001 && low>4.899,`from ${low} to ${top}`);
+});
+test('rafters follow the pitch of their own roof, whatever it is',()=>{
+  for (const deg of [14,26,34,45,56]) {
+    const k=Math.tan(deg*Math.PI/180),data=[];
+    for (const [x,z] of [[0,6],[8,6],[8,0],[0,6],[8,0],[0,0]]) data.push(x,z*k,z);
+    const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial(),ruin=new THREE.MeshStandardMaterial();
+    const h=wreck.add(panels([{material:'bldgRoof',stride:3,layout:[{name:'position',size:3,type:Float32Array}],count:6,data:new Float32Array(data)}],{cell:1.5,seed:4}),{materialFor:()=>base,ruin,ground:()=>0,random:rng(9),core:wreck.core.wood,move:c=>({x:c.c[0],z:c.c[2],start:9,vy:0,spin:0})});
+    const p=h.meshes.find(m=>m.name==='fallen stuff').geometry.attributes.position;
+    let over=-9,under=9;
+    for (let i=0;i<p.count;i++) {const d=(p.getY(i)-p.getZ(i)*k)*Math.cos(Math.atan(k));over=Math.max(over,d);under=Math.min(under,d);}
+    assert.ok(over<.002 && under<-.15 && under>-.25,`${deg} degrees: from ${under} to ${over}`);
+  }
+});

@@ -275,7 +275,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
-    const keys=core?new Map(clusters.map(c=>[c.key,c])):null;
+    const keys=core?new Map(clusters.map(c=>[c.key,c])):null,thin=core?slabs(clusters):null;
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
@@ -286,7 +286,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         if (!b) byMaterial.set(key,b={piece,list:[],id:[]});
         b.list.push(tri);b.id.push(k);
       }
-      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random,keys);
+      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random,keys,thin);
     }
     const shape=g=>{g.boundingBox=record.box.clone().expandByScalar(3);g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());};
     for (const {piece,list,id} of byMaterial.values()) {
@@ -439,7 +439,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
   }
   const FACE=/Wall|Roof|Facade/;
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
-  function back(c,k,core,o,random,keys) {
+  function back(c,k,core,o,random,keys,thin) {
     const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map();
     // Corners met to 1/30 m name an edge whichever way round it was drawn: by number about the panel's middle (it is far under 2 km across).
     const ids=new Map(),x0=Math.round(c.c[0]*30),y0=Math.round(c.c[1]*30),z0=Math.round(c.c[2]*30),near=Math.hypot(...c.half)<2000;
@@ -473,38 +473,75 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       o.put(p[0]-lx,p[1]-ly,p[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0]-lx,r[1]-ly,r[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
       const X=o.X,x=o.x;X[x]=X[x+3]=i;X[x+1]=i+1;X[x+2]=X[x+4]=i+2;X[x+5]=i+3;o.x+=6;
     }
-    // The panel's own size, without what is fixed to it.
-    const U=c.face.u,V=c.face.v,lim=[Infinity,-Infinity,Infinity,-Infinity];
-    for (const [piece,tri] of c.tris) if (piece===last?wall:FACE.test(piece.material)) for (const p of tri) {const a=(p[0]-c.c[0])*U[0]+(p[1]-c.c[1])*U[1]+(p[2]-c.c[2])*U[2],b=(p[0]-c.c[0])*V[0]+(p[1]-c.c[1])*V[1]+(p[2]-c.c[2])*V[2];lim[0]=Math.min(lim[0],a);lim[1]=Math.max(lim[1],a);lim[2]=Math.min(lim[2],b);lim[3]=Math.max(lim[3],b);}
+    // What it was built on lies along the panel's own plane: the frame of its face is a round number of degrees, up to five off, and a stud
+    // laid by that comes out through the panel. A roof's own underside, a parapet: what is behind one face would stand out of the other.
+    const own=!spec.ribs && !spec.bars?null:planeOf(c);
+    if (!own || thin(c,own,h+(spec.rib?.[1] ?? 0)+.03)) return;
+    const m=own.n,U=unit3(c.face.u,m),V=[m[1]*U[2]-m[2]*U[1],m[2]*U[0]-m[0]*U[2],m[0]*U[1]-m[1]*U[0]],lim=[Infinity,-Infinity,Infinity,-Infinity];
+    const mid=a=>own.p[0]*a[0]+own.p[1]*a[1]+own.p[2]*a[2],U0=mid(U),V0=mid(V),at=(q,w,e)=>[0,1,2].map(i=>own.p[i]+U[i]*q+V[i]*w-m[i]*e);
+    for (const [piece,tri] of c.tris) if (FACE.test(piece.material)) for (const p of tri) {const a=p[0]*U[0]+p[1]*U[1]+p[2]*U[2]-U0,b=p[0]*V[0]+p[1]*V[1]+p[2]*V[2]-V0;if (a<lim[0]) lim[0]=a;if (a>lim[1]) lim[1]=a;if (b<lim[2]) lim[2]=b;if (b>lim[3]) lim[3]=b;}
     const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2;
-    const mid=a=>c.c[0]*a[0]+c.c[1]*a[1]+c.c[2]*a[2];
     if (spec.ribs && hv>.2) for (let s=-hu+random()*spec.ribs;s<hu;s+=spec.ribs) {
       if (random()<.5) continue;
       // Clear of the panel's ends by its own depth and more: at a ridge or a corner it would show through the other face while all still stands.
       // It runs no higher or lower than the panel does there: a gable's is a slope.
       const free=(h+spec.rib[1])*1.6,q=mu+s,e=h+spec.rib[1]*.5;
-      const [lo,hi]=upAt(c,U,V,q+mid(U)).map(v=>v-mid(V));
+      const [lo,hi]=upAt(c,U,V,q+U0).map(v=>v-V0);
       const half=(hi-lo)/2,len=Math.min(half*(.45+random()*.45),half-free),w=(lo+hi)/2+(random()*2-1)*Math.min((half-len)*.9,half-free-len);
       if (!(len>.08) || Math.abs(s)>hu-free) continue;
-      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
+      box(o,...at(q,w,e),U,V,m,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
     }
     // Bars reach on into the next panel of the same wall. Where there is none (its top, a corner, the end of a floor) they would stick out of it as it stands.
     const [,name,col,row]=spec.bars && /^(.*):(-?\d+):(-?\d+)$/.exec(c.key) || [];
     if (row!==undefined && hu>.12) for (let j=0;j<3;j++) {
-      const s=(random()-.5)*2*(hu-.05),up=random()<.5?1:-1,want=.12+random()*.28,q=mu+s,e=h*.5,u=q+mid(U),own=upAt(c,U,V,u);
+      const s=(random()-.5)*2*(hu-.05),up=random()<.5?1:-1,want=.12+random()*.28,q=mu+s,e=h*.5,u=q+U0,span=upAt(c,U,V,u);
       for (const side of [up,-up]) {
-        const end=side>0?own[1]:own[0];
+        const end=side>0?span[1]:span[0];
         let len=0;
         for (const i of [0,-1,1]) {
           const t=keys.get(`${name}:${+col+i}:${+row+side}`),[lo,hi]=t?.c?upAt(t,U,V,u):[1,0];
-          if (hi>lo && Math.abs((side>0?lo:hi)-end)<.02) len=Math.min(want,own[1]-own[0]-.04,hi-lo-.04);
+          if (hi>lo && Math.abs((side>0?lo:hi)-end)<.02) len=Math.min(want,span[1]-span[0]-.04,hi-lo-.04);
         }
         if (!(len>.05)) continue;
-        const w=end-mid(V);
-        box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,len,.008,[.2,.1,.065],k);
+        const w=end-V0;
+        box(o,...at(q,w,e),U,V,m,.008,len,.008,[.2,.1,.065],k);
         break;
       }
     }
+  }
+  /** v along a plane, made a unit long. */
+  const unit3=(v,n)=>{const d=v[0]*n[0]+v[1]*n[1]+v[2]*n[2],x=v[0]-n[0]*d,y=v[1]-n[1]*d,z=v[2]-n[2]*d,l=Math.hypot(x,y,z) || 1;return [x/l,y/l,z/l];};
+  /** The plane a panel's wall or roof lies in: {n, p a point of it}, or null; worked out once. */
+  function planeOf(c) {
+    if (c.plane!==undefined) return c.plane;
+    const n=[0,0,0],p=[0,0,0],f=c.face.n;
+    let sum=0;
+    for (const [piece,[a,b,d]] of c.tris) {
+      if (!FACE.test(piece.material)) continue;
+      const x=(b[1]-a[1])*(d[2]-a[2])-(b[2]-a[2])*(d[1]-a[1]),y=(b[2]-a[2])*(d[0]-a[0])-(b[0]-a[0])*(d[2]-a[2]),z=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]),l=Math.hypot(x,y,z);
+      if (x*f[0]+y*f[1]+z*f[2]<=0) continue;
+      n[0]+=x;n[1]+=y;n[2]+=z;sum+=l;
+      for (let i=0;i<3;i++) p[i]+=(a[i]+b[i]+d[i])/3*l;
+    }
+    const l=Math.hypot(...n);
+    return c.plane=l>1e-6?{n:n.map(v=>v/l),p:p.map(v=>v/sum)}:null;
+  }
+  /** Whether another panel looks the other way less than `depth` behind this one. */
+  function slabs(clusters) {
+    const by=new Map(),cell=v=>Math.floor(v/1.6),name=(x,y,z)=>((x&8191)*8192+(y&8191))*8192+(z&8191);
+    for (const c of clusters) if (c.face && c.tris?.length && FACE.test(c.tris[0][0].material)) {const q=name(cell(c.c[0]),cell(c.c[1]),cell(c.c[2]));let l=by.get(q);if (!l) by.set(q,l=[]);l.push(c);}
+    return (c,{n,p},depth)=>{
+      const x=cell(c.c[0]),y=cell(c.c[1]),z=cell(c.c[2]);
+      for (let i=-1;i<2;i++) for (let j=-1;j<2;j++) for (let k=-1;k<2;k++) for (const t of by.get(name(x+i,y+j,z+k)) ?? []) {
+        const a=t.face.n;
+        if (n[0]*a[0]+n[1]*a[1]+n[2]*a[2]>-.9) continue;
+        const q=planeOf(t);
+        if (!q) continue;
+        const gap=(p[0]-q.p[0])*n[0]+(p[1]-q.p[1])*n[1]+(p[2]-q.p[2])*n[2];
+        if (gap>-.05 && gap<depth) return true;
+      }
+      return false;
+    };
   }
   /** From where to where a panel reaches along V at a place u along U. */
   function upAt(c,U,V,u) {
