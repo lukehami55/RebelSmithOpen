@@ -162,7 +162,7 @@ void vegBend(int model) {
   if ((pullFlags&27)!=9) return; // twigs alone: neither flowers, nor stalks and blades, which hang together
   if ((pullAt&1)==0) return;
   vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,wide=pullPosition-pullRoot.xyz-((pullAt&3)<2?vec3(0.):way);
-  pullPosition+=cross(wide,way)/max(length(way),1e-4)*((pullAt&3)<2?1.:-1.)*(pullSalt<.5?1.:-1.)*((pullFlags&4)!=0?.45:.9);
+  pullPosition+=cross(wide,way)/max(length(way),1e-4)*((pullAt&3)<2?1.:-1.)*(pullSalt<.5?1.:-1.)*((pullFlags&4)!=0?.4:.75);
 }
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {

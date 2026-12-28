@@ -19,13 +19,13 @@ import {coverOf,gainOf,growOf} from './calibration.js';
 // then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
 // `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{full:40,cuts:[50,63,82],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:20,cuts:[26,36,58],out:[180,245]}},
-  balanced:{tree:{full:28,cuts:[35,45,58],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:17,cuts:[22,31,52],out:[140,195]}},
-  low:{tree:{full:20,cuts:[25,32,42],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:14,cuts:[19,28],out:[95,135]}},
+  high:{tree:{full:34,cuts:[40,50,68],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:16,cuts:[20,32,58],out:[180,245]}},
+  balanced:{tree:{full:24,cuts:[28,36,48],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:14,cuts:[17.5,28,52],out:[140,195]}},
+  low:{tree:{full:17,cuts:[20,26,34],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:11,cuts:[14,26],out:[95,135]}},
 };
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
 // Bushes thin as the shrubs that are not grown do, down to their branch cards.
-const THIN={tree:2.15,shrub:1.6,bush:2.1},LEAST={tree:.05,shrub:.16,bush:.1};
+const THIN={tree:2.3,shrub:1.6,bush:1.9},LEAST={tree:.05,shrub:.16,bush:.1};
 /** How a model thins: distance of full detail, how fast, least share kept. */
 const thinOf=(group,t)=>({full:t.full,thin:THIN[group],least:LEAST[group]});
 const keepAt=(d,{full,thin,least})=>Math.min(1,Math.max(least,(full/Math.max(d,full))**thin));
