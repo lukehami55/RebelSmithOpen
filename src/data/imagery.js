@@ -411,6 +411,31 @@ export async function samePhotos(photos,origin) {
 
 const pairName=(bx,bz,origin,size)=>`${surveyKey(origin,bx,bz,BLOCK)},pair,${size}`;
 
+/**
+ * The tiles' own photograph over a whole near patch of the far country, at 2 m a pixel: blocks for imagerySampler, or null where the
+ * survey has none. A service that does not answer throws: the patch then does with the mosaic, for this visit. The mosaic is another flight, often in another season: a roof, a lot or a tree read from it changed when its tile came. Only of the
+ * service every tile should read (PREFERRED): another one's year would give a second answer. Kept with the tiles' pairs, so the next visit reads the same.
+ */
+const WIDE=1024,WIDE_SIZE=512,WIDE_WAIT=12000;
+export async function widePhoto([w,n,e,s],origin,signal) {
+  const box=[w-BLOCK_PAD,n-BLOCK_PAD,e+BLOCK_PAD,s+BLOCK_PAD]; // a roof on the edge is read whole, as in the tiles' blocks
+  const {rgb,cir,sure}=await agreedPair(`${surveyKey(origin,w/WIDE,n/WIDE,WIDE)},wide,${WIDE_SIZE}`,PREFERRED,async()=>{
+    const until=AbortSignal.any([signal,AbortSignal.timeout(WIDE_WAIT)]),q=blockQueries(geoBounds(box,origin),WIDE_SIZE);
+    const [colour,infrared]=await Promise.all([ask(SERVERS[0],q.rgb,until,WIDE_WAIT,true),ask(SERVERS[0],q.cir,until,WIDE_WAIT,true)]);
+    return {rgb:colour,cir:infrared,sure:true};
+  },signal,()=>true);
+  if (!rgb || !cir) {if (sure) return null;throw new Error('the photograph did not answer');}
+  const [colour,infrared]=await Promise.all([pixels(rgb,WIDE_SIZE),pixels(cir,WIDE_SIZE)]);
+  // Past the edge of the survey there is nothing in it; a white roof or a deep shadow is no edge.
+  if (maskNAIP(colour,infrared)) {
+    let lost=0;
+    for (let i=3;i<colour.length;i+=4) if (!colour[i]) {lost++;colour[i]=255;}
+    if (lost>colour.length/4*.02) return null;
+  }
+  // The same 512 m squares as the tiles' blocks, all four on one picture: what is asked of a square (its pavement, its greens) is asked alike.
+  return [0,1,2,3].map(k=>({key:`${w/BLOCK+(k&1)},${n/BLOCK+(k>>1)}`,bounds:box,size:WIDE_SIZE,rgb:colour,cir:infrared,masked:false,source:'naip',survey:PREFERRED}));
+}
+
 // Without infrared, greenness stands in for it: coarser, but the same meaning.
 export function pseudoInfrared(rgb) {
   const out=new Uint8ClampedArray(rgb.length);

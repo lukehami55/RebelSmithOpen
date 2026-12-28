@@ -7,7 +7,7 @@ import {seasonal} from '../render/season-shade.js';
 import {BUILDING_HASH,WINDOW_LIGHT} from '../gen/buildings/shaders/common.js';
 import {look} from '../core/look.js';
 import {env} from '../render/environment.js';
-import {groundProgram} from '../render/ground-materials.js';
+import {farToned,groundProgram,stoneGloss,stonePale} from '../render/ground-materials.js';
 import {TILE} from './world.js';
 import {etaOf,gapToBox,outOfView} from './arrival.js';
 import {STANDIN,sizeInPicture} from './entry.js';
@@ -18,6 +18,8 @@ const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: m
 /** Has a tile taken the far country's place whole? */
 const stands=t=>Boolean(t?.shown && !t.melting);
 // (perf audit) ?celled=0: every far triangle drawn and the hidden ones thrown away in the shader, as before.
+// While somebody waits for the picture its far patches are made plain (gen/horizon.js), as cheap as they can be. ?plain=0: finely, for whoever compares.
+const PLAIN=typeof location==='undefined' || new URLSearchParams(location.search).get('plain')!=='0';
 const CELLED=typeof location==='undefined' || new URLSearchParams(location.search).get('celled')!=='0';
 const HIDE=level=>`
   {
@@ -69,6 +71,20 @@ const FAR_LAMPS=/* glsl */`
     totalEmissiveRadiance+=vec3(1.,.72,.42)*mix(pool,.26,smoothstep(6.,24.,px))*.075*uNight;
   }`;
 
+/** The shade of far trees and houses: the fourth channel of the third layer of a far patch's cover holds how high things stand there (gen/horizon.js standing), where a tile's says whose
+ *  lawn it is and how near the shore. Asked three times up the ray to the sun; a leafless crown lets nearly half of it through. */
+function farShade(p) {
+  p.fragmentShader=p.fragmentShader.replace('if (shoreD<5.)','if (false)').replace('if (A.x+A.y>.05 && pixel<1.6) {','if (false) {')
+    .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+    {
+      vec3 toSun=(vec4(directionalLights[0].direction,0.)*viewMatrix).xyz;
+      vec2 lean=toSun.xz/max(.16,toSun.y);float shut=0.;
+      for (int i=0;i<3;i++) {float up=i==0?2.:i==1?5.5:10.;shut=max(shut,smoothstep(up-1.5,up+1.5,coverAt(vGround.xz+lean*up,2.).a*63.75));}
+      reflectedLight.directDiffuse*=1.-shut*mix(.88,.55,seasonDormant());
+    }
+    #endif`);
+}
 // The wall under a cell's edge (gen/horizon.js terrain) shows where a pit or quarry is deeper than the coarse heights know. The colour of
 // the ground above would run down it in stripes: from a few metres down it is bare rock in uneven beds. Thin slits keep the ground's colour.
 const WALL=/* glsl */`
@@ -137,8 +153,10 @@ export class Horizon {
       if (whole) p.uniforms.finished={value:this.none};
       p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
       if (attribute!=='shade') return;
+      p.uniforms.pal=this.ground?.uniforms.pal ?? {value:null};
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
-      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;').replace('#include <map_fragment>','diffuseColor.rgb=vShade;');
+      p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vShade;uniform vec3 pal[9];').replace('#include <map_fragment>',`diffuseColor.rgb=vShade;${farToned}`)
+        .replace('#include <lights_fragment_end>',stoneGloss('')).replace('#include <opaque_fragment>',`\n#if NUM_RECT_AREA_LIGHTS > 6\n${stonePale('')}\n#endif\n#include <opaque_fragment>`);
     };
     seasonal(material,attribute==='shade'?'road':whole?'thing':'roof');
     material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
@@ -153,7 +171,7 @@ export class Horizon {
   terrain(level,texture,[w,n,e,s]) {
     const material=new THREE.MeshLambertMaterial();
     const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
-    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);
+    material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);if (level===0) farShade(p);else p.fragmentShader=p.fragmentShader.replace('if (shoreD<5.)','if (false)');
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWall=1.-length(normal);');
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <color_fragment>',`${WALL}\n#include <color_fragment>`);};
     // The far country turns white with the near: same cover, same noise (render/season-shade.js).
@@ -277,7 +295,7 @@ export class Horizon {
       const next=wanted.shift();
       loads[worker]++;
       this.pending.set(next.key,worker);
-      crew[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3)});
+      crew[worker].postMessage({type:'horizon',key:next.key,level:next.level,px:next.px,pz:next.pz,origin:this.world.origin,epoch:this.world.epoch,allow:(this.failed.get(next.key) ?? 0)>=(this.world.wire?.down?.length?1:3),plain:quick && !next.level && PLAIN});
     }
     // About a place the player left behind (world.anchors) the far country stays, undrawn, until they come back.
     for (const [key,p] of this.patches) {

@@ -6,9 +6,10 @@ import {groundOf,readFields} from './rural/read-field.js';
 import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
+import {standIns} from './buildings/stand-in.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
-import {basemap,pseudoInfrared} from '../data/imagery.js';
+import {basemap,imagerySampler,pseudoInfrared,widePhoto} from '../data/imagery.js';
 import {UNKNOWN,agreedMosaic} from '../data/imagery-store.js';
 import {loadVectors} from '../data/vectors.js';
 import {selectBuildings} from '../data/building-footprints.js';
@@ -22,6 +23,7 @@ import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farPavement} from './roads/pavement.js';
+import {concrete} from './ground/lots/finish.js';
 import {homesIn,housingFor} from '../data/housing.js';
 import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
@@ -30,7 +32,7 @@ import {FALLBACK} from './water/tone.js';
 import {waterField} from './water/field.js';
 import {farWater} from './water/far.js';
 import {wetAt} from './water/around.js';
-import {farHard} from './ground/hard-far.js';
+import {YARD_CONCRETE,farHard} from './ground/hard-far.js';
 import {dropLots} from './ground/hillside.js';
 import {rockCountry} from './rock/country.js';
 import {readBody} from './water/bodies.js';
@@ -43,8 +45,9 @@ const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
- *  be kept for the next visit (world/finished-tiles.js). */
-export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
+ *  be kept for the next visit (world/finished-tiles.js). plain: somebody waits for it: made of the mosaic, without the photograph and the tiles' own
+ *  judgement of houses and yards, which would hold the first picture up. Kept like any other, so a place looks the same at every visit. */
+export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
   let complete=!allow;
   const without=()=>{signal.throwIfAborted();complete=false;return null;};
@@ -54,8 +57,8 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
   const [heights,image,[vectors,crops],coarse]=await Promise.all([
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
-    // service returns reads as the one that stood.
-    agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v).catch(spare(null)),
+    // service returns reads as the one that stood. The near ring reads the photograph its tiles read, and the mosaic only without it.
+    (level===0 && !plain?widePhoto(bounds,origin,signal).catch(without):Promise.resolve(null)).then(photo=>photo ?? agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v)).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
     level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
@@ -75,7 +78,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     fields=groundOf(readFields(survey));
   }
   if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image),complete};
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),pictured:Boolean(image),complete};
 }
 
 /**
@@ -153,7 +156,7 @@ const mosaic=color=>{
   return {color,ndvi,nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null,plain=false) {
   const [w,nz]=bounds,heightAt=heightsOver(heights,n,bounds);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   dropLots(v,heightAt);
@@ -161,9 +164,11 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   for (const p of v.water) fillPolygon(taken,[p.outer,...p.holes],1);
   const at=grid=>(x,z)=>{const i=Math.floor((x-w)/grid.step),j=Math.floor((z-nz)/grid.step);return i<0 || j<0 || i>=grid.cols || j>=grid.rows?0:grid.data[j*grid.cols+i];};
   for (const r of v.roads) if (HALF[r.cls]) fillPolygon(road,corridor(r.points,HALF[r.cls]).map(fromRing),1);
-  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={rawHeight:heightAt,imagery:sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
+  const evidence=held.coarse.size?createEvidence({imagery:null,height:null,...held}):null,tile={plain,rawHeight:heightAt,imagery:Array.isArray(image)?imagerySampler(image):sampler(image,imageSize,bounds),vectors:v,region,ruralCrops,evidence,origin,evergreen};
   tile.housing=held.housing ?? null;
-  if (evidence) tile.groundTone=createGroundTone(mosaic(evidence.coarseColor),{stride:8});
+  // The tiles' own photograph is judged by its own figures, as the tiles judge it; the coarse mosaic, which has no infrared, by its.
+  const photo=Array.isArray(image) && tile.imagery;
+  if (photo || evidence) tile.groundTone=photo?createGroundTone(photo,{stride:4}):createGroundTone(mosaic(evidence.coarseColor),{stride:8});
   const cover=readCover(tile,bounds,STEP[level],{taken:at(taken),isRoad:at(road)});
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
   // What lies under a sheet of water is never lawn.
@@ -180,20 +185,26 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     for (const p of v.farmland) fillPolygon(homes,[p.outer,...p.holes],1);
     // As far from a roof as the near trees count as planted (plan-trees.js managed).
     about(15,2);
+    for (const b of v.nearBuildings) if (b.outer) fillPolygon(homes,[b.outer,...(b.holes ?? [])],3);
   }
   const crowns=level===0?canopyPoints(tile,bounds,at(taken),at(road),heightAt,at(wooded),at(homes)):null;
   // Forest reads as massing in the far ring.
   const relief=level===1?(x,z)=>{const i=Math.floor((x-w)/STEP[1]),j=Math.floor((z-nz)/STEP[1]),q=cover.grid.data[j*cover.grid.cols+i];return q===CLASS.forest && !taken.data[j*cover.grid.cols+i]?9:0;}:()=>0;
+  // How high whatever stands there reaches, a quarter of a metre a step: the page has the sun cast its shade on the far ground (world/horizon.js).
+  const tall=level===0?standing(bounds,v.buildings,crowns):null;
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z) || lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,fine:Boolean(photo),taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
+  // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
+  let looks=null;
+  if (level===0 && !plain && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
-    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places),trees:crowns?farTrees(crowns,region,origin):[]};
+  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps,null,null,tall ?? new Uint8Array(COVER[level]**2)),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 const TILE=256;
@@ -228,6 +239,20 @@ export function packCover({a,b,condition,lie=null,size},age=null,open=null,shore
   out.set(a,0);out.set(b,size*size*4);
   for (let i=0;i<size*size;i++) {const o=size*size*8+i*4;out[o]=condition[i];out[o+1]=lie && b[i*4+3]>100?lie[i]:age?age[i]:120;out[o+2]=open?open[i]:255;out[o+3]=shore?shore[i]:255;}
   return {data:out,size};
+}
+
+/** Trees and houses from above, COVER[0] cells a side: heights in quarters of a metre. */
+export function standing(bounds,buildings,crowns) {
+  const n=COVER[0],[w,z0,e]=bounds,cell=(e-w)/n,grid=createGrid(bounds,cell,Uint8Array),{data}=grid;
+  for (const b of buildings) fillPolygon(grid,[b.outer,...(b.holes ?? [])],Math.min(255,Math.max(12,(b.height || 5)*4)));
+  for (const p of [...(crowns ?? []),...(crowns?.close ?? [])]) {
+    const top=Math.min(100,(p.radius*2.2+2)*4),r=p.radius+.6,x=(p.x-w)/cell-.5,z=(p.z-z0)/cell-.5,R=r/cell;
+    for (let j=Math.max(0,Math.ceil(z-R));j<=Math.min(n-1,z+R);j++) for (let i=Math.max(0,Math.ceil(x-R));i<=Math.min(n-1,x+R);i++) {
+      const q=((i-x)**2+(j-z)**2)/(R*R);
+      if (q<1 && data[j*n+i]<top) data[j*n+i]=Math.max(data[j*n+i],top*Math.sqrt(1-q*.6));
+    }
+  }
+  return data;
 }
 
 /** One more layer, where the patch has any ground in its rock's colour. */
@@ -269,6 +294,8 @@ export function terrain(level,bounds,heightAt,relief,sink) {
   return {position:new Float32Array(position),index:new Uint32Array(index),normal:new Int8Array(normal)};
 }
 
+// Kinds of ground in the distant strips, told apart by how red they are (render/ground-materials.js farToned).
+const GRAVEL=[.22,.205,.18],EARTH=[.2,.15,.1];
 // Streets, lots and courts as flat strips in the colours the near field gives them.
 function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const position=[],shade=[],index=[],{evidence,groundTone}=tile,q={},q3=[0,0,0],middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
@@ -302,7 +329,9 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   }
   for (const p of v.parking) {
     if (p.holes.length || p.outer.length>40) continue;
-    const list=(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]);
+    // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
+    const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:!tile.plain && evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
+    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
   for (const p of v.pitches ?? []) {
@@ -343,11 +372,11 @@ function bodyTone(evidence,around) {
 }
 
 const WALLS=[[.42,.39,.34],[.5,.48,.44],[.3,.2,.15],[.36,.35,.34],[.28,.3,.32],[.46,.4,.31]],ROOFS=[[.075,.07,.066],[.11,.1,.095],[.13,.1,.08],[.06,.062,.066]],FLAT=[[.42,.41,.39],[.2,.2,.2],[.3,.29,.27]];
-// One part per 256 m tile, flat shaded, so whole tiles can be skipped.
-function blocks(buildings,heightAt,origin=null,places=[]) {
+// One part per 256 m tile, flat shaded, so whole tiles can be skipped. looks: building id -> its walls and roof (buildings/stand-in.js).
+export function blocks(buildings,heightAt,origin=null,places=[],looks=null) {
   const parts=new Map(),sites=worshipSites(buildings,places);
   for (const building of buildings) for (const b of massesOf(building)) {
-    const worship=b.at?null:sites.get(building);
+    const worship=b.at?null:sites.get(building),look=looks?.get(building.id),top=b.at?undefined:look?.top;
     if (b.area<45 || b.minHeight>2) continue;
     let best=0,ax=1,az=0;
     b.outer.forEach(([x,z],i)=>{const [p,q]=b.outer[(i+1)%b.outer.length],l=Math.hypot(p-x,q-z);if (l>best) {best=l;ax=(p-x)/l;az=(q-z)/l;}});
@@ -357,9 +386,9 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
     if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[]});
-    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
+    const {position,normal,color}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=!worship && look && top!==undefined?Boolean(top):worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
       b.area<420 && (b.height || 5)<10 && !b.foot;
-    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:b.height || 5.4)-(house?1.6:0))),wall=WALLS[seed%WALLS.length],roof=house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length];
+    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:!worship && top?top.eave+.2:(b.height || 5.4)-(house?1.6:0)))),wall=look?.wall ?? WALLS[seed%WALLS.length],roof=look?.roof ?? (house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length]);
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
@@ -375,11 +404,11 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
     const ring=[[-1,-1],[1,-1],[1,1],[-1,1]];
     ring.forEach(([s,t],i)=>{const [p,q]=ring[(i+1)%4];face([at(s,t,b.foot || -2),at(s,t,h),at(p,q,h),at(p,q,b.foot || -2)],wall);});
     if (house) {
-      const ridge=h+(worship?Math.min(7,Math.min(hu,hv)*.95):Math.min(hu,hv)*.62),long=hu>=hv;
-      if (long) {face([at(-1,-1,h),at(-1,0,ridge),at(1,0,ridge),at(1,-1,h)],roof);face([at(1,1,h),at(1,0,ridge),at(-1,0,ridge),at(-1,1,h)],roof);
-        face([at(-1,1,h),at(-1,0,ridge),at(-1,-1,h)],wall);face([at(1,-1,h),at(1,0,ridge),at(1,1,h)],wall);}
-      else {face([at(1,-1,h),at(0,-1,ridge),at(0,1,ridge),at(1,1,h)],roof);face([at(-1,1,h),at(0,1,ridge),at(0,-1,ridge),at(-1,-1,h)],roof);
-        face([at(-1,-1,h),at(0,-1,ridge),at(1,-1,h)],wall);face([at(1,1,h),at(0,1,ridge),at(-1,1,h)],wall);}
+      // The ridge runs as the plan has it, else along the house; a hipped roof draws it in at both ends.
+      const long=top?Math.abs(top.ridge[0]*ax+top.ridge[1]*az)>.707:hu>=hv,half=long?hv:hu,run=long?hu:hv,ridge=h+(worship?Math.min(7,half*.95):top?Math.min(8,half*top.slope):Math.min(hu,hv)*.62);
+      const end=top?.hip?Math.max(.03,1-half/run):1,on=(p,q,up)=>long?at(p,q,up):at(-q,p,up),gable=top?.hip?roof:wall;
+      face([on(-1,-1,h),on(-end,0,ridge),on(end,0,ridge),on(1,-1,h)],roof);face([on(1,1,h),on(end,0,ridge),on(-end,0,ridge),on(-1,1,h)],roof);
+      face([on(-1,1,h),on(-end,0,ridge),on(-1,-1,h)],gable);face([on(1,-1,h),on(end,0,ridge),on(1,1,h)],gable);
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
     if (worship) horizonTops(face,building,worship.top,y,h,house?Math.min(7,Math.min(hu,hv)*.95):0);
   }
@@ -389,7 +418,7 @@ function blocks(buildings,heightAt,origin=null,places=[]) {
 const LEAF={broadleaved:2,needleleaved:3};
 // Tree positions where the picture shows crowns.
 export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
-  const out=[],im=tile.imagery;
+  const out=[],im=tile.imagery,photo=im?.blocks && tile.groundTone,f={};
   if (!im) return out;
   const crops=tile.ruralCrops?.length?createGrid([w,n,e,s],8,Uint8Array):null;
   const freeways=tile.vectors?.roads?.filter(r=>/^(motorway|trunk)$/.test(r.cls) && !r.bridge && !r.tunnel) ?? [];
@@ -401,6 +430,13 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
   for (let z=n+6;z<s;z+=24) for (let x=w+6;x<e;x+=24) {im.color(x,z,c);lum.push(c[0]*.3+c[1]*.59+c[2]*.11);}
   lum.sort((a,b)=>a-b);
   const bright=lum[Math.floor(lum.length*.6)] || 120;
+  // On the tiles' photograph: does a crown of the finished tile stand here (0..1)? Leafier, darker than the lawns round it and rougher, but bright
+  // in infrared, which shade is not. Fitted to 8 500 points of four towns; each town told by the other three is right for 75 to 91 of 100.
+  const crown=(x,z,v,l)=>{
+    photo(x,z,f);
+    const t=l/f.lawn,s=2.41*v/f.full-5.7*t+3.35*Math.min(.8,t)+3.66*(im.nir(x,z) ?? 0)/f.bright+2.64*Math.min(.4,rough(x,z,l))+.86*Math.max(-.2,Math.min(.4,v-f.floor))-2.85;
+    return 1/(1+Math.exp(-s));
+  };
   const a=anchorOf(tile.origin),[u0,v0]=toAnchor(w,n,a),[u1,v1]=toAnchor(e,s,a);
   for (let v=Math.floor(v0/spacing)*spacing;v<v1;v+=spacing) for (let u=Math.floor(u0/spacing)*spacing;u<u1;u+=spacing) {
     const h=hashPoint(u,v,11),[px,pz]=fromAnchor(u+(h%100)/100*spacing,v+((h>>>8)%100)/100*spacing,a);
@@ -417,12 +453,20 @@ export function canopyPoints(tile,[w,n,e,s],taken,road,heightAt,woods,homes) {
         l>bright*.71 && rough(px,pz,l)<.14) continue;
     if (!wood && tile.region?.arid && green<.16 && l>bright*.6) continue;
     // A wood is crowns from edge to edge, the bright ones too; unmapped it is rough where a field is smooth. Fewer, broader crowns close it.
-    const closed=wood?green>-.02:green>.12 && l>bright*.5 && l<bright*1.3 && !homes(px,pz) && rough(px,pz,l)>.085;
-    if (closed?(h>>>17)%100>44:green<.1 || l>bright*.86) continue;
+    const sure=photo?crown(px,pz,green,l):0,open=photo?sure<.5:green<.1 || l>bright*.86;
+    const closed=wood?photo?sure>.25:green>-.02:(photo?!open:green>.12 && l>bright*.5 && l<bright*1.3) && !homes(px,pz) && rough(px,pz,l)>.085;
+    // On a roof lie its own dirt and shade, not trees.
+    if (homes(px,pz)===3) continue;
+    if (closed?(h>>>17)%100>44:open) {
+      // The crowns that a wood is drawn without still shade its floor.
+      if (closed) (out.close ??= []).push({x:px,z:pz,radius:4.6});
+      continue;
+    }
     // Evergreens are as common in a far wood as in the near one that takes its place: what the land cover says, else the region's share.
     // This picture is too coarse to tell one crown's kind, and a guess of "hardly" would count as evidence against every conifer.
     const stand=wood===LEAF.needleleaved?1:wood===LEAF.broadleaved?0:homes(px,pz)===2?null:tile.evergreen?.(px,pz) ?? null;
-    out.push({x:px,y:heightAt(px,pz),z:pz,radius:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || green>.2 || stand!=null,stand});
+    // Crowns as wide as the tiles' own: half of 1 300 between 3.3 and 5.8 m, one in ten over 7.
+    out.push({x:px,y:heightAt(px,pz),z:pz,radius:photo?(closed?3.4:2.6)+(((h>>>5)%100)/100)**1.45*4.6:(closed?3.7:2.6)+((h>>>5)%100)/100*2.4,wooded:closed || (photo?sure>.8:green>.2) || stand!=null,stand});
   }
   return out;
 }

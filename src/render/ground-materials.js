@@ -877,6 +877,33 @@ void leavesDrift(inout vec3 albedo,vec2 n,float share){
   leavesLie(albedo,n,min(1.,share*(.12+2.4*share)));
 }
 `;
+// The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon. That is seen
+// slantwise and far off: before the wheels one looks down between the stones, and no photograph has a sheen there. (Distant roads too: world/horizon.js.)
+export const stoneGloss=dry=>`#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+    {
+      // What the sun gives here, shadows and all, is in the diffuse light already. Snow and leaves (paler) do not shine.
+      vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
+      float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
+      vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
+      float slant=(1.-nv)*(1.-nv);slant*=slant;
+      float gloss=.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*slant;gloss/=1.+gloss/(.02+.12*slant);
+      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))${dry});
+    }
+    #endif`;
+/** Aslant one sees the stones' tops and none of the pits, and they throw the low sky back: five roads in photographs pale by a third
+ *  to a half from six metres to thirty. */
+export const stonePale=(dry,close='')=>`{
+      vec3 eye=(vec4(normalize(vViewPosition),0.)*viewMatrix).xyz,ray=vec3(-eye.x,max(.02,eye.y),-eye.z);
+      float az=rectAreaLights[3].color.z,toward=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az))),c=1.-clamp(eye.y,0.,1.),pale=.15*c*c*c*c*c${dry};
+      vec3 low=mix(rectAreaLights[0].color,rectAreaLights[1].color,toward*toward);${close}
+      outgoingLight=outgoingLight*(1.+1.6*pale)+mix(vec3(dot(low,vec3(.2126,.7152,.0722))),low,.2)*pale*.6;
+    }`;
+/** Distant paving under the street camera, as light as `toned` makes it here. A strip has only its colour to say what it is: grey is tar or, paler,
+ *  concrete; gravel is warmer, earth more so (both in the region's colours, as the tiles' yards), and a painted court has a colour. pal: that palette. */
+export const farToned=`{float k=diffuseColor.b/max(1e-3,diffuseColor.r);
+  if (k>.45 && k<.86 && diffuseColor.r<.25 && diffuseColor.g<diffuseColor.r) diffuseColor.rgb=mix(diffuseColor.rgb,k>.7?mix(pal[5]*.89,pal[4]*1.1,.2)*.97:mix(pal[4],pal[5]*.8,.12)*.98,smoothstep(.45,.5,k)*(1.-smoothstep(.82,.86,k)));
+  diffuseColor.rgb*=mix(1.,mix(${tone.road.toFixed(3)},${tone.concrete.toFixed(3)},smoothstep(.2,.27,diffuseColor.r)),smoothstep(.82,.88,k+(diffuseColor.r>.25?.1:0.))*(1.-smoothstep(1.,1.1,k)));}`;
 /** The share of the sun on level road that reaches the kerb's face beside it: half its view, a fifth thrown back. */
 const KERB_BOUNCE='.11';
 export function groundProgram(program,kind) {
@@ -898,20 +925,7 @@ export function groundProgram(program,kind) {
         vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz),tz=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
         normal=normalize(mix(normal,nonPerturbedNormal,leafOver)-tx*leafLean.x-tz*leafLean.y);
       }`);
-  // The tops of the stones are worn as smooth as an eggshell: toward the sun a dry road shines, and grows paler to the horizon. That is seen
-  // slantwise and far off: before the wheels one looks down between the stones, and no photograph has a sheen there.
-  if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
-    #if NUM_DIR_LIGHTS > 0
-    {
-      // What the sun gives here, shadows and all, is in the diffuse light already. Snow and leaves (paler) do not shine.
-      vec3 V=normalize(vViewPosition),L=directionalLights[0].direction,H=normalize(V+L),U=nonPerturbedNormal;
-      float nl=max(.02,dot(U,L)),nv=max(.04,dot(U,V)),nh=dot(U,H),d=nh*nh*(.24-1.)+1.,turned=1.-max(0.,dot(V,H)),t2=turned*turned;
-      vec3 sun=reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.02));
-      float slant=(1.-nv)*(1.-nv);slant*=slant;
-      float gloss=.24/(d*d)*(.04+.96*t2*t2*turned)*.25/mix(2.*nl*nv,nl+nv,.49)*slant;gloss/=1.+gloss/(.02+.12*slant);
-      reflectedLight.directDiffuse+=min(sun,vec3(8.))*(gloss*(1.-smoothstep(.34,.5,diffuseColor.g))*(1.-min(1.,roadFilm)));
-    }
-    #endif`);
+  if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',stoneGloss('*(1.-min(1.,roadFilm))'));
   if (LAWNS && kind==='ground') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>','reflectedLight.directDiffuse*=turfSun;\n#include <lights_fragment_end>');
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
   if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
@@ -930,15 +944,8 @@ export function groundProgram(program,kind) {
   }
   if (pavement || slab) program.fragmentShader=program.fragmentShader.replace('#include <common>','#include <common>\n'+(pavement?incidentPars:'')).replace('#include <opaque_fragment>',`
     #if NUM_RECT_AREA_LIGHTS > 6
-    ${STONED.has(kind)?`{
-      // Aslant one sees the stones' tops and none of the pits, and they throw the low sky back: five roads in photographs pale by a third
-      // to a half from six metres to thirty.
-      vec3 eye=(vec4(normalize(vViewPosition),0.)*viewMatrix).xyz,ray=vec3(-eye.x,max(.02,eye.y),-eye.z);
-      float az=rectAreaLights[3].color.z,toward=.5+.5*dot(normalize(ray.xz+1e-5),vec2(cos(az),sin(az))),c=1.-clamp(eye.y,0.,1.),pale=.15*c*c*c*c*c*(1.-min(1.,roadFilm));
-      vec3 low=mix(rectAreaLights[0].color,rectAreaLights[1].color,toward*toward);
-      if (localBox.w>0. && length(vViewPosition)<68.) low*=mix(vec3(1.),localTint(localBlock(vGround,normalize(ray))),1.-smoothstep(42.,68.,length(vViewPosition)));
-      outgoingLight=outgoingLight*(1.+1.6*pale)+mix(vec3(dot(low,vec3(.2126,.7152,.0722))),low,.2)*pale*.6;
-    }`:''}
+    ${STONED.has(kind)?stonePale('*(1.-min(1.,roadFilm))',`
+      if (localBox.w>0. && length(vViewPosition)<68.) low*=mix(vec3(1.),localTint(localBlock(vGround,normalize(ray))),1.-smoothstep(42.,68.,length(vViewPosition)));`):''}
     ${kind==='street'?'':`if (roadFilm>.004) {
       float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*.21);
       roadSheen=roadFilm*(1.-snowShelter(vGround))*(${slab?'.1+.45':'.16+.8'}*smoothstep(.47,.62,basin))*(1.-smoothstep(120.,300.,length(vViewPosition)));
