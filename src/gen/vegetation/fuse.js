@@ -122,7 +122,7 @@ export function fuseCrowns(tile,canopy,lidar,sprung=[]) {
     // What it met is asked of the ground no surveyed crown stands over: the shadow of a tree lies right beside it, and in the low sun of autumn
     // it is as large, as green and as rough as the tree.
     const met=beams(x,z,reachOf(c)),open=beside(tile.lidar?.vehicles,index,x,z,c.radius),none=open?.n>=7 && open.high<(open.n<14?.12:.16);
-    if (since<STALE && open?.high<.3 && open.brush<.1 && c.nir<=canopy.seg.bright*.8 && c.solitary>.3) continue;
+    if (since<STALE && open?.high<.3 && open.brush<.1 && c.nir>=0 && !lit(canopy,c) && c.solitary>.3) continue;
     // (Under the wires of a pole line nothing is let grow into a tree, and how high things stand there the wires say: brush at most.)
     const wired=met && met.bare>.62 && lines.near.some(x,z,(t,d)=>d<t.radius+c.radius+1);
     if (wired && met.brush<.035) continue;

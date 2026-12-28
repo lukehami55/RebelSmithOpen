@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {clearTrunk,keptOf} from './kept.js';
 import {beside} from './fuse.js';
 import {Near} from './near.js';
+import {planPlanting} from './plan-planting.js';
+import {FORM_SIZE} from './species.js';
+import {makeGrid} from './raster.js';
 
 const rect=(a,b,c,d)=>[[a,b],[c,b],[c,d],[a,d]];
 const site=(over={})=>({woodAt:()=>false,cropAt:()=>false,lawnAt:()=>false,roofAt:()=>40,...over});
@@ -42,4 +45,13 @@ test('beside a surveyed crown the ground is asked by itself, so its shadow is no
   assert.ok(beside(cells,new Near(),20,30,3).high>.7,'a crown the survey did not cut out is still met');
   assert.equal(beside(cells,crowns,20,30,2),null);
   assert.equal(beside(null,crowns,20,30,2),null);
+});
+
+test('before a window a shrub is clipped to the sill, and what grows far over it is not planted',()=>{
+  const grid=makeGrid([0,0,64,64],1),n=grid.size,zero=()=>new Float32Array(n),vectors={buildings:[],nearBuildings:[],zones:[],land:[],roads:[],pitches:[],water:[],streams:[]};
+  const window=(x)=>x<30?.9:Infinity,canopy={grid,wood:new Uint8Array(n),depth:zero(),seg:{mask:new Uint8Array(n),vegMean:zero(),rough:zero(),floor:.1},layers:{valid:new Uint8Array(n),luma:zero(),veg:zero(),rgb:new Uint8Array(n*3)}};
+  const [H]=FORM_SIZE.yew,[A]=FORM_SIZE.arborvitae,yards=[['yew',10,10,{sy:1.5/H}],['yew',40,10,{sy:1.5/H}],['yew',20,10,{sy:.7/H}],['arborvitae',12,30,{sy:4/A}],['arborvitae',42,30,{sy:4/A}]];
+  const out=planPlanting({bounds:[0,0,64,64],origin:{},region:{biome:'midwest',lat:39.3,lon:-94.2,elevation:250},vectors,surfaceAt:()=>'ground'},{site:{...site(),cutAt:()=>false,bankAt:()=>false,kindAt:()=>0,free:()=>false,sill:window},canopy,crowns:[]},[],[],yards);
+  const tall=x=>{const p=out.find(p=>p.x===x);return p && FORM_SIZE[p.piece][0]*p.sy;};
+  assert.deepEqual([10,40,20,12,42].map(x=>tall(x)===undefined?null:+tall(x).toFixed(2)),[.9,1.5,.7,null,4]);
 });

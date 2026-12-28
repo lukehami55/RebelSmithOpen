@@ -50,6 +50,9 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
       // Where only a thicket keeps the mower away the grass is one closed stand to the hip: of the stalks over it one in four.
       if (d<strip.mow+.4 || !o.foot && d<strip.usual+.4 && hashPoint(...at,307)/2**32>.25) return;
     }
+    // Before a window nothing rises over its sill: what still looks itself is clipped to it, the rest is not planted.
+    const [H,R]=FORM_SIZE[piece] ?? [0,0],tall=H*(o.sy ?? 1),sill=tall>.3?site.sill?.(x,z,R*((o.sx ?? 1)+(o.sz ?? 1))*.4) ?? Infinity:Infinity;
+    if (tall>sill+.1) {if (sill<Math.max(.3,tall*.45)) return;o={...o,sy:sill/H};}
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
