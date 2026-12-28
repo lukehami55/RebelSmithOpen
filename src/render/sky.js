@@ -487,6 +487,9 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day*(1-cover)));
       }
       for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling.map(w=>w*(1-.3*front*front)),cover);
+      // Fog in a town at night is lit by all its lamps: it glows, most along the ground.
+      const lamplit=env.town.value*night*env.weather.mist;
+      if (lamplit) for (const [band,k] of [[low,.05],[high,.03]]) for (let i=0;i<2;i++) band[i]=band[i].map((w,j)=>w+TOWN[j]*lamplit*k);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
       scene.fog?.color.setRGB(...low[0]);
       carrier.color.setRGB(...low[1]);
