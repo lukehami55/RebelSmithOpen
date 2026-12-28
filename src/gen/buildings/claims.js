@@ -47,6 +47,16 @@ export class Claims {
     }
     return spots.filter(t=>t>=a-1e-6 && t<=b+1e-6).sort((p,q)=>Math.abs(p-s)-Math.abs(q-s)).find(t=>!this.clash(kind,F,t,y,w,h)) ?? null;
   }
+  /** How much of the width of an opening lies in a door or a garage door that is there already, m. */
+  doors(F,s,y,w,h) {
+    const c=spot('window',F,s,y,w,h);
+    let most=0;
+    for (const o of this.wall) if (o.kind==='door' || o.kind==='garage' || o.kind==='patio') {
+      const t=on(c,o);
+      if (t!==null && c.y0<o.y1-.04 && o.y0<c.y1-.04) most=Math.max(most,Math.min(c.half,t+o.half)-Math.max(-c.half,t-o.half));
+    }
+    return most;
+  }
   /** How much of its width an opening may keep about s so that it stands in no other: w, less, or 0. */
   fit(F,s,y,w,h) {
     const c=spot('window',F,s,y,w,h);

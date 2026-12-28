@@ -24,6 +24,12 @@ export function underfoot(sink,p,tile,ctx) {
   return done;
 }
 
+/** Whether a car can come to a garage: a drive of its own, or paving up to its door. Known once the ground is laid; the drives of a tile are those
+ *  that every tile about them lays alike. */
+export function driven(tile,{id,garage:g}) {
+  if (!g || !tile.drivePlan || !tile.surfaceAt || tile.drivePlan.drives.some(d=>d.id===id)) return true;
+  return [1.2,3].every(o=>/driveway|parking|road|hard|gravel|court/.test(tile.surfaceAt(g.x+g.dirX*o,g.z+g.dirZ*o) ?? ''));
+}
 /** What one stands on half a metre before a door whose foot is at y. */
 export function floorBefore(sink,F,y,grade) {
   let floor=grade(0,.45);

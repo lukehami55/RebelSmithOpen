@@ -37,7 +37,7 @@ import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
 import {crossingRamps,warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
-import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
+import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars,walkLines} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
@@ -398,7 +398,8 @@ export function* groundSteps(tile) {
   // One reading of the photograph: the doubtful cars in it say how full the kerbs stand, the sure ones are set down where they are.
   const legal=tile.readCars?[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,{all:true})]:null,calls=legal && tile.readCars(tile,legal,DOUBTFUL);
   const stood=calls && kerbFill(tile,legal,calls);
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+  const onWalk=walkLines(tile.walkPlan?.lines);
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin,(x,z)=>!/^(building|path|sidewalk)$/.test(surfaceAt(x,z)) && !onWalk(x,z)),
     ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin,{fill:stood})];
   const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
   // A photograph can occupy a legal bay even when the demand draw left it empty.
