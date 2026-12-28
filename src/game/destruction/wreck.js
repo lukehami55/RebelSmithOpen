@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
+import {note,noting} from '../../world/undo.js';
 
 // A piece occupies six texels on one page: where it stood and when it sets off, where it lies and how long it flies, how it
 // lies, how it turns and rises, its section with how far it slides, and how it strikes. A section (sections.js) takes a place
@@ -21,7 +22,7 @@ void piecePose() {
   int i=int(aPiece+.5);
   vec4 a=pieceData(i,0),e=pieceData(i,4);
   float t=uClock-a.w,since=t;
-  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceDust=0.;
+  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceDust=e.w<0.?1.:0.; // e.w<0: it had fallen once and lay there
   if (e.x>=0.) { // still part of a wall, a roof, a floor: carried by it until it breaks off
     int j=int(e.x+.5);
     vec4 p=pieceData(j,0),x=pieceData(j,1),g=pieceData(j,2),w=pieceData(j,3);
@@ -34,11 +35,11 @@ void piecePose() {
     }
   }
   if (!pieceOn) return;
-  pieceDust=smoothstep(0.,.7,since);
+  pieceDust=max(pieceDust,smoothstep(0.,.7,since));
   if (t<=0.) return;
   vec4 b=pieceData(i,1),r=pieceData(i,2),s=pieceData(i,3),h=pieceData(i,5);
   // Through the air at an even speed and an even turn; an edge strikes first, it claps down over that edge and rubs to a stop.
-  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(e.w,.01));
+  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(abs(e.w),.01));
   float flop=h.y*(k<1.?1.-k*k:k<1.7?.5*(k-1.)*(1.7-k):0.),turns=length(s.xyz);
   vec3 axis=vec3(cos(h.x),0.,sin(h.x)),land=vec3(b.x-e.y,b.y+h.z*sin(abs(h.y))+h.w,b.z-e.z);
   vec4 hit=pieceMul(pieceAxis(axis,h.y),r);
@@ -236,10 +237,11 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     E.set(random()-.5,(random()-.5)*.5,random()-.5).normalize().multiplyScalar(turns);
     // A heap higher than where it started: it only slides and lies down.
     const ry=low?from[1]:y;
-    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,slide, random()*6.2832,flop,lever,step],o);
+    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,go.again?-slide:slide, random()*6.2832,flop,lever,step],o);
     record.end=Math.max(record.end,go.start+T+Math.max(slide,Math.sqrt(Math.abs(flop)*lever*.3)*1.7));
     record.box.expandByPoint(E.set(x,ry,z)); // where it comes to rest, as drawn
     if (held) record.box.expandByPoint(E.fromArray(from));
+    if (floor>ground(x,z)+.6) record.aloft.push({i,axes:c.axes,half:c.half,bulk:go.bulk ?? .8});
     return T;
   }
   /**
@@ -248,9 +250,9 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
    */
   function add(clusters,options) {const g=addIn(clusters,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
   /** The same a little at a time. Nothing shows before it is complete; its clock starts then. */
-  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0,hold=null,sections=[]}) {
+  function* addIn(clusters,{materialFor,ruin,ground,move,random,parent=group,core=null,extra=0,where=null,stuff='wood',tones={},castShadow=true,start=0,hold=null,sections=[],owner=null}) {
     const dark=255*(tones.dark ?? 1),count=clusters.length+extra,total=count+sections.length,{page,at}=reserve(total),{data,texture,depth}=page,planned=uClock.value;
-    const record={end:0,box:new THREE.Box3()},meshes=[],solid=createSolid(),byMaterial=new Map();
+    const record={end:0,box:new THREE.Box3(),aloft:[]},meshes=[],solid=createSolid(),byMaterial=new Map();
     const all=clusters.map(c=>({c,go:null}));
     for (let k=0;k<extra;k++) {
       const p=loosePiece(stuff,random,tones),[x,y,z]=where(random),yaw=random()*6.2832,cs=Math.cos(yaw),sn=Math.sin(yaw);
@@ -329,7 +331,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     record.end+=late;
     texture.needsUpdate=true;
     for (const m of meshes) parent.add(m);
-    const handle={meshes,count:total,at,page,baked:false,until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
+    const handle={meshes,count:total,at,page,baked:false,owner,aloft:record.aloft, // aloft: what lies on a floor of its owner, and falls again when that goes (dropIn)
+      until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
       remove() {
         if (handle.gone) return;
         for (const m of meshes) {m.parent?.remove(m);m.geometry.dispose();}
@@ -341,6 +344,67 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     onDirty(handle.box);
     return handle;
   }
+  const waiting=[],V2=new THREE.Vector3(),Q2=new THREE.Quaternion();
+  /**
+   * Floors of a building are gone: what had fallen onto them falls again, from where it lies. floorAt(x,z,y): the floor under a height, now;
+   * -Infinity where there is none. Its corners are written where it lies and its flight is planned anew, so nothing is made or taken away.
+   * What is still on its way there goes on when it has arrived (update). A handle a slice.
+   */
+  function* dropIn(owner,{ground,floorAt=()=>-Infinity,random=Math.random}) {
+    for (const h of [...handles]) if (h.owner===owner && h.aloft.length && !h.baked) {drop(h,ground,floorAt,random);yield;}
+  }
+  function drop(h,ground,floorAt,random) {
+    if (h.gone || !h.page) return;
+    const {data,texture}=h.page,now=uClock.value,go=[],stay=[];
+    let later=0;
+    for (const a of h.aloft) {
+      const o=a.i*EACH*4,x=data[o+4],y=data[o+5],z=data[o+6],floor=floorAt(x,z,y+.3);
+      if (floor>y-a.half[0]*2-1.2) {stay.push(a);continue;}
+      const down=data[o+3]+data[o+7]+Math.max(Math.abs(data[o+19]),.35);
+      if (down>now) {stay.push(a);later=Math.max(later,down);} else go.push([a,floor]);
+    }
+    if (later) waiting.push({h,at:later+.01,f:()=>drop(h,ground,floorAt,random)});
+    if (!go.length) return;
+    const first=h.at,moved=new Map(),old=noting()?{aloft:h.aloft,box:h.box.clone(),texels:[],corners:[]}:null,record={end:0,box:h.box,aloft:stay};
+    for (const [a] of go) {const o=a.i*EACH*4;moved.set(a.i,data.slice(o,o+EACH*4));old?.texels.push([o,moved.get(a.i)]);}
+    // The corners first, by the old plan; then the new one, lowest first.
+    for (const mesh of h.meshes) {
+      const {position:p,normal:n,aPiece}=mesh.geometry.attributes,id=aPiece.array;
+      let lo=Infinity,hi=-1;
+      for (let v=0;v<id.length;v++) {
+        const m=moved.get(id[v]);
+        if (!m) continue;
+        const k=v*3;
+        old?.corners.push(mesh,k,p.array[k],p.array[k+1],p.array[k+2],n.array[k],n.array[k+1],n.array[k+2]);
+        Q2.set(m[8],m[9],m[10],m[11]);
+        V2.set(p.array[k]-m[0],p.array[k+1]-m[1],p.array[k+2]-m[2]).applyQuaternion(Q2);
+        p.array[k]=V2.x+m[4];p.array[k+1]=V2.y+m[5];p.array[k+2]=V2.z+m[6];
+        V2.set(n.array[k],n.array[k+1],n.array[k+2]).applyQuaternion(Q2);
+        n.array[k]=V2.x;n.array[k+1]=V2.y;n.array[k+2]=V2.z;
+        if (v<lo) lo=v;if (v>hi) hi=v;
+      }
+      if (hi>=0) for (const a of [p,n]) {a.addUpdateRange(lo*3,(hi-lo+1)*3);a.needsUpdate=true;}
+    }
+    go.sort(([a],[b])=>moved.get(a.i)[5]-moved.get(b.i)[5]);
+    for (const [a,floor] of go) {
+      const m=moved.get(a.i),[hl,hw,ht]=a.half;
+      Q2.set(m[8],m[9],m[10],m[11]);
+      heap.take(m[4],m[6],hl*hw*Math.max(ht,.05)*8*a.bulk);
+      plan(data,a.i,{c:[m[4],m[5],m[6]],axes:a.axes.map(v=>V2.fromArray(v).applyQuaternion(Q2).toArray()),half:a.half},
+        {x:m[4]+(random()-.5)*2.4,z:m[6]+(random()-.5)*2.4,start:now+random()*.22,vy:0,spin:.3,lean:.8,sink:.32,bulk:a.bulk,again:true,...floor>-Infinity?{floor}:{}},ground,random,record);
+    }
+    texture.needsUpdate=true;
+    h.aloft=stay;h.until=Math.max(h.until,record.end+.8);h.done=false;
+    settleBox(h);
+    if (old) note({run() {
+      if (h.gone || !h.page || h.at!==first) return;
+      for (const [o,m] of old.texels) data.set(m,o);
+      for (let i=0;i<old.corners.length;i+=8) {const [mesh,k]=[old.corners[i],old.corners[i+1]],{position:p,normal:n}=mesh.geometry.attributes;for (let j=0;j<3;j++) {p.array[k+j]=old.corners[i+2+j];n.array[k+j]=old.corners[i+5+j];}p.clearUpdateRanges();n.clearUpdateRanges();p.needsUpdate=n.needsUpdate=true;}
+      h.aloft=old.aloft;h.box=old.box;texture.needsUpdate=true;settleBox(h);onDirty(h.box);
+    }});
+    onDirty(h.box);
+  }
+  function settleBox(h) {for (const {geometry:g} of h.meshes) {g.boundingBox=h.box.clone().expandByScalar(3);g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());}}
   /** A piece of a placed thing (breakup.js), stood where its row stands. */
   function placed({q,row,colours},k,o) {
     const [X,Y,Z,yaw,sx,sy,sz]=row,c=Math.cos(yaw),s=Math.sin(yaw),{p,n,count}=q;
@@ -442,7 +506,9 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     return done.then(()=>{meshes[0].geometry.dispose();});
   }
   return {
-    group,add,addIn,warmers,warm,core:CORE,
+    /** What waited to fall on from a floor stays: the floor is back (undo.js). */
+    forget() {waiting.length=0;},
+    group,add,addIn,dropIn,warmers,warm,core:CORE,
     /** Half-length in m above which a fallen piece is not propped up on its edge: a slab that size reads as a wall still standing. */
     get broad() {return broad;},set broad(v) {broad=v;},
     get clock() {return uClock.value;},
@@ -452,7 +518,8 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     update(dt) {
       uClock.value+=dt;
       heap.update(uClock.value);
-      for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);baking.push(h);}
+      for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);if (!h.aloft.length) baking.push(h);} // over a floor it stays as it is: it may fall again
+      for (let k=waiting.length-1;k>=0;k--) if (uClock.value>waiting[k].at) waiting.splice(k,1)[0].f();
       if (baking.length) {
         job??=bake(baking[0]);
         const end=performance.now()+3;
@@ -460,14 +527,14 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       }
     },
     reset() {
-      baking.length=0;job=null;
+      baking.length=0;waiting.length=0;job=null;
       for (const h of [...handles]) h.remove();
       // Jobs still being prepared have reserved space but no handle yet.
       for (const page of pages) if (page!==first) disposePage(page);
       first.users=0;first.free=[{start:0,count:ROWS*PER}];uClock.value=0;
     },
     dispose() {
-      baking.length=0;job=null;
+      baking.length=0;waiting.length=0;job=null;
       for (const h of [...handles]) h.remove();
       scene.remove(group);
       for (const page of pages) disposePage(page);

@@ -30,6 +30,7 @@ export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,she
   /** Everything as it was at the mark. The mark still stands: it can be gone back to again. */
   function back(m) {
     for (const list of work) list.length=0;
+    wreck.forget?.();
     const packets=new Set(),kinds=new Set();
     while (log.length>m.at) {
       const e=log.pop();

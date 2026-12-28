@@ -46,6 +46,7 @@ export function footprint(ring,inner=Infinity,outer=Infinity) {
   };
 }
 
+const DUST={brick:[.4,.31,.25],wood:[.43,.4,.35],metal:[.36,.35,.33]}; // what boils up from under a wall as it strikes
 export function createFall(ctx) {
   const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx;
   const {fallen,keepFew,afterDraw}=createRetention(wreck,effects);
@@ -115,7 +116,9 @@ export function createFall(ctx) {
       const {t,x,y,z,n}=s.strike,size=clamp(Math.sqrt(n)/4,.6,2.6),when=s.start+t;
       timers.push({t:0,f(at) {
         if (at<when) return false;
-        for (const u of s.hinge?[.35,.7,1]:[1]) effects.dust(s.p[0]+(x-s.p[0])*u,y+.3,s.p[2]+(z-s.p[2])*u,1.1*size,b.material==='wood'?'plaster':b.material,4,(x-s.p[0])*.25,(z-s.p[2])*.25);
+        // Broad and low, driven out from under it the way it came down; not round puffs.
+        const dx=x-s.p[0],dz=z-s.p[2],l=Math.hypot(dx,dz) || 1,c=DUST[b.material] ?? [.42,.4,.36],k=1.7+size*1.2;
+        for (const u of s.hinge?[.4,.75,1.05]:[.5,1]) for (let n=0;n<3;n++) effects.knock(s.p[0]+dx*u+(R()-.5)*2.6*size,y+.25+R()*.5,s.p[2]+dz*u+(R()-.5)*2.6*size,k*(.7+.6*R()),c,dx/l*(1+2.4*u)+(R()-.5)*1.6,dz/l*(1+2.4*u)+(R()-.5)*1.6,R()*.12);
         events.emit('crash',{speed:b.material==='metal'?7:clamp(2.6+size,3,5),x,y,z,kind:'wall'});
         return true;
       }});
@@ -155,7 +158,7 @@ export function createFall(ctx) {
     const thrown=c=>weapon==='fire' || weapon==='car'?0:clamp(1-Math.hypot(c.c[0]-x,c.c[1]-y,c.c[2]-z)/9,0,1);
     const sections=push?[]:fallingBays(clusters,c=>thrown(c)>.45?null:waveAt(...c.c)*65536+Math.max(0,blockAt(c))*64+storeys(c),([mx,,mz])=>{const ox=mx-b.x,oz=mz-b.z,l=Math.hypot(ox,oz);return l>.5?[ox/l,oz/l]:[1,0];},random);
     for (const s of sections) s.start=.03+Math.floor(s.group/65536)*.3+s.group%64*.11+random()*.08;
-    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,sections,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
+    const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,sections,owner:b.id,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
       extra:Math.round(clamp(all.length*(wood?20:30),20,500)*Math.min(1.25,detail)*fine),
       where(k) {const c=all[k()*all.length|0],r=c%(S.nu*S.nv),q=Math.floor(c/(S.nu*S.nv)),[px,pz]=at(S,r%S.nu+k(),Math.floor(r/S.nu)+k());return [px,S.base+(q+k())*S.h,pz];},
       move(c,k) {
@@ -186,6 +189,7 @@ export function createFall(ctx) {
     keepFew(tile.key,handle);struck(b,sections);
     b.coming--;
     dirty(b);
+    yield* wreck.dropIn(b.id,{ground,random,floorAt:(px,pz,py)=>restAt(b,px,pz,py)});
     // What reached the ground lies where it stood, deepest in the middle.
     for (const q of list) {
       if (q.k0) continue;
@@ -316,6 +320,8 @@ export function createFall(ctx) {
     events.emit('collapse',{x:b.x,y:b.base,z:b.z,size:span,height:b.height,ring:b.ring,material:b.material});
     dirty(b);
     yield;
+    // What had fallen onto its floors before falls with them.
+    yield* wreck.dropIn(b.id,{ground,random});
     // The rest is not seen yet: the heap comes up out of the dust.
     let top=.3;
     for (let k=0;k<60;k++) {const px=b.box[0]+random()*(b.box[3]-b.box[0]),pz=b.box[2]+random()*(b.box[5]-b.box[2]);top=Math.max(top,heap.depth(px,pz),lay(px,pz));}
