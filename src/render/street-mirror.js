@@ -8,7 +8,7 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26,STREAK='3.4';
+export const STEPS=26,STREAK='8.';
 /** How far the stones tip the film, in radians (the spread of their slopes), and how many ways of it are read. */
 export const TIP=.095,WAYS=10;
 const SHADER=/* glsl */`
@@ -66,8 +66,11 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
       float lo=before,hi=t;
       for (int m=0;m<5;m++) {float c=(lo+hi)*.5;vec3 o=a+way*c;if (smDist(o.xy)<1./o.z*.997-.03) hi=c;else lo=c;}
       vec3 o=a+way*hi;
-      if (1./o.z-smDist(o.xy)<.4+.035/o.z) {hitAt=hi;break;}
-      if (behind<0.) behind=hi;
+      // A road that climbs meets the ray too, and is no thing that stands on it: it says itself that it is wet.
+      if (texture2D(inputBuffer,o.xy).a>.985) {
+        if (1./o.z-smDist(o.xy)<.4+.035/o.z) {hitAt=hi;break;}
+        if (behind<0.) behind=hi;
+      }
     }
     under=past;before=t;
   }

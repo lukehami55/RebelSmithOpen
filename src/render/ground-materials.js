@@ -531,9 +531,9 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
       float px=max(length(gDx),length(gDy)),lie=wetLie(n,px),pool=wetPool(lie+.13*gutter+.055*track,px)*min(1.,film*1.6);
       roadSheen=mix(.5*film*mix(.72,1.,smoothstep(.3,.62,lie+.1*track)),1.,pool)*(1.-smoothstep(170.,420.,range));
       // Water between the stones takes the light in: old pale asphalt darkens most.
-      float shade=1.-.08*film-.16*pool;
+      float shade=1.-.08*film-.05*pool;
       #ifdef SEASON_LEAN
-        shade*=1.-film*mix(.36,.56,smoothstep(.1,.7,age))*(1.-.18*roadNight);
+        shade*=1.-film*mix(.36,.56,smoothstep(.1,.7,age));
       #endif
       near*=shade;
       flatColor*=shade;
