@@ -1,4 +1,4 @@
-import {loadWorld,skyOver,worldLook,worldClock,warmWorld} from './render/world-look.js';
+import {loadWorld,skyUnder,worldLook,worldClock,warmWorld} from './render/world-look.js';
 // Boot: renderer, sky, kits, world, game and menus.
 import * as THREE from 'three';
 import {toGeo,toWorld,withinUsCoverage} from './data/geography.js';
@@ -18,7 +18,8 @@ import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
 import {roadStart} from './game/core/road-start.js';
-import {createWeather} from './render/rain.js';
+import {createWeather} from './render/weather.js';
+import {weatherOf,weatherWords} from './render/weather-kinds.js';
 import {env} from './render/environment.js';
 import {createLamps} from './render/lamps.js';
 import {createWaterLife} from './game/water/life.js';
@@ -32,6 +33,7 @@ import {getPresets,getSeasons,setPresets} from './ui/time-control.js';
 import {bearing} from './game/hud.js';
 import {createGlide} from './ui/glide.js';
 import {poseOf} from './ui/model.js';
+import {reduced} from './ui/dom.js';
 import {gapTo} from './world/scheduler.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
@@ -78,7 +80,8 @@ const shell=createShell({
     const f=game.focus,n=game.traffic.index.nearest(f.x,f.z,38);
     return {...geoOf(f.x,f.z),heading:bearing(game.state().yaw),street:n?.lane.name ?? ''};
   },
-  hour:{get:()=>hourWant ?? sky.hour,onDrag(h) {hourTo=null;hourWant=h;},onPreset(h) {hourWant=null;hourTo=h;},onDone(h) {saveSetting('hour',h);}},
+  hour:{get:()=>hourWant ?? sky.hour,onDrag(h) {hourTo=null;hourWant=h;},onDone(h) {saveSetting('hour',h);},sun:h=>sunAt(h,origin?.centerLat ?? 40).elevation},
+  weather:{get:()=>settings.weather || weatherOf(sky.name),words:()=>weatherWords(settings.weather || weatherOf(sky.name),env.season.tempC,settings.units),onPick:pickWeather},
   season:{get:()=>season(),onPick:pickSeason,pending:()=>seasonLoad!==null},
   waypoint:{get mark() {return game.waypoint.mark;},toggle:()=>game.waypoint.toggle(),clear:()=>game.waypoint.clear()},
   onSetting(key,value) {
@@ -93,7 +96,6 @@ const shell=createShell({
       return;
     }
     view.apply(key,value);
-    if (key==='weather') weather.set(value);
     if (key==='markets' && params.has(key)) {
       // A shared link sets the initial choice. Let a later menu selection
       // survive reloading that link without changing its destination.
@@ -179,9 +181,10 @@ const plants=new VegetationLod({scene,early:params.get('impearly')==='1',farShad
 plants.setHorizon(tier.radius-150,tier.radius-10);
 plants.setFarLimit(2300,2900);
 const lightWorld=worldClock({scene,sky,sun,view,plants});
-let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null,previousHour=null;
-function setHour(hour) {
-  lightWorld(hour,origin);
+let hourAt=0,hourTo=null,hourWant=null,seasonLoad=null,previousHour=null,weather=null;
+function setHour(hour,mirrored=true) {
+  lightWorld(hour,origin,mirrored);
+  weather?.relit();
   settings.hour=sky.hour;
 }
 /** The time of year; the sun's way and everything lit by it follow. */
@@ -189,6 +192,14 @@ function setYear(phase) {
   setSeason(phase);
   setPresets(h=>sunAt(h,origin?.centerLat ?? 40).elevation);
   if (sky.hour!==undefined) setHour(sky.hour);
+  weather?.stir(); // another day is warmer or colder: what falls goes over into the other
+}
+/** A weather picked in the menu: it comes over the place in some seconds. */
+function pickWeather(mode) {
+  settings.weather=mode;
+  saveSetting('weather',mode);
+  weather.set(mode);
+  if (origin) sky.turn(skyUnder(origin,mode)).catch(error=>console.warn('sky',error.message));
 }
 setSeason(phaseOf(params.get('season')) ?? SUMMER);
 setPresets(h=>sunAt(h,40).elevation);
@@ -210,7 +221,7 @@ function nextSeason() {
 function pickSeason(phase) {
   if (seasonLoad) {seasonLoad.phase=phase;return;}
   // Another day has another sky: its picture is here first, so that light, leaves and clouds change in one step.
-  const turn=async next=>{const over=origin && skyOver(origin,phaseOf(next) ?? season());if (over) {await sky.fetch(over);sky.choose(over);}setYear(next);};
+  const turn=async next=>{const over=origin && skyUnder(origin,settings.weather,phaseOf(next) ?? season());if (over) {await sky.fetch(over);sky.choose(over);}setYear(next);};
   if (seasonReady(phase)) {
     const load=seasonLoad={phase};
     turn(phase).then(()=>{seasonLoad=null;if (load.phase!==phase) pickSeason(load.phase);});
@@ -285,7 +296,17 @@ const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[g
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 game.linkLife(life);
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
-const weather=createWeather({scene,camera,world,relight:()=>setHour(sky.hour)});
+// Whatever throws up spray: the cars about, and the player's own.
+const movers=[],moverAt=(i,x,y,z,yaw,v,rear,half)=>Object.assign(movers[i] ??={},{x,y,z,yaw,v,rear,half});
+function moving() {
+  let n=0;
+  for (const c of game.traffic.cars) if (Math.abs(c.v)>5) moverAt(n++,c.x,c.y,c.z,c.yaw,c.v,-c.spec.axles.at(-1),(c.spec.track ?? .8)/2);
+  const own=game.vehicle,s=own.state;
+  if (Math.abs(s.forward ?? 0)>5 && s.grounded) moverAt(n++,s.x,s.y-own.spec.cg,s.z,own.heading(),s.forward,own.spec.wheelbase/2,.8);
+  movers.length=n;
+  return movers;
+}
+weather=createWeather({scene,camera,world,sky,plants,movers:moving,calm:reduced(),relight:mirrored=>setHour(sky.hour,mirrored),onThunder:strike=>game.audio.thunder?.(strike)});
 weather.set(settings.weather,true);
 const wildlife=createWildlife({scene,world,env,quality:settings.quality});
 world.plants=plants;
@@ -335,8 +356,9 @@ function open(next,mode='drive') {
   px=home.x;pz=home.z;vx=vz=0;
   view.air(regionAt(origin.centerLat,origin.centerLon));
   placeSeason(origin.centerLat,origin.centerLon,0);
-  sky.choose(skyOver(origin));
+  sky.choose(skyUnder(origin,settings.weather));
   setYear(season());
+  weather.set(settings.weather,true);
   if (match && !params.has('hour')) {
     previousHour ??= sky.hour;
     hourTo=hourWant=null;
@@ -493,6 +515,7 @@ function play() {
   // How high the place lies is known now: so is its winter.
   placeSeason(origin.centerLat,origin.centerLon,world.groundAt(p.x,p.z)?.y ?? 0);
   setYear(season());
+  weather.set(settings.weather,true);
   // They may turn round and set off at once: from here on all that lies close by comes by distance, seen or not.
   if (world.look) world.look={...world.look,near:NEAR_BY};
   world.late=new Set([...world.needed(home.x,home.z),...world.needed(p.x,p.z)].filter(k=>!world.tiles.has(k)));
@@ -755,7 +778,7 @@ if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned bac
 early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
-  draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,weather,setWeather(mode,now=true) {settings.weather=mode;if (now) {sky.choose(skyUnder(origin,mode));weather.set(mode,true);setHour(sky.hour);} else pickWeather(mode);},seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {
