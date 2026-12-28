@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {withDissolve} from './instancer.js';
 import {seasonal} from './season-shade.js';
 import {env} from './environment.js';
+import {neverWet} from './add-light.js';
 import {LAMP_HOURS} from './lamp-hours.js';
 import {C,box,cyl,tint,merge,rod} from './props-shapes.js';
 import {rows,signAtlas} from './props-atlas.js';
@@ -123,7 +124,7 @@ export function createProps() {
     if (!materials.has(key)) {
       const m=material.clone();m.onBeforeCompile=material.onBeforeCompile;m.customProgramCacheKey=material.customProgramCacheKey;
       if (glazed) Object.assign(m,{transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,roughness:.18,metalness:.03});
-      if (extra.wire) {m.defines={...m.defines,WIRE:''};m.alphaToCoverage=true;}
+      if (extra.wire) {m.defines={...m.defines,WIRE:''};m.alphaToCoverage=true;neverWet(m);}
       materials.set(key,withDissolve(glazed?m:seasonal(m,'thing'),range,glazed || extra.wire?null:materials));
     }
     return {geometry:merge(parts),material:materials.get(key),range,castShadow,...extra};

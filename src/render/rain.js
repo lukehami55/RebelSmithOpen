@@ -1,4 +1,4 @@
-// What falls: rain and snow about the eye, and the spray that wheels throw up from a wet road. Three draws of cards that the card moves by
+// What falls: rain and snow about the eye, the splashes of drops on what they hit, and the spray that wheels throw up from a wet road. Four draws of cards that the card moves by
 // itself; all are made with the place and hidden, so that no program is linked by the first drop.
 import * as THREE from 'three';
 import {rng} from '../core/rng.js';
@@ -6,7 +6,7 @@ import {env} from './environment.js';
 import {KEEP_WET} from './add-light.js';
 import {carried,FIELD,ROWS,SHELTER_GLSL,shelterMap} from './light-field.js';
 
-const DROPS=26000,FLAKES=26000,PUFFS=9,CARS=26;
+const DROPS=26000,FLAKES=26000,PUFFS=9,CARS=26,HITS=1100,HITS_FAR=17,ON_CARS=150;
 // What is wet under a drop stays wet (add-light.js).
 const OVER={transparent:true,depthWrite:false,fog:false,side:THREE.DoubleSide,forceSinglePass:true,blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneMinusSrcAlphaFactor,...KEEP_WET};
 /** Shared by what falls: drift, how far the wind has carried it (x, z); gust, the wind now, m/s; rush, the eye's own speed: at forty miles an hour rain comes at one. */
@@ -47,30 +47,30 @@ const rain=scene=>cards(scene,'rain',DROPS,/* glsl */`
   ${LIT}
   void main(){
     float fall=8.+4.*seed.w;
-    // Two fifths of it close by, each drop to be seen; the rest is what the eye makes a grey fall of, as far as the next houses.
-    float near=step(fract(seed.y*29.),.4);
+    // A quarter of it close by, where a drop is hardly a hair; the rest is what the eye makes a grey fall of, as far as the next houses.
+    float near=step(fract(seed.y*29.),.26);
     vec3 box=mix(vec3(64.,30.,64.),vec3(22.,16.,22.),near),rel=mod(seed.xyz*box+vec3(drift.x,-fall*uTime,drift.y)-cameraPosition,box)-box*.5;
     float d=length(rel);
-    opacity=step(seed.w*.35+fract(seed.x*71.)*.65,uRain)*smoothstep(.65,2.4,d)*(1.-smoothstep(box.x*.3,box.x*.49,d))*(1.-smoothstep(box.y*.36,box.y*.49,abs(rel.y)));
+    opacity=step(seed.w*.35+fract(seed.x*71.)*.65,uRain)*smoothstep(1.1,4.2,d)*(1.-smoothstep(box.x*.3,box.x*.49,d))*(1.-smoothstep(box.y*.36,box.y*.49,abs(rel.y)));
     vec3 p=cameraPosition+rel;
     if(opacity>0.) opacity*=openAt(p);
     if(opacity<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
-    // As long as a fiftieth of a second draws it, with the eye's own speed in it.
+    // As long as a hundredth of a second draws it by day, half as long again in the dark, with the eye's own speed in it.
     vec3 along=mat3(viewMatrix)*(vec3(gust.x,-fall,gust.y)-rush);
     vec2 side=normalize(vec2(-along.y,along.x)+vec2(1e-5));
-    vec3 v=mat3(viewMatrix)*rel+along*position.y*.03;
-    float wide=max(.0022,d*.00085);
+    vec3 v=mat3(viewMatrix)*rel+along*position.y*mix(.0125,.017,uNight)*mix(.7,1.3,fract(seed.x*17.));
+    float wide=max(.0011,d*.00062);
     // Thinner than a pixel it is drawn as wide as one, and as faint as it is thin.
-    opacity*=mix(.35,.8,fract(seed.y*37.))*min(1.,.0058/wide);
+    opacity*=mix(.3,.75,fract(seed.y*37.))*min(1.,mix(.0034,.0036,uNight)/wide);
     v.xy+=side*position.x*wide*2.;
     streak=uv*2.-1.;
-    tone=about*1.12+lampsAt(p)*.7;
+    tone=about*1.06+lampsAt(p)*.4;
     gl_Position=projectionMatrix*vec4(v,1.);
   }`,/* glsl */`
   varying float opacity;varying vec2 streak;varying vec3 tone;
   void main(){
     float a=opacity*(1.-abs(streak.x))*(1.-streak.y*streak.y);
-    gl_FragColor=vec4(tone,a*.7);
+    gl_FragColor=vec4(tone,a*.62);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`);
@@ -112,6 +112,78 @@ const snow=scene=>cards(scene,'snow',FLAKES,/* glsl */`
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`);
+
+/** Splashes: each spot is a hand's breadth of ground (or a car's roof) that drop after drop falls on, here and there in it. The cards know
+ *  the height because the spots are asked of the world, a few of them a frame. */
+function hits(scene) {
+  const mesh=cards(scene,'splashes',HITS,/* glsl */`
+    attribute vec4 seed,spot;${HEAD}
+    varying float opacity,age;varying vec2 at;varying vec3 tone,pick;
+    ${LIT}
+    float h(float n){return fract(sin(n*12.9898)*43758.5453);}
+    void main(){
+      float life=.13+.09*seed.x,turn=uTime/life+seed.y*37.,n=floor(turn);age=fract(turn);
+      float a=h(n*.731+seed.z*91.),b=h(n*.377+seed.w*57.);
+      vec3 p=spot.xyz+vec3(a-.5,0.,b-.5)*spot.w;
+      float d=distance(p,cameraPosition),size=mix(.009,.024,h(n*1.7+seed.x*13.))*(.5+.5*sqrt(age));
+      opacity=step(h(n*2.3+seed.w*7.),uRain*.85)*(1.-age)*(1.-smoothstep(${(HITS_FAR*.6).toFixed(1)},${HITS_FAR.toFixed(1)},d))*smoothstep(.5,1.4,d);
+      if(opacity>0.) opacity*=openAt(p+vec3(0.,.2,0.));
+      if(opacity<=.01) {gl_Position=vec4(2.,2.,2.,1.);return;}
+      vec4 v=viewMatrix*vec4(p,1.);
+      vec3 up=mat3(viewMatrix)*vec3(0.,1.,0.);
+      // Never under a pixel and a half: what is smaller is so much fainter.
+      float least=max(1.,d*.0011/size);opacity/=least*least;
+      v.xyz+=vec3(position.x*2.*size*least,0.,0.)+up*(position.y+.45)*size*least*1.5;
+      v.xyz*=.996;
+      at=vec2(position.x*2.,position.y+.5);
+      pick=vec3(a,b,h(n*.913+seed.x*29.));
+      tone=about*1.02+lampsAt(p)*.9;
+      gl_Position=projectionMatrix*v;
+    }`,/* glsl */`
+    varying float opacity,age;varying vec2 at;varying vec3 tone,pick;
+    // One droplet that flies off to its own side, up and down again.
+    float fleck(float way,float high,float size){
+      vec2 to=at-vec2((way-.5)*1.5*sqrt(age),.14+high*3.*age*(1.05-age));
+      return max(0.,1.-dot(to,to)/(size*size));
+    }
+    void main(){
+      // A smear of fine water at the foot and three droplets out of it, no two splashes alike.
+      float foot=max(0.,1.-length(vec2(at.x*1.1,(at.y-.12)*4.6)));
+      gl_FragColor=vec4(tone,opacity*min(.75,.5*foot*(1.-.6*age)+.6*(fleck(pick.x,.35+.5*pick.y,.2)+fleck(pick.y,.25+.6*pick.z,.15)+fleck(1.-pick.x*pick.z,.2+.4*pick.x,.13))));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`);
+  const {geometry}=mesh,spot=new THREE.InstancedBufferAttribute(new Float32Array(HITS*4).fill(-1e6),4);
+  geometry.setAttribute('spot',spot.setUsage(THREE.DynamicDrawUsage));
+  const random=rng(77),was=new THREE.Vector3(NaN),array=spot.array;
+  let next=0;
+  return {mesh,
+    /** Spots follow the eye: a few new ones a frame, all at once after a leap. cars(): what stands or drives about the eye, {x,y,z,yaw,high,long,wide}. */
+    update(eye,groundAt,cars) {
+      const leap=!(was.distanceToSquared(eye)<400),many=leap?HITS-ON_CARS:22;
+      was.copy(eye);
+      let first=next;
+      for (let i=0;i<many;i++) {
+        const at=(ON_CARS+next)*4;next=(next+1)%(HITS-ON_CARS);
+        // Nearer spots lie closer together: there one sees them.
+        const far=random()**.75*HITS_FAR,turn=random()*Math.PI*2,x=eye.x+Math.cos(turn)*far,z=eye.z+Math.sin(turn)*far,y=groundAt?.(x,z)?.y;
+        array[at]=x;array[at+1]=y===undefined || y>eye.y+4?-1e6:y+.004;array[at+2]=z;array[at+3]=.5;
+      }
+      let n=0;
+      for (const c of cars) {
+        const s=Math.sin(c.yaw),k=Math.cos(c.yaw);
+        for (let i=0;i<50 && n<ON_CARS;i++,n++) {
+          // The same places of the car each frame: over the cabin, where its roof is level.
+          const u=((i*.618)%1-.5)*c.wide*.62,v=((i*.7549)%1-.55)*c.long*.26,at=n*4;
+          array[at]=c.x+k*u+s*v;array[at+1]=c.y+c.high+.004;array[at+2]=c.z-s*u+k*v;array[at+3]=.12;
+        }
+      }
+      for (let i=n;i<ON_CARS;i++) array[i*4+1]=-1e6;
+      spot.clearUpdateRanges();
+      if (leap || first+many>HITS-ON_CARS) spot.needsUpdate=true;
+      else {spot.addUpdateRange(0,ON_CARS*4);spot.addUpdateRange((ON_CARS+first)*4,many*4);spot.needsUpdate=true;}
+    }};
+}
 
 /** The fan of fine water behind the wheels of whatever drives on a wet road: PUFFS cards a car, each left where it was thrown up. */
 function sprays(scene) {
@@ -188,14 +260,16 @@ function sprays(scene) {
 
 const WAY=[.871,.491]; // where the wind goes, as the trees lean (vegetation/materials.js)
 export function createFall(scene) {
-  const drops=rain(scene),flakes=snow(scene),spray=sprays(scene),last=new THREE.Vector3(NaN),speed=new THREE.Vector3();
+  const drops=rain(scene),flakes=snow(scene),splash=hits(scene),spray=sprays(scene),last=new THREE.Vector3(NaN),speed=new THREE.Vector3();
   let wind=1;
-  return {drops,flakes,spray,
+  return {drops,flakes,splash,spray,
     /** dry: the eye is under water. movers(): the cars about. about: the light a drop shows, as the sky gives it. */
-    update(dt,camera,{dry,force,movers}) {
+    update(dt,camera,{dry,force,movers,groundAt=null,cars=null}) {
       const falling=env.uRain.value>0 || env.uFlakes.value>0;
       drops.visible=env.uRain.value>0 && !dry;
       flakes.visible=env.uFlakes.value>0 && !dry;
+      splash.mesh.visible=env.uRain.value>.05 && !dry && !!groundAt;
+      if (splash.mesh.visible) splash.update(camera.position,groundAt,cars?.() ?? []);
       if (falling) {
         speed.copy(camera.position).sub(last).divideScalar(Math.max(dt,.001));
         if (!(speed.lengthSq()<120*120)) speed.set(0,0,0); // a leap is not a speed
@@ -212,6 +286,6 @@ export function createFall(scene) {
       if (!dry && movers && env.uWet.value>.12) spray.update(movers(),env.uWet.value*(1-.7*env.uSnow.value),camera.position);
       else spray.mesh.visible=false;
     },
-    dispose() {for (const mesh of [drops,flakes,spray.mesh]) {scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();}},
+    dispose() {for (const mesh of [drops,flakes,splash.mesh,spray.mesh]) {scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();}},
   };
 }
