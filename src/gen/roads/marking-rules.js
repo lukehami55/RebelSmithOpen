@@ -12,7 +12,7 @@ const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,r
 // MUTCD 3B.01 "should" volumes: urban 4,000, rural 3,000 vehicles a day. A travelled way under ~18 ft carries none.
 const URBAN_ADT=4000,RURAL_ADT=3000,NARROW=5.4,NO_PASSING=17.8; // 40 mph
 // A road out of town this busy and no faster than 45 mph is a town's edge: nobody passes there.
-const BUSY=5000,SLOW=20.2;
+const BUSY=5000,SLOW=20.2,SLOW_LOCAL=12.3; // m/s: 45 mph, 27 mph
 
 const tagsOf=edge=>edge.facts?.tags ?? {};
 const hpmsOf=edge=>edge.facts?.hpms ?? null;
@@ -94,7 +94,8 @@ export function centreLine(edge,travelled,lanesEachWay=1) {
     if (travelled<NARROW) return null;
     const role=roleOf(edge),a=trafficOf(edge),least=openRoad(edge)?RURAL_ADT:URBAN_ADT;
     // Paint the aerial shows is paint (roads/edge.js). A highway of the map's upper classes is marked however few cars it counts.
-    const shown=edge.edging?.line || (RANK[edge.cls] ?? 1)>=6;
+    // So are its collectors: 38 of 40 in open street photographs, 9 of the 10 the inventory counts few cars on. Not a slow local street.
+    const rank=RANK[edge.cls] ?? 1,shown=edge.edging?.line || rank>=6 || rank===5 && !(role==='local' && (edge.facts?.speed ?? hpmsOf(edge)?.speed ?? edge.speed)<SLOW_LOCAL);
     if (role==='local' && !shown && !(a>=least)) return null;
     if (role==='collector' && !shown && a>0 && a<least/2) return null;
   }
