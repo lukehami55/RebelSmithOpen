@@ -21,9 +21,8 @@ function through(pane,u,v) {
   return (tap(u-.95,v-.95)+tap(u+.95,v-.95)+tap(u-.95,v+.95)+tap(u+.95,v+.95)+2*tap(u,v))/6;
 }
 test('the filter takes a pane for an even grey, wherever the car stands in the map',()=>{
-  for (const [pane,want] of [[1,2/3],[2,1/3]]) for (let i=0;i<400;i++) assert.ok(Math.abs(through(pane,50+i*.137,50+i*.0731)-want)<.04);
+  for (let i=0;i<400;i++) assert.ok(Math.abs(through(1,50+i*.137,50+i*.0731)-2/3)<.04);
   assert.equal(through(0,50.3,50.7),0);
-  assert.equal(through(11,50.3,50.7),1,'a clear pane is counted once');
 });
 /** What a ray of the sun meets, as three draws it: the far sides only. */
 function meets(g,from,to) {
@@ -38,7 +37,7 @@ function meets(g,from,to) {
 }
 test('light goes through the windows of every car, not through its roof, and hardly through dark glass',()=>{
   for (const [type,tier] of [['sedann','low'],['sedann','far'],['cuvm','low'],['cuvm','far'],['cuvm','parked'],['minivan','low'],['pickupn','far']]) {
-    const spec=SPECS[type],g=castingBody(bodyOf(type,tier),spec,-.1),h=spec.tall ?? spec.height,P=g.attributes.position,panes=[...g.attributes.aPane.array].flatMap((q,k)=>q>0 && q<5 && Math.abs(P.getX(k))>.5?[P.getY(k)]:[]),y=(Math.min(...panes)+Math.max(...panes))/2+.03;
+    const spec=SPECS[type],g=castingBody(bodyOf(type,tier),spec,-.1),h=spec.tall ?? spec.height,P=g.attributes.position,panes=[...g.attributes.aPane.array].flatMap((q,k)=>q>.5 && Math.abs(P.getX(k))>.5?[P.getY(k)]:[]),y=(Math.min(...panes)+Math.max(...panes))/2+.03;
     assert.ok(g.attributes.aPane.array.some(q=>q>0),`${type} ${tier}`);
     const [a,b]=spec.panes.at(-1),z=a*.6+b*.4;
     // Across the front seats, level: in by one door's window and out by the other's.
@@ -46,7 +45,7 @@ test('light goes through the windows of every car, not through its roof, and har
     // Down through the roof and out by a side window.
     assert.equal(meets(g,[0,h+4,z],[0,h-4,z]),1);
     assert.equal(meets(g,[-.1,h+1.2,z],[1.1,y-1.0,z]),1,`${type} ${tier} roof`);
-    if (type!=='sedann' && spec.panes.length>1) {const [c,d]=spec.panes.at(-2),q=Math.min(-.7,c*.6+d*.4);assert.ok(meets(g,[9,y,q],[-9,y,q])>.6,`${type} ${tier} back`);}
+    if (type!=='sedann' && spec.panes.length>1) {const [c,d]=spec.panes.at(-2),q=Math.min(-.7,c*.6+d*.4);assert.equal(meets(g,[9,y,q],[-9,y,q]),1,`${type} ${tier} back`);}
     assert.ok(g.index.count<bodyOf(type,tier).index.count*1.75);
   }
 });

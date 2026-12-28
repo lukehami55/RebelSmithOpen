@@ -422,7 +422,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
         const mesh=new THREE.Mesh(g,m);
         mesh.name=`${name} ${m.name}`;
         mesh.castShadow=shadow;mesh.receiveShadow=true;
-        if (/^Glass/.test(m.name)) {mesh.renderOrder=5;asPane(g);m.shadowSide=THREE.DoubleSide;mesh.customDepthMaterial=paneDepth();}
+        if (/^Glass/.test(m.name)) {mesh.renderOrder=5;asPane(g);mesh.customDepthMaterial=paneDepth();}
         owned.push(g);
         if (into===body && lamps.head.includes(m)) bindLenses(g,'head');
         into.add(mesh);
