@@ -116,7 +116,7 @@ test('one that stops moving, is hidden, or goes leaves nothing behind',()=>{
 });
 
 test('a felled crown beside the player leaves the middle map too, but not with every frame of its fall',()=>{
-  for (const [quality,want] of [['high',true],['balanced',false]]) {
+  for (const [quality,want] of [['high',true],['balanced',true],['low',true]]) {
     const sun=createSun(new T.Scene(),new T.Vector3(.5,.6,.3).normalize(),quality),mid=sun.cascades[1],at=new T.Vector3(0,1,0),forward=new T.Vector3(0,0,-1);
     for (let i=0;i<30;i++) {sun.update(at,forward);mid.light.shadow.needsUpdate=false;}
     let n=0,last=-1;

@@ -102,6 +102,8 @@ uniform highp usampler2D uGroveBare;
 // The corner this vertex is, of those of its individual.
 int pullAt;
 vec3 pullPosition;vec3 pullNormal;vec2 pullUv;vec4 pullData;vec4 pullRoot;float pullRank;vec2 pullSize;vec4 pullKind;vec4 pullGain;float pullSalt;int pullFlags;bool pullNeedles;
+// From end to end of a leaf card, for those that grow and shrink with distance (vegBend).
+vec3 pullWay=vec3(0.);
 #define position pullPosition
 #define normal pullNormal
 #define uv pullUv
@@ -158,12 +160,18 @@ void vegTurnTwigs(int model,vec3 eye) {
 }
 // In leaf a card lies as it grew, whoever looks: one that turns to the eye, by ever so little, stirs with every step. But it is bent along its
 // diagonal, as no real spray is flat: two halves that face two ways, one of them always seen. A whole branch, which is two that cross, less.
-void vegBend(int model) {
+// changing: it is where distance changes its size.
+void vegBend(int model,bool changing) {
   if ((pullFlags&27)!=9) return; // twigs alone: neither flowers, nor stalks and blades, which hang together
-  if ((pullAt&1)==0) return;
+  bool bent=(pullAt&1)!=0;changing=changing && (pullFlags&4)==0;
+  if (!bent && !changing) return;
   vec3 other=vegAcross(model),way=(pullAt&3)<2?other-pullPosition:pullPosition-other,wide=pullPosition-pullRoot.xyz-((pullAt&3)<2?vec3(0.):way);
-  pullPosition+=cross(wide,way)/max(length(way),1e-4)*((pullAt&3)<2?1.:-1.)*(pullSalt<.5?1.:-1.)*((pullFlags&4)!=0?.4:.75);
+  if (changing) pullWay=way;
+  if (bent) pullPosition+=cross(wide,way)/max(length(way),1e-4)*((pullAt&3)<2?1.:-1.)*(pullSalt<.5?1.:-1.)*((pullFlags&4)!=0?.4:.75);
 }
+// The card at the size distance gives it (size), about its own middle: from its twig, every leaf of it would slide outward as one comes
+// or goes, half as far again. at: this corner, own: the size it has of itself.
+vec3 vegAbout(vec3 at,float own,float size) {return mix(pullRoot.xyz+pullWay*(.5*own),at,size);}
 // Thin branches are bands that turn to the eye (its place in the tree's own frame): their line is kept as the normal, half their width in the root.
 void vegRibbon(vec3 eye) {
   if ((pullFlags&2)==0) return;
