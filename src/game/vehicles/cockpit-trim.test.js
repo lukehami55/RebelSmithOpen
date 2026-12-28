@@ -29,5 +29,5 @@ test('vents and keys face the driver, alike on both sides, and stay small',()=>{
 test('the seam the shader sews is the one the vents sit on',()=>{
   const text=hideOf(2),[,y,x,k]=text.match(/-\(([\d.]+)\+\(abs\(vWearAt\.x\)-([\d.]+)\)\*([\d.]+)\)/).map(Number);
   assert.ok(Math.abs(y+(.64-x)*k-seamAt(-.64))<1e-9);
-  assert.doesNotMatch(hideOf(1),/stitch/);
+  for (const all of [1,3]) assert.doesNotMatch(hideOf(all),/stitch/);
 });
