@@ -45,11 +45,12 @@ const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
- *  be kept for the next visit (world/finished-tiles.js). plain: somebody waits for it: made of the mosaic, without the photograph and the tiles' own
- *  judgement of houses and yards, which would hold the first picture up. Kept like any other, so a place looks the same at every visit. */
-export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},source,signal) {
+ *  be kept for the next visit (world/finished-tiles.js). nearly: only the crops of its fields were. again: made once more for the store, so
+ *  the crops are waited for longer. plain: somebody waits for it: made of the mosaic, without the photograph and the tiles' own judgement of
+ *  houses and yards, which would hold the first picture up. Kept like any other, so a place looks the same at every visit. */
+export async function loadHorizon({level,px,pz,origin,allow=false,plain=false,again=false},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  let complete=!allow;
+  let complete=!allow,cropless=false;
   const without=()=>{signal.throwIfAborted();complete=false;return null;};
   const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
@@ -60,7 +61,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},s
     // service returns reads as the one that stood. The near ring reads the photograph its tiles read, and the mosaic only without it.
     (level===0 && !plain?widePhoto(bounds,origin,signal).catch(without):Promise.resolve(null)).then(photo=>photo ?? agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v)).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
-    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
+    level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal,again).catch(()=>{signal.throwIfAborted();cropless=true;return null;})]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
     level===0?source.features.start(bounds,origin,signal).catch(spare(new Map())):new Map(),
   ]);
@@ -77,8 +78,9 @@ export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},s
     const survey={origin,bounds,vectors,region,horizon:true,cdl:crops.cdl,cropBoundaries:crops.boundaries,wholeFields:crops.whole,evidence:createEvidence({imagery:null,height:null,...held})};
     fields=groundOf(readFields(survey));
   }
-  if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),pictured:Boolean(image),complete};
+  if (coarse.lost || held.lost || vectors?.errors?.length) complete=false;
+  if (crops?.lost) cropless=true;
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),pictured:Boolean(image),complete:complete && !cropless,nearly:complete && cropless};
 }
 
 /**
