@@ -279,3 +279,9 @@ test('only: what the card has already is not drawn in a picture nobody sees, and
   s.together.only=true;assert.equal(drawn(s.render()),0);
   s.together.only=false;assert.equal(drawn(s.render()),1);
 });
+test('an array that was let go once the card had it weighs nothing and stops no picture',()=>{
+  const s=stage(),m=material(),mesh=tile(s,'a',-10,m),g=(mesh?.isMesh?mesh:s.scene.getObjectByName('a')).geometry;
+  Object.values(g.attributes)[0].array=null;
+  s.together.share=1;
+  assert.deepEqual(byThree(s.render()),['a']);
+});

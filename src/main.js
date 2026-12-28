@@ -607,17 +607,26 @@ function rehearse(now) {
   piecedAt=now;
   piece(now-oncedAt>3000);
 }
-/** One piece of it. once: one of everything the scene holds, seen or not, as well (render/warm.js). */
-function piece(once) {
+/** All stands where the first picture will find it. */
+function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
   glide.update(0,camera,shell.arrival.pose ?? poseOf(arriveAt),settings.fov);
   game.fleet.update(camera,.016,time.value,true);
   sun.update(focus.set(x,y,z),forward.set(s,0,k),true);
+  localSky?.update(focus);
   sky.dome.position.copy(camera.position);
+  lamps.update(camera,frameTime);
   plants.update(camera,time.value);
+}
+/** One piece of it. once: one of everything the scene holds, seen or not, as well (render/warm.js). False where something new (the far trees'
+ *  cards) has just been set up for it, whose programs come first. */
+function piece(once) {
+  aim();
+  if (once) {prepare([scene]);if (prepareState().waiting) return false;}
   first.piece(()=>{if (once) drawOnce(scene,()=>view.render());else view.render();},frameTime*1000);
   if (once) oncedAt=performance.now();
   world.castersDirty=true;
+  return true;
 }
 /**
  * The place stands: what is left before the world itself can be drawn is done a little in each frame, so that neither the loading picture nor
@@ -626,10 +635,7 @@ function piece(once) {
 function finish(now) {
   if (!warmed) {
     game.fleet.prime?.();prepareWith(view,scene,camera,calm);
-    warmed={at:now,done:false,sent:false,once:false};
-    // Keep the completion tied to this visit. A location change while a driver is compiling must not release the next visit's loading screen.
-    const pass=warmed;
-    view.passes().catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
+    warmed={at:now,sent:false,once:false,done:false};
   }
   // A driver that never reports must not keep the player waiting.
   const late=now-warmed.at>25000;
@@ -639,9 +645,10 @@ function finish(now) {
   if (left && !late) return false;
   if (!warmed.sent && !(warmed.sent=view.send(8))) return false;
   if (!arriveAt) return true;
-  if (!warmed.once || world.together.unsent && !late) {piece(!warmed.once);warmed.once=true;return false;}
+  if (!warmed.once || world.together.unsent && !late) {warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);
-  return warmed.done && !grass.stats.fresh || late;
+  return warmed.done=!grass.stats.fresh || late;
 }
 // Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
 let outageAt=-Infinity;

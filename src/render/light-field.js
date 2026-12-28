@@ -202,7 +202,7 @@ export function createLightField({renderer,scene,world}) {
     /** What draws the shelter strip: draw(renderer,x,z,y) -> whether anything shelters there (season-shelter.js). */
     set shelter(s) {shelter=s;s?.link?.(link);},
     /** What draws the light of ground and walls by day into its corner of the map: make({renderer,world,target,place}). */
-    bounce(make) {bounce=make({renderer,world,target,place:carried[8]});return bounce;},
+    bounce(make) {bounce=make({renderer,world,target,place:carried[8]});bounce.link?.(link);return bounce;},
     /** Once a frame, before the scene is drawn. */
     update(eye) {
       const on=env.uNight.value>.02,weather=on || carried[6].r>.5 || carried[5].r>.004 || env.uRain.value>0;

@@ -41,7 +41,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
   const guard=on=>{for (const e of stage) if (e) e.inert=on;};
   function enter(next) {
     mode=next;
-    document.body.classList.toggle('playing',next==='play');
+    document.body.classList.toggle('playing',next==='play');document.body.classList.remove('behind');
     document.body.dataset.screen=next;
     guard(next!=='play');
     nav.reset();

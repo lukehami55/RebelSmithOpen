@@ -115,8 +115,18 @@ export function createView(canvas,settings,tier) {
     },
     /** Sends the pictures of what has come into the scene since the last time, for about ms of time. False: there are more. */
     send(ms=Infinity) {return sendTextures(renderer,scene,sent,ms);},
-    /** The programs of the frame's own passes; resolves when the driver is done. */
-    passes() {return Promise.resolve(veil?.warm(renderer));},
+    /** Begins the programs of the frame's own passes (shade, glow, film curve, edges, lens), `most` at a time, and waits for none; how many
+     *  it began, 0 when all are made. The frame goes through its passes as ever, but each is compiled where it would be drawn: twenty that
+     *  were met in the first picture stopped the page until the driver had linked them all. */
+    passes(most) {
+      const {programs}=renderer.info,n=programs.length;
+      if (!composer) return 0;
+      if (veil && !veil.warmed) veil.warm(renderer);
+      const draw=renderer.render;
+      renderer.render=(what,eye)=>{if (what!==scene && programs.length-n<most) renderer.compile(what,eye);};
+      try {composer.render();} finally {renderer.render=draw;}
+      return programs.length-n;
+    },
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {
       const target=renderer.getRenderTarget();

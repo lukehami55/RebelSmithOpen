@@ -93,7 +93,11 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
       model.feed({...sources,descend:sources.settling || down});
       if (sources.settling) meter.tell({ground:1,distance:1,models:1,shaders:1,send:1,view:Math.min(sources.even ?? 1,reduced()?1:model.live?.down ?? 0)});
       show(meter.step(dt));
-      if (sources.settling) {list.hidden=retry.hidden=anyway.hidden=true;set(note,'Preparing your first view…');}
+      if (sources.settling) {
+        list.hidden=retry.hidden=anyway.hidden=true;set(note,'Preparing your first view…');
+        // The world is drawn behind the picture: from now on it is painted there, and the instruments with it.
+        if (!root.classList.contains('thin')) {root.classList.add('thin');document.body.classList.add('behind');}
+      }
     },
     get place() {return at;},
     get pose() {return model.pose;},

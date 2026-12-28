@@ -284,7 +284,7 @@ export class Together {
       if (m.looked!==frame && !this.clean(m,g)) {
         if (this.left<=0) {this.owed++;continue;}
         if (whole && mesh.frustumCulled) {mesh.frustumCulled=false;this.wide.push(mesh);} // three asks the same question of what it is lent
-        if (this.share<Infinity) for (const a of [g.index,...Object.values(g.attributes)]) this.left-=a.array.byteLength;
+        if (this.share<Infinity) for (const a of [g.index,...Object.values(g.attributes)]) this.left-=a?.array?.byteLength ?? 0; // (an array that is gone was sent before)
         this.note(m,g);sent[i]=1;
         m.alone=frame;mesh.layers.mask=1;lent.push(m);
         const h=this.homes.get(up) ?? this.home(up);

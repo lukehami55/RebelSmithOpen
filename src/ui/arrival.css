@@ -1,6 +1,9 @@
 /* Arriving at a place: the model full bleed, the words over it, the bar at the foot. */
 .arrival{position:fixed;inset:0;z-index:32;background:var(--black);opacity:0;transition:opacity .45s ease;overflow:hidden}
 .arrival.in{opacity:1}
+/* What lies wholly behind something opaque a browser does not paint: the world and the instruments were first put together in the frame the
+   picture began to clear, a quarter of a second in which nothing moved. A thousandth of see-through has them painted before that. */
+.arrival.in.thin:not(.out){opacity:.999}
 .arrival-stage,.arrival-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 /* The horizon glows green behind the model, and the words have a shade of their own. */
 .arrival-stage::after{content:"";position:absolute;inset:0;pointer-events:none;
