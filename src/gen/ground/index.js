@@ -364,6 +364,8 @@ export function* groundSteps(tile) {
   all.forEach((q,k)=>{q.region=shared[k];});
   yield;
   const outlines=spanned.map(clip.fromRing),drop={over:(x,z)=>outlines.reduce((v,ring)=>insideRing(ring,x,z)?!v:v,false),to:(x,z,y)=>structures.below(x,z,y)-.03};
+  // The faces that close the ground from below: one packet for each material.
+  const hems=new Map(),hem=packet=>{if (packet) hems.set(packet.material,[...(hems.get(packet.material) ?? []),packet]);};
   for (const {region,material,cell,level,rim:{region:local},parts} of pieces) {
     const laid=[];
     for (const [k,part] of parts.entries()) {
@@ -381,10 +383,10 @@ export function* groundSteps(tile) {
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
     // Beside and before a deck the ground falls away beneath it: that step has a face of its own.
-    if (parts.length>1) for (const {region:piece} of parts[0]) push(skirtPacket(piece,bounds,cell,material,field,{roadway:level,fall:drop}));
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
+    if (parts.length>1) for (const {region:piece} of parts[0]) hem(skirtPacket(piece,bounds,cell,material,field,{roadway:level,fall:drop}));
+    if (material==='ground') hem(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
-    push(rimPacket(laid,bounds,EDGE));
+    hem(rimPacket(laid,bounds,EDGE));
   }
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
@@ -394,9 +396,11 @@ export function* groundSteps(tile) {
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
     if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
   }
+  hem(rimPacket(flats,bounds,EDGE,'ground'));
+  for (const list of hems.values()) push(mergePackets(list));
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings,tile.origin);
   if (panel) flats.push(panel);
-  if (flats.length) {push(rimPacket(flats,bounds,EDGE,'ground'));push(mergePackets(flats));}
+  if (flats.length) push(mergePackets(flats));
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const height=tile.sight && (yield tile.sight()) || tile.far || tile.rawHeight;
