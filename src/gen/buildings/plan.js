@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,vaultOf,walkEnd} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -631,12 +631,12 @@ function readCampus(r,tile) {
     if (c.stacks.length) c.use='plant';
   }
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
+  const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
+  if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
-  // Without a survey the map's height counts, but not where it is ten metres a floor, or a flat three: such
-  // heights were made up from the floors.
-  const height=obs?.good?obs.flat?f.height:obs.eave:f.levels>1 && (f.height>f.levels*6.4 || Math.abs(f.height/f.levels-3)<.03) && !/^(rec|arts|plant|museum)$/.test(c.use)?0:f.height;
+  const height=obs?.good?obs.flat?f.height:obs.eave:guess;
   Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels));
   if (!obs?.good) f.height=c.h;
   // A walk that ends at a wall marks the door, and with it the front.

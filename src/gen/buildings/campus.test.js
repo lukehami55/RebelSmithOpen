@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,useOfName,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,useOfName,vaultOf,walkEnd} from './campus.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
 import {heightOf} from '../../data/building-footprints.js';
@@ -122,6 +122,13 @@ test('a tower over a pitched roof is found, a chimney-sized or tree-covered one 
   assert.equal(look(hip),null);
   assert.equal(look((x,z)=>8+Math.min(z,14-z)*.65),null);
   assert.equal(look((x,z)=>Math.max(8+Math.min(z,14-z)*.65,x<9?8+Math.min(x,9-x)*1:0)),null);
+});
+test('a height a model guessed gives way to counted floors, and is raised where nobody counted',()=>{
+  assert.equal(unseenHeight('hall',{height:12.3482,levels:10,area:2200}),0);
+  assert.ok(unseenHeight('hall',{height:7.5123,area:1900})>10);
+  assert.equal(unseenHeight('class',{height:11,levels:3,area:1900}),11);
+  assert.equal(unseenHeight('class',{height:40,levels:4,area:1900}),0);
+  assert.equal(unseenHeight('class',{levels:4}),0);
 });
 test('ten metres a floor is a height nobody measured',()=>{
   assert.equal(heightOf(40,4),0);assert.equal(heightOf(10,1),10);assert.equal(heightOf(13.2,4),13.2);

@@ -89,7 +89,7 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=nul
   const levels=f.levels || (f.height?f.height/4:0),deep=f.wid>36,slab=f.wid<21 && f.len/Math.max(1,f.wid)>2.6,s={old:0,mid:0,new:0};
   const steep=Boolean(obs?.good && !obs.flat && obs.pitch>21),flat=Boolean(obs?.good && obs.flat);
   if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
-  if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
+  if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|living.learning|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
   // No roof-truss of theirs spans a playing field.
   if (obs?.good && !flat && f.wid>30 && f.area>2600 && !vault) s.new+=1.4;
   else if (steep) s.old+=f.wid<26?1.9:.7;
@@ -143,6 +143,18 @@ export function mirrored(local) {
 }
 
 /** Storeys and their height. Halls for sport, stages and boilers are one tall room or two. */
+/**
+ * The height to go by where no survey saw the building: 0 where counting its floors is better. Heights with many decimals are a model's
+ * guess from a picture. Against the laser on two campuses they are a third too low for halls of residence and a fifth for the rest, the more
+ * so the taller the building; a mapped count of floors is better, and a hall of any size has three.
+ */
+export function unseenHeight(use,{height=0,levels=0,area=0}) {
+  if (!height) return 0;
+  if (Math.abs(height*10-Math.round(height*10))<1e-6) return levels>1 && (height>levels*6.4 || Math.abs(height/levels-3)<.03) && !/^(rec|arts|plant|museum)$/.test(use)?0:height;
+  if (levels>1) return 0;
+  return use==='hall'?Math.max(height*1.35,area>1000?10.1:6.2):height*(/^(rec|arts|plant|museum)$/.test(use)?1.1:1.22);
+}
+
 export function campusStoreys(use,age,height,levels) {
   const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
