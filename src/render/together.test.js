@@ -262,3 +262,20 @@ test('what has nothing in this picture is out of the list three draws, once the 
   s.renderer.shadowMap.render([],s.scene,s.camera);
   assert.deepEqual(opaque.map(i=>i.object.name),['a','b']);
 });
+
+test('behind the loading screen a picture sends its share and no more, what is out of view too, until nothing is owed',()=>{
+  const s=stage(),m=material();
+  for (let k=0;k<4;k++) tile(s,'t'+k,-10-k,m);
+  tile(s,'behind',30,m); // behind the eye
+  Object.assign(s.together,{share:1,whole:true}); // one mesh passes any share
+  const met=[];
+  for (let k=0;k<5;k++) {const l=byThree(s.render());assert.equal(l.length,1);met.push(...l);assert.equal(s.together.owed>0,k<4);}
+  assert.deepEqual(met.sort(),['behind','t0','t1','t2','t3']);
+  Object.assign(s.together,{share:Infinity,whole:false});
+  const l=s.render();assert.equal(drawn(l),4);assert.equal(byThree(l).length,0);
+});
+test('only: what the card has already is not drawn in a picture nobody sees, and is there again after it',()=>{
+  const s=stage(),m=material();tile(s,'a',-10,m);s.render();
+  s.together.only=true;assert.equal(drawn(s.render()),0);
+  s.together.only=false;assert.equal(drawn(s.render()),1);
+});

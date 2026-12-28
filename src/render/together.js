@@ -76,6 +76,10 @@ export class Together {
     this.shelves=new Shelves(renderer,(m,g)=>this.clean(m,g),()=>this.lean.away());
     this.shelves.on=SHELVES;
     this.close=0; // from the eye to its near plane
+    // Behind the loading screen (render/first-picture.js): bytes of buffers a picture may send at most, the rest waits for the next one;
+    // whole: also what lies out of view; only: what the card has already is left out, for nobody sees that picture.
+    this.share=Infinity;this.whole=this.only=false;
+    this.left=Infinity;this.owed=0;this.wide=[];
     this.flat=new Float64Array(24); // the six planes of the view asked about
     this.keys=new Float64Array(256);this.which=new Int32Array(256); // what gather() sorts by, and whom
     this.open=[]; // the shelves of the look being drawn
@@ -92,6 +96,7 @@ export class Together {
     scene.onBeforeRender=(...a)=>{
       before.apply(scene,a);
       this.frame++;
+      this.left=this.share;this.owed=0;
       this.casting=false;
       this.close=a[2]?.near ?? 0;
       if (this.on) this.shelves.tick();
@@ -100,6 +105,7 @@ export class Together {
     };
     scene.onAfterRender=(...a)=>{
       if (scene.children[0]===root) {scene.children.shift();root.parent=null;}
+      for (const mesh of this.wide.splice(0)) mesh.frustumCulled=true;
       for (const h of this.homes.values()) if (h.group.children===h.now) {h.group.children=h.all;h.now.length=h.loose;}
       after.apply(scene,a);
     };
@@ -244,9 +250,15 @@ export class Together {
     proxy.onAfterShadow=(r,o,camera,shadowCamera,geometry,material)=>{this.draw(part,part.cast,shadowCamera,null,geometry,material);};
     this.root.add(proxy);
   }
+  /** Meshes that stand in the scene and that the card has not had. */
+  get unsent() {
+    let n=0;
+    for (const {members,sent} of this.looks.values()) for (let i=0;i<members.length;i++) if (!sent[i]) {const {mesh}=members[i],up=mesh.parent;if (mesh.visible && up?.visible && up.parent?.visible) n++;}
+    return n;
+  }
   /** What of a look a walk of three's will draw. False where there is nothing. */
   gather(part,frustum) {
-    const list=this.casting?part.cast:part.seen,{proxy,takes,blend}=part,{look}=part,{members,balls,lent,sent}=look,p=frustum.planes,{on,frame,flat}=this;
+    const list=this.casting?part.cast:part.seen,{proxy,takes,blend}=part,{look}=part,{members,balls,lent,sent}=look,p=frustum.planes,{on,frame,flat,whole}=this;
     this.near=p[5];
     list.length=0;
     if (!on) {
@@ -262,7 +274,7 @@ export class Together {
       const o=i*4,x=balls[o],y=balls[o+1],cz=balls[o+2],edge=balls[o+3];
       let k=0;
       while (k<24 && !(flat[k]*x+flat[k+1]*y+flat[k+2]*cz+flat[k+3]<edge)) k+=4;
-      if (k<24 && (sent[i] || members[i].mesh.frustumCulled)) continue; // what is not sent yet may be asked for out of view (world/reveal.js)
+      if (k<24 && (sent[i] || members[i].mesh.frustumCulled && !whole)) continue; // what is not sent yet may be asked for out of view (world/reveal.js)
       const m=members[i],{mesh}=m;
       if (m.alone===frame) continue; // three has it this frame
       const up=mesh.parent;
@@ -270,6 +282,9 @@ export class Together {
       const g=mesh.geometry,c=g.boundingSphere.center;
       // Once a render: the shadow passes and the picture draw the same buffers.
       if (m.looked!==frame && !this.clean(m,g)) {
+        if (this.left<=0) {this.owed++;continue;}
+        if (whole && mesh.frustumCulled) {mesh.frustumCulled=false;this.wide.push(mesh);} // three asks the same question of what it is lent
+        if (this.share<Infinity) for (const a of [g.index,...Object.values(g.attributes)]) this.left-=a.array.byteLength;
         this.note(m,g);sent[i]=1;
         m.alone=frame;mesh.layers.mask=1;lent.push(m);
         const h=this.homes.get(up) ?? this.home(up);
@@ -278,6 +293,7 @@ export class Together {
         this.stats.alone++;
         continue;
       }
+      if (this.only) continue;
       if (m.looked!==frame) {m.looked=frame;if (++m.quiet===QUIET && !Array.isArray(mesh.material)) this.shelves.offer(m);}
       const z=this.depth(c);
       if (takes && !takes(m,z)) continue;
@@ -339,6 +355,7 @@ export class Together {
     // See-through sheets and the tiles' own grounds keep their turn (two may lie at one depth); the rest go shelf by shelf, the nearest one's first.
     const turns=part.blend || Boolean(list[0].own),at=cover?camera.matrixWorld.elements:null;
     stats.groups++;
+    let bare=false;
     for (let i=0;i<list.length;i++) {
       const m=list[i],g=m.geometry,{arrays,shelf}=m;
       if (shelf && this.shelves.use) {
@@ -347,12 +364,13 @@ export class Together {
         shelf.list.push(m);
         continue;
       }
-      if (open.length && turns) this.unload(open,cover,unit,program,at);
+      if (open.length && turns) {this.unload(open,cover,unit,program,at);bare=true;}
       if (cover && !beyond(m.own,at[12],at[14])) this.dress(cover,m.own,unit);
       let k=0;
       while (k<arrays.length && arrays[k]!==program) k+=2;
-      if (k<arrays.length) gl.bindVertexArray(arrays[k+1]);
+      if (k<arrays.length) {gl.bindVertexArray(arrays[k+1]);bare=true;}
       else {
+        if (bare) {this.lean.away();bare=false;} // three believes its own are bound still
         // Met for the first time in this program: three makes its arrays, and draws nothing.
         const {count}=g.drawRange;
         g.drawRange.count=0;

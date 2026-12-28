@@ -15,6 +15,8 @@
 /* The large bar: a slanted track, a neon run with a bright leading edge. Only its transform moves. */
 .run{position:relative;flex:1;height:.7rem;background:rgb(255 255 255 / .1);clip-path:polygon(.35rem 0,100% 0,calc(100% - .35rem) 100%,0 100%);overflow:hidden}
 .run i{position:absolute;inset:0;background:linear-gradient(90deg,#3c8a06,var(--neon) 85%,#d9ff9a);transform:scaleX(0);transform-origin:0 50%;transition:transform .9s cubic-bezier(.2,.7,.3,1);will-change:transform}
+/* The arrival's bar is moved every frame (meter.js): it shows what it says, and is full when it says so. */
+.arrival .run i,.arrival .run .shine{transition:none}
 .run .shine{position:absolute;top:0;bottom:0;left:0;width:calc(var(--fill,0)*100%);overflow:hidden;pointer-events:none;transition:width .9s cubic-bezier(.2,.7,.3,1)}
 .run .shine::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgb(236 255 205 / 0) 32%,rgb(236 255 205 / .7) 50%,rgb(236 255 205 / 0) 68%);transform:translateX(calc(var(--sweep,1)*100%));will-change:transform}
 .count{flex:none;min-width:4.2ch;text-align:right;font:italic 800 clamp(2.2rem,4vw,3.4rem)/.8 var(--display);font-variant-numeric:tabular-nums;color:var(--ice)}

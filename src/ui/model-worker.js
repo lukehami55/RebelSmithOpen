@@ -11,12 +11,12 @@ const tick=now=>{
   const dt=Math.min(.05,Math.max(0,(now-last)/1000));
   last=now;
   model.draw(dt);
-  postMessage({type:'frame',there:model.there});
+  postMessage({type:'frame',there:model.there,down:model.down,eye:model.eye});
   requestAnimationFrame(tick);
 };
 self.onmessage=({data})=>{
   if (data.type==='begin') {
-    model=createModelScene(data.canvas,{reduced:data.reduced});
+    model=createModelScene(data.canvas,{reduced:data.reduced,flow:data.flow});
     model.resize(data.w,data.h,data.dpr);model.fov=data.fov;
     last=performance.now();
     requestAnimationFrame(tick);
