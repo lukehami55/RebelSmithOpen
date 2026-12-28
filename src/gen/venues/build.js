@@ -49,7 +49,7 @@ function venue(sink,v,tile) {
   for (const s of seats) for (let i=0;i<s.list.length;i++) by[(s.from+i)%n].push({s,i,a:s.rays.get(i),b:s.rays.get(i+1)});
   for (const l of by) l.sort((p,q)=>p.a.d0+p.b.d0-q.a.d0-q.b.d0);
   const rest=read.strips.filter(s=>s.kind!=='seat'),most=Math.max(...seats.flatMap(s=>s.list.map(q=>q.y1)),4),big=by.reduce((t,l)=>t+l.reduce((u,q)=>u+(q.a.L+q.b.L)*6,0),0);
-  const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed),...ways(by,n,at,ground)};
+  const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed,rest),...ways(by,n,at,ground)};
   for (let k=0;k<n;k++) by[k].forEach((q,i)=>bank(w,k,q,by[k][i-1],by[k][i+1]));
   for (const s of seats) if (!s.loop) for (const end of [0,s.list.length]) sideWall(w,s,end);
   for (const s of rest) s.kind==='roof'?roof(w,s):mass(w,s);
@@ -386,11 +386,11 @@ function boards(w) {
     box(T,F,-W/2-.5,W/2+.5,y1,y1+h*.17,-1.3,.25,w.look.main,P,'d');
     for (const q of [-1,1]) box(T,F,q*(W/2+.25)-.3,q*(W/2+.25)+.3,y0-.4,y1,-1.2,.3,w.look.main,P,'');
     const X=sink.buf('bldgTrim','all',false),L=(q,a,W1,e,col,f=G)=>polygon(X,[F(q-W1/2,a,.13),F(q+W1/2,a,.13),F(q+W1/2,a+e,.13),F(q-W1/2,a+e,.13)],col,null,f);
-    L(0,y0+h*.16,W*.6,h*.76,[.05,.13,.2],P);L(0,y0+h*.16,W*.6,h*.2,mix(w.look.main,[.05,.13,.2],.3),P);
+    const tall=h>W*1.2,B=tall?.86:.6;L(0,y0+h*.16,W*B,h*.76,[.05,.13,.2],P);L(0,y0+h*.16,W*B,h*.2,mix(w.look.main,[.05,.13,.2],.3),P);
     const put=(text,q,a,s,col,wide)=>lettering(sink,F,q,a,s,text,col,wide,.16,.1),white=[.86,.85,.81],amber=[.95,.62,.12];
     put((w.v.name || (ball?'HOME OF THE NINE':'WELCOME')).toUpperCase(),0,y1+h*.035,h*.1,white,W*.92);
-    for (const [q,who,n] of [[-.4,ball?'VISITOR':'HOME',ball?'2':'21'],[.4,ball?'HOME':'GUEST',ball?'5':'14']]) {put(who,q*W,y0+h*.74,h*.09,white,W*.17);put(n,q*W,y0+h*.36,h*.28,amber,W*.17);}
-    if (ball) put('1 2 3 4 5 6 7 8 9   R H E',0,y0+h*.04,h*.08,white,W*.56); else put('12:00',0,y0+h*.03,h*.1,amber,W*.3);
+    if (!tall) for (const [q,who,n] of [[-.4,ball?'VISITOR':'HOME',ball?'2':'21'],[.4,ball?'HOME':'GUEST',ball?'5':'14']]) {put(who,q*W,y0+h*.74,h*.09,white,W*.17);put(n,q*W,y0+h*.36,h*.28,amber,W*.17);}
+    if (!tall && ball) put('1 2 3 4 5 6 7 8 9   R H E',0,y0+h*.04,h*.08,white,W*.56); else if (!tall) put('12:00',0,y0+h*.03,h*.1,amber,W*.3);
     sink.colliders.push({type:'prism',ring:up([F(-W/2,0,.1),F(W/2,0,.1),F(W/2,0,-1.4),F(-W/2,0,-1.4)]),y0,y1,kind:'building'});
   }
 }
