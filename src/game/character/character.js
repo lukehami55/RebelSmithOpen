@@ -149,7 +149,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
       st.vx=w.vx;st.vz=w.vz;
       const up=on && speed>.4?clamp((ground(w.x+n*.45,w.z+c*.45,w.y+.3) ?? w.y)-(ground(w.x-n*.45,w.z-c*.45,w.y+.3) ?? w.y),-.4,.4)/.9:0;
       st.grade=damp(st.grade,up,5,dt);
-      const fore=clamp((ax*n+az*c)*.022,-.2,.24)*on+clamp(st.grade*.24,-.07,.1),side=clamp((ax*c-az*n)*.017,-.2,.2)*on;
+      const fore=clamp((ax*n+az*c)*.022,-.18,.18)*on+clamp(st.grade*.24,-.07,.1),side=clamp((ax*c-az*n)*.017,-.2,.2)*on;
       for (let left=Math.min(dt,.1);left>1e-5;left-=1/120) {
         const h=Math.min(left,1/120);
         st.foreV+=((fore-st.fore)*90-st.foreV*13.5)*h;st.fore+=st.foreV*h;st.sideV+=((side-st.side)*90-st.sideV*13.5)*h;st.side+=st.sideV*h;
