@@ -1,6 +1,7 @@
 // Growable packet builders for this kit. Colours are linear and stored as their
 // square root (gamma 2) so dark paint keeps precision in 8 bits; materials.js decodes them.
 import {STRIDE} from '../../core/packets.js';
+import {Claims} from './claims.js';
 
 // Extra attribute per material: {name, itemSize}.
 export const LAYOUT={
@@ -106,12 +107,12 @@ class Buffer {
 }
 
 export class Sink {
-  constructor() {this.buffers=new Map();this.kinds=new Map();this.colliders=[];this.stats={};this.kind='other';this.owner='';this.panes=null;}
+  constructor() {this.buffers=new Map();this.kinds=new Map();this.colliders=[];this.stats={};this.kind='other';this.owner='';this.panes=null;this.claims=new Claims();}
   /** Everything emitted until the next call belongs to `id` ('' none): index ranges, and colliders with their material. */
   own(id,material) {
     for (let k=this.first ?? 0;k<this.colliders.length;k++) if (this.owner && !this.colliders[k].id) Object.assign(this.colliders[k],{id:this.owner,material:this.colliders[k].material ?? this.material});
     this.first=this.colliders.length;this.owner=id ?? '';this.material=material;
-    this.panes=id?[]:null;
+    this.panes=id?[]:null;this.claims=new Claims();
   }
   /** lod 'all' is always drawn; 'near' only adds detail on top and never repeats an 'all' surface. */
   buf(material,lod='all',castShadow=lod==='all') {
