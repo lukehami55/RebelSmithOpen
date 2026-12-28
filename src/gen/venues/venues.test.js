@@ -84,9 +84,9 @@ test('what is built can be walked: steps no higher than a foot lifts, from the f
 test('a field with stands of its own gives up the small bleachers and masts; the same field alone keeps them',()=>{
   const none={pads:[],diamonds:[],tracks:[],playgrounds:[],pools:[],rinks:[],skates:[]},plan=(stands,sport)=>{
     const tile={...world(stands),origin:{x:0,z:0},padded:[-8,-8,264,264]};
-    Object.assign(tile.vectors,{nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],greens:[],areas:[]});tile.rawHeight=tile.height;
+    Object.assign(tile.vectors,{nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],playgrounds:[],pools:[],buildings:[],courts:[],decks:[],floodlights:[],land:[]});tile.rawHeight=tile.height;
     const f={id:'p',frame:makeFrame(130,125,1,0,54.865,24.385),sport,turf:false,wear:{a:0,b:0,mid:0},lit:true,over:false};
-    return planRecreation({...none,fields:[f]},tile).recipes.find(r=>r.kind==='field').pieces.filter(p=>/bleacher|lightPole/.test(p.kind)).length;
+    return planRecreation({...none,fields:[f]},tile).recipes.flatMap(r=>r.pieces ?? []).filter(p=>/bleacher|lightPole|grandstand/.test(p.kind)).length;
   };
   for (const sport of ['football','soccer']) {assert.equal(plan([stand('n',rect(80,70,180,94))],sport),0,sport);assert.ok(plan([],sport)>0,sport);}
 });
