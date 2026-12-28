@@ -1,7 +1,7 @@
 // The chinks between the leaves of a crown, once worked out and kept as a small picture that repeats (public/assets/vegetation/flecks.png, read by
 // src/gen/vegetation/impostor.js where a crown is cut into the sun's shadow maps):   node tools/flecks.mjs
 // Half and above is open. Noise of three sizes, drawn out along the way the sprays lie, against a level that falls where the crown is thin: 24 m along
-// by 8 m across. Every tree reads it twice, at a turn and a place of its own.
+// by 8 m across. Every tree reads it twice, at a turn and a place of its own, once larger and rounder.
 import {writeFileSync} from 'node:fs';
 import {deflateSync} from 'node:zlib';
 
