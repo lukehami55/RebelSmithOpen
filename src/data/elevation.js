@@ -1,5 +1,6 @@
 import {compute} from './evidence-work.js';
 import {fromCustomClient,getDecoder} from 'geotiff';
+import './lzw.js';
 import {sharedRead} from './requests.js';
 import proj4 from 'proj4';
 import {canonicalBoxes,geoBounds,toGeo,wrapLongitude} from './geography.js';
