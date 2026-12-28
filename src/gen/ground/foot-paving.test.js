@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as clip from './clip.js';
+import {flares} from './foot-flares.js';
 import {footPaving,reach,walkMake} from './foot-paving.js';
 
 const rect=(w,n,e,s)=>({box:[w,n,e,s],outer:[[w,n],[e,n],[e,s],[w,s]],holes:[]}),region=(...a)=>clip.polygonRegion([rect(...a)]),area=r=>Math.abs(clip.areaOf(r ?? []));
@@ -10,7 +11,7 @@ function site(colourOf,{padded=[-64,-64,320,320],vectors={},lines=[]}={}) {
   const street=region(-64,-20,320,-4),mall=region(60,0,100,200),walk=region(78,0,82,200),lot=region(60,200,140,240);
   const inside=(x,z)=>x>60 && x<100 && z>0 && z<200,color=(x,z,out)=>{const c=z>-20 && z<-4 || x>60 && x<140 && z>200 && z<240?DARK:inside(x,z)?colourOf(x,z):TURF;for (let i=0;i<3;i++) out[i]=c[i];return out;};
   const paved=(x,z)=>z>-20 && z<-4 || inside(x,z) || x>60 && x<140 && z>200 && z<240;
-  const tile={padded,imagery:{color,ndvi:(x,z)=>paved(x,z)?-.1:.3,nir:()=>150},groundTone:(x,z,f)=>{f.pave=140;f.cast=0;f.paved=-.1;f.turf=.3;return f;},walkPlan:{lines},
+  const tile={padded,bounds:padded.map((v,i)=>i<2?v+48:v-48),imagery:{color,ndvi:(x,z)=>paved(x,z)?-.1:.3,nir:()=>150},groundTone:(x,z,f)=>{f.pave=140;f.cast=0;f.paved=-.1;f.turf=.3;return f;},walkPlan:{lines},
     vectors:{zones:[{...rect(-64,-64,320,320),subtype:'education',kind:'university'}],land:[],paths:[],paved:[],nearBuildings:[],...vectors}};
   const open=clip.subtract(mall,walk);
   return {tile,given:{hard:{asphalt:open,concrete:[],gravel:[],dirt:[],all:open},walk,cars:[lot],streets:[street]}};
@@ -42,7 +43,7 @@ test('red paving is brick, a plaza mapped as laid stones is pavers where it is g
 
 test('brick runs into the rounded corner where two brick walks meet',()=>{
   const lines=[[[150,100],[250,100]],[[200,60],[200,140]]].map((points,i)=>({kind:'walk',half:1.5,whole:points,points,path:{id:i,cls:'footway',surface:'bricks',points,box:[150,60,250,140]}})),{tile,given}=site(()=>PALE,{lines});
-  const walk=clip.union(given.walk,clip.fillet(clip.union(...lines.map(l=>clip.corridor(l.points,l.half))),2.6)),out=footPaving(tile,{...given,walk}),here=region(190,90,210,110);
+  const webs=flares(lines),walk=clip.union(given.walk,...webs,...lines.map(l=>clip.corridor(l.points,l.half))),out=footPaving(tile,{...given,walk,webs}),here=region(190,90,210,110);
   assert.ok(area(clip.subtract(clip.intersect(out.walk,here),...out.laid.map(l=>l.region)))<.02);
 });
 

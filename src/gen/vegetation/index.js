@@ -106,6 +106,9 @@ export function generateVegetation(tile) {
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
   if (tile.surfaceAt) {
     const space=spaceOf(tile),{site}=observations;
+    // Nobody lets a tree grow into a statue or a fountain.
+    const art=(tile.vectors?.landmarks ?? []).filter(f=>f.point && /^(artwork|fountain)$/.test(f.kind)).map(f=>f.point);
+    if (art.length) recipe.trees=recipe.trees.filter(t=>!art.some(([x,z])=>(x-t.x)**2+(z-t.z)**2<9));
     recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && !PINES.has(t.form),(x,z)=>site.free(x,z,.5,.85,'tree'))));
   }
   const out=assembleVegetation(recipe,ground,tile.origin);

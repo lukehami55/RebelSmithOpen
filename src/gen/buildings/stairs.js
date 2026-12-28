@@ -118,7 +118,7 @@ function guards(sink,{n,rise,run},{F,s,half,from,start,wood,colour}) {
   }
 }
 // Square rod between two points of one vertical plane s=at.
-function rod(b,F,at,y0,o0,y1,o1,w,colour,x) {
+export function rod(b,F,at,y0,o0,y1,o1,w,colour,x) {
   const c=[[-w,-w],[w,-w],[w,w],[-w,w]];
   for (let k=0;k<4;k++) {
     const [ds0,dy0]=c[k],[ds1,dy1]=c[(k+1)%4];
