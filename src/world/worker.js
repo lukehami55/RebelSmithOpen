@@ -72,7 +72,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
     const visit=schools,keys=visit?schoolKeys(tileBounds(tx,tz),origin):[];
     visit?.warm(keys);
-    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options).catch(()=>({}));
+    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options,Boolean(mend)).catch(()=>({}));
     controller.signal.throwIfAborted();
     // A cached neighbour supplies its version's cells. If a cell was
     // already unavailable this visit, rebuild without it everywhere.
