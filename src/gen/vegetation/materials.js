@@ -76,7 +76,7 @@ if ((pullFlags&3)!=0) {gl_Position=vec4(2.,2.,2.,1.);return;}
 if (uLeaf<1. && (pullFlags&16)==0 && (pullFlags&3)!=0) {float on=vegSeason(iTint.w,uSize.x*iScale.y).x;if (on<((pullFlags&2)!=0?.999:.001)) {gl_Position=vec4(2.,2.,2.,1.);return;}}
 #endif
 #ifndef VEG_TWIGS
-vegBend(vegTree);
+vegBend(vegTree,vegStays<1.);
 #endif
 vegRibbon(vegLook/max(iScale.xyz,vec3(.01)));
 #ifdef VEG_TWIGS
@@ -146,12 +146,16 @@ vegFraction=min(1.,vegFraction*${WOOD_STAYS});
 float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 if (vegLeafy<=0.) {vWire*=vegG;vegG=min(1.,vegG*50.);}
 #else
-float vegG=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
+float vegG=1.,vegSize=vegGrown(vegF,vegFraction,iScale.y,iScale.w,vegLeafy);
 #endif`,
   'vSeason.x-vSeason.w)/.15);':`vSeason.x-vSeason.w)/.15);
 float vegBig=(iScale.x+iScale.y+iScale.z)/3.,vegMade=vegShare(vegFraction,vegBig,vegLeafy)*(1.+${LEAF_FULL}*vegLeafy*vSeason.x);
 vegG*=vegMade;`,
   'if (vegLeafy>0. && uSize.y>5.) vegG=mix(vegBareGrown(vegG),vegG,vSeason.x);\n':'',
+  'vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;':`vec3 transformed=vegRoot.w>.5?mix(vegRoot.xyz,position,vegG):position;
+#ifndef VEG_TWIGS
+if (vegRoot.w>.5) transformed=vegAbout(transformed,vegG,vegSize);
+#endif`,
   // A flower keeps its own weeks, whatever the leaves do; beside it the stem that bears nothing else.
   'vegFraction=vegKeep(vegD);':'vegFraction=vegKeep(distance(uEye,iPlace.xyz)/vegReach(iScale.y));',
   'float vegFraction=':`bool vegFlower=(pullFlags&16)!=0;

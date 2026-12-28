@@ -436,10 +436,10 @@ const FLECKS=`
 uniform sampler2D uFlecks;
 bool vegFleck(vec2 metres,float salt) {
   for (int k=0;k<2;k++) {
-    // The second time at another turn and size: nothing repeats where both are met.
+    // The second time at another turn, larger and rounder: the slivers alone wash out to a faint lift, these stand on the ground as soft round spots of sun.
     float a=salt*6.283+float(k)*1.05,s=sin(a),c=cos(a);
-    vec2 at=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)/vec2(24.,8.)*(1.+.13*float(k))+vec2(salt*7.31+float(k)*.37,salt*3.17+float(k)*.59);
-    if (textureLod(uFlecks,at,0.).r>.505) return true;
+    vec2 at=vec2(c*metres.x+s*metres.y,c*metres.y-s*metres.x)/(k<1?vec2(24.,8.):vec2(60.,40.))+vec2(salt*7.31+float(k)*.37,salt*3.17+float(k)*.59);
+    if (textureLod(uFlecks,at,0.).r>(k<1?.505:.36)) return true;
   }
   return false;
 }
@@ -529,6 +529,6 @@ if (vBough.x<0.) {if (max(vegCast,vegWood+vegLimb)<.4) discard;}
 else if (vegLimb<.3 && !vegBoughs(uLeaves,vMetres,vegAcross,vegCast,.5,${LEAVES_WIDE.toFixed(1)},24.) && !vegBoughs(uTwigs,vMetres,vegAcross,vegWood,.3,${TWIGS_WIDE.toFixed(1)},60.)) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-20-${count}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-shadow-21-${count}`;
   return leanable(material,'leaf');
 }
