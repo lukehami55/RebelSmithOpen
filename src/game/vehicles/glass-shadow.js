@@ -5,17 +5,21 @@
 // threes, so of every three columns one stops the light. The columns are the map's, which lie still on the ground while the car goes by.
 import * as THREE from 'three';
 import {look} from '../../core/look.js';
+import {HANG,OVERLAP} from '../../render/sun.js';
 
 // ?look=flecks reads the coarser maps over a disc for what hangs high (chunks.js): there one texel of four stops the light.
 const DISC=look.has('flecks');
+// High level: what hangs more than HANG metres up the ray is asked of the middle map, and the finest says what stands lower (render/sun.js). There a
+// roof's near side or a pane would hide the boot and the doors below it, and light came through the car. So past this they are left to the middle map.
+const UP=(HANG*2-OVERLAP)/2+.1,NEAR=20;
 
 /** Does a corner belong to a pane: of a forged body (forged.js), of the plain hull of a far parked car (parked-shell.js)? */
 const paneAt=(skin,surf,k)=>skin?skin.getX(k)<-1.15 && skin.getX(k)>-1.24:Boolean(surf) && surf.getX(k)===19;
 /**
  * What of a body stands in the shadow maps: its corners and aPane, over .5 where a pane is clear (one that runs along a whole side is dark from
  * `behind` back). three draws the far sides of a closed body there. That is enough while all of it is solid; but light that comes in through the
- * roof and out by a window has met the roof alone. So what lies above the windows' foot is there from its near side too, a little lower. Of clear
- * panes only the far one counts: a near one would hide the door behind it from the finest map, which is asked what stands low (chunks.js).
+ * roof and out by a window has met the roof alone. So what lies above the windows' foot is there from its near side too, a little lower
+ * (NEAR more). Of clear panes only the far one counts: a near one would hide the door behind it.
  * spec: a type's numbers (specs.js); behind: where the front seats end, along the car.
  */
 export function castingBody(body,spec,behind) {
@@ -28,7 +32,7 @@ export function castingBody(body,spec,behind) {
     pane.push(!paneAt(skin,surf,k)?0:tall?.5+(from.getZ(k)-behind):1);
   }
   const near=k=>{
-    if (!twin.has(k)) {twin.set(k,p.length/3);p.push(p[k*3]*.97,p[k*3+1]-.045,p[k*3+2]);pane.push(pane[k]);}
+    if (!twin.has(k)) {twin.set(k,p.length/3);p.push(p[k*3]*.97,p[k*3+1]-.045,p[k*3+2]);pane.push(pane[k]+NEAR);}
     return twin.get(k);
   };
   for (let i=0;i<ix.length;i+=3) {
@@ -42,25 +46,40 @@ export function castingBody(body,spec,behind) {
   g.setIndex(at);
   return g;
 }
-/** All of a mesh is one clear pane. */
+/** All of a mesh is one clear pane, in every map (8: more than any of the above). */
 export function asPane(geometry) {
-  geometry.setAttribute('aPane',new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(1),1));
+  geometry.setAttribute('aPane',new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(8),1));
   return geometry;
 }
 
-/** Of a texel (x,y): does a pane stop the light there? The rule of the shader below, for the tests. disc: a map read over a disc. */
-export const stops=(pane,x,y,disc=false)=>pane<.5 || (disc?x%2+y%2*2:x%3)===0;
+/** Of a texel (x,y): does it stop the light there? The rule of the shader below, for the tests. disc: a map read over a disc; high: in the finest map, more than UP. */
+export function stops(pane,x,y,{disc=false,high=false}={}) {
+  const near=pane>12,v=near?pane-NEAR:pane;
+  if (high && (near || v>.5 && v<6)) return false;
+  return v<.5 || (disc?x%2+y%2*2:x%3)===0;
+}
 let depth=null;
 /** One for all that has panes. */
 export function paneDepth() {
   if (depth) return depth;
   depth=new THREE.MeshDepthMaterial();
   depth.onBeforeCompile=s=>{
-    s.vertexShader='attribute float aPane;varying float vPane;flat varying float vDisc;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>\nvPane=aPane;vDisc=${DISC?'step(projectionMatrix[0][0],.012)':'0.'};`);
-    s.fragmentShader='varying float vPane;flat varying float vDisc;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
-if (vPane>.5) {
+    s.vertexShader='attribute float aPane;varying float vPane,vUp;flat varying float vDisc;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+vPane=aPane;vDisc=${DISC?'step(projectionMatrix[0][0],.012)':'0.'};
+{
+  // How far up the ray from the ground the car stands on; 0 in every map but the finest of the high level (84 m wide).
+  mat3 turned=mat3(modelMatrix);
+  #ifdef USE_INSTANCING
+    turned=turned*mat3(instanceMatrix);
+  #endif
+  vUp=step(.012,projectionMatrix[0][0])*step(projectionMatrix[0][0],.025)*(turned*transformed).y/max(.02,viewMatrix[1].z);
+}`);
+    s.fragmentShader='varying float vPane,vUp;flat varying float vDisc;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+{
+  bool near=vPane>12.;float v=near?vPane-${NEAR}.:vPane;
+  if (vUp>${UP.toFixed(2)} && (near || v>.5 && v<6.)) discard;
   ivec2 at=ivec2(gl_FragCoord.xy);
-  if ((vDisc<.5?at.x%3:at.x%2+at.y%2*2)!=0) discard;
+  if (v>.5 && (vDisc<.5?at.x%3:at.x%2+at.y%2*2)!=0) discard;
 }`);
   };
   depth.customProgramCacheKey=()=>'panes';
