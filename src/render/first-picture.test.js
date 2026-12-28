@@ -16,19 +16,19 @@ test('a piece is smaller after a long one and larger after a short one, within b
   first.piece(()=>spin(35));assert.ok(first.share<a);
   for (let k=0;k<20;k++) {spin(3);first.piece(()=>{});}
   assert.equal(first.share,3.2e7);
-  for (let k=0;k<8;k++) first.piece(()=>spin(32));assert.equal(first.share,2e6);
+  for (let k=0;k<8;k++) first.piece(()=>spin(32));assert.equal(first.share,4e6);
 });
 test('nothing more is asked of the card until it is through with the last piece; quick ones make the next larger',()=>{
   const gl=driver(),asked=[],first=createFirstPicture(card(0),gl);
   assert.equal(first.busy,false);
-  let left=9;
+  let left=20;
   const draw=(met,most)=>{asked.push(most);const n=Math.min(most,left);left-=n;return n;};
   assert.equal(first.kinds(draw),false);assert.equal(first.busy,true);assert.equal(first.busy,true);
   gl.state=3;assert.equal(first.busy,false);
-  assert.equal(first.kinds(draw),false);assert.equal(asked[1],8);
+  assert.equal(first.kinds(draw),false);assert.deepEqual(asked,[8,16]);
   gl.state=3;assert.equal(first.busy,false);
   assert.equal(first.kinds(draw),true);assert.equal(first.busy,false,'nothing was drawn');assert.equal(gl.made,2);
-  assert.deepEqual(first.stats,{kinds:9,slices:2,pieces:0,held:2});
+  assert.deepEqual(first.stats,{kinds:20,slices:2,pieces:0,held:2});
 });
 test('a card that never answers is waited for once; a page that was out of sight is not taken for one',t=>{
   let now=1000;t.mock.method(performance,'now',()=>now);

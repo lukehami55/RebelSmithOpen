@@ -25,6 +25,10 @@ test('a few kinds at a time: each once, alone with the lights, and the scene is 
   assert.deepEqual(sizes,[3,3,1]);
   assert.deepEqual(new Set(drawn),new Set(mats));assert.equal(drawn.length,7);
   assert.deepEqual([town.visible,car.visible,off.visible,scene.children.length],[true,true,false,3]);
+  // Two materials of one program are one kind, unless they are set differently; without a program each is its own.
+  const [a,b,c]=[0,1,2].map(()=>new THREE.MeshBasicMaterial()),few=new THREE.Scene();c.side=THREE.DoubleSide;
+  few.add(...[a,b,c].map(m=>new THREE.Mesh(g,m)));
+  assert.equal(drawOnce(few,()=>{},new Set(),9,()=>7),2);assert.equal(drawOnce(few,()=>{},new Set(),9,()=>undefined),3);
   // One that comes later is found; one that fails leaves nothing hidden.
   town.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial()));
   assert.throws(()=>drawOnce(scene,()=>{throw new Error('lost');},met,3));

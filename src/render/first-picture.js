@@ -1,20 +1,21 @@
 // The first picture, made in pieces behind the loading screen. All at once it stopped the page for one to three seconds: the buffers of all
 // that stands, the vertex arrays of every mesh for every pass, each program's first use and the shadow maps, all in one frame. Here each
 // frame draws only what the card has not had yet, as much as a frame bears, and nobody sees it. What comes after that is a picture like any other.
-const LEAST=2e6,MOST=3.2e7,LONG=30,SHORT=14; // bytes a piece; ms of script that were too long, or left room
+const LEAST=4e6,MOST=3.2e7,FEW=8,LONG=30,SHORT=14; // bytes a piece; ms of script that were too long, or left room
 const SLOW=90,QUICK=50; // ms the card took over a piece, likewise
 const STUCK=3000,ASKED=30; // a card that has said nothing after so many ms and so many questions never will: it is not waited for again
-const LIMIT=8000; // ms the pieces may take once the place stands; then the rest is done in one, as it used to be
+const LIMIT=4000; // ms the pieces may take once the place stands; then the rest is done in one, as it used to be
 
 /** gl: the card's context. The driver makes a kind truly ready when it is first drawn, on the card's side, and any question asked meanwhile stops
  *  the page: so each piece waits until the card is through with the one before (busy), and what that one took measures the next: not the whole
  *  frame, which on a slow machine is long whatever the piece. */
 export function createFirstPicture(together,gl=null) {
-  let share=4e6,most=0,same=0,few=4,fence=null,since=0,polls=0,script=0,kind=false;
+  let share=8e6,most=0,same=0,few=FEW,fence=null,since=0,polls=0,script=0,kind=false;
   const mark=()=>{if (!gl) {measure(0);return;} fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();since=performance.now();polls=0;};
+  // (On a busy card a piece is slow however small it is: below LEAST and FEW nothing is gained but more of them.)
   function measure(card) {
     const less=script>LONG || card>SLOW,more=script<SHORT && card<QUICK;
-    if (kind) few=less?Math.max(2,few>>1):more?Math.min(64,few*2):few;
+    if (kind) few=less?Math.max(FEW,few>>1):more?Math.min(64,few*2):few;
     else share=less?Math.max(LEAST,share*.6):more?Math.min(MOST,share*1.6):share;
   }
   const draw=(f,asKind)=>{const t=performance.now();kind=asKind;try {return f();} finally {script=performance.now()-t;}};

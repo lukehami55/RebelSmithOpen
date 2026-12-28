@@ -24,7 +24,7 @@ export function addSpecks(scene,list) {
   return group;
 }
 
-const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+const same=(o,look)=>[[o.material].flat().map(look).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
 function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
@@ -44,14 +44,17 @@ function standIn(o) {
 
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
- *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn. */
-export function drawOnce(scene,render,met=null,most=Infinity) {
+ *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
+ *  programOf(material): its program's number, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
+ *  (each tile has its own ground). */
+export function drawOnce(scene,render,met=null,most=Infinity,programOf=null) {
+  const look=m=>{const p=programOf?.(m);return p==null?m.uuid:[p,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
   const seen=met ?? new Set(),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
     if (list.length>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
-    const key=same(o);
+    const key=same(o,look);
     if (seen.has(key)) return;
     seen.add(key);
     const m=standIn(o);

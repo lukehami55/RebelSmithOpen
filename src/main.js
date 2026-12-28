@@ -610,6 +610,7 @@ function rehearse(now) {
   piecedAt=now;
   piece(once);
 }
+const programOf=m=>renderer.properties.get(m).currentProgram?.id;
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -628,7 +629,7 @@ function piece(once) {
   // (Not for ever: something whose look changes in every frame would always be new.)
   if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
   let all=true;
-  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most));if (all) oncedAt=performance.now();}
+  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf));if (all) oncedAt=performance.now();}
   else first.piece(()=>view.render());
   world.castersDirty=true;
   return all;
@@ -654,7 +655,8 @@ function finish(now) {
   if (!arriveAt) return true;
   way.programs=renderer.info.programs.length;
   first.hurried=(warmed.pieces+=gone)>first.LIMIT;
-  if (first.busy && !late) {way.card++;return false;}
+  // While the card is at it the ground about the first view is read for its grass: that is the page's own work.
+  if (first.busy && !late) {way.card++;grass.update(camera,time.value,false,6);return false;}
   if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
   lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);
