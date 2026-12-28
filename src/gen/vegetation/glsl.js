@@ -254,8 +254,8 @@ float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
-// (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
-vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
+// How much of its colour a leaf keeps, in the light of the sky, in what it lets through (TONES.leafhue, core/look.js) and where the sun is on it (sunhue).
+${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-hue).toFixed(3)}*vegLeaf)`};}`).join('\n')}
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
@@ -298,7 +298,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
-  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back);
+  vec3 light=vegSunned(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegPale(vegThrough*back);
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
