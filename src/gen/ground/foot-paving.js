@@ -15,19 +15,17 @@ import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
 import {createGrid,distanceTo,fillPolygon,fillRegion} from './raster.js';
 
-const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34;
+const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LEAD=90;
 const PUBLIC=/^(university|college|hospital|townhall|town_hall|city_hall|courthouse|library|museum|theatre|theater|arts_centre|civic|government|public|capitol)$/;
 const LAID=/brick|sett|paving_stones|pavers|cobble/,RED={red:.052,warm:.15},SURE={red:.075,warm:.17};
 
 /** What the picture says of a metre of paving, against the paving and turf of its neighbourhood: false in shade and on green. */
 export function reader(tile) {
-  const px=metres(tile.imagery,tile.padded),tone=tile.groundTone ?? groundToneOf(tile.imagery),f={},q={light:0,warm:0,red:0};
-  let fx=NaN,fz=NaN;
+  const px=metres(tile.imagery,tile.padded),tone=tile.groundTone ?? groundToneOf(tile.imagery),q={light:0,warm:0,red:0},far=Math.ceil(px.cols/8)+2,tones=new Array(far*(Math.ceil(px.rows/8)+2)),u0=Math.floor(px.w/8),v0=Math.floor(px.n/8);
   return (x,z)=>{
     const o=Math.floor(z-px.n)*px.cols+Math.floor(x-px.w);
     if (x<px.w || z<px.n || x>=px.w+px.cols || z>=px.n+px.rows || !px.known[o]) return null;
-    const r=px.r[o],g=px.g[o],b=px.b[o],top=Math.max(40,r,g,b),u=Math.floor(x/8)*8+4,v=Math.floor(z/8)*8+4;
-    if (u!==fx || v!==fz) {tone(u,v,f);fx=u;fz=v;}
+    const r=px.r[o],g=px.g[o],b=px.b[o],top=Math.max(40,r,g,b),u=Math.floor(x/8),v=Math.floor(z/8),f=tones[(v-v0)*far+u-u0]??=tone(u*8+4,v*8+4,{});
     q.light=(r*.3+g*.59+b*.11)/f.pave;q.warm=(r-b)/top;q.red=(r-g)/top+f.cast;
     return q.light<.62 || (px.v[o]-f.paved)/Math.max(.16,f.turf-f.paved)>.5?null:q;
   };
@@ -42,7 +40,9 @@ function brickField(tile,read) {
   const lines=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && LAID.test(l.path.surface ?? '') && overlaps(l.path.box,tile.padded)),plazas=(tile.vectors.paved ?? []).filter(p=>p.kind==='plaza' && LAID.test(p.surface ?? '') && overlaps(p.box,tile.padded));
   if (!lines.length && !plazas.length) return null;
   const g=createGrid(tile.padded,STEP,Uint8Array),{cols:C,rows:R,bounds:[w,n]}=g,red=new Float32Array(C*R),lit=new Float32Array(C*R);
-  for (const l of lines) fillRegion(g,clip.corridor(l.points,Math.max(1,l.half)),1);
+  // A lattice point nearest the line, and one either side: enough to ask the picture.
+  const mark=(x,z)=>{const o=cellOf(g,x,z);if (o>=0) g.data[o]=1;};
+  for (const l of lines) for (const p of samples(l.points,STEP)) for (const d of [-1,0,1]) mark(p.x-p.dz*d*l.half*.8,p.z+p.dx*d*l.half*.8);
   for (const p of plazas) fillPolygon(g,[p.outer,...(p.holes ?? [])],1);
   for (let o=0;o<g.data.length;o++) if (g.data[o]) {const q=read(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP);if (q) {lit[o]=1;if (q.red>RED.red && q.warm>RED.warm) red[o]=1;}}
   const a=boxSum(red,C,R,25),b=boxSum(lit,C,R,25);
@@ -56,12 +56,29 @@ export function walkMake(surface,seen,brick=true) {
   if (LAID.test(surface ?? '')) return brick?'brick':'pavers';
   return seen && seen.red>SURE.red && seen.warm>SURE.warm?'brick':null;
 }
+const mostly=(list,k)=>{let all=0,own=0;for (const s of list) {all+=s.long;if (s.make===k) own+=s.long;}return all>=LEAD && own>all*.6;};
 /** Regions of walk that are laid, not poured: {brick,pavers}. */
 function laidWalks(tile,read,bricked,webs) {
-  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]};
+  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[];
   for (const l of tile.walkPlan?.lines ?? []) {
-    if (l.kind!=='walk' || l.crossing || !overlaps(l.path.box,tile.bounds,EDGE)) continue;
-    const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH)),laid=LAID.test(l.path.surface ?? '');
+    if (l.kind!=='walk' || l.crossing || !overlaps(l.path.box,tile.bounds,EDGE+ABOUT)) continue;
+    const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH)),surface=l.path.surface ?? '',laid=LAID.test(surface),parts=[];
+    for (let i=0;i<n;i++) {
+      const part=n>1?slice(l.points,length*i/n,length*(i+1)/n):l.points,box=boxOf(part);
+      if (!overlaps(box,tile.bounds,EDGE+ABOUT)) {parts.push(null);continue;}
+      const m=pointAt(part,lengthOf(part)/2),red=[],warm=[];
+      let asked=0;
+      if (!laid && !/concrete|asphalt/.test(surface)) for (const p of samples(part,1.5)) for (const d of [-.4,0,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
+      const seen=red.length>=Math.max(10,asked*.25)?{red:mid(red),warm:mid(warm)}:null,make=walkMake(surface,seen,laid?bricked?.(m.x,m.z):true);
+      // A walk whose make neither the map nor the picture tells is left open.
+      const s={part,at:m,long:length/n,make,open:!make && !/concrete|asphalt/.test(surface) && !(seen && seen.red<RED.red*.75),mine:overlaps(box,tile.bounds,EDGE)};
+      parts.push(s);
+      if (!s.open) known.push(s);
+    }
+    all.push({l,length,n,parts});
+  }
+  const some=known.some(s=>s.make);
+  for (const {l,length,n,parts} of all) {
     // Stretches of one make are one strip; what lies out in the halo is not laid.
     let from=0,last=null;
     const lay=to=>{
@@ -70,11 +87,10 @@ function laidWalks(tile,read,bricked,webs) {
       out[last].push(clip.corridor(strip,l.half+.95,{cap:'round'}));lines[last].push({part:strip,half:l.half,box:l.path.box});
     };
     for (let i=0;i<n;i++) {
-      const part=n>1?slice(l.points,length*i/n,length*(i+1)/n):l.points,m=pointAt(part,lengthOf(part)/2),red=[],warm=[];
-      let asked=0;
-      if (!overlaps(boxOf(part),tile.bounds,EDGE)) {lay(i);last=null;continue;}
-      if (!laid) for (const p of samples(part,1)) for (const d of [-.4,0,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
-      const make=walkMake(l.path.surface,red.length>=Math.max(14,asked*.25)?{red:mid(red),warm:mid(warm)}:null,bricked?.(m.x,m.z));
+      const s=parts[i];
+      let make=s?.mine?s.make:null;
+      // The grounds of one place are laid alike: it goes with the walks about it, where one make clearly leads.
+      if (some && s?.mine && s.open) {const about=known.filter(q=>Math.abs(q.at.x-s.at.x)<ABOUT && Math.abs(q.at.z-s.at.z)<ABOUT);make=mostly(about,'brick')?'brick':mostly(about,'pavers')?'pavers':null;}
       if (make!==last) {lay(i);from=i;last=make;}
     }
     lay(n);
@@ -127,8 +143,10 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
       }
       tile.courts={grid:place,yard:lot.data,seen:yn,pale};
     }
+    // What the tile lays itself, and a little over; in the halo beyond it the paving stays as read.
+    const [i0,i1]=[bw-w-AWAY,be-w+AWAY].map(v=>v/STEP),[j0,j1]=[bn-n-AWAY,bs-n+AWAY].map(v=>v/STEP);
     for (let o=0;o<size;o++) {
-      if (!area.data[o] || !place.data[o]) continue;
+      if (!area.data[o] || !place.data[o] || o%C<i0 || o%C>=i1 || o<j0*C || o>=j1*C) continue;
       const kind=place.data[o],here=bricked && (kind===3 || kind===1)?bricked(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP):false,seen=n4[o]>3,light=l4[o]/n4[o],red=seen && d4[o]/n4[o]>RED.red && w4[o]/n4[o]>RED.warm;
       const dark=RN[o]>30?RL[o]/RN[o]:.85,pale=WN[o]>30?WL[o]/WN[o]:dark*1.25,between=dark+Math.max(.05,pale-dark)*.42;
       if (kind===3) make[o]=here?1:2;
@@ -140,7 +158,9 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
       else if (seen?!near[o] && light>between:!close[o]) make[o]=here && !(seen && light>pale*.97)?1:3;
       else if (near[o] && seen && light>between+.02) make[o]=4;
     }
-    const maskOf=k=>{const m=new Uint8Array(size);let any=false;for (let o=0;o<size;o++) if (make[o]===k) {m[o]=1;any=true;}return any?clip.offset(regionOfMask(contour(m,C,R,w,n,STEP)),1.1):[];};
+    const maskOf=k=>{const c0=Math.max(0,Math.floor(i0)-3),r0=Math.max(0,Math.floor(j0)-3),K=Math.min(C,Math.ceil(i1)+3)-c0,H=Math.min(R,Math.ceil(j1)+3)-r0,m=new Uint8Array(K*H);let any=false;
+      for (let r=0;r<H;r++) for (let c=0;c<K;c++) if (make[(r+r0)*C+c+c0]===k) {m[r*K+c]=1;any=true;}
+      return any?clip.offset(regionOfMask(contour(m,K,H,w+c0*STEP,n+r0*STEP,STEP)),1.1):[];};
     let left=open;
     const beds=maskOf(5);
     if (beds.length) left=clip.dropSmall(clip.open(clip.subtract(left,beds),.8),12);
@@ -155,7 +175,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const feet=clip.joined(floor,...floors.brick,...floors.pavers);
     if (feet.length || slab.length || beds.length) {
       // Walks and floor meet without a crack between them.
-      if (feet.length) {const skirt=clip.offset(feet,.12),seam=clip.intersect(skirt,clip.offset(clip.intersect(walk,clip.offset(feet,.3)),.12));whole=clip.dropSmall(clip.clean(clip.union(walk,feet,clip.subtract(seam,...cars,...streets,left)),.01),.3);}
+      if (feet.length) {const skirt=clip.subtract(clip.offset(feet,.12),...cars,...streets,left,slab);whole=cutLawns(clip.dropSmall(clip.clean(clip.union(walk,feet,skirt),.01),.3),(x,z)=>soft(make,place,x,z),tile.bounds);}
       hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],left),slab);
       hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],left),slab);
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
@@ -174,6 +194,45 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
 const cellOf=(g,x,z)=>{const c=Math.floor((x-g.bounds[0])/g.step),r=Math.floor((z-g.bounds[1])/g.step);return c<0 || r<0 || c>=g.cols || r>=g.rows?-1:r*g.cols+c;};
 const driven=(g,x,z)=>g.data[cellOf(g,x,z)] || g.data[cellOf(g,x+STEP,z)] || g.data[cellOf(g,x-STEP,z)] || g.data[cellOf(g,x,z+STEP)] || g.data[cellOf(g,x,z-STEP)];
 const boxOf=line=>{const b=[Infinity,Infinity,-Infinity,-Infinity];for (const [x,z] of line) {b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],z);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],z);}return b;};
+/** Read paving, rather than a walk or a wall, lies beside the spot. */
+const soft=(make,g,x,z)=>{for (const a of [-STEP,0,STEP]) for (const b of [-STEP,0,STEP]) {const k=make[cellOf(g,x+a,z+b)];if (k>0 && k<4) return true;}return false;};
+/** The corners that matter of a line from its first point to its last: what lies nearer than `tol` to the line between its neighbours goes. */
+export function straightened(line,tol) {
+  const keep=new Uint8Array(line.length),cut=(a,b)=>{
+    const [ax,az]=line[a],dx=line[b][0]-ax,dz=line[b][1]-az,l=Math.hypot(dx,dz);let k=-1,most=tol;
+    for (let i=a+1;i<b;i++) {const x=line[i][0]-ax,z=line[i][1]-az,d=l<.01?Math.hypot(x,z):Math.abs(x*dz-z*dx)/l;if (d>most) {most=d;k=i;}}
+    if (k>0) {keep[k]=1;cut(a,k);cut(k,b);}
+  };
+  keep[0]=keep[line.length-1]=1;cut(0,line.length-1);
+  return line.filter((_,i)=>keep[i]);
+}
+/**
+ * A lawn left open in a square was cut out along a line: where its outline is wavy, as the picture is read, it is made of a few straight sides.
+ * Where a walk or a wall bounds it, it stays. beside: is the spot at read paving?
+ */
+export function cutLawns(whole,beside,bounds) {
+  const out=[],[w,n,e,s]=bounds;
+  for (const path of whole) {
+    const size=-clip.areaOf([path]);
+    if (size<5 || size>900) {out.push(path);continue;}
+    const ring=clip.fromRing(path),box=boxOf(ring);
+    if (box[0]>e || box[2]<w || box[1]>s || box[3]<n) {out.push(path);continue;}
+    const soft=ring.map(([x,z])=>beside(x,z)),share=soft.filter(Boolean).length/ring.length;
+    if (share<.4) {out.push(path);continue;}
+    // Too small to mow round: paved over.
+    if (size<9 && share>.9) continue;
+    const tol=Math.min(.9,.35+size*.01),first=Math.max(0,soft.indexOf(false)),line=[...ring.slice(first),...ring.slice(0,first+1)],is=[...soft.slice(first),...soft.slice(0,first+1)],plain=[];
+    for (let i=0;i<line.length;) {
+      let k=i;
+      while (k+1<line.length && is[k+1]) k++;
+      if (k>i) plain.push(...straightened(line.slice(i,Math.min(line.length,k+2)),tol).slice(0,k+1<line.length?-1:undefined));else plain.push(line[i]);
+      i=k+1;
+    }
+    plain.pop();
+    out.push(plain.length>2?plain.map(([x,z])=>({X:Math.round(x*clip.SCALE),Y:Math.round(z*clip.SCALE)})):path);
+  }
+  return out;
+}
 const middle=region=>{let x=0,z=0;const r=region[0];for (const q of r) {x+=q.X;z+=q.Y;}return [x/r.length/clip.SCALE,z/r.length/clip.SCALE];};
 const placed=(g,ring)=>ring.some(q=>g.data[cellOf(g,q.X/clip.SCALE,q.Y/clip.SCALE)]);
 

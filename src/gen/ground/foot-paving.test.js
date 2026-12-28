@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as clip from './clip.js';
 import {flares} from './foot-flares.js';
-import {footPaving,reach,walkMake} from './foot-paving.js';
+import {cutLawns,straightened,footPaving,reach,walkMake} from './foot-paving.js';
 
 const rect=(w,n,e,s)=>({box:[w,n,e,s],outer:[[w,n],[e,n],[e,s],[w,s]],holes:[]}),region=(...a)=>clip.polygonRegion([rect(...a)]),area=r=>Math.abs(clip.areaOf(r ?? []));
 const PALE=[176,173,165],DARK=[104,105,108],BRICK=[158,112,94],TURF=[84,120,66];
@@ -63,4 +63,31 @@ test('the make of a walk: by its tag, by colour alone only when there is no doub
   const line=Uint8Array.from({length:30},(_,i)=>i>9 && i<20 && i!==15?1:0),from=new Uint8Array(30);from[20]=0;from[10+9]=0;
   from[9]=1;
   assert.deepEqual([...reach(line,from,10,3,3)].slice(10,20),[0,0,0,0,0,0,0,0,0,0]);
+});
+
+test('a wavy outline is made of a few straight sides; beside a walk and round a wall it stays',()=>{
+  const ring=Array.from({length:80},(_,i)=>{const s=i/80*4,k=Math.floor(s),t=(s-k)*20,w=Math.sin(i)*.3;return [[t,w],[20+w,t],[20-t,20+w],[w,20-t]][k];});
+  const out=straightened(ring,.9);
+  assert.ok(out.length>=4 && out.length<=8,`${out.length}`);
+  const square=clip.polygonRegion([{outer:[[-30,-30],[50,-30],[50,50],[-30,50]],holes:[ring]}]),bounds=[-30,-30,50,50],lawn=r=>r.find(p=>clip.areaOf([p])<0);
+  assert.equal(lawn(square).length,80);
+  assert.ok(lawn(cutLawns(square,()=>true,bounds)).length<=9);
+  assert.equal(lawn(cutLawns(square,()=>false,bounds)).length,80);
+  // The side along a walk to the west keeps every corner.
+  assert.ok(lawn(cutLawns(square,x=>x>.5,bounds)).filter(q=>q.X<500).length>=19);
+  assert.ok(Math.abs(area(cutLawns(square,()=>true,bounds))-area(square))<12);
+});
+
+test('a walk nobody tagged is laid like the walks about it where one make clearly leads, unless it is mapped or seen otherwise',()=>{
+  const at=(surface,i,z,x0=130,x1=230)=>{const points=[[x0,z],[x1,z]];return {kind:'walk',half:1.5,whole:points,points,path:{id:i,cls:'footway',surface,points,box:[x0,z-1,x1,z+1]}};};
+  const laidAt=(lines,z,look)=>{const {tile,given}=site(()=>PALE,{lines});if (look) Object.assign(tile.imagery,look);const walk=clip.union(given.walk,...lines.map(l=>clip.corridor(l.points,l.half))),out=footPaving(tile,{...given,walk});return out.laid.filter(l=>l.finish==='brick').reduce((n,l)=>n+area(clip.intersect(l.region,region(130,z-3,230,z+3))),0);};
+  const three=[at('bricks',1,60),at('paving_stones',2,75),at('bricks',3,105)];
+  assert.ok(laidAt([...three,at(undefined,4,90)],90)>280);
+  assert.ok(laidAt([...three,at('paved',4,90)],90)>280);
+  assert.ok(laidAt([...three,at('concrete',4,90)],90)<1);
+  // Half brick, half poured: it stays poured.
+  assert.ok(laidAt([three[0],at('concrete',2,75),at('concrete',3,105),at(undefined,4,90)],90)<1);
+  // Seen, and pale.
+  const pale=(x,z,out)=>{for (let i=0;i<3;i++) out[i]=PALE[i];return out;};
+  assert.ok(laidAt([...three,at(undefined,4,90)],90,{color:pale,ndvi:()=>-.1})<1);
 });

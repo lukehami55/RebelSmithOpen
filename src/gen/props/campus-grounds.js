@@ -79,6 +79,7 @@ function rails(sink,F,plan,half) {
   }
 }
 
+const within=(q,x,z)=>(!q.box || x>=q.box[0] && x<=q.box[2] && z>=q.box[1] && z<=q.box[3]) && insidePolygon(x,z,q);
 /** Where the road of a campus or a hospital leaves a street of more than its own neighbourhood: {x,z,nx,nz (towards the street),place}. */
 export function gateways(tile) {
   const places=(tile.vectors.zones ?? []).filter(p=>/^(education|medical)$/.test(p.subtype) && p.outer && plain(p.name ?? '').length>5 && !/elementary|preschool|child/i.test(p.name)),out=[];
@@ -88,7 +89,7 @@ export function gateways(tile) {
     if (!street || !/^(primary|secondary|tertiary|trunk)$/.test(street.edge.cls)) continue;
     for (const {edge,out:away} of node.edges) {
       if (edge===street.edge || edge.name && edge.name===street.edge.name || !/^(service|residential|unclassified|tertiary)$/.test(edge.cls) || edge.service==='driveway' || edge.service==='parking_aisle' || edge.length<35) continue;
-      const line=away?edge.points:edge.points.toReversed(),p=pointAt(line,Math.min(edge.length*.6,street.edge.half+9)),deep=pointAt(line,Math.min(edge.length,60)),place=places.find(q=>insidePolygon(deep.x,deep.z,q));
+      const line=away?edge.points:edge.points.toReversed(),p=pointAt(line,Math.min(edge.length*.6,street.edge.half+9)),deep=pointAt(line,Math.min(edge.length,60)),place=places.find(q=>within(q,deep.x,deep.z));
       if (place) out.push({x:p.x,z:p.z,nx:-p.dx,nz:-p.dz,half:edge.half,place,rank:street.edge.half+hashPoint(...fixedOf(node.x,node.z,tile.origin).map(Math.round),83)/4294967296});
     }
   }
@@ -139,9 +140,8 @@ export function yardsOf(tile) {
     const {edge,out:away}=node.edges[0];
     if (edge.cls!=='service' || edge.service==='parking_aisle' || edge.service==='driveway' || edge.length<15) continue;
     const p=pointAt(away?edge.points:edge.points.toReversed(),.5);
-    if (!places.some(q=>insidePolygon(p.x,p.z,q))) continue;
     const b=halls.find(b=>overlaps(b.box,[p.x,p.z,p.x,p.z],16));
-    if (b) out.push({x:p.x,z:p.z,dx:p.dx,dz:p.dz,half:edge.half,b});
+    if (b && places.some(q=>within(q,p.x,p.z))) out.push({x:p.x,z:p.z,dx:p.dx,dz:p.dz,half:edge.half,b});
   }
   return out;
 }
