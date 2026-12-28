@@ -20,6 +20,7 @@ const parse=value=>{
   try {return JSON.parse(value) ?? {};} catch {return {};}
 };
 // Buildings this far past the window still say how built-up a street is.
+const STAND=/^(stadium|grandstand|bleachers)$/;
 const BUILT_REACH=240,ROAD_REACH=420;
 
 function polygonReader(origin,bounds) {
@@ -101,6 +102,14 @@ function readDeck(read,out,f,tags) {
   return true;
 }
 
+/** An outline a machine drew on a playing field somebody mapped was a tent, a stage or an old stand: games are played there now. */
+export function offPitches(out) {
+  const pitches=out.pitches.filter(p=>!p.covered);
+  if (!pitches.length) return;
+  const on=b=>b.machine && b.area>40 && pitches.some(p=>overlaps(p.box,b.box) && b.area<areaOf(p)*.9 && b.outer.concat([[(b.box[0]+b.box[2])/2,(b.box[1]+b.box[3])/2]]).filter(q=>insidePolygon(...q,p)).length>(b.outer.length+1)*.6);
+  const gone=new Set([...out.buildings,...out.nearBuildings].filter(on).map(b=>b.id));
+  if (gone.size) for (const key of ['buildings','nearBuildings','built']) out[key]=out[key].filter(b=>!gone.has(b.id));
+}
 /** A building standing inside a mapped parking structure is that structure. */
 function garageKinds(buildings,garages) {
   if (!garages.length) return;
@@ -241,6 +250,13 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   Object.assign(out,selectBuildings(layers[0],layers[3],owned,origin,{read:footprint}));
   // Footprints just outside the window still shape driveways, lots and clearances.
   out.nearBuildings=selectBuildings(layers[0],layers[3],padded,origin,{touching:true,read:footprint}).buildings;
+  // Where games are watched the whole ground is read, stands beyond the window too (gen/venues): only where the map has a stand or a building round a field.
+  const held=(p,b)=>b.box[0]<p.box[0] && b.box[1]<p.box[1] && b.box[2]>p.box[2] && b.box[3]>p.box[3];
+  const stands=layers[0].some(tile=>(tile.building ?? []).some(f=>STAND.test(f.tags.class ?? '') && reaches(f,padded,origin,SITE_REACH))) ||
+    out.grounds.some(g=>g.kind==='stadium' && areaOf(g)<16000) || out.built.some(b=>b.area>7000 && out.pitches.some(p=>held(p,b)));
+  out.stands=stands?selectBuildings(layers[0],[],grow(SITE_REACH),origin,{touching:true,read:footprint}).buildings.filter(b=>b.area>90)
+    .map(b=>({id:b.id,outer:b.outer,holes:b.holes ?? [],box:b.box,area:b.area,kind:b.kind,name:b.name,height:b.height || 0,stand:STAND.test(b.kind),plain:!b.kind && !b.name})):[];
+  offPitches(out);
   applyGarages(out,owned,padded);
   // Fences are drawn panel by panel, so every tile a fence crosses must know it.
   const around=discoverLandmarks(layers[2],[],grow(SITE_REACH),origin),wide=around.features;

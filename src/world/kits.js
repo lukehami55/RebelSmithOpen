@@ -13,6 +13,7 @@ import {foundPumpRoofs,pumpAsks} from '../gen/buildings/stations.js';
 import {housingAssets} from '../data/housing.js';
 import {roadFactsAssets} from '../data/road-facts.js';
 import {generateGarages,planGarages} from '../gen/garages/index.js';
+import {venueAsks} from '../gen/venues/find.js';
 import {uprights,landmarkEarly,landmarkEvidence} from '../gen/landmarks/index.js';
 import {parkedEvidence} from '../gen/ground/lots/car-reader.js';
 import {driveHints} from '../gen/ground/drives/hints.js';
@@ -51,7 +52,7 @@ const list=[
           buildings:tile.vectors.nearBuildings,
           worship:[...worshipSites(tile.vectors.nearBuildings ?? [],tile.vectors.places,null,true,tile.vectors.zones)]
             .filter(([,style])=>['cross','spire','onion'].includes(style.top)).map(([b])=>b.id),
-          upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
+          upright:uprights(tile.vectors.landmarks),play:playAsks(tile),pumps:pumpAsks(tile),venues:venueAsks(tile),groundHeight:tile.rawHeight,lattice:tile.lattice});
       } finally {wait.done();}
     },
     async evidence(tile,signal,started,mend) {

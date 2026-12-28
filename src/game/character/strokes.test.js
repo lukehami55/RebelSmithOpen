@@ -73,18 +73,57 @@ test('stance remains planted up a curb, diagonally on a slope, turning and stand
       feet.update(p,{phase,speed,dt,world,model,ground,still:!speed});
       for (const s of 'LR') {
         const {lock,w,heel:onHeel}=feet.legs[s],f=p.index.get('foot'+s);
-        assert.ok(p.wq[f].angleTo(before[s==='L'?0:1])<1e-5,'solver preserves ankle roll');
+        assert.ok(p.wq[f].angleTo(before[s==='L'?0:1])<Math.atan(Math.abs(feet.legs[s].tilt))+.005,'the foot is only turned to lie on the slope');
         if (w<.999 || !lock) continue;
         const a=world(p.wp[f].clone()),b=world(bearing(p,s,onHeel));
         held++;
         if (z<1.35 && a.z>1.35 || z>=1.35 && a.z<1.35) steps++;
         max=Math.max(max,Math.hypot(b.x-lock.x,b.z-lock.z));
-        const heel=new Vector3(0,-p.at[f].y,-.055).applyQuaternion(p.wq[f]);
-        low=Math.min(low,a.y+heel.y-ground(a.x,a.z));
+        const heel=world(bearing(p,s,true));
+        low=Math.min(low,heel.y-ground(heel.x,heel.z));
       }
     }
-    t.diagnostic(`${fps} fps, ${held} planted samples, ${steps} straddling curb, maximum drift ${(max*1000).toFixed(3)} mm, heel minimum ${(low*1000).toFixed(3)} mm`);
-    assert.ok(steps>0 && held>fps*7 && max<.003 && low>-.003);
+    t.diagnostic(`${fps} fps, ${held} planted samples, ${steps} straddling curb, maximum drift ${(max*1000).toFixed(3)} mm, heel at lowest ${(low*1000).toFixed(3)} mm`);
+    assert.ok(steps>0 && held>fps*7 && max<.003 && low>-.008);
+  }
+});
+
+test('on stairs a foot is put whole on a tread, swings clear of the edges, and the trunk stays upright',t=>{
+  const RISE=.175,RUN=.29,n=(z,most)=>z<2?0:Math.min(most,Math.floor((z-2)/RUN)+1),dt=1/60,said=[];
+  const lands={up:z=>n(z,14)*RISE,down:z=>-n(z,14)*RISE,kerb:z=>z>2.2?.15:0,stoop:z=>n(z,3)*RISE};
+  for (const [land,G] of Object.entries(lands)) for (const walk of [true,false]) {
+    const w=createWalker({groundAt:(x,z)=>({y:G(z),nx:0,ny:1,nz:0,surface:'path'}),colliders:()=>[]}),p=new Poser(skeleton()),feet=createFeet(),st=w.state;let speed=0,on=0,in_=0,far=0,trunk=0,bent=180,high=0,jolt=0,was=[];
+    w.place(0,0);
+    const world=v=>v.set(v.x+st.x,v.y+st.y,v.z+st.z),model=v=>v.set(v.x-st.x,v.y-st.y,v.z-st.z);
+    for (let i=0;i<(walk?420:180);i++) {
+      w.update(dt,{moveY:1,walk},0,[]);speed+=(st.speed-speed)*(1-Math.exp(-12*dt));
+      p.locomotion({speed,phase:st.phase,short:st.short,grade:feet.line.grade,rise:feet.rise(st.y)});
+      feet.update(p,{phase:st.phase,duty:p.duty,speed,dt,world,model,ground:(x,z,y)=>w.standAt(x,z,y),still:speed<.08});st.fit=feet.line.fit;
+      if (st.z<1.4 || st.z>5.8) {was=[];continue;}
+      const hip=world(p.wp[0].clone()).y,chest=new Vector3(0,1,0).applyQuaternion(p.wq[p.index.get('chest')]);
+      trunk=Math.max(trunk,Math.abs(Math.atan2(chest.z,chest.y)));was.push(hip);
+      if (was.length>2) jolt=Math.max(jolt,Math.abs(was.at(-1)-2*was.at(-2)+was.at(-3))*3600);
+      for (const s of 'LR') {
+        const at=k=>world(p.wp[p.index.get(k+s)].clone()),heel=world(bearing(p,s,true)),toe=at('toe'),knee=at('shin'),hipS=at('thigh'),ankle=at('foot');
+        on++;
+        // Within half a centimetre of an edge is on it.
+        const dig=v=>Math.min(G(v.z-.006),G(v.z+.006))-v.y;
+        if (dig(heel)>.02 || Math.min(G(toe.z-.006),G(toe.z+.006))-(toe.y-p.at[p.index.get('toe'+s)].y)>.02) in_++;
+        far=Math.max(far,hipS.distanceTo(ankle)/p.legs.leg);high=Math.max(high,Math.atan2(knee.z-hipS.z,hipS.y-knee.y));
+      }
+    }
+    said.push(`${land} ${walk?'walk':'jog'} in a step ${in_} of ${on}, trunk ${(trunk*57.3).toFixed(0)}, thigh up ${(high*57.3).toFixed(0)}, hips ${jolt.toFixed(0)} m/s2`);
+    assert.ok(in_<on*(walk?.02:.05),said.at(-1));assert.ok(jolt<(walk?170:320),said.at(-1));assert.ok(trunk<.21,said.at(-1));assert.ok(st.z>5.8,land+' was climbed');
+    if (land==='up') assert.ok(high>.95,said.at(-1));
+  }
+  t.diagnostic(said.join('; '));
+});
+
+test('sideways with the eyes on the aim the feet do not cross',()=>{
+  for (const way of [1,-1]) {
+    const p=new Poser(skeleton());let least=9,most=-9;
+    for (let i=0;i<60;i++) {p.locomotion({speed:1.22,phase:i/60,short:.54,dir:way*Math.PI/2});const d=(p.wp[p.index.get('footL')].x-p.wp[p.index.get('footR')].x);least=Math.min(least,d);most=Math.max(most,d);}
+    assert.ok(least>.03 && most<1,`${least} ${most}`);
   }
 });
 

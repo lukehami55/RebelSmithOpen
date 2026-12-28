@@ -98,7 +98,7 @@ const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);retu
 
 const TRIAL=look.has('sky');
 const SKY=/* glsl */`
-uniform sampler2D map,before;uniform vec4 mist;uniform float come,thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,front,thin,lunar,seen;
+uniform sampler2D map,before;uniform vec4 mist;uniform vec3 gone;uniform float come,thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,front,thin,lunar,seen;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float sNoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
@@ -110,12 +110,19 @@ float stormFolds(vec3 d,vec2 drift){
   float f=sNoise(q*.62+w*1.9)*.44+sNoise(q*1.6+w*3.)*.26+sNoise(q*3.9+w*4.6)*.16+sNoise(q*9.1+w*7.)*.09+sNoise(q*21.+w*9.)*.05;
   return smoothstep(.27,.72,f);
 }
+// Where in the picture a look in direction d meets its clouds, which have gone by far times their height since it was taken.
+vec2 skyAt(vec3 d,float far){
+  d=normalize(vec3(d.xz-vec2(.871,.491)*far*max(d.y,0.),d.y).xzy);
+  return vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,.004,1.))*.63661977);
+}
 vec3 skyColour(vec3 d){
-  float a=(atan(d.z,d.x)-turn)*mirror,up=max(d.y,.004);
+  float up=max(d.y,.004);
   // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
   // astronomical sun should produce a hot spot, including when it sits below the clouds.
-  vec2 at=vec2(a*.15915494+.5,asin(min(up,1.))*.63661977);
+  vec2 at=skyAt(d,gone.x);
   vec3 p=textureLod(map,at,0.).rgb;
+  // After some minutes the same clouds come again from where they came: that is laid over slowly, as clouds go and form.
+  if (gone.z>0.) p=mix(p,textureLod(map,skyAt(d,gone.y),0.).rgb,gone.z);
   if (come<1.) p=mix(textureLod(before,at,0.).rgb,p,come); // a picture that came late
   p*=${REACH.toFixed(1)};
   if (relief>1.) p*=clamp(pow(max(dot(p,vec3(.2126,.7152,.0722)),.01)/mean,relief-1.),${TRIAL?'.25,2.6':'.45,1.35'});
@@ -210,6 +217,10 @@ async function picture(url) {
   return texture;
 }
 
+/** How far clouds go in a second, in their own height. */
+export const DRIFT=.0033;
+/** [how far they have gone, how far those that come after them have, how much of those is seen], after `t` seconds. Never a jump: when one round ends the next is all that is seen. */
+export const goneAt=t=>{const far=(t*DRIFT+.5)%1-.5;return [far,far-1,smooth(.44,.5,far)];};
 const pause=ms=>new Promise(done=>{setTimeout(done,ms)?.unref?.();});
 /** The picture, however long the line takes: asked for again, less and less often, while it is still wanted. Null when it no longer is. */
 async function sooner(url,wanted) {
@@ -228,7 +239,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   let kind=whole(kindOf({name:'fair'})),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0,fade=null,wanted=null;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},before:{value:null},come:{value:1},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},front:{value:0},mist:{value:new THREE.Vector4()},flash:{value:new THREE.Vector4()},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},front:{value:0},mist:{value:new THREE.Vector4()},gone:{value:v()},flash:{value:new THREE.Vector4()},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
@@ -308,7 +319,10 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   const fetched=new Map(),load=mine=>{if (!fetched.has(mine)) fetched.set(mine,sooner(`${base}${mine}.webp`,()=>mine===shown).then(texture=>{if (!texture) fetched.delete(mine);return texture;}));return fetched.get(mine);},soon=here=>Promise.race([here,pause(PATIENCE)]);
   let came=0;
   const settle=()=>{u.before.value?.dispose();u.before.value=null;u.come.value=1;};
-  dome.onBeforeRender=()=>{if (u.come.value<1 && !fade) {const t=(performance.now()-came)/FADE;if (t>=1) settle();else u.come.value=smooth(0,1,t);}};
+  dome.onBeforeRender=()=>{
+    // As fast as their shadows (weather.js): clouds a mile up in a fresh wind.
+    u.gone.value.set(...goneAt(env.uTime.value));
+    if (u.come.value<1 && !fade) {const t=(performance.now()-came)/FADE;if (t>=1) settle();else u.come.value=smooth(0,1,t);}};
   const pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
   probe.intensity=1;
   // Haze needs two colours in every material; the second rides in the unused ambient term (see chunks.js).
@@ -469,7 +483,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       state.toward=mix(state.toward,EVEN.map(w=>w*.6*LUMA(state.toward)),kind.veil*.85*(1-day));
       // At night low cloud is lit from below, by the town: that is why a wet night in a street is never black.
       const town=env.town.value*night*cover;
-      state.ceiling=EVEN.map((w,k)=>w*(.92+.45*snowing*day)*LUMA(state.away)+TOWN[k]*town*.028);
+      state.ceiling=EVEN.map((w,k)=>w*(.92+1.05*snowing*day)*LUMA(state.away)+TOWN[k]*town*.028);
       turn=Math.atan2(sun.z,sun.x);
       sky.moon=luna;
       u.thin.value=thin;u.cover.value=cover;u.front.value=front*front;u.lunar.value=luna.strength*(1-cover);
@@ -489,7 +503,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling.map(w=>w*(1-.3*front*front)),cover);
       // Fog in a town at night is lit by all its lamps: it glows, most along the ground.
       const lamplit=env.town.value*night*env.weather.mist;
-      if (lamplit) for (const [band,k] of [[low,.05],[high,.03]]) for (let i=0;i<2;i++) band[i]=band[i].map((w,j)=>w+TOWN[j]*lamplit*k);
+      if (lamplit) for (const [band,k] of [[low,.055],[high,.036]]) for (let i=0;i<2;i++) band[i]=band[i].map((w,j)=>w+TOWN[j]*lamplit*k);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
       scene.fog?.color.setRGB(...low[0]);
       carrier.color.setRGB(...low[1]);
@@ -509,7 +523,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       env.uSunColor.value.copy(sky.light.colour).multiplyScalar(airState.direct*kind.direct*(up?1:luna.strength));
       // Cloud gives its light back evenly and without its blue. Once the sun is down a grey sky is no brighter than a clear one.
       const more=1+(kind.more-1)*smooth(-2,22,e),plain=at(SKYLIGHT,e,1),veil=Math.max(kind.veil,cover),even=EVEN.map(w=>w*LUMA(plain));
-      state.light=mix(plain,even,veil).map((w,k)=>w*(more+(1.25-more)*airState.storm)+TOWN[k]*town*.13);
+      state.light=mix(plain,even,veil).map((w,k)=>w*(more+(1.25-more)*airState.storm)*(1+.3*snowing*day)+TOWN[k]*town*.13);
       project(state);
       if (!mirrored && target) return;
       const old=target;

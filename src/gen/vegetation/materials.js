@@ -6,6 +6,7 @@ import {LAYER} from './layers.js';
 import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
+import {neverWet} from '../../render/add-light.js';
 import {tone} from '../../core/look.js';
 
 export function createVegetationUniforms() {
@@ -219,7 +220,7 @@ vegThrough=vec3(0.);
 if (rectAreaLights[6].color.x>=.5) {
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
   float vegLie=snowOpen(vegAt);
-  if (vegLie>0.) diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),snowCover(vegLie*vegSnowHold(vSeason.z,0.),snowField(vegAt.xz+vegAt.y*.37,.2),.6,.18)*vegSnowRetention(vSeason.z,vegAo,.6));
+  if (vegLie>0.) diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),snowCover(vegLie*vegSnowHold(vSeason.z,0.,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,.2),.6,.18)*vegSnowRetention(vSeason.z,vegAo,.6,snowFresh()));
 }
 #endif`;
 
@@ -231,6 +232,7 @@ export function createFoliageMaterial({textures,uniforms,size,range,detail=new T
   // Rows of a field cover most of a view of it: drawn one-sided and cut, at half of what leaves cost.
   const material=new THREE.MeshLambertMaterial({side:field?THREE.FrontSide:THREE.DoubleSide,color:0xffffff,depthWrite:!prepass && !twigs,...(field?{alphaTest:.5}:twigs?{transparent:true,forceSinglePass:true}:COVERAGE)});
   material.name=twigs?'vegetation-twigs':'vegetation-foliage';
+  if (material.alphaToCoverage) neverWet(material);
   if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:bark?{VEG_BARK:''}:{})};
   const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
@@ -343,8 +345,8 @@ if (rectAreaLights[6].color.x>=.5) {
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
-    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
-    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp,snowFresh());
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }
@@ -378,7 +380,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-61'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-62'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

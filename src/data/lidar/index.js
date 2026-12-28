@@ -22,6 +22,7 @@ import {playProfile} from './play.js';
 import {smallRoofs} from './sheds.js';
 import {pumpRoofs} from './pumps.js';
 import {stepPoints} from './step-points.js';
+import {venueCells} from './venue.js';
 import {decoded} from '../decode-log.js';
 import {breathe} from '../../world/turns.js';
 
@@ -62,7 +63,7 @@ export class LidarSource {
     return this.decodeJob;
   }
 
-  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],worship=[],upright=[],play=[],pumps=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
+  async load(bounds,origin,{signal=new AbortController().signal,buildings=[],worship=[],upright=[],play=[],pumps=[],venues=[],groundHeight=null,maxBytes=6e6,limit,debug=false}={}) {
     const stats={ms:{},bytes:0,hierarchyBytes:0,requests:0,nodes:0,cached:0,points:0,tried:[]},began=performance.now();
     const since=from=>Math.round(performance.now()-from);
     const index=this.index ?? await this.ready();
@@ -80,8 +81,22 @@ export class LidarSource {
     stats.ms.nodes=since(t);
     if (!decoded.length) return null;
     const result=await compute(signal,pause=>this.interpret(project,decoded,bounds,frame,buildings,groundHeight,stats,debug,{worship,upright,play,pumps},pause));
+    if (result && venues.length) result.venues=await this.venues(venues,project,bounds,origin,groundHeight,await decoding,signal,stats,limit);
     stats.ms.total=since(began);
     return result;
+  }
+
+  /** Stadiums asked about by their box: {[id]: heights on a lattice}. A lost one leaves the kit to the map. See venue.js. */
+  async venues(list,project,bounds,origin,groundHeight,decode,signal,stats,limit) {
+    const out={},[w,n,e,s]=bounds,level=groundHeight?.((w+e)/2,(n+s)/2);
+    for (const {id,box} of list) try {
+      const t=performance.now(),geo=geoBounds(box,origin),frame=mercatorFrame(box,origin),plan=await this.plan(project,box,frame,groundHeight && (()=>level),signal,stats,3.2e6,geo,limit);
+      if (!plan) continue;
+      const decoded=await this.fetchNodes(project,plan.chosen,decode,signal,stats,3.2e6,geo,limit);
+      out[id]=await compute(signal,()=>venueCells(decoded,frame,box,stats.datum));
+      stats.ms.venues=Math.round(performance.now()-t);
+    } catch (error) {signal.throwIfAborted();stats.venues=String(error.message ?? error);}
+    return out;
   }
 
   /** The survey for this ground and which of its nodes to read, or null where there is none. */

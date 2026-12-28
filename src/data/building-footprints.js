@@ -174,6 +174,7 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
       footprints.push({
         outer,holes:q.holes,box,area,source,part,
         sourceYear:q.sourceYear,
+        ...(/Microsoft|Google/.test(t['@geometry_source'] ?? '')?{machine:true}:{}),
         id:t.id ?? f.id,
         parentId:part ? t.building_id : undefined,
         hasParts:flag(t.has_parts),

@@ -116,6 +116,18 @@ const SURFACE=/* glsl */`${LAPS?UNDER:''}
     tone*=1.+wear.y*(wear.z-.42)*.2-wear.w*.2;
     diffuseColor.rgb=vTone*mix(vec3(1.),vec3(.80,.765,.70),wear.x);
     gRough=.82-.12*wear.x;
+  } else if (code>4.5) {                           // rows of seats: a dark tread, and the bench or the chairs on it
+    float e=.8,y=p.y/e,w=fw.y/e,f=fract(y),keep=1.-smoothstep(.3,.9,w),chair=step(.5,seed);
+    float on=mix(bBand(f,.46,.92,w),bBand(f,.42,.98,w),chair),lip=bBand(f,.0,.07,w);
+    // Down the rake the backs of the seats hide the treads; from above both are seen.
+    float over=clamp(dot(normalize(cameraPosition-vWPos),gN),0.,1.),all=mix(.86,.58,over);
+    float cx=p.x/.5,kx=(1.-smoothstep(.2,.5,fw.x/.5))*keep*chair;
+    on*=1.-bLine(cx,.12,fw.x/.5)*.7*kx;
+    float cover=mix(all,on,keep);
+    tone=1.+(bNoise(p*vec2(.21,.5)+seed*61.)-.5)*.13+(bHash(vec2(floor(cx),floor(y)))-.5)*.16*kx;
+    diffuseColor.rgb=mix(vec3(.205,.2,.19)*(1.+lip*keep*.9),vTone,cover);
+    gNm.y=keep*(bBand(f,.42,.5,w)-bBand(f,.0,.05,w))*.5;
+    gRough=mix(.9,mix(.5,.62,chair),cover);
   } else {                                         // gravel on built-up roof
     float g=px<.03?bHash(floor(p*45.)):.5,g2=px<.3?bNoise(p*3.):.5;
     // Raked stones: slow streaks one way, no clouds.
@@ -125,7 +137,7 @@ const SURFACE=/* glsl */`${LAPS?UNDER:''}
     tone*=1.-wear.x*.2-wear.y*(.2+.14*wear.z)+wear.w*.08;
     gRough=.97-.13*max(wear.x,wear.y);
   }
-  diffuseColor.rgb=(code>.5 && code<1.5 || code>2.5 && code<3.5?diffuseColor.rgb:vTone)*tone;
+  diffuseColor.rgb=(code>.5 && code<1.5 || code>2.5 && code<3.5 || code>4.5?diffuseColor.rgb:vTone)*tone;
   diffuseColor.rgb=uneven(diffuseColor.rgb,p+seed*53.,px,code<2.5?.3:.2);
   gNm=normalize(gNm);
 }
