@@ -75,8 +75,9 @@ export function registration({grid,seg},crowns) {
   return best;
 }
 
-/** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
-export function fuseCrowns(tile,canopy,lidar) {
+/** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}]. sprung: takes the patches of leaves in the sun that are no trees by the
+ *  survey: saplings and shoots that came up since (plan-planting.js). */
+export function fuseCrowns(tile,canopy,lidar,sprung=[]) {
   const read=lidar.filter(c=>c.height>=1.8);
   if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,hang:c.hang,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
   const [sx,sz]=registration(canopy,read),crowns=[],beams=beamsAt(tile.lidar?.vehicles),lines=wiresIn(read,beams,c=>canopy.index.some(c.x+sx,c.z+sz,(p,d)=>d<p.radius));
@@ -127,7 +128,7 @@ export function fuseCrowns(tile,canopy,lidar) {
       const most=3.2+TALLER*since,brush=met.brush>=.035;
       if (since>=STALE?!lawnLike(canopy,c):since>=REGROWN && sunlit(canopy,c) && (brush || youngWood(c,empty))) {crown.most=Math.max(most,brush?met.top+TALLER*since:0);crown.radius=Math.min(c.radius,crown.most*.6);}
       else if (brush) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
-      else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) continue;
+      else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) {if (sunlit(canopy,c) && !lawnLike(canopy,c)) sprung.push({x,z,radius:c.radius,height:Math.min(3.4,1.4+.3*since)});continue;}
       else {crown.most=most;crown.unmet=true;}
     }
     crowns.push(crown);

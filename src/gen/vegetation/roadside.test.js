@@ -4,6 +4,8 @@ import {makeGrid} from './raster.js';
 import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
 import {beamsAt} from './wood-edge.js';
+import {planPlanting} from './plan-planting.js';
+import {FORM_SIZE} from './species.js';
 
 const SIZE=80;
 /** What the laser met, by the metre: at(x,z) -> [bare, brush, high, top in decimetres]. */
@@ -22,7 +24,7 @@ const photo=crowns=>{
 
 test('the beams of a square are told apart by how high they were met',()=>{
   const at=beamsAt(survey((x)=>x<40?[4,0,0,0]:[2,2,1,24]));
-  assert.deepEqual(at(20,20),{n:100,bare:1,brush:0,high:0,top:0});
+  assert.deepEqual(at(20,20),{n:100,bare:1,brush:0,high:0,top:0,mass:0});
   const met=at(60,20);
   assert.ok(Math.abs(met.brush-.4)<1e-9 && Math.abs(met.high-.2)<1e-9 && met.top===2.4);
   assert.equal(at(0,0),null);
@@ -54,4 +56,22 @@ test('a wood that has come up since an old survey stands, no higher than its yea
   assert.equal(read(2022).length,0);
   // An old survey has no say against leaves, whatever stands there.
   assert.equal(read(2009).length,5);
+});
+
+test('brush stands where the laser met it, closed and as high as measured, and nowhere else',()=>{
+  const size=256,grid=makeGrid([0,0,size,size],1),n=grid.size,zero=()=>new Float32Array(n),vectors={buildings:[],nearBuildings:[],zones:[],land:[],roads:[],pitches:[],water:[],streams:[]};
+  const site={cutAt:()=>false,lawnAt:()=>false,cropAt:()=>false,bankAt:()=>false,kindAt:()=>0,roofAt:()=>99,free:()=>true};
+  const canopy={grid,wood:new Uint8Array(n),depth:zero(),seg:{mask:new Uint8Array(n),vegMean:zero(),rough:zero(),floor:.1},layers:{valid:new Uint8Array(n).fill(1),luma:zero(),veg:zero(),rgb:new Uint8Array(n*3)}};
+  const plan=(vehicles,crowns=[])=>planPlanting({bounds:[0,0,size,size],origin:{},region:{biome:'midwest',lat:39.3,lon:-94.2,elevation:250},vectors,network:{edges:[{points:[[90,0],[90,256]],half:3}]},surfaceAt:()=>'ground',lidar:{year:2020,vehicles}},{site,canopy,crowns});
+  const none=plan(null).length,strip=plan(survey((x)=>x>=100 && x<106?[4,1,0,45]:[5,0,0,0],size)),brush=strip.filter(p=>/thicket|mantle|redshoots|whips|sapling|sumac|vine/.test(p.piece));
+  assert.ok(brush.length>150 && brush.every(p=>p.x>97 && p.x<109),`${brush.length}`);
+  assert.ok(strip.filter(p=>p.x<95 || p.x>111).length<=none);
+  // No taller than it was met but for the shoots, and grass at its foot.
+  const tall=p=>FORM_SIZE[p.piece][0]*p.sy;
+  assert.ok(brush.filter(p=>tall(p)>5.2).length<brush.length*.2 && brush.some(p=>tall(p)>3.6));
+  assert.ok(brush.filter(p=>p.foot).length>60 && strip.some(p=>p.piece==='goldenrod' && p.x>96 && p.x<100));
+  // Under trees it is left to the wood's own floor.
+  assert.ok(plan(survey((x)=>x>=100 && x<106?[4,2,3,60]:[5,0,0,0],size),Array.from({length:65},(_,i)=>({x:103,z:i*4,radius:5,height:9}))).length<=none);
+  // Every stretch of three metres is closed.
+  for (let z=6;z<250;z+=3) assert.ok(brush.some(p=>Math.abs(p.z-z)<3),`open at ${z}`);
 });

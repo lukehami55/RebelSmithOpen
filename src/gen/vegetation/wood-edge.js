@@ -92,7 +92,8 @@ export function brushSeen(cells) {
   };
 }
 /** What the laser met over a square of a few metres: (x,z,reach) -> {n beams, bare, brush, high: shares of them off the ground, off what stands 1 to 3.4 m
- *  high and off what is higher, top: metres most of the growth below nine reaches}, or null where it says too little. */
+ *  high and off what is higher, top: metres most of the growth below nine reaches, mass: the same of what is no higher than brush, so that no wire
+ *  over it counts}, or null where it says too little. */
 export function beamsAt(cells) {
   if (!cells?.high) return ()=>null;
   const {bounds:[w,n],cols,rows,bare,brush,high,top}=cells;
@@ -104,7 +105,8 @@ export function beamsAt(cells) {
     const all=a+b+c;
     if (all<8) return null;
     tops.sort((p,q)=>p-q);
-    return {n:all,bare:a/all,brush:b/all,high:c/all,top:tops.length?tops[Math.floor(tops.length*.75)]/10:0};
+    const at=l=>l.length?l[Math.floor(l.length*.75)]/10:0;
+    return {n:all,bare:a/all,brush:b/all,high:c/all,top:at(tops),mass:at(tops.filter(t=>t<=70))};
   };
 }
 const CLOSE=2.5;
