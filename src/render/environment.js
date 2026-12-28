@@ -18,11 +18,18 @@ export const env={
   uBloom:{value:0},  // blossom about leaf-out
   uDay:{value:60},   // days since the leaves were half out here, -150..215: what flowers, and when (vegetation/bushes.js)
   uRain:{value:0},   // falling precipitation outdoors
+  uFlakes:{value:0}, // falling snow outdoors
+  uMist:{value:0},   // fog on the ground, 0..1 (its place and thickness: air)
+  uWind:{value:1},   // against a common day's
+  uVeil:{value:new THREE.Vector2()}, // x: how much of a halo the air makes about a lamp, 0..1; y: what it takes from a light, a metre
   uWet:{value:0},    // surface film from melting snow and rain
   uMirror:{value:0}, // 1: the last picture mirrors wet paving itself (street-mirror.js); the paving only says how wet it is
   place:{lat:45,lon:-93}, // where we are (placeSeason)
   town:{value:0},  // how thick the lamps stand about here (light-field.js): the glow of a town on low cloud
-  weather:{mode:'clear',cloud:0,film:0,damp:0,shelter:0,localRain:0},
+  // mode: what the player picked ('': the place's own day). cloud: a front's ceiling; fall: how hard it comes down; snow: how much of that is
+  // snow; mist: fog; wind: against a common day's; shade: what passing clouds take of the sun; lying: snow this weather has laid; haze: what
+  // rain and flakes add to the air, a metre; flash: lightning now.
+  weather:{mode:'',cloud:0,film:0,damp:0,shelter:0,localRain:0,localSnow:0,fall:0,snow:0,mist:0,wind:1,shade:0,lying:0,haze:0,flash:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
   // Resting mown grass, its colour; grass nobody mows, its colour and how far it has gone there; fields: how high the crop stands, how ripe,
@@ -33,4 +40,7 @@ export const env={
   // What shines besides standing lamps, drawn by render/light-field.js. Whoever fills a list empties it: beams are the
   // headlamps (game/fx/beams.js) {x,y,z,ux,uz,reach,rgb,k}; glows are free for anything else {x,y,z,r,high,rgb,k}.
   beams:[],glows:[],
+  // Numbers for every lit shader, in the colours of the two outer cascades' lights, which shine on nothing (sun.js, chunks.js):
+  // [0] what a cloud's shadow takes, the fog's thickness a metre at its foot, the height of that foot; [1] how far the clouds have gone (x, z).
+  air:[new THREE.Color(0,0,0),new THREE.Color(0,0,0)],
 };

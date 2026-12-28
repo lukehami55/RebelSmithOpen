@@ -13,8 +13,10 @@ shoulder check in hood or cockpit view. In drone mode the same view button toggl
 
 Hold **C** to crouch on foot, dive while swimming or descend in drone mode. Use **Space** to jump, surface or rise.
 
-Settings includes **Driving gloves** and **Weather**. A new profile starts in clear weather. Choose Storm
-to see rain and hear the road change as it gets wet. Pavement takes time to dry after the rain stops.
+Settings includes **Driving gloves**. The pause menu has the **Weather** beside the hour and the season: Clear, Partly
+cloudy, Overcast, Fog, Precipitation and Storm. Until you pick one a place has a sky of its own. What comes down follows
+from how warm the day is there: rain, sleet or snow, a thunderstorm or a snowstorm. Pavement takes time to dry after the
+rain stops, and snow to melt.
 
 ## Kids Mode
 

@@ -2,7 +2,7 @@
 // so that a worker can do the baking.
 import * as THREE from 'three';
 import {Poser,strideOf} from './pose.js';
-import {GAITS,gaitFor} from './gait.js';
+import {GAITS,LEG,gaitFor} from './gait.js';
 import {FALLS,RISES,tumble} from './tumble.js';
 import {ARMS,busyArm} from './arms.js';
 import {seatPose} from './seated.js';
@@ -53,18 +53,8 @@ export function blendClip(body,clip,phase,dt) {
 
 /** How far the ground passes under a planted foot in one cycle of a clip: play it at speed/stride and nothing slides. */
 export const STRIDE=Object.fromEntries(Object.entries(GAITS).map(([k,g])=>[k,g.stride]));
-export function measureStride(poser,speed) {
-  const n=64,f=['footL','footR'].map(k=>poser.index.get(k)),feet=[];
-  for (let i=0;i<n;i++) {poser.locomotion({speed,phase:i/n,sway:0});feet.push(f.map(b=>poser.wp[b].clone()));}
-  const floor=[0,1].map(k=>Math.min(...feet.map(q=>q[k].y)));
-  let travel=0,count=0;
-  for (let i=0;i<n;i++) {
-    const a=feet[i],b=feet[(i+1)%n],low=a[0].y<a[1].y?0:1;
-    if (b[low].y>floor[low]+.02) continue;
-    travel+=(a[low].z-b[low].z)*n;count++;
-  }
-  return count>4 && travel/count>.3?travel/count:strideOf(speed);
-}
+/** The same for a body walking at a speed with steps of its own length, as the infected do. */
+export const measureStride=(poser,speed)=>strideOf(speed)*poser.legs.leg/LEG;
 const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
 /** One body's rows of bone matrices, three texels a bone. */
 function sheet(poser,rows) {
@@ -190,7 +180,7 @@ function infected(poser,clip,u) {
   const wind=attack?Math.max(0,Math.sin(Math.min(1,u/.43)*Math.PI)):0;
   const reach=attack?Math.exp(-((u-.48)**2)/.024):0;
   const gait=limp?u+.037*(1-Math.cos(wave)):u;
-  poser.locomotion({speed:rush?4:heavy?2.1:clip==='shamble'||limp?1.65:0,phase:gait,lean:.18*sway,armsFree:0});
+  poser.locomotion({speed:rush?4:heavy?1.5:clip==='shamble'||limp?1.2:0,own:true,phase:gait,lean:.18*sway,armsFree:0});
   if(limp) {
     poser.rot('spine',Z,-.23-.17*sway);
     poser.rot('head',Z,.65);

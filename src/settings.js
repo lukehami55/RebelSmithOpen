@@ -1,4 +1,5 @@
 import {numberParam} from './core/query.js';
+import {isWeather} from './render/weather-kinds.js';
 // Player settings. Quality is chosen once at launch; nothing adapts during play.
 export const TIERS={
   low:{shadows:'low',radius:512,ratio:.85,post:false,antialias:true},
@@ -16,14 +17,13 @@ export const SETTINGS=[
   {key:'compass',label:'Minimap',options:[['heading','Heading up'],['north','North up']]},
   {key:'units',label:'Units',options:[['imperial','Imperial'],['metric','Metric']]},
   {key:'hands',label:'Driving gloves',options:[['on','On'],['off','Off']]},
-  {key:'weather',label:'Weather',options:[['clear','Clear'],['storm','Storm']]},
   {key:'markets',label:'Plaza markets',note:'Single player · Reload to apply',options:[['off','Off'],['on','On']]},
   {key:'sound',label:'Sound',options:[['on','On'],['off','Off']]},
   {key:'volume',label:'Volume',min:0,max:100,step:5,format:percent},
   {key:'engine',label:'Engine volume',min:0,max:100,step:5,format:percent},
   {key:'around',label:'World volume',min:0,max:100,step:5,format:percent},
 ];
-const DEFAULTS={look:100,invert:'off',shake:100,volume:80,engine:100,around:100,hands:'on',weather:'clear',markets:'off',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
+const DEFAULTS={look:100,invert:'off',shake:100,volume:80,engine:100,around:100,hands:'on',weather:'',markets:'off',quality:'balanced',fov:60,sound:'on',hour:10.2,compass:'heading',units:'imperial'};
 
 // A discrete card gets the high tier unless the player has chosen.
 let detected;
@@ -57,7 +57,7 @@ export function loadSettings(params) {
   out.invert=out.invert==='on'?'on':'off';
   out.hour=numberParam(params,'hour',out.hour,0,24);
   const weather=params.get('weather') ?? out.weather;
-  out.weather=weather==='storm'?'storm':'clear';
+  out.weather=isWeather(weather)?weather:''; // '': the place's own day
   out.markets=(params.get('markets') ?? out.markets)==='on'?'on':'off';
   out.kidsMode=out.kidsMode==='on'?'on':'off';
   return out;

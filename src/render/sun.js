@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import {figure,setCascades,turned} from './cascades.js';
 import {joinChanges,servedBy,within} from './caster-change.js';
+import {env} from './environment.js';
 
 const LEVELS={
   low:[[34,1024],[130,1024],[420,1024]],
@@ -39,7 +40,9 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
   };
   aim();
   const cascades=levels.map(([half,size],i)=>{
-    const light=new THREE.DirectionalLight(new THREE.Color(...color),i===0?intensity:1e-6);
+    const light=new THREE.DirectionalLight(new THREE.Color(...color),i===0?intensity:1);
+    // The outer two light nothing: only the first is ever read as a light. They carry the air (environment.js).
+    if (i) light.color=env.air[i-1];
     light.castShadow=true;
     light.shadow.mapSize.set(size,size);
     const cam=light.shadow.camera;
@@ -87,8 +90,7 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
       direction.copy(next);
       if (moved) aim();
       for (const [i,c] of cascades.entries()) {
-        c.light.color.copy(colour);
-        if (i===0) c.light.intensity=strength;
+        if (i===0) {c.light.color.copy(colour);c.light.intensity=strength;}
         if (moved || resting && strength>=FAINT) c.x=c.y=c.w=NaN;
       }
       resting=rests && strength<FAINT;

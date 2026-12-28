@@ -74,7 +74,7 @@ export function createField({ctx,bus,world,hour=()=>12,set,clips}) {
     const a=seasonSounds(env,h,m.water),{trees,cover,x,z,road}=here;
     const pan=panOf(eye,x,z,Math.hypot(x,z)),alt=st.mode==='fly'?smoothstep(8,60,st.altitude):0;
     const calm=1-smoothstep(4,20,st.mode==='drive'?st.speed:0)*.8;
-    const quiet=1-.44*env.uSnow.value;
+    const quiet=1-.44*env.uSnow.value-.18*env.uFlakes.value;
     const life=st.green>0?quiet*calm*(1-alt)*(1-smoothstep(.05,.55,m.rain)):0;
     const wind=quiet*calm*(1-.8*alt)*cover;
     // Local precipitation already includes the shelter of a deck or awning.
