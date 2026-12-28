@@ -291,14 +291,16 @@ export function planBuildings(tile) {
   }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
-  const notes=[],made=new Map(),seenRoof=r=>r.kind==='house' && Boolean(r.obs?.good);
+  const notes=[],rowDoors=[],made=new Map(),seenRoof=r=>r.kind==='house' && Boolean(r.obs?.good);
   for (const r of records) if (seenRoof(r)) {
-    const p=planOne(r,tile,ctx,records,owned),note=roofNote(p);
+    const p=planOne(r,tile,ctx,records,owned,rowDoors),note=roofNote(p);
     made.set(r,p);
     if (note) notes.push(note);
   }
-  const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,notes)).filter(Boolean);
+  const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,rowDoors,notes)).filter(Boolean);
   confirmShops(plans,tile.vectors.places,tile.vectors.shopPoints);
+  // Resolve party walls once both sets of tenant positions are available.
+  for (const p of rowDoors) p.door=stripDoor(p,tile.vectors.paths ?? []) ?? p.door;
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
   for (const p of plans) strip(p);
@@ -607,7 +609,7 @@ export function eligibleWaterTank(p) {
     !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
 }
 
-function planOne(r,tile,ctx,records,owned,notes=[]) {
+function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
@@ -758,7 +760,7 @@ function planOne(r,tile,ctx,records,owned,notes=[]) {
   if (!p.parts && !p.trade && !brand?.bays) {
     const paths=tile.vectors.paths ?? [];
     if (kind==='bigbox' || kind==='pad' || kind==='retail' && p.biz?.anchor && p.biz.tenants.length<2) p.door=shopDoor(p,paths) ?? p.door;
-    else if (kind==='strip' || kind==='retail') p.door=stripDoor(p,paths) ?? p.door;
+    else if (kind==='strip' || kind==='retail') rowDoors.push(p);
     else if (kind==='mainstreet') {
       readPublicWalls(p,r.face,paths);
       if (!p.auditorium) p.door=mainstreetDoor(p,paths);

@@ -16,7 +16,7 @@ import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 import {shopOpening,shopGlass,shopSign} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
-import {fillShops,soloTrade} from './shop-trades.js';
+import {fillShops,measuredShops,soloTrade} from './shop-trades.js';
 import {glassRoom,roomFor} from './glassroom.js';
 import {stationGlass} from './stationfront.js';
 
@@ -80,15 +80,16 @@ export function shopBays(p,e,edges,primary) {
   // chooses an end only where no anchor is mapped.
   const pin=p.biz?.tenants?.find(t=>/^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand));
   const along=pin?(pin.x-e.b[0])*e.rx+(pin.z-e.b[1])*e.rz:null;
+  const row=primary && !pin && !p.brand && measuredShops(p,e,n);
   const end=strip?((pin?along<e.len/2:p.seed&1)?0:n-1):-1;
   const weights=Array.from({length:n},(_,i)=>!strip?1:i===end?1.85:.88+((i*7+p.seed)%5)*.06);
   const module=e.len/weights.reduce((a,b)=>a+b,0);
   let start=0;
   return weights.map((weight,i)=>{
-    const s0=start,s1=i===n-1?e.len:start+weight*module;
+    const s0=start,s1=row?row[i].end:i===n-1?e.len:start+weight*module;
     start=s1;
     const pier=single?.9:.55,width=Math.min(1.9,(s1-s0-2*pier)*.4),doorLeft=((p.seed>>2)+i)%2===0;
-    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end};
+    return {s0,s1,s:doorLeft?s0+pier+width/2+.1:s1-pier-width/2-.1,width,doorLeft,pier,anchor:i===end,...(row?{tenant:row[i].t}:{})};
   });
 }
 
@@ -96,7 +97,9 @@ export function stripDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges);
   if (!(e?.len>4.2)) return null;
   const bays=shopBays(p,e,edges,true);
-  if (p.biz?.tenants?.some(t=>t.food)) for (const {i,item} of tenantsOn(p,e,edges,bays.length,bays)) {
+  const names=bays[0]?.tenant?bays.map((b,i)=>({i,item:b.tenant})):
+    p.biz?.tenants?.some(t=>t.food)?tenantsOn(p,e,edges,bays.length,bays):[];
+  for (const {i,item} of names) {
     const d=bays[i];
     diningBay(p,e,item,d.s,d.width,d.s0+d.pier,d.s1-d.pier);
   }

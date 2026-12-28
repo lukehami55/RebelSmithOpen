@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {confirmShops} from './confirmed-shops.js';
+import {shopBays} from './shopfront.js';
 import {fillShops} from './shop-trades.js';
 import {frame} from './poly.js';
 import {ringEdges} from './flat.js';
@@ -44,4 +45,45 @@ test('another assignment, ambiguous shop names and competing roofs prevent recov
   p.biz.tenants=[{place:q,text:q.name}];
   confirmShops([p],[q],[point]);
   assert.equal(p.confirmed,undefined);
+});
+
+test('a pin displaced past its neighbour swaps occupied bays without dropping either name',()=>{
+  const p=plan(),e=ringEdges(p.reg.ring,p)[0];
+  const left={text:'Left',x:24,z:2},right={text:'Right',x:18,z:2};
+  const input=new Map([[0,right],[1,left]]);
+  const out=fillShops(p,e,bays,input);
+  assert.equal(out.get(0),left);
+  assert.equal(out.get(1),right);
+  assert.equal(input.get(0),right);
+  const third={text:'End',x:22,z:2};
+  const narrow=Array.from({length:4},(_,i)=>({s0:10*i,s1:10*i+10}));
+  const fixed=fillShops(p,e,narrow,new Map([[0,{...right,x:28}],[1,{...left,x:33}],[3,third]]));
+  assert.deepEqual([0,1,3].map(i=>fixed.get(i).text),['Left','Right','End']);
+});
+
+test('a row with a pin for every door divides the space between shops before assigning names',()=>{
+  const p=plan(),edges=ringEdges(p.reg.ring,p),e=edges[0];
+  p.seed=0;
+  const named=(id,s)=>({text:id,place:{id,confidence:.96,category:'book_store'},x:40-s,z:4});
+  p.biz.tenants=[named('A',14),named('B',5),named('C',22),named('D',36)];
+  p.shopOrder=[{id:'A',x:36,z:4,edge:e.i},{id:'B',x:24,z:4,edge:e.i}];
+  p.confirmed=[{...named('E',10),edge:e.i},{...named('F',30),edge:e.i}];
+  const run=shopBays(p,e,edges,true);
+  assert.equal(run.length,6);
+  assert.equal(run[0].s1,7);
+  assert.equal(run.at(-1).s1,40);
+  assert.ok(run.every(b=>b.s1-b.s0>=5 && b.s>b.s0 && b.s<b.s1));
+  assert.deepEqual([...fillShops(p,e,run,new Map()).values()].map(t=>t.text),['A','E','B','C','F','D']);
+  p.shopOrder[1].x=35;
+  assert.ok(shopBays(p,e,edges,true).every(b=>!b.tenant));
+});
+
+test('a second pin for an assigned tenant can locate it but cannot add it twice',()=>{
+  const p=plan();
+  p.biz.tenants=[{place:q,text:q.name}];
+  confirmShops([p],[q],[point]);
+  assert.equal(p.confirmed,undefined);
+  assert.equal(p.shopOrder.length,1);
+  assert.equal(p.shopOrder[0].id,q.id);
+  assert.equal(p.biz.tenants[0].place.z,-12);
 });
