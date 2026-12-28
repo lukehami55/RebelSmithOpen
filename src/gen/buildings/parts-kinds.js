@@ -55,7 +55,7 @@ export function kindWall(sink,v,o) {
     const layout=campusSpan(p,v,o),d=v.doors?.find(d=>d.main && d.s>s0 && d.s<s1),f=layout.forward;
     drawCampusWall(sink,e,s0,floor,layout,seed);
     const named=campusLetters(sink,e,s0,floor,layout.letters,p)>0;
-    if (d) campusDoor(sink,e,d,{p,named,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    if (d) campusDoor(sink,e,d,{p,named,arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) campusSideDoor(sink,e,m.s,{p,floor,tile:o.tile,look:p.campus,top:H,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     return;
   }

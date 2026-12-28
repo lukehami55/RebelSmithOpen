@@ -6,8 +6,8 @@
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
 // 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel,
-// 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers (narrow ones from bays of 3.35 m),
-// 14 narrow windows in twos. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+// 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers, 14 narrow windows in twos,
+// 15 narrow strips of one window and dark panels. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {BRICK,LAPS,MOTTLE,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -25,7 +25,7 @@ const SURFACE=/* glsl */`
   float clad=floor(code/16.),style=code-clad*16.;
   float u=vUV2.x,v=vUV2.y;
   // Two windows to a bay, drawn close together: each has half of it.
-  bool twin=style>13.5;
+  bool twin=style>13.5 && style<14.5,slots=style>14.5;
   if (twin) {u*=2.;bay*=.5;}
   vec2 st=vec2(u*bay,v);
   vec2 fw=max(fwidth(st),vec2(1e-4));
@@ -84,7 +84,7 @@ ${LAPS?`    float mj,sunk;
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
   else if (twin) {float edge=mod(floor(u),2.)>.5?.24:bay-1.1;r=vec4(edge,edge+.86,.72,min(2.42,floorH-.45));mullions=1.;reveal=.16;}
-  else if (style>12.5) {float half_=bay>3.35?.56:.86;r=vec4(bay*.5-half_,bay*.5+half_,.8,min(2.4,floorH-.42));mullions=half_>.6?2.:1.;reveal=.16;}
+  else if (style>12.5) {float half_=slots?.56:.86;r=vec4(bay*.5-half_,bay*.5+half_,.8,min(2.4,floorH-.42));mullions=half_>.6?2.:1.;reveal=.16;}
   else if (style>11.5) {float n=max(1.,floor((bay-.75)/1.02+.05));r=vec4(bay*.5-n*.51,bay*.5+n*.51,.76,floorH-.56);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
@@ -102,7 +102,7 @@ ${LAPS?`    float mj,sunk;
   } else if (style>12.5 && !twin) {
     // Between the windows of a strip a panel of another stuff runs from floor to floor.
     float strip=bBand(pm.x,r.x,r.y,fw.x)*valid;
-    vec3 fill=bay>3.35?mix(vec3(.10,.11,.12),vec3(.19,.22,.25),fract(seed*6.1)):fract(seed*6.1)<.4?vec3(.42,.40,.35):fract(seed*6.1)<.7?vec3(.13,.14,.145):vec3(.17,.23,.25);
+    vec3 fill=slots?mix(vec3(.10,.11,.12),vec3(.19,.22,.25),fract(seed*6.1)):fract(seed*6.1)<.4?vec3(.42,.40,.35):fract(seed*6.1)<.7?vec3(.13,.14,.145):vec3(.17,.23,.25);
     diffuseColor.rgb=mix(diffuseColor.rgb,fill*(.9+.1*tone),strip);
   } else if (style>11.5 && !twin) {
     // A flat arch of dressed stone over the group, a sill under it.

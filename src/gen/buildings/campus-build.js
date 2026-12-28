@@ -36,7 +36,8 @@ export function buildPitchedCampus(sink,p,tile) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
     drawCampusWall(sink,e,0,floor,m.span(e),seed);
   }
-  if (front?.len>4) campusDoor(sink,front,{s:at},{p,floor,tile,look,top:pitch.eave,steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
+  const v=front?.len>4 && m.span(front).forward;
+  if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:pitch.eave,steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) campusSideDoor(sink,edges[q.i],q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.

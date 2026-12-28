@@ -64,7 +64,7 @@ export function skywayOfPath(p,built) {
 }
 
 /** A narrow outline drawn across a street from one building to another: its centre line, or null. */
-export function skywayOfOutline(b,built,roads) {
+export function skywayOfOutline(b,built,roads,walks=[]) {
   if (b.part || b.area<16 || b.area>1600 || /^(roof|canopy|carport|parking|garage)$/.test(b.kind)) return null;
   const o=orientedBox(b.outer);
   if (o.d<2.2 || o.d>10 || o.w<7 || o.w/o.d<1.5 || b.area<o.w*o.d*.72) return null;
@@ -82,6 +82,17 @@ export function skywayOfOutline(b,built,roads) {
       if (Math.abs(u)<o.w/2-1.5) {under=true;break;}
     }
     if (under) break;
+  }
+  // Or a walk, right through from one long side to the other: the link between two halls of a campus or a hospital.
+  for (const p of under || b.height>0 && b.height<5?[]:walks) {
+    if (p.bridge || p.tunnel || p.indoor || p.level>0 || p.box && (p.box[0]>b.box[2] || p.box[2]<b.box[0] || p.box[1]>b.box[3] || p.box[3]<b.box[1])) continue;
+    let on=false,left=false,right=false;
+    for (const q of samples(p.points,1)) {
+      const u=(q.x-o.cx)*c+(q.z-o.cz)*s,v=(q.z-o.cz)*c-(q.x-o.cx)*s;
+      if (Math.abs(u)>o.w/2-1 || Math.abs(v)>o.d/2+3) continue;
+      if (v<-o.d/2) left=true;else if (v>o.d/2) right=true;else on=true;
+    }
+    if (on && left && right) {under=true;break;}
   }
   if (!under) return null;
   return {points:[end(-1),end(1)],width:o.d,from:ends[0].b.id,to:ends[1].b.id};
@@ -105,7 +116,7 @@ export function planSkyways(tile) {
   for (const list of [v.buildings,v.nearBuildings ?? []]) for (const b of list) {
     if (seen.has(b.id) || (b.minHeight ?? 0)>12) continue;
     seen.add(b.id);
-    const q=skywayOfOutline(b,built,v.roads ?? []);
+    const q=skywayOfOutline(b,built,v.roads ?? [],v.paths ?? []);
     if (!q) continue;
     taken.add(b.id);
     // The same skyway drawn as a walk too.
@@ -116,7 +127,7 @@ export function planSkyways(tile) {
   }
   for (const key of ['buildings','nearBuildings']) if (v[key] && taken.size) v[key]=v[key].filter(b=>!taken.has(b.id));
   // Streets far off know it is no wall.
-  for (const b of v.built ?? []) if (taken.has(b.id) || b.area<1600 && b.area>16 && skywayOfOutline(b,built,v.roads ?? [])) b.solid=false;
+  for (const b of v.built ?? []) if (taken.has(b.id) || b.area<1600 && b.area>16 && skywayOfOutline(b,built,v.roads ?? [],v.paths ?? [])) b.solid=false;
   tile.skyways=out;
   return out;
 }
