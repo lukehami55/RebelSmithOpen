@@ -52,6 +52,7 @@ function venue(sink,v,tile) {
   for (const l of by) l.sort((p,q)=>p.a.d0+p.b.d0-q.a.d0-q.b.d0);
   const rest=read.strips.filter(s=>s.kind!=='seat'),most=Math.max(...seats.flatMap(s=>s.list.map(q=>q.y1)),4),big=by.reduce((t,l)=>t+l.reduce((u,q)=>u+(q.a.L+q.b.L)*6,0),0);
   const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed,rest),...ways(by,n,at,ground)};
+  w.flights=flights(w);
   for (let k=0;k<n;k++) by[k].forEach((q,i)=>bank(w,k,q,by[k][i-1],by[k][i+1]));
   for (const s of seats) if (!s.loop) for (const end of [0,s.list.length]) sideWall(w,s,end);
   for (const s of rest) s.kind==='roof'?roof(w,s):mass(w,s);
@@ -81,6 +82,18 @@ function ways(by,n,at,ground) {
     else if (f.a.L>9 && f.a.p[4].y-ground(...at(k,f.a.d0+f.a.L))>4.4 && !(by[(k+1)%n].length!==l.length)) {tunnel.add(k);last=k;}
   }
   return {tunnel,over};
+}
+/** At which rays a flight goes up from the field: between two sections whose fronts stand level and leave the aisle open; at a bank's end only where there is no other. */
+function flights(w) {
+  const {n,by}=w,out=new Map(),wide=k=>{const q=by[k][0];return Math.hypot(...[0,1].map(i=>w.at(k,q.a.d0)[i]-w.at(k+1,q.b.d0)[i]));},rise=(k,r)=>{const g=Math.min(...[.3,1.2,2.4].map(o=>w.ground(...w.at(k,r.d0-o))));return {g,h:r.p[0].y-g};};
+  const near=(k,m)=>[...out.keys()].some(o=>Math.min((k-o+n)%n,(o-k+n)%n)<m);
+  for (const pass of [0,1]) for (let k=0;k<n;k++) {
+    const j=(k+n-1)%n,q=by[k][0],p=by[j][0],tall=q?rise(k,q.a):null;
+    if (!q || tall.h>2.8 || near(k,pass?4:2)) continue;
+    const beside=p && Math.abs(p.b.d0-q.a.d0)<.6 && Math.abs(p.b.p[0].y-q.a.p[0].y)<.5?p:null;
+    if (pass?!beside && wide(k)>5:beside && Math.min(wide(k),wide(j))>4) out.set(k,{beside,g:tall.g});
+  }
+  return out;
 }
 /** A wall between two rays, seen from the field (in) or from outside. */
 const span=(p,q,inward)=>{
@@ -114,7 +127,7 @@ function bank(w,k,q,before,behind) {
     }
   }
   rows(w,k,q,on,end,tone,aisle,clear);
-  steps(w,k,q,clear);
+  steps(w,k,q,clear,first);
   // The front: a wall at the field, or the face of an upper deck.
   const f0=a.p[0].y,f1=b.p[0].y,g=t=>w.ground(...w.at(k+t,(t?b:a).d0))-.4,rail=.95,pad=w.look.main;
   if (first) {
@@ -129,13 +142,8 @@ function bank(w,k,q,before,behind) {
       polygon(sink.buf('bldgTrim'),[A,B,B1,A1],STEEL,null,M);
       curb(w,A,B,A1,B1,f0-1);
     }
-    // Steps from the field up to the first row, at the aisles.
-    const G=Math.min(g(0),g(1))+.4,rise=Math.max(f0,f1)+.37-G,m=Math.max(1,Math.ceil(rise/.36)-1);
-    if (rise<3.2 && k%2===0) for (let i=0;i<m;i++) {
-      const F=span(w.at(k,a.d0),w.at(k+1,b.d0),true).F,y=G+rise*(i+1)/(m+1),o=(m-i)*.32;
-      box(sink.buf('bldgTrim'),F,-.85,.85,G-.4,y,0,o,CONCRETE,C,'bd');
-      sink.colliders.push({type:'prism',ring:up([F(-.85,0,o),F(.85,0,o),F(.85,0,0),F(-.85,0,0)]),y0:G-.5,y1:y,kind:'step'});
-    }
+    const up1=w.flights.get(k);
+    if (up1) flight(w,k,q,up1);
   } else {
     const drop=1.5,F=behindOf(before,a,b),lo0=yOf(before.a,before.a.L),lo1=yOf(before.b,before.b.L);
     wallIn(w,k,a.d0,b.d0,f0-drop,f1-drop,f0+rail,f1+rail,mix(pad,[.6,.6,.58],.45),P);
@@ -165,6 +173,22 @@ function bank(w,k,q,before,behind) {
     box(T,F,-1.75,-1.45,-1.6,2.3,-3.6,1.4,CONCRETE,C,'d');box(T,F,1.45,1.75,-1.6,2.3,-3.6,1.4,CONCRETE,C,'d');box(T,F,-1.45,1.45,2.05,2.3,-3.6,0,CONCRETE,C,'d');
     polygon(T,[F(-1.45,-1,-.3),F(1.45,-1,-.3),F(1.45,2.05,-.3),F(-1.45,2.05,-.3)],[.018,.018,.02],null,C);
     polygon(T,[F(-1.45,-.02,1.4),F(1.45,-.02,1.4),F(1.45,.1,-.3),F(-1.45,.1,-.3)],scale(CONCRETE,.85),null,C);
+  }
+}
+/** Steps from the field up to the first row, and on up the aisle: one tread for both sections beside it, between their rows (steps() leaves the room), so that nothing stands across the way. */
+function flight(w,k,q,{beside,g}) {
+  const {sink}=w,{a,b}=q,sides=beside?[a,beside.b]:[a],F=span(w.at(k,a.d0),w.at(k+1,b.d0),true).F,[l,r]=beside?[-.85,.85]:[.14,1.1],L=Math.min(...sides.map(s=>s.L)),grade=Math.max(.05,...sides.flatMap(s=>[1,2,3,4].map(i=>(s.p[i].y-s.p[i-1].y)/(s.p[i].s-s.p[i-1].s || 1)))),deep=Math.max(.3,Math.min(1.6,.37/grade));
+  const tread=(f,y0,y1,o,e)=>sink.colliders.push({type:'prism',ring:up([f(l,0,o),f(r,0,o),f(r,0,e),f(l,0,e)]),y0,y1,kind:'step'});
+  const high=e=>Math.max(...sides.map(s=>yOf(s,e))),first=high(deep),rise=first-g,m=Math.max(1,Math.ceil(rise/.36)-1);
+  for (let i=0;i<m;i++) {
+    const y=g+rise*(i+1)/(m+1),o=(m-i)*.32;
+    box(sink.buf('bldgTrim'),F,l,r,g-.4,y,0,o,CONCRETE,C,'bd');
+    tread(F,g-.5,y,o,0);
+  }
+  const O=F(0,0,0),X=F(1,0,0),tx=X[0]-O[0],tz=X[2]-O[2];
+  for (let s=0;s<L;s+=deep) {
+    const e=Math.min(L,s+deep),y=high(e),A=w.at(k,a.d0+s),B=w.at(k,a.d0+e);
+    tread((t,_,o)=>{const p=o?B:A;return [p[0]+tx*t,0,p[1]+tz*t];},y-1.2,y,0,1);
   }
 }
 const behindOf=(p,a,b)=>[Math.max(p.a.d0+p.a.L+.4,a.d0+.6),Math.max(p.b.d0+p.b.L+.4,b.d0+.6)];
@@ -200,12 +224,14 @@ function rows(w,k,q,on,end,tone,aisle,clear) {
   }
 }
 /** What feet stand on: a step for every row, two where the rake is steep. Open below, so that the concourse under it stays free. */
-function steps(w,k,q,clear) {
+function steps(w,k,q,clear,first) {
   const {a,b}=q,L=Math.min(a.L,b.L),most=Math.max(a.L,b.L),grade=Math.max(...[a,b].flatMap(r=>[1,2,3,4].map(i=>(r.p[i].y-r.p[i-1].y)/(r.p[i].s-r.p[i-1].s || 1)))),deep=Math.max(.3,Math.min(1.6,.37/Math.max(.05,grade))),m=Math.ceil(most/deep);
   for (let i=0;i<m;i++) {
     const s=i*deep,e=Math.min(most,s+deep);
     if (s>L+(most-L)*.6) break;
-    for (const [u,v] of e<=clear?[[0,.32],[.68,1]]:[[0,1]]) {
+    // Room for the treads of a flight at either side.
+    const W=Math.hypot(...[0,1].map(i=>w.spot(k,0,a.d0+s)[i]-w.spot(k,1,b.d0+s)[i])),end=(j,r)=>{const f=first && w.flights.get(j%w.n);return f && (r===a || f.beside) && s<Math.min(r.L,(r===a?f.beside?.b:w.by[j%w.n][0].a)?.L ?? r.L)?Math.min(.3,(f.beside?.8:1)/W):0;},l=end(k,a),r=1-end(k+1,b);
+    for (const [u,v] of e<=clear?[[l,.32],[.68,r]]:[[l,r]]) {
       const P=(t,d)=>w.spot(k,t,lerp(a.d0,b.d0,t)+Math.min(d,lerp(a.L,b.L,t))),y=(lerp(yOf(a,e),yOf(b,e),u)+lerp(yOf(a,e),yOf(b,e),v))/2;
       const ring=up([P(u,s),P(v,s),P(v,e),P(u,e)]);
       if (area(ring)>.2) w.sink.colliders.push({type:'prism',ring,y0:y-1.2,y1:y,kind:'step'});
