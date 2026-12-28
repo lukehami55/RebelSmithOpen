@@ -13,15 +13,16 @@ import {believable,beyondVerge} from './hard-shape.js';
 // REACH: cells round about whose ground decides the make of one, as far as the near tiles look (hard.js), whose other limits stand here too, in metres.
 /** The tiles' yard concrete, stains and cement on the whole (render/ground-materials.js apron). */
 export const YARD_CONCRETE=[.278,.26,.222];
-const REACH=11,STEP=2,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,AREA=8,LEAST=500,TONE=[null,YARD_CONCRETE,[.22,.205,.18],[.2,.15,.1]],LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
+const REACH=11,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,LEAST=500,TONE=[null,YARD_CONCRETE,[.22,.205,.18],[.2,.15,.1]],LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /** tile: {imagery (photograph or mosaic), rawHeight, groundTone, vectors, region, evidence}; taken(x,z): 1 what is no yard, 2 streets and lots, 3 streets. shade(x,z) -> asphalt rgb. Judged and
  *  cleaned by the rules of the near tiles, so that a yard keeps its outline when its tile comes; only their finest scraps are left out. */
-export function farHard(tile,bounds,{taken,shade}) {
-  const area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),street=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
+export function farHard(tile,bounds,{taken,shade,fine=true}) {
+  // The coarse mosaic says nothing finer than four metres.
+  const STEP=fine?2:4,AREA=fine?8:4,area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),street=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
   for (const b of tile.vectors.nearBuildings) {fillPolygon(grid,[b.outer],1);fillPolygon(pave,[b.outer],1);}
   // The patch's own marks are 4 m wide: asked once for two cells by two.
-  for (let r=0;r<rows;r+=2) for (let c=0;c<cols;c+=2) {const t=taken(w+c*STEP+STEP,n+r*STEP+STEP);if (t) for (const o of [r*cols+c,r*cols+c+1,r*cols+cols+c,r*cols+cols+c+1]) {grid.data[o]=1;if (t>1) pave.data[o]=1;if (t===3) street.data[o]=1;}}
+  for (let r=0,q=fine?2:1;r<rows;r+=q) for (let c=0;c<cols;c+=q) {const o=r*cols+c,t=taken(w+(c+q/2)*STEP,n+(r+q/2)*STEP);if (t) for (const k of fine?[o,o+1,o+cols,o+cols+1]:[o]) {grid.data[k]=1;if (t>1) pave.data[k]=1;if (t===3) street.data[k]=1;}}
   const known=mappedPavement({...tile,padded:area}),mapped=clip.union(known.asphalt,known.concrete,known.gravel),sureAt=new Uint8Array(size);
   if (mapped.length) {
     fillPolygon(pave,mapped.map(clip.fromRing),1);
@@ -29,7 +30,7 @@ export function farHard(tile,bounds,{taken,shade}) {
   }
   if (!pave.data.includes(1)) return null;
   const far=(data,v)=>distanceTo({...grid,data},v).data;
-  const toPave=far(pave.data,1),read=readHard(tile,grid,toPave,{near:1,wide:4}),makes=MAKES.map(()=>new Float32Array(size)),f=new Float32Array(32),score=new Float32Array(size),seen=new Float32Array(size),green=new Uint8Array(size),v=tile.vectors;
+  const toPave=far(pave.data,1),read=readHard(tile,grid,toPave,{near:1,wide:fine?4:2}),makes=MAKES.map(()=>new Float32Array(size)),f=new Float32Array(32),score=new Float32Array(size),seen=new Float32Array(size),green=new Uint8Array(size),v=tile.vectors;
   const never=createGrid(area,STEP,Uint8Array);
   for (const list of [v.sand,v.wetland,v.golf,v.pitches,v.playgrounds,(v.land ?? []).filter(p=>LAWN.test(p.kind))]) for (const p of list ?? []) if (p.outer) fillPolygon(never,[p.outer,...(p.holes ?? [])],1);
   const hill=hillsides(tile.rawHeight,area);
@@ -43,8 +44,8 @@ export function farHard(tile,bounds,{taken,shade}) {
     if (f[0]>.4) green[i]=1;
     if (score[i]>SOME) {const m=makeScores(f);for (let k=0;k<m.length;k++) makes[k][i]=m[k];}
   }
-  const s1=boxSum(score,cols,rows,1),n1=boxSum(seen,cols,rows,1),s3=boxSum(score,cols,rows,4),n3=boxSum(seen,cols,rows,4),p=new Float32Array(size);
-  for (let o=0;o<size;o++) p[o]=n1[o]>2?s1[o]/n1[o]:n3[o]>6?s3[o]/n3[o]:0;
+  const s1=boxSum(score,cols,rows,1),n1=boxSum(seen,cols,rows,1),s3=boxSum(score,cols,rows,AREA/2),n3=boxSum(seen,cols,rows,AREA/2),p=new Float32Array(size);
+  for (let o=0;o<size;o++) p[o]=!fine && seen[o]?(score[o]+s1[o]/n1[o])/2:n1[o]>2?s1[o]/n1[o]:n3[o]>6?s3[o]/n3[o]:0;
   const open=new Uint8Array(size),sure=new Uint8Array(size),mask=new Uint8Array(size),work=new Uint8Array(size),kept=new Uint8Array(size);
   let any=false;
   for (let o=0;o<size;o++) if (!grid.data[o] && !never.data[o]) {open[o]=1;if (p[o]>SURE) {sure[o]=1;any=true;}}
@@ -67,7 +68,7 @@ export function farHard(tile,bounds,{taken,shade}) {
   let region=clip.dropSmall(clip.union(contour(kept,cols,rows,w,n,STEP)),LEAST);
   region=clip.intersect(clip.union(region,mapped),clip.rectRegion(bounds));
   if (!region.length) return null;
-  const mesh=meshRegion(region,bounds,16),rgb=[],finish=finishOf(kept,makes,{cols,rows,lots:o=>pave.data[o] && !sureAt[o],at:i=>shade(w+(i%cols+.5)*STEP,n+((i/cols|0)+.5)*STEP)});
+  const mesh=meshRegion(region,bounds,16),rgb=[],finish=finishOf(kept,makes,{cols,rows,reach:fine?REACH:5,lots:o=>pave.data[o] && !sureAt[o],at:i=>shade(w+(i%cols+.5)*STEP,n+((i/cols|0)+.5)*STEP)});
   for (let k=0;k<mesh.p.length;k+=2) rgb.push(finish(Math.floor((mesh.p[k]-w)/STEP),Math.floor((mesh.p[k+1]-n)/STEP)) ?? shade(mesh.p[k],mesh.p[k+1]));
   return {points:mesh.p,index:mesh.i,rgb};
 }
@@ -76,8 +77,8 @@ export function farHard(tile,bounds,{taken,shade}) {
  * What a yard is finished in, (column, row) -> rgb or null away from any: one make for the ground round about, and one step of the asphalt
  * scale for the whole of a piece. Beside a lot it is of the lot's make (lots, as hard.js). The picture says what a yard is made of; its own light and dark, a roof's glare or a truck, is not drawn.
  */
-export function finishOf(kept,makes,{cols,rows,at,lots=null}) {
-  const size=cols*rows,total=makes.map((m,k)=>{const part=new Float32Array(size);for (let i=0;i<size;i++) if (kept[i]) part[i]=m[i];else if (!k && lots?.(i)) part[i]=.3;return boxSum(part,cols,rows,REACH);}),piece=new Int32Array(size),tones=[null],line=[];
+export function finishOf(kept,makes,{cols,rows,at,lots=null,reach=REACH}) {
+  const size=cols*rows,total=makes.map((m,k)=>{const part=new Float32Array(size);for (let i=0;i<size;i++) if (kept[i]) part[i]=m[i];else if (!k && lots?.(i)) part[i]=.3;return boxSum(part,cols,rows,reach);}),piece=new Int32Array(size),tones=[null],line=[];
   for (let i=0;i<size;i++) {
     if (!kept[i] || piece[i]) continue;
     const id=tones.length,seen=[];

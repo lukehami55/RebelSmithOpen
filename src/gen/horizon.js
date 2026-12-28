@@ -45,10 +45,11 @@ const ZOOM=[16,14],STEP=[4,16],CELLS=[72,64],COVER=[256,256];
 const HALF={motorway:8,trunk:7,primary:7,secondary:6.5,tertiary:5.4,residential:4.5,unclassified:4.2,service:3};
 
 /** allow: the stated limit has passed, so a patch may be made without what did not answer. complete: nothing it reads was wanting, so it may
- *  be kept for the next visit (world/finished-tiles.js). */
-export async function loadHorizon({level,px,pz,origin,allow=false},source,signal) {
+ *  be kept for the next visit (world/finished-tiles.js). plain: somebody waits for it: made of the mosaic, without the photograph and the tiles' own
+ *  judgement of houses and yards, which follow when it is not looked at (world/horizon.js refine); never kept. */
+export async function loadHorizon({level,px,pz,origin,allow=false,plain=false},source,signal) {
   const size=PATCH[level],bounds=[px*size,pz*size,(px+1)*size,(pz+1)*size],rank=level?RANK.far:RANK.near,spare=value=>error=>{signal.throwIfAborted();if (!allow) throw error;return value;};
-  let complete=!allow;
+  let complete=!allow && !plain;
   const without=()=>{signal.throwIfAborted();complete=false;return null;};
   const n=65,coords=latticeOf(bounds,n,origin),geo=geoBounds(bounds,origin),context={signal,count(){},allow,rank,forGeo:geo};
   const imageSize=Math.round(size/STEP[level])*2;
@@ -57,7 +58,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     terrariumHeights(coords,level===0?14:12,signal),
     // The picture is evidence, never a reason for a void: settled once a visit (imagery-store.js), so a patch made again after the
     // service returns reads as the one that stood. The near ring reads the photograph its tiles read, and the mosaic only without it.
-    (level===0?widePhoto(bounds,origin,signal).catch(without):Promise.resolve(null)).then(photo=>photo ?? agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v)).catch(spare(null)),
+    (level===0 && !plain?widePhoto(bounds,origin,signal).catch(without):Promise.resolve(null)).then(photo=>photo ?? agreedMosaic(`${origin.centerLat.toFixed(6)},${origin.centerLon.toFixed(6)},horizon,${level},${px},${pz}`,()=>basemap(bounds,origin,imageSize,ZOOM[level],signal),signal).then(v=>v===UNKNOWN?without():v)).catch(spare(null)),
     // Crops are an extra: their failing is no reason to lose the map.
     level===0?loadVectors(source.map,bounds,bounds,origin,geo,{...context,whole:true}).then(async v=>[v,await source.crops.evidence({bounds,origin,vectors:v},signal).catch(without)]).catch(spare([null,null])):far(source,geo,bounds,origin,context).then(v=>[v,null]),
     // The near field judges open ground by the same mosaic, so a lawn keeps its tone when its tile arrives.
@@ -77,7 +78,7 @@ export async function loadHorizon({level,px,pz,origin,allow=false},source,signal
     fields=groundOf(readFields(survey));
   }
   if (coarse.lost || held.lost || crops?.lost || vectors?.errors?.length) complete=false;
-  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen),pictured:Boolean(image),complete};
+  return {...build(level,bounds,heights,n,image,imageSize,vectors,region,fields,held,origin,crops?.evergreen,plain),plain,pictured:Boolean(image),complete};
 }
 
 /**
@@ -155,7 +156,7 @@ const mosaic=color=>{
   return {color,ndvi,nir:()=>null};
 };
 
-function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null) {
+function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,held,origin=null,evergreen=null,plain=false) {
   const [w,nz]=bounds,heightAt=heightsOver(heights,n,bounds);
   const v=vectors ?? {water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   dropLots(v,heightAt);
@@ -194,10 +195,10 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const lots=createGrid(bounds,STEP[level],Uint8Array);
   for (const p of v.parking) fillPolygon(lots,[p.outer,...p.holes],1);
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
-  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
+  tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,fine:Boolean(photo),taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
   // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
   let looks=null;
-  if (level===0 && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
+  if (level===0 && !plain && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
