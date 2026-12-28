@@ -48,10 +48,30 @@ export function projectionOf(keys) {
   const alaskaAlbers='+proj=aea +lat_0=50 +lon_0=-154 +lat_1=55 +lat_2=65 +datum=NAD83 +units=m +no_defs';
   const datum = code >= 26901 && code <= 26923 ? 'NAD83' : code >= 32601 && code <= 32660 ? 'WGS84' : null;
   if (code!==3338 && code!==6350 && !datum) throw new Error(`Unsupported DEM CRS EPSG:${code}`);
-  return proj4('EPSG:4326',code===3338 ? alaskaAlbers :
-    code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`);
+  const definition=code===3338 ? alaskaAlbers :
+    code===6350 ? albers6350 : `+proj=utm +zone=${code%100} +datum=${datum} +units=m +no_defs`;
+  return Object.assign(proj4('EPSG:4326',definition),{own:new proj4.Proj(definition)});
 }
 
+/**
+ * The same projection without the library's care for every single point (copies, checks, axes): a sheet has 297,000. (x,y,out) leaves the metres in
+ * out. Where it does not say to the last bit what the library says, about this place, the library is asked for each.
+ */
+export function bareForward(projection,[lon,lat]) {
+  const whole=(x,y,out)=>{const [a,b]=projection.forward([x,y]);out[0]=a;out[1]=b;},own=projection.own,point={x:0,y:0,z:0};
+  if (!own?.forward || own.to_meter && own.to_meter!==1) return whole;
+  const bare=(x,y,out)=>{
+    point.x=x*RAD;point.y=y*RAD;point.z=0;
+    const p=own.forward(point);
+    out[0]=p.x;out[1]=p.y;
+  },a=[0,0],b=[0,0];
+  for (const [dx,dy] of [[0,0],[.013,.007],[-.011,.012],[.009,-.014],[-.006,-.008]]) {
+    try {whole(lon+dx,lat+dy,a);bare(lon+dx,lat+dy,b);} catch {return whole;}
+    if (!Object.is(a[0],b[0]) || !Object.is(a[1],b[1])) return whole;
+  }
+  return bare;
+}
+const RAD=.01745329251994329577;
 const HEAD=65536;
 export class ElevationSource {
   constructor(count) {
@@ -193,12 +213,13 @@ ${from}`;
       const keys = reference.getGeoKeys(), projection=projectionOf(keys);
       const [originX,originY] = reference.getOrigin(), [dx,dy] = image.getResolution(reference);
       const pixelOffset = keys?.GTRasterTypeGeoKey === 2 ? 0 : 0.5;
-      const projected = new Float64Array(coordinates.length);
+      const projected = new Float64Array(coordinates.length),at=[0,0],forward=projection && bareForward(projection,[coordinates[0],coordinates[1]]);
       let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
       const cols = image.getWidth(), rows = image.getHeight();
       for (let i=0; i<coordinates.length; i+=2) {
-        const input=[coordinates[i],coordinates[i+1]];
-        const [x,y]=projection ? projection.forward(input) : input;
+        at[0]=coordinates[i];at[1]=coordinates[i+1];
+        if (forward) forward(at[0],at[1],at);
+        const x=at[0],y=at[1];
         const px=(x-originX)/dx-pixelOffset, py=(y-originY)/dy-pixelOffset;
         projected[i]=px;
         projected[i+1]=py;
