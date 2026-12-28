@@ -27,7 +27,7 @@ export function buildYardWalls(walls,tile,field) {
     const {line}=wall,ends=[];
     const cuts=[...wall.stairs,...(wall.cuts ?? [])].map(q=>[q.s-q.half-.05,q.s+q.half+.05]).sort((a,b)=>a[0]-b[0]);
     for (const part of wall.parts) {
-      const look=part.look=wallOf({lot:part.lot,rise:part.lot.rise,use:wall.use,biome:tile.region?.biome,tags:wall.tags});
+      const look=part.look ??= wallOf({lot:part.lot,rise:part.lot.rise,use:wall.use,biome:tile.region?.biome,tags:wall.tags});
       // Between the steps cut through it, whole bays of about the same length.
       let from=part.from;
       for (const [c0,c1] of [...cuts.filter(c=>c[1]>part.from && c[0]<part.to),[part.to,part.to]]) {

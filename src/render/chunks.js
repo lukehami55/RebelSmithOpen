@@ -111,6 +111,7 @@ const SUN_DISC=`float sharp = steadyShadow( directionalShadowMap[ 0 ], direction
         ${[...Array(12)].map((_,i)=>{const a=i*2.39996,r=Math.sqrt((i+.5)/12)*1.02;return `disc += textureLod( directionalShadowMap[ 1 ], vec3( w.xy + t * vec2( ${(Math.cos(a)*r).toFixed(3)}, ${(Math.sin(a)*r).toFixed(3)} ), w.z ), 0.0 );`;}).join('\n        ')}
         s0 = mix( disc / 12.0, sharp, .3 - .28 * tall ) * ( 1.0 - clamp( sharp - s0, 0.0, 1.0 ) );
       }`;
+const FINEST='steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, vDirectionalShadowCoord[ 0 ] )';
 const CASCADE_PARS=/* glsl */`
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
   // Fixed 3x3 tent over hardware-filtered taps: no per-pixel noise, so nothing crawls. The maps have no mip levels: taps at level 0 read
@@ -144,19 +145,23 @@ const CASCADE_PARS=/* glsl */`
     near = max( near, smoothstep( .955, .995, vDirectionalShadowCoord[ 0 ].z / vDirectionalShadowCoord[ 0 ].w ) );
     mid = max( mid, smoothstep( .955, .995, vDirectionalShadowCoord[ 1 ].z / vDirectionalShadowCoord[ 1 ].w ) );
     float s0 = 1.0, s1 = 1.0, s2 = 1.0;
-    if ( near < 1.0 ) s0 = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, vDirectionalShadowCoord[ 0 ] );
+    ${look.has('flecks')?`if ( near < 1.0 ) s0 = ${FINEST};`:''}
     // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
     // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
-    if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
+    if ( near < 1.0 ) {
       vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
       // Where the player's own shadow falls the finer map answers for all of him (sun.js, which sends his place and the depth of the top of him).
       vec2 figure = ( high.xy / high.w - vec2( directionalLightShadows[ 0 ].shadowRadius, directionalLightShadows[ 1 ].shadowIntensity ) ) * vec2( ${WINDOW.map(q=>q.toFixed(1)).join(', ')} );
       if ( dot( figure, figure ) < 1.0 ) high.z = min( high.z, directionalLightShadows[ 2 ].shadowIntensity * high.w );
       ${look.has('flecks')?SUN_DISC:`wide.z -= ${HANGS[1].toFixed(6)} * wide.w;
-      // Where nothing at all is in the way nothing is above HANG either: in full sun the finer map is not asked a second time.
-      float close = s0 < 1.0 ? clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - s0, 0.0, 1.0 ) : 0.0;
-      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide ) * ( 1.0 - close );`}
+      s0 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, wide );
+      // Where what hangs high hides the sun altogether the finer map has nothing to add; where nothing at all is in the way nothing is above
+      // HANG either: in full sun it is not asked a second time.
+      if ( s0 > 0.0 ) {
+        float fine = ${FINEST};
+        if ( fine < 1.0 ) s0 *= 1.0 - clamp( steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, high ) - fine, 0.0, 1.0 );
+      }`}
     }
     if ( near > 0.0 && mid < 1.0 ) s1 = steadyShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias, vDirectionalShadowCoord[ 1 ] );
     if ( near > 0.0 && mid > 0.0 && far < 1.0 ) s2 = steadyShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowBias, vDirectionalShadowCoord[ 2 ] );
