@@ -10,6 +10,7 @@ import {roadLook} from '../core/roadlook.js';
 import {FIELD_SURFACE} from '../gen/rural/field-surface.js';
 import {env} from './environment.js';
 import {LAWN_GLSL,LOT,KINDS as KEPT,TURNS} from './lawn-shade.js';
+import {FOOT} from '../core/lawn-code.js';
 import {UNEVEN} from './uneven.js';
 import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
@@ -1117,6 +1118,8 @@ export function createGroundMaterials(textures) {
       if (cls===1 && edge<.3) cls=8;
       // Grass that is let grow rises from the paving: lowest where salt and the wind of the traffic keep it down.
       if (cls===2 && edge<2.6) cls=edge<1.1?9:10;
+      // At the foot of a thicket it stands to the knee and the waist.
+      if (data[c+3]===FOOT && edge>.6 && (cls===2 || cls===3 || cls===10)) cls=11;
       if (classOnly) {
         // Whose lawn it is goes along with the class (gen/vegetation/grass.js): 16 and up, 48 to a class.
         const lot=data[c+3]-LOT;

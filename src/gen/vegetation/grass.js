@@ -89,12 +89,15 @@ if (grassKind>0) {
 }
 float grassSeed=blade.w,grassRand=grassHash(grassXZ*7.3),grassPatchy=grassNoise(grassXZ*.8)*.65+grassNoise(grassXZ*2.1+7.)*.35,grassClump=.5+.25*sin(grassXZ.x*1.9+sin(grassXZ.y*1.1)*2.)+.25*sin(grassXZ.y*2.3+sin(grassXZ.x*.9+1.)*2.4);
 float grassTall=0.,grassThick=1.,grassRise=grassKind==9?.42:grassKind==10?.7:1.;
-if (grassKind==9 || grassKind==10) grassKind=2;
+// (11: the strip before a thicket, never cut.)
+bool grassFoot=grassKind==11;
+if (grassFoot || grassKind==9 || grassKind==10) grassKind=2;
 if (grassKind==1) grassTall=mix(.038,.078,grassRand)*mix(.78,1.2,grassClump);
 else if (grassKind==2) {
   // Drifts of a few steps that run together, taller and lower; the patches of a stride only ruffle them.
   float grassDune=grassNoise(grassXZ*.23+31.);
   grassTall=mix(.16,.5,grassRand*grassRand)*mix(.72,1.12,grassPatchy)*mix(.6,1.35,smoothstep(.2,.75,grassDune))*grassRise;grassThick=1.5;
+  if (grassFoot) {grassTall=mix(.4,1.15,grassRand)*mix(.8,1.1,grassPatchy)*mix(.65,1.15,smoothstep(.2,.75,grassDune));grassThick=1.2;}
 }
 else if (grassKind==3) {grassTall=mix(.1,.3,grassRand)*smoothstep(.36,.56,grassPatchy+(grassRand-.5)*.2);grassThick=1.5;}
 else if (grassKind==4) {grassTall=grassRand>.35?mix(.12,.32,grassRand)*smoothstep(.66,.8,grassPatchy+(grassRand-.5)*.12):0.;grassThick=1.3;}
@@ -133,6 +136,8 @@ float grassAngle=grassSeed*6.2832,t=position.z;
 vec2 grassFace=vec2(cos(grassAngle),sin(grassAngle)),grassLean=vec2(-grassFace.y,grassFace.x);
 float grassGust=sin(uTime*1.7+grassXZ.x*.35+grassXZ.y*.22)*.5+sin(uTime*4.1+grassSeed*20.+grassXZ.x)*.22;
 vec2 grassBend=grassLean*(.28+.5*grassRand)*(grassKind==2?1.+1.3*uWild.a:1.)*t*t+vec2(.8,.45)*grassGust*t*t*.22*smoothstep(.06,.4,grassTall);
+// What stands so high leans, a tuft this way and the next that.
+if (grassFoot) {float way=6.2832*grassNoise(grassXZ*.45+9.);grassBend+=vec2(cos(way),sin(way))*(.2+.45*grassPatchy)*t*t;}
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
 transformed.xz+=grassFace*position.x*uWidth*.017*grassThick*(1.-.75*t)*step(.004,grassTall)*(1.+grassFar*.028)+grassBend*grassTall;
 transformed.y+=t*grassTall;
@@ -167,6 +172,8 @@ grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
 if (grassKind==2) {
   grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
   grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed))*mix(.4,1.,smoothstep(.02,.4,uRest.w)));
+  // Tall and in seed, it is pale from the hip up.
+  if (grassFoot) grassBase=mix(grassBase,vec3(.31,.28,.185)*mix(.8,1.15,grassRand),(1.-uWild.a)*(.2+.5*t*step(.45,grassSeed)));
 }
 if (grassKind==4) grassBase=mix(grassBase,vec3(.34,.29,.15),.6);
 if (grassKind==6) grassBase=mix(grassBase*vec3(.78,.94,.68),grassBase*vec3(1.06,1.02,.9),step(mix(.62,.2,grassClump),grassRand));

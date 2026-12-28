@@ -75,11 +75,12 @@ export function registration({grid,seg},crowns) {
   return best;
 }
 
-/** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}] */
-export function fuseCrowns(tile,canopy,lidar) {
+/** -> crowns [{x,z,radius,height,conifer,finish,solitary,source,confidence}]. sprung: takes the patches of leaves in the sun that are no trees by the
+ *  survey: saplings and shoots that came up since (plan-planting.js). */
+export function fuseCrowns(tile,canopy,lidar,sprung=[]) {
   const read=lidar.filter(c=>c.height>=1.8);
   if (!canopy) return read.map(c=>shape({x:c.x,z:c.z,radius:c.radius,height:c.height,crownBase:c.crownBase,hang:c.hang,conifer:null,habit:c.habit,slim:c.height/Math.max(.5,c.radius),finish:'mid',solitary:1,source:'lidar',confidence:1,measured:c.radius})).filter(Boolean);
-  const [sx,sz]=registration(canopy,read),crowns=[],beams=beamsAt(tile.lidar?.vehicles),lines=wiresIn(read,beams);
+  const [sx,sz]=registration(canopy,read),crowns=[],beams=beamsAt(tile.lidar?.vehicles),lines=wiresIn(read,beams,c=>canopy.index.some(c.x+sx,c.z+sz,(p,d)=>d<p.radius));
   for (const c of read) {
     if (lines.wires.has(c)) continue;
     const alive=support(canopy,c.x+sx,c.z+sz,Math.max(1.5,c.radius+.5)),slim=c.height/Math.max(.5,c.radius);
@@ -119,11 +120,15 @@ export function fuseCrowns(tile,canopy,lidar) {
     // Where the survey reached the ground and met nothing as high as a tree none stood then. A young wood may have come up since, no higher than its
     // years allow; else it is the brush the survey met, or a small tree planted since. What is left is weeds, lawn or the shadow of a tree beside it.
     const met=beams(x,z,reachOf(c));
-    if (met && (met.bare>.62 && lines.near.some(x,z,(t,d)=>d<t.radius+c.radius+1) || treeless(met,lit(canopy,c)))) {
+    // (Under the wires of a pole line nothing is let grow into a tree, and how high things stand there the wires say: brush at most.)
+    const wired=met && met.bare>.62 && lines.near.some(x,z,(t,d)=>d<t.radius+c.radius+1);
+    if (wired && met.brush<.035) continue;
+    if (wired) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
+    else if (met && treeless(met,lit(canopy,c))) {
       const most=3.2+TALLER*since,brush=met.brush>=.035;
       if (since>=STALE?!lawnLike(canopy,c):since>=REGROWN && sunlit(canopy,c) && (brush || youngWood(c,empty))) {crown.most=Math.max(most,brush?met.top+TALLER*since:0);crown.radius=Math.min(c.radius,crown.most*.6);}
       else if (brush) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
-      else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) continue;
+      else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) {if (sunlit(canopy,c) && !lawnLike(canopy,c)) sprung.push({x,z,radius:c.radius,height:Math.min(3.4,1.4+.3*since)});continue;}
       else {crown.most=most;crown.unmet=true;}
     }
     crowns.push(crown);
@@ -164,10 +169,11 @@ function youngWood(c,empty) {
 }
 
 /** The "crowns" that are the wires of a pole line: thin, hung high over open ground, four or more of them in one straight line. A tree with a clean stem
- *  looks the same to the laser, but does not stand so. */
-function wiresIn(crowns,beams) {
-  const open=crowns.filter(c=>{if (!(c.height<16)) return false;const b=beams(c.x,c.z,reachOf(c));return b && b.bare>.62 && b.brush<.045;}),hung=open.filter(c=>c.hang>c.height*.66),wires=new Set();
-  for (const c of open) if (hung.some(a=>{
+ *  looks the same to the laser, but does not stand so; and what has boughs lower down is a tree beside the line, or a pole where the photograph (leafy) shows
+ *  no crown. */
+function wiresIn(crowns,beams,leafy) {
+  const open=crowns.filter(c=>c.height<16 && [reachOf(c),3].some(r=>{const b=beams(c.x,c.z,r);return b && b.bare>.62 && b.brush<.045;})),hung=open.filter(c=>c.hang>c.height*.66),wires=new Set();
+  for (const c of open) if ((c.hang>c.height*.66 || !leafy(c)) && hung.some(a=>{
     const dx=a.x-c.x,dz=a.z-c.z,d=Math.hypot(dx,dz);
     return d>5 && d<45 && hung.filter(b=>b!==c && Math.abs((b.x-c.x)*dz-(b.z-c.z)*dx)<d*1.1 && Math.hypot(b.x-c.x,b.z-c.z)<45).length>=3;
   })) wires.add(c);

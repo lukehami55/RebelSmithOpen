@@ -38,12 +38,12 @@ export function readVegetation(tile) {
     canopy.index=new Near(canopy.crowns);
     canopy.wood=woodland(canopy);
   }
-  const lidar=tile.lidar?.canopies ?? [],blind=[...(tile.imagery?.blocks?.values() ?? [])].some(b=>b.source && b.source!=='naip');
+  const sprung=[],lidar=tile.lidar?.canopies ?? [],blind=[...(tile.imagery?.blocks?.values() ?? [])].some(b=>b.source && b.source!=='naip');
   if (lidar.length) {
     // A low return in standing corn is weak evidence of a tree. Keep the
     // measured height of a real tree, even if its photo was masked as crop.
     const high=lidar.filter(c=>c.height>=3.2 || !site.cropAt(c.x,c.z));
-    crowns.push(...fuseCrowns(tile,canopy,high));
+    crowns.push(...fuseCrowns(tile,canopy,high,sprung));
   }
   else for (const c of canopy?.crowns ?? []) {
     // Without infrared a dark patch of a crop looks like a crown.
@@ -54,7 +54,7 @@ export function readVegetation(tile) {
   readMargins(tile,site,canopy,crowns);
   judgeKinds(crowns,canopy?.crowns,tile.region?paletteFor(tile.region).conifers:null);
   if (canopy && !tile.region?.arid) canopy.cover=brushCover(canopy,crowns);
-  return {site,canopy,crowns,measured:lidar.length>0};
+  return {site,canopy,crowns,sprung,measured:lidar.length>0};
 }
 
 /** The site raster and the canopy read from the photo, once per tile: the ground cover reads them first. */

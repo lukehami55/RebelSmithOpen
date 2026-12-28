@@ -58,13 +58,14 @@ export function clearStrip(low,high) {
 }
 
 /**
- * {at(x,z) -> null, or {wide, thin 0..1, clear (metres from the paving to the brush), mow (metres the mower takes, from the paving), keep (metres to
+ * {at(x,z) -> null, or {wide, thin 0..1, clear (metres from the paving to the brush), mow (metres the mower takes, from the paving), usual (as far as it
+ * would come but for a thicket), keep (metres to
  * the field's edge, 0 where no closed grass grows), d}} beside the unkerbed roads of a tile. read: the ground cover (cover.js) with its greenness
  * (none without a photograph), road: metres to the paving, by the cell; box: cells asked for. Costs a few thousand look-ups a tile.
  */
 export function readVerge(tile,{grid,green},road) {
   const {cols,rows,bounds:[w,n]}=grid,cell=(x,z)=>{const i=Math.floor(x-w),j=Math.floor(z-n);return i<0 || j<0 || i>=cols || j>=rows?-1:j*cols+i;};
-  const wide=new Float32Array(cols*rows),thin=new Float32Array(cols*rows),many=new Uint8Array(cols*rows),mown=new Float32Array(cols*rows),far=new Float32Array(cols*rows),free=new Float32Array(cols*rows),laser=tile.lidar?.vehicles?.brush?tile.lidar.vehicles:null;
+  const wide=new Float32Array(cols*rows),thin=new Float32Array(cols*rows),many=new Uint8Array(cols*rows),mown=new Float32Array(cols*rows),bar=new Float32Array(cols*rows),far=new Float32Array(cols*rows),free=new Float32Array(cols*rows),laser=tile.lidar?.vehicles?.brush?tile.lidar.vehicles:null;
   let any=false;
   for (const e of tile.network?.edges ?? []) {
     if (e.curbed || e.bridge || e.tunnel || e.foot || !(USUAL[e.cls]>0) || !(e.points?.length>1)) continue;
@@ -77,7 +78,7 @@ export function readVerge(tile,{grid,green},road) {
       for (;left<l;left+=STEP) if (gone+left>=from && gone+left<=long-to) places.push([ax+dx*left/l,az+dz*left/l,-dz/l,dx/l]);
       left-=l;gone+=l;
     }
-    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,arid=Boolean(tile.region?.arid),keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0;
+    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,arid=Boolean(tile.region?.arid),minor=e.surface==='gravel' || /^(residential|unclassified|living_street)$/.test(e.cls),keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0;
     for (const side of [1,-1]) {
       const found=places.map(([x,z,nx,nz])=>{
         if (cell(x,z)<0) return null;
@@ -111,17 +112,18 @@ export function readVerge(tile,{grid,green},road) {
         if (loose) width=Math.max(width,Math.min(2.4,.8*(h.shoulderR ?? 1.2)));
         // (From Texas to Dakota the turf is straw by August and tells nothing.)
         if (seen.wide!=null && !(sward && tile.region?.lon<-94)) width=dry>1?Math.min(4,.5*width+.55*seen.wide):Math.min(1.4,.7*width+.35*seen.wide);
-        // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
-        // has been this year the grass stands from the grit.
-        const mow=4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78);
         // Two metres of it anywhere: what stands nearer is cut by whoever keeps the road.
-        const clear=Math.max(1.6,Math.max(clearStrip(low,high) ?? CLEAR[e.cls]*(.85+.3*pull),width+.4));
+        const met=clearStrip(low,high),clear=Math.max(1.6,Math.max(met ?? CLEAR[e.cls]*(.85+.3*pull),width+.4));
+        // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
+        // has been this year the grass stands from the grit. It keeps two steps off a thicket; along a gravel or back road, and here
+        // and there on others, it leaves the whole strip before one, and the grass stands from the grit to the stems.
+        const usual=4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78),mow=Math.min(usual,met!=null && met<OUT-2?minor?.3:Math.max(.3,met-1.6-4*ramp(slow(X,Z,60,293+side),.45,.8)):Infinity);
         any=true;
         for (let t=-STEP/2+.5;t<STEP/2;t++) for (let o=-.5;o<OUT;o+=.7) {
           const k=cell(x+nz*t+nx*(here.edge+o)*side,z-nx*t+nz*(here.edge+o)*side);
           if (k<0 || many[k]>250) continue;
           const v=seen.green[Math.max(0,Math.min(OUT-1,Math.round(o)))],poor=v===v?1-ramp(v,.34,.92):.75*Math.exp(-Math.max(0,o-width)/2.2);
-          wide[k]+=width;thin[k]+=poor;free[k]+=clear;mown[k]+=mow;far[k]+=sward?keep:0;many[k]++;
+          wide[k]+=width;thin[k]+=poor;free[k]+=clear;mown[k]+=mow;bar[k]+=usual;far[k]+=sward?keep:0;many[k]++;
         }
       });
     }
@@ -129,9 +131,9 @@ export function readVerge(tile,{grid,green},road) {
   if (!any) return null;
   // A cell no ray went through takes its neighbours'.
   for (let k=cols+1;k<many.length-cols-1;k++) if (!many[k] && road.data[k]>0 && road.data[k]<OUT) {
-    let a=0,b=0,f=0,m=0,g=0,c=0;
-    for (const q of [k-1,k+1,k-cols,k+cols]) if (many[q] && many[q]<255) {a+=wide[q]/many[q];b+=thin[q]/many[q];f+=free[q]/many[q];m+=mown[q]/many[q];g+=far[q]/many[q];c++;}
-    if (c>1) {wide[k]=a/c*255;thin[k]=b/c*255;free[k]=f/c*255;mown[k]=m/c*255;far[k]=g/c*255;many[k]=255;}
+    let a=0,b=0,f=0,m=0,u=0,g=0,c=0;
+    for (const q of [k-1,k+1,k-cols,k+cols]) if (many[q] && many[q]<255) {a+=wide[q]/many[q];b+=thin[q]/many[q];f+=free[q]/many[q];m+=mown[q]/many[q];u+=bar[q]/many[q];g+=far[q]/many[q];c++;}
+    if (c>1) {wide[k]=a/c*255;thin[k]=b/c*255;free[k]=f/c*255;mown[k]=m/c*255;bar[k]=u/c*255;far[k]=g/c*255;many[k]=255;}
   }
-  return {at(x,z) {const k=cell(x,z);return k<0 || !many[k]?null:{wide:wide[k]/many[k],thin:thin[k]/many[k],clear:free[k]/many[k],mow:mown[k]/many[k],keep:far[k]/many[k],d:road.data[k]};}};
+  return {at(x,z) {const k=cell(x,z);return k<0 || !many[k]?null:{wide:wide[k]/many[k],thin:thin[k]/many[k],clear:free[k]/many[k],mow:mown[k]/many[k],usual:bar[k]/many[k],keep:far[k]/many[k],d:road.data[k]};}};
 }

@@ -12,8 +12,9 @@ import {fixedOf} from '../../core/fixed.js';
 import {anchorOf} from '../../core/anchor.js';
 import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
-import {atWoodEdge,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
+import {atWoodEdge,beamsAt,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
+import {viewsOf} from './views.js';
 import {woodsAt} from './woods.js';
 import {CLASS,wander} from '../ground/cover.js';
 
@@ -43,7 +44,11 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
     }
     // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js); its line wanders as cover.js draws it.
     const strip=CUT.has(piece)?tile.verge?.at(x,z):null;
-    if (strip?.keep>0 && strip.d+wander(...fixedOf(x,z,tile.origin))<strip.mow+.4) return;
+    if (strip?.keep>0) {
+      const at=fixedOf(x,z,tile.origin),d=strip.d+wander(...at);
+      // Where only a thicket keeps the mower away the grass is one closed stand to the hip: of the stalks over it one in four.
+      if (d<strip.mow+.4 || !o.foot && d<strip.usual+.4 && hashPoint(...at,307)/2**32>.25) return;
+    }
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
@@ -62,8 +67,11 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
   meadow(tile,observations,put);
   wayside(tile,observations,put);
   fenceRow(tile,observations,put);
+  thickets(tile,observations,pieces,put);
   if (aridity(tile,tile.bounds)!==false || tile.region.biome==='california') desertFloor(tile,observations,put);
-  return pieces;
+  // Where the grass at the foot of a thicket stands to the hip (ground-marks.js, markFoot) no single tuft stands out of it.
+  const foot=pieces.filter(p=>p.foot),near=foot.length && new Near(foot);
+  return near?pieces.filter(p=>!/^(seedgrass|bunchgrass)$/.test(p.piece) || !near.some(p.x,p.z,(q,d)=>d<3.2)):pieces;
 }
 
 // Bushes that stand free in a yard, by climate; the wild ones of open country.
@@ -187,6 +195,60 @@ function understory(tile,{site,canopy},put) {
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86,...(rain?{green:piece==='fern' || piece==='shrub'}:{wild:piece==='shrub'})});
   },anchorOf(tile.origin));
   woodEdge(tile,{site,canopy},dry,put);
+}
+
+// Where the laser met brush, brush stands: the thicket on a road bank, the hedge birds have sown along a fence, young growth before a wood. It is
+// closed from the grass up, as high as it was measured, with single shoots over it, and ends where the beams reach the ground. (In twenty-nine
+// photographs of country roads from Maine to Washington 23 of the 28 sides with trees were closed so, and beside open fields the laser met none.)
+// Only its face is ever seen: two rows of stems, a third standing over them, and behind those a few wide dark bodies that let no light through.
+const MET=.06,OPEN=.08,ROUND=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]),ROWS=[1.5,3,4.8],LOW=1.2,GAPS=[1.75,2.1,2.8,4.4],SEEN=32;
+function thickets(tile,{site,canopy,crowns,sprung=[]},placed,put) {
+  const {region}=tile,cells=tile.lidar?.vehicles;
+  if (!cells?.high || aridity(tile,tile.bounds)===true) return;
+  const beams=beamsAt(cells),seen=brushSeen(cells),kinds=edgeKinds(region),mown=mownOf(tile.vectors,tile.bounds),looked=viewsOf(tile.vectors,tile.bounds),high=region.lon<-102 && !rainy(region),dull=random=>{const v=.72+.18*random();return [v*1.03,v*.98,v*.9];};
+  const near=new Near(placed.filter(p=>FORM_SIZE[p.piece]?.[0]>=1.2).map(p=>({x:p.x,z:p.z,r:FORM_SIZE[p.piece][1]*p.sx*.7}))),trees=new Near(crowns.filter(c=>!c.low)),young=new Near(sprung);
+  const tall=thorny(region)?[['thornbrush',1]]:region.biome==='california'?[['privet',3],['thicket',2]]:high?[['thicket',3],['whips',2],['shrub',1]]:rainy(region)?[['redshoots',2],['mantle',2],['whips',1]]:[['mantle',3],['redshoots',2],['whips',2.4],['thicket',2],['vine',.5]];
+  const middling=thorny(region)?[['thornbrush',1]]:region.biome==='california'?[['privet',3],['sagebrush',1]]:high?[['shrub',3],['thicket',2],['whips',1]]:rainy(region)?[['bramble',4],['thicket',2],['privet',1]]:[['thicket',5],['whips',1.5],['sumac',.8],['sapling',1],['shrub',1.4],['greenbrier',.8]];
+  const foot=high?[['bunchgrass',2],['sagebrush',1]]:[['goldenrod',3],['chicory',.6]];
+  // Far from any road it is a colour on a slope: wider pieces, and nothing behind the face.
+  const about=new Set(),cell=(x,z)=>Math.floor(x/SEEN)*8192+Math.floor(z/SEEN);
+  for (const e of tile.network?.edges ?? []) if (!e.foot) for (let i=1;i<(e.points?.length ?? 0);i++) {
+    const [ax,az]=e.points[i-1],[bx,bz]=e.points[i],n=Math.ceil(Math.hypot(bx-ax,bz-az)/SEEN) || 1;
+    for (let k=0;k<=n;k++) for (let a=-1;a<2;a++) for (let b=-1;b<2;b++) about.add(cell(ax+(bx-ax)*k/n+a*SEEN,az+(bz-az)*k/n+b*SEEN));
+  }
+  /** Metres high the brush stands at a point; 0 where there is none, null where nobody knows. */
+  const brush=(x,z)=>{
+    const met=beams(x,z,1),sapling=young.nearest(x,z,5);
+    if (sapling && Math.hypot(sapling.x-x,sapling.z-z)<sapling.radius) return sapling.height;
+    if (!met) return null;
+    if (!(met.brush/(met.bare+met.brush || 1)>=MET) || !(seen(x,z)>.3)) return 0;
+    // Beneath a tree the floor of a wood, its edge or a yard is planted by others.
+    return met.high>.3 || met.high>.1 && trees.some(x,z,(c,d)=>d<c.radius*.9)?null:Math.max(1.2,met.mass || 2);
+  };
+  const open=(x,z)=>{const q=beams(x,z,1);return q && q.brush+q.high<OPEN && !young.some(x,z,(c,d)=>d<c.radius);};
+  lattice(tile.bounds,1.15,89,(x,z,random)=>{
+    const h=brush(x,z);
+    if (h===null || mown?.home(x,z)>0 || mown?.town(x,z)>.4 && site.roofAt(x,z)<20 || looked(x,z) || site.lawnAt?.(x,z) || site.cropAt(x,z) || site.cutAt?.(x,z) || site.roofAt(x,z)<8 || tile.rock?.bare(x,z)>.3) return;
+    const side=tile.verge?.at(x,z),roll=random(),close=about.has(cell(x,z));
+    if (!h) {
+      // At the foot of it weeds stand uncut to the hip, in grass as high (its blades: ground-marks.js, markFoot).
+      if (roll>.08 || !close || !ROUND.some(([a,b])=>brush(x+a*1.7,z+b*1.7)>0) || side && side.d<side.wide+.3 || !site.free(x,z,.4,1)) return;
+      const up=.8+.55*random();
+      put(weighted(random,foot),x,z,{yaw:random()*6.28,sx:up*1.25,sy:up*(.85+.4*random()),sz:up*1.25,shade:.74+.2*random()});
+      return;
+    }
+    let row=ROWS.findIndex(r=>ROUND.some(([a,b])=>open(x+a*r,z+b*r)));
+    if (row<0) row=3;
+    if (row===3 && !close) return;
+    const low=!row && roll<.36,body=row>1 && !(row===2 && roll<.35),piece=low?weighted(random,kinds.skirt(patches(tile,x,z,9,293),false)):body && !thorny(region)?'thicket':weighted(random,h>3.6?tall:middling),[H,R]=FORM_SIZE[piece];
+    // The mass runs at the height most beams met, the back of it over the front; one in six is a shoot that stands out over it.
+    const up=low?Math.min(h*.8/H,.7+.6*random()):Math.min(piece==='sapling'?1.1:9,h/H*(body?.8+.25*random():.66+.34*random()+(random()<.17?.35:0))),full=low?up:body?(row>2?1.8:1.4)+.4*random():Math.max(.85,Math.min(1.5,up*(1+.4*random()))),gap=(low?LOW:GAPS[row])*(close?1:1.5);
+    // Before the paving it is narrower and stands back a step: no frond hangs over a road that is driven, and the grass is seen.
+    const wide=side?Math.min(full,(side.d-Math.max(1.2,side.wide))/R):full;
+    if (wide<full*.45 || !site.free(x,z,Math.min(1.2,R*wide*.5),1) || near.some(x,z,(p,d)=>d<Math.max(gap,p.gap ?? p.r))) return;
+    near.add({x,z,r:R*wide*.45,gap:low?LOW*.8:Math.min(gap,1.6)});
+    put(piece,x,z,{yaw:random()*6.28,sx:wide*(.9+.25*random()),sy:up,sz:wide*(.9+.25*random()),shade:body?.5+.12*random():.82+.22*random(),tint:dull(random),foot:row<2 && close,...(piece!=='shrub'?{}:rainy(region)?{green:true}:{wild:true})});
+  },anchorOf(tile.origin));
 }
 
 // Where kudzu climbs over the edges of the woods: the humid South from the Mississippi to the Carolinas.
