@@ -125,3 +125,13 @@ test('rising mounds keep their geometry bounds after the first shadow or colour 
   assert.ok(g.attributes.position.count && g.boundingSphere.radius>0 && !g.boundingBox.isEmpty());
   mesh.material.dispose();g.dispose();
 });
+test('what a wall was built on stays behind it and under its slope while it stands: nothing shows through a ridge, a corner or its top',()=>{
+  const gable={material:'bldgWall',stride:3,layout:[{name:'position',size:3,type:Float32Array}],count:9,data:new Float32Array([0,0,0,8,0,0,8,3,0, 0,0,0,8,3,0,0,3,0, 0,3,0,8,3,0,4,8,0])};
+  for (const kind of ['wood','brick','concrete','metal','glass']) {
+    const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial(),ruin=new THREE.MeshStandardMaterial(),random=rng(9),h=wreck.add(panels([gable],{cell:1.5,seed:4}),{materialFor:()=>base,ruin,ground:()=>0,random,core:wreck.core[kind],move:c=>({x:c.c[0],z:c.c[2],start:9,vy:0,spin:0})});
+    const p=h.meshes.find(m=>m.name==='fallen stuff').geometry.attributes.position;
+    let out=0;
+    for (let i=0;i<p.count;i++) {const x=p.getX(i),y=p.getY(i),top=y>3?3+5*(1-Math.abs(x-4)/4):8;out=Math.max(out,-x,x-8,-y,y-top,p.getZ(i));}
+    assert.ok(out<.035,kind+' reaches out by '+out);
+  }
+});

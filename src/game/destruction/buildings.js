@@ -137,8 +137,10 @@ export function createBuildings(ctx) {
     if (b.gone) return;
     const cut=yield* shells.cutting(b.tile,b.id,hole.solids);
     if (b.gone) return;
-    cut.apply();
     const rims=rimsOf(cut.rims,b.round?'metal':b.material,R,{tank:b.round}).piece();
+    yield;
+    if (b.gone) return;
+    cut.apply();
     if (rims.count && b.inner) b.inner.append(rims);
     if (!quiet) {
       yield* fling(b,hole,[...cut.fallen,...cut.inner],hole.n,push);

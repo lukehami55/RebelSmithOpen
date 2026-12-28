@@ -275,7 +275,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
-    const keys=core?new Set(clusters.map(c=>c.key)):null;
+    const keys=core?new Map(clusters.map(c=>[c.key,c])):null;
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
@@ -437,6 +437,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const [l,w,t]=c.axes;
     for (const [a,b,d,hl,hw,ht,col] of c.loose.boxes) box(o,c.c[0]+l[0]*a+w[0]*b+t[0]*d,c.c[1]+l[1]*a+w[1]*b+t[1]*d,c.c[2]+l[2]*a+w[2]*b+t[2]*d,l,w,t,hl,hw,ht,col,k);
   }
+  const FACE=/Wall|Roof|Facade/;
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
   function back(c,k,core,o,random,keys) {
     const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map();
@@ -445,7 +446,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const q=near?v=>{const k=((Math.round(v[0]*30)-x0+65536)*131072+Math.round(v[1]*30)-y0+65536)*131072+Math.round(v[2]*30)-z0+65536;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;}
       :v=>{const k=`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;};
     const shade=.8+random()*.35,rim=spec.rim.map(v=>v*shade),inner=spec.back.map(v=>v*shade);
-    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,FACE=/Wall|Roof|Facade/,lean=Math.min(.05,h*.4);let last=null,wall=false;
+    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,lean=Math.min(.02,h*.25);let last=null,wall=false;
     for (const [piece,tri] of c.tris) {
       if (piece!==last) {last=piece;wall=FACE.test(piece.material);}
       if (!wall) continue;
@@ -475,22 +476,46 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     // The panel's own size, without what is fixed to it.
     const U=c.face.u,V=c.face.v,lim=[Infinity,-Infinity,Infinity,-Infinity];
     for (const [piece,tri] of c.tris) if (piece===last?wall:FACE.test(piece.material)) for (const p of tri) {const a=(p[0]-c.c[0])*U[0]+(p[1]-c.c[1])*U[1]+(p[2]-c.c[2])*U[2],b=(p[0]-c.c[0])*V[0]+(p[1]-c.c[1])*V[1]+(p[2]-c.c[2])*V[2];lim[0]=Math.min(lim[0],a);lim[1]=Math.max(lim[1],a);lim[2]=Math.min(lim[2],b);lim[3]=Math.max(lim[3],b);}
-    const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2,mv=(lim[2]+lim[3])/2;
+    const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2;
+    const mid=a=>c.c[0]*a[0]+c.c[1]*a[1]+c.c[2]*a[2];
     if (spec.ribs && hv>.2) for (let s=-hu+random()*spec.ribs;s<hu;s+=spec.ribs) {
       if (random()<.5) continue;
       // Clear of the panel's ends by its own depth and more: at a ridge or a corner it would show through the other face while all still stands.
-      const free=(h+spec.rib[1])*1.6,len=Math.min(hv*(.45+random()*.45),hv-free),shift=(random()*2-1)*Math.min((hv-len)*.9,hv-free-len),q=mu+s,w=mv+shift,e=h+spec.rib[1]*.5;
-      if (len<.08 || Math.abs(s)>hu-free) continue;
+      // It runs no higher or lower than the panel does there: a gable's is a slope.
+      const free=(h+spec.rib[1])*1.6,q=mu+s,e=h+spec.rib[1]*.5;
+      const [lo,hi]=upAt(c,U,V,q+mid(U)).map(v=>v-mid(V));
+      const half=(hi-lo)/2,len=Math.min(half*(.45+random()*.45),half-free),w=(lo+hi)/2+(random()*2-1)*Math.min((half-len)*.9,half-free-len);
+      if (!(len>.08) || Math.abs(s)>hu-free) continue;
       box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
     }
     // Bars reach on into the next panel of the same wall. Where there is none (its top, a corner, the end of a floor) they would stick out of it as it stands.
-    const [,face,col,row]=spec.bars && /^(.*):(-?\d+):(-?\d+)$/.exec(c.key) || [],goes=side=>[0,-1,1].some(i=>keys.has(`${face}:${+col+i}:${+row+side}`));
-    if (spec.bars && row!==undefined && hu>.12) for (let j=0;j<3;j++) {
-      const s=(random()-.5)*2*(hu-.03),up=random()<.5?1:-1,side=goes(up)?up:-up;
-      if (!goes(side)) break;
-      const q=mu+s,w=mv+hv*side,e=h*.5;
-      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,.12+random()*.28,.008,[.2,.1,.065],k);
+    const [,name,col,row]=spec.bars && /^(.*):(-?\d+):(-?\d+)$/.exec(c.key) || [];
+    if (row!==undefined && hu>.12) for (let j=0;j<3;j++) {
+      const s=(random()-.5)*2*(hu-.05),up=random()<.5?1:-1,want=.12+random()*.28,q=mu+s,e=h*.5,u=q+mid(U),own=upAt(c,U,V,u);
+      for (const side of [up,-up]) {
+        const end=side>0?own[1]:own[0];
+        let len=0;
+        for (const i of [0,-1,1]) {
+          const t=keys.get(`${name}:${+col+i}:${+row+side}`),[lo,hi]=t?.c?upAt(t,U,V,u):[1,0];
+          if (hi>lo && Math.abs((side>0?lo:hi)-end)<.02) len=Math.min(want,own[1]-own[0]-.04,hi-lo-.04);
+        }
+        if (!(len>.05)) continue;
+        const w=end-mid(V);
+        box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,len,.008,[.2,.1,.065],k);
+        break;
+      }
     }
+  }
+  /** From where to where a panel reaches along V at a place u along U. */
+  function upAt(c,U,V,u) {
+    let lo=Infinity,hi=-Infinity;
+    for (const [piece,tri] of c.tris) if (FACE.test(piece.material)) for (let k=0;k<3;k++) {
+      const p=tri[k],r=tri[(k+1)%3],a=p[0]*U[0]+p[1]*U[1]+p[2]*U[2],b=r[0]*U[0]+r[1]*U[1]+r[2]*U[2];
+      if ((a<=u)===(b<=u)) continue;
+      const t=(u-a)/(b-a),v=(p[0]*V[0]+p[1]*V[1]+p[2]*V[2])*(1-t)+(r[0]*V[0]+r[1]*V[1]+r[2]*V[2])*t;
+      if (v<lo) lo=v;if (v>hi) hi=v;
+    }
+    return [lo,hi];
   }
 
   /** Stand-ins for every look a fallen piece can have, moving and still, casting and not: compiled before they are needed. */
