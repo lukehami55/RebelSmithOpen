@@ -1,4 +1,5 @@
 import {inside} from './poly.js';
+import {fold} from '../brands/names.js';
 
 // Only the primary trade votes. An office supplying restaurants or a
 // clinic with a pharmacy category further up its taxonomy is not a shop.
@@ -35,4 +36,42 @@ export function provesRow(r,tenants) {
   if (votes.length<2 || votes.length*2<=tenants.length || !votes.some(t=>t.place.confidence>=.9)) return false;
   const span=Math.max(10,r.f.len*.23);
   return votes.some((a,i)=>votes.some((b,j)=>j<i && Math.hypot(a.x-b.x,a.z-b.z)>=span));
+}
+
+// A second business at the same address can be a concession. A coffee
+// counter, pharmacy or photo desk does not require another street door.
+const COUNTER=/coffee|cafe|pharmacy|optical|optician|optomet|vision|bank|financial|photo|food_court|kiosk|fireworks/;
+const MARKET=/^(supermarket|grocery_store|department_store|superstore|warehouse_store)$/;
+function counter(anchor,t) {
+  const c=t.place.category;
+  return t.place.id!==anchor.place.id && (COUNTER.test(c) ||
+    MARKET.test(anchor.place.category) && (FOOD.test(c) || c==='convenience_store'));
+}
+export function keepAnchor(r,tenants,points) {
+  const anchor=r.biz?.anchor;
+  if (!anchor?.place || !(r.kind==='bigbox' || r.kind==='pad' || MARKET.test(anchor.place.category))) return false;
+  const within=t=>inside(t.x,t.z,r.b.outer) && !r.b.holes?.some(h=>inside(t.x,t.z,h));
+  const shops=tenants.filter(t=>walkIn(t.place) && t.place.confidence>=.7 && within(t) && !counter(anchor,t));
+  // Require separate positions as well as names. A pair alone can be
+  // successive occupiers of one pad or box. Ask the other map for both.
+  const distinct=[];
+  for (const t of shops) if (!distinct.some(q=>q.text===t.text || Math.hypot(t.x-q.x,t.z-q.z)<4)) distinct.push(t);
+  if (distinct.length<2) return true;
+  const large=r.f.area>2000 && MARKET.test(anchor.place.category);
+  if (distinct.length>=3 && !large && r.kind!=='pad') return false;
+  const pins=[];
+  for (const t of distinct) {
+    const key=fold(t.place.name);
+    const m=key && points?.find(q=>fold(q.name)===key && within(q));
+    if (m && !pins.some(q=>Math.hypot(m.x-q.x,m.z-q.z)<8)) pins.push(m);
+  }
+  if (pins.length>=2) return false;
+  // Several labels for departments inside one mapped store are still
+  // one store. Preserve a lone confirmed anchor on a large footprint.
+  return distinct.length<3 || r.kind==='pad' ||
+    large && pins.length===1 && fold(pins[0].name)===fold(anchor.place.name);
+}
+
+export function withoutCounters(biz) {
+  return {...biz,tenants:biz.tenants.filter(t=>!counter(biz.anchor,t))};
 }

@@ -23,7 +23,7 @@ import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
-import {rowShell,provesRow} from './row-evidence.js';
+import {rowShell,provesRow,keepAnchor,withoutCounters} from './row-evidence.js';
 import {confirmShops} from './confirmed-shops.js';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
 import {fold,sameBusiness,signText,unfit} from '../brands/names.js';
@@ -282,6 +282,10 @@ export function planBuildings(tile) {
   // block-wide decisions, before designing doors or house forms.
   for (const [r,biz] of rowsOfShops) {
     if (!rowShell(r) || r.biz?.fuel || r.biz?.storefront) continue;
+    if (keepAnchor(r,biz.tenants,tile.vectors.shopPoints)) {
+      r.biz=withoutCounters(r.biz);
+      continue;
+    }
     r.kind='strip';
     r.biz=biz;
   }
