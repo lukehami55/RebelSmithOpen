@@ -47,8 +47,8 @@ const rain=scene=>cards(scene,'rain',DROPS,/* glsl */`
   ${LIT}
   void main(){
     float fall=8.+4.*seed.w;
-    // A quarter of it close by, each drop to be seen; the rest is what the eye makes a grey fall of, as far as the next houses.
-    float near=step(fract(seed.y*29.),.25);
+    // Two fifths of it close by, each drop to be seen; the rest is what the eye makes a grey fall of, as far as the next houses.
+    float near=step(fract(seed.y*29.),.4);
     vec3 box=mix(vec3(64.,30.,64.),vec3(22.,16.,22.),near),rel=mod(seed.xyz*box+vec3(drift.x,-fall*uTime,drift.y)-cameraPosition,box)-box*.5;
     float d=length(rel);
     opacity=step(seed.w*.35+fract(seed.x*71.)*.65,uRain)*smoothstep(.65,2.4,d)*(1.-smoothstep(box.x*.3,box.x*.49,d))*(1.-smoothstep(box.y*.36,box.y*.49,abs(rel.y)));
@@ -64,13 +64,13 @@ const rain=scene=>cards(scene,'rain',DROPS,/* glsl */`
     opacity*=mix(.35,.8,fract(seed.y*37.))*min(1.,.0058/wide);
     v.xy+=side*position.x*wide*2.;
     streak=uv*2.-1.;
-    tone=about+lampsAt(p)*1.6;
+    tone=about*1.12+lampsAt(p)*.95;
     gl_Position=projectionMatrix*vec4(v,1.);
   }`,/* glsl */`
   varying float opacity;varying vec2 streak;varying vec3 tone;
   void main(){
     float a=opacity*(1.-abs(streak.x))*(1.-streak.y*streak.y);
-    gl_FragColor=vec4(tone,a*.62);
+    gl_FragColor=vec4(tone,a*.7);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`);

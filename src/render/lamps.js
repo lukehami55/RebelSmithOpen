@@ -117,7 +117,7 @@ export function createLamps({scene,instancer,world,renderer,sky=null}) {
         vBig=uVeil.x>0.?1.+(3.6+far*.012)*(.4+.6*uVeil.x)/s:1.;if(aimed<.5) vUv.y=-abs(vUv.y);
         m.xy+=position.xy*2.*s*vBig;gl_Position=projectionMatrix*m;
       }`,
-    fragmentShader:`varying vec2 vUv;varying vec3 vTone,vHalo;varying float vCore,vBig;void main(){float w=length(vUv),d=w*vBig;if (w>1.) discard;float k=max(0.,1.-d);vec3 c=vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5);if(vBig>1.) c+=vHalo*(1.-w)*(1.-w)*(.05/(w+.07))*mix(1.25,.45,smoothstep(-.6,.35,vUv.y/(w+.05)));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`});
+    fragmentShader:`varying vec2 vUv;varying vec3 vTone,vHalo;varying float vCore,vBig;void main(){float w=length(vUv),d=w*vBig;if (w>1.) discard;float k=max(0.,1.-d);vec3 c=vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5);if(vBig>1.) c+=vHalo*(1.-w)*(1.-w)*(.075/(w+.06))*mix(1.25,.45,smoothstep(-.6,.35,vUv.y/(w+.05)));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`});
   const glow=new THREE.Mesh(geometry,material);
   Object.assign(glow,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:5,visible:false,name:'lamp glow'});
   scene.add(glow);

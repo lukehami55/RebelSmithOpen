@@ -107,8 +107,8 @@ float sNoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
 float stormFolds(vec3 d,vec2 drift){
   vec2 q=d.xz/(max(d.y,0.)+.17)*mat2(.86,.5,-.32,.55)*1.25+drift;
   vec2 w=vec2(sNoise(q*.8+7.),sNoise(q*.8+31.))-.5;
-  float f=sNoise(q*.62+w*1.7)*.5+sNoise(q*1.6+w*2.6)*.27+sNoise(q*3.9+w*3.4)*.15+sNoise(q*9.1+w*4.)*.08;
-  return smoothstep(.24,.76,f);
+  float f=sNoise(q*.62+w*1.9)*.44+sNoise(q*1.6+w*3.)*.26+sNoise(q*3.9+w*4.6)*.16+sNoise(q*9.1+w*7.)*.09+sNoise(q*21.+w*9.)*.05;
+  return smoothstep(.27,.72,f);
 }
 vec3 skyColour(vec3 d){
   float a=(atan(d.z,d.x)-turn)*mirror,up=max(d.y,.004);
@@ -143,7 +143,7 @@ vec3 skyColour(vec3 d){
   c=mix(c,air,thin*cloud*(1.-aureole));
   // A front's own ceiling: grey, and darkest where its cloud is thickest.
   vec3 roof=ceiling*(.58+.28*body+.12*rise);
-  if (front>0.) roof=mix(roof,ceiling*vec3(.93,.98,1.05)*mix(.36,.98,stormFolds(d,mist.yz))*mix(1.,.84,smoothstep(.05,.6,up)),front);
+  if (front>0.) roof=mix(roof,ceiling*vec3(.93,.98,1.05)*mix(.3,.88,stormFolds(d,mist.yz))*mix(1.,.84,smoothstep(.05,.6,up)),front);
   c=mix(c,roof,cover);
   // The same air the distance is drawn through (chunks.js), so the country ends in the sky it stands before.
   vec3 haze=mix(mix(lowAway,lowToward,t*t),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
@@ -485,7 +485,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         band[0]=band[0].map((v,k)=>v*(1+[-.05,.01,.04][k]*day*(1-cover)));
         band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day*(1-cover)));
       }
-      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling.map(w=>w*(1-.2*front*front)),cover);
+      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling.map(w=>w*(1-.3*front*front)),cover);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
       scene.fog?.color.setRGB(...low[0]);
       carrier.color.setRGB(...low[1]);

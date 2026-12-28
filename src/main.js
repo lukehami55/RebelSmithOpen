@@ -735,7 +735,7 @@ function step(now) {
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
   // While a picked season's shaders are linked the picture holds (pickSeason).
-  if (!seasonLoad && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null) || free.on)) draw();
+  if (!seasonLoad && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || weather.awake) || free.on)) draw();
   if (state==='settle') settle(dt);
 }
 function draw() {

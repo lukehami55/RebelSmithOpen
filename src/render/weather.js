@@ -111,6 +111,8 @@ export function createWeather({scene,world,camera,relight,sky=null,view=null,pla
   }
   return {
     fall,lightning,
+    /** Something of it moves: rain, a change on its way. */
+    get awake() {return awake || !!sky?.turning;},
     /** '' the place's own day, or one of WEATHERS. */
     set(mode,instant=false) {state.mode=GOALS[mode]?mode:'';awake=true;if (instant) update(0,true);},
     /** The season or the place has changed under it: what falls and what lies follow. */
