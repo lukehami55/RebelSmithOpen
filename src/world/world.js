@@ -18,6 +18,7 @@ import {UNSHOWN} from './arrival.js';
 import {blockOf,chooseWorker,etaTo,gapTo,installingKeys,nextSheet,overfull,rememberRecent,restAfter,sched,scoutSquares,sideWait,wantedTiles,worstJob} from './scheduler.js';
 import {gapToAnchors,Shelf,STAND,tilesAbout} from './anchors.js';
 import {GenerationPool} from './generation.js';
+import {crewOf,helpersOf,rehearsersOf} from './crew.js';
 import {roadAhead} from './road-ahead.js';
 import {StreamStats,coverage} from './stream-stats.js';
 import {syncMoorings} from '../render/water-occupancy.js';
@@ -85,15 +86,18 @@ export class World {
     this.netTries=0;
     this.startNet();
     const cores=navigator.hardwareConcurrency || 4;
-    // Six keep ahead of the fastest flight as well as eight did (tools/look/route.mjs), and each holds a quarter of a gigabyte.
     if (typeof __TILE_VERSION__==='string' && __TILE_VERSION__) {
       try {this.writer=new Worker(new URL('./tile-writer.js',import.meta.url),{type:'module'});}
       catch { /* a cache is optional */ }
     }
     this.generation=new GenerationPool({net:this.net,receive:(data,slot)=>this.receive(data,slot),
-      tiles:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),
+      tiles:this.crew || crewOf(cores,navigator.deviceMemory),
       distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
-    this.workers=this.generation.tiles;
+    this.workers=this.generation.tiles; // these, and behind them those that only help while the player waits (help())
+    this.core=this.workers.length;
+    this.helpers=this.helpers ?? (this.crew?0:helpersOf(cores,navigator.deviceMemory,this.core));
+    this.missed=0; // tiles of this arrival that were not on the disk
+    this.helped=false;
     this.distance=this.generation.distance;
     this.scoutWorker=this.generation.scout;
     this.scouts=this.generation.scouts;
@@ -176,6 +180,10 @@ export class World {
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
     this.schoolCells=new SchoolCells(assetBase);
     const settings={type:'reset',assetBase,visit,schoolEpoch:this.epoch,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
+    this.generation.dismiss(true);
+    this.settings=settings;
+    this.missed=0;
+    this.helped=false;
     for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage(settings);
     this.net.postMessage({type:'open',origin});
     this.homes.clear();
@@ -202,6 +210,11 @@ export class World {
     this.wantedAt.clear();
   }
 
+  /** The page is made and nobody has said where to: the tile workers warm to their work (rehearsal.js). */
+  async rehearse(always=false) {
+    const battery=always?null:await navigator.getBattery?.().catch(()=>null),count=rehearsersOf(navigator.hardwareConcurrency || 4,this.workers.length,battery);
+    if (count && !this.origin) this.generation.rehearse(count);
+  }
   /** Opened before the page can take tiles in (its textures are still being read): the first are asked for, and wait in the queue. */
   begin(origin,options) {
     this.open(origin,options);
@@ -297,6 +310,20 @@ export class World {
     }
     return this.firsts;
   }
+  /** More hands while the loading screen is up and more tiles have to be made than there are workers; they go as soon as nobody waits. */
+  help(held,only) {
+    if (held && !this.helped && this.missed>=this.core) {
+      let left=0;
+      for (const key of only) if (!this.tiles.has(key) && !/build|done/.test(this.pending.get(key)?.stage)) left++;
+      const count=Math.min(this.helpers,left-this.core);
+      if (count>0) {this.helped=true;this.told=null;this.generation.enlist(count,[this.settings]);}
+    }
+    if (held || !(this.workers.length>this.core)) return;
+    // A tile being built is finished; what has not begun goes to those that stay.
+    for (const p of [...this.pending.values()]) if (p.worker>=this.core && !/build|done/.test(p.stage)) this.cancel(p,'helper goes');
+    this.leaving=this.leaving.filter(l=>l.worker<this.core || void this.workers[l.worker]?.postMessage({type:'cancel',key:l.key}));
+    this.generation.dismiss();
+  }
   plan(player,here=player) {
     const {x,z}=player,{list,beyond}=wantedTiles(player,this.radius,this.latency),keep=this.radius+TILE*1.2,now=performance.now(),anchors=this.anchors;
     // The ground about a place left behind is made again when nothing else is wanted, should it ever have gone.
@@ -339,6 +366,7 @@ export class World {
     // All that the line and the workers can do is done for the tiles the player waits for, until the last of these is made
     // and the far country of the first view stands.
     const held=only && (this.patching || this.owed);
+    if (this.helpers) this.help(held,only);
     if (held) for (const p of [...this.pending.values()]) if (!only.has(p.key) && !/build|done/.test(p.stage)) this.cancel(p,'not awaited',player);
     // Only what the player waits for is under way now: spread evenly, before its sources are here.
     if (!held) this.moved=null;
@@ -353,9 +381,9 @@ export class World {
       const fail=this.failed.get(t.key);
       return !fail || now-fail.at>restAfter(fail.count);
     });
-    const loads=this.workers.map(()=>0),most=held?Math.max(this.depth,Math.ceil(only.size/this.workers.length)):this.depth; // all the awaited may ask at once
+    const loads=this.workers.map((_,i)=>!held && i>=this.core?Infinity:0),most=held?Math.max(this.depth,Math.ceil(only.size/this.workers.length)):this.depth; // all the awaited may ask at once
     const installing=installingKeys(this.queue,this.quick,most*loads.length);
-    for (const p of this.pending.values()) if (p.worker>=0 && !installing?.has(p.key) && (!held || only.has(p.key))) loads[p.worker]++;
+    for (const p of this.pending.values()) if (p.worker>=0 && p.worker<loads.length && !installing?.has(p.key) && (!held || only.has(p.key))) loads[p.worker]++;
     // Workers and the picture share one memory and slow each other: while nothing is wanted within four times the work of a tile,
     // here and now, all of them go at half time (turns.js), with what they already have in hand too.
     let easy=false;
@@ -535,6 +563,7 @@ export class World {
       if (data.type==='failed' && p) {Object.assign(p,{worker,stage:'evidence'});return;}
       this.workers[worker].postMessage({type:'cancel',key:data.key});
     }
+    if (data.missed) this.missed++;
     if (data.type==='stage') {const p=this.pending.get(data.key);if (p) {p.stage=data.stage;p[data.stage]=performance.now();}return;}
     if (data.type==='failed') {
       if ((this.failedLog ??=[]).length<500) this.failedLog.push({key:data.key,at:Math.round(performance.now()),message:String(data.message).slice(0,200)});

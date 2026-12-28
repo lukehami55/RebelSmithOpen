@@ -263,7 +263,7 @@ export class Horizon {
     }
     // Behind the loading screen a tile worker with no tile in hand makes distant patches too, two at a time: the last tiles keep only some
     // of them busy, and the player waits for the near ring as well. In play they are left free for the tiles ahead.
-    const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map(()=>2)],loads=crew.map(()=>0);
+    const {distance,workers=[]}=this.world,crew=quick?[...distance,...workers]:distance,depth=4,most=[...distance.map(()=>depth),...workers.map((_,i)=>i<(this.world.core ?? workers.length)?2:0)],loads=crew.map(()=>0);
     if (quick && workers.length) {
       const made=new Set(this.world.queue.map(packet=>packet.key));
       for (const p of this.world.pending.values()) if (p.worker>=0 && !made.has(p.key)) most[distance.length+p.worker]=0;

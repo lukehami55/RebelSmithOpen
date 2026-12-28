@@ -132,6 +132,22 @@ export class GenerationPool {
     }
   }
   get slots() {return [...this.tiles,...this.distance,...this.scouts];}
+  /** Tile workers more for a while (crew.js). They come last in the list, so that nobody's place in it changes; messages: what the others were told. */
+  enlist(count,messages) {
+    for (let i=0;i<count;i++) {
+      const slot=new Slot(this,'tile'+this.tiles.length);
+      slot.helper=true;
+      this.connect(slot);
+      for (const message of messages) slot.postMessage(message);
+      this.tiles.push(slot);
+    }
+  }
+  /** Those of them that have nothing in hand go, or all of them. */
+  dismiss(all=false) {
+    while (this.tiles.at(-1)?.helper && (all || !this.tiles.at(-1).jobs.size)) this.tiles.pop().terminate();
+  }
+  /** Nobody has asked for a place yet: the tile workers may warm to their work (rehearsal.js). */
+  rehearse(count=this.tiles.length) {for (const slot of this.tiles.slice(0,count)) slot.worker?.postMessage({type:'rehearse'});}
   /** Every tile worker has been started again and again without a word from it: their file does not arrive. */
   get broken() {return this.tiles.every(s=>s.retries>3);}
   /** The player asks for a place, perhaps again: no more waiting between tries. */

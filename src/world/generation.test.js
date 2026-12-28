@@ -241,3 +241,26 @@ test('when the scout is replaced, tile workers that are well are not ended: they
   assert.deepEqual(old.sent.slice(sent).map(m=>m.type),['photos','lidar','canopy','reset','load']);
   assert.ok(other.dead,'one that has never been heard of may hang with the scout');
 });
+
+test('helpers come last, know the visit, finish what they hold and go',()=>{
+  const {pool}=fixture(),[a,b]=pool.tiles,visit={type:'reset',visit:'one'};
+  pool.enlist(2,[visit]);
+  assert.equal(pool.tiles.length,4);
+  assert.deepEqual(pool.tiles.slice(0,2),[a,b]);
+  assert.equal(new Set(pool.tiles.map(s=>s.id)).size,4);
+  const [,,c,d]=pool.tiles,[cw,dw]=[c.worker,d.worker];
+  assert.deepEqual(cw.sent.map(m=>m.type),['net','sched','photos','lidar','canopy','reset']);
+  d.postMessage(load('1,2'));
+  pool.dismiss();
+  assert.equal(pool.tiles.length,4); // the last is still at a tile
+  dw.reply({type:'tile',key:'1,2',epoch:1});
+  pool.dismiss();
+  assert.deepEqual(pool.tiles,[a,b]);
+  assert.ok(cw.dead && dw.dead && !a.worker.dead);
+  pool.dismiss(true);
+  assert.deepEqual(pool.tiles,[a,b]); // those that stay are never sent away
+  pool.enlist(1,[visit]);
+  pool.tiles[2].postMessage(load('3,4'));
+  pool.dismiss(true); // the player left: whatever they hold
+  assert.deepEqual(pool.tiles,[a,b]);
+});

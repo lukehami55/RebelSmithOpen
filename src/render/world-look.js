@@ -26,8 +26,8 @@ import {createRock,createStones} from '../gen/rock/materials.js';
 
 // Worker modules parse while the three independent texture sets load. No
 // survey requests or tile installation until the caller opens the world; begun(world): the place is known already, and may be opened now.
-export async function loadWorld({scene,renderer,base,quality,radius,crew,begun=null}) {
-  const world=new World({scene,renderer,radius,crew});
+export async function loadWorld({scene,renderer,base,quality,radius,crew,helpers,begun=null}) {
+  const world=new World({scene,renderer,radius,crew,helpers});
   if (begun?.(world)) await world.awake();
   world.together=new Together({renderer,scene});
   // What the ground keeps of the tiles about the eye is right before anything of a picture is drawn, wherever that is seen from.

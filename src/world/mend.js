@@ -67,7 +67,7 @@ export class Mender {
     // The last few of a first round may take a minute each; the workers that are done need not wait for them.
     if (w.owed || now<this.rest || this.hand.size+this.jobs.size>=HELD) return;
     const busy=w.pending.size>(w.workers.length>>2) || w.queue.length>0;
-    if (this.jobs.size>=(this.wide?Math.max(1,Math.min(3,w.workers.length-2)):1)) return;
+    if (this.jobs.size>=(this.wide?Math.max(1,Math.min(3,(w.core ?? w.workers.length)-2)):1)) return;
     const next=this.next(now,busy);
     if (next) this.ask(next,now);
   }
@@ -99,7 +99,7 @@ export class Mender {
   ask(tile,now) {
     const w=this.world,used=new Set([...this.jobs.values()].map(j=>j.worker));
     // Not the worker with the block's own sources: it lost them once already, and a fresh one shares the work.
-    let worker=w.workers.length-1;
+    let worker=(w.core ?? w.workers.length)-1;
     while (worker>0 && used.has(worker)) worker--;
     this.known.get(tile).tries++;
     this.count.tried++;

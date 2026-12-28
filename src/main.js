@@ -34,7 +34,7 @@ import {poseOf} from './ui/model.js';
 import {gapTo} from './world/scheduler.js';
 import {regionAt} from './core/region.js';
 import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
-import {crewParam,radiusParam} from './core/query.js';
+import {crewParam,numberParam,radiusParam} from './core/query.js';
 import {createEarly} from './world/early.js';
 import {MapWatch,mapless} from './world/map-outage.js';
 import {cameraAt,entryTiles,guessStart,lookOf,STANDIN} from './world/entry.js';
@@ -158,7 +158,7 @@ else {
 // A linked place is begun while the page still reads its textures and makes its materials: its workers need neither.
 let begun=null;
 const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,
-  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory),begun(world) {
+  radius:radiusParam(params,tier.radius),crew:crewParam(params,navigator.deviceMemory),helpers:qa && params.has('helpers')?numberParam(params,'helpers',0,0,8):undefined,begun(world) {
     if (!wanted || match) return false;
     const frame=frameOf(wanted.lat,wanted.lon);
     begun={place:wanted,origin:frame.origin,home:frame.home,markets:settings.markets==='on'};
@@ -756,6 +756,8 @@ ready=true;
 if (wanted) open(wanted);
 if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned back meanwhile: what was begun is dropped
 early.ready();
+// For the tools, ?rehearse=0: not at all, =1: on a battery too; ?helpers=0 to 8 above: that many workers more while loading.
+if (!wanted && !(qa && params.get('rehearse')==='0')) world.rehearse(qa && params.get('rehearse')==='1');
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
   draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},

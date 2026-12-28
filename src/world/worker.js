@@ -86,6 +86,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
       postMessage(packet,transferables([packet.meshes,packet.instances,packet.index,packet.solid,packet.cover]));
       return;
     }
+    // This visit is not one that comes from the disk.
+    if (arriving) postMessage({type:'stage',epoch,key,stage:'fetch',missed:true});
     // Someone waits for this place: what would be asked for only once the ground is known is asked for now.
     if (arriving) for (const kit of kits) kit.ahead?.(tileBounds(tx,tz),origin,controller.signal).then(s=>{timing['ahead nodes']=s.nodes;},()=>{});
     // Evidence that needs only streets and ground starts while pictures are still arriving.
@@ -294,6 +296,17 @@ async function sheet({sx,sz,origin,epoch}) {
   jobs.delete(id);
   postMessage({type:'sheeted',epoch,work:work()});
 }
+// While the player has yet to say where to: a town that is not there is built once, so that the first real tile finds this code compiled.
+// Whatever is asked for ends it, within one piece of work.
+let rehearsed=false;
+async function warm() {
+  if (rehearsed || jobs.size) return;
+  rehearsed=true;
+  try {
+    const {rehearse}=await import('./rehearsal.js');
+    await rehearse({kits,turns,steps:groundSteps,over:()=>jobs.size>0,finish(meshes,tile) {buildSurfaceIndex(meshes,tile.bounds);packSolid(meshes,tile.bounds);foldNear(meshes);}});
+  } catch (error) {console.warn('Rehearsal',error);} // the tiles are made all the same
+}
 const inside=(p,[w,n,e,s])=>p.x>=w && p.x<e && p.z>=n && p.z<s;
 /** For the tools: the first place two crown readings differ, and whether the early and late site rasters agree on roofs and water. */
 function canopyDiff(a,b,early,late) {
@@ -313,6 +326,7 @@ function canopyDiff(a,b,early,late) {
 
 self.onmessage=({data})=>{
   if (data.type==='load') load(data);
+  else if (data.type==='rehearse') warm();
   else if (data.type==='horizon') horizon(data);
   else if (data.type==='sketch') sketch(data);
   else if (data.type==='lanes') lanes(data);
