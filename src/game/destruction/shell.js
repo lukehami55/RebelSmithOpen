@@ -264,17 +264,17 @@ export function createShells(world) {
   return {
     of,patchFor,ownTriangles,openings,facadePanes,cutting,remove,
     cut:(tile,id,solids,options)=>now(cutting(tile,id,solids,options)),
-    /** All that is left of a thing in its patches, as loose pieces; they go. */
-    strip(tile,id) {
+    /** All that is left of a thing in its patches, as loose pieces; the patches stay in the picture until drop(). */
+    left(tile,id) {
       const out=[];
-      for (const [name,p] of patches) {
-        if (p.key!==tile.key || p.id!==id) continue;
-        const list=ownTriangles(p.packet,id);
-        if (list.length) out.push(lift(p.packet,list));
-        p.dispose();patches.delete(name);
-      }
+      for (const p of patches.values()) if (p.key===tile.key && p.id===id) {const list=ownTriangles(p.packet,id);if (list.length) out.push(lift(p.packet,list));}
       return out;
     },
+    drop(tile,id) {for (const [name,p] of patches) if (p.key===tile.key && p.id===id) {p.dispose();patches.delete(name);}},
+    /** Not solid while the ground beneath is read, as if it were gone; still in the picture. */
+    hush(tile,id,on) {for (const p of patches.values()) if (p.key===tile.key && p.id===id) p.body.count=on?0:p.packet.parts[0].count;},
+    /** Both at once. */
+    strip(tile,id) {const out=this.left(tile,id);this.drop(tile,id);return out;},
     forget(key) {for (const [k,p] of patches) if (p.key===key) {p.body.count=0;patches.delete(k);}},
     reset() {for (const p of patches.values()) p.dispose();patches.clear();},
     get list() {return patches;},

@@ -46,7 +46,8 @@ export function footprint(ring,inner=Infinity,outer=Infinity) {
   };
 }
 
-const DUST={brick:[.4,.31,.25],wood:[.43,.4,.35],metal:[.36,.35,.33]}; // what boils up from under a wall as it strikes
+/** What boils up from under what falls, by what it was made of. */
+export const POWDER={brick:[.4,.31,.25],wood:[.43,.4,.35],metal:[.36,.35,.33],concrete:[.42,.4,.36]};
 export function createFall(ctx) {
   const {world,source,effects,events,shells,wreck,heap,ledger,ruin,groupOf,materialFor,dirty,timers,jobs,random:R,detail}=ctx;
   const {fallen,keepFew,afterDraw}=createRetention(wreck,effects);
@@ -60,14 +61,14 @@ export function createFall(ctx) {
    * stood): read with them hidden from the surface index, a few rows a slice, each slice hiding, reading and putting them back before
    * anything else asks (nothing is uploaded: the index is only read). Outside their reach, groundCache.
    */
-  function* groundAfterIn(base,packets) {
+  function* groundAfterIn(base,packets,box,hush) {
     const later=groundCache(base),bare=world.bareGroundAt ?? world.groundAt,own=packets.filter(q=>!q.packet.patch && q.triangles.length);
-    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+    let [x0,,z0,x1,,z1]=box;
     for (const {packet:{position:p,index:ix},triangles} of own) for (const t of triangles) for (let k=0;k<3;k++) {const v=ix[t*3+k]*3;x0=Math.min(x0,p[v]);x1=Math.max(x1,p[v]);z0=Math.min(z0,p[v+2]);z1=Math.max(z1,p[v+2]);}
     if (!(x0<=x1)) return later;
     const i0=Math.floor(x0)-1,i1=Math.ceil(x1)+1,j0=Math.floor(z0)-1,j1=Math.ceil(z1)+1,w=i1-i0+1,h=new Float32Array(w*(j1-j0+1));
     const saved=own.map(({packet:{index:ix},triangles})=>{const s=new Uint32Array(triangles.length*2);triangles.forEach((t,k)=>{s[k*2]=ix[t*3+1];s[k*2+1]=ix[t*3+2];});return s;});
-    const hide=on=>own.forEach(({packet:{index:ix},triangles},n)=>{const s=saved[n];triangles.forEach((t,k)=>{ix[t*3+1]=on?ix[t*3]:s[k*2];ix[t*3+2]=on?ix[t*3]:s[k*2+1];});});
+    const hide=on=>{hush(on);own.forEach(({packet:{index:ix},triangles},n)=>{const s=saved[n];triangles.forEach((t,k)=>{ix[t*3+1]=on?ix[t*3]:s[k*2];ix[t*3+2]=on?ix[t*3]:s[k*2+1];});});};
     for (let j=j0;j<=j1;) {
       hide(true);
       try {for (const end=j+Math.max(1,Math.floor(1500/w));j<=j1 && j<end;j++) for (let i=i0;i<=i1;i++) h[(j-j0)*w+i-i0]=bare(i,j,base+1)?.y ?? base-.3;} finally {hide(false);}
@@ -117,7 +118,7 @@ export function createFall(ctx) {
       timers.push({t:0,f(at) {
         if (at<when) return false;
         // Broad and low, driven out from under it the way it came down; not round puffs.
-        const dx=x-s.p[0],dz=z-s.p[2],l=Math.hypot(dx,dz) || 1,c=DUST[b.material] ?? [.42,.4,.36],k=1.7+size*1.2;
+        const dx=x-s.p[0],dz=z-s.p[2],l=Math.hypot(dx,dz) || 1,c=POWDER[b.material] ?? POWDER.concrete,k=1.7+size*1.2;
         for (const u of s.hinge?[.4,.75,1.05]:[.5,1]) for (let n=0;n<3;n++) effects.knock(s.p[0]+dx*u+(R()-.5)*2.6*size,y+.25+R()*.5,s.p[2]+dz*u+(R()-.5)*2.6*size,k*(.7+.6*R()),c,dx/l*(1+2.4*u)+(R()-.5)*1.6,dz/l*(1+2.4*u)+(R()-.5)*1.6,R()*.12);
         events.emit('crash',{speed:b.material==='metal'?7:clamp(2.6+size,3,5),x,y,z,kind:'wall'});
         return true;
@@ -246,11 +247,12 @@ export function createFall(ctx) {
       if (broke.length && (!packet.fade || triangles.length<1500 && !(push?.far>packet.fade[1]))) pieces.push(lift(packet,broke));
       yield;
     }
-    const kept=shells.strip(tile,b.id),rooms=kept.filter(p=>p.material==='ruin');
+    // They stay in the picture until the pieces are there: a damaged building was gone for a third of a second before it fell.
+    const kept=shells.left(tile,b.id),rooms=kept.filter(p=>p.material==='ruin');
     pieces.push(...kept.filter(p=>p.material!=='ruin'));
     // How it lies: bulk of what it was made of, deepest in the middle, then piece by piece.
     // Where it lies is the ground left when it has gone, not its own floor.
-    const ground=yield* groundAfterIn(b.base,own.packets);
+    const ground=yield* groundAfterIn(b.base,own.packets,b.box,on=>shells.hush(tile,b.id,on));
     const span=Math.sqrt(b.area),volume=b.area*b.floors*(bulkOf[b.material] ?? .28)*(b.height/b.floors>4?1.3:1)*Math.min(1,left+.2),pile=clamp(volume/b.area*1.15,.28,5.5),inner=Math.max(1.2,span*.36),salt=random()*100;
     const noise=(px,pz)=>{const s=Math.sin(Math.floor(px*.7)*127.1+Math.floor(pz*.7)*311.7+salt)*43758.5453;return s-Math.floor(s);};
     const outer=1.2+pile*.9,gap=footprint(b.ring,inner,outer);
@@ -297,6 +299,7 @@ export function createFall(ctx) {
       }});
     // Now, all in one frame: the house goes and its pieces stand where it stood, about to fall.
     for (const {packet,triangles} of own.packets) if (!packet.patch) {ledger.triangles(tile,packet,triangles);ctx.erase(tile,packet,triangles);}
+    shells.drop(tile,b.id);
     ctx.holes=Math.max(0,ctx.holes-b.holes.length);
     b.holes.length=0;
     for (const c of new Set([...b.colliders,...own.colliders])) {c.gone=true;ledger.collider(tile,c);}

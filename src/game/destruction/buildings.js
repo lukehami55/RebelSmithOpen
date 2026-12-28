@@ -8,7 +8,7 @@ import {panels,panelsIn} from './panels.js';
 import {CORE as BACKS} from './stuff.js';
 import {makeCells,hit as hitCells,settle,standing} from './cells.js';
 import {interiorOf,rimsOf,isTank,THICK} from './interior.js';
-import {createFall} from './fall.js';
+import {createFall,POWDER} from './fall.js';
 import {hashPoint,rng} from '../../core/rng.js';
 import {nearestWall,frameHit} from './wall-hit.js';
 import {clamp} from '../core/math.js';
@@ -371,7 +371,9 @@ export function createBuildings(ctx) {
         while (d.clock>every) {
           d.clock-=every;
           const k=R()*d.ring.length|0,a=d.ring[k],b=d.ring[(k+1)%d.ring.length],t=R(),x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,ox=x-d.x,oz=z-d.z,l=Math.hypot(ox,oz) || 1,high=R()<(d.big>1.5?.6:.35);
-          effects.dust(x,high?d.y+(d.top-d.y)*R()*Math.max(0,1-u*1.6):d.y+.6*d.big,z,(high?1.9:2.5)*d.big,d.material==='wood'?'plaster':d.material,d.big>1.5?4:1,ox/l*(high?.4:1.8)*d.big,oz/l*(high?.4:1.8)*d.big,high?1.2:.8,d.big>1.5?3.2:2.4);
+          // Broad ragged drifts rolling off its foot, not balls.
+          const size=(high?1.9:2.5)*d.big,out=(high?.5:1.9)*d.big,tone=POWDER[d.material] ?? POWDER.concrete;
+          for (let n=d.big>1.5?4:1;n>0;n--) effects.knock(x+r(-.5,.5)*size,(high?d.y+(d.top-d.y)*R()*Math.max(0,1-u*1.6):d.y+.5*d.big)+r(-.3,.4)*size,z+r(-.5,.5)*size,size*1.2,tone,ox/l*out*r(.5,1.4)+r(-.6,.6),oz/l*out*r(.5,1.4)+r(-.6,.6));
         }
       }
       for (let i=leaks.length-1;i>=0;i--) { // a pierced tank empties
