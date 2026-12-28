@@ -479,7 +479,9 @@ export function* regionSteps(tile,network,frontage,site) {
   const track=site.rails?.length?subtract(intersect(site.rails,window),all,...streets.lots):[];
   // Sand is as pale and dead as a lot.
   const sand=polygonRegion((vectors.sand ?? []).filter(p=>overlaps(p.box,padded)));
-  const blocked=fill([all,water,footprints,planned,track,accessBeds,sand.length?subtract(sand,mapped):sand,...spans],createGrid(padded,1,Uint8Array));
+  // Nor do the poured walks of a campus lead a car park on over the lawns, pale as they are.
+  const paces=plan.lines.filter(l=>l.whole && !l.crossing).map(l=>corridor(l.points,l.half,{cap:'butt'})),own0=paces.length?subtract(union(...paces),mapped):[];
+  const blocked=fill([all,water,footprints,planned,track,accessBeds,own0,sand.length?subtract(sand,mapped):sand,...spans],createGrid(padded,1,Uint8Array));
   yield;
   const seen=yield* pavementSteps(tile,blocked,fill([mapped],createGrid(padded,1,Uint8Array)),fill([all],createGrid(padded,1,Uint8Array)));
   yield;
@@ -488,7 +490,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const pads=polygonRegion(plan.pads.flatMap(p=>p.rings).map(outer=>({outer})));
   const verge=polygonRegion(plan.verges.map(outer=>({outer}))),pavedVerge=polygonRegion(plan.pavedVerges.map(outer=>({outer})));
   const front=union(through,pads,pavedVerge,accessWalks,...landed.walks);
-  const paved0=dropSmall(subtract(clean(fillet(union(mapped,reserveDrives(offset(seen,.3),edges,padded)),1.8)),all,water,track,median.whole),2);
+  const paved0=dropSmall(subtract(clean(fillet(union(mapped,reserveDrives(own0.length?subtract(offset(seen,.3),own0):offset(seen,.3),edges,padded)),1.8)),all,water,track,median.whole),2);
   // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
   // across the planting strip. A lot polygon touching the street is not a driveway.
   const buffer=verge.length?subtract(offset(verge,.18),...streets.lots):[];

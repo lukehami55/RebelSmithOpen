@@ -16,7 +16,7 @@ export const laidWalk=p=>!TRAIL.test(p.surface ?? '') && (/^(footway|pedestrian|
 
 /** Uint8 per cell of `grid`: 1 on tended ground; null where there is none. Decided from what lies within TENDED metres. */
 export function tendedAt(tile,grid) {
-  const {vectors:v}=tile,{bounds,step}=grid,list=keptGrounds(v).filter(p=>p.outer && overlaps(p.box,bounds));
+  const {vectors:v}=tile,{bounds,step}=grid,list=keptGrounds(v).filter(p=>p.outer && p.box && overlaps(p.box,bounds));
   if (step>4 || !list.length) return null;
   const out=createGrid(bounds,step,Uint8Array),near=createGrid(bounds,step,Uint8Array);
   for (const p of list) fillPolygon(out,[p.outer,...(p.holes ?? [])],1);
