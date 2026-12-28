@@ -5,7 +5,7 @@ import {readEvidence} from '../ground/evidence.js';
 import {WALLS,ROOFS,TRIM,TRIM_DARK,DOORS,SHUTTERS,ACCENT,rgb,linear,nearest} from './palette.js';
 import {groupMaterials} from './tract.js';
 
-export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11};
+export const WALL={lap:0,brick:1,stucco:2,batten:3,stone:4,shake:5,eifs:6,metal:7,tilt:8,block:9,concrete:10,panel:11,field:12,cast:13};
 export const ROOF={shingle:0,tile:1,seam:2,membrane:3,gravel:4};
 export const ROOF_SET=[ROOFS.shingle,ROOFS.tile,ROOFS.seam,ROOFS.membrane,ROOFS.gravel];
 export const FINISH={paint:0,metal:1,bare:2,concrete:3,wood:4,dark:5,glass:6,lamp:7,balusters:8,sign:9,brick:10,soldier:11};   // brick laid flat; brick on end over a window

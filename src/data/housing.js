@@ -7,6 +7,7 @@ import {toGeo,toWorld} from './geography.js';
 import {hashPoint} from '../core/rng.js';
 import {netFetch,RANK} from './net.js';
 import {currentVisit} from './imagery-store.js';
+import {inTime} from './late.js';
 
 const RECORD=10;
 let head=null,whole=null;
@@ -106,7 +107,7 @@ export async function housingFor([w,n,e,s],origin,signal) {
 
 // How long the table may be silent before ground is made without it, ms: where someone is about to be, and far off, where the tile can wait
 // (not for ever: a country that ends at four hundred metres is worse than one of other houses).
-const NEAR=20000,FAR=90000,BEAT=500;
+const NEAR=20000,FAR=90000;
 // Once a tile near the player has been made without, those beside it are too for so long, in every worker: one street, one answer. All of
 // them say so (tile.degraded) and are made again out of sight.
 const ALIKE=20000;
@@ -120,18 +121,15 @@ line?.addEventListener('message',({data})=>{if (data===currentVisit()) parted=pe
  * (or it is far country, and no street goes by it).
  */
 export async function homesIn(job,signal,{near=()=>true,again=false}={}) {
-  const alone=()=>!again && performance.now()-parted<ALIKE && near(),lost=()=>new Error('homes table: no answer');
-  for (let over=0;;) {
-    let timer;
-    const got=await Promise.race([job.then(homes=>({homes})),new Promise(done=>{timer=setTimeout(done,BEAT);})]);
-    clearTimeout(timer);
-    signal?.throwIfAborted();
-    if (alone()) throw lost();
-    if (got) return got.homes;
-    // Three beats running: a worker that comes back from a long piece of work hears its clock before the answer that lies waiting.
+  const alone=()=>!again && performance.now()-parted<ALIKE && near();
+  let over=0;
+  return inTime(job,signal,{name:'homes table',enough(beats,came) {
+    if (alone()) return true;
+    if (came) return false;
+    // Three beats running.
     over=since!==null && performance.now()-since>(again || near()?NEAR:FAR)?over+1:0;
-    if (over<3) continue;
+    if (over<3) return false;
     if (!again && near()) {parted=performance.now();line?.postMessage(currentVisit());}
-    throw lost();
-  }
+    return true;
+  }});
 }

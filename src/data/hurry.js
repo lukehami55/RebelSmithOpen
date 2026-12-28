@@ -10,6 +10,9 @@ export const setTraveller=p=>{player=p;};
 const SOON=20;
 export const wantedSoon=(key,bounds,who=player)=>(who.deadlines?.get(key) ?? etaOf(bounds,who))<SOON;
 
+/** Does the player wait for tiles behind the loading screen? */
+export const awaited=(who=player)=>Boolean(who.owed);
+
 /** Has a source waited for since `began` run out of time for this box of ground? */
 export function tooLate(bounds,began,{patience=6000,before=12,now=performance.now(),who=player}={}) {
   return Math.hypot(who.vx,who.vz)>26 && now-began>patience && etaOf(bounds,who)<before;

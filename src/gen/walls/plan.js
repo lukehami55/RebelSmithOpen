@@ -6,16 +6,20 @@
 // Pure; every decision is taken from what lies within a few metres of the place and from the house beside it, so two tiles agree.
 import {samples,project} from '../../core/line.js';
 import {fixedOf} from '../../core/fixed.js';
+import {hashString} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {street,streetSides} from '../ground/level-walks.js';
 import {kindAt} from '../rock/find.js';
+import {laserGround,laserStep,upright} from './laser.js';
 
 export const THICK=.3;
 // What tells a wall from a bank: the 1 m survey (data/survey-fine.js) shows a wall as a step whose steepest metre holds four tenths of the whole
 // rise and more, an earth bank as one that holds a third. Read at places whose photographs were looked at. The two-metre lattice does not know.
-const SHARP=.4,STEEP=.6;
-const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,HOME=26,SIDE=1.5;
+const SHARP=.4,STEEP=.6,SHEER=1.5; // (no earth lies at 56 degrees: whatever its share, that is laid up, or rock)
+const UPRIGHT=3.3,LEANS=1.8,EDGE=4.5,TALL=3,ASIDE=3,ENOUGH=1.65; // (see probe)
+const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,SHORT=2.8,HOME=26,SIDE=1.5;
 export const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+const SEEN=10; // metres from a street's edge to a wall that still counts as standing along it
 const HEAVY=/^(motorway|trunk|primary)/;
 
 /**
@@ -25,7 +29,7 @@ const HEAVY=/^(motorway|trunk|primary)/;
  */
 export function planYardWalls(tile,o) {
   const height=tile.rawHeight,{area,surface,built}=o,inside=(x,z,k=1)=>x>area[0]+k && x<area[2]-k && z>area[1]+k && z<area[3]-k;
-  const homes=homesNear(tile,area),taken=placed(o.known ?? []),walls=[],give={...o,fine:fineSampler(tile.dem?.fine),tile,height,inside,homes,taken,banks:[]};
+  const homes=homesNear(tile,area),taken=placed(o.known ?? []),walls=[],give={...o,fine:fineSampler(tile.dem?.fine),laser:laserGround(tile.lidar?.steps),tile,height,inside,homes,taken,banks:[]};
   const add=run=>{for (const wall of settle(run,give)) {walls.push(wall);taken.add(wall.line);}};
   for (const run of mappedRuns(tile,give)) add(run);
   for (const run of streetRuns(tile,give)) add(run);
@@ -118,8 +122,16 @@ function* streetRuns(tile,o) {
           const over=Math.abs(y1-street)-Math.max(0,slope*sign)*3.4;
           const last=run.at(-1);
           // Where as much again follows behind it, it is a bank that goes on.
-          if (Math.abs(rise)>=LEAST && (sheer || over>=Math.max(.3,.45*Math.abs(y1-street))) && !(last && (last.x-x)**2+(last.z-z)**2<.25)) {
-            q={x,z,ux,uz,sign,rise:Math.min(5.5,Math.abs(rise)),street,yard:street+sign*Math.min(5.5,Math.abs(rise)),home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
+          let up=Math.abs(rise)>=LEAST && (sheer || over>=Math.max(.3,.45*Math.abs(y1-street)))?Math.min(5.5,Math.abs(rise)):0;
+          const free=!(last && (last.x-x)**2+(last.z-z)**2<.25);
+          // The lattice smears a low wall away: the returns may still show it, upright and half a metre high.
+          let step;
+          if (!up && free && o.laser && Math.abs(y1-street)>.22 && inward(tile.bounds,{x,z})>=EDGE) {
+            step=laserStep(o.laser,x,z,ux*sign,uz*sign);
+            if (upright(step)>=UPRIGHT && step.rise>=.5) up=Math.min(5.5,step.rise);
+          }
+          if (up && free) {
+            q={x,z,ux,uz,sign,step,rise:up,street,yard:street+sign*up,home:homes(x+ux*5,z+uz*5),kind:kindOf(o,x,z,ux,uz),e,side,i};
             q.sharp=o.fine?sharpness(t=>o.fine(...g(d+t)),sign):null;q.front=fronts(o,x,z,ux*sign,uz*sign);
             if (taken.near(x,z,4)) q.kind='stop';
           }
@@ -273,42 +285,110 @@ export const isWall=([steep,share,hold,behind,before],use)=>steep>=(use==='yard'
 /** A main road's cut taller than a storey, where the country's own rock lies under it: blasted, not built. */
 const hewn=(lot,use,rise,origin)=>{const q=lot.list[0];return use==='street' && rise>3.5 && HEAVY.test(q.e?.cls ?? '') && Boolean(kindAt(origin,q.x,q.z));};
 
+// The laser's own returns say it place by place (laser.js): so upright and more is a wall, below that a wall only where the survey says so too, and below
+// the second no wall whatever the survey says. The next tile holds other returns: within EDGE metres of the border the survey alone decides, for both, as it does
+// for steps too TALL for the few metres of returns that are looked at.
+const inward=([w,n,e,s],{x,z})=>Math.min(x-w,e-x,z-n,s-z);
+/** What the returns say of each place, and the height they give its step. */
+function probe(list,{laser,tile}) {
+  for (const q of list) {
+    q.was=q.rise;q.up=null;
+    const in_=laser?inward(tile.bounds,q):0;
+    if (in_<EDGE || q.kind==='stop' || q.was>TALL) continue;
+    const step=q.step ?? laserStep(laser,q.x,q.z,q.ux*q.sign,q.uz*q.sign);
+    if (!step) continue;
+    q.up=upright(step);
+    q.vague=step.err>.1+.05*step.rise;
+    if (q.up<LEANS) continue;
+    q.rise+=(Math.min(5.5,step.rise)-q.rise)*smooth(EDGE,EDGE+6,in_);
+    q.yard=q.street+q.sign*q.rise;
+  }
+  // A door's walk crosses in a pace or two. A mapped path that goes on along the step is the street's own walk again, or lies a little off: where the
+  // returns prove the wall it does not matter.
+  for (let i=0;i<list.length;i++) if (list[i].kind==='walk') {
+    let k=i;
+    while (k<list.length && list[k].kind==='walk') k++;
+    if (k-i>=ASIDE) for (let j=i;j<k;j++) if (list[j].up>=UPRIGHT) list[j].kind='';
+    i=k;
+  }
+}
+/** Where a run stands: places the returns prove, those between them, and on from them as long as nothing speaks against it. */
+function stand(at) {
+  const says=q=>q.up===null || q.kind && !(q.kind==='walk' && q.up>=UPRIGHT)?q.lot.on:q.up>=UPRIGHT?q.lot.may:q.lot.on && q.up>=LEANS;
+  const on=at.map(says),free=i=>at[i] && !at[i].kind && at[i].up!==null && at[i].lot.may,weak=i=>free(i) && (at[i].up>=LEANS || at[i].vague && at[i].lot.on);
+  // Between proven places the returns need only not deny it.
+  for (let i=0,last=-1;i<at.length;i++) if (on[i]) {
+    if (last>=0 && i-last>1 && i-last<=7 && at.slice(last+1,i).every(q=>q.up>=1.2)) on.fill(true,last+1,i);
+    last=i;
+  }
+  // One proven place alone is chance, and so are two of a low step.
+  for (let i=0;i<at.length;i++) if (on[i] && !on[i-1]) {
+    let k=i,sum=0,sure=false;
+    for (;k<at.length && on[k];k++) {sum+=Math.min(1.2,at[k].rise);sure||=at[k].lot.on || at[k].up===null || Boolean(at[k].kind);}
+    if (!sure && (k-i<2 || sum<ENOUGH)) for (let j=i;j<k;j++) on[j]=false;
+    i=k;
+  }
+  for (let i=0,last=-1;i<at.length;i++) if (on[i]) {
+    if (last>=0 && i-last>1 && i-last<=4) for (let k=last+1;k<i;k++) if (free(k) || at[k].kind==='walk') on[k]=true;
+    last=i;
+  }
+  for (const by of [1,-1]) for (let i=by>0?1:at.length-2;i>=0 && i<at.length;i+=by) if (!on[i] && weak(i)) {
+    if (on[i-by]) on[i]=true;
+    else if (on[i-2*by] && free(i-by) && weak(i+by)) on[i]=on[i-by]=true; // over one place the returns are at odds about
+  }
+  return on;
+}
+
+/** Who sees a wall: {face: the side of the street it stands along, the same number in every tile, or undefined; back: no street}. */
+function sideOf(use,list,{edges}) {
+  const e=list[0].e;
+  if (e) return {face:hashString(`wall ${e.osm || e.name || `${e.cls} ${e.id}`} ${list[0].side}`),back:false};
+  return {back:use==='yard' && !list.some(q=>edges.some(e=>street(e) && overlaps(e.box,[q.x,q.z,q.x,q.z],e.half+SEEN) && project(e.points,q.x,q.z).distance<e.half+SEEN))};
+}
 /** A run of steps, lot by lot: which of them hold their ground with a wall, and the line it stands on. */
 function settle({use,list,tags},o) {
   const {tile}=o,origin=tile.origin,lots=[];
+  if (use!=='mapped') probe(list,o);else for (const q of list) {q.was=q.rise;q.up=null;}
   for (const q of list) {
     const key=q.home?.id ?? 'none',last=lots.at(-1);
     if (last?.key===key) last.list.push(q);else lots.push({key,home:q.home,list:[q]});
   }
   const at=[];
   for (const lot of lots) {
-    const free=lot.list.filter(q=>!q.kind),mean=k=>free.reduce((t,q)=>t+q[k],0)/(free.length || 1),rise=mean('rise'),h=lot.home;
+    // (Places only the returns showed are not the lattice's to judge, and the neighbour tile may not know them.)
+    const open=lot.list.filter(q=>!q.kind || use==='mapped' && q.kind==='walk'),free=open.some(q=>!q.step)?open.filter(q=>!q.step):open,seen=free.length?free:lot.list,mean=k=>seen.reduce((t,q)=>t+q[k],0)/seen.length,rise=mean('was'),h=lot.home;
     // A lot belongs to its house, a wall without one to the town.
     const [fx,fz]=h?fixedOf(h.x,h.z,origin):fixedOf(Math.round(lot.list[0].x/40)*40,Math.round(lot.list[0].z/40)*40,origin);
-    const year=(h && tile.housing?.at?.(h.x,h.z)?.year) || (tile.region?.age==='old'?1925:1965);
+    const year=tile.housing?.at?.(h?.x ?? lot.list[0].x,h?.z ?? lot.list[0].z)?.year || (tile.region?.age==='old'?1925:1965);
     lot.sharp=[0,1,2,3,4].map(k=>median(free.map(q=>q.sharp?.[k] ?? (k>2?9:0))));
-    lot.on=free.length>1 && (use==='mapped' || isWall(lot.sharp,use) && free.filter(q=>q.front).length*2<free.length && !hewn(lot,use,rise,origin) && (h || rise>=1 && lot.list.some(q=>q.e?.cls!=='track')));
-    lot.year=year;lot.seed=[fx,fz];lot.rise=rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
+    // Could a wall stand here at all? Not at a house's own foot, nor by a track.
+    lot.may=use==='mapped' || seen.filter(q=>q.front).length*2<seen.length && !hewn(lot,use,rise,origin) && (Boolean(h) || lot.list.some(q=>q.e?.cls!=='track'));
+    const sheer=use!=='yard' && lot.sharp[0]>=SHEER && lot.sharp[2]>=.35 && lot.sharp[2]<9 && !kindAt(origin,lot.list[0].x,lot.list[0].z);
+    lot.on=free.length>1 && !free[0].step && (use==='mapped' || (isWall(lot.sharp,use) || sheer) && lot.may && Boolean(h || rise>=1));
+    lot.year=year;lot.seed=[fx,fz];Object.assign(lot,sideOf(use,lot.list,o));lot.rise=lot.list.every(q=>inward(tile.bounds,q)>=EDGE)?mean('rise'):rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
     for (const q of lot.list) {
       at.push({...q,lot});
-      if (!lot.on && !q.kind && q.rise>=.7) o.banks.push({x:q.x,z:q.z,nx:q.ux*q.sign,nz:q.uz*q.sign,rise:q.rise,use});
     }
   }
+  const stands=stand(at);
+  at.forEach((q,i)=>{if (!stands[i] && !q.kind && q.was>=.7) o.banks.push({x:q.x,z:q.z,nx:q.ux*q.sign,nz:q.uz*q.sign,rise:q.was,use});});
   // Stretches that stand: a drive or a stop ends the wall, a door's walk is cut through it.
   const runs=[];
   let run=[];
-  for (const q of at) {
-    const on=q.lot.on && q.kind!=='stop' && q.kind!=='drive';
+  for (const [i,q] of at.entries()) {
+    const on=stands[i] && q.kind!=='stop' && q.kind!=='drive';
     if (on) run.push(q);
     if (!on && run.length) {runs.push(run);run=[];}
   }
   if (run.length) runs.push(run);
   const out=[];
   for (const r of runs) {
-    while (r.length && r.at(-1).kind) r.pop();
-    while (r.length && r[0].kind) r.shift();
+    const loose=q=>q.kind && !(use==='mapped' && q.kind==='walk');
+    while (r.length && loose(r.at(-1))) r.pop();
+    while (r.length && loose(r[0])) r.shift();
     const made=r.length>1?lineOf(r,use,o):null;
-    if (made && made.length>=LONG*(use==='mapped'?.7:1)) out.push(made);
+    // (Between two drives a wall may be short: the returns have to say it is there.)
+    if (made && made.length>=(r.filter(q=>q.up>=UPRIGHT).length>2?SHORT:LONG*(use==='mapped'?.7:1))) out.push(made);
   }
   for (const w of out) w.tags=tags;
   return out;

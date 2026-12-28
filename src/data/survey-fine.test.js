@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFine,steps} from './survey-fine.js';
+import {fineIn,readFine,steps} from './survey-fine.js';
 import {toGeo} from './geography.js';
 import {frameOf} from './frame.js';
 
@@ -30,4 +30,23 @@ test('the survey’s own metres come through where they lie; what it does not co
   assert.ok(low>100 && high>100,`${low} ${high}`);
   assert.equal(await readFine(survey,'3DEP 1/3 arc-second',bounds,origin,signal),null);
   assert.ok(none<f.side*f.side);
+});
+
+test('behind the loading screen nobody waits for the survey, but what has come is used',async()=>{
+  const signal=new AbortController().signal,now=()=>true,t0=performance.now();
+  await assert.rejects(fineIn(new Promise(()=>{}),signal,{now}),/no answer/);
+  assert.ok(performance.now()-t0<300);
+  assert.equal(await fineIn(Promise.resolve('steps'),signal,{now}),'steps');
+});
+test('a late survey: the near tile soon stands without it, the far one waits a while, the one made again longest',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const pass=async ms=>{for (;ms>0;ms-=250) {t.mock.timers.tick(250);for (let i=0;i<8;i++) await null;}},signal=new AbortController().signal,said=[];
+  let come;
+  const job=new Promise(done=>{come=done;}),ask=(name,how)=>fineIn(job,signal,how).then(v=>said.push(`${name} ${v}`),e=>said.push(`${name}: ${e.message}`));
+  ask('near',{});ask('far',{near:()=>false});ask('again',{again:true});
+  await pass(2000);assert.deepEqual(said,[]);
+  await pass(1000);assert.deepEqual(said,['near: 1 m survey: no answer']);
+  await pass(13000);assert.equal(said.length,2);assert.match(said[1],/^far: /);
+  come('steps');await pass(500);
+  assert.equal(said[2],'again steps');
 });

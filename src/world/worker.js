@@ -111,6 +111,8 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     mark('fetch');
     // Whatever the kits find now, it is no better than what stands.
     const still=()=>{if (mend && !better(mend,tile.degraded)) throw new Error(`still without ${tile.degraded.join(', ')}: ${Object.entries(timing).filter(([k])=>/Error$/.test(k)).map(([,v])=>v).join(', ')}`);};
+    // Made again it is worth nothing without what it lacked: that is asked first. The first time round it may come while the kits read.
+    if (mend) await tile.settle();
     still();
     timing.lag=Math.round((lagSum-lag0[0])/Math.max(1,lagN-lag0[1]));
     for (const [name,ms] of Object.entries(tile.took ?? {})) timing[`by ${name}`]=ms;
@@ -139,6 +141,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
       }
       mark(`${kit.name}.evidence`);
     }
+    if (!mend) {await tile.settle();mark('fine');}
     still();
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     const schoolCells=settled?await settled:[];

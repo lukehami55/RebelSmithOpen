@@ -20,6 +20,40 @@ vec2 masonryBevel(vec2 p,vec2 size,float joint) {
   vec2 d=min(f,size-f),s=sign(f-size*.5);
   return s*(1.-smoothstep(joint*.35,joint*1.1,d));
 }
+// Stones as they came, none like the next (gen/walls): cells about places that wander off a grid whose courses only half hold.
+// -> metres to the joint, the stone's own two numbers; way: toward the nearest neighbour.
+vec3 rubble(vec2 p,vec2 size,float loose,float seed,out vec2 way) {
+  vec2 q=p/size;q.x+=.5*mod(floor(q.y),2.);
+  vec2 c=floor(q),near=vec2(0.),own=c;float a=9.;
+  for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+    vec2 k=c+vec2(i,j),r=vec2(bHash(k+seed*17.),bHash(k*1.7+3.+seed*29.));
+    vec2 d=k+.5+(r-.5)*loose-q;d.x+=.5*(mod(k.y,2.)-mod(c.y,2.))*-1.;
+    float l=dot(d,d);if (l<a) {a=l;near=d;own=k;}
+  }
+  float edge=9.;way=vec2(0.);
+  for (int j=-1;j<=1;j++) for (int i=-2;i<=2;i++) {
+    vec2 k=own+vec2(i,j);if (i==0 && j==0) continue;
+    vec2 r=vec2(bHash(k+seed*17.),bHash(k*1.7+3.+seed*29.)),d=k+.5+(r-.5)*loose-q;d.x+=.5*(mod(k.y,2.)-mod(c.y,2.))*-1.;
+    vec2 g=(d-near)*size;float l=length(g);if (l<1e-3) continue;
+    float e=dot((d+near)*.5*size,g/l);if (e<edge) {edge=e;way=g/l;}
+  }
+  return vec3(edge,bHash(own+seed*41.),bHash(own*2.3+7.+seed*5.));
+}
+// Roughly squared stones in courses that are not all of a height; one in four is split in two low ones.
+vec3 squared(vec2 p,vec2 size,float seed,out vec2 way) {
+  float y=p.y/size.y,r=floor(y),a=r+.44*(bHash(vec2(r,seed*19.))-.5),b=r+1.+.44*(bHash(vec2(r+1.,seed*19.))-.5);
+  if (y<a) {r-=1.;b=a;a=r+.44*(bHash(vec2(r,seed*19.))-.5);} else if (y>=b) {r+=1.;a=b;b=r+1.+.44*(bHash(vec2(r+1.,seed*19.))-.5);}
+  float w=size.x*(.75+.6*bHash(vec2(r,seed*7.+3.))),x=p.x/w+bHash(vec2(r,seed*3.+1.))*7.,c=floor(x),l=c+.62*(bHash(vec2(c,r+seed*31.))-.5),m=c+1.+.62*(bHash(vec2(c+1.,r+seed*31.))-.5);
+  if (x<l) {c-=1.;m=l;l=c+.62*(bHash(vec2(c,r+seed*31.))-.5);} else if (x>=m) {c+=1.;l=m;m=c+1.+.62*(bHash(vec2(c+1.,r+seed*31.))-.5);}
+  float half_=0.;
+  if (bHash(vec2(c*3.1,r+seed*11.))<.25) {float h=mix(a,b,.4+.2*bHash(vec2(c,r*3.+seed)));if (y<h) {b=h;half_=.37;} else {a=h;half_=.61;}}
+  vec4 e=vec4((x-l)*w,(m-x)*w,(y-a)*size.y,(b-y)*size.y);
+  float u=min(e.x,e.y),v=min(e.z,e.w),d=min(u,v);
+  way=u<v?vec2(e.x<e.y?-1.:1.,0.):vec2(0.,e.z<e.w?-1.:1.);
+  // Its corners are knocked off.
+  d=min(d,(u+v-.022)*.75);
+  return vec3(d,bHash(vec2(c+half_*9.,r)+seed*41.),bHash(vec2(c+half_*5.,r)*2.3+7.+seed*5.));
+}
 `;
 const SURFACE=/* glsl */`
 {
@@ -168,6 +202,46 @@ ${LAPS?`    p=brickLie(p,px,seed);
     float hole=(1.-smoothstep(.009,.022+px,length(tie)))*(1.-smoothstep(.009,.045,px));
     tone*=(1.+(large-.5)*.14+(fine-.5)*.1)*(1.-seam*.24-hole*.50);
     gNm.xy=tie*(hole*18.);
+    gRough=.93;
+  } else if (code>11.5 && code<12.5) {             // a wall of field stone or rough-squared blocks (gen/walls)
+    // One mason lays what the field gave, another squares it and keeps half a course; some fill the joints flush, some leave them open and dark.
+    float square=step(.45,bHash(vec2(seed*61.,4.))),flush=bHash(vec2(seed*23.,9.));
+    vec2 size=mix(vec2(.33,.23),vec2(.40,.19),square)*(.78+.42*bHash(vec2(seed*97.,1.))),way;
+    vec2 at=p+(vec2(bNoise(p*4.3+seed*7.),bNoise(p*4.3+vec2(9.,seed*3.)))-.5)*mix(.075,.03,square)+(vec2(bNoise(p*17.+seed*3.),bNoise(p*17.+5.))-.5)*.012;
+    vec3 st=square>.5?squared(at,size,seed,way):rubble(at,size,.62,seed,way);
+    float big=1.-smoothstep(.12,.42,px/size.y),jw=mix(.005,.013,bHash(vec2(seed*37.,2.))),j=(1.-smoothstep(jw-max(px,.004),jw+max(px,.004),st.x))*big;
+    float grain=px<.05?bNoise(p*11.+st.y*40.)*.45+(px<.015?bNoise(p*43.)*.6+bNoise(p*127.)*.4:.5)*.55:.5;
+    // Grey, tan, rust and near black side by side in one wall.
+    vec3 hue=st.z<.5?mix(vec3(.93,.98,1.06),vec3(1.),st.z*2.):mix(vec3(1.),vec3(1.22,.98,.72),(st.z-.5)*2.);
+    vec3 stone=base*mix(1.,mix(.52,1.5,st.y*st.y*.55+st.y*.45),big)*mix(vec3(1.),hue,big)*(.78+.44*grain);
+    vec3 fill=mix(vec3(.055,.05,.042),mix(vec3(.30,.28,.245),base,.35),step(.4,flush)*(.75+.25*flush));
+    base=mix(stone,fill,j*mix(.95,.8,step(.4,flush)));
+    float round_=(1.-smoothstep(jw,jw+mix(.045,.022,square),st.x))*big*(1.-j);
+    gNm.xy=way*round_*.7+(vec2(st.y,st.z)-.5)*.3*big*(1.-j)+((px<.05?vec2(bNoise(p*9.+st.y*30.),bNoise(p*9.+17.+st.z*30.))*.6+(px<.012?vec2(bNoise(p*41.),bNoise(p*41.+9.)):vec2(.5))*.4:vec2(.5))-.5)*.9*big*(1.-j);
+    tone*=1.-.2*round_*step(.5,1.-flush);
+    // Moss in the joints and on the ledges of the lower courses, lichen on old faces, damp at the foot.
+    float shade_=smoothstep(-.5,.7,-gN.z),moss=worn*smoothstep(.62,.86,bNoise(p*vec2(.8,1.1)+seed*13.)*.6+bNoise(p*6.3+seed)*.4+j*.13+.16*shade_-.05*smoothstep(.6,0.,vWallA.x-2.4));
+    base=mix(base,vec3(.062,.082,.028)*(.7+.7*grain),moss*.82);
+    base=mix(base,vec3(.36,.37,.33),worn*.4*(1.-moss)*(1.-j)*smoothstep(.72,.86,bNoise(p*4.7+seed*71.))*(px<.06?1.:.3));
+    tone*=1.-.26*worn*smoothstep(.5,.85,bNoise(vec2(p.x*1.6,p.y*.35)+seed*3.));
+    gRough=.94;
+  } else if (code>12.5) {                          // a road builder's or a yard's cast wall
+    // u runs three metres a pour (gen/walls/build.js). A joint at every pour, the lift lines of the forms, bolt holes, and drains near the foot that weep down the face.
+    vec2 q=vec2(p.x/3.05,p.y/1.22);float bay=floor(q.x),mine=bHash(vec2(bay,seed*53.));
+    float pour=bLine(q.x,.016/3.05,fw.x/3.05),lift=bLine(q.y,.012/1.22,fw.y/1.22)*step(.4,p.y);
+    float boards=px<.04?bNoise(vec2(p.x*.7+bay*9.,floor(p.y/.19)+seed*40.)):.5,bug=px<.012?smoothstep(.80,.86,bNoise(p*29.+seed*9.)):0.;
+    vec2 tie=vec2(abs(fract(q.x*2.)-.5)*1.525-.36,abs(fract(q.y)-.5)*1.22-.25);float hole=(1.-smoothstep(.011,.02+px,length(tie)))*(1.-smoothstep(.01,.05,px));
+    vec2 d=vec2((fract(q.x)-.5)*3.05,p.y-.3);float drain=(1.-smoothstep(.036,.044+px,length(d)))*(1.-smoothstep(.03,.12,px));
+    float under_=(1.-smoothstep(.02,.10+.12*bNoise(vec2(p.y*4.,bay)),abs(d.x+(bNoise(vec2(p.y*3.,bay*3.))-.5)*.05)))*step(d.y,0.);
+    // Rain has run down it for years: dark streaks from the top, pale lime under cracks and joints.
+    float run=smoothstep(.5,.82,bNoise(vec2(p.x*2.3+seed*11.,p.y*.16)))*(.35+.65*smoothstep(1.6,0.,vWallA.x-2.4)),lime=smoothstep(.66,.85,bNoise(vec2(p.x*1.1+seed*31.,p.y*.4)));
+    float split=(1.-smoothstep(.0015,.004+px*.8,abs(bNoise(vec2(p.x*.9,p.y*.35)+bNoise(p*5.)*.08+seed*37.+bay)-.5)*.7))*(1.-smoothstep(.01,.05,px))*step(.6,mine);
+    tone*=(1.+(mine-.5)*.16)*(1.+(large-.5)*.24+(fine-.5)*.1+(boards-.5)*.12)*(1.-pour*.6-lift*.18-bug*.3-split*.45*worn);
+    tone*=1.-worn*(.42*run+.38*under_);
+    base=mix(base,base*vec3(1.16,1.15,1.1)+.03,lime*worn*.5*(1.-run));
+    base=mix(base,vec3(.085,.095,.05),worn*.5*smoothstep(.45,.8,bNoise(p*vec2(1.3,.9)+seed*5.))*(1.-smoothstep(.05,.8,p.y)));
+    base*=1.-.93*max(hole*.7,drain);
+    gNm.xy=tie*(hole*18.)+vec2(sign(fract(q.x)-.5)*pour*.35*joint,(boards-.5)*.05)+(px<.02?(vec2(bNoise(p*23.),bNoise(p*23.+7.))-.5)*.12:vec2(0.));
     gRough=.93;
   } else {                                         // fibre-cement panels
     vec2 size=vec2(1.22,2.44);

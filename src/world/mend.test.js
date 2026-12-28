@@ -56,11 +56,23 @@ test('while the service is silent it is asked ever more rarely, another tile eac
   assert.deepEqual(w.put,[]);
 });
 
-test('houses that are other than they will be come before every other loss',()=>{
-  const w=world([tile(0,0),tile(3,0,['homes table'])]),m=new Mender(w,{unseenBy:()=>true});
+for (const what of ['homes table','1 m survey']) test(`a tile without its ${what} comes before every other loss`,()=>{
+  const w=world([tile(0,0),tile(3,0,[what])]),m=new Mender(w,{unseenBy:()=>true});
   for (let i=0;i<8;i++) w.pending.set(`5,${i}`,{});
   m.update(0);m.update(7000);m.update(7001);
   assert.deepEqual(w.sent.map(s=>[s.type,s.key]),[['load','3,0']],'and wait for no quiet moment');
+});
+
+test('a tile the last visit kept without its 1 m survey gets its walls only where nobody sees them come',()=>{
+  const w=world([tile(0,0,['1 m survey'])]);
+  let seen=true;
+  const m=new Mender(w,{unseenBy:()=>!seen});
+  m.update(0);m.update(7000);
+  m.receive(whole(w.sent[0]));
+  for (let t=7001;t<200000;t+=5000) m.update(t);
+  assert.deepEqual(w.put,[],'however long it is looked at');
+  seen=false;m.update(200001);
+  assert.deepEqual(w.put,['0,0']);
 });
 
 test('a tile the player changed is left alone, and one left behind goes to the shelf',()=>{

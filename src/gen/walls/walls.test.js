@@ -5,6 +5,8 @@ import {planYardWalls} from './plan.js';
 import {levelWalks} from '../ground/level-walks.js';
 import {gradeYardWalls,withYardWalls,wallFootprints} from './field.js';
 import {buildYardWalls} from './build.js';
+import {wallOf} from './kit.js';
+import {laserGround,laserStep,upright} from './laser.js';
 
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
 /** The 1 m survey of the same ground. */
@@ -98,6 +100,50 @@ test('the walls are built in the building kit’s materials, with colliders, and
   assert.ok(tris/count.metres<30,`${tris/count.metres} triangles a metre`);
   const feet=wallFootprints(walls);
   assert.ok(feet.wall.length && feet.stairs.length===walls.reduce((s,w)=>s+w.stairs.length,0));
+});
+test('the walls along one side of a street are of one kind, whatever lot and tile, and none is of timber',()=>{
+  const kinds=[0,128].flatMap(x0=>{
+    const t=town(held,{bounds:[x0,-64,x0+128,64],year:1975});
+    Object.assign(t.about.edges[0],{osm:71,points:[[-60,0],[310,0]],box:[-60,0,310,0]});
+    const {walls,field}=stand(t);
+    buildYardWalls(walls,t.tile,field);
+    return walls.flatMap(w=>w.parts.map(p=>p.look.kind));
+  });
+  assert.ok(kinds.length>4);
+  assert.equal(new Set(kinds).size,1,`${kinds}`);
+  for (const biome of ['northeast','midwest','southeast','california','northwest','desert']) for (let i=0;i<400;i++) {
+    const lot={seed:[i*37,i*91],year:1975,home:{}};
+    for (const use of ['street','under','mapped']) assert.notEqual(wallOf({lot:{...lot,face:i*7919,back:false},rise:1,use,biome}).kind,'timber');
+  }
+  assert.ok(Array.from({length:400},(_,i)=>wallOf({lot:{seed:[i*37,i*91],year:1975,home:{},back:true},rise:1,use:'yard',biome:'midwest'}).kind).includes('timber'),'behind the house it is');
+});
+/** Laser returns of ground z -> height, a few to the square metre, a hand's breadth of noise. */
+function returnsOf(height,[w,n,e,s],a=3) {
+  const x=[],z=[],y=[];let k=a*7919;
+  const u=()=>(k=(k*48271)%2147483647)/2147483647;
+  for (let i=0,m=(e-w)*(s-n)*a;i<m;i++) {const X=w+u()*(e-w),Z=n+u()*(s-n);x.push(X);z.push(Z);y.push(height(Z,X)+.08*(u()-.5));}
+  return {bounds:[w,n,e,s],x:Float32Array.from(x),z:Float32Array.from(z),y:Float32Array.from(y)};
+}
+test('the laser’s own returns part a wall from a mown bank of the same height',()=>{
+  const area=[0,-4,40,20],of=h=>laserStep(laserGround(returnsOf(h,area)),20,7,0,1);
+  const wall=of((z,x)=>.05*x+(z>7?1.3:0)),bank=of((z,x)=>.05*x+1.3*ramp(z,5.8,8.2)),flat=of(()=>0),slope=of(z=>.3*z);
+  assert.ok(upright(wall)>4,`a wall: ${upright(wall)}`);
+  assert.ok(Math.abs(wall.rise-1.3)<.15 && Math.abs(wall.shift)<.2,JSON.stringify(wall));
+  assert.ok(upright(bank)<1.8,`a bank: ${upright(bank)}`);
+  assert.equal(upright(flat),0);
+  assert.ok(upright(slope)<1.8);
+  assert.equal(laserStep(laserGround(returnsOf(()=>0,[0,-4,40,2])),20,7,0,1),null,'no returns beyond the step');
+});
+test('returns overrule the survey inside a tile, and at its border both tiles still agree',()=>{
+  const bounds=[0,-64,128,64],next=[128,-64,256,64],with_=(t,h,b,a)=>{t.tile.lidar={steps:returnsOf(h,b,a)};return t;};
+  const metres=walls=>walls.reduce((q,w)=>q+w.length,0);
+  const bank=stand(with_(town(held),z=>1.4*ramp(z,5.6,9.4),bounds,3)).walls,wall=stand(with_(town(held),z=>z>6.9?1.4:0,bounds,3)).walls;
+  assert.ok(metres(wall)>60);
+  assert.ok(metres(bank)<metres(wall)*.4,`${metres(bank)} of ${metres(wall)}`);
+  const a=stand(with_(town(held),z=>z>6.9?1.4:0,bounds,3)),b=stand(with_(town(held,{bounds:next}),z=>z>6.9?1.4:0,next,5));
+  let most=0;
+  for (let z=5;z<11;z+=.37) most=Math.max(most,Math.abs(a.field.height(128,z)-b.field.height(128,z)));
+  assert.ok(most<.02,`they part by ${most}`);
 });
 // High and steep enough that every lot holds it with a wall.
 const tall=z=>2.8*ramp(z,6.4,8.6);

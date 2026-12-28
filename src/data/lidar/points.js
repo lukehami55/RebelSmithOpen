@@ -100,7 +100,8 @@ function ownGround(points,samples,box) {
 
 /**
  * Rescale to metres, shift to the caller's datum when it agrees, and add `hag` (height above ground).
- * Returns {mode:'dem'|'lidar', unit, offset, mad, classified, base(x,z)}; the shift is already applied to points.y.
+ * Returns {mode:'dem'|'lidar', unit, offset, mad, classified, base(x,z), level}; the shift is already applied to points.y. level: the returns' heights
+ * by the caller's datum where one shift explains the difference, else null.
  */
 export function applyDatum(points,box,groundHeight,unitHint,verifiedMetres=false) {
   const {samples,classified}=groundSamples(points,box);
@@ -148,11 +149,13 @@ export function applyDatum(points,box,groundHeight,unitHint,verifiedMetres=false
   for (let i=0;i<points.n;i++) points.hag[i]=points.y[i]-ground(points.x[i],points.z[i]);
   // With a mismatched datum, objects keep their height but stand on the caller's ground.
   const base=groundHeight ?? ground;
+  // One plain shift between the two (heights above the ellipsoid, as in much of the West): the returns' own heights are good all the same.
+  const level=mode==='lidar' && mad<.12?Float32Array.from(points.y,y=>y-offset):mode==='dem'?points.y:null;
   if (mode==='lidar') for (let i=0;i<points.n;i++) points.y[i]=points.hag[i]+base(points.x[i],points.z[i]);
   if (points.noise) for (const q of points.noise) {
     q.y=q.y*unit+(mode==='dem'?-offset:base(q.x,q.z)-ground(q.x,q.z));
   }
-  return {mode,unit,decisive,offset:mode==='dem'?offset:Number.isFinite(mad)?offset:null,mad:Number.isFinite(mad)?mad:null,classified,base};
+  return {mode,unit,decisive,offset:mode==='dem'?offset:Number.isFinite(mad)?offset:null,mad:Number.isFinite(mad)?mad:null,classified,base,level};
 }
 
 /** What the classification can be trusted for. */
