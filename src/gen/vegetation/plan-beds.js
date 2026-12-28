@@ -5,6 +5,10 @@ import {localRegion} from '../../core/region.js';
 import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {HOME,mild,planHomeFront} from './foundation.js';
+import {FORM_SIZE} from './species.js';
+
+/** What stands along a wall is kept below the sills, metres; only the bushes at the corners rise over them. */
+const SILL=.95;
 
 const CATALOGUE={
   arid:{row:['creosote','agave','sagebrush','bunchgrass','yucca'],accent:['barrel','rock','agave','bunchgrass'],corner:'yucca',hedge:false,flowers:.04},
@@ -127,7 +131,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
   const plant=(piece,x,z,o)=>{
     if (count>=60 || !site.free(x,z,piece==='arborvitae' || piece==='juniper'?.9:.65,.4)) return false;
     count++;
-    put(piece,x,z,o);
+    put(piece,x,z,house || o.tall?o:{...o,sy:Math.min(o.sy,SILL/FORM_SIZE[piece][0])});
     return true;
   };
   for (let i=0,j=b.outer.length-1;i<b.outer.length;j=i++) {
@@ -166,8 +170,8 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
       // A taller bush frames the facade at its corners; now and then, where winters are cold, a pair of arborvitae.
       if (blocked(d)) continue;
       const [x,z]=at(d,1),k=.26+.16*random();
-      if (columns) plant('arborvitae',x,z,{yaw:random()*6.28,sx:k*4.2,sy:k*4.1,sz:k*4.2});
-      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.62+k*.6,sz:.8});
+      if (columns) plant('arborvitae',x,z,{yaw:random()*6.28,sx:k*4.2,sy:k*4.1,sz:k*4.2,tall:true});
+      else plant(book.corner,x,z,{yaw:random()*6.28,sx:.8,sy:.62+k*.6,sz:.8,tall:true});
     }
     const step=recipe==='hedge'?1.1:recipe==='grasses'?1.15:spacing;
     for (let d=recipe==='row'?1.2:1;d<l-.7;d+=step*(book===CATALOGUE.arid?1.06+.75*random():1)) {

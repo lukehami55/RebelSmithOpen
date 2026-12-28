@@ -88,7 +88,7 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
     // usable storeys and add the roof rather than lowering the windows.
     const minimum=Math.max(least,(p.b.levels || 1)*2.65);
     const height=p.b.height || p.massing.height || minimum;
-    const slope=p.kind==='warehouse'?.14:p.district?.pitch ?? .4;
+    const slope=p.campus?.slope ?? (p.kind==='warehouse'?.14:p.district?.pitch ?? .4);
     const solids=pitchedSolids(p,{eave:0,slope,over,cover:.97,maxRise:Math.min(6,height*.62)});
     if (!solids) return null;
     const rise=ridgeOf(solids[0]),eave=Math.max(minimum,height-(p.b.height?rise:Math.min(.65,rise)));

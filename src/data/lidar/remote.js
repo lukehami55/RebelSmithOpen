@@ -37,7 +37,7 @@ export function serveLidar(port,lidar,turns) {
   };
 }
 /** What LidarSource.load reads of a footprint. */
-const plain=b=>({id:b.id,outer:b.outer,holes:b.holes,box:b.box,area:b.area});
+const plain=b=>({id:b.id,outer:b.outer,holes:b.holes,box:b.box,area:b.area,name:b.name});
 /** lidar.load, in the scout when there is one. lattice: the elevation window rawHeight samples. */
 export function loadLidar(local,bounds,origin,{signal,buildings=[],worship=[],upright=[],play=[],pumps=[],venues=[],groundHeight,lattice,limit}) {
   if (!line || !lattice) return local.load(bounds,origin,{signal,buildings,worship,upright,play,pumps,venues,groundHeight,limit});
