@@ -23,6 +23,7 @@ import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
+import {standingWalls} from '../walls/standing.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallSlits,wallStrips,withWalls} from '../roads/retaining.js';
@@ -289,6 +290,8 @@ export function* groundSteps(tile) {
   const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint}),walls),yardWalls,base);
   if (yardWalls.length) {
     const feet=wallFootprints(yardWalls),stood=clip.polygonRegion(feet.wall),steps=clip.polygonRegion(feet.stairs);
+    // Earth between the two levels a wall parts: within it, and in the open where its line runs on beyond the last bay.
+    regions.core=clip.intersect(clip.subtract(clip.polygonRegion(feet.line),clip.polygonRegion(feet.flights)),clip.union(regions.ground,regions.walk,regions.trail));
     regions.ground=clip.subtract(regions.ground,stood);
     // (Nor does a walk run through one: its two sides are on two levels.)
     regions.walk=clip.subtract(regions.walk,stood);regions.trail=clip.subtract(regions.trail,stood);
@@ -344,10 +347,10 @@ export function* groundSteps(tile) {
     [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
-    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
+    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.laid?.length?clip.subtract(regions.walk,...regions.laid.map(l=>l.region)):regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
-    ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
+    ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],[regions.core ?? [],'ground',4,false],
     [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
   // Every piece of ground is cut out before the first is meshed, so that each edge gets the corners of whatever meets it there.
@@ -359,7 +362,7 @@ export function* groundSteps(tile) {
     const parts=(spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).map(part=>finishParts(part,region===hard?.asphalt?null:finishes[material],region===regions.road));
     pieces.push({region,material,cell,level,rim:{region:local},parts});
   }
-  const flatPieces=regions.flats.filter(g=>g.kind==='flat').map(g=>({region:within(g.region),finish:g.finish}));
+  const flatPieces=[...regions.flats.filter(g=>g.kind==='flat'),...(regions.laid ?? []).map(l=>({...l,region:clip.intersect(l.region,regions.walk)}))].map(g=>({region:within(g.region),finish:g.finish}));
   const all=[...pieces.flatMap(q=>[q.rim,...q.parts.flat()]),...flatPieces],shared=shareCorners(all.map(q=>q.region));
   all.forEach((q,k)=>{q.region=shared[k];});
   yield;
@@ -384,7 +387,7 @@ export function* groundSteps(tile) {
     }
     // Beside and before a deck the ground falls away beneath it: that step has a face of its own.
     if (parts.length>1) for (const {region:piece} of parts[0]) hem(skirtPacket(piece,bounds,cell,material,field,{roadway:level,fall:drop}));
-    if (material==='ground') hem(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
+    if (material==='ground' && region!==regions.core) hem(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
     hem(rimPacket(laid,bounds,EDGE));
   }
@@ -442,7 +445,8 @@ export function* groundSteps(tile) {
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
   const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
-  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),held=buildYardWalls(yardWalls,tile,field);
+  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),free=standingWalls(tile,field),held=buildYardWalls([...yardWalls,...free],tile,field);
+  if (free.length) tile.yardWalls=[...yardWalls,...free];
   retaining.meshes.push(...held.meshes);retaining.colliders.push(...held.colliders);tile.yardWallCount=held.count;
   const sides=roadside(tile);
   barriers.colliders.push(...sides.colliders);

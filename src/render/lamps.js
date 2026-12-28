@@ -23,6 +23,7 @@ const KINDS={
   'lamp.street':{lens:[[0,8.71,2.2,...DOWN]],high:8.7,r:24,k:1.5,c:ROAD,throw:2.6,road:true},
   'lamp.highway':{lens:[[0,11.9,3,...DOWN]],high:11.8,r:32,k:1.5,c:WHITE,throw:3.4,road:true},
   'lamp.residential':{lens:[[0,5.15,0,0,0,0]],high:5.1,r:15,k:1.1,c:SOFT},
+  'lamp.walk':{lens:[[0,4.13,0,0,-.5,0]],high:4.1,r:14,k:1.1,c:WHITE},'lamp.acorn':{lens:[[0,3.65,0,0,0,0]],high:3.6,r:12,k:1,c:SOFT},
   'pole.arm':{lens:[[0,7.6,2.02,...DOWN]],high:7.6,r:20,k:1.3,c:ROAD,throw:2.2,road:true},
   'lamp.lot':{lens:row([-.78,.78],7.79,0,DOWN),high:7.8,r:23,k:1.5,c:WHITE},
   'lamp.flood':{lens:row([-1.21,-.61,0,.61,1.21],15.8,.2,tilted(.41)),high:15.6,r:46,k:1.5,c:FIELD_WHITE,throw:15.8/Math.tan(.41),shaft:1},
@@ -94,8 +95,8 @@ export function createLamps({scene,instancer,world,renderer,sky=null}) {
   // Filter the luminous core in screen pixels. The physical housing and the
   // softer halo can still grow as the camera gets closer.
   const pixel={value:2/720};
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel},
-    vertexShader:LAMP_HOURS+`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;varying vec2 vUv;varying vec3 vTone;varying float vCore;
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,uniforms:{uNight:env.uNight,pixel,uVeil:env.uVeil},
+    vertexShader:LAMP_HOURS+`attribute vec4 place;attribute vec3 tone;attribute vec3 aim;uniform float uNight,pixel;uniform vec2 uVeil;varying vec2 vUv;varying vec3 vTone,vHalo;varying float vCore,vBig;
       void main(){
         vUv=uv*2.-1.;
         vec3 eye=cameraPosition-place.xyz;
@@ -105,30 +106,33 @@ export function createLamps({scene,instancer,world,renderer,sky=null}) {
         // even at grazing angles. Floodlight banks keep their narrower cone.
         float seen=aimed<.5?1.:cone<.5?smoothstep(0.,.028,facing)*(.68+.32*smoothstep(.035,.27,facing)):
           smoothstep(.02,.35,facing)*(.3+.7*smoothstep(.35,.85,facing));
-        vTone=tone*lampOn(fract(place.w),uNight)*seen*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
-        if (seen<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
+        vHalo=tone*lampOn(fract(place.w),uNight)*(1.-smoothstep(${(REACH*.7).toFixed(1)},${REACH.toFixed(1)},far))*mix(.8,1.,smoothstep(20.,120.,far))*exp(-far*.0011);
+        // Air with water in it shines about a lamp, most below the head, and hides the lens itself with distance.
+        vTone=vHalo*seen*exp(-far*uVeil.y);vHalo*=uVeil.x*exp(-far*uVeil.y*.75)*smoothstep(1.5,9.,far);
+        if (seen<=0.&&uVeil.x<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}
         // Drawn just before the lens, not through its housing.
         vec4 m=viewMatrix*vec4(place.xyz,1.);m.xyz*=1.-min(aimed>.5?.06:.4,(aimed>.5?.08:.35)/max(far,.5));
         float px=max(.0001,-m.z*pixel/projectionMatrix[1][1]);
         float s=max(.34+floor(place.w)*.012+far*.0032,2.6*px);
         vCore=clamp(.14+.0016*far,1.65*px,5.5*px)/s;
-        m.xy+=position.xy*2.*s;gl_Position=projectionMatrix*m;
+        vBig=uVeil.x>0.?1.+(3.6+far*.012)*(.4+.6*uVeil.x)/s:1.;if(aimed<.5) vUv.y=-abs(vUv.y);
+        m.xy+=position.xy*2.*s*vBig;gl_Position=projectionMatrix*m;
       }`,
-    fragmentShader:`varying vec2 vUv;varying vec3 vTone;varying float vCore;void main(){float d=length(vUv);if (d>1.) discard;float k=1.-d;gl_FragColor=vec4(vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5),1.);\n#include <colorspace_fragment>\n}`});
+    fragmentShader:`varying vec2 vUv;varying vec3 vTone,vHalo;varying float vCore,vBig;void main(){float w=length(vUv),d=w*vBig;if (w>1.) discard;float k=max(0.,1.-d);vec3 c=vTone*k*k*(k*.42+(1.-smoothstep(0.,vCore,d))*1.5);if(vBig>1.) c+=vHalo*(1.-w)*(1.-w)*(.075/(w+.06))*mix(1.25,.45,smoothstep(-.6,.35,vUv.y/(w+.05)));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}`});
   const glow=new THREE.Mesh(geometry,material);
   Object.assign(glow,{frustumCulled:false,matrixAutoUpdate:false,renderOrder:5,visible:false,name:'lamp glow'});
   scene.add(glow);
   // The air before a floodlight: a faint cone, brightest at the lens, gone by the ground; seen best along its edge.
   const cone=new THREE.InstancedBufferGeometry().copy(new THREE.CylinderGeometry(1,1,1,14,1,true).translate(0,-.5,0));
-  const shaftMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,side:THREE.DoubleSide,uniforms:{uNight:env.uNight},
-    vertexShader:`attribute vec4 place;attribute vec4 aim;uniform float uNight;varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
+  const shaftMaterial=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,toneMapped:false,fog:false,side:THREE.DoubleSide,uniforms:{uNight:env.uNight,uVeil:env.uVeil},
+    vertexShader:`attribute vec4 place;attribute vec4 aim;uniform float uNight;uniform vec2 uVeil;varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;
       void main(){
         vec3 d=normalize(aim.xyz),side=normalize(cross(d,abs(d.y)>.99?vec3(1.,0.,0.):vec3(0.,1.,0.))),up=cross(side,d);
         float len=aim.w,r=place.w;
         vAlong=-position.y;
         vec3 p=place.xyz+d*(-position.y*len)+(side*position.x+up*position.z)*r*(.1+.9*vAlong);
         vN=normalize(side*position.x+up*position.z);vAt=p;
-        vK=uNight;
+        vK=uNight*(1.+4.*uVeil.x)*exp(-distance(cameraPosition,p)*uVeil.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`varying float vAlong;varying vec3 vN;varying vec3 vAt;varying float vK;

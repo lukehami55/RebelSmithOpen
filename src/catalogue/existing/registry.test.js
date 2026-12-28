@@ -35,6 +35,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     ids.push('site.canopy',...['netPole','flood','target','balls','picker','bay','stall',...[50,75,100,125,150,175,200,250,300].map(y=>'yard'+y)].map(k=>'range.'+k),...['windmill','bridge','rocks','lighthouse'].map(k=>'mini.'+k)); // pass 4: ranges, venues, mini golf, park canopies
     ids.push(...['brick','tan','iron','white'].map(k=>'mailbox.'+k)); // gen/props/index.js
     ids.push('flats.pen','flats.carport','flats.sign'); // gen/props/flats-yard.js
+    ids.push('lamp.walk','lamp.acorn','rack.row','help.point','art.figure','art.plates','art.stone','fountain.round'); // gen/props/campus.js
     assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
   }finally{
     hooks.deregister();

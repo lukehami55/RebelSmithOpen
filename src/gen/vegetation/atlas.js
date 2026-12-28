@@ -25,18 +25,19 @@ void main() {
   // The branches only a bare tree shows (model.js winterWood).
   if (pullRank>=${WINTER}-.001) {if (uBare<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}pullRank-=${WINTER};}
   // Bare, as the near model is drawn (materials.js): twigs turned to the eye, thin wood as faint as it is thin.
-  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);else vegBend(uModel);
+  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);else vegBend(uModel,true);
   vegRibbon(uView.xyz*200.);vWire=1.;
   if (uBare>0. && (pullFlags&2)!=0) {vec3 off=pullPosition-pullRoot.xyz;float r=length(off);vec2 w=vegWire(r,uPixel);pullPosition=pullRoot.xyz+off*(w.x/max(r,1e-4));vWire=w.y;}
   vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:'vWire=1.;'}
   vUvw=vec3(uv,vegData.x>127.5?vegData.x-127.75:vegData.x);vN=normal;vTone=vec2(vegData.y,vegData.w)/255.;
   // The model as it stands where the impostor takes over (glsl.js vegGrown at that distance): the two then share one outline.
   float k=uThin.x*1.28,s=smoothstep(0.,1.,(k-vegRank)/(k*.22+.002));
-  if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y)${grown?`*vegShare(uThin.x,1.,1.)*(uBare>0.?1.:1.+${LEAF_FULL})`:''};
+  if (vegData.w>127.5 && vegRoot.w>=.9) s*=pow(uThin.x,-uThin.y);
+  ${grown?`float own=vegData.w>127.5 && vegRoot.w>=.9?vegShare(uThin.x,1.,1.)*(uBare>0.?1.:1.+${LEAF_FULL}):1.;`:''}
   // Bare, the same cards are let go as in the near tier (materials.js STAND).
   if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s*=smoothstep(0.,1.,(${grown?BARE_SHARE:BARE_KEEP}-fract(sin(dot(vegRoot.xyz,vec3(7.13,3.31,5.77)))*4375.5453))/.15);
   ${grown?'':'if (uBare>0. && vegData.w>127.5 && vegRoot.w>=.9) s=vegBareGrown(s);'}
-  vec3 p=vegRoot.w>.5?mix(vegRoot.xyz,position,s):position;
+  vec3 p=vegRoot.w>.5?${grown?'vegAbout(mix(vegRoot.xyz,position,own),own,s)':'mix(vegRoot.xyz,position,s)'}:position;
   vDepth=dot(p-vec3(0.,uView.w,0.),uView.xyz);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;

@@ -114,6 +114,8 @@ hooded jacket and shorts by Elvaerwyn, jumpers, dresses, knitted hat and oxford 
 women's jeans, winter coat, running shoes, sneakers and glasses by punkduck, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/);
 polo shirt by namuhekam, suit, wool trousers, boots, flats, cap shape and bobbed hair by MargaretToigo, CC0.
 https://static.makehumancommunity.org/assets/assetpacks.html
+How people walk and run (code): averaged from recordings of the Carnegie Mellon University Graphics Lab Motion Capture Database, free for all uses.
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 The giant (creature.glb): original, made for this game by its own scripts; no outside source.
 Outdoor audio excerpts (filtered, levelled and re-encoded)
 National Park Service, including Jennifer Jerrett, public domain.

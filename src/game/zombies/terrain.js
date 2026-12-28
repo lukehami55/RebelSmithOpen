@@ -5,8 +5,8 @@ import {locateCheckpoints} from './checkpoints.js';
 
 // Planted-foot travel in metres, sampled with measureStride on the twelve
 // grown people-2.glb skeletons at the exact speeds used to bake their clips.
-const shamble=[1.352,1.273,1.34,1.344,1.268,1.307,1.195,1.18,1.143,1.17,1.15,1.139],
-  rush=[2.061,1.916,2.037,2.026,1.927,1.966,1.79,1.769,1.714,1.741,1.724,1.694];
+const shamble=[1.373,1.282,1.359,1.355,1.286,1.314,1.202,1.188,1.151,1.169,1.157,1.138],
+  rush=[2.882,2.69,2.853,2.843,2.699,2.758,2.522,2.493,2.415,2.453,2.428,2.387];
 export function infectedStride(e) {
   return (e.speed>3?rush:shamble)[e.id%12]*(e.brute?1.22*1.22:1);
 }

@@ -12,6 +12,8 @@ import {polygonRegion} from '../ground/clip.js';
 import {lightness} from '../recreation/palette.js';
 import {branchHalf,walkRoute} from './walk-links.js';
 import {wayAcross} from './crossings.js';
+import {layWidths} from './walk-widths.js';
+import {groundsOf} from '../ground/tended.js';
 
 const STEP=2,FAR=10,THIN=.7,EASE=8,HOLD=12;
 export const PATH_HALF={footway:.8,cycleway:1.4,path:1.1,pedestrian:2.2,steps:1,bridleway:1.1};
@@ -342,7 +344,7 @@ export function planWalks(tile,network) {
       moved.get(k).push({d,id:path.id});
     });
   }
-  const stops=stopSites(tile);
+  const stops=stopSites(tile),groundAt=groundsOf(tile.vectors);
   for (const item of items) {
     if (item.skip) continue;
     const {path,half,kind}=item;
@@ -382,7 +384,8 @@ export function planWalks(tile,network) {
       const q=pointAt(e.points,hit.s);
       return Math.abs(q.dx*hit.w[1]-q.dz*hit.w[0])>.7;
     });
-    lines.push({path,points:smooth,half,kind,beside:beside || access});
+    if (!beside && !access && kind==='walk' && !path.width && path.cls!=='pedestrian') for (const part of layWidths(smooth,groundAt,tile.imagery,half)) lines.push({path,...part,kind,beside:false,whole:smooth});
+    else lines.push({path,points:smooth,half,kind,beside:beside || access});
   }
   return tile.walkPlan={lines,bands,verges,pavedVerges,pads:busPads(stops,items,lines,outline)};
 }

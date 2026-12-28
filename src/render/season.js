@@ -11,6 +11,24 @@ export const SUMMER=.54;
 let year=yearOf(45,-93,260),at='',phase=SUMMER,best=null;
 const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
+/** The snow of the year and what a passing weather has laid on top (weather.js): the ground is as white as the whiter of the two. */
+let years={snow:0,snowBase:-9,snowSlope:0,hills:0,height:0},lies=0;
+export function lie(k) {lies=k;settle();}
+function settle() {
+  const {snow,snowBase,snowSlope,hills,height}=years;
+  let base=snowBase;
+  if (lies>.002) {
+    // The shaders know it as odds (season-shade.js snowOpen): turned back from how much is to lie.
+    let a=0,b=1;
+    for (let i=0;i<18;i++) {const m=(a+b)/2;if (m*m*(3-2*m)<Math.min(.995,lies)) a=m;else b=m;}
+    const q=.2+.55*a;
+    base=Math.max(snowBase,Math.log(q/(1-q)));
+  }
+  env.uSnow.value=Math.max(snow,lies);
+  carried[4].setRGB(base,snowSlope,height);
+  carried[6].r=Math.max(snow,hills,lies)>.002?1:0;
+}
+
 /** A new place: latitude, longitude and the height of its ground. */
 export function placeSeason(lat,lon,height=0) {
   const key=`${lat.toFixed(2)},${lon.toFixed(2)},${Math.round(height/20)}`;
@@ -23,17 +41,18 @@ export function setSeason(next) {
   const s=year.at(phase),m=monthOf(phase),c=year.climate;
   // Summer's shaders cannot draw this: the full ones, at once (loading, tools). A season picked in play asks seasonReady first (main.js).
   if (!canShow(s)) goFull();
-  env.uSnow.value=s.snow;env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
+  env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
   env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uLitter.value=s.litter;
   env.uDay.value=s.since;
   env.uMoss.value=s.moss;env.uRest.value.set(...s.rest,s.parch);env.uWild.value.set(...s.wild,s.cured);env.uCrop.value.set(s.field.grown,s.field.ripe,s.field.stubble);
   Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,height:c.height,rain:c.rain,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
-  carried[4].setRGB(s.snowBase,s.snowSlope,c.height);
+  years={snow:s.snow,snowBase:s.snowBase,snowSlope:s.snowSlope,hills:s.hills,height:c.height};
   env.season.lon=c.lon;
   env.season.thaw=s.wet;
   carried[5].g=s.autumn;carried[5].b=s.litter;
+  carried[6].setRGB(0,s.snowLine,s.ice);
+  settle();
   updateWetness();
-  carried[6].setRGB(Math.max(s.snow,s.hills)>.002?1:0,s.snowLine,s.ice);
   // Outdoor pools are covered while the water would be cold; ice in metres on still water.
   carried[7].setRGB(1-ramp(13,18,s.tempC),s.iceDepth,s.dormant);
   return s;

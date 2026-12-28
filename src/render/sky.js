@@ -98,9 +98,18 @@ const direction=(elevation,azimuth)=>{const e=rad(elevation),a=rad(azimuth);retu
 
 const TRIAL=look.has('sky');
 const SKY=/* glsl */`
-uniform sampler2D map,before;uniform float come,thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,thin,lunar,seen;
+uniform sampler2D map,before;uniform vec4 mist;uniform float come,thick,turn,mirror,cloudy,relief,mean,day,night,dusk,white,contrast,cover,front,thin,lunar,seen;
 uniform vec3 sun,moon,zenith,away,toward,ceiling,lowAway,lowToward,highAway,highToward;
 float sHash(vec3 p){p=fract(p*.3183099+vec3(.1,.17,.13));p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float sNoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  return mix(mix(sHash(vec3(i,3.)),sHash(vec3(i+vec2(1.,0.),3.)),f.x),mix(sHash(vec3(i+vec2(0.,1.),3.)),sHash(vec3(i+1.,3.)),f.x),f.y);}
+// The underside of a front: long torn folds under one roof, seen flatter and closer together toward the horizon. 0 its darkest bellies, 1 where light comes through.
+float stormFolds(vec3 d,vec2 drift){
+  vec2 q=d.xz/(max(d.y,0.)+.17)*mat2(.86,.5,-.32,.55)*1.25+drift;
+  vec2 w=vec2(sNoise(q*.8+7.),sNoise(q*.8+31.))-.5;
+  float f=sNoise(q*.62+w*1.9)*.44+sNoise(q*1.6+w*3.)*.26+sNoise(q*3.9+w*4.6)*.16+sNoise(q*9.1+w*7.)*.09+sNoise(q*21.+w*9.)*.05;
+  return smoothstep(.27,.72,f);
+}
 vec3 skyColour(vec3 d){
   float a=(atan(d.z,d.x)-turn)*mirror,up=max(d.y,.004);
   // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
@@ -132,10 +141,15 @@ vec3 skyColour(vec3 d){
   // Pull isolated cloud back to clear air at altitude. Under an overcast sky the
   // same photographed cloud relief shows through the grey underside.
   c=mix(c,air,thin*cloud*(1.-aureole));
-  c=mix(c,ceiling*(.58+.28*body+.12*rise),cover);
+  // A front's own ceiling: grey, and darkest where its cloud is thickest.
+  vec3 roof=ceiling*(.58+.28*body+.12*rise);
+  if (front>0.) roof=mix(roof,ceiling*vec3(.93,.98,1.05)*mix(.3,.88,stormFolds(d,mist.yz))*mix(1.,.84,smoothstep(.05,.6,up)),front);
+  c=mix(c,roof,cover);
   // The same air the distance is drawn through (chunks.js), so the country ends in the sky it stands before.
   vec3 haze=mix(mix(lowAway,lowToward,t*t),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
   c=mix(haze,c,smoothstep(-.005,thick,d.y));
+  // Fog on the ground lies before the sky as well: the longer the look through it, the less of what is above comes through.
+  if (mist.x>0.) c=mix(mix(lowAway,lowToward,t*t)*(1.+.1*up),c,exp(-mist.x/max(d.y,.012)));
   // Scattering falls off with angular separation. The small core belongs
   // only to the visible sky, leaving the sun light to supply speculars.
   float halo=1./(1.+370.*(1.-disc));
@@ -149,6 +163,7 @@ const kindOf=({name,other=0})=>TRIAL?{...SKIES[name],...SKIES[name].trial,...SKI
 const pictureOf=next=>{const {from,of}=kindOf(next);return from ?? of ?? next.name;};
 /** Exposure (view.js) times the film's gain (camera-look.js): what a light of one comes to on the film. Whoever sets the film anew need not touch the sky. */
 const BRIM=.92*FILM.gain;
+const whole=k=>({...k,relief:k.relief ?? 1,neutral:k.neutral ?? 0,even:k.even ?? .6,low:k.low ?? .2});
 /** A sky's own figures; those of a milky one are its picture's, with the horizon gone toward white. */
 function photoOf(next) {
   const {milk=0}=kindOf(next),own=PHOTOS[pictureOf(next)];
@@ -210,14 +225,14 @@ const PATIENCE=12000,FADE=5000;
 /** base: the folder of the pictures (none: the small copies alone). Returns the dome, the sun direction, the ambient probe,
  *  choose({name,mirror}) and setHour(hour,lat). */
 export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=40}={}) {
-  let kind=kindOf({name:'fair'}),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0;
+  let kind=whole(kindOf({name:'fair'})),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0,fade=null,wanted=null;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},before:{value:null},come:{value:1},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},low:{value:0},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},front:{value:0},mist:{value:new THREE.Vector4()},flash:{value:new THREE.Vector4()},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},pit:{value:0},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
-    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,neutral,even,brim,low;
+    varying vec3 vDir;uniform vec4 flash;uniform sampler2D reading,wide;uniform float held,level,neutral,even,brim,pit;
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       // What the eye sees of the sky, not what it lays on the ground: it is held at one brightness while the light meter opens and closes
@@ -232,6 +247,11 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         // Cloud keeps its shape to the brim of the film: what would run over is pressed together, not cut.
         float full=dot(c,vec3(.2126,.7152,.0722))*open*brim-.8;
         if (brim>0. && full>0.) c*=(.8+full/(1.+full))/(.8+full);
+      }
+      // Lightning: the cloud about it lit from within, the folds nearest to it most.
+      if (flash.w>0.) {
+        float to=.5+.5*dot(d,flash.xyz),own=clamp(dot(c,vec3(.2126,.7152,.0722))/max(dot(ceiling,vec3(.2126,.7152,.0722)),.001),.25,1.8);
+        c+=vec3(.78,.84,1.)*flash.w*(.1+.35*pow(to,6.)+2.2*pow(to,60.))*own*smoothstep(-.02,.05,d.y);
       }
       if (night>.02) {
         // Stars sit on a fixed lattice of directions; their size never falls under a pixel, so they hold still.
@@ -252,7 +272,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       float glow=dot(d,sun),rim=max(fwidth(glow),1e-6);
       c+=toward*15.*smoothstep(.999963-rim,.999963+rim,glow)*smoothstep(-.015,.012,sun.y)*(1.-cover)*seen;
       // Well below the horizon there is earth, whatever is missing before it: through a slit in the ground one looks into shade, not into the sky.
-      if (low>0.) c=mix(c,mix(away,zenith,.4)*vec3(.085,.072,.056),low*(1.-smoothstep(-.22,-.12,d.y)));
+      if (pit>0.) c=mix(c,dot(mix(away,zenith,.4),vec3(.2126,.7152,.0722))*vec3(.1,.078,.054),pit*(1.-smoothstep(-.22,-.12,d.y)));
       // Half a level of grain, or a bare sky shows the steps of an 8 bit screen.
       c*=1.+.014*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
       gl_FragColor=vec4(c,1.);
@@ -290,7 +310,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   const fetched=new Map(),load=mine=>{if (!fetched.has(mine)) fetched.set(mine,sooner(`${base}${mine}.webp`,()=>mine===shown).then(texture=>{if (!texture) fetched.delete(mine);return texture;}));return fetched.get(mine);},soon=here=>Promise.race([here,pause(PATIENCE)]);
   let came=0;
   const settle=()=>{u.before.value?.dispose();u.before.value=null;u.come.value=1;};
-  dome.onBeforeRender=()=>{if (u.come.value<1) {const t=(performance.now()-came)/FADE;if (t>=1) settle();else u.come.value=smooth(0,1,t);}};
+  dome.onBeforeRender=()=>{if (u.come.value<1 && !fade) {const t=(performance.now()-came)/FADE;if (t>=1) settle();else u.come.value=smooth(0,1,t);}};
   const pmrem=new THREE.PMREMGenerator(renderer),probe=new THREE.LightProbe(),carrier=new THREE.AmbientLight(0xffffff,1);
   probe.intensity=1;
   // Haze needs two colours in every material; the second rides in the unused ambient term (see chunks.js).
@@ -353,12 +373,13 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       u.mirror.value=next.mirror ?? 1;
       const mine=pictureOf(next);
       if (next.name===name && mine===shown && (next.other ?? 0)===which && (sky.ready || sky.coming)) return sky.coming ?? Promise.resolve();
+      fade=null;wanted=null;
       name=next.name;shown=mine;which=next.other ?? 0;
-      kind=kindOf(next);photo=photoOf(next);
+      kind=whole(kindOf(next));photo=photoOf(next);
       env.weather.damp=kind.wet;
       updateWetness();
       settle();u.map.value.dispose();
-      u.map.value=stand(shown);u.cloudy.value=photo.white;u.relief.value=kind.relief ?? 1;u.mean.value=meanOf(photo);if (TRIAL) {u.thick.value=kind.low ?? .2;u.seen.value=smooth(.12,.7,kind.direct);} // no disc of the sun, nor a glow about it, through whole cloud
+      u.map.value=stand(shown);u.cloudy.value=photo.white;u.relief.value=kind.relief;u.mean.value=meanOf(photo);if (TRIAL) {u.thick.value=kind.low;u.seen.value=smooth(.12,.7,kind.direct);} // no disc of the sun, nor a glow about it, through whole cloud
       if (TRIAL) {u.wide.value.dispose();u.wide.value=wideOf(photo);}
       if (base===null) return Promise.resolve();
       sky.ready=false;
@@ -374,6 +395,55 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       });
       return sky.coming=soon(here).then(()=>{if (mine===shown) {sky.ready=true;sky.coming=null;}});
     },
+    /** Another sky over the same place, come over some seconds: its light and air by degrees, its clouds through the old ones (step). Its picture
+     *  is fetched first; a sky asked for while another comes waits for that one, which hurries. Settles when it has begun, or is not wanted any more. */
+    async turn(next,seconds=6) {
+      const mine=pictureOf(next);
+      wanted=next;
+      if (!fade && next.name===name && mine===shown && (next.other ?? 0)===which) return;
+      const texture=base===null || mine===shown?null:await soon(load(mine));
+      while (fade && wanted===next) {fade.rate=3.5;await pause(60);}
+      if (wanted!==next) return;
+      wanted=null;
+      const to={kind:whole(kindOf(next)),photo:photoOf(next)},was={kind,photo,mean:u.mean.value};
+      to.mean=meanOf(to.photo);
+      name=next.name;which=next.other ?? 0;
+      if (mine!==shown) {
+        settle();
+        fetched.delete(mine);
+        shown=mine;
+        if (texture) renderer.initTexture?.(texture);
+        u.before.value=u.map.value;u.map.value=texture ?? stand(mine);u.come.value=0;
+        // The line was slow: its small copy comes now, and the picture over it when it is here.
+        if (!texture && base!==null) load(mine).then(late=>{fetched.delete(mine);if (!late) return;if (mine!==shown || fade) {late.dispose();return;}renderer.initTexture?.(late);settle();u.before.value=u.map.value;u.map.value=late;u.come.value=0;came=performance.now();});
+      }
+      photo={...to.photo,cells:to.photo.cells.slice()};kind={...to.kind};
+      fade={was,to,t:0,seconds,rate:1};
+      sky.step(0);
+    },
+    get turning() {return fade!==null;},
+    /** A sky that is coming, a frame on. Returns whether its light has changed: setHour lays it on. */
+    step(dt) {
+      if (!fade) return false;
+      fade.t=Math.min(1,fade.t+dt*fade.rate/fade.seconds);
+      const k=smooth(0,1,fade.t),{was,to}=fade,m=(a,b)=>a+(b-a)*k;
+      for (const key of ['direct','more','veil','air','wet','held','relief','neutral','even','low']) kind[key]=m(was.kind[key],to.kind[key]);
+      for (const key of ['away','toward','highAway','highToward','cells']) {const a=was.photo[key],b=to.photo[key],o=photo[key]=photo[key]===b?b.slice():photo[key];for (let i=0;i<o.length;i++) o[i]=m(a[i],b[i]);}
+      photo.white=m(was.photo.white,to.photo.white);
+      env.weather.damp=kind.wet;
+      updateWetness();
+      if (u.before.value) u.come.value=k;
+      u.cloudy.value=photo.white;u.relief.value=kind.relief;u.mean.value=m(was.mean,to.mean);
+      if (TRIAL) {u.thick.value=kind.low;u.seen.value=smooth(.12,.7,kind.direct);}
+      if (fade.t>=1) {
+        settle();
+        if (TRIAL) {u.wide.value.dispose();u.wide.value=wideOf(photo);}
+        fade=null;
+      }
+      return true;
+    },
+    /** Lightning at {x,y,z} (a direction), k as bright; 0 none. */
+    flash(at,k) {u.flash.value.set(at.x,at.y,at.z,k);},
     /** Fetches a sky's picture ahead of choose(), so that light and picture change in one step. */
     fetch(next) {
       const mine=pictureOf(next);
@@ -382,17 +452,20 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     /** The light meter's reading (a Uniform holding a picture of one point), by which the sky is held. */
     follow(reading) {u.reading=dome.material.uniforms.reading=reading;},
     /** How high the eye stands above the ground. From the air what is not there yet, or no more, lies in haze as before. */
-    stand(metres) {u.low.value=1-smooth(40,160,metres);},
-    /** Everything the hour decides. Cheap enough to call while a slider moves. */
-    setHour(next,latitude=lat) {
+    stand(metres) {u.pit.value=1-smooth(40,160,metres);},
+    /** Everything the hour decides. Cheap enough to call while a slider moves. mirrored=false: all but the picture that surfaces mirror, for the
+     *  frames between while a weather comes. */
+    setHour(next,latitude=lat,mirrored=true) {
       sky.hour=env.uHour.value=((next%24)+24)%24;
       lat=latitude;
       const s=sunAt(sky.hour,lat),e=s.elevation,day=smooth(4,17,e),dusk=smooth(-9,-1,e)*(1-smooth(14,30,e));
-      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud),{night,contrast,thin}=airState,cover=Math.max(airState.cover,smooth(.6,.8,kind.veil)*night);
+      const snowing=env.weather.snow*Math.min(1,env.weather.fall*1.7); // under falling snow there is no cloud to be seen: one pale grey
+      const airState=atmosphereAt(e,env.season,env.season.thaw,env.uSnow.value,env.weather.cloud*(1-.45*snowing)),front=env.weather.cloud*(1-.92*snowing),{night,contrast,thin}=airState,cover=Math.max(airState.cover,smooth(.6,.8,kind.veil)*night,.98*snowing);
       // view.air sets the base extinction on entering a biome. Never compound it on repeated time changes.
       if (scene.fog?.isFogExp2) {
         if (scene.fog.density!==appliedDensity) baseDensity=scene.fog.density;
-        scene.fog.density=appliedDensity=baseDensity*airState.density*kind.air+airState.extinction;
+        // The fog's own thickness rides on top, for what is drawn without lights; lit shaders take it off again and lay the fog where it lies (chunks.js).
+        scene.fog.density=appliedDensity=baseDensity*airState.density*kind.air+airState.extinction+env.weather.haze+env.air[0].g;
       }
       const sun=direction(e,s.azimuth),luna=moonAt(sky.hour,lat),moon=direction(luna.elevation,luna.azimuth);
       const state={sun,day,night,contrast,thin,cover,zenith:at(TABLE,e,1),away:at(TABLE,e,2),toward:at(TABLE,e,3)};
@@ -400,12 +473,12 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       state.toward=mix(state.toward,EVEN.map(w=>w*.6*LUMA(state.toward)),kind.veil*.85*(1-day));
       // At night low cloud is lit from below, by the town: that is why a wet night in a street is never black.
       const town=env.town.value*night*cover;
-      state.ceiling=EVEN.map((w,k)=>w*.92*LUMA(state.away)+TOWN[k]*town*.028);
+      state.ceiling=EVEN.map((w,k)=>w*(.92+.45*snowing*day)*LUMA(state.away)+TOWN[k]*town*.028);
       turn=Math.atan2(sun.z,sun.x);
       sky.moon=luna;
-      u.thin.value=thin;u.cover.value=cover;u.lunar.value=luna.strength*(1-cover);
+      u.thin.value=thin;u.cover.value=cover;u.front.value=front*front;u.lunar.value=luna.strength*(1-cover);
       u.contrast.value=contrast;
-      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.neutral.value=kind.neutral ?? 0;u.even.value=kind.even ?? .6;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
+      u.held.value=TRIAL?.85*day*(1-cover):0;u.level.value=kind.held/FILM.gain;u.neutral.value=kind.neutral;u.even.value=kind.even;u.brim.value=TRIAL && kind.held<3?airState.exposure*BRIM*day*(1-cover):0;
       u.turn.value=turn;u.day.value=day;u.night.value=night;u.dusk.value=dusk;
       u.sun.value.copy(sun);u.moon.value.copy(moon);u.zenith.value.set(...state.zenith);u.away.value.set(...state.away);u.toward.value.set(...state.toward);u.ceiling.value.set(...state.ceiling);
       sky.sun.copy(sun);
@@ -417,7 +490,10 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
         band[0]=band[0].map((v,k)=>v*(1+[-.05,.01,.04][k]*day*(1-cover)));
         band[1]=band[1].map((v,k)=>v*(1+[.06,.02,-.02][k]*day*(1-cover)));
       }
-      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling,cover);
+      for (const band of [low,high]) for (let i=0;i<2;i++) band[i]=mix(band[i],state.ceiling.map(w=>w*(1-.3*front*front)),cover);
+      // Fog in a town at night is lit by all its lamps: it glows, most along the ground.
+      const lamplit=env.town.value*night*env.weather.mist;
+      if (lamplit) for (const [band,k] of [[low,.05],[high,.03]]) for (let i=0;i<2;i++) band[i]=band[i].map((w,j)=>w+TOWN[j]*lamplit*k);
       u.lowAway.value.set(...low[0]);u.lowToward.value.set(...low[1]);u.highAway.value.set(...high[0]);u.highToward.value.set(...high[1]);
       scene.fog?.color.setRGB(...low[0]);
       carrier.color.setRGB(...low[1]);
@@ -439,9 +515,10 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       const more=1+(kind.more-1)*smooth(-2,22,e),plain=at(SKYLIGHT,e,1),veil=Math.max(kind.veil,cover),even=EVEN.map(w=>w*LUMA(plain));
       state.light=mix(plain,even,veil).map((w,k)=>w*(more+(1.25-more)*airState.storm)+TOWN[k]*town*.13);
       project(state);
-        const old=target;
+      if (!mirrored && target) return;
+      const old=target;
       target=pmrem.fromScene(studio,0,.1,10);
-        scene.environment=sky.environment=target.texture;
+      scene.environment=sky.environment=target.texture;
       old?.dispose();
     },
   };
