@@ -239,8 +239,8 @@ function thickets(tile,{site,canopy,crowns,sprung=[]},placed,put) {
     const low=!row && roll<.36,body=row>1 && !(row===2 && roll<.35),piece=low?weighted(random,kinds.skirt(patches(tile,x,z,9,293),false)):body && !thorny(region)?'thicket':weighted(random,h>3.6?tall:middling),[H,R]=FORM_SIZE[piece];
     // The mass runs at the height most beams met, the back of it over the front; one in six is a shoot that stands out over it.
     const up=low?Math.min(h*.8/H,.7+.6*random()):Math.min(piece==='sapling'?1.1:9,h/H*(body?.8+.25*random():.66+.34*random()+(random()<.17?.35:0))),full=low?up:body?(row>2?1.8:1.4)+.4*random():Math.max(.85,Math.min(1.5,up*(1+.4*random()))),gap=(low?LOW:GAPS[row])*(close?1:1.5);
-    // Before the paving it is narrower: no bough hangs over a road that is driven.
-    const wide=side?Math.min(full,(side.d-Math.max(.3,side.wide*.6))/(R*1.05)):full;
+    // Before the paving it is narrower and stands back a step: no frond hangs over a road that is driven, and the grass is seen.
+    const wide=side?Math.min(full,(side.d-Math.max(1.2,side.wide))/R):full;
     if (wide<full*.45 || !site.free(x,z,Math.min(1.2,R*wide*.5),1) || near.some(x,z,(p,d)=>d<Math.max(gap,p.gap ?? p.r))) return;
     near.add({x,z,r:R*wide*.45,gap:low?LOW*.8:Math.min(gap,1.6)});
     put(piece,x,z,{yaw:random()*6.28,sx:wide*(.9+.25*random()),sy:up,sz:wide*(.9+.25*random()),shade:body?.5+.12*random():.82+.22*random(),tint:dull(random),foot:row<2 && close,...(piece!=='shrub'?{}:rainy(region)?{green:true}:{wild:true})});
