@@ -23,8 +23,15 @@ export function homeKeys(version,release,origin,{x,z},options,reach=1024) {
   return keys;
 }
 
+// Without these a tile is itself but for a detail (which bank is walled, how high a pond stands, what grows in rows on a field). It is
+// kept as it stood: a second visit has it at once and it is made again out of sight (mend.js), as on the first, where that visit would
+// else wait until it is built anew.
+const DETAILS=new Set(['1 m survey','water levels','crop labels']);
+/** Nothing but such details missing? */
+export const nearlyWhole=packet=>packet.degraded.every(name=>DETAILS.has(name));
+
 export function completePacket(packet) {
-  return !packet.staged && !packet.degraded.length && !packet.lacks.length &&
+  return !packet.staged && nearlyWhole(packet) && !packet.lacks.length &&
     !Object.keys(packet.meta.timing).some(k=>k.endsWith('Error')) &&
     packet.meta.surveys.photos.length>0 &&
     packet.meta.surveys.photos.every(b=>b.source==='naip' && b.stamp);
@@ -50,15 +57,16 @@ export class PacketCache {
     };
   }
 
-  /** Start the database once, only on workers that make whole tiles. */
-  async lookup(map,origin,key,options) {
+  /** Start the database once, only on workers that make whole tiles. mend: only a tile that lacks nothing will do. */
+  async lookup(map,origin,key,options,mend=false) {
     if (!VERSION || options.canopyCheck || !globalThis.indexedDB) return {};
     const [db,release]=await Promise.all([tiles.open(),map.knownRelease()]);
     if (!db || !release) return {db};
     const id=packetKey(VERSION,release,origin,key,options);
     if (this.keys && !this.keys.has(id)) return {db};
     const record=await tiles.get(id);
-    if (record && Date.now()-record.saved<WEEK && await samePhotos(record.packet.meta.surveys.photos,origin)) {
+    // Made again, a tile is never read back as it was.
+    if (record && Date.now()-record.saved<WEEK && !(mend && record.packet.degraded.length) && await samePhotos(record.packet.meta.surveys.photos,origin)) {
       return {db,packet:record.packet};
     }
     return {db};
@@ -80,8 +88,13 @@ export class PacketCache {
   /** The page has it first; what is kept of it is the far country about a place, not along a drive. */
   deliverPatch(release,origin,options,message,buffers,player) {
     const {key,patch}=message,size=buffers.reduce((n,b)=>n+b.byteLength,1e5);
-    if (!VERSION || !release || !this.port || !patch.complete || Math.hypot(player.vx,player.vz)>=FAST || this.pending+size>WRITE_BUDGET) {postMessage(message,buffers);return;}
+    if (!VERSION || !release || !this.port || !(patch.complete || patch.nearly) || Math.hypot(player.vx,player.vz)>=FAST || this.pending+size>WRITE_BUDGET) {postMessage(message,buffers);return;}
     postMessage(message);
+    this.keepPatch(release,origin,options,key,patch,buffers,size);
+  }
+  /** For the next visit only: the page is not told. */
+  keepPatch(release,origin,options,key,patch,buffers,size=buffers.reduce((n,b)=>n+b.byteLength,1e5)) {
+    if (!VERSION || !release || !this.port || this.pending+size>WRITE_BUDGET) return;
     try {
       this.port.postMessage({key:packetKey(VERSION,release,origin,key,options),size,saved:Date.now(),packet:patch,patch:true},buffers);
       this.pending+=size;
@@ -92,12 +105,15 @@ export class PacketCache {
     // At speed, keep the beginning of a journey for the return trip only
     // while the sender is idle and the store has room. Never churn the LRU.
     const spare=Math.hypot(player.vx,player.vz)>=FAST;
-    if (!db || !release || !this.port || (spare && (this.pending || this.full)) || !completePacket(packet)) {
+    const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
+    // For the tools: why it is not kept, or nothing.
+    const why=!db?'no store or no school cell':!release?'no release':!this.port?'no writer':spare && (this.pending || this.full)?'at speed':!completePacket(packet)?'lacks something':
+      this.pending+size>WRITE_BUDGET?'writer behind':'';
+    if (packet.work) packet.work.unkept=why;
+    if (why) {
       postMessage(packet,buffers);
       return;
     }
-    const size=buffers.reduce((n,b)=>n+b.byteLength,1e6);
-    if (this.pending+size>WRITE_BUDGET) {postMessage(packet,buffers);return;}
 
     // Only a cache candidate needs two owners. Give the page an independent
     // copy first (it can restore destroyed objects), then transfer the original

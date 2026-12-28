@@ -11,6 +11,7 @@ import {scheduleEvidence} from '../data/evidence-work.js';
 import {BEAT,Turns} from './turns.js';
 import {better} from './map-outage.js';
 import {PacketCache} from './finished-tiles.js';
+import {Owed} from './owed.js';
 import {provenanceOf} from './provenance.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
@@ -40,6 +41,15 @@ const held=new Map(),HOLD=Number(globalThis.HOLD_TILES ?? 12);
 // For the tools: which worker decoded what (data/decode-log.js).
 const me=Math.random().toString(36).slice(2,7),work=()=>({worker:me,decodes:drainDecodes(),lag:Math.round(lagSum),at:Math.round(performance.timeOrigin+performance.now())});
 const turns=new Turns(),cache=new PacketCache();
+// Far patches kept without their crops (owed.js). busy: the page has tiles under way.
+const owed=new Owed({
+  free:()=>!jobs.size && !turns.player.busy && !turns.player.owed && Math.hypot(turns.player.vx ?? 0,turns.player.vz ?? 0)<6,
+  async make(job,signal) {
+    const patch=await loadHorizon({...job,allow:false,again:true},source,AbortSignal.any([signal,AbortSignal.timeout(40000)]));
+    return patch.complete?patch:null;
+  },
+  keep:(job,patch)=>cache.keepPatch(source.map.releaseName,job.origin,options,job.key,patch,transferables(patch)),
+});
 const LATE=20000; // ms the scout may take over a crown reading once it is waited for (remote-canopy.js)
 // How late this worker hears anything (a timer's lateness, ms): what every step of a tile still waiting for its sources pays.
 let lagSum=0,lagN=0,lagAt=performance.now();
@@ -54,6 +64,7 @@ function reset() {
   for (const job of jobs.values()) job.abort();
   jobs=new Map();
   held?.clear();
+  owed.clear();
   source=new TileSource();
   for (const kit of kits) kit.reset?.(assetBase,options);
 }
@@ -72,7 +83,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     const mark=name=>{const n=performance.now();timing[name]=Math.round((timing[name] ?? 0)+n-t);t=n;};
     const visit=schools,keys=visit?schoolKeys(tileBounds(tx,tz),origin):[];
     visit?.warm(keys);
-    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options).catch(()=>({}));
+    const {db,packet}=stages?{}:await cache.lookup(source.map,origin,key,options,Boolean(mend)).catch(()=>({}));
     controller.signal.throwIfAborted();
     // A cached neighbour supplies its version's cells. If a cell was
     // already unavailable this visit, rebuild without it everywhere.
@@ -236,8 +247,13 @@ async function horizon(job) {
   try {
     const kept=await cache.patch(source.map,job.origin,job.key,options).catch(()=>null);
     controller.signal.throwIfAborted();
-    if (kept) {postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));return;}
+    if (kept) {
+      if (kept.nearly) owed.add(job);
+      postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));
+      return;
+    }
     const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
+    if (patch.nearly) owed.add(job);
     cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
     if (!controller.signal.aborted) postMessage({type:'horizon',epoch:job.epoch,key:job.key,error:String(error.message ?? error)});

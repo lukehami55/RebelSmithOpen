@@ -15,8 +15,8 @@ test('far country made of all it reads comes back as it was; made without someth
   serveWrites(port2,'made by this');
   cache.attach(port1);
   const written=new Promise(done=>port1.addEventListener('message',({data})=>{if (data.done) done();}));
-  const give=(key,complete,player=still)=>{
-    const patch={level:0,complete,terrain:{position:new Float32Array([1,2,3])},blocks:[]};
+  const give=(key,complete,player=still,nearly=false)=>{
+    const patch={level:0,complete,nearly,terrain:{position:new Float32Array([1,2,3])},blocks:[]};
     cache.deliverPatch('r1',origin,{},{type:'horizon',key,patch},transferables(patch),player);
   };
   give('0:1,1',false);
@@ -31,4 +31,19 @@ test('far country made of all it reads comes back as it was; made without someth
   assert.ok(cache.hasPatch('r1',origin,'0:0,0',{}));
   for (const [m,key,options] of [[map,'0:1,1',{}],[map,'0:2,2',{}],[{knownRelease:async()=>'r2'},'0:0,0',{}],[map,'0:0,0',{markets:true}],[map,'1:0,0',{}]])
     assert.equal(await cache.patch(m,origin,key,options),null,key);
+
+  // Only its crops wanting: kept as it stood. Made once more for the store: the page hears nothing, and the next visit has the whole one.
+  const next=()=>new Promise(done=>port1.addEventListener('message',function on({data}) {if (data.done) {port1.removeEventListener('message',on);done();}}));
+  let wrote=next();
+  give('0:3,3',false,still,true);
+  await wrote;
+  assert.equal(sent.length,4);
+  assert.equal((await cache.patch(map,origin,'0:3,3',{})).nearly,true);
+  wrote=next();
+  const whole={level:0,complete:true,nearly:false,terrain:{position:new Float32Array([4,5,6])},blocks:[]};
+  cache.keepPatch('r1',origin,{},'0:3,3',whole,transferables(whole));
+  await wrote;
+  assert.equal(sent.length,4,'the page is not told');
+  const now=await cache.patch(map,origin,'0:3,3',{});
+  assert.deepEqual([now.complete,now.nearly,...now.terrain.position],[true,false,4,5,6]);
 });
