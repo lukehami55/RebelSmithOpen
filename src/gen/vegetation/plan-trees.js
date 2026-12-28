@@ -59,7 +59,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const thorny=palette.stand?.thorn>.4;
   const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy),lawns=keptOf(tile,{site,canopy}),seen=brushSeen(tile.lidar?.vehicles);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
-  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,most=Infinity,unmet=false,aspect=1,yaw=0,openEdge=false,measured:span,habit=null},pit=null)=>{
+  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ours=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,most=Infinity,unmet=false,aspect=1,yaw=0,openEdge=false,measured:span,habit=null},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -153,6 +153,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const cover=canopy?.cover ?? canopy,rim=canopy && rimAt(cover,x,z,{within:size.radius+1.5,reach:size.radius+6}),outer=canopy && (wooded && atWoodEdge(cover,x,z,size.radius+1.5,size.radius+6) ||
       !managed && !cramped && !(kept?.home(x,z)>0) && rim && closedOn(cover,x,z,size.radius+9)) && wild(x,z,rim || {ox:0,oz:0});
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
+    if (ours) tree.ours=true;
     // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
     // beams come through a closed crown). In competition the lower limbs die back in shade.
     if (size.form==='fir' || size.form==='spruce') {
@@ -218,7 +219,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     (stems??=new Near()).add({x:tree[0],z:tree[1],tree});
   }
   const planted=new Set();
-  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z) && lawns.young(c)) push(c.x,c.z,{...c,low:false,radius:Math.max(1,c.radius),wooded:false,young:true,most:5.2,reach:1.2});
+  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z) && lawns.young(c)) push(c.x,c.z,{...c,low:false,radius:Math.max(1,c.radius),wooded:false,young:true,ours:true,most:5.2,reach:1.2});
   else if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
     // Grass running between two surveyed crowns can bridge their masks.
     // On maintained turf keep the opening recorded by the height survey.

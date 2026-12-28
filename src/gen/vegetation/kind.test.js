@@ -73,3 +73,11 @@ test('a crown that begins low and tapers is a spruce among the conifers, a round
   assert.ok(share(low,14).spruce>.75 && share(high,14).ponderosa>.75);
   assert.equal(coneOf({height:12}),0);
 });
+
+test('a wild wood keeps the share its map gives it, one half of it conifers and the next none too many',()=>{
+  // The same crowns in two woods of one tile and on a lawn; the photo leans to conifers everywhere.
+  const crowns=Array.from({length:180},(_,i)=>({...(i%3?broad():spruce()),look:i%3?[.78,.68,.8,.7,.8]:[.6,.5,.8,.62,.8],x:i%180<60?0:i<120?1:2}));
+  judgeKinds(crowns,[],.2,c=>c.x===0?.5:c.x===1?.07:null);
+  const mean=(k,share)=>{const l=crowns.filter(c=>c.x===k);return l.reduce((s,c)=>s+coniferChance(share,c.needles),0)/l.length;};
+  assert.ok(Math.abs(mean(0,.5)-.5)<.03,mean(0,.5));assert.ok(Math.abs(mean(1,.07)-.07)<.03,mean(1,.07));
+});
