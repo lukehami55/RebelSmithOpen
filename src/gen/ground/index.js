@@ -397,7 +397,7 @@ export function* groundSteps(tile) {
   // One reading of the photograph: the doubtful cars in it say how full the kerbs stand, the sure ones are set down where they are.
   const legal=tile.readCars?[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,{all:true})]:null,calls=legal && tile.readCars(tile,legal,DOUBTFUL);
   const stood=calls && kerbFill(tile,legal,calls);
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin,(x,z)=>!/^(building|path|sidewalk)$/.test(surfaceAt(x,z))),
     ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin,{fill:stood})];
   const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
   // A photograph can occupy a legal bay even when the demand draw left it empty.

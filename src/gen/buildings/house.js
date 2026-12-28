@@ -5,7 +5,7 @@ import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN,HEAD} from './openings.js
 import {houseFloor,neighbourClearance,roomBefore} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb} from './style.js';
 import {polygon,box} from './mesh.js';
-import {heightAt,ridgeOf,solid,topAt} from './roof.js';
+import {heightAt,ridgeOf,solid,topAt,within} from './roof.js';
 import {bar,frontPorch,porchBeam,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {against,lettering} from './signs.js';
@@ -227,6 +227,9 @@ export function buildHouse(sink,p,tile,ctx) {
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
     if (w.style!==OPEN.louver && !d.solids[w.face.solid].dormer) {
+      // Its head below the eave that hangs before it: down a little, then lower.
+      const over=w.y+w.h-eaveBefore(w,d.solids);
+      if (over>0) {const down=Math.min(over,.3);w.y-=down;w.h-=over-down;if (w.h<.5) {windows.splice(i--,1);continue;}}
       // Within its wall, a jamb's breadth from the corner: moved in, narrowed, or left out.
       const wall=stretch(w.face,w.s,w.y,w.y+w.h-.02),jamb=.12;
       if (!wall || wall[1]-wall[0]<w.w+jamb*2) {if (!wall || wall[1]-wall[0]<.55+jamb*2) {windows.splice(i--,1);continue;}w.w=wall[1]-wall[0]-jamb*2;if (w.w<1.1 && w.style!==OPEN.small) w.style=OPEN.hung;}
@@ -262,9 +265,10 @@ export function buildHouse(sink,p,tile,ctx) {
   if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,anchors,garage:d.garage || d.garages?.length});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
+  const onRoof=flue?[[flue.u,flue.v,flue.hu,flue.hv]]:[];
   if (flue) chimney(sink,{flue,place,d,style,base,seed,year:p.built?.year ?? 1975});
-  else if ((p.built?.year ?? 1975)>1945) furnaceVent(sink,{place,d,seed});
-  roofVents(sink,{place,d,random,seed});
+  else if ((p.built?.year ?? 1975)>1945) furnaceVent(sink,{place,d,seed,roof:onRoof});
+  roofVents(sink,{place,d,random,roof:onRoof});
   downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
   yardUnits(sink,{p,place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
   for (const {di,D,f,F,s,y,w,porch} of entries) {
@@ -483,6 +487,15 @@ function roomRhythm(windows,{random,rear,old,view=false}) {
 
 // Nothing of the house's own roof passes in front of a window: a lower wing, pent, porch or brow that reaches over its
 // sill raises the sill or leaves the window out, and a gable vent stays under its own rake. Windows are in place.
+/** The underside of the lowest roof edge that hangs before the upper part of a window; Infinity where none does. */
+function eaveBefore({face:{line:l},s,w,y},solids) {
+  let low=Infinity;
+  for (const t of [s-w/2+.05,s,s+w/2-.05]) for (const q of solids) {
+    const u=l.u+l.ru*t+l.nu*.2,v=l.v+l.rv*t+l.nv*.2,h=within(q,u,v,.22)?heightAt(q,u,v)-.23:0;
+    if (h>y+.4) low=Math.min(low,h);
+  }
+  return low;
+}
 function clearOfRoofs(windows,solids) {
   const keep=windows.filter(w=>{
     const l=w.face.line;

@@ -649,6 +649,11 @@ function storeOf(p,plan) {
 const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
 
 /** Detached garages, sheds, long garage rows. */
+/** Whether a car can come to a garage: a drive of its own, or paving before its door. Known once the ground is laid. */
+function driven(tile,{id,garage:g}) {
+  if (!tile.drivePlan || !tile.surfaceAt || tile.drivePlan.drives.some(d=>d.id===id)) return true;
+  return [1.5,3].some(o=>/driveway|parking|road|hard|gravel|court/.test(tile.surfaceAt(g.x+g.dirX*o,g.z+g.dirZ*o) ?? ''));
+}
 export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
   const dec=reg.orthogonal?decompose(reg.local):null,g=gradeAlong(tile,reg.ring),A=p.f.area;
@@ -678,7 +683,12 @@ export function buildOutbuilding(sink,p,tile) {
         const n=Math.max(1,Math.floor(len/3.1));
         for (let i=0;i<n;i++) {const s=s0+len*(i+.5)/n,sill=Math.max(at(s-1),at(s),at(s+1))+.02;if (sill<h-2.2) pane(sink,F,s,sill,2.45,2.1,OPEN.garage,style.garage,seed,.1);}
       }
-      else if (p.garage) {
+      else if (p.garage && !driven(tile,p)) {
+        // No way in for a car: a workshop, with double doors to the garden and a window beside them.
+        const w=Math.min(1.7,len-.5),side=len>4.2?len*.2:0,sill=Math.max(at(mid-side),0)+.02;
+        pane(sink,F,mid-side,sill,w,2.05,OPEN.service,style.door,seed,.06);casing(sink,F,mid-side,sill,w,2.05,{kind:'board',colour:style.trim,door:true});
+        if (side) {pane(sink,F,mid+len*.24,1.05,.95,.95,OPEN.hung,style.frame,seed,.05);casing(sink,F,mid+len*.24,1.05,.95,.95,{kind:'board',colour:style.trim});}
+      } else if (p.garage) {
         pane(sink,F,mid,y,p.garage.width,2.14,random()<.3?OPEN.garageLite:OPEN.garage,style.garage,seed,.12);
         casing(sink,F,mid,y,p.garage.width,2.14,{kind:'board',colour:style.trim,door:true,width:.12});
       }

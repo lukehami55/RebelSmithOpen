@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Space,gapTo,meets,RANK,RULES} from './clearance.js';
+import {groundClaims} from '../gen/buildings/claims.js';
 
 // A street along z=0 (half 5), a walk at z 6..7.5, a drive at x 40..44 north of the street.
 const tile=()=>({bounds:[0,-128,256,128],height:()=>0,surfaceAt(x,z) {
@@ -73,4 +74,15 @@ test('asking is cheap',()=>{
   for (let i=0;i<3000;i++) s.claim('plant',{x:1000+(i*37)%256,z:(i*91)%256-128,r:.3});
   for (let i=0;i<2000;i++) s.blocker('tree',{x:(i*13)%256,z:20+(i*7)%90,r:.3},{gap:.4});
   assert.ok(seen<2000,`${seen} claims looked at: what stands far off costs nothing`);
+});
+
+test('doors and low windows claim the ground before them: no trunk there, and shrubs only up to the sill',()=>{
+  const s=new Space(tile()),wall=(kind,x,y0,h,half)=>({kind,x,z:20,y0,y1:y0+h,half,rx:1,rz:0}); // a wall along x that faces +z
+  groundClaims(s,{wall:[wall('door',10,.2,2.1,.48),wall('window',16,.9,1.3,.6),wall('window',22,3.4,1.3,.6),wall('garage',28,0,2.1,1.4)]},'b:1',()=>0);
+  assert.ok(s.standing('plant',{x:10,z:21,r:.3},{y1:.3}),'nothing grows on the doorstep, however low');
+  assert.ok(s.standing('plant',{x:28,z:22.4,r:.3},{y1:.3}),'nor where the car turns in');
+  assert.ok(Math.abs(s.sill(16,20.6,.4)-.9)<1e-6);
+  assert.equal(s.sill(22,20.6,.4),Infinity,'an upper window sees over it');
+  assert.equal(s.sill(16,23,.4),Infinity,'three metres off it hides nothing');
+  assert.ok(s.standing('tree',{x:16,z:20.6,r:.2}),'no trunk before a window');
 });
