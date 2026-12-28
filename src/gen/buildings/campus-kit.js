@@ -49,8 +49,9 @@ export function campusLook(p,c) {
   let win;
   if (c.greek) win={style:SASH,bay:2.9};
   else if (use==='plant') win={style:LOFT,bay:5};
-  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:4};
+  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:3};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
+  else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
   else if (age==='old') win={style:SASH,bay:scheme<(p.f.area<700?.8:.26)?2.5:scheme<.74?3.6:4.9};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
@@ -184,7 +185,7 @@ export function campusWall(look,w) {
   if (age==='mid') {
     const tower=use==='hall' && look.floors>=6;
     // The ends are blank brick; a slot of glass lights the corridor behind.
-    if (role!=='front' && !w.main && len<24 && len<w.long*.62) {
+    if (role!=='front' && !w.main && len<24 && len<w.long*.62 && !/^(union|library)$/.test(use)) {
       const s=len*(look.scheme<.5?.5:.32),q=Math.min(1.1,len*.12);
       flat(0,s-q,lo,hi);flat(s+q,len,lo,hi);
       // The slot; or none, and a tall slab of precast that carries the name.
@@ -214,6 +215,10 @@ export function campusWall(look,w) {
         const p=Math.max(a,L0[0]),q=Math.min(b,L0[1]),up=floorY(1);
         win(a,p,lo,hi);win(q,b,lo,hi);glass(p,q,lo,up);win(p,q,up,hi);
         out.lobby={a:p,b:q,hi:up};
+      } else if (use==='union' && street && rows>1 && role!=='rear') {
+        // Lounges and dining rooms: the ground floor of a union is glass between piers.
+        glass(a,b,lo,floorY(1));win(a,b,floorY(1),hi);
+        for (let i=0,n=Math.max(1,Math.round((b-a)/6));i<=n;i++) trims.push({a:Math.max(a,a+(b-a)*i/n-.25),b:Math.min(b,a+(b-a)*i/n+.25),lo:y0,hi:floorY(1),o:.18,colour:wall.colour,brick:wall.code===WALL.brick});
       } else win(a,b,lo,hi);
     };
     for (const a of at) {
@@ -362,7 +367,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null}) {
   const clear=(hw,deep)=>[0,.25,.5,.75,1].every(k=>[1.2,deep].every(q=>!blocked.test(tile.surfaceAt?.(...f.at(s+(k-.5)*2*hw,q)) ?? '')));
   const write=(at,h,w,colour,ink,out)=>name?lettering(sink,f.F,s,at,h,name,against(colour,ink),w,out,.13):0;
   if (age==='old') {
-    const h=3.05,H=top,grand=look.greek?H>5.3 && room>9 && look.scheme<.72:/^(main|library|class|museum|arts|lab)$/.test(use) && H>8.6 && room>15 && (use==='main' || look.scheme<.62),n=use==='main'?6:4,hw=Math.min(room*.32,use==='main'?7:4.6),deep=3;
+    const h=3.05,H=top,grand=look.greek?H>5 && room>8 && look.scheme<.85:/^(main|library|class|museum|arts|lab)$/.test(use) && H>8.6 && room>15 && (use==='main' || look.scheme<.62),n=use==='main'?6:4,hw=Math.min(room*.32,use==='main'?7:4.6),deep=3;
     pane(sink,f.F,s,y,2.3,h,OPEN.entrance,[.16,.11,.08],seedOf(s),.4);
     if (grand && clear(hw+.4,deep+.6)) {
       // Columns two floors high carry the name and a gable.

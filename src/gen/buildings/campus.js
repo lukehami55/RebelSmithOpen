@@ -171,10 +171,10 @@ export function walkEnd(ring,paths) {
         const a=ring[i],b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
         if (len<4) continue;
         const nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len,rx=(a[0]-b[0])/len,rz=(a[1]-b[1])/len,dx=end[0]-b[0],dz=end[1]-b[1],o=dx*nx+dz*nz,towards=-(hx*nx+hz*nz);
-        // It comes from outside, towards the wall; one that stops short must head straight for it.
-        if (o<-3 || o>16 || towards<(o>4?.9:.35)) continue;
+        // It comes from outside, towards the wall; one that stops short must head straight for it, the longer the further off.
+        if (o<-3 || o>Math.max(16,Math.min(24,l*.4)) || towards<(o>6.5?.9:o>4?.8:.35)) continue;
         const s=dx*rx+dz*rz+(o>4?(hx*rx+hz*rz)*o/towards:0);
-        if (s<.8 || s>len-.8 || o>4 && (len<14 || l<9)) continue;
+        if (s<.8 || s>len-.8 || o>4 && (len<(l>20 || o<6.5?5:14) || l<(o<6.5?5:9))) continue;
         if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
       }
       if (!best) continue;
