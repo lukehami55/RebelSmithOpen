@@ -5,6 +5,7 @@ import {along,curveOf} from './curve.js';
 import {venueClaims,venuesOf} from './find.js';
 import {readVenue} from './read.js';
 import {buildVenues} from './build.js';
+import {createWalker} from '../../game/walker.js';
 import {planRecreation} from '../recreation/plan.js';
 import {insideShape,makeFrame} from '../recreation/geometry.js';
 
@@ -103,4 +104,20 @@ test('a hall beside the race track is no stand; a bowl mapped as a shop is a bow
   const shop=o=>stand('b',o,{stand:false,kind:'commercial'});
   assert.deepEqual(venuesOf(world([shop(rect(20,30,240,220))]))[0].stands.map(b=>b.id),['b']);
   assert.equal(venuesOf(world([shop(rect(70,95,190,155))])).length,0);
+});
+
+test('the player walks from the field up every flight to the back of a stand, also where the front rows do not lie level',()=>{
+  const tile=world([stand('n',rect(80,64,180,94))]),v=venuesOf(tile)[0];
+  tile.lidar={venues:{[v.id]:survey(tile,(x,z)=>z<94 && z>64 && x>80 && x<180?1.5+(x-80)*.012+(94-z)*.5:0)}};
+  const sink=new Sink();buildVenues(sink,tile);
+  const all=sink.colliders.map(c=>({c,b:c.ring?box(c.ring):[c.x-c.r,c.z-c.r,c.x+c.r,c.z+c.r]})),walker=createWalker({groundAt:()=>({y:100,nx:0,ny:1,nz:0,surface:'grass'}),colliders:(x,z,r)=>all.filter(({b})=>b[0]<x+r && b[2]>x-r && b[1]<z+r && b[3]>z-r).map(q=>q.c)});
+  // The lowest tread of each flight: a step that starts at the ground.
+  const feet=all.filter(({c})=>c.kind==='step' && c.y0<100-.4 && c.y1<100.4 && c.y1-c.y0<1.1);
+  assert.ok(feet.length>1,`${feet.length} flights`);
+  for (const {b} of feet) {
+    walker.place((b[0]+b[2])/2,b[3]+2);
+    for (let t=0;t<60*30;t++) walker.update(1/60,{moveX:0,moveY:1},Math.PI,[]);
+    // The first flight ends where the shallower of its two sections does, at 111.6.
+    assert.ok(walker.state.y>111,`stopped at ${walker.state.y.toFixed(1)}, z ${walker.state.z.toFixed(1)}`);
+  }
 });
