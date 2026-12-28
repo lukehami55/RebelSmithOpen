@@ -257,7 +257,13 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       all.push({c:{tris:null,loose:p,c:[x,y,z],axes:[[cs,0,sn],[-sn,0,cs],[0,1,0]],half:p.half},go:null});
     }
     // The lowest land first: each lies on those before it.
-    all.forEach((o,k)=>{o.k=at+k;const g=o.go=move(o.c,random);g.start+=planned+start;if (g.sec>=0) g.sec+=at+count;});
+    for (let k=0;k<all.length;k++) {
+      if (k%50===49) yield;
+      const o=all[k],g=o.go=move(o.c,random);
+      o.k=at+k;g.start+=planned+start;
+      if (g.sec>=0) g.sec+=at+count;
+    }
+    yield;
     sections.forEach((s,k)=>data.set([...s.p,s.start+planned+start, ...s.axis,s.k, ...s.acc,s.th0, s.w,0,0,0, -1,0,0,0, 0,0,0,0],(at+count+k)*EACH*4));
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;

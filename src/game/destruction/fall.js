@@ -100,10 +100,26 @@ export function createFall(ctx) {
   /** A piece goes with its section until that strikes or breaks, and flies on from there with the speed it had. lay: how deep the heap will be. */
   function ride(s,c,k,ground,lay,wood,floorAt=null) {
     const [px,,pz]=c.c,floor=floorAt?floorAt(px,pz):-Infinity,under=Math.max(ground(px,pz)+heap.depth(px,pz)*.7+(lay?lay(px,pz)*.55:0),floor),q=leaves(s,c,under),[x,y,z,vx,vy,vz]=q.at;
+    // The last of it to strike, and where: that is when the section is heard and throws up its dust (struck, below).
+    if (!c.loose && (!s.strike || q.t>s.strike.t)) s.strike={t:q.t,x,y:under,z,n:(s.strike?.n ?? 0)+(c.area ?? 0)};else if (!c.loose) s.strike.n+=c.area ?? 0;
     // It keeps some of what it had: the rest goes into the breaking. What was high up strikes hard and sprays.
     const drop=Math.max(0,y-under),T=(vy*.8+Math.sqrt(Math.max(.01,vy*vy*.64+19.62*drop)))/9.81,hard=Math.min(1,Math.hypot(vx,vy,vz)/14),a=k()*6.2832,spray=(.15+hard*(wood?1.5:1.2)*k())*(c.loose?1.25:1);
     const tx=x+vx*Math.min(.5,T+.12)*.8+Math.cos(a)*spray,tz=z+vz*Math.min(.5,T+.12)*.8+Math.sin(a)*spray;
     return {x:tx,z:tz,start:s.start+q.t,vy:vy*.8+(drop<.4?hard*2.2*k():0),spin:c.loose?.5:0,lean:.8,sink:.32,sec:c.sec,from:q.at.slice(0,3),axis:s.axis,turn:q.turn,...floorAt?{floor:floorAt(tx,tz)}:{}};
+  }
+
+  /** The broadest sections raise dust and are heard as they come down, not when they begin to. */
+  function struck(b,sections) {
+    const list=sections.filter(s=>s.strike?.n>5).sort((p,q)=>q.strike.n-p.strike.n).slice(0,7);
+    for (const s of list) {
+      const {t,x,y,z,n}=s.strike,size=clamp(Math.sqrt(n)/4,.6,2.6),when=s.start+t;
+      timers.push({t:0,f(at) {
+        if (at<when) return false;
+        for (const u of s.hinge?[.35,.7,1]:[1]) effects.dust(s.p[0]+(x-s.p[0])*u,y+.3,s.p[2]+(z-s.p[2])*u,1.1*size,b.material==='wood'?'plaster':b.material,4,(x-s.p[0])*.25,(z-s.p[2])*.25);
+        events.emit('crash',{speed:b.material==='metal'?7:clamp(2.6+size,3,5),x,y,z,kind:'wall'});
+        return true;
+      }});
+    }
   }
 
   // --- some bays ------------------------------------------------------------------------
@@ -159,26 +175,27 @@ export function createFall(ctx) {
     effects.decals.clear(went);effects.wounds?.bare(went);effects.panes?.clear(went);
     const rims=rimsOf(cut.rims,b.material,R).piece();
     if (rims.count && b.inner) b.inner.append(rims);
-    // What reached the ground lies where it stood, deepest in the middle.
     const last=1.2+Math.sqrt(2*S.h*Math.min(S.nk,6)/9.81)+waves.length*.34;
-    for (const q of list) {
-      if (q.k0) continue;
-      const corners=[[q.i0,q.j0],[q.i1+1,q.j0],[q.i1+1,q.j1+1],[q.i0,q.j1+1]],ring=corners.map(([i,j])=>at(S,i,j)),mid=at(S,(q.i0+q.i1+1)/2,(q.j0+q.j1+1)/2);
-      const span=Math.max((q.i1-q.i0+1)*S.du,(q.j1-q.j0+1)*S.dv),storeys=(q.k1-q.k0+1),pile=clamp(storeys*S.h*(bulkOf[b.material] ?? .28)*1.1,.25,5),inner=Math.max(1,span*.3);
-      const depth=(px,pz)=>{const g=ringGap(ring,px,pz),e=Math.hypot(px-mid[0],pz-mid[1]);return (g===0?.5+.5*clamp(1-e/(span*.7+inner),0,1):.5*clamp(1-g/(1.2+pile),0,1))*pile*.62*(.75+.4*random());};
-      mound(b,ring,depth,pile,last,`${b.id}:rubble${b.mounds.length}`);
-    }
     rebuild(b);
-    ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8,f=>inside(S,f.x,f.y,f.z,all));
     const ring=list.flatMap(q=>[[q.i0,q.j0],[q.i1+1,q.j1+1]]).map(([i,j])=>at(S,i,j)),rx=ring.map(p=>p[0]),rz=ring.map(p=>p[1]),hull=[[Math.min(...rx),Math.min(...rz)],[Math.max(...rx),Math.min(...rz)],[Math.max(...rx),Math.max(...rz)],[Math.min(...rx),Math.max(...rz)]];
     const top=Math.min(b.roof,b.base+S.h*(Math.max(...list.map(q=>q.k1))+1)),dust=push?.dust; // push.dust: see whole()
     if (dust===undefined) ctx.cloud(cx,b.base,cz,hull,b.material,last+1.5,top,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6));
     else ctx.cloud(cx,b.base,cz,hull,b.material,(last+1.5)*(.4+.6*dust),b.base+(top-b.base)*dust,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6)*(.35+.65*dust));
     events.emit('collapse',{x:cx,y:b.base,z:cz,size:reach*1.4,height:S.h*(Math.max(...list.map(q=>q.k1))+1),ring:hull,material:b.material,part:true});
     timers.push({t:0,f:t=>{if (t<.25) return false;ctx.after(around,cx,cz,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
-    keepFew(tile.key,handle);
+    keepFew(tile.key,handle);struck(b,sections);
     b.coming--;
     dirty(b);
+    // What reached the ground lies where it stood, deepest in the middle.
+    for (const q of list) {
+      if (q.k0) continue;
+      yield;
+      const corners=[[q.i0,q.j0],[q.i1+1,q.j0],[q.i1+1,q.j1+1],[q.i0,q.j1+1]],ring=corners.map(([i,j])=>at(S,i,j)),mid=at(S,(q.i0+q.i1+1)/2,(q.j0+q.j1+1)/2);
+      const span=Math.max((q.i1-q.i0+1)*S.du,(q.j1-q.j0+1)*S.dv),storeys=(q.k1-q.k0+1),pile=clamp(storeys*S.h*(bulkOf[b.material] ?? .28)*1.1,.25,5),inner=Math.max(1,span*.3);
+      const depth=(px,pz)=>{const g=ringGap(ring,px,pz),e=Math.hypot(px-mid[0],pz-mid[1]);return (g===0?.5+.5*clamp(1-e/(span*.7+inner),0,1):.5*clamp(1-g/(1.2+pile),0,1))*pile*.62*(.75+.4*random());};
+      mound(b,ring,depth,pile,last,`${b.id}:rubble${b.mounds.length}`);
+    }
+    ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8,f=>inside(S,f.x,f.y,f.z,all));
   }
   const inside=(S,px,py,pz,cells)=>{const [u,v]=gridOf(S,px,pz),i=Math.floor(u),j=Math.floor(v),k=clamp(Math.floor((py-S.base)/S.h),0,S.nk-1);return i>=0 && j>=0 && i<S.nu && j<S.nv && cells.includes(cellAt(S,i,j,k));};
   /** What still stands gets bodies again: one prism for each upright block of standing bays. */
@@ -246,6 +263,7 @@ export function createFall(ctx) {
     const extra=Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine);
     // A vehicle or a giant that goes through it throws what stands in its way (below); sections are for what comes down by itself.
     const sections=push && !lean?[]:tall?fallingTower(clusters,b,{x,y:hitY,z},span,random,{lean}):fallingHouse(clusters,b,{x,y,z},nearness,(px,pz)=>beside.some(r=>ringGap(r,px,pz)<.5),random);
+    yield;
     const last=tall?Math.sqrt(2*b.height/5.4)+.5:1.1+span*.03;
     const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,hold:push?.hold,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
       extra,sections,
@@ -282,10 +300,7 @@ export function createFall(ctx) {
     effects.decals.clear(near);effects.wounds?.bare(near);effects.panes?.clear(near);
     ctx.state.delete(b.id);
     ctx.fireFalls(b,(px,pz)=>ground(px,pz)+heap.depth(px,pz)*.8);
-    keepFew(tile.key,handle);
-    let top=.3;
-    for (let k=0;k<60;k++) {const px=b.box[0]+random()*(b.box[3]-b.box[0]),pz=b.box[2]+random()*(b.box[5]-b.box[2]);top=Math.max(top,heap.depth(px,pz),lay(px,pz));}
-    mound(b,b.ring,(px,pz)=>lay(px,pz),Math.min(top,pile*1.1),last,b.id+':rubble');
+    keepFew(tile.key,handle);struck(b,sections);
     ledger.building(tile,b.id,{ring:b.ring});
     // The bigger the fall, the more of it goes to dust: it boils out at the foot and rolls down the street. push.dust (0..1): only that
     // share of the height, and shorter and thinner, where a game must still see what it fell on (none given: as it always was).
@@ -298,10 +313,16 @@ export function createFall(ctx) {
       const a=R()*6.283,d=span*.28*R(),fx=b.x+Math.cos(a)*d,fz=b.z+Math.sin(a)*d;
       timers.push({t:0,f:t=>{if (t<last+.5+k*.6) return false;ctx.rubbleFire(fx,(ground(fx,fz))+heap.depth(fx,fz)*.8,fz,wood);return true;}});
     }
-    // What lit the ground beneath it is out.
-    for (const t of source.tiles?.values?.() ?? []) {const covers=t.meta?.buildings?.covers;if (!covers?.length) continue;const keep=covers.filter(q=>{const m=q.outer.reduce((s,p)=>[s[0]+p[0]/q.outer.length,s[1]+p[1]/q.outer.length],[0,0]);return ringGap(b.ring,m[0],m[1])>1;});if (keep.length<covers.length) {covers.splice(0,covers.length,...keep);events.emit('dark',{x:b.x,y:b.roof,z:b.z});}}
     events.emit('collapse',{x:b.x,y:b.base,z:b.z,size:span,height:b.height,ring:b.ring,material:b.material});
     dirty(b);
+    yield;
+    // The rest is not seen yet: the heap comes up out of the dust.
+    let top=.3;
+    for (let k=0;k<60;k++) {const px=b.box[0]+random()*(b.box[3]-b.box[0]),pz=b.box[2]+random()*(b.box[5]-b.box[2]);top=Math.max(top,heap.depth(px,pz),lay(px,pz));}
+    mound(b,b.ring,(px,pz)=>lay(px,pz),Math.min(top,pile*1.1),last,b.id+':rubble');
+    yield;
+    // What lit the ground beneath it is out.
+    for (const t of source.tiles?.values?.() ?? []) {const covers=t.meta?.buildings?.covers;if (!covers?.length) continue;const keep=covers.filter(q=>{const m=q.outer.reduce((s,p)=>[s[0]+p[0]/q.outer.length,s[1]+p[1]/q.outer.length],[0,0]);return ringGap(b.ring,m[0],m[1])>1;});if (keep.length<covers.length) {covers.splice(0,covers.length,...keep);events.emit('dark',{x:b.x,y:b.roof,z:b.z});}}
   }
 
   // --- wings, posts, legs, drums -------------------------------------------------------------
