@@ -48,6 +48,8 @@ uniform vec3 uEye;
 uniform vec4 uRange;
 uniform vec2 uSize;
 float vegStretch(float scaleY) {return clamp(uSize.x*scaleY/uSize.y,.5,1.3);}
+// The leaves of a small plant are as large as a tall one's: its cards leave no sooner (lod.js picks by the same).
+float vegReach(float scaleY) {return max(1.,vegStretch(scaleY));}
 vec2 vegFade(float d) {
   return vec2(uRange.y>0.?smoothstep(uRange.x,uRange.y,d):1.,uRange.w>0.?1.-smoothstep(uRange.z,uRange.w,d):1.);
 }
@@ -195,19 +197,27 @@ float vegCover(float a,vec2 uv,float square) {
  *  sooner, cover the share of it they fill. salt: each card's own; with it goes a grain of the card's own, or cards behind one another would
  *  fill the same samples and the sky would show between them in dots. */
 export const LEAF_COVER=`
-float vegGrain(float salt) {vec2 q=fract((gl_FragCoord.xy+salt*197.)*vec2(.1031,.1030));q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.x)-.5;}
+// (Texels of the picture across one pixel.)
+float vegSpan(vec2 uv) {float foot=sqrt(max(dot(dFdx(uv),dFdx(uv)),dot(dFdy(uv),dFdy(uv))))*512.;return foot;}
+// It lies on the card, in grains of a pixel or two, and goes along with it: one that stayed on the screen was thrown anew at every step. Each
+// card comes to the next size of grain at a distance of its own.
+float vegGrain(vec2 uv,float salt) {
+  vec2 q=fract((floor(uv*512.*exp2(-floor(log2(max(vegSpan(uv),1.))+salt+.5)))+salt*197.)*vec2(.1031,.1030));
+  q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.x)-.5;
+}
 float vegFine(vec2 uv,float needles) {
-  float foot=sqrt(max(dot(dFdx(uv),dFdx(uv)),dot(dFdy(uv),dFdy(uv))))*512.;
+  float foot=vegSpan(uv);
   return mix(smoothstep(8.,40.,foot)*.75,smoothstep(1.5,8.,foot),needles);
 }
-// Seen all but edge-on a card is a streak: it goes, all of it at once, or a ghost of it would stand against the sky.
+// Seen at a steep slant a card's leaves are drawn out into strokes, and edge-on it is a streak: it goes, over some six degrees, which are metres
+// of anybody's way. (The other half of it, bent the other way, stands.)
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
-  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.55-.25*salt)*30.+.5,0.,1.);
+  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.56-.14*salt)*7.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
-  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(salt)*.5)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
+  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(uv,salt)*.5)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
 }
 `;
 
@@ -254,8 +264,8 @@ float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
-// (A leaf's colour goes a shade towards grey with ?look=tone: TONES.leafhue, core/look.js.)
-vec3 vegPale(vec3 c) {return ${tone.leafhue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-tone.leafhue).toFixed(3)}*vegLeaf)`};}
+// How much of its colour a leaf keeps, in the light of the sky, in what it lets through (TONES.leafhue, core/look.js) and where the sun is on it (sunhue).
+${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-hue).toFixed(3)}*vegLeaf)`};}`).join('\n')}
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
@@ -298,7 +308,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
-  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back);
+  vec3 light=vegSunned(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegPale(vegThrough*back);
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif

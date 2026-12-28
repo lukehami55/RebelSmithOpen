@@ -25,7 +25,7 @@ void main() {
   // The branches only a bare tree shows (model.js winterWood).
   if (pullRank>=${WINTER}-.001) {if (uBare<=0.) {gl_Position=vec4(2.,2.,2.,1.);return;}pullRank-=${WINTER};}
   // Bare, as the near model is drawn (materials.js): twigs turned to the eye, thin wood as faint as it is thin.
-  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);else vegLean(uModel,uView.xyz*200.);
+  if (uBare>0.) vegTurnTwigs(uModel,uView.xyz*200.);else vegBend(uModel);
   vegRibbon(uView.xyz*200.);vWire=1.;
   if (uBare>0. && (pullFlags&2)!=0) {vec3 off=pullPosition-pullRoot.xyz;float r=length(off);vec2 w=vegWire(r,uPixel);pullPosition=pullRoot.xyz+off*(w.x/max(r,1e-4));vWire=w.y;}
   vNeedle=vec2(pullNeedles?1.:0.,pullSalt);`:'vWire=1.;'}

@@ -117,8 +117,8 @@ function placeSprays(tree,kind,random) {
   }
   // Leaves turn to the light, and at the crown's edge that comes from the side: seen from the street the crown is closed, not a pile of trays.
   const open=p=>{const out=norm([p[0],.5*(p[1]-foot-(H-foot)*.45),p[2]]),far=smooth(.15,.7,Math.hypot(p[0],p[2])/R);return [out[0]*far,out[1]*far,out[2]*far];};
-  // (kind.leaves was counted for cards that stood as they grew; turned to the eye a fifth fewer hide as much, and the sky shows between.)
-  const each=kind.leaves*.8/total;
+  // (kind.leaves was counted for flat cards that lay as they grew; bent, and turned to where people stand, a tenth fewer hide as much.)
+  const each=kind.leaves*.9/total;
   let debt=random();
   for (const [i,w] of runs) {
     const o=nodes[i],q=nodes[o.parent],along=norm(sub(o.p,q.p));
@@ -136,12 +136,23 @@ function placeSprays(tree,kind,random) {
       // go on outward from its limb: laid right across, the twigs of winter are balls.
       if (!conifer) {const out=open(p);dir=norm(add(dir,out,-.4*dot(dir,out)));}
       const l=kind.spray*(.74+.5*random())*(conifer && (o.tip<.01 || end)?1.06:1)*(conifer?clamp(.42+3.4*(1-p[1]/H),0,1):1),face=norm(add(add([0,1,0],open(p),conifer?0:.95),jitter(random,1),(1-kind.face)*(conifer?1.25:.95)));
-      let right=cross(dir,face);right=len(right)<.2?perpendicular(dir,random()*6.28):norm(right);
+      const right=facing(dir,face,p,conifer?.5:1) ?? perpendicular(dir,random()*6.28);
       const from=add(p,dir,-l*.05);
       list.push({p:from,dir,right,l,w:l*kind.wideness,at:i,low:Math.min(from[1],from[1]+dir[1]*l)-Math.abs(right[1])*l*.3});
     }
   }
   return list;
+}
+
+/**
+ * Which way a spray's width lies. Leaves are looked at from the ground, from the side: a share of the cards stand with their faces all but
+ * level, each to a side of its own, the rest keep the face they are given. No card can turn to the eye (its leaves would stir with every
+ * step), so this is what closes the crown: 24 % of the sky came through with cards as the light would lay them, 9 with these (8 turned).
+ */
+export function facing(dir,face,p,share) {
+  const h=hash([p[0]*3.7,p[1]*3.7,p[2]*3.7]);
+  if (hash([p[2],p[0],p[1]])<share) {const right=cross(dir,[Math.cos(h*6.283),.2,Math.sin(h*6.283)]);if (len(right)>.15) return norm(right);}
+  const right=cross(dir,face);return len(right)<.2?null:norm(right);
 }
 
 export function leaves(out,sprays,kind,shade,random,R) {

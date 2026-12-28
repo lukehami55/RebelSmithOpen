@@ -19,13 +19,13 @@ import {coverOf,gainOf,growOf} from './calibration.js';
 // then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
 // `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{full:24,cuts:[36,54,78],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:11.5,cuts:[18.5,32,58],out:[180,245]}},
-  balanced:{tree:{full:17,cuts:[26,40,56],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:10,cuts:[17,30,52],out:[140,195]}},
-  low:{tree:{full:12,cuts:[18,28,40],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:8,cuts:[14,26],out:[95,135]}},
+  high:{tree:{full:40,cuts:[50,63,82],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:20,cuts:[26,36,58],out:[180,245]}},
+  balanced:{tree:{full:28,cuts:[35,45,58],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:17,cuts:[22,31,52],out:[140,195]}},
+  low:{tree:{full:20,cuts:[25,32,42],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:14,cuts:[19,28],out:[95,135]}},
 };
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
 // Bushes thin as the shrubs that are not grown do, down to their branch cards.
-const THIN={tree:1.4,shrub:1.6,bush:1.5},LEAST={tree:.05,shrub:.16,bush:.1};
+const THIN={tree:2.15,shrub:1.6,bush:2.1},LEAST={tree:.05,shrub:.16,bush:.1};
 /** How a model thins: distance of full detail, how fast, least share kept. */
 const thinOf=(group,t)=>({full:t.full,thin:THIN[group],least:LEAST[group]});
 const keepAt=(d,{full,thin,least})=>Math.min(1,Math.max(least,(full/Math.max(d,full))**thin));
@@ -74,11 +74,12 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
   const forms={},stats={triangles:{}},t=tiers.tree,how=thinOf('tree',t);
   // Baked as the model stands midway through the hand-over, thinned as it is there.
   const handover=keepAt((t.impostor[0]+t.out[1])/2,how),reference=REFERENCE.tree,baked={};
-  const stretches=(group,ranks,geometry,make,thin=group)=>{
+  // (Of the grown ones a small one comes to its hand-over in any stretch: all of them know where it is.)
+  const stretches=(group,ranks,geometry,make,thin=group,everywhere=false)=>{
     const t=tiers[group],how=thinOf(thin,t),stops=[0,...t.cuts,t.out[1]];
     for (let i=1;i<stops.length;i++) {
       const last=i===stops.length-1,range=new THREE.Vector4(stops[i-1],stops[i-1],stops[i],stops[i]),n=ranks(keepAt(stops[i-1],how));
-      make(i===1?'near':`d${stops[i-1]}`,range,geometry(n,i===1),n,how,new THREE.Vector4(0,0,last?t.out[0]:0,last?t.out[1]:0));
+      make(i===1?'near':`d${stops[i-1]}`,range,geometry(n,i===1),n,how,new THREE.Vector4(0,0,...(last || everywhere?t.out:[0,0])));
     }
   };
   const pulled=(grove,group,thin,forms)=>{
@@ -89,7 +90,7 @@ export async function createVegetationPrototypes({renderer,uniforms=createVegeta
         // Bare (glsl.js BARE_SHARE): from the same table, with the thin wood that stays longer; and its trunk and limbs, without the leaves.
         twigs:{geometry:grove.geometry(grove.quadsAt(Math.min(1,keepAt(range.x,how)*WOOD_STAYS),forms,'twigs')),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,twigs:true})},
         bark:{geometry:grove.geometry(grove.quadsAt(keepAt(range.x,how),forms,'bark')),material:createFoliageMaterial({textures,uniforms,size,range:fade,detail,grove,bark:true})}});
-    },thin);
+    },thin,true);
     return list;
   };
   const shared=pulled(grove,'tree','tree',null),low=n=>LOW.has(n),high=n=>!LOW.has(n),depth=createGroveDepth({textures,uniforms,grove:bushes});
