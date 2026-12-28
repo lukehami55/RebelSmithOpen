@@ -6,6 +6,7 @@ import './disc/style.css';
 import {golfDisc} from './disc/flight.js';
 import {basketContact} from './disc/basket.js';
 import {coursePicker} from './disc/setup.js';
+import {clearPads,padsOf} from './disc/pad.js';
 import {createBasketView,clearDecorativeGolf,enableSound,rattle} from './disc/view.js';
 import {toWorld} from '../data/geography.js';
 import {loadSettings,TIERS} from '../settings.js';
@@ -74,7 +75,7 @@ async function build() {
   play=createBall(ball,createContact(ball,arena,obstacle));
   ballView=createBallView(made.scene,ball);
   ballView.show(false);
-  if (disc) made.world.onRestore(clearDecorativeGolf);
+  if (disc) made.world.onRestore(tile=>{clearDecorativeGolf(tile);if (course) clearPads(tile,padsOf(course.holes,made.origin));});
   targetView=disc?createBasketView(made.scene):createTargetView(made.scene);
   follow=createFollow(made.camera,arena.view);
   // What stands at the target is known exactly once its tile is.
