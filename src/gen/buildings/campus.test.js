@@ -1,7 +1,8 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
 import {heightOf} from '../../data/building-footprints.js';
@@ -152,4 +153,43 @@ test('a pale roof stays pale, and only a green one is copper',()=>{
   for (const seen of [[.7,.7,.68],[.45,.46,.47],[.25,.26,.27],[.1,.1,.1]]) assert.ok(!green(colour(seen)),`${seen} -> ${colour(seen)}`);
   assert.ok(Math.min(...colour([.7,.7,.68]))>.5);
   assert.ok(green(colour([.2,.36,.27])));
+});
+
+test('a bell tower is one off the campus too, and a deck named after it is not',()=>{
+  const f={area:132,zone:{},levels:0};
+  assert.equal(campusUse(f,{kind:'entertainment',name:'Smith Bell Tower'})?.use,'bell');
+  assert.equal(campusUse({...f,area:3000},{kind:'parking',name:'Bell Tower Deck'}),null);
+  assert.equal(campusUse({...f,area:40},{kind:'',name:'',bell:true})?.use,'bell');
+});
+
+test('towers of students by a campus are halls, towers of flats elsewhere are not',()=>{
+  const f={area:1000,zone:{},levels:10},b={kind:'apartments',name:'North Towers'};
+  assert.equal(campusUse(f,b,true)?.use,'hall');
+  assert.equal(campusUse(f,b,false),null);
+  assert.equal(campusUse({...f,levels:4},b,true),null);
+});
+
+test('a water tower by name leaves the buildings, a bell point names its outline',()=>{
+  const at=(x,s,o)=>({outer:[[x,0],[x+s,0],[x+s,s],[x,s]],holes:[],box:[x,0,x+s,s],area:s*s,...o}),W=at(0,12,{id:'w',name:'Old Water Tower',height:51}),L=at(100,12,{id:'l',name:'Water Tower Lofts',height:20}),B=at(200,7,{id:'b',name:'',height:0}),marks=[];
+  bindTowers(marks,[{point:[203,3],name:'Carillon',height:40}],[[W,L,B]]);
+  assert.deepEqual(marks.map(m=>[m.kind,m.height,m.replacesBuilding]),[['water_tower',51,'w']]);
+  assert.ok(W.towerReplacement && !L.towerReplacement && B.bell && B.height===40 && B.name==='Carillon');
+});
+
+test('people come from the side the walks are on',()=>{
+  const reg={frame:{local:(x,z)=>[x,z],world:(u,v)=>[u,v]},box:[0,0,40,15]},walk=z=>({points:[[-10,z],[50,z]],box:[-10,z,50,z]});
+  assert.equal(walkSide(reg,[walk(22)]),1);
+  assert.equal(walkSide(reg,[walk(-9),{...walk(-6)},walk(40)]),3);
+  assert.equal(walkSide(reg,[walk(22),walk(-7)]),null);
+  assert.equal(walkSide(reg,[]),null);
+});
+
+test('the fields of a wall cover it once, whatever its age and use',()=>{
+  const brick={code:WALL.brick,colour:[.4,.2,.15]};
+  for (const age of ['old','mid','new']) for (const use of ['class','hall','main','library','union','lab']) for (const scheme of [.1,.5,.9]) for (const len of [6,18,44,80]) for (const n of [2,4,8]) {
+    const fh=use==='hall'?3.1:4.1,H=n*fh+1,look={use,age,scheme,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:12,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door:len/2,long:len,glassAt:null});
+    const area=w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0);
+    assert.ok(Math.abs(area-len*H)<len*H*.002+.05,`${age} ${use} ${scheme} ${len} ${n}: ${area.toFixed(1)} of ${(len*H).toFixed(1)}`);
+    for (const f of w.fields) assert.ok(f.a>=-.01 && f.b<=len+.01 && f.hi>f.lo,'inside');
+  }
 });

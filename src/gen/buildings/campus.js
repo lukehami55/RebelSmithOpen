@@ -41,10 +41,14 @@ export function useOfName(name) {
  * f: plan features, b: the map's record. -> {use, on (stands on a campus)} or null, when it is none of these.
  * Told by what every tile holds alike, so both sides of a seam agree.
  */
-export function campusUse(f,b) {
+export function campusUse(f,b,town=false) {
   const kind=String(b.kind ?? ''),name=fold(b.name),on=Boolean(f.zone?.campus) || LEARNED.test(kind) || kind==='dormitory';
   if (greek(name)) return b.part || f.area<170 || f.area>2600 || /^(retail|commercial|office|parking|garage|shed)$/.test(kind)?null:{use:'hall',on,greek:true};
-  if (b.part || f.area<130 && !(f.area>8 && useOfName(name)==='bell') || TAGGED.test(kind) || OTHERS.test(name) || f.mobile) return null;
+  // A bell tower is one wherever it stands, and whatever the map files it under.
+  if (!b.part && f.area>8 && f.area<=220 && (b.bell || useOfName(name)==='bell' && !OTHERS.test(name))) return {use:'bell',on};
+  // Towers of rooms by the gate of a university, run by others: ten floors of students, no balconies.
+  if (town && f.levels>=7 && f.levels<26 && /^(apartments|residential|dormitory|)$/.test(kind) && /\b(towers?|hall|residences?|house)\b/.test(name) && !b.part) return {use:'hall',on};
+  if (b.part || f.area<130 || TAGGED.test(kind) || OTHERS.test(name) || f.mobile) return null;
   if (LESSONS.test(name) || !on && /^(school|kindergarten|education)$/.test(kind)) return null;
   let use=useOfName(name);
   if (!on) {
@@ -69,7 +73,7 @@ export function campusUse(f,b) {
     if (!name && f.area<480) return null;
     use='class';
   }
-  if (use==='bell' && f.area>220) use='class';
+  if (use==='bell') use='class';
   // No barn is as large as an old gymnasium that goes by the name.
   if (use==='farm' && f.area>1800 && /\bbarn\b/.test(name)) use='rec';
   if (use==='class' && f.area<360 && !/\bhall\b/.test(name)) return null;
@@ -241,6 +245,23 @@ export function vaultOf(obs,reg,likely=false) {
   const rest=low.length>pts.length*.06?at(low,.5):null;
   if (rest!==null && rest>top-1.5) return null;
   return {rect,along,eave:Math.max(rest===null?2.6:rest+.6,eave),top,rest};
+}
+/** The side of an outline (0..3, frame of reg) that most walks lead along or up to, where one side clearly has them: people come from there. */
+export function walkSide(reg,paths) {
+  const [u0,v0,u1,v1]=reg.box,[cx,cz]=reg.frame.world((u0+u1)/2,(v0+v1)/2),R=Math.hypot(u1-u0,v1-v0)/2+26,sum=[0,0,0,0];
+  for (const p of paths ?? []) {
+    const b=p.box,P=p.points;
+    if (!(P?.length>1) || p.bridge || p.tunnel || b && (b[0]>cx+R || b[2]<cx-R || b[1]>cz+R || b[3]<cz-R)) continue;
+    for (let i=1;i<P.length;i++) {
+      const [x0,z0]=P[i-1],[x1,z1]=P[i],l=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.ceil(l/8));
+      for (let k=0;k<n;k++) {
+        const t=(k+.5)/n,[u,v]=reg.frame.local(x0+(x1-x0)*t,z0+(z1-z0)*t),o=[u-u1,v-v1,u0-u,v0-v];
+        for (let s=0;s<4;s++) if (o[s]>.5 && o[s]<26 && (s%2?u>u0-3 && u<u1+3:v>v0-3 && v<v1+3)) sum[s]+=l/n*(1-o[s]/40);
+      }
+    }
+  }
+  const order=[0,1,2,3].sort((a,b)=>sum[b]-sum[a]);
+  return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
 }
 const at=(list,k)=>list.sort((a,b)=>a-b)[Math.floor(list.length*k)];
 /** Heights in N bins of one axis: the k-th part of each, NaN where too few were seen. */

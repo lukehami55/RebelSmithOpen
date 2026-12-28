@@ -6,15 +6,16 @@
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
 // 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel,
-// 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
-import {BRICK,LAPS,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
+// 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers (narrow ones from bays of 3.35 m),
+// 14 narrow windows in twos. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+import {BRICK,LAPS,MOTTLE,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec4 vFac;
 ${SUN_LOCAL}
 ${REVEAL}
-${WEATHERING}${LAPS?BRICK:''}
+${WEATHERING}${MOTTLE}${LAPS?BRICK:''}
 ${WINDOW_LIGHT}
 `;
 const SURFACE=/* glsl */`
@@ -23,6 +24,9 @@ const SURFACE=/* glsl */`
   float pk=floor(vFac.w+.5),code=floor(pk/256.),sid=pk-code*256.,seed=sid/255.;
   float clad=floor(code/16.),style=code-clad*16.;
   float u=vUV2.x,v=vUV2.y;
+  // Two windows to a bay, drawn close together: each has half of it.
+  bool twin=style>13.5;
+  if (twin) {u*=2.;bay*=.5;}
   vec2 st=vec2(u*bay,v);
   vec2 fw=max(fwidth(st),vec2(1e-4));
   float px=max(fw.x,fw.y);
@@ -41,7 +45,8 @@ ${LAPS?`    float mj,sunk;
     float keep=1.-smoothstep(.19,.5,max(fw.y/size.y,fw.x/size.x)),m=max(bLine(q.x,.05,fw.x*1.4/size.x),bLine(q.y,.14,fw.y*1.4/size.y));
     tone*=1.+(bHash(floor(q)+seed)-.5)*.5*keep;
     wall=mix(wall,vec3(.46,.435,.39),m*.79);
-`}    gRough=.92;
+`}    tone*=brickMottle(st,px,seed);
+    gRough=.92;
   } else if (clad>1.5 && clad<2.5) {
     vec2 q=st/vec2(max(1.2,bay),floorH);
     float m=max(bLine(q.x,.014,fw.x/max(1.2,bay)),bLine(q.y,.012,fw.y/floorH));
@@ -78,8 +83,9 @@ ${LAPS?`    float mj,sunk;
   else if (style<5.5) {r=vec4(bay*.09,bay*.91,.75,floorH-.45);mullions=max(2.,floor(bay/1.1+.5));reveal=.2;}
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
-  else if (style>12.5) {r=vec4(bay*.5-.86,bay*.5+.86,.8,min(2.4,floorH-.42));mullions=2.;reveal=.16;}
-  else if (style>11.5) {float n=max(1.,floor((bay-1.05)/1.12+.25));r=vec4(bay*.5-n*.56,bay*.5+n*.56,.82,floorH-.6);mullions=n;reveal=.2;}
+  else if (twin) {float edge=mod(floor(u),2.)>.5?.24:bay-1.1;r=vec4(edge,edge+.86,.72,min(2.42,floorH-.45));mullions=1.;reveal=.16;}
+  else if (style>12.5) {float half_=bay>3.35?.56:.86;r=vec4(bay*.5-half_,bay*.5+half_,.8,min(2.4,floorH-.42));mullions=half_>.6?2.:1.;reveal=.16;}
+  else if (style>11.5) {float n=max(1.,floor((bay-.75)/1.02+.05));r=vec4(bay*.5-n*.51,bay*.5+n*.51,.76,floorH-.56);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
@@ -93,12 +99,12 @@ ${LAPS?`    float mj,sunk;
     diffuseColor.rgb*=mix(1.,mix(.58,.82,fract(seed*6.7)),strip);
     float grille=bBand(pm.x,r.x,r.y,fw.x)*bBand(pm.y,.1,.5,fw.y)*valid;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.225,.21)*(1.-.45*bStripe(pm.y/.07,.45,.95,fw.y/.07)),grille);
-  } else if (style>12.5) {
+  } else if (style>12.5 && !twin) {
     // Between the windows of a strip a panel of another stuff runs from floor to floor.
     float strip=bBand(pm.x,r.x,r.y,fw.x)*valid;
-    vec3 fill=fract(seed*6.1)<.4?vec3(.42,.40,.35):fract(seed*6.1)<.7?vec3(.13,.14,.145):vec3(.17,.23,.25);
+    vec3 fill=bay>3.35?mix(vec3(.10,.11,.12),vec3(.19,.22,.25),fract(seed*6.1)):fract(seed*6.1)<.4?vec3(.42,.40,.35):fract(seed*6.1)<.7?vec3(.13,.14,.145):vec3(.17,.23,.25);
     diffuseColor.rgb=mix(diffuseColor.rgb,fill*(.9+.1*tone),strip);
-  } else if (style>11.5) {
+  } else if (style>11.5 && !twin) {
     // A flat arch of dressed stone over the group, a sill under it.
     float span=bBand(pm.x,r.x-.16,r.y+.16,fw.x)*valid,stone=bBand(pm.y,r.w,r.w+.27,fw.y)+bBand(pm.y,r.z-.17,r.z,fw.y);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.465,.4)*(.6+.4*tone),clamp(stone,0.,1.)*span*.9);
@@ -107,6 +113,11 @@ ${LAPS?`    float mj,sunk;
     float belt=bBand(pm.y,0.,.26,fw.y)+(ribbon?bBand(pm.y,r.z-.2,r.z,fw.y):0.);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.47,.41)*(.55+.45*tone),clamp(belt,0.,1.)*valid*.82);
   }
+  if (clad>.5 && clad<1.5 && !ribbon && !glassSpandrel && (style<1.5 || twin || style>10.5 && style<11.5)) {
+    // Bricks stand on end over the opening, and lie on edge under it.
+    float over=bBand(pm.y,r.w,r.w+.21,fw.y)*bBand(pm.x,r.x-.11,r.y+.11,fw.x)*valid;
+    diffuseColor.rgb*=1.-over*(.15+.16*(bLine(pm.x/.076,.2,fw.x/.076)-.2));
+  }
   if (reveal>.01 && !glassSpandrel && r.z>.15 && valid>.5 && pm.y<r.z+fw.y) {
     // Sill drip edge, contact underneath and runoff at the two ends.
     float below=r.z-pm.y;
@@ -114,7 +125,7 @@ ${LAPS?`    float mj,sunk;
     float lip=bBand(below,0.,.058,fw.y),under=bBand(below,.058,.155,fw.y);
     float endDist=min(abs(pm.x-r.x),abs(pm.x-r.y));
     float run=ribbon?0.:(1.-smoothstep(.02,.16+fw.x,endDist))*bBand(below,.10,.76,fw.y)*(.14/max(.14,fw.x));
-    diffuseColor.rgb*=1.+sill*(.15*lip-.26*under)-run*.15*streak;
+    diffuseColor.rgb*=1.+sill*(.2*lip-.34*under)-run*.15*streak;
     gAO=1.-.16*sill*under;
   }
   // Pixel filtered coverage of the opening.
@@ -169,7 +180,7 @@ ${LAPS?`    float mj,sunk;
     // its central mullion. Occupancy still follows the whole suite.
     float roomCol=style>1.5 && style<4.5?floor(col*.5)*2.:col;
     vec2 room=vec2(roomCol+mod(sid,61.)*17.,row+mod(sid,53.)*13.);
-    float d=reveal*(1.-smoothstep(.015,.08,px));
+    float d=reveal*(1.-smoothstep(.035,.13,px));
     vec2 p=pm+rd.xy/(-rd.z)*d;
     vec2 lo=r.xz,hi=r.yw;
     if (ribbon) {lo.x=-1e3;hi.x=1e3;}
@@ -179,7 +190,7 @@ ${LAPS?`    float mj,sunk;
       vec2 s=pm+rd.xy/(-rd.z)*d+sun.xy/sun.z*reveal;
       float e=min(s.x-lo.x,hi.x-s.x);
       if (!glassSpandrel) e=min(e,min(s.y-lo.y,hi.y-s.y));
-      gsun=mix(clamp(e/max(px,.02)+.5,0.,1.),.75,smoothstep(.04,.12,px));
+      gsun=mix(clamp(e/max(px,.02)+.5,0.,1.),.75,smoothstep(.09,.26,px));
     }
     if (jamb) {
       if (glassSpandrel) {lo.y=-1e3;hi.y=1e3;}
@@ -240,7 +251,7 @@ ${LAPS?`    float mj,sunk;
       inr=mix(inr,cloth*(.28+.12*wy),blind);
       inr=mix(inr,vec3(.085),far);
       vec3 glassTint=style>1.5 && style<4.5?mix(vec3(.55,.68,.74),mix(vec3(.6,.66,.66),vec3(.5,.6,.72),step(.6,fract(seed*7.3))),fract(seed*3.7)):vec3(.95,1.,.98);
-      vec3 frameCol=fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
+      vec3 frameCol=twin || fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
       if (style<.5 || style>11.5 && style<12.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
       vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
       if (style>10.5 && style<11.5) {float k=fract(seed*8.3);spCol=k<.3?vec3(.07,.19,.21):k<.5?vec3(.07,.13,.27):k<.75?vec3(.5,.46,.37):vec3(.2,.21,.21);}

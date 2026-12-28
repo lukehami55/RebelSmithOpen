@@ -1,7 +1,7 @@
 // Decodes map tiles into the metre-space features of one window. Nothing here
 // invents geometry: it reads, clips tile seams, joins and classifies.
 import {contains,extent,geoBounds,insidePolygon,overlaps,reaches,toWorld} from './geography.js';
-import {selectBuildings,bindWaterTowerFootprints,joinPieces,footprintReader} from './building-footprints.js';
+import {selectBuildings,bindTowers,bindWaterTowerFootprints,joinPieces,footprintReader} from './building-footprints.js';
 import {areaOf,rectFrame} from '../gen/recreation/geometry.js';
 import {passagesOf} from '../gen/garages/passage.js';
 import {discoverLandmarks} from './landmarks.js';
@@ -267,8 +267,9 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   // So are piers and docks, stretch by stretch.
   out.decks=wide.filter(f=>f.profile==='deck' && f.type!==1 && overlaps(f.box ?? extent(f.points ?? f.outer),padded,8));
   for (const k of ['roads','paths']) out[k]=ashore(out[k],out.decks,out.water);
-  const {features,trees}=discoverLandmarks(layers[2],layers[3],owned,origin);
+  const {features,trees,bells}=discoverLandmarks(layers[2],layers[3],owned,origin);
   bindWaterTowerFootprints(features,out.buildings,owned);
+  bindTowers(features,bells,[out.buildings,out.nearBuildings]);
   // Business and address points, shared by every kit that needs a name or a frontage.
   out.places=readPlaces(layers[4],padded,origin);
   if (out.places.length) out.shopPoints=readShopPoints(layers[3],padded,origin);

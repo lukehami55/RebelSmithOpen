@@ -91,6 +91,15 @@ void shadeReveal(inout vec3 albedo,vec2 front,vec2 back,vec2 lo,vec2 hi) {
 }
 `;
 
+// What is left of brickwork once its courses are finer than a pixel: loads of brick a little lighter or darker, laid a few courses at a time, and
+// streaks along them. A wall without it is a sheet of coloured paper from twenty metres on. px: metres a pixel.
+export const MOTTLE=/* glsl */`
+float brickMottle(vec2 p,float px,float seed) {
+  float near=1.-smoothstep(.1,.34,px);
+  float a=bNoise(vec2(p.x*.62,p.y*2.3)+seed*23.)-.5,b=near>0.?bNoise(vec2(p.x*2.7,p.y*6.1)+seed*37.)-.5:0.;
+  return 1.+a*.17*(1.-smoothstep(.3,1.1,px))+b*.19*near;
+}
+`;
 // Slow changes in the finish survive after individual joints disappear.
 // Runoff gathers under the cap and rain splashes unevenly along the foot.
 export const WEATHERING=/* glsl */`

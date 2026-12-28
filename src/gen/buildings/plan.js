@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -617,7 +617,7 @@ export function eligibleWaterTank(p) {
 /** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
 function readCampus(r,tile,mine) {
   if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
-  const c=campusUse(r.f,r.b);
+  const c=campusUse(r.f,r.b,(tile.vectors.zones ?? []).some(z=>z.subtype==='education' && /^(university|college)$/.test(z.kind)));
   if (!c) return;
   if (c.use==='farm') {r.kind=/\b(barns?|livestock|dairy|sheep|beef|horses?|swine|equine)\b/i.test(r.b.name) && r.f.area<1800?'barn':'warehouse';return;}
   if (c.use==='glass') {r.kind='greenhouse';return;}
@@ -625,7 +625,10 @@ function readCampus(r,tile,mine) {
   r.campus=c;
   // The next tile reads its own buildings; from here they are only neighbours.
   if (c.use==='bell' || !mine) return;
-  const {f,obs}=r,on=(x,z)=>inside(x,z,r.reg.ring);
+  const {f}=r,on=(x,z)=>inside(x,z,r.reg.ring),said=Number(r.b.levels) || 0;
+  // Floors somebody counted win over a roof the survey saw too low to hold them: it flew before the building stood, or met glass.
+  if (said>2 && said<40 && r.obs && !r.b.parts?.length && Math.max(f.height,r.obs.ridge)<said*1.95) {r.obs=null;f.seen=undefined;f.height=0;f.levels=said;}
+  const {obs}=r;
   // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
   if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {
     c.stacks=stacksIn(obs,on);
@@ -650,7 +653,7 @@ function readCampus(r,tile,mine) {
     const [du,dv]=r.reg.frame.localDir(way.nx,way.nz);
     c.way=way;
     r.front=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
-  }
+  } else if (c.on) r.front=walkSide(r.reg,tile.vectors.paths) ?? r.front;
   if (!obs || r.b.parts?.length) return;
   if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }

@@ -1,10 +1,10 @@
 // Claddings, all at true scale. Codes match WALL in style.js.
-import {BRICK,LAP,LAPS,surfaceMaterial,WEATHERING} from './common.js';
+import {BRICK,LAP,LAPS,MOTTLE,surfaceMaterial,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
 varying vec2 vUV2;
 varying vec2 vWallA;
-${WEATHERING}${LAPS?LAP+BRICK:''}
+${WEATHERING}${MOTTLE}${LAPS?LAP+BRICK:''}
 // Masonry cell: x id, returns (mortar coverage, cell id.xy, shade)
 vec4 masonry(vec2 p,vec2 size,float joint,vec2 fw) {
   float row=floor(p.y/size.y);
@@ -109,7 +109,7 @@ ${LAPS?`    p=brickLie(p,px,seed);
     vec2 bev=masonryBevel(p,size,.0105);
     gNm.xy=bev*.5*joint+vec2(0.,(fine-.5)*.12*keep);
     tone*=1.-m.x*.1*keep;
-`}    tone*=.93+.14*large;
+`}    tone*=(.93+.14*large)*brickMottle(p,px,seed);
     // Corbelled courses catch a line of sun below masonry parapet caps.
     // Fade the relief before a course becomes narrower than a pixel.
     float drop=vWallA.x;
