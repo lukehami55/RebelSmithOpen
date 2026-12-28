@@ -552,6 +552,7 @@ function fitSplitter(put,nose,target,p,length) {
   }
 }
 
+const PAIR=.13; // half the way between the two lines of a pair (streets2/lines.js)
 /** Paints an edge's lines between two distances. */
 export function paintLines(paint,edge,s0,s1,guide=false) {
   const j=joins(edge),lines=layoutOf(edge),end=Math.min(s1,edge.length),at0=s0<.02,at1=end>edge.length-.02;
@@ -657,7 +658,16 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const hi=edge.b.medianAccess?Math.min(to,...edge.b.medianAccess.map(station)):to;
       strip(lo,hi,off,q);
     } else if (q.style==='solid') strip(from,to,off,q);
-    else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
+    else if (q.passing) {
+      // A solid line on the side of the direction that may not pass; the broken line stands beside one, or in the middle where both may.
+      const {ahead,back}=q.passing,solid=(list,o)=>{for (const [a,b] of list) if (Math.min(b,to)-Math.max(a,from)>.05) strip(Math.max(a,from),Math.min(b,to),s=>off(s)+o,{...q,style:'solid',shared:true});};
+      solid(ahead,PAIR);solid(back,-PAIR);
+      const on=(list,s)=>list.some(([a,b])=>s>=a && s<=b);
+      for (const [p,r] of dashRuns(edge,from,to)) {
+        const m=(p+r)/2,A=on(ahead,m),B=on(back,m);
+        if (!(A && B)) strip(p,r,A?s=>off(s)-PAIR:B?s=>off(s)+PAIR:off,q);
+      }
+    } else for (const [p,r] of dashRuns(edge,from,to)) strip(p,r,off,q);
     if (q.parking) (paint.symbols ??=[]).push([i0,paint.index.length]);   // kept beside the road kit's kerbs (kit/game-hook.js)
   });
   function strip(p,r,off,q) {

@@ -11,6 +11,8 @@ import {pointAt} from '../../core/line.js';
 const RANK={motorway:9,trunk:8,primary:7,secondary:6,tertiary:5,unclassified:4,residential:4,living_street:3,unknown:2,service:1,track:0};
 // MUTCD 3B.01 "should" volumes: urban 4,000, rural 3,000 vehicles a day. A travelled way under ~18 ft carries none.
 const URBAN_ADT=4000,RURAL_ADT=3000,NARROW=5.4,NO_PASSING=17.8; // 40 mph
+// A road out of town this busy and no faster than 45 mph is a town's edge: nobody passes there.
+const BUSY=5000,SLOW=20.2;
 
 const tagsOf=edge=>edge.facts?.tags ?? {};
 const hpmsOf=edge=>edge.facts?.hpms ?? null;
@@ -60,6 +62,12 @@ export function pairedYellow(edge,im) {
   }
   return hits>=10;
 }
+/** Does a street's broken line rest on nothing but its kind? Then how far a driver sees decides where it is solid (roads/passing.js). */
+export function sightDecides(edge) {
+  if (edge.oneway || edge.single || edge.centre || edge.link || edge.roundabout || edge.lanes?.[0]!==1 || edge.lanes?.[1]!==1) return false;
+  const t=tagsOf(edge);
+  return !surveyedCentre(edge) && !t.overtaking && !t['overtaking:forward'] && !t['overtaking:backward'] && !edge.pairedYellow && centreStyle(edge)==='dash';
+}
 /** Single broken (passing allowed) or double solid: overtaking tags, then lanes, then a rural road at 40 mph or more. */
 export function centreStyle(edge,lanesEachWay=1) {
   const t=tagsOf(edge),told=surveyedCentre(edge);
@@ -70,6 +78,7 @@ export function centreStyle(edge,lanesEachWay=1) {
   if (ov.includes('yes') || t.overtaking==='both') return 'dash';
   if (edge.pairedYellow) return 'double';
   const v=edge.facts?.speed ?? hpmsOf(edge)?.speed;
+  if (v<SLOW && trafficOf(edge)>=BUSY) return 'double';
   return openRoad(edge) && !(v<NO_PASSING)?'dash':'double';
 }
 /**
