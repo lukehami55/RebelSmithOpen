@@ -44,7 +44,11 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
     }
     // Nothing stands alone in the strip that is mown beside a country road (ground/verge.js); its line wanders as cover.js draws it.
     const strip=CUT.has(piece)?tile.verge?.at(x,z):null;
-    if (strip?.keep>0 && strip.d+wander(...fixedOf(x,z,tile.origin))<strip.mow+.4) return;
+    if (strip?.keep>0) {
+      const at=fixedOf(x,z,tile.origin),d=strip.d+wander(...at);
+      // Where only a thicket keeps the mower away the grass is one closed stand to the hip: of the stalks over it one in four.
+      if (d<strip.mow+.4 || !o.foot && d<strip.usual+.4 && hashPoint(...at,307)/2**32>.25) return;
+    }
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
