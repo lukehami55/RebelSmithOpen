@@ -630,7 +630,9 @@ function readCampus(r,tile) {
     c.stacks=stacksIn(obs,on);
     if (c.stacks.length) c.use='plant';
   }
-  if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg);
+  if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
+  // One pitched roof wider than any classroom block needs: a hall to play in.
+  if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   // Without a survey the map's height counts, but not where it is ten metres a floor, or a flat three: such
   // heights were made up from the floors.
@@ -645,7 +647,7 @@ function readCampus(r,tile) {
     r.front=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
   }
   if (!obs || r.b.parts?.length) return;
-  if (!obs.flat) c.tower=towerOver(obs,(x,z)=>inside(x,z,r.reg.ring));
+  if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);

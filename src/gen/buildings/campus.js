@@ -90,7 +90,9 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=nul
   const steep=Boolean(obs?.good && !obs.flat && obs.pitch>21),flat=Boolean(obs?.good && obs.flat);
   if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
   if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
-  if (steep) s.old+=f.wid<26?1.9:.7;
+  // No roof-truss of theirs spans a playing field.
+  if (steep && f.wid>30 && f.area>2600 && !vault) s.new+=1.2;
+  else if (steep) s.old+=f.wid<26?1.9:.7;
   if (/gabled|hipped|gambrel|mansard/.test(b.roofShape ?? '')) s.old+=1.2;
   if (flat) {s.mid+=.6;s.new+=.5;}
   if (use==='hall') {
@@ -197,7 +199,7 @@ export function walkEnd(ring,paths) {
  * eave, top, rest (height of the low roofs about it, or null)}, heights over the ground, or null. Told by the shape of its cross-section:
  * highest along the middle, alike on both sides, and rounder than the two straight slopes of a gable.
  */
-export function vaultOf(obs,reg) {
+export function vaultOf(obs,reg,likely=false) {
   const c=obs?.cells,box=reg.box;
   if (!c || Math.min(box[2]-box[0],box[3]-box[1])<13) return null;
   const pts=[];
@@ -208,7 +210,7 @@ export function vaultOf(obs,reg) {
     if (inside(p[0],p[1],reg.local)) pts.push([p[0],p[1],y-obs.ground]);
   }
   if (pts.length<60) return null;
-  const found=[0,1].map(a=>archAcross(pts,box,a,c.step)).filter(Boolean).sort((p,q)=>p.miss-q.miss)[0];
+  const found=[0,1].map(a=>archAcross(pts,box,a,c.step,obs.flat,likely)).filter(Boolean).sort((p,q)=>p.miss-q.miss)[0];
   if (!found) return null;
   const {rect,along,eave,top}=found,low=pts.filter(([u,v])=>u<rect[0]-.5 || u>rect[2]+.5 || v<rect[1]-.5 || v>rect[3]+.5).map(p=>p[2]);
   const rest=low.length>pts.length*.06?at(low,.5):null;
@@ -222,7 +224,7 @@ function profile(pts,axis,lo,hi,N,k,least=3) {
   for (const p of pts) {const t=(p[axis]-lo)/(hi-lo);if (t>=0 && t<1) bins[Math.floor(t*N)].push(p[2]);}
   return bins.map(b=>b.length<least?NaN:at(b,k));
 }
-function archAcross(pts,box,a,step) {
+function archAcross(pts,box,a,step,flat,likely) {
   const b=1-a,lo=box[a],hi=box[a+2],N=Math.max(8,Math.min(48,Math.round((hi-lo)/Math.max(1.6,step)))),B=(hi-lo)/N,all=profile(pts,a,lo,hi,N,.8);
   let m=-1;
   for (let i=0;i<N;i++) if (all[i]>(all[m] ?? -Infinity)) m=i;
@@ -248,31 +250,47 @@ function archAcross(pts,box,a,step) {
   t0=snap(t0,lo);t1=snap(t1,hi);q0=snap(q0,box[b]);q1=snap(q1,box[b+2]);
   const W=t1-t0,n=11;
   if (W<13 || W>90) return null;
-  const y=profile(pts.filter(p=>p[b]>q0+D*.5 && p[b]<q1-D*.5),a,t0,t1,n,.5),x=y.map((_,i)=>(i+.5)/n*2-1),rise=y[n>>1]-(y[0]+y[n-1])/2;
-  if (!y.every(Number.isFinite) || rise<Math.max(1.5,W*.055)) return null;
-  for (let i=0;i<n>>1;i++) if (Math.abs(y[i]-y[n-1-i])>rise*.24+.35) return null;
-  // Least squares of height on a curve: miss of an arch against the miss of a gable.
-  const fit=f=>{
-    const g=x.map(f),mg=g.reduce((s,v)=>s+v,0)/n,my=y.reduce((s,v)=>s+v,0)/n,k=g.reduce((s,v,i)=>s+(v-mg)*(y[i]-my),0)/g.reduce((s,v)=>s+(v-mg)**2,0);
-    return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-y[i])**2,0)/n)};
+  const y=profile(pts.filter(p=>p[b]>q0+D*.5 && p[b]<q1-D*.5),a,t0,t1,n,.5).map((v,i,l)=>Number.isFinite(v)?v:(l[i-1]+l[i+1])/2),x=y.map((_,i)=>(i+.5)/n*2-1),rise=y[n>>1]-(y[0]+y[n-1])/2;
+  if (!y.every(Number.isFinite) || rise<Math.max(flat?1.5:1.1,W*(flat?.055:.044))) return null;
+  for (let i=0;i<n>>1;i++) if (Math.abs(y[i]-y[n-1-i])>rise*.24+.45) return null;
+  // Least squares of height on a curve: miss of an arch against the miss of a gable. A parapet may stand at either edge.
+  const e=flat || y[0]<y[1]+.1 && y[n-1]<y[n-2]+.1?0:1,X=x.slice(e,n-e),Y=y.slice(e,n-e),m1=X.length,fit=f=>{
+    const g=X.map(f),mg=g.reduce((s,v)=>s+v,0)/m1,my=Y.reduce((s,v)=>s+v,0)/m1,k=g.reduce((s,v,i)=>s+(v-mg)*(Y[i]-my),0)/g.reduce((s,v)=>s+(v-mg)**2,0);
+    return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-Y[i])**2,0)/m1)};
   },arch=[fit(t=>1-t*t),fit(t=>Math.sqrt(1-t*t))].sort((p,q)=>p.miss-q.miss)[0],gable=fit(t=>1-Math.abs(t));
-  if (arch.miss>gable.miss*.72 || arch.miss>rise*.12+.2) return null;
+  if (arch.miss>gable.miss*(likely?1:.72) || arch.miss>rise*.12+.2) return null;
   return {rect:a?[q0,t0,q1,t1]:[t0,q0,t1,q1],along:b,eave:arch.b,top:arch.b+arch.k,miss:arch.miss/rise};
 }
 
 /** A tower that stands over a pitched roof, from the cells well above its ridge: {x, z, w, top (over the ground)} or null. */
-export function towerOver(obs,inRing) {
+export function towerOver(obs,reg) {
   const c=obs?.cells;
   if (!c || !obs.good || obs.tree>.25) return null;
-  const high=[];
+  const all=[],high=[],box=reg.box,area=c.step*c.step;
   for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
-    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step;
-    if (y>obs.ridge+2.2 && y<obs.ridge+32 && inRing(x,z)) high.push([x,z,y]);
+    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step,[u,v]=reg.frame.local(x,z);
+    if (!(y<obs.ridge+32) || !inside(u,v,reg.local)) continue;
+    all.push([u,v,y]);
+    if (y>obs.ridge+2.2) high.push([x,z,y]);
   }
-  if (high.length<Math.max(3,5/(c.step*c.step))) return null;
-  const x=high.reduce((s,q)=>s+q[0],0)/high.length,z=high.reduce((s,q)=>s+q[1],0)/high.length,r=Math.max(...high.map(q=>Math.hypot(q[0]-x,q[1]-z)));
-  if (r>7.5) return null;
-  return {x,z,w:Math.max(3.4,Math.min(8.5,Math.sqrt(high.length)*c.step+.6)),top:Math.max(...high.map(q=>q[2]))};
+  if (high.length>=Math.max(3,5/area)) {
+    const x=high.reduce((s,q)=>s+q[0],0)/high.length,z=high.reduce((s,q)=>s+q[1],0)/high.length,r=Math.max(...high.map(q=>Math.hypot(q[0]-x,q[1]-z)));
+    return r>7.5?null:{x,z,w:Math.max(3.4,Math.min(8.5,Math.sqrt(high.length)*c.step+.6)),top:Math.max(...high.map(q=>q[2]))};
+  }
+  // At a corner one need not pass the ridge: a pitched roof is low there, so what is high at both walls is a tower.
+  let best=null;
+  for (const [cu,cv] of reg.local) {
+    if (Math.min(Math.abs(cu-box[0]),Math.abs(cu-box[2]))>.6 || Math.min(Math.abs(cv-box[1]),Math.abs(cv-box[3]))>.6) continue;
+    const su=cu>(box[0]+box[2])/2?-1:1,sv=cv>(box[1]+box[3])/2?-1:1,line=obs.eave+Math.max(2.4,(obs.ridge-obs.eave)*.6);
+    const near=all.map(([u,v,y])=>[(u-cu)*su,(v-cv)*sv,y]).filter(q=>q[0]<9 && q[1]<9),b1=2.6+c.step,at=near.filter(q=>q[0]<b1 && q[1]<b1);
+    if (at.length<Math.max(3,5/area) || at.filter(q=>q[2]>line).length<at.length*.75) continue;
+    // Its two free sides: how far the height holds along each wall.
+    const reach=k=>{let e=0;for (let d=0;d<9;d+=c.step) {const l=near.filter(q=>q[1-k]<b1 && q[k]>=d && q[k]<d+c.step);if (!l.length && !e) continue;if (!l.length || l.filter(q=>q[2]>line).length<l.length*.5) break;e=d+c.step;}return e;},w=(reach(0)+reach(1))/2;
+    if (w<2.6 || w>7.2 || Math.abs(reach(0)-reach(1))>3.4 || w>Math.min(box[2]-box[0],box[3]-box[1])*.5) continue;
+    const size=Math.max(3.6,Math.min(6.4,w-.3)),top=Math.max(...at.map(q=>q[2])),[x,z]=reg.frame.world(cu+su*(size/2-.35),cv+sv*(size/2-.35));
+    if (!best || top>best.top) best={x,z,w:size,top:Math.max(top,obs.ridge+.4),corner:[-su,-sv]};
+  }
+  return best;
 }
 
 /** Tall thin things on a roof, from the cells alone: the stacks of a boiler house, [{x, z, top (over the ground)}]. A tree is wider, a mast is not caught twice. */

@@ -58,7 +58,8 @@ export function campusLook(p,c) {
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
 export function campusRoofing(tint) {
-  if (!(tint?.share>.34) || !tint.colour) return null;
+  // Half of a tiled roof lies in its own shade, and no other roof is that red; a dark one with a cast of blue is only dark.
+  if (!tint?.colour || !(tint.share>(tint.hue===0 && tint.colour[0]>tint.colour[1]*1.4?.2:.34)) || tint.cool && !tint.sure && Math.max(...tint.colour)<.24) return null;
   return tint.hue===0?{code:ROOF.tile,colour:nearest(ROOFS.tile,tileTone(tint.colour))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
 }
 /** The corner of the front that a new building opens up in glass. */

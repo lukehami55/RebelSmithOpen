@@ -105,12 +105,20 @@ test('an arched roof is told from a gable and a flat one, alone and with low win
   assert.ok(q && Math.abs(q.rest-4)<.3 && Math.abs((q.rect[2]-q.rect[0])-54)<5 && Math.abs((q.rect[3]-q.rect[1])-30)<5,JSON.stringify(q));
   const m=oneMass(winged.b,winged.reg,winged.obs,13,q);
   assert.ok(m.solids[0].shape==='round' && m.solids.length>1 && Math.abs(m.solids.reduce((s,p)=>s+p.area,0)-3500)<25);
-  for (const roof of [(x,z)=>5+7*(1-Math.abs(z-15)/15),()=>9,(x,z)=>z>15?12:8]) {const s=survey(60,30,roof);assert.equal(vaultOf(s.obs,s.reg),null);}
+  const low=survey(40,25,(x,z)=>arch((z-12.5)/12.5,10,1.6)),l=vaultOf({...low.obs,flat:false},low.reg);
+  assert.ok(l && Math.abs(l.top-11.6)<.4 && l.rest===null,JSON.stringify(l));
+  for (const roof of [(x,z)=>10+1.6*(1-Math.abs(z-15)/15),(x,z)=>5+7*(1-Math.abs(z-15)/15),()=>9,(x,z)=>z>15?12:8]) {const s=survey(60,30,roof);assert.equal(vaultOf(s.obs,s.reg),null);}
 });
 test('a tower over a pitched roof is found, a chimney-sized or tree-covered one is not made up',()=>{
-  const s=survey(50,16,(x,z)=>x>22 && x<28 && z>5 && z<11?24:12-Math.abs(z-8)*.6),t=towerOver(s.obs,(x,z)=>inside(x,z,s.reg.ring));
+  const s=survey(50,16,(x,z)=>x>22 && x<28 && z>5 && z<11?24:12-Math.abs(z-8)*.6),t=towerOver(s.obs,s.reg);
   assert.ok(t && Math.abs(t.x-25)<1.6 && t.top===24 && t.w>4 && t.w<8);
-  assert.equal(towerOver({...s.obs,tree:.5},()=>true),null);
+  assert.equal(towerOver({...s.obs,tree:.5},s.reg),null);
+  // One at a corner, no higher than the ridge; neither a hip, a gable nor a wing across the end is one.
+  const hip=(x,z)=>8+Math.min(7,x,24-x,z,14-z)*.65,look=roof=>{const q=survey(24,14,roof);Object.assign(q.obs,{eave:8,ridge:12.5});return towerOver(q.obs,q.reg);},k=look((x,z)=>x<4 && z<4?13:hip(x,z));
+  assert.ok(k?.corner && Math.hypot(k.x-1.9,k.z-1.9)<.8 && k.top===13,JSON.stringify(k));
+  assert.equal(look(hip),null);
+  assert.equal(look((x,z)=>8+Math.min(z,14-z)*.65),null);
+  assert.equal(look((x,z)=>Math.max(8+Math.min(z,14-z)*.65,x<9?8+Math.min(x,9-x)*1:0)),null);
 });
 test('ten metres a floor is a height nobody measured',()=>{
   assert.equal(heightOf(40,4),0);assert.equal(heightOf(10,1),10);assert.equal(heightOf(13.2,4),13.2);

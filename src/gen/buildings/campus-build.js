@@ -39,17 +39,26 @@ export function buildPitchedCampus(sink,p,tile) {
 export function roofTower(sink,p,floor,eave,far=null) {
   const t=p.campus.tower;
   if (!t) return;
-  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=Math.min(h*1.7,(top-floor-eave)*.45),cap=top-rise,wall=p.finish,c=far?far(wall.code,wall.colour):wall.colour,x=k=>far?[0,0,0,0]:[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
+  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=t.corner?h*.9:Math.min(h*1.7,(top-floor-eave)*.45),cap=t.corner?top:top-rise,peak=cap+rise,wall=p.finish,c=far?far(wall.code,wall.colour):wall.colour,x=k=>far?[0,0,0,0]:[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
   const F=(s,y,o)=>{const [a,b]=p.reg.frame.world(u+s,v+o);return [a,y,b];},B=(a,lo,hi,colour,finish,skip='')=>box(T,F,-a,a,lo,hi,-a,a,colour,x(finish),skip),stone=p.campus.stone;
-  B(h,floor+Math.min(eave-1,2),cap,c,wall.code===WALL.brick?FINISH.brick:FINISH.concrete,'ud');
+  B(h,t.corner?floor-.5:floor+Math.min(eave-1,2),cap,c,wall.code===WALL.brick?FINISH.brick:FINISH.concrete,'ud');
   if (!far) {
     B(h+.12,cap-.28,cap+.02,stone,FINISH.concrete);
-    if (cap-floor-eave>4) for (let k=0;k<4;k++) {
+    if (t.corner) {
+      // A tall sash a floor on its free sides, three under the eaves, a string course between.
+      const n=Math.max(2,Math.round((cap-floor-2.6)/3.9)),H=(cap-floor-2.9)/n;
+      B(h+.08,cap-3.2,cap-2.95,stone,FINISH.concrete);B(h+.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
+      for (let k=0;k<4;k++) {
+        const q=k*Math.PI/2,co=Math.round(Math.cos(q)),si=Math.round(Math.sin(q)),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
+        for (const s of [-1,0,1]) pane(sink,G,s*h*.5,cap-2.6,h*.32,1.75,OPEN.arched ?? OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+k,.12);
+        if (si*t.corner[0]+co*t.corner[1]>0) for (let i=0;i<n;i++) pane(sink,G,0,floor+H*i+1.1,h*.62,Math.min(2.2,H-1.7),OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+i,.12);
+      }
+    } else if (cap-floor-eave>4) for (let k=0;k<4;k++) {
       const q=k*Math.PI/2,co=Math.cos(q),si=Math.sin(q),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
       for (const s of [-1,1]) pane(sink,G,s*h*.36,cap-3.1,h*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
     }
   }
-  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,top,0),r=far?far(wall.code,p.style.roof):p.style.roof;
+  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=far?far(wall.code,p.style.roof):p.style.roof;
   for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,far?[0,0,0,2]:[FINISH.bare,0]);
 }
 
