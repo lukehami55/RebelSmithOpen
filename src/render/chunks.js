@@ -105,7 +105,7 @@ const CASCADE_PARS=/* glsl */`
     if ( near < 1.0 ) s0 = steadyShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, vDirectionalShadowCoord[ 0 ] );
     // The sun is half a degree wide: a kerb's shadow has a sharp edge, a crown's or an eave's a soft one. What hangs well above is
     // asked of the coarser map, whose own filter is as wide as that edge; the finer one says what stands close.
-    if ( near < 1.0 && directionalLightShadows[ 0 ].shadowMapSize.x > 4000.0 ) {
+    if ( near < 1.0 ) {
       vec4 high = vDirectionalShadowCoord[ 0 ]${look.has('flecks')?'':', wide = vDirectionalShadowCoord[ 1 ]'};
       high.z -= ${HANGS[0].toFixed(6)} * high.w;
       // Where the player's own shadow falls the finer map answers for all of him (sun.js, which sends his place and the depth of the top of him).

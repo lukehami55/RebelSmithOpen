@@ -1,7 +1,7 @@
 // Main-thread materials for near/mid/far foliage: colour, depth prepass and shrub
 // shadows. Lambert-based, so fog, shadows and sun lights work as usual.
 import * as THREE from 'three';
-import {AMBIENT,BARE_KEEP,BARE_SHARE,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LEAF_COVER,LIGHT,SEASON,SHED,SPRAY,TURN,TWIG,TWIG_FILL,WIRE} from './glsl.js';
+import {AMBIENT,BARE_KEEP,BARE_SHARE,FADE_VERTEX,FOLD,INSTANCE,LEAF_COLOUR,LEAF_COVER,LIGHT,SEASON,SHED,SHRUB_SHADOW,SHRUB_WHOLE,SPRAY,TURN,TWIG,TWIG_FILL,WIRE} from './glsl.js';
 import {LAYER} from './layers.js';
 import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
@@ -436,7 +436,7 @@ export function createFoliageDepth({textures,uniforms}) {
     shader.vertexShader=patch(shader.vertexShader,{
       '#include <common>':`#include <common>\n${INSTANCE}\nattribute vec4 vegData;\nuniform vec3 uEye;\nvarying vec3 vLeafUv;`,
       '#include <begin_vertex>':`${PLACE}
-vec3 transformed=position*iScale.xyz*(1.-smoothstep(45.,70.,distance(uEye,iPlace.xyz)));
+vec3 transformed=position*iScale.xyz*(1.-smoothstep(${SHRUB_WHOLE}.,${SHRUB_SHADOW}.,distance(uEye,iPlace.xyz)));
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
 vLeafUv=vec3(uv,mod(vegData.x,128.));`,
@@ -446,7 +446,7 @@ vLeafUv=vec3(uv,mod(vegData.x,128.));`,
       '#include <map_fragment>':'if (texture(uAlbedo,vec3(vLeafUv.xy,floor(vLeafUv.z+.5))).a<.5) discard;',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-depth-2';
+  material.customProgramCacheKey=()=>'vegetation-depth-3';
   return material;
 }
 
@@ -468,7 +468,7 @@ vec3 vegLook=uSun*200.;vegLook.xz=vegLook.xz*vegTurn;
 vegRibbon(vegLook);
 vLeafy=vegData.w/255.;
 float vegOpen=vLeafy>.5?((pullFlags&4)!=0?pullKind.w:pullGain.w<.5?1.6:1.)*mix(.4,1.,vegSeason(iTint.w,uSize.x*iScale.y).x):1.;
-vec3 transformed=mix(vegRoot.xyz,position,vegOpen)*iScale.xyz*(1.-smoothstep(45.,70.,distance(uEye,iPlace.xyz)));
+vec3 transformed=mix(vegRoot.xyz,position,vegOpen)*iScale.xyz*(1.-smoothstep(${SHRUB_WHOLE}.,${SHRUB_SHADOW}.,distance(uEye,iPlace.xyz)));
 transformed.xz=vegTurn*transformed.xz;
 transformed+=iPlace.xyz;
 vLeafUv=vec3(uv,mod(vegData.x,128.));`,
@@ -478,7 +478,7 @@ vLeafUv=vec3(uv,mod(vegData.x,128.));`,
       '#include <map_fragment>':'if (vLeafy>.5 && texture(uAlbedo,vec3(vLeafUv.xy,floor(vLeafUv.z+.5))).a<.4) discard;',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-bush-depth-1';
+  material.customProgramCacheKey=()=>'vegetation-bush-depth-2';
   return material;
 }
 /** Ranks (model.js) below this cast shadows. */
