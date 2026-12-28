@@ -49,7 +49,7 @@ export function createWalker(world) {
   function place(x,z,y=null) {
     walker.approach=null;
     const g=ground(x,z,y===null?undefined:y+1);
-    Object.assign(s,{lag:0,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0,doorFacing:null});
+    Object.assign(s,{lag:0,stairs:0,tread:0,riser:9,fit:0,ride:null,x,z,y:g?g.y:y ?? 0,vx:0,vy:0,vz:0,grounded:true,airTime:0,landing:0,doorFacing:null});
     floorY=smoothY=s.y;
   }
   /** input: {moveX,moveY,sprint,jump,aim}; yaw of the view; bodies: vehicles as {x,y,z,yaw,length,width,vx,vz}. */

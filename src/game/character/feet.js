@@ -71,7 +71,7 @@ export function createFeet() {
     reset() {for (const l of Object.values(legs)) {l.lock=null;l.w=l.lift=l.off=l.ox=l.oz=l.gx=l.gz=l.step=l.up=l.sx=l.sz=l.edge=l.tilt=l.clear=0;l.rx=1e9;}line.grade=line.rise=line.fit=0;ready=resting=false;pivot=was=body=null;sunk=give.v=tip.v=0;},
     /** After locomotion and FK. duty: share of a cycle a foot is down; back: the cycle runs backwards; dir: where the steps go, from ahead. world/model are rigid transforms in place. */
     update(p,{phase,duty=.6,speed,dt,world,model,ground,still=false,back=false,dir=0}) {
-      const o=world(at.set(0,0,0)),base=o.y,bx=o.x,bz=o.z,end=duty,size=p.at[p.index.get('footL')].y/.09;
+      const o=world(at.set(0,0,0)),base=o.y,bx=o.x,bz=o.z,end=duty;
       const go=world(at.set(Math.sin(dir),0,Math.cos(dir))),gx=go.x-bx,gz=go.z-bz,TOE=p.at[p.index.get('toeL')].z-p.at[p.index.get('footL')].z+.07,HEEL=.06;
       // How fast it goes and steps, to know where the next foot will come down.
       const vx=was && dt>0?(bx-was.x)/dt:0,vz=was && dt>0?(bz-was.z)/dt:0,rate=was && dt>0?Math.abs(phase-was.phase-Math.round(phase-was.phase))/dt:0;
