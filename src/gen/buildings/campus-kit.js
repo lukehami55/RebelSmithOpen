@@ -124,7 +124,6 @@ export function campusWall(look,w) {
   const L=D!=null && street?Math.min(len*.62,use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
 
   if (OPENHALL.test(use) && !(use==='museum' && age==='old')) {
-    const pilaster=age==='old'?0:.0;
     if (use==='plant') {
       const m=Math.min(1.4,len*.12);
       flat(0,m,lo,hi);flat(len-m,len,lo,hi);
@@ -159,7 +158,6 @@ export function campusWall(look,w) {
       if (L) {glass(la,lb,lo,head);flat(la,lb,head,hi);out.lobby={a:la,b:lb,hi:head};}
       if (age!=='old') {const n=Math.round(len/7.2);for (let i=1;i<n;i++) if (Math.abs(len*i/n-(la+lb)/2)>L/2+.3) trims.push({a:len*i/n-.09,b:len*i/n+.09,lo:y0,hi:y1-.45,o:.05,colour:scale(wall.colour,.72)});}
       else if (street) band(lo+4.4,lo+4.65,.09);
-      void pilaster;
     }
     if (street) band(y0,y0+(age==='old'?.9:.4),.06,age==='old'?stone:scale(stone,.8));
     return out;
@@ -530,7 +528,7 @@ export function campusSideDoor(sink,e,s,{p,floor,tile,look,top,steps=null}) {
 }
 
 /** What stands on the roofs: fume stacks over laboratories, flues over boilers. decks: [{outer, y}] open to the sky, floor-relative heights settled. */
-export function campusRoof(sink,p,look,decks,{far=null,base=0,flues=true}={}) {
+export function campusRoof(sink,p,look,decks,{far=null,base=0}={}) {
   const random=rng((p.f.seed^0x1f53)>>>0),deck=decks.filter(d=>d.area>90).sort((a,b)=>b.y-a.y+(b.area-a.area)*.004)[0];
   if (!deck) return;
   const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),X=far?[0,0,0,0]:[FINISH.metal,0],q=orientedBox(deck.outer),c=Math.cos(q.angle),n=Math.sin(q.angle);
@@ -546,11 +544,7 @@ export function campusRoof(sink,p,look,decks,{far=null,base=0,flues=true}={}) {
       post(b,x,z,deck.y+tall*.42,deck.y+tall,r,r*.82,far?5:9,colour,X,true);
     }
   }
-  for (const q of look.use==='plant' && look.stacks || []) {
-    const r=look.age==='old'?1.2:.8,top=(p.obs?.ground ?? base)+q.top,colour=look.age==='old' && look.wall.code===WALL.brick?look.wall.colour:[.5,.51,.51],brick=look.age==='old';
-    post(b,q.x,q.z,Math.min(base+2,deck.y-.1),top,r,r*(brick?.74:1),far?8:16,far?far(brick?WALL.brick:WALL.metal,colour):colour,far?X:[brick?FINISH.brick:FINISH.metal,0],true);
-  }
-  if (look.use==='plant' && flues && !look.stacks?.length) {
+  if (look.use==='plant') {
     const count=look.scheme<.45?1:look.scheme<.8?2:3,old=look.age==='old',tall=Math.min(46,Math.max(deck.y-base+9,(deck.y-base)*(old?2.6:1.9)));
     for (let i=0;i<count;i++) {
       const [x,z]=at((i-(count-1)/2)*4.4+q.w*.22,q.d*.2),r=old?1.25:.75;

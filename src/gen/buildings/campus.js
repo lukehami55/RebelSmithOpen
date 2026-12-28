@@ -372,20 +372,3 @@ export function towerOver(obs,reg) {
   return best;
 }
 
-/** Tall thin things on a roof, from the cells alone: the stacks of a boiler house, [{x, z, top (over the ground)}]. A tree is wider, a mast is not caught twice. */
-export function stacksIn(obs,inRing) {
-  const c=obs?.cells;
-  if (!c || obs.tree>.12) return [];
-  const list=[];
-  for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
-    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step;
-    if (y===y && inRing(x,z)) list.push({x,z,y});
-  }
-  if (list.length<25) return [];
-  const ys=list.map(q=>q.y).sort((a,b)=>a-b),roof=ys[Math.floor(ys.length*.9)],out=[];
-  for (const q of list.filter(q=>q.y>roof+6 && q.y>roof*1.45).sort((a,b)=>b.y-a.y)) {
-    const near=out.find(o=>Math.hypot(o.x-q.x,o.z-q.z)<5);
-    if (near) near.n++;else out.push({x:q.x,z:q.z,top:q.y,n:1});
-  }
-  return out.every(q=>q.n*c.step*c.step<26)?out.slice(0,4).map(({x,z,top})=>({x,z,top})):[];
-}

@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,streetDoor,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,streetDoor,vaultOf,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -634,15 +634,10 @@ function readCampus(r,tile,mine) {
   }
   // The next tile reads its own buildings; from here they are only neighbours.
   if (c.use==='bell' || !mine) return;
-  const {f}=r,on=(x,z)=>inside(x,z,r.reg.ring),said=Number(r.b.levels) || 0;
+  const {f}=r,said=Number(r.b.levels) || 0;
   // Floors somebody counted win over a roof the survey saw too low to hold them: it flew before the building stood, or met glass.
   if (said>2 && said<40 && r.obs && !r.b.parts?.length && Math.max(f.height,r.obs.ridge)<said*1.95) {r.obs=null;f.seen=undefined;f.height=0;f.levels=said;}
   const {obs}=r;
-  // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
-  if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {
-    c.stacks=stacksIn(obs,on);
-    if (c.stacks.length) c.use='plant';
-  }
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
   const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
   if (guess) f.height=guess;

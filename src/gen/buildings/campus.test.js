@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
@@ -140,13 +140,6 @@ test('old narrow halls nobody surveyed mostly have steep roofs, broad, tall and 
 test('ten metres a floor is a height nobody measured',()=>{
   assert.equal(heightOf(40,4),0);assert.equal(heightOf(10,1),10);assert.equal(heightOf(13.2,4),13.2);
 });
-test('stacks over a boiler house are found, tall roofs and trees are not',()=>{
-  const s=survey(40,26,(x,z)=>Math.hypot(x-10,z-12)<1.2 || Math.hypot(x-19,z-12)<1.2?31:x>25?12:8),on=()=>true;
-  assert.equal(stacksIn(s.obs,on).length,2);
-  assert.equal(stacksIn({...s.obs,tree:.4},on).length,0);
-  assert.equal(stacksIn(survey(40,26,(x,z)=>x<12?26:9).obs,on).length,0);
-});
-
 test('a pale roof stays pale, and only a green one is copper',()=>{
   const p={b:{id:'r1',kind:'university',name:'Hall'},f:{seed:3}},read={solids:[{area:900,wallMat:'',roofMat:'',wall:''}]};
   const colour=seen=>partFinish(p,read,'plain',seen).pitched.colour,green=c=>c[1]>c[0]*1.3;
