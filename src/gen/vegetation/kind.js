@@ -5,7 +5,7 @@
 // neighbours: a conifer is slim, thin at the tip and open between its whorls (few returns high in the crown, fewer pulses split among
 // leaves), and its crown begins low, at a fifth of its height where a broad one begins at a third. The rates come of 470 surveyed street,
 // park and garden trees of known species that the laser saw in 16 places. In 473 of 17 others, kept apart, the kind drawn is the right one
-// for 77 in a hundred, of the conifers 57 and of the broad ones 86 (75, 54 and 84 before the infrared was held against the crown's own light).
+// for 76 in a hundred, of the conifers 61 and of the broad ones 83 (75, 54 and 84 before the infrared was held against the crown's own light).
 
 const LOOK={nir:0,light:1,bg:3};
 // The middle of the photograph's figures over those places: what a tile with few crowns is held against. foot: of a crown whose base nobody saw.
@@ -34,14 +34,14 @@ export function judgeKinds(crowns,others=[],share=null,wild=()=>null) {
   // So are crowns the laser saw and those of the photo alone: one errs to needles where the other errs to leaves, and round a tile there are only the latter.
   const known=Array.from({length:8},()=>[]),kind=(c,s=wild(c))=>(s===null?0:s<.25?1:s<.75?2:3)+(surveyed(c)?4:0);
   for (const c of grown) if (c.needles!=null) known[kind(c)].push([c.needles,wild(c) ?? share]);
-  const more=known.map((list,k)=>k%4?excess(list):share>0 && share<1?PIN*excess(list):0);
+  const more=known.map((list,k)=>k%4?excess(list):share>0 && share<1?(k?LASER:PIN)*excess(list):0);
   for (const list of [crowns,others]) for (const c of list) if (c.needles!=null) c.needles-=more[kind(c)];
 }
 
 // The crowns tell which trees are the conifers better than how many there are: hazy air or a late flight darkens them all alike. So what
 // would raise or lower their number over the whole neighbourhood is taken back, and the region's share says how many. Not all of it: a street of
 // spruces is one, and what the laser says of them no haze has touched.
-const PIN=.75;
+const PIN=.75,LASER=.5;
 /** list: [[evidence,usual share]...] */
 function excess(list) {
   if (list.length<8) return 0;
