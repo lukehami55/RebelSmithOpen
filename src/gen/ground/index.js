@@ -343,7 +343,7 @@ export function* groundSteps(tile) {
     [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
-    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
+    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.laid?.length?clip.subtract(regions.walk,...regions.laid.map(l=>l.region)):regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
@@ -373,7 +373,7 @@ export function* groundSteps(tile) {
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
-  for (const g of regions.flats) {
+  for (const g of [...regions.flats,...(regions.laid ?? []).map(l=>({...l,kind:'flat',region:clip.intersect(l.region,regions.walk)}))]) {
     if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);

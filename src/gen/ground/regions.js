@@ -38,6 +38,7 @@ import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
 import {HARD,readHardGround} from './hard.js';
+import {footPaving} from './foot-paving.js';
 import {engineJunctions} from '../streets2/junctions.js';
 import {frontageWalks} from '../streets/kerbs.js';
 // (roads-y3 islands) Street concrete is the walks' concrete, not a court's.
@@ -546,7 +547,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
   let paved=clip.joined(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
-  const walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
+  let walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   // A drive or a lot stopped at such a strip runs on to the kerb: left as ground it was an open slit along the lowered kerb.
   const spare=front.length?clip.open(subtract(intersect(front,union(drives0,paved0)),walk,paved,beds,buffer),.01):[];
   if (spare.length) {
@@ -596,6 +597,9 @@ export function* regionSteps(tile,network,frontage,site) {
       seenHard.all=subtract(seenHard.all,shut);
     }
   }
+  // Squares, malls and forecourts are floors for people, laid with the walks.
+  const feet=footPaving(tile,{hard:seenHard,walk,cars:[lots,drives],streets:[street,road]});
+  walk=feet.walk;
   const hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;
   // The hair itself goes to the lot: left as ground it would stand up as a blade of grass at the height of the strips beside it.
@@ -605,7 +609,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // With no walk there is nothing for a sliver to join: the cut is not made (s4: an intersection with nothing is empty).
   const thin=walk.length?intersect(subtract(ground,clip.open(ground,.06)),offset(walk,.1)):[];
   if (thin.length) {walked=union(walk,thin);ground=subtract(ground,thin);}
-  return {window,street,road,lots:served,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:clip.joined(street,served,road,hard,across),flats,flat,hard,hardGround:seenHard,
+  return {window,street,road,lots:served,drives,walk:walked,trail,water,ballast,footprints,curbed,unkerbed,pavement:clip.joined(street,served,road,hard,across),flats,flat,hard,hardGround:seenHard,laid:feet.laid,
     openings,decks,
     ground};
 }
