@@ -23,9 +23,10 @@ export function homeKeys(version,release,origin,{x,z},options,reach=1024) {
   return keys;
 }
 
-// Without these a tile is itself but for a detail (which bank is walled, how high a pond stands). It is kept as it stood: a second visit
-// has it at once and it is made again out of sight (mend.js), as on the first, where that visit would else wait until it is built anew.
-const DETAILS=new Set(['1 m survey','water levels']);
+// Without these a tile is itself but for a detail (which bank is walled, how high a pond stands, what grows in rows on a field). It is
+// kept as it stood: a second visit has it at once and it is made again out of sight (mend.js), as on the first, where that visit would
+// else wait until it is built anew.
+const DETAILS=new Set(['1 m survey','water levels','crop labels']);
 /** Nothing but such details missing? */
 export const nearlyWhole=packet=>packet.degraded.every(name=>DETAILS.has(name));
 
@@ -87,8 +88,13 @@ export class PacketCache {
   /** The page has it first; what is kept of it is the far country about a place, not along a drive. */
   deliverPatch(release,origin,options,message,buffers,player) {
     const {key,patch}=message,size=buffers.reduce((n,b)=>n+b.byteLength,1e5);
-    if (!VERSION || !release || !this.port || !patch.complete || Math.hypot(player.vx,player.vz)>=FAST || this.pending+size>WRITE_BUDGET) {postMessage(message,buffers);return;}
+    if (!VERSION || !release || !this.port || !(patch.complete || patch.nearly) || Math.hypot(player.vx,player.vz)>=FAST || this.pending+size>WRITE_BUDGET) {postMessage(message,buffers);return;}
     postMessage(message);
+    this.keepPatch(release,origin,options,key,patch,buffers,size);
+  }
+  /** For the next visit only: the page is not told. */
+  keepPatch(release,origin,options,key,patch,buffers,size=buffers.reduce((n,b)=>n+b.byteLength,1e5)) {
+    if (!VERSION || !release || !this.port || this.pending+size>WRITE_BUDGET) return;
     try {
       this.port.postMessage({key:packetKey(VERSION,release,origin,key,options),size,saved:Date.now(),packet:patch,patch:true},buffers);
       this.pending+=size;
