@@ -7,6 +7,7 @@ import {CAR} from '../physics/car.js';
 import {ENGINE} from '../physics/engine.js';
 import {surfaceOf} from '../physics/surfaces.js';
 import {env} from '../../render/environment.js';
+import {moves} from '../../render/moving.js';
 import {localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
@@ -18,6 +19,7 @@ import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
 import {bar,pod} from './parts.js';
 import {plateUniforms} from './plates.js';
+import {asPane,oneCaster,paneDepth} from './glass-shadow.js';
 import {Shell,M} from './shell.js';
 import {addGrips,handTurn} from './grips.js';
 
@@ -273,6 +275,7 @@ export function createPlayerCar(scene,assets) {
   const stand=new THREE.Mesh(new THREE.BoxGeometry(1.8,.6,4.3).translate(0,.1,0),new THREE.MeshStandardMaterial({color:0x6b1016,roughness:.4}));
   body.add(stand);
   scene.add(group);
+  const standing=moves(group,push=>push(group.position.x,group.position.y,group.position.z,Math.hypot(CAR.length,CAR.width,CAR.height ?? 1.3)/2+.5),{wide:true});
   // Soft contact shadow, separate so it stays on the ground when the body leans or jumps.
   // The visible hubs sit outboard of the physics contacts. Fit the shadow to
   // the art's track and leave less occlusion behind the short rear overhang.
@@ -418,8 +421,8 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
         list.forEach(l=>{if (l!==g) l.dispose();});
         const mesh=new THREE.Mesh(g,m);
         mesh.name=`${name} ${m.name}`;
-        mesh.castShadow=shadow && !/^Glass/.test(m.name);mesh.receiveShadow=true;
-        if (/^Glass/.test(m.name)) mesh.renderOrder=5;
+        mesh.castShadow=shadow;mesh.receiveShadow=true;
+        if (/^Glass/.test(m.name)) {mesh.renderOrder=5;asPane(g);mesh.customDepthMaterial=paneDepth();}
         owned.push(g);
         if (into===body && lamps.head.includes(m)) bindLenses(g,'head');
         into.add(mesh);
@@ -487,6 +490,8 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       disc.rotation.y=p.x>0?Math.PI/2:-Math.PI/2;disc.position.x=Math.sign(p.x)*.139;disc.visible=false;disc.renderOrder=4;
       wheels[i].pivot.add(disc);discs.push(disc);owned.push(disc.geometry,disc.material);
     });
+    // Fifty parts, and every one was drawn into every shadow map.
+    for (const g of [body,door,...wheels.flatMap(w=>[w.spin,w.pivot])]) {const one=g && oneCaster(g);if (one) owned.push(one,one.geometry,one.material);}
     showCabin();ready=true;
     return true;
   });
@@ -547,6 +552,6 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       } else contact.visible=false;
     },
     setVisible(v) {group.visible=v;contact.visible=v;},
-    dispose() {scene.remove(group,contact);owned.forEach(o=>o.dispose());tex.dispose();contact.geometry.dispose();contact.material.dispose();stand.geometry.dispose();stand.material.dispose();},
+    dispose() {standing();scene.remove(group,contact);owned.forEach(o=>o.dispose());tex.dispose();contact.geometry.dispose();contact.material.dispose();stand.geometry.dispose();stand.material.dispose();},
   };
 }
