@@ -39,7 +39,7 @@ const SURFACE={street:'road',deck:'road',gutter:'road',lot:'parking',driveAsphal
 const FINISH={6:'dirt',7:'dirt',9:'sand',10:'grass',11:'grass',12:'gravel',13:'deck',15:'grass',16:'grass',17:'grass',18:'grass'};
 
 // Hit points of things that can be knocked down.
-const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,bin:20,bench:40};
+const TOUGHNESS={'sign.stop':30,'sign.street':30,'sign.speed':30,'sign.bus':30,mailbox:25,hydrant:60,'lamp.residential':90,'lamp.walk':90,'lamp.acorn':90,bin:20,bench:40};
 
 const STAGES={sent:'waiting',fetch:'arriving',evidence:'reading',build:'building'},SHARE={waiting:0,arriving:.08,reading:.4,building:.55,ready:.95,done:1,failed:0};
 const SERVICES=[[/imagery/,'aerial photographs'],[/elevation|prd-tnm|elevation-tiles/,'elevation'],[/overture|openfree/,'maps'],[/s3-us-west-2/,'laser survey'],[/basemap/,'photo mosaic']];

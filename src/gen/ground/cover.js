@@ -15,6 +15,7 @@ import {groundToneOf} from '../../world/evidence-ground.js';
 import {metres,pixelReader} from './pixels.js';
 import {plantedVerges} from './planted-verges.js';
 import {mownOf} from './mown.js';
+import {tendedAt} from './tended.js';
 import {landOf} from '../farm/land.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
@@ -178,6 +179,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   fill(vectors.wetland,marsh);fill(vectors.sand,beach);
   fill(vectors.zones.filter(p=>/residential|commercial|education|medical|recreation|park/.test(p.subtype)),homes);
   fill((vectors.land ?? []).filter(p=>p.kind==='park'),parks);
+  const tended=tendedAt(tile,grid);
   // What is grown decides the finish, how green the whole field is its depth, and its rows how they lie.
   const finishes=plantedFields(tile,fields);
   for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
@@ -215,7 +217,10 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
       // (Tracks, pits and yards are paler than the land about them, and people live by them.)
       const grown=tile.land && mown && l<glow*1.3 && !homes.data[i] && !parks.data[i] && mown.town(x,z)<.2 && !(yard && yard(x,z)<16)?grownOver(tile.land(x,z),region,data[i]===CLASS.dry):0;
       if (grown && (data[i]!==CLASS.dry || grown===CLASS.rough && mown(x,z)<=0)) {data[i]=grown;condition[i]=Math.max(condition[i],grown===CLASS.dry?70:120);}
+      // The turf of a campus or a town park that has gone dull is short, dull turf, not standing straw.
+      if (tended?.[i] && data[i]===CLASS.dry) {data[i]=CLASS.lawn;condition[i]=Math.min(condition[i],DULL);}
     }
+    if (tended?.[i] && data[i]===CLASS.rough) data[i]=CLASS.lawn;
   }
   // Behind a beach bare ground is dune, whatever the region's soil.
   if (vectors.sand.some(p=>overlaps(p.box,bounds))) {
@@ -224,6 +229,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   }
   margins(grid,region.arid);
   if (!region.arid) patches(grid,homes);
+  if (tended && !region.arid) for (let i=0;i<data.length;i++) if (tended[i] && data[i]===CLASS.dry) data[i]=CLASS.lawn;
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
   // The ground's own green beside the roads (verge.js); crowns and shade hide it.
@@ -231,6 +237,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
   // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
   // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
   inherit(grid,woods,rest,i=>{
+    if (tended?.[i]) return 3;
     if (step>4 || !mown) return step>4?0:+!!parks.data[i];
     if (parks.data[i]) return 1;
     const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
@@ -448,20 +455,23 @@ function mapped(tile,grid,base,condition,lie) {
 
 // Ground under crowns and in shade takes the class around it; deep canopy is forest floor. But where somebody mows, and in parks, crowns are
 // a street's or a garden's though they close over it: grass, unless the map says wood or they run on unbroken: nobody mows deep in there.
-// kept(i): 2 where somebody mows, 1 where only the map says park. Where no open ground is near, a park's crowns are its wood.
-const SHADED=9;
+// kept(i): 3 on tended grounds (tended.js), where old trees close over a whole quad; 2 where somebody mows, 1 where only the map says park.
+// Where no open ground is near, a park's crowns are its wood.
+const SHADED=9,QUAD=26,DULL=105;
 export function inherit(grid,woods,rest,kept=()=>0) {
   const {cols,rows,data,step}=grid;
   const canopy=data.includes(CANOPY);
   if (!canopy && !data.includes(SHADE)) return;
   const depth=canopy?distanceTo(grid,v=>v!==CANOPY).data:null;
+  // How well the ground under a crown is kept, 0 past the depth to which that holds.
+  const within=i=>{const k=kept(i);return depth[i]<(k>2?QUAD:SHADED)?k:0;};
   const size=data.length,queue=new Int32Array(size);
   let from=0,to=0;
   for (let i=0;i<size;i++) if (data[i]!==UNKNOWN && data[i]<SHADE) queue[to++]=i;
   const reachTo=(j,i)=>{
     if (j<0 || j>=size || data[j]<SHADE) return;
     const deep=data[j]===CANOPY && depth[j]>3.6;
-    if (data[j]===CANOPY && woods.data[j] && depth[j]>2 || deep && !(depth[j]<SHADED && kept(j))) data[j]=CLASS.forest;
+    if (data[j]===CANOPY && woods.data[j] && depth[j]>2 || deep && !(depth[j]<QUAD && within(j))) data[j]=CLASS.forest;
     // A bare spot at the rim (often only dark road edge) says nothing of what is kept further in.
     else data[j]=deep && (data[i]===CLASS.soil || data[i]===CLASS.gravel)?rest(j):data[i];
     queue[to++]=j;
@@ -474,7 +484,7 @@ export function inherit(grid,woods,rest,kept=()=>0) {
     if (x<cols-1) reachTo(i+1,i);
     reachTo(i-cols,i);reachTo(i+cols,i);
   }
-  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || depth[i]>=SHADED || kept(i)<2)?CLASS.forest:rest(i);
+  for (let i=0;i<data.length;i++) if (data[i]>=SHADE) data[i]=data[i]===CANOPY && (woods.data[i] || within(i)<2)?CLASS.forest:rest(i);
 }
 
 // Two rounds of a 5x5 vote remove speckle and give areas a clean outline.

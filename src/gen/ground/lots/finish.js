@@ -3,6 +3,7 @@
 import {intersect,polygonRegion,rectRegion,subtract,union} from '../clip.js';
 import {overlaps} from '../../../data/geography.js';
 import {decide,evidenceOf} from '../../../world/feature-evidence.js';
+import {paleWays} from '../foot-paving.js';
 import {planService} from './service.js';
 
 // A mapped parking area may have no sealed surface at all. Use the same
@@ -23,7 +24,7 @@ export function chooseLots(lots,tile,loose=looseLots(tile)) {
   const gravel=loose.gravel.length?intersect(lots,subtract(loose.gravel,dirt)):[];
   if (gravel.length || dirt.length) lots=subtract(lots,gravel,dirt);
   if (!lots.length) return {asphalt:lots,concrete:[],gravel,dirt};
-  const pale=[polygonRegion(planService(tile).forecourts)],ev=evidenceOf(tile);
+  const pale=[polygonRegion(planService(tile).forecourts),...paleWays(tile)],ev=evidenceOf(tile);
   for (const lot of [...tile.vectors.parking,...(tile.lotRead?.pads ?? [])]) if (overlaps(lot.box,tile.bounds,8) && concrete(lot,ev,tile)) pale.push(polygonRegion([lot]));
   const all=union(...pale.filter(r=>r.length)),found=all.length?intersect(intersect(all,lots),rectRegion(tile.bounds)):[];
   return {asphalt:found.length?subtract(lots,found):lots,concrete:found,gravel,dirt};

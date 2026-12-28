@@ -146,10 +146,12 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
 
 /** Clipped hedges along the front of a lot (yards/front-fences.js): one piece meets the next. */
 export function plantHedges(tile,site,put) {
-  for (const {points:[a,b],high,home} of tile.frontHedges ?? []) {
+  const [w,n,e,s]=tile.bounds,mapped=(tile.vectors?.hedges ?? []).flatMap(h=>h.points.slice(1).map((p,i)=>({points:[h.points[i],p],high:Math.max(.5,Math.min(3,h.height ?? 1.05)),home:[(h.points[i][0]+p[0])/2,(h.points[i][1]+p[1])/2],own:true})));
+  for (const {points:[a,b],high,home,own} of [...tile.frontHedges ?? [],...mapped]) {
     const l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.round(l/1.08)),tx=(b[0]-a[0])/l,tz=(b[1]-a[1])/l,yaw=Math.atan2(-tz,tx),{hedge}=bookOf(localRegion(tile,...home));
     for (let k=0;k<n;k++) {
       const d=l*(k+.5)/n,x=a[0]+tx*d,z=a[1]+tz*d;
+      if (own && !(x>=w && x<e && z>=n && z<s)) continue;
       if (![-.45,0,.45].every(q=>site.free(x+tx*q,z+tz*q,.12,.4))) continue;
       const grow=Math.sin(d*.83+l);
       put('hedge',x,z,{yaw,sx:1,sy:high/1.2*(1+.04*grow),sz:.85+.05*grow,shade:.95+.06*grow,tint:hedge});

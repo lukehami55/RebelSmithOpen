@@ -102,7 +102,7 @@ export const BUILD={
     // Thirteen stripes and a canton, hanging a little.
     const L=H*.3,hh=L*.53,a=r.seed%628/100,dx=Math.cos(a),dz=Math.sin(a),P=(s,y)=>{const w=Math.sin(s*2.4+r.seed)*.12*s/L;return [x+dx*s-dz*w,g+H-.3-y-s*.12,z+dz*s+dx*w];},n=4;
     for (let i=0;i<13;i++) for (let j=0;j<n;j++) {
-      const canton=i<7 && j<2,c=canton?rgb('#24345e'):i%2?rgb('#e6e3dc'):rgb('#a32a32'),q=[P(L*j/n+.08,hh*(i+1)/13),P(L*(j+1)/n+.08,hh*(i+1)/13),P(L*(j+1)/n+.08,hh*i/13),P(L*j/n+.08,hh*i/13)];
+      const canton=i<7 && j<2,c=r.field?rgb(r.field):canton?rgb('#24345e'):i%2?rgb('#e6e3dc'):rgb('#a32a32'),q=[P(L*j/n+.08,hh*(i+1)/13),P(L*(j+1)/n+.08,hh*(i+1)/13),P(L*(j+1)/n+.08,hh*i/13),P(L*j/n+.08,hh*i/13)];
       polygon(sink.buf('bldgTrim','all',false),q,c,null,PAINT);polygon(sink.buf('bldgTrim','all',false),q.slice().reverse(),c,null,PAINT);
     }
     sink.colliders.push({type:'cylinder',x,z,r:.14,y0:g-.3,y1:g+H,kind:'pole',material:'metal'});
