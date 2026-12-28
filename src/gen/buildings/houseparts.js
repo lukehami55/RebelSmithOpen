@@ -6,6 +6,7 @@ import {edgeBoards,finishHouseTrim,recordDetail} from './house-edges.js';
 import {well,fitDoorNumber} from './house-joinery.js';
 import {heightAt,topAt} from './roof.js';
 import {rng} from '../../core/rng.js';
+import {inside} from './poly.js';
 import {serviceWall} from './walkpast.js';
 
 /**
@@ -82,10 +83,11 @@ export function chimney(sink,{flue,place,d,style,base,seed,year=1975}) {
   }
 }
 /** A house without a chimney still has its furnace: a steel pipe with a cap, near the ridge on the side away from the street. */
-export function furnaceVent(sink,{place,d,seed}) {
+export function furnaceVent(sink,{place,d,seed,roof=[]}) {
   const m=d.solids[0],[u0,v0,u1,v1]=m.span,along=m.axis==='u',k=.3+.4*((seed*13&255)/255),away=d.front===1 || d.front===2?-1:1,b=sink.near('bldgTrim',FADE.trim),x=[FINISH.metal,FADE.trim];
   const u=along?u0+(u1-u0)*k:(u0+u1)/2+away*.7,v=along?(v0+v1)/2+away*.7:v0+(v1-v0)*k,y=topAt(d.solids,u,v);
   if (!Number.isFinite(y)) return;
+  roof.push([u,v,.13,.13]);
   box2(sink,place,u,v,.075,.075,y-.15,y+.62,[.42,.43,.43],x,b);box2(sink,place,u,v,.13,.13,y+.62,y+.72,[.36,.37,.37],x,b);
 }
 export function stack(sink,place,cu,cv,hu,hv,y0,y1,colour,code,seed) {
@@ -103,7 +105,8 @@ export function box2(sink,place,cu,cv,hu,hv,y0,y1,colour,extra,buf=sink.buf('bld
   box(buf,F,-hu,hu,y0,y1,-hv,hv,colour,extra,'d');
 }
 
-export function roofVents(sink,{place,d,random}) {
+/** roof: what stands on the roof already, [u,v,half along u,half along v]; each vent takes its place too, a step along the slope from where it was wanted if need be. */
+export function roofVents(sink,{place,d,random,roof=[]}) {
   const m=d.solids[0],[u0,v0,u1,v1]=m.span,along=m.axis==='u',rear=d.front;
   const yaw=-place.frame.angle;
   const n=1+Math.floor(random()*2);
@@ -111,9 +114,13 @@ export function roofVents(sink,{place,d,random}) {
   const sign=along?(rear===1?-1:rear===3?1:random()<.5?1:-1):(rear===0?-1:rear===2?1:random()<.5?1:-1);
   for (let i=0;i<n+2;i++) {
     const k=.18+random()*.64,off=i<n?.45+random()*.3:.16,half=(along?v1-v0:u1-u0)/2;
-    const u=along?u0+(u1-u0)*k:(u0+u1)/2+sign*half*off,v=along?(v0+v1)/2+sign*half*off:v0+(v1-v0)*k;
-    const y=heightAt(m,u,v);
-    if (topAt(d.solids,u,v)>y+.02) continue;
+    const r=i<n?.12:.26,length=along?u1-u0:v1-v0,spot=t=>along?[u0+t,(v0+v1)/2+sign*half*off]:[(u0+u1)/2+sign*half*off,v0+t];
+    // On the open slope: under no dormer or wing, and in nothing that stands there.
+    const open=t=>{const [u,v]=spot(t);return t>.4 && t<length-.4 && !roof.some(q=>Math.abs(q[0]-u)<q[2]+r+.12 && Math.abs(q[1]-v)<q[3]+r+.12) && [[0,0],[r,r],[-r,r],[r,-r],[-r,-r]].every(([a,b])=>topAt(d.solids,u+a,v+b)<=heightAt(m,u+a,v+b)+.02);};
+    const t=[0,.7,-.7,1.4,-1.4].map(s=>length*k+s).find(open);
+    if (t===undefined) continue;
+    const [u,v]=spot(t),y=heightAt(m,u,v);
+    roof.push([u,v,r,r]);
     const [x,wy,z]=place.at(u,v,y);
     if (i<n) sink.instance('bldgPipe',x,wy,z,0,1,.8+random()*.5,1);
     else sink.instance('bldgBoxVent',x,wy-.02,z,yaw,1,1,1,0,[.05,.05,.05]);
@@ -216,14 +223,17 @@ function furnishYard(sink,{p=null,place,faces,d,grade,random,tile,anchors,window
   const wall=place.face(l);
   let condenser=null;
   if (tile.region.biome!=='northwest' || random()<.4) {
-    const s=q.s0+.9+random()*Math.max(0,q.s1-q.s0-1.8);
-    const clash=anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+1.2) ||
-      windows.some(w=>w.face===f && Math.abs(w.s-s)<w.w/2+.48 && w.y<grade(f,s,.75)+.85);
-    const clear=[-.42,0,.42].every(t=>{
+    const built=sink.colliders.slice(-80).filter(c=>c.ring && /^(deck|stairs|porch|post)$/.test(c.kind)),wanted=q.s0+.9+random()*Math.max(0,q.s1-q.s0-1.8);
+    const taken=s=>anchors.some(a=>a.side===f.side && Math.abs((a.u-l.u)*l.ru+(a.v-l.v)*l.rv-s)<a.w/2+1.2) ||
+      windows.some(w=>w.face===f && Math.abs(w.s-s)<w.w/2+.48 && w.y<grade(f,s,.75)+.85) ||
+      // Not in the way out of a door, on a deck or on steps.
+      sink.claims?.way(wall,s-.5,s+.5,1.25,grade(f,s,.75)+.9) || built.some(c=>[[-.45,.3],[.45,.3],[0,.75],[-.45,1.2],[.45,1.2]].some(([a,o])=>{const [x,,z]=wall(s+a,0,o);return inside(x,z,c.ring);}));
+    const clear=s=>[-.42,0,.42].every(t=>{
       const [x,,z]=wall(s+t,0,.75);
       return !/^(driveway|sidewalk|building|road|water|pool|path|parking)$/.test(tile.surfaceAt?.(x,z));
     });
-    if (!clash && clear) {
+    const s=[wanted,q.s0+.9,q.s1-.9,(q.s0+q.s1)/2].find(s=>!taken(s) && clear(s));
+    if (s!==undefined) {
       const g=grade(f,s,.75),[x,z]=place.frame.world(l.u+l.ru*s+l.nu*.75,l.v+l.rv*s+l.nv*.75);
       const [dx,dz]=place.frame.dir(l.nu,l.nv);
       condenser={x,z};

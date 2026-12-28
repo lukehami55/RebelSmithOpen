@@ -245,7 +245,7 @@ function facade(sink,p,e,s0,s1,f,o) {
   for (const t of [.1,.5,.9]) own=Math.max(own,grade(s0+w*t,.7));
   // On a hillside the return frontage can be uphill from the main
   // address. Step the whole shop with it, including the transom.
-  const y0=Math.max(floor-2.4,Math.min(floor+Math.max(0,Math.min(1.15,H-4.7)),own+.04));
+  const y0=Math.max(floor-2.4,Math.min(floor+Math.max(0,Math.min(1.15,H-4.1)),own+.04));
   const head=Math.min(top-1.35,(H>7?y0:Math.max(floor,y0))+3.35);
   // Modillions hang down 90 cm. Leave a margin over the band even
   // when a low single-storey shop has very little parapet to spare.
@@ -289,11 +289,11 @@ function facade(sink,p,e,s0,s1,f,o) {
         pane(sink,e.F,(a+b)/2,y0+.77,b-a,head-y0-.98,OPEN.lobby,f.shop,seed,.23);
     } else if (q.opening) {
       const t=q.t ?? (e.role==='front' && o.primary && shops.length*n===1 && !p.biz?.tenants?.length && ownName(p)?{text:ownName(p)}:null),covered=coveredAt(p,e,(q.s0+q.s1)/2);
-      shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
+      const glass=shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
       const canopy=!covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
       const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
       const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
-      if (canopy) canopyOver(sink,e,q.s0,q.s1,Math.min(head-.02,y0+3.15),f,tile);
+      if (canopy) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
         hangingSign(sink,new Face(e),{s:q.s1-.3,y:Math.max(y0+2.75,s.y+.12),top:top-.6},{ink:as(ink),panel:as(field)},q.t.text);

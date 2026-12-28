@@ -14,6 +14,7 @@ import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {sillAt} from './threshold.js';
+import {driven} from './underfoot.js';
 import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
@@ -678,7 +679,12 @@ export function buildOutbuilding(sink,p,tile) {
         const n=Math.max(1,Math.floor(len/3.1));
         for (let i=0;i<n;i++) {const s=s0+len*(i+.5)/n,sill=Math.max(at(s-1),at(s),at(s+1))+.02;if (sill<h-2.2) pane(sink,F,s,sill,2.45,2.1,OPEN.garage,style.garage,seed,.1);}
       }
-      else if (p.garage) {
+      else if (p.garage && !driven(tile,p)) {
+        // No way in for a car: a workshop, with double doors to the garden and a window beside them.
+        const w=Math.min(1.7,len-.5),side=len>4.2?len*.2:0,sill=Math.max(at(mid-side),0)+.02;
+        pane(sink,F,mid-side,sill,w,2.05,OPEN.service,style.door,seed,.06);casing(sink,F,mid-side,sill,w,2.05,{kind:'board',colour:style.trim,door:true});
+        if (side) {pane(sink,F,mid+len*.24,1.05,.95,.95,OPEN.hung,style.frame,seed,.05);casing(sink,F,mid+len*.24,1.05,.95,.95,{kind:'board',colour:style.trim});}
+      } else if (p.garage) {
         pane(sink,F,mid,y,p.garage.width,2.14,random()<.3?OPEN.garageLite:OPEN.garage,style.garage,seed,.12);
         casing(sink,F,mid,y,p.garage.width,2.14,{kind:'board',colour:style.trim,door:true,width:.12});
       }
