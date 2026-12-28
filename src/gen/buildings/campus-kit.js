@@ -175,7 +175,7 @@ export function campusWall(look,w) {
     // A public hall of one floor, or under a long pitched roof: a gabled bay of brick with a round arch about the doors.
     const aw=3.1,at_=w.pitched?Math.max(4.3,Math.min(5,H-.55)):Math.min(5,H-1.35),arch=!mid && L && rows<(w.pitched?3:2) && !look.portico && !look.greek && /^(main|library|museum)$/.test(use) && len>11 && at_>3.9 && D>aw+.6 && D<len-aw-.6;
     if (arch) {
-      out.forward={a:D-aw,b:D+aw,o:.9,hi:y0+at_,skin:wall,gable:1.9,back:w.pitched?Math.min(8,4.2+Math.max(0,at_-H)*2.4):2.5,arch:{s:D,r:1.45,spring:2.2,stone}};
+      out.forward={a:D-aw,b:D+aw,o:.9,hi:y0+at_,skin:wall,gable:1.9,back:w.pitched?Math.min(8,4.2+Math.max(0,at_-H)*2.4):2.5,arch:{s:D,r:1.45,spring:2.2,stone,set:w.pitched?.58:.06}};
       for (const k of [-1,1]) flat(...(k<0?[D-aw,D-1.45]:[D+1.45,D+aw]),y0-.5,y0+2.2,wall,.9);
       flat(D-aw,D+aw,lo,hi);tall(m,D-aw);tall(D+aw,len-m);
     } else if (mid) {
@@ -362,7 +362,7 @@ function archway(sink,e,s0,floor,v,seed) {
   for (let i=0;i<n;i++) {
     const [a,b]=[i,i+1].map(k=>Math.PI*k/n),y=q=>floor+spring+r*Math.sin(q);
     panel(sink,G,m-r*Math.cos(a),m-r*Math.cos(b),y(a),y(b),top,top,v.skin,{floor,seed});
-    polygon(T,[P(i,r,.05),P(i+1,r,.05),P(i+1,r+.34,.05),P(i,r+.34,.05)].reverse(),ring,null,X);
+    polygon(T,[P(i,r,.05),P(i+1,r,.05),P(i+1,r+.34,.05),P(i,r+.34,.05)],ring,null,X);
     polygon(T,[P(i,r,-v.o),P(i+1,r,-v.o),P(i+1,r,.05),P(i,r,.05)],inner,null,X);
   }
   box(T,G.F,m-.2,m+.2,floor+spring+r-.04,floor+spring+r+.46,0,.12,ring,X,'b');
@@ -444,7 +444,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
   const write=(at,h,w,out)=>name?lettering(sink,f.F,s,at,h,name.toUpperCase(),scale(stone,.3),w,out,.13):0;
   if (arch) {
     rise(f,1.35);
-    pane(sink,shifted(e,.06).F,s,y,arch.r*2,floor-y+arch.spring+arch.r,OPEN.entrance,[.16,.11,.08],seedOf(s),.1);
+    pane(sink,shifted(e,arch.set).F,s,y,arch.r*2,floor-y+arch.spring+arch.r,OPEN.entrance,[.16,.11,.08],seedOf(s),.1);
     box(T,e.F,s-arch.r,s+arch.r,y-.7,y-.02,0,o,scale(stone,.8),X,'b');
     if (name) {box(T,f.F,s-1.9,s+1.9,floor+top_(arch)+.62,floor+top_(arch)+1.2,0,.08,stone,X,'b');write(floor+top_(arch)+.76,.3,3.4,.1);}
     ramp(sink,f,s,1.35,y,tile);
@@ -453,7 +453,10 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
   if (age==='old') {
     const h=3.05,H=top,grand=look.greek?H>5 && room>8 && look.scheme<.85:look.portico && H>8.6 && room>15,n=use==='main'?6:4,hw=Math.min(room*.32,use==='main'?7:4.6),deep=3,porch=grand && clear(hw+.4,deep+.6);
     rise(porch?shifted(f,deep-.6):f,porch?Math.min(2.6,hw):1.35);
-    pane(sink,f.F,s,y,2.3,h,OPEN.entrance,[.16,.11,.08],seedOf(s),.4);
+    const w=porch?1.6:use==='main'?2.5:1.95,In=shifted(f,.1);
+    // Stone about the doors, not the windows of the bay they take the place of.
+    box(T,f.F,s-w,s+w,y-.4,y+h+.3,0,.1,stone,X,'b');
+    pane(sink,In.F,s,y,2.3,h,OPEN.entrance,[.16,.11,.08],seedOf(s),.4);
     if (porch) {
       // Columns two floors high carry the name and a gable.
       const cap=Math.min(H-(look.pitched?1.35:1.5),9.6),low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
@@ -468,8 +471,8 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
       write(floor+cap+.34,.38,2*hw-1.2,deep+.63);
     } else {
       // A frontispiece: piers, a flat hood on brackets or a small gable, the name cut over the door.
-      const w=use==='main'?2.5:1.95,hood=y+h+.95;
-      if (w>2) for (const k of [-1,1]) pane(sink,f.F,s+k*1.62,y,.8,h-.5,OPEN.sidelite,[.16,.11,.08],seedOf(s),.4);
+      const hood=y+h+.95;
+      if (w>2) for (const k of [-1,1]) pane(sink,In.F,s+k*1.62,y,.8,h-.5,OPEN.sidelite,[.16,.11,.08],seedOf(s),.4);
       for (const k of [-1,1]) box(T,f.F,s+k*w-.36,s+k*w+.36,y-.4,hood,0,.42,stone,X,'bd');
       box(T,f.F,s-w-.62,s+w+.62,hood,hood+.34,0,.72,stone,X,'b');
       box(T,f.F,s-w+.36,s+w-.36,y+h+.06,hood,0,.3,stone,X,'b');

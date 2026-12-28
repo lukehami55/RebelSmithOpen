@@ -626,6 +626,12 @@ function readCampus(r,tile,mine) {
   if (c.use==='glass') {r.kind='greenhouse';return;}
   r.kind='school';
   r.campus=c;
+  if (c.use==='bell' && r.parts) {
+    // Blocks mapped one on the other tell how high it is, not that it has a belfry.
+    const tall=Math.max(...r.parts.solids.map(s=>s.y1));
+    if (tall>(r.b.height || 0)) r.b={...r.b,height:tall};
+    r.parts=null;
+  }
   // The next tile reads its own buildings; from here they are only neighbours.
   if (c.use==='bell' || !mine) return;
   const {f}=r,on=(x,z)=>inside(x,z,r.reg.ring),said=Number(r.b.levels) || 0;

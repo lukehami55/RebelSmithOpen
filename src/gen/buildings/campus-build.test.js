@@ -42,3 +42,10 @@ test('a bell tower is a tower and a greenhouse is of glass',()=>{
   const house=generateBuildings(hall('Botany Greenhouse',30,16,5,1,1990));
   assert.deepEqual(house.meta.errors,[]);
 });
+
+test('a bell tower mapped as blocks keeps their height and gets its belfry',()=>{
+  const part=(w,height)=>({...rectangle(w,w),height,minHeight:0,part:true}),t=hall('Founders Bell Tower',12,12,0,0,1931,{hasParts:true,parts:[part(12,8),part(7,41)]}),p=t.buildingPlan.buildings[0];
+  assert.equal(p.campus?.use,'bell');assert.equal(p.parts ?? null,null);
+  const y=top(generateBuildings(t));
+  assert.ok(y>38 && y<44,`${y}`);
+});
