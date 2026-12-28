@@ -5,15 +5,29 @@ const HEAD=4+1054*10;
 // How long the first who needs a cell waits for it, ms. It comes from where the game itself comes from, in two small pieces. While nobody
 // waited, a cell a moment late was missing for the whole visit, and no tile standing in that degree was ever kept for the next one.
 const WAIT=5000;
+// A read that has not answered by then is asked for a second time beside the first, ms: whichever comes first is taken, so a slow line keeps
+// the read it has. Index and cell, each asked twice, fit into WAIT; a stalled read was only given up after 8 s, when all tiles went without.
+const AGAIN=1700;
 export class SchoolCells {
-  constructor(base,wait=WAIT) {
+  constructor(base,wait=WAIT,again=AGAIN) {
     this.wait=wait;
+    this.again=again;
     this.url=new URL('buildings/schools-2324.bin',base);
     this.cells=new Map();
   }
   async range(start,size) {
+    const first=this.piece(start,size).catch(()=>null);
+    let timer;
+    const late=await Promise.race([first.then(()=>false),new Promise(done=>{timer=setTimeout(done,this.again,true);})]);
+    clearTimeout(timer);
+    if (!late) return first;
+    // Past the browser's own store, where the same request would stand in line behind the first.
+    const second=this.piece(start,size,{cache:'no-store'}).catch(()=>null);
+    return await Promise.race([first,second]) ?? await first ?? await second;
+  }
+  async piece(start,size,how={}) {
     if (!this.whole) {
-      const r=await fetch(this.url,{headers:{Range:`bytes=${start}-${start+size-1}`},signal:AbortSignal.timeout(8000)});
+      const r=await fetch(this.url,{...how,headers:{Range:`bytes=${start}-${start+size-1}`},signal:AbortSignal.timeout(8000)});
       if (!r.ok) return null;
       const data=await r.arrayBuffer();
       if (r.status===206) return data.byteLength===size?data:null;

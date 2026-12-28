@@ -61,6 +61,21 @@ test('an index whose first answer failed is asked for again, and is not lost for
   assert.equal(asked,3);
 });
 
+test('a read that stalls is asked for beside itself, in time for the tiles that wait',async t=>{
+  const x=data.readInt16LE(4),y=data.readInt16LE(6),size=data.readUInt16LE(12)*5,before=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=before;});
+  const part=how=>{const [a,b]=how.headers.Range.slice(6).split('-').map(Number);return {ok:true,status:206,arrayBuffer:async()=>Uint8Array.from(data.subarray(a,b+1)).buffer};};
+  let asked=0;
+  globalThis.fetch=async(url,how)=>{if (++asked===1) await new Promise(done=>setTimeout(done,400));return part(how);};
+  const cells=new SchoolCells(base,200,20);
+  assert.equal((await cells.take(x+','+y)).byteLength,size);
+  assert.equal(asked,3,'the index twice, the cell once');
+  // One that is only slow keeps its first read when the second fails.
+  asked=0;
+  globalThis.fetch=async(url,how)=>{const n=++asked;if (n===1) await new Promise(done=>setTimeout(done,60));if (n===2) throw new TypeError('no line');return part(how);};
+  assert.equal((await new SchoolCells(base,1000,20).take(x+','+y)).byteLength,size);
+});
+
 test('a worker that asks before the file is here gets its answer on the line it asked by',async t=>{
   let finish;
   const cells=new SchoolCells(base,5000),before=globalThis.postMessage,cell=new ArrayBuffer(5);
