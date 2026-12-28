@@ -174,11 +174,14 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
       // Fresh: driven to a thin grey sheet in the lanes, whole toward the edge.
       float sFresh=snowFresh()*sHeld;
       if (sFresh>0.) {
-        sCover=max(sCover,sFresh*mix(.62+.3*sField,.97,sSide));
+        // Tires draw it out along the way: bands of slush beside bands that still lie, told by how far in from the kerb they are. Farther in, that
+        // distance bends with every corner, and bands would curl like marble: there it only lies thicker and thinner.
+        float sBand=mix(.5,snNoise(vec2(seasonEdge*4.3,dot(sAt.xz,vec2(.07,.09))))*.6+snNoise(vec2(seasonEdge*11.,dot(sAt.xz,vec2(.21,-.17))+7.))*.4,(1.-smoothstep(1.5,2.9,seasonEdge))*(1.-smoothstep(.12,.5,sPx)));
+        sCover=max(sCover,sFresh*mix(clamp(.5+.36*sField+.4*(sBand-.5)+.5*(snNoise(sAt.xz*.31+3.)-.5),0.,1.),.97,sSide));
         // In a snowstorm it runs over the road in low snakes, the way the wind goes.
         float sBlown=smoothstep(.86,1.,snowFresh())*(1.-smoothstep(.1,.5,sPx));
         if (sBlown>0.) {
-          vec2 q=vec2(dot(sAt.xz,vec2(.871,.491))+dot(snowWay(),vec2(.871,.491))*300.,dot(sAt.xz,vec2(-.491,.871)));
+          vec2 q=vec2(dot(sAt.xz,vec2(.871,.491))+dot(snowWay(),vec2(.871,.491))*670.,dot(sAt.xz,vec2(-.491,.871)));
           q.y+=1.3*snNoise(q*vec2(.16,.3));
           sCover=max(sCover*(1.-.35*sBlown),sBlown*sFresh*smoothstep(.5,.8,snNoise(q*vec2(.22,1.5))*.65+snNoise(q*vec2(.7,4.3)+9.)*.35));
         }
@@ -188,10 +191,10 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
         // (4 m), at junction centres and once the tracks fall under a pixel.
         float lateral=abs(seasonEdge-1.83+(sField-.5)*.14);
         float tracks=(1.-smoothstep(.115,.29,abs(lateral-.78)))*(1.-smoothstep(.1,.38,sPx));
-        sCover*=1.-mix(.83,.3+.35*sField,sFresh)*tracks;
-        diffuseColor.rgb*=1.-.24*tracks*sLie;
+        sCover*=1.-.83*(1.-snowFresh())*tracks;
+        diffuseColor.rgb*=1.-.24*tracks*sLie*(1.-snowFresh());
       #endif
-      sDirt=mix(mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField),.1+.12*sField,sFresh);
+      sDirt=mix(mix(.25,.55,smoothstep(.2,.9,sSide))*(.7+.6*sField),.06+.16*(1.-sField),sFresh);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.215,.205),.26*sLie*(1.-sWet.x*.75)*(.6+.8*sField));
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.012+leafDrift(sAt.xz)*(.2*(1.-smoothstep(.0,1.4,seasonEdge))+1.2*(1.-smoothstep(.05,.25+.6*snNoise(sAt.xz*1.3+5.),seasonEdge)))':'.015+.5*(1.-smoothstep(.0,1.5,seasonEdge))*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover));
     #elif SEASON == 3
@@ -211,7 +214,9 @@ if (rectAreaLights[6].color.x>=.5 || sWet.x>.004 || sWet.z>.004)
         float sLeft=mix(snNoise(sAt.xz*.8+19.),.5,smoothstep(.35,1.1,sPx))*.65+mix(snNoise(sAt.xz*4.3+23.),.5,smoothstep(.05,.2,sPx))*.35,sSoft=mix(.2,.05,sNear);
         sCover*=smoothstep(.5-sSoft,.5+sSoft,sLeft+.2*smoothstep(.45,1.,sLie)-.05);
       }
-      sDirt=(.4+.45*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField);
+      // Fresh snow lies on it as on the lawn beside.
+      sCover=max(sCover,.96*snowFresh()*snowCover(sLie,sField,sN.y,.15));
+      sDirt=mix((.4+.45*smoothstep(.35,.75,snNoise(sAt.xz*1.3+7.)))*(.7+.6*sField),.06,snowFresh());
       if (sWet.z>.004 && sLie<.35) leafLay(diffuseColor.rgb,sAt.xz,sPx,sWet.z*(${DRIFTS?'.1+1.1*leafDrift(sAt.xz)*smoothstep(.1,.5,snNoise(sAt.xz*1.3+5.))':'.42*smoothstep(.3,.65,snNoise(sAt.xz*.06+31.))'})*(1.-sCover)*smoothstep(.6,.9,sN.y));
     #elif SEASON == 4
       // South-facing pitches shed first during thaw. Keep level roofs and the shaded pitch cooler.
