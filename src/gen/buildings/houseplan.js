@@ -10,6 +10,7 @@ import {composeFront} from './newfront.js';
 import {readEvidence} from '../ground/evidence.js';
 import {approach,bayCentre,singleLane} from './frontage.js';
 import {rng} from '../../core/rng.js';
+import {beside} from './claims.js';
 
 export const STOREY=2.74;
 export const eaveFor=storeys=>storeys===1?2.74:storeys===1.5?4.08:storeys===2.5?6.3:storeys*STOREY+.14;
@@ -380,11 +381,26 @@ export function designHouse(o) {
   // A Tudor has a steep gable to the street. Where the survey found none it is the small one over the door, too narrow for its returns.
   else if (o.look?.type==='tudor') addFrontGable(plan,{...o,look:{...o.look,gables:'entry'}},list,garage,door);
   if (o.look?.front && !profile && !o.row) {composeFront(plan,o.look,garage,door,rng(((o.seed ?? 0)^0x4f1d)>>>0));openings();}
+  apart(garage);
   if (!profile) addDormers(plan,o,rng(((o.seed ?? 0)^0x3c6e)>>>0));
   addBay(plan,o,door);
   addPorch(plan,o,door);
   addBrow(plan,o,garage);
   return plan;
+
+  /** Whatever moved them: a door and a garage door that came to stand on one wall keep apart (claims.js). */
+  function apart(g) {
+    const r=door?.run;
+    if (!g || !r || g.run.nu*r.nu+g.run.nv*r.nv<.95) return;
+    const u=g.run.u0+g.run.ru*g.s-r.u0,v=g.run.v0+g.run.rv*g.s-r.v0;
+    if (Math.abs(u*r.nu+v*r.nv)>.4) return;
+    const at=u*r.ru+v*r.rv,e=beside(0,r.len,{s:at,w:g.w},door.s);
+    if (e.s===door.s && e.garage?.s===at) return;
+    door.s=e.s;
+    if (!e.garage) garage=null;
+    else {g.s+=e.garage.s-at;if (e.garage.w<g.w) {g.w=e.garage.w;g.doors=[g.w];}}
+    openings();
+  }
 }
 
 /** A row of attached units behind one roof: door and garage per unit, cross gables in rhythm. */
@@ -402,10 +418,11 @@ export function designTownhouse(o) {
     const n=Math.max(1,Math.round(run.len/7.2)),w=run.len/n;
     for (let i=0;i<n;i++,k++) {
       plan.units.push({a:anchor(run,w*i),b:anchor(run,w*(i+1)),k});
-      const flip=i%2===1,gw=two && w>7.6?4.88:2.74,s0=w*i,beside=Math.max(.8,(w-gw-.45)/2);
-      const gs=flip?s0+w-.45-gw/2:s0+.45+gw/2,ds=withGarage?(flip?s0+beside:s0+w-beside):s0+(flip?w-1.3:1.3);
-      if (withGarage && w>gw+1.9) plan.garages.push({...anchor(run,gs),w:gw,doors:[gw],solid:run.solid,run:w});
-      plan.doors.push({...anchor(run,ds),free:[s0,s0+w],runLen:2,s:ds,solid:run.solid});
+      const flip=i%2===1,gw=two && w>7.6?4.88:2.74,s0=w*i,off=Math.max(.8,(w-gw-.45)/2);
+      const gs=flip?s0+w-.45-gw/2:s0+.45+gw/2,ds=withGarage?(flip?s0+off:s0+w-off):s0+(flip?w-1.3:1.3);
+      const e=beside(s0,s0+w,withGarage && w>gw+1.9?{s:gs,w:gw}:null,ds),G=e.garage;
+      if (G) plan.garages.push({...anchor(run,G.s),w:G.w,doors:[G.w],solid:run.solid,run:w});
+      plan.doors.push({...anchor(run,e.s),free:[s0,s0+w],runLen:2,s:e.s,solid:run.solid});
       if (!plan.measured && !mappedForm(o.b) && run.solid===0 && main.axis===alongFront && (i+k)%2===0 && plan.storeys>1) {
         const gable=Math.min(w*.86,5.2),c=s0+w/2,slope=Math.min(plan.slope*1.1,plan.slope*depth*.9/(gable/2));
         const a=[run.u0+run.ru*(c-gable/2),run.v0+run.rv*(c-gable/2)],b=[run.u0+run.ru*(c+gable/2)-run.nu*depth,run.v0+run.rv*(c+gable/2)-run.nv*depth];
