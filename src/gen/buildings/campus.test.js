@@ -79,6 +79,9 @@ test('a walk that ends at a wall marks the door; one that passes by does not',()
   const way=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[26,45],[26,21]]},{points:[[-5,24],[60,24]]}])).find(Boolean);
   assert.ok(way && Math.abs(way.x-26)<.01 && Math.abs(way.z-20)<.01 && way.nz>.99);
   for (const q of [r,r.slice().reverse()]) assert.equal(walkEnd(q,[{points:[[-5,24],[60,24]]}]),null);
+  // It may stop at a walk along the wall, if it heads for the building; other ends get lesser doors.
+  const two=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[20,70],[20,28]]},{points:[[-5,28],[60,28]]},{points:[[60,10],[41,10]]}])).find(v=>v?.nz>.9);
+  assert.ok(two && Math.abs(two.x-20)<.01 && two.more.length===1 && Math.abs(two.more[0].x-40)<.01,JSON.stringify(two));
 });
 
 const survey=(w,d,roof,step=1.5)=>{

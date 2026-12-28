@@ -14,7 +14,7 @@ import {ownName} from './signs.js';
 import {entranceSteps,nameBoard} from './civic.js';
 import {wharfWall} from './waterfront.js';
 import {shedScheme,shedWall} from './shedwall.js';
-import {campusDoor,campusWall,drawCampusWall,glassEnd} from './campus-kit.js';
+import {campusDoor,campusLetters,campusSideDoor,campusWall,drawCampusWall,glassEnd} from './campus-kit.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
@@ -54,7 +54,9 @@ export function kindWall(sink,v,o) {
   if (use==='campus') {
     const layout=campusSpan(p,v,o),d=v.doors?.find(d=>d.main && d.s>s0 && d.s<s1),f=layout.forward;
     drawCampusWall(sink,e,s0,floor,layout,seed);
+    campusLetters(sink,e,s0,floor,layout.letters,p);
     if (d) campusDoor(sink,e,d,{p,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) campusSideDoor(sink,e,m.s,{p,floor,tile:o.tile,look:p.campus,top:H,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     return;
   }
   if (use==='shed') {

@@ -197,12 +197,16 @@ function doorsOf(p,list,walls) {
   const way=p.campus?.way;
   if (way) {
     // The mapped walk names the wall. It may have been cut, so ask which stretch holds the spot.
-    for (const w of main) {
-      const {edge:e}=w,s=(way.x-e.b[0])*e.rx+(way.z-e.b[1])*e.rz,o=(way.x-e.b[0])*e.nx+(way.z-e.b[1])*e.nz,q=Math.abs(o)<1.2 && w.spans.find(q=>q.ground && s>q.s0-1 && s<q.s1+1 && q.s1-q.s0>4);
-      if (!q || e.nx*way.nx+e.nz*way.nz<.9) continue;
-      add(w,{s:Math.max(q.s0+2,Math.min(q.s1-2,s)),y:.04,w:2.2,h:3.1,main:true});
-      return out;
-    }
+    const at=(way,main_)=>{
+      for (const w of main) {
+        const {edge:e}=w,s=(way.x-e.b[0])*e.rx+(way.z-e.b[1])*e.rz,o=(way.x-e.b[0])*e.nx+(way.z-e.b[1])*e.nz,q=Math.abs(o)<1.2 && w.spans.find(q=>q.ground && s>q.s0-1 && s<q.s1+1 && q.s1-q.s0>4);
+        if (!q || e.nx*way.nx+e.nz*way.nz<.9) continue;
+        add(w,{s:Math.max(q.s0+2,Math.min(q.s1-2,s)),y:.04,w:2.2,h:main_?3.1:2.4,main:main_});
+        return true;
+      }
+      return false;
+    };
+    if (at(way,true)) {for (const m of way.more ?? []) at(m,false);return out;}
   }
   const a=p.parts.approach;
   if (a) {

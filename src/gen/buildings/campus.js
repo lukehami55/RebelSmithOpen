@@ -124,7 +124,7 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,corners=0,vault=null
 /** Storeys and their height. Halls for sport, stages and boilers are one tall room or two. */
 export function campusStoreys(use,age,height,levels) {
   const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
-  const open=/^(rec|arts|plant|museum)$/.test(use);
+  const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
   let n=Math.max(1,Math.round((h-.9)/fh));
@@ -134,34 +134,43 @@ export function campusStoreys(use,age,height,levels) {
 }
 
 /**
- * The way in, where the map has a walk that ends at the wall: {i (edge of the ring), s (along it, from its second corner), x, z} or null.
+ * The way in, where the map has a walk that ends at the wall, or before it on a walk along the wall and heads for it:
+ * {i (edge of the ring), s (along it, from its second corner), x, z, nx, nz, more: [the same for other walls and far ends of the same one]} or null.
  * A walk that only passes by has no end there. Of several the side with the most of them is the front.
  */
 export function walkEnd(ring,paths) {
-  const found=new Map();
+  const found=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
   for (const path of paths ?? []) {
     const P=path.points;
     if (!(P?.length>1) || path.bridge || path.tunnel) continue;
     for (const [end,from] of [[P[0],P[1]],[P.at(-1),P.at(-2)]]) {
+      const l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1,hx=(end[0]-from[0])/l,hz=(end[1]-from[1])/l;
       let best=null;
       for (let i=0;i<ring.length;i++) {
         const a=ring[i],b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
         if (len<4) continue;
-        const nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len,rx=(a[0]-b[0])/len,rz=(a[1]-b[1])/len,dx=end[0]-b[0],dz=end[1]-b[1],s=dx*rx+dz*rz,o=dx*nx+dz*nz,l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1;
-        // It comes from outside, towards the wall.
-        if (s<.8 || s>len-.8 || o<-3 || o>4 || ((from[0]-end[0])*nx+(from[1]-end[1])*nz)/l<.35) continue;
+        const nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len,rx=(a[0]-b[0])/len,rz=(a[1]-b[1])/len,dx=end[0]-b[0],dz=end[1]-b[1],o=dx*nx+dz*nz,towards=-(hx*nx+hz*nz);
+        // It comes from outside, towards the wall; one that stops short must head straight for it.
+        if (o<-3 || o>16 || towards<(o>4?.9:.35)) continue;
+        const s=dx*rx+dz*rz+(o>4?(hx*rx+hz*rz)*o/towards:0);
+        if (s<.8 || s>len-.8 || o>4 && (len<14 || l<9)) continue;
         if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
       }
       if (!best) continue;
-      const q=found.get(best.i) ?? {...best,all:[]};
-      q.all.push(best.s);found.set(best.i,q);
+      const q=found.get(best.i) ?? {...best,all:[],n:0},w=best.o>4?.6:1;
+      // One that meets the middle of a wall was laid out for the door there.
+      q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);found.set(best.i,q);
     }
   }
-  const e=[...found.values()].sort((p,q)=>q.all.length+Math.min(1.6,q.len/25)-p.all.length-Math.min(1.6,p.len/25) || p.i-q.i)[0];
+  const order=[...found.values()].sort((p,q)=>q.n+Math.min(1.6,q.len/25)-p.n-Math.min(1.6,p.len/25) || p.i-q.i),e=order[0];
   if (!e) return null;
-  // The walk nearest to the middle leads to the main door.
-  const s=Math.max(2,Math.min(e.len-2,e.all.reduce((p,q)=>Math.abs(q-e.len/2)<Math.abs(p-e.len/2)?q:p)));
-  return {i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz};
+  // The walk nearest to the middle leads to the main door; the rest, where they reach the wall, to side doors.
+  const hold=(q,s)=>Math.max(2,Math.min(q.len-2,s)),s=hold(e,e.all.reduce((p,q)=>Math.abs(q[0]-e.len/2)<Math.abs(p[0]-e.len/2)?q:p)[0]),main=spot(e,s),more=[];
+  for (const q of order) for (const [t,w] of q.all) {
+    const d=spot(q,hold(q,t));
+    if (w===1 && q.len>5 && more.length<5 && [main,...more].every(m=>Math.hypot(m.x-d.x,m.z-d.z)>9)) more.push(d);
+  }
+  return {...main,more};
 }
 
 /**

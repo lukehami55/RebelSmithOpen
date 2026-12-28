@@ -18,19 +18,19 @@ const PRECAST=['#d6cfc0','#c9c1b0','#bdb5a6','#cdc8bd'].map(rgb),METALS=['#8e929
 const OPENHALL=/^(rec|arts|plant|museum)$/;
 
 /** One university buys one brick for a hundred years: the family of its walls, by its region and its ground, 2.4 km at a time. */
-function stockOf(p) {
+export function stockOf(p) {
   const g=biomeGroup(p.f.region?.biome),random=rng(hashPoint(Math.floor(p.f.fix[0]/2400),Math.floor(p.f.fix[1]/2400),61));
   const odds={california:[3,2,1,4],desert:[3.4,3,.6,3],florida:[5,1.6,.6,2.6],texas:[2.4,4.6,2.6,.4],south:[7.6,1.2,1,.2],northwest:[7,2,1,0]}[g] ?? [7,1.7,1.3,0];
   return {odds,kind:weighted(random,odds.map((w,i)=>[i,w])),shade:random(),stone:pick(random,PRECAST)};
 }
-const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
+export const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
   i===2?{code:WALL.stone,colour:WALLS.ashlar[Math.floor(k*WALLS.ashlar.length)]}:{code:WALL.stucco,colour:WALLS.stuccoLight[Math.floor(k*WALLS.stuccoLight.length)]};
 
 const SHEETS=['#b9bcb8','#a7a9a6','#cfccc2','#8f979c','#d8d7d1'].map(rgb),floors1=c=>c.n<=2;
 /** The dress of one building, settled once in the plan. c: {use, age, on, n (storeys), h}. */
 export function campusLook(p,c) {
   const random=rng((p.f.seed^0x6ca9)>>>0),stock=stockOf(p),said=mappedWall(p.b),{use,age}=c;
-  const same=c.on && random()<.8,k=random();
+  const same=c.on && random()<.9,k=random();
   let wall=wallFrom(same?stock.kind:weighted(random,stock.odds.map((w,i)=>[i,w])),same?Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)):k);
   // Before the war the grand ones were of stone; city halls and courthouses more often than not.
   if (age==='old' && use==='main' && random()<(c.on?.3:.6)) wall=wallFrom(2,k);
@@ -49,7 +49,7 @@ export function campusLook(p,c) {
   let win;
   if (c.greek) win={style:SASH,bay:2.9};
   else if (use==='plant') win={style:LOFT,bay:5};
-  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:{style:PAIR,bay:3.3};
+  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:4};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (age==='old') win={style:SASH,bay:scheme<.26?2.5:scheme<.74?3.6:4.9};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.48?{style:RIBBON,bay:3.2}:scheme<.78?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
@@ -93,8 +93,11 @@ export function campusWall(look,w) {
   const win=(a,b,lo,hi,{style,bay}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) fields.push({a,b,lo,hi,o,...skin,style,bay,fh:R.fh});};
   const glass=(a,b,lo,hi,o=0)=>win(a,b,lo,hi,{style:CURTAIN,bay:1.5},{code:WALL.panel,colour:look.glass},o);
   const band=(lo,hi,o,colour=stone,a=0,b=len,m=false)=>trims.push({a,b,lo,hi,o,colour,metal:m});
-  const cap=w.crown?Math.min(R.cap,H*.4):0,top=y1-cap,k0=Math.max(0,Math.ceil((y0-.15)/R.fh)),k1=Math.floor((top+.2)/R.fh);
-  const lo=Math.min(top,Math.max(y0,k0*R.fh)),hi=Math.min(top,k1*R.fh),rows=k1-k0,out={fields,trims,lobby:null};
+  const cap=w.crown?Math.min(R.cap,H*.4):0,top=y1-cap;
+  let k0=Math.max(0,Math.ceil((y0-.15)/R.fh)),k1=Math.floor((top+.2)/R.fh);
+  const own=w.ground && k1-k0<1 && top-y0>=2.7;
+  if (own) {R.fh=top-y0;k0=0;k1=1;}
+  const lo=own?y0:Math.min(top,Math.max(y0,k0*R.fh)),hi=own?top:Math.min(top,k1*R.fh),rows=k1-k0,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6) {
     if (age==='old' && !w.pitched) {
@@ -109,7 +112,7 @@ export function campusWall(look,w) {
   const top0=k1===Math.floor((w.body-R.cap+.2)/R.fh),street=w.ground && k0===0,floorY=k=>Math.min(hi,lo+k*R.fh),front=role==='front' || w.main,D=w.door;
   const L=D!=null && street?Math.min(len*.62,use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
 
-  if (OPENHALL.test(use)) {
+  if (OPENHALL.test(use) && !(use==='museum' && age==='old')) {
     const pilaster=age==='old'?0:.0;
     if (use==='plant') {
       const m=Math.min(1.4,len*.12);
@@ -176,7 +179,13 @@ export function campusWall(look,w) {
     if (role!=='front' && !w.main && len<24 && len<w.long*.62) {
       const s=len*(look.scheme<.5?.5:.32),q=Math.min(1.1,len*.12);
       flat(0,s-q,lo,hi);flat(s+q,len,lo,hi);
-      if (rows>1 && !(look.seed&3)) flat(s-q,s+q,lo,hi);else win(s-q,s+q,lo,hi,{style:CURTAIN,bay:1.1},{code:WALL.panel,colour:look.glass});
+      // The slot; or none, and a tall slab of precast that carries the name.
+      const slab=rows>1 && (look.seed&3)<2 && len>9;
+      if (slab) {
+        flat(s-q,s+q,lo,hi);
+        trims.push({a:len*.2,b:len*.8,lo:y0+.3,hi:y1-(w.crown?.9:.1),o:.14,colour:stone});
+        if (w.crown && w.role!=='rear' && look.seed&1) out.letters={s:len/2,y:Math.min(y1-3,hi-.9),w:len*.54,o:.16,on:stone};
+      } else win(s-q,s+q,lo,hi,{style:CURTAIN,bay:1.1},{code:WALL.panel,colour:look.glass});
       return out;
     }
     // Stairs stand in towers of brick against the long sides and rise over the roof.
@@ -388,6 +397,24 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null}) {
     if (!write(at,tall,2*hw-.2,edge,[.07,.07,.075],deep+.03)) lettering(sink,f.F,s,y+h+.16+thick,.5,name,against(look.wall.colour,[.08,.08,.085]),Math.min(room*.9,16),deep-.1,.13);
   }
   steps?.(f,s,half,y);
+}
+
+/** The name in letters on a blank end of the building. */
+export function campusLetters(sink,e,s0,floor,q,p) {
+  const name=plain(p.b.name ?? '');
+  if (q && name) lettering(sink,e.F,s0+q.s,floor+q.y,.62,name,against(q.on,[.08,.08,.085]),q.w,q.o,.13);
+}
+/** A lesser door where another walk ends: in a pier of masonry of its own that covers the windows behind it, under a flat hood. */
+export function campusSideDoor(sink,e,s,{p,floor,tile,look,top,steps=null}) {
+  const old=look.age==='old',h=old?2.9:2.5,hw=old?1.5:1.7,[gx,gz]=e.at(s,1.4),y=Math.min(floor+.02,Math.max(tile.height(gx,gz)+.04,floor-9)),up=y+h+(old?.95:.75);
+  if (up>floor+top-.4) return;
+  const T=sink.buf('bldgTrim'),wall=look.foot ?? look.wall,brick=wall.code===WALL.brick,o=.34,f=shifted(e,o),X=[brick?FINISH.brick:FINISH.concrete,0];
+  for (const k of [-1,1]) box(T,e.F,s+k*(hw+.28)-.28,s+k*(hw+.28)+.28,y-.5,up,0,o,wall.colour,X,'bd');
+  box(T,e.F,s-hw,s+hw,y+h,up,0,o,wall.colour,X,'b');
+  box(T,e.F,s-hw-.62,s+hw+.62,up,up+.16,0,o+.06,look.stone,[FINISH.concrete,0],'b');
+  pane(sink,shifted(e,.12).F,s,y,hw*2-.06,h,OPEN.entrance,old?[.15,.11,.08]:[.06,.06,.06],seedOf(s+3),.1);
+  box(T,f.F,s-hw-.1,s+hw+.1,y+h+.05,y+h+.24,0,old?.55:1.25,old?look.stone:scale(look.metal,.75),[old?FINISH.concrete:FINISH.metal,0],'b');
+  steps?.(f,s,hw-.2,y);
 }
 
 /** What stands on the roofs: fume stacks over laboratories, flues over boilers. decks: [{outer, y}] open to the sky, floor-relative heights settled. */
