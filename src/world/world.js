@@ -9,6 +9,7 @@ import {grassGround,sampleSurface} from './surface-index.js';
 import {createWaterQuery} from './water-query.js';
 import {NearDetail} from './near.js';
 import {FarIndex} from './far-index.js';
+import {chipOf,crewSize} from './crew-size.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
 import {Reveal} from './reveal.js';
@@ -92,8 +93,8 @@ export class World {
       catch { /* a cache is optional */ }
     }
     this.generation=new GenerationPool({net:this.net,receive:(data,slot)=>this.receive(data,slot),
-      tiles:this.crew || Math.max(2,Math.min(navigator.deviceMemory<=4?3:6,Math.floor(cores/2))),
-      distance:cores>7?2:1,lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
+      ...crewSize({cores,memory:navigator.deviceMemory,chip:chipOf(this.renderer),agent:navigator.userAgent,crew:this.crew}),
+      lidar:LIDAR_SCOUT,canopy:CANOPY_SCOUT,split:cores>=8,writer:this.writer});
     this.workers=this.generation.tiles;
     this.distance=this.generation.distance;
     this.scoutWorker=this.generation.scout;
