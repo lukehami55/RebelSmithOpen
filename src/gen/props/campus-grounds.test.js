@@ -23,7 +23,7 @@ test('no steps on the level, up a cliff, round a bend or over a hump',()=>{
   assert.equal(layStairs([[0,0],[8,0]],x=>x*.2+(x>3 && x<5?1.5:0)),null);
 });
 
-const campus={id:'c',subtype:'education',kind:'college',name:'Example State University',box:[0,0,300,300],outer:[[0,0],[300,0],[300,300],[0,300]]};
+const campus={id:'c',holes:[],subtype:'education',kind:'college',name:'Example State University',box:[0,0,300,300],outer:[[0,0],[300,0],[300,300],[0,300]]};
 const node=(x,z)=>({x,z,edges:[]}),join=(a,b,o)=>{const edge={a,b,points:[[a.x,a.z],[b.x,b.z]],length:Math.hypot(a.x-b.x,a.z-b.z),half:3,...o};a.edges.push({edge,out:true});b.edges.push({edge,out:false});return edge;};
 function town() {
   const west=node(-100,-10),gate=node(150,-10),east=node(400,-10),end=node(150,120);
