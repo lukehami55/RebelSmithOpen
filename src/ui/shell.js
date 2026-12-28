@@ -17,9 +17,9 @@ export const PLACES=[
 /**
  * onPick(place) a place chosen on the launch screen but not launched yet, onUnpick() let go again; onAnyway() entered though the street
  * map is missing. onOpen(place) a place from the launch screen; onTravel(place,'mark'|'teleport') from the pause menu.
- * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season likewise; waypoint: the game's.
+ * here() {lat,lon,heading,street}; hour {get,onDrag,onPreset,onDone}; season and weather likewise; waypoint: the game's.
  */
-export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,waypoint,onLeave,inMatch,onPick,onUnpick,onLikely,onAnyway,outage,onReload}) {
+export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,settings,controls,here,hour,season,weather,waypoint,onLeave,inMatch,onPick,onUnpick,onLikely,onAnyway,outage,onReload}) {
   let mode='start',map=null,chosen=null,finder=null,lobby=null;
   const sheet=el('section',{className:'sheet'}),main=el('div',{className:'sheet-main scroll'}),side=el('div',{className:'sheet-side'});
   const mapBox=el('div',{className:'map','aria-label':'Map. Pick a spot to drop a pin.'}),mapNote=el('p',{className:'map-note'});
@@ -33,7 +33,7 @@ export function createShell({onOpen,onCancel,onResume,onSetting,onTravel,setting
     onBack() {if (mode==='pause') pause.back();else if (mode==='start' && !finder?.back() && narrow.matches) panel(false);},
     onMenu() {if (mode==='pause') onResume();},
   });
-  const pause=createPause({settings,controls,hour,season,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav,onLeave,inMatch,outage,onReload});
+  const pause=createPause({settings,controls,hour,season,weather,here,waypoint,onResume,onSetting,onTravel,nav:()=>nav,onLeave,inMatch,outage,onReload});
   const arrival=createArrival({onCancel() {onCancel();start();},onRetry:place=>onOpen({...place}),onAnyway});
   const stage=['scene','hud'].map(id=>document.getElementById(id));
   document.body.append(sheet,arrival.root,pause.root,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
