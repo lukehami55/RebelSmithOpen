@@ -38,6 +38,7 @@ import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
 import {HARD,readHardGround} from './hard.js';
+import {flares} from './foot-flares.js';
 import {footPaving} from './foot-paving.js';
 import {engineJunctions} from '../streets2/junctions.js';
 import {frontageWalks} from '../streets/kerbs.js';
@@ -547,6 +548,7 @@ export function* regionSteps(tile,network,frontage,site) {
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
   let paved=clip.joined(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
+  walks.push(...flares(plan.lines));
   let walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   // A drive or a lot stopped at such a strip runs on to the kerb: left as ground it was an open slit along the lowered kerb.
   const spare=front.length?clip.open(subtract(intersect(front,union(drives0,paved0)),walk,paved,beds,buffer),.01):[];

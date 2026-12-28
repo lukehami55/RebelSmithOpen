@@ -3,7 +3,7 @@ import {playgroundEquipment} from './playground-plan.js';
 
 const surfaces = new Set(['playground','beach','plaza','track']);
 const decks = new Set(['pier','dock','boardwalk','footbridge']);
-const barriers = new Set(['fence','retaining_wall','wall','guard_rail','jersey_barrier','cable_barrier','seawall','breakwater']);
+const barriers = new Set(['fence','retaining_wall','wall','hedge','guard_rail','jersey_barrier','cable_barrier','seawall','breakwater']);
 const fixtures = new Set(['street_lamp','bench','fire_hydrant','water_tower','bollard','bus_shelter',
   'power_pole','waste_basket','drinking_water','fountain','bicycle_parking','bus_stop','stop','traffic_signals','floodlight']);
 // Tall things with a kit of their own (gen/landmarks).
@@ -24,6 +24,8 @@ function uprightKind(t,raw,type) {
   if (made==='mast' || made==='communications_tower' || made==='tower' && raw['tower:type']==='communication') return type===1?'communication_tower':null;
   return null;
 }
+// What stands in the open and stands up: no painting on a wall, nothing in a museum's rooms.
+const artwork=raw=>raw.tourism==='artwork' && !/mural|mosaic|graffiti|painting|relief|glass|tile|installation|photo|street_art|architecture/.test(raw.artwork_type ?? '') && raw.indoor!=='yes' && !(raw.level && raw.level!=='0');
 const tagsToCheck = ['playground','man_made','barrier','leisure','highway','amenity','natural'];
 const footRoute = /^(footway|pedestrian|path|cycleway|steps|bridleway)$/;
 
@@ -57,6 +59,7 @@ function classify(tags,raw,type) {
   if (type===1 && (raw.man_made==='lighting' || ['mast','tower'].includes(raw.man_made) && raw['tower:type']==='lighting')) {
     return ['floodlight','fixture'];
   }
+  if (type===1 && artwork(raw)) return ['artwork','fixture'];
   const power=raw.power==='pole' ? 'power_pole' : null;
   for (const kind of [tags.class,...tagsToCheck.map(key=>raw[key]),tags.subtype,power]) {
     if (type===3 && surfaces.has(kind)) return [kind,'surface'];
@@ -261,6 +264,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
           feature.structure=t.structure ?? raw.structure ?? '';
           feature.design=t.design ?? raw.design ?? '';
         }
+        if (kind==='artwork') feature.form=`${raw.artwork_type ?? ''} ${raw.statue ?? ''} ${raw.artwork_subject ?? ''}`.trim();
         if (kind==='drinking_water') feature.outlet=raw.fountain ?? '';
         if (kind==='bicycle_parking') {
           const capacity=Number(t.capacity ?? raw.capacity);

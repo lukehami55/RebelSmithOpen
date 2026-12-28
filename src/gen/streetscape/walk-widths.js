@@ -5,13 +5,13 @@ import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {pixelReader} from '../ground/pixels.js';
 
 export const WIDTHS=[1.8,2.4,3,3.6,4.8,6];
-const STRETCH=44,STEP=2,ACROSS=8,FINE=.25,LEAST=5,STEPS=30;
-// The picture's blur and the worn edge of the grass add this much: walks tagged 2 m measure 3.2, and ordinary sidewalks 3.3 (Chapel Hill, Brookings).
-const BLUR=1.2;
+const STRETCH=44,STEP=2,ACROSS=8,FINE=.25,LEAST=5,STEPS=30,SHADE=30;
+// An edge is a ramp a metre and a half long in the picture; grass lies so much darker that half the brightness is a little outside the slab.
+const BLUR=.5;
 const USUAL={college:2.4,medical:2.4,park:2.4,school:1.8};
 const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
 
-/** Width of the pale band across a line at one spot, or null where the sides are not green or the band does not lie on the line. */
+/** {width, dark} of the pale band across a line at one spot, or null where the sides are not green or the band does not lie on the line. */
 export function bandAt(read,{x,z,dx,dz}) {
   const n=Math.round(ACROSS/FINE),v=[];
   for (let j=-n;j<=n;j++) {const q=read(x-dz*j*FINE,z+dx*j*FINE);if (q===null) return null;v.push(q);}
@@ -26,7 +26,7 @@ export function bandAt(read,{x,z,dx,dz}) {
   };
   if (left-low<STEPS || right-low<STEPS) return null;
   const a=cross(-1,left),b=cross(1,right);
-  return a===null || b===null?null:a+b;
+  return a===null || b===null?null:{width:a+b,dark:low};
 }
 /** Concrete is pale in every channel, grass and shade in one at most: the least of the three, turned over. (The infrared picture is the blurred one.) */
 export const darkness=px=>(x,z)=>px.colour(x,z)?255-Math.min(px.r,px.g,px.b):null;
@@ -35,8 +35,10 @@ export function layWidths(points,groundAt,imagery,plain) {
   const length=lengthOf(points),n=Math.max(1,Math.round(length/STRETCH)),out=[],px=imagery && pixelReader(imagery),read=px && darkness(px);
   for (let i=0;i<n;i++) {
     const part=n>1?slice(points,length*i/n,length*(i+1)/n):points,list=[],m=pointAt(part,lengthOf(part)/2),usual=USUAL[groundAt(m.x,m.z)?.kind] ?? 0;
-    if (px && usual) for (const p of samples(part,STEP)) {const w=bandAt(read,p);if (w!==null) list.push(w);}
-    const w=list.length>=LEAST?mid(list)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
+    if (px && usual) for (const p of samples(part,STEP)) {const b=bandAt(read,p);if (b) list.push(b);}
+    // Under trees only a part of the slab is lit: what the sunny sections say counts.
+    const sunny=list.length?list.map(b=>b.dark).sort((a,b)=>a-b)[list.length>>2]+SHADE:0,lit=list.filter(b=>b.dark<=sunny).map(b=>b.width);
+    const w=lit.length>=LEAST?mid(lit)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
     if (last && last.half===width/2) last.points.push(...part.slice(1));else out.push({points:part.slice(),half:width/2,seen:w});
   }
   return out;

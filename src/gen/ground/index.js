@@ -23,6 +23,7 @@ import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
+import {standingWalls} from '../walls/standing.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallSlits,wallStrips,withWalls} from '../roads/retaining.js';
@@ -423,7 +424,8 @@ export function* groundSteps(tile) {
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
   const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
-  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),held=buildYardWalls(yardWalls,tile,field);
+  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),free=standingWalls(tile,field),held=buildYardWalls([...yardWalls,...free],tile,field);
+  if (free.length) tile.yardWalls=[...yardWalls,...free];
   retaining.meshes.push(...held.meshes);retaining.colliders.push(...held.colliders);tile.yardWallCount=held.count;
   const sides=roadside(tile);
   barriers.colliders.push(...sides.colliders);

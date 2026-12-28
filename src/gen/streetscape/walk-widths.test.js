@@ -4,7 +4,7 @@ import {bandAt,darkness,layWidths,WIDTHS} from './walk-widths.js';
 
 // Lawn with a walk of a given width along x at z=0, blurred over a metre and a bit as survey pictures are.
 const picture=(width,blur=.6)=>({color(x,z,out) {
-  let k=0;for (let i=-2;i<=2;i++) k+=Math.abs(z+i*blur/2)<width/2+.6?.2:0;
+  let k=0;for (let i=-2;i<=2;i++) k+=Math.abs(z+i*blur/2)<width/2+.25?.2:0;
   [96,122,74].forEach((g,c)=>{out[c]=g+(178-g)*k;});return out;
 },ndvi:()=>.2,nir:()=>200});
 const college=()=>({kind:'college',id:'a'}),line=[[0,0],[200,0]];

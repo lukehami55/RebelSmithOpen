@@ -59,8 +59,19 @@ function lighting(put) {
 }
 
 const FIXTURES={street_lamp:'lamp.street',bench:'bench',fire_hydrant:'hydrant',waste_basket:'bin',bus_shelter:'shelter',
-  bus_stop:'sign.bus',floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon'};
+  bus_stop:'sign.bus',floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon',fountain:'fountain.round',artwork:'art.plates'};
+const METAL=[[1,1,1],[.9,.42,.26],[.36,.34,.33]];                // steel, rusted steel, painted dark
 const NUDGES=Array.from({length:8},(_,k)=>[Math.cos(k*Math.PI/4),Math.sin(k*Math.PI/4)]);
+
+const ART={'art.figure':.6,'art.plates':.5,'art.stone':.65,'fountain.round':2.65};
+/** What stands for a mapped work of art: people as a plain figure, a stone as a stone, everything else as bent metal. */
+export function artOf(f) {
+  const said=`${f.form ?? ''} ${f.name ?? ''}`.toLowerCase(),of=String(f.surface ?? '').toLowerCase();
+  if (/\b(statue|bust|figure|person|people|portrait|memorial|monument)\b/.test(said) && !/animal|bear|horse|bird|fish|dog|cat\b/.test(said)) return {kind:'art.figure',options:{}};
+  if (/\b(stone|boulder|rock)\b/.test(said) || /stone|granite|basalt|marble|limestone/.test(of)) return {kind:'art.stone',options:{}};
+  const pick=/corten|rust|iron/.test(of)?1:/bronze|copper/.test(of)?2:/steel|alumin/.test(of)?0:hashString(String(f.id))%3;
+  return {kind:'art.plates',options:{tint:METAL[pick]}};
+}
 
 // Stay at the pin when possible. Search by distance rather than
 // accepting a 1.9 m shift before trying 60 cm in the next direction.
@@ -314,6 +325,11 @@ export function generateProps(tile) {
     if (kind==='bench' && walled(yaw)) {const other=[Math.PI,Math.PI/2,-Math.PI/2].map(d=>yaw+d).find(a=>!walled(a));if (other!==undefined) yaw=other;}
     if (kind==='bikerack' && rackGroup(put,x,z,yaw,f.capacity)) continue;
     if (kind==='hydrant' && road && hydrantOnWalk(put,x,z,yaw)) continue;
+    if (f.kind==='artwork' || f.kind==='fountain') {
+      const art=f.kind==='artwork'?artOf(f):{kind,options:{}},at=fixtureSpot(put,art.kind,x,z,ox,oz,yaw);
+      place(art.kind,at,yaw,art.options,ART[art.kind],f.kind==='fountain'?.55:1.6);
+      continue;
+    }
     const base=kind.startsWith('lamp.')?footOf(kind)[2]:null;
     const height=base && f.height>=base*.62 && f.height<=base*1.35?f.height:base;
     const spot=fixtureSpot(put,kind,x,z,ox,oz,yaw,height);
