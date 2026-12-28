@@ -10,7 +10,7 @@ const tile=()=>{
   const list=[{x:101,z:98,r:4,h:14,species:'spruce'},{x:107,z:100,r:4,h:20,species:'oak'},{x:100.5,z:124,r:4,h:14,species:'spruce'},{x:100.2,z:150.4,r:3,h:9,species:'oak'}];
   return {bounds:[0,0,256,256],meta:{vegetation:{list}},
     instances:[{kind:'veg:spruce',count:2,data:Float32Array.from([...row(101,98),...row(100.5,124)])},{kind:'veg:oak',count:2,data:Float32Array.from([...row(107,100),...row(100.2,150.4)])},
-      {kind:'veg:shrub',count:2,data:Float32Array.from([...row(100.3,102),...row(112,102)])},{kind:'lamp',count:1,data:Float32Array.from(row(100,100))}],
+      {kind:'veg:shrub',count:2,data:Float32Array.from([...row(100.3,102,4),...row(112,102)])},{kind:'lamp',count:1,data:Float32Array.from(row(100,100))}],
     colliders:list.map(t=>({type:'cylinder',kind:'tree',x:t.x,z:t.z,r:.3}))};
 };
 test('a pad lies from behind the tee to where the disc is away, and another about the basket',()=>{

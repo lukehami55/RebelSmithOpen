@@ -1,7 +1,7 @@
 // Where a hole is played from nothing grows: a tee is kept clear for the throw, and so is the basket for a putt. Neither the survey nor the
 // photograph shows a pad under trees, but the map says where it is.
 import {toWorld} from '../../data/geography.js';
-import {FORM_SIZE} from '../../gen/vegetation/species.js';
+import {FORM_SIZE,TREES} from '../../gen/vegetation/species.js';
 import {STRIDE} from '../../core/packets.js';
 import {crownOf,crownWidth} from '../crowns.js';
 
@@ -33,12 +33,12 @@ export function clearPads(tile,pads) {
   }
   const cut=(x,z)=>felled.some(t=>Math.abs(t.x-x)<.06 && Math.abs(t.z-z)<.06);
   for (const packet of tile.instances ?? []) if (packet.kind.startsWith('veg:')) {
-    const size=FORM_SIZE[packet.kind.slice(4)],{data}=packet;
+    const form=packet.kind.slice(4),size=TREES.includes(form)?null:FORM_SIZE[form],{data}=packet;
     for (let i=0,o=0;i<packet.count;i++,o+=STRIDE) {
       if (!data[o+5]) continue;
       let out=cut(data[o],data[o+2]);
       // Shrubs, hedges and tall weeds, of which the list says nothing.
-      if (!out && size && size[0]*data[o+5]<4 && size[0]*data[o+5]>.35 && gap(data[o],data[o+2])<size[1]*(data[o+4]+data[o+6])/2+ROOM/2) {out=true;shrubs++;}
+      if (!out && size && size[0]*data[o+5]>.35 && gap(data[o],data[o+2])<size[1]*(data[o+4]+data[o+6])/2+ROOM/2) {out=true;shrubs++;}
       if (out) data[o+4]=data[o+5]=data[o+6]=0;
     }
   }
