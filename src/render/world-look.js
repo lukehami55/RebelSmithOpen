@@ -5,6 +5,7 @@ import {addSpecks} from './warm.js';
 import {Together} from './together.js';
 import {createSky} from './sky.js';
 import {skyAt,SKIES} from './sky-kinds.js';
+import {skyIn} from './weather-kinds.js';
 import {season} from './season.js';
 import {loadGroundTextures} from './textures.js';
 import {createVegetationPrototypes} from '../gen/vegetation/prototypes.js';
@@ -63,14 +64,17 @@ const ASKED=(typeof location==='undefined'?null:new URLSearchParams(location.sea
 /** The sky a place has at a time of year. ?sky=grey (sky-kinds.js) asks for one by name, ?sky=grey3 for the third of its days, for comparing with a photograph. */
 export const skyOver=(origin,phase=season())=>{const sky=skyAt(origin.centerLat,origin.centerLon,phase);return SKIES[ASKED?.[1]]?{...sky,name:ASKED[1],other:Math.max(0,Math.min((SKIES[ASKED[1]].days?.length ?? 1)-1,(ASKED[2] || 1)-1))}:sky;};
 
+/** The same under a weather the player has picked ('': none). */
+export const skyUnder=(origin,mode,phase=season())=>skyIn(mode,skyOver(origin,phase),origin.centerLat,origin.centerLon);
+
 export function worldClock({scene,sky,sun,view,plants}) {
   plants.measureSky=function() {
     this.environment=scene.environment;this.intensity=scene.environmentIntensity;
     [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].forEach((n,i)=>sky.probe.sh.getIrradianceAt(new THREE.Vector3(...n),this.prototypes.uniforms.uSky.value[i]).multiplyScalar(sky.probe.intensity));
   };
   const minAmbient=plants.prototypes.uniforms.uMinAmbient.value.clone();
-  return (hour,origin)=>{
-    sky.setHour(hour,origin?.centerLat ?? 40);
+  return (hour,origin,mirrored=true)=>{
+    sky.setHour(hour,origin?.centerLat ?? 40,mirrored);
     sun.set(sky.light.direction,sky.light.colour,sky.light.intensity);
     view.light(sky);
     plants.setSun(sky.light.direction);

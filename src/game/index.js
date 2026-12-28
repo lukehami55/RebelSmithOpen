@@ -709,7 +709,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       slide:v.slideAmount(),grounded:s.grounded>0,paved:isPaved(v.surface),surface:v.surface,inCar:rig.inCar && rig.driveView==='cockpit',horn:i.horn,vy:mode==='walk'?w.vy:0,
       effort:mode==='fly'?clamp(Math.hypot(d.ax,d.az)/18+Math.abs(d.vy)/14,0,1):0,rotor:d.motor,altitude:g?focus.y-g.y:0,carDistance:Math.hypot(s.x-focus.x,s.z-focus.z),droneDistance:Math.hypot(d.x-focus.x,d.y-focus.y,d.z-focus.z),droneOn:droneOut,
       trains,traffic:traffic.cars,wheels:s.wheels,
-      rain:env.weather?.localRain ?? env.uRain?.value ?? 0,wet:env.uWet?.value ?? 0,shelter:env.weather?.shelter ?? 0,
+      rain:env.weather?.localRain ?? env.uRain?.value ?? 0,wet:env.uWet?.value ?? 0,shelter:env.weather?.shelter ?? 0,wind:env.weather?.wind ?? 1,
       town:clamp(traffic.cars.length/40,0,1),green:zombies?0:clamp(1-(surfaceOf(g?.surface).grip-.6)*1.6,.3,1)};
   }
   function state() {

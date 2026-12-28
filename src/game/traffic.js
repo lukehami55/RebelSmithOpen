@@ -210,7 +210,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     },
   });
   const people_=createPopulation({index,cars,camera,world,fleet,R,hour,cap,stats,rigOf,make,drop:retire,visible,SIM,SEEN,
-    riding:()=>env.uSnow.value<.05 && env.uRain.value<.2 && env.uWet.value<.6,here:mixHere});
+    riding:()=>env.uSnow.value<.05 && env.uRain.value+env.uFlakes.value<.2 && env.uWet.value<.6,here:mixHere});
   const {clearAt}=people_;
 
   /** The point `dist` behind the front bumper along the way the car came: back over as many lanes and links as it takes (a link
@@ -268,7 +268,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
       f.steer=damp(f.steer,clamp(steer,-.55,.55),9,dt);
     }
     f.wheelAngle=(f.wheelAngle+car.v*dt/spec.radius)%(Math.PI*2);
-    f.spin=car.v/spec.radius;f.lights.head=headOf(spec,f,env.uNight.value,env.uRain.value);
+    f.spin=car.v/spec.radius;f.lights.head=headOf(spec,f,env.uNight.value,Math.max(env.uRain.value,env.uFlakes.value,env.uMist.value));
     sync(car);
     if (car.trailer?.mode==='towed') tow(car,dt,snap);
   }
@@ -691,7 +691,7 @@ export function createTraffic({world,fleet,effects,events,camera,burner,density=
     pm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pm);
     const cx=camera.position.x,cz=camera.position.z;
-    pace=trafficPace(env.uRain.value,env.uNight.value,env.uSnow.value);
+    pace=trafficPace(Math.max(env.uRain.value,.8*env.uFlakes.value,.9*env.uMist.value),env.uNight.value,env.uSnow.value);
     const h=hour();
     if (people_.hourChanged(h)) {
       // Parked cars of the hour: who is home, who is at work. Their bodies come and go with them.

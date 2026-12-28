@@ -161,6 +161,12 @@ const SHOTS={
     const fade=Math.min(1,(8.6-t)/1.9);
     return (l*6.5+n*.09+S(42*p+1.3*Math.sin(t*1.4),t)*.16)*g*fade*fade;
   },t=>175+590*E(-t*1.1)],
+  // The channel is miles long: its nearest part is heard first, as a tearing crackle and a crash, and the rest for many seconds after it.
+  thunder:[9,(t,n,l,h,p)=>{
+    const from=(at,k)=>t>at*p?E(-(t-at*p)*k)*Math.min(1,(t-at*p)*22):0,rip=t<.42?Math.max(0,Math.sin(t*83*p)*Math.sin(t*47.3)*Math.sin(t*131)):0;
+    const g=1.25*from(.3,2.6)+.8*from(1.05,1.5)+.75*from(1.9*p,1.1)+.55*from(3.3,.9)+.42*from(4.9*p,.8);
+    return h*2.1*rip*(1-t)+(l*8.5*(.72+.28*Math.sin(t*11.3)*Math.sin(t*6.1*p))+n*.5*E(-Math.max(0,t-.3)*4)+S(38*p+1.7*Math.sin(t*1.1),t)*.22)*g*Math.min(1,(9-t)/2.4);
+  },t=>220+5200*E(-t*2.1)],
   patter:[4.5,(t,n,l,h,p)=>{const g=Math.min(1,t*1.6)*E(-Math.max(0,t-.9)*.95),q=Math.sin(t*311*p)*Math.sin(t*177.3)*Math.sin(t*83.1*p)*Math.sin(t*29.7);return (h*1.1*(q>.34?1:0)+S(900*p,t)*.12*(q>.5?1:0)+l*2.2*(Math.sin(t*41)*Math.sin(t*17.3)*Math.sin(t*9.1)>.6?1:0))*g+h*.03*g;},()=>3600],
   // Car alarms, one maker's or another's: horn in beats, a siren that climbs, two notes in turn.
   alarm:[4,(t,n,l,h,p)=>{const beat=(t%.5)<.27,sq=(f,k=5)=>{let v=0;for (let i=1;i<=k;i+=2) v+=S(f*i,t)/i;return v;};if (p<.98) {let v=0;for (const f of [420,520]) for (let i=1;i<6;i++) v+=S(f*i,t)/i;return v*.28*(beat?1:0);}if (p>1.02) return sq((t%.5)<.25?1450:1050)*.4;const u=(t%.8)/.8;return Math.sin(TAU*(900*.8*(u+.72*u*u)+Math.floor(t/.8)*1238))*.6;}],

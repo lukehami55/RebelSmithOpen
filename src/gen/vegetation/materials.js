@@ -33,7 +33,7 @@ vec3 vegSway(vec3 p,vec3 root,float seed,float flex,float height,float calm) {
   float h=p.y/height,t=uTime,phase=seed*6.283+dot(root.xz,vec2(.05,.041));
   float gust=.55+.45*sin(t*.37+dot(root.xz,vec2(.021,.017)));
   vec2 lean=uWind*(sin(t*1.05+phase)*.6+.4*sin(t*1.9+phase*1.7))*h*h*height*.011*gust;
-  float f=flex*calm*.055*gust;
+  float f=flex*calm*gust*min(.11,.025+.0327*length(uWind));
   vec3 q=p;
   q.xz+=lean*calm;
   q+=f*vec3(sin(t*3.3+phase+p.y*1.7+p.x*2.3),.6*sin(t*2.7+phase+p.z*2.9),sin(t*3.9+phase+p.x*2.1+p.z*1.3));
