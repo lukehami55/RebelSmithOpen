@@ -6,6 +6,7 @@
 //
 // All of it is measured against the pixel: a line thinner than one pales, a slab smaller than one is gone into the mean.
 import {look,tone} from '../core/look.js';
+import {EDGE_PARS} from './edge-map.js';
 
 export const WORN=look.has('worn');
 export const LAID_VERT=/* glsl */`
@@ -14,7 +15,7 @@ attribute vec2 aRun;attribute vec4 aLaid;varying vec2 vRun;varying vec4 vLaid;
 #endif
 `;
 // Grass and earth on paving are as light as those they come from, whatever the camera does to the paving.
-export const LAID_PARS=kind=>/* glsl */`
+export const LAID_PARS=kind=>/* glsl */`${EDGE_PARS}
 #define GRASS_TONE ${(tone.green/(kind==='driveAsphalt'?tone.road:tone.concrete)).toFixed(3)}
 #ifdef GROUND_LAID
 varying vec2 vRun;varying vec4 vLaid;
@@ -181,7 +182,7 @@ void wornDrive(vec2 w,vec2 n,float range,bool tar,inout vec3 by,inout vec3 over,
       by*=1.-(tar?.45:.58)*step(.25,stood)*stood*(1.-smoothstep(r*.45-px,r+px*.5,d))*(1.-smoothstep(.15,.4,px));
     }
   }
-  float in_=(128.-coverAt(w,2.).b*255.)/32.,wild=.3+.7*old;
+  float in_=edgeAt(w),wild=.3+.7*old;
   if (range<160.) {
     // Coated black by the owner: never quite to the edge, where the old grey stands out a hand wide.
     if (tar) {
