@@ -500,12 +500,19 @@ function play() {
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
-  settling={frames:0,even:0,took:[],at:performance.now(),programs:0};
+  settling={frames:0,asked:0,even:0,took:[],at:performance.now(),programs:0};
 }
 let settling=null;
 function settle(dt) {
   const gl=renderer.getContext(),late=performance.now()-settling.at>9000;
-  if (!settling.frames++) return;
+  if (!settling.frames) {
+    // What the first step made (a tram, someone's bicycle) has its programs before it is drawn, not in that drawing.
+    if (!settling.asked) prepare([scene]);
+    if (settling.asked++<90 && performance.now()-settling.at<3000 && prepareLoading(LINKS*4,12)+prepareState().waiting) return;
+    settling.frames=1;
+    return;
+  }
+  settling.frames++;
   // The first frame is long: shadows, and whatever the driver had put off. The picture before it stays up until the card has truly caught up.
   if (!settling.fence) {settling.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();return;}
   if (!settling.drawn) {
@@ -729,7 +736,7 @@ function step(now) {
   if (state==='loading') updateLoading(now);
   shell.update(now);
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
-  if (state==='play' || state==='pause' || state==='settle') {prepareWith(view,scene,camera,calm);prepareTick();}
+  if (state==='play' || state==='pause' || state==='settle') {prepareWith(view,scene,camera,calm);if (state!=='settle' || settling.frames) prepareTick();}
   if (!match && (state==='play' || state==='settle') && !free.on) {
     glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
     // The model fades over the world: until it is gone it is seen from the same place.
