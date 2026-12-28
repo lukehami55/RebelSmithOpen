@@ -210,10 +210,11 @@ float vegFine(vec2 uv,float needles) {
   return mix(smoothstep(8.,40.,foot)*.75,smoothstep(1.5,8.,foot),needles);
 }
 // Seen at a steep slant a card's leaves are drawn out into strokes, and edge-on it is a streak: it goes, over some six degrees, which are metres
-// of anybody's way. (The other half of it, bent the other way, stands.)
+// of anybody's way. (The other half of it, bent the other way, stands.) Not evenly, or its leaves would hang there like glass: from the tip in.
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
-  return clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.56-.14*salt)*7.+.5,0.,1.);
+  float on=clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.56-.14*salt)*7.+.5,0.,1.);
+  return clamp((on*1.4-1.2+uv.y-.1*sin(uv.x*31.+salt*19.))*6.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);

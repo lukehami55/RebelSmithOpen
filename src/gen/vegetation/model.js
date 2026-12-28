@@ -69,7 +69,7 @@ export function growModel(form,variant=0) {
   for (const s of sprays) shade.add(add(s.p,s.dir,s.l*.5),s.l*s.w*.55);
   hang(nodes,sprays);
   wood(out,tree,kind,shade,random);
-  leaves(out,sprays,kind,shade,random,R);
+  leaves(out,outer(sprays,shade),kind,shade,random,R);
   boughs(out,tree,kind,sprays,shade,random);
   if (kind.make==='broad' && !EVERGREEN.has(form)) winterWood(out,tree,kind,shade);
   out.list.sort((a,b)=>a.rank-b.rank);
@@ -117,8 +117,7 @@ function placeSprays(tree,kind,random) {
   }
   // Leaves turn to the light, and at the crown's edge that comes from the side: seen from the street the crown is closed, not a pile of trays.
   const open=p=>{const out=norm([p[0],.5*(p[1]-foot-(H-foot)*.45),p[2]]),far=smooth(.15,.7,Math.hypot(p[0],p[2])/R);return [out[0]*far,out[1]*far,out[2]*far];};
-  // (kind.leaves was counted for flat cards that lay as they grew; bent, and turned to where people stand, a tenth fewer hide as much.)
-  const each=kind.leaves*.9/total;
+  const each=kind.leaves/total;
   let debt=random();
   for (const [i,w] of runs) {
     const o=nodes[i],q=nodes[o.parent],along=norm(sub(o.p,q.p));
@@ -155,6 +154,14 @@ export function facing(dir,face,p,share) {
   const right=cross(dir,face);return len(right)<.2?null:norm(right);
 }
 
+/** How much of the light finds each end of a twig; worked out once. */
+const lightOn=(s,shade)=>s.light ??=[shade.see(add(s.p,s.dir,s.l*.15)),shade.see(add(s.p,s.dir,s.l*.85))];
+/** The twigs that are drawn: not the darkest, deep in the crown behind all others. Left out by chance as many would open half as many holes again. */
+function outer(sprays,shade,hidden=.18) {
+  const seen=s=>{const [a,b]=lightOn(s,shade);return a[0]+b[0];},least=sprays.map(seen).sort((a,b)=>a-b)[Math.floor(sprays.length*hidden)];
+  return sprays.filter(s=>seen(s)>=least);
+}
+
 export function leaves(out,sprays,kind,shade,random,R) {
   const own=kind.make==='whorl'?.14:.42;
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
@@ -164,7 +171,7 @@ export function leaves(out,sprays,kind,shade,random,R) {
   const top=kind.make==='whorl'?Math.max(...sprays.map(s=>s.p[1]))*.8:Infinity;
   sprays.forEach((s,i)=>{
     if (s.p[1]>top) order[i]*=.3;
-    const near=shade.see(add(s.p,s.dir,s.l*.15)),tip=shade.see(add(s.p,s.dir,s.l*.85));
+    const [near,tip]=lightOn(s,shade);
     s.seen=tip;
     put(out,s,{layer,rank:SPRAY_LAST+(1-SPRAY_LAST)*(order[i]+.5)/n,flex:.4+.4*random(),flags:FLAG.leaf|FLAG.square,near,tip,R,own});
   });
