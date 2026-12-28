@@ -9,11 +9,11 @@ const MAX=1600;
 export function createFarLamps(parent) {
   const geometry=new THREE.PlaneGeometry(1,1),look=new THREE.InstancedBufferAttribute(new Float32Array(MAX*4),4);
   geometry.setAttribute('aLook',look);
-  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,uniforms:{uPx:{value:1/900}},
-    vertexShader:`attribute vec4 aLook;uniform float uPx;varying vec2 vQ;varying vec4 vLook;
+  const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,...ADD_LIGHT,uniforms:{uPx:{value:1/900},uVeil:env.uVeil},
+    vertexShader:`attribute vec4 aLook;uniform float uPx;uniform vec2 uVeil;varying vec2 vQ;varying vec4 vLook;
       void main(){vQ=uv*2.-1.;vLook=aLook;vec4 c=viewMatrix*vec4(instanceMatrix[3].xyz,1.);float d=-c.z;
       // Pulled toward the eye so the body's own front never hides its lamp; at least 2.4 pixels across.
-      c.xyz*=1.-1.2/max(d,2.);float s=max(.32,d*2.4*uPx/projectionMatrix[1][1]);vLook.a*=max(.35,.32*.32/(s*s));
+      c.xyz*=1.-1.2/max(d,2.);float s=max(.32,d*2.4*uPx/projectionMatrix[1][1]);vLook.a*=max(.35,.32*.32/(s*s))*exp(-d*uVeil.y);
       c.xy+=position.xy*s*2.;gl_Position=projectionMatrix*c;}`,
     fragmentShader:`varying vec2 vQ;varying vec4 vLook;void main(){float r=dot(vQ,vQ);if(r>1.)discard;gl_FragColor=vec4(vLook.rgb*vLook.a*exp(-r*3.2),1.);
       #include <tonemapping_fragment>

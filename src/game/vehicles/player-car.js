@@ -12,11 +12,12 @@ import {localUniforms} from '../../render/local-sky.js';
 import {damp,smoothstep} from '../core/math.js';
 import {burnOf,WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {STREET_MIRROR} from './skin-shader.js';
-import {DROPS,DROPS_ON,LACQUER,MIRROR_PARS,NAP,PANE_MIRROR,TWILL,hideOf,seamAt} from './player-finish.js';
+import {DROPS,WIPED,dropsOn,LACQUER,MIRROR_PARS,NAP,PANE_MIRROR,TWILL,hideOf,seamAt} from './player-finish.js';
 import {dashTrim,wheelKeys} from './cockpit-trim.js';
 import {DENT_FRAGMENT,DENT_NORMAL,DENT_VERTEX,SOIL_FRAGMENT} from './player-wear.js';
 import {contactTexture} from './contact.js';
 import {colouredMesh} from './cabin.js';
+import {createWipers} from './wipers.js';
 import {bar,pod} from './parts.js';
 import {plateUniforms} from './plates.js';
 import {asPane,oneCaster,paneDepth} from './glass-shadow.js';
@@ -83,8 +84,9 @@ function rearPanel(S,lenses,side) {
 }
 
 function fascia(lenses,screen) {
-  const S=new Shell();
-  if (screen?.index) wipers(S,screen);
+  const S=new Shell(),wipers=screen?.index?createWipers(screen,M):null;
+  // First in the batch: they are moved in place there.
+  if (wipers) wipers.bind(wipers.draw(S,0));
   for (const side of [-1,1]) {
     const strip=(points,m,front=false)=>{
       const face=points.map(([x,y,z])=>[x*side,y,z]);
@@ -102,6 +104,7 @@ function fascia(lenses,screen) {
   }
   const mesh=colouredMesh(S,new THREE.MeshStandardMaterial({vertexColors:true,metalness:.32,roughness:.32}));
   mesh.name='Fascia inserts';
+  mesh.wipers=wipers;
   return mesh;
 }
 
@@ -158,37 +161,6 @@ function coverColours(g,name) {
   const tint=new THREE.Color(HIDE[name] ?? 0x5e1a1d),n=g.attributes.position.count,rgb=new Uint8Array(n*3);
   for (let i=0;i<n;i++) {rgb[i*3]=Math.round(tint.r*255);rgb[i*3+1]=Math.round(tint.g*255);rgb[i*3+2]=Math.round(tint.b*255);}
   g.setAttribute('color',new THREE.BufferAttribute(rgb,3,true));
-}
-
-/** Two slim blades asleep along the foot of the glass, one behind the other, each on its arm. */
-function wipers(S,glass) {
-  const P=glass.attributes.position,I=glass.index;
-  const height=(x,z)=>{ // of the glass over a point
-    let best=null;
-    for (let t=0;t<I.count;t+=3) {
-      const [a,b,c]=[I.getX(t),I.getX(t+1),I.getX(t+2)],ax=P.getX(a),az=P.getZ(a),bx=P.getX(b)-ax,bz=P.getZ(b)-az,cx=P.getX(c)-ax,cz=P.getZ(c)-az,d=bx*cz-cx*bz;
-      if (Math.abs(d)<1e-10) continue;
-      const u=((x-ax)*cz-cx*(z-az))/d,v=(bx*(z-az)-(x-ax)*bz)/d;
-      if (u<-1e-4 || v<-1e-4 || u+v>1.0002) continue;
-      const y=P.getY(a)+u*(P.getY(b)-P.getY(a))+v*(P.getY(c)-P.getY(a));
-      if (best===null || y>best) best=y;
-    }
-    return best;
-  };
-  const foot=x=>{for (let z=1.62;z>1;z-=.01) if (height(x,z)!==null) return z;return null;};
-  const on=(x,z,lift)=>{
-    const y=height(x,z) ?? height(x*.97,z-.04),dx=((height(x+.03,z) ?? y)-(height(x-.03,z) ?? y))/.06,dz=((height(x,z+.02) ?? y)-(height(x,z-.03) ?? y))/.05,l=Math.hypot(1,dx,dz),n=[-dx/l,1/l,-dz/l];
-    return [x+n[0]*lift,y+n[1]*lift,z+n[2]*lift,...n];
-  };
-  for (const [a,b,pivot,back] of [[.56,-.05,.3,.05],[.02,-.55,-.24,.082]]) {
-    const at=t=>{const x=a+(b-a)*t,z=foot(x);return z===null?null:[x,z-back];},blade=[];
-    for (let k=0;k<=6;k++) {const p=at(k/6);if (p && height(...p)!==null) blade.push(on(...p,.008));}
-    if (blade.length<4) continue;
-    bar(S,blade,.012,.012,M.rubber);
-    const mid=blade[blade.length>>1],hinge=on(pivot,(foot(pivot) ?? 1.4)-.012,.012);
-    bar(S,[hinge,on((pivot+mid[0])/2,(hinge[2]+mid[2])/2,.02),on(mid[0],mid[2],.019)],.014,.008,M.black);
-    pod(S,[hinge[0],hinge[1]+.002,hinge[2]],[.018,.012,.018],M.black,{n:8,rows:4});
-  }
 }
 
 const BLUR=(()=>{ // radial streaks of a turning wheel
@@ -258,7 +230,8 @@ export function createPlayerCar(scene,assets) {
   const lamps={brake:[],head:[],reverse:[]},levels={brake:0,head:0,reverse:0,day:0};
   let inside=false,display=null,ready=false,steeringWheel=null,wheelAxis=null;
   let gloves=null,trim=[],hands=true,glass=null,frontPlate=null;
-  const uGlow={value:0},uDay={value:0};
+  const uGlow={value:0},uDay={value:0},uWipe={value:new THREE.Vector4()},uArms={value:[0,1,2,3].map(()=>new THREE.Vector4())};
+  let wipers=null,trims=null;
   function showCabin() {
     if (gloves) gloves.visible=inside && hands;
     for (const o of trim) o.visible=inside;
@@ -359,10 +332,11 @@ export function createPlayerCar(scene,assets) {
         if (reflect) {
           Object.assign(s.uniforms,localUniforms);
           s.uniforms.uRain=env.uRain;
+          if (glass) {s.uniforms.uWipe=uWipe;s.uniforms.uArms=uArms;}
           s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying mat3 vFacing;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFacing=mat3(modelMatrix);');
-          s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${MIRROR_PARS}${STREET_MIRROR}${DROPS}`)
+          s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${MIRROR_PARS}${STREET_MIRROR}${DROPS}${glass?WIPED:''}`)
             .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>\n${glass?PANE_MIRROR:LACQUER}`)
-            .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${DROPS_ON}`);
+            .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>\n${dropsOn(glass)}`);
           if (/^Paint 2/i.test(m.name)) s.fragmentShader=s.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\n${TWILL}`);
         }
         if (hide) s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>\n${NAP}`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>\n${hideOf(hide)}`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>\n${hide===3?'':'normal=normalize(mix(normal,nonPerturbedNormal,napOn));'}`);
@@ -393,7 +367,7 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
           .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-soilFilm;\n#endif')
           .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>\nif (dot(uWear,uWear)>1e-6) wearSurface(vWearAt,vec2(vWearAt.z/${front0.toFixed(2)},vWearAt.x/.98),vec4(uWear.xyz*${glass?'1.':'.42'},uWear.w),${glass},diffuseColor.rgb,roughnessFactor,metalnessFactor);\n${soiled?SOIL_FRAGMENT:''}`);
       };
-      m.customProgramCacheKey=()=>'player-car-10'+(glass?'g':hide?`h${hide}`:reflect?/^Paint 2/i.test(m.name)?'c':'p':soiled?'i':lamps.brake.includes(m)?'s':'');
+      m.customProgramCacheKey=()=>'player-car-11'+(glass?'g':hide?`h${hide}`:reflect?/^Paint 2/i.test(m.name)?'c':'p':soiled?'i':lamps.brake.includes(m)?'s':'');
     };
     const gather=(filter,matrix,into,name,shadow=true)=>{
       const by=new Map();
@@ -432,6 +406,8 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
     steering?.traverse(o=>steerSet.add(o));
     body.remove(stand);
     const guides=new Shell(),pane=source.getObjectByName('BodyWindshield'),screen=pane?.isMesh?bakedGeometry(pane,new THREE.Matrix4().multiplyMatrices(base,pane.matrixWorld)):null,inserts=fascia(guides,screen);
+    trims=inserts;wipers=inserts.wipers;
+    wipers?.arms.forEach((a,i)=>{uArms.value[i*2].set(a.hx,a.hz,a.start,a.sweep);uArms.value[i*2+1].x=a.flat;});
     screen?.dispose();body.position.y=LOWER;
     worn(inserts.material,false);owned.push(inserts.geometry,inserts.material);body.add(inserts);
     frontPlate=frontPlateOf();body.add(frontPlate);
@@ -516,6 +492,11 @@ ${reflect?'':'if (uGlow>0.) {vec3 to=uDash-vWearAt,lit=diffuseColor.rgb*(1.-.85*
       uSoil.value=soilAfter(uSoil.value,s,dt,wet);
       for (const m of tyres) m.roughness=.86-.42*wet;
       if (glass) glass.roughness=.05+.06*env.uRain.value;
+      if (wipers) {
+        wipers.update(dt,Math.max(env.weather.localRain,env.weather.localSnow*.7),trims.geometry,occupied);
+        const {at,round,on,wet:drops}=wipers.state;
+        uWipe.value.set(at,round,on,drops);
+      }
       group.position.set(s.x,s.y,s.z);
       group.quaternion.set(s.qx,s.qy,s.qz,s.qw);
       s.wheels.forEach((w,i)=>{
