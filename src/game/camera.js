@@ -25,32 +25,52 @@ export function clearFraction(world,a,b,radius=.3,minimum=.06) {
   return t<1?Math.max(minimum,t-radius/length):1;
 }
 
+/** Where a + t*(dx,dy,dz) enters the box (0..1), or 1 when it misses. */
+function boxFraction(x,y,z,dx,dy,dz,x0,x1,y0,y1,z0,z1) {
+  const ix=1/(dx || 1e-10),iy=1/(dy || 1e-10),iz=1/(dz || 1e-10);
+  const ax=(x0-x)*ix,bx=(x1-x)*ix,ay=(y0-y)*iy,by=(y1-y)*iy,az=(z0-z)*iz,bz=(z1-z)*iz;
+  const enter=Math.max(Math.min(ax,bx),Math.min(ay,by),Math.min(az,bz),0);
+  return enter<1 && enter<=Math.min(Math.max(ax,bx),Math.max(ay,by),Math.max(az,bz))?enter:1;
+}
+
 // Clip the boom against a traffic body's oriented bounds, expanded by the lens radius.
 // Fleet origins are between axles, sometimes several metres from the box centre.
-// eased: from someone who may lean against the body, nearer to it than the lens is wide: then that is the gap to
-// keep, not a reason to pull the lens into their head. A body they are inside of (its box is not its shape) does not count.
-export function trafficFraction(a,b,bodies,lens,eased=false) {
+export function trafficFraction(a,b,bodies,radius) {
   let free=1;
   if (!bodies) return free;
   for (const o of bodies) {
     if (o.fleet?.hidden || !o.width || !o.length) continue;
-    const c=Math.cos(o.yaw),s=Math.sin(o.yaw),dx=a.x-o.x,dz=a.z-o.z,vx=b.x-a.x,vz=b.z-a.z;
-    const end=o.spec?.end ?? -o.length/2,front=o.spec?.front ?? o.length/2;
-    const x=c*dx-s*dz,z=s*dx+c*dz,tall=o.spec?.tall ?? o.height ?? 1.6;
-    let radius=lens;
-    if (eased) {
-      const gap=Math.max(Math.abs(x)-o.width/2,end-z,z-front,o.y-a.y,a.y-o.y-tall)-.005;
-      if (gap<=0) continue;
-      radius=Math.min(lens,gap);
-    }
-    const w=o.width/2+radius;
-    const ix=1/(c*vx-s*vz || 1e-10),iz=1/(s*vx+c*vz || 1e-10),iy=1/(b.y-a.y || 1e-10);
-    const x0=(-w-x)*ix,x1=(w-x)*ix,z0=(end-radius-z)*iz,z1=(front+radius-z)*iz;
-    const y0=(o.y-a.y-radius)*iy,y1=(o.y-a.y+tall+radius)*iy;
-    const enter=Math.max(Math.min(x0,x1),Math.min(z0,z1),Math.min(y0,y1),0);
-    if (enter<free && enter<=Math.min(Math.max(x0,x1),Math.max(z0,z1),Math.max(y0,y1))) free=enter;
+    const c=Math.cos(o.yaw),s=Math.sin(o.yaw),dx=a.x-o.x,dz=a.z-o.z,vx=b.x-a.x,vz=b.z-a.z,w=o.width/2+radius;
+    free=Math.min(free,boxFraction(c*dx-s*dz,a.y-o.y,s*dx+c*dz,c*vx-s*vz,b.y-a.y,s*vx+c*vz,
+      -w,w,-radius,(o.spec?.tall ?? o.height ?? 1.6)+radius,(o.spec?.end ?? -o.length/2)-radius,(o.spec?.front ?? o.length/2)+radius));
   }
   return free;
+}
+
+// On foot and behind the drone. `wall` is what stands in the way now and stands still: it stops the lens at once, as a building
+// does; `now` is the same for what moves. `soon` is what will be in the way within AHEAD seconds as things move past each other (vx, vz: the player's own way):
+// the lens is to be out of its way before it comes, or every car that passes behind someone at the kerb would yank it in.
+// Someone may lean against a body, nearer to it than the lens is wide: then that is the gap to keep, not a reason to pull the lens
+// into their head. A body they are inside of (its box is not its shape: a bonnet, a pickup's bed) does not count.
+const AHEAD=.9,STILL=.5,way={wall:1,now:1,soon:1,passing:false};
+export function besideFraction(a,b,bodies,lens,vx=0,vz=0) {
+  way.wall=way.now=way.soon=1;way.passing=false;
+  if (!bodies) return way;
+  for (const o of bodies) {
+    if (o.fleet?.hidden || !o.width || !o.length) continue;
+    const c=Math.cos(o.yaw),s=Math.sin(o.yaw),ax=a.x-o.x,az=a.z-o.z,bx=b.x-a.x,bz=b.z-a.z;
+    const x=c*ax-s*az,y=a.y-o.y,z=s*ax+c*az,dx=c*bx-s*bz,dy=b.y-a.y,dz=s*bx+c*bz;
+    const w=o.width/2,tall=o.spec?.tall ?? o.height ?? 1.6,end=o.spec?.end ?? -o.length/2,front=o.spec?.front ?? o.length/2;
+    const gap=Math.max(Math.abs(x)-w,end-z,z-front,-y,y-tall)-.005;
+    if (gap<=0) continue;
+    const r=Math.min(lens,gap),moves=(o.vx || 0)**2+(o.vz || 0)**2>STILL*STILL;
+    const at=boxFraction(x,y,z,dx,dy,dz,-w-r,w+r,-r,tall+r,end-r,front+r);
+    if (moves) way.now=Math.min(way.now,at);else way.wall=Math.min(way.wall,at);
+    const rx=((o.vx || 0)-vx)*AHEAD,rz=((o.vz || 0)-vz)*AHEAD,mx=c*rx-s*rz,mz=s*rx+c*rz;
+    const f=boxFraction(x,y,z,dx,dy,dz,Math.min(0,mx)-w-r,Math.max(0,mx)+w+r,-r,tall+r,Math.min(0,mz)+end-r,Math.max(0,mz)+front+r);
+    if (f<way.soon) {way.soon=f;way.passing=moves;}
+  }
+  return way;
 }
 
 // A narrow trunk can fit between every corner ray. Intersect the lens
@@ -210,8 +230,20 @@ export function createCameraRig(camera,world) {
     const narrow=1-smoothstep(.55,1.3,camera.aspect);
     fov=damp(fov,clamp(baseFov+cabinZoom+(cock?10:6)+narrow*(cock?12:6)+7*smoothstep(10,62,s.speed),54,96),4,dt);
   }
-  // On foot and in the air vehicles stop the lens as walls do: inside one there is nothing but the edges of its pillars and trim,
-  // since a body is only drawn from outside.
+  // On foot and in the air vehicles keep the lens out as walls do: inside one there is nothing but the edges of its pillars and
+  // trim, since a body is only drawn from outside. How much of the boom what is passing leaves: in and out without a jerk, and
+  // held a while, so that steady traffic does not make it breathe with every car.
+  const berth={goal:1,at:1,v:0,hold:0,fresh:true};
+  function giveWay(dt,near,least) {
+    const free=Math.max(near.soon,least);
+    if (free<=berth.goal+.02) {berth.goal=Math.min(free,berth.goal);if (free<1) berth.hold=near.passing?1.7:.4;}
+    else if ((berth.hold-=dt)<0) berth.goal=damp(berth.goal,free,2,dt);
+    if (berth.fresh) {berth.fresh=false;berth.v=0;return berth.at=berth.goal;}
+    // Critically damped: its fastest is the way to go times rate/e a second. Quicker when the player turned into what is already there.
+    const rate=berth.goal>=berth.at?3.5:near.now<berth.at?9:6.5,x=berth.at-berth.goal,t=(berth.v+rate*x)*dt,k=Math.exp(-rate*dt);
+    berth.v=(berth.v-rate*t)*k;
+    return berth.at=Math.min(1,berth.goal+(x+t)*k);
+  }
   function walk(dt,walker,bodies) {
     const w=walker.state;
     aim=damp(aim,w.aiming?1:0,14,dt);
@@ -228,12 +260,14 @@ export function createCameraRig(camera,world) {
       const side=lerp(lerp(.42,.6,aim),.12,swimK),height=lerp(lerp(1.56,1.54,aim),sw?.sub?1.25:1.75,swimK),reach=lerp(lerp(2.9,1.75,aim),3.7,swimK)*zoom;
       pivot.set(w.x,ySmooth+height,w.z);
       want.set(pivot.x-cy*side,pivot.y,pivot.z+sy*side);
-      const sideFree=Math.min(clearFraction(world,pivot,want,.2),trafficFraction(pivot,want,bodies,.28,true));
+      const sideFree=Math.min(clearFraction(world,pivot,want,.2),besideFraction(pivot,want,bodies,.28).wall);
       pivot.lerp(want,sideFree);
       want.set(pivot.x-sy*cp*reach,pivot.y+sp*reach,pivot.z-cy*cp*reach);
-      const free=Math.min(clearFraction(world,pivot,want,.24),trafficFraction(pivot,want,bodies,.27,true));
+      const near=besideFraction(pivot,want,bodies,.27,w.vx,w.vz),free=Math.min(clearFraction(world,pivot,want,.24),near.wall);
+      // What passes does not push the view into the head: that is for what stays.
+      const room=giveWay(dt,near,Math.min(1,.62/reach));
       boom=free<boom?free:damp(boom,free,5,dt); // in at once, out slowly
-      pos.lerpVectors(pivot,want,boom);
+      pos.lerpVectors(pivot,want,Math.min(boom,room));
       if (sw && !sw.sub && pos.y<w.waterY+.28) pos.y=w.waterY+.28;
       else if (sw?.sub && pos.y>w.waterY-.18 && sw.under>.5) pos.y=w.waterY-.18;
       close=boom*reach<.55;
@@ -254,9 +288,10 @@ export function createCameraRig(camera,world) {
     const reach=flyReach=damp(flyReach ?? goal,goal,5,dt);
     pivot.set(d.x,d.y+.25,d.z);
     want.set(d.x-Math.sin(look.yaw)*cp*reach,d.y+.5+Math.sin(p)*reach,d.z-Math.cos(look.yaw)*cp*reach);
-    const free=Math.min(clearFraction(world,pivot,want,.3),trafficFraction(pivot,want,bodies,.3,true));
+    const near=besideFraction(pivot,want,bodies,.3,d.vx,d.vz),free=Math.min(clearFraction(world,pivot,want,.3),near.wall);
+    const room=giveWay(dt,near,Math.min(1,.9/reach));
     boom=free<boom?free:damp(boom,free,3,dt);
-    pos.lerpVectors(pivot,want,boom);
+    pos.lerpVectors(pivot,want,Math.min(boom,room));
     orient(look.yaw,p*.92-.02);
     fov=damp(fov,baseFov+4+9*smoothstep(15,65,Math.hypot(d.vx,d.vy,d.vz)),3,dt);
   }
@@ -325,7 +360,7 @@ export function createCameraRig(camera,world) {
     set fov(v) {baseFov=v;},
     /** How much of every shake is felt, 0 to 1. */
     set shaking(v) {shaking=clamp(v,0,1);},
-    snap() {blend=1;ySmooth=null;boom=1;flyReach=null;},
+    snap() {blend=1;ySmooth=null;boom=1;flyReach=null;Object.assign(berth,{goal:1,at:1,hold:0,fresh:true});},
     get blending() {return blend<1;},
   };
 }

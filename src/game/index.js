@@ -405,11 +405,13 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     for (let k=0;k<30;k++) rig.update(1/30,{vehicle:h,walker,drone,input:{},bodies:aroundLens()});
     rig.snap();
   }
-  /** The vehicles the lens could end up in, on foot or behind the drone; the driven car has asked for its own. */
+  /** The vehicles the lens could end up in, on foot or behind the drone (the driven car has asked for its own). In the traffic's own list, good until it is asked again. */
   function aroundLens() {
-    if (mode==='drive') return null;
+    if (mode==='drive' || zombies) return null;
     const s=mode==='walk'?walker.state:drone.state;
-    return actors.near(s.x,s.z,rig.reach+10,{without:'player'}).filter(b=>b.holder==='land');
+    const list=traffic.near(s.x,s.z,rig.reach+10);
+    for (const b of garage.bodies()) list.push(b);
+    return list;
   }
   /** Move the active body to the nearest road point. */
   function travel(x,z) {
