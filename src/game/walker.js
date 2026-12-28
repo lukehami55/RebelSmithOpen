@@ -6,11 +6,12 @@ import {surfaceOf} from './physics/surfaces.js';
 import {cadenceOf} from './character/pose.js';
 import {discHull,topOf} from './core/hull.js';
 
-export const WALK=2.0,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.42,GRAVITY=15.5,JUMP=5.2;
+export const WALK=1.75,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.42,GRAVITY=15.5,JUMP=5.2;
+const START=15,STOP=18;
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
 export function createWalker(world) {
-  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,pushed:0,lag:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
+  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,short:1,pushed:0,lag:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
   let floorY=0,smoothY=0,lastHalf=0,rocky=false;
 
   const ground=(x,z,y)=>(world.floorAt ?? world.groundAt)(x,z,y);
@@ -61,7 +62,12 @@ export function createWalker(world) {
     // Foot cadence from distance, so feet match the ground.
     s.speed=Math.hypot(s.vx,s.vz);
     const travel=Math.hypot(s.x-x0,s.z-z0);
-    if (s.grounded && dt>0) s.phase+=cadenceOf(Math.min(s.speed,travel/dt))*dt;
+    // Up and down stairs and steep ground the steps are shorter, and quicker for it; and going sideways with the eyes on the aim.
+    if (s.grounded && travel>.002) {
+      const aside=s.aiming?Math.abs((s.vx*Math.cos(yaw)-s.vz*Math.sin(yaw))/Math.max(.1,s.speed)):0;
+      s.short=damp(s.short,1/(1+.6*clamp(Math.abs(s.y-y0)/travel-.15,0,.6)+.5*aside),6,dt);
+    }
+    if (s.grounded && dt>0) s.phase+=cadenceOf(Math.min(s.speed,travel/dt))/s.short*dt;
     const half=Math.floor(s.phase*2);
     if (half!==lastHalf && s.grounded && s.speed>.4) s.steps++;
     lastHalf=half;
@@ -116,7 +122,11 @@ export function createWalker(world) {
     // Right of +z is -x.
     const thick=1-.6*(s.brush ?? 0),wx=(fx*my-fz*mx)*top*swim*thick*(my<-.1?.8:1),wz=(fz*my+fx*mx)*top*swim*thick*(my<-.1?.8:1);
     const rate=s.grounded?(l>.05?10:13):s.diving?0:2.2;
-    s.vx=damp(s.vx,wx,rate,dt);s.vz=damp(s.vz,wz,rate,dt);
+    let ax=damp(s.vx,wx,rate,dt)-s.vx,az=damp(s.vz,wz,rate,dt)-s.vz;
+    // A body has weight: a third of a second from standing to a jog, and as long to stop or turn about.
+    const over=Math.hypot(ax,az)/((l>.05?START:STOP)*dt);
+    if (s.grounded && over>1) {ax/=over;az/=over;}
+    s.vx+=ax;s.vz+=az;
     s.queued=input.jump && first?.14:Math.max(0,s.queued-dt);
     s.coyote=s.grounded?.1:Math.max(0,s.coyote-dt);
     if (s.queued>0 && s.coyote>0) {
