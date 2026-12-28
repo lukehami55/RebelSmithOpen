@@ -24,6 +24,11 @@ test('two tiles build a wall that crosses their border once',()=>{
   assert.ok(Math.abs(len([0,0,256,256])+len([256,0,512,256])-60)<.4);
 });
 
+test('the rim of a basin is the basin\'s own',()=>{
+  const tile=tileOf([0,0,256,256],[wall([[20,20],[60,20]])],{surfaceAt:(x,z)=>z>21 && z<30?'water':'sidewalk'});
+  assert.equal(standingWalls(tile,field).length,0);
+});
+
 test('a corner parts a wall, a bend does not',()=>{
   assert.equal(legs([[0,0],[10,0],[10,10]]).length,2);
   assert.equal(legs([[0,0],[10,0],[20,3]]).length,1);

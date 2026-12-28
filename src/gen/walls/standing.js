@@ -48,7 +48,9 @@ export function standingWalls(tile,field) {
   const {vectors,padded,surfaceAt}=tile,out=[];
   if (!vectors.walls?.length) return out;
   const at=groundsOf(vectors),held=(tile.yardWalls ?? []).flatMap(w=>w.line),open=q=>
-    q.x>padded[0]+2 && q.z>padded[1]+2 && q.x<padded[2]-2 && q.z<padded[3]-2 && !NEVER.test(surfaceAt(q.x,q.z) ?? '') && !(tile.buildingDistance?.(q.x,q.z)<.25) && !held.some(h=>(h.x-q.x)**2+(h.z-q.z)**2<4);
+    q.x>padded[0]+2 && q.z>padded[1]+2 && q.x<padded[2]-2 && q.z<padded[3]-2 && !NEVER.test(surfaceAt(q.x,q.z) ?? '') && !(tile.buildingDistance?.(q.x,q.z)<.25) && !held.some(h=>(h.x-q.x)**2+(h.z-q.z)**2<4) &&
+    // A basin has a rim of its own.
+    ![-1.6,-.8,.8,1.6].some(o=>surfaceAt(q.x+q.nx*o,q.z+q.nz*o)==='water');
   for (const f of vectors.walls) {
     if (!overlaps(f.box,padded)) continue;
     const m=f.points[f.points.length>>1],look=lookOf(f,at(...m),tile.origin);

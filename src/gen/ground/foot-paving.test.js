@@ -40,6 +40,12 @@ test('red paving is brick, a plaza mapped as laid stones is pavers where it is g
   assert.deepEqual(grey.map(l=>l.finish),['pavers-grey']);
 });
 
+test('brick runs into the rounded corner where two brick walks meet',()=>{
+  const lines=[[[150,100],[250,100]],[[200,60],[200,140]]].map((points,i)=>({kind:'walk',half:1.5,whole:points,points,path:{id:i,cls:'footway',surface:'bricks',points,box:[150,60,250,140]}})),{tile,given}=site(()=>PALE,{lines});
+  const walk=clip.union(given.walk,clip.fillet(clip.union(...lines.map(l=>clip.corridor(l.points,l.half))),2.6)),out=footPaving(tile,{...given,walk}),here=region(190,90,210,110);
+  assert.ok(area(clip.subtract(clip.intersect(out.walk,here),...out.laid.map(l=>l.region)))<.02);
+});
+
 test('two tiles lay the same floor across their seam',()=>{
   const look=(x,z)=>z<90?BRICK:PALE,a=site(look,{padded:[-184,-64,136,320]}),b=site(look,{padded:[24,-64,344,320]}),seam=region(72,2,88,198),l=footPaving(a.tile,a.given),r=footPaving(b.tile,b.given);
   const differ=(p,q)=>area(clip.subtract(clip.intersect(p,seam),q))+area(clip.subtract(clip.intersect(q,seam),p));

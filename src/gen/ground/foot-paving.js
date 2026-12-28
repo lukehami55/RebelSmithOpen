@@ -137,7 +137,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[]}) {
   for (const finish of ['brick','pavers']) {
     const parts=[...walks[finish],...floors[finish]].filter(r=>r.length);
     if (!parts.length) continue;
-    const region=clip.dropSmall(clip.subtract(clip.intersect(whole,clip.union(...parts)),used),.4);
+    const region=clip.dropSmall(clip.subtract(clip.intersect(whole,clip.fillet(clip.union(...parts),2.7)),used),.4);
     if (region.length) {laid.push({finish:finish==='pavers'?'pavers-grey':finish,region});used=clip.union(used,region);}
   }
   return {walk:whole,laid};

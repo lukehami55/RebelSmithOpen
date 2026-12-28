@@ -14,7 +14,7 @@ import {lettering} from '../buildings/signs.js';
 import {plain} from '../brands/names.js';
 
 const GAP=31,APART=23,LIT=24;                      // metres: lamp to lamp along a walk, lamp to lamp of any walk, no lamp of ours this near a mapped one
-const ON={on:['ground','hard','sidewalk','gravel'],soft:0},OFF={on:['ground','hard','gravel']};
+const OFF={on:['ground','hard','gravel']};           // beside the walk, never on it
 const RUN=/\b(administration|old main|main building|student (union|center)|memorial union|city hall|town hall|village hall|court ?house|capitol|county (building|government center)|medical center|hospital)\b/i;
 const BOARDS=[[.018,.03,.06],[.02,.045,.03],[.075,.012,.02],[.022,.022,.024]],PAINT=[FINISH.metal,0];
 
@@ -62,9 +62,9 @@ export function campusFurniture(put,sink) {
     if (!d.first) continue;
     const {x,z,nx,nz,b,ground}=d,ux=-nz,uz=nx,yaw=Math.atan2(nx,nz),spot=(u,o)=>[x+ux*u+nx*o,z+uz*u+nz*o];
     const name=plain(b.name ?? ''),side=dice(x,z,31)<.5?1:-1;
-    if (name && ground.kind!=='park') for (const [u,o] of [[2.6,6.5],[-2.6,6.5],[3,4.6],[-3,4.6],[3.4,9]]) {
+    if (name && ground.kind!=='park') for (const [u,o] of [[2.6,6.5],[-2.6,6.5],[3,4.6],[-3,4.6],[3.4,9],[-3.4,9],[4.6,6],[-4.6,6],[6,4],[-6,4]]) {
       const s=spot(u*side,o);
-      if (put.fits('sign.hall',...s,yaw)) {board(put,sink,s,yaw,name,hashString(ground.id));break;}
+      if (put.fits('sign.hall',...s,yaw,OFF)) {board(put,sink,s,yaw,name,hashString(ground.id));break;}
     }
     if (RUN.test(b.name ?? '') || /^(townhall|city_hall|courthouse|capitol)$/.test(b.kind)) flags(put,sink,spot,side);
     if (!mapped('bicycle_parking',x,z,45) && dice(x,z,37)<(ground.kind==='college'?.85:.5)) for (const [u,o] of [[5.4,2],[-5.4,2],[7.5,2],[-7.5,2],[5.4,3.4],[-5.4,3.4]]) {
