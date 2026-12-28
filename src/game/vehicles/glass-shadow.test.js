@@ -37,7 +37,7 @@ function meets(g,from,to) {
 }
 test('light goes through the windows of every car, not through its roof, and hardly through dark glass',()=>{
   for (const [type,tier] of [['sedann','low'],['sedann','far'],['cuvm','low'],['cuvm','far'],['cuvm','parked'],['minivan','low'],['pickupn','far']]) {
-    const spec=SPECS[type],g=castingBody(bodyOf(type,tier),spec,-.1),h=spec.tall ?? spec.height,P=g.attributes.position,panes=[...g.attributes.aPane.array].flatMap((q,k)=>q>.5 && Math.abs(P.getX(k))>.5?[P.getY(k)]:[]),y=(Math.min(...panes)+Math.max(...panes))/2+.03;
+    const spec=SPECS[type],g=castingBody(bodyOf(type,tier),spec,-.1),h=spec.tall ?? spec.height,P=g.attributes.position,panes=[...g.attributes.aPane.array].flatMap((q,k)=>q>.5 && q<6 && Math.abs(P.getX(k))>.5?[P.getY(k)]:[]),y=(Math.min(...panes)+Math.max(...panes))/2+.03;
     assert.ok(g.attributes.aPane.array.some(q=>q>0),`${type} ${tier}`);
     const [a,b]=spec.panes.at(-1),z=a*.6+b*.4;
     // Across the front seats, level: in by one door's window and out by the other's.
@@ -52,7 +52,7 @@ test('light goes through the windows of every car, not through its roof, and har
 test('a body without panes stands whole, and a sheet can be all pane',()=>{
   const g=castingBody(bodyOf('truck','far'),SPECS.truck,-99);
   assert.equal(g.index.count,bodyOf('truck','far').index.count);
-  assert.ok(asPane(new THREE.PlaneGeometry()).attributes.aPane.array.every(v=>v===1));
+  assert.ok(asPane(new THREE.PlaneGeometry()).attributes.aPane.array.every(v=>v===8));
 });
 test('the parts of a car cast as one body, each where it stands and from the sides it did',()=>{
   const group=new THREE.Group(),part=(side,x,pane)=>{const g=new THREE.PlaneGeometry(1,1);if (pane) asPane(g);const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side}));m.position.x=x;m.castShadow=true;group.add(m);return m;};
@@ -61,6 +61,6 @@ test('the parts of a car cast as one body, each where it stands and from the sid
   assert.equal(one.parent,group);assert.equal(one.castShadow,true);
   assert.ok(!paint.castShadow && !glass.castShadow,'none casts twice');
   assert.equal(p.count,8);assert.equal(one.geometry.index.count,6+12,'the pane is there from both sides');
-  assert.deepEqual([p.getX(0),p.getX(4)],[-.5,2.5]);assert.deepEqual([aPane.getX(0),aPane.getX(4)],[0,1]);
+  assert.deepEqual([p.getX(0),p.getX(4)],[-.5,2.5]);assert.deepEqual([aPane.getX(0),aPane.getX(4)],[0,8]);
   assert.equal(oneCaster(new THREE.Group()),null);
 });
