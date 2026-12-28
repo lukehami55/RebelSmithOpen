@@ -7,11 +7,11 @@ import {cadenceOf} from './character/pose.js';
 import {discHull,topOf} from './core/hull.js';
 
 export const WALK=1.75,JOG=4.1,SPRINT=6.6,AIM=1.7,RADIUS=.3,HEIGHT=1.8,STEP_UP=.42,GRAVITY=15.5,JUMP=5.2;
-const START=15,STOP=18;
+const START=11,STOP=18,CLIMB=.36,ASIDE=.72;
 const hit={depth:0,nx:0,nz:0,px:0,pz:0};
 
 export function createWalker(world) {
-  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,short:1,pushed:0,lag:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
+  const s={x:0,y:0,z:0,vx:0,vy:0,vz:0,grounded:true,airTime:0,sprinting:false,aiming:false,phase:0,time:0,landing:0,surface:'ground',steps:0,landed:0,coyote:0,queued:0,speed:0,short:1,pushed:0,lag:0,stairs:0,tread:0,riser:9,fit:0,swimming:false,wade:0,splash:0,waterY:0,recovered:0};
   let floorY=0,smoothY=0,lastHalf=0,rocky=false;
 
   const ground=(x,z,y)=>(world.floorAt ?? world.groundAt)(x,z,y);
@@ -65,7 +65,10 @@ export function createWalker(world) {
     // Up and down stairs and steep ground the steps are shorter, and quicker for it; and going sideways with the eyes on the aim.
     if (s.grounded && travel>.002) {
       const aside=s.aiming?Math.abs((s.vx*Math.cos(yaw)-s.vz*Math.sin(yaw))/Math.max(.1,s.speed)):0;
-      s.short=damp(s.short,1/(1+.6*clamp(Math.abs(s.y-y0)/travel-.15,0,.6)+.5*aside),6,dt);
+      let short=1/(1+.6*clamp(Math.abs(s.y-y0)/travel-.15,0,.6)+.85*aside);
+      // On a stair a step is a tread, or two in haste.
+      if (s.stairs>.3) {const v=Math.max(.3,travel/dt),n=v/s.tread>4?2:1;short=clamp(2*n*s.tread*(1+clamp(s.fit*1.5,-.25,.25))*cadenceOf(v)/v,.3,1.2);}
+      s.short=damp(s.short,short,s.stairs>.3?12:6,dt);
     }
     if (s.grounded && dt>0) s.phase+=cadenceOf(Math.min(s.speed,travel/dt))/s.short*dt;
     const half=Math.floor(s.phase*2);
@@ -114,8 +117,10 @@ export function createWalker(world) {
     const l=Math.hypot(mx,my);
     if (l>1) {mx/=l;my/=l;}
     s.aiming=!!input.aim;
+    // Sideways with the eyes on the aim one shuffles, slower than one walks ahead.
+    if (s.aiming) mx*=ASIDE;
     s.sprinting=!!input.sprint && my>.2 && !s.aiming;
-    const top=s.aiming?AIM:s.sprinting?SPRINT:input.walk?WALK:JOG,swim=walker.external?s.factor ?? 1:s.swimming?.42:1-.45*s.wade;
+    const top=s.aiming?AIM:s.sprinting?SPRINT:input.walk?WALK:JOG,swim=walker.external?s.factor ?? 1:s.swimming?.42:(1-.45*s.wade)*(1-(1-CLIMB)*s.stairs);
     // A tall shrub or a hedge holds one back.
     if (first) s.brush=world.solids?.brush?.(s.x,s.z,s.y) ?? 0;
     const fx=Math.sin(yaw),fz=Math.cos(yaw);
@@ -191,6 +196,8 @@ export function createWalker(world) {
       if (drop>.55) {s.grounded=false;s.vy=0;s.airTime=0;} else {
         // Glide up and down steps instead of snapping.
         const rate=f.y>s.y?18:22;
+        climb(f.y,Math.hypot(s.x-bx,s.z-bz),near);
+        s.stairs=damp(s.stairs,s.tread && s.riser<s.tread*1.7?1:0,s.tread?14:6,dt);
         s.y=damp(s.y,f.y,rate,dt);
         if (Math.abs(s.y-f.y)>.3) s.y=f.y+Math.sign(s.y-f.y)*.3;
         s.vy=0;
@@ -206,6 +213,17 @@ export function createWalker(world) {
       s.y=f.y;s.vy=0;s.grounded=true;s.airTime=0;
       if (impact>6) {s.vx*=.55;s.vz*=.55;}
     }
+  }
+  /** A riser passed: is it one of a stair, and how far to the next? */
+  function climb(y,went,near) {
+    s.riser+=went;
+    const d=y-floorY,v=Math.hypot(s.vx,s.vz),since=s.riser;floorY=y;
+    if (s.riser>.75) s.tread=0;
+    if (Math.abs(d)<.08 || Math.abs(d)>.45 || v<.1) return;
+    const {ny,nx,nz,surface}=floor;let next=s.tread;
+    for (let a=.08,was=y;a<.7;a+=.04) {const f=floorAt(s.x+s.vx/v*a,s.z+s.vz/v*a,y+.1,near);if (!f) break;if ((f.y-was)*d>0 && Math.abs(f.y-was)>.08) {next=a-.02;break;}was=f.y;}
+    s.tread=s.tread && since>.15?since:next;s.riser=0;
+    Object.assign(floor,{y,ny,nx,nz,surface});
   }
   /** Wading slows; past the chest the water carries. Returns true while swimming. */
   function water(dt,f) {

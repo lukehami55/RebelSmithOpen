@@ -27,9 +27,12 @@ export function paceAt(v,out=mixed) {
   if (i===2) k=smoothstep(.05,.9,k);
   out.k=k;out.duty=lerp(a.duty,b.duty,k);out.time=lerp(a.time,b.time,k);
   // Slower than any of them the steps come slower too; between brisk and jogging a walker's quicken.
+  out.s=0;
   if (v<LADDER[0].v) out.time=a.time*Math.min(2.4,(a.v/Math.max(.02,v))**.42);
   return out;
 }
+/** Let a pace be that much (0..1) the one of a stair, up or down. */
+export function climbing(m,much,up) {m.s=much;m.c=up?KEYS.up:KEYS.down;m.duty=lerp(m.duty,m.c.duty,much);return m;}
 /** The leg, hip to ankle, that the lengths below are for. */
 export const LEG=.878;
 /** Metres covered by two steps, and cycles a second, at a speed. */
@@ -59,11 +62,12 @@ const sampled={L:new Float64Array(CHANNELS.length),R:new Float64Array(CHANNELS.l
 function sample(m,u,out) {
   wave[0]=1;
   for (let h=1;h<=WAVES;h++) {wave[h*2-1]=Math.cos(TAU*h*u);wave[h*2]=Math.sin(TAU*h*u);}
-  const A=m.a.w,B=m.b.w,k=m.k;
+  const A=m.a.w,B=m.b.w,k=m.k,s=m.s,S=s?m.c.w:null;
   for (let c=0,i=0;c<CHANNELS.length;c++) {
-    let a=0,b=0;
-    for (let h=0;h<PER;h++,i++) {a+=A[i]*wave[h];if (k) b+=B[i]*wave[h];}
-    out[c]=k?a+(b-a)*k:a;
+    let a=0,b=0,o=0;
+    for (let h=0;h<PER;h++,i++) {a+=A[i]*wave[h];if (k) b+=B[i]*wave[h];if (s) o+=S[i]*wave[h];}
+    if (k) a+=(b-a)*k;
+    out[c]=s?a+(o-a)*s:a;
   }
   return out;
 }
@@ -85,7 +89,7 @@ export function strider(p) {
   const i=n=>p.index.get(n),leg=p.offset[i('shinL')].length()+p.offset[i('footL')].length(),size=leg/.823;
   // The sole, from the ankle, in the foot's own axes: under the heel and under the ball.
   const sole=side=>{const f=p.at[i('foot'+side)],t=p.at[i('toe'+side)];return {heel:new Vector3(0,-f.y,-.05*size),ball:new Vector3(t.x-f.x,-f.y,t.z-f.z),toe:new Vector3().subVectors(t,f),h:t.y};};
-  const soles={L:sole('L'),R:sole('R')},at={L:new Vector3(),R:new Vector3()},foot={L:new Quaternion(),R:new Quaternion()},down={L:0,R:0};
+  const soles={L:sole('L'),R:sole('R')},at={L:new Vector3(),R:new Vector3()},foot={L:new Quaternion(),R:new Quaternion()},down={L:0,R:0},land={L:new Vector3(),R:new Vector3()};
   const e0=new Vector3(),e1=new Vector3(),turn=new Quaternion(),own=new Float64Array(CHANNELS.length);
   const bones={hips:i('hips'),spine:i('spine'),chest:i('chest'),neck:i('neck'),head:i('head')},thigh={L:i('thighL'),R:i('thighR')};
   /** The pitch of a planted foot from the recorded one: flat until the heel truly rises. */
@@ -113,7 +117,7 @@ export function strider(p) {
   function spots(key) {
     let o=place.get(key);
     if (o) return o;
-    const m={a:key,b:key,k:0},travel=key.duty*key.stride*leg,seen=[];let x=0;
+    const m={a:key,b:key,k:0,s:0},travel=key.duty*key.stride*leg,seen=[];let x=0;
     for (let s=.02;s<1;s+=.02) {
       const c=sample(m,s*key.duty,own),w=2*TAU*s*key.duty;
       planted('L',s,pitch(c[C.foot],s),0,0,travel,.1,v0,turn);
@@ -129,10 +133,10 @@ export function strider(p) {
     o={z,x:x/seen.length+p.offset[thigh.L].x-.024*size,h};
     place.set(key,o);return o;
   }
-  const mix3=(a,b,k,w)=>lerp(a[0],b[0],k)+lerp(a[1],b[1],k)*Math.cos(w)+lerp(a[2],b[2],k)*Math.sin(w);
+  const mix=(m,of)=>{const a=lerp(of(spots(m.a)),of(spots(m.b)),m.k);return m.s?lerp(a,of(spots(m.c)),m.s):a;};
   /** Height of the hips over the ground, and how far back of the recorded path they are, at u. */
-  const height=(m,u)=>mix3(spots(m.a).h,spots(m.b).h,m.k,2*TAU*u);
-  const behind=(m,u)=>{const a=spots(m.a).z,b=spots(m.b).z;return mix3(a,b,m.k,2*TAU*u)-lerp(a[0],b[0],m.k);};
+  const height=(m,u)=>{const cs=Math.cos(2*TAU*u),sn=Math.sin(2*TAU*u);return mix(m,o=>o.h[0]+o.h[1]*cs+o.h[2]*sn);};
+  const behind=(m,u)=>{const cs=Math.cos(2*TAU*u),sn=Math.sin(2*TAU*u);return mix(m,o=>o.z[1]*cs+o.z[2]*sn);};
   const v0=new Vector3();
   function put(b,world) { // local turn from a wanted one in the figure's space
     const a=p.parent[b];
@@ -162,12 +166,15 @@ export function strider(p) {
     }
   }
   return {
-    leg,at,foot,down,
-    pose(m,u,stride,style=PLAIN,dir=0,armsFree=true,pelvis=dir) {
+    leg,at,foot,down,land,
+    /** grade: how steeply the ground rises that way; the feet are put along it, level, and the hips over the line of it; rise: that line where the figure is. */
+    pose(m,u,stride,style=PLAIN,dir=0,armsFree=true,pelvis=dir,grade=0,rise=0) {
       p.reset();
       body(m,u,style,pelvis,armsFree);p.solve();
-      const a=spots(m.a),b=spots(m.b),travel=m.duty*stride,z0=lerp(a.z[0],b.z[0],m.k),x=Math.max(lerp(.03,.052,smoothstep(.35,.55,m.duty))*size,lerp(a.x,b.x,m.k))+style.wide,cs=Math.cos(dir),sn=Math.sin(dir),toes=style.toes,roll=Math.max(.25,Math.cos(dir*1.15));
-      let sink=0;
+      const travel=m.duty*stride,z0=mix(m,o=>o.z[0]),x=Math.max(lerp(.03,.052,smoothstep(.35,.55,m.duty))*size,mix(m,o=>o.x))+style.wide,cs=Math.cos(dir),sn=Math.sin(dir),toes=style.toes,roll=Math.max(.25,Math.cos(dir*1.15));
+      // Sideways people shuffle: one foot stays ahead, the other comes up to it and does not cross.
+      const wide=.21*size*sn*sn*(m.duty>.5?1:0),slim=1-.8*sn*sn;
+      let sink=0;p.root.y+=rise;for (const side of SIDES) p.wp[thigh[side]].y+=rise;
       for (const side of SIDES) {
         const k=side==='L'?1:-1,t=fract(u+(k>0?0:.5)),c=sampled[side],to=foot[side],out=at[side],hip=p.wp[thigh[side]];
         // The step is laid along the way the figure goes, the hips where they are.
@@ -179,11 +186,14 @@ export function strider(p) {
           const c1=sample(m,m.duty,own),a1=pitch(c1[C.foot],1)*roll,f1=a1-c1[C.foot]*roll;
           planted(side,1,a1,x,z0,travel,toes,e0,turn);e0.sub(ankleAt(m,m.duty,k,style,c1,v0));
           const c0=sample(m,0,own),a0=pitch(c0[C.foot],0)*roll,f0=a0-c0[C.foot]*roll;
-          planted(side,0,a0,x,z0,travel,toes,e1,turn);e1.sub(ankleAt(m,0,k,style,c0,v0));
+          planted(side,0,0,x,z0,travel,toes,e1,turn);
+          // Where it will lie, flat.
+          {const px=e1.x*slim,pz=e1.z+k*wide*Math.sign(sn);land[side].set(px*cs+pz*sn,0,pz*cs-px*sn);}planted(side,0,a0,x,z0,travel,toes,e1,turn);e1.sub(ankleAt(m,0,k,style,c0,v0));
           ankleAt(m,t,k,style,c,out).addScaledVector(e0,1-w).addScaledVector(e1,w);
           to.setFromAxisAngle(Y,k*toes).multiply(up.setFromAxisAngle(X,c[C.foot]*roll+f1*(1-w)+f0*w));
         }
-        if (dir) {const px=out.x,pz=out.z;out.x=px*cs+pz*sn;out.z=pz*cs-px*sn;to.premultiply(q.setFromAxisAngle(Y,pelvis));}
+        out.y+=rise+grade*(out.z+(dir?k*wide*Math.sign(sn):0));
+        if (dir) {const px=out.x*slim,pz=out.z+k*wide*Math.sign(sn);out.x=px*cs+pz*sn;out.z=pz*cs-px*sn;to.premultiply(q.setFromAxisAngle(Y,pelvis));}
         // A leg that bears is never quite straight, a runner's least of all.
         const bears=m.duty<.5?.991:.998,s=on?0:(t-m.duty)/(1-m.duty),L=leg*lerp(bears,.9985,smoothstep(0,.2,Math.min(s,1-s))),far=L*L-(out.x-hip.x)**2-(out.z-hip.z)**2;
         sink+=(on?1:1-.9*smoothstep(0,.3,Math.min(s,1-s)))*Math.exp((hip.y-out.y-Math.sqrt(Math.max(0,far)))/SOFT);
@@ -214,7 +224,7 @@ export function strider(p) {
 /** Get a gait ready for one skeleton: {stride, pose(u)}. u 0..1, the left heel lands at 0. */
 export function gaitFor(poser,style) {
   const g={...PLAIN,...style},legs=poser.legs,key=KEYS[g.from],stride=g.stride*legs.leg/.823;
-  const m=g.from==='run'?{...paceAt(g.speed,{})}:{a:key,b:key,k:0,duty:g.duty,time:key.time};
+  const m=g.from==='run'?{...paceAt(g.speed,{})}:{a:key,b:key,k:0,s:0,duty:g.duty,time:key.time};
   if (g.from==='run') m.duty=g.duty;
   return {stride,name:g,pose(u) {legs.pose(m,u,stride,g);}};
 }
