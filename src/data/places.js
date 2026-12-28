@@ -24,6 +24,17 @@ export function readPlaces(tiles,bounds,origin,wanted=null) {
   return [...out.values()].sort((a,b)=>b.confidence-a.confidence || (a.id<b.id?-1:1));
 }
 
+/** Independent positions for shop names. They cannot create a business. */
+export function readShopPoints(tiles,bounds,origin) {
+  const out=[];
+  for (const tile of tiles) for (const f of tile.poi ?? []) {
+    if (f.type!==1 || !f.tags.name || !reaches(f,bounds,origin,1)) continue;
+    const [x,z]=toWorld(f.geom[0][0],f.geom[0][1],origin);
+    if (within([x,z],bounds)) out.push({name:f.tags.name,x,z});
+  }
+  return out;
+}
+
 /** [{id,number,street,unit,x,z}] */
 export function readAddresses(tiles,bounds,origin) {
   const out=new Map();

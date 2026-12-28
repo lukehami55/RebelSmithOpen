@@ -23,6 +23,7 @@ import {mappedForm,SIDE} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
+import {confirmShops} from './confirmed-shops.js';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
 import {fold,sameBusiness,signText,unfit} from '../brands/names.js';
 import {stationRoofs} from './stations.js';
@@ -285,6 +286,7 @@ export function planBuildings(tile) {
     if (note) notes.push(note);
   }
   const plans=records.map(r=>made.get(r) ?? planOne(r,tile,ctx,records,owned,notes)).filter(Boolean);
+  confirmShops(plans,tile.vectors.places,tile.vectors.shopPoints);
   const covers=coversOf(plans,tile);
   const result={buildings:plans,frontage:plans.map(frontage),byId:new Map(plans.map(p=>[p.id,p])),covers};
   for (const p of plans) strip(p);

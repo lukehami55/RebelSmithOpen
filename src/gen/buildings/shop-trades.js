@@ -95,9 +95,19 @@ export function fillShops(p,e,bays,held) {
     bays.forEach((b,i)=>{const q=Math.abs((b.s0+b.s1)/2-s);if (free(i) && q<near) {near=q;to=i;}});
     if (to>=0) {out.set(to,t);shown.add(t.text);}
   }
+  // A named entrance agreed on by both maps can replace a guessed
+  // trade, never a tenant assigned by the ordinary projection.
+  for (const t of p.confirmed ?? []) {
+    if (t.edge!==e.i || shown.has(t.text)) continue;
+    const s=(t.x-e.b[0])*e.rx+(t.z-e.b[1])*e.rz;
+    const i=bays.findIndex(b=>s>=b.s0 && s<b.s1);
+    if (i<0 || !free(i)) continue;
+    out.set(i,t);
+    shown.add(t.text);
+  }
   if (!inRow(p) || p.biz?.fuel) return out;
   const known=(p.biz?.tenants ?? []).map(t=>t.text ?? ''),names=tradesOf(`${p.id} ${e.i}`,bays.map(b=>b.s1-b.s0),
-    {year:yearOf(p),biome:p.f?.region?.biome,main:p.kind==='mainstreet' || p.kind==='tower' || p.kind==='midrise' || p.kind==='office',taken:known});
+    {year:yearOf(p),biome:p.f?.region?.biome,main:p.kind==='mainstreet' || p.kind==='tower' || p.kind==='midrise' || p.kind==='office',taken:p.confirmed?[...known,...shown]:known});
   bays.forEach((b,i)=>{if (free(i) && names[i]) out.set(i,names[i]);});
   return out;
 }
