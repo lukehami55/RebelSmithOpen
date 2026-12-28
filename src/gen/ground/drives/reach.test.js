@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planDrives} from './plan.js';
-import {drivewayStalls} from '../parking.js';
+import {drivewayStalls,walkLines} from '../parking.js';
 import {Outline} from './apron.js';
 import {corridor,union} from '../clip.js';
 import {project,samples} from '../../../core/line.js';
@@ -34,4 +34,13 @@ test('a car on a drive keeps its mirrors off walls and walks, moves over for the
   const count=clear=>{let n=0,moved=0;for (let k=0;k<400;k++) for (const s of drivewayStalls([drive(k,k*31.7)],(x,z)=>Math.abs(x-k*31.7)<1.8 && z>0,null,(x,z)=>clear(x-k*31.7,z))) {n++;moved+=Math.abs(s.x-k*31.7)>.01;for (const r of [-1.05,1.05]) for (const f of [-2.3,0,2.5]) assert.ok(clear(s.x-k*31.7+r,s.z+f));}return [n,moved];};
   const [free]=count(()=>true),[beside,moved]=count(x=>x<.93),[none]=count(x=>x<.2);
   assert.ok(free>150);assert.equal(beside,free,'a wall .93 m from the middle: moved over');assert.equal(moved,beside);assert.equal(none,0);
+});
+test('no car in a drive stands over the walk along the street, though the asphalt runs through it',()=>{
+  // Drives of 14 m from the house at z=0; the walk's middle lies at `at` metres, 1.5 m wide.
+  const drives=Array.from({length:200},(_,i)=>({home:true,id:`h${i}`,kind:'house',house:3,x:i*20,z:0,points:[[i*20,0],[i*20,14]]})),onDrive=(x,z)=>z>0 && z<14 && Math.abs(x-Math.round(x/20)*20)<1.5;
+  const cars=at=>{const onWalk=walkLines([{kind:'walk',half:.75,points:[[-50,at],[4050,at]]},{kind:'band',half:9,points:[[-50,5],[4050,5]]}]);return drivewayStalls(drives,onDrive,null,(x,z)=>!onWalk(x,z));};
+  for (const at of [5,6.6,7.4,9,12]) for (const c of cars(at)) assert.ok(Math.abs(c.z-at)>2.3+.75,`walk ${at}, car ${c.z}`);
+  assert.equal(cars(5).filter(c=>c.z<6).length,0,'no room before this walk');
+  assert.ok(cars(6.9).length>60,'closer to the house there is room');
+  assert.ok(cars(30).length>cars(6.9).length);
 });

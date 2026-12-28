@@ -200,6 +200,14 @@ function bodyFor(random,long,mix) {
 /** Share of homes with none, one, two, three cars in the drive at night, nearly half of them gone by day (fleet.js HERE): a narrow drive, a wide one. */
 const OUT=[[.26,.48,.26],[.26,.38,.29,.07]];
 const lengthOf=points=>points.reduce((n,p,i)=>i?n+Math.hypot(p[0]-points[i-1][0],p[1]-points[i-1][1]):0,0);
+/** Is a point on a walk along a street? The drive's own paving runs through the walk, so what lies on the ground does not say. lines: tile.walkPlan.lines. */
+export function walkLines(lines) {
+  const walks=(lines ?? []).filter(l=>l.kind==='walk' && l.points.length>1).map(l=>{
+    const xs=l.points.map(p=>p[0]),zs=l.points.map(p=>p[1]),h=l.half;
+    return {l,h,box:[Math.min(...xs)-h,Math.min(...zs)-h,Math.max(...xs)+h,Math.max(...zs)+h]};
+  });
+  return (x,z)=>walks.some(({l,h,box})=>x>box[0] && x<box[2] && z>box[1] && z<box[3] && project(l.points,x,z).distance<h);
+}
 /** The cars on the drives, clear of the door. drives: tile.drivePlan.drives. */
 export function drivewayStalls(drives,onDrive,origin=null,clear=onDrive) {
   const out=[],homes=new Set();
@@ -212,13 +220,17 @@ export function drivewayStalls(drives,onDrive,origin=null,clear=onDrive) {
     for (let k=0;k<cars;k++) {
       const jitter=random(),row=wide?k>>1:k,lane=wide?(k&1?-first:first):0;
       // Off the wall by a walker's width, on the first straight stretch.
-      const s=(d.kind==='garage'?3.9:3.4)+jitter*1.1+row*6.3;
-      if (row && s+2.8>length) continue;
-      const p=pointAt(d.points,s),way=random()<.12?1:-1;
-      // All of it on the drive, its mirrors clear of walls and walks: a hand's breadth to a side if that helps.
-      const at=(f,r)=>[p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r],o=[0,-.15,.15,-.3,.3,-.5,.5].map(v=>lane+v).find(v=>[2.5,0,-2.3].every(f=>[-1,1].every(r=>(!f || onDrive(...at(f,v+r*.85))) && clear(...at(f,v+r*1.05)))));
-      if (o===undefined) continue;
-      const [x,z]=at(0,o);
+      const near=(d.kind==='garage'?3.9:3.4)+row*6.3,way=random()<.12?1:-1;
+      // All of it on the drive, its mirrors clear of walls and of the walk along the street: a hand's breadth to a side, or closer to the house, if that helps.
+      let spot=null;
+      for (const s of [near+jitter*1.1,near]) {
+        if (spot || row && s+2.8>length) continue;
+        const p=pointAt(d.points,s),at=(f,r)=>[p.x+p.dx*f-p.dz*r,p.z+p.dz*f+p.dx*r];
+        const o=[0,-.15,.15,-.3,.3,-.5,.5].map(v=>lane+v).find(v=>[2.5,1.25,0,-1.2,-2.3].every(f=>[-1,1].every(r=>(!(Math.abs(f)>2) || onDrive(...at(f,v+r*.85))) && clear(...at(f,v+r*1.05)))));
+        if (o!==undefined) spot={p,at:at(0,o)};
+      }
+      if (!spot) continue;
+      const {p,at:[x,z]}=spot;
       out.push({x,z,fx:p.dx*way,fz:p.dz*way,occupancy:1});
     }
   }
