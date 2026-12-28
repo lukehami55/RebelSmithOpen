@@ -248,9 +248,24 @@ function archAcross(pts,box,a,step,flat,likely) {
   let t0=lo+side(-1)*B,t1=lo+(side(1)+1)*B;
   const snap=(v,w)=>Math.abs(v-w)<2.6?w:v;
   t0=snap(t0,lo);t1=snap(t1,hi);q0=snap(q0,box[b]);q1=snap(q1,box[b+2]);
+  const mid=pts.filter(p=>p[b]>q0+D*.5 && p[b]<q1-D*.5),put=(l,r)=>{const f=curved(mid,a,l,r,flat,likely);return f && {rect:a?[q0,l,q1,r]:[l,q0,r,q1],along:b,...f};};
+  const whole=put(t0,t1);
+  if (whole) return whole;
+  // A low roof beside the hall falls so gently that it was taken for the foot of the arch: cut such shelves off.
+  const foot=Math.min(...h.filter(Number.isFinite))+Math.max(1.2,(peak-Math.min(...h.filter(Number.isFinite)))*.22),shelf=(t,d)=>{const l=[t];for (let k=Math.floor((t-lo)/B+(d>0?.5:-.5));l.length<7 && h[k]<foot;k+=d) l.push(lo+(k+(d>0?1:0))*B);return l;};
+  let best2=null;
+  for (const l of shelf(t0,1)) for (const r of shelf(t1,-1)) {
+    if (l===t0 && r===t1 || r-l<13) continue;
+    const f=put(l,r);
+    if (f && f.top-f.eave>(r-l)*.12 && !(f.miss>=best2?.miss)) best2=f;
+  }
+  return best2;
+}
+/** The cross-section from t0 to t1 as an arch {eave, top, miss}, or null where it is flat, lopsided or a gable. */
+function curved(pts,a,t0,t1,flat,likely) {
   const W=t1-t0,n=11;
   if (W<13 || W>90) return null;
-  const y=profile(pts.filter(p=>p[b]>q0+D*.5 && p[b]<q1-D*.5),a,t0,t1,n,.5).map((v,i,l)=>Number.isFinite(v)?v:(l[i-1]+l[i+1])/2),x=y.map((_,i)=>(i+.5)/n*2-1),rise=y[n>>1]-(y[0]+y[n-1])/2;
+  const y=profile(pts,a,t0,t1,n,.5).map((v,i,l)=>Number.isFinite(v)?v:(l[i-1]+l[i+1])/2),x=y.map((_,i)=>(i+.5)/n*2-1),rise=y[n>>1]-(y[0]+y[n-1])/2;
   if (!y.every(Number.isFinite) || rise<Math.max(flat?1.5:1.1,W*(flat?.055:.044))) return null;
   for (let i=0;i<n>>1;i++) if (Math.abs(y[i]-y[n-1-i])>rise*.24+.45) return null;
   // Least squares of height on a curve: miss of an arch against the miss of a gable. A parapet may stand at either edge.
@@ -259,7 +274,7 @@ function archAcross(pts,box,a,step,flat,likely) {
     return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-Y[i])**2,0)/m1)};
   },arch=[fit(t=>1-t*t),fit(t=>Math.sqrt(1-t*t))].sort((p,q)=>p.miss-q.miss)[0],gable=fit(t=>1-Math.abs(t));
   if (arch.miss>gable.miss*(likely?1:.72) || arch.miss>rise*.12+.2) return null;
-  return {rect:a?[q0,t0,q1,t1]:[t0,q0,t1,q1],along:b,eave:arch.b,top:arch.b+arch.k,miss:arch.miss/rise};
+  return {eave:arch.b,top:arch.b+arch.k,miss:arch.miss/rise};
 }
 
 /** A tower that stands over a pitched roof, from the cells well above its ridge: {x, z, w, top (over the ground)} or null. */

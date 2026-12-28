@@ -103,6 +103,9 @@ test('an arched roof is told from a gable and a flat one, alone and with low win
   assert.ok(v && v.rest===null && Math.abs(v.top-12)<.8 && Math.abs(v.eave-5)<1.5);
   const winged=survey(70,50,(x,z)=>x>8 && x<62 && z>10 && z<40?arch((z-25)/15,6,7):4),q=vaultOf(winged.obs,winged.reg);
   assert.ok(q && Math.abs(q.rest-4)<.3 && Math.abs((q.rect[2]-q.rect[0])-54)<5 && Math.abs((q.rect[3]-q.rect[1])-30)<5,JSON.stringify(q));
+  // Side wings whose roofs fall a little outward are not the foot of the arch.
+  const sloped=survey(70,44,(x,z)=>z<14?3.4+z*.1:z>40?4:x<10?4.2:arch((z-27)/13,5,9),2),u=vaultOf(sloped.obs,sloped.reg);
+  assert.ok(u && Math.abs(u.top-14)<1 && Math.abs(u.rect[3]-u.rect[1]-26)<5,JSON.stringify(u));
   const m=oneMass(winged.b,winged.reg,winged.obs,13,q);
   assert.ok(m.solids[0].shape==='round' && m.solids.length>1 && Math.abs(m.solids.reduce((s,p)=>s+p.area,0)-3500)<25);
   const low=survey(40,25,(x,z)=>arch((z-12.5)/12.5,10,1.6)),l=vaultOf({...low.obs,flat:false},low.reg);
