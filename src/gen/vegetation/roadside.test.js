@@ -5,7 +5,9 @@ import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
 import {beamsAt} from './wood-edge.js';
 import {planPlanting} from './plan-planting.js';
+import {markFoot} from './ground-marks.js';
 import {FORM_SIZE} from './species.js';
+import {FOOT} from '../../core/lawn-code.js';
 
 const SIZE=80;
 /** What the laser met, by the metre: at(x,z) -> [bare, brush, high, top in decimetres]. */
@@ -74,4 +76,13 @@ test('brush stands where the laser met it, closed and as high as measured, and n
   assert.ok(plan(survey((x)=>x>=100 && x<106?[4,2,3,60]:[5,0,0,0],size),Array.from({length:65},(_,i)=>({x:103,z:i*4,radius:5,height:9}))).length<=none);
   // Every stretch of three metres is closed.
   for (let z=6;z<250;z+=3) assert.ok(brush.some(p=>Math.abs(p.z-z)<3),`open at ${z}`);
+});
+
+test('the grass at the foot of a thicket is marked as never cut, up to the line of the mower',()=>{
+  const size=64,plane=size*size*4,data=new Uint8Array(plane*4);
+  for (let i=0;i<size*size;i++) {data[i*4]=255;data[plane*2+i*4+2]=255;data[plane*2+i*4+3]=i%size<4?230:255;}
+  const tile={origin:{},cover:{size,data,bounds:[0,0,32,32]},verge:{at:(x)=>x<22?{d:x-10,mow:4}:null}},code=(x,z)=>data[plane*2+(Math.floor(z*2)*size+Math.floor(x*2))*4+3];
+  markFoot(tile,[{x:18,z:16,foot:true},{x:1,z:16,foot:true},{x:18,z:30,foot:false}]);
+  assert.equal(code(18,16),FOOT);assert.equal(code(18,30),255);assert.equal(code(1,16),230);
+  assert.ok(code(11,16)===255 && data[(32*size+36)*4+2]>200);
 });

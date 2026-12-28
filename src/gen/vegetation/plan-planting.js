@@ -65,7 +65,9 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
   fenceRow(tile,observations,put);
   thickets(tile,observations,pieces,put);
   if (aridity(tile,tile.bounds)!==false || tile.region.biome==='california') desertFloor(tile,observations,put);
-  return pieces;
+  // Where the grass at the foot of a thicket stands to the hip (ground-marks.js, markFoot) no single tuft stands out of it.
+  const foot=pieces.filter(p=>p.foot),near=foot.length && new Near(foot);
+  return near?pieces.filter(p=>!/^(seedgrass|bunchgrass)$/.test(p.piece) || !near.some(p.x,p.z,(q,d)=>d<3.2)):pieces;
 }
 
 // Bushes that stand free in a yard, by climate; the wild ones of open country.

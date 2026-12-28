@@ -6,6 +6,8 @@
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {gapTo} from '../../world/clearance.js';
+import {FOOT} from '../../core/lawn-code.js';
+import {wander} from '../ground/cover.js';
 
 const MARGIN=4;                 // the cover reaches this far past its tile (gen/ground/index.js)
 const PAD_FADE=.8;              // rings fade out this close to the tile edge, so neighbours always meet
@@ -209,6 +211,26 @@ function verge(tile,data,plane,{size,w,n,cell},site) {
         data[plane+o+1]=Math.max(data[plane+o+1],amount);
         data[o]=Math.round(data[o]*(1-amount/255));
       }
+    }
+  }
+}
+
+/**
+ * The strip at the foot of a thicket (plan-planting.js), two to four metres of grass nobody cuts, from the mower's line to the stems and in under
+ * them: written into the cover as tall growth and as FOOT where the shore channel would name a lawn's owner. The blades read it (grass.js).
+ */
+export function markFoot(tile,planting) {
+  const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;
+  if (data.length<plane*4) return;
+  for (const p of planting) if (p.foot) {
+    const [X,Z]=fixedOf(p.x,p.z,tile.origin),reach=3.4+.8*wander(X*.4,Z*.4);
+    for (let r=Math.max(0,Math.floor((p.z-reach-n)/cell));r<=Math.min(size-1,Math.floor((p.z+reach-n)/cell));r++) for (let k=Math.max(0,Math.floor((p.x-reach-w)/cell));k<=Math.min(size-1,Math.floor((p.x+reach-w)/cell));k++) {
+      const o=(r*size+k)*4,c=o+plane*2,x=w+(k+.5)*cell,z=n+(r+.5)*cell;
+      if (data[c+3]!==255 || data[c+2]<140 || data[plane*3+o+3]>127 || data[o]+data[o+1]+data[o+2]+data[o+3]<110 || Math.hypot(x-p.x,z-p.z)>reach) continue;
+      const side=tile.verge?.at(x,z);
+      if (side && side.d+(side.mow<.5?0:wander(...fixedOf(x,z,tile.origin)))<side.mow) continue;
+      for (const [q,share] of [[0,.9],[1,.55],[3,.7]]) {const v=Math.round(data[o+q]*share);data[o+q]-=v;data[o+2]+=v;}
+      data[c+3]=FOOT;
     }
   }
 }

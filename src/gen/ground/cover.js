@@ -620,8 +620,8 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const width=grassy || turf && seen?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      // (verge.js says how far; the line it leaves wanders, and what stands behind it runs together in drifts.)
-      const mow=seen?.mow ?? 2.5,cut=(1-ramp(d+(seen?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+1.2))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      // (verge.js says how far, or that it never comes; the line it leaves wanders, and what stands behind it runs together in drifts.)
+      const mow=seen?.mow ?? 2.5,never=mow<.5,cut=(1-ramp(d+(seen && !never?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+(never?.4:1.2)))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
       put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
     }
     // Salt, grit and the plough: what grows next to the paving is thin and pale, half of it straw.
