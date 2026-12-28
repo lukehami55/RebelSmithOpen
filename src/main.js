@@ -722,6 +722,7 @@ function draw() {
   focus.copy(camera.position);
   const g=world.groundAt(focus.x,focus.z);
   if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
+  sky.stand(g?camera.position.y-g.y:Infinity);
   localSky?.update(focus);
   sun.update(focus,forward,world.castersDirty,instancer.changed);
   world.castersDirty=instancer.changed=false;

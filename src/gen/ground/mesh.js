@@ -302,26 +302,50 @@ export function mergePackets(list) {
   return out;
 }
 
-/** Vertical skirt below a region's outline, hiding sub-centimetre seams. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false,step=cell}={}) {
-  const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
-  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
-    const a=ring[i],b=ring[(i+1)%ring.length];
-    const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
-    const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;
-    if (l<.01 || rim && !outer) continue;
-    const steps=Math.max(1,Math.ceil(l/(outer?step:cell))),nx=(bz-az)/l,nz=-(bx-ax)/l;
-    for (let k=0;k<steps;k++) {
-      // Plain numbers, not a pair spread into each call (s4).
-      const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
-      const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
-      position.push(px,yp,pz,qx,yq,qz,qx,yq-down,qz,px,yp-down,pz);
+/**
+ * The face that closes a tile from below along its border: hung from the edges its meshes have there, corner by corner. Worked out from the
+ * outline instead, it had other corners than the mesh, and between the two lay a slit wherever the ground bends.
+ */
+export function rimPacket(packets,bounds,depth,material=packets[0]?.material) {
+  const position=[],normal=[],index=[],sides=[[0,bounds[0],-1,0],[2,bounds[1],0,-1],[0,bounds[2],1,0],[2,bounds[3],0,1]];
+  for (const {position:p,index:q} of packets) {
+    const on=new Uint8Array(p.length/3);
+    for (let v=0;v<on.length;v++) for (let k=0;k<4;k++) if (Math.abs(p[v*3+sides[k][0]]-sides[k][1])<.002) on[v]|=1<<k;
+    for (let t=0;t<q.length;t++) {
+      const a=q[t],b=q[t%3===2?t-2:t+1],both=on[a]&on[b];
+      if (!both) continue;
+      const [,,nx,nz]=sides[31-Math.clz32(both)],[ax,ay,az,bx,by,bz]=[p[a*3],p[a*3+1],p[a*3+2],p[b*3],p[b*3+1],p[b*3+2]],o=position.length/3;
+      // (An upright piece in the border's own plane, or one that ends in a corner of the tile.)
+      if ((bz-az)*nx-(bx-ax)*nz>-.002) continue;
+      position.push(ax,ay,az,ax,ay-depth,az,bx,by-depth,bz,bx,by,bz);
       for (let m=0;m<4;m++) normal.push(nx,.4,nz);
       index.push(o,o+1,o+2,o,o+2,o+3);
     }
   }
-  if (!index.length) return null;
-  const n=Int16Array.from(normal,v=>Math.round(v*32767));
-  return {material,position:new Float32Array(position),normal:n,uv:null,color,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',
-    bounds:[bounds[0],-500,bounds[1],bounds[2],9000,bounds[3]]};
+  return index.length?hung(material,position,normal,index,null,bounds):null;
+}
+const hung=(material,position,normal,index,color,bounds)=>({material,position:new Float32Array(position),normal:Int16Array.from(normal,v=>Math.round(v*32767)),uv:null,color,
+  index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:[bounds[0],-500,bounds[1],bounds[2],9000,bounds[3]]});
+
+/** Vertical skirt below a region's outline, hiding sub-centimetre seams, but for the tile's border. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth.
+ * fall {over(x,z), to(x,z,y)}: only where the outline borders what over() says, down to to(): the step from one level of ground to another. */
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway=false,color=null,fall=null}={}) {
+  const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
+  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length];
+    const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
+    const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0);
+    if (l<.01 || outer) continue; // (the border: rimPacket)
+    const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
+    if (fall && !(fall.over((ax+bx)/2+nx*.03,(az+bz)/2+nz*.03))) continue;
+    for (let k=0;k<steps;k++) {
+      // Plain numbers, not a pair spread into each call (s4).
+      const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
+      const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
+      position.push(px,yp,pz,qx,yq,qz,qx,fall?fall.to(qx,qz,yq):yq-depth,qz,px,fall?fall.to(px,pz,yp):yp-depth,pz);
+      for (let m=0;m<4;m++) normal.push(nx,.4,nz);
+      index.push(o,o+1,o+2,o,o+2,o+3);
+    }
+  }
+  return index.length?hung(material,position,normal,index,color,bounds):null;
 }

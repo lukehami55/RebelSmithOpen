@@ -213,11 +213,11 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   let kind=kindOf({name:'fair'}),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0;
   installChunks();
   const v=()=>new THREE.Vector3(),u={map:{value:stand(shown)},before:{value:null},come:{value:1},turn:{value:0},mirror:{value:1},cloudy:{value:photo.white},relief:{value:1},mean:{value:1},day:{value:1},night:{value:0},dusk:{value:0},white:{value:0},sun:{value:v()},moon:{value:v()},zenith:{value:v()},away:{value:v()},toward:{value:v()},ceiling:{value:v()},
-    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
+    contrast:{value:1},thin:{value:0},cover:{value:0},lunar:{value:0},seen:{value:1},held:{value:0},level:{value:1},neutral:{value:0},even:{value:.6},low:{value:0},brim:{value:0},reading:{value:null},wide:{value:TRIAL?wideOf(photo):null},thick:{value:TRIAL?.2:.13},lowAway:{value:v()},lowToward:{value:v()},highAway:{value:v()},highToward:{value:v()}};
   const vertex='varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0);gl_Position=p.xyww;}';
   const make=extra=>new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:u,vertexShader:vertex,fragmentShader:SKY+extra});
   const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),make(/* glsl */`
-    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,neutral,even,brim;
+    varying vec3 vDir;uniform sampler2D reading,wide;uniform float held,level,neutral,even,brim,low;
     void main(){
       vec3 d=normalize(vDir),c=skyColour(d);
       // What the eye sees of the sky, not what it lays on the ground: it is held at one brightness while the light meter opens and closes
@@ -251,6 +251,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       }
       float glow=dot(d,sun),rim=max(fwidth(glow),1e-6);
       c+=toward*15.*smoothstep(.999963-rim,.999963+rim,glow)*smoothstep(-.015,.012,sun.y)*(1.-cover)*seen;
+      // Well below the horizon there is earth, whatever is missing before it: through a slit in the ground one looks into shade, not into the sky.
+      if (low>0.) c=mix(c,mix(away,zenith,.4)*vec3(.085,.072,.056),low*(1.-smoothstep(-.22,-.12,d.y)));
       // Half a level of grain, or a bare sky shows the steps of an 8 bit screen.
       c*=1.+.014*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
       gl_FragColor=vec4(c,1.);
@@ -379,6 +381,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     },
     /** The light meter's reading (a Uniform holding a picture of one point), by which the sky is held. */
     follow(reading) {u.reading=dome.material.uniforms.reading=reading;},
+    /** How high the eye stands above the ground. From the air what is not there yet, or no more, lies in haze as before. */
+    stand(metres) {u.low.value=1-smooth(40,160,metres);},
     /** Everything the hour decides. Cheap enough to call while a slider moves. */
     setHour(next,latitude=lat) {
       sky.hour=env.uHour.value=((next%24)+24)%24;

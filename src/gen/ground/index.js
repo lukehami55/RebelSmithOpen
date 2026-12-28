@@ -43,7 +43,7 @@ import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
 import {buildBase,createField,splineSampler} from './field.js';
 import {levelWalks} from './level-walks.js';
 import {drapeSheet} from '../roads/sheet-drape.js';
-import {meshRegion,mergePackets,shareCorners,skirtPacket,stepped,surfacePacket} from './mesh.js';
+import {meshRegion,mergePackets,rimPacket,shareCorners,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
@@ -70,6 +70,7 @@ import {buildYardWalls} from '../walls/build.js';
 import {planRock,standUp,buildRock} from '../rock/index.js';
 import {talusOf} from '../rock/talus.js';
 import {endAtRim} from './cliff-walks.js';
+import {insideRing} from '../../world/clearance.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 // How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
@@ -362,7 +363,9 @@ export function* groundSteps(tile) {
   const all=[...pieces.flatMap(q=>[q.rim,...q.parts.flat()]),...flatPieces],shared=shareCorners(all.map(q=>q.region));
   all.forEach((q,k)=>{q.region=shared[k];});
   yield;
+  const outlines=spanned.map(clip.fromRing),drop={over:(x,z)=>outlines.reduce((v,ring)=>insideRing(ring,x,z)?!v:v,false),to:(x,z,y)=>structures.below(x,z,y)-.03};
   for (const {region,material,cell,level,rim:{region:local},parts} of pieces) {
+    const laid=[];
     for (const [k,part] of parts.entries()) {
       if (!part.length) continue;
       const packet=partsPacket(part,piece=>{
@@ -374,11 +377,14 @@ export function* groundSteps(tile) {
       if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
       push(packet);
+      if (packet) laid.push(packet);
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
+    // Beside and before a deck the ground falls away beneath it: that step has a face of its own.
+    if (parts.length>1) for (const {region:piece} of parts[0]) push(skirtPacket(piece,bounds,cell,material,field,{roadway:level,fall:drop}));
+    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
-    else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
+    push(rimPacket(laid,bounds,EDGE));
   }
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
@@ -390,7 +396,7 @@ export function* groundSteps(tile) {
   }
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings,tile.origin);
   if (panel) flats.push(panel);
-  if (flats.length) push(mergePackets(flats));
+  if (flats.length) {push(rimPacket(flats,bounds,EDGE,'ground'));push(mergePackets(flats));}
   if (water) meshes.push(...waterMeshes(tile,water,field));
   push(curbPacket(regions.pavement,bounds,field,'curb',(x,z)=>code(x,z)===CODE.water,surfaceAt));
   const height=tile.sight && (yield tile.sight()) || tile.far || tile.rawHeight;

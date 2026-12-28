@@ -52,7 +52,9 @@ export function buildYardWalls(walls,tile,field) {
       for (let k=0;k<m;k++) {
         const a=cut[k],b=cut[k+1],inner=line.filter(q=>q.s>a+.2 && q.s<b-.2).map(q=>q.s),points=[a,...inner,b].map(q=>{
           const p=at(line,q);
-          return {...p,low:field.height(p.x-p.nx*(THICK/2+.12),p.z-p.nz*(THICK/2+.12)),high:field.height(p.x+p.nx*(THICK/2+.12),p.z+p.nz*(THICK/2+.12))};
+          // (Its foot goes beneath the lowest ground about it: where that falls off along the wall, one place says too little.)
+          const foot=Math.min(...[-1.6,-.8,0,.8,1.6].flatMap(u=>[THICK/2+.12,.8].map(o=>field.height(p.x-p.nx*o-p.nz*u,p.z-p.nz*o+p.nx*u))))-FOOT;
+          return {...p,foot,low:field.height(p.x-p.nx*(THICK/2+.12),p.z-p.nz*(THICK/2+.12)),high:field.height(p.x+p.nx*(THICK/2+.12),p.z+p.nz*(THICK/2+.12))};
         });
         // Nearly straight and even between two places: the one between them is not needed.
         for (let i=points.length-2;i>0;i--) {
@@ -87,7 +89,7 @@ export function buildYardWalls(walls,tile,field) {
       if (wall.use==='under' || wall.use==='mapped' && look.chance<.35) rails(list.filter(Boolean),look);
     }
     function bay(points,{spec,tone,seed,wear},before,after,floor) {
-      const b=sink.buf('bldgWall'),trim=sink.buf('bldgTrim'),code=spec.code*256+seed+WORN*wear,base=spec.code===WALL.field?floor:Math.min(...points.map(p=>p.low)),h=THICK/2,y0=p=>p.low-FOOT;
+      const b=sink.buf('bldgWall'),trim=sink.buf('bldgTrim'),code=spec.code*256+seed+WORN*wear,base=spec.code===WALL.field?floor:Math.min(...points.map(p=>p.low)),h=THICK/2,y0=p=>p.foot;
       const front=(p,y)=>-h-spec.lean*Math.max(0,p.top-y),P=(p,o,y)=>[p.x+p.nx*o,y,p.z+p.nz*o];
       // A cast wall's joints lie where its bays meet: three metres of the surface to every bay (shaders/wall.js).
       const s0=points[0].s,s1=points.at(-1).s,pour=Math.round(s0/3.05)*3.05,along=spec.code===WALL.cast?s=>pour+(s-s0)*(s1-s0>2?3.05/(s1-s0):1):s=>s;
@@ -114,7 +116,8 @@ export function buildYardWalls(walls,tile,field) {
       // Its two ends, as far as the next bay does not hide them.
       const p=points[0],q=points.at(-1),l=Math.hypot(q.x-p.x,q.z-p.z) || 1,dx=(q.x-p.x)/l,dz=(q.z-p.z)/l;
       for (const [r,other,sign] of [[p,before,-1],[q,after,1]]) {
-        const from=other===null?y0(r):other;
+        // (Of two bays that lean, the higher one stands further out all the way down.)
+        const from=other===null || spec.lean && r.top>other?y0(r):other;
         if (from>r.top-.02) continue;
         face([F(r,front(r,from),from),F(r,h,from),F(r,h,r.top),F(r,-h,r.top)],[dx*sign,0,dz*sign],v=>(v[0]-r.x)*r.nx+(v[2]-r.z)*r.nz);
         if (spec.cap) {const o=h+spec.cap.proud;flat(trim,[P(r,-o,r.top),P(r,o,r.top),P(r,o,r.top+spec.cap.high),P(r,-o,r.top+spec.cap.high)],[dx*sign,0,dz*sign],spec.code===WALL.field?tone:[.36,.345,.31],[FINISH.concrete,0]);}
@@ -165,7 +168,7 @@ function uneven(points,seed) {
     for (let k=1;k<=m;k++) {
       if (k===m) {out.push(q);break;}
       const t=(k+.35*(hashPoint(Math.round(p.s*50)+k,seed,91)/4294967296-.5))/m,v={};
-      for (const c of ['x','z','nx','nz','low','high','top','s']) v[c]=lerp(p[c],q[c],t);
+      for (const c of ['x','z','nx','nz','low','foot','high','top','s']) v[c]=lerp(p[c],q[c],t);
       v.top+=.13*(hashPoint(Math.round(p.s*50)+k,seed,92)/4294967296-.5);
       out.push(v);
     }

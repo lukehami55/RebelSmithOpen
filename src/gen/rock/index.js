@@ -72,7 +72,10 @@ export function standUp(plan,tile,ground) {
   // As low as its mesh may come here, by the metre: so fine is it where it goes down (ground/mesh.js stepped).
   const under=new Map(),low=(i,j)=>{const key=i*65536+j;let y=under.get(key);if (y===undefined) under.set(key,y=ground(i,j)-plan.drop(i,j));return y;};
   // (Where none of the piece is rock it goes nowhere: a step there is a wall's.)
-  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);if (!plan.drop(x,z) && !plan.drop(i,j) && !plan.drop(i+1,j) && !plan.drop(i,j+1) && !plan.drop(i+1,j+1)) return ground(x,z);return Math.min(ground(x,z)-plan.drop(x,z),low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
+  plan.under=(x,z)=>{const i=Math.floor(x),j=Math.floor(z);if (!plan.drop(x,z) && !plan.drop(i,j) && !plan.drop(i+1,j) && !plan.drop(i,j+1) && !plan.drop(i+1,j+1)) return ground(x,z);
+    // Between corners that all go down the ground is one flat piece, and passes below a hollow slope.
+    const u=i-(i%CELL+CELL)%CELL,v=j-(j%CELL+CELL)%CELL,s=(x-u)/CELL,t=(z-v)/CELL,b=low(u+CELL,v),d=low(u,v+CELL),flat=s+t<1?low(u,v)*(1-s-t)+b*s+d*t:low(u+CELL,v+CELL)*(s+t-1)+b*(1-t)+d*(1-s);
+    return Math.min(ground(x,z)-plan.drop(x,z),flat,low(i,j),low(i+1,j),low(i,j+1),low(i+1,j+1));};
   return plan;
 }
 
@@ -160,7 +163,13 @@ function faces(tile,plan,surface,out) {
   // Under the ground nobody sees it.
   const buried=(x,y,z)=>y<plan.under(x,z)-.7;
   // And wherever a piece of ground goes down with one of its corners, rock takes its place, though the face itself ends before.
-  const wanted=(x,z)=>bare(x,z)>.1 || height(x,z)-plan.under(x,z)>1.2;
+  // The columns of a wide cell can stand on either side of such a place: each looks about as far as the next.
+  const dips=new Map(),dip=(i,j)=>{const key=i*65536+j;let v=dips.get(key);if (v===undefined) dips.set(key,v=plan.drop(i,j)>1.2);return v;};
+  const wanted=(x,z,cell)=>{
+    if (bare(x,z)>.1 || height(x,z)-plan.under(x,z)>1.2) return true;
+    for (let j=Math.ceil(z-cell);j<=z+cell;j++) for (let i=Math.ceil(x-cell);i<=x+cell;i++) if (dip(i,j)) return true;
+    return false;
+  };
   for (let z=n;z<s;z+=CHUNK) for (let x=w;x<e;x+=CHUNK) {
     let any=false;
     for (let j=-2;j<=CHUNK+2 && !any;j+=2) for (let i=-2;i<=CHUNK+2;i+=2) if (bare(x+i,z+j)>0) {any=true;break;}
