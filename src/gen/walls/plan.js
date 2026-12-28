@@ -14,8 +14,8 @@ import {laserGround,laserStep,upright} from './laser.js';
 export const THICK=.3;
 // What tells a wall from a bank: the 1 m survey (data/survey-fine.js) shows a wall as a step whose steepest metre holds four tenths of the whole
 // rise and more, an earth bank as one that holds a third. Read at places whose photographs were looked at. The two-metre lattice does not know.
-const SHARP=.4,STEEP=.6;
-const UPRIGHT=3.3,LEANS=1.8,EDGE=4.5,TALL=3,ASIDE=3; // (see probe)
+const SHARP=.4,STEEP=.6,SHEER=1.5; // (no earth lies at 56 degrees: whatever its share, that is laid up, or rock)
+const UPRIGHT=3.3,LEANS=1.8,EDGE=4.5,TALL=3,ASIDE=3,ENOUGH=1.65; // (see probe)
 const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,SHORT=2.8,HOME=26,SIDE=1.5;
 export const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 const HEAVY=/^(motorway|trunk|primary)/;
@@ -314,11 +314,16 @@ function probe(list,{laser,tile}) {
 function stand(at) {
   const says=q=>q.up===null || q.kind && !(q.kind==='walk' && q.up>=UPRIGHT)?q.lot.on:q.up>=UPRIGHT?q.lot.may:q.lot.on && q.up>=LEANS;
   const on=at.map(says),free=i=>at[i] && !at[i].kind && at[i].up!==null && at[i].lot.may,weak=i=>free(i) && (at[i].up>=LEANS || at[i].vague && at[i].lot.on);
+  // Between proven places the returns need only not deny it.
+  for (let i=0,last=-1;i<at.length;i++) if (on[i]) {
+    if (last>=0 && i-last>1 && i-last<=7 && at.slice(last+1,i).every(q=>q.up>=1.2)) on.fill(true,last+1,i);
+    last=i;
+  }
   // One proven place alone is chance, and so are two of a low step.
   for (let i=0;i<at.length;i++) if (on[i] && !on[i-1]) {
     let k=i,sum=0,sure=false;
     for (;k<at.length && on[k];k++) {sum+=Math.min(1.2,at[k].rise);sure||=at[k].lot.on || at[k].up===null || Boolean(at[k].kind);}
-    if (!sure && (k-i<2 || sum<1.65)) for (let j=i;j<k;j++) on[j]=false;
+    if (!sure && (k-i<2 || sum<ENOUGH)) for (let j=i;j<k;j++) on[j]=false;
     i=k;
   }
   for (let i=0,last=-1;i<at.length;i++) if (on[i]) {
@@ -350,7 +355,8 @@ function settle({use,list,tags},o) {
     lot.sharp=[0,1,2,3,4].map(k=>median(free.map(q=>q.sharp?.[k] ?? (k>2?9:0))));
     // Could a wall stand here at all? Not at a house's own foot, nor by a track.
     lot.may=use==='mapped' || seen.filter(q=>q.front).length*2<seen.length && !hewn(lot,use,rise,origin) && (Boolean(h) || lot.list.some(q=>q.e?.cls!=='track'));
-    lot.on=free.length>1 && !free[0].step && (use==='mapped' || isWall(lot.sharp,use) && lot.may && (h || rise>=1));
+    const sheer=use!=='yard' && lot.sharp[0]>=SHEER && lot.sharp[2]>=.35 && lot.sharp[2]<9 && !kindAt(origin,lot.list[0].x,lot.list[0].z);
+    lot.on=free.length>1 && !free[0].step && (use==='mapped' || (isWall(lot.sharp,use) || sheer) && lot.may && Boolean(h || rise>=1));
     lot.year=year;lot.seed=[fx,fz];lot.rise=lot.list.every(q=>inward(tile.bounds,q)>=EDGE)?mean('rise'):rise;lot.road=lot.list.some(q=>HEAVY.test(q.e?.cls ?? ''));
     for (const q of lot.list) {
       at.push({...q,lot});
