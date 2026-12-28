@@ -57,6 +57,17 @@ test('the passes of the frame are linked first, no more at a time than asked for
   assert.ok(asked.length<=5,'and never looked for again');
 });
 
+test('a program made with the page is asked its first question behind the loading screen too, once',()=>{
+  const program=linked=>({program:{},linked,asked:0,isReady() {return this.linked;},getUniforms() {this.asked++;},getAttributes() {}}),programs=[program(false),program(true)];
+  const renderer={info:{programs},getContext:()=>({}),getRenderTarget:()=>null,setRenderTarget() {},compile() {}};
+  prepareWith({renderer,compileOnly() {}},new THREE.Scene(),new THREE.PerspectiveCamera());
+  for (let k=0;k<4;k++) assert.ok(prepareLoading(3,1e9,95000+k)>0,'one is not linked yet');
+  assert.deepEqual(programs.map(p=>p.asked),[0,1]);
+  programs[0].linked=true;
+  for (let k=0;k<4;k++) prepareLoading(3,1e9,95010+k);
+  assert.deepEqual(programs.map(p=>p.asked),[1,1]);assert.equal(prepareLoading(3,1e9,95020),0);
+});
+
 test('what is about to be shown is ready when its programs are linked and answered and its materials have what they fetch',()=>{
   const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
   const compile=root=>root.traverse(o=>{

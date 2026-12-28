@@ -602,6 +602,7 @@ function warm(now) {
 // while the place is being made, and in every frame once it stands.
 const first=createFirstPicture(world.together,renderer.getContext());
 let piecedAt=0,oncedAt=0,toLink=0,heldBack=0;
+const way={link:0,send:0,card:0,piece:0,grass:0,programs:0}; // for tools: frames each part took once the place stood, and the programs there were then
 function rehearse(now) {
   if (!arriveAt || now-piecedAt<120 || first.busy) return;
   const once=now-oncedAt>3000;
@@ -628,7 +629,7 @@ function piece(once) {
   if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
   let all=true;
   if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most));if (all) oncedAt=performance.now();}
-  else first.piece(()=>view.render(),frameTime*1000);
+  else first.piece(()=>view.render());
   world.castersDirty=true;
   return all;
 }
@@ -639,20 +640,25 @@ function piece(once) {
 function finish(now) {
   if (!warmed) {
     game.fleet.prime?.();prepareWith(view,scene,camera,calm);
-    warmed={at:now,sent:false,once:false,done:false};
+    warmed={at:now,spent:0,sent:false,once:false,done:false,pieces:0};
+    for (const k in way) way[k]=0;
   }
-  // A driver that never reports must not keep the player waiting.
-  const late=now-warmed.at>25000;
+  // A driver that never reports must not keep the player waiting. (Time in which the page was out of sight does not count.)
+  const gone=Math.min(1000,now-warmed.at),late=(warmed.spent+=gone)>25000;
+  warmed.at=now;
   linking=prepareLoading(LINKS*4,12);
   const left=linking+prepareState().waiting;
   toLink=Math.max(toLink,left);
-  if (left && !late) return false;
-  if (!warmed.sent && !(warmed.sent=view.send(8))) return false;
+  if (left && !late) {way.link++;return false;}
+  if (!warmed.sent && !(warmed.sent=view.send(14))) {way.send++;return false;}
   if (!arriveAt) return true;
-  if (first.busy && !late) return false;
-  if ((!warmed.once || world.together.unsent) && !late) {warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  way.programs=renderer.info.programs.length;
+  first.hurried=(warmed.pieces+=gone)>first.LIMIT;
+  if (first.busy && !late) {way.card++;return false;}
+  if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
   lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);
+  way.grass++;
   return warmed.done=!grass.stats.fresh || late;
 }
 // Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
@@ -691,8 +697,10 @@ function updateLoading(now) {
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && (about || elapsed>180);
   // What comes in besides (behind the player, out of sight) goes on doing so: nobody waits for it.
   const stands=modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size;
+  // The model's way down takes its time (ui/model-scene.js): begun a little before all stands, it holds nobody up, and it does not end in a halt.
+  const soon=work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0)>.94;
   const linked=!stands || !warmed?0:toLink?1-(linking+prepareState().waiting)/toLink:1;
-  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:stands && linked===1?(oncedAt>startedAt?.4:0)+first.done*.6:0},nearly:stands,
+  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:stands && linked===1?(oncedAt>startedAt?.4:0)+first.done*.6:0},nearly:stands || soon,
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,anyway:short && world.tiles.size>need.size*.6,
@@ -802,7 +810,7 @@ if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned bac
 early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
-  draw,setHour,env,weather,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,weather,way,firstPicture:first,seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {

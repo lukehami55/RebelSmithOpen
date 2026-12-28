@@ -142,12 +142,15 @@ export function prepareLoading(most,ms=5,now=performance.now()) {
   flying=flying.filter(p=>{
     if (!p.program) return false;
     if (!p.isReady()) return true;
-    p.getUniforms();p.getAttributes();stats.asked++;
+    p.getUniforms();p.getAttributes();stats.asked++;known.add(p);
     return false;
   });
+  // Those made elsewhere (with the page: the light fields' own) are asked as well, once there is nothing else to wait for.
+  if (!flying.length) for (const p of programs) if (!known.has(p)) {known.add(p);flying.push(p);}
   const made=n=>{if (programs.length>n) flying.push(...programs.slice(n));},room=()=>flying.length<most && performance.now()-t0<ms;
   // The frame's own passes first: every place needs them, and nothing in the scene stands for them.
-  if (!link.framed && room()) {const n=programs.length;link.framed=!view.passes?.(most-flying.length);made(n);}
+  // (Sixty rounds are more than there are passes: one whose program were made anew each time would hold the place back.)
+  if (!link.framed && room()) {const n=programs.length;link.rounds=(link.rounds ?? 0)+1;link.framed=!view.passes?.(most-flying.length) || link.rounds>60;made(n);}
   // Unlike in play every material is made ready itself, not one of each kind: what is left over would hold up the first picture.
   if (queue.length && room()) view.compileOnly({traverse(f) {
     while (queue.length && room()) {
