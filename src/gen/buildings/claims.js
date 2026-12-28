@@ -68,6 +68,18 @@ export class Claims {
     return w;
   }
 }
+/** The ground before what a building opened in its walls, for all who place something out of doors (world/clearance.js): the step and the way out of
+ *  every door at the ground, the room a car takes before a garage, and the view of every low window from its sill up. */
+export function groundClaims(space,claims,id,height) {
+  for (const c of claims.wall) {
+    const door=/^(door|patio|garage)$/.test(c.kind);
+    if (!door && !/^(window|bay)$/.test(c.kind)) continue;
+    const ox=-c.rz,oz=c.rx,x=c.x+ox*.5,z=c.z+oz*.5,y0=c.y0-height(x,z),y1=c.y1-height(x,z);
+    if (!space.known(x,z) || y0>(door?1.6:2.2) || y1<.4) continue;
+    const reach=c.kind==='garage'?3:door?1.5+Math.max(0,y0)*1.6:1.1,hv=c.half+(door?.1:0);
+    space.claim(door?'door':'view',{x:c.x+ox*reach/2,z:c.z+oz*reach/2,ux:ox,uz:oz,hu:reach/2,hv},{id,owner:door?id:'',y0:door?-1:Math.max(.3,y0),y1:door?2.4:y1});
+  }
+}
 function spot(kind,F,s,y,w,h) {
   const [x,y0,z]=F(s,y,0),[a,,b]=F(s+1,y,0);
   return {kind,x,z,y0,y1:y0+h,half:w/2,rx:a-x,rz:b-z};

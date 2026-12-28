@@ -12,6 +12,8 @@ import {placeSiteSigns} from '../brands/site-sign.js';
 import {buildSkyways,skywayJoins} from './skyways.js';
 import {pierTop} from '../water/docks.js';
 import {claimedByRanges} from '../ranges/read.js';
+import {spaceOf} from '../../world/clearance.js';
+import {groundClaims} from './claims.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
@@ -38,6 +40,7 @@ function generate(tile) {
       buildBlock(sink,p,tile,ctx,plan);
     } catch (error) {errors.push(`${p.id} ${p.kind}: ${error.stack ?? error}`);}
     const panes=sink.panes;
+    if (tile.stage!==3 && tile.surfaceAt) try {groundClaims(spaceOf(tile),sink.claims,id,tile.height);} catch (error) {errors.push(`${p.id} ground: ${error.stack ?? error}`);}
     sink.own('');
     const structure=structureOf(p,id,material,sink.colliders.slice(first),panes);
     if (structure) structures.push(structure);
