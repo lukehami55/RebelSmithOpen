@@ -163,11 +163,11 @@ export function createShells(world) {
         const D=all.data,S=all.stride,far=(k,a,b)=>(D[(k*3+a)*S]-D[(k*3+b)*S])**2+(D[(k*3+a)*S+1]-D[(k*3+b)*S+1])**2+(D[(k*3+a)*S+2]-D[(k*3+b)*S+2])**2>1.7;
         const long=list.filter((t,k)=>far(k,0,1) || far(k,1,2) || far(k,2,0)),runs=new Set(long),short=gone.filter(t=>!runs.has(t));
         if (short.length) {fallen.push(lift(packet,short));jobs.push({mesh,packet,gone:short,kept:null});}
-        if (long.length) {const r=yield* carving(lift(packet,long),solids,{rims:false,every:250});if (r.inside.count) {fallen.push(r.inside);jobs.push({mesh,packet,gone:long,kept:r.outside,once:Boolean(packet.fade)});}}
+        if (long.length) {const r=yield* carving(lift(packet,long),solids,{rims:false,every:90});if (r.inside.count) {fallen.push(r.inside);jobs.push({mesh,packet,gone:long,kept:r.outside,once:Boolean(packet.fade)});}}
         yield;
         continue;
       }
-      const r=yield* carving(all,solids,{tag:room?all.stride-1:-1,every:250});
+      const r=yield* carving(all,solids,{tag:room?all.stride-1:-1,every:90});
       if (!r.inside.count) {yield;continue;}
       // A scrap of what is kept that no longer reaches past the blow hangs in the air: it goes with the rest.
       if (r.outside.count) {const [kept,loose]=scraps(r.outside,box);r.outside=kept;if (loose) r.inside=join(r.inside,loose);}

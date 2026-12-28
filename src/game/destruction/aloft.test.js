@@ -58,3 +58,14 @@ test('undo puts it back on its floor',()=>{
     assert.ok(most(lying,w.corners())<1e-3 && w.h.aloft.length===n,'as it lay: '+most(lying,w.corners()));
   } finally {openJournal(false);}
 });
+test('dust gathers on it once: what falls again keeps what it had, and it is baked when it has all of it',()=>{
+  const w=make(),worn=i=>Math.abs(w.h.page.data[i*24+19]);
+  w.run(6);
+  const all=w.h.aloft.map(a=>a.i);
+  drop(w);
+  assert.ok(all.every(i=>Math.floor(worn(i))===16 && worn(i)%1>=.0099 && worn(i)%1<=.71),'full of dust, and it still slides');
+  while (w.wreck.clock<w.h.until+.2) w.run(1/30);
+  assert.ok(w.h.done && !w.h.baked,'at rest, the last of the dust still settling');
+  w.run(2);
+  assert.ok(w.h.baked);
+});

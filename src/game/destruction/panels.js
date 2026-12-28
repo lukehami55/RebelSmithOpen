@@ -111,7 +111,7 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
     put(key ?? `s:${Math.floor(mid[0]/cell*1.3)},${Math.floor(mid[1]/cell*1.3)},${Math.floor(mid[2]/cell*1.3)}`,face,piece,tri);
   }
   const out=[];
-  for (const c of clusters.values()) {if (out.length%60===59) yield;const m=measure(c);if (m) out.push(m);}
+  for (const c of clusters.values()) {if (out.length%20===19) yield;const m=measure(c);if (m) out.push(m);}
   return out;
 }
 const middle=q=>[0,1,2].map(i=>(q[0][i]+q[1][i]+q[2][i])/3);

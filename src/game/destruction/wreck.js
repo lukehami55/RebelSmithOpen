@@ -11,18 +11,21 @@ import {note,noting} from '../../world/undo.js';
 // among them: its pivot and when it starts, its axis, what draws it, how it is pushed. Keep the first page warm, add more on demand.
 export const EACH=6;
 const COLS=384,ROWS=128,PER=COLS/EACH;
+// The outer face of a wall, a roof, a pane keeps the look it had while it stood: dust settles on it once it lies (over SETTLE s).
+// What was hidden in the wall (backs, broken edges, studs: the ruin's own material) is dusty from the start.
+const SETTLE=1.8,dustAt=over=>{const t=Math.min(1,Math.max(0,over/SETTLE));return t*t*(3-2*t);};
 const MOVE=/* glsl */`
 attribute float aPiece;uniform float uClock;uniform highp sampler2D uPieces;
 vec4 pieceData(int i,int k) {return texelFetch(uPieces,ivec2((i%${PER})*${EACH}+k,i/${PER}),0);}
 vec4 pieceAxis(vec3 a,float t) {float s=sin(t*.5);return vec4(a*s,cos(t*.5));}
 vec4 pieceMul(vec4 a,vec4 b) {return vec4(a.w*b.xyz+b.w*a.xyz+cross(a.xyz,b.xyz),a.w*b.w-dot(a.xyz,b.xyz));}
 vec3 pieceTurn(vec4 q,vec3 v) {return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;float pieceDust;bool pieceOn;
+varying vec3 vPieceAt;varying float vPieceDust;vec4 pieceQ;vec3 piecePivot,pieceAt;float pieceDust,pieceWorn;bool pieceOn;
 void piecePose() {
   int i=int(aPiece+.5);
   vec4 a=pieceData(i,0),e=pieceData(i,4);
   float t=uClock-a.w,since=t;
-  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceDust=e.w<0.?1.:0.; // e.w<0: it had fallen once and lay there
+  piecePivot=a.xyz;pieceAt=a.xyz;pieceQ=vec4(0.,0.,0.,1.);pieceOn=t>0.;pieceWorn=e.w<0.?1.:0.;pieceDust=floor(abs(e.w))/16.; // it had fallen once, lay there and had gathered so much dust
   if (e.x>=0.) { // still part of a wall, a roof, a floor: carried by it until it breaks off
     int j=int(e.x+.5);
     vec4 p=pieceData(j,0),x=pieceData(j,1),g=pieceData(j,2),w=pieceData(j,3);
@@ -35,11 +38,12 @@ void piecePose() {
     }
   }
   if (!pieceOn) return;
-  pieceDust=max(pieceDust,smoothstep(0.,.7,since));
+  pieceWorn=max(pieceWorn,smoothstep(0.,.7,since));
   if (t<=0.) return;
   vec4 b=pieceData(i,1),r=pieceData(i,2),s=pieceData(i,3),h=pieceData(i,5);
   // Through the air at an even speed and an even turn; an edge strikes first, it claps down over that edge and rubs to a stop.
-  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(abs(e.w),.01));
+  float T=max(b.w,.01),u=min(t,T)/T,f=u*T,over=max(0.,t-T),rub=fract(abs(e.w)),fall=max(.08,sqrt(abs(h.y)*h.z*.3)),k=over/fall,slid=1.-min(1.,over/max(rub,.01));
+  pieceDust=max(pieceDust,smoothstep(0.,${SETTLE.toFixed(1)},over));
   float flop=h.y*(k<1.?1.-k*k:k<1.7?.5*(k-1.)*(1.7-k):0.),turns=length(s.xyz);
   vec3 axis=vec3(cos(h.x),0.,sin(h.x)),land=vec3(b.x-e.y,b.y+h.z*sin(abs(h.y))+h.w,b.z-e.z);
   vec4 hit=pieceMul(pieceAxis(axis,h.y),r);
@@ -70,7 +74,7 @@ if (vPieceDust>0.) {float dust=vPieceDust*uGrime; // plaster dust in drifts, soi
 const START='\npiecePose();\n',PLACE='\nvPieceDust=pieceDust;{int i=int(aPiece+.5);vec4 e=pieceData(i,1),q=pieceData(i,2);vPieceAt=pieceTurn(q,transformed-piecePivot)+e.xyz;}\nif (pieceOn) transformed=pieceTurn(pieceQ,transformed-piecePivot)+pieceAt;\n';
 
 // The looks' own: a resting piece (uStill) is drawn where its geometry already lies, dust all over, as before.
-const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'}\n';
+const LOOK_START='\nif (uStill<.5) piecePose();else pieceOn=false;\n',LOOK_PLACE='\nif (uStill>.5) {vPieceAt=transformed;vPieceDust=1.;}\nelse {'+PLACE+'if (uInner>.5) vPieceDust=pieceWorn;}\n';
 
 const clampTo=(v,m)=>v<-m?-m:v>m?m:v;
 /** What pieces are made of, straight into typed arrays that grow: a house runs to fifty thousand corners. */
@@ -133,19 +137,20 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
 
   // Moving and resting pieces share one program (one link before play, not two): uStill skips the pose and lays the dust where the piece lies.
   // grime: how much of the building's dust lies on them (a material's userData.grime, 1 for what came out of a building).
-  const lookOf=(still,uPieces,grime)=>(shader,r)=>{
+  const lookOf=(still,uPieces,grime,inner)=>(shader,r)=>{
+    shader.uniforms.uInner={value:inner};
     shader.uniforms.uGrime={value:grime};
     shader.uniforms.uClock=uClock;shader.uniforms.uPieces=uPieces;shader.uniforms.uDustMap=uDustMap;shader.uniforms.uStill={value:still};
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+GRIME).replace('#include <alphatest_fragment>',DIRTY).replace('totalEmissiveRadiance+=gEmissive;','totalEmissiveRadiance+=gEmissive*mix(.6,.03,uNight);');
     // The pose is wanted by whichever comes first, the normal or the position.
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE+'uniform float uStill;').replace('void main() {','void main() {'+LOOK_START)
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+MOVE+'uniform float uStill,uInner;').replace('void main() {','void main() {'+LOOK_START)
       .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif (pieceOn) objectNormal=pieceTurn(pieceQ,objectNormal);')
       .replace('#include <begin_vertex>','#include <begin_vertex>'+LOOK_PLACE);
   };
   function look(base,still,page=first) {
     const held=still?stills:page.variants;
     if (held.has(base)) return held.get(base);
-    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces,base.userData.grime ?? 1);
+    const m=base.clone(),key=base.customProgramCacheKey.bind(base),own=lookOf(still?1:0,page.uPieces,base.userData.grime ?? 1,base.userData.inner?1:0);
     m.onBeforeCompile=(shader,r)=>{base.onBeforeCompile?.(shader,r);own(shader,r);};
     m.customProgramCacheKey=()=>key()+'|pieces';
     m.side=THREE.DoubleSide;m.polygonOffset=false;
@@ -237,7 +242,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     E.set(random()-.5,(random()-.5)*.5,random()-.5).normalize().multiplyScalar(turns);
     // A heap higher than where it started: it only slides and lies down.
     const ry=low?from[1]:y;
-    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,go.again?-slide:slide, random()*6.2832,flop,lever,step],o);
+    data.set([c.c[0],c.c[1],c.c[2],go.start, x,ry,z,T, Q.x,Q.y,Q.z,Q.w, E.x,E.y,E.z,(4.905*T*T-(low?0:drop-step))/T, go.sec ?? -1,sx,sz,go.again===undefined?slide:-slide-Math.floor(go.again*16), random()*6.2832,flop,lever,step],o);
     record.end=Math.max(record.end,go.start+T+Math.max(slide,Math.sqrt(Math.abs(flop)*lever*.3)*1.7));
     record.box.expandByPoint(E.set(x,ry,z)); // where it comes to rest, as drawn
     if (held) record.box.expandByPoint(E.fromArray(from));
@@ -270,6 +275,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
+    const keys=core?new Map(clusters.map(c=>[c.key,c])):null,thin=core?slabs(clusters):null;
     for (const {c,k} of all) {
       if (++n%60===0) yield;
       if (c.loose) {boxes(c,k,solid);continue;}
@@ -280,7 +286,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         if (!b) byMaterial.set(key,b={piece,list:[],id:[]});
         b.list.push(tri);b.id.push(k);
       }
-      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random);
+      if (core && c.face && c.tris.length && /Wall|Roof|Facade/.test(c.tris[0][0].material)) back(c,k,core,solid,random,keys,thin);
     }
     const shape=g=>{g.boundingBox=record.box.clone().expandByScalar(3);g.boundingSphere=g.boundingBox.getBoundingSphere(new THREE.Sphere());};
     for (const {piece,list,id} of byMaterial.values()) {
@@ -360,7 +366,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (const a of h.aloft) {
       const o=a.i*EACH*4,x=data[o+4],y=data[o+5],z=data[o+6],floor=floorAt(x,z,y+.3);
       if (floor>y-a.half[0]*2-1.2) {stay.push(a);continue;}
-      const down=data[o+3]+data[o+7]+Math.max(Math.abs(data[o+19]),.35);
+      const down=data[o+3]+data[o+7]+Math.max(Math.abs(data[o+19])%1,.35);
       if (down>now) {stay.push(a);later=Math.max(later,down);} else go.push([a,floor]);
     }
     if (later) waiting.push({h,at:later+.01,f:()=>drop(h,ground,floorAt,random)});
@@ -391,7 +397,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       Q2.set(m[8],m[9],m[10],m[11]);
       heap.take(m[4],m[6],hl*hw*Math.max(ht,.05)*8*a.bulk);
       plan(data,a.i,{c:[m[4],m[5],m[6]],axes:a.axes.map(v=>V2.fromArray(v).applyQuaternion(Q2).toArray()),half:a.half},
-        {x:m[4]+(random()-.5)*2.4,z:m[6]+(random()-.5)*2.4,start:now+random()*.22,vy:0,spin:.3,lean:.8,sink:.32,bulk:a.bulk,again:true,...floor>-Infinity?{floor}:{}},ground,random,record);
+        {x:m[4]+(random()-.5)*2.4,z:m[6]+(random()-.5)*2.4,start:now+random()*.22,vy:0,spin:.3,lean:.8,sink:.32,bulk:a.bulk,again:Math.max(Math.floor(Math.abs(m[19]))/16,dustAt(now-m[3]-m[7])),...floor>-Infinity?{floor}:{}},ground,random,record);
     }
     texture.needsUpdate=true;
     h.aloft=stay;h.until=Math.max(h.until,record.end+.8);h.done=false;
@@ -431,15 +437,16 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     const [l,w,t]=c.axes;
     for (const [a,b,d,hl,hw,ht,col] of c.loose.boxes) box(o,c.c[0]+l[0]*a+w[0]*b+t[0]*d,c.c[1]+l[1]*a+w[1]*b+t[1]*d,c.c[2]+l[2]*a+w[2]*b+t[2]*d,l,w,t,hl,hw,ht,col,k);
   }
+  const FACE=/Wall|Roof|Facade/;
   /** The back of a panel, its broken edges, and the studs, rafters or bars it was built on. */
-  function back(c,k,core,o,random) {
+  function back(c,k,core,o,random,keys,thin) {
     const n=c.face.n,spec=/Roof/.test(c.tris[0][0].material)?core.roof:core,h=spec.thick,edges=new Map();
     // Corners met to 1/30 m name an edge whichever way round it was drawn: by number about the panel's middle (it is far under 2 km across).
     const ids=new Map(),x0=Math.round(c.c[0]*30),y0=Math.round(c.c[1]*30),z0=Math.round(c.c[2]*30),near=Math.hypot(...c.half)<2000;
     const q=near?v=>{const k=((Math.round(v[0]*30)-x0+65536)*131072+Math.round(v[1]*30)-y0+65536)*131072+Math.round(v[2]*30)-z0+65536;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;}
       :v=>{const k=`${Math.round(v[0]*30)},${Math.round(v[1]*30)},${Math.round(v[2]*30)}`;let i=ids.get(k);if (i===undefined) ids.set(k,i=ids.size);return i;};
     const shade=.8+random()*.35,rim=spec.rim.map(v=>v*shade),inner=spec.back.map(v=>v*shade);
-    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,FACE=/Wall|Roof|Facade/;let last=null,wall=false;
+    const ox=n[0]*h,oy=n[1]*h,oz=n[2]*h,lean=Math.min(.02,h*.25);let last=null,wall=false;
     for (const [piece,tri] of c.tris) {
       if (piece!==last) {last=piece;wall=FACE.test(piece.material);}
       if (!wall) continue;
@@ -459,24 +466,93 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       let sx=uy*n[2]-uz*n[1],sy=uz*n[0]-ux*n[2],sz=ux*n[1]-uy*n[0];
       const l=Math.hypot(sx,sy,sz) || 1,tone=.8+random()*.4,R=rim[0]*tone,G=rim[1]*tone,B=rim[2]*tone;
       sx/=l;sy/=l;sz/=l;
+      // It leans in a little: square to the panel it would lie in the very plane of the wall round the corner, and show there.
+      const lx=ox+sx*lean,ly=oy+sy*lean,lz=oz+sz*lean;
       o.room(4,6);
       const i=o.put(p[0],p[1],p[2],sx,sy,sz,R,G,B,k);
-      o.put(p[0]-ox,p[1]-oy,p[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0]-ox,r[1]-oy,r[2]-oz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
+      o.put(p[0]-lx,p[1]-ly,p[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0]-lx,r[1]-ly,r[2]-lz,sx,sy,sz,R,G,B,k);o.put(r[0],r[1],r[2],sx,sy,sz,R,G,B,k);
       const X=o.X,x=o.x;X[x]=X[x+3]=i;X[x+1]=i+1;X[x+2]=X[x+4]=i+2;X[x+5]=i+3;o.x+=6;
     }
-    // The panel's own size, without what is fixed to it.
-    const U=c.face.u,V=c.face.v,lim=[Infinity,-Infinity,Infinity,-Infinity];
-    for (const [piece,tri] of c.tris) if (piece===last?wall:FACE.test(piece.material)) for (const p of tri) {const a=(p[0]-c.c[0])*U[0]+(p[1]-c.c[1])*U[1]+(p[2]-c.c[2])*U[2],b=(p[0]-c.c[0])*V[0]+(p[1]-c.c[1])*V[1]+(p[2]-c.c[2])*V[2];lim[0]=Math.min(lim[0],a);lim[1]=Math.max(lim[1],a);lim[2]=Math.min(lim[2],b);lim[3]=Math.max(lim[3],b);}
-    const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2,mv=(lim[2]+lim[3])/2;
+    // What it was built on lies along the panel's own plane: the frame of its face is a round number of degrees, up to five off, and a stud
+    // laid by that comes out through the panel. A roof's own underside, a parapet: what is behind one face would stand out of the other.
+    const own=!spec.ribs && !spec.bars?null:planeOf(c);
+    if (!own || thin(c,own,h+(spec.rib?.[1] ?? 0)+.03)) return;
+    const m=own.n,U=unit3(c.face.u,m),V=[m[1]*U[2]-m[2]*U[1],m[2]*U[0]-m[0]*U[2],m[0]*U[1]-m[1]*U[0]],lim=[Infinity,-Infinity,Infinity,-Infinity];
+    const mid=a=>own.p[0]*a[0]+own.p[1]*a[1]+own.p[2]*a[2],U0=mid(U),V0=mid(V),at=(q,w,e)=>[0,1,2].map(i=>own.p[i]+U[i]*q+V[i]*w-m[i]*e);
+    for (const [piece,tri] of c.tris) if (FACE.test(piece.material)) for (const p of tri) {const a=p[0]*U[0]+p[1]*U[1]+p[2]*U[2]-U0,b=p[0]*V[0]+p[1]*V[1]+p[2]*V[2]-V0;if (a<lim[0]) lim[0]=a;if (a>lim[1]) lim[1]=a;if (b<lim[2]) lim[2]=b;if (b>lim[3]) lim[3]=b;}
+    const hu=(lim[1]-lim[0])/2,hv=(lim[3]-lim[2])/2,mu=(lim[0]+lim[1])/2;
     if (spec.ribs && hv>.2) for (let s=-hu+random()*spec.ribs;s<hu;s+=spec.ribs) {
       if (random()<.5) continue;
-      const len=hv*(.45+random()*.45),shift=(random()*2-1)*(hv-len)*.9,q=mu+s,w=mv+shift,e=h+spec.rib[1]*.5;
-      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
+      // Clear of the panel's ends by its own depth and more: at a ridge or a corner it would show through the other face while all still stands.
+      // It runs no higher or lower than the panel does there: a gable's is a slope.
+      const free=(h+spec.rib[1])*1.6,q=mu+s,e=h+spec.rib[1]*.5;
+      const [lo,hi]=upAt(c,U,V,q+U0).map(v=>v-V0);
+      const half=(hi-lo)/2,len=Math.min(half*(.45+random()*.45),half-free),w=(lo+hi)/2+(random()*2-1)*Math.min((half-len)*.9,half-free-len);
+      if (!(len>.08) || Math.abs(s)>hu-free) continue;
+      box(o,...at(q,w,e),U,V,m,spec.rib[0]/2,len,spec.rib[1]/2,spec.rib[2].map(v=>v*(.75+random()*.4)),k);
     }
-    if (spec.bars) for (let j=0;j<3;j++) {
-      const s=(random()-.5)*2*hu,side=random()<.5?1:-1,q=mu+s,w=mv+hv*side,e=h*.5;
-      box(o,c.c[0]+U[0]*q+V[0]*w-n[0]*e,c.c[1]+U[1]*q+V[1]*w-n[1]*e,c.c[2]+U[2]*q+V[2]*w-n[2]*e,U,V,n,.008,.12+random()*.28,.008,[.2,.1,.065],k);
+    // Bars reach on into the next panel of the same wall. Where there is none (its top, a corner, the end of a floor) they would stick out of it as it stands.
+    const [,name,col,row]=spec.bars && /^(.*):(-?\d+):(-?\d+)$/.exec(c.key) || [];
+    if (row!==undefined && hu>.12) for (let j=0;j<3;j++) {
+      const s=(random()-.5)*2*(hu-.05),up=random()<.5?1:-1,want=.12+random()*.28,q=mu+s,e=h*.5,u=q+U0,span=upAt(c,U,V,u);
+      for (const side of [up,-up]) {
+        const end=side>0?span[1]:span[0];
+        let len=0;
+        for (const i of [0,-1,1]) {
+          const t=keys.get(`${name}:${+col+i}:${+row+side}`),[lo,hi]=t?.c?upAt(t,U,V,u):[1,0];
+          if (hi>lo && Math.abs((side>0?lo:hi)-end)<.02) len=Math.min(want,span[1]-span[0]-.04,hi-lo-.04);
+        }
+        if (!(len>.05)) continue;
+        const w=end-V0;
+        box(o,...at(q,w,e),U,V,m,.008,len,.008,[.2,.1,.065],k);
+        break;
+      }
     }
+  }
+  /** v along a plane, made a unit long. */
+  const unit3=(v,n)=>{const d=v[0]*n[0]+v[1]*n[1]+v[2]*n[2],x=v[0]-n[0]*d,y=v[1]-n[1]*d,z=v[2]-n[2]*d,l=Math.hypot(x,y,z) || 1;return [x/l,y/l,z/l];};
+  /** The plane a panel's wall or roof lies in: {n, p a point of it}, or null; worked out once. */
+  function planeOf(c) {
+    if (c.plane!==undefined) return c.plane;
+    const n=[0,0,0],p=[0,0,0],f=c.face.n;
+    let sum=0;
+    for (const [piece,[a,b,d]] of c.tris) {
+      if (!FACE.test(piece.material)) continue;
+      const x=(b[1]-a[1])*(d[2]-a[2])-(b[2]-a[2])*(d[1]-a[1]),y=(b[2]-a[2])*(d[0]-a[0])-(b[0]-a[0])*(d[2]-a[2]),z=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]),l=Math.hypot(x,y,z);
+      if (x*f[0]+y*f[1]+z*f[2]<=0) continue;
+      n[0]+=x;n[1]+=y;n[2]+=z;sum+=l;
+      for (let i=0;i<3;i++) p[i]+=(a[i]+b[i]+d[i])/3*l;
+    }
+    const l=Math.hypot(...n);
+    return c.plane=l>1e-6?{n:n.map(v=>v/l),p:p.map(v=>v/sum)}:null;
+  }
+  /** Whether another panel looks the other way less than `depth` behind this one. */
+  function slabs(clusters) {
+    const by=new Map(),cell=v=>Math.floor(v/1.6),name=(x,y,z)=>((x&8191)*8192+(y&8191))*8192+(z&8191);
+    for (const c of clusters) if (c.face && c.tris?.length && FACE.test(c.tris[0][0].material)) {const q=name(cell(c.c[0]),cell(c.c[1]),cell(c.c[2]));let l=by.get(q);if (!l) by.set(q,l=[]);l.push(c);}
+    return (c,{n,p},depth)=>{
+      const x=cell(c.c[0]),y=cell(c.c[1]),z=cell(c.c[2]);
+      for (let i=-1;i<2;i++) for (let j=-1;j<2;j++) for (let k=-1;k<2;k++) for (const t of by.get(name(x+i,y+j,z+k)) ?? []) {
+        const a=t.face.n;
+        if (n[0]*a[0]+n[1]*a[1]+n[2]*a[2]>-.9) continue;
+        const q=planeOf(t);
+        if (!q) continue;
+        const gap=(p[0]-q.p[0])*n[0]+(p[1]-q.p[1])*n[1]+(p[2]-q.p[2])*n[2];
+        if (gap>-.05 && gap<depth) return true;
+      }
+      return false;
+    };
+  }
+  /** From where to where a panel reaches along V at a place u along U. */
+  function upAt(c,U,V,u) {
+    let lo=Infinity,hi=-Infinity;
+    for (const [piece,tri] of c.tris) if (FACE.test(piece.material)) for (let k=0;k<3;k++) {
+      const p=tri[k],r=tri[(k+1)%3],a=p[0]*U[0]+p[1]*U[1]+p[2]*U[2],b=r[0]*U[0]+r[1]*U[1]+r[2]*U[2];
+      if ((a<=u)===(b<=u)) continue;
+      const t=(u-a)/(b-a),v=(p[0]*V[0]+p[1]*V[1]+p[2]*V[2])*(1-t)+(r[0]*V[0]+r[1]*V[1]+r[2]*V[2])*t;
+      if (v<lo) lo=v;if (v>hi) hi=v;
+    }
+    return [lo,hi];
   }
 
   /** Stand-ins for every look a fallen piece can have, moving and still, casting and not: compiled before they are needed. */
@@ -520,7 +596,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       heap.update(uClock.value);
       for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);if (!h.aloft.length) baking.push(h);} // over a floor it stays as it is: it may fall again
       for (let k=waiting.length-1;k>=0;k--) if (uClock.value>waiting[k].at) waiting.splice(k,1)[0].f();
-      if (baking.length) {
+      if (baking.length && uClock.value>baking[0].until+SETTLE-.7) { // at rest it has all its dust
         job??=bake(baking[0]);
         const end=performance.now()+3;
         while (performance.now()<end) if (baking[0].gone || job.next().done) {baking.shift();job=null;break;}

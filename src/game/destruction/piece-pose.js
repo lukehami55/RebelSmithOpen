@@ -13,7 +13,7 @@ export function poseOf(data,i,clock) {
     if (time>0) {const sec={p,axis:[...x.subarray(0,3)],k:x[3],acc:g,th0:g[3],w:w[0]};at=carried(sec,at,time).slice(0,3);q.setFromAxisAngle(new Vector3(...sec.axis),turned(sec,time));part='held';}
   }
   if (t<=0) return {at,q,part};
-  const fly=Math.max(b[3],.01),u=Math.min(t,fly)/fly,f=u*fly,over=Math.max(0,t-fly),fall=Math.max(.08,Math.sqrt(Math.abs(h[1])*h[2]*.3)),k=over/fall,slid=1-Math.min(1,over/Math.max(Math.abs(e[3]),.01));
+  const fly=Math.max(b[3],.01),u=Math.min(t,fly)/fly,f=u*fly,over=Math.max(0,t-fly),fall=Math.max(.08,Math.sqrt(Math.abs(h[1])*h[2]*.3)),k=over/fall,slid=1-Math.min(1,over/Math.max(Math.abs(e[3])%1,.01));
   const flop=h[1]*(k<1?1-k*k:k<1.7?.5*(k-1)*(1.7-k):0),axis=new Vector3(Math.cos(h[0]),0,Math.sin(h[0])),rest=new Quaternion(r[0],r[1],r[2],r[3]),lean=v=>new Quaternion().setFromAxisAngle(axis,v).multiply(rest);
   if (u>=1) return {at:[b[0]-e[1]*slid*slid,b[1]+h[3]*slid*slid+h[2]*Math.sin(Math.abs(flop)),b[2]-e[2]*slid*slid],q:lean(flop),part:'down'};
   const d=lean(h[1]).multiply(q.clone().conjugate());
