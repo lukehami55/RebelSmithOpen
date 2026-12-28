@@ -215,7 +215,7 @@ vegThrough=vec3(0.);
 if (rectAreaLights[6].color.x>=.5) {
   vec3 vegAt=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition;
   float vegLie=snowOpen(vegAt);
-  if (vegLie>0.) diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),snowCover(vegLie*vegSnowHold(vSeason.z,0.),snowField(vegAt.xz+vegAt.y*.37,.2),.6,.18)*vegSnowRetention(vSeason.z,vegAo,.6));
+  if (vegLie>0.) diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),snowCover(vegLie*vegSnowHold(vSeason.z,0.,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,.2),.6,.18)*vegSnowRetention(vSeason.z,vegAo,.6,snowFresh()));
 }
 #endif`;
 
@@ -339,8 +339,8 @@ if (rectAreaLights[6].color.x>=.5) {
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
     float vegUp=(vec4(normalize(vNormal),0.)*viewMatrix).y;
-    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
-    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegUp,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegUp,snowFresh());
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }
@@ -374,7 +374,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-61'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-62'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 

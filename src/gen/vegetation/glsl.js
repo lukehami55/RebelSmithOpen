@@ -117,12 +117,13 @@ vec2 vegWithin(vec2 s,float ahead) {return clamp(s+4.*s*(1.-s)*vec2(-ahead,ahead
 float vegAhead(float up,float patchy,float own) {return .75*(up-.62)+.2*patchy+.45*(own-.5);}
 // How much of what lies on open ground a crown still has. Wind and sun clear one within a day or two of a fall, the ground takes weeks:
 // most days with snow about the woods stand dark over it, patches left on evergreen boughs and next to none on bare twigs.
-float vegSnowHold(float code,float leaf) {return code<1.?.47:mix(.12,.27,1.-leaf);}
+// fresh: snow of this hour lies on every twig until wind and sun have had it.
+float vegSnowHold(float code,float leaf,float fresh) {return mix(code<1.?.47:mix(.12,.27,1.-leaf),code<1.?.72:mix(.34,.68,1.-leaf),fresh);}
 // Needles show beneath snowy boughs. Thin bare sprays hold a dusting,
 // with bark visible even when the open ground is completely white.
-float vegSnowRetention(float code,float ao,float up) {
+float vegSnowRetention(float code,float ao,float up,float fresh) {
   float openSky=smoothstep(.32,.94,ao)*smoothstep(.0,.72,up);
-  return code<1.?mix(.24,.86,openSky):mix(.18,.62,openSky);
+  return mix(code<1.?mix(.24,.86,openSky):mix(.18,.62,openSky),code<1.?mix(.4,.97,openSky):mix(.55,.93,openSky),fresh);
 }
 `;
 // Leaves dropping in patches of a few, card by card; what is left of a card is its twigs (the surface texture's alpha, paint.js).

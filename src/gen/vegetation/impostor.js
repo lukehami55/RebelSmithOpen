@@ -380,8 +380,8 @@ if (rectAreaLights[6].color.x>=.5) {
   // The derivative before the branch: with one inside it every pixel pays for the snow.
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
-    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
-    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegObject.y);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegObject.y,snowFresh());
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }
@@ -392,7 +392,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-42-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-43-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }

@@ -23,13 +23,14 @@ export const env={
   uWind:{value:1},   // against a common day's
   uVeil:{value:new THREE.Vector2()}, // x: how much of a halo the air makes about a lamp, 0..1; y: what it takes from a light, a metre
   uWet:{value:0},    // surface film from melting snow and rain
+  uPools:{value:0},  // how far standing water has filled the hollows of the paving: it gathers over minutes of rain
   uMirror:{value:0}, // 1: the last picture mirrors wet paving itself (street-mirror.js); the paving only says how wet it is
   place:{lat:45,lon:-93}, // where we are (placeSeason)
   town:{value:0},  // how thick the lamps stand about here (light-field.js): the glow of a town on low cloud
   // mode: what the player picked ('': the place's own day). cloud: a front's ceiling; fall: how hard it comes down; snow: how much of that is
   // snow; mist: fog; wind: against a common day's; shade: what passing clouds take of the sun; lying: snow this weather has laid; haze: what
-  // rain and flakes add to the air, a metre; flash: lightning now.
-  weather:{mode:'',cloud:0,film:0,damp:0,shelter:0,localRain:0,localSnow:0,fall:0,snow:0,mist:0,wind:1,shade:0,lying:0,haze:0,flash:0},
+  // rain and flakes add to the air, a metre; flash: lightning now; pools: water standing since it began.
+  weather:{mode:'',cloud:0,film:0,damp:0,shelter:0,localRain:0,localSnow:0,fall:0,snow:0,mist:0,wind:1,shade:0,lying:0,haze:0,flash:0,pools:0},
   uLitter:{value:0}, // leaves lying
   uDormant:{value:0}, // lawns brown: cool-season grass after hard cold, warm-season (the South) after frost; green where winters are mild
   // Resting mown grass, its colour; grass nobody mows, its colour and how far it has gone there; fields: how high the crop stands, how ripe,
