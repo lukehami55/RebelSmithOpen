@@ -32,7 +32,7 @@ uniform sampler2D uHeight;
 uniform sampler2D uCover;
 uniform sampler2D uTint;
 uniform vec3 uEye;
-uniform float uTime;
+uniform float uTime,uBlow;
 uniform vec2 uReach;
 uniform float uWidth;
 varying vec3 vGrass;
@@ -135,7 +135,7 @@ if (grassTall<.004) {gl_Position=vec4(2.,2.,2.,1.);return;}
 float grassAngle=grassSeed*6.2832,t=position.z;
 vec2 grassFace=vec2(cos(grassAngle),sin(grassAngle)),grassLean=vec2(-grassFace.y,grassFace.x);
 float grassGust=sin(uTime*1.7+grassXZ.x*.35+grassXZ.y*.22)*.5+sin(uTime*4.1+grassSeed*20.+grassXZ.x)*.22;
-vec2 grassBend=grassLean*(.28+.5*grassRand)*(grassKind==2?1.+1.3*uWild.a:1.)*t*t+vec2(.8,.45)*grassGust*t*t*.22*smoothstep(.06,.4,grassTall);
+vec2 grassBend=grassLean*(.28+.5*grassRand)*(grassKind==2?1.+1.3*uWild.a:1.)*t*t+vec2(.8,.45)*uBlow*(grassGust+.55*(uBlow-1.))*t*t*.22*smoothstep(.06,.4,grassTall);
 // What stands so high leans, a tuft this way and the next that.
 if (grassFoot) {float way=6.2832*grassNoise(grassXZ*.45+9.);grassBend+=vec2(cos(way),sin(way))*(.2+.45*grassPatchy)*t*t;}
 vec3 transformed=vec3(grassXZ.x,grassGround-.012,grassXZ.y);
@@ -207,7 +207,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   const heightMap=data(height,FIELD,THREE.RedFormat,THREE.FloatType),coverMap=data(cover,FIELD*FINE,THREE.RedFormat,THREE.UnsignedByteType);
   const tintMap=data(tint,FIELD/2,THREE.RGBAFormat,THREE.FloatType);
-  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},...seasonUniforms,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uLitter:env.uLitter,uAnchor,...uniforms};
+  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},uBlow:env.uWind,...seasonUniforms,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uLitter:env.uLitter,uAnchor,...uniforms};
   const heightAt=world.heightAt ?? ((x,z)=>world.groundAt?.(x,z)?.y ?? 0);
   // tintAt may return [r,g,b], [r,g,b,class], [r,g,b,class,crown] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];

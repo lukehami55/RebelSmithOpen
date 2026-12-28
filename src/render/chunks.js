@@ -15,9 +15,9 @@ import {SHADE} from './sky-shade.js';
 // the extra optical depth bounded at long range, and share the expression
 // between the impostors and the detailed geometry during their handoff.
 // Dry haze scatters blue out first; the drops of rain and mist are far too big to care, and grey everything alike.
-const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, fogDensity ) )';
+const DROPS='mix( vec3( .76, .98, 1.32 ), vec3( 1.0 ), smoothstep( .0003, .0013, plain ) )';
 // Air thins with height over the lower of the two ends of a look: up from a street or straight down from a drone it is the same air.
-const THICK='fogDensity * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -abs( climb ) / 620.0 ) ) * 620.0 / abs( climb ) )';
+const THICK='plain * d * ( abs( climb ) < 1.0 ? 1.0 : ( 1.0 - exp( -abs( climb ) / 620.0 ) ) * 620.0 / abs( climb ) )';
 // Haze throws most light onward and little back: seen from above, with the light behind one, it is far darker than at the horizon.
 const FROM_ABOVE='mix( 1.0, .42, smoothstep( .03, .55, -dir.y ) )';
 const STREET_AIR=/* glsl */`
@@ -28,10 +28,49 @@ const STREET_AIR=/* glsl */`
   scatter *= scatter;
   scatter *= scatter;
   // On a clean day a street's length of air is nothing: trees at two hundred metres are as dark as the near ones.
-  float air = mix( .4, 1.77, smoothstep( .0001, .00017, fogDensity ) ) + 5.3 * warmth * scatter * scatter;
-  thick += min(fogDensity,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
+  float air = mix( .4, 1.77, smoothstep( .0001, .00017, plain ) ) + 5.3 * warmth * scatter * scatter;
+  thick += min(plain,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
 `;
 
+/** How deep the fog on the ground is: at this height above its foot it is a third as thick. */
+export const MIST_HIGH=34;
+/**
+ * The weather's own numbers (environment.js air), carried by the two outer cascades' lights, which are read as lights by nobody: they are sent
+ * to every lit shader anyway. mistDepth: the fog between the eye and a point. It lies on the ground and thins upward, so a drone looks down on it
+ * and a tower stands out of it. In clear air it is one comparison. mistAir: its thickness a metre at the foot, and the height of that.
+ */
+const MIST=/* glsl */`
+  vec2 mistAir = vec2( 0.0 );
+  float mistDepth( float climb, float d ) {
+    float a = max( ( cameraPosition.y - mistAir.y ) * ${(1/MIST_HIGH).toFixed(6)}, -.4 ), b = max( ( cameraPosition.y + climb - mistAir.y ) * ${(1/MIST_HIGH).toFixed(6)}, -.4 );
+    float ea = exp( -a ), eb = exp( -b );
+    return mistAir.x * d * ( abs( b - a ) < .02 ? .5 * ( ea + eb ) : ( ea - eb ) / ( b - a ) );
+  }
+`;
+const MIST_HERE=/* glsl */`
+  #if NUM_DIR_LIGHTS > 2
+    mistAir = directionalLights[ 1 ].color.yz;
+  #endif
+`;
+const LAY_MIST=/* glsl */`
+  float mist = 0.0, plain = fogDensity;
+  if ( mistAir.x > 0.0 ) {mist = mistDepth( climb, d );plain = max( 0.0, fogDensity - mistAir.x );}
+`;
+/** The shadows of passing clouds, some hundred metres wide with soft edges, over all that the sun lights. */
+const CLOUD_SHADE=/* glsl */`
+#if NUM_DIR_LIGHTS > 2
+  float cloudHash( vec2 p ) {vec3 q = fract( vec3( p.xyx ) * .1031 );q += dot( q, q.yzx + 33.33 );return fract( ( q.x + q.y ) * q.z );}
+  float cloudNoise( vec2 p ) {
+    vec2 i = floor( p ), f = fract( p );f = f * f * ( 3.0 - 2.0 * f );
+    return mix( mix( cloudHash( i ), cloudHash( i + vec2( 1, 0 ) ), f.x ), mix( cloudHash( i + vec2( 0, 1 ) ), cloudHash( i + vec2( 1, 1 ) ), f.x ), f.y );
+  }
+  float cloudShade( vec3 viewPoint ) {
+    vec2 q = ( ( vec4( viewPoint, 0.0 ) * viewMatrix ).xyz + cameraPosition ).xz * .0021 + directionalLights[ 2 ].color.xy;
+    float n = cloudNoise( q ) * .68 + cloudNoise( q * 2.9 + 7.0 ) * .32;
+    return 1.0 - directionalLights[ 1 ].color.x * smoothstep( .47, .61, n );
+  }
+#endif
+`;
 const CASCADES=/* glsl */`
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   {
@@ -39,6 +78,9 @@ const CASCADES=/* glsl */`
     getDirectionalLightInfo( directionalLight, directLight );
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 2
       if ( receiveShadow ) directLight.color *= cascadedShadow();
+    #endif
+    #if NUM_DIR_LIGHTS > 2
+      if ( directionalLights[ 1 ].color.x > 0.0 ) directLight.color *= cloudShade( geometryPosition );
     #endif
     RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
@@ -151,6 +193,11 @@ export const HAZE_VERTEX_PARS=/* glsl */`
     ${CARRIER}
     uniform RectAreaLight rectAreaLights[ NUM_RECT_AREA_LIGHTS ];
   #endif
+  #if NUM_DIR_LIGHTS > 2
+    struct DirectionalLight {vec3 direction;vec3 color;};
+    uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];
+  #endif
+  ${MIST}
 #endif
 `;
 export const HAZE_VERTEX=/* glsl */`
@@ -166,18 +213,21 @@ export const HAZE_VERTEX=/* glsl */`
   float d = length( mvPosition.xyz );
   vec3 dir = ( vec4( mvPosition.xyz / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
   float climb = dir.y * d;
+  ${MIST_HERE}
+  ${LAY_MIST}
   float thick = ${THICK};
   ${STREET_AIR}
-  vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+  vec3 through = exp( -max( 0.0, thick ) * ${DROPS} - mist ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
-  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * ${FROM_ABOVE};
+  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * mix( 1.0, ${FROM_ABOVE}, exp( -mist * 3.0 ) );
 }
 #endif
 `;
 export const HAZE_FRAGMENT_PARS=/* glsl */`
 #ifdef USE_FOG
+  #define HAZE_DONE
   uniform vec3 fogColor;
   varying vec3 vHazeKeep;
   varying vec3 vHazeAdd;
@@ -205,7 +255,7 @@ export function installChunks() {
 		#if NUM_RECT_AREA_LIGHTS > 9
 			irradiance = streetLight( irradiance, geometryPosition, geometryNormal );
 		#endif`);
-  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${BOUNCE}${SEASON_PARS}`;
+  ShaderChunk.lights_pars_begin+=`\n#define HAS_SUN\n${LAMP_LIGHT}${BOUNCE}${SEASON_PARS}${CLOUD_SHADE}`;
   ShaderChunk.lights_physical_fragment=SEASON_APPLY(true)+ShaderChunk.lights_physical_fragment;
   ShaderChunk.lights_lambert_fragment=SEASON_APPLY(false)+ShaderChunk.lights_lambert_fragment;
   ShaderChunk.lights_fragment_end='#if defined( SEASON ) && defined( SEASON_LIVE )\nreflectedLight.directDiffuse*=1.+snGlint;\n#endif\n'+ShaderChunk.lights_fragment_end;
@@ -247,20 +297,22 @@ export function installChunks() {
   varying vec3 vHaze;
   uniform vec3 fogColor;
   uniform float fogDensity;
+  ${MIST}
   // Air takes blue out of what lies behind it and puts the light of the sky in that direction in its place: far hills
   // turn to the sky they stand before, never past it.
   vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) {
     float d = length( vHaze );
     vec3 dir = ( vec4( vHaze / max( d, 1e-4 ), 0.0 ) * viewMatrix ).xyz;
     float climb = dir.y * d;
+    ${LAY_MIST}
     float thick = ${THICK};
     ${STREET_AIR}
     // Where the drawn country ends the air closes over it.
-    vec3 through = exp( -max( 0.0, thick ) * ${DROPS} ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
+    vec3 through = exp( -max( 0.0, thick ) * ${DROPS} - mist ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
     vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
-    return colour * through + haze * ( 1.0 - through ) * ${FROM_ABOVE};
+    return colour * through + haze * ( 1.0 - through ) * mix( 1.0, ${FROM_ABOVE}, exp( -mist * 3.0 ) );
   }
 #endif
 `;
@@ -269,6 +321,9 @@ export function installChunks() {
   ShaderChunk.opaque_fragment=ShaderChunk.opaque_fragment.replace('vec4( outgoingLight,','vec4( clamp( outgoingLight, 0.0, 6e4 ),');
   ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
+  #if defined( HAS_SUN ) && !defined( HAZE_DONE )
+  ${MIST_HERE}
+  #endif
   #if defined( HAS_SUN ) && NUM_DIR_LIGHTS > 0 && NUM_RECT_AREA_LIGHTS > 3
     gl_FragColor.rgb = hazeOver( gl_FragColor.rgb, ambientLightColor, rectAreaLights[ 0 ].color, rectAreaLights[ 1 ].color, vec2( cos( rectAreaLights[ 3 ].color.z ), sin( rectAreaLights[ 3 ].color.z ) ) );
   #else
