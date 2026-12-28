@@ -18,6 +18,7 @@ import {against,lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
 import {cantedBay} from './fronts.js';
 import {rowOf} from './types.js';
+import {hang} from './claims.js';
 import {dressFront} from '../homefront/dress.js';
 
 const triangulate=ring=>{
@@ -70,6 +71,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   };
   const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
   const front=edges.filter(e=>onEdge(e)<.05 && e.len>2).sort((a,b)=>b.len-a.len)[0] ?? edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0] ?? edges.slice().sort((a,b)=>b.len-a.len)[0];
+  const G=p.ringGarage,garageOn=G && edges.find(e=>e.nx*G.dirX+e.nz*G.dirZ>.9 && segmentDistance(G.x,G.z,e.a,e.b)<.05);
   const parapet=row?.45:deck3?.25:.5;
   if (mode==='flat') {
     const c=p.finish.roof.colour;
@@ -98,18 +100,18 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     }
     const mid=e.at(e.len/2,0),gap=neighbourClearance(ctx,p.id,mid[0],mid[1],e.nx,e.nz,3);
     if (gap<.9) continue;
-    const blocked=[],laid=[];
+    const blocked=[],laid=[],lamps=[];
     let entry=null;
-    if (e===front && p.ringGarage) {
-      const G=p.ringGarage,s=(G.x-e.b[0])*e.rx+(G.z-e.b[1])*e.rz,y=Math.max(grade(s),grade(s-2),grade(s+2))+.015;
+    if (e===garageOn) {
+      const s=(G.x-e.b[0])*e.rx+(G.z-e.b[1])*e.rz,y=Math.max(grade(s),grade(s-2),grade(s+2))+.015;
       pane(sink,e.F,s,y,G.width,2.14,OPEN.garage+32*p.model.garage,style.garage,seed,.2);
       blocked.push({s0:s-G.width/2-.2,s1:s+G.width/2+.2,k0:0,k1:0});
-      for (const k of [-1,1]) {const [lx,lz]=e.at(s+k*(G.width/2+.36),.02);sink.instance('bldgLamp',lx,y+1.8,lz,Math.atan2(e.nx,e.nz));}
+      for (const k of [-1,1]) lamps.push([[s+k*(G.width/2+.36),y+1.8],[s+k*(G.width/2+.28),y+1.8]]);
     }
-    if (e===front && e.len>2) entry=frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour,shared});
+    if (e===front && e.len>2) entry=frontDoor({sink,tile,p,e,floor,storeys,storey,style,grade,seed,blocked,row,deck3,random,masonry,trimColour,topAt,code,colour,shared,lamps});
     if (entry && (row && shared.bay || flats) && !entry.porch) bayFront(entry);
     else if (e.role==='rear' && e.len>3.5 && !row) {
-      const s=e.len*(.3+.4*random()),g=grade(s,1);
+      const s=sink.claims.free('patio',e.F,e.len*(.3+.4*random()),floor,1.8,2.04,0,e.len),g=s===null?99:grade(s,1);
       if (g<floor+.2 && floor-g<1.2) {
         pane(sink,e.F,s,floor+.02,1.8,2.04,OPEN.patio,style.frame,seed,reveal);
         casing(sink,e.F,s,floor+.02,1.8,2.04,{kind:trim,colour:trimColour,door:true});
@@ -119,11 +121,15 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     }
     // Cellar lights under the front rooms of a raised floor.
     if (e===front && old && entry && !entry.porch) for (const s of [e.len*.3,e.len*.7]) {
-      if (Math.abs(s-entry.s)<1.3 || blocked.some(b=>b.k0===0 && s>b.s0-.5 && s<b.s1+.5 && b.k1>5) || floor-grade(s)<.72) continue;
+      if (Math.abs(s-entry.s)<1.3 || blocked.some(b=>b.k0===0 && s>b.s0-.5 && s<b.s1+.5 && b.k1>5) || floor-grade(s)<.72 || sink.claims.fit(e.F,s,floor-.62,.8,.42)<.8) continue;
       pane(sink,e.F,s,floor-.62,.8,.42,OPEN.small,style.frame,(seed+7)&255,.1);
     }
     edgeWindows(sink,e,{floor,floors:storeys,storey,style,seed,random,topAt,grade,spacing:row || deck3?(e===front?1.75:2.6):e===front?2.8:3.6,blocked,reveal,trim,trimColour,
       width:row?.92:1,tall:row?1.55:1.35,kinds:row?[OPEN.hung]:e===front?[OPEN.hung,OPEN.pair]:[OPEN.hung,OPEN.small,OPEN.hung],skip:e===front?0:.15,muntin:style.muntins?MUNTIN:0,laid,stone:masonry && e===front && (row?shared.stone:old)});
+    for (const spots of lamps) {
+      const at=hang(sink,'lamp',e.F,spots,s=>s>0 && s<e.len);
+      if (at) {const [x,z]=e.at(at[0],.02);sink.instance('bldgLamp',x,at[1],z,Math.atan2(e.nx,e.nz));}
+    }
     if (entry) dressFront({sink,p,tile,F:e.F,s:entry.s,y:floor,w:.96,g:grade(entry.s,.6),grade,porch:entry.porch,windows:laid,group:district.group,lawn:roomBefore(tile,...e.at(entry.s),e.nx,e.nz),
       walls:[{F:e.F,s0:.1,s1:e.len-.1,top:Math.min(topAt(.2),topAt(e.len-.2)),ground:t=>grade(t,.2)}]});
     if (mode==='flat') {
@@ -154,7 +160,7 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   // The bay of a row or a two-flat, through all its floors beside the door, and the stone that ties the windows together.
   function bayFront({s,e,blocked,topAt}) {
     const right=s<e.len/2,free=right?e.len-s-1:s-1,w=Math.min(flats?3.3:2.5,free-.35),c=right?e.len-w/2-.3:w/2+.3,depth=.75,from=row && shared.oriel && storeys>1?1:0,room=roomBefore(tile,...e.at(c),e.nx,e.nz);
-    if (w<1.9 || room<2) return;
+    if (w<1.9 || room<2 || sink.claims.clash('bay',e.F,c,floor,w,2)) return;
     const top=Math.min(topAt(c-w/2),topAt(c+w/2))-(mode==='flat'?.75:.35);
     const foot=from?floor+storey-.2:base;
     cantedBay({sink,F:e.F,s:c,w,depth,y0:foot,top,zero:from?foot-9:floor,style,seed,floors:Array.from({length:storeys},(_,k)=>({y:floor+k*storey,sill:.6,head:2.2})).slice(from),win:{tall:1.6,living:'hung'},roof:false,code,colour});
@@ -229,8 +235,7 @@ function frontDoor(o) {
   if (drop>.1) {
     compactStoop(sink,e,s,floor,grade,yard,scale(style.foundation,1.1),tile);
   }
-  const [lx,lz]=e.at(s+.75,.02);
-  sink.instance('bldgLamp',lx,floor+1.8,lz,Math.atan2(e.nx,e.nz));
+  o.lamps.push([.78,-.78].map(k=>[s+k,floor+1.8]));
   if (p.number) lettering(sink,e.F,s+.75,floor+1.42,.13,p.number,against(colour,[.03,.03,.03]),.5,.02,.06);
   fitDoorNumber(sink);
   return {s,porch:null,e,blocked,topAt:o.topAt};
@@ -238,7 +243,7 @@ function frontDoor(o) {
 
 /** Fit a level landing and its actual downhill treads inside the setback. */
 export function compactStoop(sink,e,s,floor,grade,yard,colour,tile) {
-  const from=floor-.04,to=t=>grade(s,t),half=Math.min(.85,s-.03,e.len-s-.03);
+  const from=floor-.04,to=t=>grade(s,t),half=sink.claims?.narrow(e.F,s,Math.min(.85,s-.03,e.len-s-.03),2,floor) ?? Math.min(.85,s-.03,e.len-s-.03);
   if (half<.56) return;
   for (const start of [.95,.62]) {
     const layout=layFlight(from,to,start);

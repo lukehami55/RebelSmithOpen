@@ -93,6 +93,7 @@ export function gables(sink,{place,d,faces,style,look,random}) {
 
 /** A canted bay: three walls with their windows and a small hipped roof. o: {sink, F (face), s, w, depth, storeys, y0 (foot), top, zero: height of the floor, style, seed, floors:[{y,sill,head}], win} */
 export function cantedBay({sink,F,s,w,depth,y0,top,style,seed,floors,win,zero=0,roof=true,band=null,code=style.code,colour=style.wall}) {
+  sink.claims?.take('bay',F,s,y0,w,top-y0);
   const cant=Math.min(depth*1.05,w*.3),back=s-w/2,pts=[[back,0],[back+cant,depth],[back+w-cant,depth],[back+w,0]],wall=sink.buf('bldgWall'),trim=sink.buf('bldgTrim');
   for (let i=0;i<3;i++) {
     const [a,b]=[pts[i],pts[i+1]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),ds=(b[0]-a[0])/len,dq=(b[1]-a[1])/len;
@@ -122,6 +123,7 @@ export function cantedBay({sink,F,s,w,depth,y0,top,style,seed,floors,win,zero=0,
 
 /** A bow window: three lights that stand out of the wall on a seat, under a little roof of their own. */
 export function bowWindow(sink,F,{s,y,w,h},{style,seed,muntin}) {
+  sink.claims?.take('bay',F,s,y,w+.24,h);
   const out=.4,back=w/2+.12,front=w*.32,T=sink.buf('bldgTrim'),R=sink.buf('bldgRoof'),pts=[[s-back,0],[s-front,out],[s+front,out],[s+back,0]],y0=y-.1,y1=y+h+.08;
   for (let i=0;i<3;i++) {
     const [a,b]=[pts[i],pts[i+1]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),ds=(b[0]-a[0])/len,dq=(b[1]-a[1])/len,G=(t,h,o=0)=>F(a[0]+ds*t-dq*o,h,a[1]+dq*t+ds*o);
