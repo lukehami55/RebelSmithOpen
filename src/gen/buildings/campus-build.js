@@ -10,13 +10,16 @@ import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,far
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
+import {solid} from './roof.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. The same for both shells. */
 export function pitchedCampus(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
+  const dormers=attic(p,pitch);
+  pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
-  return {g,edges,floor,pitch,front,at,look,span:e=>campusWall(look,{len:e.len,y0:0,y1:pitch.eave,body:pitch.eave,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  return {g,edges,floor,pitch,dormers,front,at,look,span:e=>campusWall(look,{len:e.len,y0:0,y1:pitch.eave,body:pitch.eave,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
 }
 export function buildPitchedCampus(sink,p,tile) {
   const m=pitchedCampus(p,tile);
@@ -30,9 +33,33 @@ export function buildPitchedCampus(sink,p,tile) {
   }
   if (front?.len>4) campusDoor(sink,front,{s:at},{p,floor,tile,look,top:pitch.eave,steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) campusSideDoor(sink,edges[q.i],q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
+  for (const {c,near,s,eave,w} of m.dormers) {
+    // F runs along the wall below: its middle, up, and out.
+    const F=(a,y,o)=>{const u=s%2?c+a*(s===1?1:-1):(near+o)*(s?-1:1),v=s%2?(near+o)*(s===1?1:-1):c-a*(s===0?1:-1),[x,z]=p.reg.frame.world(u,v);return [x,floor+y,z];};
+    pane(sink,F,0,eave-1.32,w*.62,1.22,OPEN.hung,[.86,.84,.78],seed,.08);
+  }
   roofTower(sink,p,floor,pitch.eave);
   sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
   return true;
+}
+
+/**
+ * Attic windows of the years before the war: a row of small gables, hipped where the roof is, over both long walls of a steep roof. The survey is
+ * too thin to show them; six in ten such halls have them.
+ */
+function attic(p,pitch) {
+  const main=pitch.solids[0],{age,use}=p.campus,out=[];
+  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || p.seed%10>5 || pitch.partial || main.rot || main.type!=='gable' || main.slope<.5) return out;
+  const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
+  if (deep<4.5 || eave+slope*w/2>main.eave+main.slope*deep-.5) return out;
+  const reach=(hi-lo)/2-(main.hipped?deep*.55:2.4),n=Math.max(0,Math.min(5,Math.floor(reach*2/6.5)));
+  for (const s of long?[0,2]:[1,3]) for (let k=0;k<n;k++) {
+    const c=(lo+hi)/2+(k-(n-1)/2)*reach*2/n,edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
+    over[(s+2)%4]=0;
+    if (p.campus.tower) {const [u,v]=p.reg.frame.local(p.campus.tower.x,p.campus.tower.z);if (Math.abs((long?v:u)-c)<p.campus.tower.w/2+1.6) continue;}
+    out.push({c,near,s,eave,w,solid:solid({rect:long?[o[0],c-w/2,o[1],c+w/2]:[c-w/2,o[0],c+w/2,o[1]],eave,slope,axis:long?'u':'v',type:'gable',rise:null,hip:main.hipped?[s>1,s<2]:[false,false],hipped:Boolean(main.hipped),over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:s,walls:true})});
+  }
+  return out;
 }
 
 /** The tower a survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below. */
@@ -59,7 +86,7 @@ export function roofTower(sink,p,floor,eave,far=null) {
     }
   }
   const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=far?far(wall.code,p.style.roof):p.style.roof;
-  for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,far?[0,0,0,2]:[FINISH.bare,0]);
+  for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,far?[0,0,0,2]:[FINISH.concrete,0]);
 }
 
 const PANE=rgb('#c3d0d0'),FRAME=rgb('#dfe2de'),KERB=rgb('#a9a69d');

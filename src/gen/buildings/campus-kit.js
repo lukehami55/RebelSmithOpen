@@ -51,7 +51,7 @@ export function campusLook(p,c) {
   else if (use==='plant') win={style:LOFT,bay:5};
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:4};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
-  else if (age==='old') win={style:SASH,bay:scheme<.26?2.5:scheme<.74?3.6:4.9};
+  else if (age==='old') win={style:SASH,bay:scheme<(p.f.area<700?.8:.26)?2.5:scheme<.74?3.6:4.9};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   return {...c,fh,floors,win,wall,foot,stone,metal,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};

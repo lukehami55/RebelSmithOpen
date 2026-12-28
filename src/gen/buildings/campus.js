@@ -91,7 +91,7 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=nul
   if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
   if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
   // No roof-truss of theirs spans a playing field.
-  if (steep && f.wid>30 && f.area>2600 && !vault) s.new+=1.2;
+  if (obs?.good && !flat && f.wid>30 && f.area>2600 && !vault) s.new+=1.4;
   else if (steep) s.old+=f.wid<26?1.9:.7;
   if (/gabled|hipped|gambrel|mansard/.test(b.roofShape ?? '')) s.old+=1.2;
   if (flat) {s.mid+=.6;s.new+=.5;}
