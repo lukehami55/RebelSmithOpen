@@ -6,6 +6,8 @@ const LEAF_TONE=tone.leaf===1?'':`*mix(1.,${tone.leaf.toFixed(3)},vegLeaf)`;
 
 // Used to recover nominal height from the fitted atlas extents for seasonal exposure.
 export const TREE_REFERENCE=12;
+/** Metres from the eye: to the first a bush throws its whole shadow, at the second none. */
+export const SHRUB_WHOLE=70,SHRUB_SHADOW=110;
 /** Of the cards of a bare plant, those whose hash is under this (less a little, for the fade) stay, for their twigs; and grow this much
  *  inward from the crown's edge, so that every spray springs from the end of its limb. */
 export const BARE_KEEP='.65';

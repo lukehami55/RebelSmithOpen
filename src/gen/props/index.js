@@ -21,6 +21,8 @@ import {distributionPoles,relayCabinet,transformer} from './distribution.js';
 import {contactLines} from './contact.js';
 import {warningSigns} from './warnings.js';
 import {flatsYard} from './flats-yard.js';
+import {campusFurniture,walkLamp} from './campus.js';
+import {groundsOf} from '../ground/tended.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
 // Lake/Northwest lost its mast arms so). Islands are laid as flat courts, which the clearance rules keep masts off; a painted island is road.
@@ -57,8 +59,19 @@ function lighting(put) {
 }
 
 const FIXTURES={street_lamp:'lamp.street',bench:'bench',fire_hydrant:'hydrant',waste_basket:'bin',bus_shelter:'shelter',
-  bus_stop:'sign.bus',floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon'};
+  bus_stop:'sign.bus',floodlight:'lamp.flood',bicycle_parking:'bikerack',power_tower:'pylon',fountain:'fountain.round',artwork:'art.plates'};
+const METAL=[[1,1,1],[.9,.42,.26],[.36,.34,.33]];                // steel, rusted steel, painted dark
 const NUDGES=Array.from({length:8},(_,k)=>[Math.cos(k*Math.PI/4),Math.sin(k*Math.PI/4)]);
+
+const ART={'art.figure':.6,'art.plates':.5,'art.stone':.65,'fountain.round':2.65};
+/** What stands for a mapped work of art: people as a plain figure, a stone as a stone, everything else as bent metal. */
+export function artOf(f) {
+  const said=`${f.form ?? ''} ${f.name ?? ''}`.toLowerCase(),of=String(f.surface ?? '').toLowerCase();
+  if (/\b(statue|bust|figure|person|people|portrait|memorial|monument)\b/.test(said) && !/animal|bear|horse|bird|fish|dog|cat\b/.test(said)) return {kind:'art.figure',options:{}};
+  if (/\b(stone|boulder|rock)\b/.test(said) || /stone|granite|basalt|marble|limestone/.test(of)) return {kind:'art.stone',options:{}};
+  const pick=/corten|rust|iron/.test(of)?1:/bronze|copper/.test(of)?2:/steel|alumin/.test(of)?0:hashString(String(f.id))%3;
+  return {kind:'art.plates',options:{tint:METAL[pick]}};
+}
 
 // Stay at the pin when possible. Search by distance rather than
 // accepting a 1.9 m shift before trying 60 cm in the next direction.
@@ -262,6 +275,7 @@ export function generateProps(tile) {
     const yaw=at?.yaw ?? (road?Math.atan2(road.dz*(side ?? road.side),-road.dx*(side ?? road.side)):0);
     place('sign.bus',[sign.x,sign.z],yaw,{},.1,1.2);
   }
+  const groundsAt=groundsOf(vectors);
   for (const f of vectors.landmarks) {
     if (!f.point) continue;
     const [x,z]=f.point;
@@ -286,6 +300,11 @@ export function generateProps(tile) {
       if (f.height<6.7) kind='lamp.residential';
       else if (f.height>10.5) kind='lamp.highway';
     }
+    // On a walk away from any street or lot stands a lamp for people.
+    if (kind==='lamp.street' && !(road && road.distance<road.edge.half+6) && !(f.height>6)) {
+      const on=groundsAt(x,z);
+      if (on && tile.surfaceAt(x,z)!=='parking') kind=walkLamp(on);
+    }
     let throw_=0;
     // A floodlight looks at the middle of the nearest pitch, not at the road.
     if (kind==='lamp.flood') {
@@ -306,6 +325,11 @@ export function generateProps(tile) {
     if (kind==='bench' && walled(yaw)) {const other=[Math.PI,Math.PI/2,-Math.PI/2].map(d=>yaw+d).find(a=>!walled(a));if (other!==undefined) yaw=other;}
     if (kind==='bikerack' && rackGroup(put,x,z,yaw,f.capacity)) continue;
     if (kind==='hydrant' && road && hydrantOnWalk(put,x,z,yaw)) continue;
+    if (f.kind==='artwork' || f.kind==='fountain') {
+      const art=f.kind==='artwork'?artOf(f):{kind,options:{}},at=fixtureSpot(put,art.kind,x,z,ox,oz,yaw);
+      place(art.kind,at,yaw,art.options,ART[art.kind],f.kind==='fountain'?.55:1.6);
+      continue;
+    }
     const base=kind.startsWith('lamp.')?footOf(kind)[2]:null;
     const height=base && f.height>=base*.62 && f.height<=base*1.35?f.height:base;
     const spot=fixtureSpot(put,kind,x,z,ox,oz,yaw,height);
@@ -436,6 +460,7 @@ export function generateProps(tile) {
   for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}
   sidewalkGroups(put);
   flatsYard(put);
+  campusFurniture(put,names);
   // An aisle mapped through a lot takes the lamp that stood in it.
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z) && tile.surfaceAt(lamp.x,lamp.z)!=='road') {
     rows.add('lamp.lot',lamp.x,tile.height(lamp.x,lamp.z),lamp.z,lamp.yaw);

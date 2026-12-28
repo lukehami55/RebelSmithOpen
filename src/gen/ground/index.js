@@ -23,6 +23,7 @@ import {planUnderpasses,digUnderpasses} from './underpass.js';
 import {carveDitches,ditched,levelBeds} from '../roads/ditches.js';
 import {footbridges} from '../roads/footbridges.js';
 import {roadside} from '../roads/roadside.js';
+import {standingWalls} from '../walls/standing.js';
 import {medianBarriers} from '../roads/barriers.js';
 import {medianDecks,planMedians} from '../roads/medians.js';
 import {buildWalls,gradeWalls,planWalls,wallSlits,wallStrips,withWalls} from '../roads/retaining.js';
@@ -343,7 +344,7 @@ export function* groundSteps(tile) {
     [yard,'apron',4,true],
     [lotFinish.gravel,'gravelYard',4,true],[lotFinish.dirt,'dirtYard',4,true],
     [clip.subtract(regions.street,gutter),'street',2,true],[gutter,'gutter',2,true],[regions.road,'street',2,true],
-    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
+    [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.laid?.length?clip.subtract(regions.walk,...regions.laid.map(l=>l.region)):regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
     ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
@@ -373,7 +374,7 @@ export function* groundSteps(tile) {
   yield;
   // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
   const flats=[],trackBeds=rails?.reserved?.length?[]:null;
-  for (const g of regions.flats) {
+  for (const g of [...regions.flats,...(regions.laid ?? []).map(l=>({...l,kind:'flat',region:clip.intersect(l.region,regions.walk)}))]) {
     if (g.kind!=='flat') continue;
     const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
     if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
@@ -423,7 +424,8 @@ export function* groundSteps(tile) {
   // A rail bridge's bents keep clear of every street beneath the whole of it, as the distant country's plan of it does (far-bridges.js).
   const railSpans=rails?.bridges ?? [],beneath=e=>overlaps(e.box,padded,e.half) || railSpans.some(b=>overlaps(e.box,b.box,e.half+8));
   const track=generateRails(tile,rails,field,{trackBeds,roads:network.edges.filter(e=>!e.bridge && e.service!=='driveway' && e.cls!=='track' && beneath(e))});
-  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),held=buildYardWalls(yardWalls,tile,field);
+  const barriers=medianBarriers(tile.medians,tile,field,structures),retaining=buildWalls(walls,tile),free=standingWalls(tile,field),held=buildYardWalls([...yardWalls,...free],tile,field);
+  if (free.length) tile.yardWalls=[...yardWalls,...free];
   retaining.meshes.push(...held.meshes);retaining.colliders.push(...held.colliders);tile.yardWallCount=held.count;
   const sides=roadside(tile);
   barriers.colliders.push(...sides.colliders);
