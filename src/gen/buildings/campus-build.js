@@ -1,0 +1,120 @@
+// Campus buildings that are not cut into flat masses: halls under a measured pitched roof, ranges of greenhouses, bell towers.
+import {ringEdges,courtyards} from './flat.js';
+import {polygon,box,post} from './mesh.js';
+import {gradeAlong} from './site.js';
+import {hallFloor,mainFront,plinth} from './retail.js';
+import {emitPitch,measuredPitch} from './massroof.js';
+import {entranceSteps} from './civic.js';
+import {decompose} from './wings.js';
+import {campusDoor,campusWall,drawCampusWall,farCampusWall,glassEnd} from './campus-kit.js';
+import {FINISH,WALL,mix,rgb,scale} from './style.js';
+import {WALLS} from './palette.js';
+import {pane,OPEN} from './openings.js';
+
+/** Walls of a hall under a pitched roof, or null where the survey gives it none. The same for both shells. */
+export function pitchedCampus(p,tile) {
+  const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
+  if (!pitch) return null;
+  const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
+  return {g,edges,floor,pitch,front,at,look,span:e=>campusWall(look,{len:e.len,y0:0,y1:pitch.eave,body:pitch.eave,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+}
+export function buildPitchedCampus(sink,p,tile) {
+  const m=pitchedCampus(p,tile);
+  if (!m) return false;
+  const {g,edges,floor,pitch,front,at,look}=m,{code,colour}=p.finish,top=floor+pitch.eave,seed=p.seed;
+  emitPitch(sink,p,floor,pitch,{style:p.style,code,colour,seed});
+  if (pitch.partial) courtyards(sink,p.b.holes,{y0:g.lo-.4,floor,top,code,colour,seed,facade:{floorH:pitch.eave/look.floors,bay:look.win.bay,style:look.win.style+16}});
+  for (const e of edges) {
+    plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
+    drawCampusWall(sink,e,0,floor,m.span(e),seed);
+  }
+  if (front?.len>4) campusDoor(sink,front,{s:at},{p,floor,tile,look,top:pitch.eave,steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
+  roofTower(sink,p,floor,pitch.eave);
+  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+  return true;
+}
+
+/** The tower a survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below. */
+export function roofTower(sink,p,floor,eave,far=null) {
+  const t=p.campus.tower;
+  if (!t) return;
+  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=Math.min(h*1.7,(top-floor-eave)*.45),cap=top-rise,wall=p.finish,c=far?far(wall.code,wall.colour):wall.colour,x=k=>far?[0,0,0,0]:[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
+  const F=(s,y,o)=>{const [a,b]=p.reg.frame.world(u+s,v+o);return [a,y,b];},B=(a,lo,hi,colour,finish,skip='')=>box(T,F,-a,a,lo,hi,-a,a,colour,x(finish),skip),stone=p.campus.stone;
+  B(h,floor+Math.min(eave-1,2),cap,c,wall.code===WALL.brick?FINISH.brick:FINISH.concrete,'ud');
+  if (!far) {
+    B(h+.12,cap-.28,cap+.02,stone,FINISH.concrete);
+    if (cap-floor-eave>4) for (let k=0;k<4;k++) {
+      const q=k*Math.PI/2,co=Math.cos(q),si=Math.sin(q),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
+      for (const s of [-1,1]) pane(sink,G,s*h*.36,cap-3.1,h*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
+    }
+  }
+  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,top,0),r=far?far(wall.code,p.style.roof):p.style.roof;
+  for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,far?[0,0,0,2]:[FINISH.bare,0]);
+}
+
+const PANE=rgb('#c3d0d0'),FRAME=rgb('#dfe2de'),KERB=rgb('#a9a69d');
+/** Greenhouses stand gutter to gutter: gables of glass seven or eight metres wide over the length of the house. */
+export function buildGlasshouse(sink,p,tile,far=null) {
+  const dec=p.reg.orthogonal?decompose(p.reg.local):null;
+  if (!dec || dec.coverage<.85) return false;
+  const g=gradeAlong(tile,p.reg.ring),floor=g.hi+.04,eave=p.f.area<120?2.2:Math.max(2.5,Math.min(4.2,(p.obs?.good?p.obs.eave:3)-.2)),T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),glass=far?[0,0,0,2]:[FINISH.glass,0],bar=far?[0,0,0,0]:[FINISH.metal,0];
+  for (const w of dec.wings) {
+    const [u0,v0,u1,v1]=w.rect,long=u1-u0>=v1-v0,L=long?u1-u0:v1-v0,W=long?v1-v0:u1-u0,n=Math.max(1,Math.round(W/7.6)),k=W/n,rise=Math.min(2.3,k*.29);
+    const at=(a,y,b)=>{const [x,z]=long?p.reg.frame.world(u0+a,v0+b):p.reg.frame.world(u0+b,v1-a);return [x,floor+y,z];},quad=(pts,c,x)=>polygon(T,pts,c,null,x);
+    for (let i=0;i<n;i++) {
+      const b0=k*i,b1=b0+k,m=b0+k/2;
+      quad([at(0,eave,b1),at(L,eave,b1),at(L,eave+rise,m),at(0,eave+rise,m)],PANE,glass);
+      quad([at(L,eave,b0),at(0,eave,b0),at(0,eave+rise,m),at(L,eave+rise,m)],PANE,glass);
+      for (const [a,s] of [[0,1],[L,-1]]) {
+        const l=s>0?b0:b1,r=s>0?b1:b0;
+        quad([at(a,.7,l),at(a,.7,r),at(a,eave,r),at(a,eave+rise,m),at(a,eave,l)],PANE,glass);
+      }
+      if (far) continue;
+      // Bars down the slopes, a gutter between houses, a door in each gable.
+      const N=Math.max(2,Math.round(L/3.1));
+      for (let j=0;j<=N;j++) for (const [s,q] of [[b0,m],[m,b1]]) {
+        const a=Math.max(.05,Math.min(L-.05,L*j/N)),y0=s===b0?eave:eave+rise,y1=s===b0?eave+rise:eave;
+        quad([at(a+.04,y0+.05,s),at(a-.04,y0+.05,s),at(a-.04,y1+.05,q),at(a+.04,y1+.05,q)],FRAME,bar);
+      }
+      box(T,(s,y,o)=>at(s,y,o),0,L,eave-.1,eave+.07,b0-.12,b0+.12,FRAME,bar,'');
+      box(T,(s,y,o)=>at(s,y,o),0,L,eave+rise-.02,eave+rise+.12,m-.1,m+.1,FRAME,bar,'d');
+    }
+    for (const [a,b,F] of [[0,L,(s,y,o)=>at(L-s,y,-o)],[0,L,(s,y,o)=>at(s,y,W+o)]]) {
+      quad([F(a,.7,0),F(b,.7,0),F(b,eave,0),F(a,eave,0)],PANE,glass);
+      if (!far) for (let j=0,N=Math.max(2,Math.round(L/1.6));j<=N;j++) box(T,F,Math.max(0,L*j/N-.035),Math.min(L,L*j/N+.035),.7,eave,0,.05,FRAME,bar,'bud');
+    }
+    for (const [F,len] of [[(s,y,o)=>at(L-s,y,-o),L],[(s,y,o)=>at(s,y,W+o),L],[(s,y,o)=>at(-o,y,s),W],[(s,y,o)=>at(L+o,y,W-s),W]]) box(T,F,0,len,g.lo-floor-.4,.72,-.02,.06,KERB,far?[0,0,0,0]:[FINISH.concrete,0],'bd');
+    if (!far) {const F=(s,y,o)=>at(-o,y,s);pane(sink,F,k*(Math.floor(n/2)+.5),.04,1.8,2.15,OPEN.doorLite,FRAME,p.seed,.05);}
+  }
+  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave+1,kind:'building'});
+  return true;
+}
+
+/** A campus's bell tower: a tall shaft, an open belfry between corner piers, a pyramid or a flat crown. */
+export function buildBellTower(sink,p,tile,far=null) {
+  const g=gradeAlong(tile,p.reg.ring),[u0,v0,u1,v1]=p.reg.box,cu=(u0+u1)/2,cv=(v0+v1)/2,foot=Math.min(u1-u0,v1-v0),half=Math.min(foot/2,4.4)*(foot>9?.8:.92);
+  const seen=p.obs?.ridge ?? 0,H=Math.max(14,Math.min(62,p.b.height>10?p.b.height:seen>12?seen:half*2*6.2)),floor=g.hi+.05,wall=p.seed%5<3?{code:WALL.brick,colour:WALLS.brick[p.seed%WALLS.brick.length]}:{code:WALL.stone,colour:WALLS.ashlar[p.seed%WALLS.ashlar.length]};
+  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),stone=mix(WALLS.ashlar[1],[.7,.67,.6],.3),X=c=>far?[0,0,0,0]:[c,0],body=far?far(wall.code,wall.colour):wall.colour,shaft=X(wall.code===WALL.brick?FINISH.brick:FINISH.concrete);
+  const point=p.seed%4<3,crown=point?Math.min(8,half*2.2):1.2,top=H-crown,bell=top-Math.min(8,H*.2);
+  const F=(s,y,o)=>{const [x,z]=p.reg.frame.world(cu+s,cv+o);return [x,floor+y,z];},B=(a,b,lo,hi,c,x,skip='')=>box(T,F,-a,a,lo,hi,-b,b,c,x,skip);
+  B(half+.5,half+.5,g.lo-floor-.4,1.5,stone,X(FINISH.concrete),'d');
+  B(half,half,1.5,bell,body,shaft,'ud');
+  B(half+.18,half+.18,bell-.5,bell,stone,X(FINISH.concrete),'');
+  // The belfry: four corner piers about a dark chamber.
+  B(half-.55,half-.55,bell,top,[.05,.05,.055],X(FINISH.dark),'ud');
+  for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*(half-.42)-.42,a*(half-.42)+.42,bell,top,b*(half-.42)-.42,b*(half-.42)+.42,body,shaft,'ud');
+  B(half+.3,half+.3,top,top+.7,stone,X(FINISH.concrete),'');
+  if (point) {
+    const roof=[rgb('#8a5844'),rgb('#7aa08c'),rgb('#4f4b47')][p.seed%3],c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>F(a*(half+.2),top+.7,b*(half+.2))),apex=F(0,H,0);
+    for (let i=0;i<4;i++) polygon(T,[c[(i+1)%4],c[i],apex],roof,null,far?[0,0,0,2]:[FINISH.metal,0]);
+  } else for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*half*.8-.3,a*half*.8+.3,top+.7,H,b*half*.8-.3,b*half*.8+.3,stone,X(FINISH.concrete),'d');
+  if (!far) {
+    // Slits of light up the shaft, a door at its foot.
+    for (let y=5;y<bell-3;y+=5.2) for (const o of [-1,1]) pane(sink,(s,h,d)=>F(s*o,h,(half+d)*o),0,floor*0+y,.5,1.7,OPEN.punched,[.1,.1,.1],p.seed,.12);
+    pane(sink,(s,h,d)=>F(s,h,half+.5+d),0,.05,1.2,2.2,OPEN.service,[.12,.1,.08],p.seed,.06);
+  }
+  const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
+  sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
+  void post;void scale;
+}
+export {farCampusWall};

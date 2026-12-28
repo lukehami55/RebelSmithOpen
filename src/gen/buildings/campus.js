@@ -1,0 +1,200 @@
+// What a university's building is for and when it was built, told from its name, its tags, its outline and its roof. Pure.
+// Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
+const fold=s=>String(s ?? '').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const LESSONS=/\b(elementary|middle|high|junior|primary|intermediate|grammar|preschool|kindergarten|montessori|charter|day care|daycare|childcare|child care) ?(school|academy|center|centre|campus)?\b/;
+// Not this kit's: worship, sport grounds, car parks, shops and homes have kits that know them.
+const OTHERS=/\b(chapel|church|cathedral|synagogue|mosque|temple|stadium|arena|coliseum|ball ?park|grandstand|bleachers|press box|parking|garage|ramp|deck|hotel|inn|motel|fire station|hospital|clinic|post office|bus (stop|shelter)|carport|canopy|pavilion|gazebo|restroom|shelter|concessions?|dugout)\b/;
+const TAGGED=/^(house|detached|garage|garages|shed|church|chapel|cathedral|parking|roof|canopy|carport|stadium|grandstand|hospital|hotel|fire_station|post_office|supermarket|retail|farm|bungalow|semidetached_house|terrace|kiosk|toilets|hut|silo|storage_tank|bridge|guardhouse|train_station|transportation|hangar)$/;
+
+// The letters of a fraternity or sorority: a house, whatever ground it stands on.
+const GREEK=/^((the|house|fraternity|sorority|chapter|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|fiji|acacia|triangle|adelante) ?){2,}$/;
+
+// The first that fits decides. Words that say what is done inside come before those that only say it is a building.
+const USES=[
+  ['bell',/\b(campanile|carillon|(bell|clock) ?tower)\b/],
+  ['glass',/\b(green ?houses?|glass ?house|conservatory|hoop ?house)\b/],
+  ['plant',/\b(power ?(plant|house|station)|(heating|steam|boiler|chill(er|ed water)?|cooling|utility|utilities|central|physical|energy|cogeneration|water treatment) (plant|house|station)|boiler house|central utilit\w+|chiller|substation|incinerator)\b/],
+  ['farm',/\b(barns?|livestock|swine|dairy (unit|barn|farm|cattle)|poultry|sheep|beef|equine|horses?|feed ?(mill|house)|seed ?house|head ?house|machine (shed|storage)|storage( building)?|warehouse|quonset|maintenance (shop|building)|field (lab|house)|motor pool|shops?)\b/],
+  ['arts',/\b(performing arts|theat(re|er)s?|auditorium|concert hall|playhouse|opera( house)?|recital hall|amphitheat(re|er)|arts cent(er|re))\b/],
+  ['rec',/\b(gym(nasium)?|field ?house|recreation\w*|wellness|fitness|aquatics?|natatorium|athletic\w*|sports?|indoor (practice|track|tennis)|ice (rink|center)|armory|intramural|swimming|pool|tennis|weight room)\b/],
+  ['library',/\b(librar(y|ies)|learning commons|archives)\b/],
+  ['union',/\b(student (union|cent(er|re)|life|services?|commons)|memorial union|union|(campus|university) cent(er|re)|commons|dining( hall| cent(er|re))?|food ?(service|court)|cafeteria|refectory|book ?store|welcome cent(er|re)|visitors? cent(er|re))\b/],
+  ['museum',/\b(museums?|art (building|gallery)|gallery|planetarium|observatory)\b/],
+  ['hall',/\b(residence|residential|dorm(itory|itories)?|suites|apartments?|student (housing|living|village)|housing|living (center|learning))\b/],
+  ['main',/\b(old main|administration|admin(istrative)?|presidents?|chancellors?|regents|provost|old (capitol|east|west|north|south|well)|(city|town|village) hall|court ?house|municipal|county|state house|capitol)\b/],
+  ['lab',/\b(laborator(y|ies)|labs?|sciences?|bio\w*|chem\w*|physics|engineering|research|life|medic(al|ine)|nursing|pharma\w*|veterinary|vet|genom\w*|molecular|materials|agronomy|horticult\w*|plant|animal|food|microbio\w*|nano\w*|technolog(y|ies)|innovation|geolog\w*|metallurg\w*|environmental|computing|kinesiology)\b/],
+  ['class',/\b(hall|building|cent(er|re)|school|college|classrooms?|lecture|complex|institute|house|wing|annex|annexe|quad(rangle)?|tower|music)\b/],
+];
+const PUBLIC=/^(townhall|town_hall|city_hall|courthouse|government|theatre|theater|arts_centre|library|museum|civic|public)$/;
+const LEARNED=/^(university|college)$/;
+
+/** What the words of a name say a building is for, or ''. */
+export function useOfName(name) {
+  const text=fold(name);
+  return text?USES.find(([,words])=>words.test(text))?.[0] ?? '':'';
+}
+
+/**
+ * f: plan features, b: the map's record. -> {use, on (stands on a campus)} or null, when it is none of these.
+ * Told by what every tile holds alike, so both sides of a seam agree.
+ */
+export function campusUse(f,b) {
+  const kind=String(b.kind ?? ''),name=fold(b.name),on=Boolean(f.zone?.campus) || LEARNED.test(kind) || kind==='dormitory';
+  if (b.part || f.area<130 && !(f.area>8 && useOfName(name)==='bell') || TAGGED.test(kind) || OTHERS.test(name) || GREEK.test(name) || f.mobile) return null;
+  if (LESSONS.test(name) || !on && /^(school|kindergarten|education)$/.test(kind)) return null;
+  let use=useOfName(name);
+  if (!on) {
+    // Off a campus only the public buildings that say so, and only those of some size: small ones have the town's own fronts.
+    if (f.area<700 || !PUBLIC.test(kind) && !/\b(court ?house|city hall|performing arts|art museum|public library)\b/.test(name)) return null;
+    if (!use && /townhall|town_hall|city_hall|courthouse/.test(kind)) use='main';
+    if (kind==='theatre' || kind==='theater' || kind==='arts_centre') use='arts';
+    if (kind==='museum') use='museum';
+    if (kind==='library') use='library';
+    return /^(main|arts|museum|library)$/.test(use)?{use,on}:null;
+  }
+  if (kind==='dormitory' && !/^(union|library|plant|rec)$/.test(use)) use='hall';
+  if (kind==='library') use='library';
+  if (kind==='greenhouse' || kind==='glasshouse') use='glass';
+  if (/^(apartments|residential)$/.test(kind)) {
+    // Flats for students are flats: the kit for those knows them. A residence hall by name is not.
+    if (use!=='hall' || /\bapartments?\b/.test(name)) return null;
+  }
+  if (/^(industrial|warehouse|service)$/.test(kind) && !/^(plant|glass|lab)$/.test(use)) use='farm';
+  // No name: a tall narrow slab houses people, a big low hall is for games or stores, what is left holds classes.
+  if (!use) {
+    if (!name && f.area<480) return null;
+    use='class';
+  }
+  if (use==='bell' && f.area>220) use='class';
+  // No barn is as large as an old gymnasium that goes by the name.
+  if (use==='farm' && f.area>1800 && /\bbarn\b/.test(name)) use='rec';
+  if (use==='class' && f.area<360 && !/\bhall\b/.test(name)) return null;
+  return {use,on};
+}
+
+/**
+ * When it was built, as 'old' (to 1945), 'mid' (to 1985) or 'new', with how sure that is.
+ * A mapped year settles it. Else by what each time built: narrow plans under steep roofs and many short wings; long flat slabs and towers of
+ * rooms; deep plans, tall storeys and halls for sport, health and research.
+ */
+export function campusAge(f,b,use,{obs=null,built=0,roll=.5}={}) {
+  if (f.year) return {age:f.year<1946?'old':f.year<1986?'mid':'new',sure:1};
+  const name=fold(b.name),levels=f.levels || (f.height?f.height/4:0),deep=f.wid>36,slab=f.wid<21 && f.len/Math.max(1,f.wid)>2.6,s={old:0,mid:0,new:0};
+  const steep=Boolean(obs?.good && !obs.flat && obs.pitch>21),flat=Boolean(obs?.good && obs.flat);
+  if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
+  if (/\b(wellness|innovation|suites|bioscience|biotech\w*|nano\w*|student success|genom\w*|performance center|welcome center|visitors? center|discovery|sustainab\w*)\b/.test(name)) s.new+=2;
+  if (steep) s.old+=f.wid<26?1.9:.7;
+  if (/gabled|hipped|gambrel|mansard/.test(b.roofShape ?? '')) s.old+=1.2;
+  if (flat) {s.mid+=.6;s.new+=.5;}
+  if (use==='hall') {
+    if (levels>=6.5) s.mid+=2.4;
+    else if (slab) s.mid+=.9;
+    if (levels>=3.5 && levels<6 && !slab && f.area>2200) s.new+=1.1;
+  } else {
+    if (slab && levels>=2.5) s.mid+=.8;
+    if (deep && levels>=3.5) s.new+=1.1;
+    if (deep && levels<3.5 && levels>0) s.mid+=.8;
+    if (use==='lab' && f.area>4500 && levels>=3) s.new+=.7;
+    if (use==='main') s.old+=1.1;
+    if (use==='class' && f.area<1700 && f.wid<27 && levels>=2.5) s.old+=.9;
+    if (use==='rec' || use==='union') s.new+=.5;
+    if (use==='arts' && f.area>5000) s.new+=.9;
+  }
+  if (f.fill<.8 && !deep && f.area<4000 && !flat) s.old+=.4;
+  if (/glass|metal/.test(b.facadeMaterial ?? '')) s.new+=1.5;
+  if (built) s[built<1945?'old':built<1985?'mid':'new']+=.35;
+  // Half of all campus floor space went up between 1950 and 1980.
+  s.old+=.28;s.mid+=.62;s.new+=.34;
+  const order=Object.entries(s).sort((a,c)=>c[1]-a[1]),gap=order[0][1]-order[1][1];
+  // Too close to call: either of the two, always the same for one building.
+  const age=gap<.3 && roll>.6?order[1][0]:order[0][0];
+  return {age,sure:Math.min(.9,.35+gap*.22)};
+}
+
+/** Storeys and their height. Halls for sport, stages and boilers are one tall room or two. */
+export function campusStoreys(use,age,height,levels) {
+  const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
+  const open=/^(rec|arts|plant|museum)$/.test(use);
+  const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
+  if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
+  let n=Math.max(1,Math.round((h-.9)/fh));
+  // A mapped count is kept where it makes rooms people could stand in.
+  if (levels>0 && (h-.9)/levels>=2.7 && (h-.9)/levels<=5.6) n=levels;
+  return {n,h};
+}
+
+/**
+ * The way in, where the map has a walk that ends at the wall: {i (edge of the ring), s (along it, from its second corner), x, z} or null.
+ * A walk that only passes by has no end there. Of several the side with the most of them is the front.
+ */
+export function walkEnd(ring,paths) {
+  const found=new Map();
+  for (const path of paths ?? []) {
+    const P=path.points;
+    if (!(P?.length>1) || path.bridge || path.tunnel) continue;
+    for (const [end,from] of [[P[0],P[1]],[P.at(-1),P.at(-2)]]) {
+      let best=null;
+      for (let i=0;i<ring.length;i++) {
+        const a=ring[i],b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        if (len<4) continue;
+        const nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len,rx=(a[0]-b[0])/len,rz=(a[1]-b[1])/len,dx=end[0]-b[0],dz=end[1]-b[1],s=dx*rx+dz*rz,o=dx*nx+dz*nz,l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1;
+        // It comes from outside, towards the wall.
+        if (s<.8 || s>len-.8 || o<-3 || o>4 || ((from[0]-end[0])*nx+(from[1]-end[1])*nz)/l<.35) continue;
+        if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
+      }
+      if (!best) continue;
+      const q=found.get(best.i) ?? {...best,all:[]};
+      q.all.push(best.s);found.set(best.i,q);
+    }
+  }
+  const e=[...found.values()].sort((p,q)=>q.all.length+Math.min(1.6,q.len/25)-p.all.length-Math.min(1.6,p.len/25) || p.i-q.i)[0];
+  if (!e) return null;
+  // The walk nearest to the middle leads to the main door.
+  const s=Math.max(2,Math.min(e.len-2,e.all.reduce((p,q)=>Math.abs(q-e.len/2)<Math.abs(p-e.len/2)?q:p)));
+  return {i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz};
+}
+
+/**
+ * An arched roof over the whole of a plain outline, read from the survey's cells: {eave, top (over the ground)} or null. Told by the
+ * shape of its cross-section: highest along the middle, alike on both sides, and rounder than the two straight slopes of a gable.
+ */
+export function vaultOf(obs,reg,area) {
+  const c=obs?.cells,[u0,v0,u1,v1]=reg.box,U=u1-u0,V=v1-v0,W=Math.min(U,V),L=Math.max(U,V);
+  if (!c || W<13 || W>75 || L/W<1.05 || area<U*V*.86) return null;
+  const N=11,bins=Array.from({length:N},()=>[]),thirds=[[],[],[]],along=U>=V;
+  for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
+    const y=c.y[j*c.cols+i];
+    if (!Number.isFinite(y)) continue;
+    const [u,v]=reg.frame.local(c.x0+(i+.5)*c.step,c.z0+(j+.5)*c.step),t=along?(v-v0)/V:(u-u0)/U,q=along?(u-u0)/U:(v-v0)/V;
+    if (t<.02 || t>.98 || q<.06 || q>.94) continue;
+    bins[Math.min(N-1,Math.floor(t*N))].push(y-obs.ground);
+    if (Math.abs(t-.5)<.12) thirds[Math.min(2,Math.floor(q*3))].push(y-obs.ground);
+  }
+  if (bins.some(b=>b.length<4) || thirds.some(b=>b.length<3)) return null;
+  const mid=list=>list.sort((a,b)=>a-b)[list.length>>1],y=bins.map(mid),ends=thirds.map(mid),x=y.map((_,i)=>(i+.5)/N*2-1),rise=y[N>>1]-(y[0]+y[N-1])/2;
+  if (rise<Math.max(1.5,W*.055) || Math.max(...ends)-Math.min(...ends)>Math.max(1,rise*.3)) return null;
+  for (let i=0;i<N>>1;i++) if (Math.abs(y[i]-y[N-1-i])>rise*.22+.35) return null;
+  // Least squares of height on a curve: miss of an arch against the miss of a gable.
+  const fit=f=>{
+    const g=x.map(f),mg=g.reduce((s,v)=>s+v,0)/N,my=y.reduce((s,v)=>s+v,0)/N,k=g.reduce((s,v,i)=>s+(v-mg)*(y[i]-my),0)/g.reduce((s,v)=>s+(v-mg)**2,0);
+    return {k,b:my-k*mg,miss:Math.sqrt(g.reduce((s,v,i)=>s+(my+k*(v-mg)-y[i])**2,0)/N)};
+  };
+  const arch=fit(t=>1-t*t),gable=fit(t=>1-Math.abs(t));
+  if (arch.miss>gable.miss*.72 || arch.miss>rise*.12+.2) return null;
+  return {eave:Math.max(2.6,arch.b),top:arch.b+arch.k};
+}
+
+/** A tower that stands over a pitched roof, from the cells well above its ridge: {x, z, w, top (over the ground)} or null. */
+export function towerOver(obs,inRing) {
+  const c=obs?.cells;
+  if (!c || !obs.good || obs.tree>.25) return null;
+  const high=[];
+  for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
+    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step;
+    if (y>obs.ridge+2.2 && y<obs.ridge+32 && inRing(x,z)) high.push([x,z,y]);
+  }
+  if (high.length<Math.max(3,5/(c.step*c.step))) return null;
+  const x=high.reduce((s,q)=>s+q[0],0)/high.length,z=high.reduce((s,q)=>s+q[1],0)/high.length,r=Math.max(...high.map(q=>Math.hypot(q[0]-x,q[1]-z)));
+  if (r>7.5) return null;
+  return {x,z,w:Math.max(3.4,Math.min(8.5,Math.sqrt(high.length)*c.step+.6)),top:Math.max(...high.map(q=>q[2]))};
+}

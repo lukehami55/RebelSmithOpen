@@ -35,7 +35,7 @@ export function createContext(tile) {
   const roadWeight=r=>r.cls==='service'?(r.service==='alley'?0:r.service==='driveway'?.35:r.service==='parking_aisle'?.2:.5):(WEIGHT[r.cls] ?? .3)*(r.link?.3:1);
 
   function zoneAt(x,z) {
-    const out={residential:false,commercial:false,retail:false,industrial:false,education:false,religious:false,medical:false};
+    const out={residential:false,commercial:false,retail:false,industrial:false,education:false,campus:false,religious:false,medical:false};
     for (const p of zones) {
       const [w,n,e,s]=p.box;
       if (x<w || z<n || x>e || z>s || !inside(x,z,p.outer) || p.holes?.some(h=>inside(x,z,h))) continue;
@@ -44,7 +44,7 @@ export function createContext(tile) {
         if (/retail/.test(p.kind)) out.retail=true;
         else if (/industrial|works|depot|brownfield|railway/.test(p.kind)) out.industrial=true;
         else if (/commercial/.test(p.kind)) out.commercial=true;
-      } else if (p.subtype==='education') out.education=true;
+      } else if (p.subtype==='education') {out.education=true;if (/^(university|college)$/.test(p.kind)) out.campus=true;}
       else if (p.subtype==='religious') out.religious=true;
       else if (p.subtype==='medical') out.medical=true;
       else if (p.subtype==='transportation') out.industrial=true;

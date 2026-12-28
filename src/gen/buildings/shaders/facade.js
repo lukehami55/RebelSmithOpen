@@ -5,7 +5,8 @@
 // aFacade: floor height, facade height, bay width (m), style*256+seed.
 // Styles: 0 punched (residential), 1 punched pair (office), 2 ribbon, 3 curtain wall,
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
-// 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+// 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel,
+// 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {BRICK,LAPS,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -77,19 +78,30 @@ ${LAPS?`    float mj,sunk;
   else if (style<5.5) {r=vec4(bay*.09,bay*.91,.75,floorH-.45);mullions=max(2.,floor(bay/1.1+.5));reveal=.2;}
   else if (style<6.5) {r=vec4(.16,bay-.16,1.08,floorH-.55);reveal=0.;}
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
+  else if (style>12.5) {r=vec4(bay*.5-.86,bay*.5+.86,.8,min(2.4,floorH-.42));mullions=2.;reveal=.16;}
+  else if (style>11.5) {float n=max(1.,floor((bay-.85)/1.12+.5));r=vec4(bay*.5-n*.56,bay*.5+n*.56,.82,floorH-.6);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
   r.w=min(r.w,floorH-.12);
   float valid=step(0.,v)*step(row,rows-.5);
   vec2 pm=vec2(fx*bay,fy*floorH);
-  bool ribbon=style>1.5 && style<2.5,homely=style<.5 || style>6.5 && style<10.5;
+  bool ribbon=style>1.5 && style<2.5,homely=style<.5 || style>6.5 && style<10.5 || style>12.5;
   if (style>6.5 && style<7.5) {
     // An inn's windows stand in strips of a second tone from the ground to the eaves, a louvre for the room's own unit under each.
     float strip=bBand(pm.x,bay*.5-1.12,bay*.5+1.12,fw.x)*valid*step(.24,fract(seed*4.9));
     diffuseColor.rgb*=mix(1.,mix(.58,.82,fract(seed*6.7)),strip);
     float grille=bBand(pm.x,r.x,r.y,fw.x)*bBand(pm.y,.1,.5,fw.y)*valid;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.225,.21)*(1.-.45*bStripe(pm.y/.07,.45,.95,fw.y/.07)),grille);
+  } else if (style>12.5) {
+    // Between the windows of a strip a panel of another stuff runs from floor to floor.
+    float strip=bBand(pm.x,r.x,r.y,fw.x)*valid;
+    vec3 fill=fract(seed*6.1)<.4?vec3(.42,.40,.35):fract(seed*6.1)<.7?vec3(.13,.14,.145):vec3(.17,.23,.25);
+    diffuseColor.rgb=mix(diffuseColor.rgb,fill*(.9+.1*tone),strip);
+  } else if (style>11.5) {
+    // A flat arch of dressed stone over the group, a sill under it.
+    float span=bBand(pm.x,r.x-.16,r.y+.16,fw.x)*valid,stone=bBand(pm.y,r.w,r.w+.27,fw.y)+bBand(pm.y,r.z-.17,r.z,fw.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.465,.4)*(.6+.4*tone),clamp(stone,0.,1.)*span*.9);
   } else if (style>.5 && style<2.5 && clad>.5 && fract(seed*2.9)<.62) {
     // A pale course of cast stone at every floor, a second one under the sills where the windows run in bands.
     float belt=bBand(pm.y,0.,.26,fw.y)+(ribbon?bBand(pm.y,r.z-.2,r.z,fw.y):0.);
@@ -190,10 +202,12 @@ ${LAPS?`    float mj,sunk;
         frame=max(frame,ribbon?bar:bar*step(.4,mx)*step(mx,mullions-.4));
         if (style>4.5 && style<5.5) {float my=(p.y-lo.y)/span.y*4.;frame=max(frame,bLine(my,.1,fw.y*4./span.y));}
         if (homely) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
+        // Sashes meet at the middle; wide posts part one from the next.
+        if (style>11.5 && style<12.5) frame=max(frame,max(bBand(p.y,lo.y+span.y*.52,lo.y+span.y*.52+.06,fw.y),bar*step(.4,mx)*step(mx,mullions-.4)));
       }
       float spandrel=0.;
       if (glassSpandrel) spandrel=style>3.5?bBand(pm.y,0.,.85,fw.y)+bBand(pm.y,floorH-.35,floorH+1.,fw.y):bBand(pm.y,-1.,.94,fw.y)+0.*pm.x;
-      if (style>10.5) {spandrel=1.-smoothstep(1.02-fw.y,1.02+fw.y,pm.y);frame=max(frame,bBand(pm.y,.98,1.06,fw.y));}
+      if (style>10.5 && style<11.5) {spandrel=1.-smoothstep(1.02-fw.y,1.02+fw.y,pm.y);frame=max(frame,bBand(pm.y,.98,1.06,fw.y));}
       spandrel=clamp(spandrel,0.,1.);
       float glass=inside*(1.-frame);
       // Room box.
@@ -227,9 +241,9 @@ ${LAPS?`    float mj,sunk;
       inr=mix(inr,vec3(.085),far);
       vec3 glassTint=style>1.5 && style<4.5?mix(vec3(.55,.68,.74),mix(vec3(.6,.66,.66),vec3(.5,.6,.72),step(.6,fract(seed*7.3))),fract(seed*3.7)):vec3(.95,1.,.98);
       vec3 frameCol=fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
-      if (style<.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
+      if (style<.5 || style>11.5 && style<12.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
       vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
-      if (style>10.5) {float k=fract(seed*8.3);spCol=k<.3?vec3(.07,.19,.21):k<.5?vec3(.07,.13,.27):k<.75?vec3(.5,.46,.37):vec3(.2,.21,.21);}
+      if (style>10.5 && style<11.5) {float k=fract(seed*8.3);spCol=k<.3?vec3(.07,.19,.21):k<.5?vec3(.07,.13,.27):k<.75?vec3(.5,.46,.37):vec3(.2,.21,.21);}
       inr=mix(inr,spCol,spandrel);
       vec3 paneCol=inr*glassTint*(.77+.19*r1);
       diffuseColor.rgb=mix(diffuseColor.rgb,frameCol,inside*frame);

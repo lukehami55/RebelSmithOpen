@@ -163,7 +163,7 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
         id:t.id ?? f.id,
         parentId:part ? t.building_id : undefined,
         hasParts:flag(t.has_parts),
-        height:metres(t.height ?? t.render_height),
+        height:heightOf(metres(t.height ?? t.render_height),t.num_floors),
         minHeight:metres(t.min_height ?? t.render_min_height),
         levels:metres(t.num_floors),
         kind:t.class || t.subtype || '',
@@ -215,6 +215,8 @@ export function joinPieces(list) {
 }
 
 const SHAPED=/dome|onion|gabled|hipped|pyramid|skillion|round|mansard|gambrel|cone|saltbox|spher/;
+// Whole towns were mapped at ten metres a floor. No house is built so: the floors alone say how high it is.
+const heightOf=(height,floors)=>floors>1 && height===floors*10?0:height;
 /** Drawn as a volume of the building. A part with no height and no shape is a room on an indoor plan. */
 export const isVolume=p=>p.height>0 || p.levels>0 || p.minHeight>0 || SHAPED.test(p.roofShape ?? '');
 export const LEVEL=3.5;

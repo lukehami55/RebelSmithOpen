@@ -28,7 +28,8 @@ import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {schoolHall,schoolRows,isSchool} from './classrooms.js';
-import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
+import {campusBelow,campusRoof,farCampusWall} from './campus-kit.js';
+import {campusSpan,kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
@@ -59,7 +60,7 @@ export function wantsParts(read,b,kind) {
 
 /** Recipe of one building. p: the plan's record with reg, b, obs, kind, f. */
 export function planParts(p,read,tile,mine) {
-  const b=p.b,use=read.masses?useOf(p):'',style=read.masses?(use?'plain':'tower'):partStyle(p,read,read.form),fin=read.masses?massFinish(p,partFinish(p,read,style,p.seen)):partFinish(p,read,style,p.seen),solids=read.solids.map(s=>({...s}));
+  const b=p.b,campus=p.campus?.age && !read.form.crown && read.form.formed<.25,use=read.masses || campus?useOf(p):'',style=read.masses || use?(use?'plain':'tower'):partStyle(p,read,read.form),fin=read.masses || use?massFinish(p,partFinish(p,read,style,p.seen)):partFinish(p,read,style,p.seen),solids=read.solids.map(s=>({...s}));
   // Keep mapped wings and roof steps. An unpainted single-tenant shop
   // still wears the same cladding as its one-piece counterpart.
   if (style==='plain' && p.brand && p.finish.pal && !b.facadeMaterial && !b.facadeColor) {
@@ -106,7 +107,7 @@ export function planParts(p,read,tile,mine) {
   if (style==='stadium') stadiumParts(solids,p,tile,read);
   if (style==='classical' && p.tint?.share>.3 && p.finish?.painted) fin.painted=p.finish.painted;
   const entry=style==='classical' && read.form.crown?formalApproach(p,solids,read.body,tile):null;
-  return {style,finish:fin,tower:style==='tower' || style==='plain'?towerOf(p,read,solids,fin):null,solids,body:read.body,top:read.top,angle:read.angle,use,masses:Boolean(read.masses),ground:read.masses?read.ground:null,approach:entry};
+  return {style,finish:fin,tower:style==='tower' || style==='plain'?towerOf(p,read,solids,fin):null,solids,body:read.body,top:read.top,angle:read.angle,use,masses:Boolean(read.masses || use),ground:read.masses?read.ground:null,approach:entry};
 }
 /** Masses are one building: they wear what its kind was given. */
 function massFinish(p,fin) {
@@ -171,7 +172,7 @@ export function partFloor(p,tile) {
   // bake one caller's floor into the surveyed recipe shared by both.
   let parts=p.parts;
   if (parts.masses) {
-    const d=parts.ground-floor;
+    const d=parts.ground==null?0:parts.ground-floor;
     parts={...parts,body:Math.max(2.9,parts.body+d),top:parts.top+d,
       solids:parts.solids.map(s=>({...s,surveyHeight:s.y1,y1:Math.max(2.9,s.y1+d)}))};
   }
@@ -193,6 +194,16 @@ function settled(parts,tile,floor) {
 function doorsOf(p,list,walls) {
   const out=new Map(),add=(w,door)=>{if (!out.has(w)) out.set(w,[]);out.get(w).push(door);};
   const main=walls.filter(w=>!w.hole && list[w.solid].y1>3.2 && w.edge.len>3);
+  const way=p.campus?.way;
+  if (way) {
+    // The mapped walk names the wall. It may have been cut, so ask which stretch holds the spot.
+    for (const w of main) {
+      const {edge:e}=w,s=(way.x-e.b[0])*e.rx+(way.z-e.b[1])*e.rz,o=(way.x-e.b[0])*e.nx+(way.z-e.b[1])*e.nz,q=Math.abs(o)<1.2 && w.spans.find(q=>q.ground && s>q.s0-1 && s<q.s1+1 && q.s1-q.s0>4);
+      if (!q || e.nx*way.nx+e.nz*way.nz<.9) continue;
+      add(w,{s:Math.max(q.s0+2,Math.min(q.s1-2,s)),y:.04,w:2.2,h:3.1,main:true});
+      return out;
+    }
+  }
   const a=p.parts.approach;
   if (a) {
     const w=main.find(w=>w.solid===a.solid && w.edge.i===a.edge);
@@ -270,18 +281,23 @@ function shopRows(p,parts,walls,list) {
   return rows;
 }
 
+/** The street front that carries the entrance. */
+function frontSpan(p,list,walls) {
+  let best=null;
+  for (const w of walls) for (const q of w.spans) if (q.ground && !w.hole && list[w.solid].y0<.3) {
+    const [du,dv]=p.reg.frame.localDir(w.edge.nx,w.edge.nz),f=[du,dv,-du,-dv][p.front],score=f>.75?Math.min(40,q.s1-q.s0):0;
+    if (score>(best?.score ?? 4)) best={q,score};
+  }
+  return best;
+}
+const campusDecks=(list,floor,style)=>list.flatMap((s,i)=>s.top.kind!=='flat' || s.finial || s.column || s.seating?[]:openDeck(list,i).map(q=>({...q,area:s.area,y:floor+s.y1-deckRim(s,style)})));
 export function buildParts(sink,p,tile,ctx) {
   const {floor,base,g,parts}=partFloor(p,tile),{seed}=p,{finish:fin,style}=parts,list=settled(parts,tile,floor),walls=exposedWalls(list),frame=makeFrame(p.reg.cx,p.reg.cz,parts.angle);
   const doors=doorsOf(p,list,walls),budget={panes:1400,columns:170},stone=fin.brick?fin.trim:mix(fin.wall.colour,[.74,.72,.67],.25),slabs=[];
   if (parts.approach) formalGrounds(sink,p,walls,tile,stone,doors,floor);
   const crowned=s=>s.shape!=='skillion' && !s.steps;
   const drums=new Set();
-  // The street front that carries the entrance.
-  let mainSpan=null;
-  for (const w of walls) for (const q of w.spans) if (q.ground && !w.hole && list[w.solid].y0<.3) {
-    const [du,dv]=p.reg.frame.localDir(w.edge.nx,w.edge.nz),f=[du,dv,-du,-dv][p.front],score=f>.75?Math.min(40,q.s1-q.s0):0;
-    if (score>(mainSpan?.score ?? 4)) mainSpan={q,score};
-  }
+  const mainSpan=frontSpan(p,list,walls);
   // Reserve one complete exposed ground-level span for the storefront.
   // Passages have already been cut out of these ground spans. Leave
   // elevated spans, stairs and partial-height openings alone.
@@ -321,7 +337,7 @@ export function buildParts(sink,p,tile,ctx) {
     for (const q of w.spans) {
       const level=Math.abs(q.b0-q.b1)<.06 && Math.abs(q.t0-q.t1)<.06,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),eave=floor+Math.min(s.top.eave,Math.min(q.t0,q.t1));
       // To the ground, however it falls. A row of shops lays its own foot.
-      if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
+      if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use==='campus'?campusBelow(p.campus,parts.body):parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
         skin:parts.use?skinOf(p):{code:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][parts.tower.clad],colour:parts.tower.style===3?scale(parts.tower.colour,.8):parts.tower.colour},seed,top:y1});
       else if (q.ground && !rows.has(q)) panel(sink,e,q.s0,q.s1,base,base,floor+Math.min(q.b0,q.t0),floor+Math.min(q.b1,q.t1),style==='tower' || style==='plain'?{code:WALL.concrete,colour:[.27,.26,.245]}:{code:STONE,colour:scale(fin.brick?fin.trim:wall.colour,.9)},{floor,seed});
       if (q===bay) {
@@ -355,11 +371,12 @@ export function buildParts(sink,p,tile,ctx) {
       if (!o.crown) continue;
       if (s.top.kind==='flat' && y1>eave+.05) panel(sink,e,q.s0,q.s1,eave,eave,y1,y1,o.wall,{floor,seed});
     }
+    if (parts.use==='campus') continue;
     if (parts.masses && parts.use!=='mall') for (const d of doors.get(w) ?? []) portal(sink,e,d,{p,floor,tile,skin:parts.use?skinOf(p):{trim:parts.tower.frame,colour:parts.tower.colour},top:floor+list[w.solid].y1});
     else if (!parts.masses && !(style==='tower' && list[w.solid].y1>7.5)) for (const d of doors.get(w) ?? []) entrance(sink,e,d,floor,fin,style,stone,tile,list[w.solid]);
   }
   // A building of several masses has its name on the band under its highest parapet.
-  if (!bay && parts.masses && parts.use!=='mall') crownSign(sink,p,walls.flatMap(w=>w.hole || list[w.solid].top.kind!=='flat' || list[w.solid].seating?[]:w.spans.map(q=>({y0:floor+Math.max(q.b0,q.b1),y1:floor+Math.min(q.t0,q.t1),len:q.s1-q.s0,
+  if (!bay && parts.masses && parts.use!=='mall' && parts.use!=='campus') crownSign(sink,p,walls.flatMap(w=>w.hole || list[w.solid].top.kind!=='flat' || list[w.solid].seating?[]:w.spans.map(q=>({y0:floor+Math.max(q.b0,q.b1),y1:floor+Math.min(q.t0,q.t1),len:q.s1-q.s0,
     e:{...w.edge,...facing(p,w.edge),len:q.s1-q.s0,b:w.edge.at(q.s0),a:w.edge.at(q.s1),F:(t,y,d)=>w.edge.F(t+q.s0,y,d),at:(t,d)=>w.edge.at(t+q.s0,d)}}))),floor,parts.use?skinOf(p).colour:parts.tower.colour);
   for (const s of drums) {
     const own=walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans),y0=Math.max(...own.map(q=>q.b0));
@@ -412,6 +429,7 @@ export function buildParts(sink,p,tile,ctx) {
     if (f.residential && f.style===8 && len>6 && H<75) towerBalconies(to,sub,v.y0+podium,(H-podium-(o.crown?(H>14?1:.7):0))/levels,levels,f,p.random);
   }
   roofs(sink,{...p,parts},list,walls,floor,frame,tile);
+  if (parts.use==='campus') campusRoof(sink,p,p.campus,campusDecks(list,floor,style),{base:floor});
   if (!bay) nameOver(sink,p,list,walls,doors,floor);
   colliders(sink,p,list,floor,g,slabs);
   void ctx;
@@ -611,6 +629,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   const shops=shopRows(p,parts,walls,list),fronts=p.mall && storeFronts(p,walls.flatMap(w=>w.hole?[]:w.spans.filter(q=>q.ground).map(q=>({...w.edge,...facing(p,w.edge),key:q,len:q.s1-q.s0,at:(t,d)=>w.edge.at(t+q.s0,d)}))));
   if (fronts) for (const [k,e] of fronts) fronts.set(k,e.key);
   const shed=parts.use==='shed' && !p.wharf && !p.storage?shedScheme(p,skinOf(p)):null;
+  const campus=parts.use==='campus'?{doors:doorsOf(p,list,walls),main:frontSpan(p,list,walls)?.q}:null;
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
     if (s.skirt || s.finial && s.y1-s.foot<4) continue;
@@ -633,6 +652,13 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
+      if (campus && !s.steps && !s.column && !s.finial) {
+        if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
+        const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
+        farCampusWall(sink,e,q.s0,floor,campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main}),farWall);
+        if (Math.abs(q.t0-q.t1)>.06) polygon(b,[e.F(q.s0,y1),e.F(q.s1,y1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);
+        continue;
+      }
       const hall=parts.use==='school' && schoolHall(p,s,parts.body,facing(p,e).role,len),plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
       if (plain) {polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);continue;}
       if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
@@ -666,6 +692,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
     if (s.foot>2) for (const q of openDeck(list,i,false)) cap(b,q.outer,q.holes,floor+s.foot,scale(s.wallF.colour,.6),ROOFED,false);
   });
   if (parts.style==='stadium') seats.fittings(sink,p,list,floor,true,tile);
+  if (campus) campusRoof(sink,p,p.campus,campusDecks(list,floor,parts.style),{base:floor,far:farWall});
   if (p.mall) skylit(sink,p,deckAt(list,floor,parts.style),true);
 }
 export {samples,grid,FADE,STONE};
