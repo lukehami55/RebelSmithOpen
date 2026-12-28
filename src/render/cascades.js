@@ -5,6 +5,8 @@ const held={list:[],right:null,top:null,toward:null,version:0};
 
 /** list: [{light,half,x,y,w,behind}] as createSun keeps them; right, top: the maps' axes; toward: the sun (w along it). */
 export function setCascades(list,right,top,toward=null) {Object.assign(held,{list,right,top,toward});held.version++;}
+/** The player on foot: is there one, and where his feet are (game/character/character.js). His own shadow is the one a player watches (sun.js). */
+export const figure={on:false,x:0,y:0,z:0};
 /** Changes whenever the maps turn (a new hour). */
 export const cascadeVersion=()=>held.version;
 export function turned() {held.version++;}
