@@ -74,7 +74,9 @@ export function emitShell(sink,o) {
 /** Roof facets (always drawn) plus fascia, soffit and gutters (near). */
 export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,pieces=null,back=null}) {
   const buf=sink.buf('bldgRoof');
-  const {facets,edges,ridges}=weld(pieces ?? envelope(solids),solids,!!pieces);
+  // What bends its own roof (a round portico) is left out, the numbers of the others stay.
+  const flat=solids.some(s=>s.round)?solids.flatMap((s,i)=>s.round?[]:[i]):null;
+  const {facets,edges,ridges}=weld(pieces ?? (flat?envelope(flat.map(i=>solids[i])).map(q=>({...q,solid:flat[q.solid]})):envelope(solids)),solids,!!pieces);
   const extra=[style.roofCode*256+seed];
   for (const f of facets) {
     const [a,b]=f.plane,g=Math.hypot(a,b),k=Math.sqrt(1+g*g);

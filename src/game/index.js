@@ -402,8 +402,16 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     rig.look.orbit=0;
     setFocus();spawned=true;
     for (let k=0;k<60;k++) world.solids.update(x,z);
-    for (let k=0;k<30;k++) rig.update(1/30,{vehicle:h,walker,drone,input:{}});
+    for (let k=0;k<30;k++) rig.update(1/30,{vehicle:h,walker,drone,input:{},bodies:aroundLens()});
     rig.snap();
+  }
+  /** The vehicles the lens could end up in, on foot or behind the drone (the driven car has asked for its own). In the traffic's own list, good until it is asked again. */
+  function aroundLens() {
+    if (mode==='drive' || zombies) return null;
+    const s=mode==='walk'?walker.state:drone.state;
+    const list=traffic.near(s.x,s.z,rig.reach+10);
+    for (const b of garage.bodies()) list.push(b);
+    return list;
   }
   /** Move the active body to the nearest road point. */
   function travel(x,z) {
@@ -418,7 +426,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
       if (mode==='drive') rig.setMode('drive',{yaw,time:.01});
       setFocus();
       traffic.reset();people.reset();
-      for (let k=0;k<20;k++) rig.update(1/30,{vehicle:ride(),walker,drone,input:{}});
+      for (let k=0;k<20;k++) rig.update(1/30,{vehicle:ride(),walker,drone,input:{},bodies:aroundLens()});
       rig.snap();
     },{x:n.x,z:n.z});
   }
@@ -590,7 +598,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     drone.render(dt,mode==='fly');
     setFocus();
     const v=ride(),s=v.state;
-    rig.update(dt,{vehicle:v,walker,drone,input:i,shake:driving?v.shake ?? 0:0});
+    rig.update(dt,{vehicle:v,walker,drone,input:i,bodies:aroundLens(),shake:driving?v.shake ?? 0:0});
     if (driving && rig.driveView==='cockpit' && v.model!==glovedModel) {
       glovedModel=v.model;
       glovedModel?.setHands?.(showHands);

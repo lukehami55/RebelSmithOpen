@@ -202,6 +202,8 @@ export function addPorch(plan,o,door) {
     const run=(roof.eave+rise-main.eave)/rate;
     if (rate>.02 && run>.02 && run<=max) roof=solid({...roof,rect:growTo(rect,back,run)});
   }
+  // A round portico has no slopes: porch.js bends its roof over the arch. Under a low eave it would have to run into the main roof.
+  if (portico && gable && tall && o.look.vault==='round') roof.round=true;
   plan.solids.push(roof);
   plan.porch={...porch,eave};
 }

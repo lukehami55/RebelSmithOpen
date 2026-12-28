@@ -11,6 +11,7 @@ import {WEAR_FRAGMENT,WEAR_VERTEX} from './wear.js';
 import {PLATE_PARS,plateUniforms} from './plates.js';
 import {coatSheet,forgedOf,loadForged,sideSheet} from './forged.js';
 import {env} from '../../render/environment.js';
+import {localUniforms} from '../../render/local-sky.js';
 import {seasonal} from '../../render/season-shade.js';
 import {kin} from '../../render/kin.js';
 import {RIDER_PARS,RIDER_POSE} from './rider-shader.js';
@@ -79,7 +80,7 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
   if (family && skin) kin(m,family,own);
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms,plateUniforms,{uBand,uStanding,uNight:env.uNight,uFilm:env.uWet,uShower:env.uRain,uSalt:env.uSnow});
-    Object.assign(shader.uniforms,own);
+    Object.assign(shader.uniforms,own,localUniforms);
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
       attribute vec4 aColor;attribute vec3 aSurf;attribute vec4 aPaint;attribute vec4 aLights;attribute vec4 aWear;attribute vec2 aEdge;
       uniform vec3 uViewer;uniform float uTime;
@@ -171,7 +172,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       float rim=1.-smoothstep(.6,.69,length(vAt.yz));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.108,.112),rim*vWear.x);
       bodyRough=mix(bodyRough,.55,rim*vWear.x);bodyMetal*=1.-.6*rim*vWear.x;
-      float rubber=1.-rim;
+      float rubber=1.-rim,alloy=rim*step(.3,bodyMetal)*smoothstep(.05,.2,base.g)*(1.-vWear.x);
+      diffuseColor.rgb*=1.+.55*alloy;bodyMetal=mix(bodyMetal,.42,alloy);bodyRough=mix(bodyRough,.3,alloy);
       { // Near by: grooves and sipes in the tread, ribs and moulded letters on the wall, the steel of the disc behind the spokes.
         float rr=length(vAt.yz),turn=atan(vAt.y,vAt.z),pw=max(fwidth(rr),fwidth(vAt.x)),still=(1.-vWear.x)*(1.-smoothstep(12.,24.,vDist));
         if (still>0.) {
@@ -192,7 +194,8 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
           }
         }
       }
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.053,.044),rubber*age*.32);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.085,.078,.069),rubber*(.22+.3*age)*(.6+.4*smoothstep(.95,.99,length(vAt.yz))));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.088,.074),rim*(.05+.2*age)*(1.-.7*film));
       diffuseColor.rgb*=1.-.32*film*rubber;
       bodyRough=mix(bodyRough,.41,rubber*film);
       if (vWear.w>.001) {float m=0.;wearSurface(vAt*.4,vec2(0.),vec4(0.,0.,0.,vWear.w),false,diffuseColor.rgb,bodyRough,m);}
@@ -208,11 +211,11 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
         // while fresh rain darkens dirt and sharpens paint reflections.
         float closeUp=1.-smoothstep(48.,90.,vDist);
         float line=.48+.30*age+.19*max(0.,-vEdge.x);
-        float dust=age*(1.-smoothstep(line-.34,line+.28,vAt.y));
+        float dust=(.28+.72*age)*(1.-smoothstep(line-.34,line+.28,vAt.y));
         if (dust>.001) {
           float band=sin(vAt.z*6.+age*33.+vAt.x*4.)*.12;
-          dust*=closeUp*(.27+band+.13*uSalt);
-          vec3 soil=mix(vec3(.12,.089,.064),vec3(.34,.32,.28),uSalt)*(1.-.5*film);
+          dust*=closeUp*(.42+band+.13*uSalt)*mix(1.4,.8,smoothstep(.2,.5,vAt.y));
+          vec3 soil=mix(vec3(.15,.125,.1),vec3(.34,.32,.28),uSalt)*(1.-.5*film);
           diffuseColor.rgb=mix(diffuseColor.rgb,soil,dust);
           bodyRough=mix(bodyRough,.82,dust);
           bodyMetal*=1.-dust;
@@ -241,6 +244,23 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`)
       // A flank seen edge on throws the sun back hundreds of times as bright as anything about it; within a pixel, from afar, that would flash for a frame.
       .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nreflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(mix(80.,2.5,smoothstep(20.,90.,vDist))));')
+      .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>
+      {
+        float up=inverseTransformDirection(normal,viewMatrix).y;
+        #ifdef WHEEL
+        // Behind the spokes it is a cave, and what looks up of a tyre has the arch over it.
+        float hid=1.-(1.-.68*rim*(1.-smoothstep(-.04,.19,vAt.x)))*(1.-.6*rubber*smoothstep(0.,.7,up));iblIrradiance*=1.-hid;radiance*=1.-hid;
+        #else
+        iblIrradiance*=1.-.62*(1.-smoothstep(-.1,.75,up))*(1.-smoothstep(.12,.85,vAt.y));
+        #endif
+      }
+      #if defined(SKIN) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+      radiance*=1.-paneOwn;iblIrradiance*=1.-paneOwn;
+      if (paintDome.r>=0.) { // the paint under the lacquer sees the same street, blurred
+        vec3 to=inverseTransformDirection(reflect(-geometryViewDir,normal),viewMatrix);
+        radiance=mix(radiance,mirrorOf(to,radiance,paintDome,paintSunny,paintSun,paintSlide,1.),1.-smoothstep(90.,150.,vDist));
+      }
+      #endif`)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=bodyRough;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=bodyMetal;')
       .replace('#include <emissivemap_fragment>',`totalEmissiveRadiance=vGlow;
@@ -253,6 +273,6 @@ export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=fals
       #endif`);
   };
   if (!wheel) seasonal(m,'car'); // parked cars only: seasonCar
-  m.customProgramCacheKey=()=>'game-vehicle-30'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
+  m.customProgramCacheKey=()=>'game-vehicle-31'+(atlas?'p':'')+(wheel?'w':'')+(skin?'s':'')+(skin && inside?'i':'')+(motorcycle?'m':'');
   return m;
 }

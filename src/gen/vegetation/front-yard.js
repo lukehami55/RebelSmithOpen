@@ -17,7 +17,7 @@ const YARD=/^(house|mobilehome)$/,PUBLIC=/^(road|curb|sidewalk)$/;
  * country makes of it. Counted on some hundred front yards in thirty-three open street photographs all over the country: trees under six
  * metres before two homes in five, shrubs over a man's waist that stand free before one in three, tall dark columns before one in seven.
  */
-const ODDS={tree:[.36,.34,.58,.46,.52],shrub:[.34,.5,.46,.26,.2],column:[.12,.2,.07,.05,.16],island:[.03,.04,.07,.1,.16]};
+const ODDS={tree:[.5,.34,.58,.46,.52],shrub:[.34,.5,.46,.26,.2],column:[.12,.2,.07,.05,.16],island:[.03,.04,.07,.1,.16]};
 const LAND={midwest:[.55,.6,1.3,1],plains:[.55,.6,1,.7],northeast:[.95,1,1,1],south:[1.6,1,.6,1],southeast:[1.6,1,.6,1],texas:[1.7,1,.5,1.2],florida:[1.4,1.3,.3,1.2],
   california:[1.9,1.7,1,.8],desert:[1.6,1.3,.3,.6],highdesert:[.9,1,.8,.6],mountain:[.9,.9,1.2,.9],northwest:[1.7,1.6,1.7,1.1],hawaii:[1.4,1.4,.2,.8],alaska:[.4,.5,.4,.3]};
 /** Shrubs that are let grow: [form, height, spread, leaf colour over the form's own], metres. */
@@ -44,8 +44,8 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
   // Shrubs stand in the shade of old trees; another tree does not.
   const clear=(x,z,r,low=false)=>!stand.some(x,z,(c,d)=>d<(c.height>TALL?low?.9:c.radius*.8:c.radius)+r) && !ours.some(x,z,(c,d)=>d<c.radius*.9+r);
   /** Puts down a small tree, a shrub or a column where there is room for it: true if there was. */
-  const tree=(random,region,x,z,height,radius)=>{
-    if (!inTile(x,z) || !site.free(x,z,1,1.6,'tree') || !clear(x,z,radius*.75)) return false;
+  const tree=(random,region,x,z,height,radius,slim=false)=>{
+    if (!inTile(x,z) || !site.free(x,z,slim?.55:1,slim?1.15:1.6,'tree') || !clear(x,z,radius*.75)) return false;
     const crown={x,z,height,radius,species:smallTree(paletteFor(region),random),named:true,conifer:null,finish:'mid',solitary:1,source:'yard',confidence:1};
     out.crowns.push(crown);ours.add(crown);
     return true;
@@ -85,7 +85,8 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
     for (const c of about(yard)) {
       if (c.form) have[c.form==='arborvitae'?'column':'shrub']++;
       else if (c.low || c.height<2.5 || !c.height && c.radius<1.55) have.shrub++;
-      else have.tree+=c.height>9 || c.radius>3.4?1.4:1;
+      // The small trees were counted beside whatever tall ones stood there: one old oak does not keep a dogwood away, two do.
+      else have.tree+=c.height>9 || c.radius>3.4?.5:1;
     }
     // Where the laser looked closely it left out only what is thin, young or planted since.
     const rest=seen?.7:1,draw=(k,kind)=>{const m=ODDS[kind][age]*land[k]*rest;return Math.floor(m)+(random()<m%1?1:0);};
@@ -97,6 +98,11 @@ export function planFrontYards(tile,{site,canopy,crowns}) {
         const height=2.8+2.9*random()**1.2,radius=height*(.3+.12*random()),v=(k&1?-side:side)*half*(.35+.75*random()),u=Math.max(radius*.7+1.7,depth*(.25+.45*random()));
         if (u<depth-.9 && tree(random,region,...at(v,u),height,radius)) have.tree++;
       }
+    }
+    // The strip before an old house has one too, slim, half way out or just past the corner.
+    else if (depth>=2.5) for (let k=0;k<8 && have.tree<trees;k++) {
+      const height=2.6+1.6*random(),radius=height*(.25+.07*random());
+      if (tree(random,region,...at((k&1?-side:side)*(half*(.3+.65*random())+(k>3?1.2:0)),Math.max(1.3,depth*(.4+.2*random()))),height,radius,true)) have.tree++;
     }
     // By the corner of the house first, then out on the lawn along the side of the lot.
     for (let k=0;k<6 && have.shrub<shrubs;k++) {

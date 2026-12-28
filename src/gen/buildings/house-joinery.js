@@ -40,10 +40,12 @@ export function fitDoorNumber(sink) {
   }
 }
 
-export function entryFittings(sink,F,s,y,w,sideLight) {
+export function entryFittings(sink,F,s,y,w,sideLight,recessed=false) {
   if (sink.numberDoor?.owner!==sink.owner) sink.numberDoor={F,s,y,w,h:sink.lastPane?.h ?? 2.08,owner:sink.owner};
   const b=sink.near('bldgTrim',FADE.fine),right=s+w/2;
   box(b,F,s-w/2-.014,right+.014,y-.029,y+.012,0,.11,[.28,.26,.22],metal,'bd');
+  // The leaf of a recessed door stands behind the wall, where only the pane draws it.
+  if (recessed) return;
   // Measure the lock backset from the leaf, clear of the glass and its
   // divider. Keep the sidelight width in step with shaders/opening.js.
   const edge=right-(sideLight?Math.min(.565,w*.365)+.04:0),latch=edge-.105;

@@ -256,11 +256,13 @@ ${LAPS?`    p=brickLie(p,px,seed);
     float film=worn*smoothstep(.1,.8,-gN.z)*smoothstep(.35,.75,bNoise(p*vec2(.6,.35)+seed*19.))*(1.-smoothstep(.2,2.6,p.y));
     if (code<.5 || code>2.5 && code<3.5 || code>4.5 && code<5.5) {
       base=mix(base,vec3(dot(base,vec3(.3,.6,.1))),.14*worn);
-      float bare=smoothstep(.62,1.,worn)*step(.45,bHash(vec2(seed*77.,5.)));
+      // Of 71 old houses in open photographs one lets go of its paint for all to see and two more a little: low down, on the side of the
+      // sun and the rain, in thin strokes along the laps.
+      float bare=smoothstep(.6,.8,worn)*step(.77,bHash(vec2(seed*77.,5.)));
       if (bare>0.) {
-        float at=bNoise(p*vec2(1.1,2.3)+seed*61.)*.62+bNoise(p*vec2(9.,31.))*.38,low=1.-smoothstep(0.,2.4,p.y);
-        float peel=smoothstep(.71-.11*low,.75-.11*low,at)*bare*(1.-smoothstep(.02,.1,px));
-        base=mix(base,vec3(.27,.225,.175)*(.8+.4*bNoise(vec2(p.x*3.,p.y*90.))),peel*.85);
+        float at=bNoise(p*vec2(1.1,2.3)+seed*61.)*.5+bNoise(p*vec2(4.,37.))*.5,low=1.-smoothstep(.2,2.6,p.y),open=clamp(.5+.55*gN.z-.4*gN.x,0.,1.);
+        float edge=.84-.13*low-.07*open,peel=smoothstep(edge,edge+.04,at)*bare*(1.-smoothstep(.02,.1,px));
+        base=mix(base,vec3(.3,.275,.24)*(.8+.4*bNoise(vec2(p.x*3.,p.y*90.))),peel*.75);
         gRough=mix(gRough,.92,peel);
       }
     } else if (code>.5 && code<1.5) {

@@ -1,9 +1,9 @@
 // Read: where home plate is, how big the infield is and whether it is skinned.
-import {centroid,grow,insideRing,insideShape,rectFrame} from './geometry.js';
-import {ridge} from './evidence.js';
+import {centroid,makeFrame,insideRing,insideShape,rectFrame} from './geometry.js';
+import {patch,ridge} from './evidence.js';
 import {decide} from '../../world/feature-evidence.js';
-import {FOOT_BASES,rubberOf} from './plan-diamond.js';
-import {bare,baseOf,fitInfield,soilCells} from './fit-diamond.js';
+import {infieldTemplate} from './plan-diamond.js';
+import {choosePlate,plateCandidates} from './locate-plate.js';
 import {outfieldArc,outfieldLine} from './outfield.js';
 import {oncePerPicture} from '../ground/pixels.js';
 
@@ -59,77 +59,22 @@ export function homeCorners(outer) {
 /** -> {home:[x,z], bx,bz, base, arc, foul, grass, score, sure} */
 export function readDiamond(tile,pitch) {
   const {outer}=pitch,xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1]),box=[Math.min(...xs)-150,Math.min(...zs)-150,Math.max(...xs)+150,Math.max(...zs)+150];
-  // The same outline over the same picture is the same diamond, whichever tile looks.
-  const read=tile.imagery?oncePerPicture(tile.imagery,`diamond ${pitch.id} ${pitch.sport} ${outer.length} ${outer[0]} ${outer[outer.length>>1]} ${outer.at(-1)}`,box,()=>diamondIn(tile,pitch)):diamondIn(tile,pitch);
+  if (!tile.imagery) return null;
+  // Only the photo search is shared. A neighbouring tile can have a
+  // different laser survey or a more complete set of nearby diamonds.
+  const key=`diamond ${pitch.id} ${pitch.sport} ${outer.length} ${outer[0]} ${outer[outer.length>>1]} ${outer.at(-1)}`;
+  const fits=oncePerPicture(tile.imagery,key,box,()=>plateCandidates(tile.imagery,pitch));
+  const read=choosePlate(tile,pitch,fits);
   if (!read) return null;
-  decide(tile,'diamond',pitch.id ?? 'x',[read.home[0].toFixed(2),read.home[1].toFixed(2),read.base,read.arc.toFixed(2),read.grass].join());
-  return {...read};
-}
-function grassCorner({patch:p,off}) {
-  let seen=0,green=0;
-  for (let o=0;o<p.n;o++) {
-    const u=p.u(o%p.cols)+off,v=Math.abs(p.v(Math.floor(o/p.cols)));
-    if (u<6 || u>34 || v>Math.min(u-1,13) || !Number.isFinite(p.lum[o])) continue;
-    seen++;
-    if (p.ndvi[o]>.18) green++;
-  }
-  return seen>400 && green>seen*.91;
-}
-function diamondIn(tile,pitch) {
-  const centre=centroid(pitch.outer),shared=tile.vectors?.grounds?.some(g=>/^(school|schoolyard|park|recreation_ground)$/.test(g.kind) && insideShape(...centre,g));
-  const corners=homeCorners(pitch.outer),softball=/softball/.test(pitch.sport ?? '') && !/baseball/.test(pitch.sport),wide=grow({outer:pitch.outer,holes:[]},9);
-  let best=null,green=0;
-  if (tile.imagery) for (const corner of corners) {
-    const field=soilCells(tile,wide,corner);
-    if (!field) continue;
-    if (shared && grassCorner(field)) {green++;continue;}
-    // Big skinned infields do not exist on small fields.
-    const fit=fitInfield(field.cells,{most:softball?22.5:corner.reach<64?24:32});
-    if (!fit) continue;
-    const total=fit.q+corner.square*.3+Math.min(.6,corner.reach*.007);
-    if (!best || total>best.total) best={...fit,total,corner,field};
-  }
-  // A school can map a whole shared lawn as baseball. Without a disc
-  // or base paths, keep its actual turf, including the worn patches.
-  if (shared && green===corners.length) return null;
-  // A turf centre can leave only a narrow ring of clay. Require warm
-  // exposed soil somewhere near the bases before falling back to the
-  // mapped dimensions. Grey paving is not an infield either.
-  if (shared && best && best.q<=.85) {
-    const {patch:p,off}=best.field;
-    let clay=0;
-    for (let k=0;k<p.n;k++) {
-      const a=p.u(k%p.cols)+off,b=Math.abs(p.v(Math.floor(k/p.cols)));
-      if (a>4 && a<46 && b<Math.min(a+3,22) && p.ndvi[k]<.19 && p.rgb[3*k]-p.rgb[3*k+1]>15) clay++;
-    }
-    if (clay<65) return null;
-  }
-  const corner=best?.corner ?? corners[0];
-  if (!corner) return null;
-  const sure=Boolean(best && best.q>.85);
-  const reach=corner.reach,base=sure?best.grass?snapBase(best.grass):baseOf(best.arc):reach>82?27.43:reach>66?21.34:18.29;
-  const guess={arc:base>26?28.96:base>20?21.3:18.3,disc:rubberOf(base),foul:1.6,grass:base>26?1:0,d:6,e:0,turn:0};
-  const t=sure?best:guess,px=-corner.bz,pz=corner.bx,c=Math.cos(t.turn),q=Math.sin(t.turn),bx=corner.bx*c+px*q,bz=corner.bz*c+pz*q;
-  const home=[corner.x+corner.bx*t.d+px*t.e,corner.z+corner.bz*t.d+pz*t.e];
-  let tone=null;
-  if (sure) {
-    const {patch:p,off}=best.field;
-    tone=p.tone((u,v)=>{const a=u+off-t.d,b=v-t.e,x=a*c+b*q,y=b*c-a*q;return x>4 && bare(x,y,t)===1;});
-  }
-  // Relative contrast alone can fit a mown stripe. Keep the worn
-  // spots in the turf only where the bases themselves are exposed.
-  if (shared && tone && (tone.ndvi>.21 || tone.rgb[1]>tone.rgb[0]+5)) {
-    const worn=[];
-    const half=base/Math.SQRT2;
-    for (const [u,v] of [[0,0],[half,-half],[half,half],[2*half,0],[t.disc,0]]) {
-      const x=home[0]+bx*u-bz*v,z=home[1]+bz*u+bx*v;
-      let count=0;
-      for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) if ((tile.imagery.ndvi(x+i,z+j) ?? 1)<.15) count++;
-      if (count>=5) worn.push({x,z,ux:bx,uz:bz,ru:1.65,rv:1.7,strength:.52});
-    }
-    return worn.length>=3?{home,bx,bz,base,arc:t.arc,grass:true,worn}:null;
-  }
-  return {shared,home,bx,bz,base,arc:t.arc,disc:t.disc,foul:t.foul,grass:Boolean(t.grass),score:best?.q ?? 0,sure,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,t.disc+t.arc+9)),
+  const {home,bx,bz,base,arc,grass,disc}=read;
+  decide(tile,'diamond',pitch.id ?? 'x',[home[0].toFixed(2),home[1].toFixed(2),base,arc.toFixed(2),grass].join());
+  if (read.worn) return {...read};
+  const centre=centroid(outer),shared=tile.vectors?.grounds?.some(g=>/^(school|schoolyard|park|recreation_ground)$/.test(g.kind) && insideShape(...centre,g));
+  const frame=makeFrame(home[0]+bx*disc,home[1]+bz*disc,bx,bz);
+  const field=patch(tile,frame,arc,arc,1);
+  const tone=field?.tone((u,v)=>u+disc>4 && infieldTemplate(u+disc,v,read)===1) ?? null;
+  const reach=rectFrame(outer).hu*2;
+  return {...read,shared,sure:true,tone,reach,outfield:readOutfield(tile,pitch,home,{bx,bz},Math.max(base*2.55,disc+arc+9)),
     lanes:[-1,1].map(s=>readLane(tile,home,bx,bz,s,base,shared))};
 }
 
@@ -153,7 +98,6 @@ function readLane(tile,home,bx,bz,s,base,shared) {
   }
   return best && best.v>2.6?best.d:null;
 }
-const snapBase=side=>FOOT_BASES.reduce((a,b)=>Math.abs(b-side)<Math.abs(a-side)?b:a);
 
 /** A fence shows as one thin line at a steady distance: along the mapped edge, or on an arc about home. */
 function readOutfield(tile,pitch,home,{bx,bz},nearest) {

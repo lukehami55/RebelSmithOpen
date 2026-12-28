@@ -256,7 +256,7 @@ export function designHouse(o) {
       s={...s,hip,hipped:hip[0] || hip[1]};
     }
     // Overhangs follow the piece: eaves overhang more than rakes; ends buried in a parent have none.
-    const r=s.hipped?ov:Math.min(ov,o.look?.brackets?.62:.32),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
+    const r=s.hipped?ov:Math.min(ov,o.look?.rake ?? (o.look?.brackets?.62:.32)),over=s.type==='shed'?[ov,ov,ov,ov]:s.type==='flat'?[.2,.2,.2,.2]:s.axis==='u'?[r,ov,r,ov]:[ov,r,ov,r];
     if (s.type!=='shed' && s.hip) {
       const [a,b]=s.axis==='u'?[2,0]:[3,1];
       if (s.hip[0]) over[a]=ov;if (s.hip[1]) over[b]=ov;

@@ -269,13 +269,23 @@ function wNoise(x,z) {
 }
 /** What a stretch of the sheet is (bits of its blue byte): a joint runs along its right-hand side; what it is made of (`make`: plain asphalt,
  *  slabs of concrete, asphalt over slabs, chips); a shoulder, where nobody drives; from `lane` up its number across the road (two bits), so
- *  that lanes side by side do not wear alike; and from `state` up how cracked it is (pavement.js STATE). */
+ *  that lanes side by side do not wear alike; and from `state` up how cracked it is (pavement.js STATE). Slabs have no state: with one the
+ *  same number means asphalt cut open and patched many times over. */
 export const SHEET={joint:1,make:6,slab:2,overlaid:4,chips:6,shoulder:8,lane:16,state:64},STEP=4,ROOM=16;
+/** Metres along the mapped way at `s` of an edge, as the sheet counts them. */
+const alongWay=(edge,s)=>{
+  // No two streets are cracked alike: each has its own stretch of the pattern.
+  const phase=edge.phase ?? {at:0,dir:1,scale:1};
+  return (hashString(String(edge.osm ?? edge.id ?? ''))>>>0)%997*4+phase.at+phase.dir*s*phase.scale;
+};
+/** Does the count of metres begin anew where the street runs on into the next piece ({edge,out}, runsOn)? */
+const anew=(edge,s,next)=>Boolean(next?.edge) && Math.abs(alongWay(edge,s)-alongWay(next.edge,next.out?0:next.edge.length))>.3;
 /**
  * The lane sheet: one ribbon over every lane between adjacent lines, which darkens the pavement the way years of use do
  * (render/lane-sheet.js draws it: the oil strip, the joints between lanes, sealed cracks, patches, the cuts of a concrete road).
  * uv: metres right of the middle of the traffic; metres along the mapped street, so neighbouring lanes, pieces and tiles share one crack.
- * colour: how much traffic (red), the pavement's age (green, filled in by gen/ground/index.js), what it is (blue: SHEET), and how far its
+ * colour: how much traffic (red), the pavement's age (green, filled in by gen/ground/index.js; none where the metres begin anew, so that no
+ * crack is cut off there: they pale out on the way to it), what it is (blue: SHEET), and how far its
  * right-hand side lies from the middle of the traffic (alpha, in sixteenths of its range).
  */
 function laneSheet(wear,edge,lines,j,s0,s1,on) {
@@ -299,9 +309,8 @@ function laneSheet(wear,edge,lines,j,s0,s1,on) {
   const busy=edge.aadt>0?Math.min(1,.24+.68*Math.sqrt(edge.aadt/(lanes*5500))):Math.min(1,.12+.12*(edge.rank ?? 4));
   // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
-  // No two streets are cracked alike: each has its own stretch of the pattern.
-  const phase=edge.phase ?? {at:0,dir:1,scale:1},start=(hashString(String(edge.osm ?? edge.id ?? ''))>>>0)%997*4;
-  let list,lane=0;
+  const newA=anew(edge,0,on.a),newB=anew(edge,edge.length,on.b);
+  let list,first=true;
   for (let k=1;k<order.length;k++) {
     const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
     if (gap<.9 || gap>11 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
@@ -315,18 +324,22 @@ function laneSheet(wear,edge,lines,j,s0,s1,on) {
     const stop=forward?wear.brakeB:wear.brakeA;
     // On a wide street without lane lines people drive beside its middle and park along the rest.
     const inner=!edge.oneway && gap>5.2?(forward?s=>A(s)+2:s=>B(s)-2):s=>(A(s)+B(s))/2;
-    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:finish===CHIPS?SHEET.chips:isOverlaid(edge)?SHEET.overlaid:0)|(shoulder?SHEET.shoulder:0)|(lane++&3)*SHEET.lane|(edge.cracked ?? 0)*SHEET.state;
+    // Lanes are numbered from the street's middle: where a bay for turning opens at one side, the others stay who they were, tone and all.
+    const lane=Math.floor((gap*.5+order[k-1][0]-(edge.axis ?? 0))/3.4)&3,rim=first && !shoulder;first=false;
+    const what=(k<order.length-1?SHEET.joint:0)|(finish===3?SHEET.slab:finish===CHIPS?SHEET.chips:isOverlaid(edge)?SHEET.overlaid:edge.patched?SHEET.slab:0)|(shoulder?SHEET.shoulder:0)|lane*SHEET.lane|(finish===3?0:edge.cracked ?? 0)*SHEET.state;
     const put=list.map(v=>{
       const s=s0+v.s,a=A(s),b=B(s),c=inner(s),x=v.x-v.dz*c,z=v.z+v.dx*c;
       const braking=stop==null?0:Math.max(0,1-Math.abs((forward?edge.length-s:s)-stop)/24);
       const ends=Math.min(1,on.a?1:(s-s0)/(forward?10:10-7*braking),on.b?1:(s1-s)/(forward?10-7*braking:10)),n=wNoise(x*.06,z*.06)*.65+wNoise(x*.21+17,z*.21+5)*.35;
       // Two pieces that run on into each other end along one line across the street.
       const [dx,dz]=on.a && s<.02 && j.a?j.a.tangent:on.b && s>edge.length-.02 && j.b?j.b.tangent:[v.dx,v.dz];
-      return {x:v.x,z:v.z,dx,dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:start+phase.at+phase.dir*s*phase.scale};
+      // And square with the place they meet: a line drawn beside it ends a finger short, and the two ends left a pale hair across the street.
+      const node=on.a && s<.02?edge.a:on.b && s>edge.length-.02?edge.b:null,off=node?(node.x-v.x)*dx+(node.z-v.z)*dz:0,to=Math.abs(off)<.1?off:0;
+      return {x:v.x+dx*to,z:v.z+dz*to,dx,dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:alongWay(edge,s),cut:newA && s<.02 || newB && s>edge.length-.02};
     });
-    const row=w=>w.id ??= [w.a,w.c,w.b].map(o=>{
+    const row=w=>w.id ??= [w.a,w.c,w.b].map((o,i)=>{
       wear.uv.push(o-w.c,w.at);
-      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[w.k,edge.bridge?edge.deckAge ?? .47:0,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
+      return wear.vertex(w.x-w.dz*o,w.z+w.dx*o,[rim && !i?0:w.k,w.cut?1/255:edge.bridge?edge.deckAge ?? .47:0,what/255,Math.min(1,(w.b-w.c)/ROOM)]);
     });
     for (let i=1;i<put.length;i++) {
       const u=put[i-1],v=put[i],mx=(u.x-u.dz*u.c+v.x-v.dz*v.c)/2,mz=(u.z+u.dx*u.c+v.z+v.dx*v.c)/2;

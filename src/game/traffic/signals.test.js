@@ -55,6 +55,18 @@ test('arrow, through lamps and WALK share every phase, including all-red clearan
   assert.ok(signals.nodes.get('main').heads.length);
 });
 
+test('people cross a home street or at a light, a wider road at a mapped crossing, a trunk road or motorway never',()=>{
+  const index=createLaneIndex(),signals=createSignals(index);
+  index.refresh({lanes:[['home',11,'residential'],['town',15.6,'secondary'],['fast',20,'secondary'],['trunk',15.6,'trunk'],['motorway',29,'motorway']]
+    .map(([id,speed,cls],i)=>lane(id,-100,100,i*200,[],{speed,cls}))});
+  signals.update(0);
+  const over=(i,marked)=>signals.canCross(0,i*200-6,0,1,12,1.3,marked);
+  assert.deepEqual([0,1,2,3,4].map(i=>over(i,false)),[true,null,null,null,null]);
+  assert.deepEqual([0,1,2,3,4].map(i=>over(i,true)),[true,true,null,null,null]);
+  // Along it is not over it.
+  assert.equal(signals.canCross(0,794,1,0,12,1.3),true);
+});
+
 test('queued traffic adds at most six seconds to the wait of the cross street, and more while nobody waits there',()=>{
   const {signals,c,index}=junction(),lane=index.byId.get('main');
   const cars=Array.from({length:8},(_,i)=>car(i,lane,94-i*7));

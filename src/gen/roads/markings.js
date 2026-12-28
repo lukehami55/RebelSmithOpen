@@ -406,7 +406,7 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
     // Wear pays no heed to a crosswalk between two crossings, nor to a corner where nobody stops: it goes through.
     if (paint.wear) {
       const free=(e,end)=>{const arm=armOf(e,e[end],end);return !arm || arm.control==='none';};
-      const on={a:Boolean(runsOn(edge,'a',free)),b:Boolean(runsOn(edge,'b',free))};
+      const on={a:runsOn(edge,'a',free),b:runsOn(edge,'b',free)};
       const from=on.a?0:Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),to=on.b?0:Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0);
       layWear(paint,edge,from,edge.length-to,on);
     }

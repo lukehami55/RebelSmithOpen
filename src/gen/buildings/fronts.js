@@ -120,6 +120,21 @@ export function cantedBay({sink,F,s,w,depth,y0,top,style,seed,floors,win,zero=0,
   } else polygon(trim,[F(back,top,0),F(back+cant,top,depth),F(back+w-cant,top,depth),F(back+w,top,0)],scale(style.trim,.9),null,paint);
 }
 
+/** A bow window: three lights that stand out of the wall on a seat, under a little roof of their own. */
+export function bowWindow(sink,F,{s,y,w,h},{style,seed,muntin}) {
+  const out=.4,back=w/2+.12,front=w*.32,T=sink.buf('bldgTrim'),R=sink.buf('bldgRoof'),pts=[[s-back,0],[s-front,out],[s+front,out],[s+back,0]],y0=y-.1,y1=y+h+.08;
+  for (let i=0;i<3;i++) {
+    const [a,b]=[pts[i],pts[i+1]],len=Math.hypot(b[0]-a[0],b[1]-a[1]),ds=(b[0]-a[0])/len,dq=(b[1]-a[1])/len,G=(t,h,o=0)=>F(a[0]+ds*t-dq*o,h,a[1]+dq*t+ds*o);
+    polygon(T,[G(0,y0),G(len,y0),G(len,y1),G(0,y1)],style.trim,null,paint);
+    pane(sink,G,len/2,y,len-.14,h,(i===1 && len>1.5?OPEN.triple:i===1 && len>1?OPEN.pair:OPEN.hung)+muntin,style.frame,(seed*7+i*37)&255,.055);
+  }
+  const P=([a,o],h,k=1)=>F(s+(a-s)*k,h,o*k),slope=[style.roofCode*256+seed],uv=(_,i)=>[i%3?w*.6:0,i<2?0:out];
+  polygon(R,[P(pts[1],y1,1.1),P(pts[2],y1,1.1),F(s+front*.9,y1+.24,0),F(s-front*.9,y1+.24,0)],style.roof,uv,slope);
+  polygon(R,[P(pts[0],y1,1.06),P(pts[1],y1,1.1),F(s-front*.9,y1+.24,0)],style.roof,uv,slope);
+  polygon(R,[P(pts[2],y1,1.1),P(pts[3],y1,1.06),F(s+front*.9,y1+.24,0)],style.roof,uv,slope);
+  polygon(T,[P(pts[0],y0),P(pts[3],y0),P(pts[2],y0),P(pts[1],y0)],scale(style.trim,.7),null,paint);
+}
+
 /** A round corner tower with its own pointed roof, for houses whose roof no survey saw. at: [u,v] its middle. */
 export function turret(sink,place,{u,v,r,y0,eave,rise,style,seed,floors,facing}) {
   const n=8,W=sink.buf('bldgWall'),R=sink.buf('bldgRoof'),T=sink.buf('bldgTrim');

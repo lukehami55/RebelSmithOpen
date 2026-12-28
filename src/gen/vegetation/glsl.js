@@ -227,8 +227,8 @@ export const LEAF_LIGHT=1;
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
-// (What comes through a leaf is stronger and yellower than what comes off it: the sunlit shrubs of a photograph with the sun behind them.)
-const vec3 vegFilter=vec3(1.3,1.27,.57);
+// (What comes through a leaf is yellower than what comes off it, but a warm green, not lemon.)
+const vec3 vegFilter=vec3(.81,.86,.54);
 #else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 #endif
@@ -281,7 +281,9 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
   float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);
-  back=found*through;
+  // Light comes through where the sun is behind one or two leaves: at the rim of a crown, not in its depth, where there are many. It goes on much
+  // the way it came, so a thin crown lights up when one looks through it right at a low sun.
+  back=found*through*mix(.2,1.,smoothstep(.5,.92,vegAo))*(1.-.65*vegBury)*(1.+4.*pow4(toward)*pow4(toward));
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;
@@ -294,7 +296,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
   wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
-  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegThrough*back;
+  vec3 light=vegPale(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf))+vegThrough*back);
 #else
   vec3 light=material.diffuseColor*(lit*(.1+.9*vegAo))+vegThrough*back;
 #endif
