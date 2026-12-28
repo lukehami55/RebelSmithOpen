@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {Poser} from './pose.js';
+import {paceAt} from './gait.js';
 import {energyCells} from '../zombies/energy.js';
 import {seatPose} from './seated.js';
 import {dryPart,waterline,wetPart} from './submerged.js';
@@ -61,7 +62,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
   const wet=waterline(),feet=createFeet();
   let fc=1,fs=0,fx=0,fy=0,fz=0;
   const toWorld=v=>v.set(v.x*fc+v.z*fs+fx,v.y+fy,-v.x*fs+v.z*fc+fz),toModel=v=>{const dx=v.x-fx,dz=v.z-fz;return v.set(dx*fc-dz*fs,v.y-fy,dx*fs+dz*fc);};
-  const st={phase:0,speed:0,face:0,lean:0,dir:0,jump:0,drawn:0,aim:0,pitch:0,recoil:0,reload:0,lastYaw:0,land:0,steps:0};
+  const st={phase:0,speed:0,face:0,fore:0,foreV:0,side:0,sideV:0,vx:0,vz:0,grade:0,rest:0,lookY:0,lookP:0,turn:0,dir:0,jump:0,drawn:0,aim:0,pitch:0,recoil:0,reload:0,land:0};
   const rifleHolder=new THREE.Group();
   const cells=energyCells(rifleHolder);
   group.add(rifleHolder);
@@ -137,18 +138,29 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     const speed=Math.hypot(w.vx,w.vz),travel=Math.atan2(w.vx,w.vz);
     st.speed=damp(st.speed,speed,12,dt);
     const want=w.doorFacing ?? (strafe?facing:speed>.25?travel:st.face);
-    const turn=wrap(want-st.face);
-    st.face=dampAngle(st.face,want,strafe?16:9,dt);
-    const yawRate=wrap(st.face-st.lastYaw)/Math.max(dt,1e-3);
-    st.lastYaw=st.face;
-    st.lean=damp(st.lean,clamp(yawRate*speed*.012,-.16,.16),6,dt);
-    void turn;
+    // The body comes round as fast as feet can bring it, soonest when slow, and starts and ends the turn softly.
+    const round=wrap(want-st.face),most=strafe?14:lerp(8.5,6.5,smoothstep(1,5,speed));
+    st.turn=damp(st.turn,clamp(round*(strafe?16:10),-most,most),strafe?40:18,dt);
+    st.face=Math.abs(st.turn*dt)>Math.abs(round) && st.turn*round>0?want:wrap(st.face+st.turn*dt);
+    if (Math.abs(round)<.002) st.turn=0;
+    // Weight: it leans into a start, back from a stop, inward on a bend, up a hill; and swings back a little when the push ends.
+    if (dt>0) {
+      const c=Math.cos(st.face),n=Math.sin(st.face),ax=clamp((w.vx-st.vx)/dt,-25,25),az=clamp((w.vz-st.vz)/dt,-25,25),on=w.grounded?1:0;
+      st.vx=w.vx;st.vz=w.vz;
+      const up=on && speed>.4?clamp((ground(w.x+n*.45,w.z+c*.45,w.y+.3) ?? w.y)-(ground(w.x-n*.45,w.z-c*.45,w.y+.3) ?? w.y),-.4,.4)/.9:0;
+      st.grade=damp(st.grade,up,5,dt);
+      const fore=clamp((ax*n+az*c)*.022,-.2,.24)*on+clamp(st.grade*.24,-.07,.1),side=clamp((ax*c-az*n)*.017,-.2,.2)*on;
+      for (let left=Math.min(dt,.1);left>1e-5;left-=1/120) {
+        const h=Math.min(left,1/120);
+        st.foreV+=((fore-st.fore)*90-st.foreV*13.5)*h;st.fore+=st.foreV*h;st.sideV+=((side-st.side)*90-st.sideV*13.5)*h;st.side+=st.sideV*h;
+      }
+      st.rest=speed<.1 && on?Math.min(1,st.rest+dt*.5):Math.max(0,st.rest-dt*4);
+    }
     // Walking backwards or sideways while facing the aim: legs follow the movement.
     let dir=0,back=false;
     if ((strafe || w.doorFacing!=null) && speed>.25) {
       dir=wrap(travel-st.face);
       if (Math.abs(dir)>1.75) {back=true;dir=wrap(dir+Math.PI);}
-      dir=clamp(dir,-1.1,1.1);
     }
     st.dir=dampAngle(st.dir,dir,9,dt);
     st.phase=w.phase;
@@ -156,13 +168,23 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     st.swim=damp(st.swim ?? 0,sw?1:0,sw?9:7,dt);
     if (sw) st.last=sw; else if (st.swim<.01) st.deep=0;
     st.jump=damp(st.jump,w.grounded || w.airTime<.12 || sw?0:1,w.grounded?14:9,dt);
+    // Off the foot that bears; the other knee goes ahead.
+    if (w.grounded) {st.lead=w.phase-Math.floor(w.phase)<.5?-1:1;st.go=smoothstep(.8,4,speed);}
     st.drawn=weapon?damp(st.drawn,weapon.drawn?1:0,9,dt):0;
     st.aimBlend=damp(st.aimBlend ?? 0,weapon?.drawn && (weapon.aiming || weapon.hot)?1:0,12,dt);
     st.pitchUp=-pitch;
     st.recoil=damp(st.recoil,weapon?.recoil ?? 0,30,dt);
     st.reloadT=weapon?.reload ?? 0;
     const armed=st.drawn>.5;
-    poser.locomotion({speed:st.speed,phase:st.phase,sway:w.time,lean:st.lean,dir:st.dir,back,armsFree:1});
+    poser.locomotion({speed:st.speed,phase:st.phase,short:w.short ?? 1,sway:w.time,ease:armed?0:smoothstep(0,1,st.rest),dir:st.dir,back,armsFree:1});
+    if (w.grounded && !sw && !w.downed) poser.lean(st.fore,st.side);
+    // The eyes go where one is looking, then the head, then the shoulders some of the way; and into a turn before the body.
+    const look=armed || sw || w.downed?0:1,gaze=wrap(facing-st.face);
+    st.lookY=damp(st.lookY,look*(Math.abs(gaze)<2.1?clamp(gaze,-1.15,1.15):0)*(speed>.4?.35:.8)+look*clamp(st.turn*.05,-.35,.35),5,dt);
+    st.lookP=damp(st.lookP,look*clamp(pitch,-.5,.5)*.45,5,dt);
+    if (Math.abs(st.lookY)+Math.abs(st.lookP)>.002) {
+      poser.turnHead(st.lookY,st.lookP);
+    }
     if (armed) {
       // Upper body turns and pitches with the aim.
       const k=st.aimBlend;
@@ -190,7 +212,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
       poser.solve();
     } else if (st.jump>.02) {
       const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y;
-      poser.jump(1,clamp(w.vy/4,-1,1));
+      poser.jump(1,clamp(w.vy/4,-1,1),st.go ?? 0,st.lead ?? 1);
       for (let i=0;i<save.length;i++) {
         const name=poser.bones[i].name,upper=armed && /arm|hand|fingers|clavicle|chest|head|neck|spine/.test(name);
         const k=upper?0:st.jump;
@@ -207,7 +229,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     // Feet on the ground stay where they are put, on whatever is under each.
     if (w.grounded && !sw && st.jump<.05 && st.swim<.01 && !feet.off) {
       fc=Math.cos(st.face);fs=Math.sin(st.face);fx=w.x;fy=w.y+(w.lag ?? 0);fz=w.z;
-      feet.update(poser,{phase:back?1-st.phase:st.phase,run:smoothstep(2.1,3.6,st.speed),speed:st.speed,dt,world:toWorld,model:toModel,ground,still:st.speed<.08});
+      feet.update(poser,{phase:back?1-st.phase:st.phase,duty:paceAt(st.speed).duty,speed:st.speed,dt,world:toWorld,model:toModel,ground,still:st.speed<.08,back});
     } else feet.reset();
     if (st.swim>.01 && st.last) {
       const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y,k=smoothstep(0,1,st.swim);
@@ -262,7 +284,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     get ready() {return !!poser;},
     feet,
     get facing() {return st.face;},
-    set facing(v) {st.face=st.lastYaw=v;},
+    set facing(v) {st.face=v;st.turn=0;},
     setVisible(v) {group.visible=v;if (!v) figure.on=false;},
     setKit(value) {slot=value;outfit?.set(slot);},
     /** Seen from inside: keep the shadow, draw nothing. */

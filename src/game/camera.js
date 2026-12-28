@@ -275,9 +275,10 @@ export function createCameraRig(camera,world) {
     } else {
       const speed=Math.hypot(w.vx,w.vz),amp=Math.min(1,speed/4)*(w.grounded?1:0)*(1-aim*.75);
       bob=damp(bob,amp,8,dt);
+      // Over the foot that bears, highest as the body passes over it, lowest between two steps (gait.js: the left heel lands at 0).
       const ph=w.phase*Math.PI*2;
       if (sw) pos.set(w.x+sy*.34*sw.prone,Math.max(w.y+lerp(1.6,1.28,sw.prone),sw.sub?-1e9:w.waterY+.14),w.z+cy*.34*sw.prone);
-      else pos.set(w.x+sy*.06-cy*Math.sin(ph)*.018*bob,ySmooth+1.665-Math.abs(Math.cos(ph))*.026*bob-(w.landing || 0)*.12,w.z+cy*.06+sy*Math.sin(ph)*.018*bob);
+      else pos.set(w.x+sy*.06+cy*Math.sin(ph)*.016*bob,ySmooth+1.665-(.5+.5*Math.cos(2*ph))*.03*bob-(w.landing || 0)*.12,w.z+cy*.06-sy*Math.sin(ph)*.016*bob);
     }
     orient(look.yaw,look.pitch-recoil);
     fov=damp(fov,lerp(first?baseFov+6:baseFov+2,first?44:46,aim)+(w.sprinting?4:0),12,dt);
