@@ -47,6 +47,20 @@ test('a school cell is waited for a moment, and one still late stays absent acro
   assert.equal(await cells.take('c'),null);
 });
 
+test('an index whose first answer failed is asked for again, and is not lost for the visit',async()=>{
+  const cells=new SchoolCells(base),x=data.readInt16LE(4),y=data.readInt16LE(6),size=data.readUInt16LE(12)*5;
+  let asked=0;
+  cells.range=async(a,n)=>{if (++asked===1) throw new DOMException('late','TimeoutError');return Uint8Array.from(data.subarray(a,a+n)).buffer;};
+  assert.equal((await cells.take(x+','+y)).byteLength,size);
+  assert.equal(asked,3,'the index twice, the cell once');
+  // One that never comes is given up after three tries.
+  const none=new SchoolCells(base);
+  asked=0;
+  none.range=async()=>{asked++;return null;};
+  assert.equal(await none.take('1,1'),null);
+  assert.equal(asked,3);
+});
+
 test('a worker that asks before the file is here gets its answer on the line it asked by',async t=>{
   let finish;
   const cells=new SchoolCells(base,5000),before=globalThis.postMessage,cell=new ArrayBuffer(5);
