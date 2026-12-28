@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {madeOf,tileVersion} from '../../tools/tile-version.mjs';
 
-// The version with one source file changed as `edit` would change it.
-const edited=(file,edit)=>tileVersion({plugins:[{name:'edit',setup(b) {b.onLoad({filter:/\.js$/},({path})=>path.replaceAll('\\','/').endsWith('/'+file)?{contents:edit(readFileSync(path,'utf8')),loader:'js'}:null);}}]});
-const withFile=file=>tileVersion({read:f=>Buffer.concat([readFileSync(f),Buffer.from(f===file?'x':'')])});
+// The site's own files, some hundred megabytes, are read once for all the versions below.
+const held=new Map(),read=f=>{if (!held.has(f)) held.set(f,readFileSync(f));return held.get(f);},version=()=>tileVersion({read});
+// The version with one source file changed as `edit` would change it. (The bundler asks only about files of that name: each question holds it up.)
+const edited=(file,edit)=>tileVersion({read,plugins:[{name:'edit',setup(b) {b.onLoad({filter:new RegExp(file.split('/').at(-1).replace('.','\\.')+'$')},({path})=>path.replaceAll('\\','/').endsWith('/'+file)?{contents:edit(readFileSync(path,'utf8')),loader:'js'}:null);}}]});
+const withFile=file=>tileVersion({read:f=>Buffer.concat([read(f),Buffer.from(f===file?'x':'')])});
 
 test('a saved tile outlives a change it could not have come from, and no other',async()=>{
-  const now=await tileVersion();
+  const now=await tileVersion(); // as the build asks for it
   assert.match(now,/^[0-9a-f]{64}$/);
-  assert.equal(await tileVersion(),now,'the same source, the same name');
+  assert.equal(await version(),now,'the same source, the same name');
   const line='\nglobalThis.changed=1;',add=s=>s+line;
   // The page, the games, words in a comment, a function only the page takes from a shared file.
   for (const file of ['src/ui/shell.js','src/world/world.js','src/game/people.js','src/render/view.js']) assert.equal(await edited(file,add),now,file);
@@ -22,7 +24,7 @@ test('a saved tile outlives a change it could not have come from, and no other',
 });
 
 test('every file the tile workers fetch from the site counts, and what only the page loads does not',async()=>{
-  const now=await tileVersion(),{files,modules}=await madeOf();
+  const now=await version(),{files,modules}=await madeOf();
   const has=dir=>files.some(f=>f.startsWith(`public/assets/${dir}`));
   for (const dir of ['roads/','buildings/','lidar/','streets/','ecoregions.json','bedrock.json']) assert.ok(has(dir),dir);
   for (const dir of ['game/','sky/']) assert.ok(!has(dir),dir);
