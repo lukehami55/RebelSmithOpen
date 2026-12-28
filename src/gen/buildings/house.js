@@ -17,6 +17,7 @@ import {rng} from '../../core/rng.js';
 import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
+import {hang} from './claims.js';
 import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
 
 
@@ -40,7 +41,8 @@ export function buildHouse(sink,p,tile,ctx) {
 
   // Which mass a face belongs to says how its floors sit: half of a split level stands on the ground, half over a sunken floor.
   const halfUp=f=>d.form?d.form==='split' && d.solids[f.solid]?.storeys===1.5:d.storeys===1.5;
-  const anchors=[],entries=[];
+  // Lamps hang where doors and windows leave wall: asked for here, hung when all openings are in.
+  const anchors=[],entries=[],lamps=[];
   // Walls that stand out before the shell: an upper floor over the lower one.
   const outs=new Map(),frontOf=face=>{
     const F=place.face(face.line),j=outs.get(face);
@@ -78,7 +80,7 @@ export function buildHouse(sink,p,tile,ctx) {
         left+=w+.5;
       });
       anchors.push({...G,w:G.w+.3,top:highest+.15});
-      for (const k of [-1,1]) if (random()<.75) lamp(sink,place,f,s+k*(G.w/2+.36),highest-.38);
+      for (const k of [-1,1]) if (random()<.75) lamps.push([f,[[s+k*(G.w/2+.36),highest-.38],[s+k*(G.w/2+.28),highest-.38],[s,highest+.44]]]);
     }
   }
   for (const [di,D] of (d.doors ?? (d.door?[d.door]:[])).entries()) {
@@ -107,7 +109,7 @@ export function buildHouse(sink,p,tile,ctx) {
         pane(sink,F,s,y+h+.22,1.2,Math.min(1,topOf(f,s)-y-h-.75),OPEN.small,style.frame,seed,reveal);
         anchors.at(-1).top=9;
       }
-      lamp(sink,place,f,s+w/2+.3,y+1.75);
+      lamps.push([f,[.3,-.3].map(k=>[s+Math.sign(k)*w/2+k,y+1.75])]);
       if (d.hood && topOf(f,s)-y>3) hood(sink,F,s,y+h+.2,d.hood,style);
       if (p.number && di===0) lettering(sink,F,s+w/2+.32,y+1.42,.13,p.number,against(style.wall,[.03,.03,.03]),.5,.02,.06);
       entries.push({di,D,f,F,s,y,w,porch:entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal})});
@@ -125,10 +127,11 @@ export function buildHouse(sink,p,tile,ctx) {
   const rearFace=faces.filter(f=>f.side===rear && f.solid===0).concat(faces.filter(f=>f.side===rear)).find(f=>f.spans.some(q=>q.ground && q.s1-q.s0>3.4));
   if (rearFace) {
     const q=rearFace.spans.filter(v=>v.ground).sort((a,b)=>b.s1-b.s0-(a.s1-a.s0))[0];
-    const len=q.s1-q.s0,s=q.s0+Math.max(1.4,Math.min(len-1.4,len*(.3+random()*.4))),w=len>5?2.4:1.8,l=rearFace.line;
-    const g=grade(rearFace,s,1),py=halfUp(rearFace)?1.3:0,head=py+2.06;
+    const len=q.s1-q.s0,want=q.s0+Math.max(1.4,Math.min(len-1.4,len*(.3+random()*.4))),wide=len>5?2.4:1.8,l=rearFace.line,F=place.face(l),py=halfUp(rearFace)?1.3:0,head=py+2.06;
+    let w=wide,s=sink.claims.free('patio',F,want,py,w,2.04,q.s0+.08,q.s1-.08);
+    if (s===null) s=sink.claims.free('patio',F,want,py,w=1.8,2.04,q.s0+.08,q.s1-.08);
+    const g=s===null?9:grade(rearFace,s,1);
     if (Math.min(q.t0,q.t1)>head+.15 && g<py+.25) {
-      const F=place.face(l);
       pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
       casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
       anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
@@ -220,6 +223,14 @@ export function buildHouse(sink,p,tile,ctx) {
   }
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
+    if (w.style!==OPEN.louver) {
+      // Laid out wall by wall: where two walls lie in one plane, or a window moved, the later one takes what is left.
+      const fits=sink.claims.fit(frontOf(w.face)(w,w.floor),w.s,w.y,w.w,w.h);
+      if (fits<w.w) {
+        if (fits<Math.min(.55,w.w*.8)) {windows.splice(i--,1);continue;}
+        w.w=fits;if (fits<1.1 && w.style!==OPEN.small) w.style=OPEN.hung;
+      }
+    }
     if (w.style===OPEN.louver && w.role==='front' && look.peak && look.peak!=='louver') {peakMark(sink,frontOf(w.face)(w,w.floor),w,look.peak,style);continue;}
     const F=frontOf(w.face)(w,w.floor),louver=w.style===OPEN.louver,S=d.solids[w.face.solid],sided=masonry && style.accent && S.eave>3.6 && w.y+w.h/2>(S.storeys===1.5?1.22:2.64) && ![WALL.brick,WALL.stone].includes(style.accent.code),brickHere=masonry && !sided || (brickFront || !masonry && style.wainscot?.mass && S.pop) && w.role==='front' && !w.gable && !d.solids[w.face.solid].dormer && w.y<style.wainscot.height-.3;
     if (w===bowed) {bowWindow(sink,F,w,{style,seed:seed+i,muntin});planter(sink,{p,place,F,face:w.face,w,grade,style,entries,faces});continue;}
@@ -235,6 +246,10 @@ export function buildHouse(sink,p,tile,ctx) {
       const gap=!windows.some(q=>q!==w && q.face===w.face && q.floor===w.floor && Math.abs(q.s-w.s)<=(q.w+w.w)/2+.95);
       if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
     }
+  }
+  for (const [f,spots] of lamps) {
+    const at=hang(sink,'lamp',place.face(f.line),spots,s=>f.spans.some(q=>q.ground && s>q.s0 && s<q.s1));
+    if (at) lamp(sink,place,f,...at);
   }
   const sites=[];
   if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,anchors,garage:d.garage || d.garages?.length});
@@ -352,7 +367,7 @@ function entry(o) {
   const drop=y-g;
   if (drop<.1) return null;
   const step=stoopLook(p,style),b=sink.buf('bldgTrim'),x=[step.finish,0],c=step.colour;
-  const depth=drop>.75?1.35:1.05,half=Math.max(.85,w/2+.3);
+  const depth=drop>.75?1.35:1.05,half=Math.max(w/2+.04,sink.claims.narrow(F,s,Math.max(.85,w/2+.3),depth+drop*1.6,y));
   box(b,F,s-half,s+half,g-.8,y-.03,0,depth,c,x,'bd');
   const ring=[[s-half,0],[s+half,0],[s+half,depth],[s-half,depth]].map(([t,d])=>{
     const [x,,z]=F(t,0,d);return [x,z];

@@ -22,15 +22,15 @@ export function bindPorchLamps(meshes,instances) {
         const k=p.index[i],style=Math.floor(data[k*4+2]/256)%32;
         if (![6,7,16].includes(style)) continue;
         const j=k*3,nx=p.normal[j]/32767,nz=p.normal[j+2]/32767;
-        const along=data[k*4]-p.uv[k*2]+.30;
-        const x=p.position[j]+along*nz,z=p.position[j+2]-along*nx,y=p.position[j+1]-p.uv[k*2+1]+1.75;
+        const y=p.position[j+1]-p.uv[k*2+1]+1.75;
         let best=null,dist=.55;
-        for (const dx of [-2,0,2]) for (const dz of [-2,0,2]) {
+        // The lantern hangs on either side of the door.
+        for (const along of [data[k*4]-p.uv[k*2]+.30,-p.uv[k*2]-.30]) {const x=p.position[j]+along*nz,z=p.position[j+2]-along*nx;for (const dx of [-2,0,2]) for (const dz of [-2,0,2]) {
           for (const lamp of cells.get(key(x+dx,z+dz)) ?? []) {
             const d=Math.hypot(x-lamp[0],y-lamp[1],z-lamp[2]);
             if (d<dist) {best=lamp;dist=d;}
           }
-        }
+        }}
         if (best) {byHouse.set(part.id,best);break;}
       }
     }
