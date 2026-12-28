@@ -307,6 +307,8 @@ function roof(w,s) {
     beam(T,[foot[0],y(),foot[1]],x(p.d1-.8,p.y1-.5),.42,STEEL,M);
     beam(T,x(p.d1-.8,p.y1-1.1),x(m,p.ym-1.2),.24,STEEL,M);beam(T,x(m,p.ym-1.2),x(p.d0+.5,p.y0-.7),.2,STEEL,M);
     beam(T,x(p.d1-.8,p.y1-6),x(m,p.ym-1.3),.2,STEEL,M);
+    // The ribs show on top as well, and break the sheet into bays.
+    const rib=mix(tone,STEEL,.45);beam(T,x(p.d1-.1,p.y1+.12),x(m,p.ym+.12),.2,rib,M);beam(T,x(m,p.ym+.12),x(p.d0+.1,p.y0+.12),.2,rib,M);
   }
 }
 /** A square bar from a to c. */
@@ -338,6 +340,8 @@ function mass(w,s) {
   // Thin and tall over the back rows, with nothing right behind it: a board.
   const mid=(s.from+(n>>1))%w.n,m=s.list[n>>1],last=w.by[mid].at(-1);
   if (deep<3.4 && y>11 && n<6 && top-rest(s.from,s.list[0].d0-3)>5 && (!last || m.d0<last.a.d0+last.a.L+7) && !w.rest.some(o=>o!==s && o.kind==='mass' && o.list.some((q,i)=>(o.from+i)%w.n===mid && q.d0<m.d1+5 && q.d1>m.d1+1))) {w.board=(w.board ?? []).concat({k:s.from+n/2,d:s.list[n>>1].d0,y0:rest(s.from,s.list[0].d0-3)+1.5,y1:top,W:Math.min(48,n*11)});return;}
+  // Slender, and higher than it is wide: a board on end.
+  if (n<3 && deep<16 && top-rest(s.from,s.list[0].d0-3)>Math.max(14,n*11)) {w.board=(w.board ?? []).concat({k:s.from+n/2,d:m.d0+1,y0:rest(s.from,s.list[0].d0-3)+3,y1:top,W:n*11});return;}
   // A thin strip far behind the seats is the edge of something the outline does not hold.
   if (deep<4.6 && last && m.d0>last.a.d0+last.a.L+5) return;
   const deck=w.look.deck(s);

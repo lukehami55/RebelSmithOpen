@@ -1,6 +1,6 @@
 // Plan: observations to recipes. Pure data in, pure data out; nothing needs heights.
 import {overlaps} from '../../data/geography.js';
-import {areaOf,boundsOf,boxesOverlap,cut,grow,insideShape,join,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
+import {areaOf,boundsOf,boxesOverlap,cut,grow,insideRing,insideShape,join,lineDistance,makeFrame,rectFrame,segmentDistance} from './geometry.js';
 import {patch} from './evidence.js';
 import {planCourt} from './plan-court.js';
 import {fitDiamondFixtures} from './fixtures.js';
@@ -32,16 +32,16 @@ export function planRecreation(input,tile) {
   // Seeds are read on the Earth (core/fixed.js), so each kit needs to know where the world's metres start.
   for (const list of Object.values(obs)) if (Array.isArray(list)) for (const o of list) if (o && typeof o==='object') for (const q of [o,o.obs,o.pitch]) if (q && typeof q==='object') q.origin=tile.origin;
   // Where the venue kit builds the stands, the field brings none of its own.
-  const venues=venuesOf(tile),watched=r=>venues.some(v=>{const [a,b,c,d]=boundsOf(v.field),[w,n,e,s]=boundsOf(r.outline ?? v.field);return !v.open && (w+e)/2>a && (w+e)/2<c && (n+s)/2>b && (n+s)/2<d;}) && Boolean(r.pieces=r.pieces.filter(p=>!/^sport\.(bleacher|lightPole)$/.test(p.kind)));
+  const venues=venuesOf(tile).filter(v=>!v.open),watched=(r,x,z)=>venues.some(v=>insideRing(x,z,v.field)) && Boolean(r.pieces=r.pieces.filter(p=>!/^sport\.(bleacher|lightPole)$/.test(p.kind)));
   const recipes=[],off=site(tile,tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2)),buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
-  for (const {obs:o,pitch} of obs.diamonds) recipes.push(fitDiamondFixtures(planDiamond(o,pitch,tile),tile));
+  for (const {obs:o,pitch} of obs.diamonds) {const r=fitDiamondFixtures(planDiamond(o,pitch,tile),tile),[w,n,e,s]=boundsOf(pitch.outer);watched(r,(w+e)/2,(n+s)/2);recipes.push(r);}
   for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
   for (const f of obs.fields) {
     const track=obs.tracks.find(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25),r=planField(f,{inTrack:Boolean(track)});
     recipes.push(r);
-    if (f.sport==='football' && watched(r)) {paintZones(r,tile,f.frame);continue;}
+    if (watched(r,f.frame.x,f.frame.z)) {if (f.sport==='football') paintZones(r,tile,f.frame);continue;}
     const round=f.sport==='football' && schoolGround(r,tile,{obs:f,track,clear:off});
     if (round) recipes.push(round);
   }

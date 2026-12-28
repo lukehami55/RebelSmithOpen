@@ -5,6 +5,8 @@ import {along,curveOf} from './curve.js';
 import {venueClaims,venuesOf} from './find.js';
 import {readVenue} from './read.js';
 import {buildVenues} from './build.js';
+import {planRecreation} from '../recreation/plan.js';
+import {makeFrame} from '../recreation/geometry.js';
 
 const rect=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],box=r=>[Math.min(...r.map(q=>q[0])),Math.min(...r.map(q=>q[1])),Math.max(...r.map(q=>q[0])),Math.max(...r.map(q=>q[1]))];
 const size=r=>Math.abs(r.reduce((s,[x,z],i)=>{const [a,b]=r[(i+1)%r.length];return s+x*b-a*z;},0)/2);
@@ -78,4 +80,13 @@ test('what is built can be walked: steps no higher than a foot lifts, from the f
     while (todo.length) {const c=todo.pop();for (const q of on) if (!got.has(q) && q.y<=c.y+.42 && touch(c.b,q.b)) {got.add(q);todo.push(q);}}
     assert.ok(got.size>on.length*.97,`${seen}: ${got.size} of ${on.length} steps, up to ${Math.max(...[...got].map(c=>c.y))} of ${Math.max(...on.map(c=>c.y))}`);
   }
+});
+test('a field with stands of its own gives up the small bleachers and masts; the same field alone keeps them',()=>{
+  const none={pads:[],diamonds:[],tracks:[],playgrounds:[],pools:[],rinks:[],skates:[]},plan=(stands,sport)=>{
+    const tile={...world(stands),origin:{x:0,z:0},padded:[-8,-8,264,264]};
+    Object.assign(tile.vectors,{nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],greens:[],areas:[]});tile.rawHeight=tile.height;
+    const f={id:'p',frame:makeFrame(130,125,1,0,54.865,24.385),sport,turf:false,wear:{a:0,b:0,mid:0},lit:true,over:false};
+    return planRecreation({...none,fields:[f]},tile).recipes.find(r=>r.kind==='field').pieces.filter(p=>/bleacher|lightPole/.test(p.kind)).length;
+  };
+  for (const sport of ['football','soccer']) {assert.equal(plan([stand('n',rect(80,70,180,94))],sport),0,sport);assert.ok(plan([],sport)>0,sport);}
 });
