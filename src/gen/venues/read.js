@@ -43,26 +43,31 @@ export function readVenue(v,cells) {
   const covered=hid.map((q,k)=>[hid[(k+n-1)%n],q,hid[(k+1)%n]].filter(Boolean).length>1 && Boolean(spans[k])),list=[];
   for (let k=0;k<n;k++) if (spans[k]) list.push(...covered[k]?roofed(h[k],...spans[k],k):seats(h[k],...spans[k],k));
   const banks=strips(list,n);
-  return {curve:c,level:y0,ends,outer,strips:[...banks,...masses(h,spans,covered,banks,n)],towers:towers(cells,c,on,y0)};
+  return {curve:c,level:y0,ends,outer,strips:[...banks,...masses(h,spans,covered,banks,n)],towers:towers(cells,c,on,y0,v.others ?? [],ends)};
 }
 
 /** Round ramps beside a big bowl: a high ring about an open middle, off the outlines. {x,z,r,y} */
-function towers(g,c,on,y0) {
+function towers(g,c,on,y0,others,ends) {
   const {cols,rows,step}=g,found=[],Y=(x,z,l=g.top)=>{const i=Math.floor((x-g.x0)/step),j=Math.floor((z-g.z0)/step);return i<0 || j<0 || i>=cols || j>=rows?NaN:l[j*cols+i]-y0;},N=16,dir=Array.from({length:N},(_,i)=>[Math.cos(i/N*Math.PI*2),Math.sin(i/N*Math.PI*2)]);
+  let q;
   for (let j=2;j<rows-2;j+=2) for (let i=2;i<cols-2;i+=2) {
     const x=g.x0+(i+.5)*step,z=g.z0+(j+.5)*step,mid=Y(x,z,g.low);
-    if (on(x,z) || !(c.locate(x,z)?.d>30)) continue;
+    if (on(x,z) || !((q=c.locate(x,z))?.d>30) || q.d>(ends[q.k] ?? 0)+26) continue;
     for (const r of [13,15]) {
       const ring=dir.map(([a,b])=>Y(x+a*r*.72,z+b*r*.72)),high=ring.filter(y=>y>9);
       if (high.length<11 || ring.filter(y=>y<=9).length>2) continue;
       const y=pick(high),level=high.filter(q=>Math.abs(q-y)<4).length,hole=dir.filter((_,i)=>i%4===0).map(([a,b])=>Y(x+a*r*.16,z+b*r*.16,g.low)).concat(mid).filter(q=>q===q),out=dir.map(([a,b])=>Y(x+a*r*1.3,z+b*r*1.3,g.low)).filter(q=>q<y-8.5).length;
       // Low in the middle and low outside: neither a tree nor a block. The side at the bowl is as high as the ring or higher.
       if (level<high.length*.86 || hole.length && pick(hole)>y-8.5 || out<6) continue;
-      found.push({x,z,r,y,score:level+out*.5+(hole.length?3:0)});
+      // Not a corner of the block across the street.
+      if (others.some(b=>[[x,z],...dir.map(([a,b])=>[x+a*r*.72,z+b*r*.72])].filter(p=>p[0]>b.box[0] && p[0]<b.box[2] && p[1]>b.box[1] && p[1]<b.box[3] && inside(...p,b.outer)).length>5) && !others.some(b=>Math.abs((b.box[0]+b.box[2])/2-x)<5 && Math.abs((b.box[1]+b.box[3])/2-z)<5 && b.box[2]-b.box[0]<r*2.6)) continue;
+      found.push({x,z,r,y,even:Math.max(...high)-Math.min(...high)<6,score:level+out*.5+(hole.length?3:0)});
     }
   }
   const best=[];
-  for (const t of found.sort((a,b)=>b.score-a.score)) if (!best.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<q.r+t.r)) {
+  // A ramp fits from more than one middle close by, and evenly from one at least; the well of a building does not.
+  const sure=t=>{const l=found.filter(q=>Math.hypot(q.x-t.x,q.z-t.z)<7);return l.length>1 && l.some(q=>q.even);};
+  for (const t of found.sort((a,b)=>b.score-a.score)) if (sure(t) && !best.some(q=>Math.hypot(q.x-t.x,q.z-t.z)<q.r+t.r)) {
     // Those that fit as well about the same middle are averaged.
     const like=found.filter(q=>q.r===t.r && q.score>t.score-1 && Math.hypot(q.x-t.x,q.z-t.z)<6),m=k=>like.reduce((s,q)=>s+q[k],0)/like.length;
     best.push({x:m('x'),z:m('z'),r:t.r,y:t.y});

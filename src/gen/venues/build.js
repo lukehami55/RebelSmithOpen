@@ -288,7 +288,7 @@ function gate(w,k,e,g,kind) {
 const profile=(w,s,i)=>atRay(s,s.from+i,w.n);
 /** A roof over the seats: sheeting with a deep edge, on rafters from a row of masts behind. */
 function roof(w,s) {
-  const {sink,level}=w,R=sink.buf('bldgRoof'),T=sink.buf('bldgTrim'),tone=w.look.roof,at=(i,q,d,y,h=0)=>{const [x,z]=w.at(s.from+i,d);return [x,level+y+h,z];};
+  const {sink,level}=w,R=sink.buf('bldgRoof'),T=sink.buf('bldgTrim'),tone=w.look.roof(s),at=(i,q,d,y,h=0)=>{const [x,z]=w.at(s.from+i,d);return [x,level+y+h,z];};
   for (let i=0;i<=s.list.length;i++) {
     const p=profile(w,s,i),m=(p.d0+p.d1)/2,k=s.from+i;
     if (i<s.list.length) {

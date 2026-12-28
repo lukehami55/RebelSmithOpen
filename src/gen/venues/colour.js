@@ -56,7 +56,7 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
     else if (e.under) out.set(i,{bench:false,colour:main>=0?PAINT[main]:GREY,paint:main});
     else out.set(i,{bench:e.n?true:seed%3>0,colour:e.n || seed%3?BENCH:GREY,paint:-1});
   }
-  return {main:main>=0?PAINT[main]:PADS[seed%PADS.length],roof:[.68,.69,.69],bank:i=>out.get(i),at(i,k) {
+  return {main:main>=0?PAINT[main]:PADS[seed%PADS.length],bank:i=>out.get(i),at(i,k) {
     const o=out.get(i),q=banks.get(i).cell.get(k);
     // One block that reads white between two that do not is the picture's doing.
     if (o.paint<0 && [0,1,-1,2,-2].some(d=>breath(banks.get(i),(k+d+c.n)%c.n))) return pale;
@@ -67,6 +67,12 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
     const l=[];
     s.list.forEach((q,i)=>{for (const u of [.3,.7]) for (const t of [.25,.75]) {const d=q.d0+(q.d1-q.d0)*u,o=probe((s.from+i)%c.n,t,d,d);if (o) l.push(o[0]*.3+o[1]*.59+o[2]*.11);}});
     return grey(l);
+  },roof(s) {
+    // Painted sheet keeps its paint; the rest is white, grey or dark as it lies there.
+    const l=[],paint=new Map();
+    s.list.forEach((q,i)=>{for (const u of [.3,.7]) for (const t of [.25,.75]) {const d=q.d0+(q.d1-q.d0)*u,o=probe((s.from+i)%c.n,t,d,d);if (o) {l.push(o[0]*.3+o[1]*.59+o[2]*.11);const p=vote(o);paint.set(p,(paint.get(p) ?? 0)+1);}}});
+    const [p,m]=[...paint].sort((a,b)=>b[1]-a[1])[0] ?? [-1,0];
+    return p>=0 && m>l.length*.5?mix(PAINT[p],GREY,.15):l.length>3 && median(l)<185?grey(l):[.68,.69,.69];
   },over:spots=>grey(spots.map(q=>im?.color?.(...q)).filter(Boolean).map(o=>o[0]*.3+o[1]*.59+o[2]*.11))};
 }
 /** A flat roof's tone after how bright it lies in the picture. */

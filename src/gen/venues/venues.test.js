@@ -97,3 +97,10 @@ test('a ballpark has its warning track between lawn and seats, on neither, and o
   const on=(x,z)=>soil.filter(g=>insideShape(x,z,g)).length;
   assert.equal(on(130,72),1);assert.equal(on(130,180),0);assert.equal(on(130,188),0);
 });
+test('a hall beside the race track is no stand; a bowl mapped as a shop is a bowl; a block with a pitch on its roof is not',()=>{
+  const race={pitches:[],places:[{category:'race_track',x:120,z:190,confidence:.9}]};
+  assert.equal(venuesOf(world([stand('hall',rect(60,20,150,100))],race)).length,0);
+  const shop=o=>stand('b',o,{stand:false,kind:'commercial'});
+  assert.deepEqual(venuesOf(world([shop(rect(20,30,240,220))]))[0].stands.map(b=>b.id),['b']);
+  assert.equal(venuesOf(world([shop(rect(70,95,190,155))])).length,0);
+});
