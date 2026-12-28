@@ -13,7 +13,12 @@ import {pane,OPEN} from './openings.js';
 import {solid} from './roof.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. The same for both shells. */
+const laid=new WeakMap();
 export function pitchedCampus(p,tile) {
+  if (!laid.has(p)) laid.set(p,layPitched(p,tile));
+  return laid.get(p);
+}
+function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
   const dormers=attic(p,pitch);

@@ -241,7 +241,7 @@ export function planBuildings(tile) {
     if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
-    else readCampus(r,tile);
+    else readCampus(r,tile,owned.has(key(r.b)));
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -615,7 +615,7 @@ export function eligibleWaterTank(p) {
 }
 
 /** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
-function readCampus(r,tile) {
+function readCampus(r,tile,mine) {
   if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
   const c=campusUse(r.f,r.b);
   if (!c) return;
@@ -623,7 +623,8 @@ function readCampus(r,tile) {
   if (c.use==='glass') {r.kind='greenhouse';return;}
   r.kind='school';
   r.campus=c;
-  if (c.use==='bell') return;
+  // The next tile reads its own buildings; from here they are only neighbours.
+  if (c.use==='bell' || !mine) return;
   const {f,obs}=r,on=(x,z)=>inside(x,z,r.reg.ring);
   // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
   if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {

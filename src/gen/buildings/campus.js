@@ -223,6 +223,10 @@ export function walkEnd(ring,paths) {
 export function vaultOf(obs,reg,likely=false) {
   const c=obs?.cells,box=reg.box;
   if (!c || Math.min(box[2]-box[0],box[3]-box[1])<13) return null;
+  // Most roofs are level: where six in ten cells lie within a hand's breadth there is no arch to look for.
+  const all=Float32Array.from(c.y).filter(Number.isFinite).sort(),six=Math.floor(all.length*.6);
+  if (all.length<60) return null;
+  for (let i=0;i+six<all.length;i++) if (all[i+six]-all[i]<.3) return null;
   const pts=[];
   for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
     const y=c.y[j*c.cols+i];
